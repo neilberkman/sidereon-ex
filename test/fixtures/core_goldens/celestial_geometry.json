@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 339ca5dc4eef6809be6f4ba386a8ca7720ca100e celestial positions, frame rotations, eclipse geometry and GNSS yaw",
+  "source": "sidereon-core af54f0127ab3ca6ffdf0ff7297ca2740f38807d7 celestial positions, frame rotations, eclipse geometry and GNSS yaw",
   "sun_moon_gcrs": [
     [
       "0x42185d0e1fe1c067",
@@ -10,6 +10,18 @@
       "0x41b7c31105381d4f",
       "0xc1823a528364315d",
       "0xc18a91bb57b1fb71"
+    ]
+  ],
+  "sun_moon_gcrs_extreme_tt": [
+    [
+      "0x42275ad260ecc26e",
+      "0xc235fdfb05cce3ec",
+      "0xc238d8822bf52864"
+    ],
+    [
+      "0xc193d23291442bb6",
+      "0xc1a48f83e569602e",
+      "0xc1b36ee73244c61a"
     ]
   ],
   "sun_moon_gcrs_at": [

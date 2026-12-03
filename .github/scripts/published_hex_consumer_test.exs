@@ -25,8 +25,18 @@ defmodule SidereonPublishedHexConsumerTest do
   EOF
   """
 
-  test "the exact requested public application and its NIF are running" do
-    expected = System.fetch_env!("SIDEREON_CONSUMER_VERSION")
+  test "the expected Sidereon application and its NIF are running" do
+    requested = System.fetch_env!("SIDEREON_CONSUMER_VERSION")
+
+    expected =
+      if Mix.Project.config()[:app] == :sidereon do
+        candidate = Mix.Project.config()[:version]
+        assert Version.compare(candidate, requested) in [:eq, :gt]
+        candidate
+      else
+        requested
+      end
+
     assert Application.spec(:sidereon, :vsn) |> to_string() == expected
 
     assert {:ok, %Result{x: [intercept, slope], cost: cost, success: true}} =

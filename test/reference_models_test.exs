@@ -144,6 +144,14 @@ defmodule Sidereon.ReferenceModelsTest do
       assert azels ===
                Enum.map(fx["azel"], fn [az, el] -> {CoreGolden.f(az), CoreGolden.f(el)} end)
 
+      assert Enum.map(sat_positions, &Geometry.try_azimuth_elevation_rtklib(receiver, &1)) ===
+               Enum.map(fx["checked_azel"], fn [az, el] -> {:ok, {CoreGolden.f(az), CoreGolden.f(el)}} end)
+
+      assert {:error, {:invalid_input, field, reason}} = Geometry.try_azimuth_elevation_rtklib(receiver, receiver)
+      assert %{"kind" => "invalid_input", "field" => field, "reason" => reason} === fx["coincident_azel"]
+      assert {:error, :invalid_receiver} = Geometry.try_azimuth_elevation_rtklib(nil, receiver)
+      assert {:error, :invalid_satellite} = Geometry.try_azimuth_elevation_rtklib(receiver, nil)
+
       dop_0 = Geometry.dop_rtklib(azels, 0.0)
       assert [dop_0.gdop, dop_0.pdop, dop_0.hdop, dop_0.vdop, dop_0.tdop] === CoreGolden.f(fx["dop_0"])
 
@@ -330,9 +338,10 @@ defmodule Sidereon.ReferenceModelsTest do
         p_emt: 1.0e-5
       }
 
-      for {alg, key} <- [{:conservative, "conservative"}, {:add_first_pass, "add_first_pass"}] do
-        expected = fx[key]
+      for alg <- [:conservative, :maast_automatic, :add_first_pass] do
+        expected = fx[Atom.to_string(alg)]
         assert {:ok, simple} = ARAIM.araim_with_algorithm(geometry, ism, allocation, alg)
+        if alg == :conservative, do: assert(ARAIM.araim(geometry, ism, allocation) === {:ok, simple})
         assert {:ok, %AraimDetailedResult{} = detailed} = ARAIM.araim_detailed(geometry, ism, allocation, alg)
         assert detailed.result === simple
         assert detailed.result.hpl_m === CoreGolden.f(expected["hpl_m"])
@@ -342,6 +351,15 @@ defmodule Sidereon.ReferenceModelsTest do
         assert detailed.result.available === expected["available"]
         assert detailed.mode_statuses === Enum.map(expected["mode_statuses"], &String.to_existing_atom/1)
       end
+
+      capped_allocation = %{allocation | max_fault_order: 0}
+      assert {:ok, capped} = ARAIM.araim(geometry, ism, capped_allocation)
+      assert length(capped.fault_modes) === fx["capped_default"]["fault_modes"]
+      assert capped.p_unmonitored === CoreGolden.f(fx["capped_default"]["p_unmonitored"])
+
+      assert {:ok, automatic} = ARAIM.araim_with_algorithm(geometry, ism, capped_allocation, :maast_automatic)
+      assert length(automatic.fault_modes) > length(capped.fault_modes)
+      assert automatic.p_unmonitored === CoreGolden.f(fx["maast_automatic"]["p_unmonitored"])
 
       small_geometry = ARAIM.Geometry.new(Enum.take(rows, 5), receiver, ["G"])
       small_ism = %ARAIM.Ism{constellations: [hd(ism.constellations)], satellites: []}
@@ -982,6 +1000,7 @@ defmodule Sidereon.ReferenceModelsTest do
                Parameters.fit_inertial_orbit_parameters_with_formal_covariance(samples, "G01", options: fit_opts)
 
       expected_in = fx["inertial_formal"]
+      assert formal.evaluations === expected_in["evaluations"]
       assert cov.matrix === CoreGolden.f(expected_in["matrix"])
       assert cov.correlation === CoreGolden.f(expected_in["correlation"])
       assert cov.variance_factor === CoreGolden.f(expected_in["variance_factor"])
@@ -1009,6 +1028,7 @@ defmodule Sidereon.ReferenceModelsTest do
                )
 
       assert zero_cov.degrees_of_freedom === fx["zero_dof"]["degrees_of_freedom"]
+      assert zero_dof.evaluations === fx["zero_dof"]["evaluations"]
       assert zero_cov.variance_factor === nil
       assert FormalOrbitParameterFit.sigma(zero_dof, "x_km") === CoreGolden.f(fx["zero_dof"]["sigma_x_km"])
 
@@ -1037,6 +1057,7 @@ defmodule Sidereon.ReferenceModelsTest do
                )
 
       assert sp3_cov.degrees_of_freedom === fx["sp3_formal"]["degrees_of_freedom"]
+      assert sp3_formal.evaluations === fx["sp3_formal"]["evaluations"]
       assert sp3_cov.variance_factor === CoreGolden.f(fx["sp3_formal"]["variance_factor"])
       assert FormalOrbitParameterFit.sigma(sp3_formal, "x_km") === CoreGolden.f(fx["sp3_formal"]["sigma_x_km"])
 
@@ -1098,10 +1119,11 @@ defmodule Sidereon.ReferenceModelsTest do
           integrator_options: integration
         }
 
-        assert {:ok, %FormalOrbitParameterFit{fit: fit}} =
+        assert {:ok, %FormalOrbitParameterFit{fit: fit, evaluations: evaluations}} =
                  Parameters.fit_inertial_orbit_parameters_with_formal_covariance(samples, "G01", options: options)
 
         assert fit.iterations === expected["iterations"]
+        assert evaluations === expected["evaluations"]
 
         assert fit.initial_state ===
                  {CoreGolden.f(expected["initial_epoch_tdb_seconds"]),

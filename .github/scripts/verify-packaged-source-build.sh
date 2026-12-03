@@ -82,9 +82,9 @@ for notice in \
   LICENSES/OREKIT-NOTICE.txt \
   LICENSES/HIPPARCHUS-NOTICE.txt \
   THIRD-PARTY-NOTICES.md \
-  third_party_source/sidereon-core-4.2.0/tides/mod.rs \
-  third_party_source/sidereon-core-4.2.0/tides/ocean.rs \
-  third_party_source/sidereon-core-4.2.0/tides/pole.rs; do
+  third_party_source/sidereon-core-4.3.0/tides/mod.rs \
+  third_party_source/sidereon-core-4.3.0/tides/ocean.rs \
+  third_party_source/sidereon-core-4.3.0/tides/pole.rs; do
   if [[ ! -s "$package_root/$notice" ]]; then
     echo "packaged source is missing required license material: $notice" >&2
     exit 1
@@ -125,13 +125,13 @@ check_sha256 dc8ea1d4aed11cba83d3f38de87518b274260fb529f01072af9d6c553ce8c440 \
 check_sha256 d3f82a2956ae7ddf9d810baa084df421ec2dfef584648c98ad065996914e52b3 \
   "$package_root/LICENSES/HIPPARCHUS-NOTICE.txt"
 
-# Exact public sidereon-core v4.2.0 sources.
-check_sha256 0703d1b3470f59528880ae34990f064897d34876d5ff30b4fc860afdcadf7433 \
-  "$package_root/third_party_source/sidereon-core-4.2.0/tides/mod.rs"
-check_sha256 25946677944425671a92717860ac2d70f255de5403eeb1fbf98b361716821d5c \
-  "$package_root/third_party_source/sidereon-core-4.2.0/tides/ocean.rs"
+# Exact public sidereon-core v4.3.0 sources.
+check_sha256 2e2bf2f4e7c5508bcf3fbdc9bd9e5698f65368ef793030f09d84feb1be00bd6e \
+  "$package_root/third_party_source/sidereon-core-4.3.0/tides/mod.rs"
+check_sha256 bcb2379524ed7b37f812abf0a560ff9ae460c56be5037baae3c6c82d09869b77 \
+  "$package_root/third_party_source/sidereon-core-4.3.0/tides/ocean.rs"
 check_sha256 b4cc4c16bdd8ce1d8f04073602ab47dfb85a002b946ab192e8d4d2d600f0a1f8 \
-  "$package_root/third_party_source/sidereon-core-4.2.0/tides/pole.rs"
+  "$package_root/third_party_source/sidereon-core-4.3.0/tides/pole.rs"
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update

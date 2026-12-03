@@ -465,13 +465,32 @@ defmodule Sidereon.GNSS.Geometry do
 
   @doc """
   Compute receiver-to-satellite `{azimuth_rad, elevation_rad}` using RTKLIB's
-  ECEF-to-ENU rotation.
+  ECEF-to-ENU rotation. Use `try_azimuth_elevation_rtklib/2` to handle undefined
+  angles as a tagged error.
   """
   @spec azimuth_elevation_rtklib(receiver(), receiver()) :: {float(), float()}
   def azimuth_elevation_rtklib(receiver, satellite) do
     {:ok, rx} = Types.normalize_ecef(receiver)
     {:ok, sat} = Types.normalize_ecef(satellite)
     NIF.geometry_azimuth_elevation_rtklib(rx, sat)
+  end
+
+  @doc """
+  Compute receiver-to-satellite RTKLIB azimuth and elevation in radians.
+
+  Returns `{:ok, {azimuth_rad, elevation_rad}}` for defined angles and
+  `{:error, {:invalid_input, field, reason}}` when the angles are undefined.
+  Coincident positions report the field `"satellite"` and reason
+  `"coincident with receiver"`.
+  """
+  @spec try_azimuth_elevation_rtklib(receiver(), receiver()) ::
+          {:ok, {float(), float()}}
+          | {:error, {:invalid_input, String.t(), String.t()} | :invalid_receiver | :invalid_satellite}
+  def try_azimuth_elevation_rtklib(receiver, satellite) do
+    with {:ok, rx} <- Types.normalize_ecef(receiver),
+         {:ok, sat} <- Types.normalize_ecef(satellite, :invalid_satellite) do
+      NIF.geometry_try_azimuth_elevation_rtklib(rx, sat)
+    end
   end
 
   @doc """

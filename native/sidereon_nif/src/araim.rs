@@ -35,6 +35,7 @@ mod atoms {
         invalid_algorithm,
         infinity,
         conservative,
+        maast_automatic,
         add_first_pass,
         monitored,
         unmonitorable,
@@ -55,6 +56,8 @@ fn decode_algorithm(term: Term<'_>) -> Result<AraimAlgorithm, rustler::Atom> {
         .map_err(|_| atoms::invalid_algorithm())?;
     if atom == atoms::conservative() {
         Ok(AraimAlgorithm::Conservative)
+    } else if atom == atoms::maast_automatic() {
+        Ok(AraimAlgorithm::MaastAutomatic)
     } else if atom == atoms::add_first_pass() {
         Ok(AraimAlgorithm::AddFirstPass)
     } else {
@@ -65,6 +68,7 @@ fn decode_algorithm(term: Term<'_>) -> Result<AraimAlgorithm, rustler::Atom> {
 fn encode_algorithm(algorithm: AraimAlgorithm) -> rustler::Atom {
     match algorithm {
         AraimAlgorithm::Conservative => atoms::conservative(),
+        AraimAlgorithm::MaastAutomatic => atoms::maast_automatic(),
         AraimAlgorithm::AddFirstPass => atoms::add_first_pass(),
         _ => atoms::invalid_algorithm(),
     }

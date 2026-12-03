@@ -25,7 +25,7 @@ Add `:sidereon` to your dependencies in `mix.exs`:
 
 ```elixir
 def deps do
-  [{:sidereon, "~> 4.2"}]
+  [{:sidereon, "~> 4.3"}]
 end
 ```
 
@@ -43,7 +43,7 @@ optional Rustler dependency in the consuming application:
 ```elixir
 def deps do
   [
-    {:sidereon, "~> 4.2"},
+    {:sidereon, "~> 4.3"},
     {:rustler, ">= 0.0.0", optional: true}
   ]
 end
@@ -71,7 +71,7 @@ source on a host matching the target:
 ```elixir
 def deps do
   [
-    {:sidereon, "~> 4.2"},
+    {:sidereon, "~> 4.3"},
     {:rustler, ">= 0.0.0", optional: true}
   ]
 end
@@ -471,22 +471,24 @@ the initial state and selected force parameters, returning covariance,
 correlation and post-fit residuals. `OrbitParameterFitOptions` defaults to
 normalized-driver Gauss–Newton with QR and Dormand–Prince 8(5,3) (DP853),
 reproducing Orekit 13.1.10 with equivalent input data and force models. The
-default `max_iterations` is 40. The normalized-QR iteration count includes
-the initial evaluation.
+default `max_iterations` is 40. `OrbitParameterFit.iterations` counts
+Gauss–Newton steps.
 
 Both estimators honour an explicit `integrator_options.method`. With that
 field unset, `integrator: :rk4` selects RK4. Otherwise normalized QR uses DP853
 and column-scaled uses Dormand–Prince 5(4) (DP54). Select the 4.2.0 algorithm
-with `estimator: :column_scaled`, `integrator_options: IntegratorOptions.default()`
-and `max_iterations: 25`.
+with `estimator: :column_scaled`, `integrator: :dp54`,
+`integrator_options: IntegratorOptions.default()`, and `max_iterations: 25`.
 
 To retrieve the unscaled physical formal covariance alongside the scaled fit
 covariance, use
 `fit_inertial_orbit_parameters_with_formal_covariance/3`,
 `fit_sp3_ecef_orbit_parameters_with_formal_covariance/3`, and their
 `_and_validity/4` variants, returning `%FormalOrbitParameterFit{}` with
-`%FormalOrbitParameterCovariance{}`, `sigma/2`, and `correlation/3`. Positions
-in the inertial fit and SP3 observations are in metres. The fitted state uses
+`%FormalOrbitParameterCovariance{}`, `sigma/2`, and `correlation/3`. Its
+`evaluations` field includes the seed evaluation for normalized QR and is
+`nil` for column-scaled fits. Positions in the inertial fit and SP3 observations
+are in metres. The fitted state uses
 kilometres and kilometres per second at the first observation's TDB epoch.
 Both fits return `{:error, %OrbitParameterFitError{}}` for rejected options,
 with the kind, detail and diagnostic message.
@@ -496,8 +498,8 @@ For reduced orbits, `Sidereon.GNSS.ReducedOrbit.fit_gcrs_trust_region/4` fits
 caller-supplied parameter scales, and `position_velocity_gcrs_at_offset/3`
 evaluates the elements directly in metres and metres per second. Both take
 the reference epoch's `:time_scale` explicitly. Default reduced-orbit fits and
-SPP solves use SciPy's trust-region reflective algorithm with netlib numerics
-(Reference BLAS/LAPACK 3.12.1) and match SciPy run with netlib.
+SPP solves use SciPy's unbounded trust-region reflective formulation with
+Reference BLAS/LAPACK 3.12.1.
 
 Solar radiation pressure uses the apparent discs of the WGS84 oblate Earth
 and the Moon by default, with flux based on satellite–Sun distance. Construct
@@ -577,12 +579,15 @@ lie within the available coverage.
 
 `Sidereon.OrbitScoring` compares a predicted SP3 product, broadcast ephemeris
 or sampled trajectory against a precise SP3 reference. With the default
-`:inertial` triad, `score_orbit/4` uses an 11-record Hermite SP3 reference
-interpolant and IERS 2010 GCRF transformation. Call
+`:inertial` triad, `score_orbit/4` uses a Hermite SP3 reference interpolant
+through up to 11 records and an IERS 2010 GCRF transformation with zero daily
+EOP corrections and direct subdaily tidal corrections. Call
 `score_orbit_with_earth_orientation/5` with a
 `Sidereon.Iers2010EarthOrientationProvider` to supply daily Earth orientation
 for the inertial triad. Use `score_orbit_with_hermite_reference/4` to choose
 Hermite interpolation with an `:earth_fixed` triad.
+UTC prediction horizons use elapsed SI seconds when the orbit source supplies
+its UTC prediction origin.
 `tnw_components/3` resolves position differences onto tangential, normal, and
 out-of-plane axes alongside `rtn_components/3`. The report gives radial,
 transverse and normal errors, clock errors and SISRE by satellite,
@@ -602,11 +607,15 @@ values (including `:earth_orientation`) with the refusal details.
   preserves whole and fractional seconds for `Sidereon.GNSS.SP3.position_rtklib/3`
   and `transmit_state_rtklib/4`. `Sidereon.GNSS.Geometry.azimuth_elevation_rtklib/2`,
   `dop_rtklib/2`, and `Sidereon.ocean_tide_loading_rtklib/7` expose RTKLIB's
-  topocentric angles, DOP, and HARDISP ocean tide loading.
+  topocentric angles, DOP, and HARDISP ocean tide loading. Use
+  `Sidereon.GNSS.Geometry.try_azimuth_elevation_rtklib/2` to receive a tagged
+  error for undefined angles.
 - **ARAIM and chi-square:** `Sidereon.GNSS.ARAIM.araim_with_algorithm/4` and
-  `araim_detailed/4` select `AraimAlgorithm` `:conservative` (MAAST 0.4
-  baseline, the default for `araim/3`) or `:add_first_pass` (ADD v3.0) and
-  return `%AraimDetailedResult{}` with per-mode `FaultModeStatus`
+  `araim_detailed/4` select `:conservative` (the MAAST 0.4 baseline used by
+  `araim/3`, with the caller's maximum fault order), `:maast_automatic`
+  (derives the maximum fault order from event probabilities and the
+  unmonitored-risk threshold), or `:add_first_pass` (ADD v3.0).
+  `araim_detailed/4` returns `%AraimDetailedResult{}` with per-mode `FaultModeStatus`
   dispositions (`:monitored`, `:unmonitorable`, `:removed_in_allocation`).
   `Sidereon.GNSS.QC.chi2_inv_accurate/2`, `chi2_isf_accurate/2`,
   `chi2_inv_cephes/2`, and `chi2_isf_cephes/2` expose the compensated

@@ -3798,6 +3798,8 @@ defmodule Sidereon.NIF do
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def geometry_azimuth_elevation_rtklib(_receiver, _satellite), do: :erlang.nif_error(:nif_not_loaded)
+
+  def geometry_try_azimuth_elevation_rtklib(_receiver, _satellite), do: :erlang.nif_error(:nif_not_loaded)
   def geometry_dop_rtklib(_azimuth_elevation_rad, _elevation_mask_rad), do: :erlang.nif_error(:nif_not_loaded)
 
   def ocean_tide_loading_rtklib(_sta_x, _sta_y, _sta_z, _year, _month, _day, _fhr, _amplitude_m, _phase_deg),

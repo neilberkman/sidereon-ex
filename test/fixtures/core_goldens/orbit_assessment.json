@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 339ca5dc4eef6809be6f4ba386a8ca7720ca100e orbit score and parameter fit",
+  "source": "sidereon-core af54f0127ab3ca6ffdf0ff7297ca2740f38807d7 orbit score and parameter fit",
   "score": {
     "scored": 73,
     "clocked": 0,
@@ -106,7 +106,7 @@
       ]
     ],
     "condition_number": "0x4034e093e5de8de7",
-    "iterations": 4
+    "iterations": 3
   },
   "fit_defaults": {
     "observation_sigma_m": "0x3ff0000000000000",
@@ -130,7 +130,7 @@
       ]
     ],
     "condition_number": "0x40936678dd896b2f",
-    "iterations": 4,
+    "iterations": 3,
     "rms_3d_m": "0x401bedbe68bda3f6"
   },
   "ill_conditioned": {
@@ -409,7 +409,7 @@
       ]
     ],
     "seed_rms_3d_m": "0x403183da553d307d",
-    "iterations": 4,
+    "iterations": 3,
     "residual_stats": [
       "0x3ea4ce06a91dabf2",
       "0x3e802f84ba7c0033",
