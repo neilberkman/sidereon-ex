@@ -17,7 +17,11 @@ defmodule Sidereon.Forces.SolarRadiationPressure do
     :area_to_mass_m2_kg,
     moon_eclipse_enabled: nil,
     shadow_function: nil,
-    earth_shadow_model: nil
+    earth_shadow_model: nil,
+    area_m2: nil,
+    mass_kg: nil,
+    pressure_n_m2: nil,
+    reference_distance_m: nil
   ]
 
   @type t :: %__MODULE__{
@@ -25,7 +29,11 @@ defmodule Sidereon.Forces.SolarRadiationPressure do
           area_to_mass_m2_kg: float(),
           moon_eclipse_enabled: boolean() | nil,
           shadow_function: ShadowFunction.t() | nil,
-          earth_shadow_model: EarthShadowModel.t() | nil
+          earth_shadow_model: EarthShadowModel.t() | nil,
+          area_m2: float() | nil,
+          mass_kg: float() | nil,
+          pressure_n_m2: float() | nil,
+          reference_distance_m: float() | nil
         }
 
   @doc "Construct and validate the force model."
@@ -35,6 +43,36 @@ defmodule Sidereon.Forces.SolarRadiationPressure do
 
     with {:ok, fields} <- Forces.decode(NIF.force_update_occultation(native(model), :defaults)),
          do: {:ok, struct!(model, fields)}
+  end
+
+  @doc """
+  Construct and validate solar radiation pressure with explicit cross-section
+  (`m²`), mass (`kg`), solar radiation pressure (`N/m²`), and reference distance (`m`).
+  """
+  @spec with_pressure_and_spacecraft(number(), number(), number(), number(), number()) ::
+          {:ok, t()} | {:error, PropagationError.t()}
+  def with_pressure_and_spacecraft(cr, cross_section_m2, mass_kg, solar_pressure_pa, reference_distance_m) do
+    with {:ok, {area_to_mass_m2_kg, fields}} <-
+           Forces.decode(
+             NIF.force_solar_with_pressure_and_spacecraft(
+               cr / 1.0,
+               cross_section_m2 / 1.0,
+               mass_kg / 1.0,
+               solar_pressure_pa / 1.0,
+               reference_distance_m / 1.0
+             )
+           ) do
+      model = %__MODULE__{
+        cr: cr / 1.0,
+        area_to_mass_m2_kg: area_to_mass_m2_kg,
+        area_m2: cross_section_m2 / 1.0,
+        mass_kg: mass_kg / 1.0,
+        pressure_n_m2: solar_pressure_pa / 1.0,
+        reference_distance_m: reference_distance_m / 1.0
+      }
+
+      {:ok, struct!(model, fields)}
+    end
   end
 
   @doc "Return a model using the requested lunar occultation setting. Enabling it selects apparent-disc shadow."
@@ -54,6 +92,21 @@ defmodule Sidereon.Forces.SolarRadiationPressure do
 
   @doc false
   @spec native(t()) :: tuple()
+  def native(
+        %__MODULE__{
+          cr: cr,
+          area_m2: area_m2,
+          mass_kg: mass_kg,
+          pressure_n_m2: pressure_n_m2,
+          reference_distance_m: reference_distance_m
+        } = model
+      )
+      when not is_nil(area_m2) and not is_nil(mass_kg) and not is_nil(pressure_n_m2) and
+             not is_nil(reference_distance_m) do
+    {:solar_radiation_pressure_spacecraft, cr, area_m2, mass_kg, pressure_n_m2, reference_distance_m,
+     Map.take(model, [:shadow_function, :earth_shadow_model, :moon_eclipse_enabled])}
+  end
+
   def native(%__MODULE__{cr: cr, area_to_mass_m2_kg: area_to_mass_m2_kg} = model) do
     {:solar_radiation_pressure, cr, area_to_mass_m2_kg,
      Map.take(model, [:shadow_function, :earth_shadow_model, :moon_eclipse_enabled])}
@@ -77,7 +130,29 @@ defmodule Sidereon.Forces.SolarRadiationPressure do
     )
   end
 
+  @doc """
+  Evaluate cannonball solar radiation pressure acceleration in `m/s²` using
+  Orekit's apparent-disc eclipse masking. Pass the satellite, Sun and Moon
+  positions in metres.
+  """
+  @spec acceleration_with_orekit_eclipse_m(
+          t(),
+          Analytic.vector(),
+          Analytic.vector(),
+          Analytic.vector()
+        ) :: {:ok, Analytic.vector()} | {:error, PropagationError.t()}
+  def acceleration_with_orekit_eclipse_m(%__MODULE__{} = model, sat_m, sun_m, moon_m) do
+    Forces.decode(
+      NIF.force_solar_acceleration_with_orekit_eclipse_m(
+        native(model),
+        Analytic.native_vector(sat_m),
+        Analytic.native_vector(sun_m),
+        Analytic.native_vector(moon_m)
+      )
+    )
+  end
+
   @doc "Return the reference astronomical unit in kilometres."
   @spec au_km(t()) :: {:ok, float()} | {:error, PropagationError.t()}
-  def au_km(%__MODULE__{} = model), do: Forces.decode(NIF.force_solar_au_km(model.cr, model.area_to_mass_m2_kg))
+  def au_km(%__MODULE__{} = model), do: Forces.decode(NIF.force_solar_model_au_km(native(model)))
 end

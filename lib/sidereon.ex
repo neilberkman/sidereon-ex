@@ -376,6 +376,34 @@ defmodule Sidereon do
   end
 
   @doc """
+  Compute ocean tide loading station displacement in metres, ECEF, using RTKLIB's HARDISP model.
+  """
+  @spec ocean_tide_loading_rtklib(vec3(), integer(), integer(), integer(), number(), [[number()]], [[number()]]) ::
+          {:ok, vec3()} | {:error, term()}
+  def ocean_tide_loading_rtklib(station_ecef_m, year, month, day, fhr, amplitude_m, phase_deg) do
+    with {:ok, {x, y, z}} <- public_vec3(station_ecef_m, :station_ecef_m),
+         {:ok, amplitude_m} <- public_matrix(amplitude_m, :amplitude_m),
+         {:ok, phase_deg} <- public_matrix(phase_deg, :phase_deg) do
+      case NIF.ocean_tide_loading_rtklib(
+             x,
+             y,
+             z,
+             year,
+             month,
+             day,
+             fhr / 1.0,
+             amplitude_m,
+             phase_deg
+           ) do
+        {:ok, displacement} -> {:ok, displacement}
+        {:error, fields} -> {:error, {:station_tide, fields}}
+      end
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :ocean_tide_loading_rtklib)
+  end
+
+  @doc """
   Fixed inter-system time offset `to - from`, in seconds, for the atomic scales.
 
   See `Sidereon.GNSS.Time.timescale_offset/2` for the scale names and the

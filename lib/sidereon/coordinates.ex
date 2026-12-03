@@ -176,6 +176,42 @@ defmodule Sidereon.Coordinates do
   def mean_of_date_to_gcrs_matrix(datetime),
     do: NIF.mean_of_date_to_gcrs_matrix(to_nif_datetime(datetime)) |> decode_celestial()
 
+  @doc "Rotate a 3-vector from GCRS to the mean equator and equinox of date."
+  @spec gcrs_to_mean_of_date_vector(vec3(), datetime()) ::
+          {:ok, Sidereon.Bodies.vector()} | {:error, FrameTransformError.t()}
+  def gcrs_to_mean_of_date_vector({x, y, z}, datetime),
+    do: NIF.gcrs_to_mean_of_date_vector({x / 1.0, y / 1.0, z / 1.0}, to_nif_datetime(datetime)) |> decode_celestial()
+
+  @doc "Rotate a 3-vector from the mean equator and equinox of date to GCRS."
+  @spec mean_of_date_to_gcrs_vector(vec3(), datetime()) ::
+          {:ok, Sidereon.Bodies.vector()} | {:error, FrameTransformError.t()}
+  def mean_of_date_to_gcrs_vector({x, y, z}, datetime),
+    do: NIF.mean_of_date_to_gcrs_vector({x / 1.0, y / 1.0, z / 1.0}, to_nif_datetime(datetime)) |> decode_celestial()
+
+  @doc """
+  Compute topocentric azimuth, elevation, and range from a WGS84 ground station
+  to an ITRS position in kilometres using the Skyfield topocentric convention.
+  """
+  @spec itrs_to_topocentric_skyfield(vec3(), geodetic_input()) ::
+          {:ok, Sidereon.LookAngle.t()} | {:error, FrameTransformError.t()}
+  def itrs_to_topocentric_skyfield({x, y, z}, station) do
+    {lat, lon, alt_km} = geodetic_parts(station)
+
+    case NIF.itrs_to_topocentric_skyfield(
+           {x / 1.0, y / 1.0, z / 1.0},
+           lat / 1.0,
+           lon / 1.0,
+           alt_km / 1.0
+         ) do
+      {:ok, {az, el, range_km}} -> {:ok, %Sidereon.LookAngle{azimuth: az, elevation: el, range_km: range_km}}
+      {:error, fields} -> {:error, struct!(FrameTransformError, fields)}
+    end
+  end
+
+  defp geodetic_parts(%Sidereon.Geodetic{latitude: lat, longitude: lon, altitude_km: alt_km}), do: {lat, lon, alt_km}
+  defp geodetic_parts(%{latitude: lat, longitude: lon, altitude_km: alt_km}), do: {lat, lon, alt_km}
+  defp geodetic_parts({lat, lon, alt_km}), do: {lat, lon, alt_km}
+
   defp decode_celestial({:ok, _} = result), do: result
   defp decode_celestial({:error, fields}), do: {:error, struct!(FrameTransformError, fields)}
 end

@@ -9,6 +9,7 @@ defmodule Sidereon.OrbitScoring do
   alias Sidereon.GNSS.PreciseEphemerisSample
   alias Sidereon.GNSS.SP3
   alias Sidereon.GNSS.System
+  alias Sidereon.Iers2010EarthOrientationProvider
   alias Sidereon.NIF
   alias Sidereon.NifCall
 
@@ -442,10 +443,52 @@ defmodule Sidereon.OrbitScoring do
   @spec score_orbit(source(), SP3.t(), [satellite_id()], OrbitScoreOptions.t()) ::
           {:ok, OrbitScoreReport.t()} | {:error, OrbitScoreError.t()}
   def score_orbit(source, %SP3{handle: reference}, satellites, %OrbitScoreOptions{} = options) do
+    score_with_reference(satellites, options, fn satellites, options ->
+      NIF.orbit_score_evaluate(source.handle, reference, satellites, options)
+    end)
+  end
+
+  @doc """
+  Score an orbit source against a reference SP3 product with an IERS 2010
+  Earth orientation provider. The inertial triad uses the Hermite reference in
+  GCRF. The Earth-fixed triad uses the same finite difference as `score_orbit/4`.
+  """
+  @spec score_orbit_with_earth_orientation(
+          source(),
+          SP3.t(),
+          [satellite_id()],
+          OrbitScoreOptions.t(),
+          Iers2010EarthOrientationProvider.t()
+        ) :: {:ok, OrbitScoreReport.t()} | {:error, OrbitScoreError.t()}
+  def score_orbit_with_earth_orientation(
+        source,
+        %SP3{handle: reference},
+        satellites,
+        %OrbitScoreOptions{} = options,
+        %Iers2010EarthOrientationProvider{handle: provider}
+      ) do
+    score_with_reference(satellites, options, fn satellites, options ->
+      NIF.orbit_score_evaluate_with_earth_orientation(source.handle, reference, satellites, options, provider)
+    end)
+  end
+
+  @doc """
+  Score an orbit source against a reference SP3 product using Hermite interpolation
+  with an Earth-fixed triad. For an inertial triad with a supplied provider, use
+  `score_orbit_with_earth_orientation/5`.
+  """
+  @spec score_orbit_with_hermite_reference(source(), SP3.t(), [satellite_id()], OrbitScoreOptions.t()) ::
+          {:ok, OrbitScoreReport.t()} | {:error, OrbitScoreError.t()}
+  def score_orbit_with_hermite_reference(source, %SP3{handle: reference}, satellites, %OrbitScoreOptions{} = options) do
+    score_with_reference(satellites, options, fn satellites, options ->
+      NIF.orbit_score_evaluate_hermite_reference(source.handle, reference, satellites, options)
+    end)
+  end
+
+  defp score_with_reference(satellites, options, evaluate) do
     with {:ok, satellites} <- convert_all(satellites, &native_satellite/1),
          {:ok, epochs} <- native_epochs(options.epochs),
-         {:ok, report} <-
-           decode(NIF.orbit_score_evaluate(source.handle, reference, satellites, native_options(options, epochs))) do
+         {:ok, report} <- decode(evaluate.(satellites, native_options(options, epochs))) do
       {:ok, report(report)}
     else
       {:error, _} = error -> decode(error)
@@ -460,6 +503,13 @@ defmodule Sidereon.OrbitScoring do
              NIF.orbit_score_rtn_components(native_vector(difference), native_vector(position), native_vector(velocity))
            ),
          do: {:ok, struct!(RtnComponents, components)}
+  end
+
+  @doc "Resolve a position difference onto the tangential, normal and out-of-plane axes, in metres."
+  @spec tnw_components(vector(), vector(), vector()) ::
+          {:ok, {float(), float(), float()}} | {:error, OrbitScoreError.t()}
+  def tnw_components(difference, position, velocity) do
+    decode(NIF.orbit_score_tnw_components(native_vector(difference), native_vector(position), native_vector(velocity)))
   end
 
   @doc "Return inertial velocity in Earth-fixed axes from an Earth-fixed state in SI units."

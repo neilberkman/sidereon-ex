@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 17b493fe8cf6d1b45ecc0982e7d594b88cdd2b7b geopotential and radiation pressure",
+  "source": "sidereon-core 339ca5dc4eef6809be6f4ba386a8ca7720ca100e geopotential and radiation pressure",
   "initial": [
     "0x41c3410420200000",
     [
@@ -24,25 +24,25 @@
     "0x4087180000000000"
   ],
   "icgem_acceleration": [
-    "0xbe6ed638b73a73a5",
-    "0xbe2e6d16263151bd",
-    "0xbe2c677ff0c827da"
+    "0xbe6ed638b73a73aa",
+    "0xbe2e6d16263151c2",
+    "0xbe2c677ff0c827df"
   ],
-  "icgem_potential": "0x3f40634bf1e50201",
+  "icgem_potential": "0x3f40634bf1e50203",
   "egm96_acceleration": [
     "0xbe6ed0a4d28d42a5",
     "0xbe2ddc07f0bfe672",
-    "0xbe2c2d6451133c94"
+    "0xbe2c2d6451133c91"
   ],
   "srp_acceleration": [
-    "0x3d7b3ab9ab6dc756",
-    "0xbddcf23f3c8558c1",
-    "0xbdc918ababda6f30"
+    "0x3d7b3ab9ab702f4f",
+    "0xbddcf23f3c8558a6",
+    "0xbdc918ababda6e63"
   ],
   "third_body_acceleration": [
-    "0xbe29c2c000ed31f4",
-    "0xbe0e3a465261318e",
-    "0xbdfa066dc86d1969"
+    "0xbe29c2c000ed2b74",
+    "0xbe0e3a4652618df4",
+    "0xbdfa066dc86d6809"
   ],
   "srp_explicit": [
     "0xbddf7aa3c2b6ee39",
@@ -50,9 +50,9 @@
     "0xbdb0ca942ca7cd49"
   ],
   "earth_explicit": [
-    "0x3d87a9ee0cfc672f",
-    "0x3d45fa2089339090",
-    "0x3d2f2a6040ed718c"
+    "0x3d87a9ee0cfc68a0",
+    "0x3d45fa2089339203",
+    "0x3d2f2a6040edac6e"
   ],
   "ecom1": {
     "acceleration_with_sun": [

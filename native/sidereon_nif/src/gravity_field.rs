@@ -720,6 +720,22 @@ fn harmonic_gravity_body_fixed_potential_at_km2_s2(
     )
 }
 
+#[rustler::nif(schedule = "DirtyCpu")]
+fn harmonic_gravity_body_fixed_perturbation_at_si(
+    env: Env<'_>,
+    handle: ResourceArc<HarmonicGravity>,
+    position_m: Vec3,
+    epoch: f64,
+) -> Term<'_> {
+    force_result(
+        env,
+        handle
+            .0
+            .body_fixed_perturbation_at_si(position_m.into(), epoch)
+            .map(|(potential, acceleration)| (potential, vector_tuple(acceleration))),
+    )
+}
+
 #[rustler::nif]
 fn harmonic_gravity_mu_km3_s2(handle: ResourceArc<HarmonicGravity>) -> f64 {
     handle.0.mu_km3_s2()

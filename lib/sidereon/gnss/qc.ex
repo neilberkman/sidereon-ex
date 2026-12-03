@@ -982,6 +982,47 @@ defmodule Sidereon.GNSS.QC do
 
   def chi2_isf(p, k), do: raise_chi2_error!(p, k, "chi2_isf")
 
+  @doc """
+  Compensated extreme-tail chi-square inverse CDF (quantile).
+  """
+  @spec chi2_inv_accurate(number(), integer()) :: float()
+  def chi2_inv_accurate(p, k), do: call_chi2(p, k, :qc_chi2_inv_accurate, "chi2_inv_accurate")
+
+  @doc """
+  Compensated extreme-tail chi-square inverse survival function (upper-tail quantile).
+  """
+  @spec chi2_isf_accurate(number(), integer()) :: float()
+  def chi2_isf_accurate(q, k), do: call_chi2(q, k, :qc_chi2_isf_accurate, "chi2_isf_accurate")
+
+  @doc """
+  Unguarded Cephes chi-square inverse CDF (quantile).
+  """
+  @spec chi2_inv_cephes(number(), integer()) :: float()
+  def chi2_inv_cephes(p, k), do: call_chi2(p, k, :qc_chi2_inv_cephes, "chi2_inv_cephes")
+
+  @doc """
+  Unguarded Cephes chi-square inverse survival function (upper-tail quantile).
+  """
+  @spec chi2_isf_cephes(number(), integer()) :: float()
+  def chi2_isf_cephes(q, k), do: call_chi2(q, k, :qc_chi2_isf_cephes, "chi2_isf_cephes")
+
+  defp call_chi2(p, k, nif_fn, name)
+       when is_number(p) and is_integer(k) and k >= -9_223_372_036_854_775_808 and k <= 9_223_372_036_854_775_807 do
+    case chi2_probability_float(p) do
+      {:ok, probability} ->
+        case apply(NIF, nif_fn, [probability, k]) do
+          {:ok, value} -> value
+          {:error, kind} when kind in @quality_error_kinds -> raise quality_error(kind)
+          {:error, _reason} -> raise_chi2_error!(p, k, name)
+        end
+
+      :unrepresentable ->
+        raise_chi2_error!(p, k, name)
+    end
+  end
+
+  defp call_chi2(p, k, _nif_fn, name), do: raise_chi2_error!(p, k, name)
+
   defp chi2_probability_float(p) do
     {:ok, p / 1.0}
   rescue

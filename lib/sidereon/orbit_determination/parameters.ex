@@ -141,14 +141,152 @@ defmodule Sidereon.OrbitDetermination.Parameters do
     def force_parameter(%__MODULE__{} = fit, name), do: Map.get(fit.named_force_parameters, name)
   end
 
+  defmodule NormalizedQrOptions do
+    @moduledoc """
+    Scaling, tolerance, and evaluation controls for normalized-driver
+    Gauss–Newton orbit parameter estimation with QR. This struct compares by value.
+    """
+    alias Sidereon.NIF
+
+    @enforce_keys [
+      :position_scale_m,
+      :position_tolerance_m,
+      :force_parameter_scales,
+      :qr_threshold,
+      :covariance_threshold,
+      :max_evaluations
+    ]
+    defstruct @enforce_keys
+
+    @type t :: %__MODULE__{
+            position_scale_m: float(),
+            position_tolerance_m: float() | nil,
+            force_parameter_scales: %{optional(String.t()) => float()},
+            qr_threshold: float(),
+            covariance_threshold: float(),
+            max_evaluations: non_neg_integer()
+          }
+
+    @doc "Return the default normalized QR estimator options."
+    @spec default() :: t()
+    def default do
+      from_nif(NIF.orbit_fit_normalized_qr_defaults())
+    end
+
+    @doc false
+    @spec from_nif(map()) :: t()
+    def from_nif(map) do
+      struct!(__MODULE__, %{map | force_parameter_scales: Map.new(map.force_parameter_scales)})
+    end
+  end
+
+  defmodule OrbitParameterEstimator do
+    @moduledoc """
+    Nonlinear least-squares estimator selection for orbit parameter fitting.
+
+    Use `:column_scaled` for column-scaled normal equations or
+    `{:normalized_qr, %NormalizedQrOptions{}}` for normalized-driver
+    Gauss–Newton estimation with QR (the default).
+    """
+    alias Sidereon.NIF
+    alias Sidereon.OrbitDetermination.Parameters.NormalizedQrOptions
+
+    @type t :: :column_scaled | {:normalized_qr, NormalizedQrOptions.t()}
+
+    @doc "Return the default orbit parameter estimator."
+    @spec default() :: t()
+    def default do
+      case NIF.orbit_fit_estimator_default() do
+        :column_scaled -> :column_scaled
+        {:normalized_qr, options} -> {:normalized_qr, NormalizedQrOptions.from_nif(options)}
+      end
+    end
+
+    @doc "Return the column-scaled normal-equation estimator."
+    @spec column_scaled() :: :column_scaled
+    def column_scaled, do: :column_scaled
+
+    @doc "Return the normalized QR estimator with default or supplied options."
+    @spec normalized_qr(NormalizedQrOptions.t()) :: {:normalized_qr, NormalizedQrOptions.t()}
+    def normalized_qr(%NormalizedQrOptions{} = options \\ NormalizedQrOptions.default()), do: {:normalized_qr, options}
+  end
+
+  defmodule FormalOrbitParameterCovariance do
+    @moduledoc """
+    Unscaled formal parameter covariance and correlation matrices in fit
+    parameter order. This struct compares by value.
+    """
+    @enforce_keys [:matrix, :correlation, :variance_factor, :degrees_of_freedom]
+    defstruct @enforce_keys
+
+    @type t :: %__MODULE__{
+            matrix: [[float()]],
+            correlation: [[float()]],
+            variance_factor: float() | nil,
+            degrees_of_freedom: non_neg_integer()
+          }
+  end
+
+  defmodule FormalOrbitParameterFit do
+    @moduledoc """
+    Orbit parameter fit paired with its unscaled formal covariance when
+    available. This struct compares by value.
+    """
+    alias Sidereon.OrbitDetermination.Parameters.FormalOrbitParameterCovariance
+    alias Sidereon.OrbitDetermination.Parameters.OrbitParameterFit
+
+    @enforce_keys [:fit, :formal_covariance, :formal_sigmas, :formal_named_correlations]
+    defstruct @enforce_keys
+
+    @type t :: %__MODULE__{
+            fit: OrbitParameterFit.t(),
+            formal_covariance: FormalOrbitParameterCovariance.t() | nil,
+            formal_sigmas: [float() | nil],
+            formal_named_correlations: %{optional(String.t()) => %{optional(String.t()) => float() | nil}}
+          }
+
+    @doc "Return the formal standard deviation for a named parameter, if available."
+    @spec sigma(t(), String.t()) :: float() | nil
+    def sigma(%__MODULE__{fit: fit, formal_sigmas: sigmas}, name) do
+      with index when is_integer(index) <- Enum.find_index(fit.parameter_names, &(&1 == name)) do
+        Enum.at(sigmas, index)
+      end
+    end
+
+    @doc "Return the formal correlation between two named parameters, if available."
+    @spec correlation(t(), String.t(), String.t()) :: float() | nil
+    def correlation(%__MODULE__{formal_named_correlations: correlations}, first, second) do
+      correlations |> Map.get(first, %{}) |> Map.get(second)
+    end
+  end
+
   defmodule OrbitParameterFitOptions do
     @moduledoc """
     Built-in force configuration, optional drag and additional models, and
     parameters to estimate. Observation noise is a per-component standard
-    deviation in metres. The convergence threshold is in formal standard deviations.
-    A nil option uses the core default.
-    Use :infinity to accept every numerically regular normal system.
+    deviation in metres. The convergence threshold is a maximum component
+    change in normalized driver coordinates for normalized QR and a full-step
+    length in formal standard deviations for column-scaled estimation.
+
+    A nil field uses its default. Normalized-driver Gauss–Newton with QR and
+    Dormand–Prince 8(5,3) (DP853) reproduces Orekit 13.1.10's orbit-parameter
+    estimator with equivalent input data and force models. The default
+    `max_iterations` is 40. The normalized-QR iteration count includes the
+    initial evaluation.
+
+    For either estimator, an explicit `integrator_options.method` takes
+    precedence. With the method unset, `integrator: :rk4` selects RK4.
+    Otherwise the estimator selects its own default, DP853 for normalized
+    QR and Dormand–Prince 5(4) (DP54) for column-scaled. Both estimators
+    accept all three integrators.
+
+    To select the 4.2.0 algorithm, set `estimator: :column_scaled`,
+    `integrator_options: IntegratorOptions.default()` and `max_iterations: 25`.
+    With column-scaled estimation, set `max_condition_number: :infinity`
+    to accept every numerically regular normal system.
     """
+    alias Sidereon.OrbitDetermination.Parameters.OrbitParameterEstimator
+
     defstruct forces: nil,
               drag: nil,
               space_weather: nil,
@@ -162,7 +300,8 @@ defmodule Sidereon.OrbitDetermination.Parameters do
               max_iterations: nil,
               convergence_threshold: nil,
               max_condition_number: nil,
-              min_ledger_samples: nil
+              min_ledger_samples: nil,
+              estimator: nil
 
     @type t :: %__MODULE__{
             forces: list() | nil,
@@ -178,7 +317,8 @@ defmodule Sidereon.OrbitDetermination.Parameters do
             max_iterations: non_neg_integer() | nil,
             convergence_threshold: float() | nil,
             max_condition_number: float() | :infinity | nil,
-            min_ledger_samples: non_neg_integer() | nil
+            min_ledger_samples: non_neg_integer() | nil,
+            estimator: OrbitParameterEstimator.t() | nil
           }
   end
 
@@ -242,6 +382,89 @@ defmodule Sidereon.OrbitDetermination.Parameters do
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :fit_sp3_ecef_orbit_parameters) |> decode()
   end
 
+  @doc "Fit GCRF position observations and return both the fit and its unscaled formal covariance."
+  @spec fit_inertial_orbit_parameters_with_formal_covariance(
+          [InertialPositionSample.t()],
+          OrbitScoring.satellite_id(),
+          keyword()
+        ) :: {:ok, FormalOrbitParameterFit.t()} | {:error, OrbitParameterFitError.t()}
+  def fit_inertial_orbit_parameters_with_formal_covariance(samples, satellite, opts \\ []) do
+    with {:ok, {fit, nil}} <-
+           fit_inertial_orbit_parameters_with_formal_covariance_and_validity(samples, satellite, :strict, opts),
+         do: {:ok, fit}
+  end
+
+  @doc """
+  Fit GCRF position observations under an explicit UT1 policy and return the
+  fit with its unscaled formal covariance and any departure.
+  """
+  @spec fit_inertial_orbit_parameters_with_formal_covariance_and_validity(
+          [InertialPositionSample.t()],
+          OrbitScoring.satellite_id(),
+          validity(),
+          keyword()
+        ) :: {:ok, {FormalOrbitParameterFit.t(), departure()}} | {:error, OrbitParameterFitError.t()}
+  def fit_inertial_orbit_parameters_with_formal_covariance_and_validity(samples, satellite, mode, opts \\ []) do
+    with {:ok, sat} <- OrbitScoring.native_satellite(satellite),
+         {:ok, samples} <- OrbitScoring.convert_all(samples, &native_sample/1),
+         {:ok, options} <- native_options(Keyword.get(opts, :options, %OrbitParameterFitOptions{})) do
+      decode_formal(
+        NIF.fit_inertial_orbit_parameters_with_formal_covariance(samples, sat, initial_state(opts), options, mode)
+      )
+    else
+      {:error, _} = error -> decode(error)
+    end
+  rescue
+    e in ErlangError ->
+      NifCall.error(e, __STACKTRACE__, :fit_inertial_orbit_parameters_with_formal_covariance) |> decode()
+  end
+
+  @doc "Fit Earth-fixed SP3 positions and return both the fit and its unscaled formal covariance."
+  @spec fit_sp3_ecef_orbit_parameters_with_formal_covariance(SP3.t(), OrbitScoring.satellite_id(), keyword()) ::
+          {:ok, FormalOrbitParameterFit.t()} | {:error, OrbitParameterFitError.t()}
+  def fit_sp3_ecef_orbit_parameters_with_formal_covariance(product, satellite, opts \\ []) do
+    with {:ok, {fit, nil}} <-
+           fit_sp3_ecef_orbit_parameters_with_formal_covariance_and_validity(product, satellite, :strict, opts),
+         do: {:ok, fit}
+  end
+
+  @doc """
+  Fit Earth-fixed SP3 positions under an explicit UT1 policy and return the fit
+  with its unscaled formal covariance and any departure.
+  """
+  @spec fit_sp3_ecef_orbit_parameters_with_formal_covariance_and_validity(
+          SP3.t(),
+          OrbitScoring.satellite_id(),
+          validity(),
+          keyword()
+        ) :: {:ok, {FormalOrbitParameterFit.t(), departure()}} | {:error, OrbitParameterFitError.t()}
+  def fit_sp3_ecef_orbit_parameters_with_formal_covariance_and_validity(
+        %SP3{handle: product},
+        satellite,
+        mode,
+        opts \\ []
+      ) do
+    with {:ok, sat} <- OrbitScoring.native_satellite(satellite),
+         {:ok, options} <- native_options(Keyword.get(opts, :options, %OrbitParameterFitOptions{})),
+         {:ok, provider} <- native_orientation(Keyword.get(opts, :orientation_provider)) do
+      decode_formal(
+        NIF.fit_sp3_ecef_orbit_parameters_with_formal_covariance(
+          product,
+          sat,
+          initial_state(opts),
+          options,
+          mode,
+          provider
+        )
+      )
+    else
+      {:error, _} = error -> decode(error)
+    end
+  rescue
+    e in ErlangError ->
+      NifCall.error(e, __STACKTRACE__, :fit_sp3_ecef_orbit_parameters_with_formal_covariance) |> decode()
+  end
+
   defp native_orientation(nil), do: {:ok, nil}
   defp native_orientation(%Iers2010EarthOrientationProvider{handle: handle}), do: {:ok, handle}
   defp native_orientation(provider), do: invalid_option(:orientation_provider, provider)
@@ -265,7 +488,8 @@ defmodule Sidereon.OrbitDetermination.Parameters do
          {:ok, drag} <- native_drag(opts.drag),
          {:ok, weather} <- native_handle(:space_weather, opts.space_weather, SpaceWeather),
          {:ok, context} <- native_handle(:propagation_context, opts.propagation_context, PropagationContext),
-         {:ok, policy} <- native_policy(opts.space_weather_policy) do
+         {:ok, policy} <- native_policy(opts.space_weather_policy),
+         {:ok, estimator} <- native_estimator(opts.estimator) do
       {:ok,
        %{
          opts
@@ -278,12 +502,61 @@ defmodule Sidereon.OrbitDetermination.Parameters do
            observation_sigma_m: optional_float(opts.observation_sigma_m),
            convergence_threshold: optional_float(opts.convergence_threshold),
            max_condition_number:
-             if(opts.max_condition_number == :infinity, do: :infinity, else: optional_float(opts.max_condition_number))
+             if(opts.max_condition_number == :infinity, do: :infinity, else: optional_float(opts.max_condition_number)),
+           estimator: estimator
        }}
     end
   end
 
   defp native_options(options), do: invalid_option(:options, options)
+
+  defp native_estimator(nil), do: {:ok, nil}
+  defp native_estimator(:column_scaled), do: {:ok, :column_scaled}
+
+  defp native_estimator({:normalized_qr, %NormalizedQrOptions{} = qr}) when is_map(qr.force_parameter_scales) do
+    with {:ok, scales} <- native_force_parameter_scales(qr.force_parameter_scales),
+         {:ok, pos_scale} <- require_float(:position_scale_m, qr.position_scale_m),
+         {:ok, pos_tol} <- optional_checked_float(:position_tolerance_m, qr.position_tolerance_m),
+         {:ok, qr_thresh} <- require_float(:qr_threshold, qr.qr_threshold),
+         {:ok, cov_thresh} <- require_float(:covariance_threshold, qr.covariance_threshold),
+         true <-
+           (is_integer(qr.max_evaluations) and qr.max_evaluations >= 0) ||
+             invalid_option(:max_evaluations, qr.max_evaluations) do
+      {:ok,
+       {:normalized_qr,
+        %{
+          position_scale_m: pos_scale,
+          position_tolerance_m: pos_tol,
+          force_parameter_scales: scales,
+          qr_threshold: qr_thresh,
+          covariance_threshold: cov_thresh,
+          max_evaluations: qr.max_evaluations
+        }}}
+    end
+  end
+
+  defp native_estimator(other), do: invalid_option(:estimator, other)
+
+  defp native_force_parameter_scales(scales) do
+    Enum.reduce_while(scales, {:ok, []}, fn
+      {name, value}, {:ok, acc} when is_binary(name) and is_number(value) ->
+        {:cont, {:ok, [{name, value / 1.0} | acc]}}
+
+      pair, _acc ->
+        {:halt, invalid_option(:force_parameter_scales, pair)}
+    end)
+    |> case do
+      {:ok, pairs} -> {:ok, Enum.reverse(pairs)}
+      {:error, _} = err -> err
+    end
+  end
+
+  defp require_float(_key, value) when is_number(value), do: {:ok, value / 1.0}
+  defp require_float(key, value), do: invalid_option(key, value)
+
+  defp optional_checked_float(_key, nil), do: {:ok, nil}
+  defp optional_checked_float(_key, value) when is_number(value), do: {:ok, value / 1.0}
+  defp optional_checked_float(key, value), do: invalid_option(key, value)
 
   defp native_force_tokens(nil), do: {:ok, nil}
   defp native_force_tokens(forces), do: Propagator.native_force_tokens(forces)
@@ -315,20 +588,46 @@ defmodule Sidereon.OrbitDetermination.Parameters do
   defp decode({:error, _} = error), do: NifCall.decode(error, OrbitParameterFitError)
 
   defp decode({:ok, {fit, departure}}) do
-    fit =
-      struct!(OrbitParameterFit, %{
-        fit
-        | force_parameters: Enum.map(fit.force_parameters, &struct!(EstimatedForceParameter, &1)),
-          named_force_parameters: Map.new(fit.named_force_parameters, &{&1.name, struct!(EstimatedForceParameter, &1)}),
-          named_correlations:
-            Map.new(Enum.zip(fit.parameter_names, fit.named_correlations), fn {name, row} ->
-              {name, Map.new(Enum.zip(fit.parameter_names, row))}
-            end),
-          covariance: struct!(OrbitParameterCovariance, fit.covariance),
-          residuals: Enum.map(fit.residuals, &struct!(OrbitRtnResidual, &1)),
-          residual_stats: struct!(OrbitResidualStats, fit.residual_stats)
-      })
+    {:ok, {decode_fit(fit), departure}}
+  end
 
-    {:ok, {fit, departure}}
+  defp decode_formal({:error, _} = error), do: NifCall.decode(error, OrbitParameterFitError)
+
+  defp decode_formal({:ok, {formal, departure}}) do
+    fit = decode_fit(formal.fit)
+
+    covariance =
+      case formal.formal_covariance do
+        nil -> nil
+        cov -> struct!(FormalOrbitParameterCovariance, cov)
+      end
+
+    named_correlations =
+      Map.new(Enum.zip(fit.parameter_names, formal.formal_named_correlations), fn {name, row} ->
+        {name, Map.new(Enum.zip(fit.parameter_names, row))}
+      end)
+
+    {:ok,
+     {%FormalOrbitParameterFit{
+        fit: fit,
+        formal_covariance: covariance,
+        formal_sigmas: formal.formal_sigmas,
+        formal_named_correlations: named_correlations
+      }, departure}}
+  end
+
+  defp decode_fit(fit) do
+    struct!(OrbitParameterFit, %{
+      fit
+      | force_parameters: Enum.map(fit.force_parameters, &struct!(EstimatedForceParameter, &1)),
+        named_force_parameters: Map.new(fit.named_force_parameters, &{&1.name, struct!(EstimatedForceParameter, &1)}),
+        named_correlations:
+          Map.new(Enum.zip(fit.parameter_names, fit.named_correlations), fn {name, row} ->
+            {name, Map.new(Enum.zip(fit.parameter_names, row))}
+          end),
+        covariance: struct!(OrbitParameterCovariance, fit.covariance),
+        residuals: Enum.map(fit.residuals, &struct!(OrbitRtnResidual, &1)),
+        residual_stats: struct!(OrbitResidualStats, fit.residual_stats)
+    })
   end
 end

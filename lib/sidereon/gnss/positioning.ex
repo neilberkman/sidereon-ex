@@ -14,6 +14,9 @@ defmodule Sidereon.GNSS.Positioning do
   lives on the Elixir side; this module marshals units and epoch arguments and
   decodes the result.
 
+  Default SPP solves use SciPy's trust-region reflective algorithm with netlib
+  numerics (Reference BLAS/LAPACK 3.12.1) and match SciPy run with netlib.
+
   ## Units at the boundary
 
     * pseudoranges and the initial guess position/clock are **meters**;
@@ -60,6 +63,7 @@ defmodule Sidereon.GNSS.Positioning do
   alias Sidereon.GNSS.Staleness.StalenessMetadata
   alias Sidereon.GNSS.Time
   alias Sidereon.GNSS.Time.ExactEpoch
+  alias Sidereon.GNSS.Time.RtklibEpoch
   alias Sidereon.NIF
   alias Sidereon.NifCall
 
@@ -320,6 +324,79 @@ defmodule Sidereon.GNSS.Positioning do
           }
   end
 
+  defmodule RtklibFaultExclusion do
+    @moduledoc "Single-satellite fault exclusion policy for the RTKLIB SPP solver."
+    @type t :: :off | :on_failure | :always
+  end
+
+  defmodule RtklibSppOptions do
+    @moduledoc "Options for the RTKLIB single-point-positioning solver. This struct compares by value."
+    alias Sidereon.GNSS.Positioning.RtklibFaultExclusion
+    alias Sidereon.NIF
+
+    @enforce_keys [:elevation_mask_rad, :fault_exclusion]
+    defstruct [:elevation_mask_rad, :fault_exclusion]
+
+    @type t :: %__MODULE__{
+            elevation_mask_rad: float(),
+            fault_exclusion: RtklibFaultExclusion.t()
+          }
+
+    @doc "Return the default RTKLIB SPP solver options."
+    @spec default() :: t()
+    def default do
+      {elevation_mask_rad, fault_exclusion} = NIF.rtklib_spp_options_default()
+      %__MODULE__{elevation_mask_rad: elevation_mask_rad, fault_exclusion: fault_exclusion}
+    end
+  end
+
+  defmodule RtklibSppSolution do
+    @moduledoc """
+    Solution returned by `Sidereon.GNSS.Positioning.solve_rtklib/4`.
+    This struct compares by value.
+    """
+    alias Sidereon.GNSS.Positioning.Solution
+
+    @enforce_keys [
+      :position_m,
+      :gps_clock_s,
+      :inter_system_clock_s,
+      :iterations,
+      :chi_square,
+      :used_satellites,
+      :residuals_m,
+      :variances_m2,
+      :excluded,
+      :dop
+    ]
+    defstruct @enforce_keys
+
+    @type t :: %__MODULE__{
+            position_m: {float(), float(), float()},
+            gps_clock_s: float(),
+            inter_system_clock_s: [float()],
+            iterations: non_neg_integer(),
+            chi_square: float(),
+            used_satellites: [String.t()],
+            residuals_m: [float()],
+            variances_m2: [float()],
+            excluded: String.t() | nil,
+            dop: Solution.dop()
+          }
+  end
+
+  defmodule RtklibSppError do
+    @moduledoc "A refusal from `Sidereon.GNSS.Positioning.solve_rtklib/4`."
+    defstruct [:kind, :detail, :message]
+
+    @type kind :: :invalid_input | :singular | :iteration_limit | :gdop
+    @type t :: %__MODULE__{kind: kind(), detail: map(), message: String.t()}
+
+    defimpl String.Chars do
+      def to_string(error), do: error.message
+    end
+  end
+
   @typedoc "A `{satellite_id, pseudorange_m}` pseudorange observation."
   @type observation :: {String.t(), number()}
 
@@ -528,6 +605,128 @@ defmodule Sidereon.GNSS.Positioning do
   def solve_broadcast(%Broadcast{} = source, observations, epoch, opts \\ []) when is_list(observations) do
     solve(source, observations, epoch, opts)
   end
+
+  @doc """
+  Solve single-point positioning from broadcast navigation data using the
+  RTKLIB `pntpos` solver.
+
+  `observations` is a list of `{satellite_id, pseudorange_m}` pairs and
+  `receive_epoch` is an `Sidereon.GNSS.Time.RtklibEpoch`.
+
+  ## Options
+
+    * `:options` - `%Sidereon.GNSS.Positioning.RtklibSppOptions{}` (default `RtklibSppOptions.default/0`)
+    * `:elevation_mask_rad` - overrides `options.elevation_mask_rad` when given
+    * `:fault_exclusion` - overrides `options.fault_exclusion` (`:off`, `:on_failure`, `:always`)
+    * `:initial_guess` - `{x_m, y_m, z_m}` starting ECEF position in metres (default `{0.0, 0.0, 0.0}`)
+    * `:ionosphere` - apply the Klobuchar ionosphere model (default `false`)
+    * `:troposphere` - apply the RTKLIB Saastamoinen troposphere model (default `false`)
+    * `:klobuchar_alpha` - 4-tuple of broadcast alpha coefficients (default zeros)
+    * `:klobuchar_beta` - 4-tuple of broadcast beta coefficients (default zeros)
+    * `:pseudorange_code` - `:single_frequency` (default) or `:ionosphere_free`
+  """
+  @spec solve_rtklib(Broadcast.t(), [observation()], RtklibEpoch.t(), keyword()) ::
+          {:ok, RtklibSppSolution.t()} | {:error, RtklibSppError.t()}
+  def solve_rtklib(source, observations, receive_epoch, opts \\ [])
+
+  def solve_rtklib(%Broadcast{handle: handle}, observations, %RtklibEpoch{handle: epoch}, opts)
+      when is_list(observations) and is_list(opts) do
+    with {:ok, obs} <- normalize_rtklib_observations(observations),
+         {:ok, initial_guess} <- normalize_rtklib_guess(Keyword.get(opts, :initial_guess, {0.0, 0.0, 0.0})),
+         {:ok, alpha} <- normalize_rtklib_tuple4(Keyword.get(opts, :klobuchar_alpha, @default_alpha)),
+         {:ok, beta} <- normalize_rtklib_tuple4(Keyword.get(opts, :klobuchar_beta, @default_beta)),
+         {:ok, pseudorange_code} <- rtklib_pseudorange_code(opts),
+         {:ok, elevation_mask_rad, fault_exclusion} <- rtklib_options(opts),
+         {:ok, apply_iono} <- rtklib_bool(Keyword.get(opts, :ionosphere, false), :ionosphere),
+         {:ok, apply_tropo} <- rtklib_bool(Keyword.get(opts, :troposphere, false), :troposphere) do
+      case NIF.spp_solve_rtklib(
+             handle,
+             obs,
+             epoch,
+             initial_guess,
+             apply_iono,
+             apply_tropo,
+             alpha,
+             beta,
+             pseudorange_code,
+             elevation_mask_rad,
+             fault_exclusion
+           ) do
+        {:ok, solution} -> {:ok, struct!(RtklibSppSolution, solution)}
+        {:error, fields} -> {:error, struct!(RtklibSppError, fields)}
+      end
+    end
+  rescue
+    e in ErlangError ->
+      {:error, %RtklibSppError{kind: :invalid_input, detail: %{}, message: NifCall.describe(e)}}
+  end
+
+  def solve_rtklib(_source, _observations, _receive_epoch, _opts) do
+    {:error, %RtklibSppError{kind: :invalid_input, detail: %{}, message: "invalid RTKLIB SPP arguments"}}
+  end
+
+  defp normalize_rtklib_observations(observations) do
+    Enum.reduce_while(observations, {:ok, []}, fn
+      {sat, pr}, {:ok, acc} when is_binary(sat) and is_number(pr) ->
+        {:cont, {:ok, [{sat, pr / 1.0} | acc]}}
+
+      _other, _acc ->
+        {:halt, {:error, %RtklibSppError{kind: :invalid_input, detail: %{}, message: "invalid observation entry"}}}
+    end)
+    |> case do
+      {:ok, list} -> {:ok, Enum.reverse(list)}
+      {:error, _} = err -> err
+    end
+  end
+
+  defp normalize_rtklib_guess({x, y, z}) when is_number(x) and is_number(y) and is_number(z),
+    do: {:ok, {x / 1.0, y / 1.0, z / 1.0}}
+
+  defp normalize_rtklib_guess(_other),
+    do: {:error, %RtklibSppError{kind: :invalid_input, detail: %{}, message: "invalid initial_guess"}}
+
+  defp normalize_rtklib_tuple4({a, b, c, d}) when is_number(a) and is_number(b) and is_number(c) and is_number(d),
+    do: {:ok, {a / 1.0, b / 1.0, c / 1.0, d / 1.0}}
+
+  defp normalize_rtklib_tuple4([a, b, c, d]) when is_number(a) and is_number(b) and is_number(c) and is_number(d),
+    do: {:ok, {a / 1.0, b / 1.0, c / 1.0, d / 1.0}}
+
+  defp normalize_rtklib_tuple4(_other),
+    do: {:error, %RtklibSppError{kind: :invalid_input, detail: %{}, message: "expected 4-element Klobuchar tuple"}}
+
+  defp rtklib_pseudorange_code(opts) do
+    case pseudorange_code_option(opts) do
+      {:ok, code} -> {:ok, code}
+      {:error, _} -> {:error, %RtklibSppError{kind: :invalid_input, detail: %{}, message: "invalid pseudorange_code"}}
+    end
+  end
+
+  defp rtklib_bool(value, _key) when is_boolean(value), do: {:ok, value}
+
+  defp rtklib_bool(_value, key),
+    do: {:error, %RtklibSppError{kind: :invalid_input, detail: %{}, message: "expected boolean for #{key}"}}
+
+  defp rtklib_options(opts) do
+    base = Keyword.get(opts, :options)
+
+    with {:ok, %RtklibSppOptions{elevation_mask_rad: base_mask, fault_exclusion: base_excl}} <-
+           normalize_rtklib_struct(base) do
+      mask = Keyword.get(opts, :elevation_mask_rad, base_mask)
+      excl = Keyword.get(opts, :fault_exclusion, base_excl)
+
+      if is_number(mask) do
+        {:ok, mask / 1.0, excl}
+      else
+        {:error, %RtklibSppError{kind: :invalid_input, detail: %{}, message: "invalid elevation_mask_rad"}}
+      end
+    end
+  end
+
+  defp normalize_rtklib_struct(nil), do: {:ok, RtklibSppOptions.default()}
+  defp normalize_rtklib_struct(%RtklibSppOptions{} = options), do: {:ok, options}
+
+  defp normalize_rtklib_struct(_other),
+    do: {:error, %RtklibSppError{kind: :invalid_input, detail: %{}, message: "invalid RtklibSppOptions"}}
 
   @doc "Solve SPP using an exact receive label and separate civil-day model fields."
   @spec solve_at_exact_epoch(

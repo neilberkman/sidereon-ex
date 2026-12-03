@@ -1,3 +1,5 @@
+use std::sync::Mutex;
+
 use crate::analytic::{BrouwerLyddanePropagator, EcksteinHechlerPropagator};
 use crate::broadcast::BroadcastResource;
 use crate::de::DeResource;
@@ -7,10 +9,11 @@ use crate::orbit_scoring::{decode_satellite, orbit_score_error, Source};
 use crate::sp3::Sp3Resource;
 use crate::variational::DenseOutputResource;
 use crate::{vector_tuple, Vec3};
-use rustler::{Encoder, Env, NifMap, NifResult, ResourceArc, Term};
+use rustler::{Encoder, Env, NifMap, NifResult, NifUnitEnum, ResourceArc, Term};
 use sidereon_core::astro::attitude::gnss::{
     self, AttitudeMode, AttitudeTrajectory, CosineTurnParameters, CosineTurnStartAngle, DybAxes,
-    GnssAttitude, GnssAttitudeError, GnssAttitudeLaw, NominalYaw, OrbitAttitudeTrajectory,
+    GnssAttitude, GnssAttitudeError, GnssAttitudeEvaluation, GnssAttitudeLaw, NominalYaw,
+    OrbitAttitudeTrajectory, OrekitGnssAttitudeProvider, TurnTiming,
 };
 use sidereon_core::astro::attitude::gnss::{
     BeidouManufacturer, BeidouOrbitClass, GnssBlock, GnssBlockError,
@@ -18,7 +21,7 @@ use sidereon_core::astro::attitude::gnss::{
 use sidereon_core::astro::frames::TdbEarthOrientationProvider;
 use sidereon_core::orbit_scoring::OrbitScoreError;
 
-rustler::atoms! { trajectory_unavailable, invalid_parameter, beidou_manufacturer_required, turn_end_not_found, outside_validated_domain, value, reason, nominal, noon_turn, midnight_turn, shadow, modified_yaw_steering, beidou2_geo, beidou2_igso, beidou2_meo, beidou3_geo, beidou3_igso, beidou3_meo, beidou3_meo_unknown_manufacturer, beidou_orbit_class_required, beidou_orbit_normal_switch, beta0_rad, beta_x_rad, beta_y_rad, block_type, cast, colinearity, cosine_turn, degenerate_geometry, field, fixed_beta_yaw_steering, galileo_foc, galileo_iov, glonass_m, gps_iia, gps_iif, gps_iii, gps_iir, gps_iirm, name, no_default_yaw_rate, non_finite, on_to_ys_beta_rad, orbit_angle, orbit_normal, prn, secm_beta0_rad, shadow_limit_rad, t_s, unknown, unsupported, yaw_bias_rad, yaw_rate_rad_s, ys_to_on_beta_rad, zero_length }
+rustler::atoms! { error, poisoned_resource, trajectory_unavailable, invalid_parameter, beidou_manufacturer_required, turn_end_not_found, outside_validated_domain, value, reason, nominal, noon_turn, midnight_turn, shadow, modified_yaw_steering, beidou2_geo, beidou2_igso, beidou2_meo, beidou3_geo, beidou3_igso, beidou3_meo, beidou3_meo_unknown_manufacturer, beidou_orbit_class_required, beidou_orbit_normal_switch, beta0_rad, beta_x_rad, beta_y_rad, block_type, cast, colinearity, cosine_turn, degenerate_geometry, field, fixed_beta_yaw_steering, galileo_foc, galileo_iov, galileo_iov_yaw_rate, geometric, glonass_m, gps_iia, gps_iif, gps_iii, gps_iir, gps_iirm, name, no_default_yaw_rate, non_finite, on_to_ys_beta_rad, orbit_angle, orbit_normal, orekit_single_epoch, prn, secm_beta0_rad, shadow_limit_rad, t_s, unknown, unsupported, yaw_bias_rad, yaw_rate_rad_s, ys_to_on_beta_rad, zero_length }
 
 fn gnss_attitude_error(env: Env<'_>, error: GnssAttitudeError) -> Refusal<'_> {
     let (kind, detail) = match &error {
@@ -591,6 +594,9 @@ fn decode_law(term: Term<'_>) -> NifResult<GnssAttitudeLaw> {
             beta_x_rad: number(beta_x_rad())?,
             beta_y_rad: number(beta_y_rad())?,
         },
+        tag if tag == galileo_iov_yaw_rate() => GnssAttitudeLaw::GalileoIovYawRate {
+            yaw_rate_rad_s: number(yaw_rate_rad_s())?,
+        },
         tag if tag == cosine_turn() => {
             GnssAttitudeLaw::CosineTurn(parameters.decode::<CosineTurn>()?.try_into()?)
         }
@@ -799,6 +805,135 @@ fn gnss_attitude<'a>(
         .and_then(|attitude| {
             attitude
                 .map(Attitude::from)
+                .map_err(|error| gnss_attitude_error(env, error))
+        });
+    Ok(encode_result(env, result))
+}
+
+#[derive(NifUnitEnum)]
+enum Timing {
+    Geometric,
+    OrekitSingleEpoch,
+}
+
+impl From<Timing> for TurnTiming {
+    fn from(value: Timing) -> Self {
+        match value {
+            Timing::Geometric => Self::Geometric,
+            Timing::OrekitSingleEpoch => Self::OrekitSingleEpoch,
+        }
+    }
+}
+
+fn encode_turn_timing(timing: TurnTiming) -> rustler::Atom {
+    match timing {
+        TurnTiming::Geometric => geometric(),
+        TurnTiming::OrekitSingleEpoch => orekit_single_epoch(),
+        _ => unknown(),
+    }
+}
+
+#[derive(NifMap)]
+#[rustler(encode)]
+struct Evaluation {
+    mode: rustler::Atom,
+    yaw_rad: f64,
+    nominal_yaw_rad: Option<f64>,
+    beta_rad: f64,
+    orbit_angle_rad: Option<f64>,
+    body_x: Vec3,
+    body_y: Vec3,
+    body_z: Vec3,
+    dyb: Option<Dyb>,
+}
+
+impl From<GnssAttitudeEvaluation> for Evaluation {
+    fn from(attitude: GnssAttitudeEvaluation) -> Self {
+        let mode = match attitude.mode {
+            AttitudeMode::Nominal => nominal(),
+            AttitudeMode::NoonTurn => noon_turn(),
+            AttitudeMode::MidnightTurn => midnight_turn(),
+            AttitudeMode::Shadow => shadow(),
+            AttitudeMode::OrbitNormal => orbit_normal(),
+            AttitudeMode::ModifiedYawSteering => modified_yaw_steering(),
+            _ => unknown(),
+        };
+        Self {
+            mode,
+            yaw_rad: attitude.yaw_rad,
+            nominal_yaw_rad: attitude.nominal_yaw_rad,
+            beta_rad: attitude.beta_rad,
+            orbit_angle_rad: attitude.orbit_angle_rad,
+            body_x: vector_tuple(attitude.body_x),
+            body_y: vector_tuple(attitude.body_y),
+            body_z: vector_tuple(attitude.body_z),
+            dyb: attitude.dyb.map(Into::into),
+        }
+    }
+}
+
+#[rustler::nif]
+fn attitude_turn_timing_default() -> rustler::Atom {
+    encode_turn_timing(TurnTiming::default())
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn gnss_attitude_with_turn_timing<'a>(
+    env: Env<'a>,
+    law: Term<'a>,
+    trajectory: Trajectory,
+    epoch: f64,
+    timing: Timing,
+) -> NifResult<Term<'a>> {
+    let law = decode_law(law)?;
+    let timing: TurnTiming = timing.into();
+    let result = trajectory
+        .with_trajectory(|trajectory| {
+            gnss::gnss_attitude_with_turn_timing(&law, trajectory, epoch, timing)
+        })?
+        .map_err(|error| orbit_score_error(env, error))
+        .and_then(|attitude| {
+            attitude
+                .map(Evaluation::from)
+                .map_err(|error| gnss_attitude_error(env, error))
+        });
+    Ok(encode_result(env, result))
+}
+
+struct OrekitAttitudeProviderResource {
+    provider: Mutex<OrekitGnssAttitudeProvider>,
+}
+
+#[rustler::resource_impl]
+impl rustler::Resource for OrekitAttitudeProviderResource {}
+
+#[rustler::nif]
+fn orekit_gnss_attitude_provider_new(
+    law: Term<'_>,
+) -> NifResult<ResourceArc<OrekitAttitudeProviderResource>> {
+    let law = decode_law(law)?;
+    Ok(ResourceArc::new(OrekitAttitudeProviderResource {
+        provider: Mutex::new(OrekitGnssAttitudeProvider::new(law)),
+    }))
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn orekit_gnss_attitude_provider_attitude<'a>(
+    env: Env<'a>,
+    provider: ResourceArc<OrekitAttitudeProviderResource>,
+    trajectory: Trajectory,
+    epoch: f64,
+) -> NifResult<Term<'a>> {
+    let mut guard = match provider.provider.lock() {
+        Ok(guard) => guard,
+        Err(_) => return Ok((error(), poisoned_resource()).encode(env)),
+    };
+    let result = trajectory
+        .with_trajectory(|trajectory| guard.attitude(trajectory, epoch))?
+        .map_err(|error| orbit_score_error(env, error))
+        .and_then(|attitude| {
+            attitude
+                .map(Evaluation::from)
                 .map_err(|error| gnss_attitude_error(env, error))
         });
     Ok(encode_result(env, result))

@@ -1,44 +1,44 @@
 {
-  "source": "sidereon-core 17b493fe8cf6d1b45ecc0982e7d594b88cdd2b7b orbit attitude and continuous propagation",
+  "source": "sidereon-core 339ca5dc4eef6809be6f4ba386a8ca7720ca100e orbit attitude and continuous propagation",
   "modes": {
     "nominal": {
       "epoch": "0x0000000000000000",
       "attitude": {
         "mode": "nominal",
-        "yaw_rad": "0x400921d3a4b62e80",
-        "nominal_yaw_rad": "0x400921d3a4b62e80",
-        "beta_rad": "0xbf1384b6791a4000",
-        "orbit_angle_rad": "0xbffc07b9cb0cbd84",
+        "yaw_rad": "0x400921d3a4b62f82",
+        "nominal_yaw_rad": "0x400921d3a4b62f82",
+        "beta_rad": "0xbf1384b6789a8000",
+        "orbit_angle_rad": "0xbffc07b9cb0cc254",
         "body_x": [
-          "0x8000000000000000",
-          "0xbfed5c0354c06d05",
-          "0xbfd9752e5d342a69"
+          "0x0000000000000000",
+          "0xbfed5c0354c06ea1",
+          "0xbfd9752e5d3422ff"
         ],
         "body_y": [
           "0x0000000000000000",
-          "0xbfd9752e5d342a69",
-          "0x3fed5c0354c06d05"
+          "0xbfd9752e5d3422fe",
+          "0x3fed5c0354c06ea1"
         ],
         "body_z": [
           "0xbff0000000000000",
-          "0x8000000000000000",
-          "0x8000000000000000"
+          "0x0000000000000000",
+          "0x0000000000000000"
         ],
         "dyb": {
           "d": [
-            "0x3fc707d91f594da9",
-            "0xbfece159f62bc887",
-            "0xbfd90ad20b221a59"
+            "0x3fc707d91f597384",
+            "0xbfece159f62bc885",
+            "0xbfd90ad20b2211a3"
           ],
           "y": [
             "0x0000000000000000",
-            "0xbfd9752e5d342a70",
-            "0x3fed5c0354c06d03"
+            "0xbfd9752e5d3422fd",
+            "0x3fed5c0354c06ea0"
           ],
           "b": [
-            "0xbfef7a4e67a374f4",
-            "0xbfc52155ba5e818f",
-            "0xbfb25277b0b4da8f"
+            "0xbfef7a4e67a37336",
+            "0xbfc52155ba5ea573",
+            "0xbfb25277b0b4f350"
           ]
         }
       }
@@ -47,40 +47,40 @@
       "epoch": "0x40e0680000000000",
       "attitude": {
         "mode": "noon_turn",
-        "yaw_rad": "0x3fc221d9f5a706df",
-        "nominal_yaw_rad": "0x40081e632720561c",
-        "beta_rad": "0xbf2240f9167a6000",
-        "orbit_angle_rad": "0xc0091fbe623ab7ca",
+        "yaw_rad": "0x3fc221d9f588a510",
+        "nominal_yaw_rad": "0x40081e632722e7bf",
+        "beta_rad": "0xbf2240f916382000",
+        "orbit_angle_rad": "0xc0091fbe623aba30",
         "body_x": [
-          "0x3fef1d92eab15263",
-          "0x3fcd088c0082bd1c",
-          "0xbfac5adc73205992"
+          "0x3fef1d92eab25fad",
+          "0x3fcd088c00778479",
+          "0xbfac5adc72b0acec"
         ],
         "body_y": [
-          "0xbfc1ba3b840badcb",
-          "0x3fd7a37b658db24d",
-          "0xbfed67b7b8c548ce"
+          "0xbfc1ba3b83ee22f7",
+          "0x3fd7a37b65912463",
+          "0xbfed67b7b8c5b47e"
         ],
         "body_z": [
-          "0xbfc80f93c0003b13",
-          "0x3fecd67c224a650c",
+          "0xbfc80f93c0003b35",
+          "0x3fecd67c224a650b",
           "0x3fd8fee87b29ccdd"
         ],
         "dyb": {
           "d": [
-            "0x3fc7ec65a90e177b",
-            "0xbfecd79201041d3c",
-            "0xbfd90256f29497fb"
+            "0x3fc7ec65a90e3d51",
+            "0xbfecd79201041d3a",
+            "0xbfd90256f2948eef"
           ],
           "y": [
-            "0xbfbfd468e240a1bd",
-            "0xbfdaa45bc567eb26",
-            "0x3fecd27d1920ea96"
+            "0xbfbfd468e1f0724c",
+            "0xbfdaa45bc5656f5a",
+            "0x3fecd27d1922dfb9"
           ],
           "b": [
-            "0xbfef2eedc6ab62fc",
-            "0xbfbea848d0d5fc94",
-            "0xbfc84d9d6f7ef4c6"
+            "0xbfef2eedc6aca88d",
+            "0xbfbea848d0f88802",
+            "0xbfc84d9d6f59f404"
           ]
         }
       }
@@ -89,40 +89,40 @@
       "epoch": "0x40c78e0000000000",
       "attitude": {
         "mode": "midnight_turn",
-        "yaw_rad": "0x4007562af42d6284",
-        "nominal_yaw_rad": "0x3f98c7da17650b80",
-        "beta_rad": "0xbf1f300b819c0000",
-        "orbit_angle_rad": "0x3f74220761e8b800",
+        "yaw_rad": "0x4007562af42f620c",
+        "nominal_yaw_rad": "0x3f98c7da1703d423",
+        "beta_rad": "0xbf1f300b811a4000",
+        "orbit_angle_rad": "0x3f74220761e3ea00",
         "body_x": [
-          "0x3feea51050a11476",
-          "0x3fd0643bf3dd7686",
-          "0xbfc0d75e5f62da93"
+          "0x3feea51050a2d3cd",
+          "0x3fd0643bf3d7e09d",
+          "0xbfc0d75e5f45b9aa"
         ],
         "body_y": [
-          "0x3fcbfc096d4a8c73",
-          "0xbfd65cfff677d09c",
-          "0x3fed27ba83ab07ab"
+          "0x3fcbfc096d2bee91",
+          "0xbfd65cfff67be8b5",
+          "0x3fed27ba83ac14e2"
         ],
         "body_z": [
-          "0x3fc7fbdeacd6302c",
-          "0xbfecd7485c56b6ea",
-          "0xbfd8fff6163c2bdd"
+          "0x3fc7fbdeacd63039",
+          "0xbfecd7485c56b6e9",
+          "0xbfd8fff6163c2bdb"
         ],
         "dyb": {
           "d": [
-            "0x3fc75d9d459a3af4",
-            "0xbfecddb9e3eb25fa",
-            "0xbfd907ad342b7c2d"
+            "0x3fc75d9d459a60cb",
+            "0xbfecddb9e3eb25f9",
+            "0xbfd907ad342b7356"
           ],
           "y": [
-            "0x3f98684ae9a62acb",
-            "0x3fd9b5c99f4cfdd8",
-            "0xbfed4b623a477eb8"
+            "0x3f98684ae946c87d",
+            "0x3fd9b5c99f4c01cd",
+            "0xbfed4b623a47c9e4"
           ],
           "b": [
-            "0x3fef73fcda27c9c0",
-            "0x3fc4326c51c5a441",
-            "0x3fb846f77eed3c44"
+            "0x3fef73fcda27da7f",
+            "0x3fc4326c51caa7ef",
+            "0x3fb846f77ed71fe7"
           ]
         }
       }
@@ -131,40 +131,40 @@
       "epoch": "0x40c4640000000000",
       "attitude": {
         "mode": "shadow",
-        "yaw_rad": "0x40091e61ae51eace",
-        "nominal_yaw_rad": "0x400920ef282e78b4",
-        "beta_rad": "0xbf1eb56820e38000",
-        "orbit_angle_rad": "0xbfcd93c86f644080",
+        "yaw_rad": "0x40091e61ae51ff95",
+        "nominal_yaw_rad": "0x400920ef282e7d20",
+        "beta_rad": "0xbf1eb56820624000",
+        "orbit_angle_rad": "0xbfcd93c86f646700",
         "body_x": [
-          "0x3feff69e3ef17676",
-          "0xbfa61d4ea23012a0",
-          "0xbf951355921eb241"
+          "0x3feff69e3ef1769a",
+          "0xbfa61d4ea2322352",
+          "0xbf951355921529ff"
         ],
         "body_y": [
-          "0x3f5bf14357cb1271",
-          "0xbfd974c8e1404626",
-          "0x3fed5c1601661698"
+          "0x3f5bf14357250b36",
+          "0xbfd974c8e1403ef6",
+          "0x3fed5c160166184f"
         ],
         "body_z": [
-          "0xbfa87b34098e12a9",
+          "0xbfa87b34098e126c",
           "0xbfed53c407caeaa0",
-          "0xbfd96c1d4dd263cb"
+          "0xbfd96c1d4dd263ca"
         ],
         "dyb": {
           "d": [
-            "0x3fc75182023916d6",
-            "0xbfecde3dbc267fc4",
-            "0xbfd9081f89a196d2"
+            "0x3fc7518202393ca7",
+            "0xbfecde3dbc267fc3",
+            "0xbfd9081f89a18e02"
           ],
           "y": [
-            "0x3f3e2dc050051903",
-            "0xbfd973e5c863c868",
-            "0x3fed5c4a4f218187"
+            "0x3f3e2dc04f77f846",
+            "0xbfd973e5c863c6dd",
+            "0x3fed5c4a4f2181e1"
           ],
           "b": [
-            "0xbfef76ea52414fa2",
-            "0xbfc56b0527cb9702",
-            "0xbfb270e84e604261"
+            "0xbfef76ea52414de4",
+            "0xbfc56b0527cb9e5a",
+            "0xbfb270e84e60dea6"
           ]
         }
       }
@@ -173,19 +173,19 @@
       "epoch": "0x0000000000000000",
       "attitude": {
         "mode": "modified_yaw_steering",
-        "yaw_rad": "0x400851cce77fdee8",
-        "nominal_yaw_rad": "0x400921d3a4b62e80",
-        "beta_rad": "0xbf1384b6791a4000",
-        "orbit_angle_rad": "0xbffc07b9cb0cbd84",
+        "yaw_rad": "0x400851cce77fdedd",
+        "nominal_yaw_rad": "0x400921d3a4b62f82",
+        "beta_rad": "0xbf1384b6789a8000",
+        "orbit_angle_rad": "0xbffc07b9cb0cc254",
         "body_x": [
           "0x0000000000000000",
-          "0xbfebead96b9b63bd",
-          "0xbfdf47d932889f95"
+          "0xbfebead96b9b63a9",
+          "0xbfdf47d932889fe1"
         ],
         "body_y": [
           "0x0000000000000000",
-          "0xbfdf47d932889f95",
-          "0x3febead96b9b63bd"
+          "0xbfdf47d932889fe1",
+          "0x3febead96b9b63a9"
         ],
         "body_z": [
           "0xbff0000000000000",
@@ -194,19 +194,19 @@
         ],
         "dyb": {
           "d": [
-            "0x3fc707d91f594da9",
-            "0xbfece159f62bc887",
-            "0xbfd90ad20b221a59"
+            "0x3fc707d91f597384",
+            "0xbfece159f62bc885",
+            "0xbfd90ad20b2211a3"
           ],
           "y": [
             "0x0000000000000000",
-            "0xbfd9752e5d342a70",
-            "0x3fed5c0354c06d03"
+            "0xbfd9752e5d3422fd",
+            "0x3fed5c0354c06ea0"
           ],
           "b": [
-            "0xbfef7a4e67a374f4",
-            "0xbfc52155ba5e818f",
-            "0xbfb25277b0b4da8f"
+            "0xbfef7a4e67a37336",
+            "0xbfc52155ba5ea573",
+            "0xbfb25277b0b4f350"
           ]
         }
       }
@@ -226,17 +226,17 @@
         "0xc000c38fd5d4e4a7"
       ],
       "sun_position_m": [
-        "0xc201f973919543ba",
-        "0x42403594ea0e1ae0",
-        "0x422c1b58646d051e"
+        "0xc201f973919599cc",
+        "0x42403594ea0e1aed",
+        "0x422c1b58646d01c2"
       ]
     },
     "attitude": {
       "mode": "orbit_normal",
       "yaw_rad": "0x0000000000000000",
-      "nominal_yaw_rad": "0xbfe15fbcf30dad48",
-      "beta_rad": "0x3fe134b0bc675b7e",
-      "orbit_angle_rad": "0x3ff6ab014baf0f03",
+      "nominal_yaw_rad": "0xbfe15fbcf30da414",
+      "beta_rad": "0x3fe134b0bc67521e",
+      "orbit_angle_rad": "0x3ff6ab014baf0d49",
       "body_x": [
         "0xbfdc3ec8913169dc",
         "0x3fecb7041eac14ca",
@@ -254,19 +254,19 @@
       ],
       "dyb": {
         "d": [
-          "0xbfb044aaef805807",
+          "0xbfb044aaef80a5c5",
           "0x3fed4c7c007f1586",
-          "0x3fd9699065326a43"
+          "0x3fd9699065326726"
         ],
         "y": [
-          "0xbfeb8864bd9045fc",
-          "0x3fc35e99f97e4484",
-          "0xbfdf2506438d540b"
+          "0xbfeb8864bd904605",
+          "0x3fc35e99f97e214f",
+          "0xbfdf2506438d5965"
         ],
         "b": [
-          "0xbfe02e38e969a5d2",
-          "0xbfd7d80d811a0956",
-          "0x3fe8e6a30024d028"
+          "0xbfe02e38e969a48a",
+          "0xbfd7d80d811a107b",
+          "0x3fe8e6a30024cf48"
         ]
       }
     }
@@ -285,17 +285,17 @@
         "0xc000c38fd5d4e4a7"
       ],
       "sun_position_m": [
-        "0xc201f973919543ba",
-        "0x42403594ea0e1ae0",
-        "0x422c1b58646d051e"
+        "0xc201f973919599cc",
+        "0x42403594ea0e1aed",
+        "0x422c1b58646d01c2"
       ]
     },
     "attitude": {
       "mode": "orbit_normal",
       "yaw_rad": "0x0000000000000000",
-      "nominal_yaw_rad": "0xbfe15fbcf30dad48",
-      "beta_rad": "0x3fe134b0bc675b7e",
-      "orbit_angle_rad": "0x3ff6ab014baf0f03",
+      "nominal_yaw_rad": "0xbfe15fbcf30da414",
+      "beta_rad": "0x3fe134b0bc67521e",
+      "orbit_angle_rad": "0x3ff6ab014baf0d49",
       "body_x": [
         "0xbfdc3ec8913169dc",
         "0x3fecb7041eac14ca",
@@ -313,19 +313,19 @@
       ],
       "dyb": {
         "d": [
-          "0xbfb044aaef805807",
+          "0xbfb044aaef80a5c5",
           "0x3fed4c7c007f1586",
-          "0x3fd9699065326a43"
+          "0x3fd9699065326726"
         ],
         "y": [
-          "0xbfeb8864bd9045fc",
-          "0x3fc35e99f97e4484",
-          "0xbfdf2506438d540b"
+          "0xbfeb8864bd904605",
+          "0x3fc35e99f97e214f",
+          "0xbfdf2506438d5965"
         ],
         "b": [
-          "0xbfe02e38e969a5d2",
-          "0xbfd7d80d811a0956",
-          "0x3fe8e6a30024d028"
+          "0xbfe02e38e969a48a",
+          "0xbfd7d80d811a107b",
+          "0x3fe8e6a30024cf48"
         ]
       }
     }
@@ -344,17 +344,17 @@
         "0x40667ff1397395e1"
       ],
       "sun_position_m": [
-        "0xc2057852e15efa3d",
-        "0x42403223033b9e70",
-        "0x422c155f6a540388"
+        "0xc2057852e15f501f",
+        "0x42403223033b9e7d",
+        "0x422c155f6a53ff82"
       ]
     },
     "attitude": {
       "mode": "orbit_normal",
       "yaw_rad": "0x0000000000000000",
-      "nominal_yaw_rad": "0xc004d8398dc0557b",
-      "beta_rad": "0x3fe0d6162091f624",
-      "orbit_angle_rad": "0xbffc860567e707dc",
+      "nominal_yaw_rad": "0xc004d8398dc057ce",
+      "beta_rad": "0x3fe0d6162091eca4",
+      "orbit_angle_rad": "0xbffc860567e70968",
       "body_x": [
         "0x3fda80e22086a944",
         "0xbfed179437fe25c5",
@@ -372,19 +372,19 @@
       ],
       "dyb": {
         "d": [
-          "0xbfb361a6885f241c",
+          "0xbfb361a6885f71ac",
           "0x3fed4710d5c88f79",
-          "0x3fd95f9902726eee"
+          "0x3fd95f9902726b37"
         ],
         "y": [
-          "0x3feb17def50a802c",
-          "0xbfc3554a511abc02",
-          "0x3fe053e73c9e7c3d"
+          "0x3feb17def50a8060",
+          "0xbfc3554a511a97f7",
+          "0x3fe053e73c9e7e93"
         ],
         "b": [
-          "0x3fe0dad8c5aefe01",
-          "0x3fd7f47fbffcb188",
-          "0xbfe86c202b7f4711"
+          "0x3fe0dad8c5aefc49",
+          "0x3fd7f47fbffcb8cb",
+          "0xbfe86c202b7f4679"
         ]
       }
     }
@@ -403,17 +403,17 @@
         "0x40667ff1397395e1"
       ],
       "sun_position_m": [
-        "0xc2057852e15efa3d",
-        "0x42403223033b9e70",
-        "0x422c155f6a540388"
+        "0xc2057852e15f501f",
+        "0x42403223033b9e7d",
+        "0x422c155f6a53ff82"
       ]
     },
     "attitude": {
       "mode": "orbit_normal",
       "yaw_rad": "0x0000000000000000",
-      "nominal_yaw_rad": "0xc004d8398dc0557b",
-      "beta_rad": "0x3fe0d6162091f624",
-      "orbit_angle_rad": "0xbffc860567e707dc",
+      "nominal_yaw_rad": "0xc004d8398dc057ce",
+      "beta_rad": "0x3fe0d6162091eca4",
+      "orbit_angle_rad": "0xbffc860567e70968",
       "body_x": [
         "0x3fda80e22086a944",
         "0xbfed179437fe25c5",
@@ -431,19 +431,19 @@
       ],
       "dyb": {
         "d": [
-          "0xbfb361a6885f241c",
+          "0xbfb361a6885f71ac",
           "0x3fed4710d5c88f79",
-          "0x3fd95f9902726eee"
+          "0x3fd95f9902726b37"
         ],
         "y": [
-          "0x3feb17def50a802c",
-          "0xbfc3554a511abc02",
-          "0x3fe053e73c9e7c3d"
+          "0x3feb17def50a8060",
+          "0xbfc3554a511a97f7",
+          "0x3fe053e73c9e7e93"
         ],
         "b": [
-          "0x3fe0dad8c5aefe01",
-          "0x3fd7f47fbffcb188",
-          "0xbfe86c202b7f4711"
+          "0x3fe0dad8c5aefc49",
+          "0x3fd7f47fbffcb8cb",
+          "0xbfe86c202b7f4679"
         ]
       }
     }
@@ -462,17 +462,17 @@
         "0xc08744fa9c9e26cd"
       ],
       "sun_position_m": [
-        "0xc20443380bdf49f5",
-        "0x4240336666c70d33",
-        "0x422c1790169ed5f8"
+        "0xc20443380bdf9fe8",
+        "0x4240336666c70d40",
+        "0x422c1790169ed22d"
       ]
     },
     "attitude": {
       "mode": "orbit_normal",
       "yaw_rad": "0x0000000000000000",
-      "nominal_yaw_rad": "0xbfd6b596108e53c8",
-      "beta_rad": "0x3fc950add45798b0",
-      "orbit_angle_rad": "0x40048fa69c6e9325",
+      "nominal_yaw_rad": "0xbfd6b596108e4af0",
+      "beta_rad": "0x3fc950add4579a40",
+      "orbit_angle_rad": "0x40048fa69c6e90a2",
       "body_x": [
         "0xbfead1ae771271b1",
         "0x3fe155faf497b4a2",
@@ -490,19 +490,19 @@
       ],
       "dyb": {
         "d": [
-          "0xbfb256ca7b78d689",
+          "0xbfb256ca7b79242c",
           "0x3fed48d284fb276a",
-          "0x3fd963e2a21f9d02"
+          "0x3fd963e2a21f9980"
         ],
         "y": [
-          "0xbfb7a9f1e68d77a7",
-          "0x3fd8f4c8e096ed69",
-          "0xbfed516b184d31ab"
+          "0xbfb7a9f1e68d593b",
+          "0x3fd8f4c8e096e992",
+          "0xbfed516b184d32dd"
         ],
         "b": [
-          "0xbfefc7c9de2b3a74",
-          "0xbfba30a1bce066b6",
-          "0x3fad0259c9f2b134"
+          "0xbfefc7c9de2b3a1a",
+          "0xbfba30a1bce0a12a",
+          "0x3fad0259c9f23f2d"
         ]
       }
     }
@@ -511,57 +511,57 @@
     "epoch": "0x4082c00000000000",
     "sample": {
       "position_m": [
-        "0xc13e2d37c7f1f7a6",
+        "0xc13e2d37c7f1f7a7",
         "0x4157c59151cb7c73",
         "0x414657d7c10ff626"
       ],
       "velocity_m_s": [
-        "0xc0b745b8bb82f853",
+        "0xc0b745b8bb82f854",
         "0xc0a990dbf05ee921",
         "0x40a85a61cef8b110"
       ],
       "sun_position_m": [
-        "0x4218b0b62c67337e",
-        "0xc23ee8a9fc04f817",
-        "0xc22acd1e9f8372dd"
+        "0x4218b0b62c675c19",
+        "0xc23ee8a9fc04f82f",
+        "0xc22acd1e9f83699b"
       ]
     },
     "attitude": {
       "mode": "orbit_normal",
       "yaw_rad": "0x0000000000000000",
-      "nominal_yaw_rad": "0x3fd37d9b13581598",
-      "beta_rad": "0xbf9f82077586a100",
-      "orbit_angle_rad": "0x3fb91bcd4aa3bf40",
+      "nominal_yaw_rad": "0x3fd37d9b1357958a",
+      "beta_rad": "0xbf9f820775858b40",
+      "orbit_angle_rad": "0x3fb91bcd4aa39120",
       "body_x": [
-        "0xbfe968ff07de614c",
-        "0xbfdc8c1cb32af551",
-        "0x3fda6d2289e15f68"
+        "0xbfe968ff07de614d",
+        "0xbfdc8c1cb32af552",
+        "0x3fda6d2289e15f67"
       ],
       "body_y": [
         "0xbfe1542a29d41f20",
-        "0x3fcaf5b84f6a0727",
-        "0xbfea0b3f87c08c2f"
+        "0x3fcaf5b84f6a072a",
+        "0xbfea0b3f87c08c30"
       ],
       "body_z": [
-        "0x3fd1aafa32ff4780",
+        "0x3fd1aafa32ff4781",
         "0xbfebd5fb936a544f",
         "0xbfda29bb609cf007"
       ],
       "dyb": {
         "d": [
-          "0x3fc711b569881f47",
+          "0x3fc711b569884525",
           "0xbfece0eec8ca2ceb",
-          "0xbfd90a7b9383b987"
+          "0xbfd90a7b9383b0cd"
         ],
         "y": [
-          "0xbfd1d2f1ff4968f1",
-          "0x3fd56b7234594eda",
-          "0xbfeccebbe5e8b242"
+          "0xbfd1d2f1ff49dea4",
+          "0x3fd56b723459207b",
+          "0xbfeccebbe5e8a8ac"
         ],
         "b": [
-          "0x3fee301fe3e14574",
-          "0x3fd15b9600bb641e",
-          "0xbfc873306fdd68b4"
+          "0x3fee301fe3e13245",
+          "0x3fd15b9600bb9d54",
+          "0xbfc873306fde412c"
         ]
       }
     }
@@ -580,17 +580,17 @@
         "0x40992ee61ccb47e5"
       ],
       "sun_position_m": [
-        "0x4218b0b62c67337e",
-        "0xc23ee8a9fc04f817",
-        "0xc22acd1e9f8372dd"
+        "0x4218b0b62c675c19",
+        "0xc23ee8a9fc04f82f",
+        "0xc22acd1e9f83699b"
       ]
     },
     "attitude": {
       "mode": "orbit_normal",
       "yaw_rad": "0x0000000000000000",
-      "nominal_yaw_rad": "0x3f92a3b677d0d400",
-      "beta_rad": "0xbf81cac5a959e100",
-      "orbit_angle_rad": "0x3fdfd6fd281ac530",
+      "nominal_yaw_rad": "0x3f92a3b677ce9be9",
+      "beta_rad": "0xbf81cac5a957bc80",
+      "orbit_angle_rad": "0x3fdfd6fd281ab958",
       "body_x": [
         "0xbfe472defba53c64",
         "0xbfe7c5a739a5d4b2",
@@ -608,19 +608,19 @@
       ],
       "dyb": {
         "d": [
-          "0x3fc7122eba21f808",
+          "0x3fc7122eba221de5",
           "0xbfece0e0c7f77ad2",
-          "0xbfd90aa03b2975eb"
+          "0xbfd90aa03b296d30"
         ],
         "y": [
-          "0xbfe0968e646bf3d8",
-          "0x3fd00ef78e807f64",
-          "0xbfea290f581c2974"
+          "0xbfe0968e646bff5e",
+          "0x3fd00ef78e80652b",
+          "0xbfea290f581c262d"
         ],
         "b": [
-          "0x3feac0063ab441ad",
-          "0x3fd6695183f9e834",
-          "0xbfdb0ba5912f53a3"
+          "0x3feac0063ab4387e",
+          "0x3fd6695183f9fafe",
+          "0xbfdb0ba5912f6869"
         ]
       }
     }
@@ -629,14 +629,14 @@
     "epoch": "0xc1b2d493f8000000",
     "sample": {
       "position_m": [
-        "0x4139ab5c0cad7bf3",
+        "0x4139ab5c0cad7bf2",
         "0x415a4e7802c7d8cf",
         "0x4124459f790ab804"
       ],
       "velocity_m_s": [
-        "0xc0b7a50d950d1cc6",
-        "0x40913ce341db0bb3",
-        "0x40b0dbd8e86076d0"
+        "0xc0b7a50d950d1cc8",
+        "0x40913ce341db0bb4",
+        "0x40b0dbd8e86076d2"
       ],
       "sun_position_m": [
         "0x420e67ee3724633c",
@@ -657,11 +657,11 @@
       ],
       "body_y": [
         "0xbfe1566fda97c16a",
-        "0x3fcaf353698a17e2",
+        "0x3fcaf353698a17e0",
         "0xbfea09e401343069"
       ],
       "body_z": [
-        "0xbfce341352244ce6",
+        "0xbfce341352244ce5",
         "0xbfeef3febe589172",
         "0xbfb7da4779a906ae"
       ],
@@ -698,17 +698,17 @@
         "0x0000000000000000"
       ],
       "sun_position_m": [
-        "0x4218ad537125da6a",
-        "0xc23ee8ce8cc589fa",
-        "0xc22acd3e545565e2"
+        "0x4218ad53712602fe",
+        "0xc23ee8ce8cc58a11",
+        "0xc22acd3e54555ca2"
       ]
     },
     "attitude": {
       "mode": "orbit_normal",
       "yaw_rad": "0x0000000000000000",
-      "nominal_yaw_rad": "0x4005e92450b81098",
-      "beta_rad": "0xbfd9ba914d4f22e0",
-      "orbit_angle_rad": "0xbffa28b19bd053d4",
+      "nominal_yaw_rad": "0x4005e92450b811b9",
+      "beta_rad": "0xbfd9ba914d4f1964",
+      "orbit_angle_rad": "0xbffa28b19bd058e0",
       "body_x": [
         "0xbfc0f4e6ccdc3934",
         "0x3fefb7ccc3f760c7",
@@ -726,19 +726,19 @@
       ],
       "dyb": {
         "d": [
-          "0x3fc70cdc890336b5",
-          "0xbfece1262f440ca2",
-          "0xbfd90a99af0f9b14"
+          "0x3fc70cdc89035c8f",
+          "0xbfece1262f440ca3",
+          "0xbfd90a99af0f925e"
         ],
         "y": [
-          "0x3faa95b92c24e5d4",
-          "0xbfd8dd2a4c5bf63e",
-          "0x3fed7084980125b6"
+          "0x3faa95b92c24dd08",
+          "0xbfd8dd2a4c5bee05",
+          "0x3fed708498012779"
         ],
         "b": [
-          "0xbfef6ed7aefcff76",
-          "0xbfc7ce6d46cb0cd6",
-          "0xbf97a7b5cb7d8fec"
+          "0xbfef6ed7aefcfdc1",
+          "0xbfc7ce6d46cb2f2b",
+          "0xbf97a7b5cb7dfdbe"
         ]
       }
     }

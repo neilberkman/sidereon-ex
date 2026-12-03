@@ -260,4 +260,58 @@ defmodule Sidereon.Eclipse do
   @doc "Return the IAU 2015 nominal solar radius in kilometres."
   @spec iau_2015_solar_radius_km() :: float()
   def iau_2015_solar_radius_km, do: NIF.eclipse_iau_2015_solar_radius_km()
+
+  @doc "Compute Earth-only apparent-disc lighting ratio in SI metres with Orekit's masking rule."
+  @spec orekit_earth_lighting_ratio_m(position(), position(), EarthShadowModel.t()) ::
+          {:ok, float()} | {:error, EclipseError.t()}
+  def orekit_earth_lighting_ratio_m(sat_m, sun_m, model) do
+    case NIF.eclipse_orekit_earth_lighting_ratio_m(float_position(sat_m), float_position(sun_m), model) do
+      {:error, details} -> {:error, struct!(EclipseError, details)}
+      result -> result
+    end
+  end
+
+  @doc "Compute Moon-only apparent-disc lighting ratio in SI metres with Orekit's masking rule."
+  @spec orekit_moon_lighting_ratio_m(position(), position(), position()) ::
+          {:ok, float()} | {:error, EclipseError.t()}
+  def orekit_moon_lighting_ratio_m(sat_m, sun_m, moon_m) do
+    case NIF.eclipse_orekit_moon_lighting_ratio_m(
+           float_position(sat_m),
+           float_position(sun_m),
+           float_position(moon_m)
+         ) do
+      {:error, details} -> {:error, struct!(EclipseError, details)}
+      result -> result
+    end
+  end
+
+  @doc "Compute Earth and Moon apparent-disc lighting ratio in SI metres with Orekit's mutual-eclipse subtraction."
+  @spec orekit_earth_moon_lighting_ratio_m(position(), position(), position(), EarthShadowModel.t()) ::
+          {:ok, float()} | {:error, EclipseError.t()}
+  def orekit_earth_moon_lighting_ratio_m(sat_m, sun_m, moon_m, model) do
+    case NIF.eclipse_orekit_earth_moon_lighting_ratio_m(
+           float_position(sat_m),
+           float_position(sun_m),
+           float_position(moon_m),
+           model
+         ) do
+      {:error, details} -> {:error, struct!(EclipseError, details)}
+      result -> result
+    end
+  end
+
+  @doc "Compute Earth and Moon apparent-disc shadow fraction in SI metres with Orekit's mutual-eclipse rule."
+  @spec orekit_earth_moon_shadow_fraction_m(position(), position(), position(), EarthShadowModel.t()) ::
+          {:ok, float()} | {:error, EclipseError.t()}
+  def orekit_earth_moon_shadow_fraction_m(sat_m, sun_m, moon_m, model) do
+    case NIF.eclipse_orekit_earth_moon_shadow_fraction_m(
+           float_position(sat_m),
+           float_position(sun_m),
+           float_position(moon_m),
+           model
+         ) do
+      {:error, details} -> {:error, struct!(EclipseError, details)}
+      result -> result
+    end
+  end
 end

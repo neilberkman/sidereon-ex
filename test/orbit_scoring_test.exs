@@ -361,9 +361,11 @@ defmodule Sidereon.OrbitScoringTest do
       end)
 
     {:ok, axis} = SP3.parse(axis_text)
+    finite_state = %TrajectorySample{satellite: "G01", epoch: first.epoch, position_ecef_m: {1.0, 0.0, 26_000_000.0}}
+    assert {:ok, finite_trajectory} = OrbitTrajectory.new("IGS14", first.epoch, [finite_state])
 
     assert {:error, %OrbitScoreError{kind: :degenerate_reference_state, detail: %{satellite: "G01", epoch_index: 0}}} =
-             OrbitScoring.score_orbit(trajectory, axis, ["G01"], options)
+             OrbitScoring.score_orbit(finite_trajectory, axis, ["G01"], %{options | triad: :earth_fixed})
   end
 
   test "scoring preserves the catalog error for an overflowing frame transform" do

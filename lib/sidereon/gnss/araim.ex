@@ -7,7 +7,20 @@ defmodule Sidereon.GNSS.ARAIM do
   VPL, EMT, and accuracy sigmas are meters.
   """
 
-  alias __MODULE__.{ConstellationIsm, FaultMode, Geometry, IntegrityAllocation, Ism, Result, Row, SatelliteIsm}
+  alias __MODULE__.{
+    AraimAlgorithm,
+    AraimDetailedResult,
+    ConstellationIsm,
+    FaultMode,
+    FaultModeStatus,
+    Geometry,
+    IntegrityAllocation,
+    Ism,
+    Result,
+    Row,
+    SatelliteIsm
+  }
+
   alias Sidereon.GNSS.ARAIM
   alias Sidereon.GNSS.Core.Types
   alias Sidereon.NIF
@@ -618,12 +631,44 @@ defmodule Sidereon.GNSS.ARAIM do
           }
   end
 
+  defmodule AraimAlgorithm do
+    @moduledoc "ARAIM MHSS solver algorithm selection."
+    alias Sidereon.NIF
+
+    @type t :: :conservative | :add_first_pass
+
+    @doc "Return the core default ARAIM algorithm."
+    @spec default() :: t()
+    def default, do: NIF.araim_algorithm_default()
+  end
+
+  defmodule FaultModeStatus do
+    @moduledoc "Per-mode disposition aligned with `Sidereon.GNSS.ARAIM.Result.fault_modes`."
+    @type t :: :monitored | :unmonitorable | :removed_in_allocation
+  end
+
+  defmodule AraimDetailedResult do
+    @moduledoc "ARAIM protection-level result paired with per-mode status dispositions. This struct compares by value."
+
+    alias Sidereon.GNSS.ARAIM.FaultModeStatus
+    alias Sidereon.GNSS.ARAIM.Result
+
+    @enforce_keys [:result, :mode_statuses]
+    defstruct [:result, :mode_statuses]
+
+    @type t :: %__MODULE__{
+            result: Result.t(),
+            mode_statuses: [FaultModeStatus.t()]
+          }
+  end
+
   @type araim_error ::
           :insufficient_geometry
           | :unmonitorable_fault_mass
           | :numerical_failure
           | :invalid_ism
           | :invalid_allocation
+          | :invalid_algorithm
           | term()
 
   @doc """
@@ -652,6 +697,64 @@ defmodule Sidereon.GNSS.ARAIM do
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :araim_solve)
+  end
+
+  @doc """
+  Run ARAIM for a geometry snapshot, ISM input, integrity allocation, and explicit algorithm.
+  """
+  @spec araim_with_algorithm(Geometry.t(), Ism.t(), IntegrityAllocation.t(), AraimAlgorithm.t()) ::
+          {:ok, Result.t()} | {:error, araim_error()}
+  def araim_with_algorithm(%Geometry{} = geometry, %Ism{} = ism, %IntegrityAllocation{} = allocation, algorithm) do
+    with {:ok, {rows, receiver, clock_systems}} <- Geometry.to_nif_terms(geometry),
+         {:ok, {constellations, satellites}} <- Ism.to_nif_terms(ism) do
+      case NIF.araim_solve_with_algorithm(
+             rows,
+             receiver,
+             clock_systems,
+             constellations,
+             satellites,
+             IntegrityAllocation.to_nif_tuple(allocation),
+             algorithm
+           ) do
+        {:ok, result} -> {:ok, result(result)}
+        {:error, _} = err -> err
+        other -> {:error, other}
+      end
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :araim_solve_with_algorithm)
+  end
+
+  @doc """
+  Run ARAIM with an explicit algorithm and return both the protection-level result
+  and the per-mode disposition list aligned with `result.fault_modes`.
+  """
+  @spec araim_detailed(Geometry.t(), Ism.t(), IntegrityAllocation.t(), AraimAlgorithm.t()) ::
+          {:ok, AraimDetailedResult.t()} | {:error, araim_error()}
+  def araim_detailed(%Geometry{} = geometry, %Ism{} = ism, %IntegrityAllocation{} = allocation, algorithm) do
+    with {:ok, {rows, receiver, clock_systems}} <- Geometry.to_nif_terms(geometry),
+         {:ok, {constellations, satellites}} <- Ism.to_nif_terms(ism) do
+      case NIF.araim_solve_detailed(
+             rows,
+             receiver,
+             clock_systems,
+             constellations,
+             satellites,
+             IntegrityAllocation.to_nif_tuple(allocation),
+             algorithm
+           ) do
+        {:ok, %{result: fields, mode_statuses: mode_statuses}} ->
+          {:ok, %AraimDetailedResult{result: result(fields), mode_statuses: mode_statuses}}
+
+        {:error, _} = err ->
+          err
+
+        other ->
+          {:error, other}
+      end
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :araim_solve_detailed)
   end
 
   @doc false

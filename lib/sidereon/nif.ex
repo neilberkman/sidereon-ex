@@ -3768,4 +3768,149 @@ defmodule Sidereon.NIF do
   def force_solar_au_km(_cr, _area), do: :erlang.nif_error(:nif_not_loaded)
 
   def force_update_occultation(_model, _change), do: :erlang.nif_error(:nif_not_loaded)
+
+  def rtklib_epoch_new(_whole_j2000_s, _fraction_s), do: :erlang.nif_error(:nif_not_loaded)
+  def rtklib_epoch_from_civil(_year, _month, _day, _hour, _minute, _second), do: :erlang.nif_error(:nif_not_loaded)
+  def rtklib_epoch_parts(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def rtklib_epoch_checked_add_seconds(_handle, _delta_s), do: :erlang.nif_error(:nif_not_loaded)
+  def rtklib_epoch_seconds_since(_later, _earlier), do: :erlang.nif_error(:nif_not_loaded)
+  def rtklib_epoch_equal(_left, _right), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sp3_position_rtklib(_handle, _system_letter, _prn, _epoch), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sp3_transmit_state_rtklib(_handle, _system_letter, _prn, _receive_epoch, _pseudorange_m),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def rtklib_spp_options_default, do: :erlang.nif_error(:nif_not_loaded)
+
+  def spp_solve_rtklib(
+        _handle,
+        _observations,
+        _receive_epoch,
+        _initial_guess,
+        _apply_iono,
+        _apply_tropo,
+        _alpha,
+        _beta,
+        _pseudorange_code,
+        _elevation_mask_rad,
+        _fault_exclusion
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def geometry_azimuth_elevation_rtklib(_receiver, _satellite), do: :erlang.nif_error(:nif_not_loaded)
+  def geometry_dop_rtklib(_azimuth_elevation_rad, _elevation_mask_rad), do: :erlang.nif_error(:nif_not_loaded)
+
+  def ocean_tide_loading_rtklib(_sta_x, _sta_y, _sta_z, _year, _month, _day, _fhr, _amplitude_m, _phase_deg),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def araim_algorithm_default, do: :erlang.nif_error(:nif_not_loaded)
+
+  def araim_solve_with_algorithm(
+        _rows,
+        _receiver,
+        _clock_systems,
+        _constellations,
+        _satellites,
+        _allocation,
+        _algorithm
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def araim_solve_detailed(_rows, _receiver, _clock_systems, _constellations, _satellites, _allocation, _algorithm),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def qc_chi2_inv_accurate(_p, _dof), do: :erlang.nif_error(:nif_not_loaded)
+  def qc_chi2_isf_accurate(_p, _dof), do: :erlang.nif_error(:nif_not_loaded)
+  def qc_chi2_inv_cephes(_p, _dof), do: :erlang.nif_error(:nif_not_loaded)
+  def qc_chi2_isf_cephes(_p, _dof), do: :erlang.nif_error(:nif_not_loaded)
+
+  def attitude_turn_timing_default, do: :erlang.nif_error(:nif_not_loaded)
+  def gnss_attitude_with_turn_timing(_law, _trajectory, _epoch, _timing), do: :erlang.nif_error(:nif_not_loaded)
+  def orekit_gnss_attitude_provider_new(_law), do: :erlang.nif_error(:nif_not_loaded)
+  def orekit_gnss_attitude_provider_attitude(_provider, _trajectory, _epoch), do: :erlang.nif_error(:nif_not_loaded)
+
+  def eclipse_orekit_earth_lighting_ratio_m(_satellite_m, _sun_m, _model), do: :erlang.nif_error(:nif_not_loaded)
+  def eclipse_orekit_moon_lighting_ratio_m(_satellite_m, _sun_m, _moon_m), do: :erlang.nif_error(:nif_not_loaded)
+
+  def eclipse_orekit_earth_moon_lighting_ratio_m(_satellite_m, _sun_m, _moon_m, _model),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def eclipse_orekit_earth_moon_shadow_fraction_m(_satellite_m, _sun_m, _moon_m, _model),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def force_solar_with_pressure_and_spacecraft(_cr, _area_m2, _mass_kg, _pressure_n_m2, _reference_distance_m),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def force_solar_acceleration_with_orekit_eclipse_m(_description, _sat_m, _sun_m, _moon_m),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def force_solar_model_au_km(_description), do: :erlang.nif_error(:nif_not_loaded)
+
+  def gcrs_to_mean_of_date_vector(_vector, _datetime), do: :erlang.nif_error(:nif_not_loaded)
+  def mean_of_date_to_gcrs_vector(_vector, _datetime), do: :erlang.nif_error(:nif_not_loaded)
+
+  def itrs_to_topocentric_skyfield(_target_itrs_km, _latitude_deg, _longitude_deg, _altitude_km),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def iers2010_orientation_handle_at_utc_mjd(_handle, _mjd, _seconds), do: :erlang.nif_error(:nif_not_loaded)
+  def iers2010_orientation_handle_at_tdb_seconds(_handle, _epoch), do: :erlang.nif_error(:nif_not_loaded)
+  def earth_orientation_equal(_first, _second), do: :erlang.nif_error(:nif_not_loaded)
+  def earth_orientation_itrf_to_gcrf_position_m(_handle, _position_itrf_m), do: :erlang.nif_error(:nif_not_loaded)
+  def iau2006_rotation_new(_tt, _ut1, _polar_motion_rad), do: :erlang.nif_error(:nif_not_loaded)
+  def iau2006_rotation_from_utc(_utc, _before, _after), do: :erlang.nif_error(:nif_not_loaded)
+  def iau2006_rotation_gcrs_to_cirs_matrix(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def iau2006_rotation_cirs_to_itrs_matrix(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def iau2006_rotation_to_itrs(_handle, _position), do: :erlang.nif_error(:nif_not_loaded)
+  def iau2006_rotation_to_gcrs(_handle, _position), do: :erlang.nif_error(:nif_not_loaded)
+
+  def analytic_brouwer_lyddane_new_with_orekit_terms(_state, _gravity, _m2, _options),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def analytic_brouwer_lyddane_from_mean_elements_with_orekit_terms(_epoch, _elements, _gravity, _m2),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def analytic_brouwer_lyddane_mean_elements_with_orekit_terms(_state, _gravity, _options),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def analytic_brouwer_lyddane_osculating_elements_with_orekit_terms(_elements, _gravity),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def harmonic_gravity_body_fixed_perturbation_at_si(_handle, _position_m, _epoch),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def orbit_score_tnw_components(_difference, _position, _velocity), do: :erlang.nif_error(:nif_not_loaded)
+
+  def orbit_score_evaluate_hermite_reference(_source, _reference, _satellites, _options),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def orbit_score_evaluate_with_earth_orientation(_source, _reference, _satellites, _options, _orientation),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def orbit_fit_normalized_qr_defaults, do: :erlang.nif_error(:nif_not_loaded)
+  def orbit_fit_estimator_default, do: :erlang.nif_error(:nif_not_loaded)
+
+  def fit_inertial_orbit_parameters_with_formal_covariance(_samples, _satellite, _seed, _options, _mode),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def fit_sp3_ecef_orbit_parameters_with_formal_covariance(
+        _product,
+        _satellite,
+        _seed,
+        _options,
+        _mode,
+        _orientation_provider
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def reduced_orbit_fit_gcrs_trust_region(
+        _samples,
+        _initial,
+        _scale,
+        _parameter_scales,
+        _gtol,
+        _ftol,
+        _xtol,
+        _max_nfev
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def reduced_orbit_position_velocity_gcrs_at_offset(_elements, _offset_seconds, _scale),
+    do: :erlang.nif_error(:nif_not_loaded)
 end

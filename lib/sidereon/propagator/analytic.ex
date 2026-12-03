@@ -257,6 +257,25 @@ defmodule Sidereon.Propagator.Analytic do
     decode(result, KeplerianElements)
   end
 
+  @doc "Compute mean elements with the Brouwer-Lyddane theory using the Orekit term formulation."
+  @spec brouwer_lyddane_mean_elements_with_orekit_terms(state(), ZonalHarmonics.t(), MeanConversionOptions.t()) ::
+          {:ok, MeanElements.t()} | {:error, AnalyticPropagationError.t()}
+  def brouwer_lyddane_mean_elements_with_orekit_terms(state, gravity, options) do
+    result = NIF.analytic_brouwer_lyddane_mean_elements_with_orekit_terms(native_state(state), gravity, options)
+
+    with {:ok, {elements, iterations}} <- decode(result) do
+      {:ok, %MeanElements{elements: struct!(KeplerianElements, elements), iterations: iterations}}
+    end
+  end
+
+  @doc "Compute osculating elements with the Brouwer-Lyddane theory using the Orekit term formulation."
+  @spec brouwer_lyddane_osculating_elements_with_orekit_terms(KeplerianElements.t(), ZonalHarmonics.t()) ::
+          {:ok, KeplerianElements.t()} | {:error, AnalyticPropagationError.t()}
+  def brouwer_lyddane_osculating_elements_with_orekit_terms(elements, gravity) do
+    result = NIF.analytic_brouwer_lyddane_osculating_elements_with_orekit_terms(elements, gravity)
+    decode(result, KeplerianElements)
+  end
+
   defmodule BrouwerLyddanePropagator do
     @moduledoc "Closed-form propagation with the Brouwer-Lyddane zonal theory."
     alias Sidereon.Propagator.Analytic.AnalyticPropagationError
@@ -278,6 +297,34 @@ defmodule Sidereon.Propagator.Analytic do
     def from_mean_elements(epoch, elements, gravity, m2_rad_s2),
       do:
         decode_handle(NIF.analytic_brouwer_lyddane_from_mean_elements(epoch / 1.0, elements, gravity, m2_rad_s2 / 1.0))
+
+    @doc "Construct a propagator from an osculating Cartesian state using the Orekit term formulation."
+    @spec new_with_orekit_terms(Analytic.state(), ZonalHarmonics.t(), number(), MeanConversionOptions.t()) ::
+            {:ok, t()} | {:error, AnalyticPropagationError.t()}
+    def new_with_orekit_terms(state, gravity, m2_rad_s2, options),
+      do:
+        decode_handle(
+          NIF.analytic_brouwer_lyddane_new_with_orekit_terms(
+            Analytic.native_state(state),
+            gravity,
+            m2_rad_s2 / 1.0,
+            options
+          )
+        )
+
+    @doc "Construct a propagator from mean elements at a TDB epoch using the Orekit term formulation."
+    @spec from_mean_elements_with_orekit_terms(number(), KeplerianElements.t(), ZonalHarmonics.t(), number()) ::
+            {:ok, t()} | {:error, AnalyticPropagationError.t()}
+    def from_mean_elements_with_orekit_terms(epoch, elements, gravity, m2_rad_s2),
+      do:
+        decode_handle(
+          NIF.analytic_brouwer_lyddane_from_mean_elements_with_orekit_terms(
+            epoch / 1.0,
+            elements,
+            gravity,
+            m2_rad_s2 / 1.0
+          )
+        )
 
     @doc "Return the osculating Cartesian state at the requested epoch."
     @spec propagate(t(), number()) :: {:ok, Analytic.state()} | {:error, AnalyticPropagationError.t()}

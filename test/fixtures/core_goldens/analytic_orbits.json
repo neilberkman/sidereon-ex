@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 17b493fe8cf6d1b45ecc0982e7d594b88cdd2b7b closed-form zonal propagation",
+  "source": "sidereon-core 339ca5dc4eef6809be6f4ba386a8ca7720ca100e closed-form zonal propagation",
   "gravity": [
     "0x41185421c467381d",
     "0x40b8ea23126e978d",
@@ -49,12 +49,12 @@
   "eh_state": [
     "0x4082c00000000000",
     [
-      "0xc09ee69f851059c1",
+      "0xc09ee69f851059c2",
       "0x40b8579f0c13f42c",
       "0x40a6e11e77df314e"
     ],
     [
-      "0xc017d4b4f95b1af5",
+      "0xc017d4b4f95b1af6",
       "0xc00a2def8db10f7e",
       "0x4008f001da153031"
     ]
@@ -106,10 +106,10 @@
   ],
   "eh_mean": [
     [
-      "0x40bc1ce7dee4a4e6",
-      "0x3f82820e59f95c99",
-      "0xbf7132bfff9d39ca",
-      "0x3fe3d4a3fea6757f",
+      "0x40bc1ce7dee4a4e4",
+      "0x3f82820e59f95c19",
+      "0xbf7132bfff9d39e4",
+      "0x3fe3d4a3fea67581",
       "0x3ff3329b43eca6c4",
       "0x3fc33199a52f2a4d"
     ],
@@ -125,5 +125,21 @@
       "0x3fe45f2c49fd9d65"
     ],
     5
+  ],
+  "eh_propagator_mean": [
+    "0x40bc1ce7dee4a4e4",
+    "0x3f82820e59f95c19",
+    "0xbf7132bfff9d39e7",
+    "0x3fe3d4a3fea67581",
+    "0x3ff3329b43eca6c3",
+    "0x3fc33199a52f2a55"
+  ],
+  "bl_propagator_mean": [
+    "0x40bc1ceac39041e1",
+    "0x3f84efe42728ccd0",
+    "0x3fe3d4a341ae0efe",
+    "0xbfdf249e6c7bc5f6",
+    "0x3ff33288907882d6",
+    "0x3fe45f2c49fd9d65"
   ]
 }

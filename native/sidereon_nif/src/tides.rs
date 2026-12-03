@@ -15,10 +15,10 @@ use sidereon_core::astro::time::eop::ValidityMode;
 use sidereon_core::astro::time::scales::TimeScales;
 use sidereon_core::frame::Wgs84Geodetic;
 use sidereon_core::tides::{
-    ocean_tide_loading, solid_earth_pole_tide, solid_earth_tide_with_constants,
-    station_displacement_ecef_m_batch_with_validity, station_displacement_ecef_m_with_validity,
-    OceanLoadingBlq, StationDisplacementEpoch, StationDisplacementOptions,
-    StationDisplacementPosition, StationTideConstants,
+    ocean_tide_loading, ocean_tide_loading_rtklib, solid_earth_pole_tide,
+    solid_earth_tide_with_constants, station_displacement_ecef_m_batch_with_validity,
+    station_displacement_ecef_m_with_validity, OceanLoadingBlq, StationDisplacementEpoch,
+    StationDisplacementOptions, StationDisplacementPosition, StationTideConstants,
 };
 
 type DateTuple = (i32, i32, i32);
@@ -845,6 +845,30 @@ pub(crate) fn ocean_tide_loading_impl(
     let d = ocean_tide_loading(&xsta, year, month, day, fhr, &blq)
         .map_err(crate::errors::invalid_input)?;
     Ok((d[0], d[1], d[2]))
+}
+
+/// Ocean tide loading station displacement (m, ECEF) using RTKLIB's HARDISP model.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn ocean_tide_loading_rtklib_impl<'a>(
+    env: Env<'a>,
+    sta_x: f64,
+    sta_y: f64,
+    sta_z: f64,
+    year: i32,
+    month: i32,
+    day: i32,
+    fhr: f64,
+    amplitude_m: Vec<Vec<f64>>,
+    phase_deg: Vec<Vec<f64>>,
+) -> NifResult<Term<'a>> {
+    let blq = ocean_loading_blq(amplitude_m, phase_deg)?;
+    let xsta = [sta_x, sta_y, sta_z];
+    Ok(
+        match ocean_tide_loading_rtklib(&xsta, year, month, day, fhr, &blq) {
+            Ok(d) => (atoms::ok(), (d[0], d[1], d[2])).encode(env),
+            Err(error) => (atoms::error(), TideErrorFields::from(error)).encode(env),
+        },
+    )
 }
 
 fn ocean_loading_blq(

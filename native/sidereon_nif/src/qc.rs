@@ -235,6 +235,38 @@ fn qc_chi2_isf<'a>(env: Env<'a>, p: f64, dof: i64) -> Term<'a> {
     )
 }
 
+#[rustler::nif]
+fn qc_chi2_inv_accurate<'a>(env: Env<'a>, p: f64, dof: i64) -> Term<'a> {
+    encode_quality_float(
+        env,
+        quality::chi2_inv_accurate(p, if dof >= 1 { dof as usize } else { 0 }),
+    )
+}
+
+#[rustler::nif]
+fn qc_chi2_isf_accurate<'a>(env: Env<'a>, p: f64, dof: i64) -> Term<'a> {
+    encode_quality_float(
+        env,
+        quality::chi2_isf_accurate(p, if dof >= 1 { dof as usize } else { 0 }),
+    )
+}
+
+#[rustler::nif]
+fn qc_chi2_inv_cephes<'a>(env: Env<'a>, p: f64, dof: i64) -> Term<'a> {
+    encode_quality_float(
+        env,
+        quality::chi2_inv_cephes(p, if dof >= 1 { dof as usize } else { 0 }),
+    )
+}
+
+#[rustler::nif]
+fn qc_chi2_isf_cephes<'a>(env: Env<'a>, p: f64, dof: i64) -> Term<'a> {
+    encode_quality_float(
+        env,
+        quality::chi2_isf_cephes(p, if dof >= 1 { dof as usize } else { 0 }),
+    )
+}
+
 /// Keeps the established Elixir positional call contract intact.
 #[rustler::nif]
 #[allow(clippy::too_many_arguments)]

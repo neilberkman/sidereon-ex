@@ -1,0 +1,70 @@
+defmodule Sidereon.Iau2006Rotation do
+  @moduledoc """
+  IAU 2006 Earth orientation with separate celestial (GCRS to CIRS) and
+  terrestrial (CIRS to ITRS) rotations.
+  """
+
+  alias Sidereon.Iers2010EarthOrientationProvider.FrameTransformError
+  alias Sidereon.Iers2010EarthOrientationProvider.Iers2010EopSample
+  alias Sidereon.NIF
+
+  @derive {Inspect, except: [:handle]}
+  @enforce_keys [:handle]
+  defstruct [:handle]
+
+  @opaque t :: %__MODULE__{handle: reference()}
+  @type split_jd :: {number(), number()}
+  @type polar_motion_rad :: {number(), number()}
+  @type vector :: {number(), number(), number()}
+
+  @doc """
+  Evaluate IAU 2006 orientation from two-part TT and UT1 Julian dates and polar
+  motion `{xp_rad, yp_rad}` in radians.
+  """
+  @spec new(split_jd(), split_jd(), polar_motion_rad()) :: {:ok, t()} | {:error, FrameTransformError.t()}
+  def new({tt1, tt2}, {ut1_1, ut1_2}, {xp_rad, yp_rad}) do
+    case NIF.iau2006_rotation_new({tt1 / 1.0, tt2 / 1.0}, {ut1_1 / 1.0, ut1_2 / 1.0}, {xp_rad / 1.0, yp_rad / 1.0}) do
+      {:ok, handle} -> {:ok, %__MODULE__{handle: handle}}
+      {:error, details} -> {:error, struct!(FrameTransformError, details)}
+    end
+  end
+
+  @doc """
+  Evaluate IAU 2006 orientation from a two-part UTC Julian date on or after
+  1960-01-01 and bracketing daily IERS samples.
+  """
+  @spec from_utc(split_jd(), Iers2010EopSample.t(), Iers2010EopSample.t()) ::
+          {:ok, t()} | {:error, FrameTransformError.t()}
+  def from_utc({utc1, utc2}, %Iers2010EopSample{} = before, %Iers2010EopSample{} = after_sample) do
+    case NIF.iau2006_rotation_from_utc({utc1 / 1.0, utc2 / 1.0}, before, after_sample) do
+      {:ok, handle} -> {:ok, %__MODULE__{handle: handle}}
+      {:error, details} -> {:error, struct!(FrameTransformError, details)}
+    end
+  end
+
+  @doc """
+  Return the row-major 3x3 GCRS-to-CIRS rotation matrix.
+  """
+  @spec gcrs_to_cirs_matrix(t()) :: [{float(), float(), float()}]
+  def gcrs_to_cirs_matrix(%__MODULE__{handle: handle}), do: NIF.iau2006_rotation_gcrs_to_cirs_matrix(handle)
+
+  @doc """
+  Return the row-major 3x3 CIRS-to-ITRS rotation matrix.
+  """
+  @spec cirs_to_itrs_matrix(t()) :: [{float(), float(), float()}]
+  def cirs_to_itrs_matrix(%__MODULE__{handle: handle}), do: NIF.iau2006_rotation_cirs_to_itrs_matrix(handle)
+
+  @doc """
+  Rotate a geocentric vector from GCRS to ITRS, preserving its units.
+  """
+  @spec to_itrs(t(), vector()) :: {float(), float(), float()}
+  def to_itrs(%__MODULE__{handle: handle}, {x, y, z}),
+    do: NIF.iau2006_rotation_to_itrs(handle, {x / 1.0, y / 1.0, z / 1.0})
+
+  @doc """
+  Rotate a geocentric vector from ITRS to GCRS, preserving its units.
+  """
+  @spec to_gcrs(t(), vector()) :: {float(), float(), float()}
+  def to_gcrs(%__MODULE__{handle: handle}, {x, y, z}),
+    do: NIF.iau2006_rotation_to_gcrs(handle, {x / 1.0, y / 1.0, z / 1.0})
+end

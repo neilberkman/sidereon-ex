@@ -4,6 +4,112 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- RTKLIB-exact entry points: `Sidereon.GNSS.Time.RtklibEpoch`,
+  `Sidereon.GNSS.SP3.position_rtklib/3`,
+  `Sidereon.GNSS.SP3.transmit_state_rtklib/4`,
+  `Sidereon.GNSS.Positioning.solve_rtklib/4`, `RtklibSppOptions`,
+  `RtklibFaultExclusion`, `RtklibSppSolution`, `RtklibSppError`,
+  `Sidereon.GNSS.Geometry.azimuth_elevation_rtklib/2`,
+  `Sidereon.GNSS.Geometry.dop_rtklib/2`, and
+  `Sidereon.ocean_tide_loading_rtklib/7`.
+- ARAIM algorithm selection and per-mode status inspection:
+  `Sidereon.GNSS.ARAIM.AraimAlgorithm`, `FaultModeStatus`,
+  `AraimDetailedResult`, `araim_with_algorithm/4`, and `araim_detailed/4`.
+- Compensated extreme-tail and Cephes chi-square quantile functions:
+  `Sidereon.GNSS.QC.chi2_inv_accurate/2`, `chi2_isf_accurate/2`,
+  `chi2_inv_cephes/2`, and `chi2_isf_cephes/2`.
+- GNSS attitude turn timing and stateful Orekit evaluation:
+  `Sidereon.GNSS.Attitude.TurnTiming`, `gnss_attitude_with_turn_timing/4`,
+  `GnssAttitudeEvaluation` (with optional `nominal_yaw_rad`,
+  `orbit_angle_rad`, and `dyb`), `GnssAttitudeLaw.galileo_iov_yaw_rate/1`, and
+  the mutex-serialized stateful resource `OrekitGnssAttitudeProvider`.
+- Orekit SI eclipse and cannonball SRP entry points:
+  `Sidereon.Eclipse.orekit_earth_lighting_ratio_m/3`,
+  `orekit_moon_lighting_ratio_m/3`,
+  `orekit_earth_moon_lighting_ratio_m/4`,
+  `orekit_earth_moon_shadow_fraction_m/4`,
+  `Sidereon.Forces.SolarRadiationPressure.with_pressure_and_spacecraft/5`, and
+  `acceleration_with_orekit_eclipse_m/4`.
+- Frame and Earth-orientation additions:
+  `Sidereon.Coordinates.gcrs_to_mean_of_date_vector/2`,
+  `mean_of_date_to_gcrs_vector/2`, `itrs_to_topocentric_skyfield/2`,
+  `Sidereon.Iau2006Rotation` (`new/3`, `from_utc/3`, `gcrs_to_cirs_matrix/1`,
+  `cirs_to_itrs_matrix/1`, `to_itrs/2`, `to_gcrs/2`), and
+  `Sidereon.Iers2010EarthOrientationProvider.EarthOrientationHandle`
+  for reusable `itrf_to_gcrf_position_m/2` transforms and value comparison
+  with `equal?/2`. Obtain a handle with `orientation_handle_at_utc_mjd/3`
+  or `orientation_handle_at_tdb_seconds/2`.
+- Brouwer–Lyddane Orekit periodic terms:
+  `Sidereon.Propagator.Analytic.BrouwerLyddanePropagator.new_with_orekit_terms/4`,
+  `from_mean_elements_with_orekit_terms/4`,
+  `brouwer_lyddane_mean_elements_with_orekit_terms/3`, and
+  `brouwer_lyddane_osculating_elements_with_orekit_terms/2`.
+- Degree-2+ SI spherical-harmonic perturbation evaluation via
+  `Sidereon.Forces.SphericalHarmonicGravity.body_fixed_perturbation_at_si/3`.
+- Orbit scoring extensions: `Sidereon.OrbitScoring.tnw_components/3`,
+  `score_orbit_with_earth_orientation/5` for inertial GCRF scoring with an IERS
+  2010 provider, `score_orbit_with_hermite_reference/4` for an Earth-fixed
+  Hermite reference, and the `:earth_orientation` error kind on `OrbitScoreError`.
+- Orbit-parameter fit estimator selection and formal covariance APIs:
+  `Sidereon.Propagator.IntegrationMethod`, `IntegratorOptions.method`,
+  `Sidereon.OrbitDetermination.Parameters.NormalizedQrOptions`,
+  `OrbitParameterEstimator`, `OrbitParameterFitOptions.estimator`,
+  `FormalOrbitParameterCovariance`, `FormalOrbitParameterFit` (`sigma/2`,
+  `correlation/3`),
+  `fit_inertial_orbit_parameters_with_formal_covariance/3`,
+  `fit_inertial_orbit_parameters_with_formal_covariance_and_validity/4`,
+  `fit_sp3_ecef_orbit_parameters_with_formal_covariance/3`, and
+  `fit_sp3_ecef_orbit_parameters_with_formal_covariance_and_validity/4`.
+- Reduced-orbit trust-region fitting and direct GCRS evaluation:
+  `Sidereon.GNSS.ReducedOrbit.ReducedOrbitElements`, `elements/1`,
+  `fit_gcrs_trust_region/4`, and `position_velocity_gcrs_at_offset/3`.
+
+### Changed
+
+- GCRS, mean-of-date, and true-of-date rotations and the analytic Sun and Moon
+  ephemerides use split TT epochs with EME2000 bias and IAU 2006 precession.
+- Eckstein–Hechler follows Orekit 13.1.10 arithmetic, preserves supplied
+  inclinations, and accepts mean semi-major axes below the reference radius.
+- Spherical-harmonic gravity and solid Earth tides follow Orekit 13.1.10 SI
+  recursion and summation order.
+- `Sidereon.OrbitScoring.score_orbit/4` with the default `:inertial` triad uses
+  an 11-record Hermite SP3 reference interpolant and IERS 2010 transformation
+  to GCRF.
+- `Sidereon.GNSS.QC.chi2_inv/2` and `chi2_isf/2` default to portable Cephes
+  incomplete-gamma inverses with compensated fallback, updating downstream
+  RAIM/FDE, PPP RAIM, EKF/UKF/fusion gates, and reliability MDB thresholds.
+- `Sidereon.GNSS.ARAIM.araim/3` defaults to the MAAST 0.4 baseline MHSS
+  algorithm (`:conservative`); `:add_first_pass` selects the ADD v3.0
+  equations.
+- GNSS nominal yaw uses Orekit 13.1.10 vector-pair rotation in `[-pi, pi]`,
+  and selected published yaw constants use Hipparchus `FastMath.toRadians`
+  values.
+- `itrs_to_topocentric` and its downstream observation/almanac callers use
+  Skyfield's station coordinates and angle formulas.
+- Default SPP solves and reduced-orbit fits use SciPy's trust-region reflective
+  algorithm with netlib numerics (Reference BLAS/LAPACK 3.12.1). Their results
+  match SciPy run with netlib.
+- `OrbitParameterFitOptions` defaults to normalized-driver Gauss–Newton with QR
+  and Dormand–Prince 8(5,3) (DP853), reproducing Orekit 13.1.10 with equivalent
+  inputs and force models. The default `max_iterations` is 40. The normalized-QR
+  iteration count includes the initial evaluation.
+- Both orbit-parameter estimators honour an explicit `integrator_options.method`.
+  With the method unset, `integrator: :rk4` selects RK4. Otherwise normalized QR
+  uses DP853 and column-scaled uses Dormand–Prince 5(4). To select the 4.2.0
+  algorithm, set `estimator: :column_scaled`,
+  `integrator_options: IntegratorOptions.default()` and `max_iterations: 25`.
+- Solar radiation pressure, J2 gravity, VMF1 troposphere mapping, and station
+  tides adopt updated reference-model evaluation details.
+
+### Fixed
+
+- `Sidereon.GNSS.QC.chi2_inv(0.0, dof)` and `chi2_isf(1.0, dof)` return `0.0`
+  for positive degrees of freedom instead of refusing the boundary probability.
+
 ## [4.2.0] - 2026-11-26
 
 ### Added

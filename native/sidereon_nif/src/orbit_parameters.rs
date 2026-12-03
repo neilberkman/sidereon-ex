@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use crate::analytic::{decode_state, encode_state, StateTerm};
 use crate::earth_orientation::{
     frame_error, propagation_context, ContextResource, IersProvider, Validity,
@@ -16,7 +18,8 @@ use crate::Vec3;
 use rustler::{Encoder, Env, NifMap, NifResult, ResourceArc, Term};
 use sidereon_core::astro::time::ValidityMode;
 use sidereon_core::orbit_determination::{
-    self as orbit, InertialPositionSample, OrbitFitError, OrbitParameterCovariance,
+    self as orbit, FormalOrbitParameterCovariance, FormalOrbitParameterFit, InertialPositionSample,
+    NormalizedQrOptions, OrbitFitError, OrbitParameterCovariance, OrbitParameterEstimator,
     OrbitParameterFitError, OrbitParameterFitOptions, Ut1ProviderRole,
 };
 use sidereon_core::TdbEarthOrientationProvider;
@@ -346,6 +349,70 @@ enum ConditionLimit {
 }
 
 #[derive(NifMap)]
+struct NormalizedQrOptionsTerm {
+    position_scale_m: f64,
+    position_tolerance_m: Option<f64>,
+    force_parameter_scales: Vec<(String, f64)>,
+    qr_threshold: f64,
+    covariance_threshold: f64,
+    max_evaluations: usize,
+}
+
+impl From<NormalizedQrOptions> for NormalizedQrOptionsTerm {
+    fn from(value: NormalizedQrOptions) -> Self {
+        Self {
+            position_scale_m: value.position_scale_m,
+            position_tolerance_m: value.position_tolerance_m,
+            force_parameter_scales: value.force_parameter_scales.into_iter().collect(),
+            qr_threshold: value.qr_threshold,
+            covariance_threshold: value.covariance_threshold,
+            max_evaluations: value.max_evaluations,
+        }
+    }
+}
+
+impl From<NormalizedQrOptionsTerm> for NormalizedQrOptions {
+    fn from(value: NormalizedQrOptionsTerm) -> Self {
+        let mut out = Self::default();
+        out.position_scale_m = value.position_scale_m;
+        out.position_tolerance_m = value.position_tolerance_m;
+        out.force_parameter_scales = value
+            .force_parameter_scales
+            .into_iter()
+            .collect::<BTreeMap<_, _>>();
+        out.qr_threshold = value.qr_threshold;
+        out.covariance_threshold = value.covariance_threshold;
+        out.max_evaluations = value.max_evaluations;
+        out
+    }
+}
+
+#[derive(rustler::NifTaggedEnum)]
+enum EstimatorTerm {
+    ColumnScaled,
+    NormalizedQr(NormalizedQrOptionsTerm),
+}
+
+impl From<EstimatorTerm> for OrbitParameterEstimator {
+    fn from(value: EstimatorTerm) -> Self {
+        match value {
+            EstimatorTerm::ColumnScaled => Self::ColumnScaled,
+            EstimatorTerm::NormalizedQr(opts) => Self::NormalizedQr(opts.into()),
+        }
+    }
+}
+
+impl From<OrbitParameterEstimator> for EstimatorTerm {
+    fn from(value: OrbitParameterEstimator) -> Self {
+        match value {
+            OrbitParameterEstimator::ColumnScaled => Self::ColumnScaled,
+            OrbitParameterEstimator::NormalizedQr(opts) => Self::NormalizedQr(opts.into()),
+            _ => Self::ColumnScaled,
+        }
+    }
+}
+
+#[derive(NifMap)]
 struct FitOptions {
     forces: Option<Vec<String>>,
     drag: Option<crate::drag::DragParametersTerm>,
@@ -361,6 +428,7 @@ struct FitOptions {
     convergence_threshold: Option<f64>,
     max_condition_number: Option<ConditionLimit>,
     min_ledger_samples: Option<usize>,
+    estimator: Option<EstimatorTerm>,
 }
 
 impl FitOptions {
@@ -414,6 +482,9 @@ impl FitOptions {
         options.min_ledger_samples = self
             .min_ledger_samples
             .unwrap_or(options.min_ledger_samples);
+        if let Some(estimator) = self.estimator {
+            options.estimator = estimator.into();
+        }
         Ok(options)
     }
 }
@@ -661,4 +732,155 @@ fn fit_sp3_ecef_orbit_parameters<'a>(
 #[rustler::nif]
 fn orbit_fit_state_parameter_names() -> Vec<&'static str> {
     orbit::STATE_PARAMETER_NAMES.to_vec()
+}
+
+#[rustler::nif]
+fn orbit_fit_normalized_qr_defaults() -> NormalizedQrOptionsTerm {
+    NormalizedQrOptions::default().into()
+}
+
+#[rustler::nif]
+fn orbit_fit_estimator_default() -> EstimatorTerm {
+    OrbitParameterEstimator::default().into()
+}
+
+#[derive(NifMap)]
+#[rustler(encode)]
+struct FormalCovariance {
+    matrix: Vec<Vec<f64>>,
+    correlation: Vec<Vec<f64>>,
+    variance_factor: Option<f64>,
+    degrees_of_freedom: usize,
+}
+
+impl From<FormalOrbitParameterCovariance> for FormalCovariance {
+    fn from(value: FormalOrbitParameterCovariance) -> Self {
+        Self {
+            matrix: value
+                .matrix
+                .row_iter()
+                .map(|row| row.iter().copied().collect())
+                .collect(),
+            correlation: value
+                .correlation
+                .row_iter()
+                .map(|row| row.iter().copied().collect())
+                .collect(),
+            variance_factor: value.variance_factor,
+            degrees_of_freedom: value.degrees_of_freedom,
+        }
+    }
+}
+
+#[derive(NifMap)]
+#[rustler(encode)]
+struct FormalFit {
+    fit: Fit,
+    formal_covariance: Option<FormalCovariance>,
+    formal_sigmas: Vec<Option<f64>>,
+    formal_named_correlations: Vec<Vec<Option<f64>>>,
+}
+
+impl From<FormalOrbitParameterFit> for FormalFit {
+    fn from(value: FormalOrbitParameterFit) -> Self {
+        let formal_sigmas = value
+            .fit
+            .parameter_names
+            .iter()
+            .map(|name| value.sigma(name))
+            .collect();
+        let formal_named_correlations = value
+            .fit
+            .parameter_names
+            .iter()
+            .map(|first| {
+                value
+                    .fit
+                    .parameter_names
+                    .iter()
+                    .map(|second| value.correlation(first, second))
+                    .collect()
+            })
+            .collect();
+        Self {
+            fit: Fit::from(value.fit),
+            formal_covariance: value.formal_covariance.map(FormalCovariance::from),
+            formal_sigmas,
+            formal_named_correlations,
+        }
+    }
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn fit_inertial_orbit_parameters_with_formal_covariance<'a>(
+    env: Env<'a>,
+    samples: Vec<Sample>,
+    satellite: (String, String),
+    seed: Option<StateTerm>,
+    options: FitOptions,
+    mode: Validity,
+) -> NifResult<Term<'a>> {
+    let satellite = decode_satellite(satellite)?;
+    let mode = mode.into();
+    let options = options.into_core()?;
+    let samples = samples
+        .into_iter()
+        .map(InertialPositionSample::try_from)
+        .collect::<NifResult<Vec<_>>>()?;
+    let fit = orbit::fit_inertial_orbit_parameters_with_formal_covariance_and_validity(
+        &samples,
+        satellite,
+        seed.map(decode_state),
+        &options,
+        mode,
+    );
+    Ok(encode_result(
+        env,
+        fit.map(|value| {
+            (
+                FormalFit::from(value.value),
+                value.degraded.map(degrade_reason_atom),
+            )
+        })
+        .map_err(|error| orbit_parameter_fit_error(env, error)),
+    ))
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn fit_sp3_ecef_orbit_parameters_with_formal_covariance<'a>(
+    env: Env<'a>,
+    product: ResourceArc<Sp3Resource>,
+    satellite: (String, String),
+    seed: Option<StateTerm>,
+    options: FitOptions,
+    mode: Validity,
+    orientation_provider: Option<ResourceArc<IersProvider>>,
+) -> NifResult<Term<'a>> {
+    let satellite = decode_satellite(satellite)?;
+    let mode = mode.into();
+    let options = options.into_core()?;
+    let builtin = TdbEarthOrientationProvider::new().with_validity(mode);
+    let orientation: &dyn sidereon_core::astro::frames::EarthOrientationProvider =
+        match &orientation_provider {
+            Some(provider) => provider.0.as_ref(),
+            None => &builtin,
+        };
+    let fit = orbit::fit_sp3_ecef_orbit_parameters_with_formal_covariance_and_validity(
+        &product.sp3,
+        satellite,
+        orientation,
+        seed.map(decode_state),
+        &options,
+        mode,
+    );
+    Ok(encode_result(
+        env,
+        fit.map(|value| {
+            (
+                FormalFit::from(value.value),
+                value.degraded.map(degrade_reason_atom),
+            )
+        })
+        .map_err(|error| orbit_parameter_fit_error(env, error)),
+    ))
 }
