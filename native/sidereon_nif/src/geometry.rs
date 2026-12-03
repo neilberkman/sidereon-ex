@@ -9,9 +9,9 @@ use crate::sp3::Sp3Resource;
 use rustler::{Encoder, Env, Term};
 use sidereon_core::astro::math::linear::invert_4x4_cofactor;
 use sidereon_core::geometry::{
-    dop, dop_at_epoch, dop_series, dop_with_convention, passes, visibility_series, visible,
-    DopError, DopOptions, DopWeighting, EnuConvention, LineOfSight, VisibilityOptions,
-    Wgs84Geodetic,
+    azimuth_elevation_rtklib, dop, dop_at_epoch, dop_rtklib, dop_series, dop_with_convention,
+    passes, visibility_series, visible, DopError, DopOptions, DopWeighting, EnuConvention,
+    LineOfSight, VisibilityOptions, Wgs84Geodetic,
 };
 use sidereon_core::observables::j2000_seconds_from_split;
 use sidereon_core::{GnssSatelliteId, GnssSystem};
@@ -431,4 +431,25 @@ fn dop_scalars(dop: sidereon_core::geometry::Dop) -> DopScalars {
 
 fn sat_strings(satellites: &[GnssSatelliteId]) -> Vec<String> {
     satellites.iter().map(ToString::to_string).collect()
+}
+
+#[rustler::nif]
+fn geometry_azimuth_elevation_rtklib(receiver: Vec3, satellite: Vec3) -> (f64, f64) {
+    let [azimuth_rad, elevation_rad] = azimuth_elevation_rtklib(
+        [receiver.0, receiver.1, receiver.2],
+        [satellite.0, satellite.1, satellite.2],
+    );
+    (azimuth_rad, elevation_rad)
+}
+
+#[rustler::nif]
+fn geometry_dop_rtklib(
+    azimuth_elevation_rad: Vec<(f64, f64)>,
+    elevation_mask_rad: f64,
+) -> DopScalars {
+    let pairs: Vec<[f64; 2]> = azimuth_elevation_rad
+        .into_iter()
+        .map(|(az, el)| [az, el])
+        .collect();
+    dop_scalars(dop_rtklib(&pairs, elevation_mask_rad))
 }

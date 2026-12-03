@@ -463,6 +463,34 @@ defmodule Sidereon.GNSS.Geometry do
     NIF.geometry_inv4(a)
   end
 
+  @doc """
+  Compute receiver-to-satellite `{azimuth_rad, elevation_rad}` using RTKLIB's
+  ECEF-to-ENU rotation.
+  """
+  @spec azimuth_elevation_rtklib(receiver(), receiver()) :: {float(), float()}
+  def azimuth_elevation_rtklib(receiver, satellite) do
+    {:ok, rx} = Types.normalize_ecef(receiver)
+    {:ok, sat} = Types.normalize_ecef(satellite)
+    NIF.geometry_azimuth_elevation_rtklib(rx, sat)
+  end
+
+  @doc """
+  Compute single-clock ENU dilution of precision using RTKLIB's scaled-pivot LU
+  over `{azimuth_rad, elevation_rad}` pairs in observation order.
+  """
+  @spec dop_rtklib([{number(), number()} | [number()]], number()) ::
+          %{gdop: float(), pdop: float(), hdop: float(), vdop: float(), tdop: float()}
+  def dop_rtklib(azimuth_elevation_rad, elevation_mask_rad) when is_list(azimuth_elevation_rad) do
+    pairs =
+      Enum.map(azimuth_elevation_rad, fn
+        {az, el} -> {az / 1.0, el / 1.0}
+        [az, el] -> {az / 1.0, el / 1.0}
+      end)
+
+    {gdop, pdop, hdop, vdop, tdop} = NIF.geometry_dop_rtklib(pairs, elevation_mask_rad / 1.0)
+    %{gdop: gdop, pdop: pdop, hdop: hdop, vdop: vdop, tdop: tdop}
+  end
+
   # --- option and time helpers ---------------------------------------------
 
   defp dop_options(opts) do

@@ -74,6 +74,19 @@ defmodule Sidereon.Forces.SphericalHarmonicGravity do
     )
   end
 
+  @doc "Return `{potential_m2_s2, acceleration_m_s2}` from a body-fixed position in metres at TT seconds past J2000."
+  @spec body_fixed_perturbation_at_si(t(), Analytic.vector(), number()) ::
+          {:ok, {float(), Analytic.vector()}} | {:error, PropagationError.t()}
+  def body_fixed_perturbation_at_si(%__MODULE__{handle: handle}, position_m, epoch_tt_j2000_s) do
+    Forces.decode(
+      NIF.harmonic_gravity_body_fixed_perturbation_at_si(
+        handle,
+        Analytic.native_vector(position_m),
+        epoch_tt_j2000_s / 1.0
+      )
+    )
+  end
+
   @doc "Return the gravitational parameter in km³/s²."
   @spec mu_km3_s2(t()) :: float()
   def mu_km3_s2(%__MODULE__{handle: handle}), do: NIF.harmonic_gravity_mu_km3_s2(handle)

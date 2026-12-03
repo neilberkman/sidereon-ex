@@ -70,7 +70,47 @@ defmodule Sidereon.GNSS.ReducedOrbit do
   alias Sidereon.GNSS.Core.Epoch
   alias Sidereon.GNSS.Core.Native
   alias Sidereon.GNSS.Core.Validation
+  alias Sidereon.GNSS.ReducedOrbit
   alias Sidereon.NIF
+
+  defmodule ReducedOrbitElements do
+    @moduledoc """
+    Mean-element parameters of a reduced orbit model at its reference epoch.
+    This struct compares by value.
+    """
+    @enforce_keys [
+      :model,
+      :epoch,
+      :a_m,
+      :e,
+      :i_rad,
+      :raan_rad,
+      :raan_rate_rad_s,
+      :raan_rate_j2_rad_s,
+      :arg_lat_rad,
+      :mean_motion_rad_s,
+      :h,
+      :k,
+      :arg_perigee_rad
+    ]
+    defstruct @enforce_keys
+
+    @type t :: %__MODULE__{
+            model: :circular_secular | :eccentric_secular | String.t(),
+            epoch: ReducedOrbit.epoch(),
+            a_m: float(),
+            e: float(),
+            i_rad: float(),
+            raan_rad: float(),
+            raan_rate_rad_s: float(),
+            raan_rate_j2_rad_s: float(),
+            arg_lat_rad: float(),
+            mean_motion_rad_s: float(),
+            h: float(),
+            k: float(),
+            arg_perigee_rad: float()
+          }
+  end
 
   defstruct version: 1,
             model: "circular_secular",
@@ -123,6 +163,9 @@ defmodule Sidereon.GNSS.ReducedOrbit do
 
   @doc """
   Fit a mean-element model to ECEF samples.
+
+  Default fits use SciPy's trust-region reflective algorithm with netlib
+  numerics (Reference BLAS/LAPACK 3.12.1) and match SciPy run with netlib.
 
   ## Options
 
@@ -383,6 +426,216 @@ defmodule Sidereon.GNSS.ReducedOrbit do
            requested: requested,
            used: length(per_epoch)
          }}
+    end
+  end
+
+  @doc """
+  Extract a `%Sidereon.GNSS.ReducedOrbit.ReducedOrbitElements{}` value from a
+  fitted `%Sidereon.GNSS.ReducedOrbit{}`.
+  """
+  @spec elements(t()) :: ReducedOrbitElements.t()
+  def elements(%__MODULE__{} = orbit) do
+    %ReducedOrbitElements{
+      model: orbit.model,
+      epoch: orbit.epoch,
+      a_m: orbit.a_m,
+      e: orbit.e,
+      i_rad: orbit.i_rad,
+      raan_rad: orbit.raan_rad,
+      raan_rate_rad_s: orbit.raan_rate_rad_s,
+      raan_rate_j2_rad_s: orbit.raan_rate_j2_rad_s,
+      arg_lat_rad: orbit.arg_lat_rad,
+      mean_motion_rad_s: orbit.mean_motion_rad_s,
+      h: orbit.h || 0.0,
+      k: orbit.k || 0.0,
+      arg_perigee_rad: orbit.arg_perigee_rad || 0.0
+    }
+  end
+
+  @doc """
+  Refine reduced-orbit elements directly against GCRS `{offset_seconds, {x_m, y_m, z_m}}`
+  samples using trust-region least squares with caller-supplied parameter scales.
+
+  Pass a `%ReducedOrbitElements{}` value as `initial`.
+
+  ## Options
+
+    * `:time_scale` - required time scale label of the reference epoch
+    * `:gtol` - gradient tolerance override
+    * `:ftol` - cost-change tolerance override
+    * `:xtol` - step tolerance override
+    * `:max_nfev` - positive maximum function evaluations override
+
+  Refusals from input validation carry `{:invalid_input, field, reason}`.
+  Least-squares failures carry `{:singular, source}`.
+  """
+  @spec fit_gcrs_trust_region(
+          [{number(), {number(), number(), number()}}],
+          ReducedOrbitElements.t(),
+          [number()],
+          keyword()
+        ) :: {:ok, t()} | {:error, term()}
+  def fit_gcrs_trust_region(samples, %ReducedOrbitElements{} = initial, parameter_scales, opts)
+      when is_list(samples) and is_list(parameter_scales) and is_list(opts) do
+    with {:ok, scale} <- required_time_scale(opts),
+         {:ok, gcrs_samples} <- normalize_gcrs_samples(samples),
+         {:ok, scales} <- normalize_scales(parameter_scales),
+         {:ok, gtol} <- optional_float_opt(opts, :gtol),
+         {:ok, ftol} <- optional_float_opt(opts, :ftol),
+         {:ok, xtol} <- optional_float_opt(opts, :xtol),
+         {:ok, max_nfev} <- optional_evaluation_limit(opts) do
+      initial_term = elements_to_nif(initial)
+
+      case Native.safe_nif(fn ->
+             NIF.reduced_orbit_fit_gcrs_trust_region(
+               gcrs_samples,
+               initial_term,
+               scale,
+               scales,
+               gtol,
+               ftol,
+               xtol,
+               max_nfev
+             )
+           end) do
+        {:ok, model_atom, epoch_tuple, elem_list, {rms, max, n_samples}} ->
+          fit_stats = %{
+            rms_m: rms,
+            max_m: max,
+            n_samples: n_samples,
+            requested: length(samples),
+            window: nil,
+            cadence_s: nil,
+            source: "gcrs_samples"
+          }
+
+          build_model(model_atom, Epoch.to_naive!(epoch_tuple), scale, elem_list, fit_stats)
+
+        {:error, reason} ->
+          {:error, reason}
+
+        {:nif_raised, _} ->
+          {:error, :transform_unavailable}
+      end
+    end
+  end
+
+  @doc """
+  Evaluate GCRS position in metres and velocity in metres per second at
+  `offset_seconds` past the elements' reference epoch. Pass the reference
+  epoch's time scale as the required `:time_scale` option.
+  """
+  @spec position_velocity_gcrs_at_offset(ReducedOrbitElements.t(), number(), keyword()) ::
+          {:ok, %{position: vec3(), velocity: %{vx_m_s: float(), vy_m_s: float(), vz_m_s: float()}}}
+          | {:error, term()}
+  def position_velocity_gcrs_at_offset(%ReducedOrbitElements{} = elem, offset_seconds, opts)
+      when is_number(offset_seconds) and is_list(opts) do
+    with {:ok, scale} <- required_time_scale(opts) do
+      elem_term = elements_to_nif(elem)
+
+      case Native.safe_nif(fn ->
+             NIF.reduced_orbit_position_velocity_gcrs_at_offset(elem_term, offset_seconds / 1.0, scale)
+           end) do
+        {:ok, {{x, y, z}, {vx, vy, vz}}} ->
+          {:ok,
+           %{
+             position: %{x_m: x, y_m: y, z_m: z},
+             velocity: %{vx_m_s: vx, vy_m_s: vy, vz_m_s: vz}
+           }}
+
+        {:error, reason} ->
+          {:error, reason}
+
+        {:nif_raised, _} ->
+          {:error, :transform_unavailable}
+      end
+    end
+  end
+
+  defp required_time_scale(opts) do
+    case Keyword.fetch(opts, :time_scale) do
+      {:ok, label} ->
+        case Validation.time_scale(label) do
+          {:ok, scale} -> {:ok, scale}
+          :error -> {:error, {:unsupported_time_scale, label}}
+        end
+
+      :error ->
+        {:error, {:invalid_input, "time_scale", "required"}}
+    end
+  end
+
+  defp elements_to_nif(%ReducedOrbitElements{} = elem) do
+    model =
+      case elem.model do
+        :circular_secular -> "circular_secular"
+        :eccentric_secular -> "eccentric_secular"
+        value when is_binary(value) -> value
+        other -> to_string(other)
+      end
+
+    {{year, month, day}, {hour, minute, second, microsecond}} = Epoch.datetime_tuple(elem.epoch)
+
+    %{
+      model: model,
+      year: year,
+      month: month,
+      day: day,
+      hour: hour,
+      minute: minute,
+      second: second + microsecond / 1_000_000.0,
+      a_m: elem.a_m / 1.0,
+      e: elem.e / 1.0,
+      i_rad: elem.i_rad / 1.0,
+      raan_rad: elem.raan_rad / 1.0,
+      raan_rate_rad_s: elem.raan_rate_rad_s / 1.0,
+      raan_rate_j2_rad_s: elem.raan_rate_j2_rad_s / 1.0,
+      arg_lat_rad: elem.arg_lat_rad / 1.0,
+      mean_motion_rad_s: elem.mean_motion_rad_s / 1.0,
+      h: elem.h / 1.0,
+      k: elem.k / 1.0,
+      arg_perigee_rad: elem.arg_perigee_rad / 1.0
+    }
+  end
+
+  defp normalize_gcrs_samples(samples) do
+    Enum.reduce_while(samples, {:ok, []}, fn
+      {dt, {x, y, z}}, {:ok, acc}
+      when is_number(dt) and is_number(x) and is_number(y) and is_number(z) ->
+        {:cont, {:ok, [{dt / 1.0, {x / 1.0, y / 1.0, z / 1.0}} | acc]}}
+
+      _other, _acc ->
+        {:halt, {:error, :invalid_gcrs_sample}}
+    end)
+    |> case do
+      {:ok, list} -> {:ok, Enum.reverse(list)}
+      {:error, _} = err -> err
+    end
+  end
+
+  defp normalize_scales(scales) do
+    if Enum.all?(scales, &is_number/1) do
+      {:ok, Enum.map(scales, &(&1 / 1.0))}
+    else
+      {:error, :invalid_parameter_scales}
+    end
+  end
+
+  defp optional_float_opt(opts, key) do
+    case Keyword.fetch(opts, key) do
+      :error -> {:ok, nil}
+      {:ok, value} when is_number(value) -> {:ok, value / 1.0}
+      {:ok, _value} -> {:error, {:invalid_input, Atom.to_string(key), "expected a number"}}
+    end
+  rescue
+    ArithmeticError -> {:error, {:invalid_input, Atom.to_string(key), "outside the float range"}}
+  end
+
+  defp optional_evaluation_limit(opts) do
+    case Keyword.fetch(opts, :max_nfev) do
+      :error -> {:ok, nil}
+      {:ok, value} when is_integer(value) and value in 0..18_446_744_073_709_551_615 -> {:ok, value}
+      {:ok, _value} -> {:error, {:invalid_input, "max_nfev", "expected an unsigned 64-bit integer"}}
     end
   end
 

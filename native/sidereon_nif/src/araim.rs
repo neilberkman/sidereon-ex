@@ -6,8 +6,9 @@
 
 use rustler::{Encoder, Env, Error, NifResult, Term};
 use sidereon_core::araim::{
-    araim, AraimError, AraimGeometry, AraimRow, ConstellationIsm, IntegrityAllocation, Ism,
-    SatelliteIsm, SatelliteIsmModel,
+    araim, araim_detailed, araim_with_algorithm, AraimAlgorithm, AraimError, AraimGeometry,
+    AraimRow, ConstellationIsm, FaultModeStatus, IntegrityAllocation, Ism, SatelliteIsm,
+    SatelliteIsmModel,
 };
 use sidereon_core::geometry::line_of_sight_from_az_el_deg;
 use sidereon_core::positioning::LineOfSight;
@@ -31,7 +32,50 @@ mod atoms {
         numerical_failure,
         invalid_ism,
         invalid_allocation,
-        infinity
+        invalid_algorithm,
+        infinity,
+        conservative,
+        add_first_pass,
+        monitored,
+        unmonitorable,
+        removed_in_allocation
+    }
+}
+
+#[derive(Debug, Clone, rustler::NifMap)]
+#[rustler(encode)]
+struct AraimDetailedResultTerm {
+    result: AraimResultTerm,
+    mode_statuses: Vec<rustler::Atom>,
+}
+
+fn decode_algorithm(term: Term<'_>) -> Result<AraimAlgorithm, rustler::Atom> {
+    let atom = term
+        .decode::<rustler::Atom>()
+        .map_err(|_| atoms::invalid_algorithm())?;
+    if atom == atoms::conservative() {
+        Ok(AraimAlgorithm::Conservative)
+    } else if atom == atoms::add_first_pass() {
+        Ok(AraimAlgorithm::AddFirstPass)
+    } else {
+        Err(atoms::invalid_algorithm())
+    }
+}
+
+fn encode_algorithm(algorithm: AraimAlgorithm) -> rustler::Atom {
+    match algorithm {
+        AraimAlgorithm::Conservative => atoms::conservative(),
+        AraimAlgorithm::AddFirstPass => atoms::add_first_pass(),
+        _ => atoms::invalid_algorithm(),
+    }
+}
+
+fn encode_mode_status(status: FaultModeStatus) -> rustler::Atom {
+    match status {
+        FaultModeStatus::Monitored => atoms::monitored(),
+        FaultModeStatus::Unmonitorable => atoms::unmonitorable(),
+        FaultModeStatus::RemovedInAllocation => atoms::removed_in_allocation(),
+        _ => atoms::unmonitorable(),
     }
 }
 
@@ -376,6 +420,108 @@ fn araim_solve<'a>(
     Ok(
         match araim(&geometry, &ism, &decode_allocation(allocation)) {
             Ok(result) => (atoms::ok(), result_term(result)).encode(env),
+            Err(err) => (atoms::error(), error_term(env, err)).encode(env),
+        },
+    )
+}
+
+#[rustler::nif]
+fn araim_algorithm_default() -> rustler::Atom {
+    encode_algorithm(AraimAlgorithm::default())
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(clippy::too_many_arguments)]
+fn araim_solve_with_algorithm<'a>(
+    env: Env<'a>,
+    rows: Vec<RowTerm>,
+    receiver: ReceiverTerm,
+    clock_systems: Vec<String>,
+    constellations: Vec<ConstellationTerm>,
+    satellites: Vec<SatelliteTerm>,
+    allocation: AllocationTerm,
+    algorithm: Term<'a>,
+) -> NifResult<Term<'a>> {
+    let algorithm = match decode_algorithm(algorithm) {
+        Ok(value) => value,
+        Err(err) => return Ok((atoms::error(), err).encode(env)),
+    };
+    let geometry = AraimGeometry {
+        rows: rows.into_iter().map(decode_row).collect::<NifResult<_>>()?,
+        receiver: decode_receiver(receiver)?,
+        clock_systems: clock_systems
+            .iter()
+            .map(|system| system_from_term(system))
+            .collect::<NifResult<_>>()?,
+        ut1_degraded: None,
+    };
+    let ism = Ism::new(
+        constellations
+            .into_iter()
+            .map(decode_constellation)
+            .collect::<NifResult<_>>()?,
+        satellites
+            .into_iter()
+            .map(decode_satellite)
+            .collect::<NifResult<_>>()?,
+    );
+    Ok(
+        match araim_with_algorithm(&geometry, &ism, &decode_allocation(allocation), algorithm) {
+            Ok(result) => (atoms::ok(), result_term(result)).encode(env),
+            Err(err) => (atoms::error(), error_term(env, err)).encode(env),
+        },
+    )
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(clippy::too_many_arguments)]
+fn araim_solve_detailed<'a>(
+    env: Env<'a>,
+    rows: Vec<RowTerm>,
+    receiver: ReceiverTerm,
+    clock_systems: Vec<String>,
+    constellations: Vec<ConstellationTerm>,
+    satellites: Vec<SatelliteTerm>,
+    allocation: AllocationTerm,
+    algorithm: Term<'a>,
+) -> NifResult<Term<'a>> {
+    let algorithm = match decode_algorithm(algorithm) {
+        Ok(value) => value,
+        Err(err) => return Ok((atoms::error(), err).encode(env)),
+    };
+    let geometry = AraimGeometry {
+        rows: rows.into_iter().map(decode_row).collect::<NifResult<_>>()?,
+        receiver: decode_receiver(receiver)?,
+        clock_systems: clock_systems
+            .iter()
+            .map(|system| system_from_term(system))
+            .collect::<NifResult<_>>()?,
+        ut1_degraded: None,
+    };
+    let ism = Ism::new(
+        constellations
+            .into_iter()
+            .map(decode_constellation)
+            .collect::<NifResult<_>>()?,
+        satellites
+            .into_iter()
+            .map(decode_satellite)
+            .collect::<NifResult<_>>()?,
+    );
+    Ok(
+        match araim_detailed(&geometry, &ism, &decode_allocation(allocation), algorithm) {
+            Ok(detailed) => (
+                atoms::ok(),
+                AraimDetailedResultTerm {
+                    result: result_term(detailed.result),
+                    mode_statuses: detailed
+                        .mode_statuses
+                        .into_iter()
+                        .map(encode_mode_status)
+                        .collect(),
+                },
+            )
+                .encode(env),
             Err(err) => (atoms::error(), error_term(env, err)).encode(env),
         },
     )

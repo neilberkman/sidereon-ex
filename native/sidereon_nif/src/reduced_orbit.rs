@@ -6,7 +6,8 @@
 //! value (not a resource handle), so they travel back and forth as plain tuples;
 //! the Elixir layer owns persistence (`to_map`/`from_map`).
 
-use rustler::{Encoder, Env, Error, NifResult, Term};
+use rustler::{Encoder, Env, Error, NifMap, NifResult, Term};
+use sidereon_core::astro::math::least_squares::{NetlibNumerics, SolveError, SolveOptions};
 use sidereon_core::astro::time::model::TimeScale;
 use sidereon_core::orbit::{
     self as ro, CalendarEpoch, EcefSample, Elements, FitStats, Frame, Model, PiecewiseOrbit,
@@ -38,6 +39,8 @@ mod atoms {
         error,
         too_few_samples,
         invalid_window,
+        singular,
+        singular_jacobian,
         singular_plane_fit,
         raan_ambiguous,
         fit_did_not_converge,
@@ -133,6 +136,34 @@ fn encode_error<'a>(env: Env<'a>, e: &ReducedOrbitError) -> Term<'a> {
         }
         // A non-finite or out-of-domain evaluation input.
         ReducedOrbitError::InvalidInput { .. } => atoms::invalid_input().encode(env),
+        ReducedOrbitError::Ut1OutsideCoverage(reason) => {
+            crate::errors::ut1_outside_coverage_term(env, *reason)
+        }
+    };
+    (atoms::error(), reason).encode(env)
+}
+
+fn encode_gcrs_error<'a>(env: Env<'a>, error: &ReducedOrbitError) -> Term<'a> {
+    let reason = match error {
+        ReducedOrbitError::TooFewSamples { got, required } => {
+            (atoms::too_few_samples(), got, required).encode(env)
+        }
+        ReducedOrbitError::InvalidWindow => atoms::invalid_window().encode(env),
+        ReducedOrbitError::SingularPlaneFit => atoms::singular_plane_fit().encode(env),
+        ReducedOrbitError::RaanAmbiguous => atoms::raan_ambiguous().encode(env),
+        ReducedOrbitError::Singular(source) => {
+            let detail = match source {
+                SolveError::SingularJacobian => atoms::singular_jacobian().encode(env),
+                SolveError::InvalidInput { field, reason } => {
+                    (atoms::invalid_input(), field, reason).encode(env)
+                }
+            };
+            (atoms::singular(), detail).encode(env)
+        }
+        ReducedOrbitError::FitDidNotConverge => atoms::fit_did_not_converge().encode(env),
+        ReducedOrbitError::InvalidInput { field, reason } => {
+            (atoms::invalid_input(), field, reason).encode(env)
+        }
         ReducedOrbitError::Ut1OutsideCoverage(reason) => {
             crate::errors::ut1_outside_coverage_term(env, *reason)
         }
@@ -529,5 +560,130 @@ fn reduced_orbit_piecewise_drift<'a>(
             Ok((atoms::ok(), per_epoch, report.max_m, report.rms_m, idx).encode(env))
         }
         Err(e) => Ok(encode_piecewise_error(env, &e)),
+    }
+}
+
+#[derive(NifMap)]
+struct ReducedOrbitElementsTerm {
+    model: String,
+    year: i32,
+    month: i32,
+    day: i32,
+    hour: i32,
+    minute: i32,
+    second: f64,
+    a_m: f64,
+    e: f64,
+    i_rad: f64,
+    raan_rad: f64,
+    raan_rate_rad_s: f64,
+    raan_rate_j2_rad_s: f64,
+    arg_lat_rad: f64,
+    mean_motion_rad_s: f64,
+    h: f64,
+    k: f64,
+    arg_perigee_rad: f64,
+}
+
+impl ReducedOrbitElementsTerm {
+    fn into_core(self) -> Result<Elements, String> {
+        let model = model_from_str(&self.model).map_err(|bad| bad.to_string())?;
+        Ok(Elements {
+            model,
+            epoch: CalendarEpoch::new(
+                self.year,
+                self.month,
+                self.day,
+                self.hour,
+                self.minute,
+                self.second,
+            ),
+            a_m: self.a_m,
+            e: self.e,
+            i_rad: self.i_rad,
+            raan_rad: self.raan_rad,
+            raan_rate_rad_s: self.raan_rate_rad_s,
+            raan_rate_j2_rad_s: self.raan_rate_j2_rad_s,
+            arg_lat_rad: self.arg_lat_rad,
+            mean_motion_rad_s: self.mean_motion_rad_s,
+            h: self.h,
+            k: self.k,
+            arg_perigee_rad: self.arg_perigee_rad,
+        })
+    }
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(clippy::too_many_arguments)]
+fn reduced_orbit_fit_gcrs_trust_region<'a>(
+    env: Env<'a>,
+    samples: Vec<(f64, Vec3)>,
+    initial: ReducedOrbitElementsTerm,
+    scale: String,
+    parameter_scales: Vec<f64>,
+    gtol: Option<f64>,
+    ftol: Option<f64>,
+    xtol: Option<f64>,
+    max_nfev: Option<usize>,
+) -> NifResult<Term<'a>> {
+    let scale = scale_from_str(&scale)?;
+    let initial = match initial.into_core() {
+        Ok(elements) => elements,
+        Err(bad) => {
+            let reason = (atoms::unsupported_model(), bad).encode(env);
+            return Ok((atoms::error(), reason).encode(env));
+        }
+    };
+    let gcrs_samples: Vec<(f64, [f64; 3])> = samples
+        .into_iter()
+        .map(|(dt, (x, y, z))| (dt, [x, y, z]))
+        .collect();
+    let mut options = SolveOptions::default();
+    if let Some(value) = gtol {
+        options.gtol = value;
+    }
+    if let Some(value) = ftol {
+        options.ftol = value;
+    }
+    if let Some(value) = xtol {
+        options.xtol = value;
+    }
+    if let Some(value) = max_nfev {
+        options.max_nfev = value;
+    }
+    match ro::fit_gcrs_trust_region(
+        &gcrs_samples,
+        &initial,
+        scale,
+        &parameter_scales,
+        &options,
+        &NetlibNumerics,
+    ) {
+        Ok(orbit) => {
+            let (model_atom, epoch, elements, stats) = encode_orbit_parts(env, &orbit);
+            Ok((atoms::ok(), model_atom, epoch, elements, stats).encode(env))
+        }
+        Err(e) => Ok(encode_gcrs_error(env, &e)),
+    }
+}
+
+#[rustler::nif]
+fn reduced_orbit_position_velocity_gcrs_at_offset<'a>(
+    env: Env<'a>,
+    elements: ReducedOrbitElementsTerm,
+    offset_seconds: f64,
+    scale: String,
+) -> NifResult<Term<'a>> {
+    let scale = scale_from_str(&scale)?;
+    let elements = match elements.into_core() {
+        Ok(elements) => elements,
+        Err(bad) => {
+            let reason = (atoms::unsupported_model(), bad).encode(env);
+            return Ok((atoms::error(), reason).encode(env));
+        }
+    };
+    match ro::position_velocity_gcrs_at_offset(&elements, offset_seconds, scale) {
+        Ok(([x, y, z], [vx, vy, vz])) => Ok((atoms::ok(), ((x, y, z), (vx, vy, vz))).encode(env)),
+        Err(e) => Ok(encode_gcrs_error(env, &e)),
     }
 }

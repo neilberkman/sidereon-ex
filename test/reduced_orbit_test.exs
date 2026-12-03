@@ -1,8 +1,10 @@
 defmodule Sidereon.GNSS.ReducedOrbitTest do
   use ExUnit.Case, async: true
 
+  alias Sidereon.Coordinates
   alias Sidereon.GNSS.ReducedOrbit
   alias Sidereon.GNSS.SP3
+  alias Sidereon.Test.CoreGolden
 
   @sp3_path Path.join(__DIR__, "fixtures/sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3")
   @sat "E01"
@@ -11,32 +13,29 @@ defmodule Sidereon.GNSS.ReducedOrbitTest do
 
   setup_all do
     sp3 = SP3.load!(@sp3_path)
-    {:ok, sp3: sp3, samples: samples(sp3, @sat, @t0, 0..24, 900)}
+    golden = CoreGolden.load("reference_models.json")["fits_and_reduced_orbit"]["reduced_orbit_sp3"]
+    {:ok, sp3: sp3, samples: samples(sp3, @sat, @t0, 0..24, 900), golden: golden}
   end
 
   describe "fit/2" do
-    test "fits ECEF samples through the native model", %{samples: samples} do
+    test "fits ECEF samples through the native model", %{samples: samples, golden: golden} do
       assert {:ok, model} = ReducedOrbit.fit(samples, time_scale: "GPST")
       assert model.model == "circular_secular"
       assert model.time_scale == "GPST"
       assert model.fit.source == "samples"
       assert model.fit.requested == length(samples)
       assert model.fit.n_samples == length(samples)
-      assert model.fit.max_m < 10_000.0
-      assert_in_delta model.a_m / 1000.0, 29_600.0, 100.0
+      assert_fit(model, golden["circular"])
     end
 
-    test "supports the eccentric model", %{sp3: sp3} do
+    test "supports the eccentric model", %{sp3: sp3, golden: golden} do
       samples = samples(sp3, @gps, @t0, 0..24, 900)
 
       assert {:ok, model} =
                ReducedOrbit.fit(samples, time_scale: "GPST", model: :eccentric_secular)
 
       assert model.model == "eccentric_secular"
-      assert is_float(model.h)
-      assert is_float(model.k)
-      assert is_float(model.arg_perigee_rad)
-      assert model.e > 0.01
+      assert_fit(model, golden["eccentric"])
     end
 
     test "returns tagged errors for invalid inputs" do
@@ -51,6 +50,33 @@ defmodule Sidereon.GNSS.ReducedOrbitTest do
 
       assert {:error, {:unsupported_model, :bad}} =
                ReducedOrbit.fit([{@t0, {1.0, 2.0, 3.0}}], model: :bad)
+    end
+
+    test "distinguishes singular planes, ambiguous nodes, and UT1 coverage" do
+      epochs = for k <- 0..3, do: NaiveDateTime.add(@t0, k * 900, :second)
+
+      assert {:error, :singular_plane_fit} =
+               ReducedOrbit.fit(Enum.map(epochs, &{&1, {0.0, 0.0, 0.0}}))
+
+      equatorial =
+        Enum.zip_with(
+          epochs,
+          [{7000.0, 0.0, 0.0}, {0.0, 7000.0, 0.0}, {-7000.0, 0.0, 0.0}, {0.0, -7000.0, 0.0}],
+          fn epoch, position ->
+            utc = DateTime.from_naive!(epoch, "Etc/UTC")
+            {x, y, z} = Coordinates.gcrs_to_itrs(%{position: position}, utc)
+            {epoch, {x * 1000.0, y * 1000.0, z * 1000.0}}
+          end
+        )
+
+      assert {:error, :raan_ambiguous} = ReducedOrbit.fit(equatorial)
+
+      old_samples =
+        for k <- 0..3 do
+          {NaiveDateTime.add(~N[1900-01-01 00:00:00], k * 900, :second), {7_000_000.0, 0.0, 0.0}}
+        end
+
+      assert {:error, {:ut1_outside_coverage, :before_coverage}} = ReducedOrbit.fit(old_samples)
     end
   end
 
@@ -86,6 +112,28 @@ defmodule Sidereon.GNSS.ReducedOrbitTest do
 
       assert {:error, :invalid_threshold} = ReducedOrbit.drift(model, samples, threshold_m: -1.0)
     end
+  end
+
+  defp assert_fit(model, expected) do
+    elements = ReducedOrbit.elements(model)
+
+    assert [
+             elements.a_m,
+             elements.e,
+             elements.i_rad,
+             elements.raan_rad,
+             elements.raan_rate_rad_s,
+             elements.raan_rate_j2_rad_s,
+             elements.arg_lat_rad,
+             elements.mean_motion_rad_s,
+             elements.h,
+             elements.k,
+             elements.arg_perigee_rad
+           ] === CoreGolden.f(expected["elements"])
+
+    assert model.fit.rms_m === CoreGolden.f(expected["rms_m"])
+    assert model.fit.max_m === CoreGolden.f(expected["max_m"])
+    assert model.fit.n_samples === expected["n_samples"]
   end
 
   defp samples(sp3, sat, t0, range, cadence_s) do

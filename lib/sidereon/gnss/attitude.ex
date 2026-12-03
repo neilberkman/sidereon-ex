@@ -15,6 +15,17 @@ defmodule Sidereon.GNSS.Attitude do
     @type t :: :nominal | :noon_turn | :midnight_turn | :shadow | :orbit_normal | :modified_yaw_steering
   end
 
+  defmodule TurnTiming do
+    @moduledoc "Turn-timing policy for GNSS yaw-law evaluation."
+    alias Sidereon.NIF
+
+    @type t :: :geometric | :orekit_single_epoch
+
+    @doc "Return the core default turn timing."
+    @spec default() :: t()
+    def default, do: NIF.attitude_turn_timing_default()
+  end
+
   defmodule CosineTurnStartAngle do
     @moduledoc "The angle whose threshold starts a cosine turn."
     @type t :: :colinearity | :orbit_angle
@@ -82,6 +93,29 @@ defmodule Sidereon.GNSS.Attitude do
             nominal_yaw_rad: float(),
             beta_rad: float(),
             orbit_angle_rad: float(),
+            body_x: Attitude.vector(),
+            body_y: Attitude.vector(),
+            body_z: Attitude.vector(),
+            dyb: DybAxes.t() | nil
+          }
+  end
+
+  defmodule GnssAttitudeEvaluation do
+    @moduledoc """
+    Yaw and body axes at one instant from explicit turn timing or a stateful
+    Orekit provider. `nominal_yaw_rad`, `orbit_angle_rad`, and `dyb` are `nil`
+    where undefined while the law still supplies a finite orientation.
+    This struct compares by value.
+    """
+    @enforce_keys [:mode, :yaw_rad, :nominal_yaw_rad, :beta_rad, :orbit_angle_rad, :body_x, :body_y, :body_z, :dyb]
+    defstruct [:mode, :yaw_rad, :nominal_yaw_rad, :beta_rad, :orbit_angle_rad, :body_x, :body_y, :body_z, :dyb]
+
+    @type t :: %__MODULE__{
+            mode: AttitudeMode.t(),
+            yaw_rad: float(),
+            nominal_yaw_rad: float() | nil,
+            beta_rad: float(),
+            orbit_angle_rad: float() | nil,
             body_x: Attitude.vector(),
             body_y: Attitude.vector(),
             body_z: Attitude.vector(),
@@ -245,6 +279,10 @@ defmodule Sidereon.GNSS.Attitude do
     def galileo_iov(beta_x_rad, beta_y_rad),
       do: {:galileo_iov, %{beta_x_rad: beta_x_rad / 1.0, beta_y_rad: beta_y_rad / 1.0}}
 
+    @doc "Construct the orbital-rate-dependent Galileo IOV yaw-rate attitude law."
+    @spec galileo_iov_yaw_rate(number()) :: t()
+    def galileo_iov_yaw_rate(yaw_rate_rad_s), do: {:galileo_iov_yaw_rate, %{yaw_rate_rad_s: yaw_rate_rad_s / 1.0}}
+
     @doc "Construct the cosine turn attitude law."
     @spec cosine_turn(CosineTurnParameters.t()) :: t()
     def cosine_turn(parameters), do: {:cosine_turn, parameters}
@@ -285,6 +323,78 @@ defmodule Sidereon.GNSS.Attitude do
 
       {:error, details} ->
         {:error, struct!(GnssAttitudeError, details)}
+    end
+  end
+
+  @doc """
+  Evaluate a GNSS yaw law along an orbit at TDB seconds past J2000 using an
+  explicit turn-timing policy (`:geometric` or `:orekit_single_epoch`).
+  """
+  @spec gnss_attitude_with_turn_timing(
+          GnssAttitudeLaw.t(),
+          OrbitAttitudeTrajectory.t(),
+          number(),
+          TurnTiming.t()
+        ) :: {:ok, GnssAttitudeEvaluation.t()} | {:error, GnssAttitudeError.t()}
+  def gnss_attitude_with_turn_timing(law, %OrbitAttitudeTrajectory{} = trajectory, t_s, timing)
+      when timing in [:geometric, :orekit_single_epoch] do
+    case NIF.gnss_attitude_with_turn_timing(law, OrbitAttitudeTrajectory.native(trajectory), t_s / 1.0, timing) do
+      {:ok, %{dyb: dyb} = value} ->
+        {:ok, struct!(GnssAttitudeEvaluation, %{value | dyb: if(dyb, do: struct!(DybAxes, dyb))})}
+
+      {:error, details} ->
+        {:error, struct!(GnssAttitudeError, details)}
+    end
+  end
+
+  def gnss_attitude_with_turn_timing(_law, %OrbitAttitudeTrajectory{}, _t_s, timing) do
+    {:error,
+     %GnssAttitudeError{
+       kind: :invalid_parameter,
+       detail: %{field: "timing", value: inspect(timing)},
+       message: "invalid turn timing: #{inspect(timing)}"
+     }}
+  end
+
+  defmodule OrekitGnssAttitudeProvider do
+    @moduledoc """
+    Stateful GNSS attitude provider retaining Orekit 13.1.10's turn-span cache
+    across calls. Concurrent calls on one provider handle are serialized.
+    """
+
+    alias Sidereon.GNSS.Attitude.DybAxes
+    alias Sidereon.GNSS.Attitude.GnssAttitudeError
+    alias Sidereon.GNSS.Attitude.GnssAttitudeEvaluation
+    alias Sidereon.GNSS.Attitude.GnssAttitudeLaw
+    alias Sidereon.NIF
+
+    @derive {Inspect, except: [:handle]}
+    @enforce_keys [:handle]
+    defstruct [:handle]
+
+    @opaque t :: %__MODULE__{handle: reference()}
+
+    @doc "Construct a stateful Orekit attitude provider for `law` with an empty turn cache."
+    @spec new(GnssAttitudeLaw.t()) :: t()
+    def new(law), do: %__MODULE__{handle: NIF.orekit_gnss_attitude_provider_new(law)}
+
+    @doc """
+    Evaluate attitude at `t_s` (TDB seconds past J2000), updating the provider's
+    turn cache. A poisoned provider returns `{:error, :poisoned_resource}`.
+    """
+    @spec attitude(t(), OrbitAttitudeTrajectory.t(), number()) ::
+            {:ok, GnssAttitudeEvaluation.t()} | {:error, GnssAttitudeError.t() | :poisoned_resource}
+    def attitude(%__MODULE__{handle: handle}, %OrbitAttitudeTrajectory{} = trajectory, t_s) do
+      case NIF.orekit_gnss_attitude_provider_attitude(handle, OrbitAttitudeTrajectory.native(trajectory), t_s / 1.0) do
+        {:ok, %{dyb: dyb} = value} ->
+          {:ok, struct!(GnssAttitudeEvaluation, %{value | dyb: if(dyb, do: struct!(DybAxes, dyb))})}
+
+        {:error, :poisoned_resource} = error ->
+          error
+
+        {:error, details} ->
+          {:error, struct!(GnssAttitudeError, details)}
+      end
     end
   end
 

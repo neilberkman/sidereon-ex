@@ -1,73 +1,73 @@
 {
-  "source": "sidereon-core 17b493fe8cf6d1b45ecc0982e7d594b88cdd2b7b celestial positions, frame rotations, eclipse geometry and GNSS yaw",
+  "source": "sidereon-core 339ca5dc4eef6809be6f4ba386a8ca7720ca100e celestial positions, frame rotations, eclipse geometry and GNSS yaw",
   "sun_moon_gcrs": [
     [
-      "0x42185d0e1fe197c3",
-      "0xc23eec54b4c17d45",
-      "0xc22acf75c5da5bd1"
+      "0x42185d0e1fe1c067",
+      "0xc23eec54b4c17d61",
+      "0xc22acf75c5da52b2"
     ],
     [
-      "0x41b7c31105381aca",
-      "0xc1823a5283643111",
-      "0xc18a91bb57b289f0"
+      "0x41b7c31105381d4f",
+      "0xc1823a528364315d",
+      "0xc18a91bb57b1fb71"
     ]
   ],
   "sun_moon_gcrs_at": [
     [
-      "0xc201e8f712dd51fb",
-      "0x424035a39afbb4b0",
-      "0x422c1b71dcbe8f40"
+      "0xc201e8f712da57e5",
+      "0x424035a39afbb7ac",
+      "0x422c1b71dcbe9100"
     ],
     [
-      "0xc1b11f1b040efc17",
-      "0x41a91eb5340b8ec3",
-      "0x419cc2710ec4364f"
+      "0xc1b11f1b040caf1a",
+      "0x41a91eb534112731",
+      "0x419cc2710ec7e955"
     ]
   ],
   "sun_moon_gcrs_at_tdb_seconds": [
     [
-      "0xc21fd03bfe692927",
-      "0x423fa9283a1cf9ca",
-      "0x422b7402839f6e82"
+      "0xc21fd03bfe6952e2",
+      "0x423fa9283a1cf9e2",
+      "0x422b7402839f6291"
     ],
     [
-      "0xc1b16594c21a570c",
-      "0x41a6f2431f73fded",
-      "0x4197e8fe014ba8e1"
+      "0xc1b16594c21a5b95",
+      "0x41a6f2431f73fe00",
+      "0x4197e8fe014b74af"
     ]
   ],
   "gcrs_to_mean_of_date_matrix": [
     [
-      "0x3fefffe5daa95f0f",
-      "0xbf72c252b046bf8c",
-      "0xbf604cfa70cf09a4"
+      "0x3fefffe5daa95f20",
+      "0xbf72c252b046b62b",
+      "0xbf604cfa70b701e2"
     ],
     [
-      "0x3f72c252b84eb671",
-      "0x3fefffea0184d6d1",
-      "0xbed2dd8b404bbd77"
+      "0x3f72c252b84ea107",
+      "0x3fefffea0184d6d6",
+      "0xbed2dd8b40141738"
     ],
     [
-      "0x3f604cfa4bd733f6",
-      "0xbed35baaedb1462d",
-      "0x3feffffbd924881e"
+      "0x3f604cfa4bbf1710",
+      "0xbed35baaed4b1c5c",
+      "0x3feffffbd924882e"
     ]
   ],
   "mean_of_date_to_gcrs_matrix": [
     [
-      "0x3fefffe5daa95f0f",
-      "0x3f72c252b84eb671",
-      "0x3f604cfa4bd733f6"
+      "0x3fefffe5daa95f20",
+      "0x3f72c252b84ea107",
+      "0x3f604cfa4bbf1710"
     ],
     [
-      "0xbf72c252b046bf8c",
-      "0x3fefffea0184d6d1",
-      "0xbed35baaedb1462d"
+      "0xbf72c252b046b62b",
+      "0x3fefffea0184d6d6",
+      "0xbed35baaed4b1c5c"
     ],
     [
-      "0xbf604cfa70cf09a4",
-      "0xbed2dd8b404bbd77",
-      "0x3feffffbd924881e"
+      "0xbf604cfa70b701e2",
+      "0xbed2dd8b40141738",
+      "0x3feffffbd924882e"
     ]
   ],
   "tt_from_tdb_j2000_seconds": "0x416e847fffffd1f6",
@@ -94,22 +94,22 @@
     "0x4087180000000000"
   ],
   "yaw": {
-    "yaw_rad": "0xbff348978beed990",
+    "yaw_rad": "0xbff348978beed98a",
     "beta_rad": "0x3fb98a6d16a6fcd0",
     "body_x": [
-      "0x3f7b3c6c6be99310",
-      "0xbfdb1487964d4716",
-      "0x3fecfe53242cbd7c"
+      "0x3f7b3c6c6be99200",
+      "0xbfdb1487964d46fb",
+      "0x3fecfe53242cbd82"
     ],
     "body_y": [
-      "0xbfb9297fdfedfcc0",
-      "0x3fecd847f26f8408",
-      "0x3fdafcd09a29c3f9"
+      "0xbfb9297fdfedfcc4",
+      "0x3fecd847f26f840c",
+      "0x3fdafcd09a29c3e0"
     ],
     "body_z": [
-      "0xbfefd826b83da29a",
-      "0xbfb7840cd6d2ee3b",
-      "0xbfa23989f349df07"
+      "0xbfefd826b83da29c",
+      "0xbfb7840cd6d2ee3e",
+      "0xbfa23989f349df10"
     ]
   },
   "dyb": {

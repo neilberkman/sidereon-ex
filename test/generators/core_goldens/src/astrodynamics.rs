@@ -41,7 +41,7 @@ use sidereon_core::ephemeris::BroadcastEphemeris;
 use sidereon_core::orbit_determination::{
     fit_inertial_orbit_parameters, fit_inertial_orbit_parameters_with_validity,
     fit_sp3_ecef_orbit_parameters, InertialPositionSample, OrbitParameterCovariance,
-    OrbitParameterFitError, OrbitParameterFitOptions,
+    OrbitParameterEstimator, OrbitParameterFitError, OrbitParameterFitOptions,
 };
 use sidereon_core::orbit_scoring::{
     score_orbit, BroadcastOrbit, OrbitScoreOptions, OrbitTrajectory, PredictedSp3,
@@ -522,6 +522,21 @@ fn analytic_orbits(ctx: &Context) -> Value {
         MeanConversionOptions::BROUWER_LYDDANE_DEFAULT,
     )
     .unwrap();
+    let eh_propagator_mean = EcksteinHechlerPropagator::new(
+        &input,
+        &gravity,
+        MeanConversionOptions::ECKSTEIN_HECHLER_DEFAULT,
+    )
+    .unwrap()
+    .mean_elements();
+    let bl_propagator_mean = BrouwerLyddanePropagator::new(
+        &input,
+        &gravity,
+        0.0,
+        MeanConversionOptions::BROUWER_LYDDANE_DEFAULT,
+    )
+    .unwrap()
+    .mean_elements();
     json!({
         "source": source(ctx, "closed-form zonal propagation"),
         "gravity": hv(&[gravity.mu_km3_s2, gravity.re_km, gravity.c20, gravity.c30, gravity.c40, gravity.c50, gravity.c60]),
@@ -536,6 +551,8 @@ fn analytic_orbits(ctx: &Context) -> Value {
         "bl_initial_osc": keplerian(brouwer_lyddane_osculating_elements(&k, &gravity).unwrap()),
         "eh_mean": [circular(eh_mean.elements), json!(eh_mean.iterations)],
         "bl_mean": [keplerian(bl_mean.elements), json!(bl_mean.iterations)],
+        "eh_propagator_mean": circular(eh_propagator_mean),
+        "bl_propagator_mean": keplerian(bl_propagator_mean),
     })
 }
 
@@ -687,6 +704,7 @@ pub(super) fn orbit_assessment(ctx: &Context) -> Value {
     )
     .unwrap();
     let mut limited = fit_options.clone();
+    limited.estimator = OrbitParameterEstimator::ColumnScaled;
     limited.max_condition_number = 1.5;
     let ill_conditioned = match fit_inertial_orbit_parameters(&samples, gps(1), None, &limited)
         .unwrap_err()
@@ -702,6 +720,7 @@ pub(super) fn orbit_assessment(ctx: &Context) -> Value {
         error => panic!("{error}"),
     };
     let mut singular = fit_options.clone();
+    singular.estimator = OrbitParameterEstimator::ColumnScaled;
     singular.additional_forces = vec![
         Arc::new(Ecom1SolarRadiationPressure::new(Ecom1Coefficients::default()).unwrap()),
         Arc::new(Ecom2SolarRadiationPressure::new(0, 0, vec![0.0; 3]).unwrap()),
@@ -720,6 +739,7 @@ pub(super) fn orbit_assessment(ctx: &Context) -> Value {
         error => panic!("{error}"),
     };
     let mut limited = fit_options.clone();
+    limited.estimator = OrbitParameterEstimator::ColumnScaled;
     limited.max_iterations = 1;
     let no_convergence =
         match fit_inertial_orbit_parameters(&samples, gps(1), None, &limited).unwrap_err() {

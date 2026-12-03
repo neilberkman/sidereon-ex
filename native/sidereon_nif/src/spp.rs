@@ -25,13 +25,14 @@ use sidereon_core::{
         estimate, EstimateError, EstimateInput, EstimateOptions, EstimateOutput, StrategyId,
     },
     positioning::{
-        solve_spp_batch_parallel, solve_spp_batch_serial,
+        solve_rtklib, solve_spp_batch_parallel, solve_spp_batch_serial,
         solve_spp_from_rinex_obs as core_solve_spp_from_rinex_obs, solve_with_doppler_velocity,
         solve_with_fallback, spp_inputs_from_rinex_obs as core_spp_inputs_from_rinex_obs,
         BroadcastReason, Corrections, DopplerObservation, EphemerisSource, FallbackError,
         FixSource, KlobucharCoeffs, Observation, PseudorangeCode, ReceiverSolution,
         RejectionReason, RinexSppEpochInputs, RinexSppEpochSolution, RinexSppError,
-        RinexSppOptions, RobustConfig, SolveInputs, SolvePolicy, SolvePolicyError, SourcedSolution,
+        RinexSppOptions, RobustConfig, RtklibFaultExclusion, RtklibSppError, RtklibSppOptions,
+        RtklibSppSolution, SolveInputs, SolvePolicy, SolvePolicyError, SourcedSolution,
         SppDopplerSolution, SppError, SurfaceMet, DEFAULT_ROBUST_OUTER_TOL_M,
     },
     quality::{SolutionValidationError, SolutionValidationOptions},
@@ -49,7 +50,7 @@ use rustler::{Encoder, Env, Error, NifResult, ResourceArc, Term};
 
 use crate::rinex_obs::RinexObsResource;
 use crate::sp3::Sp3Resource;
-use crate::time::ExactEpochResource;
+use crate::time::{ExactEpochResource, RtklibEpochResource};
 use sidereon_core::rinex::observations::{ObsEpochTime, SignalPolicy};
 use std::collections::{BTreeMap, BTreeSet};
 use std::str::FromStr;
@@ -2451,4 +2452,199 @@ mod mapping_tests {
             "outer_oscillation"
         );
     }
+}
+
+mod rtklib_atoms {
+    rustler::atoms! {
+        off,
+        on_failure,
+        always,
+        invalid_input,
+        singular,
+        iteration_limit,
+        gdop
+    }
+}
+
+#[derive(rustler::NifMap)]
+#[rustler(encode)]
+struct RtklibDopTerm {
+    gdop: f64,
+    pdop: f64,
+    hdop: f64,
+    vdop: f64,
+    tdop: f64,
+}
+
+#[derive(rustler::NifMap)]
+#[rustler(encode)]
+struct RtklibSppSolutionTerm {
+    position_m: (f64, f64, f64),
+    gps_clock_s: f64,
+    inter_system_clock_s: Vec<f64>,
+    iterations: usize,
+    chi_square: f64,
+    used_satellites: Vec<String>,
+    residuals_m: Vec<f64>,
+    variances_m2: Vec<f64>,
+    excluded: Option<String>,
+    dop: RtklibDopTerm,
+}
+
+impl From<RtklibSppSolution> for RtklibSppSolutionTerm {
+    fn from(sol: RtklibSppSolution) -> Self {
+        Self {
+            position_m: (sol.position_m[0], sol.position_m[1], sol.position_m[2]),
+            gps_clock_s: sol.gps_clock_s,
+            inter_system_clock_s: sol.inter_system_clock_s.to_vec(),
+            iterations: sol.iterations,
+            chi_square: sol.chi_square,
+            used_satellites: sol
+                .used_satellites
+                .into_iter()
+                .map(|sat| sat.to_string())
+                .collect(),
+            residuals_m: sol.residuals_m,
+            variances_m2: sol.variances_m2,
+            excluded: sol.excluded.map(|sat| sat.to_string()),
+            dop: RtklibDopTerm {
+                gdop: sol.dop.gdop,
+                pdop: sol.dop.pdop,
+                hdop: sol.dop.hdop,
+                vdop: sol.dop.vdop,
+                tdop: sol.dop.tdop,
+            },
+        }
+    }
+}
+
+fn rtklib_spp_error<'a>(env: Env<'a>, error: RtklibSppError) -> crate::errors::Refusal<'a> {
+    let kind = match error {
+        RtklibSppError::InvalidInput => rtklib_atoms::invalid_input(),
+        RtklibSppError::Singular => rtklib_atoms::singular(),
+        RtklibSppError::IterationLimit => rtklib_atoms::iteration_limit(),
+        RtklibSppError::Gdop => rtklib_atoms::gdop(),
+        _ => rtklib_atoms::invalid_input(),
+    };
+    crate::errors::Refusal {
+        kind,
+        detail: Term::map_new(env),
+        message: error.to_string(),
+    }
+}
+
+fn decode_fault_exclusion(term: Term<'_>) -> Result<RtklibFaultExclusion, ()> {
+    let atom = term.decode::<rustler::Atom>().map_err(|_| ())?;
+    if atom == rtklib_atoms::off() {
+        Ok(RtklibFaultExclusion::Off)
+    } else if atom == rtklib_atoms::on_failure() {
+        Ok(RtklibFaultExclusion::OnFailure)
+    } else if atom == rtklib_atoms::always() {
+        Ok(RtklibFaultExclusion::Always)
+    } else {
+        Err(())
+    }
+}
+
+fn encode_fault_exclusion(exclusion: RtklibFaultExclusion) -> rustler::Atom {
+    match exclusion {
+        RtklibFaultExclusion::Off => rtklib_atoms::off(),
+        RtklibFaultExclusion::OnFailure => rtklib_atoms::on_failure(),
+        RtklibFaultExclusion::Always => rtklib_atoms::always(),
+        _ => rtklib_atoms::off(),
+    }
+}
+
+#[rustler::nif]
+fn rtklib_spp_options_default() -> (f64, rustler::Atom) {
+    let defaults = RtklibSppOptions::default();
+    (
+        defaults.elevation_mask_rad,
+        encode_fault_exclusion(defaults.fault_exclusion),
+    )
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(clippy::too_many_arguments)]
+fn spp_solve_rtklib<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<BroadcastResource>,
+    observations: Vec<(String, f64)>,
+    receive_epoch: ResourceArc<RtklibEpochResource>,
+    initial_guess: (f64, f64, f64),
+    apply_iono: bool,
+    apply_tropo: bool,
+    alpha: (f64, f64, f64, f64),
+    beta: (f64, f64, f64, f64),
+    pseudorange_code: Term<'a>,
+    elevation_mask_rad: f64,
+    fault_exclusion: Term<'a>,
+) -> NifResult<Term<'a>> {
+    let fault_exclusion = match decode_fault_exclusion(fault_exclusion) {
+        Ok(value) => value,
+        Err(()) => {
+            return Ok(crate::errors::encode_result(
+                env,
+                Err::<(), _>(crate::errors::Refusal {
+                    kind: rtklib_atoms::invalid_input(),
+                    detail: Term::map_new(env),
+                    message: "invalid RTKLIB fault exclusion mode".into(),
+                }),
+            ))
+        }
+    };
+    let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
+    let mut parsed_obs = Vec::with_capacity(observations.len());
+    for (sat_id, pseudorange_m) in observations {
+        let sat = match GnssSatelliteId::from_str(&sat_id) {
+            Ok(sat) => sat,
+            Err(_) => {
+                return Ok(crate::errors::encode_result(
+                    env,
+                    Err::<(), _>(crate::errors::Refusal {
+                        kind: rtklib_atoms::invalid_input(),
+                        detail: Term::map_new(env),
+                        message: format!("invalid satellite id: {sat_id}"),
+                    }),
+                ))
+            }
+        };
+        parsed_obs.push(Observation {
+            satellite_id: sat,
+            pseudorange_m,
+        });
+    }
+    let inputs = SolveInputs {
+        observations: parsed_obs,
+        t_rx_j2000_s: 0.0,
+        t_rx_second_of_day_s: 0.0,
+        day_of_year: 0.0,
+        initial_guess: [initial_guess.0, initial_guess.1, initial_guess.2, 0.0],
+        corrections: Corrections {
+            ionosphere: apply_iono,
+            troposphere: apply_tropo,
+        },
+        klobuchar: KlobucharCoeffs {
+            alpha: [alpha.0, alpha.1, alpha.2, alpha.3],
+            beta: [beta.0, beta.1, beta.2, beta.3],
+        },
+        beidou_klobuchar: None,
+        galileo_nequick: None,
+        sbas_iono: None,
+        glonass_channels: BTreeMap::new(),
+        met: SurfaceMet::default(),
+        troposphere_model: TroposphereModel::default(),
+        robust: None,
+        pseudorange_code,
+        qzss_clock: QzssClock::default(),
+    };
+    let mut options = RtklibSppOptions::default();
+    options.elevation_mask_rad = elevation_mask_rad;
+    options.fault_exclusion = fault_exclusion;
+    Ok(crate::errors::encode_result(
+        env,
+        solve_rtklib(&handle.store, &inputs, receive_epoch.epoch, options)
+            .map(RtklibSppSolutionTerm::from)
+            .map_err(|error| rtklib_spp_error(env, error)),
+    ))
 }

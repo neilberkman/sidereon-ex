@@ -57,6 +57,37 @@ defmodule Sidereon.Iers2010EarthOrientationProvider do
           }
   end
 
+  defmodule EarthOrientationHandle do
+    @moduledoc "An evaluated Earth orientation for position transforms. Use `equal?/2` to compare its value."
+
+    alias Sidereon.Iers2010EarthOrientationProvider.EarthOrientation
+    alias Sidereon.Iers2010EarthOrientationProvider.FrameTransformError
+    alias Sidereon.NIF
+
+    @derive {Inspect, except: [:handle]}
+    @enforce_keys [:handle]
+    defstruct [:handle]
+
+    @opaque t :: %__MODULE__{handle: reference()}
+
+    @doc "Compare two evaluated Earth orientations by value."
+    @spec equal?(t(), t()) :: boolean()
+    def equal?(%__MODULE__{handle: first}, %__MODULE__{handle: second}), do: NIF.earth_orientation_equal(first, second)
+
+    @doc """
+    Transform an ITRF position vector in metres to GCRF using the underlying
+    orientation representation.
+    """
+    @spec itrf_to_gcrf_position_m(t(), {number(), number(), number()}) ::
+            {:ok, EarthOrientation.vector()} | {:error, FrameTransformError.t()}
+    def itrf_to_gcrf_position_m(%__MODULE__{handle: handle}, {x, y, z}) do
+      case NIF.earth_orientation_itrf_to_gcrf_position_m(handle, {x / 1.0, y / 1.0, z / 1.0}) do
+        {:ok, vec} -> {:ok, vec}
+        {:error, details} -> {:error, struct!(FrameTransformError, details)}
+      end
+    end
+  end
+
   defmodule FrameTransformError do
     @moduledoc "An orientation evaluation refusal with its details."
     defstruct [:kind, :detail, :message]
@@ -98,6 +129,23 @@ defmodule Sidereon.Iers2010EarthOrientationProvider do
   def orientation_at_tdb_seconds(%__MODULE__{handle: handle}, epoch) do
     decode(NIF.iers2010_orientation_at_tdb_seconds(handle, epoch / 1.0))
   end
+
+  @doc "Evaluate an orientation handle at seconds within the given UTC MJD, including leap seconds."
+  @spec orientation_handle_at_utc_mjd(t(), integer(), number()) ::
+          {:ok, EarthOrientationHandle.t()} | {:error, FrameTransformError.t()}
+  def orientation_handle_at_utc_mjd(%__MODULE__{handle: handle}, mjd, seconds) do
+    decode_handle(NIF.iers2010_orientation_handle_at_utc_mjd(handle, mjd, seconds / 1.0))
+  end
+
+  @doc "Evaluate an orientation handle at TDB seconds past J2000."
+  @spec orientation_handle_at_tdb_seconds(t(), number()) ::
+          {:ok, EarthOrientationHandle.t()} | {:error, FrameTransformError.t()}
+  def orientation_handle_at_tdb_seconds(%__MODULE__{handle: handle}, epoch) do
+    decode_handle(NIF.iers2010_orientation_handle_at_tdb_seconds(handle, epoch / 1.0))
+  end
+
+  defp decode_handle({:ok, handle}), do: {:ok, %EarthOrientationHandle{handle: handle}}
+  defp decode_handle({:error, details}), do: {:error, struct!(FrameTransformError, details)}
 
   defp decode({:ok, orientation}), do: {:ok, struct!(EarthOrientation, orientation)}
   defp decode({:error, details}), do: {:error, struct!(FrameTransformError, details)}

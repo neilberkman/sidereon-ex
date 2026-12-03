@@ -4,6 +4,7 @@ use crate::de::DeResource;
 use crate::errors::{degrade_reason_atom, detail_map, encode_result, Refusal};
 use crate::{vector_tuple, Vec3};
 use rustler::{Encoder, Env, NifMap, NifUnitEnum, ResourceArc, Term};
+use sidereon_core::astro::frames::iau2006::Iau2006Rotation;
 use sidereon_core::astro::frames::transforms::FrameTransformError;
 use sidereon_core::astro::frames::{
     EarthOrientation, EarthOrientationProvider, Iers2010EarthOrientationProvider,
@@ -129,6 +130,11 @@ impl From<Validity> for ValidityMode {
     }
 }
 
+pub(crate) struct EarthOrientationResource(pub EarthOrientation);
+
+#[rustler::resource_impl]
+impl rustler::Resource for EarthOrientationResource {}
+
 #[derive(NifMap)]
 #[rustler(encode)]
 struct Orientation {
@@ -161,6 +167,91 @@ impl From<EarthOrientation> for Orientation {
                 .to_vec(),
         }
     }
+}
+
+#[rustler::nif]
+fn earth_orientation_equal(
+    first: ResourceArc<EarthOrientationResource>,
+    second: ResourceArc<EarthOrientationResource>,
+) -> bool {
+    first.0 == second.0
+}
+
+#[rustler::nif]
+fn earth_orientation_itrf_to_gcrf_position_m(
+    env: Env<'_>,
+    handle: ResourceArc<EarthOrientationResource>,
+    position_itrf_m: Vec3,
+) -> Term<'_> {
+    encode_result(
+        env,
+        handle
+            .0
+            .itrf_to_gcrf_position_m([position_itrf_m.0, position_itrf_m.1, position_itrf_m.2])
+            .map(vector_tuple)
+            .map_err(|error| frame_error(env, error)),
+    )
+}
+
+pub(crate) struct Iau2006RotationResource(pub Iau2006Rotation);
+
+#[rustler::resource_impl]
+impl rustler::Resource for Iau2006RotationResource {}
+
+#[rustler::nif]
+fn iau2006_rotation_new(
+    env: Env<'_>,
+    tt: (f64, f64),
+    ut1: (f64, f64),
+    polar_motion_rad: (f64, f64),
+) -> Term<'_> {
+    encode_result(
+        env,
+        Iau2006Rotation::new(
+            [tt.0, tt.1],
+            [ut1.0, ut1.1],
+            [polar_motion_rad.0, polar_motion_rad.1],
+        )
+        .map(Iau2006RotationResource)
+        .map(ResourceArc::new)
+        .map_err(|error| frame_error(env, error)),
+    )
+}
+
+#[rustler::nif]
+fn iau2006_rotation_from_utc(
+    env: Env<'_>,
+    utc: (f64, f64),
+    before: EopSample,
+    after: EopSample,
+) -> Term<'_> {
+    encode_result(
+        env,
+        Iau2006Rotation::from_utc([utc.0, utc.1], before.into(), after.into())
+            .map(Iau2006RotationResource)
+            .map(ResourceArc::new)
+            .map_err(|error| frame_error(env, error)),
+    )
+}
+
+#[rustler::nif]
+fn iau2006_rotation_gcrs_to_cirs_matrix(handle: ResourceArc<Iau2006RotationResource>) -> Vec<Vec3> {
+    handle.0.gcrs_to_cirs_matrix().map(vector_tuple).to_vec()
+}
+
+#[rustler::nif]
+fn iau2006_rotation_cirs_to_itrs_matrix(handle: ResourceArc<Iau2006RotationResource>) -> Vec<Vec3> {
+    handle.0.cirs_to_itrs_matrix().map(vector_tuple).to_vec()
+}
+
+#[rustler::nif]
+fn iau2006_rotation_to_itrs(handle: ResourceArc<Iau2006RotationResource>, position: Vec3) -> Vec3 {
+    vector_tuple(handle.0.to_itrs([position.0, position.1, position.2]))
+}
+
+#[rustler::nif]
+fn iau2006_rotation_to_gcrs(handle: ResourceArc<Iau2006RotationResource>, position: Vec3) -> Vec3 {
+    vector_tuple(handle.0.to_gcrs([position.0, position.1, position.2]))
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]
@@ -219,6 +310,38 @@ fn iers2010_orientation_at_tdb_seconds(
             .0
             .orientation_at_tdb_seconds(epoch)
             .map(Orientation::from)
+            .map_err(|error| frame_error(env, error)),
+    )
+}
+
+#[rustler::nif]
+fn iers2010_orientation_handle_at_utc_mjd(
+    env: Env<'_>,
+    handle: ResourceArc<IersProvider>,
+    mjd: i32,
+    seconds: f64,
+) -> Term<'_> {
+    encode_orientation_handle(env, handle.0.orientation_at_utc_mjd(mjd, seconds))
+}
+
+#[rustler::nif]
+fn iers2010_orientation_handle_at_tdb_seconds(
+    env: Env<'_>,
+    handle: ResourceArc<IersProvider>,
+    epoch: f64,
+) -> Term<'_> {
+    encode_orientation_handle(env, handle.0.orientation_at_tdb_seconds(epoch))
+}
+
+fn encode_orientation_handle(
+    env: Env<'_>,
+    orientation: Result<EarthOrientation, FrameTransformError>,
+) -> Term<'_> {
+    encode_result(
+        env,
+        orientation
+            .map(EarthOrientationResource)
+            .map(ResourceArc::new)
             .map_err(|error| frame_error(env, error)),
     )
 }

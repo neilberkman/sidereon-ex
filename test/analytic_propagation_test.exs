@@ -106,8 +106,8 @@ defmodule Sidereon.AnalyticPropagationTest do
 
     assert {:ok, eh} = EcksteinHechlerPropagator.new(initial, gravity, eh_opts)
     assert {:ok, bl} = BrouwerLyddanePropagator.new(initial, gravity, 0.0, bl_opts)
-    assert EcksteinHechlerPropagator.mean_elements(eh) === want_eh
-    assert BrouwerLyddanePropagator.mean_elements(bl) === want_bl
+    assert EcksteinHechlerPropagator.mean_elements(eh) === circular(expected["eh_propagator_mean"])
+    assert BrouwerLyddanePropagator.mean_elements(bl) === keplerian(expected["bl_propagator_mean"])
   end
 
   test "analytic domain errors name rejected orbital elements and values" do

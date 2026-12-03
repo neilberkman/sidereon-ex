@@ -14,6 +14,7 @@
 //! bits, and names the core revision in its `source` field.
 
 mod astrodynamics;
+mod reference_models;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -86,6 +87,7 @@ fn main() {
     rtk_reference_station(&ctx);
     constellation_visibility(&ctx);
     astrodynamics::write_goldens(&ctx);
+    reference_models::write_goldens(&ctx);
 }
 
 fn source(ctx: &Context, what: &str) -> String {

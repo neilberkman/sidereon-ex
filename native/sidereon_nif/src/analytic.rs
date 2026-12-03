@@ -527,6 +527,40 @@ fn analytic_brouwer_lyddane_osculating_elements<'a>(
     )
 }
 
+#[rustler::nif]
+fn analytic_brouwer_lyddane_mean_elements_with_orekit_terms<'a>(
+    env: Env<'a>,
+    state: StateTerm,
+    gravity: ZonalHarmonics,
+    options: MeanConversionOptions,
+) -> Term<'a> {
+    result(
+        env,
+        analytic::brouwer_lyddane_mean_elements_with_orekit_terms(
+            &decode_state(state),
+            &gravity.into(),
+            options.into(),
+        )
+        .map(|mean| (KeplerianElements::from(mean.elements), mean.iterations)),
+    )
+}
+
+#[rustler::nif]
+fn analytic_brouwer_lyddane_osculating_elements_with_orekit_terms<'a>(
+    env: Env<'a>,
+    elements: KeplerianElements,
+    gravity: ZonalHarmonics,
+) -> Term<'a> {
+    result(
+        env,
+        analytic::brouwer_lyddane_osculating_elements_with_orekit_terms(
+            &elements.into(),
+            &gravity.into(),
+        )
+        .map(KeplerianElements::from),
+    )
+}
+
 pub(crate) struct BrouwerLyddanePropagator(pub analytic::BrouwerLyddanePropagator);
 
 #[rustler::resource_impl]
@@ -564,6 +598,48 @@ fn analytic_brouwer_lyddane_from_mean_elements<'a>(
     result(
         env,
         analytic::BrouwerLyddanePropagator::from_mean_elements(
+            epoch,
+            elements.into(),
+            &gravity.into(),
+            m2,
+        )
+        .map(BrouwerLyddanePropagator)
+        .map(ResourceArc::new),
+    )
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn analytic_brouwer_lyddane_new_with_orekit_terms<'a>(
+    env: Env<'a>,
+    state: StateTerm,
+    gravity: ZonalHarmonics,
+    m2: f64,
+    options: MeanConversionOptions,
+) -> Term<'a> {
+    result(
+        env,
+        analytic::BrouwerLyddanePropagator::new_with_orekit_terms(
+            &decode_state(state),
+            &gravity.into(),
+            m2,
+            options.into(),
+        )
+        .map(BrouwerLyddanePropagator)
+        .map(ResourceArc::new),
+    )
+}
+
+#[rustler::nif]
+fn analytic_brouwer_lyddane_from_mean_elements_with_orekit_terms<'a>(
+    env: Env<'a>,
+    epoch: f64,
+    elements: KeplerianElements,
+    gravity: ZonalHarmonics,
+    m2: f64,
+) -> Term<'a> {
+    result(
+        env,
+        analytic::BrouwerLyddanePropagator::from_mean_elements_with_orekit_terms(
             epoch,
             elements.into(),
             &gravity.into(),

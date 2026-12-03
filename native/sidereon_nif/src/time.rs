@@ -13,7 +13,7 @@ use sidereon_core::astro::time::scales::{
     leap_second_table, tai_utc_offset_s as core_tai_utc_offset_s, ut1_coverage,
 };
 use sidereon_core::astro::time::{timescale_offset_at_s, timescale_offset_s, TimeOffsetError};
-use sidereon_core::astro::time::{ExactEpoch, ExactEpochQuery};
+use sidereon_core::astro::time::{ExactEpoch, ExactEpochQuery, RtklibEpoch};
 
 mod atoms {
     rustler::atoms! {
@@ -25,10 +25,79 @@ mod atoms {
         non_finite_epoch,
         invalid_instant,
         invalid_exact_epoch,
+        invalid_rtklib_epoch,
         less,
         equal,
         greater
     }
+}
+
+pub struct RtklibEpochResource {
+    pub epoch: RtklibEpoch,
+}
+
+#[rustler::resource_impl]
+impl rustler::Resource for RtklibEpochResource {}
+
+fn encode_rtklib_epoch<'a>(env: Env<'a>, epoch: RtklibEpoch) -> Term<'a> {
+    (atoms::ok(), ResourceArc::new(RtklibEpochResource { epoch })).encode(env)
+}
+
+#[rustler::nif]
+fn rtklib_epoch_new<'a>(env: Env<'a>, whole_j2000_s: i64, fraction_s: f64) -> Term<'a> {
+    match RtklibEpoch::new(whole_j2000_s, fraction_s) {
+        Some(epoch) => encode_rtklib_epoch(env, epoch),
+        None => (atoms::error(), atoms::invalid_rtklib_epoch()).encode(env),
+    }
+}
+
+#[rustler::nif]
+fn rtklib_epoch_from_civil<'a>(
+    env: Env<'a>,
+    year: i32,
+    month: i32,
+    day: i32,
+    hour: i32,
+    minute: i32,
+    second: f64,
+) -> Term<'a> {
+    match RtklibEpoch::from_civil(year, month, day, hour, minute, second) {
+        Some(epoch) => encode_rtklib_epoch(env, epoch),
+        None => (atoms::error(), atoms::invalid_rtklib_epoch()).encode(env),
+    }
+}
+
+#[rustler::nif]
+fn rtklib_epoch_parts(handle: ResourceArc<RtklibEpochResource>) -> (i64, f64) {
+    handle.epoch.parts()
+}
+
+#[rustler::nif]
+fn rtklib_epoch_checked_add_seconds<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<RtklibEpochResource>,
+    delta_s: f64,
+) -> Term<'a> {
+    match handle.epoch.checked_add_seconds(delta_s) {
+        Some(epoch) => encode_rtklib_epoch(env, epoch),
+        None => (atoms::error(), atoms::invalid_rtklib_epoch()).encode(env),
+    }
+}
+
+#[rustler::nif]
+fn rtklib_epoch_seconds_since(
+    later: ResourceArc<RtklibEpochResource>,
+    earlier: ResourceArc<RtklibEpochResource>,
+) -> f64 {
+    later.epoch.seconds_since(earlier.epoch)
+}
+
+#[rustler::nif]
+fn rtklib_epoch_equal(
+    left: ResourceArc<RtklibEpochResource>,
+    right: ResourceArc<RtklibEpochResource>,
+) -> bool {
+    left.epoch == right.epoch
 }
 
 pub struct ExactEpochResource {

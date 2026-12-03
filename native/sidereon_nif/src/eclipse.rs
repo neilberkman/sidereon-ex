@@ -254,3 +254,83 @@ fn eclipse_shadow_fraction_with_model_moon_and_gradient<'a>(
         .map_err(|error| gradient_error(env, error)),
     )
 }
+
+#[rustler::nif]
+fn eclipse_orekit_earth_lighting_ratio_m<'a>(
+    env: Env<'a>,
+    satellite_m: Vec3,
+    sun_m: Vec3,
+    model: Term<'a>,
+) -> Term<'a> {
+    let model = match decode_model(env, model) {
+        Ok(model) => model,
+        Err(error) => return encode_result(env, Err::<(), _>(error)),
+    };
+    encode_result(
+        env,
+        eclipse::orekit_earth_lighting_ratio_m(satellite_m.into(), sun_m.into(), model)
+            .map_err(|error| input_error(env, error)),
+    )
+}
+
+#[rustler::nif]
+fn eclipse_orekit_moon_lighting_ratio_m<'a>(
+    env: Env<'a>,
+    satellite_m: Vec3,
+    sun_m: Vec3,
+    moon_m: Vec3,
+) -> Term<'a> {
+    encode_result(
+        env,
+        eclipse::orekit_moon_lighting_ratio_m(satellite_m.into(), sun_m.into(), moon_m.into())
+            .map_err(|error| input_error(env, error)),
+    )
+}
+
+#[rustler::nif]
+fn eclipse_orekit_earth_moon_lighting_ratio_m<'a>(
+    env: Env<'a>,
+    satellite_m: Vec3,
+    sun_m: Vec3,
+    moon_m: Vec3,
+    model: Term<'a>,
+) -> Term<'a> {
+    let model = match decode_model(env, model) {
+        Ok(model) => model,
+        Err(error) => return encode_result(env, Err::<(), _>(error)),
+    };
+    encode_result(
+        env,
+        eclipse::orekit_earth_moon_lighting_ratio_m(
+            satellite_m.into(),
+            sun_m.into(),
+            moon_m.into(),
+            model,
+        )
+        .map_err(|error| input_error(env, error)),
+    )
+}
+
+#[rustler::nif]
+fn eclipse_orekit_earth_moon_shadow_fraction_m<'a>(
+    env: Env<'a>,
+    satellite_m: Vec3,
+    sun_m: Vec3,
+    moon_m: Vec3,
+    model: Term<'a>,
+) -> Term<'a> {
+    let model = match decode_model(env, model) {
+        Ok(model) => model,
+        Err(error) => return encode_result(env, Err::<(), _>(error)),
+    };
+    encode_result(
+        env,
+        eclipse::orekit_earth_moon_shadow_fraction_m(
+            satellite_m.into(),
+            sun_m.into(),
+            moon_m.into(),
+            model,
+        )
+        .map_err(|error| input_error(env, error)),
+    )
+}

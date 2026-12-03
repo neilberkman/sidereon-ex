@@ -1152,6 +1152,34 @@ fn ocean_tide_loading(
     )
 }
 
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(clippy::too_many_arguments)]
+fn ocean_tide_loading_rtklib<'a>(
+    env: Env<'a>,
+    sta_x: f64,
+    sta_y: f64,
+    sta_z: f64,
+    year: i32,
+    month: i32,
+    day: i32,
+    fhr: f64,
+    amplitude_m: Vec<Vec<f64>>,
+    phase_deg: Vec<Vec<f64>>,
+) -> NifResult<Term<'a>> {
+    tides::ocean_tide_loading_rtklib_impl(
+        env,
+        sta_x,
+        sta_y,
+        sta_z,
+        year,
+        month,
+        day,
+        fhr,
+        amplitude_m,
+        phase_deg,
+    )
+}
+
 rustler::init!("Elixir.Sidereon.NIF");
 
 #[rustler::nif]
@@ -1170,6 +1198,76 @@ fn mean_of_date_to_gcrs_matrix<'a>(env: Env<'a>, datetime: Term<'a>) -> NifResul
         datetime,
         sidereon_core::astro::frames::transforms::mean_of_date_to_gcrs_matrix,
     )
+}
+
+#[rustler::nif]
+fn gcrs_to_mean_of_date_vector<'a>(
+    env: Env<'a>,
+    vector: Vec3,
+    datetime: Term<'a>,
+) -> NifResult<Term<'a>> {
+    frame_vector_result(
+        env,
+        vector,
+        datetime,
+        sidereon_core::astro::frames::transforms::gcrs_to_mean_of_date_vector,
+    )
+}
+
+#[rustler::nif]
+fn mean_of_date_to_gcrs_vector<'a>(
+    env: Env<'a>,
+    vector: Vec3,
+    datetime: Term<'a>,
+) -> NifResult<Term<'a>> {
+    frame_vector_result(
+        env,
+        vector,
+        datetime,
+        sidereon_core::astro::frames::transforms::mean_of_date_to_gcrs_vector,
+    )
+}
+
+#[rustler::nif]
+fn itrs_to_topocentric_skyfield(
+    env: Env<'_>,
+    target_itrs_km: Vec3,
+    latitude_deg: f64,
+    longitude_deg: f64,
+    altitude_km: f64,
+) -> Term<'_> {
+    let station = GeodeticStationKm {
+        latitude_deg,
+        longitude_deg,
+        altitude_km,
+    };
+    let outcome = sidereon_core::astro::frames::transforms::itrs_to_topocentric_skyfield(
+        [target_itrs_km.0, target_itrs_km.1, target_itrs_km.2],
+        &station,
+    )
+    .map_err(|error| earth_orientation::frame_error(env, error));
+    errors::encode_result(env, outcome)
+}
+
+fn frame_vector_result<'a>(
+    env: Env<'a>,
+    vector: Vec3,
+    datetime: Term<'a>,
+    transform: impl FnOnce(
+        [f64; 3],
+        &TimeScales,
+    ) -> Result<
+        [f64; 3],
+        sidereon_core::astro::frames::transforms::FrameTransformError,
+    >,
+) -> NifResult<Term<'a>> {
+    let result = match try_time_scales_from_tuple(datetime)? {
+        Ok(scales) => transform([vector.0, vector.1, vector.2], &scales)
+            .map(vector_tuple)
+            .map_err(|error| earth_orientation::frame_error(env, error)),
+        Err(error) => Err(earth_orientation::time_error(env, error)),
+    };
+    Ok(errors::encode_result(env, result))
 }
 
 fn frame_matrix_result<'a>(

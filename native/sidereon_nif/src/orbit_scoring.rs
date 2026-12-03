@@ -1,4 +1,5 @@
 use crate::broadcast::BroadcastResource;
+use crate::earth_orientation::IersProvider;
 use crate::errors::{detail_map, encode_result, Refusal};
 use crate::precise_samples::{epoch_fields, instant_from_fields, EpochTerm};
 use crate::sp3::{system_from_letter, Sp3Resource};
@@ -10,7 +11,7 @@ use sidereon_core::orbit_scoring as scoring;
 use sidereon_core::orbit_scoring::{OrbitScoreError, OrbitSource};
 use sidereon_core::{Error, GnssSatelliteId};
 
-rustler::atoms! { asserted_equivalent, broadcast_datums, degenerate_reference_state, detail, epoch_index, epoch_out_of_range, error, expected, field, found, frame_mismatch, frame_transform, helmert, index, instant_time_system_mismatch, insufficient_precise_nodes, invalid_input, kind, label, message, missing_epoch, missing_satellite, no_prediction_origin, no_sisre_weights, nodes, non_finite_result, non_finite_source_state, orbit_source, product, reason, reference, regime, required, same_label, satellite, time_system_label_mismatch, time_system_mismatch, undetermined_orbit_regime, unknown, unknown_satellite }
+rustler::atoms! { asserted_equivalent, broadcast_datums, degenerate_reference_state, detail, earth_orientation, epoch_index, epoch_out_of_range, error, expected, field, found, frame_mismatch, frame_transform, helmert, index, instant_time_system_mismatch, insufficient_precise_nodes, invalid_input, kind, label, message, missing_epoch, missing_satellite, no_prediction_origin, no_sisre_weights, nodes, non_finite_result, non_finite_source_state, orbit_source, product, reason, reference, regime, required, same_label, satellite, time_system_label_mismatch, time_system_mismatch, undetermined_orbit_regime, unknown, unknown_satellite }
 pub(crate) fn orbit_score_error(env: Env<'_>, error: OrbitScoreError) -> Refusal<'_> {
     let (kind, detail) = match &error {
         OrbitScoreError::InvalidInput { field, reason } => (
@@ -171,6 +172,16 @@ pub(crate) fn orbit_score_error(env: Env<'_>, error: OrbitScoreError) -> Refusal
             detail_map(
                 env,
                 &[(self::satellite(), (satellite.to_string()).encode(env))],
+            ),
+        ),
+        OrbitScoreError::EarthOrientation(value) => (
+            earth_orientation(),
+            detail_map(
+                env,
+                &[(
+                    self::error(),
+                    crate::earth_orientation::frame_error(env, *value).encode(env),
+                )],
             ),
         ),
         _ => (unknown(), Term::map_new(env)),
@@ -903,6 +914,88 @@ fn orbit_score_rtn_components(
         env,
         scoring::rtn_components(difference.into(), position.into(), velocity.into()).map(Rtn::from),
     )
+}
+
+#[rustler::nif]
+fn orbit_score_tnw_components(
+    env: Env<'_>,
+    difference: Vec3,
+    position: Vec3,
+    velocity: Vec3,
+) -> Term<'_> {
+    result(
+        env,
+        scoring::tnw_components(difference.into(), position.into(), velocity.into())
+            .map(vector_tuple),
+    )
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn orbit_score_evaluate_with_earth_orientation(
+    env: Env<'_>,
+    source: ResourceArc<Source>,
+    reference: ResourceArc<Sp3Resource>,
+    satellites: Vec<(String, String)>,
+    options: ScoreOptions,
+    orientation: ResourceArc<IersProvider>,
+) -> NifResult<Term<'_>> {
+    score_with_reference(
+        env,
+        source,
+        reference,
+        satellites,
+        options,
+        Some(orientation),
+    )
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn orbit_score_evaluate_hermite_reference(
+    env: Env<'_>,
+    source: ResourceArc<Source>,
+    reference: ResourceArc<Sp3Resource>,
+    satellites: Vec<(String, String)>,
+    options: ScoreOptions,
+) -> NifResult<Term<'_>> {
+    score_with_reference(env, source, reference, satellites, options, None)
+}
+
+fn score_with_reference(
+    env: Env<'_>,
+    source: ResourceArc<Source>,
+    reference: ResourceArc<Sp3Resource>,
+    satellites: Vec<(String, String)>,
+    options: ScoreOptions,
+    orientation: Option<ResourceArc<IersProvider>>,
+) -> NifResult<Term<'_>> {
+    let satellites = satellites
+        .into_iter()
+        .map(decode_satellite)
+        .collect::<NifResult<Vec<_>>>()?;
+    let options = match options.into_core()? {
+        Ok(options) => options,
+        Err(error) => return Ok(result(env, Err::<(), _>(error))),
+    };
+    let outcome = source
+        .with_source(|source| match orientation {
+            Some(provider) => scoring::score_orbit_with_earth_orientation(
+                source,
+                &reference.sp3,
+                &satellites,
+                &options,
+                &provider.0,
+            ),
+            None => scoring::score_orbit_with_hermite_reference(
+                source,
+                &reference.sp3,
+                &satellites,
+                &options,
+                None,
+            ),
+        })
+        .and_then(|value| value)
+        .map(|value| score_report(env, value));
+    Ok(result(env, outcome))
 }
 
 #[rustler::nif]

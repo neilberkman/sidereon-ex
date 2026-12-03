@@ -174,7 +174,7 @@ defmodule Sidereon.OrbitParameterFitTest do
   test "ill-conditioned normal equations return the weakest combination and requested limit" do
     fixture = CoreGolden.load("orbit_assessment.json")
     expected = fixture["ill_conditioned"]
-    options = %{fit_options() | max_condition_number: 1.5}
+    options = %{fit_options() | estimator: :column_scaled, max_condition_number: 1.5}
 
     assert {:error, %OrbitParameterFitError{kind: :ill_conditioned_normal_equations, detail: detail}} =
              Parameters.fit_inertial_orbit_parameters(samples(fixture["fit"]), "G01", options: options)
@@ -190,7 +190,7 @@ defmodule Sidereon.OrbitParameterFitTest do
   test "an exhausted fit returns its last step in formal standard deviations" do
     fixture = CoreGolden.load("orbit_assessment.json")
     expected = fixture["no_convergence"]
-    options = %{fit_options() | max_iterations: 1}
+    options = %{fit_options() | estimator: :column_scaled, max_iterations: 1}
 
     assert {:error, %OrbitParameterFitError{kind: :did_not_converge, detail: detail}} =
              Parameters.fit_inertial_orbit_parameters(samples(fixture["fit"]), "G01", options: options)
@@ -201,10 +201,30 @@ defmodule Sidereon.OrbitParameterFitTest do
   test "an estimated force parameter with a zero observation derivative is refused" do
     expected = CoreGolden.load("orbit_assessment.json")["fit"]
     assert {:ok, srp} = SolarRadiationPressure.new(1.3, CoreGolden.f("0x0000000000000001"))
-    opts = %{fit_options() | additional_forces: [srp], estimated_parameters: ["srp.cr"]}
+
+    opts = %{
+      fit_options()
+      | estimator: :column_scaled,
+        additional_forces: [srp],
+        estimated_parameters: ["srp.cr"]
+    }
 
     assert {:error, %OrbitParameterFitError{kind: :unobservable_parameter, detail: %{satellite: "G01", name: "srp.cr"}}} =
              Parameters.fit_inertial_orbit_parameters(samples(expected), "G01", options: opts)
+
+    qr_opts = %{fit_options() | additional_forces: [srp], estimated_parameters: ["srp.cr"]}
+
+    assert_fit_error(
+      Parameters.fit_inertial_orbit_parameters(samples(expected), "G01", options: qr_opts),
+      :propagation,
+      %{
+        satellite: "G01",
+        source: %{
+          kind: :numerical_failure,
+          detail: %{reason: "rank-deficient measurement Jacobian"}
+        }
+      }
+    )
   end
 
   test "collinear radiation parameters report singular normal equations" do
@@ -212,7 +232,13 @@ defmodule Sidereon.OrbitParameterFitTest do
     expected = fixture["singular"]
     assert {:ok, first} = Ecom1SolarRadiationPressure.new(%Ecom1Coefficients{})
     assert {:ok, second} = Ecom2SolarRadiationPressure.new(0, 0, [0.0, 0.0, 0.0])
-    options = %{fit_options() | additional_forces: [first, second], estimated_parameters: ~w(ecom1.d0 ecom2.d0)}
+
+    options = %{
+      fit_options()
+      | estimator: :column_scaled,
+        additional_forces: [first, second],
+        estimated_parameters: ~w(ecom1.d0 ecom2.d0)
+    }
 
     assert {:error, %OrbitParameterFitError{kind: :singular_normal_equations, detail: details}} =
              Parameters.fit_inertial_orbit_parameters(samples(fixture["fit"]), "G01", options: options)
@@ -226,7 +252,13 @@ defmodule Sidereon.OrbitParameterFitTest do
 
   test "a variance factor outside binary64 is refused with its quantity" do
     fixture = CoreGolden.load("orbit_assessment.json")
-    options = %{fit_options() | observation_sigma_m: 1.0e-200, convergence_threshold: 1.0e300}
+
+    options = %{
+      fit_options()
+      | estimator: :column_scaled,
+        observation_sigma_m: 1.0e-200,
+        convergence_threshold: 1.0e300
+    }
 
     assert {:error,
             %OrbitParameterFitError{kind: :numerical_failure, detail: %{satellite: "G01", quantity: "variance factor"}}} =
@@ -261,7 +293,7 @@ defmodule Sidereon.OrbitParameterFitTest do
     ]
 
     initial = {CoreGolden.f(epoch), CoreGolden.tuple3(position), CoreGolden.tuple3(velocity)}
-    options = %OrbitParameterFitOptions{forces: [:twobody], convergence_threshold: 1.0e10}
+    options = %OrbitParameterFitOptions{forces: [:twobody], estimator: :column_scaled, convergence_threshold: 1.0e10}
 
     assert_fit_error(
       Parameters.fit_inertial_orbit_parameters(samples, "G01", options: options, initial_state: initial),
@@ -297,14 +329,16 @@ defmodule Sidereon.OrbitParameterFitTest do
 
     integration = %{IntegratorOptions.default() | max_steps: 0}
 
-    assert_fit_error(
-      Parameters.fit_inertial_orbit_parameters(samples, "G01",
-        options: %{options | integrator_options: integration},
-        initial_state: seed
-      ),
-      :propagation,
-      %{satellite: "G01", source: %{kind: :max_steps_exceeded, detail: %{}}}
-    )
+    for method <- [nil, :dormand_prince_853] do
+      assert_fit_error(
+        Parameters.fit_inertial_orbit_parameters(samples, "G01",
+          options: %{options | integrator_options: %{integration | method: method}},
+          initial_state: seed
+        ),
+        :propagation,
+        %{satellite: "G01", source: %{kind: :max_steps_exceeded, detail: %{}}}
+      )
+    end
 
     sample = %Iers2010EopSample{
       mjd_utc: 59_020,

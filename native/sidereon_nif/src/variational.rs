@@ -6,8 +6,8 @@ use rustler::{Atom, Encoder, Env, NifMap, NifResult, NifUnitEnum, ResourceArc, T
 use sidereon_core::astro::propagator::dense_output::{DenseOutput, DenseOutputError};
 use sidereon_core::astro::propagator::result::PropagationResult;
 use sidereon_core::astro::propagator::{
-    propagate_variational, IntegratorKind, IntegratorOptions, PropagationContext, StatePropagator,
-    VariationalEpoch, VariationalEquations, VariationalState,
+    propagate_variational, IntegrationMethod, IntegratorKind, IntegratorOptions,
+    PropagationContext, StatePropagator, VariationalEpoch, VariationalEquations, VariationalState,
 };
 
 #[derive(NifUnitEnum)]
@@ -25,6 +25,67 @@ impl From<Integrator> for IntegratorKind {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Method {
+    RungeKutta4,
+    DormandPrince54,
+    DormandPrince853,
+}
+
+mod method_atoms {
+    rustler::atoms! {
+        runge_kutta_4,
+        dormand_prince_54,
+        dormand_prince_853,
+    }
+}
+
+impl rustler::Encoder for Method {
+    fn encode<'a>(&self, env: Env<'a>) -> Term<'a> {
+        match self {
+            Self::RungeKutta4 => method_atoms::runge_kutta_4().encode(env),
+            Self::DormandPrince54 => method_atoms::dormand_prince_54().encode(env),
+            Self::DormandPrince853 => method_atoms::dormand_prince_853().encode(env),
+        }
+    }
+}
+
+impl<'a> rustler::Decoder<'a> for Method {
+    fn decode(term: Term<'a>) -> NifResult<Self> {
+        let atom = term.decode::<Atom>()?;
+        if atom == method_atoms::runge_kutta_4() {
+            Ok(Self::RungeKutta4)
+        } else if atom == method_atoms::dormand_prince_54() {
+            Ok(Self::DormandPrince54)
+        } else if atom == method_atoms::dormand_prince_853() {
+            Ok(Self::DormandPrince853)
+        } else {
+            Err(rustler::Error::BadArg)
+        }
+    }
+}
+
+impl From<Method> for IntegrationMethod {
+    fn from(method: Method) -> Self {
+        match method {
+            Method::RungeKutta4 => Self::RungeKutta4,
+            Method::DormandPrince54 => Self::DormandPrince54,
+            Method::DormandPrince853 => Self::DormandPrince853,
+        }
+    }
+}
+
+impl From<IntegrationMethod> for Method {
+    fn from(method: IntegrationMethod) -> Self {
+        match method {
+            IntegrationMethod::RungeKutta4 => Self::RungeKutta4,
+            IntegrationMethod::DormandPrince54 => Self::DormandPrince54,
+            IntegrationMethod::DormandPrince853 => Self::DormandPrince853,
+            _ => Self::DormandPrince54,
+        }
+    }
+}
+
 #[derive(NifMap)]
 pub(crate) struct Options {
     abs_tol: f64,
@@ -34,6 +95,7 @@ pub(crate) struct Options {
     initial_step: f64,
     max_steps: u32,
     dense_output: bool,
+    method: Option<Method>,
 }
 
 impl From<Options> for IntegratorOptions {
@@ -46,6 +108,7 @@ impl From<Options> for IntegratorOptions {
         value.initial_step = options.initial_step;
         value.max_steps = options.max_steps;
         value.dense_output = options.dense_output;
+        value.method = options.method.map(Into::into);
         value
     }
 }
@@ -268,6 +331,7 @@ fn integration_defaults() -> Options {
         initial_step: value.initial_step,
         max_steps: value.max_steps,
         dense_output: value.dense_output,
+        method: value.method.map(Method::from),
     }
 }
 

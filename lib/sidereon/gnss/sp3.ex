@@ -40,6 +40,7 @@ defmodule Sidereon.GNSS.SP3 do
   alias Sidereon.GNSS.SP3.RecordAccuracy
   alias Sidereon.GNSS.Time
   alias Sidereon.GNSS.Time.ExactEpochQuery
+  alias Sidereon.GNSS.Time.RtklibEpoch
   alias Sidereon.NIF
   alias Sidereon.NifCall
 
@@ -1207,6 +1208,51 @@ defmodule Sidereon.GNSS.SP3 do
   end
 
   def position_at_epoch_query(_sp3, _satellite, _query), do: {:error, :invalid_exact_epoch_query}
+
+  @doc """
+  Interpolate the state of `sat_id` at an `Sidereon.GNSS.Time.RtklibEpoch`
+  using RTKLIB `pephpos` time-series interpolation.
+
+  Returns `{:ok, %Sidereon.GNSS.SP3.State{}}` or `{:error, reason}`.
+  """
+  @spec position_rtklib(t(), String.t(), RtklibEpoch.t()) :: {:ok, State.t()} | {:error, term()}
+  def position_rtklib(%__MODULE__{handle: handle}, sat_id, %RtklibEpoch{handle: epoch}) when is_binary(sat_id) do
+    with {:ok, system_letter, prn} <- Types.parse_sat_id(sat_id) do
+      case NIF.sp3_position_rtklib(handle, system_letter, prn, epoch) do
+        {:ok, state} -> {:ok, struct!(State, state)}
+        {:error, _} = err -> err
+        other -> {:error, other}
+      end
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sp3_position_rtklib)
+  end
+
+  def position_rtklib(_sp3, _sat_id, _epoch), do: {:error, :invalid_rtklib_epoch}
+
+  @doc """
+  Resolve the signal transmit epoch and interpolated satellite state at
+  `receive_epoch` for `pseudorange_m` using RTKLIB `pephpos`.
+
+  Returns `{:ok, {%Sidereon.GNSS.Time.RtklibEpoch{}, %Sidereon.GNSS.SP3.State{}}}`
+  or `{:error, reason}`.
+  """
+  @spec transmit_state_rtklib(t(), String.t(), RtklibEpoch.t(), number()) ::
+          {:ok, {RtklibEpoch.t(), State.t()}} | {:error, term()}
+  def transmit_state_rtklib(%__MODULE__{handle: handle}, sat_id, %RtklibEpoch{handle: epoch}, pseudorange_m)
+      when is_binary(sat_id) and is_number(pseudorange_m) do
+    with {:ok, system_letter, prn} <- Types.parse_sat_id(sat_id) do
+      case NIF.sp3_transmit_state_rtklib(handle, system_letter, prn, epoch, pseudorange_m / 1.0) do
+        {:ok, {tx_handle, state}} -> {:ok, {RtklibEpoch.from_handle(tx_handle), struct!(State, state)}}
+        {:error, _} = err -> err
+        other -> {:error, other}
+      end
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sp3_transmit_state_rtklib)
+  end
+
+  def transmit_state_rtklib(_sp3, _sat_id, _epoch, _pseudorange_m), do: {:error, :invalid_rtklib_epoch}
 
   @doc "Read selected state and group delay at independent exact state and selection queries."
   @spec selected_state_at_epoch_queries(t(), String.t(), ExactEpochQuery.t(), ExactEpochQuery.t()) ::

@@ -187,6 +187,23 @@ fn force_update_occultation(
         ForceDescription::SolarRadiationPressure(cr, area, options) => {
             updated!(solar(cr, area, options))
         }
+        ForceDescription::SolarRadiationPressureSpacecraft(
+            cr,
+            area_m2,
+            mass_kg,
+            pressure_n_m2,
+            reference_distance_m,
+            options,
+        ) => {
+            updated!(solar_spacecraft(
+                cr,
+                area_m2,
+                mass_kg,
+                pressure_n_m2,
+                reference_distance_m,
+                options
+            ))
+        }
         ForceDescription::EarthRadiationPressure(cr, area, moon) => Ok(force_result(
             env,
             earth_radiation(cr, area, moon).map(|model| {
@@ -243,6 +260,7 @@ enum ForceDescription {
     Ecom2(usize, usize, Vec<f64>, Occultation),
     EmpiricalRtn(Vec<(Axis, Harmonic, f64)>),
     SolarRadiationPressure(f64, f64, Occultation),
+    SolarRadiationPressureSpacecraft(f64, f64, f64, f64, f64, Occultation),
     EarthRadiationPressure(f64, f64, Option<bool>),
 }
 
@@ -393,6 +411,50 @@ fn solar(
     ))
 }
 
+fn solar_spacecraft(
+    cr: f64,
+    area_m2: f64,
+    mass_kg: f64,
+    pressure_n_m2: f64,
+    reference_distance_m: f64,
+    options: Occultation,
+) -> Result<SolarRadiationPressure, PropagationError> {
+    Ok(with_occultation!(
+        SolarRadiationPressure::with_pressure_and_spacecraft(
+            cr,
+            area_m2,
+            mass_kg,
+            pressure_n_m2,
+            reference_distance_m
+        )?,
+        options
+    ))
+}
+
+fn decode_solar(
+    description: ForceDescription,
+) -> NifResult<Result<SolarRadiationPressure, PropagationError>> {
+    match description {
+        ForceDescription::SolarRadiationPressure(cr, area, options) => Ok(solar(cr, area, options)),
+        ForceDescription::SolarRadiationPressureSpacecraft(
+            cr,
+            area_m2,
+            mass_kg,
+            pressure_n_m2,
+            reference_distance_m,
+            options,
+        ) => Ok(solar_spacecraft(
+            cr,
+            area_m2,
+            mass_kg,
+            pressure_n_m2,
+            reference_distance_m,
+            options,
+        )),
+        _ => Err(rustler::Error::BadArg),
+    }
+}
+
 impl ForceDescription {
     fn into_force(self) -> Result<Arc<dyn ForceModel>, PropagationError> {
         Ok(match self {
@@ -400,6 +462,21 @@ impl ForceDescription {
             Self::Ecom2(n_d, n_b, values, options) => Arc::new(ecom2(n_d, n_b, values, options)?),
             Self::EmpiricalRtn(terms) => Arc::new(empirical(terms)?),
             Self::SolarRadiationPressure(cr, area, options) => Arc::new(solar(cr, area, options)?),
+            Self::SolarRadiationPressureSpacecraft(
+                cr,
+                area_m2,
+                mass_kg,
+                pressure_n_m2,
+                reference_distance_m,
+                options,
+            ) => Arc::new(solar_spacecraft(
+                cr,
+                area_m2,
+                mass_kg,
+                pressure_n_m2,
+                reference_distance_m,
+                options,
+            )?),
             Self::EarthRadiationPressure(cr, area, moon) => {
                 Arc::new(earth_radiation(cr, area, moon)?)
             }
@@ -1163,15 +1240,66 @@ fn force_solar_acceleration_with_sun_moon(
     sun: Vec3,
     moon: Vec3,
 ) -> NifResult<Term<'_>> {
-    let ForceDescription::SolarRadiationPressure(cr, area, options) = description else {
-        return Err(rustler::Error::BadArg);
-    };
-    let value = solar(cr, area, options)
+    let value = decode_solar(description)?
         .and_then(|model| {
             model.acceleration_with_sun_moon(vector(position), vector(sun), vector(moon))
         })
         .map(encode_vector);
     Ok(force_result(env, value))
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn force_solar_with_pressure_and_spacecraft(
+    env: Env<'_>,
+    cr: f64,
+    area_m2: f64,
+    mass_kg: f64,
+    pressure_n_m2: f64,
+    reference_distance_m: f64,
+) -> NifResult<Term<'_>> {
+    let model = match SolarRadiationPressure::with_pressure_and_spacecraft(
+        cr,
+        area_m2,
+        mass_kg,
+        pressure_n_m2,
+        reference_distance_m,
+    ) {
+        Ok(model) => model,
+        Err(error) => return Ok(force_result(env, Err::<(), _>(error))),
+    };
+    let fields = (
+        model.area_to_mass_m2_kg(),
+        Occultation {
+            shadow_function: Some(shadow_function(model.shadow_function())?),
+            earth_shadow_model: Some(earth_shadow_model(model.earth_shadow_model())),
+            moon_eclipse_enabled: Some(model.moon_eclipse_enabled()),
+        },
+    );
+    Ok(force_result(env, Ok(fields)))
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn force_solar_acceleration_with_orekit_eclipse_m(
+    env: Env<'_>,
+    description: ForceDescription,
+    sat_m: Vec3,
+    sun_m: Vec3,
+    moon_m: Vec3,
+) -> NifResult<Term<'_>> {
+    let value = decode_solar(description)?.and_then(|model| {
+        model
+            .acceleration_with_orekit_eclipse_m(vector(sat_m), vector(sun_m), vector(moon_m))
+            .map(encode_vector)
+    });
+    Ok(force_result(env, value))
+}
+
+#[rustler::nif]
+fn force_solar_model_au_km(env: Env<'_>, description: ForceDescription) -> NifResult<Term<'_>> {
+    Ok(force_result(
+        env,
+        decode_solar(description)?.map(|model| model.au_km()),
+    ))
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]

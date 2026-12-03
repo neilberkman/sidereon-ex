@@ -145,12 +145,17 @@ defmodule Sidereon.GNSS.QCTest do
     end
 
     test "core probability and degree refusals retain their typed quality kind" do
-      invalid_probability = assert_raise QC.QualityError, fn -> QC.chi2_inv(0.0, 1) end
+      assert QC.chi2_inv(0.0, 1) === 0.0
+
+      invalid_probability = assert_raise QC.QualityError, fn -> QC.chi2_inv(1.0, 1) end
       assert invalid_probability.kind == :invalid_probability
+
+      negative_probability = assert_raise QC.QualityError, fn -> QC.chi2_inv(-0.1, 1) end
+      assert negative_probability.kind == :invalid_probability
 
       invalid_dof = assert_raise QC.QualityError, fn -> QC.chi2_inv(0.95, 0) end
       assert invalid_dof.kind == :invalid_dof
-      probability_first = assert_raise QC.QualityError, fn -> QC.chi2_inv(0.0, 0) end
+      probability_first = assert_raise QC.QualityError, fn -> QC.chi2_inv(1.0, 0) end
       assert probability_first.kind == :invalid_probability
       negative_dof = assert_raise QC.QualityError, fn -> QC.chi2_inv(0.95, -1) end
       assert negative_dof.kind == :invalid_dof

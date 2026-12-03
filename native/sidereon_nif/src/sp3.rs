@@ -15,7 +15,7 @@
 //!   Elixir validation code can compare product identity without re-reading the
 //!   file or probing interpolation.
 
-use crate::time::ExactEpochQueryResource;
+use crate::time::{ExactEpochQueryResource, RtklibEpochResource};
 use rustler::{Encoder, Env, Error, NifResult, ResourceArc, Term};
 use sidereon_core::astro::time::model::{Instant, InstantRepr, JulianDateSplit, TimeScale};
 use sidereon_core::data::{ArchiveCompression, DistributionSource, ProductDate};
@@ -1915,6 +1915,77 @@ fn sp3_position_at_epoch_query<'a>(
         clock_term,
     )
         .encode(env))
+}
+
+#[derive(rustler::NifMap)]
+#[rustler(encode)]
+struct Sp3FullStateTerm {
+    x_m: f64,
+    y_m: f64,
+    z_m: f64,
+    clock_s: Option<f64>,
+    velocity_m_s: Option<(f64, f64, f64)>,
+    clock_rate_s_s: Option<f64>,
+    clock_event: bool,
+    clock_predicted: bool,
+    maneuver: bool,
+    orbit_predicted: bool,
+}
+
+fn encode_full_sp3_state<'a>(env: Env<'a>, state: Sp3State) -> Term<'a> {
+    Sp3FullStateTerm {
+        x_m: state.position.x_m,
+        y_m: state.position.y_m,
+        z_m: state.position.z_m,
+        clock_s: state.clock_s,
+        velocity_m_s: state.velocity.map(|v| (v.vx_m_s, v.vy_m_s, v.vz_m_s)),
+        clock_rate_s_s: state.clock_rate_s_s,
+        clock_event: state.flags.clock_event,
+        clock_predicted: state.flags.clock_predicted,
+        maneuver: state.flags.maneuver,
+        orbit_predicted: state.flags.orbit_predicted,
+    }
+    .encode(env)
+}
+
+#[rustler::nif]
+fn sp3_position_rtklib<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<Sp3Resource>,
+    system_letter: String,
+    prn: u8,
+    epoch: ResourceArc<RtklibEpochResource>,
+) -> NifResult<Term<'a>> {
+    let system = system_from_letter(&system_letter)?;
+    let sat = GnssSatelliteId::new(system, prn).map_err(crate::errors::invalid_input)?;
+    let state = match handle.sp3.position_rtklib(sat, epoch.epoch) {
+        Ok(state) => state,
+        Err(error) => return Ok(encode_sp3_error(env, error)),
+    };
+    Ok((atoms::ok(), encode_full_sp3_state(env, state)).encode(env))
+}
+
+#[rustler::nif]
+fn sp3_transmit_state_rtklib<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<Sp3Resource>,
+    system_letter: String,
+    prn: u8,
+    receive_epoch: ResourceArc<RtklibEpochResource>,
+    pseudorange_m: f64,
+) -> NifResult<Term<'a>> {
+    let system = system_from_letter(&system_letter)?;
+    let sat = GnssSatelliteId::new(system, prn).map_err(crate::errors::invalid_input)?;
+    let (tx_epoch, state) =
+        match handle
+            .sp3
+            .transmit_state_rtklib(sat, receive_epoch.epoch, pseudorange_m)
+        {
+            Ok(result) => result,
+            Err(error) => return Ok(encode_sp3_error(env, error)),
+        };
+    let tx_handle = ResourceArc::new(RtklibEpochResource { epoch: tx_epoch });
+    Ok((atoms::ok(), (tx_handle, encode_full_sp3_state(env, state))).encode(env))
 }
 
 #[rustler::nif]

@@ -206,12 +206,18 @@ defmodule Sidereon.Propagator do
   defp rows(matrix), do: Enum.map(matrix, fn row -> Enum.map(row, &(&1 / 1.0)) end)
   defp vec3({x, y, z}), do: {x / 1.0, y / 1.0, z / 1.0}
 
+  defmodule IntegrationMethod do
+    @moduledoc "Numerical integration method selector for `Sidereon.Propagator.IntegratorOptions`."
+    @type t :: :runge_kutta_4 | :dormand_prince_54 | :dormand_prince_853
+  end
+
   defmodule IntegratorOptions do
     @moduledoc "Step and error controls for numerical propagation. This struct compares by value."
     alias Sidereon.NIF
+    alias Sidereon.Propagator.IntegrationMethod
 
     @enforce_keys [:abs_tol, :rel_tol, :min_step, :max_step, :initial_step, :max_steps]
-    defstruct [:abs_tol, :rel_tol, :min_step, :max_step, :initial_step, :max_steps, dense_output: false]
+    defstruct [:abs_tol, :rel_tol, :min_step, :max_step, :initial_step, :max_steps, dense_output: false, method: nil]
 
     @type t :: %__MODULE__{
             abs_tol: float(),
@@ -220,7 +226,8 @@ defmodule Sidereon.Propagator do
             max_step: float(),
             initial_step: float(),
             max_steps: non_neg_integer(),
-            dense_output: boolean()
+            dense_output: boolean(),
+            method: IntegrationMethod.t() | nil
           }
 
     @doc "Return the default numerical integration settings."

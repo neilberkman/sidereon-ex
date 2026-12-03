@@ -295,6 +295,15 @@ defmodule Sidereon.OrbitAttitudeTest do
   end
 
   test "published angular constants and cosine-turn criteria in radians" do
+    to_radians = fn degrees ->
+      <<bits::64-unsigned-big>> = <<degrees::64-float-big>>
+      <<high::64-float-big>> = <<Bitwise.band(bits, Bitwise.bnot(0x3FFFFFFF))::64-unsigned-big>>
+      low = degrees - high
+      a = 0.01745329052209854
+      b = 1.997844754509471e-9
+      low * b + low * a + high * b + high * a
+    end
+
     for {name, degrees} <- [
           {:gps_iia_default_yaw_bias_rad, 0.5},
           {:gps_iir_default_yaw_rate_rad_s, 0.2},
@@ -307,14 +316,14 @@ defmodule Sidereon.OrbitAttitudeTest do
           {:galileo_iov_beta_y_rad, 2.0},
           {:gps_iii_beta_x_rad, 15.0},
           {:gps_iii_beta_y_rad, 5.8},
-          {:beidou3_secm_beta0_rad, 3.0},
           {:beidou2_ys_to_on_beta_rad, 4.1},
           {:beidou2_on_to_ys_beta_rad, 3.9}
         ] do
-      assert apply(Attitude, name, []) === degrees * :math.pi() / 180.0
+      assert apply(Attitude, name, []) === to_radians.(degrees)
     end
 
-    assert Attitude.gps_iia_default_yaw_rate_rad_s(1) === 0.1211 * (:math.pi() / 180.0)
+    assert Attitude.beidou3_secm_beta0_rad() === 3.0 * :math.pi() / 180.0
+    assert Attitude.gps_iia_default_yaw_rate_rad_s(1) === to_radians.(0.1211)
 
     for {getter, beta, inclusive, angle, start, period} <- [
           {:galileo_foc_turn, 4.1, false, :colinearity, 10.0, 5656.0},
