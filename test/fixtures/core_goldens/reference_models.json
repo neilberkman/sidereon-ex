@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 339ca5dc4eef6809be6f4ba386a8ca7720ca100e reference models and extended estimation APIs",
+  "source": "sidereon-core af54f0127ab3ca6ffdf0ff7297ca2740f38807d7 reference models and extended estimation APIs",
   "rtklib": {
     "epoch": {
       "e0_parts": [
@@ -239,6 +239,37 @@
         "0x3fc0011cc8d1b4b4"
       ]
     ],
+    "checked_azel": [
+      [
+        "0x4000ea9056da6e38",
+        "0x3ff1e32a2865df7d"
+      ],
+      [
+        "0x3fe2351af93ae547",
+        "0x3f6cc3221e782098"
+      ],
+      [
+        "0x40130e437318d41d",
+        "0x3fe32eb4d17e12f0"
+      ],
+      [
+        "0x40176981464927ae",
+        "0xbf8c4aa39c357a59"
+      ],
+      [
+        "0x4011895fea71419a",
+        "0x3fede9c6d6d85fc2"
+      ],
+      [
+        "0x3feeb78e7d950fca",
+        "0x3fc0011cc8d1b4b4"
+      ]
+    ],
+    "coincident_azel": {
+      "kind": "invalid_input",
+      "field": "satellite",
+      "reason": "coincident with receiver"
+    },
     "dop_0": [
       "0x402e5197df22e9b3",
       "0x402b310e306eb334",
@@ -264,7 +295,7 @@
       "hpl_m": "0x4057f8ae26c7ce67",
       "vpl_m": "0x405608632ffc93e8",
       "emt_m": "0x403f0dd2e2d1807b",
-      "p_unmonitored": "0x3e628516ae000000",
+      "p_unmonitored": "0x3e628516b31fefb8",
       "available": true,
       "mode_statuses": [
         "monitored",
@@ -303,6 +334,32 @@
         "monitored",
         "monitored"
       ]
+    },
+    "maast_automatic": {
+      "hpl_m": "0x4057f8ae26c7ce67",
+      "vpl_m": "0x405608632ffc93e8",
+      "emt_m": "0x403f0dd2e2d1807b",
+      "p_unmonitored": "0x3e628516b31fefb8",
+      "available": true,
+      "mode_statuses": [
+        "monitored",
+        "monitored",
+        "monitored",
+        "monitored",
+        "monitored",
+        "monitored",
+        "monitored",
+        "monitored",
+        "monitored",
+        "monitored",
+        "monitored",
+        "monitored",
+        "monitored"
+      ]
+    },
+    "capped_default": {
+      "fault_modes": 1,
+      "p_unmonitored": "0x3f33a89605670f4c"
     },
     "small_statuses": [
       "monitored",
@@ -1026,7 +1083,8 @@
       {
         "estimator": "normalized_qr",
         "method": "default",
-        "iterations": 4,
+        "iterations": 3,
+        "evaluations": 4,
         "initial_epoch_tdb_seconds": "0x3db2f59de9400000",
         "initial_position_km": [
           "0x40bb57fffffff9ee",
@@ -1042,7 +1100,8 @@
       {
         "estimator": "normalized_qr",
         "method": "legacy_rk4",
-        "iterations": 4,
+        "iterations": 3,
+        "evaluations": 4,
         "initial_epoch_tdb_seconds": "0x3db2f59de9400000",
         "initial_position_km": [
           "0x40bb5800002d490a",
@@ -1058,7 +1117,8 @@
       {
         "estimator": "normalized_qr",
         "method": "runge_kutta_4",
-        "iterations": 4,
+        "iterations": 3,
+        "evaluations": 4,
         "initial_epoch_tdb_seconds": "0x3db2f59de9400000",
         "initial_position_km": [
           "0x40bb5800002d490a",
@@ -1074,7 +1134,8 @@
       {
         "estimator": "normalized_qr",
         "method": "dormand_prince_54",
-        "iterations": 4,
+        "iterations": 3,
+        "evaluations": 4,
         "initial_epoch_tdb_seconds": "0x3db2f59de9400000",
         "initial_position_km": [
           "0x40bb57ffffffffe6",
@@ -1090,7 +1151,8 @@
       {
         "estimator": "normalized_qr",
         "method": "dormand_prince_853",
-        "iterations": 4,
+        "iterations": 3,
+        "evaluations": 4,
         "initial_epoch_tdb_seconds": "0x3db2f59de9400000",
         "initial_position_km": [
           "0x40bb57fffffffcb8",
@@ -1107,6 +1169,7 @@
         "estimator": "column_scaled",
         "method": "default",
         "iterations": 2,
+        "evaluations": null,
         "initial_epoch_tdb_seconds": "0x3db0000000000000",
         "initial_position_km": [
           "0x40bb57ffffffffe7",
@@ -1123,6 +1186,7 @@
         "estimator": "column_scaled",
         "method": "legacy_rk4",
         "iterations": 2,
+        "evaluations": null,
         "initial_epoch_tdb_seconds": "0x3db0000000000000",
         "initial_position_km": [
           "0x40bb5800002d490a",
@@ -1139,6 +1203,7 @@
         "estimator": "column_scaled",
         "method": "runge_kutta_4",
         "iterations": 2,
+        "evaluations": null,
         "initial_epoch_tdb_seconds": "0x3db0000000000000",
         "initial_position_km": [
           "0x40bb5800002d490a",
@@ -1155,6 +1220,7 @@
         "estimator": "column_scaled",
         "method": "dormand_prince_54",
         "iterations": 2,
+        "evaluations": null,
         "initial_epoch_tdb_seconds": "0x3db0000000000000",
         "initial_position_km": [
           "0x40bb57ffffffffe7",
@@ -1171,6 +1237,7 @@
         "estimator": "column_scaled",
         "method": "dormand_prince_853",
         "iterations": 2,
+        "evaluations": null,
         "initial_epoch_tdb_seconds": "0x3db0000000000000",
         "initial_position_km": [
           "0x40bb580000000000",
@@ -1250,6 +1317,7 @@
       ]
     ],
     "inertial_formal": {
+      "evaluations": 4,
       "matrix": [
         [
           "0x3ea4a421127fdbec",
@@ -1356,11 +1424,13 @@
       "corr_x_vx": "0xbfeb62db4219a800"
     },
     "zero_dof": {
+      "evaluations": 4,
       "variance_factor": null,
       "degrees_of_freedom": 0,
       "sigma_x_km": "0x3f50624dd2f1a9fa"
     },
     "sp3_formal": {
+      "evaluations": 4,
       "degrees_of_freedom": 27,
       "variance_factor": "0x40bf0b41fa21698f",
       "sigma_x_km": "0x3f42ad9f079ec02a",

@@ -14,8 +14,9 @@ defmodule Sidereon.GNSS.Positioning do
   lives on the Elixir side; this module marshals units and epoch arguments and
   decodes the result.
 
-  Default SPP solves use SciPy's trust-region reflective algorithm with netlib
-  numerics (Reference BLAS/LAPACK 3.12.1) and match SciPy run with netlib.
+  Default SPP solves use SciPy's unbounded trust-region reflective formulation
+  with Reference BLAS/LAPACK 3.12.1. This applies to single-epoch, batch, and
+  broadcast solves.
 
   ## Units at the boundary
 

@@ -3,7 +3,7 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 use sidereon_core::araim::{
-    araim_detailed, araim_with_algorithm, AraimAlgorithm, AraimGeometry, AraimRow,
+    araim, araim_detailed, araim_with_algorithm, AraimAlgorithm, AraimGeometry, AraimRow,
     ConstellationIsm, FaultModeStatus, IntegrityAllocation, Ism, SatelliteIsmModel,
 };
 use sidereon_core::astro::attitude::gnss::{
@@ -41,7 +41,9 @@ use sidereon_core::astro::time::scales::TimeScales;
 use sidereon_core::astro::time::{j2000_seconds, Instant, RtklibEpoch, TimeScale};
 use sidereon_core::ephemeris::{BroadcastEphemeris, Sp3};
 use sidereon_core::frame::Wgs84Geodetic;
-use sidereon_core::geometry::{azimuth_elevation_rtklib, dop_rtklib, LineOfSight};
+use sidereon_core::geometry::{
+    azimuth_elevation_rtklib, dop_rtklib, try_azimuth_elevation_rtklib, DopError, LineOfSight,
+};
 use sidereon_core::orbit::{
     fit, fit_gcrs_trust_region, fit_with_model, position_velocity_gcrs_at_offset, CalendarEpoch,
     EcefSample, Elements, Model, ReducedOrbit,
@@ -181,6 +183,15 @@ fn rtklib_section(fixtures: &Path) -> Value {
         .iter()
         .map(|&sat| azimuth_elevation_rtklib(receiver, sat))
         .collect();
+    let checked_azels: Vec<_> = sat_positions
+        .iter()
+        .map(|&sat| hv(&try_azimuth_elevation_rtklib(receiver, sat).unwrap()))
+        .collect();
+    let Err(DopError::InvalidInput { field, reason }) =
+        try_azimuth_elevation_rtklib(receiver, receiver)
+    else {
+        panic!("coincident RTKLIB positions must return invalid input");
+    };
     let dop_0 = dop_rtklib(&azels, 0.0);
     let dop_10 = dop_rtklib(&azels, 10.0_f64.to_radians());
 
@@ -255,6 +266,8 @@ fn rtklib_section(fixtures: &Path) -> Value {
             "excluded_always": format_spp(&excl_sol),
         },
         "azel": azels.iter().map(|pair| hv(pair)).collect::<Vec<_>>(),
+        "checked_azel": checked_azels,
+        "coincident_azel": { "kind": "invalid_input", "field": field, "reason": reason },
         "dop_0": hv(&[dop_0.gdop, dop_0.pdop, dop_0.hdop, dop_0.vdop, dop_0.tdop]),
         "dop_10": hv(&[dop_10.gdop, dop_10.pdop, dop_10.hdop, dop_10.vdop, dop_10.tdop]),
         "ocean_tide_m": hv(&ocean_disp),
@@ -420,9 +433,19 @@ fn araim_section() -> Value {
         AraimAlgorithm::Conservative,
     )
     .unwrap();
+    let capped_allocation = IntegrityAllocation {
+        max_fault_order: 0,
+        ..allocation
+    };
+    let capped = araim(&geometry, &ism, &capped_allocation).unwrap();
     json!({
         "conservative": run(AraimAlgorithm::Conservative),
         "add_first_pass": run(AraimAlgorithm::AddFirstPass),
+        "maast_automatic": run(AraimAlgorithm::MaastAutomatic),
+        "capped_default": {
+            "fault_modes": capped.fault_modes.len(),
+            "p_unmonitored": h(capped.p_unmonitored),
+        },
         "small_statuses": small_detailed.mode_statuses.iter().copied().map(status_label).collect::<Vec<_>>(),
     })
 }
@@ -1020,18 +1043,19 @@ fn fits_and_reduced_orbit_section(fixtures: &Path) -> Value {
                 options.integrator_options = IntegratorOptions::default();
                 options.integrator_options.method = method;
             }
-            let fit = fit_inertial_orbit_parameters_with_formal_covariance(
+            let formal = fit_inertial_orbit_parameters_with_formal_covariance(
                 &samples,
                 "G01".parse().unwrap(),
                 None,
                 &options,
             )
-            .unwrap()
-            .fit;
+            .unwrap();
+            let fit = formal.fit;
             fit_results.push(json!({
                 "estimator": estimator_name,
                 "method": method_name,
                 "iterations": fit.iterations,
+                "evaluations": formal.evaluations,
                 "initial_epoch_tdb_seconds": h(fit.initial_state.epoch_tdb_seconds),
                 "initial_position_km": hv(&fit.initial_state.position_array()),
                 "initial_velocity_km_s": hv(&fit.initial_state.velocity_array()),
@@ -1054,6 +1078,7 @@ fn fits_and_reduced_orbit_section(fixtures: &Path) -> Value {
         "reduced_orbit_sp3": reduced_orbit_sp3(fixtures),
         "inertial_samples": samples.iter().map(|s| hv(&s.position_gcrf_m)).collect::<Vec<_>>(),
         "inertial_formal": {
+            "evaluations": formal_fit.evaluations,
             "matrix": (0..formal_cov.matrix.nrows())
                 .map(|r| {
                     (0..formal_cov.matrix.ncols())
@@ -1074,11 +1099,13 @@ fn fits_and_reduced_orbit_section(fixtures: &Path) -> Value {
             "corr_x_vx": h(formal_fit.correlation("x_km", "vx_km_s").unwrap()),
         },
         "zero_dof": {
+            "evaluations": zero_dof.evaluations,
             "variance_factor": zero_dof_cov.variance_factor.map(h),
             "degrees_of_freedom": zero_dof_cov.degrees_of_freedom,
             "sigma_x_km": h(zero_dof.sigma("x_km").unwrap()),
         },
         "sp3_formal": {
+            "evaluations": sp3_formal.evaluations,
             "degrees_of_freedom": sp3_cov.degrees_of_freedom,
             "variance_factor": sp3_cov.variance_factor.map(h),
             "sigma_x_km": h(sp3_formal.sigma("x_km").unwrap()),

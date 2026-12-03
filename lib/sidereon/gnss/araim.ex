@@ -632,10 +632,17 @@ defmodule Sidereon.GNSS.ARAIM do
   end
 
   defmodule AraimAlgorithm do
-    @moduledoc "ARAIM MHSS solver algorithm selection."
+    @moduledoc """
+    ARAIM MHSS solver algorithm selection.
+
+    The default `:conservative` selects the MAAST 0.4 baseline with the caller's
+    `max_fault_order`. With `:maast_automatic`, MAAST derives the maximum fault
+    order from the event probabilities and the unmonitored-risk threshold.
+    `:add_first_pass` selects the ADD v3.0 equations.
+    """
     alias Sidereon.NIF
 
-    @type t :: :conservative | :add_first_pass
+    @type t :: :conservative | :maast_automatic | :add_first_pass
 
     @doc "Return the core default ARAIM algorithm."
     @spec default() :: t()
@@ -673,6 +680,8 @@ defmodule Sidereon.GNSS.ARAIM do
 
   @doc """
   Run ARAIM for a geometry snapshot, ISM input, and integrity allocation.
+
+  The default MAAST 0.4 algorithm uses the allocation's `max_fault_order`.
 
   Returned HPL, VPL, EMT, and accuracy sigma values are meters. Positive-infinite
   HPL and VPL bounds are represented as `:infinity`; unavailable results can

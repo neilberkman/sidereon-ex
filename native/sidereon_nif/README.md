@@ -12,7 +12,7 @@ Sidereon's optional Rustler dependency:
 ```elixir
 def deps do
   [
-    {:sidereon, "~> 4.2"},
+    {:sidereon, "~> 4.3"},
     {:rustler, ">= 0.0.0", optional: true}
   ]
 end

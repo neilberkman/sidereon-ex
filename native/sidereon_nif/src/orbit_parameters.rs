@@ -776,6 +776,7 @@ impl From<FormalOrbitParameterCovariance> for FormalCovariance {
 #[rustler(encode)]
 struct FormalFit {
     fit: Fit,
+    evaluations: Option<usize>,
     formal_covariance: Option<FormalCovariance>,
     formal_sigmas: Vec<Option<f64>>,
     formal_named_correlations: Vec<Vec<Option<f64>>>,
@@ -804,6 +805,7 @@ impl From<FormalOrbitParameterFit> for FormalFit {
             .collect();
         Self {
             fit: Fit::from(value.fit),
+            evaluations: value.evaluations,
             formal_covariance: value.formal_covariance.map(FormalCovariance::from),
             formal_sigmas,
             formal_named_correlations,

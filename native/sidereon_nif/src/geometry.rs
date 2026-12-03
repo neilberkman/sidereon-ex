@@ -10,8 +10,8 @@ use rustler::{Encoder, Env, Term};
 use sidereon_core::astro::math::linear::invert_4x4_cofactor;
 use sidereon_core::geometry::{
     azimuth_elevation_rtklib, dop, dop_at_epoch, dop_rtklib, dop_series, dop_with_convention,
-    passes, visibility_series, visible, DopError, DopOptions, DopWeighting, EnuConvention,
-    LineOfSight, VisibilityOptions, Wgs84Geodetic,
+    passes, try_azimuth_elevation_rtklib, visibility_series, visible, DopError, DopOptions,
+    DopWeighting, EnuConvention, LineOfSight, VisibilityOptions, Wgs84Geodetic,
 };
 use sidereon_core::observables::j2000_seconds_from_split;
 use sidereon_core::{GnssSatelliteId, GnssSystem};
@@ -37,7 +37,8 @@ mod atoms {
         singular_geometry,
         invalid_geometry_input,
         invalid_receiver,
-        invalid_epoch
+        invalid_epoch,
+        invalid_input
     }
 }
 
@@ -440,6 +441,24 @@ fn geometry_azimuth_elevation_rtklib(receiver: Vec3, satellite: Vec3) -> (f64, f
         [satellite.0, satellite.1, satellite.2],
     );
     (azimuth_rad, elevation_rad)
+}
+
+#[rustler::nif]
+fn geometry_try_azimuth_elevation_rtklib(
+    env: Env<'_>,
+    receiver: Vec3,
+    satellite: Vec3,
+) -> Term<'_> {
+    match try_azimuth_elevation_rtklib(receiver.into(), satellite.into()) {
+        Ok([azimuth_rad, elevation_rad]) => (atoms::ok(), (azimuth_rad, elevation_rad)).encode(env),
+        Err(DopError::InvalidInput { field, reason }) => {
+            (atoms::error(), (atoms::invalid_input(), field, reason)).encode(env)
+        }
+        Err(DopError::TooFewSatellites) => {
+            (atoms::error(), atoms::too_few_satellites()).encode(env)
+        }
+        Err(DopError::Singular) => (atoms::error(), atoms::singular_geometry()).encode(env),
+    }
 }
 
 #[rustler::nif]

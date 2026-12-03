@@ -117,8 +117,8 @@ The full official notice is reproduced in
 `LICENSES/IERS-Conventions-Software-License.txt` from the official
 [`DEHANTTIDEINEL.F`](https://iers-conventions.obspm.fr/content/chapter7/software/dehanttideinel/DEHANTTIDEINEL.F)
 source (accessed 2026-07-20). The exact public non-test tide sources from
-[sidereon-core 4.2.0](https://github.com/neilberkman/sidereon/tree/17b493fe8cf6d1b45ecc0982e7d594b88cdd2b7b/crates/sidereon-core/src/tides)
-are distributed under `third_party_source/sidereon-core-4.2.0/tides/`.
+[sidereon-core 4.3.0](https://github.com/neilberkman/sidereon/tree/af54f0127ab3ca6ffdf0ff7297ca2740f38807d7/crates/sidereon-core/src/tides)
+are distributed under `third_party_source/sidereon-core-4.3.0/tides/`.
 Published results obtained with these routines should acknowledge use of the
 IERS Conventions software.
 

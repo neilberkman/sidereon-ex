@@ -34,6 +34,7 @@ defmodule Sidereon.CelestialGeometryTest do
 
     for {key, result} <- [
           {"sun_moon_gcrs", Bodies.sun_moon_gcrs(0.2)},
+          {"sun_moon_gcrs_extreme_tt", Bodies.sun_moon_gcrs(1.0e308)},
           {"sun_moon_gcrs_at", Bodies.sun_moon_gcrs_at(date)},
           {"sun_moon_gcrs_at_tdb_seconds", Bodies.sun_moon_gcrs_at_tdb_seconds(16_000_000.0)}
         ] do
@@ -56,9 +57,6 @@ defmodule Sidereon.CelestialGeometryTest do
       assert {:error, %FrameTransformError{kind: :invalid_input, detail: ^detail}} =
                transform.({{2020, 13, 25}, {0, 0, 0}})
     end
-
-    assert {:error, %SunMoonError{kind: :invalid_input, detail: %{field: "sun[0]", reason: "not finite"}}} =
-             Bodies.sun_moon_gcrs(1.0e308)
   end
 
   test "TT and TDB relations at a resolved epoch", %{golden: golden} do

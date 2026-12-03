@@ -440,6 +440,7 @@ fn celestial_geometry(ctx: &Context) -> Value {
     json!({
         "source": source(ctx, "celestial positions, frame rotations, eclipse geometry and GNSS yaw"),
         "sun_moon_gcrs": sun_moon(sun_moon_gcrs(0.2).unwrap()),
+        "sun_moon_gcrs_extreme_tt": sun_moon(sun_moon_gcrs(1.0e308).unwrap()),
         "sun_moon_gcrs_at": sun_moon(sun_moon_gcrs_at(&scales).unwrap()),
         "sun_moon_gcrs_at_tdb_seconds": sun_moon(sun_moon_gcrs_at_tdb_seconds(tdb).unwrap()),
         "gcrs_to_mean_of_date_matrix": hm3(gcrs_to_mean_of_date_matrix(&scales).unwrap()),

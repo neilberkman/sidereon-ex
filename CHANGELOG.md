@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [4.3.0] - 2026-12-03
 
 ### Added
 
@@ -14,11 +14,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `Sidereon.GNSS.Positioning.solve_rtklib/4`, `RtklibSppOptions`,
   `RtklibFaultExclusion`, `RtklibSppSolution`, `RtklibSppError`,
   `Sidereon.GNSS.Geometry.azimuth_elevation_rtklib/2`,
+  `Sidereon.GNSS.Geometry.try_azimuth_elevation_rtklib/2` for tagged errors
+  on undefined angles,
   `Sidereon.GNSS.Geometry.dop_rtklib/2`, and
   `Sidereon.ocean_tide_loading_rtklib/7`.
 - ARAIM algorithm selection and per-mode status inspection:
   `Sidereon.GNSS.ARAIM.AraimAlgorithm`, `FaultModeStatus`,
   `AraimDetailedResult`, `araim_with_algorithm/4`, and `araim_detailed/4`.
+  The `:maast_automatic` algorithm derives the maximum fault order from
+  event probabilities and the unmonitored-risk threshold.
 - Compensated extreme-tail and Cephes chi-square quantile functions:
   `Sidereon.GNSS.QC.chi2_inv_accurate/2`, `chi2_isf_accurate/2`,
   `chi2_inv_cephes/2`, and `chi2_isf_cephes/2`.
@@ -59,7 +63,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `Sidereon.OrbitDetermination.Parameters.NormalizedQrOptions`,
   `OrbitParameterEstimator`, `OrbitParameterFitOptions.estimator`,
   `FormalOrbitParameterCovariance`, `FormalOrbitParameterFit` (`sigma/2`,
-  `correlation/3`),
+  `correlation/3`, and `evaluations` including the seed evaluation for
+  normalized QR and `nil` for column-scaled fits),
   `fit_inertial_orbit_parameters_with_formal_covariance/3`,
   `fit_inertial_orbit_parameters_with_formal_covariance_and_validity/4`,
   `fit_sp3_ecef_orbit_parameters_with_formal_covariance/3`, and
@@ -70,37 +75,41 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- GCRS, mean-of-date, and true-of-date rotations and the analytic Sun and Moon
-  ephemerides use split TT epochs with EME2000 bias and IAU 2006 precession.
+- Engine update to `sidereon` 4.3.0 and `sidereon-core` 4.3.0.
+- GCRS-to-mean-of-date rotation and the analytic Sun and Moon ephemerides use
+  split TT with EME2000 bias and IAU 2006 precession. The true-of-date rotation
+  also applies IAU 2000A nutation. GCRS-to-ITRS uses Skyfield's celestial factors.
 - Eckstein–Hechler follows Orekit 13.1.10 arithmetic, preserves supplied
   inclinations, and accepts mean semi-major axes below the reference radius.
 - Spherical-harmonic gravity and solid Earth tides follow Orekit 13.1.10 SI
   recursion and summation order.
 - `Sidereon.OrbitScoring.score_orbit/4` with the default `:inertial` triad uses
-  an 11-record Hermite SP3 reference interpolant and IERS 2010 transformation
-  to GCRF.
+  a Hermite SP3 reference interpolant through up to 11 records and an IERS 2010
+  transformation to GCRF with zero daily EOP corrections and direct subdaily
+  tidal corrections. UTC prediction horizons use elapsed SI seconds when the
+  orbit source supplies its UTC prediction origin.
 - `Sidereon.GNSS.QC.chi2_inv/2` and `chi2_isf/2` default to portable Cephes
   incomplete-gamma inverses with compensated fallback, updating downstream
-  RAIM/FDE, PPP RAIM, EKF/UKF/fusion gates, and reliability MDB thresholds.
+  RAIM/FDE, PPP RAIM, and EKF/UKF/fusion gates. ADD monitor thresholds and
+  reliability MDBs use the Cephes normal quantile.
 - `Sidereon.GNSS.ARAIM.araim/3` defaults to the MAAST 0.4 baseline MHSS
-  algorithm (`:conservative`); `:add_first_pass` selects the ADD v3.0
-  equations.
+  algorithm (`:conservative`) with the caller's `max_fault_order`.
+  `:add_first_pass` selects the ADD v3.0 equations.
 - GNSS nominal yaw uses Orekit 13.1.10 vector-pair rotation in `[-pi, pi]`,
   and selected published yaw constants use Hipparchus `FastMath.toRadians`
-  values.
+  values. The default turn timing is geometric.
 - `itrs_to_topocentric` and its downstream observation/almanac callers use
   Skyfield's station coordinates and angle formulas.
-- Default SPP solves and reduced-orbit fits use SciPy's trust-region reflective
-  algorithm with netlib numerics (Reference BLAS/LAPACK 3.12.1). Their results
-  match SciPy run with netlib.
+- Default SPP solves and reduced-orbit fits use SciPy's unbounded
+  trust-region reflective formulation with Reference BLAS/LAPACK 3.12.1.
 - `OrbitParameterFitOptions` defaults to normalized-driver Gauss–Newton with QR
   and Dormand–Prince 8(5,3) (DP853), reproducing Orekit 13.1.10 with equivalent
-  inputs and force models. The default `max_iterations` is 40. The normalized-QR
-  iteration count includes the initial evaluation.
+  inputs and force models. The default `max_iterations` is 40.
+  `OrbitParameterFit.iterations` counts Gauss–Newton steps.
 - Both orbit-parameter estimators honour an explicit `integrator_options.method`.
   With the method unset, `integrator: :rk4` selects RK4. Otherwise normalized QR
   uses DP853 and column-scaled uses Dormand–Prince 5(4). To select the 4.2.0
-  algorithm, set `estimator: :column_scaled`,
+  algorithm, set `estimator: :column_scaled`, `integrator: :dp54`,
   `integrator_options: IntegratorOptions.default()` and `max_iterations: 25`.
 - Solar radiation pressure, J2 gravity, VMF1 troposphere mapping, and station
   tides adopt updated reference-model evaluation details.

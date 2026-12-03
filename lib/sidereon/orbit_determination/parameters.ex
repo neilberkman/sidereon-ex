@@ -86,6 +86,7 @@ defmodule Sidereon.OrbitDetermination.Parameters do
     @moduledoc """
     Initial state, estimated force parameters, covariance and post-fit residuals.
     Matrices take their row and column order from parameter_names.
+    `iterations` counts Gauss–Newton steps.
     This struct compares by value.
     """
 
@@ -231,15 +232,19 @@ defmodule Sidereon.OrbitDetermination.Parameters do
     @moduledoc """
     Orbit parameter fit paired with its unscaled formal covariance when
     available. This struct compares by value.
+
+    `evaluations` is Orekit's count for normalized QR and includes the seed
+    evaluation. It is `nil` for column-scaled fits.
     """
     alias Sidereon.OrbitDetermination.Parameters.FormalOrbitParameterCovariance
     alias Sidereon.OrbitDetermination.Parameters.OrbitParameterFit
 
     @enforce_keys [:fit, :formal_covariance, :formal_sigmas, :formal_named_correlations]
-    defstruct @enforce_keys
+    defstruct @enforce_keys ++ [evaluations: nil]
 
     @type t :: %__MODULE__{
             fit: OrbitParameterFit.t(),
+            evaluations: non_neg_integer() | nil,
             formal_covariance: FormalOrbitParameterCovariance.t() | nil,
             formal_sigmas: [float() | nil],
             formal_named_correlations: %{optional(String.t()) => %{optional(String.t()) => float() | nil}}
@@ -271,8 +276,9 @@ defmodule Sidereon.OrbitDetermination.Parameters do
     A nil field uses its default. Normalized-driver Gauss–Newton with QR and
     Dormand–Prince 8(5,3) (DP853) reproduces Orekit 13.1.10's orbit-parameter
     estimator with equivalent input data and force models. The default
-    `max_iterations` is 40. The normalized-QR iteration count includes the
-    initial evaluation.
+    `max_iterations` is 40. `OrbitParameterFit.iterations` counts Gauss–Newton
+    steps. `FormalOrbitParameterFit.evaluations` includes the seed evaluation
+    for normalized QR.
 
     For either estimator, an explicit `integrator_options.method` takes
     precedence. With the method unset, `integrator: :rk4` selects RK4.
@@ -281,7 +287,8 @@ defmodule Sidereon.OrbitDetermination.Parameters do
     accept all three integrators.
 
     To select the 4.2.0 algorithm, set `estimator: :column_scaled`,
-    `integrator_options: IntegratorOptions.default()` and `max_iterations: 25`.
+    `integrator: :dp54`, `integrator_options: IntegratorOptions.default()`, and
+    `max_iterations: 25`.
     With column-scaled estimation, set `max_condition_number: :infinity`
     to accept every numerically regular normal system.
     """
@@ -610,6 +617,7 @@ defmodule Sidereon.OrbitDetermination.Parameters do
     {:ok,
      {%FormalOrbitParameterFit{
         fit: fit,
+        evaluations: formal.evaluations,
         formal_covariance: covariance,
         formal_sigmas: formal.formal_sigmas,
         formal_named_correlations: named_correlations
