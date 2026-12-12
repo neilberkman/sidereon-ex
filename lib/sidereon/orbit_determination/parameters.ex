@@ -280,8 +280,8 @@ defmodule Sidereon.OrbitDetermination.Parameters do
     steps. `FormalOrbitParameterFit.evaluations` includes the seed evaluation
     for normalized QR.
 
-    For either estimator, an explicit `integrator_options.method` takes
-    precedence. With the method unset, `integrator: :rk4` selects RK4.
+    For either estimator, an explicit integration method takes precedence.
+    With `:automatic` or `nil`, `integrator: :rk4` selects RK4.
     Otherwise the estimator selects its own default, DP853 for normalized
     QR and Dormand–Prince 5(4) (DP54) for column-scaled. Both estimators
     accept all three integrators.

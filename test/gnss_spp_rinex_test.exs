@@ -9,6 +9,7 @@ defmodule Sidereon.GNSS.SPP.RinexTest do
   alias Sidereon.GNSS.SPP
   alias Sidereon.GNSS.SPP.{EpochInputs, EpochSolution}
   alias Sidereon.GNSS.Time.ExactEpoch
+  alias Sidereon.Test.CoreGolden
 
   @obs_path Path.join(__DIR__, "fixtures/obs/ESBC00DNK_R_20201770000_01D_30S_MO_trim.rnx")
   @nav_path Path.join(__DIR__, "fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx")
@@ -68,6 +69,45 @@ defmodule Sidereon.GNSS.SPP.RinexTest do
     for fun <- [&QC.fde/4, &QC.robust_fde/4] do
       assert {:error, {:degenerate_geometry_gdop, gdop}} = fun.(nav, first.observations, ~N[2020-06-25 00:00:00], opts)
       assert gdop > 0.1
+    end
+  end
+
+  test "SBAS fast and long-term corrections expire independently unless a common limit is set" do
+    nav = Broadcast.load!(@nav_path)
+    log = File.read!(Path.join(__DIR__, "fixtures/sbas/g02.rtklib"))
+    blocks = SBAS.parse_rtklib!(log)
+    messages = Enum.map(blocks, &{&1.bytes, &1.form, "S120", &1.epoch_scale, &1.week, &1.tow_s})
+
+    ems =
+      Enum.map_join(blocks, "\n", fn block ->
+        hex = Base.encode16(:binary.list_to_bin(block.bytes))
+        "120 20 06 25 00 00 00 #{block.declared_message_type} #{hex}"
+      end)
+
+    rows = CoreGolden.load("sbas_corrections.json")["rows"]
+
+    for {limit, cases} <- Enum.group_by(rows, &CoreGolden.f(&1["limit_s"])) do
+      opts = if limit, do: [allow_partial: true, max_staleness_s: limit], else: [allow_partial: true]
+
+      stores = [
+        SBAS.store_from_rtklib!(log, opts),
+        SBAS.store_from_ems!(ems, opts),
+        SBAS.store_from_messages!(messages, opts)
+      ]
+
+      for store <- stores, row <- cases do
+        epoch = CoreGolden.f(row["epoch"])
+        result = SBAS.corrected_position(nav, store, "S120", "G02", epoch, mode: :sbas_only)
+
+        case CoreGolden.f(row["state"]) do
+          nil ->
+            assert result == {:error, :not_found}
+
+          expected ->
+            assert {:ok, %{position_ecef_m: {x, y, z}, clock_s: clock}} = result
+            assert :erlang.term_to_binary([x, y, z, clock]) == :erlang.term_to_binary(expected)
+        end
+      end
     end
   end
 

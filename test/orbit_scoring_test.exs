@@ -269,15 +269,15 @@ defmodule Sidereon.OrbitScoringTest do
 
     assert detail === %{satellite: "C99"}
 
-    collapsed = String.replace(text, "*  2020  6 25  0  5  0.00000000", "*  2020  6 25  0  0  0.00000001")
-    assert {:ok, product} = SP3.parse(collapsed)
+    fractional = String.replace(text, "*  2020  6 25  0  5  0.00000000", "*  2020  6 25  0  0  0.00000001")
+    assert {:ok, product} = SP3.parse(fractional)
     assert {:ok, source} = PredictedSp3.with_cutoff(product, @origin)
 
-    assert {:error, %OrbitScoreError{kind: :invalid_input, detail: detail} = error} =
+    assert {:error, %OrbitScoreError{kind: :insufficient_precise_nodes, detail: detail} = error} =
              OrbitScoring.state_at_j2000_s(source, "C08", 646_315_200.0)
 
-    assert detail === %{message: "SP3 interpolation epochs must be strictly increasing"}
-    assert to_string(error) === "invalid input: SP3 interpolation epochs must be strictly increasing"
+    assert detail === %{satellite: "C08", nodes: 2, required: 11}
+    assert to_string(error) === "C08: 2 precise orbit nodes serve the query, 11 are needed"
   end
 
   test "geosynchronous regimes distinguish inclination and the documented display names" do

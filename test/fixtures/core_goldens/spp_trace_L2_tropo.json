@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core af54f0127ab3ca6ffdf0ff7297ca2740f38807d7 positioning::solve_with_policy on the unmodified spp_trace_L2_tropo.json inputs",
+  "source": "sidereon-core 20529ba8876c72672ce2072beb7d92b654489a12 positioning::solve_with_policy on the unmodified spp_trace_L2_tropo.json inputs",
   "epoch": "2020-06-24T12:00:00",
   "t_rx_j2000_s": "0x41c342aa00000000",
   "solves": {
@@ -12,49 +12,49 @@
       ],
       "solution": {
         "position_m": [
-          "0x41511b0ae1afc2f5",
-          "0x4120cd6506fbf5ac",
-          "0x41511e65417d2019"
+          "0x41511b0ae1afc72d",
+          "0x4120cd6506fc5236",
+          "0x41511e65417d199d"
         ],
-        "rx_clock_s": "0x3f1a3dabc10053eb",
+        "rx_clock_s": "0x3f1a3dabc102e651",
         "rx_clock_drift_s_s": null,
         "geodetic": {
-          "lat_rad": "0x3fe921fba8e9d593",
-          "lon_rad": "0x3fbf46aab1d1b1a0",
-          "height_m": "0x4073ca5df103311f"
+          "lat_rad": "0x3fe921fba8e9ca50",
+          "lon_rad": "0x3fbf46aab1d25480",
+          "height_m": "0x4073ca5df0daeb28"
         },
         "position_covariance_ecef_m2": [
           [
-            "0x403b149f0e04ed83",
-            "0xbfc307ead69fadd0",
-            "0x402f058f504419da"
+            "0x403b149f0e3ce5e1",
+            "0xbfc307ead89c9c50",
+            "0x402f058f5082773a"
           ],
           [
-            "0xbfc307ead69fadd0",
-            "0x4019661feed003ac",
-            "0x400505786c32af0c"
+            "0xbfc307ead89c9c50",
+            "0x4019661fef035137",
+            "0x400505786c4a592e"
           ],
           [
-            "0x402f058f504419da",
-            "0x400505786c32af0c",
-            "0x4038fa3e9eefe2b1"
+            "0x402f058f5082773a",
+            "0x400505786c4a592e",
+            "0x4038fa3e9f236638"
           ]
         ],
         "position_covariance_enu_m2": [
           [
-            "0x401ac63cddea6698",
-            "0x40030fcbd2e906e0",
-            "0xbff5e1a246a35298"
+            "0x401ac63cde242ac2",
+            "0x40030fcbd31787a8",
+            "0xbff5e1a24714d905"
           ],
           [
-            "0x40030fcbd2e906df",
-            "0x40244883b4a3491e",
-            "0xbfec259d99711388"
+            "0x40030fcbd31787a7",
+            "0x40244883b4ce8641",
+            "0xbfec259d999d24a8"
           ],
           [
-            "0xbff5e1a246a3529a",
-            "0xbfec259d997113a0",
-            "0x4044c94a4b6e4976"
+            "0xbff5e1a24714d904",
+            "0xbfec259d999d24e0",
+            "0x4044c94a4b98694a"
           ]
         ],
         "used_sats": [
@@ -68,7 +68,7 @@
           "G27"
         ],
         "status": "SelectionSettled",
-        "iterations": 6,
+        "iterations": 5,
         "converged": true
       }
     },
@@ -81,49 +81,49 @@
       ],
       "solution": {
         "position_m": [
-          "0x41511b0ae1afc2f5",
-          "0x4120cd6506fbf5ac",
-          "0x41511e65417d2019"
+          "0x41511b0ae1afc72d",
+          "0x4120cd6506fc5236",
+          "0x41511e65417d199d"
         ],
-        "rx_clock_s": "0x3f1a3dabc10053eb",
+        "rx_clock_s": "0x3f1a3dabc102e651",
         "rx_clock_drift_s_s": null,
         "geodetic": {
-          "lat_rad": "0x3fe921fba8e9d593",
-          "lon_rad": "0x3fbf46aab1d1b1a0",
-          "height_m": "0x4073ca5df103311f"
+          "lat_rad": "0x3fe921fba8e9ca50",
+          "lon_rad": "0x3fbf46aab1d25480",
+          "height_m": "0x4073ca5df0daeb28"
         },
         "position_covariance_ecef_m2": [
           [
-            "0x403b149f0e04ed83",
-            "0xbfc307ead69fadd0",
-            "0x402f058f504419da"
+            "0x403b149f0e3ce5e1",
+            "0xbfc307ead89c9c50",
+            "0x402f058f5082773a"
           ],
           [
-            "0xbfc307ead69fadd0",
-            "0x4019661feed003ac",
-            "0x400505786c32af0c"
+            "0xbfc307ead89c9c50",
+            "0x4019661fef035137",
+            "0x400505786c4a592e"
           ],
           [
-            "0x402f058f504419da",
-            "0x400505786c32af0c",
-            "0x4038fa3e9eefe2b1"
+            "0x402f058f5082773a",
+            "0x400505786c4a592e",
+            "0x4038fa3e9f236638"
           ]
         ],
         "position_covariance_enu_m2": [
           [
-            "0x401ac63cddea6698",
-            "0x40030fcbd2e906e0",
-            "0xbff5e1a246a35298"
+            "0x401ac63cde242ac2",
+            "0x40030fcbd31787a8",
+            "0xbff5e1a24714d905"
           ],
           [
-            "0x40030fcbd2e906df",
-            "0x40244883b4a3491e",
-            "0xbfec259d99711388"
+            "0x40030fcbd31787a7",
+            "0x40244883b4ce8641",
+            "0xbfec259d999d24a8"
           ],
           [
-            "0xbff5e1a246a3529a",
-            "0xbfec259d997113a0",
-            "0x4044c94a4b6e4976"
+            "0xbff5e1a24714d904",
+            "0xbfec259d999d24e0",
+            "0x4044c94a4b98694a"
           ]
         ],
         "used_sats": [
@@ -137,7 +137,7 @@
           "G27"
         ],
         "status": "SelectionSettled",
-        "iterations": 6,
+        "iterations": 5,
         "converged": true
       }
     }

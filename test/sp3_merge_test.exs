@@ -2,6 +2,7 @@ defmodule Sidereon.GNSS.SP3MergeTest do
   use ExUnit.Case, async: true
 
   alias Sidereon.GNSS.SP3
+  alias Sidereon.Test.CoreGolden
 
   @daily_sp3 Path.join(__DIR__, "fixtures/sp3/GBM_BDS_C21_C08_trim.sp3")
 
@@ -412,7 +413,7 @@ defmodule Sidereon.GNSS.SP3MergeTest do
       second = shifted_daily_product_with_x_offset(3_000.0)
       seam = first |> SP3.epochs_j2000_seconds() |> List.last()
 
-      assert {:ok, merged, report} =
+      assert {:ok, combined, report} =
                SP3.merge([first, second],
                  combine: :precedence,
                  min_agree: 1,
@@ -420,7 +421,9 @@ defmodule Sidereon.GNSS.SP3MergeTest do
                )
 
       assert %{attested?: false, defects: [_ | _], splices: [_ | _]} = report.continuity
-      assert {:ok, %{before_s: 3_300.0, after_s: 3_300.0}} = SP3.stencil_extent(merged)
+      [before_s, after_s] = CoreGolden.f(CoreGolden.load("defaults.json")["precise"]["extent"])
+      assert {:ok, %{before_s: ^before_s, after_s: ^after_s}} = SP3.stencil_extent(first)
+      assert {:ok, %{before_s: ^before_s, after_s: ^after_s}} = SP3.stencil_extent(combined)
 
       inside_one_day = {seam - 18.0 * 3_600.0, seam - 6.0 * 3_600.0}
 
@@ -450,7 +453,7 @@ defmodule Sidereon.GNSS.SP3MergeTest do
       # a pair end of the violation. The stencil extent no longer decides a merge
       # verdict, so a window ending at it is accepted.
       assert {:ok, %{decision: :accept, accepted: true}} =
-               SP3.merge_continuity_verdict(report, seam - 7_200.0, seam - 3_300.0)
+               SP3.merge_continuity_verdict(report, seam - 7_200.0, seam - before_s)
 
       assert {:ok, %{decision: :accept, accepted: true}} =
                SP3.merge_continuity_verdict(report, seam - 7_200.0, seam - 1_500.0)
@@ -460,7 +463,7 @@ defmodule Sidereon.GNSS.SP3MergeTest do
 
       # The nodes those verdicts read: the window ending five nodes before the
       # seam reaches the node before it, and any later end reaches the seam
-      # record. They are the merged product's own node selection.
+      # record. They are the combined product's own node selection.
       for satellite <- ["C08", "C21"] do
         assert {:ok, miss} = SP3.merge_continuity_selected_nodes(report, satellite, seam - 7_200.0, seam - 1_500.0)
         assert List.last(miss) == seam - 300.0
@@ -470,11 +473,11 @@ defmodule Sidereon.GNSS.SP3MergeTest do
 
         assert List.last(reach) == seam
         assert reach == Enum.sort(reach)
-        assert {:ok, ^reach} = SP3.selected_nodes(merged, satellite, seam - 7_200.0, seam - 1_499.999)
+        assert {:ok, ^reach} = SP3.selected_nodes(combined, satellite, seam - 7_200.0, seam - 1_499.999)
       end
 
       assert {:ok, %{decision: :refuse, influencing_splices: [], all_splices: []}} =
-               SP3.continuity_verdict(merged, seam - 600.0, seam + 600.0,
+               SP3.continuity_verdict(combined, seam - 600.0, seam + 600.0,
                  orbit_class: :meo_gnss,
                  residual_tolerance_m: nil
                )

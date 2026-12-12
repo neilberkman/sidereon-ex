@@ -456,12 +456,11 @@ defmodule Sidereon.GNSS.RINEX.Clock do
   query second is read as the shortest decimal of the double given, every digit
   kept, so a query at a record's stated epoch lands on that record.
 
-  Returns `{:ok, bias_s}` when the satellite has records bracketing the epoch
-  (or an exact-match record), `{:error, :no_clock}` when the satellite is
-  unknown or the epoch lies outside its record span, or `{:error, reason}` when
-  the product's time system resolves to no scale or the epoch is not valid in
-  it. Linear interpolation between the two nearest records, across a UTC leap
-  second by elapsed time; no extrapolation.
+  Returns `{:ok, bias_s}` at a record or by linear interpolation in elapsed
+  time, including across leap seconds. Products with at least two epochs
+  hold a satellite's bias for up to 900 seconds beyond a product edge when
+  the satellite has a record at that edge. An unavailable bias gives
+  `{:error, :no_clock}`. Invalid epochs or time systems give `{:error, reason}`.
   """
   @spec clock_s(t(), String.t(), civil_epoch() | Instant.t()) :: {:ok, float()} | {:error, term()}
   def clock_s(clock, satellite_id, %Instant{} = epoch) when is_binary(satellite_id) do

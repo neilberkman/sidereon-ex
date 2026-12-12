@@ -10,11 +10,6 @@ defmodule Sidereon.GNSS.StaticPositioningTest do
   @sp3_path Path.join(__DIR__, "fixtures/sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3")
   @c 299_792_458.0
 
-  # The core's own SPP agreement bound (`AGREEMENT_BOUND_M` in its SPP tests):
-  # the binding's solve agrees with the core's solve of the same inputs to
-  # within it. An angle of this length on the Earth's surface is at most this
-  # over the polar radius, in radians.
-  @core_agreement_bound_m 1.0e-6
   @earth_polar_radius_m 6_356_752.314245
 
   # The pseudoranges are formed by the SPP model at the truth receiver with a
@@ -68,22 +63,18 @@ defmodule Sidereon.GNSS.StaticPositioningTest do
     assert {:ok, %StaticPositioning.Solution{} = sol} =
              StaticPositioning.solve(ctx.sp3, ctx.requests, initial_position: initial)
 
-    [ex, ey, ez] = CoreGolden.f(expected["position_m"])
-    assert_in_delta sol.position.x_m, ex, @core_agreement_bound_m
-    assert_in_delta sol.position.y_m, ey, @core_agreement_bound_m
-    assert_in_delta sol.position.z_m, ez, @core_agreement_bound_m
+    assert [sol.position.x_m, sol.position.y_m, sol.position.z_m] === CoreGolden.f(expected["position_m"])
 
     geodetic = expected["geodetic"]
-    angle_bound = @core_agreement_bound_m / @earth_polar_radius_m
-    assert_in_delta sol.geodetic.lat_rad, CoreGolden.f(geodetic["lat_rad"]), angle_bound
-    assert_in_delta sol.geodetic.lon_rad, CoreGolden.f(geodetic["lon_rad"]), angle_bound
-    assert_in_delta sol.geodetic.height_m, CoreGolden.f(geodetic["height_m"]), @core_agreement_bound_m
+    assert sol.geodetic.lat_rad === CoreGolden.f(geodetic["lat_rad"])
+    assert sol.geodetic.lon_rad === CoreGolden.f(geodetic["lon_rad"])
+    assert sol.geodetic.height_m === CoreGolden.f(geodetic["height_m"])
 
     assert Enum.map(sol.per_epoch_clock, & &1.epoch_index) == Enum.map(expected["per_epoch_clock"], & &1["epoch_index"])
     assert Enum.map(sol.per_epoch_clock, & &1.system) == Enum.map(expected["per_epoch_clock"], & &1["system"])
 
     for {clock, expected_clock} <- Enum.zip(sol.per_epoch_clock, expected["per_epoch_clock"]) do
-      assert_in_delta clock.clock_s, CoreGolden.f(expected_clock["clock_s"]), @core_agreement_bound_m / @c
+      assert clock.clock_s === CoreGolden.f(expected_clock["clock_s"])
     end
 
     assert sol.metadata == %{
@@ -98,19 +89,12 @@ defmodule Sidereon.GNSS.StaticPositioningTest do
              redundancy: expected["redundancy"]
            }
 
-    assert_in_delta sol.residual_rms_m, CoreGolden.f(expected["residual_rms_m"]), @core_agreement_bound_m
+    assert sol.residual_rms_m === CoreGolden.f(expected["residual_rms_m"])
     assert sol.geometry_quality.tier == :nominal
     assert sol.geometry_quality.redundancy == expected["redundancy"]
     assert sol.geometry_quality.rank == expected["n_parameters"]
 
-    # The covariance is the geometry's, which moves with the solution only by
-    # the agreement bound over the satellite range, about 5e-14 relative;
-    # 1e-9 relative is far above that and far below any real change.
-    for {row, expected_row} <-
-          Enum.zip(sol.covariance.position_ecef_m2, CoreGolden.f(expected["covariance_position_ecef_m2"])),
-        {value, expected_value} <- Enum.zip(row, expected_row) do
-      assert abs(value - expected_value) <= 1.0e-9 * abs(expected_value)
-    end
+    assert sol.covariance.position_ecef_m2 === CoreGolden.f(expected["covariance_position_ecef_m2"])
 
     assert Enum.map(sol.per_epoch_influence, & &1.status) == [:solved, :solved, :solved]
     assert length(sol.per_satellite_influence) == 21

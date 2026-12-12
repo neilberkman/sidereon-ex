@@ -19,17 +19,20 @@ defmodule Sidereon.PhaseBApiTest do
   alias Sidereon.GNSS.Time.ExactEpochQuery
   alias Sidereon.OrbitalElements
   alias Sidereon.Terrain
+  alias Sidereon.Test.CoreGolden
 
   @core_fixtures Path.join(__DIR__, "fixtures")
 
   test "anomaly conversions and Kepler solver delegate to core" do
+    expected = CoreGolden.load("defaults.json")["kepler"]
     assert {:ok, solution} = Anomaly.solve_kepler(1.0, 0.1)
-    assert_in_delta solution.anomaly, 1.0885977523978936, 1.0e-14
-    assert solution.iterations > 0
+    assert solution.anomaly === CoreGolden.f(expected["anomaly"])
+    assert solution.iterations == expected["iterations"]
 
     assert {:ok, true_anom} = Anomaly.mean_to_true(1.0, 0.1)
+    assert true_anom === CoreGolden.f(expected["true"])
     assert {:ok, mean_anom} = Anomaly.true_to_mean(true_anom, 0.1)
-    assert_in_delta mean_anom, 1.0, 1.0e-12
+    assert mean_anom === CoreGolden.f(expected["mean"])
   end
 
   test "equinoctial and modified equinoctial element conversions round trip a Cartesian state" do
@@ -370,12 +373,9 @@ defmodule Sidereon.PhaseBApiTest do
 
     opts = [satellite_antex: antex, satellite_attitude: :nominal_sun_fixed]
     assert {:ok, corrected} = SSR.corrected_position(broadcast, store, "G30", epoch, opts)
-    assert {x, y, z} = corrected.position_ecef_m
-    assert_in_delta x, -6_327_381.448161609, 1.0e-6
-    assert_in_delta y, 15_802_128.916795386, 1.0e-6
-    assert_in_delta z, -20_121_896.861226305, 1.0e-6
-    assert_in_delta corrected.clock_s, 0.0002800865527753679, 1.0e-15
-    assert abs(x) > 1_000_000.0
+    expected = CoreGolden.load("defaults.json")["ssr"]
+    assert corrected.position_ecef_m === CoreGolden.tuple3(expected["position"])
+    assert corrected.clock_s === CoreGolden.f(expected["clock"])
     assert corrected.oversized_corrections == []
 
     assert {:ok, strict_corrected} =

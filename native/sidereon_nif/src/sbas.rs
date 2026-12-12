@@ -866,14 +866,20 @@ fn block_term(block: SbasLogBlock, policy: SbasPolicy) -> NifResult<SbasBlockTer
     })
 }
 
+fn correction_store(max_staleness_s: Option<f64>, allow_partial: bool) -> SbasCorrectionStore {
+    let store = SbasCorrectionStore::new().allow_partial(allow_partial);
+    match max_staleness_s {
+        Some(seconds) => store.with_policy(StalenessPolicy::seconds(seconds)),
+        None => store,
+    }
+}
+
 fn ingest_blocks(
     blocks: Vec<SbasLogBlock>,
-    max_staleness_s: f64,
+    max_staleness_s: Option<f64>,
     allow_partial: bool,
 ) -> NifResult<SbasCorrectionStore> {
-    let mut store = SbasCorrectionStore::new()
-        .with_policy(StalenessPolicy::seconds(max_staleness_s))
-        .allow_partial(allow_partial);
+    let mut store = correction_store(max_staleness_s, allow_partial);
     for block in blocks {
         let decoded = SbasBlock::decode(&block.bytes, block.form)
             .map_err(|e| Error::Term(Box::new(e.to_string())))?;
@@ -1278,18 +1284,19 @@ fn sbas_parse_rtklib_log<'a>(
 }
 
 #[rustler::nif]
-fn sbas_store_new(max_staleness_s: f64, allow_partial: bool) -> ResourceArc<SbasStoreResource> {
+fn sbas_store_new(
+    max_staleness_s: Option<f64>,
+    allow_partial: bool,
+) -> ResourceArc<SbasStoreResource> {
     ResourceArc::new(SbasStoreResource {
-        store: SbasCorrectionStore::new()
-            .with_policy(StalenessPolicy::seconds(max_staleness_s))
-            .allow_partial(allow_partial),
+        store: correction_store(max_staleness_s, allow_partial),
     })
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]
 fn sbas_store_from_ems(
     text: String,
-    max_staleness_s: f64,
+    max_staleness_s: Option<f64>,
     allow_partial: bool,
 ) -> NifResult<ResourceArc<SbasStoreResource>> {
     let blocks = parse_ems_lines(&text).map_err(|e| Error::Term(Box::new(e.to_string())))?;
@@ -1301,7 +1308,7 @@ fn sbas_store_from_ems(
 #[rustler::nif(schedule = "DirtyCpu")]
 fn sbas_store_from_rtklib(
     text: String,
-    max_staleness_s: f64,
+    max_staleness_s: Option<f64>,
     allow_partial: bool,
 ) -> NifResult<ResourceArc<SbasStoreResource>> {
     let blocks = parse_rtklib_lines(&text).map_err(|e| Error::Term(Box::new(e.to_string())))?;
@@ -1314,12 +1321,10 @@ fn sbas_store_from_rtklib(
 #[allow(clippy::too_many_arguments)]
 fn sbas_store_from_messages(
     messages: Vec<(Vec<u8>, String, String, String, u32, f64)>,
-    max_staleness_s: f64,
+    max_staleness_s: Option<f64>,
     allow_partial: bool,
 ) -> NifResult<ResourceArc<SbasStoreResource>> {
-    let mut store = SbasCorrectionStore::new()
-        .with_policy(StalenessPolicy::seconds(max_staleness_s))
-        .allow_partial(allow_partial);
+    let mut store = correction_store(max_staleness_s, allow_partial);
     for (bytes, form, geo, scale, week, tow_s) in messages {
         let (geo, epoch, block) = block_from_terms(&bytes, &form, &geo, scale, week, tow_s)?;
         store

@@ -42,7 +42,7 @@ defmodule Sidereon.Passes do
     * `opts` - keyword list
       * `:min_elevation` - minimum peak elevation in degrees to keep a pass
         (default `0.0`)
-      * `:step_seconds` - coarse propagation step in seconds (default `60`)
+      * `:step_seconds` - maximum sampling interval in seconds (default `4320`)
       * `:opsmode` - SGP4 operation mode, `:afspc` (default) or `:improved`.
         The pass search builds the satellite with this opsmode, so passes are
         consistent with `Sidereon.look_angle/4` under the same opsmode.
@@ -117,7 +117,7 @@ defmodule Sidereon.Passes do
     if Keyword.keyword?(opts) do
       with :ok <- validate_option_keys(opts),
            {:ok, min_elevation} <- optional_number(opts, :min_elevation, 0.0),
-           {:ok, step_seconds} <- optional_positive_integer(opts, :step_seconds, 60),
+           {:ok, step_seconds} <- optional_positive_integer(opts, :step_seconds, 4320),
            {:ok, opsmode} <- optional_opsmode(opts, :opsmode, :afspc) do
         {:ok, %{min_elevation: min_elevation, step_seconds: step_seconds, opsmode: opsmode}}
       end

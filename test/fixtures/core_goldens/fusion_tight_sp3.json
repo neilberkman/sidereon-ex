@@ -1,18 +1,108 @@
 {
-  "source": "sidereon-core af54f0127ab3ca6ffdf0ff7297ca2740f38807d7 fusion InertialFilter::update_tight on an SP3 source",
+  "source": "sidereon-core 20529ba8876c72672ce2072beb7d92b654489a12 fusion InertialFilter::update_tight on an SP3 source",
+  "gates": [
+    {
+      "kind": "ekf",
+      "range": "0x3ff0000000000000",
+      "rate": "0x4000000000000000",
+      "statistic": "0x3fecf3ea2c9998c6",
+      "threshold": "0x40226bb1bbb55515",
+      "accepted": true,
+      "covariance": [
+        [
+          "0x4008000000000000",
+          "0x0000000000000000"
+        ],
+        [
+          "0x0000000000000000",
+          "0x401c000000000000"
+        ]
+      ],
+      "clock": [
+        "0x3fe55559f2aaaaab",
+        "0x3feb6dc799249249"
+      ]
+    },
+    {
+      "kind": "ekf",
+      "range": "0x4020000000000000",
+      "rate": "0x4022000000000000",
+      "statistic": "0x404073d16267bbb9",
+      "threshold": "0x40226bb1bbb55515",
+      "accepted": false,
+      "covariance": [
+        [
+          "0x4008000000000000",
+          "0x0000000000000000"
+        ],
+        [
+          "0x0000000000000000",
+          "0x401c000000000000"
+        ]
+      ],
+      "clock": [
+        "0x0000000000000000",
+        "0x0000000000000000"
+      ]
+    },
+    {
+      "kind": "ukf",
+      "range": "0x3ff0000000000000",
+      "rate": "0x4000000000000000",
+      "statistic": "0x3fecf3ea2cb915cc",
+      "threshold": "0x40226bb1bbb55515",
+      "accepted": true,
+      "covariance": [
+        [
+          "0x4007ffffffb926d0",
+          "0x0000000000000000"
+        ],
+        [
+          "0x0000000000000000",
+          "0x401c000000000000"
+        ]
+      ],
+      "clock": [
+        "0x3fe55559f2ba692b",
+        "0x3feb6dc799249248"
+      ]
+    },
+    {
+      "kind": "ukf",
+      "range": "0x4020000000000000",
+      "rate": "0x4022000000000000",
+      "statistic": "0x404073d1628738b2",
+      "threshold": "0x40226bb1bbb55515",
+      "accepted": false,
+      "covariance": [
+        [
+          "0x4007ffffffb926d0",
+          "0x0000000000000000"
+        ],
+        [
+          "0x0000000000000000",
+          "0x401c000000000000"
+        ]
+      ],
+      "clock": [
+        "0x0000000000000000",
+        "0x0000000000000000"
+      ]
+    }
+  ],
   "t_j2000_s": "0x41c342fe60000000",
   "pseudorange_m": "0x417c56f5fcd611e8",
   "update": {
     "applied": true,
     "rows": 2,
-    "nis": "0x3fb5d37fb430b614",
+    "nis": "0x3fb5d37ddbc20065",
     "dx": [
-      "0xbea2940332a2d042",
-      "0x3ea5526a0e9a8046",
-      "0xbe9e65fcf19b6295",
-      "0x3f914a9b64c1b215",
-      "0xbf93d85c1f46d5f5",
-      "0x3f8c4b003ca2ca8a",
+      "0xbea29403329ed649",
+      "0x3ea5526a0e95eff3",
+      "0xbe9e65fcf194e0ec",
+      "0x3f914a9aa96ab770",
+      "0xbf93d85b4844eee0",
+      "0x3f8c4aff0a1a49de",
       "0x0000000000000000",
       "0x0000000000000000",
       "0x0000000000000000",
@@ -22,13 +112,13 @@
       "0x0000000000000000",
       "0x0000000000000000",
       "0x0000000000000000",
-      "0x40c2b026e3f0ca72",
-      "0xc0723d18b8237317"
+      "0x40c2b026e3ecca72",
+      "0xc0723d17f2894701"
     ]
   },
   "clock": {
-    "bias_m": "0x40c2b026e3f0ca72",
-    "drift_m_s": "0xc0723d18b8237317",
+    "bias_m": "0x40c2b026e3ecca72",
+    "drift_m_s": "0xc0723d17f2894701",
     "covariance": [
       [
         "0x4068ffffffea8672",

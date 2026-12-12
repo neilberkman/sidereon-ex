@@ -27,6 +27,7 @@ impl From<Integrator> for IntegratorKind {
 
 #[derive(Clone, Copy)]
 pub(crate) enum Method {
+    Automatic,
     RungeKutta4,
     DormandPrince54,
     DormandPrince853,
@@ -34,6 +35,7 @@ pub(crate) enum Method {
 
 mod method_atoms {
     rustler::atoms! {
+        automatic,
         runge_kutta_4,
         dormand_prince_54,
         dormand_prince_853,
@@ -43,6 +45,7 @@ mod method_atoms {
 impl rustler::Encoder for Method {
     fn encode<'a>(&self, env: Env<'a>) -> Term<'a> {
         match self {
+            Self::Automatic => method_atoms::automatic().encode(env),
             Self::RungeKutta4 => method_atoms::runge_kutta_4().encode(env),
             Self::DormandPrince54 => method_atoms::dormand_prince_54().encode(env),
             Self::DormandPrince853 => method_atoms::dormand_prince_853().encode(env),
@@ -53,7 +56,9 @@ impl rustler::Encoder for Method {
 impl<'a> rustler::Decoder<'a> for Method {
     fn decode(term: Term<'a>) -> NifResult<Self> {
         let atom = term.decode::<Atom>()?;
-        if atom == method_atoms::runge_kutta_4() {
+        if atom == method_atoms::automatic() {
+            Ok(Self::Automatic)
+        } else if atom == method_atoms::runge_kutta_4() {
             Ok(Self::RungeKutta4)
         } else if atom == method_atoms::dormand_prince_54() {
             Ok(Self::DormandPrince54)
@@ -68,6 +73,7 @@ impl<'a> rustler::Decoder<'a> for Method {
 impl From<Method> for IntegrationMethod {
     fn from(method: Method) -> Self {
         match method {
+            Method::Automatic => Self::Automatic,
             Method::RungeKutta4 => Self::RungeKutta4,
             Method::DormandPrince54 => Self::DormandPrince54,
             Method::DormandPrince853 => Self::DormandPrince853,
@@ -78,6 +84,7 @@ impl From<Method> for IntegrationMethod {
 impl From<IntegrationMethod> for Method {
     fn from(method: IntegrationMethod) -> Self {
         match method {
+            IntegrationMethod::Automatic => Self::Automatic,
             IntegrationMethod::RungeKutta4 => Self::RungeKutta4,
             IntegrationMethod::DormandPrince54 => Self::DormandPrince54,
             IntegrationMethod::DormandPrince853 => Self::DormandPrince853,

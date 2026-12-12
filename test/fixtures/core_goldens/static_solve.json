@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core af54f0127ab3ca6ffdf0ff7297ca2740f38807d7 positioning::solve_static",
+  "source": "sidereon-core 20529ba8876c72672ce2072beb7d92b654489a12 positioning::solve_static",
   "receiver_truth_m": [
     "0x41512a8800000000",
     "0x411e848000000000",
@@ -16,31 +16,31 @@
       "observations": [
         [
           "G10",
-          "0x4175a6225a2e229b"
+          "0x4175a6225a2e2084"
         ],
         [
           "G16",
-          "0x417378eee3b0e168"
+          "0x417378eee3b0e2a1"
         ],
         [
           "G18",
-          "0x4174bfe64a32048c"
+          "0x4174bfe64a320182"
         ],
         [
           "G20",
-          "0x417440f4a996ece1"
+          "0x417440f4a996f4aa"
         ],
         [
           "G21",
-          "0x4173cebc7b1b7c15"
+          "0x4173cebc7b1b778b"
         ],
         [
           "G26",
-          "0x41741be8d3a00dfd"
+          "0x41741be8d3a00ceb"
         ],
         [
           "G27",
-          "0x417448acef88055b"
+          "0x417448acef88052a"
         ]
       ]
     },
@@ -49,31 +49,31 @@
       "observations": [
         [
           "G10",
-          "0x4175314c8c359e37"
+          "0x4175314c8c359f00"
         ],
         [
           "G16",
-          "0x41737dcfafbff27b"
+          "0x41737dcfafbfeb44"
         ],
         [
           "G18",
-          "0x417530fee93becb0"
+          "0x417530fee93bee16"
         ],
         [
           "G20",
-          "0x4174226cfa91155b"
+          "0x4174226cfa911158"
         ],
         [
           "G21",
-          "0x4173f9c3c96428dd"
+          "0x4173f9c3c964314a"
         ],
         [
           "G26",
-          "0x41748269fc988002"
+          "0x41748269fc98816c"
         ],
         [
           "G27",
-          "0x4173fe7680116df7"
+          "0x4173fe7680116d53"
         ]
       ]
     },
@@ -82,61 +82,61 @@
       "observations": [
         [
           "G10",
-          "0x4174cc68e1650b94"
+          "0x4174cc68e165094a"
         ],
         [
           "G16",
-          "0x41739ac9f66c9e7c"
+          "0x41739ac9f66ca1a4"
         ],
         [
           "G18",
-          "0x4175aacd57e2341a"
+          "0x4175aacd57e233e3"
         ],
         [
           "G20",
-          "0x41741c53138751a4"
+          "0x41741c53138752ec"
         ],
         [
           "G21",
-          "0x4174310b7874d115"
+          "0x4174310b7874cc97"
         ],
         [
           "G26",
-          "0x4174f931bae825ac"
+          "0x4174f931bae8278d"
         ],
         [
           "G27",
-          "0x4173c016be070462"
+          "0x4173c016be07039c"
         ]
       ]
     }
   ],
   "solution": {
     "position_m": [
-      "0x41512a8800004b44",
-      "0x411e847fffffb077",
-      "0x41512a87ffffeedd"
+      "0x41512a88000047a9",
+      "0x411e847fffff0eb6",
+      "0x41512a87ffffe566"
     ],
     "geodetic": {
-      "lat_rad": "0x3fe9244bae9b52d1",
-      "lon_rad": "0x3fbc54081a014fc0",
-      "height_m": "0x40cf6ca08952ae0f"
+      "lat_rad": "0x3fe9244bae9b4e65",
+      "lon_rad": "0x3fbc54081a00c0c0",
+      "height_m": "0x40cf6ca0893ea760"
     },
     "per_epoch_clock": [
       {
         "epoch_index": 0,
         "system": "G",
-        "clock_s": "0x3d33df46997cea67"
+        "clock_s": "0x3d3126ba7e32eb74"
       },
       {
         "epoch_index": 1,
         "system": "G",
-        "clock_s": "0x3d2273bf42cebd8e"
+        "clock_s": "0x3d1efc361afcb35a"
       },
       {
         "epoch_index": 2,
         "system": "G",
-        "clock_s": "0x3d18f6ac206a4873"
+        "clock_s": "0x3d0824d4bebfa404"
       }
     ],
     "status": "SelectionSettled",
@@ -145,22 +145,22 @@
     "used_measurements": 21,
     "n_parameters": 6,
     "redundancy": 15,
-    "residual_rms_m": "0x3eef9bc64b77ced7",
+    "residual_rms_m": "0x3eef3b7ceb51d03b",
     "covariance_position_ecef_m2": [
       [
-        "0x4051cf0e9a4b3000",
-        "0x4038e4c7c2822087",
-        "0x404cc14d983d9e7a"
+        "0x4051cf0eb8a12648",
+        "0x4038e4c7f87cd41f",
+        "0x404cc14dd77fb566"
       ],
       [
-        "0x4038e4c7c2822087",
-        "0x4035071c7fed2c56",
-        "0x4037e6d35460cb1b"
+        "0x4038e4c7f87cd41f",
+        "0x4035071c972c089a",
+        "0x4037e6d38883320c"
       ],
       [
-        "0x404cc14d983d9e7a",
-        "0x4037e6d35460cb1b",
-        "0x40500307528fc1df"
+        "0x404cc14dd77fb567",
+        "0x4037e6d38883320c",
+        "0x4050030772763ee4"
       ]
     ]
   }

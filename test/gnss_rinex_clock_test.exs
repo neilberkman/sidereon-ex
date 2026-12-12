@@ -2,18 +2,10 @@ defmodule Sidereon.GNSS.RINEX.ClockTest do
   use ExUnit.Case, async: true
 
   alias Sidereon.GNSS.RINEX.Clock
+  alias Sidereon.Test.CoreGolden
 
-  @clk """
-  3.00           C                                       RINEX VERSION / TYPE
-       18                                                      LEAP SECONDS
-                                                              END OF HEADER
-  AR ONSA              2026 05 13 00 00  0.000000  2    1.000000000000e-06  0.0
-  AS G05  2026 05 13 00 00  0.000000  2   -2.000000000000e-04  4.0e-11
-  AS G05  2026 05 13 00 00 30.000000  2   -2.000000600000e-04  2.0e-11
-  AS G05  2026 05 13 00 01  0.000000  2   -2.000001200000e-04  2.0e-11
-  AS G24  2026 05 13 00 00  0.000000  1    5.000000000000e-05
-  AS G24  2026 05 13 00 00 30.000000  1    5.000010000000e-05
-  """
+  @clk File.read!(Path.join(__DIR__, "fixtures/clk/edge_bias.clk"))
+  @bias CoreGolden.load("defaults.json")["clock"]
 
   setup do
     path =
@@ -41,20 +33,19 @@ defmodule Sidereon.GNSS.RINEX.ClockTest do
     test "returns the exact bias at a record epoch", ctx do
       clock = Clock.load!(ctx.path)
       assert {:ok, bias} = Clock.clock_s(clock, "G05", ~N[2026-05-13 00:00:30.000000])
-      assert_in_delta bias, -2.0000006e-4, 1.0e-18
+      assert bias === CoreGolden.f(@bias["node"])
     end
 
     test "linearly interpolates between two records", ctx do
       clock = Clock.load!(ctx.path)
-      # Halfway between 00:00:00 (-2.0e-4) and 00:00:30 (-2.0000006e-4).
       assert {:ok, bias} = Clock.clock_s(clock, "G24", ~N[2026-05-13 00:00:15.000000])
-      assert_in_delta bias, (5.0e-5 + 5.00001e-5) / 2.0, 1.0e-18
+      assert bias === CoreGolden.f(@bias["middle"])
     end
 
     test "parses records with no bias sigma column", ctx do
       clock = Clock.load!(ctx.path)
       assert {:ok, bias} = Clock.clock_s(clock, "G24", ~N[2026-05-13 00:00:00.000000])
-      assert_in_delta bias, 5.0e-5, 1.0e-18
+      assert bias === CoreGolden.f(@bias["first"])
     end
 
     test "returns :no_clock for an unknown satellite", ctx do
@@ -62,9 +53,13 @@ defmodule Sidereon.GNSS.RINEX.ClockTest do
       assert {:error, :no_clock} = Clock.clock_s(clock, "G99", ~N[2026-05-13 00:00:15.000000])
     end
 
-    test "returns :no_clock outside the record span (no extrapolation)", ctx do
+    test "holds edge biases for up to 900 seconds", ctx do
       clock = Clock.load!(ctx.path)
-      assert {:error, :no_clock} = Clock.clock_s(clock, "G05", ~N[2026-05-12 23:59:00.000000])
+      assert {:ok, before} = Clock.clock_s(clock, "G05", ~N[2026-05-12 23:59:00.000000])
+      assert {:ok, after_edge} = Clock.clock_s(clock, "G05", ~N[2026-05-13 00:16:00.000000])
+      assert before === CoreGolden.f(@bias["before"])
+      assert after_edge === CoreGolden.f(@bias["after"])
+      assert is_nil(@bias["outside"])
       assert {:error, :no_clock} = Clock.clock_s(clock, "G05", ~N[2026-05-13 01:00:00.000000])
     end
 

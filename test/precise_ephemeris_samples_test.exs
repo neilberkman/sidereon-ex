@@ -5,21 +5,9 @@ defmodule Sidereon.GNSS.PreciseEphemerisSamplesTest do
   alias Sidereon.GNSS.PreciseEphemeris.StateBatch
   alias Sidereon.GNSS.PreciseEphemerisAccuracySample
   alias Sidereon.NIF
+  alias Sidereon.Test.CoreGolden
 
-  # Real IGS final product (the same fixture the core parity tests use). On a
-  # real product the km -> meters map is not injective, so a meters-carrying
-  # sample reconstructs to the correctly-rounded km, within <= 1 ULP of the fit
-  # node. The resulting round-trip divergence is bounded well below a micron.
   @sp3_path Path.join(__DIR__, "fixtures/sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3")
-
-  # Documented round-trip tolerance: sub-micron position/range, from the
-  # SI-vs-native reconstruction bound described in the core module docs.
-  @position_tol_m 1.0e-6
-  @range_tol_m 1.0e-6
-  @clock_tol_s 1.0e-15
-  # transmit_time is seconds since J2000 (~6.4e8 for 2020), so its float
-  # resolution near that magnitude dominates any sub-micron range difference.
-  @transmit_tol_s 1.0e-6
 
   # Two static receivers to exercise the geometry from different look angles.
   @receivers [
@@ -221,31 +209,24 @@ defmodule Sidereon.GNSS.PreciseEphemerisSamplesTest do
       {:ok, sp3: sp3, source: source, sat: sat, queries: queries}
     end
 
-    test "sample source matches the SP3-parsed source within round-trip tolerance",
+    test "precise samples and parsed products use their respective clock models",
          %{sp3: sp3, source: source, sat: sat, queries: queries} do
       requests = for q <- queries, rx <- @receivers, do: {sat, rx, q}
+      expected = CoreGolden.load("defaults.json")["precise"]
 
-      assert {:ok, sp3_rows} = Observables.predict_ranges(sp3, requests)
-      assert {:ok, sample_rows} = Observables.predict_ranges(source, requests)
-      assert length(sp3_rows) == length(requests)
-      assert length(sample_rows) == length(requests)
+      for {name, handle} <- [{"product", sp3}, {"samples", source}] do
+        assert {:ok, rows} = Observables.predict_ranges(handle, requests)
+        ranges = expected[name]["ranges"]
+        assert length(rows) == length(requests)
+        assert length(rows) == length(ranges)
 
-      Enum.zip(sp3_rows, sample_rows)
-      |> Enum.each(fn {a, b} ->
-        assert_in_delta a.geometric_range_m, b.geometric_range_m, @range_tol_m
-        assert_in_delta a.transmit_time_j2000_s, b.transmit_time_j2000_s, @transmit_tol_s
-
-        {ax, ay, az} = a.sat_pos_ecef_m
-        {bx, by, bz} = b.sat_pos_ecef_m
-        assert_in_delta ax, bx, @position_tol_m
-        assert_in_delta ay, by, @position_tol_m
-        assert_in_delta az, bz, @position_tol_m
-
-        case {a.sat_clock_s, b.sat_clock_s} do
-          {nil, nil} -> :ok
-          {ca, cb} -> assert_in_delta ca, cb, @clock_tol_s
+        for {row, [range, transmit, position, clock]} <- Enum.zip(rows, ranges) do
+          assert row.geometric_range_m === CoreGolden.f(range)
+          assert row.transmit_time_j2000_s === CoreGolden.f(transmit)
+          assert row.sat_pos_ecef_m === CoreGolden.tuple3(position)
+          assert row.sat_clock_s === CoreGolden.f(clock)
         end
-      end)
+      end
     end
 
     test "batch result equals per-request results", %{source: source, sat: sat, queries: queries} do
@@ -275,10 +256,9 @@ defmodule Sidereon.GNSS.PreciseEphemerisSamplesTest do
       assert {:ok, %{position_ecef_m: {^x_m, ^y_m, ^z_m}, clock_s: ^clock_s}} =
                StateBatch.element(shared, 0)
 
-      assert_in_delta x_m, -14_987_773.483280258, @position_tol_m
-      assert_in_delta y_m, -12_820_440.18136208, @position_tol_m
-      assert_in_delta z_m, -22_069_554.122031067, @position_tol_m
-      assert_in_delta clock_s, -8.84054147158553e-4, @clock_tol_s
+      [position, clock] = CoreGolden.load("defaults.json")["precise"]["samples"]["interior"]
+      assert {x_m, y_m, z_m} === CoreGolden.tuple3(position)
+      assert clock_s === CoreGolden.f(clock)
     end
 
     test "unknown satellite aborts the batch with an error", %{source: source, queries: queries} do

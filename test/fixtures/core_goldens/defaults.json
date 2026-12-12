@@ -1,0 +1,678 @@
+{
+  "source": "sidereon-core 20529ba8876c72672ce2072beb7d92b654489a12 propagation, estimation, clocks and observables",
+  "kepler": {
+    "anomaly": "0x3ff16ae57a10e2d4",
+    "iterations": 3,
+    "true": "0x3ff2df1b295eec80",
+    "mean": "0x3ff0000000000000"
+  },
+  "orientation_rad": "0x3ff921fb54442d18",
+  "vertical_m": "0x400189675df3105c",
+  "w_test": [
+    "0x40108751cbd0bec6",
+    "0x4031131c0d9309e5"
+  ],
+  "parallactic_deg": "0x4041a1d785686a60",
+  "geodesy": {
+    "direct": [
+      "0xc0481506d32bf4ec",
+      "0x40170ca4166fa898",
+      "0x4065eab2a75aa741"
+    ],
+    "inverse": [
+      "0x4161ed1cc1641878",
+      "0x406604072b591ce6",
+      "0x4065eab2a75aa741"
+    ],
+    "equator_m": [
+      "0x4031000000000002",
+      "0xc04dffffffffffff"
+    ],
+    "coarse_m": [
+      "0x4031000000000002",
+      "0x404247ed28f733ea",
+      "0x4034001a36e2eb21"
+    ],
+    "egm96_m": [
+      "0x403128f5c28f5c29",
+      "0x4046d7575f79ce7d",
+      "0x4035dc0ebedfa44e"
+    ],
+    "egm2008_m": "0xc04014ef7b122a20",
+    "boundary_m": [
+      "0x407bd077aa1cc3b5",
+      "0xc0915711f786776e"
+    ],
+    "probability": [
+      "0x3fe5759024ba3ea0",
+      "0x3fe5748217a28af2"
+    ]
+  },
+  "protection": {
+    "unit": [
+      "0x4012bd3c2d193ea7",
+      "0x4009d6213b645437"
+    ],
+    "unweighted": [
+      "0x404cf1a74bb8928a",
+      "0x405257bbfa737e22"
+    ],
+    "weighted": [
+      "0x4073a217b717f7a6",
+      "0x407d24355786b1f3"
+    ],
+    "accuracy": [
+      "0x405e0bc04fc1c1a5",
+      "0x40646b0ea7667ac0"
+    ]
+  },
+  "ssr": {
+    "position": [
+      "0xc15823155caeae07",
+      "0x416e23e21d566347",
+      "0xc17330928dc7953c"
+    ],
+    "clock": "0x3f325b12958f6a23"
+  },
+  "tle_fit": {
+    "elements": [
+      "0x402ef9ca11e6435f",
+      "0x4049d0ff97247a6a",
+      "0x3f44cf9b547fe4f5",
+      "0x4072b8b0f27bb087"
+    ],
+    "rms_position_km": "0x3ed80a3b5be91223"
+  },
+  "hgibbs_rad": [
+    "0x3fb41b2e55d0b06f",
+    "0x3fb41b2efed667ca",
+    "0xbe690797585f4523"
+  ],
+  "underdetermined": {
+    "x": [
+      "0x3fb2492492f409fc",
+      "0x3fc2492492f409fd",
+      "0x3fcb6db6dc6e0efd"
+    ],
+    "cost": "0x3c45d61d8d9b4100",
+    "status": 3,
+    "fun": [
+      "0x3e22b117c0000000"
+    ],
+    "grad": [
+      "0x3e22b117c0000000",
+      "0x3e32b117c0000000",
+      "0x3e3c09a3a0000000"
+    ],
+    "success": true
+  },
+  "passes": [
+    {
+      "rise": 1734604991843315,
+      "set": 1734605533416157,
+      "peak": 1734605261880434,
+      "maximum": "0x4029183282f7b779",
+      "at_peak": "0x4029183282f7af5d",
+      "at_rise": "0x3f4e9c2e04674b69"
+    }
+  ],
+  "day": [
+    {
+      "rise": 1734604991964256,
+      "set": 1734605533417445,
+      "peak": 1734605261835856,
+      "maximum": "0x402918325e330977",
+      "at_peak": "0x402918325e330553",
+      "at_rise": "0x3f7db1ec245f53ab"
+    },
+    {
+      "rise": 1734610710727765,
+      "set": 1734611352121108,
+      "peak": 1734611030261578,
+      "maximum": "0x40478993a60df933",
+      "at_peak": "0x40478993a60d3f0d",
+      "at_rise": "0x3f57b408ea52b978"
+    },
+    {
+      "rise": 1734616504413822,
+      "set": 1734617156955283,
+      "peak": 1734616829995399,
+      "maximum": "0x4055a8927eccba3c",
+      "at_peak": "0x4055a8927ecca1c2",
+      "at_rise": "0x3f3ea70464607eb9"
+    },
+    {
+      "rise": 1734622309886859,
+      "set": 1734622960441930,
+      "peak": 1734622634947256,
+      "maximum": "0x4050eacc623522de",
+      "at_peak": "0x4050eacc6234f536",
+      "at_rise": "0x3f4bd7c29889d484"
+    },
+    {
+      "rise": 1734628117000965,
+      "set": 1734628716586327,
+      "peak": 1734628416939833,
+      "maximum": "0x4034f6e794699513",
+      "at_peak": "0x4034f6e794698f4e",
+      "at_rise": "0x3f527242c823cce0"
+    },
+    {
+      "rise": 1734634009358665,
+      "set": 1734634306811527,
+      "peak": 1734634158023077,
+      "maximum": "0x4002b709689bb9c9",
+      "at_peak": "0x4002b709689bf04d",
+      "at_rise": "0x3f3ae8374b47482f"
+    }
+  ],
+  "improved": [
+    {
+      "rise": 1530589407144030,
+      "set": 1530589960750764,
+      "peak": 1530589683135251,
+      "maximum": "0x402c72e53bbf3364",
+      "at_peak": "0x402c72e53bbf333f",
+      "at_rise": "0x3f8e4d5cb0c28a5b"
+    },
+    {
+      "rise": 1530595121215712,
+      "set": 1530595760277826,
+      "peak": 1530595439934241,
+      "maximum": "0x4049dccde7353899",
+      "at_peak": "0x4049dccde735147f",
+      "at_rise": "0x3f65e7dcb3503380"
+    },
+    {
+      "rise": 1530600902816861,
+      "set": 1530601549679013,
+      "peak": 1530601226086804,
+      "maximum": "0x4055658f0a484362",
+      "at_peak": "0x4055658f0a4803b0",
+      "at_rise": "0x3f848ad0acac59c9"
+    },
+    {
+      "rise": 1530606692884269,
+      "set": 1530607335554329,
+      "peak": 1530607014926618,
+      "maximum": "0x404f2afdd92f4dc6",
+      "at_peak": "0x404f2afdd92d2df8",
+      "at_rise": "0x3f74ebabb8c6354e"
+    },
+    {
+      "rise": 1530612487032000,
+      "set": 1530613068219071,
+      "peak": 1530612778340458,
+      "maximum": "0x40325e73f1fcd7bb",
+      "at_peak": "0x40325e73f1fcd812",
+      "at_rise": "0x3f7a8ff9979093bf"
+    },
+    {
+      "rise": 1530618396336178,
+      "set": 1530618603642597,
+      "peak": 1530618499998058,
+      "maximum": "0x3ff15e57abc50b9e",
+      "at_peak": "0x3ff15e57abc536c7",
+      "at_rise": "0x3f48a23b4c230cc3"
+    }
+  ],
+  "deep_space": {
+    "afspc": [
+      {
+        "rise": 1150865453447552,
+        "set": 1150874477332382,
+        "peak": 1150865934317042,
+        "maximum": "0x4054a86849390173",
+        "at_peak": "0x4054a8684938ff64",
+        "at_rise": "0x3f2e66cf9ffe6671"
+      },
+      {
+        "rise": 1150885955794886,
+        "set": 1150902086206167,
+        "peak": 1150896516775945,
+        "maximum": "0x40544a61e2d8f0ee",
+        "at_peak": "0x40544a61e2d8f101",
+        "at_rise": "0x3f618024784b74cd"
+      },
+      {
+        "rise": 1150918160347022,
+        "set": 1150922425432317,
+        "peak": 1150922049670525,
+        "maximum": "0x405106f1f988c6fe",
+        "at_peak": "0x405106f1f988c658",
+        "at_rise": "0x3f178976d5698f9b"
+      }
+    ],
+    "improved": [
+      {
+        "rise": 1150865453447552,
+        "set": 1150874476187146,
+        "peak": 1150865934317042,
+        "maximum": "0x4054a85fffe0c5a2",
+        "at_peak": "0x4054a85fffe0c790",
+        "at_rise": "0x3f647ee6a81c411f"
+      },
+      {
+        "rise": 1150885955763021,
+        "set": 1150902086198321,
+        "peak": 1150896515933141,
+        "maximum": "0x40544a602ab1d15e",
+        "at_peak": "0x40544a602ab1d176",
+        "at_rise": "0x3f6a8def056e1dcb"
+      },
+      {
+        "rise": 1150918159676135,
+        "set": 1150922425432317,
+        "peak": 1150922049670525,
+        "maximum": "0x4051070ab6e162b3",
+        "at_peak": "0x4051070ab6e16328",
+        "at_rise": "0x3f3179ecd67b7e74"
+      }
+    ]
+  },
+  "clock": {
+    "first": "0x3f0a36e2eb1c432d",
+    "middle": "0x3f0a36e4a2ea40cb",
+    "node": "0xbf2a36e36f0d4275",
+    "before": "0xbf2a36e2eb1c432d",
+    "after": "0xbf2a36e3f2fe41be",
+    "outside": null
+  },
+  "ionosphere": {
+    "klobuchar_m": "0x4001f0aca5af4b36",
+    "ionex_m": "0x400788254ae08284"
+  },
+  "precise": {
+    "extent": [
+      "0x40ae780000000000",
+      "0x40ae780000000000"
+    ],
+    "product": {
+      "first": [
+        [
+          "0xc174cd57253fabeb",
+          "0xc168d66f20d29fff",
+          "0xc16cf7d119288a1a"
+        ],
+        "0xbf4cf7beb973df8d"
+      ],
+      "interior": [
+        [
+          "0xc16c963faf77082a",
+          "0xc16873fb05cdb7d7",
+          "0xc1750c1321f3d6db"
+        ],
+        "0xbf4cf7fbd3a7a121"
+      ],
+      "ranges": [
+        [
+          "0x4180f114841f07d8",
+          "0x41c3425d88f0d48f",
+          [
+            "0xc16c966e2baf2f58",
+            "0xc16873e73d9331a2",
+            "0xc1750c09177117d2"
+          ],
+          "0xbf4cf7fbd32461d9"
+        ],
+        [
+          "0x417e33be54724dcf",
+          "0x41c3425d88f27a7b",
+          [
+            "0xc16c96691ec5f325",
+            "0xc16873e963ca2a3b",
+            "0xc1750c0a2eb8dfa9"
+          ],
+          "0xbf4cf7fbd332a449"
+        ],
+        [
+          "0x4180e7aa3b47c41f",
+          "0x41c3425f4af0dcfd",
+          [
+            "0xc168ba863c0b3e34",
+            "0xc1690536546ac03c",
+            "0xc17613c63637809d"
+          ],
+          "0xbf4cf80b149af882"
+        ],
+        [
+          "0x417e385894d428c5",
+          "0x41c3425f4af2786c",
+          [
+            "0xc168ba81252aa0af",
+            "0xc16905387922c6ca",
+            "0xc17613c707a6183e"
+          ],
+          "0xbf4cf80b14a8f652"
+        ],
+        [
+          "0x4180d8bc7c9be939",
+          "0x41c342610cf0ea5b",
+          [
+            "0xc164c35b899cfed8",
+            "0xc169e5fa7280fcdd",
+            "0xc176d536e5612170"
+          ],
+          "0xbf4cf81a64173832"
+        ],
+        [
+          "0x417e2d8ada392c47",
+          "0x41c342610cf27d42",
+          [
+            "0xc164c356707fe14e",
+            "0xc169e5fc9808c1a7",
+            "0xc176d5377251a1cb"
+          ],
+          "0xbf4cf81a6424ef30"
+        ],
+        [
+          "0x4180c49b3dd0f428",
+          "0x41c34262cef0fc62",
+          [
+            "0xc160c3aed22be256",
+            "0xc16b16b95def1802",
+            "0xc1774df3efbcfded"
+          ],
+          "0xbf4cf829af2e4743"
+        ],
+        [
+          "0x417e134248806dfa",
+          "0x41c34262cef28906",
+          [
+            "0xc160c3a9bc7ec99f",
+            "0xc16b16bb85852604",
+            "0xc1774df4399c73a8"
+          ],
+          "0xbf4cf829af3bbc8b"
+        ],
+        [
+          "0x4180aba0ec1e7f73",
+          "0x41c3426490f112bf",
+          [
+            "0xc1599c5efa886369",
+            "0xc16c94dc2091554e",
+            "0xc1777c7d94dbb55e"
+          ],
+          "0xbf4cf838f50bfb3f"
+        ],
+        [
+          "0x417de9ae48d5cf87",
+          "0x41c3426490f29ba4",
+          [
+            "0xc1599c54ddc94b28",
+            "0xc16c94de4a692656",
+            "0xc1777c7d9cdcb42d"
+          ],
+          "0xbf4cf838f51951e7"
+        ],
+        [
+          "0x41808e2ffa0d5b39",
+          "0x41c3426652f12d1c",
+          [
+            "0xc151e9da1e8dffc6",
+            "0xc16e5ac0144bc69e",
+            "0xc177604043ee4105"
+          ],
+          "0xbf4cf8483c035e5c"
+        ],
+        [
+          "0x417db13f54da7e0e",
+          "0x41c3426652f2b4e8",
+          [
+            "0xc151e9d01576df6f",
+            "0xc16e5ac23f765216",
+            "0xc17760400ad35cf6"
+          ],
+          "0xbf4cf8483c10ab7b"
+        ],
+        [
+          "0x41806cb0674635bd",
+          "0x41c3426814f14b1a",
+          [
+            "0xc145233733280ae1",
+            "0xc1702ff056e98093",
+            "0xc176f99669438940"
+          ],
+          "0xbf4cf85780c8129f"
+        ],
+        [
+          "0x417d6aa56fd5d92d",
+          "0x41c3426814f2d483",
+          [
+            "0xc14523234ebab150",
+            "0xc1702ff16c0dfe11",
+            "0xc176f995ef48a57d"
+          ],
+          "0xbf4cf85780d569ec"
+        ],
+        [
+          "0x4180478d4cf1c0aa",
+          "0x41c34269d6f16c5b",
+          [
+            "0xc12d90ed5042cfa8",
+            "0xc1714c8c5c2bbe93",
+            "0xc17649c7491e20ee"
+          ],
+          "0xbf4cf866c4ffe5f7"
+        ],
+        [
+          "0x417d16ce4689c286",
+          "0x41c34269d6f2fa0d",
+          [
+            "0xc12d909e8882b304",
+            "0xc1714c8d6f060caa",
+            "0xc17649c68dfff57c"
+          ],
+          "0xbf4cf866c50d655e"
+        ]
+      ]
+    },
+    "samples": {
+      "first": [
+        [
+          "0xc174cd57253fabeb",
+          "0xc168d66f20d29fff",
+          "0xc16cf7d119288a1a"
+        ],
+        "0xbf4cf7beafc4592d"
+      ],
+      "interior": [
+        [
+          "0xc16c963faf77082a",
+          "0xc16873fb05cdb7d7",
+          "0xc1750c1321f3d6db"
+        ],
+        "0xbf4cf7fbd33134cf"
+      ],
+      "ranges": [
+        [
+          "0x4180f114841f07d8",
+          "0x41c3425d88f0d48f",
+          [
+            "0xc16c966e2baf2f58",
+            "0xc16873e73d9331a2",
+            "0xc1750c09177117d2"
+          ],
+          "0xbf4cf7fbd2ae1400"
+        ],
+        [
+          "0x417e33be54724dcf",
+          "0x41c3425d88f27a7b",
+          [
+            "0xc16c96691ec5f325",
+            "0xc16873e963ca2a3b",
+            "0xc1750c0a2eb8dfa9"
+          ],
+          "0xbf4cf7fbd2bc5322"
+        ],
+        [
+          "0x4180e7aa3b47c41f",
+          "0x41c3425f4af0dcfd",
+          [
+            "0xc168ba863c0b3e34",
+            "0xc1690536546ac03c",
+            "0xc17613c63637809d"
+          ],
+          "0xbf4cf80b11c1719e"
+        ],
+        [
+          "0x417e385894d428c5",
+          "0x41c3425f4af2786c",
+          [
+            "0xc168ba81252aa0af",
+            "0xc16905387922c6ca",
+            "0xc17613c707a6183e"
+          ],
+          "0xbf4cf80b11cf7134"
+        ],
+        [
+          "0x4180d8bc7c9be939",
+          "0x41c342610cf0ea5b",
+          [
+            "0xc164c35b899cfed8",
+            "0xc169e5fa7280fcdd",
+            "0xc176d536e5612170"
+          ],
+          "0xbf4cf81a656fdb31"
+        ],
+        [
+          "0x417e2d8ada392c47",
+          "0x41c342610cf27d42",
+          [
+            "0xc164c356707fe14e",
+            "0xc169e5fc9808c1a7",
+            "0xc176d5377251a1cb"
+          ],
+          "0xbf4cf81a657d92f3"
+        ],
+        [
+          "0x4180c49b3dd0f428",
+          "0x41c34262cef0fc62",
+          [
+            "0xc160c3aed22be256",
+            "0xc16b16b95def1802",
+            "0xc1774df3efbcfded"
+          ],
+          "0xbf4cf829aff18b73"
+        ],
+        [
+          "0x417e134248806dfa",
+          "0x41c34262cef28906",
+          [
+            "0xc160c3a9bc7ec99f",
+            "0xc16b16bb85852604",
+            "0xc1774df4399c73a8"
+          ],
+          "0xbf4cf829affeffa1"
+        ],
+        [
+          "0x4180aba0ec1e7f73",
+          "0x41c3426490f112bf",
+          [
+            "0xc1599c5efa886369",
+            "0xc16c94dc2091554e",
+            "0xc1777c7d94dbb55e"
+          ],
+          "0xbf4cf838f4912859"
+        ],
+        [
+          "0x417de9ae48d5cf87",
+          "0x41c3426490f29ba4",
+          [
+            "0xc1599c54ddc94b28",
+            "0xc16c94de4a692656",
+            "0xc1777c7d9cdcb42d"
+          ],
+          "0xbf4cf838f49e7f60"
+        ],
+        [
+          "0x41808e2ffa0d5b39",
+          "0x41c3426652f12d1c",
+          [
+            "0xc151e9da1e8dffc6",
+            "0xc16e5ac0144bc69e",
+            "0xc177604043ee4105"
+          ],
+          "0xbf4cf8483c5845f1"
+        ],
+        [
+          "0x417db13f54da7e0e",
+          "0x41c3426652f2b4e8",
+          [
+            "0xc151e9d01576df6f",
+            "0xc16e5ac23f765216",
+            "0xc17760400ad35cf6"
+          ],
+          "0xbf4cf8483c65932c"
+        ],
+        [
+          "0x41806cb0674635bd",
+          "0x41c3426814f14b1a",
+          [
+            "0xc145233733280ae1",
+            "0xc1702ff056e98093",
+            "0xc176f99669438940"
+          ],
+          "0xbf4cf85781957443"
+        ],
+        [
+          "0x417d6aa56fd5d92d",
+          "0x41c3426814f2d483",
+          [
+            "0xc14523234ebab150",
+            "0xc1702ff16c0dfe11",
+            "0xc176f995ef48a57d"
+          ],
+          "0xbf4cf85781a2cbba"
+        ],
+        [
+          "0x4180478d4cf1c0aa",
+          "0x41c34269d6f16c5b",
+          [
+            "0xc12d90ed5042cfa8",
+            "0xc1714c8c5c2bbe93",
+            "0xc17649c7491e20ee"
+          ],
+          "0xbf4cf866c1df1549"
+        ],
+        [
+          "0x417d16ce4689c286",
+          "0x41c34269d6f2fa0d",
+          [
+            "0xc12d909e8882b304",
+            "0xc1714c8d6f060caa",
+            "0xc17649c68dfff57c"
+          ],
+          "0xbf4cf866c1ec9236"
+        ]
+      ]
+    },
+    "positions": [
+      [
+        "0x4170365e92e147ae",
+        "0x4151f63419cac083",
+        "0x41739931267ae148"
+      ],
+      [
+        "0x4171e9f5866a7efa",
+        "0xc14d2328249ba5e3",
+        "0x41718248631eb852"
+      ],
+      [
+        "0x4177eefd7ac8b439",
+        "0x414a82a954189377",
+        "0x415fb00e76560419"
+      ]
+    ],
+    "clocks": [
+      "0x3ef04d2d884f63eb",
+      "0xbf26db8a9accf6fb",
+      "0x3f2e4f0b3da0dbfd"
+    ],
+    "tropo": [
+      "0x400368ad6a05de44",
+      "0x40040e2c3d75a2c2",
+      "0x4007400c840d6d11"
+    ]
+  }
+}

@@ -12,6 +12,7 @@ defmodule Sidereon.Build016BindingsTest do
   alias Sidereon.Propagator
   alias Sidereon.Reliability
   alias Sidereon.SGP4
+  alias Sidereon.Test.CoreGolden
 
   @geodtest_row Path.join(__DIR__, "fixtures/geodesic/geodtest_one.dat")
   @egm2008_crop Path.join(__DIR__, "fixtures/geoid/egm2008_25_norcal_crop.bin")
@@ -22,14 +23,17 @@ defmodule Sidereon.Build016BindingsTest do
   @decay_l2 "2 28872  96.4736 157.9986 0303955 244.0492 110.6523 16.46015938 10708"
 
   test "geodesic inverse and direct match one GeodTest row" do
+    expected = CoreGolden.load("defaults.json")["geodesy"]
     [lat1, lon1, azi1, lat2, lon2, azi2, s12 | _] = geodtest_values()
 
     assert {:ok, inverse} = Sidereon.geodesic_inverse(lat1, lon1, lat2, lon2)
+    assert [inverse.s12_m, inverse.azi1_deg, inverse.azi2_deg] === CoreGolden.f(expected["inverse"])
     assert_in_delta inverse.s12_m, s12, 5.0e-7
     assert_in_delta inverse.azi1_deg, azi1, 5.0e-13
     assert_in_delta inverse.azi2_deg, azi2, 5.0e-13
 
     assert {:ok, direct} = Geodesic.direct(lat1, lon1, azi1, s12)
+    assert [direct.lat2_deg, direct.lon2_deg, direct.azi2_deg] === CoreGolden.f(expected["direct"])
     assert_in_delta direct.lat2_deg, lat2, 5.0e-13
     assert_in_delta direct.lon2_deg, lon2, 5.0e-13
     assert_in_delta direct.azi2_deg, azi2, 5.0e-13
@@ -58,7 +62,8 @@ defmodule Sidereon.Build016BindingsTest do
     bytes = File.read!(@egm2008_crop)
     assert {:ok, grid} = Geoid.load_egm2008_raster_window(bytes, :two_point_five_minute, 37.0, -123.0, 25, 25)
 
-    assert_in_delta Geoid.grid_undulation_deg(grid, 37.7749, -122.4194), -32.163558372373, 0.005
+    expected = CoreGolden.load("defaults.json")["geodesy"]["egm2008_m"]
+    assert Geoid.grid_undulation_deg(grid, 37.7749, -122.4194) === CoreGolden.f(expected)
     assert float_bits(Geoid.grid_undulation_deg(grid, 37.0, -123.0)) == 0xC0423FEB60000000
   end
 
@@ -71,7 +76,8 @@ defmodule Sidereon.Build016BindingsTest do
 
     window = Geoid.Egm2008RasterWindow.new(:two_point_five_minute, 37.0, -123.0, 25, 25)
     assert {:ok, grid} = Geoid.from_egm2008_raster_window(bytes, window)
-    assert_in_delta Geoid.grid_undulation_deg(grid, 37.7749, -122.4194), -32.163558372373, 0.005
+    expected = CoreGolden.load("defaults.json")["geodesy"]["egm2008_m"]
+    assert Geoid.grid_undulation_deg(grid, 37.7749, -122.4194) === CoreGolden.f(expected)
 
     global = Geoid.Egm2008RasterWindow.global_window(:two_point_five_minute)
     assert {global.lat_min_deg, global.lon_min_deg, global.n_lat, global.n_lon} == {-90.0, 0.0, 4_321, 8_640}
@@ -120,6 +126,7 @@ defmodule Sidereon.Build016BindingsTest do
 
   test "W-test returns core delta0 and lambda0 components" do
     assert {:ok, %{delta0: delta0, lambda0: lambda0}} = Reliability.wtest_noncentrality(0.001, 0.80)
+    assert [delta0, lambda0] === CoreGolden.f(CoreGolden.load("defaults.json")["w_test"])
 
     # Core araim_oracles.json: independently generated normal-tail reference.
     assert_in_delta delta0, 4.132147965064808, 4.0e-15

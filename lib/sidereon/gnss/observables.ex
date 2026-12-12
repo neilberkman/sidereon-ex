@@ -19,8 +19,8 @@ defmodule Sidereon.GNSS.Observables do
     `t_tx = t_rx - |r_sat(t_tx) - r_rx| / c`. This is solved by fixed-point
     iteration starting from `t_tx = t_rx`; a couple of iterations converge to
     sub-millimetre level for a coarse receiver position. The satellite state is
-    evaluated at the fractional epoch `t_tx` (the SP3 spline is sampled at
-    sub-second precision).
+    evaluated at the fractional epoch `t_tx`. Broadcast sources use the
+    record selected at reception throughout the iteration.
 
   * **Sagnac / Earth-rotation correction.** During the travel time `tau` the
     Earth-fixed (ECEF) frame rotates by `omega_e * tau`. The satellite position
@@ -32,11 +32,9 @@ defmodule Sidereon.GNSS.Observables do
   * **Geometric range** is `|r_sat_rot - r_rx|` in metres, and the
     line-of-sight unit vector points from the receiver to the satellite.
 
-  * **Range rate.** The satellite velocity at `t_tx` is the source's own where it
-    defines one: for a broadcast source, the difference of the selected
-    record's positions at `t_tx` and 1 ms later over 1 ms, as RTKLIB `ephpos`
-    forms it. For an SP3 source it is the central finite difference of
-    `Sidereon.GNSS.SP3.position/3` (+/- 0.5 s). For a static
+  * **Range rate.** Satellite velocity uses the difference between positions
+    at `t_tx` and 1 ms later divided by 1 ms, following RTKLIB `ephpos`
+    for broadcast sources and `peph2pos` for SP3. For a static
     receiver (`v_rx = 0`) the range rate is the LOS projection
     `los . (v_sat - v_rx)`, which equals `d(range)/dt`.
 

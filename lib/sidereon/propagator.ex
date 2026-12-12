@@ -2,8 +2,7 @@ defmodule Sidereon.Propagator do
   @moduledoc """
   High-precision numerical orbit propagation.
 
-  Supports high-order adaptive numerical integration (DP54)
-  of orbital states using various force models via Rust NIF.
+  Adaptive propagation defaults to Dormand–Prince 8(5,3) (DP853).
   """
 
   alias __MODULE__.DenseOutput
@@ -28,8 +27,7 @@ defmodule Sidereon.Propagator do
         }
 
   @doc """
-  Adaptive step propagation using Dormand-Prince 5(4) via Rust NIF.
-  Returns the state at exactly `t_end`.
+  Propagate by `dt` seconds using adaptive Dormand–Prince 8(5,3).
 
   ## Options
     * `:tolerance` - Integration tolerance (default: 1.0e-12)
@@ -84,6 +82,7 @@ defmodule Sidereon.Propagator do
   absolute TDB seconds in the same scale as `:epoch_tdb_seconds`. The
   `:forces` option selects the built-in forces, including `:twobody_j2` for
   two-body gravity with J2.
+  Select `:dp54` or `:rk4` with `:integrator`. The default is DP853.
   """
   @spec propagate_covariance(state(), [[number()]], [number()], keyword()) ::
           {:ok, [covariance_node()]} | {:error, term()}
@@ -128,7 +127,7 @@ defmodule Sidereon.Propagator do
       output_frame: frame(Keyword.get(opts, :output_frame, :inertial)),
       process_noise: process_noise(Keyword.get(opts, :process_noise, :none)),
       forces: forces || force_tokens(opts),
-      integrator: Keyword.get(opts, :integrator, :dp54) |> to_string(),
+      integrator: Keyword.get(opts, :integrator, :automatic) |> to_string(),
       abs_tol: Keyword.get(opts, :abs_tol, tolerance) / 1.0,
       rel_tol: Keyword.get(opts, :rel_tol, tolerance) / 1.0,
       min_step: Keyword.get(opts, :min_step, 1.0e-6) / 1.0,
@@ -208,7 +207,11 @@ defmodule Sidereon.Propagator do
 
   defmodule IntegrationMethod do
     @moduledoc "Numerical integration method selector for `Sidereon.Propagator.IntegratorOptions`."
-    @type t :: :runge_kutta_4 | :dormand_prince_54 | :dormand_prince_853
+    @typedoc """
+    With `:automatic`, adaptive propagation uses Dormand–Prince 8(5,3),
+    fixed-step propagation uses RK4 and fits use the estimator's default.
+    """
+    @type t :: :automatic | :runge_kutta_4 | :dormand_prince_54 | :dormand_prince_853
   end
 
   defmodule IntegratorOptions do
@@ -217,7 +220,16 @@ defmodule Sidereon.Propagator do
     alias Sidereon.Propagator.IntegrationMethod
 
     @enforce_keys [:abs_tol, :rel_tol, :min_step, :max_step, :initial_step, :max_steps]
-    defstruct [:abs_tol, :rel_tol, :min_step, :max_step, :initial_step, :max_steps, dense_output: false, method: nil]
+    defstruct [
+      :abs_tol,
+      :rel_tol,
+      :min_step,
+      :max_step,
+      :initial_step,
+      :max_steps,
+      dense_output: false,
+      method: :automatic
+    ]
 
     @type t :: %__MODULE__{
             abs_tol: float(),
@@ -275,8 +287,11 @@ defmodule Sidereon.Propagator do
   The :forces list selects the built-in configuration. The :additional_forces
   list accepts the same force objects as an orbit parameter fit. The additional
   forces are evaluated in list order after the built-in configuration and drag.
-  Select :dp54 or :rk4 with :integrator and
-  pass an IntegratorOptions struct under :integration. Set :drag and
+  Without an explicit selection, propagation uses DP853. Set
+  `integrator: :dp54` for DP54 or `integrator: :rk4` for RK4.
+  A specific method set on the `IntegratorOptions` under `:integration`
+  takes precedence.
+  Set :drag and
   :space_weather_table for atmospheric drag or :de_ephemeris for Sun and Moon positions.
   Any tide model in :forces or :additional_forces requires an explicit :context
   with a body-fixed frame provider.
@@ -368,10 +383,9 @@ defmodule Sidereon.Propagator do
   Propagate a GCRF state to an absolute TDB epoch and return the full integration result.
 
   Use the same options as propagate_state/3, including a :context with a
-  body-fixed frame provider for tide forces. Enable dense_output in the
-  IntegratorOptions passed under :integration to retain the DP5(4)
-  interpolant and all accepted step endpoints.
-  RK4 returns nil for dense output.
+  body-fixed frame provider for tide forces. To retain a continuous interpolant,
+  select DP54 and set `dense_output: true` in the `IntegratorOptions`
+  passed under `:integration`. DP853 and RK4 return `nil` for dense output.
   """
   @spec propagate_to_with_context(Analytic.state(), number(), keyword()) ::
           {:ok, PropagationResult.t()} | {:error, Forces.PropagationError.t()}
@@ -442,7 +456,7 @@ defmodule Sidereon.Propagator do
              epochs,
              %{equations | force: force, parameters: Forces.floats(equations.parameters)},
              Keyword.get(opts, :integrator, :dp54),
-             Keyword.get_lazy(opts, :integration, &IntegratorOptions.default/0),
+             integration_options(opts),
              Forces.native_context(opts)
            )
            |> Forces.decode() do
@@ -541,10 +555,19 @@ defmodule Sidereon.Propagator do
     %{
       forces: forces,
       integrator: Keyword.get(opts, :integrator, :dp54),
-      integration: Keyword.get_lazy(opts, :integration, &IntegratorOptions.default/0),
+      integration: integration_options(opts),
       drag: if(drag, do: drag_map(drag)),
       space_weather: if(table, do: table.handle),
       space_weather_policy: space_weather_policy(opts)
     }
+  end
+
+  defp integration_options(opts) do
+    integration = Keyword.get_lazy(opts, :integration, &IntegratorOptions.default/0)
+
+    case {Keyword.fetch(opts, :integrator), integration} do
+      {{:ok, :dp54}, %{method: :automatic}} -> %{integration | method: :dormand_prince_54}
+      _ -> integration
+    end
   end
 end

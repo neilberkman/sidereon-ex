@@ -1,0 +1,55 @@
+{
+  "source": "sidereon-core 20529ba8876c72672ce2072beb7d92b654489a12 Vallado examples and NeQuick-G high-activity ray",
+  "elements": [
+    "0x40c59de63017a3c3",
+    "0x40e1a3eacdc7c8ca",
+    "0x3feaa6bc2b9bb938",
+    "0x3ff889a5fc880078",
+    "0x400fd212d7d35cf4",
+    "0x3fedd0d64c489043",
+    "0x3ff9c8eb466e9e9e"
+  ],
+  "cartesian": [
+    [
+      "0x40b97cd5810624e0",
+      "0x40bacee000000001",
+      "0x40b9304bc6a7ef9f"
+    ],
+    [
+      "0x40139af5771001d5",
+      "0x40162290eed02cd2",
+      "0xbfff9f17bd8be72b"
+    ]
+  ],
+  "gibbs_rad": [
+    "0x400361d159966df9",
+    "0x40065fb147fce7ad",
+    "0x0000000000000000"
+  ],
+  "gauss": [
+    [
+      "0x40b8a960cd2436f0",
+      "0x40b47f81713196aa",
+      "0x40b943b508ba6a7d"
+    ],
+    [
+      "0xc010bdf0a3c9124c",
+      "0x4013276aafecb085",
+      "0x3ffb8c24abc4c462"
+    ]
+  ],
+  "battin": [
+    [
+      "0xbfebd3e3a1e5860b",
+      "0x40195732c3364c21",
+      "0x0000000000000000"
+    ],
+    [
+      "0xc00b3f7a4959df9a",
+      "0x4015a5e0292d8052",
+      "0x0000000000000000"
+    ]
+  ],
+  "nequick_tecu": "0x403466f960c56364",
+  "nequick_e1_m": "0x400a8089682ecb6e"
+}

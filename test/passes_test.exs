@@ -2,6 +2,7 @@ defmodule Sidereon.PassesTest do
   use ExUnit.Case, async: true
 
   alias Sidereon.Format.TLE
+  alias Sidereon.Test.CoreGolden
 
   # ISS TLE (epoch 2024-12-19)
   @iss_line1 "1 25544U 98067A   24354.52609954  .00020888  00000+0  37042-3 0  9992"
@@ -13,6 +14,13 @@ defmodule Sidereon.PassesTest do
   setup do
     {:ok, tle} = TLE.parse(@iss_line1, @iss_line2)
     %{tle: tle}
+  end
+
+  defp assert_pass(pass, expected) do
+    assert DateTime.to_unix(pass.rise, :microsecond) == expected["rise"]
+    assert DateTime.to_unix(pass.set, :microsecond) == expected["set"]
+    assert DateTime.to_unix(pass.max_elevation_time, :microsecond) == expected["peak"]
+    assert pass.max_elevation === CoreGolden.f(expected["maximum"])
   end
 
   describe "predict/5" do
@@ -56,25 +64,12 @@ defmodule Sidereon.PassesTest do
     end
 
     test "matches the core pass oracle exactly", %{tle: tle} do
-      # Pinned bit-exactly against the satellite-based core finder
-      # (`find_passes_for_satellite`), which is the path the AFSPC default now
-      # routes through so passes share the same initialized SGP4 handle/opsmode
-      # as the look-angle path. These differ from the old coarse-scan
-      # `predict_passes` oracle only by sub-millisecond refinement.
       start_time = ~U[2024-12-19 00:00:00Z]
       end_time = ~U[2024-12-19 12:00:00Z]
 
       assert {:ok, [pass]} = Sidereon.Passes.predict(tle, @london, start_time, end_time)
-      assert DateTime.to_unix(pass.rise, :microsecond) == 1_734_604_991_825_121
-      assert DateTime.to_unix(pass.set, :microsecond) == 1_734_605_533_400_794
-      assert DateTime.to_unix(pass.max_elevation_time, :microsecond) == 1_734_605_261_892_714
-
-      # Native-arch (aarch64) reference value. Pass geometry runs transcendental
-      # math (sin/cos/sqrt) whose libm differs by a few ULP across architectures,
-      # so the value is compared within tolerance rather than bit-for-bit (CI runs
-      # x86_64; the reference was captured on aarch64, ~19 ULP apart).
-      <<expected_max_elevation::float-64>> = <<0x4029_1832_84BB_CFCD::64>>
-      assert_in_delta pass.max_elevation, expected_max_elevation, 1.0e-9
+      [expected] = CoreGolden.load("defaults.json")["passes"]
+      assert_pass(pass, expected)
     end
 
     test "min_elevation option filters out low passes", %{tle: tle} do
@@ -128,7 +123,11 @@ defmodule Sidereon.PassesTest do
       # 0-degree horizon, not on the 30-degree mask.
       by_key = Map.new(all_passes, &{key.(&1), &1})
 
+      events = Map.new(CoreGolden.load("defaults.json")["day"], &{&1["peak"], &1})
+
       for kept <- kept_passes do
+        event = Map.fetch!(events, key.(kept))
+        assert_pass(kept, event)
         baseline = Map.fetch!(by_key, key.(kept))
 
         assert DateTime.to_unix(kept.rise, :microsecond) ==
@@ -140,7 +139,7 @@ defmodule Sidereon.PassesTest do
         assert kept.duration_seconds == baseline.duration_seconds
 
         {:ok, aos} = Sidereon.look_angle(tle, kept.rise, @london)
-        assert_in_delta aos.elevation, 0.0, 1.0e-3
+        assert aos.elevation === CoreGolden.f(event["at_rise"])
         refute_in_delta aos.elevation, min_el, 1.0
       end
     end
@@ -307,15 +306,16 @@ defmodule Sidereon.PassesTest do
       {:ok, improved} =
         Sidereon.Passes.predict(tle, @equator, start_time, end_time, opsmode: :improved)
 
-      assert length(afspc) == length(improved)
-      refute Enum.empty?(afspc)
+      expected = CoreGolden.load("defaults.json")["deep_space"]
 
-      a = hd(afspc)
-      i = hd(improved)
+      for {mode, passes} <- [{"afspc", afspc}, {"improved", improved}] do
+        assert length(passes) == length(expected[mode])
+        for {pass, event} <- Enum.zip(passes, expected[mode]), do: assert_pass(pass, event)
+      end
 
-      # Same pass, different opsmode -> the AOS time and peak elevation move.
-      assert DateTime.to_unix(a.rise, :microsecond) != DateTime.to_unix(i.rise, :microsecond)
-      assert a.max_elevation != i.max_elevation
+      # Both crossings fall in the same half-second search interval.
+      assert hd(afspc).rise == hd(improved).rise
+      assert hd(afspc).max_elevation != hd(improved).max_elevation
     end
 
     test "near-Earth ISS is opsmode-invariant (correct SGP4: no deep-space path)" do
@@ -340,20 +340,17 @@ defmodule Sidereon.PassesTest do
       {:ok, passes} =
         Sidereon.Passes.predict(tle, @london, start_time, end_time, opsmode: :improved)
 
-      refute Enum.empty?(passes)
+      expected = CoreGolden.load("defaults.json")["improved"]
+      assert length(passes) == length(expected)
 
-      for pass <- passes do
-        # The pass finder and look_angle must agree when both are run under the
-        # SAME opsmode: at culmination the independent look_angle elevation is
-        # bit-for-bit the pass's max elevation, and at AOS the satellite sits on
-        # the 0-degree mask.
-        {:ok, peak} =
-          Sidereon.look_angle(tle, pass.max_elevation_time, @london, opsmode: :improved)
+      for {pass, event} <- Enum.zip(passes, expected) do
+        assert_pass(pass, event)
 
-        assert peak.elevation == pass.max_elevation
-
+        # The search evaluates the peak before its time is stored in microseconds.
+        {:ok, peak} = Sidereon.look_angle(tle, pass.max_elevation_time, @london, opsmode: :improved)
+        assert peak.elevation === CoreGolden.f(event["at_peak"])
         {:ok, aos} = Sidereon.look_angle(tle, pass.rise, @london, opsmode: :improved)
-        assert_in_delta aos.elevation, 0.0, 1.0e-3
+        assert aos.elevation === CoreGolden.f(event["at_rise"])
       end
     end
   end

@@ -4,6 +4,12 @@ defmodule Sidereon.GNSS.SBAS do
 
   The correction store, SBAS message decoding, corrected broadcast ephemeris
   source, and corrected SPP solve all delegate to the core SBAS implementation.
+
+  By default a corrected ephemeris accepts fast corrections within 30 seconds
+  of their message, including system latency, and long-term corrections within
+  1800 seconds of their reference epoch. Pass `:max_staleness_s` to any store
+  constructor to set a common age limit instead. With `allow_partial: true`,
+  either fresh correction can be used on its own.
   """
 
   alias __MODULE__.{ProtectionGeometry, SbasErrorModel, SbasKMultipliers, SbasPlError, SbasProtection}
@@ -736,13 +742,7 @@ defmodule Sidereon.GNSS.SBAS do
   @doc "Create an empty correction store."
   @spec new(keyword()) :: t()
   def new(opts \\ []) do
-    %__MODULE__{
-      handle:
-        NIF.sbas_store_new(
-          Keyword.get(opts, :max_staleness_s, 360.0) / 1.0,
-          Keyword.get(opts, :allow_partial, false)
-        )
-    }
+    %__MODULE__{handle: NIF.sbas_store_new(max_staleness(opts), Keyword.get(opts, :allow_partial, false))}
   end
 
   @doc "Build a correction store from EMS log text."
@@ -1273,8 +1273,15 @@ defmodule Sidereon.GNSS.SBAS do
     }
   end
 
+  defp max_staleness(opts) do
+    case Keyword.fetch(opts, :max_staleness_s) do
+      :error -> nil
+      {:ok, seconds} -> seconds / 1.0
+    end
+  end
+
   defp build_store(nif, args, opts) do
-    args = args ++ [Keyword.get(opts, :max_staleness_s, 360.0) / 1.0, Keyword.get(opts, :allow_partial, false)]
+    args = args ++ [max_staleness(opts), Keyword.get(opts, :allow_partial, false)]
 
     case apply(NIF, nif, args) do
       handle when is_reference(handle) -> {:ok, %__MODULE__{handle: handle}}

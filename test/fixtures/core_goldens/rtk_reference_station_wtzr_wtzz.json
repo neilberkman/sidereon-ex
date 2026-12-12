@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core af54f0127ab3ca6ffdf0ff7297ca2740f38807d7 positioning::solve_static_reference_station_rinex, carrier mode",
+  "source": "sidereon-core 20529ba8876c72672ce2072beb7d92b654489a12 positioning::solve_static_reference_station_rinex, carrier mode",
   "reference_position_m": [
     "0x414f181e2da372f7",
     "0x412c701c211f4e38",
@@ -8,32 +8,32 @@
   "mode": "CarrierFixed",
   "fix_status": "CarrierFixed",
   "integer_status": "Fixed",
-  "integer_ratio": "0x4055ce66346584ff",
+  "integer_ratio": "0x4055ce633809be78",
   "position_m": [
-    "0x414f181daf5f86cc",
-    "0x412c701ad35a97d0",
-    "0x4152510859bc8a81"
+    "0x414f181daf5f86d6",
+    "0x412c701ad35a97e1",
+    "0x4152510859bc8a80"
   ],
   "baseline_vector_m": [
-    "0xbfef90fb0ac538bc",
-    "0xbfe4dc4b66851386",
-    "0x3ff115a6aa247f7f"
+    "0xbfef90fb085eb16a",
+    "0xbfe4dc4b656f7d82",
+    "0x3ff115a6aa094e23"
   ],
   "covariance_position_ecef_m2": [
     [
-      "0x3f04714c2259df93",
-      "0x3eded4741ff020e6",
-      "0x3ef2f6943aef19b9"
+      "0x3f04714c2259df90",
+      "0x3eded4741ff020e0",
+      "0x3ef2f6943aef19b3"
     ],
     [
-      "0x3eded4741ff020e5",
-      "0x3eec2a218ba73146",
-      "0x3ed80783fb1f3ad5"
+      "0x3eded4741ff020e1",
+      "0x3eec2a218ba73145",
+      "0x3ed80783fb1f3aca"
     ],
     [
-      "0x3ef2f6943aef19b9",
-      "0x3ed80783fb1f3ad7",
-      "0x3f090f6527135014"
+      "0x3ef2f6943aef19b4",
+      "0x3ed80783fb1f3aca",
+      "0x3f090f6527135012"
     ]
   ],
   "mode_report": {

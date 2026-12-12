@@ -1,0 +1,105 @@
+{
+  "source": "sidereon-core 20529ba8876c72672ce2072beb7d92b654489a12 SBAS fast and long-term corrections",
+  "rows": [
+    {
+      "limit_s": null,
+      "epoch": "0x41c342fe6f000000",
+      "state": [
+        "0x4174cb077c8b5975",
+        "0xc16a40a648b3bbfc",
+        "0xc15572974c79a85f",
+        "0xbf3f47651d1b474d"
+      ]
+    },
+    {
+      "limit_s": null,
+      "epoch": "0x41c342fe6f800000",
+      "state": [
+        "0x4174caedda9f9f43",
+        "0xc16a404966b3915a",
+        "0xc155759614ad9595",
+        "0xbf3f47737990680c"
+      ]
+    },
+    {
+      "limit_s": null,
+      "epoch": "0x41c342ff14000000",
+      "state": [
+        "0x4174a6c220dfbceb",
+        "0xc169c148edc74c02",
+        "0xc15948292ab224a4",
+        "0xbf3f477f1a923c5e"
+      ]
+    },
+    {
+      "limit_s": null,
+      "epoch": "0x41c342ff14800000",
+      "state": [
+        "0x4174a6a385d789a7",
+        "0xc169c0e01c8445d3",
+        "0xc1594b1cf779cdd0",
+        "0xbf3f477f23c94234"
+      ]
+    },
+    {
+      "limit_s": null,
+      "epoch": "0x41c34301e4000000",
+      "state": [
+        "0x4173c589dc8c57d9",
+        "0xc166dae916c813f6",
+        "0xc16498cc61f7f9c4",
+        "0xbf3f47b6e132c1df"
+      ]
+    },
+    {
+      "limit_s": null,
+      "epoch": "0x41c34301e4800000",
+      "state": null
+    },
+    {
+      "limit_s": "0x4076800000000000",
+      "epoch": "0x41c342fe6f000000",
+      "state": [
+        "0x4174cb077c8b5975",
+        "0xc16a40a648b3bbfc",
+        "0xc15572974c79a85f",
+        "0xbf3f47651d1b474d"
+      ]
+    },
+    {
+      "limit_s": "0x4076800000000000",
+      "epoch": "0x41c342fe6f800000",
+      "state": [
+        "0x4174caedda9f9f43",
+        "0xc16a404966b3915a",
+        "0xc155759614ad9595",
+        "0xbf3f476525fcf279"
+      ]
+    },
+    {
+      "limit_s": "0x4076800000000000",
+      "epoch": "0x41c342ff14000000",
+      "state": [
+        "0x4174a6c220dfbceb",
+        "0xc169c148edc74c02",
+        "0xc15948292ab224a4",
+        "0xbf3f4770c6fec6cb"
+      ]
+    },
+    {
+      "limit_s": "0x4076800000000000",
+      "epoch": "0x41c342ff14800000",
+      "state": null
+    },
+    {
+      "limit_s": "0x4076800000000000",
+      "epoch": "0x41c34301e4000000",
+      "state": null
+    },
+    {
+      "limit_s": "0x4076800000000000",
+      "epoch": "0x41c34301e4800000",
+      "state": null
+    }
+  ]
+}

@@ -14,6 +14,8 @@
 //! bits, and names the core revision in its `source` field.
 
 mod astrodynamics;
+mod benchmarks;
+mod defaults;
 mod reference_models;
 
 use std::collections::BTreeMap;
@@ -85,7 +87,10 @@ fn main() {
     doppler_solve(&ctx);
     fusion_tight(&ctx);
     rtk_reference_station(&ctx);
+    sbas_corrections(&ctx);
     constellation_visibility(&ctx);
+    benchmarks::write_goldens(&ctx);
+    defaults::write_goldens(&ctx);
     astrodynamics::write_goldens(&ctx);
     reference_models::write_goldens(&ctx);
 }
@@ -135,6 +140,51 @@ fn load_sp3(ctx: &Context, name: &str) -> Sp3 {
 
 fn gps(prn: u8) -> GnssSatelliteId {
     GnssSatelliteId::new(GnssSystem::Gps, prn).expect("GPS satellite")
+}
+
+fn sbas_corrections(ctx: &Context) {
+    use sidereon_core::ephemeris::{BroadcastEphemeris, EphemerisSource};
+    use sidereon_core::sbas::{
+        parse_rtklib_lines, sbas_prn_to_sat, SbasBlock, SbasCorrectedEphemeris,
+        SbasCorrectionStore, SbasSolveMode,
+    };
+    use sidereon_core::staleness::StalenessPolicy;
+
+    let read = |name| std::fs::read_to_string(ctx.fixtures.join(name)).unwrap();
+    let nav =
+        BroadcastEphemeris::from_nav(&read("nav/ESBC00DNK_R_20201770000_01D_MN.rnx")).unwrap();
+    let geo = sbas_prn_to_sat(120).unwrap();
+    let sat = gps(2);
+    // MT1 selects G02, MT2 supplies its fast correction and MT25 matches IODE 74.
+    let blocks = parse_rtklib_lines(&read("sbas/g02.rtklib")).unwrap();
+    let mut rows = Vec::new();
+    for limit in [None, Some(360.0)] {
+        let mut store = SbasCorrectionStore::new().allow_partial(true);
+        if let Some(seconds) = limit {
+            store = store.with_policy(StalenessPolicy::seconds(seconds));
+        }
+        for block in &blocks {
+            let message = SbasBlock::decode(&block.bytes, block.form).unwrap().message;
+            store
+                .ingest(&message, block.satellite_id, block.epoch)
+                .unwrap();
+        }
+        let t = store.fast(geo, sat).unwrap().t_of_j2000_s;
+        let source =
+            SbasCorrectedEphemeris::new(&nav, &store, geo).with_mode(SbasSolveMode::SbasOnly);
+        for age in [30.0, 31.0, 360.0, 361.0, 1800.0, 1801.0] {
+            let epoch = t + age;
+            let state = source
+                .position_clock_at_j2000_s(sat, epoch)
+                .map(|([x, y, z], clock)| hv(&[x, y, z, clock]));
+            rows.push(json!({"limit_s": limit.map(h), "epoch": h(epoch), "state": state}));
+        }
+    }
+    write(
+        &goldens_dir(ctx),
+        "sbas_corrections.json",
+        &json!({"source": source(ctx, "SBAS fast and long-term corrections"), "rows": rows}),
+    );
 }
 
 fn sat_token(sat: GnssSatelliteId) -> String {
@@ -605,6 +655,7 @@ fn fusion_tight(ctx: &Context) {
         .expect("filter state");
     state.accel_scale_factor = [0.0; 3];
     state.gyro_scale_factor = [0.0; 3];
+    let gates = joint_clock_gates(ctx, config.clone());
     let mut filter = InertialFilter::with_config(state, config).expect("filter");
 
     let observation = TightGnssObservation {
@@ -630,6 +681,7 @@ fn fusion_tight(ctx: &Context) {
         "fusion_tight_sp3.json",
         &json!({
             "source": source(ctx, "fusion InertialFilter::update_tight on an SP3 source"),
+            "gates": gates,
             "t_j2000_s": h(epoch),
             "pseudorange_m": h(pseudorange_m),
             "update": {
@@ -834,4 +886,61 @@ fn constellation_visibility(ctx: &Context) {
             })).collect::<Vec<_>>(),
         }),
     );
+}
+
+fn joint_clock_gates(ctx: &Context, mut config: InertialFilterConfig) -> Value {
+    let sp3 = load_sp3(ctx, "degenerate_coincident_5sat.sp3");
+    let epoch = sp3.epochs_j2000_seconds()[0] + 1800.0;
+    config.tight.initial_clock_bias_variance_m2 = 2.0;
+    config.tight.initial_clock_drift_variance_m2_s2 = 3.0;
+    let mut gates = Vec::new();
+    for (name, kind) in [
+        ("ekf", FusionFilterKind::Ekf),
+        ("ukf", FusionFilterKind::Ukf),
+    ] {
+        config.filter_kind = kind;
+        config
+            .tight
+            .update_options
+            .joint_innovation_gate_probability = (name == "ekf").then_some(0.01);
+        config.ukf_update_options.joint_innovation_gate_probability =
+            (name == "ukf").then_some(0.01);
+        for (x, y) in [(1.0, 2.0), (8.0, 9.0)] {
+            let nominal = NavState::new(
+                epoch,
+                [6378137.0, 0.0, 0.0],
+                [0.0; 3],
+                [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            )
+            .unwrap();
+            let state =
+                InsFilterState::from_diagonal(nominal, ErrorStateLayout::Fifteen, &[0.0; 15])
+                    .unwrap();
+            let mut filter = InertialFilter::with_config(state, config.clone()).unwrap();
+            let observation = TightGnssObservation {
+                satellite_id: gps(1),
+                pseudorange_m: 20_181_863.0 + x,
+                pseudorange_sigma_m: 1.0,
+                range_rate: Some(TightRangeRateObservation {
+                    measured_range_rate_m_s: y,
+                    sigma_m_s: 2.0,
+                    satellite_clock_drift_m_s: 0.0,
+                }),
+                carrier_phase: None,
+                ionosphere_delay_m: 0.0,
+                troposphere_delay_m: 0.0,
+            };
+            let input = TightGnssEpoch::new(epoch, vec![observation]).unwrap();
+            let update = filter.update_tight(&sp3, &input).unwrap();
+            let gate = update.ekf.joint_innovation_gate.unwrap();
+            let clock = filter.tight_clock_state().unwrap();
+            gates.push(json!({
+                "kind": name, "range": h(x), "rate": h(y), "statistic": h(gate.statistic),
+                "threshold": h(gate.threshold), "accepted": gate.accepted,
+                "covariance": update.ekf.innovation_covariance.iter().map(|row| hv(row)).collect::<Vec<_>>(),
+                "clock": hv(&[clock.bias_m, clock.drift_m_s]),
+            }));
+        }
+    }
+    Value::Array(gates)
 }

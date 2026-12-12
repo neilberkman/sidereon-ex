@@ -10,17 +10,8 @@ defmodule Sidereon.Round2ParityTest do
 
   defp fixture(parts), do: Path.join(["test", "fixtures" | parts])
 
-  defp assert_close(actual, expected, _delta_or_opts \\ 1.0e-12)
-
-  defp assert_close(actual, expected, delta) when is_number(delta) do
+  defp assert_close(actual, expected, delta \\ 1.0e-12) do
     assert_in_delta actual, expected, delta
-  end
-
-  defp assert_close(actual, expected, opts) when is_list(opts) do
-    relative = Keyword.fetch!(opts, :relative)
-    absolute = Keyword.get(opts, :absolute, 0.0)
-
-    assert_in_delta actual, expected, max(abs(expected) * relative, absolute)
   end
 
   defp assert_close_list(actual, expected, delta \\ 1.0e-12) do
@@ -33,17 +24,9 @@ defmodule Sidereon.Round2ParityTest do
   test "geoid batch lookup and loaded-grid height conversions are core-pinned" do
     points_deg = [{0.0, 0.0}, {48.1173, 11.5167}, {-33.9, 151.2}]
 
-    assert_close_list(
-      Sidereon.Geoid.undulations_deg(points_deg),
-      [17.0, 36.5619250495, 20.000400000000006],
-      1.0e-12
-    )
-
-    assert_close_list(
-      Sidereon.Geoid.egm96_undulations_deg(points_deg),
-      [17.16, 45.68235391089999, 21.85960000000005],
-      1.0e-12
-    )
+    expected = CoreGolden.load("defaults.json")["geodesy"]
+    assert Sidereon.Geoid.undulations_deg(points_deg) === CoreGolden.f(expected["coarse_m"])
+    assert Sidereon.Geoid.egm96_undulations_deg(points_deg) === CoreGolden.f(expected["egm96_m"])
 
     {:ok, grid} = Sidereon.Geoid.grid(0, 0, 1, 1, 2, 2, [10, 12, 20, 22])
 
@@ -184,7 +167,6 @@ defmodule Sidereon.Round2ParityTest do
         [60.0, 120.0],
         epoch_tdb_seconds: 0.0,
         forces: ["twobody"],
-        integrator: :dp54,
         tolerance: 1.0e-12,
         max_step: 30.0
       )
@@ -371,10 +353,16 @@ defmodule Sidereon.Round2ParityTest do
       )
 
     assert fit.stats.rms_position_km < 1.0e-4
-    assert_close(fit.elements.mean_motion_rev_per_day, 15.487869796140957, relative: 1.0e-9)
-    assert_close(fit.elements.inclination_deg, 51.63280000001107, relative: 1.0e-9)
-    assert_close(fit.elements.eccentricity, 6.351002166405574e-4, relative: 1.0e-9, absolute: 1.0e-12)
-    assert_close(fit.elements.right_ascension_deg, 299.5431999999641, relative: 1.0e-9)
+    expected = CoreGolden.load("defaults.json")["tle_fit"]
+    assert fit.stats.rms_position_km === CoreGolden.f(expected["rms_position_km"])
+
+    assert [
+             fit.elements.mean_motion_rev_per_day,
+             fit.elements.inclination_deg,
+             fit.elements.eccentricity,
+             fit.elements.right_ascension_deg
+           ] === CoreGolden.f(expected["elements"])
+
     refute fit.stats.bstar_observable
     assert is_nil(fit.elements.omm_epoch_days)
     assert is_tuple(fit.omm_exact_sgp4_epoch)

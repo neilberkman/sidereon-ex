@@ -29,8 +29,8 @@ use sidereon_core::astro::propagator::analytic::{
 };
 use sidereon_core::astro::propagator::{
     propagate_variational, CovarianceFrame, CovariancePropagationOptions, ForceModelComponents,
-    ForceModelKind, IntegratorKind, IntegratorOptions, LabeledCovariance6, PropagationContext,
-    StatePropagator, VariationalEpoch, VariationalEquations,
+    ForceModelKind, IntegrationMethod, IntegratorKind, IntegratorOptions, LabeledCovariance6,
+    PropagationContext, StatePropagator, VariationalEpoch, VariationalEquations,
 };
 use sidereon_core::astro::state::CartesianState;
 use sidereon_core::astro::time::model::{Instant, TimeScale};
@@ -240,6 +240,7 @@ fn numerical_orbits(ctx: &Context) -> Value {
         empirical(RtnAxis::CrossTrack, 3e-6),
     ];
     let mut dense_options = IntegratorOptions::default();
+    dense_options.method = Some(IntegrationMethod::DormandPrince54);
     dense_options.dense_output = true;
     let drag_initial = CartesianState::new(108_000.0, [6778.0, 0.0, 0.0], [0.0, 7.5, 1.0]);
     let drag_config =
@@ -758,6 +759,9 @@ pub(super) fn orbit_assessment(ctx: &Context) -> Value {
     let tdb = scales.map(|scale| j2000(scale.jd_whole, scale.tdb_fraction));
     let tt = scales.map(|scale| j2000(scale.jd_whole, scale.tt_fraction));
     let radial_seed = CartesianState::new(tdb[0], [7000.0, 0.0, 0.0], [-0.001, 0.0, 0.0]);
+    // The column-scaled estimator integrates with DP54.
+    let mut radial_options = IntegratorOptions::default();
+    radial_options.method = Some(IntegrationMethod::DormandPrince54);
     let radial = propagate_variational(
         radial_seed,
         &[VariationalEpoch {
@@ -770,7 +774,7 @@ pub(super) fn orbit_assessment(ctx: &Context) -> Value {
             sensitivity_parameters: &[],
         },
         IntegratorKind::Dp54,
-        &IntegratorOptions::default(),
+        &radial_options,
         &PropagationContext::new(),
     )
     .unwrap();
@@ -814,8 +818,29 @@ pub(super) fn orbit_assessment(ctx: &Context) -> Value {
     let mut late_options = OrbitParameterFitOptions::default();
     late_options.force_model = late_propagator.force_model;
     late_options.drag = late_propagator.drag;
+    let late_failure = match fit_inertial_orbit_parameters(
+        &late_samples,
+        gps(1),
+        None,
+        &late_options,
+    )
+    .unwrap_err()
+    {
+        OrbitParameterFitError::Fit(
+            sidereon_core::orbit_determination::OrbitFitError::Propagation {
+                source: sidereon_core::astro::error::PropagationError::NumericalFailure(reason),
+                ..
+            },
+        ) => reason,
+        error => panic!("{error}"),
+    };
     assert!(matches!(
-        fit_inertial_orbit_parameters(&late_samples, gps(1), None, &late_options),
+        fit_inertial_orbit_parameters(
+            &late_samples,
+            gps(1),
+            Some(late_propagator.initial),
+            &late_options
+        ),
         Err(OrbitParameterFitError::Fit(
             sidereon_core::orbit_determination::OrbitFitError::Ut1OutsideCoverage(
                 sidereon_core::astro::time::DegradeReason::AfterCoverage,
@@ -855,6 +880,8 @@ pub(super) fn orbit_assessment(ctx: &Context) -> Value {
             "orbit_3d": stats(broadcast_bin.orbit_3d.unwrap()),
             "sisre_orbit": stats(broadcast_bin.sisre_orbit.unwrap()),
         },
+        "late_failure": late_failure,
+        "late_initial": state(late_propagator.initial),
         "late_fit_samples": late_samples.iter().zip(&late_epochs).map(|(sample, epoch)|
             json!([*epoch as i64 * 1_000_000_000, hv(&sample.position_gcrf_m)])
         ).collect::<Vec<_>>(),
@@ -1092,17 +1119,20 @@ fn orbit_attitude(ctx: &Context) -> Value {
     let eh_de =
         EcksteinHechlerPropagator::from_mean_elements(de_epoch, eh_elements, &gravity).unwrap();
     let mut options = IntegratorOptions::default();
+    options.method = Some(IntegrationMethod::DormandPrince54);
     options.dense_output = true;
-    let numerical = StatePropagator::new(
+    let propagator = StatePropagator::new(
         0.0,
         [7000.0, 0.0, 0.0],
         [0.0, 7.546049108166282, 0.0],
         ForceModelKind::two_body(),
         IntegratorKind::Dp54,
-    )
-    .with_options(options)
-    .propagate_to(600.0)
-    .unwrap();
+    );
+    let automatic = propagator.propagate_to(600.0).unwrap();
+    let numerical = propagator
+        .with_options(options)
+        .propagate_to(600.0)
+        .unwrap();
     let case = |name, trajectory: OrbitAttitudeTrajectory<'_>, epoch| {
         let sample = trajectory
             .sample(epoch)
@@ -1129,6 +1159,7 @@ fn orbit_attitude(ctx: &Context) -> Value {
         "de": case("de", OrbitAttitudeTrajectory::from_eckstein_hechler(&eh_de).with_de_ephemeris(&de), de_epoch),
         "dense": case("dense", OrbitAttitudeTrajectory::from_dense_output(numerical.dense.as_ref().unwrap()), 123.25),
         "numerical": {
+            "automatic": state(automatic.final_state),
             "final_state": state(numerical.final_state),
             "points": numerical.points.iter().map(|point| json!([
                 h(point.epoch_tdb_seconds), hv(&point.position_km), hv(&point.velocity_km_s)

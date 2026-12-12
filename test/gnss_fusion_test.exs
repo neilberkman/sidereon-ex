@@ -306,7 +306,14 @@ defmodule Sidereon.GNSSFusionTest do
       sp3 = SP3.load!("test/fixtures/sp3/degenerate_coincident_5sat.sp3")
       epoch = SP3.coverage(sp3).start_j2000_s + 1800.0
 
-      for kind <- [:ekf, :ukf], {x, y, accepted} <- [{1.0, 2.0, true}, {8.0, 9.0, false}] do
+      gates = CoreGolden.load("fusion_tight_sp3.json")["gates"]
+      assert length(gates) == 4
+
+      for expected <- gates do
+        kind = String.to_existing_atom(expected["kind"])
+        accepted = expected["accepted"]
+        x = CoreGolden.f(expected["range"])
+        y = CoreGolden.f(expected["rate"])
         gate = %{joint_innovation_gate_probability: 0.01}
 
         tight = %{
@@ -331,20 +338,18 @@ defmodule Sidereon.GNSSFusionTest do
         assert joint.accepted == accepted
         assert joint.degrees_of_freedom == 2
         assert joint.false_alarm_probability == 0.01
-        assert_in_delta joint.threshold, 9.21034037197618, 1.0e-12
-        # SP3 interpolation and UKF sigma points subtract ranges near 20,181,863 m;
-        # 512 machine epsilons at that scale bound cancellation.
-        tolerance = 512.0 * 2.220446049250313e-16 * 20_181_863.0 * max(x, y)
-        # H = I, P = diag(2, 3), R = diag(1, 4), S = diag(3, 7).
-        assert_close_matrix(report.ekf.innovation_covariance, [[3.0, 0.0], [0.0, 7.0]], tolerance)
-        assert_in_delta joint.statistic, x * x / 3.0 + y * y / 7.0, tolerance
+        assert joint.threshold === CoreGolden.f(expected["threshold"])
+
+        assert :erlang.term_to_binary(report.ekf.innovation_covariance) ===
+                 :erlang.term_to_binary(CoreGolden.f(expected["covariance"]))
+
+        assert joint.statistic === CoreGolden.f(expected["statistic"])
         assert report.applied == accepted
         assert {report.accepted_rows, report.rejected_rows} == if(accepted, do: {2, 0}, else: {0, 2})
 
         if accepted do
           assert {:ok, clock} = Fusion.tight_clock_state(filter)
-          assert_in_delta clock.bias_m, 2.0 * x / 3.0, tolerance
-          assert_in_delta clock.drift_m_s, 3.0 * y / 7.0, tolerance
+          assert [clock.bias_m, clock.drift_m_s] === CoreGolden.f(expected["clock"])
         else
           assert {:ok, ^before} = Fusion.state(filter)
           assert {:ok, ^clock_before} = Fusion.tight_clock_state(filter)

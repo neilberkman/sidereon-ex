@@ -2,6 +2,7 @@ defmodule Sidereon.GNSS.IonosphereTest do
   use ExUnit.Case, async: true
 
   alias Sidereon.GNSS.Ionosphere
+  alias Sidereon.Test.CoreGolden
 
   # Synthetic 7x7 two-map IONEX grid (committed fixture): latitudes 60..-60 step
   # -20, longitudes -180..180 step 60, two epochs at 2020-06-24 00:00 and 02:00.
@@ -36,6 +37,7 @@ defmodule Sidereon.GNSS.IonosphereTest do
   describe "nequick_g_stec/2 (full 3D slant integration)" do
     test "reproduces the reference benchmark slant TEC" do
       assert {:ok, stec} = Ionosphere.nequick_g_stec(@nequick_coeffs, @nequick_ray)
+      assert stec === CoreGolden.f(CoreGolden.load("benchmarks.json")["nequick_tecu"])
       assert_in_delta stec, @nequick_reference_stec, 1.0e-4
     end
 
@@ -52,11 +54,8 @@ defmodule Sidereon.GNSS.IonosphereTest do
 
   describe "nequick_g_delay/3 (full 3D slant delay)" do
     test "maps the slant TEC with the dispersive factor" do
-      assert {:ok, stec} = Ionosphere.nequick_g_stec(@nequick_coeffs, @nequick_ray)
       assert {:ok, delay} = Ionosphere.nequick_g_delay(@nequick_coeffs, @nequick_ray, @galileo_e1_hz)
-
-      expected = stec * (40.3e16 / (@galileo_e1_hz * @galileo_e1_hz))
-      assert_in_delta delay, expected, 1.0e-9
+      assert delay === CoreGolden.f(CoreGolden.load("benchmarks.json")["nequick_e1_m"])
       assert delay > 0.0
     end
   end
@@ -130,12 +129,7 @@ defmodule Sidereon.GNSS.IonosphereTest do
                )
     end
 
-    test "matches the Klobuchar reference fixture (klobuchar_golden.json) exactly (0 ULP) through the public path" do
-      # The exact inputs and coefficients of the `zenith_midlat_day` golden case
-      # (parity/fixtures/klobuchar_golden.json): 14:00:00 == second-of-day 50400.
-      # The public path passes degrees straight through and forms the
-      # second-of-day from the integer clock fields, so the result is bit-for-bit
-      # the golden delay (== compares the full f64).
+    test "returns the RTKLIB Klobuchar L1 delay at mid-latitudes" do
       params = %{
         alpha: {1.024454832077e-08, 2.235174179077e-08, -5.960464477539e-08, -1.192092895508e-07},
         beta: {96_256.0, 131_072.0, -65_536.0, -589_824.0}
@@ -152,7 +146,7 @@ defmodule Sidereon.GNSS.IonosphereTest do
           1_575_420_000.0
         )
 
-      assert delay_m == 2.2425167984123626
+      assert delay_m === CoreGolden.f(CoreGolden.load("defaults.json")["ionosphere"]["klobuchar_m"])
     end
   end
 
@@ -392,7 +386,7 @@ defmodule Sidereon.GNSS.IonosphereTest do
                  1_575_420_000.0
                )
 
-      assert delay_m == 2.9414773797764737
+      assert delay_m === CoreGolden.f(CoreGolden.load("defaults.json")["ionosphere"]["ionex_m"])
     end
 
     test "an L2 slant delay exceeds the L1 slant delay", %{handle: handle} do

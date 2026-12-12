@@ -336,7 +336,7 @@ defmodule Sidereon.Constellation do
     * `:min_elevation` - minimum peak elevation in degrees to keep a pass
       (default `0.0`); like `Sidereon.Passes.predict/5`, rise/set always
       reference the 0-degree horizon
-    * `:step_seconds` - coarse propagation step in seconds (default `60`)
+    * `:step_seconds` - maximum sampling interval in seconds (default `4320`)
     * `:opsmode` - SGP4 operation mode, `:afspc` (default) or `:improved`
 
   ## Examples
@@ -462,7 +462,7 @@ defmodule Sidereon.Constellation do
     if Keyword.keyword?(opts) do
       with :ok <- validate_pass_option_keys(opts),
            {:ok, min_elevation} <- optional_number(opts, :min_elevation, 0.0),
-           {:ok, step_seconds} <- optional_positive_integer(opts, :step_seconds, 60),
+           {:ok, step_seconds} <- optional_positive_integer(opts, :step_seconds, 4320),
            {:ok, opsmode} <- validate_opsmode(Keyword.get(opts, :opsmode, :afspc)) do
         {:ok, %{min_elevation: min_elevation, step_seconds: step_seconds, opsmode: opsmode}}
       end

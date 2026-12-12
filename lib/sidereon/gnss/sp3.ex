@@ -2,10 +2,12 @@ defmodule Sidereon.GNSS.SP3 do
   @moduledoc """
   SP3-c / SP3-d precise-ephemeris products (IGS precise orbits + clocks).
 
-  This is the Elixir surface over the `sidereon-core` SP3 parser and
-  `scipy.interpolate`-matched position/clock interpolation. It is **not** the
-  JPL-SPK reader (`Sidereon.Ephemeris`): SP3 carries GNSS satellite states in the
-  ITRF/IGS ECEF frame, in meters, tagged by a GNSS satellite id like `"G01"`.
+  SP3 carries GNSS satellite positions in the ITRF/IGS ECEF frame, in metres,
+  tagged by satellite identifiers such as `"G01"`. Positions use RTKLIB's
+  Earth-rotation correction and eleven-epoch Neville interpolation. Clocks
+  interpolate linearly between adjacent records and hold the edge value
+  outside them. A missing clock or an interval ending at a clock event
+  yields no clock estimate.
 
   A file is parsed **once** into a resource handle held by the BEAM; evaluation
   operates on that handle and never re-reads the file.
@@ -845,9 +847,10 @@ defmodule Sidereon.GNSS.SP3 do
   Each element is a `Sidereon.GNSS.PreciseEphemerisSample` carrying the satellite
   token, the epoch (split Julian date tagged with the product's time scale), the
   ECEF position in meters, the optional clock in seconds, and the SP3 `E`
-  clock-event flag. Round-tripping these back through
-  `Sidereon.GNSS.PreciseEphemeris.from_samples/1` rebuilds the same interpolatable
-  source.
+  clock-event flag. `Sidereon.GNSS.PreciseEphemeris.from_samples/1` creates
+  a sample-backed source with per-arc clock splines. Use
+  `Sidereon.GNSS.PreciseEphemeris.Interpolant.from_sp3/1` to preserve the
+  product's clock interpolation.
 
   ## Examples
 
@@ -1160,10 +1163,11 @@ defmodule Sidereon.GNSS.SP3 do
 
   By default, epochs outside the parsed SP3 node coverage return
   `{:error, :outside_coverage}`. Pass `extrapolate: true` to opt into the
-  lower-level interpolation behavior near the product edges.
+  underlying evaluator's extrapolation of up to 900 seconds at either end.
 
-  Positions are interpolated from the eleven nodes RTKLIB pephpos selects; a
-  query whose contiguous run holds fewer returns
+  The default spans irregular intervals when all eleven selected epochs have
+  orbit data. At satellite outages or with an explicit gap policy, the
+  evaluator seeks a complete arc of satellite records. Too few nodes give
   `{:error, {:insufficient_precise_nodes, sat_id, nodes, 11}}`.
 
   Returns `{:ok, %Sidereon.GNSS.SP3.State{}}` or `{:error, reason}`.

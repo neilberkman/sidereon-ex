@@ -462,10 +462,10 @@ defmodule Sidereon.GNSS.Ionosphere do
 
   `handle` is a product handle from `parse_ionex/1`, `load_ionex/1`,
   `from_samples/1` or `from_node_samples/5`. The receiver geodetic
-  latitude/longitude and the satellite azimuth/elevation are in degrees; `epoch`
-  is a UTC `NaiveDateTime` or `{{y, m, d}, {h, min, s}}` tuple on a whole second,
-  UTC being the scale of IONEX map epochs (the pierce point rides on the IONEX
-  shell, so the receiver height is not used).
+  latitude/longitude and the satellite azimuth/elevation are in degrees.
+  This call uses a receiver height of zero metres for the pierce point
+  and slant factor. Supply `epoch` as a UTC `NaiveDateTime` or
+  `{{y, m, d}, {h, min, s}}` tuple on a whole second.
 
   This is the strict convenience: it refuses a query outside the product's
   coverage and one whose interpolation weights a node the product gives as

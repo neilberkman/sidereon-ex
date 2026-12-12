@@ -2,6 +2,7 @@ defmodule Sidereon.OrbitalElementsTest do
   use ExUnit.Case, async: true
 
   alias Sidereon.OrbitalElements
+  alias Sidereon.Test.CoreGolden
 
   # Vallado "Fundamentals of Astrodynamics" example 2-5 Cartesian state (km, km/s).
   @r {6524.834, 6862.875, 6448.296}
@@ -10,6 +11,9 @@ defmodule Sidereon.OrbitalElementsTest do
   test "rv2coe returns classical elements for an inclined elliptical orbit" do
     assert {:ok, coe} = OrbitalElements.rv2coe(@r, @v)
     assert coe.orbit_type == :elliptical_inclined
+    expected = CoreGolden.load("benchmarks.json")["elements"]
+    assert [coe.p, coe.a, coe.ecc, coe.incl, coe.raan, coe.argp, coe.nu] === CoreGolden.f(expected)
+
     # Eccentricity and inclination from the Vallado worked example.
     assert_in_delta coe.ecc, 0.832853, 1.0e-5
     assert_in_delta coe.incl, 1.5336056, 1.0e-6
@@ -20,6 +24,10 @@ defmodule Sidereon.OrbitalElementsTest do
 
     assert {:ok, %{position_km: {rx, ry, rz}, velocity_km_s: {vx, vy, vz}}} =
              OrbitalElements.coe2rv(coe)
+
+    [position, velocity] = CoreGolden.load("benchmarks.json")["cartesian"]
+    assert {rx, ry, rz} === CoreGolden.tuple3(position)
+    assert {vx, vy, vz} === CoreGolden.tuple3(velocity)
 
     {ox, oy, oz} = @r
     {ovx, ovy, ovz} = @v

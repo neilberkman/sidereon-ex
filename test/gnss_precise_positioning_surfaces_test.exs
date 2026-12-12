@@ -3,6 +3,7 @@ defmodule Sidereon.GNSS.PrecisePositioningSurfacesTest do
 
   alias Sidereon.GNSS.PrecisePositioning.{CycleSlip, Kinematic, Prep, RAIM, TEC}
   alias Sidereon.GNSS.Time.ExactEpoch
+  alias Sidereon.Test.CoreGolden
 
   @f1 1_575_420_000.0
   @f2 1_227_600_000.0
@@ -208,11 +209,8 @@ defmodule Sidereon.GNSS.PrecisePositioningSurfacesTest do
     assert Enum.all?(statistics.statistics, &(&1.code_testable and not &1.phase_testable))
 
     assert {:ok, accuracy} = RAIM.fault_free_accuracy_bounds(geometry, List.duplicate(1.0, 5), {0.7, -1.2, 0.0}, config)
-    # Unit weights leave the DOP normal matrix and cofactor unchanged. Core now
-    # inverts the chi-square upper tail directly instead of bisecting a rounded
-    # CDF; sqrt(chi2_inv(0.999, 1)) changes the final product by under 3e-14.
-    assert_in_delta accuracy.hpl_m, 4.684799866357605, 3.0e-14
-    assert_in_delta accuracy.vpl_m, 3.2295555725090805, 3.0e-14
+    expected = CoreGolden.load("defaults.json")["protection"]
+    assert [accuracy.hpl_m, accuracy.vpl_m] === CoreGolden.f(expected["unit"])
 
     assert {:error, %RAIM.Error{kind: :invalid_geometry, field: "geometry"}} =
              RAIM.global_test_with_geometry(residuals, tl(geometry), config)
@@ -237,17 +235,13 @@ defmodule Sidereon.GNSS.PrecisePositioningSurfacesTest do
     geometry = Enum.with_index(lines, 1) |> Enum.map(fn {line, i} -> %{satellite_id: "G0#{i}", line_of_sight: line} end)
     weights = [0.1, 0.2, 0.15, 0.3, 0.12, 0.25]
     receiver = {0.9729221285256829, 0.21862976222017672, 0.0}
-    # The fixture uses uniform inverse-sigma 0.1; unit weights divide both
-    # Brown levels by ten, by the core fixture's stated effective sigma.
+    expected = CoreGolden.load("defaults.json")["protection"]
     assert {:ok, unweighted} = RAIM.protection_levels(geometry, receiver)
-    assert_in_delta unweighted.hpl_m, 57.88791796217799, 1.0e-9
-    assert_in_delta unweighted.vpl_m, 73.37084828641182, 1.0e-9
+    assert [unweighted.hpl_m, unweighted.vpl_m] === CoreGolden.f(expected["unweighted"])
     assert {:ok, protection} = RAIM.protection_levels_with_weights(geometry, weights, receiver)
-    assert_in_delta protection.hpl_m, 314.13078984613486, 1.0e-8
-    assert_in_delta protection.vpl_m, 466.26302292463527, 1.0e-8
+    assert [protection.hpl_m, protection.vpl_m] === CoreGolden.f(expected["weighted"])
     assert {:ok, accuracy} = RAIM.fault_free_accuracy_bounds(geometry, weights, receiver)
-    assert_in_delta accuracy.hpl_m, 120.18361276551951, 1.0e-8
-    assert_in_delta accuracy.vpl_m, 163.34553880706616, 1.0e-8
+    assert [accuracy.hpl_m, accuracy.vpl_m] === CoreGolden.f(expected["accuracy"])
   end
 
   test "RAIM reports residual degrees of freedom beyond the core limit" do

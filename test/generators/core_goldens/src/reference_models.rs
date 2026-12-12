@@ -540,6 +540,7 @@ fn attitude_section() -> Value {
     let r0_km = sun0.map(|v| (v / 1000.0) * 2.0_f64.powi(-13));
     let v0_km_s = [-r0_km[1] * 1.0e-4, r0_km[0] * 1.0e-4, 0.0];
     let mut dense_opts = IntegratorOptions::default();
+    dense_opts.method = Some(IntegrationMethod::DormandPrince54);
     dense_opts.dense_output = true;
     let radial_dense = StatePropagator::new(
         0.0,

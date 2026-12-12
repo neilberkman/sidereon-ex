@@ -2,6 +2,7 @@ defmodule Sidereon.GeoidTest do
   use ExUnit.Case, async: true
 
   alias Sidereon.Geoid
+  alias Sidereon.Test.CoreGolden
 
   setup_all do
     header =
@@ -18,8 +19,8 @@ defmodule Sidereon.GeoidTest do
   end
 
   test "built-in grid returns documented node undulations (radians)" do
-    assert_in_delta Geoid.undulation(0.0, 0.0), 17.0, 1.0e-12
-    assert_in_delta Geoid.undulation(0.0, 90.0 * :math.pi() / 180.0), -60.0, 1.0e-12
+    expected = CoreGolden.load("defaults.json")["geodesy"]["equator_m"]
+    assert [Geoid.undulation(0.0, 0.0), Geoid.undulation(0.0, :math.pi() / 2.0)] === CoreGolden.f(expected)
   end
 
   test "orthometric and ellipsoidal height conversions invert each other" do

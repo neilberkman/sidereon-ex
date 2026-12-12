@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core af54f0127ab3ca6ffdf0ff7297ca2740f38807d7 orbit score and parameter fit",
+  "source": "sidereon-core 20529ba8876c72672ce2072beb7d92b654489a12 orbit score and parameter fit",
   "score": {
     "scored": 73,
     "clocked": 0,
@@ -33,6 +33,20 @@
       "0x3ff4daa4ce375b15"
     ]
   },
+  "late_failure": "batch least squares did not converge",
+  "late_initial": [
+    "0x41d7832270000000",
+    [
+      "0x40ba7a0000000000",
+      "0x0000000000000000",
+      "0x0000000000000000"
+    ],
+    [
+      "0x0000000000000000",
+      "0x401e000000000000",
+      "0x3ff0000000000000"
+    ]
+  ],
   "late_fit_samples": [
     [
       1577880000000000000,
@@ -45,49 +59,49 @@
     [
       1577880120000000000,
       [
-        "0x41599e38bbf12b42",
-        "0x412b61a9f38bef4a",
-        "0x40fd34f98ba0d217"
+        "0x41599e38bbf131d3",
+        "0x412b61a9f38b5ac5",
+        "0x40fd34f98ba02874"
       ]
     ],
     [
       1577880240000000000,
       [
-        "0x4158e87f94909fcb",
-        "0x413b21167e460010",
-        "0x410cf017fccee5d7"
+        "0x4158e87f9490ab14",
+        "0x413b21167e450caf",
+        "0x410cf017fccdd012"
       ]
     ],
     [
       1577880360000000000,
       [
-        "0x4157bd1055e6c1de",
-        "0x4144088d41ccb542",
-        "0x41155e7488f59167"
+        "0x4157bd1055e6d2e4",
+        "0x4144088d41cbe5c2",
+        "0x41155e7488f4a4b0"
       ]
     ],
     [
       1577880480000000000,
       [
-        "0x4156210b6ba92e55",
-        "0x414a2185978009e7",
-        "0x411bdf7d6bc83d37"
+        "0x4156210b6ba942ee",
+        "0x414a2185977ee520",
+        "0x411bdf7d6bc6ef8a"
       ]
     ],
     [
       1577880600000000000,
       [
-        "0x41541b8e91d50c34",
-        "0x414fbdea175d63bb",
-        "0x4120edd22c928a55"
+        "0x41541b8e91d529a5",
+        "0x414fbdea175bfd59",
+        "0x4120edd22c91bdb4"
       ]
     ],
     [
       1577880720000000000,
       [
-        "0x4151b5a41e676a39",
-        "0x41526104cbe6932d",
-        "0x41239aafc589f7ae"
+        "0x4151b5a41e67820a",
+        "0x41526104cbe5b39e",
+        "0x41239aafc588f92a"
       ]
     ]
   ],
@@ -95,18 +109,18 @@
     "initial_state": [
       "0x3db2f59de9400000",
       [
-        "0x40bb57ffeb5a5ccd",
-        "0xbf1bf92a1cb2ba47",
-        "0xbeeb69c9ddf1f05a"
+        "0x40bb57ffeb5a5f99",
+        "0xbf1bf927ee645942",
+        "0xbeeb69c788c8e83a"
       ],
       [
-        "0x3eccae19e5d7929c",
-        "0x401e000034d096ee",
-        "0x3ff00000198c6357"
+        "0x3eccae1c70dbf1f3",
+        "0x401e000034d092d3",
+        "0x3ff00000198c6126"
       ]
     ],
-    "condition_number": "0x4034e093e5de8de7",
-    "iterations": 3
+    "condition_number": "0x4034e093e5de6810",
+    "iterations": 4
   },
   "fit_defaults": {
     "observation_sigma_m": "0x3ff0000000000000",
@@ -119,58 +133,58 @@
     "initial_state": [
       "0x41c342fe79979674",
       [
-        "0x40d29c79c0f2c94e",
-        "0x40c7472138f7a4a9",
+        "0x40d29c79c0f2c94c",
+        "0x40c7472138f7a4a3",
         "0xc0cb8b7a52df0d62"
       ],
       [
-        "0xbfac39b121b84d42",
-        "0x4007b2db0769f599",
-        "0x400402e6f4236168"
+        "0xbfac39b121b84c7e",
+        "0x4007b2db0769f5a0",
+        "0x400402e6f4236164"
       ]
     ],
-    "condition_number": "0x40936678dd896b2f",
+    "condition_number": "0x40936678dd896b22",
     "iterations": 3,
-    "rms_3d_m": "0x401bedbe68bda3f6"
+    "rms_3d_m": "0x401bedbe68766ee8"
   },
   "ill_conditioned": {
-    "condition_number": "0x4070c8ec05d70de7",
+    "condition_number": "0x4070c8ec05d709c3",
     "limit": "0x3ff8000000000000",
     "weakest": [
       [
         "vx_km_s",
-        "0x3fe843b4ecaf5c9f"
+        "0x3fe843b4ecaf5d0e"
       ],
       [
         "empirical.radial.constant",
-        "0xbfe2fe2fcdf18f09"
+        "0xbfe2fe2fcdf18eb6"
       ],
       [
         "x_km",
-        "0xbfcb8db90951a973"
+        "0xbfcb8db90951aa61"
       ],
       [
         "vy_km_s",
-        "0x3fc3a016bbd2f037"
+        "0x3fc3a016bbd2eb9c"
       ]
     ]
   },
   "singular": {
-    "condition_number": "0x46bc23d00da7229b",
+    "condition_number": "0x46b51aa186306aef",
     "weakest": [
       [
-        "ecom2.d0",
-        "0x3fe6a09e667f3bcd"
+        "ecom1.d0",
+        "0x3fe6a09e667f3bd0"
       ],
       [
-        "ecom1.d0",
-        "0xbfe6a09e667f3bcc"
+        "ecom2.d0",
+        "0xbfe6a09e667f3bc9"
       ]
     ]
   },
   "no_convergence": {
     "iterations": 1,
-    "last_step_sigmas": "0x40472b945dd8cb98"
+    "last_step_sigmas": "0x40472b9459ee1568"
   },
   "radial_seed": [
     "0x3db0000000000000",
@@ -194,14 +208,14 @@
     "initial_state": [
       "0x3db2f59de9400000",
       [
-        "0x40bb57fffffffb12",
-        "0xbde07f34ab5a7c3e",
-        "0xbdb1a0a6a584d105"
+        "0x40bb57fffffffe1a",
+        "0x3dc83432e48b84e2",
+        "0x3d99e06836e8ee2f"
       ],
       [
-        "0xbd8e5937b4fdf3b6",
-        "0x401e000000000526",
-        "0x3ff00000000002c1"
+        "0x3d0b67ac28f5c28f",
+        "0x401dffffffffffae",
+        "0x3fefffffffffffb0"
       ]
     ],
     "names": [
@@ -213,210 +227,210 @@
       "vz_km_s",
       "empirical.radial.constant"
     ],
-    "force_parameter": "0x3e45798ea8fbad93",
+    "force_parameter": "0x3e45798f315076cc",
     "sigmas": [
-      "0x3dfe55bca037c1e7",
-      "0x3df8871c655f26b7",
-      "0x3df7b1c986de36ce",
-      "0x3d89ac2d46f799e6",
-      "0x3d71e8e4498f8435",
-      "0x3d6b3da8406db7e6",
-      "0x3d027eb7d550ace6"
+      "0x3df2d1ebefb8905f",
+      "0x3dee6f372711cf69",
+      "0x3ded668529d0bdfc",
+      "0x3d7fdadb27d96534",
+      "0x3d663900b4f7aead",
+      "0x3d60e6826d894276",
+      "0x3cf6f2e8d89feea2"
     ],
     "covariance": {
       "matrix": [
         [
-          "0x3c0cc1a762d39178",
-          "0x3bddd6cb28d997b6",
-          "0x3bafd40be74e7cb6",
-          "0xbb92e715b1f41ac5",
-          "0xbb6b9ebbaadd9da1",
-          "0xbb3d761d830e851d",
-          "0x3b043045dadaa724"
+          "0x3bf623150ccd1a66",
+          "0x3bc6f86d6d72cb8a",
+          "0x3b988074b902fd23",
+          "0xbb7d1a5c8a43696d",
+          "0xbb554320d24a0995",
+          "0xbb26ae00e04ef9c8",
+          "0x3aef152fd05876f8"
         ],
         [
-          "0x3bddd6cb28d99d93",
-          "0x3c02cce50fbf3f91",
-          "0x3b95d1acba5f3606",
-          "0xbb73b7865081314f",
-          "0xbb744d2deb6ef6f6",
-          "0xbb2409b59f3eb14f",
-          "0x3aec7322fbb651b3"
+          "0x3bc6f86d6d72cc88",
+          "0x3becf209f03f7ef0",
+          "0x3b80cbe9f71c21a0",
+          "0xbb5e5b47b9a33f92",
+          "0xbb5f41b11dd8a4df",
+          "0xbb0ed9d04e7e556c",
+          "0x3ad5e6a389da0d3b"
         ],
         [
-          "0x3bafd40be74e85ec",
-          "0x3b95d1acba5f36db",
-          "0x3c018b6d74389186",
-          "0xbb450806bc4589ef",
-          "0xbb2409b59f3eb192",
-          "0xbb6f608e158c4399",
-          "0x3abe58add94b01d8"
+          "0x3b988074b902fc79",
+          "0x3b80cbe9f71c212e",
+          "0x3beb0319cedf0ee2",
+          "0xbb3030aec96821fe",
+          "0xbb0ed9d04e7e5533",
+          "0xbb58278ca11c1846",
+          "0x3aa75c6a2ca45285"
         ],
         [
-          "0xbb92e715b1f41cc8",
-          "0xbb73b7865081306d",
-          "0xbb450806bc4587f8",
-          "0x3b2498a525ddd664",
-          "0x3b0224c87e07b17e",
-          "0x3ad35a6f755d89cf",
-          "0xba9c2d84f5704838"
+          "0xbb7d1a5c8a4369af",
+          "0xbb5e5b47b9a33f06",
+          "0xbb3030aec9682248",
+          "0x3b0fb5e16d110fb9",
+          "0x3aebef35e36d1bbf",
+          "0x3abdcbf536dac8bc",
+          "0xba85b10bf29fe0bd"
         ],
         [
-          "0xbb6b9ebbaadda2b1",
-          "0xbb744d2deb6ef6f2",
-          "0xbb2409b59f3eb0b5",
-          "0x3b0224c87e07b230",
-          "0x3af40c23055f6cb8",
-          "0x3ab25bd54463479a",
-          "0xba7b49e5cf87229f"
+          "0xbb554320d24a09e0",
+          "0xbb5f41b11dd8a4cb",
+          "0xbb0ed9d04e7e55ab",
+          "0x3aebef35e36d1bd4",
+          "0x3adedd8d06b28d18",
+          "0x3a9c43f76f5b566c",
+          "0xba6501d22d129cbc"
         ],
         [
-          "0xbb3d761d830e8b5c",
-          "0xbb2409b59f3eb170",
-          "0xbb6f608e158c4397",
-          "0x3ad35a6f755d8ada",
-          "0x3ab25bd5446347d4",
-          "0x3ae73082b9a36da3",
-          "0xba4d1b9fcc4be0a3"
+          "0xbb26ae00e04ef98f",
+          "0xbb0ed9d04e7e54c9",
+          "0xbb58278ca11c1845",
+          "0x3abdcbf536dac876",
+          "0x3a9c43f76f5b5627",
+          "0x3ad1d9fdc506e607",
+          "0xba366857a78b51ee"
         ],
         [
-          "0x3b043045dadaaae7",
-          "0x3aec7322fbb6519b",
-          "0x3abe58add94b009a",
-          "0xba9c2d84f5704946",
-          "0xba7b49e5cf8722a4",
-          "0xba4d1b9fcc4be055",
-          "0x3a1561093795665b"
+          "0x3aef152fd0587769",
+          "0x3ad5e6a389da0cfc",
+          "0x3aa75c6a2ca452dd",
+          "0xba85b10bf29fe0ca",
+          "0xba6501d22d129cba",
+          "0xba366857a78b521e",
+          "0x3a0075341246a5e1"
         ]
       ],
       "correlation": [
         [
           "0x3ff0000000000000",
-          "0x3fc488773eea1bfc",
-          "0x3f96ac1507c51fc1",
-          "0xbfe8dad7cc4fab5d",
-          "0xbfda0780b2d9fba7",
-          "0xbfb2410b0cafdfc4",
-          "0x3fe26c7c5de36366"
+          "0x3fc488773ee6e708",
+          "0x3f96ac1507c17cff",
+          "0xbfe8dad7cc4f4e6e",
+          "0xbfda0780b2d95031",
+          "0xbfb2410b0caf451a",
+          "0x3fe26c7c5de2e999"
         ],
         [
-          "0x3fc488773eea1bfc",
+          "0x3fc488773ee6e708",
           "0x3ff0000000000000",
-          "0x3f8338d9d49080f2",
-          "0xbfd00820e1c68308",
-          "0xbfe7a9750d3c0e92",
-          "0xbf9eb5a7511c5b88",
-          "0x3fd00e0a4c9d0abb"
+          "0x3f8338d9d48e2974",
+          "0xbfd00820e1c438f2",
+          "0xbfe7a9750d3ba390",
+          "0xbf9eb5a751188a07",
+          "0x3fd00e0a4c9abda7"
         ],
         [
-          "0x3f96ac1507c51fc1",
-          "0x3f8338d9d49080f2",
+          "0x3f96ac1507c17cff",
+          "0x3f8338d9d48e2974",
           "0x3ff0000000000000",
-          "0xbfa1b3b1dd2830ce",
-          "0xbf982d1598717a9b",
-          "0xbfe8e3b51fa27809",
-          "0x3fa1ba38f2ca2d33"
+          "0xbfa1b3b1dd259829",
+          "0xbf982d15986e8e4a",
+          "0xbfe8e3b51fa277ae",
+          "0x3fa1ba38f2c790d8"
         ],
         [
-          "0xbfe8dad7cc4fab5d",
-          "0xbfd00820e1c68308",
-          "0xbfa1b3b1dd2830ce",
+          "0xbfe8dad7cc4f4e6e",
+          "0xbfd00820e1c438f2",
+          "0xbfa1b3b1dd259829",
           "0x3ff0000000000000",
-          "0x3fe4343860d356e9",
-          "0x3fbc567205e24819",
-          "0xbfee62763abcaa92"
+          "0x3fe4343860d31066",
+          "0x3fbc567205e1afbc",
+          "0xbfee62763abcab28"
         ],
         [
-          "0xbfda0780b2d9fba7",
-          "0xbfe7a9750d3c0e92",
-          "0xbf982d1598717a9b",
-          "0x3fe4343860d356e9",
+          "0xbfda0780b2d95031",
+          "0xbfe7a9750d3ba390",
+          "0xbf982d15986e8e4a",
+          "0x3fe4343860d31066",
           "0x3ff0000000000000",
-          "0x3fb34438e7ee3814",
-          "0xbfe51711bff3dbf0"
+          "0x3fb34438e7edafd9",
+          "0xbfe51711bff38b4b"
         ],
         [
-          "0xbfb2410b0cafdfc4",
-          "0xbf9eb5a7511c5b88",
-          "0xbfe8e3b51fa27809",
-          "0x3fbc567205e24819",
-          "0x3fb34438e7ee3814",
+          "0xbfb2410b0caf451a",
+          "0xbf9eb5a751188a07",
+          "0xbfe8e3b51fa277ae",
+          "0x3fbc567205e1afbc",
+          "0x3fb34438e7edafd9",
           "0x3ff0000000000000",
-          "0xbfbd949e7dbd4ebf"
+          "0xbfbd949e7dbca66c"
         ],
         [
-          "0x3fe26c7c5de36366",
-          "0x3fd00e0a4c9d0abb",
-          "0x3fa1ba38f2ca2d33",
-          "0xbfee62763abcaa92",
-          "0xbfe51711bff3dbf0",
-          "0xbfbd949e7dbd4ebf",
+          "0x3fe26c7c5de2e999",
+          "0x3fd00e0a4c9abda7",
+          "0x3fa1ba38f2c790d8",
+          "0xbfee62763abcab28",
+          "0xbfe51711bff38b4b",
+          "0xbfbd949e7dbca66c",
           "0x3ff0000000000000"
         ]
       ],
-      "variance_factor": "0x3d529fa9cb50f472",
+      "variance_factor": "0x3d3cac663e511a72",
       "degrees_of_freedom": 14
     },
     "residuals": [
       [
         "0x3db2f59de9400000",
         "0x0000000000000000",
-        "0x3eb33ffffffffff6",
-        "0x3e8040d99cea631d",
-        "0x3dbe94e3fdde7a32"
+        "0x3e9daffffffffffa",
+        "0xbe67d8c4da80311c",
+        "0xbdad49d48b602908"
       ],
       [
         "0x405e0000000000c1",
         "0x405dffffffd513b3",
-        "0x3ead7d0a4e6f2026",
-        "0xbe440bdbafb94f18",
-        "0x3dbb7d742a19cc6d"
+        "0x3ec2057513910b27",
+        "0xbe69b2c629921364",
+        "0xbdeb5b9eaed253e3"
       ],
       [
         "0x406dffffffffff8a",
         "0x406dffffffd514d9",
-        "0x3ea462bcf9139c4f",
-        "0xbe7db593024fb022",
-        "0xbdbb7d742a19cd77"
+        "0x3e96dd8d1a07cc03",
+        "0x3e55ddb1beda1c4c",
+        "0xbdf2a294e662b911"
       ],
       [
         "0x40767fffffffffdc",
         "0x40767fffffdfd06d",
-        "0x3e970988022ba776",
-        "0xbe8761a58333e7b6",
-        "0x3de3081558393f5c"
+        "0x3e876a92d7e70ed3",
+        "0xbe56d9c4de524876",
+        "0xbdec8c200455de5e"
       ],
       [
         "0x407dfffffffffff2",
         "0x407dffffffd5166c",
-        "0x3e79fa21cadfcace",
-        "0xbe839bd7b5f6358f",
-        "0x3da9601c75a1b3d7"
+        "0x3e6cf100340b6ee7",
+        "0xbe66ed467110169c",
+        "0xbdf1f9697dfd2c3a"
       ],
       [
         "0x4082c00000000005",
         "0x4082bfffffe52e36",
-        "0xbe8077bd75b59bdb",
-        "0xbe6313a7ad47cf15",
-        "0x3de416c132754f3c"
+        "0xbea9f9eaea2229da",
+        "0xbe50146f3654a5d1",
+        "0xbe03d3163be646d2"
       ],
       [
         "0x4086800000000011",
         "0x40867fffffdfd136",
-        "0xbe943ac3645f92c8",
-        "0x3e83d618b7362ab9",
-        "0x3dfc04ca1737d3ac"
+        "0x3e7dad5a44c3c687",
+        "0xbe643d6de52858d5",
+        "0xbdfc8c200455dd6b"
       ]
     ],
-    "seed_rms_3d_m": "0x403183da553d307d",
+    "seed_rms_3d_m": "0x403183da537e94f4",
     "iterations": 3,
     "residual_stats": [
-      "0x3ea4ce06a91dabf2",
-      "0x3e802f84ba7c0033",
-      "0x3de7bea992e067cf",
-      "0x3ea531d3ca2c1a62"
+      "0x3eadefc4d0d486dd",
+      "0x3e62d1a88b43b937",
+      "0x3df63280d821b1ee",
+      "0x3eadf5ae9e0ca217"
     ],
-    "condition_number": "0x4070c8eb369bef4c",
+    "condition_number": "0x4070c8eb369c0be7",
     "samples": [
       [
         0,
@@ -429,49 +443,49 @@
       [
         120000000000,
         [
-          "0x415a7ad24a1dd5bf",
-          "0x412b63a82251493f",
-          "0x40fd3719be349267"
+          "0x415a7ad24a1ddfec",
+          "0x412b63a822514dfb",
+          "0x40fd3719be349776"
         ]
       ],
       [
         240000000000,
         [
-          "0x4159d07161bf2afa",
-          "0x413b291542d89236",
-          "0x410cf89f363c57b3"
+          "0x4159d07161bf30f0",
+          "0x413b291542d89131",
+          "0x410cf89f363c56a1"
         ]
       ],
       [
         360000000000,
         [
-          "0x4158b7b15709ed1c",
-          "0x4144161b945c7cee",
-          "0x41156cea37da1ede"
+          "0x4158b7b15709f624",
+          "0x4144161b945c7bc5",
+          "0x41156cea37da1da4"
         ]
       ],
       [
         480000000000,
         [
-          "0x415735545abfceaa",
-          "0x414a41da6acbd390",
-          "0x411c01fa0b8414de"
+          "0x415735545abfdb6a",
+          "0x414a41da6acbd20e",
+          "0x411c01fa0b84134b"
         ]
       ],
       [
         600000000000,
         [
-          "0x41554fe442b2d541",
-          "0x414ffd83a1f85d22",
-          "0x41210fbdabb7a924"
+          "0x41554fe442b2e3c9",
+          "0x414ffd83a1f85871",
+          "0x41210fbdabb7a6a6"
         ]
       ],
       [
         720000000000,
         [
-          "0x41530f93d3370f55",
-          "0x415298630c79434e",
-          "0x4123d5befc3d149b"
+          "0x41530f93d33725ee",
+          "0x415298630c7943fb",
+          "0x4123d5befc3d1553"
         ]
       ]
     ]

@@ -6,6 +6,7 @@ defmodule Sidereon.Build020BindingsTest do
   alias Sidereon.ErrorMetrics.PercentileRadius
   alias Sidereon.ErrorMetrics.PositionCovariance
   alias Sidereon.ErrorMetrics.PositionErrorMetrics
+  alias Sidereon.Test.CoreGolden
 
   @sigma 3.25
 
@@ -27,7 +28,7 @@ defmodule Sidereon.Build020BindingsTest do
     assert {:ok, %ErrorEllipse{} = ellipse} = ErrorMetrics.error_ellipse_from_enu_covariance(covariance)
     assert_in_delta ellipse.semi_major_m, @sigma, 1.0e-12
     assert_in_delta ellipse.semi_minor_m, @sigma, 1.0e-12
-    assert_in_delta ellipse.orientation_rad, 0.0, 1.0e-12
+    assert ellipse.orientation_rad === CoreGolden.f(CoreGolden.load("defaults.json")["orientation_rad"])
 
     assert {:ok, %PercentileRadius{} = horizontal} = ErrorMetrics.horizontal_radius_at(covariance, 0.95)
     assert horizontal.approx_valid == metrics.r95_m.approx_valid
@@ -37,7 +38,7 @@ defmodule Sidereon.Build020BindingsTest do
     assert_in_delta spherical.radius_m, metrics.sep_m.radius_m, 1.0e-12
 
     assert {:ok, vertical} = ErrorMetrics.vertical_radius_at(@sigma * @sigma, 0.5)
-    assert_in_delta vertical, 0.6744897501960817 * @sigma, 1.0e-12
+    assert vertical === CoreGolden.f(CoreGolden.load("defaults.json")["vertical_m"])
   end
 
   test "elongated covariance matches closed-form ellipse axes" do

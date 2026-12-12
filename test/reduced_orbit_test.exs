@@ -76,7 +76,10 @@ defmodule Sidereon.GNSS.ReducedOrbitTest do
           {NaiveDateTime.add(~N[1900-01-01 00:00:00], k * 900, :second), {7_000_000.0, 0.0, 0.0}}
         end
 
-      assert {:error, {:ut1_outside_coverage, :before_coverage}} = ReducedOrbit.fit(old_samples)
+      assert {:error, :invalid_input} = ReducedOrbit.fit(old_samples)
+
+      assert {:error, {:ut1_outside_coverage, :before_coverage}} =
+               ReducedOrbit.fit(old_samples, time_scale: "TDB")
     end
   end
 

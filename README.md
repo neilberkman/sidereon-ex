@@ -273,11 +273,18 @@ positioning, and conjunction screening; more notebooks live under
 
 ## SP3 interpolation policy and continuity
 
-Precise orbit interpolation fits polynomial stencils over consecutive ephemeris
-nodes. `Sidereon.GNSS.SP3.load/2`, `Sidereon.GNSS.SP3.parse/2`, and
-`Sidereon.GNSS.SP3.parse_exact/3` accept optional `:gap_threshold_factor`
-(default `1.5`, must be > 1.0) to configure the multiple of nominal node
-spacing above which consecutive records mark a coverage gap:
+Parsed SP3 products and their cached interpolants use RTKLIB's eleven-epoch
+Neville interpolation after correcting for Earth rotation. The default spans
+irregular sampling intervals when all eleven epochs have orbit data. Product
+clocks interpolate linearly between adjacent records and hold the edge value
+outside them. Sources built from samples use cubic splines on each clock arc.
+`Sidereon.GNSS.SP3.position/4` requires `extrapolate: true` to
+query beyond the product span, up to 900 seconds at either end.
+
+`Sidereon.GNSS.SP3.load/2`, `Sidereon.GNSS.SP3.parse/2`, and
+`Sidereon.GNSS.SP3.parse_exact/3` accept a `:gap_threshold_factor` greater
+than 1.0. For an explicit gap policy, the factor sets the multiple of nominal
+node spacing above which consecutive records mark a coverage gap.
 
 ```elixir
 # Parse SP3 with a relaxed gap threshold to bridge coverage gaps:
@@ -430,10 +437,11 @@ fit and evaluates them in list order after the built-in configuration and drag.
 
 `Sidereon.Propagator.propagate_to_with_context/3` returns the full integration
 result at a single TDB epoch. It takes the same force options as
-`propagate_state/3`. Set `:method` on `Sidereon.Propagator.IntegratorOptions`
-to `:runge_kutta_4`, `:dormand_prince_54`, or `:dormand_prince_853` to select
-the integration method (`Sidereon.Propagator.IntegrationMethod`). With
-`dense_output: true` on the DP5(4) integration options,
+`propagate_state/3`. In `Sidereon.Propagator.IntegratorOptions`, the default
+`method: :automatic` selects DP853 for adaptive state and variational
+propagation and RK4 for fixed steps. To choose a method explicitly, use
+`:runge_kutta_4`, `:dormand_prince_54` or `:dormand_prince_853`.
+With `method: :dormand_prince_54` and `dense_output: true`,
 `DenseOutput.coverage/1` gives the earliest and latest covered epochs and
 `DenseOutput.eval/2` gives the GCRF state at an epoch on the arc.
 
@@ -474,8 +482,8 @@ reproducing Orekit 13.1.10 with equivalent input data and force models. The
 default `max_iterations` is 40. `OrbitParameterFit.iterations` counts
 Gauss–Newton steps.
 
-Both estimators honour an explicit `integrator_options.method`. With that
-field unset, `integrator: :rk4` selects RK4. Otherwise normalized QR uses DP853
+Both estimators honour an explicit integration method. With `:automatic` or
+`nil`, `integrator: :rk4` selects RK4. Otherwise normalized QR uses DP853
 and column-scaled uses Dormand–Prince 5(4) (DP54). Select the 4.2.0 algorithm
 with `estimator: :column_scaled`, `integrator: :dp54`,
 `integrator_options: IntegratorOptions.default()`, and `max_iterations: 25`.

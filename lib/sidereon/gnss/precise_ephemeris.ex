@@ -3,13 +3,11 @@ defmodule Sidereon.GNSS.PreciseEphemeris do
   A precise-ephemeris source built directly from samples, with no SP3 text in the
   loop.
 
-  This is the Elixir surface over `sidereon-core`'s sample-backed precise-ephemeris
-  source. The canonical intermediate representation of a precise orbit/clock
-  product is a set of per-satellite ECEF position (+ optional clock) samples on a
-  time axis (`Sidereon.GNSS.PreciseEphemerisSample`); this module builds an
-  interpolatable source from those samples directly. It drives the exact same
-  interpolation substrate the SP3-parsed source uses, so
-  `Sidereon.GNSS.Observables.predict_ranges/3` accepts either kind of source.
+  Each `Sidereon.GNSS.PreciseEphemerisSample` carries an ECEF position and
+  an optional clock offset. Positions use RTKLIB's eleven-node Neville
+  interpolation. Clocks use a cubic spline on each uninterrupted clock arc.
+  `Sidereon.GNSS.Observables.predict_ranges/3` accepts both sample sources
+  and parsed SP3 products.
 
   A built source is held as a resource handle by the BEAM; evaluation operates on
   that handle.
@@ -20,16 +18,15 @@ defmodule Sidereon.GNSS.PreciseEphemeris do
   reasons are `:single_sample_satellite`, `:non_monotonic`, `:out_of_range`,
   `:non_finite`, and `:invalid_accuracy_value`.
 
-  ## Round trip
+  ## Building a source from SP3 samples
 
       {:ok, sp3} = Sidereon.GNSS.SP3.load("igs.sp3")
       samples = Sidereon.GNSS.SP3.precise_ephemeris_samples(sp3)
       {:ok, source} = Sidereon.GNSS.PreciseEphemeris.from_samples(samples)
 
-  For samples that are the faithful image of the interpolation fit nodes (the
-  round-trip case above), the rebuilt source interpolates and predicts ranges
-  byte-identically to the SP3-parsed source. Samples carrying lower precision
-  interpolate at that precision.
+  For linear clock interpolation between product records, use
+  `Sidereon.GNSS.PreciseEphemeris.Interpolant.from_sp3/1` on the parsed
+  product. The two clock models can give different offsets between records.
   """
 
   alias Sidereon.GNSS.Core.Types

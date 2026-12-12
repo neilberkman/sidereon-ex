@@ -2,6 +2,7 @@ defmodule Sidereon.GeofenceTest do
   use ExUnit.Case, async: true
 
   alias Sidereon.Geofence
+  alias Sidereon.Test.CoreGolden
 
   @vertices [
     {37.0, -122.0},
@@ -36,19 +37,14 @@ defmodule Sidereon.GeofenceTest do
   end
 
   test "pins core containment and signed boundary distance", %{fence: fence} do
-    # Reference literals generated from sidereon-core through this binding
-    # against the patched core on 2026-07-05.
+    expected = CoreGolden.load("defaults.json")["geodesy"]
     assert {:ok, true} = Geofence.containment(fence, @inside)
     assert {:ok, false} = Geofence.containment(fence, @outside)
 
     assert {:ok, inside_distance_m} = Geofence.distance_to_boundary(fence, @inside)
     assert {:ok, outside_distance_m} = Geofence.distance_to_boundary(fence, @outside)
 
-    # Boundary distance comes from the iterative geodesic inverse, which is not
-    # bit-reproducible across architectures; the bound is the core's documented
-    # geodesic accuracy (1e-8 m), not the authoring machine's bits.
-    assert_in_delta inside_distance_m, 445.0292149661649, 1.0e-8
-    assert_in_delta outside_distance_m, -1109.7675457950174, 1.0e-8
+    assert [inside_distance_m, outside_distance_m] === CoreGolden.f(expected["boundary_m"])
   end
 
   test "pins uncertainty-aware containment probability with selectable methods", %{fence: fence} do
@@ -58,12 +54,8 @@ defmodule Sidereon.GeofenceTest do
     assert {:ok, planar} =
              Geofence.containment_probability(fence, @near_south_boundary, @uncertainty, method: :planar_quadrature)
 
-    # These probabilities are functions of the iterative geodesic boundary
-    # distance (accurate to 1e-8 m, not bit-reproducible across architectures);
-    # with the scenario's probability sensitivity that admits ~1e-11 of noise,
-    # so pin at 1e-9 rather than machine epsilon.
-    assert_in_delta boundary_normal, 0.6706009594981661, 1.0e-9
-    assert_in_delta planar, 0.6704721891040564, 1.0e-9
+    expected = CoreGolden.load("defaults.json")["geodesy"]
+    assert [boundary_normal, planar] === CoreGolden.f(expected["probability"])
 
     assert {:error, :invalid_probability_method} =
              Geofence.containment_probability(fence, @near_south_boundary, @uncertainty, method: :unknown)

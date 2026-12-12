@@ -190,7 +190,7 @@ defmodule Sidereon.OrbitAttitudeTest do
   end
 
   test "DP5(4) returns continuous output with closed coverage", %{golden: golden} do
-    integration = %{IntegratorOptions.default() | dense_output: true}
+    integration = %{IntegratorOptions.default() | dense_output: true, method: :dormand_prince_54}
     initial = {0.0, {7000.0, 0.0, 0.0}, {0.0, 7.546049108166282, 0.0}}
 
     assert {:ok, %PropagationResult{dense: %DenseOutput{} = dense} = result} =
@@ -222,7 +222,7 @@ defmodule Sidereon.OrbitAttitudeTest do
     assert {:ok, %PropagationResult{dense: nil, points: [^initial, final]}} =
              Propagator.propagate_to_with_context(initial, 600.0)
 
-    assert final === state(expected["final_state"])
+    assert final === state(expected["automatic"])
   end
 
   test "yaw-law refusals preserve the invalid parameter, epoch and domain limit" do

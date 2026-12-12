@@ -13,8 +13,8 @@ use sidereon_core::astro::covariance::{
 };
 use sidereon_core::astro::propagator::{
     transport_covariance, CovarianceFrame, CovariancePropagationOptions, CovarianceSegment,
-    IntegratorKind, IntegratorOptions, LabeledCovariance6, ProcessNoise, PropagationContext,
-    StatePropagator, StateTransitionMatrix,
+    IntegrationMethod, IntegratorKind, IntegratorOptions, LabeledCovariance6, ProcessNoise,
+    PropagationContext, StatePropagator, StateTransitionMatrix,
 };
 use sidereon_core::astro::state::CartesianState;
 
@@ -182,10 +182,11 @@ fn process_noise(term: ProcessNoiseTerm) -> Option<ProcessNoise> {
     }
 }
 
-fn integrator(label: &str) -> Option<IntegratorKind> {
+fn integrator(label: &str) -> Option<(IntegratorKind, IntegrationMethod)> {
     match label {
-        "dp54" => Some(IntegratorKind::Dp54),
-        "rk4" => Some(IntegratorKind::Rk4),
+        "automatic" => Some((IntegratorKind::Dp54, IntegrationMethod::Automatic)),
+        "dp54" => Some((IntegratorKind::Dp54, IntegrationMethod::DormandPrince54)),
+        "rk4" => Some((IntegratorKind::Rk4, IntegrationMethod::RungeKutta4)),
         _ => None,
     }
 }
@@ -398,7 +399,7 @@ fn run_covariance(
     let Some(process_noise) = process_noise(options.process_noise) else {
         return Ok(atom_error(env, atoms::invalid_input()));
     };
-    let Some(integrator) = integrator(&options.integrator) else {
+    let Some((integrator, method)) = integrator(&options.integrator) else {
         return Ok(atom_error(env, atoms::invalid_input()));
     };
     let force_model = if explicit_context {
@@ -410,6 +411,7 @@ fn run_covariance(
         .unwrap_or_else(|| crate::propagation::propagation_context_for_force_model(force_model));
     let initial = state(initial_state);
     let mut integrator_options = IntegratorOptions::default();
+    integrator_options.method = Some(method);
     integrator_options.abs_tol = options.abs_tol;
     integrator_options.rel_tol = options.rel_tol;
     integrator_options.min_step = options.min_step;

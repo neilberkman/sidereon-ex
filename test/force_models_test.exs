@@ -388,7 +388,15 @@ defmodule Sidereon.ForceModelsTest do
     weather = File.read!(Path.join(__DIR__, "fixtures/space_weather/drag_arc.csv"))
     {:ok, table} = SpaceWeather.parse(weather)
     integration = %{IntegratorOptions.default() | dense_output: true}
-    opts = [forces: [:twobody, :j2], additional_forces: [radial, cross], drag: drag, integration: integration]
+
+    opts = [
+      forces: [:twobody, :j2],
+      additional_forces: [radial, cross],
+      drag: drag,
+      integrator: :dp54,
+      integration: integration
+    ]
+
     target = start + 60.0
 
     assert Propagator.propagate_state(initial, [target], opts) === {:ok, [state(expected["fixed"])]}

@@ -491,12 +491,20 @@ defmodule Sidereon.ReferenceModelsTest do
         )
         |> Enum.map(fn {:ok, result} -> result end)
 
-      assert :erlang.term_to_binary(results) === :erlang.term_to_binary(expected)
+      # The first call updates the turn cache. Any task can acquire the provider
+      # lock first, so compare the exact bytes and multiplicity of each result.
+      assert Enum.frequencies_by(results, &:erlang.term_to_binary/1) ===
+               Enum.frequencies_by(expected, &:erlang.term_to_binary/1)
+
+      next = concurrent_epoch + 1.0
+      assert {:ok, actual_next} = OrekitGnssAttitudeProvider.attitude(shared, traj, next)
+      assert {:ok, expected_next} = OrekitGnssAttitudeProvider.attitude(sequential, traj, next)
+      assert :erlang.term_to_binary(actual_next) === :erlang.term_to_binary(expected_next)
 
       # Radial Sun collinear geometry produces nil nominal_yaw_rad and nil dyb.
       r0_km = CoreGolden.tuple3(fx["radial_sun_r0_km"])
       v0_km_s = CoreGolden.tuple3(fx["radial_sun_v0_km_s"])
-      dense_opts = %{IntegratorOptions.default() | dense_output: true}
+      dense_opts = %{IntegratorOptions.default() | dense_output: true, method: :dormand_prince_54}
 
       {:ok, prop_res} =
         Propagator.propagate_to_with_context({0.0, r0_km, v0_km_s}, 300.0, integration: dense_opts)
@@ -958,6 +966,13 @@ defmodule Sidereon.ReferenceModelsTest do
 
       [dp_p, dp_v] = fx["dp853_state"]
       assert prop_res.final_state === {300.0, CoreGolden.tuple3(dp_p), CoreGolden.tuple3(dp_v)}
+
+      assert %IntegratorOptions{method: :automatic} = automatic = IntegratorOptions.default()
+
+      assert {:ok, auto_result} =
+               Propagator.propagate_to_with_context(initial, 300.0, forces: [:twobody], integration: automatic)
+
+      assert :erlang.term_to_binary(auto_result.final_state) === :erlang.term_to_binary(prop_res.final_state)
 
       # Formal covariance inertial fit + zero-DOF formal covariance
       qr_defaults = NormalizedQrOptions.default()

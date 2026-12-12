@@ -2,6 +2,7 @@ defmodule Sidereon.ObservationTest do
   use ExUnit.Case, async: true
 
   alias Sidereon.Observation
+  alias Sidereon.Test.CoreGolden
 
   @au_km 149_597_870.7
 
@@ -29,7 +30,7 @@ defmodule Sidereon.ObservationTest do
     assert {:ok, on_meridian} = Observation.parallactic_angle_deg(45.0, 0.0, 10.0)
     assert_in_delta on_meridian, 0.0, 1.0e-12
     assert {:ok, q} = Observation.parallactic_angle_deg(45.0, 45.0, 0.0)
-    assert_in_delta q, 35.264389682754654, 1.0e-9
+    assert q === CoreGolden.f(CoreGolden.load("defaults.json")["parallactic_deg"])
   end
 
   test "satellite_visual_magnitude tracks the distance term" do

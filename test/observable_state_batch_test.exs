@@ -6,6 +6,7 @@ defmodule Sidereon.ObservableStateBatchTest do
   alias Sidereon.GNSS.PreciseEphemeris.Interpolant
   alias Sidereon.GNSS.PreciseEphemeris.StateBatch
   alias Sidereon.GNSS.SP3
+  alias Sidereon.Test.CoreGolden
 
   @sp3_path Path.join(__DIR__, "fixtures/sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3")
   @receiver {4_027_894.0, 307_046.0, 4_919_474.0}
@@ -36,7 +37,14 @@ defmodule Sidereon.ObservableStateBatchTest do
     assert {:ok, sample_handle_shared} = Interpolant.states_at_shared_j2000_s(sample_interpolant, [sat, sat], midpoint)
 
     assert handle_shared == sp3_shared
-    assert sample_handle_shared == sp3_shared
+    expected = CoreGolden.load("defaults.json")["precise"]
+
+    for {name, batch} <- [{"product", sp3_shared}, {"samples", sample_handle_shared}] do
+      [position, clock] = expected[name]["first"]
+      assert batch.positions_ecef_m === List.duplicate(CoreGolden.tuple3(position), 2)
+      assert batch.clocks_s === List.duplicate(CoreGolden.f(clock), 2)
+      assert batch.statuses === [:valid, :valid]
+    end
 
     assert {:ok, sp3_ranges} = Observables.predict_ranges(sp3, [{sat, @receiver, midpoint}])
     assert {:ok, handle_ranges} = Observables.predict_ranges(interpolant, [{sat, @receiver, midpoint}])

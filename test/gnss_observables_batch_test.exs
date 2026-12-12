@@ -6,6 +6,7 @@ defmodule Sidereon.GNSS.ObservablesBatchTest do
   alias Sidereon.GNSS.SP3
   alias Sidereon.GNSS.Time
   alias Sidereon.NIF
+  alias Sidereon.Test.CoreGolden
 
   @grg Path.join(__DIR__, "fixtures/sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3")
   @rx {3_512_900.0, 780_500.0, 5_248_700.0}
@@ -83,8 +84,7 @@ defmodule Sidereon.GNSS.ObservablesBatchTest do
   end
 
   test "emission_media_batch returns index-aligned arrays and media delays", %{sp3: sp3} do
-    # Reference literals generated from sidereon-core through this binding
-    # against the patched core on 2026-07-05.
+    expected = CoreGolden.load("defaults.json")["precise"]
     {:ok, t_rx_j2000_s} = Time.epoch_to_j2000_seconds_fractional(@epoch)
     requests = [{"G21", t_rx_j2000_s}, {"G16", t_rx_j2000_s}, {"G26", t_rx_j2000_s}]
 
@@ -101,18 +101,10 @@ defmodule Sidereon.GNSS.ObservablesBatchTest do
     assert length(batch.ionosphere_slant_delays_m) == 3
     assert length(batch.troposphere_delays_m) == 3
 
-    assert {x, y, z} = hd(batch.positions_ecef_m)
-    assert_in_delta x, 16_999_913.180000003, 1.0e-9
-    assert_in_delta y, 4_708_560.403000001, 1.0e-9
-    assert_in_delta z, 20_550_418.404999997, 1.0e-9
-
-    assert_in_delta hd(batch.clocks_s), 1.5546298999999998e-5, 1.0e-18
+    assert batch.positions_ecef_m === Enum.map(expected["positions"], &CoreGolden.tuple3/1)
+    assert batch.clocks_s === CoreGolden.f(expected["clocks"])
     assert batch.ionosphere_slant_delays_m == [0.0, 0.0, 0.0]
-
-    assert [tropo_0, tropo_1, tropo_2] = batch.troposphere_delays_m
-    assert_in_delta tropo_0, 2.4261120112807175, 1.0e-15
-    assert_in_delta tropo_1, 2.50692031875299, 1.0e-15
-    assert_in_delta tropo_2, 2.906273871798339, 1.0e-15
+    assert batch.troposphere_delays_m === CoreGolden.f(expected["tropo"])
   end
 
   test "detailed emission errors keep typed causes alongside successful rows", %{sp3: sp3, ids: ids} do

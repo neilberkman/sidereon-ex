@@ -9,6 +9,7 @@ defmodule Sidereon.GNSS.StalenessTest do
   alias Sidereon.GNSS.Staleness.Sp3Selection
   alias Sidereon.GNSS.Staleness.StalenessMetadata
   alias Sidereon.GNSS.Time
+  alias Sidereon.Test.CoreGolden
 
   # One day's worth of GPS precise orbits (2020-06-24, DOY 176). Coverage is the
   # first..last node epoch of this single product.
@@ -21,7 +22,7 @@ defmodule Sidereon.GNSS.StalenessTest do
   # The committed IONEX 'interior_l1' reference: lat 45, lon 10, az 60, el 60, L1,
   # epoch 2020-06-24 01:00:00.
   @ionex_l1_hz 1_575_420_000.0
-  @ionex_l1_ref_m 2.9414773797764737
+  @ionex_l1_ref_m CoreGolden.f(CoreGolden.load("defaults.json")["ionosphere"]["ionex_m"])
 
   describe "Policy" do
     test "days/1, seconds/1, and the default three-day cap" do

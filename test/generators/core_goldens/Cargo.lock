@@ -408,8 +408,7 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 [[package]]
 name = "sidereon-core"
 version = "4.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "956b6ab0a0194498ec902ad5f4fc2974bffc01d8b104b33670cf331e5274bf73"
+source = "git+https://github.com/neilberkman/sidereon?rev=20529ba8876c72672ce2072beb7d92b654489a12#20529ba8876c72672ce2072beb7d92b654489a12"
 dependencies = [
  "approx",
  "cc",
@@ -417,6 +416,7 @@ dependencies = [
  "libm",
  "nalgebra",
  "num-bigint",
+ "num-rational",
  "num-traits",
  "rayon",
  "roxmltree",
@@ -435,6 +435,7 @@ version = "0.0.0"
 dependencies = [
  "serde_json",
  "sidereon-core",
+ "trust-region-least-squares",
 ]
 
 [[package]]
@@ -500,12 +501,13 @@ dependencies = [
 
 [[package]]
 name = "trust-region-least-squares"
-version = "0.11.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "362e767929e65ad1599d79014d73a8fcba6c390392572ec44c8e7e49c8e4f1c3"
+version = "0.12.0"
+source = "git+https://github.com/neilberkman/sidereon?rev=20529ba8876c72672ce2072beb7d92b654489a12#20529ba8876c72672ce2072beb7d92b654489a12"
 dependencies = [
  "libloading",
+ "libm",
  "nalgebra",
+ "num-bigint",
  "rayon",
 ]
 

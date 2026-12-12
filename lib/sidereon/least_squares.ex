@@ -13,7 +13,8 @@ defmodule Sidereon.LeastSquares do
 
     * `%{kind: :linear, a: rows, b: rhs}` - dense linear least squares, with `a`
       the `m`-by-`n` design matrix (a list of `m` rows of `n` numbers) and `b`
-      the length-`m` right-hand side. Solves `min ||a x - b||`.
+      the length-`m` right-hand side. Solves `min ||a x - b||`, including
+      underdetermined systems with fewer rows than columns.
     * `%{kind: :polynomial, degree: d, t: ts, y: ys}` - polynomial fit of degree
       `d` (so `n = d + 1` coefficients, lowest-order first) over the `t`/`y`
       sample pairs.
@@ -40,7 +41,7 @@ defmodule Sidereon.LeastSquares do
 
   `least_squares/2` returns `{:ok, %Sidereon.LeastSquares.Result{}}` or
   `{:error, reason}` where `reason` is a typed atom from the solver
-  (`:insufficient_rows`, `:non_finite_parameters`, ...).
+  (`:empty_residual`, `:non_finite_parameters`, ...).
   `least_squares_drop_one/2` returns `{:ok,
   %Sidereon.LeastSquares.DropOneReport{}}`: the base solve over all rows plus one
   re-solve per masked residual row, with the per-row cost deltas (leave-one-out

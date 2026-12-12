@@ -6,12 +6,15 @@ defmodule Sidereon.IODTest do
 
   import Sidereon.TestHelpers, only: [assert_ulp: 4]
 
+  alias Sidereon.Test.CoreGolden
+
   test "Gibbs Example 7-3 velocity matches Vallado at zero ULP" do
     r1 = {0.0, 0.0, 6378.1363}
     r2 = {0.0, -4464.696, -5102.509}
     r3 = {0.0, 5740.323, 3189.068}
 
     {v2, theta12, theta23, copa} = Sidereon.IOD.gibbs(r1, r2, r3)
+    assert [theta12, theta23, copa] === CoreGolden.f(CoreGolden.load("benchmarks.json")["gibbs_rad"])
 
     assert_ulp(elem(v2, 0), 0.0, 0, "v2_x")
     assert_ulp(elem(v2, 1), 5.5311472050176125, 0, "v2_y")
@@ -34,13 +37,12 @@ defmodule Sidereon.IODTest do
     jd2 = (60.0 + 16.48) / 86_400.0
     jd3 = (120.0 + 33.04) / 86_400.0
 
-    {v2, theta12, theta23, _copa} = Sidereon.IOD.hgibbs(r1, r2, r3, jd1, jd2, jd3)
+    {v2, theta12, theta23, copa} = Sidereon.IOD.hgibbs(r1, r2, r3, jd1, jd2, jd3)
 
     assert_ulp(elem(v2, 0), -6.441557227511062, 0, "v2_x")
     assert_ulp(elem(v2, 1), 3.777559606719521, 0, "v2_y")
     assert_ulp(elem(v2, 2), -1.7205675602414345, 0, "v2_z")
-    assert_ulp(theta12 * 180.0 / :math.pi(), 4.499996147374992, 2, "theta12")
-    assert_ulp(theta23 * 180.0 / :math.pi(), 4.499998402168982, 2, "theta23")
+    assert [theta12, theta23, copa] === CoreGolden.f(CoreGolden.load("defaults.json")["hgibbs_rad"])
   end
 
   test "Herrick-Gibbs refuses repeated epochs with a typed error" do
@@ -74,6 +76,9 @@ defmodule Sidereon.IODTest do
         {3905.073, 2956.935, 4074.430}
       )
 
+    [position, velocity] = CoreGolden.load("benchmarks.json")["gauss"]
+    assert r2 === CoreGolden.tuple3(position)
+    assert v2 === CoreGolden.tuple3(velocity)
     assert_relative(r2, {6313.378130210396, 5247.50563344895, 6467.707164431651}, "position")
     assert_relative(v2, {-4.185488280436629, 4.7884929168898145, 1.721714659663034}, "velocity")
   end

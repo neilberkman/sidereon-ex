@@ -5,6 +5,7 @@ defmodule Sidereon.PropagatorTest do
   alias Sidereon.Forces.J2
   alias Sidereon.Forces.TwoBody
   alias Sidereon.Propagator
+  alias Sidereon.Propagator.{DenseOutput, IntegratorOptions, PropagationContext}
   alias Sidereon.Test.CoreGolden
 
   describe "force acceleration bindings" do
@@ -54,7 +55,82 @@ defmodule Sidereon.PropagatorTest do
     end
   end
 
-  describe "High-Precision Adaptive Propagation (NIF Adaptive DP54)" do
+  describe "Adaptive propagation with DP853" do
+    test "an explicit DP54 integrator retains dense output" do
+      initial = {0.0, {7000.0, 0.0, 0.0}, {0.0, 7.5, 0.0}}
+      integration = %{IntegratorOptions.default() | dense_output: true}
+
+      assert {:ok, selected} =
+               Propagator.propagate_to_with_context(initial, 300.0, integrator: :dp54, integration: integration)
+
+      assert %DenseOutput{} = selected.dense
+
+      assert {:ok, dp54} =
+               Propagator.propagate_to_with_context(initial, 300.0,
+                 integration: %{integration | method: :dormand_prince_54}
+               )
+
+      assert selected.final_state === dp54.final_state
+      assert selected.stats === dp54.stats
+      assert {:ok, midpoint} = DenseOutput.eval(selected.dense, 150.0)
+      assert DenseOutput.eval(dp54.dense, 150.0) === {:ok, midpoint}
+      assert {:ok, [state]} = Propagator.propagate_state(initial, [300.0], integrator: :dp54, integration: integration)
+      assert state === dp54.final_state
+
+      assert {:ok, default} = Propagator.propagate_to_with_context(initial, 300.0, integration: integration)
+      assert default.dense == nil
+      refute default.final_state === dp54.final_state
+
+      assert {:ok, override} =
+               Propagator.propagate_to_with_context(initial, 300.0,
+                 integrator: :dp54,
+                 integration: %{integration | method: :dormand_prince_853}
+               )
+
+      assert override.final_state === default.final_state
+      assert override.stats === default.stats
+    end
+
+    test "covariance propagation honors an explicit DP54 integrator" do
+      position = {7000.0, 0.0, 0.0}
+      velocity = {0.0, 7.5, 0.0}
+      {:ok, covariance} = Sidereon.Covariance.from_diagonal6([1.0e-6, 2.0e-6, 3.0e-6, 1.0e-8, 2.0e-8, 3.0e-8])
+
+      integration = %IntegratorOptions{
+        method: :dormand_prince_54,
+        abs_tol: 1.0e-12,
+        rel_tol: 1.0e-12,
+        min_step: 1.0e-6,
+        max_step: 300.0,
+        initial_step: 1.0,
+        max_steps: 100_000
+      }
+
+      context = PropagationContext.new()
+
+      assert {:ok, {{300.0, expected_position, expected_velocity}, expected_covariance}} =
+               Propagator.propagate_state_with_covariance_with_context(
+                 {0.0, position, velocity},
+                 covariance,
+                 300.0,
+                 context,
+                 integration: integration
+               )
+
+      assert {:ok, [node]} =
+               Propagator.propagate_covariance_with_context(
+                 {position, velocity},
+                 covariance,
+                 [300.0],
+                 context,
+                 integrator: :dp54
+               )
+
+      assert node.state.position_km === expected_position
+      assert node.state.velocity_km_s === expected_velocity
+      assert node.covariance === expected_covariance
+    end
+
     test "circular orbit integrates a TDB span over elapsed TT" do
       r_mag = 7000.0
       mu = 398_600.4418

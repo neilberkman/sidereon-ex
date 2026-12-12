@@ -3,6 +3,7 @@ defmodule Sidereon.LeastSquaresTest do
 
   alias Sidereon.LeastSquares
   alias Sidereon.LeastSquares.{DropOneReport, Result}
+  alias Sidereon.Test.CoreGolden
 
   # The bit-exact-vs-SciPy parity backend (host LAPACK / numpy BLAS) is pinned to
   # Linux x86_64 and additionally needs the LAPACK path env var; the structural
@@ -87,12 +88,18 @@ defmodule Sidereon.LeastSquaresTest do
       assert_in_delta slope, 2.0, 1.0e-6
     end
 
-    test "an underdetermined system (m < n) surfaces a typed error" do
+    test "an underdetermined system (m < n) returns a finite solution" do
       a = [[1.0, 2.0, 3.0]]
       b = [1.0]
 
-      assert {:error, :insufficient_rows} =
-               LeastSquares.least_squares(%{kind: :linear, a: a, b: b})
+      assert {:ok, fit} = LeastSquares.least_squares(%{kind: :linear, a: a, b: b})
+      expected = CoreGolden.load("defaults.json")["underdetermined"]
+      assert fit.x === CoreGolden.f(expected["x"])
+      assert fit.cost === CoreGolden.f(expected["cost"])
+      assert fit.residuals === CoreGolden.f(expected["fun"])
+      assert fit.grad === CoreGolden.f(expected["grad"])
+      assert fit.status === expected["status"]
+      assert fit.success === expected["success"]
     end
 
     test "an unknown loss is rejected before the NIF" do
