@@ -1633,6 +1633,7 @@ fn sbas_spp_solve_broadcast<'a>(
     glonass_channels: Term<'a>,
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
+    use_nequick: bool,
 ) -> NifResult<Term<'a>> {
     let geo = sbas_geo(&geo_id)?;
     let source = corrected_source(&broadcast, &store, geo, &mode)?;
@@ -1656,6 +1657,7 @@ fn sbas_spp_solve_broadcast<'a>(
         spp::decode_qzss_clock(qzss_clock)?,
         spp::decode_troposphere_model(troposphere_model)?,
     );
+    spp::set_broadcast_ionosphere(&mut inputs, &broadcast, use_nequick, 0)?;
     inputs.sbas_iono = source.iono_grid().cloned();
     inputs.glonass_channels = spp::decode_glonass_channels(glonass_channels)?;
     let policy = spp::decode_policy(max_pdop, coarse_search_seeds)?;
@@ -1694,6 +1696,7 @@ fn sbas_spp_solve_broadcast_exact<'a>(
     glonass_channels: Term<'a>,
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
+    use_nequick: bool,
 ) -> NifResult<Term<'a>> {
     let geo = sbas_geo(&geo_id)?;
     let source = corrected_source(&broadcast, &store, geo, &mode)?;
@@ -1717,6 +1720,7 @@ fn sbas_spp_solve_broadcast_exact<'a>(
         spp::decode_qzss_clock(qzss_clock)?,
         spp::decode_troposphere_model(troposphere_model)?,
     );
+    spp::set_broadcast_ionosphere(&mut inputs, &broadcast, use_nequick, 0)?;
     inputs.sbas_iono = source.iono_grid().cloned();
     inputs.glonass_channels = spp::decode_glonass_channels(glonass_channels)?;
     let policy = spp::decode_policy(max_pdop, coarse_search_seeds)?;

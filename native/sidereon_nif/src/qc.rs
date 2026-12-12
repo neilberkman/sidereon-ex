@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use rustler::types::atom;
 use rustler::{Encoder, Env, Error, NifResult, ResourceArc, Term};
-use sidereon_core::positioning::{EphemerisSource, KlobucharCoeffs, RobustConfig, SppError};
+use sidereon_core::positioning::{EphemerisSource, RobustConfig, SppError};
 use sidereon_core::quality::{
     self, FdeError, FdeOptions, FdeSppError, FdeSppOptions, FdeUnresolvedReason,
     PseudorangeVarianceModel, PseudorangeVarianceOptions, QualityError, RaimInput, RaimOptions,
@@ -407,6 +407,7 @@ fn qc_fde_broadcast<'a>(
     pseudorange_code: Term<'a>,
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
+    use_nequick: bool,
 ) -> NifResult<Term<'a>> {
     let max_exclusion_rms_m = decode_exclusion_rms_cap(max_exclusion_rms_m)?;
     let pseudorange_code = crate::spp::decode_pseudorange_code(pseudorange_code)?;
@@ -429,12 +430,7 @@ fn qc_fde_broadcast<'a>(
     inputs.pseudorange_code = pseudorange_code;
     crate::spp::set_models(&mut inputs, models.0, models.1);
 
-    if let Some(bds) = handle.store.iono_corrections().beidou {
-        inputs.beidou_klobuchar = Some(KlobucharCoeffs {
-            alpha: bds.alpha,
-            beta: bds.beta,
-        });
-    }
+    crate::spp::set_broadcast_ionosphere(&mut inputs, &handle, use_nequick, 0)?;
     let weights = raim_weights(weights_mode, weights)?;
 
     encode_fde_result(
@@ -544,6 +540,7 @@ fn qc_robust_fde_broadcast<'a>(
     pseudorange_code: Term<'a>,
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
+    use_nequick: bool,
 ) -> NifResult<Term<'a>> {
     let max_exclusion_rms_m = decode_exclusion_rms_cap(max_exclusion_rms_m)?;
     let pseudorange_code = crate::spp::decode_pseudorange_code(pseudorange_code)?;
@@ -566,12 +563,7 @@ fn qc_robust_fde_broadcast<'a>(
     inputs.pseudorange_code = pseudorange_code;
     crate::spp::set_models(&mut inputs, models.0, models.1);
 
-    if let Some(bds) = handle.store.iono_corrections().beidou {
-        inputs.beidou_klobuchar = Some(KlobucharCoeffs {
-            alpha: bds.alpha,
-            beta: bds.beta,
-        });
-    }
+    crate::spp::set_broadcast_ionosphere(&mut inputs, &handle, use_nequick, 0)?;
     let weights = raim_weights(weights_mode, weights)?;
 
     encode_robust_fde_result(

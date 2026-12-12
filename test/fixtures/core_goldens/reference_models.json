@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 20529ba8876c72672ce2072beb7d92b654489a12 reference models and extended estimation APIs",
+  "source": "sidereon-core acf40d9bde05cb7f02484c0178839f543071ef49 reference models and extended estimation APIs",
   "rtklib": {
     "epoch": {
       "e0_parts": [
@@ -288,6 +288,11 @@
       "0xbf3490e9125a38ec",
       "0x3f3c8cde365ce81a",
       "0xbf3e3e03ba0a942c"
+    ],
+    "arg2_m": [
+      "0xbf314fba8fa6e104",
+      "0x3f34aa9701805c63",
+      "0xbf40eaa6c58ed96e"
     ]
   },
   "araim": {

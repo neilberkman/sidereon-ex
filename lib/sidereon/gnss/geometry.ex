@@ -13,7 +13,9 @@ defmodule Sidereon.GNSS.Geometry do
   A satellite is *visible* when its topocentric elevation is at or above an
   elevation mask. Azimuth and elevation come from `Sidereon.GNSS.Observables`, which
   rotates the receiver-to-satellite line of sight into the local east-north-up
-  (ENU) frame at the receiver's geodetic latitude/longitude.
+  (ENU) frame at the receiver's geodetic latitude/longitude. An undefined
+  frame at the geocentre returns `{:error, :invalid_geometry_input}` from
+  visibility, DOP, series and pass queries.
 
   ## Dilution of precision (DOP)
 
@@ -76,6 +78,7 @@ defmodule Sidereon.GNSS.Geometry do
   """
 
   alias Sidereon.GNSS.Core.Types
+  alias Sidereon.GNSS.Ionosphere.Numeric
   alias Sidereon.GNSS.{SP3, Time}
   alias Sidereon.NIF
   alias Sidereon.NifCall
@@ -105,11 +108,16 @@ defmodule Sidereon.GNSS.Geometry do
 
   @type geometry_error ::
           :invalid_receiver
+          | :invalid_geometry_input
+          | :invalid_epoch
           | :outside_coverage
           | :too_few_satellites
           | :singular_geometry
           | option_error()
           | Sidereon.argument_error()
+
+  defp map_rows({:error, _} = error, _decode), do: error
+  defp map_rows(rows, decode), do: Enum.map(rows, decode)
 
   # --- visibility -----------------------------------------------------------
 
@@ -131,7 +139,7 @@ defmodule Sidereon.GNSS.Geometry do
   error for malformed input. Never raises.
   """
   @spec visible(SP3.t(), receiver(), NaiveDateTime.t(), keyword()) ::
-          [visible_sat()] | {:error, :invalid_receiver | :outside_coverage | option_error() | Sidereon.argument_error()}
+          [visible_sat()] | {:error, geometry_error()}
   def visible(%SP3{handle: handle} = sp3, receiver, %NaiveDateTime{} = epoch, opts \\ []) do
     with {:ok, rx} <- Types.normalize_ecef(receiver),
          {:ok, {elevation_mask_deg, systems, extrapolate?}} <- visibility_options(opts),
@@ -145,7 +153,7 @@ defmodule Sidereon.GNSS.Geometry do
         elevation_mask_deg,
         systems
       )
-      |> Enum.map(fn {sat_id, elevation_deg, azimuth_deg} ->
+      |> map_rows(fn {sat_id, elevation_deg, azimuth_deg} ->
         %{
           satellite_id: sat_id,
           elevation_deg: elevation_deg,
@@ -274,7 +282,7 @@ defmodule Sidereon.GNSS.Geometry do
           use_explicit?,
           satellites
         )
-        |> Enum.map(fn {step_index, {gdop, pdop, hdop, vdop, tdop}, ids} ->
+        |> map_rows(fn {step_index, {gdop, pdop, hdop, vdop, tdop}, ids} ->
           %{
             epoch: sample_epoch(t0, step_index, step_seconds),
             gdop: gdop,
@@ -309,7 +317,7 @@ defmodule Sidereon.GNSS.Geometry do
           keyword()
         ) ::
           [%{epoch: NaiveDateTime.t(), n_visible: non_neg_integer()}]
-          | {:error, :invalid_receiver | :outside_coverage | option_error() | Sidereon.argument_error()}
+          | {:error, geometry_error()}
   def visibility_series(%SP3{handle: handle} = sp3, receiver, {t0, t1}, step_seconds, opts \\ []) do
     with {:ok, rx} <- Types.normalize_ecef(receiver),
          {:ok, step_seconds} <- validate_step_seconds(step_seconds),
@@ -328,7 +336,7 @@ defmodule Sidereon.GNSS.Geometry do
           elevation_mask_deg,
           systems
         )
-        |> Enum.map(fn {step_index, n_visible} ->
+        |> map_rows(fn {step_index, n_visible} ->
           %{epoch: sample_epoch(t0, step_index, step_seconds), n_visible: n_visible}
         end)
       end
@@ -367,7 +375,7 @@ defmodule Sidereon.GNSS.Geometry do
           pos_integer(),
           keyword()
         ) ::
-          [map()] | {:error, :invalid_receiver | :outside_coverage | option_error() | Sidereon.argument_error()}
+          [map()] | {:error, geometry_error()}
   def passes(%SP3{handle: handle} = sp3, receiver, {t0, t1}, step_seconds, opts \\ []) do
     with {:ok, rx} <- Types.normalize_ecef(receiver),
          {:ok, step_seconds} <- validate_step_seconds(step_seconds),
@@ -386,7 +394,7 @@ defmodule Sidereon.GNSS.Geometry do
           elevation_mask_deg,
           systems
         )
-        |> Enum.map(fn {sat_id, rise_step, set_step, peak_elevation_deg, peak_step} ->
+        |> map_rows(fn {sat_id, rise_step, set_step, peak_elevation_deg, peak_step} ->
           %{
             satellite_id: sat_id,
             rise_epoch: sample_epoch(t0, rise_step, step_seconds),
@@ -465,10 +473,10 @@ defmodule Sidereon.GNSS.Geometry do
 
   @doc """
   Compute receiver-to-satellite `{azimuth_rad, elevation_rad}` using RTKLIB's
-  ECEF-to-ENU rotation. Use `try_azimuth_elevation_rtklib/2` to handle undefined
-  angles as a tagged error.
+  ECEF-to-ENU rotation. Undefined angles return the same tagged error as
+  `try_azimuth_elevation_rtklib/2`.
   """
-  @spec azimuth_elevation_rtklib(receiver(), receiver()) :: {float(), float()}
+  @spec azimuth_elevation_rtklib(receiver(), receiver()) :: {float(), float()} | {:error, term()}
   def azimuth_elevation_rtklib(receiver, satellite) do
     {:ok, rx} = Types.normalize_ecef(receiver)
     {:ok, sat} = Types.normalize_ecef(satellite)
@@ -500,13 +508,49 @@ defmodule Sidereon.GNSS.Geometry do
   @spec dop_rtklib([{number(), number()} | [number()]], number()) ::
           %{gdop: float(), pdop: float(), hdop: float(), vdop: float(), tdop: float()}
   def dop_rtklib(azimuth_elevation_rad, elevation_mask_rad) when is_list(azimuth_elevation_rad) do
-    pairs =
-      Enum.map(azimuth_elevation_rad, fn
-        {az, el} -> {az / 1.0, el / 1.0}
-        [az, el] -> {az / 1.0, el / 1.0}
-      end)
+    NIF.geometry_dop_rtklib(angle_pairs(azimuth_elevation_rad), elevation_mask_rad / 1.0) |> dop_map()
+  end
 
-    {gdop, pdop, hdop, vdop, tdop} = NIF.geometry_dop_rtklib(pairs, elevation_mask_rad / 1.0)
+  @doc "Compute RTKLIB DOP from angles in radians, reporting insufficient or singular geometry as an error."
+  @spec try_dop_rtklib([{number(), number()} | [number()]], number()) ::
+          {:ok, %{gdop: float(), pdop: float(), hdop: float(), vdop: float(), tdop: float()}}
+          | {:error, :too_few_satellites | :singular_geometry | {:invalid_input, String.t(), String.t()}}
+  def try_dop_rtklib(azimuth_elevation_rad, elevation_mask_rad) do
+    with {:ok, mask} <- checked_angle(elevation_mask_rad, "elevation_mask_rad"),
+         {:ok, pairs} <- checked_pairs(azimuth_elevation_rad, []),
+         {:ok, values} <- NIF.geometry_try_dop_rtklib(pairs, mask) do
+      {:ok, dop_map(values)}
+    end
+  end
+
+  defp checked_pairs([], acc), do: {:ok, Enum.reverse(acc)}
+  defp checked_pairs([[az, el] | rest], acc), do: checked_pairs([{az, el} | rest], acc)
+
+  defp checked_pairs([{az, el} | rest], acc) do
+    with {:ok, az} <- checked_angle(az, "azimuth_rad"),
+         {:ok, el} <- checked_angle(el, "elevation_rad") do
+      checked_pairs(rest, [{az, el} | acc])
+    end
+  end
+
+  defp checked_pairs(_, _), do: {:error, {:invalid_input, "azimuth_elevation_rad", "expected angle pairs"}}
+
+  defp checked_angle(value, field) do
+    case Numeric.float(value) do
+      {:ok, _} = number -> number
+      {:out_of_range, _} -> {:error, {:invalid_input, field, "out_of_range"}}
+      :not_a_number -> {:error, {:invalid_input, field, "float_parse"}}
+    end
+  end
+
+  defp angle_pairs(pairs) do
+    Enum.map(pairs, fn
+      {az, el} -> {az / 1.0, el / 1.0}
+      [az, el] -> {az / 1.0, el / 1.0}
+    end)
+  end
+
+  defp dop_map({gdop, pdop, hdop, vdop, tdop}) do
     %{gdop: gdop, pdop: pdop, hdop: hdop, vdop: vdop, tdop: tdop}
   end
 

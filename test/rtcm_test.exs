@@ -1,7 +1,10 @@
 defmodule Sidereon.GNSS.RTCMTest do
   use ExUnit.Case, async: true
 
+  alias Sidereon.GNSS.Broadcast
   alias Sidereon.GNSS.RTCM
+  alias Sidereon.GNSS.SPP
+  alias Sidereon.Test.CoreGolden
 
   # A real RTCM 3 frame carrying a 1006 station-coordinate message, produced by
   # the sidereon-core encoder (reference station 2003, ECEF 0.0001 m integers).
@@ -207,6 +210,43 @@ defmodule Sidereon.GNSS.RTCMTest do
                3_600.0,
                1.0e9
              )
+  end
+
+  test "RTCM 1020 converts to the native GLONASS broadcast record bit for bit" do
+    golden = CoreGolden.load("positioning_models.json")["glonass_1020"]
+    reception = CoreGolden.f(golden["reception"])
+    fields = %{glonass_ephemeris_fields() | trailing_bits: []}
+    assert {:ok, frame} = RTCM.encode_message({:glonass_ephemeris, fields})
+    assert {:ok, [message]} = RTCM.decode_messages(frame)
+    assert {:ok, %Broadcast.GlonassRecord{} = record} = RTCM.to_broadcast_record(message, reception)
+    assert record.satellite_id == golden["satellite"]
+    assert [record.freq_channel, record.stated_freq_channel] == golden["channels"]
+
+    for {actual, expected} <- [
+          {[record.toe_utc_j2000_s, record.epoch_utc_j2000_s, record.message_frame_time_s], "epochs"},
+          {Tuple.to_list(record.position_m), "position"},
+          {Tuple.to_list(record.velocity_m_s), "velocity"},
+          {Tuple.to_list(record.acceleration_m_s2), "acceleration"},
+          {[record.clock_bias_s, record.gamma_n, record.l1_l2_group_delay_field_s], "clock"},
+          {[record.age_days, record.urai, record.sv_health, record.status_flags, record.health_flags], "flags"}
+        ] do
+      assert :erlang.term_to_binary(actual) == :erlang.term_to_binary(CoreGolden.f(golden[expected]))
+    end
+
+    invalid_time = {:glonass_ephemeris, %{fields | t_b: 96}}
+
+    assert {:error, {:rtcm_conversion_error, %{variant: "time_not_representable", field: "GLONASS t_b"}}} =
+             RTCM.to_broadcast_record(invalid_time, reception)
+
+    invalid_status = {:glonass_ephemeris, %{fields | p1: 4}}
+
+    assert {:error, {:rtcm_conversion_error, %{variant: "glonass_status_out_of_range", field: "p1", value: 4}}} =
+             RTCM.to_broadcast_record(invalid_status, reception)
+
+    narrowed = {:glonass_ephemeris, %{fields | t_b: 257}}
+
+    assert {:error, {:invalid_input, "RTCM GLONASS t_b 257 is out of range"}} =
+             RTCM.to_broadcast_record(narrowed, reception)
   end
 
   test "system-parameter and text messages construct from typed fields" do
@@ -929,6 +969,78 @@ defmodule Sidereon.GNSS.RTCMTest do
       reserved: 0,
       trailing_bits: ephemeris_trailing_bits(8)
     }
+  end
+
+  test "MSM Galileo assembly uses the selected ionosphere and skips unmapped epochs" do
+    nav = Broadcast.load!(Path.join(__DIR__, "fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx"))
+    message = %{msm_fields("msm4", 1094) | system: "E"}
+    epoch = fn "E", 100 -> {646_315_200.0, {{2020, 6, 25}, {0, 0, 0.0}}} end
+    opts = [codes: %{"E" => ["C1C"]}]
+
+    assert {:ok, [%{observations: [{"E05", _}], galileo_nequick: nil}]} =
+             SPP.spp_inputs_from_rtcm_msm(nav, [message], epoch, opts)
+
+    assert {:ok, [inputs]} =
+             SPP.spp_inputs_from_rtcm_msm(nav, [message], epoch, [galileo_ionosphere: :nequick_g] ++ opts)
+
+    expected = CoreGolden.load("positioning_models.json")["galileo"]["msm"]
+    assert inputs.galileo_ionosphere == :nequick_g
+    assert [{"E05", pseudorange}] = inputs.observations
+    assert pseudorange === CoreGolden.f(expected["pseudorange_m"])
+    assert inputs.t_rx_j2000_s === CoreGolden.f(expected["t_rx_j2000_s"])
+    assert inputs.t_rx_second_of_day_s === CoreGolden.f(expected["t_rx_second_of_day_s"])
+    gal = inputs.galileo_nequick
+    assert [gal.ai0, gal.ai1, gal.ai2] === CoreGolden.f(expected["coefficients"])
+    assert {:ok, []} = SPP.spp_inputs_from_rtcm_msm(nav, [message], fn _, _ -> nil end)
+  end
+
+  test "MSM assembly rejects values that exceed their field widths" do
+    nav = Broadcast.load!(Path.join(__DIR__, "fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx"))
+    message = %{msm_fields("msm4", 1094) | system: "E"}
+    epoch = fn _, _ -> {646_315_200.0, {{2020, 6, 25}, {0, 0, 0.0}}} end
+
+    for {path, value} <- [
+          {[:satellites, Access.at(0), :rough_range_ms], 326},
+          {[:satellites, Access.at(0), :rough_range_ms], -186},
+          {[:satellites, Access.at(0), :rough_range_mod1], 1024},
+          {[:signals, Access.at(0), :fine_pseudorange], 16_384},
+          {[:header, :reference_station_id], 65_536},
+          {[:header, :iods], 8}
+        ] do
+      bad = put_in(message, path, value)
+      assert {:error, {kind, _}} = SPP.spp_inputs_from_rtcm_msm(nav, [bad], epoch)
+      assert kind in [:invalid_input, :rtcm_encode_error]
+    end
+
+    valid = put_in(message, [:satellites, Access.at(0), :rough_range_mod1], 1023)
+    assert {:ok, [%{observations: [{"E05", _}]}]} = SPP.spp_inputs_from_rtcm_msm(nav, [valid], epoch)
+
+    for range <- [326, -186] do
+      bad = put_in(message, [:satellites, Access.at(0), :rough_range_ms], range)
+      assert {:error, {:invalid_input, detail}} = RTCM.encode({:msm, bad})
+      assert detail =~ Integer.to_string(range)
+    end
+  end
+
+  test "MSM assembly validates the callback calendar before computing correction times" do
+    nav = Broadcast.load!(Path.join(__DIR__, "fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx"))
+    message = %{msm_fields("msm4", 1094) | system: "E"}
+
+    for label <- [
+          {{2020, 6, 31}, {0, 0, 0}},
+          {{2019, 2, 29}, {0, 0, 0}},
+          {{2020, 6, 25}, {25, 0, 0}},
+          {{2020, 6, 25}, {0, 60, 0}},
+          {{2020, 6, 25}, {0, 0, -0.25}},
+          {{2020, 6, 25}, {0, 0, 60}},
+          :bad_label
+        ] do
+      epoch = fn _, _ -> {646_315_200.0, label} end
+      assert {:error, {:invalid_msm_epoch, "E", 100}} = SPP.spp_inputs_from_rtcm_msm(nav, [message], epoch)
+    end
+
+    leap_day = fn _, _ -> {636_292_799.75, {{2020, 2, 29}, {23, 59, 59.75}}} end
+    assert {:ok, [%{t_rx_second_of_day_s: 86_399.75}]} = SPP.spp_inputs_from_rtcm_msm(nav, [message], leap_day)
   end
 
   defp msm_fields(kind, message_number) do

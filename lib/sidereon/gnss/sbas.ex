@@ -1102,6 +1102,9 @@ defmodule Sidereon.GNSS.SBAS do
   @doc """
   Run SPP against an SBAS-corrected broadcast source.
 
+  Both civil and exact solves accept `:galileo_ionosphere` as in
+  `Sidereon.GNSS.Positioning.solve_broadcast/4`.
+
   The `:qzss_clock` (`:gps` or `:separate`) and `:troposphere_model`
   (`:rtklib` or `:saastamoinen_niell`) options select the core solve models.
   `:max_gdop` optionally sets the shared-clock geometry ceiling.
@@ -1145,7 +1148,8 @@ defmodule Sidereon.GNSS.SBAS do
         Keyword.get(opts, :coarse_search),
         glonass_channels,
         qzss_clock,
-        troposphere_model
+        troposphere_model,
+        Positioning.use_nequick?(opts)
       )
       |> Decode.decode()
     end
@@ -1211,7 +1215,8 @@ defmodule Sidereon.GNSS.SBAS do
         coarse_search_seeds,
         glonass_channels,
         qzss_clock,
-        troposphere_model
+        troposphere_model,
+        Positioning.use_nequick?(opts)
       )
       |> Decode.decode()
     else

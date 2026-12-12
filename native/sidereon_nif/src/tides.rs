@@ -894,3 +894,27 @@ fn fixed_3x11(rows: Vec<Vec<f64>>, field: &'static str) -> NifResult<[[f64; 11];
     }
     Ok(out)
 }
+
+#[rustler::nif]
+fn ocean_tide_loading_arg2(
+    env: Env<'_>,
+    station: Vec3,
+    date: DateTuple,
+    fhr: f64,
+    amplitude_m: Vec<Vec<f64>>,
+    phase_deg: Vec<Vec<f64>>,
+) -> NifResult<Term<'_>> {
+    let blq = ocean_loading_blq(amplitude_m, phase_deg)?;
+    let result = sidereon_core::tides::ocean_tide_loading_arg2(
+        &station.into(),
+        date.0,
+        date.1,
+        date.2,
+        fhr,
+        &blq,
+    );
+    Ok(match result {
+        Ok([x, y, z]) => (atoms::ok(), (x, y, z)).encode(env),
+        Err(error) => (atoms::error(), TideErrorFields::from(error)).encode(env),
+    })
+}

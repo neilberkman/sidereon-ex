@@ -592,12 +592,21 @@ defmodule Sidereon.GNSS.PreciseEphemeris.Interpolant do
   `satellites[i]` is evaluated at `epochs_j2000_s[i]`. The lists must have the
   same length. The returned `StateBatch` is index-aligned with the inputs and
   preserves each scalar result in `batch.results`.
+
+  Epochs are seconds since J2000 in the source time scale. Pass
+  `epoch_grid: :sp3_civil` to query a parsed SP3 product or an interpolant
+  made from it using the grid from `SP3.epochs_j2000_seconds/1`.
   """
   @spec states_at_j2000_s(source(), [String.t()], [number()]) :: {:ok, StateBatch.t()} | {:error, term()}
-  def states_at_j2000_s(source, satellites, epochs_j2000_s) when is_list(satellites) and is_list(epochs_j2000_s) do
+  @spec states_at_j2000_s(source(), [String.t()], [number()], keyword()) :: {:ok, StateBatch.t()} | {:error, term()}
+  def states_at_j2000_s(source, satellites, epochs_j2000_s, opts \\ [])
+      when is_list(satellites) and is_list(epochs_j2000_s) do
     with {:ok, handle} <- source_handle(source),
          {:ok, sat_terms} <- satellite_terms(satellites) do
-      case NIF.observable_states_at_j2000_s(handle, sat_terms, Enum.map(epochs_j2000_s, &(&1 / 1.0))) do
+      epochs = Enum.map(epochs_j2000_s, &(&1 / 1.0))
+      sp3_civil_grid = Keyword.get(opts, :epoch_grid) == :sp3_civil
+
+      case NIF.observable_states_at_j2000_s(handle, sat_terms, epochs, sp3_civil_grid) do
         {:ok, tuple} -> {:ok, StateBatch.from_nif_tuple(tuple)}
         {:error, _} = err -> err
         other -> {:error, other}

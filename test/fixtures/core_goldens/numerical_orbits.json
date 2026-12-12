@@ -13,7 +13,7 @@
       "0x3daf030e1c4da0e3"
     ]
   ],
-  "source": "sidereon-core 20529ba8876c72672ce2072beb7d92b654489a12 TT propagation, UT1 drag and covariance evolution",
+  "source": "sidereon-core acf40d9bde05cb7f02484c0178839f543071ef49 TT propagation, UT1 drag and covariance evolution",
   "circular_end": [
     "0x40b6c484425e0d51",
     [

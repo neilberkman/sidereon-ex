@@ -192,7 +192,7 @@ fn rtklib_section(fixtures: &Path) -> Value {
     else {
         panic!("coincident RTKLIB positions must return invalid input");
     };
-    let dop_0 = dop_rtklib(&azels, 0.0);
+    let dop_0 = sidereon_core::geometry::try_dop_rtklib(&azels, 0.0).unwrap();
     let dop_10 = dop_rtklib(&azels, 10.0_f64.to_radians());
 
     let blq = OceanLoadingBlq {
@@ -271,6 +271,7 @@ fn rtklib_section(fixtures: &Path) -> Value {
         "dop_0": hv(&[dop_0.gdop, dop_0.pdop, dop_0.hdop, dop_0.vdop, dop_0.tdop]),
         "dop_10": hv(&[dop_10.gdop, dop_10.pdop, dop_10.hdop, dop_10.vdop, dop_10.tdop]),
         "ocean_tide_m": hv(&ocean_disp),
+        "arg2_m": hv(&sidereon_core::tides::ocean_tide_loading_arg2(&receiver, 2024, 6, 15, 12.5, &blq).unwrap()),
     })
 }
 

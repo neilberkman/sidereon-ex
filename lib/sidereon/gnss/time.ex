@@ -44,6 +44,47 @@ defmodule Sidereon.GNSS.Time do
   """
   @type time_scale :: atom() | String.t()
 
+  @type jd_parts :: {number(), number()}
+  @type time_error :: %{kind: atom(), detail: map(), message: String.t()}
+
+  @doc "Return TAI minus UTC in seconds at a UTC Julian date, with coverage starting on 1960-01-01."
+  @spec try_find_leap_seconds(number()) :: {:ok, float()} | {:error, time_error()}
+  def try_find_leap_seconds(jd_utc) do
+    with {:ok, jd} <- jd_number(jd_utc, "jd_utc"), do: NIF.try_find_leap_seconds(jd)
+  end
+
+  @doc """
+  Convert a two-part UTC quasi-Julian date to TAI, retaining the order of the parts.
+  The UTC fraction counts the actual length of its day, including any leap second.
+  """
+  @spec utc_to_tai_jd(jd_parts()) :: {:ok, jd_parts()} | {:error, time_error()}
+  def utc_to_tai_jd(utc), do: convert_jd(utc, "utc_jd", &NIF.utc_to_tai_jd/1)
+
+  @doc "Convert a two-part TAI Julian date to UTC, retaining the order of the parts."
+  @spec tai_to_utc_jd(jd_parts()) :: {:ok, jd_parts()} | {:error, time_error()}
+  def tai_to_utc_jd(tai), do: convert_jd(tai, "tai_jd", &NIF.tai_to_utc_jd/1)
+
+  defp convert_jd({a, b}, field, convert) do
+    with {:ok, a} <- jd_number(a, field),
+         {:ok, b} <- jd_number(b, field) do
+      convert.({a, b})
+    end
+  end
+
+  defp convert_jd(_date, field, _convert), do: jd_error(field, "invalid_parts")
+
+  defp jd_number(value, field) do
+    case Numeric.float(value) do
+      {:ok, _} = number -> number
+      {:out_of_range, _} -> jd_error(field, "out_of_range")
+      :not_a_number -> jd_error(field, "float_parse")
+    end
+  end
+
+  defp jd_error(field, reason) do
+    {:error, %{kind: :invalid_input, detail: %{field: field, reason: reason}, message: "Invalid #{field} (#{reason})"}}
+  end
+
   @type leap_second_table :: %{
           source: String.t(),
           first_mjd: integer(),
@@ -393,21 +434,22 @@ defmodule Sidereon.GNSS.Time do
   # Marshal an epoch into civil `(year, month, day, hour, minute, second)` fields
   # with a floating-point seconds component (sub-second microseconds folded in),
   # after checking each against the parameter the core takes it as.
-  defp civil_fields(%NaiveDateTime{} = ndt) do
+  @doc false
+  def civil_fields(%NaiveDateTime{} = ndt) do
     with :ok <- CivilFields.calendar(ndt) do
       {micro, _precision} = ndt.microsecond
       {:ok, {ndt.year, ndt.month, ndt.day, ndt.hour, ndt.minute, ndt.second + micro / 1_000_000.0}}
     end
   end
 
-  defp civil_fields({{year, month, day}, {hour, minute, second}} = epoch) do
+  def civil_fields({{year, month, day}, {hour, minute, second}} = epoch) do
     with :ok <- CivilFields.calendar(epoch),
          {:ok, second} <- float_second(second) do
       {:ok, {year, month, day, hour, minute, second}}
     end
   end
 
-  defp civil_fields(_other), do: {:error, :bad_epoch}
+  def civil_fields(_other), do: {:error, :bad_epoch}
 
   # The clock fields alone, for a helper that reads no date.
   defp clock_fields(%NaiveDateTime{} = ndt) do

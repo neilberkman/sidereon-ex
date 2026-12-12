@@ -34,10 +34,9 @@ defmodule Sidereon.GNSS.Ephemeris do
   ## Gaps are explicit
 
   A cell whose satellite has no valid ephemeris at its epoch carries
-  `status: :no_ephemeris` and `nil` position/clock fields. Sampling uses the
-  source's validity rules. SP3 interpolation permits up to 900 seconds of
-  extrapolation past the retained epochs. Broadcast epochs outside all
-  records' fit intervals are gaps.
+  `status: :no_ephemeris` and `nil` position/clock fields. SP3 sampling is
+  limited to the retained epoch span, inclusive of both endpoints. Broadcast
+  epochs outside all records' fit intervals are gaps.
 
   ## Example
 

@@ -7,22 +7,27 @@
 use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use rustler::{Binary, Encoder, Env, Error, NifResult, OwnedBinary, ResourceArc, Term};
+use sidereon_core::astro::time::model::{Instant, TimeScale};
 use sidereon_core::ephemeris::{
     observable_states_at_j2000_s as core_states_at_j2000_s,
     observable_states_at_shared_j2000_s as core_states_at_shared_j2000_s,
     precise_interpolant_store_checksum64, MmapPreciseEphemerisInterpolant,
     ObservableEphemerisSource, ObservableStateBatch, ObservableStateElementStatus,
     ObservablesError, PreciseEphemerisInterpolant, PreciseInterpolantError,
-    PreciseInterpolantStoreError, Sp3InterpolationOptions,
+    PreciseInterpolantStoreError, Sp3InterpolationOptions, Sp3State,
     OBSERVABLE_STATE_MISSING_POSITION_ECEF_M,
 };
+use sidereon_core::observables::ObservableState;
 use sidereon_core::positioning::{ClockRelativity, EphemerisSource};
 use sidereon_core::DigestProvenance;
 use sidereon_core::{Error as CoreError, GnssSatelliteId};
 
 use crate::observables::detailed_observables_error_term;
 use crate::precise_samples::{decode_sample, samples_error_term, SampleSourceResource, SampleTerm};
-use crate::sp3::{interpolation_options_error_term, system_from_letter, Sp3Resource};
+use crate::sp3::{
+    instant_from_civil_grid, interpolation_options_error_term, position_at_civil_grid,
+    system_from_letter, uses_civil_grid, Sp3Resource,
+};
 use crate::time::ExactEpochQueryResource;
 
 type SatTerm = (String, u8);
@@ -601,9 +606,10 @@ pub fn observable_states_at_j2000_s<'a>(
     source: Term<'a>,
     satellites: Vec<SatTerm>,
     epochs_j2000_s: Vec<f64>,
+    sp3_civil_grid: bool,
 ) -> NifResult<Term<'a>> {
     let satellites = decode_satellites(satellites)?;
-    let result = with_source(source, |source| {
+    let result = with_source_at_grid(source, sp3_civil_grid, |source| {
         core_states_at_j2000_s(source, &satellites, &epochs_j2000_s)
     })?;
 
@@ -647,22 +653,90 @@ pub fn observable_states_at_shared_j2000_s<'a>(
     Ok((atoms::ok(), encode_batch(env, &batch)).encode(env))
 }
 
-fn with_source<'a, F, R>(source: Term<'a>, f: F) -> NifResult<R>
+pub(crate) fn with_source<'a, F, R>(source: Term<'a>, f: F) -> NifResult<R>
 where
     F: FnOnce(&dyn ObservableEphemerisSource) -> R,
 {
+    with_source_at_grid(source, false, f)
+}
+
+fn with_source_at_grid<R>(
+    source: Term<'_>,
+    sp3_civil_grid: bool,
+    f: impl FnOnce(&dyn ObservableEphemerisSource) -> R,
+) -> NifResult<R> {
     if let Ok(handle) = source.decode::<ResourceArc<Sp3Resource>>() {
-        Ok(f(&handle.sp3))
+        Ok(with_epoch_grid(
+            &handle.sp3,
+            sp3_civil_grid,
+            handle.sp3.header.time_scale,
+            position_at_civil_grid,
+            f,
+        ))
     } else if let Ok(handle) = source.decode::<ResourceArc<SampleSourceResource>>() {
         Ok(f(&handle.source))
     } else if let Ok(handle) = source.decode::<ResourceArc<PreciseInterpolantResource>>() {
-        Ok(f(&handle.interpolant))
+        Ok(with_epoch_grid(
+            &handle.interpolant,
+            sp3_civil_grid,
+            handle.interpolant.time_scale(),
+            |source, sat, _, epoch| source.position(sat, epoch),
+            f,
+        ))
     } else if let Ok(handle) = source.decode::<ResourceArc<MappedPreciseInterpolantResource>>() {
-        Ok(f(&*handle.read()))
+        let interpolant = handle.read();
+        Ok(with_epoch_grid(
+            &*interpolant,
+            sp3_civil_grid,
+            interpolant.time_scale(),
+            |source, sat, _, epoch| source.position(sat, epoch),
+            f,
+        ))
     } else {
         Err(Error::Term(Box::new(
             "expected an SP3, precise-sample, or precise-interpolant handle",
         )))
+    }
+}
+
+struct CivilGridSource<F>(F);
+
+impl<F> ObservableEphemerisSource for CivilGridSource<F>
+where
+    F: Fn(GnssSatelliteId, f64) -> Result<ObservableState, ObservablesError>,
+{
+    fn observable_state_at_j2000_s(
+        &self,
+        sat: GnssSatelliteId,
+        seconds: f64,
+    ) -> Result<ObservableState, ObservablesError> {
+        (self.0)(sat, seconds)
+    }
+}
+
+fn with_epoch_grid<S: ObservableEphemerisSource, R>(
+    source: &S,
+    sp3_civil_grid: bool,
+    scale: TimeScale,
+    position: fn(&S, GnssSatelliteId, f64, Instant) -> Result<Sp3State, CoreError>,
+    f: impl FnOnce(&dyn ObservableEphemerisSource) -> R,
+) -> R {
+    if sp3_civil_grid && uses_civil_grid(scale) {
+        f(&CivilGridSource(|sat, seconds| {
+            let epoch =
+                instant_from_civil_grid(scale, seconds).map_err(ObservablesError::Ephemeris)?;
+            let Some(epoch) = epoch else {
+                return source.observable_state_at_j2000_s(sat, seconds);
+            };
+            let state =
+                position(source, sat, seconds, epoch).map_err(ObservablesError::Ephemeris)?;
+            Ok(ObservableState {
+                position_ecef_m: state.position.as_array(),
+                clock_s: state.clock_s,
+            })
+        }))
+    } else {
+        f(source)
     }
 }
 

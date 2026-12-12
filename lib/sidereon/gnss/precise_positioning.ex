@@ -48,6 +48,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   alias Sidereon.GNSS.Core.Epoch
   alias Sidereon.GNSS.Core.Observations, as: CoreObservations
   alias Sidereon.GNSS.Core.Types, as: CoreTypes
+  alias Sidereon.GNSS.Ionosphere.Numeric
   alias Sidereon.GNSS.IonosphereFree
   alias Sidereon.GNSS.Positioning
   alias Sidereon.GNSS.RINEX.Clock
@@ -55,6 +56,36 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   alias Sidereon.GNSS.Time
   alias Sidereon.NIF
   alias Sidereon.NifCall
+
+  @doc """
+  Apply an RTKLIB PPP measurement update and return the state and full covariance.
+
+  For n states and m innovations, pass flat column-major lists for the n×n
+  covariance, n×m design and m×m measurement noise. Each design column holds
+  one measurement's partial derivatives. Innovations are observed minus modeled.
+  """
+  @spec ppp_filter_update([number()], [number()], [number()], [number()], [number()]) ::
+          {:ok, [float()], [float()]} | {:error, atom()}
+  def ppp_filter_update(state, covariance, design, innovation, noise) do
+    with {:ok, state} <- floats(state, []),
+         {:ok, covariance} <- floats(covariance, []),
+         {:ok, design} <- floats(design, []),
+         {:ok, innovation} <- floats(innovation, []),
+         {:ok, noise} <- floats(noise, []) do
+      NIF.ppp_filter_update(state, covariance, design, innovation, noise)
+    end
+  end
+
+  defp floats([], acc), do: {:ok, Enum.reverse(acc)}
+
+  defp floats([value | rest], acc) do
+    case Numeric.float(value) do
+      {:ok, number} -> floats(rest, [number | acc])
+      _ -> {:error, :non_finite_input}
+    end
+  end
+
+  defp floats(_, _), do: {:error, :invalid_dimensions}
 
   @default_max_iterations 8
   @default_position_tolerance_m 1.0e-4

@@ -170,6 +170,14 @@ defmodule Sidereon do
     to: Sidereon.Geodesic,
     as: :direct
 
+  @doc "See `Sidereon.Geodesic.inverse_detailed/4`."
+  defdelegate geodesic_inverse_detailed(lat1_deg, lon1_deg, lat2_deg, lon2_deg),
+    to: Sidereon.Geodesic,
+    as: :inverse_detailed
+
+  @doc "See `Sidereon.Geodesic.direct_detailed/4`."
+  defdelegate geodesic_direct_detailed(lat1_deg, lon1_deg, azi1_deg, s12_m), to: Sidereon.Geodesic, as: :direct_detailed
+
   defdelegate find_tca_candidates(
                 primary_line1,
                 primary_line2,
@@ -358,21 +366,32 @@ defmodule Sidereon do
     with {:ok, {x, y, z}} <- public_vec3(station_ecef_m, :station_ecef_m),
          {:ok, amplitude_m} <- public_matrix(amplitude_m, :amplitude_m),
          {:ok, phase_deg} <- public_matrix(phase_deg, :phase_deg) do
-      {:ok,
-       NIF.ocean_tide_loading(
-         x,
-         y,
-         z,
-         year,
-         month,
-         day,
-         fhr / 1.0,
-         amplitude_m,
-         phase_deg
-       )}
+      case NIF.ocean_tide_loading(x, y, z, year, month, day, fhr / 1.0, amplitude_m, phase_deg) do
+        {:error, _reason} = error -> error
+        displacement -> {:ok, displacement}
+      end
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :ocean_tide_loading)
+  end
+
+  @doc """
+  Compute ocean loading displacement in ECEF metres with the 11-constituent IERS ARG2 model.
+  Supply three rows of eleven amplitudes in metres and phases in degrees.
+  """
+  @spec ocean_tide_loading_arg2(vec3(), integer(), integer(), integer(), number(), [[number()]], [[number()]]) ::
+          {:ok, vec3()} | {:error, term()}
+  def ocean_tide_loading_arg2(station_ecef_m, year, month, day, fhr, amplitude_m, phase_deg) do
+    with {:ok, station} <- public_vec3(station_ecef_m, :station_ecef_m),
+         {:ok, amplitudes} <- public_matrix(amplitude_m, :amplitude_m),
+         {:ok, phases} <- public_matrix(phase_deg, :phase_deg) do
+      case NIF.ocean_tide_loading_arg2(station, {year, month, day}, fhr / 1.0, amplitudes, phases) do
+        {:ok, _} = result -> result
+        {:error, fields} -> {:error, {:station_tide, fields}}
+      end
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :ocean_tide_loading_arg2)
   end
 
   @doc """
@@ -417,6 +436,10 @@ defmodule Sidereon do
   See `Sidereon.GNSS.Time.timescale_offset_at/3`.
   """
   defdelegate timescale_offset_at(from, to, utc_jd), to: Sidereon.GNSS.Time
+
+  defdelegate try_find_leap_seconds(jd_utc), to: Sidereon.GNSS.Time
+  defdelegate utc_to_tai_jd(utc), to: Sidereon.GNSS.Time
+  defdelegate tai_to_utc_jd(tai), to: Sidereon.GNSS.Time
 
   @doc """
   Convert a TEME state vector to GCRS (Geocentric Celestial Reference System).

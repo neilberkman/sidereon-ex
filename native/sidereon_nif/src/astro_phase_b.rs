@@ -7,11 +7,15 @@ use sidereon_core::astro::equinoctial::{
 };
 use sidereon_core::astro::relative;
 use sidereon_core::astro::state::CartesianState;
-use sidereon_core::ephemeris::{self, EphemerisSampleStatus};
+use sidereon_core::ephemeris::{
+    self, EphemerisSampleStatus, ObservableEphemerisSource, ObservablesError, Sp3,
+};
+use sidereon_core::observables::ObservableState;
 use sidereon_core::terrain::{
     DtedInterpolation, DtedLookupOptions, DtedTerrain, DtedTile, DtedTileError,
 };
-use sidereon_core::GnssSatelliteId;
+use sidereon_core::{Error as CoreError, GnssSatelliteId};
+use std::ops::RangeInclusive;
 
 use crate::broadcast::BroadcastResource;
 use crate::errors;
@@ -609,9 +613,40 @@ fn ephemeris_sample_sp3(
         .iter()
         .map(|sat| sat_id(sat))
         .collect::<NifResult<_>>()?;
-    let rows = ephemeris::sample(&handle.sp3, &sats, start_j2000_s, stop_j2000_s, step_s)
+    let epochs = handle.sp3.epochs_j2000_seconds();
+    let source = CoveredSp3 {
+        sp3: &handle.sp3,
+        coverage: epochs
+            .first()
+            .zip(epochs.last())
+            .map(|(&start, &end)| start..=end),
+    };
+    let rows = ephemeris::sample(&source, &sats, start_j2000_s, stop_j2000_s, step_s)
         .map_err(errors::invalid_input)?;
     Ok(rows.into_iter().map(sample_row).collect())
+}
+
+struct CoveredSp3<'a> {
+    sp3: &'a Sp3,
+    coverage: Option<RangeInclusive<f64>>,
+}
+
+impl ObservableEphemerisSource for CoveredSp3<'_> {
+    fn observable_state_at_j2000_s(
+        &self,
+        sat: GnssSatelliteId,
+        epoch: f64,
+    ) -> Result<ObservableState, ObservablesError> {
+        if self
+            .coverage
+            .as_ref()
+            .is_some_and(|range| range.contains(&epoch))
+        {
+            self.sp3.observable_state_at_j2000_s(sat, epoch)
+        } else {
+            Err(ObservablesError::Ephemeris(CoreError::EpochOutOfRange))
+        }
+    }
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]

@@ -48,13 +48,26 @@ type BroadcastRecordTuple = (
     RecordMetaTuple,
 );
 type GlonassMetaTuple = (f64, f64, f64, i32);
-type GlonassRecordTuple = (
+#[derive(Debug, Clone, rustler::NifMap)]
+pub(crate) struct GlonassRecordDetails {
+    epoch_utc_j2000_s: f64,
+    stated_freq_channel: i32,
+    message_frame_time_s: Option<f64>,
+    age_days: Option<f64>,
+    status_flags: Option<f64>,
+    l1_l2_group_delay_field_s: Option<f64>,
+    urai: Option<f64>,
+    health_flags: Option<f64>,
+}
+
+pub(crate) type GlonassRecordTuple = (
     String,
     f64,
     Vec3Tuple,
     Vec3Tuple,
     Vec3Tuple,
     GlonassMetaTuple,
+    GlonassRecordDetails,
 );
 type KlobucharTuple = (Vec<f64>, Vec<f64>);
 
@@ -430,7 +443,7 @@ fn record_detail_term(record: &BroadcastRecord) -> BroadcastRecordDetailTerm {
     }
 }
 
-fn glonass_record_term(record: &GlonassRecord) -> GlonassRecordTuple {
+pub(crate) fn glonass_record_term(record: &GlonassRecord) -> GlonassRecordTuple {
     (
         record.satellite_id.to_string(),
         record.toe_utc_j2000_s,
@@ -443,6 +456,16 @@ fn glonass_record_term(record: &GlonassRecord) -> GlonassRecordTuple {
             record.sv_health,
             record.freq_channel,
         ),
+        GlonassRecordDetails {
+            epoch_utc_j2000_s: record.epoch_utc_j2000_s,
+            stated_freq_channel: record.stated_freq_channel,
+            message_frame_time_s: record.message_frame_time_s,
+            age_days: record.age_days,
+            status_flags: record.status_flags,
+            l1_l2_group_delay_field_s: record.l1_l2_group_delay_field_s,
+            urai: record.urai,
+            health_flags: record.health_flags,
+        },
     )
 }
 

@@ -861,6 +861,16 @@ fn rtcm_conversion_error_fields(error: &RtcmConversionError) -> RtcmConversionEr
             fields.variant = "time_not_representable".into();
             fields.field = Some((*field).into());
         }
+        ConversionError::GlonassFrequencyChannelOutOfRange { value } => {
+            fields.variant = "glonass_frequency_channel_out_of_range".into();
+            fields.field = Some("frequency_channel".into());
+            fields.value = Some(i64::from(*value));
+        }
+        ConversionError::GlonassStatusOutOfRange { field, value } => {
+            fields.variant = "glonass_status_out_of_range".into();
+            fields.field = Some((*field).into());
+            fields.value = Some(i64::from(*value));
+        }
         ConversionError::GalileoWeekOverflow => fields.variant = "galileo_week_overflow".into(),
         ConversionError::SisaSpare { index } => {
             fields.variant = "sisa_spare".into();
@@ -1621,7 +1631,7 @@ impl From<MsmSignal> for MsmSignalFields {
 }
 
 #[derive(Debug, Clone, rustler::NifMap)]
-struct MsmMessageFields {
+pub(crate) struct MsmMessageFields {
     message_number: i64,
     system: String,
     kind: String,
@@ -3093,6 +3103,27 @@ fn rtcm_ssr_vtec_evaluate<'a>(
     }
 }
 
+#[rustler::nif]
+fn rtcm_glonass_to_broadcast_record<'a>(
+    env: Env<'a>,
+    fields: GlonassEphemerisFields,
+    reception_gpst_j2000_s: f64,
+) -> NifResult<Term<'a>> {
+    let ephemeris = GlonassEphemeris::try_from(fields)?;
+    match ephemeris.to_broadcast_record(reception_gpst_j2000_s) {
+        Ok(record) => Ok((atoms::ok(), crate::broadcast::glonass_record_term(&record)).encode(env)),
+        Err(sidereon_core::Error::RtcmConversion(error)) => Ok((
+            atoms::error(),
+            (
+                atoms::rtcm_conversion_error(),
+                rtcm_conversion_error_fields(&error),
+            ),
+        )
+            .encode(env)),
+        Err(error) => Ok((atoms::error(), error.to_string()).encode(env)),
+    }
+}
+
 #[derive(Debug, Clone, rustler::NifMap)]
 struct SsrVtecLayerEvaluationFields {
     pierce_latitude_rad: f64,
@@ -3672,122 +3703,124 @@ impl From<QzssEphemerisFields> for QzssEphemeris {
     }
 }
 
-impl From<GlonassEphemerisFields> for GlonassEphemeris {
-    fn from(e: GlonassEphemerisFields) -> Self {
-        Self {
-            satellite_id: e.satellite_id as u8,
-            frequency_channel: e.frequency_channel as u8,
+impl TryFrom<GlonassEphemerisFields> for GlonassEphemeris {
+    type Error = Error;
+
+    fn try_from(e: GlonassEphemerisFields) -> NifResult<Self> {
+        Ok(Self {
+            satellite_id: glonass_integer(e.satellite_id, "satellite_id")?,
+            frequency_channel: glonass_integer(e.frequency_channel, "frequency_channel")?,
             almanac_health: e.almanac_health,
             almanac_health_availability: e.almanac_health_availability,
-            p1: e.p1 as u8,
-            t_k: e.t_k as u16,
+            p1: glonass_integer(e.p1, "p1")?,
+            t_k: glonass_integer(e.t_k, "t_k")?,
             b_n_msb: e.b_n_msb,
             p2: e.p2,
-            t_b: e.t_b as u8,
-            xn_dot: e.xn_dot as i32,
-            xn: e.xn as i32,
-            xn_dot_dot: e.xn_dot_dot as i8,
-            yn_dot: e.yn_dot as i32,
-            yn: e.yn as i32,
-            yn_dot_dot: e.yn_dot_dot as i8,
-            zn_dot: e.zn_dot as i32,
-            zn: e.zn as i32,
-            zn_dot_dot: e.zn_dot_dot as i8,
+            t_b: glonass_integer(e.t_b, "t_b")?,
+            xn_dot: glonass_integer(e.xn_dot, "xn_dot")?,
+            xn: glonass_integer(e.xn, "xn")?,
+            xn_dot_dot: glonass_integer(e.xn_dot_dot, "xn_dot_dot")?,
+            yn_dot: glonass_integer(e.yn_dot, "yn_dot")?,
+            yn: glonass_integer(e.yn, "yn")?,
+            yn_dot_dot: glonass_integer(e.yn_dot_dot, "yn_dot_dot")?,
+            zn_dot: glonass_integer(e.zn_dot, "zn_dot")?,
+            zn: glonass_integer(e.zn, "zn")?,
+            zn_dot_dot: glonass_integer(e.zn_dot_dot, "zn_dot_dot")?,
             p3: e.p3,
-            gamma_n: e.gamma_n as i16,
-            m_p: e.m_p as u8,
+            gamma_n: glonass_integer(e.gamma_n, "gamma_n")?,
+            m_p: glonass_integer(e.m_p, "m_p")?,
             m_l_n_third: e.m_l_n_third,
-            tau_n: e.tau_n as i32,
-            delta_tau_n: e.delta_tau_n as i8,
-            e_n: e.e_n as u8,
+            tau_n: glonass_integer(e.tau_n, "tau_n")?,
+            delta_tau_n: glonass_integer(e.delta_tau_n, "delta_tau_n")?,
+            e_n: glonass_integer(e.e_n, "e_n")?,
             m_p4: e.m_p4,
-            m_f_t: e.m_f_t as u8,
-            m_n_t: e.m_n_t as u16,
-            m_m: e.m_m as u8,
+            m_f_t: glonass_integer(e.m_f_t, "m_f_t")?,
+            m_n_t: glonass_integer(e.m_n_t, "m_n_t")?,
+            m_m: glonass_integer(e.m_m, "m_m")?,
             additional_data_available: e.additional_data_available,
-            n_a: e.n_a as u16,
+            n_a: glonass_integer(e.n_a, "n_a")?,
             tau_c: e.tau_c,
-            m_n4: e.m_n4 as u8,
-            m_tau_gps: e.m_tau_gps as i32,
+            m_n4: glonass_integer(e.m_n4, "m_n4")?,
+            m_tau_gps: glonass_integer(e.m_tau_gps, "m_tau_gps")?,
             m_l_n_fifth: e.m_l_n_fifth,
-            reserved: e.reserved as u8,
+            reserved: glonass_integer(e.reserved, "reserved")?,
             trailing_bits: e.trailing_bits,
-            negative_zero: e.negative_zero as u16,
-        }
+            negative_zero: glonass_integer(e.negative_zero, "negative_zero")?,
+        })
     }
 }
 
-impl From<MsmHeaderFields> for MsmHeader {
-    fn from(h: MsmHeaderFields) -> Self {
-        Self {
-            reference_station_id: h.reference_station_id as u16,
-            epoch_time: h.epoch_time as u32,
-            multiple_message: h.multiple_message,
-            iods: h.iods as u8,
-            reserved: h.reserved as u8,
-            clock_steering: h.clock_steering as u8,
-            external_clock: h.external_clock as u8,
-            divergence_free_smoothing: h.divergence_free_smoothing,
-            smoothing_interval: h.smoothing_interval as u8,
-        }
-    }
-}
-
-impl From<MsmSatelliteFields> for MsmSatellite {
-    fn from(s: MsmSatelliteFields) -> Self {
-        Self {
-            id: s.id as u8,
-            rough_range_ms: s.rough_range_ms.map(|value| value as u8),
-            rough_range_mod1: s.rough_range_mod1 as u16,
-            extended_info: s.extended_info.map(|v| v as u8),
-            rough_phase_range_rate_m_s: s.rough_phase_range_rate_m_s.map(|v| v as i16),
-        }
-    }
-}
-
-fn build_msm_signal(fields: MsmSignalFields) -> NifResult<MsmSignal> {
-    check_wire_u8(fields.satellite_id, "signal satellite id")?;
-    check_wire_u8(fields.signal_id, "signal id")?;
-    let convert_i32 = |value: Option<i64>| {
-        value
-            .map(i32::try_from)
-            .transpose()
-            .map_err(|_| Error::Term(Box::new("invalid MSM signal field")))
-    };
-    let convert_u16 = |value: Option<i64>| {
-        value
-            .map(u16::try_from)
-            .transpose()
-            .map_err(|_| Error::Term(Box::new("invalid MSM signal field")))
-    };
-    Ok(MsmSignal {
-        satellite_id: fields.satellite_id as u8,
-        signal_id: fields.signal_id as u8,
-        fine_pseudorange: convert_i32(fields.fine_pseudorange)?,
-        fine_phase_range: convert_i32(fields.fine_phase_range)?,
-        lock_time_indicator: convert_u16(fields.lock_time_indicator)?,
-        half_cycle_ambiguity: fields.half_cycle_ambiguity,
-        cnr: convert_u16(fields.cnr)?,
-        fine_phase_range_rate: fields
-            .fine_phase_range_rate
-            .map(i16::try_from)
-            .transpose()
-            .map_err(|_| Error::Term(Box::new("invalid MSM signal field")))?,
+fn glonass_integer<T: TryFrom<i64>>(value: i64, field: &str) -> NifResult<T> {
+    T::try_from(value).map_err(|_| {
+        Error::Term(Box::new((
+            atoms::invalid_input(),
+            format!("RTCM GLONASS {field} {value} is out of range"),
+        )))
     })
 }
 
-/// Build an [`MsmMessage`] from its decoded field map. The constellation letter
-/// and MSM kind are validated here (the only fallible parts of construction).
-fn build_msm(fields: MsmMessageFields) -> NifResult<MsmMessage> {
+fn msm_integer<T: TryFrom<i64>>(value: i64, field: &str) -> NifResult<T> {
+    T::try_from(value).map_err(|_| {
+        Error::Term(Box::new((
+            atoms::invalid_input(),
+            format!("RTCM MSM {field} {value} is out of range"),
+        )))
+    })
+}
+
+fn build_msm_header(h: MsmHeaderFields) -> NifResult<MsmHeader> {
+    Ok(MsmHeader {
+        reference_station_id: msm_integer(h.reference_station_id, "reference station id")?,
+        epoch_time: msm_integer(h.epoch_time, "epoch time")?,
+        multiple_message: h.multiple_message,
+        iods: msm_integer(h.iods, "IODS")?,
+        reserved: msm_integer(h.reserved, "reserved bits")?,
+        clock_steering: msm_integer(h.clock_steering, "clock steering")?,
+        external_clock: msm_integer(h.external_clock, "external clock")?,
+        divergence_free_smoothing: h.divergence_free_smoothing,
+        smoothing_interval: msm_integer(h.smoothing_interval, "smoothing interval")?,
+    })
+}
+
+fn msm_optional<T: TryFrom<i64>>(value: Option<i64>, field: &str) -> NifResult<Option<T>> {
+    value.map(|v| msm_integer(v, field)).transpose()
+}
+
+fn build_msm_satellite(s: MsmSatelliteFields) -> NifResult<MsmSatellite> {
+    Ok(MsmSatellite {
+        id: msm_integer(s.id, "satellite id")?,
+        rough_range_ms: msm_optional(s.rough_range_ms, "rough range")?,
+        rough_range_mod1: msm_integer(s.rough_range_mod1, "rough range modulo 1 ms")?,
+        extended_info: msm_optional(s.extended_info, "extended info")?,
+        rough_phase_range_rate_m_s: msm_optional(
+            s.rough_phase_range_rate_m_s,
+            "rough phase-range rate",
+        )?,
+    })
+}
+
+fn build_msm_signal(fields: MsmSignalFields) -> NifResult<MsmSignal> {
+    Ok(MsmSignal {
+        satellite_id: msm_integer(fields.satellite_id, "signal satellite id")?,
+        signal_id: msm_integer(fields.signal_id, "signal id")?,
+        fine_pseudorange: msm_optional(fields.fine_pseudorange, "fine pseudorange")?,
+        fine_phase_range: msm_optional(fields.fine_phase_range, "fine phase range")?,
+        lock_time_indicator: msm_optional(fields.lock_time_indicator, "lock time")?,
+        half_cycle_ambiguity: fields.half_cycle_ambiguity,
+        cnr: msm_optional(fields.cnr, "CNR")?,
+        fine_phase_range_rate: msm_optional(fields.fine_phase_range_rate, "fine phase-range rate")?,
+    })
+}
+
+/// Check storage widths before the encoder checks each MSM kind's wire widths.
+pub(crate) fn build_msm(fields: MsmMessageFields) -> NifResult<MsmMessage> {
     let system = parse_system(&fields.system)?;
     let kind = parse_msm_kind(&fields.kind)?;
-    for satellite in &fields.satellites {
-        check_wire_u8(satellite.id, "satellite id")?;
-    }
-    for signal in &fields.signals {
-        check_wire_u8(signal.satellite_id, "signal satellite id")?;
-        check_wire_u8(signal.signal_id, "signal id")?;
-    }
+    let satellites = fields
+        .satellites
+        .into_iter()
+        .map(build_msm_satellite)
+        .collect::<NifResult<_>>()?;
     let signals: Vec<MsmSignal> = fields
         .signals
         .into_iter()
@@ -3805,13 +3838,12 @@ fn build_msm(fields: MsmMessageFields) -> NifResult<MsmMessage> {
         None => msm_signal_mask(&signals),
     };
     Ok(MsmMessage {
-        message_number: u16::try_from(fields.message_number)
-            .map_err(|_| Error::Term(Box::new("invalid MSM message number")))?,
+        message_number: msm_integer(fields.message_number, "message number")?,
         system,
         kind,
-        header: fields.header.into(),
+        header: build_msm_header(fields.header)?,
         signal_mask,
-        satellites: fields.satellites.into_iter().map(Into::into).collect(),
+        satellites,
         signals,
         trailing_bits: fields.trailing_bits,
     })
@@ -3895,7 +3927,7 @@ fn build_message_with_policy(
         "glonass_ephemeris" => {
             let fields = fields.decode::<GlonassEphemerisFields>()?;
             check_wire_u8(fields.satellite_id, "satellite id")?;
-            Message::GlonassEphemeris(fields.into())
+            Message::GlonassEphemeris(fields.try_into()?)
         }
         "beidou_ephemeris" => {
             let fields = fields.decode::<BeidouEphemerisFields>()?;

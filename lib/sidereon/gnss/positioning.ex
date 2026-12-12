@@ -478,6 +478,11 @@ defmodule Sidereon.GNSS.Positioning do
       `{sat, :ionosphere_carrier_unresolved}`, and the rest of the epoch is
       solved. An epoch left with too few satellites fails with
       `{:too_few_satellites, used, required}`.
+    * `:galileo_ionosphere` - for broadcast solves, use `:gps_klobuchar`
+      (default) or `:nequick_g`. When `:ionosphere` is enabled and the epoch
+      contains Galileo pseudoranges, NeQuick-G requires GAL coefficients in
+      effect at reception. Missing coefficients give
+      `{:error, {:missing_galileo_nequick_coefficients, 0}}`.
     * `:glonass_channels` - the GLONASS FDMA channel map `%{slot => channel}`
       (default `%{}`), where `slot` is the GLONASS satellite slot/PRN and
       `channel` is its FDMA frequency channel `k` (valid `[-7, +6]`), as carried
@@ -909,9 +914,9 @@ defmodule Sidereon.GNSS.Positioning do
   `:relative_humidity`, `:initial_guess`, `:with_geodetic`, `:glonass_channels`,
   `:pseudorange_code`, `:qzss_clock` and `:troposphere_model`. The `:huber` and `:coarse_search` convergence aids are
   not part of the fallback entry, which uses the reference solve on both paths.
-  The broadcast fallback solve applies the
-  broadcast NAV header's BeiDou and Galileo ionosphere coefficients, exactly as
-  `solve_broadcast/4`.
+  Only a broadcast fix uses the navigation product's BeiDou coefficients
+  and the `:galileo_ionosphere` selection as in `solve_broadcast/4`.
+  A precise fix uses the same Klobuchar inputs as a direct SP3 solve.
 
   Returns `{:ok, %Sidereon.GNSS.Positioning.SourcedSolution{}}` or
   `{:error, {:precise, reason}}` / `{:error, {:broadcast, reason}}` where `reason`
@@ -950,7 +955,8 @@ defmodule Sidereon.GNSS.Positioning do
         glonass_channels,
         pseudorange_code,
         qzss_clock,
-        troposphere_model
+        troposphere_model,
+        use_nequick?(opts)
       ]
 
       NIF
@@ -1144,6 +1150,7 @@ defmodule Sidereon.GNSS.Positioning do
   defp decode_sourced_solution({:error, {path, reason}}) when path in [:precise, :broadcast],
     do: {:error, {path, reason}}
 
+  defp decode_sourced_solution({:error, _} = error), do: error
   defp decode_sourced_solution(other), do: {:error, other}
 
   defp decode_source({:precise, metadata}), do: {:precise, Staleness.decode_metadata(metadata)}
@@ -1186,12 +1193,13 @@ defmodule Sidereon.GNSS.Positioning do
         troposphere_model
       ]
 
-      nif =
-        if source == :sp3, do: :spp_solve_with_doppler, else: :spp_solve_broadcast_with_doppler
+      result =
+        case source do
+          :sp3 -> apply(NIF, :spp_solve_with_doppler, args)
+          :broadcast -> apply(NIF, :spp_solve_broadcast_with_doppler, args ++ [use_nequick?(opts)])
+        end
 
-      NIF
-      |> apply(nif, args)
-      |> decode_doppler_solution()
+      decode_doppler_solution(result)
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :spp_solve_with_doppler)
@@ -1418,7 +1426,7 @@ defmodule Sidereon.GNSS.Positioning do
       result =
         case source do
           :sp3 -> apply(NIF, :spp_solve, args)
-          :broadcast -> apply(NIF, :spp_solve_broadcast, args)
+          :broadcast -> apply(NIF, :spp_solve_broadcast, args ++ [use_nequick?(opts)])
         end
 
       Decode.decode(result)
@@ -1470,7 +1478,7 @@ defmodule Sidereon.GNSS.Positioning do
             {:spp_solve_exact, [handle, exact_handle], []}
 
           %Broadcast{handle: handle} ->
-            {:spp_solve_broadcast_exact, [handle, exact_handle], []}
+            {:spp_solve_broadcast_exact, [handle, exact_handle], [use_nequick?(opts)]}
 
           {:ssr, %Broadcast{handle: broadcast}, %SSR{handle: store}, ssr_opts} ->
             size_policy =
@@ -1481,6 +1489,7 @@ defmodule Sidereon.GNSS.Positioning do
 
             {:spp_solve_ssr_exact, [broadcast, store, exact_handle],
              [
+               use_nequick?(opts),
                Keyword.get(ssr_opts, :fallback_to_broadcast, false),
                Keyword.get(ssr_opts, :regional_providers, []),
                size_policy
@@ -1580,11 +1589,22 @@ defmodule Sidereon.GNSS.Positioning do
   defp validate_glonass_channels(_other), do: {:error, {:invalid_option, :glonass_channels}}
 
   @doc false
+  def use_nequick?(opts), do: Keyword.get(opts, :galileo_ionosphere) == :nequick_g
+
+  @doc false
+  def validate_galileo_model(opts) do
+    if Keyword.get(opts, :galileo_ionosphere, :gps_klobuchar) in [:gps_klobuchar, :nequick_g],
+      do: :ok,
+      else: {:error, {:invalid_option, :galileo_ionosphere}}
+  end
+
+  @doc false
   def model_options(opts) do
     qzss_clock = Keyword.get(opts, :qzss_clock, :gps)
     troposphere_model = Keyword.get(opts, :troposphere_model, :rtklib)
 
-    with true <- qzss_clock in [:gps, :separate] || {:error, {:invalid_option, :qzss_clock}},
+    with :ok <- validate_galileo_model(opts),
+         true <- qzss_clock in [:gps, :separate] || {:error, {:invalid_option, :qzss_clock}},
          true <-
            troposphere_model in [:rtklib, :saastamoinen_niell] ||
              {:error, {:invalid_option, :troposphere_model}} do

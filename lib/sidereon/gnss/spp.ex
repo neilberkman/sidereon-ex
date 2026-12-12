@@ -10,10 +10,12 @@ defmodule Sidereon.GNSS.SPP do
 
   alias Sidereon.Constants
   alias Sidereon.GNSS.Broadcast
+  alias Sidereon.GNSS.Ionosphere.Numeric
   alias Sidereon.GNSS.Positioning
   alias Sidereon.GNSS.Positioning.Decode
   alias Sidereon.GNSS.Positioning.Solution
   alias Sidereon.GNSS.RINEX.Observations
+  alias Sidereon.GNSS.RTCM
   alias Sidereon.NIF
 
   @default_huber_k 1.345
@@ -22,10 +24,11 @@ defmodule Sidereon.GNSS.SPP do
 
   defmodule EpochInputs do
     @moduledoc """
-    One RINEX observation epoch assembled into SPP solve inputs.
+    One RINEX or RTCM MSM observation epoch assembled into SPP solve inputs.
 
-    `qzss_clock` and `troposphere_model` record the model selectors applied
-    during assembly and solve.
+    `qzss_clock`, `troposphere_model` and `galileo_ionosphere` record the model selectors applied
+    during assembly and solve. `galileo_nequick` holds the broadcast GAL
+    coefficients when the epoch uses NeQuick-G.
     """
 
     @enforce_keys [
@@ -52,7 +55,9 @@ defmodule Sidereon.GNSS.SPP do
       :corrections,
       :glonass_channels,
       :qzss_clock,
-      :troposphere_model
+      :troposphere_model,
+      :galileo_nequick,
+      galileo_ionosphere: :gps_klobuchar
     ]
 
     @type t :: %__MODULE__{
@@ -66,7 +71,9 @@ defmodule Sidereon.GNSS.SPP do
             corrections: %{ionosphere: boolean(), troposphere: boolean()},
             glonass_channels: %{non_neg_integer() => integer()},
             qzss_clock: :gps | :separate,
-            troposphere_model: :rtklib | :saastamoinen_niell
+            troposphere_model: :rtklib | :saastamoinen_niell,
+            galileo_nequick: %{ai0: float(), ai1: float(), ai2: float()} | nil,
+            galileo_ionosphere: :gps_klobuchar | :nequick_g
           }
   end
 
@@ -90,6 +97,7 @@ defmodule Sidereon.GNSS.SPP do
   @type rinex_option ::
           {:codes, %{String.t() => [String.t()]}}
           | {:ionosphere, boolean()}
+          | {:galileo_ionosphere, :gps_klobuchar | :nequick_g}
           | {:troposphere, boolean()}
           | {:initial_guess, {number(), number(), number(), number()} | [number()]}
           | {:satellites, [String.t()]}
@@ -123,6 +131,10 @@ defmodule Sidereon.GNSS.SPP do
     * `:codes` - per-system pseudorange code policy, e.g. `%{"G" => ["C1C"]}`;
       omitted means the core default for the RINEX version.
     * `:ionosphere` / `:troposphere` - requested corrections, both default `true`.
+    * `:galileo_ionosphere` - `:gps_klobuchar` (default) or `:nequick_g`.
+      With ionosphere correction enabled, NeQuick-G requires GAL coefficients for
+      each epoch with Galileo pseudoranges. Missing data returns
+      `{:error, {:missing_galileo_nequick_coefficients, epoch_index}}`.
     * `:initial_guess` - optional `{x_m, y_m, z_m, b_m}`; omitted uses the RINEX
       `APPROX POSITION XYZ` with zero clock.
     * `:satellites` - optional satellite id allow-list.
@@ -171,16 +183,19 @@ defmodule Sidereon.GNSS.SPP do
   def solve_spp_from_rinex_obs(source, obs, opts \\ [])
 
   def solve_spp_from_rinex_obs(%Broadcast{handle: source}, %Observations{handle: obs}, opts) when is_list(opts) do
-    with {:ok, _qzss_clock, _troposphere_model} <- Positioning.model_options(opts),
+    with :ok <- validate_models(opts),
          {:ok, max_pdop} <- optional_positive_float(Keyword.get(opts, :max_pdop), :max_pdop),
          {:ok, max_gdop} <- optional_positive_float(Keyword.get(opts, :max_gdop), :max_gdop),
          {:ok, coarse_search_seeds} <-
            optional_positive_integer(Keyword.get(opts, :coarse_search_seeds), :coarse_search_seeds) do
-      args =
-        rinex_args(source, obs, opts) ++
-          [Keyword.get(opts, :with_geodetic, true), {max_pdop, max_gdop}, coarse_search_seeds]
-
-      case apply(NIF, :solve_spp_from_rinex_obs, args) do
+      case NIF.solve_spp_from_rinex_obs(
+             source,
+             obs,
+             assembly_options(opts),
+             Keyword.get(opts, :with_geodetic, true),
+             {max_pdop, max_gdop},
+             coarse_search_seeds
+           ) do
         {:ok, epochs} -> {:ok, Enum.map(epochs, &decode_epoch_solution/1)}
         {:error, _} = err -> err
         other -> {:error, other}
@@ -195,33 +210,91 @@ defmodule Sidereon.GNSS.SPP do
   end
 
   defp call_inputs(source, obs, opts) do
-    with {:ok, _qzss_clock, _troposphere_model} <- Positioning.model_options(opts) do
-      case apply(NIF, :spp_inputs_from_rinex_obs, rinex_args(source, obs, opts)) do
-        {:ok, epochs} -> {:ok, Enum.map(epochs, &decode_epoch_inputs/1)}
-        {:error, _} = err -> err
-        other -> {:error, other}
-      end
+    with :ok <- validate_models(opts) do
+      assembly = assembly_options(opts)
+      decode_inputs(NIF.spp_inputs_from_rinex_obs(source, obs, assembly), assembly.galileo_ionosphere)
     end
   rescue
     e in [ErlangError, ArgumentError] -> {:error, nif_error_reason(e)}
   end
 
-  defp rinex_args(source, obs, opts) do
-    [
-      source,
-      obs,
-      codes_arg(Keyword.get(opts, :codes)),
-      Keyword.get(opts, :ionosphere, true),
-      Keyword.get(opts, :troposphere, true),
-      initial_guess_arg(Keyword.get(opts, :initial_guess)),
-      Keyword.get(opts, :satellites, []),
-      Keyword.get(opts, :pressure_hpa, Constants.surface_met_pressure_hpa()) / 1.0,
-      Keyword.get(opts, :temperature_k, Constants.surface_met_temperature_k()) / 1.0,
-      Keyword.get(opts, :relative_humidity, Constants.surface_met_relative_humidity()) / 1.0,
-      robust_arg(opts),
-      Keyword.get(opts, :qzss_clock, :gps),
-      Keyword.get(opts, :troposphere_model, :rtklib)
-    ]
+  @doc """
+  Assemble RTCM MSM field maps using broadcast navigation data and the same
+  model selectors as `spp_inputs_from_rinex_obs/3`. The default code policy
+  uses RINEX 3 codes. The initial guess defaults to four zeros.
+
+  For each distinct system letter and raw MSM epoch time, `map_epoch` returns
+  `{seconds_since_j2000, {{year, month, day}, {hour, minute, second}}}` or
+  `nil` to skip that epoch. The date must exist in the Gregorian calendar
+  and the clock must give a time within the day, with seconds in `[0, 60)`.
+  Invalid labels give `{:error, {:invalid_msm_epoch, system, time}}`.
+  The result keeps stream order.
+  """
+  @spec spp_inputs_from_rtcm_msm(Broadcast.t(), [map()], (String.t(), non_neg_integer() -> {number(), tuple()} | nil), [
+          rinex_option()
+        ]) ::
+          {:ok, [EpochInputs.t()]} | {:error, term()}
+  def spp_inputs_from_rtcm_msm(%Broadcast{handle: source}, messages, map_epoch, opts \\ []) do
+    with :ok <- validate_models(opts),
+         {:ok, times} <- msm_times(messages, map_epoch) do
+      rows = Enum.map(messages, &RTCM.msm_fields/1)
+      assembly = assembly_options(opts)
+      decode_inputs(NIF.spp_inputs_from_rtcm_msm(source, rows, times, assembly), assembly.galileo_ionosphere)
+    end
+  rescue
+    e in [ErlangError, ArgumentError] -> {:error, nif_error_reason(e)}
+  end
+
+  defp msm_times(messages, map_epoch) do
+    messages
+    |> Enum.map(&{&1.system, &1.header.epoch_time})
+    |> Enum.uniq()
+    |> Enum.reduce_while({:ok, []}, fn {system, time}, {:ok, acc} ->
+      case msm_time(map_epoch.(system, time)) do
+        nil -> {:cont, {:ok, acc}}
+        {:ok, seconds, label} -> {:cont, {:ok, [{system, time, seconds, label} | acc]}}
+        :invalid -> {:halt, {:error, {:invalid_msm_epoch, system, time}}}
+      end
+    end)
+  end
+
+  defp msm_time(nil), do: nil
+
+  defp msm_time({seconds, {{year, month, day} = date, {h, m, s}}})
+       when is_integer(month) and is_integer(day) and h in 0..23 and m in 0..59 and is_number(s) and s >= 0 and s < 60 do
+    with true <- Numeric.i32?(year) and Calendar.ISO.valid_date?(year, month, day),
+         {:ok, seconds} <- Numeric.float(seconds) do
+      {:ok, seconds, {date, {h, m, s / 1.0}}}
+    else
+      _ -> :invalid
+    end
+  end
+
+  defp msm_time(_), do: :invalid
+
+  defp decode_inputs({:ok, epochs}, model), do: {:ok, Enum.map(epochs, &decode_epoch_inputs(&1, model))}
+  defp decode_inputs({:error, _} = err, _model), do: err
+  defp decode_inputs(other, _model), do: {:error, other}
+
+  defp validate_models(opts) do
+    with {:ok, _, _} <- Positioning.model_options(opts), do: :ok
+  end
+
+  defp assembly_options(opts) do
+    %{
+      codes: codes_arg(Keyword.get(opts, :codes)),
+      apply_iono: Keyword.get(opts, :ionosphere, true),
+      apply_tropo: Keyword.get(opts, :troposphere, true),
+      initial_guess: initial_guess_arg(Keyword.get(opts, :initial_guess)),
+      satellites: Keyword.get(opts, :satellites, []),
+      pressure_hpa: Keyword.get(opts, :pressure_hpa, Constants.surface_met_pressure_hpa()) / 1.0,
+      temperature_k: Keyword.get(opts, :temperature_k, Constants.surface_met_temperature_k()) / 1.0,
+      relative_humidity: Keyword.get(opts, :relative_humidity, Constants.surface_met_relative_humidity()) / 1.0,
+      robust: robust_arg(opts),
+      qzss_clock: Keyword.get(opts, :qzss_clock, :gps),
+      troposphere_model: Keyword.get(opts, :troposphere_model, :rtklib),
+      galileo_ionosphere: Keyword.get(opts, :galileo_ionosphere, :gps_klobuchar)
+    }
   end
 
   defp codes_arg(nil), do: nil
@@ -267,7 +340,8 @@ defmodule Sidereon.GNSS.SPP do
 
   defp decode_epoch_inputs(
          {epoch_index, epoch, observations, t_rx_j2000_s, t_rx_second_of_day_s, day_of_year, initial_guess,
-          {ionosphere, troposphere}, glonass_channels, qzss_clock, troposphere_model}
+          {ionosphere, troposphere}, glonass_channels, qzss_clock, troposphere_model, galileo},
+         model
        ) do
     %EpochInputs{
       epoch_index: epoch_index,
@@ -280,9 +354,14 @@ defmodule Sidereon.GNSS.SPP do
       corrections: %{ionosphere: ionosphere, troposphere: troposphere},
       glonass_channels: Map.new(glonass_channels),
       qzss_clock: decode_model_name(qzss_clock),
-      troposphere_model: decode_model_name(troposphere_model)
+      troposphere_model: decode_model_name(troposphere_model),
+      galileo_nequick: decode_galileo(galileo),
+      galileo_ionosphere: model
     }
   end
+
+  defp decode_galileo(nil), do: nil
+  defp decode_galileo({a, b, c}), do: %{ai0: a, ai1: b, ai2: c}
 
   defp decode_epoch_solution({epoch_index, epoch, solution_term}) do
     solution = Decode.decode(solution_term)

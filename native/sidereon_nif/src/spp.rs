@@ -25,18 +25,18 @@ use sidereon_core::{
         estimate, EstimateError, EstimateInput, EstimateOptions, EstimateOutput, StrategyId,
     },
     positioning::{
-        solve_rtklib, solve_spp_batch_parallel, solve_spp_batch_serial,
+        solve, solve_rtklib, solve_spp_batch_parallel, solve_spp_batch_serial,
         solve_spp_from_rinex_obs as core_solve_spp_from_rinex_obs, solve_with_doppler_velocity,
-        solve_with_fallback, spp_inputs_from_rinex_obs as core_spp_inputs_from_rinex_obs,
-        BroadcastReason, Corrections, DopplerObservation, EphemerisSource, FallbackError,
-        FixSource, KlobucharCoeffs, Observation, PseudorangeCode, ReceiverSolution,
-        RejectionReason, RinexSppEpochInputs, RinexSppEpochSolution, RinexSppError,
-        RinexSppOptions, RobustConfig, RtklibFaultExclusion, RtklibSppError, RtklibSppOptions,
-        RtklibSppSolution, SolveInputs, SolvePolicy, SolvePolicyError, SourcedSolution,
-        SppDopplerSolution, SppError, SurfaceMet, DEFAULT_ROBUST_OUTER_TOL_M,
+        spp_inputs_from_rinex_obs as core_spp_inputs_from_rinex_obs, BroadcastReason, Corrections,
+        DopplerObservation, EphemerisSource, FallbackError, FixSource, KlobucharCoeffs,
+        Observation, PseudorangeCode, ReceiverSolution, RejectionReason, RinexSppEpochInputs,
+        RinexSppEpochSolution, RinexSppError, RinexSppOptions, RobustConfig, RtklibFaultExclusion,
+        RtklibSppError, RtklibSppOptions, RtklibSppSolution, SolveInputs, SolvePolicy,
+        SolvePolicyError, SourcedSolution, SppDopplerSolution, SppError, SurfaceMet,
+        DEFAULT_ROBUST_OUTER_TOL_M,
     },
     quality::{SolutionValidationError, SolutionValidationOptions},
-    staleness::StalenessPolicy,
+    staleness::{select_sp3, StalenessPolicy},
     velocity::{VelocityError, VelocitySolution},
     GnssSatelliteId, GnssSystem,
 };
@@ -720,13 +720,9 @@ fn decode_optional_tuple4(term: Term<'_>, name: &'static str) -> NifResult<Optio
     Ok(Some([tuple.0, tuple.1, tuple.2, tuple.3]))
 }
 
-fn decode_signal_policy(
-    obs: &sidereon_core::rinex::observations::ObservationFile,
-    codes: Term<'_>,
-) -> NifResult<SignalPolicy> {
+fn decode_signal_policy(version: f64, codes: Term<'_>) -> NifResult<SignalPolicy> {
     if is_nil(codes) {
-        return SignalPolicy::default_for(obs.header().version)
-            .map_err(crate::errors::invalid_input);
+        return SignalPolicy::default_for(version).map_err(crate::errors::invalid_input);
     }
 
     let pairs: Vec<(String, Vec<String>)> = codes.decode().map_err(|_| {
@@ -758,23 +754,47 @@ fn decode_satellite_set(satellites: Vec<String>) -> NifResult<Option<BTreeSet<Gn
         .map(Some)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn decode_rinex_spp_options(
-    obs: &sidereon_core::rinex::observations::ObservationFile,
-    codes: Term<'_>,
+#[derive(rustler::NifMap)]
+#[rustler(decode)]
+struct AssemblyOptions<'a> {
+    codes: Term<'a>,
     apply_iono: bool,
     apply_tropo: bool,
-    initial_guess: Term<'_>,
+    initial_guess: Term<'a>,
     satellites: Vec<String>,
     pressure_hpa: f64,
     temperature_k: f64,
     relative_humidity: f64,
-    robust: Term<'_>,
-    qzss_clock: Term<'_>,
-    troposphere_model: Term<'_>,
-) -> NifResult<RinexSppOptions> {
+    robust: Term<'a>,
+    qzss_clock: Term<'a>,
+    troposphere_model: Term<'a>,
+    galileo_ionosphere: Term<'a>,
+}
+
+fn decode_rinex_spp_options(version: f64, args: AssemblyOptions<'_>) -> NifResult<RinexSppOptions> {
+    use sidereon_core::positioning::GalileoIonosphereModel;
+    let AssemblyOptions {
+        codes,
+        apply_iono,
+        apply_tropo,
+        initial_guess,
+        satellites,
+        pressure_hpa,
+        temperature_k,
+        relative_humidity,
+        robust,
+        qzss_clock,
+        troposphere_model,
+        galileo_ionosphere,
+    } = args;
     let (qzss_clock, troposphere_model) = decode_models(qzss_clock, troposphere_model)?;
-    let mut options = RinexSppOptions::new(decode_signal_policy(obs, codes)?)
+    let model = match galileo_ionosphere.atom_to_string()?.as_str() {
+        "gps_klobuchar" => GalileoIonosphereModel::GpsKlobuchar,
+        "nequick_g" => GalileoIonosphereModel::NequickG,
+        _ => return Err(Error::BadArg),
+    };
+    let mut options = RinexSppOptions::new(decode_signal_policy(version, codes)?)
+        .with_galileo_ionosphere(model)
         .with_corrections(Corrections {
             ionosphere: apply_iono,
             troposphere: apply_tropo,
@@ -844,6 +864,11 @@ fn rinex_spp_epoch_inputs_term<'a>(env: Env<'a>, epoch: &RinexSppEpochInputs) ->
             glonass_channels.encode(env),
             qzss_clock_name(epoch.inputs.qzss_clock).encode(env),
             troposphere_model_name(epoch.inputs.troposphere_model).encode(env),
+            epoch
+                .inputs
+                .galileo_nequick
+                .map(|gal| (gal.ai0, gal.ai1, gal.ai2))
+                .encode(env),
         ],
     )
 }
@@ -872,6 +897,11 @@ fn rinex_spp_inputs_terms<'a>(env: Env<'a>, epochs: &[RinexSppEpochInputs]) -> V
 fn rinex_spp_error_reason<'a>(env: Env<'a>, error: RinexSppError) -> Term<'a> {
     match error {
         RinexSppError::MissingApproxPosition => atom_from(env, "missing_approx_position"),
+        RinexSppError::MissingGalileoNequickCoefficients { epoch_index } => (
+            atom_from(env, "missing_galileo_nequick_coefficients"),
+            epoch_index,
+        )
+            .encode(env),
         RinexSppError::Observation(error) => {
             let (kind, message) = rinex_spp_core_error_reason(error);
             (
@@ -1013,6 +1043,40 @@ pub(crate) fn build_solve_inputs(
         // `:pseudorange_code` set it after building the inputs.
         pseudorange_code: PseudorangeCode::SingleFrequency,
     })
+}
+
+rustler::atoms! {
+    missing_galileo_nequick_coefficients,
+}
+
+/// Select the NAV coefficients in effect at reception. Galileo uses the
+/// caller's GPS Klobuchar coefficients unless NeQuick-G is selected.
+pub(crate) fn set_broadcast_ionosphere(
+    inputs: &mut SolveInputs,
+    nav: &BroadcastResource,
+    use_nequick: bool,
+    epoch_index: usize,
+) -> NifResult<()> {
+    let iono = nav.store.iono_corrections_at(inputs.t_rx_j2000_s);
+    inputs.beidou_klobuchar = iono.beidou.map(|bds| KlobucharCoeffs {
+        alpha: bds.alpha,
+        beta: bds.beta,
+    });
+    if use_nequick && inputs.corrections.ionosphere {
+        if iono.galileo.is_none()
+            && inputs
+                .observations
+                .iter()
+                .any(|obs| obs.satellite_id.system == GnssSystem::Galileo)
+        {
+            return Err(Error::Term(Box::new((
+                missing_galileo_nequick_coefficients(),
+                epoch_index,
+            ))));
+        }
+        inputs.galileo_nequick = iono.galileo;
+    }
+    Ok(())
 }
 
 pub(crate) fn decode_qzss_clock(term: Term<'_>) -> NifResult<QzssClock> {
@@ -1229,6 +1293,7 @@ fn spp_solve_broadcast<'a>(
     pseudorange_code: Term<'a>,
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
+    use_nequick: bool,
 ) -> NifResult<Term<'a>> {
     let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
     let models = decode_models(qzss_clock, troposphere_model)?;
@@ -1253,21 +1318,7 @@ fn spp_solve_broadcast<'a>(
     set_models(&mut inputs, models.0, models.1);
     inputs.glonass_channels = glonass_channels;
     inputs.pseudorange_code = pseudorange_code;
-    // A BeiDou satellite uses the NAV product's own broadcast Klobuchar
-    // coefficients (BDSA/BDSB) when present, rather than the GPS set the caller
-    // supplied; both feed the same model, frequency-scaled to B1I.
-    let iono = handle.store.iono_corrections();
-    if let Some(bds) = iono.beidou {
-        inputs.beidou_klobuchar = Some(KlobucharCoeffs {
-            alpha: bds.alpha,
-            beta: bds.beta,
-        });
-    }
-    // A Galileo satellite uses the NAV product's broadcast NeQuick-G
-    // effective-ionisation coefficients (GAL ai0/ai1/ai2) when present; the
-    // broadcast truth is generated with NeQuick, so the default Klobuchar
-    // fallback would mis-model the Galileo ionosphere.
-    inputs.galileo_nequick = iono.galileo;
+    set_broadcast_ionosphere(&mut inputs, &handle, use_nequick, 0)?;
     Ok(solve_to_term(
         env,
         &handle.store,
@@ -1360,6 +1411,7 @@ fn spp_solve_broadcast_exact<'a>(
     pseudorange_code: Term<'a>,
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
+    use_nequick: bool,
 ) -> NifResult<Term<'a>> {
     let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
     let models = decode_models(qzss_clock, troposphere_model)?;
@@ -1383,14 +1435,7 @@ fn spp_solve_broadcast_exact<'a>(
     set_models(&mut inputs, models.0, models.1);
     inputs.glonass_channels = decode_glonass_channels(glonass_channels)?;
     inputs.pseudorange_code = pseudorange_code;
-    let ionosphere = handle.store.iono_corrections();
-    if let Some(beidou) = ionosphere.beidou {
-        inputs.beidou_klobuchar = Some(KlobucharCoeffs {
-            alpha: beidou.alpha,
-            beta: beidou.beta,
-        });
-    }
-    inputs.galileo_nequick = ionosphere.galileo;
+    set_broadcast_ionosphere(&mut inputs, &handle, use_nequick, 0)?;
     Ok(solve_exact_to_term(
         env,
         &handle.store,
@@ -1487,6 +1532,7 @@ fn spp_solve_broadcast_with_doppler<'a>(
     pseudorange_code: Term<'a>,
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
+    use_nequick: bool,
 ) -> NifResult<Term<'a>> {
     let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
     let models = decode_models(qzss_clock, troposphere_model)?;
@@ -1510,14 +1556,7 @@ fn spp_solve_broadcast_with_doppler<'a>(
     set_models(&mut inputs, models.0, models.1);
     inputs.glonass_channels = glonass_channels;
     inputs.pseudorange_code = pseudorange_code;
-    let iono = handle.store.iono_corrections();
-    if let Some(bds) = iono.beidou {
-        inputs.beidou_klobuchar = Some(KlobucharCoeffs {
-            alpha: bds.alpha,
-            beta: bds.beta,
-        });
-    }
-    inputs.galileo_nequick = iono.galileo;
+    set_broadcast_ionosphere(&mut inputs, &handle, use_nequick, 0)?;
     let doppler_observations = decode_doppler_observations(doppler_observations)?;
 
     Ok(
@@ -1679,32 +1718,9 @@ fn spp_inputs_from_rinex_obs<'a>(
     env: Env<'a>,
     source: ResourceArc<BroadcastResource>,
     obs: ResourceArc<RinexObsResource>,
-    codes: Term<'a>,
-    apply_iono: bool,
-    apply_tropo: bool,
-    initial_guess: Term<'a>,
-    satellites: Vec<String>,
-    pressure_hpa: f64,
-    temperature_k: f64,
-    relative_humidity: f64,
-    robust: Term<'a>,
-    qzss_clock: Term<'a>,
-    troposphere_model: Term<'a>,
+    assembly: AssemblyOptions<'a>,
 ) -> NifResult<Term<'a>> {
-    let options = decode_rinex_spp_options(
-        &obs.obs,
-        codes,
-        apply_iono,
-        apply_tropo,
-        initial_guess,
-        satellites,
-        pressure_hpa,
-        temperature_k,
-        relative_humidity,
-        robust,
-        qzss_clock,
-        troposphere_model,
-    )?;
+    let options = decode_rinex_spp_options(obs.obs.header().version, assembly)?;
     Ok(
         match core_spp_inputs_from_rinex_obs(&obs.obs, &source.store, &options) {
             Ok(epochs) => (atom::ok(), rinex_spp_inputs_terms(env, &epochs)).encode(env),
@@ -1724,35 +1740,12 @@ fn solve_spp_from_rinex_obs<'a>(
     env: Env<'a>,
     source: ResourceArc<BroadcastResource>,
     obs: ResourceArc<RinexObsResource>,
-    codes: Term<'a>,
-    apply_iono: bool,
-    apply_tropo: bool,
-    initial_guess: Term<'a>,
-    satellites: Vec<String>,
-    pressure_hpa: f64,
-    temperature_k: f64,
-    relative_humidity: f64,
-    robust: Term<'a>,
-    qzss_clock: Term<'a>,
-    troposphere_model: Term<'a>,
+    assembly: AssemblyOptions<'a>,
     with_geodetic: bool,
     max_pdop: Term<'a>,
     coarse_search_seeds: Term<'a>,
 ) -> NifResult<Term<'a>> {
-    let options = decode_rinex_spp_options(
-        &obs.obs,
-        codes,
-        apply_iono,
-        apply_tropo,
-        initial_guess,
-        satellites,
-        pressure_hpa,
-        temperature_k,
-        relative_humidity,
-        robust,
-        qzss_clock,
-        troposphere_model,
-    )?;
+    let options = decode_rinex_spp_options(obs.obs.header().version, assembly)?;
     let policy = decode_policy(max_pdop, coarse_search_seeds)?;
     Ok(
         match core_solve_spp_from_rinex_obs(
@@ -1831,14 +1824,8 @@ fn fallback_error_term<'a>(env: Env<'a>, error: &FallbackError) -> Term<'a> {
 /// Solve preferring precise SP3 products and falling back to the broadcast
 /// product, reporting which source produced the fix and how stale it is.
 ///
-/// Thin wrapper over [`solve_with_fallback`]: the precise products are the
-/// caller's already-parsed [`Sp3Resource`] handles, the broadcast product is a
-/// parsed [`BroadcastResource`], and `max_staleness_s` is the staleness cap in
-/// seconds. The broadcast NAV header's BeiDou Klobuchar / Galileo NeQuick-G
-/// ionosphere coefficients are applied to the inputs exactly as in
-/// [`spp_solve_broadcast`], since the broadcast fallback solve uses them. No
-/// staleness or solve math runs here; this only marshals terms and surfaces the
-/// [`SourcedSolution`] provenance.
+/// Core's unified solver takes one set of corrections for both sources.
+/// Select the product first so only a broadcast fix reads NAV coefficients.
 #[rustler::nif(schedule = "DirtyCpu")]
 #[allow(clippy::too_many_arguments)]
 fn spp_solve_with_fallback<'a>(
@@ -1863,6 +1850,7 @@ fn spp_solve_with_fallback<'a>(
     pseudorange_code: Term<'a>,
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
+    use_nequick: bool,
 ) -> NifResult<Term<'a>> {
     let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
     let models = decode_models(qzss_clock, troposphere_model)?;
@@ -1887,28 +1875,28 @@ fn spp_solve_with_fallback<'a>(
     set_models(&mut inputs, models.0, models.1);
     inputs.glonass_channels = glonass_channels;
     inputs.pseudorange_code = pseudorange_code;
-    // The broadcast fallback solve uses the NAV product's own BeiDou (BDSA/BDSB)
-    // and Galileo (NeQuick-G) broadcast ionosphere coefficients when present,
-    // matching `spp_solve_broadcast`; the GPS Klobuchar set the caller supplied
-    // still drives the GPS path.
-    let iono = broadcast.store.iono_corrections();
-    if let Some(bds) = iono.beidou {
-        inputs.beidou_klobuchar = Some(KlobucharCoeffs {
-            alpha: bds.alpha,
-            beta: bds.beta,
-        });
-    }
-    inputs.galileo_nequick = iono.galileo;
-
-    // `solve_with_fallback` takes a contiguous `&[Sp3]`; the precise products are
-    // held in separate resource handles, so they are gathered into a local slice.
     let products: Vec<Sp3> = precise.iter().map(|h| h.sp3.clone()).collect();
     let policy = StalenessPolicy::seconds(max_staleness_s);
-
-    match solve_with_fallback(&products, &broadcast.store, &inputs, policy, with_geodetic) {
-        Ok(sourced) => Ok(encode_sourced_solution(env, &sourced)),
-        Err(error) => Ok(fallback_error_term(env, &error)),
-    }
+    let encode =
+        |solution, source| encode_sourced_solution(env, &SourcedSolution { solution, source });
+    let reason = match select_sp3(&products, t_rx_j2000_s, policy) {
+        Ok(selection) => {
+            let staleness = selection.metadata();
+            match solve(&selection, &inputs, with_geodetic) {
+                Ok(solution) => return Ok(encode(solution, FixSource::Precise(staleness))),
+                Err(error) if staleness.kind.is_exact() => {
+                    return Ok(fallback_error_term(env, &FallbackError::Precise(error)));
+                }
+                Err(error) => BroadcastReason::PreciseDegradedUnusable { staleness, error },
+            }
+        }
+        Err(error) => BroadcastReason::PreciseUnavailable(error),
+    };
+    set_broadcast_ionosphere(&mut inputs, &broadcast, use_nequick, 0)?;
+    Ok(match solve(&broadcast.store, &inputs, with_geodetic) {
+        Ok(solution) => encode(solution, FixSource::Broadcast(reason)),
+        Err(error) => fallback_error_term(env, &FallbackError::Broadcast(error)),
+    })
 }
 
 #[cfg(test)]
@@ -2647,4 +2635,64 @@ fn spp_solve_rtklib<'a>(
             .map(RtklibSppSolutionTerm::from)
             .map_err(|error| rtklib_spp_error(env, error)),
     ))
+}
+
+type MsmTime = (String, u32, f64, ((i32, u8, u8), (u8, u8, f64)));
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn spp_inputs_from_rtcm_msm<'a>(
+    env: Env<'a>,
+    source: ResourceArc<BroadcastResource>,
+    messages: Vec<crate::rtcm::MsmMessageFields>,
+    times: Vec<MsmTime>,
+    assembly: AssemblyOptions<'a>,
+) -> NifResult<Term<'a>> {
+    let mut checked = Vec::with_capacity(messages.len());
+    for fields in messages {
+        let message = crate::rtcm::build_msm(fields)?;
+        // The encoder checks the bit widths specific to each MSM kind.
+        // Accept the same mask and padding departures as a lenient reader.
+        if let Err(error) = message.encode_with_policy(sidereon_core::rtcm::RtcmPolicy::Lenient) {
+            return Ok((atom::error(), crate::rtcm::encode_error_reason(env, &error)).encode(env));
+        }
+        checked.push(message);
+    }
+    let mut epochs = BTreeMap::new();
+    for (system, time, seconds, ((year, month, day), (hour, minute, second))) in times {
+        let epoch = ObsEpochTime {
+            year,
+            month,
+            day,
+            hour,
+            minute,
+            second,
+        };
+        epochs.insert((system_from_letter(&system)?, time), (seconds, epoch));
+    }
+    let options = decode_rinex_spp_options(3.0, assembly)?;
+    let result = sidereon_core::positioning::spp_inputs_from_rtcm_msm(
+        &checked,
+        &source.store,
+        &options,
+        |system, time| epochs.get(&(system, time)).copied(),
+    );
+    Ok(match result {
+        Ok(epochs) => {
+            let rows: Vec<_> = epochs
+                .into_iter()
+                .map(|epoch| {
+                    rinex_spp_epoch_inputs_term(
+                        env,
+                        &RinexSppEpochInputs {
+                            epoch_index: epoch.epoch_index,
+                            epoch: epoch.epoch,
+                            inputs: epoch.inputs,
+                        },
+                    )
+                })
+                .collect();
+            (atom::ok(), rows).encode(env)
+        }
+        Err(error) => (atom::error(), rinex_spp_error_reason(env, error)).encode(env),
+    })
 }

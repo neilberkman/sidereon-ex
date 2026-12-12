@@ -9,7 +9,7 @@
 //! - `sp3_parse/1` decodes a byte buffer, calls [`Sp3::parse`], and returns a
 //!   [`ResourceArc`] wrapping the parsed product. The bytes are parsed exactly
 //!   once; nothing stores a path to re-open per call.
-//! - `sp3_position/6` operates on that handle plus a decoded epoch; it never
+//! - `sp3_position/5` operates on that handle plus a decoded epoch; it never
 //!   touches the filesystem.
 //! - `sp3_satellite_ids/1` exposes only the parsed header satellite tokens, so
 //!   Elixir validation code can compare product identity without re-reading the
@@ -18,6 +18,11 @@
 use crate::time::{ExactEpochQueryResource, RtklibEpochResource};
 use rustler::{Encoder, Env, Error, NifResult, ResourceArc, Term};
 use sidereon_core::astro::time::model::{Instant, InstantRepr, JulianDateSplit, TimeScale};
+use sidereon_core::astro::time::{
+    find_leap_seconds, j2000_seconds_from_split, split_julian_date, ExactEpoch, ExactEpochQuery,
+    RtklibEpoch, TimeScales,
+};
+use sidereon_core::constants::{J2000_JD, SECONDS_PER_DAY};
 use sidereon_core::data::{ArchiveCompression, DistributionSource, ProductDate};
 use sidereon_core::ephemeris::{
     align_clock_reference, check_continuity, clock_reference_offset, merge as crate_merge,
@@ -35,6 +40,7 @@ use sidereon_core::ephemeris::{
 };
 use sidereon_core::positioning::EphemerisSource;
 use sidereon_core::{Error as CoreError, GnssSatelliteId, GnssSystem};
+use std::cmp::Ordering;
 use std::collections::BTreeSet;
 
 mod atoms {
@@ -42,6 +48,8 @@ mod atoms {
         ok,
         error,
         epoch_out_of_range,
+        invalid_epoch,
+        outside_coverage,
         unknown_satellite,
         unsupported_satellite_system,
         insufficient_precise_nodes,
@@ -1475,10 +1483,228 @@ fn sp3_merge_continuity_selected_nodes(
         .map(|continuity| continuity.nodes.selected_nodes(sat, window)))
 }
 
-/// Parsed SP3 epoch grid as seconds since J2000 in the product's own time scale.
-#[rustler::nif]
+// ERFA eraDtf2d removes the day's linear TAI-UTC drift before measuring
+// the step at the following midnight.
+fn utc_day_length(day: f64) -> f64 {
+    let drift_end = 2.0 * find_leap_seconds(day + 0.5) - find_leap_seconds(day);
+    SECONDS_PER_DAY + (find_leap_seconds(day + 1.0) - drift_end)
+}
+
+// SP3 holds 23:59:60.x at the next midnight with a negative fraction.
+fn civil_day_and_seconds((day, fraction): (f64, f64)) -> (f64, f64) {
+    if fraction < 0.0 {
+        (
+            day - 1.0,
+            SECONDS_PER_DAY + (1.0 + fraction * SECONDS_PER_DAY),
+        )
+    } else {
+        (day, fraction * SECONDS_PER_DAY)
+    }
+}
+
+const GLO_CIVIL_LEAP_START: f64 = 2_437_300.5; // 1961-01-01
+
+fn glo_civil_leap(day: f64) -> bool {
+    day >= GLO_CIVIL_LEAP_START && find_leap_seconds(day + 1.0) > find_leap_seconds(day)
+}
+
+fn civil_day_length(scale: TimeScale, day: f64) -> f64 {
+    if scale == TimeScale::Glonasst {
+        SECONDS_PER_DAY + f64::from(u8::from(glo_civil_leap(day)))
+    } else {
+        utc_day_length(day)
+    }
+}
+
+// Quasi-Julian days preserve both midnight boundaries of a stepped day.
+fn civil_quasi_jd(scale: TimeScale, split: (f64, f64)) -> [f64; 2] {
+    let (day, seconds) = civil_day_and_seconds(split);
+    [day, seconds / civil_day_length(scale, day)]
+}
+
+pub(crate) fn uses_civil_grid(scale: TimeScale) -> bool {
+    matches!(scale, TimeScale::Utc | TimeScale::Glonasst)
+}
+
+fn civil_node_seconds(epoch: &Instant) -> f64 {
+    let split = instant_split(epoch);
+    let [day, fraction] =
+        if split.1 < 0.0 || civil_day_length(epoch.scale, split.0) != SECONDS_PER_DAY {
+            civil_quasi_jd(epoch.scale, split)
+        } else {
+            [split.0, split.1]
+        };
+    j2000_seconds_from_split(day, fraction)
+}
+
+pub(crate) fn position_at_civil_grid(
+    sp3: &Sp3,
+    sat: GnssSatelliteId,
+    seconds: f64,
+    epoch: Instant,
+) -> Result<Sp3State, CoreError> {
+    let epochs = &sp3.epochs;
+    let Ok(index) = epochs.binary_search_by(|node| civil_node_seconds(node).total_cmp(&seconds))
+    else {
+        return sp3.position(sat, epoch);
+    };
+    if (index > 0 && civil_node_seconds(&epochs[index - 1]) == seconds)
+        || epochs
+            .get(index + 1)
+            .is_some_and(|node| civil_node_seconds(node) == seconds)
+    {
+        return sp3.position(sat, epoch);
+    }
+
+    let node = epochs[index];
+    let (day, fraction) = instant_split(&node);
+    if fraction < 0.0 {
+        return sp3.position(sat, node);
+    }
+    // The SP3 seconds field has eight decimal places. Recover the stored
+    // second before forming an exact query so the grid's rounding cannot
+    // move a distinct node to the next second.
+    let ticks = (fraction * (SECONDS_PER_DAY * SP3_TICKS_PER_SECOND)).round();
+    let minute_ticks = 60.0 * SP3_TICKS_PER_SECOND;
+    let minute = (ticks / minute_ticks).floor();
+    let second = (ticks - minute * minute_ticks) / SP3_TICKS_PER_SECOND;
+    let whole = j2000_seconds_from_split(day, 0.0) + minute * 60.0 + second.trunc();
+    let query = ExactEpoch::from_j2000_seconds(whole)
+        .and_then(|epoch| epoch.query().checked_add_binary_seconds(second.fract()))
+        .ok_or(CoreError::EpochOutOfRange)?;
+    sp3.position_at_epoch_query(sat, &query)
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
 fn sp3_epochs_j2000_seconds(handle: ResourceArc<Sp3Resource>) -> Vec<f64> {
-    handle.sp3.epochs_j2000_seconds()
+    let mut seconds = handle.sp3.epochs_j2000_seconds();
+    if uses_civil_grid(handle.sp3.header.time_scale) {
+        for (value, epoch) in seconds.iter_mut().zip(&handle.sp3.epochs) {
+            let (day, fraction) = instant_split(epoch);
+            if fraction < 0.0 || civil_day_length(epoch.scale, day) != SECONDS_PER_DAY {
+                *value = civil_node_seconds(epoch);
+            }
+        }
+    }
+    seconds
+}
+
+impl Sp3Resource {
+    fn position_at_civil_split(
+        &self,
+        sat: GnssSatelliteId,
+        split: (f64, f64),
+        query: Option<&ExactEpochQuery>,
+    ) -> Result<Sp3State, CoreError> {
+        if let Some(query) = query {
+            return self.sp3.position_at_epoch_query(sat, query);
+        }
+        let jd = JulianDateSplit::new(split.0, split.1).map_err(|_| CoreError::EpochOutOfRange)?;
+        self.sp3.position(
+            sat,
+            Instant::from_julian_date(self.sp3.header.time_scale, jd),
+        )
+    }
+}
+
+/// Resolve a scalar SP3 grid epoch on a UTC or GLO day with a time step.
+pub(crate) fn instant_from_civil_grid(
+    scale: TimeScale,
+    seconds: f64,
+) -> Result<Option<Instant>, CoreError> {
+    if !seconds.is_finite() {
+        return Ok(None);
+    }
+    let day = J2000_JD - 0.5 + ((seconds / SECONDS_PER_DAY) + 0.5).floor();
+    let day = if seconds < j2000_seconds_from_split(day, 0.0) {
+        day - 1.0
+    } else {
+        day
+    };
+    let length = civil_day_length(scale, day);
+    if length == SECONDS_PER_DAY {
+        return Ok(None);
+    }
+    let elapsed = seconds - j2000_seconds_from_split(day, 0.0);
+    let day_fraction = elapsed / SECONDS_PER_DAY;
+    let leap_start = j2000_seconds_from_split(day, SECONDS_PER_DAY / length);
+    let (day, fraction) = if length > SECONDS_PER_DAY && seconds >= leap_start {
+        let midnight = j2000_seconds_from_split(day + 1.0, 0.0);
+        let uniform = seconds + day_fraction * (length - SECONDS_PER_DAY);
+        let leap_seconds = (uniform - midnight).max(0.0);
+        (day + 1.0, (leap_seconds - 1.0) / SECONDS_PER_DAY)
+    } else {
+        (day, day_fraction * length / SECONDS_PER_DAY)
+    };
+    let jd = JulianDateSplit::new(day, fraction).map_err(|_| CoreError::EpochOutOfRange)?;
+    Ok(Some(Instant::from_julian_date(scale, jd)))
+}
+
+type CivilEpoch = (i32, i32, i32, i32, i32, f64);
+const SP3_TICKS_PER_SECOND: f64 = 100_000_000.0;
+
+/// Match the reader's civil validation and midnight convention. Before
+/// 1960 the reader accepts ordinary labels without a UTC offset.
+fn civil_split(scale: TimeScale, civil: CivilEpoch) -> Option<(f64, f64)> {
+    let (y, m, d, h, min, sec) = civil;
+    let (day, fraction) = split_julian_date(y, m, d, h, min, sec);
+    if scale == TimeScale::Utc && y >= 1960 {
+        TimeScales::from_utc(y, m, d, h, min, sec).ok()?;
+    } else if scale == TimeScale::Glonasst && sec >= 60.0 {
+        // The GLO reader uses the UTC-like civil policy.
+        RtklibEpoch::from_civil(y, m, d, h, min, sec - 1.0)?;
+        if (h, min) != (23, 59) || !glo_civil_leap(day) {
+            return None;
+        }
+    } else {
+        RtklibEpoch::from_civil(y, m, d, h, min, sec)?;
+    }
+    if sec >= 60.0 {
+        // Form (sec - 61) / 86400 with the same decimal precision as the record.
+        let (_, residual) = split_julian_date(y, m, d, 0, -1, sec - 1.0);
+        Some((day + 1.0, residual))
+    } else {
+        Some((day, fraction))
+    }
+}
+
+fn compare_civil_to_epoch(civil: CivilEpoch, split: (f64, f64), epoch: &Instant) -> Ordering {
+    let record = instant_split(epoch);
+    let order = split.0.partial_cmp(&record.0).unwrap_or(Ordering::Equal);
+    if order != Ordering::Equal {
+        return order;
+    }
+    // Recover the SP3 F11.8 tick before comparing against a civil query.
+    // Rounding to a binary64 day fraction can hide several picoseconds.
+    let (_, _, _, hour, minute, second) = civil;
+    let minute_origin = if second >= 60.0 {
+        -61
+    } else {
+        hour * 3600 + minute * 60
+    };
+    let ticks = (record.1 * (SECONDS_PER_DAY * SP3_TICKS_PER_SECOND)).round();
+    let second_at_node =
+        (ticks - f64::from(minute_origin) * SP3_TICKS_PER_SECOND) / SP3_TICKS_PER_SECOND;
+    second
+        .partial_cmp(&second_at_node)
+        .unwrap_or(Ordering::Equal)
+}
+
+fn covers_civil(sp3: &Sp3, civil: CivilEpoch, split: (f64, f64)) -> bool {
+    let epochs = &sp3.epochs;
+    match (epochs.first(), epochs.last()) {
+        (Some(first), Some(last)) => {
+            compare_civil_to_epoch(civil, split, first) != Ordering::Less
+                && compare_civil_to_epoch(civil, split, last) != Ordering::Greater
+        }
+        _ => false,
+    }
+}
+
+#[rustler::nif]
+fn sp3_covers_epoch(handle: ResourceArc<Sp3Resource>, civil: CivilEpoch) -> bool {
+    civil_split(handle.sp3.header.time_scale, civil)
+        .is_some_and(|split| covers_civil(&handle.sp3, civil, split))
 }
 
 /// Construct and validate a source-independent exact-SP3 request.
@@ -1843,32 +2069,46 @@ fn sp3_states_at<'a>(
 
 /// Evaluate `sat`'s interpolated state at `epoch` against a loaded handle.
 ///
-/// The epoch is a split Julian date `(jd_whole, jd_fraction)` in the named
-/// `scale`. Returns `{x_m, y_m, z_m, clock}` where `clock` is the satellite
+/// The epoch is a civil label in the product scale.
+/// Returns `{x_m, y_m, z_m, clock}` where `clock` is the satellite
 /// clock offset in seconds, or the atom `nil` when the satellite has no clock
 /// estimate at the epoch (the crate returns `None`). The clock is encoded as a
 /// term rather than a float so a missing clock is not forced through `NaN`,
 /// which the BEAM cannot represent.
 ///
 /// Operates only on the resource handle, no file I/O.
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn sp3_position<'a>(
     env: Env<'a>,
     handle: ResourceArc<Sp3Resource>,
     system_letter: String,
     prn: u8,
-    scale: String,
-    jd_whole: f64,
-    jd_fraction: f64,
+    civil: CivilEpoch,
+    extrapolate: bool,
 ) -> NifResult<Term<'a>> {
     let system = system_from_letter(&system_letter)?;
     let sat = GnssSatelliteId::new(system, prn).map_err(crate::errors::invalid_input)?;
-    let scale = time_scale_from_abbrev(&scale)?;
-    let split = JulianDateSplit::new(jd_whole, jd_fraction)
-        .map_err(crate::tropo::time_model_error_detail)?;
-    let epoch = Instant::from_julian_date(scale, split);
-
-    let state = match handle.sp3.position(sat, epoch) {
+    let Some(split) = civil_split(handle.sp3.header.time_scale, civil) else {
+        return Ok((atoms::error(), atoms::invalid_epoch()).encode(env));
+    };
+    if !extrapolate && !covers_civil(&handle.sp3, civil, split) {
+        return Ok((atoms::error(), atoms::outside_coverage()).encode(env));
+    }
+    let (y, m, d, h, min, sec) = civil;
+    let query = if sec < 60.0 {
+        // The record stores the binary fraction of the seconds field.
+        // Keep it separate even when scalar J2000 seconds would reach midnight.
+        let Some(query) = ExactEpoch::from_civil(y, m, d, h, min, sec.trunc())
+            .and_then(|epoch| epoch.query().checked_add_binary_seconds(sec.fract()))
+        else {
+            return Ok((atoms::error(), atoms::invalid_epoch()).encode(env));
+        };
+        Some(query)
+    } else {
+        None
+    };
+    let result = handle.position_at_civil_split(sat, split, query.as_ref());
+    let state = match result {
         Ok(state) => state,
         Err(error) => return Ok(encode_sp3_error(env, error)),
     };
@@ -2105,7 +2345,7 @@ fn sp3_ephemeris_variance_at_epoch_queries(
 }
 
 /// Split a flagged cell's epoch into a `(jd_whole, jd_fraction)` pair in the
-/// product's own time scale (the same split convention `sp3_position/6` accepts).
+/// product's own time scale.
 /// Encoded as a 4-tuple `{sat_token, jd_whole, jd_fraction, [source_index]}` so
 /// the Elixir wrapper can build a structured report.
 fn flag_to_tuple(flag: &MergeFlag) -> (String, f64, f64, Vec<u64>) {
@@ -2365,9 +2605,9 @@ fn sp3_merge<'a>(
     // The crate merge takes owned products; the handles are shared/immutable, so
     // clone each into the merge input.
     let sources: Vec<Sp3> = handles.iter().map(|h| h.sp3.clone()).collect();
-    let (merged, report) = crate_merge(&sources, &opts).map_err(core_validation_error)?;
+    let (product, report) = crate_merge(&sources, &opts).map_err(core_validation_error)?;
 
-    let handle = ResourceArc::new(Sp3Resource { sp3: merged });
+    let handle = ResourceArc::new(Sp3Resource { sp3: product });
     let quarantined: Vec<_> = report.quarantined.iter().map(flag_to_tuple).collect();
     let single_source: Vec<_> = report.single_source.iter().map(flag_to_tuple).collect();
     let position_outliers: Vec<_> = report.position_outliers.iter().map(flag_to_tuple).collect();

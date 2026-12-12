@@ -164,6 +164,9 @@ mod atoms {
         no_integer_candidates,
         too_many_integer_candidates,
         invalid_dimensions,
+        singular_innovation,
+        non_finite_result,
+        filter_error,
         non_finite_input,
         search_limit_exceeded,
         state_tolerance,
@@ -2310,6 +2313,32 @@ fn encode_ils_error<'a>(env: Env<'a>, err: sidereon_core::ils::IlsError) -> Term
         }
         sidereon_core::ils::IlsError::InvalidInput { .. } => {
             (atoms::error(), atoms::invalid_input()).encode(env)
+        }
+    }
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn ppp_filter_update(
+    env: Env<'_>,
+    state: Vec<f64>,
+    covariance: Vec<f64>,
+    design: Vec<f64>,
+    innovation: Vec<f64>,
+    noise: Vec<f64>,
+) -> Term<'_> {
+    use sidereon_core::precise_positioning::PppFilterError;
+    let (mut state, mut covariance) = (state, covariance);
+    match core::ppp_filter_update(&mut state, &mut covariance, &design, &innovation, &noise) {
+        Ok(()) => (atoms::ok(), state, covariance).encode(env),
+        Err(error) => {
+            let reason = match error {
+                PppFilterError::Dimensions => atoms::invalid_dimensions(),
+                PppFilterError::NonFiniteInput => atoms::non_finite_input(),
+                PppFilterError::SingularInnovation => atoms::singular_innovation(),
+                PppFilterError::NonFiniteResult => atoms::non_finite_result(),
+                _ => atoms::filter_error(),
+            };
+            (atoms::error(), reason).encode(env)
         }
     }
 }

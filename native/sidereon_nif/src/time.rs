@@ -527,3 +527,37 @@ fn tdb_from_tt_j2000_seconds(epoch: f64) -> f64 {
 fn tt_from_tdb_j2000_seconds(epoch: f64) -> f64 {
     sidereon_core::astro::time::scales::tt_from_tdb_j2000_seconds(epoch)
 }
+
+fn checked_time<T: Encoder>(
+    env: Env<'_>,
+    value: Result<T, sidereon_core::astro::time::CoverageError>,
+) -> Term<'_> {
+    match value {
+        Ok(value) => (atoms::ok(), value).encode(env),
+        Err(error) => (
+            atoms::error(),
+            crate::earth_orientation::time_error(env, error),
+        )
+            .encode(env),
+    }
+}
+
+#[rustler::nif]
+fn try_find_leap_seconds(env: Env<'_>, jd: f64) -> Term<'_> {
+    checked_time(
+        env,
+        sidereon_core::astro::time::scales::try_find_leap_seconds(jd),
+    )
+}
+
+#[rustler::nif]
+fn utc_to_tai_jd(env: Env<'_>, parts: (f64, f64)) -> Term<'_> {
+    let value = sidereon_core::astro::time::scales::utc_to_tai_jd(parts.into());
+    checked_time(env, value.map(|[a, b]| (a, b)))
+}
+
+#[rustler::nif]
+fn tai_to_utc_jd(env: Env<'_>, parts: (f64, f64)) -> Term<'_> {
+    let value = sidereon_core::astro::time::scales::tai_to_utc_jd(parts.into());
+    checked_time(env, value.map(|[a, b]| (a, b)))
+}

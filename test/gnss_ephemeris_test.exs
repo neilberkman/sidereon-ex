@@ -83,6 +83,20 @@ defmodule Sidereon.GNSS.EphemerisTest do
       assert out.x_m == nil
     end
 
+    test "keeps SP3 coverage endpoints and reports gaps one second beyond them", %{sp3: sp3} do
+      for {from, to, statuses} <- [
+            {~N[2020-06-24 23:59:59], ~N[2020-06-25 00:00:00], [:no_ephemeris, :ok]},
+            {~N[2020-06-25 06:00:00], ~N[2020-06-25 06:00:01], [:ok, :no_ephemeris]}
+          ] do
+        rows = Ephemeris.sample(sp3, ["G05"], %{from: from, to: to, step_s: 1})
+        assert Enum.map(rows, & &1.epoch) == [from, to]
+        assert Enum.map(rows, & &1.status) == statuses
+
+        assert %Ephemeris.Row{x_m: nil, y_m: nil, z_m: nil, clock_s: nil} =
+                 Enum.find(rows, &(&1.status == :no_ephemeris))
+      end
+    end
+
     test "rejects a non-positive step and an inverted window", %{sp3: sp3} do
       assert_raise ArgumentError, fn ->
         Ephemeris.sample(sp3, ["G05"], %{

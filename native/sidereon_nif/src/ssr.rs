@@ -719,6 +719,7 @@ fn spp_solve_ssr_exact<'a>(
     pseudorange_code: Term<'a>,
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
+    use_nequick: bool,
     fallback_to_broadcast: bool,
     regional_providers: Vec<u16>,
     size_policy: String,
@@ -746,14 +747,7 @@ fn spp_solve_ssr_exact<'a>(
     crate::spp::set_models(&mut inputs, qzss_clock, troposphere_model);
     inputs.glonass_channels = crate::spp::decode_glonass_channels(glonass_channels)?;
     inputs.pseudorange_code = pseudorange_code;
-    let ionosphere = broadcast.store.iono_corrections();
-    if let Some(beidou) = ionosphere.beidou {
-        inputs.beidou_klobuchar = Some(sidereon_core::positioning::KlobucharCoeffs {
-            alpha: beidou.alpha,
-            beta: beidou.beta,
-        });
-    }
-    inputs.galileo_nequick = ionosphere.galileo;
+    crate::spp::set_broadcast_ionosphere(&mut inputs, &broadcast, use_nequick, 0)?;
     let size_policy = correction_size_policy(&size_policy)?;
     let store = lock_store(&store)?;
     let source = SsrCorrectedEphemeris::new(&broadcast.store, &store)

@@ -553,7 +553,15 @@ defmodule Sidereon.GNSS.Broadcast do
       :clock_bias_s,
       :gamma_n,
       :sv_health,
-      :freq_channel
+      :freq_channel,
+      :epoch_utc_j2000_s,
+      :stated_freq_channel,
+      :message_frame_time_s,
+      :age_days,
+      :status_flags,
+      :l1_l2_group_delay_field_s,
+      :urai,
+      :health_flags
     ]
 
     @type vec3 :: {float(), float(), float()}
@@ -566,7 +574,15 @@ defmodule Sidereon.GNSS.Broadcast do
             clock_bias_s: float(),
             gamma_n: float(),
             sv_health: float(),
-            freq_channel: integer()
+            freq_channel: integer(),
+            epoch_utc_j2000_s: float() | nil,
+            stated_freq_channel: integer() | nil,
+            message_frame_time_s: float() | nil,
+            age_days: float() | nil,
+            status_flags: float() | nil,
+            l1_l2_group_delay_field_s: float() | nil,
+            urai: float() | nil,
+            health_flags: float() | nil
           }
   end
 
@@ -1170,7 +1186,13 @@ defmodule Sidereon.GNSS.Broadcast do
     %ClockPolynomial{af0: af0, af1: af1, af2: af2, toc_sow: toc_sow}
   end
 
-  defp decode_glonass_record({satellite_id, toe_utc_j2000_s, position_m, velocity_m_s, acceleration_m_s2, meta}) do
+  @doc false
+  def decode_glonass_record({satellite_id, toe_utc_j2000_s, position_m, velocity_m_s, acceleration_m_s2, meta, details}) do
+    record = decode_glonass_record({satellite_id, toe_utc_j2000_s, position_m, velocity_m_s, acceleration_m_s2, meta})
+    struct!(record, details)
+  end
+
+  def decode_glonass_record({satellite_id, toe_utc_j2000_s, position_m, velocity_m_s, acceleration_m_s2, meta}) do
     {clock_bias_s, gamma_n, sv_health, freq_channel} = meta
 
     %GlonassRecord{

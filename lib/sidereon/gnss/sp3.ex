@@ -27,7 +27,8 @@ defmodule Sidereon.GNSS.SP3 do
   SP3 header, typically GPST). Pass a `NaiveDateTime` or a
   `{{year, month, day}, {hour, minute, second}}` tuple; it is converted to the
   split Julian date with the same midnight-boundary convention the parser uses
-  (no leap-second shifting; the epoch stays in the file's scale).
+  in the file's scale. For a UTC product the tuple can specify a leap
+  second, including fractional labels such as `{{2016, 12, 31}, {23, 59, 60.25}}`.
   """
 
   alias Sidereon.GNSS.Core.Types
@@ -271,7 +272,7 @@ defmodule Sidereon.GNSS.SP3 do
     with {:ok, factor} <- normalize_gap_threshold_factor(opts) do
       case NIF.sp3_parse(bytes, factor) do
         handle when is_reference(handle) ->
-          from_handle(handle, bytes)
+          from_handle(handle)
 
         {:error, _} = err ->
           err
@@ -303,7 +304,7 @@ defmodule Sidereon.GNSS.SP3 do
     with {:ok, factor} <- normalize_gap_threshold_factor(opts) do
       case NIF.sp3_parse_exact(bytes, request, factor) do
         {:ok, {handle, coverage}} when is_reference(handle) and coverage in [:half_open, :inclusive] ->
-          with {:ok, product} <- from_handle(handle, bytes) do
+          with {:ok, product} <- from_handle(handle) do
             {:ok, product, coverage}
           end
 
@@ -341,7 +342,7 @@ defmodule Sidereon.GNSS.SP3 do
   Return the product coverage interval.
 
   The start and end are the first and last SP3 node epochs, expressed as
-  seconds since J2000 in the product's own time scale. Public evaluators reject
+  seconds since J2000 as in `epochs_j2000_seconds/1`. Public evaluators reject
   epochs outside this interval by default; pass `extrapolate: true` to the
   evaluator to opt into the lower-level interpolation behavior.
   """
@@ -352,9 +353,11 @@ defmodule Sidereon.GNSS.SP3 do
 
   @doc false
   @spec covers_epoch?(t(), NaiveDateTime.t() | tuple()) :: boolean()
-  def covers_epoch?(%__MODULE__{coverage_start: start_s, coverage_end: end_s}, epoch) do
-    {:ok, epoch_s} = Time.epoch_to_j2000_seconds_fractional(epoch)
-    epoch_s >= start_s and epoch_s <= end_s
+  def covers_epoch?(%__MODULE__{handle: handle}, epoch) do
+    case Time.civil_fields(epoch) do
+      {:ok, civil} -> NIF.sp3_covers_epoch(handle, civil)
+      {:error, _} -> false
+    end
   end
 
   @doc false
@@ -425,7 +428,9 @@ defmodule Sidereon.GNSS.SP3 do
   Return the start epoch declared on SP3 header line 1.
 
   The value is seconds since J2000 in the product's own time scale, or `nil`
-  when the permissive parser could not interpret the declaration.
+  when the permissive parser could not interpret the declaration. This
+  header value counts the written clock fields directly. For UTC days
+  with a time step, use `epochs_j2000_seconds/1` for interpolation.
   """
   @spec declared_start_j2000_seconds(t()) :: float() | nil
   def declared_start_j2000_seconds(%__MODULE__{handle: handle}) do
@@ -442,9 +447,10 @@ defmodule Sidereon.GNSS.SP3 do
   @doc """
   Return the parsed SP3 epoch grid as seconds since J2000.
 
-  Values are in the product's own time scale, ascending, and correspond exactly
-  to the parsed SP3 node epochs. Use this accessor when a caller needs the
-  original sample grid rather than an interpolated state.
+  Values count from noon on 2000-01-01 in the product's time scale. UTC and GLO
+  use quasi-Julian days of 86,400 grid seconds, with each day's fraction
+  measured against its actual length. Nearby records can share a floating-point
+  value. Use `position/4` with a civil label to distinguish them.
   """
   @spec epochs_j2000_seconds(t()) :: [float()]
   def epochs_j2000_seconds(%__MODULE__{handle: handle}) do
@@ -1143,6 +1149,8 @@ defmodule Sidereon.GNSS.SP3 do
   @doc """
   Interpolate one satellite at J2000-second epochs in the product time scale.
 
+  For UTC and GLO, use the quasi-Julian grid described in `epochs_j2000_seconds/1`.
+
   This returns the same `Sidereon.GNSS.PreciseEphemeris.StateBatch` used by the
   precise-interpolant accessors.
   """
@@ -1150,7 +1158,7 @@ defmodule Sidereon.GNSS.SP3 do
           {:ok, StateBatch.t()} | {:error, term()}
   def interpolate(%__MODULE__{} = sp3, sat_id, epochs_j2000_s) when is_binary(sat_id) and is_list(epochs_j2000_s) do
     satellites = List.duplicate(sat_id, length(epochs_j2000_s))
-    Interpolant.states_at_j2000_s(sp3, satellites, epochs_j2000_s)
+    Interpolant.states_at_j2000_s(sp3, satellites, epochs_j2000_s, epoch_grid: :sp3_civil)
   end
 
   @doc """
@@ -1174,12 +1182,10 @@ defmodule Sidereon.GNSS.SP3 do
   """
   @spec position(t(), String.t(), NaiveDateTime.t() | tuple(), keyword()) ::
           {:ok, State.t()} | {:error, term()}
-  def position(%__MODULE__{handle: handle, time_scale: scale} = sp3, sat_id, epoch, opts \\ [])
-      when is_binary(sat_id) do
+  def position(%__MODULE__{handle: handle}, sat_id, epoch, opts \\ []) when is_binary(sat_id) do
     with {:ok, system_letter, prn} <- Types.parse_sat_id(sat_id),
-         :ok <- validate_coverage(sp3, epoch, opts),
-         {:ok, {jd_whole, jd_fraction}} <- Time.epoch_to_split_jd(epoch) do
-      case NIF.sp3_position(handle, system_letter, prn, scale, jd_whole, jd_fraction) do
+         {:ok, civil} <- Time.civil_fields(epoch) do
+      case NIF.sp3_position(handle, system_letter, prn, civil, extrapolate?(opts)) do
         {x_m, y_m, z_m, clock} ->
           # `clock` is already `nil` (no estimate) or a float (seconds).
           {:ok, %State{x_m: x_m, y_m: y_m, z_m: z_m, clock_s: clock}}
@@ -1541,14 +1547,7 @@ defmodule Sidereon.GNSS.SP3 do
             |> Map.merge(merge_omissions(report_handle))
             |> Map.put(:provenance, merge_provenance(report_handle))
 
-          {:ok,
-           %__MODULE__{
-             handle: handle,
-             time_scale: NIF.sp3_time_scale(handle),
-             coverage_start: 0.0,
-             coverage_end: 0.0
-           }, report}
-          |> attach_coverage()
+          with {:ok, product} <- from_handle(handle), do: {:ok, product, report}
 
         {:error, _} = err ->
           err
@@ -1966,17 +1965,19 @@ defmodule Sidereon.GNSS.SP3 do
     }
   end
 
-  # The merged product's coverage is its first and last epoch on the J2000-second
-  # axis it interpolates on. It is read from the product rather than from text
-  # written for it; a merge's derived values follow the core's grid-in/grid-out
-  # rule, while other products can still hold values finer than record columns.
-  defp attach_coverage({:ok, %__MODULE__{handle: handle} = sp3, report}) do
+  defp from_handle(handle) do
     case NIF.sp3_epochs_j2000_seconds(handle) do
       [] ->
         {:error, :missing_coverage}
 
       [coverage_start | _rest] = epochs ->
-        {:ok, %{sp3 | coverage_start: coverage_start, coverage_end: List.last(epochs)}, report}
+        {:ok,
+         %__MODULE__{
+           handle: handle,
+           time_scale: NIF.sp3_time_scale(handle),
+           coverage_start: coverage_start,
+           coverage_end: List.last(epochs)
+         }}
     end
   end
 
@@ -2471,61 +2472,6 @@ defmodule Sidereon.GNSS.SP3 do
   defp canonical_zero(value) when value == 0.0, do: 0.0
   defp canonical_zero(value), do: value
 
-  defp validate_coverage(%__MODULE__{} = sp3, epoch, opts) do
-    if extrapolate?(opts) or covers_epoch?(sp3, epoch) do
-      :ok
-    else
-      {:error, :outside_coverage}
-    end
-  end
-
   defp extrapolate?(opts) when is_list(opts), do: Keyword.get(opts, :extrapolate, false) == true
   defp extrapolate?(_opts), do: false
-
-  defp coverage_from_bytes(bytes) when is_binary(bytes) do
-    bytes
-    |> :binary.split("\n", [:global])
-    |> Enum.filter(&match?(<<"*", _::binary>>, &1))
-    |> case do
-      [] ->
-        {:error, :missing_coverage}
-
-      epochs ->
-        with {:ok, start_s} <- epochs |> hd() |> coverage_epoch_seconds(),
-             {:ok, end_s} <- epochs |> List.last() |> coverage_epoch_seconds() do
-          {:ok, {start_s, end_s}}
-        end
-    end
-  end
-
-  defp from_handle(handle, bytes) do
-    with {:ok, {coverage_start, coverage_end}} <- coverage_from_bytes(bytes) do
-      {:ok,
-       %__MODULE__{
-         handle: handle,
-         time_scale: NIF.sp3_time_scale(handle),
-         coverage_start: coverage_start,
-         coverage_end: coverage_end
-       }}
-    end
-  end
-
-  defp coverage_epoch_seconds(<<"*", rest::binary>>) do
-    case String.split(rest) do
-      [year, month, day, hour, minute, second | _] ->
-        with {year, ""} <- Integer.parse(year),
-             {month, ""} <- Integer.parse(month),
-             {day, ""} <- Integer.parse(day),
-             {hour, ""} <- Integer.parse(hour),
-             {minute, ""} <- Integer.parse(minute),
-             {second, ""} <- Float.parse(second) do
-          Time.epoch_to_j2000_seconds_fractional({{year, month, day}, {hour, minute, second}})
-        else
-          _ -> {:error, :invalid_coverage}
-        end
-
-      _ ->
-        {:error, :invalid_coverage}
-    end
-  end
 end

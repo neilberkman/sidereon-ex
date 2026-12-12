@@ -201,7 +201,8 @@ defmodule Sidereon.NIF do
         _glonass_channels,
         _pseudorange_code,
         _qzss_clock,
-        _troposphere_model
+        _troposphere_model,
+        _use_nequick
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def predict_passes(
@@ -374,6 +375,62 @@ defmodule Sidereon.NIF do
   def geodesic_inverse(_lat1_deg, _lon1_deg, _lat2_deg, _lon2_deg), do: :erlang.nif_error(:nif_not_loaded)
 
   def geodesic_direct(_lat1_deg, _lon1_deg, _azi1_deg, _s12_m), do: :erlang.nif_error(:nif_not_loaded)
+
+  def geodesic_inverse_detailed(_lat1_deg, _lon1_deg, _lat2_deg, _lon2_deg), do: :erlang.nif_error(:nif_not_loaded)
+
+  def geodesic_direct_detailed(_lat1_deg, _lon1_deg, _azi1_deg, _s12_m), do: :erlang.nif_error(:nif_not_loaded)
+
+  def try_find_leap_seconds(_jd), do: :erlang.nif_error(:nif_not_loaded)
+
+  def utc_to_tai_jd(_utc), do: :erlang.nif_error(:nif_not_loaded)
+
+  def tai_to_utc_jd(_tai), do: :erlang.nif_error(:nif_not_loaded)
+
+  def ocean_tide_loading_arg2(_station, _date, _fhr, _amplitudes, _phases), do: :erlang.nif_error(:nif_not_loaded)
+
+  def geometry_try_dop_rtklib(_pairs, _mask), do: :erlang.nif_error(:nif_not_loaded)
+
+  def ppp_filter_update(_state, _covariance, _design, _innovation, _noise), do: :erlang.nif_error(:nif_not_loaded)
+
+  def rtklib_maxsat, do: :erlang.nif_error(:nif_not_loaded)
+
+  def rtklib_satellite_number(_system, _prn), do: :erlang.nif_error(:nif_not_loaded)
+
+  def rtklib_satellite_system(_sat), do: :erlang.nif_error(:nif_not_loaded)
+
+  def relpos_status_code(_status), do: :erlang.nif_error(:nif_not_loaded)
+
+  def relpos_status_from_code(_code), do: :erlang.nif_error(:nif_not_loaded)
+
+  def relpos_defaults, do: :erlang.nif_error(:nif_not_loaded)
+
+  def relpos_new(_options), do: :erlang.nif_error(:nif_not_loaded)
+
+  def relpos_update(_filter, _observations, _rover_fix), do: :erlang.nif_error(:nif_not_loaded)
+
+  def relpos_valid_satellite(_filter, _satellite, _frequency), do: :erlang.nif_error(:nif_not_loaded)
+
+  def relpos_state(_filter), do: :erlang.nif_error(:nif_not_loaded)
+
+  def relpos_covariance(_filter), do: :erlang.nif_error(:nif_not_loaded)
+
+  def relpos_fixed_state(_filter), do: :erlang.nif_error(:nif_not_loaded)
+
+  def relpos_fixed_covariance(_filter), do: :erlang.nif_error(:nif_not_loaded)
+
+  def relpos_position_ecef_m(_filter), do: :erlang.nif_error(:nif_not_loaded)
+
+  def relpos_base_ecef_m(_filter), do: :erlang.nif_error(:nif_not_loaded)
+
+  def relpos_status(_filter), do: :erlang.nif_error(:nif_not_loaded)
+
+  def relpos_satellites(_filter), do: :erlang.nif_error(:nif_not_loaded)
+
+  def relpos_ratio(_filter), do: :erlang.nif_error(:nif_not_loaded)
+
+  def relpos_fix_count(_filter), do: :erlang.nif_error(:nif_not_loaded)
+
+  def relpos_relative_epochs(_filter), do: :erlang.nif_error(:nif_not_loaded)
 
   def geofence_new(_vertices), do: :erlang.nif_error(:nif_not_loaded)
 
@@ -1007,6 +1064,8 @@ defmodule Sidereon.NIF do
 
   def sp3_epochs_j2000_seconds(_handle), do: :erlang.nif_error(:nif_not_loaded)
 
+  def sp3_covers_epoch(_handle, _civil), do: :erlang.nif_error(:nif_not_loaded)
+
   def sp3_stencil_extent(_handle), do: :erlang.nif_error(:nif_not_loaded)
 
   def sp3_orbit_class_speed_bound_m_s(_orbit_class), do: :erlang.nif_error(:nif_not_loaded)
@@ -1108,6 +1167,7 @@ defmodule Sidereon.NIF do
         _pseudorange_code,
         _qzss_clock,
         _troposphere_model,
+        _use_nequick,
         _fallback_to_broadcast,
         _regional_providers,
         _size_policy
@@ -1170,7 +1230,8 @@ defmodule Sidereon.NIF do
 
   def observable_state_missing_position_ecef_m, do: :erlang.nif_error(:nif_not_loaded)
 
-  def observable_states_at_j2000_s(_source, _satellites, _epochs_j2000_s), do: :erlang.nif_error(:nif_not_loaded)
+  def observable_states_at_j2000_s(_source, _satellites, _epochs_j2000_s, _sp3_civil_grid),
+    do: :erlang.nif_error(:nif_not_loaded)
 
   def observable_states_at_j2000_s_detailed(_source, _satellites, _epochs_j2000_s),
     do: :erlang.nif_error(:nif_not_loaded)
@@ -1327,7 +1388,8 @@ defmodule Sidereon.NIF do
         _coarse_search_seeds,
         _glonass_channels,
         _qzss_clock,
-        _troposphere_model
+        _troposphere_model,
+        _use_nequick
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def sbas_spp_solve_broadcast_exact(
@@ -1352,7 +1414,8 @@ defmodule Sidereon.NIF do
         _coarse_search_seeds,
         _glonass_channels,
         _qzss_clock,
-        _troposphere_model
+        _troposphere_model,
+        _use_nequick
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def sbas_pl_k_precision_approach, do: :erlang.nif_error(:nif_not_loaded)
@@ -1449,8 +1512,7 @@ defmodule Sidereon.NIF do
         _velocity_half_s
       ), do: :erlang.nif_error(:nif_not_loaded)
 
-  def sp3_position(_handle, _system_letter, _prn, _scale, _jd_whole, _jd_fraction),
-    do: :erlang.nif_error(:nif_not_loaded)
+  def sp3_position(_handle, _system_letter, _prn, _civil, _extrapolate), do: :erlang.nif_error(:nif_not_loaded)
 
   def sp3_position_at_epoch_query(_handle, _system_letter, _prn, _query), do: :erlang.nif_error(:nif_not_loaded)
 
@@ -2128,7 +2190,8 @@ defmodule Sidereon.NIF do
         _glonass_channels,
         _pseudorange_code,
         _qzss_clock,
-        _troposphere_model
+        _troposphere_model,
+        _use_nequick
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def spp_solve_with_doppler(
@@ -2174,7 +2237,8 @@ defmodule Sidereon.NIF do
         _glonass_channels,
         _pseudorange_code,
         _qzss_clock,
-        _troposphere_model
+        _troposphere_model,
+        _use_nequick
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def spp_solve_with_fallback(
@@ -2197,7 +2261,8 @@ defmodule Sidereon.NIF do
         _glonass_channels,
         _pseudorange_code,
         _qzss_clock,
-        _troposphere_model
+        _troposphere_model,
+        _use_nequick
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def spp_solve_batch_serial(_handle, _epochs, _with_geodetic, _robust, _max_pdop, _coarse_search_seeds),
@@ -2206,40 +2271,12 @@ defmodule Sidereon.NIF do
   def spp_solve_batch_parallel(_handle, _epochs, _with_geodetic, _robust, _max_pdop, _coarse_search_seeds),
     do: :erlang.nif_error(:nif_not_loaded)
 
-  def spp_inputs_from_rinex_obs(
-        _source,
-        _obs,
-        _codes,
-        _apply_iono,
-        _apply_tropo,
-        _initial_guess,
-        _satellites,
-        _pressure_hpa,
-        _temperature_k,
-        _relative_humidity,
-        _robust,
-        _qzss_clock,
-        _troposphere_model
-      ), do: :erlang.nif_error(:nif_not_loaded)
+  def spp_inputs_from_rinex_obs(_source, _obs, _options), do: :erlang.nif_error(:nif_not_loaded)
 
-  def solve_spp_from_rinex_obs(
-        _source,
-        _obs,
-        _codes,
-        _apply_iono,
-        _apply_tropo,
-        _initial_guess,
-        _satellites,
-        _pressure_hpa,
-        _temperature_k,
-        _relative_humidity,
-        _robust,
-        _qzss_clock,
-        _troposphere_model,
-        _with_geodetic,
-        _max_pdop,
-        _coarse_search_seeds
-      ), do: :erlang.nif_error(:nif_not_loaded)
+  def spp_inputs_from_rtcm_msm(_source, _messages, _times, _options), do: :erlang.nif_error(:nif_not_loaded)
+
+  def solve_spp_from_rinex_obs(_source, _obs, _options, _geodetic, _limits, _seeds),
+    do: :erlang.nif_error(:nif_not_loaded)
 
   def static_positioning_solve_sp3(
         _handle,
@@ -2341,7 +2378,8 @@ defmodule Sidereon.NIF do
         _max_pdop,
         _pseudorange_code,
         _qzss_clock,
-        _troposphere_model
+        _troposphere_model,
+        _use_nequick
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def qc_robust_fde_sp3(
@@ -2395,7 +2433,8 @@ defmodule Sidereon.NIF do
         _max_pdop,
         _pseudorange_code,
         _qzss_clock,
-        _troposphere_model
+        _troposphere_model,
+        _use_nequick
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def klobuchar_delay(_lat_deg, _lon_deg, _azimuth_deg, _elevation_deg, _t_gps_s, _frequency_hz, _alpha, _beta),
@@ -3174,6 +3213,8 @@ defmodule Sidereon.NIF do
 
   def rtcm_ssr_vtec_evaluate(_fields, _receiver_ecef_m, _satellite_transmit_ecef_m, _gps_seconds_of_day, _frequency_hz),
     do: :erlang.nif_error(:nif_not_loaded)
+
+  def rtcm_glonass_to_broadcast_record(_fields, _reception_gpst_j2000_s), do: :erlang.nif_error(:nif_not_loaded)
 
   def rtcm_decode_frame(_bytes), do: :erlang.nif_error(:nif_not_loaded)
 

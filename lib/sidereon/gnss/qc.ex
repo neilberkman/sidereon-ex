@@ -1319,6 +1319,8 @@ defmodule Sidereon.GNSS.QC do
           {:broadcast, true} -> :qc_robust_fde_broadcast
         end
 
+      broadcast_args = if source == :broadcast, do: [Positioning.use_nequick?(opts)], else: []
+
       result =
         apply(
           NIF,
@@ -1335,7 +1337,7 @@ defmodule Sidereon.GNSS.QC do
               pseudorange_code,
               qzss_clock,
               troposphere_model
-            ]
+            ] ++ broadcast_args
         )
 
       decode_fde_result(result)

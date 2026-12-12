@@ -4,6 +4,67 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- RTKLIB PPP measurement updates and a stateful static or kinematic relative
+  positioning filter, with satellite number and status lookups.
+- Detailed WGS84 direct and inverse geodesics, checked RTKLIB DOP,
+  and explicit IERS ARG2 ocean tide loading.
+- Checked TAI–UTC lookup and two-part UTC–TAI conversion, preserving the
+  order of the input parts.
+- GLONASS RTCM 1020 conversion to a broadcast record using the GPST reception
+  epoch.
+- RTCM MSM observation assembly for broadcast single-point positioning, with
+  a caller-supplied mapping from message epochs to civil receive times.
+
+### Changed
+
+- Adaptive propagation defaults to Dormand–Prince 8(5,3). An explicit
+  `:dp54` selection uses Dormand–Prince 5(4) and supports dense output.
+- Parsed SP3 positions use RTKLIB's eleven-epoch interpolation with Earth
+  rotation correction. Product clocks interpolate linearly and hold their edge
+  values. UTC and GLO SP3 grids express elapsed fractions of civil days on an
+  86,400-second grid, including days with leap labels.
+- RINEX clock products with at least two epochs hold the satellite's edge bias
+  for up to 900 seconds when that satellite has a record at the edge.
+- SBAS fast corrections expire after 30 seconds including system latency.
+  Long-term corrections expire after 1,800 seconds from the reference epoch.
+  An explicit `:max_staleness_s` sets a common limit.
+- Galileo broadcast single-point positioning defaults to GPS Klobuchar.
+  Select `galileo_ionosphere: :nequick_g` to use the navigation product's GAL
+  coefficients.
+- Ocean tide loading defaults to RTKLIB HARDISP. The IERS ARG2 model remains
+  available through `Sidereon.ocean_tide_loading_arg2/7`.
+- Default pass searches use Skyfield sampling and refine peaks and crossings
+  to 0.5 seconds. WGS84 geodesics use GeographicLib 2.2, and geoid grids use
+  PROJ interpolation arithmetic.
+- GNSS positioning uses RTKLIB transmit geometry and SP3 variance weights.
+  Static positioning uses the trust-region reflective solver for the receiver
+  state and SVD for the covariance.
+- Standalone trust-region reflective least squares also solves underdetermined
+  systems with fewer residuals than parameters.
+- Anomaly conversions use Vallado's Kepler solvers and normalization
+  conventions. Lambert transfers use Vallado's Battin solver and its
+  degeneracy checks, which can change the departure and arrival velocities.
+- SSR satellite states use RTKLIB transmit-state evaluation. The
+  centre-of-mass antenna correction uses the Earth-fixed Sun direction
+  for the satellite body axes.
+
+### Fixed
+
+- Scalar state and range requests use J2000 seconds in the source time scale
+  for parsed, sample-built, cached and reopened sources. SP3 batch interpolation
+  retains the stored epoch precision at distinct pre-leap grid nodes.
+- SP3 civil coverage checks retain the precision of the query through the
+  product boundaries. UTC queries validate leap labels against the civil day.
+- SP3 ephemeris sampling reports gaps outside the retained product span.
+- Undefined receiver geometry and ocean loading return errors to the caller.
+  Numeric fields outside their representable ranges return tagged errors in
+  checked date, geodesic, geometry and positioning calls. Two-part time
+  conversions return a tagged error for malformed dates.
+
 ## [4.3.0] - 2026-12-03
 
 ### Added
@@ -2963,5 +3024,5 @@ correction, time, and data-fetch layers.
 
 Releases before 0.7.0 predate this changelog.
 
-[Unreleased]: https://github.com/neilberkman/sidereon-ex/compare/v3.0.0...HEAD
+[Unreleased]: https://github.com/neilberkman/sidereon-ex/compare/v4.3.0...HEAD
 [3.0.0]: https://github.com/neilberkman/sidereon-ex/compare/v2.1.1...v3.0.0

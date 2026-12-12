@@ -153,6 +153,9 @@ defmodule Sidereon.ReferenceModelsTest do
       assert {:error, :invalid_satellite} = Geometry.try_azimuth_elevation_rtklib(receiver, nil)
 
       dop_0 = Geometry.dop_rtklib(azels, 0.0)
+      assert {:ok, ^dop_0} = Geometry.try_dop_rtklib(azels, 0.0)
+      assert {:error, :too_few_satellites} = Geometry.try_dop_rtklib(Enum.take(azels, 3), 0.0)
+      assert {:error, :singular_geometry} = Geometry.try_dop_rtklib(List.duplicate({0.0, 0.5}, 4), 0.0)
       assert [dop_0.gdop, dop_0.pdop, dop_0.hdop, dop_0.vdop, dop_0.tdop] === CoreGolden.f(fx["dop_0"])
 
       dop_10 = Geometry.dop_rtklib(azels, 10.0 * :math.pi() / 180.0)
@@ -175,9 +178,24 @@ defmodule Sidereon.ReferenceModelsTest do
 
       assert {:ok, disp} = Sidereon.ocean_tide_loading_rtklib(receiver, 2024, 6, 15, 12.5, amplitudes, phases)
       assert disp === CoreGolden.tuple3(fx["ocean_tide_m"])
+      assert {:ok, ^disp} = Sidereon.ocean_tide_loading(receiver, 2024, 6, 15, 12.5, amplitudes, phases)
+      assert {:ok, arg2} = Sidereon.ocean_tide_loading_arg2(receiver, 2024, 6, 15, 12.5, amplitudes, phases)
+      assert :erlang.term_to_binary(arg2) === :erlang.term_to_binary(CoreGolden.tuple3(fx["arg2_m"]))
 
       assert {:error, {:station_tide, %{variant: "invalid_input", field: "year", kind: "out_of_range"}}} =
                Sidereon.ocean_tide_loading_rtklib(receiver, 1969, 6, 15, 12.5, amplitudes, phases)
+    end
+
+    test "default ocean loading returns errors for undefined axes and overflow" do
+      zeros = List.duplicate(List.duplicate(0.0, 11), 3)
+      assert {:error, :invalid_input} = Sidereon.ocean_tide_loading({0, 0, 6_356_752}, 2024, 6, 15, 12.5, zeros, zeros)
+
+      # Radial and westward S2 amplitudes from the core overflow case.
+      s2 = List.replace_at(hd(zeros), 1, 1.7976931348623157e308)
+      diagonal_m = 6_378_137.0 * :math.sqrt(0.5)
+
+      assert {:error, :invalid_input} =
+               Sidereon.ocean_tide_loading({diagonal_m, diagonal_m, 0}, 2026, 5, 13, 0.0, [s2, s2, hd(zeros)], zeros)
     end
 
     test "solve_rtklib nominal, fault exclusion, and all four RtklibSppError variants", %{golden: golden} do

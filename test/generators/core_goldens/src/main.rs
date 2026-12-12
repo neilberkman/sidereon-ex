@@ -16,6 +16,7 @@
 mod astrodynamics;
 mod benchmarks;
 mod defaults;
+mod positioning_models;
 mod reference_models;
 
 use std::collections::BTreeMap;
@@ -93,6 +94,7 @@ fn main() {
     defaults::write_goldens(&ctx);
     astrodynamics::write_goldens(&ctx);
     reference_models::write_goldens(&ctx);
+    positioning_models::write_goldens(&ctx);
 }
 
 fn source(ctx: &Context, what: &str) -> String {

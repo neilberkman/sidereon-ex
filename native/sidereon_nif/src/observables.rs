@@ -741,21 +741,9 @@ pub fn predict_ranges_batch<'a>(
         resolved.len()
     ];
 
-    // The source is one of the two precise-ephemeris resource handles; dispatch
-    // on whichever the term decodes as.
-    let result = if let Ok(handle) = source.decode::<ResourceArc<Sp3Resource>>() {
-        core_predict_ranges(&handle.sp3, &resolved, options, &mut out)
-    } else if let Ok(handle) = source.decode::<ResourceArc<SampleSourceResource>>() {
-        core_predict_ranges(&handle.source, &resolved, options, &mut out)
-    } else if let Ok(handle) = source.decode::<ResourceArc<PreciseInterpolantResource>>() {
-        core_predict_ranges(&handle.interpolant, &resolved, options, &mut out)
-    } else if let Ok(handle) = source.decode::<ResourceArc<MappedPreciseInterpolantResource>>() {
-        core_predict_ranges(&*handle.read(), &resolved, options, &mut out)
-    } else {
-        return Err(Error::Term(Box::new(
-            "expected an SP3, precise-sample, or precise-interpolant source handle",
-        )));
-    };
+    let result = crate::observable_states::with_source(source, |source| {
+        core_predict_ranges(source, &resolved, options, &mut out)
+    })?;
 
     Ok(match result {
         Ok(()) => {

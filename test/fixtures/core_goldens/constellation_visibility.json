@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 20529ba8876c72672ce2072beb7d92b654489a12 astro::passes::visible_from_satellites, AFSPC opsmode",
+  "source": "sidereon-core acf40d9bde05cb7f02484c0178839f543071ef49 astro::passes::visible_from_satellites, AFSPC opsmode",
   "instant": "2026-04-05T13:16:46.804800Z",
   "station": {
     "latitude_deg": 51.5074,

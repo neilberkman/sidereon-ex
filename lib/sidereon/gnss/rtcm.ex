@@ -58,6 +58,8 @@ defmodule Sidereon.GNSS.RTCM do
   `{:ssr_records_short, message_number, declared, read}`.
   """
 
+  alias Sidereon.GNSS.Broadcast
+  alias Sidereon.GNSS.Ionosphere.Numeric
   alias Sidereon.NIF
   alias Sidereon.NifCall
 
@@ -510,6 +512,31 @@ defmodule Sidereon.GNSS.RTCM do
     do: {:error, :invalid_ssr_vtec_message}
 
   @doc """
+  Convert a GLONASS RTCM 1020 message into a broadcast state-vector record.
+
+  Supply the reception epoch as GPST seconds since J2000. It resolves the
+  reference epoch and frame time to within half a day of reception.
+  """
+  @spec to_broadcast_record({:glonass_ephemeris, map()}, number()) ::
+          {:ok, Broadcast.GlonassRecord.t()} | {:error, term()}
+  def to_broadcast_record({:glonass_ephemeris, fields}, reception_gpst_j2000_s) when is_map(fields) do
+    case Numeric.float(reception_gpst_j2000_s) do
+      {:ok, reception} ->
+        with {:ok, record} <-
+               NIF.rtcm_glonass_to_broadcast_record(with_defaults(:glonass_ephemeris, fields), reception) do
+          {:ok, Broadcast.decode_glonass_record(record)}
+        end
+
+      _ ->
+        {:error, {:invalid_input, :reception_gpst_j2000_s}}
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :rtcm_glonass_to_broadcast_record)
+  end
+
+  def to_broadcast_record(_message, _reception_gpst_j2000_s), do: {:error, :invalid_glonass_ephemeris}
+
+  @doc """
   Construct a supported RTCM 3 message from a `{type, fields}` pair and encode it
   into a complete transport frame (preamble, length, body, CRC-24Q).
 
@@ -667,6 +694,9 @@ defmodule Sidereon.GNSS.RTCM do
   end
 
   defp with_defaults(_type, fields), do: fields
+
+  @doc false
+  def msm_fields(fields), do: with_defaults(:msm, fields)
 
   defp type_defaults(fields, :glonass_ephemeris), do: Map.put_new(fields, :negative_zero, 0)
   defp type_defaults(fields, :msm), do: Map.put_new(fields, :signal_mask, nil)

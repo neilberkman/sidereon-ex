@@ -74,6 +74,7 @@ mod propagation;
 mod qc;
 mod reduced_orbit;
 mod reliability;
+mod relpos;
 mod rf;
 mod rinex_clock;
 mod rinex_obs;

@@ -320,6 +320,27 @@ defmodule Sidereon.GNSS.GeometryTest do
   end
 
   describe "degenerate and error cases (no raise)" do
+    test "RTKLIB angles report an undefined frame at the geocentre" do
+      centre = {0, 0, 0}
+      satellite = {26_560_000, 0, 0}
+
+      assert {:error, {:invalid_input, "receiver", _}} =
+               error = Geometry.try_azimuth_elevation_rtklib(centre, satellite)
+
+      assert Geometry.azimuth_elevation_rtklib(centre, satellite) === error
+    end
+
+    test "an undefined local frame is distinct from an empty sky", ctx do
+      centre = {0.0, 0.0, 0.0}
+      window = {@epoch, NaiveDateTime.add(@epoch, 300)}
+      assert {:error, :invalid_geometry_input} = Geometry.dop(ctx.sp3, centre, @epoch)
+      assert {:error, :invalid_geometry_input} = Geometry.visible(ctx.sp3, centre, @epoch)
+      assert {:error, :invalid_geometry_input} = Geometry.dop_series(ctx.sp3, centre, window, 300)
+      assert {:error, :invalid_geometry_input} = Geometry.visibility_series(ctx.sp3, centre, window, 300)
+      assert {:error, :invalid_geometry_input} = Geometry.passes(ctx.sp3, centre, window, 300)
+      assert [] = Geometry.visible(ctx.sp3, ctx.receiver, @epoch, elevation_mask_deg: 90)
+    end
+
     test "fewer than four visible satellites yields a tagged error", ctx do
       # An impossibly high mask leaves no usable directions.
       assert {:error, :too_few_satellites} =

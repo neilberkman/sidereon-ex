@@ -128,6 +128,7 @@ defmodule Sidereon.GNSS.StaticPositioning do
   @typedoc "A core static-positioning refusal with its owned fields and nested cause."
   @type static_solve_error ::
           :empty_epochs
+          | {:missing_galileo_nequick_coefficients, non_neg_integer()}
           | {:invalid_input, String.t(), String.t()}
           | {:epoch_input, non_neg_integer(), nested_spp_error()}
           | {:duplicate_observation, non_neg_integer(), String.t()}
@@ -175,7 +176,7 @@ defmodule Sidereon.GNSS.StaticPositioning do
     * `:initial_position` - shared `{x_m, y_m, z_m}` position seed, default
       `{0.0, 0.0, 0.0}`.
     * `:with_geodetic` - include geodetic output, default `true`.
-    * `:ionosphere`, `:troposphere`, `:klobuchar_alpha`, `:klobuchar_beta`,
+    * `:ionosphere`, `:galileo_ionosphere`, `:troposphere`, `:klobuchar_alpha`, `:klobuchar_beta`,
       `:pressure_hpa`, `:temperature_k`, `:relative_humidity`,
       `:glonass_channels`, `:pseudorange_code`, `:qzss_clock` (`:gps` or
       `:separate`) and `:troposphere_model` (`:rtklib` or
@@ -257,7 +258,8 @@ defmodule Sidereon.GNSS.StaticPositioning do
     opts = Keyword.merge(base_opts, Map.get(request, :opts, []))
     weights = Map.get(request, :weights, Keyword.get(opts, :weights))
 
-    with {:ok, glonass_channels} <- validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})),
+    with :ok <- Positioning.validate_galileo_model(opts),
+         {:ok, glonass_channels} <- validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})),
          {:ok, pseudorange_code} <- Positioning.pseudorange_code_option(opts),
          {:ok, t_rx_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch),
          {:ok, second_of_day} <- Time.second_of_day(epoch),
@@ -281,6 +283,7 @@ defmodule Sidereon.GNSS.StaticPositioning do
          day_of_year: day_of_year,
          clock_initial_m: clock_initial_m,
          apply_iono: Keyword.get(opts, :ionosphere, false),
+         use_nequick: Positioning.use_nequick?(opts),
          apply_tropo: Keyword.get(opts, :troposphere, false),
          alpha: alpha,
          beta: beta,

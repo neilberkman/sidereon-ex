@@ -338,7 +338,9 @@ The configured policy propagates across the pipeline:
   trackers with innovation gating, NIS/MAD/EWMA helpers, and CFAR thresholds,
   source localization (ToA/TDOA), station velocity (MIDAS) with trajectory fitting, step
   detection, and network motion fields, repeating-geometry (sidereal)
-  filtering, geodesic direct and inverse problems (Karney), an epoch-aware
+  filtering, geodesic direct and inverse problems including auxiliary arc,
+  reduced length and geodesic scales (`Sidereon.geodesic_direct_detailed/4`
+  and `Sidereon.geodesic_inverse_detailed/4`), an epoch-aware
   terrestrial frame catalog (ITRF/ETRF Helmert sets), PROJ-compatible EGM96
   GTX vertical-grid interpolation, EGM2008 geoid grids, and
   batch least-squares orbit fitting against precise ephemerides (including
@@ -441,7 +443,8 @@ result at a single TDB epoch. It takes the same force options as
 `method: :automatic` selects DP853 for adaptive state and variational
 propagation and RK4 for fixed steps. To choose a method explicitly, use
 `:runge_kutta_4`, `:dormand_prince_54` or `:dormand_prince_853`.
-With `method: :dormand_prince_54` and `dense_output: true`,
+Select DP54 with `integrator: :dp54` or `method: :dormand_prince_54`.
+With DP54 and `dense_output: true`,
 `DenseOutput.coverage/1` gives the earliest and latest covered epochs and
 `DenseOutput.eval/2` gives the GCRF state at an epoch on the arc.
 
@@ -617,7 +620,28 @@ values (including `:earth_orientation`) with the refusal details.
   `dop_rtklib/2`, and `Sidereon.ocean_tide_loading_rtklib/7` expose RTKLIB's
   topocentric angles, DOP, and HARDISP ocean tide loading. Use
   `Sidereon.GNSS.Geometry.try_azimuth_elevation_rtklib/2` to receive a tagged
-  error for undefined angles.
+  error for undefined angles and `try_dop_rtklib/2` for undefined DOP.
+  `Sidereon.ocean_tide_loading/7` uses HARDISP by default.
+  `Sidereon.ocean_tide_loading_arg2/7` selects the 11-constituent IERS model.
+- **Positioning filters** — `Sidereon.GNSS.PrecisePositioning.ppp_filter_update/5`
+  updates a float state and full covariance from linearized measurements.
+  `Sidereon.GNSS.RTK.RtklibRelpos.update/2` carries a static or kinematic
+  baseline between epochs. RINEX and RTCM MSM assembly and broadcast solves
+  use GPS Klobuchar for Galileo by default. Set `galileo_ionosphere: :nequick_g`
+  during both assembly and solving to use the GAL coefficients in effect at reception.
+  This applies to SBAS broadcast fixes too. A precise SP3 fix uses the same
+  Klobuchar inputs whether selected directly or through fallback.
+  `Sidereon.GNSS.RTCM.to_broadcast_record/2` uses the reception epoch to
+  resolve a GLONASS RTCM 1020 message into a broadcast state-vector record.
+- **UTC and TAI** — `Sidereon.try_find_leap_seconds/1` checks UTC coverage.
+  `Sidereon.utc_to_tai_jd/1` and `Sidereon.tai_to_utc_jd/1` preserve the
+  order of two-part Julian dates across leap seconds. For UTC products,
+  `Sidereon.GNSS.SP3.position/4` accepts leap labels such as
+  `{{2016, 12, 31}, {23, 59, 60.25}}`. The UTC and GLO quasi-Julian grid
+  returned by `SP3.epochs_j2000_seconds/1` is used by `SP3.interpolate/3` and
+  is available to `Interpolant.states_at_j2000_s/4` with
+  `epoch_grid: :sp3_civil`. Scalar state and range requests use seconds
+  since J2000 in the source time scale.
 - **ARAIM and chi-square:** `Sidereon.GNSS.ARAIM.araim_with_algorithm/4` and
   `araim_detailed/4` select `:conservative` (the MAAST 0.4 baseline used by
   `araim/3`, with the caller's maximum fault order), `:maast_automatic`

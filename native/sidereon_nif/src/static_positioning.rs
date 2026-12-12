@@ -8,8 +8,8 @@ use rustler::types::atom;
 use rustler::types::tuple::make_tuple;
 use rustler::{Encoder, Env, NifResult, ResourceArc, Term};
 use sidereon_core::positioning::{
-    solve_static, KlobucharCoeffs, StaticEpoch, StaticInfluenceStatus, StaticSolution,
-    StaticSolveError, StaticSolveOptions,
+    solve_static, StaticEpoch, StaticInfluenceStatus, StaticSolution, StaticSolveError,
+    StaticSolveOptions,
 };
 
 use crate::broadcast::BroadcastResource;
@@ -33,6 +33,7 @@ struct StaticEpochTerm {
     day_of_year: f64,
     clock_initial_m: f64,
     apply_iono: bool,
+    use_nequick: bool,
     apply_tropo: bool,
     alpha: (f64, f64, f64, f64),
     beta: (f64, f64, f64, f64),
@@ -65,7 +66,7 @@ fn static_positioning_solve_sp3<'a>(
         qzss_clock,
         troposphere_model,
     )?;
-    let epochs = decode_epochs(epochs, initial_position_m, robust)?;
+    let epochs = decode_epochs(epochs, initial_position_m, robust, None)?;
     Ok(match solve_static(&handle.sp3, &epochs, options) {
         Ok(solution) => (atom::ok(), encode_solution(env, &solution)).encode(env),
         Err(error) => (atom::error(), static_error_term(env, &error)).encode(env),
@@ -94,17 +95,7 @@ fn static_positioning_solve_broadcast<'a>(
         qzss_clock,
         troposphere_model,
     )?;
-    let mut epochs = decode_epochs(epochs, initial_position_m, robust)?;
-    let iono = handle.store.iono_corrections();
-    for epoch in &mut epochs {
-        if let Some(bds) = iono.beidou {
-            epoch.beidou_klobuchar = Some(KlobucharCoeffs {
-                alpha: bds.alpha,
-                beta: bds.beta,
-            });
-        }
-        epoch.galileo_nequick = iono.galileo;
-    }
+    let epochs = decode_epochs(epochs, initial_position_m, robust, Some(&handle))?;
     Ok(match solve_static(&handle.store, &epochs, options) {
         Ok(solution) => (atom::ok(), encode_solution(env, &solution)).encode(env),
         Err(error) => (atom::error(), static_error_term(env, &error)).encode(env),
@@ -135,10 +126,12 @@ fn decode_epochs(
     epochs: Vec<StaticEpochTerm>,
     initial_position_m: Vec3,
     robust: Option<sidereon_core::positioning::RobustConfig>,
+    nav: Option<&BroadcastResource>,
 ) -> NifResult<Vec<StaticEpoch>> {
     epochs
         .into_iter()
-        .map(|epoch| decode_epoch(epoch, initial_position_m, robust))
+        .enumerate()
+        .map(|(index, epoch)| decode_epoch(epoch, initial_position_m, robust, nav, index))
         .collect()
 }
 
@@ -146,6 +139,8 @@ fn decode_epoch(
     epoch: StaticEpochTerm,
     initial_position_m: Vec3,
     robust: Option<sidereon_core::positioning::RobustConfig>,
+    nav: Option<&BroadcastResource>,
+    index: usize,
 ) -> NifResult<StaticEpoch> {
     let glonass_channels: BTreeMap<u8, i8> = epoch.glonass_channels.into_iter().collect();
     let mut inputs = build_solve_inputs(
@@ -170,6 +165,9 @@ fn decode_epoch(
     )?;
     inputs.glonass_channels = glonass_channels;
     inputs.pseudorange_code = pseudorange_code_from_atom(epoch.pseudorange_code)?;
+    if let Some(nav) = nav {
+        crate::spp::set_broadcast_ionosphere(&mut inputs, nav, epoch.use_nequick, index)?;
+    }
     let mut static_epoch = StaticEpoch::from_solve_inputs(inputs);
     static_epoch.weights = epoch.weights;
     Ok(static_epoch)

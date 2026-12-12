@@ -9,9 +9,9 @@ use crate::sp3::Sp3Resource;
 use rustler::{Encoder, Env, Term};
 use sidereon_core::astro::math::linear::invert_4x4_cofactor;
 use sidereon_core::geometry::{
-    azimuth_elevation_rtklib, dop, dop_at_epoch, dop_rtklib, dop_series, dop_with_convention,
-    passes, try_azimuth_elevation_rtklib, visibility_series, visible, DopError, DopOptions,
-    DopWeighting, EnuConvention, LineOfSight, VisibilityOptions, Wgs84Geodetic,
+    dop, dop_at_epoch, dop_rtklib, dop_series, dop_with_convention, passes,
+    try_azimuth_elevation_rtklib, visibility_series, visible, DopError, DopOptions, DopWeighting,
+    EnuConvention, LineOfSight, VisibilityOptions, Wgs84Geodetic,
 };
 use sidereon_core::observables::j2000_seconds_from_split;
 use sidereon_core::{GnssSatelliteId, GnssSystem};
@@ -42,6 +42,15 @@ mod atoms {
     }
 }
 
+fn dop_error(env: Env<'_>, error: DopError) -> Term<'_> {
+    let reason = match error {
+        DopError::TooFewSatellites => atoms::too_few_satellites(),
+        DopError::Singular => atoms::singular_geometry(),
+        DopError::InvalidInput { .. } => atoms::invalid_geometry_input(),
+    };
+    (atoms::error(), reason).encode(env)
+}
+
 #[rustler::nif]
 pub fn geometry_dop<'a>(
     env: Env<'a>,
@@ -60,13 +69,7 @@ pub fn geometry_dop<'a>(
 
     match dop(&los, &weights, receiver) {
         Ok(d) => (atoms::ok(), (d.gdop, d.pdop, d.hdop, d.vdop, d.tdop)).encode(env),
-        Err(DopError::TooFewSatellites) => {
-            (atoms::error(), atoms::too_few_satellites()).encode(env)
-        }
-        Err(DopError::Singular) => (atoms::error(), atoms::singular_geometry()).encode(env),
-        Err(DopError::InvalidInput { .. }) => {
-            (atoms::error(), atoms::invalid_geometry_input()).encode(env)
-        }
+        Err(error) => dop_error(env, error),
     }
 }
 
@@ -94,39 +97,35 @@ pub fn geometry_dop_with_convention<'a>(
 
     match dop_with_convention(&los, &weights, receiver, convention) {
         Ok(d) => (atoms::ok(), (d.gdop, d.pdop, d.hdop, d.vdop, d.tdop)).encode(env),
-        Err(DopError::TooFewSatellites) => {
-            (atoms::error(), atoms::too_few_satellites()).encode(env)
-        }
-        Err(DopError::Singular) => (atoms::error(), atoms::singular_geometry()).encode(env),
-        Err(DopError::InvalidInput { .. }) => {
-            (atoms::error(), atoms::invalid_geometry_input()).encode(env)
-        }
+        Err(error) => dop_error(env, error),
     }
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]
-pub fn sp3_geometry_visible(
+pub fn sp3_geometry_visible<'a>(
+    env: Env<'a>,
     handle: rustler::ResourceArc<Sp3Resource>,
     receiver_ecef_m: Vec3,
     jd_whole: f64,
     jd_fraction: f64,
     elevation_mask_deg: f64,
     systems: Vec<String>,
-) -> Vec<VisibleTerm> {
+) -> Term<'a> {
     let mut options = VisibilityOptions::default();
     options.elevation_mask_deg = elevation_mask_deg;
     options.systems = system_filter(systems);
     let Ok(t_rx_j2000_s) = j2000_seconds_from_split(jd_whole, jd_fraction) else {
-        return Vec::new();
+        return (atoms::error(), atoms::invalid_epoch()).encode(env);
     };
-    let Ok(rows) = visible(
+    let rows = match visible(
         &handle.sp3,
         handle.sp3.satellites(),
         vec3_to_array(receiver_ecef_m),
         t_rx_j2000_s,
         &options,
-    ) else {
-        return Vec::new();
+    ) {
+        Ok(rows) => rows,
+        Err(error) => return dop_error(env, error),
     };
     rows.into_iter()
         .map(|row| {
@@ -136,7 +135,8 @@ pub fn sp3_geometry_visible(
                 row.azimuth_deg,
             )
         })
-        .collect()
+        .collect::<Vec<VisibleTerm>>()
+        .encode(env)
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]
@@ -183,19 +183,14 @@ pub fn sp3_geometry_dop<'a>(
             (dop_scalars(result.dop), sat_strings(&result.satellites)),
         )
             .encode(env),
-        Err(DopError::TooFewSatellites) => {
-            (atoms::error(), atoms::too_few_satellites()).encode(env)
-        }
-        Err(DopError::Singular) => (atoms::error(), atoms::singular_geometry()).encode(env),
-        Err(DopError::InvalidInput { .. }) => {
-            (atoms::error(), atoms::invalid_geometry_input()).encode(env)
-        }
+        Err(error) => dop_error(env, error),
     }
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]
 #[allow(clippy::too_many_arguments)]
-pub fn sp3_geometry_dop_series(
+pub fn sp3_geometry_dop_series<'a>(
+    env: Env<'a>,
     handle: rustler::ResourceArc<Sp3Resource>,
     receiver_ecef_m: Vec3,
     start_jd_whole: f64,
@@ -209,9 +204,9 @@ pub fn sp3_geometry_dop_series(
     light_time: bool,
     use_explicit_satellites: bool,
     satellites: Vec<String>,
-) -> Vec<DopSeriesTerm> {
+) -> Term<'a> {
     let Some(weighting) = dop_weighting(&weighting) else {
-        return Vec::new();
+        return (atoms::error(), "invalid_weighting").encode(env);
     };
     let mut visibility = VisibilityOptions::default();
     visibility.elevation_mask_deg = elevation_mask_deg;
@@ -226,11 +221,11 @@ pub fn sp3_geometry_dop_series(
         j2000_seconds_from_split(start_jd_whole, start_jd_fraction),
         j2000_seconds_from_split(end_jd_whole, end_jd_fraction),
     ) else {
-        return Vec::new();
+        return (atoms::error(), atoms::invalid_epoch()).encode(env);
     };
     let window = (window_start, window_end);
 
-    let Ok(points) = dop_series(
+    let points = match dop_series(
         &handle.sp3,
         handle.sp3.satellites(),
         explicit,
@@ -238,8 +233,9 @@ pub fn sp3_geometry_dop_series(
         window,
         step_seconds,
         &options,
-    ) else {
-        return Vec::new();
+    ) {
+        Ok(rows) => rows,
+        Err(error) => return dop_error(env, error),
     };
     points
         .into_iter()
@@ -250,12 +246,14 @@ pub fn sp3_geometry_dop_series(
                 sat_strings(&sample.geometry.satellites),
             )
         })
-        .collect()
+        .collect::<Vec<DopSeriesTerm>>()
+        .encode(env)
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]
 #[allow(clippy::too_many_arguments)]
-pub fn sp3_geometry_visibility_series(
+pub fn sp3_geometry_visibility_series<'a>(
+    env: Env<'a>,
     handle: rustler::ResourceArc<Sp3Resource>,
     receiver_ecef_m: Vec3,
     start_jd_whole: f64,
@@ -265,7 +263,7 @@ pub fn sp3_geometry_visibility_series(
     step_seconds: u64,
     elevation_mask_deg: f64,
     systems: Vec<String>,
-) -> Vec<VisibilitySeriesTerm> {
+) -> Term<'a> {
     let mut options = VisibilityOptions::default();
     options.elevation_mask_deg = elevation_mask_deg;
     options.systems = system_filter(systems);
@@ -273,29 +271,32 @@ pub fn sp3_geometry_visibility_series(
         j2000_seconds_from_split(start_jd_whole, start_jd_fraction),
         j2000_seconds_from_split(end_jd_whole, end_jd_fraction),
     ) else {
-        return Vec::new();
+        return (atoms::error(), atoms::invalid_epoch()).encode(env);
     };
     let window = (window_start, window_end);
 
-    let Ok(points) = visibility_series(
+    let points = match visibility_series(
         &handle.sp3,
         handle.sp3.satellites(),
         vec3_to_array(receiver_ecef_m),
         window,
         step_seconds,
         &options,
-    ) else {
-        return Vec::new();
+    ) {
+        Ok(rows) => rows,
+        Err(error) => return dop_error(env, error),
     };
     points
         .into_iter()
         .map(|sample| (sample.step_index as u64, sample.n_visible as u64))
-        .collect()
+        .collect::<Vec<VisibilitySeriesTerm>>()
+        .encode(env)
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]
 #[allow(clippy::too_many_arguments)]
-pub fn sp3_geometry_passes(
+pub fn sp3_geometry_passes<'a>(
+    env: Env<'a>,
     handle: rustler::ResourceArc<Sp3Resource>,
     receiver_ecef_m: Vec3,
     start_jd_whole: f64,
@@ -305,7 +306,7 @@ pub fn sp3_geometry_passes(
     step_seconds: u64,
     elevation_mask_deg: f64,
     systems: Vec<String>,
-) -> Vec<PassTerm> {
+) -> Term<'a> {
     let mut options = VisibilityOptions::default();
     options.elevation_mask_deg = elevation_mask_deg;
     options.systems = system_filter(systems);
@@ -313,19 +314,20 @@ pub fn sp3_geometry_passes(
         j2000_seconds_from_split(start_jd_whole, start_jd_fraction),
         j2000_seconds_from_split(end_jd_whole, end_jd_fraction),
     ) else {
-        return Vec::new();
+        return (atoms::error(), atoms::invalid_epoch()).encode(env);
     };
     let window = (window_start, window_end);
 
-    let Ok(found) = passes(
+    let found = match passes(
         &handle.sp3,
         handle.sp3.satellites(),
         vec3_to_array(receiver_ecef_m),
         window,
         step_seconds,
         &options,
-    ) else {
-        return Vec::new();
+    ) {
+        Ok(rows) => rows,
+        Err(error) => return dop_error(env, error),
     };
     found
         .into_iter()
@@ -338,7 +340,8 @@ pub fn sp3_geometry_passes(
                 pass.peak_step_index as u64,
             )
         })
-        .collect()
+        .collect::<Vec<PassTerm>>()
+        .encode(env)
 }
 
 #[rustler::nif]
@@ -435,12 +438,11 @@ fn sat_strings(satellites: &[GnssSatelliteId]) -> Vec<String> {
 }
 
 #[rustler::nif]
-fn geometry_azimuth_elevation_rtklib(receiver: Vec3, satellite: Vec3) -> (f64, f64) {
-    let [azimuth_rad, elevation_rad] = azimuth_elevation_rtklib(
-        [receiver.0, receiver.1, receiver.2],
-        [satellite.0, satellite.1, satellite.2],
-    );
-    (azimuth_rad, elevation_rad)
+fn geometry_azimuth_elevation_rtklib(env: Env<'_>, receiver: Vec3, satellite: Vec3) -> Term<'_> {
+    match try_azimuth_elevation_rtklib(receiver.into(), satellite.into()) {
+        Ok([azimuth_rad, elevation_rad]) => (azimuth_rad, elevation_rad).encode(env),
+        Err(error) => dop_error_term(env, error),
+    }
 }
 
 #[rustler::nif]
@@ -451,13 +453,17 @@ fn geometry_try_azimuth_elevation_rtklib(
 ) -> Term<'_> {
     match try_azimuth_elevation_rtklib(receiver.into(), satellite.into()) {
         Ok([azimuth_rad, elevation_rad]) => (atoms::ok(), (azimuth_rad, elevation_rad)).encode(env),
-        Err(DopError::InvalidInput { field, reason }) => {
+        Err(error) => dop_error_term(env, error),
+    }
+}
+
+fn dop_error_term(env: Env<'_>, error: DopError) -> Term<'_> {
+    match error {
+        DopError::InvalidInput { field, reason } => {
             (atoms::error(), (atoms::invalid_input(), field, reason)).encode(env)
         }
-        Err(DopError::TooFewSatellites) => {
-            (atoms::error(), atoms::too_few_satellites()).encode(env)
-        }
-        Err(DopError::Singular) => (atoms::error(), atoms::singular_geometry()).encode(env),
+        DopError::TooFewSatellites => (atoms::error(), atoms::too_few_satellites()).encode(env),
+        DopError::Singular => (atoms::error(), atoms::singular_geometry()).encode(env),
     }
 }
 
@@ -471,4 +477,19 @@ fn geometry_dop_rtklib(
         .map(|(az, el)| [az, el])
         .collect();
     dop_scalars(dop_rtklib(&pairs, elevation_mask_rad))
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn geometry_try_dop_rtklib(env: Env<'_>, pairs: Vec<(f64, f64)>, mask: f64) -> Term<'_> {
+    let pairs: Vec<[f64; 2]> = pairs.into_iter().map(Into::into).collect();
+    match sidereon_core::geometry::try_dop_rtklib(&pairs, mask) {
+        Ok(dop) => (atoms::ok(), dop_scalars(dop)).encode(env),
+        Err(DopError::InvalidInput { field, reason }) => {
+            (atoms::error(), (atoms::invalid_input(), field, reason)).encode(env)
+        }
+        Err(DopError::TooFewSatellites) => {
+            (atoms::error(), atoms::too_few_satellites()).encode(env)
+        }
+        Err(DopError::Singular) => (atoms::error(), atoms::singular_geometry()).encode(env),
+    }
 }
