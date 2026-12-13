@@ -3,6 +3,7 @@ defmodule Sidereon.GNSS.SP3Test do
 
   alias Sidereon.GNSS.{Observables, PreciseEphemeris, SP3, Time}
   alias Sidereon.GNSS.PreciseEphemeris.{Interpolant, InterpolantArtifact, StateBatch}
+  alias Sidereon.GNSS.Time.{ExactEpoch, ExactEpochQuery}
 
   # Minimal but standards-shaped SP3-c position+clock file with two GPS sats and
   # two epochs (mirrors the astrodynamics-gnss parser fixture). G01 has a clock
@@ -180,6 +181,17 @@ defmodule Sidereon.GNSS.SP3Test do
       |> String.replace("2020  6 24", binary_part(third, 0, 10))
     end
 
+    defp glo_leap_epochs(first, second, third) do
+      first
+      |> utc_epochs(second, third)
+      |> String.replace("cc UTC", "cc GLO")
+      |> then(fn bytes ->
+        Regex.replace(~r/^(\*  \d{4} .{5})  ([012]) (?!59)/m, bytes, fn _, prefix, hour ->
+          "#{prefix}  #{String.to_integer(hour) + 3} "
+        end)
+      end)
+    end
+
     test "UTC leap labels select their own records through midnight" do
       bytes = utc_epochs("2016 12 31 23 59 60.00000000", "2016 12 31 23 59 60.25000000", "2017  1  1  0  0  0.00000000")
 
@@ -202,11 +214,24 @@ defmodule Sidereon.GNSS.SP3Test do
     test "UTC coverage includes the fractional extension of the last minute of 1971" do
       bytes = utc_epochs("1971 12 31 23 59 60.05000000", "1972  1  1  0  0  0.00000000", "1972  1  1  0 30  0.00000000")
       assert {:ok, product} = SP3.parse(bytes)
-      assert SP3.covers_epoch?(product, {{1971, 12, 31}, {23, 59, 60.05}})
+      leap = {{1971, 12, 31}, {23, 59, 60.05}}
+      assert SP3.covers_epoch?(product, leap)
       assert SP3.covers_epoch?(product, ~N[1972-01-01 00:00:00])
-      [first, second | _] = SP3.epochs_j2000_seconds(product)
+      [first, second | _] = SP3.civil_epochs_j2000_seconds(product)
       assert first < second
+      assert {:ok, record} = SP3.state(product, "G01", 0)
+      assert {:ok, state} = SP3.position(product, "G01", leap)
+      assert state.clock_s === record.clock_s
       assert {:error, :invalid_epoch} = SP3.position(product, "G01", {{1971, 12, 31}, {23, 59, 60.2}})
+    end
+
+    test "UTC linearly interpolates a historical leap second absent from the product" do
+      bytes = utc_epochs("1978 12 31 23 59 59.00000000", "1979  1  1  0  0  0.00000000", "1979  1  1  0  0  1.00000000")
+      assert {:ok, product} = SP3.parse(bytes)
+      assert {:ok, before} = SP3.state(product, "G01", 0)
+      assert {:ok, after_leap} = SP3.state(product, "G01", 1)
+      assert {:ok, state} = SP3.position(product, "G01", {{1978, 12, 31}, {23, 59, 60}})
+      assert state.clock_s === (before.clock_s + after_leap.clock_s) / 2
     end
 
     test "UTC queries reject the skipped end of July 1961 even with extrapolation" do
@@ -245,6 +270,11 @@ defmodule Sidereon.GNSS.SP3Test do
         assert {:ok, record} = SP3.state(product, "G01", 1)
         assert {:ok, epoch} = Time.epoch_to_j2000_seconds(~N[2016-12-31 00:15:00])
         expected_position = {record.x_m, record.y_m, record.z_m}
+        assert Enum.at(SP3.epochs_j2000_seconds(product), 1) === epoch / 1.0
+
+        assert {:ok, %StateBatch{positions_ecef_m: [^expected_position], statuses: [:valid]}} =
+                 SP3.interpolate(product, "G01", [epoch])
+
         requests = [{"G01", {3_546_000.0, 527_000.0, 5_231_000.0}, epoch}]
 
         for source <- [product, cached, artifact, sample_source, sample_cache, sample_artifact] do
@@ -260,13 +290,23 @@ defmodule Sidereon.GNSS.SP3Test do
     test "interpolation on a distinct pre-leap grid epoch matches the civil query" do
       bytes = utc_epochs("2016 12 31 23 59 59.99999999", "2017  1  1  0  0  0.00000000", "2017  1  1  0  0  1.00000000")
       assert {:ok, product} = SP3.parse(bytes)
-      [first, midnight | _] = SP3.epochs_j2000_seconds(product)
+      [first, midnight | _] = SP3.civil_epochs_j2000_seconds(product)
       assert first < midnight
       assert {:ok, record} = SP3.state(product, "G01", 0)
       assert {:ok, civil} = SP3.position(product, "G01", {{2016, 12, 31}, {23, 59, 59.99999999}})
-      assert {:ok, batch} = SP3.interpolate(product, "G01", [first])
+      assert {:ok, batch} = SP3.interpolate(product, "G01", [first], epoch_grid: :sp3_civil)
       assert batch.clocks_s === [record.clock_s]
       assert batch.positions_ecef_m === [{civil.x_m, civil.y_m, civil.z_m}]
+
+      assert {:ok, cached} = Interpolant.from_sp3(product)
+      assert {:ok, bytes} = InterpolantArtifact.artifact_bytes(cached)
+      assert {:ok, reopened} = InterpolantArtifact.open(bytes)
+      assert {:ok, whole} = ExactEpoch.from_civil(2016, 12, 31, 23, 59, 59.0)
+      assert {:ok, exact} = ExactEpochQuery.checked_add_binary_seconds(ExactEpoch.query(whole), 59.99999999 - 59.0)
+
+      for source <- [cached, reopened] do
+        assert Interpolant.position_at_epoch_query(source, "G01", exact) === {:ok, civil}
+      end
     end
 
     test "civil grid queries give the same states after reopening an interpolant" do
@@ -278,7 +318,7 @@ defmodule Sidereon.GNSS.SP3Test do
         assert {:ok, cached} = Interpolant.from_sp3(product)
         assert {:ok, artifact_bytes} = InterpolantArtifact.artifact_bytes(cached)
         assert {:ok, artifact} = InterpolantArtifact.open(artifact_bytes)
-        [_, node, next | _] = SP3.epochs_j2000_seconds(product)
+        [_, node, next | _] = SP3.civil_epochs_j2000_seconds(product)
         midpoint = (node + next) / 2
         assert {:ok, record} = SP3.state(product, "G01", 1)
 
@@ -302,7 +342,7 @@ defmodule Sidereon.GNSS.SP3Test do
       assert {:ok, cached} = Interpolant.from_sp3(product)
       assert {:ok, artifact_bytes} = InterpolantArtifact.artifact_bytes(product)
       assert {:ok, artifact} = InterpolantArtifact.open(artifact_bytes)
-      epochs = Enum.take(SP3.epochs_j2000_seconds(product), 3)
+      epochs = Enum.take(SP3.civil_epochs_j2000_seconds(product), 3)
       satellites = ["G01", "G01", "G01"]
       opts = [epoch_grid: :sp3_civil]
 
@@ -319,24 +359,38 @@ defmodule Sidereon.GNSS.SP3Test do
       assert Interpolant.states_at_j2000_s(artifact, satellites, epochs, opts) === {:ok, direct}
     end
 
-    test "GLO coverage keeps leap records in civil order through midnight" do
-      bytes = utc_epochs("2016 12 31 23 59 60.00000000", "2016 12 31 23 59 60.25000000", "2017  1  1  0  0  0.00000000")
-      bytes = String.replace(bytes, "cc UTC", "cc GLO")
+    test "GLO grid and civil queries place the 2017 leap second before 03:00" do
+      bytes =
+        glo_leap_epochs("2017  1  1  2 59 60.00000000", "2017  1  1  2 59 60.25000000", "2017  1  1  3  0  0.00000000")
+
       assert {:ok, product} = SP3.parse(bytes)
-      [leap, quarter, midnight | _] = SP3.epochs_j2000_seconds(product)
-      assert leap < quarter and quarter < midnight
+      [leap, quarter, boundary | _] = SP3.civil_epochs_j2000_seconds(product)
+      assert leap < quarter and quarter < boundary
+      assert [^boundary, ^boundary, ^boundary | _] = SP3.epochs_j2000_seconds(product)
+      assert {:ok, batch} = SP3.interpolate(product, "G01", [leap, quarter, boundary], epoch_grid: :sp3_civil)
+
+      labels = [{{2017, 1, 1}, {2, 59, 60.0}}, {{2017, 1, 1}, {2, 59, 60.25}}, ~N[2017-01-01 03:00:00]]
+
+      for {label, index} <- Enum.with_index(labels) do
+        assert SP3.covers_epoch?(product, label)
+        assert {:ok, record} = SP3.state(product, "G01", index)
+        assert {:ok, queried} = SP3.position(product, "G01", label)
+        assert queried.clock_s === record.clock_s
+        assert Enum.at(batch.clocks_s, index) === record.clock_s
+      end
 
       pair =
         bytes
-        |> String.replace(~r/^\*  2016.*60\.00000000\nPG01.*\n/m, "")
-        |> String.split("*  2017  1  1  0 45")
+        |> String.replace(~r/^\*  2017.*60\.00000000\nPG01.*\n/m, "")
+        |> String.split("*  2017  1  1  3 45")
         |> hd()
 
       assert {:ok, short} = SP3.parse(pair <> "EOF\n")
-      assert %{start_j2000_s: ^quarter, end_j2000_s: ^midnight} = SP3.coverage(short)
-      refute SP3.covers_epoch?(short, {{2016, 12, 31}, {23, 59, 60.0}})
-      assert SP3.covers_epoch?(short, {{2016, 12, 31}, {23, 59, 60.25}})
-      assert SP3.covers_epoch?(short, ~N[2017-01-01 00:00:00])
+      assert %{start_j2000_s: ^boundary, end_j2000_s: ^boundary} = SP3.coverage(short)
+      refute SP3.covers_epoch?(short, hd(labels))
+      assert SP3.covers_epoch?(short, Enum.at(labels, 1))
+      assert SP3.covers_epoch?(short, List.last(labels))
+      assert {:error, :invalid_epoch} = SP3.position(product, "G01", {{2016, 12, 31}, {23, 59, 60}}, extrapolate: true)
     end
 
     test "coverage retains picoseconds at the end of a GPS day" do
@@ -349,19 +403,15 @@ defmodule Sidereon.GNSS.SP3Test do
       assert {:ok, _} = SP3.position(product, "G01", epoch, extrapolate: true)
     end
 
-    test "historical GLO grid uses the reader's last-minute lengths" do
-      for {first, next, following, label} <- [
-            {"1961  7 31 23 59 59.97000000", "1961  8  1  0  0  0.00000000", "1961  8  1  0  0  1.00000000",
-             {{1961, 7, 31}, {23, 59, 59.97}}},
-            {"1965  5  5 23 59 60.75000000", "1965  5  6  0  0  0.00000000", "1965  5  6  0  0  1.00000000",
-             {{1965, 5, 5}, {23, 59, 60.75}}}
-          ] do
-        bytes = first |> utc_epochs(next, following) |> String.replace("cc UTC", "cc GLO")
-        assert {:ok, product} = SP3.parse(bytes)
-        [node, midnight | _] = SP3.epochs_j2000_seconds(product)
-        assert node < midnight
-        assert SP3.covers_epoch?(product, label)
-      end
+    test "GLO civil queries share historical UTC minute bounds" do
+      bytes =
+        glo_leap_epochs("1961  8  1  2 59 59.94000000", "1961  8  1  3  0  0.00000000", "1961  8  1  3  0  1.00000000")
+
+      assert {:ok, product} = SP3.parse(bytes)
+      assert SP3.covers_epoch?(product, {{1961, 8, 1}, {2, 59, 59.94}})
+      epoch = {{1961, 8, 1}, {2, 59, 59.97}}
+      refute SP3.covers_epoch?(product, epoch)
+      assert {:error, :invalid_epoch} = SP3.position(product, "G01", epoch, extrapolate: true)
     end
 
     test "ordinary UTC grid entries agree with the declared epoch and batch interpolation" do
@@ -376,11 +426,11 @@ defmodule Sidereon.GNSS.SP3Test do
     test "UTC node order and coverage include the fractional leap interval" do
       bytes = utc_epochs("2016 12 31 23 59 60.00000000", "2016 12 31 23 59 60.25000000", "2017  1  1  0  0  0.00000000")
       assert {:ok, product} = SP3.parse(bytes)
-      [leap, quarter, midnight | _] = SP3.epochs_j2000_seconds(product)
+      [leap, quarter, midnight | _] = SP3.civil_epochs_j2000_seconds(product)
       assert leap < quarter and quarter < midnight
       assert {:ok, next_day} = Time.epoch_to_j2000_seconds(~N[2017-01-01 00:00:00])
       assert midnight == next_day
-      assert {:ok, batch} = SP3.interpolate(product, "G01", [leap, quarter, midnight])
+      assert {:ok, batch} = SP3.interpolate(product, "G01", [leap, quarter, midnight], epoch_grid: :sp3_civil)
 
       for {clock, index} <- Enum.with_index(batch.clocks_s) do
         assert {:ok, record} = SP3.state(product, "G01", index)
@@ -394,8 +444,18 @@ defmodule Sidereon.GNSS.SP3Test do
         |> hd()
 
       assert {:ok, short} = SP3.parse(pair <> "EOF\n")
-      assert [^quarter, ^midnight] = SP3.epochs_j2000_seconds(short)
-      assert %{start_j2000_s: ^quarter, end_j2000_s: ^midnight} = SP3.coverage(short)
+      assert [^quarter, ^midnight] = SP3.civil_epochs_j2000_seconds(short)
+      assert %{start_j2000_s: ^midnight, end_j2000_s: ^midnight} = SP3.coverage(short)
+    end
+
+    test "batch interpolation marks epochs outside coverage as gaps unless extrapolation is requested", %{sp3: sp3} do
+      %{start_j2000_s: first, end_j2000_s: last} = SP3.coverage(sp3)
+      epochs = [first - 1.0, first, last, last + 1.0]
+      assert {:ok, batch} = SP3.interpolate(sp3, "G01", epochs)
+      assert batch.statuses == [:gap, :valid, :valid, :gap]
+      assert batch.results == [{:error, :epoch_out_of_range}, :ok, :ok, {:error, :epoch_out_of_range}]
+      assert {:ok, extrapolated} = SP3.interpolate(sp3, "G01", epochs, extrapolate: true)
+      assert extrapolated.statuses == [:valid, :valid, :valid, :valid]
     end
 
     test "coverage compares both parts at sub-microsecond boundaries in every time system" do

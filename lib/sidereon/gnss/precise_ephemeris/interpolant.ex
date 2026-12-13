@@ -595,7 +595,11 @@ defmodule Sidereon.GNSS.PreciseEphemeris.Interpolant do
 
   Epochs are seconds since J2000 in the source time scale. Pass
   `epoch_grid: :sp3_civil` to query a parsed SP3 product or an interpolant
-  made from it using the grid from `SP3.epochs_j2000_seconds/1`.
+  made from it using the grid from `SP3.civil_epochs_j2000_seconds/1`.
+  Use `position_at_epoch_query/3` when a cached product needs the exact
+  fraction of an ordinary civil timestamp.
+  For a parsed SP3 product, `extrapolate: false` reports gaps outside its
+  retained span.
   """
   @spec states_at_j2000_s(source(), [String.t()], [number()]) :: {:ok, StateBatch.t()} | {:error, term()}
   @spec states_at_j2000_s(source(), [String.t()], [number()], keyword()) :: {:ok, StateBatch.t()} | {:error, term()}
@@ -605,8 +609,9 @@ defmodule Sidereon.GNSS.PreciseEphemeris.Interpolant do
          {:ok, sat_terms} <- satellite_terms(satellites) do
       epochs = Enum.map(epochs_j2000_s, &(&1 / 1.0))
       sp3_civil_grid = Keyword.get(opts, :epoch_grid) == :sp3_civil
+      extrapolate = Keyword.get(opts, :extrapolate, true) == true
 
-      case NIF.observable_states_at_j2000_s(handle, sat_terms, epochs, sp3_civil_grid) do
+      case NIF.observable_states_at_j2000_s(handle, sat_terms, epochs, sp3_civil_grid, extrapolate) do
         {:ok, tuple} -> {:ok, StateBatch.from_nif_tuple(tuple)}
         {:error, _} = err -> err
         other -> {:error, other}

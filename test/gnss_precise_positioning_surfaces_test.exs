@@ -146,6 +146,17 @@ defmodule Sidereon.GNSS.PrecisePositioningSurfacesTest do
     assert error.count == 1 and error.minimum == 2
   end
 
+  test "checked float cycle-slip tagging returns the detector's typed error" do
+    row = %{satellite_id: "G01", ambiguity_id: "arc", raw: @zero}
+    epoch = %{gap_time_s: 0.0, observations: [row]}
+    assert Prep.try_split_float_cycle_slip_epochs([epoch]) === {:ok, Prep.split_float_cycle_slip_epochs([epoch])}
+
+    bad = %{@zero | f1_hz: 0.0}
+
+    assert {:error, :invalid_frequency} =
+             Prep.try_split_float_cycle_slip_epochs([%{epoch | observations: [%{row | raw: bad}]}])
+  end
+
   test "standalone RAIM exact global result and typed refusals" do
     residual = %{
       epoch_index: 0,

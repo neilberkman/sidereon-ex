@@ -12,6 +12,7 @@ defmodule Sidereon.Propagator do
   alias Sidereon.Forces
   alias Sidereon.Forces.EarthRadiationPressure
   alias Sidereon.Forces.SolarRadiationPressure
+  alias Sidereon.GNSS.Ionosphere.Numeric
   alias Sidereon.NIF
   alias Sidereon.NifCall
   alias Sidereon.Propagator.Analytic
@@ -287,7 +288,8 @@ defmodule Sidereon.Propagator do
   The :forces list selects the built-in configuration. The :additional_forces
   list accepts the same force objects as an orbit parameter fit. The additional
   forces are evaluated in list order after the built-in configuration and drag.
-  Without an explicit selection, propagation uses DP853. Set
+  Without an explicit selection, propagation uses DP853, or DP54 when
+  continuous output is requested. Set
   `integrator: :dp54` for DP54 or `integrator: :rk4` for RK4.
   A specific method set on the `IntegratorOptions` under `:integration`
   takes precedence.
@@ -323,9 +325,24 @@ defmodule Sidereon.Propagator do
     @doc "Evaluate the GCRF state at an absolute TDB epoch within the integration arc."
     @spec eval(t(), number()) :: {:ok, Analytic.state()} | {:error, DenseOutputError.t()}
     def eval(%__MODULE__{handle: handle}, epoch) do
-      case NIF.dense_output_eval(handle, epoch / 1.0) do
-        {:ok, _} = result -> result
-        {:error, fields} -> {:error, struct!(DenseOutputError, fields)}
+      case Numeric.float(epoch) do
+        {:ok, epoch} ->
+          case NIF.dense_output_eval(handle, epoch) do
+            {:ok, _} = result -> result
+            {:error, fields} -> {:error, struct!(DenseOutputError, fields)}
+          end
+
+        {:out_of_range, _} ->
+          {:error,
+           struct!(DenseOutputError,
+             kind: :non_finite_epoch,
+             detail: %{},
+             message: "Dense output epoch is out of range"
+           )}
+
+        :not_a_number ->
+          {:error,
+           struct!(DenseOutputError, kind: :invalid_epoch, detail: %{}, message: "Dense output epoch must be a number")}
       end
     end
 
@@ -384,8 +401,9 @@ defmodule Sidereon.Propagator do
 
   Use the same options as propagate_state/3, including a :context with a
   body-fixed frame provider for tide forces. To retain a continuous interpolant,
-  select DP54 and set `dense_output: true` in the `IntegratorOptions`
-  passed under `:integration`. DP853 and RK4 return `nil` for dense output.
+  set `dense_output: true` in the `IntegratorOptions` passed under
+  `:integration`. Automatic selection then uses DP54. An explicit DP853 or
+  RK4 selection returns `nil` for dense output.
   """
   @spec propagate_to_with_context(Analytic.state(), number(), keyword()) ::
           {:ok, PropagationResult.t()} | {:error, Forces.PropagationError.t()}
@@ -567,6 +585,7 @@ defmodule Sidereon.Propagator do
 
     case {Keyword.fetch(opts, :integrator), integration} do
       {{:ok, :dp54}, %{method: :automatic}} -> %{integration | method: :dormand_prince_54}
+      {:error, %{method: :automatic, dense_output: true}} -> %{integration | method: :dormand_prince_54}
       _ -> integration
     end
   end

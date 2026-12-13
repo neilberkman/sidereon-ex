@@ -18,15 +18,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   epoch.
 - RTCM MSM observation assembly for broadcast single-point positioning, with
   a caller-supplied mapping from message epochs to civil receive times.
+- Checked float PPP cycle-slip tagging returns the first detector error.
 
 ### Changed
 
-- Adaptive propagation defaults to Dormand–Prince 8(5,3). An explicit
-  `:dp54` selection uses Dormand–Prince 5(4) and supports dense output.
+- Adaptive propagation defaults to Dormand–Prince 8(5,3). An automatic
+  dense-output request or an explicit `:dp54` selection uses
+  Dormand–Prince 5(4).
 - Parsed SP3 positions use RTKLIB's eleven-epoch interpolation with Earth
   rotation correction. Product clocks interpolate linearly and hold their edge
-  values. UTC and GLO SP3 grids express elapsed fractions of civil days on an
-  86,400-second grid, including days with leap labels.
+  values. SP3 range rate and Doppler use RTKLIB's 1 ms forward difference
+  for satellite velocity in place of the central half-second difference.
+- UTC and GLO SP3 interpolate across civil leap boundaries, including GLO
+  leap labels before 03:00 GLO time. An optional civil grid distinguishes
+  leap records that share a timestamp in the source-scale grid.
 - RINEX clock products with at least two epochs hold the satellite's edge bias
   for up to 900 seconds when that satellite has a record at the edge.
 - SBAS fast corrections expire after 30 seconds including system latency.
@@ -35,6 +40,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Galileo broadcast single-point positioning defaults to GPS Klobuchar.
   Select `galileo_ionosphere: :nequick_g` to use the navigation product's GAL
   coefficients.
+- Standalone NeQuick-G follows the JRC slant TEC calculation and evaluates
+  the frequency-dependent delay ratio once. TEC and delay can change.
+- Ionosphere-free combinations use both RTKLIB squared-frequency coefficients.
+  For two nonzero carrier phases in cycles, the public combination follows
+  RTKLIB PPP's multiplication and division order when converting to metres.
+- Brown protection levels and fault-free accuracy bounds use single-clock
+  DOP geometry and a pivoted linear solve, which can change the bounds.
+- RTCM MSM assembly emits separate rows for simultaneous observations from
+  different reference stations. The solver's seconds-of-day and day-of-year
+  fields stay within the receive day.
 - Ocean tide loading defaults to RTKLIB HARDISP. The IERS ARG2 model remains
   available through `Sidereon.ocean_tide_loading_arg2/7`.
 - Default pass searches use Skyfield sampling and refine peaks and crossings
@@ -42,7 +57,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   PROJ interpolation arithmetic.
 - GNSS positioning uses RTKLIB transmit geometry and SP3 variance weights.
   Static positioning uses the trust-region reflective solver for the receiver
-  state and SVD for the covariance.
+  state and SVD for the covariance. Velocity least squares uses the RTKLIB
+  normal equations and returns their full inverse in velocity and clock-drift units.
 - Standalone trust-region reflective least squares also solves underdetermined
   systems with fewer residuals than parameters.
 - Anomaly conversions use Vallado's Kepler solvers and normalization
@@ -59,7 +75,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   retains the stored epoch precision at distinct pre-leap grid nodes.
 - SP3 civil coverage checks retain the precision of the query through the
   product boundaries. UTC queries validate leap labels against the civil day.
-- SP3 ephemeris sampling reports gaps outside the retained product span.
+- SP3 ephemeris sampling and default batch interpolation report gaps outside
+  the retained product span.
+- Checked RTKLIB DOP rejects coplanar sight lines, and PPP updates reject
+  singular innovations. ARG2 retains finite displacements at large station radii.
 - Undefined receiver geometry and ocean loading return errors to the caller.
   Numeric fields outside their representable ranges return tagged errors in
   checked date, geodesic, geometry and positioning calls. Two-part time

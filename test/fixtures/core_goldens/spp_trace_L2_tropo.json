@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core acf40d9bde05cb7f02484c0178839f543071ef49 positioning::solve_with_policy on the unmodified spp_trace_L2_tropo.json inputs",
+  "source": "sidereon-core cb192e33bae1625df8818aca83bce5dac69d7dfb positioning::solve_with_policy on the unmodified spp_trace_L2_tropo.json inputs",
   "epoch": "2020-06-24T12:00:00",
   "t_rx_j2000_s": "0x41c342aa00000000",
   "solves": {

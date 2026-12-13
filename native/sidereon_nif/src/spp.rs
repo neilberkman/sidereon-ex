@@ -16,7 +16,7 @@
 //! ITRF/IGS ECEF meters and the geodetic latitude/longitude are radians, exactly
 //! as the crate produces them.
 
-use sidereon_core::astro::time::DegradeReason;
+use sidereon_core::astro::time::{DegradeReason, TimeScales};
 use sidereon_core::positioning::{QzssClock, TroposphereModel};
 use sidereon_core::Error as CoreError;
 use sidereon_core::{
@@ -2659,6 +2659,20 @@ fn spp_inputs_from_rtcm_msm<'a>(
     }
     let mut epochs = BTreeMap::new();
     for (system, time, seconds, ((year, month, day), (hour, minute, second))) in times {
+        if second >= 60.0
+            && TimeScales::from_utc(
+                year,
+                month.into(),
+                day.into(),
+                hour.into(),
+                minute.into(),
+                second,
+            )
+            .is_err()
+        {
+            rustler::atoms! { invalid_msm_epoch }
+            return Ok((atom::error(), (invalid_msm_epoch(), system, time)).encode(env));
+        }
         let epoch = ObsEpochTime {
             year,
             month,

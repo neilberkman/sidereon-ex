@@ -421,12 +421,17 @@ fn dense_output_eval(
     epoch: f64,
 ) -> Term<'_> {
     use crate::errors::{detail_map, encode_result, Refusal};
-    rustler::atoms! { empty, output_out_of_range, segment_out_of_range, t, t_min, t_max, t_start, t_end, theta, unknown }
+    rustler::atoms! { empty, output_out_of_range, segment_out_of_range, non_finite_epoch, non_finite_state, t, t_min, t_max, t_start, t_end, theta, unknown }
     encode_result(
         env,
         dense.0.eval(epoch).map(encode_state).map_err(|error| {
             let (kind, detail) = match error {
                 DenseOutputError::Empty => (empty(), Term::map_new(env)),
+                DenseOutputError::NonFiniteEpoch { .. } => (non_finite_epoch(), Term::map_new(env)),
+                DenseOutputError::NonFiniteState { t: epoch } => (
+                    non_finite_state(),
+                    detail_map(env, &[(t(), epoch.encode(env))]),
+                ),
                 DenseOutputError::OutputOutOfRange {
                     t: epoch,
                     t_min: low,

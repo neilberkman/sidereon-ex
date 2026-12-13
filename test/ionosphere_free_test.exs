@@ -17,11 +17,13 @@ defmodule Sidereon.GNSS.IonosphereFreeTest do
   """
   use ExUnit.Case, async: true
 
+  alias Sidereon.GNSS.CarrierPhase
   alias Sidereon.GNSS.IonosphereFree
   alias Sidereon.GNSS.Observables
   alias Sidereon.GNSS.Positioning
   alias Sidereon.GNSS.RINEX.Observations
   alias Sidereon.GNSS.SP3
+  alias Sidereon.Test.CoreGolden
   alias Sidereon.Test.ModelClock
 
   @c 299_792_458.0
@@ -129,15 +131,18 @@ defmodule Sidereon.GNSS.IonosphereFreeTest do
       assert_in_delta l_if, expected, 1.0e-9
     end
 
-    test "phase in cycles is converted to metres before combining" do
-      phi1 = 123_456_789.25
-      phi2 = 98_765_432.5
-      l1 = @c / @f_l1 * phi1
-      l2 = @c / @f_l2 * phi2
+    test "metre and cycle phase combinations match the reference arithmetic" do
+      expected = CoreGolden.load("positioning_models.json")["ionosphere_free_phase"]
+      [f1, f2] = CoreGolden.f(expected["frequencies_hz"])
+      [phi1, phi2] = CoreGolden.f(expected["cycles"])
+      [l1, l2] = CoreGolden.f(expected["metres"])
 
-      assert {:ok, direct} = IonosphereFree.iono_free_phase(l1, l2, @f_l1, @f_l2)
-      assert {:ok, from_cycles} = IonosphereFree.iono_free_phase_cycles(phi1, phi2, @f_l1, @f_l2)
-      assert from_cycles == direct
+      assert CarrierPhase.phase_meters(phi1, f1) === {:ok, l1}
+      assert CarrierPhase.phase_meters(phi2, f2) === {:ok, l2}
+      assert IonosphereFree.iono_free_phase(l1, l2, f1, f2) === {:ok, CoreGolden.f(expected["combined_from_metres"])}
+
+      assert IonosphereFree.iono_free_phase_cycles(phi1, phi2, f1, f2) ===
+               {:ok, CoreGolden.f(expected["combined_from_cycles"])}
     end
 
     test "bad carrier frequencies are tagged errors" do

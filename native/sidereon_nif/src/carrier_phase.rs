@@ -241,7 +241,7 @@ fn encode_float_result<'a>(env: Env<'a>, result: Result<f64, CarrierPhaseError>)
     }
 }
 
-fn error_atom(error: CarrierPhaseError) -> rustler::Atom {
+pub(crate) fn error_atom(error: CarrierPhaseError) -> rustler::Atom {
     match error {
         CarrierPhaseError::EqualFrequencies => atoms::equal_frequencies(),
         CarrierPhaseError::InvalidFrequency => atoms::invalid_frequency(),

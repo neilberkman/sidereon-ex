@@ -104,6 +104,11 @@ defmodule Sidereon.PositioningModelsTest do
     end
   end
 
+  test "PPP rejects an exactly singular innovation despite rounded pivots" do
+    assert {:error, :singular_innovation} =
+             PrecisePositioning.ppp_filter_update([1], [1], [3, 41], [1, 0], [0, 0, 0, 0])
+  end
+
   test "PPP updates the active block and retains the inactive state's correlations", %{golden: g} do
     assert {:ok, state, covariance} =
              PrecisePositioning.ppp_filter_update(

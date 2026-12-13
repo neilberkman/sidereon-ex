@@ -78,8 +78,13 @@ defmodule Sidereon.PropagatorTest do
       assert state === dp54.final_state
 
       assert {:ok, default} = Propagator.propagate_to_with_context(initial, 300.0, integration: integration)
-      assert default.dense == nil
-      refute default.final_state === dp54.final_state
+      assert %DenseOutput{} = default.dense
+      assert default.final_state === dp54.final_state
+      assert default.stats === dp54.stats
+      assert DenseOutput.eval(default.dense, 150.0) === {:ok, midpoint}
+
+      assert {:error, %Propagator.DenseOutputError{kind: :non_finite_epoch}} =
+               DenseOutput.eval(default.dense, Integer.pow(2, 1024))
 
       assert {:ok, override} =
                Propagator.propagate_to_with_context(initial, 300.0,
@@ -87,8 +92,11 @@ defmodule Sidereon.PropagatorTest do
                  integration: %{integration | method: :dormand_prince_853}
                )
 
-      assert override.final_state === default.final_state
-      assert override.stats === default.stats
+      assert {:ok, automatic} = Propagator.propagate_to_with_context(initial, 300.0)
+      assert override.dense == nil
+      assert override.final_state === automatic.final_state
+      assert override.stats === automatic.stats
+      refute automatic.final_state === dp54.final_state
     end
 
     test "covariance propagation honors an explicit DP54 integrator" do

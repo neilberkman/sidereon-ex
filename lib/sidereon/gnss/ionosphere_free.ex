@@ -42,7 +42,7 @@ defmodule Sidereon.GNSS.IonosphereFree do
   carrier ionosphere term has the opposite sign and the combined ambiguity
   remains. If `L_i = lambda_i * phi_i` is carrier phase in metres,
 
-      L_IF = gamma * L1 - (gamma - 1) * L2
+      L_IF = (f1² / (f1² - f2²)) * L1 - (f2² / (f1² - f2²)) * L2
 
   cancels the first-order ionosphere while preserving a combined float
   ambiguity. This is a PPP/RTK input primitive, not ambiguity resolution.
@@ -176,8 +176,9 @@ defmodule Sidereon.GNSS.IonosphereFree do
   @doc """
   The ionosphere-free carrier-phase combination from phase measurements in cycles.
 
-  The two phase inputs are converted to metres with `L_i = c / f_i * phi_i`, then
-  combined with `iono_free_phase/4`. Returns:
+  For two nonzero phases, RTKLIB PPP converts each phase to metres as
+  `(phi_i * c) / f_i` before applying the two squared-frequency coefficients.
+  If either phase is zero, the conversion uses `(c / f_i) * phi_i`. Returns:
 
     * `{:ok, l_if_m}` for a valid frequency pair;
     * `{:error, :equal_frequencies}` when `f1 == f2`;

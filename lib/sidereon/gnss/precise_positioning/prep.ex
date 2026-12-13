@@ -58,7 +58,19 @@ defmodule Sidereon.GNSS.PrecisePositioning.Prep do
   @doc "Rewrite float ambiguity ids at detected dual-frequency cycle slips."
   def split_float_cycle_slip_epochs(epochs, slip \\ cycle_slip_options()) do
     NIF.pp_split_float_slips(Enum.map(epochs, &float_epoch_term/1), slip_term(slip))
-    |> Enum.map(fn rows ->
+    |> decode_float_slips()
+  end
+
+  @doc "Rewrite float ambiguity ids or return the first carrier-phase detector error."
+  def try_split_float_cycle_slip_epochs(epochs, slip \\ cycle_slip_options()) do
+    case NIF.pp_try_split_float_slips(Enum.map(epochs, &float_epoch_term/1), slip_term(slip)) do
+      {:ok, rows} -> {:ok, decode_float_slips(rows)}
+      {:error, _} = error -> error
+    end
+  end
+
+  defp decode_float_slips(epochs) do
+    Enum.map(epochs, fn rows ->
       %{observations: Enum.map(rows, fn {sat, id} -> %{satellite_id: sat, ambiguity_id: id} end)}
     end)
   end

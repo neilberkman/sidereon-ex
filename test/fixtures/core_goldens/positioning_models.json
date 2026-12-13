@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core acf40d9bde05cb7f02484c0178839f543071ef49 geodesics, time scales and positioning",
+  "source": "sidereon-core cb192e33bae1625df8818aca83bce5dac69d7dfb geodesics, time scales and positioning",
   "direct": [
     "0x4048220b4f4e56e1",
     "0xc0649224793780dd",
@@ -48,6 +48,22 @@
     "0x3fd3333333333333",
     "0x3fd13cb565d4e4fa"
   ],
+  "ionosphere_free_phase": {
+    "frequencies_hz": [
+      "0x41d779c018000000",
+      "0x41d24aec20000000"
+    ],
+    "cycles": [
+      "0x419d6f3455000000",
+      "0x41978c29e2000000"
+    ],
+    "metres": [
+      "0x4176679b5dbb7fd0",
+      "0x4177008e7598c26c"
+    ],
+    "combined_from_metres": "0x41757b304035911c",
+    "combined_from_cycles": "0x41757b304035911e"
+  },
   "galileo": {
     "coefficients": [
       "0x403c400000000000",

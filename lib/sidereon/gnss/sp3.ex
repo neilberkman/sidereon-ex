@@ -342,9 +342,9 @@ defmodule Sidereon.GNSS.SP3 do
   Return the product coverage interval.
 
   The start and end are the first and last SP3 node epochs, expressed as
-  seconds since J2000 as in `epochs_j2000_seconds/1`. Public evaluators reject
-  epochs outside this interval by default; pass `extrapolate: true` to the
-  evaluator to opt into the lower-level interpolation behavior.
+  seconds since J2000 as in `epochs_j2000_seconds/1`. `position/4` and
+  `interpolate/4` restrict evaluation to the retained span by default.
+  Pass `extrapolate: true` to allow extrapolation.
   """
   @spec coverage(t()) :: %{start_j2000_s: float(), end_j2000_s: float(), time_scale: String.t()}
   def coverage(%__MODULE__{coverage_start: coverage_start, coverage_end: coverage_end, time_scale: time_scale}) do
@@ -429,8 +429,7 @@ defmodule Sidereon.GNSS.SP3 do
 
   The value is seconds since J2000 in the product's own time scale, or `nil`
   when the permissive parser could not interpret the declaration. This
-  header value counts the written clock fields directly. For UTC days
-  with a time step, use `epochs_j2000_seconds/1` for interpolation.
+  header value counts the written clock fields directly.
   """
   @spec declared_start_j2000_seconds(t()) :: float() | nil
   def declared_start_j2000_seconds(%__MODULE__{handle: handle}) do
@@ -447,10 +446,10 @@ defmodule Sidereon.GNSS.SP3 do
   @doc """
   Return the parsed SP3 epoch grid as seconds since J2000.
 
-  Values count from noon on 2000-01-01 in the product's time scale. UTC and GLO
-  use quasi-Julian days of 86,400 grid seconds, with each day's fraction
-  measured against its actual length. Nearby records can share a floating-point
-  value. Use `position/4` with a civil label to distinguish them.
+  Values count from noon on 2000-01-01 in the product's time scale. UTC and
+  GLO leap records share the scalar timestamp of the following civil boundary.
+  Use `position/4` with a civil label to distinguish those records or
+  `civil_epochs_j2000_seconds/1` for a grid that accounts for stepped days.
   """
   @spec epochs_j2000_seconds(t()) :: [float()]
   def epochs_j2000_seconds(%__MODULE__{handle: handle}) do
@@ -458,6 +457,24 @@ defmodule Sidereon.GNSS.SP3 do
   rescue
     e in ErlangError ->
       reraise ArgumentError, [message: "could not read SP3 epochs: #{NifCall.describe(e)}"], __STACKTRACE__
+  end
+
+  @doc """
+  Return the SP3 epoch grid with UTC days measured as fractions of their
+  actual length and scaled to 86,400 grid seconds. The GLO grid uses the same
+  UTC day boundaries at 03:00 GLO time. Other time scales use
+  `epochs_j2000_seconds/1`.
+
+  Pass `epoch_grid: :sp3_civil` to `interpolate/4` when using this grid.
+  Nearby records can share a floating-point value. Use `position/4` with
+  a civil label to distinguish them.
+  """
+  @spec civil_epochs_j2000_seconds(t()) :: [float()]
+  def civil_epochs_j2000_seconds(%__MODULE__{handle: handle}) do
+    NIF.sp3_civil_epochs_j2000_seconds(handle)
+  rescue
+    e in ErlangError ->
+      reraise ArgumentError, [message: "could not read SP3 civil epochs: #{NifCall.describe(e)}"], __STACKTRACE__
   end
 
   @doc """
@@ -1149,16 +1166,21 @@ defmodule Sidereon.GNSS.SP3 do
   @doc """
   Interpolate one satellite at J2000-second epochs in the product time scale.
 
-  For UTC and GLO, use the quasi-Julian grid described in `epochs_j2000_seconds/1`.
+  The batch marks out-of-coverage rows as gaps by default. Pass
+  `extrapolate: true` to allow extrapolation, or `epoch_grid: :sp3_civil`
+  to use the grid from `civil_epochs_j2000_seconds/1`.
 
   This returns the same `Sidereon.GNSS.PreciseEphemeris.StateBatch` used by the
   precise-interpolant accessors.
   """
   @spec interpolate(t(), String.t(), [number()]) ::
           {:ok, StateBatch.t()} | {:error, term()}
-  def interpolate(%__MODULE__{} = sp3, sat_id, epochs_j2000_s) when is_binary(sat_id) and is_list(epochs_j2000_s) do
+  @spec interpolate(t(), String.t(), [number()], keyword()) ::
+          {:ok, StateBatch.t()} | {:error, term()}
+  def interpolate(%__MODULE__{} = sp3, sat_id, epochs_j2000_s, opts \\ [])
+      when is_binary(sat_id) and is_list(epochs_j2000_s) do
     satellites = List.duplicate(sat_id, length(epochs_j2000_s))
-    Interpolant.states_at_j2000_s(sp3, satellites, epochs_j2000_s, epoch_grid: :sp3_civil)
+    Interpolant.states_at_j2000_s(sp3, satellites, epochs_j2000_s, Keyword.put_new(opts, :extrapolate, false))
   end
 
   @doc """

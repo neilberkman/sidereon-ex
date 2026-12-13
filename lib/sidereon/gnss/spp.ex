@@ -226,7 +226,8 @@ defmodule Sidereon.GNSS.SPP do
   For each distinct system letter and raw MSM epoch time, `map_epoch` returns
   `{seconds_since_j2000, {{year, month, day}, {hour, minute, second}}}` or
   `nil` to skip that epoch. The date must exist in the Gregorian calendar
-  and the clock must give a time within the day, with seconds in `[0, 60)`.
+  and the clock must give a time within the day. A UTC leap label is
+  accepted when it falls within the last minute's actual length.
   Invalid labels give `{:error, {:invalid_msm_epoch, system, time}}`.
   The result keeps stream order.
   """
@@ -261,7 +262,7 @@ defmodule Sidereon.GNSS.SPP do
   defp msm_time(nil), do: nil
 
   defp msm_time({seconds, {{year, month, day} = date, {h, m, s}}})
-       when is_integer(month) and is_integer(day) and h in 0..23 and m in 0..59 and is_number(s) and s >= 0 and s < 60 do
+       when is_integer(month) and is_integer(day) and h in 0..23 and m in 0..59 and is_number(s) and s >= 0 and s < 61 do
     with true <- Numeric.i32?(year) and Calendar.ISO.valid_date?(year, month, day),
          {:ok, seconds} <- Numeric.float(seconds) do
       {:ok, seconds, {date, {h, m, s / 1.0}}}

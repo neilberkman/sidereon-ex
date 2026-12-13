@@ -1041,6 +1041,39 @@ defmodule Sidereon.GNSS.RTCMTest do
 
     leap_day = fn _, _ -> {636_292_799.75, {{2020, 2, 29}, {23, 59, 59.75}}} end
     assert {:ok, [%{t_rx_second_of_day_s: 86_399.75}]} = SPP.spp_inputs_from_rtcm_msm(nav, [message], leap_day)
+
+    label = {{2016, 12, 31}, {23, 59, 60.25}}
+    leap_second = fn _, _ -> {536_500_800.25, label} end
+
+    assert {:ok, [%{epoch: ^label, t_rx_second_of_day_s: second}]} =
+             SPP.spp_inputs_from_rtcm_msm(nav, [message], leap_second)
+
+    assert second < 86_400.0
+  end
+
+  test "MSM assembly keeps simultaneous stations and bounds the solver receive clock" do
+    nav = Broadcast.load!(Path.join(__DIR__, "fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx"))
+    first = %{msm_fields("msm4", 1094) | system: "E"}
+
+    second =
+      first
+      |> update_in([:header, :reference_station_id], &(&1 + 1))
+      |> put_in([:satellites, Access.at(0), :rough_range_ms], 71)
+
+    epoch = fn "E", 100 -> {646_315_200.0, {{2020, 6, 24}, {23, 59, 59.99999999999999}}} end
+
+    assert {:ok, [a]} = SPP.spp_inputs_from_rtcm_msm(nav, [first], epoch)
+    assert {:ok, [b]} = SPP.spp_inputs_from_rtcm_msm(nav, [second], epoch)
+    assert a.observations != b.observations
+    <<midnight_bits::64>> = <<86_400.0::float-64>>
+    <<receive_seconds::float-64>> = <<midnight_bits - 1::64>>
+    assert a.t_rx_second_of_day_s === receive_seconds
+    assert {:ok, [a_first, b_second]} = SPP.spp_inputs_from_rtcm_msm(nav, [first, second], epoch)
+    assert {:ok, [b_first, a_second]} = SPP.spp_inputs_from_rtcm_msm(nav, [second, first], epoch)
+    assert a_first.observations === a_second.observations
+    assert b_first.observations === b_second.observations
+    assert a_first.observations === a.observations
+    assert b_first.observations === b.observations
   end
 
   defp msm_fields(kind, message_number) do

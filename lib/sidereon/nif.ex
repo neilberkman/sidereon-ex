@@ -850,6 +850,7 @@ defmodule Sidereon.NIF do
   def pp_prep_cycle_slip_options_default, do: :erlang.nif_error(:nif_not_loaded)
   def pp_prepare_widelane(_epochs, _wide_lane, _policy, _cycle_slip), do: :erlang.nif_error(:nif_not_loaded)
   def pp_split_float_slips(_epochs, _cycle_slip), do: :erlang.nif_error(:nif_not_loaded)
+  def pp_try_split_float_slips(_epochs, _cycle_slip), do: :erlang.nif_error(:nif_not_loaded)
   def pp_raim_config_default, do: :erlang.nif_error(:nif_not_loaded)
   def pp_raim_global(_residuals, _n_states, _config), do: :erlang.nif_error(:nif_not_loaded)
   def pp_raim_global_geometry(_residuals, _geometry, _config), do: :erlang.nif_error(:nif_not_loaded)
@@ -1063,6 +1064,7 @@ defmodule Sidereon.NIF do
   def sp3_declared_start_j2000_seconds(_handle), do: :erlang.nif_error(:nif_not_loaded)
 
   def sp3_epochs_j2000_seconds(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def sp3_civil_epochs_j2000_seconds(_handle), do: :erlang.nif_error(:nif_not_loaded)
 
   def sp3_covers_epoch(_handle, _civil), do: :erlang.nif_error(:nif_not_loaded)
 
@@ -1230,7 +1232,7 @@ defmodule Sidereon.NIF do
 
   def observable_state_missing_position_ecef_m, do: :erlang.nif_error(:nif_not_loaded)
 
-  def observable_states_at_j2000_s(_source, _satellites, _epochs_j2000_s, _sp3_civil_grid),
+  def observable_states_at_j2000_s(_source, _satellites, _epochs_j2000_s, _sp3_civil_grid, _extrapolate),
     do: :erlang.nif_error(:nif_not_loaded)
 
   def observable_states_at_j2000_s_detailed(_source, _satellites, _epochs_j2000_s),

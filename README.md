@@ -637,11 +637,10 @@ values (including `:earth_orientation`) with the refusal details.
   `Sidereon.utc_to_tai_jd/1` and `Sidereon.tai_to_utc_jd/1` preserve the
   order of two-part Julian dates across leap seconds. For UTC products,
   `Sidereon.GNSS.SP3.position/4` accepts leap labels such as
-  `{{2016, 12, 31}, {23, 59, 60.25}}`. The UTC and GLO quasi-Julian grid
-  returned by `SP3.epochs_j2000_seconds/1` is used by `SP3.interpolate/3` and
-  is available to `Interpolant.states_at_j2000_s/4` with
-  `epoch_grid: :sp3_civil`. Scalar state and range requests use seconds
-  since J2000 in the source time scale.
+  `{{2016, 12, 31}, {23, 59, 60.25}}`. Scalar state and range requests use
+  seconds since J2000 in the source time scale. Use
+  `SP3.civil_epochs_j2000_seconds/1` with `epoch_grid: :sp3_civil` to query
+  SP3 batches on a grid that accounts for UTC and GLO leap seconds.
 - **ARAIM and chi-square:** `Sidereon.GNSS.ARAIM.araim_with_algorithm/4` and
   `araim_detailed/4` select `:conservative` (the MAAST 0.4 baseline used by
   `araim/3`, with the caller's maximum fault order), `:maast_automatic`

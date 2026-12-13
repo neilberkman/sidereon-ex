@@ -198,6 +198,17 @@ defmodule Sidereon.ReferenceModelsTest do
                Sidereon.ocean_tide_loading({diagonal_m, diagonal_m, 0}, 2026, 5, 13, 0.0, [s2, s2, hd(zeros)], zeros)
     end
 
+    test "checked DOP rejects coplanar sight lines at a common elevation" do
+      azels = Enum.map([0.01, 0.31, 0.61, 1.11, 2.01], &{&1, 0.1})
+      assert {:error, :singular_geometry} = Geometry.try_dop_rtklib(azels, 0.0)
+    end
+
+    test "ARG2 returns zero loading for finite station geometry at large radius" do
+      zeros = List.duplicate(List.duplicate(0.0, 11), 3)
+      assert {:ok, displacement} = Sidereon.ocean_tide_loading_arg2({1.0e155, 0, 0}, 2024, 6, 15, 12.5, zeros, zeros)
+      assert displacement === {0.0, 0.0, 0.0}
+    end
+
     test "solve_rtklib nominal, fault exclusion, and all four RtklibSppError variants", %{golden: golden} do
       fx = golden["rtklib"]["spp"]
       nav = Broadcast.load!(@nav_2020)

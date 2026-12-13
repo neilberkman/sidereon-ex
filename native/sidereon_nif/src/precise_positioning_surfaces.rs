@@ -759,7 +759,33 @@ pub fn pp_split_float_slips(
     values: Vec<FloatSlipEpoch>,
     slip: SlipOptions,
 ) -> Vec<Vec<(String, String)>> {
-    let epochs = values
+    let epochs = float_slip_epochs(values);
+    float_slip_tags(core::split_float_cycle_slip_epochs(
+        &epochs,
+        slip_options(slip),
+    ))
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+pub fn pp_try_split_float_slips(
+    env: Env<'_>,
+    values: Vec<FloatSlipEpoch>,
+    slip: SlipOptions,
+) -> Term<'_> {
+    let epochs = float_slip_epochs(values);
+    result(
+        env,
+        sidereon::raw::precise_positioning::try_split_float_cycle_slip_epochs(
+            &epochs,
+            slip_options(slip),
+        )
+        .map(float_slip_tags)
+        .map_err(crate::carrier_phase::error_atom),
+    )
+}
+
+fn float_slip_epochs(values: Vec<FloatSlipEpoch>) -> Vec<core::FloatCycleSlipEpoch> {
+    values
         .into_iter()
         .map(
             |(gap_time_s, gap_epoch, observations)| core::FloatCycleSlipEpoch {
@@ -777,8 +803,11 @@ pub fn pp_split_float_slips(
                     .collect(),
             },
         )
-        .collect::<Vec<_>>();
-    core::split_float_cycle_slip_epochs(&epochs, slip_options(slip))
+        .collect()
+}
+
+fn float_slip_tags(epochs: Vec<core::FloatCycleSlipTaggedEpoch>) -> Vec<Vec<(String, String)>> {
+    epochs
         .into_iter()
         .map(|e| {
             e.observations

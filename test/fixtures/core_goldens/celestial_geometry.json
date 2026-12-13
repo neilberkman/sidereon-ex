@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core acf40d9bde05cb7f02484c0178839f543071ef49 celestial positions, frame rotations, eclipse geometry and GNSS yaw",
+  "source": "sidereon-core cb192e33bae1625df8818aca83bce5dac69d7dfb celestial positions, frame rotations, eclipse geometry and GNSS yaw",
   "sun_moon_gcrs": [
     [
       "0x42185d0e1fe1c067",

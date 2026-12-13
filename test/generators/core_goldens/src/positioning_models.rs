@@ -3,6 +3,8 @@ use serde_json::{json, Value};
 use sidereon_core::astro::time::{
     tai_to_utc_jd, try_find_leap_seconds, utc_to_tai_jd, RtklibEpoch,
 };
+use sidereon_core::carrier_phase::phase_meters;
+use sidereon_core::combinations::{ionosphere_free_phase_cycles, ionosphere_free_phase_m};
 use sidereon_core::ephemeris::BroadcastEphemeris;
 use sidereon_core::positioning::{
     solve_spp_from_rinex_obs, spp_inputs_from_rinex_obs, GalileoIonosphereModel, RinexSppOptions,
@@ -45,11 +47,26 @@ pub(super) fn write_goldens(ctx: &Context) {
         "recovered_utc": hv(&tai_to_utc_jd(tai).unwrap()),
         "ppp_state": hv(&state),
         "ppp_covariance": hv(&covariance),
+        "ionosphere_free_phase": ionosphere_free_phase(),
         "galileo": galileo(ctx),
         "glonass_1020": glonass_1020(),
         "relpos": relpos(),
     });
     write(&goldens_dir(ctx), "positioning_models.json", &models);
+}
+
+fn ionosphere_free_phase() -> Value {
+    let [f1, f2] = [1_575_420_000.0, 1_227_600_000.0];
+    let [phi1, phi2] = [123_456_789.25, 98_765_432.5];
+    let l1_m = phase_meters(phi1, f1).unwrap();
+    let l2_m = phase_meters(phi2, f2).unwrap();
+    json!({
+        "frequencies_hz": hv(&[f1, f2]),
+        "cycles": hv(&[phi1, phi2]),
+        "metres": hv(&[l1_m, l2_m]),
+        "combined_from_metres": h(ionosphere_free_phase_m(l1_m, l2_m, f1, f2).unwrap()),
+        "combined_from_cycles": h(ionosphere_free_phase_cycles(phi1, phi2, f1, f2).unwrap()),
+    })
 }
 
 fn glonass_1020() -> Value {

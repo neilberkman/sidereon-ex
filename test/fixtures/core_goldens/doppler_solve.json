@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core acf40d9bde05cb7f02484c0178839f543071ef49 positioning::solve_with_doppler_velocity",
+  "source": "sidereon-core cb192e33bae1625df8818aca83bce5dac69d7dfb positioning::solve_with_doppler_velocity",
   "epoch": "2020-06-24T12:00:00",
   "receiver_truth_m": [
     "0x41512a8800000000",
@@ -99,7 +99,7 @@
       "0x41512a880001142e"
     ],
     "rx_clock_s": "0x3d543521fbbbaa89",
-    "rx_clock_drift_s_s": "0x3e113280525fa381",
+    "rx_clock_drift_s_s": "0x3e113280525fa716",
     "geodetic": {
       "lat_rad": "0x3fe9244bae9ba528",
       "lon_rad": "0x3fbc54081a029600",
@@ -154,36 +154,36 @@
   },
   "velocity": {
     "velocity_m_s": [
-      "0x4028003cf09bc0a0",
-      "0xc01bffdbc954b660",
+      "0x4028003cf09bc040",
+      "0xc01bffdbc954b650",
       "0x4007ffd6364fd600"
     ],
-    "speed_m_s": "0x402c6d0b77202208",
-    "clock_drift_s_s": "0x3e113280525fa381",
+    "speed_m_s": "0x402c6d0b772021b3",
+    "clock_drift_s_s": "0x3e113280525fa716",
     "state_covariance": [
       [
-        "0x4017b72e5a1ca195",
-        "0x3ff71a13c5812d49",
-        "0x4011565d7133d581",
-        "0x3e5591c2cca00d6f"
+        "0x4017b72e5a1ca1b5",
+        "0x3ff71a13c5812d70",
+        "0x4011565d7133d598",
+        "0x3e5591c2cca00d91"
       ],
       [
-        "0x3ff71a13c5812d44",
-        "0x3ff58c4e2eef45b7",
-        "0x3ff87f9e955f5189",
-        "0x3e3b2f8fd893402f"
+        "0x3ff71a13c5812d74",
+        "0x3ff58c4e2eef45ba",
+        "0x3ff87f9e955f51b9",
+        "0x3e3b2f8fd8934061"
       ],
       [
-        "0x4011565d7133d57d",
-        "0x3ff87f9e955f5182",
-        "0x4012e33c1100042e",
-        "0x3e52d8a75e6beb49"
+        "0x4011565d7133d598",
+        "0x3ff87f9e955f51b5",
+        "0x4012e33c1100044e",
+        "0x3e52d8a75e6beb67"
       ],
       [
-        "0x3e5591c2cca00d71",
-        "0x3e3b2f8fd893402d",
-        "0x3e52d8a75e6beb49",
-        "0x3c95b4eaa47322be"
+        "0x3e5591c2cca00d92",
+        "0x3e3b2f8fd893405d",
+        "0x3e52d8a75e6beb67",
+        "0x3c95b4eaa47322e0"
       ]
     ],
     "used_sats": [

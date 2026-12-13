@@ -17,7 +17,9 @@
 
 use crate::time::{ExactEpochQueryResource, RtklibEpochResource};
 use rustler::{Encoder, Env, Error, NifResult, ResourceArc, Term};
+use sidereon_core::astro::time::civil::civil_from_julian_day_number;
 use sidereon_core::astro::time::model::{Instant, InstantRepr, JulianDateSplit, TimeScale};
+use sidereon_core::astro::time::scales::GLONASST_MINUS_UTC_S;
 use sidereon_core::astro::time::{
     find_leap_seconds, j2000_seconds_from_split, split_julian_date, ExactEpoch, ExactEpochQuery,
     RtklibEpoch, TimeScales,
@@ -1490,103 +1492,93 @@ fn utc_day_length(day: f64) -> f64 {
     SECONDS_PER_DAY + (find_leap_seconds(day + 1.0) - drift_end)
 }
 
-// SP3 holds 23:59:60.x at the next midnight with a negative fraction.
-fn civil_day_and_seconds((day, fraction): (f64, f64)) -> (f64, f64) {
-    if fraction < 0.0 {
+fn civil_shift_days(scale: TimeScale) -> f64 {
+    if scale == TimeScale::Glonasst {
+        GLONASST_MINUS_UTC_S / SECONDS_PER_DAY
+    } else {
+        0.0
+    }
+}
+
+// A leap label uses the following civil boundary and a negative fraction.
+fn civil_node_seconds(epoch: &Instant) -> f64 {
+    let (day, fraction) = instant_split(epoch);
+    let shift = civil_shift_days(epoch.scale);
+    let (origin, elapsed) = if fraction < 0.0 {
         (
             day - 1.0,
             SECONDS_PER_DAY + (1.0 + fraction * SECONDS_PER_DAY),
         )
+    } else if fraction < shift {
+        (
+            day - 1.0 + shift,
+            SECONDS_PER_DAY + (fraction - shift) * SECONDS_PER_DAY,
+        )
     } else {
-        (day, fraction * SECONDS_PER_DAY)
-    }
-}
-
-const GLO_CIVIL_LEAP_START: f64 = 2_437_300.5; // 1961-01-01
-
-fn glo_civil_leap(day: f64) -> bool {
-    day >= GLO_CIVIL_LEAP_START && find_leap_seconds(day + 1.0) > find_leap_seconds(day)
-}
-
-fn civil_day_length(scale: TimeScale, day: f64) -> f64 {
-    if scale == TimeScale::Glonasst {
-        SECONDS_PER_DAY + f64::from(u8::from(glo_civil_leap(day)))
+        (day + shift, (fraction - shift) * SECONDS_PER_DAY)
+    };
+    let length = utc_day_length(origin - shift);
+    if length == SECONDS_PER_DAY && fraction >= 0.0 {
+        j2000_seconds_from_split(day, fraction)
     } else {
-        utc_day_length(day)
+        j2000_seconds_from_split(origin, elapsed / length)
     }
-}
-
-// Quasi-Julian days preserve both midnight boundaries of a stepped day.
-fn civil_quasi_jd(scale: TimeScale, split: (f64, f64)) -> [f64; 2] {
-    let (day, seconds) = civil_day_and_seconds(split);
-    [day, seconds / civil_day_length(scale, day)]
 }
 
 pub(crate) fn uses_civil_grid(scale: TimeScale) -> bool {
     matches!(scale, TimeScale::Utc | TimeScale::Glonasst)
 }
 
-fn civil_node_seconds(epoch: &Instant) -> f64 {
-    let split = instant_split(epoch);
-    let [day, fraction] =
-        if split.1 < 0.0 || civil_day_length(epoch.scale, split.0) != SECONDS_PER_DAY {
-            civil_quasi_jd(epoch.scale, split)
-        } else {
-            [split.0, split.1]
-        };
-    j2000_seconds_from_split(day, fraction)
-}
-
 pub(crate) fn position_at_civil_grid(
     sp3: &Sp3,
     sat: GnssSatelliteId,
     seconds: f64,
-    epoch: Instant,
+    epoch: Option<Instant>,
 ) -> Result<Sp3State, CoreError> {
+    let evaluate = || match epoch {
+        Some(epoch) => sp3.position(sat, epoch),
+        None => sp3.position_at_j2000_seconds(sat, seconds),
+    };
     let epochs = &sp3.epochs;
     let Ok(index) = epochs.binary_search_by(|node| civil_node_seconds(node).total_cmp(&seconds))
     else {
-        return sp3.position(sat, epoch);
+        return evaluate();
     };
     if (index > 0 && civil_node_seconds(&epochs[index - 1]) == seconds)
         || epochs
             .get(index + 1)
             .is_some_and(|node| civil_node_seconds(node) == seconds)
     {
-        return sp3.position(sat, epoch);
+        return evaluate();
     }
 
-    let node = epochs[index];
-    let (day, fraction) = instant_split(&node);
-    if fraction < 0.0 {
-        return sp3.position(sat, node);
-    }
-    // The SP3 seconds field has eight decimal places. Recover the stored
-    // second before forming an exact query so the grid's rounding cannot
-    // move a distinct node to the next second.
-    let ticks = (fraction * (SECONDS_PER_DAY * SP3_TICKS_PER_SECOND)).round();
-    let minute_ticks = 60.0 * SP3_TICKS_PER_SECOND;
-    let minute = (ticks / minute_ticks).floor();
-    let second = (ticks - minute * minute_ticks) / SP3_TICKS_PER_SECOND;
-    let whole = j2000_seconds_from_split(day, 0.0) + minute * 60.0 + second.trunc();
-    let query = ExactEpoch::from_j2000_seconds(whole)
-        .and_then(|epoch| epoch.query().checked_add_binary_seconds(second.fract()))
-        .ok_or(CoreError::EpochOutOfRange)?;
-    sp3.position_at_epoch_query(sat, &query)
+    sp3.position(sat, epochs[index])
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]
 fn sp3_epochs_j2000_seconds(handle: ResourceArc<Sp3Resource>) -> Vec<f64> {
-    let mut seconds = handle.sp3.epochs_j2000_seconds();
+    handle.sp3.epochs_j2000_seconds()
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn sp3_civil_epochs_j2000_seconds(handle: ResourceArc<Sp3Resource>) -> Vec<f64> {
     if uses_civil_grid(handle.sp3.header.time_scale) {
-        for (value, epoch) in seconds.iter_mut().zip(&handle.sp3.epochs) {
-            let (day, fraction) = instant_split(epoch);
-            if fraction < 0.0 || civil_day_length(epoch.scale, day) != SECONDS_PER_DAY {
-                *value = civil_node_seconds(epoch);
-            }
-        }
+        handle.sp3.epochs.iter().map(civil_node_seconds).collect()
+    } else {
+        handle.sp3.epochs_j2000_seconds()
     }
-    seconds
+}
+
+pub(crate) fn scalar_coverage(sp3: &Sp3, civil_grid: bool) -> Option<(f64, f64)> {
+    if civil_grid && uses_civil_grid(sp3.header.time_scale) {
+        Some((
+            civil_node_seconds(sp3.epochs.first()?),
+            civil_node_seconds(sp3.epochs.last()?),
+        ))
+    } else {
+        let epochs = sp3.epochs_j2000_seconds();
+        Some((*epochs.first()?, *epochs.last()?))
+    }
 }
 
 impl Sp3Resource {
@@ -1615,26 +1607,44 @@ pub(crate) fn instant_from_civil_grid(
     if !seconds.is_finite() {
         return Ok(None);
     }
-    let day = J2000_JD - 0.5 + ((seconds / SECONDS_PER_DAY) + 0.5).floor();
-    let day = if seconds < j2000_seconds_from_split(day, 0.0) {
-        day - 1.0
+    let shift = civil_shift_days(scale);
+    let utc_day = J2000_JD - 0.5 + ((seconds / SECONDS_PER_DAY) + 0.5 - shift).floor();
+    let origin = utc_day + shift;
+    let origin = if seconds < j2000_seconds_from_split(origin, 0.0) {
+        origin - 1.0
     } else {
-        day
+        origin
     };
-    let length = civil_day_length(scale, day);
+    let length = utc_day_length(origin - shift);
     if length == SECONDS_PER_DAY {
         return Ok(None);
     }
-    let elapsed = seconds - j2000_seconds_from_split(day, 0.0);
+    let elapsed = seconds - j2000_seconds_from_split(origin, 0.0);
     let day_fraction = elapsed / SECONDS_PER_DAY;
-    let leap_start = j2000_seconds_from_split(day, SECONDS_PER_DAY / length);
+    let leap_start = j2000_seconds_from_split(origin, SECONDS_PER_DAY / length);
     let (day, fraction) = if length > SECONDS_PER_DAY && seconds >= leap_start {
-        let midnight = j2000_seconds_from_split(day + 1.0, 0.0);
+        let boundary = j2000_seconds_from_split(origin + 1.0, 0.0);
         let uniform = seconds + day_fraction * (length - SECONDS_PER_DAY);
-        let leap_seconds = (uniform - midnight).max(0.0);
-        (day + 1.0, (leap_seconds - 1.0) / SECONDS_PER_DAY)
+        let leap_seconds = (uniform - boundary).max(0.0);
+        (origin + 1.0, (leap_seconds - 1.0) / SECONDS_PER_DAY)
     } else {
-        (day, day_fraction * length / SECONDS_PER_DAY)
+        let day = (origin + 0.5).floor() - 0.5;
+        let elapsed_s = day_fraction * length;
+        let whole_s = elapsed_s.round();
+        // Keep an ordinary whole second when the forward grid maps it to
+        // this exact scalar. The inverse alone can add a fractional offset
+        // when subtracting two absolute epochs.
+        let fraction =
+            if whole_s < length && j2000_seconds_from_split(origin, whole_s / length) == seconds {
+                (shift * SECONDS_PER_DAY + whole_s) / SECONDS_PER_DAY
+            } else {
+                shift + elapsed_s / SECONDS_PER_DAY
+            };
+        if fraction >= 1.0 {
+            (day + 1.0, fraction - 1.0)
+        } else {
+            (day, fraction)
+        }
     };
     let jd = JulianDateSplit::new(day, fraction).map_err(|_| CoreError::EpochOutOfRange)?;
     Ok(Some(Instant::from_julian_date(scale, jd)))
@@ -1648,54 +1658,78 @@ const SP3_TICKS_PER_SECOND: f64 = 100_000_000.0;
 fn civil_split(scale: TimeScale, civil: CivilEpoch) -> Option<(f64, f64)> {
     let (y, m, d, h, min, sec) = civil;
     let (day, fraction) = split_julian_date(y, m, d, h, min, sec);
+    RtklibEpoch::from_civil(y, m, d, h, min, if sec >= 60.0 { sec - 1.0 } else { sec })?;
     if scale == TimeScale::Utc && y >= 1960 {
         TimeScales::from_utc(y, m, d, h, min, sec).ok()?;
-    } else if scale == TimeScale::Glonasst && sec >= 60.0 {
-        // The GLO reader uses the UTC-like civil policy.
-        RtklibEpoch::from_civil(y, m, d, h, min, sec - 1.0)?;
-        if (h, min) != (23, 59) || !glo_civil_leap(day) {
+    } else if scale == TimeScale::Glonasst {
+        let (utc_y, utc_m, utc_d, utc_h) = if h < 3 {
+            let (year, month, date) = civil_from_julian_day_number((day - 0.5) as i64);
+            (i32::try_from(year).ok()?, month as i32, date as i32, h + 21)
+        } else {
+            (y, m, d, h - 3)
+        };
+        if utc_y >= 1960 {
+            TimeScales::from_utc(utc_y, utc_m, utc_d, utc_h, min, sec).ok()?;
+        } else if sec >= 60.0 {
             return None;
         }
-    } else {
-        RtklibEpoch::from_civil(y, m, d, h, min, sec)?;
+    } else if sec >= 60.0 {
+        return None;
     }
     if sec >= 60.0 {
         // Form (sec - 61) / 86400 with the same decimal precision as the record.
         let (_, residual) = split_julian_date(y, m, d, 0, -1, sec - 1.0);
-        Some((day + 1.0, residual))
+        let boundary = if scale == TimeScale::Glonasst {
+            day + civil_shift_days(scale)
+        } else {
+            day + 1.0
+        };
+        Some((boundary, residual))
     } else {
         Some((day, fraction))
     }
 }
 
-fn compare_civil_to_epoch(civil: CivilEpoch, split: (f64, f64), epoch: &Instant) -> Ordering {
-    let record = instant_split(epoch);
-    let order = split.0.partial_cmp(&record.0).unwrap_or(Ordering::Equal);
-    if order != Ordering::Equal {
-        return order;
-    }
+fn compare_civil_to_epoch(civil: CivilEpoch, day: f64, epoch: &Instant) -> Ordering {
+    let (record_day, fraction) = instant_split(epoch);
     // Recover the SP3 F11.8 tick before comparing against a civil query.
     // Rounding to a binary64 day fraction can hide several picoseconds.
     let (_, _, _, hour, minute, second) = civil;
-    let minute_origin = if second >= 60.0 {
-        -61
+    let civil_minute = hour * 60 + minute;
+    let ticks = (fraction * (SECONDS_PER_DAY * SP3_TICKS_PER_SECOND)).round();
+    let (record_day, record_ticks) = if fraction >= 0.0 {
+        (record_day, ticks)
     } else {
-        hour * 3600 + minute * 60
+        let midnight = if epoch.scale == TimeScale::Glonasst {
+            record_day - civil_shift_days(epoch.scale)
+        } else {
+            record_day - 1.0
+        };
+        let boundary_s = (record_day - midnight) * SECONDS_PER_DAY;
+        let minute = (boundary_s - 60.0) as i32 / 60;
+        let order = day.total_cmp(&midnight).then(civil_minute.cmp(&minute));
+        return order.then_with(|| second.total_cmp(&(61.0 + ticks / SP3_TICKS_PER_SECOND)));
     };
-    let ticks = (record.1 * (SECONDS_PER_DAY * SP3_TICKS_PER_SECOND)).round();
+    let minute_ticks = 60.0 * SP3_TICKS_PER_SECOND;
+    let record_minute = (record_ticks / minute_ticks).floor() as i32;
     let second_at_node =
-        (ticks - f64::from(minute_origin) * SP3_TICKS_PER_SECOND) / SP3_TICKS_PER_SECOND;
-    second
-        .partial_cmp(&second_at_node)
-        .unwrap_or(Ordering::Equal)
+        (record_ticks - f64::from(record_minute) * minute_ticks) / SP3_TICKS_PER_SECOND;
+    day.total_cmp(&record_day)
+        .then(civil_minute.cmp(&record_minute))
+        .then_with(|| {
+            second
+                .partial_cmp(&second_at_node)
+                .unwrap_or(Ordering::Equal)
+        })
 }
 
-fn covers_civil(sp3: &Sp3, civil: CivilEpoch, split: (f64, f64)) -> bool {
+fn covers_civil(sp3: &Sp3, civil: CivilEpoch) -> bool {
     let epochs = &sp3.epochs;
+    let day = split_julian_date(civil.0, civil.1, civil.2, 0, 0, 0.0).0;
     match (epochs.first(), epochs.last()) {
         (Some(first), Some(last)) => {
-            compare_civil_to_epoch(civil, split, first) != Ordering::Less
-                && compare_civil_to_epoch(civil, split, last) != Ordering::Greater
+            compare_civil_to_epoch(civil, day, first) != Ordering::Less
+                && compare_civil_to_epoch(civil, day, last) != Ordering::Greater
         }
         _ => false,
     }
@@ -1703,8 +1737,7 @@ fn covers_civil(sp3: &Sp3, civil: CivilEpoch, split: (f64, f64)) -> bool {
 
 #[rustler::nif]
 fn sp3_covers_epoch(handle: ResourceArc<Sp3Resource>, civil: CivilEpoch) -> bool {
-    civil_split(handle.sp3.header.time_scale, civil)
-        .is_some_and(|split| covers_civil(&handle.sp3, civil, split))
+    civil_split(handle.sp3.header.time_scale, civil).is_some() && covers_civil(&handle.sp3, civil)
 }
 
 /// Construct and validate a source-independent exact-SP3 request.
@@ -2091,7 +2124,7 @@ fn sp3_position<'a>(
     let Some(split) = civil_split(handle.sp3.header.time_scale, civil) else {
         return Ok((atoms::error(), atoms::invalid_epoch()).encode(env));
     };
-    if !extrapolate && !covers_civil(&handle.sp3, civil, split) {
+    if !extrapolate && !covers_civil(&handle.sp3, civil) {
         return Ok((atoms::error(), atoms::outside_coverage()).encode(env));
     }
     let (y, m, d, h, min, sec) = civil;
