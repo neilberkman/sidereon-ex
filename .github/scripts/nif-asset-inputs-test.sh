@@ -13,7 +13,7 @@ printf 'previous checksum\n' > "$checksum"
 git add native.rs "$checksum"
 build_inputs="$(nif_build_inputs)"
 
-assets="$(jq -cn --arg label "build-inputs:$build_inputs" '[range(9) | {state: "uploaded", $label}]')"
+assets="$(jq -cn --arg expected "build-inputs:$build_inputs" '[range(9) | {state: "uploaded", label: $expected}]')"
 reusable_nif_archives "$build_inputs" <<< "$assets"
 
 printf 'current checksum\n' > "$checksum"
