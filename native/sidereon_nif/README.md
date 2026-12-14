@@ -33,12 +33,16 @@ The release order is strict:
    runs CI and the packaged source build, builds nine draft NIF archives,
    smoke-tests them and uploads the `<tag>-checksum` workflow artifact.
 2. Download that checksum artifact using an authenticated GitHub session and
-   compare all nine SHA-256 values with the draft release archives. Put the
-   verified checksum file at the repository root. Build and inspect the Hex
-   package, then commit the checksum file and land that commit on `main`.
-3. Move the version tag to the checksum commit and push it with a lease on the
-   original tag object. Wait for the workflow to validate the existing archives
-   and publish the GitHub release using its GitHub Actions token.
+   compare all nine SHA-256 values with the draft release archives. Record
+   the commit SHA from the run that built those archives. Put the verified
+   checksum file at the repository root. Build and inspect the Hex package,
+   then commit the checksum file and land that commit on `main`.
+3. Compare the checksum commit with the archive build commit. The checksum
+   file must be the only difference. If other files differ, rebuild the
+   draft archives from the intended release source and replace the checksum
+   file. Move the version tag to the checksum commit only after the source
+   comparison passes. Push with a lease on the original tag object and wait
+   for the workflow to publish the GitHub release.
 4. From the final tag, verify the package includes the checksum file and build
    the docs. A Hex maintainer publishes the package and docs using `mix hex.publish`
    and completes the Hex two-factor authentication prompt.
@@ -49,12 +53,14 @@ preparation_tag=$(git rev-parse refs/tags/vX.Y.Z)
 git push origin vX.Y.Z
 
 # Download the checksum artifact after the NIF workflow succeeds.
+archive_build_commit=$(gh run view RUN_ID --json headSha --jq .headSha)
 gh run download RUN_ID --name vX.Y.Z-checksum
 mix hex.build --unpack
 git add checksum-Elixir.Sidereon.NIF.exs
 git commit -m "build: record X.Y.Z NIF archive checksums"
 
 # Run from the checksum commit on main after CI succeeds.
+git diff --exit-code "$archive_build_commit" HEAD -- . ':(exclude)checksum-Elixir.Sidereon.NIF.exs'
 git tag -fa vX.Y.Z -m vX.Y.Z
 git push --force-with-lease="refs/tags/vX.Y.Z:${preparation_tag}" origin vX.Y.Z
 
@@ -66,6 +72,7 @@ mix hex.publish
 The unpack check should include `checksum-Elixir.Sidereon.NIF.exs` and should not
 include `native/sidereon_nif/target`.
 
-Pushing a tag that already has release archives skips the rebuild and runs the
-release checks against the existing archives. To rebuild and replace them,
-run the workflow with `rebuild_existing_assets` enabled.
+The workflow reuses archives only when all nine carry the fingerprint of the
+tagged source tree. The checksum file is excluded from that fingerprint. To
+replace the draft archives, run the workflow on the intended release source
+with `rebuild_existing_assets` enabled before recording the new checksums.

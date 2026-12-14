@@ -20,6 +20,9 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: precompiled-nifs-${{ inputs.release_tag || github.ref_name }}
+
 jobs:
   # The full CI bar (format, credo, the Elixir suite across the OTP matrix),
   # run against the tagged commit. The release path previously ran only the
@@ -45,10 +48,11 @@ jobs:
     outputs:
       should-build: ${{ steps.check.outputs.should-build }}
       release-tag: ${{ steps.check.outputs.release-tag }}
+      build-inputs: ${{ steps.check.outputs.build-inputs }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - name: Check whether this tag already has release archives
+      - name: Check whether the staged archives match the release sources
         id: check
         shell: bash
         env:
@@ -59,6 +63,7 @@ jobs:
           RELEASE_TAG_INPUT: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || '' }}
           REBUILD_EXISTING_ASSETS: ${{ github.event_name == 'workflow_dispatch' && inputs.rebuild_existing_assets || false }}
         run: |
+          source .github/scripts/nif-asset-inputs.sh
           release_tag="$RELEASE_TAG_INPUT"
           if [[ -z "$release_tag" && "$REF_TYPE" == "tag" ]]; then
             release_tag="$REF_NAME"
@@ -74,27 +79,26 @@ jobs:
             exit 1
           fi
           echo "release-tag=$release_tag" >> "$GITHUB_OUTPUT"
-
-          if [[ "$REBUILD_EXISTING_ASSETS" == "true" ]]; then
-            echo "should-build=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
+          build_inputs="$(nif_build_inputs)"
+          echo "build-inputs=$build_inputs" >> "$GITHUB_OUTPUT"
 
           # Draft releases are visible through the authenticated releases
           # collection, but the tag lookup used by `gh release view` returns
           # "release not found" until the draft is published.
-          archive_count="$(
+          archives="$(
             gh api "repos/$REPOSITORY/releases?per_page=100" |
-              jq -r --arg tag "$release_tag" \
-                '[.[] | select(.tag_name == $tag) | .assets[] | select(.name | endswith(".tar.gz"))] | length'
+              jq -c --arg tag "$release_tag" \
+                '[.[] | select(.tag_name == $tag) | .assets[] | select(.name | endswith(".tar.gz"))]'
           )"
-          if [[ "$archive_count" -eq 9 ]]; then
-            echo "Release $release_tag already has all 9 archives; skipping rebuild."
+          if [[ "$REBUILD_EXISTING_ASSETS" != "true" ]] && reusable_nif_archives "$build_inputs" <<< "$archives"; then
             echo "should-build=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "Release $release_tag has $archive_count of 9 archives; building the complete set."
-            echo "should-build=true" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+          if grep -q -- "-v${version}-" checksum-Elixir.Sidereon.NIF.exs; then
+            echo "::error::The checksum commit requires nine archives built from these exact sources. Prepare the archives before recording their checksums."
+            exit 1
+          fi
+          echo "should-build=true" >> "$GITHUB_OUTPUT"
 
   precompile:
     name: ${{ matrix.nif }} / ${{ matrix.job.target }}${{ matrix.job.variant && format(' ({0})', matrix.job.variant) || '' }}
@@ -320,6 +324,10 @@ jobs:
 
       - name: Record checksums from the uploaded archives
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_NAME: ${{ needs.asset-check.outputs.release-tag }}
+          BUILD_INPUTS: ${{ needs.asset-check.outputs.build-inputs }}
         run: |
           mapfile -d '' archives < <(find artifacts -type f -name '*.tar.gz' -print0 | sort -z)
           if [[ "${#archives[@]}" -ne 9 ]]; then
@@ -327,11 +335,19 @@ jobs:
             exit 1
           fi
 
+          assets="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            jq -c --arg tag "$REF_NAME" '[.[] | select(.tag_name == $tag) | .assets[]]')"
           checksum_file="checksum-Elixir.Sidereon.NIF.exs"
           printf '%%{\n' > "$checksum_file"
           for archive in "${archives[@]}"; do
             name="$(basename "$archive")"
             sha="$(sha256sum "$archive" | cut -d ' ' -f 1)"
+            id="$(jq -er --arg name "$name" --arg digest "sha256:$sha" '
+              [.[] | select(.name == $name and .state == "uploaded" and .digest == $digest)]
+              | if length == 1 then .[0].id else error("uploaded archive digest mismatch") end
+            ' <<< "$assets")"
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/assets/$id" \
+              -f "label=build-inputs:$BUILD_INPUTS" >/dev/null
             printf '  "%s" => "sha256:%s",\n' "$name" "$sha" >> "$checksum_file"
           done
           printf '}\n' >> "$checksum_file"
@@ -479,7 +495,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - name: Every checksum triple has a published asset, and vice versa
+      - name: Verify the committed checksums against the staged archives
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -499,16 +515,16 @@ jobs:
 
           gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
             jq -r --arg tag "$REF_NAME" \
-              '.[] | select(.tag_name == $tag) | .assets[].name' |
+              '.[] | select(.tag_name == $tag) | .assets[] | "\(.name) \(.digest)"' |
             sort > /tmp/assets.txt
-          grep -oE '"[^"]+\.tar\.gz"' checksum-Elixir.Sidereon.NIF.exs \
-            | tr -d '"' | sort > /tmp/checksums.txt
+          sed -En 's/^[[:space:]]*"([^"]+\.tar\.gz)"[[:space:]]*=>[[:space:]]*"(sha256:[[:xdigit:]]{64})",?[[:space:]]*$/\1 \2/p' \
+            checksum-Elixir.Sidereon.NIF.exs | sort > /tmp/checksums.txt
 
           echo "assets:    $(wc -l < /tmp/assets.txt)"
           echo "checksums: $(wc -l < /tmp/checksums.txt)"
 
           if ! diff -u /tmp/checksums.txt /tmp/assets.txt; then
-            echo "::error::checksum file and published assets disagree" >&2
+            echo "::error::checksum file and staged archives disagree" >&2
             exit 1
           fi
 
