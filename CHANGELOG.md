@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.4.0] - 2026-12-14
+
 ### Added
 
 - RTKLIB demo5 relative positioning for static and kinematic baselines:
@@ -62,11 +64,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `:extrapolate` options of `Sidereon.GNSS.SP3.interpolate/4` and
   `Sidereon.GNSS.PreciseEphemeris.Interpolant.states_at_j2000_s/4`. For UTC
   products, `Sidereon.GNSS.SP3.position/4` accepts leap labels such as
-  `{{2016, 12, 31}, {23, 59, 60.25}}`.
+  `{{2016, 12, 31}, {23, 59, 60.25}}` and supports `:extrapolate`.
 
 ### Changed
 
-Each entry names the `sidereon-core` 4.4.0 changelog entry it follows.
+- The engine dependencies are `sidereon` 4.4.0, `sidereon-core` 4.4.0
+  and `trust-region-least-squares` 0.12.0.
 
 - `Sidereon.Propagator.IntegratorOptions` defaults to `method: :automatic`,
   and the `:integrator` option defaults to `:automatic`. Adaptive state and
@@ -79,8 +82,11 @@ Each entry names the `sidereon-core` 4.4.0 changelog entry it follows.
   state-only orbit fits change. Core: `IntegratorOptions::default().method`
   and `IntegrationMethod::Automatic`.
 - An explicit `:dormand_prince_853` integrates in SI with the same
-  configuration, in propagation and in column-scaled fits. Core: explicit
-  `IntegrationMethod::DormandPrince853`.
+  configuration, in propagation and in column-scaled fits.
+  `propagate_to_with_context/3` returns an `:invalid_input` propagation error
+  for an explicit DP853 dense interpolant request. State-only propagation
+  still supports explicit DP853. Core `IntegrationMethod::DormandPrince853`
+  and `propagate_to_with_additional_forces`.
 - Covariance transport forms `Φ (P Φᵀ)` without averaging mirrored entries
   and samples transition matrices from the same arc as the node states. RTN
   rotations, RTN covariance transforms, relative states, and the radial,
@@ -94,6 +100,7 @@ Each entry names the `sidereon-core` 4.4.0 changelog entry it follows.
 - IAU 2000A nutation, Greenwich sidereal time, and the default TEME/GCRS and
   GCRS/ITRS transforms follow Skyfield 1.54's summation order and units. Look
   angles, ground tracks, visibility, and TCA states change in their last bits.
+  Constellation visibility can return different azimuths, elevations and ranges.
   Core: the IAU 2000A nutation, default TEME/GCRS transform, and IAU 1982
   Greenwich sidereal angle entries.
 - SPK observations use split TDB, Skyfield 1.54's deflection, aberration and
@@ -119,13 +126,17 @@ Each entry names the `sidereon-core` 4.4.0 changelog entry it follows.
   entry and `TimeScales::from_utc`.
 - Orbital element and anomaly conversions, Kepler propagation, equinoctial
   sets, and the `fit_tle` seed follow Vallado's reference code, with `1e-10`
-  circular, equatorial and parabolic limits where they were `1e-8`. Core:
+  circular, equatorial and parabolic limits where they were `1e-8`. The
+  arithmetic can also change Cartesian states and individual classical elements
+  away from those limits. Core:
   `rv2coe` and `coe2rv`, `solve_kepler`, `eccentric_to_mean`,
   `propagate_kepler`, `coe2eq`, and the `fit_tle` seed entry.
 - `Sidereon.Lambert` Battin transfers use Vallado's arithmetic and degeneracy
   checks, which can change both endpoint velocities. `Sidereon.IOD` Gibbs,
-  Herrick–Gibbs and Gauss angles-only use Netlib products and pivoted LU.
-  Core: `lambert::battin` and `iod::gibbs`.
+  Herrick–Gibbs and Gauss angles-only use Netlib products. Gauss uses pivoted
+  LU, refines the largest positive real root and uses Vallado's range
+  reconstruction order, which can change the middle position and velocity.
+  Core `lambert::battin`, `iod::gibbs` and `iod::gauss_angles`.
 - Clohessy–Wiltshire propagation, Doppler shift and range rate, angular
   separation, position angle, and parallactic angle follow their Vallado,
   Skyfield 1.54 and ERFA 2.0.1 references. Core: `cw_propagate`,
@@ -158,10 +169,15 @@ Each entry names the `sidereon-core` 4.4.0 changelog entry it follows.
 - SP3 and precise-interpolant measurement variances are RTKLIB `pephpos`'s.
   A product without accuracy codes can have nonzero variance, which changes
   SPP and static weights. Core: `EphemerisSource::ephemeris_variance_m2`.
-- Sources from `Sidereon.GNSS.PreciseEphemeris.from_samples/1` use the
-  eleven-node Neville orbit and keep per-arc cubic clock splines, with
-  `scipy.interpolate.CubicSpline` values. Core: the `PreciseEphemerisSamples`
-  `pephpos` entry and the cubic SP3 clock entry.
+- Sample-backed precise sources and their interpolants use the shared SP3
+  epoch axis and RTKLIB linear clocks. Positions, clocks and ranges agree with
+  the parsed product when the same epochs and records contribute and the
+  interpolation options agree. A missing clock at an interval endpoint gives
+  no clock estimate. Samples retain finite clock offsets in seconds even when
+  conversion to microseconds would overflow. GPS stores use version 3 and
+  UTC/GLO stores use version 6.
+  Earlier stores remain readable. Core `PreciseEphemerisSamples` and
+  `PreciseEphemerisInterpolant`.
 - UTC and GLO SP3 interpolate across civil leap boundaries, with the GLO leap
   at 03:00 GLO time. In `Sidereon.GNSS.SP3.epochs_j2000_seconds/1` a leap
   record takes the scalar timestamp of the following civil boundary. SP3
@@ -220,15 +236,18 @@ Each entry names the `sidereon-core` 4.4.0 changelog entry it follows.
   Core: `covariance_from_jacobian`, the standalone velocity least squares
   entry, and the exact-epoch DGNSS entry.
 - `Sidereon.GNSS.Ionosphere.klobuchar_delay/7` is RTKLIB `ionmodel` bit for
-  bit, with RTKLIB's 2004 coefficients when all eight supplied coefficients
-  are zero. The variance on carriers other than L1 follows RTKLIB `ionocorr`.
+  bit. Radian-to-semicircle conversion, local-time wrapping and the slant
+  factor can change standalone delays. RTKLIB's 2004 coefficients apply when
+  all eight supplied coefficients are zero. The variance on carriers other
+  than L1 follows RTKLIB `ionocorr`.
   Core: the `atmosphere::klobuchar` entries.
 - `Sidereon.GNSS.Ionosphere.nequick_g_stec/2` and `nequick_g_delay/3` follow
   the JRC NeQuick-G 0.1 reference and evaluate the frequency-dependent delay
   ratio once. Near-vertical rays can change by several TECU. Core:
   `nequick_g_stec_tecu`.
 - IONEX slant delays follow RTKLIB demo5 `iontec` and use the receiver height
-  for the pierce point and obliquity factor.
+  for the pierce point and obliquity factor. RTKLIB's interpolation and mapping
+  arithmetic can change the last bits of standalone delays, including at sea level.
   `Sidereon.GNSS.Ionosphere.ionex_slant_delay/7` uses a height of zero
   metres. Core: the two IONEX slant delay entries.
 - Saastamoinen zenith delay and Niell mapping follow RTKLIB `tropmodel` and
@@ -241,6 +260,11 @@ Each entry names the `sidereon-core` 4.4.0 changelog entry it follows.
   ambiguities. LAMBDA reports RTKLIB's residuals, ratio and tie order. Core:
   the ionosphere-free entry, the Melbourne–Wübbena entry, and
   `ils::lambda_ils_search`.
+- Carrier-fixed reference-station RTK can return different ambiguity ratios,
+  fixed positions, baseline vectors and position covariances. The RTKLIB
+  ionosphere-free coefficients and phase-conversion order feed the baseline
+  measurements, and `ils::lambda_ils_search` supplies the ambiguity residuals
+  and ratios.
 - `Sidereon.GNSS.Geometry` visibility and default DOP use RTKLIB's receiver
   frame with satellite positions at reception. Weighted, multi-system and
   single-clock DOP invert the normal matrix as NumPy's `linalg.inv` does and
@@ -264,27 +288,35 @@ Each entry names the `sidereon-core` 4.4.0 changelog entry it follows.
   centre variations interpolate as RTKLIB `interpvar`. Core:
   `tides::ocean_tide_loading`, `solid_earth_pole_tide`, and `Antenna::pcv`.
 - External-products scenario digests computed by 4.3.0 no longer match and
-  have to be fingerprinted again. Core:
-  `scenario_source_transcript_fingerprint`.
+  have to be fingerprinted again. The scenario output's determinism fingerprint
+  also includes the engine version. Core `scenario_source_transcript_fingerprint`
+  and `SyntheticObservationSet::determinism_fingerprint`.
 
 ### Fixed
 
 - Scalar state and range requests use J2000 seconds in the source time scale
-  for parsed, sample-built, cached and reopened sources. SP3 batch interpolation
-  retains the stored epoch precision at distinct pre-leap grid nodes.
+  for parsed, sample-built, cached and reopened sources. A scalar that uniquely
+  identifies an ordinary UTC or GLO node on the source-scale grid uses the
+  stored epoch. At fractional nodes on the `:sp3_civil` grid, cached and
+  reopened interpolants can still lose precision. Use
+  `Interpolant.position_at_epoch_query/3` for an exact query.
 - SP3 civil coverage checks retain the precision of the query through the
   product boundaries. UTC queries validate leap labels against the civil day.
 - SP3 ephemeris sampling and default batch interpolation report gaps outside
   the retained product span.
-- Checked RTKLIB DOP rejects coplanar sight lines, and PPP updates reject
-  singular innovations. ARG2 retains finite displacements at large station radii.
+- Checked RTKLIB DOP rejects coplanar sight lines. PPP updates reject singular
+  innovations and negative posterior variances, reporting the affected state
+  index for a negative variance. ARG2 retains finite displacements at large
+  station radii.
 - Undefined receiver geometry and ocean loading return errors to the caller.
   Numeric fields outside their representable ranges return tagged errors in
   checked date, geodesic, geometry and positioning calls. Two-part time
   conversions return a tagged error for malformed dates.
 - Relative-positioning inputs validate PRNs, carrier values and satellite
-  counts before narrowing. RTCM MSM assembly checks field widths and calendar
-  labels before deriving correction inputs.
+  counts before narrowing. RTCM 1020 broadcast conversion checks orbit, clock,
+  age and accuracy fields against their wire widths. RTCM MSM assembly checks
+  field widths and UTC labels, including skipped civil times, before deriving
+  correction inputs.
 - Stateful GNSS attitude evaluation preserves the count of initial and cached
   results regardless of lock order.
 
@@ -3247,5 +3279,6 @@ correction, time, and data-fetch layers.
 
 Releases before 0.7.0 predate this changelog.
 
-[Unreleased]: https://github.com/neilberkman/sidereon-ex/compare/v4.3.0...HEAD
+[Unreleased]: https://github.com/neilberkman/sidereon-ex/compare/v4.4.0...HEAD
+[4.4.0]: https://github.com/neilberkman/sidereon-ex/compare/v4.3.0...v4.4.0
 [3.0.0]: https://github.com/neilberkman/sidereon-ex/compare/v2.1.1...v3.0.0

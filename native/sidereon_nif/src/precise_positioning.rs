@@ -167,6 +167,7 @@ mod atoms {
         singular_innovation,
         non_finite_result,
         filter_error,
+        negative_posterior_variance,
         non_finite_input,
         search_limit_exceeded,
         state_tolerance,
@@ -2332,11 +2333,14 @@ fn ppp_filter_update(
         Ok(()) => (atoms::ok(), state, covariance).encode(env),
         Err(error) => {
             let reason = match error {
-                PppFilterError::Dimensions => atoms::invalid_dimensions(),
-                PppFilterError::NonFiniteInput => atoms::non_finite_input(),
-                PppFilterError::SingularInnovation => atoms::singular_innovation(),
-                PppFilterError::NonFiniteResult => atoms::non_finite_result(),
-                _ => atoms::filter_error(),
+                PppFilterError::Dimensions => atoms::invalid_dimensions().encode(env),
+                PppFilterError::NonFiniteInput => atoms::non_finite_input().encode(env),
+                PppFilterError::SingularInnovation => atoms::singular_innovation().encode(env),
+                PppFilterError::NonFiniteResult => atoms::non_finite_result().encode(env),
+                PppFilterError::NegativePosteriorVariance { state_index } => {
+                    (atoms::negative_posterior_variance(), state_index).encode(env)
+                }
+                _ => atoms::filter_error().encode(env),
             };
             (atoms::error(), reason).encode(env)
         }

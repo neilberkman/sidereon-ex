@@ -5,7 +5,7 @@ defmodule Sidereon.GNSS.PreciseEphemeris do
 
   Each `Sidereon.GNSS.PreciseEphemerisSample` carries an ECEF position and
   an optional clock offset. Positions use RTKLIB's eleven-node Neville
-  interpolation. Clocks use a cubic spline on each uninterrupted clock arc.
+  interpolation. Clocks use RTKLIB linear interpolation between adjacent records.
   `Sidereon.GNSS.Observables.predict_ranges/3` accepts both sample sources
   and parsed SP3 products.
 
@@ -24,9 +24,11 @@ defmodule Sidereon.GNSS.PreciseEphemeris do
       samples = Sidereon.GNSS.SP3.precise_ephemeris_samples(sp3)
       {:ok, source} = Sidereon.GNSS.PreciseEphemeris.from_samples(samples)
 
-  For linear clock interpolation between product records, use
-  `Sidereon.GNSS.PreciseEphemeris.Interpolant.from_sp3/1` on the parsed
-  product. The two clock models can give different offsets between records.
+  Positions, clocks and ranges agree with the parsed product when the samples
+  retain the contributing epochs and records and the interpolation options
+  agree. Sample extraction omits clock-only records, position sentinels and
+  epochs without positions. Use `Sidereon.GNSS.PreciseEphemeris.Interpolant.from_sp3/1`
+  to retain those records and epochs.
   """
 
   alias Sidereon.GNSS.Core.Types

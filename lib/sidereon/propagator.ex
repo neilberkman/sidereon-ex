@@ -402,8 +402,9 @@ defmodule Sidereon.Propagator do
   Use the same options as propagate_state/3, including a :context with a
   body-fixed frame provider for tide forces. To retain a continuous interpolant,
   set `dense_output: true` in the `IntegratorOptions` passed under
-  `:integration`. Automatic selection then uses DP54. An explicit DP853 or
-  RK4 selection returns `nil` for dense output.
+  `:integration`. Automatic selection then uses DP54. An explicit DP853
+  dense request returns a propagation error with `kind: :invalid_input`.
+  RK4 returns `nil` for dense output.
   """
   @spec propagate_to_with_context(Analytic.state(), number(), keyword()) ::
           {:ok, PropagationResult.t()} | {:error, Forces.PropagationError.t()}

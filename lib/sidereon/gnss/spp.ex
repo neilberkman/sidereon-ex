@@ -227,7 +227,8 @@ defmodule Sidereon.GNSS.SPP do
   `{seconds_since_j2000, {{year, month, day}, {hour, minute, second}}}` or
   `nil` to skip that epoch. The date must exist in the Gregorian calendar
   and the clock must give a time within the day. A UTC leap label is
-  accepted when it falls within the last minute's actual length.
+  accepted when it falls within the last minute's actual length. A skipped
+  UTC label is invalid.
   Invalid labels give `{:error, {:invalid_msm_epoch, system, time}}`.
   The result keeps stream order.
   """

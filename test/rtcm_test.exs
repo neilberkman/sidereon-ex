@@ -249,6 +249,23 @@ defmodule Sidereon.GNSS.RTCMTest do
              RTCM.to_broadcast_record(narrowed, reception)
   end
 
+  test "RTCM 1020 broadcast conversion rejects motion and age outside the wire widths" do
+    fields = %{glonass_ephemeris_fields() | trailing_bits: []}
+    reception = CoreGolden.load("positioning_models.json")["glonass_1020"]["reception"] |> CoreGolden.f()
+
+    for {field, value, width, kind} <- [
+          {:xn, 67_108_864, 27, "glonass_sign_magnitude_out_of_range"},
+          {:yn_dot, -8_388_608, 24, "glonass_sign_magnitude_out_of_range"},
+          {:e_n, 32, 5, "glonass_unsigned_out_of_range"}
+        ] do
+      message = {:glonass_ephemeris, Map.replace!(fields, field, value)}
+      field_name = Atom.to_string(field)
+
+      assert {:error, {:rtcm_conversion_error, %{variant: ^kind, field: ^field_name, value: ^value, width: ^width}}} =
+               RTCM.to_broadcast_record(message, reception)
+    end
+  end
+
   test "system-parameter and text messages construct from typed fields" do
     parameters = %{
       message_number: 1013,
@@ -1033,6 +1050,7 @@ defmodule Sidereon.GNSS.RTCMTest do
           {{2020, 6, 25}, {0, 60, 0}},
           {{2020, 6, 25}, {0, 0, -0.25}},
           {{2020, 6, 25}, {0, 0, 60}},
+          {{1961, 7, 31}, {23, 59, 59.97}},
           :bad_label
         ] do
       epoch = fn _, _ -> {646_315_200.0, label} end

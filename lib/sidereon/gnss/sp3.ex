@@ -871,9 +871,9 @@ defmodule Sidereon.GNSS.SP3 do
   token, the epoch (split Julian date tagged with the product's time scale), the
   ECEF position in meters, the optional clock in seconds, and the SP3 `E`
   clock-event flag. `Sidereon.GNSS.PreciseEphemeris.from_samples/1` creates
-  a sample-backed source with per-arc clock splines. Use
-  `Sidereon.GNSS.PreciseEphemeris.Interpolant.from_sp3/1` to preserve the
-  product's clock interpolation.
+  a sample-backed source that uses the product's linear clock model. Use
+  `Sidereon.GNSS.PreciseEphemeris.Interpolant.from_sp3/1` to retain clock-only
+  records, position sentinels and epochs without positions.
 
   ## Examples
 

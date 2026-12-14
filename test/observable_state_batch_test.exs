@@ -36,7 +36,8 @@ defmodule Sidereon.ObservableStateBatchTest do
     assert {:ok, handle_shared} = Interpolant.states_at_shared_j2000_s(interpolant, [sat, sat], midpoint)
     assert {:ok, sample_handle_shared} = Interpolant.states_at_shared_j2000_s(sample_interpolant, [sat, sat], midpoint)
 
-    assert handle_shared == sp3_shared
+    assert handle_shared === sp3_shared
+    assert sample_handle_shared === sp3_shared
     expected = CoreGolden.load("defaults.json")["precise"]
 
     for {name, batch} <- [{"product", sp3_shared}, {"samples", sample_handle_shared}] do

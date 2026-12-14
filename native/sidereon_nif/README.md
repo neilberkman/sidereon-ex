@@ -1,10 +1,11 @@
 # Sidereon native NIF
 
-`Sidereon.NIF` loads this crate through `RustlerPrecompiled`. Packages that include
-`checksum-Elixir.Sidereon.NIF.exs` use precompiled archives from GitHub Releases for
-the supported targets, and those archives are verified against the checksum file.
-If the checksum file is absent, Sidereon builds from source instead of attempting a
-download. That keeps development and half-prepared releases source-buildable.
+`Sidereon.NIF` loads this crate through `RustlerPrecompiled`. It uses the
+project version for the GitHub release URL and the archive names. Consumers
+with a matching `checksum-Elixir.Sidereon.NIF.exs` download and verify the
+archives for supported targets. Source checkouts and packages with a missing
+or stale checksum build from source. The crate uses `sidereon` and
+`sidereon-core` 4.4.0 and `trust-region-least-squares` 0.12.0 from crates.io.
 
 To force a local source build, the consuming application must activate
 Sidereon's optional Rustler dependency:
@@ -12,7 +13,7 @@ Sidereon's optional Rustler dependency:
 ```elixir
 def deps do
   [
-    {:sidereon, "~> 4.3"},
+    {:sidereon, "~> 4.4"},
     {:rustler, ">= 0.0.0", optional: true}
   ]
 end
@@ -27,37 +28,44 @@ SIDEREON_BUILD=1 mix compile
 The precompiled archive workflow is `.github/workflows/precompiled-nifs.yml`.
 The release order is strict:
 
-1. Commit the version and registry dependency updates, then create and push the
-   version tag. The tag must exist before the workflow can build its archives.
-2. Wait for all release archives to attach to the GitHub Release.
-3. Generate and inspect the checksum-backed Hex package, then commit the
-   regenerated checksum file.
-4. Push the checksum commit, force-move the version tag to that commit, and
-   wait for the tag workflow's asset check to confirm that the existing
-   archives are retained.
-5. Publish Hex only after the packaged checksum file and the final tag agree.
+1. Land the release commits on `main` and wait for CI. Create an annotated
+   version tag at that commit and push it with GitHub write access. The tag
+   runs CI and the packaged source build, builds nine draft NIF archives,
+   smoke-tests them and uploads the `<tag>-checksum` workflow artifact.
+2. Download that checksum artifact using an authenticated GitHub session and
+   compare all nine SHA-256 values with the draft release archives. Put the
+   verified checksum file at the repository root. Build and inspect the Hex
+   package, then commit the checksum file and land that commit on `main`.
+3. Move the version tag to the checksum commit and push it with a lease on the
+   original tag object. Wait for the workflow to validate the existing archives
+   and publish the GitHub release using its GitHub Actions token.
+4. From the final tag, verify the package includes the checksum file and build
+   the docs. A Hex maintainer publishes the package and docs using `mix hex.publish`
+   and completes the Hex two-factor authentication prompt.
 
 ```bash
-git tag vX.Y.Z
+git tag -a vX.Y.Z -m vX.Y.Z
+preparation_tag=$(git rev-parse refs/tags/vX.Y.Z)
 git push origin vX.Y.Z
 
-# Wait for the tagged precompiled-NIF workflow to attach every archive.
-mix rustler_precompiled.download Sidereon.NIF --all --print
+# Download the checksum artifact after the NIF workflow succeeds.
+gh run download RUN_ID --name vX.Y.Z-checksum
 mix hex.build --unpack
 git add checksum-Elixir.Sidereon.NIF.exs
-git commit -m "release: regenerate NIF checksums for X.Y.Z precompiled artifacts"
-git push origin HEAD:main
+git commit -m "build: record X.Y.Z NIF archive checksums"
 
-git tag -f vX.Y.Z
-git push --force origin vX.Y.Z
+# Run from the checksum commit on main after CI succeeds.
+git tag -fa vX.Y.Z -m vX.Y.Z
+git push --force-with-lease="refs/tags/vX.Y.Z:${preparation_tag}" origin vX.Y.Z
 
-# Wait for the tag workflow's asset check, then publish.
+# Wait for the tag workflow to publish the GitHub release.
+mix docs --warnings-as-errors
 mix hex.publish
 ```
 
 The unpack check should include `checksum-Elixir.Sidereon.NIF.exs` and should not
 include `native/sidereon_nif/target`.
 
-Pushing a tag that already has release archives only runs the asset check and
-skips the rebuild. To intentionally rebuild and replace archives, run the
-workflow manually with `rebuild_existing_assets` enabled.
+Pushing a tag that already has release archives skips the rebuild and runs the
+release checks against the existing archives. To rebuild and replace them,
+run the workflow with `rebuild_existing_assets` enabled.

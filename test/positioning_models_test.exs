@@ -109,6 +109,13 @@ defmodule Sidereon.PositioningModelsTest do
              PrecisePositioning.ppp_filter_update([1], [1], [3, 41], [1, 0], [0, 0, 0, 0])
   end
 
+  test "PPP identifies the state with negative posterior variance" do
+    <<smallest_positive::float-64>> = <<1::64>>
+
+    assert {:error, {:negative_posterior_variance, 0}} =
+             PrecisePositioning.ppp_filter_update([1], [1], [3, 17], [1, 1], [0, 0, 0, smallest_positive])
+  end
+
   test "PPP updates the active block and retains the inactive state's correlations", %{golden: g} do
     assert {:ok, state, covariance} =
              PrecisePositioning.ppp_filter_update(

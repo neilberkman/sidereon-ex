@@ -253,6 +253,25 @@ defmodule Sidereon.GNSS.SP3Test do
       end
     end
 
+    test "UTC samples retain leap-second epochs and precise scalar nodes" do
+      bytes = utc_epochs("2016 12 31 23 59 59.12345678", "2016 12 31 23 59 60.25000000", "2017  1  1  0  0  0.00000000")
+      assert {:ok, product} = SP3.parse(bytes)
+      assert {:ok, samples} = PreciseEphemeris.from_samples(SP3.precise_ephemeris_samples(product))
+      assert {:ok, cached} = Interpolant.from_sp3(product)
+      assert {:ok, bytes} = InterpolantArtifact.artifact_bytes(cached)
+      assert {:ok, reopened} = InterpolantArtifact.open(bytes)
+      [node, midnight, midnight | _] = SP3.epochs_j2000_seconds(product)
+      assert {:ok, civil} = SP3.position(product, "G01", {{2016, 12, 31}, {23, 59, 59.12345678}})
+      expected_position = {civil.x_m, civil.y_m, civil.z_m}
+      expected_clock = civil.clock_s
+
+      for source <- [product, samples, cached, reopened] do
+        assert {:ok,
+                %StateBatch{positions_ecef_m: [^expected_position], clocks_s: [^expected_clock], statuses: [:valid]}} =
+                 Interpolant.states_at_j2000_s(source, ["G01"], [node])
+      end
+    end
+
     test "source-scale scalar queries retain the same instant in parsed, cached and reopened products" do
       for scale <- ["UTC", "GLO"] do
         bytes =

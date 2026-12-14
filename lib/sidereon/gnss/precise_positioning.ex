@@ -63,9 +63,12 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   For n states and m innovations, pass flat column-major lists for the n×n
   covariance, n×m design and m×m measurement noise. Each design column holds
   one measurement's partial derivatives. Innovations are observed minus modeled.
+
+  A negative posterior variance returns `{:error, {:negative_posterior_variance,
+  state_index}}` with the zero-based index of the affected state.
   """
   @spec ppp_filter_update([number()], [number()], [number()], [number()], [number()]) ::
-          {:ok, [float()], [float()]} | {:error, atom()}
+          {:ok, [float()], [float()]} | {:error, atom() | {:negative_posterior_variance, non_neg_integer()}}
   def ppp_filter_update(state, covariance, design, innovation, noise) do
     with {:ok, state} <- floats(state, []),
          {:ok, covariance} <- floats(covariance, []),

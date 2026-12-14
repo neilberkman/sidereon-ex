@@ -1,11 +1,10 @@
 //! Ocean tide loading station displacement (IERS Conventions 2010, §6.2; the
-//! Bos-Scherneck BLQ convention), via the IERS `ARG2` 11-constituent
-//! astronomical-argument method.
+//! Bos-Scherneck BLQ convention). The default, [`ocean_tide_loading`], uses
+//! HARDISP's 342 constituents and nodal sidebands. The IERS `ARG2`
+//! 11-constituent model described below is available through
+//! [`ocean_tide_loading_arg2`].
 //!
-//! See [`super::ocean_tide_loading_rtklib`] for the 342-constituent HARDISP
-//! admittance model and its nodal sidebands.
-//!
-//! [`ocean_tide_loading`] computes the displacement of an Earth-fixed (ITRF)
+//! Ocean tide loading is the displacement of an Earth-fixed (ITRF)
 //! station caused by the elastic deformation of the solid Earth under the
 //! periodic load of the ocean tide. It is the sibling of
 //! [`super::solid_earth_tide`] and [`super::solid_earth_pole_tide`] and is wired
@@ -58,9 +57,10 @@ use crate::astro::constants::{
     time::SECONDS_PER_HOUR,
     units::{DEG_TO_RAD, KM_TO_M},
 };
-use crate::astro::frames::transforms::itrs_to_geodetic_compute;
-use crate::astro::math::vec3::norm3_ref as norm;
+use crate::astro::frames::transforms::{itrs_longitude_rad, itrs_to_geodetic_compute};
+use crate::astro::math::dyadic::{binary64_integer, round_binary64, scale_exact, BINARY64_SHIFT};
 use crate::validate;
+use num_bigint::BigInt;
 use std::fmt::Write as _;
 
 use super::{
@@ -821,6 +821,30 @@ fn is_constituent_like(token: &str) -> bool {
 
 /// Ocean tide loading displacement of an ITRF station, in metres (ECEF).
 ///
+/// Evaluates the 342-harmonic HARDISP model of
+/// [`super::ocean_tide_loading_rtklib`] for every supported calendar year,
+/// 0 through 9999. The fractional hour is in UTC, used as UT1. Outside 1970
+/// through 2099 the Doodson arguments keep the same arithmetic: GPS - UTC is
+/// zero before 1980 and holds the last tabulated leap second after the table
+/// ends.
+///
+/// Returns [`TideError`] when inputs are non-finite, the date or hour is
+/// invalid, the BLQ coefficients are non-finite, the station vector is
+/// degenerate, or the displacement is not representable.
+pub fn ocean_tide_loading(
+    xsta: &[f64; 3],
+    year: i32,
+    month: i32,
+    day: i32,
+    fhr: f64,
+    blq: &OceanLoadingBlq,
+) -> Result<[f64; 3], TideError> {
+    validate_ocean_loading_domain(xsta, year, month, day, fhr, blq)?;
+    super::ocean_rtklib::ocean_tide_loading_hardisp_at_hour(xsta, [year, month, day], fhr, blq)
+}
+
+/// Ocean loading displacement in metres (ECEF) using IERS `ARG2`.
+///
 /// Arguments:
 /// * `xsta` - geocentric station position (m, ITRF).
 /// * `year`, `month`, `day` - UTC calendar date (selects the day of year).
@@ -832,9 +856,10 @@ fn is_constituent_like(token: &str) -> bool {
 /// the line of sight identically to [`super::solid_earth_tide`].
 ///
 /// Returns [`TideError`] when inputs are non-finite, the date/hour is invalid,
-/// the BLQ coefficients are non-finite, or the station vector is degenerate
-/// (zero radius).
-pub fn ocean_tide_loading(
+/// the BLQ coefficients are non-finite, the station vector is degenerate
+/// (zero radius or on the rotation axis, where longitude is undefined), or the
+/// displacement is not representable.
+pub fn ocean_tide_loading_arg2(
     xsta: &[f64; 3],
     year: i32,
     month: i32,
@@ -843,9 +868,35 @@ pub fn ocean_tide_loading(
     blq: &OceanLoadingBlq,
 ) -> Result<[f64; 3], TideError> {
     validate_ocean_loading_domain(xsta, year, month, day, fhr, blq)?;
-    Ok(ocean_tide_loading_unchecked(
-        xsta, year, month, day, fhr, blq,
-    ))
+    let geodetic = |station: [f64; 3]| {
+        let [x, y, z] = station.map(|coordinate| coordinate / KM_TO_M);
+        let (lat, lon, height) = itrs_to_geodetic_compute(x, y, z)?;
+        let lon = if x.abs().max(y.abs()) < f64::MIN_POSITIVE {
+            itrs_longitude_rad(xsta[0], xsta[1]) * 360.0 / std::f64::consts::TAU
+        } else {
+            lon
+        };
+        Ok::<_, crate::astro::frames::transforms::FrameTransformError>((lat, lon, height))
+    };
+    let (lat_deg, lon_deg, _) = geodetic(*xsta).or_else(|_| {
+        // At radii beyond the altitude's range the ellipsoidal correction
+        // is below the resolution of the station direction.
+        geodetic(xsta.map(|coordinate| libm::scalbn(coordinate, -512)))
+    })?;
+    ocean_tide_loading_unchecked(lat_deg, lon_deg, year, month, day, fhr, blq)
+}
+
+pub(crate) fn ocean_tide_loading_at(
+    xsta: &[f64; 3],
+    epoch: super::StationDisplacementEpoch,
+    blq: &OceanLoadingBlq,
+) -> Result<[f64; 3], TideError> {
+    epoch.validate_utc()?;
+    validate::finite_vec3(*xsta, "station position").map_err(invalid_tide_input)?;
+    validate_ocean_loading_station(xsta, blq)?;
+    let date = [epoch.year, i32::from(epoch.month), i32::from(epoch.day)];
+    let clock = [f64::from(epoch.hour), f64::from(epoch.minute), epoch.second];
+    super::ocean_rtklib::ocean_tide_loading_hardisp(xsta, date, clock, blq)
 }
 
 pub(super) fn validate_ocean_loading_domain(
@@ -869,7 +920,10 @@ pub(super) fn validate_ocean_loading_domain(
     .map_err(invalid_tide_input)?;
     validate::finite_in_range_exclusive_upper(fhr, 0.0, 24.0, "fractional hour")
         .map_err(invalid_tide_input)?;
+    validate_ocean_loading_station(xsta, blq)
+}
 
+fn validate_ocean_loading_station(xsta: &[f64; 3], blq: &OceanLoadingBlq) -> Result<(), TideError> {
     for component in &blq.amplitude_m {
         for &amplitude in component {
             validate::finite(amplitude, "ocean loading amplitude").map_err(invalid_tide_input)?;
@@ -881,33 +935,41 @@ pub(super) fn validate_ocean_loading_domain(
         }
     }
 
-    validate::finite_positive(norm(xsta), "station radius").map_err(invalid_tide_input)?;
+    validate::finite_positive(
+        xsta.iter().map(|v| v.abs()).fold(0.0, f64::max),
+        "station radius",
+    )
+    .map_err(invalid_tide_input)?;
+    if xsta[0] == 0.0 && xsta[1] == 0.0 {
+        return Err(TideError::FrameTransform(
+            crate::astro::frames::transforms::FrameTransformError::InvalidInput {
+                field: "geodetic",
+                reason: "undefined longitude",
+            },
+        ));
+    }
 
     Ok(())
 }
 
 fn ocean_tide_loading_unchecked(
-    xsta: &[f64; 3],
+    lat_deg: f64,
+    lon_deg: f64,
     year: i32,
     month: i32,
     day: i32,
     fhr: f64,
     blq: &OceanLoadingBlq,
-) -> [f64; 3] {
+) -> Result<[f64; 3], TideError> {
     let arg = arg2_angles(year, month, day, fhr);
 
     // BLQ component sums: 0 = radial (up), 1 = EW (west), 2 = NS (south).
-    let mut component = [0.0_f64; 3];
-    for (slot, (amplitudes, phases)) in component
-        .iter_mut()
-        .zip(blq.amplitude_m.iter().zip(blq.phase_deg.iter()))
-    {
-        let mut sum = 0.0;
-        for ((&amplitude, &phase_deg), &a) in amplitudes.iter().zip(phases).zip(&arg) {
-            sum += amplitude * libm::cos(a - phase_deg * DEG_TO_RAD);
-        }
-        *slot = sum;
-    }
+    let terms: [[f64; NUM_OCEAN_CONSTITUENTS]; 3] = core::array::from_fn(|i| {
+        core::array::from_fn(|j| {
+            blq.amplitude_m[i][j] * libm::cos(arg[j] - blq.phase_deg[i][j] * DEG_TO_RAD)
+        })
+    });
+    let component = terms.map(|row| row.into_iter().fold(0.0, |sum, term| sum + term));
     let up = component[0];
     let west = component[1];
     let south = component[2];
@@ -915,9 +977,6 @@ fn ocean_tide_loading_unchecked(
     let north = -south;
 
     // Geodetic (WGS84) ENU -> ECEF, matching RTKLIB ecef2pos/xyz2enu.
-    let (lat_deg, lon_deg, _height_km) =
-        itrs_to_geodetic_compute(xsta[0] / KM_TO_M, xsta[1] / KM_TO_M, xsta[2] / KM_TO_M)
-            .expect("validated station position yields geodetic coordinates");
     let (sinlat, coslat) = libm::sincos(lat_deg * DEG_TO_RAD);
     let (sinlon, coslon) = libm::sincos(lon_deg * DEG_TO_RAD);
 
@@ -925,11 +984,34 @@ fn ocean_tide_loading_unchecked(
     //   e = [-sinlon, coslon, 0]
     //   n = [-sinlat coslon, -sinlat sinlon, coslat]
     //   u = [ coslat coslon,  coslat sinlon, sinlat]
-    [
+    let mut displacement = [
         east * (-sinlon) + north * (-sinlat * coslon) + up * (coslat * coslon),
         east * coslon + north * (-sinlat * sinlon) + up * (coslat * sinlon),
         north * coslat + up * sinlat,
-    ]
+    ];
+    if displacement.iter().any(|v| !v.is_finite()) {
+        let integer = |value| {
+            let (significand, shift) = binary64_integer(value).unwrap();
+            BigInt::from(significand) << shift
+        };
+        let sums: [BigInt; 3] = terms.map(|row| row.into_iter().map(integer).sum());
+        let rows = [
+            [coslat * coslon, sinlon, sinlat * coslon],
+            [coslat * sinlon, -coslon, sinlat * sinlon],
+            [sinlat, 0.0, -coslat],
+        ];
+        for (value, row) in displacement.iter_mut().zip(rows) {
+            if !value.is_finite() {
+                let sum = sums
+                    .iter()
+                    .zip(row)
+                    .map(|(v, factor)| scale_exact(v.clone(), factor).unwrap())
+                    .sum();
+                *value = round_binary64(&sum, 2 * BINARY64_SHIFT);
+            }
+        }
+    }
+    validate::finite_vec3(displacement, "ocean loading displacement").map_err(invalid_tide_input)
 }
 
 /// IERS `ARG2.F` astronomical arguments (radians) of the 11 BLQ constituents at
@@ -941,8 +1023,7 @@ fn arg2_angles(year: i32, month: i32, day: i32, fhr: f64) -> [f64; NUM_OCEAN_CON
     let fday = fhr * SECONDS_PER_HOUR;
 
     // ARG2.F day count and Julian centuries from the 1975 reference epoch.
-    // Fortran integer division (truncating toward zero, == floor for years
-    // >= 1973, the supported range) is reproduced by Rust's `/` on i32.
+    // The leap-day correction uses integer division toward zero.
     let icapd = doy + 365 * (year - 1975) + (year - 1973) / 4;
     let capt = (27_392.500_528 + 1.000_000_035 * f64::from(icapd)) / 36_525.0;
 

@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core cb192e33bae1625df8818aca83bce5dac69d7dfb propagation, estimation, clocks and observables",
+  "source": "sidereon-core 4.4.0 propagation, estimation, clocks and observables",
   "kepler": {
     "anomaly": "0x3ff16ae57a10e2d4",
     "iterations": 3,
@@ -474,7 +474,7 @@
           "0xc168d66f20d29fff",
           "0xc16cf7d119288a1a"
         ],
-        "0xbf4cf7beafc4592d"
+        "0xbf4cf7beb973df8d"
       ],
       "interior": [
         [
@@ -482,7 +482,7 @@
           "0xc16873fb05cdb7d7",
           "0xc1750c1321f3d6db"
         ],
-        "0xbf4cf7fbd33134cf"
+        "0xbf4cf7fbd3a7a121"
       ],
       "ranges": [
         [
@@ -493,7 +493,7 @@
             "0xc16873e73d9331a2",
             "0xc1750c09177117d2"
           ],
-          "0xbf4cf7fbd2ae1400"
+          "0xbf4cf7fbd32461d9"
         ],
         [
           "0x417e33be54724dcf",
@@ -503,7 +503,7 @@
             "0xc16873e963ca2a3b",
             "0xc1750c0a2eb8dfa9"
           ],
-          "0xbf4cf7fbd2bc5322"
+          "0xbf4cf7fbd332a449"
         ],
         [
           "0x4180e7aa3b47c41f",
@@ -513,7 +513,7 @@
             "0xc1690536546ac03c",
             "0xc17613c63637809d"
           ],
-          "0xbf4cf80b11c1719e"
+          "0xbf4cf80b149af882"
         ],
         [
           "0x417e385894d428c5",
@@ -523,7 +523,7 @@
             "0xc16905387922c6ca",
             "0xc17613c707a6183e"
           ],
-          "0xbf4cf80b11cf7134"
+          "0xbf4cf80b14a8f652"
         ],
         [
           "0x4180d8bc7c9be939",
@@ -533,7 +533,7 @@
             "0xc169e5fa7280fcdd",
             "0xc176d536e5612170"
           ],
-          "0xbf4cf81a656fdb31"
+          "0xbf4cf81a64173832"
         ],
         [
           "0x417e2d8ada392c47",
@@ -543,7 +543,7 @@
             "0xc169e5fc9808c1a7",
             "0xc176d5377251a1cb"
           ],
-          "0xbf4cf81a657d92f3"
+          "0xbf4cf81a6424ef30"
         ],
         [
           "0x4180c49b3dd0f428",
@@ -553,7 +553,7 @@
             "0xc16b16b95def1802",
             "0xc1774df3efbcfded"
           ],
-          "0xbf4cf829aff18b73"
+          "0xbf4cf829af2e4743"
         ],
         [
           "0x417e134248806dfa",
@@ -563,7 +563,7 @@
             "0xc16b16bb85852604",
             "0xc1774df4399c73a8"
           ],
-          "0xbf4cf829affeffa1"
+          "0xbf4cf829af3bbc8b"
         ],
         [
           "0x4180aba0ec1e7f73",
@@ -573,7 +573,7 @@
             "0xc16c94dc2091554e",
             "0xc1777c7d94dbb55e"
           ],
-          "0xbf4cf838f4912859"
+          "0xbf4cf838f50bfb3f"
         ],
         [
           "0x417de9ae48d5cf87",
@@ -583,7 +583,7 @@
             "0xc16c94de4a692656",
             "0xc1777c7d9cdcb42d"
           ],
-          "0xbf4cf838f49e7f60"
+          "0xbf4cf838f51951e7"
         ],
         [
           "0x41808e2ffa0d5b39",
@@ -593,7 +593,7 @@
             "0xc16e5ac0144bc69e",
             "0xc177604043ee4105"
           ],
-          "0xbf4cf8483c5845f1"
+          "0xbf4cf8483c035e5c"
         ],
         [
           "0x417db13f54da7e0e",
@@ -603,7 +603,7 @@
             "0xc16e5ac23f765216",
             "0xc17760400ad35cf6"
           ],
-          "0xbf4cf8483c65932c"
+          "0xbf4cf8483c10ab7b"
         ],
         [
           "0x41806cb0674635bd",
@@ -613,7 +613,7 @@
             "0xc1702ff056e98093",
             "0xc176f99669438940"
           ],
-          "0xbf4cf85781957443"
+          "0xbf4cf85780c8129f"
         ],
         [
           "0x417d6aa56fd5d92d",
@@ -623,7 +623,7 @@
             "0xc1702ff16c0dfe11",
             "0xc176f995ef48a57d"
           ],
-          "0xbf4cf85781a2cbba"
+          "0xbf4cf85780d569ec"
         ],
         [
           "0x4180478d4cf1c0aa",
@@ -633,7 +633,7 @@
             "0xc1714c8c5c2bbe93",
             "0xc17649c7491e20ee"
           ],
-          "0xbf4cf866c1df1549"
+          "0xbf4cf866c4ffe5f7"
         ],
         [
           "0x417d16ce4689c286",
@@ -643,7 +643,7 @@
             "0xc1714c8d6f060caa",
             "0xc17649c68dfff57c"
           ],
-          "0xbf4cf866c1ec9236"
+          "0xbf4cf866c50d655e"
         ]
       ]
     },

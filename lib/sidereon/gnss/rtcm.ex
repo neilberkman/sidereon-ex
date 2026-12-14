@@ -516,6 +516,9 @@ defmodule Sidereon.GNSS.RTCM do
 
   Supply the reception epoch as GPST seconds since J2000. It resolves the
   reference epoch and frame time to within half a day of reception.
+
+  Orbit, clock, age and accuracy values outside their wire widths return
+  `{:error, {:rtcm_conversion_error, details}}` with the field, value and width.
   """
   @spec to_broadcast_record({:glonass_ephemeris, map()}, number()) ::
           {:ok, Broadcast.GlonassRecord.t()} | {:error, term()}

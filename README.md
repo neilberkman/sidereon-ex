@@ -15,6 +15,8 @@ dependency downloads a prebuilt binary for your platform, so there is no Rust
 toolchain to install and nothing to compile. You write ordinary Elixir, with
 plain `DateTime` and map structures in and typed structs out.
 
+This release uses `sidereon` 4.4.0 and `sidereon-core` 4.4.0 from crates.io.
+
 The engine is reference-validated. The SGP4 propagator is a port of David
 Vallado's reference implementation, bit-exact to it; frames and time are checked
 against Skyfield and IERS; the positioning stack is checked against IGS products.
@@ -277,7 +279,9 @@ Parsed SP3 products and their cached interpolants use RTKLIB's eleven-epoch
 Neville interpolation after correcting for Earth rotation. The default spans
 irregular sampling intervals when all eleven epochs have orbit data. Product
 clocks interpolate linearly between adjacent records and hold the edge value
-outside them. Sources built from samples use cubic splines on each clock arc.
+outside them. Sample-backed sources use the same interpolation when the samples
+retain the contributing epochs and records. Use the parsed product or its store
+to retain clock-only records and epochs without positions.
 `Sidereon.GNSS.SP3.position/4` requires `extrapolate: true` to
 query beyond the product span, up to 900 seconds at either end.
 

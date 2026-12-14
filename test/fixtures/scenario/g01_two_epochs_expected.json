@@ -1,7 +1,7 @@
 {
-  "source": "sidereon-core cb192e33bae1625df8818aca83bce5dac69d7dfb simulate_scenario of g01_two_epochs.json",
-  "engine_version": "4.3.0:scenario-observables-v1",
-  "determinism_fingerprint": "11684613996042968949",
+  "source": "sidereon-core 4.4.0 simulate_scenario of g01_two_epochs.json",
+  "engine_version": "4.4.0:scenario-observables-v1",
+  "determinism_fingerprint": "12252351660655695858",
   "observations": {
     "epoch_offsets": [
       0,

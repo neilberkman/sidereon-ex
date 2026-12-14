@@ -85,18 +85,20 @@ defmodule Sidereon.PropagatorTest do
 
       assert {:error, %Propagator.DenseOutputError{kind: :non_finite_epoch}} =
                DenseOutput.eval(default.dense, Integer.pow(2, 1024))
+    end
 
-      assert {:ok, override} =
-               Propagator.propagate_to_with_context(initial, 300.0,
-                 integrator: :dp54,
-                 integration: %{integration | method: :dormand_prince_853}
-               )
+    test "explicit DP853 rejects dense output on the full propagation result" do
+      initial = {0.0, {7000.0, 0.0, 0.0}, {0.0, 7.5, 0.0}}
+      integration = %{IntegratorOptions.default() | method: :dormand_prince_853, dense_output: true}
 
-      assert {:ok, automatic} = Propagator.propagate_to_with_context(initial, 300.0)
-      assert override.dense == nil
-      assert override.final_state === automatic.final_state
-      assert override.stats === automatic.stats
-      refute automatic.final_state === dp54.final_state
+      assert {:error, %Forces.PropagationError{kind: :invalid_input, detail: %{reason: reason}}} =
+               Propagator.propagate_to_with_context(initial, 300.0, integrator: :dp54, integration: integration)
+
+      assert reason =~ "does not provide a PropagationResult dense interpolant"
+      assert {:ok, states} = Propagator.propagate_state(initial, [300.0], integration: integration)
+
+      assert Propagator.propagate_state(initial, [300.0], integration: %{integration | dense_output: false}) ===
+               {:ok, states}
     end
 
     test "covariance propagation honors an explicit DP54 integrator" do

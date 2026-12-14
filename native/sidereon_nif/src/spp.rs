@@ -2659,7 +2659,7 @@ fn spp_inputs_from_rtcm_msm<'a>(
     }
     let mut epochs = BTreeMap::new();
     for (system, time, seconds, ((year, month, day), (hour, minute, second))) in times {
-        if second >= 60.0
+        if (year >= 1960 || second >= 60.0)
             && TimeScales::from_utc(
                 year,
                 month.into(),

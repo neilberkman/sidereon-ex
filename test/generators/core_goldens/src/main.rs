@@ -2,16 +2,15 @@
 //! `sidereon-core` directly, so those values come from the core's public API
 //! rather than from this binding's own output.
 //!
-//! Run from this directory, against the core the binding builds with, naming
-//! that core's revision:
+//! Run from this directory with the published core version in `Cargo.lock`.
 //!
 //! ```text
-//! SIDEREON_CORE_REV=<core commit> cargo run --release -- ../../fixtures
+//! SIDEREON_CORE_REV=4.4.0 cargo run --locked --release -- ../../fixtures
 //! ```
 //!
 //! Each golden holds the inputs the test hands to the binding and the core's
 //! answer on exactly those inputs, with every float as the hex of its IEEE-754
-//! bits, and names the core revision in its `source` field.
+//! bits, and names the core version in its `source` field.
 
 mod astrodynamics;
 mod benchmarks;
@@ -79,7 +78,7 @@ fn main() {
         .map(PathBuf::from)
         .expect("usage: sidereon_ex_core_goldens <test/fixtures directory>");
     let revision = std::env::var("SIDEREON_CORE_REV")
-        .expect("set SIDEREON_CORE_REV to the core commit this run builds against");
+        .expect("set SIDEREON_CORE_REV to the core version in Cargo.lock");
     let ctx = Context { fixtures, revision };
 
     scenario_expected(&ctx, "g01_two_epochs");

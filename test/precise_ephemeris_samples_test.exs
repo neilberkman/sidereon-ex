@@ -108,17 +108,11 @@ defmodule Sidereon.GNSS.PreciseEphemerisSamplesTest do
         gps_sample(21, 900.0, {1.0e7, 2.0e7, 3.0e7}, nil)
       ]
 
-      non_finite = [
-        gps_sample(21, 0.0, {1.0e7, 2.0e7, 3.0e7}, 1.0e308),
-        gps_sample(21, 900.0, {1.0e7, 2.0e7, 3.0e7}, nil)
-      ]
-
       cases = [
         {single, {:single_sample_satellite, "G21"}},
         {non_monotonic, {:non_monotonic, "G21"}},
         {mixed_time_scales, :mixed_timescale},
-        {out_of_range, {:out_of_range, "G21"}},
-        {non_finite, {:non_finite, "G21"}}
+        {out_of_range, {:out_of_range, "G21"}}
       ]
 
       for {samples, expected} <- cases do
@@ -128,6 +122,26 @@ defmodule Sidereon.GNSS.PreciseEphemerisSamplesTest do
 
         assert {:error, ^expected} =
                  PreciseEphemeris.from_samples_with_accuracy(samples, aligned_accuracy)
+      end
+    end
+
+    test "linear clock sources retain finite offsets outside the microsecond range" do
+      clock = 1.0e308
+
+      samples =
+        for index <- 0..10 do
+          offset = if index == 0, do: clock
+          gps_sample(21, index * 900.0, {1.0e7, 2.0e7, 3.0e7}, offset)
+        end
+
+      assert {:ok, source} = PreciseEphemeris.from_samples(samples)
+
+      assert {:ok, with_accuracy} =
+               PreciseEphemeris.from_samples_with_accuracy(samples, Enum.map(samples, &accuracy_sample/1))
+
+      for handle <- [source, with_accuracy] do
+        assert {:ok, %StateBatch{clocks_s: [^clock], statuses: [:valid]}} =
+                 PreciseEphemeris.observable_states_at_shared_j2000_s(handle, ["G21"], 0.0)
       end
     end
 
@@ -209,10 +223,11 @@ defmodule Sidereon.GNSS.PreciseEphemerisSamplesTest do
       {:ok, sp3: sp3, source: source, sat: sat, queries: queries}
     end
 
-    test "precise samples and parsed products use their respective clock models",
+    test "complete SP3 samples reproduce parsed product ranges and clocks",
          %{sp3: sp3, source: source, sat: sat, queries: queries} do
       requests = for q <- queries, rx <- @receivers, do: {sat, rx, q}
       expected = CoreGolden.load("defaults.json")["precise"]
+      assert Observables.predict_ranges(source, requests) === Observables.predict_ranges(sp3, requests)
 
       for {name, handle} <- [{"product", sp3}, {"samples", source}] do
         assert {:ok, rows} = Observables.predict_ranges(handle, requests)

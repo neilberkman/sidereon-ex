@@ -871,6 +871,26 @@ fn rtcm_conversion_error_fields(error: &RtcmConversionError) -> RtcmConversionEr
             fields.field = Some((*field).into());
             fields.value = Some(i64::from(*value));
         }
+        ConversionError::GlonassUnsignedOutOfRange {
+            field,
+            value,
+            width,
+        } => {
+            fields.variant = "glonass_unsigned_out_of_range".into();
+            fields.field = Some((*field).into());
+            fields.value = Some(i64::from(*value));
+            fields.width = Some(i64::from(*width));
+        }
+        ConversionError::GlonassSignMagnitudeOutOfRange {
+            field,
+            value,
+            width,
+        } => {
+            fields.variant = "glonass_sign_magnitude_out_of_range".into();
+            fields.field = Some((*field).into());
+            fields.value = Some(i64::from(*value));
+            fields.width = i64::try_from(*width).ok();
+        }
         ConversionError::GalileoWeekOverflow => fields.variant = "galileo_week_overflow".into(),
         ConversionError::SisaSpare { index } => {
             fields.variant = "sisa_spare".into();
