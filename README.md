@@ -25,7 +25,7 @@ Add `:sidereon` to your dependencies in `mix.exs`:
 
 ```elixir
 def deps do
-  [{:sidereon, "~> 4.3"}]
+  [{:sidereon, "~> 4.4"}]
 end
 ```
 
@@ -43,7 +43,7 @@ optional Rustler dependency in the consuming application:
 ```elixir
 def deps do
   [
-    {:sidereon, "~> 4.3"},
+    {:sidereon, "~> 4.4"},
     {:rustler, ">= 0.0.0", optional: true}
   ]
 end
@@ -71,7 +71,7 @@ source on a host matching the target:
 ```elixir
 def deps do
   [
-    {:sidereon, "~> 4.3"},
+    {:sidereon, "~> 4.4"},
     {:rustler, ">= 0.0.0", optional: true}
   ]
 end
@@ -510,7 +510,8 @@ caller-supplied parameter scales, and `position_velocity_gcrs_at_offset/3`
 evaluates the elements directly in metres and metres per second. Both take
 the reference epoch's `:time_scale` explicitly. Default reduced-orbit fits and
 SPP solves use SciPy's unbounded trust-region reflective formulation with
-Reference BLAS/LAPACK 3.12.1.
+Reference BLAS/LAPACK 3.12.1. The settled single-point step whitens by
+pseudorange standard deviation and applies RTKLIB's scaled-pivot least squares.
 
 Solar radiation pressure uses the apparent discs of the WGS84 oblate Earth
 and the Moon by default, with flux based on satellite–Sun distance. Construct
@@ -623,17 +624,21 @@ values (including `:earth_orientation`) with the refusal details.
   error for undefined angles and `try_dop_rtklib/2` for undefined DOP.
   `Sidereon.ocean_tide_loading/7` uses HARDISP by default.
   `Sidereon.ocean_tide_loading_arg2/7` selects the 11-constituent IERS model.
-- **Positioning filters** — `Sidereon.GNSS.PrecisePositioning.ppp_filter_update/5`
+- **Positioning filters:** `Sidereon.GNSS.PrecisePositioning.ppp_filter_update/5`
   updates a float state and full covariance from linearized measurements.
-  `Sidereon.GNSS.RTK.RtklibRelpos.update/2` carries a static or kinematic
-  baseline between epochs. RINEX and RTCM MSM assembly and broadcast solves
-  use GPS Klobuchar for Galileo by default. Set `galileo_ionosphere: :nequick_g`
-  during both assembly and solving to use the GAL coefficients in effect at reception.
-  This applies to SBAS broadcast fixes too. A precise SP3 fix uses the same
-  Klobuchar inputs whether selected directly or through fallback.
+  `Sidereon.GNSS.RTK.RtklibRelpos` carries a static or kinematic baseline
+  between epochs. `update/2` returns a new filter, and `status/1`, `ratio/1`
+  and `position_ecef_m/1` read its solution.
+- **Galileo ionosphere and RTCM:** RINEX and RTCM MSM assembly
+  (`Sidereon.GNSS.SPP.spp_inputs_from_rinex_obs/3` and
+  `spp_inputs_from_rtcm_msm/4`) and broadcast solves use GPS Klobuchar for
+  Galileo by default. Set `galileo_ionosphere: :nequick_g` during both assembly
+  and solving to use the GAL coefficients in effect at reception. This applies
+  to SBAS broadcast fixes too. A precise SP3 fix uses the same Klobuchar inputs
+  whether selected directly or through fallback.
   `Sidereon.GNSS.RTCM.to_broadcast_record/2` uses the reception epoch to
   resolve a GLONASS RTCM 1020 message into a broadcast state-vector record.
-- **UTC and TAI** — `Sidereon.try_find_leap_seconds/1` checks UTC coverage.
+- **UTC and TAI:** `Sidereon.try_find_leap_seconds/1` checks UTC coverage.
   `Sidereon.utc_to_tai_jd/1` and `Sidereon.tai_to_utc_jd/1` preserve the
   order of two-part Julian dates across leap seconds. For UTC products,
   `Sidereon.GNSS.SP3.position/4` accepts leap labels such as
@@ -651,6 +656,35 @@ values (including `:earth_orientation`) with the refusal details.
   `Sidereon.GNSS.QC.chi2_inv_accurate/2`, `chi2_isf_accurate/2`,
   `chi2_inv_cephes/2`, and `chi2_isf_cephes/2` expose the compensated
   extreme-tail and Cephes chi-square quantile routines directly.
+
+```elixir
+alias Sidereon.GNSS.RTK.{RelposOptions, RtklibRelpos}
+
+# Static baseline. Each update returns a new filter value.
+options = %{
+  RelposOptions.default()
+  | mode: :static,
+    dynamics: false,
+    glonass_ambiguity_mode: :off,
+    base_ecef_m: base_ecef_m
+}
+
+{:ok, filter} = RtklibRelpos.new(options)
+
+filter =
+  Enum.reduce(epochs, filter, fn epoch, filter ->
+    {:ok, filter, _rover_fix_ok?} = RtklibRelpos.update(filter, epoch)
+    filter
+  end)
+
+RtklibRelpos.status(filter)           # :fixed, :float, ...
+RtklibRelpos.position_ecef_m(filter)  # rover ECEF in metres
+
+# TAI − UTC, and a two-part UTC Julian date carried to TAI and back.
+{:ok, 37.0} = Sidereon.try_find_leap_seconds(2_460_000.5)
+{:ok, tai} = Sidereon.utc_to_tai_jd({2_460_000.5, 0.25})
+{:ok, {_day, _fraction}} = Sidereon.tai_to_utc_jd(tai)
+```
 
 ## Other languages
 
