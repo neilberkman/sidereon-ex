@@ -89,6 +89,7 @@ mod sidereal;
 mod signal;
 mod source_localization;
 mod sp3;
+mod sp3_store_grid;
 mod space_weather;
 mod spp;
 mod ssr;

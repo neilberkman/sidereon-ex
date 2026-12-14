@@ -594,12 +594,14 @@ defmodule Sidereon.GNSS.PreciseEphemeris.Interpolant do
   preserves each scalar result in `batch.results`.
 
   Epochs are seconds since J2000 in the source time scale. Pass
-  `epoch_grid: :sp3_civil` to query a parsed SP3 product or an interpolant
-  made from it using the grid from `SP3.civil_epochs_j2000_seconds/1`.
-  Use `position_at_epoch_query/3` when a cached product needs the exact
-  fraction of an ordinary civil timestamp.
-  For a parsed SP3 product, `extrapolate: false` reports gaps outside its
-  retained span.
+  `epoch_grid: :sp3_civil` to use the grid from
+  `SP3.civil_epochs_j2000_seconds/1` with a parsed product, cached interpolant
+  or reopened product store. A scalar that uniquely identifies a UTC or GLO
+  SP3 record uses the record's epoch. Use `position_at_epoch_query/3` to
+  supply a subsecond epoch independently of the scalar grid.
+  `extrapolate: false` reports gaps outside the retained span for parsed
+  products, sample sources, cached interpolants and reopened stores that
+  retain the product grid.
   """
   @spec states_at_j2000_s(source(), [String.t()], [number()]) :: {:ok, StateBatch.t()} | {:error, term()}
   @spec states_at_j2000_s(source(), [String.t()], [number()], keyword()) :: {:ok, StateBatch.t()} | {:error, term()}

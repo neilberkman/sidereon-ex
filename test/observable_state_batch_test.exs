@@ -4,6 +4,7 @@ defmodule Sidereon.ObservableStateBatchTest do
   alias Sidereon.GNSS.Observables
   alias Sidereon.GNSS.PreciseEphemeris
   alias Sidereon.GNSS.PreciseEphemeris.Interpolant
+  alias Sidereon.GNSS.PreciseEphemeris.InterpolantArtifact
   alias Sidereon.GNSS.PreciseEphemeris.StateBatch
   alias Sidereon.GNSS.SP3
   alias Sidereon.Test.CoreGolden
@@ -65,6 +66,27 @@ defmodule Sidereon.ObservableStateBatchTest do
 
     assert StateBatch.missing_position_ecef_m() == {:nan, :nan, :nan}
     assert Enum.at(batch.positions_ecef_m, 1) == StateBatch.missing_position_ecef_m()
+  end
+
+  test "parsed, cached and reopened interpolants honor the extrapolation option" do
+    assert {:ok, sp3} = SP3.parse(File.read!(@sp3_path))
+    assert {:ok, cached} = Interpolant.from_sp3(sp3)
+    assert {:ok, bytes} = InterpolantArtifact.artifact_bytes(cached)
+    assert {:ok, reopened} = InterpolantArtifact.open(bytes)
+
+    sat = hd(SP3.satellite_ids(sp3))
+    [first | _] = epochs = SP3.epochs_j2000_seconds(sp3)
+    last = List.last(epochs)
+    satellites = List.duplicate(sat, 4)
+    queries = [first - 1.0, first, last, last + 1.0]
+
+    for source <- [sp3, cached, reopened] do
+      assert {:ok, %StateBatch{statuses: [:gap, :valid, :valid, :gap]}} =
+               Interpolant.states_at_j2000_s(source, satellites, queries, extrapolate: false)
+
+      assert {:ok, %StateBatch{statuses: [:valid, :valid, :valid, :valid]}} =
+               Interpolant.states_at_j2000_s(source, satellites, queries, extrapolate: true)
+    end
   end
 
   test "detailed observable state batch retains core causes for error rows" do

@@ -297,13 +297,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Scalar state and range requests use J2000 seconds in the source time scale
   for parsed, sample-built, cached and reopened sources. A scalar that uniquely
   identifies an ordinary UTC or GLO node on the source-scale grid uses the
-  stored epoch. At fractional nodes on the `:sp3_civil` grid, cached and
-  reopened interpolants can still lose precision. Use
-  `Interpolant.position_at_epoch_query/3` for an exact query.
+  stored epoch. On the `:sp3_civil` grid, scalars that uniquely identify a
+  UTC or GLO record use its epoch in parsed, cached and reopened products,
+  including fractional UTC records before 1960.
 - SP3 civil coverage checks retain the precision of the query through the
   product boundaries. UTC queries validate leap labels against the civil day.
 - SP3 ephemeris sampling and default batch interpolation report gaps outside
-  the retained product span.
+  the retained product span. With `extrapolate: false`, interpolant batches
+  report the same gaps for parsed products, cached interpolants and reopened
+  stores with a retained product epoch grid. Fractional UTC endpoints from
+  `SP3.epochs_j2000_seconds/1` are included after reopening a store.
 - Checked RTKLIB DOP rejects coplanar sight lines. PPP updates reject singular
   innovations and negative posterior variances, reporting the affected state
   index for a negative variance. ARG2 retains finite displacements at large

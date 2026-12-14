@@ -13,8 +13,8 @@ use sidereon_core::ephemeris::{
     observable_states_at_shared_j2000_s as core_states_at_shared_j2000_s,
     precise_interpolant_store_checksum64, MmapPreciseEphemerisInterpolant,
     ObservableEphemerisSource, ObservableStateBatch, ObservableStateElementStatus,
-    ObservablesError, PreciseEphemerisInterpolant, PreciseInterpolantError,
-    PreciseInterpolantStoreError, Sp3InterpolationOptions, Sp3State,
+    ObservablesError, PreciseEphemerisInterpolant, PreciseEphemerisSamples,
+    PreciseInterpolantError, PreciseInterpolantStoreError, Sp3, Sp3InterpolationOptions, Sp3State,
     OBSERVABLE_STATE_MISSING_POSITION_ECEF_M,
 };
 use sidereon_core::observables::ObservableState;
@@ -25,9 +25,10 @@ use sidereon_core::{Error as CoreError, GnssSatelliteId};
 use crate::observables::detailed_observables_error_term;
 use crate::precise_samples::{decode_sample, samples_error_term, SampleSourceResource, SampleTerm};
 use crate::sp3::{
-    instant_from_civil_grid, interpolation_options_error_term, position_at_civil_grid,
-    scalar_coverage, system_from_letter, uses_civil_grid, Sp3Resource,
+    instant_from_civil_grid, interpolation_options_error_term, scalar_coverage, system_from_letter,
+    unique_civil_epoch, uses_civil_grid, Sp3Resource,
 };
+use crate::sp3_store_grid::ScalarGrid;
 use crate::time::ExactEpochQueryResource;
 
 type SatTerm = (String, u8);
@@ -67,6 +68,7 @@ mod atoms {
 /// Resource handle holding a cached precise-ephemeris interpolant.
 pub struct PreciseInterpolantResource {
     pub interpolant: PreciseEphemerisInterpolant,
+    grid: ScalarGrid,
 }
 
 #[rustler::resource_impl]
@@ -75,11 +77,13 @@ impl rustler::Resource for PreciseInterpolantResource {}
 /// Resource handle holding an opened memory-mappable precise-interpolant store.
 pub struct MappedPreciseInterpolantResource {
     interpolant: RwLock<MmapPreciseEphemerisInterpolant<'static>>,
+    grid: ScalarGrid,
 }
 
 impl MappedPreciseInterpolantResource {
     fn new(interpolant: MmapPreciseEphemerisInterpolant<'static>) -> Self {
         Self {
+            grid: ScalarGrid::from_store(&interpolant),
             interpolant: RwLock::new(interpolant),
         }
     }
@@ -116,7 +120,10 @@ pub fn precise_interpolant_from_sp3<'a>(
     }
     Ok((
         atoms::ok(),
-        ResourceArc::new(PreciseInterpolantResource { interpolant }),
+        ResourceArc::new(PreciseInterpolantResource {
+            interpolant,
+            grid: ScalarGrid::from_sp3(&handle.sp3),
+        }),
     )
         .encode(env))
 }
@@ -133,6 +140,7 @@ pub fn precise_interpolant_from_samples<'a>(
         built.push(decode_sample(sample)?);
     }
 
+    let epochs = built.iter().map(|sample| sample.epoch).collect();
     let mut interpolant = match PreciseEphemerisInterpolant::from_samples(built) {
         Ok(interpolant) => interpolant,
         Err(PreciseInterpolantError::Samples(error)) => {
@@ -147,7 +155,10 @@ pub fn precise_interpolant_from_samples<'a>(
     }
     Ok((
         atoms::ok(),
-        ResourceArc::new(PreciseInterpolantResource { interpolant }),
+        ResourceArc::new(PreciseInterpolantResource {
+            interpolant,
+            grid: ScalarGrid::from_samples(epochs),
+        }),
     )
         .encode(env))
 }
@@ -169,7 +180,10 @@ pub fn precise_interpolant_from_precise_samples<'a>(
     }
     Ok((
         atoms::ok(),
-        ResourceArc::new(PreciseInterpolantResource { interpolant }),
+        ResourceArc::new(PreciseInterpolantResource {
+            interpolant,
+            grid: handle.grid.clone(),
+        }),
     )
         .encode(env))
 }
@@ -675,35 +689,40 @@ fn with_source_at_grid<R>(
             &handle.sp3,
             sp3_civil_grid,
             handle.sp3.header.time_scale,
+            &handle.sp3.epochs,
             coverage,
-            position_at_civil_grid,
+            Sp3::position,
             f,
         ))
     } else if let Ok(handle) = source.decode::<ResourceArc<SampleSourceResource>>() {
-        Ok(f(&handle.source))
+        Ok(with_interpolant_grid(
+            &handle.source,
+            sp3_civil_grid,
+            extrapolate,
+            handle.source.time_scale(),
+            &handle.grid,
+            PreciseEphemerisSamples::position,
+            f,
+        ))
     } else if let Ok(handle) = source.decode::<ResourceArc<PreciseInterpolantResource>>() {
-        Ok(with_epoch_grid(
+        Ok(with_interpolant_grid(
             &handle.interpolant,
             sp3_civil_grid,
+            extrapolate,
             handle.interpolant.time_scale(),
-            None,
-            |source, sat, seconds, epoch| match epoch {
-                Some(epoch) => source.position(sat, epoch),
-                None => source.position_at_j2000_seconds(sat, seconds),
-            },
+            &handle.grid,
+            PreciseEphemerisInterpolant::position,
             f,
         ))
     } else if let Ok(handle) = source.decode::<ResourceArc<MappedPreciseInterpolantResource>>() {
         let interpolant = handle.read();
-        Ok(with_epoch_grid(
+        Ok(with_interpolant_grid(
             &*interpolant,
             sp3_civil_grid,
+            extrapolate,
             interpolant.time_scale(),
-            None,
-            |source, sat, seconds, epoch| match epoch {
-                Some(epoch) => source.position(sat, epoch),
-                None => source.position_at_j2000_seconds(sat, seconds),
-            },
+            &handle.grid,
+            MmapPreciseEphemerisInterpolant::position,
             f,
         ))
     } else {
@@ -711,6 +730,26 @@ fn with_source_at_grid<R>(
             "expected an SP3, precise-sample, or precise-interpolant handle",
         )))
     }
+}
+
+fn with_interpolant_grid<S: ObservableEphemerisSource, R>(
+    source: &S,
+    civil_grid: bool,
+    extrapolate: bool,
+    scale: TimeScale,
+    grid: &ScalarGrid,
+    position: fn(&S, GnssSatelliteId, Instant) -> Result<Sp3State, CoreError>,
+    f: impl FnOnce(&dyn ObservableEphemerisSource) -> R,
+) -> R {
+    with_epoch_grid(
+        source,
+        civil_grid,
+        scale,
+        &grid.civil_epochs,
+        (!extrapolate).then(|| grid.coverage(civil_grid)).flatten(),
+        position,
+        f,
+    )
 }
 
 struct StateSource<F>(F);
@@ -732,8 +771,9 @@ fn with_epoch_grid<S: ObservableEphemerisSource, R>(
     source: &S,
     sp3_civil_grid: bool,
     scale: TimeScale,
+    civil_epochs: &[Instant],
     coverage: Option<(f64, f64)>,
-    position: fn(&S, GnssSatelliteId, f64, Option<Instant>) -> Result<Sp3State, CoreError>,
+    position: fn(&S, GnssSatelliteId, Instant) -> Result<Sp3State, CoreError>,
     f: impl FnOnce(&dyn ObservableEphemerisSource) -> R,
 ) -> R {
     let use_civil = sp3_civil_grid && uses_civil_grid(scale);
@@ -745,13 +785,16 @@ fn with_epoch_grid<S: ObservableEphemerisSource, R>(
             if !use_civil {
                 return source.observable_state_at_j2000_s(sat, seconds);
             }
-            let state = position(
-                source,
-                sat,
-                seconds,
-                instant_from_civil_grid(scale, seconds).map_err(ObservablesError::Ephemeris)?,
-            )
-            .map_err(ObservablesError::Ephemeris)?;
+            let epoch = match unique_civil_epoch(civil_epochs, seconds) {
+                Some(epoch) => Some(epoch),
+                None => {
+                    instant_from_civil_grid(scale, seconds).map_err(ObservablesError::Ephemeris)?
+                }
+            };
+            let Some(epoch) = epoch else {
+                return source.observable_state_at_j2000_s(sat, seconds);
+            };
+            let state = position(source, sat, epoch).map_err(ObservablesError::Ephemeris)?;
             Ok(ObservableState {
                 position_ecef_m: state.position.as_array(),
                 clock_s: state.clock_s,

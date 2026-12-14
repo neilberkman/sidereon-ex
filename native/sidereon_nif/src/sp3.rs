@@ -21,8 +21,8 @@ use sidereon_core::astro::time::civil::civil_from_julian_day_number;
 use sidereon_core::astro::time::model::{Instant, InstantRepr, JulianDateSplit, TimeScale};
 use sidereon_core::astro::time::scales::GLONASST_MINUS_UTC_S;
 use sidereon_core::astro::time::{
-    find_leap_seconds, j2000_seconds_from_split, split_julian_date, ExactEpoch, ExactEpochQuery,
-    RtklibEpoch, TimeScales,
+    find_leap_seconds, j2000_seconds, j2000_seconds_from_split, split_julian_date, ExactEpoch,
+    ExactEpochQuery, RtklibEpoch, TimeScales,
 };
 use sidereon_core::constants::{J2000_JD, SECONDS_PER_DAY};
 use sidereon_core::data::{ArchiveCompression, DistributionSource, ProductDate};
@@ -1501,7 +1501,7 @@ fn civil_shift_days(scale: TimeScale) -> f64 {
 }
 
 // A leap label uses the following civil boundary and a negative fraction.
-fn civil_node_seconds(epoch: &Instant) -> f64 {
+pub(crate) fn civil_node_seconds(epoch: &Instant) -> f64 {
     let (day, fraction) = instant_split(epoch);
     let shift = civil_shift_days(epoch.scale);
     let (origin, elapsed) = if fraction < 0.0 {
@@ -1529,30 +1529,18 @@ pub(crate) fn uses_civil_grid(scale: TimeScale) -> bool {
     matches!(scale, TimeScale::Utc | TimeScale::Glonasst)
 }
 
-pub(crate) fn position_at_civil_grid(
-    sp3: &Sp3,
-    sat: GnssSatelliteId,
-    seconds: f64,
-    epoch: Option<Instant>,
-) -> Result<Sp3State, CoreError> {
-    let evaluate = || match epoch {
-        Some(epoch) => sp3.position(sat, epoch),
-        None => sp3.position_at_j2000_seconds(sat, seconds),
-    };
-    let epochs = &sp3.epochs;
-    let Ok(index) = epochs.binary_search_by(|node| civil_node_seconds(node).total_cmp(&seconds))
-    else {
-        return evaluate();
-    };
+pub(crate) fn unique_civil_epoch(epochs: &[Instant], seconds: f64) -> Option<Instant> {
+    let index = epochs
+        .binary_search_by(|node| civil_node_seconds(node).total_cmp(&seconds))
+        .ok()?;
     if (index > 0 && civil_node_seconds(&epochs[index - 1]) == seconds)
         || epochs
             .get(index + 1)
             .is_some_and(|node| civil_node_seconds(node) == seconds)
     {
-        return evaluate();
+        return None;
     }
-
-    sp3.position(sat, epochs[index])
+    Some(epochs[index])
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]
@@ -1579,6 +1567,65 @@ pub(crate) fn scalar_coverage(sp3: &Sp3, civil_grid: bool) -> Option<(f64, f64)>
         let epochs = sp3.epochs_j2000_seconds();
         Some((*epochs.first()?, *epochs.last()?))
     }
+}
+
+/// Recover the civil label and its source-scale scalar from a product store epoch.
+pub(crate) fn stored_civil_epoch(
+    scale: TimeScale,
+    whole: i64,
+    fraction: f64,
+) -> Option<(Instant, f64)> {
+    use sidereon_core::astro::time::scales::tai_to_utc_jd;
+    use sidereon_core::constants::GPST_MINUS_TAI_S;
+
+    const UTC_START: f64 = 2_436_934.5;
+    let shift_s = (civil_shift_days(scale) * SECONDS_PER_DAY) as i64;
+    let tai = i128::from(whole) + 43_200 + GPST_MINUS_TAI_S as i128 - i128::from(shift_s);
+    let tai_day = J2000_JD - 0.5 + tai.div_euclid(86_400) as f64;
+    let tai_fraction = (tai.rem_euclid(86_400) as f64 + fraction) / SECONDS_PER_DAY;
+    let utc_fraction = match tai_to_utc_jd([tai_day, tai_fraction]) {
+        Ok([_, utc_fraction]) => utc_fraction,
+        // Before UTC, the store uses the offset at its start and nominal days.
+        Err(_) if tai_day <= UTC_START => {
+            tai_fraction - find_leap_seconds(UTC_START) / SECONDS_PER_DAY
+        }
+        Err(_) => return None,
+    };
+    let day_offset = utc_fraction.floor();
+    let day = tai_day + day_offset;
+    let day_length = if day < UTC_START {
+        SECONDS_PER_DAY
+    } else {
+        utc_day_length(day)
+    };
+    let ticks = ((utc_fraction - day_offset) * day_length * SP3_TICKS_PER_SECOND).round() as i64;
+    let ticks_per_second = SP3_TICKS_PER_SECOND as i64;
+    let day_ticks = 86_400 * ticks_per_second;
+    let length_ticks = (day_length * SP3_TICKS_PER_SECOND).round() as i64;
+    let (day, fraction, seconds) = if (day_ticks..length_ticks).contains(&ticks) {
+        let second = 60.0 + (ticks - day_ticks) as f64 / SP3_TICKS_PER_SECOND;
+        let (_, fraction) = split_julian_date(2000, 1, 1, 0, -1, second - 1.0);
+        let boundary = day + 1.0 + civil_shift_days(scale);
+        (boundary, fraction, j2000_seconds_from_split(boundary, 0.0))
+    } else {
+        let local_ticks = ticks + shift_s * ticks_per_second;
+        let local_day = day + local_ticks.div_euclid(day_ticks) as f64;
+        let local_ticks = local_ticks.rem_euclid(day_ticks);
+        let ticks_per_minute = 60 * ticks_per_second;
+        let minute = (local_ticks / ticks_per_minute) as i32;
+        let second = (local_ticks % ticks_per_minute) as f64 / SP3_TICKS_PER_SECOND;
+        let (year, month, date) = civil_from_julian_day_number((local_day + 0.5) as i64);
+        let (year, month, date) = (i32::try_from(year).ok()?, month as i32, date as i32);
+        // Form both values from the clock fields, as the SP3 reader does.
+        let (day, fraction) = split_julian_date(year, month, date, 0, minute, second);
+        (
+            day,
+            fraction,
+            j2000_seconds(year, month, date, 0, minute, second),
+        )
+    };
+    let split = JulianDateSplit::new(day, fraction).ok()?;
+    Some((Instant::from_julian_date(scale, split), seconds))
 }
 
 impl Sp3Resource {
@@ -2427,7 +2474,7 @@ type FrameReconciliationTuple = (
 /// split in `i128` as a parsed SP3 epoch line is: whole days from the civil
 /// midnight before the J2000 origin (JD 2451544.5, exact in `f64`) and the day
 /// fraction, rounded once.
-fn instant_split(epoch: &Instant) -> (f64, f64) {
+pub(crate) fn instant_split(epoch: &Instant) -> (f64, f64) {
     match epoch.repr {
         InstantRepr::JulianDate(split) => (split.jd_whole, split.fraction),
         InstantRepr::Nanos(nanos) => {

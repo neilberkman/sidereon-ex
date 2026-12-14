@@ -23,6 +23,7 @@ use sidereon_core::GnssSatelliteId;
 use crate::sp3::{
     interpolation_options_error_term, system_from_letter, time_scale_from_abbrev, Sp3Resource,
 };
+use crate::sp3_store_grid::ScalarGrid;
 
 mod atoms {
     rustler::atoms! {
@@ -68,6 +69,7 @@ type AccuracySampleTerm<'a> = (
 /// calls. Read-only after construction, so it is shared (`ResourceArc`).
 pub struct SampleSourceResource {
     pub source: PreciseEphemerisSamples,
+    pub(crate) grid: ScalarGrid,
 }
 
 #[rustler::resource_impl]
@@ -223,6 +225,7 @@ pub fn precise_samples_from_samples(
         built.push(decode_sample(sample)?);
     }
 
+    let epochs = built.iter().map(|sample| sample.epoch).collect();
     let mut source = match PreciseEphemerisSamples::from_samples(built) {
         Ok(source) => source,
         Err(err) => return Ok((atoms::error(), samples_error_term(env, err)).encode(env)),
@@ -236,7 +239,10 @@ pub fn precise_samples_from_samples(
 
     Ok((
         atoms::ok(),
-        ResourceArc::new(SampleSourceResource { source }),
+        ResourceArc::new(SampleSourceResource {
+            source,
+            grid: ScalarGrid::from_samples(epochs),
+        }),
     )
         .encode(env))
 }
@@ -257,6 +263,7 @@ pub fn precise_samples_from_samples_with_accuracy<'a>(
         built_accuracy.push(decode_accuracy_sample(sidecar)?);
     }
 
+    let epochs = built_samples.iter().map(|sample| sample.epoch).collect();
     let mut source =
         match PreciseEphemerisSamples::from_samples_with_accuracy(built_samples, built_accuracy) {
             Ok(source) => source,
@@ -271,7 +278,10 @@ pub fn precise_samples_from_samples_with_accuracy<'a>(
 
     Ok((
         atoms::ok(),
-        ResourceArc::new(SampleSourceResource { source }),
+        ResourceArc::new(SampleSourceResource {
+            source,
+            grid: ScalarGrid::from_samples(epochs),
+        }),
     )
         .encode(env))
 }

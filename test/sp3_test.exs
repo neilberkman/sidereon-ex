@@ -34,12 +34,25 @@ defmodule Sidereon.GNSS.SP3Test do
   # 02:30, the node count the position interpolator takes (RTKLIB pephpos's
   # NMAX + 1). G01 moves 100 km per epoch on each axis from the first record.
   defp sp3c_eleven_epochs do
+    sp3c_eleven_epochs("2020  6 24", "GPS", "  900.00000000", fn index ->
+      minutes = index * 15
+      hour = minutes |> div(60) |> Integer.to_string() |> String.pad_leading(2)
+      minute = minutes |> rem(60) |> Integer.to_string() |> String.pad_leading(2)
+      "#{hour} #{minute}  0.00000000"
+    end)
+  end
+
+  defp sp3c_fractional_utc_epochs(date) do
+    sp3c_eleven_epochs(date, "UTC", "    1.00000000", &"12  0 #{46 + &1}.12345678")
+  end
+
+  defp sp3c_eleven_epochs(date, scale, interval, clock) do
     header = [
-      "#cP2020  6 24  0  0  0.00000000      11 ORBIT IGS14 FIT  TST",
-      "## 2111 432000.00000000   900.00000000 59024 0.0000000000000",
+      "#cP#{date} #{clock.(0)}      11 ORBIT IGS14 FIT  TST",
+      "## 2111 432000.00000000 #{interval} 59024 0.0000000000000",
       "+    1   G01  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0",
       "++         0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0",
-      "%c G  cc GPS ccc cccc cccc cccc cccc ccccc ccccc ccccc ccccc",
+      "%c G  cc #{scale} ccc cccc cccc cccc cccc ccccc ccccc ccccc ccccc",
       "%c cc cc ccc ccc cccc cccc cccc cccc ccccc ccccc ccccc ccccc",
       "%f  1.2500000  1.025000000  0.00000000000  0.000000000000000",
       "%f  0.0000000  0.000000000  0.00000000000  0.000000000000000",
@@ -50,15 +63,10 @@ defmodule Sidereon.GNSS.SP3Test do
 
     records =
       Enum.flat_map(0..10, fn index ->
-        minutes = index * 15
-        hour = div(minutes, 60)
-        minute = rem(minutes, 60)
         step = 100.0 * index
 
         [
-          "*  2020  6 24 " <>
-            String.pad_leading(Integer.to_string(hour), 2) <>
-            " " <> String.pad_leading(Integer.to_string(minute), 2) <> "  0.00000000",
+          "*  #{date} #{clock.(index)}",
           "PG01" <>
             fmt(15_000.0 + step) <>
             fmt(-20_000.0 - step) <> fmt(5_000.0 + step) <> fmt(123.456789 + index)
@@ -325,6 +333,15 @@ defmodule Sidereon.GNSS.SP3Test do
 
       for source <- [cached, reopened] do
         assert Interpolant.position_at_epoch_query(source, "G01", exact) === {:ok, civil}
+        assert Interpolant.states_at_j2000_s(source, ["G01"], [first], epoch_grid: :sp3_civil) === {:ok, batch}
+
+        assert {:ok, %StateBatch{clocks_s: [nil, clock], statuses: [:gap, :valid]}} =
+                 Interpolant.states_at_j2000_s(source, ["G01", "G01"], [first - 1.0, first],
+                   epoch_grid: :sp3_civil,
+                   extrapolate: false
+                 )
+
+        assert clock === record.clock_s
       end
     end
 
@@ -352,6 +369,49 @@ defmodule Sidereon.GNSS.SP3Test do
         assert [{x, _, _}, _] = direct.positions_ecef_m
         assert x === record.x_m
         assert direct.statuses == [:valid, :valid]
+      end
+    end
+
+    test "reopened SP3 stores include both fractional UTC endpoints without extrapolation" do
+      assert {:ok, product} = SP3.parse(sp3c_fractional_utc_epochs("2000  1  1"))
+      assert {:ok, cached} = Interpolant.from_sp3(product)
+      assert {:ok, bytes} = InterpolantArtifact.artifact_bytes(cached)
+      assert {:ok, reopened} = InterpolantArtifact.open(bytes)
+      epochs = SP3.epochs_j2000_seconds(product)
+      first = hd(epochs)
+      last = List.last(epochs)
+      queries = [first - 1.0e-12, first, last, last + 1.0e-12]
+      satellites = List.duplicate("G01", length(queries))
+
+      assert {:ok, %StateBatch{statuses: [:gap, :valid, :valid, :gap]} = batch} =
+               Interpolant.states_at_j2000_s(product, satellites, queries, extrapolate: false)
+
+      for source <- [cached, reopened] do
+        assert Interpolant.states_at_j2000_s(source, satellites, queries, extrapolate: false) === {:ok, batch}
+      end
+    end
+
+    test "reopened SP3 stores retain a distinct fractional civil-grid node before 1960" do
+      assert {:ok, product} = SP3.parse(sp3c_fractional_utc_epochs("1959 12 31"))
+      assert {:ok, cached} = Interpolant.from_sp3(product)
+      assert {:ok, bytes} = InterpolantArtifact.artifact_bytes(cached)
+      assert {:ok, reopened} = InterpolantArtifact.open(bytes)
+      [first, second | _] = SP3.civil_epochs_j2000_seconds(product)
+      assert first < second
+      assert {:ok, record} = SP3.state(product, "G01", 0)
+
+      for extrapolate <- [true, false] do
+        opts = [epoch_grid: :sp3_civil, extrapolate: extrapolate]
+
+        assert {:ok, %StateBatch{positions_ecef_m: [{x, _, _}], clocks_s: [clock], statuses: [:valid]} = batch} =
+                 Interpolant.states_at_j2000_s(product, ["G01"], [first], opts)
+
+        assert x === record.x_m
+        assert clock === record.clock_s
+
+        for source <- [cached, reopened] do
+          assert Interpolant.states_at_j2000_s(source, ["G01"], [first], opts) === {:ok, batch}
+        end
       end
     end
 
@@ -431,6 +491,19 @@ defmodule Sidereon.GNSS.SP3Test do
       epoch = {{1961, 8, 1}, {2, 59, 59.97}}
       refute SP3.covers_epoch?(product, epoch)
       assert {:error, :invalid_epoch} = SP3.position(product, "G01", epoch, extrapolate: true)
+
+      assert {:ok, cached} = Interpolant.from_sp3(product)
+      assert {:ok, bytes} = InterpolantArtifact.artifact_bytes(cached)
+      assert {:ok, reopened} = InterpolantArtifact.open(bytes)
+      [first | _] = SP3.civil_epochs_j2000_seconds(product)
+      opts = [epoch_grid: :sp3_civil, extrapolate: false]
+
+      assert {:ok, %StateBatch{statuses: [:valid]} = batch} =
+               Interpolant.states_at_j2000_s(product, ["G01"], [first], opts)
+
+      for source <- [cached, reopened] do
+        assert Interpolant.states_at_j2000_s(source, ["G01"], [first], opts) === {:ok, batch}
+      end
     end
 
     test "ordinary UTC grid entries agree with the declared epoch and batch interpolation" do
