@@ -83,7 +83,8 @@ defmodule Sidereon.GNSS.PreciseEphemeris do
 
     * `:empty` - no samples supplied
     * `{:single_sample_satellite, satellite_id}` - no satellite has two or more
-      samples; `satellite_id` is the lowest satellite identifier supplied
+      samples; `satellite_id` is the first satellite supplied in constellation
+      order GPS, GLONASS, Galileo, BeiDou, QZSS, NavIC, SBAS, then by PRN
     * `{:non_monotonic, satellite_id}` - a satellite's epochs are not strictly increasing
     * `:mixed_timescale` - samples carry more than one time scale
     * `{:non_finite, satellite_id}` - a sample position or clock value was not finite

@@ -17,8 +17,13 @@ defmodule Sidereon.GNSS.PreciseEphemerisSamplesTest do
   ]
 
   defp gps_sample(prn, j2000_s, position, clock_s, clock_event \\ false) do
+    sat = "G" <> String.pad_leading(Integer.to_string(prn), 2, "0")
+    sat_sample(sat, j2000_s, position, clock_s, clock_event)
+  end
+
+  defp sat_sample(sat, j2000_s, position, clock_s, clock_event) do
     %PreciseEphemerisSample{
-      sat: "G" <> String.pad_leading(Integer.to_string(prn), 2, "0"),
+      sat: sat,
       epoch: %{time_scale: "GPST", jd_whole: 2_451_545.0, jd_fraction: j2000_s / 86_400.0},
       position_ecef_m: position,
       clock_s: clock_s,
@@ -68,14 +73,40 @@ defmodule Sidereon.GNSS.PreciseEphemerisSamplesTest do
       assert {:error, {:single_sample_satellite, "G21"}} = PreciseEphemeris.from_samples(samples)
     end
 
-    test "a set of single-sample satellites names the lowest satellite identifier" do
-      samples = [
-        gps_sample(22, 0.0, {-2.0e7, 1.4e7, 2.1e7}, nil),
-        gps_sample(21, 900.0, {2.0e7, 1.4e7, 2.1e7}, nil)
-      ]
+    test "a set of single-sample satellites names the first in constellation order, then PRN" do
+      # Satellite identifiers order by constellation (GPS, GLONASS, Galileo,
+      # BeiDou, QZSS, NavIC, SBAS), then by PRN. That is neither the order
+      # supplied nor the order of the identifier strings: E05, C01 and R03 name
+      # R03, not E05 or C01. Each set lists its satellites out of that order.
+      constellation_order = ~w(G30 R02 E03 C04 J05 I06 S07)
 
-      assert {:error, {:single_sample_satellite, "G21"}} = PreciseEphemeris.from_samples(samples)
-      assert {:error, {:single_sample_satellite, "G21"}} = Interpolant.from_samples(samples)
+      by_constellation =
+        for n <- 0..5 do
+          sats = Enum.drop(constellation_order, n)
+          {Enum.reverse(sats), hd(sats)}
+        end
+
+      cases =
+        [
+          {~w(G22 G21), "G21"},
+          {~w(E05 G21), "G21"},
+          {~w(E05 C01 R03), "R03"}
+        ] ++ by_constellation
+
+      for {sats, expected} <- cases do
+        samples =
+          sats
+          |> Enum.with_index()
+          |> Enum.map(fn {sat, i} -> sat_sample(sat, i * 900.0, {2.0e7, 1.4e7, 2.1e7}, nil, false) end)
+
+        accuracy = Enum.map(samples, &accuracy_sample/1)
+        error = {:error, {:single_sample_satellite, expected}}
+
+        assert {sats, PreciseEphemeris.from_samples(samples)} == {sats, error}
+        assert {sats, PreciseEphemeris.from_samples_with_accuracy(samples, accuracy)} == {sats, error}
+        assert {sats, Interpolant.from_samples(samples)} == {sats, error}
+        assert {sats, Interpolant.from_samples_with_accuracy(samples, accuracy)} == {sats, error}
+      end
     end
 
     test "a single-sample satellite beside a longer series is accepted and cannot be queried" do
