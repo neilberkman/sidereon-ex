@@ -246,6 +246,21 @@ defmodule Sidereon.GNSS.PreciseEphemeris.Interpolant do
   the caller's binary safely. Inside the resource, the core artifact reader
   borrows its numeric arrays from the owned byte span for repeated evaluation.
   Corrupt and truncated artifacts return typed `{:error, reason}` values.
+
+  Stores of versions 1 and 2, written by releases before 4.4.0, open with the
+  clock model they were written with. This also applies to `from_bytes/1`,
+  `from_path/1` and `from_path_attested/2`:
+
+    * clocks use the stored per-arc cubic splines, not the linear clocks of
+      `from_sp3/1`;
+    * an arc of three nodes, or of four or more nodes whose last two intervals
+      differ, can be refitted when the store opens, which can change its clocks
+      in the last bits; other arcs keep their stored coefficients;
+    * the stores keep no product epoch grid, so `extrapolate: false` has no
+      effect on them.
+
+  To read linear clocks, parse the SP3 product again and write a new store from
+  it with `artifact_bytes/2`.
   """
   @spec open(binary()) :: {:ok, t()} | {:error, term()}
   def open(bytes) when is_binary(bytes) do

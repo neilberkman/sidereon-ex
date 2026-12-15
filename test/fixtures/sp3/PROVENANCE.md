@@ -82,3 +82,25 @@ epoch is served. Byte-identical to the core crate's fixture of the same name.
   `8d3896583b8d2662d3012485c5c92f52a72124ccf199eb24760464411f968d6b`.
 - **Rebuild recipe:**
   `test/fixtures/rtk/generators/cd_phase1_pasa_scoa_2026_120.py`.
+
+## `store_v2/`
+
+- **`g01_quadratic_clock.sp3`:** hand-authored SP3-c product, not a
+  redistributed one. G01 has eleven records at 15-minute epochs, 00:00 through
+  02:30 GPST on 2020-06-24. Positions move 100 km per epoch on each axis.
+  Clocks are 123.456789 + 0.5 i^2 microseconds at epoch i, so cubic and linear
+  clock interpolation differ between nodes.
+- **`g01_quadratic_clock_v2.store`:** the version 2 precise-interpolant store
+  that sidereon 4.3.0 (`sidereon-core` 4.3.0) writes for that product with
+  `Interpolant.artifact_bytes/2`.
+- **`g01_quadratic_clock_v2.json`:** the G01 states that sidereon 4.3.0 reads
+  back from the store, with the writer versions and the sha256 of both inputs.
+- **Generator:** `store_v2/generate.exs`, run from a sidereon v4.3.0 source
+  tree with Elixir 1.19.4 on OTP 28 and the NIF built from source:
+  `SIDEREON_BUILD=1 MIX_ENV=test mix run <this tree>/test/fixtures/sp3/store_v2/generate.exs <this tree>/test/fixtures/sp3/store_v2/g01_quadratic_clock.sp3 <output dir>`.
+- **sha256:**
+  - `g01_quadratic_clock.sp3`:
+    `99bc4a2900310bfd34ab087b527545465a7af50de4d99f6f1ba565c8db560171`
+  - `g01_quadratic_clock_v2.store` (5888 bytes):
+    `ee52efb6c189d370e46b2550c7027f16f4c2916b6772b71453d984a1312e0b51`
+- **Use:** `sp3_store_v2_test.exs`, which pins how 4.4.0 reads version 2 stores.

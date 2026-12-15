@@ -19,6 +19,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The 4.4.0 notes also left out that `Sidereon.GNSS.SP3.precise_ephemeris_samples/1`
   omits a record whose position carries an SP3 text sentinel such as
   `999999.999999`. 4.3.0 extracted that record.
+- The docs of `Sidereon.GNSS.PreciseEphemeris.Interpolant.open/1` describe
+  stores of versions 1 and 2, written by releases before 4.4.0, where the 4.4.0
+  notes said only that earlier stores remain readable. Their clocks keep the
+  stored per-arc cubic splines rather than the linear clocks of `from_sp3/1`.
+  An arc of three nodes, or of four or more nodes whose last two intervals
+  differ, can be refitted when the store opens and change in its last bits.
+  `extrapolate: false` has no effect on these stores, which keep no product
+  epoch grid. Parse the SP3 product again and write a new store to read linear
+  clocks.
 
 ## [4.4.0] - 2026-12-14
 
