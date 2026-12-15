@@ -75,12 +75,15 @@ defmodule Sidereon.GNSS.PreciseEphemeris do
   `Sidereon.GNSS.PreciseEphemerisSample` structs.
 
   Samples are grouped by satellite. Each satellite's series must be strictly
-  increasing in epoch and carry at least two samples, and every sample must share
-  one time scale. Returns `{:ok, %Sidereon.GNSS.PreciseEphemeris{}}`, or
-  `{:error, reason}` where `reason` is one of the structural validation reasons:
+  increasing in epoch, and every sample must share one time scale. At least one
+  satellite must carry two or more samples. A satellite with a single sample
+  joins the shared epoch axis but cannot be queried: its states are gaps.
+  Returns `{:ok, %Sidereon.GNSS.PreciseEphemeris{}}`, or `{:error, reason}`
+  where `reason` is one of the structural validation reasons:
 
     * `:empty` - no samples supplied
-    * `{:single_sample_satellite, satellite_id}` - a satellite has only one sample
+    * `{:single_sample_satellite, satellite_id}` - no satellite has two or more
+      samples; `satellite_id` is the lowest satellite identifier supplied
     * `{:non_monotonic, satellite_id}` - a satellite's epochs are not strictly increasing
     * `:mixed_timescale` - samples carry more than one time scale
     * `{:non_finite, satellite_id}` - a sample position or clock value was not finite

@@ -2,6 +2,7 @@ defmodule Sidereon.GNSS.PreciseEphemerisSamplesTest do
   use ExUnit.Case, async: true
 
   alias Sidereon.GNSS.{Observables, PreciseEphemeris, PreciseEphemerisSample, SP3}
+  alias Sidereon.GNSS.PreciseEphemeris.Interpolant
   alias Sidereon.GNSS.PreciseEphemeris.StateBatch
   alias Sidereon.GNSS.PreciseEphemerisAccuracySample
   alias Sidereon.NIF
@@ -24,6 +25,9 @@ defmodule Sidereon.GNSS.PreciseEphemerisSamplesTest do
       clock_event: clock_event
     }
   end
+
+  defp float_bits({x, y, z}), do: Enum.map([x, y, z], &float_bits/1)
+  defp float_bits(value) when is_float(value), do: <<value::float-64>>
 
   defp accuracy_sample(sample, variance \\ {:known, 0.0}) do
     %PreciseEphemerisAccuracySample{
@@ -62,6 +66,60 @@ defmodule Sidereon.GNSS.PreciseEphemerisSamplesTest do
     test "single-sample satellite" do
       samples = [gps_sample(21, 0.0, {2.0e7, 1.4e7, 2.1e7}, 1.0e-6)]
       assert {:error, {:single_sample_satellite, "G21"}} = PreciseEphemeris.from_samples(samples)
+    end
+
+    test "a set of single-sample satellites names the lowest satellite identifier" do
+      samples = [
+        gps_sample(22, 0.0, {-2.0e7, 1.4e7, 2.1e7}, nil),
+        gps_sample(21, 900.0, {2.0e7, 1.4e7, 2.1e7}, nil)
+      ]
+
+      assert {:error, {:single_sample_satellite, "G21"}} = PreciseEphemeris.from_samples(samples)
+      assert {:error, {:single_sample_satellite, "G21"}} = Interpolant.from_samples(samples)
+    end
+
+    test "a single-sample satellite beside a longer series is accepted and cannot be queried" do
+      g22 = gps_sample(22, 0.0, {-2.0e7, 1.4e7, 2.1e7}, 3.0e-6)
+
+      two_node = [
+        gps_sample(21, 0.0, {2.0e7, 1.4e7, 2.1e7}, 1.0e-6),
+        gps_sample(21, 900.0, {2.01e7, 1.39e7, 2.11e7}, 2.0e-6),
+        g22
+      ]
+
+      assert {:ok, %PreciseEphemeris{}} = PreciseEphemeris.from_samples(two_node)
+      assert {:ok, %Interpolant{}} = Interpolant.from_samples(two_node)
+
+      # Eleven G21 records fill the position stencil, so G21 has interior states.
+      g21 =
+        for index <- 0..10 do
+          step = index * 1.0e4
+          clock = 1.0e-6 * (1 + index * index)
+          gps_sample(21, index * 900.0, {2.0e7 + step, 1.4e7 - step, 2.1e7 + step}, clock)
+        end
+
+      samples = g21 ++ [g22]
+      {:ok, g21_only} = PreciseEphemeris.from_samples(g21)
+
+      assert {:ok, %StateBatch{statuses: [:valid]} = expected} =
+               Interpolant.states_at_j2000_s(g21_only, ["G21"], [450.0])
+
+      assert {:ok, source} = PreciseEphemeris.from_samples(samples)
+
+      assert {:ok, with_accuracy} =
+               PreciseEphemeris.from_samples_with_accuracy(samples, Enum.map(samples, &accuracy_sample/1))
+
+      assert {:ok, interpolant} = Interpolant.from_samples(samples)
+
+      for handle <- [source, with_accuracy, interpolant] do
+        assert {:ok, batch} =
+                 Interpolant.states_at_j2000_s(handle, ["G21", "G22", "G22"], [450.0, 0.0, 450.0])
+
+        assert batch.statuses == [:valid, :gap, :gap]
+        assert tl(batch.results) == [{:error, :epoch_out_of_range}, {:error, :epoch_out_of_range}]
+        assert float_bits(hd(batch.positions_ecef_m)) == float_bits(hd(expected.positions_ecef_m))
+        assert float_bits(hd(batch.clocks_s)) == float_bits(hd(expected.clocks_s))
+      end
     end
 
     test "non-monotonic epochs" do

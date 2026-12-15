@@ -113,8 +113,10 @@ defmodule Sidereon.GNSS.PreciseEphemeris.Interpolant do
   Build a cached interpolant directly from precise ephemeris samples.
 
   Samples are `Sidereon.GNSS.PreciseEphemerisSample` structs. They must use one
-  time scale, be grouped into at least two strictly increasing epochs per
-  satellite, and carry finite positions and clocks. Validation reasons match
+  time scale, carry finite positions and clocks, and give each satellite
+  strictly increasing epochs. At least one satellite must carry two or more
+  samples. A satellite with a single sample joins the shared epoch axis but
+  cannot be queried: its states are gaps. Validation reasons match
   `Sidereon.GNSS.PreciseEphemeris.from_samples/1`.
 
   Options:
