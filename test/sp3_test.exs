@@ -691,4 +691,24 @@ defmodule Sidereon.GNSS.SP3Test do
              }
     end
   end
+
+  describe "precise_ephemeris_samples/1" do
+    test "omits a record whose position carries the SP3 text sentinel" do
+      record = "PG01  15000.000000 -20000.000000   5000.000000    123.456789"
+      sentinel = "PG01 999999.999999 -20000.000000   5000.000000    123.456789"
+      {:ok, product} = SP3.parse(@sp3c)
+      {:ok, flagged} = SP3.parse(String.replace(@sp3c, record, sentinel))
+
+      samples = SP3.precise_ephemeris_samples(product)
+      [first_epoch, second_epoch] = Enum.uniq(Enum.map(samples, & &1.epoch))
+
+      assert Enum.map(samples, &{&1.sat, &1.epoch}) == [
+               {"G01", first_epoch},
+               {"G02", first_epoch},
+               {"G01", second_epoch}
+             ]
+
+      assert SP3.precise_ephemeris_samples(flagged) == tl(samples)
+    end
+  end
 end

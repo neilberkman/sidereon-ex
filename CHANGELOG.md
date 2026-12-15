@@ -6,6 +6,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- The docs of `Sidereon.GNSS.PreciseEphemeris.from_samples/2` and
+  `Sidereon.GNSS.PreciseEphemeris.Interpolant.from_samples/2` state the sample
+  rule that 4.4.0 applies, which the 4.4.0 notes left out. At least one
+  satellite needs two or more samples. A satellite with a single sample joins
+  the shared epoch axis, and its states are gaps.
+  `{:single_sample_satellite, id}` means that no satellite has two samples, and
+  it names the lowest satellite identifier. 4.3.0 refused any satellite with a
+  single sample.
+- The 4.4.0 notes also left out that `Sidereon.GNSS.SP3.precise_ephemeris_samples/1`
+  omits a record whose position carries an SP3 text sentinel such as
+  `999999.999999`. 4.3.0 extracted that record.
+
 ## [4.4.0] - 2026-12-14
 
 ### Added
