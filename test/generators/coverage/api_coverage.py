@@ -7,6 +7,10 @@ revision):
 
     python3 test/generators/coverage/api_coverage.py <core crates dir> <core revision>
 
+CI runs .github/scripts/check-api-coverage.sh, which passes the registry
+sources of the sidereon-core and sidereon releases that Cargo.lock pins, with
+the revision their packages record, and fails when COVERAGE.md changes.
+
 An item is public when every module on its path is declared `pub mod`, or when
 a public module re-exports it with `pub use`. Module-level items are `pub fn`,
 `struct`, `enum`, `trait`, `type`, `const` and `static` declarations at column
