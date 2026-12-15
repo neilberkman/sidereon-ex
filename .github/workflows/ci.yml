@@ -114,6 +114,13 @@ jobs:
 
       - run: mix compile --warnings-as-errors
 
+      # COVERAGE.md lists the pinned core's public items and the native files
+      # that use them. Regenerate it from the registry sources Cargo.lock pins
+      # and fail when the committed file differs.
+      - name: Check COVERAGE.md against the pinned core
+        if: matrix.os == 'ubuntu-latest' && matrix.elixir == '1.19'
+        run: bash .github/scripts/check-api-coverage.sh
+
       - run: mix test
 
       - name: Validate the published-consumer contract against the candidate NIF
