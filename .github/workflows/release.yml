@@ -13,10 +13,12 @@ name: Publish to Hex
 # pull request cannot obtain the token.
 #
 # The workflow runs when a version tag is pushed. The precompiled NIFs are
-# built from the release branch beforehand and their checksums committed, so
-# the tag is pushed once, on the checksum-complete commit; the first step
-# refuses any other commit. It can also be started by hand on a tag to retry
-# a failed run.
+# built beforehand, from the release branch or from a preparation tag that is
+# later moved, and their checksums committed. The first step refuses any
+# commit other than the checksum-complete one. Hex is staged only after CI
+# has passed on the commit and precompiled-nifs.yml has published the tag's
+# GitHub release with the archives the checksum file records. It can also be
+# started by hand on a tag to retry a failed run.
 
 on:
   push:
@@ -92,6 +94,33 @@ jobs:
             exit 1
           done
           echo "CI did not finish for ${GITHUB_SHA}" >&2
+          exit 1
+
+      # Consumers of the Hex package download the archives the checksum file
+      # names from this tag's GitHub release, which precompiled-nifs.yml
+      # publishes after checking them. A draft release is not visible to this
+      # job's token, so wait until the published release appears.
+      - name: Require the published NIF release for this tag
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          source .github/scripts/nif-release-published.sh
+          for attempt in $(seq 1 180); do
+            if release="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${GITHUB_REF_NAME}")"; then
+              if published_nif_release checksum-Elixir.Sidereon.NIF.exs <<<"$release"; then
+                echo "${GITHUB_REF_NAME} is published with the archives the checksum file records"
+                exit 0
+              fi
+              if jq -e '.draft == false' >/dev/null <<<"$release"; then
+                echo "the published ${GITHUB_REF_NAME} release does not match the checksum file" >&2
+                exit 1
+              fi
+            fi
+            echo "attempt ${attempt}: waiting for the published ${GITHUB_REF_NAME} release"
+            sleep 30
+          done
+          echo "${GITHUB_REF_NAME} was not published with its NIF archives" >&2
           exit 1
 
       - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1

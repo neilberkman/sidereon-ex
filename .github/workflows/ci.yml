@@ -47,6 +47,11 @@ jobs:
           tar -xzf actionlint.tar.gz actionlint
           ./actionlint -shellcheck= -pyflakes=
 
+      - name: Test the release workflow scripts
+        run: |
+          bash .github/scripts/nif-asset-inputs-test.sh
+          bash .github/scripts/nif-release-published-test.sh
+
   packaged-source-build:
     name: Packaged source-build release gate
     uses: ./.github/workflows/packaged-source-build.yml
