@@ -14,8 +14,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   satellite needs two or more samples. A satellite with a single sample joins
   the shared epoch axis, and its states are gaps.
   `{:single_sample_satellite, id}` means that no satellite has two samples, and
-  it names the lowest satellite identifier. 4.3.0 refused any satellite with a
-  single sample.
+  it names the first satellite supplied in constellation order GPS, GLONASS,
+  Galileo, BeiDou, QZSS, NavIC, SBAS, then by PRN. 4.3.0 refused any satellite
+  with a single sample.
 - The 4.4.0 notes also left out that `Sidereon.GNSS.SP3.precise_ephemeris_samples/1`
   omits a record whose position carries an SP3 text sentinel such as
   `999999.999999`. 4.3.0 extracted that record.
