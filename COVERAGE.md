@@ -1,6 +1,6 @@
 # Core API coverage
 
-Public module-level items of `sidereon-core` and `sidereon` at core revision `0df27c582267ffbb5a37a191604d2218937aaf68`,
+Public module-level items of `sidereon-core` and `sidereon` at core revision `7694336d9e25022fcb10df1485304e1762f84f54`,
 and the native source files that expose each item.
 
 - Items: 3089
