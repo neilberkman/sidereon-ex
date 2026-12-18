@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 4.5.0 orbit attitude and continuous propagation",
+  "source": "sidereon-core 4.5.1 orbit attitude and continuous propagation",
   "modes": {
     "nominal": {
       "epoch": "0x0000000000000000",
