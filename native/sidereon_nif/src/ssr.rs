@@ -4,6 +4,8 @@ use std::sync::Mutex;
 use rustler::{Encoder, Env, Error, NifResult, ResourceArc, Term};
 use sidereon_core::astro::time::model::{GnssWeekTow, TimeScale};
 use sidereon_core::ephemeris::{self, EphemerisSampleStatus};
+use sidereon_core::observables::ObservableEphemerisSource;
+use sidereon_core::positioning::EphemerisSource;
 use sidereon_core::ssr::{
     MissingCorrectionAction, RegionalPolicy, SsrClockCorrection, SsrCorrectedEphemeris,
     SsrCorrectionSizePolicy, SsrCorrectionStore, SsrFallbackPolicy, SsrNavigationMessage,
@@ -691,6 +693,70 @@ fn ssr_source_exact_epoch_hook<'a>(
         &hook,
         position,
     ))
+}
+
+#[rustler::nif]
+#[allow(clippy::too_many_arguments)]
+fn ssr_query_time_scale(
+    broadcast: ResourceArc<BroadcastResource>,
+    store: ResourceArc<SsrStoreResource>,
+    fallback_to_broadcast: bool,
+    regional_providers: Vec<u16>,
+    size_policy: String,
+    satellite_antex: Option<ResourceArc<crate::antex::AntexResource>>,
+    attitude: String,
+) -> NifResult<Option<String>> {
+    let size_policy = correction_size_policy(&size_policy)?;
+    let attitude = satellite_attitude(&attitude)?;
+    let store = lock_store(&store)?;
+    let source = configured_source(
+        &broadcast,
+        &store,
+        fallback_policy(fallback_to_broadcast, regional_providers),
+        size_policy,
+        attitude,
+        satellite_antex.as_deref(),
+    );
+    Ok(source
+        .query_time_scale()
+        .map(|scale| scale.abbrev().to_string()))
+}
+
+#[rustler::nif]
+#[allow(clippy::too_many_arguments)]
+fn ssr_velocity_selected_at_epoch_query<'a>(
+    env: Env<'a>,
+    broadcast: ResourceArc<BroadcastResource>,
+    store: ResourceArc<SsrStoreResource>,
+    satellite_id: String,
+    epoch: ResourceArc<ExactEpochQueryResource>,
+    selection_j2000_s: f64,
+    fallback_to_broadcast: bool,
+    regional_providers: Vec<u16>,
+    size_policy: String,
+    satellite_antex: Option<ResourceArc<crate::antex::AntexResource>>,
+    attitude: String,
+) -> NifResult<Term<'a>> {
+    let satellite = sat_id(&satellite_id)?;
+    let size_policy = correction_size_policy(&size_policy)?;
+    let attitude = satellite_attitude(&attitude)?;
+    let store = lock_store(&store)?;
+    let source = configured_source(
+        &broadcast,
+        &store,
+        fallback_policy(fallback_to_broadcast, regional_providers),
+        size_policy,
+        attitude,
+        satellite_antex.as_deref(),
+    );
+    match source.velocity_selected_at_epoch_query(satellite, &epoch.query, selection_j2000_s) {
+        Ok([vx, vy, vz]) => Ok((atoms::ok(), (vx, vy, vz)).encode(env)),
+        Err(error) => Ok((
+            atoms::error(),
+            crate::observables::detailed_observables_error_term(env, &error),
+        )
+            .encode(env)),
+    }
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]

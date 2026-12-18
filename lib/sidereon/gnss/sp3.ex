@@ -1412,6 +1412,42 @@ defmodule Sidereon.GNSS.SP3 do
     do: {:error, :invalid_exact_epoch_query}
 
   @doc """
+  Return the time scale in which this SP3 source is queried, or `nil` when none is declared.
+  """
+  @spec query_time_scale(t()) :: String.t() | nil
+  def query_time_scale(%__MODULE__{handle: handle}) do
+    NIF.sp3_query_time_scale(handle)
+  rescue
+    error in ErlangError ->
+      reraise ArgumentError,
+              [message: "could not read SP3 query time scale: #{NifCall.describe(error)}"],
+              __STACKTRACE__
+  end
+
+  @doc """
+  Evaluate ECEF velocity in metres per second at an exact transmission epoch query
+  using the record selected at `selection_j2000_s`.
+  """
+  @spec velocity_selected_at_epoch_query(t(), String.t(), ExactEpochQuery.t(), number()) ::
+          {:ok, {float(), float(), float()}} | {:error, term()}
+  def velocity_selected_at_epoch_query(
+        %__MODULE__{handle: handle},
+        sat_id,
+        %ExactEpochQuery{handle: epoch_query},
+        selection_j2000_s
+      )
+      when is_binary(sat_id) and is_number(selection_j2000_s) do
+    with {:ok, letter, prn} <- Types.parse_sat_id(sat_id) do
+      NIF.sp3_velocity_selected_at_epoch_query(handle, letter, prn, epoch_query, selection_j2000_s / 1.0)
+    end
+  rescue
+    error in ErlangError -> NifCall.error(error, __STACKTRACE__, :sp3_velocity_selected_at_epoch_query)
+  end
+
+  def velocity_selected_at_epoch_query(_sp3, _satellite, _epoch_query, _selection_j2000_s),
+    do: {:error, :invalid_exact_epoch_query}
+
+  @doc """
   Merge several SP3 products from different analysis centers into one consistent
   precise-ephemeris dataset.
 

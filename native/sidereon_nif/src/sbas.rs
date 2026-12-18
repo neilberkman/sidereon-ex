@@ -1,6 +1,7 @@
 use rustler::{Binary, Encoder, Env, Error, NifResult, ResourceArc, Term};
 use sidereon_core::astro::time::model::{GnssWeekTow, TimeScale};
 use sidereon_core::ephemeris::{self, EphemerisSampleStatus, EphemerisSource};
+use sidereon_core::observables::ObservableEphemerisSource;
 use sidereon_core::sbas::{
     parse_ems_lines, parse_ems_log, parse_rtklib_lines, parse_rtklib_log, sat_to_sbas_prn,
     sbas_prn_to_sat, SbasBlock, SbasCorrectedEphemeris, SbasCorrectionStore, SbasDeparture,
@@ -1582,6 +1583,45 @@ fn sbas_source_exact_epoch_hook<'a>(
         &hook,
         position,
     ))
+}
+
+#[rustler::nif]
+fn sbas_query_time_scale(
+    broadcast: ResourceArc<BroadcastResource>,
+    store: ResourceArc<SbasStoreResource>,
+    geo_id: String,
+    mode: String,
+) -> NifResult<Option<String>> {
+    let geo = sbas_geo(&geo_id)?;
+    let source = corrected_source(&broadcast, &store, geo, &mode)?;
+    Ok(source
+        .query_time_scale()
+        .map(|scale| scale.abbrev().to_string()))
+}
+
+#[rustler::nif]
+#[allow(clippy::too_many_arguments)]
+fn sbas_velocity_selected_at_epoch_query<'a>(
+    env: Env<'a>,
+    broadcast: ResourceArc<BroadcastResource>,
+    store: ResourceArc<SbasStoreResource>,
+    geo_id: String,
+    satellite_id: String,
+    epoch: ResourceArc<ExactEpochQueryResource>,
+    selection_j2000_s: f64,
+    mode: String,
+) -> NifResult<Term<'a>> {
+    let geo = sbas_geo(&geo_id)?;
+    let satellite = sat_id(&satellite_id)?;
+    let source = corrected_source(&broadcast, &store, geo, &mode)?;
+    match source.velocity_selected_at_epoch_query(satellite, &epoch.query, selection_j2000_s) {
+        Ok([vx, vy, vz]) => Ok((atoms::ok(), (vx, vy, vz)).encode(env)),
+        Err(error) => Ok((
+            atoms::error(),
+            crate::observables::detailed_observables_error_term(env, &error),
+        )
+            .encode(env)),
+    }
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]

@@ -40,6 +40,7 @@ use sidereon_core::ephemeris::{
     Sp3MergeInputIdentityError, Sp3RoundingReport, Sp3State, Sp3WriteError, SpeedBound,
     StencilExtent, TransitionReason, WindowContinuityDecision, WindowContinuityVerdict,
 };
+use sidereon_core::observables::ObservableEphemerisSource;
 use sidereon_core::positioning::EphemerisSource;
 use sidereon_core::{Error as CoreError, GnssSatelliteId, GnssSystem};
 use std::cmp::Ordering;
@@ -1569,6 +1570,66 @@ pub(crate) fn scalar_coverage(sp3: &Sp3, civil_grid: bool) -> Option<(f64, f64)>
     }
 }
 
+fn forward_civil_fraction(scale: TimeScale, offset: i64, fraction: f64) -> f64 {
+    if scale == TimeScale::Utc && offset > 0 {
+        let sum = fraction + offset as f64;
+        let carry = sum.floor();
+        if carry == offset as f64 {
+            return sum - carry;
+        }
+    }
+    fraction
+}
+
+enum RecoveredFraction {
+    Sp3Tick(i64),
+    Nano(i64),
+    Raw(f64),
+}
+
+fn recover_civil_fraction(scale: TimeScale, offset: i64, fraction: f64) -> RecoveredFraction {
+    let ticks10 = (fraction * SP3_TICKS_PER_SECOND).round();
+    if (0.0..SP3_TICKS_PER_SECOND).contains(&ticks10)
+        && forward_civil_fraction(scale, offset, ticks10 / SP3_TICKS_PER_SECOND) == fraction
+    {
+        return RecoveredFraction::Sp3Tick(ticks10 as i64);
+    }
+    const NANOS_PER_SECOND: f64 = 1_000_000_000.0;
+    let nanos = (fraction * NANOS_PER_SECOND).round();
+    if (0.0..NANOS_PER_SECOND).contains(&nanos)
+        && forward_civil_fraction(scale, offset, nanos / NANOS_PER_SECOND) == fraction
+    {
+        return RecoveredFraction::Nano(nanos as i64);
+    }
+    RecoveredFraction::Raw(fraction)
+}
+
+/// Recover the exact F11.8 grid timestamp when a split Julian date encodes one.
+pub(crate) fn grid_tick_j2000_seconds(split: JulianDateSplit) -> Option<f64> {
+    if (split.jd_whole + 0.5).fract() != 0.0 || !(0.0..1.0).contains(&split.fraction) {
+        return None;
+    }
+    const TICKS_PER_SECOND: i128 = 100_000_000;
+    const MINUTE_TICKS: i128 = 60 * TICKS_PER_SECOND;
+    let tick = (split.fraction * SECONDS_PER_DAY * SP3_TICKS_PER_SECOND).round() as i128;
+    if !(0..86_400 * TICKS_PER_SECOND).contains(&tick) {
+        return None;
+    }
+    let total_minutes = i32::try_from(tick / MINUTE_TICKS).ok()?;
+    let hour = total_minutes / 60;
+    let minute = total_minutes % 60;
+    let second = (tick % MINUTE_TICKS) as f64 / SP3_TICKS_PER_SECOND;
+    let (year, month, date) = civil_from_julian_day_number((split.jd_whole + 0.5) as i64);
+    let (year, month, date) = (i32::try_from(year).ok()?, month as i32, date as i32);
+    let (rebuilt_whole, rebuilt_fraction) =
+        split_julian_date(year, month, date, hour, minute, second);
+    if rebuilt_whole == split.jd_whole && rebuilt_fraction == split.fraction {
+        Some(j2000_seconds(year, month, date, hour, minute, second))
+    } else {
+        None
+    }
+}
+
 /// Recover the civil label and its source-scale scalar from a product store epoch.
 pub(crate) fn stored_civil_epoch(
     scale: TimeScale,
@@ -1579,6 +1640,7 @@ pub(crate) fn stored_civil_epoch(
     use sidereon_core::constants::GPST_MINUS_TAI_S;
 
     const UTC_START: f64 = 2_436_934.5;
+    const INTEGER_LEAP_START: f64 = 2_441_317.5;
     let shift_s = (civil_shift_days(scale) * SECONDS_PER_DAY) as i64;
     let tai = i128::from(whole) + 43_200 + GPST_MINUS_TAI_S as i128 - i128::from(shift_s);
     let tai_day = J2000_JD - 0.5 + tai.div_euclid(86_400) as f64;
@@ -1598,6 +1660,59 @@ pub(crate) fn stored_civil_epoch(
     } else {
         utc_day_length(day)
     };
+    if day >= INTEGER_LEAP_START {
+        let tai_minus_utc = find_leap_seconds(day).round() as i128;
+        let day_index = (day - (J2000_JD - 0.5)).round() as i128;
+        let utc_sec = tai - (day_index * 86_400 + tai_minus_utc);
+        let length_s = day_length.round() as i128;
+        if (0..length_s).contains(&utc_sec) {
+            let offset = (tai_minus_utc - GPST_MINUS_TAI_S as i128) as i64;
+            let recovered = recover_civil_fraction(scale, offset, fraction);
+            let recovered_fraction = match recovered {
+                RecoveredFraction::Sp3Tick(ticks) => ticks as f64 / SP3_TICKS_PER_SECOND,
+                RecoveredFraction::Nano(nanos) => nanos as f64 / 1_000_000_000.0,
+                RecoveredFraction::Raw(raw) => raw,
+            };
+            if utc_sec >= 86_400 {
+                let second = 60.0 + (utc_sec - 86_400) as f64 + recovered_fraction;
+                let (_, split_fraction) = split_julian_date(2000, 1, 1, 0, -1, second - 1.0);
+                let boundary = day + 1.0 + civil_shift_days(scale);
+                let split = JulianDateSplit::new(boundary, split_fraction).ok()?;
+                return Some((
+                    Instant::from_julian_date(scale, split),
+                    j2000_seconds_from_split(boundary, 0.0),
+                ));
+            }
+            let label_whole = whole.checked_sub(offset)?;
+            if let RecoveredFraction::Nano(nanos) = recovered {
+                let total_nanos = i128::from(label_whole)
+                    .checked_mul(1_000_000_000)?
+                    .checked_add(i128::from(nanos))?;
+                return Some((
+                    Instant::from_nanos(scale, total_nanos),
+                    label_whole as f64 + recovered_fraction,
+                ));
+            }
+            let local_sec = utc_sec + i128::from(shift_s);
+            let local_day = day + local_sec.div_euclid(86_400) as f64;
+            let local_sec_in_day = local_sec.rem_euclid(86_400) as i32;
+            let hour = local_sec_in_day / 3600;
+            let minute = (local_sec_in_day % 3600) / 60;
+            let second = (local_sec_in_day % 60) as f64 + recovered_fraction;
+            let (year, month, date) = civil_from_julian_day_number((local_day + 0.5) as i64);
+            let (year, month, date) = (i32::try_from(year).ok()?, month as i32, date as i32);
+            let (jd_whole, jd_fraction) =
+                split_julian_date(year, month, date, hour, minute, second);
+            let split = JulianDateSplit::new(jd_whole, jd_fraction).ok()?;
+            let seconds = match recovered {
+                RecoveredFraction::Sp3Tick(_) => {
+                    j2000_seconds(year, month, date, hour, minute, second)
+                }
+                _ => label_whole as f64 + recovered_fraction,
+            };
+            return Some((Instant::from_julian_date(scale, split), seconds));
+        }
+    }
     let ticks = ((utc_fraction - day_offset) * day_length * SP3_TICKS_PER_SECOND).round() as i64;
     let ticks_per_second = SP3_TICKS_PER_SECOND as i64;
     let day_ticks = 86_400 * ticks_per_second;
@@ -2422,6 +2537,38 @@ fn sp3_ephemeris_variance_at_epoch_queries(
         &state_epoch.query,
         &selection_epoch.query,
     ))
+}
+
+#[rustler::nif]
+fn sp3_query_time_scale(handle: ResourceArc<Sp3Resource>) -> Option<String> {
+    handle
+        .sp3
+        .query_time_scale()
+        .map(|scale| scale.abbrev().to_string())
+}
+
+#[rustler::nif]
+fn sp3_velocity_selected_at_epoch_query<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<Sp3Resource>,
+    system_letter: String,
+    prn: u8,
+    epoch: ResourceArc<ExactEpochQueryResource>,
+    selection_j2000_s: f64,
+) -> NifResult<Term<'a>> {
+    let system = system_from_letter(&system_letter)?;
+    let satellite = GnssSatelliteId::new(system, prn).map_err(crate::errors::invalid_input)?;
+    match handle
+        .sp3
+        .velocity_selected_at_epoch_query(satellite, &epoch.query, selection_j2000_s)
+    {
+        Ok([vx, vy, vz]) => Ok((atoms::ok(), (vx, vy, vz)).encode(env)),
+        Err(error) => Ok((
+            atoms::error(),
+            crate::observables::detailed_observables_error_term(env, &error),
+        )
+            .encode(env)),
+    }
 }
 
 /// Split a flagged cell's epoch into a `(jd_whole, jd_fraction)` pair in the

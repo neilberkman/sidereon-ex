@@ -42,6 +42,7 @@ defmodule Sidereon.GNSS.Broadcast do
   alias Sidereon.GNSS.Broadcast
   alias Sidereon.GNSS.Core.Types
   alias Sidereon.GNSS.Time
+  alias Sidereon.GNSS.Time.ExactEpochQuery
   alias Sidereon.NIF
   alias Sidereon.NifCall
 
@@ -1081,6 +1082,74 @@ defmodule Sidereon.GNSS.Broadcast do
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_position)
   end
+
+  @doc """
+  Return the time scale in which this broadcast ephemeris source is queried (`"GPST"`).
+  """
+  @spec query_time_scale(t()) :: String.t() | nil
+  def query_time_scale(%__MODULE__{handle: handle}) do
+    NIF.broadcast_query_time_scale(handle)
+  rescue
+    e in ErlangError ->
+      reraise ArgumentError,
+              [message: "could not read broadcast query time scale: #{NifCall.describe(e)}"],
+              __STACKTRACE__
+  end
+
+  @doc """
+  Evaluate broadcast ECEF velocity in metres per second at an exact transmission
+  epoch query for the record selected at `selection_j2000_s`.
+  """
+  @spec velocity_selected_at_epoch_query(t(), String.t(), ExactEpochQuery.t(), number()) ::
+          {:ok, {float(), float(), float()}} | {:error, term()}
+  def velocity_selected_at_epoch_query(
+        %__MODULE__{handle: handle},
+        sat_id,
+        %ExactEpochQuery{handle: epoch_query},
+        selection_j2000_s
+      )
+      when is_binary(sat_id) and is_number(selection_j2000_s) do
+    with {:ok, letter, prn} <- Types.parse_sat_id(sat_id) do
+      NIF.broadcast_velocity_selected_at_epoch_query(handle, letter, prn, epoch_query, selection_j2000_s / 1.0)
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_velocity_selected_at_epoch_query)
+  end
+
+  def velocity_selected_at_epoch_query(_broadcast, _sat_id, _epoch_query, _selection_j2000_s),
+    do: {:error, :invalid_exact_epoch_query}
+
+  @doc """
+  Evaluate broadcast ECEF velocity in metres per second at an exact transmission
+  epoch query for the record selected at `selection_query` and, when supplied via
+  `iode: 0..255`, by GPS IODE.
+  """
+  @spec record_velocity_at_epoch_query(t(), String.t(), ExactEpochQuery.t(), ExactEpochQuery.t(), keyword()) ::
+          {:ok, {float(), float(), float()}} | {:error, term()}
+  def record_velocity_at_epoch_query(broadcast, sat_id, epoch_query, selection_query, opts \\ [])
+
+  def record_velocity_at_epoch_query(
+        %__MODULE__{handle: handle},
+        sat_id,
+        %ExactEpochQuery{handle: epoch_query},
+        %ExactEpochQuery{handle: selection_query},
+        opts
+      )
+      when is_binary(sat_id) and is_list(opts) do
+    with {:ok, letter, prn} <- Types.parse_sat_id(sat_id),
+         {:ok, iode} <- validate_iode(Keyword.get(opts, :iode)) do
+      NIF.broadcast_record_velocity_at_epoch_query(handle, letter, prn, iode, epoch_query, selection_query)
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_record_velocity_at_epoch_query)
+  end
+
+  def record_velocity_at_epoch_query(_broadcast, _sat_id, _epoch_query, _selection_query, _opts),
+    do: {:error, :invalid_exact_epoch_query}
+
+  defp validate_iode(nil), do: {:ok, nil}
+  defp validate_iode(value) when is_integer(value) and value >= 0 and value <= 255, do: {:ok, value}
+  defp validate_iode(_value), do: {:error, {:invalid_option, :iode}}
 
   # --- helpers -------------------------------------------------------------
 

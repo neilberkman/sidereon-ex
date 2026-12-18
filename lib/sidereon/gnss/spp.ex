@@ -16,6 +16,7 @@ defmodule Sidereon.GNSS.SPP do
   alias Sidereon.GNSS.Positioning.Solution
   alias Sidereon.GNSS.RINEX.Observations
   alias Sidereon.GNSS.RTCM
+  alias Sidereon.GNSS.SP3
   alias Sidereon.NIF
 
   @default_huber_k 1.345
@@ -120,11 +121,24 @@ defmodule Sidereon.GNSS.SPP do
           | {:coarse_search_seeds, pos_integer()}
 
   @doc """
+  Return the time scale of the receive epochs RINEX SPP assembly supplies for `source`,
+  or `nil` when assembly keeps the observation file's own scale.
+
+  A `Sidereon.GNSS.Broadcast` source returns `"GPST"`. A `Sidereon.GNSS.SP3` source
+  returns its declared product time scale.
+  """
+  @spec rinex_spp_receive_time_scale(Broadcast.t() | SP3.t()) :: String.t() | nil
+  def rinex_spp_receive_time_scale(%Broadcast{handle: handle}), do: NIF.rinex_spp_receive_time_scale(handle)
+  def rinex_spp_receive_time_scale(%SP3{handle: handle}), do: NIF.rinex_spp_receive_time_scale(handle)
+
+  @doc """
   Assemble usable RINEX OBS epochs into SPP inputs using a broadcast NAV product.
 
   `source` is a parsed `Sidereon.GNSS.Broadcast` product and `obs` is a parsed
   `Sidereon.GNSS.RINEX.Observations` product. The returned list has one element
   per usable non-event RINEX epoch with at least one selected pseudorange.
+  An observation receive epoch with no label in GPS time or the ephemeris time
+  scale returns `{:error, {:undefined_receive_time, epoch_index, observation_scale, target_scale}}`.
 
   Options:
 

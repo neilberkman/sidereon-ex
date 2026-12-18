@@ -356,6 +356,193 @@ defmodule Sidereon.GNSS.Attitude do
      }}
   end
 
+  @doc """
+  Evaluate a GNSS yaw law at every epoch in `epochs_s` (TDB seconds past J2000),
+  reusing solved geometric turn windows across the trajectory.
+  """
+  @spec gnss_attitude_batch(GnssAttitudeLaw.t(), OrbitAttitudeTrajectory.t(), [number()]) ::
+          {:ok, [GnssAttitude.t()]} | {:error, GnssAttitudeError.t()}
+  def gnss_attitude_batch(law, %OrbitAttitudeTrajectory{} = trajectory, epochs_s) when is_list(epochs_s) do
+    case NIF.gnss_attitude_batch(law, OrbitAttitudeTrajectory.native(trajectory), Enum.map(epochs_s, &(&1 / 1.0))) do
+      {:ok, items} ->
+        {:ok, Enum.map(items, &decode_attitude/1)}
+
+      {:error, details} ->
+        {:error, struct!(GnssAttitudeError, details)}
+    end
+  end
+
+  @doc """
+  Evaluate a GNSS yaw law at every epoch in `epochs_s` using an explicit
+  turn-timing policy (`:geometric` or `:orekit_single_epoch`).
+  """
+  @spec gnss_attitude_batch_with_turn_timing(
+          GnssAttitudeLaw.t(),
+          OrbitAttitudeTrajectory.t(),
+          [number()],
+          TurnTiming.t()
+        ) :: {:ok, [GnssAttitudeEvaluation.t()]} | {:error, GnssAttitudeError.t()}
+  def gnss_attitude_batch_with_turn_timing(law, %OrbitAttitudeTrajectory{} = trajectory, epochs_s, timing)
+      when is_list(epochs_s) and timing in [:geometric, :orekit_single_epoch] do
+    case NIF.gnss_attitude_batch_with_turn_timing(
+           law,
+           OrbitAttitudeTrajectory.native(trajectory),
+           Enum.map(epochs_s, &(&1 / 1.0)),
+           timing
+         ) do
+      {:ok, items} ->
+        {:ok, Enum.map(items, &decode_evaluation/1)}
+
+      {:error, details} ->
+        {:error, struct!(GnssAttitudeError, details)}
+    end
+  end
+
+  def gnss_attitude_batch_with_turn_timing(_law, %OrbitAttitudeTrajectory{}, epochs_s, timing) when is_list(epochs_s) do
+    {:error,
+     %GnssAttitudeError{
+       kind: :invalid_parameter,
+       detail: %{field: "timing", value: inspect(timing)},
+       message: "invalid turn timing: #{inspect(timing)}"
+     }}
+  end
+
+  defp decode_attitude(%{dyb: dyb} = value) do
+    struct!(GnssAttitude, %{value | dyb: if(dyb, do: struct!(DybAxes, dyb))})
+  end
+
+  defp decode_evaluation(%{dyb: dyb} = value) do
+    struct!(GnssAttitudeEvaluation, %{value | dyb: if(dyb, do: struct!(DybAxes, dyb))})
+  end
+
+  defmodule GnssAttitudeProvider do
+    @moduledoc """
+    Stateful GNSS attitude provider caching solved geometric half-orbit boundaries
+    and turn windows across calls on the same trajectory. Concurrent calls on one
+    provider handle are serialized.
+    """
+
+    alias Sidereon.GNSS.Attitude.CosineTurnParameters
+    alias Sidereon.GNSS.Attitude.DybAxes
+    alias Sidereon.GNSS.Attitude.GnssAttitude
+    alias Sidereon.GNSS.Attitude.GnssAttitudeError
+    alias Sidereon.GNSS.Attitude.GnssAttitudeEvaluation
+    alias Sidereon.GNSS.Attitude.GnssAttitudeLaw
+    alias Sidereon.NIF
+
+    @derive {Inspect, except: [:handle]}
+    @enforce_keys [:handle]
+    defstruct [:handle]
+
+    @opaque t :: %__MODULE__{handle: reference()}
+
+    @doc "Construct a geometric GNSS attitude provider for `law` with an empty turn cache."
+    @spec new(GnssAttitudeLaw.t()) :: t()
+    def new(law), do: %__MODULE__{handle: NIF.gnss_attitude_provider_new(law)}
+
+    @doc "Return the attitude law configured on this provider."
+    @spec law(t()) :: {:ok, GnssAttitudeLaw.t()} | {:error, :poisoned_resource}
+    def law(%__MODULE__{handle: handle}) do
+      case NIF.gnss_attitude_provider_law(handle) do
+        {:ok, {:cosine_turn, parameters}} ->
+          {:ok, {:cosine_turn, struct!(CosineTurnParameters, parameters)}}
+
+        {:ok, {:beidou3_meo_unknown_manufacturer, detail}} ->
+          {:ok, {:beidou3_meo_unknown_manufacturer, %{detail | cast: struct!(CosineTurnParameters, detail.cast)}}}
+
+        {:ok, _law} = ok ->
+          ok
+
+        {:error, :poisoned_resource} = error ->
+          error
+      end
+    end
+
+    @doc "Clear all cached half-orbit and turn solutions before reusing with another trajectory."
+    @spec clear_cache(t()) :: :ok | {:error, :poisoned_resource}
+    def clear_cache(%__MODULE__{handle: handle}), do: NIF.gnss_attitude_provider_clear_cache(handle)
+
+    @doc "Evaluate attitude at `t_s` (TDB seconds past J2000), reusing solved turn windows."
+    @spec attitude(t(), OrbitAttitudeTrajectory.t(), number()) ::
+            {:ok, GnssAttitude.t()} | {:error, GnssAttitudeError.t() | :poisoned_resource}
+    def attitude(%__MODULE__{handle: handle}, %OrbitAttitudeTrajectory{} = trajectory, t_s) do
+      case NIF.gnss_attitude_provider_attitude(handle, OrbitAttitudeTrajectory.native(trajectory), t_s / 1.0) do
+        {:ok, %{dyb: dyb} = value} ->
+          {:ok, struct!(GnssAttitude, %{value | dyb: if(dyb, do: struct!(DybAxes, dyb))})}
+
+        {:error, :poisoned_resource} = error ->
+          error
+
+        {:error, details} ->
+          {:error, struct!(GnssAttitudeError, details)}
+      end
+    end
+
+    @doc "Evaluate attitude at `t_s` as `GnssAttitudeEvaluation`, reusing solved turn windows."
+    @spec evaluation(t(), OrbitAttitudeTrajectory.t(), number()) ::
+            {:ok, GnssAttitudeEvaluation.t()} | {:error, GnssAttitudeError.t() | :poisoned_resource}
+    def evaluation(%__MODULE__{handle: handle}, %OrbitAttitudeTrajectory{} = trajectory, t_s) do
+      case NIF.gnss_attitude_provider_evaluation(handle, OrbitAttitudeTrajectory.native(trajectory), t_s / 1.0) do
+        {:ok, %{dyb: dyb} = value} ->
+          {:ok, struct!(GnssAttitudeEvaluation, %{value | dyb: if(dyb, do: struct!(DybAxes, dyb))})}
+
+        {:error, :poisoned_resource} = error ->
+          error
+
+        {:error, details} ->
+          {:error, struct!(GnssAttitudeError, details)}
+      end
+    end
+
+    @doc "Evaluate attitude at every epoch in `epochs_s`, reusing solved turn windows."
+    @spec attitude_batch(t(), OrbitAttitudeTrajectory.t(), [number()]) ::
+            {:ok, [GnssAttitude.t()]} | {:error, GnssAttitudeError.t() | :poisoned_resource}
+    def attitude_batch(%__MODULE__{handle: handle}, %OrbitAttitudeTrajectory{} = trajectory, epochs_s)
+        when is_list(epochs_s) do
+      case NIF.gnss_attitude_provider_attitude_batch(
+             handle,
+             OrbitAttitudeTrajectory.native(trajectory),
+             Enum.map(epochs_s, &(&1 / 1.0))
+           ) do
+        {:ok, items} ->
+          {:ok,
+           Enum.map(items, fn %{dyb: dyb} = value ->
+             struct!(GnssAttitude, %{value | dyb: if(dyb, do: struct!(DybAxes, dyb))})
+           end)}
+
+        {:error, :poisoned_resource} = error ->
+          error
+
+        {:error, details} ->
+          {:error, struct!(GnssAttitudeError, details)}
+      end
+    end
+
+    @doc "Evaluate at every epoch in `epochs_s` as `GnssAttitudeEvaluation`, reusing solved turn windows."
+    @spec evaluation_batch(t(), OrbitAttitudeTrajectory.t(), [number()]) ::
+            {:ok, [GnssAttitudeEvaluation.t()]} | {:error, GnssAttitudeError.t() | :poisoned_resource}
+    def evaluation_batch(%__MODULE__{handle: handle}, %OrbitAttitudeTrajectory{} = trajectory, epochs_s)
+        when is_list(epochs_s) do
+      case NIF.gnss_attitude_provider_evaluation_batch(
+             handle,
+             OrbitAttitudeTrajectory.native(trajectory),
+             Enum.map(epochs_s, &(&1 / 1.0))
+           ) do
+        {:ok, items} ->
+          {:ok,
+           Enum.map(items, fn %{dyb: dyb} = value ->
+             struct!(GnssAttitudeEvaluation, %{value | dyb: if(dyb, do: struct!(DybAxes, dyb))})
+           end)}
+
+        {:error, :poisoned_resource} = error ->
+          error
+
+        {:error, details} ->
+          {:error, struct!(GnssAttitudeError, details)}
+      end
+    end
+  end
+
   defmodule OrekitGnssAttitudeProvider do
     @moduledoc """
     Stateful GNSS attitude provider retaining Orekit 13.1.10's turn-span cache
@@ -388,6 +575,33 @@ defmodule Sidereon.GNSS.Attitude do
       case NIF.orekit_gnss_attitude_provider_attitude(handle, OrbitAttitudeTrajectory.native(trajectory), t_s / 1.0) do
         {:ok, %{dyb: dyb} = value} ->
           {:ok, struct!(GnssAttitudeEvaluation, %{value | dyb: if(dyb, do: struct!(DybAxes, dyb))})}
+
+        {:error, :poisoned_resource} = error ->
+          error
+
+        {:error, details} ->
+          {:error, struct!(GnssAttitudeError, details)}
+      end
+    end
+
+    @doc """
+    Evaluate attitude at every epoch in `epochs_s`, retaining Orekit's turn spans
+    across calls in order.
+    """
+    @spec attitude_batch(t(), OrbitAttitudeTrajectory.t(), [number()]) ::
+            {:ok, [GnssAttitudeEvaluation.t()]} | {:error, GnssAttitudeError.t() | :poisoned_resource}
+    def attitude_batch(%__MODULE__{handle: handle}, %OrbitAttitudeTrajectory{} = trajectory, epochs_s)
+        when is_list(epochs_s) do
+      case NIF.orekit_gnss_attitude_provider_attitude_batch(
+             handle,
+             OrbitAttitudeTrajectory.native(trajectory),
+             Enum.map(epochs_s, &(&1 / 1.0))
+           ) do
+        {:ok, items} ->
+          {:ok,
+           Enum.map(items, fn %{dyb: dyb} = value ->
+             struct!(GnssAttitudeEvaluation, %{value | dyb: if(dyb, do: struct!(DybAxes, dyb))})
+           end)}
 
         {:error, :poisoned_resource} = error ->
           error

@@ -12,8 +12,8 @@ use crate::{vector_tuple, Vec3};
 use rustler::{Encoder, Env, NifMap, NifResult, NifUnitEnum, ResourceArc, Term};
 use sidereon_core::astro::attitude::gnss::{
     self, AttitudeMode, AttitudeTrajectory, CosineTurnParameters, CosineTurnStartAngle, DybAxes,
-    GnssAttitude, GnssAttitudeError, GnssAttitudeEvaluation, GnssAttitudeLaw, NominalYaw,
-    OrbitAttitudeTrajectory, OrekitGnssAttitudeProvider, TurnTiming,
+    GnssAttitude, GnssAttitudeError, GnssAttitudeEvaluation, GnssAttitudeLaw, GnssAttitudeProvider,
+    NominalYaw, OrbitAttitudeTrajectory, OrekitGnssAttitudeProvider, TurnTiming,
 };
 use sidereon_core::astro::attitude::gnss::{
     BeidouManufacturer, BeidouOrbitClass, GnssBlock, GnssBlockError,
@@ -21,7 +21,7 @@ use sidereon_core::astro::attitude::gnss::{
 use sidereon_core::astro::frames::TdbEarthOrientationProvider;
 use sidereon_core::orbit_scoring::OrbitScoreError;
 
-rustler::atoms! { error, poisoned_resource, trajectory_unavailable, invalid_parameter, beidou_manufacturer_required, turn_end_not_found, outside_validated_domain, value, reason, nominal, noon_turn, midnight_turn, shadow, modified_yaw_steering, beidou2_geo, beidou2_igso, beidou2_meo, beidou3_geo, beidou3_igso, beidou3_meo, beidou3_meo_unknown_manufacturer, beidou_orbit_class_required, beidou_orbit_normal_switch, beta0_rad, beta_x_rad, beta_y_rad, block_type, cast, colinearity, cosine_turn, degenerate_geometry, field, fixed_beta_yaw_steering, galileo_foc, galileo_iov, galileo_iov_yaw_rate, geometric, glonass_m, gps_iia, gps_iif, gps_iii, gps_iir, gps_iirm, name, no_default_yaw_rate, non_finite, on_to_ys_beta_rad, orbit_angle, orbit_normal, orekit_single_epoch, prn, secm_beta0_rad, shadow_limit_rad, t_s, unknown, unsupported, yaw_bias_rad, yaw_rate_rad_s, ys_to_on_beta_rad, zero_length }
+rustler::atoms! { ok, error, poisoned_resource, trajectory_unavailable, invalid_parameter, beidou_manufacturer_required, turn_end_not_found, outside_validated_domain, value, reason, nominal, noon_turn, midnight_turn, shadow, modified_yaw_steering, beidou2_geo, beidou2_igso, beidou2_meo, beidou3_geo, beidou3_igso, beidou3_meo, beidou3_meo_unknown_manufacturer, beidou_orbit_class_required, beidou_orbit_normal_switch, beta0_rad, beta_x_rad, beta_y_rad, block_type, cast, colinearity, cosine_turn, degenerate_geometry, field, fixed_beta_yaw_steering, galileo_foc, galileo_iov, galileo_iov_yaw_rate, geometric, glonass_m, gps_iia, gps_iif, gps_iii, gps_iir, gps_iirm, name, no_default_yaw_rate, non_finite, on_to_ys_beta_rad, orbit_angle, orbit_normal, orekit_single_epoch, prn, secm_beta0_rad, shadow_limit_rad, t_s, unknown, unsupported, yaw_bias_rad, yaw_rate_rad_s, ys_to_on_beta_rad, zero_length }
 
 fn gnss_attitude_error(env: Env<'_>, error: GnssAttitudeError) -> Refusal<'_> {
     let (kind, detail) = match &error {
@@ -934,6 +934,200 @@ fn orekit_gnss_attitude_provider_attitude<'a>(
         .and_then(|attitude| {
             attitude
                 .map(Evaluation::from)
+                .map_err(|error| gnss_attitude_error(env, error))
+        });
+    Ok(encode_result(env, result))
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn gnss_attitude_batch<'a>(
+    env: Env<'a>,
+    law: Term<'a>,
+    trajectory: Trajectory,
+    epochs: Vec<f64>,
+) -> NifResult<Term<'a>> {
+    let law = decode_law(law)?;
+    let result = trajectory
+        .with_trajectory(|trajectory| gnss::gnss_attitude_batch(&law, trajectory, &epochs))?
+        .map_err(|error| orbit_score_error(env, error))
+        .and_then(|batch| {
+            batch
+                .map(|items| items.into_iter().map(Attitude::from).collect::<Vec<_>>())
+                .map_err(|error| gnss_attitude_error(env, error))
+        });
+    Ok(encode_result(env, result))
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn gnss_attitude_batch_with_turn_timing<'a>(
+    env: Env<'a>,
+    law: Term<'a>,
+    trajectory: Trajectory,
+    epochs: Vec<f64>,
+    timing: Timing,
+) -> NifResult<Term<'a>> {
+    let law = decode_law(law)?;
+    let timing: TurnTiming = timing.into();
+    let result = trajectory
+        .with_trajectory(|trajectory| {
+            gnss::gnss_attitude_batch_with_turn_timing(&law, trajectory, &epochs, timing)
+        })?
+        .map_err(|error| orbit_score_error(env, error))
+        .and_then(|batch| {
+            batch
+                .map(|items| items.into_iter().map(Evaluation::from).collect::<Vec<_>>())
+                .map_err(|error| gnss_attitude_error(env, error))
+        });
+    Ok(encode_result(env, result))
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn orekit_gnss_attitude_provider_attitude_batch<'a>(
+    env: Env<'a>,
+    provider: ResourceArc<OrekitAttitudeProviderResource>,
+    trajectory: Trajectory,
+    epochs: Vec<f64>,
+) -> NifResult<Term<'a>> {
+    let mut guard = match provider.provider.lock() {
+        Ok(guard) => guard,
+        Err(_) => return Ok((error(), poisoned_resource()).encode(env)),
+    };
+    let result = trajectory
+        .with_trajectory(|trajectory| guard.attitude_batch(trajectory, &epochs))?
+        .map_err(|error| orbit_score_error(env, error))
+        .and_then(|batch| {
+            batch
+                .map(|items| items.into_iter().map(Evaluation::from).collect::<Vec<_>>())
+                .map_err(|error| gnss_attitude_error(env, error))
+        });
+    Ok(encode_result(env, result))
+}
+
+struct GnssAttitudeProviderResource {
+    provider: Mutex<GnssAttitudeProvider>,
+}
+
+#[rustler::resource_impl]
+impl rustler::Resource for GnssAttitudeProviderResource {}
+
+#[rustler::nif]
+fn gnss_attitude_provider_new(
+    law: Term<'_>,
+) -> NifResult<ResourceArc<GnssAttitudeProviderResource>> {
+    let law = decode_law(law)?;
+    Ok(ResourceArc::new(GnssAttitudeProviderResource {
+        provider: Mutex::new(GnssAttitudeProvider::new(law)),
+    }))
+}
+
+#[rustler::nif]
+fn gnss_attitude_provider_law<'a>(
+    env: Env<'a>,
+    provider: ResourceArc<GnssAttitudeProviderResource>,
+) -> Term<'a> {
+    let guard = match provider.provider.lock() {
+        Ok(guard) => guard,
+        Err(_) => return (error(), poisoned_resource()).encode(env),
+    };
+    (ok(), encode_law(env, *guard.law())).encode(env)
+}
+
+#[rustler::nif]
+fn gnss_attitude_provider_clear_cache<'a>(
+    env: Env<'a>,
+    provider: ResourceArc<GnssAttitudeProviderResource>,
+) -> Term<'a> {
+    let mut guard = match provider.provider.lock() {
+        Ok(guard) => guard,
+        Err(_) => return (error(), poisoned_resource()).encode(env),
+    };
+    guard.clear_cache();
+    ok().encode(env)
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn gnss_attitude_provider_attitude<'a>(
+    env: Env<'a>,
+    provider: ResourceArc<GnssAttitudeProviderResource>,
+    trajectory: Trajectory,
+    epoch: f64,
+) -> NifResult<Term<'a>> {
+    let mut guard = match provider.provider.lock() {
+        Ok(guard) => guard,
+        Err(_) => return Ok((error(), poisoned_resource()).encode(env)),
+    };
+    let result = trajectory
+        .with_trajectory(|trajectory| guard.attitude(trajectory, epoch))?
+        .map_err(|error| orbit_score_error(env, error))
+        .and_then(|attitude| {
+            attitude
+                .map(Attitude::from)
+                .map_err(|error| gnss_attitude_error(env, error))
+        });
+    Ok(encode_result(env, result))
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn gnss_attitude_provider_evaluation<'a>(
+    env: Env<'a>,
+    provider: ResourceArc<GnssAttitudeProviderResource>,
+    trajectory: Trajectory,
+    epoch: f64,
+) -> NifResult<Term<'a>> {
+    let mut guard = match provider.provider.lock() {
+        Ok(guard) => guard,
+        Err(_) => return Ok((error(), poisoned_resource()).encode(env)),
+    };
+    let result = trajectory
+        .with_trajectory(|trajectory| guard.evaluation(trajectory, epoch))?
+        .map_err(|error| orbit_score_error(env, error))
+        .and_then(|attitude| {
+            attitude
+                .map(Evaluation::from)
+                .map_err(|error| gnss_attitude_error(env, error))
+        });
+    Ok(encode_result(env, result))
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn gnss_attitude_provider_attitude_batch<'a>(
+    env: Env<'a>,
+    provider: ResourceArc<GnssAttitudeProviderResource>,
+    trajectory: Trajectory,
+    epochs: Vec<f64>,
+) -> NifResult<Term<'a>> {
+    let mut guard = match provider.provider.lock() {
+        Ok(guard) => guard,
+        Err(_) => return Ok((error(), poisoned_resource()).encode(env)),
+    };
+    let result = trajectory
+        .with_trajectory(|trajectory| guard.attitude_batch(trajectory, &epochs))?
+        .map_err(|error| orbit_score_error(env, error))
+        .and_then(|batch| {
+            batch
+                .map(|items| items.into_iter().map(Attitude::from).collect::<Vec<_>>())
+                .map_err(|error| gnss_attitude_error(env, error))
+        });
+    Ok(encode_result(env, result))
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn gnss_attitude_provider_evaluation_batch<'a>(
+    env: Env<'a>,
+    provider: ResourceArc<GnssAttitudeProviderResource>,
+    trajectory: Trajectory,
+    epochs: Vec<f64>,
+) -> NifResult<Term<'a>> {
+    let mut guard = match provider.provider.lock() {
+        Ok(guard) => guard,
+        Err(_) => return Ok((error(), poisoned_resource()).encode(env)),
+    };
+    let result = trajectory
+        .with_trajectory(|trajectory| guard.evaluation_batch(trajectory, &epochs))?
+        .map_err(|error| orbit_score_error(env, error))
+        .and_then(|batch| {
+            batch
+                .map(|items| items.into_iter().map(Evaluation::from).collect::<Vec<_>>())
                 .map_err(|error| gnss_attitude_error(env, error))
         });
     Ok(encode_result(env, result))

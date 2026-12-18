@@ -29,10 +29,10 @@ use sidereon_core::{
         solve_spp_from_rinex_obs as core_solve_spp_from_rinex_obs, solve_with_doppler_velocity,
         spp_inputs_from_rinex_obs as core_spp_inputs_from_rinex_obs, BroadcastReason, Corrections,
         DopplerObservation, EphemerisSource, FallbackError, FixSource, KlobucharCoeffs,
-        Observation, PseudorangeCode, ReceiverSolution, RejectionReason, RinexSppEpochInputs,
-        RinexSppEpochSolution, RinexSppError, RinexSppOptions, RobustConfig, RtklibFaultExclusion,
-        RtklibSppError, RtklibSppOptions, RtklibSppSolution, SolveInputs, SolvePolicy,
-        SolvePolicyError, SourcedSolution, SppDopplerSolution, SppError, SurfaceMet,
+        Observation, PseudorangeCode, ReceiverSolution, RejectionReason, RinexSppAssemblySource,
+        RinexSppEpochInputs, RinexSppEpochSolution, RinexSppError, RinexSppOptions, RobustConfig,
+        RtklibFaultExclusion, RtklibSppError, RtklibSppOptions, RtklibSppSolution, SolveInputs,
+        SolvePolicy, SolvePolicyError, SourcedSolution, SppDopplerSolution, SppError, SurfaceMet,
         DEFAULT_ROBUST_OUTER_TOL_M,
     },
     quality::{SolutionValidationError, SolutionValidationOptions},
@@ -902,6 +902,17 @@ fn rinex_spp_error_reason<'a>(env: Env<'a>, error: RinexSppError) -> Term<'a> {
             epoch_index,
         )
             .encode(env),
+        RinexSppError::UndefinedReceiveTime {
+            epoch_index,
+            observation_scale,
+            target_scale,
+        } => (
+            atom_from(env, "undefined_receive_time"),
+            epoch_index,
+            observation_scale.abbrev(),
+            target_scale.abbrev(),
+        )
+            .encode(env),
         RinexSppError::Observation(error) => {
             let (kind, message) = rinex_spp_core_error_reason(error);
             (
@@ -1759,6 +1770,25 @@ fn solve_spp_from_rinex_obs<'a>(
             Err(error) => (atom::error(), rinex_spp_error_reason(env, error)).encode(env),
         },
     )
+}
+
+#[rustler::nif]
+fn rinex_spp_receive_time_scale(source: Term<'_>) -> NifResult<Option<String>> {
+    if let Ok(handle) = source.decode::<ResourceArc<BroadcastResource>>() {
+        return Ok(handle
+            .store
+            .rinex_spp_receive_time_scale()
+            .map(|scale| scale.abbrev().to_string()));
+    }
+    if let Ok(handle) = source.decode::<ResourceArc<Sp3Resource>>() {
+        return Ok(handle
+            .sp3
+            .rinex_spp_receive_time_scale()
+            .map(|scale| scale.abbrev().to_string()));
+    }
+    Err(Error::Term(Box::new(
+        "expected a broadcast or SP3 ephemeris source handle",
+    )))
 }
 
 /// Encode a [`FixSource`] as the Elixir provenance term carried alongside a

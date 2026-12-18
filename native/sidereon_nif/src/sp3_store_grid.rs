@@ -1,9 +1,10 @@
 use sidereon_core::astro::time::j2000_seconds_from_split;
-use sidereon_core::astro::time::model::{Instant, TimeScale};
+use sidereon_core::astro::time::model::{Instant, InstantRepr, TimeScale};
 use sidereon_core::ephemeris::{MmapPreciseEphemerisInterpolant, Sp3};
 
 use crate::sp3::{
-    civil_node_seconds, instant_split, scalar_coverage, stored_civil_epoch, uses_civil_grid,
+    civil_node_seconds, grid_tick_j2000_seconds, instant_split, scalar_coverage,
+    stored_civil_epoch, uses_civil_grid,
 };
 
 #[derive(Clone, Default)]
@@ -40,7 +41,7 @@ impl ScalarGrid {
                             .then(a_fraction.total_cmp(&b_fraction))
                     })
             });
-            epochs.dedup_by(|a, b| instant_split(a) == instant_split(b));
+            epochs.dedup_by(|a, b| a == b);
             Self::from_civil_epochs(epochs)
         } else {
             let seconds = epochs.iter().map(source_seconds);
@@ -83,15 +84,23 @@ fn endpoints<T>(nodes: &[T], seconds: impl Fn(&T) -> f64) -> Option<(f64, f64)> 
 }
 
 fn source_seconds(epoch: &Instant) -> f64 {
-    let (day, fraction) = instant_split(epoch);
-    j2000_seconds_from_split(
-        day,
-        if uses_civil_grid(epoch.scale) {
-            fraction.max(0.0)
-        } else {
-            fraction
-        },
-    )
+    match epoch.repr {
+        InstantRepr::Nanos(ns) => {
+            const NANOS_PER_SECOND: i128 = 1_000_000_000;
+            let whole = ns.div_euclid(NANOS_PER_SECOND) as f64;
+            let fraction = ns.rem_euclid(NANOS_PER_SECOND) as f64 / 1.0e9;
+            whole + fraction
+        }
+        InstantRepr::JulianDate(split) => {
+            if uses_civil_grid(epoch.scale) && split.fraction < 0.0 {
+                j2000_seconds_from_split(split.jd_whole, 0.0)
+            } else if let Some(seconds) = grid_tick_j2000_seconds(split) {
+                seconds
+            } else {
+                j2000_seconds_from_split(split.jd_whole, split.fraction)
+            }
+        }
+    }
 }
 
 // The core reader validates the store before this reads the shared product
