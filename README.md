@@ -15,7 +15,7 @@ dependency downloads a prebuilt binary for your platform, so there is no Rust
 toolchain to install and nothing to compile. You write ordinary Elixir, with
 plain `DateTime` and map structures in and typed structs out.
 
-This release uses `sidereon` 4.5.0 and `sidereon-core` 4.5.0 from crates.io.
+This release uses `sidereon` 4.5.1 and `sidereon-core` 4.5.1 from crates.io.
 
 The engine is reference-validated. The SGP4 propagator is a port of David
 Vallado's reference implementation, bit-exact to it; frames and time are checked

@@ -6,6 +6,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.5.1] - 2026-12-18
+
+### Fixed
+
+- On Windows builds, runtime integer powers in `sidereon-core` and
+  `trust-region-least-squares` now evaluate by repeated multiplication instead
+  of calling the C library's `pow`. Previously, zonal gravity evaluations and
+  orbit fits that use them could differ on Windows by one or two units in the
+  last place per term, and robust-loss least-squares fits could differ in their
+  last bits. Linux and macOS outputs are unchanged.
+
+### Changed
+
+- The engine dependencies are `sidereon` 4.5.1, `sidereon-core` 4.5.1 and
+  `trust-region-least-squares` 0.13.1.
+
 ## [4.5.0] - 2026-12-18
 
 ### Added
