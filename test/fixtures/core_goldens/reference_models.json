@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 4.5.0 reference models and extended estimation APIs",
+  "source": "sidereon-core 4.5.1 reference models and extended estimation APIs",
   "rtklib": {
     "epoch": {
       "e0_parts": [
