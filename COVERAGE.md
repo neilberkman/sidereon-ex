@@ -4,8 +4,8 @@ Public module-level items of `sidereon-core` and `sidereon` at core revision `0d
 and the native source files that expose each item.
 
 - Items: 3089
-- Bound (used by the native code): 1992
-- MISSING: 1097
+- Bound (used by the native code): 1994
+- MISSING: 1095
 
 ## `sidereon`
 
@@ -3274,7 +3274,7 @@ and the native source files that expose each item.
 | `RaimInput` | struct | `qc.rs` |
 | `RaimOptions` | struct | `qc.rs` |
 | `RaimResult` | struct | `precise_positioning_surfaces.rs`, `qc.rs` |
-| `RaimSolution` | trait | MISSING |
+| `RaimSolution` | trait | `qc.rs`, `spp.rs` |
 | `RaimWeights` | enum | `qc.rs` |
 | `RangeChiSquareTest` | struct | `qc.rs` |
 | `RangeFdeOptions` | struct | `qc.rs` |
@@ -3296,7 +3296,7 @@ and the native source files that expose each item.
 | `pseudorange_variance` | fn | `qc.rs` |
 | `raim` | fn | `precise_positioning.rs`, `precise_positioning_surfaces.rs`, `qc.rs` |
 | `raim_fde_design` | fn | `qc.rs` |
-| `raim_for_solution` | fn | MISSING |
+| `raim_for_solution` | fn | `qc.rs` |
 | `residual_diagnostics` | fn | MISSING |
 | `sigmas` | fn | `araim.rs`, `gravity_field.rs`, `orbit_parameters.rs`, `qc.rs` |
 | `spp_robust_fde_driver` | fn | `qc.rs` |
