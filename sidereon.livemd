@@ -2,7 +2,7 @@
 
 ```elixir
 Mix.install([
-  {:sidereon, "~> 4.4"}
+  {:sidereon, "~> 4.5"}
 ])
 ```
 

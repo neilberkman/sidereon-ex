@@ -6,8 +6,100 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.5.0] - 2026-12-17
+
+### Added
+
+- Ephemeris query time scales: `query_time_scale/1` on `Sidereon.GNSS.SP3`,
+  `Sidereon.GNSS.Broadcast`, `Sidereon.GNSS.PreciseEphemeris.Interpolant`
+  (accepting SP3, sample-backed, interpolant, memory-mapped and broadcast
+  sources) and `Sidereon.GNSS.Staleness.Sp3Selection`, `query_time_scale/3` on
+  `Sidereon.GNSS.SSR`, and `query_time_scale/4` on `Sidereon.GNSS.SBAS`.
+- RINEX SPP receive time scales and undefined receive-epoch errors:
+  `Sidereon.GNSS.SPP.rinex_spp_receive_time_scale/1` (for `Broadcast` and `SP3`
+  sources), and `{:error, {:undefined_receive_time, epoch_index, observation_scale, target_scale}}`
+  from `Sidereon.GNSS.SPP.spp_inputs_from_rinex_obs/3` and
+  `solve_spp_from_rinex_obs/3` when a RINEX receive epoch has no valid label in
+  GPS time or the ephemeris time scale.
+- Batch and cached GNSS attitude APIs in `Sidereon.GNSS.Attitude`:
+  `gnss_attitude_batch/3`, `gnss_attitude_batch_with_turn_timing/4`,
+  `GnssAttitudeProvider` (`new/1`, `law/1`, `clear_cache/1`, `attitude/3`,
+  `evaluation/3`, `attitude_batch/3`, `evaluation_batch/3`), and
+  `OrekitGnssAttitudeProvider.attitude_batch/3`.
+- State-only precise-orbit estimator selection in `Sidereon.OrbitDetermination`:
+  `OrbitFitEstimator` (`default/0`, `auto/0`, `normalized_qr/0`,
+  `trust_region/0`), `OrbitFitOptions` (`default/0`, `trust_region/0,1`), and
+  `:estimator` and `:linear_solve` (`:owned_gaussian_first_tie` or
+  `:nalgebra_lu`) options on `fit_sp3_precise_orbit/3`,
+  `fit_sp3_ecef_precise_orbit/3`, `fit_sp3_ecef_precise_orbits/3`,
+  `fit_all_sp3_ecef_precise_orbits/2`, and
+  `fit_precise_ephemeris_sample_orbit/3`.
+- Split-epoch transmission velocity queries:
+  `velocity_selected_at_epoch_query/4` on `Sidereon.GNSS.SP3`,
+  `Sidereon.GNSS.Broadcast`, and `Sidereon.GNSS.PreciseEphemeris.Interpolant`,
+  `velocity_selected_at_epoch_query/6` on `Sidereon.GNSS.SSR`,
+  `velocity_selected_at_epoch_query/7` on `Sidereon.GNSS.SBAS`, and
+  `Sidereon.GNSS.Broadcast.record_velocity_at_epoch_query/5` (with optional
+  `:iode` for GPS).
+
+### Changed
+
+- The engine dependencies are `sidereon` 4.5.0, `sidereon-core` 4.5.0 and
+  `trust-region-least-squares` 0.13.0.
+- Default single-point solves use RTKLIB demo5 `pntpos` (`75a2e562`) `estpos`
+  iteration for every ephemeris source, with `satposs` placement for broadcast
+  ephemerides, RTKLIB `valsol` single-clock GDOP checking (`0 < GDOP <= 30`),
+  pre-final-update DOP reporting, and RTKLIB `estpos` / `raim_fde` for
+  non-robust broadcast `fde_spp`. `Sidereon.GNSS.QC.raim/2` under
+  `weights: :solution` uses the last pre-update residuals and RTKLIB reverse
+  dot-product order.
+- `Sidereon.GNSS.Positioning.solve_with_doppler_velocity/5` uses RTKLIB demo5
+  `estvel` with single-precision Doppler, a 1 Hz error model, the Earth
+  rotation term in range-rate residuals, and split-epoch satellite velocity
+  evaluation across broadcast, SP3, SSR and SBAS sources.
+- Multi-epoch `Sidereon.GNSS.StaticPositioning.solve/3` and
+  `Sidereon.SourceLocalization` follow SciPy 1.18.0 dense trust-region
+  reflective iteration with netlib contraction disabled, updated SVD rank/GDOP
+  tests, and updated covariance evaluation.
+- State-only precise-orbit fits in `Sidereon.OrbitDetermination` default to
+  `OrbitFitEstimator.auto/0` (Orekit 13.1.10 normalized Gauss–Newton QR with
+  DP853 and trust-region fallback), and `OrbitFitOptions` defaults `abs_tol` to
+  `1.0e-9` and `rel_tol` to `1.0e-12` to match `sidereon-core`. Normalized QR
+  orbit-parameter fits use each sample's stored TDB epoch at observation times
+  and retain split TT in drag partials.
+- `Sidereon.Encounter.frame/4`, `encounter_plane_covariance/2`, and
+  `Sidereon.CollisionProbability` use Orekit 13.1.10 `DefaultEncounterLOF`
+  rotation, Hipparchus 4.0.3 matrix products and eigensolver, and Orekit
+  `Alfano2005` adaptive Simpson order; `CatalogScreeningOptions` defaults to
+  `:alfano_2005`.
+- `Sidereon.Conjunction` TCA finder options default to zero, selecting Skyfield
+  1.54 TEME range minima by default (positive step or tolerance selects the
+  fixed-step scan).
+- RINEX single-point assembly (`Sidereon.GNSS.SPP.spp_inputs_from_rinex_obs/3`
+  and `solve_spp_from_rinex_obs/3`) converts receive epochs from the
+  observation file's declared time system to GPS time for broadcast/ionosphere
+  models and to the ephemeris source's query time scale.
+- `Sidereon.GNSS.SBAS.sbas_protection_levels/3` evaluates weighted normal
+  equations, ENU projection and horizontal eigendecomposition in NumPy/SciPy
+  netlib order and rejects rank-deficient weighted designs.
+- Hatch smoothing (`Sidereon.GNSS.CarrierPhase.smooth_code/3` and
+  `smooth_iono_free_code/3`) follows Orekit `HatchFilter` single-division
+  arithmetic.
+- Newly written version 3 memory-mapped interpolant stores for GPS-labelled SP3
+  products with default interpolation use time-scale tag 12 and require a
+  reader newer than 4.4.0; earlier stores remain readable.
+- SP3 gap selection serves queries beside a short run from an adjacent complete
+  11-node run within one nominal spacing, and IONEX/Klobuchar/time-scale/frame
+  routines inherit core 4.5.0 overflow recovery and leap-label handling.
+
 ### Fixed
 
+- `Sidereon.GNSS.SP3.interpolate/4` and
+  `Sidereon.GNSS.PreciseEphemeris.Interpolant.states_at_j2000_s/4` with
+  `extrapolate: false` now compute source-epoch bounds directly for
+  nanosecond-backed sample series and preserve exact F11.8 grid ticks when
+  recovering civil epoch fractions, avoiding false out-of-range refusals at
+  product endpoints.
 - The docs of `Sidereon.GNSS.PreciseEphemeris.from_samples/2` and
   `Sidereon.GNSS.PreciseEphemeris.Interpolant.from_samples/2` state the sample
   rule that 4.4.0 applies, which the 4.4.0 notes left out. At least one
