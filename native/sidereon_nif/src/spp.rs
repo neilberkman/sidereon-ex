@@ -35,7 +35,7 @@ use sidereon_core::{
         SolvePolicy, SolvePolicyError, SourcedSolution, SppDopplerSolution, SppError, SurfaceMet,
         DEFAULT_ROBUST_OUTER_TOL_M,
     },
-    quality::{SolutionValidationError, SolutionValidationOptions},
+    quality::{RaimSolution, SolutionValidationError, SolutionValidationOptions},
     staleness::{select_sp3, StalenessPolicy},
     velocity::{VelocityError, VelocitySolution},
     GnssSatelliteId, GnssSystem,
@@ -349,7 +349,9 @@ pub(crate) fn atom_from<'a>(env: Env<'a>, name: &str) -> Term<'a> {
 ///  rx_clock_drift_s_s | nil,             # populated by SPP+Doppler solves
 ///  {ecef_m2, enu_m2},                    # position covariance blocks
 ///  [variance_m2, ...],                   # code variances, used_sats order
-///  [effective_weight, ...]}              # inverse variances, used_sats order
+///  [effective_weight, ...],              # inverse variances, used_sats order
+///  {gdop, pdop, hdop, vdop, tdop} | nil, # RTKLIB single-clock DOP
+///  [{"G01", estpos_res_m}, ...] | nil}   # last pre-update estpos residuals
 /// ```
 pub(crate) fn encode_solution<'a>(env: Env<'a>, sol: &ReceiverSolution) -> Term<'a> {
     (atom::ok(), encode_solution_body(env, sol)).encode(env)
@@ -469,6 +471,15 @@ pub(crate) fn encode_solution_body<'a>(env: Env<'a>, sol: &ReceiverSolution) -> 
         ],
     );
 
+    let estpos_residuals: Option<Vec<(String, f64)>> =
+        sol.raim_estpos_residuals().map(|(residuals, _)| {
+            used_sats
+                .iter()
+                .cloned()
+                .zip(residuals.iter().copied())
+                .collect()
+        });
+
     // The body exceeds the arity of the blanket tuple `Encoder`,
     // so it is assembled with `make_tuple` over the already-encoded terms.
     make_tuple(
@@ -492,6 +503,7 @@ pub(crate) fn encode_solution_body<'a>(env: Env<'a>, sol: &ReceiverSolution) -> 
                 .as_ref()
                 .map(|d| (d.gdop, d.pdop, d.hdop, d.vdop, d.tdop))
                 .encode(env),
+            estpos_residuals.encode(env),
         ],
     )
 }

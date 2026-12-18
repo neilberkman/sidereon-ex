@@ -573,6 +573,10 @@ defmodule Sidereon.GNSS.QC do
   the solution or `RaimInput`; pass `weights: :unit` or a satellite-weight map
   for the other modes. Solution input also carries its actual receiver-clock
   count so shared GPS/QZSS/SBAS clocks are not counted as separate parameters.
+  For a `Solution` from the default `estpos` estimator under
+  `weights: :solution`, the test uses the last pre-update `estpos` residuals
+  and RTKLIB `valsol` reverse dot-product order, falling back to post-fit
+  `solution.residuals_m` if any used satellite was absent from that iterate.
 
   Pass inverse-variance weights derived from per-satellite residual variances,
   either as a `%{sat => weight}` map or as weight entries consumed by
@@ -601,32 +605,28 @@ defmodule Sidereon.GNSS.QC do
   end
 
   def raim(%Solution{} = solution, opts) do
-    solution.used_sats
-    |> run_raim(
-      solution.residuals_m,
-      solution.pseudorange_variances_m2,
-      solution_raim_opts(solution, opts)
-    )
+    solution
+    |> run_raim_for_solution(opts)
     |> decode_raim_result(:map)
   end
 
   @doc """
   Residual-based RAIM for an existing SPP solution.
 
-  This is the direct post-solve variant matching the Rust and C
-  `raim_for_solution` surface. It uses the solution's used satellites and
-  post-fit residuals, actual variances and solved receiver-clock count, with the
-  same options accepted by `raim/2`. An explicit `:n_systems` overrides that
+  Delegates to `sidereon_core::quality::raim_for_solution`. Under
+  `weights: :solution` for a solution from the default `estpos` estimator, it
+  uses the last pre-update `estpos` residuals and RTKLIB `valsol` reverse
+  dot-product order (falling back to post-fit `solution.residuals_m` when a
+  satellite is absent from that iterate or for non-`estpos` solutions), along
+  with the solution's actual variances and solved receiver-clock count. Under
+  `weights: :unit` or explicit satellite weights it uses post-fit
+  `solution.residuals_m`. An explicit `:n_systems` overrides the solved clock
   count.
   """
   @spec raim_for_solution(Solution.t(), keyword()) :: raim_result()
   def raim_for_solution(%Solution{} = solution, opts \\ []) do
-    solution.used_sats
-    |> run_raim(
-      solution.residuals_m,
-      solution.pseudorange_variances_m2,
-      solution_raim_opts(solution, opts)
-    )
+    solution
+    |> run_raim_for_solution(opts)
     |> decode_raim_result(:map)
   end
 
@@ -1070,6 +1070,37 @@ defmodule Sidereon.GNSS.QC do
            used_sats,
            residuals_m,
            variances_m2,
+           p_fa / 1.0,
+           weights_mode,
+           weights,
+           n_systems
+         ) do
+      {:ok, result} ->
+        result
+
+      {:error, kind} when kind in @quality_error_kinds ->
+        raise quality_error(kind)
+
+      {:error, reason} ->
+        raise ArgumentError, "RAIM refused input: #{inspect(reason)}"
+    end
+  end
+
+  defp run_raim_for_solution(%Solution{} = solution, opts) do
+    opts = solution_raim_opts(solution, opts)
+    p_fa = Keyword.get(opts, :p_fa, @default_p_fa)
+    weights_opt = Keyword.get(opts, :weights, :solution)
+
+    validate_p_fa!(p_fa)
+    validate_weights!(weights_opt)
+    {weights_mode, weights} = raim_weight_args(weights_opt, opts)
+    n_systems = n_systems_arg(Keyword.get(opts, :n_systems))
+
+    case NIF.qc_raim_for_solution(
+           solution.used_sats,
+           solution.residuals_m,
+           solution.pseudorange_variances_m2,
+           solution.estpos_residuals,
            p_fa / 1.0,
            weights_mode,
            weights,

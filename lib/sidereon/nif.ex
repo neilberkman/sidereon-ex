@@ -2326,6 +2326,17 @@ defmodule Sidereon.NIF do
   def qc_raim(_used_sats, _residuals_m, _variances_m2, _p_fa, _weights_mode, _weights, _n_systems),
     do: :erlang.nif_error(:nif_not_loaded)
 
+  def qc_raim_for_solution(
+        _used_sats,
+        _residuals_m,
+        _variances_m2,
+        _estpos_residuals,
+        _p_fa,
+        _weights_mode,
+        _weights,
+        _n_systems
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
   def qc_raim_fde_design(_rows, _p_fa, _max_exclusions, _min_redundancy, _max_exclusion_rms_m),
     do: :erlang.nif_error(:nif_not_loaded)
 

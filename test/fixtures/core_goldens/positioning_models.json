@@ -1509,5 +1509,334 @@
       "0x40873732b1c80000",
       "0xc0a7f66545254000"
     ]
+  },
+  "default_tca": {
+    "candidates": [
+      {
+        "tca_time_jd_whole": "0x4142c15f80000000",
+        "tca_time_jd_fraction": "0x3fd6982bacad2e2f",
+        "tca_time_jd": "0x4142c15fad305759",
+        "tca_seconds_since_window_start": "0x40ad42eca1328317",
+        "miss_distance_km": "0x40c3476116bf800f",
+        "relative_position_km": [
+          "0x40b9cc85d28a7a50",
+          "0xc0b790f4dcefdb62",
+          "0x40b04d32e89804b2"
+        ],
+        "relative_velocity_km_s": [
+          "0x40044707bee88fad",
+          "0x401faedc7daeb218",
+          "0x401dc1b9d522a25f"
+        ]
+      },
+      {
+        "tca_time_jd_whole": "0x4142c15f80000000",
+        "tca_time_jd_fraction": "0x3fdab429b22d2e2f",
+        "tca_time_jd": "0x4142c15fb5685364",
+        "tca_seconds_since_window_start": "0x40c22689f0cd20c6",
+        "miss_distance_km": "0x40c32c56b5abe614",
+        "relative_position_km": [
+          "0x40b97d8678469856",
+          "0xc0b7af6cda5546cd",
+          "0x40b01d79cb4acb1f"
+        ],
+        "relative_velocity_km_s": [
+          "0x4004bda0356d7bb1",
+          "0x401f589e7762b5d1",
+          "0x401daae72a0a061f"
+        ]
+      },
+      {
+        "tca_time_jd_whole": "0x4142c15f80000000",
+        "tca_time_jd_fraction": "0x3fded027b7ad2e2f",
+        "tca_time_jd": "0x4142c15fbda04f6f",
+        "tca_seconds_since_window_start": "0x40ccfc58b94da0c6",
+        "miss_distance_km": "0x40c31121c819d896",
+        "relative_position_km": [
+          "0x40b92e2fb21bf87d",
+          "0xc0b7cc98dc356a37",
+          "0x40afdbab95adbef8"
+        ],
+        "relative_velocity_km_s": [
+          "0x400531867f58c168",
+          "0x401f01e38b40921e",
+          "0x401d9380d40c9f59"
+        ]
+      },
+      {
+        "tca_time_jd_whole": "0x4142c15f80000000",
+        "tca_time_jd_fraction": "0x3fe17617e7969717",
+        "tca_time_jd": "0x4142c15fc5d85f9e",
+        "tca_seconds_since_window_start": "0x40d3e92107a21063",
+        "miss_distance_km": "0x40c2f5c288df5640",
+        "relative_position_km": [
+          "0x40b8df16049c3c83",
+          "0xc0b7e6e0a06e2be9",
+          "0x40af7f9eef312e66"
+        ],
+        "relative_velocity_km_s": [
+          "0x40059f43f06703da",
+          "0x401eac5a8454763b",
+          "0x401d7a6eee7deede"
+        ]
+      },
+      {
+        "tca_time_jd_whole": "0x4142c15f80000000",
+        "tca_time_jd_fraction": "0x3fe38420fbd69717",
+        "tca_time_jd": "0x4142c15fce1083ef",
+        "tca_seconds_since_window_start": "0x40d95422f806d063",
+        "miss_distance_km": "0x40c2da39332dcd70",
+        "relative_position_km": [
+          "0x40b89046aaf0e72d",
+          "0xc0b7fe50af138487",
+          "0x40af26c7b3ede2a6"
+        ],
+        "relative_velocity_km_s": [
+          "0x400606f72485a703",
+          "0x401e580df18d1463",
+          "0x401d5fbb8a33f078"
+        ]
+      },
+      {
+        "tca_time_jd_whole": "0x4142c15f80000000",
+        "tca_time_jd_fraction": "0x3fe5922f18d69717",
+        "tca_time_jd": "0x4142c15fd648bc63",
+        "tca_seconds_since_window_start": "0x40debf322e7dd063",
+        "miss_distance_km": "0x40c2be8602924693",
+        "relative_position_km": [
+          "0x40b841ce4cb4eaef",
+          "0xc0b812f544755beb",
+          "0x40aed11fbb6d94a4"
+        ],
+        "relative_velocity_km_s": [
+          "0x400668be58200682",
+          "0x401e0507ca90560f",
+          "0x401d437036ec5144"
+        ]
+      },
+      {
+        "tca_time_jd_whole": "0x4142c15f80000000",
+        "tca_time_jd_fraction": "0x3fe7a0423e169717",
+        "tca_time_jd": "0x4142c15fde8108f8",
+        "tca_seconds_since_window_start": "0x40e2152754dac831",
+        "miss_distance_km": "0x40c2a2a932f563c7",
+        "relative_position_km": [
+          "0x40b7f3b8d639f366",
+          "0xc0b824dac5fbe510",
+          "0x40ae7e9fc05fff26"
+        ],
+        "relative_velocity_km_s": [
+          "0x4006c4b861e3bfe8",
+          "0x401db350f4a5adea",
+          "0x401d2596571fa223"
+        ]
+      },
+      {
+        "tca_time_jd_whole": "0x4142c15f80000000",
+        "tca_time_jd_fraction": "0x3fe9ae5a6c969717",
+        "tca_time_jd": "0x4142c15fe6b969b2",
+        "tca_seconds_since_window_start": "0x40e4cabc36288831",
+        "miss_distance_km": "0x40c286a3009b5c77",
+        "relative_position_km": [
+          "0x40b7a611bec2d9a5",
+          "0xc0b8340d0d1e22f0",
+          "0x40ae2f40c04549b2"
+        ],
+        "relative_velocity_km_s": [
+          "0x40071b0327f09f23",
+          "0x401d62f20603d41b",
+          "0x401d0636a6c45e1a"
+        ]
+      },
+      {
+        "tca_time_jd_whole": "0x4142c15f80000000",
+        "tca_time_jd_fraction": "0x3febbc729a969717",
+        "tca_time_jd": "0x4142c15feef1ca6a",
+        "tca_seconds_since_window_start": "0x40e7805116cd8831",
+        "miss_distance_km": "0x40c26a73a8226d3f",
+        "relative_position_km": [
+          "0x40b75848279db8dc",
+          "0xc0b8421a64061367",
+          "0x40addffabbb62e1a"
+        ],
+        "relative_velocity_km_s": [
+          "0x40076efb1f70cf0a",
+          "0x401d1242c376a154",
+          "0x401ce663c728baff"
+        ]
+      },
+      {
+        "tca_time_jd_whole": "0x4142c15f80000000",
+        "tca_time_jd_fraction": "0x3fedca8fd1969717",
+        "tca_time_jd": "0x4142c15ff72a3f46",
+        "tca_seconds_since_window_start": "0x40ea35ec9ad00831",
+        "miss_distance_km": "0x40c24e1b6684f191",
+        "relative_position_km": [
+          "0x40b70afdc73a9663",
+          "0xc0b84d8473119be1",
+          "0x40ad93cb7c591df1"
+        ],
+        "relative_velocity_km_s": [
+          "0x4007bd6bb68d054e",
+          "0x401cc2f800f7d989",
+          "0x401cc516d8438324"
+        ]
+      },
+      {
+        "tca_time_jd_whole": "0x4142c15f80000000",
+        "tca_time_jd_fraction": "0x3fefd8b210d69717",
+        "tca_time_jd": "0x4142c15fff62c843",
+        "tca_seconds_since_window_start": "0x40eceb8ec132e831",
+        "miss_distance_km": "0x40c2319a79172a9e",
+        "relative_position_km": [
+          "0x40b6be3c79f954da",
+          "0xc0b856577ef01b28",
+          "0x40ad4aa995f0a6ea"
+        ],
+        "relative_velocity_km_s": [
+          "0x400806741d434f6b",
+          "0x401c7517f29bd7a2",
+          "0x401ca2584b1d38a6"
+        ]
+      },
+      {
+        "tca_time_jd_whole": "0x4142c16000000000",
+        "tca_time_jd_fraction": "0x3fae6d4505697174",
+        "tca_time_jd": "0x4142c160079b5141",
+        "tca_seconds_since_window_start": "0x40efa130e7ea2831",
+        "miss_distance_km": "0x40c214f11d86bf06",
+        "relative_position_km": [
+          "0x40b6716c74bf596f",
+          "0xc0b85e14f4382568",
+          "0x40ad01977384aa1f"
+        ],
+        "relative_velocity_km_s": [
+          "0x40084d4f9d0f3fb9",
+          "0x401c26f74459e78c",
+          "0x401c7f31fe988de7"
+        ]
+      },
+      {
+        "tca_time_jd_whole": "0x4142c16000000000",
+        "tca_time_jd_fraction": "0x3fbfa7dcc4b4b8ba",
+        "tca_time_jd": "0x4142c1600fd3ee62",
+        "tca_seconds_since_window_start": "0x40f12b6cd8d54418",
+        "miss_distance_km": "0x40c1f81f91dc98f3",
+        "relative_position_km": [
+          "0x40b62534664e80b0",
+          "0xc0b8634b16e614f0",
+          "0x40acbb86f499a9b8"
+        ],
+        "relative_velocity_km_s": [
+          "0x40088eeaa6286566",
+          "0x401bda4b7e65f263",
+          "0x401c5aa4d140ee32"
+        ]
+      },
+      {
+        "tca_time_jd_whole": "0x4142c16000000000",
+        "tca_time_jd_fraction": "0x3fc80c8b845a5c5d",
+        "tca_time_jd": "0x4142c160180c8b84",
+        "tca_seconds_since_window_start": "0x40f286413ddfa418",
+        "miss_distance_km": "0x40c1db26147a3951",
+        "relative_position_km": [
+          "0x40b5d8f85d9aee73",
+          "0xc0b867737660a1fc",
+          "0x40ac7581250c9bfc"
+        ],
+        "relative_velocity_km_s": [
+          "0x4008ce6ba4267b74",
+          "0x401b8d67895e192f",
+          "0x401c35b58a7ac41b"
+        ]
+      },
+      {
+        "tca_time_jd_whole": "0x4142c16000000000",
+        "tca_time_jd_fraction": "0x3fd022a8752d2e2f",
+        "tca_time_jd": "0x4142c160204550ea",
+        "tca_seconds_since_window_start": "0x40f3e11c459ec418",
+        "miss_distance_km": "0x40c1be04e419fd1f",
+        "relative_position_km": [
+          "0x40b58e0813f99ac1",
+          "0xc0b867baa61d5bf8",
+          "0x40ac35588c1fe9b4"
+        ],
+        "relative_velocity_km_s": [
+          "0x400905d73540c8b0",
+          "0x401b43b2f295e6b7",
+          "0x401c0e6f1364dead"
+        ]
+      }
+    ]
+  },
+  "raim_for_solution": {
+    "solution_weights": {
+      "fault_detected": false,
+      "test_statistic": "0x3fe425e9342b8461",
+      "threshold": "0x404527fc9a5dfa59",
+      "dof": 18,
+      "testable": true,
+      "worst_sat": "G28",
+      "normalized_residuals": {
+        "C05": "0xbfb9ec05090f2549",
+        "C07": "0x3fbf7c54a59917ba",
+        "C10": "0x3fa6f89e193ed6be",
+        "C19": "0x3f60f809e9473810",
+        "C20": "0xbfb0e682a96652ce",
+        "C23": "0xbfa721712741201c",
+        "C32": "0xbfb8751a346e56d3",
+        "C37": "0x3fbec191777f860b",
+        "E01": "0x3f9f8c557f92ac2a",
+        "E03": "0x3fb3e870fdd1fa2c",
+        "E05": "0x3fc2adce7268d865",
+        "E09": "0x3fb670d744fef037",
+        "E15": "0x3fa293e95d378b9b",
+        "E24": "0xbfde0cfcdb43781d",
+        "E31": "0x3fb83764b04faa25",
+        "G05": "0x3f82d870adb9f225",
+        "G07": "0xbf842978a2f0730b",
+        "G09": "0xbfbffcc5e021db05",
+        "G13": "0xbfb28de12a4af52f",
+        "G15": "0xbf8d8497f2259b36",
+        "G18": "0xbfad36e0d3029348",
+        "G27": "0xbfc12c2e75d85bf9",
+        "G28": "0x3fe013be59d41086",
+        "G30": "0xbfba65e5d3e05adf"
+      }
+    },
+    "unit_weights": {
+      "fault_detected": false,
+      "test_statistic": "0x401f6861af9f3a4c",
+      "threshold": "0x404527fc9a5dfa59",
+      "dof": 18,
+      "testable": true,
+      "worst_sat": "G28",
+      "normalized_residuals": {
+        "C05": "0xbfd9c04d67f85798",
+        "C07": "0x3fda8ad4d007a868",
+        "C10": "0x3fc1a75f600f50d0",
+        "C19": "0x3f7a936e01ea1a00",
+        "C20": "0xbfc8302407f0af30",
+        "C23": "0xbfc1674acff0af30",
+        "C32": "0xbfd394fa23f85798",
+        "C37": "0x3fd62f4ffc07a868",
+        "E01": "0x3fc06a2093ca6256",
+        "E03": "0x3fd3fc8865e5312b",
+        "E05": "0x3fe049575cf29896",
+        "E09": "0x3fd3f958f9e5312b",
+        "E15": "0x3fc2f2a1fbca6256",
+        "E24": "0xbffb6326a886b3b5",
+        "E31": "0x3fd579d9ede5312b",
+        "G05": "0x3f9b479dc0000000",
+        "G07": "0xbf9db0ca00000000",
+        "G09": "0xbfde77e0c8000000",
+        "G13": "0xbfcbc5c568000000",
+        "G15": "0xbfab4bf380000000",
+        "G18": "0xbfca9daac8000000",
+        "G27": "0xbfe166b300000000",
+        "G28": "0x3ffbad8378000000",
+        "G30": "0xbfd2d7a27c000000"
+      }
+    }
   }
 }

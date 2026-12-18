@@ -4,7 +4,8 @@
 //! call the crate's pseudorange weighting, RAIM, and FDE functions, and encode
 //! the public result maps.
 
-use std::collections::BTreeMap;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashMap};
 
 use rustler::types::atom;
 use rustler::{Encoder, Env, Error, NifResult, ResourceArc, Term};
@@ -12,8 +13,9 @@ use sidereon_core::positioning::{EphemerisSource, RobustConfig, SppError};
 use sidereon_core::quality::{
     self, FdeError, FdeOptions, FdeSppError, FdeSppOptions, FdeUnresolvedReason,
     PseudorangeVarianceModel, PseudorangeVarianceOptions, QualityError, RaimInput, RaimOptions,
-    RaimResult, RaimWeights, RangeChiSquareTest, RangeFdeOptions, RangeFdeResult, RangeFdeRow,
-    RangeMeasurementDiagnostic, SolutionValidationError, SolutionValidationOptions, WeightEntry,
+    RaimResult, RaimSolution, RaimWeights, RangeChiSquareTest, RangeFdeOptions, RangeFdeResult,
+    RangeFdeRow, RangeMeasurementDiagnostic, SolutionValidationError, SolutionValidationOptions,
+    WeightEntry,
 };
 
 use crate::broadcast::BroadcastResource;
@@ -265,6 +267,89 @@ fn qc_chi2_isf_cephes<'a>(env: Env<'a>, p: f64, dof: i64) -> Term<'a> {
         env,
         quality::chi2_isf_cephes(p, if dof >= 1 { dof as usize } else { 0 }),
     )
+}
+
+struct SolutionRaimAdapter<'a> {
+    used_sats: &'a [String],
+    residuals_m: &'a [f64],
+    variances_m2: Option<&'a [f64]>,
+    estpos_residuals: Option<&'a [(String, f64)]>,
+}
+
+impl RaimSolution for SolutionRaimAdapter<'_> {
+    fn raim_used_sats(&self) -> Vec<String> {
+        self.used_sats.to_vec()
+    }
+
+    fn raim_residuals_m(&self) -> &[f64] {
+        self.residuals_m
+    }
+
+    fn raim_variances_m2(&self) -> Option<&[f64]> {
+        self.variances_m2
+    }
+
+    fn raim_estpos_residuals(&self) -> Option<(Cow<'_, [f64]>, f64)> {
+        let diagnostics = self.estpos_residuals?;
+        if self.used_sats.len() != self.residuals_m.len() {
+            return None;
+        }
+        let aligned = if self.used_sats.len() == diagnostics.len()
+            && self
+                .used_sats
+                .iter()
+                .zip(diagnostics.iter())
+                .all(|(sat, (diag_sat, _))| sat == diag_sat)
+        {
+            diagnostics.iter().map(|(_, residual)| *residual).collect()
+        } else {
+            let by_sat: HashMap<&str, f64> = diagnostics
+                .iter()
+                .map(|(sat, residual)| (sat.as_str(), *residual))
+                .collect();
+            self.used_sats
+                .iter()
+                .map(|sat| by_sat.get(sat.as_str()).copied())
+                .collect::<Option<Vec<_>>>()?
+        };
+        Some((Cow::Owned(aligned), 0.0))
+    }
+}
+
+/// Evaluates `quality::raim_for_solution` over a decoded `Solution`, keeping
+/// its pre-update `estpos` residuals for RTKLIB `valsol` evaluation under
+/// `weights: :solution`.
+#[rustler::nif]
+#[allow(clippy::too_many_arguments)]
+fn qc_raim_for_solution<'a>(
+    env: Env<'a>,
+    used_sats: Vec<String>,
+    residuals_m: Vec<f64>,
+    variances_m2: Option<Vec<f64>>,
+    estpos_residuals: Option<Vec<(String, f64)>>,
+    p_fa: f64,
+    weights_mode: Term<'a>,
+    weights: Vec<(String, f64)>,
+    n_systems: Term<'a>,
+) -> NifResult<Term<'a>> {
+    let mut options = RaimOptions::default();
+    options.p_fa = p_fa;
+    options.weights = raim_weights(weights_mode, weights)?;
+    options.n_systems = decode_optional_isize(n_systems)?;
+    let adapter = SolutionRaimAdapter {
+        used_sats: &used_sats,
+        residuals_m: &residuals_m,
+        variances_m2: variances_m2.as_deref(),
+        estpos_residuals: estpos_residuals.as_deref(),
+    };
+    Ok(match quality::raim_for_solution(&adapter, &options) {
+        Ok(result) => (
+            atoms::ok(),
+            RaimResultFields::from_core(result, &residuals_m),
+        )
+            .encode(env),
+        Err(error) => (atoms::error(), quality_error_atom(error)).encode(env),
+    })
 }
 
 /// Keeps the established Elixir positional call contract intact.

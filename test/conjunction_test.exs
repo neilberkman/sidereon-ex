@@ -2,6 +2,7 @@ defmodule Sidereon.ConjunctionTest do
   use ExUnit.Case
 
   alias Sidereon.GNSS.Time
+  alias Sidereon.Test.CoreGolden
 
   @iss_l1 "1 25544U 98067A   18184.80969102  .00001614  00000-0  31745-4 0  9993"
   @iss_l2 "2 25544  51.6414 295.8524 0003435 262.6267 204.2868 15.54005638121106"
@@ -87,16 +88,102 @@ defmodule Sidereon.ConjunctionTest do
     assert conjunction.candidate.miss_distance_km < 10_000.0
   end
 
-  test "standard TCA options are validated" do
+  test "default TCA options select Skyfield 1.54 TEME range minima bit-for-bit" do
+    expected = CoreGolden.load("positioning_models.json")["default_tca"]["candidates"]
+    start_jd = split(~N[2018-07-03 19:25:57])
+    end_jd = split(~N[2018-07-04 19:25:57])
+
+    assert {:ok, default_candidates} =
+             Sidereon.Conjunction.find_tca_candidates(@iss_l1, @iss_l2, @debris_l1, @debris_l2, start_jd, end_jd)
+
+    assert {:ok, explicit_zero} =
+             Sidereon.Conjunction.find_tca_candidates(
+               @iss_l1,
+               @iss_l2,
+               @debris_l1,
+               @debris_l2,
+               start_jd,
+               end_jd,
+               coarse_step_seconds: 0.0,
+               time_tolerance_seconds: 0.0
+             )
+
+    assert {:ok, fixed_step} =
+             Sidereon.Conjunction.find_tca_candidates(
+               @iss_l1,
+               @iss_l2,
+               @debris_l1,
+               @debris_l2,
+               start_jd,
+               end_jd,
+               coarse_step_seconds: 60.0,
+               time_tolerance_seconds: 1.0e-3
+             )
+
+    assert default_candidates == explicit_zero
+    refute default_candidates == fixed_step
+    assert length(default_candidates) == length(expected)
+
+    for {actual, ref} <- Enum.zip(default_candidates, expected) do
+      assert_bits(actual.tca_time_jd_whole, ref["tca_time_jd_whole"])
+      assert_bits(actual.tca_time_jd_fraction, ref["tca_time_jd_fraction"])
+      assert_bits(actual.tca_time_jd, ref["tca_time_jd"])
+      assert_bits(actual.tca_seconds_since_window_start, ref["tca_seconds_since_window_start"])
+      assert_bits(actual.miss_distance_km, ref["miss_distance_km"])
+      assert_bits(Tuple.to_list(actual.relative_position_km), ref["relative_position_km"])
+      assert_bits(Tuple.to_list(actual.relative_velocity_km_s), ref["relative_velocity_km_s"])
+    end
+
+    assert {:ok, conjunctions} =
+             Sidereon.Conjunction.find_tca_conjunctions(
+               @iss_l1,
+               @iss_l2,
+               @debris_l1,
+               @debris_l2,
+               start_jd,
+               end_jd,
+               0.02
+             )
+
+    assert Enum.map(conjunctions, & &1.candidate) == default_candidates
+
+    assert {:ok, hits} =
+             Sidereon.Conjunction.screen_tca_candidates(
+               @iss_l1,
+               @iss_l2,
+               [{@debris_l1, @debris_l2}],
+               start_jd,
+               end_jd,
+               10_000.0
+             )
+
+    assert Enum.map(hits, & &1.candidate) == default_candidates
+  end
+
+  test "standard TCA options accept zero and reject negative values" do
+    start_jd = split(~N[2018-07-03 19:25:57])
+    end_jd = split(~N[2018-07-04 19:25:57])
+
     assert {:error, {:invalid_option, :coarse_step_seconds}} =
              Sidereon.Conjunction.find_tca_candidates(
                @iss_l1,
                @iss_l2,
                @debris_l1,
                @debris_l2,
-               split(~N[2018-07-03 19:25:57]),
-               split(~N[2018-07-04 19:25:57]),
-               coarse_step_seconds: 0.0
+               start_jd,
+               end_jd,
+               coarse_step_seconds: -1.0
+             )
+
+    assert {:error, {:invalid_option, :time_tolerance_seconds}} =
+             Sidereon.Conjunction.find_tca_candidates(
+               @iss_l1,
+               @iss_l2,
+               @debris_l1,
+               @debris_l2,
+               start_jd,
+               end_jd,
+               time_tolerance_seconds: -1.0e-3
              )
   end
 
@@ -140,5 +227,9 @@ defmodule Sidereon.ConjunctionTest do
   defp split(epoch) do
     {:ok, split} = Time.epoch_to_split_jd(epoch)
     split
+  end
+
+  defp assert_bits(actual, expected_hex) do
+    assert :erlang.term_to_binary(actual) == :erlang.term_to_binary(CoreGolden.f(expected_hex))
   end
 end
