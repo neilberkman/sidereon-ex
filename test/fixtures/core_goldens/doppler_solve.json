@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 4.4.0 positioning::solve_with_doppler_velocity",
+  "source": "sidereon-core 4.5.0 positioning::solve_with_doppler_velocity",
   "epoch": "2020-06-24T12:00:00",
   "receiver_truth_m": [
     "0x41512a8800000000",
@@ -95,48 +95,48 @@
   "receiver": {
     "position_m": [
       "0x41512a8800011426",
-      "0x411e8480000277f2",
-      "0x41512a880001142e"
+      "0x411e84800002781b",
+      "0x41512a8800011433"
     ],
-    "rx_clock_s": "0x3d543521fbbbaa89",
-    "rx_clock_drift_s_s": "0x3e113280525fa716",
+    "rx_clock_s": "0x3d54356a40d5716b",
+    "rx_clock_drift_s_s": "0x3e10e9581b3f672b",
     "geodetic": {
-      "lat_rad": "0x3fe9244bae9ba528",
-      "lon_rad": "0x3fbc54081a029600",
-      "height_m": "0x40cf6ca08c12d335"
+      "lat_rad": "0x3fe9244baeacf440",
+      "lon_rad": "0x3fbc54081a02962b",
+      "height_m": "0x40cf6ca08c12dc00"
     },
     "position_covariance_ecef_m2": [
       [
-        "0x406aa24be3c8c5fc",
-        "0x4049e96070d97fcb",
-        "0x406378e724d78fc2"
+        "0x406aa24be3c8bf5d",
+        "0x4049e96070d9814b",
+        "0x406378e724d7a358"
       ],
       [
-        "0x4049e96070d97fcb",
-        "0x4048330d9059ab73",
-        "0x404b8300fb5128fe"
+        "0x4049e96070d98148",
+        "0x4048330d90599915",
+        "0x404b8300fb51344b"
       ],
       [
-        "0x406378e724d78fc2",
-        "0x404b8300fb5128fe",
-        "0x40653fb78b87679a"
+        "0x406378e724d7a356",
+        "0x404b8300fb51344c",
+        "0x40653fb78b8799f9"
       ]
     ],
     "position_covariance_enu_m2": [
       [
-        "0x404383ff0d6ac1cf",
-        "0x400c2a3fdefa8478",
-        "0x4048bd0baeb01960"
+        "0x404383ff0d6aaefe",
+        "0x400c2a3fde246e08",
+        "0x4048bd0baeb11088"
       ],
       [
-        "0x400c2a3fdefa847c",
-        "0x4041aa07847c9667",
-        "0xc03a50a487a76a36"
+        "0x400c2a3fde246df6",
+        "0x4041aa07848adad5",
+        "0xc03a50a48854935e"
       ],
       [
-        "0x4048bd0baeb0195f",
-        "0xc03a50a487a76a38",
-        "0x407651a297766134"
+        "0x4048bd0baeb1108a",
+        "0xc03a50a488549358",
+        "0x407651a29774ae94"
       ]
     ],
     "used_sats": [
@@ -154,36 +154,36 @@
   },
   "velocity": {
     "velocity_m_s": [
-      "0x4028003cf09bc040",
-      "0xc01bffdbc954b650",
-      "0x4007ffd6364fd600"
+      "0x4027fe2be430a839",
+      "0xc01c025962694233",
+      "0x400802033099ea76"
     ],
-    "speed_m_s": "0x402c6d0b772021b3",
-    "clock_drift_s_s": "0x3e113280525fa716",
+    "speed_m_s": "0x402c6c0742ae7395",
+    "clock_drift_s_s": "0x3e10e9581b3f672b",
     "state_covariance": [
       [
-        "0x4017b72e5a1ca1b5",
-        "0x3ff71a13c5812d70",
-        "0x4011565d7133d598",
-        "0x3e5591c2cca00d91"
+        "0x4017b725d7f41d11",
+        "0x3ff71a45e0660ec3",
+        "0x40115658d9142f3b",
+        "0x3e5591bdefec2d9d"
       ],
       [
-        "0x3ff71a13c5812d74",
-        "0x3ff58c4e2eef45ba",
-        "0x3ff87f9e955f51b9",
-        "0x3e3b2f8fd8934061"
+        "0x3ff71a45e0660ec3",
+        "0x3ff58c6d9558f6fe",
+        "0x3ff87fce64684592",
+        "0x3e3b2fcd432a468b"
       ],
       [
-        "0x4011565d7133d598",
-        "0x3ff87f9e955f51b5",
-        "0x4012e33c1100044e",
-        "0x3e52d8a75e6beb67"
+        "0x40115658d9142f3b",
+        "0x3ff87fce64684592",
+        "0x4012e33be7bab6b5",
+        "0x3e52d8a78d23304b"
       ],
       [
-        "0x3e5591c2cca00d92",
-        "0x3e3b2f8fd893405d",
-        "0x3e52d8a75e6beb67",
-        "0x3c95b4eaa47322e0"
+        "0x3e5591bdefec2d9d",
+        "0x3e3b2fcd432a468b",
+        "0x3e52d8a78d23304b",
+        "0x3c95b4eb2daa1682"
       ]
     ],
     "used_sats": [

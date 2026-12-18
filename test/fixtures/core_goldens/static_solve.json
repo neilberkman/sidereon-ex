@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 4.4.0 positioning::solve_static",
+  "source": "sidereon-core 4.5.0 positioning::solve_static",
   "receiver_truth_m": [
     "0x41512a8800000000",
     "0x411e848000000000",
@@ -113,54 +113,54 @@
   ],
   "solution": {
     "position_m": [
-      "0x41512a88000047a9",
-      "0x411e847fffff0eb6",
-      "0x41512a87ffffe566"
+      "0x41512a88000047ac",
+      "0x411e847fffff0ecf",
+      "0x41512a87ffffe569"
     ],
     "geodetic": {
       "lat_rad": "0x3fe9244bae9b4e65",
       "lon_rad": "0x3fbc54081a00c0c0",
-      "height_m": "0x40cf6ca0893ea760"
+      "height_m": "0x40cf6ca0893eade8"
     },
     "per_epoch_clock": [
       {
         "epoch_index": 0,
         "system": "G",
-        "clock_s": "0x3d3126ba7e32eb74"
+        "clock_s": "0x3d3126fef0a9d606"
       },
       {
         "epoch_index": 1,
         "system": "G",
-        "clock_s": "0x3d1efc361afcb35a"
+        "clock_s": "0x3d1f0028feb95338"
       },
       {
         "epoch_index": 2,
         "system": "G",
-        "clock_s": "0x3d0824d4bebfa404"
+        "clock_s": "0x3d082af6408123ce"
       }
     ],
     "status": "SelectionSettled",
-    "iterations": 11,
+    "iterations": 4,
     "converged": true,
     "used_measurements": 21,
     "n_parameters": 6,
     "redundancy": 15,
-    "residual_rms_m": "0x3eef3b7ceb51d03b",
+    "residual_rms_m": "0x3eef3b4309f52ce3",
     "covariance_position_ecef_m2": [
       [
-        "0x4051cf0eb8a12648",
-        "0x4038e4c7f87cd41f",
-        "0x404cc14dd77fb566"
+        "0x4051cf0ec2e42855",
+        "0x4038e4c804ec0cc5",
+        "0x404cc14de35ba0c2"
       ],
       [
-        "0x4038e4c7f87cd41f",
-        "0x4035071c972c089a",
-        "0x4037e6d38883320c"
+        "0x4038e4c804ec0cc6",
+        "0x4035071c98581016",
+        "0x4037e6d395db99bb"
       ],
       [
-        "0x404cc14dd77fb567",
-        "0x4037e6d38883320c",
-        "0x4050030772763ee4"
+        "0x404cc14de35ba0c3",
+        "0x4037e6d395db99bc",
+        "0x40500307730f6b0d"
       ]
     ]
   }

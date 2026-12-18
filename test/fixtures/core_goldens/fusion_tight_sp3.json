@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 4.4.0 fusion InertialFilter::update_tight on an SP3 source",
+  "source": "sidereon-core 4.5.0 fusion InertialFilter::update_tight on an SP3 source",
   "gates": [
     {
       "kind": "ekf",

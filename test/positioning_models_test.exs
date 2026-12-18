@@ -217,7 +217,7 @@ defmodule Sidereon.PositioningModelsTest do
         ] do
       for model <- [:gps_klobuchar, :nequick_g] do
         assert {:ok, sol} = solve.(nav, [galileo_ionosphere: model] ++ opts)
-        expected = g["galileo"][Atom.to_string(model)]
+        expected = g["galileo"]["sbas_" <> Atom.to_string(model)]
         assert_bits([sol.position.x_m, sol.position.y_m, sol.position.z_m], expected["position"])
         assert_bits(sol.rx_clock_s, expected["clock"])
       end

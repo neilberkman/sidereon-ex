@@ -1,7 +1,8 @@
 use serde_json::{json, Value};
 use sidereon_core::astro::attitude::gnss::{
-    self, AttitudeMode, AttitudeTrajectory, DybAxes, GnssAttitude, GnssAttitudeLaw,
-    OrbitAttitudeTrajectory,
+    self, AttitudeMode, AttitudeTrajectory, DybAxes, GnssAttitude, GnssAttitudeEvaluation,
+    GnssAttitudeLaw, GnssAttitudeProvider, OrbitAttitudeTrajectory, OrekitGnssAttitudeProvider,
+    TurnTiming,
 };
 use sidereon_core::astro::bodies::sun_moon::{
     sun_moon_gcrs, sun_moon_gcrs_at, sun_moon_gcrs_at_tdb_seconds, SunMoon,
@@ -21,6 +22,7 @@ use sidereon_core::astro::frames::{
     EarthOrientationProvider, Iers2010EarthOrientationProvider, Iers2010EopSample,
     TdbEarthOrientationProvider,
 };
+use sidereon_core::astro::math::least_squares::TrustRegionSolve;
 use sidereon_core::astro::propagator::analytic::{
     brouwer_lyddane_mean_elements, brouwer_lyddane_osculating_elements,
     eckstein_hechler_mean_elements, eckstein_hechler_osculating_elements, BrouwerLyddanePropagator,
@@ -40,7 +42,8 @@ use sidereon_core::astro::time::scales::{
 use sidereon_core::ephemeris::BroadcastEphemeris;
 use sidereon_core::orbit_determination::{
     fit_inertial_orbit_parameters, fit_inertial_orbit_parameters_with_validity,
-    fit_sp3_ecef_orbit_parameters, InertialPositionSample, OrbitParameterCovariance,
+    fit_sp3_ecef_orbit_parameters, fit_sp3_ecef_precise_orbit, InertialPositionSample,
+    OrbitFitCovariance, OrbitFitEstimator, OrbitFitOptions, OrbitParameterCovariance,
     OrbitParameterEstimator, OrbitParameterFitError, OrbitParameterFitOptions,
 };
 use sidereon_core::orbit_scoring::{
@@ -818,10 +821,18 @@ pub(super) fn orbit_assessment(ctx: &Context) -> Value {
     let mut late_options = OrbitParameterFitOptions::default();
     late_options.force_model = late_propagator.force_model;
     late_options.drag = late_propagator.drag;
+    assert!(matches!(
+        fit_inertial_orbit_parameters(&late_samples, gps(1), None, &late_options),
+        Err(OrbitParameterFitError::Fit(
+            sidereon_core::orbit_determination::OrbitFitError::Ut1OutsideCoverage(
+                sidereon_core::astro::time::DegradeReason::AfterCoverage,
+            )
+        ))
+    ));
     let late_failure = match fit_inertial_orbit_parameters(
         &late_samples,
         gps(1),
-        None,
+        Some(late_propagator.initial),
         &late_options,
     )
     .unwrap_err()
@@ -834,19 +845,6 @@ pub(super) fn orbit_assessment(ctx: &Context) -> Value {
         ) => reason,
         error => panic!("{error}"),
     };
-    assert!(matches!(
-        fit_inertial_orbit_parameters(
-            &late_samples,
-            gps(1),
-            Some(late_propagator.initial),
-            &late_options
-        ),
-        Err(OrbitParameterFitError::Fit(
-            sidereon_core::orbit_determination::OrbitFitError::Ut1OutsideCoverage(
-                sidereon_core::astro::time::DegradeReason::AfterCoverage,
-            )
-        ))
-    ));
     use sidereon_core::astro::time::ValidityMode;
     let mut tide_options = OrbitParameterFitOptions::default();
     tide_options.force_model = ForceModelKind::composite(
@@ -903,6 +901,7 @@ pub(super) fn orbit_assessment(ctx: &Context) -> Value {
             "iterations": sp3_fit.iterations,
             "rms_3d_m": h(sp3_fit.residual_stats.rms_3d_m),
         },
+        "state_orbit_fit_estimators": state_orbit_fit_estimators(ctx),
         "ill_conditioned": ill_conditioned,
         "singular": singular,
         "no_convergence": no_convergence,
@@ -982,6 +981,113 @@ fn attitude_value(attitude: GnssAttitude) -> Value {
         "orbit_angle_rad": h(attitude.orbit_angle_rad), "body_x": hv(&attitude.body_x),
         "body_y": hv(&attitude.body_y), "body_z": hv(&attitude.body_z),
         "dyb": attitude.dyb.map(dyb),
+    })
+}
+
+fn attitude_evaluation_value(attitude: GnssAttitudeEvaluation) -> Value {
+    let dyb = |axes: DybAxes| json!({"d": hv(&axes.d), "y": hv(&axes.y), "b": hv(&axes.b)});
+    let mode = match attitude.mode {
+        AttitudeMode::Nominal => "nominal",
+        AttitudeMode::NoonTurn => "noon_turn",
+        AttitudeMode::MidnightTurn => "midnight_turn",
+        AttitudeMode::Shadow => "shadow",
+        AttitudeMode::OrbitNormal => "orbit_normal",
+        AttitudeMode::ModifiedYawSteering => "modified_yaw_steering",
+        _ => panic!("unknown attitude mode"),
+    };
+    json!({
+        "mode": mode,
+        "yaw_rad": h(attitude.yaw_rad),
+        "nominal_yaw_rad": attitude.nominal_yaw_rad.map(h),
+        "beta_rad": h(attitude.beta_rad),
+        "orbit_angle_rad": attitude.orbit_angle_rad.map(h),
+        "body_x": hv(&attitude.body_x),
+        "body_y": hv(&attitude.body_y),
+        "body_z": hv(&attitude.body_z),
+        "dyb": attitude.dyb.map(dyb),
+    })
+}
+
+fn attitude_batch_cases(gravity: &ZonalHarmonics) -> Value {
+    let orbit = EcksteinHechlerPropagator::from_mean_elements(
+        0.0,
+        CircularElements {
+            a_km: 26_560.0,
+            ex: 0.0,
+            ey: 0.0,
+            i_rad: 0.409,
+            raan_rad: 0.0,
+            mean_latitude_argument_rad: 0.0,
+        },
+        gravity,
+    )
+    .unwrap();
+    let trajectory = OrbitAttitudeTrajectory::from_eckstein_hechler(&orbit);
+    let gps_iir = GnssAttitudeLaw::GpsIIR {
+        yaw_rate_rad_s: gnss::GPS_IIR_DEFAULT_YAW_RATE_RAD_S,
+    };
+    let epochs: Vec<f64> = (0..24).map(|i| f64::from(i) * 1800.0).collect();
+    let batch = gnss::gnss_attitude_batch(&gps_iir, &trajectory, &epochs).unwrap();
+    let eval_geometric = gnss::gnss_attitude_batch_with_turn_timing(
+        &gps_iir,
+        &trajectory,
+        &epochs,
+        TurnTiming::Geometric,
+    )
+    .unwrap();
+    let eval_orekit_single = gnss::gnss_attitude_batch_with_turn_timing(
+        &gps_iir,
+        &trajectory,
+        &epochs,
+        TurnTiming::OrekitSingleEpoch,
+    )
+    .unwrap();
+    let mut provider = GnssAttitudeProvider::new(gps_iir);
+    let provider_batch = provider.attitude_batch(&trajectory, &epochs).unwrap();
+    let mut orekit_provider = OrekitGnssAttitudeProvider::new(gps_iir);
+    let orekit_provider_batch = orekit_provider
+        .attitude_batch(&trajectory, &epochs)
+        .unwrap();
+    assert_eq!(batch, provider_batch);
+    json!({
+        "epochs": hv(&epochs),
+        "gps_iir_batch": batch.into_iter().map(attitude_value).collect::<Vec<_>>(),
+        "gps_iir_geometric": eval_geometric.into_iter().map(attitude_evaluation_value).collect::<Vec<_>>(),
+        "gps_iir_orekit_single": eval_orekit_single.into_iter().map(attitude_evaluation_value).collect::<Vec<_>>(),
+        "gps_iir_orekit_provider": orekit_provider_batch.into_iter().map(attitude_evaluation_value).collect::<Vec<_>>(),
+    })
+}
+
+fn state_orbit_fit_estimators(ctx: &Context) -> Value {
+    let sp3 = load_sp3(ctx, "GBM0MGXRAP_20201770000_01D_05M_ORB_73epoch.sp3");
+    let provider = TdbEarthOrientationProvider::default();
+    let fit_json = |mut options: OrbitFitOptions| {
+        options.force_model = ForceModelKind::two_body();
+        let report = fit_sp3_ecef_precise_orbit(&sp3, gps(1), &provider, &options).unwrap();
+        let sol = &report.fits[&gps(1)];
+        let cov_kind = match sol.covariance {
+            OrbitFitCovariance::Estimated { .. } => "estimated",
+            OrbitFitCovariance::Unbounded => "unbounded",
+        };
+        json!({
+            "initial_state": state(sol.initial_state),
+            "seed_rms_3d_m": h(sol.seed_rms_3d_m),
+            "fit_rms_3d_m": h(sol.fit_rms_3d_m),
+            "iterations": sol.iterations,
+            "covariance_kind": cov_kind,
+        })
+    };
+    let mut auto = OrbitFitOptions::default();
+    auto.estimator = OrbitFitEstimator::Auto;
+    let mut qr = OrbitFitOptions::default();
+    qr.estimator = OrbitFitEstimator::NormalizedQr;
+    let tr_owned = OrbitFitOptions::trust_region(TrustRegionSolve::OwnedGaussianFirstTie);
+    let tr_lu = OrbitFitOptions::trust_region(TrustRegionSolve::NalgebraLu);
+    json!({
+        "auto": fit_json(auto),
+        "normalized_qr": fit_json(qr),
+        "trust_region_owned_gaussian_first_tie": fit_json(tr_owned),
+        "trust_region_nalgebra_lu": fit_json(tr_lu),
     })
 }
 
@@ -1149,6 +1255,7 @@ fn orbit_attitude(ctx: &Context) -> Value {
     json!({
         "source": source(ctx, "orbit attitude and continuous propagation"),
         "modes": attitude_modes(&gravity),
+        "batch": attitude_batch_cases(&gravity),
         "sp3": case("sp3", OrbitAttitudeTrajectory::from_sp3(&product, satellite, &iers), sp3_tdb),
         "predicted": case("predicted", OrbitAttitudeTrajectory::from_orbit_source(&predicted, satellite, &iers), sp3_tdb),
         "broadcast": case("broadcast", OrbitAttitudeTrajectory::from_broadcast(&nav, satellite, &default), tdb),

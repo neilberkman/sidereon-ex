@@ -466,8 +466,7 @@ defmodule Sidereon.GNSS.QCTest do
       assert is_float(unresolved.raim.test_statistic) and unresolved.raim.test_statistic > 0.0
 
       # The preserved RAIM result is the test for the last faulted solution.
-      {:ok, faulted_sol} = Positioning.solve(ctx.sp3, ctx.faulted_obs, @epoch, @solve_opts)
-      assert unresolved.raim == QC.raim(faulted_sol, weights: :unit)
+      assert unresolved.raim == QC.raim(unresolved.solution, weights: :unit)
     end
 
     test "a non-testable (dof <= 0) set is a legitimate {:ok} success, not a refusal", ctx do

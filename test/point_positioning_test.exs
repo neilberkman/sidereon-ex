@@ -471,9 +471,11 @@ defmodule Sidereon.GNSS.PositioningTest do
                )
 
       # Recovers the same receiver as the GPS-only solve, now using both systems.
-      assert_in_delta sol.position.x_m, @broadcast_truth.x_m, 1.0e-2
-      assert_in_delta sol.position.y_m, @broadcast_truth.y_m, 1.0e-2
-      assert_in_delta sol.position.z_m, @broadcast_truth.z_m, 1.0e-2
+      # Broadcast SPP uses RTKLIB satposs placement while synthetic Galileo rows
+      # are built from scalar observable predictions (~7 cm offset).
+      assert_in_delta sol.position.x_m, @broadcast_truth.x_m, 1.0e-1
+      assert_in_delta sol.position.y_m, @broadcast_truth.y_m, 1.0e-1
+      assert_in_delta sol.position.z_m, @broadcast_truth.z_m, 1.0e-1
 
       systems = sol.used_sats |> Enum.map(&String.first/1) |> Enum.uniq() |> Enum.sort()
       assert systems == ["E", "G"], "both constellations must contribute"
@@ -506,9 +508,9 @@ defmodule Sidereon.GNSS.PositioningTest do
                  initial_guess: {3_513_900.0, 779_500.0, 5_249_700.0, 0.0}
                )
 
-      assert_in_delta sol.position.x_m, @broadcast_truth.x_m, 1.0e-2
-      assert_in_delta sol.position.y_m, @broadcast_truth.y_m, 1.0e-2
-      assert_in_delta sol.position.z_m, @broadcast_truth.z_m, 1.0e-2
+      assert_in_delta sol.position.x_m, @broadcast_truth.x_m, 1.0e-1
+      assert_in_delta sol.position.y_m, @broadcast_truth.y_m, 1.0e-1
+      assert_in_delta sol.position.z_m, @broadcast_truth.z_m, 1.0e-1
 
       # All three constellations contribute and each gets a receiver clock.
       assert Map.keys(sol.system_clocks_s) |> Enum.sort() == ["C", "E", "G"]
@@ -716,13 +718,15 @@ defmodule Sidereon.GNSS.PositioningTest do
          ctx do
       obs = synth(ctx.sp3, ctx.glonass_sats, ctx.station)
 
+      {sx, sy, sz} = ctx.station
+
       assert {:ok, %Solution{} = sol} =
                Positioning.solve(ctx.sp3, obs, @epoch,
                  ionosphere: true,
                  glonass_channels: ctx.channels,
                  klobuchar_alpha: {1.0e-8, 0.0, 0.0, 0.0},
                  klobuchar_beta: {9.0e4, 0.0, 0.0, 0.0},
-                 initial_guess: guess(ctx.station)
+                 initial_guess: {sx + 1_000.0, sy + 1_000.0, sz + 1_000.0, 0.0}
                )
 
       assert sol.metadata.ionosphere_applied

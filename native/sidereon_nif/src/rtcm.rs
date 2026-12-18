@@ -888,7 +888,7 @@ fn rtcm_conversion_error_fields(error: &RtcmConversionError) -> RtcmConversionEr
         } => {
             fields.variant = "glonass_sign_magnitude_out_of_range".into();
             fields.field = Some((*field).into());
-            fields.value = Some(i64::from(*value));
+            fields.value = Some(*value);
             fields.width = i64::try_from(*width).ok();
         }
         ConversionError::GalileoWeekOverflow => fields.variant = "galileo_week_overflow".into(),
