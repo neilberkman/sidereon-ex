@@ -2,7 +2,7 @@
 
 ```elixir
 Mix.install([
-  {:sidereon, "~> 4.4"},
+  {:sidereon, "~> 4.5"},
   {:kino, "~> 0.14"},
   {:kino_maplibre, "~> 0.1"}
 ])

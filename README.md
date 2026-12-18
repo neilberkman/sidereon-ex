@@ -15,7 +15,7 @@ dependency downloads a prebuilt binary for your platform, so there is no Rust
 toolchain to install and nothing to compile. You write ordinary Elixir, with
 plain `DateTime` and map structures in and typed structs out.
 
-This release uses `sidereon` 4.4.0 and `sidereon-core` 4.4.0 from crates.io.
+This release uses `sidereon` 4.5.0 and `sidereon-core` 4.5.0 from crates.io.
 
 The engine is reference-validated. The SGP4 propagator is a port of David
 Vallado's reference implementation, bit-exact to it; frames and time are checked
@@ -27,7 +27,7 @@ Add `:sidereon` to your dependencies in `mix.exs`:
 
 ```elixir
 def deps do
-  [{:sidereon, "~> 4.4"}]
+  [{:sidereon, "~> 4.5"}]
 end
 ```
 
@@ -45,7 +45,7 @@ optional Rustler dependency in the consuming application:
 ```elixir
 def deps do
   [
-    {:sidereon, "~> 4.4"},
+    {:sidereon, "~> 4.5"},
     {:rustler, ">= 0.0.0", optional: true}
   ]
 end
@@ -73,7 +73,7 @@ source on a host matching the target:
 ```elixir
 def deps do
   [
-    {:sidereon, "~> 4.4"},
+    {:sidereon, "~> 4.5"},
     {:rustler, ">= 0.0.0", optional: true}
   ]
 end
@@ -508,14 +508,23 @@ kilometres and kilometres per second at the first observation's TDB epoch.
 Both fits return `{:error, %OrbitParameterFitError{}}` for rejected options,
 with the kind, detail and diagnostic message.
 
+For state-only precise-orbit fits in `Sidereon.OrbitDetermination`,
+`OrbitFitOptions` and `OrbitFitEstimator` default to `:auto` (Orekit normalized
+Gauss–Newton QR with DP853, recovering through trust region on failure). Pass
+`estimator: :normalized_qr` to require QR without fallback, or
+`OrbitFitOptions.trust_region/1` (or `estimator: :trust_region`) to select the
+damped finite-difference solver directly with `:owned_gaussian_first_tie` or
+`:nalgebra_lu`.
+
 For reduced orbits, `Sidereon.GNSS.ReducedOrbit.fit_gcrs_trust_region/4` fits
 `%ReducedOrbitElements{}` directly to inertial GCRF positions with
 caller-supplied parameter scales, and `position_velocity_gcrs_at_offset/3`
 evaluates the elements directly in metres and metres per second. Both take
-the reference epoch's `:time_scale` explicitly. Default reduced-orbit fits and
-SPP solves use SciPy's unbounded trust-region reflective formulation with
-Reference BLAS/LAPACK 3.12.1. The settled single-point step whitens by
-pseudorange standard deviation and applies RTKLIB's scaled-pivot least squares.
+the reference epoch's `:time_scale` explicitly. Default single-point solves use
+RTKLIB demo5 `estpos` iteration (with `satposs` placement for broadcast
+ephemerides), while robust SPP, multi-epoch static positioning, reduced-orbit
+fits and source localization use SciPy's dense trust-region reflective
+formulation with Reference BLAS/LAPACK 3.12.1.
 
 Solar radiation pressure uses the apparent discs of the WGS84 oblate Earth
 and the Moon by default, with flux based on satellite–Sun distance. Construct
@@ -569,12 +578,16 @@ blocks, returns their published yaw-law parameters (including
 `GnssAttitudeLaw.galileo_iov_yaw_rate/1`), and evaluates nominal yaw and
 Sun-fixed DYB axes from geocentric inertial vectors in SI units.
 
-Use `Sidereon.GNSS.Attitude.gnss_attitude/3` or
+Use `Sidereon.GNSS.Attitude.gnss_attitude/3`,
 `gnss_attitude_with_turn_timing/4` (with `TurnTiming` `:geometric` or
-`:orekit_single_epoch`, returning `%GnssAttitudeEvaluation{}`) to evaluate a
-yaw law along an `OrbitAttitudeTrajectory` at TDB seconds past J2000. For
-sequential Orekit turn caching across epochs, use the stateful
-`OrekitGnssAttitudeProvider` resource (`new/1`, `attitude/3`). Build the
+`:orekit_single_epoch`, returning `%GnssAttitudeEvaluation{}`), or the batch
+entry points `gnss_attitude_batch/3` and
+`gnss_attitude_batch_with_turn_timing/4` to evaluate a yaw law along an
+`OrbitAttitudeTrajectory` at TDB seconds past J2000. For cached geometric turn
+reuse across calls or epochs, use `GnssAttitudeProvider` (`new/1`, `law/1`,
+`clear_cache/1`, `attitude/3`, `evaluation/3`, `attitude_batch/3`,
+`evaluation_batch/3`); for sequential Orekit turn caching across epochs, use
+`OrekitGnssAttitudeProvider` (`new/1`, `attitude/3`, `attitude_batch/3`). Build the
 trajectory from SP3, broadcast navigation, an orbit scoring source, a GCRF
 analytic orbit or continuous numerical output. Earth-fixed sources support the
 default TDB orientation provider and the IERS 2010 provider. Pass `:tdb` to use
@@ -642,6 +655,16 @@ values (including `:earth_orientation`) with the refusal details.
   whether selected directly or through fallback.
   `Sidereon.GNSS.RTCM.to_broadcast_record/2` uses the reception epoch to
   resolve a GLONASS RTCM 1020 message into a broadcast state-vector record.
+- **Time scales, RINEX receive epochs and split-epoch velocities:**
+  `query_time_scale` on `Sidereon.GNSS.SP3`, `Broadcast`, `SSR`, `SBAS`,
+  `PreciseEphemeris.Interpolant`, and `Staleness.Sp3Selection` reports the
+  scale an ephemeris source is queried in; `Sidereon.GNSS.SPP.rinex_spp_receive_time_scale/1`
+  reports the receive scale RINEX assembly uses, and invalid receive epochs
+  return `{:error, {:undefined_receive_time, epoch_index, observation_scale, target_scale}}`.
+  Split-epoch transmission velocities are available via
+  `velocity_selected_at_epoch_query` on `SP3`, `Broadcast`, `SSR`, `SBAS`, and
+  `PreciseEphemeris.Interpolant`, plus `Broadcast.record_velocity_at_epoch_query/5`
+  with optional GPS `:iode`.
 - **UTC and TAI:** `Sidereon.try_find_leap_seconds/1` checks UTC coverage.
   `Sidereon.utc_to_tai_jd/1` and `Sidereon.tai_to_utc_jd/1` preserve the
   order of two-part Julian dates across leap seconds. For UTC products,
