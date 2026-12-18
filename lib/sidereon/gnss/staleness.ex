@@ -132,6 +132,10 @@ defmodule Sidereon.GNSS.Staleness do
             sp3: SP3.t(),
             metadata: StalenessMetadata.t()
           }
+
+    @doc "Return the query time scale of the selected SP3 product."
+    @spec query_time_scale(t()) :: String.t() | nil
+    def query_time_scale(%__MODULE__{sp3: sp3}), do: SP3.query_time_scale(sp3)
   end
 
   defmodule IonexSelection do

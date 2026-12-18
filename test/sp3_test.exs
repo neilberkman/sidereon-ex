@@ -3,6 +3,7 @@ defmodule Sidereon.GNSS.SP3Test do
 
   alias Sidereon.GNSS.{Observables, PreciseEphemeris, SP3, Time}
   alias Sidereon.GNSS.PreciseEphemeris.{Interpolant, InterpolantArtifact, StateBatch}
+  alias Sidereon.GNSS.PreciseEphemerisSample
   alias Sidereon.GNSS.Time.{ExactEpoch, ExactEpochQuery}
 
   # Minimal but standards-shaped SP3-c position+clock file with two GPS sats and
@@ -389,6 +390,62 @@ defmodule Sidereon.GNSS.SP3Test do
       for source <- [cached, reopened] do
         assert Interpolant.states_at_j2000_s(source, satellites, queries, extrapolate: false) === {:ok, batch}
       end
+    end
+
+    test "sample-backed SP3 sources preserve fractional endpoints without extrapolation across scales" do
+      for scale <- ["UTC", "GPS", "GLO"] do
+        bytes = String.replace(sp3c_fractional_utc_epochs("2000  1  1"), "cc UTC", "cc #{scale}")
+        assert {:ok, product} = SP3.parse(bytes)
+        samples = SP3.precise_ephemeris_samples(product)
+        assert {:ok, sample_source} = PreciseEphemeris.from_samples(samples)
+        assert {:ok, from_samples_interp} = Interpolant.from_samples(samples)
+        assert {:ok, from_source_interp} = Interpolant.from_precise_ephemeris_samples(sample_source)
+
+        epochs = SP3.epochs_j2000_seconds(product)
+        first = hd(epochs)
+        last = List.last(epochs)
+        queries = [first - 1.0e-12, first, last, last + 1.0e-12]
+        satellites = List.duplicate("G01", length(queries))
+
+        assert {:ok, %StateBatch{statuses: [:gap, :valid, :valid, :gap]} = expected} =
+                 Interpolant.states_at_j2000_s(product, satellites, queries, extrapolate: false)
+
+        for source <- [sample_source, from_samples_interp, from_source_interp] do
+          assert {:ok, batch} = Interpolant.states_at_j2000_s(source, satellites, queries, extrapolate: false)
+          assert batch.statuses == [:gap, :valid, :valid, :gap]
+          assert batch.positions_ecef_m === expected.positions_ecef_m
+          assert batch.clocks_s === expected.clocks_s
+        end
+      end
+    end
+
+    test "reopened UTC nanosecond sample stores keep exact nanosecond endpoints without extrapolation" do
+      samples =
+        for i <- 0..10 do
+          %PreciseEphemerisSample{
+            sat: "G01",
+            epoch: %{time_scale: "UTC", nanos_since_j2000: i * 1_000_000_000 + 123_456_784},
+            position_ecef_m: {15_000_000.0 + i * 100.0, -20_000_000.0, 5_000_000.0},
+            clock_s: 1.0e-4 + i * 1.0e-9
+          }
+        end
+
+      assert {:ok, cached} = Interpolant.from_samples(samples)
+      assert {:ok, bytes} = InterpolantArtifact.artifact_bytes(cached)
+      assert {:ok, reopened} = InterpolantArtifact.open(bytes)
+
+      first = 0.123_456_784
+      last = 10.123_456_784
+      queries = [0.123_456_782, first, last, 10.123_456_786]
+      satellites = List.duplicate("G01", length(queries))
+
+      assert {:ok, %StateBatch{statuses: [:gap, :valid, :valid, :gap]} = expected} =
+               Interpolant.states_at_j2000_s(cached, satellites, queries, extrapolate: false)
+
+      assert {:ok, actual} = Interpolant.states_at_j2000_s(reopened, satellites, queries, extrapolate: false)
+      assert actual.statuses == [:gap, :valid, :valid, :gap]
+      assert actual.positions_ecef_m === expected.positions_ecef_m
+      assert actual.clocks_s === expected.clocks_s
     end
 
     test "reopened SP3 stores retain a distinct fractional civil-grid node before 1960" do

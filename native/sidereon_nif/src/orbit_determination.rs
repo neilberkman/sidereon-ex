@@ -1,12 +1,13 @@
 //! Rustler boundary for SP3/sample-backed precise orbit fitting.
 
 use rustler::{Encoder, Env, NifResult, ResourceArc, Term};
+use sidereon_core::astro::math::least_squares::TrustRegionSolve;
 use sidereon_core::geometry_quality::{GeometryQuality, ObservabilityTier};
 use sidereon_core::orbit_determination::{
     fit_all_sp3_ecef_precise_orbits, fit_precise_ephemeris_sample_orbit,
     fit_sp3_ecef_precise_orbit, fit_sp3_ecef_precise_orbits, fit_sp3_precise_orbit,
-    OrbitFitCovariance, OrbitFitError, OrbitFitOptions, OrbitFitReport, OrbitFitSolution,
-    OrbitResidualLedger, OrbitResidualStats,
+    OrbitFitCovariance, OrbitFitError, OrbitFitEstimator, OrbitFitOptions, OrbitFitReport,
+    OrbitFitSolution, OrbitResidualLedger, OrbitResidualStats,
 };
 use sidereon_core::{GnssSatelliteId, TdbEarthOrientationProvider};
 
@@ -30,12 +31,15 @@ mod atoms {
         singular_geometry,
         did_not_converge,
         rtn_frame,
-        ut1_validity_mismatch
+        ut1_validity_mismatch,
+        auto,
+        normalized_qr,
+        trust_region
     }
 }
 
 type Vec3 = (f64, f64, f64);
-type OptionsTerm = (Vec<String>, f64, f64, usize, usize);
+type OptionsTerm = (Vec<String>, f64, f64, usize, usize, String, Option<String>);
 type SatelliteTerm = (String, u8);
 
 #[derive(Debug, Clone, rustler::NifMap)]
@@ -109,10 +113,37 @@ fn vec3(value: [f64; 3]) -> Vec3 {
 }
 
 fn options(
-    (forces, abs_tol, rel_tol, max_nfev, min_ledger_samples): OptionsTerm,
+    (forces, abs_tol, rel_tol, max_nfev, min_ledger_samples, estimator, linear_solve): OptionsTerm,
 ) -> NifResult<OrbitFitOptions> {
     let force_model = crate::propagation::legacy_force_model_kind(&forces)?;
-    let mut options = OrbitFitOptions::default();
+    let linear_solve = match linear_solve.as_deref() {
+        None => None,
+        Some("nalgebra_lu") => Some(TrustRegionSolve::NalgebraLu),
+        Some("owned_gaussian_first_tie") => Some(TrustRegionSolve::OwnedGaussianFirstTie),
+        Some(_) => return Err(rustler::Error::Term(Box::new(atoms::invalid_option()))),
+    };
+    let mut options = match estimator.as_str() {
+        "auto" => {
+            let mut options = OrbitFitOptions::default();
+            options.estimator = OrbitFitEstimator::Auto;
+            if let Some(linear_solve) = linear_solve {
+                options.linear_solve = linear_solve;
+            }
+            options
+        }
+        "normalized_qr" => {
+            let mut options = OrbitFitOptions::default();
+            options.estimator = OrbitFitEstimator::NormalizedQr;
+            if let Some(linear_solve) = linear_solve {
+                options.linear_solve = linear_solve;
+            }
+            options
+        }
+        "trust_region" => OrbitFitOptions::trust_region(
+            linear_solve.unwrap_or_else(|| OrbitFitOptions::default().linear_solve),
+        ),
+        _ => return Err(rustler::Error::Term(Box::new(atoms::invalid_option()))),
+    };
     options.force_model = force_model;
     options.propagation_context =
         crate::propagation::propagation_context_for_force_model(force_model);
@@ -121,6 +152,16 @@ fn options(
     options.integrator_options.rel_tol = rel_tol;
     options.solver_options.max_nfev = max_nfev;
     Ok(options)
+}
+
+#[rustler::nif]
+fn orbit_fit_state_estimator_default() -> rustler::Atom {
+    match OrbitFitEstimator::default() {
+        OrbitFitEstimator::Auto => atoms::auto(),
+        OrbitFitEstimator::NormalizedQr => atoms::normalized_qr(),
+        OrbitFitEstimator::TrustRegion => atoms::trust_region(),
+        _ => atoms::auto(),
+    }
 }
 
 fn satellite(system_letter: String, prn: u8) -> NifResult<GnssSatelliteId> {

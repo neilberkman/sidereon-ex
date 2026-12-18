@@ -1009,6 +1009,64 @@ defmodule Sidereon.GNSS.SBAS do
     )
   end
 
+  @doc "Return the time scale in which this SBAS-corrected ephemeris source is queried (`\"GPST\"`)."
+  @spec query_time_scale(Broadcast.t(), t(), String.t(), keyword()) :: String.t() | nil | {:error, term()}
+  def query_time_scale(%Broadcast{handle: broadcast}, %__MODULE__{handle: store}, geo_id, opts \\ [])
+      when is_binary(geo_id) and is_list(opts) do
+    NIF.sbas_query_time_scale(broadcast, store, geo_id, mode_name(Keyword.get(opts, :mode, :mixed)))
+  rescue
+    error in ErlangError -> NifCall.error(error, __STACKTRACE__, :sbas_query_time_scale)
+  end
+
+  @doc """
+  Evaluate SBAS-corrected ECEF velocity in metres per second at an exact
+  transmission epoch query for the record selected at `selection_j2000_s`.
+  """
+  @spec velocity_selected_at_epoch_query(
+          Broadcast.t(),
+          t(),
+          String.t(),
+          String.t(),
+          ExactEpochQuery.t(),
+          number(),
+          keyword()
+        ) :: {:ok, {float(), float(), float()}} | {:error, term()}
+  def velocity_selected_at_epoch_query(
+        broadcast,
+        store,
+        geo_id,
+        satellite_id,
+        epoch_query,
+        selection_j2000_s,
+        opts \\ []
+      )
+
+  def velocity_selected_at_epoch_query(
+        %Broadcast{handle: broadcast},
+        %__MODULE__{handle: store},
+        geo_id,
+        satellite_id,
+        %ExactEpochQuery{handle: epoch},
+        selection_j2000_s,
+        opts
+      )
+      when is_binary(geo_id) and is_binary(satellite_id) and is_number(selection_j2000_s) and is_list(opts) do
+    NIF.sbas_velocity_selected_at_epoch_query(
+      broadcast,
+      store,
+      geo_id,
+      satellite_id,
+      epoch,
+      selection_j2000_s / 1.0,
+      mode_name(Keyword.get(opts, :mode, :mixed))
+    )
+  rescue
+    error in ErlangError -> NifCall.error(error, __STACKTRACE__, :sbas_velocity_selected_at_epoch_query)
+  end
+
+  def velocity_selected_at_epoch_query(_broadcast, _store, _geo_id, _satellite_id, _epoch, _selection_j2000_s, _opts),
+    do: {:error, :invalid_exact_epoch_query}
+
   defp source_exact_epoch_hook(
          %Broadcast{handle: broadcast},
          %__MODULE__{handle: store},

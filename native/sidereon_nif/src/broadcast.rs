@@ -7,18 +7,21 @@
 //! single-point-positioning solve consumes the same handle via
 //! `spp::spp_solve_broadcast/15`. No parsing grammar or orbit math lives here.
 
+use crate::time::ExactEpochQueryResource;
 use rustler::{Encoder, Env, Error, NifResult, ResourceArc, Term};
 use sidereon_core::astro::time::model::{GnssWeekTow, TimeScale};
 use sidereon_core::ephemeris::{
     BroadcastEphemeris, BroadcastIssue, BroadcastRecord, ClockPolynomial, EphemerisSource,
     KeplerianElements,
 };
+use sidereon_core::observables::ObservableEphemerisSource;
 use sidereon_core::rinex::nav::{
     cnav_ura_ned_m, cnav_ura_nominal_m, encode_nav, parse_glonass, parse_glonass_lenient,
     parse_leap_seconds, parse_nav, parse_nav_lenient, BroadcastGroupDelays, CnavParameters,
     CnavSignal, GlonassRecord, KlobucharAlphaBeta, NavDiagnostic, NavMessage, NavMessagePreference,
     NavWriteError, OtherNavBlock, OtherNavBlockKind, SkippedNavBlock, StatedNavFields,
 };
+use sidereon_core::sbas::IssueAwareBroadcast;
 use sidereon_core::{GnssSatelliteId, GnssSystem};
 
 mod atoms {
@@ -934,5 +937,62 @@ fn broadcast_position<'a>(
     match handle.store.position_clock_at_j2000_s(sat, t_j2000_s) {
         Some(([x_m, y_m, z_m], clock_s)) => Ok((x_m, y_m, z_m, clock_s).encode(env)),
         None => Ok(rustler::types::atom::nil().encode(env)),
+    }
+}
+
+#[rustler::nif]
+fn broadcast_query_time_scale(handle: ResourceArc<BroadcastResource>) -> Option<String> {
+    handle
+        .store
+        .query_time_scale()
+        .map(|scale| scale.abbrev().to_string())
+}
+
+#[rustler::nif]
+fn broadcast_velocity_selected_at_epoch_query<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<BroadcastResource>,
+    system_letter: String,
+    prn: u8,
+    epoch: ResourceArc<ExactEpochQueryResource>,
+    selection_j2000_s: f64,
+) -> NifResult<Term<'a>> {
+    let system = system_from_letter(&system_letter)?;
+    let sat = GnssSatelliteId::new(system, prn).map_err(crate::errors::invalid_input)?;
+    match handle
+        .store
+        .velocity_selected_at_epoch_query(sat, &epoch.query, selection_j2000_s)
+    {
+        Ok([vx, vy, vz]) => Ok((atoms::ok(), (vx, vy, vz)).encode(env)),
+        Err(error) => Ok((
+            atoms::error(),
+            crate::observables::detailed_observables_error_term(env, &error),
+        )
+            .encode(env)),
+    }
+}
+
+#[rustler::nif]
+fn broadcast_record_velocity_at_epoch_query<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<BroadcastResource>,
+    system_letter: String,
+    prn: u8,
+    iode: Option<u8>,
+    epoch: ResourceArc<ExactEpochQueryResource>,
+    selection: ResourceArc<ExactEpochQueryResource>,
+) -> NifResult<Term<'a>> {
+    let system = system_from_letter(&system_letter)?;
+    let sat = GnssSatelliteId::new(system, prn).map_err(crate::errors::invalid_input)?;
+    match handle
+        .store
+        .record_velocity_at_epoch_query(sat, iode, &epoch.query, &selection.query)
+    {
+        Ok([vx, vy, vz]) => Ok((atoms::ok(), (vx, vy, vz)).encode(env)),
+        Err(error) => Ok((
+            atoms::error(),
+            crate::observables::detailed_observables_error_term(env, &error),
+        )
+            .encode(env)),
     }
 }

@@ -586,6 +586,42 @@ defmodule Sidereon.GNSS.PreciseEphemeris.Interpolant do
   def ephemeris_variance_at_epoch_queries(_source, _sat_id, _state_query, _selection_query),
     do: {:error, :invalid_exact_epoch_query}
 
+  @doc "Return the time scale in which `source` is queried, or `nil` when none is declared."
+  @spec query_time_scale(source()) :: String.t() | nil | {:error, term()}
+  def query_time_scale(source) do
+    with {:ok, handle} <- source_handle(source) do
+      NIF.precise_source_query_time_scale(handle)
+    end
+  rescue
+    error in ErlangError -> NifCall.error(error, __STACKTRACE__, :precise_source_query_time_scale)
+  end
+
+  @doc """
+  Evaluate ECEF velocity in metres per second at an exact transmission epoch query
+  using the record selected at `selection_j2000_s`.
+  """
+  @spec velocity_selected_at_epoch_query(source(), String.t(), ExactEpochQuery.t(), number()) ::
+          {:ok, {float(), float(), float()}} | {:error, term()}
+  def velocity_selected_at_epoch_query(source, sat_id, %ExactEpochQuery{handle: epoch_query}, selection_j2000_s)
+      when is_binary(sat_id) and is_number(selection_j2000_s) do
+    with {:ok, handle} <- source_handle(source),
+         {:ok, letter, prn} <- Types.parse_sat_id(sat_id) do
+      NIF.precise_source_velocity_selected_at_epoch_query(
+        handle,
+        letter,
+        prn,
+        epoch_query,
+        selection_j2000_s / 1.0
+      )
+    end
+  rescue
+    error in ErlangError ->
+      NifCall.error(error, __STACKTRACE__, :precise_source_velocity_selected_at_epoch_query)
+  end
+
+  def velocity_selected_at_epoch_query(_source, _sat_id, _epoch_query, _selection_j2000_s),
+    do: {:error, :invalid_exact_epoch_query}
+
   defp source_hook(source, sat_id, state_query, selection_query, hook, position) do
     with {:ok, handle} <- source_handle(source),
          {:ok, letter, prn} <- Types.parse_sat_id(sat_id) do

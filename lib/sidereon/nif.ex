@@ -3958,4 +3958,77 @@ defmodule Sidereon.NIF do
 
   def reduced_orbit_position_velocity_gcrs_at_offset(_elements, _offset_seconds, _scale),
     do: :erlang.nif_error(:nif_not_loaded)
+
+  def rinex_spp_receive_time_scale(_source), do: :erlang.nif_error(:nif_not_loaded)
+  def sp3_query_time_scale(_handle), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sp3_velocity_selected_at_epoch_query(_handle, _system_letter, _prn, _epoch, _selection_j2000_s),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_query_time_scale(_handle), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_velocity_selected_at_epoch_query(_handle, _system_letter, _prn, _epoch, _selection_j2000_s),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_record_velocity_at_epoch_query(_handle, _system_letter, _prn, _iode, _epoch, _selection),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def precise_source_query_time_scale(_source), do: :erlang.nif_error(:nif_not_loaded)
+
+  def precise_source_velocity_selected_at_epoch_query(_source, _system_letter, _prn, _epoch, _selection_j2000_s),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def ssr_query_time_scale(
+        _broadcast,
+        _store,
+        _fallback_to_broadcast,
+        _regional_providers,
+        _size_policy,
+        _satellite_antex,
+        _attitude
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def ssr_velocity_selected_at_epoch_query(
+        _broadcast,
+        _store,
+        _satellite_id,
+        _epoch,
+        _selection_j2000_s,
+        _fallback_to_broadcast,
+        _regional_providers,
+        _size_policy,
+        _satellite_antex,
+        _attitude
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sbas_query_time_scale(_broadcast, _store, _geo_id, _mode), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sbas_velocity_selected_at_epoch_query(
+        _broadcast,
+        _store,
+        _geo_id,
+        _satellite_id,
+        _epoch,
+        _selection_j2000_s,
+        _mode
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def gnss_attitude_batch(_law, _trajectory, _epochs), do: :erlang.nif_error(:nif_not_loaded)
+
+  def gnss_attitude_batch_with_turn_timing(_law, _trajectory, _epochs, _timing), do: :erlang.nif_error(:nif_not_loaded)
+
+  def orekit_gnss_attitude_provider_attitude_batch(_provider, _trajectory, _epochs),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def gnss_attitude_provider_new(_law), do: :erlang.nif_error(:nif_not_loaded)
+  def gnss_attitude_provider_law(_provider), do: :erlang.nif_error(:nif_not_loaded)
+  def gnss_attitude_provider_clear_cache(_provider), do: :erlang.nif_error(:nif_not_loaded)
+  def gnss_attitude_provider_attitude(_provider, _trajectory, _epoch), do: :erlang.nif_error(:nif_not_loaded)
+  def gnss_attitude_provider_evaluation(_provider, _trajectory, _epoch), do: :erlang.nif_error(:nif_not_loaded)
+
+  def gnss_attitude_provider_attitude_batch(_provider, _trajectory, _epochs), do: :erlang.nif_error(:nif_not_loaded)
+
+  def gnss_attitude_provider_evaluation_batch(_provider, _trajectory, _epochs), do: :erlang.nif_error(:nif_not_loaded)
+
+  def orbit_fit_state_estimator_default, do: :erlang.nif_error(:nif_not_loaded)
 end

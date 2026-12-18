@@ -537,6 +537,68 @@ defmodule Sidereon.GNSS.SSR do
     )
   end
 
+  @doc "Return the time scale in which this SSR-corrected ephemeris source is queried (`\"GPST\"`)."
+  @spec query_time_scale(Broadcast.t(), t(), keyword()) :: String.t() | nil | {:error, term()}
+  def query_time_scale(%Broadcast{handle: broadcast}, %__MODULE__{handle: store}, opts \\ []) when is_list(opts) do
+    with {:ok, {satellite_antex, attitude}} <- source_options(opts) do
+      NIF.ssr_query_time_scale(
+        broadcast,
+        store,
+        Keyword.get(opts, :fallback_to_broadcast, false),
+        Keyword.get(opts, :regional_providers, []),
+        correction_size_policy(Keyword.get(opts, :correction_size_policy, :strict)),
+        satellite_antex,
+        attitude
+      )
+    end
+  rescue
+    error in ErlangError -> NifCall.error(error, __STACKTRACE__, :ssr_query_time_scale)
+  end
+
+  @doc """
+  Evaluate SSR-corrected ECEF velocity in metres per second at an exact
+  transmission epoch query for the record selected at `selection_j2000_s`.
+  """
+  @spec velocity_selected_at_epoch_query(
+          Broadcast.t(),
+          t(),
+          String.t(),
+          ExactEpochQuery.t(),
+          number(),
+          keyword()
+        ) :: {:ok, {float(), float(), float()}} | {:error, term()}
+  def velocity_selected_at_epoch_query(broadcast, store, satellite_id, epoch_query, selection_j2000_s, opts \\ [])
+
+  def velocity_selected_at_epoch_query(
+        %Broadcast{handle: broadcast},
+        %__MODULE__{handle: store},
+        satellite_id,
+        %ExactEpochQuery{handle: epoch},
+        selection_j2000_s,
+        opts
+      )
+      when is_binary(satellite_id) and is_number(selection_j2000_s) and is_list(opts) do
+    with {:ok, {satellite_antex, attitude}} <- source_options(opts) do
+      NIF.ssr_velocity_selected_at_epoch_query(
+        broadcast,
+        store,
+        satellite_id,
+        epoch,
+        selection_j2000_s / 1.0,
+        Keyword.get(opts, :fallback_to_broadcast, false),
+        Keyword.get(opts, :regional_providers, []),
+        correction_size_policy(Keyword.get(opts, :correction_size_policy, :strict)),
+        satellite_antex,
+        attitude
+      )
+    end
+  rescue
+    error in ErlangError -> NifCall.error(error, __STACKTRACE__, :ssr_velocity_selected_at_epoch_query)
+  end
+
+  def velocity_selected_at_epoch_query(_broadcast, _store, _satellite_id, _epoch, _selection_j2000_s, _opts),
+    do: {:error, :invalid_exact_epoch_query}
+
   defp source_exact_epoch_hook(
          %Broadcast{handle: broadcast},
          %__MODULE__{handle: store},

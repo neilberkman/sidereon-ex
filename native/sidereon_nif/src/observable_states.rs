@@ -429,6 +429,90 @@ pub fn precise_source_exact_epoch_hook<'a>(
     )))
 }
 
+#[rustler::nif]
+pub fn precise_source_query_time_scale(source: Term<'_>) -> NifResult<Option<String>> {
+    if let Ok(handle) = source.decode::<ResourceArc<Sp3Resource>>() {
+        return Ok(handle
+            .sp3
+            .query_time_scale()
+            .map(|scale| scale.abbrev().to_string()));
+    }
+    if let Ok(handle) = source.decode::<ResourceArc<crate::broadcast::BroadcastResource>>() {
+        return Ok(handle
+            .store
+            .query_time_scale()
+            .map(|scale| scale.abbrev().to_string()));
+    }
+    if let Ok(handle) = source.decode::<ResourceArc<SampleSourceResource>>() {
+        let interpolant =
+            PreciseEphemerisInterpolant::from_precise_ephemeris_samples(&handle.source);
+        return Ok(interpolant
+            .query_time_scale()
+            .map(|scale| scale.abbrev().to_string()));
+    }
+    if let Ok(handle) = source.decode::<ResourceArc<PreciseInterpolantResource>>() {
+        return Ok(handle
+            .interpolant
+            .query_time_scale()
+            .map(|scale| scale.abbrev().to_string()));
+    }
+    if let Ok(handle) = source.decode::<ResourceArc<MappedPreciseInterpolantResource>>() {
+        return Ok(handle
+            .read()
+            .query_time_scale()
+            .map(|scale| scale.abbrev().to_string()));
+    }
+    Err(Error::Term(Box::new(
+        "expected a precise ephemeris source handle",
+    )))
+}
+
+#[rustler::nif]
+pub fn precise_source_velocity_selected_at_epoch_query<'a>(
+    env: Env<'a>,
+    source: Term<'a>,
+    system_letter: String,
+    prn: u8,
+    epoch: ResourceArc<ExactEpochQueryResource>,
+    selection_j2000_s: f64,
+) -> NifResult<Term<'a>> {
+    let system = system_from_letter(&system_letter)?;
+    let satellite = GnssSatelliteId::new(system, prn).map_err(crate::errors::invalid_input)?;
+    let result = if let Ok(handle) = source.decode::<ResourceArc<Sp3Resource>>() {
+        handle
+            .sp3
+            .velocity_selected_at_epoch_query(satellite, &epoch.query, selection_j2000_s)
+    } else if let Ok(handle) = source.decode::<ResourceArc<crate::broadcast::BroadcastResource>>() {
+        handle
+            .store
+            .velocity_selected_at_epoch_query(satellite, &epoch.query, selection_j2000_s)
+    } else if let Ok(handle) = source.decode::<ResourceArc<SampleSourceResource>>() {
+        handle
+            .source
+            .velocity_selected_at_epoch_query(satellite, &epoch.query, selection_j2000_s)
+    } else if let Ok(handle) = source.decode::<ResourceArc<PreciseInterpolantResource>>() {
+        handle.interpolant.velocity_selected_at_epoch_query(
+            satellite,
+            &epoch.query,
+            selection_j2000_s,
+        )
+    } else if let Ok(handle) = source.decode::<ResourceArc<MappedPreciseInterpolantResource>>() {
+        handle
+            .read()
+            .velocity_selected_at_epoch_query(satellite, &epoch.query, selection_j2000_s)
+    } else {
+        return Err(Error::Term(Box::new(
+            "expected a precise ephemeris source handle",
+        )));
+    };
+    match result {
+        Ok([vx, vy, vz]) => Ok((atoms::ok(), (vx, vy, vz)).encode(env)),
+        Err(error) => {
+            Ok((atoms::error(), detailed_observables_error_term(env, &error)).encode(env))
+        }
+    }
+}
+
 /// Position-interpolation gap threshold factor carried by the interpolant or opened artifact.
 #[rustler::nif]
 pub fn precise_interpolant_gap_threshold_factor(source: Term<'_>) -> NifResult<f64> {

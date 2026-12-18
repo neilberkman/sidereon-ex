@@ -7,6 +7,8 @@ defmodule Sidereon.OrbitDetermination do
   """
 
   alias __MODULE__.OrbitFitCovariance
+  alias __MODULE__.OrbitFitEstimator
+  alias __MODULE__.OrbitFitOptions
   alias __MODULE__.OrbitFitReport
   alias __MODULE__.OrbitFitSolution
   alias __MODULE__.OrbitResidualLedger
@@ -95,6 +97,78 @@ defmodule Sidereon.OrbitDetermination do
           }
   end
 
+  defmodule OrbitFitEstimator do
+    @moduledoc """
+    Least-squares estimator selection for state-only precise-orbit fits.
+
+    Use `:auto` (the default, trying normalized QR and recovering via trust region),
+    `:normalized_qr`, or `:trust_region`.
+    """
+    alias Sidereon.NIF
+
+    @type t :: :auto | :normalized_qr | :trust_region
+
+    @doc "Return the core default state-only orbit fit estimator."
+    @spec default() :: t()
+    def default, do: NIF.orbit_fit_state_estimator_default()
+
+    @doc "Try normalized QR and fall back to trust region when QR fails."
+    @spec auto() :: :auto
+    def auto, do: :auto
+
+    @doc "Run Orekit's normalized Gauss–Newton QR estimator without trust-region fallback."
+    @spec normalized_qr() :: :normalized_qr
+    def normalized_qr, do: :normalized_qr
+
+    @doc "Run the damped finite-difference trust-region estimator."
+    @spec trust_region() :: :trust_region
+    def trust_region, do: :trust_region
+  end
+
+  defmodule OrbitFitOptions do
+    @moduledoc """
+    Options controlling a state-only precise-orbit fit.
+
+    Pass either `%OrbitFitOptions{}` or a keyword list to the fit functions in
+    `Sidereon.OrbitDetermination`.
+    """
+
+    alias Sidereon.OrbitDetermination.OrbitFitEstimator
+
+    @type linear_solve :: :owned_gaussian_first_tie | :nalgebra_lu
+
+    defstruct estimator: :auto,
+              linear_solve: nil,
+              forces: [:earth_phase_a],
+              abs_tol: 1.0e-9,
+              rel_tol: 1.0e-12,
+              max_nfev: 500,
+              min_ledger_samples: 3
+
+    @type t :: %__MODULE__{
+            estimator: OrbitFitEstimator.t(),
+            linear_solve: linear_solve() | nil,
+            forces: [atom() | String.t()],
+            abs_tol: number(),
+            rel_tol: number(),
+            max_nfev: pos_integer(),
+            min_ledger_samples: non_neg_integer()
+          }
+
+    @doc "Return default state-only orbit fit options (`estimator: :auto`)."
+    @spec default() :: t()
+    def default, do: %__MODULE__{}
+
+    @doc """
+    Build options selecting the damped finite-difference trust-region estimator
+    with `linear_solve` (`:owned_gaussian_first_tie` by default, or `:nalgebra_lu`).
+    """
+    @spec trust_region(linear_solve()) :: t()
+    def trust_region(linear_solve \\ :owned_gaussian_first_tie) do
+      %__MODULE__{estimator: :trust_region, linear_solve: linear_solve}
+    end
+  end
+
   defmodule OrbitFitReport do
     @moduledoc """
     Batch orbit-fit report.
@@ -125,18 +199,22 @@ defmodule Sidereon.OrbitDetermination do
           | :ut1_validity_mismatch
           | term()
 
+  @type fit_options :: keyword() | OrbitFitOptions.t()
+
   @doc """
   Fit one satellite from a parsed SP3 product.
   """
-  @spec fit_sp3_precise_orbit(SP3.t(), satellite_id(), keyword()) ::
+  @spec fit_sp3_precise_orbit(SP3.t(), satellite_id(), fit_options()) ::
           {:ok, OrbitFitReport.t()} | {:error, error_reason()}
   def fit_sp3_precise_orbit(%SP3{handle: handle}, satellite_id, opts \\ []) do
     {letter, prn} = satellite(satellite_id)
 
-    case NIF.orbit_fit_sp3_precise_orbit(handle, letter, prn, options(opts)) do
-      {:ok, report} -> {:ok, report(report)}
-      {:error, _} = err -> err
-      other -> {:error, other}
+    with {:ok, nif_opts} <- options(opts) do
+      case NIF.orbit_fit_sp3_precise_orbit(handle, letter, prn, nif_opts) do
+        {:ok, report} -> {:ok, report(report)}
+        {:error, _} = err -> err
+        other -> {:error, other}
+      end
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :orbit_fit_sp3_precise_orbit)
@@ -147,15 +225,17 @@ defmodule Sidereon.OrbitDetermination do
 
   The Earth-orientation provider is supplied by the core side of the binding.
   """
-  @spec fit_sp3_ecef_precise_orbit(SP3.t(), satellite_id(), keyword()) ::
+  @spec fit_sp3_ecef_precise_orbit(SP3.t(), satellite_id(), fit_options()) ::
           {:ok, OrbitFitReport.t()} | {:error, error_reason()}
   def fit_sp3_ecef_precise_orbit(%SP3{handle: handle}, satellite_id, opts \\ []) do
     {letter, prn} = satellite(satellite_id)
 
-    case NIF.orbit_fit_sp3_ecef_precise_orbit(handle, letter, prn, options(opts)) do
-      {:ok, report} -> {:ok, report(report)}
-      {:error, _} = err -> err
-      other -> {:error, other}
+    with {:ok, nif_opts} <- options(opts) do
+      case NIF.orbit_fit_sp3_ecef_precise_orbit(handle, letter, prn, nif_opts) do
+        {:ok, report} -> {:ok, report(report)}
+        {:error, _} = err -> err
+        other -> {:error, other}
+      end
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :orbit_fit_sp3_ecef_precise_orbit)
@@ -164,13 +244,15 @@ defmodule Sidereon.OrbitDetermination do
   @doc """
   Fit selected satellites from a parsed ECEF SP3 product.
   """
-  @spec fit_sp3_ecef_precise_orbits(SP3.t(), [satellite_id()], keyword()) ::
+  @spec fit_sp3_ecef_precise_orbits(SP3.t(), [satellite_id()], fit_options()) ::
           {:ok, OrbitFitReport.t()} | {:error, error_reason()}
   def fit_sp3_ecef_precise_orbits(%SP3{handle: handle}, satellite_ids, opts \\ []) when is_list(satellite_ids) do
-    case NIF.orbit_fit_sp3_ecef_precise_orbits(handle, Enum.map(satellite_ids, &satellite/1), options(opts)) do
-      {:ok, report} -> {:ok, report(report)}
-      {:error, _} = err -> err
-      other -> {:error, other}
+    with {:ok, nif_opts} <- options(opts) do
+      case NIF.orbit_fit_sp3_ecef_precise_orbits(handle, Enum.map(satellite_ids, &satellite/1), nif_opts) do
+        {:ok, report} -> {:ok, report(report)}
+        {:error, _} = err -> err
+        other -> {:error, other}
+      end
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :orbit_fit_sp3_ecef_precise_orbits)
@@ -179,13 +261,15 @@ defmodule Sidereon.OrbitDetermination do
   @doc """
   Fit every satellite declared in a parsed ECEF SP3 product.
   """
-  @spec fit_all_sp3_ecef_precise_orbits(SP3.t(), keyword()) ::
+  @spec fit_all_sp3_ecef_precise_orbits(SP3.t(), fit_options()) ::
           {:ok, OrbitFitReport.t()} | {:error, error_reason()}
   def fit_all_sp3_ecef_precise_orbits(%SP3{handle: handle}, opts \\ []) do
-    case NIF.orbit_fit_all_sp3_ecef_precise_orbits(handle, options(opts)) do
-      {:ok, report} -> {:ok, report(report)}
-      {:error, _} = err -> err
-      other -> {:error, other}
+    with {:ok, nif_opts} <- options(opts) do
+      case NIF.orbit_fit_all_sp3_ecef_precise_orbits(handle, nif_opts) do
+        {:ok, report} -> {:ok, report(report)}
+        {:error, _} = err -> err
+        other -> {:error, other}
+      end
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :orbit_fit_all_sp3_ecef_precise_orbits)
@@ -194,13 +278,14 @@ defmodule Sidereon.OrbitDetermination do
   @doc """
   Fit one satellite from a precise-ephemeris sample slice.
   """
-  @spec fit_precise_ephemeris_sample_orbit([PreciseEphemerisSample.t()], satellite_id(), keyword()) ::
+  @spec fit_precise_ephemeris_sample_orbit([PreciseEphemerisSample.t()], satellite_id(), fit_options()) ::
           {:ok, OrbitFitReport.t()} | {:error, error_reason()}
   def fit_precise_ephemeris_sample_orbit(samples, satellite_id, opts \\ []) do
     {letter, prn} = satellite(satellite_id)
 
-    with {:ok, sample_terms} <- sample_terms(samples) do
-      case NIF.orbit_fit_precise_ephemeris_sample_orbit(sample_terms, letter, prn, options(opts)) do
+    with {:ok, nif_opts} <- options(opts),
+         {:ok, sample_terms} <- sample_terms(samples) do
+      case NIF.orbit_fit_precise_ephemeris_sample_orbit(sample_terms, letter, prn, nif_opts) do
         {:ok, report} -> {:ok, report(report)}
         {:error, _} = err -> err
         other -> {:error, other}
@@ -210,17 +295,52 @@ defmodule Sidereon.OrbitDetermination do
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :orbit_fit_precise_ephemeris_sample_orbit)
   end
 
-  defp options(opts) do
-    tolerance = Keyword.get(opts, :tolerance, 1.0e-12) / 1.0
-
-    {
-      Keyword.get(opts, :forces, [:earth_phase_a]) |> Enum.map(&Sidereon.Propagator.force_token/1),
-      Keyword.get(opts, :abs_tol, tolerance) / 1.0,
-      Keyword.get(opts, :rel_tol, tolerance) / 1.0,
-      Keyword.get(opts, :max_nfev, 500),
-      Keyword.get(opts, :min_ledger_samples, 3)
-    }
+  defp options(%OrbitFitOptions{} = opts) do
+    with {:ok, estimator} <- encode_estimator(opts.estimator),
+         {:ok, linear_solve} <- encode_linear_solve(opts.linear_solve) do
+      {:ok,
+       {
+         Enum.map(opts.forces, &Sidereon.Propagator.force_token/1),
+         opts.abs_tol / 1.0,
+         opts.rel_tol / 1.0,
+         opts.max_nfev,
+         opts.min_ledger_samples,
+         estimator,
+         linear_solve
+       }}
+    end
   end
+
+  defp options(opts) when is_list(opts) do
+    abs_default = Keyword.get(opts, :tolerance, 1.0e-9)
+    rel_default = Keyword.get(opts, :tolerance, 1.0e-12)
+
+    with {:ok, estimator} <- encode_estimator(Keyword.get(opts, :estimator, :auto)),
+         {:ok, linear_solve} <- encode_linear_solve(Keyword.get(opts, :linear_solve)) do
+      {:ok,
+       {
+         Keyword.get(opts, :forces, [:earth_phase_a]) |> Enum.map(&Sidereon.Propagator.force_token/1),
+         Keyword.get(opts, :abs_tol, abs_default) / 1.0,
+         Keyword.get(opts, :rel_tol, rel_default) / 1.0,
+         Keyword.get(opts, :max_nfev, 500),
+         Keyword.get(opts, :min_ledger_samples, 3),
+         estimator,
+         linear_solve
+       }}
+    end
+  end
+
+  defp options(_opts), do: {:error, :invalid_option}
+
+  defp encode_estimator(:auto), do: {:ok, "auto"}
+  defp encode_estimator(:normalized_qr), do: {:ok, "normalized_qr"}
+  defp encode_estimator(:trust_region), do: {:ok, "trust_region"}
+  defp encode_estimator(_), do: {:error, :invalid_option}
+
+  defp encode_linear_solve(nil), do: {:ok, nil}
+  defp encode_linear_solve(:nalgebra_lu), do: {:ok, "nalgebra_lu"}
+  defp encode_linear_solve(:owned_gaussian_first_tie), do: {:ok, "owned_gaussian_first_tie"}
+  defp encode_linear_solve(_), do: {:error, :invalid_option}
 
   defp sample_terms(samples) do
     samples
