@@ -70,14 +70,14 @@ defmodule Sidereon.GNSS.PositioningDopplerTest do
     assert_in_delta solution.receiver.position.y_m, ty, 1.0e-3
     assert_in_delta solution.receiver.position.z_m, tz, 1.0e-3
 
-    # The forward model uses the 1 ms SP3 velocity. The solve evaluates
-    # the first-order Sagnac rate at the pseudorange transmit state.
-    # Their difference here is below 1 mm/s.
+    # The forward model uses the 1 ms SP3 velocity. The solve uses RTKLIB
+    # estvel with single-precision Doppler and the Earth rotation range-rate
+    # term at the SPP position. Their difference here is a few mm/s.
     {vx, vy, vz} = solution.velocity.velocity_m_s
     [tvx, tvy, tvz] = CoreGolden.f(ctx.golden["velocity_truth_m_s"])
-    assert_in_delta vx, tvx, 1.0e-3
-    assert_in_delta vy, tvy, 1.0e-3
-    assert_in_delta vz, tvz, 1.0e-3
-    assert_in_delta solution.velocity.clock_drift_s_s, CoreGolden.f(ctx.golden["clock_drift_truth_s_s"]), 1.0e-3 / @c
+    assert_in_delta vx, tvx, 1.0e-2
+    assert_in_delta vy, tvy, 1.0e-2
+    assert_in_delta vz, tvz, 1.0e-2
+    assert_in_delta solution.velocity.clock_drift_s_s, CoreGolden.f(ctx.golden["clock_drift_truth_s_s"]), 1.0e-2 / @c
   end
 end

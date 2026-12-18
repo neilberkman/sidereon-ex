@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 4.4.0 orbit score and parameter fit",
+  "source": "sidereon-core 4.5.0 orbit score and parameter fit",
   "score": {
     "scored": 73,
     "clocked": 0,
@@ -107,20 +107,20 @@
   ],
   "permissive_tide_fit": {
     "initial_state": [
-      "0x3db2f59de9400000",
+      "0x0000000000000000",
       [
-        "0x40bb57ffeb5a5f99",
-        "0xbf1bf927ee645942",
-        "0xbeeb69c788c8e83a"
+        "0x40bb57ffeb5a5f1b",
+        "0xbf1bf929698fbfbc",
+        "0xbeeb69c91f8dc533"
       ],
       [
-        "0x3eccae1c70dbf1f3",
-        "0x401e000034d092d3",
-        "0x3ff00000198c6126"
+        "0x3eccae1ca03f2b3c",
+        "0x401e000034d09267",
+        "0x3ff00000198c60ed"
       ]
     ],
-    "condition_number": "0x4034e093e5de6810",
-    "iterations": 4
+    "condition_number": "0x4034e093e5de8b59",
+    "iterations": 3
   },
   "fit_defaults": {
     "observation_sigma_m": "0x3ff0000000000000",
@@ -133,19 +133,97 @@
     "initial_state": [
       "0x41c342fe79979674",
       [
-        "0x40d29c79c0f2c94c",
-        "0x40c7472138f7a4a3",
-        "0xc0cb8b7a52df0d62"
+        "0x40d29c79c0f2d6dd",
+        "0x40c7472138f76bab",
+        "0xc0cb8b7a52df090e"
       ],
       [
-        "0xbfac39b121b84c7e",
-        "0x4007b2db0769f5a0",
-        "0x400402e6f4236164"
+        "0xbfac39b121b0a5a0",
+        "0x4007b2db0769fe80",
+        "0x400402e6f4235da6"
       ]
     ],
-    "condition_number": "0x40936678dd896b22",
+    "condition_number": "0x40936678dd895a4a",
     "iterations": 3,
-    "rms_3d_m": "0x401bedbe68766ee8"
+    "rms_3d_m": "0x401bedbed11189a5"
+  },
+  "state_orbit_fit_estimators": {
+    "auto": {
+      "initial_state": [
+        "0x41c342fe79979674",
+        [
+          "0x40d29cb52820d02a",
+          "0x40c746f269556685",
+          "0xc0cb8b1ea75e624c"
+        ],
+        [
+          "0xbfac49fb7537a43a",
+          "0x4007b2ba5c7a97f7",
+          "0x400402fd2d4d7321"
+        ]
+      ],
+      "seed_rms_3d_m": "0x40a322446d863796",
+      "fit_rms_3d_m": "0x408945758807c76a",
+      "iterations": 4,
+      "covariance_kind": "estimated"
+    },
+    "normalized_qr": {
+      "initial_state": [
+        "0x41c342fe79979674",
+        [
+          "0x40d29cb52820d02a",
+          "0x40c746f269556685",
+          "0xc0cb8b1ea75e624c"
+        ],
+        [
+          "0xbfac49fb7537a43a",
+          "0x4007b2ba5c7a97f7",
+          "0x400402fd2d4d7321"
+        ]
+      ],
+      "seed_rms_3d_m": "0x40a322446d863796",
+      "fit_rms_3d_m": "0x408945758807c76a",
+      "iterations": 4,
+      "covariance_kind": "estimated"
+    },
+    "trust_region_owned_gaussian_first_tie": {
+      "initial_state": [
+        "0x41c342fe79979674",
+        [
+          "0x40d29cb5281a9047",
+          "0x40c746f26942c59c",
+          "0xc0cb8b1ea75da086"
+        ],
+        [
+          "0xbfac49fb72bf7f29",
+          "0x4007b2ba5c87d6c3",
+          "0x400402fd2d4841d2"
+        ]
+      ],
+      "seed_rms_3d_m": "0x40a480eee15736c5",
+      "fit_rms_3d_m": "0x408945758815e654",
+      "iterations": 7,
+      "covariance_kind": "estimated"
+    },
+    "trust_region_nalgebra_lu": {
+      "initial_state": [
+        "0x41c342fe79979674",
+        [
+          "0x40d29cb5281a9047",
+          "0x40c746f26942c59c",
+          "0xc0cb8b1ea75da086"
+        ],
+        [
+          "0xbfac49fb72bf7f29",
+          "0x4007b2ba5c87d6c3",
+          "0x400402fd2d4841d2"
+        ]
+      ],
+      "seed_rms_3d_m": "0x40a480eee15736c5",
+      "fit_rms_3d_m": "0x408945758815e654",
+      "iterations": 7,
+      "covariance_kind": "estimated"
+    }
   },
   "ill_conditioned": {
     "condition_number": "0x4070c8ec05d709c3",
@@ -206,16 +284,16 @@
   ],
   "fit": {
     "initial_state": [
-      "0x3db2f59de9400000",
+      "0x0000000000000000",
       [
-        "0x40bb57fffffffe1a",
-        "0x3dc83432e48b84e2",
-        "0x3d99e06836e8ee2f"
+        "0x40bb57fffffffea9",
+        "0xbdb70d27ea1c5571",
+        "0xbd8843345248bccd"
       ],
       [
-        "0x3d0b67ac28f5c28f",
-        "0x401dffffffffffae",
-        "0x3fefffffffffffb0"
+        "0x3d49c93278d4fdf4",
+        "0x401dffffffffff8a",
+        "0x3fefffffffffff86"
       ]
     ],
     "names": [
@@ -227,210 +305,210 @@
       "vz_km_s",
       "empirical.radial.constant"
     ],
-    "force_parameter": "0x3e45798f315076cc",
+    "force_parameter": "0x3e45798f10853d18",
     "sigmas": [
-      "0x3df2d1ebefb8905f",
-      "0x3dee6f372711cf69",
-      "0x3ded668529d0bdfc",
-      "0x3d7fdadb27d96534",
-      "0x3d663900b4f7aead",
-      "0x3d60e6826d894276",
-      "0x3cf6f2e8d89feea2"
+      "0x3de005c98c68a2ec",
+      "0x3dd9e921b53bb9a5",
+      "0x3dd907c7d6cc5ccd",
+      "0x3d6b1eb88ba34ec4",
+      "0x3d52eb642680c2d9",
+      "0x3d4cc6d645926f25",
+      "0x3ce389aa35974faa"
     ],
     "covariance": {
       "matrix": [
         [
-          "0x3bf623150ccd1a66",
-          "0x3bc6f86d6d72cb8a",
-          "0x3b988074b902fd23",
-          "0xbb7d1a5c8a43696d",
-          "0xbb554320d24a0995",
-          "0xbb26ae00e04ef9c8",
-          "0x3aef152fd05876f8"
+          "0x3bd00b9530b3e3d3",
+          "0x3ba0a637ed4907c8",
+          "0x3b71c25dc9e780fa",
+          "0xbb551821169255d1",
+          "0xbb2ed283ee701b98",
+          "0xbb0070465d08977c",
+          "0x3ac6877bc7a61f51"
         ],
         [
-          "0x3bc6f86d6d72cc88",
-          "0x3becf209f03f7ef0",
-          "0x3b80cbe9f71c21a0",
-          "0xbb5e5b47b9a33f92",
-          "0xbb5f41b11dd8a4df",
-          "0xbb0ed9d04e7e556c",
-          "0x3ad5e6a389da0d3b"
+          "0x3ba0a637ed490e9a",
+          "0x3bc4fae71e30099f",
+          "0x3b5859476df15e91",
+          "0xbb3600bc5953dd29",
+          "0xbb36a7bdcf491173",
+          "0xbae65c72f550de2c",
+          "0x3aafbf8b88625cd9"
         ],
         [
-          "0x3b988074b902fc79",
-          "0x3b80cbe9f71c212e",
-          "0x3beb0319cedf0ee2",
-          "0xbb3030aec96821fe",
-          "0xbb0ed9d04e7e5533",
-          "0xbb58278ca11c1846",
-          "0x3aa75c6a2ca45285"
+          "0x3b71c25dc9e78701",
+          "0x3b5859476df15de8",
+          "0x3bc3942a23ed4798",
+          "0xbb0778405f486358",
+          "0xbae65c72f550de02",
+          "0xbb3181ecf202fc2d",
+          "0x3a80eeb0d14586d0"
         ],
         [
-          "0xbb7d1a5c8a4369af",
-          "0xbb5e5b47b9a33f06",
-          "0xbb3030aec9682248",
-          "0x3b0fb5e16d110fb9",
-          "0x3aebef35e36d1bbf",
-          "0x3abdcbf536dac8bc",
-          "0xba85b10bf29fe0bd"
+          "0xbb55182116925b29",
+          "0xbb3600bc5953db79",
+          "0xbb0778405f48625c",
+          "0x3ae6fbf4e9d1af55",
+          "0x3ac43f4ce13bcc6b",
+          "0x3a9598da89d962bc",
+          "0xba5f71db380ffb40"
         ],
         [
-          "0xbb554320d24a09e0",
-          "0xbb5f41b11dd8a4cb",
-          "0xbb0ed9d04e7e55ab",
-          "0x3aebef35e36d1bd4",
-          "0x3adedd8d06b28d18",
-          "0x3a9c43f76f5b566c",
-          "0xba6501d22d129cbc"
+          "0xbb2ed283ee7027f9",
+          "0xbb36a7bdcf49116b",
+          "0xbae65c72f550de8a",
+          "0x3ac43f4ce13bcde7",
+          "0x3ab65f2866ff9e6a",
+          "0x3a747cbb92ed3e8e",
+          "0xba3e73d81a0ac18a"
         ],
         [
-          "0xbb26ae00e04ef98f",
-          "0xbb0ed9d04e7e54c9",
-          "0xbb58278ca11c1845",
-          "0x3abdcbf536dac876",
-          "0x3a9c43f76f5b5627",
-          "0x3ad1d9fdc506e607",
-          "0xba366857a78b51ee"
+          "0xbb0070465d089ddf",
+          "0xbae65c72f550ddfe",
+          "0xbb3181ecf202fc2f",
+          "0x3a9598da89d96431",
+          "0x3a747cbb92ed3e75",
+          "0x3aa9e0ca7af7f9be",
+          "0xba103dc8966c22f9"
         ],
         [
-          "0x3aef152fd0587769",
-          "0x3ad5e6a389da0cfc",
-          "0x3aa75c6a2ca452dd",
-          "0xba85b10bf29fe0ca",
-          "0xba6501d22d129cba",
-          "0xba366857a78b521e",
-          "0x3a0075341246a5e1"
+          "0x3ac6877bc7a62946",
+          "0x3aafbf8b88625d39",
+          "0x3a80eeb0d1458778",
+          "0xba5f71db380ffe09",
+          "0xba3e73d81a0ac1fa",
+          "0xba103dc8966c2347",
+          "0x39d7db94b92fcfec"
         ]
       ],
       "correlation": [
         [
           "0x3ff0000000000000",
-          "0x3fc488773ee6e708",
-          "0x3f96ac1507c17cff",
-          "0xbfe8dad7cc4f4e6e",
-          "0xbfda0780b2d95031",
-          "0xbfb2410b0caf451a",
-          "0x3fe26c7c5de2e999"
+          "0x3fc488773ee91a25",
+          "0x3f96ac1507c3fb00",
+          "0xbfe8dad7cc4f902c",
+          "0xbfda0780b2d9b97f",
+          "0xbfb2410b0cafa1c1",
+          "0x3fe26c7c5de33cfa"
         ],
         [
-          "0x3fc488773ee6e708",
+          "0x3fc488773ee91a25",
           "0x3ff0000000000000",
-          "0x3f8338d9d48e2974",
-          "0xbfd00820e1c438f2",
-          "0xbfe7a9750d3ba390",
-          "0xbf9eb5a751188a07",
-          "0x3fd00e0a4c9abda7"
+          "0x3f8338d9d48fbc0c",
+          "0xbfd00820e1c5cc46",
+          "0xbfe7a9750d3bf181",
+          "0xbf9eb5a7511b1614",
+          "0x3fd00e0a4c9c53fa"
         ],
         [
-          "0x3f96ac1507c17cff",
-          "0x3f8338d9d48e2974",
+          "0x3f96ac1507c3fb00",
+          "0x3f8338d9d48fbc0c",
           "0x3ff0000000000000",
-          "0xbfa1b3b1dd259829",
-          "0xbf982d15986e8e4a",
-          "0xbfe8e3b51fa277ae",
-          "0x3fa1ba38f2c790d8"
+          "0xbfa1b3b1dd276233",
+          "0xbf982d159870880e",
+          "0xbfe8e3b51fa279a6",
+          "0x3fa1ba38f2c95e39"
         ],
         [
-          "0xbfe8dad7cc4f4e6e",
-          "0xbfd00820e1c438f2",
-          "0xbfa1b3b1dd259829",
+          "0xbfe8dad7cc4f902c",
+          "0xbfd00820e1c5cc46",
+          "0xbfa1b3b1dd276233",
           "0x3ff0000000000000",
-          "0x3fe4343860d31066",
-          "0x3fbc567205e1afbc",
-          "0xbfee62763abcab28"
+          "0x3fe4343860d33910",
+          "0x3fbc567205e205fb",
+          "0xbfee62763abcaa65"
         ],
         [
-          "0xbfda0780b2d95031",
-          "0xbfe7a9750d3ba390",
-          "0xbf982d15986e8e4a",
-          "0x3fe4343860d31066",
+          "0xbfda0780b2d9b97f",
+          "0xbfe7a9750d3bf181",
+          "0xbf982d159870880e",
+          "0x3fe4343860d33910",
           "0x3ff0000000000000",
-          "0x3fb34438e7edafd9",
-          "0xbfe51711bff38b4b"
+          "0x3fb34438e7edfa47",
+          "0xbfe51711bff3bb2f"
         ],
         [
-          "0xbfb2410b0caf451a",
-          "0xbf9eb5a751188a07",
-          "0xbfe8e3b51fa277ae",
-          "0x3fbc567205e1afbc",
-          "0x3fb34438e7edafd9",
+          "0xbfb2410b0cafa1c1",
+          "0xbf9eb5a7511b1614",
+          "0xbfe8e3b51fa279a6",
+          "0x3fbc567205e205fb",
+          "0x3fb34438e7edfa47",
           "0x3ff0000000000000",
-          "0xbfbd949e7dbca66c"
+          "0xbfbd949e7dbd07f4"
         ],
         [
-          "0x3fe26c7c5de2e999",
-          "0x3fd00e0a4c9abda7",
-          "0x3fa1ba38f2c790d8",
-          "0xbfee62763abcab28",
-          "0xbfe51711bff38b4b",
-          "0xbfbd949e7dbca66c",
+          "0x3fe26c7c5de33cfa",
+          "0x3fd00e0a4c9c53fa",
+          "0x3fa1ba38f2c95e39",
+          "0xbfee62763abcaa65",
+          "0xbfe51711bff3bb2f",
+          "0xbfbd949e7dbd07f4",
           "0x3ff0000000000000"
         ]
       ],
-      "variance_factor": "0x3d3cac663e511a72",
+      "variance_factor": "0x3d14c86d59119412",
       "degrees_of_freedom": 14
     },
     "residuals": [
       [
-        "0x3db2f59de9400000",
         "0x0000000000000000",
-        "0x3e9daffffffffffa",
-        "0xbe67d8c4da80311c",
-        "0xbdad49d48b602908"
+        "0x0000000000000000",
+        "0x3e94efffffffffff",
+        "0x3e56b48097fdb85d",
+        "0xbdc42c6abb3b9a41"
       ],
       [
-        "0x405e0000000000c1",
-        "0x405dffffffd513b3",
-        "0x3ec2057513910b27",
-        "0xbe69b2c629921364",
-        "0xbdeb5b9eaed253e3"
+        "0x405e000000000000",
+        "0x405dffffffd517af",
+        "0x3ec0e0886b6d786e",
+        "0xbe731897cb9a3ae8",
+        "0x3dd12e689a502108"
       ],
       [
-        "0x406dffffffffff8a",
-        "0x406dffffffd514d9",
-        "0x3e96dd8d1a07cc03",
-        "0x3e55ddb1beda1c4c",
-        "0xbdf2a294e662b911"
+        "0x406e000000000000",
+        "0x406dffffffd517ae",
+        "0x3e8c4057a4c7a905",
+        "0xbe5d6f97ec4acb5b",
+        "0x3dd1721390df22db"
       ],
       [
-        "0x40767fffffffffdc",
-        "0x40767fffffdfd06d",
-        "0x3e876a92d7e70ed3",
-        "0xbe56d9c4de524876",
-        "0xbdec8c200455de5e"
+        "0x4076800000000000",
+        "0x40767fffffdfd1c0",
+        "0x3e71726901ed150a",
+        "0xbe65a7b28685e0d4",
+        "0x3ddc8c200455dd6c"
       ],
       [
-        "0x407dfffffffffff2",
-        "0x407dffffffd5166c",
-        "0x3e6cf100340b6ee7",
-        "0xbe66ed467110169c",
-        "0xbdf1f9697dfd2c3a"
+        "0x407e000000000000",
+        "0x407dffffffd517a9",
+        "0xbe5d36ed3c3dc911",
+        "0xbe658f885e48b8f3",
+        "0x3de6bb6ed40b7c5e"
       ],
       [
-        "0x4082c00000000005",
-        "0x4082bfffffe52e36",
-        "0xbea9f9eaea2229da",
-        "0xbe50146f3654a5d1",
-        "0xbe03d3163be646d2"
+        "0x4082c00000000000",
+        "0x4082bfffffe52ec9",
+        "0xbeab5a590d01a96f",
+        "0x3df22fb66eb85e3f",
+        "0xbdd3081558392f3c"
       ],
       [
-        "0x4086800000000011",
-        "0x40867fffffdfd136",
-        "0x3e7dad5a44c3c687",
-        "0xbe643d6de52858d5",
-        "0xbdfc8c200455dd6b"
+        "0x4086800000000000",
+        "0x40867fffffdfd1bd",
+        "0x3e804128271cc475",
+        "0xbe55d7b540046cc2",
+        "0xbddfb823930a1419"
       ]
     ],
-    "seed_rms_3d_m": "0x403183da537e94f4",
-    "iterations": 3,
+    "seed_rms_3d_m": "0x403183da55281fdd",
+    "iterations": 4,
     "residual_stats": [
-      "0x3eadefc4d0d486dd",
-      "0x3e62d1a88b43b937",
-      "0x3df63280d821b1ee",
-      "0x3eadf5ae9e0ca217"
+      "0x3eabff6fcddfb26b",
+      "0x3e643410ffe7a7e0",
+      "0x3dda98aa192c6aa1",
+      "0x3eac06b8f74c2544"
     ],
-    "condition_number": "0x4070c8eb369c0be7",
+    "condition_number": "0x4070c8eb369be947",
     "samples": [
       [
         0,

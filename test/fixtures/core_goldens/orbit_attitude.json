@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 4.4.0 orbit attitude and continuous propagation",
+  "source": "sidereon-core 4.5.0 orbit attitude and continuous propagation",
   "modes": {
     "nominal": {
       "epoch": "0x0000000000000000",
@@ -211,6 +211,3786 @@
         }
       }
     }
+  },
+  "batch": {
+    "epochs": [
+      "0x0000000000000000",
+      "0x409c200000000000",
+      "0x40ac200000000000",
+      "0x40b5180000000000",
+      "0x40bc200000000000",
+      "0x40c1940000000000",
+      "0x40c5180000000000",
+      "0x40c89c0000000000",
+      "0x40cc200000000000",
+      "0x40cfa40000000000",
+      "0x40d1940000000000",
+      "0x40d3560000000000",
+      "0x40d5180000000000",
+      "0x40d6da0000000000",
+      "0x40d89c0000000000",
+      "0x40da5e0000000000",
+      "0x40dc200000000000",
+      "0x40dde20000000000",
+      "0x40dfa40000000000",
+      "0x40e0b30000000000",
+      "0x40e1940000000000",
+      "0x40e2750000000000",
+      "0x40e3560000000000",
+      "0x40e4370000000000"
+    ],
+    "gps_iir_batch": [
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x400921d3a4b62f82",
+        "nominal_yaw_rad": "0x400921d3a4b62f82",
+        "beta_rad": "0xbf1384b6789a8000",
+        "orbit_angle_rad": "0xbffc07b9cb0cc254",
+        "body_x": [
+          "0x0000000000000000",
+          "0xbfed5c0354c06ea1",
+          "0xbfd9752e5d3422ff"
+        ],
+        "body_y": [
+          "0x0000000000000000",
+          "0xbfd9752e5d3422fe",
+          "0x3fed5c0354c06ea1"
+        ],
+        "body_z": [
+          "0xbff0000000000000",
+          "0x0000000000000000",
+          "0x0000000000000000"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc707d91f597384",
+            "0xbfece159f62bc885",
+            "0xbfd90ad20b2211a3"
+          ],
+          "y": [
+            "0x0000000000000000",
+            "0xbfd9752e5d3422fd",
+            "0x3fed5c0354c06ea0"
+          ],
+          "b": [
+            "0xbfef7a4e67a37336",
+            "0xbfc52155ba5ea573",
+            "0xbfb25277b0b4f350"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x400921d2efb635a7",
+        "nominal_yaw_rad": "0x400921d2efb635a7",
+        "beta_rad": "0xbf142146749f8000",
+        "orbit_angle_rad": "0xbff7d5b6d76052a0",
+        "body_x": [
+          "0x3fd09cd9c1fdf080",
+          "0xbfec5a625d9254c7",
+          "0xbfd895d185145a2d"
+        ],
+        "body_y": [
+          "0x3ef48b0fc26c0000",
+          "0xbfd9752087bf0782",
+          "0x3fed5c0654572a76"
+        ],
+        "body_z": [
+          "0xbfeee734b84f441a",
+          "0xbfce7c164802ac82",
+          "0xbfba6d8dc2dbdc00"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc713b7a3f203e5",
+            "0xbfece0da5a268ee1",
+            "0xbfd90a63601afc19"
+          ],
+          "y": [
+            "0x3ef48b0fc26c9eed",
+            "0xbfd9752087bf077f",
+            "0x3fed5c0654572a75"
+          ],
+          "b": [
+            "0xbfef79c3507e41c2",
+            "0xbfc52c7bfa4dfb4c",
+            "0xbfb25ab664aabafb"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x400921ccdc3f0c2a",
+        "nominal_yaw_rad": "0x400921ccdc3f0c2a",
+        "beta_rad": "0xbf15e0e0df41c000",
+        "orbit_angle_rad": "0xbff3a3b40f125818",
+        "body_x": [
+          "0x3fe00b137d35942c",
+          "0xbfe967226959f857",
+          "0xbfd607290d28f767"
+        ],
+        "body_y": [
+          "0x3f05a8fae9ce4000",
+          "0xbfd975112170e8c2",
+          "0x3fed5c09aa8a2205"
+        ],
+        "body_z": [
+          "0xbfebb012e1986a5a",
+          "0xbfdd709858513bf2",
+          "0xbfc9859d82408138"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc71ffb71e83c56",
+            "0xbfece05635ca7a51",
+            "0xbfd909f0c6f910d2"
+          ],
+          "y": [
+            "0x3f05a8fae9ce4165",
+            "0xbfd975112170e8c2",
+            "0x3fed5c09aa8a2205"
+          ],
+          "b": [
+            "0xbfef79334865f9ec",
+            "0xbfc5380664529ecb",
+            "0xbfb263244ae59fa9"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x400921bff511f8d2",
+        "nominal_yaw_rad": "0x400921bff511f8d2",
+        "beta_rad": "0xbf18685ab3c28000",
+        "orbit_angle_rad": "0xbfeee36325ce7960",
+        "body_x": [
+          "0x3fe6ae2c1a888d62",
+          "0xbfe4b606d280bf1d",
+          "0xbfd1f625d81eab86"
+        ],
+        "body_y": [
+          "0x3f12764e01d36000",
+          "0xbfd974fc6c8deefa",
+          "0x3fed5c0e26a9c8db"
+        ],
+        "body_z": [
+          "0xbfe693088d62dc42",
+          "0xbfe4cf4031e57769",
+          "0xbfd20a3d8dcdd518"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc72c9ee3844e85",
+            "0xbfecdfcdbf18769a",
+            "0xbfd9097a6e9c16a2"
+          ],
+          "y": [
+            "0x3f12764e01d35e9b",
+            "0xbfd974fc6c8deefc",
+            "0x3fed5c0e26a9c8da"
+          ],
+          "b": [
+            "0xbfef789e89f41310",
+            "0xbfc54401a4d11c5a",
+            "0xbfb26b6a86df682b"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x400921a756ea32c9",
+        "nominal_yaw_rad": "0x400921a756ea32c9",
+        "beta_rad": "0xbf1b26ce9a538000",
+        "orbit_angle_rad": "0xbfe67f5ede2ecb40",
+        "body_x": [
+          "0x3febc33c8b048dc8",
+          "0xbfdd32ba41281478",
+          "0xbfc954a59e284e86"
+        ],
+        "body_y": [
+          "0x3f1ee389d2c05800",
+          "0xbfd974daa1c5af10",
+          "0x3fed5c15773fe4d5"
+        ],
+        "body_z": [
+          "0xbfdfd3a68bc9ae4d",
+          "0xbfe97903b292a989",
+          "0xbfd615073d17fe4e"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc73995c704b8be",
+            "0xbfecdf4173519823",
+            "0xbfd90900c3b33a4e"
+          ],
+          "y": [
+            "0x3f1ee389d2c0586c",
+            "0xbfd974daa1c5af0e",
+            "0x3fed5c15773fe4d4"
+          ],
+          "b": [
+            "0xbfef78059cabf7b2",
+            "0xbfc550878695c91c",
+            "0xbfb272d4c9c71909"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x400921711eb47ef2",
+        "nominal_yaw_rad": "0x400921711eb47ef2",
+        "beta_rad": "0xbf1d7ca25085c000",
+        "orbit_angle_rad": "0xbfdc36b660012800",
+        "body_x": [
+          "0x3feef1142bdb1df2",
+          "0xbfcdf122be26df44",
+          "0xbfba04d67e53f54e"
+        ],
+        "body_y": [
+          "0x3f2ca1f1819fa000",
+          "0xbfd97492cad89fa6",
+          "0x3fed5c24ffbb5521"
+        ],
+        "body_z": [
+          "0xbfd052b1be4a856e",
+          "0xbfec63c1b80a5d59",
+          "0xbfd89c394744c290"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc746ce3505f767",
+            "0xbfecdeb20eb9e6b2",
+            "0xbfd90884699a6baa"
+          ],
+          "y": [
+            "0x3f2ca1f1819fb594",
+            "0xbfd97492cad89fa7",
+            "0x3fed5c24ffbb5520"
+          ],
+          "b": [
+            "0xbfef776948857128",
+            "0xbfc55dfe1f06d8c8",
+            "0xbfb277321076caca"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x4009209f82d8a964",
+        "nominal_yaw_rad": "0x4009209f82d8a964",
+        "beta_rad": "0xbf1ee68aee154000",
+        "orbit_angle_rad": "0xbfc6dd5f6a488f40",
+        "body_x": [
+          "0x3fefffe89e540138",
+          "0x3f72973cf6599e83",
+          "0x3f555946aa28ef51"
+        ],
+        "body_y": [
+          "0x3f43f7f67ffbd2e0",
+          "0xbfd9737b46d8829c",
+          "0x3fed5c6135726cb4"
+        ],
+        "body_z": [
+          "0x3f732e13d12d1605",
+          "0xbfed5c4a1720c7f0",
+          "0xbfd973744803d416"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc75431ca46e9c1",
+            "0xbfecde20800bff2a",
+            "0xbfd908062f79ac7d"
+          ],
+          "y": [
+            "0x3f43f7f67ffbccb4",
+            "0xbfd9737b46d8829b",
+            "0x3fed5c6135726cb3"
+          ],
+          "b": [
+            "0xbfef76ca4969bc2e",
+            "0xbfc56f7569da780c",
+            "0xbfb269f02fcfd750"
+          ]
+        }
+      },
+      {
+        "mode": "midnight_turn",
+        "yaw_rad": "0x3ff0838eb6735ac7",
+        "nominal_yaw_rad": "0x3f574e1d087453c1",
+        "beta_rad": "0xbf1f20e15c290000",
+        "orbit_angle_rad": "0x3fb5655bd4e244c0",
+        "body_x": [
+          "0xbfdfa99cc2981ee9",
+          "0x3fcbc8f9f63d529a",
+          "0xbfeaed9503e3bc6e"
+        ],
+        "body_y": [
+          "0x3fea7e9032eb4131",
+          "0x3fda5debc3a2d624",
+          "0xbfd859e36ec052d5"
+        ],
+        "body_z": [
+          "0x3fd0e6dff72cff78",
+          "0xbfec51937b8d460c",
+          "0xbfd88bf69ce0c6e9"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc761a72f3a036e",
+            "0xbfecdd8dd86eb031",
+            "0xbfd90787025b6bf7"
+          ],
+          "y": [
+            "0x3f57a6510c45b8aa",
+            "0x3fd979348208ef19",
+            "0xbfed5b218e7aad97"
+          ],
+          "b": [
+            "0x3fef76289d163326",
+            "0x3fc560963b8f8cc5",
+            "0x3fb2f22f4c3fde5f"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f364b697cda7fb2",
+        "nominal_yaw_rad": "0x3f364b697cda7fb2",
+        "beta_rad": "0xbf1e39cf46d24000",
+        "orbit_angle_rad": "0x3fd6215e4f59ded0",
+        "body_x": [
+          "0xbfeb9cc5b6caab54",
+          "0xbfddaac27146bc38",
+          "0xbfc9c6757c0a01c8"
+        ],
+        "body_y": [
+          "0x3f38eb7c6d254600",
+          "0x3fd9763ea34f8504",
+          "0xbfed5bc823337498"
+        ],
+        "body_z": [
+          "0x3fe02c34ef83f593",
+          "0xbfe955e6464936c2",
+          "0xbfd5f59f50242770"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc76f13d2b79eb3",
+            "0xbfecdcfb38fa4a84",
+            "0xbfd90707dd23c4e9"
+          ],
+          "y": [
+            "0x3f38eb7c6d253514",
+            "0x3fd9763ea34f8506",
+            "0xbfed5bc823337498"
+          ],
+          "b": [
+            "0x3fef758adeb64472",
+            "0x3fc57b010aa2a57b",
+            "0x3fb2bbd918014fdf"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f28fe1fbb8f8f63",
+        "nominal_yaw_rad": "0x3f28fe1fbb8f8f63",
+        "beta_rad": "0xbf1c8d847fde8000",
+        "orbit_angle_rad": "0x3fe374b36c5ccfb0",
+        "body_x": [
+          "0xbfe677cbca102272",
+          "0xbfe4e72f5f547a2b",
+          "0xbfd223802fc22d32"
+        ],
+        "body_y": [
+          "0x3f2e5fdb9990c000",
+          "0x3fd975d4ab1693b4",
+          "0xbfed5bdf37793065"
+        ],
+        "body_z": [
+          "0x3fe6c927cbf4ce2d",
+          "0xbfe49d9bd15cbd19",
+          "0xbfd1ddd79d7773d6"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc77c5db9d3d221",
+            "0xbfecdc69bf07f3e9",
+            "0xbfd90689b779516c"
+          ],
+          "y": [
+            "0x3f2e5fdb9990d059",
+            "0x3fd975d4ab1693b0",
+            "0xbfed5bdf37793064"
+          ],
+          "b": [
+            "0x3fef74ec67de2664",
+            "0x3fc5892a4b4c0c77",
+            "0x3fb2bd569120fdda"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f2172d23ee7ae70",
+        "nominal_yaw_rad": "0x3f2172d23ee7ae70",
+        "beta_rad": "0xbf1aad6c4372c000",
+        "orbit_angle_rad": "0x3febd8b85ec2fed8",
+        "body_x": [
+          "0xbfdf9107cf9a7cda",
+          "0xbfe989d23b03b2e3",
+          "0xbfd626fa0aac8f09"
+        ],
+        "body_y": [
+          "0x3f264a82cb0c1000",
+          "0x3fd975a8ab255450",
+          "0xbfed5be8c8bba3a4"
+        ],
+        "body_z": [
+          "0x3febd639e224a5fe",
+          "0xbfdcf71009dfd2c8",
+          "0xbfc918ec331469a4"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7896d457b53df",
+            "0xbfecdbda709ec9d4",
+            "0xbfd9060d74c68cbd"
+          ],
+          "y": [
+            "0x3f264a82cb0c05d7",
+            "0x3fd975a8ab255451",
+            "0xbfed5be8c8bba3a2"
+          ],
+          "b": [
+            "0x3fef74503cb9b900",
+            "0x3fc595f74001a83b",
+            "0x3fb2c3f511735154"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f1bdb54a3396b20",
+        "nominal_yaw_rad": "0x3f1bdb54a3396b20",
+        "beta_rad": "0xbf1938fda6f04000",
+        "orbit_angle_rad": "0x3ff21e5ef2beadc8",
+        "body_x": [
+          "0xbfd0087c4903de76",
+          "0xbfec6c2770ea4650",
+          "0xbfd8a63a7a800433"
+        ],
+        "body_y": [
+          "0x3f2183c76c9c1800",
+          "0x3fd9758ea96e4518",
+          "0xbfed5bee6f51d490"
+        ],
+        "body_z": [
+          "0x3feefac5ec2d2836",
+          "0xbfcd6d302f21a152",
+          "0xbfb97b47f397e060"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7962ecf214ca5",
+            "0xbfecdb4e2a5674a0",
+            "0xbfd90593d47e377b"
+          ],
+          "y": [
+            "0x3f2183c76c9c238e",
+            "0x3fd9758ea96e4518",
+            "0xbfed5bee6f51d48d"
+          ],
+          "b": [
+            "0x3fef73b75c0e69c8",
+            "0x3fc5a226ffb2e639",
+            "0x3fb2cbe07fdb984f"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f19162eb126b443",
+        "nominal_yaw_rad": "0x3f19162eb126b443",
+        "beta_rad": "0xbf18b2c766d94000",
+        "orbit_angle_rad": "0x3ff65061df5b4fba",
+        "body_x": [
+          "0x3f832e0007161d00",
+          "0xbfed5b9f1d907eb0",
+          "0xbfd9752e41847e41"
+        ],
+        "body_y": [
+          "0x3f1be95c1b85c000",
+          "0x3fd9757b4078d860",
+          "0xbfed5bf2a6727bb4"
+        ],
+        "body_z": [
+          "0x3fefffa4055f7d58",
+          "0x3f818297c09cc560",
+          "0x3f6f518f5930c800"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7a294006f5065",
+            "0xbfecdac58ff340db",
+            "0xbfd9051d64bc6589"
+          ],
+          "y": [
+            "0x3f1be95c1b85e808",
+            "0x3fd9757b4078d85b",
+            "0xbfed5bf2a6727bb4"
+          ],
+          "b": [
+            "0x3fef73227ae1478b",
+            "0x3fc5ade281545b22",
+            "0x3fb2d413d6ab489e"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f197576326b4d13",
+        "nominal_yaw_rad": "0x3f197576326b4d13",
+        "beta_rad": "0xbf195d5a89f38000",
+        "orbit_angle_rad": "0x3ffa8264c8fec2f9",
+        "body_x": [
+          "0x3fd130d77ace3748",
+          "0xbfec47d2dd714dda",
+          "0xbfd8859167a8eaa2"
+        ],
+        "body_y": [
+          "0x3f156d361b62c000",
+          "0x3fd9756981fe76d4",
+          "0xbfed5bf6808f4f6f"
+        ],
+        "body_z": [
+          "0x3feed2f1e5b7c357",
+          "0x3fcf8a4e7bb453c4",
+          "0x3fbb5f331d7bbfb0"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7ae94ce72bafb",
+            "0xbfecda4100d4a73c",
+            "0xbfd904aa78388205"
+          ],
+          "y": [
+            "0x3f156d361b62a67d",
+            "0x3fd9756981fe76d2",
+            "0xbfed5bf6808f4f6f"
+          ],
+          "b": [
+            "0x3fef729201e23994",
+            "0x3fc5b939b85e5780",
+            "0x3fb2dc1d132091d0"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f1ce57be29c458e",
+        "nominal_yaw_rad": "0x3f1ce57be29c458e",
+        "beta_rad": "0xbf1b296dc0140000",
+        "orbit_angle_rad": "0x3ffeb467841077af",
+        "body_x": [
+          "0x3fe04d469bf47020",
+          "0xbfe943ab08f038a0",
+          "0xbfd5e7d117eec9f7"
+        ],
+        "body_y": [
+          "0x3f0c9350b49e4000",
+          "0x3fd97555e177f510",
+          "0xbfed5bfac2e1ffda"
+        ],
+        "body_z": [
+          "0x3feb894cd7536190",
+          "0x3fdde978bb841728",
+          "0x3fc9f1b3e085f510"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7ba3006f12c50",
+            "0xbfecd9c0910e1e45",
+            "0xbfd9043b20442af1"
+          ],
+          "y": [
+            "0x3f0c9350b49e1b77",
+            "0x3fd97555e177f509",
+            "0xbfed5bfac2e1ffd8"
+          ],
+          "b": [
+            "0x3fef7206072e8ddf",
+            "0x3fc5c43c3703bd41",
+            "0x3fb2e3ae5df54a8e"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f2223add5ab7797",
+        "nominal_yaw_rad": "0x3f2223add5ab7797",
+        "beta_rad": "0xbf1db9eea1a20000",
+        "orbit_angle_rad": "0x40017334f8b1fd6e",
+        "body_x": [
+          "0x3fe6e409ba8a80d2",
+          "0xbfe4841318f36ff8",
+          "0xbfd1c9e9bd6d8c2b"
+        ],
+        "body_y": [
+          "0x3ef36ff0edc84000",
+          "0x3fd9753bd3448030",
+          "0xbfed5c00699f2c38"
+        ],
+        "body_z": [
+          "0x3fe65c67d05069d2",
+          "0x3fe5006dea76d5c2",
+          "0x3fd2363601a08fa8"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7c56b65ff941f",
+            "0xbfecd94407af33cc",
+            "0xbfd903cf2b4ad653"
+          ],
+          "y": [
+            "0x3ef36ff0edc8337f",
+            "0x3fd9753bd344802d",
+            "0xbfed5c00699f2c35"
+          ],
+          "b": [
+            "0x3fef717e4ca29e11",
+            "0x3fc5cf047098a81d",
+            "0x3fb2ea6a87ff0389"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f29457b20b42cb8",
+        "nominal_yaw_rad": "0x3f29457b20b42cb8",
+        "beta_rad": "0xbf203e7ebd8dc000",
+        "orbit_angle_rad": "0x40038c3603625777",
+        "body_x": [
+          "0x3febe91367ce2138",
+          "0xbfdcb8aa02727958",
+          "0xbfc8e8a160287717"
+        ],
+        "body_y": [
+          "0xbf0486c0af281000",
+          "0x3fd97511d7c7a90c",
+          "0xbfed5c09831083d1"
+        ],
+        "body_z": [
+          "0x3fdf4e2d25be3708",
+          "0x3fe99b8ff4043edd",
+          "0x3fd633e936a11778"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7d053322adf86",
+            "0xbfecd8cae2617fc0",
+            "0xbfd9036627f430aa"
+          ],
+          "y": [
+            "0xbf0486c0af283720",
+            "0x3fd97511d7c7a90d",
+            "0xbfed5c09831083d2"
+          ],
+          "b": [
+            "0x3fef70fa435f2777",
+            "0x3fc5d9c9c46d2b3f",
+            "0x3fb2ef8fd7972b53"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f349e72f51504a5",
+        "nominal_yaw_rad": "0x3f349e72f51504a5",
+        "beta_rad": "0xbf21699b73d1a000",
+        "orbit_angle_rad": "0x4005a536e8f735c8",
+        "body_x": [
+          "0x3fef044c460b67dc",
+          "0xbfcce140ecd76274",
+          "0xbfb91550acc95153"
+        ],
+        "body_y": [
+          "0xbf250a772e802c00",
+          "0x3fd974b93265b3d8",
+          "0xbfed5c1cb31c7799"
+        ],
+        "body_z": [
+          "0x3fcf7c4db5956386",
+          "0x3fec754e4884232b",
+          "0x3fd8abe6c2c497bc"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7daf965e08e75",
+            "0xbfecd8545e20c0c8",
+            "0xbfd902ff6cb5c88b"
+          ],
+          "y": [
+            "0xbf250a772e802997",
+            "0x3fd974b93265b3d2",
+            "0xbfed5c1cb31c779a"
+          ],
+          "b": [
+            "0x3fef7079117e1c93",
+            "0x3fc5e52b3b2f90a1",
+            "0x3fb2f09afbf94597"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f4a33862647ea4b",
+        "nominal_yaw_rad": "0x3f4a33862647ea4b",
+        "beta_rad": "0xbf221d5485e02000",
+        "orbit_angle_rad": "0x4007be37ba874f4b",
+        "body_x": [
+          "0x3fefff30a82ff324",
+          "0x3f8aea447edcd3e6",
+          "0x3f747c2424cf0031"
+        ],
+        "body_y": [
+          "0xbf44e3ab437b7fb8",
+          "0x3fd9735be5d8e19c",
+          "0xbfed5c67f8010697"
+        ],
+        "body_z": [
+          "0xbf8cc4bc573dc366",
+          "0x3fed5ba30a03ee39",
+          "0x3fd972da2198b480"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7e57474b3c8ef",
+            "0xbfecd7df84739b97",
+            "0xbfd9029a234f046a"
+          ],
+          "y": [
+            "0xbf44e3ab437b6fca",
+            "0x3fd9735be5d8e19e",
+            "0xbfed5c67f8010697"
+          ],
+          "b": [
+            "0x3fef6ff94f2ab9d8",
+            "0x3fc5f51ca4a765f7",
+            "0x3fb2dbbff30182a6"
+          ]
+        }
+      },
+      {
+        "mode": "noon_turn",
+        "yaw_rad": "0x4001e36fd785fdb6",
+        "nominal_yaw_rad": "0x40091ec29bf75154",
+        "beta_rad": "0xbf2238e54682e000",
+        "orbit_angle_rad": "0xc0086cbe19b3516d",
+        "body_x": [
+          "0xbfe2ff34b3b3139b",
+          "0x3fc441429cae308f",
+          "0xbfe93f906457bd28"
+        ],
+        "body_y": [
+          "0xbfe8390073f372c4",
+          "0xbfdc530daa915e4d",
+          "0x3fdec50df9c6a55d"
+        ],
+        "body_z": [
+          "0xbfd17aabbb52f548",
+          "0x3fec3ec44860b6e1",
+          "0x3fd87b1f69a57425"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7efddc2072e42",
+            "0xbfecd76b3c39a02a",
+            "0xbfd90235576324a6"
+          ],
+          "y": [
+            "0xbf5bbbcecd45ca50",
+            "0xbfd97a04043d8b3c",
+            "0x3fed5af3a4c3e6c1"
+          ],
+          "b": [
+            "0xbfef6f77f352ed22",
+            "0xbfc5dfbd34bbf3ee",
+            "0xbfb372a6dd160c29"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x4009212c766bf429",
+        "nominal_yaw_rad": "0x4009212c766bf429",
+        "beta_rad": "0xbf21c48afa4d8000",
+        "orbit_angle_rad": "0xc00653bd2c5aeb3c",
+        "body_x": [
+          "0xbfeb75b07cdb7a2c",
+          "0xbfde22f25aa7b69a",
+          "0xbfca33e1d8c2d530"
+        ],
+        "body_y": [
+          "0xbf4178484e17b700",
+          "0xbfd976b57c67ead2",
+          "0x3fed5bae3556054f"
+        ],
+        "body_z": [
+          "0xbfe06e39157ca106",
+          "0x3fe93238fd9a4713",
+          "0x3fd5d5b2a2ce10b4"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7fa4fe411874b",
+            "0xbfecd6f65ce3822c",
+            "0xbfd901d0072d9095"
+          ],
+          "y": [
+            "0xbf4178484e17b2e2",
+            "0xbfd976b57c67ead2",
+            "0x3fed5bae35560551"
+          ],
+          "b": [
+            "0xbfef6efb53bf39d4",
+            "0xbfc5f8b748016288",
+            "0xbfb333fea220e940"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x4009218592d80a03",
+        "nominal_yaw_rad": "0x4009218592d80a03",
+        "beta_rad": "0xbf20ef4ff4b02000",
+        "orbit_angle_rad": "0xc0043abc16254d40",
+        "body_x": [
+          "0xbfe640eab0915711",
+          "0xbfe51804ed45b7a6",
+          "0xbfd24fc4fafe5700"
+        ],
+        "body_y": [
+          "0xbf37b4f6712d9c00",
+          "0xbfd9763853bcd552",
+          "0x3fed5bc985812d88"
+        ],
+        "body_z": [
+          "0xbfe6fec3ad67d50e",
+          "0x3fe46b827e38849c",
+          "0x3fd1b105c3ecab08"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc804e4d1c7135b",
+            "0xbfecd67fc2c0ffc7",
+            "0xbfd9016935288149"
+          ],
+          "y": [
+            "0xbf37b4f6712d9f2e",
+            "0xbfd9763853bcd553",
+            "0x3fed5bc985812d88"
+          ],
+          "b": [
+            "0xbfef6e7a39cbe87e",
+            "0xbfc604b2f0bb37e0",
+            "0xbfb331ec578d89a1"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x400921a7e7f71cb9",
+        "nominal_yaw_rad": "0x400921a7e7f71cb9",
+        "beta_rad": "0xbf200264c2740000",
+        "orbit_angle_rad": "0xc00221bad1fc754e",
+        "body_x": [
+          "0xbfdf0b33d84205ce",
+          "0xbfe9abfffae7942a",
+          "0xbfd645fd9497e69d"
+        ],
+        "body_y": [
+          "0xbf32f2898d010c00",
+          "0xbfd976035fa9d166",
+          "0x3fed5bd50e797d0c"
+        ],
+        "body_z": [
+          "0xbfebfbc0aae40d32",
+          "0x3fdc7ce38dfc8d57",
+          "0x3fc8aba36c70a768"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc80fb41bad5b35",
+            "0xbfecd60662fee9e0",
+            "0xbfd900fff96f2e1d"
+          ],
+          "y": [
+            "0xbf32f2898d01187b",
+            "0xbfd976035fa9d168",
+            "0x3fed5bd50e797d0a"
+          ],
+          "b": [
+            "0xbfef6df5fcedbc1b",
+            "0xbfc60f948feb3b8d",
+            "0xbfb336141948079c"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x400921b7e1ca541a",
+        "nominal_yaw_rad": "0x400921b7e1ca541a",
+        "beta_rad": "0xbf1e9ace33bcc000",
+        "orbit_angle_rad": "0xc00008b966e1ed38",
+        "body_x": [
+          "0xbfcee7860d108c7c",
+          "0xbfec7d5072d82f0b",
+          "0xbfd8b5f3ce10981b"
+        ],
+        "body_y": [
+          "0xbf301664fbad2000",
+          "0xbfd975e397619d10",
+          "0x3fed5bdbf94d8ff0"
+        ],
+        "body_z": [
+          "0xbfef0da4fb6eb130",
+          "0x3fcc5da3638c6928",
+          "0x3fb88868709dfd70"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc81ad14ee823d2",
+            "0xbfecd5895df775cf",
+            "0xbfd9009391ab2ac8"
+          ],
+          "y": [
+            "0xbf301664fbad1600",
+            "0xbfd975e397619d0f",
+            "0x3fed5bdbf94d8ff2"
+          ],
+          "b": [
+            "0xbfef6d6dbfc11653",
+            "0xbfc61a5b33c9239c",
+            "0xbfb33c3ff5ae3841"
+          ]
+        }
+      }
+    ],
+    "gps_iir_geometric": [
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x400921d3a4b62f82",
+        "nominal_yaw_rad": "0x400921d3a4b62f82",
+        "beta_rad": "0xbf1384b6789a8000",
+        "orbit_angle_rad": "0xbffc07b9cb0cc254",
+        "body_x": [
+          "0x0000000000000000",
+          "0xbfed5c0354c06ea1",
+          "0xbfd9752e5d3422ff"
+        ],
+        "body_y": [
+          "0x0000000000000000",
+          "0xbfd9752e5d3422fe",
+          "0x3fed5c0354c06ea1"
+        ],
+        "body_z": [
+          "0xbff0000000000000",
+          "0x0000000000000000",
+          "0x0000000000000000"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc707d91f597384",
+            "0xbfece159f62bc885",
+            "0xbfd90ad20b2211a3"
+          ],
+          "y": [
+            "0x0000000000000000",
+            "0xbfd9752e5d3422fd",
+            "0x3fed5c0354c06ea0"
+          ],
+          "b": [
+            "0xbfef7a4e67a37336",
+            "0xbfc52155ba5ea573",
+            "0xbfb25277b0b4f350"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x400921d2efb635a7",
+        "nominal_yaw_rad": "0x400921d2efb635a7",
+        "beta_rad": "0xbf142146749f8000",
+        "orbit_angle_rad": "0xbff7d5b6d76052a0",
+        "body_x": [
+          "0x3fd09cd9c1fdf080",
+          "0xbfec5a625d9254c7",
+          "0xbfd895d185145a2d"
+        ],
+        "body_y": [
+          "0x3ef48b0fc26c0000",
+          "0xbfd9752087bf0782",
+          "0x3fed5c0654572a76"
+        ],
+        "body_z": [
+          "0xbfeee734b84f441a",
+          "0xbfce7c164802ac82",
+          "0xbfba6d8dc2dbdc00"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc713b7a3f203e5",
+            "0xbfece0da5a268ee1",
+            "0xbfd90a63601afc19"
+          ],
+          "y": [
+            "0x3ef48b0fc26c9eed",
+            "0xbfd9752087bf077f",
+            "0x3fed5c0654572a75"
+          ],
+          "b": [
+            "0xbfef79c3507e41c2",
+            "0xbfc52c7bfa4dfb4c",
+            "0xbfb25ab664aabafb"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x400921ccdc3f0c2a",
+        "nominal_yaw_rad": "0x400921ccdc3f0c2a",
+        "beta_rad": "0xbf15e0e0df41c000",
+        "orbit_angle_rad": "0xbff3a3b40f125818",
+        "body_x": [
+          "0x3fe00b137d35942c",
+          "0xbfe967226959f857",
+          "0xbfd607290d28f767"
+        ],
+        "body_y": [
+          "0x3f05a8fae9ce4000",
+          "0xbfd975112170e8c2",
+          "0x3fed5c09aa8a2205"
+        ],
+        "body_z": [
+          "0xbfebb012e1986a5a",
+          "0xbfdd709858513bf2",
+          "0xbfc9859d82408138"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc71ffb71e83c56",
+            "0xbfece05635ca7a51",
+            "0xbfd909f0c6f910d2"
+          ],
+          "y": [
+            "0x3f05a8fae9ce4165",
+            "0xbfd975112170e8c2",
+            "0x3fed5c09aa8a2205"
+          ],
+          "b": [
+            "0xbfef79334865f9ec",
+            "0xbfc5380664529ecb",
+            "0xbfb263244ae59fa9"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x400921bff511f8d2",
+        "nominal_yaw_rad": "0x400921bff511f8d2",
+        "beta_rad": "0xbf18685ab3c28000",
+        "orbit_angle_rad": "0xbfeee36325ce7960",
+        "body_x": [
+          "0x3fe6ae2c1a888d62",
+          "0xbfe4b606d280bf1d",
+          "0xbfd1f625d81eab86"
+        ],
+        "body_y": [
+          "0x3f12764e01d36000",
+          "0xbfd974fc6c8deefa",
+          "0x3fed5c0e26a9c8db"
+        ],
+        "body_z": [
+          "0xbfe693088d62dc42",
+          "0xbfe4cf4031e57769",
+          "0xbfd20a3d8dcdd518"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc72c9ee3844e85",
+            "0xbfecdfcdbf18769a",
+            "0xbfd9097a6e9c16a2"
+          ],
+          "y": [
+            "0x3f12764e01d35e9b",
+            "0xbfd974fc6c8deefc",
+            "0x3fed5c0e26a9c8da"
+          ],
+          "b": [
+            "0xbfef789e89f41310",
+            "0xbfc54401a4d11c5a",
+            "0xbfb26b6a86df682b"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x400921a756ea32c9",
+        "nominal_yaw_rad": "0x400921a756ea32c9",
+        "beta_rad": "0xbf1b26ce9a538000",
+        "orbit_angle_rad": "0xbfe67f5ede2ecb40",
+        "body_x": [
+          "0x3febc33c8b048dc8",
+          "0xbfdd32ba41281478",
+          "0xbfc954a59e284e86"
+        ],
+        "body_y": [
+          "0x3f1ee389d2c05800",
+          "0xbfd974daa1c5af10",
+          "0x3fed5c15773fe4d5"
+        ],
+        "body_z": [
+          "0xbfdfd3a68bc9ae4d",
+          "0xbfe97903b292a989",
+          "0xbfd615073d17fe4e"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc73995c704b8be",
+            "0xbfecdf4173519823",
+            "0xbfd90900c3b33a4e"
+          ],
+          "y": [
+            "0x3f1ee389d2c0586c",
+            "0xbfd974daa1c5af0e",
+            "0x3fed5c15773fe4d4"
+          ],
+          "b": [
+            "0xbfef78059cabf7b2",
+            "0xbfc550878695c91c",
+            "0xbfb272d4c9c71909"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x400921711eb47ef2",
+        "nominal_yaw_rad": "0x400921711eb47ef2",
+        "beta_rad": "0xbf1d7ca25085c000",
+        "orbit_angle_rad": "0xbfdc36b660012800",
+        "body_x": [
+          "0x3feef1142bdb1df2",
+          "0xbfcdf122be26df44",
+          "0xbfba04d67e53f54e"
+        ],
+        "body_y": [
+          "0x3f2ca1f1819fa000",
+          "0xbfd97492cad89fa6",
+          "0x3fed5c24ffbb5521"
+        ],
+        "body_z": [
+          "0xbfd052b1be4a856e",
+          "0xbfec63c1b80a5d59",
+          "0xbfd89c394744c290"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc746ce3505f767",
+            "0xbfecdeb20eb9e6b2",
+            "0xbfd90884699a6baa"
+          ],
+          "y": [
+            "0x3f2ca1f1819fb594",
+            "0xbfd97492cad89fa7",
+            "0x3fed5c24ffbb5520"
+          ],
+          "b": [
+            "0xbfef776948857128",
+            "0xbfc55dfe1f06d8c8",
+            "0xbfb277321076caca"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x4009209f82d8a964",
+        "nominal_yaw_rad": "0x4009209f82d8a964",
+        "beta_rad": "0xbf1ee68aee154000",
+        "orbit_angle_rad": "0xbfc6dd5f6a488f40",
+        "body_x": [
+          "0x3fefffe89e540138",
+          "0x3f72973cf6599e83",
+          "0x3f555946aa28ef51"
+        ],
+        "body_y": [
+          "0x3f43f7f67ffbd2e0",
+          "0xbfd9737b46d8829c",
+          "0x3fed5c6135726cb4"
+        ],
+        "body_z": [
+          "0x3f732e13d12d1605",
+          "0xbfed5c4a1720c7f0",
+          "0xbfd973744803d416"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc75431ca46e9c1",
+            "0xbfecde20800bff2a",
+            "0xbfd908062f79ac7d"
+          ],
+          "y": [
+            "0x3f43f7f67ffbccb4",
+            "0xbfd9737b46d8829b",
+            "0x3fed5c6135726cb3"
+          ],
+          "b": [
+            "0xbfef76ca4969bc2e",
+            "0xbfc56f7569da780c",
+            "0xbfb269f02fcfd750"
+          ]
+        }
+      },
+      {
+        "mode": "midnight_turn",
+        "yaw_rad": "0x3ff0838eb6735ac7",
+        "nominal_yaw_rad": "0x3f574e1d087453c1",
+        "beta_rad": "0xbf1f20e15c290000",
+        "orbit_angle_rad": "0x3fb5655bd4e244c0",
+        "body_x": [
+          "0xbfdfa99cc2981ee9",
+          "0x3fcbc8f9f63d529a",
+          "0xbfeaed9503e3bc6e"
+        ],
+        "body_y": [
+          "0x3fea7e9032eb4131",
+          "0x3fda5debc3a2d624",
+          "0xbfd859e36ec052d5"
+        ],
+        "body_z": [
+          "0x3fd0e6dff72cff78",
+          "0xbfec51937b8d460c",
+          "0xbfd88bf69ce0c6e9"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc761a72f3a036e",
+            "0xbfecdd8dd86eb031",
+            "0xbfd90787025b6bf7"
+          ],
+          "y": [
+            "0x3f57a6510c45b8aa",
+            "0x3fd979348208ef19",
+            "0xbfed5b218e7aad97"
+          ],
+          "b": [
+            "0x3fef76289d163326",
+            "0x3fc560963b8f8cc5",
+            "0x3fb2f22f4c3fde5f"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f364b697cda7fb2",
+        "nominal_yaw_rad": "0x3f364b697cda7fb2",
+        "beta_rad": "0xbf1e39cf46d24000",
+        "orbit_angle_rad": "0x3fd6215e4f59ded0",
+        "body_x": [
+          "0xbfeb9cc5b6caab54",
+          "0xbfddaac27146bc38",
+          "0xbfc9c6757c0a01c8"
+        ],
+        "body_y": [
+          "0x3f38eb7c6d254600",
+          "0x3fd9763ea34f8504",
+          "0xbfed5bc823337498"
+        ],
+        "body_z": [
+          "0x3fe02c34ef83f593",
+          "0xbfe955e6464936c2",
+          "0xbfd5f59f50242770"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc76f13d2b79eb3",
+            "0xbfecdcfb38fa4a84",
+            "0xbfd90707dd23c4e9"
+          ],
+          "y": [
+            "0x3f38eb7c6d253514",
+            "0x3fd9763ea34f8506",
+            "0xbfed5bc823337498"
+          ],
+          "b": [
+            "0x3fef758adeb64472",
+            "0x3fc57b010aa2a57b",
+            "0x3fb2bbd918014fdf"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f28fe1fbb8f8f63",
+        "nominal_yaw_rad": "0x3f28fe1fbb8f8f63",
+        "beta_rad": "0xbf1c8d847fde8000",
+        "orbit_angle_rad": "0x3fe374b36c5ccfb0",
+        "body_x": [
+          "0xbfe677cbca102272",
+          "0xbfe4e72f5f547a2b",
+          "0xbfd223802fc22d32"
+        ],
+        "body_y": [
+          "0x3f2e5fdb9990c000",
+          "0x3fd975d4ab1693b4",
+          "0xbfed5bdf37793065"
+        ],
+        "body_z": [
+          "0x3fe6c927cbf4ce2d",
+          "0xbfe49d9bd15cbd19",
+          "0xbfd1ddd79d7773d6"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc77c5db9d3d221",
+            "0xbfecdc69bf07f3e9",
+            "0xbfd90689b779516c"
+          ],
+          "y": [
+            "0x3f2e5fdb9990d059",
+            "0x3fd975d4ab1693b0",
+            "0xbfed5bdf37793064"
+          ],
+          "b": [
+            "0x3fef74ec67de2664",
+            "0x3fc5892a4b4c0c77",
+            "0x3fb2bd569120fdda"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f2172d23ee7ae70",
+        "nominal_yaw_rad": "0x3f2172d23ee7ae70",
+        "beta_rad": "0xbf1aad6c4372c000",
+        "orbit_angle_rad": "0x3febd8b85ec2fed8",
+        "body_x": [
+          "0xbfdf9107cf9a7cda",
+          "0xbfe989d23b03b2e3",
+          "0xbfd626fa0aac8f09"
+        ],
+        "body_y": [
+          "0x3f264a82cb0c1000",
+          "0x3fd975a8ab255450",
+          "0xbfed5be8c8bba3a4"
+        ],
+        "body_z": [
+          "0x3febd639e224a5fe",
+          "0xbfdcf71009dfd2c8",
+          "0xbfc918ec331469a4"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7896d457b53df",
+            "0xbfecdbda709ec9d4",
+            "0xbfd9060d74c68cbd"
+          ],
+          "y": [
+            "0x3f264a82cb0c05d7",
+            "0x3fd975a8ab255451",
+            "0xbfed5be8c8bba3a2"
+          ],
+          "b": [
+            "0x3fef74503cb9b900",
+            "0x3fc595f74001a83b",
+            "0x3fb2c3f511735154"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f1bdb54a3396b20",
+        "nominal_yaw_rad": "0x3f1bdb54a3396b20",
+        "beta_rad": "0xbf1938fda6f04000",
+        "orbit_angle_rad": "0x3ff21e5ef2beadc8",
+        "body_x": [
+          "0xbfd0087c4903de76",
+          "0xbfec6c2770ea4650",
+          "0xbfd8a63a7a800433"
+        ],
+        "body_y": [
+          "0x3f2183c76c9c1800",
+          "0x3fd9758ea96e4518",
+          "0xbfed5bee6f51d490"
+        ],
+        "body_z": [
+          "0x3feefac5ec2d2836",
+          "0xbfcd6d302f21a152",
+          "0xbfb97b47f397e060"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7962ecf214ca5",
+            "0xbfecdb4e2a5674a0",
+            "0xbfd90593d47e377b"
+          ],
+          "y": [
+            "0x3f2183c76c9c238e",
+            "0x3fd9758ea96e4518",
+            "0xbfed5bee6f51d48d"
+          ],
+          "b": [
+            "0x3fef73b75c0e69c8",
+            "0x3fc5a226ffb2e639",
+            "0x3fb2cbe07fdb984f"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f19162eb126b443",
+        "nominal_yaw_rad": "0x3f19162eb126b443",
+        "beta_rad": "0xbf18b2c766d94000",
+        "orbit_angle_rad": "0x3ff65061df5b4fba",
+        "body_x": [
+          "0x3f832e0007161d00",
+          "0xbfed5b9f1d907eb0",
+          "0xbfd9752e41847e41"
+        ],
+        "body_y": [
+          "0x3f1be95c1b85c000",
+          "0x3fd9757b4078d860",
+          "0xbfed5bf2a6727bb4"
+        ],
+        "body_z": [
+          "0x3fefffa4055f7d58",
+          "0x3f818297c09cc560",
+          "0x3f6f518f5930c800"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7a294006f5065",
+            "0xbfecdac58ff340db",
+            "0xbfd9051d64bc6589"
+          ],
+          "y": [
+            "0x3f1be95c1b85e808",
+            "0x3fd9757b4078d85b",
+            "0xbfed5bf2a6727bb4"
+          ],
+          "b": [
+            "0x3fef73227ae1478b",
+            "0x3fc5ade281545b22",
+            "0x3fb2d413d6ab489e"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f197576326b4d13",
+        "nominal_yaw_rad": "0x3f197576326b4d13",
+        "beta_rad": "0xbf195d5a89f38000",
+        "orbit_angle_rad": "0x3ffa8264c8fec2f9",
+        "body_x": [
+          "0x3fd130d77ace3748",
+          "0xbfec47d2dd714dda",
+          "0xbfd8859167a8eaa2"
+        ],
+        "body_y": [
+          "0x3f156d361b62c000",
+          "0x3fd9756981fe76d4",
+          "0xbfed5bf6808f4f6f"
+        ],
+        "body_z": [
+          "0x3feed2f1e5b7c357",
+          "0x3fcf8a4e7bb453c4",
+          "0x3fbb5f331d7bbfb0"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7ae94ce72bafb",
+            "0xbfecda4100d4a73c",
+            "0xbfd904aa78388205"
+          ],
+          "y": [
+            "0x3f156d361b62a67d",
+            "0x3fd9756981fe76d2",
+            "0xbfed5bf6808f4f6f"
+          ],
+          "b": [
+            "0x3fef729201e23994",
+            "0x3fc5b939b85e5780",
+            "0x3fb2dc1d132091d0"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f1ce57be29c458e",
+        "nominal_yaw_rad": "0x3f1ce57be29c458e",
+        "beta_rad": "0xbf1b296dc0140000",
+        "orbit_angle_rad": "0x3ffeb467841077af",
+        "body_x": [
+          "0x3fe04d469bf47020",
+          "0xbfe943ab08f038a0",
+          "0xbfd5e7d117eec9f7"
+        ],
+        "body_y": [
+          "0x3f0c9350b49e4000",
+          "0x3fd97555e177f510",
+          "0xbfed5bfac2e1ffda"
+        ],
+        "body_z": [
+          "0x3feb894cd7536190",
+          "0x3fdde978bb841728",
+          "0x3fc9f1b3e085f510"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7ba3006f12c50",
+            "0xbfecd9c0910e1e45",
+            "0xbfd9043b20442af1"
+          ],
+          "y": [
+            "0x3f0c9350b49e1b77",
+            "0x3fd97555e177f509",
+            "0xbfed5bfac2e1ffd8"
+          ],
+          "b": [
+            "0x3fef7206072e8ddf",
+            "0x3fc5c43c3703bd41",
+            "0x3fb2e3ae5df54a8e"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f2223add5ab7797",
+        "nominal_yaw_rad": "0x3f2223add5ab7797",
+        "beta_rad": "0xbf1db9eea1a20000",
+        "orbit_angle_rad": "0x40017334f8b1fd6e",
+        "body_x": [
+          "0x3fe6e409ba8a80d2",
+          "0xbfe4841318f36ff8",
+          "0xbfd1c9e9bd6d8c2b"
+        ],
+        "body_y": [
+          "0x3ef36ff0edc84000",
+          "0x3fd9753bd3448030",
+          "0xbfed5c00699f2c38"
+        ],
+        "body_z": [
+          "0x3fe65c67d05069d2",
+          "0x3fe5006dea76d5c2",
+          "0x3fd2363601a08fa8"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7c56b65ff941f",
+            "0xbfecd94407af33cc",
+            "0xbfd903cf2b4ad653"
+          ],
+          "y": [
+            "0x3ef36ff0edc8337f",
+            "0x3fd9753bd344802d",
+            "0xbfed5c00699f2c35"
+          ],
+          "b": [
+            "0x3fef717e4ca29e11",
+            "0x3fc5cf047098a81d",
+            "0x3fb2ea6a87ff0389"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f29457b20b42cb8",
+        "nominal_yaw_rad": "0x3f29457b20b42cb8",
+        "beta_rad": "0xbf203e7ebd8dc000",
+        "orbit_angle_rad": "0x40038c3603625777",
+        "body_x": [
+          "0x3febe91367ce2138",
+          "0xbfdcb8aa02727958",
+          "0xbfc8e8a160287717"
+        ],
+        "body_y": [
+          "0xbf0486c0af281000",
+          "0x3fd97511d7c7a90c",
+          "0xbfed5c09831083d1"
+        ],
+        "body_z": [
+          "0x3fdf4e2d25be3708",
+          "0x3fe99b8ff4043edd",
+          "0x3fd633e936a11778"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7d053322adf86",
+            "0xbfecd8cae2617fc0",
+            "0xbfd9036627f430aa"
+          ],
+          "y": [
+            "0xbf0486c0af283720",
+            "0x3fd97511d7c7a90d",
+            "0xbfed5c09831083d2"
+          ],
+          "b": [
+            "0x3fef70fa435f2777",
+            "0x3fc5d9c9c46d2b3f",
+            "0x3fb2ef8fd7972b53"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f349e72f51504a5",
+        "nominal_yaw_rad": "0x3f349e72f51504a5",
+        "beta_rad": "0xbf21699b73d1a000",
+        "orbit_angle_rad": "0x4005a536e8f735c8",
+        "body_x": [
+          "0x3fef044c460b67dc",
+          "0xbfcce140ecd76274",
+          "0xbfb91550acc95153"
+        ],
+        "body_y": [
+          "0xbf250a772e802c00",
+          "0x3fd974b93265b3d8",
+          "0xbfed5c1cb31c7799"
+        ],
+        "body_z": [
+          "0x3fcf7c4db5956386",
+          "0x3fec754e4884232b",
+          "0x3fd8abe6c2c497bc"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7daf965e08e75",
+            "0xbfecd8545e20c0c8",
+            "0xbfd902ff6cb5c88b"
+          ],
+          "y": [
+            "0xbf250a772e802997",
+            "0x3fd974b93265b3d2",
+            "0xbfed5c1cb31c779a"
+          ],
+          "b": [
+            "0x3fef7079117e1c93",
+            "0x3fc5e52b3b2f90a1",
+            "0x3fb2f09afbf94597"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f4a33862647ea4b",
+        "nominal_yaw_rad": "0x3f4a33862647ea4b",
+        "beta_rad": "0xbf221d5485e02000",
+        "orbit_angle_rad": "0x4007be37ba874f4b",
+        "body_x": [
+          "0x3fefff30a82ff324",
+          "0x3f8aea447edcd3e6",
+          "0x3f747c2424cf0031"
+        ],
+        "body_y": [
+          "0xbf44e3ab437b7fb8",
+          "0x3fd9735be5d8e19c",
+          "0xbfed5c67f8010697"
+        ],
+        "body_z": [
+          "0xbf8cc4bc573dc366",
+          "0x3fed5ba30a03ee39",
+          "0x3fd972da2198b480"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7e57474b3c8ef",
+            "0xbfecd7df84739b97",
+            "0xbfd9029a234f046a"
+          ],
+          "y": [
+            "0xbf44e3ab437b6fca",
+            "0x3fd9735be5d8e19e",
+            "0xbfed5c67f8010697"
+          ],
+          "b": [
+            "0x3fef6ff94f2ab9d8",
+            "0x3fc5f51ca4a765f7",
+            "0x3fb2dbbff30182a6"
+          ]
+        }
+      },
+      {
+        "mode": "noon_turn",
+        "yaw_rad": "0x4001e36fd785fdb6",
+        "nominal_yaw_rad": "0x40091ec29bf75154",
+        "beta_rad": "0xbf2238e54682e000",
+        "orbit_angle_rad": "0xc0086cbe19b3516d",
+        "body_x": [
+          "0xbfe2ff34b3b3139b",
+          "0x3fc441429cae308f",
+          "0xbfe93f906457bd28"
+        ],
+        "body_y": [
+          "0xbfe8390073f372c4",
+          "0xbfdc530daa915e4d",
+          "0x3fdec50df9c6a55d"
+        ],
+        "body_z": [
+          "0xbfd17aabbb52f548",
+          "0x3fec3ec44860b6e1",
+          "0x3fd87b1f69a57425"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7efddc2072e42",
+            "0xbfecd76b3c39a02a",
+            "0xbfd90235576324a6"
+          ],
+          "y": [
+            "0xbf5bbbcecd45ca50",
+            "0xbfd97a04043d8b3c",
+            "0x3fed5af3a4c3e6c1"
+          ],
+          "b": [
+            "0xbfef6f77f352ed22",
+            "0xbfc5dfbd34bbf3ee",
+            "0xbfb372a6dd160c29"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x4009212c766bf429",
+        "nominal_yaw_rad": "0x4009212c766bf429",
+        "beta_rad": "0xbf21c48afa4d8000",
+        "orbit_angle_rad": "0xc00653bd2c5aeb3c",
+        "body_x": [
+          "0xbfeb75b07cdb7a2c",
+          "0xbfde22f25aa7b69a",
+          "0xbfca33e1d8c2d530"
+        ],
+        "body_y": [
+          "0xbf4178484e17b700",
+          "0xbfd976b57c67ead2",
+          "0x3fed5bae3556054f"
+        ],
+        "body_z": [
+          "0xbfe06e39157ca106",
+          "0x3fe93238fd9a4713",
+          "0x3fd5d5b2a2ce10b4"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7fa4fe411874b",
+            "0xbfecd6f65ce3822c",
+            "0xbfd901d0072d9095"
+          ],
+          "y": [
+            "0xbf4178484e17b2e2",
+            "0xbfd976b57c67ead2",
+            "0x3fed5bae35560551"
+          ],
+          "b": [
+            "0xbfef6efb53bf39d4",
+            "0xbfc5f8b748016288",
+            "0xbfb333fea220e940"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x4009218592d80a03",
+        "nominal_yaw_rad": "0x4009218592d80a03",
+        "beta_rad": "0xbf20ef4ff4b02000",
+        "orbit_angle_rad": "0xc0043abc16254d40",
+        "body_x": [
+          "0xbfe640eab0915711",
+          "0xbfe51804ed45b7a6",
+          "0xbfd24fc4fafe5700"
+        ],
+        "body_y": [
+          "0xbf37b4f6712d9c00",
+          "0xbfd9763853bcd552",
+          "0x3fed5bc985812d88"
+        ],
+        "body_z": [
+          "0xbfe6fec3ad67d50e",
+          "0x3fe46b827e38849c",
+          "0x3fd1b105c3ecab08"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc804e4d1c7135b",
+            "0xbfecd67fc2c0ffc7",
+            "0xbfd9016935288149"
+          ],
+          "y": [
+            "0xbf37b4f6712d9f2e",
+            "0xbfd9763853bcd553",
+            "0x3fed5bc985812d88"
+          ],
+          "b": [
+            "0xbfef6e7a39cbe87e",
+            "0xbfc604b2f0bb37e0",
+            "0xbfb331ec578d89a1"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x400921a7e7f71cb9",
+        "nominal_yaw_rad": "0x400921a7e7f71cb9",
+        "beta_rad": "0xbf200264c2740000",
+        "orbit_angle_rad": "0xc00221bad1fc754e",
+        "body_x": [
+          "0xbfdf0b33d84205ce",
+          "0xbfe9abfffae7942a",
+          "0xbfd645fd9497e69d"
+        ],
+        "body_y": [
+          "0xbf32f2898d010c00",
+          "0xbfd976035fa9d166",
+          "0x3fed5bd50e797d0c"
+        ],
+        "body_z": [
+          "0xbfebfbc0aae40d32",
+          "0x3fdc7ce38dfc8d57",
+          "0x3fc8aba36c70a768"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc80fb41bad5b35",
+            "0xbfecd60662fee9e0",
+            "0xbfd900fff96f2e1d"
+          ],
+          "y": [
+            "0xbf32f2898d01187b",
+            "0xbfd976035fa9d168",
+            "0x3fed5bd50e797d0a"
+          ],
+          "b": [
+            "0xbfef6df5fcedbc1b",
+            "0xbfc60f948feb3b8d",
+            "0xbfb336141948079c"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x400921b7e1ca541a",
+        "nominal_yaw_rad": "0x400921b7e1ca541a",
+        "beta_rad": "0xbf1e9ace33bcc000",
+        "orbit_angle_rad": "0xc00008b966e1ed38",
+        "body_x": [
+          "0xbfcee7860d108c7c",
+          "0xbfec7d5072d82f0b",
+          "0xbfd8b5f3ce10981b"
+        ],
+        "body_y": [
+          "0xbf301664fbad2000",
+          "0xbfd975e397619d10",
+          "0x3fed5bdbf94d8ff0"
+        ],
+        "body_z": [
+          "0xbfef0da4fb6eb130",
+          "0x3fcc5da3638c6928",
+          "0x3fb88868709dfd70"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc81ad14ee823d2",
+            "0xbfecd5895df775cf",
+            "0xbfd9009391ab2ac8"
+          ],
+          "y": [
+            "0xbf301664fbad1600",
+            "0xbfd975e397619d0f",
+            "0x3fed5bdbf94d8ff2"
+          ],
+          "b": [
+            "0xbfef6d6dbfc11653",
+            "0xbfc61a5b33c9239c",
+            "0xbfb33c3ff5ae3841"
+          ]
+        }
+      }
+    ],
+    "gps_iir_orekit_single": [
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x400921d3a4b62f82",
+        "nominal_yaw_rad": "0x400921d3a4b62f82",
+        "beta_rad": "0xbf1384b6789a8000",
+        "orbit_angle_rad": "0xbffc07b9cb0cc254",
+        "body_x": [
+          "0x0000000000000000",
+          "0xbfed5c0354c06ea1",
+          "0xbfd9752e5d3422ff"
+        ],
+        "body_y": [
+          "0x0000000000000000",
+          "0xbfd9752e5d3422fe",
+          "0x3fed5c0354c06ea1"
+        ],
+        "body_z": [
+          "0xbff0000000000000",
+          "0x0000000000000000",
+          "0x0000000000000000"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc707d91f597384",
+            "0xbfece159f62bc885",
+            "0xbfd90ad20b2211a3"
+          ],
+          "y": [
+            "0x0000000000000000",
+            "0xbfd9752e5d3422fd",
+            "0x3fed5c0354c06ea0"
+          ],
+          "b": [
+            "0xbfef7a4e67a37336",
+            "0xbfc52155ba5ea573",
+            "0xbfb25277b0b4f350"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x400921d2efb635a7",
+        "nominal_yaw_rad": "0x400921d2efb635a7",
+        "beta_rad": "0xbf142146749f4000",
+        "orbit_angle_rad": "0xbff7d5b6d76052a0",
+        "body_x": [
+          "0x3fd09cd9c1fdf080",
+          "0xbfec5a625d9254c7",
+          "0xbfd895d185145a2d"
+        ],
+        "body_y": [
+          "0x3ef48b0fc26c0000",
+          "0xbfd9752087bf0782",
+          "0x3fed5c0654572a76"
+        ],
+        "body_z": [
+          "0xbfeee734b84f441a",
+          "0xbfce7c164802ac82",
+          "0xbfba6d8dc2dbdc00"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc713b7a3f203e5",
+            "0xbfece0da5a268ee1",
+            "0xbfd90a63601afc19"
+          ],
+          "y": [
+            "0x3ef48b0fc26c9eed",
+            "0xbfd9752087bf077f",
+            "0x3fed5c0654572a75"
+          ],
+          "b": [
+            "0xbfef79c3507e41c2",
+            "0xbfc52c7bfa4dfb4c",
+            "0xbfb25ab664aabafb"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x400921ccdc3f0c2a",
+        "nominal_yaw_rad": "0x400921ccdc3f0c2a",
+        "beta_rad": "0xbf15e0e0df41c000",
+        "orbit_angle_rad": "0xbff3a3b40f125818",
+        "body_x": [
+          "0x3fe00b137d35942c",
+          "0xbfe967226959f857",
+          "0xbfd607290d28f767"
+        ],
+        "body_y": [
+          "0x3f05a8fae9ce4000",
+          "0xbfd975112170e8c2",
+          "0x3fed5c09aa8a2205"
+        ],
+        "body_z": [
+          "0xbfebb012e1986a5a",
+          "0xbfdd709858513bf2",
+          "0xbfc9859d82408138"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc71ffb71e83c56",
+            "0xbfece05635ca7a51",
+            "0xbfd909f0c6f910d2"
+          ],
+          "y": [
+            "0x3f05a8fae9ce4165",
+            "0xbfd975112170e8c2",
+            "0x3fed5c09aa8a2205"
+          ],
+          "b": [
+            "0xbfef79334865f9ec",
+            "0xbfc5380664529ecb",
+            "0xbfb263244ae59fa9"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x400921bff511f8d2",
+        "nominal_yaw_rad": "0x400921bff511f8d2",
+        "beta_rad": "0xbf18685ab3c28000",
+        "orbit_angle_rad": "0xbfeee36325ce7960",
+        "body_x": [
+          "0x3fe6ae2c1a888d62",
+          "0xbfe4b606d280bf1d",
+          "0xbfd1f625d81eab86"
+        ],
+        "body_y": [
+          "0x3f12764e01d36000",
+          "0xbfd974fc6c8deefa",
+          "0x3fed5c0e26a9c8db"
+        ],
+        "body_z": [
+          "0xbfe693088d62dc42",
+          "0xbfe4cf4031e57769",
+          "0xbfd20a3d8dcdd518"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc72c9ee3844e85",
+            "0xbfecdfcdbf18769a",
+            "0xbfd9097a6e9c16a2"
+          ],
+          "y": [
+            "0x3f12764e01d35e9b",
+            "0xbfd974fc6c8deefc",
+            "0x3fed5c0e26a9c8da"
+          ],
+          "b": [
+            "0xbfef789e89f41310",
+            "0xbfc54401a4d11c5a",
+            "0xbfb26b6a86df682b"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x400921a756ea32c9",
+        "nominal_yaw_rad": "0x400921a756ea32c9",
+        "beta_rad": "0xbf1b26ce9a53c000",
+        "orbit_angle_rad": "0xbfe67f5ede2ecb40",
+        "body_x": [
+          "0x3febc33c8b048dc8",
+          "0xbfdd32ba41281478",
+          "0xbfc954a59e284e86"
+        ],
+        "body_y": [
+          "0x3f1ee389d2c05800",
+          "0xbfd974daa1c5af10",
+          "0x3fed5c15773fe4d5"
+        ],
+        "body_z": [
+          "0xbfdfd3a68bc9ae4d",
+          "0xbfe97903b292a989",
+          "0xbfd615073d17fe4e"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc73995c704b8be",
+            "0xbfecdf4173519823",
+            "0xbfd90900c3b33a4e"
+          ],
+          "y": [
+            "0x3f1ee389d2c0586c",
+            "0xbfd974daa1c5af0e",
+            "0x3fed5c15773fe4d4"
+          ],
+          "b": [
+            "0xbfef78059cabf7b2",
+            "0xbfc550878695c91c",
+            "0xbfb272d4c9c71909"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x400921711eb47ef2",
+        "nominal_yaw_rad": "0x400921711eb47ef2",
+        "beta_rad": "0xbf1d7ca25085c000",
+        "orbit_angle_rad": "0xbfdc36b660012800",
+        "body_x": [
+          "0x3feef1142bdb1df2",
+          "0xbfcdf122be26df44",
+          "0xbfba04d67e53f54e"
+        ],
+        "body_y": [
+          "0x3f2ca1f1819fa000",
+          "0xbfd97492cad89fa6",
+          "0x3fed5c24ffbb5521"
+        ],
+        "body_z": [
+          "0xbfd052b1be4a856e",
+          "0xbfec63c1b80a5d59",
+          "0xbfd89c394744c290"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc746ce3505f767",
+            "0xbfecdeb20eb9e6b2",
+            "0xbfd90884699a6baa"
+          ],
+          "y": [
+            "0x3f2ca1f1819fb594",
+            "0xbfd97492cad89fa7",
+            "0x3fed5c24ffbb5520"
+          ],
+          "b": [
+            "0xbfef776948857128",
+            "0xbfc55dfe1f06d8c8",
+            "0xbfb277321076caca"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x4009209f82d8a964",
+        "nominal_yaw_rad": "0x4009209f82d8a964",
+        "beta_rad": "0xbf1ee68aee154000",
+        "orbit_angle_rad": "0xbfc6dd5f6a488f40",
+        "body_x": [
+          "0x3fefffe89e540138",
+          "0x3f72973cf6599e83",
+          "0x3f555946aa28ef51"
+        ],
+        "body_y": [
+          "0x3f43f7f67ffbd2e0",
+          "0xbfd9737b46d8829c",
+          "0x3fed5c6135726cb4"
+        ],
+        "body_z": [
+          "0x3f732e13d12d1605",
+          "0xbfed5c4a1720c7f0",
+          "0xbfd973744803d416"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc75431ca46e9c1",
+            "0xbfecde20800bff2a",
+            "0xbfd908062f79ac7d"
+          ],
+          "y": [
+            "0x3f43f7f67ffbccb4",
+            "0xbfd9737b46d8829b",
+            "0x3fed5c6135726cb3"
+          ],
+          "b": [
+            "0xbfef76ca4969bc2e",
+            "0xbfc56f7569da780c",
+            "0xbfb269f02fcfd750"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f574e1d087453c1",
+        "nominal_yaw_rad": "0x3f574e1d087453c1",
+        "beta_rad": "0xbf1f20e15c28c000",
+        "orbit_angle_rad": "0x3fb5655bd4e244c0",
+        "body_x": [
+          "0xbfeedd27e12647dc",
+          "0xbfcef0964f0426aa",
+          "0xbfbb3c7eab45a2ec"
+        ],
+        "body_y": [
+          "0x3f57a6510c45c140",
+          "0x3fd979348208ef18",
+          "0xbfed5b218e7aad99"
+        ],
+        "body_z": [
+          "0x3fd0e6dff72cff78",
+          "0xbfec51937b8d460d",
+          "0xbfd88bf69ce0c6e6"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc761a72f3a036e",
+            "0xbfecdd8dd86eb031",
+            "0xbfd90787025b6bf7"
+          ],
+          "y": [
+            "0x3f57a6510c45b8aa",
+            "0x3fd979348208ef19",
+            "0xbfed5b218e7aad97"
+          ],
+          "b": [
+            "0x3fef76289d163326",
+            "0x3fc560963b8f8cc5",
+            "0x3fb2f22f4c3fde5f"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f364b697cda7fb2",
+        "nominal_yaw_rad": "0x3f364b697cda7fb2",
+        "beta_rad": "0xbf1e39cf46d24000",
+        "orbit_angle_rad": "0x3fd6215e4f59ded0",
+        "body_x": [
+          "0xbfeb9cc5b6caab54",
+          "0xbfddaac27146bc38",
+          "0xbfc9c6757c0a01c8"
+        ],
+        "body_y": [
+          "0x3f38eb7c6d254600",
+          "0x3fd9763ea34f8504",
+          "0xbfed5bc823337498"
+        ],
+        "body_z": [
+          "0x3fe02c34ef83f593",
+          "0xbfe955e6464936c2",
+          "0xbfd5f59f50242770"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc76f13d2b79eb3",
+            "0xbfecdcfb38fa4a84",
+            "0xbfd90707dd23c4e9"
+          ],
+          "y": [
+            "0x3f38eb7c6d253514",
+            "0x3fd9763ea34f8506",
+            "0xbfed5bc823337498"
+          ],
+          "b": [
+            "0x3fef758adeb64472",
+            "0x3fc57b010aa2a57b",
+            "0x3fb2bbd918014fdf"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f28fe1fbb8f8f63",
+        "nominal_yaw_rad": "0x3f28fe1fbb8f8f63",
+        "beta_rad": "0xbf1c8d847fde4000",
+        "orbit_angle_rad": "0x3fe374b36c5ccfb0",
+        "body_x": [
+          "0xbfe677cbca102272",
+          "0xbfe4e72f5f547a2b",
+          "0xbfd223802fc22d32"
+        ],
+        "body_y": [
+          "0x3f2e5fdb9990c000",
+          "0x3fd975d4ab1693b4",
+          "0xbfed5bdf37793065"
+        ],
+        "body_z": [
+          "0x3fe6c927cbf4ce2d",
+          "0xbfe49d9bd15cbd19",
+          "0xbfd1ddd79d7773d6"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc77c5db9d3d221",
+            "0xbfecdc69bf07f3e9",
+            "0xbfd90689b779516c"
+          ],
+          "y": [
+            "0x3f2e5fdb9990d059",
+            "0x3fd975d4ab1693b0",
+            "0xbfed5bdf37793064"
+          ],
+          "b": [
+            "0x3fef74ec67de2664",
+            "0x3fc5892a4b4c0c77",
+            "0x3fb2bd569120fdda"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f2172d23ee7ae70",
+        "nominal_yaw_rad": "0x3f2172d23ee7ae70",
+        "beta_rad": "0xbf1aad6c4372c000",
+        "orbit_angle_rad": "0x3febd8b85ec2fed8",
+        "body_x": [
+          "0xbfdf9107cf9a7cda",
+          "0xbfe989d23b03b2e3",
+          "0xbfd626fa0aac8f09"
+        ],
+        "body_y": [
+          "0x3f264a82cb0c1000",
+          "0x3fd975a8ab255450",
+          "0xbfed5be8c8bba3a4"
+        ],
+        "body_z": [
+          "0x3febd639e224a5fe",
+          "0xbfdcf71009dfd2c8",
+          "0xbfc918ec331469a4"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7896d457b53df",
+            "0xbfecdbda709ec9d4",
+            "0xbfd9060d74c68cbd"
+          ],
+          "y": [
+            "0x3f264a82cb0c05d7",
+            "0x3fd975a8ab255451",
+            "0xbfed5be8c8bba3a2"
+          ],
+          "b": [
+            "0x3fef74503cb9b900",
+            "0x3fc595f74001a83b",
+            "0x3fb2c3f511735154"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f1bdb54a3396b20",
+        "nominal_yaw_rad": "0x3f1bdb54a3396b20",
+        "beta_rad": "0xbf1938fda6f04000",
+        "orbit_angle_rad": "0x3ff21e5ef2beadc8",
+        "body_x": [
+          "0xbfd0087c4903de76",
+          "0xbfec6c2770ea4650",
+          "0xbfd8a63a7a800433"
+        ],
+        "body_y": [
+          "0x3f2183c76c9c1800",
+          "0x3fd9758ea96e4518",
+          "0xbfed5bee6f51d490"
+        ],
+        "body_z": [
+          "0x3feefac5ec2d2836",
+          "0xbfcd6d302f21a152",
+          "0xbfb97b47f397e060"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7962ecf214ca5",
+            "0xbfecdb4e2a5674a0",
+            "0xbfd90593d47e377b"
+          ],
+          "y": [
+            "0x3f2183c76c9c238e",
+            "0x3fd9758ea96e4518",
+            "0xbfed5bee6f51d48d"
+          ],
+          "b": [
+            "0x3fef73b75c0e69c8",
+            "0x3fc5a226ffb2e639",
+            "0x3fb2cbe07fdb984f"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f19162eb126b443",
+        "nominal_yaw_rad": "0x3f19162eb126b443",
+        "beta_rad": "0xbf18b2c766d94000",
+        "orbit_angle_rad": "0x3ff65061df5b4fba",
+        "body_x": [
+          "0x3f832e0007161d00",
+          "0xbfed5b9f1d907eb0",
+          "0xbfd9752e41847e41"
+        ],
+        "body_y": [
+          "0x3f1be95c1b85c000",
+          "0x3fd9757b4078d860",
+          "0xbfed5bf2a6727bb4"
+        ],
+        "body_z": [
+          "0x3fefffa4055f7d58",
+          "0x3f818297c09cc560",
+          "0x3f6f518f5930c800"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7a294006f5065",
+            "0xbfecdac58ff340db",
+            "0xbfd9051d64bc6589"
+          ],
+          "y": [
+            "0x3f1be95c1b85e808",
+            "0x3fd9757b4078d85b",
+            "0xbfed5bf2a6727bb4"
+          ],
+          "b": [
+            "0x3fef73227ae1478b",
+            "0x3fc5ade281545b22",
+            "0x3fb2d413d6ab489e"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f197576326b4d13",
+        "nominal_yaw_rad": "0x3f197576326b4d13",
+        "beta_rad": "0xbf195d5a89f38000",
+        "orbit_angle_rad": "0x3ffa8264c8fec2f9",
+        "body_x": [
+          "0x3fd130d77ace3748",
+          "0xbfec47d2dd714dda",
+          "0xbfd8859167a8eaa2"
+        ],
+        "body_y": [
+          "0x3f156d361b62c000",
+          "0x3fd9756981fe76d4",
+          "0xbfed5bf6808f4f6f"
+        ],
+        "body_z": [
+          "0x3feed2f1e5b7c357",
+          "0x3fcf8a4e7bb453c4",
+          "0x3fbb5f331d7bbfb0"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7ae94ce72bafb",
+            "0xbfecda4100d4a73c",
+            "0xbfd904aa78388205"
+          ],
+          "y": [
+            "0x3f156d361b62a67d",
+            "0x3fd9756981fe76d2",
+            "0xbfed5bf6808f4f6f"
+          ],
+          "b": [
+            "0x3fef729201e23994",
+            "0x3fc5b939b85e5780",
+            "0x3fb2dc1d132091d0"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f1ce57be29c458e",
+        "nominal_yaw_rad": "0x3f1ce57be29c458e",
+        "beta_rad": "0xbf1b296dc0140000",
+        "orbit_angle_rad": "0x3ffeb467841077af",
+        "body_x": [
+          "0x3fe04d469bf47020",
+          "0xbfe943ab08f038a0",
+          "0xbfd5e7d117eec9f7"
+        ],
+        "body_y": [
+          "0x3f0c9350b49e4000",
+          "0x3fd97555e177f510",
+          "0xbfed5bfac2e1ffda"
+        ],
+        "body_z": [
+          "0x3feb894cd7536190",
+          "0x3fdde978bb841728",
+          "0x3fc9f1b3e085f510"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7ba3006f12c50",
+            "0xbfecd9c0910e1e45",
+            "0xbfd9043b20442af1"
+          ],
+          "y": [
+            "0x3f0c9350b49e1b77",
+            "0x3fd97555e177f509",
+            "0xbfed5bfac2e1ffd8"
+          ],
+          "b": [
+            "0x3fef7206072e8ddf",
+            "0x3fc5c43c3703bd41",
+            "0x3fb2e3ae5df54a8e"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f2223add5ab7797",
+        "nominal_yaw_rad": "0x3f2223add5ab7797",
+        "beta_rad": "0xbf1db9eea1a20000",
+        "orbit_angle_rad": "0x40017334f8b1fd6e",
+        "body_x": [
+          "0x3fe6e409ba8a80d2",
+          "0xbfe4841318f36ff8",
+          "0xbfd1c9e9bd6d8c2b"
+        ],
+        "body_y": [
+          "0x3ef36ff0edc84000",
+          "0x3fd9753bd3448030",
+          "0xbfed5c00699f2c38"
+        ],
+        "body_z": [
+          "0x3fe65c67d05069d2",
+          "0x3fe5006dea76d5c2",
+          "0x3fd2363601a08fa8"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7c56b65ff941f",
+            "0xbfecd94407af33cc",
+            "0xbfd903cf2b4ad653"
+          ],
+          "y": [
+            "0x3ef36ff0edc8337f",
+            "0x3fd9753bd344802d",
+            "0xbfed5c00699f2c35"
+          ],
+          "b": [
+            "0x3fef717e4ca29e11",
+            "0x3fc5cf047098a81d",
+            "0x3fb2ea6a87ff0389"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f29457b20b42cb8",
+        "nominal_yaw_rad": "0x3f29457b20b42cb8",
+        "beta_rad": "0xbf203e7ebd8dc000",
+        "orbit_angle_rad": "0x40038c3603625777",
+        "body_x": [
+          "0x3febe91367ce2138",
+          "0xbfdcb8aa02727958",
+          "0xbfc8e8a160287717"
+        ],
+        "body_y": [
+          "0xbf0486c0af281000",
+          "0x3fd97511d7c7a90c",
+          "0xbfed5c09831083d1"
+        ],
+        "body_z": [
+          "0x3fdf4e2d25be3708",
+          "0x3fe99b8ff4043edd",
+          "0x3fd633e936a11778"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7d053322adf86",
+            "0xbfecd8cae2617fc0",
+            "0xbfd9036627f430aa"
+          ],
+          "y": [
+            "0xbf0486c0af283720",
+            "0x3fd97511d7c7a90d",
+            "0xbfed5c09831083d2"
+          ],
+          "b": [
+            "0x3fef70fa435f2777",
+            "0x3fc5d9c9c46d2b3f",
+            "0x3fb2ef8fd7972b53"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f349e72f51504a5",
+        "nominal_yaw_rad": "0x3f349e72f51504a5",
+        "beta_rad": "0xbf21699b73d1a000",
+        "orbit_angle_rad": "0x4005a536e8f735c8",
+        "body_x": [
+          "0x3fef044c460b67dc",
+          "0xbfcce140ecd76274",
+          "0xbfb91550acc95153"
+        ],
+        "body_y": [
+          "0xbf250a772e802c00",
+          "0x3fd974b93265b3d8",
+          "0xbfed5c1cb31c7799"
+        ],
+        "body_z": [
+          "0x3fcf7c4db5956386",
+          "0x3fec754e4884232b",
+          "0x3fd8abe6c2c497bc"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7daf965e08e75",
+            "0xbfecd8545e20c0c8",
+            "0xbfd902ff6cb5c88b"
+          ],
+          "y": [
+            "0xbf250a772e802997",
+            "0x3fd974b93265b3d2",
+            "0xbfed5c1cb31c779a"
+          ],
+          "b": [
+            "0x3fef7079117e1c93",
+            "0x3fc5e52b3b2f90a1",
+            "0x3fb2f09afbf94597"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f4a33862647ea4b",
+        "nominal_yaw_rad": "0x3f4a33862647ea4b",
+        "beta_rad": "0xbf221d5485e00000",
+        "orbit_angle_rad": "0x4007be37ba874f4b",
+        "body_x": [
+          "0x3fefff30a82ff324",
+          "0x3f8aea447edcd3e6",
+          "0x3f747c2424cf0031"
+        ],
+        "body_y": [
+          "0xbf44e3ab437b7fb8",
+          "0x3fd9735be5d8e19c",
+          "0xbfed5c67f8010697"
+        ],
+        "body_z": [
+          "0xbf8cc4bc573dc366",
+          "0x3fed5ba30a03ee39",
+          "0x3fd972da2198b480"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7e57474b3c8ef",
+            "0xbfecd7df84739b97",
+            "0xbfd9029a234f046a"
+          ],
+          "y": [
+            "0xbf44e3ab437b6fca",
+            "0x3fd9735be5d8e19e",
+            "0xbfed5c67f8010697"
+          ],
+          "b": [
+            "0x3fef6ff94f2ab9d8",
+            "0x3fc5f51ca4a765f7",
+            "0x3fb2dbbff30182a6"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x40091ec29bf75154",
+        "nominal_yaw_rad": "0x40091ec29bf75154",
+        "beta_rad": "0xbf2238e54682e000",
+        "orbit_angle_rad": "0xc0086cbe19b3516d",
+        "body_x": [
+          "0xbfeec88bb8efef73",
+          "0xbfcffc7be45d463e",
+          "0xbfbc36e301382cd0"
+        ],
+        "body_y": [
+          "0xbf5bbbcecd45cf00",
+          "0xbfd97a04043d8b44",
+          "0x3fed5af3a4c3e6c1"
+        ],
+        "body_z": [
+          "0xbfd17aabbb52f54b",
+          "0x3fec3ec44860b6e3",
+          "0x3fd87b1f69a57434"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7efddc2072e42",
+            "0xbfecd76b3c39a02a",
+            "0xbfd90235576324a6"
+          ],
+          "y": [
+            "0xbf5bbbcecd45ca50",
+            "0xbfd97a04043d8b3c",
+            "0x3fed5af3a4c3e6c1"
+          ],
+          "b": [
+            "0xbfef6f77f352ed22",
+            "0xbfc5dfbd34bbf3ee",
+            "0xbfb372a6dd160c29"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x4009212c766bf429",
+        "nominal_yaw_rad": "0x4009212c766bf429",
+        "beta_rad": "0xbf21c48afa4d8000",
+        "orbit_angle_rad": "0xc00653bd2c5aeb3c",
+        "body_x": [
+          "0xbfeb75b07cdb7a2c",
+          "0xbfde22f25aa7b69a",
+          "0xbfca33e1d8c2d530"
+        ],
+        "body_y": [
+          "0xbf4178484e17b700",
+          "0xbfd976b57c67ead2",
+          "0x3fed5bae3556054f"
+        ],
+        "body_z": [
+          "0xbfe06e39157ca106",
+          "0x3fe93238fd9a4713",
+          "0x3fd5d5b2a2ce10b4"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7fa4fe411874b",
+            "0xbfecd6f65ce3822c",
+            "0xbfd901d0072d9095"
+          ],
+          "y": [
+            "0xbf4178484e17b2e2",
+            "0xbfd976b57c67ead2",
+            "0x3fed5bae35560551"
+          ],
+          "b": [
+            "0xbfef6efb53bf39d4",
+            "0xbfc5f8b748016288",
+            "0xbfb333fea220e940"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x4009218592d80a03",
+        "nominal_yaw_rad": "0x4009218592d80a03",
+        "beta_rad": "0xbf20ef4ff4b02000",
+        "orbit_angle_rad": "0xc0043abc16254d40",
+        "body_x": [
+          "0xbfe640eab0915711",
+          "0xbfe51804ed45b7a6",
+          "0xbfd24fc4fafe5700"
+        ],
+        "body_y": [
+          "0xbf37b4f6712d9c00",
+          "0xbfd9763853bcd552",
+          "0x3fed5bc985812d88"
+        ],
+        "body_z": [
+          "0xbfe6fec3ad67d50e",
+          "0x3fe46b827e38849c",
+          "0x3fd1b105c3ecab08"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc804e4d1c7135b",
+            "0xbfecd67fc2c0ffc7",
+            "0xbfd9016935288149"
+          ],
+          "y": [
+            "0xbf37b4f6712d9f2e",
+            "0xbfd9763853bcd553",
+            "0x3fed5bc985812d88"
+          ],
+          "b": [
+            "0xbfef6e7a39cbe87e",
+            "0xbfc604b2f0bb37e0",
+            "0xbfb331ec578d89a1"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x400921a7e7f71cb9",
+        "nominal_yaw_rad": "0x400921a7e7f71cb9",
+        "beta_rad": "0xbf200264c2740000",
+        "orbit_angle_rad": "0xc00221bad1fc754e",
+        "body_x": [
+          "0xbfdf0b33d84205ce",
+          "0xbfe9abfffae7942a",
+          "0xbfd645fd9497e69d"
+        ],
+        "body_y": [
+          "0xbf32f2898d010c00",
+          "0xbfd976035fa9d166",
+          "0x3fed5bd50e797d0c"
+        ],
+        "body_z": [
+          "0xbfebfbc0aae40d32",
+          "0x3fdc7ce38dfc8d57",
+          "0x3fc8aba36c70a768"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc80fb41bad5b35",
+            "0xbfecd60662fee9e0",
+            "0xbfd900fff96f2e1d"
+          ],
+          "y": [
+            "0xbf32f2898d01187b",
+            "0xbfd976035fa9d168",
+            "0x3fed5bd50e797d0a"
+          ],
+          "b": [
+            "0xbfef6df5fcedbc1b",
+            "0xbfc60f948feb3b8d",
+            "0xbfb336141948079c"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x400921b7e1ca541a",
+        "nominal_yaw_rad": "0x400921b7e1ca541a",
+        "beta_rad": "0xbf1e9ace33bcc000",
+        "orbit_angle_rad": "0xc00008b966e1ed38",
+        "body_x": [
+          "0xbfcee7860d108c7c",
+          "0xbfec7d5072d82f0b",
+          "0xbfd8b5f3ce10981b"
+        ],
+        "body_y": [
+          "0xbf301664fbad2000",
+          "0xbfd975e397619d10",
+          "0x3fed5bdbf94d8ff0"
+        ],
+        "body_z": [
+          "0xbfef0da4fb6eb130",
+          "0x3fcc5da3638c6928",
+          "0x3fb88868709dfd70"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc81ad14ee823d2",
+            "0xbfecd5895df775cf",
+            "0xbfd9009391ab2ac8"
+          ],
+          "y": [
+            "0xbf301664fbad1600",
+            "0xbfd975e397619d0f",
+            "0x3fed5bdbf94d8ff2"
+          ],
+          "b": [
+            "0xbfef6d6dbfc11653",
+            "0xbfc61a5b33c9239c",
+            "0xbfb33c3ff5ae3841"
+          ]
+        }
+      }
+    ],
+    "gps_iir_orekit_provider": [
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x400921d3a4b62f82",
+        "nominal_yaw_rad": "0x400921d3a4b62f82",
+        "beta_rad": "0xbf1384b6789a8000",
+        "orbit_angle_rad": "0xbffc07b9cb0cc254",
+        "body_x": [
+          "0x0000000000000000",
+          "0xbfed5c0354c06ea1",
+          "0xbfd9752e5d3422ff"
+        ],
+        "body_y": [
+          "0x0000000000000000",
+          "0xbfd9752e5d3422fe",
+          "0x3fed5c0354c06ea1"
+        ],
+        "body_z": [
+          "0xbff0000000000000",
+          "0x0000000000000000",
+          "0x0000000000000000"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc707d91f597384",
+            "0xbfece159f62bc885",
+            "0xbfd90ad20b2211a3"
+          ],
+          "y": [
+            "0x0000000000000000",
+            "0xbfd9752e5d3422fd",
+            "0x3fed5c0354c06ea0"
+          ],
+          "b": [
+            "0xbfef7a4e67a37336",
+            "0xbfc52155ba5ea573",
+            "0xbfb25277b0b4f350"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x400921d2efb635a7",
+        "nominal_yaw_rad": "0x400921d2efb635a7",
+        "beta_rad": "0xbf142146749f4000",
+        "orbit_angle_rad": "0xbff7d5b6d76052a0",
+        "body_x": [
+          "0x3fd09cd9c1fdf080",
+          "0xbfec5a625d9254c7",
+          "0xbfd895d185145a2d"
+        ],
+        "body_y": [
+          "0x3ef48b0fc26c0000",
+          "0xbfd9752087bf0782",
+          "0x3fed5c0654572a76"
+        ],
+        "body_z": [
+          "0xbfeee734b84f441a",
+          "0xbfce7c164802ac82",
+          "0xbfba6d8dc2dbdc00"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc713b7a3f203e5",
+            "0xbfece0da5a268ee1",
+            "0xbfd90a63601afc19"
+          ],
+          "y": [
+            "0x3ef48b0fc26c9eed",
+            "0xbfd9752087bf077f",
+            "0x3fed5c0654572a75"
+          ],
+          "b": [
+            "0xbfef79c3507e41c2",
+            "0xbfc52c7bfa4dfb4c",
+            "0xbfb25ab664aabafb"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x400921ccdc3f0c2a",
+        "nominal_yaw_rad": "0x400921ccdc3f0c2a",
+        "beta_rad": "0xbf15e0e0df41c000",
+        "orbit_angle_rad": "0xbff3a3b40f125818",
+        "body_x": [
+          "0x3fe00b137d35942c",
+          "0xbfe967226959f857",
+          "0xbfd607290d28f767"
+        ],
+        "body_y": [
+          "0x3f05a8fae9ce4000",
+          "0xbfd975112170e8c2",
+          "0x3fed5c09aa8a2205"
+        ],
+        "body_z": [
+          "0xbfebb012e1986a5a",
+          "0xbfdd709858513bf2",
+          "0xbfc9859d82408138"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc71ffb71e83c56",
+            "0xbfece05635ca7a51",
+            "0xbfd909f0c6f910d2"
+          ],
+          "y": [
+            "0x3f05a8fae9ce4165",
+            "0xbfd975112170e8c2",
+            "0x3fed5c09aa8a2205"
+          ],
+          "b": [
+            "0xbfef79334865f9ec",
+            "0xbfc5380664529ecb",
+            "0xbfb263244ae59fa9"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x400921bff511f8d2",
+        "nominal_yaw_rad": "0x400921bff511f8d2",
+        "beta_rad": "0xbf18685ab3c28000",
+        "orbit_angle_rad": "0xbfeee36325ce7960",
+        "body_x": [
+          "0x3fe6ae2c1a888d62",
+          "0xbfe4b606d280bf1d",
+          "0xbfd1f625d81eab86"
+        ],
+        "body_y": [
+          "0x3f12764e01d36000",
+          "0xbfd974fc6c8deefa",
+          "0x3fed5c0e26a9c8db"
+        ],
+        "body_z": [
+          "0xbfe693088d62dc42",
+          "0xbfe4cf4031e57769",
+          "0xbfd20a3d8dcdd518"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc72c9ee3844e85",
+            "0xbfecdfcdbf18769a",
+            "0xbfd9097a6e9c16a2"
+          ],
+          "y": [
+            "0x3f12764e01d35e9b",
+            "0xbfd974fc6c8deefc",
+            "0x3fed5c0e26a9c8da"
+          ],
+          "b": [
+            "0xbfef789e89f41310",
+            "0xbfc54401a4d11c5a",
+            "0xbfb26b6a86df682b"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x400921a756ea32c9",
+        "nominal_yaw_rad": "0x400921a756ea32c9",
+        "beta_rad": "0xbf1b26ce9a53c000",
+        "orbit_angle_rad": "0xbfe67f5ede2ecb40",
+        "body_x": [
+          "0x3febc33c8b048dc8",
+          "0xbfdd32ba41281478",
+          "0xbfc954a59e284e86"
+        ],
+        "body_y": [
+          "0x3f1ee389d2c05800",
+          "0xbfd974daa1c5af10",
+          "0x3fed5c15773fe4d5"
+        ],
+        "body_z": [
+          "0xbfdfd3a68bc9ae4d",
+          "0xbfe97903b292a989",
+          "0xbfd615073d17fe4e"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc73995c704b8be",
+            "0xbfecdf4173519823",
+            "0xbfd90900c3b33a4e"
+          ],
+          "y": [
+            "0x3f1ee389d2c0586c",
+            "0xbfd974daa1c5af0e",
+            "0x3fed5c15773fe4d4"
+          ],
+          "b": [
+            "0xbfef78059cabf7b2",
+            "0xbfc550878695c91c",
+            "0xbfb272d4c9c71909"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x400921711eb47ef2",
+        "nominal_yaw_rad": "0x400921711eb47ef2",
+        "beta_rad": "0xbf1d7ca25085c000",
+        "orbit_angle_rad": "0xbfdc36b660012800",
+        "body_x": [
+          "0x3feef1142bdb1df2",
+          "0xbfcdf122be26df44",
+          "0xbfba04d67e53f54e"
+        ],
+        "body_y": [
+          "0x3f2ca1f1819fa000",
+          "0xbfd97492cad89fa6",
+          "0x3fed5c24ffbb5521"
+        ],
+        "body_z": [
+          "0xbfd052b1be4a856e",
+          "0xbfec63c1b80a5d59",
+          "0xbfd89c394744c290"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc746ce3505f767",
+            "0xbfecdeb20eb9e6b2",
+            "0xbfd90884699a6baa"
+          ],
+          "y": [
+            "0x3f2ca1f1819fb594",
+            "0xbfd97492cad89fa7",
+            "0x3fed5c24ffbb5520"
+          ],
+          "b": [
+            "0xbfef776948857128",
+            "0xbfc55dfe1f06d8c8",
+            "0xbfb277321076caca"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x4009209f82d8a964",
+        "nominal_yaw_rad": "0x4009209f82d8a964",
+        "beta_rad": "0xbf1ee68aee154000",
+        "orbit_angle_rad": "0xbfc6dd5f6a488f40",
+        "body_x": [
+          "0x3fefffe89e540138",
+          "0x3f72973cf6599e83",
+          "0x3f555946aa28ef51"
+        ],
+        "body_y": [
+          "0x3f43f7f67ffbd2e0",
+          "0xbfd9737b46d8829c",
+          "0x3fed5c6135726cb4"
+        ],
+        "body_z": [
+          "0x3f732e13d12d1605",
+          "0xbfed5c4a1720c7f0",
+          "0xbfd973744803d416"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc75431ca46e9c1",
+            "0xbfecde20800bff2a",
+            "0xbfd908062f79ac7d"
+          ],
+          "y": [
+            "0x3f43f7f67ffbccb4",
+            "0xbfd9737b46d8829b",
+            "0x3fed5c6135726cb3"
+          ],
+          "b": [
+            "0xbfef76ca4969bc2e",
+            "0xbfc56f7569da780c",
+            "0xbfb269f02fcfd750"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f574e1d087453c1",
+        "nominal_yaw_rad": "0x3f574e1d087453c1",
+        "beta_rad": "0xbf1f20e15c28c000",
+        "orbit_angle_rad": "0x3fb5655bd4e244c0",
+        "body_x": [
+          "0xbfeedd27e12647dc",
+          "0xbfcef0964f0426aa",
+          "0xbfbb3c7eab45a2ec"
+        ],
+        "body_y": [
+          "0x3f57a6510c45c140",
+          "0x3fd979348208ef18",
+          "0xbfed5b218e7aad99"
+        ],
+        "body_z": [
+          "0x3fd0e6dff72cff78",
+          "0xbfec51937b8d460d",
+          "0xbfd88bf69ce0c6e6"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc761a72f3a036e",
+            "0xbfecdd8dd86eb031",
+            "0xbfd90787025b6bf7"
+          ],
+          "y": [
+            "0x3f57a6510c45b8aa",
+            "0x3fd979348208ef19",
+            "0xbfed5b218e7aad97"
+          ],
+          "b": [
+            "0x3fef76289d163326",
+            "0x3fc560963b8f8cc5",
+            "0x3fb2f22f4c3fde5f"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f364b697cda7fb2",
+        "nominal_yaw_rad": "0x3f364b697cda7fb2",
+        "beta_rad": "0xbf1e39cf46d24000",
+        "orbit_angle_rad": "0x3fd6215e4f59ded0",
+        "body_x": [
+          "0xbfeb9cc5b6caab54",
+          "0xbfddaac27146bc38",
+          "0xbfc9c6757c0a01c8"
+        ],
+        "body_y": [
+          "0x3f38eb7c6d254600",
+          "0x3fd9763ea34f8504",
+          "0xbfed5bc823337498"
+        ],
+        "body_z": [
+          "0x3fe02c34ef83f593",
+          "0xbfe955e6464936c2",
+          "0xbfd5f59f50242770"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc76f13d2b79eb3",
+            "0xbfecdcfb38fa4a84",
+            "0xbfd90707dd23c4e9"
+          ],
+          "y": [
+            "0x3f38eb7c6d253514",
+            "0x3fd9763ea34f8506",
+            "0xbfed5bc823337498"
+          ],
+          "b": [
+            "0x3fef758adeb64472",
+            "0x3fc57b010aa2a57b",
+            "0x3fb2bbd918014fdf"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f28fe1fbb8f8f63",
+        "nominal_yaw_rad": "0x3f28fe1fbb8f8f63",
+        "beta_rad": "0xbf1c8d847fde4000",
+        "orbit_angle_rad": "0x3fe374b36c5ccfb0",
+        "body_x": [
+          "0xbfe677cbca102272",
+          "0xbfe4e72f5f547a2b",
+          "0xbfd223802fc22d32"
+        ],
+        "body_y": [
+          "0x3f2e5fdb9990c000",
+          "0x3fd975d4ab1693b4",
+          "0xbfed5bdf37793065"
+        ],
+        "body_z": [
+          "0x3fe6c927cbf4ce2d",
+          "0xbfe49d9bd15cbd19",
+          "0xbfd1ddd79d7773d6"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc77c5db9d3d221",
+            "0xbfecdc69bf07f3e9",
+            "0xbfd90689b779516c"
+          ],
+          "y": [
+            "0x3f2e5fdb9990d059",
+            "0x3fd975d4ab1693b0",
+            "0xbfed5bdf37793064"
+          ],
+          "b": [
+            "0x3fef74ec67de2664",
+            "0x3fc5892a4b4c0c77",
+            "0x3fb2bd569120fdda"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f2172d23ee7ae70",
+        "nominal_yaw_rad": "0x3f2172d23ee7ae70",
+        "beta_rad": "0xbf1aad6c4372c000",
+        "orbit_angle_rad": "0x3febd8b85ec2fed8",
+        "body_x": [
+          "0xbfdf9107cf9a7cda",
+          "0xbfe989d23b03b2e3",
+          "0xbfd626fa0aac8f09"
+        ],
+        "body_y": [
+          "0x3f264a82cb0c1000",
+          "0x3fd975a8ab255450",
+          "0xbfed5be8c8bba3a4"
+        ],
+        "body_z": [
+          "0x3febd639e224a5fe",
+          "0xbfdcf71009dfd2c8",
+          "0xbfc918ec331469a4"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7896d457b53df",
+            "0xbfecdbda709ec9d4",
+            "0xbfd9060d74c68cbd"
+          ],
+          "y": [
+            "0x3f264a82cb0c05d7",
+            "0x3fd975a8ab255451",
+            "0xbfed5be8c8bba3a2"
+          ],
+          "b": [
+            "0x3fef74503cb9b900",
+            "0x3fc595f74001a83b",
+            "0x3fb2c3f511735154"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f1bdb54a3396b20",
+        "nominal_yaw_rad": "0x3f1bdb54a3396b20",
+        "beta_rad": "0xbf1938fda6f04000",
+        "orbit_angle_rad": "0x3ff21e5ef2beadc8",
+        "body_x": [
+          "0xbfd0087c4903de76",
+          "0xbfec6c2770ea4650",
+          "0xbfd8a63a7a800433"
+        ],
+        "body_y": [
+          "0x3f2183c76c9c1800",
+          "0x3fd9758ea96e4518",
+          "0xbfed5bee6f51d490"
+        ],
+        "body_z": [
+          "0x3feefac5ec2d2836",
+          "0xbfcd6d302f21a152",
+          "0xbfb97b47f397e060"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7962ecf214ca5",
+            "0xbfecdb4e2a5674a0",
+            "0xbfd90593d47e377b"
+          ],
+          "y": [
+            "0x3f2183c76c9c238e",
+            "0x3fd9758ea96e4518",
+            "0xbfed5bee6f51d48d"
+          ],
+          "b": [
+            "0x3fef73b75c0e69c8",
+            "0x3fc5a226ffb2e639",
+            "0x3fb2cbe07fdb984f"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f19162eb126b443",
+        "nominal_yaw_rad": "0x3f19162eb126b443",
+        "beta_rad": "0xbf18b2c766d94000",
+        "orbit_angle_rad": "0x3ff65061df5b4fba",
+        "body_x": [
+          "0x3f832e0007161d00",
+          "0xbfed5b9f1d907eb0",
+          "0xbfd9752e41847e41"
+        ],
+        "body_y": [
+          "0x3f1be95c1b85c000",
+          "0x3fd9757b4078d860",
+          "0xbfed5bf2a6727bb4"
+        ],
+        "body_z": [
+          "0x3fefffa4055f7d58",
+          "0x3f818297c09cc560",
+          "0x3f6f518f5930c800"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7a294006f5065",
+            "0xbfecdac58ff340db",
+            "0xbfd9051d64bc6589"
+          ],
+          "y": [
+            "0x3f1be95c1b85e808",
+            "0x3fd9757b4078d85b",
+            "0xbfed5bf2a6727bb4"
+          ],
+          "b": [
+            "0x3fef73227ae1478b",
+            "0x3fc5ade281545b22",
+            "0x3fb2d413d6ab489e"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f197576326b4d13",
+        "nominal_yaw_rad": "0x3f197576326b4d13",
+        "beta_rad": "0xbf195d5a89f38000",
+        "orbit_angle_rad": "0x3ffa8264c8fec2f9",
+        "body_x": [
+          "0x3fd130d77ace3748",
+          "0xbfec47d2dd714dda",
+          "0xbfd8859167a8eaa2"
+        ],
+        "body_y": [
+          "0x3f156d361b62c000",
+          "0x3fd9756981fe76d4",
+          "0xbfed5bf6808f4f6f"
+        ],
+        "body_z": [
+          "0x3feed2f1e5b7c357",
+          "0x3fcf8a4e7bb453c4",
+          "0x3fbb5f331d7bbfb0"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7ae94ce72bafb",
+            "0xbfecda4100d4a73c",
+            "0xbfd904aa78388205"
+          ],
+          "y": [
+            "0x3f156d361b62a67d",
+            "0x3fd9756981fe76d2",
+            "0xbfed5bf6808f4f6f"
+          ],
+          "b": [
+            "0x3fef729201e23994",
+            "0x3fc5b939b85e5780",
+            "0x3fb2dc1d132091d0"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f1ce57be29c458e",
+        "nominal_yaw_rad": "0x3f1ce57be29c458e",
+        "beta_rad": "0xbf1b296dc0140000",
+        "orbit_angle_rad": "0x3ffeb467841077af",
+        "body_x": [
+          "0x3fe04d469bf47020",
+          "0xbfe943ab08f038a0",
+          "0xbfd5e7d117eec9f7"
+        ],
+        "body_y": [
+          "0x3f0c9350b49e4000",
+          "0x3fd97555e177f510",
+          "0xbfed5bfac2e1ffda"
+        ],
+        "body_z": [
+          "0x3feb894cd7536190",
+          "0x3fdde978bb841728",
+          "0x3fc9f1b3e085f510"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7ba3006f12c50",
+            "0xbfecd9c0910e1e45",
+            "0xbfd9043b20442af1"
+          ],
+          "y": [
+            "0x3f0c9350b49e1b77",
+            "0x3fd97555e177f509",
+            "0xbfed5bfac2e1ffd8"
+          ],
+          "b": [
+            "0x3fef7206072e8ddf",
+            "0x3fc5c43c3703bd41",
+            "0x3fb2e3ae5df54a8e"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f2223add5ab7797",
+        "nominal_yaw_rad": "0x3f2223add5ab7797",
+        "beta_rad": "0xbf1db9eea1a20000",
+        "orbit_angle_rad": "0x40017334f8b1fd6e",
+        "body_x": [
+          "0x3fe6e409ba8a80d2",
+          "0xbfe4841318f36ff8",
+          "0xbfd1c9e9bd6d8c2b"
+        ],
+        "body_y": [
+          "0x3ef36ff0edc84000",
+          "0x3fd9753bd3448030",
+          "0xbfed5c00699f2c38"
+        ],
+        "body_z": [
+          "0x3fe65c67d05069d2",
+          "0x3fe5006dea76d5c2",
+          "0x3fd2363601a08fa8"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7c56b65ff941f",
+            "0xbfecd94407af33cc",
+            "0xbfd903cf2b4ad653"
+          ],
+          "y": [
+            "0x3ef36ff0edc8337f",
+            "0x3fd9753bd344802d",
+            "0xbfed5c00699f2c35"
+          ],
+          "b": [
+            "0x3fef717e4ca29e11",
+            "0x3fc5cf047098a81d",
+            "0x3fb2ea6a87ff0389"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f29457b20b42cb8",
+        "nominal_yaw_rad": "0x3f29457b20b42cb8",
+        "beta_rad": "0xbf203e7ebd8dc000",
+        "orbit_angle_rad": "0x40038c3603625777",
+        "body_x": [
+          "0x3febe91367ce2138",
+          "0xbfdcb8aa02727958",
+          "0xbfc8e8a160287717"
+        ],
+        "body_y": [
+          "0xbf0486c0af281000",
+          "0x3fd97511d7c7a90c",
+          "0xbfed5c09831083d1"
+        ],
+        "body_z": [
+          "0x3fdf4e2d25be3708",
+          "0x3fe99b8ff4043edd",
+          "0x3fd633e936a11778"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7d053322adf86",
+            "0xbfecd8cae2617fc0",
+            "0xbfd9036627f430aa"
+          ],
+          "y": [
+            "0xbf0486c0af283720",
+            "0x3fd97511d7c7a90d",
+            "0xbfed5c09831083d2"
+          ],
+          "b": [
+            "0x3fef70fa435f2777",
+            "0x3fc5d9c9c46d2b3f",
+            "0x3fb2ef8fd7972b53"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f349e72f51504a5",
+        "nominal_yaw_rad": "0x3f349e72f51504a5",
+        "beta_rad": "0xbf21699b73d1a000",
+        "orbit_angle_rad": "0x4005a536e8f735c8",
+        "body_x": [
+          "0x3fef044c460b67dc",
+          "0xbfcce140ecd76274",
+          "0xbfb91550acc95153"
+        ],
+        "body_y": [
+          "0xbf250a772e802c00",
+          "0x3fd974b93265b3d8",
+          "0xbfed5c1cb31c7799"
+        ],
+        "body_z": [
+          "0x3fcf7c4db5956386",
+          "0x3fec754e4884232b",
+          "0x3fd8abe6c2c497bc"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7daf965e08e75",
+            "0xbfecd8545e20c0c8",
+            "0xbfd902ff6cb5c88b"
+          ],
+          "y": [
+            "0xbf250a772e802997",
+            "0x3fd974b93265b3d2",
+            "0xbfed5c1cb31c779a"
+          ],
+          "b": [
+            "0x3fef7079117e1c93",
+            "0x3fc5e52b3b2f90a1",
+            "0x3fb2f09afbf94597"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x3f4a33862647ea4b",
+        "nominal_yaw_rad": "0x3f4a33862647ea4b",
+        "beta_rad": "0xbf221d5485e00000",
+        "orbit_angle_rad": "0x4007be37ba874f4b",
+        "body_x": [
+          "0x3fefff30a82ff324",
+          "0x3f8aea447edcd3e6",
+          "0x3f747c2424cf0031"
+        ],
+        "body_y": [
+          "0xbf44e3ab437b7fb8",
+          "0x3fd9735be5d8e19c",
+          "0xbfed5c67f8010697"
+        ],
+        "body_z": [
+          "0xbf8cc4bc573dc366",
+          "0x3fed5ba30a03ee39",
+          "0x3fd972da2198b480"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7e57474b3c8ef",
+            "0xbfecd7df84739b97",
+            "0xbfd9029a234f046a"
+          ],
+          "y": [
+            "0xbf44e3ab437b6fca",
+            "0x3fd9735be5d8e19e",
+            "0xbfed5c67f8010697"
+          ],
+          "b": [
+            "0x3fef6ff94f2ab9d8",
+            "0x3fc5f51ca4a765f7",
+            "0x3fb2dbbff30182a6"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x40091ec29bf75154",
+        "nominal_yaw_rad": "0x40091ec29bf75154",
+        "beta_rad": "0xbf2238e54682e000",
+        "orbit_angle_rad": "0xc0086cbe19b3516d",
+        "body_x": [
+          "0xbfeec88bb8efef73",
+          "0xbfcffc7be45d463e",
+          "0xbfbc36e301382cd0"
+        ],
+        "body_y": [
+          "0xbf5bbbcecd45cf00",
+          "0xbfd97a04043d8b44",
+          "0x3fed5af3a4c3e6c1"
+        ],
+        "body_z": [
+          "0xbfd17aabbb52f54b",
+          "0x3fec3ec44860b6e3",
+          "0x3fd87b1f69a57434"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7efddc2072e42",
+            "0xbfecd76b3c39a02a",
+            "0xbfd90235576324a6"
+          ],
+          "y": [
+            "0xbf5bbbcecd45ca50",
+            "0xbfd97a04043d8b3c",
+            "0x3fed5af3a4c3e6c1"
+          ],
+          "b": [
+            "0xbfef6f77f352ed22",
+            "0xbfc5dfbd34bbf3ee",
+            "0xbfb372a6dd160c29"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x4009212c766bf429",
+        "nominal_yaw_rad": "0x4009212c766bf429",
+        "beta_rad": "0xbf21c48afa4d8000",
+        "orbit_angle_rad": "0xc00653bd2c5aeb3c",
+        "body_x": [
+          "0xbfeb75b07cdb7a2c",
+          "0xbfde22f25aa7b69a",
+          "0xbfca33e1d8c2d530"
+        ],
+        "body_y": [
+          "0xbf4178484e17b700",
+          "0xbfd976b57c67ead2",
+          "0x3fed5bae3556054f"
+        ],
+        "body_z": [
+          "0xbfe06e39157ca106",
+          "0x3fe93238fd9a4713",
+          "0x3fd5d5b2a2ce10b4"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc7fa4fe411874b",
+            "0xbfecd6f65ce3822c",
+            "0xbfd901d0072d9095"
+          ],
+          "y": [
+            "0xbf4178484e17b2e2",
+            "0xbfd976b57c67ead2",
+            "0x3fed5bae35560551"
+          ],
+          "b": [
+            "0xbfef6efb53bf39d4",
+            "0xbfc5f8b748016288",
+            "0xbfb333fea220e940"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x4009218592d80a03",
+        "nominal_yaw_rad": "0x4009218592d80a03",
+        "beta_rad": "0xbf20ef4ff4b02000",
+        "orbit_angle_rad": "0xc0043abc16254d40",
+        "body_x": [
+          "0xbfe640eab0915711",
+          "0xbfe51804ed45b7a6",
+          "0xbfd24fc4fafe5700"
+        ],
+        "body_y": [
+          "0xbf37b4f6712d9c00",
+          "0xbfd9763853bcd552",
+          "0x3fed5bc985812d88"
+        ],
+        "body_z": [
+          "0xbfe6fec3ad67d50e",
+          "0x3fe46b827e38849c",
+          "0x3fd1b105c3ecab08"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc804e4d1c7135b",
+            "0xbfecd67fc2c0ffc7",
+            "0xbfd9016935288149"
+          ],
+          "y": [
+            "0xbf37b4f6712d9f2e",
+            "0xbfd9763853bcd553",
+            "0x3fed5bc985812d88"
+          ],
+          "b": [
+            "0xbfef6e7a39cbe87e",
+            "0xbfc604b2f0bb37e0",
+            "0xbfb331ec578d89a1"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x400921a7e7f71cb9",
+        "nominal_yaw_rad": "0x400921a7e7f71cb9",
+        "beta_rad": "0xbf200264c2740000",
+        "orbit_angle_rad": "0xc00221bad1fc754e",
+        "body_x": [
+          "0xbfdf0b33d84205ce",
+          "0xbfe9abfffae7942a",
+          "0xbfd645fd9497e69d"
+        ],
+        "body_y": [
+          "0xbf32f2898d010c00",
+          "0xbfd976035fa9d166",
+          "0x3fed5bd50e797d0c"
+        ],
+        "body_z": [
+          "0xbfebfbc0aae40d32",
+          "0x3fdc7ce38dfc8d57",
+          "0x3fc8aba36c70a768"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc80fb41bad5b35",
+            "0xbfecd60662fee9e0",
+            "0xbfd900fff96f2e1d"
+          ],
+          "y": [
+            "0xbf32f2898d01187b",
+            "0xbfd976035fa9d168",
+            "0x3fed5bd50e797d0a"
+          ],
+          "b": [
+            "0xbfef6df5fcedbc1b",
+            "0xbfc60f948feb3b8d",
+            "0xbfb336141948079c"
+          ]
+        }
+      },
+      {
+        "mode": "nominal",
+        "yaw_rad": "0x400921b7e1ca541a",
+        "nominal_yaw_rad": "0x400921b7e1ca541a",
+        "beta_rad": "0xbf1e9ace33bcc000",
+        "orbit_angle_rad": "0xc00008b966e1ed38",
+        "body_x": [
+          "0xbfcee7860d108c7c",
+          "0xbfec7d5072d82f0b",
+          "0xbfd8b5f3ce10981b"
+        ],
+        "body_y": [
+          "0xbf301664fbad2000",
+          "0xbfd975e397619d10",
+          "0x3fed5bdbf94d8ff0"
+        ],
+        "body_z": [
+          "0xbfef0da4fb6eb130",
+          "0x3fcc5da3638c6928",
+          "0x3fb88868709dfd70"
+        ],
+        "dyb": {
+          "d": [
+            "0x3fc81ad14ee823d2",
+            "0xbfecd5895df775cf",
+            "0xbfd9009391ab2ac8"
+          ],
+          "y": [
+            "0xbf301664fbad1600",
+            "0xbfd975e397619d0f",
+            "0x3fed5bdbf94d8ff2"
+          ],
+          "b": [
+            "0xbfef6d6dbfc11653",
+            "0xbfc61a5b33c9239c",
+            "0xbfb33c3ff5ae3841"
+          ]
+        }
+      }
+    ]
   },
   "sp3": {
     "epoch": "0x41c34300d1b79671",

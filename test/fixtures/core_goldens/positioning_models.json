@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 4.4.0 geodesics, time scales and positioning",
+  "source": "sidereon-core 4.5.0 geodesics, time scales and positioning",
   "direct": [
     "0x4048220b4f4e56e1",
     "0xc0649224793780dd",
@@ -72,19 +72,35 @@
     ],
     "gps_klobuchar": {
       "position": [
-        "0x414b544be214f877",
-        "0x412040db9e361342",
-        "0x4153f61cd60700b9"
+        "0x414b544bf22a6934",
+        "0x412040db9e50714a",
+        "0x4153f61cc7d31913"
       ],
-      "clock": "0x3f3f849e40ef1151"
+      "clock": "0x3f3f849d3b0d3029"
     },
     "nequick_g": {
       "position": [
-        "0x414b544c02470275",
-        "0x412040dbd2a61ae2",
-        "0x4153f61ce42aaa66"
+        "0x414b544c13d2fb64",
+        "0x412040dbd3833268",
+        "0x4153f61cd54b3c76"
       ],
-      "clock": "0x3f3f84a1039cea9d"
+      "clock": "0x3f3f849ff7e37ec8"
+    },
+    "sbas_gps_klobuchar": {
+      "position": [
+        "0x414b544be214f8a2",
+        "0x412040db9e361339",
+        "0x4153f61cd60700d5"
+      ],
+      "clock": "0x3f3f849e40ef1a03"
+    },
+    "sbas_nequick_g": {
+      "position": [
+        "0x414b544c0247029f",
+        "0x412040dbd2a61af5",
+        "0x4153f61ce42aaa80"
+      ],
+      "clock": "0x3f3f84a1039cf37a"
     },
     "msm": {
       "coefficients": [
@@ -1419,6 +1435,79 @@
         "fix_count": 0,
         "count": 2
       }
+    ]
+  },
+  "query_time_scales": {
+    "sp3_gpst": "GPST",
+    "sp3_utc": "UTC",
+    "sp3_glo": "GLONASST",
+    "broadcast": "GPST",
+    "interpolant_utc": "UTC",
+    "mmap_utc": "UTC",
+    "ssr": "GPST",
+    "sbas": "GPST",
+    "rinex_receive_broadcast": "GPST",
+    "rinex_receive_sp3_gpst": "GPST",
+    "rinex_receive_sp3_utc": "UTC",
+    "rinex_receive_sp3_glo": "GLONASST"
+  },
+  "undefined_receive_time": {
+    "rinex": "     3.04           OBSERVATION DATA    G                   RINEX VERSION / TYPE\n 4500000.0000  500000.0000 4500000.0000                  APPROX POSITION XYZ\nG    1 C1C                                                  SYS / # / OBS TYPES\n  1959    12    31    00    00    0.0000000     UTC         TIME OF FIRST OBS\n                                                            END OF HEADER\n> 1959 12 31 00 00  0.0000000  0  1\nG01  21000000.000\n",
+    "epoch_index": 0,
+    "observation_scale": "UTC",
+    "target_scale": "GPST"
+  },
+  "split_epoch_velocities": {
+    "sp3_sat": "G10",
+    "sp3_offset_s": "0x3fb2853f14e1e619",
+    "sp3_selection_j2000_s": "0x41c342aa00000000",
+    "sp3": [
+      "0xc072901693900000",
+      "0x40611a7e3dc80000",
+      "0x40a8b17cdf50c000"
+    ],
+    "samples": [
+      "0xc072901693900000",
+      "0x40611a7e3dc80000",
+      "0x40a8b17cdf50c000"
+    ],
+    "interpolant": [
+      "0xc072901693900000",
+      "0x40611a7e3dc80000",
+      "0x40a8b17cdf50c000"
+    ],
+    "mmap": [
+      "0xc072901693900000",
+      "0x40611a7e3dc80000",
+      "0x40a8b17cdf50c000"
+    ],
+    "nav_sat": "G02",
+    "nav_selection_j2000_s": "0x41c342fe6f000000",
+    "nav_offset_s": "0x3fb23c6dbb0bb2a5",
+    "broadcast": [
+      "0xc0799fa699700000",
+      "0x40873732b1c80000",
+      "0xc0a7f66545254000"
+    ],
+    "broadcast_record_no_iode": [
+      "0xc0799fa699700000",
+      "0x40873732b1c80000",
+      "0xc0a7f66545254000"
+    ],
+    "broadcast_record_iode_74": [
+      "0xc0799fa699700000",
+      "0x40873732b1c80000",
+      "0xc0a7f66545254000"
+    ],
+    "sbas": [
+      "0xc0799fa699700000",
+      "0x40873732b1c80000",
+      "0xc0a7f66545254000"
+    ],
+    "ssr": [
+      "0xc0799fa699700000",
+      "0x40873732b1c80000",
+      "0xc0a7f66545254000"
     ]
   }
 }

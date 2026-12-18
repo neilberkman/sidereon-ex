@@ -430,25 +430,25 @@ defmodule Sidereon.OrbitParameterFitTest do
     {samples, options, expected}
   end
 
-  test "the unseeded late drag fit reports nonconvergence" do
-    {samples, options, expected} = late_fit_inputs()
+  test "the unseeded late drag fit reports departure from UT1 coverage" do
+    {samples, options, _expected} = late_fit_inputs()
 
     assert_fit_error(
       Parameters.fit_inertial_orbit_parameters(samples, "G01", options: options),
-      :propagation,
-      %{satellite: "G01", source: %{kind: :numerical_failure, detail: %{reason: expected["late_failure"]}}}
+      :ut1_outside_coverage,
+      %{reason: :after_coverage}
     )
   end
 
-  test "the seeded late drag fit reports departure from UT1 coverage" do
+  test "the seeded late drag fit reports nonconvergence" do
     {samples, options, expected} = late_fit_inputs()
     [epoch, position, velocity] = expected["late_initial"]
     late_initial = {CoreGolden.f(epoch), CoreGolden.tuple3(position), CoreGolden.tuple3(velocity)}
 
     assert_fit_error(
       Parameters.fit_inertial_orbit_parameters(samples, "G01", options: options, initial_state: late_initial),
-      :ut1_outside_coverage,
-      %{reason: :after_coverage}
+      :propagation,
+      %{satellite: "G01", source: %{kind: :numerical_failure, detail: %{reason: expected["late_failure"]}}}
     )
   end
 

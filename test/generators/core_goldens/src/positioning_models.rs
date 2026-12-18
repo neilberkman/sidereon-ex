@@ -1,14 +1,18 @@
-use super::{goldens_dir, h, hv, source, write, Context};
+use super::{goldens_dir, gps, h, hv, load_sp3, source, write, Context};
 use serde_json::{json, Value};
 use sidereon_core::astro::time::{
-    tai_to_utc_jd, try_find_leap_seconds, utc_to_tai_jd, RtklibEpoch,
+    tai_to_utc_jd, try_find_leap_seconds, utc_to_tai_jd, ExactEpoch, RtklibEpoch,
 };
 use sidereon_core::carrier_phase::phase_meters;
 use sidereon_core::combinations::{ionosphere_free_phase_cycles, ionosphere_free_phase_m};
-use sidereon_core::ephemeris::BroadcastEphemeris;
+use sidereon_core::ephemeris::{
+    BroadcastEphemeris, EphemerisSource, MmapPreciseEphemerisInterpolant,
+    PreciseEphemerisInterpolant, PreciseEphemerisSamples, Sp3,
+};
+use sidereon_core::observables::ObservableEphemerisSource;
 use sidereon_core::positioning::{
-    solve_spp_from_rinex_obs, spp_inputs_from_rinex_obs, GalileoIonosphereModel, RinexSppOptions,
-    SolvePolicy,
+    solve_spp_from_rinex_obs, solve_with_policy, spp_inputs_from_rinex_obs, GalileoIonosphereModel,
+    RinexSppAssemblySource, RinexSppError, RinexSppOptions, SolvePolicy,
 };
 use sidereon_core::precise_positioning::ppp_filter_update;
 use sidereon_core::rinex::observations::ObservationFile;
@@ -16,6 +20,14 @@ use sidereon_core::rtcm::GlonassEphemeris;
 use sidereon_core::rtk_filter::{
     rtklib_satellite_number, rtklib_satellite_system, RelposAmbiguityMode, RelposEpoch, RelposMode,
     RelposObservation, RelposOptions, RelposReceiver, RelposRoverFix, RtklibRelpos, RTKLIB_MAXSAT,
+};
+use sidereon_core::sbas::{
+    parse_rtklib_lines, sbas_prn_to_sat, IssueAwareBroadcast, SbasBlock, SbasCorrectedEphemeris,
+    SbasCorrectionStore, SbasSolveMode,
+};
+use sidereon_core::ssr::{
+    MissingCorrectionAction, RegionalPolicy, SsrCorrectedEphemeris, SsrCorrectionStore,
+    SsrFallbackPolicy,
 };
 use sidereon_core::{geodesic_direct_detailed, geodesic_inverse_detailed, GnssSystem};
 
@@ -51,6 +63,9 @@ pub(super) fn write_goldens(ctx: &Context) {
         "galileo": galileo(ctx),
         "glonass_1020": glonass_1020(),
         "relpos": relpos(),
+        "query_time_scales": query_time_scales(ctx),
+        "undefined_receive_time": undefined_receive_time(ctx),
+        "split_epoch_velocities": split_epoch_velocities(ctx),
     });
     write(&goldens_dir(ctx), "positioning_models.json", &models);
 }
@@ -144,11 +159,154 @@ fn galileo(ctx: &Context) -> Value {
         let first = epochs[0].solution.as_ref().unwrap();
         json!({"position": hv(&first.position.as_array()), "clock": h(first.rx_clock_s)})
     };
+    let sbas_store = SbasCorrectionStore::new();
+    let sbas_source = SbasCorrectedEphemeris::new(&nav, &sbas_store, sbas_prn_to_sat(120).unwrap())
+        .with_mode(SbasSolveMode::MixedAugmentation);
+    let sbas_solution = |opts: &RinexSppOptions| {
+        let assembled = spp_inputs_from_rinex_obs(&obs, &nav, opts).unwrap();
+        let first = solve_with_policy(
+            &sbas_source,
+            &assembled[0].inputs,
+            true,
+            SolvePolicy::default(),
+        )
+        .unwrap();
+        json!({"position": hv(&first.position.as_array()), "clock": h(first.rx_clock_s)})
+    };
     json!({
         "coefficients": hv(&[gal.ai0, gal.ai1, gal.ai2]),
         "gps_klobuchar": solution(&options),
         "nequick_g": solution(&nequick),
+        "sbas_gps_klobuchar": sbas_solution(&options),
+        "sbas_nequick_g": sbas_solution(&nequick),
         "msm": galileo_msm(&nav, nequick)
+    })
+}
+
+fn query_time_scales(ctx: &Context) -> Value {
+    let read = |name| std::fs::read_to_string(ctx.fixtures.join(name)).unwrap();
+    let nav =
+        BroadcastEphemeris::from_nav(&read("nav/ESBC00DNK_R_20201770000_01D_MN.rnx")).unwrap();
+    let sp3_gpst = load_sp3(ctx, "GRG0MGXFIN_20201760000_01D_15M_ORB.SP3");
+    let raw_sp3 = read("sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3");
+    let sp3_utc = Sp3::parse(raw_sp3.replace("cc GPS", "cc UTC").as_bytes()).unwrap();
+    let sp3_glo = Sp3::parse(raw_sp3.replace("cc GPS", "cc GLO").as_bytes()).unwrap();
+    let interp_utc = PreciseEphemerisInterpolant::from_sp3(&sp3_utc);
+    let mmap_bytes = sp3_utc.precise_interpolant_store_bytes().unwrap();
+    let mmap_utc = MmapPreciseEphemerisInterpolant::from_bytes(&mmap_bytes).unwrap();
+    let ssr_store = SsrCorrectionStore::new();
+    let ssr = SsrCorrectedEphemeris::new(&nav, &ssr_store);
+    let sbas_store = SbasCorrectionStore::new();
+    let sbas = SbasCorrectedEphemeris::new(&nav, &sbas_store, sbas_prn_to_sat(120).unwrap());
+    let opt = |scale: Option<sidereon_core::astro::time::TimeScale>| {
+        scale.map(|s| s.abbrev().to_string())
+    };
+    json!({
+        "sp3_gpst": opt(sp3_gpst.query_time_scale()),
+        "sp3_utc": opt(sp3_utc.query_time_scale()),
+        "sp3_glo": opt(sp3_glo.query_time_scale()),
+        "broadcast": opt(nav.query_time_scale()),
+        "interpolant_utc": opt(interp_utc.query_time_scale()),
+        "mmap_utc": opt(mmap_utc.query_time_scale()),
+        "ssr": opt(ssr.query_time_scale()),
+        "sbas": opt(sbas.query_time_scale()),
+        "rinex_receive_broadcast": opt(nav.rinex_spp_receive_time_scale()),
+        "rinex_receive_sp3_gpst": opt(sp3_gpst.rinex_spp_receive_time_scale()),
+        "rinex_receive_sp3_utc": opt(sp3_utc.rinex_spp_receive_time_scale()),
+        "rinex_receive_sp3_glo": opt(sp3_glo.rinex_spp_receive_time_scale()),
+    })
+}
+
+fn undefined_receive_time(ctx: &Context) -> Value {
+    let read = |name| std::fs::read_to_string(ctx.fixtures.join(name)).unwrap();
+    let nav =
+        BroadcastEphemeris::from_nav(&read("nav/ESBC00DNK_R_20201770000_01D_MN.rnx")).unwrap();
+    let rnx = [
+        "     3.04           OBSERVATION DATA    G                   RINEX VERSION / TYPE",
+        " 4500000.0000  500000.0000 4500000.0000                  APPROX POSITION XYZ",
+        "G    1 C1C                                                  SYS / # / OBS TYPES",
+        "  1959    12    31    00    00    0.0000000     UTC         TIME OF FIRST OBS",
+        "                                                            END OF HEADER",
+        "> 1959 12 31 00 00  0.0000000  0  1",
+        "G01  21000000.000",
+        "",
+    ]
+    .join("\n");
+    let obs = ObservationFile::parse(&rnx).unwrap();
+    let opts = RinexSppOptions::default_for(&obs).unwrap();
+    match spp_inputs_from_rinex_obs(&obs, &nav, &opts).unwrap_err() {
+        RinexSppError::UndefinedReceiveTime {
+            epoch_index,
+            observation_scale,
+            target_scale,
+        } => json!({
+            "rinex": rnx,
+            "epoch_index": epoch_index,
+            "observation_scale": observation_scale.abbrev(),
+            "target_scale": target_scale.abbrev(),
+        }),
+        other => panic!("expected UndefinedReceiveTime, got {other}"),
+    }
+}
+
+fn split_epoch_velocities(ctx: &Context) -> Value {
+    let read = |name| std::fs::read_to_string(ctx.fixtures.join(name)).unwrap();
+    let sp3 = load_sp3(ctx, "GRG0MGXFIN_20201760000_01D_15M_ORB.SP3");
+    let samples = PreciseEphemerisSamples::from_samples(sp3.precise_ephemeris_samples()).unwrap();
+    let interp = PreciseEphemerisInterpolant::from_sp3(&sp3);
+    let mmap_bytes = sp3.precise_interpolant_store_bytes().unwrap();
+    let mmap = MmapPreciseEphemerisInterpolant::from_bytes(&mmap_bytes).unwrap();
+    let sp3_epoch = ExactEpoch::from_civil(2020, 6, 24, 12, 0, 0.0)
+        .unwrap()
+        .query()
+        .checked_sub_binary_seconds(0.072_345_678_9)
+        .unwrap();
+    let sp3_selection = sp3_epoch.j2000_seconds() + 0.072_345_678_9;
+    let sp3_sat = gps(10);
+
+    let nav =
+        BroadcastEphemeris::from_nav(&read("nav/ESBC00DNK_R_20201770000_01D_MN.rnx")).unwrap();
+    let blocks = parse_rtklib_lines(&read("sbas/g02.rtklib")).unwrap();
+    let geo = sbas_prn_to_sat(120).unwrap();
+    let nav_sat = gps(2);
+    let mut sbas_store = SbasCorrectionStore::new().allow_partial(true);
+    for block in &blocks {
+        let message = SbasBlock::decode(&block.bytes, block.form).unwrap().message;
+        sbas_store
+            .ingest(&message, block.satellite_id, block.epoch)
+            .unwrap();
+    }
+    let sbas_t = sbas_store.fast(geo, nav_sat).unwrap().t_of_j2000_s + 30.0;
+    let nav_selection_query = ExactEpoch::from_binary_j2000_seconds(sbas_t).unwrap();
+    let nav_epoch = nav_selection_query
+        .clone()
+        .checked_sub_binary_seconds(0.071_234_567_8)
+        .unwrap();
+    let sbas_source =
+        SbasCorrectedEphemeris::new(&nav, &sbas_store, geo).with_mode(SbasSolveMode::SbasOnly);
+    let ssr_store = SsrCorrectionStore::new();
+    let ssr_source =
+        SsrCorrectedEphemeris::new(&nav, &ssr_store).with_fallback(SsrFallbackPolicy {
+            on_missing_correction: MissingCorrectionAction::FallBackToBroadcast,
+            regional: RegionalPolicy::DeclineRegional,
+        });
+
+    json!({
+        "sp3_sat": sp3_sat.to_string(),
+        "sp3_offset_s": h(0.072_345_678_9),
+        "sp3_selection_j2000_s": h(sp3_selection),
+        "sp3": hv(&sp3.velocity_selected_at_epoch_query(sp3_sat, &sp3_epoch, sp3_selection).unwrap()),
+        "samples": hv(&samples.velocity_selected_at_epoch_query(sp3_sat, &sp3_epoch, sp3_selection).unwrap()),
+        "interpolant": hv(&interp.velocity_selected_at_epoch_query(sp3_sat, &sp3_epoch, sp3_selection).unwrap()),
+        "mmap": hv(&mmap.velocity_selected_at_epoch_query(sp3_sat, &sp3_epoch, sp3_selection).unwrap()),
+        "nav_sat": nav_sat.to_string(),
+        "nav_selection_j2000_s": h(sbas_t),
+        "nav_offset_s": h(0.071_234_567_8),
+        "broadcast": hv(&nav.velocity_selected_at_epoch_query(nav_sat, &nav_epoch, sbas_t).unwrap()),
+        "broadcast_record_no_iode": hv(&nav.record_velocity_at_epoch_query(nav_sat, None, &nav_epoch, &nav_selection_query).unwrap()),
+        "broadcast_record_iode_74": hv(&nav.record_velocity_at_epoch_query(nav_sat, Some(74), &nav_epoch, &nav_selection_query).unwrap()),
+        "sbas": hv(&sbas_source.velocity_selected_at_epoch_query(nav_sat, &nav_epoch, sbas_t).unwrap()),
+        "ssr": hv(&ssr_source.velocity_selected_at_epoch_query(nav_sat, &nav_epoch, sbas_t).unwrap()),
     })
 }
 
