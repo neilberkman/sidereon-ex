@@ -1,13 +1,18 @@
 defmodule Sidereon.Conjunction do
   @moduledoc """
   Time-of-closest-approach and conjunction screening helpers.
+
+  Both `:coarse_step_seconds` and `:time_tolerance_seconds` default to `0.0`,
+  selecting Skyfield 1.54 TEME range minima. Setting either option to a
+  positive value selects the fixed-step scan (where `0.0` for the other option
+  uses the core fixed-step default: `60.0` s step or `1.0e-3` s tolerance).
   """
 
   alias Sidereon.NIF
   alias Sidereon.NifCall
 
-  @default_coarse_step_seconds 60.0
-  @default_time_tolerance_seconds 1.0e-3
+  @default_coarse_step_seconds 0.0
+  @default_time_tolerance_seconds 0.0
 
   @type split_jd :: {number(), number()}
   @type vec3 :: {float(), float(), float()}
@@ -287,9 +292,9 @@ defmodule Sidereon.Conjunction do
 
   defp finder_options(opts) do
     with {:ok, coarse_step_seconds} <-
-           positive_number(opts, :coarse_step_seconds, @default_coarse_step_seconds),
+           non_negative_number(opts, :coarse_step_seconds, @default_coarse_step_seconds),
          {:ok, time_tolerance_seconds} <-
-           positive_number(opts, :time_tolerance_seconds, @default_time_tolerance_seconds) do
+           non_negative_number(opts, :time_tolerance_seconds, @default_time_tolerance_seconds) do
       {:ok,
        %{
          coarse_step_seconds: coarse_step_seconds,
@@ -314,12 +319,16 @@ defmodule Sidereon.Conjunction do
     end
   end
 
-  defp positive_number(opts, key, default) do
+  defp non_negative_number(opts, key, default) do
     value = Keyword.get(opts, key, default)
 
-    if is_number(value) and value > 0.0,
-      do: {:ok, value / 1.0},
-      else: {:error, {:invalid_option, key}}
+    if is_number(value) and value >= 0.0 do
+      {:ok, if(value == 0, do: 0.0, else: value / 1.0)}
+    else
+      {:error, {:invalid_option, key}}
+    end
+  rescue
+    ArithmeticError -> {:error, {:invalid_option, key}}
   end
 
   defp tle_pairs(secondaries) do

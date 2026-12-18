@@ -14,9 +14,9 @@ defmodule Sidereon.GNSS.Positioning do
   lives on the Elixir side; this module marshals units and epoch arguments and
   decodes the result.
 
-  Default SPP solves use SciPy's unbounded trust-region reflective formulation
-  with Reference BLAS/LAPACK 3.12.1. This applies to single-epoch, batch, and
-  broadcast solves.
+  Default SPP solves use RTKLIB demo5 `pntpos` (`estpos`) iteration for every
+  ephemeris source, with `satposs` placement for broadcast ephemerides. This
+  applies to single-epoch, batch, and broadcast solves.
 
   ## Units at the boundary
 
@@ -91,7 +91,11 @@ defmodule Sidereon.GNSS.Positioning do
     pseudorange-only solves. `position_covariance` carries the unit-variance ECEF
     and local ENU position covariance blocks in square metres.
     `residuals_m` are the post-fit
-    pseudorange residuals in meters, in `used_sats` order.
+    pseudorange residuals in meters, in `used_sats` order. `estpos_residuals`
+    preserves the last pre-update `estpos` residuals paired with their satellite
+    ids when produced by the default `estpos` estimator (otherwise `nil`), so
+    `Sidereon.GNSS.QC.raim/2` and `Sidereon.GNSS.QC.raim_for_solution/2` match
+    `sidereon_core::quality::raim_for_solution` under `weights: :solution`.
     `pseudorange_variances_m2` and effective `weights` are aligned to the same
     satellites; the former are the estimator's code variances in square metres,
     while the latter are inverse variances and include final Huber factors when
@@ -149,7 +153,8 @@ defmodule Sidereon.GNSS.Positioning do
       :weights,
       :used_sats,
       :rejected_sats,
-      :metadata
+      :metadata,
+      estpos_residuals: nil
     ]
 
     @typedoc "Receiver ECEF position in metres."
@@ -237,6 +242,7 @@ defmodule Sidereon.GNSS.Positioning do
             dop: dop() | nil,
             rtklib_single_clock_dop: dop() | nil,
             residuals_m: [float()],
+            estpos_residuals: [{String.t(), float()}] | nil,
             pseudorange_variances_m2: [float()] | nil,
             weights: [float()] | nil,
             used_sats: [String.t()],

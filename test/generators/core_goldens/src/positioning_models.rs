@@ -1,5 +1,10 @@
 use super::{goldens_dir, gps, h, hv, load_sp3, source, write, Context};
 use serde_json::{json, Value};
+use sidereon_core::astro::sgp4::JulianDate;
+use sidereon_core::astro::tca::{
+    find_tca_candidates_between_tles, TcaCandidate, TcaFinderOptions, TcaTle, TcaWindow,
+};
+use sidereon_core::astro::time::civil::split_julian_date;
 use sidereon_core::astro::time::{
     tai_to_utc_jd, try_find_leap_seconds, utc_to_tai_jd, ExactEpoch, RtklibEpoch,
 };
@@ -15,6 +20,7 @@ use sidereon_core::positioning::{
     RinexSppAssemblySource, RinexSppError, RinexSppOptions, SolvePolicy,
 };
 use sidereon_core::precise_positioning::ppp_filter_update;
+use sidereon_core::quality::{raim_for_solution, RaimOptions, RaimResult, RaimWeights};
 use sidereon_core::rinex::observations::ObservationFile;
 use sidereon_core::rtcm::GlonassEphemeris;
 use sidereon_core::rtk_filter::{
@@ -66,6 +72,8 @@ pub(super) fn write_goldens(ctx: &Context) {
         "query_time_scales": query_time_scales(ctx),
         "undefined_receive_time": undefined_receive_time(ctx),
         "split_epoch_velocities": split_epoch_velocities(ctx),
+        "default_tca": default_tca(),
+        "raim_for_solution": raim_for_solution_section(ctx),
     });
     write(&goldens_dir(ctx), "positioning_models.json", &models);
 }
@@ -307,6 +315,71 @@ fn split_epoch_velocities(ctx: &Context) -> Value {
         "broadcast_record_iode_74": hv(&nav.record_velocity_at_epoch_query(nav_sat, Some(74), &nav_epoch, &nav_selection_query).unwrap()),
         "sbas": hv(&sbas_source.velocity_selected_at_epoch_query(nav_sat, &nav_epoch, sbas_t).unwrap()),
         "ssr": hv(&ssr_source.velocity_selected_at_epoch_query(nav_sat, &nav_epoch, sbas_t).unwrap()),
+    })
+}
+
+fn default_tca() -> Value {
+    let iss = TcaTle::new(
+        "1 25544U 98067A   18184.80969102  .00001614  00000-0  31745-4 0  9993",
+        "2 25544  51.6414 295.8524 0003435 262.6267 204.2868 15.54005638121106",
+    );
+    let debris = TcaTle::new(
+        "1 43115U 18004E   18184.93592192  .00002627  00000-0  42316-4 0  9996",
+        "2 43115  51.6381 296.5429 0001844 127.5881 232.5326 15.56879558 25072",
+    );
+    let (start_w, start_f) = split_julian_date(2018, 7, 3, 19, 25, 57.0);
+    let (end_w, end_f) = split_julian_date(2018, 7, 4, 19, 25, 57.0);
+    let window = TcaWindow::new(JulianDate(start_w, start_f), JulianDate(end_w, end_f));
+    let candidates =
+        find_tca_candidates_between_tles(iss, debris, window, TcaFinderOptions::default()).unwrap();
+    let encode_candidate = |c: TcaCandidate| {
+        json!({
+            "tca_time_jd_whole": h(c.tca_time.0),
+            "tca_time_jd_fraction": h(c.tca_time.1),
+            "tca_time_jd": h(c.tca_time.0 + c.tca_time.1),
+            "tca_seconds_since_window_start": h(c.tca_seconds_since_window_start),
+            "miss_distance_km": h(c.miss_distance_km),
+            "relative_position_km": hv(&c.relative_position_km),
+            "relative_velocity_km_s": hv(&c.relative_velocity_km_s),
+        })
+    };
+    json!({
+        "candidates": candidates.into_iter().map(encode_candidate).collect::<Vec<_>>(),
+    })
+}
+
+fn raim_for_solution_section(ctx: &Context) -> Value {
+    let read = |name| std::fs::read_to_string(ctx.fixtures.join(name)).unwrap();
+    let obs =
+        ObservationFile::parse(&read("obs/ESBC00DNK_R_20201770000_01D_30S_MO_trim.rnx")).unwrap();
+    let nav =
+        BroadcastEphemeris::from_nav(&read("nav/ESBC00DNK_R_20201770000_01D_MN.rnx")).unwrap();
+    let options = RinexSppOptions::default_for(&obs).unwrap();
+    let epochs =
+        solve_spp_from_rinex_obs(&nav, &obs, &options, true, SolvePolicy::default()).unwrap();
+    let first = epochs[0].solution.as_ref().unwrap();
+    let raim_solution = raim_for_solution(first, &RaimOptions::default()).unwrap();
+    let mut unit_opts = RaimOptions::default();
+    unit_opts.weights = RaimWeights::Unit;
+    let raim_unit = raim_for_solution(first, &unit_opts).unwrap();
+    let encode = |r: RaimResult| {
+        json!({
+            "fault_detected": r.fault_detected,
+            "test_statistic": h(r.test_statistic),
+            "threshold": r.threshold.map(h),
+            "dof": r.dof,
+            "testable": r.testable,
+            "worst_sat": r.worst_sat,
+            "normalized_residuals": r
+                .normalized_residuals
+                .into_iter()
+                .map(|(sat, value)| (sat, json!(h(value))))
+                .collect::<serde_json::Map<String, Value>>(),
+        })
+    };
+    json!({
+        "solution_weights": encode(raim_solution),
+        "unit_weights": encode(raim_unit),
     })
 }
 

@@ -5,10 +5,15 @@ defmodule Sidereon.GNSS.QCTest do
   alias Sidereon.GNSS.Observables
   alias Sidereon.GNSS.Positioning
   alias Sidereon.GNSS.QC
+  alias Sidereon.GNSS.RINEX.Observations
   alias Sidereon.GNSS.SP3
+  alias Sidereon.GNSS.SPP
+  alias Sidereon.Test.CoreGolden
   alias Sidereon.Test.ModelClock
 
   @grg Path.join(__DIR__, "fixtures/sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3")
+  @esbc_obs Path.join(__DIR__, "fixtures/obs/ESBC00DNK_R_20201770000_01D_30S_MO_trim.rnx")
+  @esbc_nav Path.join(__DIR__, "fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx")
 
   # Known ground receiver in ITRF/ECEF metres (near IGS ESBC, Copenhagen), as
   # used by the observables/positioning tests.
@@ -704,5 +709,69 @@ defmodule Sidereon.GNSS.QCTest do
       assert error.kind == :singular_geometry
       assert error.message == "singular or rank-deficient geometry"
     end
+  end
+
+  describe "raim_for_solution/2 estpos pre-update residuals and reverse dot order" do
+    test "matches core raim_for_solution and FDE RAIM bit-for-bit on RINEX ESBC epoch 0" do
+      expected = CoreGolden.load("positioning_models.json")["raim_for_solution"]
+      obs = Observations.load!(@esbc_obs)
+      nav = Broadcast.load!(@esbc_nav)
+
+      assert {:ok, [first_solved | _]} = SPP.solve_spp_from_rinex_obs(nav, obs)
+      assert {:ok, solution} = first_solved.solution
+      assert is_list(solution.estpos_residuals)
+
+      sol_raim = QC.raim(solution, weights: :solution)
+      direct_raim = QC.raim_for_solution(solution, weights: :solution)
+      assert sol_raim == direct_raim
+      assert_raim_bits(sol_raim, expected["solution_weights"])
+
+      unit_raim = QC.raim(solution, weights: :unit)
+      direct_unit = QC.raim_for_solution(solution, weights: :unit)
+      assert unit_raim == direct_unit
+      assert_raim_bits(unit_raim, expected["unit_weights"])
+
+      # Post-fit RaimInput has no estpos iterate, so its statistic differs from estpos Solution RAIM.
+      post_fit_input =
+        QC.RaimInput.new(solution.used_sats, solution.residuals_m, solution.pseudorange_variances_m2)
+
+      post_fit = QC.raim(post_fit_input, n_systems: map_size(solution.system_clocks_s))
+      refute post_fit.test_statistic == sol_raim.test_statistic
+
+      # Standalone QC.raim / QC.raim_for_solution agree bit-for-bit with QC.fde's own RAIM check.
+      assert {:ok, [first_inputs | _]} = SPP.spp_inputs_from_rinex_obs(nav, obs)
+
+      fde_opts = [
+        initial_guess: first_inputs.initial_guess,
+        ionosphere: first_inputs.corrections.ionosphere,
+        troposphere: first_inputs.corrections.troposphere,
+        qzss_clock: first_inputs.qzss_clock,
+        troposphere_model: first_inputs.troposphere_model
+      ]
+
+      assert {:ok, fde} = QC.fde(nav, first_inputs.observations, ~N[2020-06-25 00:00:00], fde_opts)
+      assert fde.raim == QC.raim(fde.solution, weights: :solution)
+      assert fde.raim == QC.raim_for_solution(fde.solution, weights: :solution)
+    end
+  end
+
+  defp assert_raim_bits(actual, expected) do
+    assert actual.fault_detected == expected["fault_detected"]
+    assert actual.dof == expected["dof"]
+    assert actual.testable == expected["testable"]
+    assert actual.worst_sat == expected["worst_sat"]
+    assert_bits(actual.test_statistic, expected["test_statistic"])
+    assert_bits(actual.threshold, expected["threshold"])
+
+    assert Map.keys(actual.normalized_residuals) |> Enum.sort() ==
+             Map.keys(expected["normalized_residuals"]) |> Enum.sort()
+
+    for {sat, hex} <- expected["normalized_residuals"] do
+      assert_bits(actual.normalized_residuals[sat], hex)
+    end
+  end
+
+  defp assert_bits(actual, expected_hex) do
+    assert :erlang.term_to_binary(actual) == :erlang.term_to_binary(CoreGolden.f(expected_hex))
   end
 end
