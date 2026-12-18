@@ -6,7 +6,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-## [4.5.0] - 2026-12-17
+## [4.5.0] - 2026-12-18
 
 ### Added
 
@@ -50,10 +50,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   iteration for every ephemeris source, with `satposs` placement for broadcast
   ephemerides, RTKLIB `valsol` single-clock GDOP checking (`0 < GDOP <= 30`),
   pre-final-update DOP reporting, and RTKLIB `estpos` / `raim_fde` for
-  non-robust broadcast `fde_spp`. `Sidereon.GNSS.QC.raim/2` under
-  `weights: :solution` uses the last pre-update residuals and RTKLIB reverse
-  dot-product order.
-- `Sidereon.GNSS.Positioning.solve_with_doppler_velocity/5` uses RTKLIB demo5
+  non-robust broadcast `Sidereon.GNSS.QC.fde/4`. `Sidereon.GNSS.QC.raim/2` and
+  `Sidereon.GNSS.QC.raim_for_solution/2` on a
+  `Sidereon.GNSS.Positioning.Solution` under `weights: :solution` use the last
+  pre-update `estpos` residuals and RTKLIB reverse dot-product order.
+- `Sidereon.GNSS.Positioning.solve_with_doppler/5` uses RTKLIB demo5
   `estvel` with single-precision Doppler, a 1 Hz error model, the Earth
   rotation term in range-rate residuals, and split-epoch satellite velocity
   evaluation across broadcast, SP3, SSR and SBAS sources.
@@ -67,14 +68,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `1.0e-9` and `rel_tol` to `1.0e-12` to match `sidereon-core`. Normalized QR
   orbit-parameter fits use each sample's stored TDB epoch at observation times
   and retain split TT in drag partials.
-- `Sidereon.Encounter.frame/4`, `encounter_plane_covariance/2`, and
-  `Sidereon.CollisionProbability` use Orekit 13.1.10 `DefaultEncounterLOF`
-  rotation, Hipparchus 4.0.3 matrix products and eigensolver, and Orekit
-  `Alfano2005` adaptive Simpson order; `CatalogScreeningOptions` defaults to
-  `:alfano_2005`.
-- `Sidereon.Conjunction` TCA finder options default to zero, selecting Skyfield
-  1.54 TEME range minima by default (positive step or tolerance selects the
-  fixed-step scan).
+- `Sidereon.Encounter.frame/4`, `Sidereon.Encounter.encounter_plane_covariance/2`,
+  and `Sidereon.Collision` (`probability/2`, `probability_equal_area/1`,
+  `probability_numerical/1`, `probability_alfano_2005/1`) use Orekit 13.1.10
+  `DefaultEncounterLOF` rotation, Hipparchus 4.0.3 matrix products and
+  eigensolver, and Orekit `Alfano2005` adaptive Simpson order.
+  `Sidereon.Collision.probability/2` and `Sidereon.Conjunction` continue to
+  default `:method` to `:equal_area`.
+- `Sidereon.Conjunction` TCA finder options (`:coarse_step_seconds` and
+  `:time_tolerance_seconds`) default to `0.0`, selecting Skyfield 1.54 TEME
+  range minima by default (a positive step or tolerance selects the fixed-step
+  scan).
 - RINEX single-point assembly (`Sidereon.GNSS.SPP.spp_inputs_from_rinex_obs/3`
   and `solve_spp_from_rinex_obs/3`) converts receive epochs from the
   observation file's declared time system to GPS time for broadcast/ionosphere
@@ -82,9 +86,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `Sidereon.GNSS.SBAS.sbas_protection_levels/3` evaluates weighted normal
   equations, ENU projection and horizontal eigendecomposition in NumPy/SciPy
   netlib order and rejects rank-deficient weighted designs.
-- Hatch smoothing (`Sidereon.GNSS.CarrierPhase.smooth_code/3` and
-  `smooth_iono_free_code/3`) follows Orekit `HatchFilter` single-division
-  arithmetic.
+- Hatch smoothing (`Sidereon.GNSS.CarrierPhase.smooth_code/2` and
+  `Sidereon.GNSS.CarrierPhase.smooth_iono_free_code/2`) follows Orekit
+  `HatchFilter` single-division arithmetic.
 - Newly written version 3 memory-mapped interpolant stores for GPS-labelled SP3
   products with default interpolation use time-scale tag 12 and require a
   reader newer than 4.4.0; earlier stores remain readable.
