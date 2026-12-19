@@ -41,6 +41,7 @@ defmodule Sidereon.GNSS.Broadcast do
 
   alias Sidereon.GNSS.Broadcast
   alias Sidereon.GNSS.Core.Types
+  alias Sidereon.GNSS.EphemerisSource
   alias Sidereon.GNSS.Time
   alias Sidereon.GNSS.Time.ExactEpochQuery
   alias Sidereon.NIF
@@ -1120,6 +1121,21 @@ defmodule Sidereon.GNSS.Broadcast do
     do: {:error, :invalid_exact_epoch_query}
 
   @doc """
+  Evaluate broadcast ECEF position in metres and optional clock offset in
+  seconds at `t_j2000_s` for the record selected at `selection_j2000_s`.
+  """
+  @spec try_position_optional_clock_selected_at_j2000_s(t(), String.t(), number(), number()) ::
+          {:ok, EphemerisSource.optional_clock_state() | nil} | {:error, term()}
+  def try_position_optional_clock_selected_at_j2000_s(%__MODULE__{} = broadcast, sat_id, t_j2000_s, selection_j2000_s) do
+    EphemerisSource.try_position_optional_clock_selected_at_j2000_s(
+      broadcast,
+      sat_id,
+      t_j2000_s,
+      selection_j2000_s
+    )
+  end
+
+  @doc """
   Evaluate broadcast ECEF velocity in metres per second at an exact transmission
   epoch query for the record selected at `selection_query` and, when supplied via
   `iode: 0..255`, by GPS IODE.
@@ -1169,7 +1185,8 @@ defmodule Sidereon.GNSS.Broadcast do
     }
   end
 
-  defp decode_detailed_record(raw) do
+  @doc false
+  def decode_detailed_record(raw) do
     %DetailedRecord{
       satellite_id: raw.satellite_id,
       message: decode_message(raw.message),
@@ -1337,7 +1354,8 @@ defmodule Sidereon.GNSS.Broadcast do
   defp encode_message(:beidou_d2), do: "beidou_d2"
   defp encode_message(:navic_lnav), do: "navic_lnav"
 
-  defp encode_detailed_record(%DetailedRecord{} = record) do
+  @doc false
+  def encode_detailed_record(%DetailedRecord{} = record) do
     %{
       satellite_id: record.satellite_id,
       message: encode_message(record.message),

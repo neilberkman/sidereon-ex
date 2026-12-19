@@ -407,9 +407,9 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "sidereon-core"
-version = "4.5.1"
+version = "4.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0d9c3d81d82c2f500f460e2eb74ea7caded0904b3d0fccc6519eecac4a80629f"
+checksum = "f6200926443fba52a16860459851c3165b0bfd4962516cdda55b5647c7d048eb"
 dependencies = [
  "approx",
  "cc",

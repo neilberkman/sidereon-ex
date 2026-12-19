@@ -328,14 +328,19 @@ The configured policy propagates across the pipeline:
   `Sidereon.GNSS.Positioning`,
   `Sidereon.GNSS.StaticPositioning`, `Sidereon.GNSS.RTK`,
   `Sidereon.GNSS.PrecisePositioning`, `Sidereon.GNSS.DGNSS`,
-  `Sidereon.GNSS.QC`, `Sidereon.GNSS.SBAS`, `Sidereon.GNSS.SSR`.
+  `Sidereon.GNSS.QC`, `Sidereon.GNSS.SBAS`, `Sidereon.GNSS.SSR`,
+  `Sidereon.GNSS.HAS`.
 - **Integrity and error bounds** multi-constellation ARAIM protection levels,
   SBAS protection levels (DO-229), per-observation reliability (minimal
   detectable bias, internal and external), observability classification of
-  every solution (rank, redundancy, conditioning), and covariance-derived
-  error metrics (CEP, R95, SEP, error ellipse) that report wide or flagged
-  bounds for weak geometry rather than fabricated confidence. See
-  `Sidereon.GNSS.ARAIM`, `Sidereon.Reliability`, `Sidereon.ErrorMetrics`,
+  every solution (rank, redundancy, conditioning) with standalone
+  `Sidereon.GeometryQuality.classify/7` and `Thresholds`, shared 2x2
+  covariance ellipses, gain-row metrics, and normal-tail special functions in
+  `Sidereon.Integrity`, named kernel tolerances in `Sidereon.Tolerances`, and
+  covariance-derived error metrics (CEP, R95, SEP, error ellipse) that report
+  wide or flagged bounds for weak geometry rather than fabricated confidence.
+  See `Sidereon.GNSS.ARAIM`, `Sidereon.Reliability`, `Sidereon.ErrorMetrics`,
+  `Sidereon.GeometryQuality`, `Sidereon.Integrity`, `Sidereon.Tolerances`,
   `Sidereon.GNSS.QC`, `Sidereon.GNSS.SBAS`.
 - **Timing, estimation, and geodesy** Allan-family clock stability with
   power-law noise identification (IEEE 1139), scalar Kalman and alpha-beta
@@ -352,23 +357,37 @@ The configured policy propagates across the pipeline:
   `Sidereon.ClockStability`, `Sidereon.Estimation`, `Sidereon.SourceLocalization`,
   `Sidereon.GeodeticTimeSeries`, `Sidereon.Sidereal`, `Sidereon.OrbitDetermination`.
 - **GNSS data and observations** SP3 (read, multi-center merge, write), broadcast
-  navigation (RINEX 3.x / 4.x), IONEX, ANTEX, CLK, satellite code biases
+  navigation (RINEX 3.x / 4.x), GPS LNAV/CNAV broadcast ephemeris fitting
+  (`Sidereon.GNSS.BroadcastFit`), prediction quality and continuity scoring
+  (`Sidereon.GNSS.PredictionQuality`), satellite maneuver, clock-jump, and
+  outage detection with event-free arcs and post-event broadcast seeding
+  (`Sidereon.GNSS.SatelliteEvents`), IGS satellite metadata SINEX and dated
+  constellation catalogs (`Sidereon.GNSS.SatMetadata`,
+  `Sidereon.GNSS.Constellation`), IONEX, ANTEX, CLK, satellite code biases
   (Bias-SINEX and CODE DCB with OSB / DSB lookup), uniform satellite-state
-  sampling that treats precise and broadcast sources interchangeably, RTCM 3
+  sampling and optional-clock reads (`Sidereon.GNSS.EphemerisSource`) that
+  treat precise and broadcast sources interchangeably, RTCM 3
   broadcast ephemeris decode for GPS (1019), GLONASS (1020), Galileo
-  (1045/1046), BeiDou (1042), and QZSS (1044), each real-data validated,
+  (1045/1046), BeiDou (1042), and QZSS (1044), Galileo HAS MT1 codec and SSR
+  ingestion (`Sidereon.GNSS.HAS`, `Sidereon.GNSS.SSR`), each real-data validated,
   RINEX 3 observations with Hatanaka / CRINEX decoding, carrier-phase
   combinations, cycle-slip detection, Hatch smoothing, ionosphere-free
   combination, precise interpolant artifacts, NTRIP request-byte construction,
   and GPS L1 C/A signal generation, acquisition, and LNAV decode.
   See `Sidereon.GNSS.SP3`, `Sidereon.GNSS.Broadcast`,
-  `Sidereon.GNSS.Ephemeris`, `Sidereon.GNSS.Bias`,
-  `Sidereon.GNSS.CarrierPhase`, `Sidereon.GNSS.RTCM`.
+  `Sidereon.GNSS.BroadcastFit`, `Sidereon.GNSS.PredictionQuality`,
+  `Sidereon.GNSS.SatelliteEvents`, `Sidereon.GNSS.SatMetadata`,
+  `Sidereon.GNSS.Ephemeris`, `Sidereon.GNSS.EphemerisSource`,
+  `Sidereon.GNSS.Bias`, `Sidereon.GNSS.CarrierPhase`, `Sidereon.GNSS.RTCM`,
+  `Sidereon.GNSS.HAS`.
 - **Ephemeris and time** JPL SPK / `.bsp` kernels for Sun, Moon, and planets;
   TEME, GCRS, ITRS, geodetic, ECEF, and topocentric frames with IAU2000A
-  nutation and IAU2006 precession; UTC / TAI / TT / TDB / UT1 scales. See
-  `Sidereon.Ephemeris`, `Sidereon.Coordinates`, `Sidereon.GNSS.Time`.
-- **Geometry and events** pass prediction, look angles, conjunction and TCA
+  nutation and IAU2006 precession; frame-tagged ITRF/WGS84 values and
+  geocentric NEU basis; UTC / TAI / TT / TDB / UT1 scales. See
+  `Sidereon.Ephemeris`, `Sidereon.Coordinates`, `Sidereon.Frame`,
+  `Sidereon.GNSS.Time`.
+- **Geometry and events** pass prediction, look angles, eclipse seasons and
+  GNSS yaw-turn seasons (`Sidereon.EclipseSeason`), conjunction and TCA
   screening, collision probability (Foster equal-area and numerical), CCSDS CDM
   parsing, covariance propagation, initial orbit determination (Gibbs,
   Herrick-Gibbs, Gauss angles-only), Lambert and Battin transfers, relative

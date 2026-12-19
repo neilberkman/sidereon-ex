@@ -75,10 +75,10 @@ pub(crate) type GlonassRecordTuple = (
 type KlobucharTuple = (Vec<f64>, Vec<f64>);
 
 #[derive(Debug, Clone, rustler::NifMap)]
-struct WeekTowTerm {
-    system: String,
-    week: u32,
-    tow_s: f64,
+pub(crate) struct WeekTowTerm {
+    pub(crate) system: String,
+    pub(crate) week: u32,
+    pub(crate) tow_s: f64,
 }
 
 #[derive(Debug, Clone, rustler::NifMap)]
@@ -141,7 +141,7 @@ struct StatedNavFieldsTerm {
 }
 
 #[derive(Debug, Clone, rustler::NifMap)]
-struct BroadcastRecordDetailTerm {
+pub(crate) struct BroadcastRecordDetailTerm {
     satellite_id: String,
     message: String,
     issue_of_data: Option<IssueTerm>,
@@ -229,7 +229,7 @@ fn system_from_letter(letter: &str) -> NifResult<GnssSystem> {
         .ok_or_else(|| Error::Term(Box::new(format!("unknown GNSS system letter {letter:?}"))))
 }
 
-fn nav_message_label(message: NavMessage) -> &'static str {
+pub(crate) fn nav_message_label(message: NavMessage) -> &'static str {
     match message {
         NavMessage::GpsLnav => "gps_lnav",
         NavMessage::GpsCnav => "gps_cnav",
@@ -425,7 +425,7 @@ fn encode_nav_result<'a>(env: Env<'a>, result: Result<String, NavWriteError>) ->
     }
 }
 
-fn record_detail_term(record: &BroadcastRecord) -> BroadcastRecordDetailTerm {
+pub(crate) fn record_detail_term(record: &BroadcastRecord) -> BroadcastRecordDetailTerm {
     BroadcastRecordDetailTerm {
         satellite_id: record.satellite_id.to_string(),
         message: nav_message_label(record.message).to_string(),
@@ -507,7 +507,7 @@ fn time_scale_from_label(label: &str) -> Result<TimeScale, String> {
     }
 }
 
-fn decode_week_tow(term: &WeekTowTerm) -> Result<GnssWeekTow, String> {
+pub(crate) fn decode_week_tow(term: &WeekTowTerm) -> Result<GnssWeekTow, String> {
     Ok(GnssWeekTow {
         system: time_scale_from_label(&term.system)?,
         week: term.week,
@@ -576,7 +576,9 @@ fn decode_cnav(term: &CnavTerm) -> Result<CnavParameters, String> {
     })
 }
 
-fn decode_record_detail(term: BroadcastRecordDetailTerm) -> Result<BroadcastRecord, String> {
+pub(crate) fn decode_record_detail(
+    term: BroadcastRecordDetailTerm,
+) -> Result<BroadcastRecord, String> {
     let satellite_id = term
         .satellite_id
         .parse::<GnssSatelliteId>()

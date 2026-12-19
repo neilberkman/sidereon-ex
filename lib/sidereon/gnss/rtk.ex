@@ -1643,13 +1643,52 @@ defmodule Sidereon.GNSS.RTK do
 
   @doc """
   Solve a dual-frequency arc through the core combined wide-lane, ionosphere-free,
-  and sequential RTK driver. The three configs control each stage. Multiple
-  constellations use their own reference satellites.
+  and sequential or static RTK driver (`solve_wide_lane_fixed_rtk_arc`).
+
+  The three configs control each stage. Pass `%StaticArcConfig{}` or
+  `{:static, static_config}` as the final argument to select
+  `RtkWideLaneFixedArcSolveConfig::Static`; pass `%ArcConfig{}`,
+  `{:sequential, arc_config}`, or a sequential arc config map to select
+  `RtkWideLaneFixedArcSolveConfig::Sequential`. Multiple constellations use
+  their own reference satellites.
   """
-  @spec solve_wide_lane_fixed_arc([dual_frequency_baseline_epoch()], map(), map(), map()) ::
+  @spec solve_wide_lane_fixed_arc(
+          [dual_frequency_baseline_epoch()] | DualFrequencyRinexArc.t(),
+          WideLaneArcConfig.t() | map(),
+          IonosphereFreeArcConfig.t() | map(),
+          ArcConfig.t()
+          | StaticArcConfig.t()
+          | {:sequential, ArcConfig.t() | map()}
+          | {:static, StaticArcConfig.t() | map()}
+          | map()
+        ) ::
           {:ok, map()} | {:error, term()}
+  def solve_wide_lane_fixed_arc(%DualFrequencyRinexArc{} = arc, wide, ionosphere, solve_config),
+    do: solve_wide_lane_fixed_arc(DualFrequencyRinexArc.baseline_epochs(arc), wide, ionosphere, solve_config)
+
+  def solve_wide_lane_fixed_arc(epochs, wide, ionosphere, %StaticArcConfig{} = static_config)
+      when is_list(epochs) and is_map(wide) and is_map(ionosphere) do
+    solve_wide_lane_fixed_static_arc(epochs, wide, ionosphere, static_config)
+  end
+
+  def solve_wide_lane_fixed_arc(epochs, wide, ionosphere, {:static, static_config})
+      when is_list(epochs) and is_map(wide) and is_map(ionosphere) and is_map(static_config) and
+             not is_struct(static_config, ArcConfig) do
+    solve_wide_lane_fixed_static_arc(epochs, wide, ionosphere, static_config)
+  end
+
+  def solve_wide_lane_fixed_arc(epochs, wide, ionosphere, {:sequential, arc})
+      when is_list(epochs) and is_map(wide) and is_map(ionosphere) and is_map(arc) and
+             not is_struct(arc, StaticArcConfig) do
+    solve_wide_lane_fixed_sequential_arc(epochs, wide, ionosphere, arc)
+  end
+
   def solve_wide_lane_fixed_arc(epochs, wide, ionosphere, arc)
       when is_list(epochs) and is_map(wide) and is_map(ionosphere) and is_map(arc) do
+    solve_wide_lane_fixed_sequential_arc(epochs, wide, ionosphere, arc)
+  end
+
+  defp solve_wide_lane_fixed_sequential_arc(epochs, wide, ionosphere, arc) do
     with :ok <- ensure_nonempty_epochs(epochs),
          {:ok, normalized} <- normalize_dual_baseline_epochs(epochs) do
       case NIF.rtk_solve_wide_lane_fixed_arc(
@@ -1680,6 +1719,54 @@ defmodule Sidereon.GNSS.RTK do
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :rtk_solve_wide_lane_fixed_arc)
+  end
+
+  @doc """
+  Solve a caller-built dual-frequency arc through the core combined wide-lane,
+  ionosphere-free, and static RTK driver (`RtkWideLaneFixedArcSolveConfig::Static`).
+  """
+  @spec solve_wide_lane_fixed_static_arc(
+          [dual_frequency_baseline_epoch()] | DualFrequencyRinexArc.t(),
+          WideLaneArcConfig.t() | map(),
+          IonosphereFreeArcConfig.t() | map(),
+          StaticArcConfig.t() | map()
+        ) :: {:ok, map()} | {:error, term()}
+  def solve_wide_lane_fixed_static_arc(%DualFrequencyRinexArc{} = arc, wide, ionosphere, static_config),
+    do: solve_wide_lane_fixed_static_arc(DualFrequencyRinexArc.baseline_epochs(arc), wide, ionosphere, static_config)
+
+  def solve_wide_lane_fixed_static_arc(epochs, wide, ionosphere, static_config)
+      when is_list(epochs) and is_map(wide) and is_map(ionosphere) and is_map(static_config) and
+             not is_struct(static_config, ArcConfig) do
+    with :ok <- ensure_nonempty_epochs(epochs),
+         {:ok, normalized} <- normalize_dual_baseline_epochs(epochs) do
+      case NIF.rtk_solve_wide_lane_fixed_static_arc(
+             dual_frequency_arc_epoch_terms(normalized, Map.get(ionosphere, :apply_troposphere, false)),
+             wide_lane_arc_config_term(wide),
+             ionosphere_free_arc_config_term(ionosphere),
+             wide_lane_static_arc_config_term(static_config)
+           ) do
+        {:ok, {wide_result, if_result, solution, metadata}} ->
+          {if_epochs, wavelengths, offsets, references} = decode_ionosphere_free_arc_solution(if_result, normalized)
+
+          {:ok,
+           %{
+             wide_lane: decode_wide_lane_arc_solution(wide_result, normalized),
+             ionosphere_free: %IonosphereFreeArcSolution{
+               references: references,
+               epochs: if_epochs,
+               wavelengths_m: wavelengths,
+               offsets_m: offsets
+             },
+             solution: decode_static_arc_solution(solution),
+             metadata: decode_wide_lane_fixed_metadata(metadata)
+           }}
+
+        {:error, reason} ->
+          decode_wide_lane_arc_error(reason, normalized)
+      end
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :rtk_solve_wide_lane_fixed_static_arc)
   end
 
   @doc """
@@ -1945,6 +2032,30 @@ defmodule Sidereon.GNSS.RTK do
 
   def solve_wide_lane_fixed_rinex_rtk_baseline(_sp3, _base_obs, _rover_obs, _base_m, _opts),
     do: {:error, :invalid_input}
+
+  defp wide_lane_static_arc_config_term(%StaticArcConfig{} = config) do
+    arc =
+      config.arc
+      |> config_map()
+      |> Map.put_new(:wavelengths_m, %{})
+      |> Map.put_new(:offsets_m, %{})
+      |> Map.put(:float_only_systems, config.float_only_systems)
+
+    arc
+    |> Map.put(:float_opts, config.float_options)
+    |> Map.put(:fixed_opts, config.fixed_options)
+    |> Map.put(:residual_opts, config.residual_options)
+    |> static_arc_config_term()
+  end
+
+  defp wide_lane_static_arc_config_term(config) when is_map(config) do
+    config
+    |> config_map()
+    |> Map.put_new(:wavelengths_m, %{})
+    |> Map.put_new(:offsets_m, %{})
+    |> Map.put_new(:float_only_systems, [])
+    |> static_arc_config_term()
+  end
 
   defp static_arc_config_term(%StaticArcConfig{} = config) do
     arc = config.arc |> config_map() |> Map.put(:float_only_systems, config.float_only_systems)

@@ -1,0 +1,178 @@
+{
+  "source": "sidereon-core 4.6.0 Eclipse seasons and GNSS yaw-turn seasons",
+  "start_s": "0x41c7832270000000",
+  "end_s": "0x41c806f870000000",
+  "yaw_rate_beta_limit_rad": "0x3fb36b2df5076259",
+  "penumbra_season_count": 1,
+  "first_penumbra_span": {
+    "entry_s": "0x41c7a2f25f66b472",
+    "exit_s": "0x41c7c5a4aa0e9356",
+    "entry_in_window": true,
+    "exit_in_window": true,
+    "entry_beta_rad": "0x3fcf9dd4498c65c8",
+    "exit_beta_rad": "0xbfcf9ac142650638",
+    "min_abs_beta_rad": "0x3da32d2000000000",
+    "min_abs_beta_epoch_s": "0x41c7b432ee720af5"
+  },
+  "first_penumbra_pass_count": 105,
+  "first_penumbra_first_pass": {
+    "penumbra_entry_s": "0x41c7a3270ee9e500",
+    "penumbra_exit_s": "0x41c7a3280f0b57f8",
+    "umbra_entry_s": null,
+    "umbra_exit_s": null,
+    "deepest_s": "0x41c7a3278efaa152",
+    "beta_rad": "0x3fcf4202166440f0",
+    "duration_s": "0x408002172f800000",
+    "umbra_duration_s": "0x0000000000000000"
+  },
+  "first_penumbra_longest_pass": {
+    "penumbra_entry_s": "0x41c7b440a1acf922",
+    "penumbra_exit_s": "0x41c7b44740beb6c3",
+    "umbra_entry_s": "0x41c7b440c1c44814",
+    "umbra_exit_s": "0x41c7b44720a79fa8",
+    "deepest_s": "0x41c7b443f135fde8",
+    "beta_rad": "0xbf4f9087de48c000",
+    "duration_s": "0x40aa7c46f6840000",
+    "umbra_duration_s": "0x40a97b8d5e500000"
+  },
+  "umbra_spans": [
+    {
+      "entry_s": "0x41c7a3a4b4cf88f4",
+      "exit_s": "0x41c7c4f2a5ef67e2",
+      "entry_in_window": true,
+      "exit_in_window": true,
+      "entry_beta_rad": "0x3fce684adbbfe718",
+      "exit_beta_rad": "0xbfce6b633f1156b8",
+      "min_abs_beta_rad": "0x3dac83a000000000",
+      "min_abs_beta_epoch_s": "0x41c7b432ee721105"
+    }
+  ],
+  "beta_10deg_spans": [
+    {
+      "entry_s": "0x41c7a82d486f9b5c",
+      "exit_s": "0x41c7c052b60568f5",
+      "entry_in_window": true,
+      "exit_in_window": true,
+      "entry_beta_rad": "0x3fc657184add9b48",
+      "exit_beta_rad": "0xbfc657184aee9ef0",
+      "min_abs_beta_rad": "0x3dc25f8000000000",
+      "min_abs_beta_epoch_s": "0x41c7b432ee72040f"
+    }
+  ],
+  "turns_iif": {
+    "noon": [
+      {
+        "entry_s": "0x41c7af069cecd1b2",
+        "exit_s": "0x41c7b9652f296a6e",
+        "entry_in_window": true,
+        "exit_in_window": true,
+        "entry_beta_rad": "0x3fb368c52e85b0f0",
+        "exit_beta_rad": "0xbfb36957e49e5b20",
+        "min_abs_beta_rad": "0x3da0c8e000000000",
+        "min_abs_beta_epoch_s": "0x41c7b432ee720f88"
+      }
+    ],
+    "midnight": [
+      {
+        "entry_s": "0x41c7a41ab6fc5dea",
+        "exit_s": "0x41c7c477e8b3b563",
+        "entry_in_window": true,
+        "exit_in_window": true,
+        "entry_beta_rad": "0x3fcd99ccfccb9828",
+        "exit_beta_rad": "0xbfcd99ccfce9e710",
+        "min_abs_beta_rad": "0x3db4e61000000000",
+        "min_abs_beta_epoch_s": "0x41c7b432ee720816"
+      }
+    ]
+  },
+  "turns_bd2_low_beta": [
+    {
+      "entry_s": "0x41c7af50bbd5fd56",
+      "exit_s": "0x41c7b8dbc9b5d04e",
+      "entry_in_window": true,
+      "exit_in_window": true,
+      "entry_beta_rad": "0x3fb251a86642acd0",
+      "exit_beta_rad": "0xbfb16ce4de494300",
+      "min_abs_beta_rad": "0x3dc180a800000000",
+      "min_abs_beta_epoch_s": "0x41c7b432ee72164c"
+    }
+  ],
+  "constellation_batch": [
+    {
+      "eclipse_spans": [
+        {
+          "entry_s": "0x41c7a2f25f66b472",
+          "exit_s": "0x41c7c5a4aa0e9356",
+          "entry_in_window": true,
+          "exit_in_window": true,
+          "entry_beta_rad": "0x3fcf9dd4498c65c8",
+          "exit_beta_rad": "0xbfcf9ac142650638",
+          "min_abs_beta_rad": "0x3da32d2000000000",
+          "min_abs_beta_epoch_s": "0x41c7b432ee720af5"
+        }
+      ],
+      "noon_spans": [
+        {
+          "entry_s": "0x41c7af069cecd1b2",
+          "exit_s": "0x41c7b9652f296a6e",
+          "entry_in_window": true,
+          "exit_in_window": true,
+          "entry_beta_rad": "0x3fb368c52e85b0f0",
+          "exit_beta_rad": "0xbfb36957e49e5b20",
+          "min_abs_beta_rad": "0x3da0c8e000000000",
+          "min_abs_beta_epoch_s": "0x41c7b432ee720f88"
+        }
+      ],
+      "midnight_spans": [
+        {
+          "entry_s": "0x41c7a41ab6fc5dea",
+          "exit_s": "0x41c7c477e8b3b563",
+          "entry_in_window": true,
+          "exit_in_window": true,
+          "entry_beta_rad": "0x3fcd99ccfccb9828",
+          "exit_beta_rad": "0xbfcd99ccfce9e710",
+          "min_abs_beta_rad": "0x3db4e61000000000",
+          "min_abs_beta_epoch_s": "0x41c7b432ee720816"
+        }
+      ]
+    },
+    {
+      "eclipse_spans": [
+        {
+          "entry_s": "0x41c7da9e1316f177",
+          "exit_s": "0x41c7f5b9c4c8b4f3",
+          "entry_in_window": true,
+          "exit_in_window": true,
+          "entry_beta_rad": "0x3fcf9a439d439228",
+          "exit_beta_rad": "0xbfcf98be657f83d8",
+          "min_abs_beta_rad": "0x3da6e32000000000",
+          "min_abs_beta_epoch_s": "0x41c7e80f24a7571c"
+        }
+      ],
+      "noon_spans": [
+        {
+          "entry_s": "0x41c7e29182361518",
+          "exit_s": "0x41c7ed952fd4c2c2",
+          "entry_in_window": true,
+          "exit_in_window": true,
+          "entry_beta_rad": "0x3fb9ea266b4182c0",
+          "exit_beta_rad": "0xbfb9ea266b6ddea0",
+          "min_abs_beta_rad": "0x3dbc937000000000",
+          "min_abs_beta_epoch_s": "0x41c7e80f24a75fea"
+        }
+      ],
+      "midnight_spans": [
+        {
+          "entry_s": "0x41c7e29182361518",
+          "exit_s": "0x41c7ed952fd4c2c2",
+          "entry_in_window": true,
+          "exit_in_window": true,
+          "entry_beta_rad": "0x3fb9ea266b4182c0",
+          "exit_beta_rad": "0xbfb9ea266b6ddea0",
+          "min_abs_beta_rad": "0x3dbc937000000000",
+          "min_abs_beta_epoch_s": "0x41c7e80f24a75fea"
+        }
+      ]
+    }
+  ]
+}

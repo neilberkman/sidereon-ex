@@ -15,6 +15,7 @@ defmodule Sidereon.GNSS.PreciseEphemeris.Interpolant do
 
   alias Sidereon.GNSS.Broadcast
   alias Sidereon.GNSS.Core.Types
+  alias Sidereon.GNSS.EphemerisSource
   alias Sidereon.GNSS.PreciseEphemeris
   alias Sidereon.GNSS.PreciseEphemeris.InterpolantArtifact
   alias Sidereon.GNSS.PreciseEphemeris.StateBatch
@@ -621,6 +622,21 @@ defmodule Sidereon.GNSS.PreciseEphemeris.Interpolant do
 
   def velocity_selected_at_epoch_query(_source, _sat_id, _epoch_query, _selection_j2000_s),
     do: {:error, :invalid_exact_epoch_query}
+
+  @doc """
+  Evaluate ECEF position in metres and optional clock offset in seconds at
+  `t_j2000_s` using the record selected at `selection_j2000_s`.
+  """
+  @spec try_position_optional_clock_selected_at_j2000_s(source(), String.t(), number(), number()) ::
+          {:ok, EphemerisSource.optional_clock_state() | nil} | {:error, term()}
+  def try_position_optional_clock_selected_at_j2000_s(source, sat_id, t_j2000_s, selection_j2000_s) do
+    EphemerisSource.try_position_optional_clock_selected_at_j2000_s(
+      source,
+      sat_id,
+      t_j2000_s,
+      selection_j2000_s
+    )
+  end
 
   defp source_hook(source, sat_id, state_query, selection_query, hook, position) do
     with {:ok, handle} <- source_handle(source),

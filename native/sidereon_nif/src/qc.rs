@@ -703,6 +703,31 @@ fn qc_raim_fde_design<'a>(
     })
 }
 
+fn decode_solution_validation_options(term: Term<'_>) -> NifResult<SolutionValidationOptions> {
+    let mut validation = SolutionValidationOptions::default();
+    if let Ok((pdop, gdop, min_radius, max_radius, max_rms)) =
+        term.decode::<(Term, Term, Term, Term, Term)>()
+    {
+        validation.max_pdop = decode_optional_f64(pdop)?;
+        validation.max_gdop = decode_optional_f64(gdop)?;
+        if let Some(value) = decode_optional_f64(min_radius)? {
+            validation.min_plausible_radius_m = value;
+        }
+        if let Some(value) = decode_optional_f64(max_radius)? {
+            validation.max_plausible_radius_m = value;
+        }
+        if let Some(value) = decode_optional_f64(max_rms)? {
+            validation.max_converged_residual_rms_m = value;
+        }
+    } else if let Ok((pdop, gdop)) = term.decode::<(Term, Term)>() {
+        validation.max_pdop = decode_optional_f64(pdop)?;
+        validation.max_gdop = decode_optional_f64(gdop)?;
+    } else {
+        validation.max_pdop = decode_optional_f64(term)?;
+    }
+    Ok(validation)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn encode_fde_result<'a>(
     env: Env<'a>,
@@ -716,13 +741,7 @@ fn encode_fde_result<'a>(
     max_exclusion_rms_m: f64,
     max_pdop: Term<'a>,
 ) -> NifResult<Term<'a>> {
-    let mut validation = SolutionValidationOptions::default();
-    if let Ok((pdop, gdop)) = max_pdop.decode::<(Term, Term)>() {
-        validation.max_pdop = decode_optional_f64(pdop)?;
-        validation.max_gdop = decode_optional_f64(gdop)?;
-    } else {
-        validation.max_pdop = decode_optional_f64(max_pdop)?;
-    }
+    let validation = decode_solution_validation_options(max_pdop)?;
 
     let mut raim = RaimOptions::default();
     raim.p_fa = p_fa;
@@ -753,13 +772,7 @@ fn encode_robust_fde_result<'a>(
     max_exclusion_rms_m: f64,
     max_pdop: Term<'a>,
 ) -> NifResult<Term<'a>> {
-    let mut validation = SolutionValidationOptions::default();
-    if let Ok((pdop, gdop)) = max_pdop.decode::<(Term, Term)>() {
-        validation.max_pdop = decode_optional_f64(pdop)?;
-        validation.max_gdop = decode_optional_f64(gdop)?;
-    } else {
-        validation.max_pdop = decode_optional_f64(max_pdop)?;
-    }
+    let validation = decode_solution_validation_options(max_pdop)?;
 
     let mut raim = RaimOptions::default();
     raim.p_fa = p_fa;

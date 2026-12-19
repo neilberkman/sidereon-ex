@@ -16,7 +16,7 @@ use rustler::{Encoder, Env, Error, NifResult, ResourceArc, Term};
 use sidereon_core::astro::time::model::{Instant, InstantRepr, JulianDateSplit};
 use sidereon_core::ephemeris::{
     PreciseEphemerisAccuracySample, PreciseEphemerisSample, PreciseEphemerisSamples,
-    PreciseSamplesError, Sp3AccuracyValue, Sp3InterpolationOptions,
+    PreciseEphemerisStateSample, PreciseSamplesError, Sp3AccuracyValue, Sp3InterpolationOptions,
 };
 use sidereon_core::GnssSatelliteId;
 
@@ -57,6 +57,19 @@ pub(crate) struct EpochTerm {
 /// `{system_letter, prn, epoch, position_ecef_m, clock_s, clock_event}`. The
 /// clock is `nil` when the sample carries no clock estimate.
 pub(crate) type SampleTerm = (String, u8, EpochTerm, Vec3, Option<f64>, bool);
+
+/// One state sample as it crosses the boundary in both directions.
+#[derive(Debug, Clone, rustler::NifMap)]
+pub(crate) struct StateSampleTerm {
+    pub(crate) letter: String,
+    pub(crate) prn: u8,
+    pub(crate) epoch: EpochTerm,
+    pub(crate) position_ecef_m: Vec3,
+    pub(crate) velocity_ecef_m_s: Vec3,
+    pub(crate) clock_s: Option<f64>,
+    pub(crate) clock_rate_s_s: Option<f64>,
+    pub(crate) clock_event: bool,
+}
 type AccuracySampleTerm<'a> = (
     String,
     u8,
@@ -153,6 +166,23 @@ pub(crate) fn decode_sample(
         position_ecef_m: [x, y, z],
         clock_s,
         clock_event,
+    })
+}
+
+pub(crate) fn decode_state_sample(term: StateSampleTerm) -> NifResult<PreciseEphemerisStateSample> {
+    let system = system_from_letter(&term.letter)?;
+    let sat = GnssSatelliteId::new(system, term.prn).map_err(crate::errors::invalid_input)?;
+    let epoch = instant_from_fields(term.epoch)?;
+    let (x, y, z) = term.position_ecef_m;
+    let (vx, vy, vz) = term.velocity_ecef_m_s;
+    Ok(PreciseEphemerisStateSample {
+        sat,
+        epoch,
+        position_ecef_m: [x, y, z],
+        velocity_ecef_m_s: [vx, vy, vz],
+        clock_s: term.clock_s,
+        clock_rate_s_s: term.clock_rate_s_s,
+        clock_event: term.clock_event,
     })
 }
 
@@ -302,6 +332,36 @@ pub fn sp3_precise_ephemeris_samples(handle: ResourceArc<Sp3Resource>) -> Vec<Sa
         .precise_ephemeris_samples()
         .iter()
         .map(sample_to_tuple)
+        .collect()
+}
+
+/// Extract a parsed SP3 product as state samples with real velocity records.
+#[rustler::nif(schedule = "DirtyCpu")]
+pub fn sp3_precise_ephemeris_state_samples(
+    handle: ResourceArc<Sp3Resource>,
+) -> Vec<StateSampleTerm> {
+    handle
+        .sp3
+        .precise_ephemeris_state_samples()
+        .iter()
+        .map(|sample| StateSampleTerm {
+            letter: sample.sat.system.letter().to_string(),
+            prn: sample.sat.prn,
+            epoch: epoch_fields(sample.epoch),
+            position_ecef_m: (
+                sample.position_ecef_m[0],
+                sample.position_ecef_m[1],
+                sample.position_ecef_m[2],
+            ),
+            velocity_ecef_m_s: (
+                sample.velocity_ecef_m_s[0],
+                sample.velocity_ecef_m_s[1],
+                sample.velocity_ecef_m_s[2],
+            ),
+            clock_s: sample.clock_s,
+            clock_rate_s_s: sample.clock_rate_s_s,
+            clock_event: sample.clock_event,
+        })
         .collect()
 }
 

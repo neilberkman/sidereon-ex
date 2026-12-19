@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 4.5.1 closed-form zonal propagation",
+  "source": "sidereon-core 4.6.0 closed-form zonal propagation",
   "gravity": [
     "0x41185421c467381d",
     "0x40b8ea23126e978d",

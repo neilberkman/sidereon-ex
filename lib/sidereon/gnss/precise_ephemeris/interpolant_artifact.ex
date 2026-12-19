@@ -8,6 +8,7 @@ defmodule Sidereon.GNSS.PreciseEphemeris.InterpolantArtifact do
   `Sidereon.GNSS.PreciseEphemeris.Interpolant`.
   """
 
+  alias Sidereon.GNSS.EphemerisSource
   alias Sidereon.GNSS.PreciseEphemeris.Interpolant
   alias Sidereon.GNSS.PreciseEphemeris.StateBatch
   alias Sidereon.GNSS.SP3
@@ -149,6 +150,26 @@ defmodule Sidereon.GNSS.PreciseEphemeris.InterpolantArtifact do
   @spec states_at_shared_j2000_s(t(), [String.t()], number()) :: {:ok, StateBatch.t()} | {:error, term()}
   def states_at_shared_j2000_s(%__MODULE__{interpolant: interpolant}, satellites, epoch_j2000_s) do
     Interpolant.states_at_shared_j2000_s(interpolant, satellites, epoch_j2000_s)
+  end
+
+  @doc """
+  Evaluate ECEF position in metres and optional clock offset in seconds at
+  `t_j2000_s` using the record selected at `selection_j2000_s`.
+  """
+  @spec try_position_optional_clock_selected_at_j2000_s(t(), String.t(), number(), number()) ::
+          {:ok, EphemerisSource.optional_clock_state() | nil} | {:error, term()}
+  def try_position_optional_clock_selected_at_j2000_s(
+        %__MODULE__{interpolant: interpolant},
+        sat_id,
+        t_j2000_s,
+        selection_j2000_s
+      ) do
+    Interpolant.try_position_optional_clock_selected_at_j2000_s(
+      interpolant,
+      sat_id,
+      t_j2000_s,
+      selection_j2000_s
+    )
   end
 
   @doc """

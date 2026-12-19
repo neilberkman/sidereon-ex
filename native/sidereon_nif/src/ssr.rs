@@ -116,7 +116,7 @@ fn reference_point(value: &str) -> NifResult<SsrReferencePoint> {
     }
 }
 
-fn correction_size_policy(value: &str) -> NifResult<SsrCorrectionSizePolicy> {
+pub(crate) fn correction_size_policy(value: &str) -> NifResult<SsrCorrectionSizePolicy> {
     match value {
         "strict" => Ok(SsrCorrectionSizePolicy::Strict),
         "lenient" => Ok(SsrCorrectionSizePolicy::Lenient),
@@ -124,7 +124,7 @@ fn correction_size_policy(value: &str) -> NifResult<SsrCorrectionSizePolicy> {
     }
 }
 
-fn satellite_attitude(value: &str) -> NifResult<SsrSatelliteAttitude> {
+pub(crate) fn satellite_attitude(value: &str) -> NifResult<SsrSatelliteAttitude> {
     match value {
         "unavailable" => Ok(SsrSatelliteAttitude::Unavailable),
         "nominal_sun_fixed" => Ok(SsrSatelliteAttitude::NominalSunFixed),
@@ -132,7 +132,7 @@ fn satellite_attitude(value: &str) -> NifResult<SsrSatelliteAttitude> {
     }
 }
 
-fn configured_source<'a>(
+pub(crate) fn configured_source<'a>(
     broadcast: &'a BroadcastResource,
     store: &'a SsrCorrectionStore,
     fallback: SsrFallbackPolicy,
@@ -261,7 +261,10 @@ fn clock_term(clock: &SsrClockCorrection) -> SsrClockTerm {
     }
 }
 
-fn fallback_policy(fallback_to_broadcast: bool, providers: Vec<u16>) -> SsrFallbackPolicy {
+pub(crate) fn fallback_policy(
+    fallback_to_broadcast: bool,
+    providers: Vec<u16>,
+) -> SsrFallbackPolicy {
     SsrFallbackPolicy {
         on_missing_correction: if fallback_to_broadcast {
             MissingCorrectionAction::FallBackToBroadcast
@@ -445,7 +448,7 @@ fn ssr_store_from_rtcm_strict(
     }))
 }
 
-fn lock_store(
+pub(crate) fn lock_store(
     handle: &ResourceArc<SsrStoreResource>,
 ) -> NifResult<std::sync::MutexGuard<'_, SsrCorrectionStore>> {
     handle
@@ -862,4 +865,153 @@ fn ssr_sample_broadcast(
     let rows = ephemeris::sample(&source, &sats, start_j2000_s, stop_j2000_s, step_s)
         .map_err(errors::invalid_input)?;
     Ok(rows.into_iter().map(sample_row).collect())
+}
+
+#[derive(Clone, rustler::NifMap)]
+struct HasCodeBiasIngestionRecordTerm {
+    sat: String,
+    signal_id: u8,
+    key: crate::ssr_bias_exclusion::SsrSignalKeyTerm,
+    source: crate::ssr_bias_exclusion::SsrSourceTerm,
+    solution: SsrSolutionTerm,
+    ref_epoch_j2000_s: f64,
+    native_bias_m: Option<f64>,
+    reason: String,
+    resulting_status: String,
+}
+
+#[derive(Clone, rustler::NifMap)]
+struct HasPhaseBiasIngestionRecordTerm {
+    sat: String,
+    signal_id: u8,
+    key: crate::ssr_bias_exclusion::SsrSignalKeyTerm,
+    source: crate::ssr_bias_exclusion::SsrSourceTerm,
+    solution: SsrSolutionTerm,
+    ref_epoch_j2000_s: f64,
+    native_cycles: Option<f64>,
+    pdi: u8,
+    continuity_token: Option<crate::ssr_bias_exclusion::PhaseContinuityTokenTerm>,
+    reason: String,
+    resulting_status: String,
+}
+
+#[derive(Clone, rustler::NifMap)]
+struct HasIngestionReportTerm {
+    code_records: Vec<HasCodeBiasIngestionRecordTerm>,
+    phase_records: Vec<HasPhaseBiasIngestionRecordTerm>,
+    has_refusals: bool,
+}
+
+fn ingestion_reason_str(reason: sidereon_core::ssr::IngestionActionReason) -> &'static str {
+    use sidereon_core::ssr::IngestionActionReason;
+    match reason {
+        IngestionActionReason::AcceptedInitialRecord => "accepted_initial_record",
+        IngestionActionReason::AcceptedNewerRecord => "accepted_newer_record",
+        IngestionActionReason::AcceptedUsableOverUnavailable => "accepted_usable_over_unavailable",
+        IngestionActionReason::AcceptedUpdatedRecord => "accepted_updated_record",
+        IngestionActionReason::AcceptedFirstUnavailableWithMetadata => {
+            "accepted_first_unavailable_with_metadata"
+        }
+        IngestionActionReason::AcceptedUnavailableClearingOlderHas => {
+            "accepted_unavailable_clearing_older_has"
+        }
+        IngestionActionReason::RetainedActiveRtcmOnHasUnavailable => {
+            "retained_active_rtcm_on_has_unavailable"
+        }
+        IngestionActionReason::RetainedEquivalentUnavailable => "retained_equivalent_unavailable",
+        IngestionActionReason::RefusedOlderThanWatermark => "refused_older_than_watermark",
+        IngestionActionReason::RefusedEqualEpochUnavailableUnderUsable => {
+            "refused_equal_epoch_unavailable_under_usable"
+        }
+        _ => "other",
+    }
+}
+
+fn provenance_status_str(status: sidereon_core::ssr::ActiveProvenanceStatus) -> &'static str {
+    use sidereon_core::ssr::ActiveProvenanceStatus;
+    match status {
+        ActiveProvenanceStatus::ActiveHasUsable => "active_has_usable",
+        ActiveProvenanceStatus::ActiveHasUnavailable => "active_has_unavailable",
+        ActiveProvenanceStatus::ActiveRtcmUsable => "active_rtcm_usable",
+        ActiveProvenanceStatus::NoActiveEntry => "no_active_entry",
+    }
+}
+
+#[rustler::nif]
+fn ssr_store_ingest_has_mt1<'a>(
+    env: Env<'a>,
+    store: ResourceArc<SsrStoreResource>,
+    message: crate::has::HasMt1MessageTerm,
+    scale: String,
+    week: u32,
+    tow_s: f64,
+) -> NifResult<Term<'a>> {
+    let msg = crate::has::decode_has_mt1_message(message)?;
+    let reception = week_tow(scale, week, tow_s)?;
+    let mut store = lock_store(&store)?;
+    Ok(match store.ingest_has_mt1(&msg, reception) {
+        Ok(()) => atoms::ok().encode(env),
+        Err(err) => (atoms::error(), err.to_string()).encode(env),
+    })
+}
+
+#[rustler::nif]
+fn ssr_store_ingest_has_mt1_with_report<'a>(
+    env: Env<'a>,
+    store: ResourceArc<SsrStoreResource>,
+    message: crate::has::HasMt1MessageTerm,
+    scale: String,
+    week: u32,
+    tow_s: f64,
+) -> NifResult<Term<'a>> {
+    let msg = crate::has::decode_has_mt1_message(message)?;
+    let reception = week_tow(scale, week, tow_s)?;
+    let mut store = lock_store(&store)?;
+    Ok(match store.ingest_has_mt1_with_report(&msg, reception) {
+        Ok(report) => {
+            let has_refusals = report.has_refusals();
+            let code_records = report
+                .code_records
+                .into_iter()
+                .map(|r| HasCodeBiasIngestionRecordTerm {
+                    sat: r.sat.to_string(),
+                    signal_id: r.signal.index(),
+                    key: r.key.into(),
+                    source: r.source.into(),
+                    solution: solution_term(r.solution),
+                    ref_epoch_j2000_s: r.ref_epoch_j2000_s,
+                    native_bias_m: r.native_bias_m,
+                    reason: ingestion_reason_str(r.reason).to_string(),
+                    resulting_status: provenance_status_str(r.resulting_status).to_string(),
+                })
+                .collect();
+            let phase_records = report
+                .phase_records
+                .into_iter()
+                .map(|r| HasPhaseBiasIngestionRecordTerm {
+                    sat: r.sat.to_string(),
+                    signal_id: r.signal.index(),
+                    key: r.key.into(),
+                    source: r.source.into(),
+                    solution: solution_term(r.solution),
+                    ref_epoch_j2000_s: r.ref_epoch_j2000_s,
+                    native_cycles: r.native_cycles,
+                    pdi: r.pdi,
+                    continuity_token: r.continuity_token.map(Into::into),
+                    reason: ingestion_reason_str(r.reason).to_string(),
+                    resulting_status: provenance_status_str(r.resulting_status).to_string(),
+                })
+                .collect();
+            (
+                atoms::ok(),
+                HasIngestionReportTerm {
+                    code_records,
+                    phase_records,
+                    has_refusals,
+                },
+            )
+                .encode(env)
+        }
+        Err(err) => (atoms::error(), err.to_string()).encode(env),
+    })
 }

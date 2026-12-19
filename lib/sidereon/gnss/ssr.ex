@@ -9,7 +9,10 @@ defmodule Sidereon.GNSS.SSR do
 
   alias Sidereon.GNSS.Antex
   alias Sidereon.GNSS.Broadcast
+  alias Sidereon.GNSS.EphemerisSource
+  alias Sidereon.GNSS.HAS
   alias Sidereon.GNSS.RTCM
+  alias Sidereon.GNSS.SSR
   alias Sidereon.GNSS.Time
   alias Sidereon.GNSS.Time.ExactEpochQuery
   alias Sidereon.NIF
@@ -21,6 +24,68 @@ defmodule Sidereon.GNSS.SSR do
   @type t :: %__MODULE__{handle: reference()}
   @type epoch :: NaiveDateTime.t() | tuple() | number()
   @type satellite_attitude :: :unavailable | :nominal_sun_fixed
+
+  defmodule CorrectedEphemeris do
+    @moduledoc """
+    A broadcast ephemeris paired with an SSR correction store and selection
+    options, usable anywhere an ephemeris source is accepted.
+    """
+
+    @enforce_keys [:broadcast, :store]
+    defstruct [:broadcast, :store, opts: []]
+
+    @type t :: %__MODULE__{
+            broadcast: Broadcast.t(),
+            store: SSR.t(),
+            opts: keyword()
+          }
+
+    @doc "Create a configured SSR-corrected broadcast ephemeris source."
+    @spec new(Broadcast.t(), SSR.t(), keyword()) :: t()
+    def new(%Broadcast{} = broadcast, %SSR{} = store, opts \\ []) when is_list(opts) do
+      %__MODULE__{broadcast: broadcast, store: store, opts: opts}
+    end
+
+    @doc """
+    Evaluate SSR-corrected ECEF position in metres and optional clock offset in
+    seconds at `t_j2000_s` for the record selected at `selection_j2000_s`.
+    """
+    @spec try_position_optional_clock_selected_at_j2000_s(t(), String.t(), number(), number()) ::
+            {:ok, EphemerisSource.optional_clock_state() | nil} | {:error, term()}
+    def try_position_optional_clock_selected_at_j2000_s(%__MODULE__{} = source, sat_id, t_j2000_s, selection_j2000_s) do
+      EphemerisSource.try_position_optional_clock_selected_at_j2000_s(
+        source,
+        sat_id,
+        t_j2000_s,
+        selection_j2000_s
+      )
+    end
+  end
+
+  @doc false
+  @spec corrected_ephemeris_nif_term(CorrectedEphemeris.t()) :: {:ok, tuple()} | {:error, term()}
+  def corrected_ephemeris_nif_term(%CorrectedEphemeris{
+        broadcast: %Broadcast{handle: broadcast},
+        store: %__MODULE__{handle: store},
+        opts: opts
+      })
+      when is_reference(broadcast) and is_reference(store) and is_list(opts) do
+    with {:ok, {antex_handle, attitude}} <- source_options(opts) do
+      {:ok,
+       {
+         :ssr,
+         broadcast,
+         store,
+         Keyword.get(opts, :fallback_to_broadcast, false),
+         Keyword.get(opts, :regional_providers, []),
+         correction_size_policy(Keyword.get(opts, :correction_size_policy, :strict)),
+         antex_handle,
+         attitude
+       }}
+    end
+  end
+
+  def corrected_ephemeris_nif_term(%CorrectedEphemeris{}), do: {:error, :invalid_source}
 
   defmodule Solution do
     @moduledoc "SSR solution identity."
@@ -290,6 +355,77 @@ defmodule Sidereon.GNSS.SSR do
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :ssr_store_ingest)
   end
 
+  @doc """
+  Ingest one decoded Galileo HAS MT1 correction message into an existing
+  correction store.
+
+  `week` and `tow_s` give the GST reception time (`:scale` defaults to `:gst`).
+  """
+  @spec ingest_has_mt1(t(), HAS.Message.t(), non_neg_integer(), number(), keyword()) :: :ok | {:error, term()}
+  def ingest_has_mt1(%__MODULE__{handle: handle}, %HAS.Message{} = message, week, tow_s, opts \\ [])
+      when is_integer(week) and is_number(tow_s) and is_list(opts) do
+    scale = time_scale(Keyword.get(opts, :scale, :gst))
+    NIF.ssr_store_ingest_has_mt1(handle, HAS.encode_message(message), scale, week, tow_s / 1.0)
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :ssr_store_ingest_has_mt1)
+  end
+
+  @doc """
+  Ingest one decoded Galileo HAS MT1 correction message and return a detailed
+  code/phase ingestion report.
+
+  Each record in `:code_records` carries `:sat`, `:signal_id`, `:key` (the
+  resolved `SsrSignalKey` tuple `{:physical, %{system, code}}` or
+  `{:unknown, %{source, system, index}}`), `:source`, `:solution`,
+  `:ref_epoch_j2000_s`, `:native_bias_m`, `:reason`, and `:resulting_status`.
+  Each record in `:phase_records` carries `:sat`, `:signal_id`, `:key`,
+  `:source`, `:solution`, `:ref_epoch_j2000_s`, `:native_cycles`, `:pdi`,
+  `:continuity_token` (or `nil`), `:reason`, and `:resulting_status`.
+  """
+  @spec ingest_has_mt1_with_report(t(), HAS.Message.t(), non_neg_integer(), number(), keyword()) ::
+          {:ok,
+           %{
+             code_records: [map()],
+             phase_records: [map()],
+             has_refusals: boolean()
+           }}
+          | {:error, term()}
+  def ingest_has_mt1_with_report(%__MODULE__{handle: handle}, %HAS.Message{} = message, week, tow_s, opts \\ [])
+      when is_integer(week) and is_number(tow_s) and is_list(opts) do
+    scale = time_scale(Keyword.get(opts, :scale, :gst))
+
+    case NIF.ssr_store_ingest_has_mt1_with_report(handle, HAS.encode_message(message), scale, week, tow_s / 1.0) do
+      {:ok, report} ->
+        {:ok,
+         %{
+           code_records:
+             Enum.map(report.code_records, fn r ->
+               %{
+                 r
+                 | solution: struct!(Solution, %{r.solution | source: string_atom(r.solution.source)}),
+                   reason: String.to_atom(r.reason),
+                   resulting_status: String.to_atom(r.resulting_status)
+               }
+             end),
+           phase_records:
+             Enum.map(report.phase_records, fn r ->
+               %{
+                 r
+                 | solution: struct!(Solution, %{r.solution | source: string_atom(r.solution.source)}),
+                   reason: String.to_atom(r.reason),
+                   resulting_status: String.to_atom(r.resulting_status)
+               }
+             end),
+           has_refusals: report.has_refusals
+         }}
+
+      {:error, _} = err ->
+        err
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :ssr_store_ingest_has_mt1_with_report)
+  end
+
   @doc "Return the latest orbit correction for a satellite."
   @spec orbit(t(), String.t()) :: {:ok, OrbitCorrection.t()} | {:error, term()}
   def orbit(%__MODULE__{handle: handle}, satellite_id) do
@@ -553,6 +689,36 @@ defmodule Sidereon.GNSS.SSR do
     end
   rescue
     error in ErlangError -> NifCall.error(error, __STACKTRACE__, :ssr_query_time_scale)
+  end
+
+  @doc """
+  Evaluate SSR-corrected ECEF position in metres and optional clock offset in
+  seconds at `t_j2000_s` for the record selected at `selection_j2000_s`.
+  """
+  @spec try_position_optional_clock_selected_at_j2000_s(
+          Broadcast.t(),
+          t(),
+          String.t(),
+          number(),
+          number(),
+          keyword()
+        ) :: {:ok, EphemerisSource.optional_clock_state() | nil} | {:error, term()}
+  def try_position_optional_clock_selected_at_j2000_s(
+        %Broadcast{} = broadcast,
+        %__MODULE__{} = store,
+        satellite_id,
+        t_j2000_s,
+        selection_j2000_s,
+        opts \\ []
+      )
+      when is_binary(satellite_id) and is_number(t_j2000_s) and is_number(selection_j2000_s) and is_list(opts) do
+    broadcast
+    |> CorrectedEphemeris.new(store, opts)
+    |> CorrectedEphemeris.try_position_optional_clock_selected_at_j2000_s(
+      satellite_id,
+      t_j2000_s,
+      selection_j2000_s
+    )
   end
 
   @doc """

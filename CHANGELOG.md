@@ -6,6 +6,113 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- IGS satellite metadata SINEX support in `Sidereon.GNSS.SatMetadata`
+  (`Svn`, `MetadataEpoch`, `Validity`, `SinexHeader`, `SatelliteIdentifier`,
+  `PrnAssignment`, `OrbitalSlot`, `FrequencyChannel`, `SatelliteMass`,
+  `CenterOfMass`, `Eccentricity`, `TransmitPower`, `RawBlock`,
+  `PrnReassignment`, `SatelliteIdentity`, `SatMetadataError`, and dated
+  lookup functions), plus dated constellation catalogs in
+  `Sidereon.GNSS.Constellation` (`from_sat_metadata_at/3`,
+  `merge_sat_metadata_at/3`, `dated_records/1`, `SatMetadataSource`,
+  `DatedRecord`, and `DatedCatalog`).
+- GPS LNAV and CNAV broadcast ephemeris fitting in
+  `Sidereon.GNSS.BroadcastFit` (`fit_broadcast_ephemeris/4`,
+  `broadcast_record_fit_accuracy/3`, `quantize_broadcast_record/1`,
+  `gps_cnav_a_ref_m/0`, `gps_cnav_omega_dot_ref_semicircles_s/0`,
+  `BroadcastFitMessage`, `BroadcastFitOptions`, `BroadcastFitAccuracy`,
+  `BroadcastFitSolution`, `BroadcastFit`, `BroadcastQuantizeError`, and
+  `BroadcastFitError`).
+- Eclipse seasons and GNSS yaw-turn seasons in `Sidereon.EclipseSeason`
+  (`eclipse_seasons/4`, `gnss_turn_seasons/5`,
+  `constellation_seasons_serial/4`, `constellation_seasons_parallel/4`,
+  `season_geometry/2`, `yaw_rate_beta_limit_rad/2`, `gnss_turn_limits/1`,
+  `SeasonOptions`, `SeasonSpan`, `ShadowPass`, `EclipseSeason`,
+  `SeasonGeometry`, `TurnLimit`, `GnssTurnLimits`, `YawTurnSeason`,
+  `GnssTurnSeasons`, `SatelliteSeasons`, and `SeasonError`).
+- Prediction quality and continuity scoring in
+  `Sidereon.GNSS.PredictionQuality` (`assess_prediction/5`,
+  `prediction_continuity/5`, `PredictionSpan`, `ReceiverGrid`,
+  `PredictionQualityOptions`, `LineOfSightErrorStats`,
+  `PredictionEpochQuality`, `PredictionCoverage`,
+  `SatellitePredictionQuality`, `PredictionQualityReport`,
+  `PredictionContinuity`, `PredictionContinuityReport`, and
+  `PredictionQualityError`).
+- Satellite maneuver, clock-jump, and outage detection, event-free fit arcs,
+  and post-event broadcast seeding in `Sidereon.GNSS.SatelliteEvents`
+  (`sp3_orbit_events/2`, `sp3_clock_events/2`, `clock_series_jumps/3`,
+  `broadcast_events/2`, `post_event_broadcast_seed/4`, `combine/2`,
+  `event_free_arcs/2`, `clean_history_after_s/2`, `timeline/2`, `events/1`,
+  `events_of/2`, `event_size/1`, `ClockSample`, `GapFitOptions`,
+  `Sp3OrbitEventOptions`, `ClockJumpOptions`, `BroadcastEventOptions`,
+  `SatelliteEvent`, `UntestedInterval`, `EventFreeArc`, `SatelliteTimeline`,
+  `SatelliteEventReport`, `PostEventSeed`, and `SatelliteEventError`).
+- Optional-clock ephemeris reads
+  (`try_position_optional_clock_selected_at_j2000_s/4`) across every exposed
+  ephemeris source (`Sidereon.GNSS.EphemerisSource`, `SP3`, `Broadcast`,
+  `PreciseEphemeris`, `Interpolant`, `InterpolantArtifact`,
+  `PreciseInterpolantArtifact`, `SSR`, `SSR.CorrectedEphemeris`, `SBAS`,
+  `SBAS.CorrectedEphemeris`, `Staleness.Sp3Selection`, and
+  `SPP.RinexSppSource`).
+- Galileo HAS MT1 codec in `Sidereon.GNSS.HAS` (`decode/1`,
+  `decode_with_context/2`, `encode/1`, `encode_with_context/2`, `Context`,
+  `Message`, `Header`, `MaskBlock`, `GnssMask`, `OrbitBlock`,
+  `OrbitCorrection`, `ClockSystem`, `ClockBlock`, `ClockCorrection`,
+  `CodeBiasBlock`, `CodeBias`, `PhaseBiasBlock`, `PhaseBias`,
+  `PhaseBias.conversion/1`, `PhaseBias.bias_m/1`,
+  `has_mt1_reference_j2000_s/2`, `has_validity_interval_s/1`,
+  `dcm_multiplier/1`, and all six sentinel constants), plus
+  `Sidereon.GNSS.SSR.ingest_has_mt1/5` and `ingest_has_mt1_with_report/5`.
+- Frame-tagged ITRF/WGS84 value types and geocentric local basis in
+  `Sidereon.Frame` (`ItrfPositionM`, `ItrfVelocityMS`, `Wgs84Geodetic`,
+  `FrameValueError`, `geodetic_to_itrf/1`, `itrf_to_geodetic/1`,
+  `geocentric_up/1`, `geocentric_east/1`, `geocentric_neu_basis/1`).
+- Shared integrity primitives in `Sidereon.Integrity` (`ErrorEllipse2`,
+  `IntegrityError`, `error_ellipse_2x2/2`, `error_ellipse_2x2_unit/1`,
+  `metric_sigma/2`, `metric_cross/3`, `erfc_inv/1`, `normal_q/1`,
+  `normal_q_inv/1`).
+- Named numerical kernel tolerances in `Sidereon.Tolerances`.
+- Additional state-only orbit determination entry points in
+  `Sidereon.OrbitDetermination` (`OrbitArcSpan`,
+  `OrientedPreciseEphemerisStateSample`, `tdb_orientation_handle/2`,
+  `fit_sp3_precise_orbit_with_initial_state/4`,
+  `fit_sp3_precise_orbits/3`, `fit_all_sp3_precise_orbits/2`,
+  `fit_precise_ephemeris_sample_orbit_with_initial_state/4`,
+  `fit_precise_ephemeris_sample_orbits/3`,
+  `fit_precise_ephemeris_state_sample_orbit/3`,
+  `fit_precise_ephemeris_state_sample_orbits/3`, and `_with_validity` variants
+  for every fit entry point), plus `Sidereon.GNSS.PreciseEphemerisStateSample`
+  and `Sidereon.GNSS.SP3.precise_ephemeris_state_samples/1`.
+- Standalone geometry observability classifier
+  `Sidereon.GeometryQuality.classify/7` and `Sidereon.GeometryQuality.Thresholds`.
+- `Sidereon.GNSS.SPP.RinexSppSource` for pairing precise ephemerides with
+  broadcast ionosphere/group-delay corrections during RINEX SPP assembly and
+  solving.
+
+### Changed
+
+- `Sidereon.GNSS.SPP.spp_inputs_from_rinex_obs/3` and
+  `solve_spp_from_rinex_obs/3` now accept `SP3` and `RinexSppSource` in
+  addition to `Broadcast`.
+- `Sidereon.GNSS.PrecisePositioning.solve_ppp_auto_init_float/3`,
+  `solve_ppp_auto_init_float_with_strategy/4`,
+  `solve_ppp_auto_init_fixed/3`, and
+  `solve_ppp_auto_init_fixed_with_strategy/4` now accept every exposed
+  observable ephemeris source (`SP3`, `Broadcast`, `PreciseEphemeris`,
+  `Interpolant`, `InterpolantArtifact`, `PreciseInterpolantArtifact`,
+  `SSR.CorrectedEphemeris`, `SBAS.CorrectedEphemeris`, and
+  `Staleness.Sp3Selection`).
+- `Sidereon.GNSS.RTK.solve_wide_lane_fixed_arc/4` now supports both sequential
+  and static wide-lane fixed arc solve modes, alongside
+  `solve_wide_lane_fixed_static_arc/4`.
+- `Sidereon.GNSS.QC.fde/4` and `robust_fde/4` now expose
+  `:min_plausible_radius_m`, `:max_plausible_radius_m`, and
+  `:max_converged_residual_rms_m` on `SolutionValidationOptions`.
+- Pinned the Rust engine crates (`sidereon`, `sidereon-core`,
+  `trust-region-least-squares`) to core revision
+  `96d5c34beb8461e28cccf9d02dec0541f78f8030`.
+
 ## [4.5.1] - 2026-12-18
 
 ### Fixed
