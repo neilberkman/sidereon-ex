@@ -80,7 +80,7 @@ defmodule Sidereon.MixProject do
   alias Sidereon.SourceLocalization.Solution
   alias Sidereon.Terrain.MmapTerrain
 
-  @version "4.5.1"
+  @version "4.6.0"
   @source_url "https://github.com/neilberkman/sidereon-ex"
   @website_url "https://sidereon.dev"
 

@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.6.0] - 2026-12-19
+
 ### Added
 
 - IGS satellite metadata SINEX support in `Sidereon.GNSS.SatMetadata`
@@ -52,9 +54,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (`try_position_optional_clock_selected_at_j2000_s/4`) across every exposed
   ephemeris source (`Sidereon.GNSS.EphemerisSource`, `SP3`, `Broadcast`,
   `PreciseEphemeris`, `Interpolant`, `InterpolantArtifact`,
-  `PreciseInterpolantArtifact`, `SSR`, `SSR.CorrectedEphemeris`, `SBAS`,
+  `PreciseInterpolantArtifact`, `SSR.CorrectedEphemeris`,
   `SBAS.CorrectedEphemeris`, `Staleness.Sp3Selection`, and
-  `SPP.RinexSppSource`).
+  `SPP.RinexSppSource`), plus
+  `Sidereon.GNSS.SSR.try_position_optional_clock_selected_at_j2000_s/6` and
+  `Sidereon.GNSS.SBAS.try_position_optional_clock_selected_at_j2000_s/7`.
 - Galileo HAS MT1 codec in `Sidereon.GNSS.HAS` (`decode/1`,
   `decode_with_context/2`, `encode/1`, `encode_with_context/2`, `Context`,
   `Message`, `Header`, `MaskBlock`, `GnssMask`, `OrbitBlock`,
@@ -92,9 +96,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Two outputs contain the engine version and change with 4.6.0 for identical
+  inputs: the scenario results (`engine_version` and, through it,
+  `determinism_fingerprint`), and the default NTRIP `User-Agent`, now
+  `sidereon/4.6.0`.
 - `Sidereon.GNSS.SPP.spp_inputs_from_rinex_obs/3` and
   `solve_spp_from_rinex_obs/3` now accept `SP3` and `RinexSppSource` in
-  addition to `Broadcast`.
+  addition to `Broadcast`, and `rinex_spp_receive_time_scale/1` now accepts
+  `RinexSppSource`.
 - `Sidereon.GNSS.PrecisePositioning.solve_ppp_auto_init_float/3`,
   `solve_ppp_auto_init_float_with_strategy/4`,
   `solve_ppp_auto_init_fixed/3`, and
@@ -109,9 +118,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `Sidereon.GNSS.QC.fde/4` and `robust_fde/4` now expose
   `:min_plausible_radius_m`, `:max_plausible_radius_m`, and
   `:max_converged_residual_rms_m` on `SolutionValidationOptions`.
-- Pinned the Rust engine crates (`sidereon`, `sidereon-core`,
-  `trust-region-least-squares`) to core revision
-  `96d5c34beb8461e28cccf9d02dec0541f78f8030`.
+- The engine dependencies are `sidereon` 4.6.0, `sidereon-core` 4.6.0 and
+  `trust-region-least-squares` 0.13.1.
 
 ## [4.5.1] - 2026-12-18
 
