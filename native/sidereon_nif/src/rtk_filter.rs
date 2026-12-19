@@ -1624,6 +1624,57 @@ pub fn rtk_solve_wide_lane_fixed_arc<'a>(
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]
+pub fn rtk_solve_wide_lane_fixed_static_arc<'a>(
+    env: Env<'a>,
+    epochs: Vec<RtkDualFrequencyArcEpochTerm>,
+    wide: RtkWideLaneArcConfigTerm,
+    ionosphere: RtkIonosphereFreeArcConfigTerm,
+    static_term: RtkStaticArcConfigTerm,
+) -> NifResult<Term<'a>> {
+    let epochs: Vec<RtkDualFrequencyArcEpoch> = epochs
+        .into_iter()
+        .map(decode_dual_frequency_arc_epoch)
+        .collect();
+    let Some(wide) = decode_wide_lane_arc_config(wide) else {
+        return Ok((atoms::error(), atoms::invalid_option()).encode(env));
+    };
+    let Some(ionosphere) = decode_ionosphere_free_arc_config(ionosphere) else {
+        return Ok((atoms::error(), atoms::invalid_option()).encode(env));
+    };
+    let static_config = match decode_wide_lane_static_arc_config(static_term) {
+        Ok(config) => config,
+        Err(error) => {
+            return Ok((atoms::error(), encode_static_config_error(env, error)).encode(env));
+        }
+    };
+    let config = RtkWideLaneFixedArcConfig::new(
+        wide,
+        ionosphere,
+        RtkWideLaneFixedArcSolveConfig::Static(static_config),
+    );
+    Ok(match solve_wide_lane_fixed_rtk_arc(&epochs, &config) {
+        Ok(RtkWideLaneFixedArcSolution::Static(value)) => (
+            atoms::ok(),
+            (
+                encode_wide_lane_arc_solution(env, value.wide_lane),
+                encode_ionosphere_free_arc_solution(env, value.ionosphere_free),
+                encode_static_arc_solution(env, value.solution),
+                encode_wide_lane_fixed_metadata(env, value.metadata),
+            ),
+        )
+            .encode(env),
+        Ok(RtkWideLaneFixedArcSolution::Sequential(_)) => {
+            (atoms::error(), atoms::invalid_option()).encode(env)
+        }
+        Err(error) => (
+            atoms::error(),
+            encode_wide_lane_fixed_arc_error(env, error, &epochs),
+        )
+            .encode(env),
+    })
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
 pub fn rtk_prepare_ionosphere_free_arc<'a>(
     env: Env<'a>,
     epochs: Vec<RtkDualFrequencyArcEpochTerm>,
@@ -1865,6 +1916,56 @@ struct StaticNormalizedEpoch<'a> {
     paired: BTreeMap<&'a str, (&'a RtkArcObservation, &'a RtkArcObservation)>,
     shared_positions: &'a BTreeMap<String, [f64; 3]>,
     available: Vec<String>,
+}
+
+fn decode_wide_lane_static_arc_config(
+    term: RtkStaticArcConfigTerm,
+) -> Result<RtkStaticArcConfig, StaticConfigError> {
+    let model = decode_model(term.model).ok_or(StaticConfigError::InvalidStochasticModel)?;
+    let reference =
+        decode_arc_reference(term.reference).ok_or(StaticConfigError::InvalidReference)?;
+    let preprocessing = decode_arc_preprocessing(term.preprocessing)
+        .ok_or(StaticConfigError::InvalidPreprocessing)?;
+    let float = decode_float_solve_opts(term.float_opts);
+    let (fixed, float_only_systems) = decode_static_fixed_solve_opts(term.fixed_opts);
+    let residual = decode_residual_validation_opts(term.residual_opts);
+    let receiver_antenna_corrections = term
+        .receiver_antenna_corrections
+        .map(decode_receiver_antenna_corrections);
+    let arc = RtkArcConfig::new(
+        vec3(term.base_m),
+        reference,
+        model,
+        1.0,
+        1.0,
+        vec3(term.initial_baseline_m),
+        BTreeMap::new(),
+        BTreeMap::new(),
+        UpdateOpts {
+            hold_sigma_m: 1.0e-4,
+            position_tol_m: float.position_tol_m,
+            ambiguity_tol_m: float.ambiguity_tol_m,
+            max_iterations: float.max_iterations,
+            process_noise_baseline_sigma_m: 0.0,
+            dynamics_model: DynamicsModel::ConstantPosition,
+            float_only_systems,
+            report_residuals: false,
+            receiver_antenna_corrections,
+            ar_arming_sigma_m: None,
+            search: SearchOpts {
+                ratio_threshold: fixed.ratio_threshold,
+            },
+        },
+        preprocessing,
+    );
+    Ok(RtkStaticArcConfig::new(
+        arc,
+        ValidatedFixedSolveOpts {
+            float,
+            fixed,
+            residual,
+        },
+    ))
 }
 
 fn decode_static_arc_config(

@@ -552,15 +552,59 @@ defmodule Sidereon.NIF do
   def position_error_metrics_from_kinematic_solution(_position_m, _position_covariance_m2),
     do: :erlang.nif_error(:nif_not_loaded)
 
-  def orbit_fit_sp3_precise_orbit(_handle, _system_letter, _prn, _options), do: :erlang.nif_error(:nif_not_loaded)
+  def orbit_fit_tdb_orientation_handle(_tdb_seconds, _mode), do: :erlang.nif_error(:nif_not_loaded)
 
-  def orbit_fit_sp3_ecef_precise_orbit(_handle, _system_letter, _prn, _options), do: :erlang.nif_error(:nif_not_loaded)
+  def orbit_fit_sp3_precise_orbit_with_validity(_handle, _system_letter, _prn, _options, _mode),
+    do: :erlang.nif_error(:nif_not_loaded)
 
-  def orbit_fit_sp3_ecef_precise_orbits(_handle, _satellites, _options), do: :erlang.nif_error(:nif_not_loaded)
+  def orbit_fit_sp3_precise_orbit_with_initial_state_with_validity(
+        _handle,
+        _system_letter,
+        _prn,
+        _initial_state,
+        _options,
+        _mode
+      ), do: :erlang.nif_error(:nif_not_loaded)
 
-  def orbit_fit_all_sp3_ecef_precise_orbits(_handle, _options), do: :erlang.nif_error(:nif_not_loaded)
+  def orbit_fit_sp3_precise_orbits_with_validity(_handle, _satellites, _options, _mode),
+    do: :erlang.nif_error(:nif_not_loaded)
 
-  def orbit_fit_precise_ephemeris_sample_orbit(_samples, _system_letter, _prn, _options),
+  def orbit_fit_all_sp3_precise_orbits_with_validity(_handle, _options, _mode), do: :erlang.nif_error(:nif_not_loaded)
+
+  def orbit_fit_sp3_ecef_precise_orbit_with_validity(
+        _handle,
+        _system_letter,
+        _prn,
+        _options,
+        _mode,
+        _orientation_provider
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def orbit_fit_sp3_ecef_precise_orbits_with_validity(_handle, _satellites, _options, _mode, _orientation_provider),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def orbit_fit_all_sp3_ecef_precise_orbits_with_validity(_handle, _options, _mode, _orientation_provider),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def orbit_fit_precise_ephemeris_sample_orbit_with_validity(_samples, _system_letter, _prn, _options, _mode),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def orbit_fit_precise_ephemeris_sample_orbit_with_initial_state_with_validity(
+        _samples,
+        _system_letter,
+        _prn,
+        _initial_state,
+        _options,
+        _mode
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def orbit_fit_precise_ephemeris_sample_orbits_with_validity(_samples, _satellites, _options, _mode),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def orbit_fit_precise_ephemeris_state_sample_orbit_with_validity(_samples, _system_letter, _prn, _options, _mode),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def orbit_fit_precise_ephemeris_state_sample_orbits_with_validity(_samples, _satellites, _options, _mode),
     do: :erlang.nif_error(:nif_not_loaded)
 
   def araim_add_v3_0(_system, _elevation, _ura, _ure, _bias, _p_sat), do: :erlang.nif_error(:nif_not_loaded)
@@ -4042,4 +4086,207 @@ defmodule Sidereon.NIF do
   def gnss_attitude_provider_evaluation_batch(_provider, _trajectory, _epochs), do: :erlang.nif_error(:nif_not_loaded)
 
   def orbit_fit_state_estimator_default, do: :erlang.nif_error(:nif_not_loaded)
+
+  def geometry_quality_default_thresholds, do: :erlang.nif_error(:nif_not_loaded)
+
+  def geometry_quality_classify(
+        _rank,
+        _n_params,
+        _redundancy,
+        _condition_number,
+        _gdop,
+        _has_valid_prior,
+        _cond_cutoff,
+        _gdop_cutoff
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def rtk_solve_wide_lane_fixed_static_arc(_epochs, _wide, _ionosphere, _static_config),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def sat_metadata_svn_new(_system_letter, _number), do: :erlang.nif_error(:nif_not_loaded)
+  def sat_metadata_svn_parse(_text), do: :erlang.nif_error(:nif_not_loaded)
+  def sat_metadata_svn_to_string(_system_letter, _number), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sat_metadata_epoch_new(_year, _day_of_year, _second_of_day), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sat_metadata_epoch_from_calendar(_year, _month, _day, _second_of_day), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sat_metadata_epoch_from_unix_us(_unix_us), do: :erlang.nif_error(:nif_not_loaded)
+  def sat_metadata_epoch_parse(_text), do: :erlang.nif_error(:nif_not_loaded)
+  def sat_metadata_epoch_to_unix_us(_epoch), do: :erlang.nif_error(:nif_not_loaded)
+  def sat_metadata_epoch_calendar_date(_epoch), do: :erlang.nif_error(:nif_not_loaded)
+  def sat_metadata_epoch_to_string(_epoch), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sat_metadata_validity_contains(_start, _end, _epoch), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sat_metadata_parse(_text), do: :erlang.nif_error(:nif_not_loaded)
+  def sat_metadata_header(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def sat_metadata_identifiers(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def sat_metadata_orbital_slots(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def sat_metadata_prn_assignments(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def sat_metadata_frequency_channels(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def sat_metadata_masses(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def sat_metadata_centers_of_mass(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def sat_metadata_eccentricities(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def sat_metadata_transmit_powers(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def sat_metadata_other_blocks(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def sat_metadata_identifier(_handle, _system_letter, _number), do: :erlang.nif_error(:nif_not_loaded)
+  def sat_metadata_cospar_id(_handle, _system_letter, _number), do: :erlang.nif_error(:nif_not_loaded)
+  def sat_metadata_norad_id(_handle, _system_letter, _number), do: :erlang.nif_error(:nif_not_loaded)
+  def sat_metadata_block(_handle, _system_letter, _number), do: :erlang.nif_error(:nif_not_loaded)
+  def sat_metadata_svn_for_norad_id(_handle, _norad_id), do: :erlang.nif_error(:nif_not_loaded)
+  def sat_metadata_svn_for_cospar_id(_handle, _cospar_id), do: :erlang.nif_error(:nif_not_loaded)
+  def sat_metadata_launch_date(_handle, _system_letter, _number), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sat_metadata_decommission_epoch(_handle, _system_letter, _number), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sat_metadata_prn_at(_handle, _system_letter, _number, _epoch), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sat_metadata_svn_at(_handle, _prn, _epoch), do: :erlang.nif_error(:nif_not_loaded)
+  def sat_metadata_prn_history(_handle, _prn), do: :erlang.nif_error(:nif_not_loaded)
+  def sat_metadata_prn_reassignments(_handle, _start, _end), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sat_metadata_orbital_slot_at(_handle, _system_letter, _number, _epoch), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sat_metadata_frequency_channel_at(_handle, _system_letter, _number, _epoch),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def sat_metadata_mass_kg_at(_handle, _system_letter, _number, _epoch), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sat_metadata_center_of_mass_at(_handle, _system_letter, _number, _epoch), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sat_metadata_tx_power_w_at(_handle, _system_letter, _number, _epoch), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sat_metadata_eccentricities_of(_handle, _system_letter, _number), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sat_metadata_identity_at(_handle, _system_letter, _number, _epoch), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sat_metadata_identity_for_prn_at(_handle, _prn, _epoch), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sat_metadata_satellites_at(_handle, _epoch), do: :erlang.nif_error(:nif_not_loaded)
+
+  def constellation_from_sat_metadata_at(_system_letter, _metadata, _epoch), do: :erlang.nif_error(:nif_not_loaded)
+
+  def constellation_merge_sat_metadata_at(_records, _metadata, _epoch), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_fit_gps_cnav_a_ref_m, do: :erlang.nif_error(:nif_not_loaded)
+  def broadcast_fit_gps_cnav_omega_dot_ref_semicircles_s, do: :erlang.nif_error(:nif_not_loaded)
+  def broadcast_fit_message_nominal_fit_interval_s(_message), do: :erlang.nif_error(:nif_not_loaded)
+  def broadcast_fit_message_reference_time_step_s(_message), do: :erlang.nif_error(:nif_not_loaded)
+  def broadcast_fit_options_for_message(_message), do: :erlang.nif_error(:nif_not_loaded)
+  def broadcast_fit_quantize_record(_record), do: :erlang.nif_error(:nif_not_loaded)
+  def broadcast_fit_ephemeris(_source, _satellite_id, _toe, _options), do: :erlang.nif_error(:nif_not_loaded)
+  def broadcast_fit_record_accuracy(_source, _record, _options), do: :erlang.nif_error(:nif_not_loaded)
+
+  def eclipse_season_options_default, do: :erlang.nif_error(:nif_not_loaded)
+
+  def eclipse_season_yaw_rate_beta_limit_rad(_orbital_rate_rad_s, _yaw_rate_rad_s),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def eclipse_season_gnss_turn_limits(_law), do: :erlang.nif_error(:nif_not_loaded)
+
+  def eclipse_season_geometry(_position_m, _velocity_m_s, _sun_position_m, _options),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def eclipse_season_eclipse_seasons(_trajectory, _start_s, _end_s, _options), do: :erlang.nif_error(:nif_not_loaded)
+
+  def eclipse_season_gnss_turn_seasons(_law, _trajectory, _start_s, _end_s, _options),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def eclipse_season_constellation_serial(_entries, _start_s, _end_s, _options), do: :erlang.nif_error(:nif_not_loaded)
+
+  def eclipse_season_constellation_parallel(_entries, _start_s, _end_s, _options),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def ephemeris_source_try_position_optional_clock_selected_at_j2000_s(
+        _source,
+        _satellite_id,
+        _t_j2000_s,
+        _selection_j2000_s
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def prediction_quality_max_span_epochs, do: :erlang.nif_error(:nif_not_loaded)
+  def prediction_quality_default_grid_latitude_bands, do: :erlang.nif_error(:nif_not_loaded)
+  def prediction_quality_default_grid_longitudes, do: :erlang.nif_error(:nif_not_loaded)
+  def prediction_quality_max_grid_receivers, do: :erlang.nif_error(:nif_not_loaded)
+  def prediction_quality_options_default, do: :erlang.nif_error(:nif_not_loaded)
+  def prediction_span_new(_start_j2000_s, _end_j2000_s, _step_s), do: :erlang.nif_error(:nif_not_loaded)
+  def prediction_span_instant(_t_j2000_s), do: :erlang.nif_error(:nif_not_loaded)
+  def prediction_span_epochs(_span), do: :erlang.nif_error(:nif_not_loaded)
+  def prediction_receiver_grid_default, do: :erlang.nif_error(:nif_not_loaded)
+  def prediction_receiver_grid_equal_area(_latitude_bands, _longitudes), do: :erlang.nif_error(:nif_not_loaded)
+  def prediction_receiver_grid_from_ecef_m(_positions), do: :erlang.nif_error(:nif_not_loaded)
+  def prediction_receiver_grid_count(_grid), do: :erlang.nif_error(:nif_not_loaded)
+  def prediction_receiver_grid_positions_ecef_m(_grid), do: :erlang.nif_error(:nif_not_loaded)
+
+  def prediction_quality_assess(_predicted, _truth, _satellites, _span, _options),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def prediction_quality_continuity(_earlier, _later, _satellites, _span, _options),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def sp3_precise_ephemeris_state_samples(_handle), do: :erlang.nif_error(:nif_not_loaded)
+
+  def tolerances_all, do: :erlang.nif_error(:nif_not_loaded)
+
+  def frame_itrf_position_new(_x_m, _y_m, _z_m), do: :erlang.nif_error(:nif_not_loaded)
+  def frame_itrf_position_to_string(_x_m, _y_m, _z_m), do: :erlang.nif_error(:nif_not_loaded)
+  def frame_itrf_velocity_new(_vx_m_s, _vy_m_s, _vz_m_s), do: :erlang.nif_error(:nif_not_loaded)
+  def frame_wgs84_geodetic_new(_lat_rad, _lon_rad, _height_m), do: :erlang.nif_error(:nif_not_loaded)
+  def frame_wgs84_geodetic_to_string(_lat_rad, _lon_rad, _height_m), do: :erlang.nif_error(:nif_not_loaded)
+  def frame_geodetic_to_itrf(_lat_rad, _lon_rad, _height_m), do: :erlang.nif_error(:nif_not_loaded)
+  def frame_itrf_to_geodetic(_x_m, _y_m, _z_m), do: :erlang.nif_error(:nif_not_loaded)
+  def frame_geocentric_up(_position_ecef_m), do: :erlang.nif_error(:nif_not_loaded)
+  def frame_geocentric_east(_up), do: :erlang.nif_error(:nif_not_loaded)
+  def frame_geocentric_neu_basis(_position_ecef_m), do: :erlang.nif_error(:nif_not_loaded)
+
+  def integrity_error_ellipse_2x2(_covariance, _confidence), do: :erlang.nif_error(:nif_not_loaded)
+  def integrity_error_ellipse_2x2_unit(_covariance), do: :erlang.nif_error(:nif_not_loaded)
+  def integrity_metric_sigma(_gain_row, _sigmas_m), do: :erlang.nif_error(:nif_not_loaded)
+  def integrity_metric_cross(_gain_row_a, _gain_row_b, _sigmas_m), do: :erlang.nif_error(:nif_not_loaded)
+  def integrity_erfc_inv(_y), do: :erlang.nif_error(:nif_not_loaded)
+  def integrity_normal_q(_x), do: :erlang.nif_error(:nif_not_loaded)
+  def integrity_normal_q_inv(_p), do: :erlang.nif_error(:nif_not_loaded)
+
+  def has_constants, do: :erlang.nif_error(:nif_not_loaded)
+  def has_mt1_decode(_body), do: :erlang.nif_error(:nif_not_loaded)
+  def has_mt1_decode_with_context(_body, _context), do: :erlang.nif_error(:nif_not_loaded)
+  def has_mt1_encode(_message), do: :erlang.nif_error(:nif_not_loaded)
+  def has_mt1_encode_with_context(_message, _context), do: :erlang.nif_error(:nif_not_loaded)
+  def has_mt1_context_info(_context), do: :erlang.nif_error(:nif_not_loaded)
+
+  def has_phase_bias_conversion(_sat, _signal_id, _bias_cycles, _discontinuity_indicator),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def has_phase_bias_m(_sat, _signal_id, _bias_cycles, _discontinuity_indicator), do: :erlang.nif_error(:nif_not_loaded)
+
+  def has_mt1_reference_j2000_s(_scale, _week, _tow_s, _toh_s), do: :erlang.nif_error(:nif_not_loaded)
+  def has_validity_interval_s(_index), do: :erlang.nif_error(:nif_not_loaded)
+  def has_dcm_multiplier(_value), do: :erlang.nif_error(:nif_not_loaded)
+
+  def ssr_store_ingest_has_mt1(_store, _message, _scale, _week, _tow_s), do: :erlang.nif_error(:nif_not_loaded)
+
+  def ssr_store_ingest_has_mt1_with_report(_store, _message, _scale, _week, _tow_s),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def satellite_events_gap_fit_options_default, do: :erlang.nif_error(:nif_not_loaded)
+  def satellite_events_sp3_orbit_options_default, do: :erlang.nif_error(:nif_not_loaded)
+  def satellite_events_clock_jump_options_default, do: :erlang.nif_error(:nif_not_loaded)
+  def satellite_events_broadcast_options_default, do: :erlang.nif_error(:nif_not_loaded)
+  def satellite_events_sp3_orbit_events(_products, _options), do: :erlang.nif_error(:nif_not_loaded)
+  def satellite_events_sp3_clock_events(_products, _options), do: :erlang.nif_error(:nif_not_loaded)
+  def satellite_events_clock_series_jumps(_satellite, _samples, _options), do: :erlang.nif_error(:nif_not_loaded)
+  def satellite_events_broadcast_events(_broadcast, _options), do: :erlang.nif_error(:nif_not_loaded)
+
+  def satellite_events_post_event_broadcast_seed(_broadcast, _event, _epoch_j2000_s, _options),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def satellite_events_event_size(_event), do: :erlang.nif_error(:nif_not_loaded)
+
+  def satellite_events_timeline_clean_history_after_s(_timeline, _index), do: :erlang.nif_error(:nif_not_loaded)
+
+  def satellite_events_timeline_event_free_arcs(_timeline, _target), do: :erlang.nif_error(:nif_not_loaded)
+  def satellite_events_report_event_free_arcs(_report, _target), do: :erlang.nif_error(:nif_not_loaded)
+  def satellite_events_report_combine(_first, _other), do: :erlang.nif_error(:nif_not_loaded)
+  def satellite_events_seed_history_s_at(_post_event_j2000_s, _epoch_j2000_s), do: :erlang.nif_error(:nif_not_loaded)
 end

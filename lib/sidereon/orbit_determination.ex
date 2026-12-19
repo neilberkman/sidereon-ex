@@ -6,6 +6,7 @@ defmodule Sidereon.OrbitDetermination do
   Fitted initial states are GCRS kilometres and kilometres per second.
   """
 
+  alias __MODULE__.OrbitArcSpan
   alias __MODULE__.OrbitFitCovariance
   alias __MODULE__.OrbitFitEstimator
   alias __MODULE__.OrbitFitOptions
@@ -13,15 +14,25 @@ defmodule Sidereon.OrbitDetermination do
   alias __MODULE__.OrbitFitSolution
   alias __MODULE__.OrbitResidualLedger
   alias __MODULE__.OrbitResidualStats
+  alias __MODULE__.OrientedPreciseEphemerisStateSample
+  alias Sidereon.Drag
+  alias Sidereon.GeometryQuality.Thresholds
   alias Sidereon.GNSS.PreciseEphemerisSample
+  alias Sidereon.GNSS.PreciseEphemerisStateSample
   alias Sidereon.GNSS.SP3
+  alias Sidereon.Iers2010EarthOrientationProvider
+  alias Sidereon.Iers2010EarthOrientationProvider.EarthOrientationHandle
+  alias Sidereon.Iers2010EarthOrientationProvider.FrameTransformError
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.Propagator
+  alias Sidereon.Propagator.Analytic
+  alias Sidereon.Propagator.IntegratorOptions
+  alias Sidereon.Propagator.PropagationContext
+  alias Sidereon.SpaceWeather
 
   defmodule OrbitFitCovariance do
-    @moduledoc """
-    Fitted state covariance or an unbounded marker.
-    """
+    @moduledoc "Fitted state covariance or an unbounded marker."
 
     @enforce_keys [:kind]
     defstruct [:kind, :matrix]
@@ -30,9 +41,7 @@ defmodule Sidereon.OrbitDetermination do
   end
 
   defmodule OrbitFitSolution do
-    @moduledoc """
-    Initial-state orbit fit for one satellite.
-    """
+    @moduledoc "Initial-state orbit fit for one satellite."
 
     @enforce_keys [
       :satellite,
@@ -64,10 +73,46 @@ defmodule Sidereon.OrbitDetermination do
           }
   end
 
-  defmodule OrbitResidualStats do
+  defmodule OrbitArcSpan do
     @moduledoc """
-    RTN residual RMS summary.
+    Typed struct view of the arc-span map carried on `OrbitResidualLedger.arc_span`.
     """
+
+    @enforce_keys [:time_scale, :start_j2000_s, :end_j2000_s, :duration_s]
+    defstruct [:time_scale, :start_j2000_s, :end_j2000_s, :duration_s]
+
+    @type t :: %__MODULE__{
+            time_scale: String.t(),
+            start_j2000_s: float(),
+            end_j2000_s: float(),
+            duration_s: float()
+          }
+
+    @doc "Convert an `OrbitResidualLedger.arc_span` map into an `OrbitArcSpan` struct."
+    @spec from_map(map()) :: t()
+    def from_map(%__MODULE__{} = span), do: span
+
+    def from_map(%{
+          time_scale: time_scale,
+          start_j2000_s: start_j2000_s,
+          end_j2000_s: end_j2000_s,
+          duration_s: duration_s
+        }) do
+      %__MODULE__{
+        time_scale: time_scale,
+        start_j2000_s: start_j2000_s,
+        end_j2000_s: end_j2000_s,
+        duration_s: duration_s
+      }
+    end
+
+    @doc "Convert an `OrbitArcSpan` struct back to a plain map."
+    @spec to_map(t()) :: map()
+    def to_map(%__MODULE__{} = span), do: Map.from_struct(span)
+  end
+
+  defmodule OrbitResidualStats do
+    @moduledoc "RTN residual RMS summary."
 
     @enforce_keys [:radial_rms_m, :along_rms_m, :cross_rms_m, :rms_3d_m, :n, :low_sample_count]
     defstruct [:radial_rms_m, :along_rms_m, :cross_rms_m, :rms_3d_m, :n, :low_sample_count]
@@ -83,9 +128,7 @@ defmodule Sidereon.OrbitDetermination do
   end
 
   defmodule OrbitResidualLedger do
-    @moduledoc """
-    Residual summary grouped by satellite and constellation.
-    """
+    @moduledoc "Residual summary grouped by satellite and constellation."
 
     @enforce_keys [:per_sat, :per_constellation, :arc_span]
     defstruct [:per_sat, :per_constellation, :arc_span]
@@ -95,6 +138,27 @@ defmodule Sidereon.OrbitDetermination do
             per_constellation: %{String.t() => OrbitResidualStats.t()},
             arc_span: map()
           }
+  end
+
+  defmodule OrientedPreciseEphemerisStateSample do
+    @moduledoc """
+    One ECEF SP3 state sample paired with the evaluated Earth orientation for
+    that epoch.
+    """
+
+    @enforce_keys [:sample, :orientation]
+    defstruct [:sample, :orientation]
+
+    @type t :: %__MODULE__{
+            sample: PreciseEphemerisStateSample.t(),
+            orientation: EarthOrientationHandle.t()
+          }
+
+    @doc "Pair an SP3 ECEF state sample with its evaluated Earth orientation handle."
+    @spec new(PreciseEphemerisStateSample.t(), EarthOrientationHandle.t()) :: t()
+    def new(%PreciseEphemerisStateSample{} = sample, %EarthOrientationHandle{} = orientation) do
+      %__MODULE__{sample: sample, orientation: orientation}
+    end
   end
 
   defmodule OrbitFitEstimator do
@@ -133,7 +197,10 @@ defmodule Sidereon.OrbitDetermination do
     `Sidereon.OrbitDetermination`.
     """
 
+    alias Sidereon.Drag
+    alias Sidereon.Iers2010EarthOrientationProvider
     alias Sidereon.OrbitDetermination.OrbitFitEstimator
+    alias Sidereon.SpaceWeather
 
     @type linear_solve :: :owned_gaussian_first_tie | :nalgebra_lu
 
@@ -143,7 +210,18 @@ defmodule Sidereon.OrbitDetermination do
               abs_tol: 1.0e-9,
               rel_tol: 1.0e-12,
               max_nfev: 500,
-              min_ledger_samples: 3
+              min_ledger_samples: 3,
+              integrator: nil,
+              integrator_options: nil,
+              gtol: nil,
+              ftol: nil,
+              xtol: nil,
+              geometry_thresholds: nil,
+              drag: nil,
+              space_weather: nil,
+              space_weather_policy: nil,
+              propagation_context: nil,
+              orientation_provider: nil
 
     @type t :: %__MODULE__{
             estimator: OrbitFitEstimator.t(),
@@ -152,7 +230,18 @@ defmodule Sidereon.OrbitDetermination do
             abs_tol: number(),
             rel_tol: number(),
             max_nfev: pos_integer(),
-            min_ledger_samples: non_neg_integer()
+            min_ledger_samples: non_neg_integer(),
+            integrator: :dp54 | :rk4 | nil,
+            integrator_options: IntegratorOptions.t() | nil,
+            gtol: number() | nil,
+            ftol: number() | nil,
+            xtol: number() | nil,
+            geometry_thresholds: Thresholds.t() | {number(), number()} | nil,
+            drag: Drag.Parameters.t() | nil,
+            space_weather: SpaceWeather.t() | nil,
+            space_weather_policy: SpaceWeather.Policy.t() | keyword() | nil,
+            propagation_context: PropagationContext.t() | nil,
+            orientation_provider: Iers2010EarthOrientationProvider.t() | nil
           }
 
     @doc "Return default state-only orbit fit options (`estimator: :auto`)."
@@ -170,9 +259,7 @@ defmodule Sidereon.OrbitDetermination do
   end
 
   defmodule OrbitFitReport do
-    @moduledoc """
-    Batch orbit-fit report.
-    """
+    @moduledoc "Batch orbit-fit report."
 
     @enforce_keys [:fits, :ledger]
     defstruct [:fits, :ledger]
@@ -181,6 +268,8 @@ defmodule Sidereon.OrbitDetermination do
   end
 
   @type satellite_id :: String.t() | {String.t(), pos_integer()} | {atom(), pos_integer()}
+  @type validity :: :strict | :permissive
+  @type departure :: :before_coverage | :after_coverage | nil
   @type error_reason ::
           :empty_selection
           | :invalid_option
@@ -202,112 +291,428 @@ defmodule Sidereon.OrbitDetermination do
   @type fit_options :: keyword() | OrbitFitOptions.t()
 
   @doc """
-  Fit one satellite from a parsed SP3 product.
+  Evaluate an `EarthOrientationHandle` at `tdb_seconds` past J2000 using the
+  built-in `TdbEarthOrientationProvider`.
   """
+  @spec tdb_orientation_handle(number(), validity()) ::
+          {:ok, EarthOrientationHandle.t()} | {:error, FrameTransformError.t()}
+  def tdb_orientation_handle(tdb_seconds, mode \\ :strict)
+      when is_number(tdb_seconds) and mode in [:strict, :permissive] do
+    case NIF.orbit_fit_tdb_orientation_handle(tdb_seconds / 1.0, mode) do
+      {:ok, handle} -> {:ok, %EarthOrientationHandle{handle: handle}}
+      {:error, details} -> {:error, struct!(FrameTransformError, details)}
+    end
+  end
+
+  @doc "Fit one satellite from a parsed SP3 product."
   @spec fit_sp3_precise_orbit(SP3.t(), satellite_id(), fit_options()) ::
           {:ok, OrbitFitReport.t()} | {:error, error_reason()}
-  def fit_sp3_precise_orbit(%SP3{handle: handle}, satellite_id, opts \\ []) do
+  def fit_sp3_precise_orbit(%SP3{} = sp3, satellite_id, opts \\ []) do
+    unwrap_strict(fit_sp3_precise_orbit_with_validity(sp3, satellite_id, opts, :strict))
+  end
+
+  @doc "Fit one satellite from a parsed SP3 product under an explicit UT1 validity mode."
+  @spec fit_sp3_precise_orbit_with_validity(SP3.t(), satellite_id(), fit_options(), validity()) ::
+          {:ok, {OrbitFitReport.t(), departure()}} | {:error, error_reason()}
+  def fit_sp3_precise_orbit_with_validity(%SP3{handle: handle}, satellite_id, opts, mode)
+      when mode in [:strict, :permissive] do
     {letter, prn} = satellite(satellite_id)
 
-    with {:ok, nif_opts} <- options(opts) do
-      case NIF.orbit_fit_sp3_precise_orbit(handle, letter, prn, nif_opts) do
-        {:ok, report} -> {:ok, report(report)}
-        {:error, _} = err -> err
-        other -> {:error, other}
-      end
+    with {:ok, nif_opts, _provider} <- options(opts) do
+      decode_validated(NIF.orbit_fit_sp3_precise_orbit_with_validity(handle, letter, prn, nif_opts, mode))
     end
   rescue
-    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :orbit_fit_sp3_precise_orbit)
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :orbit_fit_sp3_precise_orbit_with_validity)
+  end
+
+  @doc "Fit one satellite from a parsed SP3 product with a caller-supplied arc-start initial state."
+  @spec fit_sp3_precise_orbit_with_initial_state(SP3.t(), satellite_id(), Analytic.state(), fit_options()) ::
+          {:ok, OrbitFitReport.t()} | {:error, error_reason()}
+  def fit_sp3_precise_orbit_with_initial_state(%SP3{} = sp3, satellite_id, initial_state, opts \\ []) do
+    unwrap_strict(
+      fit_sp3_precise_orbit_with_initial_state_with_validity(sp3, satellite_id, initial_state, opts, :strict)
+    )
+  end
+
+  @doc "Fit one satellite from a parsed SP3 product with an initial state under an explicit UT1 validity mode."
+  @spec fit_sp3_precise_orbit_with_initial_state_with_validity(
+          SP3.t(),
+          satellite_id(),
+          Analytic.state(),
+          fit_options(),
+          validity()
+        ) :: {:ok, {OrbitFitReport.t(), departure()}} | {:error, error_reason()}
+  def fit_sp3_precise_orbit_with_initial_state_with_validity(
+        %SP3{handle: handle},
+        satellite_id,
+        initial_state,
+        opts,
+        mode
+      )
+      when mode in [:strict, :permissive] do
+    {letter, prn} = satellite(satellite_id)
+
+    with {:ok, nif_opts, _provider} <- options(opts),
+         {:ok, seed} <- encode_initial_state(initial_state) do
+      decode_validated(
+        NIF.orbit_fit_sp3_precise_orbit_with_initial_state_with_validity(
+          handle,
+          letter,
+          prn,
+          seed,
+          nif_opts,
+          mode
+        )
+      )
+    end
+  rescue
+    e in ErlangError ->
+      NifCall.error(e, __STACKTRACE__, :orbit_fit_sp3_precise_orbit_with_initial_state_with_validity)
+  end
+
+  @doc "Fit selected satellites from a parsed SP3 product."
+  @spec fit_sp3_precise_orbits(SP3.t(), [satellite_id()], fit_options()) ::
+          {:ok, OrbitFitReport.t()} | {:error, error_reason()}
+  def fit_sp3_precise_orbits(%SP3{} = sp3, satellite_ids, opts \\ []) when is_list(satellite_ids) do
+    unwrap_strict(fit_sp3_precise_orbits_with_validity(sp3, satellite_ids, opts, :strict))
+  end
+
+  @doc "Fit selected satellites from a parsed SP3 product under an explicit UT1 validity mode."
+  @spec fit_sp3_precise_orbits_with_validity(SP3.t(), [satellite_id()], fit_options(), validity()) ::
+          {:ok, {OrbitFitReport.t(), departure()}} | {:error, error_reason()}
+  def fit_sp3_precise_orbits_with_validity(%SP3{handle: handle}, satellite_ids, opts, mode)
+      when is_list(satellite_ids) and mode in [:strict, :permissive] do
+    with {:ok, nif_opts, _provider} <- options(opts) do
+      decode_validated(
+        NIF.orbit_fit_sp3_precise_orbits_with_validity(handle, Enum.map(satellite_ids, &satellite/1), nif_opts, mode)
+      )
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :orbit_fit_sp3_precise_orbits_with_validity)
+  end
+
+  @doc "Fit every satellite declared in a parsed SP3 product."
+  @spec fit_all_sp3_precise_orbits(SP3.t(), fit_options()) :: {:ok, OrbitFitReport.t()} | {:error, error_reason()}
+  def fit_all_sp3_precise_orbits(%SP3{} = sp3, opts \\ []) do
+    unwrap_strict(fit_all_sp3_precise_orbits_with_validity(sp3, opts, :strict))
+  end
+
+  @doc "Fit every satellite declared in a parsed SP3 product under an explicit UT1 validity mode."
+  @spec fit_all_sp3_precise_orbits_with_validity(SP3.t(), fit_options(), validity()) ::
+          {:ok, {OrbitFitReport.t(), departure()}} | {:error, error_reason()}
+  def fit_all_sp3_precise_orbits_with_validity(%SP3{handle: handle}, opts, mode) when mode in [:strict, :permissive] do
+    with {:ok, nif_opts, _provider} <- options(opts) do
+      decode_validated(NIF.orbit_fit_all_sp3_precise_orbits_with_validity(handle, nif_opts, mode))
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :orbit_fit_all_sp3_precise_orbits_with_validity)
   end
 
   @doc """
   Fit one satellite from a parsed ECEF SP3 product.
 
-  The Earth-orientation provider is supplied by the core side of the binding.
+  Defaults to the built-in `TdbEarthOrientationProvider` unless
+  `:orientation_provider` is passed in options.
   """
   @spec fit_sp3_ecef_precise_orbit(SP3.t(), satellite_id(), fit_options()) ::
           {:ok, OrbitFitReport.t()} | {:error, error_reason()}
-  def fit_sp3_ecef_precise_orbit(%SP3{handle: handle}, satellite_id, opts \\ []) do
+  def fit_sp3_ecef_precise_orbit(%SP3{} = sp3, satellite_id, opts \\ []) do
+    unwrap_strict(fit_sp3_ecef_precise_orbit_with_validity(sp3, satellite_id, opts, :strict))
+  end
+
+  @doc "Fit one satellite from a parsed ECEF SP3 product under an explicit UT1 validity mode."
+  @spec fit_sp3_ecef_precise_orbit_with_validity(SP3.t(), satellite_id(), fit_options(), validity()) ::
+          {:ok, {OrbitFitReport.t(), departure()}} | {:error, error_reason()}
+  def fit_sp3_ecef_precise_orbit_with_validity(%SP3{handle: handle}, satellite_id, opts, mode)
+      when mode in [:strict, :permissive] do
     {letter, prn} = satellite(satellite_id)
 
-    with {:ok, nif_opts} <- options(opts) do
-      case NIF.orbit_fit_sp3_ecef_precise_orbit(handle, letter, prn, nif_opts) do
-        {:ok, report} -> {:ok, report(report)}
-        {:error, _} = err -> err
-        other -> {:error, other}
-      end
+    with {:ok, nif_opts, provider} <- options(opts) do
+      decode_validated(
+        NIF.orbit_fit_sp3_ecef_precise_orbit_with_validity(handle, letter, prn, nif_opts, mode, provider)
+      )
     end
   rescue
-    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :orbit_fit_sp3_ecef_precise_orbit)
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :orbit_fit_sp3_ecef_precise_orbit_with_validity)
   end
 
-  @doc """
-  Fit selected satellites from a parsed ECEF SP3 product.
-  """
+  @doc "Fit selected satellites from a parsed ECEF SP3 product."
   @spec fit_sp3_ecef_precise_orbits(SP3.t(), [satellite_id()], fit_options()) ::
           {:ok, OrbitFitReport.t()} | {:error, error_reason()}
-  def fit_sp3_ecef_precise_orbits(%SP3{handle: handle}, satellite_ids, opts \\ []) when is_list(satellite_ids) do
-    with {:ok, nif_opts} <- options(opts) do
-      case NIF.orbit_fit_sp3_ecef_precise_orbits(handle, Enum.map(satellite_ids, &satellite/1), nif_opts) do
-        {:ok, report} -> {:ok, report(report)}
-        {:error, _} = err -> err
-        other -> {:error, other}
-      end
-    end
-  rescue
-    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :orbit_fit_sp3_ecef_precise_orbits)
+  def fit_sp3_ecef_precise_orbits(%SP3{} = sp3, satellite_ids, opts \\ []) when is_list(satellite_ids) do
+    unwrap_strict(fit_sp3_ecef_precise_orbits_with_validity(sp3, satellite_ids, opts, :strict))
   end
 
-  @doc """
-  Fit every satellite declared in a parsed ECEF SP3 product.
-  """
+  @doc "Fit selected satellites from a parsed ECEF SP3 product under an explicit UT1 validity mode."
+  @spec fit_sp3_ecef_precise_orbits_with_validity(SP3.t(), [satellite_id()], fit_options(), validity()) ::
+          {:ok, {OrbitFitReport.t(), departure()}} | {:error, error_reason()}
+  def fit_sp3_ecef_precise_orbits_with_validity(%SP3{handle: handle}, satellite_ids, opts, mode)
+      when is_list(satellite_ids) and mode in [:strict, :permissive] do
+    with {:ok, nif_opts, provider} <- options(opts) do
+      decode_validated(
+        NIF.orbit_fit_sp3_ecef_precise_orbits_with_validity(
+          handle,
+          Enum.map(satellite_ids, &satellite/1),
+          nif_opts,
+          mode,
+          provider
+        )
+      )
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :orbit_fit_sp3_ecef_precise_orbits_with_validity)
+  end
+
+  @doc "Fit every satellite declared in a parsed ECEF SP3 product."
   @spec fit_all_sp3_ecef_precise_orbits(SP3.t(), fit_options()) ::
           {:ok, OrbitFitReport.t()} | {:error, error_reason()}
-  def fit_all_sp3_ecef_precise_orbits(%SP3{handle: handle}, opts \\ []) do
-    with {:ok, nif_opts} <- options(opts) do
-      case NIF.orbit_fit_all_sp3_ecef_precise_orbits(handle, nif_opts) do
-        {:ok, report} -> {:ok, report(report)}
-        {:error, _} = err -> err
-        other -> {:error, other}
-      end
-    end
-  rescue
-    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :orbit_fit_all_sp3_ecef_precise_orbits)
+  def fit_all_sp3_ecef_precise_orbits(%SP3{} = sp3, opts \\ []) do
+    unwrap_strict(fit_all_sp3_ecef_precise_orbits_with_validity(sp3, opts, :strict))
   end
 
-  @doc """
-  Fit one satellite from a precise-ephemeris sample slice.
-  """
+  @doc "Fit every satellite declared in a parsed ECEF SP3 product under an explicit UT1 validity mode."
+  @spec fit_all_sp3_ecef_precise_orbits_with_validity(SP3.t(), fit_options(), validity()) ::
+          {:ok, {OrbitFitReport.t(), departure()}} | {:error, error_reason()}
+  def fit_all_sp3_ecef_precise_orbits_with_validity(%SP3{handle: handle}, opts, mode)
+      when mode in [:strict, :permissive] do
+    with {:ok, nif_opts, provider} <- options(opts) do
+      decode_validated(NIF.orbit_fit_all_sp3_ecef_precise_orbits_with_validity(handle, nif_opts, mode, provider))
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :orbit_fit_all_sp3_ecef_precise_orbits_with_validity)
+  end
+
+  @doc "Fit one satellite from a precise-ephemeris sample slice."
   @spec fit_precise_ephemeris_sample_orbit([PreciseEphemerisSample.t()], satellite_id(), fit_options()) ::
           {:ok, OrbitFitReport.t()} | {:error, error_reason()}
   def fit_precise_ephemeris_sample_orbit(samples, satellite_id, opts \\ []) do
+    unwrap_strict(fit_precise_ephemeris_sample_orbit_with_validity(samples, satellite_id, opts, :strict))
+  end
+
+  @doc "Fit one satellite from a precise-ephemeris sample slice under an explicit UT1 validity mode."
+  @spec fit_precise_ephemeris_sample_orbit_with_validity(
+          [PreciseEphemerisSample.t()],
+          satellite_id(),
+          fit_options(),
+          validity()
+        ) :: {:ok, {OrbitFitReport.t(), departure()}} | {:error, error_reason()}
+  def fit_precise_ephemeris_sample_orbit_with_validity(samples, satellite_id, opts, mode)
+      when mode in [:strict, :permissive] do
     {letter, prn} = satellite(satellite_id)
 
-    with {:ok, nif_opts} <- options(opts),
+    with {:ok, nif_opts, _provider} <- options(opts),
          {:ok, sample_terms} <- sample_terms(samples) do
-      case NIF.orbit_fit_precise_ephemeris_sample_orbit(sample_terms, letter, prn, nif_opts) do
-        {:ok, report} -> {:ok, report(report)}
-        {:error, _} = err -> err
-        other -> {:error, other}
-      end
+      decode_validated(
+        NIF.orbit_fit_precise_ephemeris_sample_orbit_with_validity(sample_terms, letter, prn, nif_opts, mode)
+      )
     end
   rescue
-    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :orbit_fit_precise_ephemeris_sample_orbit)
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :orbit_fit_precise_ephemeris_sample_orbit_with_validity)
+  end
+
+  @doc "Fit one satellite from precise ephemeris samples with a caller-supplied initial state."
+  @spec fit_precise_ephemeris_sample_orbit_with_initial_state(
+          [PreciseEphemerisSample.t()],
+          satellite_id(),
+          Analytic.state(),
+          fit_options()
+        ) :: {:ok, OrbitFitReport.t()} | {:error, error_reason()}
+  def fit_precise_ephemeris_sample_orbit_with_initial_state(samples, satellite_id, initial_state, opts \\ []) do
+    unwrap_strict(
+      fit_precise_ephemeris_sample_orbit_with_initial_state_with_validity(
+        samples,
+        satellite_id,
+        initial_state,
+        opts,
+        :strict
+      )
+    )
+  end
+
+  @doc "Fit one satellite from precise ephemeris samples with an initial state under an explicit UT1 validity mode."
+  @spec fit_precise_ephemeris_sample_orbit_with_initial_state_with_validity(
+          [PreciseEphemerisSample.t()],
+          satellite_id(),
+          Analytic.state(),
+          fit_options(),
+          validity()
+        ) :: {:ok, {OrbitFitReport.t(), departure()}} | {:error, error_reason()}
+  def fit_precise_ephemeris_sample_orbit_with_initial_state_with_validity(
+        samples,
+        satellite_id,
+        initial_state,
+        opts,
+        mode
+      )
+      when mode in [:strict, :permissive] do
+    {letter, prn} = satellite(satellite_id)
+
+    with {:ok, nif_opts, _provider} <- options(opts),
+         {:ok, sample_terms} <- sample_terms(samples),
+         {:ok, seed} <- encode_initial_state(initial_state) do
+      decode_validated(
+        NIF.orbit_fit_precise_ephemeris_sample_orbit_with_initial_state_with_validity(
+          sample_terms,
+          letter,
+          prn,
+          seed,
+          nif_opts,
+          mode
+        )
+      )
+    end
+  rescue
+    e in ErlangError ->
+      NifCall.error(
+        e,
+        __STACKTRACE__,
+        :orbit_fit_precise_ephemeris_sample_orbit_with_initial_state_with_validity
+      )
+  end
+
+  @doc "Fit selected satellites from precise ephemeris samples."
+  @spec fit_precise_ephemeris_sample_orbits([PreciseEphemerisSample.t()], [satellite_id()], fit_options()) ::
+          {:ok, OrbitFitReport.t()} | {:error, error_reason()}
+  def fit_precise_ephemeris_sample_orbits(samples, satellite_ids, opts \\ []) when is_list(satellite_ids) do
+    unwrap_strict(fit_precise_ephemeris_sample_orbits_with_validity(samples, satellite_ids, opts, :strict))
+  end
+
+  @doc "Fit selected satellites from precise ephemeris samples under an explicit UT1 validity mode."
+  @spec fit_precise_ephemeris_sample_orbits_with_validity(
+          [PreciseEphemerisSample.t()],
+          [satellite_id()],
+          fit_options(),
+          validity()
+        ) :: {:ok, {OrbitFitReport.t(), departure()}} | {:error, error_reason()}
+  def fit_precise_ephemeris_sample_orbits_with_validity(samples, satellite_ids, opts, mode)
+      when is_list(satellite_ids) and mode in [:strict, :permissive] do
+    with {:ok, nif_opts, _provider} <- options(opts),
+         {:ok, sample_terms} <- sample_terms(samples) do
+      decode_validated(
+        NIF.orbit_fit_precise_ephemeris_sample_orbits_with_validity(
+          sample_terms,
+          Enum.map(satellite_ids, &satellite/1),
+          nif_opts,
+          mode
+        )
+      )
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :orbit_fit_precise_ephemeris_sample_orbits_with_validity)
+  end
+
+  @doc "Fit one satellite from ECEF state samples paired with evaluated Earth orientations."
+  @spec fit_precise_ephemeris_state_sample_orbit(
+          [OrientedPreciseEphemerisStateSample.t()],
+          satellite_id(),
+          fit_options()
+        ) :: {:ok, OrbitFitReport.t()} | {:error, error_reason()}
+  def fit_precise_ephemeris_state_sample_orbit(samples, satellite_id, opts \\ []) do
+    unwrap_strict(fit_precise_ephemeris_state_sample_orbit_with_validity(samples, satellite_id, opts, :strict))
+  end
+
+  @doc "Fit one satellite from oriented ECEF state samples under an explicit UT1 validity mode."
+  @spec fit_precise_ephemeris_state_sample_orbit_with_validity(
+          [OrientedPreciseEphemerisStateSample.t()],
+          satellite_id(),
+          fit_options(),
+          validity()
+        ) :: {:ok, {OrbitFitReport.t(), departure()}} | {:error, error_reason()}
+  def fit_precise_ephemeris_state_sample_orbit_with_validity(samples, satellite_id, opts, mode)
+      when mode in [:strict, :permissive] do
+    {letter, prn} = satellite(satellite_id)
+
+    with {:ok, nif_opts, _provider} <- options(opts),
+         {:ok, sample_terms} <- oriented_sample_terms(samples) do
+      decode_validated(
+        NIF.orbit_fit_precise_ephemeris_state_sample_orbit_with_validity(sample_terms, letter, prn, nif_opts, mode)
+      )
+    end
+  rescue
+    e in ErlangError ->
+      NifCall.error(e, __STACKTRACE__, :orbit_fit_precise_ephemeris_state_sample_orbit_with_validity)
+  end
+
+  @doc "Fit selected satellites from ECEF state samples paired with evaluated Earth orientations."
+  @spec fit_precise_ephemeris_state_sample_orbits(
+          [OrientedPreciseEphemerisStateSample.t()],
+          [satellite_id()],
+          fit_options()
+        ) :: {:ok, OrbitFitReport.t()} | {:error, error_reason()}
+  def fit_precise_ephemeris_state_sample_orbits(samples, satellite_ids, opts \\ []) when is_list(satellite_ids) do
+    unwrap_strict(fit_precise_ephemeris_state_sample_orbits_with_validity(samples, satellite_ids, opts, :strict))
+  end
+
+  @doc "Fit selected satellites from oriented ECEF state samples under an explicit UT1 validity mode."
+  @spec fit_precise_ephemeris_state_sample_orbits_with_validity(
+          [OrientedPreciseEphemerisStateSample.t()],
+          [satellite_id()],
+          fit_options(),
+          validity()
+        ) :: {:ok, {OrbitFitReport.t(), departure()}} | {:error, error_reason()}
+  def fit_precise_ephemeris_state_sample_orbits_with_validity(samples, satellite_ids, opts, mode)
+      when is_list(satellite_ids) and mode in [:strict, :permissive] do
+    with {:ok, nif_opts, _provider} <- options(opts),
+         {:ok, sample_terms} <- oriented_sample_terms(samples) do
+      decode_validated(
+        NIF.orbit_fit_precise_ephemeris_state_sample_orbits_with_validity(
+          sample_terms,
+          Enum.map(satellite_ids, &satellite/1),
+          nif_opts,
+          mode
+        )
+      )
+    end
+  rescue
+    e in ErlangError ->
+      NifCall.error(e, __STACKTRACE__, :orbit_fit_precise_ephemeris_state_sample_orbits_with_validity)
+  end
+
+  defp unwrap_strict({:ok, {report, nil}}), do: {:ok, report}
+  defp unwrap_strict({:error, _} = err), do: err
+
+  defp decode_validated({:ok, {raw_report, departure}}), do: {:ok, {report(raw_report), departure}}
+  defp decode_validated({:error, _} = err), do: err
+  defp decode_validated(other), do: {:error, other}
+
+  @doc false
+  def encode_fit_options(opts) do
+    with {:ok, nif_opts, _provider} <- options(opts) do
+      {:ok, nif_opts}
+    end
   end
 
   defp options(%OrbitFitOptions{} = opts) do
     with {:ok, estimator} <- encode_estimator(opts.estimator),
-         {:ok, linear_solve} <- encode_linear_solve(opts.linear_solve) do
+         {:ok, linear_solve} <- encode_linear_solve(opts.linear_solve),
+         {:ok, geometry_thresholds} <- encode_geometry_thresholds(opts.geometry_thresholds),
+         {:ok, drag} <- encode_drag(opts.drag),
+         {:ok, weather} <- encode_handle(opts.space_weather, SpaceWeather),
+         {:ok, policy} <- encode_policy(opts.space_weather_policy),
+         {:ok, context} <- encode_handle(opts.propagation_context, PropagationContext),
+         {:ok, provider} <- encode_handle(opts.orientation_provider, Iers2010EarthOrientationProvider),
+         {:ok, integrator} <- encode_integrator(opts.integrator),
+         {:ok, integrator_options} <- encode_integrator_options(opts.integrator_options) do
       {:ok,
-       {
-         Enum.map(opts.forces, &Sidereon.Propagator.force_token/1),
-         opts.abs_tol / 1.0,
-         opts.rel_tol / 1.0,
-         opts.max_nfev,
-         opts.min_ledger_samples,
-         estimator,
-         linear_solve
-       }}
+       %{
+         forces: Enum.map(opts.forces, &Propagator.force_token/1),
+         abs_tol: opts.abs_tol / 1.0,
+         rel_tol: opts.rel_tol / 1.0,
+         max_nfev: opts.max_nfev,
+         min_ledger_samples: opts.min_ledger_samples,
+         estimator: estimator,
+         linear_solve: linear_solve,
+         integrator: integrator,
+         integrator_options: integrator_options,
+         gtol: opt_float(opts.gtol),
+         ftol: opt_float(opts.ftol),
+         xtol: opt_float(opts.xtol),
+         geometry_thresholds: geometry_thresholds,
+         drag: drag,
+         space_weather: weather,
+         space_weather_policy: policy,
+         propagation_context: context
+       }, provider}
     end
   end
 
@@ -315,19 +720,26 @@ defmodule Sidereon.OrbitDetermination do
     abs_default = Keyword.get(opts, :tolerance, 1.0e-9)
     rel_default = Keyword.get(opts, :tolerance, 1.0e-12)
 
-    with {:ok, estimator} <- encode_estimator(Keyword.get(opts, :estimator, :auto)),
-         {:ok, linear_solve} <- encode_linear_solve(Keyword.get(opts, :linear_solve)) do
-      {:ok,
-       {
-         Keyword.get(opts, :forces, [:earth_phase_a]) |> Enum.map(&Sidereon.Propagator.force_token/1),
-         Keyword.get(opts, :abs_tol, abs_default) / 1.0,
-         Keyword.get(opts, :rel_tol, rel_default) / 1.0,
-         Keyword.get(opts, :max_nfev, 500),
-         Keyword.get(opts, :min_ledger_samples, 3),
-         estimator,
-         linear_solve
-       }}
-    end
+    options(%OrbitFitOptions{
+      estimator: Keyword.get(opts, :estimator, :auto),
+      linear_solve: Keyword.get(opts, :linear_solve),
+      forces: Keyword.get(opts, :forces, [:earth_phase_a]),
+      abs_tol: Keyword.get(opts, :abs_tol, abs_default),
+      rel_tol: Keyword.get(opts, :rel_tol, rel_default),
+      max_nfev: Keyword.get(opts, :max_nfev, 500),
+      min_ledger_samples: Keyword.get(opts, :min_ledger_samples, 3),
+      integrator: Keyword.get(opts, :integrator),
+      integrator_options: Keyword.get(opts, :integrator_options),
+      gtol: Keyword.get(opts, :gtol),
+      ftol: Keyword.get(opts, :ftol),
+      xtol: Keyword.get(opts, :xtol),
+      geometry_thresholds: Keyword.get(opts, :geometry_thresholds),
+      drag: Keyword.get(opts, :drag),
+      space_weather: Keyword.get(opts, :space_weather),
+      space_weather_policy: Keyword.get(opts, :space_weather_policy),
+      propagation_context: Keyword.get(opts, :propagation_context),
+      orientation_provider: Keyword.get(opts, :orientation_provider)
+    })
   end
 
   defp options(_opts), do: {:error, :invalid_option}
@@ -342,6 +754,55 @@ defmodule Sidereon.OrbitDetermination do
   defp encode_linear_solve(:owned_gaussian_first_tie), do: {:ok, "owned_gaussian_first_tie"}
   defp encode_linear_solve(_), do: {:error, :invalid_option}
 
+  defp encode_integrator(nil), do: {:ok, nil}
+  defp encode_integrator(:dp54), do: {:ok, :dp54}
+  defp encode_integrator(:rk4), do: {:ok, :rk4}
+  defp encode_integrator(_), do: {:error, :invalid_option}
+
+  defp encode_integrator_options(nil), do: {:ok, nil}
+  defp encode_integrator_options(%IntegratorOptions{} = opts), do: {:ok, opts}
+  defp encode_integrator_options(_), do: {:error, :invalid_option}
+
+  defp encode_geometry_thresholds(nil), do: {:ok, nil}
+
+  defp encode_geometry_thresholds(%Thresholds{cond_cutoff: c, gdop_cutoff: g}) when is_number(c) and is_number(g),
+    do: {:ok, {c / 1.0, g / 1.0}}
+
+  defp encode_geometry_thresholds({c, g}) when is_number(c) and is_number(g), do: {:ok, {c / 1.0, g / 1.0}}
+  defp encode_geometry_thresholds(_), do: {:error, :invalid_option}
+
+  defp encode_drag(nil), do: {:ok, nil}
+  defp encode_drag(%Drag.Parameters{space_weather: %Drag.SpaceWeather{}} = drag), do: {:ok, Propagator.drag_map(drag)}
+  defp encode_drag(_), do: {:error, :invalid_option}
+
+  defp encode_handle(nil, _module), do: {:ok, nil}
+  defp encode_handle(%module{handle: handle}, module), do: {:ok, handle}
+  defp encode_handle(_, _module), do: {:error, :invalid_option}
+
+  defp encode_policy(nil), do: {:ok, nil}
+  defp encode_policy(%SpaceWeather.Policy{} = policy), do: {:ok, SpaceWeather.policy_to_native(policy)}
+
+  defp encode_policy(policy) when is_list(policy) do
+    if Keyword.keyword?(policy), do: {:ok, SpaceWeather.policy_to_native(policy)}, else: {:error, :invalid_option}
+  end
+
+  defp encode_policy(_), do: {:error, :invalid_option}
+
+  defp opt_float(nil), do: nil
+  defp opt_float(v) when is_number(v), do: v / 1.0
+
+  defp encode_initial_state({epoch, {rx, ry, rz}, {vx, vy, vz}})
+       when is_number(epoch) and is_number(rx) and is_number(ry) and is_number(rz) and is_number(vx) and is_number(vy) and
+              is_number(vz) do
+    {:ok, Analytic.native_state({epoch, {rx, ry, rz}, {vx, vy, vz}})}
+  end
+
+  defp encode_initial_state(%{epoch_tdb_seconds: epoch, position_km: pos, velocity_km_s: vel}) do
+    encode_initial_state({epoch, pos, vel})
+  end
+
+  defp encode_initial_state(_), do: {:error, :invalid_option}
+
   defp sample_terms(samples) do
     samples
     |> Enum.reduce_while({:ok, []}, fn sample, {:ok, acc} ->
@@ -349,6 +810,28 @@ defmodule Sidereon.OrbitDetermination do
         {:ok, tuple} -> {:cont, {:ok, [tuple | acc]}}
         {:error, reason} -> {:halt, {:error, reason}}
       end
+    end)
+    |> case do
+      {:ok, values} -> {:ok, Enum.reverse(values)}
+      {:error, _} = err -> err
+    end
+  end
+
+  defp oriented_sample_terms(samples) do
+    samples
+    |> Enum.reduce_while({:ok, []}, fn
+      %OrientedPreciseEphemerisStateSample{
+        sample: %PreciseEphemerisStateSample{} = sample,
+        orientation: %EarthOrientationHandle{handle: orientation}
+      },
+      {:ok, acc} ->
+        case PreciseEphemerisStateSample.to_nif_tuple(sample) do
+          {:ok, tuple} -> {:cont, {:ok, [{tuple, orientation} | acc]}}
+          {:error, reason} -> {:halt, {:error, reason}}
+        end
+
+      _, _acc ->
+        {:halt, {:error, :invalid_observation}}
     end)
     |> case do
       {:ok, values} -> {:ok, Enum.reverse(values)}

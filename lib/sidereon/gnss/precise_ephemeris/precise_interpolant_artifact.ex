@@ -7,6 +7,7 @@ defmodule Sidereon.GNSS.PreciseEphemeris.PreciseInterpolantArtifact do
   bindings.
   """
 
+  alias Sidereon.GNSS.EphemerisSource
   alias Sidereon.GNSS.PreciseEphemeris.Interpolant
   alias Sidereon.GNSS.PreciseEphemeris.InterpolantArtifact
   alias Sidereon.GNSS.PreciseEphemeris.StateBatch
@@ -84,6 +85,20 @@ defmodule Sidereon.GNSS.PreciseEphemeris.PreciseInterpolantArtifact do
   @doc "Evaluate states for many satellites at one shared J2000-second epoch."
   @spec states_at_shared_j2000_s(t(), [String.t()], number()) :: {:ok, StateBatch.t()} | {:error, term()}
   defdelegate states_at_shared_j2000_s(artifact, satellites, epoch_j2000_s), to: InterpolantArtifact
+
+  @doc """
+  Evaluate ECEF position in metres and optional clock offset in seconds at
+  `t_j2000_s` using the record selected at `selection_j2000_s`.
+  """
+  @spec try_position_optional_clock_selected_at_j2000_s(t(), String.t(), number(), number()) ::
+          {:ok, EphemerisSource.optional_clock_state() | nil} | {:error, term()}
+  defdelegate try_position_optional_clock_selected_at_j2000_s(
+                artifact,
+                sat_id,
+                t_j2000_s,
+                selection_j2000_s
+              ),
+              to: InterpolantArtifact
 
   @doc "Return the underlying interpolant handle."
   @spec to_interpolant(t()) :: Interpolant.t()

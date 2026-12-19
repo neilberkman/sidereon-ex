@@ -1739,21 +1739,46 @@ fn spp_solve_batch_parallel<'a>(
 #[allow(clippy::too_many_arguments)]
 fn spp_inputs_from_rinex_obs<'a>(
     env: Env<'a>,
-    source: ResourceArc<BroadcastResource>,
+    source: Term<'a>,
     obs: ResourceArc<RinexObsResource>,
     assembly: AssemblyOptions<'a>,
 ) -> NifResult<Term<'a>> {
     let options = decode_rinex_spp_options(obs.obs.header().version, assembly)?;
-    Ok(
-        match core_spp_inputs_from_rinex_obs(&obs.obs, &source.store, &options) {
-            Ok(epochs) => (atom::ok(), rinex_spp_inputs_terms(env, &epochs)).encode(env),
-            Err(error) => (atom::error(), rinex_spp_error_reason(env, error)).encode(env),
+    struct Op<'a> {
+        obs: &'a sidereon_core::rinex::observations::ObservationFile,
+        options: &'a RinexSppOptions,
+    }
+    impl
+        crate::ephemeris_source::RinexSppAssemblyOp<Result<Vec<RinexSppEpochInputs>, RinexSppError>>
+        for Op<'_>
+    {
+        fn run<S>(self, source: &S) -> NifResult<Result<Vec<RinexSppEpochInputs>, RinexSppError>>
+        where
+            S: EphemerisSource + RinexSppAssemblySource,
+        {
+            Ok(core_spp_inputs_from_rinex_obs(
+                self.obs,
+                source,
+                self.options,
+            ))
+        }
+    }
+    let result = crate::ephemeris_source::with_rinex_spp_assembly_source(
+        source,
+        Op {
+            obs: &obs.obs,
+            options: &options,
         },
-    )
+    )?;
+    Ok(match result {
+        Ok(epochs) => (atom::ok(), rinex_spp_inputs_terms(env, &epochs)).encode(env),
+        Err(error) => (atom::error(), rinex_spp_error_reason(env, error)).encode(env),
+    })
 }
 
-/// Assemble RINEX OBS epochs and solve each one serially against a broadcast NAV
-/// product. Per-epoch solve failures are returned in the result list.
+/// Assemble RINEX OBS epochs and solve each one serially against a broadcast,
+/// SP3, or `RinexSppSource` ephemeris source. Per-epoch solve failures are
+/// returned in the result list.
 ///
 /// Dirty-CPU: this is many independent SPP solves. Pure glue over
 /// `sidereon::solve_spp_from_rinex_obs`.
@@ -1761,7 +1786,7 @@ fn spp_inputs_from_rinex_obs<'a>(
 #[allow(clippy::too_many_arguments)]
 fn solve_spp_from_rinex_obs<'a>(
     env: Env<'a>,
-    source: ResourceArc<BroadcastResource>,
+    source: Term<'a>,
     obs: ResourceArc<RinexObsResource>,
     assembly: AssemblyOptions<'a>,
     with_geodetic: bool,
@@ -1770,37 +1795,59 @@ fn solve_spp_from_rinex_obs<'a>(
 ) -> NifResult<Term<'a>> {
     let options = decode_rinex_spp_options(obs.obs.header().version, assembly)?;
     let policy = decode_policy(max_pdop, coarse_search_seeds)?;
-    Ok(
-        match core_solve_spp_from_rinex_obs(
-            &source.store,
-            &obs.obs,
-            &options,
+    struct Op<'a> {
+        obs: &'a sidereon_core::rinex::observations::ObservationFile,
+        options: &'a RinexSppOptions,
+        with_geodetic: bool,
+        policy: SolvePolicy,
+    }
+    impl
+        crate::ephemeris_source::RinexSppAssemblyOp<
+            Result<Vec<RinexSppEpochSolution>, RinexSppError>,
+        > for Op<'_>
+    {
+        fn run<S>(self, source: &S) -> NifResult<Result<Vec<RinexSppEpochSolution>, RinexSppError>>
+        where
+            S: EphemerisSource + RinexSppAssemblySource,
+        {
+            Ok(core_solve_spp_from_rinex_obs(
+                source,
+                self.obs,
+                self.options,
+                self.with_geodetic,
+                self.policy,
+            ))
+        }
+    }
+    let result = crate::ephemeris_source::with_rinex_spp_assembly_source(
+        source,
+        Op {
+            obs: &obs.obs,
+            options: &options,
             with_geodetic,
             policy,
-        ) {
-            Ok(epochs) => (atom::ok(), rinex_spp_solution_terms(env, &epochs)).encode(env),
-            Err(error) => (atom::error(), rinex_spp_error_reason(env, error)).encode(env),
         },
-    )
+    )?;
+    Ok(match result {
+        Ok(epochs) => (atom::ok(), rinex_spp_solution_terms(env, &epochs)).encode(env),
+        Err(error) => (atom::error(), rinex_spp_error_reason(env, error)).encode(env),
+    })
 }
 
 #[rustler::nif]
 fn rinex_spp_receive_time_scale(source: Term<'_>) -> NifResult<Option<String>> {
-    if let Ok(handle) = source.decode::<ResourceArc<BroadcastResource>>() {
-        return Ok(handle
-            .store
-            .rinex_spp_receive_time_scale()
-            .map(|scale| scale.abbrev().to_string()));
+    struct Op;
+    impl crate::ephemeris_source::RinexSppAssemblyOp<Option<String>> for Op {
+        fn run<S>(self, source: &S) -> NifResult<Option<String>>
+        where
+            S: EphemerisSource + RinexSppAssemblySource,
+        {
+            Ok(source
+                .rinex_spp_receive_time_scale()
+                .map(|scale| scale.abbrev().to_string()))
+        }
     }
-    if let Ok(handle) = source.decode::<ResourceArc<Sp3Resource>>() {
-        return Ok(handle
-            .sp3
-            .rinex_spp_receive_time_scale()
-            .map(|scale| scale.abbrev().to_string()));
-    }
-    Err(Error::Term(Box::new(
-        "expected a broadcast or SP3 ephemeris source handle",
-    )))
+    crate::ephemeris_source::with_rinex_spp_assembly_source(source, Op)
 }
 
 /// Encode a [`FixSource`] as the Elixir provenance term carried alongside a
@@ -2684,7 +2731,7 @@ type MsmTime = (String, u32, f64, ((i32, u8, u8), (u8, u8, f64)));
 #[rustler::nif(schedule = "DirtyCpu")]
 fn spp_inputs_from_rtcm_msm<'a>(
     env: Env<'a>,
-    source: ResourceArc<BroadcastResource>,
+    source: Term<'a>,
     messages: Vec<crate::rtcm::MsmMessageFields>,
     times: Vec<MsmTime>,
     assembly: AssemblyOptions<'a>,
@@ -2726,12 +2773,39 @@ fn spp_inputs_from_rtcm_msm<'a>(
         epochs.insert((system_from_letter(&system)?, time), (seconds, epoch));
     }
     let options = decode_rinex_spp_options(3.0, assembly)?;
-    let result = sidereon_core::positioning::spp_inputs_from_rtcm_msm(
-        &checked,
-        &source.store,
-        &options,
-        |system, time| epochs.get(&(system, time)).copied(),
-    );
+    struct Op<'a> {
+        checked: &'a [sidereon_core::rtcm::MsmMessage],
+        options: &'a RinexSppOptions,
+        epochs: &'a BTreeMap<(GnssSystem, u32), (f64, ObsEpochTime)>,
+    }
+    impl
+        crate::ephemeris_source::RinexSppAssemblyOp<
+            Result<Vec<sidereon_core::positioning::RtcmSppEpochInputs>, RinexSppError>,
+        > for Op<'_>
+    {
+        fn run<S>(
+            self,
+            source: &S,
+        ) -> NifResult<Result<Vec<sidereon_core::positioning::RtcmSppEpochInputs>, RinexSppError>>
+        where
+            S: EphemerisSource + RinexSppAssemblySource,
+        {
+            Ok(sidereon_core::positioning::spp_inputs_from_rtcm_msm(
+                self.checked,
+                source,
+                self.options,
+                |system, time| self.epochs.get(&(system, time)).copied(),
+            ))
+        }
+    }
+    let result = crate::ephemeris_source::with_rinex_spp_assembly_source(
+        source,
+        Op {
+            checked: &checked,
+            options: &options,
+            epochs: &epochs,
+        },
+    )?;
     Ok(match result {
         Ok(epochs) => {
             let rows: Vec<_> = epochs

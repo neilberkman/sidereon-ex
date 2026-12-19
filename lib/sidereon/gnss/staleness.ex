@@ -38,6 +38,7 @@ defmodule Sidereon.GNSS.Staleness do
   integer seconds, so an IONEX request must be a whole-second epoch.
   """
 
+  alias Sidereon.GNSS.EphemerisSource
   alias Sidereon.GNSS.SP3
   alias Sidereon.GNSS.Time
   alias Sidereon.NIF
@@ -136,6 +137,16 @@ defmodule Sidereon.GNSS.Staleness do
     @doc "Return the query time scale of the selected SP3 product."
     @spec query_time_scale(t()) :: String.t() | nil
     def query_time_scale(%__MODULE__{sp3: sp3}), do: SP3.query_time_scale(sp3)
+
+    @doc """
+    Evaluate ECEF position in metres and optional clock offset in seconds at
+    `t_j2000_s` using the record selected at `selection_j2000_s`.
+    """
+    @spec try_position_optional_clock_selected_at_j2000_s(t(), String.t(), number(), number()) ::
+            {:ok, EphemerisSource.optional_clock_state() | nil} | {:error, term()}
+    def try_position_optional_clock_selected_at_j2000_s(%__MODULE__{sp3: sp3}, sat_id, t_j2000_s, selection_j2000_s) do
+      SP3.try_position_optional_clock_selected_at_j2000_s(sp3, sat_id, t_j2000_s, selection_j2000_s)
+    end
   end
 
   defmodule IonexSelection do

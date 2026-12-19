@@ -5,7 +5,7 @@
 //! Run from this directory with the published core version in `Cargo.lock`.
 //!
 //! ```text
-//! SIDEREON_CORE_REV=4.5.1 cargo run --locked --release -- ../../fixtures
+//! SIDEREON_CORE_REV=4.6.0 cargo run --locked --release -- ../../fixtures
 //! ```
 //!
 //! Each golden holds the inputs the test hands to the binding and the core's
@@ -15,8 +15,10 @@
 mod astrodynamics;
 mod benchmarks;
 mod defaults;
+mod gnss_surfaces;
 mod positioning_models;
 mod reference_models;
+mod satellite_events;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -73,13 +75,31 @@ struct Context {
 }
 
 fn main() {
-    let fixtures: PathBuf = std::env::args()
-        .nth(1)
+    let mut args = std::env::args().skip(1);
+    let fixtures: PathBuf = args
+        .next()
         .map(PathBuf::from)
-        .expect("usage: sidereon_ex_core_goldens <test/fixtures directory>");
+        .expect("usage: sidereon_ex_core_goldens <test/fixtures directory> [--only <suite>]");
+    let mut only: Option<String> = None;
+    while let Some(arg) = args.next() {
+        if arg == "--only" {
+            only = Some(args.next().expect("missing suite name after --only"));
+        } else {
+            panic!("unexpected argument: {arg}");
+        }
+    }
     let revision = std::env::var("SIDEREON_CORE_REV")
         .expect("set SIDEREON_CORE_REV to the core version in Cargo.lock");
     let ctx = Context { fixtures, revision };
+
+    if let Some(suite) = only.as_deref() {
+        if suite == "satellite_events" {
+            satellite_events::write_goldens(&ctx);
+        } else {
+            gnss_surfaces::write_suite(&ctx, suite);
+        }
+        return;
+    }
 
     scenario_expected(&ctx, "g01_two_epochs");
     spp_trace(&ctx);
@@ -94,6 +114,8 @@ fn main() {
     astrodynamics::write_goldens(&ctx);
     reference_models::write_goldens(&ctx);
     positioning_models::write_goldens(&ctx);
+    gnss_surfaces::write_goldens(&ctx);
+    satellite_events::write_goldens(&ctx);
 }
 
 fn source(ctx: &Context, what: &str) -> String {

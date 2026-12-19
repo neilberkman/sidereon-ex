@@ -17,6 +17,7 @@ defmodule Sidereon.GNSS.SBAS do
   alias Sidereon.GNSS.ARAIM
   alias Sidereon.GNSS.Broadcast
   alias Sidereon.GNSS.Core.Types
+  alias Sidereon.GNSS.EphemerisSource
   alias Sidereon.GNSS.Positioning
   alias Sidereon.GNSS.Positioning.Decode
   alias Sidereon.GNSS.SBAS
@@ -69,6 +70,69 @@ defmodule Sidereon.GNSS.SBAS do
   @type departure ::
           {:unrecognized_preamble, 0..255}
           | {:declared_message_type, 0..63, 0..63}
+
+  defmodule CorrectedEphemeris do
+    @moduledoc """
+    A broadcast ephemeris paired with an SBAS correction store, GEO satellite id,
+    and mode, usable anywhere an ephemeris source is accepted.
+    """
+
+    alias Sidereon.GNSS.SBAS
+
+    @enforce_keys [:broadcast, :store, :geo_id]
+    defstruct [:broadcast, :store, :geo_id, mode: :mixed]
+
+    @type t :: %__MODULE__{
+            broadcast: Broadcast.t(),
+            store: SBAS.t(),
+            geo_id: String.t(),
+            mode: atom() | String.t()
+          }
+
+    @doc "Create a configured SBAS-corrected broadcast ephemeris source."
+    @spec new(Broadcast.t(), SBAS.t(), String.t(), keyword()) :: t()
+    def new(%Broadcast{} = broadcast, %SBAS{} = store, geo_id, opts \\ []) when is_binary(geo_id) and is_list(opts) do
+      %__MODULE__{
+        broadcast: broadcast,
+        store: store,
+        geo_id: geo_id,
+        mode: Keyword.get(opts, :mode, :mixed)
+      }
+    end
+
+    @doc """
+    Evaluate SBAS-corrected ECEF position in metres and optional clock offset
+    in seconds at `t_j2000_s` for the record selected at `selection_j2000_s`.
+    """
+    @spec try_position_optional_clock_selected_at_j2000_s(t(), String.t(), number(), number()) ::
+            {:ok, EphemerisSource.optional_clock_state() | nil} | {:error, term()}
+    def try_position_optional_clock_selected_at_j2000_s(%__MODULE__{} = source, sat_id, t_j2000_s, selection_j2000_s) do
+      EphemerisSource.try_position_optional_clock_selected_at_j2000_s(
+        source,
+        sat_id,
+        t_j2000_s,
+        selection_j2000_s
+      )
+    end
+  end
+
+  @doc false
+  @spec corrected_ephemeris_nif_term(CorrectedEphemeris.t()) :: {:ok, tuple()} | {:error, term()}
+  def corrected_ephemeris_nif_term(%CorrectedEphemeris{
+        broadcast: %Broadcast{handle: broadcast},
+        store: %__MODULE__{handle: store},
+        geo_id: geo_id,
+        mode: mode
+      })
+      when is_reference(broadcast) and is_reference(store) and is_binary(geo_id) do
+    if mode in [:mixed, :mixed_augmentation, :sbas_only] or is_binary(mode) do
+      {:ok, {:sbas, broadcast, store, geo_id, mode_name(mode)}}
+    else
+      {:error, :invalid_sbas_mode}
+    end
+  end
+
+  def corrected_ephemeris_nif_term(%CorrectedEphemeris{}), do: {:error, :invalid_source}
 
   defmodule Message do
     @moduledoc """
@@ -1016,6 +1080,39 @@ defmodule Sidereon.GNSS.SBAS do
     NIF.sbas_query_time_scale(broadcast, store, geo_id, mode_name(Keyword.get(opts, :mode, :mixed)))
   rescue
     error in ErlangError -> NifCall.error(error, __STACKTRACE__, :sbas_query_time_scale)
+  end
+
+  @doc """
+  Evaluate SBAS-corrected ECEF position in metres and optional clock offset in
+  seconds at `t_j2000_s` for the record selected at `selection_j2000_s`.
+  """
+  @spec try_position_optional_clock_selected_at_j2000_s(
+          Broadcast.t(),
+          t(),
+          String.t(),
+          String.t(),
+          number(),
+          number(),
+          keyword()
+        ) :: {:ok, EphemerisSource.optional_clock_state() | nil} | {:error, term()}
+  def try_position_optional_clock_selected_at_j2000_s(
+        %Broadcast{} = broadcast,
+        %__MODULE__{} = store,
+        geo_id,
+        satellite_id,
+        t_j2000_s,
+        selection_j2000_s,
+        opts \\ []
+      )
+      when is_binary(geo_id) and is_binary(satellite_id) and is_number(t_j2000_s) and is_number(selection_j2000_s) and
+             is_list(opts) do
+    broadcast
+    |> CorrectedEphemeris.new(store, geo_id, opts)
+    |> CorrectedEphemeris.try_position_optional_clock_selected_at_j2000_s(
+      satellite_id,
+      t_j2000_s,
+      selection_j2000_s
+    )
   end
 
   @doc """

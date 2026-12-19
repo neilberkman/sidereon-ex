@@ -10,6 +10,7 @@ defmodule Sidereon.GNSS.SPP do
 
   alias Sidereon.Constants
   alias Sidereon.GNSS.Broadcast
+  alias Sidereon.GNSS.EphemerisSource
   alias Sidereon.GNSS.Ionosphere.Numeric
   alias Sidereon.GNSS.Positioning
   alias Sidereon.GNSS.Positioning.Decode
@@ -18,6 +19,52 @@ defmodule Sidereon.GNSS.SPP do
   alias Sidereon.GNSS.RTCM
   alias Sidereon.GNSS.SP3
   alias Sidereon.NIF
+
+  defmodule RinexSppSource do
+    @moduledoc """
+    Delegating ephemeris source that lets a precise product (or any exposed
+    ephemeris source) solve with optional broadcast NAV metadata during RINEX
+    SPP assembly.
+
+    Matches `sidereon::RinexSppSource`. Use `with_broadcast_context/2` for the
+    precise-SP3-plus-RINEX-NAV path, where the precise ephemeris supplies
+    satellite states and the broadcast product supplies ionosphere coefficients,
+    GLONASS FDMA channels, and broadcast clocks for RTKLIB precise placement.
+    """
+
+    @enforce_keys [:ephemeris]
+    defstruct [:ephemeris, :broadcast]
+
+    @type t :: %__MODULE__{
+            ephemeris: EphemerisSource.t(),
+            broadcast: Broadcast.t() | nil
+          }
+
+    @doc "Build a delegating RINEX SPP source with no broadcast assembly context."
+    @spec new(EphemerisSource.t()) :: t()
+    def new(ephemeris), do: %__MODULE__{ephemeris: ephemeris, broadcast: nil}
+
+    @doc "Build a delegating RINEX SPP source paired with broadcast NAV metadata."
+    @spec with_broadcast_context(EphemerisSource.t(), Broadcast.t()) :: t()
+    def with_broadcast_context(ephemeris, %Broadcast{} = broadcast) do
+      %__MODULE__{ephemeris: ephemeris, broadcast: broadcast}
+    end
+
+    @doc """
+    Evaluate ECEF position in metres and optional clock offset in seconds at
+    `t_j2000_s` using the record selected at `selection_j2000_s`.
+    """
+    @spec try_position_optional_clock_selected_at_j2000_s(t(), String.t(), number(), number()) ::
+            {:ok, EphemerisSource.optional_clock_state() | nil} | {:error, term()}
+    def try_position_optional_clock_selected_at_j2000_s(%__MODULE__{} = source, sat_id, t_j2000_s, selection_j2000_s) do
+      EphemerisSource.try_position_optional_clock_selected_at_j2000_s(
+        source,
+        sat_id,
+        t_j2000_s,
+        selection_j2000_s
+      )
+    end
+  end
 
   @default_huber_k 1.345
   @default_huber_sigma 1.0
@@ -120,21 +167,37 @@ defmodule Sidereon.GNSS.SPP do
           | {:max_gdop, number()}
           | {:coarse_search_seeds, pos_integer()}
 
+  @typedoc "Sources accepted by the RINEX SPP assembly and solve helpers."
+  @type rinex_spp_source :: Broadcast.t() | SP3.t() | RinexSppSource.t()
+
   @doc """
   Return the time scale of the receive epochs RINEX SPP assembly supplies for `source`,
   or `nil` when assembly keeps the observation file's own scale.
 
   A `Sidereon.GNSS.Broadcast` source returns `"GPST"`. A `Sidereon.GNSS.SP3` source
-  returns its declared product time scale.
+  returns its declared product time scale. A `Sidereon.GNSS.SPP.RinexSppSource`
+  returns its underlying ephemeris source's query time scale.
+
+  Raises `ArgumentError` when `source` is not one of these or is misconfigured.
   """
-  @spec rinex_spp_receive_time_scale(Broadcast.t() | SP3.t()) :: String.t() | nil
-  def rinex_spp_receive_time_scale(%Broadcast{handle: handle}), do: NIF.rinex_spp_receive_time_scale(handle)
-  def rinex_spp_receive_time_scale(%SP3{handle: handle}), do: NIF.rinex_spp_receive_time_scale(handle)
+  @spec rinex_spp_receive_time_scale(rinex_spp_source()) :: String.t() | nil
+  def rinex_spp_receive_time_scale(source) do
+    with {:ok, source_term} <- EphemerisSource.rinex_spp_to_nif_term(source),
+         scale when is_binary(scale) or is_nil(scale) <- NIF.rinex_spp_receive_time_scale(source_term) do
+      scale
+    else
+      {:error, :invalid_source} -> raise ArgumentError, "expected a Broadcast, SP3, or RinexSppSource"
+      {:error, reason} when is_binary(reason) -> raise ArgumentError, reason
+      {:error, reason} -> raise ArgumentError, "misconfigured source: #{inspect(reason)}"
+    end
+  end
 
   @doc """
-  Assemble usable RINEX OBS epochs into SPP inputs using a broadcast NAV product.
+  Assemble usable RINEX OBS epochs into SPP inputs using a broadcast NAV,
+  precise SP3, or `Sidereon.GNSS.SPP.RinexSppSource` product.
 
-  `source` is a parsed `Sidereon.GNSS.Broadcast` product and `obs` is a parsed
+  `source` is a `Sidereon.GNSS.Broadcast`, `Sidereon.GNSS.SP3`, or
+  `Sidereon.GNSS.SPP.RinexSppSource`, and `obs` is a parsed
   `Sidereon.GNSS.RINEX.Observations` product. The returned list has one element
   per usable non-event RINEX epoch with at least one selected pseudorange.
   An observation receive epoch with no label in GPS time or the ephemeris time
@@ -159,23 +222,26 @@ defmodule Sidereon.GNSS.SPP do
     * `:huber` plus `:huber_k`, `:huber_sigma`, `:huber_max_iter` - optional
       robust reweighting for each assembled solve.
   """
-  @spec spp_inputs_from_rinex_obs(Broadcast.t(), Observations.t(), [rinex_option()]) ::
+  @spec spp_inputs_from_rinex_obs(rinex_spp_source(), Observations.t(), [rinex_option()]) ::
           {:ok, [EpochInputs.t()]} | {:error, term()}
   def spp_inputs_from_rinex_obs(source, obs, opts \\ [])
 
-  def spp_inputs_from_rinex_obs(%Broadcast{handle: source}, %Observations{handle: obs}, opts) when is_list(opts) do
-    source
-    |> call_inputs(obs, opts)
+  def spp_inputs_from_rinex_obs(source, %Observations{handle: obs}, opts) when is_list(opts) do
+    with {:ok, source_term} <- EphemerisSource.rinex_spp_to_nif_term(source) do
+      call_inputs(source_term, obs, opts)
+    end
   end
 
-  def spp_inputs_from_rinex_obs(%Observations{} = obs, %Broadcast{} = source, opts) when is_list(opts) do
+  def spp_inputs_from_rinex_obs(%Observations{handle: _} = obs, source, opts) when is_list(opts) do
     spp_inputs_from_rinex_obs(source, obs, opts)
   end
 
   @doc """
   Assemble RINEX OBS epochs and solve each epoch serially with SPP.
 
-  The source and RINEX observation arguments match `spp_inputs_from_rinex_obs/3`.
+  The source and RINEX observation arguments match `spp_inputs_from_rinex_obs/3`
+  and accept `Sidereon.GNSS.Broadcast`, `Sidereon.GNSS.SP3`, or
+  `Sidereon.GNSS.SPP.RinexSppSource`.
   Observation-assembly errors retain their core category, for example
   `{:error, {:observation, {:parse, message}}}` or
   `{:error, {:observation, {:invalid_input, message}}}`. Other core errors use
@@ -192,18 +258,19 @@ defmodule Sidereon.GNSS.SPP do
     * `:max_gdop` - optional positive GDOP ceiling.
     * `:coarse_search_seeds` - optional positive cold-start search seed count.
   """
-  @spec solve_spp_from_rinex_obs(Broadcast.t(), Observations.t(), [solve_option()]) ::
+  @spec solve_spp_from_rinex_obs(rinex_spp_source(), Observations.t(), [solve_option()]) ::
           {:ok, [EpochSolution.t()]} | {:error, term()}
   def solve_spp_from_rinex_obs(source, obs, opts \\ [])
 
-  def solve_spp_from_rinex_obs(%Broadcast{handle: source}, %Observations{handle: obs}, opts) when is_list(opts) do
-    with :ok <- validate_models(opts),
+  def solve_spp_from_rinex_obs(source, %Observations{handle: obs}, opts) when is_list(opts) do
+    with {:ok, source_term} <- EphemerisSource.rinex_spp_to_nif_term(source),
+         :ok <- validate_models(opts),
          {:ok, max_pdop} <- optional_positive_float(Keyword.get(opts, :max_pdop), :max_pdop),
          {:ok, max_gdop} <- optional_positive_float(Keyword.get(opts, :max_gdop), :max_gdop),
          {:ok, coarse_search_seeds} <-
            optional_positive_integer(Keyword.get(opts, :coarse_search_seeds), :coarse_search_seeds) do
       case NIF.solve_spp_from_rinex_obs(
-             source,
+             source_term,
              obs,
              assembly_options(opts),
              Keyword.get(opts, :with_geodetic, true),
@@ -219,7 +286,7 @@ defmodule Sidereon.GNSS.SPP do
     e in [ErlangError, ArgumentError] -> {:error, nif_error_reason(e)}
   end
 
-  def solve_spp_from_rinex_obs(%Observations{} = obs, %Broadcast{} = source, opts) when is_list(opts) do
+  def solve_spp_from_rinex_obs(%Observations{handle: _} = obs, source, opts) when is_list(opts) do
     solve_spp_from_rinex_obs(source, obs, opts)
   end
 
@@ -233,9 +300,10 @@ defmodule Sidereon.GNSS.SPP do
   end
 
   @doc """
-  Assemble RTCM MSM field maps using broadcast navigation data and the same
-  model selectors as `spp_inputs_from_rinex_obs/3`. The default code policy
-  uses RINEX 3 codes. The initial guess defaults to four zeros.
+  Assemble RTCM MSM field maps using broadcast navigation, SP3, or
+  `Sidereon.GNSS.SPP.RinexSppSource` data and the same model selectors as
+  `spp_inputs_from_rinex_obs/3`. The default code policy uses RINEX 3 codes.
+  The initial guess defaults to four zeros.
 
   For each distinct system letter and raw MSM epoch time, `map_epoch` returns
   `{seconds_since_j2000, {{year, month, day}, {hour, minute, second}}}` or
@@ -246,16 +314,20 @@ defmodule Sidereon.GNSS.SPP do
   Invalid labels give `{:error, {:invalid_msm_epoch, system, time}}`.
   The result keeps stream order.
   """
-  @spec spp_inputs_from_rtcm_msm(Broadcast.t(), [map()], (String.t(), non_neg_integer() -> {number(), tuple()} | nil), [
-          rinex_option()
-        ]) ::
+  @spec spp_inputs_from_rtcm_msm(
+          rinex_spp_source(),
+          [map()],
+          (String.t(), non_neg_integer() -> {number(), tuple()} | nil),
+          [rinex_option()]
+        ) ::
           {:ok, [EpochInputs.t()]} | {:error, term()}
-  def spp_inputs_from_rtcm_msm(%Broadcast{handle: source}, messages, map_epoch, opts \\ []) do
-    with :ok <- validate_models(opts),
+  def spp_inputs_from_rtcm_msm(source, messages, map_epoch, opts \\ []) do
+    with {:ok, source_term} <- EphemerisSource.rinex_spp_to_nif_term(source),
+         :ok <- validate_models(opts),
          {:ok, times} <- msm_times(messages, map_epoch) do
       rows = Enum.map(messages, &RTCM.msm_fields/1)
       assembly = assembly_options(opts)
-      decode_inputs(NIF.spp_inputs_from_rtcm_msm(source, rows, times, assembly), assembly.galileo_ionosphere)
+      decode_inputs(NIF.spp_inputs_from_rtcm_msm(source_term, rows, times, assembly), assembly.galileo_ionosphere)
     end
   rescue
     e in [ErlangError, ArgumentError] -> {:error, nif_error_reason(e)}

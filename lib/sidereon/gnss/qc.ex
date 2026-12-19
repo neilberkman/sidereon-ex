@@ -1333,6 +1333,13 @@ defmodule Sidereon.GNSS.QC do
          :ok <- validate_weights(weights_opt),
          :ok <- validate_max_pdop(Keyword.get(opts, :max_pdop)),
          :ok <- validate_max_gdop(Keyword.get(opts, :max_gdop)),
+         :ok <- validate_optional_number(Keyword.get(opts, :min_plausible_radius_m), :min_plausible_radius_m),
+         :ok <- validate_optional_number(Keyword.get(opts, :max_plausible_radius_m), :max_plausible_radius_m),
+         :ok <-
+           validate_optional_number(
+             Keyword.get(opts, :max_converged_residual_rms_m),
+             :max_converged_residual_rms_m
+           ),
          {:ok, max_exclusions} <- max_exclusions_arg(max_exclusions),
          {:ok, max_exclusion_rms_m} <- exclusion_rms_cap_arg(max_exclusion_rms_m),
          {:ok, pseudorange_code} <- Positioning.pseudorange_code_option(opts),
@@ -1352,6 +1359,15 @@ defmodule Sidereon.GNSS.QC do
 
       broadcast_args = if source == :broadcast, do: [Positioning.use_nequick?(opts)], else: []
 
+      validation_opts =
+        {
+          optional_float(max_pdop),
+          optional_float(Keyword.get(opts, :max_gdop)),
+          optional_float(Keyword.get(opts, :min_plausible_radius_m)),
+          optional_float(Keyword.get(opts, :max_plausible_radius_m)),
+          optional_float(Keyword.get(opts, :max_converged_residual_rms_m))
+        }
+
       result =
         apply(
           NIF,
@@ -1364,7 +1380,7 @@ defmodule Sidereon.GNSS.QC do
               n_systems,
               max_exclusions,
               max_exclusion_rms_m,
-              {optional_float(max_pdop), optional_float(Keyword.get(opts, :max_gdop))},
+              validation_opts,
               pseudorange_code,
               qzss_clock,
               troposphere_model
@@ -1379,6 +1395,10 @@ defmodule Sidereon.GNSS.QC do
 
   defp optional_float(nil), do: nil
   defp optional_float(value), do: value / 1.0
+
+  defp validate_optional_number(nil, _key), do: :ok
+  defp validate_optional_number(value, _key) when is_number(value), do: :ok
+  defp validate_optional_number(_value, key), do: {:error, {:invalid_option, key}}
 
   defp validate_max_gdop(nil), do: :ok
   defp validate_max_gdop(value) when is_number(value) and value > 0.0, do: :ok

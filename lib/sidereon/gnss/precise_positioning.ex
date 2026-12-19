@@ -48,6 +48,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   alias Sidereon.GNSS.Core.Epoch
   alias Sidereon.GNSS.Core.Observations, as: CoreObservations
   alias Sidereon.GNSS.Core.Types, as: CoreTypes
+  alias Sidereon.GNSS.EphemerisSource
   alias Sidereon.GNSS.Ionosphere.Numeric
   alias Sidereon.GNSS.IonosphereFree
   alias Sidereon.GNSS.Positioning
@@ -1010,7 +1011,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
          {:ok, solve_opts} <- solve_options(opts),
          {:ok, auto_init} <- auto_init_term(opts, spp_troposphere),
          {:ok, screen?} <- residual_screen_option(opts) do
-      solve_ppp_auto_init_float_core(sp3, epochs, auto_init, weights, tropo, solve_opts, screen?)
+      solve_ppp_auto_init_float_core(sp3.handle, epochs, auto_init, weights, tropo, solve_opts, screen?)
     end
   end
 
@@ -1843,7 +1844,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
          {:ok, wavelengths} <- ambiguity_wavelengths(sat_ids, opts),
          {:ok, offsets} <- ambiguity_offsets(sat_ids, opts) do
       solve_ppp_auto_init_fixed_core(
-        sp3,
+        sp3.handle,
         epochs,
         auto_init,
         weights,
@@ -1877,23 +1878,29 @@ defmodule Sidereon.GNSS.PrecisePositioning do
 
   Returns `{:ok, solution}` or `{:error, reason}`.
   """
-  @spec solve_ppp_auto_init_float(SP3.t(), list(), keyword()) ::
+  @spec solve_ppp_auto_init_float(EphemerisSource.observable(), list(), keyword()) ::
           {:ok, map()} | {:error, term()}
   def solve_ppp_auto_init_float(source, epoch_observations, opts \\ [])
 
-  def solve_ppp_auto_init_float(%SP3{} = sp3, epoch_observations, opts) when is_list(epoch_observations) do
-    with {:ok, epochs} <- normalize_epoch_observations(epoch_observations),
+  def solve_ppp_auto_init_float(source, epoch_observations, opts) when is_list(epoch_observations) do
+    with {:ok, source_term} <- EphemerisSource.observable_to_nif_term(source),
+         {:ok, epochs} <- normalize_epoch_observations(epoch_observations),
          {:ok, tropo} <- troposphere_options(opts),
          :ok <- ensure_multi_enough(epochs, tropo),
          {:ok, weights} <- weights(opts),
          {:ok, solve_opts} <- solve_options(opts),
          {:ok, auto_init} <- auto_init_term(opts),
          {:ok, screen?} <- residual_screen_option(opts) do
-      solve_ppp_auto_init_float_core(sp3, epochs, auto_init, weights, tropo, solve_opts, screen?)
+      solve_ppp_auto_init_float_core(source_term, epochs, auto_init, weights, tropo, solve_opts, screen?)
     end
   end
 
-  def solve_ppp_auto_init_float(%SP3{}, _epoch_observations, _opts), do: {:error, :no_epochs}
+  def solve_ppp_auto_init_float(source, _epoch_observations, _opts) do
+    case EphemerisSource.observable_to_nif_term(source) do
+      {:ok, _} -> {:error, :no_epochs}
+      {:error, _} = err -> err
+    end
+  end
 
   @doc """
   Solve a static multi-epoch integer-fixed PPP arc with SPP auto-initialization,
@@ -1901,15 +1908,21 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   integer fix, and the ambiguity-conditioned re-solve) to the `sidereon-core`
   `solve_ppp_auto_init_fixed` kernel.
 
+  Accepts any exposed `EphemerisSource + ObservableEphemerisSource` (`SP3`,
+  `Broadcast`, `PreciseEphemeris`, `PreciseEphemeris.Interpolant`,
+  `PreciseEphemeris.InterpolantArtifact`, `SSR.CorrectedEphemeris`, or
+  `SBAS.CorrectedEphemeris`).
+
   Options match `solve_fixed_epochs/3` plus the auto-init options documented on
   `solve_ppp_auto_init_float/3`. Returns `{:ok, solution}` or `{:error, reason}`.
   """
-  @spec solve_ppp_auto_init_fixed(SP3.t(), list(), keyword()) ::
+  @spec solve_ppp_auto_init_fixed(EphemerisSource.observable(), list(), keyword()) ::
           {:ok, map()} | {:error, term()}
   def solve_ppp_auto_init_fixed(source, epoch_observations, opts \\ [])
 
-  def solve_ppp_auto_init_fixed(%SP3{} = sp3, epoch_observations, opts) when is_list(epoch_observations) do
-    with {:ok, epochs} <- normalize_epoch_observations(epoch_observations),
+  def solve_ppp_auto_init_fixed(source, epoch_observations, opts) when is_list(epoch_observations) do
+    with {:ok, source_term} <- EphemerisSource.observable_to_nif_term(source),
+         {:ok, epochs} <- normalize_epoch_observations(epoch_observations),
          {:ok, tropo} <- troposphere_options(opts),
          :ok <- ensure_multi_enough(epochs, tropo),
          {:ok, weights} <- weights(opts),
@@ -1921,7 +1934,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
          {:ok, wavelengths} <- ambiguity_wavelengths(sat_ids, opts),
          {:ok, offsets} <- ambiguity_offsets(sat_ids, opts) do
       solve_ppp_auto_init_fixed_core(
-        sp3,
+        source_term,
         epochs,
         auto_init,
         weights,
@@ -1935,7 +1948,12 @@ defmodule Sidereon.GNSS.PrecisePositioning do
     end
   end
 
-  def solve_ppp_auto_init_fixed(%SP3{}, _epoch_observations, _opts), do: {:error, :no_epochs}
+  def solve_ppp_auto_init_fixed(source, _epoch_observations, _opts) do
+    case EphemerisSource.observable_to_nif_term(source) do
+      {:ok, _} -> {:error, :no_epochs}
+      {:error, _} = err -> err
+    end
+  end
 
   @doc """
   Solve an auto-initialized float PPP arc with the selected core strategy.
@@ -1944,13 +1962,19 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   `solve_ppp_auto_init_float/3`) or `:canonical`. Strategy atoms are ordinary
   Elixir values, so equality and hashing use Elixir's value semantics.
   """
-  @spec solve_ppp_auto_init_float_with_strategy(SP3.t(), list(), :reference | :canonical, keyword()) ::
+  @spec solve_ppp_auto_init_float_with_strategy(
+          EphemerisSource.observable(),
+          list(),
+          :reference | :canonical,
+          keyword()
+        ) ::
           {:ok, map()} | {:error, term()}
   def solve_ppp_auto_init_float_with_strategy(source, epoch_observations, strategy, opts \\ [])
 
-  def solve_ppp_auto_init_float_with_strategy(%SP3{} = sp3, epoch_observations, strategy, opts)
+  def solve_ppp_auto_init_float_with_strategy(source, epoch_observations, strategy, opts)
       when is_list(epoch_observations) do
-    with {:ok, strategy} <- auto_init_strategy(strategy),
+    with {:ok, source_term} <- EphemerisSource.observable_to_nif_term(source),
+         {:ok, strategy} <- auto_init_strategy(strategy),
          {:ok, epochs} <- normalize_epoch_observations(epoch_observations),
          {:ok, tropo} <- troposphere_options(opts),
          :ok <- ensure_multi_enough(epochs, tropo),
@@ -1959,7 +1983,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
          {:ok, auto_init} <- auto_init_term(opts),
          {:ok, screen?} <- residual_screen_option(opts) do
       solve_ppp_auto_init_float_with_strategy_core(
-        sp3,
+        source_term,
         epochs,
         auto_init,
         weights,
@@ -1971,7 +1995,12 @@ defmodule Sidereon.GNSS.PrecisePositioning do
     end
   end
 
-  def solve_ppp_auto_init_float_with_strategy(%SP3{}, _epochs, _strategy, _opts), do: {:error, :no_epochs}
+  def solve_ppp_auto_init_float_with_strategy(source, _epochs, _strategy, _opts) do
+    case EphemerisSource.observable_to_nif_term(source) do
+      {:ok, _} -> {:error, :no_epochs}
+      {:error, _} = err -> err
+    end
+  end
 
   @doc """
   Solve an auto-initialized integer-fixed PPP arc with the selected core strategy.
@@ -1980,13 +2009,19 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   `solve_ppp_auto_init_float_with_strategy/4` and
   `solve_ppp_auto_init_fixed/3`.
   """
-  @spec solve_ppp_auto_init_fixed_with_strategy(SP3.t(), list(), :reference | :canonical, keyword()) ::
+  @spec solve_ppp_auto_init_fixed_with_strategy(
+          EphemerisSource.observable(),
+          list(),
+          :reference | :canonical,
+          keyword()
+        ) ::
           {:ok, map()} | {:error, term()}
   def solve_ppp_auto_init_fixed_with_strategy(source, epoch_observations, strategy, opts \\ [])
 
-  def solve_ppp_auto_init_fixed_with_strategy(%SP3{} = sp3, epoch_observations, strategy, opts)
+  def solve_ppp_auto_init_fixed_with_strategy(source, epoch_observations, strategy, opts)
       when is_list(epoch_observations) do
-    with {:ok, strategy} <- auto_init_strategy(strategy),
+    with {:ok, source_term} <- EphemerisSource.observable_to_nif_term(source),
+         {:ok, strategy} <- auto_init_strategy(strategy),
          {:ok, epochs} <- normalize_epoch_observations(epoch_observations),
          {:ok, tropo} <- troposphere_options(opts),
          :ok <- ensure_multi_enough(epochs, tropo),
@@ -1999,7 +2034,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
          {:ok, wavelengths} <- ambiguity_wavelengths(sat_ids, opts),
          {:ok, offsets} <- ambiguity_offsets(sat_ids, opts) do
       solve_ppp_auto_init_fixed_with_strategy_core(
-        sp3,
+        source_term,
         epochs,
         auto_init,
         weights,
@@ -2014,7 +2049,12 @@ defmodule Sidereon.GNSS.PrecisePositioning do
     end
   end
 
-  def solve_ppp_auto_init_fixed_with_strategy(%SP3{}, _epochs, _strategy, _opts), do: {:error, :no_epochs}
+  def solve_ppp_auto_init_fixed_with_strategy(source, _epochs, _strategy, _opts) do
+    case EphemerisSource.observable_to_nif_term(source) do
+      {:ok, _} -> {:error, :no_epochs}
+      {:error, _} = err -> err
+    end
+  end
 
   defp solve_ppp_float_core(%SP3{handle: handle}, epochs, initial, weights, tropo, solve_opts, screen?) do
     case NIF.precise_positioning_solve_ppp_float(
@@ -2108,9 +2148,9 @@ defmodule Sidereon.GNSS.PrecisePositioning do
     end
   end
 
-  defp solve_ppp_auto_init_float_core(%SP3{handle: handle}, epochs, auto_init, weights, tropo, solve_opts, screen?) do
+  defp solve_ppp_auto_init_float_core(source_term, epochs, auto_init, weights, tropo, solve_opts, screen?) do
     case NIF.precise_positioning_solve_ppp_auto_init_float(
-           handle,
+           source_term,
            core_epoch_terms(epochs, tropo),
            auto_init,
            {weights.code, weights.phase, weights.elevation_weighting?},
@@ -2127,7 +2167,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   end
 
   defp solve_ppp_auto_init_fixed_core(
-         %SP3{handle: handle},
+         source_term,
          epochs,
          auto_init,
          weights,
@@ -2139,7 +2179,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
          offsets
        ) do
     case NIF.precise_positioning_solve_ppp_auto_init_fixed(
-           handle,
+           source_term,
            core_epoch_terms(epochs, tropo),
            auto_init,
            {weights.code, weights.phase, weights.elevation_weighting?},
@@ -2157,7 +2197,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   end
 
   defp solve_ppp_auto_init_float_with_strategy_core(
-         %SP3{handle: handle},
+         source_term,
          epochs,
          auto_init,
          weights,
@@ -2167,7 +2207,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
          strategy
        ) do
     case NIF.precise_positioning_solve_ppp_auto_init_float_with_strategy(
-           handle,
+           source_term,
            core_epoch_terms(epochs, tropo),
            auto_init,
            {weights.code, weights.phase, weights.elevation_weighting?},
@@ -2185,7 +2225,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   end
 
   defp solve_ppp_auto_init_fixed_with_strategy_core(
-         %SP3{handle: handle},
+         source_term,
          epochs,
          auto_init,
          weights,
@@ -2198,7 +2238,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
          strategy
        ) do
     case NIF.precise_positioning_solve_ppp_auto_init_fixed_with_strategy(
-           handle,
+           source_term,
            core_epoch_terms(epochs, tropo),
            auto_init,
            {weights.code, weights.phase, weights.elevation_weighting?},

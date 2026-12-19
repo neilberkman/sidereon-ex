@@ -1,0 +1,477 @@
+{
+  "source": "sidereon-core 4.6.0 IGS satellite metadata SINEX and dated constellation catalogs",
+  "header": {
+    "version": "2.02",
+    "file_agency": "DLR",
+    "created": "2026:345:52596",
+    "data_agency": "DLR",
+    "data_start": "1978:053:00000",
+    "data_end": null,
+    "line": "%=SNX 2.02 DLR 26:345:52596 DLR 78:053:00000 00:000:00000 P 00000 0"
+  },
+  "counts": {
+    "identifiers": 297,
+    "orbital_slots": 262,
+    "prn_assignments": 409,
+    "frequency_channels": 158,
+    "masses": 514,
+    "centers_of_mass": 508,
+    "eccentricities": 442,
+    "transmit_powers": 232,
+    "other_blocks": 2,
+    "all_reassignments": 233,
+    "satellites_2026_154": 148
+  },
+  "other_blocks": [
+    {
+      "name": "FILE/REFERENCE",
+      "line": 4,
+      "len": 12
+    },
+    {
+      "name": "FILE/COMMENT",
+      "line": 21,
+      "len": 954
+    }
+  ],
+  "g074": {
+    "cospar_id": "2018-109A",
+    "norad_id": 43873,
+    "block": "GPS-IIIA",
+    "launch_date": "2018:357:00000",
+    "decommission_epoch": null,
+    "prn_2026": "G04",
+    "mass_kg_bits": "0x40a0e20000000000",
+    "tx_power_w": 300,
+    "slot": {
+      "plane": "6",
+      "slot": "F4",
+      "comment": "[PL01] March 1, 2023"
+    }
+  },
+  "g001_1980": {
+    "svn": "G001",
+    "prn": "G04",
+    "cospar_id": "1978-020A",
+    "norad_id": 10684,
+    "block": "GPS-I",
+    "launch_date": "1978:053:00000",
+    "decommission_epoch": "1985:199:00000",
+    "mass_kg_bits": "0x407c700000000000",
+    "tx_power_w": 50,
+    "frequency_channel": null
+  },
+  "e102_mass_bits": {
+    "before": "0x4085ba9fbe76c8b4",
+    "after": "0x4085ba8b43958106"
+  },
+  "e101_com_bits": [
+    "0xbff34af4f0d844d0",
+    "0xbfe420c49ba5e354",
+    "0x3fe1b573eab367a1"
+  ],
+  "j001_eccentricities": [
+    {
+      "equipment": "QZSS",
+      "technique": "Gnss",
+      "position_m": [
+        "0x3f5205bc01a36e2f",
+        "0xbf5a36e2eb1c432d",
+        "0x3ffd182a9930be0e"
+      ],
+      "line": 3595
+    },
+    {
+      "equipment": "LRA_QZS_1",
+      "technique": "Slr",
+      "position_m": [
+        "0x3ff2666666666666",
+        "0x3fe199999999999a",
+        "0x4012056d5cfaacda"
+      ],
+      "line": 3596
+    }
+  ],
+  "r802_channel_2020": -2,
+  "g04_history_svns": [
+    "G001",
+    "G034",
+    "G049",
+    "G032",
+    "G034",
+    "G049",
+    "G038",
+    "G036",
+    "G049",
+    "G036",
+    "G074",
+    "G036",
+    "G074"
+  ],
+  "gps_reassignments_2019": [
+    {
+      "prn": "G04",
+      "epoch": "2019:009:00000",
+      "from_svn": "G036",
+      "from_end": "2019:005:00000",
+      "to_svn": "G074"
+    },
+    {
+      "prn": "G04",
+      "epoch": "2019:194:00000",
+      "from_svn": "G074",
+      "from_end": "2019:194:00000",
+      "to_svn": "G036"
+    },
+    {
+      "prn": "G04",
+      "epoch": "2019:294:00000",
+      "from_svn": "G036",
+      "from_end": "2019:282:00000",
+      "to_svn": "G074"
+    }
+  ],
+  "constellation": {
+    "gps_2026_svns": [
+      80,
+      61,
+      69,
+      74,
+      50,
+      67,
+      48,
+      72,
+      68,
+      73,
+      78,
+      58,
+      83,
+      77,
+      55,
+      56,
+      53,
+      75,
+      59,
+      82,
+      81,
+      44,
+      76,
+      65,
+      62,
+      71,
+      66,
+      79,
+      57,
+      64,
+      52,
+      70
+    ],
+    "gps_2026_norads": [
+      62339,
+      28474,
+      40294,
+      43873,
+      35752,
+      39741,
+      32711,
+      40730,
+      40105,
+      41019,
+      48859,
+      29601,
+      68791,
+      46826,
+      32260,
+      27663,
+      28874,
+      44506,
+      28190,
+      67588,
+      64202,
+      26407,
+      45854,
+      38833,
+      36585,
+      40534,
+      39166,
+      55268,
+      32384,
+      39533,
+      29486,
+      41328
+    ],
+    "gps_2026_without_norad_id": [],
+    "glo_2026_channels": [
+      {
+        "sp3_id": "R01",
+        "fdma_channel": 1,
+        "frequency_channel": 1
+      },
+      {
+        "sp3_id": "R02",
+        "fdma_channel": -4,
+        "frequency_channel": -4
+      },
+      {
+        "sp3_id": "R03",
+        "fdma_channel": 5,
+        "frequency_channel": 5
+      },
+      {
+        "sp3_id": "R04",
+        "fdma_channel": 6,
+        "frequency_channel": 6
+      },
+      {
+        "sp3_id": "R05",
+        "fdma_channel": 1,
+        "frequency_channel": 1
+      },
+      {
+        "sp3_id": "R06",
+        "fdma_channel": -4,
+        "frequency_channel": -4
+      },
+      {
+        "sp3_id": "R07",
+        "fdma_channel": 5,
+        "frequency_channel": 5
+      },
+      {
+        "sp3_id": "R08",
+        "fdma_channel": 6,
+        "frequency_channel": 6
+      },
+      {
+        "sp3_id": "R09",
+        "fdma_channel": -2,
+        "frequency_channel": -2
+      },
+      {
+        "sp3_id": "R10",
+        "fdma_channel": -7,
+        "frequency_channel": -7
+      },
+      {
+        "sp3_id": "R11",
+        "fdma_channel": 0,
+        "frequency_channel": 0
+      },
+      {
+        "sp3_id": "R12",
+        "fdma_channel": -1,
+        "frequency_channel": -1
+      },
+      {
+        "sp3_id": "R13",
+        "fdma_channel": -2,
+        "frequency_channel": -2
+      },
+      {
+        "sp3_id": "R14",
+        "fdma_channel": -7,
+        "frequency_channel": -7
+      },
+      {
+        "sp3_id": "R15",
+        "fdma_channel": 0,
+        "frequency_channel": 0
+      },
+      {
+        "sp3_id": "R16",
+        "fdma_channel": -1,
+        "frequency_channel": -1
+      },
+      {
+        "sp3_id": "R17",
+        "fdma_channel": 4,
+        "frequency_channel": 4
+      },
+      {
+        "sp3_id": "R18",
+        "fdma_channel": -3,
+        "frequency_channel": -3
+      },
+      {
+        "sp3_id": "R19",
+        "fdma_channel": 3,
+        "frequency_channel": 3
+      },
+      {
+        "sp3_id": "R20",
+        "fdma_channel": 2,
+        "frequency_channel": 2
+      },
+      {
+        "sp3_id": "R21",
+        "fdma_channel": 4,
+        "frequency_channel": 4
+      },
+      {
+        "sp3_id": "R22",
+        "fdma_channel": -3,
+        "frequency_channel": -3
+      },
+      {
+        "sp3_id": "R23",
+        "fdma_channel": 3,
+        "frequency_channel": 3
+      },
+      {
+        "sp3_id": "R24",
+        "fdma_channel": 2,
+        "frequency_channel": 2
+      },
+      {
+        "sp3_id": "R25",
+        "fdma_channel": null,
+        "frequency_channel": null
+      },
+      {
+        "sp3_id": "R26",
+        "fdma_channel": -6,
+        "frequency_channel": -6
+      },
+      {
+        "sp3_id": "R27",
+        "fdma_channel": -5,
+        "frequency_channel": -5
+      },
+      {
+        "sp3_id": "R28",
+        "fdma_channel": null,
+        "frequency_channel": 7
+      }
+    ],
+    "navic_2026_count": 10,
+    "navic_2026_without_norad_count": 0,
+    "gps_2026_diff_svn": [
+      {
+        "prn": 13,
+        "from": 43,
+        "to": 83
+      },
+      {
+        "prn": 20,
+        "from": 51,
+        "to": 82
+      }
+    ],
+    "overlaid_june": [
+      {
+        "sp3_id": "G03",
+        "svn": 69,
+        "norad_id": 40294,
+        "fdma_channel": null,
+        "metadata": {
+          "svn": "G069",
+          "norad_id": 40294,
+          "cospar_id": "2014-068A",
+          "block": "GPS-IIF",
+          "frequency_channel": null
+        },
+        "metadata_conflict": null
+      },
+      {
+        "sp3_id": "G05",
+        "svn": 50,
+        "norad_id": 35752,
+        "fdma_channel": null,
+        "metadata": {
+          "svn": "G050",
+          "norad_id": 35752,
+          "cospar_id": "2009-043A",
+          "block": "GPS-IIR-M",
+          "frequency_channel": null
+        },
+        "metadata_conflict": null
+      },
+      {
+        "sp3_id": "G13",
+        "svn": 83,
+        "norad_id": 68791,
+        "fdma_channel": null,
+        "metadata": {
+          "svn": "G083",
+          "norad_id": 68791,
+          "cospar_id": "2026-087A",
+          "block": "GPS-IIIA",
+          "frequency_channel": null
+        },
+        "metadata_conflict": null
+      },
+      {
+        "sp3_id": "G19",
+        "svn": 59,
+        "norad_id": 28190,
+        "fdma_channel": null,
+        "metadata": {
+          "svn": "G059",
+          "norad_id": 28190,
+          "cospar_id": "2004-009A",
+          "block": "GPS-IIR-B",
+          "frequency_channel": null
+        },
+        "metadata_conflict": null
+      }
+    ],
+    "overlaid_april": [
+      {
+        "sp3_id": "G03",
+        "svn": 69,
+        "norad_id": 40294,
+        "fdma_channel": null,
+        "metadata": {
+          "svn": "G069",
+          "norad_id": 40294,
+          "cospar_id": "2014-068A",
+          "block": "GPS-IIF",
+          "frequency_channel": null
+        },
+        "metadata_conflict": null
+      },
+      {
+        "sp3_id": "G05",
+        "svn": 50,
+        "norad_id": 35752,
+        "fdma_channel": null,
+        "metadata": {
+          "svn": "G050",
+          "norad_id": 35752,
+          "cospar_id": "2009-043A",
+          "block": "GPS-IIR-M",
+          "frequency_channel": null
+        },
+        "metadata_conflict": null
+      },
+      {
+        "sp3_id": "G13",
+        "svn": null,
+        "norad_id": 68791,
+        "fdma_channel": null,
+        "metadata": null,
+        "metadata_conflict": {
+          "svn": "G043",
+          "norad_id": 24876,
+          "cospar_id": "1997-035A",
+          "block": "GPS-IIR-A",
+          "frequency_channel": null
+        }
+      },
+      {
+        "sp3_id": "G19",
+        "svn": 59,
+        "norad_id": 28190,
+        "fdma_channel": null,
+        "metadata": {
+          "svn": "G059",
+          "norad_id": 28190,
+          "cospar_id": "2004-009A",
+          "block": "GPS-IIR-B",
+          "frequency_channel": null
+        },
+        "metadata_conflict": null
+      }
+    ]
+  }
+}

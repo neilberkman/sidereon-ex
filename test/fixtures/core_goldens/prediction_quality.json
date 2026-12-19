@@ -1,0 +1,712 @@
+{
+  "source": "sidereon-core 4.6.0 Prediction quality, continuity, and optional-clock reads",
+  "constants": {
+    "max_span_epochs": 1000000,
+    "default_grid_latitude_bands": 36,
+    "default_grid_longitudes": 72,
+    "max_grid_receivers": 1000000
+  },
+  "small_grid_2x3_positions": [
+    [
+      "0xc14516b028ea2c82",
+      "0xc1524366ac0c9378",
+      "0xc1483022de210d12"
+    ],
+    [
+      "0x415516b028ea2c7f",
+      "0x0000000000000000",
+      "0xc1483022de210d12"
+    ],
+    [
+      "0xc14516b028ea2c82",
+      "0x41524366ac0c9378",
+      "0xc1483022de210d12"
+    ],
+    [
+      "0xc14516b028ea2c82",
+      "0xc1524366ac0c9378",
+      "0x41483022de210d12"
+    ],
+    [
+      "0x415516b028ea2c7f",
+      "0x0000000000000000",
+      "0x41483022de210d12"
+    ],
+    [
+      "0xc14516b028ea2c82",
+      "0x41524366ac0c9378",
+      "0x41483022de210d12"
+    ]
+  ],
+  "optional_clock": {
+    "g21_epoch_j2000_s": "0x41c8c2a4f8000000",
+    "g21_position_m": [
+      "0xc178e2ba21645a1c",
+      "0xc12d22cfd6041895",
+      "0x415309adcb020c49"
+    ],
+    "g21_clock_s": null,
+    "g05_epoch_j2000_s": "0x41c8cae960000000",
+    "g05_sp3_position_m": [
+      "0x4177df1754c8b43a",
+      "0xc1501f9417ef9db2",
+      "0xc15ebabef52f1aa0"
+    ],
+    "g05_sp3_clock_s": "0xbf2e873b1edda9c3",
+    "g05_brdc_position_m": [
+      "0x4177df174e2e1bc8",
+      "0xc1501f940322ede3",
+      "0xc15ebabec0a3e0b1"
+    ],
+    "g05_brdc_clock_s": "0xbf2e86ffcdf92b7b",
+    "sbas_epoch_j2000_s": "0x41c342fe6f000000",
+    "sbas_position_m": [
+      "0x4174cb077c8b5975",
+      "0xc16a40a648b3bbfc",
+      "0xc15572974c79a85f"
+    ],
+    "sbas_clock_s": "0xbf3f47651d1b474d"
+  },
+  "ult_vs_final": [
+    {
+      "satellite": "G05",
+      "orbit_regime": "Meo",
+      "coverage": {
+        "epochs": 13,
+        "scored": 13,
+        "clocked": 13,
+        "truth_missing": 0,
+        "predicted_missing": 0
+      },
+      "radial": {
+        "rms_m": "0x3f886a657d8ee74b",
+        "mean_m": "0x3f7eb5efb61efe6e",
+        "max_abs_m": "0x3f95e605a8b24606"
+      },
+      "transverse": {
+        "rms_m": "0x3f97f738eb4ff058",
+        "mean_m": "0xbf970a01cdc4c010",
+        "max_abs_m": "0x3f9fc826f40390c4"
+      },
+      "normal": {
+        "rms_m": "0x3f900cc1ebe6c694",
+        "mean_m": "0x3f89c7ae48514559",
+        "max_abs_m": "0x3f9addc30aa88036"
+      },
+      "orbit_3d": {
+        "rms_m": "0x3f9f52160d435c1e",
+        "mean_m": "0x3f9d809dd0c9da20",
+        "max_abs_m": "0x3fa502be83d32a85"
+      },
+      "sisre_orbit": {
+        "rms_m": "0x3f894e8543aaf7dc",
+        "mean_m": "0x3f854c84a9f3a0be",
+        "max_abs_m": "0x3f95fb477c017c1d"
+      },
+      "clock": {
+        "rms_m": "0x3fbc2e43b47af171",
+        "mean_m": "0x3fb6a85e02e13a2c",
+        "max_abs_m": "0x3fce3cf2a3fc1cc0"
+      },
+      "sisre": {
+        "rms_m": "0x3fbbc1bfb2542155",
+        "mean_m": "0x3fb67e46ee2f43a5",
+        "max_abs_m": "0x3fceaee23f77d3cc"
+      },
+      "line_of_sight_orbit": {
+        "count": 12827,
+        "range_max_abs_m": "0x3f9d3174c0000000",
+        "range_rms_m": "0x3f8935961a4a8968",
+        "range_rate_max_abs_m_s": "0x3f2489d7aa000000",
+        "range_rate_rms_m_s": "0x3f064734689efdbe",
+        "code_phase_max_abs_chips": "0x3f19808b70b03cd4",
+        "code_phase_rms_chips": "0x3f06059f74c160ae",
+        "doppler_max_abs_hz": "0x3f4afb8980ffdc38",
+        "doppler_rms_hz": "0x3f2d44a2c213537f"
+      },
+      "line_of_sight": {
+        "count": 12827,
+        "range_max_abs_m": "0x3fcf37b78bfc1cc0",
+        "range_rms_m": "0x3fbbc8ff60f97fb2",
+        "range_rate_max_abs_m_s": "0x3f2489d7aa000000",
+        "range_rate_rms_m_s": "0x3f0c16cc613dda57",
+        "code_phase_max_abs_chips": "0x3f4b45476943bf50",
+        "code_phase_rms_chips": "0x3f3845a938341205",
+        "doppler_max_abs_hz": "0x3f4afb8980ffdc38",
+        "doppler_rms_hz": "0x3f32737cd0436ddd"
+      },
+      "first_epoch": {
+        "epoch_index": 0,
+        "t_j2000_s": "0x41c8cae960000000",
+        "radial_m": "0x3f95e605a8b24606",
+        "transverse_m": "0xbf93adbee1e0ffb0",
+        "normal_m": "0x3f9addc30aa88036",
+        "orbit_3d_m": "0x3fa3edb6f99fbbf7",
+        "clock_m": "0x3f8884b167122400",
+        "clock_rate_m_s": "0x0000000000000000",
+        "sisre_orbit_m": "0x3f95fb477c017c1d",
+        "sisre_m": "0x3f84b79134bcc6e4"
+      }
+    },
+    {
+      "satellite": "G10",
+      "orbit_regime": "Meo",
+      "coverage": {
+        "epochs": 13,
+        "scored": 13,
+        "clocked": 13,
+        "truth_missing": 0,
+        "predicted_missing": 0
+      },
+      "radial": {
+        "rms_m": "0x3f785d22f893bbd6",
+        "mean_m": "0xbf77f1788340c65b",
+        "max_abs_m": "0x3f7da54c5260719c"
+      },
+      "transverse": {
+        "rms_m": "0x3fa29783e7422244",
+        "mean_m": "0xbfa239f82f996996",
+        "max_abs_m": "0x3fa539cda26c523a"
+      },
+      "normal": {
+        "rms_m": "0x3f853247c152bd18",
+        "mean_m": "0x3f84a53817c7c02a",
+        "max_abs_m": "0x3f904e249f03f73a"
+      },
+      "orbit_3d": {
+        "rms_m": "0x3fa39219cab9d5cd",
+        "mean_m": "0x3fa33bc6ed77924a",
+        "max_abs_m": "0x3fa6f2e46ecda1ef"
+      },
+      "sisre_orbit": {
+        "rms_m": "0x3f8043e8cdf80213",
+        "mean_m": "0x3f801a3f02ef59fc",
+        "max_abs_m": "0x3f82b059954f9e92"
+      },
+      "clock": {
+        "rms_m": "0x3fde9c72de6f3622",
+        "mean_m": "0xbfde78b3d888f000",
+        "max_abs_m": "0x3fe1895ff9f6b5c8"
+      },
+      "sisre": {
+        "rms_m": "0x3fde3f6480835b4c",
+        "mean_m": "0x3fde1b57a5df72cf",
+        "max_abs_m": "0x3fe1522e534a39e8"
+      },
+      "line_of_sight_orbit": {
+        "count": 12822,
+        "range_max_abs_m": "0x3f9175e340000000",
+        "range_rms_m": "0x3f80411a599041c4",
+        "range_rate_max_abs_m_s": "0x3f0235ddd8000000",
+        "range_rate_rms_m_s": "0x3ee278934762cd03",
+        "code_phase_max_abs_chips": "0x3f0e81780e4450cf",
+        "code_phase_rms_chips": "0x3efc65fb749e71da",
+        "doppler_max_abs_hz": "0x3f27ec918cb3411f",
+        "doppler_rms_hz": "0x3f0844352e706724"
+      },
+      "line_of_sight": {
+        "count": 12822,
+        "range_max_abs_m": "0x3fe1a43ea5f6b5c8",
+        "range_rms_m": "0x3fde3e6c2e8cf601",
+        "range_rate_max_abs_m_s": "0x3f15fe0ea9a61af8",
+        "range_rate_rms_m_s": "0x3efe3469b95e99fd",
+        "code_phase_max_abs_chips": "0x3f5ed275ed76bf94",
+        "code_phase_rms_chips": "0x3f5a6b81170363e7",
+        "doppler_max_abs_hz": "0x3f3ce489a4adb3af",
+        "doppler_rms_hz": "0x3f23d7435800d020"
+      },
+      "first_epoch": {
+        "epoch_index": 0,
+        "t_j2000_s": "0x41c8cae960000000",
+        "radial_m": "0xbf7da54c5260719c",
+        "transverse_m": "0xbf9400a36dab4aa3",
+        "normal_m": "0x3f836f3997bd1334",
+        "orbit_3d_m": "0x3f9770bfdb1b6156",
+        "clock_m": "0xbfd88a231b839ac0",
+        "clock_rate_m_s": "0xbf09c63f7b4c35f0",
+        "sisre_orbit_m": "0x3f7fb5d48b4e8d44",
+        "sisre_m": "0x3fd81622b138cd81"
+      }
+    },
+    {
+      "satellite": "G12",
+      "orbit_regime": "Meo",
+      "coverage": {
+        "epochs": 13,
+        "scored": 13,
+        "clocked": 13,
+        "truth_missing": 0,
+        "predicted_missing": 0
+      },
+      "radial": {
+        "rms_m": "0x3f8cb3fe5cef6ac8",
+        "mean_m": "0x3f855d878b5ff61a",
+        "max_abs_m": "0x3f98150f53e3ee2a"
+      },
+      "transverse": {
+        "rms_m": "0x3f866612082cb8fe",
+        "mean_m": "0xbf7e0d6b0104c7f1",
+        "max_abs_m": "0x3f9047f53d25a37a"
+      },
+      "normal": {
+        "rms_m": "0x3fa385c025a946d8",
+        "mean_m": "0x3fa36740d0aa4ba5",
+        "max_abs_m": "0x3fa668a300c34336"
+      },
+      "orbit_3d": {
+        "rms_m": "0x3fa58a422c407588",
+        "mean_m": "0x3fa57fb8225ca267",
+        "max_abs_m": "0x3fa6d593a00a6b98"
+      },
+      "sisre_orbit": {
+        "rms_m": "0x3f8e6dda8a40b3af",
+        "mean_m": "0x3f8ac1bce79c940e",
+        "max_abs_m": "0x3f98264a432483a6"
+      },
+      "clock": {
+        "rms_m": "0x3f8074f560f3e479",
+        "mean_m": "0x3f68bf5b32172a76",
+        "max_abs_m": "0x3f9a170640c76300"
+      },
+      "sisre": {
+        "rms_m": "0x3f89f7ea1d5b39ed",
+        "mean_m": "0x3f86348dce05a4de",
+        "max_abs_m": "0x3f9705d5af320797"
+      },
+      "line_of_sight_orbit": {
+        "count": 12803,
+        "range_max_abs_m": "0x3f9ff8e800000000",
+        "range_rms_m": "0x3f8e7d3d99c88806",
+        "range_rate_max_abs_m_s": "0x3f0e3a0844000000",
+        "range_rate_rms_m_s": "0x3ef0507b2d0e1597",
+        "code_phase_max_abs_chips": "0x3f1bee0ace11b3ab",
+        "code_phase_rms_chips": "0x3f0aa2613e71e84e",
+        "doppler_max_abs_hz": "0x3f33daf44ac75f44",
+        "doppler_rms_hz": "0x3f156ee39f7ed87c"
+      },
+      "line_of_sight": {
+        "count": 12803,
+        "range_max_abs_m": "0x3f9f390fc0000000",
+        "range_rms_m": "0x3f8a00d849c44cf3",
+        "range_rate_max_abs_m_s": "0x3f07d7c12c383c40",
+        "range_rate_rms_m_s": "0x3ef330ed12f995c0",
+        "code_phase_max_abs_chips": "0x3f1b46741845e881",
+        "code_phase_rms_chips": "0x3f06b72eaa31e955",
+        "doppler_max_abs_hz": "0x3f2f52dc989c09cf",
+        "doppler_rms_hz": "0x3f19366672cb229f"
+      },
+      "first_epoch": {
+        "epoch_index": 0,
+        "t_j2000_s": "0x41c8cae960000000",
+        "radial_m": "0x3f96ef2e14a2f073",
+        "transverse_m": "0xbf8f84e93d28d64c",
+        "normal_m": "0x3f9f2b5e849f0978",
+        "orbit_3d_m": "0x3fa4e450cb60f38d",
+        "clock_m": "0x0000000000000000",
+        "clock_rate_m_s": "0x3f0304ddaf79ea90",
+        "sisre_orbit_m": "0x3f9705d5af320797",
+        "sisre_m": "0x3f9705d5af320797"
+      }
+    }
+  ],
+  "brdc_vs_final_ef": [
+    {
+      "satellite": "G05",
+      "orbit_regime": "Meo",
+      "coverage": {
+        "epochs": 13,
+        "scored": 13,
+        "clocked": 13,
+        "truth_missing": 0,
+        "predicted_missing": 0
+      },
+      "radial": {
+        "rms_m": "0x3fe37c8bad3b4c09",
+        "mean_m": "0xbfe34e80eb7e563c",
+        "max_abs_m": "0x3fe7b203f3c23078"
+      },
+      "transverse": {
+        "rms_m": "0x3feb1d9e518213bd",
+        "mean_m": "0xbfead4ab72e3d17f",
+        "max_abs_m": "0x3ff04b60a3dba6cb"
+      },
+      "normal": {
+        "rms_m": "0x3fd41ef4ac367275",
+        "mean_m": "0x3fd3f7e3b682608f",
+        "max_abs_m": "0x3fd6ef113f5a78a5"
+      },
+      "orbit_3d": {
+        "rms_m": "0x3ff16fe024b2dc6d",
+        "mean_m": "0x3ff163986e0d7d2c",
+        "max_abs_m": "0x3ff38242c8efa261"
+      },
+      "sisre_orbit": {
+        "rms_m": "0x3fe389e32446c719",
+        "mean_m": "0x3fe360f6794aac2c",
+        "max_abs_m": "0x3fe78f9281cd3b7c"
+      },
+      "clock": {
+        "rms_m": "0x4016a776e252d96d",
+        "mean_m": "0x4016a5c8a20028bc",
+        "max_abs_m": "0x40174d77c53e65c6"
+      },
+      "sisre": {
+        "rms_m": "0x401906bc4676e6ce",
+        "mean_m": "0x4019049b0811436a",
+        "max_abs_m": "0x401a112284f507c2"
+      },
+      "line_of_sight_orbit": {
+        "count": 160,
+        "range_max_abs_m": "0x3fed824a3e000000",
+        "range_rms_m": "0x3fe3bc29c69d0ce2",
+        "range_rate_max_abs_m_s": "0x3f2e1b412c800000",
+        "range_rate_rms_m_s": "0x3f19d596411c17e9",
+        "code_phase_max_abs_chips": "0x3f69c7288977dd87",
+        "code_phase_rms_chips": "0x3f613d63bc08e7ab",
+        "doppler_max_abs_hz": "0x3f53c6bcadc26f4e",
+        "doppler_rms_hz": "0x3f40f85448e210a2"
+      },
+      "line_of_sight": {
+        "count": 160,
+        "range_max_abs_m": "0x401ad04716be65c6",
+        "range_rms_m": "0x401911ab3ddace44",
+        "range_rate_max_abs_m_s": "0x3f2be61cb4331eb8",
+        "range_rate_rms_m_s": "0x3f1ac020758f95a1",
+        "code_phase_max_abs_chips": "0x3f976c6360b353a5",
+        "code_phase_rms_chips": "0x3f95e63f2741bd10",
+        "doppler_max_abs_hz": "0x3f525381ae5ecaa6",
+        "doppler_rms_hz": "0x3f419264c63457d2"
+      },
+      "first_epoch": {
+        "epoch_index": 0,
+        "t_j2000_s": "0x41c8cae960000000",
+        "radial_m": "0xbfe6029e56e117d4",
+        "transverse_m": "0xbfe36213eee30fb0",
+        "normal_m": "0x3fd53a6dce13d00a",
+        "orbit_3d_m": "0x3fef30a292ee5838",
+        "clock_m": "0x4015a1689ee7abed",
+        "clock_rate_m_s": "0x3f0cc19d425ebf60",
+        "sisre_orbit_m": "0x3fe5ccc19ece7a31",
+        "sisre_m": "0x40185478024b2b47"
+      }
+    },
+    {
+      "satellite": "G10",
+      "orbit_regime": "Meo",
+      "coverage": {
+        "epochs": 13,
+        "scored": 13,
+        "clocked": 13,
+        "truth_missing": 0,
+        "predicted_missing": 0
+      },
+      "radial": {
+        "rms_m": "0x3ff47bca4fcc0033",
+        "mean_m": "0xbff467618914736a",
+        "max_abs_m": "0x3ff80b5ae8dc4d21"
+      },
+      "transverse": {
+        "rms_m": "0x3fd20f418d8eb9a3",
+        "mean_m": "0x3fc8597419dd303c",
+        "max_abs_m": "0x3fe2a425b74250c4"
+      },
+      "normal": {
+        "rms_m": "0x3fcca91708a2339c",
+        "mean_m": "0x3fc7d033fabfc677",
+        "max_abs_m": "0x3fd654aa85c6910d"
+      },
+      "orbit_3d": {
+        "rms_m": "0x3ff5476b71c2af36",
+        "mean_m": "0x3ff52c3c23d4ed1c",
+        "max_abs_m": "0x3ff9d1c299e328bc"
+      },
+      "sisre_orbit": {
+        "rms_m": "0x3ff4173c4a16289a",
+        "mean_m": "0x3ff4031b6319d1f1",
+        "max_abs_m": "0x3ff79a0d5a6a2c9a"
+      },
+      "clock": {
+        "rms_m": "0x401354627f6209a5",
+        "mean_m": "0x4013544800e6f8b7",
+        "max_abs_m": "0x4013974363e1db5c"
+      },
+      "sisre": {
+        "rms_m": "0x4018554fc1011817",
+        "mean_m": "0x4018543b080d516b",
+        "max_abs_m": "0x4019334868628b6b"
+      },
+      "line_of_sight_orbit": {
+        "count": 156,
+        "range_max_abs_m": "0x3ff941ca8f000000",
+        "range_rms_m": "0x3ff42c00ee90270d",
+        "range_rate_max_abs_m_s": "0x3f256340a1300000",
+        "range_rate_rms_m_s": "0x3f14c124214fe375",
+        "code_phase_max_abs_chips": "0x3f761048de8bb2e3",
+        "code_phase_rms_chips": "0x3f719f16e431c04c",
+        "doppler_max_abs_hz": "0x3f4c19295600b14e",
+        "doppler_rms_hz": "0x3f3b442fafccfa4d"
+      },
+      "line_of_sight": {
+        "count": 156,
+        "range_max_abs_m": "0x40199f185f1bec93",
+        "range_rms_m": "0x401859e69647310f",
+        "range_rate_max_abs_m_s": "0x3f282ff273dc6208",
+        "range_rate_rms_m_s": "0x3f172c175dff63db",
+        "code_phase_max_abs_chips": "0x3f9661caa9e61008",
+        "code_phase_rms_chips": "0x3f9545b69eedc1ef",
+        "doppler_max_abs_hz": "0x3f4fc6b9b29e4a2f",
+        "doppler_rms_hz": "0x3f3e715667876161"
+      },
+      "first_epoch": {
+        "epoch_index": 0,
+        "t_j2000_s": "0x41c8cae960000000",
+        "radial_m": "0xbff80b5ae8dc4d21",
+        "transverse_m": "0x3fe2a425b74250c4",
+        "normal_m": "0xbfb47643f22388d8",
+        "orbit_3d_m": "0x3ff9d1c299e328bc",
+        "clock_m": "0x40134ea5bb5bec93",
+        "clock_rate_m_s": "0x3ec5586e54f58c00",
+        "sisre_orbit_m": "0x3ff79a0d5a6a2c9a",
+        "sisre_m": "0x4019334868628b6b"
+      }
+    },
+    {
+      "satellite": "G12",
+      "orbit_regime": "Meo",
+      "coverage": {
+        "epochs": 13,
+        "scored": 13,
+        "clocked": 13,
+        "truth_missing": 0,
+        "predicted_missing": 0
+      },
+      "radial": {
+        "rms_m": "0x3fe1189aafe09075",
+        "mean_m": "0xbfe10d47af471341",
+        "max_abs_m": "0x3fe39e69352989a2"
+      },
+      "transverse": {
+        "rms_m": "0x3fdeb38d9967a930",
+        "mean_m": "0xbfdc4556f957e460",
+        "max_abs_m": "0x3fe535ed1d2d1594"
+      },
+      "normal": {
+        "rms_m": "0x3fe1c62743abfd5c",
+        "mean_m": "0xbfe1bef892f17127",
+        "max_abs_m": "0x3fe35d7860a9101a"
+      },
+      "orbit_3d": {
+        "rms_m": "0x3fed0c82f6186d9e",
+        "mean_m": "0x3fecf4da576af962",
+        "max_abs_m": "0x3ff01072dfe0a4da"
+      },
+      "sisre_orbit": {
+        "rms_m": "0x3fe11639513a0a24",
+        "mean_m": "0x3fe10c92e0510196",
+        "max_abs_m": "0x3fe363217fe673ec"
+      },
+      "clock": {
+        "rms_m": "0x401487b95a598e1b",
+        "mean_m": "0x4014879e7b1e33dc",
+        "max_abs_m": "0x4014c7fe28e47a61"
+      },
+      "sisre": {
+        "rms_m": "0x40169f844ee98a46",
+        "mean_m": "0x40169f5c8b1fabd5",
+        "max_abs_m": "0x4016d78f48fcb784"
+      },
+      "line_of_sight_orbit": {
+        "count": 154,
+        "range_max_abs_m": "0x3fe7b5cb2c000000",
+        "range_rms_m": "0x3fe147677a3d8e00",
+        "range_rate_max_abs_m_s": "0x3f1c8b87ad000000",
+        "range_rate_rms_m_s": "0x3f058f75fe022969",
+        "code_phase_max_abs_chips": "0x3f64b65af25f6203",
+        "code_phase_rms_chips": "0x3f5e30419f395dc9",
+        "doppler_max_abs_hz": "0x3f42c02a89397c72",
+        "doppler_rms_hz": "0x3f2c533d9f1395c9"
+      },
+      "line_of_sight": {
+        "count": 154,
+        "range_max_abs_m": "0x40178fcd2c8e61b7",
+        "range_rms_m": "0x4016a7418f376b85",
+        "range_rate_max_abs_m_s": "0x3f19886286a1ef30",
+        "range_rate_rms_m_s": "0x3f073858112fd667",
+        "code_phase_max_abs_chips": "0x3f94952aa973752c",
+        "code_phase_rms_chips": "0x3f93ca05f768421b",
+        "doppler_max_abs_hz": "0x3f40c59de5e10fd4",
+        "doppler_rms_hz": "0x3f2e816f459437d5"
+      },
+      "first_epoch": {
+        "epoch_index": 0,
+        "t_j2000_s": "0x41c8cae960000000",
+        "radial_m": "0xbfe39e69352989a2",
+        "transverse_m": "0xbfb71b86d7e13406",
+        "normal_m": "0xbfe133d7103bb09a",
+        "orbit_3d_m": "0x3fea40815efc66f8",
+        "clock_m": "0x40143a4b44e01559",
+        "clock_rate_m_s": "0x3f1bc283907bd080",
+        "sisre_orbit_m": "0x3fe363217fe673ec",
+        "sisre_m": "0x4016a2168dfb4d82"
+      }
+    }
+  ],
+  "g21_orbit_only": {
+    "start_j2000_s": "0x41c8c29fb2000000",
+    "end_j2000_s": "0x41c8c2aa3e000000",
+    "report": {
+      "satellite": "G21",
+      "orbit_regime": "Meo",
+      "coverage": {
+        "epochs": 7,
+        "scored": 7,
+        "clocked": 0,
+        "truth_missing": 0,
+        "predicted_missing": 0
+      },
+      "radial": {
+        "rms_m": "0x3ffc0098e7c73d1b",
+        "mean_m": "0xbffbff45704df6d2",
+        "max_abs_m": "0x3ffd1c06d264c646"
+      },
+      "transverse": {
+        "rms_m": "0x3fd35cf45854d8f1",
+        "mean_m": "0x3fd355f35381882e",
+        "max_abs_m": "0x3fd4d6fb017aba47"
+      },
+      "normal": {
+        "rms_m": "0x3fed1fb91851deab",
+        "mean_m": "0x3feb750796e100e9",
+        "max_abs_m": "0x3ff44302e2a3ca3b"
+      },
+      "orbit_3d": {
+        "rms_m": "0x3fffee7059ee9881",
+        "mean_m": "0x3fffd7b54ad82d57",
+        "max_abs_m": "0x4001dfa563b3bf52"
+      },
+      "sisre_orbit": {
+        "rms_m": "0x3ffb879b02a6f033",
+        "mean_m": "0x3ffb8623878c232f",
+        "max_abs_m": "0x3ffcae4d2cd4634c"
+      },
+      "clock": null,
+      "sisre": null,
+      "line_of_sight_orbit": {
+        "count": 94,
+        "range_max_abs_m": "0x400095b356800000",
+        "range_rms_m": "0x3ffb72aac70778c7",
+        "range_rate_max_abs_m_s": "0x3f1b301645800000",
+        "range_rate_rms_m_s": "0x3f0b03a9ca2d7a2e",
+        "code_phase_max_abs_chips": "0x3f7cf9c90017497d",
+        "code_phase_rms_chips": "0x3f77fa3eec202634",
+        "doppler_max_abs_hz": "0x3f41dbf02115e14c",
+        "doppler_rms_hz": "0x3f31bec1c7a68059"
+      },
+      "line_of_sight": null,
+      "first_epoch": {
+        "epoch_index": 0,
+        "t_j2000_s": "0x41c8c29fb2000000",
+        "radial_m": "0xbffd1c06d264c646",
+        "transverse_m": "0x3fd1df57c2021a2e",
+        "normal_m": "0x3ff44302e2a3ca3b",
+        "orbit_3d_m": "0x4001dfa563b3bf52",
+        "clock_m": null,
+        "clock_rate_m_s": null,
+        "sisre_orbit_m": "0x3ffcae4d2cd4634c",
+        "sisre_m": null
+      }
+    }
+  },
+  "continuity_ult": [
+    {
+      "satellite": "G05",
+      "overlap_epochs": 13,
+      "overlap_start_j2000_s": "0x41c8cae960000000",
+      "overlap_end_j2000_s": "0x41c8cafe78000000",
+      "orbit_3d_max_m": "0x3fa48cdf3352268a",
+      "clock_max_abs_m": "0x0000000000000000",
+      "line_of_sight_orbit": {
+        "count": 12827,
+        "range_max_abs_m": "0x3f867bea00000000",
+        "range_rms_m": "0x3f75ac7ac808ed2c",
+        "range_rate_max_abs_m_s": "0x3ed563dd36000000",
+        "range_rate_rms_m_s": "0x3ec1c77bc540d6a6",
+        "code_phase_max_abs_chips": "0x3f03a4294809faa8",
+        "code_phase_rms_chips": "0x3ef2eef4341287d9",
+        "doppler_max_abs_hz": "0x3efc19f70bc7d31d",
+        "doppler_rms_hz": "0x3ee75b8d415dbf56"
+      },
+      "line_of_sight": {
+        "count": 12827,
+        "range_max_abs_m": "0x3f867bea00000000",
+        "range_rms_m": "0x3f75ac7ac808ed2c",
+        "range_rate_max_abs_m_s": "0x3ee58a3597973e80",
+        "range_rate_rms_m_s": "0x3ed10c70270b5ba0",
+        "code_phase_max_abs_chips": "0x3f03a4294809faa8",
+        "code_phase_rms_chips": "0x3ef2eef4341287d9",
+        "doppler_max_abs_hz": "0x3f0c4c576764bf8e",
+        "doppler_rms_hz": "0x3ef665d1ba439473"
+      }
+    },
+    {
+      "satellite": "G10",
+      "overlap_epochs": 13,
+      "overlap_start_j2000_s": "0x41c8cae960000000",
+      "overlap_end_j2000_s": "0x41c8cafe78000000",
+      "orbit_3d_max_m": "0x3f9a95a727189a06",
+      "clock_max_abs_m": "0x3fcc0cfd4d630a4e",
+      "line_of_sight_orbit": {
+        "count": 12822,
+        "range_max_abs_m": "0x3f86ea1880000000",
+        "range_rms_m": "0x3f73d86eb7c091d2",
+        "range_rate_max_abs_m_s": "0x3ed1f23640000000",
+        "range_rate_rms_m_s": "0x3ebe22088a4cc533",
+        "code_phase_max_abs_chips": "0x3f0404697950f770",
+        "code_phase_rms_chips": "0x3ef15615ab3db5c6",
+        "doppler_max_abs_hz": "0x3ef793afc79d6c45",
+        "doppler_rms_hz": "0x3ee3cb309af1a618"
+      },
+      "line_of_sight": {
+        "count": 12822,
+        "range_max_abs_m": "0x3fcd13cb35630a4e",
+        "range_rms_m": "0x3fc89352d192a446",
+        "range_rate_max_abs_m_s": "0x3ee48396ce176c00",
+        "range_rate_rms_m_s": "0x3ed88a42556e1ac6",
+        "code_phase_max_abs_chips": "0x3f4966a1fe40c0c5",
+        "code_phase_rms_chips": "0x3f4577e0380ab883",
+        "doppler_max_abs_hz": "0x3f0af3525c75f1b9",
+        "doppler_rms_hz": "0x3f001eafd2c2c8d5"
+      }
+    },
+    {
+      "satellite": "G12",
+      "overlap_epochs": 13,
+      "overlap_start_j2000_s": "0x41c8cae960000000",
+      "overlap_end_j2000_s": "0x41c8cafe78000000",
+      "orbit_3d_max_m": "0x3fa0bf7a2e00a893",
+      "clock_max_abs_m": "0x3fa5a487a9300140",
+      "line_of_sight_orbit": {
+        "count": 12803,
+        "range_max_abs_m": "0x3f8de72e80000000",
+        "range_rms_m": "0x3f7b44ea186b10c7",
+        "range_rate_max_abs_m_s": "0x3ed9b459c8000000",
+        "range_rate_rms_m_s": "0x3ebe00fa77f93fe6",
+        "code_phase_max_abs_chips": "0x3f0a1f4b2e91e0e4",
+        "code_phase_rms_chips": "0x3ef7d2472419135a",
+        "doppler_max_abs_hz": "0x3f00e27f3e645c97",
+        "doppler_rms_hz": "0x3ee3b57a0b61a8b7"
+      },
+      "line_of_sight": {
+        "count": 12803,
+        "range_max_abs_m": "0x3fabcef469300140",
+        "range_rms_m": "0x3f9f082a7e990416",
+        "range_rate_max_abs_m_s": "0x3ed734614336c800",
+        "range_rate_rms_m_s": "0x3ebb148c61a7129b",
+        "code_phase_max_abs_chips": "0x3f284add6ee533be",
+        "code_phase_rms_chips": "0x3f1b1bbd7781ef3f",
+        "doppler_max_abs_hz": "0x3efe7c3a1032d1f5",
+        "doppler_rms_hz": "0x3ee1c9d933939ec8"
+      }
+    }
+  ]
+}

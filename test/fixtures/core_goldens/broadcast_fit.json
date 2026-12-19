@@ -1,0 +1,673 @@
+{
+  "source": "sidereon-core 4.6.0 GPS LNAV and CNAV broadcast ephemeris fitting",
+  "constants": {
+    "gps_cnav_a_ref_m": "0x4179544de0000000",
+    "gps_cnav_omega_dot_ref_semicircles_s": "0xbe265575e0ff4a28",
+    "lnav_nominal_fit_interval_s": "0x40cc200000000000",
+    "cnav_nominal_fit_interval_s": "0x40c5180000000000",
+    "lnav_reference_time_step_s": "0x4030000000000000",
+    "cnav_reference_time_step_s": "0x4072c00000000000"
+  },
+  "day_180_cases": [
+    {
+      "satellite_id": "G01",
+      "message": "gps_lnav",
+      "toe_week": 2425,
+      "toe_tow_s": "0x40f6da0000000000",
+      "sample_count": 49,
+      "status": 3,
+      "nfev": 4,
+      "njev": 4,
+      "cost": "0x3fd9774803e459b7",
+      "optimality": "0x3ead29beb7519000",
+      "float": {
+        "record": {
+          "satellite_id": "G01",
+          "message": "GpsLnav",
+          "week": 2425,
+          "toe_tow_s": "0x40f6da0000000000",
+          "elements": [
+            "0x40b4219b308adbf3",
+            "0x3f5d7105cc198991",
+            "0xc0082541f6a7aabc",
+            "0x3e336bb387368b69",
+            "0x3ff0195a1f4e8048",
+            "0x3feea07e1c576b8c",
+            "0x3fca5626df472028",
+            "0xbe41c85d8848cfe6",
+            "0x3defe732a1257a0b",
+            "0x3ed4b940caaabb44",
+            "0x3ebeb7da268aa57e",
+            "0x407563380c6b1dd6",
+            "0x4057b5167ccf788c",
+            "0xbe51efa6d3e49100",
+            "0x3e51cc9c81c3999d",
+            "0x40f6da0000000000"
+          ],
+          "clock": [
+            "0x3f2ee656ce216abd",
+            "0xbda5abdc25872071",
+            "0x3c5864e2e0cecb7e",
+            "0x40f6da0000000000"
+          ],
+          "cnav": null
+        },
+        "accuracy": {
+          "position_max_m": "0x3fd9c1d7049c0327",
+          "position_rms_m": "0x3fc04ff6e190b645",
+          "orbit_ure_max_m": "0x3fd074fec9070d77",
+          "orbit_ure_rms_m": "0x3fb1e42c90c737ad",
+          "clock_max_m": "0x3f9b1f53d32dd98f",
+          "clock_rms_m": "0x3f842ed8648f0377",
+          "ure_max_m": "0x3fd085fe8ab33d1c",
+          "ure_rms_m": "0x3fb1db267e87fa34"
+        }
+      },
+      "quantized": {
+        "record": {
+          "satellite_id": "G01",
+          "message": "GpsLnav",
+          "week": 2425,
+          "toe_tow_s": "0x40f6da0000000000",
+          "elements": [
+            "0x40b4219b30800000",
+            "0x3f5d7105c0000000",
+            "0xc0082541f6b58e4b",
+            "0x3e336b92040cee18",
+            "0x3ff0195a1f7f1a1d",
+            "0x3feea07e1c773c67",
+            "0x3fca5626de6fb379",
+            "0xbe41c85d35f564f0",
+            "0x3defe82411fa8d3f",
+            "0x3ed4ba0000000000",
+            "0x3ebeb80000000000",
+            "0x4075630000000000",
+            "0x4057b60000000000",
+            "0xbe52000000000000",
+            "0x3e52000000000000",
+            "0x40f6da0000000000"
+          ],
+          "clock": [
+            "0x3f2ee65800000000",
+            "0xbda5c00000000000",
+            "0x0000000000000000",
+            "0x40f6da0000000000"
+          ],
+          "cnav": null
+        },
+        "accuracy": {
+          "position_max_m": "0x3fdb3403b67e5ada",
+          "position_rms_m": "0x3fc0a7f56fcdb3ce",
+          "orbit_ure_max_m": "0x3fcfafbf03c1bedf",
+          "orbit_ure_rms_m": "0x3fb270a1fa5a9b8b",
+          "clock_max_m": "0x3fbdde96f0e1c9c8",
+          "clock_rms_m": "0x3fac01425332e04b",
+          "ure_max_m": "0x3fc6b4a7af18a623",
+          "ure_rms_m": "0x3fb86660bb1ed241"
+        }
+      },
+      "transmitted_accuracy": {
+        "position_max_m": "0x4004828104164f88",
+        "position_rms_m": "0x4003ac5a07d2e39d",
+        "orbit_ure_max_m": "0x40018cc611a69f59",
+        "orbit_ure_rms_m": "0x40002965e245821a",
+        "clock_max_m": "0x3fea122db144c756",
+        "clock_rms_m": "0x3fe5fb41ce139108",
+        "ure_max_m": "0x3ff8f6111c48124c",
+        "ure_rms_m": "0x3ff58d8a44ae59f2"
+      }
+    },
+    {
+      "satellite_id": "G01",
+      "message": "gps_cnav",
+      "toe_week": 2425,
+      "toe_tow_s": "0x40f6698000000000",
+      "sample_count": 37,
+      "status": 3,
+      "nfev": 4,
+      "njev": 3,
+      "cost": "0x3f7ccc5e2666ad82",
+      "optimality": "0x3ebdd673d11e2b00",
+      "float": {
+        "record": {
+          "satellite_id": "G01",
+          "message": "GpsCnav",
+          "week": 2425,
+          "toe_tow_s": "0x40f6698000000000",
+          "elements": [
+            "0x40b4219afc6f5a16",
+            "0x3f5d725739d93bde",
+            "0x400805fdb34f36aa",
+            "0x3e337d2d237abded",
+            "0x3ff01969c0b41be4",
+            "0x3feea07d419a81cb",
+            "0x3fca46388abd4312",
+            "0xbe41c7137f7a90c7",
+            "0x3defe270adf1e02d",
+            "0x3ed4e0d05f4fee62",
+            "0x3ec0ab66834035d8",
+            "0x4075286f5e8ae7f8",
+            "0x40584f14b52f526b",
+            "0xbe4d9be672c3f4ae",
+            "0x3e5276261cd5e36d",
+            "0x40f6698000000000"
+          ],
+          "clock": [
+            "0x3f2ee6ef76b0ff9a",
+            "0xbda5bf36c628734f",
+            "0x3c52455860e9ede1",
+            "0x40f6698000000000"
+          ],
+          "cnav": {
+            "adot_m_s": "0x3f6333978fcefbe7",
+            "delta_n0_dot_rad_s2": "0xbd206daefdc2efc9"
+          }
+        },
+        "accuracy": {
+          "position_max_m": "0x3fa630b7ceec4339",
+          "position_rms_m": "0x3f93f66e96fe1253",
+          "orbit_ure_max_m": "0x3f8fc2651b6857e3",
+          "orbit_ure_rms_m": "0x3f7591eeff9af36d",
+          "clock_max_m": "0x3f9e50eb7de5d1ac",
+          "clock_rms_m": "0x3f8790cf4d3461ca",
+          "ure_max_m": "0x3fa4f7f78ae81b1b",
+          "ure_rms_m": "0x3f888ee28afc547e"
+        }
+      },
+      "quantized": {
+        "record": {
+          "satellite_id": "G01",
+          "message": "GpsCnav",
+          "week": 2425,
+          "toe_tow_s": "0x40f6698000000000",
+          "elements": [
+            "0x40b4219afc708eac",
+            "0x3f5d725740000000",
+            "0x400805fdb3455afd",
+            "0x3e337d3de8c42e08",
+            "0x3ff01969c0b51a81",
+            "0x3feea07d41bb7d0e",
+            "0x3fca46388aaaa4f4",
+            "0xbe41c70e893a18d9",
+            "0x3defe1db93257c34",
+            "0x3ed4e10000000000",
+            "0x3ec0ac0000000000",
+            "0x4075287000000000",
+            "0x40584f0000000000",
+            "0xbe4e000000000000",
+            "0x3e52000000000000",
+            "0x40f6698000000000"
+          ],
+          "clock": [
+            "0x3f2ee6ef80000000",
+            "0xbda5c00000000000",
+            "0x3c54000000000000",
+            "0x40f6698000000000"
+          ],
+          "cnav": {
+            "adot_m_s": "0x3f63340000000000",
+            "delta_n0_dot_rad_s2": "0xbd206e97b23812fc"
+          }
+        },
+        "accuracy": {
+          "position_max_m": "0x3fa9074fd85fe03c",
+          "position_rms_m": "0x3f98283e31c335b9",
+          "orbit_ure_max_m": "0x3f8bb5d0132f9d5e",
+          "orbit_ure_rms_m": "0x3f777db74e0ae740",
+          "clock_max_m": "0x3fa0e0dd4d506433",
+          "clock_rms_m": "0x3f885474e27f544f",
+          "ure_max_m": "0x3fa79f77bac48f50",
+          "ure_rms_m": "0x3f895d3f0907f0f9"
+        }
+      },
+      "transmitted_accuracy": {
+        "position_max_m": "0x400430ff9c710757",
+        "position_rms_m": "0x4003942ca95fdfcd",
+        "orbit_ure_max_m": "0x4000ca1587c040ab",
+        "orbit_ure_rms_m": "0x400066c2ddafae8e",
+        "clock_max_m": "0x3fe9dc2d69b33cad",
+        "clock_rms_m": "0x3fe78ea826450c86",
+        "ure_max_m": "0x3ff5d441e6f949fc",
+        "ure_rms_m": "0x3ff51c890f8b7c56"
+      }
+    },
+    {
+      "satellite_id": "G03",
+      "message": "gps_lnav",
+      "toe_week": 2425,
+      "toe_tow_s": "0x40f6da0000000000",
+      "sample_count": 49,
+      "status": 3,
+      "nfev": 4,
+      "njev": 4,
+      "cost": "0x3fe547476984c0d3",
+      "optimality": "0x3e9b6d17ebf786c0",
+      "float": {
+        "record": {
+          "satellite_id": "G03",
+          "message": "GpsLnav",
+          "week": 2425,
+          "toe_tow_s": "0x40f6da0000000000",
+          "elements": [
+            "0x40b42190c100448b",
+            "0x3f7c8f0c5192b6e7",
+            "0x3ff3636e6f1bc491",
+            "0x3e3038cadc7ea10e",
+            "0x3ffff830235705b0",
+            "0x3fefd3a9f1cb3555",
+            "0x3ff406807b45c425",
+            "0xbe411a7c853e771d",
+            "0xbde4987c7b6ea74a",
+            "0xbed41e42be4be218",
+            "0x3ec3ca3492fa5c23",
+            "0x4075eeb159271255",
+            "0xc05652f88b68bc75",
+            "0xbe7060c74893c1c9",
+            "0xbe620185e7d73e0d",
+            "0x40f6da0000000000"
+          ],
+          "clock": [
+            "0x3f3a24af328ca8f6",
+            "0xbdb3a5f13f898489",
+            "0xbc5044486e98ab16",
+            "0x40f6da0000000000"
+          ],
+          "cnav": null
+        },
+        "accuracy": {
+          "position_max_m": "0x3fe062671f736294",
+          "position_rms_m": "0x3fc5165bcccb402a",
+          "orbit_ure_max_m": "0x3fd9902c0de77c94",
+          "orbit_ure_rms_m": "0x3fbcc79b15204ee3",
+          "clock_max_m": "0x3fa53a8a348c104b",
+          "clock_rms_m": "0x3f9035e508cdd5c6",
+          "ure_max_m": "0x3fd6ed9ff4ce415a",
+          "ure_rms_m": "0x3fbc2fdd24724270"
+        }
+      },
+      "quantized": {
+        "record": {
+          "satellite_id": "G03",
+          "message": "GpsLnav",
+          "week": 2425,
+          "toe_tow_s": "0x40f6da0000000000",
+          "elements": [
+            "0x40b42190c1000000",
+            "0x3f7c8f0c50000000",
+            "0x3ff3636e6f2bc818",
+            "0x3e3038caf437b10b",
+            "0x3ffff8302365f4cc",
+            "0x3fefd3a9f20e1869",
+            "0x3ff406807b60eb95",
+            "0xbe411a65fe4a1d08",
+            "0xbde49de02b1fecfe",
+            "0xbed41e0000000000",
+            "0x3ec3cc0000000000",
+            "0x4075ee8000000000",
+            "0xc056520000000000",
+            "0xbe70800000000000",
+            "0xbe62000000000000",
+            "0x40f6da0000000000"
+          ],
+          "clock": [
+            "0x3f3a24b000000000",
+            "0xbdb3a00000000000",
+            "0x0000000000000000",
+            "0x40f6da0000000000"
+          ],
+          "cnav": null
+        },
+        "accuracy": {
+          "position_max_m": "0x3fded46b6528b0dd",
+          "position_rms_m": "0x3fc5b0d53bd3b3e7",
+          "orbit_ure_max_m": "0x3fd96f3d5bc2af74",
+          "orbit_ure_rms_m": "0x3fbcfeea84cb8682",
+          "clock_max_m": "0x3fc047e53bce2400",
+          "clock_rms_m": "0x3fb54171ce434eb5",
+          "ure_max_m": "0x3fe061f8722015ae",
+          "ure_rms_m": "0x3fc24c3fe8f0debd"
+        }
+      },
+      "transmitted_accuracy": {
+        "position_max_m": "0x4008551bfa53c0a7",
+        "position_rms_m": "0x4005ffb405e7e622",
+        "orbit_ure_max_m": "0x3ffde6ed8502a657",
+        "orbit_ure_rms_m": "0x3ffa891e115bfe83",
+        "clock_max_m": "0x3ff5d57276e5e5e4",
+        "clock_rms_m": "0x3ff524afb634cc5b",
+        "ure_max_m": "0x3fe2377f78248463",
+        "ure_rms_m": "0x3fdd29d214f0292b"
+      }
+    },
+    {
+      "satellite_id": "G03",
+      "message": "gps_cnav",
+      "toe_week": 2425,
+      "toe_tow_s": "0x40f6698000000000",
+      "sample_count": 37,
+      "status": 3,
+      "nfev": 4,
+      "njev": 3,
+      "cost": "0x3f7f5a018bdb6ae5",
+      "optimality": "0x3ec3ae24bf73501f",
+      "float": {
+        "record": {
+          "satellite_id": "G03",
+          "message": "GpsCnav",
+          "week": 2425,
+          "toe_tow_s": "0x40f6698000000000",
+          "elements": [
+            "0x40b421906e8e886e",
+            "0x3f7c8e0d865bf315",
+            "0x3fee60285a5b8e2c",
+            "0x3e305dd7af9f7e74",
+            "0x3ffff83f3b219b88",
+            "0x3fefd3aa771d31b4",
+            "0x3ff4066984d95692",
+            "0xbe411f76d73863b9",
+            "0xbde5c1b21c6c6f37",
+            "0xbed34959eb2057cf",
+            "0x3ec2d984f20e5e52",
+            "0x407626eaf34ff0e2",
+            "0xc0553e724d02ce4b",
+            "0xbe68b41536488acd",
+            "0xbe5800761d4ececc",
+            "0x40f6698000000000"
+          ],
+          "clock": [
+            "0x3f3a2539c2ca8e05",
+            "0xbdb3a3023432901b",
+            "0xbc67c78a3de49bfa",
+            "0x40f6698000000000"
+          ],
+          "cnav": {
+            "adot_m_s": "0x3f60aa184237127b",
+            "delta_n0_dot_rad_s2": "0xbd1b73f4d984685d"
+          }
+        },
+        "accuracy": {
+          "position_max_m": "0x3fa86463e6d14641",
+          "position_rms_m": "0x3f94d42b1a0aeeb9",
+          "orbit_ure_max_m": "0x3f94c201cb8ad8e8",
+          "orbit_ure_rms_m": "0x3f7d9ee647db95ef",
+          "clock_max_m": "0x3f87f3adaa1297df",
+          "clock_rms_m": "0x3f75356ce5f5f7d4",
+          "ure_max_m": "0x3f9432165674891c",
+          "ure_rms_m": "0x3f805fc0052d1077"
+        }
+      },
+      "quantized": {
+        "record": {
+          "satellite_id": "G03",
+          "message": "GpsCnav",
+          "week": 2425,
+          "toe_tow_s": "0x40f6698000000000",
+          "elements": [
+            "0x40b421906e900ea9",
+            "0x3f7c8e0d88000000",
+            "0x3fee60285a666daa",
+            "0x3e305de721521db6",
+            "0x3ffff83f3b2a1ebb",
+            "0x3fefd3aa772e17ab",
+            "0x3ff4066984dea416",
+            "0xbe411f78f25f3640",
+            "0xbde5bee6f568fd04",
+            "0xbed3490000000000",
+            "0x3ec2da0000000000",
+            "0x407626f000000000",
+            "0xc0553e8000000000",
+            "0xbe68800000000000",
+            "0xbe58000000000000",
+            "0x40f6698000000000"
+          ],
+          "clock": [
+            "0x3f3a2539c0000000",
+            "0xbdb3a30000000000",
+            "0xbc68000000000000",
+            "0x40f6698000000000"
+          ],
+          "cnav": {
+            "adot_m_s": "0x3f60aa0000000000",
+            "delta_n0_dot_rad_s2": "0xbd1b76e265558047"
+          }
+        },
+        "accuracy": {
+          "position_max_m": "0x3fa64fcdb12f40d7",
+          "position_rms_m": "0x3f989977df0e349d",
+          "orbit_ure_max_m": "0x3f9568fd3311e87f",
+          "orbit_ure_rms_m": "0x3f7f14c8c47b4dfb",
+          "clock_max_m": "0x3f89e3543112050e",
+          "clock_rms_m": "0x3f75abf9c41b1aff",
+          "ure_max_m": "0x3f8fd3a1083f2125",
+          "ure_rms_m": "0x3f817dc0d6d054ec"
+        }
+      },
+      "transmitted_accuracy": {
+        "position_max_m": "0x40027e9014494ed8",
+        "position_rms_m": "0x400187b9fde48661",
+        "orbit_ure_max_m": "0x3ffb4ddc4e806c76",
+        "orbit_ure_rms_m": "0x3ffa85477fcf33e5",
+        "clock_max_m": "0x3ff7197da91c2430",
+        "clock_rms_m": "0x3ff645ca9d22ccaf",
+        "ure_max_m": "0x3fdb885766f40ae6",
+        "ure_rms_m": "0x3fd5536c804c59d1"
+      }
+    }
+  ],
+  "day_177_cases": [
+    {
+      "satellite_id": "G01",
+      "toe_week": 2111,
+      "toe_tow_s": "0x4115f90000000000",
+      "sample_count": 49,
+      "status": 3,
+      "nfev": 4,
+      "njev": 3,
+      "cost": "0x3fdef669c236c81a",
+      "optimality": "0x3eb119a5201f9ac0",
+      "float": {
+        "record": {
+          "satellite_id": "G01",
+          "message": "GpsLnav",
+          "week": 2111,
+          "toe_tow_s": "0x4115f90000000000",
+          "elements": [
+            "0x40b421b508c88167",
+            "0x3f847ceeadb7dab4",
+            "0x3fe44b77a1c7c437",
+            "0x3e328bb004035542",
+            "0x4004952c628e1398",
+            "0x3fef618003b134a1",
+            "0x3fe969d1bd36c283",
+            "0xbe420165741d46f5",
+            "0xbdd273f87f1feaab",
+            "0xbec24b8f89edea7c",
+            "0x3ec034ad303003d6",
+            "0x407624e0603c79c0",
+            "0xc043ce42fa63571c",
+            "0xbe8341c776756b6d",
+            "0x3e7f6e2ad49f437a",
+            "0x4115f90000000000"
+          ],
+          "clock": [
+            "0x3ef0d3c2a5e8199b",
+            "0x3d9f48fbfa25027e",
+            "0xbc554b9d73de1d04",
+            "0x4115f90000000000"
+          ],
+          "cnav": null
+        },
+        "accuracy": {
+          "position_max_m": "0x3fdd15c6037673cb",
+          "position_rms_m": "0x3fc1fca2bb848e16",
+          "orbit_ure_max_m": "0x3fc187bbbd9db8d6",
+          "orbit_ure_rms_m": "0x3fa3bfed06435b45",
+          "clock_max_m": "0x3f95db4335085223",
+          "clock_rms_m": "0x3f807206373e4f5b",
+          "ure_max_m": "0x3fc2f7d9f3532d36",
+          "ure_rms_m": "0x3fa604703776b835"
+        }
+      },
+      "quantized": {
+        "record": {
+          "satellite_id": "G01",
+          "message": "GpsLnav",
+          "week": 2111,
+          "toe_tow_s": "0x4115f90000000000",
+          "elements": [
+            "0x40b421b508c00000",
+            "0x3f847ceeac000000",
+            "0x3fe44b77a19f8547",
+            "0x3e328bbb5da66ee6",
+            "0x4004952c62916ba5",
+            "0x3fef6180040fe2a0",
+            "0x3fe969d1bd76c172",
+            "0xbe42014e33604f66",
+            "0xbdd274f491e2111e",
+            "0xbec24c0000000000",
+            "0x3ec0340000000000",
+            "0x4076250000000000",
+            "0xc043d00000000000",
+            "0xbe83400000000000",
+            "0x3e7f800000000000",
+            "0x4115f90000000000"
+          ],
+          "clock": [
+            "0x3ef0d3c000000000",
+            "0x3d9f800000000000",
+            "0x0000000000000000",
+            "0x4115f90000000000"
+          ],
+          "cnav": null
+        },
+        "accuracy": {
+          "position_max_m": "0x3fdad0ea625b60d5",
+          "position_rms_m": "0x3fc29e2a671f9bcc",
+          "orbit_ure_max_m": "0x3fc20d22cf55d4a1",
+          "orbit_ure_rms_m": "0x3fa4ea667ad6d4ea",
+          "clock_max_m": "0x3fc2f4d4f62e245e",
+          "clock_rms_m": "0x3fb15dcbb10b814c",
+          "ure_max_m": "0x3fbd54be76752eea",
+          "ure_rms_m": "0x3fb18587fcd51dcf"
+        }
+      },
+      "transmitted_accuracy": {
+        "position_max_m": "0x3ff9850b52e13922",
+        "position_rms_m": "0x3ff2ff0b7efe3650",
+        "orbit_ure_max_m": "0x3ff272b632936797",
+        "orbit_ure_rms_m": "0x3ff19337013cff5e",
+        "clock_max_m": "0x3ff5a8e50a8036d8",
+        "clock_rms_m": "0x3ff3efa1461bfd06",
+        "ure_max_m": "0x3fd537528878be4f",
+        "ure_rms_m": "0x3fc8d573fcb78f2b"
+      }
+    },
+    {
+      "satellite_id": "G05",
+      "toe_week": 2111,
+      "toe_tow_s": "0x4115888000000000",
+      "sample_count": 49,
+      "status": 3,
+      "nfev": 4,
+      "njev": 4,
+      "cost": "0x3fec9f5008bc8a5e",
+      "optimality": "0x3eb73635a8b75b00",
+      "float": {
+        "record": {
+          "satellite_id": "G05",
+          "message": "GpsLnav",
+          "week": 2111,
+          "toe_tow_s": "0x4115888000000000",
+          "elements": [
+            "0x40b421b18a78a976",
+            "0x3f78713f210a3de0",
+            "0x40041f05f6fe11f0",
+            "0x3e33ae8103132029",
+            "0xc0059f07fc0a7128",
+            "0x3fee804a589d60b7",
+            "0x3fe9d7c75764c014",
+            "0xbe40fb1dc16cc7ca",
+            "0x3dd5e7f774bd723a",
+            "0xbed71550ee8fd669",
+            "0x3ee38b972f19907c",
+            "0x4068ae7e38a93b7d",
+            "0xc05a73440050e085",
+            "0xbe6d3c016f2942e5",
+            "0xbe799cace005b067",
+            "0x4115888000000000"
+          ],
+          "clock": [
+            "0xbef011fe0b285bf0",
+            "0xbd6d8b048c366733",
+            "0x3c59dbc8b59c80d9",
+            "0x4115888000000000"
+          ],
+          "cnav": null
+        },
+        "accuracy": {
+          "position_max_m": "0x3fe33d84ff56acfa",
+          "position_rms_m": "0x3fc875022377975b",
+          "orbit_ure_max_m": "0x3fd646d19a3aa09e",
+          "orbit_ure_rms_m": "0x3fb6f132f485647a",
+          "clock_max_m": "0x3fc08a08c0ad6ef1",
+          "clock_rms_m": "0x3fa779fb61738831",
+          "ure_max_m": "0x3fd85afdb1306a13",
+          "ure_rms_m": "0x3fb7b7cdf8c8ed54"
+        }
+      },
+      "quantized": {
+        "record": {
+          "satellite_id": "G05",
+          "message": "GpsLnav",
+          "week": 2111,
+          "toe_tow_s": "0x4115888000000000",
+          "elements": [
+            "0x40b421b18a800000",
+            "0x3f78713f20000000",
+            "0x40041f05f6f55979",
+            "0x3e33ae5447a4c330",
+            "0xc0059f07fc1c0e53",
+            "0x3fee804a5854afda",
+            "0x3fe9d7c757012f7e",
+            "0xbe40fb2dc8177058",
+            "0x3dd5e499ee676348",
+            "0xbed7160000000000",
+            "0x3ee38c0000000000",
+            "0x4068ae0000000000",
+            "0xc05a740000000000",
+            "0xbe6d000000000000",
+            "0xbe79800000000000",
+            "0x4115888000000000"
+          ],
+          "clock": [
+            "0xbef0120000000000",
+            "0xbd6c000000000000",
+            "0x0000000000000000",
+            "0x4115888000000000"
+          ],
+          "cnav": null
+        },
+        "accuracy": {
+          "position_max_m": "0x3fe3a0a3b991837a",
+          "position_rms_m": "0x3fc909263402161b",
+          "orbit_ure_max_m": "0x3fd76775a1fb0442",
+          "orbit_ure_rms_m": "0x3fb72432e93fc906",
+          "clock_max_m": "0x3fcc99b39f7f9310",
+          "clock_rms_m": "0x3fb618c228b76400",
+          "ure_max_m": "0x3fe2c4ebb047d089",
+          "ure_rms_m": "0x3fc01a9d31afe5d2"
+        }
+      },
+      "transmitted_accuracy": {
+        "position_max_m": "0x3fefde129bcb45d5",
+        "position_rms_m": "0x3fe71fa9627124f7",
+        "orbit_ure_max_m": "0x3fd3901dd4f876d7",
+        "orbit_ure_rms_m": "0x3fcb20e2fe2188fe",
+        "clock_max_m": "0x3feaf1e6275eeaff",
+        "clock_rms_m": "0x3fe53d06e2b12e32",
+        "ure_max_m": "0x3fe457045214e661",
+        "ure_rms_m": "0x3fe04e002a2294d6"
+      }
+    }
+  ]
+}

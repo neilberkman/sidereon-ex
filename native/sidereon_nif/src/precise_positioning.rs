@@ -1009,7 +1009,7 @@ pub fn precise_positioning_solve_ppp_fixed_detailed<'a>(
 #[allow(clippy::too_many_arguments)]
 pub fn precise_positioning_solve_ppp_auto_init_float<'a>(
     env: Env<'a>,
-    handle: ResourceArc<Sp3Resource>,
+    source: Term<'a>,
     epochs: Vec<EpochTerm>,
     auto_init: PppAutoInitTerm,
     weights: WeightsTerm,
@@ -1021,16 +1021,69 @@ pub fn precise_positioning_solve_ppp_auto_init_float<'a>(
     let epochs = decode_epochs(epochs)?;
     let corrections = decode_corrections(corrections)?;
     let options = decode_auto_init(auto_init);
-    let config = core::FloatSolveConfig::new(
-        decode_weights(weights),
-        decode_tropo(&tropo)?,
-        auto_init_range_corrections(&handle, &epochs, &options, &corrections)?,
-        decode_solve_options(solve_options),
-        solve_options.5,
-        residual_screen,
-        solve_options.6,
-    );
-    let result = solve_ppp_auto_init_float(&handle.sp3, &epochs, options, config);
+    let weights = decode_weights(weights);
+    let tropo_opts = decode_tropo(&tropo)?;
+    let core_solve_opts = decode_solve_options(solve_options);
+    let elevation_cutoff_deg = solve_options.5;
+    let estimate_residual_iono = solve_options.6;
+    struct Op<'a> {
+        epochs: &'a [core::FloatEpoch],
+        options: PppAutoInitOptions,
+        weights: core::MeasurementWeights,
+        tropo_opts: core::TroposphereOptions,
+        corrections: &'a DecodedCorrections,
+        core_solve_opts: core::FloatSolveOptions,
+        elevation_cutoff_deg: Option<f64>,
+        residual_screen: bool,
+        estimate_residual_iono: bool,
+    }
+    impl
+        crate::ephemeris_source::ObservableEphemerisOp<
+            Result<core::FloatSolution, PppAutoInitError>,
+        > for Op<'_>
+    {
+        fn run<S>(
+            self,
+            source: &S,
+            sp3: Option<&sidereon_core::ephemeris::Sp3>,
+        ) -> NifResult<Result<core::FloatSolution, PppAutoInitError>>
+        where
+            S: sidereon_core::ephemeris::EphemerisSource
+                + sidereon_core::ephemeris::ObservableEphemerisSource,
+        {
+            let range_corrections =
+                auto_init_range_corrections(sp3, self.epochs, &self.options, self.corrections)?;
+            let config = core::FloatSolveConfig::new(
+                self.weights,
+                self.tropo_opts,
+                range_corrections,
+                self.core_solve_opts,
+                self.elevation_cutoff_deg,
+                self.residual_screen,
+                self.estimate_residual_iono,
+            );
+            Ok(solve_ppp_auto_init_float(
+                source,
+                self.epochs,
+                self.options,
+                config,
+            ))
+        }
+    }
+    let result = crate::ephemeris_source::with_observable_ephemeris_source(
+        source,
+        Op {
+            epochs: &epochs,
+            options,
+            weights,
+            tropo_opts,
+            corrections: &corrections,
+            core_solve_opts,
+            elevation_cutoff_deg,
+            residual_screen,
+            estimate_residual_iono,
+        },
+    )?;
     Ok(match result {
         Ok(solution) => encode_result(env, Ok(solution)),
         Err(error) => encode_auto_init_float_error(env, error),
@@ -1048,7 +1101,7 @@ pub fn precise_positioning_solve_ppp_auto_init_float<'a>(
 #[allow(clippy::too_many_arguments)]
 pub fn precise_positioning_solve_ppp_auto_init_fixed<'a>(
     env: Env<'a>,
-    handle: ResourceArc<Sp3Resource>,
+    source: Term<'a>,
     epochs: Vec<EpochTerm>,
     auto_init: PppAutoInitTerm,
     weights: WeightsTerm,
@@ -1061,26 +1114,82 @@ pub fn precise_positioning_solve_ppp_auto_init_fixed<'a>(
     let epochs = decode_epochs(epochs)?;
     let corrections = decode_corrections(corrections)?;
     let options = decode_auto_init(auto_init);
-    let float_config = core::FloatSolveConfig::new(
-        decode_weights(weights),
-        decode_tropo(&tropo)?,
-        auto_init_range_corrections(&handle, &epochs, &options, &corrections)?,
-        decode_solve_options(solve_options),
-        solve_options.5,
-        residual_screen,
-        solve_options.6,
-    );
-    let fixed_config = core::FixedSolveConfig::new(
-        decode_weights(weights),
-        decode_tropo(&tropo)?,
-        auto_init_range_corrections(&handle, &epochs, &options, &corrections)?,
-        decode_solve_options(solve_options),
-        solve_options.5,
-        decode_fixed_ambiguity(ambiguity),
-        solve_options.6,
-    );
-    let result =
-        solve_ppp_auto_init_fixed(&handle.sp3, &epochs, options, float_config, fixed_config);
+    let weights = decode_weights(weights);
+    let tropo_opts = decode_tropo(&tropo)?;
+    let core_solve_opts = decode_solve_options(solve_options);
+    let elevation_cutoff_deg = solve_options.5;
+    let estimate_residual_iono = solve_options.6;
+    let fixed_ambiguity = decode_fixed_ambiguity(ambiguity);
+    struct Op<'a> {
+        epochs: &'a [core::FloatEpoch],
+        options: PppAutoInitOptions,
+        weights: core::MeasurementWeights,
+        tropo_opts: core::TroposphereOptions,
+        corrections: &'a DecodedCorrections,
+        core_solve_opts: core::FloatSolveOptions,
+        elevation_cutoff_deg: Option<f64>,
+        residual_screen: bool,
+        estimate_residual_iono: bool,
+        fixed_ambiguity: core::FixedAmbiguityOptions,
+    }
+    impl
+        crate::ephemeris_source::ObservableEphemerisOp<
+            Result<core::FixedSolution, PppAutoInitError>,
+        > for Op<'_>
+    {
+        fn run<S>(
+            self,
+            source: &S,
+            sp3: Option<&sidereon_core::ephemeris::Sp3>,
+        ) -> NifResult<Result<core::FixedSolution, PppAutoInitError>>
+        where
+            S: sidereon_core::ephemeris::EphemerisSource
+                + sidereon_core::ephemeris::ObservableEphemerisSource,
+        {
+            let range_corrections =
+                auto_init_range_corrections(sp3, self.epochs, &self.options, self.corrections)?;
+            let float_config = core::FloatSolveConfig::new(
+                self.weights,
+                self.tropo_opts,
+                range_corrections.clone(),
+                self.core_solve_opts,
+                self.elevation_cutoff_deg,
+                self.residual_screen,
+                self.estimate_residual_iono,
+            );
+            let fixed_config = core::FixedSolveConfig::new(
+                self.weights,
+                self.tropo_opts,
+                range_corrections,
+                self.core_solve_opts,
+                self.elevation_cutoff_deg,
+                self.fixed_ambiguity,
+                self.estimate_residual_iono,
+            );
+            Ok(solve_ppp_auto_init_fixed(
+                source,
+                self.epochs,
+                self.options,
+                float_config,
+                fixed_config,
+            ))
+        }
+    }
+    let result = crate::ephemeris_source::with_observable_ephemeris_source(
+        source,
+        Op {
+            epochs: &epochs,
+            options,
+            weights,
+            tropo_opts,
+            corrections: &corrections,
+            core_solve_opts,
+            elevation_cutoff_deg,
+            residual_screen,
+            estimate_residual_iono,
+            fixed_ambiguity,
+        },
+    )?;
     Ok(match result {
         Ok(solution) => encode_fixed_result(env, Ok(solution)),
         Err(PppAutoInitError::Float(error)) => {
@@ -1096,7 +1205,7 @@ pub fn precise_positioning_solve_ppp_auto_init_fixed<'a>(
 #[allow(clippy::too_many_arguments)]
 pub fn precise_positioning_solve_ppp_auto_init_float_with_strategy<'a>(
     env: Env<'a>,
-    handle: ResourceArc<Sp3Resource>,
+    source: Term<'a>,
     epochs: Vec<EpochTerm>,
     auto_init: PppAutoInitTerm,
     weights: WeightsTerm,
@@ -1110,17 +1219,72 @@ pub fn precise_positioning_solve_ppp_auto_init_float_with_strategy<'a>(
     let corrections = decode_corrections(corrections)?;
     let options = decode_auto_init(auto_init);
     let strategy = decode_auto_init_strategy(&strategy)?;
-    let config = core::FloatSolveConfig::new(
-        decode_weights(weights),
-        decode_tropo(&tropo)?,
-        auto_init_range_corrections(&handle, &epochs, &options, &corrections)?,
-        decode_solve_options(solve_options),
-        solve_options.5,
-        residual_screen,
-        solve_options.6,
-    );
-    let result =
-        solve_ppp_auto_init_float_with_strategy(&handle.sp3, &epochs, options, config, strategy);
+    let weights = decode_weights(weights);
+    let tropo_opts = decode_tropo(&tropo)?;
+    let core_solve_opts = decode_solve_options(solve_options);
+    let elevation_cutoff_deg = solve_options.5;
+    let estimate_residual_iono = solve_options.6;
+    struct Op<'a> {
+        epochs: &'a [core::FloatEpoch],
+        options: PppAutoInitOptions,
+        weights: core::MeasurementWeights,
+        tropo_opts: core::TroposphereOptions,
+        corrections: &'a DecodedCorrections,
+        core_solve_opts: core::FloatSolveOptions,
+        elevation_cutoff_deg: Option<f64>,
+        residual_screen: bool,
+        estimate_residual_iono: bool,
+        strategy: PppAutoInitStrategy,
+    }
+    impl
+        crate::ephemeris_source::ObservableEphemerisOp<
+            Result<core::FloatSolution, PppAutoInitError>,
+        > for Op<'_>
+    {
+        fn run<S>(
+            self,
+            source: &S,
+            sp3: Option<&sidereon_core::ephemeris::Sp3>,
+        ) -> NifResult<Result<core::FloatSolution, PppAutoInitError>>
+        where
+            S: sidereon_core::ephemeris::EphemerisSource
+                + sidereon_core::ephemeris::ObservableEphemerisSource,
+        {
+            let range_corrections =
+                auto_init_range_corrections(sp3, self.epochs, &self.options, self.corrections)?;
+            let config = core::FloatSolveConfig::new(
+                self.weights,
+                self.tropo_opts,
+                range_corrections,
+                self.core_solve_opts,
+                self.elevation_cutoff_deg,
+                self.residual_screen,
+                self.estimate_residual_iono,
+            );
+            Ok(solve_ppp_auto_init_float_with_strategy(
+                source,
+                self.epochs,
+                self.options,
+                config,
+                self.strategy,
+            ))
+        }
+    }
+    let result = crate::ephemeris_source::with_observable_ephemeris_source(
+        source,
+        Op {
+            epochs: &epochs,
+            options,
+            weights,
+            tropo_opts,
+            corrections: &corrections,
+            core_solve_opts,
+            elevation_cutoff_deg,
+            residual_screen,
+            estimate_residual_iono,
+            strategy,
+        },
+    )?;
     Ok(match result {
         Ok(solution) => encode_result(env, Ok(solution)),
         Err(error) => encode_auto_init_float_error(env, error),
@@ -1132,7 +1296,7 @@ pub fn precise_positioning_solve_ppp_auto_init_float_with_strategy<'a>(
 #[allow(clippy::too_many_arguments)]
 pub fn precise_positioning_solve_ppp_auto_init_fixed_with_strategy<'a>(
     env: Env<'a>,
-    handle: ResourceArc<Sp3Resource>,
+    source: Term<'a>,
     epochs: Vec<EpochTerm>,
     auto_init: PppAutoInitTerm,
     weights: WeightsTerm,
@@ -1147,32 +1311,85 @@ pub fn precise_positioning_solve_ppp_auto_init_fixed_with_strategy<'a>(
     let corrections = decode_corrections(corrections)?;
     let options = decode_auto_init(auto_init);
     let strategy = decode_auto_init_strategy(&strategy)?;
-    let float_config = core::FloatSolveConfig::new(
-        decode_weights(weights),
-        decode_tropo(&tropo)?,
-        auto_init_range_corrections(&handle, &epochs, &options, &corrections)?,
-        decode_solve_options(solve_options),
-        solve_options.5,
-        residual_screen,
-        solve_options.6,
-    );
-    let fixed_config = core::FixedSolveConfig::new(
-        decode_weights(weights),
-        decode_tropo(&tropo)?,
-        auto_init_range_corrections(&handle, &epochs, &options, &corrections)?,
-        decode_solve_options(solve_options),
-        solve_options.5,
-        decode_fixed_ambiguity(ambiguity),
-        solve_options.6,
-    );
-    let result = solve_ppp_auto_init_fixed_with_strategy(
-        &handle.sp3,
-        &epochs,
-        options,
-        float_config,
-        fixed_config,
-        strategy,
-    );
+    let weights = decode_weights(weights);
+    let tropo_opts = decode_tropo(&tropo)?;
+    let core_solve_opts = decode_solve_options(solve_options);
+    let elevation_cutoff_deg = solve_options.5;
+    let estimate_residual_iono = solve_options.6;
+    let fixed_ambiguity = decode_fixed_ambiguity(ambiguity);
+    struct Op<'a> {
+        epochs: &'a [core::FloatEpoch],
+        options: PppAutoInitOptions,
+        weights: core::MeasurementWeights,
+        tropo_opts: core::TroposphereOptions,
+        corrections: &'a DecodedCorrections,
+        core_solve_opts: core::FloatSolveOptions,
+        elevation_cutoff_deg: Option<f64>,
+        residual_screen: bool,
+        estimate_residual_iono: bool,
+        fixed_ambiguity: core::FixedAmbiguityOptions,
+        strategy: PppAutoInitStrategy,
+    }
+    impl
+        crate::ephemeris_source::ObservableEphemerisOp<
+            Result<core::FixedSolution, PppAutoInitError>,
+        > for Op<'_>
+    {
+        fn run<S>(
+            self,
+            source: &S,
+            sp3: Option<&sidereon_core::ephemeris::Sp3>,
+        ) -> NifResult<Result<core::FixedSolution, PppAutoInitError>>
+        where
+            S: sidereon_core::ephemeris::EphemerisSource
+                + sidereon_core::ephemeris::ObservableEphemerisSource,
+        {
+            let range_corrections =
+                auto_init_range_corrections(sp3, self.epochs, &self.options, self.corrections)?;
+            let float_config = core::FloatSolveConfig::new(
+                self.weights,
+                self.tropo_opts,
+                range_corrections.clone(),
+                self.core_solve_opts,
+                self.elevation_cutoff_deg,
+                self.residual_screen,
+                self.estimate_residual_iono,
+            );
+            let fixed_config = core::FixedSolveConfig::new(
+                self.weights,
+                self.tropo_opts,
+                range_corrections,
+                self.core_solve_opts,
+                self.elevation_cutoff_deg,
+                self.fixed_ambiguity,
+                self.estimate_residual_iono,
+            );
+            Ok(solve_ppp_auto_init_fixed_with_strategy(
+                source,
+                self.epochs,
+                self.options,
+                float_config,
+                fixed_config,
+                self.strategy,
+            ))
+        }
+    }
+    let result = crate::ephemeris_source::with_observable_ephemeris_source(
+        source,
+        Op {
+            epochs: &epochs,
+            options,
+            weights,
+            tropo_opts,
+            corrections: &corrections,
+            core_solve_opts,
+            elevation_cutoff_deg,
+            residual_screen,
+            estimate_residual_iono,
+            fixed_ambiguity,
+            strategy,
+        },
+    )?;
     Ok(match result {
         Ok(solution) => encode_fixed_result(env, Ok(solution)),
         Err(PppAutoInitError::Float(error)) => {
@@ -1220,8 +1437,17 @@ fn decode_auto_init(term: PppAutoInitTerm) -> PppAutoInitOptions {
 /// reference position: the explicit guess when one is supplied, otherwise the
 /// SPP cold-start position. With the PPP corrections disabled (the common case)
 /// the lookup is empty and position-independent.
+fn has_ppp_precomputed_options(options: &ppp::PppCorrectionsOptions) -> bool {
+    options.solid_earth_tide
+        || options.pole_tide.is_some()
+        || options.ocean_loading.is_some()
+        || options.phase_windup
+        || options.satellite_antenna.is_some()
+        || options.code_bias.is_some()
+}
+
 fn auto_init_range_corrections(
-    handle: &ResourceArc<Sp3Resource>,
+    sp3: Option<&sidereon_core::ephemeris::Sp3>,
     epochs: &[core::FloatEpoch],
     options: &PppAutoInitOptions,
     corrections: &DecodedCorrections,
@@ -1234,13 +1460,20 @@ fn auto_init_range_corrections(
             options.spp_initial_guess[2],
         ],
     };
-    let ppp = core::build_ppp_lookup(
-        &handle.sp3,
-        epochs,
-        reference_position,
-        &corrections.ppp_options,
-    )
-    .map_err(crate::errors::invalid_input)?;
+    let ppp = match sp3 {
+        Some(sp3) => {
+            core::build_ppp_lookup(sp3, epochs, reference_position, &corrections.ppp_options)
+                .map_err(crate::errors::invalid_input)?
+        }
+        None if !has_ppp_precomputed_options(&corrections.ppp_options) => {
+            core::PppCorrectionLookup::default()
+        }
+        None => {
+            return Err(Error::Term(Box::new(
+                "PPP precomputed corrections require an SP3 source",
+            )));
+        }
+    };
     Ok(core::RangeCorrections {
         receiver_antenna: corrections.receiver_antenna.clone(),
         sat_clock_relativity: corrections.sat_clock_relativity,

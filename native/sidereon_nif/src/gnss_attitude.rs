@@ -23,7 +23,7 @@ use sidereon_core::orbit_scoring::OrbitScoreError;
 
 rustler::atoms! { ok, error, poisoned_resource, trajectory_unavailable, invalid_parameter, beidou_manufacturer_required, turn_end_not_found, outside_validated_domain, value, reason, nominal, noon_turn, midnight_turn, shadow, modified_yaw_steering, beidou2_geo, beidou2_igso, beidou2_meo, beidou3_geo, beidou3_igso, beidou3_meo, beidou3_meo_unknown_manufacturer, beidou_orbit_class_required, beidou_orbit_normal_switch, beta0_rad, beta_x_rad, beta_y_rad, block_type, cast, colinearity, cosine_turn, degenerate_geometry, field, fixed_beta_yaw_steering, galileo_foc, galileo_iov, galileo_iov_yaw_rate, geometric, glonass_m, gps_iia, gps_iif, gps_iii, gps_iir, gps_iirm, name, no_default_yaw_rate, non_finite, on_to_ys_beta_rad, orbit_angle, orbit_normal, orekit_single_epoch, prn, secm_beta0_rad, shadow_limit_rad, t_s, unknown, unsupported, yaw_bias_rad, yaw_rate_rad_s, ys_to_on_beta_rad, zero_length }
 
-fn gnss_attitude_error(env: Env<'_>, error: GnssAttitudeError) -> Refusal<'_> {
+pub(crate) fn gnss_attitude_error(env: Env<'_>, error: GnssAttitudeError) -> Refusal<'_> {
     let (kind, detail) = match &error {
         GnssAttitudeError::NonFinite { field } => (
             self::non_finite(),
@@ -563,7 +563,7 @@ impl TryFrom<CosineTurn> for CosineTurnParameters {
     }
 }
 
-fn decode_law(term: Term<'_>) -> NifResult<GnssAttitudeLaw> {
+pub(crate) fn decode_law(term: Term<'_>) -> NifResult<GnssAttitudeLaw> {
     if term
         .decode::<rustler::Atom>()
         .is_ok_and(|tag| tag == orbit_normal())
@@ -632,7 +632,7 @@ enum TrajectorySource {
 }
 
 #[derive(NifMap)]
-struct Trajectory {
+pub(crate) struct Trajectory {
     source: TrajectorySource,
     de_ephemeris: Option<ResourceArc<DeResource>>,
     velocity_half_step_s: Option<f64>,
@@ -652,7 +652,7 @@ impl Trajectory {
         Ok(trajectory)
     }
 
-    fn with_trajectory<T>(
+    pub(crate) fn with_trajectory<T>(
         &self,
         run: impl FnOnce(&OrbitAttitudeTrajectory<'_>) -> T,
     ) -> NifResult<Result<T, OrbitScoreError>> {
@@ -739,17 +739,21 @@ struct Attitude {
     dyb: Option<Dyb>,
 }
 
+pub(crate) fn attitude_mode_atom(mode: AttitudeMode) -> rustler::Atom {
+    match mode {
+        AttitudeMode::Nominal => nominal(),
+        AttitudeMode::NoonTurn => noon_turn(),
+        AttitudeMode::MidnightTurn => midnight_turn(),
+        AttitudeMode::Shadow => shadow(),
+        AttitudeMode::OrbitNormal => orbit_normal(),
+        AttitudeMode::ModifiedYawSteering => modified_yaw_steering(),
+        _ => unknown(),
+    }
+}
+
 impl From<GnssAttitude> for Attitude {
     fn from(attitude: GnssAttitude) -> Self {
-        let mode = match attitude.mode {
-            AttitudeMode::Nominal => nominal(),
-            AttitudeMode::NoonTurn => noon_turn(),
-            AttitudeMode::MidnightTurn => midnight_turn(),
-            AttitudeMode::Shadow => shadow(),
-            AttitudeMode::OrbitNormal => orbit_normal(),
-            AttitudeMode::ModifiedYawSteering => modified_yaw_steering(),
-            _ => unknown(),
-        };
+        let mode = attitude_mode_atom(attitude.mode);
         Self {
             mode,
             yaw_rad: attitude.yaw_rad,

@@ -27,14 +27,17 @@ defmodule Sidereon.MixProject do
   alias Sidereon.Format.TLE
   alias Sidereon.Geofence
   alias Sidereon.GNSS.Broadcast
+  alias Sidereon.GNSS.BroadcastFit
   alias Sidereon.GNSS.CarrierPhase
   alias Sidereon.GNSS.Constellation
   alias Sidereon.GNSS.Data
   alias Sidereon.GNSS.DGNSS
   alias Sidereon.GNSS.Distribution
+  alias Sidereon.GNSS.EphemerisSource
   alias Sidereon.GNSS.Frequencies
   alias Sidereon.GNSS.Fusion
   alias Sidereon.GNSS.Geometry
+  alias Sidereon.GNSS.HAS
   alias Sidereon.GNSS.Ionosphere
   alias Sidereon.GNSS.IonosphereFree
   alias Sidereon.GNSS.Navigation.LNAV
@@ -47,11 +50,15 @@ defmodule Sidereon.MixProject do
   alias Sidereon.GNSS.PreciseEphemeris.InterpolantArtifact
   alias Sidereon.GNSS.PreciseEphemeris.PreciseInterpolantArtifact
   alias Sidereon.GNSS.PreciseEphemeris.StateBatch
+  alias Sidereon.GNSS.PreciseEphemerisStateSample
   alias Sidereon.GNSS.PrecisePositioning
+  alias Sidereon.GNSS.PredictionQuality
   alias Sidereon.GNSS.QC
   alias Sidereon.GNSS.ReducedOrbit
   alias Sidereon.GNSS.RINEX.Observations
   alias Sidereon.GNSS.RTK
+  alias Sidereon.GNSS.SatelliteEvents
+  alias Sidereon.GNSS.SatMetadata
   alias Sidereon.GNSS.Scenario
   alias Sidereon.GNSS.Signal.Analysis
   alias Sidereon.GNSS.Signal.CA
@@ -180,16 +187,17 @@ defmodule Sidereon.MixProject do
       ],
       groups_for_modules: [
         Core: [Sidereon, Sidereon.Elements, Sidereon.SGP4, Sidereon.TemeState],
-        Coordinates: [Sidereon.Coordinates, Sidereon.FrameCatalog, Sidereon.Geodesic],
+        Coordinates: [Sidereon.Coordinates, Sidereon.Frame, Sidereon.FrameCatalog, Sidereon.Geodesic],
         "Ground Station": [Sidereon.Passes, Sidereon.Doppler, Sidereon.RF, Geofence],
-        "Orbit Determination": [Sidereon.IOD, Sidereon.Lambert],
+        "Orbit Determination": [Sidereon.IOD, Sidereon.Lambert, Sidereon.OrbitDetermination],
         "Space Environment": [
           Sidereon.Eclipse,
+          Sidereon.EclipseSeason,
           Sidereon.Atmosphere,
           Sidereon.Ephemeris,
           Sidereon.Angles
         ],
-        Conjunction: [Sidereon.Conjunction],
+        Conjunction: [Sidereon.Conjunction, Sidereon.Integrity, Sidereon.Tolerances],
         "GNSS Positioning": [
           Positioning,
           PreciseEphemeris,
@@ -197,10 +205,17 @@ defmodule Sidereon.MixProject do
           InterpolantArtifact,
           PreciseInterpolantArtifact,
           StateBatch,
+          PreciseEphemerisStateSample,
           PrecisePositioning,
+          PredictionQuality,
           SP3,
           SPP,
           Broadcast,
+          BroadcastFit,
+          EphemerisSource,
+          HAS,
+          SatelliteEvents,
+          SatMetadata,
           Observations,
           ReducedOrbit,
           Constellation,

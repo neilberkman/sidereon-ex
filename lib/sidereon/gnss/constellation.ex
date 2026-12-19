@@ -46,17 +46,17 @@ defmodule Sidereon.GNSS.Constellation do
 
   alias Sidereon.CCSDS.Error
   alias Sidereon.GNSS.Constellation
+  alias Sidereon.GNSS.SatMetadata
+  alias Sidereon.GNSS.SatMetadata.MetadataEpoch
+  alias Sidereon.GNSS.SatMetadata.Svn
   alias Sidereon.GNSS.SP3
   alias Sidereon.NIF
 
-  # The five constellations the catalog resolves identities for. (The core's
-  # `GnssSystem` also has NavIC/SBAS, but there is no OMM identity adapter for
-  # them, so they are out of scope for this module.)
   # Sort order matching the core's `GnssSystem` enum (used to keep multi-system
   # results deterministic), not Elixir's atom ordering.
-  @system_order %{gps: 0, glonass: 1, galileo: 2, beidou: 3, qzss: 4}
+  @system_order %{gps: 0, glonass: 1, galileo: 2, beidou: 3, qzss: 4, navic: 5, sbas: 6}
 
-  @type system :: :gps | :glonass | :galileo | :beidou | :qzss
+  @type system :: :gps | :glonass | :galileo | :beidou | :qzss | :navic | :sbas
 
   defmodule Record do
     @moduledoc """
@@ -214,6 +214,56 @@ defmodule Sidereon.GNSS.Constellation do
             timing: timing(),
             effective_start_utc: DateTime.t() | nil,
             effective_end_utc: DateTime.t() | nil
+          }
+  end
+
+  defmodule SatMetadataSource do
+    @moduledoc """
+    What an IGS satellite metadata file says of the satellite holding a PRN at
+    one epoch.
+    """
+
+    @enforce_keys [:svn]
+    defstruct [:svn, :norad_id, :cospar_id, :block, :frequency_channel]
+
+    @type t :: %__MODULE__{
+            svn: Svn.t(),
+            norad_id: non_neg_integer() | nil,
+            cospar_id: String.t() | nil,
+            block: String.t() | nil,
+            frequency_channel: integer() | nil
+          }
+  end
+
+  defmodule DatedRecord do
+    @moduledoc """
+    A catalog record paired with what an IGS satellite metadata file states for
+    its PRN at one epoch.
+    """
+
+    @enforce_keys [:record]
+    defstruct [:record, :metadata, :metadata_conflict]
+
+    @type t :: %__MODULE__{
+            record: Record.t(),
+            metadata: SatMetadataSource.t() | nil,
+            metadata_conflict: SatMetadataSource.t() | nil
+          }
+  end
+
+  defmodule DatedCatalog do
+    @moduledoc """
+    Records of one constellation at one epoch built directly from an IGS
+    satellite metadata file.
+    """
+
+    @enforce_keys [:epoch, :records, :without_norad_id]
+    defstruct [:epoch, :records, :without_norad_id]
+
+    @type t :: %__MODULE__{
+            epoch: MetadataEpoch.t(),
+            records: [DatedRecord.t()],
+            without_norad_id: [Svn.t()]
           }
   end
 
@@ -545,6 +595,55 @@ defmodule Sidereon.GNSS.Constellation do
       Enum.map(statuses, &to_nif_status/1)
     )
     |> Enum.map(&from_nif_record/1)
+  end
+
+  @doc """
+  Build the dated constellation catalog of `system` at `epoch` directly from a
+  parsed `Sidereon.GNSS.SatMetadata` file.
+
+  `epoch` may be a `MetadataEpoch`, a UTC `DateTime`, or a `"YYYY:DDD:SSSSS"`
+  string.
+  """
+  @spec from_sat_metadata_at(system(), SatMetadata.t(), SatMetadata.epoch_input()) ::
+          {:ok, DatedCatalog.t()} | error()
+  def from_sat_metadata_at(system, %SatMetadata{handle: handle}, epoch) do
+    with {:ok, letter} <- system_letter(system),
+         {:ok, epoch_tuple} <- encode_metadata_epoch(epoch) do
+      catalog =
+        letter
+        |> NIF.constellation_from_sat_metadata_at(handle, epoch_tuple)
+        |> from_nif_dated_catalog()
+
+      {:ok, catalog}
+    end
+  end
+
+  @doc """
+  Overlay a parsed `Sidereon.GNSS.SatMetadata` file onto catalog records at
+  `epoch`.
+
+  Returns dated records sorted by `{system, prn}`. When the file's catalog
+  number agrees with a record (or is absent), `record.svn` is updated and
+  `metadata` is populated; when catalog numbers disagree, the record is kept
+  unchanged and `metadata_conflict` carries the file's entry.
+  """
+  @spec merge_sat_metadata_at([Record.t()], SatMetadata.t(), SatMetadata.epoch_input()) ::
+          [DatedRecord.t()]
+  def merge_sat_metadata_at(records, %SatMetadata{handle: handle}, epoch) when is_list(records) do
+    epoch_tuple = SatMetadata.encode_epoch!(epoch)
+
+    records
+    |> Enum.map(&to_nif_record/1)
+    |> NIF.constellation_merge_sat_metadata_at(handle, epoch_tuple)
+    |> Enum.map(&from_nif_dated_record/1)
+  end
+
+  @doc """
+  Extract the plain `Record` values from dated records, preserving order.
+  """
+  @spec dated_records([DatedRecord.t()]) :: [Record.t()]
+  def dated_records(dated) when is_list(dated) do
+    Enum.map(dated, & &1.record)
   end
 
   @doc """
@@ -921,5 +1020,51 @@ defmodule Sidereon.GNSS.Constellation do
 
   defp from_nif_change(%{system: letter, prn: prn, from: from, to: to}) do
     %{system: letter_to_system(letter), prn: prn, from: from, to: to}
+  end
+
+  defp encode_metadata_epoch(%MetadataEpoch{} = epoch), do: {:ok, MetadataEpoch.to_tuple(epoch)}
+
+  defp encode_metadata_epoch(%DateTime{} = dt) do
+    case MetadataEpoch.from_utc_instant(dt) do
+      {:ok, epoch} -> {:ok, MetadataEpoch.to_tuple(epoch)}
+      {:error, _} = err -> err
+    end
+  end
+
+  defp encode_metadata_epoch(text) when is_binary(text) do
+    case MetadataEpoch.parse(text) do
+      {:ok, epoch} -> {:ok, MetadataEpoch.to_tuple(epoch)}
+      {:error, _} = err -> err
+    end
+  end
+
+  defp encode_metadata_epoch(other), do: {:error, {:invalid_input, {:invalid_epoch, other}}}
+
+  defp from_nif_sat_metadata_source(nil), do: nil
+
+  defp from_nif_sat_metadata_source(%{} = map) do
+    %SatMetadataSource{
+      svn: SatMetadata.decode_svn(map.svn),
+      norad_id: map.norad_id,
+      cospar_id: map.cospar_id,
+      block: map.block,
+      frequency_channel: map.frequency_channel
+    }
+  end
+
+  defp from_nif_dated_record(%{} = map) do
+    %DatedRecord{
+      record: from_nif_record(map.record),
+      metadata: from_nif_sat_metadata_source(map.metadata),
+      metadata_conflict: from_nif_sat_metadata_source(map.metadata_conflict)
+    }
+  end
+
+  defp from_nif_dated_catalog(%{} = map) do
+    %DatedCatalog{
+      epoch: SatMetadata.decode_epoch(map.epoch),
+      records: Enum.map(map.records, &from_nif_dated_record/1),
+      without_norad_id: Enum.map(map.without_norad_id, &SatMetadata.decode_svn/1)
+    }
   end
 end

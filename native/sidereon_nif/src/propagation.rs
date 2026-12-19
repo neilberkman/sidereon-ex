@@ -16,7 +16,7 @@ use sidereon_core::astro::propagator::{
 };
 use sidereon_core::astro::sgp4::{ElementSet, JulianDate, OpsMode, Satellite};
 use sidereon_core::astro::state::CartesianState;
-use sidereon_core::astro::time::civil;
+use sidereon_core::astro::time::{civil, ValidityMode};
 use sidereon_core::astro::tle::TleElements;
 use std::sync::Arc;
 
@@ -478,9 +478,17 @@ fn tide_system_from_tokens(
 pub(crate) fn propagation_context_for_force_model(
     force_model: ForceModelKind,
 ) -> PropagationContext {
+    propagation_context_for_force_model_with_validity(force_model, ValidityMode::Strict)
+}
+
+pub(crate) fn propagation_context_for_force_model_with_validity(
+    force_model: ForceModelKind,
+    mode: ValidityMode,
+) -> PropagationContext {
     if force_model_requires_body_fixed_frame(force_model) {
-        PropagationContext::new()
-            .with_body_fixed_frame_provider(Arc::new(TdbEarthOrientationProvider::new()))
+        PropagationContext::new().with_body_fixed_frame_provider(Arc::new(
+            TdbEarthOrientationProvider::new().with_validity(mode),
+        ))
     } else {
         PropagationContext::default()
     }

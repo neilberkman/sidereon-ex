@@ -34,11 +34,13 @@ defmodule Sidereon.GNSS.SP3 do
   alias Sidereon.GNSS.Core.Types
   alias Sidereon.GNSS.Distribution
   alias Sidereon.GNSS.Distribution.ProductIdentity
+  alias Sidereon.GNSS.EphemerisSource
   alias Sidereon.GNSS.ExactCache
   alias Sidereon.GNSS.PreciseEphemeris.Interpolant
   alias Sidereon.GNSS.PreciseEphemeris.StateBatch
   alias Sidereon.GNSS.PreciseEphemerisAccuracySample
   alias Sidereon.GNSS.PreciseEphemerisSample
+  alias Sidereon.GNSS.PreciseEphemerisStateSample
   alias Sidereon.GNSS.SP3.RawRecordAccuracy
   alias Sidereon.GNSS.SP3.RecordAccuracy
   alias Sidereon.GNSS.Time
@@ -893,6 +895,19 @@ defmodule Sidereon.GNSS.SP3 do
               __STACKTRACE__
   end
 
+  @doc "Return state samples for epochs carrying real SP3 velocity (`V`) records."
+  @spec precise_ephemeris_state_samples(t()) :: [PreciseEphemerisStateSample.t()]
+  def precise_ephemeris_state_samples(%__MODULE__{handle: handle}) do
+    handle
+    |> NIF.sp3_precise_ephemeris_state_samples()
+    |> Enum.map(&PreciseEphemerisStateSample.from_nif_tuple/1)
+  rescue
+    e in ErlangError ->
+      reraise ArgumentError,
+              [message: "could not extract precise-ephemeris state samples: #{NifCall.describe(e)}"],
+              __STACKTRACE__
+  end
+
   @doc "Return raw signed P/V accuracy codes and their source bases for one record."
   @spec record_accuracy_codes(t(), String.t(), non_neg_integer()) ::
           {:ok, RawRecordAccuracy.t()} | {:error, term()}
@@ -1446,6 +1461,24 @@ defmodule Sidereon.GNSS.SP3 do
 
   def velocity_selected_at_epoch_query(_sp3, _satellite, _epoch_query, _selection_j2000_s),
     do: {:error, :invalid_exact_epoch_query}
+
+  @doc """
+  Evaluate ECEF position in metres and optional clock offset in seconds at
+  `t_j2000_s` using the record selected at `selection_j2000_s`.
+
+  For an orbit-only SP3 record whose clock is absent, returns `clock_s: nil`
+  alongside the interpolated position.
+  """
+  @spec try_position_optional_clock_selected_at_j2000_s(t(), String.t(), number(), number()) ::
+          {:ok, EphemerisSource.optional_clock_state() | nil} | {:error, term()}
+  def try_position_optional_clock_selected_at_j2000_s(%__MODULE__{} = sp3, sat_id, t_j2000_s, selection_j2000_s) do
+    EphemerisSource.try_position_optional_clock_selected_at_j2000_s(
+      sp3,
+      sat_id,
+      t_j2000_s,
+      selection_j2000_s
+    )
+  end
 
   @doc """
   Merge several SP3 products from different analysis centers into one consistent

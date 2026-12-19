@@ -406,7 +406,7 @@ fn sat_id(token: &str) -> NifResult<GnssSatelliteId> {
     GnssSatelliteId::new(system, prn).map_err(errors::invalid_input)
 }
 
-fn sbas_geo(token: &str) -> NifResult<GnssSatelliteId> {
+pub(crate) fn sbas_geo(token: &str) -> NifResult<GnssSatelliteId> {
     if let Some(rest) = token.strip_prefix('S') {
         let prn: u16 = rest
             .parse()
@@ -1477,7 +1477,7 @@ fn sbas_geo_nav<'a>(
     })
 }
 
-fn corrected_source<'a>(
+pub(crate) fn corrected_source<'a>(
     broadcast: &'a BroadcastResource,
     store: &'a SbasStoreResource,
     geo: GnssSatelliteId,

@@ -9,13 +9,17 @@
 
 use crate::errors;
 use crate::ndm_errors::omm_error_term;
+use crate::sat_metadata::{
+    decode_metadata_epoch, encode_metadata_epoch, encode_svn, SatMetadataResource,
+};
 use rustler::types::atom::Atom;
-use rustler::{Decoder, Encoder, Env, NifResult, Term};
+use rustler::{Decoder, Encoder, Env, NifResult, ResourceArc, Term};
 use sidereon_core::astro::omm::{parse_json_array, Omm, OmmEpoch, OmmSkippedRecord};
 use sidereon_core::astro::passes::UtcInstant;
 use sidereon_core::constellation::{
-    self as cc, BoolStyle, CelestrakSource, ConstellationError, Diff, NavcenAssessment,
-    NavcenSource, NavcenStatus, NavcenTiming, Record, RecordSource, Validation,
+    self as cc, BoolStyle, CelestrakSource, ConstellationError, DatedCatalog, DatedRecord, Diff,
+    NavcenAssessment, NavcenSource, NavcenStatus, NavcenTiming, Record, RecordSource,
+    SatMetadataSource, Validation,
 };
 use sidereon_core::GnssSystem;
 
@@ -756,4 +760,89 @@ pub fn constellation_sp3_id(system_letter: String, prn: i64) -> NifResult<String
     let system = system_from_letter(&system_letter)?;
     let prn = u16::try_from(prn).map_err(errors::invalid_input)?;
     Ok(cc::gnss_sp3_id(system, prn))
+}
+
+fn encode_sat_metadata_source<'a>(env: Env<'a>, source: &SatMetadataSource) -> Term<'a> {
+    let m = Term::map_new(env);
+    let m = put(env, m, "svn", encode_svn(source.svn));
+    let m = put(env, m, "norad_id", source.norad_id.map(i64::from));
+    let m = put(env, m, "cospar_id", source.cospar_id.clone());
+    let m = put(env, m, "block", source.block.clone());
+    put(
+        env,
+        m,
+        "frequency_channel",
+        source.frequency_channel.map(i64::from),
+    )
+}
+
+fn encode_dated_record<'a>(env: Env<'a>, dated: &DatedRecord) -> Term<'a> {
+    let m = Term::map_new(env);
+    let m = put(env, m, "record", encode_record(env, &dated.record));
+    let m = put(
+        env,
+        m,
+        "metadata",
+        dated
+            .metadata
+            .as_ref()
+            .map(|s| encode_sat_metadata_source(env, s)),
+    );
+    put(
+        env,
+        m,
+        "metadata_conflict",
+        dated
+            .metadata_conflict
+            .as_ref()
+            .map(|s| encode_sat_metadata_source(env, s)),
+    )
+}
+
+fn encode_dated_catalog<'a>(env: Env<'a>, catalog: &DatedCatalog) -> Term<'a> {
+    let records: Vec<Term> = catalog
+        .records
+        .iter()
+        .map(|dated| encode_dated_record(env, dated))
+        .collect();
+    let without_norad_id: Vec<_> = catalog
+        .without_norad_id
+        .iter()
+        .copied()
+        .map(encode_svn)
+        .collect();
+    let m = Term::map_new(env);
+    let m = put(env, m, "epoch", encode_metadata_epoch(catalog.epoch));
+    let m = put(env, m, "records", records);
+    put(env, m, "without_norad_id", without_norad_id)
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+pub fn constellation_from_sat_metadata_at<'a>(
+    env: Env<'a>,
+    system_letter: String,
+    metadata: ResourceArc<SatMetadataResource>,
+    epoch: (i64, i64, i64),
+) -> NifResult<Term<'a>> {
+    let system = system_from_letter(&system_letter)?;
+    let epoch = decode_metadata_epoch(epoch)?;
+    let catalog = cc::from_sat_metadata_at(system, &metadata.metadata, epoch);
+    Ok(encode_dated_catalog(env, &catalog))
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+pub fn constellation_merge_sat_metadata_at<'a>(
+    env: Env<'a>,
+    records: Vec<Term<'a>>,
+    metadata: ResourceArc<SatMetadataResource>,
+    epoch: (i64, i64, i64),
+) -> NifResult<Term<'a>> {
+    let records = decode_records(env, records)?;
+    let epoch = decode_metadata_epoch(epoch)?;
+    let dated = cc::merge_sat_metadata_at(&records, &metadata.metadata, epoch);
+    Ok(dated
+        .iter()
+        .map(|item| encode_dated_record(env, item))
+        .collect::<Vec<_>>()
+        .encode(env))
 }
