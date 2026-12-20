@@ -1612,13 +1612,11 @@ fn decode_doppler_earth_rotation(term: Term<'_>) -> NifResult<DopplerEarthRotati
     }
 }
 
-fn decode_placement_map(
-    entries: Vec<(String, f64)>,
-) -> NifResult<BTreeMap<GnssSatelliteId, f64>> {
+fn decode_placement_map(entries: Vec<(String, f64)>) -> NifResult<BTreeMap<GnssSatelliteId, f64>> {
     let mut map = BTreeMap::new();
     for (token, code_m) in entries {
-        let sat = GnssSatelliteId::from_str(&token)
-            .map_err(|e| Error::Term(Box::new(e.to_string())))?;
+        let sat =
+            GnssSatelliteId::from_str(&token).map_err(|e| Error::Term(Box::new(e.to_string())))?;
         map.insert(sat, code_m);
     }
     Ok(map)

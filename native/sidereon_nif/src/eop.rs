@@ -619,8 +619,11 @@ fn encode_c04_meta<'a>(env: Env<'a>, table: C04Table) -> Term<'a> {
 
 fn encode_leap_file<'a>(env: Env<'a>, file: LeapSecondFile) -> Term<'a> {
     let format = leap_format_atom(file.format);
-    let entries: Vec<LeapSecondFileEntryTerm> =
-        file.entries.iter().map(LeapSecondFileEntryTerm::from).collect();
+    let entries: Vec<LeapSecondFileEntryTerm> = file
+        .entries
+        .iter()
+        .map(LeapSecondFileEntryTerm::from)
+        .collect();
     let updated_ntp_s = file.updated_ntp_s;
     let expires_ntp_s = file.expires_ntp_s;
     let expires_mjd = file.expires_mjd;
@@ -708,7 +711,10 @@ fn eop_finals_row_at<'a>(env: Env<'a>, handle: Term<'a>, index: usize) -> Term<'
     };
     match res.table.rows.get(index) {
         Some(row) => encode_result(env, Ok(FinalsRowTerm::from(row))),
-        None => encode_result(env, Err::<Term<'a>, _>(index_error(env, index, res.table.rows.len()))),
+        None => encode_result(
+            env,
+            Err::<Term<'a>, _>(index_error(env, index, res.table.rows.len())),
+        ),
     }
 }
 
@@ -726,7 +732,10 @@ fn eop_finals_row_resolved<'a>(
         );
     };
     let Some(row) = res.table.rows.get(index) else {
-        return encode_result(env, Err::<Term<'a>, _>(index_error(env, index, res.table.rows.len())));
+        return encode_result(
+            env,
+            Err::<Term<'a>, _>(index_error(env, index, res.table.rows.len())),
+        );
     };
     let ut1 = row
         .resolved_ut1_utc_s(prefer_bulletin_b)
@@ -824,7 +833,10 @@ fn eop_finals_to_iers2010_provider_with_leap_seconds<'a>(
     let leaps: Vec<LeapSecondEntry> = leap_seconds.into_iter().map(Into::into).collect();
     let result = options
         .into_core()
-        .and_then(|opts| res.table.to_iers2010_provider_with_leap_seconds(leaps, &opts))
+        .and_then(|opts| {
+            res.table
+                .to_iers2010_provider_with_leap_seconds(leaps, &opts)
+        })
         .map(|provider| ResourceArc::new(IersProvider(Arc::new(provider))));
     encode_result(env, result.map_err(|e| eop_error(env, e)))
 }
@@ -896,7 +908,12 @@ fn eop_finals_bracket_iers2010_samples<'a>(
     let result = options
         .into_core()
         .and_then(|opts| res.table.bracket_iers2010_samples(mjd_utc, &opts))
-        .map(|(a, b)| (Iers2010EopSampleTerm::from(a), Iers2010EopSampleTerm::from(b)));
+        .map(|(a, b)| {
+            (
+                Iers2010EopSampleTerm::from(a),
+                Iers2010EopSampleTerm::from(b),
+            )
+        });
     encode_result(env, result.map_err(|e| eop_error(env, e)))
 }
 
@@ -924,7 +941,10 @@ fn eop_c04_row_at<'a>(env: Env<'a>, handle: Term<'a>, index: usize) -> Term<'a> 
     };
     match res.table.rows.get(index) {
         Some(row) => encode_result(env, Ok(C04RowTerm::from(row))),
-        None => encode_result(env, Err::<Term<'a>, _>(index_error(env, index, res.table.rows.len()))),
+        None => encode_result(
+            env,
+            Err::<Term<'a>, _>(index_error(env, index, res.table.rows.len())),
+        ),
     }
 }
 
@@ -1004,7 +1024,10 @@ fn eop_c04_to_iers2010_provider_with_leap_seconds<'a>(
     let leaps: Vec<LeapSecondEntry> = leap_seconds.into_iter().map(Into::into).collect();
     let result = options
         .into_core()
-        .and_then(|opts| res.table.to_iers2010_provider_with_leap_seconds(leaps, &opts))
+        .and_then(|opts| {
+            res.table
+                .to_iers2010_provider_with_leap_seconds(leaps, &opts)
+        })
         .map(|provider| ResourceArc::new(IersProvider(Arc::new(provider))));
     encode_result(env, result.map_err(|e| eop_error(env, e)))
 }
@@ -1068,7 +1091,12 @@ fn eop_c04_bracket_iers2010_samples<'a>(
     let result = options
         .into_core()
         .and_then(|opts| res.table.bracket_iers2010_samples(mjd_utc, &opts))
-        .map(|(a, b)| (Iers2010EopSampleTerm::from(a), Iers2010EopSampleTerm::from(b)));
+        .map(|(a, b)| {
+            (
+                Iers2010EopSampleTerm::from(a),
+                Iers2010EopSampleTerm::from(b),
+            )
+        });
     encode_result(env, result.map_err(|e| eop_error(env, e)))
 }
 
@@ -1086,7 +1114,11 @@ fn eop_leap_second_is_expired_at_mjd<'a>(env: Env<'a>, handle: Term<'a>, mjd_utc
 }
 
 #[rustler::nif]
-fn eop_leap_second_is_expired_at_jd<'a>(env: Env<'a>, handle: Term<'a>, jd_utc: Term<'a>) -> Term<'a> {
+fn eop_leap_second_is_expired_at_jd<'a>(
+    env: Env<'a>,
+    handle: Term<'a>,
+    jd_utc: Term<'a>,
+) -> Term<'a> {
     let Ok(res) = handle.decode::<ResourceArc<LeapSecondFileResource>>() else {
         return encode_result(
             env,
@@ -1328,26 +1360,26 @@ fn eop_time_scales_from_scale_validated_with_tables<'a>(
     encode_result(env, res)
 }
 
+type DatetimeMicroTuple = ((i32, i32, i32), (i32, i32, i32, i32));
+
 fn time_scales_from_datetime_with_tables<'a>(
     env: Env<'a>,
     tables: &TimeTablesResource,
     datetime: Term<'a>,
     validity: ValidityMode,
 ) -> Result<TimeScales, Refusal<'a>> {
-    let ((year, month, day), (hour, minute, second, microsecond)): (
-        (i32, i32, i32),
-        (i32, i32, i32, i32),
-    ) = datetime.decode().map_err(|_| Refusal {
-        kind: atoms::invalid_input(),
-        detail: detail_map(
-            env,
-            &[
-                (atoms::field(), "datetime".encode(env)),
-                (atoms::reason(), "invalid datetime tuple".encode(env)),
-            ],
-        ),
-        message: "invalid datetime tuple".to_string(),
-    })?;
+    let ((year, month, day), (hour, minute, second, microsecond)): DatetimeMicroTuple =
+        datetime.decode().map_err(|_| Refusal {
+            kind: atoms::invalid_input(),
+            detail: detail_map(
+                env,
+                &[
+                    (atoms::field(), "datetime".encode(env)),
+                    (atoms::reason(), "invalid datetime tuple".encode(env)),
+                ],
+            ),
+            message: "invalid datetime tuple".to_string(),
+        })?;
     let second_with_micro = second as f64 + microsecond as f64 / 1_000_000.0;
     TimeScales::from_utc_validated_with_tables(
         year,
@@ -1394,7 +1426,7 @@ fn eop_gcrs_to_itrs_matrix_with_tables<'a>(
     let res = (|| -> Result<Vec<Vec3>, Refusal<'a>> {
         let tables = decode_time_tables(env, tables)?;
         let ts = time_scales_from_datetime_with_tables(env, &tables, datetime, mode)?;
-        with_ut1_validity(&ts, mode, |accepted| gcrs_to_itrs_matrix(accepted))
+        with_ut1_validity(&ts, mode, gcrs_to_itrs_matrix)
             .map(|v| v.value.map(vector_tuple).to_vec())
             .map_err(|err| frame_error(env, err))
     })();
@@ -1520,10 +1552,7 @@ struct PolarMotionSampleInput {
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]
-fn polar_motion_provider_new<'a>(
-    env: Env<'a>,
-    samples: Vec<PolarMotionSampleInput>,
-) -> Term<'a> {
+fn polar_motion_provider_new<'a>(env: Env<'a>, samples: Vec<PolarMotionSampleInput>) -> Term<'a> {
     let result = samples
         .into_iter()
         .map(|s| PolarMotionSample::from_radians(s.epoch_tdb_seconds, s.xp_rad, s.yp_rad))

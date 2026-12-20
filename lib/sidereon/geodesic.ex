@@ -105,6 +105,7 @@ defmodule Sidereon.Geodesic do
     """
 
     alias Sidereon.Geodesic
+
     alias Sidereon.Geodesic.{
       GeodesicError,
       GeodesicPolygon,
@@ -112,6 +113,7 @@ defmodule Sidereon.Geodesic do
       GeodesicPolygonResult,
       GeodesicPolygonWithHolesResult
     }
+
     alias Sidereon.NIF
 
     @derive {Inspect, except: [:handle]}
@@ -539,8 +541,7 @@ defmodule Sidereon.Geodesic do
   @doc "Compute net area and total perimeter of a closed WGS84 polygon with hole rings."
   @spec polygon_with_holes_area_perimeter([vertex_deg()], [[vertex_deg()]]) ::
           {:ok, GeodesicPolygonWithHolesResult.t()} | {:error, GeodesicError.t()}
-  def polygon_with_holes_area_perimeter(exterior_deg, holes_deg)
-      when is_list(exterior_deg) and is_list(holes_deg) do
+  def polygon_with_holes_area_perimeter(exterior_deg, holes_deg) when is_list(exterior_deg) and is_list(holes_deg) do
     polygon_with_holes_area_perimeter_with(exterior_deg, holes_deg, GeodesicPolygonOptions.default())
   end
 

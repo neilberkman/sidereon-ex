@@ -116,7 +116,10 @@ fn nnls_section() -> Value {
     );
     let warm = nnls_with_options(&a, &b, 4, 3, &warm_opts).unwrap();
 
-    let mask_opts = NnlsOptions::new(None, Some(LeastSquaresStart::ActiveMask(cold.active_mask.clone())));
+    let mask_opts = NnlsOptions::new(
+        None,
+        Some(LeastSquaresStart::ActiveMask(cold.active_mask.clone())),
+    );
     let warm_mask = nnls_with_options(&a, &b, 4, 3, &mask_opts).unwrap();
 
     let encode = |r: &trust_region_least_squares::nnls::NnlsResult| {
@@ -239,8 +242,8 @@ fn lmpar_section() -> Value {
         },
         vec![0.0, 0.0],
     );
-    let scipy_opts = TrfSolveOptions::from_trf(problem.options())
-        .with_subproblem(TrustRegionSubproblem::SciPy);
+    let scipy_opts =
+        TrfSolveOptions::from_trf(problem.options()).with_subproblem(TrustRegionSubproblem::SciPy);
     let lmpar_opts = TrfSolveOptions::from_trf(problem.options())
         .with_subproblem(TrustRegionSubproblem::MinpackLmpar);
     let res_scipy = solve_model_with_options(&problem.kind, &problem.x0, &scipy_opts).unwrap();
@@ -275,13 +278,9 @@ fn diff_step_section() -> Value {
         &f0,
     )
     .unwrap();
-    let step_scaled = compute_absolute_step_2point_with_x_scale(
-        &DiffStep::Default,
-        &[1.0e-9, 100.0],
-        &x0,
-        &f0,
-    )
-    .unwrap();
+    let step_scaled =
+        compute_absolute_step_2point_with_x_scale(&DiffStep::Default, &[1.0e-9, 100.0], &x0, &f0)
+            .unwrap();
     assert_ne!(step_default[0].to_bits(), step_scaled[0].to_bits());
 
     // Exponential nonlinear fit comparing default vs diff_step + FromXScale.
@@ -307,7 +306,8 @@ fn diff_step_section() -> Value {
         .with_diff_step(DiffStep::PerParameter(vec![1.0e-6, 1.0e-5, 1.0e-6]))
         .with_diff_step_scaling(FiniteDiffScaling::FromXScale);
 
-    let fit_unscaled = solve_model_with_options(&problem.kind, &problem.x0, &opts_unscaled).unwrap();
+    let fit_unscaled =
+        solve_model_with_options(&problem.kind, &problem.x0, &opts_unscaled).unwrap();
     let fit_scaled = solve_model_with_options(&problem.kind, &problem.x0, &opts_scaled).unwrap();
 
     json!({

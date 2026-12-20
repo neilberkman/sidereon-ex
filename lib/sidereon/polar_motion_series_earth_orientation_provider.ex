@@ -7,11 +7,13 @@ defmodule Sidereon.PolarMotionSeriesEarthOrientationProvider do
 
   alias Sidereon.EOP
   alias Sidereon.EOP.{LeapSecondEntry, LeapSecondFile, PolarMotionSample, Ut1Entry}
+
   alias Sidereon.Iers2010EarthOrientationProvider.{
     EarthOrientation,
     EarthOrientationHandle,
     FrameTransformError
   }
+
   alias Sidereon.NIF
 
   @derive {Inspect, except: [:handle]}

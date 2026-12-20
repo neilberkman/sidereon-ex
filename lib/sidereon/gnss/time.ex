@@ -17,6 +17,8 @@ defmodule Sidereon.GNSS.Time do
   caller supplied it in (typically GPS time for these models).
   """
 
+  alias Sidereon.EOP.TimeScales
+  alias Sidereon.EOP.TimeTables
   alias Sidereon.GNSS.Ionosphere.CivilFields
   alias Sidereon.GNSS.Ionosphere.Numeric
   alias Sidereon.GNSS.Time.ExactEpoch
@@ -493,7 +495,7 @@ defmodule Sidereon.GNSS.Time do
   `Sidereon.EOP.TimeTables`.
   """
   @spec time_scales_from_utc_with_tables(
-          Sidereon.EOP.TimeTables.t(),
+          TimeTables.t(),
           integer(),
           integer(),
           integer(),
@@ -501,17 +503,8 @@ defmodule Sidereon.GNSS.Time do
           integer(),
           number(),
           :strict | :permissive
-        ) :: {:ok, %{time_scales: Sidereon.EOP.TimeScales.t(), degraded: :before_coverage | :after_coverage | nil}} | {:error, map()}
-  def time_scales_from_utc_with_tables(
-        tables,
-        year,
-        month,
-        day,
-        hour,
-        minute,
-        second,
-        validity \\ :strict
-      ) do
+        ) :: {:ok, %{time_scales: TimeScales.t(), degraded: :before_coverage | :after_coverage | nil}} | {:error, map()}
+  def time_scales_from_utc_with_tables(tables, year, month, day, hour, minute, second, validity \\ :strict) do
     Sidereon.EOP.time_scales_from_utc_with_tables(
       tables,
       year,
@@ -529,7 +522,7 @@ defmodule Sidereon.GNSS.Time do
   using caller-loaded `Sidereon.EOP.TimeTables`.
   """
   @spec time_scales_from_scale_validated_with_tables(
-          Sidereon.EOP.TimeTables.t(),
+          TimeTables.t(),
           time_scale(),
           integer(),
           integer(),
@@ -538,7 +531,7 @@ defmodule Sidereon.GNSS.Time do
           integer(),
           number(),
           :strict | :permissive
-        ) :: {:ok, %{time_scales: Sidereon.EOP.TimeScales.t(), degraded: :before_coverage | :after_coverage | nil}} | {:error, map()}
+        ) :: {:ok, %{time_scales: TimeScales.t(), degraded: :before_coverage | :after_coverage | nil}} | {:error, map()}
   def time_scales_from_scale_validated_with_tables(
         tables,
         scale,

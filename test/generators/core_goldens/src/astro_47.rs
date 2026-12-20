@@ -121,11 +121,7 @@ pub(crate) fn write_goldens(ctx: &Context) {
     // 3. Eckstein-Hechler terms (Orekit vs Published)
     let gravity = ZonalHarmonics::earth();
     let eh_opts = MeanConversionOptions::ECKSTEIN_HECHLER_DEFAULT;
-    let init_state = CartesianState::new(
-        0.0,
-        [6_978.0, 120.0, 50.0],
-        [-0.2, 5.1, 5.6],
-    );
+    let init_state = CartesianState::new(0.0, [6_978.0, 120.0, 50.0], [-0.2, 5.1, 5.6]);
     let mean_orekit = eckstein_hechler_mean_elements_with_terms(
         &init_state,
         &gravity,
@@ -176,7 +172,9 @@ pub(crate) fn write_goldens(ctx: &Context) {
     .expect("eh prop from mean pub");
     let st_orekit = prop_orekit.propagate(5_400.0).expect("prop orekit");
     let st_published = prop_published.propagate(5_400.0).expect("prop published");
-    let st_from_mean_pub = prop_from_mean_pub.propagate(5_400.0).expect("prop from mean pub");
+    let st_from_mean_pub = prop_from_mean_pub
+        .propagate(5_400.0)
+        .expect("prop from mean pub");
 
     let payload = json!({
         "source": source(ctx, "almanac split-JD, TCA catalog screening, and Eckstein-Hechler terms"),

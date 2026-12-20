@@ -254,8 +254,7 @@ defmodule Sidereon.EOP do
           %__MODULE__{} = table,
           leap_seconds,
           opts \\ %EOP.FinalsConversionOptions{}
-        ),
-        do: EOP.finals_to_iers2010_provider_with_leap_seconds(table, leap_seconds, opts)
+        ), do: EOP.finals_to_iers2010_provider_with_leap_seconds(table, leap_seconds, opts)
 
     def to_polar_motion_samples(%__MODULE__{} = table, leap_seconds, opts \\ %EOP.FinalsConversionOptions{}),
       do: EOP.finals_to_polar_motion_samples(table, leap_seconds, opts)
@@ -297,8 +296,7 @@ defmodule Sidereon.EOP do
           %__MODULE__{} = table,
           leap_seconds,
           opts \\ %EOP.C04ConversionOptions{}
-        ),
-        do: EOP.c04_to_iers2010_provider_with_leap_seconds(table, leap_seconds, opts)
+        ), do: EOP.c04_to_iers2010_provider_with_leap_seconds(table, leap_seconds, opts)
 
     def to_polar_motion_samples(%__MODULE__{} = table, leap_seconds),
       do: EOP.c04_to_polar_motion_samples(table, leap_seconds)
@@ -341,7 +339,10 @@ defmodule Sidereon.EOP do
 
     def expired_at_mjd?(%__MODULE__{} = file, mjd_utc), do: EOP.leap_second_is_expired_at_mjd(file, mjd_utc)
     def expired_at_jd?(%__MODULE__{} = file, jd_utc), do: EOP.leap_second_is_expired_at_jd(file, jd_utc)
-    def expiration_status_at_mjd(%__MODULE__{} = file, mjd_utc), do: EOP.leap_second_expiration_status_at_mjd(file, mjd_utc)
+
+    def expiration_status_at_mjd(%__MODULE__{} = file, mjd_utc),
+      do: EOP.leap_second_expiration_status_at_mjd(file, mjd_utc)
+
     def to_leap_second_entries(%__MODULE__{} = file), do: EOP.leap_second_to_entries(file)
     def leap_second_table(%__MODULE__{} = file), do: EOP.leap_second_table(file)
     def tai_minus_utc_at_mjd(%__MODULE__{} = file, mjd_utc), do: EOP.leap_second_tai_minus_utc_at_mjd(file, mjd_utc)
@@ -392,23 +393,19 @@ defmodule Sidereon.EOP do
 
   @doc "Parse IERS `finals2000A.all`, `finals2000A.daily`, or `finals2000A.data` bytes."
   @spec parse_finals2000a(binary()) :: {:ok, FinalsTable.t()} | {:error, EopFileError.t()}
-  def parse_finals2000a(bytes) when is_binary(bytes),
-    do: NIF.eop_parse_finals2000a(bytes) |> decode_finals_meta()
+  def parse_finals2000a(bytes) when is_binary(bytes), do: NIF.eop_parse_finals2000a(bytes) |> decode_finals_meta()
 
   @doc "Parse IERS IAU 1980 `finals.all`, `finals.daily`, or `finals.data` bytes."
   @spec parse_finals_iau1980(binary()) :: {:ok, FinalsTable.t()} | {:error, EopFileError.t()}
-  def parse_finals_iau1980(bytes) when is_binary(bytes),
-    do: NIF.eop_parse_finals_iau1980(bytes) |> decode_finals_meta()
+  def parse_finals_iau1980(bytes) when is_binary(bytes), do: NIF.eop_parse_finals_iau1980(bytes) |> decode_finals_meta()
 
   @doc "Parse IERS EOP 20 C04 bytes (0h or 12h UTC, IAU 2000A or IAU 1980)."
   @spec parse_eop_20_c04(binary()) :: {:ok, C04Table.t()} | {:error, EopFileError.t()}
-  def parse_eop_20_c04(bytes) when is_binary(bytes),
-    do: NIF.eop_parse_eop_20_c04(bytes) |> decode_c04_meta()
+  def parse_eop_20_c04(bytes) when is_binary(bytes), do: NIF.eop_parse_eop_20_c04(bytes) |> decode_c04_meta()
 
   @doc "Parse IERS EOP 14 C04 (or legacy 16-column C04) bytes."
   @spec parse_eop_14_c04(binary()) :: {:ok, C04Table.t()} | {:error, EopFileError.t()}
-  def parse_eop_14_c04(bytes) when is_binary(bytes),
-    do: NIF.eop_parse_eop_14_c04(bytes) |> decode_c04_meta()
+  def parse_eop_14_c04(bytes) when is_binary(bytes), do: NIF.eop_parse_eop_14_c04(bytes) |> decode_c04_meta()
 
   @doc "Parse NIST / IETF / IANA / IERS `leap-seconds.list` bytes with SHA-1 verification."
   @spec parse_leap_seconds_list(binary()) :: {:ok, LeapSecondFile.t()} | {:error, EopFileError.t()}
@@ -422,8 +419,7 @@ defmodule Sidereon.EOP do
 
   @doc "Parse USNO `tai-utc.dat` bytes (pre-1972 linear drift and post-1972 integer steps)."
   @spec parse_tai_utc_dat(binary()) :: {:ok, LeapSecondFile.t()} | {:error, EopFileError.t()}
-  def parse_tai_utc_dat(bytes) when is_binary(bytes),
-    do: NIF.eop_parse_tai_utc_dat(bytes) |> decode_leap_file()
+  def parse_tai_utc_dat(bytes) when is_binary(bytes), do: NIF.eop_parse_tai_utc_dat(bytes) |> decode_leap_file()
 
   # --- FinalsTable operations ------------------------------------------------
 
@@ -695,7 +691,8 @@ defmodule Sidereon.EOP do
   # --- LeapSecondFile operations ---------------------------------------------
 
   @doc "Return whether the file's declared expiration date precedes `mjd_utc`, or `nil` if undeclared."
-  @spec leap_second_is_expired_at_mjd(LeapSecondFile.t(), integer()) :: {:ok, boolean() | nil} | {:error, EopFileError.t()}
+  @spec leap_second_is_expired_at_mjd(LeapSecondFile.t(), integer()) ::
+          {:ok, boolean() | nil} | {:error, EopFileError.t()}
   def leap_second_is_expired_at_mjd(%LeapSecondFile{handle: handle}, mjd_utc) when is_integer(mjd_utc) do
     case NIF.eop_leap_second_is_expired_at_mjd(handle, mjd_utc) do
       {:ok, result} -> {:ok, result}

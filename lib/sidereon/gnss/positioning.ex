@@ -1349,10 +1349,7 @@ defmodule Sidereon.GNSS.Positioning do
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :spp_solve_with_placement)
   end
 
-  defp normalize_placement_options(
-         %SppPlacementOptions{pseudoranges_m: map, beidou_if_bias_corrected: corrected},
-         opts
-       )
+  defp normalize_placement_options(%SppPlacementOptions{pseudoranges_m: map, beidou_if_bias_corrected: corrected}, opts)
        when is_map(map) and is_boolean(corrected) do
     flag = Keyword.get(opts, :beidou_if_bias_corrected, corrected)
 

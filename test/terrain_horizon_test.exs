@@ -7,6 +7,7 @@ defmodule Sidereon.TerrainHorizonTest do
   alias Sidereon.Terrain
   alias Sidereon.Terrain.MmapTerrain
   alias Sidereon.TerrainHorizon
+
   alias Sidereon.TerrainHorizon.{
     HorizonLimitingPoint,
     HorizonMaskError,
@@ -14,6 +15,7 @@ defmodule Sidereon.TerrainHorizonTest do
     HorizonSector,
     HorizonStation
   }
+
   alias Sidereon.Test.CoreGolden
 
   @fixtures Path.expand("fixtures", __DIR__)
@@ -168,6 +170,7 @@ defmodule Sidereon.TerrainHorizonTest do
              TerrainHorizon.compute(mmap, HorizonStation.terrain_surface_deg(36.02, -106.0), opts_require)
 
     opts_partial = Keyword.put(opts_require, :coverage, :allow_partial)
+
     assert {:ok, mask_partial} =
              TerrainHorizon.compute(mmap, HorizonStation.terrain_surface_deg(36.02, -106.0), opts_partial)
 

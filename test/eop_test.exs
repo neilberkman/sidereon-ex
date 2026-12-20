@@ -18,8 +18,7 @@ defmodule Sidereon.EopTest do
     CoreGolden.load("gnss_eop_47.json")["eop"]
   end
 
-  defp assert_same_bits(actual, expected_hex),
-    do: assert(CoreGolden.bits(actual) == CoreGolden.bits(expected_hex))
+  defp assert_same_bits(actual, expected_hex), do: assert(CoreGolden.bits(actual) == CoreGolden.bits(expected_hex))
 
   defp assert_same_bits_list(actuals, expected_hexes) do
     assert length(actuals) == length(expected_hexes)
@@ -124,7 +123,10 @@ defmodule Sidereon.EopTest do
 
     # Iers2010EarthOrientationProvider with caller-supplied leap seconds
     assert {:ok, iers_provider} = FinalsTable.to_iers2010_provider_with_leap_seconds(finals, leap_list)
-    assert {:ok, iers_ori} = Iers2010EarthOrientationProvider.orientation_at_utc_mjd(iers_provider, mid["mjd_utc"], 21_600.0)
+
+    assert {:ok, iers_ori} =
+             Iers2010EarthOrientationProvider.orientation_at_utc_mjd(iers_provider, mid["mjd_utc"], 21_600.0)
+
     assert_mat3_bits(iers_ori.gcrf_to_itrf_matrix, ref["iers_ori_gcrf_to_itrf"])
 
     assert {:ok, iers_samples} = FinalsTable.to_iers2010_samples(finals)
@@ -134,7 +136,10 @@ defmodule Sidereon.EopTest do
     # PolarMotionSeriesEarthOrientationProvider + PropagationContext integration
     assert {:ok, pm_provider} = FinalsTable.to_polar_motion_provider(finals, leap_list)
     pm_epoch = CoreGolden.f(ref["pm_epoch_tdb_s"])
-    assert {:ok, {px, py}} = PolarMotionSeriesEarthOrientationProvider.polar_motion_at_tdb_seconds(pm_provider, pm_epoch)
+
+    assert {:ok, {px, py}} =
+             PolarMotionSeriesEarthOrientationProvider.polar_motion_at_tdb_seconds(pm_provider, pm_epoch)
+
     assert_same_bits_list([px, py], ref["pm_interp"])
 
     assert {:ok, pm_ori} = PolarMotionSeriesEarthOrientationProvider.orientation_at_tdb_seconds(pm_provider, pm_epoch)
@@ -178,8 +183,10 @@ defmodule Sidereon.EopTest do
     expired_bytes = File.read!(Path.join(@fixture_dir, "nist_leap-seconds_expired.list"))
     assert {:ok, expired} = EOP.parse_leap_seconds_list(expired_bytes)
     assert {:ok, true} = LeapSecondFile.expired_at_mjd?(expired, 62_000)
+
     assert {:ok, {:expired, %{expires_mjd: _, days_expired: d}}} =
              LeapSecondFile.expiration_status_at_mjd(expired, 62_000)
+
     assert d > 0
 
     assert {:error, %EopFileError{kind: :empty}} = EOP.parse_finals2000a("")

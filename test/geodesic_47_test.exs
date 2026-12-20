@@ -2,6 +2,7 @@ defmodule Sidereon.Geodesic47Test do
   use ExUnit.Case, async: true
 
   alias Sidereon.Geodesic
+
   alias Sidereon.Geodesic.{
     GeodesicEllipsoid,
     GeodesicError,
@@ -10,6 +11,7 @@ defmodule Sidereon.Geodesic47Test do
     GeodesicPolygonResult,
     GeodesicPolygonWithHolesResult
   }
+
   alias Sidereon.Test.CoreGolden
 
   setup_all do

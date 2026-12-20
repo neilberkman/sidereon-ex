@@ -12,8 +12,7 @@ defmodule Sidereon.GNSS.IgsErpTest do
     CoreGolden.load("gnss_eop_47.json")["igs_erp"]
   end
 
-  defp assert_same_bits(actual, expected_hex),
-    do: assert(CoreGolden.bits(actual) == CoreGolden.bits(expected_hex))
+  defp assert_same_bits(actual, expected_hex), do: assert(CoreGolden.bits(actual) == CoreGolden.bits(expected_hex))
 
   defp assert_same_bits_list(actuals, expected_hexes) do
     assert length(actuals) == length(expected_hexes)

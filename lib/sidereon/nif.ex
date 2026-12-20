@@ -3633,27 +3633,15 @@ defmodule Sidereon.NIF do
   def trls_compute_absolute_step_2point(_x0, _f0, _diff_step_kind, _diff_step_values, _x_scale),
     do: :erlang.nif_error(:nif_not_loaded)
 
-  def trls_lsq_linear_bvls(
-        _a,
-        _b,
-        _m,
-        _n,
-        _lb,
-        _ub,
-        _tol,
-        _max_iter,
-        _start_kind,
-        _start_params,
-        _start_mask
-      ), do: :erlang.nif_error(:nif_not_loaded)
+  def trls_lsq_linear_bvls(_a, _b, _m, _n, _lb, _ub, _tol, _max_iter, _start_kind, _start_params, _start_mask),
+    do: :erlang.nif_error(:nif_not_loaded)
 
   def trls_nnls(_a, _b, _m, _n, _max_iter, _start_kind, _start_params, _start_mask),
     do: :erlang.nif_error(:nif_not_loaded)
 
   def trls_qp_default_options, do: :erlang.nif_error(:nif_not_loaded)
 
-  def trls_solve_dense_qp(_h, _c, _eq, _ineq, _lb, _ub, _tolerance, _max_steps),
-    do: :erlang.nif_error(:nif_not_loaded)
+  def trls_solve_dense_qp(_h, _c, _eq, _ineq, _lb, _ub, _tolerance, _max_steps), do: :erlang.nif_error(:nif_not_loaded)
 
   # --- covariance / geometry from a Jacobian -------------------------
 
@@ -4687,7 +4675,9 @@ defmodule Sidereon.NIF do
   def geodesic_ellipsoid_grs80, do: :erlang.nif_error(:nif_not_loaded)
   def geodesic_ellipsoid_sphere(_radius_m), do: :erlang.nif_error(:nif_not_loaded)
   def geodesic_ellipsoid_properties(_handle), do: :erlang.nif_error(:nif_not_loaded)
-  def geodesic_ellipsoid_direct(_handle, _lat1_deg, _lon1_deg, _azi1_deg, _s12_m), do: :erlang.nif_error(:nif_not_loaded)
+
+  def geodesic_ellipsoid_direct(_handle, _lat1_deg, _lon1_deg, _azi1_deg, _s12_m),
+    do: :erlang.nif_error(:nif_not_loaded)
 
   def geodesic_ellipsoid_inverse(_handle, _lat1_deg, _lon1_deg, _lat2_deg, _lon2_deg),
     do: :erlang.nif_error(:nif_not_loaded)
@@ -4707,8 +4697,13 @@ defmodule Sidereon.NIF do
   def geodesic_polygon_add_point(_handle, _lat_deg, _lon_deg), do: :erlang.nif_error(:nif_not_loaded)
   def geodesic_polygon_add_edge(_handle, _azi_deg, _length_m), do: :erlang.nif_error(:nif_not_loaded)
   def geodesic_polygon_compute(_handle, _reverse, _signed), do: :erlang.nif_error(:nif_not_loaded)
-  def geodesic_polygon_test_point(_handle, _lat_deg, _lon_deg, _reverse, _signed), do: :erlang.nif_error(:nif_not_loaded)
-  def geodesic_polygon_test_edge(_handle, _azi_deg, _length_m, _reverse, _signed), do: :erlang.nif_error(:nif_not_loaded)
+
+  def geodesic_polygon_test_point(_handle, _lat_deg, _lon_deg, _reverse, _signed),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def geodesic_polygon_test_edge(_handle, _azi_deg, _length_m, _reverse, _signed),
+    do: :erlang.nif_error(:nif_not_loaded)
+
   def geodesic_polygon_area_perimeter_wgs84(_vertices, _reverse, _signed), do: :erlang.nif_error(:nif_not_loaded)
   def geodesic_polyline_length_wgs84(_vertices), do: :erlang.nif_error(:nif_not_loaded)
 
@@ -4761,8 +4756,7 @@ defmodule Sidereon.NIF do
   # --- GNSS Almanac ---
   def gnss_almanac_constants, do: :erlang.nif_error(:nif_not_loaded)
 
-  def gnss_almanac_resolve_week_rollover(_raw_week, _reference_week, _modulus),
-    do: :erlang.nif_error(:nif_not_loaded)
+  def gnss_almanac_resolve_week_rollover(_raw_week, _reference_week, _modulus), do: :erlang.nif_error(:nif_not_loaded)
 
   def gnss_almanac_record_new(_satellite, _week, _toa_s), do: :erlang.nif_error(:nif_not_loaded)
 
@@ -4862,17 +4856,8 @@ defmodule Sidereon.NIF do
   def eop_gcrs_to_itrs_with_tables(_tables, _x, _y, _z, _datetime, _validity), do: :erlang.nif_error(:nif_not_loaded)
   def eop_itrs_to_gcrs_with_tables(_tables, _x, _y, _z, _datetime, _validity), do: :erlang.nif_error(:nif_not_loaded)
 
-  def eop_gcrs_to_topocentric_with_tables(
-        _tables,
-        _x,
-        _y,
-        _z,
-        _lat_deg,
-        _lon_deg,
-        _alt_km,
-        _datetime,
-        _validity
-      ), do: :erlang.nif_error(:nif_not_loaded)
+  def eop_gcrs_to_topocentric_with_tables(_tables, _x, _y, _z, _lat_deg, _lon_deg, _alt_km, _datetime, _validity),
+    do: :erlang.nif_error(:nif_not_loaded)
 
   def polar_motion_provider_new(_samples), do: :erlang.nif_error(:nif_not_loaded)
   def polar_motion_provider_with_validity(_handle, _validity), do: :erlang.nif_error(:nif_not_loaded)

@@ -1807,12 +1807,13 @@ fn decode_opt_coord(
     coordinate_decimals: i64,
 ) -> Result<Option<NmeaCoordinate>, NmeaError> {
     if !is_nil(coord_term) {
-        let input = coord_term
-            .decode::<CoordinateInputTerm>()
-            .map_err(|_| NmeaError::InvalidInput {
-                field: if is_latitude { "latitude" } else { "longitude" },
-                reason: "must be an NMEA coordinate map or nil",
-            })?;
+        let input =
+            coord_term
+                .decode::<CoordinateInputTerm>()
+                .map_err(|_| NmeaError::InvalidInput {
+                    field: if is_latitude { "latitude" } else { "longitude" },
+                    reason: "must be an NMEA coordinate map or nil",
+                })?;
         let degrees = u16::try_from(input.degrees).map_err(|_| NmeaError::InvalidInput {
             field: "coordinate",
             reason: "degrees must fit in u16",
@@ -1837,9 +1838,16 @@ fn decode_opt_coord(
         field: "coordinate_decimals",
         reason: "must fit in u8",
     })?;
-    decode_opt_f64(deg_term, if is_latitude { "latitude_deg" } else { "longitude_deg" })?
-        .map(|deg| NmeaCoordinate::from_degrees(deg, is_latitude, decimals))
-        .transpose()
+    decode_opt_f64(
+        deg_term,
+        if is_latitude {
+            "latitude_deg"
+        } else {
+            "longitude_deg"
+        },
+    )?
+    .map(|deg| NmeaCoordinate::from_degrees(deg, is_latitude, decimals))
+    .transpose()
 }
 
 #[derive(rustler::NifMap)]
@@ -1968,9 +1976,18 @@ fn nmea_write_gns<'a>(env: Env<'a>, term: GnsWriteTerm<'a>) -> Term<'a> {
         let talker = decode_talker(&term.talker)?;
         let mut gns = Gns::new();
         gns.time = decode_opt_time(term.time, term.time_seconds_of_day)?;
-        gns.latitude = decode_opt_coord(term.latitude, term.latitude_deg, true, term.coordinate_decimals)?;
-        gns.longitude =
-            decode_opt_coord(term.longitude, term.longitude_deg, false, term.coordinate_decimals)?;
+        gns.latitude = decode_opt_coord(
+            term.latitude,
+            term.latitude_deg,
+            true,
+            term.coordinate_decimals,
+        )?;
+        gns.longitude = decode_opt_coord(
+            term.longitude,
+            term.longitude_deg,
+            false,
+            term.coordinate_decimals,
+        )?;
         gns.mode_indicator = term
             .mode_indicator
             .into_iter()
@@ -2061,7 +2078,10 @@ fn nmea_write_gst<'a>(env: Env<'a>, term: GstWriteTerm<'a>) -> Term<'a> {
         let talker = decode_talker(&term.talker)?;
         let gst = Gst {
             time: decode_opt_time(term.time, term.time_seconds_of_day)?,
-            rms_range_residual_m: decode_opt_f64(term.rms_range_residual_m, "rms_range_residual_m")?,
+            rms_range_residual_m: decode_opt_f64(
+                term.rms_range_residual_m,
+                "rms_range_residual_m",
+            )?,
             semi_major_error_m: decode_opt_f64(term.semi_major_error_m, "semi_major_error_m")?,
             semi_minor_error_m: decode_opt_f64(term.semi_minor_error_m, "semi_minor_error_m")?,
             orientation_deg: decode_opt_f64(term.orientation_deg, "orientation_deg")?,

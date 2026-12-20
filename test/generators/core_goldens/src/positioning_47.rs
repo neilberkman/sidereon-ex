@@ -28,8 +28,9 @@ use sidereon_core::rtk_filter::{
     RelposRoverFix, RtklibRelpos,
 };
 use sidereon_core::sbas::{
-    give_variance_m2_for_givei, sbas_prn_to_sat, udre_variance_m2_for_udrei, SbasCorrectedEphemeris,
-    SbasCorrectionStore, SbasIgp, SbasIonoGrid, SbasIonoVarianceModel, SbasSolveMode,
+    give_variance_m2_for_givei, sbas_prn_to_sat, udre_variance_m2_for_udrei,
+    SbasCorrectedEphemeris, SbasCorrectionStore, SbasIgp, SbasIonoGrid, SbasIonoVarianceModel,
+    SbasSolveMode,
 };
 use sidereon_core::velocity::range_rate_to_doppler;
 use sidereon_core::{GnssSatelliteId, GnssSystem, Wgs84Geodetic};
@@ -136,14 +137,26 @@ fn broadcast_unknown_ttr() -> Value {
     let gps_parsed = parse_nav_lenient(&gps_nav).unwrap();
     assert_eq!(gps_parsed.records.len(), 2);
     assert_eq!(gps_parsed.records[0].transmission_time_sow(), None);
-    assert_eq!(gps_parsed.records[0].stated.transmission_time_sow, Some(999_900_000.0));
-    assert_eq!(gps_parsed.records[1].transmission_time_sow(), Some(352_800.0));
+    assert_eq!(
+        gps_parsed.records[0].stated.transmission_time_sow,
+        Some(999_900_000.0)
+    );
+    assert_eq!(
+        gps_parsed.records[1].transmission_time_sow(),
+        Some(352_800.0)
+    );
 
     let glo_parsed = parse_glonass_lenient(&glo_nav).unwrap();
     assert_eq!(glo_parsed.records.len(), 2);
     assert_eq!(glo_parsed.records[0].known_message_frame_time_s(), None);
-    assert_eq!(glo_parsed.records[0].message_frame_time_s, Some(999_900_000.0));
-    assert_eq!(glo_parsed.records[1].known_message_frame_time_s(), Some(342_000.0));
+    assert_eq!(
+        glo_parsed.records[0].message_frame_time_s,
+        Some(999_900_000.0)
+    );
+    assert_eq!(
+        glo_parsed.records[1].known_message_frame_time_s(),
+        Some(342_000.0)
+    );
 
     json!({
         "gps_nav": gps_nav,
@@ -164,9 +177,11 @@ fn beidou_spp(ctx: &Context) -> Value {
     let p1 = 21_500_000.125;
     let p2 = 21_500_004.875;
 
-    let nav_text =
-        std::fs::read_to_string(ctx.fixtures.join("nav/BRDC00WRD_R_20201770000_01D_GREC.rnx"))
-            .unwrap();
+    let nav_text = std::fs::read_to_string(
+        ctx.fixtures
+            .join("nav/BRDC00WRD_R_20201770000_01D_GREC.rnx"),
+    )
+    .unwrap();
     let store_b1i_b3i = BroadcastEphemeris::from_nav(&nav_text).unwrap();
     let mut store_b1i_b2i = BroadcastEphemeris::from_nav(&nav_text).unwrap();
     store_b1i_b2i
@@ -444,13 +459,18 @@ fn sbas_iono(ctx: &Context) -> Value {
 
     let mut inputs_rtklib = inputs.clone();
     inputs_rtklib.sbas_iono = Some(wide_grid.clone());
-    let sol_rtklib = solve_with_policy(&source, &inputs_rtklib, true, SolvePolicy::default()).unwrap();
+    let sol_rtklib =
+        solve_with_policy(&source, &inputs_rtklib, true, SolvePolicy::default()).unwrap();
 
     let mut inputs_do229 = inputs.clone();
     inputs_do229.sbas_iono = Some(wide_grid.with_variance_model(SbasIonoVarianceModel::Do229));
-    let sol_do229 = solve_with_policy(&source, &inputs_do229, true, SolvePolicy::default()).unwrap();
+    let sol_do229 =
+        solve_with_policy(&source, &inputs_do229, true, SolvePolicy::default()).unwrap();
 
-    assert_ne!(sol_rtklib.pseudorange_variances_m2, sol_do229.pseudorange_variances_m2);
+    assert_ne!(
+        sol_rtklib.pseudorange_variances_m2,
+        sol_do229.pseudorange_variances_m2
+    );
 
     json!({
         "give_variance_5": h(give_5),

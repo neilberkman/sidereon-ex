@@ -26,6 +26,7 @@ defmodule Sidereon.MixProject do
   alias Sidereon.Format.OMM
   alias Sidereon.Format.TLE
   alias Sidereon.Geofence
+  alias Sidereon.GNSS.Almanac
   alias Sidereon.GNSS.Broadcast
   alias Sidereon.GNSS.BroadcastFit
   alias Sidereon.GNSS.CarrierPhase
@@ -38,10 +39,12 @@ defmodule Sidereon.MixProject do
   alias Sidereon.GNSS.Fusion
   alias Sidereon.GNSS.Geometry
   alias Sidereon.GNSS.HAS
+  alias Sidereon.GNSS.IgsErp
   alias Sidereon.GNSS.Ionosphere
   alias Sidereon.GNSS.IonosphereFree
   alias Sidereon.GNSS.Navigation.LNAV
   alias Sidereon.GNSS.Navigation.LNAV.Ephemeris
+  alias Sidereon.GNSS.NMEA
   alias Sidereon.GNSS.NTRIP
   alias Sidereon.GNSS.Observables
   alias Sidereon.GNSS.Positioning
@@ -187,8 +190,16 @@ defmodule Sidereon.MixProject do
       ],
       groups_for_modules: [
         Core: [Sidereon, Sidereon.Elements, Sidereon.SGP4, Sidereon.TemeState],
-        Coordinates: [Sidereon.Coordinates, Sidereon.Frame, Sidereon.FrameCatalog, Sidereon.Geodesic],
-        "Ground Station": [Sidereon.Passes, Sidereon.Doppler, Sidereon.RF, Geofence],
+        Coordinates: [
+          Sidereon.Coordinates,
+          Sidereon.EOP,
+          Sidereon.Frame,
+          Sidereon.FrameCatalog,
+          Sidereon.Geodesic,
+          Sidereon.Geoid,
+          Sidereon.PolarMotionSeriesEarthOrientationProvider
+        ],
+        "Ground Station": [Sidereon.Passes, Sidereon.Doppler, Sidereon.RF, Geofence, Sidereon.TerrainHorizon],
         "Orbit Determination": [Sidereon.IOD, Sidereon.Lambert, Sidereon.OrbitDetermination],
         "Space Environment": [
           Sidereon.Eclipse,
@@ -212,6 +223,9 @@ defmodule Sidereon.MixProject do
           SPP,
           Broadcast,
           BroadcastFit,
+          Almanac,
+          IgsErp,
+          NMEA,
           EphemerisSource,
           HAS,
           SatelliteEvents,
@@ -271,7 +285,9 @@ defmodule Sidereon.MixProject do
           SensorInfluence,
           GeometryQuality,
           InitialGuess,
-          Crlb
+          Crlb,
+          Sidereon.ILS,
+          Sidereon.LeastSquares
         ],
         "Batch Analysis": [Sidereon.Coverage, Sidereon.RF],
         Format: [TLE, OMM, CDM, OEM, OPM, TDM]

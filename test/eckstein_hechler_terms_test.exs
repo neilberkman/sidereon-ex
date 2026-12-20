@@ -7,8 +7,7 @@ defmodule Sidereon.Propagator.EcksteinHechlerTermsTest do
 
   defp golden, do: CoreGolden.load("astro_47.json")["eckstein_hechler"]
 
-  defp assert_same_bits(actual, expected_hex),
-    do: assert(CoreGolden.bits(actual) == CoreGolden.bits(expected_hex))
+  defp assert_same_bits(actual, expected_hex), do: assert(CoreGolden.bits(actual) == CoreGolden.bits(expected_hex))
 
   defp assert_vec3_bits({x, y, z}, expected_hexes) do
     Enum.zip([x, y, z], expected_hexes)

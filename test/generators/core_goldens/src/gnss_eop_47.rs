@@ -104,10 +104,9 @@ pub(crate) fn write_goldens(ctx: &Context) {
         },
     )
     .expect("write_gst");
-    let prop_cs = write_proprietary(
-        &ProprietarySentence::new("PUBX", vec!["00".to_string()]).unwrap(),
-    )
-    .expect("write_proprietary checksummed");
+    let prop_cs =
+        write_proprietary(&ProprietarySentence::new("PUBX", vec!["00".to_string()]).unwrap())
+            .expect("write_proprietary checksummed");
     let prop_nocs = write_proprietary(
         &ProprietarySentence::without_checksum("PSRFEPE", vec!["12.5".to_string()]).unwrap(),
     )
@@ -121,12 +120,9 @@ pub(crate) fn write_goldens(ctx: &Context) {
     let qzss_text = std::fs::read_to_string(ctx.fixtures.join("gnss_almanac/qzss_q2024155.alm"))
         .expect("read qzss_q2024155.alm");
 
-    let sem = GnssAlmanac::parse_sem_with_reference_week(
-        &sem_text,
-        2400,
-        AlmanacParseOptions::default(),
-    )
-    .expect("parse sem");
+    let sem =
+        GnssAlmanac::parse_sem_with_reference_week(&sem_text, 2400, AlmanacParseOptions::default())
+            .expect("parse sem");
     let yuma = GnssAlmanac::parse_yuma_with_reference_week(
         &yuma_text,
         2400,
@@ -161,12 +157,16 @@ pub(crate) fn write_goldens(ctx: &Context) {
     let ut1r = zonal_tide_ut1r_correction(t_jc).expect("ut1r");
     let ut1s = zonal_tide_ut1s_correction(t_jc).expect("ut1s");
 
-    let igs_bytes =
-        std::fs::read(ctx.fixtures.join("igs_erp/IGS0OPSFIN_20240350000_07D_01D_ERP.ERP"))
-            .expect("read IGS ERP");
-    let cod_bytes =
-        std::fs::read(ctx.fixtures.join("igs_erp/COD0OPSFIN_20240350000_01D_01D_ERP.ERP"))
-            .expect("read COD ERP");
+    let igs_bytes = std::fs::read(
+        ctx.fixtures
+            .join("igs_erp/IGS0OPSFIN_20240350000_07D_01D_ERP.ERP"),
+    )
+    .expect("read IGS ERP");
+    let cod_bytes = std::fs::read(
+        ctx.fixtures
+            .join("igs_erp/COD0OPSFIN_20240350000_01D_01D_ERP.ERP"),
+    )
+    .expect("read COD ERP");
     let igs_erp = IgsErpFile::parse_bytes(&igs_bytes).expect("parse IGS ERP");
     let cod_erp = IgsErpFile::parse_bytes(&cod_bytes).expect("parse COD ERP");
     let igs_eval_mjd = igs_erp.records[0].mjd_utc + 0.25;
@@ -191,8 +191,8 @@ pub(crate) fn write_goldens(ctx: &Context) {
         .expect("read finals iau1980");
     let c04_20_bytes =
         std::fs::read(ctx.fixtures.join("eop/eopc04_20_excerpt.txt")).expect("read c04 20");
-    let c04_14_bytes = std::fs::read(ctx.fixtures.join("eop/eopc04_14_iau2000_excerpt.txt"))
-        .expect("read c04 14");
+    let c04_14_bytes =
+        std::fs::read(ctx.fixtures.join("eop/eopc04_14_iau2000_excerpt.txt")).expect("read c04 14");
     let leap_list_bytes =
         std::fs::read(ctx.fixtures.join("eop/iers_leap-seconds.list")).expect("read leap list");
     let leap_dat_bytes =
@@ -305,9 +305,7 @@ pub(crate) fn write_goldens(ctx: &Context) {
             .expect("iau2006 from_utc");
 
     let c04_opts = C04ConversionOptions::new();
-    let c04_samples = c04_20
-        .to_iers2010_samples(&c04_opts)
-        .expect("c04 samples");
+    let c04_samples = c04_20.to_iers2010_samples(&c04_opts).expect("c04 samples");
 
     let eop_products = [
         EarthOrientationProduct::Finals2000AAll,

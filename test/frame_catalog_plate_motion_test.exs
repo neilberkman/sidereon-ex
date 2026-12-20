@@ -2,6 +2,7 @@ defmodule Sidereon.FrameCatalogPlateMotionTest do
   use ExUnit.Case, async: true
 
   alias Sidereon.FrameCatalog
+
   alias Sidereon.FrameCatalog.{
     HelmertRates,
     OriginRateBias,
@@ -12,6 +13,7 @@ defmodule Sidereon.FrameCatalogPlateMotionTest do
     TerrestrialDisplacementM,
     TerrestrialState
   }
+
   alias Sidereon.Test.CoreGolden
 
   setup_all do

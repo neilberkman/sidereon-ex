@@ -6,8 +6,7 @@ defmodule Sidereon.Astro.AlmanacJdTest do
 
   defp golden, do: CoreGolden.load("astro_47.json")["almanac_jd"]
 
-  defp assert_same_bits(actual, expected_hex),
-    do: assert(CoreGolden.bits(actual) == CoreGolden.bits(expected_hex))
+  defp assert_same_bits(actual, expected_hex), do: assert(CoreGolden.bits(actual) == CoreGolden.bits(expected_hex))
 
   test "seasons_jd, moon_phases_jd, moon_phase_deg_jd, and lunar_solar_eclipses_jd match core bit-for-bit" do
     ref = golden()

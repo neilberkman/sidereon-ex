@@ -7,6 +7,7 @@ defmodule Sidereon.GNSS.IgsErp do
 
   alias Sidereon.EOP.PolarMotionSample
   alias Sidereon.GNSS.Almanac
+  alias Sidereon.GNSS.IgsErp
   alias Sidereon.Iers2010EarthOrientationProvider
   alias Sidereon.Iers2010EarthOrientationProvider.Iers2010EopSample
   alias Sidereon.NIF
@@ -77,8 +78,8 @@ defmodule Sidereon.GNSS.IgsErp do
 
     @type t :: %__MODULE__{
             version: non_neg_integer(),
-            ut1_convention: Sidereon.GNSS.IgsErp.ut1_convention(),
-            lod_convention: Sidereon.GNSS.IgsErp.lod_convention(),
+            ut1_convention: IgsErp.ut1_convention(),
+            lod_convention: IgsErp.lod_convention(),
             comments: [String.t()]
           }
   end
@@ -137,7 +138,7 @@ defmodule Sidereon.GNSS.IgsErp do
             xpr_sigma_rad_d: float() | nil,
             ypr_sigma_rad_d: float() | nil,
             correlations: ErpCorrelations.t() | nil,
-            nutation: Sidereon.GNSS.IgsErp.nutation_offset() | nil,
+            nutation: IgsErp.nutation_offset() | nil,
             tt_julian_centuries: float()
           }
   end
@@ -149,8 +150,8 @@ defmodule Sidereon.GNSS.IgsErp do
               out_of_range_policy: :strict
 
     @type t :: %__MODULE__{
-            zonal_tide_policy: Sidereon.GNSS.IgsErp.zonal_tide_policy(),
-            out_of_range_policy: Sidereon.GNSS.IgsErp.out_of_range_policy()
+            zonal_tide_policy: IgsErp.zonal_tide_policy(),
+            out_of_range_policy: IgsErp.out_of_range_policy()
           }
 
     @doc "Strict defaults (`:refuse_regularized`, `:strict`)."

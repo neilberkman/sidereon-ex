@@ -90,9 +90,7 @@ fn decode_f64(term: Term<'_>, field: &'static str) -> Result<f64, GeodesicErrorT
     Err(invalid_term(field, "not_a_number"))
 }
 
-fn decode_vertices(
-    terms: Vec<(Term<'_>, Term<'_>)>,
-) -> Result<Vec<(f64, f64)>, GeodesicErrorTerm> {
+fn decode_vertices(terms: Vec<(Term<'_>, Term<'_>)>) -> Result<Vec<(f64, f64)>, GeodesicErrorTerm> {
     let mut out = Vec::with_capacity(terms.len());
     for (lat, lon) in terms {
         out.push((decode_f64(lat, "lat_deg")?, decode_f64(lon, "lon_deg")?));
@@ -100,12 +98,16 @@ fn decode_vertices(
     Ok(out)
 }
 
-fn decode_ellipsoid(term: Term<'_>) -> Result<ResourceArc<GeodesicEllipsoidResource>, GeodesicErrorTerm> {
+fn decode_ellipsoid(
+    term: Term<'_>,
+) -> Result<ResourceArc<GeodesicEllipsoidResource>, GeodesicErrorTerm> {
     term.decode::<ResourceArc<GeodesicEllipsoidResource>>()
         .map_err(|_| invalid_term("ellipsoid", "invalid GeodesicEllipsoid handle"))
 }
 
-fn decode_polygon(term: Term<'_>) -> Result<ResourceArc<GeodesicPolygonResource>, GeodesicErrorTerm> {
+fn decode_polygon(
+    term: Term<'_>,
+) -> Result<ResourceArc<GeodesicPolygonResource>, GeodesicErrorTerm> {
     term.decode::<ResourceArc<GeodesicPolygonResource>>()
         .map_err(|_| invalid_term("polygon", "invalid GeodesicPolygon handle"))
 }
@@ -459,8 +461,7 @@ fn geodesic_ellipsoid_polygon_with_holes_area_perimeter<'a>(
     })();
     match parsed {
         Ok((res, ext, decoded_holes)) => {
-            let hole_slices: Vec<&[(f64, f64)]> =
-                decoded_holes.iter().map(Vec::as_slice).collect();
+            let hole_slices: Vec<&[(f64, f64)]> = decoded_holes.iter().map(Vec::as_slice).collect();
             let options = GeodesicPolygonOptions::new(reverse, signed);
             encode_result(
                 env,
@@ -476,7 +477,11 @@ fn geodesic_ellipsoid_polygon_with_holes_area_perimeter<'a>(
 // --- GeodesicPolygon NIFs -------------------------------------------------
 
 #[rustler::nif]
-fn geodesic_polygon_new<'a>(env: Env<'a>, ellipsoid_handle: Term<'a>, is_polyline: bool) -> Term<'a> {
+fn geodesic_polygon_new<'a>(
+    env: Env<'a>,
+    ellipsoid_handle: Term<'a>,
+    is_polyline: bool,
+) -> Term<'a> {
     match decode_ellipsoid(ellipsoid_handle) {
         Ok(res) => {
             let polygon = if is_polyline {
@@ -484,7 +489,11 @@ fn geodesic_polygon_new<'a>(env: Env<'a>, ellipsoid_handle: Term<'a>, is_polylin
             } else {
                 GeodesicPolygon::new(res.ellipsoid)
             };
-            (atoms::ok(), ResourceArc::new(GeodesicPolygonResource { polygon })).encode(env)
+            (
+                atoms::ok(),
+                ResourceArc::new(GeodesicPolygonResource { polygon }),
+            )
+                .encode(env)
         }
         Err(e) => (atoms::error(), e).encode(env),
     }
@@ -506,7 +515,11 @@ fn geodesic_polygon_clear<'a>(env: Env<'a>, handle: Term<'a>) -> Term<'a> {
         Ok(res) => {
             let mut polygon = res.polygon;
             polygon.clear();
-            (atoms::ok(), ResourceArc::new(GeodesicPolygonResource { polygon })).encode(env)
+            (
+                atoms::ok(),
+                ResourceArc::new(GeodesicPolygonResource { polygon }),
+            )
+                .encode(env)
         }
         Err(e) => (atoms::error(), e).encode(env),
     }
@@ -721,8 +734,7 @@ fn geodesic_polygon_with_holes_area_perimeter_wgs84<'a>(
     })();
     match parsed {
         Ok((ext, decoded_holes)) => {
-            let hole_slices: Vec<&[(f64, f64)]> =
-                decoded_holes.iter().map(Vec::as_slice).collect();
+            let hole_slices: Vec<&[(f64, f64)]> = decoded_holes.iter().map(Vec::as_slice).collect();
             let options = GeodesicPolygonOptions::new(reverse, signed);
             encode_result(
                 env,

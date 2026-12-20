@@ -6,6 +6,133 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Terrain horizon masks in `Sidereon.TerrainHorizon` (`HorizonMask`,
+  `HorizonStation`, `HorizonMaskOptions`, `HorizonSector`,
+  `HorizonLimitingPoint`, `HorizonMaskError`, `horizon_mask/3`,
+  `horizon_mask_from_dted_tile/3`, `horizon_mask_from_dted_directory/3`,
+  `horizon_mask_from_mmap/3`, `elevation_at_azimuth_rad/2`, `is_clear/3`,
+  `sectors/1`, `sector_count/1`, `azimuth_step_rad/1`).
+- Regional geoid grids, NGS `.bin` and ISG parsers, biquadratic / INTG
+  interpolation, and reference-frame-checked vertical datum conversions in
+  `Sidereon.Geoid` (`GeoidReferenceFrame`, `VerticalDatum`,
+  `GeoidInterpolation`, `GridRegistration`, `GridRowOrder`, `GeoidLengthUnit`,
+  `GeoidReference`, `GeoidGridSpec`, `GeoidLookupError`, `from_proj_gtx/1,2`,
+  `from_ngs_bin/1,2`, `from_isg/1,2`, `from_samples/2`, `new_cell_centered/2`,
+  `egm96_grid/0`, `undulation_checked/3,4`, `undulation_or_gap/3,4`,
+  `ellipsoidal_to_orthometric_checked/4,5`,
+  `orthometric_to_ellipsoidal_checked/4,5`, `convert_height/5,6`, and
+  `convert_height_checked/5,6`).
+- General ellipsoid geodesics and geodesic polygons with holes in
+  `Sidereon.Geodesic` (`GeodesicEllipsoid`, `GeodesicPolygon`,
+  `GeodesicPolygonOptions`, `GeodesicPolygonResult`,
+  `GeodesicPolygonWithHolesResult`, `polygon_area_perimeter/1,2`,
+  `polygon_with_holes_area_perimeter/2,3`).
+- ITRF2014 and ITRF2020 tectonic plate motion models and epoch propagation in
+  `Sidereon.FrameCatalog` (`TectonicPlate`, `PlateMotionModel`,
+  `OriginRateBias`, `PlateRotationPole`, `TerrestrialDisplacementM`,
+  `PlateVelocityEnu`, `itrf2014_pmm_poles/0`, `itrf2020_pmm_poles/0`,
+  `itrf2020_pmm_origin_rate_bias/0`, `plate_motion_poles/1`,
+  `plate_rotation_pole/2`, `plate_motion_origin_rate_bias/1`,
+  `plate_velocity/3,4`, `plate_velocity_enu/3,4`, `plate_displacement/4,5`,
+  `propagate_position_on_plate/4,5`, `transform_between_epochs/5,6`).
+- NMEA 0183 v4.11 GNS, HDT, THS, ROT, and proprietary sentences, writers
+  (`write_gns/1,2`, `write_hdt/1,2`, `write_ths/1,2`, `write_rot/1,2`,
+  `write_vtg/1,2`, `write_gst/1,2`, `write_proprietary/1`), and
+  `parse_message/1,2` / `parse_messages/1,2` with `ParseOptions` in
+  `Sidereon.GNSS.NMEA`.
+- GPS/QZSS SEM and YUMA almanac parsing, serialization, week-rollover
+  resolution, and propagation in `Sidereon.GNSS.Almanac` (`AlmanacError`,
+  `AlmanacParseOptions`, `AlmanacWriteOptions`, `GpsAlmanacHealth`,
+  `QzssAlmanacHealth`, `AlmanacState`, `AlmanacRecord`, `parse_sem/1,2`,
+  `parse_yuma/1,2`, `write_sem/1,2`, `write_yuma/1,2`,
+  `satellite_state_at/2`, and week-rollover helpers).
+- IGS ERP v2 parsing, zonal-tide restoration (UT1R/UT1S), evaluation, and
+  provider conversion in `Sidereon.GNSS.IgsErp` (`ErpError`,
+  `ErpCorrelations`, `IgsErpHeader`, `IgsErpRecord`, `ErpEvalOptions`,
+  `ErpValue`, `ZonalTideCorrection`, `parse_igs_erp/1`,
+  `restore_zonal_tides/1,2`, `evaluate/2,3`, `to_iers2010_provider/1,2`,
+  `to_polar_motion_series/1,2`).
+- IERS EOP file parsers (finals2000A, finals2000A.data, finals2000A.xml,
+  EOP 14/20 C04, IERS `Leap_Second.dat`, NIST `leap-seconds.list`),
+  caller-supplied `TimeTables`, `Sidereon.PolarMotionSeriesEarthOrientationProvider`,
+  and table-aware coordinate/time/rotation entry points in `Sidereon.EOP`,
+  `Sidereon.Coordinates` (`*_with_tables`), `Sidereon.GNSS.Time`
+  (`time_scales_from_utc_with_tables/7,8`,
+  `time_scales_from_scale_validated_with_tables/8,9`),
+  `Sidereon.Iers2010EarthOrientationProvider.new_with_leap_seconds/2`,
+  `Sidereon.Iau2006Rotation` (`from_utc_with_leap_seconds/4`,
+  `interpolate_eop_utc/3`, `interpolate_eop_utc_with_leap_seconds/4`),
+  `Sidereon.Propagator.PropagationContext.with_body_fixed_frame_provider/2`,
+  and `Sidereon.GNSS.Data` Earth orientation archive product helpers
+  (`earth_orientation_filename/1`, `earth_orientation_archive_url/1`,
+  `earth_orientation_cache_relpath/1`).
+- Split Julian date almanac functions for wide historical and future epochs
+  in `Sidereon.Astro.Almanac` (`seasons_jd/2,3,4`, `moon_phases_jd/2,3,4`,
+  `moon_phase_deg_jd/2,3`, `lunar_solar_eclipses_jd/2,3,4`, plus `!`
+  variants).
+- Catalog-scale multi-stage TCA conjunction screening in
+  `Sidereon.Conjunction` (`default_catalog_grid_memory_bytes/0`,
+  `TcaCatalogEntry`, `TcaCatalogScreeningOptions`, `TcaCatalogHit`,
+  `TcaCatalogSatelliteError`, `TcaCatalogStageCounts`,
+  `TcaCatalogScreeningReport`, `screen_tca_catalog_serial/4,5`,
+  `screen_tca_catalog_parallel/4,5`).
+- Eckstein–Hechler formulation selector (`:orekit | :published`) in
+  `Sidereon.Propagator.Analytic` (`eckstein_hechler_mean_elements_with_terms/4`,
+  `eckstein_hechler_osculating_elements_with_terms/3`,
+  `EcksteinHechlerPropagator.new_with_terms/4`, `from_mean_elements_with_terms/4`,
+  `terms/1`).
+- Broadcast record selection policy (`:rtklib_nearest_reference | :latest_usable`),
+  known transmission/frame time accessors (`DetailedRecord.known_transmission_time_sow`,
+  `GlonassRecord.known_message_frame_time_s`), and BeiDou SPP signal / group-delay
+  helpers in `Sidereon.GNSS.Broadcast` (`selection_policy/1`,
+  `with_selection_policy/2`, `beidou_spp_signals/1`, `with_beidou_spp_signals/3`,
+  `beidou_spp_signal_frequency_hz/1`, `beidou_ionosphere_free_code_at/5`, and
+  `GroupDelays.beidou_code_delay_m/2`, `beidou_ionosphere_free_delay_m/3`,
+  `beidou_ionosphere_free_code_m/5`).
+- Separate placement-pseudorange SPP solves
+  (`Sidereon.GNSS.Positioning.solve_with_placement_pseudoranges/5`,
+  `SppPlacementOptions`) and Doppler Earth-rotation model selection
+  (`:earth_rotation` `:rtklib_resdop | :range_derivative` on
+  `solve_with_doppler/5`).
+- Resource-backed SBAS ionospheric grid evaluation with RTCA DO-229D and
+  RTKLIB age-scaled variance models in `Sidereon.GNSS.SBAS` (`IonoGrid`,
+  `give_variance_m2_for_givei/1`, `udre_variance_m2_for_udrei/1`, plus
+  `:sbas_iono_variance_model` and `:sbas_iono_grid` options on
+  `solve_broadcast/6` and `solve_broadcast_at_exact_epoch/7`).
+- Bounded-iteration LAMBDA integer least-squares search in `Sidereon.ILS`
+  (`max_lambda_search_iterations/0`, `LambdaSearchOptions`,
+  `lambda_ils_search_with_options/4`).
+- `hydrostatic_troposphere` option (default `true`) on
+  `Sidereon.GNSS.RTK.RelposOptions`.
+- Dense bounded-variable linear least squares (`lsq_linear_bvls/5`,
+  `BvlsOptions`, `BvlsResult`), non-negative least squares (`nnls/3`,
+  `nnls_with_options/3`, `NnlsOptions`, `NnlsResult`), Goldfarb–Idnani dense
+  convex quadratic programming (`solve_dense_qp/7`, `QpOptions`, `QpResult`),
+  safeguarded MINPACK `lmpar` subproblem (`solve_lsq_trust_region_lmpar/7`,
+  `:subproblem` option), and finite-difference step controls
+  (`compute_absolute_step_2point/3`, `:diff_step` and `:diff_step_scaling`
+  options on `least_squares/2` and `least_squares_drop_one/2`) in
+  `Sidereon.LeastSquares`.
+
+### Changed
+
+- Upgraded engine dependencies to revision `92dc295e732180d78f15e8e7bd00233fc646971c`:
+  - `Sidereon.GNSS.RTK.RtklibRelpos.rtklib_maxsat/0` increased from 204 to 221
+    to include BeiDou PRNs 47–63.
+  - Solar radiation pressure and shadow penumbra evaluation uses the
+    cancellation-free circle-intersection area formulation.
+
+### Fixed
+
+- Forwarded receiver ellipsoidal `height_m` (default `0.0`) through
+  `Sidereon.GNSS.Ionosphere.SlantRequest` (`ionex_slant_batch/3`) as well as
+  scalar `ionex_slant_delay/8` and `ionex_slant_evaluation/9`, instead of
+  hardcoding `0.0` m in the NIF receiver geometry.
+- Preserved `t0_j2000_s` and `variance_model` on `Sidereon.GNSS.SBAS.iono_grid/2`
+  and `Sidereon.GNSS.SBAS.IonoGrid`.
+
 ## [4.6.0] - 2026-12-19
 
 ### Added

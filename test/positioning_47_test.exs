@@ -210,9 +210,7 @@ defmodule Sidereon.Positioning47Test do
       assert dop_rtklib.velocity.velocity_m_s != dop_exact.velocity.velocity_m_s
 
       assert {:error, {:invalid_option, :earth_rotation}} =
-               Positioning.solve_with_doppler(nav, observations, doppler_obs, epoch,
-                 earth_rotation: :bogus
-               )
+               Positioning.solve_with_doppler(nav, observations, doppler_obs, epoch, earth_rotation: :bogus)
     end
   end
 
@@ -327,9 +325,7 @@ defmodule Sidereon.Positioning47Test do
       assert sol_rtklib.pseudorange_variances_m2 != sol_do229.pseudorange_variances_m2
 
       assert {:error, {:invalid_option, :sbas_iono_variance_model}} =
-               SBAS.solve_broadcast(nav, store, "S120", observations, epoch,
-                 sbas_iono_variance_model: :bogus
-               )
+               SBAS.solve_broadcast(nav, store, "S120", observations, epoch, sbas_iono_variance_model: :bogus)
     end
   end
 

@@ -404,9 +404,8 @@ fn decode_catalog_entries<'a>(
         let opsmode = opsmode_from_term(env, opsmode_term)
             .map_err(|_| format!("invalid opsmode at catalog entry {idx}"))?;
         let elements = if let Ok((line1, line2)) = source.decode::<(String, String)>() {
-            let parsed =
-                tle::parse_with_policy(line1.trim(), line2.trim(), tle::TlePolicy::Strict)
-                    .map_err(|e| format!("invalid TLE at catalog entry {idx} ({name}): {e}"))?;
+            let parsed = tle::parse_with_policy(line1.trim(), line2.trim(), tle::TlePolicy::Strict)
+                .map_err(|e| format!("invalid TLE at catalog entry {idx} ({name}): {e}"))?;
             parsed
                 .elements
                 .to_element_set()
