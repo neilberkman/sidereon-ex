@@ -48,6 +48,7 @@ defmodule Sidereon.GNSS.RTK.RelposOptions do
           iterations: pos_integer(),
           base_ecef_m: vec3(),
           solid_earth_tide: boolean(),
+          hydrostatic_troposphere: boolean(),
           antenna_offset_enu_m: {antenna(), antenna()},
           antenna_delta_enu_m: {vec3(), vec3()}
         }
@@ -90,7 +91,7 @@ defmodule Sidereon.GNSS.RTK.RelposOptions do
     :antenna_offset_enu_m,
     :antenna_delta_enu_m
   ]
-  defstruct @enforce_keys
+  defstruct @enforce_keys ++ [hydrostatic_troposphere: true]
 
   @doc "RTKLIB processing defaults, including receiver dynamics."
   @spec default() :: t()

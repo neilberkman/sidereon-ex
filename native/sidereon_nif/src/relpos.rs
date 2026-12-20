@@ -128,6 +128,7 @@ struct Options {
     max_age_s: f64,
     iterations: usize,
     solid_earth_tide: bool,
+    hydrostatic_troposphere: bool,
     mode: Mode,
     ambiguity_mode: AmbiguityMode,
     glonass_ambiguity_mode: GlonassMode,
@@ -170,6 +171,7 @@ impl From<RelposOptions> for Options {
             max_age_s: o.max_age_s,
             iterations: o.iterations,
             solid_earth_tide: o.solid_earth_tide,
+            hydrostatic_troposphere: o.hydrostatic_troposphere,
             mode: o.mode.into(),
             ambiguity_mode: o.ambiguity_mode.into(),
             glonass_ambiguity_mode: o.glonass_ambiguity_mode.into(),
@@ -219,6 +221,7 @@ impl TryFrom<Options> for RelposOptions {
         result.max_age_s = o.max_age_s;
         result.iterations = o.iterations;
         result.solid_earth_tide = o.solid_earth_tide;
+        result.hydrostatic_troposphere = o.hydrostatic_troposphere;
         result.mode = o.mode.into();
         result.ambiguity_mode = o.ambiguity_mode.into();
         result.glonass_ambiguity_mode = o.glonass_ambiguity_mode.into();

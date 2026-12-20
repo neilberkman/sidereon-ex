@@ -44,6 +44,7 @@ defmodule Sidereon.GNSS.Broadcast do
   alias Sidereon.GNSS.EphemerisSource
   alias Sidereon.GNSS.Time
   alias Sidereon.GNSS.Time.ExactEpochQuery
+  alias Sidereon.GNSS.Time.RtklibEpoch
   alias Sidereon.NIF
   alias Sidereon.NifCall
 
@@ -65,6 +66,8 @@ defmodule Sidereon.GNSS.Broadcast do
           | :beidou_d2
           | :navic_lnav
   @type message_preference :: :legacy | :modern
+  @type selection_policy :: :rtklib_nearest_reference | :latest_usable
+  @type beidou_spp_signal :: :b1i | :b2i | :b3i | :b1c
 
   defmodule State do
     @moduledoc """
@@ -248,6 +251,9 @@ defmodule Sidereon.GNSS.Broadcast do
     @moduledoc """
     Broadcast group-delay fields preserved from a NAV record.
     """
+    alias Sidereon.GNSS.Broadcast
+    alias Sidereon.NIF
+
     defstruct [
       :gps_tgd_s,
       :galileo_bgd_e5a_e1_s,
@@ -275,6 +281,58 @@ defmodule Sidereon.GNSS.Broadcast do
             cnav_isc_l1cd_s: float() | nil,
             cnav_isc_l1cp_s: float() | nil
           }
+
+    @doc """
+    BeiDou single-frequency broadcast group delay in metres for `signal`
+    (`:b1i`, `:b2i`, `:b3i`, or `:b1c`).
+    """
+    @spec beidou_code_delay_m(t(), Broadcast.beidou_spp_signal()) :: float()
+    def beidou_code_delay_m(%__MODULE__{} = delays, signal) do
+      NIF.broadcast_group_delays_beidou_code_delay_m(
+        Map.from_struct(delays),
+        Broadcast.encode_beidou_spp_signal!(signal)
+      )
+    end
+
+    @doc """
+    BeiDou ionosphere-free broadcast group-delay bias in metres for the signal
+    pair `(first, second)`, or `nil` if the two frequencies coincide.
+    """
+    @spec beidou_ionosphere_free_delay_m(
+            t(),
+            Broadcast.beidou_spp_signal(),
+            Broadcast.beidou_spp_signal()
+          ) :: float() | nil
+    def beidou_ionosphere_free_delay_m(%__MODULE__{} = delays, first, second) do
+      NIF.broadcast_group_delays_beidou_if_delay_m(
+        Map.from_struct(delays),
+        Broadcast.encode_beidou_spp_signal!(first),
+        Broadcast.encode_beidou_spp_signal!(second)
+      )
+    end
+
+    @doc """
+    BeiDou ionosphere-free pseudorange combination in metres corrected for the
+    `TGD1`/`TGD2` group delays of `(first, second)`, or `nil` if the two
+    frequencies coincide.
+    """
+    @spec beidou_ionosphere_free_code_m(
+            t(),
+            Broadcast.beidou_spp_signal(),
+            Broadcast.beidou_spp_signal(),
+            number(),
+            number()
+          ) :: float() | nil
+    def beidou_ionosphere_free_code_m(%__MODULE__{} = delays, first, second, p1_m, p2_m)
+        when is_number(p1_m) and is_number(p2_m) do
+      NIF.broadcast_group_delays_beidou_if_code_m(
+        Map.from_struct(delays),
+        Broadcast.encode_beidou_spp_signal!(first),
+        Broadcast.encode_beidou_spp_signal!(second),
+        p1_m / 1.0,
+        p2_m / 1.0
+      )
+    end
   end
 
   defmodule StatedNavFields do
@@ -424,7 +482,8 @@ defmodule Sidereon.GNSS.Broadcast do
       :sv_health,
       :sv_accuracy_m,
       :fit_interval_s,
-      stated: %StatedNavFields{}
+      stated: %StatedNavFields{},
+      known_transmission_time_sow: nil
     ]
 
     @type t :: %__MODULE__{
@@ -443,7 +502,8 @@ defmodule Sidereon.GNSS.Broadcast do
             sv_health: float(),
             sv_accuracy_m: float() | nil,
             fit_interval_s: float() | nil,
-            stated: StatedNavFields.t()
+            stated: StatedNavFields.t(),
+            known_transmission_time_sow: float() | nil
           }
   end
 
@@ -559,6 +619,7 @@ defmodule Sidereon.GNSS.Broadcast do
       :epoch_utc_j2000_s,
       :stated_freq_channel,
       :message_frame_time_s,
+      :known_message_frame_time_s,
       :age_days,
       :status_flags,
       :l1_l2_group_delay_field_s,
@@ -580,6 +641,7 @@ defmodule Sidereon.GNSS.Broadcast do
             epoch_utc_j2000_s: float() | nil,
             stated_freq_channel: integer() | nil,
             message_frame_time_s: float() | nil,
+            known_message_frame_time_s: float() | nil,
             age_days: float() | nil,
             status_flags: float() | nil,
             l1_l2_group_delay_field_s: float() | nil,
@@ -684,19 +746,19 @@ defmodule Sidereon.GNSS.Broadcast do
   Returns `{:ok, %Sidereon.GNSS.Broadcast{}}` or `{:error, reason}`. The file
   is read and parsed once; the parsed product is held as a resource handle.
   """
-  @spec load(String.t()) :: {:ok, t()} | {:error, term()}
-  def load(path) when is_binary(path) do
+  @spec load(String.t(), keyword()) :: {:ok, t()} | {:error, term()}
+  def load(path, opts \\ []) when is_binary(path) and is_list(opts) do
     with {:ok, text} <- File.read(path) do
-      parse(text)
+      parse(text, opts)
     end
   end
 
   @doc """
-  Like `load/1` but raises on failure.
+  Like `load/2` but raises on failure.
   """
-  @spec load!(String.t()) :: t()
-  def load!(path) when is_binary(path) do
-    case load(path) do
+  @spec load!(String.t(), keyword()) :: t()
+  def load!(path, opts \\ []) when is_binary(path) and is_list(opts) do
+    case load(path, opts) do
       {:ok, eph} ->
         eph
 
@@ -707,20 +769,34 @@ defmodule Sidereon.GNSS.Broadcast do
 
   @doc """
   Parse an in-memory RINEX 3.x or 4.xx navigation text buffer into a handle.
+
+  ## Options
+
+    * `:message_preference` - `:legacy` (default) or `:modern`.
+    * `:selection_policy` - `:rtklib_nearest_reference` (default) or
+      `:latest_usable` (selects the latest usable record transmitted at or
+      before the query epoch).
+    * `:beidou_spp_signals` - `{first, second}` pair of BeiDou SPP signals
+      (`:b1i`, `:b2i`, `:b3i`, or `:b1c`), defaulting to `{:b1i, :b3i}`.
   """
   @spec parse(String.t(), keyword()) :: {:ok, t()} | {:error, term()}
-  def parse(text, opts \\ []) when is_binary(text) do
-    preference = Keyword.get(opts, :message_preference, :legacy)
+  def parse(text, opts \\ []) when is_binary(text) and is_list(opts) do
+    with {:ok, pref_str} <- encode_preference(Keyword.get(opts, :message_preference, :legacy)),
+         {:ok, policy_str} <- encode_selection_policy(Keyword.get(opts, :selection_policy, :rtklib_nearest_reference)),
+         {:ok, {first_str, second_str}} <-
+           encode_beidou_spp_signal_pair(Keyword.get(opts, :beidou_spp_signals, {:b1i, :b3i})) do
+      result =
+        if pref_str == "legacy" and policy_str == "rtklib_nearest_reference" and
+             first_str == "b1i" and second_str == "b3i" do
+          NIF.broadcast_parse(text)
+        else
+          NIF.broadcast_parse_with_options(text, pref_str, policy_str, first_str, second_str)
+        end
 
-    result =
-      case preference do
-        :legacy -> NIF.broadcast_parse(text)
-        :modern -> NIF.broadcast_parse_with_preference(text, "modern")
+      case result do
+        handle when is_reference(handle) -> {:ok, %__MODULE__{handle: handle}}
+        {:error, _} = err -> err
       end
-
-    case result do
-      handle when is_reference(handle) -> {:ok, %__MODULE__{handle: handle}}
-      {:error, _} = err -> err
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_parse)
@@ -911,6 +987,97 @@ defmodule Sidereon.GNSS.Broadcast do
       "modern" -> :modern
     end
   end
+
+  @doc """
+  Record selection policy used by this broadcast store
+  (`:rtklib_nearest_reference` or `:latest_usable`).
+  """
+  @spec selection_policy(t()) :: selection_policy()
+  def selection_policy(%__MODULE__{handle: handle}) do
+    case NIF.broadcast_selection_policy(handle) do
+      "rtklib_nearest_reference" -> :rtklib_nearest_reference
+      "latest_usable" -> :latest_usable
+    end
+  end
+
+  @doc """
+  Return a broadcast store configured with `policy`
+  (`:rtklib_nearest_reference` or `:latest_usable`).
+  """
+  @spec with_selection_policy(t(), selection_policy()) :: {:ok, t()} | {:error, term()}
+  def with_selection_policy(%__MODULE__{handle: handle}, policy) do
+    with {:ok, policy_str} <- encode_selection_policy(policy) do
+      case NIF.broadcast_with_selection_policy(handle, policy_str) do
+        new_handle when is_reference(new_handle) -> {:ok, %__MODULE__{handle: new_handle}}
+        {:error, _} = err -> err
+      end
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_with_selection_policy)
+  end
+
+  @doc """
+  Configured BeiDou SPP signal pair `{first, second}` used for single-frequency
+  and ionosphere-free broadcast group-delay corrections.
+  """
+  @spec beidou_spp_signals(t()) :: {beidou_spp_signal(), beidou_spp_signal()}
+  def beidou_spp_signals(%__MODULE__{handle: handle}) do
+    {first, second} = NIF.broadcast_beidou_spp_signals(handle)
+    {decode_beidou_spp_signal(first), decode_beidou_spp_signal(second)}
+  end
+
+  @doc """
+  Return a broadcast store configured to use the BeiDou SPP signal pair
+  `{first, second}` (`:b1i`, `:b2i`, `:b3i`, or `:b1c`).
+  """
+  @spec with_beidou_spp_signals(t(), beidou_spp_signal(), beidou_spp_signal()) ::
+          {:ok, t()} | {:error, term()}
+  def with_beidou_spp_signals(%__MODULE__{handle: handle}, first, second) do
+    with {:ok, {first_str, second_str}} <- encode_beidou_spp_signal_pair({first, second}) do
+      case NIF.broadcast_with_beidou_spp_signals(handle, first_str, second_str) do
+        new_handle when is_reference(new_handle) -> {:ok, %__MODULE__{handle: new_handle}}
+        {:error, _} = err -> err
+      end
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_with_beidou_spp_signals)
+  end
+
+  @doc """
+  Nominal carrier frequency in Hz for a BeiDou SPP signal
+  (`:b1i`, `:b2i`, `:b3i`, or `:b1c`).
+  """
+  @spec beidou_spp_signal_frequency_hz(beidou_spp_signal()) :: float()
+  def beidou_spp_signal_frequency_hz(signal) do
+    NIF.broadcast_beidou_spp_signal_frequency_hz(encode_beidou_spp_signal!(signal))
+  end
+
+  @doc """
+  Form the BeiDou ionosphere-free pseudorange combination in metres corrected
+  for the broadcast `TGD1`/`TGD2` group delays of this store's configured
+  `beidou_spp_signals/1` at `receive_epoch`.
+
+  Returns `{:ok, corrected_pr_m | nil}` or `{:error, reason}`.
+  """
+  @spec beidou_ionosphere_free_code_at(t(), String.t(), RtklibEpoch.t(), number(), number()) ::
+          {:ok, float() | nil} | {:error, term()}
+  def beidou_ionosphere_free_code_at(
+        %__MODULE__{handle: handle},
+        sat_id,
+        %RtklibEpoch{handle: epoch_handle},
+        first_m,
+        second_m
+      )
+      when is_binary(sat_id) and is_number(first_m) and is_number(second_m) do
+    with {:ok, letter, prn} <- Types.parse_sat_id(sat_id) do
+      {:ok, NIF.broadcast_beidou_if_code_at(handle, letter, prn, epoch_handle, first_m / 1.0, second_m / 1.0)}
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_beidou_if_code_at)
+  end
+
+  def beidou_ionosphere_free_code_at(_broadcast, _sat_id, _epoch, _first_m, _second_m),
+    do: {:error, :invalid_input}
 
   @doc """
   Serialize the Keplerian broadcast records to RINEX navigation text.
@@ -1203,7 +1370,8 @@ defmodule Sidereon.GNSS.Broadcast do
       sv_health: raw.sv_health,
       sv_accuracy_m: raw.sv_accuracy_m,
       fit_interval_s: raw.fit_interval_s,
-      stated: struct(StatedNavFields, raw.stated)
+      stated: struct(StatedNavFields, raw.stated),
+      known_transmission_time_sow: Map.get(raw, :known_transmission_time_sow)
     }
   end
 
@@ -1372,9 +1540,47 @@ defmodule Sidereon.GNSS.Broadcast do
       sv_health: record.sv_health,
       sv_accuracy_m: record.sv_accuracy_m,
       fit_interval_s: record.fit_interval_s,
-      stated: encode_stated(record.stated)
+      stated: encode_stated(record.stated),
+      known_transmission_time_sow: record.known_transmission_time_sow
     }
   end
+
+  @doc false
+  def encode_beidou_spp_signal!(:b1i), do: "b1i"
+  def encode_beidou_spp_signal!(:b2i), do: "b2i"
+  def encode_beidou_spp_signal!(:b3i), do: "b3i"
+  def encode_beidou_spp_signal!(:b1c), do: "b1c"
+
+  def encode_beidou_spp_signal!(other),
+    do: raise(ArgumentError, "invalid BeiDou SPP signal #{inspect(other)}; expected :b1i, :b2i, :b3i, or :b1c")
+
+  defp encode_preference(:legacy), do: {:ok, "legacy"}
+  defp encode_preference(:modern), do: {:ok, "modern"}
+  defp encode_preference(_), do: {:error, {:invalid_option, :message_preference}}
+
+  defp encode_selection_policy(:rtklib_nearest_reference), do: {:ok, "rtklib_nearest_reference"}
+  defp encode_selection_policy(:latest_usable), do: {:ok, "latest_usable"}
+  defp encode_selection_policy(_), do: {:error, {:invalid_option, :selection_policy}}
+
+  defp encode_beidou_spp_signal_pair({first, second}) do
+    with {:ok, f} <- encode_beidou_spp_signal(first),
+         {:ok, s} <- encode_beidou_spp_signal(second) do
+      {:ok, {f, s}}
+    end
+  end
+
+  defp encode_beidou_spp_signal_pair(_), do: {:error, {:invalid_option, :beidou_spp_signals}}
+
+  defp encode_beidou_spp_signal(:b1i), do: {:ok, "b1i"}
+  defp encode_beidou_spp_signal(:b2i), do: {:ok, "b2i"}
+  defp encode_beidou_spp_signal(:b3i), do: {:ok, "b3i"}
+  defp encode_beidou_spp_signal(:b1c), do: {:ok, "b1c"}
+  defp encode_beidou_spp_signal(_), do: {:error, {:invalid_option, :beidou_spp_signals}}
+
+  defp decode_beidou_spp_signal("b1i"), do: :b1i
+  defp decode_beidou_spp_signal("b2i"), do: :b2i
+  defp decode_beidou_spp_signal("b3i"), do: :b3i
+  defp decode_beidou_spp_signal("b1c"), do: :b1c
 
   defp encode_issue(nil), do: nil
   defp encode_issue(%Issue{} = issue), do: %{issue: issue.issue, message: encode_message(issue.message)}

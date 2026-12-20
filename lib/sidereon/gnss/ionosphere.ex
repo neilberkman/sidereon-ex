@@ -462,16 +462,16 @@ defmodule Sidereon.GNSS.Ionosphere do
 
   `handle` is a product handle from `parse_ionex/1`, `load_ionex/1`,
   `from_samples/1` or `from_node_samples/5`. The receiver geodetic
-  latitude/longitude and the satellite azimuth/elevation are in degrees.
-  This call uses a receiver height of zero metres for the pierce point
-  and slant factor. Supply `epoch` as a UTC `NaiveDateTime` or
+  latitude/longitude and the satellite azimuth/elevation are in degrees;
+  `height_m` is the receiver ellipsoidal height in metres (default `0.0`).
+  Supply `epoch` as a UTC `NaiveDateTime` or
   `{{y, m, d}, {h, min, s}}` tuple on a whole second.
 
   This is the strict convenience: it refuses a query outside the product's
   coverage and one whose interpolation weights a node the product gives as
   non-available, and it maps vertical TEC to the line of sight with the
-  single-layer `1/cos(z')`. Use `ionex_slant_evaluation/8` for other policies or
-  for the status of the value.
+  single-layer `1/cos(z')`. Use `ionex_slant_evaluation/8` or
+  `ionex_slant_evaluation/9` for other policies or for the status of the value.
 
   Returns `{:ok, delay_m}` (positive meters) or `{:error, reason}`, where
   `reason` is one of the refusals `ionex_slant_evaluation/8` documents.
@@ -483,21 +483,24 @@ defmodule Sidereon.GNSS.Ionosphere do
           number(),
           number(),
           NaiveDateTime.t() | tuple(),
+          number(),
           number()
         ) :: {:ok, float()} | {:error, term()}
-  def ionex_slant_delay(handle, lat_deg, lon_deg, azimuth_deg, elevation_deg, epoch, frequency_hz)
+  def ionex_slant_delay(handle, lat_deg, lon_deg, azimuth_deg, elevation_deg, epoch, frequency_hz, height_m \\ 0.0)
       when is_reference(handle) do
     with {:ok, lat_deg} <- SlantRequest.float_field(lat_deg, :lat_deg),
          {:ok, lon_deg} <- SlantRequest.float_field(lon_deg, :lon_deg),
+         {:ok, height_m} <- SlantRequest.float_field(height_m, :height_m),
          {:ok, azimuth_deg} <- SlantRequest.float_field(azimuth_deg, :azimuth_deg),
          {:ok, elevation_deg} <- SlantRequest.float_field(elevation_deg, :elevation_deg),
          {:ok, frequency_hz} <- SlantRequest.float_field(frequency_hz, :frequency_hz),
          {:ok, epoch_j2000_s} <- EpochAxis.j2000_seconds(epoch) do
       case Boundary.result(:ionex, fn ->
-             NIF.ionex_slant(
+             NIF.ionex_slant_with_height(
                handle,
                lat_deg,
                lon_deg,
+               height_m,
                elevation_deg,
                azimuth_deg,
                epoch_j2000_s,
@@ -580,7 +583,8 @@ defmodule Sidereon.GNSS.Ionosphere do
           number(),
           NaiveDateTime.t() | tuple(),
           number(),
-          SlantPolicy.t() | keyword() | map()
+          SlantPolicy.t() | keyword() | map(),
+          number()
         ) :: {:ok, SlantEvaluation.t()} | {:error, term()}
   def ionex_slant_evaluation(
         handle,
@@ -590,21 +594,24 @@ defmodule Sidereon.GNSS.Ionosphere do
         elevation_deg,
         epoch,
         frequency_hz,
-        policy \\ %SlantPolicy{}
+        policy \\ %SlantPolicy{},
+        height_m \\ 0.0
       )
       when is_reference(handle) do
     with {:ok, policy_term} <- SlantPolicy.to_nif_map(policy),
          {:ok, lat_deg} <- SlantRequest.float_field(lat_deg, :lat_deg),
          {:ok, lon_deg} <- SlantRequest.float_field(lon_deg, :lon_deg),
+         {:ok, height_m} <- SlantRequest.float_field(height_m, :height_m),
          {:ok, azimuth_deg} <- SlantRequest.float_field(azimuth_deg, :azimuth_deg),
          {:ok, elevation_deg} <- SlantRequest.float_field(elevation_deg, :elevation_deg),
          {:ok, frequency_hz} <- SlantRequest.float_field(frequency_hz, :frequency_hz),
          {:ok, epoch_j2000_s} <- EpochAxis.j2000_seconds(epoch) do
       case Boundary.result(:ionex, fn ->
-             NIF.ionex_slant_with_policy(
+             NIF.ionex_slant_with_policy_and_height(
                handle,
                lat_deg,
                lon_deg,
+               height_m,
                elevation_deg,
                azimuth_deg,
                epoch_j2000_s,

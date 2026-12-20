@@ -3,9 +3,10 @@ use sidereon_core::astro::time::model::{GnssWeekTow, TimeScale};
 use sidereon_core::ephemeris::{self, EphemerisSampleStatus, EphemerisSource};
 use sidereon_core::observables::ObservableEphemerisSource;
 use sidereon_core::sbas::{
-    parse_ems_lines, parse_ems_log, parse_rtklib_lines, parse_rtklib_log, sat_to_sbas_prn,
-    sbas_prn_to_sat, SbasBlock, SbasCorrectedEphemeris, SbasCorrectionStore, SbasDeparture,
-    SbasEncodeError, SbasIonoDelays, SbasIonoGrid, SbasLineRefusal, SbasLog, SbasLogBlock,
+    give_variance_m2_for_givei, parse_ems_lines, parse_ems_log, parse_rtklib_lines,
+    parse_rtklib_log, sat_to_sbas_prn, sbas_prn_to_sat, udre_variance_m2_for_udrei, SbasBlock,
+    SbasCorrectedEphemeris, SbasCorrectionStore, SbasDeparture, SbasEncodeError, SbasIgp,
+    SbasIonoDelays, SbasIonoGrid, SbasIonoVarianceModel, SbasLineRefusal, SbasLog, SbasLogBlock,
     SbasLogOptions, SbasLongTermHalf, SbasMessage, SbasMixedFastCorrections, SbasPolicy,
     SbasSkippedLineKind, SbasSolveMode, SbasUnsupported, SbasWireForm, SpareBits,
 };
@@ -14,7 +15,7 @@ use sidereon_core::sbas_pl::{
     SbasKMultipliers, SbasPlError, SbasProtection, SbasSisError as SbasPlSisError,
 };
 use sidereon_core::staleness::StalenessPolicy;
-use sidereon_core::GnssSatelliteId;
+use sidereon_core::{GnssSatelliteId, Wgs84Geodetic};
 
 use crate::broadcast::BroadcastResource;
 use crate::errors;
@@ -27,6 +28,13 @@ pub struct SbasStoreResource {
 
 #[rustler::resource_impl]
 impl rustler::Resource for SbasStoreResource {}
+
+pub struct SbasIonoGridResource {
+    pub grid: SbasIonoGrid,
+}
+
+#[rustler::resource_impl]
+impl rustler::Resource for SbasIonoGridResource {}
 
 type Vec3 = (f64, f64, f64);
 type SbasPlKTerm = (f64, f64);
@@ -184,7 +192,9 @@ mod atoms {
         other,
         ambiguous_week,
         checksum_mismatch,
-        sbas_encode_error
+        sbas_encode_error,
+        rtklib_age_scaled,
+        do229
     }
 }
 
@@ -308,11 +318,13 @@ struct SbasIgpTerm {
     longitude_deg: f64,
     vertical_delay_m: f64,
     give_variance_m2: Option<f64>,
+    t0_j2000_s: f64,
 }
 
 #[derive(Debug, Clone, rustler::NifMap)]
 struct SbasIonoGridTerm {
     iodi: i64,
+    variance_model: rustler::Atom,
     igps: Vec<SbasIgpTerm>,
 }
 
@@ -906,9 +918,53 @@ fn sample_row(row: ephemeris::EphemerisSampleRow) -> EphemerisSampleRowTerm {
     }
 }
 
+fn decode_iono_variance_model(term: Term<'_>) -> NifResult<SbasIonoVarianceModel> {
+    if let Ok(atom) = term.decode::<rustler::Atom>() {
+        if atom == atoms::rtklib_age_scaled() {
+            return Ok(SbasIonoVarianceModel::RtklibAgeScaled);
+        }
+        if atom == atoms::do229() {
+            return Ok(SbasIonoVarianceModel::Do229);
+        }
+    }
+    Err(errors::invalid_input(
+        "unknown SBAS ionosphere variance model; expected :rtklib_age_scaled or :do229",
+    ))
+}
+
+fn decode_optional_iono_variance_model(term: Term<'_>) -> NifResult<Option<SbasIonoVarianceModel>> {
+    if term
+        .decode::<rustler::Atom>()
+        .is_ok_and(|atom| atom == rustler::types::atom::nil())
+    {
+        return Ok(None);
+    }
+    decode_iono_variance_model(term).map(Some)
+}
+
+fn decode_optional_iono_grid(term: Term<'_>) -> NifResult<Option<SbasIonoGrid>> {
+    if term
+        .decode::<rustler::Atom>()
+        .is_ok_and(|atom| atom == rustler::types::atom::nil())
+    {
+        return Ok(None);
+    }
+    let handle: ResourceArc<SbasIonoGridResource> = term.decode()?;
+    Ok(Some(handle.grid.clone()))
+}
+
+fn encode_iono_variance_model(model: SbasIonoVarianceModel) -> rustler::Atom {
+    match model {
+        SbasIonoVarianceModel::RtklibAgeScaled => atoms::rtklib_age_scaled(),
+        SbasIonoVarianceModel::Do229 => atoms::do229(),
+        _ => atoms::rtklib_age_scaled(),
+    }
+}
+
 fn iono_grid_term(grid: &SbasIonoGrid) -> SbasIonoGridTerm {
     SbasIonoGridTerm {
         iodi: i64::from(grid.iodi),
+        variance_model: encode_iono_variance_model(grid.variance_model()),
         igps: grid
             .igps()
             .iter()
@@ -917,9 +973,177 @@ fn iono_grid_term(grid: &SbasIonoGrid) -> SbasIonoGridTerm {
                 longitude_deg: igp.lon_deg,
                 vertical_delay_m: igp.vertical_delay_m,
                 give_variance_m2: igp.give_variance_m2,
+                t0_j2000_s: igp.t0_j2000_s,
             })
             .collect(),
     }
+}
+
+#[rustler::nif]
+fn sbas_give_variance_m2_for_givei(givei: u8) -> Option<f64> {
+    give_variance_m2_for_givei(givei)
+}
+
+#[rustler::nif]
+fn sbas_udre_variance_m2_for_udrei(udrei: u8) -> Option<f64> {
+    udre_variance_m2_for_udrei(udrei)
+}
+
+#[rustler::nif]
+fn sbas_iono_grid_new(
+    igps: Vec<(f64, f64, f64, Option<f64>, f64)>,
+    iodi: u8,
+    variance_model: Term<'_>,
+) -> NifResult<ResourceArc<SbasIonoGridResource>> {
+    let model = decode_optional_iono_variance_model(variance_model)?
+        .unwrap_or(SbasIonoVarianceModel::RtklibAgeScaled);
+    let points = igps
+        .into_iter()
+        .map(
+            |(lat_deg, lon_deg, vertical_delay_m, give_variance_m2, t0_j2000_s)| SbasIgp {
+                lat_deg,
+                lon_deg,
+                vertical_delay_m,
+                give_variance_m2,
+                t0_j2000_s,
+            },
+        )
+        .collect();
+    let grid = SbasIonoGrid::new(points, iodi).with_variance_model(model);
+    Ok(ResourceArc::new(SbasIonoGridResource { grid }))
+}
+
+#[rustler::nif]
+fn sbas_iono_grid_from_store<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<SbasStoreResource>,
+    geo_id: String,
+) -> NifResult<Term<'a>> {
+    let geo = sbas_geo(&geo_id)?;
+    Ok(match handle.store.iono_grid(geo) {
+        Some(grid) => (
+            atoms::ok(),
+            ResourceArc::new(SbasIonoGridResource { grid: grid.clone() }),
+        )
+            .encode(env),
+        None => (atoms::error(), atoms::not_found()).encode(env),
+    })
+}
+
+#[rustler::nif]
+fn sbas_iono_grid_info(grid: ResourceArc<SbasIonoGridResource>) -> SbasIonoGridTerm {
+    iono_grid_term(&grid.grid)
+}
+
+#[rustler::nif]
+fn sbas_iono_grid_variance_model(grid: ResourceArc<SbasIonoGridResource>) -> rustler::Atom {
+    encode_iono_variance_model(grid.grid.variance_model())
+}
+
+#[rustler::nif]
+fn sbas_iono_grid_with_variance_model(
+    grid: ResourceArc<SbasIonoGridResource>,
+    variance_model: Term<'_>,
+) -> NifResult<ResourceArc<SbasIonoGridResource>> {
+    let model = decode_iono_variance_model(variance_model)?;
+    Ok(ResourceArc::new(SbasIonoGridResource {
+        grid: grid.grid.clone().with_variance_model(model),
+    }))
+}
+
+#[rustler::nif]
+fn sbas_iono_grid_slant_delay_m(
+    grid: ResourceArc<SbasIonoGridResource>,
+    receiver_deg: (f64, f64, f64),
+    elevation_deg: f64,
+    azimuth_deg: f64,
+    frequency_hz: f64,
+) -> NifResult<Option<f64>> {
+    let receiver = Wgs84Geodetic::new(
+        receiver_deg.0.to_radians(),
+        receiver_deg.1.to_radians(),
+        receiver_deg.2,
+    )
+    .map_err(errors::invalid_input)?;
+    Ok(grid.grid.slant_delay_m(
+        receiver,
+        elevation_deg.to_radians(),
+        azimuth_deg.to_radians(),
+        frequency_hz,
+    ))
+}
+
+#[rustler::nif]
+fn sbas_iono_grid_slant_variance_m2(
+    grid: ResourceArc<SbasIonoGridResource>,
+    receiver_deg: (f64, f64, f64),
+    elevation_deg: f64,
+    azimuth_deg: f64,
+    frequency_hz: f64,
+    t_j2000_s: f64,
+) -> NifResult<Option<f64>> {
+    let receiver = Wgs84Geodetic::new(
+        receiver_deg.0.to_radians(),
+        receiver_deg.1.to_radians(),
+        receiver_deg.2,
+    )
+    .map_err(errors::invalid_input)?;
+    Ok(grid.grid.slant_variance_m2(
+        receiver,
+        elevation_deg.to_radians(),
+        azimuth_deg.to_radians(),
+        frequency_hz,
+        t_j2000_s,
+    ))
+}
+
+#[rustler::nif]
+fn sbas_iono_grid_slant_variance_do229_m2(
+    grid: ResourceArc<SbasIonoGridResource>,
+    receiver_deg: (f64, f64, f64),
+    elevation_deg: f64,
+    azimuth_deg: f64,
+    frequency_hz: f64,
+) -> NifResult<Option<f64>> {
+    let receiver = Wgs84Geodetic::new(
+        receiver_deg.0.to_radians(),
+        receiver_deg.1.to_radians(),
+        receiver_deg.2,
+    )
+    .map_err(errors::invalid_input)?;
+    Ok(grid.grid.slant_variance_do229_m2(
+        receiver,
+        elevation_deg.to_radians(),
+        azimuth_deg.to_radians(),
+        frequency_hz,
+    ))
+}
+
+#[rustler::nif]
+fn sbas_iono_grid_slant_variance_m2_with_model(
+    grid: ResourceArc<SbasIonoGridResource>,
+    receiver_deg: (f64, f64, f64),
+    elevation_deg: f64,
+    azimuth_deg: f64,
+    frequency_hz: f64,
+    t_j2000_s: f64,
+    variance_model: Term<'_>,
+) -> NifResult<Option<f64>> {
+    let receiver = Wgs84Geodetic::new(
+        receiver_deg.0.to_radians(),
+        receiver_deg.1.to_radians(),
+        receiver_deg.2,
+    )
+    .map_err(errors::invalid_input)?;
+    let model = decode_iono_variance_model(variance_model)?;
+    Ok(grid.grid.slant_variance_m2_with_model(
+        receiver,
+        elevation_deg.to_radians(),
+        azimuth_deg.to_radians(),
+        frequency_hz,
+        t_j2000_s,
+        model,
+    ))
 }
 
 #[rustler::nif]
@@ -1762,6 +1986,151 @@ fn sbas_spp_solve_broadcast_exact<'a>(
     );
     spp::set_broadcast_ionosphere(&mut inputs, &broadcast, use_nequick, 0)?;
     inputs.sbas_iono = source.iono_grid().cloned();
+    inputs.glonass_channels = spp::decode_glonass_channels(glonass_channels)?;
+    let policy = spp::decode_policy(max_pdop, coarse_search_seeds)?;
+    Ok(spp::solve_exact_to_term(
+        env,
+        &source,
+        inputs,
+        receive_epoch.epoch,
+        with_geodetic,
+        policy,
+    ))
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(clippy::too_many_arguments)]
+fn sbas_spp_solve_broadcast_with_iono_options<'a>(
+    env: Env<'a>,
+    broadcast: ResourceArc<BroadcastResource>,
+    store: ResourceArc<SbasStoreResource>,
+    geo_id: String,
+    mode: String,
+    observations: Vec<(String, f64)>,
+    t_rx_j2000_s: f64,
+    t_rx_second_of_day_s: f64,
+    day_of_year: f64,
+    initial_guess: (f64, f64, f64, f64),
+    apply_iono: bool,
+    apply_tropo: bool,
+    alpha: (f64, f64, f64, f64),
+    beta: (f64, f64, f64, f64),
+    pressure_hpa: f64,
+    temperature_k: f64,
+    relative_humidity: f64,
+    with_geodetic: bool,
+    max_pdop: Term<'a>,
+    coarse_search_seeds: Term<'a>,
+    glonass_channels: Term<'a>,
+    qzss_clock: Term<'a>,
+    troposphere_model: Term<'a>,
+    use_nequick: bool,
+    sbas_iono_grid: Term<'a>,
+    sbas_iono_variance_model: Term<'a>,
+) -> NifResult<Term<'a>> {
+    let geo = sbas_geo(&geo_id)?;
+    let source = corrected_source(&broadcast, &store, geo, &mode)?;
+    let mut inputs = spp::build_solve_inputs(
+        observations,
+        t_rx_j2000_s,
+        t_rx_second_of_day_s,
+        day_of_year,
+        initial_guess,
+        apply_iono,
+        apply_tropo,
+        alpha,
+        beta,
+        pressure_hpa,
+        temperature_k,
+        relative_humidity,
+        None,
+    )?;
+    spp::set_models(
+        &mut inputs,
+        spp::decode_qzss_clock(qzss_clock)?,
+        spp::decode_troposphere_model(troposphere_model)?,
+    );
+    spp::set_broadcast_ionosphere(&mut inputs, &broadcast, use_nequick, 0)?;
+    let override_grid = decode_optional_iono_grid(sbas_iono_grid)?;
+    let variance_model = decode_optional_iono_variance_model(sbas_iono_variance_model)?;
+    inputs.sbas_iono = override_grid
+        .or_else(|| source.iono_grid().cloned())
+        .map(|grid| match variance_model {
+            Some(model) => grid.with_variance_model(model),
+            None => grid,
+        });
+    inputs.glonass_channels = spp::decode_glonass_channels(glonass_channels)?;
+    let policy = spp::decode_policy(max_pdop, coarse_search_seeds)?;
+    Ok(spp::solve_to_term(
+        env,
+        &source,
+        &inputs,
+        with_geodetic,
+        policy,
+    ))
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(clippy::too_many_arguments)]
+fn sbas_spp_solve_broadcast_exact_with_iono_options<'a>(
+    env: Env<'a>,
+    broadcast: ResourceArc<BroadcastResource>,
+    store: ResourceArc<SbasStoreResource>,
+    geo_id: String,
+    mode: String,
+    observations: Vec<(String, f64)>,
+    receive_epoch: ResourceArc<ExactEpochResource>,
+    t_rx_second_of_day_s: f64,
+    day_of_year: f64,
+    initial_guess: (f64, f64, f64, f64),
+    apply_iono: bool,
+    apply_tropo: bool,
+    alpha: (f64, f64, f64, f64),
+    beta: (f64, f64, f64, f64),
+    pressure_hpa: f64,
+    temperature_k: f64,
+    relative_humidity: f64,
+    with_geodetic: bool,
+    max_pdop: Term<'a>,
+    coarse_search_seeds: Term<'a>,
+    glonass_channels: Term<'a>,
+    qzss_clock: Term<'a>,
+    troposphere_model: Term<'a>,
+    use_nequick: bool,
+    sbas_iono_grid: Term<'a>,
+    sbas_iono_variance_model: Term<'a>,
+) -> NifResult<Term<'a>> {
+    let geo = sbas_geo(&geo_id)?;
+    let source = corrected_source(&broadcast, &store, geo, &mode)?;
+    let mut inputs = spp::build_solve_inputs(
+        observations,
+        receive_epoch.epoch.j2000_seconds(),
+        t_rx_second_of_day_s,
+        day_of_year,
+        initial_guess,
+        apply_iono,
+        apply_tropo,
+        alpha,
+        beta,
+        pressure_hpa,
+        temperature_k,
+        relative_humidity,
+        None,
+    )?;
+    spp::set_models(
+        &mut inputs,
+        spp::decode_qzss_clock(qzss_clock)?,
+        spp::decode_troposphere_model(troposphere_model)?,
+    );
+    spp::set_broadcast_ionosphere(&mut inputs, &broadcast, use_nequick, 0)?;
+    let override_grid = decode_optional_iono_grid(sbas_iono_grid)?;
+    let variance_model = decode_optional_iono_variance_model(sbas_iono_variance_model)?;
+    inputs.sbas_iono = override_grid
+        .or_else(|| source.iono_grid().cloned())
+        .map(|grid| match variance_model {
+            Some(model) => grid.with_variance_model(model),
+            None => grid,
+        });
     inputs.glonass_channels = spp::decode_glonass_channels(glonass_channels)?;
     let policy = spp::decode_policy(max_pdop, coarse_search_seeds)?;
     Ok(spp::solve_exact_to_term(

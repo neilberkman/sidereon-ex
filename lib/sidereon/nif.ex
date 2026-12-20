@@ -1288,6 +1288,29 @@ defmodule Sidereon.NIF do
 
   def broadcast_parse_with_preference(_text, _message_preference), do: :erlang.nif_error(:nif_not_loaded)
 
+  def broadcast_parse_with_options(_text, _message_preference, _selection_policy, _beidou_first, _beidou_second),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_selection_policy(_handle), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_with_selection_policy(_handle, _policy), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_beidou_spp_signals(_handle), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_with_beidou_spp_signals(_handle, _first, _second), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_beidou_spp_signal_frequency_hz(_signal), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_group_delays_beidou_code_delay_m(_delays, _signal), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_group_delays_beidou_if_delay_m(_delays, _first, _second), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_group_delays_beidou_if_code_m(_delays, _first, _second, _p1_m, _p2_m),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_beidou_if_code_at(_handle, _system_letter, _prn, _receive_epoch, _first_m, _second_m),
+    do: :erlang.nif_error(:nif_not_loaded)
+
   def broadcast_record_count(_handle), do: :erlang.nif_error(:nif_not_loaded)
 
   def broadcast_records(_handle), do: :erlang.nif_error(:nif_not_loaded)
@@ -1462,6 +1485,95 @@ defmodule Sidereon.NIF do
         _qzss_clock,
         _troposphere_model,
         _use_nequick
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sbas_spp_solve_broadcast_with_iono_options(
+        _broadcast,
+        _store,
+        _geo_id,
+        _mode,
+        _observations,
+        _t_rx_j2000_s,
+        _t_rx_second_of_day_s,
+        _day_of_year,
+        _initial_guess,
+        _apply_iono,
+        _apply_tropo,
+        _alpha,
+        _beta,
+        _pressure_hpa,
+        _temperature_k,
+        _relative_humidity,
+        _with_geodetic,
+        _max_pdop,
+        _coarse_search_seeds,
+        _glonass_channels,
+        _qzss_clock,
+        _troposphere_model,
+        _use_nequick,
+        _sbas_iono_grid,
+        _sbas_iono_variance_model
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sbas_spp_solve_broadcast_exact_with_iono_options(
+        _broadcast,
+        _store,
+        _geo_id,
+        _mode,
+        _observations,
+        _receive_epoch,
+        _t_rx_second_of_day_s,
+        _day_of_year,
+        _initial_guess,
+        _apply_iono,
+        _apply_tropo,
+        _alpha,
+        _beta,
+        _pressure_hpa,
+        _temperature_k,
+        _relative_humidity,
+        _with_geodetic,
+        _max_pdop,
+        _coarse_search_seeds,
+        _glonass_channels,
+        _qzss_clock,
+        _troposphere_model,
+        _use_nequick,
+        _sbas_iono_grid,
+        _sbas_iono_variance_model
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sbas_give_variance_m2_for_givei(_givei), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sbas_udre_variance_m2_for_udrei(_udrei), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sbas_iono_grid_new(_igps, _iodi, _variance_model), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sbas_iono_grid_from_store(_handle, _geo_id), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sbas_iono_grid_info(_grid), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sbas_iono_grid_variance_model(_grid), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sbas_iono_grid_with_variance_model(_grid, _variance_model), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sbas_iono_grid_slant_delay_m(_grid, _receiver_deg, _elevation_deg, _azimuth_deg, _frequency_hz),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def sbas_iono_grid_slant_variance_m2(_grid, _receiver_deg, _elevation_deg, _azimuth_deg, _frequency_hz, _t_j2000_s),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def sbas_iono_grid_slant_variance_do229_m2(_grid, _receiver_deg, _elevation_deg, _azimuth_deg, _frequency_hz),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def sbas_iono_grid_slant_variance_m2_with_model(
+        _grid,
+        _receiver_deg,
+        _elevation_deg,
+        _azimuth_deg,
+        _frequency_hz,
+        _t_j2000_s,
+        _variance_model
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def sbas_pl_k_precision_approach, do: :erlang.nif_error(:nif_not_loaded)
@@ -2063,10 +2175,15 @@ defmodule Sidereon.NIF do
   def reduced_orbit_piecewise_fit(_samples, _scale, _model, _window_start, _window_end, _segment_s),
     do: :erlang.nif_error(:nif_not_loaded)
 
+  def ils_max_lambda_search_iterations, do: :erlang.nif_error(:nif_not_loaded)
+
   def ils_search(_float_cycles, _covariance, _radius, _candidate_limit, _ratio_threshold),
     do: :erlang.nif_error(:nif_not_loaded)
 
   def ils_lambda_search(_float_cycles, _covariance, _ratio_threshold), do: :erlang.nif_error(:nif_not_loaded)
+
+  def ils_lambda_search_with_options(_float_cycles, _covariance, _ratio_threshold, _iteration_limit),
+    do: :erlang.nif_error(:nif_not_loaded)
 
   def rtk_double_differences(_base_observations, _rover_observations, _reference),
     do: :erlang.nif_error(:nif_not_loaded)
@@ -2267,6 +2384,104 @@ defmodule Sidereon.NIF do
         _handle,
         _observations,
         _doppler_observations,
+        _t_rx_j2000_s,
+        _t_rx_second_of_day_s,
+        _day_of_year,
+        _initial_guess,
+        _apply_iono,
+        _apply_tropo,
+        _alpha,
+        _beta,
+        _pressure_hpa,
+        _temperature_k,
+        _relative_humidity,
+        _with_geodetic,
+        _robust,
+        _glonass_channels,
+        _pseudorange_code,
+        _qzss_clock,
+        _troposphere_model,
+        _use_nequick
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def spp_solve_with_doppler_options(
+        _handle,
+        _observations,
+        _doppler_observations,
+        _t_rx_j2000_s,
+        _t_rx_second_of_day_s,
+        _day_of_year,
+        _initial_guess,
+        _apply_iono,
+        _apply_tropo,
+        _alpha,
+        _beta,
+        _pressure_hpa,
+        _temperature_k,
+        _relative_humidity,
+        _with_geodetic,
+        _robust,
+        _glonass_channels,
+        _pseudorange_code,
+        _qzss_clock,
+        _troposphere_model,
+        _earth_rotation
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def spp_solve_broadcast_with_doppler_options(
+        _handle,
+        _observations,
+        _doppler_observations,
+        _t_rx_j2000_s,
+        _t_rx_second_of_day_s,
+        _day_of_year,
+        _initial_guess,
+        _apply_iono,
+        _apply_tropo,
+        _alpha,
+        _beta,
+        _pressure_hpa,
+        _temperature_k,
+        _relative_humidity,
+        _with_geodetic,
+        _robust,
+        _glonass_channels,
+        _pseudorange_code,
+        _qzss_clock,
+        _troposphere_model,
+        _use_nequick,
+        _earth_rotation
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def spp_solve_with_placement(
+        _handle,
+        _observations,
+        _placement_pseudoranges,
+        _beidou_if_bias_corrected,
+        _t_rx_j2000_s,
+        _t_rx_second_of_day_s,
+        _day_of_year,
+        _initial_guess,
+        _apply_iono,
+        _apply_tropo,
+        _alpha,
+        _beta,
+        _pressure_hpa,
+        _temperature_k,
+        _relative_humidity,
+        _with_geodetic,
+        _robust,
+        _glonass_channels,
+        _pseudorange_code,
+        _qzss_clock,
+        _troposphere_model
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def spp_solve_broadcast_with_placement(
+        _handle,
+        _observations,
+        _placement_pseudoranges,
+        _beidou_if_bias_corrected,
         _t_rx_j2000_s,
         _t_rx_second_of_day_s,
         _day_of_year,
@@ -2561,10 +2776,33 @@ defmodule Sidereon.NIF do
   def ionex_slant(_handle, _lat_deg, _lon_deg, _elevation_deg, _azimuth_deg, _epoch_j2000_s, _frequency_hz),
     do: :erlang.nif_error(:nif_not_loaded)
 
+  def ionex_slant_with_height(
+        _handle,
+        _lat_deg,
+        _lon_deg,
+        _height_m,
+        _elevation_deg,
+        _azimuth_deg,
+        _epoch_j2000_s,
+        _frequency_hz
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
   def ionex_slant_with_policy(
         _handle,
         _lat_deg,
         _lon_deg,
+        _elevation_deg,
+        _azimuth_deg,
+        _epoch_j2000_s,
+        _frequency_hz,
+        _policy
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def ionex_slant_with_policy_and_height(
+        _handle,
+        _lat_deg,
+        _lon_deg,
+        _height_m,
         _elevation_deg,
         _azimuth_deg,
         _epoch_j2000_s,

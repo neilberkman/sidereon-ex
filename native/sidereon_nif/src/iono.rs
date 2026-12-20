@@ -275,6 +275,7 @@ pub struct SlantPolicyTerm {
 pub struct SlantRequestTerm {
     pub lat_deg: f64,
     pub lon_deg: f64,
+    pub height_m: f64,
     pub elevation_deg: f64,
     pub azimuth_deg: f64,
     pub epoch_j2000_s: i64,
@@ -1103,10 +1104,10 @@ fn tec_sample_to_term(sample: TecSample) -> TecSampleTerm {
 }
 
 /// The receiver position for a slant query, converting the boundary's degrees to
-/// the radians `Wgs84Geodetic` takes. The pierce point rides on the product's
-/// shell, so the receiver height is not part of the query.
-fn slant_receiver(lat_deg: f64, lon_deg: f64) -> Result<Wgs84Geodetic, FrameValueError> {
-    Wgs84Geodetic::new(lat_deg.to_radians(), lon_deg.to_radians(), 0.0)
+/// the radians `Wgs84Geodetic` takes and forwarding `height_m` into the shell
+/// pierce-point geometry.
+fn slant_receiver(lat_deg: f64, lon_deg: f64, height_m: f64) -> Result<Wgs84Geodetic, FrameValueError> {
+    Wgs84Geodetic::new(lat_deg.to_radians(), lon_deg.to_radians(), height_m)
 }
 
 /// The named component of a receiver position the frame rejected, and why.
@@ -1143,7 +1144,7 @@ enum PreparedRequest {
 }
 
 fn prepare_slant_request(term: &SlantRequestTerm) -> PreparedRequest {
-    match slant_receiver(term.lat_deg, term.lon_deg) {
+    match slant_receiver(term.lat_deg, term.lon_deg, term.height_m) {
         Ok(receiver) => PreparedRequest::Ready(IonexSlantRequest::new(
             receiver,
             term.elevation_deg.to_radians(),
@@ -1552,6 +1553,36 @@ fn ionex_slant<'a>(
         &handle.ionex,
         lat_deg,
         lon_deg,
+        0.0,
+        elevation_deg,
+        azimuth_deg,
+        Instant::from_nanos(TimeScale::Utc, i128::from(epoch_j2000_s) * 1_000_000_000),
+        frequency_hz,
+        IonexSlantPolicy::default(),
+    ) {
+        Ok(evaluation) => (atoms::ok(), evaluation.delay_m).encode(env),
+        Err(failure) => (atoms::error(), slant_failure_to_term(env, failure)).encode(env),
+    }
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(clippy::too_many_arguments)]
+fn ionex_slant_with_height<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<IonexResource>,
+    lat_deg: f64,
+    lon_deg: f64,
+    height_m: f64,
+    elevation_deg: f64,
+    azimuth_deg: f64,
+    epoch_j2000_s: i64,
+    frequency_hz: f64,
+) -> Term<'a> {
+    match evaluate_slant(
+        &handle.ionex,
+        lat_deg,
+        lon_deg,
+        height_m,
         elevation_deg,
         azimuth_deg,
         Instant::from_nanos(TimeScale::Utc, i128::from(epoch_j2000_s) * 1_000_000_000),
@@ -1592,6 +1623,44 @@ fn ionex_slant_with_policy<'a>(
             &handle.ionex,
             lat_deg,
             lon_deg,
+            0.0,
+            elevation_deg,
+            azimuth_deg,
+            Instant::from_nanos(TimeScale::Utc, i128::from(epoch_j2000_s) * 1_000_000_000),
+            frequency_hz,
+            policy,
+        ) {
+            Ok(evaluation) => (
+                atoms::ok(),
+                slant_evaluation_to_term(env, evaluation, handle.ionex.header()),
+            )
+                .encode(env),
+            Err(failure) => (atoms::error(), slant_failure_to_term(env, failure)).encode(env),
+        },
+    )
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(clippy::too_many_arguments)]
+fn ionex_slant_with_policy_and_height<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<IonexResource>,
+    lat_deg: f64,
+    lon_deg: f64,
+    height_m: f64,
+    elevation_deg: f64,
+    azimuth_deg: f64,
+    epoch_j2000_s: i64,
+    frequency_hz: f64,
+    policy: SlantPolicyTerm,
+) -> NifResult<Term<'a>> {
+    let policy = decode_slant_policy(policy)?;
+    Ok(
+        match evaluate_slant(
+            &handle.ionex,
+            lat_deg,
+            lon_deg,
+            height_m,
             elevation_deg,
             azimuth_deg,
             Instant::from_nanos(TimeScale::Utc, i128::from(epoch_j2000_s) * 1_000_000_000),
@@ -1613,13 +1682,14 @@ fn evaluate_slant(
     ionex: &Ionex,
     lat_deg: f64,
     lon_deg: f64,
+    height_m: f64,
     elevation_deg: f64,
     azimuth_deg: f64,
     epoch: Instant,
     frequency_hz: f64,
     policy: IonexSlantPolicy,
 ) -> Result<IonexSlantDelayEvaluation, SlantFailure> {
-    let receiver = slant_receiver(lat_deg, lon_deg).map_err(SlantFailure::Receiver)?;
+    let receiver = slant_receiver(lat_deg, lon_deg, height_m).map_err(SlantFailure::Receiver)?;
     ionex_slant_delay_with_policy(
         ionex,
         receiver,

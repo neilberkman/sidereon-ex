@@ -404,6 +404,39 @@ defmodule Sidereon.GNSS.Positioning do
     end
   end
 
+  defmodule SppPlacementOptions do
+    @moduledoc """
+    Explicit satellite-placement pseudoranges for
+    `Sidereon.GNSS.Positioning.solve_with_placement_pseudoranges/5`.
+
+    `pseudoranges_m` maps satellite id strings (such as `"C05"` or `"G01"`) to
+    the raw pseudorange in metres used to place each satellite's transmit epoch,
+    independent of the combined pseudorange solved in `observations`.
+    Set `beidou_if_bias_corrected: true` when BeiDou ionosphere-free
+    pseudoranges were already corrected for broadcast `TGD1`/`TGD2` via
+    `Sidereon.GNSS.Broadcast.beidou_ionosphere_free_code_at/5`.
+    """
+
+    defstruct pseudoranges_m: %{}, beidou_if_bias_corrected: false
+
+    @type t :: %__MODULE__{
+            pseudoranges_m: %{String.t() => number()},
+            beidou_if_bias_corrected: boolean()
+          }
+
+    @doc "Build placement options from a `%{sat_id => pr_m}` map or `{sat_id, pr_m}` list."
+    @spec new(%{String.t() => number()} | [{String.t(), number()}], keyword()) :: t()
+    def new(pseudoranges_m, opts \\ []) when (is_map(pseudoranges_m) or is_list(pseudoranges_m)) and is_list(opts) do
+      %__MODULE__{
+        pseudoranges_m: Map.new(pseudoranges_m),
+        beidou_if_bias_corrected: Keyword.get(opts, :beidou_if_bias_corrected, false)
+      }
+    end
+  end
+
+  @typedoc "Earth-rotation model for Doppler velocity residuals (`:rtklib_resdop` or `:range_derivative`)."
+  @type doppler_earth_rotation :: :rtklib_resdop | :range_derivative
+
   @typedoc "A `{satellite_id, pseudorange_m}` pseudorange observation."
   @type observation :: {String.t(), number()}
 
@@ -865,8 +898,11 @@ defmodule Sidereon.GNSS.Positioning do
   to GPS L1 and omitted satellite clock drift defaults to zero.
 
   Options match the atmospheric, initial-guess, geodetic, GLONASS-channel,
-  `:pseudorange_code`, `:qzss_clock`, `:troposphere_model` and Huber options from `solve/4`. This entry calls the core SPP+Doppler primitive
-  directly and does not run the `:max_pdop` or `:coarse_search` policy layer.
+  `:pseudorange_code`, `:qzss_clock`, `:troposphere_model` and Huber options
+  from `solve/4`, plus `:earth_rotation` (`:rtklib_resdop` by default, or
+  `:range_derivative` for the exact time derivative of the Sagnac range term).
+  This entry calls the core SPP+Doppler primitive directly and does not run the
+  `:max_pdop` or `:coarse_search` policy layer.
   """
   @spec solve_with_doppler(
           SP3.t() | Broadcast.t(),
@@ -885,6 +921,34 @@ defmodule Sidereon.GNSS.Positioning do
   def solve_with_doppler(%Broadcast{handle: handle}, observations, doppler_observations, epoch, opts)
       when is_list(observations) and is_list(doppler_observations) do
     run_solve_with_doppler(:broadcast, handle, observations, doppler_observations, epoch, opts)
+  end
+
+  @doc """
+  Solve single-point positioning using separate satellite-placement pseudoranges.
+
+  `placement` is a `%Sidereon.GNSS.Positioning.SppPlacementOptions{}` (or a
+  `%{sat_id => pr_m}` map / `[{sat_id, pr_m}]` list, with optional
+  `:beidou_if_bias_corrected` in `opts`). This allows solving ionosphere-free
+  combinations while placing satellite transmit epochs from the raw first-code
+  pseudorange and honoring pre-applied BeiDou `TGD1`/`TGD2` corrections.
+  """
+  @spec solve_with_placement_pseudoranges(
+          SP3.t() | Broadcast.t(),
+          [observation()],
+          SppPlacementOptions.t() | %{String.t() => number()} | [observation()],
+          epoch(),
+          keyword()
+        ) :: {:ok, Solution.t()} | {:error, term()}
+  def solve_with_placement_pseudoranges(source, observations, placement, epoch, opts \\ [])
+
+  def solve_with_placement_pseudoranges(%SP3{handle: handle}, observations, placement, epoch, opts)
+      when is_list(observations) and is_list(opts) do
+    run_solve_with_placement(:sp3, handle, observations, placement, epoch, opts)
+  end
+
+  def solve_with_placement_pseudoranges(%Broadcast{handle: handle}, observations, placement, epoch, opts)
+      when is_list(observations) and is_list(opts) do
+    run_solve_with_placement(:broadcast, handle, observations, placement, epoch, opts)
   end
 
   @doc """
@@ -1170,6 +1234,7 @@ defmodule Sidereon.GNSS.Positioning do
   defp run_solve_with_doppler(source, handle, observations, doppler_observations, epoch, opts) do
     with {:ok, pseudorange_code} <- pseudorange_code_option(opts),
          {:ok, qzss_clock, troposphere_model} <- model_options(opts),
+         {:ok, earth_rotation} <- doppler_earth_rotation_option(opts),
          {:ok, glonass_channels} <-
            validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})),
          {:ok, doppler_rows} <- normalize_doppler_observations(doppler_observations),
@@ -1200,15 +1265,139 @@ defmodule Sidereon.GNSS.Positioning do
       ]
 
       result =
-        case source do
-          :sp3 -> apply(NIF, :spp_solve_with_doppler, args)
-          :broadcast -> apply(NIF, :spp_solve_broadcast_with_doppler, args ++ [use_nequick?(opts)])
+        case {source, earth_rotation} do
+          {:sp3, :rtklib_resdop} ->
+            apply(NIF, :spp_solve_with_doppler, args)
+
+          {:sp3, mode} ->
+            apply(NIF, :spp_solve_with_doppler_options, args ++ [mode])
+
+          {:broadcast, :rtklib_resdop} ->
+            apply(NIF, :spp_solve_broadcast_with_doppler, args ++ [use_nequick?(opts)])
+
+          {:broadcast, mode} ->
+            apply(NIF, :spp_solve_broadcast_with_doppler_options, args ++ [use_nequick?(opts), mode])
         end
 
       decode_doppler_solution(result)
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :spp_solve_with_doppler)
+  end
+
+  defp doppler_earth_rotation_option(opts) do
+    case Keyword.get(opts, :earth_rotation, :rtklib_resdop) do
+      mode when mode in [:rtklib_resdop, :range_derivative] -> {:ok, mode}
+      _other -> {:error, {:invalid_option, :earth_rotation}}
+    end
+  end
+
+  defp run_solve_with_placement(source, handle, observations, placement, epoch, opts) do
+    huber? = Keyword.get(opts, :huber, false)
+    huber_opt_error = if huber? == true, do: invalid_huber_opt(opts)
+
+    cond do
+      not is_boolean(huber?) ->
+        {:error, {:invalid_option, :huber}}
+
+      huber_opt_error != nil ->
+        huber_opt_error
+
+      true ->
+        with {:ok, placement_pairs, beidou_if_bias_corrected} <- normalize_placement_options(placement, opts),
+             {:ok, pseudorange_code} <- pseudorange_code_option(opts),
+             {:ok, qzss_clock, troposphere_model} <- model_options(opts),
+             {:ok, glonass_channels} <-
+               validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})),
+             {:ok, t_rx_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch),
+             {:ok, second_of_day} <- Time.second_of_day(epoch),
+             {:ok, day_of_year} <- Time.day_of_year(epoch) do
+          args = [
+            handle,
+            Enum.map(observations, fn {sat, pr} -> {sat, pr / 1.0} end),
+            placement_pairs,
+            beidou_if_bias_corrected,
+            t_rx_j2000_s,
+            second_of_day,
+            day_of_year,
+            to_tuple4(Keyword.get(opts, :initial_guess, @default_initial_guess)),
+            Keyword.get(opts, :ionosphere, false),
+            Keyword.get(opts, :troposphere, false),
+            to_tuple4(Keyword.get(opts, :klobuchar_alpha, @default_alpha)),
+            to_tuple4(Keyword.get(opts, :klobuchar_beta, @default_beta)),
+            Keyword.get(opts, :pressure_hpa, @default_pressure_hpa) / 1.0,
+            Keyword.get(opts, :temperature_k, @default_temperature_k) / 1.0,
+            Keyword.get(opts, :relative_humidity, @default_relative_humidity) / 1.0,
+            Keyword.get(opts, :with_geodetic, true),
+            huber_arg(opts),
+            glonass_channels,
+            pseudorange_code,
+            qzss_clock,
+            troposphere_model
+          ]
+
+          result =
+            case source do
+              :sp3 -> apply(NIF, :spp_solve_with_placement, args)
+              :broadcast -> apply(NIF, :spp_solve_broadcast_with_placement, args ++ [use_nequick?(opts)])
+            end
+
+          Decode.decode(result)
+        end
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :spp_solve_with_placement)
+  end
+
+  defp normalize_placement_options(
+         %SppPlacementOptions{pseudoranges_m: map, beidou_if_bias_corrected: corrected},
+         opts
+       )
+       when is_map(map) and is_boolean(corrected) do
+    flag = Keyword.get(opts, :beidou_if_bias_corrected, corrected)
+
+    if is_boolean(flag) do
+      normalize_placement_pairs(Map.to_list(map), flag)
+    else
+      {:error, {:invalid_option, :beidou_if_bias_corrected}}
+    end
+  end
+
+  defp normalize_placement_options(map, opts) when is_map(map) do
+    flag = Keyword.get(opts, :beidou_if_bias_corrected, false)
+
+    if is_boolean(flag) do
+      normalize_placement_pairs(Map.to_list(map), flag)
+    else
+      {:error, {:invalid_option, :beidou_if_bias_corrected}}
+    end
+  end
+
+  defp normalize_placement_options(list, opts) when is_list(list) do
+    flag = Keyword.get(opts, :beidou_if_bias_corrected, false)
+
+    if is_boolean(flag) do
+      normalize_placement_pairs(list, flag)
+    else
+      {:error, {:invalid_option, :beidou_if_bias_corrected}}
+    end
+  end
+
+  defp normalize_placement_options(_other, _opts), do: {:error, {:invalid_option, :placement}}
+
+  defp normalize_placement_pairs(pairs, flag) do
+    pairs
+    |> Enum.reduce_while({:ok, []}, fn
+      {sat, pr}, {:ok, acc} when is_binary(sat) and is_number(pr) ->
+        {:cont, {:ok, [{sat, pr / 1.0} | acc]}}
+
+      _other, _acc ->
+        {:halt, {:error, {:invalid_option, :placement}}}
+    end)
+    |> case do
+      {:ok, entries} -> {:ok, Enum.reverse(entries), flag}
+      {:error, _} = err -> err
+    end
   end
 
   defp normalize_doppler_observations(observations) do

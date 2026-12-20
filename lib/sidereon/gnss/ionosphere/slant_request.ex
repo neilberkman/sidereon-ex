@@ -3,7 +3,8 @@ defmodule Sidereon.GNSS.Ionosphere.SlantRequest do
   One query for `Sidereon.GNSS.Ionosphere.ionex_slant_batch/3`.
 
   The receiver geodetic latitude/longitude and the satellite azimuth/elevation
-  are in degrees. `epoch` is a `NaiveDateTime` or `{{y, m, d}, {h, min, s}}`
+  are in degrees; `height_m` is the receiver ellipsoidal height in metres
+  (default `0.0`). `epoch` is a `NaiveDateTime` or `{{y, m, d}, {h, min, s}}`
   tuple on a whole second: the IONEX epoch axis is integer seconds, so a
   sub-second epoch is refused rather than rounded onto it. `frequency_hz` is the
   carrier the delay is reported on.
@@ -37,11 +38,12 @@ defmodule Sidereon.GNSS.Ionosphere.SlantRequest do
   alias Sidereon.GNSS.Ionosphere.Numeric
 
   @enforce_keys [:lat_deg, :lon_deg, :azimuth_deg, :elevation_deg, :epoch, :frequency_hz]
-  defstruct [:lat_deg, :lon_deg, :azimuth_deg, :elevation_deg, :epoch, :frequency_hz]
+  defstruct [:lat_deg, :lon_deg, :azimuth_deg, :elevation_deg, :epoch, :frequency_hz, height_m: 0.0]
 
   @type t :: %__MODULE__{
           lat_deg: number(),
           lon_deg: number(),
+          height_m: number(),
           azimuth_deg: number(),
           elevation_deg: number(),
           epoch: NaiveDateTime.t() | tuple(),
@@ -49,20 +51,22 @@ defmodule Sidereon.GNSS.Ionosphere.SlantRequest do
         }
 
   @doc """
-  A slant query at the receiver `{lat_deg, lon_deg}` toward
-  `{azimuth_deg, elevation_deg}`, on `frequency_hz`, at `epoch`.
+  A slant query at the receiver `{lat_deg, lon_deg}` (optional `height_m`,
+  default `0.0`) toward `{azimuth_deg, elevation_deg}`, on `frequency_hz`, at
+  `epoch`.
 
   The numbers are kept as they were given. Whether each one can be read onto the
   double the boundary takes is decided when the request is converted, so a value
   that cannot be is that row's refusal and a request always exists to hold it.
   """
-  @spec new(number(), number(), number(), number(), NaiveDateTime.t() | tuple(), number()) :: t()
-  def new(lat_deg, lon_deg, azimuth_deg, elevation_deg, epoch, frequency_hz)
+  @spec new(number(), number(), number(), number(), NaiveDateTime.t() | tuple(), number(), number()) :: t()
+  def new(lat_deg, lon_deg, azimuth_deg, elevation_deg, epoch, frequency_hz, height_m \\ 0.0)
       when is_number(lat_deg) and is_number(lon_deg) and is_number(azimuth_deg) and is_number(elevation_deg) and
-             is_number(frequency_hz) do
+             is_number(frequency_hz) and is_number(height_m) do
     %__MODULE__{
       lat_deg: lat_deg,
       lon_deg: lon_deg,
+      height_m: height_m,
       azimuth_deg: azimuth_deg,
       elevation_deg: elevation_deg,
       epoch: epoch,
@@ -75,6 +79,7 @@ defmodule Sidereon.GNSS.Ionosphere.SlantRequest do
   def to_nif_map(%__MODULE__{} = request) do
     with {:ok, lat_deg} <- float_field(request.lat_deg, :lat_deg),
          {:ok, lon_deg} <- float_field(request.lon_deg, :lon_deg),
+         {:ok, height_m} <- float_field(request.height_m, :height_m),
          {:ok, azimuth_deg} <- float_field(request.azimuth_deg, :azimuth_deg),
          {:ok, elevation_deg} <- float_field(request.elevation_deg, :elevation_deg),
          {:ok, frequency_hz} <- float_field(request.frequency_hz, :frequency_hz),
@@ -83,6 +88,7 @@ defmodule Sidereon.GNSS.Ionosphere.SlantRequest do
        %{
          lat_deg: lat_deg,
          lon_deg: lon_deg,
+         height_m: height_m,
          azimuth_deg: azimuth_deg,
          elevation_deg: elevation_deg,
          epoch_j2000_s: epoch_j2000_s,

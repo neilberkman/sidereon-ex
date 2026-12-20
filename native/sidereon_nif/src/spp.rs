@@ -27,12 +27,14 @@ use sidereon_core::{
     positioning::{
         solve, solve_rtklib, solve_spp_batch_parallel, solve_spp_batch_serial,
         solve_spp_from_rinex_obs as core_solve_spp_from_rinex_obs, solve_with_doppler_velocity,
+        solve_with_doppler_velocity_with_options, solve_with_placement_pseudoranges,
         spp_inputs_from_rinex_obs as core_spp_inputs_from_rinex_obs, BroadcastReason, Corrections,
-        DopplerObservation, EphemerisSource, FallbackError, FixSource, KlobucharCoeffs,
-        Observation, PseudorangeCode, ReceiverSolution, RejectionReason, RinexSppAssemblySource,
-        RinexSppEpochInputs, RinexSppEpochSolution, RinexSppError, RinexSppOptions, RobustConfig,
-        RtklibFaultExclusion, RtklibSppError, RtklibSppOptions, RtklibSppSolution, SolveInputs,
-        SolvePolicy, SolvePolicyError, SourcedSolution, SppDopplerSolution, SppError, SurfaceMet,
+        DopplerEarthRotation, DopplerObservation, DopplerVelocityOptions, EphemerisSource,
+        FallbackError, FixSource, KlobucharCoeffs, Observation, PseudorangeCode, ReceiverSolution,
+        RejectionReason, RinexSppAssemblySource, RinexSppEpochInputs, RinexSppEpochSolution,
+        RinexSppError, RinexSppOptions, RobustConfig, RtklibFaultExclusion, RtklibSppError,
+        RtklibSppOptions, RtklibSppSolution, SolveInputs, SolvePolicy, SolvePolicyError,
+        SourcedSolution, SppDopplerSolution, SppError, SppPlacementOptions, SurfaceMet,
         DEFAULT_ROBUST_OUTER_TOL_M,
     },
     quality::{RaimSolution, SolutionValidationError, SolutionValidationOptions},
@@ -1590,6 +1592,287 @@ fn spp_solve_broadcast_with_doppler<'a>(
             with_geodetic,
         ) {
             Ok(solution) => encode_spp_doppler_solution(env, &solution),
+            Err(error) => spp_error_term(env, &error),
+        },
+    )
+}
+
+fn decode_doppler_earth_rotation(term: Term<'_>) -> NifResult<DopplerEarthRotation> {
+    let label = if let Ok(atom_str) = term.atom_to_string() {
+        atom_str
+    } else if let Ok(s) = term.decode::<String>() {
+        s
+    } else {
+        return Err(Error::Term(Box::new("invalid doppler earth_rotation")));
+    };
+    match label.as_str() {
+        "rtklib_resdop" => Ok(DopplerEarthRotation::RtklibResdop),
+        "range_derivative" => Ok(DopplerEarthRotation::RangeDerivative),
+        _ => Err(Error::Term(Box::new("invalid doppler earth_rotation"))),
+    }
+}
+
+fn decode_placement_map(
+    entries: Vec<(String, f64)>,
+) -> NifResult<BTreeMap<GnssSatelliteId, f64>> {
+    let mut map = BTreeMap::new();
+    for (token, code_m) in entries {
+        let sat = GnssSatelliteId::from_str(&token)
+            .map_err(|e| Error::Term(Box::new(e.to_string())))?;
+        map.insert(sat, code_m);
+    }
+    Ok(map)
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(clippy::too_many_arguments)]
+fn spp_solve_with_doppler_options<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<Sp3Resource>,
+    observations: Vec<(String, f64)>,
+    doppler_observations: Vec<DopplerObservationTerm>,
+    t_rx_j2000_s: f64,
+    t_rx_second_of_day_s: f64,
+    day_of_year: f64,
+    initial_guess: (f64, f64, f64, f64),
+    apply_iono: bool,
+    apply_tropo: bool,
+    alpha: (f64, f64, f64, f64),
+    beta: (f64, f64, f64, f64),
+    pressure_hpa: f64,
+    temperature_k: f64,
+    relative_humidity: f64,
+    with_geodetic: bool,
+    robust: Term<'a>,
+    glonass_channels: Term<'a>,
+    pseudorange_code: Term<'a>,
+    qzss_clock: Term<'a>,
+    troposphere_model: Term<'a>,
+    earth_rotation: Term<'a>,
+) -> NifResult<Term<'a>> {
+    let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
+    let models = decode_models(qzss_clock, troposphere_model)?;
+    let robust = decode_robust(robust)?;
+    let glonass_channels = decode_glonass_channels(glonass_channels)?;
+    let earth_rotation = decode_doppler_earth_rotation(earth_rotation)?;
+    let mut inputs = build_solve_inputs(
+        observations,
+        t_rx_j2000_s,
+        t_rx_second_of_day_s,
+        day_of_year,
+        initial_guess,
+        apply_iono,
+        apply_tropo,
+        alpha,
+        beta,
+        pressure_hpa,
+        temperature_k,
+        relative_humidity,
+        robust,
+    )?;
+    set_models(&mut inputs, models.0, models.1);
+    inputs.glonass_channels = glonass_channels;
+    inputs.pseudorange_code = pseudorange_code;
+    let doppler_observations = decode_doppler_observations(doppler_observations)?;
+    let options = DopplerVelocityOptions::default().with_earth_rotation(earth_rotation);
+
+    Ok(
+        match solve_with_doppler_velocity_with_options(
+            &handle.sp3,
+            &inputs,
+            &doppler_observations,
+            with_geodetic,
+            options,
+        ) {
+            Ok(solution) => encode_spp_doppler_solution(env, &solution),
+            Err(error) => spp_error_term(env, &error),
+        },
+    )
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(clippy::too_many_arguments)]
+fn spp_solve_broadcast_with_doppler_options<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<BroadcastResource>,
+    observations: Vec<(String, f64)>,
+    doppler_observations: Vec<DopplerObservationTerm>,
+    t_rx_j2000_s: f64,
+    t_rx_second_of_day_s: f64,
+    day_of_year: f64,
+    initial_guess: (f64, f64, f64, f64),
+    apply_iono: bool,
+    apply_tropo: bool,
+    alpha: (f64, f64, f64, f64),
+    beta: (f64, f64, f64, f64),
+    pressure_hpa: f64,
+    temperature_k: f64,
+    relative_humidity: f64,
+    with_geodetic: bool,
+    robust: Term<'a>,
+    glonass_channels: Term<'a>,
+    pseudorange_code: Term<'a>,
+    qzss_clock: Term<'a>,
+    troposphere_model: Term<'a>,
+    use_nequick: bool,
+    earth_rotation: Term<'a>,
+) -> NifResult<Term<'a>> {
+    let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
+    let models = decode_models(qzss_clock, troposphere_model)?;
+    let robust = decode_robust(robust)?;
+    let glonass_channels = decode_glonass_channels(glonass_channels)?;
+    let earth_rotation = decode_doppler_earth_rotation(earth_rotation)?;
+    let mut inputs = build_solve_inputs(
+        observations,
+        t_rx_j2000_s,
+        t_rx_second_of_day_s,
+        day_of_year,
+        initial_guess,
+        apply_iono,
+        apply_tropo,
+        alpha,
+        beta,
+        pressure_hpa,
+        temperature_k,
+        relative_humidity,
+        robust,
+    )?;
+    set_models(&mut inputs, models.0, models.1);
+    inputs.glonass_channels = glonass_channels;
+    inputs.pseudorange_code = pseudorange_code;
+    set_broadcast_ionosphere(&mut inputs, &handle, use_nequick, 0)?;
+    let doppler_observations = decode_doppler_observations(doppler_observations)?;
+    let options = DopplerVelocityOptions::default().with_earth_rotation(earth_rotation);
+
+    Ok(
+        match solve_with_doppler_velocity_with_options(
+            &handle.store,
+            &inputs,
+            &doppler_observations,
+            with_geodetic,
+            options,
+        ) {
+            Ok(solution) => encode_spp_doppler_solution(env, &solution),
+            Err(error) => spp_error_term(env, &error),
+        },
+    )
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(clippy::too_many_arguments)]
+fn spp_solve_with_placement<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<Sp3Resource>,
+    observations: Vec<(String, f64)>,
+    placement_pseudoranges: Vec<(String, f64)>,
+    beidou_if_bias_corrected: bool,
+    t_rx_j2000_s: f64,
+    t_rx_second_of_day_s: f64,
+    day_of_year: f64,
+    initial_guess: (f64, f64, f64, f64),
+    apply_iono: bool,
+    apply_tropo: bool,
+    alpha: (f64, f64, f64, f64),
+    beta: (f64, f64, f64, f64),
+    pressure_hpa: f64,
+    temperature_k: f64,
+    relative_humidity: f64,
+    with_geodetic: bool,
+    robust: Term<'a>,
+    glonass_channels: Term<'a>,
+    pseudorange_code: Term<'a>,
+    qzss_clock: Term<'a>,
+    troposphere_model: Term<'a>,
+) -> NifResult<Term<'a>> {
+    let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
+    let models = decode_models(qzss_clock, troposphere_model)?;
+    let robust = decode_robust(robust)?;
+    let glonass_channels = decode_glonass_channels(glonass_channels)?;
+    let placement_map = decode_placement_map(placement_pseudoranges)?;
+    let mut inputs = build_solve_inputs(
+        observations,
+        t_rx_j2000_s,
+        t_rx_second_of_day_s,
+        day_of_year,
+        initial_guess,
+        apply_iono,
+        apply_tropo,
+        alpha,
+        beta,
+        pressure_hpa,
+        temperature_k,
+        relative_humidity,
+        robust,
+    )?;
+    set_models(&mut inputs, models.0, models.1);
+    inputs.glonass_channels = glonass_channels;
+    inputs.pseudorange_code = pseudorange_code;
+    let mut placement = SppPlacementOptions::new(&placement_map);
+    placement.beidou_if_bias_corrected = beidou_if_bias_corrected;
+    Ok(
+        match solve_with_placement_pseudoranges(&handle.sp3, &inputs, placement, with_geodetic) {
+            Ok(solution) => encode_solution(env, &solution),
+            Err(error) => spp_error_term(env, &error),
+        },
+    )
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(clippy::too_many_arguments)]
+fn spp_solve_broadcast_with_placement<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<BroadcastResource>,
+    observations: Vec<(String, f64)>,
+    placement_pseudoranges: Vec<(String, f64)>,
+    beidou_if_bias_corrected: bool,
+    t_rx_j2000_s: f64,
+    t_rx_second_of_day_s: f64,
+    day_of_year: f64,
+    initial_guess: (f64, f64, f64, f64),
+    apply_iono: bool,
+    apply_tropo: bool,
+    alpha: (f64, f64, f64, f64),
+    beta: (f64, f64, f64, f64),
+    pressure_hpa: f64,
+    temperature_k: f64,
+    relative_humidity: f64,
+    with_geodetic: bool,
+    robust: Term<'a>,
+    glonass_channels: Term<'a>,
+    pseudorange_code: Term<'a>,
+    qzss_clock: Term<'a>,
+    troposphere_model: Term<'a>,
+    use_nequick: bool,
+) -> NifResult<Term<'a>> {
+    let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
+    let models = decode_models(qzss_clock, troposphere_model)?;
+    let robust = decode_robust(robust)?;
+    let glonass_channels = decode_glonass_channels(glonass_channels)?;
+    let placement_map = decode_placement_map(placement_pseudoranges)?;
+    let mut inputs = build_solve_inputs(
+        observations,
+        t_rx_j2000_s,
+        t_rx_second_of_day_s,
+        day_of_year,
+        initial_guess,
+        apply_iono,
+        apply_tropo,
+        alpha,
+        beta,
+        pressure_hpa,
+        temperature_k,
+        relative_humidity,
+        robust,
+    )?;
+    set_models(&mut inputs, models.0, models.1);
+    inputs.glonass_channels = glonass_channels;
+    inputs.pseudorange_code = pseudorange_code;
+    set_broadcast_ionosphere(&mut inputs, &handle, use_nequick, 0)?;
+    let mut placement = SppPlacementOptions::new(&placement_map);
+    placement.beidou_if_bias_corrected = beidou_if_bias_corrected;
+    Ok(
+        match solve_with_placement_pseudoranges(&handle.store, &inputs, placement, with_geodetic) {
+            Ok(solution) => encode_solution(env, &solution),
             Err(error) => spp_error_term(env, &error),
         },
     )
