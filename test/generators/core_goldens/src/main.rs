@@ -93,10 +93,12 @@ fn main() {
     let ctx = Context { fixtures, revision };
 
     if let Some(suite) = only.as_deref() {
-        if suite == "satellite_events" {
-            satellite_events::write_goldens(&ctx);
-        } else {
-            gnss_surfaces::write_suite(&ctx, suite);
+        match suite {
+            "satellite_events" => satellite_events::write_goldens(&ctx),
+            "positioning_models" => positioning_models::write_goldens(&ctx),
+            "reference_models" => reference_models::write_goldens(&ctx),
+            "orbit_assessment" => astrodynamics::write_orbit_assessment(&ctx),
+            other => gnss_surfaces::write_suite(&ctx, other),
         }
         return;
     }

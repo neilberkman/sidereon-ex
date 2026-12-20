@@ -13,13 +13,16 @@ defmodule Sidereon.Test.CoreGolden do
 
   @doc false
   # A hex-encoded float, or a nested list of them, decoded.
-  @spec f(String.t() | list() | nil) :: float() | list() | nil
+  @spec f(String.t() | list() | nil) :: float() | :infinity | :neg_infinity | list() | nil
   def f(nil), do: nil
   def f(values) when is_list(values), do: Enum.map(values, &f/1)
 
   def f("0x" <> hex) do
-    <<value::float-64>> = hex |> String.pad_leading(16, "0") |> Base.decode16!(case: :mixed)
-    value
+    case hex |> String.pad_leading(16, "0") |> Base.decode16!(case: :mixed) do
+      <<0x7FF0::16, 0::48>> -> :infinity
+      <<0xFFF0::16, 0::48>> -> :neg_infinity
+      <<value::float-64>> -> value
+    end
   end
 
   @doc false

@@ -11,6 +11,6 @@ description = "Writes the core-derived expected values the Elixir tests compare 
 [dependencies]
 # The same exact core requirement as native/sidereon_nif, so the goldens come
 # from the core the binding candidate builds with.
-sidereon-core = "=4.6.0"
-trust-region-least-squares = "=0.13.1"
+sidereon-core = { git = "https://github.com/neilberkman/sidereon", rev = "92dc295e732180d78f15e8e7bd00233fc646971c", features = ["mmap"] }
+trust-region-least-squares = { git = "https://github.com/neilberkman/sidereon", rev = "92dc295e732180d78f15e8e7bd00233fc646971c" }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }

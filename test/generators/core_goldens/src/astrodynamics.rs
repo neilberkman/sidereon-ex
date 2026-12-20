@@ -54,6 +54,11 @@ use std::sync::Arc;
 
 use super::{goldens_dir, gps, h, hm3, hv, load_sp3, source, write, Context};
 
+pub(super) fn write_orbit_assessment(ctx: &Context) {
+    let output = goldens_dir(ctx);
+    write(&output, "orbit_assessment.json", &orbit_assessment(ctx));
+}
+
 pub(super) fn write_goldens(ctx: &Context) {
     let output = goldens_dir(ctx);
     for (file, value) in [

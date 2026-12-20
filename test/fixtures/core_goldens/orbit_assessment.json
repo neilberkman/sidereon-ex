@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 4.6.0 orbit score and parameter fit",
+  "source": "sidereon-core 92dc295e732180d78f15e8e7bd00233fc646971c orbit score and parameter fit",
   "score": {
     "scored": 73,
     "clocked": 0,
@@ -248,15 +248,15 @@
     ]
   },
   "singular": {
-    "condition_number": "0x46b51aa186306aef",
+    "condition_number": "0x7ff0000000000000",
     "weakest": [
       [
-        "ecom1.d0",
-        "0x3fe6a09e667f3bd0"
+        "ecom2.d0",
+        "0x3fe6a09e667f3bce"
       ],
       [
-        "ecom2.d0",
-        "0xbfe6a09e667f3bc9"
+        "ecom1.d0",
+        "0xbfe6a09e667f3bcc"
       ]
     ]
   },
