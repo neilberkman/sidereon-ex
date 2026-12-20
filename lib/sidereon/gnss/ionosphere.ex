@@ -63,8 +63,10 @@ defmodule Sidereon.GNSS.Ionosphere do
   alias Sidereon.GNSS.Ionosphere.TecGridSamples
   alias Sidereon.GNSS.Ionosphere.TecSample
   alias Sidereon.GNSS.Ionosphere.Warning
+  alias Sidereon.GNSS.Time.RtklibEpoch
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.Validation.Terms
 
   @doc """
   GPS broadcast Klobuchar L1 ionospheric group delay, scaled to `frequency_hz`.
@@ -622,6 +624,127 @@ defmodule Sidereon.GNSS.Ionosphere do
         {:ok, evaluation} -> {:ok, SlantEvaluation.from_nif_map(evaluation)}
         {:error, reason} -> Refusal.error(reason)
       end
+    end
+  end
+
+  @doc """
+  IONEX vertical-TEC-grid slant ionospheric group delay at a UTC
+  `Sidereon.GNSS.Time.RtklibEpoch`, scaled to `frequency_hz`.
+
+  Preserves the binary64 second fraction of `epoch` (for example, an epoch
+  returned by `Sidereon.Passes.pass_instant_to_utc_epoch/1`). Uses the default
+  strict policy; call `ionex_slant_evaluation_at_rtklib_epoch/9` for explicit
+  coverage, missing-node, and mapping policies.
+  """
+  @spec ionex_slant_delay_at_rtklib_epoch(
+          reference(),
+          number(),
+          number(),
+          number(),
+          number(),
+          RtklibEpoch.t(),
+          number(),
+          number()
+        ) :: {:ok, float()} | {:error, term()}
+  def ionex_slant_delay_at_rtklib_epoch(
+        handle,
+        lat_deg,
+        lon_deg,
+        azimuth_deg,
+        elevation_deg,
+        epoch,
+        frequency_hz,
+        height_m \\ 0.0
+      ) do
+    with :ok <- check_ionex_handle(handle),
+         {:ok, lat_deg} <- SlantRequest.float_field(lat_deg, :lat_deg),
+         {:ok, lon_deg} <- SlantRequest.float_field(lon_deg, :lon_deg),
+         {:ok, height_m} <- SlantRequest.float_field(height_m, :height_m),
+         {:ok, azimuth_deg} <- SlantRequest.float_field(azimuth_deg, :azimuth_deg),
+         {:ok, elevation_deg} <- SlantRequest.float_field(elevation_deg, :elevation_deg),
+         {:ok, frequency_hz} <- SlantRequest.float_field(frequency_hz, :frequency_hz),
+         {:ok, epoch_handle} <- check_rtklib_epoch(epoch) do
+      case Boundary.result(:ionex, fn ->
+             NIF.ionex_slant_at_rtklib_epoch(
+               handle,
+               lat_deg,
+               lon_deg,
+               height_m,
+               elevation_deg,
+               azimuth_deg,
+               epoch_handle,
+               frequency_hz
+             )
+           end) do
+        {:ok, delay_m} -> {:ok, delay_m}
+        {:error, reason} -> Refusal.error(reason)
+      end
+    end
+  end
+
+  @doc """
+  IONEX slant delay at a UTC `Sidereon.GNSS.Time.RtklibEpoch` under explicit
+  coverage, missing-node, and mapping policies.
+
+  Accepts the same policy inputs and returns the same `%SlantEvaluation{}` and
+  refusals as `ionex_slant_evaluation/9`.
+  """
+  @spec ionex_slant_evaluation_at_rtklib_epoch(
+          reference(),
+          number(),
+          number(),
+          number(),
+          number(),
+          RtklibEpoch.t(),
+          number(),
+          SlantPolicy.t() | keyword() | map(),
+          number()
+        ) :: {:ok, SlantEvaluation.t()} | {:error, term()}
+  def ionex_slant_evaluation_at_rtklib_epoch(
+        handle,
+        lat_deg,
+        lon_deg,
+        azimuth_deg,
+        elevation_deg,
+        epoch,
+        frequency_hz,
+        policy \\ %SlantPolicy{},
+        height_m \\ 0.0
+      ) do
+    with :ok <- check_ionex_handle(handle),
+         {:ok, policy_term} <- SlantPolicy.to_nif_map(policy),
+         {:ok, lat_deg} <- SlantRequest.float_field(lat_deg, :lat_deg),
+         {:ok, lon_deg} <- SlantRequest.float_field(lon_deg, :lon_deg),
+         {:ok, height_m} <- SlantRequest.float_field(height_m, :height_m),
+         {:ok, azimuth_deg} <- SlantRequest.float_field(azimuth_deg, :azimuth_deg),
+         {:ok, elevation_deg} <- SlantRequest.float_field(elevation_deg, :elevation_deg),
+         {:ok, frequency_hz} <- SlantRequest.float_field(frequency_hz, :frequency_hz),
+         {:ok, epoch_handle} <- check_rtklib_epoch(epoch) do
+      case Boundary.result(:ionex, fn ->
+             NIF.ionex_slant_with_policy_at_rtklib_epoch(
+               handle,
+               lat_deg,
+               lon_deg,
+               height_m,
+               elevation_deg,
+               azimuth_deg,
+               epoch_handle,
+               frequency_hz,
+               policy_term
+             )
+           end) do
+        {:ok, evaluation} -> {:ok, SlantEvaluation.from_nif_map(evaluation)}
+        {:error, reason} -> Refusal.error(reason)
+      end
+    end
+  end
+
+  defp check_ionex_handle(handle) when is_reference(handle), do: :ok
+  defp check_ionex_handle(_other), do: {:error, {:invalid_resource, :ionex}}
+
+  defp check_rtklib_epoch(epoch) do
+    with {:ok, %RtklibEpoch{handle: handle}} <- Terms.struct_of(epoch, RtklibEpoch, fn _ -> :invalid_rtklib_epoch end) do
+      if is_reference(handle), do: {:ok, handle}, else: {:error, :invalid_rtklib_epoch}
     end
   end
 

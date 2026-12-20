@@ -1,0 +1,84 @@
+{
+  "source": "sidereon-core 3a77edb9d44e4647e548e8359b1be1dd735d369d covariance_frame_47",
+  "teme_to_gcrs_matrix_utc": [
+    [
+      "0x3fefffe5eecc01d4",
+      "0x3f72c77ceeeb55ff",
+      "0x3f600d2cb19d43ab"
+    ],
+    [
+      "0xbf72c77c4c5354e2",
+      "0x3fefffe9f56759d9",
+      "0xbed7e78e159ab737"
+    ],
+    [
+      "0xbf600d2faa82ffdb",
+      "0xbecb8cd6210db76d",
+      "0x3feffffbf96474a7"
+    ]
+  ],
+  "teme_to_gcrs_matrix_tt": [
+    [
+      "0x3fefffe5eecc6bb0",
+      "0x3f72c77ccd91ae14",
+      "0x3f600d2c7a9fa2b6"
+    ],
+    [
+      "0xbf72c77c2afcec35",
+      "0x3fefffe9f567a820",
+      "0xbed7e773e05a8804"
+    ],
+    [
+      "0xbf600d2f737631c8",
+      "0xbecb8d0903716553",
+      "0x3feffffbf9649043"
+    ]
+  ],
+  "ts_tt": {
+    "jd_whole": "0x4142c2cc80000000",
+    "ut1_fraction": "0x3fcd1db32547a557",
+    "tt_fraction": "0x3fcd38076f5a5c5d",
+    "tdb_fraction": "0x3fcd380770dc262a",
+    "jd_ut1": "0x4142c2cc9d1db325",
+    "jd_tt": "0x4142c2cc9d38076f",
+    "jd_tdb": "0x4142c2cc9d380771"
+  },
+  "cov_teme": [
+    [
+      "0x3f847ae147ae147b",
+      "0x3f60624dd2f1a9fc",
+      "0xbf50624dd2f1a9fc"
+    ],
+    [
+      "0x3f60624dd2f1a9fc",
+      "0x3fa47ae147ae147b",
+      "0x3f40624dd2f1a9fc"
+    ],
+    [
+      "0xbf50624dd2f1a9fc",
+      "0x3f40624dd2f1a9fc",
+      "0x3f747ae147ae147b"
+    ]
+  ],
+  "tca_jd": [
+    "0x4142c2cc80000000",
+    "0x3fcd38076f5a5c5d"
+  ],
+  "cov_gcrs": [
+    [
+      "0x3f8482c3fbb09530",
+      "0x3f6184a6bc9b82a4",
+      "0xbf5081cf2a2b0eed"
+    ],
+    [
+      "0x3f6184a6bc9b82a3",
+      "0x3fa4786493610e41",
+      "0x3f406740514b9e11"
+    ],
+    [
+      "0xbf5081cf2a2b0eee",
+      "0x3f406740514b9e11",
+      "0x3f747f01821144cd"
+    ]
+  ]
+}

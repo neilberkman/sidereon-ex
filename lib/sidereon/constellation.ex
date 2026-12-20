@@ -21,13 +21,14 @@ defmodule Sidereon.Constellation do
   """
 
   alias Sidereon.Elements
+  alias Sidereon.ExactPass
   alias Sidereon.Geodetic
   alias Sidereon.LookAngle
   alias Sidereon.NIF
   alias Sidereon.Pass
   alias Sidereon.SGP4
   alias Sidereon.UtcDateTime
-  alias Sidereon.Validation.NativeResult
+  alias Sidereon.Validation.{NativeResult, Numbers, Options, Terms}
 
   defstruct [:name, :satellites, :count]
 
@@ -85,6 +86,31 @@ defmodule Sidereon.Constellation do
           satellite_index: non_neg_integer(),
           value: %{catalog_number: String.t() | nil, passes: [Pass.t()]} | nil,
           error: detailed_pass_error() | nil
+        }
+
+  @type fleet_exact_pass :: %{
+          satellite_index: non_neg_integer(),
+          catalog_number: String.t() | nil,
+          pass: ExactPass.t()
+        }
+
+  @type detailed_fleet_exact_pass :: %{
+          satellite_index: non_neg_integer(),
+          value:
+            %{
+              catalog_number: String.t() | nil,
+              passes: [ExactPass.t()],
+              degraded: :before_coverage | :after_coverage | nil
+            }
+            | nil,
+          error: detailed_pass_error() | nil
+        }
+
+  @type detailed_look_arc_at_instants :: %{
+          satellite_index: non_neg_integer(),
+          value: [LookAngle.t()] | nil,
+          degraded: :before_coverage | :after_coverage | nil,
+          error: Sidereon.Coverage.look_angle_error() | nil
         }
 
   @doc """
@@ -396,6 +422,169 @@ defmodule Sidereon.Constellation do
     end
   end
 
+  @doc """
+  Predict full-precision passes over a ground station for every satellite in the
+  constellation within a time window.
+
+  Returns a flat list of `%{satellite_index, catalog_number, pass}` maps where
+  `pass` is a `%Sidereon.ExactPass{}`. Satellites failing SGP4 initialization
+  contribute no passes while preserving fleet indices.
+
+  ## Options
+
+    * `:elevation_mask_deg` - AOS/LOS elevation mask in degrees (default `0.0`).
+    * `:min_elevation` - optional peak-elevation filter in degrees.
+    * `:coarse_step_seconds` or `:step_seconds` - maximum sampling step in
+      seconds (default `4320.0`). Passing both is refused as a conflict.
+    * `:time_tolerance_seconds` - event refinement tolerance in seconds
+      (default `0.0`).
+    * `:opsmode` - `:afspc` (default) or `:improved`.
+    * `:parallel` - boolean (default `false`); parallel execution matches serial
+      execution bit for bit.
+
+  Uses strict UT1 table coverage; call `exact_passes_detailed/5` to pass
+  `:validity`.
+  """
+  @spec exact_passes(
+          t(),
+          map(),
+          DateTime.t() | NaiveDateTime.t() | tuple(),
+          DateTime.t() | NaiveDateTime.t() | tuple(),
+          keyword()
+        ) :: {:ok, [fleet_exact_pass()]} | {:error, term()}
+  def exact_passes(constellation, station, start_dt, end_dt, opts \\ []) do
+    with {:ok, %__MODULE__{} = constellation} <-
+           Terms.struct_of(constellation, __MODULE__, &{:invalid_field, :constellation, &1}),
+         {:ok, station} <- validate_station_finite(station),
+         {:ok, start_tuple} <- Terms.utc_datetime_nif_tuple(start_dt, &{:invalid_field, :start_dt, &1}),
+         {:ok, end_tuple} <- Terms.utc_datetime_nif_tuple(end_dt, &{:invalid_field, :end_dt, &1}),
+         {:ok, options} <- validate_exact_pass_options(opts, false),
+         {:ok, elements_maps} <- constellation_elements_maps(constellation),
+         {:ok, pass_terms} <-
+           exact_passes_nif(elements_maps, station, start_tuple, end_tuple, options) do
+      {:ok,
+       Enum.map(pass_terms, fn {satellite_index, catalog_number, pass_tuple} ->
+         %{
+           satellite_index: satellite_index,
+           catalog_number: catalog_number,
+           pass: ExactPass.from_nif_tuple(pass_tuple)
+         }
+       end)}
+    end
+  end
+
+  @doc """
+  Predict typed, index-preserving per-satellite full-precision pass outcomes
+  over a time window.
+
+  Accepts all options of `exact_passes/5` plus `:validity` (`:strict` default,
+  or `:permissive`).
+  """
+  @spec exact_passes_detailed(
+          t(),
+          map(),
+          DateTime.t() | NaiveDateTime.t() | tuple(),
+          DateTime.t() | NaiveDateTime.t() | tuple(),
+          keyword()
+        ) :: {:ok, [detailed_fleet_exact_pass()]} | {:error, term()}
+  def exact_passes_detailed(constellation, station, start_dt, end_dt, opts \\ []) do
+    with {:ok, %__MODULE__{} = constellation} <-
+           Terms.struct_of(constellation, __MODULE__, &{:invalid_field, :constellation, &1}),
+         {:ok, station} <- validate_station_finite(station),
+         {:ok, start_tuple} <- Terms.utc_datetime_nif_tuple(start_dt, &{:invalid_field, :start_dt, &1}),
+         {:ok, end_tuple} <- Terms.utc_datetime_nif_tuple(end_dt, &{:invalid_field, :end_dt, &1}),
+         {:ok, options} <- validate_exact_pass_options(opts, true),
+         {:ok, elements_maps} <- constellation_elements_maps(constellation),
+         {:ok, outcomes} <-
+           exact_passes_detailed_nif(elements_maps, station, start_tuple, end_tuple, options) do
+      {:ok,
+       Enum.map(outcomes, fn
+         {index, {:ok, {catalog_number, rows, degraded}}} ->
+           %{
+             satellite_index: index,
+             value: %{
+               catalog_number: catalog_number,
+               passes: Enum.map(rows, &ExactPass.from_nif_tuple/1),
+               degraded: degraded
+             },
+             error: nil
+           }
+
+         {index, {:error, error}} ->
+           %{satellite_index: index, value: nil, error: error}
+       end)}
+    end
+  end
+
+  @doc """
+  Compute topocentric look-angle arcs from a ground station for every satellite
+  over a shared list of full-precision instants.
+
+  Options:
+
+    * `:opsmode` - `:afspc` (default) or `:improved`.
+    * `:parallel` - boolean (default `false`).
+
+  Uses strict UT1 table coverage; call `look_angle_arcs_at_instants_detailed/4`
+  to pass `:validity`.
+  """
+  @spec look_angle_arcs_at_instants(t(), map(), [Sidereon.Passes.instant_input()], keyword()) ::
+          {:ok, [[LookAngle.t()]]} | {:error, term()}
+  def look_angle_arcs_at_instants(constellation, station, instants, opts \\ []) do
+    with {:ok, %__MODULE__{} = constellation} <-
+           Terms.struct_of(constellation, __MODULE__, &{:invalid_field, :constellation, &1}),
+         {:ok, station} <- validate_station_finite(station),
+         {:ok, instant_terms} <- validate_instants(instants),
+         {:ok, options} <- validate_look_angle_instant_options(opts, false),
+         {:ok, elements_maps} <- constellation_elements_maps(constellation),
+         {:ok, arcs} <-
+           look_angle_arcs_at_instants_nif(elements_maps, station, instant_terms, options) do
+      {:ok,
+       Enum.map(arcs, fn arc ->
+         Enum.map(arc, fn {azimuth, elevation, range_km} ->
+           %LookAngle{azimuth: azimuth, elevation: elevation, range_km: range_km}
+         end)
+       end)}
+    end
+  end
+
+  @doc """
+  Compute typed, index-preserving look-angle arc outcomes for every satellite
+  over a shared list of full-precision instants.
+
+  Accepts `:opsmode`, `:parallel`, and `:validity` (`:strict` default, or
+  `:permissive`).
+  """
+  @spec look_angle_arcs_at_instants_detailed(t(), map(), [Sidereon.Passes.instant_input()], keyword()) ::
+          {:ok, [detailed_look_arc_at_instants()]} | {:error, term()}
+  def look_angle_arcs_at_instants_detailed(constellation, station, instants, opts \\ []) do
+    with {:ok, %__MODULE__{} = constellation} <-
+           Terms.struct_of(constellation, __MODULE__, &{:invalid_field, :constellation, &1}),
+         {:ok, station} <- validate_station_finite(station),
+         {:ok, instant_terms} <- validate_instants(instants),
+         {:ok, options} <- validate_look_angle_instant_options(opts, true),
+         {:ok, elements_maps} <- constellation_elements_maps(constellation),
+         {:ok, outcomes} <-
+           look_angle_arcs_at_instants_detailed_nif(elements_maps, station, instant_terms, options) do
+      {:ok,
+       Enum.map(outcomes, fn
+         {index, {:ok, {looks, degraded}}} ->
+           %{
+             satellite_index: index,
+             value:
+               Enum.map(looks, fn {azimuth, elevation, range_km} ->
+                 %LookAngle{azimuth: azimuth, elevation: elevation, range_km: range_km}
+               end),
+             degraded: degraded,
+             error: nil
+           }
+
+         {index, {:error, error}} ->
+           %{satellite_index: index, value: nil, degraded: nil, error: error}
+       end)}
+    end
+  end
+
   defp look_angle_arcs_detailed_nif(elements_maps, station, datetimes, opsmode) do
     case NIF.constellation_look_angle_arcs_detailed(
            elements_maps,
@@ -597,4 +786,225 @@ defmodule Sidereon.Constellation do
   end
 
   defp satellite_catalog_number(%Elements{catalog_number: catalog_number}), do: catalog_number
+
+  defp validate_station_finite(%{} = station) when not is_struct(station) do
+    with {:ok, latitude} <- required_finite_float(station, :latitude),
+         {:ok, longitude} <- required_finite_float(station, :longitude),
+         {:ok, altitude_m} <- required_finite_float(station, :altitude_m) do
+      {:ok, %{latitude: latitude, longitude: longitude, altitude_m: altitude_m}}
+    end
+  end
+
+  defp validate_station_finite(value), do: {:error, {:invalid_field, :station, value}}
+
+  defp required_finite_float(map, key) do
+    case Map.fetch(map, key) do
+      {:ok, value} ->
+        Numbers.finite_float(value, on_error: fn _ -> {:invalid_field, key, value} end)
+
+      :error ->
+        {:error, {:missing_field, key}}
+    end
+  end
+
+  defp validate_instants(instants) do
+    with {:ok, list} <- Terms.list(instants, &{:invalid_field, :instants, &1}) do
+      list
+      |> Enum.reduce_while({:ok, []}, fn instant, {:ok, acc} ->
+        case Terms.gnss_instant(instant, &{:invalid_field, :instants, &1}) do
+          {:ok, encoded} -> {:cont, {:ok, [encoded | acc]}}
+          {:error, _} = err -> {:halt, err}
+        end
+      end)
+      |> case do
+        {:ok, rev} -> {:ok, Enum.reverse(rev)}
+        {:error, _} = err -> err
+      end
+    end
+  end
+
+  defp validate_exact_pass_options(opts, allow_validity?) do
+    base = [
+      :elevation_mask_deg,
+      :min_elevation,
+      :step_seconds,
+      :coarse_step_seconds,
+      :time_tolerance_seconds,
+      :opsmode,
+      :parallel
+    ]
+
+    allowed = if allow_validity?, do: [:validity | base], else: base
+    unsupported = if allow_validity?, do: [], else: [:validity]
+
+    with {:ok, opts} <-
+           Options.validate(opts,
+             allowed: allowed,
+             unsupported: unsupported,
+             conflicts: [{:step_seconds, :coarse_step_seconds}],
+             on_error: &format_option_error/1
+           ),
+         {:ok, elevation_mask_deg} <- optional_finite_float_opt(opts, :elevation_mask_deg, 0.0),
+         {:ok, min_elevation} <- optional_nullable_finite_float_opt(opts, :min_elevation),
+         {:ok, coarse_step_seconds} <- optional_step_seconds_opt(opts),
+         {:ok, time_tolerance_seconds} <- optional_finite_float_opt(opts, :time_tolerance_seconds, 0.0),
+         {:ok, opsmode} <- validate_opsmode(Keyword.get(opts, :opsmode, :afspc)),
+         {:ok, parallel} <- Terms.boolean(Keyword.get(opts, :parallel, false), &{:invalid_option, {:parallel, &1}}),
+         {:ok, validity} <-
+           Terms.member(Keyword.get(opts, :validity, :strict), [:strict, :permissive], fn v ->
+             {:invalid_option, {:validity, v}}
+           end) do
+      {:ok,
+       %{
+         elevation_mask_deg: elevation_mask_deg,
+         min_elevation: min_elevation,
+         coarse_step_seconds: coarse_step_seconds,
+         time_tolerance_seconds: time_tolerance_seconds,
+         opsmode: opsmode,
+         parallel: parallel,
+         validity: validity
+       }}
+    end
+  end
+
+  defp validate_look_angle_instant_options(opts, allow_validity?) do
+    allowed = if allow_validity?, do: [:opsmode, :parallel, :validity], else: [:opsmode, :parallel]
+    unsupported = if allow_validity?, do: [], else: [:validity]
+
+    with {:ok, opts} <-
+           Options.validate(opts,
+             allowed: allowed,
+             unsupported: unsupported,
+             on_error: &format_option_error/1
+           ),
+         {:ok, opsmode} <- validate_opsmode(Keyword.get(opts, :opsmode, :afspc)),
+         {:ok, parallel} <- Terms.boolean(Keyword.get(opts, :parallel, false), &{:invalid_option, {:parallel, &1}}),
+         {:ok, validity} <-
+           Terms.member(Keyword.get(opts, :validity, :strict), [:strict, :permissive], fn v ->
+             {:invalid_option, {:validity, v}}
+           end) do
+      {:ok, %{opsmode: opsmode, parallel: parallel, validity: validity}}
+    end
+  end
+
+  defp optional_finite_float_opt(opts, key, default) do
+    case Keyword.fetch(opts, key) do
+      {:ok, value} ->
+        Numbers.finite_float(value, on_error: fn _ -> {:invalid_option, {key, value}} end)
+
+      :error ->
+        {:ok, default}
+    end
+  end
+
+  defp optional_nullable_finite_float_opt(opts, key) do
+    case Keyword.fetch(opts, key) do
+      {:ok, nil} ->
+        {:ok, nil}
+
+      {:ok, value} ->
+        Numbers.finite_float(value, on_error: fn _ -> {:invalid_option, {key, value}} end)
+
+      :error ->
+        {:ok, nil}
+    end
+  end
+
+  defp optional_step_seconds_opt(opts) do
+    cond do
+      Keyword.has_key?(opts, :coarse_step_seconds) ->
+        optional_finite_float_opt(opts, :coarse_step_seconds, 4320.0)
+
+      Keyword.has_key?(opts, :step_seconds) ->
+        optional_finite_float_opt(opts, :step_seconds, 4320.0)
+
+      true ->
+        {:ok, 4320.0}
+    end
+  end
+
+  defp format_option_error(:not_keyword), do: {:invalid_option, :opts}
+  defp format_option_error({:wrong_struct, mod}), do: {:invalid_option, {:wrong_struct, mod}}
+  defp format_option_error({:unsupported, key}), do: {:invalid_option, {:unsupported, key}}
+  defp format_option_error({:unknown, key}), do: {:invalid_option, key}
+  defp format_option_error({:conflict, a, b}), do: {:invalid_option, {:conflict, a, b}}
+  defp format_option_error({:contradicts_data, key, reason}), do: {:invalid_option, {key, reason}}
+
+  defp exact_passes_nif(elements_maps, station, start_tuple, end_tuple, options) do
+    NIF.constellation_exact_passes(
+      elements_maps,
+      station.latitude,
+      station.longitude,
+      station.altitude_m,
+      start_tuple,
+      end_tuple,
+      options.elevation_mask_deg,
+      options.min_elevation,
+      options.coarse_step_seconds,
+      options.time_tolerance_seconds,
+      options.opsmode,
+      options.validity,
+      options.parallel
+    )
+    |> unwrap_nif_result()
+  rescue
+    e in ErlangError -> {:error, {:nif_error, Exception.message(e)}}
+  end
+
+  defp exact_passes_detailed_nif(elements_maps, station, start_tuple, end_tuple, options) do
+    NIF.constellation_exact_passes_detailed(
+      elements_maps,
+      station.latitude,
+      station.longitude,
+      station.altitude_m,
+      start_tuple,
+      end_tuple,
+      options.elevation_mask_deg,
+      options.min_elevation,
+      options.coarse_step_seconds,
+      options.time_tolerance_seconds,
+      options.opsmode,
+      options.validity,
+      options.parallel
+    )
+    |> unwrap_nif_result()
+  rescue
+    e in ErlangError -> {:error, {:nif_error, Exception.message(e)}}
+  end
+
+  defp look_angle_arcs_at_instants_nif(elements_maps, station, instant_terms, options) do
+    NIF.constellation_look_angle_arcs_at_instants(
+      elements_maps,
+      station.latitude,
+      station.longitude,
+      station.altitude_m,
+      instant_terms,
+      options.opsmode,
+      options.validity,
+      options.parallel
+    )
+    |> unwrap_nif_result()
+  rescue
+    e in ErlangError -> {:error, {:nif_error, Exception.message(e)}}
+  end
+
+  defp look_angle_arcs_at_instants_detailed_nif(elements_maps, station, instant_terms, options) do
+    NIF.constellation_look_angle_arcs_at_instants_detailed(
+      elements_maps,
+      station.latitude,
+      station.longitude,
+      station.altitude_m,
+      instant_terms,
+      options.opsmode,
+      options.validity,
+      options.parallel
+    )
+    |> unwrap_nif_result()
+  rescue
+    e in ErlangError -> {:error, {:nif_error, Exception.message(e)}}
+  end
+
+  defp unwrap_nif_result({:ok, value}), do: {:ok, value}
+  defp unwrap_nif_result({:error, _} = err), do: err
+  defp unwrap_nif_result(value), do: NativeResult.wrap_value(value)
 end

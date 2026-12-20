@@ -4944,4 +4944,164 @@ defmodule Sidereon.NIF do
     do: :erlang.nif_error(:nif_not_loaded)
 
   def analytic_eckstein_hechler_propagator_terms(_handle), do: :erlang.nif_error(:nif_not_loaded)
+
+  # --- Exact passes, look angles at instant, media at RtklibEpoch ---
+  def predict_exact_passes(
+        _tle_map,
+        _station_latitude_deg,
+        _station_longitude_deg,
+        _station_altitude_m,
+        _start_datetime,
+        _end_datetime,
+        _elevation_mask_deg,
+        _min_elevation_deg,
+        _coarse_step_seconds,
+        _time_tolerance_seconds,
+        _opsmode,
+        _validity
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def pass_instant_to_utc_epoch(_instant), do: :erlang.nif_error(:nif_not_loaded)
+
+  def look_angle_at_instant_nif(
+        _tle_map,
+        _station_latitude_deg,
+        _station_longitude_deg,
+        _station_altitude_m,
+        _instant,
+        _opsmode,
+        _validity
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def look_angle_arc_at_instants_nif(
+        _tle_map,
+        _station_latitude_deg,
+        _station_longitude_deg,
+        _station_altitude_m,
+        _instants,
+        _opsmode,
+        _validity
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def constellation_exact_passes(
+        _tle_maps,
+        _station_latitude_deg,
+        _station_longitude_deg,
+        _station_altitude_m,
+        _start_datetime,
+        _end_datetime,
+        _elevation_mask_deg,
+        _min_elevation_deg,
+        _coarse_step_seconds,
+        _time_tolerance_seconds,
+        _opsmode,
+        _validity,
+        _parallel
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def constellation_exact_passes_detailed(
+        _tle_maps,
+        _station_latitude_deg,
+        _station_longitude_deg,
+        _station_altitude_m,
+        _start_datetime,
+        _end_datetime,
+        _elevation_mask_deg,
+        _min_elevation_deg,
+        _coarse_step_seconds,
+        _time_tolerance_seconds,
+        _opsmode,
+        _validity,
+        _parallel
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def constellation_look_angle_arcs_at_instants(
+        _tle_maps,
+        _station_latitude_deg,
+        _station_longitude_deg,
+        _station_altitude_m,
+        _instants,
+        _opsmode,
+        _validity,
+        _parallel
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def constellation_look_angle_arcs_at_instants_detailed(
+        _tle_maps,
+        _station_latitude_deg,
+        _station_longitude_deg,
+        _station_altitude_m,
+        _instants,
+        _opsmode,
+        _validity,
+        _parallel
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def tropo_mapping_at_rtklib_epoch(_model, _elevation_deg, _lat_deg, _height_m, _epoch),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def tropo_mapping_at_rtklib_epoch_detailed(_model, _elevation_deg, _lat_deg, _height_m, _epoch),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def tropo_slant_at_rtklib_epoch(
+        _elevation_deg,
+        _lat_deg,
+        _lon_deg,
+        _height_m,
+        _pressure_hpa,
+        _temperature_k,
+        _relative_humidity,
+        _epoch
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def tropo_slant_at_rtklib_epoch_detailed(
+        _elevation_deg,
+        _lat_deg,
+        _lon_deg,
+        _height_m,
+        _pressure_hpa,
+        _temperature_k,
+        _relative_humidity,
+        _epoch
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def ionex_slant_at_rtklib_epoch(
+        _handle,
+        _lat_deg,
+        _lon_deg,
+        _height_m,
+        _elevation_deg,
+        _azimuth_deg,
+        _epoch,
+        _frequency_hz
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def ionex_slant_with_policy_at_rtklib_epoch(
+        _handle,
+        _lat_deg,
+        _lon_deg,
+        _height_m,
+        _elevation_deg,
+        _azimuth_deg,
+        _epoch,
+        _frequency_hz,
+        _policy
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  # --- TEME to GCRS matrix and covariance rotation ---
+  def teme_to_gcrs_matrix(_datetime), do: :erlang.nif_error(:nif_not_loaded)
+
+  def teme_to_gcrs_matrix_from_time_scales(
+        _jd_whole,
+        _ut1_fraction,
+        _tt_fraction,
+        _tdb_fraction,
+        _jd_ut1,
+        _jd_tt,
+        _jd_tdb,
+        _ut1_degraded
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def tca_teme_to_gcrs_position_covariance(_covariance_teme_km2, _jd_whole, _jd_fraction),
+    do: :erlang.nif_error(:nif_not_loaded)
 end

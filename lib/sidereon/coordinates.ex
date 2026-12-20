@@ -15,7 +15,7 @@ defmodule Sidereon.Coordinates do
   """
 
   alias Sidereon.EOP
-  alias Sidereon.EOP.TimeTables
+  alias Sidereon.EOP.{TimeScales, TimeTables}
   alias Sidereon.Iers2010EarthOrientationProvider.FrameTransformError
   alias Sidereon.NIF
   alias Sidereon.UtcDateTime
@@ -171,6 +171,57 @@ defmodule Sidereon.Coordinates do
   @spec mean_of_date_to_gcrs_matrix(datetime()) :: {:ok, [Sidereon.Bodies.vector()]} | {:error, FrameTransformError.t()}
   def mean_of_date_to_gcrs_matrix(datetime),
     do: NIF.mean_of_date_to_gcrs_matrix(UtcDateTime.to_nif_tuple(datetime)) |> decode_celestial()
+
+  @doc """
+  Return the 3x3 TEME-to-GCRS rotation matrix `R` at a UTC datetime or
+  `%Sidereon.EOP.TimeScales{}`.
+
+  Row-major list of three 3-tuples `[row0, row1, row2]`, matching
+  `gcrs_to_mean_of_date_matrix/1`. To rotate a 3x3 TEME position covariance into
+  GCRS at a TCA epoch, use `Sidereon.Conjunction.teme_to_gcrs_position_covariance/2`
+  or form `R * P_teme * R^T`.
+  """
+  @spec teme_to_gcrs_matrix(datetime() | NaiveDateTime.t() | TimeScales.t()) ::
+          {:ok, [Sidereon.Bodies.vector()]} | {:error, FrameTransformError.t()}
+  def teme_to_gcrs_matrix(%TimeScales{} = ts) do
+    with {:ok, jd_whole} <-
+           Numbers.finite_float(ts.jd_whole, on_error: fn _ -> coord_invalid("jd_whole", "must be finite") end),
+         {:ok, ut1_fraction} <-
+           Numbers.finite_float(ts.ut1_fraction, on_error: fn _ -> coord_invalid("ut1_fraction", "must be finite") end),
+         {:ok, tt_fraction} <-
+           Numbers.finite_float(ts.tt_fraction, on_error: fn _ -> coord_invalid("tt_fraction", "must be finite") end),
+         {:ok, tdb_fraction} <-
+           Numbers.finite_float(ts.tdb_fraction, on_error: fn _ -> coord_invalid("tdb_fraction", "must be finite") end),
+         {:ok, jd_ut1} <-
+           Numbers.finite_float(ts.jd_ut1, on_error: fn _ -> coord_invalid("jd_ut1", "must be finite") end),
+         {:ok, jd_tt} <-
+           Numbers.finite_float(ts.jd_tt, on_error: fn _ -> coord_invalid("jd_tt", "must be finite") end),
+         {:ok, jd_tdb} <-
+           Numbers.finite_float(ts.jd_tdb, on_error: fn _ -> coord_invalid("jd_tdb", "must be finite") end),
+         {:ok, degraded} <-
+           Terms.member(ts.ut1_degraded, [nil, :before_coverage, :after_coverage], fn _ ->
+             coord_invalid("ut1_degraded", "must be nil, :before_coverage, or :after_coverage")
+           end) do
+      NIF.teme_to_gcrs_matrix_from_time_scales(
+        jd_whole,
+        ut1_fraction,
+        tt_fraction,
+        tdb_fraction,
+        jd_ut1,
+        jd_tt,
+        jd_tdb,
+        degraded
+      )
+      |> decode_celestial()
+    end
+  end
+
+  def teme_to_gcrs_matrix(datetime) do
+    with {:ok, dt_tuple} <-
+           Terms.utc_datetime_nif_tuple(datetime, fn _ -> coord_invalid("datetime", "invalid UTC datetime") end) do
+      NIF.teme_to_gcrs_matrix(dt_tuple) |> decode_celestial()
+    end
+  end
 
   @doc "Rotate a 3-vector from GCRS to the mean equator and equinox of date."
   @spec gcrs_to_mean_of_date_vector(vec3(), datetime()) ::

@@ -17,10 +17,13 @@
 //! radians. The epoch is a split Julian date used for the Niell seasonal
 //! day-of-year term.
 
-use rustler::{Error as RustlerError, NifMap, NifResult};
+use crate::time::RtklibEpochResource;
+use rustler::{Atom, Error as RustlerError, NifMap, NifResult, ResourceArc, Term};
 use sidereon_core::astro::time::model::{Instant, JulianDateSplit, TimeModelError, TimeScale};
 use sidereon_core::atmosphere::troposphere::{
-    tropo_mapping, tropo_slant, tropo_zenith, MappingModel, Met, TropoModel,
+    tropo_mapping, tropo_mapping_at_rtklib_epoch as core_tropo_mapping_at_rtklib_epoch,
+    tropo_slant, tropo_slant_at_rtklib_epoch as core_tropo_slant_at_rtklib_epoch, tropo_zenith,
+    MappingModel, Met, TropoModel,
 };
 use sidereon_core::{FrameValueError, Wgs84Geodetic};
 
@@ -29,8 +32,26 @@ mod atoms {
         invalid_input,
         below_mapping_elevation,
         above_mapping_elevation,
-        outside_mapping_height
+        outside_mapping_height,
+        niell,
+        vmf1
     }
+}
+
+fn decode_mapping_model(term: Term<'_>) -> Result<MappingModel, sidereon_core::Error> {
+    if let Ok(atom) = term.decode::<Atom>() {
+        if atom == atoms::niell() {
+            return Ok(MappingModel::Niell);
+        }
+    }
+    if let Ok((tag, ah, aw)) = term.decode::<(Atom, f64, f64)>() {
+        if tag == atoms::vmf1() {
+            return Ok(MappingModel::Vmf1 { ah, aw });
+        }
+    }
+    Err(sidereon_core::Error::InvalidInput(
+        "mapping model must be :niell or {:vmf1, ah, aw}".to_owned(),
+    ))
 }
 
 #[derive(NifMap)]
@@ -257,4 +278,90 @@ fn tropo_slant_delay_detailed(
         JulianDateSplit::new(jd_whole, jd_fraction).map_err(time_model_error_detail)?,
     );
     tropo_slant(elevation_deg.to_radians(), receiver, met, epoch).map_err(core_error_detail)
+}
+
+/// Hydrostatic and wet tropospheric mapping factors at an `RtklibEpoch`.
+#[rustler::nif]
+fn tropo_mapping_at_rtklib_epoch(
+    model_term: Term<'_>,
+    elevation_deg: f64,
+    lat_deg: f64,
+    height_m: f64,
+    epoch: ResourceArc<RtklibEpochResource>,
+) -> NifResult<(f64, f64)> {
+    let model = decode_mapping_model(model_term).map_err(crate::errors::invalid_input)?;
+    let receiver = Wgs84Geodetic::new(lat_deg.to_radians(), 0.0, height_m)
+        .map_err(crate::errors::invalid_input)?;
+    let m = core_tropo_mapping_at_rtklib_epoch(
+        model,
+        elevation_deg.to_radians(),
+        receiver,
+        epoch.epoch,
+    )
+    .map_err(mapping_error)?;
+    Ok((m.dry, m.wet))
+}
+
+/// Detailed sibling of `tropo_mapping_at_rtklib_epoch` with the core refusal attached.
+#[rustler::nif]
+fn tropo_mapping_at_rtklib_epoch_detailed(
+    model_term: Term<'_>,
+    elevation_deg: f64,
+    lat_deg: f64,
+    height_m: f64,
+    epoch: ResourceArc<RtklibEpochResource>,
+) -> NifResult<(f64, f64)> {
+    let model = decode_mapping_model(model_term).map_err(core_error_detail)?;
+    let receiver =
+        Wgs84Geodetic::new(lat_deg.to_radians(), 0.0, height_m).map_err(frame_value_error_detail)?;
+    let factors = core_tropo_mapping_at_rtklib_epoch(
+        model,
+        elevation_deg.to_radians(),
+        receiver,
+        epoch.epoch,
+    )
+    .map_err(core_error_detail)?;
+    Ok((factors.dry, factors.wet))
+}
+
+/// Full slant tropospheric delay at an `RtklibEpoch` (positive meters).
+#[rustler::nif]
+#[allow(clippy::too_many_arguments)]
+fn tropo_slant_at_rtklib_epoch(
+    elevation_deg: f64,
+    lat_deg: f64,
+    lon_deg: f64,
+    height_m: f64,
+    pressure_hpa: f64,
+    temperature_k: f64,
+    relative_humidity: f64,
+    epoch: ResourceArc<RtklibEpochResource>,
+) -> NifResult<f64> {
+    let receiver = Wgs84Geodetic::new(lat_deg.to_radians(), lon_deg.to_radians(), height_m)
+        .map_err(crate::errors::invalid_input)?;
+    let met = Met::new(pressure_hpa, temperature_k, relative_humidity)
+        .map_err(crate::errors::invalid_input)?;
+    core_tropo_slant_at_rtklib_epoch(elevation_deg.to_radians(), receiver, met, epoch.epoch)
+        .map_err(crate::errors::invalid_input)
+}
+
+/// Detailed sibling of `tropo_slant_at_rtklib_epoch` with the core refusal attached.
+#[rustler::nif]
+#[allow(clippy::too_many_arguments)]
+fn tropo_slant_at_rtklib_epoch_detailed(
+    elevation_deg: f64,
+    lat_deg: f64,
+    lon_deg: f64,
+    height_m: f64,
+    pressure_hpa: f64,
+    temperature_k: f64,
+    relative_humidity: f64,
+    epoch: ResourceArc<RtklibEpochResource>,
+) -> NifResult<f64> {
+    let receiver = Wgs84Geodetic::new(lat_deg.to_radians(), lon_deg.to_radians(), height_m)
+        .map_err(frame_value_error_detail)?;
+    let met =
+        Met::new(pressure_hpa, temperature_k, relative_humidity).map_err(core_error_detail)?;
+    core_tropo_slant_at_rtklib_epoch(elevation_deg.to_radians(), receiver, met, epoch.epoch)
+        .map_err(core_error_detail)
 }

@@ -4,18 +4,35 @@
 //! decodes Sidereon terms and encodes unix-microsecond pass rows.
 
 use crate::propagation::{elements_from_map, get_map_val, opsmode_from_term};
-use rustler::{Encoder, Env, Error, NifResult, Term};
+use crate::time::{decode_instant_term, encode_instant_term, encode_rtklib_epoch};
+use rustler::{Atom, Encoder, Env, Error, NifResult, Term};
 use sidereon_core::astro::passes::{
-    find_passes_for_satellite, ground_track, ground_track_batch_serial, look_angle_batch_serial,
-    visible_from_satellites, GroundStation, PassError as CorePassError, PassFinderOptions,
-    UtcInstant,
+    find_exact_passes, find_exact_passes_batch_parallel,
+    find_exact_passes_batch_parallel_with_opsmode, find_exact_passes_batch_parallel_with_validity,
+    find_exact_passes_batch_serial, find_exact_passes_batch_serial_with_opsmode,
+    find_exact_passes_batch_serial_with_validity, find_exact_passes_for_satellite,
+    find_exact_passes_for_satellite_with_validity, find_exact_passes_with_opsmode,
+    find_exact_passes_with_validity, find_passes_for_satellite, ground_track,
+    ground_track_batch_serial, look_angle_arc_at_instants,
+    look_angle_arc_at_instants_with_validity, look_angle_at_instant,
+    look_angle_at_instant_with_validity, look_angle_batch_at_instants_parallel,
+    look_angle_batch_at_instants_parallel_with_validity, look_angle_batch_at_instants_serial,
+    look_angle_batch_at_instants_serial_with_validity, look_angle_batch_serial,
+    pass_instant_to_utc_epoch as core_pass_instant_to_utc_epoch, visible_from_satellites,
+    ExactSatellitePass, GroundStation, LookAngleError, PassError as CorePassError,
+    PassFinderOptions, UtcInstant,
 };
-use sidereon_core::astro::sgp4::Satellite;
+use sidereon_core::astro::sgp4::{OpsMode, Satellite};
+use sidereon_core::astro::time::{Instant, ValidityMode};
 
 mod atoms {
     rustler::atoms! {
         ok,
-        error
+        error,
+        strict,
+        permissive,
+        unconvertible_pass_instant,
+        invalid_input
     }
 }
 
@@ -625,4 +642,976 @@ fn pass_error_term<'a>(env: Env<'a>, error: &CorePassError) -> Term<'a> {
         )
             .encode(env),
     }
+}
+
+fn decode_validity_atom(atom: Atom) -> Result<ValidityMode, (&'static str, &'static str)> {
+    if atom == atoms::strict() {
+        Ok(ValidityMode::Strict)
+    } else if atom == atoms::permissive() {
+        Ok(ValidityMode::Permissive)
+    } else {
+        Err(("validity", "must be :strict or :permissive"))
+    }
+}
+
+fn encode_exact_pass<'a>(env: Env<'a>, pass: ExactSatellitePass) -> Term<'a> {
+    let utc_proj = pass.to_utc_pass().map(|p| {
+        (
+            p.aos.unix_microseconds(),
+            p.los.unix_microseconds(),
+            p.culmination.unix_microseconds(),
+        )
+    });
+    (
+        encode_instant_term(env, pass.aos),
+        encode_instant_term(env, pass.los),
+        encode_instant_term(env, pass.culmination),
+        pass.max_elevation_deg,
+        utc_proj,
+    )
+        .encode(env)
+}
+
+fn decode_exact_pass_datetime(
+    term: Term<'_>,
+    field: &'static str,
+) -> Result<UtcInstant, CorePassError> {
+    let ((year, month, day), (hour, minute, second, microsecond)): (DateTuple, TimeTuple) = term
+        .decode()
+        .map_err(|_| CorePassError::InvalidInput {
+            field,
+            reason: "invalid UTC datetime tuple",
+        })?;
+    UtcInstant::from_utc(year, month, day, hour, minute, second, microsecond).ok_or(
+        CorePassError::InvalidInput {
+            field,
+            reason: "invalid UTC datetime",
+        },
+    )
+}
+
+fn build_exact_options(
+    elevation_mask_deg: f64,
+    coarse_step_seconds: f64,
+    time_tolerance_seconds: f64,
+) -> PassFinderOptions {
+    let mut options = PassFinderOptions::default();
+    options.elevation_mask_deg = elevation_mask_deg;
+    options.coarse_step_seconds = coarse_step_seconds;
+    options.time_tolerance_seconds = time_tolerance_seconds;
+    options
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(clippy::too_many_arguments)]
+fn predict_exact_passes<'a>(
+    env: Env<'a>,
+    tle_map: Term<'a>,
+    station_latitude_deg: f64,
+    station_longitude_deg: f64,
+    station_altitude_m: f64,
+    start_datetime: Term<'a>,
+    end_datetime: Term<'a>,
+    elevation_mask_deg: f64,
+    min_elevation_deg: Option<f64>,
+    coarse_step_seconds: f64,
+    time_tolerance_seconds: f64,
+    opsmode_term: Term<'a>,
+    validity_atom: Atom,
+) -> NifResult<Term<'a>> {
+    let elements = elements_from_map(env, tle_map)?;
+    let opsmode = opsmode_from_term(env, opsmode_term)?;
+    let validity = match decode_validity_atom(validity_atom) {
+        Ok(v) => v,
+        Err((field, reason)) => {
+            return Ok((atoms::error(), (atoms::invalid_input(), field, reason)).encode(env))
+        }
+    };
+    let start_time = match decode_exact_pass_datetime(start_datetime, "start_time") {
+        Ok(t) => t,
+        Err(err) => return Ok((atoms::error(), pass_error_term(env, &err)).encode(env)),
+    };
+    let end_time = match decode_exact_pass_datetime(end_datetime, "end_time") {
+        Ok(t) => t,
+        Err(err) => return Ok((atoms::error(), pass_error_term(env, &err)).encode(env)),
+    };
+    if let Some(min_el) = min_elevation_deg {
+        if !(min_el.is_finite() && (-90.0..=90.0).contains(&min_el)) {
+            return Ok((
+                atoms::error(),
+                (
+                    atoms::invalid_input(),
+                    "min_elevation",
+                    "must be finite and in [-90, 90] degrees",
+                ),
+            )
+                .encode(env));
+        }
+    }
+    let station = GroundStation {
+        latitude_deg: station_latitude_deg,
+        longitude_deg: station_longitude_deg,
+        altitude_m: station_altitude_m,
+    };
+    let options = build_exact_options(
+        elevation_mask_deg,
+        coarse_step_seconds,
+        time_tolerance_seconds,
+    );
+
+    let outcome = match (validity, opsmode) {
+        (ValidityMode::Strict, OpsMode::Improved) => {
+            find_exact_passes(&elements, station, start_time, end_time, options)
+                .map(|passes| (passes, None))
+        }
+        (ValidityMode::Strict, OpsMode::Afspc) => {
+            find_exact_passes_with_opsmode(&elements, station, start_time, end_time, options, opsmode)
+                .map(|passes| (passes, None))
+        }
+        (ValidityMode::Permissive, _) => find_exact_passes_with_validity(
+            &elements,
+            station,
+            start_time,
+            end_time,
+            options,
+            opsmode,
+            validity,
+        )
+        .map(|validated| {
+            (
+                validated.value,
+                validated.degraded.map(crate::errors::degrade_reason_atom),
+            )
+        }),
+    };
+
+    match outcome {
+        Ok((passes, degraded)) => {
+            let rows: Vec<Term<'a>> = passes
+                .into_iter()
+                .filter(|pass| {
+                    min_elevation_deg
+                        .map(|min_el| pass.max_elevation_deg >= min_el)
+                        .unwrap_or(true)
+                })
+                .map(|pass| encode_exact_pass(env, pass))
+                .collect();
+            Ok((atoms::ok(), (rows, degraded)).encode(env))
+        }
+        Err(err) => Ok((atoms::error(), pass_error_term(env, &err)).encode(env)),
+    }
+}
+
+#[rustler::nif]
+fn pass_instant_to_utc_epoch<'a>(env: Env<'a>, instant_term: Term<'a>) -> Term<'a> {
+    let instant = match decode_instant_term(instant_term) {
+        Ok(i) => i,
+        Err((field, reason)) => {
+            return (atoms::error(), (atoms::invalid_input(), field, reason)).encode(env)
+        }
+    };
+    match core_pass_instant_to_utc_epoch(instant) {
+        Some(epoch) => encode_rtklib_epoch(env, epoch),
+        None => (atoms::error(), atoms::unconvertible_pass_instant()).encode(env),
+    }
+}
+
+#[rustler::nif]
+#[allow(clippy::too_many_arguments)]
+fn look_angle_at_instant_nif<'a>(
+    env: Env<'a>,
+    tle_map: Term<'a>,
+    station_latitude_deg: f64,
+    station_longitude_deg: f64,
+    station_altitude_m: f64,
+    instant_term: Term<'a>,
+    opsmode_term: Term<'a>,
+    validity_atom: Atom,
+) -> NifResult<Term<'a>> {
+    let elements = elements_from_map(env, tle_map)?;
+    let opsmode = opsmode_from_term(env, opsmode_term)?;
+    let validity = match decode_validity_atom(validity_atom) {
+        Ok(v) => v,
+        Err((field, reason)) => {
+            return Ok((atoms::error(), (atoms::invalid_input(), field, reason)).encode(env))
+        }
+    };
+    let instant = match decode_instant_term(instant_term) {
+        Ok(i) => i,
+        Err((field, reason)) => {
+            return Ok((atoms::error(), (atoms::invalid_input(), field, reason)).encode(env))
+        }
+    };
+    let station = GroundStation {
+        latitude_deg: station_latitude_deg,
+        longitude_deg: station_longitude_deg,
+        altitude_m: station_altitude_m,
+    };
+
+    let outcome = match (opsmode, validity) {
+        (OpsMode::Improved, ValidityMode::Strict) => {
+            look_angle_at_instant(&elements, station, instant).map(|look| (look, None))
+        }
+        (OpsMode::Improved, ValidityMode::Permissive) => {
+            look_angle_at_instant_with_validity(&elements, station, instant, validity).map(
+                |validated| {
+                    (
+                        validated.value,
+                        validated.degraded.map(crate::errors::degrade_reason_atom),
+                    )
+                },
+            )
+        }
+        (OpsMode::Afspc, ValidityMode::Strict) => {
+            Satellite::from_elements_with_opsmode(&elements, opsmode)
+                .map_err(LookAngleError::Init)
+                .and_then(|sat| look_angle_arc_at_instants(&sat, station, &[instant]))
+                .map(|mut looks| (looks.remove(0), None))
+        }
+        (OpsMode::Afspc, ValidityMode::Permissive) => {
+            Satellite::from_elements_with_opsmode(&elements, opsmode)
+                .map_err(LookAngleError::Init)
+                .and_then(|sat| {
+                    look_angle_arc_at_instants_with_validity(&sat, station, &[instant], validity)
+                })
+                .map(|mut validated| {
+                    (
+                        validated.value.remove(0),
+                        validated.degraded.map(crate::errors::degrade_reason_atom),
+                    )
+                })
+        }
+    };
+
+    match outcome {
+        Ok((look, degraded)) => {
+            Ok((atoms::ok(), ((look.azimuth_deg, look.elevation_deg, look.range_km), degraded)).encode(env))
+        }
+        Err(err) => Ok((atoms::error(), crate::coverage::look_angle_error_term(env, &err)).encode(env)),
+    }
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(clippy::too_many_arguments)]
+fn look_angle_arc_at_instants_nif<'a>(
+    env: Env<'a>,
+    tle_map: Term<'a>,
+    station_latitude_deg: f64,
+    station_longitude_deg: f64,
+    station_altitude_m: f64,
+    instant_terms: Vec<Term<'a>>,
+    opsmode_term: Term<'a>,
+    validity_atom: Atom,
+) -> NifResult<Term<'a>> {
+    let elements = elements_from_map(env, tle_map)?;
+    let opsmode = opsmode_from_term(env, opsmode_term)?;
+    let validity = match decode_validity_atom(validity_atom) {
+        Ok(v) => v,
+        Err((field, reason)) => {
+            return Ok((atoms::error(), (atoms::invalid_input(), field, reason)).encode(env))
+        }
+    };
+    let mut instants = Vec::with_capacity(instant_terms.len());
+    for term in instant_terms {
+        match decode_instant_term(term) {
+            Ok(i) => instants.push(i),
+            Err((field, reason)) => {
+                return Ok((atoms::error(), (atoms::invalid_input(), field, reason)).encode(env))
+            }
+        }
+    }
+    let station = GroundStation {
+        latitude_deg: station_latitude_deg,
+        longitude_deg: station_longitude_deg,
+        altitude_m: station_altitude_m,
+    };
+
+    let satellite = match Satellite::from_elements_with_opsmode(&elements, opsmode) {
+        Ok(sat) => sat,
+        Err(err) => {
+            return Ok((
+                atoms::error(),
+                crate::coverage::look_angle_error_term(env, &LookAngleError::Init(err)),
+            )
+                .encode(env))
+        }
+    };
+
+    let outcome = match validity {
+        ValidityMode::Strict => look_angle_arc_at_instants(&satellite, station, &instants)
+            .map(|looks| (looks, None)),
+        ValidityMode::Permissive => {
+            look_angle_arc_at_instants_with_validity(&satellite, station, &instants, validity).map(
+                |validated| {
+                    (
+                        validated.value,
+                        validated.degraded.map(crate::errors::degrade_reason_atom),
+                    )
+                },
+            )
+        }
+    };
+
+    match outcome {
+        Ok((looks, degraded)) => {
+            let encoded: Vec<Vec3> = looks
+                .into_iter()
+                .map(|l| (l.azimuth_deg, l.elevation_deg, l.range_km))
+                .collect();
+            Ok((atoms::ok(), (encoded, degraded)).encode(env))
+        }
+        Err(err) => Ok((atoms::error(), crate::coverage::look_angle_error_term(env, &err)).encode(env)),
+    }
+}
+
+fn validate_station_basic(station: GroundStation) -> Result<(), (&'static str, &'static str)> {
+    if !(station.latitude_deg.is_finite() && (-90.0..=90.0).contains(&station.latitude_deg)) {
+        return Err(("ground_station.latitude_deg", "must be finite and in [-90, 90]"));
+    }
+    if !(station.longitude_deg.is_finite() && (-180.0..=180.0).contains(&station.longitude_deg)) {
+        return Err((
+            "ground_station.longitude_deg",
+            "must be finite and in [-180, 180]",
+        ));
+    }
+    if !station.altitude_m.is_finite() {
+        return Err(("ground_station.altitude_m", "must be finite"));
+    }
+    Ok(())
+}
+
+fn validate_options_basic(options: PassFinderOptions) -> Result<(), (&'static str, &'static str)> {
+    if !(options.elevation_mask_deg.is_finite()
+        && (-90.0..=90.0).contains(&options.elevation_mask_deg))
+    {
+        return Err(("elevation_mask_deg", "must be finite and in [-90, 90]"));
+    }
+    if !(options.coarse_step_seconds.is_finite() && options.coarse_step_seconds > 0.0) {
+        return Err(("coarse_step_seconds", "must be finite and positive"));
+    }
+    if !(options.time_tolerance_seconds.is_finite() && options.time_tolerance_seconds >= 0.0) {
+        return Err(("time_tolerance_seconds", "must be finite and non-negative"));
+    }
+    Ok(())
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(clippy::too_many_arguments)]
+fn constellation_exact_passes<'a>(
+    env: Env<'a>,
+    tle_maps: Vec<Term<'a>>,
+    station_latitude_deg: f64,
+    station_longitude_deg: f64,
+    station_altitude_m: f64,
+    start_datetime: Term<'a>,
+    end_datetime: Term<'a>,
+    elevation_mask_deg: f64,
+    min_elevation_deg: Option<f64>,
+    coarse_step_seconds: f64,
+    time_tolerance_seconds: f64,
+    opsmode_term: Term<'a>,
+    validity_atom: Atom,
+    parallel: bool,
+) -> NifResult<Term<'a>> {
+    let opsmode = opsmode_from_term(env, opsmode_term)?;
+    let validity = match decode_validity_atom(validity_atom) {
+        Ok(v) => v,
+        Err((field, reason)) => {
+            return Ok((atoms::error(), (atoms::invalid_input(), field, reason)).encode(env))
+        }
+    };
+    let start_time = match decode_exact_pass_datetime(start_datetime, "start_time") {
+        Ok(t) => t,
+        Err(err) => return Ok((atoms::error(), pass_error_term(env, &err)).encode(env)),
+    };
+    let end_time = match decode_exact_pass_datetime(end_datetime, "end_time") {
+        Ok(t) => t,
+        Err(err) => return Ok((atoms::error(), pass_error_term(env, &err)).encode(env)),
+    };
+    if let Some(min_el) = min_elevation_deg {
+        if !(min_el.is_finite() && (-90.0..=90.0).contains(&min_el)) {
+            return Ok((
+                atoms::error(),
+                (
+                    atoms::invalid_input(),
+                    "min_elevation",
+                    "must be finite and in [-90, 90] degrees",
+                ),
+            )
+                .encode(env));
+        }
+    }
+    let station = GroundStation {
+        latitude_deg: station_latitude_deg,
+        longitude_deg: station_longitude_deg,
+        altitude_m: station_altitude_m,
+    };
+    let options = build_exact_options(
+        elevation_mask_deg,
+        coarse_step_seconds,
+        time_tolerance_seconds,
+    );
+
+    if tle_maps.is_empty() {
+        if let Err((field, reason)) = validate_station_basic(station)
+            .and_then(|()| validate_options_basic(options))
+        {
+            return Ok((atoms::error(), (atoms::invalid_input(), field, reason)).encode(env));
+        }
+        return Ok((atoms::ok(), Vec::<Term<'a>>::new()).encode(env));
+    }
+
+    let mut elements_vec = Vec::with_capacity(tle_maps.len());
+    let mut catalog_numbers = Vec::with_capacity(tle_maps.len());
+    for tle_map in tle_maps {
+        catalog_numbers.push(get_map_val::<Option<String>>(env, tle_map, "catalog_number")?);
+        elements_vec.push(elements_from_map(env, tle_map)?);
+    }
+
+    let results: Vec<Result<(Vec<ExactSatellitePass>, Option<Atom>), CorePassError>> =
+        match (parallel, validity, opsmode) {
+            (false, ValidityMode::Strict, OpsMode::Improved) => {
+                find_exact_passes_batch_serial(&elements_vec, station, start_time, end_time, options)
+                    .into_iter()
+                    .map(|r| r.map(|passes| (passes, None)))
+                    .collect()
+            }
+            (false, ValidityMode::Strict, OpsMode::Afspc) => {
+                find_exact_passes_batch_serial_with_opsmode(
+                    &elements_vec,
+                    station,
+                    start_time,
+                    end_time,
+                    options,
+                    opsmode,
+                )
+                .into_iter()
+                .map(|r| r.map(|passes| (passes, None)))
+                .collect()
+            }
+            (false, ValidityMode::Permissive, _) => find_exact_passes_batch_serial_with_validity(
+                &elements_vec,
+                station,
+                start_time,
+                end_time,
+                options,
+                opsmode,
+                validity,
+            )
+            .into_iter()
+            .map(|r| {
+                r.map(|v| {
+                    (
+                        v.value,
+                        v.degraded.map(crate::errors::degrade_reason_atom),
+                    )
+                })
+            })
+            .collect(),
+            (true, ValidityMode::Strict, OpsMode::Improved) => find_exact_passes_batch_parallel(
+                &elements_vec,
+                station,
+                start_time,
+                end_time,
+                options,
+            )
+            .into_iter()
+            .map(|r| r.map(|passes| (passes, None)))
+            .collect(),
+            (true, ValidityMode::Strict, OpsMode::Afspc) => {
+                find_exact_passes_batch_parallel_with_opsmode(
+                    &elements_vec,
+                    station,
+                    start_time,
+                    end_time,
+                    options,
+                    opsmode,
+                )
+                .into_iter()
+                .map(|r| r.map(|passes| (passes, None)))
+                .collect()
+            }
+            (true, ValidityMode::Permissive, _) => find_exact_passes_batch_parallel_with_validity(
+                &elements_vec,
+                station,
+                start_time,
+                end_time,
+                options,
+                opsmode,
+                validity,
+            )
+            .into_iter()
+            .map(|r| {
+                r.map(|v| {
+                    (
+                        v.value,
+                        v.degraded.map(crate::errors::degrade_reason_atom),
+                    )
+                })
+            })
+            .collect(),
+        };
+
+    let mut out = Vec::new();
+    for ((index, catalog_number), res) in catalog_numbers
+        .into_iter()
+        .enumerate()
+        .zip(results.into_iter())
+    {
+        match res {
+            Ok((passes, _degraded)) => {
+                for pass in passes {
+                    if min_elevation_deg
+                        .map(|min_el| pass.max_elevation_deg >= min_el)
+                        .unwrap_or(true)
+                    {
+                        out.push(
+                            (index as u32, catalog_number.clone(), encode_exact_pass(env, pass))
+                                .encode(env),
+                        );
+                    }
+                }
+            }
+            Err(err) => return Ok((atoms::error(), pass_error_term(env, &err)).encode(env)),
+        }
+    }
+    Ok((atoms::ok(), out).encode(env))
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(clippy::too_many_arguments)]
+fn constellation_exact_passes_detailed<'a>(
+    env: Env<'a>,
+    tle_maps: Vec<Term<'a>>,
+    station_latitude_deg: f64,
+    station_longitude_deg: f64,
+    station_altitude_m: f64,
+    start_datetime: Term<'a>,
+    end_datetime: Term<'a>,
+    elevation_mask_deg: f64,
+    min_elevation_deg: Option<f64>,
+    coarse_step_seconds: f64,
+    time_tolerance_seconds: f64,
+    opsmode_term: Term<'a>,
+    validity_atom: Atom,
+    parallel: bool,
+) -> NifResult<Term<'a>> {
+    let opsmode = opsmode_from_term(env, opsmode_term)?;
+    let validity = match decode_validity_atom(validity_atom) {
+        Ok(v) => v,
+        Err((field, reason)) => {
+            return Ok((atoms::error(), (atoms::invalid_input(), field, reason)).encode(env))
+        }
+    };
+    let start = match decode_exact_pass_datetime(start_datetime, "start_time") {
+        Ok(t) => t,
+        Err(err) => return Ok((atoms::error(), pass_error_term(env, &err)).encode(env)),
+    };
+    let end = match decode_exact_pass_datetime(end_datetime, "end_time") {
+        Ok(t) => t,
+        Err(err) => return Ok((atoms::error(), pass_error_term(env, &err)).encode(env)),
+    };
+    if let Some(min_el) = min_elevation_deg {
+        if !(min_el.is_finite() && (-90.0..=90.0).contains(&min_el)) {
+            return Ok((
+                atoms::error(),
+                (
+                    atoms::invalid_input(),
+                    "min_elevation",
+                    "must be finite and in [-90, 90] degrees",
+                ),
+            )
+                .encode(env));
+        }
+    }
+    let station = GroundStation {
+        latitude_deg: station_latitude_deg,
+        longitude_deg: station_longitude_deg,
+        altitude_m: station_altitude_m,
+    };
+    let options = build_exact_options(
+        elevation_mask_deg,
+        coarse_step_seconds,
+        time_tolerance_seconds,
+    );
+
+    if tle_maps.is_empty() {
+        if let Err((field, reason)) = validate_station_basic(station)
+            .and_then(|()| validate_options_basic(options))
+        {
+            return Ok((atoms::error(), (atoms::invalid_input(), field, reason)).encode(env));
+        }
+        return Ok((atoms::ok(), Vec::<(usize, Term<'a>)>::new()).encode(env));
+    }
+
+    if parallel {
+        let mut catalog_numbers = Vec::with_capacity(tle_maps.len());
+        let mut slots = Vec::with_capacity(tle_maps.len());
+        let mut valid_elements = Vec::with_capacity(tle_maps.len());
+        for tle_map in tle_maps {
+            catalog_numbers.push(get_map_val::<Option<String>>(env, tle_map, "catalog_number")?);
+            let elements = elements_from_map(env, tle_map)?;
+            match Satellite::from_elements_with_opsmode(&elements, opsmode) {
+                Ok(_) => {
+                    valid_elements.push(elements);
+                    slots.push(Ok(()));
+                }
+                Err(error) => slots.push(Err(error)),
+            }
+        }
+        let mut batch_results = if valid_elements.is_empty() {
+            if let Err((field, reason)) = validate_station_basic(station)
+                .and_then(|()| validate_options_basic(options))
+            {
+                return Ok((atoms::error(), (atoms::invalid_input(), field, reason)).encode(env));
+            }
+            Vec::new().into_iter()
+        } else {
+            find_exact_passes_batch_parallel_with_validity(
+                &valid_elements,
+                station,
+                start,
+                end,
+                options,
+                opsmode,
+                validity,
+            )
+            .into_iter()
+        };
+
+        let mut outcomes = Vec::with_capacity(slots.len());
+        for ((index, catalog_number), slot) in catalog_numbers
+            .into_iter()
+            .enumerate()
+            .zip(slots.into_iter())
+        {
+            let outcome = match slot {
+                Err(error) => (
+                    atoms::error(),
+                    (
+                        crate::spp::atom_from(env, "satellite_initialization"),
+                        crate::ndm_errors::sgp4_error_term(env, &error),
+                    ),
+                )
+                    .encode(env),
+                Ok(()) => match batch_results
+                    .next()
+                    .expect("core keeps initialized fleet order")
+                {
+                    Err(error) => (atoms::error(), pass_error_term(env, &error)).encode(env),
+                    Ok(validated) => {
+                        let degraded = validated
+                            .degraded
+                            .map(crate::errors::degrade_reason_atom);
+                        let rows: Vec<Term<'a>> = validated
+                            .value
+                            .into_iter()
+                            .filter(|pass| {
+                                min_elevation_deg
+                                    .map(|min_el| pass.max_elevation_deg >= min_el)
+                                    .unwrap_or(true)
+                            })
+                            .map(|pass| encode_exact_pass(env, pass))
+                            .collect();
+                        (atoms::ok(), (catalog_number, rows, degraded)).encode(env)
+                    }
+                },
+            };
+            outcomes.push((index, outcome));
+        }
+        return Ok((atoms::ok(), outcomes).encode(env));
+    }
+
+    let mut outcomes = Vec::with_capacity(tle_maps.len());
+    for (index, tle_map) in tle_maps.into_iter().enumerate() {
+        let catalog_number: Option<String> = get_map_val(env, tle_map, "catalog_number")?;
+        let elements = elements_from_map(env, tle_map)?;
+        let outcome = match Satellite::from_elements_with_opsmode(&elements, opsmode) {
+            Err(error) => (
+                atoms::error(),
+                (
+                    crate::spp::atom_from(env, "satellite_initialization"),
+                    crate::ndm_errors::sgp4_error_term(env, &error),
+                ),
+            )
+                .encode(env),
+            Ok(satellite) => {
+                let res = match validity {
+                    ValidityMode::Strict => {
+                        find_exact_passes_for_satellite(&satellite, station, start, end, options)
+                            .map(|passes| (passes, None))
+                    }
+                    ValidityMode::Permissive => find_exact_passes_for_satellite_with_validity(
+                        &satellite, station, start, end, options, validity,
+                    )
+                    .map(|validated| {
+                        (
+                            validated.value,
+                            validated.degraded.map(crate::errors::degrade_reason_atom),
+                        )
+                    }),
+                };
+                match res {
+                    Err(error) => (atoms::error(), pass_error_term(env, &error)).encode(env),
+                    Ok((passes, degraded)) => {
+                        let rows: Vec<Term<'a>> = passes
+                            .into_iter()
+                            .filter(|pass| {
+                                min_elevation_deg
+                                    .map(|min_el| pass.max_elevation_deg >= min_el)
+                                    .unwrap_or(true)
+                            })
+                            .map(|pass| encode_exact_pass(env, pass))
+                            .collect();
+                        (atoms::ok(), (catalog_number, rows, degraded)).encode(env)
+                    }
+                }
+            }
+        };
+        outcomes.push((index, outcome));
+    }
+    Ok((atoms::ok(), outcomes).encode(env))
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(clippy::too_many_arguments)]
+fn constellation_look_angle_arcs_at_instants<'a>(
+    env: Env<'a>,
+    tle_maps: Vec<Term<'a>>,
+    station_latitude_deg: f64,
+    station_longitude_deg: f64,
+    station_altitude_m: f64,
+    instant_terms: Vec<Term<'a>>,
+    opsmode_term: Term<'a>,
+    validity_atom: Atom,
+    parallel: bool,
+) -> NifResult<Term<'a>> {
+    let opsmode = opsmode_from_term(env, opsmode_term)?;
+    let validity = match decode_validity_atom(validity_atom) {
+        Ok(v) => v,
+        Err((field, reason)) => {
+            return Ok((atoms::error(), (atoms::invalid_input(), field, reason)).encode(env))
+        }
+    };
+    let mut instants: Vec<Instant> = Vec::with_capacity(instant_terms.len());
+    for term in instant_terms {
+        match decode_instant_term(term) {
+            Ok(i) => instants.push(i),
+            Err((field, reason)) => {
+                return Ok((atoms::error(), (atoms::invalid_input(), field, reason)).encode(env))
+            }
+        }
+    }
+    let station = GroundStation {
+        latitude_deg: station_latitude_deg,
+        longitude_deg: station_longitude_deg,
+        altitude_m: station_altitude_m,
+    };
+    if let Err((field, reason)) = validate_station_basic(station) {
+        return Ok((atoms::error(), (atoms::invalid_input(), field, reason)).encode(env));
+    }
+
+    let satellite_count = tle_maps.len();
+    let mut satellites = Vec::with_capacity(satellite_count);
+    let mut fleet_indices = Vec::with_capacity(satellite_count);
+    for (index, tle_map) in tle_maps.into_iter().enumerate() {
+        let elements = elements_from_map(env, tle_map)?;
+        if let Ok(satellite) = Satellite::from_elements_with_opsmode(&elements, opsmode) {
+            satellites.push(satellite);
+            fleet_indices.push(index);
+        }
+    }
+
+    let results: Vec<Result<Vec<sidereon_core::astro::passes::LookAngle>, LookAngleError>> =
+        match (parallel, validity) {
+            (false, ValidityMode::Strict) => {
+                look_angle_batch_at_instants_serial(&satellites, station, &instants)
+            }
+            (false, ValidityMode::Permissive) => {
+                look_angle_batch_at_instants_serial_with_validity(
+                    &satellites,
+                    station,
+                    &instants,
+                    validity,
+                )
+                .into_iter()
+                .map(|r| r.map(|v| v.value))
+                .collect()
+            }
+            (true, ValidityMode::Strict) => {
+                look_angle_batch_at_instants_parallel(&satellites, station, &instants)
+            }
+            (true, ValidityMode::Permissive) => {
+                look_angle_batch_at_instants_parallel_with_validity(
+                    &satellites,
+                    station,
+                    &instants,
+                    validity,
+                )
+                .into_iter()
+                .map(|r| r.map(|v| v.value))
+                .collect()
+            }
+        };
+
+    let mut arcs: Vec<Arc> = vec![Vec::new(); satellite_count];
+    for (compact_index, arc) in results.into_iter().enumerate() {
+        match arc {
+            Ok(looks) => {
+                arcs[fleet_indices[compact_index]] = looks
+                    .into_iter()
+                    .map(|l| (l.azimuth_deg, l.elevation_deg, l.range_km))
+                    .collect();
+            }
+            Err(LookAngleError::Init(_)) | Err(LookAngleError::Propagate(_)) => {}
+            Err(err) => {
+                return Ok((
+                    atoms::error(),
+                    crate::coverage::look_angle_error_term(env, &err),
+                )
+                    .encode(env))
+            }
+        }
+    }
+    Ok((atoms::ok(), arcs).encode(env))
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(clippy::too_many_arguments)]
+fn constellation_look_angle_arcs_at_instants_detailed<'a>(
+    env: Env<'a>,
+    tle_maps: Vec<Term<'a>>,
+    station_latitude_deg: f64,
+    station_longitude_deg: f64,
+    station_altitude_m: f64,
+    instant_terms: Vec<Term<'a>>,
+    opsmode_term: Term<'a>,
+    validity_atom: Atom,
+    parallel: bool,
+) -> NifResult<Term<'a>> {
+    let opsmode = opsmode_from_term(env, opsmode_term)?;
+    let validity = match decode_validity_atom(validity_atom) {
+        Ok(v) => v,
+        Err((field, reason)) => {
+            return Ok((atoms::error(), (atoms::invalid_input(), field, reason)).encode(env))
+        }
+    };
+    let mut instants: Vec<Instant> = Vec::with_capacity(instant_terms.len());
+    for term in instant_terms {
+        match decode_instant_term(term) {
+            Ok(i) => instants.push(i),
+            Err((field, reason)) => {
+                return Ok((atoms::error(), (atoms::invalid_input(), field, reason)).encode(env))
+            }
+        }
+    }
+    let station = GroundStation {
+        latitude_deg: station_latitude_deg,
+        longitude_deg: station_longitude_deg,
+        altitude_m: station_altitude_m,
+    };
+    if tle_maps.is_empty() {
+        if let Err((field, reason)) = validate_station_basic(station) {
+            return Ok((atoms::error(), (atoms::invalid_input(), field, reason)).encode(env));
+        }
+        return Ok((atoms::ok(), Vec::<(usize, Term<'a>)>::new()).encode(env));
+    }
+
+    let mut slots = Vec::with_capacity(tle_maps.len());
+    let mut satellites = Vec::with_capacity(tle_maps.len());
+    for tle_map in tle_maps {
+        let elements = elements_from_map(env, tle_map)?;
+        match Satellite::from_elements_with_opsmode(&elements, opsmode) {
+            Ok(satellite) => {
+                satellites.push(satellite);
+                slots.push(Ok(()));
+            }
+            Err(error) => slots.push(Err(error)),
+        }
+    }
+
+    let mut arcs = match (parallel, validity) {
+        (false, ValidityMode::Strict) => {
+            look_angle_batch_at_instants_serial(&satellites, station, &instants)
+                .into_iter()
+                .map(|r| r.map(|v| (v, None)))
+                .collect::<Vec<_>>()
+                .into_iter()
+        }
+        (false, ValidityMode::Permissive) => look_angle_batch_at_instants_serial_with_validity(
+            &satellites,
+            station,
+            &instants,
+            validity,
+        )
+        .into_iter()
+        .map(|r| {
+            r.map(|v| {
+                (
+                    v.value,
+                    v.degraded.map(crate::errors::degrade_reason_atom),
+                )
+            })
+        })
+        .collect::<Vec<_>>()
+        .into_iter(),
+        (true, ValidityMode::Strict) => {
+            look_angle_batch_at_instants_parallel(&satellites, station, &instants)
+                .into_iter()
+                .map(|r| r.map(|v| (v, None)))
+                .collect::<Vec<_>>()
+                .into_iter()
+        }
+        (true, ValidityMode::Permissive) => look_angle_batch_at_instants_parallel_with_validity(
+            &satellites,
+            station,
+            &instants,
+            validity,
+        )
+        .into_iter()
+        .map(|r| {
+            r.map(|v| {
+                (
+                    v.value,
+                    v.degraded.map(crate::errors::degrade_reason_atom),
+                )
+            })
+        })
+        .collect::<Vec<_>>()
+        .into_iter(),
+    };
+
+    let outcomes: Vec<(usize, Term<'a>)> = slots
+        .into_iter()
+        .enumerate()
+        .map(|(index, slot)| {
+            let outcome = match slot {
+                Err(error) => (
+                    atoms::error(),
+                    crate::coverage::look_angle_error_term(env, &LookAngleError::Init(error)),
+                )
+                    .encode(env),
+                Ok(()) => match arcs.next().expect("core keeps initialized fleet order") {
+                    Ok((looks, degraded)) => (
+                        atoms::ok(),
+                        (
+                            looks
+                                .into_iter()
+                                .map(|look| (look.azimuth_deg, look.elevation_deg, look.range_km))
+                                .collect::<Vec<_>>(),
+                            degraded,
+                        ),
+                    )
+                        .encode(env),
+                    Err(error) => (
+                        atoms::error(),
+                        crate::coverage::look_angle_error_term(env, &error),
+                    )
+                        .encode(env),
+                },
+            };
+            (index, outcome)
+        })
+        .collect();
+    Ok((atoms::ok(), outcomes).encode(env))
 }
