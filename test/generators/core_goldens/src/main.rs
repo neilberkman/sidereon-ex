@@ -12,6 +12,8 @@
 //! answer on exactly those inputs, with every float as the hex of its IEEE-754
 //! bits, and names the core version in its `source` field.
 
+#![recursion_limit = "256"]
+
 mod astro_47;
 mod astrodynamics;
 mod benchmarks;
@@ -129,6 +131,10 @@ fn main() {
     gnss_surfaces::write_goldens(&ctx);
     satellite_events::write_goldens(&ctx);
     geodesy_47::write_goldens(&ctx);
+    gnss_eop_47::write_goldens(&ctx);
+    astro_47::write_goldens(&ctx);
+    positioning_47::write_goldens(&ctx);
+    least_squares_47::write_goldens(&ctx);
 }
 
 fn source(ctx: &Context, what: &str) -> String {

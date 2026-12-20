@@ -70,6 +70,57 @@
       "searched_pairs": 1,
       "unbounded_satellites": 0,
       "time_tiles": 1
+    },
+    "tiled": {
+      "max_grid_memory_bytes": 256,
+      "time_tiles": 8,
+      "hit_count": 1,
+      "hit0_miss_distance_km": "0x403cf12909857d4f",
+      "hit0_tca_whole": "0x4142c15f80000000",
+      "hit0_tca_fraction": "0x3fd67ca0fb2d2e2f"
+    },
+    "afspc": {
+      "window_start": [
+        "0x4142c15f40000000",
+        "0x3fe9e8fd245879ea"
+      ],
+      "window_end": [
+        "0x4142c15fc0000000",
+        "0x3fe9e8fd245879ea"
+      ],
+      "improved_hit0_miss_distance_km": "0x407160bbf32c8805",
+      "hit_count": 1,
+      "hit0_miss_distance_km": "0x407160bbf317a381",
+      "hit0_tca_whole": "0x4142c15f80000000",
+      "hit0_tca_fraction": "0x3fdcb54f13ad2e2f",
+      "hit0_rel_pos_km": [
+        "0xc052ae14d775cd80",
+        "0xc070bd12ca62b580",
+        "0xbfe53e5f0b307e80"
+      ]
+    },
+    "with_error": {
+      "hit_count": 1,
+      "hit0_primary_index": 0,
+      "hit0_secondary_index": 2,
+      "hit0_miss_distance_km": "0x403cf12909857d4f",
+      "error_count": 1,
+      "error0_index": 1,
+      "error0_name": "DECAYING",
+      "error0_message": "SGP4 error code 6",
+      "pairs_total": 3
+    },
+    "empty": {
+      "hit_count": 0,
+      "error_count": 0,
+      "pairs_total": 0,
+      "time_tiles": 0
+    },
+    "single": {
+      "hit_count": 0,
+      "error_count": 0,
+      "pairs_total": 0,
+      "time_tiles": 0
     }
   },
   "eckstein_hechler": {

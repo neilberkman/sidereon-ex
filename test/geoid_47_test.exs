@@ -61,8 +61,14 @@ defmodule Sidereon.Geoid47Test do
     {:ok, prvi_gtx_raw} = Geoid.from_proj_gtx(File.read!(Path.join(@geoid_dir, "geoid18_prvi_window.gtx")))
     assert Geoid.grid_reference(prvi_gtx_raw).reference_frame == :unspecified
 
+    {:ok, prvi_gtx_feet} =
+      Geoid.from_proj_gtx_with_unit(File.read!(Path.join(@geoid_dir, "geoid18_prvi_window.gtx")), :feet)
+
     {:ok, prvi_gtx} = Geoid.grid_with_reference(prvi_gtx_raw, GeoidReference.geoid18_prvi())
     assert Geoid.grid_reference(prvi_gtx) == GeoidReference.geoid18_prvi()
+
+    {:ok, prvi_bin_raw} = Geoid.from_ngs_bin(File.read!(Path.join(@geoid_dir, "geoid18_prvi_window_le.bin")))
+    assert Geoid.grid_reference(prvi_bin_raw).reference_frame == :unspecified
 
     {:ok, prvi_bin_le} =
       Geoid.from_ngs_bin_with_reference(
@@ -88,20 +94,31 @@ defmodule Sidereon.Geoid47Test do
     {:ok, isg_deg} = Geoid.from_isg(File.read!(Path.join(@geoid_dir, "qgeoidcol2023_deg_window.isg")))
 
     [prvi_lat, prvi_lon] = CoreGolden.f(g["prvi_pt"])
-    prvi_lat_rad = prvi_lat * :math.pi() / 180.0
-    prvi_lon_rad = prvi_lon * :math.pi() / 180.0
+    [prvi_lat_rad, prvi_lon_rad] = CoreGolden.f(g["prvi_pt_rad"])
 
     assert Geoid.grid_undulation_checked_deg(prvi_gtx, prvi_lat, prvi_lon, :bilinear) ===
              {:ok, CoreGolden.f(g["prvi_gtx_bilinear"])}
 
+    assert Geoid.grid_undulation_checked_rad(prvi_gtx, prvi_lat_rad, prvi_lon_rad, :bilinear) ===
+             {:ok, CoreGolden.f(g["prvi_gtx_bilinear_rad"])}
+
     assert Geoid.grid_undulation_checked_deg(prvi_gtx, prvi_lat, prvi_lon, :bilinear_proj_fused) ===
              {:ok, CoreGolden.f(g["prvi_gtx_bilinear_fused"])}
+
+    assert Geoid.grid_undulation_checked_rad(prvi_gtx, prvi_lat_rad, prvi_lon_rad, :bilinear_proj_fused) ===
+             {:ok, CoreGolden.f(g["prvi_gtx_bilinear_fused_rad"])}
+
+    assert Geoid.grid_undulation_checked_deg(prvi_gtx_feet, prvi_lat, prvi_lon, :bilinear) ===
+             {:ok, CoreGolden.f(g["prvi_gtx_feet_bilinear"])}
 
     assert Geoid.grid_undulation_biquadratic_deg(prvi_gtx, prvi_lat, prvi_lon) ===
              {:ok, CoreGolden.f(g["prvi_gtx_biquadratic"])}
 
     assert Geoid.grid_undulation_biquadratic_rad(prvi_gtx, prvi_lat_rad, prvi_lon_rad) ===
              {:ok, CoreGolden.f(g["prvi_gtx_biquadratic_rad"])}
+
+    assert Geoid.grid_undulation_ngs_intg_deg(prvi_bin_raw, prvi_lat, prvi_lon) ===
+             {:ok, CoreGolden.f(g["prvi_bin_raw_intg"])}
 
     assert Geoid.grid_undulation_ngs_intg_deg(prvi_bin_le, prvi_lat, prvi_lon) ===
              {:ok, CoreGolden.f(g["prvi_bin_le_intg"])}
@@ -220,17 +237,58 @@ defmodule Sidereon.Geoid47Test do
     assert Geoid.grid_undulation_checked_deg(custom, 41.0, -104.5, :bilinear) ===
              {:ok, CoreGolden.f(g["custom_cell_centered_bilinear"])}
 
+    [valid_lat_rad, valid_lon_rad] = CoreGolden.f(g["custom_valid_pt_rad"])
+    gap_lat_rad = 40.3 * (:math.pi() / 180.0)
+    gap_lon_rad = -103.8 * (:math.pi() / 180.0)
+
+    assert Geoid.grid_undulation_or_gap_deg(custom, 41.0, -104.5, :bilinear) ===
+             {:ok, CoreGolden.f(g["custom_or_gap_valid_deg"])}
+
+    assert Geoid.grid_undulation_or_gap_rad(custom, valid_lat_rad, valid_lon_rad, :bilinear) ===
+             {:ok, CoreGolden.f(g["custom_or_gap_valid_rad"])}
+
+    assert Geoid.grid_orthometric_height_or_gap_deg(custom, 100.0, 41.0, -104.5, :nad83_2011, :bilinear) ===
+             {:ok, CoreGolden.f(g["custom_ortho_or_gap_valid_deg"])}
+
+    assert Geoid.grid_ellipsoidal_height_or_gap_deg(custom, 100.0, 41.0, -104.5, :nad83_2011, :bilinear) ===
+             {:ok, CoreGolden.f(g["custom_ellip_or_gap_valid_deg"])}
+
+    assert Geoid.grid_orthometric_height_or_gap_rad(
+             custom,
+             100.0,
+             valid_lat_rad,
+             valid_lon_rad,
+             :nad83_2011,
+             :bilinear
+           ) === {:ok, CoreGolden.f(g["custom_ortho_or_gap_valid_rad"])}
+
+    assert Geoid.grid_ellipsoidal_height_or_gap_rad(
+             custom,
+             100.0,
+             valid_lat_rad,
+             valid_lon_rad,
+             :nad83_2011,
+             :bilinear
+           ) === {:ok, CoreGolden.f(g["custom_ellip_or_gap_valid_rad"])}
+
     # Touching the no-data node at row 0, col 2 (lat ~40.25, lon ~-103.75)
     assert {:error, %GeoidLookupError{kind: :no_data}} =
              Geoid.grid_undulation_checked_deg(custom, 40.3, -103.8, :bilinear)
 
     assert {:ok, nil} = Geoid.grid_undulation_or_gap_deg(custom, 40.3, -103.8, :bilinear)
+    assert {:ok, nil} = Geoid.grid_undulation_or_gap_rad(custom, gap_lat_rad, gap_lon_rad, :bilinear)
 
     assert {:ok, nil} =
              Geoid.grid_orthometric_height_or_gap_deg(custom, 100.0, 40.3, -103.8, :nad83_2011, :bilinear)
 
     assert {:ok, nil} =
              Geoid.grid_ellipsoidal_height_or_gap_deg(custom, 100.0, 40.3, -103.8, :nad83_2011, :bilinear)
+
+    assert {:ok, nil} =
+             Geoid.grid_orthometric_height_or_gap_rad(custom, 100.0, gap_lat_rad, gap_lon_rad, :nad83_2011, :bilinear)
+
+    assert {:ok, nil} =
+             Geoid.grid_ellipsoidal_height_or_gap_rad(custom, 100.0, gap_lat_rad, gap_lon_rad, :nad83_2011, :bilinear)
 
     # Non-finite and out-of-bounds lookup errors
     assert {:error, %GeoidLookupError{kind: :non_finite_coordinate, field: :latitude}} =

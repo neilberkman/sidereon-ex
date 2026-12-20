@@ -262,7 +262,16 @@ defmodule Sidereon.LeastSquares47Test do
         )
 
       assert_list_bits(drop_report.base.x, data["exp_scaled_x"])
-      assert length(drop_report.drops) == length(spec.t)
+      drop_ref = data["exp_scaled_drop_one"]
+      assert length(drop_report.drops) == length(drop_ref["drops"])
+      assert_list_bits(drop_report.cost_delta, drop_ref["cost_delta"])
+
+      Enum.zip(drop_report.drops, drop_ref["drops"])
+      |> Enum.each(fn {drop_actual, drop_expected} ->
+        assert_list_bits(drop_actual.x, drop_expected["x"])
+        assert CoreGolden.bits(drop_actual.cost) == CoreGolden.bits(drop_expected["cost"])
+        assert drop_actual.nfev == drop_expected["nfev"]
+      end)
 
       assert {:error, :invalid_diff_step} = LeastSquares.least_squares(spec, diff_step: :bogus)
       assert {:error, :invalid_diff_step_scaling} = LeastSquares.least_squares(spec, diff_step_scaling: :bogus)

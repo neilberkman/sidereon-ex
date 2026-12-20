@@ -112,4 +112,87 @@ defmodule Sidereon.GNSS.AlmanacTest do
     assert {:error, %AlmanacError{kind: :empty_input}} = Almanac.parse_yuma_with_reference_week("", 2400)
     assert {:error, %AlmanacError{kind: :invalid_orbit}} = AlmanacRecord.new("G01", 2400, :nan)
   end
+
+  test "instant-based parsing, SEM/YUMA writers (modulo 1024 true/false), and programmatic construction match core" do
+    ref = golden()
+    inst_ref = ref["instant_parse"]
+    writers_ref = ref["writers"]
+    prog_ref = ref["programmatic"]
+
+    sem_bytes = File.read!(Path.join(@fixture_dir, "navcen_2026_w402.al3"))
+    yuma_bytes = File.read!(Path.join(@fixture_dir, "navcen_2026_w402.alm"))
+
+    [y, mo, d, h, mi, s] = inst_ref["ref_utc"]
+    ref_dt = {{y, mo, d}, {h, mi, s}}
+
+    assert {:ok, sem_inst} = Almanac.parse_sem(sem_bytes, ref_dt)
+    assert length(sem_inst.records) == inst_ref["sem_record_count"]
+    assert {:ok, yuma_inst} = Almanac.parse_yuma(yuma_bytes, ref_dt)
+    assert length(yuma_inst.records) == inst_ref["yuma_record_count"]
+    assert hd(yuma_inst.records).week == inst_ref["yuma_first_week"]
+
+    g01 = Almanac.record(sem_inst, "G01")
+    assert g01 != nil
+    assert g01.week == inst_ref["sem_g01_week"]
+    assert Almanac.record(sem_inst, "G99") == nil
+
+    inst_query = {:nanos, inst_ref["query_scale"], String.to_integer(inst_ref["query_nanos"])}
+    assert {:ok, g01_pos} = AlmanacRecord.position_ecef_at(g01, inst_query)
+    assert {:ok, g01_pos_mod} = Almanac.position_ecef_at(g01, inst_query)
+    assert g01_pos == g01_pos_mod
+    assert_same_bits_list([g01_pos.x_m, g01_pos.y_m, g01_pos.z_m], inst_ref["g01_position_ecef_m"])
+
+    # Exact byte-for-byte writer comparison against engine for both week_modulo_1024 settings.
+    assert {:ok, sem} = Almanac.parse_sem_with_reference_week(sem_bytes, 2400)
+    assert {:ok, yuma} = Almanac.parse_yuma_with_reference_week(yuma_bytes, 2400)
+    assert {:ok, sem_mod} = Almanac.to_sem(sem, "TEST.ALM")
+    assert {:ok, sem_full} = Almanac.to_sem(sem, "TEST.ALM", week_modulo_1024: false)
+    assert sem_mod == writers_ref["sem_mod"]
+    assert sem_full == writers_ref["sem_full"]
+    assert sem_mod != sem_full
+
+    assert {:ok, yuma_mod} = Almanac.to_yuma(yuma)
+    assert {:ok, yuma_full} = Almanac.to_yuma(yuma, week_modulo_1024: false)
+    assert yuma_mod == writers_ref["yuma_mod"]
+    assert yuma_full == writers_ref["yuma_full"]
+    assert yuma_mod != yuma_full
+
+    # Programmatic Almanac.new / with_title / record / AlmanacRecord.with_sem_metadata
+    assert {:ok, rec} = AlmanacRecord.new("G07", 2450, 147_456.0)
+
+    rec =
+      rec
+      |> AlmanacRecord.with_sem_metadata(63, 2, 11)
+      |> Map.merge(%{
+        eccentricity: 2.42519378662109e-3,
+        inclination_rad: 0.955,
+        omega_dot_rad_s: -8.0e-9,
+        sqrt_a_m_sqrt: 5153.669921875,
+        omega0_rad: -2.128,
+        argument_of_perigee_rad: 0.156,
+        mean_anomaly_rad: -1.413,
+        af0_s: 1.0e-4,
+        af1_s_s: -7.2e-12
+      })
+
+    custom = Almanac.new(:sem, [rec]) |> Almanac.with_title("CUSTOM.ALM")
+    assert custom.title == "CUSTOM.ALM"
+    found = Almanac.record(custom, "G07")
+    assert found.svn == 63
+    assert found.ura == 2
+    assert found.satellite_config == 11
+
+    prog_query = {:nanos, prog_ref["query_scale"], String.to_integer(prog_ref["query_nanos"])}
+    assert {:ok, custom_pos} = AlmanacRecord.position_ecef_at(found, prog_query)
+    assert_same_bits_list([custom_pos.x_m, custom_pos.y_m, custom_pos.z_m], prog_ref["position_ecef_m"])
+
+    assert {:ok, custom_sem_mod} = Almanac.to_sem(custom, "CUSTOM.ALM")
+    assert {:ok, custom_sem_full} = Almanac.to_sem(custom, "CUSTOM.ALM", week_modulo_1024: false)
+    assert {:ok, custom_yuma_mod} = Almanac.to_yuma(custom)
+    assert {:ok, custom_yuma_full} = Almanac.to_yuma(custom, week_modulo_1024: false)
+    assert custom_sem_mod == prog_ref["sem_mod"]
+    assert custom_sem_full == prog_ref["sem_full"]
+    assert custom_yuma_mod == prog_ref["yuma_mod"]
+    assert custom_yuma_full == prog_ref["yuma_full"]
+  end
 end

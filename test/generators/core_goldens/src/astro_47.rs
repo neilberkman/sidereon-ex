@@ -11,7 +11,7 @@ use sidereon_core::astro::propagator::analytic::{
     eckstein_hechler_mean_elements_with_terms, eckstein_hechler_osculating_elements_with_terms,
     EcksteinHechlerPropagator, EcksteinHechlerTerms, MeanConversionOptions, ZonalHarmonics,
 };
-use sidereon_core::astro::sgp4::Satellite;
+use sidereon_core::astro::sgp4::{OpsMode, Satellite};
 use sidereon_core::astro::state::CartesianState;
 use sidereon_core::astro::tca::{
     screen_tca_catalog_parallel, screen_tca_catalog_serial, TcaCatalogEntry,
@@ -117,6 +117,85 @@ pub(crate) fn write_goldens(ctx: &Context) {
     )
     .expect("tca catalog parallel");
     assert_eq!(serial, parallel);
+
+    // Time-tiled screening forcing multiple time tiles
+    let tiled_opts = TcaCatalogScreeningOptions::default().with_max_grid_memory_bytes(256);
+    let tiled_serial =
+        screen_tca_catalog_serial(&catalog, window, 30.0, tiled_opts).expect("tca catalog tiled");
+    let tiled_parallel = screen_tca_catalog_parallel(&catalog, window, 30.0, tiled_opts)
+        .expect("tca catalog tiled parallel");
+    assert_eq!(tiled_serial, tiled_parallel);
+    assert!(tiled_serial.stats.time_tiles > 1);
+    assert_eq!(tiled_serial.hits, serial.hits);
+
+    // AFSPC vs Improved opsmode on a near-GEO low-inclination pair where Lyddane/AFSPC diverges
+    // (nodep wraps negative from RAAN=0, triggering AFSPC's 2*pi branch in dpper).
+    let mut ds_a = sat_a.elements().clone();
+    ds_a.inclination_deg = 0.1;
+    ds_a.right_ascension_deg = 0.0;
+    ds_a.argument_of_perigee_deg = 0.0;
+    ds_a.mean_motion_rev_per_day = 1.0027;
+    ds_a.eccentricity = 0.0001;
+    let mut ds_b = ds_a.clone();
+    ds_b.mean_motion_rev_per_day = 1.0127;
+    ds_b.mean_anomaly_deg = ds_a.mean_anomaly_deg - 0.5;
+    let ds_improved_catalog = [
+        TcaCatalogEntry::new("GEO_A", ds_a.clone()).with_opsmode(OpsMode::Improved),
+        TcaCatalogEntry::new("GEO_B", ds_b.clone()).with_opsmode(OpsMode::Improved),
+    ];
+    let ds_afspc_catalog = [
+        TcaCatalogEntry::new("GEO_A", ds_a).with_opsmode(OpsMode::Afspc),
+        TcaCatalogEntry::new("GEO_B", ds_b).with_opsmode(OpsMode::Afspc),
+    ];
+    let ds_window = TcaWindow::from_start_and_duration_seconds(sat_a.epoch_jd(), 86_400.0).unwrap();
+    let ds_improved = screen_tca_catalog_serial(
+        &ds_improved_catalog,
+        ds_window,
+        500.0,
+        TcaCatalogScreeningOptions::default(),
+    )
+    .expect("tca catalog ds improved");
+    let afspc_serial = screen_tca_catalog_serial(
+        &ds_afspc_catalog,
+        ds_window,
+        500.0,
+        TcaCatalogScreeningOptions::default(),
+    )
+    .expect("tca catalog afspc");
+    assert!(!afspc_serial.hits.is_empty());
+    assert_ne!(afspc_serial.hits, ds_improved.hits);
+
+    // Catalog with a per-satellite decaying entry reported in report.errors alongside valid hits
+    let mut decaying_el = sat_a.elements().clone();
+    decaying_el.eccentricity = 0.4;
+    decaying_el.mean_motion_rev_per_day = 12.0;
+    let err_catalog = [
+        TcaCatalogEntry::new("ISS", sat_a.elements().clone()),
+        TcaCatalogEntry::new("DECAYING", decaying_el),
+        TcaCatalogEntry::new("CHASER", sat_b.elements().clone()),
+        TcaCatalogEntry::new("OPPOSITE", sat_c.elements().clone()),
+    ];
+    let err_report = screen_tca_catalog_serial(
+        &err_catalog,
+        window,
+        30.0,
+        TcaCatalogScreeningOptions::default(),
+    )
+    .expect("tca catalog with error");
+    assert_eq!(err_report.errors.len(), 1);
+    assert_eq!(err_report.hits.len(), serial.hits.len());
+
+    // Empty and single-satellite catalogs
+    let empty_report =
+        screen_tca_catalog_serial(&[], window, 30.0, TcaCatalogScreeningOptions::default())
+            .expect("empty catalog");
+    let single_report = screen_tca_catalog_serial(
+        &catalog[0..1],
+        window,
+        30.0,
+        TcaCatalogScreeningOptions::default(),
+    )
+    .expect("single catalog");
 
     // 3. Eckstein-Hechler terms (Orekit vs Published)
     let gravity = ZonalHarmonics::earth();
@@ -234,6 +313,47 @@ pub(crate) fn write_goldens(ctx: &Context) {
                 "searched_pairs": serial.stats.searched_pairs,
                 "unbounded_satellites": serial.stats.unbounded_satellites,
                 "time_tiles": serial.stats.time_tiles,
+            },
+            "tiled": {
+                "max_grid_memory_bytes": 256,
+                "time_tiles": tiled_serial.stats.time_tiles,
+                "hit_count": tiled_serial.hits.len(),
+                "hit0_miss_distance_km": h(tiled_serial.hits[0].candidate.miss_distance_km),
+                "hit0_tca_whole": h(tiled_serial.hits[0].candidate.tca_time.0),
+                "hit0_tca_fraction": h(tiled_serial.hits[0].candidate.tca_time.1),
+            },
+            "afspc": {
+                "window_start": [h(ds_window.start.0), h(ds_window.start.1)],
+                "window_end": [h(ds_window.end.0), h(ds_window.end.1)],
+                "improved_hit0_miss_distance_km": h(ds_improved.hits[0].candidate.miss_distance_km),
+                "hit_count": afspc_serial.hits.len(),
+                "hit0_miss_distance_km": h(afspc_serial.hits[0].candidate.miss_distance_km),
+                "hit0_tca_whole": h(afspc_serial.hits[0].candidate.tca_time.0),
+                "hit0_tca_fraction": h(afspc_serial.hits[0].candidate.tca_time.1),
+                "hit0_rel_pos_km": hv(&afspc_serial.hits[0].candidate.relative_position_km),
+            },
+            "with_error": {
+                "hit_count": err_report.hits.len(),
+                "hit0_primary_index": err_report.hits[0].primary_index,
+                "hit0_secondary_index": err_report.hits[0].secondary_index,
+                "hit0_miss_distance_km": h(err_report.hits[0].candidate.miss_distance_km),
+                "error_count": err_report.errors.len(),
+                "error0_index": err_report.errors[0].index,
+                "error0_name": err_report.errors[0].name,
+                "error0_message": err_report.errors[0].error.to_string(),
+                "pairs_total": err_report.stats.pairs_total,
+            },
+            "empty": {
+                "hit_count": empty_report.hits.len(),
+                "error_count": empty_report.errors.len(),
+                "pairs_total": empty_report.stats.pairs_total,
+                "time_tiles": empty_report.stats.time_tiles,
+            },
+            "single": {
+                "hit_count": single_report.hits.len(),
+                "error_count": single_report.errors.len(),
+                "pairs_total": single_report.stats.pairs_total,
+                "time_tiles": single_report.stats.time_tiles,
             }
         },
         "eckstein_hechler": {

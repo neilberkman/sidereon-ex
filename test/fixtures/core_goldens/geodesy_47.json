@@ -647,10 +647,18 @@
       "0x40323d3a06d3a123",
       "0x407258b4e81b4e55"
     ],
+    "prvi_pt_rad": [
+      "0x3fd45f9384e7f731",
+      "0x40147e458e3859db"
+    ],
     "prvi_gtx_bilinear": "0xc04388362f0a3d68",
+    "prvi_gtx_bilinear_rad": "0xc04388362f0a3d68",
     "prvi_gtx_bilinear_fused": "0xc04388362f0a3d68",
+    "prvi_gtx_bilinear_fused_rad": "0xc04388362f0a3d68",
+    "prvi_gtx_feet_bilinear": "0xc027d0420f926c74",
     "prvi_gtx_biquadratic": "0xc0438887da78d4fd",
     "prvi_gtx_biquadratic_rad": "0xc0438887da78d4fd",
+    "prvi_bin_raw_intg": "0xc04388654c8db6f5",
     "prvi_bin_le_intg": "0xc04388654c8db6f5",
     "prvi_bin_be_intg": "0xc0438866b0cc1f6e",
     "prvi_bin_le_intg_rad": "0xc04388654c8db6f5",
@@ -682,6 +690,16 @@
     ],
     "isg_deg_biquadratic": "0xc01a31865d7cb2ba",
     "custom_cell_centered_bilinear": "0x402249ba5e353f89",
+    "custom_valid_pt_rad": [
+      "0x3fe6e6127ff9d971",
+      "0xbffd2e91550ae4b7"
+    ],
+    "custom_or_gap_valid_deg": "0x402249ba5e353f89",
+    "custom_or_gap_valid_rad": "0x402249ba5e353f89",
+    "custom_ortho_or_gap_valid_deg": "0x4056b6c8b439580f",
+    "custom_ellip_or_gap_valid_deg": "0x405b49374bc6a7f1",
+    "custom_ortho_or_gap_valid_rad": "0x4056b6c8b439580f",
+    "custom_ellip_or_gap_valid_rad": "0x405b49374bc6a7f1",
     "custom_nodata_count": 1
   },
   "geodesic": {
