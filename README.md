@@ -394,13 +394,13 @@ The configured policy propagates across the pipeline:
   `Sidereon.GNSS.HAS`.
 - **Ephemeris and time** JPL SPK / `.bsp` kernels for Sun, Moon, and planets;
   TEME, GCRS, ITRS, geodetic, ECEF, and topocentric frames with IAU2000A
-  nutation and IAU2006 precession; caller-supplied IERS EOP tables (finals2000A,
-  C04, `Leap_Second.dat`, NIST `leap-seconds.list`) and polar-motion-series
-  Earth orientation providers; frame-tagged ITRF/WGS84 values and
-  geocentric NEU basis; UTC / TAI / TT / TDB / UT1 scales. See
-  `Sidereon.Ephemeris`, `Sidereon.EOP`,
-  `Sidereon.PolarMotionSeriesEarthOrientationProvider`, `Sidereon.Coordinates`,
-  `Sidereon.Frame`, `Sidereon.GNSS.Time`.
+  nutation and IAU2006 precession; caller-supplied IERS EOP and leap-second
+  tables (`finals2000A.*`, `finals.*`, EOP 14/20 C04, `Leap_Second.dat`,
+  `leap-seconds.list`, USNO `tai-utc.dat`) and polar-motion-series Earth
+  orientation providers; frame-tagged ITRF/WGS84 values and geocentric NEU
+  basis; UTC / TAI / TT / TDB / UT1 scales. See `Sidereon.Ephemeris`,
+  `Sidereon.EOP`, `Sidereon.PolarMotionSeriesEarthOrientationProvider`,
+  `Sidereon.Coordinates`, `Sidereon.Frame`, `Sidereon.GNSS.Time`.
 - **Geometry and events** pass prediction, look angles, eclipse seasons and
   GNSS yaw-turn seasons (`Sidereon.EclipseSeason`), conjunction and catalog
   TCA screening, collision probability (Foster equal-area and numerical), CCSDS CDM

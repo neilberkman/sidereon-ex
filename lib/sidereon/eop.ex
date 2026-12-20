@@ -17,6 +17,7 @@ defmodule Sidereon.EOP do
   """
 
   alias Sidereon.Iers2010EarthOrientationProvider
+  alias Sidereon.Iers2010EarthOrientationProvider.FrameTransformError
   alias Sidereon.Iers2010EarthOrientationProvider.{FrameTransformError, Iers2010EopSample}
   alias Sidereon.NIF
   alias Sidereon.PolarMotionSeriesEarthOrientationProvider
@@ -365,7 +366,8 @@ defmodule Sidereon.EOP do
 
     @doc "Build validated `TimeTables` from leap-second entries (or a `LeapSecondFile`) and UT1 entries."
     @spec new([EOP.LeapSecondEntry.t()] | EOP.LeapSecondFile.t(), [EOP.Ut1Entry.t()]) ::
-            {:ok, t()} | {:error, map()}
+            {:ok, t()}
+            | {:error, FrameTransformError.t() | EOP.EopFileError.t()}
     def new(leap_seconds, ut1_entries), do: EOP.time_tables_new(leap_seconds, ut1_entries)
   end
 
@@ -611,8 +613,7 @@ defmodule Sidereon.EOP do
 
   @doc "Return one row of a parsed `C04Table` by 0-based index."
   @spec c04_row_at(C04Table.t(), integer()) :: {:ok, C04Row.t()} | {:error, EopFileError.t()}
-  def c04_row_at(%C04Table{handle: handle}, index)
-      when is_integer(index) and index >= 0 and index <= @max_usize do
+  def c04_row_at(%C04Table{handle: handle}, index) when is_integer(index) and index >= 0 and index <= @max_usize do
     case NIF.eop_c04_row_at(handle, index) do
       {:ok, row} -> {:ok, struct!(C04Row, row)}
       {:error, details} -> {:error, struct!(EopFileError, details)}
@@ -813,16 +814,7 @@ defmodule Sidereon.EOP do
           | {:error, FrameTransformError.t()}
   def time_scales_from_utc_with_tables(tables, year, month, day, hour, minute, second, validity \\ :strict)
 
-  def time_scales_from_utc_with_tables(
-        %TimeTables{handle: handle},
-        year,
-        month,
-        day,
-        hour,
-        minute,
-        second,
-        validity
-      )
+  def time_scales_from_utc_with_tables(%TimeTables{handle: handle}, year, month, day, hour, minute, second, validity)
       when is_integer(year) and is_integer(month) and is_integer(day) and is_integer(hour) and is_integer(minute) and
              is_number(second) and validity in [:strict, :permissive] do
     case NIF.eop_time_scales_from_utc_with_tables(handle, year, month, day, hour, minute, second / 1.0, validity) do

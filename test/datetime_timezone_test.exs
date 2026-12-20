@@ -168,7 +168,8 @@ defmodule Sidereon.DateTimeTimezoneTest do
       <<0.0::little-float-64, 0.0::little-float-64, length(segments) * 1.0::little-float-64>>
 
     summary_rec =
-      summary_header <> summaries_bin <> :binary.copy(<<0>>, 1024 - byte_size(summary_header) - byte_size(summaries_bin))
+      summary_header <>
+        summaries_bin <> :binary.copy(<<0>>, 1024 - byte_size(summary_header) - byte_size(summaries_bin))
 
     name_rec = names_bin <> :binary.copy(<<0>>, 1024 - byte_size(names_bin))
 
@@ -226,7 +227,8 @@ defmodule Sidereon.DateTimeTimezoneTest do
     assert_zone_invariant(utc, &Sidereon.doppler(tle, &1, @station, 437.0e6))
 
     # Passes & Sidereon.predict_passes
-    for {_label, {z_start, z_end}} <- Enum.zip(zoned_variants(utc), zoned_variants(utc_end)) |> Enum.map(fn {{k, a}, {_, b}} -> {k, {a, b}} end) do
+    for {_label, {z_start, z_end}} <-
+          Enum.zip(zoned_variants(utc), zoned_variants(utc_end)) |> Enum.map(fn {{k, a}, {_, b}} -> {k, {a, b}} end) do
       assert_bit_equal(
         Sidereon.predict_passes(tle, @station, z_start, z_end, min_elevation: 5.0),
         Sidereon.predict_passes(tle, @station, utc, utc_end, min_elevation: 5.0)
@@ -271,8 +273,8 @@ defmodule Sidereon.DateTimeTimezoneTest do
     itrs_ref = assert_zone_invariant(utc, &Coordinates.gcrs_to_itrs(gcrs_ref, &1))
     assert_zone_invariant(utc, &Coordinates.itrs_to_gcrs(itrs_ref, &1))
     assert_zone_invariant(utc, &Coordinates.to_topocentric(gcrs_ref, &1, @station))
-    assert_zone_invariant(utc, &Coordinates.gcrs_to_mean_of_date_matrix(&1))
-    assert_zone_invariant(utc, &Coordinates.mean_of_date_to_gcrs_matrix(&1))
+    assert_zone_invariant(utc, &Coordinates.gcrs_to_mean_of_date_matrix/1)
+    assert_zone_invariant(utc, &Coordinates.mean_of_date_to_gcrs_matrix/1)
     assert_zone_invariant(utc, &Coordinates.gcrs_to_mean_of_date_vector(gcrs_ref.position, &1))
     assert_zone_invariant(utc, &Coordinates.mean_of_date_to_gcrs_vector(gcrs_ref.position, &1))
     assert_zone_invariant(utc, &Doppler.shift(gcrs_ref, &1, @station, 437.0e6))
@@ -356,7 +358,7 @@ defmodule Sidereon.DateTimeTimezoneTest do
     assert_zone_invariant(utc, &Bodies.moon_az_el(@station_km, &1))
     assert_zone_invariant(utc, &Bodies.moon_illumination(@station_km, &1))
     assert_zone_invariant(utc, &Bodies.moon_elevation_deg(@station_km, &1))
-    assert_zone_invariant(utc, &Bodies.sun_moon_gcrs_at(&1))
+    assert_zone_invariant(utc, &Bodies.sun_moon_gcrs_at/1)
 
     for {_label, {z_start, z_end}} <-
           Enum.zip(zoned_variants(win_start), zoned_variants(win_end))
@@ -445,7 +447,11 @@ defmodule Sidereon.DateTimeTimezoneTest do
     {:ok, finals_rows} = FinalsTable.rows(finals)
     mid_row = Enum.at(finals_rows, div(length(finals_rows), 2))
     eop_utc = DateTime.new!(Date.new!(mid_row.year, mid_row.month, mid_row.day), ~T[06:15:30.250000], "Etc/UTC")
-    teme_state = %{position: {5094.1801621, 6127.6446595, 6380.3445327}, velocity: {-4.746131487, 0.785818041, 5.531931288}}
+
+    teme_state = %{
+      position: {5094.1801621, 6127.6446595, 6380.3445327},
+      velocity: {-4.746131487, 0.785818041, 5.531931288}
+    }
 
     assert_zone_invariant(eop_utc, &EOP.greenwich_mean_sidereal_time_radians(tables, &1))
     assert_zone_invariant(eop_utc, &EOP.gcrs_to_itrs_matrix(tables, &1))

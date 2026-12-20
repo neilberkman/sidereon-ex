@@ -11,8 +11,7 @@ defmodule Sidereon.UtcDateTime do
           | nif_tuple()
 
   @spec to_utc(DateTime.t()) :: DateTime.t()
-  def to_utc(%DateTime{time_zone: "Etc/UTC", utc_offset: 0, std_offset: 0, calendar: Calendar.ISO} = dt),
-    do: dt
+  def to_utc(%DateTime{time_zone: "Etc/UTC", utc_offset: 0, std_offset: 0, calendar: Calendar.ISO} = dt), do: dt
 
   def to_utc(%DateTime{calendar: Calendar.ISO} = dt) do
     DateTime.shift_zone!(dt, "Etc/UTC", Calendar.UTCOnlyTimeZoneDatabase)
