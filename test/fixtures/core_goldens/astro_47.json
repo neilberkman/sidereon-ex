@@ -1,0 +1,106 @@
+{
+  "source": "sidereon-core 92dc295e732180d78f15e8e7bd00233fc646971c almanac split-JD, TCA catalog screening, and Eckstein-Hechler terms",
+  "almanac_jd": {
+    "seasons_tt_count": 4,
+    "seasons_tt_0": {
+      "jd_whole": "0x4142c62900000000",
+      "fraction": "0x3febc74800000000",
+      "kind": "MarchEquinox"
+    },
+    "seasons_tdb_0": {
+      "jd_whole": "0x4142c62900000000",
+      "fraction": "0x3febc7480a616151"
+    },
+    "seasons_neg_count": 4,
+    "seasons_neg_0": {
+      "jd_whole": "0xc0f8674000000000",
+      "fraction": "0x3fd66dd000000000"
+    },
+    "phases_tt_count": 4,
+    "phases_tt_0": {
+      "jd_whole": "0x4142c60500000000",
+      "fraction": "0x3fdfa03000000000"
+    },
+    "phase_deg_tdb": "0x40688282aa29547b",
+    "eclipses_tt_count": 4,
+    "eclipses_tt_0": {
+      "jd_whole": "0x4142c62600000000",
+      "fraction": "0x3fe9b3092d9d20c4",
+      "magnitude": "0x3ff60fdbbcf5a28b",
+      "gamma": "0x0000000000000000"
+    }
+  },
+  "tca_catalog": {
+    "default_grid_memory_bytes": 67108864,
+    "window_start": [
+      "0x4142c15f40000000",
+      "0x3fe9e8fd245879ea"
+    ],
+    "window_end": [
+      "0x4142c15f40000000",
+      "0x3fee5ac440ca4106"
+    ],
+    "hit_count": 1,
+    "error_count": 0,
+    "hit0": {
+      "primary_index": 0,
+      "primary_name": "ISS",
+      "secondary_index": 1,
+      "secondary_name": "CHASER",
+      "tca_whole": "0x4142c15f80000000",
+      "tca_fraction": "0x3fd67ca0fb2d2e2f",
+      "miss_distance_km": "0x403cf12909857d4f",
+      "rel_pos_km": [
+        "0x4019e00fa3737f00",
+        "0xc03b15b547bd6c00",
+        "0xc01f8c98413b2500"
+      ],
+      "rel_vel_km_s": [
+        "0xbf866fca51f6a000",
+        "0x3f4e65995a5c4200",
+        "0xbf88fa452a3ed400"
+      ]
+    },
+    "stats": {
+      "pairs_total": 3,
+      "discarded_radial": 0,
+      "discarded_orbit_geometry": 0,
+      "discarded_time_window": 0,
+      "discarded_grid": 2,
+      "searched_pairs": 1,
+      "unbounded_satellites": 0,
+      "time_tiles": 1
+    }
+  },
+  "eckstein_hechler": {
+    "mean_orekit_mlat": "0x3f9d74b3d9c52d60",
+    "mean_published_mlat": "0x3f9d6fa328a29173",
+    "osc_orekit_mlat": "0x3f9d6ef7657011e6",
+    "osc_published_mlat": "0x3f9d7408c376e9ec",
+    "prop_orekit_pos": [
+      "0x40b89454d3ca748d",
+      "0xc0a027dad2246bc0",
+      "0xc0a1fffa5270b453"
+    ],
+    "prop_orekit_vel": [
+      "0x400a12232fb25d1e",
+      "0x40125aa4761a798d",
+      "0x4014118d2c4d3553"
+    ],
+    "prop_published_pos": [
+      "0x40b89453a1b7b85e",
+      "0xc0a027dec6f71ebe",
+      "0xc0a1fffea685329c"
+    ],
+    "prop_published_vel": [
+      "0x400a12377e927455",
+      "0x40125aad4ce6015b",
+      "0x40141196cfeaf07b"
+    ],
+    "prop_from_mean_pub_pos": [
+      "0x40b89453a1b7b85e",
+      "0xc0a027dec6f71ebe",
+      "0xc0a1fffea685329c"
+    ]
+  }
+}
