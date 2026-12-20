@@ -29,6 +29,7 @@ defmodule Sidereon.Format.OMM do
   alias Sidereon.GNSS.Data.CelestrakTleRecord
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.UtcDateTime
 
   defmodule Epoch do
     @moduledoc """
@@ -449,7 +450,7 @@ defmodule Sidereon.Format.OMM do
       "OBJECT_ID" => el.international_designator,
       "NORAD_CAT_ID" => safe_int(el.catalog_number),
       "CLASSIFICATION_TYPE" => el.classification,
-      "EPOCH" => DateTime.to_iso8601(el.epoch),
+      "EPOCH" => el.epoch |> UtcDateTime.to_utc() |> DateTime.to_iso8601(),
       "MEAN_MOTION_DOT" => el.mean_motion_dot,
       "MEAN_MOTION_DDOT" => el.mean_motion_double_dot,
       "BSTAR" => el.bstar,

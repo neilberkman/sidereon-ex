@@ -32,6 +32,8 @@ defmodule Sidereon.Atmosphere do
   For operational use, fetch current indices from NOAA/SWPC.
   """
 
+  alias Sidereon.UtcDateTime
+
   @default_f107 150.0
   @default_f107a 150.0
   @default_ap 4.0
@@ -134,11 +136,13 @@ defmodule Sidereon.Atmosphere do
   end
 
   defp datetime_fields(%DateTime{} = dt) do
+    {{year, month, day}, {hour, minute, second, microsecond}} = UtcDateTime.to_nif_tuple(dt)
+
     {:ok,
      %{
-       year: dt.year,
-       doy: Date.day_of_year(DateTime.to_date(dt)),
-       seconds_of_day: dt.hour * 3600 + dt.minute * 60 + dt.second + elem(dt.microsecond, 0) / 1_000_000
+       year: year,
+       doy: Date.day_of_year(Date.new!(year, month, day)),
+       seconds_of_day: hour * 3600 + minute * 60 + second + microsecond / 1_000_000
      }}
   end
 

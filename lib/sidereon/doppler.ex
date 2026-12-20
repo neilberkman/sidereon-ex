@@ -49,7 +49,7 @@ defmodule Sidereon.Doppler do
   """
   @spec shift(gcrs_state(), datetime(), ground_station(), number()) :: result()
   def shift(%{position: {x, y, z}, velocity: {vx, vy, vz}}, datetime, ground_station, frequency_hz) do
-    datetime_tuple = to_nif_datetime(datetime)
+    datetime_tuple = Sidereon.UtcDateTime.to_nif_tuple(datetime)
     alt_km = ground_station.altitude_m / 1000.0
 
     {range_rate_km_s, doppler_hz, doppler_ratio} =
@@ -72,13 +72,5 @@ defmodule Sidereon.Doppler do
       doppler_hz: doppler_hz,
       doppler_ratio: doppler_ratio
     }
-  end
-
-  defp to_nif_datetime({{y, m, d}, {h, min, s}}) do
-    {{y, m, d}, {h, min, s, 0}}
-  end
-
-  defp to_nif_datetime(%DateTime{} = dt) do
-    {{dt.year, dt.month, dt.day}, {dt.hour, dt.minute, dt.second, elem(dt.microsecond, 0)}}
   end
 end

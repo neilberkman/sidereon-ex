@@ -10,6 +10,7 @@ defmodule Sidereon.GNSS.Data.Catalog do
   alias Sidereon.GNSS.Distribution.ProductIdentity
   alias Sidereon.GNSS.ExactCache
   alias Sidereon.NIF
+  alias Sidereon.UtcDateTime
 
   defmodule CatalogError do
     @moduledoc "Typed details returned by a core GNSS catalog query."
@@ -312,7 +313,7 @@ defmodule Sidereon.GNSS.Data.Catalog do
     do: {:ok, {target.year, target.month, target.day, target.hour, target.minute, target.second}}
 
   defp datetime_parts(%DateTime{} = target) do
-    utc = DateTime.from_unix!(DateTime.to_unix(target, :second), :second)
+    utc = UtcDateTime.to_utc(target)
     {:ok, {utc.year, utc.month, utc.day, utc.hour, utc.minute, utc.second}}
   end
 

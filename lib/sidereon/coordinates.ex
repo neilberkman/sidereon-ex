@@ -17,6 +17,7 @@ defmodule Sidereon.Coordinates do
   alias Sidereon.EOP.TimeTables
   alias Sidereon.Iers2010EarthOrientationProvider.FrameTransformError
   alias Sidereon.NIF
+  alias Sidereon.UtcDateTime
 
   @type vec3 :: {number(), number(), number()}
   @type state :: %{position: vec3(), velocity: vec3()}
@@ -48,7 +49,7 @@ defmodule Sidereon.Coordinates do
   """
   @spec teme_to_gcrs(state(), datetime(), keyword()) :: state()
   def teme_to_gcrs(%{position: {x, y, z}, velocity: {vx, vy, vz}}, datetime, opts \\ []) do
-    datetime_tuple = to_nif_datetime(datetime)
+    datetime_tuple = UtcDateTime.to_nif_tuple(datetime)
     skyfield_compat = Keyword.get(opts, :skyfield_compat, false)
 
     {{x_gcrs, y_gcrs, z_gcrs}, {vx_gcrs, vy_gcrs, vz_gcrs}} =
@@ -72,7 +73,7 @@ defmodule Sidereon.Coordinates do
   @spec gcrs_to_itrs(%{position: vec3()}, datetime(), keyword()) ::
           {float(), float(), float()}
   def gcrs_to_itrs(%{position: {x, y, z}}, datetime, opts \\ []) do
-    datetime_tuple = to_nif_datetime(datetime)
+    datetime_tuple = UtcDateTime.to_nif_tuple(datetime)
     skyfield_compat = Keyword.get(opts, :skyfield_compat, false)
     Sidereon.NIF.gcrs_to_itrs(x, y, z, datetime_tuple, skyfield_compat)
   end
@@ -86,7 +87,7 @@ defmodule Sidereon.Coordinates do
   """
   @spec itrs_to_gcrs(vec3(), datetime()) :: {float(), float(), float()}
   def itrs_to_gcrs({x, y, z}, datetime) do
-    datetime_tuple = to_nif_datetime(datetime)
+    datetime_tuple = UtcDateTime.to_nif_tuple(datetime)
     Sidereon.NIF.itrs_to_gcrs(x, y, z, datetime_tuple)
   end
 
@@ -140,7 +141,7 @@ defmodule Sidereon.Coordinates do
   @spec to_topocentric(%{position: vec3()}, datetime(), ground_station(), keyword()) ::
           Sidereon.LookAngle.t()
   def to_topocentric(%{position: {x, y, z}}, datetime, station, opts \\ []) do
-    datetime_tuple = to_nif_datetime(datetime)
+    datetime_tuple = UtcDateTime.to_nif_tuple(datetime)
     alt_km = station.altitude_m / 1000.0
     skyfield_compat = Keyword.get(opts, :skyfield_compat, false)
 
@@ -159,35 +160,27 @@ defmodule Sidereon.Coordinates do
     %Sidereon.LookAngle{azimuth: az, elevation: el, range_km: range}
   end
 
-  defp to_nif_datetime({{y, m, d}, {h, min, s}}) do
-    {{y, m, d}, {h, min, s, 0}}
-  end
-
-  defp to_nif_datetime(%DateTime{} = dt) do
-    {{dt.year, dt.month, dt.day}, {dt.hour, dt.minute, dt.second, elem(dt.microsecond, 0)}}
-  end
-
   @doc "Return the rotation from GCRS to the mean equator and equinox of date."
   @spec gcrs_to_mean_of_date_matrix(datetime()) :: {:ok, [Sidereon.Bodies.vector()]} | {:error, FrameTransformError.t()}
   def gcrs_to_mean_of_date_matrix(datetime),
-    do: NIF.gcrs_to_mean_of_date_matrix(to_nif_datetime(datetime)) |> decode_celestial()
+    do: NIF.gcrs_to_mean_of_date_matrix(UtcDateTime.to_nif_tuple(datetime)) |> decode_celestial()
 
   @doc "Return the rotation from the mean equator and equinox of date to GCRS."
   @spec mean_of_date_to_gcrs_matrix(datetime()) :: {:ok, [Sidereon.Bodies.vector()]} | {:error, FrameTransformError.t()}
   def mean_of_date_to_gcrs_matrix(datetime),
-    do: NIF.mean_of_date_to_gcrs_matrix(to_nif_datetime(datetime)) |> decode_celestial()
+    do: NIF.mean_of_date_to_gcrs_matrix(UtcDateTime.to_nif_tuple(datetime)) |> decode_celestial()
 
   @doc "Rotate a 3-vector from GCRS to the mean equator and equinox of date."
   @spec gcrs_to_mean_of_date_vector(vec3(), datetime()) ::
           {:ok, Sidereon.Bodies.vector()} | {:error, FrameTransformError.t()}
   def gcrs_to_mean_of_date_vector({x, y, z}, datetime),
-    do: NIF.gcrs_to_mean_of_date_vector({x / 1.0, y / 1.0, z / 1.0}, to_nif_datetime(datetime)) |> decode_celestial()
+    do: NIF.gcrs_to_mean_of_date_vector({x / 1.0, y / 1.0, z / 1.0}, UtcDateTime.to_nif_tuple(datetime)) |> decode_celestial()
 
   @doc "Rotate a 3-vector from the mean equator and equinox of date to GCRS."
   @spec mean_of_date_to_gcrs_vector(vec3(), datetime()) ::
           {:ok, Sidereon.Bodies.vector()} | {:error, FrameTransformError.t()}
   def mean_of_date_to_gcrs_vector({x, y, z}, datetime),
-    do: NIF.mean_of_date_to_gcrs_vector({x / 1.0, y / 1.0, z / 1.0}, to_nif_datetime(datetime)) |> decode_celestial()
+    do: NIF.mean_of_date_to_gcrs_vector({x / 1.0, y / 1.0, z / 1.0}, UtcDateTime.to_nif_tuple(datetime)) |> decode_celestial()
 
   @doc """
   Compute topocentric azimuth, elevation, and range from a WGS84 ground station
@@ -229,7 +222,7 @@ defmodule Sidereon.Coordinates do
            vx / 1.0,
            vy / 1.0,
            vz / 1.0,
-           to_nif_datetime(datetime),
+           UtcDateTime.to_nif_tuple(datetime),
            validity
          ) do
       {:ok, {pos, vel}} -> {:ok, %{position: pos, velocity: vel}}
@@ -249,7 +242,7 @@ defmodule Sidereon.Coordinates do
            x / 1.0,
            y / 1.0,
            z / 1.0,
-           to_nif_datetime(datetime),
+           UtcDateTime.to_nif_tuple(datetime),
            validity
          ) do
       {:ok, pos} -> {:ok, pos}
@@ -269,7 +262,7 @@ defmodule Sidereon.Coordinates do
            x / 1.0,
            y / 1.0,
            z / 1.0,
-           to_nif_datetime(datetime),
+           UtcDateTime.to_nif_tuple(datetime),
            validity
          ) do
       {:ok, pos} -> {:ok, pos}
@@ -304,7 +297,7 @@ defmodule Sidereon.Coordinates do
            station.latitude / 1.0,
            station.longitude / 1.0,
            station.altitude_m / 1000.0,
-           to_nif_datetime(datetime),
+           UtcDateTime.to_nif_tuple(datetime),
            validity
          ) do
       {:ok, {az, el, range_km}} ->

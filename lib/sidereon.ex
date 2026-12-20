@@ -14,6 +14,7 @@ defmodule Sidereon do
   alias Sidereon.GNSS.RTK
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.UtcDateTime
 
   @type vec3 :: {number(), number(), number()}
   @type ground_station :: %{
@@ -524,7 +525,7 @@ defmodule Sidereon do
 
   # Validate every entry up front so a non-`DateTime` element returns a tidy
   # `{:error, {:invalid_field, :datetimes, value}}` instead of raising a
-  # `FunctionClauseError` from `to_nif_datetime/1` before the NIF rescue runs.
+  # `FunctionClauseError` from `UtcDateTime.to_nif_tuple/1` before the NIF rescue runs.
   defp validate_datetimes(datetimes) do
     Enum.reduce_while(datetimes, {:ok, datetimes}, fn
       %DateTime{}, acc -> {:cont, acc}
@@ -533,14 +534,10 @@ defmodule Sidereon do
   end
 
   defp ground_track_nif(elements_map, datetimes, opsmode) do
-    tuples = Enum.map(datetimes, &to_nif_datetime/1)
+    tuples = Enum.map(datetimes, &UtcDateTime.to_nif_tuple/1)
     Sidereon.NIF.ground_track(elements_map, tuples, opsmode)
   rescue
     e in ErlangError -> {:error, {:nif_error, Exception.message(e)}}
-  end
-
-  defp to_nif_datetime(%DateTime{} = dt) do
-    {{dt.year, dt.month, dt.day}, {dt.hour, dt.minute, dt.second, elem(dt.microsecond, 0)}}
   end
 
   defp public_vec3({x, y, z}, _name) when is_number(x) and is_number(y) and is_number(z),
@@ -601,9 +598,7 @@ defmodule Sidereon do
   @spec look_angle(Sidereon.Elements.t(), DateTime.t(), ground_station(), keyword()) ::
           {:ok, Sidereon.LookAngle.t()} | {:error, term()}
   def look_angle(%Sidereon.Elements{} = tle, %DateTime{} = datetime, station, opts \\ []) do
-    datetime_tuple =
-      {{datetime.year, datetime.month, datetime.day},
-       {datetime.hour, datetime.minute, datetime.second, elem(datetime.microsecond, 0)}}
+    datetime_tuple = UtcDateTime.to_nif_tuple(datetime)
 
     with {:ok, opsmode} <- validate_opsmode(Keyword.get(opts, :opsmode, :afspc)),
          {:ok, elements_map} <- Sidereon.SGP4.to_nif_elements_map(tle),

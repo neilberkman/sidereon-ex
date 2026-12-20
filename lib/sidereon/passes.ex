@@ -11,6 +11,7 @@ defmodule Sidereon.Passes do
   alias Sidereon.Elements
   alias Sidereon.NIF
   alias Sidereon.SGP4
+  alias Sidereon.UtcDateTime
 
   @allowed_options [:min_elevation, :step_seconds, :opsmode]
   @allowed_opsmodes [:afspc, :improved]
@@ -166,8 +167,8 @@ defmodule Sidereon.Passes do
        station.latitude,
        station.longitude,
        station.altitude_m,
-       to_nif_datetime(start_time),
-       to_nif_datetime(end_time),
+       UtcDateTime.to_nif_tuple(start_time),
+       UtcDateTime.to_nif_tuple(end_time),
        options.min_elevation,
        options.step_seconds,
        options.opsmode
@@ -187,9 +188,5 @@ defmodule Sidereon.Passes do
       max_elevation_time: DateTime.from_unix!(max_elevation_time_us, :microsecond),
       duration_seconds: (set_us - rise_us) / 1_000_000
     }
-  end
-
-  defp to_nif_datetime(%DateTime{} = dt) do
-    {{dt.year, dt.month, dt.day}, {dt.hour, dt.minute, dt.second, elem(dt.microsecond, 0)}}
   end
 end

@@ -6,6 +6,7 @@ defmodule Sidereon.Coverage do
   alias Sidereon.Elements
   alias Sidereon.NIF
   alias Sidereon.SGP4
+  alias Sidereon.UtcDateTime
 
   @type station :: {number(), number(), number()} | %{latitude: number(), longitude: number(), altitude_m: number()}
   @type datetime ::
@@ -39,7 +40,7 @@ defmodule Sidereon.Coverage do
   """
   @spec look_angles([Elements.t()], [station()], datetime()) :: [[look_cell()]]
   def look_angles(elements, stations, datetime) when is_list(elements) and is_list(stations) do
-    NIF.coverage_look_angles(tle_maps(elements), station_terms(stations), to_nif_datetime(datetime))
+    NIF.coverage_look_angles(tle_maps(elements), station_terms(stations), UtcDateTime.to_nif_tuple(datetime))
   end
 
   @doc """
@@ -53,7 +54,7 @@ defmodule Sidereon.Coverage do
   """
   @spec look_angles_detailed([Elements.t()], [station()], datetime()) :: [[detailed_look_cell()]]
   def look_angles_detailed(elements, stations, datetime) when is_list(elements) and is_list(stations) do
-    NIF.coverage_look_angles_detailed(tle_maps(elements), station_terms(stations), to_nif_datetime(datetime))
+    NIF.coverage_look_angles_detailed(tle_maps(elements), station_terms(stations), UtcDateTime.to_nif_tuple(datetime))
   end
 
   @doc "Return a checked visibility mask; failed look-angle cells are not visible."
@@ -91,19 +92,5 @@ defmodule Sidereon.Coverage do
 
   defp station_term(%{latitude: lat_deg, longitude: lon_deg, altitude_m: alt_m}) do
     {lat_deg / 1.0, lon_deg / 1.0, alt_m / 1.0}
-  end
-
-  defp to_nif_datetime({{_y, _m, _d}, {_h, _min, _s, _us}} = datetime), do: datetime
-
-  defp to_nif_datetime({{y, m, d}, {h, min, s}}) do
-    {{y, m, d}, {h, min, s, 0}}
-  end
-
-  defp to_nif_datetime(%DateTime{} = dt) do
-    {{dt.year, dt.month, dt.day}, {dt.hour, dt.minute, dt.second, elem(dt.microsecond, 0)}}
-  end
-
-  defp to_nif_datetime(%NaiveDateTime{} = dt) do
-    {{dt.year, dt.month, dt.day}, {dt.hour, dt.minute, dt.second, elem(dt.microsecond, 0)}}
   end
 end

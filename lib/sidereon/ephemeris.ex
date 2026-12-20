@@ -39,6 +39,7 @@ defmodule Sidereon.Ephemeris do
 
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.UtcDateTime
 
   defstruct [:handle]
 
@@ -293,8 +294,8 @@ defmodule Sidereon.Ephemeris do
   # Convert a calendar epoch or Julian Date (TDB) to ephemeris seconds past
   # J2000, going through the precise time-scale and split-JD NIFs so the
   # integer-day subtraction stays exact.
-  defp to_et_seconds(%DateTime{} = dt), do: et_from_utc(dt)
-  defp to_et_seconds(%NaiveDateTime{} = dt), do: et_from_utc(dt)
+  defp to_et_seconds(%DateTime{} = dt), do: dt |> UtcDateTime.to_nif_tuple() |> et_from_utc()
+  defp to_et_seconds(%NaiveDateTime{} = dt), do: dt |> UtcDateTime.to_nif_tuple() |> et_from_utc()
 
   defp to_et_seconds(jd) when is_float(jd) do
     whole = Float.floor(jd)
@@ -304,11 +305,11 @@ defmodule Sidereon.Ephemeris do
   defp to_et_seconds(jd) when is_integer(jd), do: et_from_split(jd * 1.0, 0.0)
   defp to_et_seconds(datetime), do: {:error, {:invalid_datetime, datetime}}
 
-  defp et_from_utc(dt) do
-    second_with_micro = dt.second + elem(dt.microsecond, 0) / 1_000_000
+  defp et_from_utc({{year, month, day}, {hour, minute, second, microsecond}}) do
+    second_with_micro = second + microsecond / 1_000_000
 
     {whole, fraction} =
-      NIF.utc_to_tdb_jd_split(dt.year, dt.month, dt.day, dt.hour, dt.minute, second_with_micro)
+      NIF.utc_to_tdb_jd_split(year, month, day, hour, minute, second_with_micro)
 
     et_from_split(whole, fraction)
   rescue

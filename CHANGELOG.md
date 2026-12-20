@@ -126,6 +126,53 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Converted non-UTC `%DateTime{}` values to UTC using their own `utc_offset`
+  and `std_offset` (without requiring a time zone database) across every public
+  call that accepts a `DateTime`, instead of reading local wall-clock calendar
+  fields as UTC. Affected released calls:
+  - Since 0.9.0: `Sidereon` (`propagate/2`, `predict_passes/4,5`,
+    `teme_to_gcrs/2,3`, `geodetic/2`, `ground_track/2,3`, `eclipse/3`,
+    `look_angle/3,4`, `doppler/4`), `Sidereon.SGP4` (`propagate/2`, plus
+    `%Sidereon.Elements{epoch: ...}` in `propagate_batch/3` and
+    `propagate_with_decay_latch/3`), `Sidereon.Passes` (`predict/4,5`,
+    `predict!/4,5`), `Sidereon.Constellation` (`propagate_all/2`,
+    `visible_from/3,4`, `look_angle_arcs/3,4`, `look_angle_arcs_detailed/3,4`,
+    `ground_tracks/2,3`, `ground_tracks_detailed/2,3`, `passes/4,5`,
+    `passes_detailed/4,5`), `Sidereon.Coordinates` (`teme_to_gcrs/2,3`,
+    `gcrs_to_itrs/2,3`, `itrs_to_gcrs/2,3`, `to_topocentric/3,4`,
+    `gcrs_to_mean_of_date_matrix/1`, `mean_of_date_to_gcrs_matrix/1`,
+    `gcrs_to_mean_of_date_vector/2`, `mean_of_date_to_gcrs_vector/2`),
+    `Sidereon.Coverage` (`look_angles/3`, `look_angles_detailed/3`),
+    `Sidereon.Doppler` (`shift/4`), `Sidereon.Atmosphere` (`density/2,3`),
+    `Sidereon.Ephemeris` (`position/4`, `position!/4`), `Sidereon.Eclipse`
+    (`check/3`), `Sidereon.Angles` (`compute/3`), `Sidereon.CCSDS.CDM`
+    (`encode/1,2`), `Sidereon.Format.TLE` (`encode/1`), and
+    `Sidereon.Format.OMM` (`encode/1` for `%Sidereon.Elements{}`).
+  - Since 0.9.1: `Sidereon.Bodies` (`sun_az_el/2`, `moon_az_el/2`,
+    `moon_illumination/2`, `moon_elevation_deg/2`,
+    `find_moon_elevation_crossings/3,4`, `find_moon_transits/3,4`,
+    `sun_moon_gcrs_at/1`).
+  - Since 0.10.0: `Sidereon.Astro.Almanac` (`seasons/1,2,3`, `seasons!/1,2,3`,
+    `moon_phases/1,2,3`, `moon_phases!/1,2,3`, `planetary_events/4,5`,
+    `planetary_events!/4,5`, `meridian_transits/3,4,5`,
+    `meridian_transits!/3,4,5`, `lunar_solar_eclipses/1,2,3`,
+    `lunar_solar_eclipses!/1,2,3`) and `Sidereon.Astro.Observe` (`observe/3,4`,
+    `observe!/3,4`, `observe_spk_body/4,5`, `observe_spk_body!/4,5`,
+    `observe_spk_body_default/4`, `observe_spk_body_default!/4`,
+    `observe_barycentric_state/5,6`, `observe_barycentric_state!/5,6`).
+  - Since 0.36.0: `Sidereon.GNSS.Data` (`published_issue_age_minutes/2`,
+    `publication_status/2,3` `:now` option).
+  - Unreleased 4.7 additions: `Sidereon.EOP`
+    (`greenwich_mean_sidereal_time_radians/2,3`, `gcrs_to_itrs_matrix/2,3`),
+    `Sidereon.Coordinates` (`teme_to_gcrs_with_tables/3,4`,
+    `gcrs_to_itrs_with_tables/3,4`, `itrs_to_gcrs_with_tables/3,4`,
+    `to_topocentric_with_tables/4,5`), `Sidereon.GNSS.Almanac`
+    (`parse_sem/2,3`, `parse_yuma/2,3`, `satellite_state_at/2`,
+    `position_ecef_at/2`), and `Sidereon.GNSS.IgsErp` (`evaluate/2`,
+    `evaluate_with_options/2,3`).
+  Only `DateTime` values outside UTC (`utc_offset != 0` or `std_offset != 0`)
+  change; UTC `DateTime`, `NaiveDateTime`, and tuple inputs retain their exact
+  bits.
 - Forwarded receiver ellipsoidal `height_m` (default `0.0`) through
   `Sidereon.GNSS.Ionosphere.SlantRequest` (`ionex_slant_batch/3`) as well as
   scalar `ionex_slant_delay/8` and `ionex_slant_evaluation/9`, instead of
