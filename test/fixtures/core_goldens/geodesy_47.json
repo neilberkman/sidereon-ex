@@ -1,0 +1,859 @@
+{
+  "source": "sidereon-core 92dc295e732180d78f15e8e7bd00233fc646971c terrain_horizon, geoid, geodesic, and frame_catalog plate motion",
+  "terrain_horizon": {
+    "observer_ecef_m": [
+      "0xc135970cb9b1bb73",
+      "0xc152d2c73b260a4f",
+      "0x414cc92531f66339"
+    ],
+    "observer_geodetic": [
+      "0x3fe462ac91263b28",
+      "0xbffd99ccfcd8d467",
+      "0x405c83851eb70000"
+    ],
+    "sectors_deg": [
+      {
+        "azimuth_rad": "0x0000000000000000",
+        "azimuth_deg": "0x0000000000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf6038ca2e10911b",
+          "elevation_deg": "0xbfbd0b8a9d356ec2",
+          "range_m": "0x40b38800842e2b1b",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x3fe921fb54442d18",
+        "azimuth_deg": "0x4046800000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf60fbd37f1acd47",
+          "elevation_deg": "0xbfbe68c0b61cdb12",
+          "range_m": "0x40b38800ab22ee82",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x3ff921fb54442d18",
+        "azimuth_deg": "0x4056800000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf633ac1a270a997",
+          "elevation_deg": "0xbfc13714a85f15c0",
+          "range_m": "0x40b388012c8343fb",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x4002d97c7f3321d2",
+        "azimuth_deg": "0x4060e00000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf65b3651429ab70",
+          "elevation_deg": "0xbfc36d72b610c028",
+          "range_m": "0x40b38801d4947b8c",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x400921fb54442d18",
+        "azimuth_deg": "0x4066800000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf76d0cde69c8526",
+          "elevation_deg": "0xbfd46cf5bdce6498",
+          "range_m": "0x409f401c2f1a4a74",
+          "horizontal_range_m": "0x409f400000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x400f6a7a2955385e",
+        "azimuth_deg": "0x406c200000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf9a7c15bb42a0c0",
+          "elevation_deg": "0xbff7b5d8fed4a5b4",
+          "range_m": "0x40b3899240963492",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x4012d97c7f3321d2",
+        "azimuth_deg": "0x4070e00000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf9aa098cb938c62",
+          "elevation_deg": "0xbff7d688ec0ac19d",
+          "range_m": "0x40b38996cb89d58f",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x4015fdbbe9bba775",
+        "azimuth_deg": "0x4073b00000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf9a858c588f09b5",
+          "elevation_deg": "0xbff7be51d529dad5",
+          "range_m": "0x40b3899369a7e6fc",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      }
+    ],
+    "sectors_rad": [
+      {
+        "azimuth_rad": "0x0000000000000000",
+        "azimuth_deg": "0x0000000000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf6038ca2e10911b",
+          "elevation_deg": "0xbfbd0b8a9d356ec2",
+          "range_m": "0x40b38800842e2b1b",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x3fe921fb54442d18",
+        "azimuth_deg": "0x4046800000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf60fbd37f1acd47",
+          "elevation_deg": "0xbfbe68c0b61cdb12",
+          "range_m": "0x40b38800ab22ee82",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x3ff921fb54442d18",
+        "azimuth_deg": "0x4056800000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf633ac1a270a997",
+          "elevation_deg": "0xbfc13714a85f15c0",
+          "range_m": "0x40b388012c8343fb",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x4002d97c7f3321d2",
+        "azimuth_deg": "0x4060e00000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf65b3651429ab70",
+          "elevation_deg": "0xbfc36d72b610c028",
+          "range_m": "0x40b38801d4947b8c",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x400921fb54442d18",
+        "azimuth_deg": "0x4066800000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf76d0cde69c8526",
+          "elevation_deg": "0xbfd46cf5bdce6498",
+          "range_m": "0x409f401c2f1a4a74",
+          "horizontal_range_m": "0x409f400000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x400f6a7a2955385e",
+        "azimuth_deg": "0x406c200000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf9a7c15bb42a0c0",
+          "elevation_deg": "0xbff7b5d8fed4a5b4",
+          "range_m": "0x40b3899240963492",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x4012d97c7f3321d2",
+        "azimuth_deg": "0x4070e00000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf9aa098cb938c62",
+          "elevation_deg": "0xbff7d688ec0ac19d",
+          "range_m": "0x40b38996cb89d58f",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x4015fdbbe9bba775",
+        "azimuth_deg": "0x4073b00000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf9a858c588f09b5",
+          "elevation_deg": "0xbff7be51d529dad5",
+          "range_m": "0x40b3899369a7e6fc",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      }
+    ],
+    "sectors_itrf": [
+      {
+        "azimuth_rad": "0x0000000000000000",
+        "azimuth_deg": "0x0000000000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf6038ca2e10911b",
+          "elevation_deg": "0xbfbd0b8a9d356ec2",
+          "range_m": "0x40b38800842e2b1b",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x3fe921fb54442d18",
+        "azimuth_deg": "0x4046800000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf60fbd37f1acd47",
+          "elevation_deg": "0xbfbe68c0b61cdb12",
+          "range_m": "0x40b38800ab22ee82",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x3ff921fb54442d18",
+        "azimuth_deg": "0x4056800000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf633ac1a270a997",
+          "elevation_deg": "0xbfc13714a85f15c0",
+          "range_m": "0x40b388012c8343fb",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x4002d97c7f3321d2",
+        "azimuth_deg": "0x4060e00000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf65b3651429ab70",
+          "elevation_deg": "0xbfc36d72b610c028",
+          "range_m": "0x40b38801d4947b8c",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x400921fb54442d18",
+        "azimuth_deg": "0x4066800000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf76d0cde69c8526",
+          "elevation_deg": "0xbfd46cf5bdce6498",
+          "range_m": "0x409f401c2f1a4a74",
+          "horizontal_range_m": "0x409f400000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x400f6a7a2955385e",
+        "azimuth_deg": "0x406c200000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf9a7c15bb42a0c0",
+          "elevation_deg": "0xbff7b5d8fed4a5b4",
+          "range_m": "0x40b3899240963492",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x4012d97c7f3321d2",
+        "azimuth_deg": "0x4070e00000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf9aa098cb938c62",
+          "elevation_deg": "0xbff7d688ec0ac19d",
+          "range_m": "0x40b38996cb89d58f",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x4015fdbbe9bba775",
+        "azimuth_deg": "0x4073b00000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf9a858c588f09b5",
+          "elevation_deg": "0xbff7be51d529dad5",
+          "range_m": "0x40b3899369a7e6fc",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      }
+    ],
+    "sectors_geo": [
+      {
+        "azimuth_rad": "0x0000000000000000",
+        "azimuth_deg": "0x0000000000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf9a38e4fba616a0",
+          "elevation_deg": "0xbff779b215a91f4a",
+          "range_m": "0x40b3898a01a136af",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x3fe921fb54442d18",
+        "azimuth_deg": "0x4046800000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf60fbd37f0fcac5",
+          "elevation_deg": "0xbfbe68c0b609248d",
+          "range_m": "0x40b38800ab22eb28",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x3ff921fb54442d18",
+        "azimuth_deg": "0x4056800000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf633ac1a2637019",
+          "elevation_deg": "0xbfc13714a8533ee6",
+          "range_m": "0x40b388012c83441b",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x4002d97c7f3321d2",
+        "azimuth_deg": "0x4060e00000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf65b3651423c0ee",
+          "elevation_deg": "0xbfc36d72b60b744c",
+          "range_m": "0x40b38801d4947cce",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x400921fb54442d18",
+        "azimuth_deg": "0x4066800000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf9a2ea621a78789",
+          "elevation_deg": "0xbff77085fc5dcbcc",
+          "range_m": "0x40b38988c3c9c5b3",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x400f6a7a2955385e",
+        "azimuth_deg": "0x406c200000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf9a7c15bb40c3b7",
+          "elevation_deg": "0xbff7b5d8fed2faa4",
+          "range_m": "0x40b3899240963555",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x4012d97c7f3321d2",
+        "azimuth_deg": "0x4070e00000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf9aa098cb9183a5",
+          "elevation_deg": "0xbff7d688ec08ef6d",
+          "range_m": "0x40b38996cb89d40f",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x4015fdbbe9bba775",
+        "azimuth_deg": "0x4073b00000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf9a858c588db778",
+          "elevation_deg": "0xbff7be51d528ac06",
+          "range_m": "0x40b3899369a7e326",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      }
+    ],
+    "sectors_nearest": [
+      {
+        "azimuth_rad": "0x0000000000000000",
+        "azimuth_deg": "0x0000000000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf63784fa8a0f99d",
+          "elevation_deg": "0xbfc16e2ff97c72b7",
+          "range_m": "0x40b38801390b7060",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x3fe921fb54442d18",
+        "azimuth_deg": "0x4046800000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf638179aac3ae0c",
+          "elevation_deg": "0xbfc176643afe30ec",
+          "range_m": "0x40b388013ca7b40f",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x3ff921fb54442d18",
+        "azimuth_deg": "0x4056800000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf6398269033a386",
+          "elevation_deg": "0xbfc18ab10b368d8d",
+          "range_m": "0x40b3880143aa953a",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x4002d97c7f3321d2",
+        "azimuth_deg": "0x4060e00000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf63b1e97bf429d6",
+          "elevation_deg": "0xbfc1a1c11fbfef42",
+          "range_m": "0x40b3880148d2ea88",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x400921fb54442d18",
+        "azimuth_deg": "0x4066800000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf75310d1f6c53ce",
+          "elevation_deg": "0xbfd2f8c229dcf2cb",
+          "range_m": "0x409f401813c2ecd3",
+          "horizontal_range_m": "0x409f400000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x400f6a7a2955385e",
+        "azimuth_deg": "0x406c200000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf9a3969673859cd",
+          "elevation_deg": "0xbff77a28a22294fd",
+          "range_m": "0x40b3898a1ff68783",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x4012d97c7f3321d2",
+        "azimuth_deg": "0x4070e00000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf9a3754f2fa01db",
+          "elevation_deg": "0xbff7784bf4a6504d",
+          "range_m": "0x40b38989edb9828e",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x4015fdbbe9bba775",
+        "azimuth_deg": "0x4073b00000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf9a3359eb5f5554",
+          "elevation_deg": "0xbff774bbac3ea727",
+          "range_m": "0x40b3898963ec2860",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      }
+    ],
+    "sectors_partial": [
+      {
+        "azimuth_rad": "0x0000000000000000",
+        "azimuth_deg": "0x0000000000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf69db1c5a942ab4",
+          "elevation_deg": "0xbfc725bc712a41b8",
+          "range_m": "0x40a770055cf0ad24",
+          "horizontal_range_m": "0x40a7700000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x3fe921fb54442d18",
+        "azimuth_deg": "0x4046800000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf5ccaf383ac7ff3",
+          "elevation_deg": "0xbfb9c6d195deb2ee",
+          "range_m": "0x40b76fffd478092e",
+          "horizontal_range_m": "0x40b7700000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x3ff921fb54442d18",
+        "azimuth_deg": "0x4056800000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf606cd9a5951152",
+          "elevation_deg": "0xbfbd68c15a085ea3",
+          "range_m": "0x40b77000319821d6",
+          "horizontal_range_m": "0x40b7700000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x4002d97c7f3321d2",
+        "azimuth_deg": "0x4060e00000000000",
+        "status": {
+          "kind": "unknown",
+          "reason": "missing_tile",
+          "lat_index": 35,
+          "lon_index": -106
+        }
+      },
+      {
+        "azimuth_rad": "0x400921fb54442d18",
+        "azimuth_deg": "0x4066800000000000",
+        "status": {
+          "kind": "unknown",
+          "reason": "missing_tile",
+          "lat_index": 35,
+          "lon_index": -107
+        }
+      },
+      {
+        "azimuth_rad": "0x400f6a7a2955385e",
+        "azimuth_deg": "0x406c200000000000",
+        "status": {
+          "kind": "unknown",
+          "reason": "missing_tile",
+          "lat_index": 35,
+          "lon_index": -107
+        }
+      },
+      {
+        "azimuth_rad": "0x4012d97c7f3321d2",
+        "azimuth_deg": "0x4070e00000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf9262f4b20bec35",
+          "elevation_deg": "0xbff075e2d0fc7ca3",
+          "range_m": "0x40b770ddb7fdb9fb",
+          "horizontal_range_m": "0x40b7700000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x4015fdbbe9bba775",
+        "azimuth_deg": "0x4073b00000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbf924f08b09784f6",
+          "elevation_deg": "0xbff0640d0dc82a3b",
+          "range_m": "0x40b770dbadf8f900",
+          "horizontal_range_m": "0x40b7700000000000"
+        }
+      }
+    ],
+    "sectors_geoid_partial": [
+      {
+        "azimuth_rad": "0x0000000000000000",
+        "azimuth_deg": "0x0000000000000000",
+        "status": {
+          "kind": "unknown",
+          "reason": "geoid_no_data"
+        }
+      },
+      {
+        "azimuth_rad": "0x3fe921fb54442d18",
+        "azimuth_deg": "0x4046800000000000",
+        "status": {
+          "kind": "unknown",
+          "reason": "geoid_no_data"
+        }
+      },
+      {
+        "azimuth_rad": "0x3ff921fb54442d18",
+        "azimuth_deg": "0x4056800000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbfde002396c4151e",
+          "elevation_deg": "0xc03adb9e351f453d",
+          "range_m": "0x40b5e2583b79f38a",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x4002d97c7f3321d2",
+        "azimuth_deg": "0x4060e00000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbfde0121f3630f9a",
+          "elevation_deg": "0xc03adc81ec8d82ae",
+          "range_m": "0x40b5e282f4f931bc",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x400921fb54442d18",
+        "azimuth_deg": "0x4066800000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbfde048513fc5cf0",
+          "elevation_deg": "0xc03adf8a37800808",
+          "range_m": "0x40b5e317a6a61868",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x400f6a7a2955385e",
+        "azimuth_deg": "0x406c200000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbfde085e37d0a99d",
+          "elevation_deg": "0xc03ae2fc28f28c8b",
+          "range_m": "0x40b5e3c357489348",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x4012d97c7f3321d2",
+        "azimuth_deg": "0x4070e00000000000",
+        "status": {
+          "kind": "known",
+          "elevation_rad": "0xbfde0a8605e62e7d",
+          "elevation_deg": "0xc03ae4ea29576fa7",
+          "range_m": "0x40b5e4241be5eb07",
+          "horizontal_range_m": "0x40b3880000000000"
+        }
+      },
+      {
+        "azimuth_rad": "0x4015fdbbe9bba775",
+        "azimuth_deg": "0x4073b00000000000",
+        "status": {
+          "kind": "unknown",
+          "reason": "geoid_no_data"
+        }
+      }
+    ],
+    "target_high": [
+      "0xc137bfc132a9e7cc",
+      "0xc154b4a7f44371be",
+      "0x414faa0f508f06bf"
+    ],
+    "target_low": [
+      "0xc1355fc77a65b704",
+      "0xc152a29728a31991",
+      "0x414c7f742ee71fac"
+    ],
+    "verdict_high": "Clear",
+    "verdict_low": "Blocked"
+  },
+  "geoid": {
+    "prvi_pt": [
+      "0x40323d3a06d3a123",
+      "0x407258b4e81b4e55"
+    ],
+    "prvi_gtx_bilinear": "0xc04388362f0a3d68",
+    "prvi_gtx_bilinear_fused": "0xc04388362f0a3d68",
+    "prvi_gtx_biquadratic": "0xc0438887da78d4fd",
+    "prvi_gtx_biquadratic_rad": "0xc0438887da78d4fd",
+    "prvi_bin_le_intg": "0xc04388654c8db6f5",
+    "prvi_bin_be_intg": "0xc0438866b0cc1f6e",
+    "prvi_bin_le_intg_rad": "0xc04388654c8db6f5",
+    "prvi_ortho_checked_deg": "0x4064507fb989d424",
+    "prvi_ellip_checked_deg": "0x4055189a2685f152",
+    "prvi_ortho_checked_rad": "0x406450885d049ba6",
+    "prvi_ellip_checked_rad": "0x40551888df90624e",
+    "alaska_pt": [
+      "0x404e051eb851eb86",
+      "0x40667e8f5c28f5fa"
+    ],
+    "alaska_bin_intg": "0xbfe19e38da01c6c2",
+    "alaska_bin_biquadratic": "0xbfe19dce41ad433c",
+    "nrcan_nodata_count": 40,
+    "raf18_pt": [
+      "0x4047840000000000",
+      "0xbfb333333333427b"
+    ],
+    "raf18_bilinear": "0x404758830e000000",
+    "isg_dms_pt": [
+      "0x4042c9d0369d036a",
+      "0xc05aef92c5f92c5f"
+    ],
+    "isg_dms_biquadratic": "0xc02ef5b847da8a04",
+    "isg_dms_model_name": "ColFFTWG2020",
+    "isg_deg_pt": [
+      "0x4025d1743e963dc4",
+      "0xc05324dea897635f"
+    ],
+    "isg_deg_biquadratic": "0xc01a31865d7cb2ba",
+    "custom_cell_centered_bilinear": "0x402249ba5e353f89",
+    "custom_nodata_count": 1
+  },
+  "geodesic": {
+    "grs80_total_area_m2": "0x42fcfe6e831d5db4",
+    "grs80_polar_radius_m": "0x41583fc4141ae027",
+    "sphere_total_area_m2": "0x42fcfe6a3a9259c4",
+    "prolate_polar_radius_m": "0x415892ef97ae147b",
+    "grs80_inv": {
+      "s12_m": "0x416d45e71e18510f",
+      "azi1_deg": "0x400a72395d7c91de",
+      "azi2_deg": "0x40662f9c6311801f",
+      "a12_deg": "0x406141a35abe40a9",
+      "m12_m": "0x415069b3d995b190",
+      "scale12": "0xbfe798aab78601f8",
+      "scale21": "0xbfe7cb1ca09a5954"
+    },
+    "grs80_dir": {
+      "lat2_deg": "0x40500d65458442af",
+      "lon2_deg": "0xc016369b0f465b10",
+      "azi2_deg": "0x40571f4bc1cdf0f4",
+      "s12_m": "0x415312d000000000",
+      "a12_deg": "0x40467b8221392ddd",
+      "m12_m": "0x41512f03eb09ba4e",
+      "scale12": "0x3fe6ac4c0f2aa4e2",
+      "scale21": "0x3fe6b091375b48d8"
+    },
+    "sphere_inv_s12_m": "0x4169a32acbd63bea",
+    "prolate_dir_lat2_lon2": [
+      "0xc02458751c945c3b",
+      "0xc064f0b4770c1145"
+    ],
+    "octant_wgs84": {
+      "vertices": 3,
+      "perimeter_m": "0x417ca1c1da148fec",
+      "area_m2": "0x42ccfe6e831ebb87"
+    },
+    "octant_rev_unsigned": {
+      "vertices": 3,
+      "perimeter_m": "0x417ca1c1da148fec",
+      "area_m2": "0x42f95ea0b2bae416"
+    },
+    "octant_grs80": {
+      "vertices": 3,
+      "perimeter_m": "0x417ca1c1da13e36a",
+      "area_m2": "0x42ccfe6e831d5db4"
+    },
+    "antimeridian": {
+      "vertices": 4,
+      "perimeter_m": "0x41593d0e9c4af70a",
+      "area_m2": "0x4281de32f0fb9a07"
+    },
+    "polyline_wgs84": {
+      "vertices": 4,
+      "perimeter_m": "0x411cb625a0da7194",
+      "area_m2": null
+    },
+    "polyline_sphere": {
+      "vertices": 4,
+      "perimeter_m": "0x411cbeba4a454ff4",
+      "area_m2": null
+    },
+    "with_holes": {
+      "exterior_area_m2": "0x4226ecdcb852dcae",
+      "holes_area_m2": "0x4206eca159e566f1",
+      "area_m2": "0x422131b461d982f2",
+      "perimeter_m": "0x41344ff44d0d8f19",
+      "hole_count": 1
+    },
+    "with_holes_opts": {
+      "exterior_area_m2": "0x42fcfdb71c38f8f0",
+      "holes_area_m2": "0x4206eca159e566f1",
+      "area_m2": "0x42fcfd8942f64525",
+      "perimeter_m": "0x41344ff44d0d8f19",
+      "hole_count": 1
+    },
+    "preview_pt": {
+      "vertices": 3,
+      "perimeter_m": "0x417ca1c1da148fec",
+      "area_m2": "0x42ccfe6e831ebb87"
+    },
+    "preview_pt_opts": {
+      "vertices": 3,
+      "perimeter_m": "0x417ca1c1da148fec",
+      "area_m2": "0x42f95ea0b2bae416"
+    },
+    "preview_edge": {
+      "vertices": 3,
+      "perimeter_m": "0x417ca1c1da134802",
+      "area_m2": "0x42ccfe6e831ad940"
+    },
+    "preview_edge_opts": {
+      "vertices": 3,
+      "perimeter_m": "0x417ca1c1da134802",
+      "area_m2": "0x42ccfe6e831ad940"
+    },
+    "inc_after_edge": {
+      "vertices": 3,
+      "perimeter_m": "0x417ca1c1da134802",
+      "area_m2": "0x42ccfe6e831ad940"
+    },
+    "inc_cur_pt": [
+      "0x40567ffffffcfe64",
+      "0x4056800000000000"
+    ]
+  },
+  "plate_motion": {
+    "itrf2014_pole_count": 11,
+    "itrf2020_pole_count": 13,
+    "orb_m_per_year": [
+      "0x3f383f91e646f156",
+      "0x3f36f0068db8bac7",
+      "0x3f483f91e646f156"
+    ],
+    "orb_mm_per_year": [
+      "0x3fd7ae147ae147ae",
+      "0x3fd6666666666666",
+      "0x3fe7ae147ae147ae"
+    ],
+    "pole_eura_omega_rad_per_year": [
+      "0xbdfc5197b4e0813a",
+      "0xbe259d251afe2c6b",
+      "0x3e2f5bdb91b4d760"
+    ],
+    "v_wtzr_2014": [
+      "0xbf903844242e451a",
+      "0x3f919b11132af0e0",
+      "0x3f84b3818625b4a9"
+    ],
+    "v_wtzr_2020": [
+      "0xbf8ef3d2a7427347",
+      "0x3f919ec323be562e",
+      "0x3f85bb2a96ee9f94"
+    ],
+    "v_wtzr_2020_rot": [
+      "0xbf8fb5cf3674aad2",
+      "0x3f91430309877343",
+      "0x3f843731788a307f"
+    ],
+    "enu_alic_2020": [
+      "0x3fa0526f3dc221e4",
+      "0x3fae323a5d437d0b",
+      "0xbf3d236fc4e22fc0"
+    ],
+    "disp_wtzr": [
+      "0xbfcd04957cce4c13",
+      "0x3fd084d6f18270cb",
+      "0x3fc45f77ed7fb59b"
+    ],
+    "prop_wtzr": [
+      "0x414f181e4367bf4d",
+      "0x412c701baaf8ff5c",
+      "0x415251080969c276"
+    ],
+    "xform_14_to_20_pos": [
+      "0x414f181e3b0f7631",
+      "0x412c701bd7801bcc",
+      "0x415251080d3be2b5"
+    ],
+    "xform_14_to_20_vel": [
+      "0xbf8ef3d2d5a28e1b",
+      "0x3f919ec316dbd392",
+      "0x3f85bb2a7fef8746"
+    ],
+    "xform_20_to_etrf_pos": [
+      "0x414f181e951e561d",
+      "0x412c701a46f21684",
+      "0x41525107ef5eef36"
+    ],
+    "xform_20_to_etrf_vel": [
+      "0xbc40000000000000",
+      "0xbef868d1456f0800",
+      "0x3ed2f2e6e8e53800"
+    ]
+  }
+}

@@ -174,7 +174,7 @@ impl MmapTerrainResource {
         }
     }
 
-    fn read(&self) -> RwLockReadGuard<'_, MmapTerrain<'static>> {
+    pub(crate) fn read(&self) -> RwLockReadGuard<'_, MmapTerrain<'static>> {
         self.terrain.read().expect("terrain resource lock poisoned")
     }
 
@@ -187,7 +187,7 @@ impl MmapTerrainResource {
 
 /// Loaded EGM96 15-minute geoid grid for explicit datum conversion.
 pub struct Egm96FifteenMinuteGeoidResource {
-    geoid: Egm96FifteenMinuteGeoid,
+    pub(crate) geoid: Egm96FifteenMinuteGeoid,
 }
 
 #[rustler::resource_impl]

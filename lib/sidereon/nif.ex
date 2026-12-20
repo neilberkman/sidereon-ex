@@ -4289,4 +4289,141 @@ defmodule Sidereon.NIF do
   def satellite_events_report_event_free_arcs(_report, _target), do: :erlang.nif_error(:nif_not_loaded)
   def satellite_events_report_combine(_first, _other), do: :erlang.nif_error(:nif_not_loaded)
   def satellite_events_seed_history_s_at(_post_event_j2000_s, _epoch_j2000_s), do: :erlang.nif_error(:nif_not_loaded)
+
+  # --- Terrain Horizon ---
+  def terrain_horizon_default_options, do: :erlang.nif_error(:nif_not_loaded)
+  def terrain_horizon_compute_mmap(_terrain, _station, _options), do: :erlang.nif_error(:nif_not_loaded)
+  def terrain_horizon_compute_dted(_terrain, _station, _options), do: :erlang.nif_error(:nif_not_loaded)
+  def terrain_horizon_sectors(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def terrain_horizon_len(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def terrain_horizon_is_empty(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def terrain_horizon_observer_ecef_m(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def terrain_horizon_observer_geodetic(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def terrain_horizon_metadata(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def terrain_horizon_sector_at_azimuth_deg(_handle, _azimuth_deg), do: :erlang.nif_error(:nif_not_loaded)
+  def terrain_horizon_sector_at_azimuth_rad(_handle, _azimuth_rad), do: :erlang.nif_error(:nif_not_loaded)
+  def terrain_horizon_verdict_rad(_handle, _azimuth_rad, _elevation_rad), do: :erlang.nif_error(:nif_not_loaded)
+  def terrain_horizon_verdict_deg(_handle, _azimuth_deg, _elevation_deg), do: :erlang.nif_error(:nif_not_loaded)
+  def terrain_horizon_verdict_for_target(_handle, _x_m, _y_m, _z_m), do: :erlang.nif_error(:nif_not_loaded)
+
+  # --- Geoid 4.7 ---
+  def geoid_nodata_constants, do: :erlang.nif_error(:nif_not_loaded)
+  def geoid_egm96_grid, do: :erlang.nif_error(:nif_not_loaded)
+  def geoid_reference_frame_parse_label(_label), do: :erlang.nif_error(:nif_not_loaded)
+  def geoid_reference_frame_matches(_left, _right), do: :erlang.nif_error(:nif_not_loaded)
+  def geoid_reference_frame_display(_frame), do: :erlang.nif_error(:nif_not_loaded)
+  def geoid_vertical_datum_parse_label(_label), do: :erlang.nif_error(:nif_not_loaded)
+  def geoid_vertical_datum_display(_datum), do: :erlang.nif_error(:nif_not_loaded)
+  def geoid_interpolation_display(_method), do: :erlang.nif_error(:nif_not_loaded)
+  def geoid_length_unit_to_meters_factor(_unit), do: :erlang.nif_error(:nif_not_loaded)
+  def geoid_reference_preset(_preset), do: :erlang.nif_error(:nif_not_loaded)
+  def geoid_grid_from_proj_gtx(_bytes), do: :erlang.nif_error(:nif_not_loaded)
+  def geoid_grid_from_proj_gtx_with_unit(_bytes, _unit), do: :erlang.nif_error(:nif_not_loaded)
+  def geoid_grid_from_ngs_bin(_bytes), do: :erlang.nif_error(:nif_not_loaded)
+  def geoid_grid_from_ngs_bin_with_reference(_bytes, _reference), do: :erlang.nif_error(:nif_not_loaded)
+  def geoid_grid_from_isg(_bytes), do: :erlang.nif_error(:nif_not_loaded)
+  def geoid_grid_from_samples(_spec, _values, _nodata_sentinel), do: :erlang.nif_error(:nif_not_loaded)
+
+  def geoid_grid_new_cell_centered(_south_deg, _west_deg, _dlat_deg, _dlon_deg, _n_lat, _n_lon, _values_m),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def geoid_grid_metadata(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def geoid_grid_with_reference(_handle, _reference), do: :erlang.nif_error(:nif_not_loaded)
+  def geoid_grid_is_nodata(_handle, _row, _col), do: :erlang.nif_error(:nif_not_loaded)
+  def geoid_grid_sample_m(_handle, _row, _col), do: :erlang.nif_error(:nif_not_loaded)
+  def geoid_grid_check_frame_compatibility(_handle, _frame), do: :erlang.nif_error(:nif_not_loaded)
+  def geoid_grid_undulation_biquadratic_deg(_handle, _lat_deg, _lon_deg), do: :erlang.nif_error(:nif_not_loaded)
+  def geoid_grid_undulation_biquadratic_rad(_handle, _lat_rad, _lon_rad), do: :erlang.nif_error(:nif_not_loaded)
+  def geoid_grid_undulation_ngs_intg_deg(_handle, _lat_deg, _lon_deg), do: :erlang.nif_error(:nif_not_loaded)
+  def geoid_grid_undulation_ngs_intg_rad(_handle, _lat_rad, _lon_rad), do: :erlang.nif_error(:nif_not_loaded)
+  def geoid_grid_undulation_checked_rad(_handle, _lat_rad, _lon_rad, _method), do: :erlang.nif_error(:nif_not_loaded)
+  def geoid_grid_undulation_checked_deg(_handle, _lat_deg, _lon_deg, _method), do: :erlang.nif_error(:nif_not_loaded)
+  def geoid_grid_undulation_or_gap_rad(_handle, _lat_rad, _lon_rad, _method), do: :erlang.nif_error(:nif_not_loaded)
+  def geoid_grid_undulation_or_gap_deg(_handle, _lat_deg, _lon_deg, _method), do: :erlang.nif_error(:nif_not_loaded)
+
+  def geoid_grid_orthometric_height_checked_rad(_handle, _h_m, _lat_rad, _lon_rad, _frame, _method),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def geoid_grid_orthometric_height_checked_deg(_handle, _h_m, _lat_deg, _lon_deg, _frame, _method),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def geoid_grid_ellipsoidal_height_checked_rad(_handle, _h_m, _lat_rad, _lon_rad, _frame, _method),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def geoid_grid_ellipsoidal_height_checked_deg(_handle, _h_m, _lat_deg, _lon_deg, _frame, _method),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def geoid_grid_orthometric_height_or_gap_rad(_handle, _h_m, _lat_rad, _lon_rad, _frame, _method),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def geoid_grid_orthometric_height_or_gap_deg(_handle, _h_m, _lat_deg, _lon_deg, _frame, _method),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def geoid_grid_ellipsoidal_height_or_gap_rad(_handle, _h_m, _lat_rad, _lon_rad, _frame, _method),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def geoid_grid_ellipsoidal_height_or_gap_deg(_handle, _h_m, _lat_deg, _lon_deg, _frame, _method),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  # --- Geodesic 4.7 ---
+  def geodesic_ellipsoid_new(_equatorial_radius_m, _flattening), do: :erlang.nif_error(:nif_not_loaded)
+  def geodesic_ellipsoid_wgs84, do: :erlang.nif_error(:nif_not_loaded)
+  def geodesic_ellipsoid_grs80, do: :erlang.nif_error(:nif_not_loaded)
+  def geodesic_ellipsoid_sphere(_radius_m), do: :erlang.nif_error(:nif_not_loaded)
+  def geodesic_ellipsoid_properties(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def geodesic_ellipsoid_direct(_handle, _lat1_deg, _lon1_deg, _azi1_deg, _s12_m), do: :erlang.nif_error(:nif_not_loaded)
+
+  def geodesic_ellipsoid_inverse(_handle, _lat1_deg, _lon1_deg, _lat2_deg, _lon2_deg),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def geodesic_ellipsoid_polygon_area_perimeter(_handle, _vertices, _reverse, _signed),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def geodesic_ellipsoid_polyline_length(_handle, _vertices), do: :erlang.nif_error(:nif_not_loaded)
+
+  def geodesic_ellipsoid_polygon_with_holes_area_perimeter(_handle, _exterior, _holes, _reverse, _signed),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def geodesic_polygon_new(_ellipsoid, _is_polyline), do: :erlang.nif_error(:nif_not_loaded)
+  def geodesic_polygon_wgs84(_is_polyline), do: :erlang.nif_error(:nif_not_loaded)
+  def geodesic_polygon_clear(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def geodesic_polygon_info(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def geodesic_polygon_add_point(_handle, _lat_deg, _lon_deg), do: :erlang.nif_error(:nif_not_loaded)
+  def geodesic_polygon_add_edge(_handle, _azi_deg, _length_m), do: :erlang.nif_error(:nif_not_loaded)
+  def geodesic_polygon_compute(_handle, _reverse, _signed), do: :erlang.nif_error(:nif_not_loaded)
+  def geodesic_polygon_test_point(_handle, _lat_deg, _lon_deg, _reverse, _signed), do: :erlang.nif_error(:nif_not_loaded)
+  def geodesic_polygon_test_edge(_handle, _azi_deg, _length_m, _reverse, _signed), do: :erlang.nif_error(:nif_not_loaded)
+  def geodesic_polygon_area_perimeter_wgs84(_vertices, _reverse, _signed), do: :erlang.nif_error(:nif_not_loaded)
+  def geodesic_polyline_length_wgs84(_vertices), do: :erlang.nif_error(:nif_not_loaded)
+
+  def geodesic_polygon_with_holes_area_perimeter_wgs84(_exterior, _holes, _reverse, _signed),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  # --- FrameCatalog Plate Motion ---
+  def frame_catalog_plate_code(_plate), do: :erlang.nif_error(:nif_not_loaded)
+  def frame_catalog_plate_name(_plate), do: :erlang.nif_error(:nif_not_loaded)
+  def frame_catalog_plate_from_name(_name), do: :erlang.nif_error(:nif_not_loaded)
+  def frame_catalog_plate_model_reference_frame(_model), do: :erlang.nif_error(:nif_not_loaded)
+  def frame_catalog_plate_model_provenance(_model), do: :erlang.nif_error(:nif_not_loaded)
+  def frame_catalog_plate_motion_poles(_model), do: :erlang.nif_error(:nif_not_loaded)
+  def frame_catalog_plate_rotation_pole(_plate, _model), do: :erlang.nif_error(:nif_not_loaded)
+  def frame_catalog_plate_motion_origin_rate_bias(_model), do: :erlang.nif_error(:nif_not_loaded)
+  def frame_catalog_plate_velocity(_position_m, _plate, _model), do: :erlang.nif_error(:nif_not_loaded)
+  def frame_catalog_plate_velocity_enu(_position_m, _plate, _model), do: :erlang.nif_error(:nif_not_loaded)
+
+  def frame_catalog_plate_displacement(_position_m, _plate, _model, _from_epoch_year, _to_epoch_year),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def frame_catalog_propagate_position_on_plate(_position_m, _plate, _model, _from_epoch_year, _to_epoch_year),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def frame_catalog_transform_between_epochs(
+        _position_m,
+        _from_frame,
+        _source_epoch_year,
+        _to_frame,
+        _target_epoch_year,
+        _plate,
+        _model
+      ), do: :erlang.nif_error(:nif_not_loaded)
 end

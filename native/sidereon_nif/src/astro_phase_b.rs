@@ -101,7 +101,7 @@ struct EphemerisSampleRowTerm {
 }
 
 pub struct DtedTerrainResource {
-    terrain: std::sync::Mutex<DtedTerrain>,
+    pub(crate) terrain: std::sync::Mutex<DtedTerrain>,
 }
 
 pub struct DtedTileResource {

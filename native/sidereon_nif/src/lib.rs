@@ -106,6 +106,7 @@ mod ssr_bias_exclusion;
 mod staleness;
 mod static_positioning;
 mod tdm;
+mod terrain_horizon;
 mod terrain_store;
 mod tides;
 mod time;
