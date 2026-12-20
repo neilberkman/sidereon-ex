@@ -334,4 +334,85 @@ defmodule Sidereon.ValidationTerms47Test do
 
     assert FrameCatalog.TectonicPlate.from_name(123) == nil
   end
+
+  test "4-tuple UTC datetimes refuse out-of-range seconds and microseconds instead of folding", ctx do
+    station = %{latitude: 40.0, longitude: -105.0, altitude_m: 0.0}
+    state = %{position: {7000.0, 0.0, 0.0}, velocity: {0.0, 7.5, 0.0}}
+
+    bad_eop_tuples = [
+      {{2026, 11, 1}, {12, 0, -1, 2_000_000}},
+      {{2026, 11, 1}, {12, 0, -1, 0}},
+      {{2026, 11, 1}, {12, 0, 61, 0}},
+      {{2026, 11, 1}, {12, 0, 10, -500_000}},
+      {{2026, 11, 1}, {12, 0, 10, 1_000_000}},
+      {{2026, 11, 1}, {12, 0, 10, 1_500_000}}
+    ]
+
+    for bad_dt <- bad_eop_tuples do
+      assert {:error, %FrameTransformError{kind: :invalid_input}} =
+               EOP.greenwich_mean_sidereal_time_radians(ctx.tables, bad_dt)
+
+      assert {:error, %FrameTransformError{kind: :invalid_input}} =
+               EOP.gcrs_to_itrs_matrix(ctx.tables, bad_dt)
+
+      assert {:error, %FrameTransformError{kind: :invalid_input}} =
+               Coordinates.teme_to_gcrs_with_tables(state, bad_dt, ctx.tables)
+
+      assert {:error, %FrameTransformError{kind: :invalid_input}} =
+               Coordinates.gcrs_to_itrs_with_tables(%{position: {7000.0, 0.0, 0.0}}, bad_dt, ctx.tables)
+
+      assert {:error, %FrameTransformError{kind: :invalid_input}} =
+               Coordinates.itrs_to_gcrs_with_tables({7000.0, 0.0, 0.0}, bad_dt, ctx.tables)
+
+      assert {:error, %FrameTransformError{kind: :invalid_input}} =
+               Coordinates.to_topocentric_with_tables(%{position: {7000.0, 0.0, 0.0}}, bad_dt, station, ctx.tables)
+
+      assert {:error, %{kind: :invalid_input}} =
+               Sidereon.NIF.eop_gmst_radians_with_tables(ctx.tables.handle, bad_dt, :strict)
+    end
+
+    bad_gnss_tuples = [
+      {{2026, 2, 1}, {0, 0, -1, 2_000_000}},
+      {{2026, 2, 1}, {0, 0, -1, 0}},
+      {{2026, 2, 1}, {0, 0, 61, 0}},
+      {{2026, 2, 1}, {0, 0, 10, -500_000}},
+      {{2026, 2, 1}, {0, 0, 10, 1_000_000}},
+      {{2026, 2, 1}, {0, 0, 10, 1_500_000}}
+    ]
+
+    for bad_dt <- bad_gnss_tuples do
+      assert {:error, %AlmanacError{}} = Almanac.parse_sem(ctx.sem_bytes, bad_dt)
+      assert {:error, %AlmanacError{}} = Almanac.parse_yuma(ctx.yuma_bytes, bad_dt)
+      assert {:error, %AlmanacError{}} = Almanac.satellite_state_at(ctx.rec, bad_dt)
+      assert {:error, %AlmanacError{}} = Almanac.position_ecef_at(ctx.rec, bad_dt)
+    end
+
+    bad_erp_tuples = [
+      {{2024, 2, 5}, {0, 0, -1, 2_000_000}},
+      {{2024, 2, 5}, {0, 0, -1, 0}},
+      {{2024, 2, 5}, {0, 0, 61, 0}},
+      {{2024, 2, 5}, {0, 0, 10, -500_000}},
+      {{2024, 2, 5}, {0, 0, 10, 1_000_000}},
+      {{2024, 2, 5}, {0, 0, 10, 1_500_000}}
+    ]
+
+    for bad_dt <- bad_erp_tuples do
+      assert {:error, %ErpError{}} = IgsErp.evaluate(ctx.erp, bad_dt)
+      assert {:error, %ErpError{}} = IgsErp.evaluate_with_options(ctx.erp, bad_dt)
+    end
+
+    # Valid boundary seconds and microseconds succeed.
+    assert {:ok, _} = EOP.greenwich_mean_sidereal_time_radians(ctx.tables, {{2026, 11, 1}, {12, 0, 0, 0}})
+    assert {:ok, _} = EOP.greenwich_mean_sidereal_time_radians(ctx.tables, {{2026, 11, 1}, {12, 0, 59, 999_999}})
+
+    assert {:ok, _} =
+             Coordinates.gcrs_to_itrs_with_tables(
+               %{position: {7000.0, 0.0, 0.0}},
+               {{2026, 11, 1}, {12, 0, 59, 999_999}},
+               ctx.tables
+             )
+
+    assert {:ok, _} = Almanac.parse_sem(ctx.sem_bytes, {{2026, 2, 1}, {0, 0, 59, 999_999}})
+    assert {:ok, _} = IgsErp.evaluate(ctx.erp, {{2024, 2, 5}, {0, 0, 59, 999_999}})
+  end
 end

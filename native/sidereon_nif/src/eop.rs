@@ -1399,6 +1399,22 @@ fn time_scales_from_datetime_with_tables<'a>(
             ),
             message: "invalid datetime tuple".to_string(),
         })?;
+    if !(0..=60).contains(&second) || !(0..1_000_000).contains(&microsecond) {
+        return Err(Refusal {
+            kind: atoms::invalid_input(),
+            detail: detail_map(
+                env,
+                &[
+                    (atoms::field(), "datetime".encode(env)),
+                    (
+                        atoms::reason(),
+                        "second must be in 0..=60 and microsecond in 0..1_000_000".encode(env),
+                    ),
+                ],
+            ),
+            message: "second must be in 0..=60 and microsecond in 0..1_000_000".to_string(),
+        });
+    }
     let second_with_micro = second as f64 + microsecond as f64 / 1_000_000.0;
     TimeScales::from_utc_validated_with_tables(
         year,
