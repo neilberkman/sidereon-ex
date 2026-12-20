@@ -1217,6 +1217,64 @@ fn mean_of_date_to_gcrs_matrix<'a>(env: Env<'a>, datetime: Term<'a>) -> NifResul
 }
 
 #[rustler::nif]
+fn teme_to_gcrs_matrix<'a>(env: Env<'a>, datetime: Term<'a>) -> NifResult<Term<'a>> {
+    frame_matrix_result(
+        env,
+        datetime,
+        sidereon_core::astro::frames::transforms::teme_to_gcrs_matrix,
+    )
+}
+
+#[rustler::nif]
+#[allow(clippy::too_many_arguments)]
+fn teme_to_gcrs_matrix_from_time_scales<'a>(
+    env: Env<'a>,
+    jd_whole: f64,
+    ut1_fraction: f64,
+    tt_fraction: f64,
+    tdb_fraction: f64,
+    jd_ut1: f64,
+    jd_tt: f64,
+    jd_tdb: f64,
+    ut1_degraded: rustler::Atom,
+) -> Term<'a> {
+    let before_atom = rustler::Atom::from_str(env, "before_coverage").ok();
+    let after_atom = rustler::Atom::from_str(env, "after_coverage").ok();
+    let ut1_degraded = if ut1_degraded == rustler::types::atom::nil() {
+        None
+    } else if Some(ut1_degraded) == before_atom {
+        Some(sidereon_core::astro::time::DegradeReason::BeforeCoverage)
+    } else if Some(ut1_degraded) == after_atom {
+        Some(sidereon_core::astro::time::DegradeReason::AfterCoverage)
+    } else {
+        return errors::encode_result(
+            env,
+            Err::<Vec<Vec3>, _>(earth_orientation::frame_error(
+                env,
+                sidereon_core::astro::frames::transforms::FrameTransformError::InvalidInput {
+                    field: "ut1_degraded",
+                    reason: "must be nil, :before_coverage, or :after_coverage",
+                },
+            )),
+        );
+    };
+    let ts = TimeScales {
+        jd_whole,
+        ut1_fraction,
+        tt_fraction,
+        tdb_fraction,
+        jd_ut1,
+        jd_tt,
+        jd_tdb,
+        ut1_degraded,
+    };
+    let outcome = sidereon_core::astro::frames::transforms::teme_to_gcrs_matrix(&ts)
+        .map(|matrix| matrix.map(vector_tuple).to_vec())
+        .map_err(|error| earth_orientation::frame_error(env, error));
+    errors::encode_result(env, outcome)
+}
+
+#[rustler::nif]
 fn gcrs_to_mean_of_date_vector<'a>(
     env: Env<'a>,
     vector: Vec3,

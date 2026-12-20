@@ -29,8 +29,10 @@ defmodule Sidereon.GNSS.Troposphere do
   with its sign.
   """
 
+  alias Sidereon.GNSS.Time.RtklibEpoch
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.Validation.{NativeResult, Numbers, Options, Terms}
 
   @typedoc "Failure reason returned by checked troposphere mapping."
   @type mapping_error :: :below_mapping_elevation | :above_mapping_elevation | :outside_mapping_height | term()
@@ -238,6 +240,98 @@ defmodule Sidereon.GNSS.Troposphere do
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :tropo_slant_delay_detailed)
   end
 
+  @doc """
+  Tropospheric hydrostatic and wet mapping factors at an
+  `Sidereon.GNSS.Time.RtklibEpoch`.
+
+  Preserves the full binary64 fractional second of `epoch` when evaluating the
+  day-of-year (Niell) or modified Julian date (VMF1).
+
+  ## Options
+
+    * `:model` - `:niell` (default) or `{:vmf1, ah, aw}` where `ah` and `aw`
+      are finite hydrostatic and wet VMF1 `a` coefficients.
+
+  Returns `{:ok, %{dry: dry, wet: wet}}` or `{:error, reason}`.
+  """
+  @spec mapping_at_rtklib_epoch(number(), number(), number(), RtklibEpoch.t(), keyword()) ::
+          {:ok, %{dry: float(), wet: float()}} | {:error, term()}
+  def mapping_at_rtklib_epoch(elevation_deg, lat_deg, height_m, epoch, opts \\ []) do
+    with {:ok, el} <- Numbers.finite_float(elevation_deg, on_error: &{:invalid_field, :elevation_deg, &1}),
+         {:ok, lat} <- Numbers.finite_float(lat_deg, on_error: &{:invalid_field, :lat_deg, &1}),
+         {:ok, h} <- Numbers.finite_float(height_m, on_error: &{:invalid_field, :height_m, &1}),
+         {:ok, handle} <- rtklib_epoch_handle(epoch),
+         {:ok, model} <- validate_mapping_options(opts) do
+      NIF.tropo_mapping_at_rtklib_epoch(model, el, lat, h, handle)
+      |> NativeResult.map_value(fn {dry, wet} -> %{dry: dry, wet: wet} end)
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :tropo_mapping_at_rtklib_epoch)
+  end
+
+  @doc """
+  Detailed sibling of `mapping_at_rtklib_epoch/5` returning typed core refusals.
+  """
+  @spec mapping_at_rtklib_epoch_detailed(number(), number(), number(), RtklibEpoch.t(), keyword()) ::
+          detailed_result(%{dry: float(), wet: float()})
+  def mapping_at_rtklib_epoch_detailed(elevation_deg, lat_deg, height_m, epoch, opts \\ []) do
+    with {:ok, el} <- Numbers.finite_float(elevation_deg, on_error: &{:invalid_field, :elevation_deg, &1}),
+         {:ok, lat} <- Numbers.finite_float(lat_deg, on_error: &{:invalid_field, :lat_deg, &1}),
+         {:ok, h} <- Numbers.finite_float(height_m, on_error: &{:invalid_field, :height_m, &1}),
+         {:ok, handle} <- rtklib_epoch_handle(epoch),
+         {:ok, model} <- validate_mapping_options(opts) do
+      NIF.tropo_mapping_at_rtklib_epoch_detailed(model, el, lat, h, handle)
+      |> NativeResult.map_value(fn {dry, wet} -> %{dry: dry, wet: wet} end)
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :tropo_mapping_at_rtklib_epoch_detailed)
+  end
+
+  @doc """
+  Full slant tropospheric delay in positive meters at an
+  `Sidereon.GNSS.Time.RtklibEpoch`.
+
+  Matches `slant_delay/6` while reading the whole seconds and binary64 second
+  fraction of `epoch` directly without projecting onto integer nanoseconds or a
+  split-Julian-date day fraction. All inputs are validated before evaluation,
+  returning `{:ok, 0.0}` for valid sub-horizon elevations or out-of-range
+  heights and `{:error, reason}` for invalid inputs.
+  """
+  @spec slant_delay_at_rtklib_epoch(number(), number(), number(), number(), map(), RtklibEpoch.t()) ::
+          {:ok, float()} | {:error, term()}
+  def slant_delay_at_rtklib_epoch(elevation_deg, lat_deg, lon_deg, height_m, met, epoch) do
+    with {:ok, el} <- Numbers.finite_float(elevation_deg, on_error: &{:invalid_field, :elevation_deg, &1}),
+         {:ok, lat} <- Numbers.finite_float(lat_deg, on_error: &{:invalid_field, :lat_deg, &1}),
+         {:ok, lon} <- Numbers.finite_float(lon_deg, on_error: &{:invalid_field, :lon_deg, &1}),
+         {:ok, h} <- Numbers.finite_float(height_m, on_error: &{:invalid_field, :height_m, &1}),
+         {:ok, p, t, rh} <- meteorology_checked(met),
+         {:ok, handle} <- rtklib_epoch_handle(epoch) do
+      NIF.tropo_slant_at_rtklib_epoch(el, lat, lon, h, p, t, rh, handle)
+      |> NativeResult.wrap_value()
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :tropo_slant_at_rtklib_epoch)
+  end
+
+  @doc """
+  Detailed sibling of `slant_delay_at_rtklib_epoch/6` returning typed core refusals.
+  """
+  @spec slant_delay_at_rtklib_epoch_detailed(number(), number(), number(), number(), map(), RtklibEpoch.t()) ::
+          detailed_result(float())
+  def slant_delay_at_rtklib_epoch_detailed(elevation_deg, lat_deg, lon_deg, height_m, met, epoch) do
+    with {:ok, el} <- Numbers.finite_float(elevation_deg, on_error: &{:invalid_field, :elevation_deg, &1}),
+         {:ok, lat} <- Numbers.finite_float(lat_deg, on_error: &{:invalid_field, :lat_deg, &1}),
+         {:ok, lon} <- Numbers.finite_float(lon_deg, on_error: &{:invalid_field, :lon_deg, &1}),
+         {:ok, h} <- Numbers.finite_float(height_m, on_error: &{:invalid_field, :height_m, &1}),
+         {:ok, p, t, rh} <- meteorology_checked(met),
+         {:ok, handle} <- rtklib_epoch_handle(epoch) do
+      NIF.tropo_slant_at_rtklib_epoch_detailed(el, lat, lon, h, p, t, rh, handle)
+      |> NativeResult.wrap_value()
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :tropo_slant_at_rtklib_epoch_detailed)
+  end
+
   # --- helpers -------------------------------------------------------------
 
   defp meteorology(%{pressure_hpa: p, temperature_k: t, relative_humidity: rh})
@@ -246,4 +340,49 @@ defmodule Sidereon.GNSS.Troposphere do
   end
 
   defp meteorology(_other), do: {:error, :bad_meteorology}
+
+  defp meteorology_checked(%{pressure_hpa: p, temperature_k: t, relative_humidity: rh}) do
+    with {:ok, pf} <- Numbers.finite_float(p, on_error: fn _ -> :bad_meteorology end),
+         {:ok, tf} <- Numbers.finite_float(t, on_error: fn _ -> :bad_meteorology end),
+         {:ok, rhf} <- Numbers.finite_float(rh, on_error: fn _ -> :bad_meteorology end) do
+      {:ok, pf, tf, rhf}
+    end
+  end
+
+  defp meteorology_checked(_other), do: {:error, :bad_meteorology}
+
+  defp rtklib_epoch_handle(epoch) do
+    with {:ok, %RtklibEpoch{handle: handle}} <- Terms.struct_of(epoch, RtklibEpoch, fn _ -> :bad_epoch end) do
+      if is_reference(handle), do: {:ok, handle}, else: {:error, :bad_epoch}
+    end
+  end
+
+  defp validate_mapping_options(opts) do
+    with {:ok, opts} <-
+           Options.validate(opts,
+             allowed: [:model],
+             on_error: &format_option_error/1
+           ) do
+      case Keyword.get(opts, :model, :niell) do
+        :niell ->
+          {:ok, :niell}
+
+        {:vmf1, ah, aw} ->
+          with {:ok, ah_f} <- Numbers.finite_float(ah, on_error: fn _ -> {:invalid_option, {:model, {:vmf1, ah, aw}}} end),
+               {:ok, aw_f} <- Numbers.finite_float(aw, on_error: fn _ -> {:invalid_option, {:model, {:vmf1, ah, aw}}} end) do
+            {:ok, {:vmf1, ah_f, aw_f}}
+          end
+
+        other ->
+          {:error, {:invalid_option, {:model, other}}}
+      end
+    end
+  end
+
+  defp format_option_error(:not_keyword), do: {:invalid_option, :opts}
+  defp format_option_error({:wrong_struct, mod}), do: {:invalid_option, {:wrong_struct, mod}}
+  defp format_option_error({:unsupported, key}), do: {:invalid_option, {:unsupported, key}}
+  defp format_option_error({:unknown, key}), do: {:invalid_option, key}
+  defp format_option_error({:conflict, a, b}), do: {:invalid_option, {:conflict, a, b}}
+  defp format_option_error({:contradicts_data, key, reason}), do: {:invalid_option, {key, reason}}
 end

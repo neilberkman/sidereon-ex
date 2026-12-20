@@ -133,6 +133,113 @@ defmodule Sidereon do
     as: :predict
 
   @doc """
+  Predict visible passes over a ground station retaining full-precision event
+  instants (`%Sidereon.ExactPass{}`).
+
+  See `Sidereon.Passes.predict_exact/5` for full documentation.
+  """
+  @spec predict_exact_passes(
+          Sidereon.Elements.t(),
+          Sidereon.Passes.ground_station(),
+          DateTime.t() | NaiveDateTime.t() | tuple(),
+          DateTime.t() | NaiveDateTime.t() | tuple(),
+          keyword()
+        ) ::
+          {:ok, [Sidereon.ExactPass.t()]} | {:error, Sidereon.Passes.predict_error()}
+  defdelegate predict_exact_passes(tle, ground_station, start_time, end_time, opts \\ []),
+    to: Sidereon.Passes,
+    as: :predict_exact
+
+  @doc """
+  Predict full-precision visible passes under an explicit UT1 validity mode.
+
+  See `Sidereon.Passes.predict_exact_with_validity/5` for full documentation.
+  """
+  @spec predict_exact_passes_with_validity(
+          Sidereon.Elements.t(),
+          Sidereon.Passes.ground_station(),
+          DateTime.t() | NaiveDateTime.t() | tuple(),
+          DateTime.t() | NaiveDateTime.t() | tuple(),
+          keyword()
+        ) ::
+          {:ok, %{passes: [Sidereon.ExactPass.t()], degraded: Sidereon.Passes.degrade_reason()}}
+          | {:error, Sidereon.Passes.predict_error()}
+  defdelegate predict_exact_passes_with_validity(tle, ground_station, start_time, end_time, opts \\ []),
+    to: Sidereon.Passes,
+    as: :predict_exact_with_validity
+
+  @doc """
+  Convert a full-precision pass instant to a UTC `Sidereon.GNSS.Time.RtklibEpoch`.
+
+  See `Sidereon.Passes.pass_instant_to_utc_epoch/1`.
+  """
+  @spec pass_instant_to_utc_epoch(Sidereon.Passes.instant_input()) ::
+          {:ok, Sidereon.GNSS.Time.RtklibEpoch.t()} | {:error, term()}
+  defdelegate pass_instant_to_utc_epoch(instant), to: Sidereon.Passes
+
+  @doc """
+  Compute the topocentric look angle from a ground station to a satellite at a
+  full-precision instant.
+
+  See `Sidereon.Passes.look_angle_at_instant/4`.
+  """
+  @spec look_angle_at_instant(
+          Sidereon.Elements.t(),
+          Sidereon.Passes.instant_input(),
+          Sidereon.Passes.ground_station(),
+          keyword()
+        ) :: {:ok, Sidereon.LookAngle.t()} | {:error, term()}
+  defdelegate look_angle_at_instant(tle, instant, ground_station, opts \\ []), to: Sidereon.Passes
+
+  @doc """
+  Compute the topocentric look angle at a full-precision instant under an
+  explicit UT1 validity mode.
+
+  See `Sidereon.Passes.look_angle_at_instant_with_validity/4`.
+  """
+  @spec look_angle_at_instant_with_validity(
+          Sidereon.Elements.t(),
+          Sidereon.Passes.instant_input(),
+          Sidereon.Passes.ground_station(),
+          keyword()
+        ) ::
+          {:ok, %{look_angle: Sidereon.LookAngle.t(), degraded: Sidereon.Passes.degrade_reason()}}
+          | {:error, term()}
+  defdelegate look_angle_at_instant_with_validity(tle, instant, ground_station, opts \\ []),
+    to: Sidereon.Passes
+
+  @doc """
+  Compute topocentric look angles for one satellite over a list of
+  full-precision instants.
+
+  See `Sidereon.Passes.look_angle_arc_at_instants/4`.
+  """
+  @spec look_angle_arc_at_instants(
+          Sidereon.Elements.t(),
+          [Sidereon.Passes.instant_input()],
+          Sidereon.Passes.ground_station(),
+          keyword()
+        ) :: {:ok, [Sidereon.LookAngle.t()]} | {:error, term()}
+  defdelegate look_angle_arc_at_instants(tle, instants, ground_station, opts \\ []), to: Sidereon.Passes
+
+  @doc """
+  Compute topocentric look angles for one satellite over a list of
+  full-precision instants under an explicit UT1 validity mode.
+
+  See `Sidereon.Passes.look_angle_arc_at_instants_with_validity/4`.
+  """
+  @spec look_angle_arc_at_instants_with_validity(
+          Sidereon.Elements.t(),
+          [Sidereon.Passes.instant_input()],
+          Sidereon.Passes.ground_station(),
+          keyword()
+        ) ::
+          {:ok, %{look_angles: [Sidereon.LookAngle.t()], degraded: Sidereon.Passes.degrade_reason()}}
+          | {:error, term()}
+  defdelegate look_angle_arc_at_instants_with_validity(tle, instants, ground_station, opts \\ []),
+    to: Sidereon.Passes
+
+  @doc """
   Compute the angle between satellite nadir and the Sun direction.
 
   See `Sidereon.Angles.sun_angle/2` for details.
@@ -191,6 +298,13 @@ defmodule Sidereon do
               ),
               to: Sidereon.Conjunction
 
+  @doc """
+  Find local TCA candidates and compute collision probability at each TCA.
+
+  Supplied `:primary_covariance_km2` and `:secondary_covariance_km2` matrices
+  must be in **GCRS** (km²); rotate TEME covariances with
+  `teme_to_gcrs_position_covariance/2`. See `Sidereon.Conjunction.find_tca_conjunctions/8`.
+  """
   defdelegate find_tca_conjunctions(
                 primary_line1,
                 primary_line2,
@@ -214,6 +328,14 @@ defmodule Sidereon do
               ),
               to: Sidereon.Conjunction
 
+  @doc """
+  Screen one primary TLE against a secondary catalog and compute collision
+  probability for each hit.
+
+  Supplied `:primary_covariance_km2` and `:secondary_covariance_km2` matrices
+  must be in **GCRS** (km²); rotate TEME covariances with
+  `teme_to_gcrs_position_covariance/2`. See `Sidereon.Conjunction.screen_tca_conjunctions/8`.
+  """
   defdelegate screen_tca_conjunctions(
                 primary_line1,
                 primary_line2,
@@ -225,6 +347,15 @@ defmodule Sidereon do
                 opts \\ []
               ),
               to: Sidereon.Conjunction
+
+  @doc """
+  Rotate a 3x3 TEME position covariance matrix (km²) into **GCRS** at a split
+  Julian date or TCA candidate epoch.
+
+  See `Sidereon.Conjunction.teme_to_gcrs_position_covariance/2`.
+  """
+  defdelegate teme_to_gcrs_position_covariance(covariance_teme_km2, time),
+    to: Sidereon.Conjunction
 
   defdelegate solve_rtk_float(config), to: RTK
   defdelegate solve_rtk_fixed(config), to: RTK

@@ -1,0 +1,477 @@
+{
+  "source": "sidereon-core 3a77edb9d44e4647e548e8359b1be1dd735d369d exact_passes_and_media_47",
+  "iss_tle": [
+    "1 25544U 98067A   24354.52609954  .00020888  00000-0  37042-3 0  9993",
+    "2 25544  51.6393 213.2584 0006955  37.7614  87.9783 15.49970085000007"
+  ],
+  "noaa_tle": [
+    "1 33591U 09005A   24354.48204123  .00000182  00000-0  12345-3 0  9996",
+    "2 33591  99.0451 352.1234 0014210 121.4567 238.7890 14.12512345812348"
+  ],
+  "station": {
+    "latitude": "0x4049c0f27bb2fec5",
+    "longitude": "0xbfc05bc01a36e2eb",
+    "altitude_m": "0x4026000000000000"
+  },
+  "window": {
+    "start_us": 1734602400000000,
+    "end_us": 1734624000000000
+  },
+  "clipped_window": {
+    "start_us": 1734605126901947,
+    "end_us": 1734605593415393
+  },
+  "passes_improved": [
+    {
+      "aos": {
+        "kind": "julian_date",
+        "scale": "TT",
+        "jd_whole": "0x4142c5fb80000000",
+        "fraction": "0x3fee51a3f6c00000"
+      },
+      "los": {
+        "kind": "julian_date",
+        "scale": "TT",
+        "jd_whole": "0x4142c5fb80000000",
+        "fraction": "0x3fee84fcb9400000"
+      },
+      "culmination": {
+        "kind": "julian_date",
+        "scale": "TT",
+        "jd_whole": "0x4142c5fb80000000",
+        "fraction": "0x3fee6b3f36800000"
+      },
+      "max_elevation_deg": "0x402918326e3d1443",
+      "utc_pass": {
+        "aos_us": 1734604991867978,
+        "los_us": 1734605533415393,
+        "culmination_us": 1734605261935916,
+        "max_elevation_deg": "0x402918326e3d1443"
+      }
+    },
+    {
+      "aos": {
+        "kind": "julian_date",
+        "scale": "TT",
+        "jd_whole": "0x4142c5fc00000000",
+        "fraction": "0x3f8bf7fe30000000"
+      },
+      "los": {
+        "kind": "julian_date",
+        "scale": "TT",
+        "jd_whole": "0x4142c5fc00000000",
+        "fraction": "0x3f95965208000000"
+      },
+      "culmination": {
+        "kind": "julian_date",
+        "scale": "TT",
+        "jd_whole": "0x4142c5fc00000000",
+        "fraction": "0x3f91c578a0000000"
+      },
+      "max_elevation_deg": "0x40478993f2e79480",
+      "utc_pass": {
+        "aos_us": 1734610710746474,
+        "los_us": 1734611352235089,
+        "culmination_us": 1734611030275499,
+        "max_elevation_deg": "0x40478993f2e79480"
+      }
+    },
+    {
+      "aos": {
+        "kind": "julian_date",
+        "scale": "TT",
+        "jd_whole": "0x4142c5fc00000000",
+        "fraction": "0x3fb4a9a1cc000000"
+      },
+      "los": {
+        "kind": "julian_date",
+        "scale": "TT",
+        "jd_whole": "0x4142c5fc00000000",
+        "fraction": "0x3fb698911a000000"
+      },
+      "culmination": {
+        "kind": "julian_date",
+        "scale": "TT",
+        "jd_whole": "0x4142c5fc00000000",
+        "fraction": "0x3fb5a097c2000000"
+      },
+      "max_elevation_deg": "0x4055a892eed2f1f9",
+      "utc_pass": {
+        "aos_us": 1734616504451963,
+        "los_us": 1734617156953875,
+        "culmination_us": 1734616830035029,
+        "max_elevation_deg": "0x4055a892eed2f1f9"
+      }
+    },
+    {
+      "aos": {
+        "kind": "julian_date",
+        "scale": "TT",
+        "jd_whole": "0x4142c5fc00000000",
+        "fraction": "0x3fc2ee9a14000000"
+      },
+      "los": {
+        "kind": "julian_date",
+        "scale": "TT",
+        "jd_whole": "0x4142c5fc00000000",
+        "fraction": "0x3fc3e55085000000"
+      },
+      "culmination": {
+        "kind": "julian_date",
+        "scale": "TT",
+        "jd_whole": "0x4142c5fc00000000",
+        "fraction": "0x3fc369ef16000000"
+      },
+      "max_elevation_deg": "0x4050eacd30979ffb",
+      "utc_pass": {
+        "aos_us": 1734622309942018,
+        "los_us": 1734622960453919,
+        "culmination_us": 1734622635133978,
+        "max_elevation_deg": "0x4050eacd30979ffb"
+      }
+    }
+  ],
+  "passes_afspc": [
+    {
+      "aos": {
+        "kind": "julian_date",
+        "scale": "TT",
+        "jd_whole": "0x4142c5fb80000000",
+        "fraction": "0x3fee51a3f6c00000"
+      },
+      "los": {
+        "kind": "julian_date",
+        "scale": "TT",
+        "jd_whole": "0x4142c5fb80000000",
+        "fraction": "0x3fee84fcb9400000"
+      },
+      "culmination": {
+        "kind": "julian_date",
+        "scale": "TT",
+        "jd_whole": "0x4142c5fb80000000",
+        "fraction": "0x3fee6b3f36800000"
+      },
+      "max_elevation_deg": "0x402918326e3d1443",
+      "utc_pass": {
+        "aos_us": 1734604991867978,
+        "los_us": 1734605533415393,
+        "culmination_us": 1734605261935916,
+        "max_elevation_deg": "0x402918326e3d1443"
+      }
+    },
+    {
+      "aos": {
+        "kind": "julian_date",
+        "scale": "TT",
+        "jd_whole": "0x4142c5fc00000000",
+        "fraction": "0x3f8bf7fe30000000"
+      },
+      "los": {
+        "kind": "julian_date",
+        "scale": "TT",
+        "jd_whole": "0x4142c5fc00000000",
+        "fraction": "0x3f95965208000000"
+      },
+      "culmination": {
+        "kind": "julian_date",
+        "scale": "TT",
+        "jd_whole": "0x4142c5fc00000000",
+        "fraction": "0x3f91c578a0000000"
+      },
+      "max_elevation_deg": "0x40478993f2e79480",
+      "utc_pass": {
+        "aos_us": 1734610710746474,
+        "los_us": 1734611352235089,
+        "culmination_us": 1734611030275499,
+        "max_elevation_deg": "0x40478993f2e79480"
+      }
+    },
+    {
+      "aos": {
+        "kind": "julian_date",
+        "scale": "TT",
+        "jd_whole": "0x4142c5fc00000000",
+        "fraction": "0x3fb4a9a1cc000000"
+      },
+      "los": {
+        "kind": "julian_date",
+        "scale": "TT",
+        "jd_whole": "0x4142c5fc00000000",
+        "fraction": "0x3fb698911a000000"
+      },
+      "culmination": {
+        "kind": "julian_date",
+        "scale": "TT",
+        "jd_whole": "0x4142c5fc00000000",
+        "fraction": "0x3fb5a097c2000000"
+      },
+      "max_elevation_deg": "0x4055a892eed2f1f9",
+      "utc_pass": {
+        "aos_us": 1734616504451963,
+        "los_us": 1734617156953875,
+        "culmination_us": 1734616830035029,
+        "max_elevation_deg": "0x4055a892eed2f1f9"
+      }
+    },
+    {
+      "aos": {
+        "kind": "julian_date",
+        "scale": "TT",
+        "jd_whole": "0x4142c5fc00000000",
+        "fraction": "0x3fc2ee9a14000000"
+      },
+      "los": {
+        "kind": "julian_date",
+        "scale": "TT",
+        "jd_whole": "0x4142c5fc00000000",
+        "fraction": "0x3fc3e55085000000"
+      },
+      "culmination": {
+        "kind": "julian_date",
+        "scale": "TT",
+        "jd_whole": "0x4142c5fc00000000",
+        "fraction": "0x3fc369ef16000000"
+      },
+      "max_elevation_deg": "0x4050eacd30979ffb",
+      "utc_pass": {
+        "aos_us": 1734622309942018,
+        "los_us": 1734622960453919,
+        "culmination_us": 1734622635133978,
+        "max_elevation_deg": "0x4050eacd30979ffb"
+      }
+    }
+  ],
+  "passes_masked": [
+    {
+      "aos": {
+        "kind": "nanos",
+        "scale": "UTC",
+        "nanos": "787877171542854000"
+      },
+      "los": {
+        "kind": "nanos",
+        "scale": "UTC",
+        "nanos": "787877352473898000"
+      },
+      "culmination": {
+        "kind": "nanos",
+        "scale": "UTC",
+        "nanos": "787877261897943000"
+      },
+      "max_elevation_deg": "0x402918328463975a",
+      "utc_pass": {
+        "aos_us": 1734605171542854,
+        "los_us": 1734605352473898,
+        "culmination_us": 1734605261897943,
+        "max_elevation_deg": "0x402918328463975a"
+      }
+    },
+    {
+      "aos": {
+        "kind": "nanos",
+        "scale": "UTC",
+        "nanos": "787882837453895000"
+      },
+      "los": {
+        "kind": "nanos",
+        "scale": "UTC",
+        "nanos": "787883224321975000"
+      },
+      "culmination": {
+        "kind": "nanos",
+        "scale": "UTC",
+        "nanos": "787883030344845000"
+      },
+      "max_elevation_deg": "0x404789945e8de8ff",
+      "utc_pass": {
+        "aos_us": 1734610837453895,
+        "los_us": 1734611224321975,
+        "culmination_us": 1734611030344845,
+        "max_elevation_deg": "0x404789945e8de8ff"
+      }
+    },
+    {
+      "aos": {
+        "kind": "nanos",
+        "scale": "UTC",
+        "nanos": "787888629149914000"
+      },
+      "los": {
+        "kind": "nanos",
+        "scale": "UTC",
+        "nanos": "787889031571238000"
+      },
+      "culmination": {
+        "kind": "nanos",
+        "scale": "UTC",
+        "nanos": "787888830041271000"
+      },
+      "max_elevation_deg": "0x4055a8924d36d986",
+      "utc_pass": {
+        "aos_us": 1734616629149914,
+        "los_us": 1734617031571238,
+        "culmination_us": 1734616830041271,
+        "max_elevation_deg": "0x4055a8924d36d986"
+      }
+    },
+    {
+      "aos": {
+        "kind": "nanos",
+        "scale": "UTC",
+        "nanos": "787894435251559000"
+      },
+      "los": {
+        "kind": "nanos",
+        "scale": "UTC",
+        "nanos": "787894834954839000"
+      },
+      "culmination": {
+        "kind": "nanos",
+        "scale": "UTC",
+        "nanos": "787894635030011000"
+      },
+      "max_elevation_deg": "0x4050eacf60c31740",
+      "utc_pass": {
+        "aos_us": 1734622435251559,
+        "los_us": 1734622834954839,
+        "culmination_us": 1734622635030011,
+        "max_elevation_deg": "0x4050eacf60c31740"
+      }
+    }
+  ],
+  "passes_clipped": [
+    {
+      "aos": {
+        "kind": "nanos",
+        "scale": "UTC",
+        "nanos": "787877126901947000"
+      },
+      "los": {
+        "kind": "julian_date",
+        "scale": "TT",
+        "jd_whole": "0x4142c5fb80000000",
+        "fraction": "0x3fee84fe8c800000"
+      },
+      "culmination": {
+        "kind": "julian_date",
+        "scale": "TT",
+        "jd_whole": "0x4142c5fb80000000",
+        "fraction": "0x3fee6b3e41000000"
+      },
+      "max_elevation_deg": "0x40291832848ee2fb",
+      "utc_pass": {
+        "aos_us": 1734605126901947,
+        "los_us": 1734605533490589,
+        "culmination_us": 1734605261896407,
+        "max_elevation_deg": "0x40291832848ee2fb"
+      }
+    }
+  ],
+  "permissive_window": {
+    "start_us": 1893456000000000,
+    "end_us": 1893470400000000,
+    "degraded": "AfterCoverage",
+    "pass_count": 0
+  },
+  "batch_counts": [
+    4,
+    3
+  ],
+  "single_look_culmination": [
+    "0x40614b0a42b9eaf6",
+    "0x402918326e3d14ed",
+    "0x4094df0168b4185f"
+  ],
+  "arc_looks": [
+    [
+      "0x406870c4ba9b0d76",
+      "0x3f6233d7a3d6fe37",
+      "0x40a239f1092796da"
+    ],
+    [
+      "0x40614b0a42b9eaf6",
+      "0x402918326e3d14ed",
+      "0x4094df0168b4185f"
+    ],
+    [
+      "0x40545b6171b3e99c",
+      "0xbf4988120fec1dc8",
+      "0x40a25efa223bbf37"
+    ]
+  ],
+  "batch_looks": [
+    [
+      [
+        "0x406870c4ba9b0d76",
+        "0x3f6233d7a3d6fe37",
+        "0x40a239f1092796da"
+      ],
+      [
+        "0x40614b0a42b9eaf6",
+        "0x402918326e3d14ed",
+        "0x4094df0168b4185f"
+      ],
+      [
+        "0x40545b6171b3e99c",
+        "0xbf4988120fec1dc8",
+        "0x40a25efa223bbf37"
+      ]
+    ],
+    [
+      [
+        "0x40703a9edd7605c4",
+        "0xc0429b484bc254e8",
+        "0x40c19166302f9252"
+      ],
+      [
+        "0x406f9cfa8c93722b",
+        "0xc046bab1bb38b25c",
+        "0x40c3f48115b7c04b"
+      ],
+      [
+        "0x406eafdd1e4816cd",
+        "0xc04ab9af66760bd7",
+        "0x40c60148bb8e17e3"
+      ]
+    ]
+  ],
+  "permissive_look": {
+    "look": [
+      "0x40764875741f80bf",
+      "0xc02eccca426838c5",
+      "0x40b595ac4add2214"
+    ],
+    "degraded": "AfterCoverage"
+  },
+  "pass_instant_to_utc_epoch": {
+    "culm_parts": [
+      787877261,
+      "0x3fedf305c8320000"
+    ],
+    "gpst_parts": [
+      646318915,
+      "0x3fd6041893740a00"
+    ]
+  },
+  "tropo": {
+    "rtk_epoch_parts": [
+      646233312,
+      "0x3fd61f9a65ede760"
+    ],
+    "niell": [
+      "0x4002d2dc5892d17a",
+      "0x4002e115bbd63c6a"
+    ],
+    "vmf1": [
+      "0x4002d3332c0564b9",
+      "0x4002e1a597150940"
+    ],
+    "slant_m": "0x4016d85e724f0104",
+    "slant_culm_m": "0x4025d6c5e08bf54b"
+  },
+  "ionex": {
+    "delay_m": "0x4012272402ee7c74",
+    "hold_delay_m": "0x4015eb12e1235169",
+    "hold_held": "EpochAfterLastMap"
+  }
+}

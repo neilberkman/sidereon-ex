@@ -202,6 +202,13 @@ defmodule Sidereon.Conjunction do
 
   @doc """
   Find local TCA candidates and compute collision probability at each TCA.
+
+  Supplied `:primary_covariance_km2` and `:secondary_covariance_km2` matrices
+  must be expressed in **GCRS** (km²), because each candidate's TEME relative
+  position and velocity are transformed into GCRS before evaluating collision
+  probability. Rotate TEME position covariances into GCRS at the TCA epoch with
+  `teme_to_gcrs_position_covariance/2` (or `Sidereon.Coordinates.teme_to_gcrs_matrix/1`)
+  before passing them here.
   """
   @spec find_tca_conjunctions(
           String.t(),
@@ -326,6 +333,13 @@ defmodule Sidereon.Conjunction do
 
   @doc """
   Screen one primary TLE against a secondary TLE catalog and compute collision probability for each hit.
+
+  Supplied `:primary_covariance_km2` and `:secondary_covariance_km2` matrices
+  must be expressed in **GCRS** (km²), because each candidate's TEME relative
+  position and velocity are transformed into GCRS before evaluating collision
+  probability. Rotate TEME position covariances into GCRS at the TCA epoch with
+  `teme_to_gcrs_position_covariance/2` (or `Sidereon.Coordinates.teme_to_gcrs_matrix/1`)
+  before passing them here.
   """
   @spec screen_tca_conjunctions(
           String.t(),
@@ -400,6 +414,26 @@ defmodule Sidereon.Conjunction do
   """
   @spec default_catalog_grid_memory_bytes() :: pos_integer()
   def default_catalog_grid_memory_bytes, do: NIF.tca_default_catalog_grid_memory_bytes()
+
+  @doc """
+  Rotate a 3x3 Cartesian TEME position covariance matrix (km²) into **GCRS** at
+  `time` (`P_gcrs = R * P_teme * R^T`).
+
+  `time` is a split Julian date `{jd_whole, jd_fraction}` or a TCA candidate
+  map containing `:tca_time_jd_whole` and `:tca_time_jd_fraction`. Uses the same
+  TEME-to-GCRS rotation matrix applied by `find_tca_conjunctions/8` and
+  `screen_tca_conjunctions/8`.
+  """
+  @spec teme_to_gcrs_position_covariance([[number()]], split_jd() | tca_candidate()) ::
+          {:ok, [[float()]]} | {:error, term()}
+  def teme_to_gcrs_position_covariance(covariance_teme_km2, time) do
+    with {:ok, cov} <- validate_mat3(covariance_teme_km2),
+         {:ok, {jd_whole, jd_fraction}} <- validate_tca_time(time) do
+      NIF.tca_teme_to_gcrs_position_covariance(cov, jd_whole, jd_fraction)
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :tca_teme_to_gcrs_position_covariance)
+  end
 
   @doc """
   Serially screen every unordered pair `(i, j)` (`i < j`) in a satellite catalog
@@ -666,4 +700,37 @@ defmodule Sidereon.Conjunction do
       sigma_z_km: sigma_z_km
     }
   end
+
+  defp validate_mat3(rows) when is_list(rows) and length(rows) == 3 do
+    rows
+    |> Enum.reduce_while({:ok, []}, fn row, {:ok, acc} ->
+      if is_list(row) and length(row) == 3 do
+        case Numbers.finite_float_list(row, on_error: fn _ -> {:invalid_matrix, :covariance_teme_km2} end) do
+          {:ok, floats} -> {:cont, {:ok, [floats | acc]}}
+          {:error, _} = err -> {:halt, err}
+        end
+      else
+        {:halt, {:error, {:invalid_matrix, :covariance_teme_km2}}}
+      end
+    end)
+    |> case do
+      {:ok, rev} -> {:ok, Enum.reverse(rev)}
+      {:error, _} = err -> err
+    end
+  end
+
+  defp validate_mat3(_other), do: {:error, {:invalid_matrix, :covariance_teme_km2}}
+
+  defp validate_tca_time(%{tca_time_jd_whole: whole, tca_time_jd_fraction: fraction}) do
+    validate_tca_time({whole, fraction})
+  end
+
+  defp validate_tca_time({whole, fraction}) do
+    with {:ok, w} <- Numbers.finite_float(whole, on_error: fn _ -> {:invalid_split_jd, {whole, fraction}} end),
+         {:ok, f} <- Numbers.finite_float(fraction, on_error: fn _ -> {:invalid_split_jd, {whole, fraction}} end) do
+      {:ok, {w, f}}
+    end
+  end
+
+  defp validate_tca_time(other), do: {:error, {:invalid_split_jd, other}}
 end

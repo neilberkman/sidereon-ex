@@ -5,7 +5,8 @@ use sidereon_core::astro::sgp4::JulianDate;
 use sidereon_core::astro::tca::{
     find_tca_candidates_between_tles, find_tca_conjunctions_between_tles,
     screen_tca_candidates_from_tle_catalog_parallel, screen_tca_catalog_parallel,
-    screen_tca_catalog_serial, screen_tca_conjunctions_from_tle_catalog_parallel, TcaCandidate,
+    screen_tca_catalog_serial, screen_tca_conjunctions_from_tle_catalog_parallel,
+    teme_to_gcrs_position_covariance as core_teme_to_gcrs_position_covariance, TcaCandidate,
     TcaCatalogEntry, TcaCatalogHit, TcaCatalogSatelliteError, TcaCatalogScreeningOptions,
     TcaCatalogScreeningReport, TcaCatalogStageCounts, TcaConjunction, TcaFinderOptions,
     TcaPcOptions, TcaScreeningConjunctionHit, TcaScreeningHit, TcaTle, TcaWindow,
@@ -510,4 +511,17 @@ fn tca_screen_catalog_parallel<'a>(
         max_grid_memory_bytes,
         true,
     )
+}
+
+#[rustler::nif]
+fn tca_teme_to_gcrs_position_covariance<'a>(
+    env: Env<'a>,
+    covariance_teme_km2: Vec<Vec<f64>>,
+    jd_whole: f64,
+    jd_fraction: f64,
+) -> NifResult<Term<'a>> {
+    let cov = mat3(Some(covariance_teme_km2))?.expect("Some input yields Some matrix");
+    let result = core_teme_to_gcrs_position_covariance(cov, JulianDate(jd_whole, jd_fraction))
+        .map(|rotated| rotated.into_iter().map(|row| row.to_vec()).collect::<Vec<_>>());
+    Ok(encode_result(env, result))
 }

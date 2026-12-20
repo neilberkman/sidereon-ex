@@ -5,9 +5,9 @@
 //! functions, and encodes `{:ok, seconds}` / `{:error, reason}`. The offset
 //! algebra (atomic constants, leap-second resolution) lives in the crate.
 
-use rustler::{Encoder, Env, ResourceArc, Term};
+use rustler::{Atom, Encoder, Env, ResourceArc, Term};
 use sidereon_core::astro::time::civil;
-use sidereon_core::astro::time::model::{Instant, TimeScale};
+use sidereon_core::astro::time::model::{Instant, InstantRepr, JulianDateSplit, TimeScale};
 use sidereon_core::astro::time::scales::{
     find_leap_seconds, gps_utc_offset_s as core_gps_utc_offset_s, julian_day_number,
     leap_second_table, tai_utc_offset_s as core_tai_utc_offset_s, ut1_coverage,
@@ -28,7 +28,13 @@ mod atoms {
         invalid_rtklib_epoch,
         less,
         equal,
-        greater
+        greater,
+        julian_date,
+        nanos,
+        utc_civil,
+        infinity,
+        neg_infinity,
+        nan
     }
 }
 
@@ -39,8 +45,99 @@ pub struct RtklibEpochResource {
 #[rustler::resource_impl]
 impl rustler::Resource for RtklibEpochResource {}
 
-fn encode_rtklib_epoch<'a>(env: Env<'a>, epoch: RtklibEpoch) -> Term<'a> {
+pub(crate) fn encode_rtklib_epoch<'a>(env: Env<'a>, epoch: RtklibEpoch) -> Term<'a> {
     (atoms::ok(), ResourceArc::new(RtklibEpochResource { epoch })).encode(env)
+}
+
+pub(crate) fn parse_time_scale_all(abbrev: &str) -> Option<TimeScale> {
+    Some(match abbrev.trim().to_ascii_uppercase().as_str() {
+        "UTC" => TimeScale::Utc,
+        "TAI" => TimeScale::Tai,
+        "TT" => TimeScale::Tt,
+        "TCG" => TimeScale::Tcg,
+        "TDB" => TimeScale::Tdb,
+        "TCB" => TimeScale::Tcb,
+        "GPST" => TimeScale::Gpst,
+        "GST" => TimeScale::Gst,
+        "BDT" => TimeScale::Bdt,
+        "GLONASST" => TimeScale::Glonasst,
+        "QZSST" => TimeScale::Qzsst,
+        _ => return None,
+    })
+}
+
+pub(crate) fn decode_f64_or_non_finite(term: Term<'_>) -> Option<f64> {
+    if let Ok(v) = term.decode::<f64>() {
+        return Some(v);
+    }
+    if let Ok(v) = term.decode::<i64>() {
+        return Some(v as f64);
+    }
+    if let Ok(atom) = term.decode::<Atom>() {
+        if atom == atoms::infinity() {
+            return Some(f64::INFINITY);
+        }
+        if atom == atoms::neg_infinity() {
+            return Some(f64::NEG_INFINITY);
+        }
+        if atom == atoms::nan() {
+            return Some(f64::NAN);
+        }
+    }
+    None
+}
+
+pub(crate) fn decode_instant_term(term: Term<'_>) -> Result<Instant, (&'static str, &'static str)> {
+    if let Ok((tag, scale, jd_whole, fraction)) = term.decode::<(Atom, String, Term, Term)>() {
+        if tag == atoms::julian_date() {
+            let scale = parse_time_scale_all(&scale).ok_or(("scale", "unknown time scale"))?;
+            let jd_whole =
+                decode_f64_or_non_finite(jd_whole).ok_or(("jd_whole", "must be a number"))?;
+            let fraction =
+                decode_f64_or_non_finite(fraction).ok_or(("fraction", "must be a number"))?;
+            let split = JulianDateSplit::new(jd_whole, fraction).map_err(|err| match err {
+                sidereon_core::astro::time::TimeModelError::InvalidInput { field, reason } => {
+                    (field, reason)
+                }
+            })?;
+            return Ok(Instant::from_julian_date(scale, split));
+        }
+    }
+    if let Ok((tag, scale, nanos)) = term.decode::<(Atom, String, i128)>() {
+        if tag == atoms::nanos() {
+            let scale = parse_time_scale_all(&scale).ok_or(("scale", "unknown time scale"))?;
+            return Ok(Instant::from_nanos(scale, nanos));
+        }
+    }
+    if let Ok((tag, year, month, day, hour, minute, second)) =
+        term.decode::<(Atom, i32, i32, i32, i32, i32, Term)>()
+    {
+        if tag == atoms::utc_civil() {
+            let second =
+                decode_f64_or_non_finite(second).ok_or(("second", "must be a number"))?;
+            return Instant::from_utc_civil(year, month, day, hour, minute, second).map_err(
+                |err| match err {
+                    sidereon_core::astro::time::TimeModelError::InvalidInput { field, reason } => {
+                        (field, reason)
+                    }
+                },
+            );
+        }
+    }
+    Err((
+        "instant",
+        "expected {:julian_date, scale, jd_whole, fraction}, {:nanos, scale, nanos}, or {:utc_civil, y, m, d, h, min, s}",
+    ))
+}
+
+pub(crate) fn encode_instant_term<'a>(env: Env<'a>, instant: Instant) -> Term<'a> {
+    let scale = instant.scale.abbrev();
+    match instant.repr {
+        InstantRepr::JulianDate(split) => {
+            (atoms::julian_date(), scale, split.jd_whole, split.fraction).encode(env)
+        }
+        InstantRepr::Nanos(nanos) => (atoms::nanos(), scale, nanos).encode(env),
+    }
 }
 
 #[rustler::nif]

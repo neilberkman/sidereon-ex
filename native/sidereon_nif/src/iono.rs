@@ -36,12 +36,15 @@
 
 use std::sync::{Mutex, PoisonError};
 
+use crate::time::RtklibEpochResource;
 use rustler::{Decoder, Encoder, Env, Error, NifResult, ResourceArc, Term};
 use sidereon_core::astro::time::model::{
     Instant, InstantRepr, JulianDateSplit, TimeModelError, TimeScale,
 };
 use sidereon_core::atmosphere::ionosphere::{
-    ionex_slant_delay_results, ionex_slant_delay_with_policy, ionosphere_delay, klobuchar_native,
+    ionex_slant_delay_at_rtklib_epoch, ionex_slant_delay_results,
+    ionex_slant_delay_with_policy, ionex_slant_delay_with_policy_at_rtklib_epoch,
+    ionosphere_delay, klobuchar_native,
     nequick_g_delay_m as core_nequick_g_delay_m, nequick_g_stec_tecu as core_nequick_g_stec_tecu,
     GalileoNequickCoeffs, Ionex, IonexAssumedMapping, IonexCoverageError, IonexCoveragePolicy,
     IonexHeader, IonexMappingDeclaration, IonexMappingFunction, IonexMappingPolicy,
@@ -1704,6 +1707,82 @@ fn evaluate_slant(
         policy,
     )
     .map_err(SlantFailure::Core)
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(clippy::too_many_arguments)]
+fn ionex_slant_at_rtklib_epoch<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<IonexResource>,
+    lat_deg: f64,
+    lon_deg: f64,
+    height_m: f64,
+    elevation_deg: f64,
+    azimuth_deg: f64,
+    epoch: ResourceArc<RtklibEpochResource>,
+    frequency_hz: f64,
+) -> Term<'a> {
+    let receiver = match slant_receiver(lat_deg, lon_deg, height_m) {
+        Ok(receiver) => receiver,
+        Err(err) => return (atoms::error(), slant_failure_to_term(env, SlantFailure::Receiver(err))).encode(env),
+    };
+    match ionex_slant_delay_at_rtklib_epoch(
+        &handle.ionex,
+        receiver,
+        elevation_deg.to_radians(),
+        azimuth_deg.to_radians(),
+        epoch.epoch,
+        frequency_hz,
+    ) {
+        Ok(delay_m) => (atoms::ok(), delay_m).encode(env),
+        Err(err) => (atoms::error(), slant_failure_to_term(env, SlantFailure::Core(err))).encode(env),
+    }
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(clippy::too_many_arguments)]
+fn ionex_slant_with_policy_at_rtklib_epoch<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<IonexResource>,
+    lat_deg: f64,
+    lon_deg: f64,
+    height_m: f64,
+    elevation_deg: f64,
+    azimuth_deg: f64,
+    epoch: ResourceArc<RtklibEpochResource>,
+    frequency_hz: f64,
+    policy: SlantPolicyTerm,
+) -> NifResult<Term<'a>> {
+    let policy = decode_slant_policy(policy)?;
+    let receiver = match slant_receiver(lat_deg, lon_deg, height_m) {
+        Ok(receiver) => receiver,
+        Err(err) => {
+            return Ok(
+                (atoms::error(), slant_failure_to_term(env, SlantFailure::Receiver(err)))
+                    .encode(env),
+            )
+        }
+    };
+    Ok(
+        match ionex_slant_delay_with_policy_at_rtklib_epoch(
+            &handle.ionex,
+            receiver,
+            elevation_deg.to_radians(),
+            azimuth_deg.to_radians(),
+            epoch.epoch,
+            frequency_hz,
+            policy,
+        ) {
+            Ok(evaluation) => (
+                atoms::ok(),
+                slant_evaluation_to_term(env, evaluation, handle.ionex.header()),
+            )
+                .encode(env),
+            Err(err) => {
+                (atoms::error(), slant_failure_to_term(env, SlantFailure::Core(err))).encode(env)
+            }
+        },
+    )
 }
 
 /// Batch IONEX slant delays, one result per request in request order.
