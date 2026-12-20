@@ -129,7 +129,7 @@ defmodule Sidereon.ValidationTerms47Test do
     any_error = fn _ -> true end
 
     table = [
-      # Validity atoms (Finding 5)
+      # Validity atoms
       {"EOP.time_scales_from_utc_with_tables (validity)", validity_err,
        fn -> EOP.time_scales_from_utc_with_tables(ctx.tables, 2026, 11, 1, 12, 0, 0.0, :bad) end},
       {"EOP.time_scales_from_scale_validated_with_tables (scale)", frame_err,
@@ -184,7 +184,7 @@ defmodule Sidereon.ValidationTerms47Test do
        fn -> Iau2006Rotation.from_utc_with_leap_seconds({2_460_310.0, 0.5}, bad_struct, bad_struct, ctx.leaps) end},
       {"Iers2010EarthOrientationProvider.new_with_leap_seconds (struct)", frame_err,
        fn -> Iers2010EarthOrientationProvider.new_with_leap_seconds([bad_struct], ctx.leaps) end},
-      # Almanac & IgsErp malformed scales, instants, structs, policies (Finding 5)
+      # Almanac & IgsErp malformed scales, instants, structs, policies
       {"Almanac.parse_sem (integer scale)", alm_err,
        fn -> Almanac.parse_sem(ctx.sem_bytes, {:julian_date, 123, 2_460_000.0, 0.0}) end},
       {"Almanac.parse_yuma (unknown scale)", alm_err,
