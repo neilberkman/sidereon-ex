@@ -1934,7 +1934,8 @@ defmodule Sidereon.GNSS.Positioning do
   # channel is reported in `rejected_sats` as `:ionosphere_carrier_unresolved`,
   # not an option error.
   # Returned as a `[{slot, channel}]` list (the codebase idiom for map NIF args).
-  defp validate_glonass_channels(channels) when is_map(channels) do
+  @doc false
+  def validate_glonass_channels(channels) when is_map(channels) and not is_struct(channels) do
     if Enum.all?(channels, fn
          {slot, ch}
          when is_integer(slot) and slot >= 0 and slot <= 255 and is_integer(ch) and ch >= -128 and
@@ -1950,7 +1951,7 @@ defmodule Sidereon.GNSS.Positioning do
     end
   end
 
-  defp validate_glonass_channels(_other), do: {:error, {:invalid_option, :glonass_channels}}
+  def validate_glonass_channels(_other), do: {:error, {:invalid_option, :glonass_channels}}
 
   @doc false
   def use_nequick?(opts), do: Keyword.get(opts, :galileo_ionosphere) == :nequick_g
