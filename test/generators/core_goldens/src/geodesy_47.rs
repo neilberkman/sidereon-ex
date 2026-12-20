@@ -161,15 +161,17 @@ fn terrain_horizon_golden(ctx: &Context) -> Value {
 
 fn geoid_golden(ctx: &Context) -> Value {
     let dir = ctx.fixtures.join("geoid");
-    let prvi_gtx =
-        GeoidGrid::from_proj_gtx(&std::fs::read(dir.join("geoid18_prvi_window.gtx")).unwrap())
-            .unwrap()
-            .with_reference(GeoidReference::geoid18_prvi());
-    let prvi_bin_le = GeoidGrid::from_ngs_bin_with_reference(
-        &std::fs::read(dir.join("geoid18_prvi_window_le.bin")).unwrap(),
-        GeoidReference::geoid18_prvi(),
-    )
-    .unwrap();
+    let prvi_gtx_bytes = std::fs::read(dir.join("geoid18_prvi_window.gtx")).unwrap();
+    let prvi_gtx = GeoidGrid::from_proj_gtx(&prvi_gtx_bytes)
+        .unwrap()
+        .with_reference(GeoidReference::geoid18_prvi());
+    let prvi_gtx_feet =
+        GeoidGrid::from_proj_gtx_with_unit(&prvi_gtx_bytes, GeoidLengthUnit::Feet).unwrap();
+    let prvi_bin_le_bytes = std::fs::read(dir.join("geoid18_prvi_window_le.bin")).unwrap();
+    let prvi_bin_raw = GeoidGrid::from_ngs_bin(&prvi_bin_le_bytes).unwrap();
+    let prvi_bin_le =
+        GeoidGrid::from_ngs_bin_with_reference(&prvi_bin_le_bytes, GeoidReference::geoid18_prvi())
+            .unwrap();
     let prvi_bin_be = GeoidGrid::from_ngs_bin_with_reference(
         &std::fs::read(dir.join("geoid18_prvi_window_be.bin")).unwrap(),
         GeoidReference::geoid18_prvi(),
@@ -223,12 +225,52 @@ fn geoid_golden(ctx: &Context) -> Value {
         isg_deg.node_lon_min_deg() + 2.7 * isg_deg.dlon_deg(),
     );
 
+    assert_eq!(
+        custom
+            .undulation_or_gap_rad(
+                40.3_f64.to_radians(),
+                (-103.8_f64).to_radians(),
+                GeoidInterpolation::Bilinear,
+            )
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        custom
+            .orthometric_height_or_gap_rad(
+                100.0,
+                40.3_f64.to_radians(),
+                (-103.8_f64).to_radians(),
+                &GeoidReferenceFrame::Nad83_2011,
+                GeoidInterpolation::Bilinear,
+            )
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        custom
+            .ellipsoidal_height_or_gap_rad(
+                100.0,
+                40.3_f64.to_radians(),
+                (-103.8_f64).to_radians(),
+                &GeoidReferenceFrame::Nad83_2011,
+                GeoidInterpolation::Bilinear,
+            )
+            .unwrap(),
+        None
+    );
+
     json!({
         "prvi_pt": [h(pt_prvi.0), h(pt_prvi.1)],
+        "prvi_pt_rad": [h(pt_prvi.0.to_radians()), h(pt_prvi.1.to_radians())],
         "prvi_gtx_bilinear": h(prvi_gtx.undulation_checked_deg(pt_prvi.0, pt_prvi.1, GeoidInterpolation::Bilinear).unwrap()),
+        "prvi_gtx_bilinear_rad": h(prvi_gtx.undulation_checked_rad(pt_prvi.0.to_radians(), pt_prvi.1.to_radians(), GeoidInterpolation::Bilinear).unwrap()),
         "prvi_gtx_bilinear_fused": h(prvi_gtx.undulation_checked_deg(pt_prvi.0, pt_prvi.1, GeoidInterpolation::BilinearProjFused).unwrap()),
+        "prvi_gtx_bilinear_fused_rad": h(prvi_gtx.undulation_checked_rad(pt_prvi.0.to_radians(), pt_prvi.1.to_radians(), GeoidInterpolation::BilinearProjFused).unwrap()),
+        "prvi_gtx_feet_bilinear": h(prvi_gtx_feet.undulation_checked_deg(pt_prvi.0, pt_prvi.1, GeoidInterpolation::Bilinear).unwrap()),
         "prvi_gtx_biquadratic": h(prvi_gtx.undulation_biquadratic_deg(pt_prvi.0, pt_prvi.1).unwrap()),
         "prvi_gtx_biquadratic_rad": h(prvi_gtx.undulation_biquadratic_rad(pt_prvi.0.to_radians(), pt_prvi.1.to_radians()).unwrap()),
+        "prvi_bin_raw_intg": h(prvi_bin_raw.undulation_ngs_intg_deg(pt_prvi.0, pt_prvi.1).unwrap()),
         "prvi_bin_le_intg": h(prvi_bin_le.undulation_ngs_intg_deg(pt_prvi.0, pt_prvi.1).unwrap()),
         "prvi_bin_be_intg": h(prvi_bin_be.undulation_ngs_intg_deg(pt_prvi.0, pt_prvi.1).unwrap()),
         "prvi_bin_le_intg_rad": h(prvi_bin_le.undulation_ngs_intg_rad(pt_prvi.0.to_radians(), pt_prvi.1.to_radians()).unwrap()),
@@ -248,6 +290,13 @@ fn geoid_golden(ctx: &Context) -> Value {
         "isg_deg_pt": [h(pt_isg_deg.0), h(pt_isg_deg.1)],
         "isg_deg_biquadratic": h(isg_deg.undulation_biquadratic_deg(pt_isg_deg.0, pt_isg_deg.1).unwrap()),
         "custom_cell_centered_bilinear": h(custom.undulation_checked_deg(41.0, -104.5, GeoidInterpolation::Bilinear).unwrap()),
+        "custom_valid_pt_rad": [h(41.0_f64.to_radians()), h((-104.5_f64).to_radians())],
+        "custom_or_gap_valid_deg": h(custom.undulation_or_gap_deg(41.0, -104.5, GeoidInterpolation::Bilinear).unwrap().unwrap()),
+        "custom_or_gap_valid_rad": h(custom.undulation_or_gap_rad(41.0_f64.to_radians(), (-104.5_f64).to_radians(), GeoidInterpolation::Bilinear).unwrap().unwrap()),
+        "custom_ortho_or_gap_valid_deg": h(custom.orthometric_height_or_gap_deg(100.0, 41.0, -104.5, &GeoidReferenceFrame::Nad83_2011, GeoidInterpolation::Bilinear).unwrap().unwrap()),
+        "custom_ellip_or_gap_valid_deg": h(custom.ellipsoidal_height_or_gap_deg(100.0, 41.0, -104.5, &GeoidReferenceFrame::Nad83_2011, GeoidInterpolation::Bilinear).unwrap().unwrap()),
+        "custom_ortho_or_gap_valid_rad": h(custom.orthometric_height_or_gap_rad(100.0, 41.0_f64.to_radians(), (-104.5_f64).to_radians(), &GeoidReferenceFrame::Nad83_2011, GeoidInterpolation::Bilinear).unwrap().unwrap()),
+        "custom_ellip_or_gap_valid_rad": h(custom.ellipsoidal_height_or_gap_rad(100.0, 41.0_f64.to_radians(), (-104.5_f64).to_radians(), &GeoidReferenceFrame::Nad83_2011, GeoidInterpolation::Bilinear).unwrap().unwrap()),
         "custom_nodata_count": custom.nodata_count(),
     })
 }

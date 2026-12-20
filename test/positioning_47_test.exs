@@ -8,7 +8,8 @@ defmodule Sidereon.Positioning47Test do
   alias Sidereon.GNSS.RTK.{RelposEpoch, RelposObservation, RelposOptions, RelposRoverFix, RtklibRelpos}
   alias Sidereon.GNSS.SBAS
   alias Sidereon.GNSS.SBAS.IonoGrid
-  alias Sidereon.GNSS.Time.RtklibEpoch
+  alias Sidereon.GNSS.SP3
+  alias Sidereon.GNSS.Time.{ExactEpoch, RtklibEpoch}
   alias Sidereon.ILS
   alias Sidereon.ILS.LambdaSearchOptions
   alias Sidereon.Test.CoreGolden
@@ -178,6 +179,78 @@ defmodule Sidereon.Positioning47Test do
       assert CoreGolden.bits(placed_sol.rx_clock_s) == CoreGolden.bits(data["placed_clock_s"])
       assert base_sol.position != placed_sol.position
 
+      # SP3 placement solve bit-for-bit
+      sp3 = SP3.load!(Path.join(@fixtures, data["sp3_fixture"]))
+      {:ok, sp3_base} = Positioning.solve(sp3, observations, epoch, ionosphere: false, troposphere: false)
+
+      assert_vec3_bits(
+        {sp3_base.position.x_m, sp3_base.position.y_m, sp3_base.position.z_m},
+        data["sp3_base_position_m"]
+      )
+
+      {:ok, sp3_placed} =
+        Positioning.solve_with_placement_pseudoranges(sp3, observations, placement_opts, epoch,
+          ionosphere: false,
+          troposphere: false
+        )
+
+      assert_vec3_bits(
+        {sp3_placed.position.x_m, sp3_placed.position.y_m, sp3_placed.position.z_m},
+        data["sp3_placed_position_m"]
+      )
+
+      assert CoreGolden.bits(sp3_placed.rx_clock_s) == CoreGolden.bits(data["sp3_placed_clock_s"])
+      assert sp3_base.position != sp3_placed.position
+
+      # BeiDou ionosphere-free placement solve comparing beidou_if_bias_corrected: false vs true
+      bds = data["beidou_if_placement"]
+      bds_nav = Broadcast.load!(Path.join(@fixtures, bds["nav_fixture"]))
+      [by, bmo, bd, bh, bmi, bs] = bds["epoch"]
+      bds_epoch = {{by, bmo, bd}, {bh, bmi, bs}}
+      bds_obs = CoreGolden.observations(bds["observations"])
+      bds_pl_pairs = CoreGolden.observations(bds["placement_pseudoranges"])
+      [gx, gy, gz, gclk] = CoreGolden.f(bds["initial_guess"])
+      bds_guess = {gx, gy, gz, gclk}
+
+      {:ok, bds_sol_false} =
+        Positioning.solve_with_placement_pseudoranges(
+          bds_nav,
+          bds_obs,
+          SppPlacementOptions.new(bds_pl_pairs, beidou_if_bias_corrected: false),
+          bds_epoch,
+          initial_guess: bds_guess,
+          ionosphere: false,
+          troposphere: false,
+          pseudorange_code: :ionosphere_free
+        )
+
+      {:ok, bds_sol_true} =
+        Positioning.solve_with_placement_pseudoranges(
+          bds_nav,
+          bds_obs,
+          SppPlacementOptions.new(bds_pl_pairs, beidou_if_bias_corrected: true),
+          bds_epoch,
+          initial_guess: bds_guess,
+          ionosphere: false,
+          troposphere: false,
+          pseudorange_code: :ionosphere_free
+        )
+
+      assert_vec3_bits(
+        {bds_sol_false.position.x_m, bds_sol_false.position.y_m, bds_sol_false.position.z_m},
+        bds["bias_corrected_false_position_m"]
+      )
+
+      assert CoreGolden.bits(bds_sol_false.rx_clock_s) == CoreGolden.bits(bds["bias_corrected_false_clock_s"])
+
+      assert_vec3_bits(
+        {bds_sol_true.position.x_m, bds_sol_true.position.y_m, bds_sol_true.position.z_m},
+        bds["bias_corrected_true_position_m"]
+      )
+
+      assert CoreGolden.bits(bds_sol_true.rx_clock_s) == CoreGolden.bits(bds["bias_corrected_true_clock_s"])
+      assert bds_sol_false.position != bds_sol_true.position
+
       doppler_obs =
         Enum.map(data["doppler_observations"], fn [sat, dop, freq, drift] ->
           {sat, CoreGolden.f(dop), CoreGolden.f(freq), CoreGolden.f(drift)}
@@ -245,9 +318,7 @@ defmodule Sidereon.Positioning47Test do
                )
 
       assert {:error, {:invalid_option, :huber_sigma}} =
-               Positioning.solve_with_placement_pseudoranges(nav, observations, placement, epoch,
-                 huber_sigma: 1.0
-               )
+               Positioning.solve_with_placement_pseudoranges(nav, observations, placement, epoch, huber_sigma: 1.0)
 
       assert {:error, {:invalid_option, :unknown_opt}} =
                Positioning.solve_with_placement_pseudoranges(nav, observations, placement, epoch,
@@ -373,6 +444,114 @@ defmodule Sidereon.Positioning47Test do
 
       assert_list_bits(sol_do229.pseudorange_variances_m2, data["spp_do229_variances_m2"])
       assert sol_rtklib.pseudorange_variances_m2 != sol_do229.pseudorange_variances_m2
+
+      # Exact-epoch SBAS SPP with :sbas_iono_grid and both variance models
+      {:ok, exact_epoch} = ExactEpoch.from_civil(2020, 6, 25, 0, 0, 0.0)
+
+      {:ok, sol_exact_rtklib} =
+        SBAS.solve_broadcast_at_exact_epoch(nav, store, "S120", observations, epoch, exact_epoch,
+          ionosphere: true,
+          troposphere: false,
+          sbas_iono_grid: wide_grid,
+          sbas_iono_variance_model: :rtklib_age_scaled
+        )
+
+      {:ok, sol_exact_do229} =
+        SBAS.solve_broadcast_at_exact_epoch(nav, store, "S120", observations, epoch, exact_epoch,
+          ionosphere: true,
+          troposphere: false,
+          sbas_iono_grid: wide_grid,
+          sbas_iono_variance_model: :do229
+        )
+
+      assert_vec3_bits(
+        {sol_exact_rtklib.position.x_m, sol_exact_rtklib.position.y_m, sol_exact_rtklib.position.z_m},
+        data["spp_exact_rtklib_position_m"]
+      )
+
+      assert_list_bits(sol_exact_rtklib.pseudorange_variances_m2, data["spp_exact_rtklib_variances_m2"])
+
+      assert_vec3_bits(
+        {sol_exact_do229.position.x_m, sol_exact_do229.position.y_m, sol_exact_do229.position.z_m},
+        data["spp_exact_do229_position_m"]
+      )
+
+      assert_list_bits(sol_exact_do229.pseudorange_variances_m2, data["spp_exact_do229_variances_m2"])
+
+      # RejectionReason::SbasIonoUncovered under :do229 when a quadrant lacks GIVE variance
+      uncovered_ref = data["uncovered_do229"]
+
+      partial_give_igps =
+        Enum.map(wide_igps, fn {lat, lon, delay, gvar, t_igp} ->
+          if lat >= 60.0 and lon >= 10.0, do: {lat, lon, delay, nil, t_igp}, else: {lat, lon, delay, gvar, t_igp}
+        end)
+
+      {:ok, partial_grid} = IonoGrid.new(partial_give_igps, 1)
+
+      {:ok, sol_uncovered} =
+        SBAS.solve_broadcast(nav, store, "S120", observations, epoch,
+          ionosphere: true,
+          troposphere: false,
+          sbas_iono_grid: partial_grid,
+          sbas_iono_variance_model: :do229
+        )
+
+      assert sol_uncovered.used_sats == uncovered_ref["used_sats"]
+
+      assert Enum.any?(sol_uncovered.rejected_sats, fn {_sat, reason} -> reason == :sbas_iono_uncovered end)
+
+      expected_rejected =
+        Enum.map(uncovered_ref["rejected_sats"], fn [sat, reason] ->
+          {sat, reason |> Macro.underscore() |> String.to_existing_atom()}
+        end)
+
+      assert sol_uncovered.rejected_sats == expected_rejected
+
+      assert_vec3_bits(
+        {sol_uncovered.position.x_m, sol_uncovered.position.y_m, sol_uncovered.position.z_m},
+        uncovered_ref["position_m"]
+      )
+
+      # IonoGrid.from_store/2 round-trip from encoded MT18 + MT26 frames preserves IGPs & t0_j2000_s bit-for-bit
+      fs = data["from_store"]
+      mt18_bytes = fs["mt18_hex"] |> Base.decode16!(case: :lower) |> :binary.bin_to_list()
+      mt26_bytes = fs["mt26_hex"] |> Base.decode16!(case: :lower) |> :binary.bin_to_list()
+
+      iono_store =
+        SBAS.store_from_messages!([
+          {mt18_bytes, :body_226, "S120", :gpst, fs["week"], CoreGolden.f(fs["mt18_tow_s"])},
+          {mt26_bytes, :body_226, "S120", :gpst, fs["week"], CoreGolden.f(fs["mt26_tow_s"])}
+        ])
+
+      assert {:ok, %IonoGrid{} = store_grid} = IonoGrid.from_store(iono_store, "S120")
+      store_info = IonoGrid.info(store_grid)
+      assert store_info.iodi == fs["iodi"]
+      assert length(store_info.igps) == length(fs["igps"])
+
+      Enum.zip(store_info.igps, fs["igps"])
+      |> Enum.each(fn {actual_p, exp_p} ->
+        assert CoreGolden.bits(actual_p.latitude_deg) == CoreGolden.bits(exp_p["latitude_deg"])
+        assert CoreGolden.bits(actual_p.longitude_deg) == CoreGolden.bits(exp_p["longitude_deg"])
+        assert CoreGolden.bits(actual_p.vertical_delay_m) == CoreGolden.bits(exp_p["vertical_delay_m"])
+        assert CoreGolden.bits(actual_p.give_variance_m2) == CoreGolden.bits(exp_p["give_variance_m2"])
+        assert CoreGolden.bits(actual_p.t0_j2000_s) == CoreGolden.bits(exp_p["t0_j2000_s"])
+      end)
+
+      store_rx = CoreGolden.tuple3(fs["receiver_deg"])
+      store_el = CoreGolden.f(fs["elevation_deg"])
+      store_az = CoreGolden.f(fs["azimuth_deg"])
+      store_t_eval = CoreGolden.f(fs["t_eval_j2000_s"])
+
+      assert {:ok, fs_delay} = IonoGrid.slant_delay_m(store_grid, store_rx, store_el, store_az, freq_hz)
+      assert CoreGolden.bits(fs_delay) == CoreGolden.bits(fs["slant_delay_m"])
+
+      assert {:ok, fs_var_rtklib} =
+               IonoGrid.slant_variance_m2(store_grid, store_rx, store_el, store_az, freq_hz, store_t_eval)
+
+      assert CoreGolden.bits(fs_var_rtklib) == CoreGolden.bits(fs["slant_variance_rtklib_m2"])
+
+      assert {:ok, fs_var_do229} = IonoGrid.slant_variance_do229_m2(store_grid, store_rx, store_el, store_az, freq_hz)
+      assert CoreGolden.bits(fs_var_do229) == CoreGolden.bits(fs["slant_variance_do229_m2"])
 
       assert {:error, {:invalid_option, :sbas_iono_variance_model}} =
                SBAS.solve_broadcast(nav, store, "S120", observations, epoch, sbas_iono_variance_model: :bogus)

@@ -58,6 +58,7 @@
   },
   "spp_placement_and_doppler": {
     "nav_fixture": "nav/ESBC00DNK_R_20201770000_01D_MN.rnx",
+    "sp3_fixture": "sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3",
     "epoch": [
       2020,
       6,
@@ -177,6 +178,218 @@
       "0x4153f61fa1da563d"
     ],
     "placed_clock_s": "0x3f3f858d2f1bb068",
+    "sp3_base_position_m": [
+      "0x414b5450c1c821c3",
+      "0x412040d98ecb7cf0",
+      "0x4153f61f0f8cf862"
+    ],
+    "sp3_placed_position_m": [
+      "0x414b5450bfcef88d",
+      "0x412040d9075d1e10",
+      "0x4153f61efcb53475"
+    ],
+    "sp3_placed_clock_s": "0x3f3f8558d7e3e233",
+    "beidou_if_placement": {
+      "nav_fixture": "nav/BRDC00WRD_R_20201770000_01D_GREC.rnx",
+      "epoch": [
+        2020,
+        6,
+        25,
+        6,
+        0,
+        0
+      ],
+      "initial_guess": [
+        "0xc14093e380000000",
+        "0x4150bdb580000000",
+        "0x414f0d9800000000",
+        "0x0000000000000000"
+      ],
+      "observations": [
+        [
+          "C01",
+          "0x41824030099d010d"
+        ],
+        [
+          "C02",
+          "0x41823c990fb1144f"
+        ],
+        [
+          "C03",
+          "0x4181b61f8a835edd"
+        ],
+        [
+          "C04",
+          "0x4182927dc16b4b13"
+        ],
+        [
+          "C05",
+          "0x4183210b76e4d867"
+        ],
+        [
+          "C07",
+          "0x4181d28cd4ad75d6"
+        ],
+        [
+          "C08",
+          "0x41814fe7f125a50f"
+        ],
+        [
+          "C10",
+          "0x41816790c0ee0d7c"
+        ],
+        [
+          "C13",
+          "0x41819af5db0844a0"
+        ],
+        [
+          "C27",
+          "0x4174bc7d22de84d5"
+        ],
+        [
+          "C28",
+          "0x4176645ec80cb80c"
+        ],
+        [
+          "C30",
+          "0x41777934201b7496"
+        ],
+        [
+          "C32",
+          "0x417887975f64c629"
+        ],
+        [
+          "C33",
+          "0x41770dd2ff6890d3"
+        ],
+        [
+          "C36",
+          "0x417880e0544e6bbf"
+        ],
+        [
+          "C38",
+          "0x418133a84719246a"
+        ],
+        [
+          "C40",
+          "0x418174cb8730090f"
+        ],
+        [
+          "C41",
+          "0x4175e9cffe979ebb"
+        ],
+        [
+          "C46",
+          "0x4177539904f31cd0"
+        ],
+        [
+          "C59",
+          "0x4182287ee39f3762"
+        ],
+        [
+          "C60",
+          "0x418246827344c8c8"
+        ]
+      ],
+      "placement_pseudoranges": [
+        [
+          "C01",
+          "0x4182402fecad2168"
+        ],
+        [
+          "C02",
+          "0x41823c991ff039c7"
+        ],
+        [
+          "C03",
+          "0x4181b61fa2869934"
+        ],
+        [
+          "C04",
+          "0x4182927df16f802b"
+        ],
+        [
+          "C05",
+          "0x4183210b7f5fe8fe"
+        ],
+        [
+          "C07",
+          "0x4181d28d42d2521d"
+        ],
+        [
+          "C08",
+          "0x41814fe84694ca65"
+        ],
+        [
+          "C10",
+          "0x41816790f479eeff"
+        ],
+        [
+          "C13",
+          "0x41819af59f08117e"
+        ],
+        [
+          "C27",
+          "0x4174bc7cf44a86e2"
+        ],
+        [
+          "C28",
+          "0x4176645ea35b0312"
+        ],
+        [
+          "C30",
+          "0x41777933a81b0e52"
+        ],
+        [
+          "C32",
+          "0x41788796ee73b8ba"
+        ],
+        [
+          "C33",
+          "0x41770dd0b6dcbc27"
+        ],
+        [
+          "C36",
+          "0x417880df62dfa7dc"
+        ],
+        [
+          "C38",
+          "0x418133a8744a692b"
+        ],
+        [
+          "C40",
+          "0x418174cb9af6daf2"
+        ],
+        [
+          "C41",
+          "0x4175e9cec525ea4a"
+        ],
+        [
+          "C46",
+          "0x41775397ed64ac64"
+        ],
+        [
+          "C59",
+          "0x4182288013356240"
+        ],
+        [
+          "C60",
+          "0x41824683dc0a759f"
+        ]
+      ],
+      "bias_corrected_false_position_m": [
+        "0xc14093ea92af342f",
+        "0x4150bdc473b89eec",
+        "0x414f0d964355b089"
+      ],
+      "bias_corrected_false_clock_s": "0x3e8272d7bca6c67f",
+      "bias_corrected_true_position_m": [
+        "0xc14093e709564218",
+        "0x4150bdbcf9daf8d2",
+        "0x414f0d9721aa5f0b"
+      ],
+      "bias_corrected_true_clock_s": "0x3e7321fdbca783a0"
+    },
     "doppler_observations": [
       [
         "G02",
@@ -391,7 +604,132 @@
       "0x403680cc66c01a50",
       "0x403345b9cd5fdf6b",
       "0x4030ce6205a5f46c"
-    ]
+    ],
+    "spp_exact_rtklib_position_m": [
+      "0x414b544f5f21fa2c",
+      "0x412040dbf4418b21",
+      "0x4153f61f0ce52f52"
+    ],
+    "spp_exact_rtklib_variances_m2": [
+      "0x4030964ac3b01ff9",
+      "0x4030b37f59e779a8",
+      "0x40332785d265b4e4",
+      "0x4030cda07c81bea2",
+      "0x4032bd829f82cb65",
+      "0x40328af5ace8f963",
+      "0x403432eb9b0de904",
+      "0x4031e70b89820c32",
+      "0x40307df5d0fe9343"
+    ],
+    "spp_exact_do229_position_m": [
+      "0x414b544f5a9dfb84",
+      "0x412040dbf972a2c7",
+      "0x4153f61f0d93689f"
+    ],
+    "spp_exact_do229_variances_m2": [
+      "0x4030f7a38662b1f5",
+      "0x40312a48892f1dd6",
+      "0x403527da595fd484",
+      "0x4031585d1b64f7ea",
+      "0x4034926907d944fc",
+      "0x403447e48be95e51",
+      "0x403680cc66c01a50",
+      "0x403345b9cd5fdf6b",
+      "0x4030ce6205a5f46c"
+    ],
+    "uncovered_do229": {
+      "used_sats": [
+        "G05",
+        "G09",
+        "G15",
+        "G18",
+        "G28"
+      ],
+      "rejected_sats": [
+        [
+          "G02",
+          "LowElevation"
+        ],
+        [
+          "G07",
+          "SbasIonoUncovered"
+        ],
+        [
+          "G08",
+          "LowElevation"
+        ],
+        [
+          "G13",
+          "SbasIonoUncovered"
+        ],
+        [
+          "G21",
+          "LowElevation"
+        ],
+        [
+          "G27",
+          "SbasIonoUncovered"
+        ],
+        [
+          "G30",
+          "SbasIonoUncovered"
+        ]
+      ],
+      "position_m": [
+        "0x414b544eb93ec27f",
+        "0x412040dd0ab0850f",
+        "0x4153f61f0a913f94"
+      ]
+    },
+    "from_store": {
+      "mt18_hex": "5348020006000001800000000000000000000000000000000000000000",
+      "mt26_hex": "53680018a0e5083849c000000000000000000000000000000000004000",
+      "week": 2111,
+      "mt18_tow_s": "0x4115180000000000",
+      "mt26_tow_s": "0x4115181800000000",
+      "iodi": 2,
+      "igps": [
+        {
+          "latitude_deg": "0x0000000000000000",
+          "longitude_deg": "0xc066800000000000",
+          "vertical_delay_m": "0x3ff8000000000000",
+          "give_variance_m2": "0x3fd3295e9e1b089a",
+          "t0_j2000_s": "0x41c342fe63000000"
+        },
+        {
+          "latitude_deg": "0x4014000000000000",
+          "longitude_deg": "0xc066800000000000",
+          "vertical_delay_m": "0x3ffc000000000000",
+          "give_variance_m2": "0x3fd3295e9e1b089a",
+          "t0_j2000_s": "0x41c342fe63000000"
+        },
+        {
+          "latitude_deg": "0x0000000000000000",
+          "longitude_deg": "0xc065e00000000000",
+          "vertical_delay_m": "0x4000000000000000",
+          "give_variance_m2": "0x3fe107c84b5dcc64",
+          "t0_j2000_s": "0x41c342fe63000000"
+        },
+        {
+          "latitude_deg": "0x4014000000000000",
+          "longitude_deg": "0xc065e00000000000",
+          "vertical_delay_m": "0x4002000000000000",
+          "give_variance_m2": "0x3fe107c84b5dcc64",
+          "t0_j2000_s": "0x41c342fe63000000"
+        }
+      ],
+      "receiver_deg": [
+        "0x4004000000000000",
+        "0xc066300000000000",
+        "0x4059000000000000"
+      ],
+      "elevation_deg": "0x4052c00000000000",
+      "azimuth_deg": "0x4046800000000000",
+      "t_eval_j2000_s": "0x41c342fe81000000",
+      "slant_delay_m": "0x40002bcf5c6e2999",
+      "slant_variance_rtklib_m2": "0x3ec54edf3ee9e914",
+      "slant_variance_do229_m2": "0x3fde1aeba9b765b2"
+    }
   },
   "ils_options": {
     "max_iterations": 10000000,

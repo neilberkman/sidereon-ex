@@ -310,6 +310,28 @@ fn diff_step_section() -> Value {
         solve_model_with_options(&problem.kind, &problem.x0, &opts_unscaled).unwrap();
     let fit_scaled = solve_model_with_options(&problem.kind, &problem.x0, &opts_scaled).unwrap();
 
+    // Drop-one under the same :minpack_lmpar + :diff_step + :from_x_scale options.
+    let mut drop_entries = Vec::with_capacity(t.len());
+    let mut drop_cost_deltas = Vec::with_capacity(t.len());
+    for drop_idx in 0..t.len() {
+        let mut t_sub = Vec::with_capacity(t.len() - 1);
+        let mut y_sub = Vec::with_capacity(y.len() - 1);
+        for (i, (&ti, &yi)) in t.iter().zip(y.iter()).enumerate() {
+            if i != drop_idx {
+                t_sub.push(ti);
+                y_sub.push(yi);
+            }
+        }
+        let sub_kind = BuiltinResidual::Exponential { t: t_sub, y: y_sub };
+        let drop_fit = solve_model_with_options(&sub_kind, &problem.x0, &opts_scaled).unwrap();
+        drop_cost_deltas.push(h(drop_fit.cost - fit_scaled.cost));
+        drop_entries.push(json!({
+            "x": hv(&drop_fit.x),
+            "cost": h(drop_fit.cost),
+            "nfev": drop_fit.nfev,
+        }));
+    }
+
     json!({
         "step_default": hv(&step_default),
         "step_scalar": hv(&step_scalar),
@@ -323,5 +345,9 @@ fn diff_step_section() -> Value {
         "exp_scaled_x": hv(&fit_scaled.x),
         "exp_scaled_cost": h(fit_scaled.cost),
         "exp_scaled_nfev": fit_scaled.nfev,
+        "exp_scaled_drop_one": {
+            "drops": drop_entries,
+            "cost_delta": drop_cost_deltas,
+        },
     })
 }

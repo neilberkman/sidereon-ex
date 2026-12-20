@@ -1,22 +1,24 @@
 use std::collections::BTreeMap;
 
 use serde_json::{json, Value};
-use sidereon_core::astro::time::model::{Instant, TimeScale};
-use sidereon_core::astro::time::{civil, RtklibEpoch};
+use sidereon_core::astro::time::model::{GnssWeekTow, Instant, TimeScale};
+use sidereon_core::astro::time::{civil, ExactEpoch, RtklibEpoch};
 use sidereon_core::atmosphere::ionosphere::{
     ionex_slant_delay_results, ionex_slant_delay_with_policy, Ionex, IonexSlantPolicy,
     IonexSlantRequest,
 };
-use sidereon_core::ephemeris::{BroadcastEphemeris, EphemerisSource};
+use sidereon_core::ephemeris::{BroadcastEphemeris, EphemerisSource, Sp3};
 use sidereon_core::ils::{
     lambda_ils_search_with_options, LambdaSearchError, LambdaSearchOptions,
     MAX_LAMBDA_SEARCH_ITERATIONS,
 };
 use sidereon_core::observables::{predict, PredictOptions};
 use sidereon_core::positioning::{
-    solve_with_doppler_velocity_with_options, solve_with_placement_pseudoranges, solve_with_policy,
-    spp_inputs_from_rinex_obs, DopplerEarthRotation, DopplerObservation, DopplerVelocityOptions,
-    RinexSppOptions, SolvePolicy, SppPlacementOptions,
+    solve_with_doppler_velocity_with_options, solve_with_exact_epoch_and_policy,
+    solve_with_placement_pseudoranges, solve_with_policy, spp_inputs_from_rinex_obs, Corrections,
+    DopplerEarthRotation, DopplerObservation, DopplerVelocityOptions, ExactSolveInputs,
+    KlobucharCoeffs, Observation, PseudorangeCode, QzssClock, RejectionReason, RinexSppOptions,
+    SolveInputs, SolvePolicy, SppPlacementOptions, SurfaceMet, TroposphereModel,
 };
 use sidereon_core::rinex::nav::{
     parse_glonass_lenient, parse_nav_lenient, BeidouSppSignal, BroadcastGroupDelays,
@@ -28,14 +30,19 @@ use sidereon_core::rtk_filter::{
     RelposRoverFix, RtklibRelpos,
 };
 use sidereon_core::sbas::{
-    give_variance_m2_for_givei, sbas_prn_to_sat, udre_variance_m2_for_udrei,
-    SbasCorrectedEphemeris, SbasCorrectionStore, SbasIgp, SbasIonoGrid, SbasIonoVarianceModel,
-    SbasSolveMode,
+    give_variance_m2_for_givei, sbas_prn_to_sat, udre_variance_m2_for_udrei, SbasBlock,
+    SbasCorrectedEphemeris, SbasCorrectionStore, SbasIgp, SbasIgpDelay, SbasIgpMask,
+    SbasIonoDelays, SbasIonoGrid, SbasIonoVarianceModel, SbasMessage, SbasSolveMode, SbasWireForm,
+    SpareBits,
 };
 use sidereon_core::velocity::range_rate_to_doppler;
 use sidereon_core::{GnssSatelliteId, GnssSystem, Wgs84Geodetic};
 
 use super::{goldens_dir, h, hv, source, write, Context, F_L1_HZ};
+
+fn bytes_to_hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
 
 pub(super) fn write_goldens(ctx: &Context) {
     let out = json!({
@@ -327,14 +334,132 @@ fn spp_placement_and_doppler(ctx: &Context) -> Value {
     let v_exact = doppler_exact.velocity.as_ref().unwrap();
     assert_ne!(v_rtklib.velocity_m_s, v_exact.velocity_m_s);
 
+    // SP3 placement solve on the same ESBC GPS observations.
+    let sp3_bytes = std::fs::read(
+        ctx.fixtures
+            .join("sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3"),
+    )
+    .unwrap();
+    let sp3 = Sp3::parse(&sp3_bytes).unwrap();
+    let sp3_base = solve_with_policy(&sp3, &inputs, true, SolvePolicy::default()).unwrap();
+    let sp3_placed = solve_with_placement_pseudoranges(&sp3, &inputs, placement, true).unwrap();
+    assert_ne!(sp3_base.position.as_array(), sp3_placed.position.as_array());
+
+    // BeiDou ionosphere-free placement solve comparing beidou_if_bias_corrected: false vs true.
+    let bds_nav_text = std::fs::read_to_string(
+        ctx.fixtures
+            .join("nav/BRDC00WRD_R_20201770000_01D_GREC.rnx"),
+    )
+    .unwrap();
+    let bds_nav = BroadcastEphemeris::from_nav(&bds_nav_text).unwrap();
+    let bds_rx = [-2_172_871.0_f64, 4_388_566.0, 4_070_192.0];
+    let bds_t_rx = civil::j2000_seconds(2020, 6, 25, 6, 0, 0.0);
+    let bds_rtk_epoch = RtklibEpoch::from_civil(2020, 6, 25, 6, 0, 0.0).unwrap();
+    let mut bds_obs = Vec::new();
+    let mut bds_placement_map: BTreeMap<GnssSatelliteId, f64> = BTreeMap::new();
+    let rx_norm = (bds_rx[0] * bds_rx[0] + bds_rx[1] * bds_rx[1] + bds_rx[2] * bds_rx[2]).sqrt();
+    let rx_unit = [
+        bds_rx[0] / rx_norm,
+        bds_rx[1] / rx_norm,
+        bds_rx[2] / rx_norm,
+    ];
+    for prn in 1..=63u8 {
+        let Ok(sat) = GnssSatelliteId::new(GnssSystem::BeiDou, prn) else {
+            continue;
+        };
+        let Ok(pred) = predict(&bds_nav, sat, bds_rx, bds_t_rx, PredictOptions::default()) else {
+            continue;
+        };
+        let Some(sat_clk) = pred.sat_clock_s else {
+            continue;
+        };
+        let sin_el = pred.los_unit[0] * rx_unit[0]
+            + pred.los_unit[1] * rx_unit[1]
+            + pred.los_unit[2] * rx_unit[2];
+        if sin_el < 0.25 {
+            continue;
+        }
+        let p_geom = pred.geometric_range_m - 299_792_458.0 * sat_clk;
+        let p1 = p_geom + 2.5;
+        let p2 = p_geom + 3.0;
+        let Some(p_if_corr) = bds_nav.beidou_ionosphere_free_code_at(sat, bds_rtk_epoch, p1, p2)
+        else {
+            continue;
+        };
+        bds_obs.push(Observation {
+            satellite_id: sat,
+            pseudorange_m: p_if_corr,
+        });
+        bds_placement_map.insert(sat, p1);
+    }
+    assert!(
+        bds_obs.len() >= 5,
+        "expected >= 5 visible BeiDou satellites, found {}",
+        bds_obs.len()
+    );
+    let bds_inputs = SolveInputs {
+        observations: bds_obs.clone(),
+        t_rx_j2000_s: bds_t_rx,
+        t_rx_second_of_day_s: civil::second_of_day(6, 0, 0.0),
+        day_of_year: civil::day_of_year(2020, 6, 25, 6, 0, 0.0),
+        initial_guess: [bds_rx[0], bds_rx[1], bds_rx[2], 0.0],
+        corrections: Corrections {
+            ionosphere: false,
+            troposphere: false,
+        },
+        klobuchar: KlobucharCoeffs {
+            alpha: [0.0; 4],
+            beta: [0.0; 4],
+        },
+        beidou_klobuchar: None,
+        galileo_nequick: None,
+        sbas_iono: None,
+        glonass_channels: BTreeMap::new(),
+        met: SurfaceMet {
+            pressure_hpa: 1013.25,
+            temperature_k: 288.15,
+            relative_humidity: 0.5,
+        },
+        robust: None,
+        pseudorange_code: PseudorangeCode::IonosphereFree,
+        qzss_clock: QzssClock::Gps,
+        troposphere_model: TroposphereModel::Rtklib,
+    };
+    let bds_pl_false = SppPlacementOptions::new(&bds_placement_map);
+    let mut bds_pl_true = SppPlacementOptions::new(&bds_placement_map);
+    bds_pl_true.beidou_if_bias_corrected = true;
+    let bds_sol_false =
+        solve_with_placement_pseudoranges(&bds_nav, &bds_inputs, bds_pl_false, true).unwrap();
+    let bds_sol_true =
+        solve_with_placement_pseudoranges(&bds_nav, &bds_inputs, bds_pl_true, true).unwrap();
+    assert_ne!(
+        bds_sol_false.position.as_array(),
+        bds_sol_true.position.as_array()
+    );
+
     json!({
         "nav_fixture": "nav/ESBC00DNK_R_20201770000_01D_MN.rnx",
+        "sp3_fixture": "sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3",
         "epoch": [2020, 6, 25, 0, 0, 0],
         "observations": inputs.observations.iter().map(|o| json!([o.satellite_id.to_string(), h(o.pseudorange_m)])).collect::<Vec<_>>(),
         "placement_pseudoranges": placement_map.iter().map(|(s, pr)| json!([s.to_string(), h(*pr)])).collect::<Vec<_>>(),
         "base_position_m": hv(&base_sol.position.as_array()),
         "placed_position_m": hv(&placed_sol.position.as_array()),
         "placed_clock_s": h(placed_sol.rx_clock_s),
+        "sp3_base_position_m": hv(&sp3_base.position.as_array()),
+        "sp3_placed_position_m": hv(&sp3_placed.position.as_array()),
+        "sp3_placed_clock_s": h(sp3_placed.rx_clock_s),
+        "beidou_if_placement": {
+            "nav_fixture": "nav/BRDC00WRD_R_20201770000_01D_GREC.rnx",
+            "epoch": [2020, 6, 25, 6, 0, 0],
+            "initial_guess": hv(&[bds_rx[0], bds_rx[1], bds_rx[2], 0.0]),
+            "observations": bds_obs.iter().map(|o| json!([o.satellite_id.to_string(), h(o.pseudorange_m)])).collect::<Vec<_>>(),
+            "placement_pseudoranges": bds_placement_map.iter().map(|(s, pr)| json!([s.to_string(), h(*pr)])).collect::<Vec<_>>(),
+            "bias_corrected_false_position_m": hv(&bds_sol_false.position.as_array()),
+            "bias_corrected_false_clock_s": h(bds_sol_false.rx_clock_s),
+            "bias_corrected_true_position_m": hv(&bds_sol_true.position.as_array()),
+            "bias_corrected_true_clock_s": h(bds_sol_true.rx_clock_s),
+        },
         "doppler_observations": doppler_json,
         "doppler_rtklib_velocity_m_s": hv(&v_rtklib.velocity_m_s),
         "doppler_rtklib_clock_drift_s_s": h(v_rtklib.clock_drift_s_s),
@@ -463,7 +588,11 @@ fn sbas_iono(ctx: &Context) -> Value {
         solve_with_policy(&source, &inputs_rtklib, true, SolvePolicy::default()).unwrap();
 
     let mut inputs_do229 = inputs.clone();
-    inputs_do229.sbas_iono = Some(wide_grid.with_variance_model(SbasIonoVarianceModel::Do229));
+    inputs_do229.sbas_iono = Some(
+        wide_grid
+            .clone()
+            .with_variance_model(SbasIonoVarianceModel::Do229),
+    );
     let sol_do229 =
         solve_with_policy(&source, &inputs_do229, true, SolvePolicy::default()).unwrap();
 
@@ -471,6 +600,139 @@ fn sbas_iono(ctx: &Context) -> Value {
         sol_rtklib.pseudorange_variances_m2,
         sol_do229.pseudorange_variances_m2
     );
+
+    // Exact-epoch SBAS SPP with :sbas_iono_grid and both variance models.
+    let exact_epoch = ExactEpoch::from_civil(2020, 6, 25, 0, 0, 0.0).unwrap();
+    let sol_exact_rtklib = solve_with_exact_epoch_and_policy(
+        &source,
+        &ExactSolveInputs {
+            inputs: inputs_rtklib.clone(),
+            receive_epoch: exact_epoch,
+        },
+        true,
+        SolvePolicy::default(),
+    )
+    .unwrap();
+    let sol_exact_do229 = solve_with_exact_epoch_and_policy(
+        &source,
+        &ExactSolveInputs {
+            inputs: inputs_do229.clone(),
+            receive_epoch: exact_epoch,
+        },
+        true,
+        SolvePolicy::default(),
+    )
+    .unwrap();
+
+    // RejectionReason::SbasIonoUncovered under DO-229 when a subset of IGPs lack GIVE variance.
+    let mut partial_give_igps = wide_igps.clone();
+    for igp in &mut partial_give_igps {
+        if igp.lat_deg >= 60.0 && igp.lon_deg >= 10.0 {
+            igp.give_variance_m2 = None;
+        }
+    }
+    let partial_grid_do229 = SbasIonoGrid::new(partial_give_igps.clone(), 1)
+        .with_variance_model(SbasIonoVarianceModel::Do229);
+    let mut inputs_uncovered = inputs.clone();
+    inputs_uncovered.sbas_iono = Some(partial_grid_do229);
+    let sol_uncovered =
+        solve_with_policy(&source, &inputs_uncovered, true, SolvePolicy::default()).unwrap();
+    assert!(
+        sol_uncovered
+            .rejected_sats
+            .iter()
+            .any(|r| r.reason == RejectionReason::SbasIonoUncovered),
+        "expected at least one SbasIonoUncovered rejection, got {:?}",
+        sol_uncovered.rejected_sats
+    );
+
+    // SbasIonoGrid::from_store via encoded MT18 (IgpMask) + MT26 (IonoDelays) Body226 frames.
+    let geo120 = sbas_prn_to_sat(120).unwrap();
+    let mut igp_mask_bits = [false; 201];
+    // Band 0 positions 13=(0,-180), 14=(5,-180), 39=(0,-175), 40=(5,-175).
+    for pos in [13usize, 14, 39, 40] {
+        igp_mask_bits[pos] = true;
+    }
+    let mt18 = SbasMessage::IgpMask(SbasIgpMask {
+        preamble: 0x53,
+        band_number: 0,
+        iodi: 2,
+        mask: igp_mask_bits,
+        reserved: SpareBits(vec![(0, 4), (0, 1)]),
+    });
+    let mut delay_entries: [SbasIgpDelay; 15] = core::array::from_fn(|_| SbasIgpDelay::default());
+    delay_entries[0] = SbasIgpDelay {
+        vertical_delay: 12,
+        givei: 5,
+    };
+    delay_entries[1] = SbasIgpDelay {
+        vertical_delay: 14,
+        givei: 5,
+    };
+    delay_entries[2] = SbasIgpDelay {
+        vertical_delay: 16,
+        givei: 7,
+    };
+    delay_entries[3] = SbasIgpDelay {
+        vertical_delay: 18,
+        givei: 7,
+    };
+    let mt26 = SbasMessage::IonoDelays(SbasIonoDelays {
+        preamble: 0x53,
+        band_number: 0,
+        block_id: 0,
+        iodi: 2,
+        entries: delay_entries,
+        reserved: SpareBits(vec![(0, 7)]),
+    });
+    let mt18_bytes = SbasBlock {
+        form: SbasWireForm::Body226,
+        message: mt18.clone(),
+        pad_bits: 0,
+    }
+    .encode()
+    .unwrap();
+    let mt26_bytes = SbasBlock {
+        form: SbasWireForm::Body226,
+        message: mt26.clone(),
+        pad_bits: 0,
+    }
+    .encode()
+    .unwrap();
+    let mut iono_store = SbasCorrectionStore::new();
+    let ep_mt18 = GnssWeekTow::new(TimeScale::Gpst, 2111, 345_600.0).unwrap();
+    let ep_mt26 = GnssWeekTow::new(TimeScale::Gpst, 2111, 345_606.0).unwrap();
+    iono_store.ingest(&mt18, geo120, ep_mt18).unwrap();
+    iono_store.ingest(&mt26, geo120, ep_mt26).unwrap();
+    let store_grid = iono_store.iono_grid(geo120).unwrap().clone();
+    let store_rx =
+        Wgs84Geodetic::new(2.5_f64.to_radians(), (-177.5_f64).to_radians(), 100.0).unwrap();
+    let store_t_eval = store_grid.igps()[0].t0_j2000_s + 60.0;
+    let store_slant_delay = store_grid
+        .slant_delay_m(
+            store_rx,
+            75.0_f64.to_radians(),
+            45.0_f64.to_radians(),
+            F_L1_HZ,
+        )
+        .unwrap();
+    let store_var_rtklib = store_grid
+        .slant_variance_m2(
+            store_rx,
+            75.0_f64.to_radians(),
+            45.0_f64.to_radians(),
+            F_L1_HZ,
+            store_t_eval,
+        )
+        .unwrap();
+    let store_var_do229 = store_grid
+        .slant_variance_do229_m2(
+            store_rx,
+            75.0_f64.to_radians(),
+            45.0_f64.to_radians(),
+            F_L1_HZ,
+        )
+        .unwrap();
 
     json!({
         "give_variance_5": h(give_5),
@@ -496,6 +758,37 @@ fn sbas_iono(ctx: &Context) -> Value {
         "spp_rtklib_variances_m2": hv(&sol_rtklib.pseudorange_variances_m2),
         "spp_do229_position_m": hv(&sol_do229.position.as_array()),
         "spp_do229_variances_m2": hv(&sol_do229.pseudorange_variances_m2),
+        "spp_exact_rtklib_position_m": hv(&sol_exact_rtklib.position.as_array()),
+        "spp_exact_rtklib_variances_m2": hv(&sol_exact_rtklib.pseudorange_variances_m2),
+        "spp_exact_do229_position_m": hv(&sol_exact_do229.position.as_array()),
+        "spp_exact_do229_variances_m2": hv(&sol_exact_do229.pseudorange_variances_m2),
+        "uncovered_do229": {
+            "used_sats": sol_uncovered.used_sats.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+            "rejected_sats": sol_uncovered.rejected_sats.iter().map(|r| json!([r.satellite_id.to_string(), format!("{:?}", r.reason)])).collect::<Vec<_>>(),
+            "position_m": hv(&sol_uncovered.position.as_array()),
+        },
+        "from_store": {
+            "mt18_hex": bytes_to_hex(&mt18_bytes),
+            "mt26_hex": bytes_to_hex(&mt26_bytes),
+            "week": 2111,
+            "mt18_tow_s": h(345_600.0),
+            "mt26_tow_s": h(345_606.0),
+            "iodi": store_grid.iodi,
+            "igps": store_grid.igps().iter().map(|p| json!({
+                "latitude_deg": h(p.lat_deg),
+                "longitude_deg": h(p.lon_deg),
+                "vertical_delay_m": h(p.vertical_delay_m),
+                "give_variance_m2": p.give_variance_m2.map(h),
+                "t0_j2000_s": h(p.t0_j2000_s),
+            })).collect::<Vec<_>>(),
+            "receiver_deg": hv(&[2.5, -177.5, 100.0]),
+            "elevation_deg": h(75.0),
+            "azimuth_deg": h(45.0),
+            "t_eval_j2000_s": h(store_t_eval),
+            "slant_delay_m": h(store_slant_delay),
+            "slant_variance_rtklib_m2": h(store_var_rtklib),
+            "slant_variance_do229_m2": h(store_var_do229),
+        },
     })
 }
 

@@ -6,6 +6,7 @@ defmodule Sidereon.Conjunction.TcaCatalogTest do
   alias Sidereon.Conjunction.{
     TcaCatalogEntry,
     TcaCatalogHit,
+    TcaCatalogSatelliteError,
     TcaCatalogScreeningOptions,
     TcaCatalogScreeningReport,
     TcaCatalogStageCounts
@@ -92,6 +93,127 @@ defmodule Sidereon.Conjunction.TcaCatalogTest do
              Conjunction.screen_tca_catalog_serial(el_catalog, {w0, w1}, {e0, e1}, 30.0)
 
     assert from_elements == serial
+
+    # Time-tiled screening yielding time_tiles > 1 matches untiled hits bit-for-bit
+    tiled_ref = ref["tiled"]
+
+    assert {:ok, tiled_serial} =
+             Conjunction.screen_tca_catalog_serial(
+               catalog,
+               {w0, w1},
+               {e0, e1},
+               30.0,
+               max_grid_memory_bytes: tiled_ref["max_grid_memory_bytes"]
+             )
+
+    assert {:ok, tiled_parallel} =
+             Conjunction.screen_tca_catalog_parallel(
+               catalog,
+               {w0, w1},
+               {e0, e1},
+               30.0,
+               %TcaCatalogScreeningOptions{max_grid_memory_bytes: tiled_ref["max_grid_memory_bytes"]}
+             )
+
+    assert tiled_serial == tiled_parallel
+    assert tiled_serial.stats.time_tiles == tiled_ref["time_tiles"]
+    assert tiled_serial.stats.time_tiles > 1
+    assert length(tiled_serial.hits) == tiled_ref["hit_count"]
+    assert_same_bits(hd(tiled_serial.hits).candidate.miss_distance_km, tiled_ref["hit0_miss_distance_km"])
+    assert_same_bits(hd(tiled_serial.hits).candidate.tca_time_jd_whole, tiled_ref["hit0_tca_whole"])
+    assert_same_bits(hd(tiled_serial.hits).candidate.tca_time_jd_fraction, tiled_ref["hit0_tca_fraction"])
+
+    # AFSPC opsmode on near-GEO pair diverges from :improved and matches core bits
+    afspc_ref = ref["afspc"]
+    [dw0, dw1] = Enum.map(afspc_ref["window_start"], &CoreGolden.f/1)
+    [de0, de1] = Enum.map(afspc_ref["window_end"], &CoreGolden.f/1)
+
+    ds_a = %{
+      el_a
+      | inclination_deg: 0.1,
+        raan_deg: 0.0,
+        arg_perigee_deg: 0.0,
+        mean_motion: 1.0027,
+        eccentricity: 0.0001
+    }
+
+    ds_b = %{ds_a | mean_motion: 1.0127, mean_anomaly_deg: ds_a.mean_anomaly_deg - 0.5}
+
+    assert {:ok, ds_imp} =
+             Conjunction.screen_tca_catalog_serial(
+               [
+                 %TcaCatalogEntry{name: "GEO_A", elements: ds_a, opsmode: :improved},
+                 %TcaCatalogEntry{name: "GEO_B", elements: ds_b, opsmode: :improved}
+               ],
+               {dw0, dw1},
+               {de0, de1},
+               500.0
+             )
+
+    assert {:ok, ds_afspc} =
+             Conjunction.screen_tca_catalog_serial(
+               [
+                 %TcaCatalogEntry{name: "GEO_A", elements: ds_a, opsmode: :afspc},
+                 %TcaCatalogEntry{name: "GEO_B", elements: ds_b, opsmode: :afspc}
+               ],
+               {dw0, dw1},
+               {de0, de1},
+               500.0
+             )
+
+    assert length(ds_afspc.hits) == afspc_ref["hit_count"]
+    assert_same_bits(hd(ds_imp.hits).candidate.miss_distance_km, afspc_ref["improved_hit0_miss_distance_km"])
+    assert_same_bits(hd(ds_afspc.hits).candidate.miss_distance_km, afspc_ref["hit0_miss_distance_km"])
+    assert_same_bits(hd(ds_afspc.hits).candidate.tca_time_jd_whole, afspc_ref["hit0_tca_whole"])
+    assert_same_bits(hd(ds_afspc.hits).candidate.tca_time_jd_fraction, afspc_ref["hit0_tca_fraction"])
+    {arx, ary, arz} = hd(ds_afspc.hits).candidate.relative_position_km
+    Enum.zip([arx, ary, arz], afspc_ref["hit0_rel_pos_km"]) |> Enum.each(fn {a, e} -> assert_same_bits(a, e) end)
+    assert ds_afspc.hits != ds_imp.hits
+
+    # Per-satellite TcaCatalogSatelliteError isolation alongside valid hits
+    err_ref = ref["with_error"]
+    decaying_el = %{el_a | eccentricity: 0.4, mean_motion: 12.0}
+
+    err_catalog = [
+      %TcaCatalogEntry{name: "ISS", elements: el_a},
+      %TcaCatalogEntry{name: "DECAYING", elements: decaying_el},
+      %TcaCatalogEntry{name: "CHASER", elements: el_b},
+      %TcaCatalogEntry{name: "OPPOSITE", elements: el_c}
+    ]
+
+    assert {:ok, err_serial} = Conjunction.screen_tca_catalog_serial(err_catalog, {w0, w1}, {e0, e1}, 30.0)
+    assert {:ok, err_parallel} = Conjunction.screen_tca_catalog_parallel(err_catalog, {w0, w1}, {e0, e1}, 30.0)
+    assert err_serial == err_parallel
+    assert length(err_serial.hits) == err_ref["hit_count"]
+    assert hd(err_serial.hits).primary_index == err_ref["hit0_primary_index"]
+    assert hd(err_serial.hits).secondary_index == err_ref["hit0_secondary_index"]
+    assert_same_bits(hd(err_serial.hits).candidate.miss_distance_km, err_ref["hit0_miss_distance_km"])
+    assert length(err_serial.errors) == err_ref["error_count"]
+    assert [%TcaCatalogSatelliteError{} = sat_err] = err_serial.errors
+    assert sat_err.index == err_ref["error0_index"]
+    assert sat_err.name == err_ref["error0_name"]
+    assert sat_err.error == err_ref["error0_message"]
+    assert err_serial.stats.pairs_total == err_ref["pairs_total"]
+
+    # Empty and single-satellite catalogs
+    assert {:ok, empty_rep} = Conjunction.screen_tca_catalog_serial([], {w0, w1}, {e0, e1}, 30.0)
+    assert length(empty_rep.hits) == ref["empty"]["hit_count"]
+    assert length(empty_rep.errors) == ref["empty"]["error_count"]
+    assert empty_rep.stats.pairs_total == ref["empty"]["pairs_total"]
+    assert empty_rep.stats.time_tiles == ref["empty"]["time_tiles"]
+
+    assert {:ok, single_rep} =
+             Conjunction.screen_tca_catalog_serial(
+               [%TcaCatalogEntry{name: "ISS", elements: el_a}],
+               {w0, w1},
+               {e0, e1},
+               30.0
+             )
+
+    assert length(single_rep.hits) == ref["single"]["hit_count"]
+    assert length(single_rep.errors) == ref["single"]["error_count"]
+    assert single_rep.stats.pairs_total == ref["single"]["pairs_total"]
+    assert single_rep.stats.time_tiles == ref["single"]["time_tiles"]
 
     assert {:error, _} = Conjunction.screen_tca_catalog_serial(catalog, {w0, w1}, {e0, e1}, -1.0)
   end
