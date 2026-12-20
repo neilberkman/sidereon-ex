@@ -101,31 +101,31 @@ defmodule Sidereon.Positioning47Test do
       }
 
       for {sig, key} <- [{:b1i, "b1i"}, {:b2i, "b2i"}, {:b3i, "b3i"}, {:b1c, "b1c"}] do
-        assert CoreGolden.bits(GroupDelays.beidou_code_delay_m(delays, sig)) ==
-                 CoreGolden.bits(data["code_delay_m"][key])
+        assert {:ok, delay_m} = GroupDelays.beidou_code_delay_m(delays, sig)
+        assert CoreGolden.bits(delay_m) == CoreGolden.bits(data["code_delay_m"][key])
       end
 
-      assert CoreGolden.bits(GroupDelays.beidou_ionosphere_free_delay_m(delays, :b1i, :b3i)) ==
-               CoreGolden.bits(data["if_delay_m"]["b1i_b3i"])
+      assert {:ok, if_b1i_b3i} = GroupDelays.beidou_ionosphere_free_delay_m(delays, :b1i, :b3i)
+      assert CoreGolden.bits(if_b1i_b3i) == CoreGolden.bits(data["if_delay_m"]["b1i_b3i"])
 
-      assert CoreGolden.bits(GroupDelays.beidou_ionosphere_free_delay_m(delays, :b1i, :b2i)) ==
-               CoreGolden.bits(data["if_delay_m"]["b1i_b2i"])
+      assert {:ok, if_b1i_b2i} = GroupDelays.beidou_ionosphere_free_delay_m(delays, :b1i, :b2i)
+      assert CoreGolden.bits(if_b1i_b2i) == CoreGolden.bits(data["if_delay_m"]["b1i_b2i"])
 
-      assert CoreGolden.bits(GroupDelays.beidou_ionosphere_free_delay_m(delays, :b2i, :b3i)) ==
-               CoreGolden.bits(data["if_delay_m"]["b2i_b3i"])
+      assert {:ok, if_b2i_b3i} = GroupDelays.beidou_ionosphere_free_delay_m(delays, :b2i, :b3i)
+      assert CoreGolden.bits(if_b2i_b3i) == CoreGolden.bits(data["if_delay_m"]["b2i_b3i"])
 
-      assert GroupDelays.beidou_ionosphere_free_delay_m(delays, :b1i, :b1i) == nil
+      assert GroupDelays.beidou_ionosphere_free_delay_m(delays, :b1i, :b1i) == {:ok, nil}
 
       p1 = CoreGolden.f(data["p1_m"])
       p2 = CoreGolden.f(data["p2_m"])
 
-      assert CoreGolden.bits(GroupDelays.beidou_ionosphere_free_code_m(delays, :b1i, :b3i, p1, p2)) ==
-               CoreGolden.bits(data["if_code_m"]["b1i_b3i"])
+      assert {:ok, code_b1i_b3i} = GroupDelays.beidou_ionosphere_free_code_m(delays, :b1i, :b3i, p1, p2)
+      assert CoreGolden.bits(code_b1i_b3i) == CoreGolden.bits(data["if_code_m"]["b1i_b3i"])
 
-      assert CoreGolden.bits(GroupDelays.beidou_ionosphere_free_code_m(delays, :b1i, :b2i, p1, p2)) ==
-               CoreGolden.bits(data["if_code_m"]["b1i_b2i"])
+      assert {:ok, code_b1i_b2i} = GroupDelays.beidou_ionosphere_free_code_m(delays, :b1i, :b2i, p1, p2)
+      assert CoreGolden.bits(code_b1i_b2i) == CoreGolden.bits(data["if_code_m"]["b1i_b2i"])
 
-      assert GroupDelays.beidou_ionosphere_free_code_m(delays, :b2i, :b2i, p1, p2) == nil
+      assert GroupDelays.beidou_ionosphere_free_code_m(delays, :b2i, :b2i, p1, p2) == {:ok, nil}
 
       nav_path = Path.join(@fixtures, data["nav_fixture"])
       {:ok, store_default} = Broadcast.load(nav_path)
@@ -332,6 +332,90 @@ defmodule Sidereon.Positioning47Test do
 
       assert {:error, {:invalid_option, :opts}} =
                Positioning.solve_with_placement_pseudoranges(nav, observations, placement, epoch, [:not_a_kw])
+    end
+
+    test "solve_with_doppler refuses unsupported policy, SP3 galileo_ionosphere, inactive Huber, and unknown options" do
+      data = @golden["spp_placement_and_doppler"]
+      sp3 = SP3.load!(Path.join(@fixtures, data["sp3_fixture"]))
+      nav = Broadcast.load!(Path.join(@fixtures, data["nav_fixture"]))
+      [y, mo, d, h, mi, s] = data["epoch"]
+      epoch = {{y, mo, d}, {h, mi, s}}
+      observations = CoreGolden.observations(data["observations"])
+
+      doppler_obs =
+        Enum.map(data["doppler_observations"], fn [sat, dop, freq, drift] ->
+          {sat, CoreGolden.f(dop), CoreGolden.f(freq), CoreGolden.f(drift)}
+        end)
+
+      for {key, val} <- [
+            max_pdop: 0.0001,
+            max_gdop: 0.0001,
+            coarse_search: :bogus,
+            robust: true,
+            noise_model: :unit,
+            beidou_if_bias_corrected: true
+          ] do
+        assert {:error, {:unsupported_option, ^key}} =
+                 Positioning.solve_with_doppler(sp3, observations, doppler_obs, epoch, [{key, val}])
+
+        assert {:error, {:unsupported_option, ^key}} =
+                 Positioning.solve_with_doppler(
+                   sp3,
+                   observations,
+                   doppler_obs,
+                   epoch,
+                   [{:earth_rotation, :range_derivative}, {key, val}]
+                 )
+
+        assert {:error, {:unsupported_option, ^key}} =
+                 Positioning.solve_with_doppler(nav, observations, doppler_obs, epoch, [{key, val}])
+      end
+
+      assert {:error, {:unsupported_option, :galileo_ionosphere}} =
+               Positioning.solve_with_doppler(sp3, observations, doppler_obs, epoch, galileo_ionosphere: :nequick_g)
+
+      assert {:error, {:invalid_option, :huber_k}} =
+               Positioning.solve_with_doppler(sp3, observations, doppler_obs, epoch, huber: false, huber_k: -5)
+
+      assert {:error, {:invalid_option, :unknown_opt}} =
+               Positioning.solve_with_doppler(sp3, observations, doppler_obs, epoch, unknown_opt: 1)
+
+      assert {:error, {:invalid_option, :opts}} =
+               Positioning.solve_with_doppler(sp3, observations, doppler_obs, epoch, %{})
+    end
+
+    test "BeiDou group-delay helpers refuse overflowing finite delays and non-finite inputs" do
+      for overflow <- [1.0e305, 6.0e299, -1.0e305] do
+        assert {:error, :non_finite_result} =
+                 GroupDelays.beidou_code_delay_m(%GroupDelays{beidou_tgd1_s: overflow}, :b1i)
+
+        assert {:error, :non_finite_result} =
+                 GroupDelays.beidou_ionosphere_free_delay_m(
+                   %GroupDelays{beidou_tgd1_s: overflow, beidou_tgd2_s: 0.0},
+                   :b1i,
+                   :b2i
+                 )
+
+        assert {:error, :non_finite_result} =
+                 GroupDelays.beidou_ionosphere_free_code_m(
+                   %GroupDelays{beidou_tgd1_s: overflow, beidou_tgd2_s: 0.0},
+                   :b1i,
+                   :b2i,
+                   2.0e7,
+                   2.0e7
+                 )
+      end
+
+      for bad <- [:nan, :infinity, :neg_infinity] do
+        assert {:error, :non_finite_input} =
+                 GroupDelays.beidou_code_delay_m(%GroupDelays{beidou_tgd1_s: bad}, :b1i)
+
+        assert {:error, :non_finite_input} =
+                 GroupDelays.beidou_ionosphere_free_delay_m(%GroupDelays{beidou_tgd1_s: bad}, :b1i, :b2i)
+
+        assert {:error, :non_finite_input} =
+                 GroupDelays.beidou_ionosphere_free_code_m(%GroupDelays{}, :b1i, :b2i, bad, 2.0e7)
+      end
     end
   end
 
