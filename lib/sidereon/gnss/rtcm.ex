@@ -62,6 +62,7 @@ defmodule Sidereon.GNSS.RTCM do
   alias Sidereon.GNSS.Ionosphere.Numeric
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.Validation.NativeResult
 
   @type message_type ::
           :station_coordinates
@@ -471,7 +472,8 @@ defmodule Sidereon.GNSS.RTCM do
   """
   @spec msm_lli([map()]) :: {:ok, [[map()]]} | {:error, term()}
   def msm_lli(messages) when is_list(messages) do
-    {:ok, NIF.rtcm_msm_lli(Enum.map(messages, &with_defaults(:msm, &1)))}
+    NIF.rtcm_msm_lli(Enum.map(messages, &with_defaults(:msm, &1)))
+    |> NativeResult.wrap_value()
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :rtcm_msm_lli)
   end

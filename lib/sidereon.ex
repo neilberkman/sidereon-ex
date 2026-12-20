@@ -15,6 +15,7 @@ defmodule Sidereon do
   alias Sidereon.NIF
   alias Sidereon.NifCall
   alias Sidereon.UtcDateTime
+  alias Sidereon.Validation.NativeResult
 
   @type vec3 :: {number(), number(), number()}
   @type ground_station :: %{
@@ -324,7 +325,8 @@ defmodule Sidereon do
          {:ok, constants} <- solid_earth_tide_constants(Keyword.get(opts, :constants, :conventions)) do
       {x, y, z} = station
 
-      {:ok, NIF.solid_earth_tide(x, y, z, year, month, day, fhr / 1.0, sun, moon, constants)}
+      NIF.solid_earth_tide(x, y, z, year, month, day, fhr / 1.0, sun, moon, constants)
+      |> NativeResult.wrap_value()
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :solid_earth_tide)
@@ -341,18 +343,18 @@ defmodule Sidereon do
           {:ok, vec3()} | {:error, term()}
   def solid_earth_pole_tide(station_ecef_m, year, month, day, fhr, xp_arcsec, yp_arcsec) do
     with {:ok, {x, y, z}} <- public_vec3(station_ecef_m, :station_ecef_m) do
-      {:ok,
-       NIF.solid_earth_pole_tide(
-         x,
-         y,
-         z,
-         year,
-         month,
-         day,
-         fhr / 1.0,
-         xp_arcsec / 1.0,
-         yp_arcsec / 1.0
-       )}
+      NIF.solid_earth_pole_tide(
+        x,
+        y,
+        z,
+        year,
+        month,
+        day,
+        fhr / 1.0,
+        xp_arcsec / 1.0,
+        yp_arcsec / 1.0
+      )
+      |> NativeResult.wrap_value()
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :solid_earth_pole_tide)
