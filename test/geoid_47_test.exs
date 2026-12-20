@@ -309,4 +309,38 @@ defmodule Sidereon.Geoid47Test do
     assert {:error, %GridError{kind: :non_finite_value, index: 1}} =
              Geoid.from_samples(GeoidGridSpec.new(0.0, 0.0, 1.0, 1.0, 2, 2), [1.0, :nan, 3.0, 4.0])
   end
+
+  test "rejects overflowing grid node extents in constructors and guards metadata" do
+    samples6 = List.duplicate(1.0, 6)
+
+    assert {:error, %GridError{kind: :invalid_spacing, field: "dlat"}} =
+             Geoid.from_samples(GeoidGridSpec.new(0.0, 0.0, 1.0e308, 1.0, 3, 2), samples6)
+
+    assert {:error, %GridError{kind: :invalid_spacing, field: "dlon"}} =
+             Geoid.from_samples(GeoidGridSpec.new(0.0, 0.0, 1.0, 1.0e308, 2, 3), samples6)
+
+    assert {:error, %GridError{kind: :invalid_spacing, field: "dlat"}} =
+             Geoid.new_cell_centered(0.0, 0.0, 1.0e308, 1.0, 3, 2, samples6)
+
+    assert {:error, %GridError{kind: :invalid_spacing, field: "dlon"}} =
+             Geoid.new_cell_centered(0.0, 0.0, 1.0, 1.0e308, 2, 3, samples6)
+
+    assert {:error, %GridError{kind: :invalid_spacing, field: "dlat"}} =
+             Geoid.new_cell_centered(1.5e308, 0.0, 1.0e308, 1.0, 1, 1, [1.0])
+
+    assert {:error, %GridError{kind: :invalid_spacing, field: "dlon"}} =
+             Geoid.new_cell_centered(0.0, 1.5e308, 1.0, 1.0e308, 1, 1, [1.0])
+
+    # Finite extreme node extents remain accepted and inspectable.
+    assert {:ok, extreme} =
+             Geoid.from_samples(GeoidGridSpec.new(-1.0e308, 0.0, 1.0e308, 1.0, 3, 2), samples6)
+
+    assert {:ok, %{node_lat_min_deg: -1.0e308, node_lat_max_deg: 1.0e308}} = Geoid.grid_metadata(extreme)
+
+    # Grids with overflowing node extents constructed via Geoid.grid/7 fail
+    # cleanly in grid_metadata/1 rather than crashing in enif_make_double.
+    assert {:ok, legacy_overflow} = Geoid.grid(0.0, 0.0, 1.0e308, 1.0, 3, 2, samples6)
+    assert {:error, msg} = Geoid.grid_metadata(legacy_overflow)
+    assert is_binary(msg)
+  end
 end

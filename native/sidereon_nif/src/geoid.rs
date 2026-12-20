@@ -563,6 +563,28 @@ fn check_finite_opt_lookup(
     }
 }
 
+fn check_grid_extents_finite(grid: &GeoidGrid) -> Result<(), GeoidError> {
+    if !grid.lat_min_deg().is_finite() {
+        return Err(GeoidError::InvalidSpacing { field: "lat_min" });
+    }
+    if !grid.lon_min_deg().is_finite() {
+        return Err(GeoidError::InvalidSpacing { field: "lon_min" });
+    }
+    if !grid.dlat_deg().is_finite()
+        || !grid.node_lat_min_deg().is_finite()
+        || !grid.node_lat_max_deg().is_finite()
+    {
+        return Err(GeoidError::InvalidSpacing { field: "dlat" });
+    }
+    if !grid.dlon_deg().is_finite()
+        || !grid.node_lon_min_deg().is_finite()
+        || !grid.node_lon_max_deg().is_finite()
+    {
+        return Err(GeoidError::InvalidSpacing { field: "dlon" });
+    }
+    Ok(())
+}
+
 fn decode_grid_handle(term: Term<'_>) -> Result<ResourceArc<GeoidGridResource>, String> {
     term.decode::<ResourceArc<GeoidGridResource>>()
         .map_err(|_| "invalid GeoidGrid handle".to_string())
@@ -1063,7 +1085,10 @@ fn geoid_grid_from_samples<'a>(
             Err(reason) => return (atoms::error(), reason).encode(env),
         }
     };
-    match GeoidGrid::from_samples(&spec, &decoded_values, sentinel) {
+    match GeoidGrid::from_samples(&spec, &decoded_values, sentinel).and_then(|grid| {
+        check_grid_extents_finite(&grid)?;
+        Ok(grid)
+    }) {
         Ok(grid) => (atoms::ok(), ResourceArc::new(GeoidGridResource { grid })).encode(env),
         Err(error) => (atoms::error(), geoid_error_term(env, error)).encode(env),
     }
@@ -1094,7 +1119,11 @@ fn geoid_grid_new_cell_centered<'a>(
     })();
     match parsed {
         Ok((south, west, dlat, dlon, vals)) => {
-            match GeoidGrid::new_cell_centered(south, west, dlat, dlon, n_lat, n_lon, vals) {
+            match GeoidGrid::new_cell_centered(south, west, dlat, dlon, n_lat, n_lon, vals)
+                .and_then(|grid| {
+                    check_grid_extents_finite(&grid)?;
+                    Ok(grid)
+                }) {
                 Ok(grid) => (atoms::ok(), ResourceArc::new(GeoidGridResource { grid })).encode(env),
                 Err(error) => (atoms::error(), geoid_error_term(env, error)).encode(env),
             }
@@ -1108,6 +1137,9 @@ fn geoid_grid_metadata<'a>(env: Env<'a>, handle: Term<'a>) -> Term<'a> {
     match decode_grid_handle(handle) {
         Ok(res) => {
             let g = &res.grid;
+            if let Err(error) = check_grid_extents_finite(g) {
+                return (atoms::error(), error.to_string()).encode(env);
+            }
             let meta = GridMetadataTerm {
                 n_lat: g.n_lat(),
                 n_lon: g.n_lon(),
@@ -1185,9 +1217,10 @@ fn geoid_grid_undulation_biquadratic_deg<'a>(
         decode_maybe_non_finite_f64(lat_deg),
         decode_maybe_non_finite_f64(lon_deg),
     ) {
-        (Ok(res), Ok(lat), Ok(lon)) => {
-            encode_lookup_result(env, res.grid.undulation_biquadratic_deg(lat, lon))
-        }
+        (Ok(res), Ok(lat), Ok(lon)) => encode_lookup_result(
+            env,
+            check_finite_lookup(res.grid.undulation_biquadratic_deg(lat, lon), "height"),
+        ),
         (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => (atoms::error(), e).encode(env),
     }
 }
@@ -1204,9 +1237,10 @@ fn geoid_grid_undulation_biquadratic_rad<'a>(
         decode_maybe_non_finite_f64(lat_rad),
         decode_maybe_non_finite_f64(lon_rad),
     ) {
-        (Ok(res), Ok(lat), Ok(lon)) => {
-            encode_lookup_result(env, res.grid.undulation_biquadratic_rad(lat, lon))
-        }
+        (Ok(res), Ok(lat), Ok(lon)) => encode_lookup_result(
+            env,
+            check_finite_lookup(res.grid.undulation_biquadratic_rad(lat, lon), "height"),
+        ),
         (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => (atoms::error(), e).encode(env),
     }
 }
@@ -1223,9 +1257,10 @@ fn geoid_grid_undulation_ngs_intg_deg<'a>(
         decode_maybe_non_finite_f64(lat_deg),
         decode_maybe_non_finite_f64(lon_deg),
     ) {
-        (Ok(res), Ok(lat), Ok(lon)) => {
-            encode_lookup_result(env, res.grid.undulation_ngs_intg_deg(lat, lon))
-        }
+        (Ok(res), Ok(lat), Ok(lon)) => encode_lookup_result(
+            env,
+            check_finite_lookup(res.grid.undulation_ngs_intg_deg(lat, lon), "height"),
+        ),
         (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => (atoms::error(), e).encode(env),
     }
 }
@@ -1242,9 +1277,10 @@ fn geoid_grid_undulation_ngs_intg_rad<'a>(
         decode_maybe_non_finite_f64(lat_rad),
         decode_maybe_non_finite_f64(lon_rad),
     ) {
-        (Ok(res), Ok(lat), Ok(lon)) => {
-            encode_lookup_result(env, res.grid.undulation_ngs_intg_rad(lat, lon))
-        }
+        (Ok(res), Ok(lat), Ok(lon)) => encode_lookup_result(
+            env,
+            check_finite_lookup(res.grid.undulation_ngs_intg_rad(lat, lon), "height"),
+        ),
         (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => (atoms::error(), e).encode(env),
     }
 }
@@ -1263,9 +1299,10 @@ fn geoid_grid_undulation_checked_rad<'a>(
         decode_maybe_non_finite_f64(lon_rad),
         decode_interpolation(method),
     ) {
-        (Ok(res), Ok(lat), Ok(lon), Ok(m)) => {
-            encode_lookup_result(env, res.grid.undulation_checked_rad(lat, lon, m))
-        }
+        (Ok(res), Ok(lat), Ok(lon), Ok(m)) => encode_lookup_result(
+            env,
+            check_finite_lookup(res.grid.undulation_checked_rad(lat, lon, m), "height"),
+        ),
         (Err(e), _, _, _) | (_, Err(e), _, _) | (_, _, Err(e), _) | (_, _, _, Err(e)) => {
             (atoms::error(), e).encode(env)
         }
@@ -1286,9 +1323,10 @@ fn geoid_grid_undulation_checked_deg<'a>(
         decode_maybe_non_finite_f64(lon_deg),
         decode_interpolation(method),
     ) {
-        (Ok(res), Ok(lat), Ok(lon), Ok(m)) => {
-            encode_lookup_result(env, res.grid.undulation_checked_deg(lat, lon, m))
-        }
+        (Ok(res), Ok(lat), Ok(lon), Ok(m)) => encode_lookup_result(
+            env,
+            check_finite_lookup(res.grid.undulation_checked_deg(lat, lon, m), "height"),
+        ),
         (Err(e), _, _, _) | (_, Err(e), _, _) | (_, _, Err(e), _) | (_, _, _, Err(e)) => {
             (atoms::error(), e).encode(env)
         }
@@ -1309,9 +1347,10 @@ fn geoid_grid_undulation_or_gap_rad<'a>(
         decode_maybe_non_finite_f64(lon_rad),
         decode_interpolation(method),
     ) {
-        (Ok(res), Ok(lat), Ok(lon), Ok(m)) => {
-            encode_lookup_result(env, res.grid.undulation_or_gap_rad(lat, lon, m))
-        }
+        (Ok(res), Ok(lat), Ok(lon), Ok(m)) => encode_lookup_result(
+            env,
+            check_finite_opt_lookup(res.grid.undulation_or_gap_rad(lat, lon, m), "height"),
+        ),
         (Err(e), _, _, _) | (_, Err(e), _, _) | (_, _, Err(e), _) | (_, _, _, Err(e)) => {
             (atoms::error(), e).encode(env)
         }
@@ -1332,9 +1371,10 @@ fn geoid_grid_undulation_or_gap_deg<'a>(
         decode_maybe_non_finite_f64(lon_deg),
         decode_interpolation(method),
     ) {
-        (Ok(res), Ok(lat), Ok(lon), Ok(m)) => {
-            encode_lookup_result(env, res.grid.undulation_or_gap_deg(lat, lon, m))
-        }
+        (Ok(res), Ok(lat), Ok(lon), Ok(m)) => encode_lookup_result(
+            env,
+            check_finite_opt_lookup(res.grid.undulation_or_gap_deg(lat, lon, m), "height"),
+        ),
         (Err(e), _, _, _) | (_, Err(e), _, _) | (_, _, Err(e), _) | (_, _, _, Err(e)) => {
             (atoms::error(), e).encode(env)
         }
