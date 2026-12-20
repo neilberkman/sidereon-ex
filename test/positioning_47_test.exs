@@ -212,6 +212,56 @@ defmodule Sidereon.Positioning47Test do
       assert {:error, {:invalid_option, :earth_rotation}} =
                Positioning.solve_with_doppler(nav, observations, doppler_obs, epoch, earth_rotation: :bogus)
     end
+
+    test "solve_with_placement_pseudoranges refuses unsupported policy, inactive Huber, and unknown options" do
+      data = @golden["spp_placement_and_doppler"]
+      nav = Broadcast.load!(Path.join(@fixtures, data["nav_fixture"]))
+      [y, mo, d, h, mi, s] = data["epoch"]
+      epoch = {{y, mo, d}, {h, mi, s}}
+      observations = CoreGolden.observations(data["observations"])
+      placement = SppPlacementOptions.new(CoreGolden.observations(data["placement_pseudoranges"]))
+
+      for {key, val} <- [
+            max_pdop: 0.0001,
+            max_gdop: 5.0,
+            coarse_search: :bogus,
+            robust: true,
+            noise_model: :unit
+          ] do
+        assert {:error, {:unsupported_option, ^key}} =
+                 Positioning.solve_with_placement_pseudoranges(
+                   nav,
+                   observations,
+                   placement,
+                   epoch,
+                   [{:ionosphere, false}, {:troposphere, false}, {key, val}]
+                 )
+      end
+
+      assert {:error, {:invalid_option, :huber_k}} =
+               Positioning.solve_with_placement_pseudoranges(nav, observations, placement, epoch,
+                 huber: false,
+                 huber_k: -5
+               )
+
+      assert {:error, {:invalid_option, :huber_sigma}} =
+               Positioning.solve_with_placement_pseudoranges(nav, observations, placement, epoch,
+                 huber_sigma: 1.0
+               )
+
+      assert {:error, {:invalid_option, :unknown_opt}} =
+               Positioning.solve_with_placement_pseudoranges(nav, observations, placement, epoch,
+                 ionosphere: false,
+                 troposphere: false,
+                 unknown_opt: 1
+               )
+
+      assert {:error, {:invalid_option, :opts}} =
+               Positioning.solve_with_placement_pseudoranges(nav, observations, placement, epoch, %{})
+
+      assert {:error, {:invalid_option, :opts}} =
+               Positioning.solve_with_placement_pseudoranges(nav, observations, placement, epoch, [:not_a_kw])
+    end
   end
 
   describe "SBAS ionosphere variance models and grid preservation" do

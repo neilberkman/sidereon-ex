@@ -931,6 +931,17 @@ defmodule Sidereon.GNSS.Positioning do
   `:beidou_if_bias_corrected` in `opts`). This allows solving ionosphere-free
   combinations while placing satellite transmit epochs from the raw first-code
   pseudorange and honoring pre-applied BeiDou `TGD1`/`TGD2` corrections.
+
+  Supported options match the core placement-SPP primitive: `:initial_guess`,
+  `:ionosphere`, `:troposphere`, `:klobuchar_alpha`, `:klobuchar_beta`,
+  `:pressure_hpa`, `:temperature_k`, `:relative_humidity`, `:with_geodetic`,
+  `:huber` (and `:huber_k`, `:huber_sigma`, `:huber_max_iter` only when
+  `huber: true`), `:glonass_channels`, `:pseudorange_code`, `:qzss_clock`,
+  `:troposphere_model`, `:beidou_if_bias_corrected`, and `:galileo_ionosphere`
+  (broadcast sources only). Policy and robust-FDE options (`:max_pdop`,
+  `:max_gdop`, `:coarse_search`, `:robust`, `:noise_model`) are not run by this
+  primitive and return `{:error, {:unsupported_option, key}}`; unknown or
+  inactive options return `{:error, {:invalid_option, key}}`.
   """
   @spec solve_with_placement_pseudoranges(
           SP3.t() | Broadcast.t(),
@@ -942,12 +953,12 @@ defmodule Sidereon.GNSS.Positioning do
   def solve_with_placement_pseudoranges(source, observations, placement, epoch, opts \\ [])
 
   def solve_with_placement_pseudoranges(%SP3{handle: handle}, observations, placement, epoch, opts)
-      when is_list(observations) and is_list(opts) do
+      when is_list(observations) do
     run_solve_with_placement(:sp3, handle, observations, placement, epoch, opts)
   end
 
   def solve_with_placement_pseudoranges(%Broadcast{handle: handle}, observations, placement, epoch, opts)
-      when is_list(observations) and is_list(opts) do
+      when is_list(observations) do
     run_solve_with_placement(:broadcast, handle, observations, placement, epoch, opts)
   end
 
@@ -1292,58 +1303,146 @@ defmodule Sidereon.GNSS.Positioning do
     end
   end
 
-  defp run_solve_with_placement(source, handle, observations, placement, epoch, opts) do
+  @placement_unsupported_options [:max_pdop, :max_gdop, :coarse_search, :robust, :noise_model]
+  @placement_huber_tuning_options [:huber_k, :huber_sigma, :huber_max_iter]
+  @placement_allowed_options [
+    :initial_guess,
+    :ionosphere,
+    :troposphere,
+    :klobuchar_alpha,
+    :klobuchar_beta,
+    :pressure_hpa,
+    :temperature_k,
+    :relative_humidity,
+    :with_geodetic,
+    :huber,
+    :huber_k,
+    :huber_sigma,
+    :huber_max_iter,
+    :glonass_channels,
+    :pseudorange_code,
+    :qzss_clock,
+    :troposphere_model,
+    :galileo_ionosphere,
+    :beidou_if_bias_corrected
+  ]
+
+  defp validate_placement_opts(source, opts) do
+    if is_list(opts) and Keyword.keyword?(opts) do
+      case Enum.find(Keyword.keys(opts), fn key ->
+             key in @placement_unsupported_options or
+               (source == :sp3 and key == :galileo_ionosphere) or
+               key not in @placement_allowed_options
+           end) do
+        nil ->
+          validate_placement_opt_values(opts)
+
+        key when key in @placement_unsupported_options or (source == :sp3 and key == :galileo_ionosphere) ->
+          {:error, {:unsupported_option, key}}
+
+        unknown ->
+          {:error, {:invalid_option, unknown}}
+      end
+    else
+      {:error, {:invalid_option, :opts}}
+    end
+  end
+
+  defp validate_placement_opt_values(opts) do
     huber? = Keyword.get(opts, :huber, false)
+    ionosphere? = Keyword.get(opts, :ionosphere, false)
+    troposphere? = Keyword.get(opts, :troposphere, false)
+    with_geodetic? = Keyword.get(opts, :with_geodetic, true)
+    inactive_huber_key = if huber? == false, do: Enum.find(@placement_huber_tuning_options, &Keyword.has_key?(opts, &1))
     huber_opt_error = if huber? == true, do: invalid_huber_opt(opts)
 
     cond do
       not is_boolean(huber?) ->
         {:error, {:invalid_option, :huber}}
 
+      inactive_huber_key != nil ->
+        {:error, {:invalid_option, inactive_huber_key}}
+
       huber_opt_error != nil ->
         huber_opt_error
 
+      not is_boolean(ionosphere?) ->
+        {:error, {:invalid_option, :ionosphere}}
+
+      not is_boolean(troposphere?) ->
+        {:error, {:invalid_option, :troposphere}}
+
+      not is_boolean(with_geodetic?) ->
+        {:error, {:invalid_option, :with_geodetic}}
+
+      not valid_tuple4?(Keyword.get(opts, :initial_guess, @default_initial_guess)) ->
+        {:error, {:invalid_option, :initial_guess}}
+
+      not valid_tuple4?(Keyword.get(opts, :klobuchar_alpha, @default_alpha)) ->
+        {:error, {:invalid_option, :klobuchar_alpha}}
+
+      not valid_tuple4?(Keyword.get(opts, :klobuchar_beta, @default_beta)) ->
+        {:error, {:invalid_option, :klobuchar_beta}}
+
+      not is_number(Keyword.get(opts, :pressure_hpa, @default_pressure_hpa)) ->
+        {:error, {:invalid_option, :pressure_hpa}}
+
+      not is_number(Keyword.get(opts, :temperature_k, @default_temperature_k)) ->
+        {:error, {:invalid_option, :temperature_k}}
+
+      not is_number(Keyword.get(opts, :relative_humidity, @default_relative_humidity)) ->
+        {:error, {:invalid_option, :relative_humidity}}
+
       true ->
-        with {:ok, placement_pairs, beidou_if_bias_corrected} <- normalize_placement_options(placement, opts),
-             {:ok, pseudorange_code} <- pseudorange_code_option(opts),
-             {:ok, qzss_clock, troposphere_model} <- model_options(opts),
-             {:ok, glonass_channels} <-
-               validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})),
-             {:ok, t_rx_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch),
-             {:ok, second_of_day} <- Time.second_of_day(epoch),
-             {:ok, day_of_year} <- Time.day_of_year(epoch) do
-          args = [
-            handle,
-            Enum.map(observations, fn {sat, pr} -> {sat, pr / 1.0} end),
-            placement_pairs,
-            beidou_if_bias_corrected,
-            t_rx_j2000_s,
-            second_of_day,
-            day_of_year,
-            to_tuple4(Keyword.get(opts, :initial_guess, @default_initial_guess)),
-            Keyword.get(opts, :ionosphere, false),
-            Keyword.get(opts, :troposphere, false),
-            to_tuple4(Keyword.get(opts, :klobuchar_alpha, @default_alpha)),
-            to_tuple4(Keyword.get(opts, :klobuchar_beta, @default_beta)),
-            Keyword.get(opts, :pressure_hpa, @default_pressure_hpa) / 1.0,
-            Keyword.get(opts, :temperature_k, @default_temperature_k) / 1.0,
-            Keyword.get(opts, :relative_humidity, @default_relative_humidity) / 1.0,
-            Keyword.get(opts, :with_geodetic, true),
-            huber_arg(opts),
-            glonass_channels,
-            pseudorange_code,
-            qzss_clock,
-            troposphere_model
-          ]
+        :ok
+    end
+  end
 
-          result =
-            case source do
-              :sp3 -> apply(NIF, :spp_solve_with_placement, args)
-              :broadcast -> apply(NIF, :spp_solve_broadcast_with_placement, args ++ [use_nequick?(opts)])
-            end
+  defp valid_tuple4?({a, b, c, d}) when is_number(a) and is_number(b) and is_number(c) and is_number(d), do: true
+  defp valid_tuple4?([a, b, c, d]) when is_number(a) and is_number(b) and is_number(c) and is_number(d), do: true
+  defp valid_tuple4?(_), do: false
 
-          Decode.decode(result)
+  defp run_solve_with_placement(source, handle, observations, placement, epoch, opts) do
+    with :ok <- validate_placement_opts(source, opts),
+         {:ok, placement_pairs, beidou_if_bias_corrected} <- normalize_placement_options(placement, opts),
+         {:ok, pseudorange_code} <- pseudorange_code_option(opts),
+         {:ok, qzss_clock, troposphere_model} <- model_options(opts),
+         {:ok, glonass_channels} <-
+           validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})),
+         {:ok, t_rx_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch),
+         {:ok, second_of_day} <- Time.second_of_day(epoch),
+         {:ok, day_of_year} <- Time.day_of_year(epoch) do
+      args = [
+        handle,
+        Enum.map(observations, fn {sat, pr} -> {sat, pr / 1.0} end),
+        placement_pairs,
+        beidou_if_bias_corrected,
+        t_rx_j2000_s,
+        second_of_day,
+        day_of_year,
+        to_tuple4(Keyword.get(opts, :initial_guess, @default_initial_guess)),
+        Keyword.get(opts, :ionosphere, false),
+        Keyword.get(opts, :troposphere, false),
+        to_tuple4(Keyword.get(opts, :klobuchar_alpha, @default_alpha)),
+        to_tuple4(Keyword.get(opts, :klobuchar_beta, @default_beta)),
+        Keyword.get(opts, :pressure_hpa, @default_pressure_hpa) / 1.0,
+        Keyword.get(opts, :temperature_k, @default_temperature_k) / 1.0,
+        Keyword.get(opts, :relative_humidity, @default_relative_humidity) / 1.0,
+        Keyword.get(opts, :with_geodetic, true),
+        huber_arg(opts),
+        glonass_channels,
+        pseudorange_code,
+        qzss_clock,
+        troposphere_model
+      ]
+
+      result =
+        case source do
+          :sp3 -> apply(NIF, :spp_solve_with_placement, args)
+          :broadcast -> apply(NIF, :spp_solve_broadcast_with_placement, args ++ [use_nequick?(opts)])
         end
+
+      Decode.decode(result)
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :spp_solve_with_placement)
