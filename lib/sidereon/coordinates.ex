@@ -174,13 +174,17 @@ defmodule Sidereon.Coordinates do
   @spec gcrs_to_mean_of_date_vector(vec3(), datetime()) ::
           {:ok, Sidereon.Bodies.vector()} | {:error, FrameTransformError.t()}
   def gcrs_to_mean_of_date_vector({x, y, z}, datetime),
-    do: NIF.gcrs_to_mean_of_date_vector({x / 1.0, y / 1.0, z / 1.0}, UtcDateTime.to_nif_tuple(datetime)) |> decode_celestial()
+    do:
+      NIF.gcrs_to_mean_of_date_vector({x / 1.0, y / 1.0, z / 1.0}, UtcDateTime.to_nif_tuple(datetime))
+      |> decode_celestial()
 
   @doc "Rotate a 3-vector from the mean equator and equinox of date to GCRS."
   @spec mean_of_date_to_gcrs_vector(vec3(), datetime()) ::
           {:ok, Sidereon.Bodies.vector()} | {:error, FrameTransformError.t()}
   def mean_of_date_to_gcrs_vector({x, y, z}, datetime),
-    do: NIF.mean_of_date_to_gcrs_vector({x / 1.0, y / 1.0, z / 1.0}, UtcDateTime.to_nif_tuple(datetime)) |> decode_celestial()
+    do:
+      NIF.mean_of_date_to_gcrs_vector({x / 1.0, y / 1.0, z / 1.0}, UtcDateTime.to_nif_tuple(datetime))
+      |> decode_celestial()
 
   @doc """
   Compute topocentric azimuth, elevation, and range from a WGS84 ground station

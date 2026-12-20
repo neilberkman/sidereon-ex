@@ -216,7 +216,9 @@ defmodule Sidereon.Validation47Test do
 
       assert {:error, %ErpError{kind: :invalid_input}} = IgsErp.to_iers2010_provider(igs, "bad")
       assert {:error, %ErpError{kind: :invalid_input}} = IgsErp.to_iers2010_eop_samples(igs, "bad")
-      assert {:error, %ErpError{kind: :invalid_input}} = IgsErp.evaluate_with_options(igs, ~U[2024-02-05 00:00:00Z], %{})
+
+      assert {:error, %ErpError{kind: :invalid_input}} =
+               IgsErp.evaluate_with_options(igs, ~U[2024-02-05 00:00:00Z], %{})
 
       assert {:error, %ErpError{kind: :invalid_input}} =
                IgsErp.evaluate_with_options(igs, ~U[2024-02-05 00:00:00Z], [:bad])

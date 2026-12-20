@@ -43,9 +43,9 @@ defmodule Sidereon.GNSS.Data do
   alias Sidereon.GNSS.FtpClient
   alias Sidereon.GNSS.SP3
   alias Sidereon.NIF
-  alias Sidereon.UtcDateTime
   alias Sidereon.NifCall
   alias Sidereon.SpaceWeather
+  alias Sidereon.UtcDateTime
 
   @default_max_compressed_bytes 64 * 1024 * 1024
   @default_max_decompressed_bytes 500 * 1024 * 1024

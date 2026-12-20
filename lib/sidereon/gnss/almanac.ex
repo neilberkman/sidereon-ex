@@ -590,9 +590,8 @@ defmodule Sidereon.GNSS.Almanac do
   end
 
   def encode_instant({{y, m, d}, {h, min, s, us}})
-      when is_integer(y) and is_integer(m) and is_integer(d) and is_integer(h) and is_integer(min) and
-             is_integer(s) and is_integer(us),
-      do: {:ok, {:utc_civil, y, m, d, h, min, s + us / 1_000_000.0}}
+      when is_integer(y) and is_integer(m) and is_integer(d) and is_integer(h) and is_integer(min) and is_integer(s) and
+             is_integer(us), do: {:ok, {:utc_civil, y, m, d, h, min, s + us / 1_000_000.0}}
 
   def encode_instant({{y, m, d}, {h, min, s}})
       when is_integer(y) and is_integer(m) and is_integer(d) and is_integer(h) and is_integer(min),

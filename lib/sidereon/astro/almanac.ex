@@ -19,10 +19,20 @@ defmodule Sidereon.Astro.Almanac do
   def seasons(window, opts \\ []), do: seasons(:analytic, window, opts)
 
   def seasons(:analytic, {start_time, end_time}, opts),
-    do: call_events(:almanac_seasons_analytic, [UtcDateTime.to_nif_tuple(start_time), UtcDateTime.to_nif_tuple(end_time)], opts)
+    do:
+      call_events(
+        :almanac_seasons_analytic,
+        [UtcDateTime.to_nif_tuple(start_time), UtcDateTime.to_nif_tuple(end_time)],
+        opts
+      )
 
   def seasons(%Ephemeris{handle: handle}, {start_time, end_time}, opts),
-    do: call_events(:almanac_seasons_spk, [handle, UtcDateTime.to_nif_tuple(start_time), UtcDateTime.to_nif_tuple(end_time)], opts)
+    do:
+      call_events(
+        :almanac_seasons_spk,
+        [handle, UtcDateTime.to_nif_tuple(start_time), UtcDateTime.to_nif_tuple(end_time)],
+        opts
+      )
 
   def seasons!(window, opts \\ []), do: bang(seasons(window, opts))
   def seasons!(source, window, opts), do: bang(seasons(source, window, opts))
@@ -31,10 +41,20 @@ defmodule Sidereon.Astro.Almanac do
   def moon_phases(window, opts \\ []), do: moon_phases(:analytic, window, opts)
 
   def moon_phases(:analytic, {start_time, end_time}, opts),
-    do: call_events(:almanac_moon_phases_analytic, [UtcDateTime.to_nif_tuple(start_time), UtcDateTime.to_nif_tuple(end_time)], opts)
+    do:
+      call_events(
+        :almanac_moon_phases_analytic,
+        [UtcDateTime.to_nif_tuple(start_time), UtcDateTime.to_nif_tuple(end_time)],
+        opts
+      )
 
   def moon_phases(%Ephemeris{handle: handle}, {start_time, end_time}, opts),
-    do: call_events(:almanac_moon_phases_spk, [handle, UtcDateTime.to_nif_tuple(start_time), UtcDateTime.to_nif_tuple(end_time)], opts)
+    do:
+      call_events(
+        :almanac_moon_phases_spk,
+        [handle, UtcDateTime.to_nif_tuple(start_time), UtcDateTime.to_nif_tuple(end_time)],
+        opts
+      )
 
   def moon_phases!(window, opts \\ []), do: bang(moon_phases(window, opts))
   def moon_phases!(source, window, opts), do: bang(moon_phases(source, window, opts))
@@ -84,10 +104,20 @@ defmodule Sidereon.Astro.Almanac do
   def lunar_solar_eclipses(window, opts \\ []), do: lunar_solar_eclipses(:analytic, window, opts)
 
   def lunar_solar_eclipses(:analytic, {start_time, end_time}, opts),
-    do: call_events(:almanac_lunar_solar_eclipses_analytic, [UtcDateTime.to_nif_tuple(start_time), UtcDateTime.to_nif_tuple(end_time)], opts)
+    do:
+      call_events(
+        :almanac_lunar_solar_eclipses_analytic,
+        [UtcDateTime.to_nif_tuple(start_time), UtcDateTime.to_nif_tuple(end_time)],
+        opts
+      )
 
   def lunar_solar_eclipses(%Ephemeris{handle: handle}, {start_time, end_time}, opts),
-    do: call_events(:almanac_lunar_solar_eclipses_spk, [handle, UtcDateTime.to_nif_tuple(start_time), UtcDateTime.to_nif_tuple(end_time)], opts)
+    do:
+      call_events(
+        :almanac_lunar_solar_eclipses_spk,
+        [handle, UtcDateTime.to_nif_tuple(start_time), UtcDateTime.to_nif_tuple(end_time)],
+        opts
+      )
 
   def lunar_solar_eclipses!(window, opts \\ []), do: bang(lunar_solar_eclipses(window, opts))
   def lunar_solar_eclipses!(source, window, opts), do: bang(lunar_solar_eclipses(source, window, opts))

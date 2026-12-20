@@ -158,8 +158,7 @@ defmodule Sidereon.ILS do
   @max_usize 18_446_744_073_709_551_615
 
   defp extract_iteration_limit(%LambdaSearchOptions{iteration_limit: limit})
-       when is_integer(limit) and limit >= 0 and limit <= @max_usize,
-       do: {:ok, limit}
+       when is_integer(limit) and limit >= 0 and limit <= @max_usize, do: {:ok, limit}
 
   defp extract_iteration_limit(opts) when is_list(opts) do
     if Keyword.keyword?(opts) do
