@@ -6,7 +6,10 @@
 //! shaping.
 
 use rustler::{Encoder, Env, NifResult, Term};
-use sidereon_core::ils::{bounded_ils_search, lambda_ils_search, IlsError};
+use sidereon_core::ils::{
+    bounded_ils_search, lambda_ils_search, lambda_ils_search_with_options, IlsError,
+    LambdaSearchError, LambdaSearchOptions, MAX_LAMBDA_SEARCH_ITERATIONS,
+};
 
 mod atoms {
     rustler::atoms! {
@@ -19,8 +22,14 @@ mod atoms {
         invalid_dimensions,
         non_finite_input,
         invalid_input,
-        search_limit_exceeded
+        search_limit_exceeded,
+        iteration_limit_exceeded
     }
+}
+
+#[rustler::nif]
+fn ils_max_lambda_search_iterations() -> usize {
+    MAX_LAMBDA_SEARCH_ITERATIONS
 }
 
 /// Run a bounded ILS search over ordered float ambiguities + their covariance.
@@ -71,6 +80,26 @@ fn ils_lambda_search<'a>(
         env,
         lambda_ils_search(&float_cycles, &covariance, ratio_threshold),
     )
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn ils_lambda_search_with_options<'a>(
+    env: Env<'a>,
+    float_cycles: Vec<f64>,
+    covariance: Vec<Vec<f64>>,
+    ratio_threshold: f64,
+    iteration_limit: usize,
+) -> NifResult<Term<'a>> {
+    let mut options = LambdaSearchOptions::default();
+    options.iteration_limit = iteration_limit;
+    match lambda_ils_search_with_options(&float_cycles, &covariance, ratio_threshold, options) {
+        Ok(res) => encode_ils(env, Ok(res)),
+        Err(LambdaSearchError::IterationLimitExceeded { limit }) => {
+            Ok((atoms::error(), (atoms::iteration_limit_exceeded(), limit)).encode(env))
+        }
+        Err(LambdaSearchError::Ils(err)) => encode_ils(env, Err(err)),
+        Err(_) => Ok((atoms::error(), atoms::search_limit_exceeded()).encode(env)),
+    }
 }
 
 /// Encode an `IlsResult`/`IlsError` into the shared Elixir result shape.

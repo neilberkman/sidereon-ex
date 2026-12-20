@@ -67,9 +67,272 @@ defmodule Sidereon.GNSS.SBAS do
           | {:sbas_encode_error, sbas_encode_error_fields()}
           | Sidereon.argument_error()
   @type policy :: :strict | :lenient
+  @type iono_variance_model :: :rtklib_age_scaled | :do229
   @type departure ::
           {:unrecognized_preamble, 0..255}
           | {:declared_message_type, 0..63, 0..63}
+
+  defmodule IonoGrid do
+    @moduledoc """
+    Resource-backed SBAS ionospheric delay grid supporting both RTKLIB
+    age-scaled (`:rtklib_age_scaled`) and RTCA DO-229D (`:do229`) slant
+    variance evaluation.
+
+    Receiver positions are supplied as `{lat_deg, lon_deg, height_m}`, with
+    elevation and azimuth angles in degrees.
+    """
+
+    alias Sidereon.GNSS.SBAS
+    alias Sidereon.GNSS.Time
+    alias Sidereon.NIF
+    alias Sidereon.NifCall
+
+    @enforce_keys [:handle]
+    defstruct [:handle]
+
+    @type t :: %__MODULE__{handle: reference()}
+    @type igp_input ::
+            %{
+              required(:vertical_delay_m) => number(),
+              required(:t0_j2000_s) => number(),
+              optional(:latitude_deg) => number(),
+              optional(:longitude_deg) => number(),
+              optional(:lat_deg) => number(),
+              optional(:lon_deg) => number(),
+              optional(:give_variance_m2) => number() | nil
+            }
+            | {number(), number(), number(), number() | nil, number()}
+
+    @doc """
+    Build an SBAS ionospheric grid from IGP records and an IODI byte (`0..255`).
+
+    Options:
+      * `:variance_model` - `:rtklib_age_scaled` (default) or `:do229`.
+    """
+    @spec new([igp_input()], 0..255, keyword()) :: {:ok, t()} | {:error, term()}
+    def new(igps, iodi, opts \\ [])
+
+    def new(igps, iodi, opts)
+        when is_list(igps) and is_integer(iodi) and iodi in 0..255 and is_list(opts) do
+      with {:ok, model} <- validate_variance_model(Keyword.get(opts, :variance_model, :rtklib_age_scaled)),
+           {:ok, tuples} <- encode_igps(igps) do
+        {:ok, %__MODULE__{handle: NIF.sbas_iono_grid_new(tuples, iodi, model)}}
+      end
+    rescue
+      e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sbas_iono_grid_new)
+    end
+
+    def new(_igps, _iodi, _opts), do: {:error, :invalid_input}
+
+    @doc """
+    Extract a resource-backed ionospheric grid for `geo_id` from an SBAS
+    correction store, preserving per-band entries and each IGP's `t0_j2000_s`.
+    """
+    @spec from_store(SBAS.t(), String.t()) :: {:ok, t()} | {:error, term()}
+    def from_store(%SBAS{handle: store_handle}, geo_id) when is_binary(geo_id) do
+      case NIF.sbas_iono_grid_from_store(store_handle, geo_id) do
+        {:ok, handle} -> {:ok, %__MODULE__{handle: handle}}
+        {:error, _} = err -> err
+      end
+    rescue
+      e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sbas_iono_grid_from_store)
+    end
+
+    @doc """
+    Return the grid's `%{iodi: ..., variance_model: ..., igps: [...]}` snapshot.
+    """
+    @spec info(t()) :: map()
+    def info(%__MODULE__{handle: handle}), do: NIF.sbas_iono_grid_info(handle)
+
+    @doc """
+    Return the variance model configured on this grid (`:rtklib_age_scaled` or
+    `:do229`).
+    """
+    @spec variance_model(t()) :: SBAS.iono_variance_model()
+    def variance_model(%__MODULE__{handle: handle}), do: NIF.sbas_iono_grid_variance_model(handle)
+
+    @doc """
+    Return a copy of this grid configured with `model` (`:rtklib_age_scaled` or
+    `:do229`).
+    """
+    @spec with_variance_model(t(), SBAS.iono_variance_model()) :: {:ok, t()} | {:error, term()}
+    def with_variance_model(%__MODULE__{handle: handle}, model) do
+      with {:ok, model} <- validate_variance_model(model) do
+        {:ok, %__MODULE__{handle: NIF.sbas_iono_grid_with_variance_model(handle, model)}}
+      end
+    rescue
+      e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sbas_iono_grid_with_variance_model)
+    end
+
+    @doc """
+    Slant ionospheric delay in metres at `receiver_deg = {lat_deg, lon_deg, height_m}`,
+    `elevation_deg`, `azimuth_deg`, scaled to `frequency_hz`.
+    """
+    @spec slant_delay_m(t(), {number(), number(), number()}, number(), number(), number()) ::
+            {:ok, float() | nil} | {:error, term()}
+    def slant_delay_m(
+          %__MODULE__{handle: handle},
+          {lat_deg, lon_deg, height_m},
+          elevation_deg,
+          azimuth_deg,
+          frequency_hz
+        )
+        when is_number(lat_deg) and is_number(lon_deg) and is_number(height_m) and
+               is_number(elevation_deg) and is_number(azimuth_deg) and is_number(frequency_hz) do
+      {:ok,
+       NIF.sbas_iono_grid_slant_delay_m(
+         handle,
+         {lat_deg / 1.0, lon_deg / 1.0, height_m / 1.0},
+         elevation_deg / 1.0,
+         azimuth_deg / 1.0,
+         frequency_hz / 1.0
+       )}
+    rescue
+      e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sbas_iono_grid_slant_delay_m)
+    end
+
+    @doc """
+    Slant ionospheric delay variance in m² at `epoch` (J2000 seconds or civil
+    epoch), using the grid's configured variance model.
+    """
+    @spec slant_variance_m2(
+            t(),
+            {number(), number(), number()},
+            number(),
+            number(),
+            number(),
+            SBAS.epoch()
+          ) :: {:ok, float() | nil} | {:error, term()}
+    def slant_variance_m2(
+          %__MODULE__{handle: handle},
+          {lat_deg, lon_deg, height_m},
+          elevation_deg,
+          azimuth_deg,
+          frequency_hz,
+          epoch
+        )
+        when is_number(lat_deg) and is_number(lon_deg) and is_number(height_m) and
+               is_number(elevation_deg) and is_number(azimuth_deg) and is_number(frequency_hz) do
+      with {:ok, t_j2000_s} <- epoch_seconds(epoch) do
+        {:ok,
+         NIF.sbas_iono_grid_slant_variance_m2(
+           handle,
+           {lat_deg / 1.0, lon_deg / 1.0, height_m / 1.0},
+           elevation_deg / 1.0,
+           azimuth_deg / 1.0,
+           frequency_hz / 1.0,
+           t_j2000_s
+         )}
+      end
+    rescue
+      e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sbas_iono_grid_slant_variance_m2)
+    end
+
+    @doc """
+    RTCA DO-229D slant ionospheric delay variance in m² independent of grid age.
+    """
+    @spec slant_variance_do229_m2(t(), {number(), number(), number()}, number(), number(), number()) ::
+            {:ok, float() | nil} | {:error, term()}
+    def slant_variance_do229_m2(
+          %__MODULE__{handle: handle},
+          {lat_deg, lon_deg, height_m},
+          elevation_deg,
+          azimuth_deg,
+          frequency_hz
+        )
+        when is_number(lat_deg) and is_number(lon_deg) and is_number(height_m) and
+               is_number(elevation_deg) and is_number(azimuth_deg) and is_number(frequency_hz) do
+      {:ok,
+       NIF.sbas_iono_grid_slant_variance_do229_m2(
+         handle,
+         {lat_deg / 1.0, lon_deg / 1.0, height_m / 1.0},
+         elevation_deg / 1.0,
+         azimuth_deg / 1.0,
+         frequency_hz / 1.0
+       )}
+    rescue
+      e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sbas_iono_grid_slant_variance_do229_m2)
+    end
+
+    @doc """
+    Slant ionospheric delay variance in m² under an explicit variance `model`
+    (`:rtklib_age_scaled` or `:do229`).
+    """
+    @spec slant_variance_m2_with_model(
+            t(),
+            {number(), number(), number()},
+            number(),
+            number(),
+            number(),
+            SBAS.epoch(),
+            SBAS.iono_variance_model()
+          ) :: {:ok, float() | nil} | {:error, term()}
+    def slant_variance_m2_with_model(
+          %__MODULE__{handle: handle},
+          {lat_deg, lon_deg, height_m},
+          elevation_deg,
+          azimuth_deg,
+          frequency_hz,
+          epoch,
+          model
+        )
+        when is_number(lat_deg) and is_number(lon_deg) and is_number(height_m) and
+               is_number(elevation_deg) and is_number(azimuth_deg) and is_number(frequency_hz) do
+      with {:ok, model} <- validate_variance_model(model),
+           {:ok, t_j2000_s} <- epoch_seconds(epoch) do
+        {:ok,
+         NIF.sbas_iono_grid_slant_variance_m2_with_model(
+           handle,
+           {lat_deg / 1.0, lon_deg / 1.0, height_m / 1.0},
+           elevation_deg / 1.0,
+           azimuth_deg / 1.0,
+           frequency_hz / 1.0,
+           t_j2000_s,
+           model
+         )}
+      end
+    rescue
+      e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sbas_iono_grid_slant_variance_m2_with_model)
+    end
+
+    @doc false
+    def validate_variance_model(model) when model in [:rtklib_age_scaled, :do229], do: {:ok, model}
+    def validate_variance_model(_other), do: {:error, {:invalid_option, :sbas_iono_variance_model}}
+
+    defp encode_igps(igps) do
+      igps
+      |> Enum.reduce_while({:ok, []}, fn igp, {:ok, acc} ->
+        case encode_igp(igp) do
+          {:ok, tuple} -> {:cont, {:ok, [tuple | acc]}}
+          {:error, _} = err -> {:halt, err}
+        end
+      end)
+      |> case do
+        {:ok, tuples} -> {:ok, Enum.reverse(tuples)}
+        {:error, _} = err -> err
+      end
+    end
+
+    defp encode_igp({lat, lon, delay, give_var, t0})
+         when is_number(lat) and is_number(lon) and is_number(delay) and
+                (is_nil(give_var) or is_number(give_var)) and is_number(t0) do
+      {:ok, {lat / 1.0, lon / 1.0, delay / 1.0, if(is_nil(give_var), do: nil, else: give_var / 1.0), t0 / 1.0}}
+    end
+
+    defp encode_igp(%{} = igp) do
+      lat = Map.get(igp, :latitude_deg, Map.get(igp, :lat_deg))
+      lon = Map.get(igp, :longitude_deg, Map.get(igp, :lon_deg))
+      delay = Map.get(igp, :vertical_delay_m)
+      give_var = Map.get(igp, :give_variance_m2)
+      t0 = Map.get(igp, :t0_j2000_s, 0.0)
+      encode_igp({lat, lon, delay, give_var, t0})
+    end
+
+    defp encode_igp(_other), do: {:error, :invalid_input}
+
+    defp epoch_seconds(value) when is_number(value), do: {:ok, value / 1.0}
+    defp epoch_seconds(value), do: Time.epoch_to_j2000_seconds_fractional(value)
+  end
 
   defmodule CorrectedEphemeris do
     @moduledoc """
@@ -883,6 +1146,18 @@ defmodule Sidereon.GNSS.SBAS do
   def iono_grid(%__MODULE__{handle: handle}, geo_id), do: NIF.sbas_iono_grid(handle, geo_id)
   def iono_grid!(store, geo_id), do: bang(iono_grid(store, geo_id))
 
+  @doc "DO-229 GIVE variance in m² for a 4-bit GIVEI value (`0..15`), or `nil` when unmonitored."
+  @spec give_variance_m2_for_givei(0..255) :: float() | nil
+  def give_variance_m2_for_givei(givei) when is_integer(givei) and givei in 0..255 do
+    NIF.sbas_give_variance_m2_for_givei(givei)
+  end
+
+  @doc "DO-229 UDRE variance in m² for a 4-bit UDREI value (`0..15`), or `nil` when unmonitored."
+  @spec udre_variance_m2_for_udrei(0..255) :: float() | nil
+  def udre_variance_m2_for_udrei(udrei) when is_integer(udrei) and udrei in 0..255 do
+    NIF.sbas_udre_variance_m2_for_udrei(udrei)
+  end
+
   def geo_nav(%__MODULE__{handle: handle}, geo_id), do: NIF.sbas_geo_nav(handle, geo_id)
   def geo_nav!(store, geo_id), do: bang(geo_nav(store, geo_id))
 
@@ -1263,6 +1538,10 @@ defmodule Sidereon.GNSS.SBAS do
   The `:qzss_clock` (`:gps` or `:separate`) and `:troposphere_model`
   (`:rtklib` or `:saastamoinen_niell`) options select the core solve models.
   `:max_gdop` optionally sets the shared-clock geometry ceiling.
+  `:sbas_iono_variance_model` (`:rtklib_age_scaled` or `:do229`) overrides the
+  SBAS ionosphere variance model applied during weighting, and `:sbas_iono_grid`
+  accepts a `%Sidereon.GNSS.SBAS.IonoGrid{}` to supply or override the ionospheric
+  grid directly.
   """
   def solve_broadcast(
         %Broadcast{handle: broadcast},
@@ -1274,6 +1553,7 @@ defmodule Sidereon.GNSS.SBAS do
       ) do
     with :ok <- sbas_validate_max_gdop(Keyword.get(opts, :max_gdop)),
          {:ok, qzss_clock, troposphere_model} <- Positioning.model_options(opts),
+         {:ok, iono_grid_handle, variance_model} <- sbas_iono_options(opts),
          {:ok, t_rx_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch),
          {:ok, second_of_day} <- Time.second_of_day(epoch),
          {:ok, day_of_year} <- Time.day_of_year(epoch) do
@@ -1281,7 +1561,7 @@ defmodule Sidereon.GNSS.SBAS do
         Keyword.get(opts, :glonass_channels, %{})
         |> Enum.map(fn {slot, channel} -> {slot, channel} end)
 
-      NIF.sbas_spp_solve_broadcast(
+      args = [
         broadcast,
         store,
         geo_id,
@@ -1305,8 +1585,16 @@ defmodule Sidereon.GNSS.SBAS do
         qzss_clock,
         troposphere_model,
         Positioning.use_nequick?(opts)
-      )
-      |> Decode.decode()
+      ]
+
+      result =
+        if is_nil(iono_grid_handle) and is_nil(variance_model) do
+          apply(NIF, :sbas_spp_solve_broadcast, args)
+        else
+          apply(NIF, :sbas_spp_solve_broadcast_with_iono_options, args ++ [iono_grid_handle, variance_model])
+        end
+
+      Decode.decode(result)
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sbas_spp_solve_broadcast)
@@ -1315,7 +1603,7 @@ defmodule Sidereon.GNSS.SBAS do
   def solve_broadcast!(broadcast, store, geo_id, observations, epoch, opts \\ []),
     do: bang(solve_broadcast(broadcast, store, geo_id, observations, epoch, opts))
 
-  @doc "Run SBAS SPP at an exact receive epoch, with optional `:max_gdop` validation."
+  @doc "Run SBAS SPP at an exact receive epoch, with optional `:max_gdop` and SBAS iono options."
   @spec solve_broadcast_at_exact_epoch(
           Broadcast.t(),
           t(),
@@ -1343,10 +1631,11 @@ defmodule Sidereon.GNSS.SBAS do
          :ok <- sbas_validate_max_pdop(Keyword.get(opts, :max_pdop)),
          :ok <- sbas_validate_max_gdop(Keyword.get(opts, :max_gdop)),
          {:ok, coarse_search_seeds} <- sbas_coarse_search_count(Keyword.get(opts, :coarse_search)),
-         {:ok, qzss_clock, troposphere_model} <- Positioning.model_options(opts) do
+         {:ok, qzss_clock, troposphere_model} <- Positioning.model_options(opts),
+         {:ok, iono_grid_handle, variance_model} <- sbas_iono_options(opts) do
       glonass_channels = Keyword.get(opts, :glonass_channels, %{}) |> Enum.to_list()
 
-      NIF.sbas_spp_solve_broadcast_exact(
+      args = [
         broadcast,
         store,
         geo_id,
@@ -1372,8 +1661,16 @@ defmodule Sidereon.GNSS.SBAS do
         qzss_clock,
         troposphere_model,
         Positioning.use_nequick?(opts)
-      )
-      |> Decode.decode()
+      ]
+
+      result =
+        if is_nil(iono_grid_handle) and is_nil(variance_model) do
+          apply(NIF, :sbas_spp_solve_broadcast_exact, args)
+        else
+          apply(NIF, :sbas_spp_solve_broadcast_exact_with_iono_options, args ++ [iono_grid_handle, variance_model])
+        end
+
+      Decode.decode(result)
     else
       {:error, _reason} = error -> error
       false -> {:error, :epoch_label_mismatch}
@@ -1406,6 +1703,23 @@ defmodule Sidereon.GNSS.SBAS do
   defp sbas_validate_max_gdop(nil), do: :ok
   defp sbas_validate_max_gdop(value) when is_number(value) and value > 0, do: :ok
   defp sbas_validate_max_gdop(_value), do: {:error, {:invalid_option, :max_gdop}}
+
+  defp sbas_iono_options(opts) do
+    grid_opt = Keyword.get(opts, :sbas_iono_grid)
+    model_opt = Keyword.get(opts, :sbas_iono_variance_model)
+
+    with {:ok, grid_handle} <- validate_iono_grid_opt(grid_opt),
+         {:ok, model} <- validate_optional_variance_model(model_opt) do
+      {:ok, grid_handle, model}
+    end
+  end
+
+  defp validate_iono_grid_opt(nil), do: {:ok, nil}
+  defp validate_iono_grid_opt(%IonoGrid{handle: handle}) when is_reference(handle), do: {:ok, handle}
+  defp validate_iono_grid_opt(_other), do: {:error, {:invalid_option, :sbas_iono_grid}}
+
+  defp validate_optional_variance_model(nil), do: {:ok, nil}
+  defp validate_optional_variance_model(model), do: IonoGrid.validate_variance_model(model)
 
   defp sbas_validate_max_pdop(nil), do: :ok
   defp sbas_validate_max_pdop(value) when is_number(value) and value > 0, do: :ok

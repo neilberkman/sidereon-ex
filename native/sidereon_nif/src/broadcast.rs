@@ -7,12 +7,12 @@
 //! single-point-positioning solve consumes the same handle via
 //! `spp::spp_solve_broadcast/15`. No parsing grammar or orbit math lives here.
 
-use crate::time::ExactEpochQueryResource;
+use crate::time::{ExactEpochQueryResource, RtklibEpochResource};
 use rustler::{Encoder, Env, Error, NifResult, ResourceArc, Term};
 use sidereon_core::astro::time::model::{GnssWeekTow, TimeScale};
 use sidereon_core::ephemeris::{
-    BroadcastEphemeris, BroadcastIssue, BroadcastRecord, ClockPolynomial, EphemerisSource,
-    KeplerianElements,
+    BeidouSppSignal, BroadcastEphemeris, BroadcastIssue, BroadcastRecord, BroadcastSelectionPolicy,
+    ClockPolynomial, EphemerisSource, KeplerianElements,
 };
 use sidereon_core::observables::ObservableEphemerisSource;
 use sidereon_core::rinex::nav::{
@@ -36,6 +36,8 @@ mod atoms {
 pub struct BroadcastResource {
     pub store: BroadcastEphemeris,
     pub leap_seconds: Option<f64>,
+    pub raw_nav: String,
+    pub beidou_spp_signals: (BeidouSppSignal, BeidouSppSignal),
 }
 
 type Vec3Tuple = (f64, f64, f64);
@@ -56,6 +58,7 @@ pub(crate) struct GlonassRecordDetails {
     epoch_utc_j2000_s: f64,
     stated_freq_channel: i32,
     message_frame_time_s: Option<f64>,
+    known_message_frame_time_s: Option<f64>,
     age_days: Option<f64>,
     status_flags: Option<f64>,
     l1_l2_group_delay_field_s: Option<f64>,
@@ -158,6 +161,7 @@ pub(crate) struct BroadcastRecordDetailTerm {
     sv_accuracy_m: Option<f64>,
     fit_interval_s: Option<f64>,
     stated: StatedNavFieldsTerm,
+    known_transmission_time_sow: Option<f64>,
 }
 
 #[derive(Debug, Clone, rustler::NifMap)]
@@ -443,6 +447,7 @@ pub(crate) fn record_detail_term(record: &BroadcastRecord) -> BroadcastRecordDet
         sv_accuracy_m: record.sv_accuracy_m,
         fit_interval_s: record.fit_interval_s,
         stated: stated_term(record.stated),
+        known_transmission_time_sow: record.transmission_time_sow(),
     }
 }
 
@@ -463,6 +468,7 @@ pub(crate) fn glonass_record_term(record: &GlonassRecord) -> GlonassRecordTuple 
             epoch_utc_j2000_s: record.epoch_utc_j2000_s,
             stated_freq_channel: record.stated_freq_channel,
             message_frame_time_s: record.message_frame_time_s,
+            known_message_frame_time_s: record.known_message_frame_time_s(),
             age_days: record.age_days,
             status_flags: record.status_flags,
             l1_l2_group_delay_field_s: record.l1_l2_group_delay_field_s,
@@ -708,15 +714,74 @@ fn alpha_beta_tuple(coeffs: KlobucharAlphaBeta) -> KlobucharTuple {
 ///
 /// Dirty-CPU: parsing a full daily multi-GNSS file is unbounded relative to the
 /// 1 ms NIF budget. On a malformed file returns the parser's error as a term.
-#[rustler::nif(schedule = "DirtyCpu")]
-fn broadcast_parse(text: String) -> NifResult<ResourceArc<BroadcastResource>> {
-    let store =
+fn selection_policy_label(policy: BroadcastSelectionPolicy) -> &'static str {
+    match policy {
+        BroadcastSelectionPolicy::RtklibNearestReference => "rtklib_nearest_reference",
+        BroadcastSelectionPolicy::LatestUsable => "latest_usable",
+        _ => "rtklib_nearest_reference",
+    }
+}
+
+fn selection_policy_from_str(label: &str) -> NifResult<BroadcastSelectionPolicy> {
+    match label {
+        "rtklib_nearest_reference" => Ok(BroadcastSelectionPolicy::RtklibNearestReference),
+        "latest_usable" => Ok(BroadcastSelectionPolicy::LatestUsable),
+        _ => Err(Error::Term(Box::new(
+            "invalid broadcast selection policy",
+        ))),
+    }
+}
+
+fn beidou_spp_signal_label(signal: BeidouSppSignal) -> &'static str {
+    match signal {
+        BeidouSppSignal::B1i => "b1i",
+        BeidouSppSignal::B2i => "b2i",
+        BeidouSppSignal::B3i => "b3i",
+        BeidouSppSignal::B1c => "b1c",
+        _ => "b1i",
+    }
+}
+
+fn beidou_spp_signal_from_str(label: &str) -> NifResult<BeidouSppSignal> {
+    match label {
+        "b1i" => Ok(BeidouSppSignal::B1i),
+        "b2i" => Ok(BeidouSppSignal::B2i),
+        "b3i" => Ok(BeidouSppSignal::B3i),
+        "b1c" => Ok(BeidouSppSignal::B1c),
+        _ => Err(Error::Term(Box::new("invalid BeiDou SPP signal"))),
+    }
+}
+
+fn build_broadcast_resource(
+    text: String,
+    preference: NavMessagePreference,
+    policy: BroadcastSelectionPolicy,
+    beidou_signals: (BeidouSppSignal, BeidouSppSignal),
+) -> NifResult<ResourceArc<BroadcastResource>> {
+    let mut store =
         BroadcastEphemeris::from_nav(&text).map_err(|e| Error::Term(Box::new(e.to_string())))?;
+    store.set_message_preference(preference);
+    store.set_selection_policy(policy);
+    store
+        .set_beidou_spp_signals(beidou_signals.0, beidou_signals.1)
+        .map_err(|e| Error::Term(Box::new(e.to_string())))?;
     let leap_seconds = parse_leap_seconds(&text).map_err(crate::errors::invalid_input)?;
     Ok(ResourceArc::new(BroadcastResource {
         store,
         leap_seconds,
+        raw_nav: text,
+        beidou_spp_signals: beidou_signals,
     }))
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn broadcast_parse(text: String) -> NifResult<ResourceArc<BroadcastResource>> {
+    build_broadcast_resource(
+        text,
+        NavMessagePreference::PreferLegacy,
+        BroadcastSelectionPolicy::RtklibNearestReference,
+        (BeidouSppSignal::B1i, BeidouSppSignal::B3i),
+    )
 }
 
 /// Parse RINEX navigation text and choose the GPS/QZSS mixed-store preference.
@@ -726,14 +791,127 @@ fn broadcast_parse_with_preference(
     message_preference: String,
 ) -> NifResult<ResourceArc<BroadcastResource>> {
     let preference = nav_message_preference(&message_preference)?;
-    let mut store =
-        BroadcastEphemeris::from_nav(&text).map_err(|e| Error::Term(Box::new(e.to_string())))?;
-    store.set_message_preference(preference);
-    let leap_seconds = parse_leap_seconds(&text).map_err(crate::errors::invalid_input)?;
-    Ok(ResourceArc::new(BroadcastResource {
-        store,
-        leap_seconds,
-    }))
+    build_broadcast_resource(
+        text,
+        preference,
+        BroadcastSelectionPolicy::RtklibNearestReference,
+        (BeidouSppSignal::B1i, BeidouSppSignal::B3i),
+    )
+}
+
+/// Parse RINEX navigation text with explicit preference, selection policy, and BeiDou SPP signals.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn broadcast_parse_with_options(
+    text: String,
+    message_preference: String,
+    selection_policy: String,
+    beidou_first: String,
+    beidou_second: String,
+) -> NifResult<ResourceArc<BroadcastResource>> {
+    let preference = nav_message_preference(&message_preference)?;
+    let policy = selection_policy_from_str(&selection_policy)?;
+    let first = beidou_spp_signal_from_str(&beidou_first)?;
+    let second = beidou_spp_signal_from_str(&beidou_second)?;
+    build_broadcast_resource(text, preference, policy, (first, second))
+}
+
+#[rustler::nif]
+fn broadcast_selection_policy(handle: ResourceArc<BroadcastResource>) -> &'static str {
+    selection_policy_label(handle.store.selection_policy())
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn broadcast_with_selection_policy(
+    handle: ResourceArc<BroadcastResource>,
+    policy: String,
+) -> NifResult<ResourceArc<BroadcastResource>> {
+    let policy = selection_policy_from_str(&policy)?;
+    build_broadcast_resource(
+        handle.raw_nav.clone(),
+        handle.store.message_preference(),
+        policy,
+        handle.beidou_spp_signals,
+    )
+}
+
+#[rustler::nif]
+fn broadcast_beidou_spp_signals(
+    handle: ResourceArc<BroadcastResource>,
+) -> (&'static str, &'static str) {
+    (
+        beidou_spp_signal_label(handle.beidou_spp_signals.0),
+        beidou_spp_signal_label(handle.beidou_spp_signals.1),
+    )
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn broadcast_with_beidou_spp_signals(
+    handle: ResourceArc<BroadcastResource>,
+    first: String,
+    second: String,
+) -> NifResult<ResourceArc<BroadcastResource>> {
+    let first = beidou_spp_signal_from_str(&first)?;
+    let second = beidou_spp_signal_from_str(&second)?;
+    build_broadcast_resource(
+        handle.raw_nav.clone(),
+        handle.store.message_preference(),
+        handle.store.selection_policy(),
+        (first, second),
+    )
+}
+
+#[rustler::nif]
+fn broadcast_beidou_spp_signal_frequency_hz(signal: String) -> NifResult<f64> {
+    Ok(beidou_spp_signal_from_str(&signal)?.frequency_hz())
+}
+
+#[rustler::nif]
+fn broadcast_group_delays_beidou_code_delay_m(
+    delays: GroupDelaysTerm,
+    signal: String,
+) -> NifResult<f64> {
+    let signal = beidou_spp_signal_from_str(&signal)?;
+    Ok(decode_group_delays(&delays).beidou_code_delay_m(signal))
+}
+
+#[rustler::nif]
+fn broadcast_group_delays_beidou_if_delay_m(
+    delays: GroupDelaysTerm,
+    first: String,
+    second: String,
+) -> NifResult<Option<f64>> {
+    let first = beidou_spp_signal_from_str(&first)?;
+    let second = beidou_spp_signal_from_str(&second)?;
+    Ok(decode_group_delays(&delays).beidou_ionosphere_free_delay_m(first, second))
+}
+
+#[rustler::nif]
+fn broadcast_group_delays_beidou_if_code_m(
+    delays: GroupDelaysTerm,
+    first: String,
+    second: String,
+    p1_m: f64,
+    p2_m: f64,
+) -> NifResult<Option<f64>> {
+    let first = beidou_spp_signal_from_str(&first)?;
+    let second = beidou_spp_signal_from_str(&second)?;
+    Ok(decode_group_delays(&delays).beidou_ionosphere_free_code_m(first, second, p1_m, p2_m))
+}
+
+#[rustler::nif]
+fn broadcast_beidou_if_code_at(
+    handle: ResourceArc<BroadcastResource>,
+    system_letter: String,
+    prn: u8,
+    receive_epoch: ResourceArc<RtklibEpochResource>,
+    first_m: f64,
+    second_m: f64,
+) -> NifResult<Option<f64>> {
+    let system = system_from_letter(&system_letter)?;
+    let sat = GnssSatelliteId::new(system, prn).map_err(crate::errors::invalid_input)?;
+    Ok(handle
+        .store
+        .beidou_ionosphere_free_code_at(sat, receive_epoch.epoch, first_m, second_m))
 }
 
 /// Number of usable GPS, Galileo, and BeiDou records held by the parsed product.

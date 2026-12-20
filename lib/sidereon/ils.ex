@@ -6,6 +6,31 @@ defmodule Sidereon.ILS do
   alias Sidereon.NIF
   alias Sidereon.NifCall
 
+  defmodule LambdaSearchOptions do
+    @moduledoc """
+    Options for bounded-iteration LAMBDA integer least-squares search.
+
+    `iteration_limit` defaults to `1_000_000` and may be set up to
+    `Sidereon.ILS.max_lambda_search_iterations/0`.
+    """
+
+    @default_iteration_limit 1_000_000
+
+    defstruct iteration_limit: @default_iteration_limit
+
+    @type t :: %__MODULE__{iteration_limit: pos_integer()}
+
+    @doc "Return the default LAMBDA search options."
+    @spec default() :: t()
+    def default, do: %__MODULE__{iteration_limit: @default_iteration_limit}
+
+    @doc "Build LAMBDA search options from keyword overrides."
+    @spec new(keyword()) :: t()
+    def new(opts \\ []) when is_list(opts) do
+      %__MODULE__{iteration_limit: Keyword.get(opts, :iteration_limit, @default_iteration_limit)}
+    end
+  end
+
   @type result :: %{
           fixed: [integer()],
           fixed_status: boolean(),
@@ -16,6 +41,14 @@ defmodule Sidereon.ILS do
           covariance: [[float()]],
           covariance_inverse: [[float()]]
         }
+
+  @doc """
+  Maximum allowed `iteration_limit` accepted by `lambda_ils_search_with_options/4`.
+  """
+  @spec max_lambda_search_iterations() :: pos_integer()
+  def max_lambda_search_iterations do
+    NIF.ils_max_lambda_search_iterations()
+  end
 
   @doc """
   Run LAMBDA integer least-squares search.
@@ -30,6 +63,39 @@ defmodule Sidereon.ILS do
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :ils_lambda_search)
+  end
+
+  @doc """
+  Run LAMBDA integer least-squares search with explicit search options.
+
+  Returns `{:error, {:iteration_limit_exceeded, limit}}` if the enumeration
+  reaches `options.iteration_limit` before finishing.
+  """
+  @spec lambda_ils_search_with_options(
+          [number()],
+          [[number()]],
+          number(),
+          LambdaSearchOptions.t() | keyword()
+        ) :: {:ok, result()} | {:error, term()}
+  def lambda_ils_search_with_options(
+        float_cycles,
+        covariance,
+        ratio_threshold \\ 3.0,
+        options \\ LambdaSearchOptions.default()
+      )
+      when is_list(float_cycles) and is_list(covariance) and is_number(ratio_threshold) do
+    with :ok <- validate_inputs(float_cycles, covariance),
+         {:ok, iteration_limit} <- extract_iteration_limit(options) do
+      NIF.ils_lambda_search_with_options(
+        float_list(float_cycles),
+        matrix(covariance),
+        ratio_threshold / 1.0,
+        iteration_limit
+      )
+      |> decode_result()
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :ils_lambda_search_with_options)
   end
 
   @doc """
@@ -87,4 +153,21 @@ defmodule Sidereon.ILS do
   end
 
   defp decode_result({:error, reason}), do: {:error, reason}
+
+  defp extract_iteration_limit(%LambdaSearchOptions{iteration_limit: limit})
+       when is_integer(limit) and limit >= 0,
+       do: {:ok, limit}
+
+  defp extract_iteration_limit(opts) when is_list(opts) do
+    if Keyword.keyword?(opts) do
+      case Keyword.get(opts, :iteration_limit, 1_000_000) do
+        limit when is_integer(limit) and limit >= 0 -> {:ok, limit}
+        _ -> {:error, :invalid_input}
+      end
+    else
+      {:error, :invalid_input}
+    end
+  end
+
+  defp extract_iteration_limit(_other), do: {:error, :invalid_input}
 end

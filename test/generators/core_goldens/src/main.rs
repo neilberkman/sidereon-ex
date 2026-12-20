@@ -19,6 +19,7 @@ mod defaults;
 mod geodesy_47;
 mod gnss_eop_47;
 mod gnss_surfaces;
+mod positioning_47;
 mod positioning_models;
 mod reference_models;
 mod satellite_events;
@@ -104,6 +105,7 @@ fn main() {
             "geodesy_47" => geodesy_47::write_goldens(&ctx),
             "gnss_eop_47" => gnss_eop_47::write_goldens(&ctx),
             "astro_47" => astro_47::write_goldens(&ctx),
+            "positioning_47" => positioning_47::write_goldens(&ctx),
             other => gnss_surfaces::write_suite(&ctx, other),
         }
         return;
