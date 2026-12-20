@@ -1,0 +1,292 @@
+{
+  "source": "sidereon-core 92dc295e732180d78f15e8e7bd00233fc646971c nmea 4.7, gnss_almanac, igs_erp, eop, time_tables, and earth orientation data",
+  "nmea": {
+    "gpsd_message_count": 18,
+    "gpsd_skip_count": 0,
+    "gpsd_warning_count": 0,
+    "write_gns": "$GNGNS,,,,,,NNNNNN,00,,,,,*53\r\n",
+    "write_hdt": "$GPHDT,274.07,T*03\r\n",
+    "write_ths": "$GNTHS,244.28,A*11\r\n",
+    "write_rot": "$APROT,0.013,A*35\r\n",
+    "write_vtg": "$GPVTG,140.88,T,,M,8.04,N,14.89,K,D*05\r\n",
+    "write_gst": "$GNGST,181141.00,46,,,,4.7,1.9,5.3*4A\r\n",
+    "write_proprietary_checksummed": "$PUBX,00*33\r\n",
+    "write_proprietary_checksumless": "$PSRFEPE,12.5\r\n"
+  },
+  "gnss_almanac": {
+    "rollover_example": 2450,
+    "gps_health_0": {
+      "all_ok": true,
+      "satellite_absent": false
+    },
+    "qzss_health_0": {
+      "l1ca_healthy": true,
+      "any_signal_healthy": true
+    },
+    "sem": {
+      "record_count": 32,
+      "first_satellite": "G01",
+      "first_week": 2450,
+      "first_toa_s": "0x4102000000000000",
+      "query_scale": "GPST",
+      "query_nanos": "851147856000000000",
+      "position_ecef_m": [
+        "0x4164b07b0fffa2ed",
+        "0xc1727215ac52eff4",
+        "0xc16bbdbe99866f31"
+      ],
+      "clock_bias_s": "0x3f1afe3e00000000",
+      "tk_s": "0x40ac200000000000"
+    },
+    "yuma": {
+      "record_count": 32,
+      "first_satellite": "G01",
+      "first_week": 2450,
+      "query_scale": "GPST",
+      "query_nanos": "851147856000000000",
+      "position_ecef_m": [
+        "0x4164b07b10513126",
+        "0xc1727215ac4e8224",
+        "0xc16bbdbe996844c2"
+      ],
+      "clock_bias_s": "0x3f1afe3e001faaac",
+      "tk_s": "0x40ac200000000000"
+    },
+    "qzss": {
+      "record_count": 4,
+      "first_satellite": "J02",
+      "first_week": 2317,
+      "query_scale": "GPST",
+      "query_nanos": "770910160000000000",
+      "position_ecef_m": [
+        "0xc17d2ba44f105c20",
+        "0x417b3ad0edcb7dd6",
+        "0x41635214731d3e6c"
+      ],
+      "clock_bias_s": "0x0000000000000000",
+      "tk_s": "0x40ac200000000000"
+    }
+  },
+  "igs_erp": {
+    "t_jc": "0x3fceb851eb851eb8",
+    "fundamental_arguments": [
+      "0x40098235c78df6a1",
+      "0x4018f1bf702dd043",
+      "0x4003cafa531851d6",
+      "0x4010e44b4e611f93",
+      "0xc017ad4fce206438"
+    ],
+    "ut1r": {
+      "dut1_s": "0x3f4c5421437dd907",
+      "dlod_s_d": "0x3f231682c9079767",
+      "domega_rad_s": "0xbd414c61585e7879"
+    },
+    "ut1s": {
+      "dut1_s": "0xbfabce1ce0351d90",
+      "dlod_s_d": "0xbf20e44e04c56c32",
+      "domega_rad_s": "0x3d3e9d7f75bf263d"
+    },
+    "igs_record_count": 7,
+    "cod_record_count": 7,
+    "eval_mjd": "0x40ed771800000000",
+    "eval": {
+      "xp_rad": "0x3e924c6a8cf6d4d0",
+      "yp_rad": "0x3eb2594784a66707",
+      "ut1_minus_utc_s": "0x3f6a341b907f3ea4",
+      "ut1_minus_tai_s": "0xc0427f972f91be03",
+      "lod_s_d": "0xbf051a437824d4cb"
+    },
+    "restored_rec0_ut1_s": "0x3f6a06a6e32e3821",
+    "iers2010_sample_count": 6,
+    "iers2010_sample0_xp_arcsec": "0x3fac8beb5b2d4d3f",
+    "iers2010_sample0_ut1_minus_utc_s": "0x3f6a61903dd04527",
+    "polar_motion_sample_count": 7,
+    "polar_motion_sample0_xp_rad": "0x3e9274fa86a3529f"
+  },
+  "eop": {
+    "finals_row_count": 24,
+    "finals_1980_row_count": 16,
+    "c04_20_row_count": 21,
+    "c04_14_row_count": 10,
+    "leap_list_entry_count": 28,
+    "leap_dat_entry_count": 28,
+    "tai_utc_entry_count": 41,
+    "tai_utc_1965": "0x400c522fad6cb535",
+    "mid_row": {
+      "year": 2026,
+      "month": 12,
+      "day": 19,
+      "mjd_utc": 61393
+    },
+    "time_scales": {
+      "jd_whole": "0x4142c76880000000",
+      "ut1_fraction": "0x3fe8ac1416e3cfea",
+      "tt_fraction": "0x3fe8b2a607d57faa",
+      "tdb_fraction": "0x3fe8b2a6051e8047",
+      "jd_ut1": "0x4142c768e2b0505c",
+      "jd_tt": "0x4142c768e2ca981f",
+      "jd_tdb": "0x4142c768e2ca9814"
+    },
+    "time_scales_gpst": {
+      "jd_whole": "0x4142c76880000000",
+      "tt_fraction": "0x3fe8b0f11fba3128",
+      "ut1_fraction": "0x3fe8aa5f2ec8f763"
+    },
+    "gmst_rad": "0x4009e45ae31bf989",
+    "gcrs_to_itrs_matrix": [
+      [
+        "0xbfefdfa2fc073267",
+        "0xbfb6b91a25b9d50f",
+        "0x3f658c0a229fd992"
+      ],
+      [
+        "0x3fb6b916146b1ad2",
+        "0xbfefdfaa4450ef35",
+        "0xbf2b64cd24b7812f"
+      ],
+      [
+        "0x3f659d2be27cffef",
+        "0x3efa85b14cf02193",
+        "0x3feffff8b32c6be7"
+      ]
+    ],
+    "itrs_pos": [
+      "0xc0bad31afb678ed4",
+      "0xc0839bfc2d251b2e",
+      "0xc0a22f5aa32b6cfd"
+    ],
+    "gcrs_roundtrip": [
+      "0x40ba7a23126e9788",
+      "0x40934a000000008b",
+      "0xc0a253333333331c"
+    ],
+    "teme_gcrs_pos": [
+      "0x40b41bdaa58b560a",
+      "0x40b7d0f9cfd135ae",
+      "0x40b8dea15963e751"
+    ],
+    "teme_gcrs_vel": [
+      "0xc012e8229e386138",
+      "0x3fea10e7dae16bd4",
+      "0x40162d77748e1fb1"
+    ],
+    "iers_ori_gcrf_to_itrf": [
+      [
+        "0xbfeff83b51b19c4d",
+        "0x3fa6404be29eb8f3",
+        "0x3f659682f68c104a"
+      ],
+      [
+        "0xbfa64044b89eda89",
+        "0xbfeff8429b775a6c",
+        "0x3f221f11b6df3e30"
+      ],
+      [
+        "0x3f659de40a6866e6",
+        "0x3ef8beb0f168ef2c",
+        "0x3feffff8b2b5b8f4"
+      ]
+    ],
+    "pm_epoch_tdb_s": "0x41bff70ec42f12e2",
+    "pm_interp": [
+      "0x3e9b401bd5044d12",
+      "0x3eb575f79d291d5f"
+    ],
+    "pm_ori_gcrf_to_itrf": [
+      [
+        "0x3fc227d6800fb16a",
+        "0xbfefad2ca384b2eb",
+        "0xbf32469821497c76"
+      ],
+      [
+        "0x3fefad29dfe35819",
+        "0x3fc227d8bc28b8b1",
+        "0xbf5a7a44992f17a6"
+      ],
+      [
+        "0x3f5adba3dcee8897",
+        "0xbf088c5edcfbe2dc",
+        "0x3feffffd2e0f7ddb"
+      ]
+    ],
+    "iau2006_interp_dut1_s": "0xbfbc1cab31719214",
+    "iau2006_interp_pm_rad": [
+      "0x3e9c26181e7c8e07",
+      "0x3ebc3dad010d0e9f"
+    ],
+    "iau2006_cirs_to_itrs": [
+      [
+        "0xbfeff8429bc97ebf",
+        "0x3fa6404ba39eb496",
+        "0x3e9c26181e7c8d1f"
+      ],
+      [
+        "0xbfa6404ba3a0212d",
+        "0xbfeff8429bc94ef4",
+        "0xbebc3dad010cfd3a"
+      ],
+      [
+        "0x3e97367fed249780",
+        "0xbebc85235bb7c585",
+        "0x3fefffffffffcb0f"
+      ]
+    ],
+    "c04_sample0_xp_arcsec": "0xbf8a027525460aa6",
+    "catalog": [
+      {
+        "code": "finals2000a_all",
+        "filename": "finals2000A.all",
+        "archive_url": "https://datacenter.iers.org/data/9/finals2000A.all",
+        "cache_relpath": "eop/finals2000A.all"
+      },
+      {
+        "code": "finals2000a_daily",
+        "filename": "finals2000A.daily",
+        "archive_url": "https://maia.usno.navy.mil/ser7/finals2000A.daily",
+        "cache_relpath": "eop/finals2000A.daily"
+      },
+      {
+        "code": "finals_all",
+        "filename": "finals.all",
+        "archive_url": "https://datacenter.iers.org/data/7/finals.all",
+        "cache_relpath": "eop/finals.all"
+      },
+      {
+        "code": "eop_20_c04",
+        "filename": "eopc04.1962-now",
+        "archive_url": "https://hpiers.obspm.fr/iers/eop/eopc04/eopc04.1962-now",
+        "cache_relpath": "eop/eopc04.1962-now"
+      },
+      {
+        "code": "eop_14_c04",
+        "filename": "224_EOP_C04_14.62-NOW.IAU2000A224.txt",
+        "archive_url": "https://datacenter.iers.org/data/latestVersion/224_EOP_C04_14.62-NOW.IAU2000A224.txt",
+        "cache_relpath": "eop/224_EOP_C04_14.62-NOW.IAU2000A224.txt"
+      },
+      {
+        "code": "iers_leap_seconds_list",
+        "filename": "leap-seconds.list",
+        "archive_url": "https://hpiers.obspm.fr/iers/bul/bulc/ntp/leap-seconds.list",
+        "cache_relpath": "eop/iers/leap-seconds.list"
+      },
+      {
+        "code": "iana_leap_seconds_list",
+        "filename": "leap-seconds.list",
+        "archive_url": "https://data.iana.org/time-zones/data/leap-seconds.list",
+        "cache_relpath": "eop/iana/leap-seconds.list"
+      },
+      {
+        "code": "iers_leap_second_dat",
+        "filename": "Leap_Second.dat",
+        "archive_url": "https://hpiers.obspm.fr/iers/bul/bulc/Leap_Second.dat",
+        "cache_relpath": "eop/Leap_Second.dat"
+      },
+      {
+        "code": "usno_tai_utc_dat",
+        "filename": "tai-utc.dat",
+        "archive_url": "https://maia.usno.navy.mil/ser7/tai-utc.dat",
+        "cache_relpath": "eop/tai-utc.dat"
+      }
+    ]
+  }
+}

@@ -14,6 +14,7 @@ defmodule Sidereon.Coordinates do
   rotations use the mean equator and equinox at the supplied instant.
   """
 
+  alias Sidereon.EOP.TimeTables
   alias Sidereon.Iers2010EarthOrientationProvider.FrameTransformError
   alias Sidereon.NIF
 
@@ -205,6 +206,122 @@ defmodule Sidereon.Coordinates do
          ) do
       {:ok, {az, el, range_km}} -> {:ok, %Sidereon.LookAngle{azimuth: az, elevation: el, range_km: range_km}}
       {:error, fields} -> {:error, struct!(FrameTransformError, fields)}
+    end
+  end
+
+  @doc """
+  Convert a TEME state vector to GCRS using caller-loaded `Sidereon.EOP.TimeTables`.
+  """
+  @spec teme_to_gcrs_with_tables(state(), datetime(), TimeTables.t(), :strict | :permissive) ::
+          {:ok, state()} | {:error, FrameTransformError.t()}
+  def teme_to_gcrs_with_tables(
+        %{position: {x, y, z}, velocity: {vx, vy, vz}},
+        datetime,
+        %TimeTables{handle: tables},
+        validity \\ :strict
+      )
+      when validity in [:strict, :permissive] do
+    case NIF.eop_teme_to_gcrs_with_tables(
+           tables,
+           x / 1.0,
+           y / 1.0,
+           z / 1.0,
+           vx / 1.0,
+           vy / 1.0,
+           vz / 1.0,
+           to_nif_datetime(datetime),
+           validity
+         ) do
+      {:ok, {pos, vel}} -> {:ok, %{position: pos, velocity: vel}}
+      {:error, details} -> {:error, struct!(FrameTransformError, details)}
+    end
+  end
+
+  @doc """
+  Convert a GCRS position to ITRS using caller-loaded `Sidereon.EOP.TimeTables`.
+  """
+  @spec gcrs_to_itrs_with_tables(%{position: vec3()}, datetime(), TimeTables.t(), :strict | :permissive) ::
+          {:ok, {float(), float(), float()}} | {:error, FrameTransformError.t()}
+  def gcrs_to_itrs_with_tables(
+        %{position: {x, y, z}},
+        datetime,
+        %TimeTables{handle: tables},
+        validity \\ :strict
+      )
+      when validity in [:strict, :permissive] do
+    case NIF.eop_gcrs_to_itrs_with_tables(
+           tables,
+           x / 1.0,
+           y / 1.0,
+           z / 1.0,
+           to_nif_datetime(datetime),
+           validity
+         ) do
+      {:ok, pos} -> {:ok, pos}
+      {:error, details} -> {:error, struct!(FrameTransformError, details)}
+    end
+  end
+
+  @doc """
+  Convert an ITRS position to GCRS using caller-loaded `Sidereon.EOP.TimeTables`.
+  """
+  @spec itrs_to_gcrs_with_tables(vec3(), datetime(), TimeTables.t(), :strict | :permissive) ::
+          {:ok, {float(), float(), float()}} | {:error, FrameTransformError.t()}
+  def itrs_to_gcrs_with_tables(
+        {x, y, z},
+        datetime,
+        %TimeTables{handle: tables},
+        validity \\ :strict
+      )
+      when validity in [:strict, :permissive] do
+    case NIF.eop_itrs_to_gcrs_with_tables(
+           tables,
+           x / 1.0,
+           y / 1.0,
+           z / 1.0,
+           to_nif_datetime(datetime),
+           validity
+         ) do
+      {:ok, pos} -> {:ok, pos}
+      {:error, details} -> {:error, struct!(FrameTransformError, details)}
+    end
+  end
+
+  @doc """
+  Compute topocentric look angles from a ground station to a GCRS position using
+  caller-loaded `Sidereon.EOP.TimeTables`.
+  """
+  @spec to_topocentric_with_tables(
+          %{position: vec3()},
+          datetime(),
+          ground_station(),
+          TimeTables.t(),
+          :strict | :permissive
+        ) :: {:ok, Sidereon.LookAngle.t()} | {:error, FrameTransformError.t()}
+  def to_topocentric_with_tables(
+        %{position: {x, y, z}},
+        datetime,
+        station,
+        %TimeTables{handle: tables},
+        validity \\ :strict
+      )
+      when validity in [:strict, :permissive] do
+    case NIF.eop_gcrs_to_topocentric_with_tables(
+           tables,
+           x / 1.0,
+           y / 1.0,
+           z / 1.0,
+           station.latitude / 1.0,
+           station.longitude / 1.0,
+           station.altitude_m / 1000.0,
+           to_nif_datetime(datetime),
+           validity
+         ) do
+      {:ok, {az, el, range_km}} ->
+        {:ok, %Sidereon.LookAngle{azimuth: az, elevation: el, range_km: range_km}}
+
+      {:error, details} ->
+        {:error, struct!(FrameTransformError, details)}
     end
   end
 

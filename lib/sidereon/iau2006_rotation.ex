@@ -4,6 +4,7 @@ defmodule Sidereon.Iau2006Rotation do
   terrestrial (CIRS to ITRS) rotations.
   """
 
+  alias Sidereon.EOP
   alias Sidereon.Iers2010EarthOrientationProvider.FrameTransformError
   alias Sidereon.Iers2010EarthOrientationProvider.Iers2010EopSample
   alias Sidereon.NIF
@@ -39,6 +40,77 @@ defmodule Sidereon.Iau2006Rotation do
     case NIF.iau2006_rotation_from_utc({utc1 / 1.0, utc2 / 1.0}, before, after_sample) do
       {:ok, handle} -> {:ok, %__MODULE__{handle: handle}}
       {:error, details} -> {:error, struct!(FrameTransformError, details)}
+    end
+  end
+
+  @doc """
+  Evaluate `from_utc/3` using a caller-supplied post-1972 leap-second table
+  (`[Sidereon.EOP.LeapSecondEntry.t()]` or `Sidereon.EOP.LeapSecondFile.t()`).
+  """
+  @spec from_utc_with_leap_seconds(
+          split_jd(),
+          Iers2010EopSample.t(),
+          Iers2010EopSample.t(),
+          [EOP.LeapSecondEntry.t()] | EOP.LeapSecondFile.t()
+        ) :: {:ok, t()} | {:error, FrameTransformError.t() | EOP.EopFileError.t()}
+  def from_utc_with_leap_seconds(
+        {utc1, utc2},
+        %Iers2010EopSample{} = before,
+        %Iers2010EopSample{} = after_sample,
+        leap_seconds
+      ) do
+    with {:ok, leap_terms} <- EOP.encode_leap_entries(leap_seconds) do
+      case NIF.iau2006_rotation_from_utc_with_leap_seconds(
+             {utc1 / 1.0, utc2 / 1.0},
+             before,
+             after_sample,
+             leap_terms
+           ) do
+        {:ok, handle} -> {:ok, %__MODULE__{handle: handle}}
+        {:error, details} -> {:error, struct!(FrameTransformError, details)}
+      end
+    end
+  end
+
+  @doc """
+  Interpolate `{ut1_minus_utc_s, {xp_rad, yp_rad}}` between two daily EOP rows
+  at a two-part UTC quasi-Julian date.
+  """
+  @spec interpolate_eop_utc(split_jd(), Iers2010EopSample.t(), Iers2010EopSample.t()) ::
+          {:ok, {float(), {float(), float()}}} | {:error, FrameTransformError.t()}
+  def interpolate_eop_utc({utc1, utc2}, %Iers2010EopSample{} = before, %Iers2010EopSample{} = after_sample) do
+    case NIF.iau2006_rotation_interpolate_eop_utc({utc1 / 1.0, utc2 / 1.0}, before, after_sample) do
+      {:ok, result} -> {:ok, result}
+      {:error, details} -> {:error, struct!(FrameTransformError, details)}
+    end
+  end
+
+  @doc """
+  Interpolate `{ut1_minus_utc_s, {xp_rad, yp_rad}}` between two daily EOP rows
+  using a caller-supplied post-1972 leap-second table.
+  """
+  @spec interpolate_eop_utc_with_leap_seconds(
+          split_jd(),
+          Iers2010EopSample.t(),
+          Iers2010EopSample.t(),
+          [EOP.LeapSecondEntry.t()] | EOP.LeapSecondFile.t()
+        ) :: {:ok, {float(), {float(), float()}}} | {:error, FrameTransformError.t() | EOP.EopFileError.t()}
+  def interpolate_eop_utc_with_leap_seconds(
+        {utc1, utc2},
+        %Iers2010EopSample{} = before,
+        %Iers2010EopSample{} = after_sample,
+        leap_seconds
+      ) do
+    with {:ok, leap_terms} <- EOP.encode_leap_entries(leap_seconds) do
+      case NIF.iau2006_rotation_interpolate_eop_utc_with_leap_seconds(
+             {utc1 / 1.0, utc2 / 1.0},
+             before,
+             after_sample,
+             leap_terms
+           ) do
+        {:ok, result} -> {:ok, result}
+        {:error, details} -> {:error, struct!(FrameTransformError, details)}
+      end
     end
   end
 

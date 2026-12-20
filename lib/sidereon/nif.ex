@@ -4426,4 +4426,157 @@ defmodule Sidereon.NIF do
         _plate,
         _model
       ), do: :erlang.nif_error(:nif_not_loaded)
+
+  # --- NMEA 4.7 ---
+  def nmea_parse_message_with_options(_line, _allow_proprietary, _require_checksum),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def nmea_parse_messages_with_options(_bytes, _allow_proprietary, _require_checksum),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def nmea_write_gns(_term), do: :erlang.nif_error(:nif_not_loaded)
+  def nmea_write_hdt(_term), do: :erlang.nif_error(:nif_not_loaded)
+  def nmea_write_ths(_term), do: :erlang.nif_error(:nif_not_loaded)
+  def nmea_write_rot(_term), do: :erlang.nif_error(:nif_not_loaded)
+  def nmea_write_vtg(_term), do: :erlang.nif_error(:nif_not_loaded)
+  def nmea_write_gst(_term), do: :erlang.nif_error(:nif_not_loaded)
+  def nmea_write_proprietary(_term), do: :erlang.nif_error(:nif_not_loaded)
+
+  # --- GNSS Almanac ---
+  def gnss_almanac_constants, do: :erlang.nif_error(:nif_not_loaded)
+
+  def gnss_almanac_resolve_week_rollover(_raw_week, _reference_week, _modulus),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def gnss_almanac_record_new(_satellite, _week, _toa_s), do: :erlang.nif_error(:nif_not_loaded)
+
+  def gnss_almanac_parse_sem(_bytes, _reference, _options), do: :erlang.nif_error(:nif_not_loaded)
+
+  def gnss_almanac_parse_sem_with_reference_week(_bytes, _reference_week, _options),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def gnss_almanac_parse_yuma(_bytes, _reference, _options), do: :erlang.nif_error(:nif_not_loaded)
+
+  def gnss_almanac_parse_yuma_with_reference_week(_bytes, _reference_week, _options),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def gnss_almanac_to_yuma(_almanac, _options), do: :erlang.nif_error(:nif_not_loaded)
+  def gnss_almanac_to_sem(_almanac, _title, _options), do: :erlang.nif_error(:nif_not_loaded)
+  def gnss_almanac_decode_gps_health(_raw), do: :erlang.nif_error(:nif_not_loaded)
+  def gnss_almanac_decode_qzss_health(_raw), do: :erlang.nif_error(:nif_not_loaded)
+  def gnss_almanac_record_health_status(_record), do: :erlang.nif_error(:nif_not_loaded)
+  def gnss_almanac_record_toa_instant(_record), do: :erlang.nif_error(:nif_not_loaded)
+  def gnss_almanac_record_satellite_state_at(_record, _epoch), do: :erlang.nif_error(:nif_not_loaded)
+
+  # --- IGS ERP ---
+  def igs_erp_constants, do: :erlang.nif_error(:nif_not_loaded)
+  def igs_erp_lunisolar_fundamental_arguments(_t_jc), do: :erlang.nif_error(:nif_not_loaded)
+  def igs_erp_zonal_tide_ut1r_correction(_t_jc), do: :erlang.nif_error(:nif_not_loaded)
+  def igs_erp_zonal_tide_ut1s_correction(_t_jc), do: :erlang.nif_error(:nif_not_loaded)
+  def igs_erp_parse(_bytes), do: :erlang.nif_error(:nif_not_loaded)
+  def igs_erp_restore_zonal_tides(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def igs_erp_evaluate(_handle, _epoch, _policy), do: :erlang.nif_error(:nif_not_loaded)
+  def igs_erp_evaluate_at_utc_mjd(_handle, _mjd_utc, _policy), do: :erlang.nif_error(:nif_not_loaded)
+  def igs_erp_to_iers2010_eop_samples(_handle, _policy), do: :erlang.nif_error(:nif_not_loaded)
+  def igs_erp_to_iers2010_provider(_handle, _policy), do: :erlang.nif_error(:nif_not_loaded)
+  def igs_erp_to_polar_motion_samples(_handle), do: :erlang.nif_error(:nif_not_loaded)
+
+  # --- EOP & Loaded TimeTables 4.7 ---
+  def eop_parse_finals2000a(_bytes), do: :erlang.nif_error(:nif_not_loaded)
+  def eop_parse_finals_iau1980(_bytes), do: :erlang.nif_error(:nif_not_loaded)
+  def eop_parse_eop_20_c04(_bytes), do: :erlang.nif_error(:nif_not_loaded)
+  def eop_parse_eop_14_c04(_bytes), do: :erlang.nif_error(:nif_not_loaded)
+  def eop_parse_leap_seconds_list(_bytes), do: :erlang.nif_error(:nif_not_loaded)
+  def eop_parse_iers_leap_second_dat(_bytes), do: :erlang.nif_error(:nif_not_loaded)
+  def eop_parse_tai_utc_dat(_bytes), do: :erlang.nif_error(:nif_not_loaded)
+  def eop_finals_rows(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def eop_finals_row_at(_handle, _index), do: :erlang.nif_error(:nif_not_loaded)
+  def eop_finals_row_resolved(_handle, _index, _prefer_bulletin_b), do: :erlang.nif_error(:nif_not_loaded)
+  def eop_finals_to_ut1_entries(_handle, _opts), do: :erlang.nif_error(:nif_not_loaded)
+  def eop_finals_to_iers2010_samples(_handle, _opts), do: :erlang.nif_error(:nif_not_loaded)
+  def eop_finals_to_iers2010_provider(_handle, _opts), do: :erlang.nif_error(:nif_not_loaded)
+
+  def eop_finals_to_iers2010_provider_with_leap_seconds(_handle, _leap_seconds, _opts),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def eop_finals_to_polar_motion_samples(_handle, _leap_seconds, _opts), do: :erlang.nif_error(:nif_not_loaded)
+  def eop_finals_to_polar_motion_provider(_handle, _leap_seconds, _opts), do: :erlang.nif_error(:nif_not_loaded)
+  def eop_finals_bracket_iers2010_samples(_handle, _mjd_utc, _opts), do: :erlang.nif_error(:nif_not_loaded)
+  def eop_c04_rows(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def eop_c04_row_at(_handle, _index), do: :erlang.nif_error(:nif_not_loaded)
+  def eop_c04_to_ut1_entries(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def eop_c04_to_iers2010_samples(_handle, _opts), do: :erlang.nif_error(:nif_not_loaded)
+  def eop_c04_to_iers2010_provider(_handle, _opts), do: :erlang.nif_error(:nif_not_loaded)
+
+  def eop_c04_to_iers2010_provider_with_leap_seconds(_handle, _leap_seconds, _opts),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def eop_c04_to_polar_motion_samples(_handle, _leap_seconds), do: :erlang.nif_error(:nif_not_loaded)
+  def eop_c04_to_polar_motion_provider(_handle, _leap_seconds), do: :erlang.nif_error(:nif_not_loaded)
+  def eop_c04_bracket_iers2010_samples(_handle, _mjd_utc, _opts), do: :erlang.nif_error(:nif_not_loaded)
+  def eop_leap_second_is_expired_at_mjd(_handle, _mjd_utc), do: :erlang.nif_error(:nif_not_loaded)
+  def eop_leap_second_is_expired_at_jd(_handle, _jd_utc), do: :erlang.nif_error(:nif_not_loaded)
+  def eop_leap_second_expiration_status_at_mjd(_handle, _mjd_utc), do: :erlang.nif_error(:nif_not_loaded)
+  def eop_leap_second_to_entries(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def eop_leap_second_table(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def eop_leap_second_tai_minus_utc_at_mjd(_handle, _mjd_utc), do: :erlang.nif_error(:nif_not_loaded)
+  def eop_time_tables_new(_leap_seconds, _ut1_utc), do: :erlang.nif_error(:nif_not_loaded)
+
+  def eop_time_scales_from_utc_with_tables(_tables, _year, _month, _day, _hour, _minute, _second, _validity),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def eop_time_scales_from_scale_validated_with_tables(
+        _tables,
+        _scale,
+        _year,
+        _month,
+        _day,
+        _hour,
+        _minute,
+        _second,
+        _validity
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def eop_gmst_radians_with_tables(_tables, _datetime, _validity), do: :erlang.nif_error(:nif_not_loaded)
+  def eop_gcrs_to_itrs_matrix_with_tables(_tables, _datetime, _validity), do: :erlang.nif_error(:nif_not_loaded)
+
+  def eop_teme_to_gcrs_with_tables(_tables, _x, _y, _z, _vx, _vy, _vz, _datetime, _validity),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def eop_gcrs_to_itrs_with_tables(_tables, _x, _y, _z, _datetime, _validity), do: :erlang.nif_error(:nif_not_loaded)
+  def eop_itrs_to_gcrs_with_tables(_tables, _x, _y, _z, _datetime, _validity), do: :erlang.nif_error(:nif_not_loaded)
+
+  def eop_gcrs_to_topocentric_with_tables(
+        _tables,
+        _x,
+        _y,
+        _z,
+        _lat_deg,
+        _lon_deg,
+        _alt_km,
+        _datetime,
+        _validity
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def polar_motion_provider_new(_samples), do: :erlang.nif_error(:nif_not_loaded)
+  def polar_motion_provider_with_validity(_handle, _validity), do: :erlang.nif_error(:nif_not_loaded)
+  def polar_motion_provider_with_time_tables(_handle, _leap_seconds, _ut1_utc), do: :erlang.nif_error(:nif_not_loaded)
+  def polar_motion_provider_equal(_first, _second), do: :erlang.nif_error(:nif_not_loaded)
+  def polar_motion_provider_polar_motion_at_tdb_seconds(_handle, _epoch), do: :erlang.nif_error(:nif_not_loaded)
+  def polar_motion_provider_orientation_at_tdb_seconds(_handle, _epoch), do: :erlang.nif_error(:nif_not_loaded)
+  def polar_motion_provider_orientation_handle_at_tdb_seconds(_handle, _epoch), do: :erlang.nif_error(:nif_not_loaded)
+
+  def iers2010_new_with_leap_seconds(_samples, _leap_seconds), do: :erlang.nif_error(:nif_not_loaded)
+
+  def iau2006_rotation_from_utc_with_leap_seconds(_utc, _before, _after, _leap_seconds),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def iau2006_rotation_interpolate_eop_utc(_utc, _before, _after), do: :erlang.nif_error(:nif_not_loaded)
+
+  def iau2006_rotation_interpolate_eop_utc_with_leap_seconds(_utc, _before, _after, _leap_seconds),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def data_earth_orientation_filename(_product_code), do: :erlang.nif_error(:nif_not_loaded)
+  def data_earth_orientation_archive_url(_product_code), do: :erlang.nif_error(:nif_not_loaded)
+  def data_earth_orientation_cache_relpath(_product_code), do: :erlang.nif_error(:nif_not_loaded)
 end

@@ -20,6 +20,7 @@ defmodule Sidereon.GNSS.Attitude.OrbitAttitudeTrajectory do
   alias Sidereon.OrbitScoring.OrbitScoreError
   alias Sidereon.OrbitScoring.OrbitTrajectory
   alias Sidereon.OrbitScoring.PredictedSp3
+  alias Sidereon.PolarMotionSeriesEarthOrientationProvider
   alias Sidereon.Propagator.Analytic.BrouwerLyddanePropagator
   alias Sidereon.Propagator.Analytic.EcksteinHechlerPropagator
   alias Sidereon.Propagator.DenseOutput
@@ -31,7 +32,11 @@ defmodule Sidereon.GNSS.Attitude.OrbitAttitudeTrajectory do
   Use `:tdb` for the core's default UT1 validity policy, `{:tdb, mode}` for
   an explicit policy, or a provider with supplied IERS 2010 samples.
   """
-  @type orientation :: :tdb | {:tdb, :strict | :permissive} | Iers2010EarthOrientationProvider.t()
+  @type orientation ::
+          :tdb
+          | {:tdb, :strict | :permissive}
+          | Iers2010EarthOrientationProvider.t()
+          | PolarMotionSeriesEarthOrientationProvider.t()
 
   @opaque t :: %__MODULE__{
             source: tuple(),
@@ -117,5 +122,6 @@ defmodule Sidereon.GNSS.Attitude.OrbitAttitudeTrajectory do
   defp native_orientation(:tdb), do: {:ok, :tdb}
   defp native_orientation({:tdb, mode} = provider) when mode in [:strict, :permissive], do: {:ok, provider}
   defp native_orientation(%Iers2010EarthOrientationProvider{handle: handle}), do: {:ok, handle}
+  defp native_orientation(%PolarMotionSeriesEarthOrientationProvider{handle: handle}), do: {:ok, handle}
   defp native_orientation(provider), do: {:error, {:invalid_input, {:orientation, provider}}}
 end

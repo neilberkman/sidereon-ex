@@ -6,9 +6,9 @@
 
 use rustler::{Binary, Encoder, Env, OwnedBinary, Term};
 use sidereon_core::data::{
-    self, AnalysisCenter, DataCatalogError, DistributionSource, HgtConversionError,
-    ProductCampaign, ProductDate, ProductDateTime, ProductFormat, ProductIdentity,
-    ProductPublisher, ProductType, SolutionClass, SpaceWeatherProduct,
+    self, AnalysisCenter, DataCatalogError, DistributionSource, EarthOrientationProduct,
+    HgtConversionError, ProductCampaign, ProductDate, ProductDateTime, ProductFormat,
+    ProductIdentity, ProductPublisher, ProductType, SolutionClass, SpaceWeatherProduct,
 };
 
 mod atoms {
@@ -223,6 +223,10 @@ pub(crate) fn product_identity_fields(identity: &ProductIdentity) -> Vec<String>
 }
 
 fn space_weather_product(code: &str) -> Result<SpaceWeatherProduct, DataCatalogError> {
+    code.parse()
+}
+
+fn earth_orientation_product(code: &str) -> Result<EarthOrientationProduct, DataCatalogError> {
     code.parse()
 }
 
@@ -1714,6 +1718,33 @@ fn data_space_weather_cache_relpath<'a>(env: Env<'a>, product_code: String) -> T
     encode_result(env, space_weather_product(&product_code), |env, product| {
         data::space_weather_cache_relpath(product).encode(env)
     })
+}
+
+#[rustler::nif]
+fn data_earth_orientation_filename<'a>(env: Env<'a>, product_code: String) -> Term<'a> {
+    encode_result(
+        env,
+        earth_orientation_product(&product_code),
+        |env, product| data::earth_orientation_filename(product).encode(env),
+    )
+}
+
+#[rustler::nif]
+fn data_earth_orientation_archive_url<'a>(env: Env<'a>, product_code: String) -> Term<'a> {
+    encode_result(
+        env,
+        earth_orientation_product(&product_code),
+        |env, product| data::earth_orientation_archive_url(product).encode(env),
+    )
+}
+
+#[rustler::nif]
+fn data_earth_orientation_cache_relpath<'a>(env: Env<'a>, product_code: String) -> Term<'a> {
+    encode_result(
+        env,
+        earth_orientation_product(&product_code),
+        |env, product| data::earth_orientation_cache_relpath(product).encode(env),
+    )
 }
 
 #[rustler::nif]

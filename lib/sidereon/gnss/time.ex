@@ -487,4 +487,79 @@ defmodule Sidereon.GNSS.Time do
   @doc "Convert TDB seconds past J2000 to TT seconds past J2000."
   @spec tt_from_tdb_j2000_seconds(number()) :: float()
   def tt_from_tdb_j2000_seconds(epoch), do: Sidereon.NIF.tt_from_tdb_j2000_seconds(epoch / 1.0)
+
+  @doc """
+  Evaluate `Sidereon.EOP.TimeScales` at a UTC calendar instant using caller-loaded
+  `Sidereon.EOP.TimeTables`.
+  """
+  @spec time_scales_from_utc_with_tables(
+          Sidereon.EOP.TimeTables.t(),
+          integer(),
+          integer(),
+          integer(),
+          integer(),
+          integer(),
+          number(),
+          :strict | :permissive
+        ) :: {:ok, %{time_scales: Sidereon.EOP.TimeScales.t(), degraded: :before_coverage | :after_coverage | nil}} | {:error, map()}
+  def time_scales_from_utc_with_tables(
+        tables,
+        year,
+        month,
+        day,
+        hour,
+        minute,
+        second,
+        validity \\ :strict
+      ) do
+    Sidereon.EOP.time_scales_from_utc_with_tables(
+      tables,
+      year,
+      month,
+      day,
+      hour,
+      minute,
+      second,
+      validity
+    )
+  end
+
+  @doc """
+  Evaluate `Sidereon.EOP.TimeScales` at a calendar instant labelled in `scale`
+  using caller-loaded `Sidereon.EOP.TimeTables`.
+  """
+  @spec time_scales_from_scale_validated_with_tables(
+          Sidereon.EOP.TimeTables.t(),
+          time_scale(),
+          integer(),
+          integer(),
+          integer(),
+          integer(),
+          integer(),
+          number(),
+          :strict | :permissive
+        ) :: {:ok, %{time_scales: Sidereon.EOP.TimeScales.t(), degraded: :before_coverage | :after_coverage | nil}} | {:error, map()}
+  def time_scales_from_scale_validated_with_tables(
+        tables,
+        scale,
+        year,
+        month,
+        day,
+        hour,
+        minute,
+        second,
+        validity \\ :strict
+      ) do
+    Sidereon.EOP.time_scales_from_scale_validated_with_tables(
+      tables,
+      scale,
+      year,
+      month,
+      day,
+      hour,
+      minute,
+      second,
+      validity
+    )
+  end
 end

@@ -1407,6 +1407,48 @@ defmodule Sidereon.GNSS.Data do
     core(NIF.data_space_weather_cache_relpath(normalize_space_weather_product(product)))
   end
 
+  @typedoc """
+  Earth-orientation or leap-second product catalog key:
+  `:finals2000a_all`, `:finals2000a_daily`, `:finals_all`, `:eop_20_c04`,
+  `:eop_14_c04`, `:iers_leap_seconds_list`, `:iana_leap_seconds_list`,
+  `:iers_leap_second_dat`, or `:usno_tai_utc_dat` (or the matching string code).
+  """
+  @type earth_orientation_product ::
+          :finals2000a_all
+          | :finals2000a_daily
+          | :finals_all
+          | :eop_20_c04
+          | :eop_14_c04
+          | :iers_leap_seconds_list
+          | :iana_leap_seconds_list
+          | :iers_leap_second_dat
+          | :usno_tai_utc_dat
+          | String.t()
+
+  @doc """
+  Derive the official filename for an Earth-orientation or leap-second product.
+  """
+  @spec earth_orientation_filename(earth_orientation_product()) :: {:ok, String.t()} | {:error, term()}
+  def earth_orientation_filename(product) do
+    core(NIF.data_earth_orientation_filename(normalize_code(product)))
+  end
+
+  @doc """
+  Derive the official HTTPS archive URL for an Earth-orientation or leap-second product.
+  """
+  @spec earth_orientation_archive_url(earth_orientation_product()) :: {:ok, String.t()} | {:error, term()}
+  def earth_orientation_archive_url(product) do
+    core(NIF.data_earth_orientation_archive_url(normalize_code(product)))
+  end
+
+  @doc """
+  Derive the cache relative path for an Earth-orientation or leap-second product.
+  """
+  @spec earth_orientation_cache_relpath(earth_orientation_product()) :: {:ok, String.t()} | {:error, term()}
+  def earth_orientation_cache_relpath(product) do
+    core(NIF.data_earth_orientation_cache_relpath(normalize_code(product)))
+  end
+
   @doc """
   Parse a Skadi tile id.
   """

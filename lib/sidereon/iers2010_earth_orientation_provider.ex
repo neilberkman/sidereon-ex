@@ -1,6 +1,7 @@
 defmodule Sidereon.Iers2010EarthOrientationProvider do
   @moduledoc "IERS 2010 Earth orientation from daily EOP samples and subdaily corrections."
 
+  alias Sidereon.EOP
   alias Sidereon.NIF
 
   @enforce_keys [:handle]
@@ -62,7 +63,8 @@ defmodule Sidereon.Iers2010EarthOrientationProvider do
 
     alias Sidereon.Iers2010EarthOrientationProvider.EarthOrientation
     alias Sidereon.Iers2010EarthOrientationProvider.FrameTransformError
-    alias Sidereon.NIF
+    alias Sidereon.EOP
+  alias Sidereon.NIF
 
     @derive {Inspect, except: [:handle]}
     @enforce_keys [:handle]
@@ -104,6 +106,22 @@ defmodule Sidereon.Iers2010EarthOrientationProvider do
     case NIF.iers2010_new(samples) do
       {:ok, handle} -> {:ok, %__MODULE__{handle: handle}}
       {:error, details} -> {:error, struct!(FrameTransformError, details)}
+    end
+  end
+
+  @doc """
+  Build a strict provider from daily samples together with a caller-supplied
+  leap-second table (`[Sidereon.EOP.LeapSecondEntry.t()]` or
+  `Sidereon.EOP.LeapSecondFile.t()`).
+  """
+  @spec new_with_leap_seconds([Iers2010EopSample.t()], [EOP.LeapSecondEntry.t()] | EOP.LeapSecondFile.t()) ::
+          {:ok, t()} | {:error, FrameTransformError.t() | EOP.EopFileError.t()}
+  def new_with_leap_seconds(samples, leap_seconds) do
+    with {:ok, leap_terms} <- EOP.encode_leap_entries(leap_seconds) do
+      case NIF.iers2010_new_with_leap_seconds(samples, leap_terms) do
+        {:ok, handle} -> {:ok, %__MODULE__{handle: handle}}
+        {:error, details} -> {:error, struct!(FrameTransformError, details)}
+      end
     end
   end
 
