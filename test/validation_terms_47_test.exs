@@ -106,6 +106,18 @@ defmodule Sidereon.ValidationTerms47Test do
     dops = [{"G01", 100.0}]
 
     frame_err = &match?(%FrameTransformError{kind: :invalid_input}, &1)
+
+    validity_err =
+      &match?(
+        %FrameTransformError{
+          kind: :invalid_input,
+          detail: %{field: "validity", reason: "must be :strict or :permissive"}
+        },
+        &1
+      )
+
+    covered_dt = ~U[2026-11-01 12:00:00Z]
+    station = %{latitude: 40.0, longitude: -105.0, altitude_m: 0.0}
     eop_err = &match?(%EOP.EopFileError{}, &1)
     alm_err = &match?(%AlmanacError{}, &1)
     erp_err = &match?(%ErpError{}, &1)
@@ -118,29 +130,38 @@ defmodule Sidereon.ValidationTerms47Test do
 
     table = [
       # Validity atoms (Finding 5)
-      {"EOP.time_scales_from_utc_with_tables (validity)", frame_err,
-       fn -> EOP.time_scales_from_utc_with_tables(ctx.tables, 2024, 1, 1, 0, 0, 0.0, :bad) end},
+      {"EOP.time_scales_from_utc_with_tables (validity)", validity_err,
+       fn -> EOP.time_scales_from_utc_with_tables(ctx.tables, 2026, 11, 1, 12, 0, 0.0, :bad) end},
       {"EOP.time_scales_from_scale_validated_with_tables (scale)", frame_err,
-       fn -> EOP.time_scales_from_scale_validated_with_tables(ctx.tables, 123, 2024, 1, 1, 0, 0, 0.0, :strict) end},
-      {"EOP.greenwich_mean_sidereal_time_radians (validity)", frame_err,
-       fn -> EOP.greenwich_mean_sidereal_time_radians(ctx.tables, dt, :bad) end},
-      {"EOP.gcrs_to_itrs_matrix (validity)", frame_err, fn -> EOP.gcrs_to_itrs_matrix(ctx.tables, dt, :bad) end},
-      {"Coordinates.teme_to_gcrs_with_tables (validity)", frame_err,
+       fn -> EOP.time_scales_from_scale_validated_with_tables(ctx.tables, 123, 2026, 11, 1, 12, 0, 0.0, :strict) end},
+      {"EOP.greenwich_mean_sidereal_time_radians (validity)", validity_err,
+       fn -> EOP.greenwich_mean_sidereal_time_radians(ctx.tables, covered_dt, :bad) end},
+      {"EOP.gcrs_to_itrs_matrix (validity)", validity_err,
+       fn -> EOP.gcrs_to_itrs_matrix(ctx.tables, covered_dt, :bad) end},
+      {"Coordinates.teme_to_gcrs_with_tables (validity)", validity_err,
        fn ->
          Coordinates.teme_to_gcrs_with_tables(
            %{position: {7000.0, 0.0, 0.0}, velocity: {0.0, 7.5, 0.0}},
-           dt,
+           covered_dt,
            ctx.tables,
            :bad
          )
        end},
-      {"Coordinates.gcrs_to_itrs_with_tables (validity)", frame_err,
-       fn -> Coordinates.gcrs_to_itrs_with_tables(%{position: {7000.0, 0.0, 0.0}}, dt, ctx.tables, :bad) end},
-      {"Coordinates.itrs_to_gcrs_with_tables (validity)", frame_err,
-       fn -> Coordinates.itrs_to_gcrs_with_tables({7000.0, 0.0, 0.0}, dt, ctx.tables, :bad) end},
-      {"Coordinates.to_topocentric_with_tables (validity)", frame_err,
-       fn -> Coordinates.to_topocentric_with_tables({7000.0, 0.0, 0.0}, {40.0, -105.0, 0.0}, dt, ctx.tables, :bad) end},
-      {"PolarMotionSeriesEarthOrientationProvider.with_validity (validity)", frame_err,
+      {"Coordinates.gcrs_to_itrs_with_tables (validity)", validity_err,
+       fn -> Coordinates.gcrs_to_itrs_with_tables(%{position: {7000.0, 0.0, 0.0}}, covered_dt, ctx.tables, :bad) end},
+      {"Coordinates.itrs_to_gcrs_with_tables (validity)", validity_err,
+       fn -> Coordinates.itrs_to_gcrs_with_tables({7000.0, 0.0, 0.0}, covered_dt, ctx.tables, :bad) end},
+      {"Coordinates.to_topocentric_with_tables (validity)", validity_err,
+       fn ->
+         Coordinates.to_topocentric_with_tables(
+           %{position: {7000.0, 0.0, 0.0}},
+           covered_dt,
+           station,
+           ctx.tables,
+           :bad
+         )
+       end},
+      {"PolarMotionSeriesEarthOrientationProvider.with_validity (validity)", validity_err,
        fn -> PolarMotionSeriesEarthOrientationProvider.with_validity(ctx.pm_prov, :bad) end},
       # Wrong structs across EOP, Coordinates, Providers
       {"EOP.finals_rows (struct)", eop_err, fn -> EOP.finals_rows(bad_struct) end},
@@ -301,6 +322,15 @@ defmodule Sidereon.ValidationTerms47Test do
       assert {:error, reason} = result, "#{label} expected {:error, _}, got: #{inspect(result)}"
       assert check_err.(reason), "#{label} returned unexpected error shape: #{inspect(reason)}"
     end
+
+    assert {:ok, %Sidereon.LookAngle{}} =
+             Coordinates.to_topocentric_with_tables(
+               %{position: {7000.0, 0.0, 0.0}},
+               covered_dt,
+               station,
+               ctx.tables,
+               :strict
+             )
 
     assert FrameCatalog.TectonicPlate.from_name(123) == nil
   end

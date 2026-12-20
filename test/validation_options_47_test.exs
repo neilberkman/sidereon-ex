@@ -1,6 +1,8 @@
 defmodule Sidereon.ValidationOptions47Test do
   use ExUnit.Case, async: true
 
+  import Bitwise
+
   alias Sidereon.Astro.Almanac, as: AstroAlmanac
   alias Sidereon.Conjunction
   alias Sidereon.EOP
@@ -74,7 +76,7 @@ defmodule Sidereon.ValidationOptions47Test do
     b = [1.0, 2.0]
     h = [[2.0, 0.0], [0.0, 2.0]]
     g = [-2.0, -4.0]
-    residual = fn [x] -> [x - 1.0] end
+    linear_spec = %{kind: :linear, a: [[1.0], [1.0]], b: [1.0, 2.0]}
     t0 = {2_460_310.0, 0.5}
     t1 = {2_460_310.0, 0.6}
     jd0 = {2_460_310.0, 0.5}
@@ -107,12 +109,11 @@ defmodule Sidereon.ValidationOptions47Test do
        fn opts ->
          SBAS.solve_broadcast_at_exact_epoch(ctx.nav, ctx.sbas_store, "S120", obs, epoch, ctx.exact_epoch, opts)
        end},
-      {"LeastSquares.least_squares/2", :max_steps, 10,
-       fn opts -> LeastSquares.least_squares(residual, Keyword.put(opts, :x0, [0.0])) end},
+      {"LeastSquares.least_squares/2", :max_steps, 10, fn opts -> LeastSquares.least_squares(linear_spec, opts) end},
       {"LeastSquares.least_squares_drop_one/2", :max_steps, 10,
-       fn opts -> LeastSquares.least_squares_drop_one(residual, Keyword.put(opts, :x0, [0.0])) end},
+       fn opts -> LeastSquares.least_squares_drop_one(linear_spec, opts) end},
       {"LeastSquares.compute_absolute_step_2point/3", :max_iter, 10,
-       fn opts -> LeastSquares.compute_absolute_step_2point([1.0], :two_point, opts) end},
+       fn opts -> LeastSquares.compute_absolute_step_2point([1.0], [1.0], opts) end},
       {"LeastSquares.lsq_linear_bvls/5", :max_steps, 10,
        fn opts -> LeastSquares.lsq_linear_bvls(a, b, [-1.0, -1.0], [5.0, 5.0], opts) end},
       {"LeastSquares.nnls_with_options/3", :tol, 1.0e-8, fn opts -> LeastSquares.nnls_with_options(a, b, opts) end},
@@ -199,10 +200,8 @@ defmodule Sidereon.ValidationOptions47Test do
     ]
 
     for {label, cross_key, cross_val, fun} <- table do
-      # 1. Plain map refused (special case for LeastSquares where Keyword.put would fail on %{})
-      if not String.starts_with?(label, "LeastSquares.least_squares") do
-        assert {:error, _} = fun.(%{}), "#{label} accepted %{} or raised"
-      end
+      # 1. Plain map refused
+      assert {:error, _} = fun.(%{}), "#{label} accepted %{} or raised"
 
       # 2. Unknown option name refused
       assert_error_mentions(fun.(bogus_option_name: true), :bogus_option_name, "#{label} (unknown)")
@@ -211,9 +210,73 @@ defmodule Sidereon.ValidationOptions47Test do
       assert_error_mentions(fun.([{cross_key, cross_val}]), cross_key, "#{label} (cross-mode)")
     end
 
-    # Direct %{} check on LeastSquares.least_squares/2 and least_squares_drop_one/2
-    assert {:error, _} = LeastSquares.least_squares(residual, %{})
-    assert {:error, _} = LeastSquares.least_squares_drop_one(residual, %{})
+    # Confirm valid baseline options succeed on the LeastSquares linear and step entries
+    assert {:ok, _} = LeastSquares.least_squares(linear_spec, [])
+    assert {:ok, _} = LeastSquares.least_squares_drop_one(linear_spec, [])
+    assert {:ok, _} = LeastSquares.compute_absolute_step_2point([1.0], [1.0], [])
+  end
+
+  test "SBAS and Positioning refuse malformed :glonass_channels options without raising", ctx do
+    epoch = {{2020, 6, 25}, {0, 0, 0}}
+    obs = [{"G01", 21_000_000.0}, {"G02", 22_000_000.0}, {"G03", 23_000_000.0}, {"G04", 24_000_000.0}]
+    dops = [{"G01", 100.0}, {"G02", -50.0}, {"G03", 25.0}, {"G04", -10.0}]
+    placement = SppPlacementOptions.new(obs)
+
+    invalid_channels = [
+      :bad,
+      [1],
+      [{1, 0}],
+      %URI{},
+      nil,
+      %{1 => 1 <<< 100},
+      %{1 => :nan},
+      %{-1 => 0},
+      %{256 => 0},
+      %{1 => 128},
+      %{1 => -129},
+      %{"R01" => 0}
+    ]
+
+    for bad <- invalid_channels do
+      assert {:error, {:invalid_option, :glonass_channels}} =
+               SBAS.solve_broadcast(ctx.nav, ctx.sbas_store, "S120", obs, epoch, glonass_channels: bad)
+
+      assert {:error, {:invalid_option, :glonass_channels}} =
+               SBAS.solve_broadcast_at_exact_epoch(
+                 ctx.nav,
+                 ctx.sbas_store,
+                 "S120",
+                 obs,
+                 epoch,
+                 ctx.exact_epoch,
+                 glonass_channels: bad
+               )
+
+      assert {:error, {:invalid_option, :glonass_channels}} =
+               Positioning.solve_with_doppler(ctx.nav, obs, dops, epoch, glonass_channels: bad)
+
+      assert {:error, {:invalid_option, :glonass_channels}} =
+               Positioning.solve_with_placement_pseudoranges(ctx.nav, obs, placement, epoch, glonass_channels: bad)
+    end
+
+    # Valid :glonass_channels passes option validation cleanly
+    refute match?(
+             {:error, {:invalid_option, :glonass_channels}},
+             SBAS.solve_broadcast(ctx.nav, ctx.sbas_store, "S120", obs, epoch, glonass_channels: %{1 => 0})
+           )
+
+    refute match?(
+             {:error, {:invalid_option, :glonass_channels}},
+             SBAS.solve_broadcast_at_exact_epoch(
+               ctx.nav,
+               ctx.sbas_store,
+               "S120",
+               obs,
+               epoch,
+               ctx.exact_epoch,
+               glonass_channels: %{1 => 0}
+             )
+           )
   end
 
   test "NMEA writers refuse unknown fields, cross-sentence fields, conflicting aliases, and bad containers" do

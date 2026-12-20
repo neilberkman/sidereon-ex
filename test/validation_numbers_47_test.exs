@@ -194,8 +194,12 @@ defmodule Sidereon.ValidationNumbers47Test do
        fn v -> LeastSquares.solve_lsq_trust_region_lmpar(v, 1, [1.0], [1.0], [[1.0]], 1.0) end},
       {"LeastSquares.solve_lsq_trust_region_lmpar (delta)", any_error,
        fn v -> LeastSquares.solve_lsq_trust_region_lmpar(1, 1, [1.0], [1.0], [[1.0]], v) end},
-      {"LeastSquares.compute_absolute_step_2point (x)", any_error,
-       fn v -> LeastSquares.compute_absolute_step_2point([v], :two_point) end},
+      {"LeastSquares.compute_absolute_step_2point (x0)", any_error,
+       fn v -> LeastSquares.compute_absolute_step_2point([v], [1.0]) end},
+      {"LeastSquares.compute_absolute_step_2point (f0)", any_error,
+       fn v -> LeastSquares.compute_absolute_step_2point([1.0], [v]) end},
+      {"LeastSquares.compute_absolute_step_2point (diff_step)", any_error,
+       fn v -> LeastSquares.compute_absolute_step_2point([1.0], [1.0], diff_step: v) end},
       {"LeastSquares.lsq_linear_bvls (max_iter)", any_error,
        fn v -> LeastSquares.lsq_linear_bvls([[1.0]], [1.0], [0.0], [2.0], max_iter: v) end},
       {"LeastSquares.lsq_linear_bvls (a)", any_error,
@@ -210,12 +214,12 @@ defmodule Sidereon.ValidationNumbers47Test do
        fn v -> LeastSquares.solve_dense_qp([[2.0]], [-2.0], nil, nil, [0.0], [5.0], tolerance: v) end},
       {"LeastSquares.solve_dense_qp (c)", any_error,
        fn v -> LeastSquares.solve_dense_qp([[2.0]], [v], nil, nil, [0.0], [5.0]) end},
-      {"ILS.lambda_ils_search (n_candidates)", any_error,
+      {"ILS.lambda_ils_search (ratio_threshold)", any_error,
        fn v -> ILS.lambda_ils_search([1.1, 2.2], [[1.0, 0.0], [0.0, 1.0]], v) end},
       {"ILS.lambda_ils_search (a_hat)", any_error,
        fn v -> ILS.lambda_ils_search([v, 2.2], [[1.0, 0.0], [0.0, 1.0]], 2) end},
-      {"ILS.lambda_ils_search_with_options (max_nodes)", any_error,
-       fn v -> ILS.lambda_ils_search_with_options([1.1, 2.2], [[1.0, 0.0], [0.0, 1.0]], 2, max_nodes: v) end},
+      {"ILS.lambda_ils_search_with_options (iteration_limit)", any_error,
+       fn v -> ILS.lambda_ils_search_with_options([1.1, 2.2], [[1.0, 0.0], [0.0, 1.0]], 2, iteration_limit: v) end},
       {"Conjunction.screen_tca_catalog_serial (threshold)", any_error,
        fn v -> Conjunction.screen_tca_catalog_serial([ctx.tle], t0_jd, t1_jd, v) end},
       {"Conjunction.screen_tca_catalog_serial (max_grid_memory_bytes)", any_error,
@@ -277,8 +281,24 @@ defmodule Sidereon.ValidationNumbers47Test do
        fn v -> Coordinates.gcrs_to_itrs_with_tables(%{position: {v, 0.0, 0.0}}, dt, ctx.tables) end},
       {"Coordinates.itrs_to_gcrs_with_tables", frame_err,
        fn v -> Coordinates.itrs_to_gcrs_with_tables({v, 0.0, 0.0}, dt, ctx.tables) end},
-      {"Coordinates.to_topocentric_with_tables", frame_err,
-       fn v -> Coordinates.to_topocentric_with_tables({7000.0, 0.0, 0.0}, {v, 0.0, 0.0}, dt, ctx.tables) end},
+      {"Coordinates.to_topocentric_with_tables (position)", frame_err,
+       fn v ->
+         Coordinates.to_topocentric_with_tables(
+           %{position: {v, 0.0, 0.0}},
+           ~U[2026-11-01 12:00:00Z],
+           %{latitude: 40.0, longitude: -105.0, altitude_m: 0.0},
+           ctx.tables
+         )
+       end},
+      {"Coordinates.to_topocentric_with_tables (station latitude)", frame_err,
+       fn v ->
+         Coordinates.to_topocentric_with_tables(
+           %{position: {7000.0, 0.0, 0.0}},
+           ~U[2026-11-01 12:00:00Z],
+           %{latitude: v, longitude: -105.0, altitude_m: 0.0},
+           ctx.tables
+         )
+       end},
       {"PolarMotionSeriesEarthOrientationProvider.new", frame_err,
        fn v ->
          PolarMotionSeriesEarthOrientationProvider.new([
@@ -344,19 +364,19 @@ defmodule Sidereon.ValidationNumbers47Test do
       {"Geoid.grid_undulation_biquadratic_deg", lookup_err,
        fn v -> Geoid.grid_undulation_biquadratic_deg(ctx.geoid_grid, v, -104.5) end},
       {"Geoid.grid_undulation_biquadratic_rad", lookup_err,
-       fn v -> Geoid.grid_undulation_biquadratic_rad(ctx.geoid_grid, v, -1.8) end},
+       fn v -> Geoid.grid_undulation_biquadratic_rad(ctx.geoid_grid, v, -1.824) end},
       {"Geoid.grid_undulation_ngs_intg_deg", lookup_err,
        fn v -> Geoid.grid_undulation_ngs_intg_deg(ctx.geoid_grid, v, -104.5) end},
       {"Geoid.grid_undulation_ngs_intg_rad", lookup_err,
-       fn v -> Geoid.grid_undulation_ngs_intg_rad(ctx.geoid_grid, v, -1.8) end},
+       fn v -> Geoid.grid_undulation_ngs_intg_rad(ctx.geoid_grid, v, -1.824) end},
       {"Geoid.grid_undulation_checked_deg", lookup_err,
        fn v -> Geoid.grid_undulation_checked_deg(ctx.geoid_grid, v, -104.5, :bilinear) end},
       {"Geoid.grid_undulation_checked_rad", lookup_err,
-       fn v -> Geoid.grid_undulation_checked_rad(ctx.geoid_grid, v, -1.8, :bilinear) end},
+       fn v -> Geoid.grid_undulation_checked_rad(ctx.geoid_grid, v, -1.824, :bilinear) end},
       {"Geoid.grid_undulation_or_gap_deg", lookup_err,
        fn v -> Geoid.grid_undulation_or_gap_deg(ctx.geoid_grid, v, -104.5, :bilinear) end},
       {"Geoid.grid_undulation_or_gap_rad", lookup_err,
-       fn v -> Geoid.grid_undulation_or_gap_rad(ctx.geoid_grid, v, -1.8, :bilinear) end},
+       fn v -> Geoid.grid_undulation_or_gap_rad(ctx.geoid_grid, v, -1.824, :bilinear) end},
       {"Geoid.grid_orthometric_height_checked_deg", lookup_err,
        fn v -> Geoid.grid_orthometric_height_checked_deg(ctx.geoid_grid, v, 40.5, -104.5, :wgs84, :bilinear) end},
       {"Geoid.grid_ellipsoidal_height_checked_deg", lookup_err,
@@ -416,6 +436,24 @@ defmodule Sidereon.ValidationNumbers47Test do
     for {label, check_err, fun} <- cases, probe <- @probes do
       assert_no_exception_and_typed(fun, check_err, label, probe)
     end
+
+    # Confirm valid values reach the solver/NIF and invalid probes hit the intended checks
+    assert {:ok, [_]} = LeastSquares.compute_absolute_step_2point([1.0], [1.0])
+    assert {:ok, _} = ILS.lambda_ils_search_with_options([1.1, 2.2], [[1.0, 0.0], [0.0, 1.0]], 2, iteration_limit: 100)
+
+    for probe <- @probes do
+      assert {:error, :invalid_input} =
+               ILS.lambda_ils_search_with_options([1.1, 2.2], [[1.0, 0.0], [0.0, 1.0]], 2, iteration_limit: probe)
+    end
+
+    assert {:ok, %Sidereon.LookAngle{}} =
+             Coordinates.to_topocentric_with_tables(
+               %{position: {7000.0, 0.0, 0.0}},
+               ~U[2026-11-01 12:00:00Z],
+               %{latitude: 40.0, longitude: -105.0, altitude_m: 0.0},
+               ctx.tables,
+               :strict
+             )
   end
 
   test "Geoid grid_is_nodata? and grid_sample_m handle out-of-range and non-finite indices cleanly", ctx do
