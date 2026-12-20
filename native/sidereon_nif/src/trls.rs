@@ -116,44 +116,50 @@ fn lapack_backend() -> Result<LapackSvd, rustler::types::atom::Atom> {
     }
 }
 
-/// A single [`TrfResult`] encoded as the nested tuple the Elixir layer decodes
+/// Encode a float that may legitimately be `±Inf` (such as an overflowing
+/// TRF `cost` or `cost_delta`), rejecting `NaN` with `:svd_backend_error`.
+fn encode_extended_float<'a>(env: Env<'a>, value: f64) -> Result<Term<'a>, Atom> {
+    if value.is_finite() {
+        Ok(value.encode(env))
+    } else if value.is_infinite() {
+        if value.is_sign_positive() {
+            Ok(atoms::infinity().encode(env))
+        } else {
+            Ok(atoms::neg_infinity().encode(env))
+        }
+    } else {
+        Err(atoms::svd_backend_error())
+    }
+}
+
+fn all_finite(values: &[f64]) -> bool {
+    values.iter().all(|v| v.is_finite())
+}
+
+/// Encode a single [`TrfResult`] as the nested tuple the Elixir layer decodes
 /// (rustler's tuple `Encoder` does not reach 12-arity, so the twelve fields are
 /// split into two 6-tuples). The Jacobian is returned as a flat row-major list
 /// together with `(m, n)` so the binding can reshape it; reshaping here would
 /// copy the buffer twice.
-type ResultTuple = (
-    (
-        Vec<f64>, // x
-        f64,      // cost
-        Vec<f64>, // fun (residuals)
-        Vec<f64>, // jac (row-major, m*n)
-        usize,    // m (residual rows)
-        usize,    // n (parameters)
-    ),
-    (
-        Vec<f64>, // grad
-        f64,      // optimality
-        usize,    // nfev
-        usize,    // njev
-        i32,      // status
-        bool,     // success
-    ),
-);
-
-fn result_tuple(result: &TrfResult) -> ResultTuple {
+///
+/// `cost` may be `+Infinity` when `0.5 * ||r||^2` overflows binary64 and is
+/// encoded as `:infinity`; every other float field must be finite.
+fn encode_trf_result<'a>(env: Env<'a>, result: &TrfResult) -> Result<Term<'a>, Atom> {
+    if !result.optimality.is_finite()
+        || !all_finite(&result.x)
+        || !all_finite(&result.fun)
+        || !all_finite(&result.jac)
+        || !all_finite(&result.grad)
+    {
+        return Err(atoms::svd_backend_error());
+    }
+    let cost_term = encode_extended_float(env, result.cost)?;
     let n = result.x.len();
     let m = result.fun.len();
-    (
+    Ok((
+        (&result.x, cost_term, &result.fun, &result.jac, m, n),
         (
-            result.x.clone(),
-            result.cost,
-            result.fun.clone(),
-            result.jac.clone(),
-            m,
-            n,
-        ),
-        (
-            result.grad.clone(),
+            &result.grad,
             result.optimality,
             result.nfev,
             result.njev,
@@ -161,6 +167,25 @@ fn result_tuple(result: &TrfResult) -> ResultTuple {
             result.success(),
         ),
     )
+        .encode(env))
+}
+
+fn encode_drop_one_result<'a>(
+    env: Env<'a>,
+    base: &TrfResult,
+    drops: &[TrfResult],
+    cost_delta: &[f64],
+) -> Result<Term<'a>, Atom> {
+    let base_term = encode_trf_result(env, base)?;
+    let mut drop_terms = Vec::with_capacity(drops.len());
+    for drop in drops {
+        drop_terms.push(encode_trf_result(env, drop)?);
+    }
+    let mut delta_terms = Vec::with_capacity(cost_delta.len());
+    for &delta in cost_delta {
+        delta_terms.push(encode_extended_float(env, delta)?);
+    }
+    Ok((base_term, drop_terms, delta_terms).encode(env))
 }
 
 /// Build a [`BuiltinResidual`] from the decoded kind discriminant and data
@@ -326,7 +351,10 @@ pub fn trls_solve<'a>(
     };
 
     match solved {
-        Ok(result) => (atoms::ok(), result_tuple(&result)).encode(env),
+        Ok(result) => match encode_trf_result(env, &result) {
+            Ok(term) => (atoms::ok(), term).encode(env),
+            Err(atom) => (atoms::error(), atom).encode(env),
+        },
         Err(err) => (atoms::error(), trf_error_atom(&err)).encode(env),
     }
 }
@@ -390,9 +418,10 @@ pub fn trls_solve_drop_one<'a>(
 
     match solved {
         Ok(report) => {
-            let base = result_tuple(&report.base);
-            let drops: Vec<ResultTuple> = report.drops.iter().map(result_tuple).collect();
-            (atoms::ok(), (base, drops, report.cost_delta)).encode(env)
+            match encode_drop_one_result(env, &report.base, &report.drops, &report.cost_delta) {
+                Ok(term) => (atoms::ok(), term).encode(env),
+                Err(atom) => (atoms::error(), atom).encode(env),
+            }
         }
         Err(err) => (atoms::error(), trf_error_atom(&err)).encode(env),
     }
@@ -573,7 +602,10 @@ pub fn trls_solve_with_options<'a>(
     };
 
     match solved {
-        Ok(result) => (atoms::ok(), result_tuple(&result)).encode(env),
+        Ok(result) => match encode_trf_result(env, &result) {
+            Ok(term) => (atoms::ok(), term).encode(env),
+            Err(atom) => (atoms::error(), atom).encode(env),
+        },
         Err(err) => (atoms::error(), trf_error_atom(&err)).encode(env),
     }
 }
@@ -649,9 +681,10 @@ pub fn trls_solve_drop_one_with_options<'a>(
 
     match solved {
         Ok((base, drops, cost_delta)) => {
-            let base = result_tuple(&base);
-            let drops: Vec<ResultTuple> = drops.iter().map(result_tuple).collect();
-            (atoms::ok(), (base, drops, cost_delta)).encode(env)
+            match encode_drop_one_result(env, &base, &drops, &cost_delta) {
+                Ok(term) => (atoms::ok(), term).encode(env),
+                Err(atom) => (atoms::error(), atom).encode(env),
+            }
         }
         Err(err) => (atoms::error(), trf_error_atom(&err)).encode(env),
     }
@@ -670,7 +703,13 @@ pub fn trls_solve_lsq_trust_region_lmpar<'a>(
     initial_alpha: f64,
 ) -> Term<'a> {
     match solve_lsq_trust_region_lmpar(n, m, &uf, &s, &vt, delta, initial_alpha) {
-        Ok((step, alpha)) => (atoms::ok(), (step, alpha)).encode(env),
+        Ok((step, alpha)) => {
+            if all_finite(&step) && alpha.is_finite() {
+                (atoms::ok(), (step, alpha)).encode(env)
+            } else {
+                (atoms::error(), atoms::svd_backend_error()).encode(env)
+            }
+        }
         Err(err) => (atoms::error(), trf_error_atom(&err)).encode(env),
     }
 }
@@ -692,7 +731,13 @@ pub fn trls_compute_absolute_step_2point<'a>(
         None => compute_absolute_step_2point_with_diff_step(&diff_step, &x0, &f0),
     };
     match result {
-        Ok(steps) => (atoms::ok(), steps).encode(env),
+        Ok(steps) => {
+            if all_finite(&steps) {
+                (atoms::ok(), steps).encode(env)
+            } else {
+                (atoms::error(), atoms::svd_backend_error()).encode(env)
+            }
+        }
         Err(err) => (atoms::error(), trf_error_atom(&err)).encode(env),
     }
 }
@@ -796,6 +841,17 @@ pub fn trls_lsq_linear_bvls<'a>(
     options.start = start;
     Ok(match lsq_linear_bvls(&a, &b, m, n, &lb, &ub, &options) {
         Ok(res) => {
+            if !res.cost.is_finite()
+                || !res.optimality.is_finite()
+                || !all_finite(&res.x)
+                || !all_finite(&res.fun)
+            {
+                return Ok((
+                    atoms::error(),
+                    (atoms::numerical_failure(), "non-finite result"),
+                )
+                    .encode(env));
+            }
             let success = res.success();
             let term = BvlsResultTerm {
                 x: res.x,
@@ -841,16 +897,25 @@ pub fn trls_nnls<'a>(
     };
     let options = NnlsOptions::new(max_iter, start);
     match nnls_with_options(&a, &b, m, n, &options) {
-        Ok(res) => (
-            atoms::ok(),
-            NnlsResultTerm {
-                x: res.x,
-                residual_norm: res.residual_norm,
-                active_mask: res.active_mask,
-                factorizations: res.factorizations,
-            },
-        )
-            .encode(env),
+        Ok(res) => {
+            if !res.residual_norm.is_finite() || !all_finite(&res.x) {
+                return (
+                    atoms::error(),
+                    (atoms::numerical_failure(), "non-finite result"),
+                )
+                    .encode(env);
+            }
+            (
+                atoms::ok(),
+                NnlsResultTerm {
+                    x: res.x,
+                    residual_norm: res.residual_norm,
+                    active_mask: res.active_mask,
+                    factorizations: res.factorizations,
+                },
+            )
+                .encode(env)
+        }
         Err(err) => (atoms::error(), linear_lsq_error_term(env, &err)).encode(env),
     }
 }
@@ -932,25 +997,36 @@ pub fn trls_solve_dense_qp<'a>(
     let options = QpOptions::new(tolerance, max_steps);
     Ok(
         match solve_dense_qp(&h, &c, eq_ref, ineq_ref, &lb, &ub, &options) {
-            Ok(res) => (
-                atoms::ok(),
-                QpResultTerm {
-                    x: res.x,
-                    objective: res.objective,
-                    equality_multipliers: res.equality_multipliers,
-                    inequality_multipliers: res.inequality_multipliers,
-                    lower_multipliers: res.lower_multipliers,
-                    upper_multipliers: res.upper_multipliers,
-                    active_set: res
-                        .active_set
-                        .into_iter()
-                        .map(qp_constraint_tuple)
-                        .collect(),
-                    steps: res.steps,
-                    status: qp_status_atom(res.status),
-                },
-            )
-                .encode(env),
+            Ok(res) => {
+                if !res.objective.is_finite()
+                    || !all_finite(&res.x)
+                    || !all_finite(&res.equality_multipliers)
+                    || !all_finite(&res.inequality_multipliers)
+                    || !all_finite(&res.lower_multipliers)
+                    || !all_finite(&res.upper_multipliers)
+                {
+                    return Ok((atoms::error(), atoms::numerical_failure()).encode(env));
+                }
+                (
+                    atoms::ok(),
+                    QpResultTerm {
+                        x: res.x,
+                        objective: res.objective,
+                        equality_multipliers: res.equality_multipliers,
+                        inequality_multipliers: res.inequality_multipliers,
+                        lower_multipliers: res.lower_multipliers,
+                        upper_multipliers: res.upper_multipliers,
+                        active_set: res
+                            .active_set
+                            .into_iter()
+                            .map(qp_constraint_tuple)
+                            .collect(),
+                        steps: res.steps,
+                        status: qp_status_atom(res.status),
+                    },
+                )
+                    .encode(env)
+            }
             Err(err) => (atoms::error(), qp_error_term(env, &err)).encode(env),
         },
     )
