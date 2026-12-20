@@ -27,6 +27,7 @@ defmodule Sidereon.Constellation do
   alias Sidereon.Pass
   alias Sidereon.SGP4
   alias Sidereon.UtcDateTime
+  alias Sidereon.Validation.NativeResult
 
   defstruct [:name, :satellites, :count]
 
@@ -498,43 +499,43 @@ defmodule Sidereon.Constellation do
   end
 
   defp look_angle_arcs_nif(elements_maps, station, datetimes, opsmode) do
-    {:ok,
-     NIF.constellation_look_angle_arcs(
-       elements_maps,
-       station.latitude,
-       station.longitude,
-       station.altitude_m,
-       Enum.map(datetimes, &UtcDateTime.to_nif_tuple/1),
-       opsmode
-     )}
+    NIF.constellation_look_angle_arcs(
+      elements_maps,
+      station.latitude,
+      station.longitude,
+      station.altitude_m,
+      Enum.map(datetimes, &UtcDateTime.to_nif_tuple/1),
+      opsmode
+    )
+    |> NativeResult.wrap_value()
   rescue
     e in ErlangError -> {:error, {:nif_error, Exception.message(e)}}
   end
 
   defp ground_tracks_nif(elements_maps, datetimes, opsmode) do
-    {:ok,
-     NIF.constellation_ground_tracks(
-       elements_maps,
-       Enum.map(datetimes, &UtcDateTime.to_nif_tuple/1),
-       opsmode
-     )}
+    NIF.constellation_ground_tracks(
+      elements_maps,
+      Enum.map(datetimes, &UtcDateTime.to_nif_tuple/1),
+      opsmode
+    )
+    |> NativeResult.wrap_value()
   rescue
     e in ErlangError -> {:error, {:nif_error, Exception.message(e)}}
   end
 
   defp passes_nif(elements_maps, station, start_dt, end_dt, options) do
-    {:ok,
-     NIF.constellation_passes(
-       elements_maps,
-       station.latitude,
-       station.longitude,
-       station.altitude_m,
-       UtcDateTime.to_nif_tuple(start_dt),
-       UtcDateTime.to_nif_tuple(end_dt),
-       options.min_elevation,
-       options.step_seconds,
-       options.opsmode
-     )}
+    NIF.constellation_passes(
+      elements_maps,
+      station.latitude,
+      station.longitude,
+      station.altitude_m,
+      UtcDateTime.to_nif_tuple(start_dt),
+      UtcDateTime.to_nif_tuple(end_dt),
+      options.min_elevation,
+      options.step_seconds,
+      options.opsmode
+    )
+    |> NativeResult.wrap_value()
   rescue
     e in ErlangError -> {:error, {:nif_error, Exception.message(e)}}
   end
@@ -571,16 +572,16 @@ defmodule Sidereon.Constellation do
   end
 
   defp visible_with_elements(elements_maps, station, datetime, min_el, opsmode) do
-    {:ok,
-     NIF.constellation_visible(
-       elements_maps,
-       station.latitude,
-       station.longitude,
-       station.altitude_m,
-       UtcDateTime.to_nif_tuple(datetime),
-       min_el,
-       opsmode
-     )}
+    NIF.constellation_visible(
+      elements_maps,
+      station.latitude,
+      station.longitude,
+      station.altitude_m,
+      UtcDateTime.to_nif_tuple(datetime),
+      min_el,
+      opsmode
+    )
+    |> NativeResult.wrap_value()
   rescue
     e in ErlangError -> {:error, {:nif_error, Exception.message(e)}}
   end

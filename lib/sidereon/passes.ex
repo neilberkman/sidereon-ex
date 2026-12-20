@@ -12,6 +12,7 @@ defmodule Sidereon.Passes do
   alias Sidereon.NIF
   alias Sidereon.SGP4
   alias Sidereon.UtcDateTime
+  alias Sidereon.Validation.NativeResult
 
   @allowed_options [:min_elevation, :step_seconds, :opsmode]
   @allowed_opsmodes [:afspc, :improved]
@@ -161,18 +162,18 @@ defmodule Sidereon.Passes do
   end
 
   defp predict_with_elements(elements_map, station, start_time, end_time, options) do
-    {:ok,
-     NIF.predict_passes(
-       elements_map,
-       station.latitude,
-       station.longitude,
-       station.altitude_m,
-       UtcDateTime.to_nif_tuple(start_time),
-       UtcDateTime.to_nif_tuple(end_time),
-       options.min_elevation,
-       options.step_seconds,
-       options.opsmode
-     )}
+    NIF.predict_passes(
+      elements_map,
+      station.latitude,
+      station.longitude,
+      station.altitude_m,
+      UtcDateTime.to_nif_tuple(start_time),
+      UtcDateTime.to_nif_tuple(end_time),
+      options.min_elevation,
+      options.step_seconds,
+      options.opsmode
+    )
+    |> NativeResult.wrap_value()
   rescue
     e in ErlangError -> {:error, {:nif_error, Exception.message(e)}}
   end

@@ -40,6 +40,7 @@ defmodule Sidereon.Ephemeris do
   alias Sidereon.NIF
   alias Sidereon.NifCall
   alias Sidereon.UtcDateTime
+  alias Sidereon.Validation.NativeResult
 
   defstruct [:handle]
 
@@ -308,16 +309,17 @@ defmodule Sidereon.Ephemeris do
   defp et_from_utc({{year, month, day}, {hour, minute, second, microsecond}}) do
     second_with_micro = second + microsecond / 1_000_000
 
-    {whole, fraction} =
-      NIF.utc_to_tdb_jd_split(year, month, day, hour, minute, second_with_micro)
-
-    et_from_split(whole, fraction)
+    case NIF.utc_to_tdb_jd_split(year, month, day, hour, minute, second_with_micro) do
+      {:error, _} = err -> err
+      {whole, fraction} -> et_from_split(whole, fraction)
+    end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :utc_to_tdb_jd_split, :nif_error)
   end
 
   defp et_from_split(whole, fraction) do
-    {:ok, NIF.j2000_seconds_from_split(whole, fraction)}
+    NIF.j2000_seconds_from_split(whole, fraction)
+    |> NativeResult.wrap_value()
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :j2000_seconds_from_split, :nif_error)
   end
