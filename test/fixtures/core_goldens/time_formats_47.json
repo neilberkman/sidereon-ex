@@ -1,0 +1,450 @@
+{
+  "source": "sidereon-core 3a77edb9d44e4647e548e8359b1be1dd735d369d time_formats_47",
+  "time_scales_tt_split": {
+    "canonical": {
+      "jd_whole": "0x4142c2cc80000000",
+      "ut1_fraction": "0x3fcd1db32547a557",
+      "tt_fraction": "0x3fcd38076f5a5c5d",
+      "tdb_fraction": "0x3fcd380770dc262a",
+      "jd_ut1": "0x4142c2cc9d1db325",
+      "jd_tt": "0x4142c2cc9d38076f",
+      "jd_tdb": "0x4142c2cc9d380771",
+      "ut1_degraded": null
+    },
+    "cancelling": {
+      "jd_whole": "0x4142c2cc80000000",
+      "ut1_fraction": "0x3fdff2d5ddf38b0b",
+      "tt_fraction": "0x3fe0000000000000",
+      "tdb_fraction": "0x3fe0000000542b75",
+      "jd_ut1": "0x4142c2ccbfe5abbc",
+      "jd_tt": "0x4142c2ccc0000000",
+      "jd_tdb": "0x4142c2ccc0000001",
+      "ut1_degraded": null
+    },
+    "validated_permissive": {
+      "time_scales": {
+        "jd_whole": "0x4142d83800000000",
+        "ut1_fraction": "0x3fcfe456bc0079c6",
+        "tt_fraction": "0x3fd0000000000000",
+        "tdb_fraction": "0x3fcffffffb0033d3",
+        "jd_ut1": "0x4142d8381fe456bc",
+        "jd_tt": "0x4142d83820000000",
+        "jd_tdb": "0x4142d8381ffffffb",
+        "ut1_degraded": "AfterCoverage"
+      },
+      "degraded": "AfterCoverage"
+    }
+  },
+  "iso8601": {
+    "constants": [
+      11,
+      14,
+      18
+    ],
+    "leap_offset": {
+      "scale": "UTC",
+      "year": 2016,
+      "month": 12,
+      "day": 31,
+      "hour": 23,
+      "minute": 59,
+      "second": 60,
+      "attosecond": 500000000000000000,
+      "offset_minutes": 120,
+      "was_ordinal": false,
+      "was_end_of_day": false,
+      "day_of_year": 366,
+      "instant": {
+        "kind": "julian_date",
+        "scale": "UTC",
+        "jd_whole": "0x4142c04d40000001",
+        "fraction": "0x3ed84548a0ce5129"
+      },
+      "time_scales": {
+        "jd_whole": "0x4142c04d00000000",
+        "ut1_fraction": "0x3fe0000237350efc",
+        "tt_fraction": "0x3fe0068323851882",
+        "tdb_fraction": "0x3fe00683233c7b40",
+        "jd_ut1": "0x4142c04d400008dd",
+        "jd_tt": "0x4142c04d401a0c8e",
+        "jd_tdb": "0x4142c04d401a0c8d",
+        "ut1_degraded": null
+      }
+    },
+    "ordinal_24h": {
+      "year": 2024,
+      "month": 3,
+      "day": 1,
+      "hour": 0,
+      "was_ordinal": true,
+      "was_end_of_day": true,
+      "day_of_year": 61,
+      "instant": {
+        "kind": "julian_date",
+        "scale": "TT",
+        "jd_whole": "0x4142c56940000000",
+        "fraction": "0x0000000000000000"
+      },
+      "fmt_tt_full": "2024-03-01T00:00:00"
+    },
+    "rfc3339": {
+      "instant": {
+        "kind": "julian_date",
+        "scale": "UTC",
+        "jd_whole": "0x4142c5a7c0000000",
+        "fraction": "0x3fe0c6be59c6d8de"
+      },
+      "fmt_fixed_6": "2024-07-04T12:34:56.123457Z",
+      "fmt_full": "2024-07-04T12:34:56.12345678901Z",
+      "fmt_ord_space_nosuffix": "2024-186 12:34:56.123"
+    },
+    "year_0000": {
+      "kind": "julian_date",
+      "scale": "UTC",
+      "jd_whole": "0x413a42e380000000",
+      "fraction": "0x0000000000000000"
+    },
+    "year_9999": {
+      "kind": "julian_date",
+      "scale": "UTC",
+      "jd_whole": "0x41547f8ae0000000",
+      "fraction": "0x3fefffffffffffff"
+    },
+    "errors": [
+      {
+        "name": "unexpected_end",
+        "text": "2024-07",
+        "scale": "UTC",
+        "position": 7,
+        "message": "unexpected end of ISO 8601 timestamp at byte 7: expected '-' and 2-digit day"
+      },
+      {
+        "name": "unexpected_syntax",
+        "text": "2024/07/04T00:00:00Z",
+        "scale": "UTC",
+        "position": 4,
+        "message": "unexpected syntax in ISO 8601 timestamp at byte 4: expected '-'"
+      },
+      {
+        "name": "trailing_characters",
+        "text": "2024-07-04T00:00:00Zfoo",
+        "scale": "UTC",
+        "position": 20,
+        "message": "trailing characters in ISO 8601 timestamp at byte 20"
+      },
+      {
+        "name": "invalid_date",
+        "text": "2024-02-30T00:00:00Z",
+        "scale": "UTC",
+        "position": 8,
+        "message": "invalid ISO 8601 date at byte 8: day is out of range for month"
+      },
+      {
+        "name": "invalid_time",
+        "text": "2024-07-04T23:59:60Z",
+        "scale": "UTC",
+        "position": 17,
+        "message": "invalid ISO 8601 time at byte 17: leap second 60 is not defined for this date and time scale"
+      },
+      {
+        "name": "invalid_offset",
+        "text": "2024-07-04T00:00:00+25:00",
+        "scale": "UTC",
+        "position": 19,
+        "message": "invalid ISO 8601 UTC offset at byte 19: offset must be within -23:59..=+23:59"
+      },
+      {
+        "name": "offset_requires_utc",
+        "text": "2024-07-04T00:00:00Z",
+        "scale": "TAI",
+        "position": 19,
+        "message": "UTC offset at byte 19 is only valid with TimeScale::Utc, got Tai"
+      },
+      {
+        "name": "missing_utc_designator",
+        "text": "2024-07-04T00:00:00",
+        "scale": "UTC",
+        "position": 19,
+        "message": "missing required UTC designator at byte 19"
+      }
+    ]
+  },
+  "gps_coord": {
+    "constants": [
+      "0x4142a5ea40000000",
+      44244,
+      2444245
+    ],
+    "seconds_inst": {
+      "kind": "julian_date",
+      "scale": "TT",
+      "jd_whole": "0x4142c1d240000000",
+      "fraction": "0x3fef5de0dd001d82"
+    },
+    "seconds_back": [
+      "TT",
+      1234567890,
+      "0x3fbf9add37371800"
+    ],
+    "seconds_f64": "0x41d26580b487e6b7",
+    "seconds_from_f": [
+      "GPST",
+      1126259462,
+      "0x3fe0000000000000"
+    ],
+    "inst_from_f": {
+      "kind": "julian_date",
+      "scale": "GPST",
+      "jd_whole": "0x4142bf5fc0000000",
+      "fraction": "0x3fda44bda12f684c"
+    },
+    "f_from_inst": "0x41d0c856c1a00000",
+    "days_inst": {
+      "kind": "julian_date",
+      "scale": "GPST",
+      "jd_whole": "0x4142b42c40000000",
+      "fraction": "0x3fe0000000000000"
+    },
+    "days_back": [
+      "GPST",
+      7300,
+      "0x3fe0000000000000"
+    ],
+    "days_f64": "0x40bc848000000000",
+    "mjd_inst": {
+      "kind": "julian_date",
+      "scale": "TAI",
+      "jd_whole": "0x4142c54b40000000",
+      "fraction": "0x3fd8000000000000"
+    },
+    "mjd_back": [
+      "TAI",
+      "0x40ed72c000000000",
+      "0x3fd8000000000000"
+    ],
+    "mjd_f64": "0x40ed72cc00000000"
+  },
+  "ccsds": {
+    "constants": [
+      36204,
+      "0x4142963640000000",
+      33282
+    ],
+    "cds_leap": {
+      "days": 21549,
+      "millis_of_day": 86400500,
+      "p_field_byte": 65,
+      "epoch_mjd": 36204,
+      "wire_hex": "41542d05265df400fa",
+      "no_p_hex": "542d05265df400fa",
+      "instant": {
+        "kind": "julian_date",
+        "scale": "UTC",
+        "jd_whole": "0x4142c04d40000001",
+        "fraction": "0x3ed84863fe120123"
+      }
+    },
+    "cds_agency": {
+      "p_field_byte": 78,
+      "t_field_len": 11,
+      "wire_hex": "4e000b6a00003039287735f2",
+      "instant": {
+        "kind": "julian_date",
+        "scale": "UTC",
+        "jd_whole": "0x4142963640000000",
+        "fraction": "0x3f22ba960dcb3bb8"
+      }
+    },
+    "cuc_std": {
+      "coarse_seconds": 1861920036,
+      "fine_fraction": "32768",
+      "wire_hex": "1e6efaa5248000",
+      "no_p_hex": "6efaa5248000",
+      "instant": {
+        "kind": "julian_date",
+        "scale": "TAI",
+        "jd_whole": "0x4142c04d40000000",
+        "fraction": "0x3f3baf98d76b5493"
+      }
+    },
+    "cuc_ext": {
+      "p_bytes_hex": "af26",
+      "t_field_len": 9,
+      "wire_hex": "af240053724e0012345678",
+      "instant": {
+        "kind": "julian_date",
+        "scale": "GPST",
+        "jd_whole": "0x4142c58fc0000000",
+        "fraction": "0x3fe684bf5b0de32d"
+      }
+    }
+  },
+  "unix_micros_audit": {
+    "day_start_us": 1718409600000000,
+    "full_day_eci_fnv1a": "30673697138140286",
+    "full_day_ecef_fnv1a": "10202667812266871309",
+    "boundary_samples": [
+      {
+        "unix_us": 1735689600000000,
+        "sun_eci": [
+          "0x4219b5357da678e9",
+          "0xc23eddad4c194d5b",
+          "0xc22ac286f2eb7cdc"
+        ],
+        "moon_eci": [
+          "0x41a2637aa5946078",
+          "0xc1b249f843792ff0",
+          "0xc1a3e0e1230ea1b0"
+        ],
+        "sun_ecef": [
+          "0xc23f8619c7e06d5e",
+          "0xc1de60bcd5675359",
+          "0xc22ac32d6bdc9733"
+        ],
+        "moon_ecef": [
+          "0xc1b3b2792962bf32",
+          "0xc19647ea8afc8193",
+          "0xc1a3e14381ec724b"
+        ]
+      },
+      {
+        "unix_us": 1735732800000000,
+        "sun_eci": [
+          "0x421ae74f5b3abe01",
+          "0xc23ecfe437ed6427",
+          "0xc22ab69352ef42dd"
+        ],
+        "moon_eci": [
+          "0x41a708c35a869209",
+          "0xc1b123b39146f603",
+          "0xc1a2a6c413997e34"
+        ],
+        "sun_ecef": [
+          "0x423f88730e8032d2",
+          "0x41e03ab5f14e9553",
+          "0xc22ab739e461c1f8"
+        ],
+        "moon_ecef": [
+          "0x41b3138c2da79971",
+          "0x419f9e6c9f27a3ad",
+          "0xc1a2a720350e92c3"
+        ]
+      },
+      {
+        "unix_us": 1735775999000000,
+        "sun_eci": [
+          "0x421c18de3590301d",
+          "0xc23ec17e17eb2a05",
+          "0xc22aaa178b63ec8c"
+        ],
+        "moon_eci": [
+          "0x41ab5d24fd8a02ba",
+          "0xc1af847f3e200c61",
+          "0xc1a12b88a01a20ab"
+        ],
+        "sun_ecef": [
+          "0xc23f8ae65d7df877",
+          "0xc1e1567ee8ee2d94",
+          "0xc22aaabe46fa24f8"
+        ],
+        "moon_ecef": [
+          "0xc1b23cda7584fe17",
+          "0xc1a449f0dcebf4f9",
+          "0xc1a12bdd3b3fea5d"
+        ]
+      },
+      {
+        "unix_us": 1483228798000000,
+        "sun_eci": [
+          "0x421991b2b9650ab1",
+          "0xc23edf288fd25d6d",
+          "0xc22ac4270a04ab73"
+        ],
+        "moon_eci": [
+          "0x41af23563e528d4a",
+          "0xc1b03ee9c38af06b",
+          "0xc19891799f347149"
+        ],
+        "sun_ecef": [
+          "0xc23f8601e0c2e863",
+          "0xc1dea2707ddc1ab5",
+          "0xc22ac3800142bad9"
+        ],
+        "moon_ecef": [
+          "0xc1b2e1ad2706f862",
+          "0xc1a87ac52021da3f",
+          "0xc19890f1ac250d0d"
+        ]
+      },
+      {
+        "unix_us": 1483228799000000,
+        "sun_eci": [
+          "0x421991b48a3f4ffe",
+          "0xc23edf287b7cc081",
+          "0xc22ac426f8634e32"
+        ],
+        "moon_eci": [
+          "0x41af235be23d66c2",
+          "0xc1b03ee723dc62dc",
+          "0xc198917685765585"
+        ],
+        "sun_ecef": [
+          "0xc23f86042ad3bf1e",
+          "0xc1de7ce46a3445ec",
+          "0xc22ac37fefa32ebc"
+        ],
+        "moon_ecef": [
+          "0xc1b2e1e5987739b2",
+          "0xc1a87a172dcbebee",
+          "0xc19890ee928ec0fc"
+        ]
+      },
+      {
+        "unix_us": 1483228800000000,
+        "sun_eci": [
+          "0x421991b82bf89ed2",
+          "0xc23edf2852d14ce2",
+          "0xc22ac426d5206198"
+        ],
+        "moon_eci": [
+          "0x41af23672a1f11ff",
+          "0xc1b03ee1e4770aa5",
+          "0xc198917051f00520"
+        ],
+        "sun_ecef": [
+          "0xc23f8608b692cb0d",
+          "0xc1de31cc3aff4f4b",
+          "0xc22ac37fcc63e46a"
+        ],
+        "moon_ecef": [
+          "0xc1b2e25676a093ed",
+          "0xc1a878bb431751a0",
+          "0xc19890e85f58106c"
+        ]
+      },
+      {
+        "unix_us": 1483228801000000,
+        "sun_eci": [
+          "0x421991b9fcd2e4c6",
+          "0xc23edf283e7bab87",
+          "0xc22ac426c37f007d"
+        ],
+        "moon_eci": [
+          "0x41af236cce073214",
+          "0xc1b03edf44c718b0",
+          "0xc198916d382fdd49"
+        ],
+        "sun_ecef": [
+          "0xc23f860af840fadd",
+          "0xc1de0c401f2c87e2",
+          "0xc22ac37fbac45473"
+        ],
+        "moon_ecef": [
+          "0xc1b2e28ee35ef9ab",
+          "0xc1a8780d4aa7c5ec",
+          "0xc19890e545bfb852"
+        ]
+      }
+    ]
+  }
+}

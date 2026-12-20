@@ -593,7 +593,7 @@ impl C04OptionsInput {
 
 #[derive(NifMap)]
 #[rustler(encode)]
-struct TimeScalesTerm {
+pub(crate) struct TimeScalesTerm {
     jd_whole: f64,
     ut1_fraction: f64,
     tt_fraction: f64,
@@ -1376,6 +1376,36 @@ fn eop_time_scales_from_scale_validated_with_tables<'a>(
             validated.degraded.map(degrade_reason_atom),
         ))
     })();
+    encode_result(env, res)
+}
+
+#[rustler::nif]
+fn eop_time_scales_from_tt_split<'a>(
+    env: Env<'a>,
+    jd_whole: f64,
+    tt_fraction: f64,
+) -> Term<'a> {
+    let res = TimeScales::from_tt_split(jd_whole, tt_fraction)
+        .map(TimeScalesTerm::from)
+        .map_err(|err| time_error(env, err));
+    encode_result(env, res)
+}
+
+#[rustler::nif]
+fn eop_time_scales_from_tt_split_validated<'a>(
+    env: Env<'a>,
+    jd_whole: f64,
+    tt_fraction: f64,
+    validity: Validity,
+) -> Term<'a> {
+    let res = TimeScales::from_tt_split_validated(jd_whole, tt_fraction, validity.into())
+        .map(|validated| {
+            (
+                TimeScalesTerm::from(validated.value),
+                validated.degraded.map(degrade_reason_atom),
+            )
+        })
+        .map_err(|err| time_error(env, err));
     encode_result(env, res)
 }
 

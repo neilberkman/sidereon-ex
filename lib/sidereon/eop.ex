@@ -920,6 +920,52 @@ defmodule Sidereon.EOP do
     end
   end
 
+  @doc """
+  Build `Sidereon.EOP.TimeScales` from a split TT Julian date (`jd_whole +
+  tt_fraction`) using the embedded delta-T table (and long-term splice outside
+  coverage, recorded in `ut1_degraded`).
+
+  Use `time_scales_from_tt_split_validated/3` to enforce a UT1 validity policy.
+  """
+  @spec time_scales_from_tt_split(number(), number()) ::
+          {:ok, TimeScales.t()} | {:error, FrameTransformError.t()}
+  def time_scales_from_tt_split(jd_whole, tt_fraction) do
+    with {:ok, w} <-
+           Numbers.finite_float(jd_whole, on_error: fn _ -> frame_invalid("jd_whole", "must be a finite number") end),
+         {:ok, f} <-
+           Numbers.finite_float(tt_fraction,
+             on_error: fn _ -> frame_invalid("tt_fraction", "must be a finite number") end
+           ) do
+      case NIF.eop_time_scales_from_tt_split(w, f) do
+        {:ok, ts} -> {:ok, struct!(TimeScales, ts)}
+        {:error, details} -> {:error, struct!(FrameTransformError, details)}
+      end
+    end
+  end
+
+  @doc """
+  Coverage-policy-enforced variant of `time_scales_from_tt_split/2`.
+
+  `validity` is `:strict` (default) or `:permissive`.
+  """
+  @spec time_scales_from_tt_split_validated(number(), number(), validity()) ::
+          {:ok, %{time_scales: TimeScales.t(), degraded: :before_coverage | :after_coverage | nil}}
+          | {:error, FrameTransformError.t()}
+  def time_scales_from_tt_split_validated(jd_whole, tt_fraction, validity \\ :strict) do
+    with {:ok, w} <-
+           Numbers.finite_float(jd_whole, on_error: fn _ -> frame_invalid("jd_whole", "must be a finite number") end),
+         {:ok, f} <-
+           Numbers.finite_float(tt_fraction,
+             on_error: fn _ -> frame_invalid("tt_fraction", "must be a finite number") end
+           ),
+         {:ok, validity} <- validate_validity(validity) do
+      case NIF.eop_time_scales_from_tt_split_validated(w, f, validity) do
+        {:ok, {ts, degraded}} -> {:ok, %{time_scales: struct!(TimeScales, ts), degraded: degraded}}
+        {:error, details} -> {:error, struct!(FrameTransformError, details)}
+      end
+    end
+  end
+
   @doc "Compute Greenwich Mean Sidereal Time (radians) at a UTC datetime using caller-loaded `TimeTables`."
   @spec greenwich_mean_sidereal_time_radians(TimeTables.t(), Sidereon.Coordinates.datetime(), validity()) ::
           {:ok, float()} | {:error, FrameTransformError.t()}

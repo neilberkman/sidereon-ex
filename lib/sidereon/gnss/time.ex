@@ -560,4 +560,21 @@ defmodule Sidereon.GNSS.Time do
       validity
     )
   end
+
+  @doc """
+  Evaluate `Sidereon.EOP.TimeScales` from a split TT Julian date
+  (`jd_whole + tt_fraction`). See `Sidereon.EOP.time_scales_from_tt_split/2`.
+  """
+  @spec time_scales_from_tt_split(number(), number()) ::
+          {:ok, TimeScales.t()} | {:error, FrameTransformError.t()}
+  defdelegate time_scales_from_tt_split(jd_whole, tt_fraction), to: Sidereon.EOP
+
+  @doc """
+  Coverage-policy-enforced variant of `time_scales_from_tt_split/2`. See
+  `Sidereon.EOP.time_scales_from_tt_split_validated/3`.
+  """
+  @spec time_scales_from_tt_split_validated(number(), number(), :strict | :permissive) ::
+          {:ok, %{time_scales: TimeScales.t(), degraded: :before_coverage | :after_coverage | nil}}
+          | {:error, FrameTransformError.t()}
+  defdelegate time_scales_from_tt_split_validated(jd_whole, tt_fraction, validity \\ :strict), to: Sidereon.EOP
 end

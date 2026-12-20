@@ -6,11 +6,11 @@
 //! Elixir terms, build the crate `TimeScales`, call the crate functions, and
 //! encode the results back.
 
-use chrono::{DateTime, Datelike, Timelike, Utc};
 use rustler::{Encoder, Env, Error, NifResult, Term};
 
 use rustler::NifMap;
 use sidereon_core::astro::bodies::{sun_moon_ecef, sun_moon_eci_at};
+use sidereon_core::astro::passes::UtcInstant;
 use sidereon_core::astro::time::eop::ValidityMode;
 use sidereon_core::astro::time::scales::TimeScales;
 use sidereon_core::frame::Wgs84Geodetic;
@@ -765,19 +765,9 @@ where
 }
 
 fn time_scales_from_unix_micros(epoch_us: i64) -> NifResult<TimeScales> {
-    let seconds = epoch_us.div_euclid(1_000_000);
-    let micros = epoch_us.rem_euclid(1_000_000) as u32;
-    let dt = DateTime::<Utc>::from_timestamp(seconds, micros * 1_000)
-        .ok_or_else(|| Error::Term(Box::new("invalid Unix microsecond epoch")))?;
-    TimeScales::from_utc(
-        dt.year(),
-        dt.month() as i32,
-        dt.day() as i32,
-        dt.hour() as i32,
-        dt.minute() as i32,
-        dt.second() as f64 + f64::from(dt.timestamp_subsec_micros()) / 1_000_000.0,
-    )
-    .map_err(crate::errors::invalid_input)
+    UtcInstant::from_unix_microseconds(epoch_us)
+        .try_time_scales()
+        .ok_or_else(|| Error::Term(Box::new("invalid Unix microsecond epoch")))
 }
 
 /// Solid-earth tide station displacement (m, ECEF), IERS DEHANTTIDEINEL derived
