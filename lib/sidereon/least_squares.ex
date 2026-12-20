@@ -413,23 +413,33 @@ defmodule Sidereon.LeastSquares do
          :ok <- validate_usize(m, "m"),
          {:ok, uf_f} <- safe_floats(uf, "uf"),
          {:ok, s_f} <- safe_floats(s, "s"),
-         {:ok, vt_flat} <- normalize_vt_flat(vt),
+         {:ok, vt_flat} <- normalize_vt_flat(vt, m, n),
          {:ok, delta_f} <- safe_float(delta, "delta"),
          {:ok, alpha_f} <- safe_float(initial_alpha, "initial_alpha") do
       NIF.trls_solve_lsq_trust_region_lmpar(n, m, uf_f, s_f, vt_flat, delta_f, alpha_f)
     end
   end
 
-  defp normalize_vt_flat([first | _] = vt) when is_list(first) do
-    if Enum.all?(vt, &is_list/1) do
-      safe_floats(List.flatten(vt), "vt")
-    else
-      {:error, {:invalid_argument, "vt", "expected flat list or list of rows"}}
+  defp normalize_vt_flat([first | _] = vt, m, n) when is_list(first) do
+    k = min(m, n)
+
+    cond do
+      length(vt) != k ->
+        {:error, {:invalid_argument, "vt", "row count mismatch"}}
+
+      Enum.all?(vt, fn row -> is_list(row) and length(row) == n end) ->
+        case safe_floats(Enum.concat(vt), "vt") do
+          {:ok, flat} -> {:ok, flat}
+          {:error, _} -> {:error, {:invalid_argument, "vt", "inconsistent row lengths or non-numeric entries"}}
+        end
+
+      true ->
+        {:error, {:invalid_argument, "vt", "inconsistent row lengths or non-numeric entries"}}
     end
   end
 
-  defp normalize_vt_flat(vt) when is_list(vt), do: safe_floats(vt, "vt")
-  defp normalize_vt_flat(_other), do: {:error, {:invalid_argument, "vt", "expected flat list or list of rows"}}
+  defp normalize_vt_flat(vt, _m, _n) when is_list(vt), do: safe_floats(vt, "vt")
+  defp normalize_vt_flat(_other, _m, _n), do: {:error, {:invalid_argument, "vt", "expected flat list or list of rows"}}
 
   @doc """
   Compute two-point finite-difference absolute step sizes at `x0` and `f0`.
@@ -724,7 +734,7 @@ defmodule Sidereon.LeastSquares do
               {:error, {:invalid_argument, "n", "column count mismatch"}}
 
             Enum.all?(a, fn row -> length(row) == n end) ->
-              case safe_floats(List.flatten(a), "a") do
+              case safe_floats(Enum.concat(a), "a") do
                 {:ok, flat_a} -> {:ok, flat_a, flat_b, m, n}
                 {:error, _} -> {:error, {:invalid_argument, "a", "inconsistent row lengths or non-numeric entries"}}
               end
@@ -742,7 +752,7 @@ defmodule Sidereon.LeastSquares do
         {:error, {:invalid_argument, name, "row count mismatch"}}
 
       Enum.all?(rows, fn row -> is_list(row) and length(row) == expected_n end) ->
-        case safe_floats(List.flatten(rows), name) do
+        case safe_floats(Enum.concat(rows), name) do
           {:ok, flat} -> {:ok, flat}
           {:error, _} -> {:error, {:invalid_argument, name, "inconsistent row lengths or non-numeric entries"}}
         end

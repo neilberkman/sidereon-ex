@@ -77,6 +77,59 @@ defmodule Sidereon.Validation47Test do
                LeastSquares.nnls([], [1.0])
     end
 
+    test "refuses ragged 2D vt matrices and nested lists in matrix arguments" do
+      # Ragged / wrong-shape 2D vt in solve_lsq_trust_region_lmpar
+      assert {:error, {:invalid_argument, "vt", _}} =
+               LeastSquares.solve_lsq_trust_region_lmpar(2, 2, [1.0, 2.0], [1.0, 2.0], [[1.0, 2.0, 3.0], [4.0]], 1.0)
+
+      assert {:error, {:invalid_argument, "vt", _}} =
+               LeastSquares.solve_lsq_trust_region_lmpar(2, 2, [1.0, 2.0], [1.0, 2.0], [[1.0, 2.0, 3.0, 4.0]], 1.0)
+
+      assert {:error, {:invalid_argument, "vt", _}} =
+               LeastSquares.solve_lsq_trust_region_lmpar(2, 2, [1.0, 2.0], [1.0, 2.0], [[1.0, [2.0]], [3.0, 4.0]], 1.0)
+
+      assert {:error, {:invalid_argument, "vt", _}} =
+               LeastSquares.solve_lsq_trust_region_lmpar(2, 2, [1.0, 2.0], [1.0, 2.0], [1.0, [2.0], 3.0, 4.0], 1.0)
+
+      # Valid rectangular (k = min(m, n) = 2, n = 3) 2D vt succeeds
+      assert {:ok, {step, _alpha}} =
+               LeastSquares.solve_lsq_trust_region_lmpar(
+                 3,
+                 2,
+                 [1.0, 2.0],
+                 [1.0, 2.0],
+                 [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+                 1.0
+               )
+
+      assert length(step) == 3
+
+      # Arbitrarily nested lists in BVLS, NNLS, QP, and TRF linear specs
+      assert {:error, {:invalid_argument, "a", _}} =
+               LeastSquares.lsq_linear_bvls([[[1.0, 2.0], []]], [1.0], [0.0, 0.0], [2.0, 2.0])
+
+      assert {:error, {:invalid_argument, "a", _}} =
+               LeastSquares.lsq_linear_bvls([[[1.0]]], [1.0], [0.0], [2.0])
+
+      assert {:error, {:invalid_argument, "a", _}} =
+               LeastSquares.nnls([[[1.0]]], [1.0])
+
+      assert {:error, {:invalid_argument, "h", _}} =
+               LeastSquares.solve_dense_qp([[[2.0]]], [-2.0], nil, nil, [0.0], [2.0])
+
+      assert {:error, {:invalid_argument, "eq", _}} =
+               LeastSquares.solve_dense_qp([[2.0]], [-2.0], {[[[1.0]]], [1.0]}, nil, [0.0], [2.0])
+
+      assert {:error, {:invalid_argument, "ineq", _}} =
+               LeastSquares.solve_dense_qp([[2.0]], [-2.0], nil, {[[[1.0]]], [1.0]}, [0.0], [2.0])
+
+      assert {:error, {:invalid_argument, "a", _}} =
+               LeastSquares.least_squares(%{kind: :linear, a: [[[1.0]]], b: [1.0]})
+
+      assert {:error, {:invalid_argument, "a", _}} =
+               LeastSquares.least_squares_drop_one(%{kind: :linear, a: [[[1.0]], [[1.0]]], b: [1.0, 2.0]})
+    end
+
     test "returns typed errors on non-finite inputs and integers exceeding usize range" do
       huge = 1 <<< 100
 
