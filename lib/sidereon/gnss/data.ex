@@ -46,6 +46,7 @@ defmodule Sidereon.GNSS.Data do
   alias Sidereon.NifCall
   alias Sidereon.SpaceWeather
   alias Sidereon.UtcDateTime
+  alias Sidereon.Validation.Terms
 
   @default_max_compressed_bytes 64 * 1024 * 1024
   @default_max_decompressed_bytes 500 * 1024 * 1024
@@ -1431,7 +1432,9 @@ defmodule Sidereon.GNSS.Data do
   """
   @spec earth_orientation_filename(earth_orientation_product()) :: {:ok, String.t()} | {:error, term()}
   def earth_orientation_filename(product) do
-    core(NIF.data_earth_orientation_filename(normalize_code(product)))
+    with {:ok, code} <- encode_earth_orientation_product(product) do
+      core(NIF.data_earth_orientation_filename(code))
+    end
   end
 
   @doc """
@@ -1439,7 +1442,9 @@ defmodule Sidereon.GNSS.Data do
   """
   @spec earth_orientation_archive_url(earth_orientation_product()) :: {:ok, String.t()} | {:error, term()}
   def earth_orientation_archive_url(product) do
-    core(NIF.data_earth_orientation_archive_url(normalize_code(product)))
+    with {:ok, code} <- encode_earth_orientation_product(product) do
+      core(NIF.data_earth_orientation_archive_url(code))
+    end
   end
 
   @doc """
@@ -1447,7 +1452,13 @@ defmodule Sidereon.GNSS.Data do
   """
   @spec earth_orientation_cache_relpath(earth_orientation_product()) :: {:ok, String.t()} | {:error, term()}
   def earth_orientation_cache_relpath(product) do
-    core(NIF.data_earth_orientation_cache_relpath(normalize_code(product)))
+    with {:ok, code} <- encode_earth_orientation_product(product) do
+      core(NIF.data_earth_orientation_cache_relpath(code))
+    end
+  end
+
+  defp encode_earth_orientation_product(product) do
+    Terms.code_label(product, fn other -> {:invalid_earth_orientation_product, other} end)
   end
 
   @doc """

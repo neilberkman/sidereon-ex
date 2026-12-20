@@ -47,6 +47,7 @@ defmodule Sidereon.GNSS.Broadcast do
   alias Sidereon.GNSS.Time.RtklibEpoch
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.Validation.{NativeResult, Numbers, Options, Terms}
 
   @enforce_keys [:handle]
   defstruct [:handle]
@@ -252,6 +253,8 @@ defmodule Sidereon.GNSS.Broadcast do
     Broadcast group-delay fields preserved from a NAV record.
     """
     alias Sidereon.NIF
+    alias Sidereon.NifCall
+    alias Sidereon.Validation.{NativeResult, Numbers}
 
     defstruct [
       :gps_tgd_s,
@@ -284,36 +287,52 @@ defmodule Sidereon.GNSS.Broadcast do
     @doc """
     BeiDou single-frequency broadcast group delay in metres for `signal`
     (`:b1i`, `:b2i`, `:b3i`, or `:b1c`).
+
+    Returns `{:ok, delay_m}` or `{:error, reason}` when an active delay is
+    non-finite, overflows in metres, or the signal/struct is invalid.
     """
-    @spec beidou_code_delay_m(t(), Broadcast.beidou_spp_signal()) :: float()
+    @spec beidou_code_delay_m(t(), Broadcast.beidou_spp_signal()) ::
+            {:ok, float()} | {:error, term()}
     def beidou_code_delay_m(%__MODULE__{} = delays, signal) do
-      NIF.broadcast_group_delays_beidou_code_delay_m(
-        Map.from_struct(delays),
-        Broadcast.encode_beidou_spp_signal!(signal)
-      )
+      with {:ok, sig_str} <- Broadcast.encode_beidou_spp_signal(signal, :beidou_spp_signal),
+           {:ok, nif_delays} <- encode_delays(delays) do
+        NIF.broadcast_group_delays_beidou_code_delay_m(nif_delays, sig_str)
+        |> NativeResult.wrap_value()
+      end
+    rescue
+      e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_group_delays_beidou_code_delay_m)
     end
+
+    def beidou_code_delay_m(_delays, _signal), do: {:error, :invalid_input}
 
     @doc """
     BeiDou ionosphere-free broadcast group-delay bias in metres for the signal
-    pair `(first, second)`, or `nil` if the two frequencies coincide.
+    pair `(first, second)`, returning `{:ok, nil}` if the two frequencies
+    coincide, or `{:error, reason}` on non-finite or overflowing delays.
     """
     @spec beidou_ionosphere_free_delay_m(
             t(),
             Broadcast.beidou_spp_signal(),
             Broadcast.beidou_spp_signal()
-          ) :: float() | nil
+          ) :: {:ok, float() | nil} | {:error, term()}
     def beidou_ionosphere_free_delay_m(%__MODULE__{} = delays, first, second) do
-      NIF.broadcast_group_delays_beidou_if_delay_m(
-        Map.from_struct(delays),
-        Broadcast.encode_beidou_spp_signal!(first),
-        Broadcast.encode_beidou_spp_signal!(second)
-      )
+      with {:ok, first_str} <- Broadcast.encode_beidou_spp_signal(first, :beidou_spp_signal),
+           {:ok, second_str} <- Broadcast.encode_beidou_spp_signal(second, :beidou_spp_signal),
+           {:ok, nif_delays} <- encode_delays(delays) do
+        NIF.broadcast_group_delays_beidou_if_delay_m(nif_delays, first_str, second_str)
+        |> NativeResult.wrap_value()
+      end
+    rescue
+      e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_group_delays_beidou_if_delay_m)
     end
+
+    def beidou_ionosphere_free_delay_m(_delays, _first, _second), do: {:error, :invalid_input}
 
     @doc """
     BeiDou ionosphere-free pseudorange combination in metres corrected for the
-    `TGD1`/`TGD2` group delays of `(first, second)`, or `nil` if the two
-    frequencies coincide.
+    `TGD1`/`TGD2` group delays of `(first, second)`, returning `{:ok, nil}` if
+    the two frequencies coincide, or `{:error, reason}` on non-finite or
+    overflowing inputs or results.
     """
     @spec beidou_ionosphere_free_code_m(
             t(),
@@ -321,17 +340,36 @@ defmodule Sidereon.GNSS.Broadcast do
             Broadcast.beidou_spp_signal(),
             number(),
             number()
-          ) :: float() | nil
-    def beidou_ionosphere_free_code_m(%__MODULE__{} = delays, first, second, p1_m, p2_m)
-        when is_number(p1_m) and is_number(p2_m) do
-      NIF.broadcast_group_delays_beidou_if_code_m(
-        Map.from_struct(delays),
-        Broadcast.encode_beidou_spp_signal!(first),
-        Broadcast.encode_beidou_spp_signal!(second),
-        p1_m / 1.0,
-        p2_m / 1.0
-      )
+          ) :: {:ok, float() | nil} | {:error, term()}
+    def beidou_ionosphere_free_code_m(%__MODULE__{} = delays, first, second, p1_m, p2_m) do
+      with {:ok, first_str} <- Broadcast.encode_beidou_spp_signal(first, :beidou_spp_signal),
+           {:ok, second_str} <- Broadcast.encode_beidou_spp_signal(second, :beidou_spp_signal),
+           {:ok, nif_delays} <- encode_delays(delays),
+           {:ok, p1_f} <- Numbers.finite_float(p1_m, on_error: &delay_num_error/1),
+           {:ok, p2_f} <- Numbers.finite_float(p2_m, on_error: &delay_num_error/1) do
+        NIF.broadcast_group_delays_beidou_if_code_m(nif_delays, first_str, second_str, p1_f, p2_f)
+        |> NativeResult.wrap_value()
+      end
+    rescue
+      e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_group_delays_beidou_if_code_m)
     end
+
+    def beidou_ionosphere_free_code_m(_delays, _first, _second, _p1_m, _p2_m), do: {:error, :invalid_input}
+
+    defp encode_delays(%__MODULE__{} = delays) do
+      delays
+      |> Map.from_struct()
+      |> Enum.reduce_while({:ok, %{}}, fn {k, v}, {:ok, acc} ->
+        case Numbers.optional_finite_float(v, on_error: &delay_num_error/1) do
+          {:ok, f} -> {:cont, {:ok, Map.put(acc, k, f)}}
+          {:error, _} = err -> {:halt, err}
+        end
+      end)
+    end
+
+    defp delay_num_error(:non_finite), do: :non_finite_input
+    defp delay_num_error(:overflow), do: :non_finite_input
+    defp delay_num_error(_), do: :invalid_input
   end
 
   defmodule StatedNavFields do
@@ -746,8 +784,10 @@ defmodule Sidereon.GNSS.Broadcast do
   is read and parsed once; the parsed product is held as a resource handle.
   """
   @spec load(String.t(), keyword()) :: {:ok, t()} | {:error, term()}
-  def load(path, opts \\ []) when is_binary(path) and is_list(opts) do
-    with {:ok, text} <- File.read(path) do
+  def load(path, opts \\ []) do
+    with {:ok, path} <- Terms.binary(path, fn _ -> :invalid_input end),
+         {:ok, opts} <- validate_parse_options(opts),
+         {:ok, text} <- File.read(path) do
       parse(text, opts)
     end
   end
@@ -756,13 +796,13 @@ defmodule Sidereon.GNSS.Broadcast do
   Like `load/2` but raises on failure.
   """
   @spec load!(String.t(), keyword()) :: t()
-  def load!(path, opts \\ []) when is_binary(path) and is_list(opts) do
+  def load!(path, opts \\ []) do
     case load(path, opts) do
       {:ok, eph} ->
         eph
 
       {:error, reason} ->
-        raise ArgumentError, "could not load RINEX NAV #{path}: #{inspect(reason)}"
+        raise ArgumentError, "could not load RINEX NAV #{inspect(path)}: #{inspect(reason)}"
     end
   end
 
@@ -779,10 +819,12 @@ defmodule Sidereon.GNSS.Broadcast do
       (`:b1i`, `:b2i`, `:b3i`, or `:b1c`), defaulting to `{:b1i, :b3i}`.
   """
   @allowed_parse_options [:message_preference, :selection_policy, :beidou_spp_signals]
+  @unsupported_parse_options [:max_pdop, :max_gdop, :earth_rotation, :sbas_iono_grid, :variance_model]
 
   @spec parse(String.t(), keyword()) :: {:ok, t()} | {:error, term()}
-  def parse(text, opts \\ []) when is_binary(text) and is_list(opts) do
-    with :ok <- validate_parse_options(opts),
+  def parse(text, opts \\ []) do
+    with {:ok, text} <- Terms.binary(text, fn _ -> :invalid_input end),
+         {:ok, opts} <- validate_parse_options(opts),
          {:ok, pref_str} <- encode_preference(Keyword.get(opts, :message_preference, :legacy)),
          {:ok, policy_str} <- encode_selection_policy(Keyword.get(opts, :selection_policy, :rtklib_nearest_reference)),
          {:ok, {first_str, second_str}} <-
@@ -805,14 +847,15 @@ defmodule Sidereon.GNSS.Broadcast do
   end
 
   defp validate_parse_options(opts) do
-    if Keyword.keyword?(opts) do
-      case Enum.find(Keyword.keys(opts), &(&1 not in @allowed_parse_options)) do
-        nil -> :ok
-        unknown -> {:error, {:invalid_option, unknown}}
+    Options.validate(opts,
+      allowed: @allowed_parse_options,
+      unsupported: @unsupported_parse_options,
+      on_error: fn
+        {:unsupported, key} -> {:unsupported_option, key}
+        {:unknown, key} -> {:invalid_option, key}
+        _ -> {:invalid_option, :opts}
       end
-    else
-      {:error, {:invalid_option, :opts}}
-    end
+    )
   end
 
   @doc """
@@ -1029,6 +1072,8 @@ defmodule Sidereon.GNSS.Broadcast do
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_with_selection_policy)
   end
 
+  def with_selection_policy(_broadcast, _policy), do: {:error, :invalid_input}
+
   @doc """
   Configured BeiDou SPP signal pair `{first, second}` used for single-frequency
   and ionosphere-free broadcast group-delay corrections.
@@ -1056,6 +1101,8 @@ defmodule Sidereon.GNSS.Broadcast do
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_with_beidou_spp_signals)
   end
 
+  def with_beidou_spp_signals(_broadcast, _first, _second), do: {:error, :invalid_input}
+
   @doc """
   Nominal carrier frequency in Hz for a BeiDou SPP signal
   (`:b1i`, `:b2i`, `:b3i`, or `:b1c`).
@@ -1081,15 +1128,22 @@ defmodule Sidereon.GNSS.Broadcast do
         first_m,
         second_m
       )
-      when is_binary(sat_id) and is_number(first_m) and is_number(second_m) do
-    with {:ok, letter, prn} <- Types.parse_sat_id(sat_id) do
-      {:ok, NIF.broadcast_beidou_if_code_at(handle, letter, prn, epoch_handle, first_m / 1.0, second_m / 1.0)}
+      when is_binary(sat_id) do
+    with {:ok, letter, prn} <- Types.parse_sat_id(sat_id),
+         {:ok, first_f} <- Numbers.finite_float(first_m, on_error: &if_code_num_error/1),
+         {:ok, second_f} <- Numbers.finite_float(second_m, on_error: &if_code_num_error/1) do
+      NIF.broadcast_beidou_if_code_at(handle, letter, prn, epoch_handle, first_f, second_f)
+      |> NativeResult.wrap_value()
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_beidou_if_code_at)
   end
 
   def beidou_ionosphere_free_code_at(_broadcast, _sat_id, _epoch, _first_m, _second_m), do: {:error, :invalid_input}
+
+  defp if_code_num_error(:non_finite), do: :non_finite_input
+  defp if_code_num_error(:overflow), do: :non_finite_input
+  defp if_code_num_error(_), do: :invalid_input
 
   @doc """
   Serialize the Keplerian broadcast records to RINEX navigation text.
@@ -1583,11 +1637,13 @@ defmodule Sidereon.GNSS.Broadcast do
 
   defp encode_beidou_spp_signal_pair(_), do: {:error, {:invalid_option, :beidou_spp_signals}}
 
-  defp encode_beidou_spp_signal(:b1i), do: {:ok, "b1i"}
-  defp encode_beidou_spp_signal(:b2i), do: {:ok, "b2i"}
-  defp encode_beidou_spp_signal(:b3i), do: {:ok, "b3i"}
-  defp encode_beidou_spp_signal(:b1c), do: {:ok, "b1c"}
-  defp encode_beidou_spp_signal(_), do: {:error, {:invalid_option, :beidou_spp_signals}}
+  @doc false
+  def encode_beidou_spp_signal(signal, option_key \\ :beidou_spp_signals)
+  def encode_beidou_spp_signal(:b1i, _key), do: {:ok, "b1i"}
+  def encode_beidou_spp_signal(:b2i, _key), do: {:ok, "b2i"}
+  def encode_beidou_spp_signal(:b3i, _key), do: {:ok, "b3i"}
+  def encode_beidou_spp_signal(:b1c, _key), do: {:ok, "b1c"}
+  def encode_beidou_spp_signal(_, key), do: {:error, {:invalid_option, key}}
 
   defp decode_beidou_spp_signal("b1i"), do: :b1i
   defp decode_beidou_spp_signal("b2i"), do: :b2i

@@ -11,6 +11,7 @@ defmodule Sidereon.FrameCatalog do
   """
 
   alias Sidereon.NIF
+  alias Sidereon.Validation.{Numbers, Terms}
 
   @type maybe_non_finite :: number() | :infinity | :neg_infinity | :nan
   @type maybe_vec3 :: {maybe_non_finite(), maybe_non_finite(), maybe_non_finite()}
@@ -149,6 +150,7 @@ defmodule Sidereon.FrameCatalog do
     @doc "Look up a tectonic plate by its four-letter ITRF code or English name, or `nil`."
     @spec from_name(String.t()) :: t() | nil
     def from_name(name) when is_binary(name), do: NIF.frame_catalog_plate_from_name(name)
+    def from_name(_other), do: nil
   end
 
   defmodule OriginRateBias do
@@ -417,9 +419,11 @@ defmodule Sidereon.FrameCatalog do
   @spec plate_velocity(maybe_vec3(), TectonicPlate.t() | String.t(), PlateMotionModel.t()) ::
           {:ok, Sidereon.vec3()} | {:error, error_reason()}
   def plate_velocity(position_m, plate, model) do
-    case NIF.frame_catalog_plate_velocity(position_m, plate, model) do
-      {:ok, velocity} -> {:ok, velocity}
-      {:error, reason} -> {:error, error(reason)}
+    with {:ok, pos} <- encode_maybe_vec3(position_m) do
+      case NIF.frame_catalog_plate_velocity(pos, plate, model) do
+        {:ok, velocity} -> {:ok, velocity}
+        {:error, reason} -> {:error, error(reason)}
+      end
     end
   end
 
@@ -427,9 +431,11 @@ defmodule Sidereon.FrameCatalog do
   @spec plate_velocity_enu(maybe_vec3(), TectonicPlate.t() | String.t(), PlateMotionModel.t()) ::
           {:ok, PlateVelocityEnu.t()} | {:error, error_reason()}
   def plate_velocity_enu(position_m, plate, model) do
-    case NIF.frame_catalog_plate_velocity_enu(position_m, plate, model) do
-      {:ok, enu} -> {:ok, struct!(PlateVelocityEnu, enu)}
-      {:error, reason} -> {:error, error(reason)}
+    with {:ok, pos} <- encode_maybe_vec3(position_m) do
+      case NIF.frame_catalog_plate_velocity_enu(pos, plate, model) do
+        {:ok, enu} -> {:ok, struct!(PlateVelocityEnu, enu)}
+        {:error, reason} -> {:error, error(reason)}
+      end
     end
   end
 
@@ -442,9 +448,13 @@ defmodule Sidereon.FrameCatalog do
           maybe_non_finite()
         ) :: {:ok, TerrestrialDisplacementM.t()} | {:error, error_reason()}
   def plate_displacement(position_m, plate, model, from_epoch_year, to_epoch_year) do
-    case NIF.frame_catalog_plate_displacement(position_m, plate, model, from_epoch_year, to_epoch_year) do
-      {:ok, disp} -> {:ok, struct!(TerrestrialDisplacementM, disp)}
-      {:error, reason} -> {:error, error(reason)}
+    with {:ok, pos} <- encode_maybe_vec3(position_m),
+         {:ok, from_ep} <- encode_maybe_num(from_epoch_year, "epoch_year"),
+         {:ok, to_ep} <- encode_maybe_num(to_epoch_year, "epoch_year") do
+      case NIF.frame_catalog_plate_displacement(pos, plate, model, from_ep, to_ep) do
+        {:ok, disp} -> {:ok, struct!(TerrestrialDisplacementM, disp)}
+        {:error, reason} -> {:error, error(reason)}
+      end
     end
   end
 
@@ -457,9 +467,13 @@ defmodule Sidereon.FrameCatalog do
           maybe_non_finite()
         ) :: {:ok, Sidereon.vec3()} | {:error, error_reason()}
   def propagate_position_on_plate(position_m, plate, model, from_epoch_year, to_epoch_year) do
-    case NIF.frame_catalog_propagate_position_on_plate(position_m, plate, model, from_epoch_year, to_epoch_year) do
-      {:ok, pos} -> {:ok, pos}
-      {:error, reason} -> {:error, error(reason)}
+    with {:ok, pos} <- encode_maybe_vec3(position_m),
+         {:ok, from_ep} <- encode_maybe_num(from_epoch_year, "epoch_year"),
+         {:ok, to_ep} <- encode_maybe_num(to_epoch_year, "epoch_year") do
+      case NIF.frame_catalog_propagate_position_on_plate(pos, plate, model, from_ep, to_ep) do
+        {:ok, out_pos} -> {:ok, out_pos}
+        {:error, reason} -> {:error, error(reason)}
+      end
     end
   end
 
@@ -478,17 +492,23 @@ defmodule Sidereon.FrameCatalog do
           PlateMotionModel.t()
         ) :: {:ok, TerrestrialState.t()} | {:error, error_reason()}
   def transform_between_epochs(position_m, from, source_epoch_year, to, target_epoch_year, plate, model) do
-    case NIF.frame_catalog_transform_between_epochs(
-           position_m,
-           frame(from),
-           source_epoch_year,
-           frame(to),
-           target_epoch_year,
-           plate,
-           model
-         ) do
-      {:ok, state} -> {:ok, state_from_fields(state)}
-      {:error, reason} -> {:error, error(reason)}
+    with {:ok, from_label} <- validate_frame_label(from),
+         {:ok, to_label} <- validate_frame_label(to),
+         {:ok, pos} <- encode_maybe_vec3(position_m),
+         {:ok, src_ep} <- encode_maybe_num(source_epoch_year, "epoch_year"),
+         {:ok, dst_ep} <- encode_maybe_num(target_epoch_year, "epoch_year") do
+      case NIF.frame_catalog_transform_between_epochs(
+             pos,
+             from_label,
+             src_ep,
+             to_label,
+             dst_ep,
+             plate,
+             model
+           ) do
+        {:ok, state} -> {:ok, state_from_fields(state)}
+        {:error, reason} -> {:error, error(reason)}
+      end
     end
   end
 
@@ -551,4 +571,35 @@ defmodule Sidereon.FrameCatalog do
   defp vec3({x, y, z}), do: {x / 1.0, y / 1.0, z / 1.0}
   defp optional_vec3(nil), do: nil
   defp optional_vec3(value), do: vec3(value)
+
+  defp encode_maybe_vec3({x, y, z}) do
+    with {:ok, xf} <- encode_maybe_num(x, "x_m"),
+         {:ok, yf} <- encode_maybe_num(y, "y_m"),
+         {:ok, zf} <- encode_maybe_num(z, "z_m") do
+      {:ok, {xf, yf, zf}}
+    end
+  end
+
+  defp encode_maybe_vec3(_other), do: {:error, invalid_input_error("position", "expected 3-tuple of numbers")}
+
+  defp encode_maybe_num(value, field) do
+    Numbers.float_or_non_finite_atom(value,
+      on_error: fn _ -> invalid_input_error(field, "must be a finite number") end
+    )
+  end
+
+  defp validate_frame_label(value) do
+    Terms.code_label(value, fn _ -> :invalid_frame end)
+  end
+
+  defp invalid_input_error(field, reason) do
+    %{
+      kind: :invalid_input,
+      field: field,
+      reason: reason,
+      from_frame: nil,
+      to_frame: nil,
+      epoch_year: nil
+    }
+  end
 end

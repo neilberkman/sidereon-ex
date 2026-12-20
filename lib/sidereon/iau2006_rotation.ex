@@ -8,6 +8,7 @@ defmodule Sidereon.Iau2006Rotation do
   alias Sidereon.Iers2010EarthOrientationProvider.FrameTransformError
   alias Sidereon.Iers2010EarthOrientationProvider.Iers2010EopSample
   alias Sidereon.NIF
+  alias Sidereon.Validation.Numbers
 
   @derive {Inspect, except: [:handle]}
   @enforce_keys [:handle]
@@ -53,19 +54,12 @@ defmodule Sidereon.Iau2006Rotation do
           Iers2010EopSample.t(),
           [EOP.LeapSecondEntry.t()] | EOP.LeapSecondFile.t()
         ) :: {:ok, t()} | {:error, FrameTransformError.t() | EOP.EopFileError.t()}
-  def from_utc_with_leap_seconds(
-        {utc1, utc2},
-        %Iers2010EopSample{} = before,
-        %Iers2010EopSample{} = after_sample,
-        leap_seconds
-      ) do
-    with {:ok, leap_terms} <- EOP.encode_leap_entries(leap_seconds) do
-      case NIF.iau2006_rotation_from_utc_with_leap_seconds(
-             {utc1 / 1.0, utc2 / 1.0},
-             before,
-             after_sample,
-             leap_terms
-           ) do
+  def from_utc_with_leap_seconds(utc_jd, before, after_sample, leap_seconds) do
+    with {:ok, utc_pair} <- validate_split_jd(utc_jd),
+         {:ok, before} <- EOP.validate_iers2010_sample(before),
+         {:ok, after_sample} <- EOP.validate_iers2010_sample(after_sample),
+         {:ok, leap_terms} <- EOP.encode_leap_entries(leap_seconds) do
+      case NIF.iau2006_rotation_from_utc_with_leap_seconds(utc_pair, before, after_sample, leap_terms) do
         {:ok, handle} -> {:ok, %__MODULE__{handle: handle}}
         {:error, details} -> {:error, struct!(FrameTransformError, details)}
       end
@@ -78,10 +72,14 @@ defmodule Sidereon.Iau2006Rotation do
   """
   @spec interpolate_eop_utc(split_jd(), Iers2010EopSample.t(), Iers2010EopSample.t()) ::
           {:ok, {float(), {float(), float()}}} | {:error, FrameTransformError.t()}
-  def interpolate_eop_utc({utc1, utc2}, %Iers2010EopSample{} = before, %Iers2010EopSample{} = after_sample) do
-    case NIF.iau2006_rotation_interpolate_eop_utc({utc1 / 1.0, utc2 / 1.0}, before, after_sample) do
-      {:ok, result} -> {:ok, result}
-      {:error, details} -> {:error, struct!(FrameTransformError, details)}
+  def interpolate_eop_utc(utc_jd, before, after_sample) do
+    with {:ok, utc_pair} <- validate_split_jd(utc_jd),
+         {:ok, before} <- EOP.validate_iers2010_sample(before),
+         {:ok, after_sample} <- EOP.validate_iers2010_sample(after_sample) do
+      case NIF.iau2006_rotation_interpolate_eop_utc(utc_pair, before, after_sample) do
+        {:ok, result} -> {:ok, result}
+        {:error, details} -> {:error, struct!(FrameTransformError, details)}
+      end
     end
   end
 
@@ -95,23 +93,28 @@ defmodule Sidereon.Iau2006Rotation do
           Iers2010EopSample.t(),
           [EOP.LeapSecondEntry.t()] | EOP.LeapSecondFile.t()
         ) :: {:ok, {float(), {float(), float()}}} | {:error, FrameTransformError.t() | EOP.EopFileError.t()}
-  def interpolate_eop_utc_with_leap_seconds(
-        {utc1, utc2},
-        %Iers2010EopSample{} = before,
-        %Iers2010EopSample{} = after_sample,
-        leap_seconds
-      ) do
-    with {:ok, leap_terms} <- EOP.encode_leap_entries(leap_seconds) do
-      case NIF.iau2006_rotation_interpolate_eop_utc_with_leap_seconds(
-             {utc1 / 1.0, utc2 / 1.0},
-             before,
-             after_sample,
-             leap_terms
-           ) do
+  def interpolate_eop_utc_with_leap_seconds(utc_jd, before, after_sample, leap_seconds) do
+    with {:ok, utc_pair} <- validate_split_jd(utc_jd),
+         {:ok, before} <- EOP.validate_iers2010_sample(before),
+         {:ok, after_sample} <- EOP.validate_iers2010_sample(after_sample),
+         {:ok, leap_terms} <- EOP.encode_leap_entries(leap_seconds) do
+      case NIF.iau2006_rotation_interpolate_eop_utc_with_leap_seconds(utc_pair, before, after_sample, leap_terms) do
         {:ok, result} -> {:ok, result}
         {:error, details} -> {:error, struct!(FrameTransformError, details)}
       end
     end
+  end
+
+  defp validate_split_jd(pair) do
+    Numbers.finite_pair(pair,
+      on_error: fn _ ->
+        %FrameTransformError{
+          kind: :invalid_input,
+          detail: %{field: "utc_jd", reason: "must be a finite split Julian date tuple"},
+          message: "invalid frame transform input utc_jd: must be a finite split Julian date tuple"
+        }
+      end
+    )
   end
 
   @doc """

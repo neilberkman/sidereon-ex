@@ -5,6 +5,7 @@ defmodule Sidereon.ILS do
 
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.Validation.{Numbers, Options, Terms}
 
   defmodule LambdaSearchOptions do
     @moduledoc """
@@ -56,10 +57,10 @@ defmodule Sidereon.ILS do
   """
   @spec lambda_ils_search([number()], [[number()]], number()) ::
           {:ok, result()} | {:error, term()}
-  def lambda_ils_search(float_cycles, covariance, ratio_threshold \\ 3.0)
-      when is_list(float_cycles) and is_list(covariance) and is_number(ratio_threshold) do
-    with :ok <- validate_inputs(float_cycles, covariance) do
-      NIF.ils_lambda_search(float_list(float_cycles), matrix(covariance), ratio_threshold / 1.0)
+  def lambda_ils_search(float_cycles, covariance, ratio_threshold \\ 3.0) do
+    with {:ok, cycles_f, cov_f} <- validate_and_encode_inputs(float_cycles, covariance),
+         {:ok, ratio_f} <- Numbers.finite_float(ratio_threshold, on_error: &ils_num_error/1) do
+      NIF.ils_lambda_search(cycles_f, cov_f, ratio_f)
       |> decode_result()
     end
   rescue
@@ -83,16 +84,11 @@ defmodule Sidereon.ILS do
         covariance,
         ratio_threshold \\ 3.0,
         options \\ LambdaSearchOptions.default()
-      )
-      when is_list(float_cycles) and is_list(covariance) and is_number(ratio_threshold) do
-    with :ok <- validate_inputs(float_cycles, covariance),
+      ) do
+    with {:ok, cycles_f, cov_f} <- validate_and_encode_inputs(float_cycles, covariance),
+         {:ok, ratio_f} <- Numbers.finite_float(ratio_threshold, on_error: &ils_num_error/1),
          {:ok, iteration_limit} <- extract_iteration_limit(options) do
-      NIF.ils_lambda_search_with_options(
-        float_list(float_cycles),
-        matrix(covariance),
-        ratio_threshold / 1.0,
-        iteration_limit
-      )
+      NIF.ils_lambda_search_with_options(cycles_f, cov_f, ratio_f, iteration_limit)
       |> decode_result()
     end
   rescue
@@ -155,27 +151,53 @@ defmodule Sidereon.ILS do
 
   defp decode_result({:error, reason}), do: {:error, reason}
 
-  @max_usize 18_446_744_073_709_551_615
-
-  defp extract_iteration_limit(%LambdaSearchOptions{iteration_limit: limit})
-       when is_integer(limit) and limit >= 0 and limit <= @max_usize, do: {:ok, limit}
-
-  defp extract_iteration_limit(opts) when is_list(opts) do
-    if Keyword.keyword?(opts) do
-      case Enum.find(Keyword.keys(opts), &(&1 != :iteration_limit)) do
-        nil ->
-          case Keyword.get(opts, :iteration_limit, 1_000_000) do
-            limit when is_integer(limit) and limit >= 0 and limit <= @max_usize -> {:ok, limit}
-            _ -> {:error, :invalid_input}
-          end
-
-        unknown ->
-          {:error, {:invalid_option, unknown}}
-      end
-    else
-      {:error, :invalid_input}
+  defp validate_and_encode_inputs(float_cycles, covariance) do
+    with {:ok, float_cycles} <- Terms.list(float_cycles, fn _ -> :invalid_input end),
+         {:ok, covariance} <- Terms.list(covariance, fn _ -> :invalid_input end),
+         :ok <- validate_inputs(float_cycles, covariance),
+         {:ok, cycles_f} <- Numbers.finite_float_list(float_cycles, on_error: &ils_num_error/1),
+         {:ok, cov_f} <- encode_matrix(covariance) do
+      {:ok, cycles_f, cov_f}
     end
   end
 
-  defp extract_iteration_limit(_other), do: {:error, :invalid_input}
+  defp encode_matrix(rows) do
+    rows
+    |> Enum.reduce_while({:ok, []}, fn row, {:ok, acc} ->
+      case Numbers.finite_float_list(row, on_error: &ils_num_error/1) do
+        {:ok, row_f} -> {:cont, {:ok, [row_f | acc]}}
+        {:error, _} = err -> {:halt, err}
+      end
+    end)
+    |> case do
+      {:ok, rev} -> {:ok, Enum.reverse(rev)}
+      {:error, _} = err -> err
+    end
+  end
+
+  defp ils_num_error(:non_finite), do: :non_finite_input
+  defp ils_num_error(:overflow), do: :non_finite_input
+  defp ils_num_error(_), do: :invalid_input
+
+  defp extract_iteration_limit(options) do
+    with {:ok, validated} <-
+           Options.validate(options,
+             struct: LambdaSearchOptions,
+             allowed: [:iteration_limit],
+             unsupported: [:radius, :candidate_limit],
+             on_error: fn
+               {:unsupported, key} -> {:invalid_option, key}
+               {:unknown, key} -> {:invalid_option, key}
+               _ -> {:invalid_option, :options}
+             end
+           ) do
+      raw =
+        case validated do
+          %LambdaSearchOptions{iteration_limit: limit} -> limit
+          kw -> Keyword.get(kw, :iteration_limit, 1_000_000)
+        end
+
+      Numbers.integer(raw, :usize, on_error: fn _ -> :invalid_input end)
+    end
+  end
 end

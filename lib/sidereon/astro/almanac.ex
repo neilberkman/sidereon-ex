@@ -10,6 +10,7 @@ defmodule Sidereon.Astro.Almanac do
   alias Sidereon.NIF
   alias Sidereon.NifCall
   alias Sidereon.UtcDateTime
+  alias Sidereon.Validation.{Numbers, Options, Terms}
 
   @type time :: DateTime.t() | NaiveDateTime.t() | {tuple(), tuple()}
   @type time_scale :: :tt | :tdb
@@ -128,19 +129,21 @@ defmodule Sidereon.Astro.Almanac do
   """
   @spec seasons_jd(time_scale(), {split_jd(), split_jd()}, keyword()) ::
           {:ok, [%{time_jd: {float(), float()}, scale: time_scale(), kind: atom()}]} | {:error, term()}
-  def seasons_jd(scale, {start_jd, end_jd}, opts \\ []) when is_atom(scale) or is_binary(scale) do
-    seasons_jd(:analytic, scale, {start_jd, end_jd}, opts)
+  def seasons_jd(scale, window, opts \\ []) do
+    seasons_jd(:analytic, scale, window, opts)
   end
 
   @spec seasons_jd(:analytic | Ephemeris.t(), time_scale(), {split_jd(), split_jd()}, keyword()) ::
           {:ok, [%{time_jd: {float(), float()}, scale: time_scale(), kind: atom()}]} | {:error, term()}
-  def seasons_jd(:analytic, scale, {start_jd, end_jd}, opts) do
-    call_jd_events(:almanac_seasons_jd_analytic, [scale, start_jd, end_jd], opts)
+  def seasons_jd(:analytic, scale, window, opts) do
+    call_jd_events(:almanac_seasons_jd_analytic, [], scale, window, opts)
   end
 
-  def seasons_jd(%Ephemeris{handle: handle}, scale, {start_jd, end_jd}, opts) do
-    call_jd_events(:almanac_seasons_jd_spk, [handle, scale, start_jd, end_jd], opts)
+  def seasons_jd(%Ephemeris{handle: handle}, scale, window, opts) do
+    call_jd_events(:almanac_seasons_jd_spk, [handle], scale, window, opts)
   end
+
+  def seasons_jd(_source, _scale, _window, _opts), do: {:error, :invalid_source}
 
   def seasons_jd!(scale, window, opts \\ []), do: bang(seasons_jd(scale, window, opts))
   def seasons_jd!(source, scale, window, opts), do: bang(seasons_jd(source, scale, window, opts))
@@ -150,19 +153,21 @@ defmodule Sidereon.Astro.Almanac do
   """
   @spec moon_phases_jd(time_scale(), {split_jd(), split_jd()}, keyword()) ::
           {:ok, [%{time_jd: {float(), float()}, scale: time_scale(), kind: atom()}]} | {:error, term()}
-  def moon_phases_jd(scale, {start_jd, end_jd}, opts \\ []) when is_atom(scale) or is_binary(scale) do
-    moon_phases_jd(:analytic, scale, {start_jd, end_jd}, opts)
+  def moon_phases_jd(scale, window, opts \\ []) do
+    moon_phases_jd(:analytic, scale, window, opts)
   end
 
   @spec moon_phases_jd(:analytic | Ephemeris.t(), time_scale(), {split_jd(), split_jd()}, keyword()) ::
           {:ok, [%{time_jd: {float(), float()}, scale: time_scale(), kind: atom()}]} | {:error, term()}
-  def moon_phases_jd(:analytic, scale, {start_jd, end_jd}, opts) do
-    call_jd_events(:almanac_moon_phases_jd_analytic, [scale, start_jd, end_jd], opts)
+  def moon_phases_jd(:analytic, scale, window, opts) do
+    call_jd_events(:almanac_moon_phases_jd_analytic, [], scale, window, opts)
   end
 
-  def moon_phases_jd(%Ephemeris{handle: handle}, scale, {start_jd, end_jd}, opts) do
-    call_jd_events(:almanac_moon_phases_jd_spk, [handle, scale, start_jd, end_jd], opts)
+  def moon_phases_jd(%Ephemeris{handle: handle}, scale, window, opts) do
+    call_jd_events(:almanac_moon_phases_jd_spk, [handle], scale, window, opts)
   end
+
+  def moon_phases_jd(_source, _scale, _window, _opts), do: {:error, :invalid_source}
 
   def moon_phases_jd!(scale, window, opts \\ []), do: bang(moon_phases_jd(scale, window, opts))
   def moon_phases_jd!(source, scale, window, opts), do: bang(moon_phases_jd(source, scale, window, opts))
@@ -172,23 +177,31 @@ defmodule Sidereon.Astro.Almanac do
   split Julian date in `:tt` or `:tdb`.
   """
   @spec moon_phase_deg_jd(time_scale(), split_jd()) :: {:ok, float()} | {:error, term()}
-  def moon_phase_deg_jd(scale, at_jd) when is_atom(scale) or is_binary(scale) do
+  def moon_phase_deg_jd(scale, at_jd) do
     moon_phase_deg_jd(:analytic, scale, at_jd)
   end
 
   @spec moon_phase_deg_jd(:analytic | Ephemeris.t(), time_scale(), split_jd()) ::
           {:ok, float()} | {:error, term()}
   def moon_phase_deg_jd(:analytic, scale, at_jd) do
-    NIF.almanac_moon_phase_deg_jd_analytic(scale, at_jd)
+    with {:ok, scale_term} <- validate_jd_scale(scale),
+         {:ok, at_term} <- validate_split_jd(at_jd) do
+      NIF.almanac_moon_phase_deg_jd_analytic(scale_term, at_term)
+    end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :almanac_moon_phase_deg_jd_analytic)
   end
 
   def moon_phase_deg_jd(%Ephemeris{handle: handle}, scale, at_jd) do
-    NIF.almanac_moon_phase_deg_jd_spk(handle, scale, at_jd)
+    with {:ok, scale_term} <- validate_jd_scale(scale),
+         {:ok, at_term} <- validate_split_jd(at_jd) do
+      NIF.almanac_moon_phase_deg_jd_spk(handle, scale_term, at_term)
+    end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :almanac_moon_phase_deg_jd_spk)
   end
+
+  def moon_phase_deg_jd(_source, _scale, _at_jd), do: {:error, :invalid_source}
 
   def moon_phase_deg_jd!(scale, at_jd), do: bang(moon_phase_deg_jd(scale, at_jd))
   def moon_phase_deg_jd!(source, scale, at_jd), do: bang(moon_phase_deg_jd(source, scale, at_jd))
@@ -199,19 +212,21 @@ defmodule Sidereon.Astro.Almanac do
   """
   @spec lunar_solar_eclipses_jd(time_scale(), {split_jd(), split_jd()}, keyword()) ::
           {:ok, [map()]} | {:error, term()}
-  def lunar_solar_eclipses_jd(scale, {start_jd, end_jd}, opts \\ []) when is_atom(scale) or is_binary(scale) do
-    lunar_solar_eclipses_jd(:analytic, scale, {start_jd, end_jd}, opts)
+  def lunar_solar_eclipses_jd(scale, window, opts \\ []) do
+    lunar_solar_eclipses_jd(:analytic, scale, window, opts)
   end
 
   @spec lunar_solar_eclipses_jd(:analytic | Ephemeris.t(), time_scale(), {split_jd(), split_jd()}, keyword()) ::
           {:ok, [map()]} | {:error, term()}
-  def lunar_solar_eclipses_jd(:analytic, scale, {start_jd, end_jd}, opts) do
-    call_jd_events(:almanac_lunar_solar_eclipses_jd_analytic, [scale, start_jd, end_jd], opts)
+  def lunar_solar_eclipses_jd(:analytic, scale, window, opts) do
+    call_jd_events(:almanac_lunar_solar_eclipses_jd_analytic, [], scale, window, opts)
   end
 
-  def lunar_solar_eclipses_jd(%Ephemeris{handle: handle}, scale, {start_jd, end_jd}, opts) do
-    call_jd_events(:almanac_lunar_solar_eclipses_jd_spk, [handle, scale, start_jd, end_jd], opts)
+  def lunar_solar_eclipses_jd(%Ephemeris{handle: handle}, scale, window, opts) do
+    call_jd_events(:almanac_lunar_solar_eclipses_jd_spk, [handle], scale, window, opts)
   end
+
+  def lunar_solar_eclipses_jd(_source, _scale, _window, _opts), do: {:error, :invalid_source}
 
   def lunar_solar_eclipses_jd!(scale, window, opts \\ []), do: bang(lunar_solar_eclipses_jd(scale, window, opts))
 
@@ -219,10 +234,13 @@ defmodule Sidereon.Astro.Almanac do
     do: bang(lunar_solar_eclipses_jd(source, scale, window, opts))
 
   @allowed_jd_event_options [:step_seconds, :time_tolerance_seconds]
+  @unsupported_jd_event_options [:coarse_step_seconds, :max_grid_memory_bytes, :opsmode]
 
-  defp call_jd_events(nif, args, opts) do
-    with {:ok, step, tol} <- validate_jd_event_opts(nif, opts) do
-      case apply(NIF, nif, args ++ [step, tol]) do
+  defp call_jd_events(nif, prefix_args, scale, window, opts) do
+    with {:ok, scale_term} <- validate_jd_scale(scale),
+         {:ok, {start_term, end_term}} <- validate_jd_window(window),
+         {:ok, step, tol} <- validate_jd_event_opts(nif, opts) do
+      case apply(NIF, nif, prefix_args ++ [scale_term, start_term, end_term, step, tol]) do
         {:ok, rows} -> {:ok, Enum.map(rows, &jd_event_row/1)}
         {:error, _} = err -> err
       end
@@ -231,28 +249,57 @@ defmodule Sidereon.Astro.Almanac do
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, nif)
   end
 
-  defp validate_jd_event_opts(nif, opts) when is_list(opts) do
-    if Keyword.keyword?(opts) do
-      case Enum.find(Keyword.keys(opts), &(&1 not in @allowed_jd_event_options)) do
-        nil ->
-          step_val = Keyword.get(opts, :step_seconds, default_step(nif))
-          tol_val = Keyword.get(opts, :time_tolerance_seconds, 1.0)
-
-          cond do
-            not is_number(step_val) -> {:error, {:invalid_option, :step_seconds}}
-            not is_number(tol_val) -> {:error, {:invalid_option, :time_tolerance_seconds}}
-            true -> {:ok, step_val / 1.0, tol_val / 1.0}
-          end
-
-        unknown ->
-          {:error, {:invalid_option, unknown}}
+  defp validate_jd_scale(scale) do
+    with {:ok, label} <- Terms.scale_label(scale, fn _ -> "almanac time scale must be :tt or :tdb" end) do
+      case String.downcase(label) do
+        "tt" -> {:ok, :tt}
+        "tdb" -> {:ok, :tdb}
+        _ -> {:error, "almanac time scale must be :tt or :tdb"}
       end
-    else
-      {:error, {:invalid_option, :opts}}
     end
   end
 
-  defp validate_jd_event_opts(_nif, _opts), do: {:error, {:invalid_option, :opts}}
+  defp validate_jd_window({start_jd, end_jd}) do
+    with {:ok, s} <- validate_split_jd(start_jd),
+         {:ok, e} <- validate_split_jd(end_jd) do
+      {:ok, {s, e}}
+    end
+  end
+
+  defp validate_jd_window(_other), do: {:error, "expected {start_jd, end_jd} split Julian date window"}
+
+  defp validate_split_jd({whole, frac}) do
+    with {:ok, w} <-
+           Numbers.float_or_non_finite_atom(whole, on_error: fn _ -> "expected a numeric Julian date part" end),
+         {:ok, f} <- Numbers.float_or_non_finite_atom(frac, on_error: fn _ -> "expected a numeric Julian date part" end) do
+      {:ok, {w, f}}
+    end
+  end
+
+  defp validate_split_jd(_other), do: {:error, "expected split Julian date tuple {jd_whole, fraction}"}
+
+  defp validate_jd_event_opts(nif, opts) do
+    with {:ok, opts} <-
+           Options.validate(opts,
+             allowed: @allowed_jd_event_options,
+             unsupported: @unsupported_jd_event_options,
+             on_error: fn
+               {:unsupported, key} -> {:invalid_option, key}
+               {:unknown, key} -> {:invalid_option, key}
+               _ -> {:invalid_option, :opts}
+             end
+           ),
+         {:ok, step} <-
+           Numbers.finite_float(Keyword.get(opts, :step_seconds, default_step(nif)),
+             on_error: fn _ -> {:invalid_option, :step_seconds} end
+           ),
+         {:ok, tol} <-
+           Numbers.finite_float(Keyword.get(opts, :time_tolerance_seconds, 1.0),
+             on_error: fn _ -> {:invalid_option, :time_tolerance_seconds} end
+           ) do
+      {:ok, step, tol}
+    end
+  end
 
   defp jd_event_row(%{kind: kind} = row), do: Map.put(row, :kind, kind_atom(kind))
 

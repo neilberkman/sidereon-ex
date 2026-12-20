@@ -26,6 +26,7 @@ defmodule Sidereon.GNSS.SBAS do
   alias Sidereon.GNSS.Time.ExactEpochQuery
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.Validation.{NativeResult, Numbers, Options, Terms}
 
   @default_initial_guess {0.0, 0.0, 0.0, 0.0}
   @default_alpha {0.0, 0.0, 0.0, 0.0}
@@ -85,6 +86,7 @@ defmodule Sidereon.GNSS.SBAS do
     alias Sidereon.GNSS.SBAS
     alias Sidereon.NIF
     alias Sidereon.NifCall
+    alias Sidereon.Validation.{NativeResult, Numbers, Options, Terms}
 
     @enforce_keys [:handle]
     defstruct [:handle]
@@ -102,6 +104,9 @@ defmodule Sidereon.GNSS.SBAS do
             }
             | {number(), number(), number(), number() | nil, number()}
 
+    @allowed_new_options [:variance_model]
+    @unsupported_new_options [:sbas_iono_grid, :mode, :max_pdop, :max_gdop, :earth_rotation, :huber]
+
     @doc """
     Build an SBAS ionospheric grid from IGP records and an IODI byte (`0..255`).
 
@@ -109,29 +114,29 @@ defmodule Sidereon.GNSS.SBAS do
       * `:variance_model` - `:rtklib_age_scaled` (default) or `:do229`.
     """
     @spec new([igp_input()], 0..255, keyword()) :: {:ok, t()} | {:error, term()}
-    def new(igps, iodi, opts \\ [])
-
-    def new(igps, iodi, opts) when is_list(igps) and is_integer(iodi) and iodi in 0..255 and is_list(opts) do
-      with :ok <- validate_new_options(opts),
+    def new(igps, iodi, opts \\ []) do
+      with {:ok, igps} <- Terms.list(igps, fn _ -> :invalid_input end),
+           {:ok, iodi} <- Numbers.integer(iodi, :u8, on_error: fn _ -> :invalid_input end),
+           {:ok, opts} <- validate_new_options(opts),
            {:ok, model} <- validate_variance_model(Keyword.get(opts, :variance_model, :rtklib_age_scaled)),
            {:ok, tuples} <- encode_igps(igps) do
-        {:ok, %__MODULE__{handle: NIF.sbas_iono_grid_new(tuples, iodi, model)}}
+        NIF.sbas_iono_grid_new(tuples, iodi, model)
+        |> NativeResult.map_value(&%__MODULE__{handle: &1})
       end
     rescue
       e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sbas_iono_grid_new)
     end
 
-    def new(_igps, _iodi, _opts), do: {:error, :invalid_input}
-
     defp validate_new_options(opts) do
-      if Keyword.keyword?(opts) do
-        case Enum.find(Keyword.keys(opts), &(&1 != :variance_model)) do
-          nil -> :ok
-          unknown -> {:error, {:invalid_option, unknown}}
+      Options.validate(opts,
+        allowed: @allowed_new_options,
+        unsupported: @unsupported_new_options,
+        on_error: fn
+          {:unsupported, key} -> {:unsupported_option, key}
+          {:unknown, key} -> {:invalid_option, key}
+          _ -> {:invalid_option, :opts}
         end
-      else
-        {:error, {:invalid_option, :opts}}
-      end
+      )
     end
 
     @doc """
@@ -147,6 +152,8 @@ defmodule Sidereon.GNSS.SBAS do
     rescue
       e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sbas_iono_grid_from_store)
     end
+
+    def from_store(_store, _geo_id), do: {:error, :invalid_input}
 
     @doc """
     Return the grid's `%{iodi: ..., variance_model: ..., igps: [...]}` snapshot.
@@ -168,11 +175,14 @@ defmodule Sidereon.GNSS.SBAS do
     @spec with_variance_model(t(), SBAS.iono_variance_model()) :: {:ok, t()} | {:error, term()}
     def with_variance_model(%__MODULE__{handle: handle}, model) do
       with {:ok, model} <- validate_variance_model(model) do
-        {:ok, %__MODULE__{handle: NIF.sbas_iono_grid_with_variance_model(handle, model)}}
+        NIF.sbas_iono_grid_with_variance_model(handle, model)
+        |> NativeResult.map_value(&%__MODULE__{handle: &1})
       end
     rescue
       e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sbas_iono_grid_with_variance_model)
     end
+
+    def with_variance_model(_grid, _model), do: {:error, :invalid_input}
 
     @doc """
     Slant ionospheric delay in metres at `receiver_deg = {lat_deg, lon_deg, height_m}`,
@@ -180,23 +190,15 @@ defmodule Sidereon.GNSS.SBAS do
     """
     @spec slant_delay_m(t(), {number(), number(), number()}, number(), number(), number()) ::
             {:ok, float() | nil} | {:error, term()}
-    def slant_delay_m(
-          %__MODULE__{handle: handle},
-          {lat_deg, lon_deg, height_m},
-          elevation_deg,
-          azimuth_deg,
-          frequency_hz
-        )
-        when is_number(lat_deg) and is_number(lon_deg) and is_number(height_m) and is_number(elevation_deg) and
-               is_number(azimuth_deg) and is_number(frequency_hz) do
-      {:ok,
-       NIF.sbas_iono_grid_slant_delay_m(
-         handle,
-         {lat_deg / 1.0, lon_deg / 1.0, height_m / 1.0},
-         elevation_deg / 1.0,
-         azimuth_deg / 1.0,
-         frequency_hz / 1.0
-       )}
+    def slant_delay_m(grid, receiver_deg, elevation_deg, azimuth_deg, frequency_hz) do
+      with {:ok, %__MODULE__{handle: handle}} <- Terms.struct_of(grid, __MODULE__, fn _ -> :invalid_input end),
+           {:ok, receiver} <- Numbers.finite_vec3(receiver_deg, on_error: &num_error/1),
+           {:ok, el} <- Numbers.finite_float(elevation_deg, on_error: &num_error/1),
+           {:ok, az} <- Numbers.finite_float(azimuth_deg, on_error: &num_error/1),
+           {:ok, freq} <- Numbers.finite_float(frequency_hz, on_error: &num_error/1) do
+        NIF.sbas_iono_grid_slant_delay_m(handle, receiver, el, az, freq)
+        |> NativeResult.wrap_value()
+      end
     rescue
       e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sbas_iono_grid_slant_delay_m)
     end
@@ -213,26 +215,15 @@ defmodule Sidereon.GNSS.SBAS do
             number(),
             SBAS.epoch()
           ) :: {:ok, float() | nil} | {:error, term()}
-    def slant_variance_m2(
-          %__MODULE__{handle: handle},
-          {lat_deg, lon_deg, height_m},
-          elevation_deg,
-          azimuth_deg,
-          frequency_hz,
-          epoch
-        )
-        when is_number(lat_deg) and is_number(lon_deg) and is_number(height_m) and is_number(elevation_deg) and
-               is_number(azimuth_deg) and is_number(frequency_hz) do
-      with {:ok, t_j2000_s} <- epoch_seconds(epoch) do
-        {:ok,
-         NIF.sbas_iono_grid_slant_variance_m2(
-           handle,
-           {lat_deg / 1.0, lon_deg / 1.0, height_m / 1.0},
-           elevation_deg / 1.0,
-           azimuth_deg / 1.0,
-           frequency_hz / 1.0,
-           t_j2000_s
-         )}
+    def slant_variance_m2(grid, receiver_deg, elevation_deg, azimuth_deg, frequency_hz, epoch) do
+      with {:ok, %__MODULE__{handle: handle}} <- Terms.struct_of(grid, __MODULE__, fn _ -> :invalid_input end),
+           {:ok, receiver} <- Numbers.finite_vec3(receiver_deg, on_error: &num_error/1),
+           {:ok, el} <- Numbers.finite_float(elevation_deg, on_error: &num_error/1),
+           {:ok, az} <- Numbers.finite_float(azimuth_deg, on_error: &num_error/1),
+           {:ok, freq} <- Numbers.finite_float(frequency_hz, on_error: &num_error/1),
+           {:ok, t_j2000_s} <- epoch_seconds(epoch) do
+        NIF.sbas_iono_grid_slant_variance_m2(handle, receiver, el, az, freq, t_j2000_s)
+        |> NativeResult.wrap_value()
       end
     rescue
       e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sbas_iono_grid_slant_variance_m2)
@@ -243,23 +234,15 @@ defmodule Sidereon.GNSS.SBAS do
     """
     @spec slant_variance_do229_m2(t(), {number(), number(), number()}, number(), number(), number()) ::
             {:ok, float() | nil} | {:error, term()}
-    def slant_variance_do229_m2(
-          %__MODULE__{handle: handle},
-          {lat_deg, lon_deg, height_m},
-          elevation_deg,
-          azimuth_deg,
-          frequency_hz
-        )
-        when is_number(lat_deg) and is_number(lon_deg) and is_number(height_m) and is_number(elevation_deg) and
-               is_number(azimuth_deg) and is_number(frequency_hz) do
-      {:ok,
-       NIF.sbas_iono_grid_slant_variance_do229_m2(
-         handle,
-         {lat_deg / 1.0, lon_deg / 1.0, height_m / 1.0},
-         elevation_deg / 1.0,
-         azimuth_deg / 1.0,
-         frequency_hz / 1.0
-       )}
+    def slant_variance_do229_m2(grid, receiver_deg, elevation_deg, azimuth_deg, frequency_hz) do
+      with {:ok, %__MODULE__{handle: handle}} <- Terms.struct_of(grid, __MODULE__, fn _ -> :invalid_input end),
+           {:ok, receiver} <- Numbers.finite_vec3(receiver_deg, on_error: &num_error/1),
+           {:ok, el} <- Numbers.finite_float(elevation_deg, on_error: &num_error/1),
+           {:ok, az} <- Numbers.finite_float(azimuth_deg, on_error: &num_error/1),
+           {:ok, freq} <- Numbers.finite_float(frequency_hz, on_error: &num_error/1) do
+        NIF.sbas_iono_grid_slant_variance_do229_m2(handle, receiver, el, az, freq)
+        |> NativeResult.wrap_value()
+      end
     rescue
       e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sbas_iono_grid_slant_variance_do229_m2)
     end
@@ -277,37 +260,29 @@ defmodule Sidereon.GNSS.SBAS do
             SBAS.epoch(),
             SBAS.iono_variance_model()
           ) :: {:ok, float() | nil} | {:error, term()}
-    def slant_variance_m2_with_model(
-          %__MODULE__{handle: handle},
-          {lat_deg, lon_deg, height_m},
-          elevation_deg,
-          azimuth_deg,
-          frequency_hz,
-          epoch,
-          model
-        )
-        when is_number(lat_deg) and is_number(lon_deg) and is_number(height_m) and is_number(elevation_deg) and
-               is_number(azimuth_deg) and is_number(frequency_hz) do
-      with {:ok, model} <- validate_variance_model(model),
+    def slant_variance_m2_with_model(grid, receiver_deg, elevation_deg, azimuth_deg, frequency_hz, epoch, model) do
+      with {:ok, %__MODULE__{handle: handle}} <- Terms.struct_of(grid, __MODULE__, fn _ -> :invalid_input end),
+           {:ok, receiver} <- Numbers.finite_vec3(receiver_deg, on_error: &num_error/1),
+           {:ok, el} <- Numbers.finite_float(elevation_deg, on_error: &num_error/1),
+           {:ok, az} <- Numbers.finite_float(azimuth_deg, on_error: &num_error/1),
+           {:ok, freq} <- Numbers.finite_float(frequency_hz, on_error: &num_error/1),
+           {:ok, model} <- validate_variance_model(model),
            {:ok, t_j2000_s} <- epoch_seconds(epoch) do
-        {:ok,
-         NIF.sbas_iono_grid_slant_variance_m2_with_model(
-           handle,
-           {lat_deg / 1.0, lon_deg / 1.0, height_m / 1.0},
-           elevation_deg / 1.0,
-           azimuth_deg / 1.0,
-           frequency_hz / 1.0,
-           t_j2000_s,
-           model
-         )}
+        NIF.sbas_iono_grid_slant_variance_m2_with_model(handle, receiver, el, az, freq, t_j2000_s, model)
+        |> NativeResult.wrap_value()
       end
     rescue
       e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sbas_iono_grid_slant_variance_m2_with_model)
     end
 
     @doc false
-    def validate_variance_model(model) when model in [:rtklib_age_scaled, :do229], do: {:ok, model}
-    def validate_variance_model(_other), do: {:error, {:invalid_option, :sbas_iono_variance_model}}
+    def validate_variance_model(model) do
+      Terms.member(model, [:rtklib_age_scaled, :do229], fn _ -> {:invalid_option, :sbas_iono_variance_model} end)
+    end
+
+    defp num_error(:non_finite), do: :non_finite_input
+    defp num_error(:overflow), do: :non_finite_input
+    defp num_error(_), do: :invalid_input
 
     defp encode_igps(igps) do
       igps
@@ -323,10 +298,14 @@ defmodule Sidereon.GNSS.SBAS do
       end
     end
 
-    defp encode_igp({lat, lon, delay, give_var, t0})
-         when is_number(lat) and is_number(lon) and is_number(delay) and (is_nil(give_var) or is_number(give_var)) and
-                is_number(t0) do
-      {:ok, {lat / 1.0, lon / 1.0, delay / 1.0, if(!is_nil(give_var), do: give_var / 1.0), t0 / 1.0}}
+    defp encode_igp({lat, lon, delay, give_var, t0}) do
+      with {:ok, lat_f} <- Numbers.finite_float(lat, on_error: &num_error/1),
+           {:ok, lon_f} <- Numbers.finite_float(lon, on_error: &num_error/1),
+           {:ok, delay_f} <- Numbers.finite_float(delay, on_error: &num_error/1),
+           {:ok, give_f} <- Numbers.optional_finite_float(give_var, on_error: &num_error/1),
+           {:ok, t0_f} <- Numbers.finite_float(t0, on_error: &num_error/1) do
+        {:ok, {lat_f, lon_f, delay_f, give_f, t0_f}}
+      end
     end
 
     defp encode_igp(%{} = igp) do
@@ -340,7 +319,8 @@ defmodule Sidereon.GNSS.SBAS do
 
     defp encode_igp(_other), do: {:error, :invalid_input}
 
-    defp epoch_seconds(value) when is_number(value), do: {:ok, value / 1.0}
+    defp epoch_seconds(value) when is_number(value), do: Numbers.finite_float(value, on_error: &num_error/1)
+    defp epoch_seconds(value) when value in [:nan, :infinity, :neg_infinity], do: {:error, :non_finite_input}
     defp epoch_seconds(value), do: Time.epoch_to_j2000_seconds_fractional(value)
   end
 
@@ -1158,14 +1138,20 @@ defmodule Sidereon.GNSS.SBAS do
 
   @doc "DO-229 GIVE variance in m² for a 4-bit GIVEI value (`0..15`), or `nil` when unmonitored."
   @spec give_variance_m2_for_givei(0..255) :: float() | nil
-  def give_variance_m2_for_givei(givei) when is_integer(givei) and givei in 0..255 do
-    NIF.sbas_give_variance_m2_for_givei(givei)
+  def give_variance_m2_for_givei(givei) do
+    case Numbers.integer(givei, :u8) do
+      {:ok, v} -> NIF.sbas_give_variance_m2_for_givei(v)
+      {:error, _} -> nil
+    end
   end
 
   @doc "DO-229 UDRE variance in m² for a 4-bit UDREI value (`0..15`), or `nil` when unmonitored."
   @spec udre_variance_m2_for_udrei(0..255) :: float() | nil
-  def udre_variance_m2_for_udrei(udrei) when is_integer(udrei) and udrei in 0..255 do
-    NIF.sbas_udre_variance_m2_for_udrei(udrei)
+  def udre_variance_m2_for_udrei(udrei) do
+    case Numbers.integer(udrei, :u8) do
+      {:ok, v} -> NIF.sbas_udre_variance_m2_for_udrei(v)
+      {:error, _} -> nil
+    end
   end
 
   def geo_nav(%__MODULE__{handle: handle}, geo_id), do: NIF.sbas_geo_nav(handle, geo_id)
@@ -1553,15 +1539,78 @@ defmodule Sidereon.GNSS.SBAS do
   accepts a `%Sidereon.GNSS.SBAS.IonoGrid{}` to supply or override the ionospheric
   grid directly.
   """
-  def solve_broadcast(
-        %Broadcast{handle: broadcast},
-        %__MODULE__{handle: store},
-        geo_id,
-        observations,
-        epoch,
-        opts \\ []
-      ) do
-    with :ok <- sbas_validate_max_gdop(Keyword.get(opts, :max_gdop)),
+  @sbas_solve_allowed_options [
+    :mode,
+    :initial_guess,
+    :ionosphere,
+    :troposphere,
+    :klobuchar_alpha,
+    :klobuchar_beta,
+    :pressure_hpa,
+    :temperature_k,
+    :relative_humidity,
+    :with_geodetic,
+    :max_pdop,
+    :max_gdop,
+    :coarse_search,
+    :glonass_channels,
+    :qzss_clock,
+    :troposphere_model,
+    :galileo_ionosphere,
+    :sbas_iono_grid,
+    :sbas_iono_variance_model
+  ]
+  @sbas_solve_unsupported_options [
+    :huber,
+    :huber_k,
+    :huber_sigma,
+    :huber_max_iter,
+    :robust,
+    :noise_model,
+    :earth_rotation,
+    :beidou_if_bias_corrected,
+    :pseudorange_code
+  ]
+
+  def solve_broadcast(broadcast, store, geo_id, observations, epoch, opts \\ [])
+
+  def solve_broadcast(%Broadcast{handle: broadcast}, %__MODULE__{handle: store}, geo_id, observations, epoch, opts)
+      when is_binary(geo_id) and is_list(observations) do
+    with {:ok, opts} <- validate_sbas_solve_opts(opts),
+         {:ok, mode_str} <- validate_mode_name(Keyword.get(opts, :mode, :mixed)),
+         {:ok, obs} <- validate_observations(observations),
+         {:ok, initial_guess} <-
+           Numbers.finite_tuple4(Keyword.get(opts, :initial_guess, @default_initial_guess),
+             on_error: fn _ -> {:invalid_option, :initial_guess} end
+           ),
+         {:ok, alpha} <-
+           Numbers.finite_tuple4(Keyword.get(opts, :klobuchar_alpha, @default_alpha),
+             on_error: fn _ -> {:invalid_option, :klobuchar_alpha} end
+           ),
+         {:ok, beta} <-
+           Numbers.finite_tuple4(Keyword.get(opts, :klobuchar_beta, @default_beta),
+             on_error: fn _ -> {:invalid_option, :klobuchar_beta} end
+           ),
+         {:ok, pressure} <-
+           Numbers.finite_float(Keyword.get(opts, :pressure_hpa, @default_pressure_hpa),
+             on_error: fn _ -> {:invalid_option, :pressure_hpa} end
+           ),
+         {:ok, temperature} <-
+           Numbers.finite_float(Keyword.get(opts, :temperature_k, @default_temperature_k),
+             on_error: fn _ -> {:invalid_option, :temperature_k} end
+           ),
+         {:ok, humidity} <-
+           Numbers.finite_float(Keyword.get(opts, :relative_humidity, @default_relative_humidity),
+             on_error: fn _ -> {:invalid_option, :relative_humidity} end
+           ),
+         {:ok, iono?} <- Terms.boolean(Keyword.get(opts, :ionosphere, true), fn _ -> {:invalid_option, :ionosphere} end),
+         {:ok, tropo?} <-
+           Terms.boolean(Keyword.get(opts, :troposphere, false), fn _ -> {:invalid_option, :troposphere} end),
+         {:ok, with_geo?} <-
+           Terms.boolean(Keyword.get(opts, :with_geodetic, true), fn _ -> {:invalid_option, :with_geodetic} end),
+         {:ok, max_pdop} <- sbas_optional_positive_float(Keyword.get(opts, :max_pdop), :max_pdop),
+         {:ok, max_gdop} <- sbas_optional_positive_float(Keyword.get(opts, :max_gdop), :max_gdop),
+         {:ok, coarse_search_seeds} <- sbas_coarse_search_count(Keyword.get(opts, :coarse_search)),
          {:ok, qzss_clock, troposphere_model} <- Positioning.model_options(opts),
          {:ok, iono_grid_handle, variance_model} <- sbas_iono_options(opts),
          {:ok, t_rx_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch),
@@ -1575,22 +1624,22 @@ defmodule Sidereon.GNSS.SBAS do
         broadcast,
         store,
         geo_id,
-        mode_name(Keyword.get(opts, :mode, :mixed)),
-        Enum.map(observations, fn {sat, pr} -> {sat, pr / 1.0} end),
+        mode_str,
+        obs,
         t_rx_j2000_s,
         second_of_day,
         day_of_year,
-        tuple4(Keyword.get(opts, :initial_guess, @default_initial_guess)),
-        Keyword.get(opts, :ionosphere, true),
-        Keyword.get(opts, :troposphere, false),
-        tuple4(Keyword.get(opts, :klobuchar_alpha, @default_alpha)),
-        tuple4(Keyword.get(opts, :klobuchar_beta, @default_beta)),
-        Keyword.get(opts, :pressure_hpa, @default_pressure_hpa) / 1.0,
-        Keyword.get(opts, :temperature_k, @default_temperature_k) / 1.0,
-        Keyword.get(opts, :relative_humidity, @default_relative_humidity) / 1.0,
-        Keyword.get(opts, :with_geodetic, true),
-        {optional_float(Keyword.get(opts, :max_pdop)), optional_float(Keyword.get(opts, :max_gdop))},
-        Keyword.get(opts, :coarse_search),
+        initial_guess,
+        iono?,
+        tropo?,
+        alpha,
+        beta,
+        pressure,
+        temperature,
+        humidity,
+        with_geo?,
+        {max_pdop, max_gdop},
+        coarse_search_seeds,
         glonass_channels,
         qzss_clock,
         troposphere_model,
@@ -1609,6 +1658,8 @@ defmodule Sidereon.GNSS.SBAS do
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sbas_spp_solve_broadcast)
   end
+
+  def solve_broadcast(_broadcast, _store, _geo_id, _observations, _epoch, _opts), do: {:error, :invalid_input}
 
   def solve_broadcast!(broadcast, store, geo_id, observations, epoch, opts \\ []),
     do: bang(solve_broadcast(broadcast, store, geo_id, observations, epoch, opts))
@@ -1633,13 +1684,46 @@ defmodule Sidereon.GNSS.SBAS do
         civil_epoch,
         %ExactEpoch{handle: exact_handle} = exact_epoch,
         opts
-      ) do
-    with {:ok, civil_exact_epoch} <- sbas_exact_civil_epoch(civil_epoch),
+      )
+      when is_binary(geo_id) and is_list(observations) do
+    with {:ok, opts} <- validate_sbas_solve_opts(opts),
+         {:ok, mode_str} <- validate_mode_name(Keyword.get(opts, :mode, :mixed)),
+         {:ok, obs} <- validate_observations(observations),
+         {:ok, initial_guess} <-
+           Numbers.finite_tuple4(Keyword.get(opts, :initial_guess, @default_initial_guess),
+             on_error: fn _ -> {:invalid_option, :initial_guess} end
+           ),
+         {:ok, alpha} <-
+           Numbers.finite_tuple4(Keyword.get(opts, :klobuchar_alpha, @default_alpha),
+             on_error: fn _ -> {:invalid_option, :klobuchar_alpha} end
+           ),
+         {:ok, beta} <-
+           Numbers.finite_tuple4(Keyword.get(opts, :klobuchar_beta, @default_beta),
+             on_error: fn _ -> {:invalid_option, :klobuchar_beta} end
+           ),
+         {:ok, pressure} <-
+           Numbers.finite_float(Keyword.get(opts, :pressure_hpa, @default_pressure_hpa),
+             on_error: fn _ -> {:invalid_option, :pressure_hpa} end
+           ),
+         {:ok, temperature} <-
+           Numbers.finite_float(Keyword.get(opts, :temperature_k, @default_temperature_k),
+             on_error: fn _ -> {:invalid_option, :temperature_k} end
+           ),
+         {:ok, humidity} <-
+           Numbers.finite_float(Keyword.get(opts, :relative_humidity, @default_relative_humidity),
+             on_error: fn _ -> {:invalid_option, :relative_humidity} end
+           ),
+         {:ok, iono?} <- Terms.boolean(Keyword.get(opts, :ionosphere, true), fn _ -> {:invalid_option, :ionosphere} end),
+         {:ok, tropo?} <-
+           Terms.boolean(Keyword.get(opts, :troposphere, false), fn _ -> {:invalid_option, :troposphere} end),
+         {:ok, with_geo?} <-
+           Terms.boolean(Keyword.get(opts, :with_geodetic, true), fn _ -> {:invalid_option, :with_geodetic} end),
+         {:ok, civil_exact_epoch} <- sbas_exact_civil_epoch(civil_epoch),
          true <- ExactEpoch.compare(civil_exact_epoch, exact_epoch) == :equal || {:error, :epoch_label_mismatch},
          {:ok, second_of_day} <- Time.second_of_day(civil_epoch),
          {:ok, day_of_year} <- Time.day_of_year(civil_epoch),
-         :ok <- sbas_validate_max_pdop(Keyword.get(opts, :max_pdop)),
-         :ok <- sbas_validate_max_gdop(Keyword.get(opts, :max_gdop)),
+         {:ok, max_pdop} <- sbas_optional_positive_float(Keyword.get(opts, :max_pdop), :max_pdop),
+         {:ok, max_gdop} <- sbas_optional_positive_float(Keyword.get(opts, :max_gdop), :max_gdop),
          {:ok, coarse_search_seeds} <- sbas_coarse_search_count(Keyword.get(opts, :coarse_search)),
          {:ok, qzss_clock, troposphere_model} <- Positioning.model_options(opts),
          {:ok, iono_grid_handle, variance_model} <- sbas_iono_options(opts) do
@@ -1649,23 +1733,21 @@ defmodule Sidereon.GNSS.SBAS do
         broadcast,
         store,
         geo_id,
-        mode_name(Keyword.get(opts, :mode, :mixed)),
-        Enum.map(observations, fn {satellite_id, pseudorange_m} ->
-          {satellite_id, pseudorange_m / 1.0}
-        end),
+        mode_str,
+        obs,
         exact_handle,
         second_of_day,
         day_of_year,
-        tuple4(Keyword.get(opts, :initial_guess, @default_initial_guess)),
-        Keyword.get(opts, :ionosphere, true),
-        Keyword.get(opts, :troposphere, false),
-        tuple4(Keyword.get(opts, :klobuchar_alpha, @default_alpha)),
-        tuple4(Keyword.get(opts, :klobuchar_beta, @default_beta)),
-        Keyword.get(opts, :pressure_hpa, @default_pressure_hpa) / 1.0,
-        Keyword.get(opts, :temperature_k, @default_temperature_k) / 1.0,
-        Keyword.get(opts, :relative_humidity, @default_relative_humidity) / 1.0,
-        Keyword.get(opts, :with_geodetic, true),
-        {optional_float(Keyword.get(opts, :max_pdop)), optional_float(Keyword.get(opts, :max_gdop))},
+        initial_guess,
+        iono?,
+        tropo?,
+        alpha,
+        beta,
+        pressure,
+        temperature,
+        humidity,
+        with_geo?,
+        {max_pdop, max_gdop},
         coarse_search_seeds,
         glonass_channels,
         qzss_clock,
@@ -1692,6 +1774,51 @@ defmodule Sidereon.GNSS.SBAS do
   def solve_broadcast_at_exact_epoch(_broadcast, _store, _geo_id, _observations, _civil_epoch, _exact_epoch, _opts),
     do: {:error, :invalid_exact_epoch}
 
+  defp validate_sbas_solve_opts(opts) do
+    Options.validate(opts,
+      allowed: @sbas_solve_allowed_options,
+      unsupported: @sbas_solve_unsupported_options,
+      on_error: fn
+        {:unsupported, key} -> {:unsupported_option, key}
+        {:unknown, key} -> {:invalid_option, key}
+        _ -> {:invalid_option, :opts}
+      end
+    )
+  end
+
+  defp validate_observations(observations) do
+    observations
+    |> Enum.reduce_while({:ok, []}, fn
+      {sat, pr}, {:ok, acc} when is_binary(sat) ->
+        case Numbers.finite_float(pr, on_error: fn _ -> :invalid_input end) do
+          {:ok, pr_f} -> {:cont, {:ok, [{sat, pr_f} | acc]}}
+          {:error, _} = err -> {:halt, err}
+        end
+
+      _other, _acc ->
+        {:halt, {:error, :invalid_input}}
+    end)
+    |> case do
+      {:ok, list} -> {:ok, Enum.reverse(list)}
+      {:error, _} = err -> err
+    end
+  end
+
+  defp validate_mode_name(:mixed), do: {:ok, "mixed"}
+  defp validate_mode_name(:mixed_augmentation), do: {:ok, "mixed_augmentation"}
+  defp validate_mode_name(:sbas_only), do: {:ok, "sbas_only"}
+  defp validate_mode_name(value) when is_binary(value), do: {:ok, value}
+  defp validate_mode_name(_other), do: {:error, {:invalid_option, :mode}}
+
+  defp sbas_optional_positive_float(nil, _key), do: {:ok, nil}
+
+  defp sbas_optional_positive_float(value, key) do
+    case Numbers.finite_float(value) do
+      {:ok, f} when f > 0.0 -> {:ok, f}
+      _ -> {:error, {:invalid_option, key}}
+    end
+  end
+
   defp sbas_exact_civil_epoch(%NaiveDateTime{
          year: year,
          month: month,
@@ -1710,10 +1837,6 @@ defmodule Sidereon.GNSS.SBAS do
 
   defp sbas_exact_civil_epoch(_epoch), do: {:error, :invalid_epoch}
 
-  defp sbas_validate_max_gdop(nil), do: :ok
-  defp sbas_validate_max_gdop(value) when is_number(value) and value > 0, do: :ok
-  defp sbas_validate_max_gdop(_value), do: {:error, {:invalid_option, :max_gdop}}
-
   defp sbas_iono_options(opts) do
     grid_opt = Keyword.get(opts, :sbas_iono_grid)
     model_opt = Keyword.get(opts, :sbas_iono_variance_model)
@@ -1731,19 +1854,16 @@ defmodule Sidereon.GNSS.SBAS do
   defp validate_optional_variance_model(nil), do: {:ok, nil}
   defp validate_optional_variance_model(model), do: IonoGrid.validate_variance_model(model)
 
-  defp sbas_validate_max_pdop(nil), do: :ok
-  defp sbas_validate_max_pdop(value) when is_number(value) and value > 0, do: :ok
-  defp sbas_validate_max_pdop(_value), do: {:error, {:invalid_option, :max_pdop}}
-
   defp sbas_coarse_search_count(nil), do: {:ok, nil}
   defp sbas_coarse_search_count(false), do: {:ok, nil}
   defp sbas_coarse_search_count(true), do: {:ok, 24}
-  defp sbas_coarse_search_count(count) when is_integer(count) and count > 0, do: {:ok, count}
 
-  defp sbas_coarse_search_count(_value), do: {:error, {:invalid_option, :coarse_search}}
-
-  defp optional_float(nil), do: nil
-  defp optional_float(value), do: value / 1.0
+  defp sbas_coarse_search_count(count) do
+    case Numbers.integer(count, :usize, min: 1) do
+      {:ok, n} -> {:ok, n}
+      {:error, _} -> {:error, {:invalid_option, :coarse_search}}
+    end
+  end
 
   defp sbas_protection(fields) do
     %SbasProtection{
@@ -1801,9 +1921,6 @@ defmodule Sidereon.GNSS.SBAS do
 
   defp epoch_seconds(value) when is_number(value), do: {:ok, value / 1.0}
   defp epoch_seconds(value), do: Time.epoch_to_j2000_seconds_fractional(value)
-
-  defp tuple4({a, b, c, d}), do: {a / 1.0, b / 1.0, c / 1.0, d / 1.0}
-  defp tuple4([a, b, c, d]), do: tuple4({a, b, c, d})
 
   defp kind_atom("do_not_use"), do: :do_not_use
   defp kind_atom("prn_mask"), do: :prn_mask

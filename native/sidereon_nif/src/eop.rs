@@ -310,6 +310,25 @@ fn invalid_handle_eop<'a>(env: Env<'a>, what: &'static str) -> Refusal<'a> {
     }
 }
 
+fn non_finite_frame_result<'a>(env: Env<'a>) -> Refusal<'a> {
+    let reason = "frame transform overflowed to a non-finite value";
+    Refusal {
+        kind: atoms::invalid_input(),
+        detail: detail_map(
+            env,
+            &[
+                (atoms::field(), "result".encode(env)),
+                (atoms::reason(), reason.encode(env)),
+            ],
+        ),
+        message: reason.to_string(),
+    }
+}
+
+fn vec3_finite((x, y, z): Vec3) -> bool {
+    x.is_finite() && y.is_finite() && z.is_finite()
+}
+
 fn index_error<'a>(env: Env<'a>, index: usize, len: usize) -> Refusal<'a> {
     Refusal {
         kind: atoms::index_out_of_range(),
@@ -1406,11 +1425,16 @@ fn eop_gmst_radians_with_tables<'a>(
     let res = (|| -> Result<f64, Refusal<'a>> {
         let tables = decode_time_tables(env, tables)?;
         let ts = time_scales_from_datetime_with_tables(env, &tables, datetime, mode)?;
-        with_ut1_validity(&ts, mode, |accepted| {
+        let val = with_ut1_validity(&ts, mode, |accepted| {
             greenwich_mean_sidereal_time_radians(accepted)
         })
         .map(|v| v.value)
-        .map_err(|err| frame_error(env, err))
+        .map_err(|err| frame_error(env, err))?;
+        if val.is_finite() {
+            Ok(val)
+        } else {
+            Err(non_finite_frame_result(env))
+        }
     })();
     encode_result(env, res)
 }
@@ -1426,9 +1450,14 @@ fn eop_gcrs_to_itrs_matrix_with_tables<'a>(
     let res = (|| -> Result<Vec<Vec3>, Refusal<'a>> {
         let tables = decode_time_tables(env, tables)?;
         let ts = time_scales_from_datetime_with_tables(env, &tables, datetime, mode)?;
-        with_ut1_validity(&ts, mode, gcrs_to_itrs_matrix)
+        let rows = with_ut1_validity(&ts, mode, gcrs_to_itrs_matrix)
             .map(|v| v.value.map(vector_tuple).to_vec())
-            .map_err(|err| frame_error(env, err))
+            .map_err(|err| frame_error(env, err))?;
+        if rows.iter().copied().all(vec3_finite) {
+            Ok(rows)
+        } else {
+            Err(non_finite_frame_result(env))
+        }
     })();
     encode_result(env, res)
 }
@@ -1455,11 +1484,16 @@ fn eop_teme_to_gcrs_with_tables<'a>(
             position_km: [x, y, z],
             velocity_km_s: [vx, vy, vz],
         };
-        with_ut1_validity(&ts, mode, |accepted| {
+        let (pos, vel) = with_ut1_validity(&ts, mode, |accepted| {
             teme_to_gcrs_compute(&state, accepted, false)
         })
         .map(|v| v.value)
-        .map_err(|err| frame_error(env, err))
+        .map_err(|err| frame_error(env, err))?;
+        if vec3_finite(pos) && vec3_finite(vel) {
+            Ok((pos, vel))
+        } else {
+            Err(non_finite_frame_result(env))
+        }
     })();
     encode_result(env, res)
 }
@@ -1478,11 +1512,16 @@ fn eop_gcrs_to_itrs_with_tables<'a>(
     let res = (|| -> Result<Vec3, Refusal<'a>> {
         let tables = decode_time_tables(env, tables)?;
         let ts = time_scales_from_datetime_with_tables(env, &tables, datetime, mode)?;
-        with_ut1_validity(&ts, mode, |accepted| {
+        let out = with_ut1_validity(&ts, mode, |accepted| {
             gcrs_to_itrs_compute(x, y, z, accepted, false)
         })
         .map(|v| v.value)
-        .map_err(|err| frame_error(env, err))
+        .map_err(|err| frame_error(env, err))?;
+        if vec3_finite(out) {
+            Ok(out)
+        } else {
+            Err(non_finite_frame_result(env))
+        }
     })();
     encode_result(env, res)
 }
@@ -1501,11 +1540,16 @@ fn eop_itrs_to_gcrs_with_tables<'a>(
     let res = (|| -> Result<Vec3, Refusal<'a>> {
         let tables = decode_time_tables(env, tables)?;
         let ts = time_scales_from_datetime_with_tables(env, &tables, datetime, mode)?;
-        with_ut1_validity(&ts, mode, |accepted| {
+        let out = with_ut1_validity(&ts, mode, |accepted| {
             itrs_to_gcrs_compute(x, y, z, accepted)
         })
         .map(|v| v.value)
-        .map_err(|err| frame_error(env, err))
+        .map_err(|err| frame_error(env, err))?;
+        if vec3_finite(out) {
+            Ok(out)
+        } else {
+            Err(non_finite_frame_result(env))
+        }
     })();
     encode_result(env, res)
 }
@@ -1533,11 +1577,16 @@ fn eop_gcrs_to_topocentric_with_tables<'a>(
             longitude_deg: lon_deg,
             altitude_km: alt_km,
         };
-        with_ut1_validity(&ts, mode, |accepted| {
+        let out = with_ut1_validity(&ts, mode, |accepted| {
             gcrs_to_topocentric_compute([x, y, z], &station, accepted, false)
         })
         .map(|v| v.value)
-        .map_err(|err| frame_error(env, err))
+        .map_err(|err| frame_error(env, err))?;
+        if vec3_finite(out) {
+            Ok(out)
+        } else {
+            Err(non_finite_frame_result(env))
+        }
     })();
     encode_result(env, res)
 }

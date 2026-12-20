@@ -434,12 +434,35 @@ fn decode_frame(value: String) -> Result<TerrestrialFrame, rustler::Atom> {
     frame_from_label(&value).ok_or_else(atoms::invalid_frame)
 }
 
+fn vec3_is_finite((x, y, z): Vec3) -> bool {
+    x.is_finite() && y.is_finite() && z.is_finite()
+}
+
+fn non_finite_result_error() -> FrameCatalogErrorTerm {
+    FrameCatalogErrorTerm {
+        kind: "invalid_input".to_string(),
+        field: Some("result".to_string()),
+        reason: Some("computation produced a non-finite value".to_string()),
+        from_frame: None,
+        to_frame: None,
+        epoch_year: None,
+    }
+}
+
 fn encode_state_result<'a>(
     env: Env<'a>,
     result: Result<TerrestrialState, FrameCatalogError>,
 ) -> Term<'a> {
     match result {
-        Ok(state) => (atoms::ok(), state_term(state)).encode(env),
+        Ok(state) => {
+            let term = state_term(state);
+            let vel_ok = term.velocity_m_per_year.is_none_or(vec3_is_finite);
+            if vec3_is_finite(term.position_m) && vel_ok {
+                (atoms::ok(), term).encode(env)
+            } else {
+                (atoms::error(), non_finite_result_error()).encode(env)
+            }
+        }
         Err(error) => (atoms::error(), error_term(error)).encode(env),
     }
 }
@@ -449,7 +472,14 @@ fn encode_position_result<'a>(
     result: Result<TerrestrialPositionM, FrameCatalogError>,
 ) -> Term<'a> {
     match result {
-        Ok(position) => (atoms::ok(), tuple3(position.as_array())).encode(env),
+        Ok(position) => {
+            let pos = tuple3(position.as_array());
+            if vec3_is_finite(pos) {
+                (atoms::ok(), pos).encode(env)
+            } else {
+                (atoms::error(), non_finite_result_error()).encode(env)
+            }
+        }
         Err(error) => (atoms::error(), error_term(error)).encode(env),
     }
 }
@@ -654,7 +684,14 @@ fn frame_catalog_plate_velocity<'a>(
     })();
     match parsed {
         Ok((pos, p, m)) => match position(pos).and_then(|pos| core_plate_velocity(pos, p, m)) {
-            Ok(v) => (atoms::ok(), tuple3(v.as_array())).encode(env),
+            Ok(v) => {
+                let vel = tuple3(v.as_array());
+                if vec3_is_finite(vel) {
+                    (atoms::ok(), vel).encode(env)
+                } else {
+                    (atoms::error(), non_finite_result_error()).encode(env)
+                }
+            }
             Err(e) => (atoms::error(), error_term(e)).encode(env),
         },
         Err(e) => (atoms::error(), *e).encode(env),
@@ -677,7 +714,17 @@ fn frame_catalog_plate_velocity_enu<'a>(
     })();
     match parsed {
         Ok((pos, p, m)) => match position(pos).and_then(|pos| core_plate_velocity_enu(pos, p, m)) {
-            Ok(enu) => (atoms::ok(), enu_term(enu)).encode(env),
+            Ok(enu) => {
+                let term = enu_term(enu);
+                if term.east_m_per_year.is_finite()
+                    && term.north_m_per_year.is_finite()
+                    && term.up_m_per_year.is_finite()
+                {
+                    (atoms::ok(), term).encode(env)
+                } else {
+                    (atoms::error(), non_finite_result_error()).encode(env)
+                }
+            }
             Err(e) => (atoms::error(), error_term(e)).encode(env),
         },
         Err(e) => (atoms::error(), *e).encode(env),
@@ -705,7 +752,14 @@ fn frame_catalog_plate_displacement<'a>(
     match parsed {
         Ok((pos, p, m, from_ep, to_ep)) => {
             match position(pos).and_then(|pos| core_plate_displacement(pos, p, m, from_ep, to_ep)) {
-                Ok(d) => (atoms::ok(), displacement_term(d)).encode(env),
+                Ok(d) => {
+                    let term = displacement_term(d);
+                    if term.dx_m.is_finite() && term.dy_m.is_finite() && term.dz_m.is_finite() {
+                        (atoms::ok(), term).encode(env)
+                    } else {
+                        (atoms::error(), non_finite_result_error()).encode(env)
+                    }
+                }
                 Err(e) => (atoms::error(), error_term(e)).encode(env),
             }
         }

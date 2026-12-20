@@ -541,6 +541,28 @@ fn encode_lookup_result<'a, T: Encoder>(
     }
 }
 
+fn check_finite_lookup(
+    result: Result<f64, GeoidLookupError>,
+    field: &'static str,
+) -> Result<f64, GeoidLookupError> {
+    let val = result?;
+    if val.is_finite() {
+        Ok(val)
+    } else {
+        Err(GeoidLookupError::NonFiniteCoordinate { field })
+    }
+}
+
+fn check_finite_opt_lookup(
+    result: Result<Option<f64>, GeoidLookupError>,
+    field: &'static str,
+) -> Result<Option<f64>, GeoidLookupError> {
+    match result? {
+        Some(val) if !val.is_finite() => Err(GeoidLookupError::NonFiniteCoordinate { field }),
+        other => Ok(other),
+    }
+}
+
 fn decode_grid_handle(term: Term<'_>) -> Result<ResourceArc<GeoidGridResource>, String> {
     term.decode::<ResourceArc<GeoidGridResource>>()
         .map_err(|_| "invalid GeoidGrid handle".to_string())
@@ -1340,8 +1362,11 @@ fn geoid_grid_orthometric_height_checked_rad<'a>(
     ) {
         (Ok(res), Ok(h), Ok(lat), Ok(lon), Ok(frame), Ok(m)) => encode_lookup_result(
             env,
-            res.grid
-                .orthometric_height_checked_rad(h, lat, lon, &frame, m),
+            check_finite_lookup(
+                res.grid
+                    .orthometric_height_checked_rad(h, lat, lon, &frame, m),
+                "height",
+            ),
         ),
         (Err(e), _, _, _, _, _)
         | (_, Err(e), _, _, _, _)
@@ -1373,8 +1398,11 @@ fn geoid_grid_orthometric_height_checked_deg<'a>(
     ) {
         (Ok(res), Ok(h), Ok(lat), Ok(lon), Ok(frame), Ok(m)) => encode_lookup_result(
             env,
-            res.grid
-                .orthometric_height_checked_deg(h, lat, lon, &frame, m),
+            check_finite_lookup(
+                res.grid
+                    .orthometric_height_checked_deg(h, lat, lon, &frame, m),
+                "height",
+            ),
         ),
         (Err(e), _, _, _, _, _)
         | (_, Err(e), _, _, _, _)
@@ -1406,8 +1434,11 @@ fn geoid_grid_ellipsoidal_height_checked_rad<'a>(
     ) {
         (Ok(res), Ok(h), Ok(lat), Ok(lon), Ok(frame), Ok(m)) => encode_lookup_result(
             env,
-            res.grid
-                .ellipsoidal_height_checked_rad(h, lat, lon, &frame, m),
+            check_finite_lookup(
+                res.grid
+                    .ellipsoidal_height_checked_rad(h, lat, lon, &frame, m),
+                "height",
+            ),
         ),
         (Err(e), _, _, _, _, _)
         | (_, Err(e), _, _, _, _)
@@ -1439,8 +1470,11 @@ fn geoid_grid_ellipsoidal_height_checked_deg<'a>(
     ) {
         (Ok(res), Ok(h), Ok(lat), Ok(lon), Ok(frame), Ok(m)) => encode_lookup_result(
             env,
-            res.grid
-                .ellipsoidal_height_checked_deg(h, lat, lon, &frame, m),
+            check_finite_lookup(
+                res.grid
+                    .ellipsoidal_height_checked_deg(h, lat, lon, &frame, m),
+                "height",
+            ),
         ),
         (Err(e), _, _, _, _, _)
         | (_, Err(e), _, _, _, _)
@@ -1472,8 +1506,11 @@ fn geoid_grid_orthometric_height_or_gap_rad<'a>(
     ) {
         (Ok(res), Ok(h), Ok(lat), Ok(lon), Ok(frame), Ok(m)) => encode_lookup_result(
             env,
-            res.grid
-                .orthometric_height_or_gap_rad(h, lat, lon, &frame, m),
+            check_finite_opt_lookup(
+                res.grid
+                    .orthometric_height_or_gap_rad(h, lat, lon, &frame, m),
+                "height",
+            ),
         ),
         (Err(e), _, _, _, _, _)
         | (_, Err(e), _, _, _, _)
@@ -1505,8 +1542,11 @@ fn geoid_grid_orthometric_height_or_gap_deg<'a>(
     ) {
         (Ok(res), Ok(h), Ok(lat), Ok(lon), Ok(frame), Ok(m)) => encode_lookup_result(
             env,
-            res.grid
-                .orthometric_height_or_gap_deg(h, lat, lon, &frame, m),
+            check_finite_opt_lookup(
+                res.grid
+                    .orthometric_height_or_gap_deg(h, lat, lon, &frame, m),
+                "height",
+            ),
         ),
         (Err(e), _, _, _, _, _)
         | (_, Err(e), _, _, _, _)
@@ -1538,8 +1578,11 @@ fn geoid_grid_ellipsoidal_height_or_gap_rad<'a>(
     ) {
         (Ok(res), Ok(h), Ok(lat), Ok(lon), Ok(frame), Ok(m)) => encode_lookup_result(
             env,
-            res.grid
-                .ellipsoidal_height_or_gap_rad(h, lat, lon, &frame, m),
+            check_finite_opt_lookup(
+                res.grid
+                    .ellipsoidal_height_or_gap_rad(h, lat, lon, &frame, m),
+                "height",
+            ),
         ),
         (Err(e), _, _, _, _, _)
         | (_, Err(e), _, _, _, _)
@@ -1571,8 +1614,11 @@ fn geoid_grid_ellipsoidal_height_or_gap_deg<'a>(
     ) {
         (Ok(res), Ok(h), Ok(lat), Ok(lon), Ok(frame), Ok(m)) => encode_lookup_result(
             env,
-            res.grid
-                .ellipsoidal_height_or_gap_deg(h, lat, lon, &frame, m),
+            check_finite_opt_lookup(
+                res.grid
+                    .ellipsoidal_height_or_gap_deg(h, lat, lon, &frame, m),
+                "height",
+            ),
         ),
         (Err(e), _, _, _, _, _)
         | (_, Err(e), _, _, _, _)

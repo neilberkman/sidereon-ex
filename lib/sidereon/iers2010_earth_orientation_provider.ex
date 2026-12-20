@@ -3,6 +3,7 @@ defmodule Sidereon.Iers2010EarthOrientationProvider do
 
   alias Sidereon.EOP
   alias Sidereon.NIF
+  alias Sidereon.Validation.Terms
 
   @enforce_keys [:handle]
   defstruct [:handle]
@@ -117,10 +118,34 @@ defmodule Sidereon.Iers2010EarthOrientationProvider do
   @spec new_with_leap_seconds([Iers2010EopSample.t()], [EOP.LeapSecondEntry.t()] | EOP.LeapSecondFile.t()) ::
           {:ok, t()} | {:error, FrameTransformError.t() | EOP.EopFileError.t()}
   def new_with_leap_seconds(samples, leap_seconds) do
-    with {:ok, leap_terms} <- EOP.encode_leap_entries(leap_seconds) do
-      case NIF.iers2010_new_with_leap_seconds(samples, leap_terms) do
+    with {:ok, validated_samples} <- validate_samples(samples),
+         {:ok, leap_terms} <- EOP.encode_leap_entries(leap_seconds) do
+      case NIF.iers2010_new_with_leap_seconds(validated_samples, leap_terms) do
         {:ok, handle} -> {:ok, %__MODULE__{handle: handle}}
         {:error, details} -> {:error, struct!(FrameTransformError, details)}
+      end
+    end
+  end
+
+  defp validate_samples(samples) do
+    with {:ok, list} <-
+           Terms.list(samples, fn _ ->
+             %FrameTransformError{
+               kind: :invalid_input,
+               detail: %{field: "samples", reason: "expected list of Iers2010EopSample"},
+               message: "expected list of Iers2010EopSample"
+             }
+           end) do
+      list
+      |> Enum.reduce_while({:ok, []}, fn s, {:ok, acc} ->
+        case EOP.validate_iers2010_sample(s) do
+          {:ok, valid} -> {:cont, {:ok, [valid | acc]}}
+          {:error, _} = err -> {:halt, err}
+        end
+      end)
+      |> case do
+        {:ok, rev} -> {:ok, Enum.reverse(rev)}
+        {:error, _} = err -> err
       end
     end
   end

@@ -12,6 +12,7 @@ defmodule Sidereon.Conjunction do
   alias Sidereon.NIF
   alias Sidereon.NifCall
   alias Sidereon.SGP4
+  alias Sidereon.Validation.{Numbers, Options, Terms}
 
   @default_coarse_step_seconds 0.0
   @default_time_tolerance_seconds 0.0
@@ -449,9 +450,10 @@ defmodule Sidereon.Conjunction do
     )
   end
 
-  defp screen_tca_catalog_impl(nif, catalog, window_start_jd, window_end_jd, miss_distance_threshold_km, opts)
-       when is_list(catalog) and is_number(miss_distance_threshold_km) do
-    with {:ok, entries} <- encode_catalog_entries(catalog),
+  defp screen_tca_catalog_impl(nif, catalog, window_start_jd, window_end_jd, miss_distance_threshold_km, opts) do
+    with {:ok, catalog} <- Terms.list(catalog, fn _ -> :invalid_catalog end),
+         {:ok, threshold_f} <- Numbers.finite_float(miss_distance_threshold_km, on_error: fn _ -> :invalid_input end),
+         {:ok, entries} <- encode_catalog_entries(catalog),
          {:ok, {start_whole, start_fraction}} <- split_jd(window_start_jd),
          {:ok, {end_whole, end_fraction}} <- split_jd(window_end_jd),
          {:ok, %{coarse_step_seconds: step, time_tolerance_seconds: tol, max_grid_memory_bytes: mem}} <-
@@ -462,7 +464,7 @@ defmodule Sidereon.Conjunction do
              start_fraction,
              end_whole,
              end_fraction,
-             miss_distance_threshold_km / 1.0,
+             threshold_f,
              step,
              tol,
              mem
@@ -535,49 +537,52 @@ defmodule Sidereon.Conjunction do
 
   defp encode_catalog_source(_name, other, _opsmode, idx), do: {:error, {:invalid_catalog_entry, idx, other}}
 
-  @max_usize 18_446_744_073_709_551_615
+  @allowed_catalog_options [:coarse_step_seconds, :time_tolerance_seconds, :max_grid_memory_bytes]
+  @unsupported_catalog_options [:method, :primary_covariance_km2, :secondary_covariance_km2]
 
-  defp catalog_options(%TcaCatalogScreeningOptions{} = opts) do
-    catalog_options(
-      coarse_step_seconds: opts.coarse_step_seconds,
-      time_tolerance_seconds: opts.time_tolerance_seconds,
-      max_grid_memory_bytes: opts.max_grid_memory_bytes
-    )
-  end
+  defp catalog_options(opts) do
+    with {:ok, validated} <-
+           Options.validate(opts,
+             struct: TcaCatalogScreeningOptions,
+             allowed: @allowed_catalog_options,
+             unsupported: @unsupported_catalog_options,
+             on_error: fn
+               {:unsupported, key} -> {:invalid_option, key}
+               {:unknown, key} -> {:invalid_option, key}
+               _ -> {:invalid_option, :options}
+             end
+           ) do
+      kw =
+        case validated do
+          %TcaCatalogScreeningOptions{} = s ->
+            [
+              coarse_step_seconds: s.coarse_step_seconds,
+              time_tolerance_seconds: s.time_tolerance_seconds,
+              max_grid_memory_bytes: s.max_grid_memory_bytes
+            ]
 
-  defp catalog_options(opts) when is_list(opts) do
-    allowed = [:coarse_step_seconds, :time_tolerance_seconds, :max_grid_memory_bytes]
+          list ->
+            list
+        end
 
-    if Keyword.keyword?(opts) do
-      case Enum.find(Keyword.keys(opts), &(&1 not in allowed)) do
-        nil ->
-          with {:ok, finder} <- finder_options(opts) do
-            mem =
-              case Keyword.fetch(opts, :max_grid_memory_bytes) do
-                :error -> default_catalog_grid_memory_bytes()
-                {:ok, nil} -> default_catalog_grid_memory_bytes()
-                {:ok, value} -> value
-              end
-
-            if is_integer(mem) and mem >= 0 and mem <= @max_usize do
-              {:ok, Map.put(finder, :max_grid_memory_bytes, mem)}
-            else
-              {:error, {:invalid_option, :max_grid_memory_bytes}}
-            end
-          end
-
-        unknown ->
-          {:error, {:invalid_option, unknown}}
+      with {:ok, finder} <- finder_options(kw),
+           {:ok, mem} <- validate_catalog_memory_bytes(kw) do
+        {:ok, Map.put(finder, :max_grid_memory_bytes, mem)}
       end
-    else
-      {:error, {:invalid_option, :options}}
     end
   end
 
-  defp catalog_options(_other), do: {:error, {:invalid_option, :options}}
+  defp validate_catalog_memory_bytes(kw) do
+    case Keyword.fetch(kw, :max_grid_memory_bytes) do
+      :error -> {:ok, default_catalog_grid_memory_bytes()}
+      {:ok, nil} -> {:ok, default_catalog_grid_memory_bytes()}
+      {:ok, value} -> Numbers.integer(value, :usize, on_error: fn _ -> {:invalid_option, :max_grid_memory_bytes} end)
+    end
+  end
 
-  defp split_jd({whole, fraction}) when is_number(whole) and is_number(fraction),
-    do: {:ok, {whole / 1.0, fraction / 1.0}}
+  defp split_jd({whole, fraction} = value) do
+    Numbers.finite_pair({whole, fraction}, on_error: fn _ -> {:invalid_julian_date, value} end)
+  end
 
   defp split_jd(value), do: {:error, {:invalid_julian_date, value}}
 
@@ -613,13 +618,10 @@ defmodule Sidereon.Conjunction do
   defp non_negative_number(opts, key, default) do
     value = Keyword.get(opts, key, default)
 
-    if is_number(value) and value >= 0.0 do
-      {:ok, if(value == 0, do: 0.0, else: value / 1.0)}
-    else
-      {:error, {:invalid_option, key}}
+    case Numbers.finite_float(value) do
+      {:ok, f} when f >= 0.0 -> {:ok, f}
+      _ -> {:error, {:invalid_option, key}}
     end
-  rescue
-    ArithmeticError -> {:error, {:invalid_option, key}}
   end
 
   defp tle_pairs(secondaries) do
