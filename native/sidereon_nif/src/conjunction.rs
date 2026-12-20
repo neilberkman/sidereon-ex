@@ -1,12 +1,17 @@
-use rustler::{Atom, Encoder, Env, NifResult, Term};
+use crate::propagation::{elements_from_map, opsmode_from_term};
+use rustler::{Atom, Encoder, Env, NifMap, NifResult, Term};
 use sidereon_core::astro::conjunction::PcMethod;
 use sidereon_core::astro::sgp4::JulianDate;
 use sidereon_core::astro::tca::{
     find_tca_candidates_between_tles, find_tca_conjunctions_between_tles,
-    screen_tca_candidates_from_tle_catalog_parallel,
-    screen_tca_conjunctions_from_tle_catalog_parallel, TcaCandidate, TcaConjunction,
-    TcaFinderOptions, TcaPcOptions, TcaScreeningConjunctionHit, TcaScreeningHit, TcaTle, TcaWindow,
+    screen_tca_candidates_from_tle_catalog_parallel, screen_tca_catalog_parallel,
+    screen_tca_catalog_serial, screen_tca_conjunctions_from_tle_catalog_parallel, TcaCandidate,
+    TcaCatalogEntry, TcaCatalogHit, TcaCatalogSatelliteError, TcaCatalogScreeningOptions,
+    TcaCatalogScreeningReport, TcaCatalogStageCounts, TcaConjunction, TcaFinderOptions,
+    TcaPcOptions, TcaScreeningConjunctionHit, TcaScreeningHit, TcaTle, TcaWindow,
+    DEFAULT_CATALOG_GRID_MEMORY_BYTES,
 };
+use sidereon_core::astro::tle;
 
 type Vec3 = (f64, f64, f64);
 type CandidateTerm = (f64, f64, f64, f64, f64, Vec3, Vec3);
@@ -291,4 +296,219 @@ pub(crate) fn screen_tca_conjunctions_impl<'a>(
             .collect::<Vec<ScreeningConjunctionHitTerm>>()
     });
     Ok(encode_result(env, result))
+}
+
+// --- 4.7 All-against-all TCA catalog screening ------------------------------
+
+#[derive(NifMap)]
+#[rustler(encode)]
+struct CatalogHitTerm {
+    primary_index: usize,
+    primary_name: String,
+    secondary_index: usize,
+    secondary_name: String,
+    candidate: CandidateTerm,
+}
+
+#[derive(NifMap)]
+#[rustler(encode)]
+struct CatalogSatelliteErrorTerm {
+    index: usize,
+    name: String,
+    error: String,
+}
+
+#[derive(NifMap)]
+#[rustler(encode)]
+struct CatalogStageCountsTerm {
+    pairs_total: u64,
+    discarded_radial: u64,
+    discarded_orbit_geometry: u64,
+    discarded_time_window: u64,
+    discarded_grid: u64,
+    searched_pairs: u64,
+    unbounded_satellites: usize,
+    time_tiles: usize,
+}
+
+#[derive(NifMap)]
+#[rustler(encode)]
+struct CatalogScreeningReportTerm {
+    hits: Vec<CatalogHitTerm>,
+    errors: Vec<CatalogSatelliteErrorTerm>,
+    stats: CatalogStageCountsTerm,
+}
+
+impl From<TcaCatalogStageCounts> for CatalogStageCountsTerm {
+    fn from(s: TcaCatalogStageCounts) -> Self {
+        Self {
+            pairs_total: s.pairs_total,
+            discarded_radial: s.discarded_radial,
+            discarded_orbit_geometry: s.discarded_orbit_geometry,
+            discarded_time_window: s.discarded_time_window,
+            discarded_grid: s.discarded_grid,
+            searched_pairs: s.searched_pairs,
+            unbounded_satellites: s.unbounded_satellites,
+            time_tiles: s.time_tiles,
+        }
+    }
+}
+
+impl From<TcaCatalogScreeningReport> for CatalogScreeningReportTerm {
+    fn from(report: TcaCatalogScreeningReport) -> Self {
+        Self {
+            hits: report
+                .hits
+                .into_iter()
+                .map(
+                    |TcaCatalogHit {
+                         primary_index,
+                         primary_name,
+                         secondary_index,
+                         secondary_name,
+                         candidate,
+                         ..
+                     }| CatalogHitTerm {
+                        primary_index,
+                        primary_name,
+                        secondary_index,
+                        secondary_name,
+                        candidate: candidate_term(candidate),
+                    },
+                )
+                .collect(),
+            errors: report
+                .errors
+                .into_iter()
+                .map(
+                    |TcaCatalogSatelliteError {
+                         index, name, error, ..
+                     }| CatalogSatelliteErrorTerm {
+                        index,
+                        name,
+                        error: error.to_string(),
+                    },
+                )
+                .collect(),
+            stats: CatalogStageCountsTerm::from(report.stats),
+        }
+    }
+}
+
+fn decode_catalog_entries<'a>(
+    env: Env<'a>,
+    entries: Vec<(String, Term<'a>, Term<'a>)>,
+) -> Result<Vec<TcaCatalogEntry>, String> {
+    let mut out = Vec::with_capacity(entries.len());
+    for (idx, (name, source, opsmode_term)) in entries.into_iter().enumerate() {
+        let opsmode = opsmode_from_term(env, opsmode_term)
+            .map_err(|_| format!("invalid opsmode at catalog entry {idx}"))?;
+        let elements = if let Ok((line1, line2)) = source.decode::<(String, String)>() {
+            let parsed =
+                tle::parse_with_policy(line1.trim(), line2.trim(), tle::TlePolicy::Strict)
+                    .map_err(|e| format!("invalid TLE at catalog entry {idx} ({name}): {e}"))?;
+            parsed
+                .elements
+                .to_element_set()
+                .map_err(|e| format!("invalid TLE elements at catalog entry {idx} ({name}): {e}"))?
+        } else {
+            elements_from_map(env, source)
+                .map_err(|_| format!("invalid elements map at catalog entry {idx} ({name})"))?
+        };
+        out.push(TcaCatalogEntry::new(name, elements).with_opsmode(opsmode));
+    }
+    Ok(out)
+}
+
+#[rustler::nif]
+fn tca_default_catalog_grid_memory_bytes() -> usize {
+    DEFAULT_CATALOG_GRID_MEMORY_BYTES
+}
+
+#[allow(clippy::too_many_arguments)]
+fn screen_tca_catalog_nif<'a>(
+    env: Env<'a>,
+    entries: Vec<(String, Term<'a>, Term<'a>)>,
+    start_whole: f64,
+    start_fraction: f64,
+    end_whole: f64,
+    end_fraction: f64,
+    miss_distance_threshold_km: f64,
+    coarse_step_seconds: f64,
+    time_tolerance_seconds: f64,
+    max_grid_memory_bytes: usize,
+    parallel: bool,
+) -> Term<'a> {
+    let catalog = match decode_catalog_entries(env, entries) {
+        Ok(c) => c,
+        Err(msg) => return (atoms::error(), msg).encode(env),
+    };
+    let window = tca_window(start_whole, start_fraction, end_whole, end_fraction);
+    let options = TcaCatalogScreeningOptions::new()
+        .with_finder(finder_options(coarse_step_seconds, time_tolerance_seconds))
+        .with_max_grid_memory_bytes(max_grid_memory_bytes);
+    let result = if parallel {
+        screen_tca_catalog_parallel(&catalog, window, miss_distance_threshold_km, options)
+    } else {
+        screen_tca_catalog_serial(&catalog, window, miss_distance_threshold_km, options)
+    };
+    encode_result(env, result.map(CatalogScreeningReportTerm::from))
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(clippy::too_many_arguments)]
+fn tca_screen_catalog_serial<'a>(
+    env: Env<'a>,
+    entries: Vec<(String, Term<'a>, Term<'a>)>,
+    start_whole: f64,
+    start_fraction: f64,
+    end_whole: f64,
+    end_fraction: f64,
+    miss_distance_threshold_km: f64,
+    coarse_step_seconds: f64,
+    time_tolerance_seconds: f64,
+    max_grid_memory_bytes: usize,
+) -> Term<'a> {
+    screen_tca_catalog_nif(
+        env,
+        entries,
+        start_whole,
+        start_fraction,
+        end_whole,
+        end_fraction,
+        miss_distance_threshold_km,
+        coarse_step_seconds,
+        time_tolerance_seconds,
+        max_grid_memory_bytes,
+        false,
+    )
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(clippy::too_many_arguments)]
+fn tca_screen_catalog_parallel<'a>(
+    env: Env<'a>,
+    entries: Vec<(String, Term<'a>, Term<'a>)>,
+    start_whole: f64,
+    start_fraction: f64,
+    end_whole: f64,
+    end_fraction: f64,
+    miss_distance_threshold_km: f64,
+    coarse_step_seconds: f64,
+    time_tolerance_seconds: f64,
+    max_grid_memory_bytes: usize,
+) -> Term<'a> {
+    screen_tca_catalog_nif(
+        env,
+        entries,
+        start_whole,
+        start_fraction,
+        end_whole,
+        end_fraction,
+        miss_distance_threshold_km,
+        coarse_step_seconds,
+        time_tolerance_seconds,
+        max_grid_memory_bytes,
+        true,
+    )
 }

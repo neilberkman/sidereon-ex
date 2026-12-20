@@ -11,6 +11,8 @@ defmodule Sidereon.Astro.Almanac do
   alias Sidereon.NifCall
 
   @type time :: DateTime.t() | NaiveDateTime.t() | {tuple(), tuple()}
+  @type time_scale :: :tt | :tdb
+  @type split_jd :: {number() | :infinity | :neg_infinity | :nan, number() | :infinity | :neg_infinity | :nan}
 
   @doc "Find equinoxes and solstices."
   def seasons(window, opts \\ []), do: seasons(:analytic, window, opts)
@@ -88,6 +90,116 @@ defmodule Sidereon.Astro.Almanac do
 
   def lunar_solar_eclipses!(window, opts \\ []), do: bang(lunar_solar_eclipses(window, opts))
   def lunar_solar_eclipses!(source, window, opts), do: bang(lunar_solar_eclipses(source, window, opts))
+
+  @doc """
+  Find equinoxes and solstices over a split-Julian-date window in `:tt` or `:tdb`.
+  Accepts Julian dates in `[-1.0e9, 1.0e9]`, including dates before year 0 and negative JDs.
+  """
+  @spec seasons_jd(time_scale(), {split_jd(), split_jd()}, keyword()) ::
+          {:ok, [%{time_jd: {float(), float()}, scale: time_scale(), kind: atom()}]} | {:error, term()}
+  def seasons_jd(scale, {start_jd, end_jd}, opts \\ []) when is_atom(scale) or is_binary(scale) do
+    seasons_jd(:analytic, scale, {start_jd, end_jd}, opts)
+  end
+
+  @spec seasons_jd(:analytic | Ephemeris.t(), time_scale(), {split_jd(), split_jd()}, keyword()) ::
+          {:ok, [%{time_jd: {float(), float()}, scale: time_scale(), kind: atom()}]} | {:error, term()}
+  def seasons_jd(:analytic, scale, {start_jd, end_jd}, opts) do
+    call_jd_events(:almanac_seasons_jd_analytic, [scale, start_jd, end_jd], opts)
+  end
+
+  def seasons_jd(%Ephemeris{handle: handle}, scale, {start_jd, end_jd}, opts) do
+    call_jd_events(:almanac_seasons_jd_spk, [handle, scale, start_jd, end_jd], opts)
+  end
+
+  def seasons_jd!(scale, window, opts \\ []), do: bang(seasons_jd(scale, window, opts))
+  def seasons_jd!(source, scale, window, opts), do: bang(seasons_jd(source, scale, window, opts))
+
+  @doc """
+  Find principal Moon phases over a split-Julian-date window in `:tt` or `:tdb`.
+  """
+  @spec moon_phases_jd(time_scale(), {split_jd(), split_jd()}, keyword()) ::
+          {:ok, [%{time_jd: {float(), float()}, scale: time_scale(), kind: atom()}]} | {:error, term()}
+  def moon_phases_jd(scale, {start_jd, end_jd}, opts \\ []) when is_atom(scale) or is_binary(scale) do
+    moon_phases_jd(:analytic, scale, {start_jd, end_jd}, opts)
+  end
+
+  @spec moon_phases_jd(:analytic | Ephemeris.t(), time_scale(), {split_jd(), split_jd()}, keyword()) ::
+          {:ok, [%{time_jd: {float(), float()}, scale: time_scale(), kind: atom()}]} | {:error, term()}
+  def moon_phases_jd(:analytic, scale, {start_jd, end_jd}, opts) do
+    call_jd_events(:almanac_moon_phases_jd_analytic, [scale, start_jd, end_jd], opts)
+  end
+
+  def moon_phases_jd(%Ephemeris{handle: handle}, scale, {start_jd, end_jd}, opts) do
+    call_jd_events(:almanac_moon_phases_jd_spk, [handle, scale, start_jd, end_jd], opts)
+  end
+
+  def moon_phases_jd!(scale, window, opts \\ []), do: bang(moon_phases_jd(scale, window, opts))
+  def moon_phases_jd!(source, scale, window, opts), do: bang(moon_phases_jd(source, scale, window, opts))
+
+  @doc """
+  Compute the continuous Moon phase angle (`wrap360(L_moon - L_sun)`, degrees) at a
+  split Julian date in `:tt` or `:tdb`.
+  """
+  @spec moon_phase_deg_jd(time_scale(), split_jd()) :: {:ok, float()} | {:error, term()}
+  def moon_phase_deg_jd(scale, at_jd) when is_atom(scale) or is_binary(scale) do
+    moon_phase_deg_jd(:analytic, scale, at_jd)
+  end
+
+  @spec moon_phase_deg_jd(:analytic | Ephemeris.t(), time_scale(), split_jd()) ::
+          {:ok, float()} | {:error, term()}
+  def moon_phase_deg_jd(:analytic, scale, at_jd) do
+    NIF.almanac_moon_phase_deg_jd_analytic(scale, at_jd)
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :almanac_moon_phase_deg_jd_analytic)
+  end
+
+  def moon_phase_deg_jd(%Ephemeris{handle: handle}, scale, at_jd) do
+    NIF.almanac_moon_phase_deg_jd_spk(handle, scale, at_jd)
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :almanac_moon_phase_deg_jd_spk)
+  end
+
+  def moon_phase_deg_jd!(scale, at_jd), do: bang(moon_phase_deg_jd(scale, at_jd))
+  def moon_phase_deg_jd!(source, scale, at_jd), do: bang(moon_phase_deg_jd(source, scale, at_jd))
+
+  @doc """
+  Find lunar and solar eclipses whose maxima fall inside a split-Julian-date window
+  in `:tt` or `:tdb`.
+  """
+  @spec lunar_solar_eclipses_jd(time_scale(), {split_jd(), split_jd()}, keyword()) ::
+          {:ok, [map()]} | {:error, term()}
+  def lunar_solar_eclipses_jd(scale, {start_jd, end_jd}, opts \\ []) when is_atom(scale) or is_binary(scale) do
+    lunar_solar_eclipses_jd(:analytic, scale, {start_jd, end_jd}, opts)
+  end
+
+  @spec lunar_solar_eclipses_jd(:analytic | Ephemeris.t(), time_scale(), {split_jd(), split_jd()}, keyword()) ::
+          {:ok, [map()]} | {:error, term()}
+  def lunar_solar_eclipses_jd(:analytic, scale, {start_jd, end_jd}, opts) do
+    call_jd_events(:almanac_lunar_solar_eclipses_jd_analytic, [scale, start_jd, end_jd], opts)
+  end
+
+  def lunar_solar_eclipses_jd(%Ephemeris{handle: handle}, scale, {start_jd, end_jd}, opts) do
+    call_jd_events(:almanac_lunar_solar_eclipses_jd_spk, [handle, scale, start_jd, end_jd], opts)
+  end
+
+  def lunar_solar_eclipses_jd!(scale, window, opts \\ []), do: bang(lunar_solar_eclipses_jd(scale, window, opts))
+
+  def lunar_solar_eclipses_jd!(source, scale, window, opts),
+    do: bang(lunar_solar_eclipses_jd(source, scale, window, opts))
+
+  defp call_jd_events(nif, args, opts) do
+    step = Keyword.get(opts, :step_seconds, default_step(nif)) / 1.0
+    tol = Keyword.get(opts, :time_tolerance_seconds, 1.0) / 1.0
+
+    case apply(NIF, nif, args ++ [step, tol]) do
+      {:ok, rows} -> {:ok, Enum.map(rows, &jd_event_row/1)}
+      {:error, _} = err -> err
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, nif)
+  end
+
+  defp jd_event_row(%{kind: kind} = row), do: Map.put(row, :kind, kind_atom(kind))
 
   defp call_events(nif, args, opts) do
     step = Keyword.get(opts, :step_seconds, default_step(nif)) / 1.0

@@ -160,6 +160,9 @@ defmodule Sidereon.Propagator.Analytic do
     @type t :: %__MODULE__{elements: CircularElements.t() | KeplerianElements.t(), iterations: non_neg_integer()}
   end
 
+  @typedoc "Coefficient variant for Eckstein-Hechler analytic propagation (`:orekit` default or `:published`)."
+  @type eckstein_hechler_terms :: :orekit | :published
+
   @doc "Compute mean elements with the Eckstein-Hechler theory."
   @spec eckstein_hechler_mean_elements(state(), ZonalHarmonics.t(), MeanConversionOptions.t()) ::
           {:ok, MeanElements.t()} | {:error, AnalyticPropagationError.t()}
@@ -171,11 +174,39 @@ defmodule Sidereon.Propagator.Analytic do
     end
   end
 
+  @doc "Compute mean elements with the Eckstein-Hechler theory using the chosen coefficient variant."
+  @spec eckstein_hechler_mean_elements_with_terms(
+          state(),
+          ZonalHarmonics.t(),
+          MeanConversionOptions.t(),
+          eckstein_hechler_terms()
+        ) :: {:ok, MeanElements.t()} | {:error, AnalyticPropagationError.t()}
+  def eckstein_hechler_mean_elements_with_terms(state, gravity, options, terms)
+      when terms in [:orekit, :published] do
+    result = NIF.analytic_eckstein_hechler_mean_elements_with_terms(native_state(state), gravity, options, terms)
+
+    with {:ok, {elements, iterations}} <- decode(result) do
+      {:ok, %MeanElements{elements: struct!(CircularElements, elements), iterations: iterations}}
+    end
+  end
+
   @doc "Compute osculating elements with the Eckstein-Hechler theory."
   @spec eckstein_hechler_osculating_elements(CircularElements.t(), ZonalHarmonics.t()) ::
           {:ok, CircularElements.t()} | {:error, AnalyticPropagationError.t()}
   def eckstein_hechler_osculating_elements(elements, gravity) do
     result = NIF.analytic_eckstein_hechler_osculating_elements(elements, gravity)
+    decode(result, CircularElements)
+  end
+
+  @doc "Compute osculating elements with the Eckstein-Hechler theory using the chosen coefficient variant."
+  @spec eckstein_hechler_osculating_elements_with_terms(
+          CircularElements.t(),
+          ZonalHarmonics.t(),
+          eckstein_hechler_terms()
+        ) :: {:ok, CircularElements.t()} | {:error, AnalyticPropagationError.t()}
+  def eckstein_hechler_osculating_elements_with_terms(elements, gravity, terms)
+      when terms in [:orekit, :published] do
+    result = NIF.analytic_eckstein_hechler_osculating_elements_with_terms(elements, gravity, terms)
     decode(result, CircularElements)
   end
 
@@ -193,11 +224,39 @@ defmodule Sidereon.Propagator.Analytic do
     def new(state, gravity, options),
       do: decode_handle(NIF.analytic_eckstein_hechler_new(Analytic.native_state(state), gravity, options))
 
+    @doc "Construct a propagator from an osculating Cartesian state using the chosen coefficient variant."
+    @spec new_with_terms(
+            Analytic.state(),
+            ZonalHarmonics.t(),
+            MeanConversionOptions.t(),
+            Analytic.eckstein_hechler_terms()
+          ) :: {:ok, t()} | {:error, AnalyticPropagationError.t()}
+    def new_with_terms(state, gravity, options, terms) when terms in [:orekit, :published],
+      do:
+        decode_handle(NIF.analytic_eckstein_hechler_new_with_terms(Analytic.native_state(state), gravity, options, terms))
+
     @doc "Construct a propagator from mean elements at a TDB epoch."
     @spec from_mean_elements(number(), CircularElements.t(), ZonalHarmonics.t()) ::
             {:ok, t()} | {:error, AnalyticPropagationError.t()}
     def from_mean_elements(epoch, elements, gravity),
       do: decode_handle(NIF.analytic_eckstein_hechler_from_mean_elements(epoch / 1.0, elements, gravity))
+
+    @doc "Construct a propagator from mean elements at a TDB epoch using the chosen coefficient variant."
+    @spec from_mean_elements_with_terms(
+            number(),
+            CircularElements.t(),
+            ZonalHarmonics.t(),
+            Analytic.eckstein_hechler_terms()
+          ) :: {:ok, t()} | {:error, AnalyticPropagationError.t()}
+    def from_mean_elements_with_terms(epoch, elements, gravity, terms) when terms in [:orekit, :published],
+      do:
+        decode_handle(
+          NIF.analytic_eckstein_hechler_from_mean_elements_with_terms(epoch / 1.0, elements, gravity, terms)
+        )
+
+    @doc "Return the coefficient variant (`:orekit` or `:published`) evaluated by this propagator."
+    @spec terms(t()) :: Analytic.eckstein_hechler_terms()
+    def terms(%__MODULE__{handle: handle}), do: NIF.analytic_eckstein_hechler_propagator_terms(handle)
 
     @doc "Return the osculating Cartesian state at the requested epoch."
     @spec propagate(t(), number()) :: {:ok, Analytic.state()} | {:error, AnalyticPropagationError.t()}

@@ -8,8 +8,10 @@ defmodule Sidereon.Conjunction do
   uses the core fixed-step default: `60.0` s step or `1.0e-3` s tolerance).
   """
 
+  alias Sidereon.Elements
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.SGP4
 
   @default_coarse_step_seconds 0.0
   @default_time_tolerance_seconds 0.0
@@ -34,6 +36,112 @@ defmodule Sidereon.Conjunction do
           sigma_x_km: float(),
           sigma_z_km: float()
         }
+
+  defmodule TcaCatalogEntry do
+    @moduledoc """
+    One named satellite entry in an all-against-all TCA catalog screen.
+
+    `elements` may be a `%Sidereon.Elements{}` struct or a `{line1, line2}` TLE
+    line pair. `opsmode` defaults to `:improved` (matching `sidereon-core`).
+    """
+    @enforce_keys [:name, :elements]
+    defstruct [:name, :elements, opsmode: :improved]
+
+    @type t :: %__MODULE__{
+            name: String.t(),
+            elements: Sidereon.Elements.t() | {String.t(), String.t()},
+            opsmode: :improved | :afspc
+          }
+  end
+
+  defmodule TcaCatalogScreeningOptions do
+    @moduledoc """
+    Configuration for `screen_tca_catalog_serial/4` and
+    `screen_tca_catalog_parallel/4`.
+    """
+    defstruct coarse_step_seconds: 0.0,
+              time_tolerance_seconds: 0.0,
+              max_grid_memory_bytes: nil
+
+    @type t :: %__MODULE__{
+            coarse_step_seconds: float(),
+            time_tolerance_seconds: float(),
+            max_grid_memory_bytes: pos_integer() | nil
+          }
+  end
+
+  defmodule TcaCatalogHit do
+    @moduledoc "One close approach reported by an all-against-all catalog screen (`primary_index < secondary_index`)."
+    @enforce_keys [:primary_index, :primary_name, :secondary_index, :secondary_name, :candidate]
+    defstruct [:primary_index, :primary_name, :secondary_index, :secondary_name, :candidate]
+
+    @type t :: %__MODULE__{
+            primary_index: non_neg_integer(),
+            primary_name: String.t(),
+            secondary_index: non_neg_integer(),
+            secondary_name: String.t(),
+            candidate: Sidereon.Conjunction.tca_candidate()
+          }
+  end
+
+  defmodule TcaCatalogSatelliteError do
+    @moduledoc "A catalog satellite refused by SGP4 initialization or failing inside the search window."
+    @enforce_keys [:index, :name, :error]
+    defstruct [:index, :name, :error]
+
+    @type t :: %__MODULE__{
+            index: non_neg_integer(),
+            name: String.t(),
+            error: String.t()
+          }
+  end
+
+  defmodule TcaCatalogStageCounts do
+    @moduledoc "Per-stage pair discard and search counts from an all-against-all catalog screen."
+    @enforce_keys [
+      :pairs_total,
+      :discarded_radial,
+      :discarded_orbit_geometry,
+      :discarded_time_window,
+      :discarded_grid,
+      :searched_pairs,
+      :unbounded_satellites,
+      :time_tiles
+    ]
+    defstruct [
+      :pairs_total,
+      :discarded_radial,
+      :discarded_orbit_geometry,
+      :discarded_time_window,
+      :discarded_grid,
+      :searched_pairs,
+      :unbounded_satellites,
+      :time_tiles
+    ]
+
+    @type t :: %__MODULE__{
+            pairs_total: non_neg_integer(),
+            discarded_radial: non_neg_integer(),
+            discarded_orbit_geometry: non_neg_integer(),
+            discarded_time_window: non_neg_integer(),
+            discarded_grid: non_neg_integer(),
+            searched_pairs: non_neg_integer(),
+            unbounded_satellites: non_neg_integer(),
+            time_tiles: non_neg_integer()
+          }
+  end
+
+  defmodule TcaCatalogScreeningReport do
+    @moduledoc "Output of `screen_tca_catalog_serial/4` and `screen_tca_catalog_parallel/4`."
+    @enforce_keys [:hits, :errors, :stats]
+    defstruct [:hits, :errors, :stats]
+
+    @type t :: %__MODULE__{
+            hits: [TcaCatalogHit.t()],
+            errors: [TcaCatalogSatelliteError.t()],
+            stats: TcaCatalogStageCounts.t()
+          }
+  end
 
   @doc """
   Find local TCA candidates between two TLE line pairs.
@@ -283,6 +391,188 @@ defmodule Sidereon.Conjunction do
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :tca_screen_conjunctions)
+  end
+
+  @doc """
+  Default memory budget in bytes for the shared per-satellite sample grid
+  (`DEFAULT_CATALOG_GRID_MEMORY_BYTES`, 64 MiB).
+  """
+  @spec default_catalog_grid_memory_bytes() :: pos_integer()
+  def default_catalog_grid_memory_bytes, do: NIF.tca_default_catalog_grid_memory_bytes()
+
+  @doc """
+  Serially screen every unordered pair `(i, j)` (`i < j`) in a satellite catalog
+  for close approaches within `miss_distance_threshold_km` over
+  `{window_start_jd, window_end_jd}`.
+
+  Each catalog item may be a `%TcaCatalogEntry{}`, a `%Sidereon.Elements{}`
+  (using `object_name || catalog_number || "SAT-<idx>"`), or `{name, {line1, line2}}`.
+  """
+  @spec screen_tca_catalog_serial(
+          [TcaCatalogEntry.t() | Elements.t() | {String.t(), tle_pair() | Elements.t()}],
+          split_jd(),
+          split_jd(),
+          number(),
+          TcaCatalogScreeningOptions.t() | keyword()
+        ) :: {:ok, TcaCatalogScreeningReport.t()} | {:error, term()}
+  def screen_tca_catalog_serial(
+        catalog,
+        window_start_jd,
+        window_end_jd,
+        miss_distance_threshold_km,
+        opts \\ []
+      ) do
+    screen_tca_catalog_impl(
+      :tca_screen_catalog_serial,
+      catalog,
+      window_start_jd,
+      window_end_jd,
+      miss_distance_threshold_km,
+      opts
+    )
+  end
+
+  @doc """
+  Parallel-screen every unordered pair `(i, j)` (`i < j`) in a satellite catalog,
+  producing bit-for-bit identical hits, errors, and stage counts to
+  `screen_tca_catalog_serial/5`.
+  """
+  @spec screen_tca_catalog_parallel(
+          [TcaCatalogEntry.t() | Elements.t() | {String.t(), tle_pair() | Elements.t()}],
+          split_jd(),
+          split_jd(),
+          number(),
+          TcaCatalogScreeningOptions.t() | keyword()
+        ) :: {:ok, TcaCatalogScreeningReport.t()} | {:error, term()}
+  def screen_tca_catalog_parallel(
+        catalog,
+        window_start_jd,
+        window_end_jd,
+        miss_distance_threshold_km,
+        opts \\ []
+      ) do
+    screen_tca_catalog_impl(
+      :tca_screen_catalog_parallel,
+      catalog,
+      window_start_jd,
+      window_end_jd,
+      miss_distance_threshold_km,
+      opts
+    )
+  end
+
+  defp screen_tca_catalog_impl(nif, catalog, window_start_jd, window_end_jd, miss_distance_threshold_km, opts)
+       when is_list(catalog) and is_number(miss_distance_threshold_km) do
+    with {:ok, entries} <- encode_catalog_entries(catalog),
+         {:ok, {start_whole, start_fraction}} <- split_jd(window_start_jd),
+         {:ok, {end_whole, end_fraction}} <- split_jd(window_end_jd),
+         {:ok, %{coarse_step_seconds: step, time_tolerance_seconds: tol, max_grid_memory_bytes: mem}} <-
+           catalog_options(opts) do
+      case apply(NIF, nif, [
+             entries,
+             start_whole,
+             start_fraction,
+             end_whole,
+             end_fraction,
+             miss_distance_threshold_km / 1.0,
+             step,
+             tol,
+             mem
+           ]) do
+        {:ok, report} ->
+          {:ok,
+           %TcaCatalogScreeningReport{
+             hits:
+               Enum.map(report.hits, fn hit ->
+                 %TcaCatalogHit{
+                   primary_index: hit.primary_index,
+                   primary_name: hit.primary_name,
+                   secondary_index: hit.secondary_index,
+                   secondary_name: hit.secondary_name,
+                   candidate: candidate(hit.candidate)
+                 }
+               end),
+             errors: Enum.map(report.errors, &struct!(TcaCatalogSatelliteError, &1)),
+             stats: struct!(TcaCatalogStageCounts, report.stats)
+           }}
+
+        {:error, reason} ->
+          {:error, reason}
+      end
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, nif)
+  end
+
+  defp encode_catalog_entries(catalog) do
+    catalog
+    |> Enum.with_index()
+    |> Enum.reduce_while({:ok, []}, fn {item, idx}, {:ok, acc} ->
+      case encode_catalog_entry(item, idx) do
+        {:ok, encoded} -> {:cont, {:ok, [encoded | acc]}}
+        {:error, reason} -> {:halt, {:error, reason}}
+      end
+    end)
+    |> case do
+      {:ok, list} -> {:ok, Enum.reverse(list)}
+      err -> err
+    end
+  end
+
+  defp encode_catalog_entry(%TcaCatalogEntry{name: name, elements: elements, opsmode: opsmode}, idx)
+       when is_binary(name) and opsmode in [:improved, :afspc] do
+    encode_catalog_source(name, elements, opsmode, idx)
+  end
+
+  defp encode_catalog_entry(%Elements{} = elements, idx) do
+    name = elements.object_name || elements.catalog_number || "SAT-#{idx}"
+    encode_catalog_source(name, elements, :improved, idx)
+  end
+
+  defp encode_catalog_entry({name, elements}, idx) when is_binary(name) do
+    encode_catalog_source(name, elements, :improved, idx)
+  end
+
+  defp encode_catalog_entry(other, idx), do: {:error, {:invalid_catalog_entry, idx, other}}
+
+  defp encode_catalog_source(name, {line1, line2}, opsmode, _idx) when is_binary(line1) and is_binary(line2),
+    do: {:ok, {name, {line1, line2}, opsmode}}
+
+  defp encode_catalog_source(name, %Elements{} = elements, opsmode, idx) do
+    case SGP4.to_nif_elements_map(elements) do
+      {:ok, map} -> {:ok, {name, map, opsmode}}
+      {:error, reason} -> {:error, {:invalid_elements, idx, reason}}
+    end
+  end
+
+  defp encode_catalog_source(_name, other, _opsmode, idx), do: {:error, {:invalid_catalog_entry, idx, other}}
+
+  defp catalog_options(%TcaCatalogScreeningOptions{} = opts) do
+    catalog_options(
+      coarse_step_seconds: opts.coarse_step_seconds,
+      time_tolerance_seconds: opts.time_tolerance_seconds,
+      max_grid_memory_bytes: opts.max_grid_memory_bytes
+    )
+  end
+
+  defp catalog_options(opts) when is_list(opts) do
+    allowed = [:coarse_step_seconds, :time_tolerance_seconds, :max_grid_memory_bytes]
+
+    case Enum.find(Keyword.keys(opts), &(&1 not in allowed)) do
+      nil ->
+        with {:ok, finder} <- finder_options(opts) do
+          mem = Keyword.get(opts, :max_grid_memory_bytes) || default_catalog_grid_memory_bytes()
+
+          if is_integer(mem) and mem >= 0 do
+            {:ok, Map.put(finder, :max_grid_memory_bytes, mem)}
+          else
+            {:error, {:invalid_option, :max_grid_memory_bytes}}
+          end
+        end
+
+      unknown ->
+        {:error, {:invalid_option, unknown}}
+    end
   end
 
   defp split_jd({whole, fraction}) when is_number(whole) and is_number(fraction),

@@ -1,8 +1,35 @@
 use crate::errors::{encode_result, Refusal};
 use crate::{vector_tuple, Vec3};
-use rustler::{Encoder, Env, NifMap, ResourceArc, Term};
-use sidereon_core::astro::propagator::analytic::{self, AnalyticPropagationError, AnalyticTheory};
+use rustler::{Encoder, Env, NifMap, NifUnitEnum, ResourceArc, Term};
+use sidereon_core::astro::propagator::analytic::{
+    self, AnalyticPropagationError, AnalyticTheory, EcksteinHechlerTerms,
+};
 use sidereon_core::astro::state::CartesianState;
+
+#[derive(Clone, Copy, NifUnitEnum)]
+enum EhTerms {
+    Orekit,
+    Published,
+}
+
+impl From<EhTerms> for EcksteinHechlerTerms {
+    fn from(value: EhTerms) -> Self {
+        match value {
+            EhTerms::Orekit => Self::Orekit,
+            EhTerms::Published => Self::Published,
+        }
+    }
+}
+
+impl From<EcksteinHechlerTerms> for EhTerms {
+    fn from(value: EcksteinHechlerTerms) -> Self {
+        match value {
+            EcksteinHechlerTerms::Orekit => Self::Orekit,
+            EcksteinHechlerTerms::Published => Self::Published,
+            _ => Self::Orekit,
+        }
+    }
+}
 
 pub(crate) type StateTerm = (f64, Vec3, Vec3);
 
@@ -393,6 +420,44 @@ fn analytic_eckstein_hechler_osculating_elements<'a>(
     )
 }
 
+#[rustler::nif]
+fn analytic_eckstein_hechler_mean_elements_with_terms<'a>(
+    env: Env<'a>,
+    state: StateTerm,
+    gravity: ZonalHarmonics,
+    options: MeanConversionOptions,
+    terms: EhTerms,
+) -> Term<'a> {
+    result(
+        env,
+        analytic::eckstein_hechler_mean_elements_with_terms(
+            &decode_state(state),
+            &gravity.into(),
+            options.into(),
+            terms.into(),
+        )
+        .map(|mean| (CircularElements::from(mean.elements), mean.iterations)),
+    )
+}
+
+#[rustler::nif]
+fn analytic_eckstein_hechler_osculating_elements_with_terms<'a>(
+    env: Env<'a>,
+    elements: CircularElements,
+    gravity: ZonalHarmonics,
+    terms: EhTerms,
+) -> Term<'a> {
+    result(
+        env,
+        analytic::eckstein_hechler_osculating_elements_with_terms(
+            &elements.into(),
+            &gravity.into(),
+            terms.into(),
+        )
+        .map(CircularElements::from),
+    )
+}
+
 pub(crate) struct EcksteinHechlerPropagator(pub analytic::EcksteinHechlerPropagator);
 
 #[rustler::resource_impl]
@@ -434,6 +499,55 @@ fn analytic_eckstein_hechler_from_mean_elements<'a>(
         .map(EcksteinHechlerPropagator)
         .map(ResourceArc::new),
     )
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn analytic_eckstein_hechler_new_with_terms<'a>(
+    env: Env<'a>,
+    state: StateTerm,
+    gravity: ZonalHarmonics,
+    options: MeanConversionOptions,
+    terms: EhTerms,
+) -> Term<'a> {
+    result(
+        env,
+        analytic::EcksteinHechlerPropagator::new_with_terms(
+            &decode_state(state),
+            &gravity.into(),
+            options.into(),
+            terms.into(),
+        )
+        .map(EcksteinHechlerPropagator)
+        .map(ResourceArc::new),
+    )
+}
+
+#[rustler::nif]
+fn analytic_eckstein_hechler_from_mean_elements_with_terms<'a>(
+    env: Env<'a>,
+    epoch: f64,
+    elements: CircularElements,
+    gravity: ZonalHarmonics,
+    terms: EhTerms,
+) -> Term<'a> {
+    result(
+        env,
+        analytic::EcksteinHechlerPropagator::from_mean_elements_with_terms(
+            epoch,
+            elements.into(),
+            &gravity.into(),
+            terms.into(),
+        )
+        .map(EcksteinHechlerPropagator)
+        .map(ResourceArc::new),
+    )
+}
+
+#[rustler::nif]
+fn analytic_eckstein_hechler_propagator_terms(
+    handle: ResourceArc<EcksteinHechlerPropagator>,
+) -> EhTerms {
+    handle.0.terms().into()
 }
 
 #[rustler::nif]

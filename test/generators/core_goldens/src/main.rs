@@ -12,6 +12,7 @@
 //! answer on exactly those inputs, with every float as the hex of its IEEE-754
 //! bits, and names the core version in its `source` field.
 
+mod astro_47;
 mod astrodynamics;
 mod benchmarks;
 mod defaults;
@@ -102,6 +103,7 @@ fn main() {
             "orbit_assessment" => astrodynamics::write_orbit_assessment(&ctx),
             "geodesy_47" => geodesy_47::write_goldens(&ctx),
             "gnss_eop_47" => gnss_eop_47::write_goldens(&ctx),
+            "astro_47" => astro_47::write_goldens(&ctx),
             other => gnss_surfaces::write_suite(&ctx, other),
         }
         return;

@@ -4579,4 +4579,68 @@ defmodule Sidereon.NIF do
   def data_earth_orientation_filename(_product_code), do: :erlang.nif_error(:nif_not_loaded)
   def data_earth_orientation_archive_url(_product_code), do: :erlang.nif_error(:nif_not_loaded)
   def data_earth_orientation_cache_relpath(_product_code), do: :erlang.nif_error(:nif_not_loaded)
+
+  # --- Almanac split-JD 4.7 ---
+  def almanac_seasons_jd_analytic(_scale, _start, _end, _step_seconds, _time_tolerance_seconds),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def almanac_seasons_jd_spk(_handle, _scale, _start, _end, _step_seconds, _time_tolerance_seconds),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def almanac_moon_phases_jd_analytic(_scale, _start, _end, _step_seconds, _time_tolerance_seconds),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def almanac_moon_phases_jd_spk(_handle, _scale, _start, _end, _step_seconds, _time_tolerance_seconds),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def almanac_moon_phase_deg_jd_analytic(_scale, _at), do: :erlang.nif_error(:nif_not_loaded)
+  def almanac_moon_phase_deg_jd_spk(_handle, _scale, _at), do: :erlang.nif_error(:nif_not_loaded)
+
+  def almanac_lunar_solar_eclipses_jd_analytic(_scale, _start, _end, _step_seconds, _time_tolerance_seconds),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def almanac_lunar_solar_eclipses_jd_spk(_handle, _scale, _start, _end, _step_seconds, _time_tolerance_seconds),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  # --- TCA Catalog Screening 4.7 ---
+  def tca_default_catalog_grid_memory_bytes, do: :erlang.nif_error(:nif_not_loaded)
+
+  def tca_screen_catalog_serial(
+        _entries,
+        _start_whole,
+        _start_fraction,
+        _end_whole,
+        _end_fraction,
+        _miss_distance_threshold_km,
+        _coarse_step_seconds,
+        _time_tolerance_seconds,
+        _max_grid_memory_bytes
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def tca_screen_catalog_parallel(
+        _entries,
+        _start_whole,
+        _start_fraction,
+        _end_whole,
+        _end_fraction,
+        _miss_distance_threshold_km,
+        _coarse_step_seconds,
+        _time_tolerance_seconds,
+        _max_grid_memory_bytes
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  # --- Eckstein-Hechler Terms 4.7 ---
+  def analytic_eckstein_hechler_mean_elements_with_terms(_state, _gravity, _options, _terms),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def analytic_eckstein_hechler_osculating_elements_with_terms(_elements, _gravity, _terms),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def analytic_eckstein_hechler_new_with_terms(_state, _gravity, _options, _terms),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def analytic_eckstein_hechler_from_mean_elements_with_terms(_epoch, _elements, _gravity, _terms),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def analytic_eckstein_hechler_propagator_terms(_handle), do: :erlang.nif_error(:nif_not_loaded)
 end

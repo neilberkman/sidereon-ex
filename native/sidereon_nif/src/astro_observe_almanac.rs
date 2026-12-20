@@ -1,6 +1,7 @@
-use rustler::{Encoder, Env, Error, NifResult, ResourceArc, Term};
+use rustler::{Atom, Encoder, Env, Error, NifResult, ResourceArc, Term};
 use sidereon_core::astro::almanac::{
-    lunar_solar_eclipses, meridian_transits, moon_phases, planetary_events, seasons,
+    lunar_solar_eclipses, lunar_solar_eclipses_jd, meridian_transits, moon_phase_deg_jd,
+    moon_phases, moon_phases_jd, planetary_events, seasons, seasons_jd, AlmanacTimeScale,
     CulminationKind, EclipseKind, EphemerisSource, MoonPhaseKind, Planet, PlanetaryEventKind,
     SeasonKind, TransitBody,
 };
@@ -10,6 +11,7 @@ use sidereon_core::astro::bodies::observe::{
 };
 use sidereon_core::astro::frames::transforms::{GeodeticStationKm, PolarMotion};
 use sidereon_core::astro::passes::UtcInstant;
+use sidereon_core::astro::time::JulianDateSplit;
 
 use crate::ephemeris::SpkResource;
 use crate::errors;
@@ -22,7 +24,12 @@ mod atoms {
     rustler::atoms! {
         ok,
         error,
-        invalid_input
+        invalid_input,
+        tt,
+        tdb,
+        infinity,
+        neg_infinity,
+        nan
     }
 }
 
@@ -735,5 +742,357 @@ fn almanac_lunar_solar_eclipses_impl<'a>(
             }
             Err(error) => encode_error(env, error),
         },
+    )
+}
+
+// --- Split-Julian-date almanac entry points (TT / TDB) ----------------------
+
+#[derive(Debug, Clone, rustler::NifMap)]
+#[rustler(encode)]
+struct TimeKindJdTerm {
+    time_jd: (f64, f64),
+    scale: Atom,
+    kind: String,
+}
+
+#[derive(Debug, Clone, rustler::NifMap)]
+#[rustler(encode)]
+struct EclipseJdTerm {
+    maximum_time_jd: (f64, f64),
+    scale: Atom,
+    kind: String,
+    magnitude: f64,
+    moon_latitude_deg: f64,
+    gamma: f64,
+    uncertain: bool,
+}
+
+fn decode_f64_or_non_finite(term: Term<'_>) -> Result<f64, &'static str> {
+    if let Ok(v) = term.decode::<f64>() {
+        return Ok(v);
+    }
+    if let Ok(v) = term.decode::<i64>() {
+        return Ok(v as f64);
+    }
+    if let Ok(atom) = term.decode::<Atom>() {
+        if atom == atoms::infinity() {
+            return Ok(f64::INFINITY);
+        }
+        if atom == atoms::neg_infinity() {
+            return Ok(f64::NEG_INFINITY);
+        }
+        if atom == atoms::nan() {
+            return Ok(f64::NAN);
+        }
+    }
+    Err("expected a numeric Julian date part")
+}
+
+fn decode_jd_split(term: Term<'_>) -> Result<JulianDateSplit, String> {
+    let (whole_term, frac_term): (Term<'_>, Term<'_>) = term
+        .decode()
+        .map_err(|_| "expected split Julian date tuple {jd_whole, fraction}".to_string())?;
+    let whole = decode_f64_or_non_finite(whole_term).map_err(str::to_string)?;
+    let fraction = decode_f64_or_non_finite(frac_term).map_err(str::to_string)?;
+    JulianDateSplit::new(whole, fraction).map_err(|e| e.to_string())
+}
+
+fn decode_almanac_scale(term: Term<'_>) -> Result<AlmanacTimeScale, &'static str> {
+    if let Ok(atom) = term.decode::<Atom>() {
+        if atom == atoms::tt() {
+            return Ok(AlmanacTimeScale::Tt);
+        }
+        if atom == atoms::tdb() {
+            return Ok(AlmanacTimeScale::Tdb);
+        }
+    }
+    if let Ok(text) = term.decode::<String>() {
+        match text.to_ascii_lowercase().as_str() {
+            "tt" => return Ok(AlmanacTimeScale::Tt),
+            "tdb" => return Ok(AlmanacTimeScale::Tdb),
+            _ => {}
+        }
+    }
+    Err("almanac time scale must be :tt or :tdb")
+}
+
+fn scale_atom(scale: AlmanacTimeScale) -> Atom {
+    match scale {
+        AlmanacTimeScale::Tt => atoms::tt(),
+        AlmanacTimeScale::Tdb => atoms::tdb(),
+        _ => atoms::tt(),
+    }
+}
+
+fn almanac_seasons_jd_impl<'a>(
+    env: Env<'a>,
+    source: EphemerisSource<'_>,
+    scale: Term<'a>,
+    start: Term<'a>,
+    end: Term<'a>,
+    step_seconds: f64,
+    time_tolerance_seconds: f64,
+) -> Term<'a> {
+    let scale = match decode_almanac_scale(scale) {
+        Ok(s) => s,
+        Err(msg) => return (atoms::error(), msg).encode(env),
+    };
+    let start = match decode_jd_split(start) {
+        Ok(s) => s,
+        Err(msg) => return (atoms::error(), msg).encode(env),
+    };
+    let end = match decode_jd_split(end) {
+        Ok(e) => e,
+        Err(msg) => return (atoms::error(), msg).encode(env),
+    };
+    match seasons_jd(source, scale, start, end, step_seconds, time_tolerance_seconds) {
+        Ok(events) => {
+            let rows: Vec<TimeKindJdTerm> = events
+                .into_iter()
+                .map(|event| TimeKindJdTerm {
+                    time_jd: (event.time.jd_whole, event.time.fraction),
+                    scale: scale_atom(event.scale),
+                    kind: season_label(event.kind).to_string(),
+                })
+                .collect();
+            (atoms::ok(), rows).encode(env)
+        }
+        Err(error) => encode_error(env, error),
+    }
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn almanac_seasons_jd_analytic<'a>(
+    env: Env<'a>,
+    scale: Term<'a>,
+    start: Term<'a>,
+    end: Term<'a>,
+    step_seconds: f64,
+    time_tolerance_seconds: f64,
+) -> Term<'a> {
+    almanac_seasons_jd_impl(
+        env,
+        source_analytic(),
+        scale,
+        start,
+        end,
+        step_seconds,
+        time_tolerance_seconds,
+    )
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn almanac_seasons_jd_spk<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<SpkResource>,
+    scale: Term<'a>,
+    start: Term<'a>,
+    end: Term<'a>,
+    step_seconds: f64,
+    time_tolerance_seconds: f64,
+) -> Term<'a> {
+    almanac_seasons_jd_impl(
+        env,
+        source_spk(&handle),
+        scale,
+        start,
+        end,
+        step_seconds,
+        time_tolerance_seconds,
+    )
+}
+
+fn almanac_moon_phases_jd_impl<'a>(
+    env: Env<'a>,
+    source: EphemerisSource<'_>,
+    scale: Term<'a>,
+    start: Term<'a>,
+    end: Term<'a>,
+    step_seconds: f64,
+    time_tolerance_seconds: f64,
+) -> Term<'a> {
+    let scale = match decode_almanac_scale(scale) {
+        Ok(s) => s,
+        Err(msg) => return (atoms::error(), msg).encode(env),
+    };
+    let start = match decode_jd_split(start) {
+        Ok(s) => s,
+        Err(msg) => return (atoms::error(), msg).encode(env),
+    };
+    let end = match decode_jd_split(end) {
+        Ok(e) => e,
+        Err(msg) => return (atoms::error(), msg).encode(env),
+    };
+    match moon_phases_jd(source, scale, start, end, step_seconds, time_tolerance_seconds) {
+        Ok(events) => {
+            let rows: Vec<TimeKindJdTerm> = events
+                .into_iter()
+                .map(|event| TimeKindJdTerm {
+                    time_jd: (event.time.jd_whole, event.time.fraction),
+                    scale: scale_atom(event.scale),
+                    kind: moon_phase_label(event.kind).to_string(),
+                })
+                .collect();
+            (atoms::ok(), rows).encode(env)
+        }
+        Err(error) => encode_error(env, error),
+    }
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn almanac_moon_phases_jd_analytic<'a>(
+    env: Env<'a>,
+    scale: Term<'a>,
+    start: Term<'a>,
+    end: Term<'a>,
+    step_seconds: f64,
+    time_tolerance_seconds: f64,
+) -> Term<'a> {
+    almanac_moon_phases_jd_impl(
+        env,
+        source_analytic(),
+        scale,
+        start,
+        end,
+        step_seconds,
+        time_tolerance_seconds,
+    )
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn almanac_moon_phases_jd_spk<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<SpkResource>,
+    scale: Term<'a>,
+    start: Term<'a>,
+    end: Term<'a>,
+    step_seconds: f64,
+    time_tolerance_seconds: f64,
+) -> Term<'a> {
+    almanac_moon_phases_jd_impl(
+        env,
+        source_spk(&handle),
+        scale,
+        start,
+        end,
+        step_seconds,
+        time_tolerance_seconds,
+    )
+}
+
+fn almanac_moon_phase_deg_jd_impl<'a>(
+    env: Env<'a>,
+    source: EphemerisSource<'_>,
+    scale: Term<'a>,
+    at: Term<'a>,
+) -> Term<'a> {
+    let scale = match decode_almanac_scale(scale) {
+        Ok(s) => s,
+        Err(msg) => return (atoms::error(), msg).encode(env),
+    };
+    let at = match decode_jd_split(at) {
+        Ok(a) => a,
+        Err(msg) => return (atoms::error(), msg).encode(env),
+    };
+    match moon_phase_deg_jd(source, scale, at) {
+        Ok(deg) => (atoms::ok(), deg).encode(env),
+        Err(error) => encode_error(env, error),
+    }
+}
+
+#[rustler::nif]
+fn almanac_moon_phase_deg_jd_analytic<'a>(env: Env<'a>, scale: Term<'a>, at: Term<'a>) -> Term<'a> {
+    almanac_moon_phase_deg_jd_impl(env, source_analytic(), scale, at)
+}
+
+#[rustler::nif]
+fn almanac_moon_phase_deg_jd_spk<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<SpkResource>,
+    scale: Term<'a>,
+    at: Term<'a>,
+) -> Term<'a> {
+    almanac_moon_phase_deg_jd_impl(env, source_spk(&handle), scale, at)
+}
+
+fn almanac_lunar_solar_eclipses_jd_impl<'a>(
+    env: Env<'a>,
+    source: EphemerisSource<'_>,
+    scale: Term<'a>,
+    start: Term<'a>,
+    end: Term<'a>,
+    step_seconds: f64,
+    time_tolerance_seconds: f64,
+) -> Term<'a> {
+    let scale = match decode_almanac_scale(scale) {
+        Ok(s) => s,
+        Err(msg) => return (atoms::error(), msg).encode(env),
+    };
+    let start = match decode_jd_split(start) {
+        Ok(s) => s,
+        Err(msg) => return (atoms::error(), msg).encode(env),
+    };
+    let end = match decode_jd_split(end) {
+        Ok(e) => e,
+        Err(msg) => return (atoms::error(), msg).encode(env),
+    };
+    match lunar_solar_eclipses_jd(source, scale, start, end, step_seconds, time_tolerance_seconds) {
+        Ok(events) => {
+            let rows: Vec<EclipseJdTerm> = events
+                .into_iter()
+                .map(|event| EclipseJdTerm {
+                    maximum_time_jd: (event.time_maximum.jd_whole, event.time_maximum.fraction),
+                    scale: scale_atom(event.scale),
+                    kind: eclipse_label(event.kind).to_string(),
+                    magnitude: event.magnitude,
+                    moon_latitude_deg: event.moon_latitude_deg,
+                    gamma: event.gamma,
+                    uncertain: event.uncertain,
+                })
+                .collect();
+            (atoms::ok(), rows).encode(env)
+        }
+        Err(error) => encode_error(env, error),
+    }
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn almanac_lunar_solar_eclipses_jd_analytic<'a>(
+    env: Env<'a>,
+    scale: Term<'a>,
+    start: Term<'a>,
+    end: Term<'a>,
+    step_seconds: f64,
+    time_tolerance_seconds: f64,
+) -> Term<'a> {
+    almanac_lunar_solar_eclipses_jd_impl(
+        env,
+        source_analytic(),
+        scale,
+        start,
+        end,
+        step_seconds,
+        time_tolerance_seconds,
+    )
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn almanac_lunar_solar_eclipses_jd_spk<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<SpkResource>,
+    scale: Term<'a>,
+    start: Term<'a>,
+    end: Term<'a>,
+    step_seconds: f64,
+    time_tolerance_seconds: f64,
+) -> Term<'a> {
+    almanac_lunar_solar_eclipses_jd_impl(
+        env,
+        source_spk(&handle),
+        scale,
+        start,
+        end,
+        step_seconds,
+        time_tolerance_seconds,
     )
 }
