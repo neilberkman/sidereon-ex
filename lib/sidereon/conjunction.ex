@@ -535,6 +535,8 @@ defmodule Sidereon.Conjunction do
 
   defp encode_catalog_source(_name, other, _opsmode, idx), do: {:error, {:invalid_catalog_entry, idx, other}}
 
+  @max_usize 18_446_744_073_709_551_615
+
   defp catalog_options(%TcaCatalogScreeningOptions{} = opts) do
     catalog_options(
       coarse_step_seconds: opts.coarse_step_seconds,
@@ -546,22 +548,33 @@ defmodule Sidereon.Conjunction do
   defp catalog_options(opts) when is_list(opts) do
     allowed = [:coarse_step_seconds, :time_tolerance_seconds, :max_grid_memory_bytes]
 
-    case Enum.find(Keyword.keys(opts), &(&1 not in allowed)) do
-      nil ->
-        with {:ok, finder} <- finder_options(opts) do
-          mem = Keyword.get(opts, :max_grid_memory_bytes) || default_catalog_grid_memory_bytes()
+    if Keyword.keyword?(opts) do
+      case Enum.find(Keyword.keys(opts), &(&1 not in allowed)) do
+        nil ->
+          with {:ok, finder} <- finder_options(opts) do
+            mem =
+              case Keyword.fetch(opts, :max_grid_memory_bytes) do
+                :error -> default_catalog_grid_memory_bytes()
+                {:ok, nil} -> default_catalog_grid_memory_bytes()
+                {:ok, value} -> value
+              end
 
-          if is_integer(mem) and mem >= 0 do
-            {:ok, Map.put(finder, :max_grid_memory_bytes, mem)}
-          else
-            {:error, {:invalid_option, :max_grid_memory_bytes}}
+            if is_integer(mem) and mem >= 0 and mem <= @max_usize do
+              {:ok, Map.put(finder, :max_grid_memory_bytes, mem)}
+            else
+              {:error, {:invalid_option, :max_grid_memory_bytes}}
+            end
           end
-        end
 
-      unknown ->
-        {:error, {:invalid_option, unknown}}
+        unknown ->
+          {:error, {:invalid_option, unknown}}
+      end
+    else
+      {:error, {:invalid_option, :options}}
     end
   end
+
+  defp catalog_options(_other), do: {:error, {:invalid_option, :options}}
 
   defp split_jd({whole, fraction}) when is_number(whole) and is_number(fraction),
     do: {:ok, {whole / 1.0, fraction / 1.0}}

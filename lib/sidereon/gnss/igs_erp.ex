@@ -327,9 +327,11 @@ defmodule Sidereon.GNSS.IgsErp do
   @spec to_iers2010_eop_samples(t(), zonal_tide_policy()) ::
           {:ok, [Iers2010EopSample.t()]} | {:error, ErpError.t()}
   def to_iers2010_eop_samples(%__MODULE__{handle: handle}, tide_policy \\ :refuse_regularized) do
-    case NIF.igs_erp_to_iers2010_eop_samples(handle, tide_policy) do
-      {:ok, samples} -> {:ok, Enum.map(samples, &struct!(Iers2010EopSample, &1))}
-      {:error, details} -> {:error, struct!(ErpError, details)}
+    with {:ok, policy} <- encode_zonal_tide_policy(tide_policy) do
+      case NIF.igs_erp_to_iers2010_eop_samples(handle, policy) do
+        {:ok, samples} -> {:ok, Enum.map(samples, &struct!(Iers2010EopSample, &1))}
+        {:error, details} -> {:error, struct!(ErpError, details)}
+      end
     end
   end
 
@@ -337,9 +339,11 @@ defmodule Sidereon.GNSS.IgsErp do
   @spec to_iers2010_provider(t(), zonal_tide_policy()) ::
           {:ok, Iers2010EarthOrientationProvider.t()} | {:error, ErpError.t()}
   def to_iers2010_provider(%__MODULE__{handle: handle}, tide_policy \\ :refuse_regularized) do
-    case NIF.igs_erp_to_iers2010_provider(handle, tide_policy) do
-      {:ok, provider_handle} -> {:ok, %Iers2010EarthOrientationProvider{handle: provider_handle}}
-      {:error, details} -> {:error, struct!(ErpError, details)}
+    with {:ok, policy} <- encode_zonal_tide_policy(tide_policy) do
+      case NIF.igs_erp_to_iers2010_provider(handle, policy) do
+        {:ok, provider_handle} -> {:ok, %Iers2010EarthOrientationProvider{handle: provider_handle}}
+        {:error, details} -> {:error, struct!(ErpError, details)}
+      end
     end
   end
 
@@ -391,9 +395,29 @@ defmodule Sidereon.GNSS.IgsErp do
     end
   end
 
+  defp encode_zonal_tide_policy(policy) when policy in [:refuse_regularized, :restore_iers2010], do: {:ok, policy}
+
+  defp encode_zonal_tide_policy(_other) do
+    {:error,
+     %ErpError{
+       kind: :invalid_input,
+       detail: %{field: "zonal_tide_policy", reason: "must be :refuse_regularized or :restore_iers2010"},
+       message: "invalid ERP input zonal_tide_policy: must be :refuse_regularized or :restore_iers2010"
+     }}
+  end
+
   defp encode_eval_options(%ErpEvalOptions{zonal_tide_policy: z, out_of_range_policy: o})
-       when is_atom(z) and is_atom(o) do
+       when z in [:refuse_regularized, :restore_iers2010] and o in [:strict, :extrapolate_rtklib] do
     {:ok, %{zonal_tide_policy: z, out_of_range_policy: o}}
+  end
+
+  defp encode_eval_options(%ErpEvalOptions{}) do
+    {:error,
+     %ErpError{
+       kind: :invalid_input,
+       detail: %{field: "options", reason: "invalid zonal_tide_policy or out_of_range_policy"},
+       message: "invalid ERP input options: invalid zonal_tide_policy or out_of_range_policy"
+     }}
   end
 
   defp encode_eval_options(opts) when is_list(opts) do
@@ -418,5 +442,14 @@ defmodule Sidereon.GNSS.IgsErp do
          message: "invalid ERP input options: expected ErpEvalOptions or keyword list"
        }}
     end
+  end
+
+  defp encode_eval_options(_other) do
+    {:error,
+     %ErpError{
+       kind: :invalid_input,
+       detail: %{field: "options", reason: "expected ErpEvalOptions or keyword list"},
+       message: "invalid ERP input options: expected ErpEvalOptions or keyword list"
+     }}
   end
 end

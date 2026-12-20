@@ -188,17 +188,41 @@ defmodule Sidereon.Astro.Almanac do
   def lunar_solar_eclipses_jd!(source, scale, window, opts),
     do: bang(lunar_solar_eclipses_jd(source, scale, window, opts))
 
-  defp call_jd_events(nif, args, opts) do
-    step = Keyword.get(opts, :step_seconds, default_step(nif)) / 1.0
-    tol = Keyword.get(opts, :time_tolerance_seconds, 1.0) / 1.0
+  @allowed_jd_event_options [:step_seconds, :time_tolerance_seconds]
 
-    case apply(NIF, nif, args ++ [step, tol]) do
-      {:ok, rows} -> {:ok, Enum.map(rows, &jd_event_row/1)}
-      {:error, _} = err -> err
+  defp call_jd_events(nif, args, opts) do
+    with {:ok, step, tol} <- validate_jd_event_opts(nif, opts) do
+      case apply(NIF, nif, args ++ [step, tol]) do
+        {:ok, rows} -> {:ok, Enum.map(rows, &jd_event_row/1)}
+        {:error, _} = err -> err
+      end
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, nif)
   end
+
+  defp validate_jd_event_opts(nif, opts) when is_list(opts) do
+    if Keyword.keyword?(opts) do
+      case Enum.find(Keyword.keys(opts), &(&1 not in @allowed_jd_event_options)) do
+        nil ->
+          step_val = Keyword.get(opts, :step_seconds, default_step(nif))
+          tol_val = Keyword.get(opts, :time_tolerance_seconds, 1.0)
+
+          cond do
+            not is_number(step_val) -> {:error, {:invalid_option, :step_seconds}}
+            not is_number(tol_val) -> {:error, {:invalid_option, :time_tolerance_seconds}}
+            true -> {:ok, step_val / 1.0, tol_val / 1.0}
+          end
+
+        unknown ->
+          {:error, {:invalid_option, unknown}}
+      end
+    else
+      {:error, {:invalid_option, :opts}}
+    end
+  end
+
+  defp validate_jd_event_opts(_nif, _opts), do: {:error, {:invalid_option, :opts}}
 
   defp jd_event_row(%{kind: kind} = row), do: Map.put(row, :kind, kind_atom(kind))
 

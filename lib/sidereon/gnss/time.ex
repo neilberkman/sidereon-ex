@@ -503,7 +503,9 @@ defmodule Sidereon.GNSS.Time do
           integer(),
           number(),
           :strict | :permissive
-        ) :: {:ok, %{time_scales: TimeScales.t(), degraded: :before_coverage | :after_coverage | nil}} | {:error, map()}
+        ) ::
+          {:ok, %{time_scales: TimeScales.t(), degraded: :before_coverage | :after_coverage | nil}}
+          | {:error, Sidereon.Iers2010EarthOrientationProvider.FrameTransformError.t()}
   def time_scales_from_utc_with_tables(tables, year, month, day, hour, minute, second, validity \\ :strict) do
     Sidereon.EOP.time_scales_from_utc_with_tables(
       tables,
@@ -531,7 +533,9 @@ defmodule Sidereon.GNSS.Time do
           integer(),
           number(),
           :strict | :permissive
-        ) :: {:ok, %{time_scales: TimeScales.t(), degraded: :before_coverage | :after_coverage | nil}} | {:error, map()}
+        ) ::
+          {:ok, %{time_scales: TimeScales.t(), degraded: :before_coverage | :after_coverage | nil}}
+          | {:error, Sidereon.Iers2010EarthOrientationProvider.FrameTransformError.t()}
   def time_scales_from_scale_validated_with_tables(
         tables,
         scale,

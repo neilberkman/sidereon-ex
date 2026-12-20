@@ -433,20 +433,27 @@ defmodule Sidereon.EOP do
     end
   end
 
+  @max_usize 18_446_744_073_709_551_615
+
   @doc "Return one row of a parsed `FinalsTable` by 0-based index."
-  @spec finals_row_at(FinalsTable.t(), non_neg_integer()) :: {:ok, FinalsRow.t()} | {:error, EopFileError.t()}
-  def finals_row_at(%FinalsTable{handle: handle}, index) when is_integer(index) and index >= 0 do
+  @spec finals_row_at(FinalsTable.t(), integer()) :: {:ok, FinalsRow.t()} | {:error, EopFileError.t()}
+  def finals_row_at(%FinalsTable{handle: handle}, index)
+      when is_integer(index) and index >= 0 and index <= @max_usize do
     case NIF.eop_finals_row_at(handle, index) do
       {:ok, row} -> {:ok, struct!(FinalsRow, row)}
       {:error, details} -> {:error, struct!(EopFileError, details)}
     end
   end
 
+  def finals_row_at(%FinalsTable{row_count: len}, index) do
+    {:error, index_out_of_range_error(index, len)}
+  end
+
   @doc """
   Resolve UT1−UTC, polar motion, and celestial-pole offsets on row `index` of a
   `FinalsTable` using `prefer_bulletin_b`.
   """
-  @spec finals_row_resolved(FinalsTable.t(), non_neg_integer(), boolean()) ::
+  @spec finals_row_resolved(FinalsTable.t(), integer(), boolean()) ::
           {:ok,
            %{
              ut1_utc_s: {float(), finals_value_source()} | nil,
@@ -455,8 +462,10 @@ defmodule Sidereon.EOP do
              celestial_pole_iau1980_mas: {{float(), float()}, finals_value_source()} | nil
            }}
           | {:error, EopFileError.t()}
-  def finals_row_resolved(%FinalsTable{handle: handle}, index, prefer_bulletin_b \\ true)
-      when is_integer(index) and index >= 0 and is_boolean(prefer_bulletin_b) do
+  def finals_row_resolved(table, index, prefer_bulletin_b \\ true)
+
+  def finals_row_resolved(%FinalsTable{handle: handle}, index, prefer_bulletin_b)
+      when is_integer(index) and index >= 0 and index <= @max_usize and is_boolean(prefer_bulletin_b) do
     case NIF.eop_finals_row_resolved(handle, index, prefer_bulletin_b) do
       {:ok, {ut1, pm, cel2000, cel1980}} ->
         {:ok,
@@ -470,6 +479,19 @@ defmodule Sidereon.EOP do
       {:error, details} ->
         {:error, struct!(EopFileError, details)}
     end
+  end
+
+  def finals_row_resolved(%FinalsTable{row_count: len}, index, prefer_bulletin_b) when is_boolean(prefer_bulletin_b) do
+    {:error, index_out_of_range_error(index, len)}
+  end
+
+  def finals_row_resolved(%FinalsTable{}, _index, _prefer_bulletin_b) do
+    {:error,
+     %EopFileError{
+       kind: :invalid_input,
+       detail: %{field: "prefer_bulletin_b", reason: "must be a boolean"},
+       message: "prefer_bulletin_b must be a boolean"
+     }}
   end
 
   @doc "Extract `Ut1Entry` rows from a `FinalsTable`."
@@ -588,12 +610,17 @@ defmodule Sidereon.EOP do
   end
 
   @doc "Return one row of a parsed `C04Table` by 0-based index."
-  @spec c04_row_at(C04Table.t(), non_neg_integer()) :: {:ok, C04Row.t()} | {:error, EopFileError.t()}
-  def c04_row_at(%C04Table{handle: handle}, index) when is_integer(index) and index >= 0 do
+  @spec c04_row_at(C04Table.t(), integer()) :: {:ok, C04Row.t()} | {:error, EopFileError.t()}
+  def c04_row_at(%C04Table{handle: handle}, index)
+      when is_integer(index) and index >= 0 and index <= @max_usize do
     case NIF.eop_c04_row_at(handle, index) do
       {:ok, row} -> {:ok, struct!(C04Row, row)}
       {:error, details} -> {:error, struct!(EopFileError, details)}
     end
+  end
+
+  def c04_row_at(%C04Table{row_count: len}, index) do
+    {:error, index_out_of_range_error(index, len)}
   end
 
   @doc "Extract midnight-UTC `Ut1Entry` rows from a `C04Table`."
@@ -758,13 +785,13 @@ defmodule Sidereon.EOP do
 
   @doc "Build validated `TimeTables` from leap-second entries (or a `LeapSecondFile`) and `Ut1Entry` rows."
   @spec time_tables_new([LeapSecondEntry.t()] | LeapSecondFile.t(), [Ut1Entry.t()]) ::
-          {:ok, TimeTables.t()} | {:error, map() | EopFileError.t()}
-  def time_tables_new(leap_seconds, ut1_entries) when is_list(ut1_entries) do
+          {:ok, TimeTables.t()} | {:error, FrameTransformError.t() | EopFileError.t()}
+  def time_tables_new(leap_seconds, ut1_entries) do
     with {:ok, leap_terms} <- encode_leap_entries(leap_seconds),
          {:ok, ut1_terms} <- encode_ut1_entries(ut1_entries) do
       case NIF.eop_time_tables_new(leap_terms, ut1_terms) do
         {:ok, handle} -> {:ok, %TimeTables{handle: handle}}
-        {:error, reason} -> {:error, reason}
+        {:error, details} -> {:error, struct!(FrameTransformError, details)}
       end
     end
   end
@@ -781,7 +808,11 @@ defmodule Sidereon.EOP do
           integer(),
           number(),
           validity()
-        ) :: {:ok, %{time_scales: TimeScales.t(), degraded: :before_coverage | :after_coverage | nil}} | {:error, map()}
+        ) ::
+          {:ok, %{time_scales: TimeScales.t(), degraded: :before_coverage | :after_coverage | nil}}
+          | {:error, FrameTransformError.t()}
+  def time_scales_from_utc_with_tables(tables, year, month, day, hour, minute, second, validity \\ :strict)
+
   def time_scales_from_utc_with_tables(
         %TimeTables{handle: handle},
         year,
@@ -790,13 +821,23 @@ defmodule Sidereon.EOP do
         hour,
         minute,
         second,
-        validity \\ :strict
+        validity
       )
-      when validity in [:strict, :permissive] do
+      when is_integer(year) and is_integer(month) and is_integer(day) and is_integer(hour) and is_integer(minute) and
+             is_number(second) and validity in [:strict, :permissive] do
     case NIF.eop_time_scales_from_utc_with_tables(handle, year, month, day, hour, minute, second / 1.0, validity) do
       {:ok, {ts, degraded}} -> {:ok, %{time_scales: struct!(TimeScales, ts), degraded: degraded}}
-      {:error, reason} -> {:error, reason}
+      {:error, details} -> {:error, struct!(FrameTransformError, details)}
     end
+  end
+
+  def time_scales_from_utc_with_tables(%TimeTables{}, _year, _month, _day, _hour, _minute, _second, _validity) do
+    {:error,
+     %FrameTransformError{
+       kind: :invalid_input,
+       detail: %{reason: "invalid civil date/time or validity mode"},
+       message: "invalid civil date/time or validity mode"
+     }}
   end
 
   @doc """
@@ -813,9 +854,11 @@ defmodule Sidereon.EOP do
           integer(),
           number(),
           validity()
-        ) :: {:ok, %{time_scales: TimeScales.t(), degraded: :before_coverage | :after_coverage | nil}} | {:error, map()}
+        ) ::
+          {:ok, %{time_scales: TimeScales.t(), degraded: :before_coverage | :after_coverage | nil}}
+          | {:error, FrameTransformError.t()}
   def time_scales_from_scale_validated_with_tables(
-        %TimeTables{handle: handle},
+        tables,
         scale,
         year,
         month,
@@ -825,7 +868,20 @@ defmodule Sidereon.EOP do
         second,
         validity \\ :strict
       )
-      when validity in [:strict, :permissive] do
+
+  def time_scales_from_scale_validated_with_tables(
+        %TimeTables{handle: handle},
+        scale,
+        year,
+        month,
+        day,
+        hour,
+        minute,
+        second,
+        validity
+      )
+      when (is_atom(scale) or is_binary(scale)) and is_integer(year) and is_integer(month) and is_integer(day) and
+             is_integer(hour) and is_integer(minute) and is_number(second) and validity in [:strict, :permissive] do
     scale_str = if is_atom(scale), do: scale |> Atom.to_string() |> String.upcase(), else: scale
 
     case NIF.eop_time_scales_from_scale_validated_with_tables(
@@ -840,8 +896,27 @@ defmodule Sidereon.EOP do
            validity
          ) do
       {:ok, {ts, degraded}} -> {:ok, %{time_scales: struct!(TimeScales, ts), degraded: degraded}}
-      {:error, reason} -> {:error, reason}
+      {:error, details} -> {:error, struct!(FrameTransformError, details)}
     end
+  end
+
+  def time_scales_from_scale_validated_with_tables(
+        %TimeTables{},
+        _scale,
+        _year,
+        _month,
+        _day,
+        _hour,
+        _minute,
+        _second,
+        _validity
+      ) do
+    {:error,
+     %FrameTransformError{
+       kind: :invalid_input,
+       detail: %{reason: "invalid scale, civil date/time, or validity mode"},
+       message: "invalid scale, civil date/time, or validity mode"
+     }}
   end
 
   @doc "Compute Greenwich Mean Sidereal Time (radians) at a UTC datetime using caller-loaded `TimeTables`."
@@ -938,7 +1013,24 @@ defmodule Sidereon.EOP do
     end
   end
 
+  def encode_ut1_entries(_other) do
+    {:error,
+     %EopFileError{
+       kind: :invalid_input,
+       detail: %{field: "ut1_utc", reason: "expected list of Ut1Entry"},
+       message: "expected list of Ut1Entry"
+     }}
+  end
+
   # --- Private helpers -------------------------------------------------------
+
+  defp index_out_of_range_error(index, len) do
+    %EopFileError{
+      kind: :index_out_of_range,
+      detail: %{index: index, len: len},
+      message: "row index #{inspect(index)} out of range for table of length #{len}"
+    }
+  end
 
   defp decode_finals_meta({:ok, {handle, conv, row_count, first_pred, last_b}}) do
     {:ok,
@@ -1026,6 +1118,15 @@ defmodule Sidereon.EOP do
     end
   end
 
+  defp encode_finals_options(_other) do
+    {:error,
+     %EopFileError{
+       kind: :conversion,
+       detail: %{reason: "expected FinalsConversionOptions or keyword list"},
+       message: "expected FinalsConversionOptions or keyword list"
+     }}
+  end
+
   defp encode_c04_options(%C04ConversionOptions{} = opts) do
     if is_boolean(opts.use_pole_rates) and opts.missing_lod in [:skip_row, :zero] and
          opts.missing_celestial_pole in [:skip_row, :zero] do
@@ -1067,5 +1168,14 @@ defmodule Sidereon.EOP do
          message: "expected C04ConversionOptions or keyword list"
        }}
     end
+  end
+
+  defp encode_c04_options(_other) do
+    {:error,
+     %EopFileError{
+       kind: :conversion,
+       detail: %{reason: "expected C04ConversionOptions or keyword list"},
+       message: "expected C04ConversionOptions or keyword list"
+     }}
   end
 end

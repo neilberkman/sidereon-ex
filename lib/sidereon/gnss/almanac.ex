@@ -465,9 +465,12 @@ defmodule Sidereon.GNSS.Almanac do
     Map.from_struct(rec)
   end
 
+  @max_u32 4_294_967_295
+
   defp encode_parse_options(%AlmanacParseOptions{} = opts) do
     if is_boolean(opts.auto_detect_qzss_prns) and is_integer(opts.rollover_modulus) and
-         opts.rollover_modulus >= 0 do
+         opts.rollover_modulus >= 0 and opts.rollover_modulus <= @max_u32 and
+         (is_atom(opts.default_system) or is_binary(opts.default_system)) do
       {:ok,
        %{
          default_system: normalize_system(opts.default_system),
@@ -508,8 +511,26 @@ defmodule Sidereon.GNSS.Almanac do
     end
   end
 
+  defp encode_parse_options(_other) do
+    {:error,
+     %AlmanacError{
+       kind: :invalid_orbit,
+       detail: %{field: "options", reason: "expected AlmanacParseOptions or keyword list"},
+       message: "invalid almanac orbit parameter options: expected AlmanacParseOptions or keyword list"
+     }}
+  end
+
   defp encode_write_options(%AlmanacWriteOptions{week_modulo_1024: mod}) when is_boolean(mod) do
     {:ok, %{week_modulo_1024: mod}}
+  end
+
+  defp encode_write_options(%AlmanacWriteOptions{}) do
+    {:error,
+     %AlmanacError{
+       kind: :invalid_orbit,
+       detail: %{field: "options", reason: "week_modulo_1024 must be a boolean"},
+       message: "invalid almanac orbit parameter options: week_modulo_1024 must be a boolean"
+     }}
   end
 
   defp encode_write_options(opts) when is_list(opts) do
@@ -534,6 +555,15 @@ defmodule Sidereon.GNSS.Almanac do
          message: "invalid almanac orbit parameter options: expected AlmanacWriteOptions or keyword list"
        }}
     end
+  end
+
+  defp encode_write_options(_other) do
+    {:error,
+     %AlmanacError{
+       kind: :invalid_orbit,
+       detail: %{field: "options", reason: "expected AlmanacWriteOptions or keyword list"},
+       message: "invalid almanac orbit parameter options: expected AlmanacWriteOptions or keyword list"
+     }}
   end
 
   defp normalize_system(sys) when is_atom(sys), do: Atom.to_string(sys)
