@@ -1613,13 +1613,10 @@ defmodule Sidereon.GNSS.SBAS do
          {:ok, coarse_search_seeds} <- sbas_coarse_search_count(Keyword.get(opts, :coarse_search)),
          {:ok, qzss_clock, troposphere_model} <- Positioning.model_options(opts),
          {:ok, iono_grid_handle, variance_model} <- sbas_iono_options(opts),
+         {:ok, glonass_channels} <- Positioning.validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})),
          {:ok, t_rx_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch),
          {:ok, second_of_day} <- Time.second_of_day(epoch),
          {:ok, day_of_year} <- Time.day_of_year(epoch) do
-      glonass_channels =
-        Keyword.get(opts, :glonass_channels, %{})
-        |> Enum.map(fn {slot, channel} -> {slot, channel} end)
-
       args = [
         broadcast,
         store,
@@ -1726,9 +1723,8 @@ defmodule Sidereon.GNSS.SBAS do
          {:ok, max_gdop} <- sbas_optional_positive_float(Keyword.get(opts, :max_gdop), :max_gdop),
          {:ok, coarse_search_seeds} <- sbas_coarse_search_count(Keyword.get(opts, :coarse_search)),
          {:ok, qzss_clock, troposphere_model} <- Positioning.model_options(opts),
-         {:ok, iono_grid_handle, variance_model} <- sbas_iono_options(opts) do
-      glonass_channels = Keyword.get(opts, :glonass_channels, %{}) |> Enum.to_list()
-
+         {:ok, iono_grid_handle, variance_model} <- sbas_iono_options(opts),
+         {:ok, glonass_channels} <- Positioning.validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})) do
       args = [
         broadcast,
         store,
