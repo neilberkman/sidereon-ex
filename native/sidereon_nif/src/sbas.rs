@@ -1051,6 +1051,13 @@ fn sbas_iono_grid_with_variance_model(
     }))
 }
 
+fn check_finite_sbas_opt(value: Option<f64>) -> NifResult<Option<f64>> {
+    match value {
+        Some(v) if !v.is_finite() => Err(errors::invalid_input("non-finite SBAS slant result")),
+        other => Ok(other),
+    }
+}
+
 #[rustler::nif]
 fn sbas_iono_grid_slant_delay_m(
     grid: ResourceArc<SbasIonoGridResource>,
@@ -1065,7 +1072,7 @@ fn sbas_iono_grid_slant_delay_m(
         receiver_deg.2,
     )
     .map_err(errors::invalid_input)?;
-    Ok(grid.grid.slant_delay_m(
+    check_finite_sbas_opt(grid.grid.slant_delay_m(
         receiver,
         elevation_deg.to_radians(),
         azimuth_deg.to_radians(),
@@ -1088,7 +1095,7 @@ fn sbas_iono_grid_slant_variance_m2(
         receiver_deg.2,
     )
     .map_err(errors::invalid_input)?;
-    Ok(grid.grid.slant_variance_m2(
+    check_finite_sbas_opt(grid.grid.slant_variance_m2(
         receiver,
         elevation_deg.to_radians(),
         azimuth_deg.to_radians(),
@@ -1111,7 +1118,7 @@ fn sbas_iono_grid_slant_variance_do229_m2(
         receiver_deg.2,
     )
     .map_err(errors::invalid_input)?;
-    Ok(grid.grid.slant_variance_do229_m2(
+    check_finite_sbas_opt(grid.grid.slant_variance_do229_m2(
         receiver,
         elevation_deg.to_radians(),
         azimuth_deg.to_radians(),
@@ -1136,7 +1143,7 @@ fn sbas_iono_grid_slant_variance_m2_with_model(
     )
     .map_err(errors::invalid_input)?;
     let model = decode_iono_variance_model(variance_model)?;
-    Ok(grid.grid.slant_variance_m2_with_model(
+    check_finite_sbas_opt(grid.grid.slant_variance_m2_with_model(
         receiver,
         elevation_deg.to_radians(),
         azimuth_deg.to_radians(),

@@ -11,6 +11,7 @@ defmodule Sidereon.GNSS.IgsErp do
   alias Sidereon.Iers2010EarthOrientationProvider
   alias Sidereon.Iers2010EarthOrientationProvider.Iers2010EopSample
   alias Sidereon.NIF
+  alias Sidereon.Validation.{Numbers, Options, Terms}
 
   @type maybe_non_finite :: number() | :infinity | :neg_infinity | :nan
   @type ut1_convention ::
@@ -231,6 +232,7 @@ defmodule Sidereon.GNSS.IgsErp do
         }
 
   @allowed_eval_opt_keys [:zonal_tide_policy, :out_of_range_policy]
+  @unsupported_eval_opt_keys [:prefer_bulletin_b, :use_pole_rates, :week_modulo_1024]
 
   @doc "Arcseconds to radians constant matching RTKLIB `AS2R`."
   @spec arcsec_to_rad() :: float()
@@ -248,9 +250,14 @@ defmodule Sidereon.GNSS.IgsErp do
   @spec lunisolar_fundamental_arguments(maybe_non_finite()) ::
           {:ok, {float(), float(), float(), float(), float()}} | {:error, ErpError.t()}
   def lunisolar_fundamental_arguments(t_jc) do
-    case NIF.igs_erp_lunisolar_fundamental_arguments(t_jc) do
-      {:ok, tuple} -> {:ok, tuple}
-      {:error, details} -> {:error, struct!(ErpError, details)}
+    with {:ok, t} <-
+           Numbers.float_or_non_finite_atom(t_jc,
+             on_error: fn _ -> erp_invalid("t_jc", "must be a finite number") end
+           ) do
+      case NIF.igs_erp_lunisolar_fundamental_arguments(t) do
+        {:ok, tuple} -> {:ok, tuple}
+        {:error, details} -> {:error, struct!(ErpError, details)}
+      end
     end
   end
 
@@ -258,9 +265,14 @@ defmodule Sidereon.GNSS.IgsErp do
   @spec zonal_tide_ut1r_correction(maybe_non_finite()) ::
           {:ok, ZonalTideCorrection.t()} | {:error, ErpError.t()}
   def zonal_tide_ut1r_correction(t_jc) do
-    case NIF.igs_erp_zonal_tide_ut1r_correction(t_jc) do
-      {:ok, raw} -> {:ok, struct!(ZonalTideCorrection, raw)}
-      {:error, details} -> {:error, struct!(ErpError, details)}
+    with {:ok, t} <-
+           Numbers.float_or_non_finite_atom(t_jc,
+             on_error: fn _ -> erp_invalid("t_jc", "must be a finite number") end
+           ) do
+      case NIF.igs_erp_zonal_tide_ut1r_correction(t) do
+        {:ok, raw} -> {:ok, struct!(ZonalTideCorrection, raw)}
+        {:error, details} -> {:error, struct!(ErpError, details)}
+      end
     end
   end
 
@@ -268,21 +280,28 @@ defmodule Sidereon.GNSS.IgsErp do
   @spec zonal_tide_ut1s_correction(maybe_non_finite()) ::
           {:ok, ZonalTideCorrection.t()} | {:error, ErpError.t()}
   def zonal_tide_ut1s_correction(t_jc) do
-    case NIF.igs_erp_zonal_tide_ut1s_correction(t_jc) do
-      {:ok, raw} -> {:ok, struct!(ZonalTideCorrection, raw)}
-      {:error, details} -> {:error, struct!(ErpError, details)}
+    with {:ok, t} <-
+           Numbers.float_or_non_finite_atom(t_jc,
+             on_error: fn _ -> erp_invalid("t_jc", "must be a finite number") end
+           ) do
+      case NIF.igs_erp_zonal_tide_ut1s_correction(t) do
+        {:ok, raw} -> {:ok, struct!(ZonalTideCorrection, raw)}
+        {:error, details} -> {:error, struct!(ErpError, details)}
+      end
     end
   end
 
   @doc "Parse an IGS ERP version 2 file from UTF-8 text or raw bytes."
   @spec parse(binary()) :: {:ok, t()} | {:error, ErpError.t()}
-  def parse(bytes) when is_binary(bytes) do
-    NIF.igs_erp_parse(bytes) |> decode_erp_file()
+  def parse(bytes) do
+    with {:ok, bin} <- Terms.binary(bytes, fn _ -> erp_invalid("bytes", "expected binary") end) do
+      NIF.igs_erp_parse(bin) |> decode_erp_file()
+    end
   end
 
   @doc "Alias for `parse/1` accepting raw bytes."
   @spec parse_bytes(binary()) :: {:ok, t()} | {:error, ErpError.t()}
-  def parse_bytes(bytes) when is_binary(bytes), do: parse(bytes)
+  def parse_bytes(bytes), do: parse(bytes)
 
   @doc "Return whether the file's UT1 or LOD column has zonal Earth tides removed."
   @spec has_zonal_tides_removed?(t()) :: boolean()
@@ -290,19 +309,22 @@ defmodule Sidereon.GNSS.IgsErp do
 
   @doc "Return a copy of the ERP file with IERS 2010 Chapter 8 zonal tides restored onto any `UT1R`/`LODR` or `UT1S`/`LODS` columns."
   @spec restore_zonal_tides(t()) :: {:ok, t()} | {:error, ErpError.t()}
-  def restore_zonal_tides(%__MODULE__{handle: handle}) do
-    NIF.igs_erp_restore_zonal_tides(handle) |> decode_erp_file()
+  def restore_zonal_tides(erp) do
+    with {:ok, %__MODULE__{handle: handle}} <- require_erp(erp) do
+      NIF.igs_erp_restore_zonal_tides(handle) |> decode_erp_file()
+    end
   end
 
   @doc "Evaluate Earth rotation parameters at `epoch` under strict defaults."
   @spec evaluate(t(), Almanac.instant()) :: {:ok, ErpValue.t()} | {:error, ErpError.t()}
-  def evaluate(%__MODULE__{} = erp, epoch), do: evaluate_with_options(erp, epoch, %ErpEvalOptions{})
+  def evaluate(erp, epoch), do: evaluate_with_options(erp, epoch, %ErpEvalOptions{})
 
   @doc "Evaluate Earth rotation parameters at `epoch` under explicit `ErpEvalOptions`."
   @spec evaluate_with_options(t(), Almanac.instant(), ErpEvalOptions.t() | keyword()) ::
           {:ok, ErpValue.t()} | {:error, ErpError.t()}
-  def evaluate_with_options(%__MODULE__{handle: handle}, epoch, opts \\ %ErpEvalOptions{}) do
-    with {:ok, epoch_term} <- encode_instant(epoch),
+  def evaluate_with_options(erp, epoch, opts \\ %ErpEvalOptions{}) do
+    with {:ok, %__MODULE__{handle: handle}} <- require_erp(erp),
+         {:ok, epoch_term} <- encode_instant(epoch),
          {:ok, opts_term} <- encode_eval_options(opts) do
       case NIF.igs_erp_evaluate(handle, epoch_term, opts_term) do
         {:ok, raw} -> {:ok, struct!(ErpValue, raw)}
@@ -314,9 +336,14 @@ defmodule Sidereon.GNSS.IgsErp do
   @doc "Evaluate Earth rotation parameters at a UTC Modified Julian Date under explicit `ErpEvalOptions`."
   @spec evaluate_at_utc_mjd(t(), maybe_non_finite(), ErpEvalOptions.t() | keyword()) ::
           {:ok, ErpValue.t()} | {:error, ErpError.t()}
-  def evaluate_at_utc_mjd(%__MODULE__{handle: handle}, mjd_utc, opts \\ %ErpEvalOptions{}) do
-    with {:ok, opts_term} <- encode_eval_options(opts) do
-      case NIF.igs_erp_evaluate_at_utc_mjd(handle, mjd_utc, opts_term) do
+  def evaluate_at_utc_mjd(erp, mjd_utc, opts \\ %ErpEvalOptions{}) do
+    with {:ok, %__MODULE__{handle: handle}} <- require_erp(erp),
+         {:ok, mjd} <-
+           Numbers.float_or_non_finite_atom(mjd_utc,
+             on_error: fn _ -> erp_invalid("mjd_utc", "must be a finite number") end
+           ),
+         {:ok, opts_term} <- encode_eval_options(opts) do
+      case NIF.igs_erp_evaluate_at_utc_mjd(handle, mjd, opts_term) do
         {:ok, raw} -> {:ok, struct!(ErpValue, raw)}
         {:error, details} -> {:error, struct!(ErpError, details)}
       end
@@ -326,8 +353,9 @@ defmodule Sidereon.GNSS.IgsErp do
   @doc "Convert the ERP file into daily midnight-UTC `Iers2010EopSample` values."
   @spec to_iers2010_eop_samples(t(), zonal_tide_policy()) ::
           {:ok, [Iers2010EopSample.t()]} | {:error, ErpError.t()}
-  def to_iers2010_eop_samples(%__MODULE__{handle: handle}, tide_policy \\ :refuse_regularized) do
-    with {:ok, policy} <- encode_zonal_tide_policy(tide_policy) do
+  def to_iers2010_eop_samples(erp, tide_policy \\ :refuse_regularized) do
+    with {:ok, %__MODULE__{handle: handle}} <- require_erp(erp),
+         {:ok, policy} <- encode_zonal_tide_policy(tide_policy) do
       case NIF.igs_erp_to_iers2010_eop_samples(handle, policy) do
         {:ok, samples} -> {:ok, Enum.map(samples, &struct!(Iers2010EopSample, &1))}
         {:error, details} -> {:error, struct!(ErpError, details)}
@@ -338,8 +366,9 @@ defmodule Sidereon.GNSS.IgsErp do
   @doc "Convert the ERP file into a strict `Sidereon.Iers2010EarthOrientationProvider`."
   @spec to_iers2010_provider(t(), zonal_tide_policy()) ::
           {:ok, Iers2010EarthOrientationProvider.t()} | {:error, ErpError.t()}
-  def to_iers2010_provider(%__MODULE__{handle: handle}, tide_policy \\ :refuse_regularized) do
-    with {:ok, policy} <- encode_zonal_tide_policy(tide_policy) do
+  def to_iers2010_provider(erp, tide_policy \\ :refuse_regularized) do
+    with {:ok, %__MODULE__{handle: handle}} <- require_erp(erp),
+         {:ok, policy} <- encode_zonal_tide_policy(tide_policy) do
       case NIF.igs_erp_to_iers2010_provider(handle, policy) do
         {:ok, provider_handle} -> {:ok, %Iers2010EarthOrientationProvider{handle: provider_handle}}
         {:error, details} -> {:error, struct!(ErpError, details)}
@@ -349,14 +378,28 @@ defmodule Sidereon.GNSS.IgsErp do
 
   @doc "Convert every ERP record's terrestrial pole coordinates into `PolarMotionSample` values."
   @spec to_polar_motion_samples(t()) :: {:ok, [PolarMotionSample.t()]} | {:error, ErpError.t()}
-  def to_polar_motion_samples(%__MODULE__{handle: handle}) do
-    case NIF.igs_erp_to_polar_motion_samples(handle) do
-      {:ok, samples} -> {:ok, Enum.map(samples, &struct!(PolarMotionSample, &1))}
-      {:error, details} -> {:error, struct!(ErpError, details)}
+  def to_polar_motion_samples(erp) do
+    with {:ok, %__MODULE__{handle: handle}} <- require_erp(erp) do
+      case NIF.igs_erp_to_polar_motion_samples(handle) do
+        {:ok, samples} -> {:ok, Enum.map(samples, &struct!(PolarMotionSample, &1))}
+        {:error, details} -> {:error, struct!(ErpError, details)}
+      end
     end
   end
 
   # --- helpers -------------------------------------------------------------
+
+  defp require_erp(erp) do
+    Terms.struct_of(erp, __MODULE__, fn _ -> erp_invalid("erp", "expected Sidereon.GNSS.IgsErp") end)
+  end
+
+  defp erp_invalid(field, reason) do
+    %ErpError{
+      kind: :invalid_input,
+      detail: %{field: field, reason: reason},
+      message: "invalid ERP input #{field}: #{reason}"
+    }
+  end
 
   defp decode_erp_file({:ok, {handle, header, records, has_removed}}) do
     {:ok,
@@ -381,75 +424,46 @@ defmodule Sidereon.GNSS.IgsErp do
   end
 
   defp encode_instant(epoch) do
-    case Almanac.encode_instant(epoch) do
-      {:ok, term} ->
-        {:ok, term}
-
-      {:error, _} ->
-        {:error,
-         %ErpError{
-           kind: :invalid_input,
-           detail: %{field: "epoch", reason: "unsupported instant representation"},
-           message: "invalid ERP input epoch: unsupported instant representation"
-         }}
-    end
+    Terms.gnss_instant(epoch, fn _ -> erp_invalid("epoch", "unsupported instant representation") end)
   end
 
-  defp encode_zonal_tide_policy(policy) when policy in [:refuse_regularized, :restore_iers2010], do: {:ok, policy}
-
-  defp encode_zonal_tide_policy(_other) do
-    {:error,
-     %ErpError{
-       kind: :invalid_input,
-       detail: %{field: "zonal_tide_policy", reason: "must be :refuse_regularized or :restore_iers2010"},
-       message: "invalid ERP input zonal_tide_policy: must be :refuse_regularized or :restore_iers2010"
-     }}
+  defp encode_zonal_tide_policy(policy) do
+    Terms.member(policy, [:refuse_regularized, :restore_iers2010], fn _ ->
+      erp_invalid("zonal_tide_policy", "must be :refuse_regularized or :restore_iers2010")
+    end)
   end
 
-  defp encode_eval_options(%ErpEvalOptions{zonal_tide_policy: z, out_of_range_policy: o})
-       when z in [:refuse_regularized, :restore_iers2010] and o in [:strict, :extrapolate_rtklib] do
-    {:ok, %{zonal_tide_policy: z, out_of_range_policy: o}}
-  end
+  defp encode_eval_options(opts) do
+    with {:ok, validated} <-
+           Options.validate(opts,
+             struct: ErpEvalOptions,
+             allowed: @allowed_eval_opt_keys,
+             unsupported: @unsupported_eval_opt_keys,
+             on_error: &eval_option_error/1
+           ) do
+      s =
+        case validated do
+          %ErpEvalOptions{} = struct_val -> struct_val
+          kw -> struct(ErpEvalOptions, kw)
+        end
 
-  defp encode_eval_options(%ErpEvalOptions{}) do
-    {:error,
-     %ErpError{
-       kind: :invalid_input,
-       detail: %{field: "options", reason: "invalid zonal_tide_policy or out_of_range_policy"},
-       message: "invalid ERP input options: invalid zonal_tide_policy or out_of_range_policy"
-     }}
-  end
-
-  defp encode_eval_options(opts) when is_list(opts) do
-    if Keyword.keyword?(opts) do
-      case Enum.find(Keyword.keys(opts), &(&1 not in @allowed_eval_opt_keys)) do
-        nil ->
-          encode_eval_options(struct(ErpEvalOptions, opts))
-
-        unknown ->
-          {:error,
-           %ErpError{
-             kind: :invalid_input,
-             detail: %{field: "options", reason: "unknown option #{inspect(unknown)}"},
-             message: "invalid ERP input options: unknown option #{inspect(unknown)}"
-           }}
+      with {:ok, z} <- encode_zonal_tide_policy(s.zonal_tide_policy),
+           {:ok, o} <-
+             Terms.member(s.out_of_range_policy, [:strict, :extrapolate_rtklib], fn _ ->
+               erp_invalid("out_of_range_policy", "must be :strict or :extrapolate_rtklib")
+             end) do
+        {:ok, %{zonal_tide_policy: z, out_of_range_policy: o}}
       end
-    else
-      {:error,
-       %ErpError{
-         kind: :invalid_input,
-         detail: %{field: "options", reason: "expected ErpEvalOptions or keyword list"},
-         message: "invalid ERP input options: expected ErpEvalOptions or keyword list"
-       }}
     end
   end
 
-  defp encode_eval_options(_other) do
-    {:error,
-     %ErpError{
-       kind: :invalid_input,
-       detail: %{field: "options", reason: "expected ErpEvalOptions or keyword list"},
-       message: "invalid ERP input options: expected ErpEvalOptions or keyword list"
-     }}
-  end
+  defp eval_option_error({:unsupported, key}),
+    do: erp_invalid("options", "unsupported ErpEvalOptions option #{inspect(key)}")
+
+  defp eval_option_error({:unknown, key}), do: erp_invalid("options", "unknown option #{inspect(key)}")
+
+  defp eval_option_error({:wrong_struct, mod}),
+    do: erp_invalid("options", "expected ErpEvalOptions or keyword list, got #{inspect(mod)}")
+
+  defp eval_option_error(_other), do: erp_invalid("options", "expected ErpEvalOptions or keyword list")
 end

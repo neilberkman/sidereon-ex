@@ -62,6 +62,7 @@ defmodule Sidereon.LeastSquares do
   """
 
   alias Sidereon.NIF
+  alias Sidereon.Validation.{Numbers, Options, Terms}
 
   defmodule Result do
     @moduledoc """
@@ -153,8 +154,14 @@ defmodule Sidereon.LeastSquares do
     def new(opts \\ []) when is_list(opts) do
       opts = Keyword.validate!(opts, tol: 1.0e-10, max_iter: nil, start: nil)
 
+      tol =
+        case Numbers.finite_float(Keyword.fetch!(opts, :tol)) do
+          {:ok, f} -> f
+          {:error, _} -> raise ArgumentError, "tol must be a finite number"
+        end
+
       %__MODULE__{
-        tol: Keyword.fetch!(opts, :tol) / 1.0,
+        tol: tol,
         max_iter: Keyword.fetch!(opts, :max_iter),
         start: Keyword.fetch!(opts, :start)
       }
@@ -259,8 +266,14 @@ defmodule Sidereon.LeastSquares do
       defaults = default()
       opts = Keyword.validate!(opts, tolerance: defaults.tolerance, max_steps: defaults.max_steps)
 
+      tolerance =
+        case Numbers.finite_float(Keyword.fetch!(opts, :tolerance)) do
+          {:ok, f} -> f
+          {:error, _} -> raise ArgumentError, "tolerance must be a finite number"
+        end
+
       %__MODULE__{
-        tolerance: Keyword.fetch!(opts, :tolerance) / 1.0,
+        tolerance: tolerance,
         max_steps: Keyword.fetch!(opts, :max_steps)
       }
     end
@@ -371,8 +384,6 @@ defmodule Sidereon.LeastSquares do
           number(),
           number()
         ) :: {:ok, {[float()], float()}} | {:error, atom()}
-  @max_usize 18_446_744_073_709_551_615
-  @max_i64 9_223_372_036_854_775_807
   @allowed_trf_option_keys [
     :x0,
     :x_scale,
@@ -387,10 +398,15 @@ defmodule Sidereon.LeastSquares do
     :diff_step,
     :diff_step_scaling
   ]
+  @unsupported_trf_option_keys [:tol, :tolerance, :max_iter, :max_steps, :start, :n]
   @allowed_step_option_keys [:diff_step, :x_scale]
+  @unsupported_step_option_keys [:loss, :subproblem, :tol, :tolerance, :max_iter, :max_steps, :start, :n]
   @allowed_bvls_option_keys [:tol, :max_iter, :start]
+  @unsupported_bvls_option_keys [:tolerance, :max_steps, :n, :subproblem, :diff_step, :diff_step_scaling]
   @allowed_nnls_option_keys [:max_iter, :start, :n]
+  @unsupported_nnls_option_keys [:tol, :tolerance, :max_steps, :subproblem, :diff_step, :diff_step_scaling]
   @allowed_qp_option_keys [:tolerance, :max_steps]
+  @unsupported_qp_option_keys [:tol, :max_iter, :start, :n, :subproblem, :diff_step, :diff_step_scaling]
 
   def solve_lsq_trust_region_lmpar(n, m, uf, s, vt, delta, initial_alpha \\ 0.0) do
     with :ok <- validate_usize(n, "n"),
@@ -428,7 +444,7 @@ defmodule Sidereon.LeastSquares do
   @spec compute_absolute_step_2point([number()], [number()], keyword()) ::
           {:ok, [float()]} | {:error, term()}
   def compute_absolute_step_2point(x0, f0, opts \\ []) do
-    with :ok <- validate_keyword_opts(opts, @allowed_step_option_keys),
+    with {:ok, opts} <- validate_keyword_opts(opts, @allowed_step_option_keys, @unsupported_step_option_keys),
          {:ok, x0_f} <- safe_floats(x0, "x0"),
          {:ok, f0_f} <- safe_floats(f0, "f0"),
          {:ok, diff_kind, diff_vals} <- diff_step(Keyword.get(opts, :diff_step, :default)),
@@ -453,10 +469,13 @@ defmodule Sidereon.LeastSquares do
           [bound_value()],
           BvlsOptions.t() | keyword()
         ) :: {:ok, BvlsResult.t()} | {:error, term()}
-  def lsq_linear_bvls(a, b, lb, ub, options \\ BvlsOptions.default())
-      when is_list(a) and is_list(b) and is_list(lb) and is_list(ub) do
-    with {:ok, tol, max_iter, start_kind, start_params, start_mask} <- normalize_bvls_options(options),
-         {:ok, flat_a, flat_b, m, n} <- flatten_design(a, b, length(lb)),
+  def lsq_linear_bvls(a, b, lb, ub, options \\ BvlsOptions.default()) do
+    with {:ok, a} <- Terms.list(a, fn _ -> {:invalid_argument, "a", "expected list of rows"} end),
+         {:ok, b} <- Terms.list(b, fn _ -> {:invalid_argument, "b", "expected list of numbers"} end),
+         {:ok, lb} <- Terms.list(lb, fn _ -> {:invalid_argument, "lb", "expected list of bounds"} end),
+         {:ok, ub} <- Terms.list(ub, fn _ -> {:invalid_argument, "ub", "expected list of bounds"} end),
+         {:ok, tol, max_iter, start_kind, start_params, start_mask} <- normalize_bvls_options(options),
+         {:ok, flat_a, flat_b, m, n} <- flatten_design(a, b, length(lb), false),
          {:ok, lb_terms} <- normalize_bounds(lb),
          {:ok, ub_terms} <- normalize_bounds(ub) do
       case NIF.trls_lsq_linear_bvls(
@@ -487,7 +506,7 @@ defmodule Sidereon.LeastSquares do
   """
   @spec nnls([[number()]], [number()], non_neg_integer() | nil) ::
           {:ok, NnlsResult.t()} | {:error, term()}
-  def nnls(a, b, max_iter \\ nil) when is_list(a) and is_list(b) do
+  def nnls(a, b, max_iter \\ nil) do
     nnls_with_options(a, b, %NnlsOptions{max_iter: max_iter, start: nil})
   end
 
@@ -497,9 +516,11 @@ defmodule Sidereon.LeastSquares do
   """
   @spec nnls_with_options([[number()]], [number()], NnlsOptions.t() | keyword()) ::
           {:ok, NnlsResult.t()} | {:error, term()}
-  def nnls_with_options(a, b, options \\ NnlsOptions.default()) when is_list(a) and is_list(b) do
-    with {:ok, max_iter, start_kind, start_params, start_mask, explicit_n} <- normalize_nnls_options(options),
-         {:ok, flat_a, flat_b, m, n} <- flatten_design(a, b, explicit_n) do
+  def nnls_with_options(a, b, options \\ NnlsOptions.default()) do
+    with {:ok, a} <- Terms.list(a, fn _ -> {:invalid_argument, "a", "expected list of rows"} end),
+         {:ok, b} <- Terms.list(b, fn _ -> {:invalid_argument, "b", "expected list of numbers"} end),
+         {:ok, max_iter, start_kind, start_params, start_mask, explicit_n} <- normalize_nnls_options(options, a),
+         {:ok, flat_a, flat_b, m, n} <- flatten_design(a, b, explicit_n, true) do
       case NIF.trls_nnls(flat_a, flat_b, m, n, max_iter, start_kind, start_params, start_mask) do
         {:ok, fields} -> {:ok, struct!(NnlsResult, fields)}
         {:error, _} = err -> err
@@ -526,11 +547,13 @@ defmodule Sidereon.LeastSquares do
           [bound_value()],
           QpOptions.t() | keyword()
         ) :: {:ok, QpResult.t()} | {:error, term()}
-  def solve_dense_qp(h, c, eq, ineq, lb, ub, options \\ QpOptions.default())
-      when is_list(h) and is_list(c) and is_list(lb) and is_list(ub) do
-    n = length(c)
-
-    with {:ok, tolerance, max_steps} <- normalize_qp_options(options),
+  def solve_dense_qp(h, c, eq, ineq, lb, ub, options \\ QpOptions.default()) do
+    with {:ok, h} <- Terms.list(h, fn _ -> {:invalid_argument, "h", "expected list of rows"} end),
+         {:ok, c} <- Terms.list(c, fn _ -> {:invalid_argument, "c", "expected list of numbers"} end),
+         {:ok, lb} <- Terms.list(lb, fn _ -> {:invalid_argument, "lb", "expected list of bounds"} end),
+         {:ok, ub} <- Terms.list(ub, fn _ -> {:invalid_argument, "ub", "expected list of bounds"} end),
+         {:ok, tolerance, max_steps} <- normalize_qp_options(options),
+         n = length(c),
          {:ok, c_floats} <- safe_floats(c, "c"),
          {:ok, flat_h} <- flatten_matrix(h, n, n, "h"),
          {:ok, flat_eq} <- normalize_constraint_block(eq, n, "eq"),
@@ -547,7 +570,7 @@ defmodule Sidereon.LeastSquares do
   # --- argument assembly ----------------------------------------------------
 
   defp build_args(spec, opts) do
-    with :ok <- validate_keyword_opts(opts, @allowed_trf_option_keys),
+    with {:ok, opts} <- validate_keyword_opts(opts, @allowed_trf_option_keys, @unsupported_trf_option_keys),
          {:ok, kind, a, b, m, n, t, y, degree, default_x0} <- residual_args(spec),
          {:ok, x_scale_kind, x_scale_values} <- x_scale(Keyword.get(opts, :x_scale, :unit)),
          {:ok, loss} <- loss(Keyword.get(opts, :loss, :linear)),
@@ -594,14 +617,14 @@ defmodule Sidereon.LeastSquares do
   end
 
   defp residual_args(%{kind: :linear, a: a, b: b}) when is_list(a) and is_list(b) do
-    with {:ok, flat_a, flat_b, m, n} <- flatten_design(a, b, 0) do
+    with {:ok, flat_a, flat_b, m, n} <- flatten_design(a, b, 0, false) do
       {:ok, "linear", flat_a, flat_b, m, n, [], [], 0, List.duplicate(0.0, n)}
     end
   end
 
-  defp residual_args(%{kind: :polynomial, degree: degree, t: t, y: y})
-       when is_integer(degree) and degree >= 0 and degree <= @max_usize and is_list(t) and is_list(y) do
-    with {:ok, t_f} <- safe_floats(t, "t"),
+  defp residual_args(%{kind: :polynomial, degree: degree, t: t, y: y}) when is_list(t) and is_list(y) do
+    with {:ok, degree} <- Numbers.integer(degree, :usize, on_error: fn _ -> :invalid_spec end),
+         {:ok, t_f} <- safe_floats(t, "t"),
          {:ok, y_f} <- safe_floats(y, "y") do
       {:ok, "polynomial", [], [], 0, 0, t_f, y_f, degree, List.duplicate(0.0, degree + 1)}
     end
@@ -673,7 +696,7 @@ defmodule Sidereon.LeastSquares do
 
   defp optional_float_list(_other, err), do: {:error, err}
 
-  defp flatten_design(a, b, fallback_n) do
+  defp flatten_design(a, b, fallback_n, check_explicit_n?) do
     m = length(b)
 
     with {:ok, flat_b} <- safe_floats(b, "b") do
@@ -684,7 +707,7 @@ defmodule Sidereon.LeastSquares do
         a == [] ->
           n = fallback_n || 0
 
-          if is_integer(n) and n >= 0 and n <= @max_usize do
+          if Numbers.fits_usize?(n) do
             {:ok, [], flat_b, 0, n}
           else
             {:error, {:invalid_argument, "a", "invalid column count"}}
@@ -696,13 +719,18 @@ defmodule Sidereon.LeastSquares do
         true ->
           n = length(hd(a))
 
-          if Enum.all?(a, fn row -> length(row) == n end) do
-            case safe_floats(List.flatten(a), "a") do
-              {:ok, flat_a} -> {:ok, flat_a, flat_b, m, n}
-              {:error, _} -> {:error, {:invalid_argument, "a", "inconsistent row lengths or non-numeric entries"}}
-            end
-          else
-            {:error, {:invalid_argument, "a", "inconsistent row lengths or non-numeric entries"}}
+          cond do
+            check_explicit_n? and fallback_n != nil and n != fallback_n ->
+              {:error, {:invalid_argument, "n", "column count mismatch"}}
+
+            Enum.all?(a, fn row -> length(row) == n end) ->
+              case safe_floats(List.flatten(a), "a") do
+                {:ok, flat_a} -> {:ok, flat_a, flat_b, m, n}
+                {:error, _} -> {:error, {:invalid_argument, "a", "inconsistent row lengths or non-numeric entries"}}
+              end
+
+            true ->
+              {:error, {:invalid_argument, "a", "inconsistent row lengths or non-numeric entries"}}
           end
       end
     end
@@ -776,148 +804,173 @@ defmodule Sidereon.LeastSquares do
 
   defp normalize_start(_other), do: {:error, {:invalid_argument, "start", "invalid warm start"}}
 
-  defp normalize_max_iter(nil), do: {:ok, nil}
-  defp normalize_max_iter(n) when is_integer(n) and n >= 0 and n <= @max_usize, do: {:ok, n}
-
-  defp normalize_max_iter(_other),
-    do: {:error, {:invalid_argument, "max_iter", "must be non-negative integer within usize range"}}
-
-  defp normalize_bvls_options(%BvlsOptions{tol: tol, max_iter: max_iter, start: start}) do
-    with {:ok, tol_f} <- safe_float(tol, "tol"),
-         {:ok, max_iter} <- normalize_max_iter(max_iter),
-         {:ok, start_kind, start_params, start_mask} <- normalize_start(start) do
-      {:ok, tol_f, max_iter, start_kind, start_params, start_mask}
-    end
+  defp normalize_max_iter(max_iter) do
+    Numbers.optional_integer(max_iter, :usize,
+      on_error: fn _ -> {:invalid_argument, "max_iter", "must be non-negative integer within usize range"} end
+    )
   end
 
-  defp normalize_bvls_options(opts) when is_list(opts) do
-    if Keyword.keyword?(opts) do
-      case Enum.find(Keyword.keys(opts), &(&1 not in @allowed_bvls_option_keys)) do
-        nil ->
-          normalize_bvls_options(%BvlsOptions{
-            tol: Keyword.get(opts, :tol, 1.0e-10),
-            max_iter: Keyword.get(opts, :max_iter),
-            start: Keyword.get(opts, :start)
-          })
+  defp normalize_bvls_options(options) do
+    with {:ok, validated} <-
+           Options.validate(options,
+             struct: BvlsOptions,
+             allowed: @allowed_bvls_option_keys,
+             unsupported: @unsupported_bvls_option_keys,
+             on_error: &format_linear_option_error(&1, "BvlsOptions")
+           ) do
+      opts =
+        case validated do
+          %BvlsOptions{} = s ->
+            s
 
-        unknown ->
-          {:error, {:invalid_argument, "options", "unknown option #{inspect(unknown)}"}}
+          kw ->
+            %BvlsOptions{
+              tol: Keyword.get(kw, :tol, 1.0e-10),
+              max_iter: Keyword.get(kw, :max_iter),
+              start: Keyword.get(kw, :start)
+            }
+        end
+
+      with {:ok, tol_f} <- safe_float(opts.tol, "tol"),
+           {:ok, max_iter} <- normalize_max_iter(opts.max_iter),
+           {:ok, start_kind, start_params, start_mask} <- normalize_start(opts.start) do
+        {:ok, tol_f, max_iter, start_kind, start_params, start_mask}
       end
-    else
-      {:error, {:invalid_argument, "options", "expected BvlsOptions or keyword list"}}
     end
   end
 
-  defp normalize_bvls_options(_other),
-    do: {:error, {:invalid_argument, "options", "expected BvlsOptions or keyword list"}}
+  defp normalize_nnls_options(options, a) do
+    check_n_matches_a = fn
+      %NnlsOptions{} ->
+        :ok
 
-  defp normalize_nnls_options(%NnlsOptions{max_iter: max_iter, start: start}) do
-    with {:ok, max_iter} <- normalize_max_iter(max_iter),
-         {:ok, start_kind, start_params, start_mask} <- normalize_start(start) do
-      {:ok, max_iter, start_kind, start_params, start_mask, nil}
+      kw ->
+        case {Keyword.get(kw, :n), a} do
+          {n, [first | _]} when is_integer(n) and is_list(first) and n != length(first) ->
+            {:error, {:n, "column count mismatch"}}
+
+          _ ->
+            :ok
+        end
     end
-  end
 
-  defp normalize_nnls_options(opts) when is_list(opts) do
-    if Keyword.keyword?(opts) do
-      case Enum.find(Keyword.keys(opts), &(&1 not in @allowed_nnls_option_keys)) do
-        nil ->
-          explicit_n = Keyword.get(opts, :n)
-
-          with :ok <- validate_optional_usize(explicit_n, "n"),
-               {:ok, max_iter} <- normalize_max_iter(Keyword.get(opts, :max_iter)),
-               {:ok, start_kind, start_params, start_mask} <- normalize_start(Keyword.get(opts, :start)) do
-            {:ok, max_iter, start_kind, start_params, start_mask, explicit_n}
+    with {:ok, validated} <-
+           Options.validate(options,
+             struct: NnlsOptions,
+             allowed: @allowed_nnls_option_keys,
+             unsupported: @unsupported_nnls_option_keys,
+             check_data: check_n_matches_a,
+             on_error: fn
+               {:contradicts_data, :n, reason} -> {:invalid_argument, "n", reason}
+               other -> format_linear_option_error(other, "NnlsOptions")
+             end
+           ) do
+      case validated do
+        %NnlsOptions{max_iter: max_iter, start: start} ->
+          with {:ok, max_iter} <- normalize_max_iter(max_iter),
+               {:ok, start_kind, start_params, start_mask} <- normalize_start(start) do
+            {:ok, max_iter, start_kind, start_params, start_mask, nil}
           end
 
-        unknown ->
-          {:error, {:invalid_argument, "options", "unknown option #{inspect(unknown)}"}}
+        kw ->
+          explicit_n = Keyword.get(kw, :n)
+
+          with :ok <- validate_optional_usize(explicit_n, "n"),
+               {:ok, max_iter} <- normalize_max_iter(Keyword.get(kw, :max_iter)),
+               {:ok, start_kind, start_params, start_mask} <- normalize_start(Keyword.get(kw, :start)) do
+            {:ok, max_iter, start_kind, start_params, start_mask, explicit_n}
+          end
       end
-    else
-      {:error, {:invalid_argument, "options", "expected NnlsOptions or keyword list"}}
     end
   end
 
-  defp normalize_nnls_options(_other),
-    do: {:error, {:invalid_argument, "options", "expected NnlsOptions or keyword list"}}
+  defp normalize_qp_options(options) do
+    with {:ok, validated} <-
+           Options.validate(options,
+             struct: QpOptions,
+             allowed: @allowed_qp_option_keys,
+             unsupported: @unsupported_qp_option_keys,
+             on_error: &format_linear_option_error(&1, "QpOptions")
+           ) do
+      opts =
+        case validated do
+          %QpOptions{} = s ->
+            s
 
-  defp normalize_qp_options(%QpOptions{tolerance: tol, max_steps: steps}) do
-    with {:ok, tol_f} <- safe_float(tol, "tolerance"),
-         :ok <- validate_usize(steps, "max_steps") do
-      {:ok, tol_f, steps}
-    end
-  end
+          kw ->
+            defaults = QpOptions.default()
 
-  defp normalize_qp_options(opts) when is_list(opts) do
-    if Keyword.keyword?(opts) do
-      case Enum.find(Keyword.keys(opts), &(&1 not in @allowed_qp_option_keys)) do
-        nil ->
-          defaults = QpOptions.default()
+            %QpOptions{
+              tolerance: Keyword.get(kw, :tolerance, defaults.tolerance),
+              max_steps: Keyword.get(kw, :max_steps, defaults.max_steps)
+            }
+        end
 
-          normalize_qp_options(%QpOptions{
-            tolerance: Keyword.get(opts, :tolerance, defaults.tolerance),
-            max_steps: Keyword.get(opts, :max_steps, defaults.max_steps)
-          })
-
-        unknown ->
-          {:error, {:invalid_argument, "options", "unknown option #{inspect(unknown)}"}}
+      with {:ok, tol_f} <- safe_float(opts.tolerance, "tolerance"),
+           :ok <- validate_usize(opts.max_steps, "max_steps") do
+        {:ok, tol_f, opts.max_steps}
       end
-    else
-      {:error, {:invalid_argument, "options", "expected QpOptions or keyword list"}}
     end
   end
 
-  defp normalize_qp_options(_other), do: {:error, {:invalid_argument, "options", "expected QpOptions or keyword list"}}
+  defp format_linear_option_error({:unsupported, key}, _struct_name),
+    do: {:invalid_argument, "options", "unsupported option #{inspect(key)}"}
 
-  defp validate_keyword_opts(opts, allowed) when is_list(opts) do
-    if Keyword.keyword?(opts) do
-      case Enum.find(Keyword.keys(opts), &(&1 not in allowed)) do
-        nil -> :ok
-        unknown -> {:error, {:invalid_option, unknown}}
+  defp format_linear_option_error({:unknown, key}, _struct_name),
+    do: {:invalid_argument, "options", "unknown option #{inspect(key)}"}
+
+  defp format_linear_option_error({:wrong_struct, mod}, struct_name),
+    do: {:invalid_argument, "options", "expected #{struct_name} or keyword list, got #{inspect(mod)}"}
+
+  defp format_linear_option_error(_other, struct_name),
+    do: {:invalid_argument, "options", "expected #{struct_name} or keyword list"}
+
+  defp validate_keyword_opts(opts, allowed, unsupported) do
+    Options.validate(opts,
+      allowed: allowed,
+      unsupported: unsupported,
+      on_error: fn
+        {:unsupported, key} -> {:invalid_option, key}
+        {:unknown, key} -> {:invalid_option, key}
+        _ -> {:invalid_option, :opts}
       end
-    else
-      {:error, {:invalid_option, :opts}}
-    end
+    )
   end
 
-  defp validate_keyword_opts(_opts, _allowed), do: {:error, {:invalid_option, :opts}}
-
-  defp validate_usize(n, _field) when is_integer(n) and n >= 0 and n <= @max_usize, do: :ok
-
-  defp validate_usize(_n, field),
-    do: {:error, {:invalid_argument, field, "must be non-negative integer within usize range"}}
+  defp validate_usize(n, field) do
+    case Numbers.integer(n, :usize) do
+      {:ok, _} -> :ok
+      {:error, _} -> {:error, {:invalid_argument, field, "must be non-negative integer within usize range"}}
+    end
+  end
 
   defp validate_optional_usize(nil, _field), do: :ok
   defp validate_optional_usize(n, field), do: validate_usize(n, field)
 
   # A negative budget tells the core to use the SciPy default (100 * n).
   defp max_nfev(nil), do: {:ok, -1}
-  defp max_nfev(n) when is_integer(n) and n >= 0 and n <= @max_i64, do: {:ok, n}
-  defp max_nfev(_other), do: {:error, :invalid_max_nfev}
 
-  defp safe_float(value, field) when is_number(value) do
-    {:ok, value / 1.0}
-  rescue
-    ArithmeticError -> {:error, {:invalid_argument, field, "numeric overflow"}}
+  defp max_nfev(n) do
+    Numbers.integer(n, :i64, min: 0, on_error: fn _ -> :invalid_max_nfev end)
   end
 
-  defp safe_float(_value, field), do: {:error, {:invalid_argument, field, "expected finite number"}}
-
-  defp safe_floats(values, field) when is_list(values) do
-    values
-    |> Enum.reduce_while({:ok, []}, fn v, {:ok, acc} ->
-      case safe_float(v, field) do
-        {:ok, f} -> {:cont, {:ok, [f | acc]}}
-        {:error, _} = err -> {:halt, err}
+  defp safe_float(value, field) do
+    Numbers.finite_float(value,
+      on_error: fn
+        :overflow -> {:invalid_argument, field, "numeric overflow"}
+        _ -> {:invalid_argument, field, "expected finite number"}
       end
-    end)
-    |> case do
-      {:ok, list} -> {:ok, Enum.reverse(list)}
-      {:error, _} = err -> err
-    end
+    )
   end
 
-  defp safe_floats(_values, field), do: {:error, {:invalid_argument, field, "expected list of finite numbers"}}
+  defp safe_floats(values, field) do
+    Numbers.finite_float_list(values,
+      on_error: fn
+        :overflow -> {:invalid_argument, field, "numeric overflow"}
+        _ -> {:invalid_argument, field, "expected list of finite numbers"}
+      end
+    )
+  end
 
   # --- result decoding ------------------------------------------------------
 

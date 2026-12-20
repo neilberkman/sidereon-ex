@@ -11,6 +11,7 @@ defmodule Sidereon.Propagator.Analytic do
   alias __MODULE__.ZonalHarmonics
   alias Sidereon.NIF
   alias Sidereon.Propagator.Analytic
+  alias Sidereon.Validation.{Numbers, Terms}
 
   @typedoc "An epoch, inertial position in kilometres, and inertial velocity in kilometres per second."
   @type state :: {number(), vector(), vector()}
@@ -181,11 +182,16 @@ defmodule Sidereon.Propagator.Analytic do
           MeanConversionOptions.t(),
           eckstein_hechler_terms()
         ) :: {:ok, MeanElements.t()} | {:error, AnalyticPropagationError.t()}
-  def eckstein_hechler_mean_elements_with_terms(state, gravity, options, terms) when terms in [:orekit, :published] do
-    result = NIF.analytic_eckstein_hechler_mean_elements_with_terms(native_state(state), gravity, options, terms)
+  def eckstein_hechler_mean_elements_with_terms(state, gravity, options, terms) do
+    with {:ok, state_term} <- validate_state(state),
+         {:ok, gravity_term} <- validate_gravity(gravity),
+         {:ok, options_term} <- validate_mean_options(options),
+         {:ok, terms} <- validate_eh_terms(terms) do
+      result = NIF.analytic_eckstein_hechler_mean_elements_with_terms(state_term, gravity_term, options_term, terms)
 
-    with {:ok, {elements, iterations}} <- decode(result) do
-      {:ok, %MeanElements{elements: struct!(CircularElements, elements), iterations: iterations}}
+      with {:ok, {elements, iterations}} <- decode(result) do
+        {:ok, %MeanElements{elements: struct!(CircularElements, elements), iterations: iterations}}
+      end
     end
   end
 
@@ -203,9 +209,13 @@ defmodule Sidereon.Propagator.Analytic do
           ZonalHarmonics.t(),
           eckstein_hechler_terms()
         ) :: {:ok, CircularElements.t()} | {:error, AnalyticPropagationError.t()}
-  def eckstein_hechler_osculating_elements_with_terms(elements, gravity, terms) when terms in [:orekit, :published] do
-    result = NIF.analytic_eckstein_hechler_osculating_elements_with_terms(elements, gravity, terms)
-    decode(result, CircularElements)
+  def eckstein_hechler_osculating_elements_with_terms(elements, gravity, terms) do
+    with {:ok, elem_term} <- validate_circular_elements(elements),
+         {:ok, gravity_term} <- validate_gravity(gravity),
+         {:ok, terms} <- validate_eh_terms(terms) do
+      result = NIF.analytic_eckstein_hechler_osculating_elements_with_terms(elem_term, gravity_term, terms)
+      decode(result, CircularElements)
+    end
   end
 
   defmodule EcksteinHechlerPropagator do
@@ -229,11 +239,14 @@ defmodule Sidereon.Propagator.Analytic do
             MeanConversionOptions.t(),
             Analytic.eckstein_hechler_terms()
           ) :: {:ok, t()} | {:error, AnalyticPropagationError.t()}
-    def new_with_terms(state, gravity, options, terms) when terms in [:orekit, :published],
-      do:
-        decode_handle(
-          NIF.analytic_eckstein_hechler_new_with_terms(Analytic.native_state(state), gravity, options, terms)
-        )
+    def new_with_terms(state, gravity, options, terms) do
+      with {:ok, state_term} <- Analytic.validate_state(state),
+           {:ok, gravity_term} <- Analytic.validate_gravity(gravity),
+           {:ok, options_term} <- Analytic.validate_mean_options(options),
+           {:ok, terms} <- Analytic.validate_eh_terms(terms) do
+        decode_handle(NIF.analytic_eckstein_hechler_new_with_terms(state_term, gravity_term, options_term, terms))
+      end
+    end
 
     @doc "Construct a propagator from mean elements at a TDB epoch."
     @spec from_mean_elements(number(), CircularElements.t(), ZonalHarmonics.t()) ::
@@ -248,11 +261,16 @@ defmodule Sidereon.Propagator.Analytic do
             ZonalHarmonics.t(),
             Analytic.eckstein_hechler_terms()
           ) :: {:ok, t()} | {:error, AnalyticPropagationError.t()}
-    def from_mean_elements_with_terms(epoch, elements, gravity, terms) when terms in [:orekit, :published],
-      do:
+    def from_mean_elements_with_terms(epoch, elements, gravity, terms) do
+      with {:ok, epoch_f} <- Analytic.validate_epoch(epoch),
+           {:ok, elem_term} <- Analytic.validate_circular_elements(elements),
+           {:ok, gravity_term} <- Analytic.validate_gravity(gravity),
+           {:ok, terms} <- Analytic.validate_eh_terms(terms) do
         decode_handle(
-          NIF.analytic_eckstein_hechler_from_mean_elements_with_terms(epoch / 1.0, elements, gravity, terms)
+          NIF.analytic_eckstein_hechler_from_mean_elements_with_terms(epoch_f, elem_term, gravity_term, terms)
         )
+      end
+    end
 
     @doc "Return the coefficient variant (`:orekit` or `:published`) evaluated by this propagator."
     @spec terms(t()) :: Analytic.eckstein_hechler_terms()
@@ -446,4 +464,101 @@ defmodule Sidereon.Propagator.Analytic do
   @doc false
   @spec native_vector(vector()) :: {float(), float(), float()}
   def native_vector({x, y, z}), do: {x / 1.0, y / 1.0, z / 1.0}
+
+  @doc false
+  def validate_eh_terms(terms) do
+    Terms.member(terms, [:orekit, :published], fn _ ->
+      invalid_param("terms", "must be :orekit or :published")
+    end)
+  end
+
+  @doc false
+  def validate_epoch(epoch) do
+    Numbers.finite_float(epoch, on_error: &field_num_error("epoch_tdb_seconds", &1))
+  end
+
+  @doc false
+  def validate_state({epoch, position, velocity}) do
+    with {:ok, ep} <- Numbers.finite_float(epoch, on_error: &field_num_error("epoch_tdb_seconds", &1)),
+         {:ok, pos} <- Numbers.finite_vec3(position, on_error: &field_num_error("position_km", &1)),
+         {:ok, vel} <- Numbers.finite_vec3(velocity, on_error: &field_num_error("velocity_km_s", &1)) do
+      {:ok, {ep, pos, vel}}
+    end
+  end
+
+  def validate_state(_other), do: {:error, invalid_param("state", "expected {epoch, position, velocity}")}
+
+  @doc false
+  def validate_circular_elements(%CircularElements{} = elements) do
+    with {:ok, a_km} <- Numbers.finite_float(elements.a_km, on_error: &field_num_error("a_km", &1)),
+         {:ok, ex} <- Numbers.finite_float(elements.ex, on_error: &field_num_error("ex", &1)),
+         {:ok, ey} <- Numbers.finite_float(elements.ey, on_error: &field_num_error("ey", &1)),
+         {:ok, i_rad} <- Numbers.finite_float(elements.i_rad, on_error: &field_num_error("i_rad", &1)),
+         {:ok, raan_rad} <- Numbers.finite_float(elements.raan_rad, on_error: &field_num_error("raan_rad", &1)),
+         {:ok, mla} <-
+           Numbers.finite_float(elements.mean_latitude_argument_rad,
+             on_error: &field_num_error("mean_latitude_argument_rad", &1)
+           ) do
+      {:ok,
+       %CircularElements{
+         a_km: a_km,
+         ex: ex,
+         ey: ey,
+         i_rad: i_rad,
+         raan_rad: raan_rad,
+         mean_latitude_argument_rad: mla
+       }}
+    end
+  end
+
+  def validate_circular_elements(_other),
+    do: {:error, invalid_param("elements", "expected Sidereon.Propagator.Analytic.CircularElements")}
+
+  @doc false
+  def validate_gravity(%ZonalHarmonics{} = gravity) do
+    with {:ok, mu} <- Numbers.finite_float(gravity.mu_km3_s2, on_error: &field_num_error("mu_km3_s2", &1)),
+         {:ok, re} <- Numbers.finite_float(gravity.re_km, on_error: &field_num_error("re_km", &1)),
+         {:ok, c20} <- Numbers.finite_float(gravity.c20, on_error: &field_num_error("c20", &1)),
+         {:ok, c30} <- Numbers.finite_float(gravity.c30, on_error: &field_num_error("c30", &1)),
+         {:ok, c40} <- Numbers.finite_float(gravity.c40, on_error: &field_num_error("c40", &1)),
+         {:ok, c50} <- Numbers.finite_float(gravity.c50, on_error: &field_num_error("c50", &1)),
+         {:ok, c60} <- Numbers.finite_float(gravity.c60, on_error: &field_num_error("c60", &1)) do
+      {:ok, %ZonalHarmonics{mu_km3_s2: mu, re_km: re, c20: c20, c30: c30, c40: c40, c50: c50, c60: c60}}
+    end
+  end
+
+  def validate_gravity(_other),
+    do: {:error, invalid_param("gravity", "expected Sidereon.Propagator.Analytic.ZonalHarmonics")}
+
+  @doc false
+  def validate_mean_options(%MeanConversionOptions{} = options) do
+    with {:ok, tol} <- Numbers.finite_float(options.tolerance, on_error: &field_num_error("tolerance", &1)),
+         {:ok, max_iter} <-
+           Numbers.integer(options.max_iterations, :u32,
+             on_error: fn _ -> invalid_param("max_iterations", "must fit in u32") end
+           ) do
+      {:ok, %MeanConversionOptions{tolerance: tol, max_iterations: max_iter}}
+    end
+  end
+
+  def validate_mean_options(_other),
+    do: {:error, invalid_param("options", "expected Sidereon.Propagator.Analytic.MeanConversionOptions")}
+
+  defp field_num_error(field, reason) when reason in [:non_finite, :overflow] do
+    %AnalyticPropagationError{
+      kind: :non_finite,
+      detail: %{field: field},
+      message: "analytic propagation input #{field} must be finite"
+    }
+  end
+
+  defp field_num_error(field, _reason), do: invalid_param(field, "must be a finite number")
+
+  defp invalid_param(field, reason) do
+    %AnalyticPropagationError{
+      kind: :invalid_parameter,
+      detail: %{field: field, reason: reason},
+      message: "invalid analytic propagation parameter #{field}: #{reason}"
+    }
+  end
 end

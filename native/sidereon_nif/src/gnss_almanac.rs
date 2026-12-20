@@ -709,7 +709,20 @@ fn gnss_almanac_record_satellite_state_at<'a>(
         let rec = record.into_core()?;
         let instant = decode_instant(epoch)?;
         let state = rec.satellite_state_at(instant)?;
-        Ok(AlmanacStateOut::from(state))
+        let out = AlmanacStateOut::from(state);
+        if out.position_ecef_m.0.is_finite()
+            && out.position_ecef_m.1.is_finite()
+            && out.position_ecef_m.2.is_finite()
+            && out.clock_bias_s.is_finite()
+            && out.tk_s.is_finite()
+        {
+            Ok(out)
+        } else {
+            Err(AlmanacError::InvalidOrbit {
+                field: "state",
+                reason: "evaluated state is not finite",
+            })
+        }
     })();
     encode_result(env, res.map_err(|e| almanac_error(env, e)))
 }

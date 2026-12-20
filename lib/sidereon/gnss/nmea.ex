@@ -6,6 +6,7 @@ defmodule Sidereon.GNSS.NMEA do
   alias Sidereon.GNSS.NMEA
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.Validation.{Numbers, Options, Terms}
 
   @type record_ref :: %{
           line: non_neg_integer() | nil,
@@ -442,9 +443,10 @@ defmodule Sidereon.GNSS.NMEA do
   """
   @spec parse_message(String.t(), ParseOptions.t() | keyword()) ::
           {:ok, %{message: Message.t(), diagnostics: diagnostics()}} | {:error, term()}
-  def parse_message(line, opts \\ %ParseOptions{}) when is_binary(line) do
-    with {:ok, {allow_proprietary, require_checksum}} <- parse_options(opts),
-         {:ok, result} <- NIF.nmea_parse_message_with_options(line, allow_proprietary, require_checksum) do
+  def parse_message(line, opts \\ %ParseOptions{}) do
+    with {:ok, text} <- Terms.binary(line, fn _ -> "expected binary NMEA line" end),
+         {:ok, {allow_proprietary, require_checksum}} <- parse_options(opts),
+         {:ok, result} <- NIF.nmea_parse_message_with_options(text, allow_proprietary, require_checksum) do
       {:ok, %{message: decode_message(result.message, result.diagnostics), diagnostics: result.diagnostics}}
     end
   rescue
@@ -458,9 +460,10 @@ defmodule Sidereon.GNSS.NMEA do
   """
   @spec parse_messages(binary(), ParseOptions.t() | keyword()) ::
           {:ok, %{messages: [Message.t()], diagnostics: diagnostics()}} | {:error, term()}
-  def parse_messages(bytes, opts \\ %ParseOptions{}) when is_binary(bytes) do
-    with {:ok, {allow_proprietary, require_checksum}} <- parse_options(opts),
-         {:ok, result} <- NIF.nmea_parse_messages_with_options(bytes, allow_proprietary, require_checksum) do
+  def parse_messages(bytes, opts \\ %ParseOptions{}) do
+    with {:ok, bin} <- Terms.binary(bytes, fn _ -> "expected binary NMEA buffer" end),
+         {:ok, {allow_proprietary, require_checksum}} <- parse_options(opts),
+         {:ok, result} <- NIF.nmea_parse_messages_with_options(bin, allow_proprietary, require_checksum) do
       {:ok,
        %{
          messages: Enum.map(result.messages, &decode_message(&1, %{})),
@@ -471,6 +474,7 @@ defmodule Sidereon.GNSS.NMEA do
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :nmea_parse_messages_with_options)
   end
 
+  @parse_option_keys [:allow_proprietary, :require_checksum]
   @gns_writer_keys [
     :time,
     :time_seconds_of_day,
@@ -511,6 +515,16 @@ defmodule Sidereon.GNSS.NMEA do
   @gst_conflicts [{:time, :time_seconds_of_day}]
   @proprietary_writer_keys [:talker, :fields, :checksum, :include_checksum]
   @proprietary_conflicts [{:checksum, :include_checksum}]
+  @all_writer_keys Enum.uniq(
+                     @parse_option_keys ++
+                       @gns_writer_keys ++
+                       @hdt_writer_keys ++
+                       @ths_writer_keys ++
+                       @rot_writer_keys ++
+                       @vtg_writer_keys ++
+                       @gst_writer_keys ++
+                       @proprietary_writer_keys
+                   )
 
   @doc """
   Write a checksummed multi-constellation `GNS` sentence.
@@ -529,24 +543,45 @@ defmodule Sidereon.GNSS.NMEA do
   """
   @spec write_gns(String.t(), keyword() | map() | Gns.t()) :: {:ok, String.t()} | {:error, term()}
   def write_gns(talker, fields) when is_binary(talker) and (is_list(fields) or is_map(fields)) do
-    with :ok <- validate_writer_fields(fields, @gns_writer_keys, @gns_conflicts, Gns) do
+    with :ok <- validate_writer_fields(fields, @gns_writer_keys, @gns_conflicts, Gns),
+         {:ok, time_s} <- optional_nmea_num(get_field(fields, :time_seconds_of_day, nil), "time_seconds_of_day"),
+         {:ok, lat_deg} <- optional_nmea_num(get_field(fields, :latitude_deg, nil), "latitude_deg"),
+         {:ok, lon_deg} <- optional_nmea_num(get_field(fields, :longitude_deg, nil), "longitude_deg"),
+         {:ok, coord_dec} <-
+           Numbers.integer(get_field(fields, :coordinate_decimals, 4), :u8,
+             on_error: fn _ -> "coordinate_decimals must fit in u8" end
+           ),
+         {:ok, sats} <-
+           Numbers.optional_integer(get_field(fields, :satellites_used, nil), :u8,
+             on_error: fn _ -> "satellites_used must fit in u8" end
+           ),
+         {:ok, hdop} <- optional_nmea_num(get_field(fields, :hdop, nil), "hdop"),
+         {:ok, alt} <- optional_nmea_num(get_field(fields, :altitude_msl_m, nil), "altitude_msl_m"),
+         {:ok, sep} <- optional_nmea_num(get_field(fields, :geoid_separation_m, nil), "geoid_separation_m"),
+         {:ok, age} <- optional_nmea_num(get_field(fields, :differential_age_s, nil), "differential_age_s"),
+         {:ok, stn} <-
+           Numbers.optional_integer(get_field(fields, :differential_station_id, nil), :u16,
+             on_error: fn _ -> "differential_station_id must fit in u16" end
+           ),
+         {:ok, modes} <- Terms.list(get_field(fields, :mode_indicator, []), fn _ -> "mode_indicator must be a list" end),
+         {:ok, nav_status} <- optional_binary(get_field(fields, :navigational_status, nil), "navigational_status") do
       NIF.nmea_write_gns(%{
         talker: talker,
         time: get_field(fields, :time, nil),
-        time_seconds_of_day: get_field(fields, :time_seconds_of_day, nil),
+        time_seconds_of_day: time_s,
         latitude: get_field(fields, :latitude, nil),
-        latitude_deg: get_field(fields, :latitude_deg, nil),
+        latitude_deg: lat_deg,
         longitude: get_field(fields, :longitude, nil),
-        longitude_deg: get_field(fields, :longitude_deg, nil),
-        coordinate_decimals: get_field(fields, :coordinate_decimals, 4),
-        mode_indicator: get_field(fields, :mode_indicator, []),
-        satellites_used: get_field(fields, :satellites_used, nil),
-        hdop: get_field(fields, :hdop, nil),
-        altitude_msl_m: get_field(fields, :altitude_msl_m, nil),
-        geoid_separation_m: get_field(fields, :geoid_separation_m, nil),
-        differential_age_s: get_field(fields, :differential_age_s, nil),
-        differential_station_id: get_field(fields, :differential_station_id, nil),
-        navigational_status: get_field(fields, :navigational_status, nil)
+        longitude_deg: lon_deg,
+        coordinate_decimals: coord_dec,
+        mode_indicator: modes,
+        satellites_used: sats,
+        hdop: hdop,
+        altitude_msl_m: alt,
+        geoid_separation_m: sep,
+        differential_age_s: age,
+        differential_station_id: stn,
+        navigational_status: nav_status
       })
     end
   rescue
@@ -572,10 +607,11 @@ defmodule Sidereon.GNSS.NMEA do
   """
   @spec write_hdt(String.t(), keyword() | map() | Hdt.t()) :: {:ok, String.t()} | {:error, term()}
   def write_hdt(talker, fields) when is_binary(talker) and (is_list(fields) or is_map(fields)) do
-    with :ok <- validate_writer_fields(fields, @hdt_writer_keys, [], Hdt) do
+    with :ok <- validate_writer_fields(fields, @hdt_writer_keys, [], Hdt),
+         {:ok, heading} <- optional_nmea_num(get_field(fields, :heading_true_deg, nil), "heading_true_deg") do
       NIF.nmea_write_hdt(%{
         talker: talker,
-        heading_true_deg: get_field(fields, :heading_true_deg, nil)
+        heading_true_deg: heading
       })
     end
   rescue
@@ -601,10 +637,11 @@ defmodule Sidereon.GNSS.NMEA do
   """
   @spec write_ths(String.t(), keyword() | map() | Ths.t()) :: {:ok, String.t()} | {:error, term()}
   def write_ths(talker, fields) when is_binary(talker) and (is_list(fields) or is_map(fields)) do
-    with :ok <- validate_writer_fields(fields, @ths_writer_keys, [], Ths) do
+    with :ok <- validate_writer_fields(fields, @ths_writer_keys, [], Ths),
+         {:ok, heading} <- optional_nmea_num(get_field(fields, :heading_true_deg, nil), "heading_true_deg") do
       NIF.nmea_write_ths(%{
         talker: talker,
-        heading_true_deg: get_field(fields, :heading_true_deg, nil),
+        heading_true_deg: heading,
         mode: get_field(fields, :mode, nil)
       })
     end
@@ -632,10 +669,11 @@ defmodule Sidereon.GNSS.NMEA do
   @spec write_rot(String.t(), keyword() | map() | Rot.t()) :: {:ok, String.t()} | {:error, term()}
   def write_rot(talker, fields) when is_binary(talker) and (is_list(fields) or is_map(fields)) do
     with :ok <- validate_writer_fields(fields, @rot_writer_keys, [], Rot),
+         {:ok, rate} <- optional_nmea_num(get_field(fields, :rate_of_turn_deg_min, nil), "rate_of_turn_deg_min"),
          {:ok, status} <- normalize_rmc_status(get_field(fields, :status, nil)) do
       NIF.nmea_write_rot(%{
         talker: talker,
-        rate_of_turn_deg_min: get_field(fields, :rate_of_turn_deg_min, nil),
+        rate_of_turn_deg_min: rate,
         status: status
       })
     end
@@ -662,14 +700,19 @@ defmodule Sidereon.GNSS.NMEA do
   """
   @spec write_vtg(String.t(), keyword() | map()) :: {:ok, String.t()} | {:error, term()}
   def write_vtg(talker, fields) when is_binary(talker) and (is_list(fields) or is_map(fields)) do
-    with :ok <- validate_writer_fields(fields, @vtg_writer_keys, [], nil) do
+    with :ok <- validate_writer_fields(fields, @vtg_writer_keys, [], nil),
+         {:ok, ct} <- optional_nmea_num(get_field(fields, :course_true_deg, nil), "course_true_deg"),
+         {:ok, cm} <- optional_nmea_num(get_field(fields, :course_magnetic_deg, nil), "course_magnetic_deg"),
+         {:ok, skn} <- optional_nmea_num(get_field(fields, :speed_kn, nil), "speed_kn"),
+         {:ok, skmh} <- optional_nmea_num(get_field(fields, :speed_kmh, nil), "speed_kmh"),
+         {:ok, faa} <- optional_binary(get_field(fields, :faa_mode, nil), "faa_mode") do
       NIF.nmea_write_vtg(%{
         talker: talker,
-        course_true_deg: get_field(fields, :course_true_deg, nil),
-        course_magnetic_deg: get_field(fields, :course_magnetic_deg, nil),
-        speed_kn: get_field(fields, :speed_kn, nil),
-        speed_kmh: get_field(fields, :speed_kmh, nil),
-        faa_mode: get_field(fields, :faa_mode, nil)
+        course_true_deg: ct,
+        course_magnetic_deg: cm,
+        speed_kn: skn,
+        speed_kmh: skmh,
+        faa_mode: faa
       })
     end
   rescue
@@ -695,18 +738,26 @@ defmodule Sidereon.GNSS.NMEA do
   """
   @spec write_gst(String.t(), keyword() | map()) :: {:ok, String.t()} | {:error, term()}
   def write_gst(talker, fields) when is_binary(talker) and (is_list(fields) or is_map(fields)) do
-    with :ok <- validate_writer_fields(fields, @gst_writer_keys, @gst_conflicts, nil) do
+    with :ok <- validate_writer_fields(fields, @gst_writer_keys, @gst_conflicts, nil),
+         {:ok, time_s} <- optional_nmea_num(get_field(fields, :time_seconds_of_day, nil), "time_seconds_of_day"),
+         {:ok, rms} <- optional_nmea_num(get_field(fields, :rms_range_residual_m, nil), "rms_range_residual_m"),
+         {:ok, smaj} <- optional_nmea_num(get_field(fields, :semi_major_error_m, nil), "semi_major_error_m"),
+         {:ok, smin} <- optional_nmea_num(get_field(fields, :semi_minor_error_m, nil), "semi_minor_error_m"),
+         {:ok, ori} <- optional_nmea_num(get_field(fields, :orientation_deg, nil), "orientation_deg"),
+         {:ok, lats} <- optional_nmea_num(get_field(fields, :latitude_sigma_m, nil), "latitude_sigma_m"),
+         {:ok, lons} <- optional_nmea_num(get_field(fields, :longitude_sigma_m, nil), "longitude_sigma_m"),
+         {:ok, alts} <- optional_nmea_num(get_field(fields, :altitude_sigma_m, nil), "altitude_sigma_m") do
       NIF.nmea_write_gst(%{
         talker: talker,
         time: get_field(fields, :time, nil),
-        time_seconds_of_day: get_field(fields, :time_seconds_of_day, nil),
-        rms_range_residual_m: get_field(fields, :rms_range_residual_m, nil),
-        semi_major_error_m: get_field(fields, :semi_major_error_m, nil),
-        semi_minor_error_m: get_field(fields, :semi_minor_error_m, nil),
-        orientation_deg: get_field(fields, :orientation_deg, nil),
-        latitude_sigma_m: get_field(fields, :latitude_sigma_m, nil),
-        longitude_sigma_m: get_field(fields, :longitude_sigma_m, nil),
-        altitude_sigma_m: get_field(fields, :altitude_sigma_m, nil)
+        time_seconds_of_day: time_s,
+        rms_range_residual_m: rms,
+        semi_major_error_m: smaj,
+        semi_minor_error_m: smin,
+        orientation_deg: ori,
+        latitude_sigma_m: lats,
+        longitude_sigma_m: lons,
+        altitude_sigma_m: alts
       })
     end
   rescue
@@ -721,18 +772,25 @@ defmodule Sidereon.GNSS.NMEA do
   @spec write_proprietary(ProprietarySentence.t() | keyword() | map()) ::
           {:ok, String.t()} | {:error, term()}
   def write_proprietary(%ProprietarySentence{talker: talker, fields: fields, checksum: checksum}) do
-    NIF.nmea_write_proprietary(%{talker: talker, fields: fields, checksum: checksum})
+    with {:ok, talker_bin} <- Terms.binary(talker, fn _ -> "talker must be a binary" end),
+         {:ok, field_list} <- validate_string_list(fields, "fields"),
+         {:ok, csum} <- validate_proprietary_checksum(checksum) do
+      NIF.nmea_write_proprietary(%{talker: talker_bin, fields: field_list, checksum: csum})
+    end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :nmea_write_proprietary)
   end
 
   def write_proprietary(fields) when is_list(fields) or is_map(fields) do
     with :ok <- validate_writer_fields(fields, @proprietary_writer_keys, @proprietary_conflicts, nil),
-         {:ok, checksum} <- resolve_proprietary_checksum(fields) do
+         {:ok, talker_bin} <- Terms.binary(get_field(fields, :talker, ""), fn _ -> "talker must be a binary" end),
+         {:ok, field_list} <- validate_string_list(get_field(fields, :fields, []), "fields"),
+         {:ok, checksum} <- resolve_proprietary_checksum(fields),
+         {:ok, csum} <- validate_proprietary_checksum(checksum) do
       NIF.nmea_write_proprietary(%{
-        talker: get_field(fields, :talker, ""),
-        fields: get_field(fields, :fields, []),
-        checksum: checksum
+        talker: talker_bin,
+        fields: field_list,
+        checksum: csum
       })
     end
   rescue
@@ -764,39 +822,52 @@ defmodule Sidereon.GNSS.NMEA do
   end
 
   defp validate_writer_fields(fields, allowed_keys, conflicts, expected_struct) do
-    cond do
-      expected_struct != nil and is_struct(fields, expected_struct) ->
-        :ok
+    unsupported = @all_writer_keys -- allowed_keys
 
-      is_struct(fields) ->
-        {:error, "unexpected struct #{inspect(fields.__struct__)}"}
-
-      is_list(fields) ->
-        if Keyword.keyword?(fields) do
-          keys = Keyword.keys(fields)
-          check_writer_keys(keys, allowed_keys, conflicts)
-        else
-          {:error, "expected keyword list or map"}
-        end
-
-      is_map(fields) ->
-        keys = Map.keys(fields)
-        check_writer_keys(keys, allowed_keys, conflicts)
+    case Options.validate(fields,
+           struct: expected_struct,
+           allow_map: true,
+           allowed: allowed_keys,
+           unsupported: unsupported,
+           conflicts: conflicts,
+           on_error: &writer_option_error/1
+         ) do
+      {:ok, _} -> :ok
+      {:error, _} = err -> err
     end
   end
 
-  defp check_writer_keys(keys, allowed_keys, conflicts) do
-    case Enum.find(keys, &(&1 not in allowed_keys)) do
-      nil ->
-        case Enum.find(conflicts, fn {a, b} -> a in keys and b in keys end) do
-          nil -> :ok
-          {a, b} -> {:error, "conflicting NMEA fields #{inspect(a)} and #{inspect(b)}"}
-        end
+  defp writer_option_error({:wrong_struct, mod}), do: "unexpected struct #{inspect(mod)}"
+  defp writer_option_error({:unsupported, key}), do: "unsupported NMEA field #{inspect(key)}"
+  defp writer_option_error({:unknown, key}), do: "unknown NMEA field #{inspect(key)}"
+  defp writer_option_error({:conflict, a, b}), do: "conflicting NMEA fields #{inspect(a)} and #{inspect(b)}"
+  defp writer_option_error(_other), do: "expected keyword list or map"
 
-      unknown ->
-        {:error, "unknown NMEA field #{inspect(unknown)}"}
+  defp optional_nmea_num(nil, _field), do: {:ok, nil}
+
+  defp optional_nmea_num(value, field) do
+    Numbers.float_or_non_finite_atom(value, on_error: fn _ -> "#{field} must be a number or nil" end)
+  end
+
+  defp optional_binary(nil, _field), do: {:ok, nil}
+  defp optional_binary(value, field), do: Terms.binary(value, fn _ -> "#{field} must be a binary or nil" end)
+
+  defp validate_string_list(list, field) when is_list(list) do
+    if Enum.all?(list, &is_binary/1), do: {:ok, list}, else: {:error, "#{field} must be a list of binaries"}
+  end
+
+  defp validate_string_list(_other, field), do: {:error, "#{field} must be a list of binaries"}
+
+  defp validate_proprietary_checksum(nil), do: {:ok, nil}
+  defp validate_proprietary_checksum(atom) when atom in [:valid, :missing], do: {:ok, atom}
+
+  defp validate_proprietary_checksum({tag, byte}) when tag in [:valid, :missing] do
+    with {:ok, b} <- Numbers.integer(byte, :u8, on_error: fn _ -> "checksum byte must fit in u8" end) do
+      {:ok, {tag, b}}
     end
   end
+
+  defp validate_proprietary_checksum(_other), do: {:error, "invalid checksum option"}
 
   defp resolve_proprietary_checksum(fields) do
     case get_field(fields, :checksum, :__unset__) do
@@ -812,24 +883,31 @@ defmodule Sidereon.GNSS.NMEA do
     end
   end
 
-  defp parse_options(%ParseOptions{allow_proprietary: ap, require_checksum: rc}) when is_boolean(ap) and is_boolean(rc),
-    do: {:ok, {ap, rc}}
+  defp parse_options(opts) do
+    with {:ok, validated} <-
+           Options.validate(opts,
+             struct: ParseOptions,
+             allowed: @parse_option_keys,
+             unsupported: @all_writer_keys -- @parse_option_keys,
+             on_error: &parse_option_error/1
+           ) do
+      s =
+        case validated do
+          %ParseOptions{} = struct_val -> struct_val
+          kw -> struct(ParseOptions, kw)
+        end
 
-  defp parse_options(opts) when is_list(opts) do
-    if Keyword.keyword?(opts) do
-      case Enum.find(Keyword.keys(opts), &(&1 not in [:allow_proprietary, :require_checksum])) do
-        nil ->
-          parse_options(struct(ParseOptions, opts))
-
-        unknown ->
-          {:error, "unknown NMEA parse option #{inspect(unknown)}"}
+      with {:ok, ap} <- Terms.boolean(s.allow_proprietary, fn _ -> "allow_proprietary must be a boolean" end),
+           {:ok, rc} <- Terms.boolean(s.require_checksum, fn _ -> "require_checksum must be a boolean" end) do
+        {:ok, {ap, rc}}
       end
-    else
-      {:error, "expected ParseOptions or keyword list"}
     end
   end
 
-  defp parse_options(_), do: {:error, "expected ParseOptions or keyword list"}
+  defp parse_option_error({:unsupported, key}), do: "unsupported NMEA parse option #{inspect(key)}"
+  defp parse_option_error({:unknown, key}), do: "unknown NMEA parse option #{inspect(key)}"
+  defp parse_option_error({:wrong_struct, mod}), do: "expected ParseOptions or keyword list, got #{inspect(mod)}"
+  defp parse_option_error(_other), do: "expected ParseOptions or keyword list"
 
   defp decode_message(raw, diagnostics) do
     %Message{

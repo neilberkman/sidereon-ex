@@ -14,10 +14,12 @@ defmodule Sidereon.Coordinates do
   rotations use the mean equator and equinox at the supplied instant.
   """
 
+  alias Sidereon.EOP
   alias Sidereon.EOP.TimeTables
   alias Sidereon.Iers2010EarthOrientationProvider.FrameTransformError
   alias Sidereon.NIF
   alias Sidereon.UtcDateTime
+  alias Sidereon.Validation.{Numbers, Terms}
 
   @type vec3 :: {number(), number(), number()}
   @type state :: %{position: vec3(), velocity: vec3()}
@@ -211,26 +213,17 @@ defmodule Sidereon.Coordinates do
   """
   @spec teme_to_gcrs_with_tables(state(), datetime(), TimeTables.t(), :strict | :permissive) ::
           {:ok, state()} | {:error, FrameTransformError.t()}
-  def teme_to_gcrs_with_tables(
-        %{position: {x, y, z}, velocity: {vx, vy, vz}},
-        datetime,
-        %TimeTables{handle: tables},
-        validity \\ :strict
-      )
-      when validity in [:strict, :permissive] do
-    case NIF.eop_teme_to_gcrs_with_tables(
-           tables,
-           x / 1.0,
-           y / 1.0,
-           z / 1.0,
-           vx / 1.0,
-           vy / 1.0,
-           vz / 1.0,
-           UtcDateTime.to_nif_tuple(datetime),
-           validity
-         ) do
-      {:ok, {pos, vel}} -> {:ok, %{position: pos, velocity: vel}}
-      {:error, details} -> {:error, struct!(FrameTransformError, details)}
+  def teme_to_gcrs_with_tables(state, datetime, tables, validity \\ :strict) do
+    with {:ok, {x, y, z}, {vx, vy, vz}} <- validate_state_vectors(state),
+         {:ok, dt_tuple} <-
+           Terms.utc_datetime_nif_tuple(datetime, fn _ -> coord_invalid("datetime", "invalid UTC datetime") end),
+         {:ok, %TimeTables{handle: tables_handle}} <-
+           Terms.struct_of(tables, TimeTables, fn _ -> coord_invalid("tables", "expected Sidereon.EOP.TimeTables") end),
+         {:ok, validity} <- EOP.validate_validity(validity) do
+      case NIF.eop_teme_to_gcrs_with_tables(tables_handle, x, y, z, vx, vy, vz, dt_tuple, validity) do
+        {:ok, {pos, vel}} -> {:ok, %{position: pos, velocity: vel}}
+        {:error, details} -> {:error, struct!(FrameTransformError, details)}
+      end
     end
   end
 
@@ -239,18 +232,17 @@ defmodule Sidereon.Coordinates do
   """
   @spec gcrs_to_itrs_with_tables(%{position: vec3()}, datetime(), TimeTables.t(), :strict | :permissive) ::
           {:ok, {float(), float(), float()}} | {:error, FrameTransformError.t()}
-  def gcrs_to_itrs_with_tables(%{position: {x, y, z}}, datetime, %TimeTables{handle: tables}, validity \\ :strict)
-      when validity in [:strict, :permissive] do
-    case NIF.eop_gcrs_to_itrs_with_tables(
-           tables,
-           x / 1.0,
-           y / 1.0,
-           z / 1.0,
-           UtcDateTime.to_nif_tuple(datetime),
-           validity
-         ) do
-      {:ok, pos} -> {:ok, pos}
-      {:error, details} -> {:error, struct!(FrameTransformError, details)}
+  def gcrs_to_itrs_with_tables(state, datetime, tables, validity \\ :strict) do
+    with {:ok, {x, y, z}} <- validate_position_map(state),
+         {:ok, dt_tuple} <-
+           Terms.utc_datetime_nif_tuple(datetime, fn _ -> coord_invalid("datetime", "invalid UTC datetime") end),
+         {:ok, %TimeTables{handle: tables_handle}} <-
+           Terms.struct_of(tables, TimeTables, fn _ -> coord_invalid("tables", "expected Sidereon.EOP.TimeTables") end),
+         {:ok, validity} <- EOP.validate_validity(validity) do
+      case NIF.eop_gcrs_to_itrs_with_tables(tables_handle, x, y, z, dt_tuple, validity) do
+        {:ok, pos} -> {:ok, pos}
+        {:error, details} -> {:error, struct!(FrameTransformError, details)}
+      end
     end
   end
 
@@ -259,18 +251,18 @@ defmodule Sidereon.Coordinates do
   """
   @spec itrs_to_gcrs_with_tables(vec3(), datetime(), TimeTables.t(), :strict | :permissive) ::
           {:ok, {float(), float(), float()}} | {:error, FrameTransformError.t()}
-  def itrs_to_gcrs_with_tables({x, y, z}, datetime, %TimeTables{handle: tables}, validity \\ :strict)
-      when validity in [:strict, :permissive] do
-    case NIF.eop_itrs_to_gcrs_with_tables(
-           tables,
-           x / 1.0,
-           y / 1.0,
-           z / 1.0,
-           UtcDateTime.to_nif_tuple(datetime),
-           validity
-         ) do
-      {:ok, pos} -> {:ok, pos}
-      {:error, details} -> {:error, struct!(FrameTransformError, details)}
+  def itrs_to_gcrs_with_tables(pos, datetime, tables, validity \\ :strict) do
+    with {:ok, {x, y, z}} <-
+           Numbers.finite_vec3(pos, on_error: fn _ -> coord_invalid("position", "must be a finite 3-tuple") end),
+         {:ok, dt_tuple} <-
+           Terms.utc_datetime_nif_tuple(datetime, fn _ -> coord_invalid("datetime", "invalid UTC datetime") end),
+         {:ok, %TimeTables{handle: tables_handle}} <-
+           Terms.struct_of(tables, TimeTables, fn _ -> coord_invalid("tables", "expected Sidereon.EOP.TimeTables") end),
+         {:ok, validity} <- EOP.validate_validity(validity) do
+      case NIF.eop_itrs_to_gcrs_with_tables(tables_handle, x, y, z, dt_tuple, validity) do
+        {:ok, pos} -> {:ok, pos}
+        {:error, details} -> {:error, struct!(FrameTransformError, details)}
+      end
     end
   end
 
@@ -285,31 +277,60 @@ defmodule Sidereon.Coordinates do
           TimeTables.t(),
           :strict | :permissive
         ) :: {:ok, Sidereon.LookAngle.t()} | {:error, FrameTransformError.t()}
-  def to_topocentric_with_tables(
-        %{position: {x, y, z}},
-        datetime,
-        station,
-        %TimeTables{handle: tables},
-        validity \\ :strict
-      )
-      when validity in [:strict, :permissive] do
-    case NIF.eop_gcrs_to_topocentric_with_tables(
-           tables,
-           x / 1.0,
-           y / 1.0,
-           z / 1.0,
-           station.latitude / 1.0,
-           station.longitude / 1.0,
-           station.altitude_m / 1000.0,
-           UtcDateTime.to_nif_tuple(datetime),
-           validity
-         ) do
-      {:ok, {az, el, range_km}} ->
-        {:ok, %Sidereon.LookAngle{azimuth: az, elevation: el, range_km: range_km}}
+  def to_topocentric_with_tables(state, datetime, station, tables, validity \\ :strict) do
+    with {:ok, {x, y, z}} <- validate_position_map(state),
+         {:ok, dt_tuple} <-
+           Terms.utc_datetime_nif_tuple(datetime, fn _ -> coord_invalid("datetime", "invalid UTC datetime") end),
+         {:ok, {lat, lon, alt_km}} <- validate_station(station),
+         {:ok, %TimeTables{handle: tables_handle}} <-
+           Terms.struct_of(tables, TimeTables, fn _ -> coord_invalid("tables", "expected Sidereon.EOP.TimeTables") end),
+         {:ok, validity} <- EOP.validate_validity(validity) do
+      case NIF.eop_gcrs_to_topocentric_with_tables(tables_handle, x, y, z, lat, lon, alt_km, dt_tuple, validity) do
+        {:ok, {az, el, range_km}} ->
+          {:ok, %Sidereon.LookAngle{azimuth: az, elevation: el, range_km: range_km}}
 
-      {:error, details} ->
-        {:error, struct!(FrameTransformError, details)}
+        {:error, details} ->
+          {:error, struct!(FrameTransformError, details)}
+      end
     end
+  end
+
+  defp validate_state_vectors(%{position: pos, velocity: vel}) do
+    with {:ok, p} <-
+           Numbers.finite_vec3(pos, on_error: fn _ -> coord_invalid("position", "must be a finite 3-tuple") end),
+         {:ok, v} <-
+           Numbers.finite_vec3(vel, on_error: fn _ -> coord_invalid("velocity", "must be a finite 3-tuple") end) do
+      {:ok, p, v}
+    end
+  end
+
+  defp validate_state_vectors(_other),
+    do: {:error, coord_invalid("state", "expected %{position: vec3, velocity: vec3}")}
+
+  defp validate_position_map(%{position: pos}) do
+    Numbers.finite_vec3(pos, on_error: fn _ -> coord_invalid("position", "must be a finite 3-tuple") end)
+  end
+
+  defp validate_position_map(_other), do: {:error, coord_invalid("state", "expected %{position: vec3}")}
+
+  defp validate_station(%{latitude: lat, longitude: lon, altitude_m: alt_m}) do
+    with {:ok, lat_f} <- Numbers.finite_float(lat, on_error: fn _ -> coord_invalid("latitude", "must be finite") end),
+         {:ok, lon_f} <- Numbers.finite_float(lon, on_error: fn _ -> coord_invalid("longitude", "must be finite") end),
+         {:ok, alt_f} <-
+           Numbers.finite_float(alt_m, on_error: fn _ -> coord_invalid("altitude_m", "must be finite") end) do
+      {:ok, {lat_f, lon_f, alt_f / 1000.0}}
+    end
+  end
+
+  defp validate_station(_other),
+    do: {:error, coord_invalid("station", "expected %{latitude: _, longitude: _, altitude_m: _}")}
+
+  defp coord_invalid(field, reason) do
+    %FrameTransformError{
+      kind: :invalid_input,
+      detail: %{field: field, reason: reason},
+      message: "invalid coordinate input #{field}: #{reason}"
+    }
   end
 
   defp geodetic_parts(%Sidereon.Geodetic{latitude: lat, longitude: lon, altitude_km: alt_km}), do: {lat, lon, alt_km}

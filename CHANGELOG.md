@@ -288,6 +288,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   hardcoding `0.0` m in the NIF receiver geometry.
 - Preserved `t0_j2000_s` and `variance_model` on `Sidereon.GNSS.SBAS.iono_grid/2`
   and `Sidereon.GNSS.SBAS.IonoGrid`.
+- Refused unsupported solution-policy, robust, inactive Huber, SP3
+  `:galileo_ionosphere`, cross-mode, unknown, and non-keyword options in
+  `Sidereon.GNSS.Positioning.solve_with_doppler/4,5`, and returned top-level
+  `{:error, _}` instead of nested `{:ok, {:error, _}}` on native boundary
+  errors across `Sidereon.Passes.predict/4,5`,
+  `Sidereon.Constellation` (`look_angle_arcs/3,4`, `ground_tracks/2,3`,
+  `passes/4,5`, `visible_from/3,4`), `Sidereon.Ephemeris.position/4`,
+  `Sidereon.solid_earth_tide/7,8`, `Sidereon.solid_earth_pole_tide/7`, and
+  `Sidereon.GNSS.RTCM.msm_lli/1`.
 
 ## [4.6.0] - 2026-12-19
 

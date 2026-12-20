@@ -17,11 +17,10 @@ defmodule Sidereon.EOP do
   """
 
   alias Sidereon.Iers2010EarthOrientationProvider
-  alias Sidereon.Iers2010EarthOrientationProvider.FrameTransformError
   alias Sidereon.Iers2010EarthOrientationProvider.{FrameTransformError, Iers2010EopSample}
   alias Sidereon.NIF
   alias Sidereon.PolarMotionSeriesEarthOrientationProvider
-  alias Sidereon.UtcDateTime
+  alias Sidereon.Validation.{Numbers, Options, Terms}
 
   @type flag :: :final | :predicted
   @type finals_value_source :: :bulletin_b | :bulletin_a_final | :bulletin_a_predicted
@@ -234,37 +233,33 @@ defmodule Sidereon.EOP do
             last_bulletin_b_mjd: integer() | nil
           }
 
-    def rows(%__MODULE__{} = table), do: EOP.finals_rows(table)
-    def row_at(%__MODULE__{} = table, index), do: EOP.finals_row_at(table, index)
+    def rows(table), do: EOP.finals_rows(table)
+    def row_at(table, index), do: EOP.finals_row_at(table, index)
 
-    def resolved_row(%__MODULE__{} = table, index, prefer_bulletin_b \\ true),
+    def resolved_row(table, index, prefer_bulletin_b \\ true),
       do: EOP.finals_row_resolved(table, index, prefer_bulletin_b)
 
     def first_predicted_mjd(%__MODULE__{first_predicted_mjd: mjd}), do: mjd
     def last_bulletin_b_mjd(%__MODULE__{last_bulletin_b_mjd: mjd}), do: mjd
 
-    def to_ut1_entries(%__MODULE__{} = table, opts \\ %EOP.FinalsConversionOptions{}),
-      do: EOP.finals_to_ut1_entries(table, opts)
+    def to_ut1_entries(table, opts \\ %EOP.FinalsConversionOptions{}), do: EOP.finals_to_ut1_entries(table, opts)
 
-    def to_iers2010_samples(%__MODULE__{} = table, opts \\ %EOP.FinalsConversionOptions{}),
+    def to_iers2010_samples(table, opts \\ %EOP.FinalsConversionOptions{}),
       do: EOP.finals_to_iers2010_samples(table, opts)
 
-    def to_iers2010_provider(%__MODULE__{} = table, opts \\ %EOP.FinalsConversionOptions{}),
+    def to_iers2010_provider(table, opts \\ %EOP.FinalsConversionOptions{}),
       do: EOP.finals_to_iers2010_provider(table, opts)
 
-    def to_iers2010_provider_with_leap_seconds(
-          %__MODULE__{} = table,
-          leap_seconds,
-          opts \\ %EOP.FinalsConversionOptions{}
-        ), do: EOP.finals_to_iers2010_provider_with_leap_seconds(table, leap_seconds, opts)
+    def to_iers2010_provider_with_leap_seconds(table, leap_seconds, opts \\ %EOP.FinalsConversionOptions{}),
+      do: EOP.finals_to_iers2010_provider_with_leap_seconds(table, leap_seconds, opts)
 
-    def to_polar_motion_samples(%__MODULE__{} = table, leap_seconds, opts \\ %EOP.FinalsConversionOptions{}),
+    def to_polar_motion_samples(table, leap_seconds, opts \\ %EOP.FinalsConversionOptions{}),
       do: EOP.finals_to_polar_motion_samples(table, leap_seconds, opts)
 
-    def to_polar_motion_provider(%__MODULE__{} = table, leap_seconds, opts \\ %EOP.FinalsConversionOptions{}),
+    def to_polar_motion_provider(table, leap_seconds, opts \\ %EOP.FinalsConversionOptions{}),
       do: EOP.finals_to_polar_motion_provider(table, leap_seconds, opts)
 
-    def bracket_iers2010_samples(%__MODULE__{} = table, mjd_utc, opts \\ %EOP.FinalsConversionOptions{}),
+    def bracket_iers2010_samples(table, mjd_utc, opts \\ %EOP.FinalsConversionOptions{}),
       do: EOP.finals_bracket_iers2010_samples(table, mjd_utc, opts)
   end
 
@@ -284,29 +279,22 @@ defmodule Sidereon.EOP do
             row_count: non_neg_integer()
           }
 
-    def rows(%__MODULE__{} = table), do: EOP.c04_rows(table)
-    def row_at(%__MODULE__{} = table, index), do: EOP.c04_row_at(table, index)
-    def to_ut1_entries(%__MODULE__{} = table), do: EOP.c04_to_ut1_entries(table)
+    def rows(table), do: EOP.c04_rows(table)
+    def row_at(table, index), do: EOP.c04_row_at(table, index)
+    def to_ut1_entries(table), do: EOP.c04_to_ut1_entries(table)
 
-    def to_iers2010_samples(%__MODULE__{} = table, opts \\ %EOP.C04ConversionOptions{}),
-      do: EOP.c04_to_iers2010_samples(table, opts)
+    def to_iers2010_samples(table, opts \\ %EOP.C04ConversionOptions{}), do: EOP.c04_to_iers2010_samples(table, opts)
 
-    def to_iers2010_provider(%__MODULE__{} = table, opts \\ %EOP.C04ConversionOptions{}),
-      do: EOP.c04_to_iers2010_provider(table, opts)
+    def to_iers2010_provider(table, opts \\ %EOP.C04ConversionOptions{}), do: EOP.c04_to_iers2010_provider(table, opts)
 
-    def to_iers2010_provider_with_leap_seconds(
-          %__MODULE__{} = table,
-          leap_seconds,
-          opts \\ %EOP.C04ConversionOptions{}
-        ), do: EOP.c04_to_iers2010_provider_with_leap_seconds(table, leap_seconds, opts)
+    def to_iers2010_provider_with_leap_seconds(table, leap_seconds, opts \\ %EOP.C04ConversionOptions{}),
+      do: EOP.c04_to_iers2010_provider_with_leap_seconds(table, leap_seconds, opts)
 
-    def to_polar_motion_samples(%__MODULE__{} = table, leap_seconds),
-      do: EOP.c04_to_polar_motion_samples(table, leap_seconds)
+    def to_polar_motion_samples(table, leap_seconds), do: EOP.c04_to_polar_motion_samples(table, leap_seconds)
 
-    def to_polar_motion_provider(%__MODULE__{} = table, leap_seconds),
-      do: EOP.c04_to_polar_motion_provider(table, leap_seconds)
+    def to_polar_motion_provider(table, leap_seconds), do: EOP.c04_to_polar_motion_provider(table, leap_seconds)
 
-    def bracket_iers2010_samples(%__MODULE__{} = table, mjd_utc, opts \\ %EOP.C04ConversionOptions{}),
+    def bracket_iers2010_samples(table, mjd_utc, opts \\ %EOP.C04ConversionOptions{}),
       do: EOP.c04_bracket_iers2010_samples(table, mjd_utc, opts)
   end
 
@@ -339,15 +327,14 @@ defmodule Sidereon.EOP do
             sha1_digest: [non_neg_integer()] | nil
           }
 
-    def expired_at_mjd?(%__MODULE__{} = file, mjd_utc), do: EOP.leap_second_is_expired_at_mjd(file, mjd_utc)
-    def expired_at_jd?(%__MODULE__{} = file, jd_utc), do: EOP.leap_second_is_expired_at_jd(file, jd_utc)
+    def expired_at_mjd?(file, mjd_utc), do: EOP.leap_second_is_expired_at_mjd(file, mjd_utc)
+    def expired_at_jd?(file, jd_utc), do: EOP.leap_second_is_expired_at_jd(file, jd_utc)
 
-    def expiration_status_at_mjd(%__MODULE__{} = file, mjd_utc),
-      do: EOP.leap_second_expiration_status_at_mjd(file, mjd_utc)
+    def expiration_status_at_mjd(file, mjd_utc), do: EOP.leap_second_expiration_status_at_mjd(file, mjd_utc)
 
-    def to_leap_second_entries(%__MODULE__{} = file), do: EOP.leap_second_to_entries(file)
-    def leap_second_table(%__MODULE__{} = file), do: EOP.leap_second_table(file)
-    def tai_minus_utc_at_mjd(%__MODULE__{} = file, mjd_utc), do: EOP.leap_second_tai_minus_utc_at_mjd(file, mjd_utc)
+    def to_leap_second_entries(file), do: EOP.leap_second_to_entries(file)
+    def leap_second_table(file), do: EOP.leap_second_table(file)
+    def tai_minus_utc_at_mjd(file, mjd_utc), do: EOP.leap_second_tai_minus_utc_at_mjd(file, mjd_utc)
   end
 
   defmodule TimeTables do
@@ -390,65 +377,91 @@ defmodule Sidereon.EOP do
   end
 
   @allowed_finals_opt_keys [:prefer_bulletin_b, :include_predictions, :missing_lod, :missing_celestial_pole]
+  @unsupported_finals_opt_keys [:use_pole_rates]
   @allowed_c04_opt_keys [:use_pole_rates, :missing_lod, :missing_celestial_pole]
+  @unsupported_c04_opt_keys [:prefer_bulletin_b, :include_predictions]
 
   # --- Parsers ---------------------------------------------------------------
 
   @doc "Parse IERS `finals2000A.all`, `finals2000A.daily`, or `finals2000A.data` bytes."
   @spec parse_finals2000a(binary()) :: {:ok, FinalsTable.t()} | {:error, EopFileError.t()}
-  def parse_finals2000a(bytes) when is_binary(bytes), do: NIF.eop_parse_finals2000a(bytes) |> decode_finals_meta()
+  def parse_finals2000a(bytes) do
+    with {:ok, bytes} <- require_binary(bytes) do
+      NIF.eop_parse_finals2000a(bytes) |> decode_finals_meta()
+    end
+  end
 
   @doc "Parse IERS IAU 1980 `finals.all`, `finals.daily`, or `finals.data` bytes."
   @spec parse_finals_iau1980(binary()) :: {:ok, FinalsTable.t()} | {:error, EopFileError.t()}
-  def parse_finals_iau1980(bytes) when is_binary(bytes), do: NIF.eop_parse_finals_iau1980(bytes) |> decode_finals_meta()
+  def parse_finals_iau1980(bytes) do
+    with {:ok, bytes} <- require_binary(bytes) do
+      NIF.eop_parse_finals_iau1980(bytes) |> decode_finals_meta()
+    end
+  end
 
   @doc "Parse IERS EOP 20 C04 bytes (0h or 12h UTC, IAU 2000A or IAU 1980)."
   @spec parse_eop_20_c04(binary()) :: {:ok, C04Table.t()} | {:error, EopFileError.t()}
-  def parse_eop_20_c04(bytes) when is_binary(bytes), do: NIF.eop_parse_eop_20_c04(bytes) |> decode_c04_meta()
+  def parse_eop_20_c04(bytes) do
+    with {:ok, bytes} <- require_binary(bytes) do
+      NIF.eop_parse_eop_20_c04(bytes) |> decode_c04_meta()
+    end
+  end
 
   @doc "Parse IERS EOP 14 C04 (or legacy 16-column C04) bytes."
   @spec parse_eop_14_c04(binary()) :: {:ok, C04Table.t()} | {:error, EopFileError.t()}
-  def parse_eop_14_c04(bytes) when is_binary(bytes), do: NIF.eop_parse_eop_14_c04(bytes) |> decode_c04_meta()
+  def parse_eop_14_c04(bytes) do
+    with {:ok, bytes} <- require_binary(bytes) do
+      NIF.eop_parse_eop_14_c04(bytes) |> decode_c04_meta()
+    end
+  end
 
   @doc "Parse NIST / IETF / IANA / IERS `leap-seconds.list` bytes with SHA-1 verification."
   @spec parse_leap_seconds_list(binary()) :: {:ok, LeapSecondFile.t()} | {:error, EopFileError.t()}
-  def parse_leap_seconds_list(bytes) when is_binary(bytes),
-    do: NIF.eop_parse_leap_seconds_list(bytes) |> decode_leap_file()
+  def parse_leap_seconds_list(bytes) do
+    with {:ok, bytes} <- require_binary(bytes) do
+      NIF.eop_parse_leap_seconds_list(bytes) |> decode_leap_file()
+    end
+  end
 
   @doc "Parse IERS Bulletin C `Leap_Second.dat` bytes."
   @spec parse_iers_leap_second_dat(binary()) :: {:ok, LeapSecondFile.t()} | {:error, EopFileError.t()}
-  def parse_iers_leap_second_dat(bytes) when is_binary(bytes),
-    do: NIF.eop_parse_iers_leap_second_dat(bytes) |> decode_leap_file()
+  def parse_iers_leap_second_dat(bytes) do
+    with {:ok, bytes} <- require_binary(bytes) do
+      NIF.eop_parse_iers_leap_second_dat(bytes) |> decode_leap_file()
+    end
+  end
 
   @doc "Parse USNO `tai-utc.dat` bytes (pre-1972 linear drift and post-1972 integer steps)."
   @spec parse_tai_utc_dat(binary()) :: {:ok, LeapSecondFile.t()} | {:error, EopFileError.t()}
-  def parse_tai_utc_dat(bytes) when is_binary(bytes), do: NIF.eop_parse_tai_utc_dat(bytes) |> decode_leap_file()
+  def parse_tai_utc_dat(bytes) do
+    with {:ok, bytes} <- require_binary(bytes) do
+      NIF.eop_parse_tai_utc_dat(bytes) |> decode_leap_file()
+    end
+  end
 
   # --- FinalsTable operations ------------------------------------------------
 
   @doc "Return all rows of a parsed `FinalsTable`."
   @spec finals_rows(FinalsTable.t()) :: {:ok, [FinalsRow.t()]} | {:error, EopFileError.t()}
-  def finals_rows(%FinalsTable{handle: handle}) do
-    case NIF.eop_finals_rows(handle) do
-      {:ok, rows} -> {:ok, Enum.map(rows, &struct!(FinalsRow, &1))}
-      {:error, details} -> {:error, struct!(EopFileError, details)}
+  def finals_rows(table) do
+    with {:ok, %FinalsTable{handle: handle}} <- require_struct(table, FinalsTable, "table") do
+      case NIF.eop_finals_rows(handle) do
+        {:ok, rows} -> {:ok, Enum.map(rows, &struct!(FinalsRow, &1))}
+        {:error, details} -> {:error, struct!(EopFileError, details)}
+      end
     end
   end
-
-  @max_usize 18_446_744_073_709_551_615
 
   @doc "Return one row of a parsed `FinalsTable` by 0-based index."
   @spec finals_row_at(FinalsTable.t(), integer()) :: {:ok, FinalsRow.t()} | {:error, EopFileError.t()}
-  def finals_row_at(%FinalsTable{handle: handle}, index)
-      when is_integer(index) and index >= 0 and index <= @max_usize do
-    case NIF.eop_finals_row_at(handle, index) do
-      {:ok, row} -> {:ok, struct!(FinalsRow, row)}
-      {:error, details} -> {:error, struct!(EopFileError, details)}
+  def finals_row_at(table, index) do
+    with {:ok, %FinalsTable{handle: handle, row_count: len}} <- require_struct(table, FinalsTable, "table"),
+         {:ok, idx} <- validate_row_index(index, len) do
+      case NIF.eop_finals_row_at(handle, idx) do
+        {:ok, row} -> {:ok, struct!(FinalsRow, row)}
+        {:error, details} -> {:error, struct!(EopFileError, details)}
+      end
     end
-  end
-
-  def finals_row_at(%FinalsTable{row_count: len}, index) do
-    {:error, index_out_of_range_error(index, len)}
   end
 
   @doc """
@@ -464,43 +477,33 @@ defmodule Sidereon.EOP do
              celestial_pole_iau1980_mas: {{float(), float()}, finals_value_source()} | nil
            }}
           | {:error, EopFileError.t()}
-  def finals_row_resolved(table, index, prefer_bulletin_b \\ true)
+  def finals_row_resolved(table, index, prefer_bulletin_b \\ true) do
+    with {:ok, %FinalsTable{handle: handle, row_count: len}} <- require_struct(table, FinalsTable, "table"),
+         {:ok, idx} <- validate_row_index(index, len),
+         {:ok, pref} <-
+           Terms.boolean(prefer_bulletin_b, fn _ -> eop_invalid("prefer_bulletin_b", "must be a boolean") end) do
+      case NIF.eop_finals_row_resolved(handle, idx, pref) do
+        {:ok, {ut1, pm, cel2000, cel1980}} ->
+          {:ok,
+           %{
+             ut1_utc_s: ut1,
+             polar_motion_arcsec: pm,
+             celestial_pole_iau2000a_mas: cel2000,
+             celestial_pole_iau1980_mas: cel1980
+           }}
 
-  def finals_row_resolved(%FinalsTable{handle: handle}, index, prefer_bulletin_b)
-      when is_integer(index) and index >= 0 and index <= @max_usize and is_boolean(prefer_bulletin_b) do
-    case NIF.eop_finals_row_resolved(handle, index, prefer_bulletin_b) do
-      {:ok, {ut1, pm, cel2000, cel1980}} ->
-        {:ok,
-         %{
-           ut1_utc_s: ut1,
-           polar_motion_arcsec: pm,
-           celestial_pole_iau2000a_mas: cel2000,
-           celestial_pole_iau1980_mas: cel1980
-         }}
-
-      {:error, details} ->
-        {:error, struct!(EopFileError, details)}
+        {:error, details} ->
+          {:error, struct!(EopFileError, details)}
+      end
     end
-  end
-
-  def finals_row_resolved(%FinalsTable{row_count: len}, index, prefer_bulletin_b) when is_boolean(prefer_bulletin_b) do
-    {:error, index_out_of_range_error(index, len)}
-  end
-
-  def finals_row_resolved(%FinalsTable{}, _index, _prefer_bulletin_b) do
-    {:error,
-     %EopFileError{
-       kind: :invalid_input,
-       detail: %{field: "prefer_bulletin_b", reason: "must be a boolean"},
-       message: "prefer_bulletin_b must be a boolean"
-     }}
   end
 
   @doc "Extract `Ut1Entry` rows from a `FinalsTable`."
   @spec finals_to_ut1_entries(FinalsTable.t(), FinalsConversionOptions.t() | keyword()) ::
           {:ok, [Ut1Entry.t()]} | {:error, EopFileError.t()}
-  def finals_to_ut1_entries(%FinalsTable{handle: handle}, opts \\ %FinalsConversionOptions{}) do
-    with {:ok, opts_term} <- encode_finals_options(opts) do
+  def finals_to_ut1_entries(table, opts \\ %FinalsConversionOptions{}) do
+    with {:ok, %FinalsTable{handle: handle}} <- require_struct(table, FinalsTable, "table"),
+         {:ok, opts_term} <- encode_finals_options(opts) do
       case NIF.eop_finals_to_ut1_entries(handle, opts_term) do
         {:ok, entries} -> {:ok, Enum.map(entries, &struct!(Ut1Entry, &1))}
         {:error, details} -> {:error, struct!(EopFileError, details)}
@@ -511,8 +514,9 @@ defmodule Sidereon.EOP do
   @doc "Project an IAU 2000A `FinalsTable` into `Iers2010EopSample` values."
   @spec finals_to_iers2010_samples(FinalsTable.t(), FinalsConversionOptions.t() | keyword()) ::
           {:ok, [Iers2010EopSample.t()]} | {:error, EopFileError.t()}
-  def finals_to_iers2010_samples(%FinalsTable{handle: handle}, opts \\ %FinalsConversionOptions{}) do
-    with {:ok, opts_term} <- encode_finals_options(opts) do
+  def finals_to_iers2010_samples(table, opts \\ %FinalsConversionOptions{}) do
+    with {:ok, %FinalsTable{handle: handle}} <- require_struct(table, FinalsTable, "table"),
+         {:ok, opts_term} <- encode_finals_options(opts) do
       case NIF.eop_finals_to_iers2010_samples(handle, opts_term) do
         {:ok, samples} -> {:ok, Enum.map(samples, &struct!(Iers2010EopSample, &1))}
         {:error, details} -> {:error, struct!(EopFileError, details)}
@@ -523,8 +527,9 @@ defmodule Sidereon.EOP do
   @doc "Build an `Iers2010EarthOrientationProvider` from a `FinalsTable` and the built-in leap-second table."
   @spec finals_to_iers2010_provider(FinalsTable.t(), FinalsConversionOptions.t() | keyword()) ::
           {:ok, Iers2010EarthOrientationProvider.t()} | {:error, EopFileError.t()}
-  def finals_to_iers2010_provider(%FinalsTable{handle: handle}, opts \\ %FinalsConversionOptions{}) do
-    with {:ok, opts_term} <- encode_finals_options(opts) do
+  def finals_to_iers2010_provider(table, opts \\ %FinalsConversionOptions{}) do
+    with {:ok, %FinalsTable{handle: handle}} <- require_struct(table, FinalsTable, "table"),
+         {:ok, opts_term} <- encode_finals_options(opts) do
       case NIF.eop_finals_to_iers2010_provider(handle, opts_term) do
         {:ok, provider_handle} -> {:ok, %Iers2010EarthOrientationProvider{handle: provider_handle}}
         {:error, details} -> {:error, struct!(EopFileError, details)}
@@ -538,12 +543,9 @@ defmodule Sidereon.EOP do
           [LeapSecondEntry.t()] | LeapSecondFile.t(),
           FinalsConversionOptions.t() | keyword()
         ) :: {:ok, Iers2010EarthOrientationProvider.t()} | {:error, EopFileError.t()}
-  def finals_to_iers2010_provider_with_leap_seconds(
-        %FinalsTable{handle: handle},
-        leap_seconds,
-        opts \\ %FinalsConversionOptions{}
-      ) do
-    with {:ok, leap_terms} <- encode_leap_entries(leap_seconds),
+  def finals_to_iers2010_provider_with_leap_seconds(table, leap_seconds, opts \\ %FinalsConversionOptions{}) do
+    with {:ok, %FinalsTable{handle: handle}} <- require_struct(table, FinalsTable, "table"),
+         {:ok, leap_terms} <- encode_leap_entries(leap_seconds),
          {:ok, opts_term} <- encode_finals_options(opts) do
       case NIF.eop_finals_to_iers2010_provider_with_leap_seconds(handle, leap_terms, opts_term) do
         {:ok, provider_handle} -> {:ok, %Iers2010EarthOrientationProvider{handle: provider_handle}}
@@ -558,8 +560,9 @@ defmodule Sidereon.EOP do
           [LeapSecondEntry.t()] | LeapSecondFile.t(),
           FinalsConversionOptions.t() | keyword()
         ) :: {:ok, [PolarMotionSample.t()]} | {:error, EopFileError.t()}
-  def finals_to_polar_motion_samples(%FinalsTable{handle: handle}, leap_seconds, opts \\ %FinalsConversionOptions{}) do
-    with {:ok, leap_terms} <- encode_leap_entries(leap_seconds),
+  def finals_to_polar_motion_samples(table, leap_seconds, opts \\ %FinalsConversionOptions{}) do
+    with {:ok, %FinalsTable{handle: handle}} <- require_struct(table, FinalsTable, "table"),
+         {:ok, leap_terms} <- encode_leap_entries(leap_seconds),
          {:ok, opts_term} <- encode_finals_options(opts) do
       case NIF.eop_finals_to_polar_motion_samples(handle, leap_terms, opts_term) do
         {:ok, samples} -> {:ok, Enum.map(samples, &struct!(PolarMotionSample, &1))}
@@ -574,8 +577,9 @@ defmodule Sidereon.EOP do
           [LeapSecondEntry.t()] | LeapSecondFile.t(),
           FinalsConversionOptions.t() | keyword()
         ) :: {:ok, PolarMotionSeriesEarthOrientationProvider.t()} | {:error, EopFileError.t()}
-  def finals_to_polar_motion_provider(%FinalsTable{handle: handle}, leap_seconds, opts \\ %FinalsConversionOptions{}) do
-    with {:ok, leap_terms} <- encode_leap_entries(leap_seconds),
+  def finals_to_polar_motion_provider(table, leap_seconds, opts \\ %FinalsConversionOptions{}) do
+    with {:ok, %FinalsTable{handle: handle}} <- require_struct(table, FinalsTable, "table"),
+         {:ok, leap_terms} <- encode_leap_entries(leap_seconds),
          {:ok, opts_term} <- encode_finals_options(opts) do
       case NIF.eop_finals_to_polar_motion_provider(handle, leap_terms, opts_term) do
         {:ok, provider_handle} -> {:ok, %PolarMotionSeriesEarthOrientationProvider{handle: provider_handle}}
@@ -587,10 +591,11 @@ defmodule Sidereon.EOP do
   @doc "Find consecutive `Iers2010EopSample` rows bracketing `mjd_utc` in a `FinalsTable`."
   @spec finals_bracket_iers2010_samples(FinalsTable.t(), integer(), FinalsConversionOptions.t() | keyword()) ::
           {:ok, {Iers2010EopSample.t(), Iers2010EopSample.t()}} | {:error, EopFileError.t()}
-  def finals_bracket_iers2010_samples(%FinalsTable{handle: handle}, mjd_utc, opts \\ %FinalsConversionOptions{})
-      when is_integer(mjd_utc) do
-    with {:ok, opts_term} <- encode_finals_options(opts) do
-      case NIF.eop_finals_bracket_iers2010_samples(handle, mjd_utc, opts_term) do
+  def finals_bracket_iers2010_samples(table, mjd_utc, opts \\ %FinalsConversionOptions{}) do
+    with {:ok, %FinalsTable{handle: handle}} <- require_struct(table, FinalsTable, "table"),
+         {:ok, mjd} <- validate_mjd_i32(mjd_utc),
+         {:ok, opts_term} <- encode_finals_options(opts) do
+      case NIF.eop_finals_bracket_iers2010_samples(handle, mjd, opts_term) do
         {:ok, {before, after_sample}} ->
           {:ok, {struct!(Iers2010EopSample, before), struct!(Iers2010EopSample, after_sample)}}
 
@@ -604,40 +609,44 @@ defmodule Sidereon.EOP do
 
   @doc "Return all rows of a parsed `C04Table`."
   @spec c04_rows(C04Table.t()) :: {:ok, [C04Row.t()]} | {:error, EopFileError.t()}
-  def c04_rows(%C04Table{handle: handle}) do
-    case NIF.eop_c04_rows(handle) do
-      {:ok, rows} -> {:ok, Enum.map(rows, &struct!(C04Row, &1))}
-      {:error, details} -> {:error, struct!(EopFileError, details)}
+  def c04_rows(table) do
+    with {:ok, %C04Table{handle: handle}} <- require_struct(table, C04Table, "table") do
+      case NIF.eop_c04_rows(handle) do
+        {:ok, rows} -> {:ok, Enum.map(rows, &struct!(C04Row, &1))}
+        {:error, details} -> {:error, struct!(EopFileError, details)}
+      end
     end
   end
 
   @doc "Return one row of a parsed `C04Table` by 0-based index."
   @spec c04_row_at(C04Table.t(), integer()) :: {:ok, C04Row.t()} | {:error, EopFileError.t()}
-  def c04_row_at(%C04Table{handle: handle}, index) when is_integer(index) and index >= 0 and index <= @max_usize do
-    case NIF.eop_c04_row_at(handle, index) do
-      {:ok, row} -> {:ok, struct!(C04Row, row)}
-      {:error, details} -> {:error, struct!(EopFileError, details)}
+  def c04_row_at(table, index) do
+    with {:ok, %C04Table{handle: handle, row_count: len}} <- require_struct(table, C04Table, "table"),
+         {:ok, idx} <- validate_row_index(index, len) do
+      case NIF.eop_c04_row_at(handle, idx) do
+        {:ok, row} -> {:ok, struct!(C04Row, row)}
+        {:error, details} -> {:error, struct!(EopFileError, details)}
+      end
     end
-  end
-
-  def c04_row_at(%C04Table{row_count: len}, index) do
-    {:error, index_out_of_range_error(index, len)}
   end
 
   @doc "Extract midnight-UTC `Ut1Entry` rows from a `C04Table`."
   @spec c04_to_ut1_entries(C04Table.t()) :: {:ok, [Ut1Entry.t()]} | {:error, EopFileError.t()}
-  def c04_to_ut1_entries(%C04Table{handle: handle}) do
-    case NIF.eop_c04_to_ut1_entries(handle) do
-      {:ok, entries} -> {:ok, Enum.map(entries, &struct!(Ut1Entry, &1))}
-      {:error, details} -> {:error, struct!(EopFileError, details)}
+  def c04_to_ut1_entries(table) do
+    with {:ok, %C04Table{handle: handle}} <- require_struct(table, C04Table, "table") do
+      case NIF.eop_c04_to_ut1_entries(handle) do
+        {:ok, entries} -> {:ok, Enum.map(entries, &struct!(Ut1Entry, &1))}
+        {:error, details} -> {:error, struct!(EopFileError, details)}
+      end
     end
   end
 
   @doc "Project a midnight-UTC IAU 2000A `C04Table` into `Iers2010EopSample` values."
   @spec c04_to_iers2010_samples(C04Table.t(), C04ConversionOptions.t() | keyword()) ::
           {:ok, [Iers2010EopSample.t()]} | {:error, EopFileError.t()}
-  def c04_to_iers2010_samples(%C04Table{handle: handle}, opts \\ %C04ConversionOptions{}) do
-    with {:ok, opts_term} <- encode_c04_options(opts) do
+  def c04_to_iers2010_samples(table, opts \\ %C04ConversionOptions{}) do
+    with {:ok, %C04Table{handle: handle}} <- require_struct(table, C04Table, "table"),
+         {:ok, opts_term} <- encode_c04_options(opts) do
       case NIF.eop_c04_to_iers2010_samples(handle, opts_term) do
         {:ok, samples} -> {:ok, Enum.map(samples, &struct!(Iers2010EopSample, &1))}
         {:error, details} -> {:error, struct!(EopFileError, details)}
@@ -648,8 +657,9 @@ defmodule Sidereon.EOP do
   @doc "Build an `Iers2010EarthOrientationProvider` from a `C04Table` and built-in leap seconds."
   @spec c04_to_iers2010_provider(C04Table.t(), C04ConversionOptions.t() | keyword()) ::
           {:ok, Iers2010EarthOrientationProvider.t()} | {:error, EopFileError.t()}
-  def c04_to_iers2010_provider(%C04Table{handle: handle}, opts \\ %C04ConversionOptions{}) do
-    with {:ok, opts_term} <- encode_c04_options(opts) do
+  def c04_to_iers2010_provider(table, opts \\ %C04ConversionOptions{}) do
+    with {:ok, %C04Table{handle: handle}} <- require_struct(table, C04Table, "table"),
+         {:ok, opts_term} <- encode_c04_options(opts) do
       case NIF.eop_c04_to_iers2010_provider(handle, opts_term) do
         {:ok, provider_handle} -> {:ok, %Iers2010EarthOrientationProvider{handle: provider_handle}}
         {:error, details} -> {:error, struct!(EopFileError, details)}
@@ -663,12 +673,9 @@ defmodule Sidereon.EOP do
           [LeapSecondEntry.t()] | LeapSecondFile.t(),
           C04ConversionOptions.t() | keyword()
         ) :: {:ok, Iers2010EarthOrientationProvider.t()} | {:error, EopFileError.t()}
-  def c04_to_iers2010_provider_with_leap_seconds(
-        %C04Table{handle: handle},
-        leap_seconds,
-        opts \\ %C04ConversionOptions{}
-      ) do
-    with {:ok, leap_terms} <- encode_leap_entries(leap_seconds),
+  def c04_to_iers2010_provider_with_leap_seconds(table, leap_seconds, opts \\ %C04ConversionOptions{}) do
+    with {:ok, %C04Table{handle: handle}} <- require_struct(table, C04Table, "table"),
+         {:ok, leap_terms} <- encode_leap_entries(leap_seconds),
          {:ok, opts_term} <- encode_c04_options(opts) do
       case NIF.eop_c04_to_iers2010_provider_with_leap_seconds(handle, leap_terms, opts_term) do
         {:ok, provider_handle} -> {:ok, %Iers2010EarthOrientationProvider{handle: provider_handle}}
@@ -680,8 +687,9 @@ defmodule Sidereon.EOP do
   @doc "Extract `PolarMotionSample` values from a 0h or 12h UTC `C04Table`."
   @spec c04_to_polar_motion_samples(C04Table.t(), [LeapSecondEntry.t()] | LeapSecondFile.t()) ::
           {:ok, [PolarMotionSample.t()]} | {:error, EopFileError.t()}
-  def c04_to_polar_motion_samples(%C04Table{handle: handle}, leap_seconds) do
-    with {:ok, leap_terms} <- encode_leap_entries(leap_seconds) do
+  def c04_to_polar_motion_samples(table, leap_seconds) do
+    with {:ok, %C04Table{handle: handle}} <- require_struct(table, C04Table, "table"),
+         {:ok, leap_terms} <- encode_leap_entries(leap_seconds) do
       case NIF.eop_c04_to_polar_motion_samples(handle, leap_terms) do
         {:ok, samples} -> {:ok, Enum.map(samples, &struct!(PolarMotionSample, &1))}
         {:error, details} -> {:error, struct!(EopFileError, details)}
@@ -692,8 +700,9 @@ defmodule Sidereon.EOP do
   @doc "Build a `PolarMotionSeriesEarthOrientationProvider` from a 0h UTC `C04Table` and leap seconds."
   @spec c04_to_polar_motion_provider(C04Table.t(), [LeapSecondEntry.t()] | LeapSecondFile.t()) ::
           {:ok, PolarMotionSeriesEarthOrientationProvider.t()} | {:error, EopFileError.t()}
-  def c04_to_polar_motion_provider(%C04Table{handle: handle}, leap_seconds) do
-    with {:ok, leap_terms} <- encode_leap_entries(leap_seconds) do
+  def c04_to_polar_motion_provider(table, leap_seconds) do
+    with {:ok, %C04Table{handle: handle}} <- require_struct(table, C04Table, "table"),
+         {:ok, leap_terms} <- encode_leap_entries(leap_seconds) do
       case NIF.eop_c04_to_polar_motion_provider(handle, leap_terms) do
         {:ok, provider_handle} -> {:ok, %PolarMotionSeriesEarthOrientationProvider{handle: provider_handle}}
         {:error, details} -> {:error, struct!(EopFileError, details)}
@@ -704,10 +713,11 @@ defmodule Sidereon.EOP do
   @doc "Find consecutive `Iers2010EopSample` rows bracketing `mjd_utc` in a `C04Table`."
   @spec c04_bracket_iers2010_samples(C04Table.t(), integer(), C04ConversionOptions.t() | keyword()) ::
           {:ok, {Iers2010EopSample.t(), Iers2010EopSample.t()}} | {:error, EopFileError.t()}
-  def c04_bracket_iers2010_samples(%C04Table{handle: handle}, mjd_utc, opts \\ %C04ConversionOptions{})
-      when is_integer(mjd_utc) do
-    with {:ok, opts_term} <- encode_c04_options(opts) do
-      case NIF.eop_c04_bracket_iers2010_samples(handle, mjd_utc, opts_term) do
+  def c04_bracket_iers2010_samples(table, mjd_utc, opts \\ %C04ConversionOptions{}) do
+    with {:ok, %C04Table{handle: handle}} <- require_struct(table, C04Table, "table"),
+         {:ok, mjd} <- validate_mjd_i32(mjd_utc),
+         {:ok, opts_term} <- encode_c04_options(opts) do
+      case NIF.eop_c04_bracket_iers2010_samples(handle, mjd, opts_term) do
         {:ok, {before, after_sample}} ->
           {:ok, {struct!(Iers2010EopSample, before), struct!(Iers2010EopSample, after_sample)}}
 
@@ -722,39 +732,53 @@ defmodule Sidereon.EOP do
   @doc "Return whether the file's declared expiration date precedes `mjd_utc`, or `nil` if undeclared."
   @spec leap_second_is_expired_at_mjd(LeapSecondFile.t(), integer()) ::
           {:ok, boolean() | nil} | {:error, EopFileError.t()}
-  def leap_second_is_expired_at_mjd(%LeapSecondFile{handle: handle}, mjd_utc) when is_integer(mjd_utc) do
-    case NIF.eop_leap_second_is_expired_at_mjd(handle, mjd_utc) do
-      {:ok, result} -> {:ok, result}
-      {:error, details} -> {:error, struct!(EopFileError, details)}
+  def leap_second_is_expired_at_mjd(file, mjd_utc) do
+    with {:ok, %LeapSecondFile{handle: handle}} <- require_struct(file, LeapSecondFile, "file"),
+         {:ok, mjd} <- validate_mjd_i32(mjd_utc) do
+      case NIF.eop_leap_second_is_expired_at_mjd(handle, mjd) do
+        {:ok, result} -> {:ok, result}
+        {:error, details} -> {:error, struct!(EopFileError, details)}
+      end
     end
   end
 
   @doc "Return whether the file's declared expiration date precedes the UTC day of `jd_utc`, or `nil`."
   @spec leap_second_is_expired_at_jd(LeapSecondFile.t(), number() | :infinity | :neg_infinity | :nan) ::
           {:ok, boolean() | nil} | {:error, EopFileError.t()}
-  def leap_second_is_expired_at_jd(%LeapSecondFile{handle: handle}, jd_utc) do
-    case NIF.eop_leap_second_is_expired_at_jd(handle, jd_utc) do
-      {:ok, result} -> {:ok, result}
-      {:error, details} -> {:error, struct!(EopFileError, details)}
+  def leap_second_is_expired_at_jd(file, jd_utc) do
+    with {:ok, %LeapSecondFile{handle: handle}} <- require_struct(file, LeapSecondFile, "file"),
+         {:ok, jd} <-
+           Numbers.finite_float(jd_utc,
+             on_error: fn _ -> eop_invalid("jd_utc", "must be a finite number") end
+           ) do
+      case NIF.eop_leap_second_is_expired_at_jd(handle, jd) do
+        {:ok, result} -> {:ok, result}
+        {:error, details} -> {:error, struct!(EopFileError, details)}
+      end
     end
   end
 
   @doc "Classify the file's expiration state relative to `mjd_utc`."
   @spec leap_second_expiration_status_at_mjd(LeapSecondFile.t(), integer()) ::
           {:ok, expiration_status()} | {:error, EopFileError.t()}
-  def leap_second_expiration_status_at_mjd(%LeapSecondFile{handle: handle}, mjd_utc) when is_integer(mjd_utc) do
-    case NIF.eop_leap_second_expiration_status_at_mjd(handle, mjd_utc) do
-      {:ok, status} -> {:ok, status}
-      {:error, details} -> {:error, struct!(EopFileError, details)}
+  def leap_second_expiration_status_at_mjd(file, mjd_utc) do
+    with {:ok, %LeapSecondFile{handle: handle}} <- require_struct(file, LeapSecondFile, "file"),
+         {:ok, mjd} <- validate_mjd_i32(mjd_utc) do
+      case NIF.eop_leap_second_expiration_status_at_mjd(handle, mjd) do
+        {:ok, status} -> {:ok, status}
+        {:error, details} -> {:error, struct!(EopFileError, details)}
+      end
     end
   end
 
   @doc "Project post-1972 constant-offset entries into `LeapSecondEntry` structs."
   @spec leap_second_to_entries(LeapSecondFile.t()) :: {:ok, [LeapSecondEntry.t()]} | {:error, EopFileError.t()}
-  def leap_second_to_entries(%LeapSecondFile{handle: handle}) do
-    case NIF.eop_leap_second_to_entries(handle) do
-      {:ok, entries} -> {:ok, Enum.map(entries, &struct!(LeapSecondEntry, &1))}
-      {:error, details} -> {:error, struct!(EopFileError, details)}
+  def leap_second_to_entries(file) do
+    with {:ok, %LeapSecondFile{handle: handle}} <- require_struct(file, LeapSecondFile, "file") do
+      case NIF.eop_leap_second_to_entries(handle) do
+        {:ok, entries} -> {:ok, Enum.map(entries, &struct!(LeapSecondEntry, &1))}
+        {:error, details} -> {:error, struct!(EopFileError, details)}
+      end
     end
   end
 
@@ -762,23 +786,31 @@ defmodule Sidereon.EOP do
   @spec leap_second_table(LeapSecondFile.t()) ::
           {:ok, %{source: String.t(), first_mjd: integer(), last_mjd: integer(), entries: non_neg_integer()}}
           | {:error, EopFileError.t()}
-  def leap_second_table(%LeapSecondFile{handle: handle}) do
-    case NIF.eop_leap_second_table(handle) do
-      {:ok, {source, first_mjd, last_mjd, entries}} ->
-        {:ok, %{source: source, first_mjd: first_mjd, last_mjd: last_mjd, entries: entries}}
+  def leap_second_table(file) do
+    with {:ok, %LeapSecondFile{handle: handle}} <- require_struct(file, LeapSecondFile, "file") do
+      case NIF.eop_leap_second_table(handle) do
+        {:ok, {source, first_mjd, last_mjd, entries}} ->
+          {:ok, %{source: source, first_mjd: first_mjd, last_mjd: last_mjd, entries: entries}}
 
-      {:error, details} ->
-        {:error, struct!(EopFileError, details)}
+        {:error, details} ->
+          {:error, struct!(EopFileError, details)}
+      end
     end
   end
 
   @doc "Evaluate `TAI - UTC` in seconds at a fractional UTC MJD, including pre-1972 linear drift."
   @spec leap_second_tai_minus_utc_at_mjd(LeapSecondFile.t(), number() | :infinity | :neg_infinity | :nan) ::
           {:ok, float() | nil} | {:error, EopFileError.t()}
-  def leap_second_tai_minus_utc_at_mjd(%LeapSecondFile{handle: handle}, mjd_utc) do
-    case NIF.eop_leap_second_tai_minus_utc_at_mjd(handle, mjd_utc) do
-      {:ok, value} -> {:ok, value}
-      {:error, details} -> {:error, struct!(EopFileError, details)}
+  def leap_second_tai_minus_utc_at_mjd(file, mjd_utc) do
+    with {:ok, %LeapSecondFile{handle: handle}} <- require_struct(file, LeapSecondFile, "file"),
+         {:ok, mjd} <-
+           Numbers.finite_float(mjd_utc,
+             on_error: fn _ -> eop_invalid("mjd_utc", "must be a finite number") end
+           ) do
+      case NIF.eop_leap_second_tai_minus_utc_at_mjd(handle, mjd) do
+        {:ok, value} -> {:ok, value}
+        {:error, details} -> {:error, struct!(EopFileError, details)}
+      end
     end
   end
 
@@ -812,24 +844,23 @@ defmodule Sidereon.EOP do
         ) ::
           {:ok, %{time_scales: TimeScales.t(), degraded: :before_coverage | :after_coverage | nil}}
           | {:error, FrameTransformError.t()}
-  def time_scales_from_utc_with_tables(tables, year, month, day, hour, minute, second, validity \\ :strict)
-
-  def time_scales_from_utc_with_tables(%TimeTables{handle: handle}, year, month, day, hour, minute, second, validity)
-      when is_integer(year) and is_integer(month) and is_integer(day) and is_integer(hour) and is_integer(minute) and
-             is_number(second) and validity in [:strict, :permissive] do
-    case NIF.eop_time_scales_from_utc_with_tables(handle, year, month, day, hour, minute, second / 1.0, validity) do
-      {:ok, {ts, degraded}} -> {:ok, %{time_scales: struct!(TimeScales, ts), degraded: degraded}}
-      {:error, details} -> {:error, struct!(FrameTransformError, details)}
+  def time_scales_from_utc_with_tables(tables, year, month, day, hour, minute, second, validity \\ :strict) do
+    with {:ok, %TimeTables{handle: handle}} <- require_time_tables(tables),
+         {:ok, y} <- validate_civil_i32(year, "year"),
+         {:ok, mo} <- validate_civil_i32(month, "month"),
+         {:ok, d} <- validate_civil_i32(day, "day"),
+         {:ok, h} <- validate_civil_i32(hour, "hour"),
+         {:ok, min} <- validate_civil_i32(minute, "minute"),
+         {:ok, sec} <-
+           Numbers.finite_float(second,
+             on_error: fn _ -> frame_invalid("second", "must be a finite number") end
+           ),
+         {:ok, validity} <- validate_validity(validity) do
+      case NIF.eop_time_scales_from_utc_with_tables(handle, y, mo, d, h, min, sec, validity) do
+        {:ok, {ts, degraded}} -> {:ok, %{time_scales: struct!(TimeScales, ts), degraded: degraded}}
+        {:error, details} -> {:error, struct!(FrameTransformError, details)}
+      end
     end
-  end
-
-  def time_scales_from_utc_with_tables(%TimeTables{}, _year, _month, _day, _hour, _minute, _second, _validity) do
-    {:error,
-     %FrameTransformError{
-       kind: :invalid_input,
-       detail: %{reason: "invalid civil date/time or validity mode"},
-       message: "invalid civil date/time or validity mode"
-     }}
   end
 
   @doc """
@@ -859,78 +890,113 @@ defmodule Sidereon.EOP do
         minute,
         second,
         validity \\ :strict
-      )
-
-  def time_scales_from_scale_validated_with_tables(
-        %TimeTables{handle: handle},
-        scale,
-        year,
-        month,
-        day,
-        hour,
-        minute,
-        second,
-        validity
-      )
-      when (is_atom(scale) or is_binary(scale)) and is_integer(year) and is_integer(month) and is_integer(day) and
-             is_integer(hour) and is_integer(minute) and is_number(second) and validity in [:strict, :permissive] do
-    scale_str = if is_atom(scale), do: scale |> Atom.to_string() |> String.upcase(), else: scale
-
-    case NIF.eop_time_scales_from_scale_validated_with_tables(
-           handle,
-           scale_str,
-           year,
-           month,
-           day,
-           hour,
-           minute,
-           second / 1.0,
-           validity
-         ) do
-      {:ok, {ts, degraded}} -> {:ok, %{time_scales: struct!(TimeScales, ts), degraded: degraded}}
-      {:error, details} -> {:error, struct!(FrameTransformError, details)}
-    end
-  end
-
-  def time_scales_from_scale_validated_with_tables(
-        %TimeTables{},
-        _scale,
-        _year,
-        _month,
-        _day,
-        _hour,
-        _minute,
-        _second,
-        _validity
       ) do
-    {:error,
-     %FrameTransformError{
-       kind: :invalid_input,
-       detail: %{reason: "invalid scale, civil date/time, or validity mode"},
-       message: "invalid scale, civil date/time, or validity mode"
-     }}
+    with {:ok, %TimeTables{handle: handle}} <- require_time_tables(tables),
+         {:ok, scale_str} <- Terms.scale_label(scale, fn _ -> frame_invalid("scale", "invalid time scale") end),
+         {:ok, y} <- validate_civil_i32(year, "year"),
+         {:ok, mo} <- validate_civil_i32(month, "month"),
+         {:ok, d} <- validate_civil_i32(day, "day"),
+         {:ok, h} <- validate_civil_i32(hour, "hour"),
+         {:ok, min} <- validate_civil_i32(minute, "minute"),
+         {:ok, sec} <-
+           Numbers.finite_float(second,
+             on_error: fn _ -> frame_invalid("second", "must be a finite number") end
+           ),
+         {:ok, validity} <- validate_validity(validity) do
+      case NIF.eop_time_scales_from_scale_validated_with_tables(
+             handle,
+             scale_str,
+             y,
+             mo,
+             d,
+             h,
+             min,
+             sec,
+             validity
+           ) do
+        {:ok, {ts, degraded}} -> {:ok, %{time_scales: struct!(TimeScales, ts), degraded: degraded}}
+        {:error, details} -> {:error, struct!(FrameTransformError, details)}
+      end
+    end
   end
 
   @doc "Compute Greenwich Mean Sidereal Time (radians) at a UTC datetime using caller-loaded `TimeTables`."
   @spec greenwich_mean_sidereal_time_radians(TimeTables.t(), Sidereon.Coordinates.datetime(), validity()) ::
           {:ok, float()} | {:error, FrameTransformError.t()}
-  def greenwich_mean_sidereal_time_radians(%TimeTables{handle: handle}, datetime, validity \\ :strict)
-      when validity in [:strict, :permissive] do
-    case NIF.eop_gmst_radians_with_tables(handle, UtcDateTime.to_nif_tuple(datetime), validity) do
-      {:ok, gmst} -> {:ok, gmst}
-      {:error, details} -> {:error, struct!(FrameTransformError, details)}
+  def greenwich_mean_sidereal_time_radians(tables, datetime, validity \\ :strict) do
+    with {:ok, %TimeTables{handle: handle}} <- require_time_tables(tables),
+         {:ok, dt_tuple} <-
+           Terms.utc_datetime_nif_tuple(datetime, fn _ -> frame_invalid("datetime", "invalid UTC datetime") end),
+         {:ok, validity} <- validate_validity(validity) do
+      case NIF.eop_gmst_radians_with_tables(handle, dt_tuple, validity) do
+        {:ok, gmst} -> {:ok, gmst}
+        {:error, details} -> {:error, struct!(FrameTransformError, details)}
+      end
     end
   end
 
   @doc "Compute the 3x3 GCRS-to-ITRS rotation matrix at a UTC datetime using caller-loaded `TimeTables`."
   @spec gcrs_to_itrs_matrix(TimeTables.t(), Sidereon.Coordinates.datetime(), validity()) ::
           {:ok, [{float(), float(), float()}]} | {:error, FrameTransformError.t()}
-  def gcrs_to_itrs_matrix(%TimeTables{handle: handle}, datetime, validity \\ :strict)
-      when validity in [:strict, :permissive] do
-    case NIF.eop_gcrs_to_itrs_matrix_with_tables(handle, UtcDateTime.to_nif_tuple(datetime), validity) do
-      {:ok, matrix} -> {:ok, matrix}
-      {:error, details} -> {:error, struct!(FrameTransformError, details)}
+  def gcrs_to_itrs_matrix(tables, datetime, validity \\ :strict) do
+    with {:ok, %TimeTables{handle: handle}} <- require_time_tables(tables),
+         {:ok, dt_tuple} <-
+           Terms.utc_datetime_nif_tuple(datetime, fn _ -> frame_invalid("datetime", "invalid UTC datetime") end),
+         {:ok, validity} <- validate_validity(validity) do
+      case NIF.eop_gcrs_to_itrs_matrix_with_tables(handle, dt_tuple, validity) do
+        {:ok, matrix} -> {:ok, matrix}
+        {:error, details} -> {:error, struct!(FrameTransformError, details)}
+      end
     end
+  end
+
+  @doc false
+  @spec validate_validity(term()) :: {:ok, validity()} | {:error, FrameTransformError.t()}
+  def validate_validity(validity) do
+    Terms.member(validity, [:strict, :permissive], fn _ ->
+      frame_invalid("validity", "must be :strict or :permissive")
+    end)
+  end
+
+  @doc false
+  @spec validate_iers2010_sample(term()) :: {:ok, Iers2010EopSample.t()} | {:error, FrameTransformError.t()}
+  def validate_iers2010_sample(%Iers2010EopSample{} = sample) do
+    with {:ok, mjd} <- validate_civil_i32(sample.mjd_utc, "mjd_utc"),
+         {:ok, xp} <-
+           Numbers.finite_float(sample.xp_arcsec, on_error: fn _ -> frame_invalid("xp_arcsec", "must be finite") end),
+         {:ok, yp} <-
+           Numbers.finite_float(sample.yp_arcsec, on_error: fn _ -> frame_invalid("yp_arcsec", "must be finite") end),
+         {:ok, ut1} <-
+           Numbers.finite_float(sample.ut1_minus_utc_s,
+             on_error: fn _ -> frame_invalid("ut1_minus_utc_s", "must be finite") end
+           ),
+         {:ok, lod} <-
+           Numbers.finite_float(sample.lod_s, on_error: fn _ -> frame_invalid("lod_s", "must be finite") end),
+         {:ok, dx} <-
+           Numbers.finite_float(sample.dx_arcsec, on_error: fn _ -> frame_invalid("dx_arcsec", "must be finite") end),
+         {:ok, dy} <-
+           Numbers.finite_float(sample.dy_arcsec, on_error: fn _ -> frame_invalid("dy_arcsec", "must be finite") end),
+         {:ok, rates} <- validate_optional_pole_rates(sample.pole_rates_rad_s) do
+      {:ok,
+       %Iers2010EopSample{
+         mjd_utc: mjd,
+         xp_arcsec: xp,
+         yp_arcsec: yp,
+         ut1_minus_utc_s: ut1,
+         lod_s: lod,
+         dx_arcsec: dx,
+         dy_arcsec: dy,
+         pole_rates_rad_s: rates
+       }}
+    end
+  end
+
+  def validate_iers2010_sample(_other), do: {:error, frame_invalid("sample", "expected Iers2010EopSample")}
+
+  defp validate_optional_pole_rates(nil), do: {:ok, nil}
+
+  defp validate_optional_pole_rates(pair) do
+    Numbers.finite_pair(pair, on_error: fn _ -> frame_invalid("pole_rates_rad_s", "must be finite pair") end)
   end
 
   @doc false
@@ -944,23 +1010,11 @@ defmodule Sidereon.EOP do
 
   def encode_leap_entries(entries) when is_list(entries) do
     entries
-    |> Enum.reduce_while({:ok, []}, fn
-      %LeapSecondEntry{mjd: mjd, tai_utc: tai_utc}, {:ok, acc}
-      when is_integer(mjd) and is_number(tai_utc) ->
-        {:cont, {:ok, [%{mjd: mjd, tai_utc: tai_utc / 1.0} | acc]}}
-
-      %{mjd: mjd, tai_utc: tai_utc}, {:ok, acc}
-      when is_integer(mjd) and is_number(tai_utc) ->
-        {:cont, {:ok, [%{mjd: mjd, tai_utc: tai_utc / 1.0} | acc]}}
-
-      other, _ ->
-        {:halt,
-         {:error,
-          %EopFileError{
-            kind: :invalid_input,
-            detail: %{field: "leap_seconds", reason: "invalid entry #{inspect(other)}"},
-            message: "invalid leap_seconds entry"
-          }}}
+    |> Enum.reduce_while({:ok, []}, fn entry, {:ok, acc} ->
+      case encode_leap_entry(entry) do
+        {:ok, encoded} -> {:cont, {:ok, [encoded | acc]}}
+        {:error, _} = err -> {:halt, err}
+      end
     end)
     |> case do
       {:ok, list} -> {:ok, Enum.reverse(list)}
@@ -969,35 +1023,30 @@ defmodule Sidereon.EOP do
   end
 
   def encode_leap_entries(_other) do
-    {:error,
-     %EopFileError{
-       kind: :invalid_input,
-       detail: %{field: "leap_seconds", reason: "expected LeapSecondFile or list of LeapSecondEntry"},
-       message: "expected LeapSecondFile or list of LeapSecondEntry"
-     }}
+    {:error, eop_invalid("leap_seconds", "expected LeapSecondFile or list of LeapSecondEntry")}
+  end
+
+  defp encode_leap_entry(%LeapSecondEntry{mjd: mjd, tai_utc: tai_utc}), do: encode_leap_fields(mjd, tai_utc)
+  defp encode_leap_entry(%{mjd: mjd, tai_utc: tai_utc} = m) when not is_struct(m), do: encode_leap_fields(mjd, tai_utc)
+  defp encode_leap_entry(other), do: {:error, eop_invalid("leap_seconds", "invalid entry #{inspect(other)}")}
+
+  defp encode_leap_fields(mjd, tai_utc) do
+    with {:ok, mjd_i} <- Numbers.integer(mjd, :i32, on_error: fn _ -> eop_invalid("mjd", "must fit in i32") end),
+         {:ok, val_f} <-
+           Numbers.finite_float(tai_utc, on_error: fn _ -> eop_invalid("tai_utc", "must be a finite number") end) do
+      {:ok, %{mjd: mjd_i, tai_utc: val_f}}
+    end
   end
 
   @doc false
   @spec encode_ut1_entries([Ut1Entry.t()]) :: {:ok, [map()]} | {:error, EopFileError.t()}
   def encode_ut1_entries(entries) when is_list(entries) do
     entries
-    |> Enum.reduce_while({:ok, []}, fn
-      %Ut1Entry{mjd: mjd, ut1_utc: ut1_utc}, {:ok, acc}
-      when is_integer(mjd) and is_number(ut1_utc) ->
-        {:cont, {:ok, [%{mjd: mjd, ut1_utc: ut1_utc / 1.0} | acc]}}
-
-      %{mjd: mjd, ut1_utc: ut1_utc}, {:ok, acc}
-      when is_integer(mjd) and is_number(ut1_utc) ->
-        {:cont, {:ok, [%{mjd: mjd, ut1_utc: ut1_utc / 1.0} | acc]}}
-
-      other, _ ->
-        {:halt,
-         {:error,
-          %EopFileError{
-            kind: :invalid_input,
-            detail: %{field: "ut1_utc", reason: "invalid entry #{inspect(other)}"},
-            message: "invalid ut1_utc entry"
-          }}}
+    |> Enum.reduce_while({:ok, []}, fn entry, {:ok, acc} ->
+      case encode_ut1_entry(entry) do
+        {:ok, encoded} -> {:cont, {:ok, [encoded | acc]}}
+        {:error, _} = err -> {:halt, err}
+      end
     end)
     |> case do
       {:ok, list} -> {:ok, Enum.reverse(list)}
@@ -1006,15 +1055,66 @@ defmodule Sidereon.EOP do
   end
 
   def encode_ut1_entries(_other) do
-    {:error,
-     %EopFileError{
-       kind: :invalid_input,
-       detail: %{field: "ut1_utc", reason: "expected list of Ut1Entry"},
-       message: "expected list of Ut1Entry"
-     }}
+    {:error, eop_invalid("ut1_utc", "expected list of Ut1Entry")}
+  end
+
+  defp encode_ut1_entry(%Ut1Entry{mjd: mjd, ut1_utc: ut1_utc}), do: encode_ut1_fields(mjd, ut1_utc)
+  defp encode_ut1_entry(%{mjd: mjd, ut1_utc: ut1_utc} = m) when not is_struct(m), do: encode_ut1_fields(mjd, ut1_utc)
+  defp encode_ut1_entry(other), do: {:error, eop_invalid("ut1_utc", "invalid entry #{inspect(other)}")}
+
+  defp encode_ut1_fields(mjd, ut1_utc) do
+    with {:ok, mjd_i} <- Numbers.integer(mjd, :i32, on_error: fn _ -> eop_invalid("mjd", "must fit in i32") end),
+         {:ok, val_f} <-
+           Numbers.finite_float(ut1_utc, on_error: fn _ -> eop_invalid("ut1_utc", "must be a finite number") end) do
+      {:ok, %{mjd: mjd_i, ut1_utc: val_f}}
+    end
   end
 
   # --- Private helpers -------------------------------------------------------
+
+  defp require_binary(bytes) do
+    Terms.binary(bytes, fn _ -> eop_invalid("bytes", "expected binary") end)
+  end
+
+  defp require_struct(value, mod, field) do
+    Terms.struct_of(value, mod, fn _ -> eop_invalid(field, "expected #{inspect(mod)}") end)
+  end
+
+  defp require_time_tables(tables) do
+    Terms.struct_of(tables, TimeTables, fn _ -> frame_invalid("tables", "expected Sidereon.EOP.TimeTables") end)
+  end
+
+  defp validate_row_index(index, len) do
+    case Numbers.integer(index, :usize) do
+      {:ok, idx} -> {:ok, idx}
+      {:error, :out_of_range} -> {:error, index_out_of_range_error(index, len)}
+      {:error, _} -> {:error, eop_invalid("index", "must be an integer row index")}
+    end
+  end
+
+  defp validate_mjd_i32(mjd_utc) do
+    Numbers.integer(mjd_utc, :i32, on_error: fn _ -> eop_invalid("mjd_utc", "must be an integer fitting in i32") end)
+  end
+
+  defp validate_civil_i32(value, field) do
+    Numbers.integer(value, :i32, on_error: fn _ -> frame_invalid(field, "must be an integer fitting in i32") end)
+  end
+
+  defp eop_invalid(field, reason) do
+    %EopFileError{
+      kind: :invalid_input,
+      detail: %{field: field, reason: reason},
+      message: "invalid EOP input #{field}: #{reason}"
+    }
+  end
+
+  defp frame_invalid(field, reason) do
+    %FrameTransformError{
+      kind: :invalid_input,
+      detail: %{field: field, reason: reason},
+      message: "invalid frame transform input #{field}: #{reason}"
+    }
+  end
 
   defp index_out_of_range_error(index, len) do
     %EopFileError{
@@ -1065,109 +1165,75 @@ defmodule Sidereon.EOP do
 
   defp decode_leap_file({:error, details}), do: {:error, struct!(EopFileError, details)}
 
-  defp encode_finals_options(%FinalsConversionOptions{} = opts) do
-    if is_boolean(opts.prefer_bulletin_b) and is_boolean(opts.include_predictions) and
-         opts.missing_lod in [:skip_row, :zero] and
-         opts.missing_celestial_pole in [:skip_row, :zero] do
-      {:ok,
-       %{
-         prefer_bulletin_b: opts.prefer_bulletin_b,
-         include_predictions: opts.include_predictions,
-         missing_lod: opts.missing_lod,
-         missing_celestial_pole: opts.missing_celestial_pole
-       }}
-    else
-      {:error,
-       %EopFileError{
-         kind: :conversion,
-         detail: %{reason: "invalid FinalsConversionOptions value"},
-         message: "invalid FinalsConversionOptions value"
-       }}
-    end
-  end
+  defp encode_finals_options(opts) do
+    with {:ok, validated} <-
+           Options.validate(opts,
+             struct: FinalsConversionOptions,
+             allowed: @allowed_finals_opt_keys,
+             unsupported: @unsupported_finals_opt_keys,
+             on_error: &conversion_option_error(&1, "FinalsConversionOptions")
+           ) do
+      s =
+        case validated do
+          %FinalsConversionOptions{} = struct_val -> struct_val
+          kw -> struct(FinalsConversionOptions, kw)
+        end
 
-  defp encode_finals_options(opts) when is_list(opts) do
-    if Keyword.keyword?(opts) do
-      case Enum.find(Keyword.keys(opts), &(&1 not in @allowed_finals_opt_keys)) do
-        nil ->
-          encode_finals_options(struct(FinalsConversionOptions, opts))
-
-        unknown ->
-          {:error,
-           %EopFileError{
-             kind: :conversion,
-             detail: %{reason: "unknown FinalsConversionOptions key #{inspect(unknown)}"},
-             message: "unknown FinalsConversionOptions key #{inspect(unknown)}"
-           }}
+      if is_boolean(s.prefer_bulletin_b) and is_boolean(s.include_predictions) and
+           s.missing_lod in [:skip_row, :zero] and
+           s.missing_celestial_pole in [:skip_row, :zero] do
+        {:ok,
+         %{
+           prefer_bulletin_b: s.prefer_bulletin_b,
+           include_predictions: s.include_predictions,
+           missing_lod: s.missing_lod,
+           missing_celestial_pole: s.missing_celestial_pole
+         }}
+      else
+        {:error, conversion_error("invalid FinalsConversionOptions value")}
       end
-    else
-      {:error,
-       %EopFileError{
-         kind: :conversion,
-         detail: %{reason: "expected FinalsConversionOptions or keyword list"},
-         message: "expected FinalsConversionOptions or keyword list"
-       }}
     end
   end
 
-  defp encode_finals_options(_other) do
-    {:error,
-     %EopFileError{
-       kind: :conversion,
-       detail: %{reason: "expected FinalsConversionOptions or keyword list"},
-       message: "expected FinalsConversionOptions or keyword list"
-     }}
-  end
+  defp encode_c04_options(opts) do
+    with {:ok, validated} <-
+           Options.validate(opts,
+             struct: C04ConversionOptions,
+             allowed: @allowed_c04_opt_keys,
+             unsupported: @unsupported_c04_opt_keys,
+             on_error: &conversion_option_error(&1, "C04ConversionOptions")
+           ) do
+      s =
+        case validated do
+          %C04ConversionOptions{} = struct_val -> struct_val
+          kw -> struct(C04ConversionOptions, kw)
+        end
 
-  defp encode_c04_options(%C04ConversionOptions{} = opts) do
-    if is_boolean(opts.use_pole_rates) and opts.missing_lod in [:skip_row, :zero] and
-         opts.missing_celestial_pole in [:skip_row, :zero] do
-      {:ok,
-       %{
-         use_pole_rates: opts.use_pole_rates,
-         missing_lod: opts.missing_lod,
-         missing_celestial_pole: opts.missing_celestial_pole
-       }}
-    else
-      {:error,
-       %EopFileError{
-         kind: :conversion,
-         detail: %{reason: "invalid C04ConversionOptions value"},
-         message: "invalid C04ConversionOptions value"
-       }}
-    end
-  end
-
-  defp encode_c04_options(opts) when is_list(opts) do
-    if Keyword.keyword?(opts) do
-      case Enum.find(Keyword.keys(opts), &(&1 not in @allowed_c04_opt_keys)) do
-        nil ->
-          encode_c04_options(struct(C04ConversionOptions, opts))
-
-        unknown ->
-          {:error,
-           %EopFileError{
-             kind: :conversion,
-             detail: %{reason: "unknown C04ConversionOptions key #{inspect(unknown)}"},
-             message: "unknown C04ConversionOptions key #{inspect(unknown)}"
-           }}
+      if is_boolean(s.use_pole_rates) and s.missing_lod in [:skip_row, :zero] and
+           s.missing_celestial_pole in [:skip_row, :zero] do
+        {:ok,
+         %{
+           use_pole_rates: s.use_pole_rates,
+           missing_lod: s.missing_lod,
+           missing_celestial_pole: s.missing_celestial_pole
+         }}
+      else
+        {:error, conversion_error("invalid C04ConversionOptions value")}
       end
-    else
-      {:error,
-       %EopFileError{
-         kind: :conversion,
-         detail: %{reason: "expected C04ConversionOptions or keyword list"},
-         message: "expected C04ConversionOptions or keyword list"
-       }}
     end
   end
 
-  defp encode_c04_options(_other) do
-    {:error,
-     %EopFileError{
-       kind: :conversion,
-       detail: %{reason: "expected C04ConversionOptions or keyword list"},
-       message: "expected C04ConversionOptions or keyword list"
-     }}
+  defp conversion_option_error({:unsupported, key}, name),
+    do: conversion_error("unsupported #{name} key #{inspect(key)}")
+
+  defp conversion_option_error({:unknown, key}, name), do: conversion_error("unknown #{name} key #{inspect(key)}")
+
+  defp conversion_option_error({:wrong_struct, mod}, name),
+    do: conversion_error("expected #{name} or keyword list, got #{inspect(mod)}")
+
+  defp conversion_option_error(_other, name), do: conversion_error("expected #{name} or keyword list")
+
+  defp conversion_error(msg) do
+    %EopFileError{kind: :conversion, detail: %{reason: msg}, message: msg}
   end
 end

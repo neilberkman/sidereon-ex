@@ -7,7 +7,7 @@ defmodule Sidereon.GNSS.Almanac do
 
   alias Sidereon.Frame.ItrfPositionM
   alias Sidereon.NIF
-  alias Sidereon.UtcDateTime
+  alias Sidereon.Validation.{Numbers, Options, Terms}
 
   @type format :: :sem | :yuma
   @type health_status :: :healthy | :partially_healthy | :unhealthy
@@ -227,7 +227,7 @@ defmodule Sidereon.GNSS.Almanac do
 
     @doc "Classify satellite health according to its constellation's definition."
     @spec health_status(t()) :: {:ok, Almanac.health_status()} | {:error, Almanac.AlmanacError.t()}
-    def health_status(%__MODULE__{} = rec), do: Almanac.health_status(rec)
+    def health_status(rec), do: Almanac.health_status(rec)
 
     @doc "Decode the GPS 8-bit almanac health word when the record belongs to GPS."
     @spec gps_health(t()) :: Almanac.GpsAlmanacHealth.t() | nil
@@ -243,17 +243,17 @@ defmodule Sidereon.GNSS.Almanac do
 
     @doc "Return the time of applicability as a scale-tagged instant."
     @spec toa_instant(t()) :: {:ok, Almanac.instant()} | {:error, Almanac.AlmanacError.t()}
-    def toa_instant(%__MODULE__{} = rec), do: Almanac.toa_instant(rec)
+    def toa_instant(rec), do: Almanac.toa_instant(rec)
 
     @doc "Evaluate ECEF satellite position and clock bias at `epoch` (RTKLIB `alm2pos`)."
     @spec satellite_state_at(t(), Almanac.instant()) ::
             {:ok, Almanac.AlmanacState.t()} | {:error, Almanac.AlmanacError.t()}
-    def satellite_state_at(%__MODULE__{} = rec, epoch), do: Almanac.satellite_state_at(rec, epoch)
+    def satellite_state_at(rec, epoch), do: Almanac.satellite_state_at(rec, epoch)
 
     @doc "Evaluate ECEF satellite position at `epoch`."
     @spec position_ecef_at(t(), Almanac.instant()) ::
             {:ok, ItrfPositionM.t()} | {:error, Almanac.AlmanacError.t()}
-    def position_ecef_at(%__MODULE__{} = rec, epoch), do: Almanac.position_ecef_at(rec, epoch)
+    def position_ecef_at(rec, epoch), do: Almanac.position_ecef_at(rec, epoch)
   end
 
   @enforce_keys [:format, :records]
@@ -281,10 +281,14 @@ defmodule Sidereon.GNSS.Almanac do
   continuous `reference_week`.
   """
   @spec resolve_week_rollover(non_neg_integer(), non_neg_integer(), non_neg_integer()) :: non_neg_integer()
-  def resolve_week_rollover(raw_week, reference_week, modulus \\ 1024)
-      when is_integer(raw_week) and raw_week >= 0 and is_integer(reference_week) and reference_week >= 0 and
-             is_integer(modulus) and modulus >= 0 do
-    NIF.gnss_almanac_resolve_week_rollover(raw_week, reference_week, modulus)
+  def resolve_week_rollover(raw_week, reference_week, modulus \\ 1024) do
+    with {:ok, raw} <- Numbers.integer(raw_week, :u32),
+         {:ok, ref} <- Numbers.integer(reference_week, :u32),
+         {:ok, mod} <- Numbers.integer(modulus, :u32) do
+      NIF.gnss_almanac_resolve_week_rollover(raw, ref, mod)
+    else
+      _ -> raise ArgumentError, "week numbers and modulus must be non-negative integers fitting in u32"
+    end
   end
 
   @doc "Construct a `Sidereon.GNSS.Almanac` from its format tag and records."
@@ -302,20 +306,26 @@ defmodule Sidereon.GNSS.Almanac do
   @doc "Construct an `AlmanacRecord` validated by the core."
   @spec record_new(String.t(), non_neg_integer(), maybe_non_finite()) ::
           {:ok, AlmanacRecord.t()} | {:error, AlmanacError.t()}
-  def record_new(satellite, week, toa_s) when is_binary(satellite) and is_integer(week) and week >= 0 do
-    case NIF.gnss_almanac_record_new(satellite, week, toa_s) do
-      {:ok, raw} -> {:ok, struct!(AlmanacRecord, raw)}
-      {:error, details} -> {:error, struct!(AlmanacError, details)}
+  def record_new(satellite, week, toa_s) do
+    with {:ok, sat} <- Terms.binary(satellite, fn _ -> orbit_error("satellite", "must be a binary") end),
+         {:ok, wk} <- Numbers.integer(week, :u32, on_error: fn _ -> orbit_error("week", "must fit in u32") end),
+         {:ok, toa} <-
+           Numbers.float_or_non_finite_atom(toa_s, on_error: fn _ -> orbit_error("toa_s", "must be a number") end) do
+      case NIF.gnss_almanac_record_new(sat, wk, toa) do
+        {:ok, raw} -> {:ok, struct!(AlmanacRecord, raw)}
+        {:error, details} -> {:error, struct!(AlmanacError, details)}
+      end
     end
   end
 
   @doc "Parse a SEM (`.al3`) almanac from text or bytes using a reference instant."
   @spec parse_sem(binary(), instant(), AlmanacParseOptions.t() | keyword()) ::
           {:ok, t()} | {:error, AlmanacError.t()}
-  def parse_sem(bytes, reference, opts \\ %AlmanacParseOptions{}) when is_binary(bytes) do
-    with {:ok, ref_term} <- encode_instant(reference),
+  def parse_sem(bytes, reference, opts \\ %AlmanacParseOptions{}) do
+    with {:ok, bin} <- Terms.binary(bytes, fn _ -> invalid_utf8_error() end),
+         {:ok, ref_term} <- encode_instant(reference),
          {:ok, opts_term} <- encode_parse_options(opts) do
-      NIF.gnss_almanac_parse_sem(bytes, ref_term, opts_term)
+      NIF.gnss_almanac_parse_sem(bin, ref_term, opts_term)
       |> decode_almanac()
     end
   end
@@ -328,10 +338,12 @@ defmodule Sidereon.GNSS.Almanac do
   @doc "Parse a SEM (`.al3`) almanac using an explicit continuous reference week."
   @spec parse_sem_with_reference_week(binary(), non_neg_integer(), AlmanacParseOptions.t() | keyword()) ::
           {:ok, t()} | {:error, AlmanacError.t()}
-  def parse_sem_with_reference_week(bytes, reference_week, opts \\ %AlmanacParseOptions{})
-      when is_binary(bytes) and is_integer(reference_week) and reference_week >= 0 do
-    with {:ok, opts_term} <- encode_parse_options(opts) do
-      NIF.gnss_almanac_parse_sem_with_reference_week(bytes, reference_week, opts_term)
+  def parse_sem_with_reference_week(bytes, reference_week, opts \\ %AlmanacParseOptions{}) do
+    with {:ok, bin} <- Terms.binary(bytes, fn _ -> invalid_utf8_error() end),
+         {:ok, week} <-
+           Numbers.integer(reference_week, :u32, on_error: fn _ -> ref_time_error("reference_week must fit in u32") end),
+         {:ok, opts_term} <- encode_parse_options(opts) do
+      NIF.gnss_almanac_parse_sem_with_reference_week(bin, week, opts_term)
       |> decode_almanac()
     end
   end
@@ -339,10 +351,11 @@ defmodule Sidereon.GNSS.Almanac do
   @doc "Parse a YUMA (`.alm`) almanac from text or bytes using a reference instant."
   @spec parse_yuma(binary(), instant(), AlmanacParseOptions.t() | keyword()) ::
           {:ok, t()} | {:error, AlmanacError.t()}
-  def parse_yuma(bytes, reference, opts \\ %AlmanacParseOptions{}) when is_binary(bytes) do
-    with {:ok, ref_term} <- encode_instant(reference),
+  def parse_yuma(bytes, reference, opts \\ %AlmanacParseOptions{}) do
+    with {:ok, bin} <- Terms.binary(bytes, fn _ -> invalid_utf8_error() end),
+         {:ok, ref_term} <- encode_instant(reference),
          {:ok, opts_term} <- encode_parse_options(opts) do
-      NIF.gnss_almanac_parse_yuma(bytes, ref_term, opts_term)
+      NIF.gnss_almanac_parse_yuma(bin, ref_term, opts_term)
       |> decode_almanac()
     end
   end
@@ -355,10 +368,12 @@ defmodule Sidereon.GNSS.Almanac do
   @doc "Parse a YUMA (`.alm`) almanac using an explicit continuous reference week."
   @spec parse_yuma_with_reference_week(binary(), non_neg_integer(), AlmanacParseOptions.t() | keyword()) ::
           {:ok, t()} | {:error, AlmanacError.t()}
-  def parse_yuma_with_reference_week(bytes, reference_week, opts \\ %AlmanacParseOptions{})
-      when is_binary(bytes) and is_integer(reference_week) and reference_week >= 0 do
-    with {:ok, opts_term} <- encode_parse_options(opts) do
-      NIF.gnss_almanac_parse_yuma_with_reference_week(bytes, reference_week, opts_term)
+  def parse_yuma_with_reference_week(bytes, reference_week, opts \\ %AlmanacParseOptions{}) do
+    with {:ok, bin} <- Terms.binary(bytes, fn _ -> invalid_utf8_error() end),
+         {:ok, week} <-
+           Numbers.integer(reference_week, :u32, on_error: fn _ -> ref_time_error("reference_week must fit in u32") end),
+         {:ok, opts_term} <- encode_parse_options(opts) do
+      NIF.gnss_almanac_parse_yuma_with_reference_week(bin, week, opts_term)
       |> decode_almanac()
     end
   end
@@ -366,9 +381,10 @@ defmodule Sidereon.GNSS.Almanac do
   @doc "Serialize an almanac in YUMA (`.alm`) format."
   @spec to_yuma(t(), AlmanacWriteOptions.t() | keyword()) ::
           {:ok, String.t()} | {:error, AlmanacError.t()}
-  def to_yuma(%__MODULE__{} = almanac, opts \\ %AlmanacWriteOptions{}) do
-    with {:ok, opts_term} <- encode_write_options(opts) do
-      case NIF.gnss_almanac_to_yuma(encode_almanac(almanac), opts_term) do
+  def to_yuma(almanac, opts \\ %AlmanacWriteOptions{}) do
+    with {:ok, encoded} <- encode_almanac(almanac),
+         {:ok, opts_term} <- encode_write_options(opts) do
+      case NIF.gnss_almanac_to_yuma(encoded, opts_term) do
         {:ok, text} -> {:ok, text}
         {:error, details} -> {:error, struct!(AlmanacError, details)}
       end
@@ -378,9 +394,18 @@ defmodule Sidereon.GNSS.Almanac do
   @doc "Serialize an almanac in SEM (`.al3`) format."
   @spec to_sem(t(), String.t(), AlmanacWriteOptions.t() | keyword()) ::
           {:ok, String.t()} | {:error, AlmanacError.t()}
-  def to_sem(%__MODULE__{} = almanac, title, opts \\ %AlmanacWriteOptions{}) when is_binary(title) do
-    with {:ok, opts_term} <- encode_write_options(opts) do
-      case NIF.gnss_almanac_to_sem(encode_almanac(almanac), title, opts_term) do
+  def to_sem(almanac, title, opts \\ %AlmanacWriteOptions{}) do
+    with {:ok, encoded} <- encode_almanac(almanac),
+         {:ok, title_bin} <-
+           Terms.binary(title, fn _ ->
+             %AlmanacError{
+               kind: :invalid_sem_write,
+               detail: %{reason: "title must be a binary"},
+               message: "invalid SEM write: title must be a binary"
+             }
+           end),
+         {:ok, opts_term} <- encode_write_options(opts) do
+      case NIF.gnss_almanac_to_sem(encoded, title_bin, opts_term) do
         {:ok, text} -> {:ok, text}
         {:error, details} -> {:error, struct!(AlmanacError, details)}
       end
@@ -395,28 +420,33 @@ defmodule Sidereon.GNSS.Almanac do
 
   @doc "Classify satellite health according to its constellation's almanac health definition."
   @spec health_status(AlmanacRecord.t()) :: {:ok, health_status()} | {:error, AlmanacError.t()}
-  def health_status(%AlmanacRecord{} = rec) do
-    case NIF.gnss_almanac_record_health_status(encode_record(rec)) do
-      {:ok, status} -> {:ok, status}
-      {:error, details} -> {:error, struct!(AlmanacError, details)}
+  def health_status(rec) do
+    with {:ok, encoded} <- encode_record(rec) do
+      case NIF.gnss_almanac_record_health_status(encoded) do
+        {:ok, status} -> {:ok, status}
+        {:error, details} -> {:error, struct!(AlmanacError, details)}
+      end
     end
   end
 
   @doc "Return the time of applicability as a scale-tagged instant."
   @spec toa_instant(AlmanacRecord.t()) :: {:ok, instant()} | {:error, AlmanacError.t()}
-  def toa_instant(%AlmanacRecord{} = rec) do
-    case NIF.gnss_almanac_record_toa_instant(encode_record(rec)) do
-      {:ok, inst} -> {:ok, inst}
-      {:error, details} -> {:error, struct!(AlmanacError, details)}
+  def toa_instant(rec) do
+    with {:ok, encoded} <- encode_record(rec) do
+      case NIF.gnss_almanac_record_toa_instant(encoded) do
+        {:ok, inst} -> {:ok, inst}
+        {:error, details} -> {:error, struct!(AlmanacError, details)}
+      end
     end
   end
 
   @doc "Evaluate ECEF satellite position and clock bias at `epoch` (RTKLIB `alm2pos`)."
   @spec satellite_state_at(AlmanacRecord.t(), instant()) ::
           {:ok, AlmanacState.t()} | {:error, AlmanacError.t()}
-  def satellite_state_at(%AlmanacRecord{} = rec, epoch) do
-    with {:ok, epoch_term} <- encode_instant(epoch) do
-      case NIF.gnss_almanac_record_satellite_state_at(encode_record(rec), epoch_term) do
+  def satellite_state_at(rec, epoch) do
+    with {:ok, encoded} <- encode_record(rec),
+         {:ok, epoch_term} <- encode_instant(epoch) do
+      case NIF.gnss_almanac_record_satellite_state_at(encoded, epoch_term) do
         {:ok, %{position_ecef_m: {x, y, z}, clock_bias_s: cb, tk_s: tk}} ->
           {:ok,
            %AlmanacState{
@@ -434,7 +464,7 @@ defmodule Sidereon.GNSS.Almanac do
   @doc "Evaluate ECEF satellite position at `epoch`."
   @spec position_ecef_at(AlmanacRecord.t(), instant()) ::
           {:ok, ItrfPositionM.t()} | {:error, AlmanacError.t()}
-  def position_ecef_at(%AlmanacRecord{} = rec, epoch) do
+  def position_ecef_at(rec, epoch) do
     with {:ok, %AlmanacState{position_ecef_m: pos}} <- satellite_state_at(rec, epoch) do
       {:ok, pos}
     end
@@ -453,159 +483,180 @@ defmodule Sidereon.GNSS.Almanac do
 
   defp decode_almanac({:error, details}), do: {:error, struct!(AlmanacError, details)}
 
-  defp encode_almanac(%__MODULE__{format: format, title: title, records: records}) do
-    %{
-      format: format,
-      title: title,
-      records: Enum.map(records, &encode_record/1)
+  defp encode_almanac(almanac) do
+    with {:ok, %__MODULE__{format: format, title: title, records: records}} <-
+           Terms.struct_of(almanac, __MODULE__, fn _ -> orbit_error("almanac", "expected Sidereon.GNSS.Almanac") end),
+         {:ok, fmt} <- Terms.member(format, [:sem, :yuma], fn _ -> orbit_error("format", "must be :sem or :yuma") end),
+         {:ok, title_val} <- validate_optional_binary(title, "title"),
+         {:ok, list} <- Terms.list(records, fn _ -> orbit_error("records", "must be a list") end),
+         {:ok, encoded_records} <- encode_records(list) do
+      {:ok, %{format: fmt, title: title_val, records: encoded_records}}
+    end
+  end
+
+  defp encode_records(records) do
+    records
+    |> Enum.reduce_while({:ok, []}, fn rec, {:ok, acc} ->
+      case encode_record(rec) do
+        {:ok, encoded} -> {:cont, {:ok, [encoded | acc]}}
+        {:error, _} = err -> {:halt, err}
+      end
+    end)
+    |> case do
+      {:ok, list} -> {:ok, Enum.reverse(list)}
+      err -> err
+    end
+  end
+
+  defp encode_record(rec) do
+    with {:ok, %AlmanacRecord{} = r} <-
+           Terms.struct_of(rec, AlmanacRecord, fn _ -> orbit_error("record", "expected AlmanacRecord") end),
+         {:ok, sat} <- Terms.binary(r.satellite, fn _ -> orbit_error("satellite", "must be a binary") end),
+         {:ok, prn} <- Numbers.integer(r.prn, :u16, on_error: fn _ -> orbit_error("prn", "must fit in u16") end),
+         {:ok, svn} <-
+           Numbers.optional_integer(r.svn, :u16, on_error: fn _ -> orbit_error("svn", "must fit in u16") end),
+         {:ok, ura} <-
+           Numbers.optional_integer(r.ura, :u8, on_error: fn _ -> orbit_error("ura", "must fit in u8") end),
+         {:ok, health} <-
+           Numbers.integer(r.health, :u8, on_error: fn _ -> orbit_error("health", "must fit in u8") end),
+         {:ok, cfg} <-
+           Numbers.optional_integer(r.satellite_config, :u8,
+             on_error: fn _ -> orbit_error("satellite_config", "must fit in u8") end
+           ),
+         {:ok, week} <- Numbers.integer(r.week, :u32, on_error: fn _ -> orbit_error("week", "must fit in u32") end),
+         {:ok, raw_week} <-
+           Numbers.integer(r.raw_week, :u32, on_error: fn _ -> orbit_error("raw_week", "must fit in u32") end),
+         {:ok, toa_s} <- encode_orbit_num(r.toa_s, "toa_s"),
+         {:ok, ecc} <- encode_orbit_num(r.eccentricity, "eccentricity"),
+         {:ok, inc} <- encode_orbit_num(r.inclination_rad, "inclination_rad"),
+         {:ok, odot} <- encode_orbit_num(r.omega_dot_rad_s, "omega_dot_rad_s"),
+         {:ok, sqrta} <- encode_orbit_num(r.sqrt_a_m_sqrt, "sqrt_a_m_sqrt"),
+         {:ok, omega0} <- encode_orbit_num(r.omega0_rad, "omega0_rad"),
+         {:ok, argp} <- encode_orbit_num(r.argument_of_perigee_rad, "argument_of_perigee_rad"),
+         {:ok, m0} <- encode_orbit_num(r.mean_anomaly_rad, "mean_anomaly_rad"),
+         {:ok, af0} <- encode_orbit_num(r.af0_s, "af0_s"),
+         {:ok, af1} <- encode_orbit_num(r.af1_s_s, "af1_s_s") do
+      {:ok,
+       %{
+         satellite: sat,
+         prn: prn,
+         svn: svn,
+         ura: ura,
+         health: health,
+         satellite_config: cfg,
+         week: week,
+         raw_week: raw_week,
+         toa_s: toa_s,
+         eccentricity: ecc,
+         inclination_rad: inc,
+         omega_dot_rad_s: odot,
+         sqrt_a_m_sqrt: sqrta,
+         omega0_rad: omega0,
+         argument_of_perigee_rad: argp,
+         mean_anomaly_rad: m0,
+         af0_s: af0,
+         af1_s_s: af1
+       }}
+    end
+  end
+
+  defp encode_orbit_num(value, field) do
+    Numbers.float_or_non_finite_atom(value, on_error: fn _ -> orbit_error(field, "must be a number") end)
+  end
+
+  defp validate_optional_binary(nil, _field), do: {:ok, nil}
+  defp validate_optional_binary(val, field), do: Terms.binary(val, fn _ -> orbit_error(field, "must be a binary") end)
+
+  defp encode_parse_options(opts) do
+    with {:ok, validated} <-
+           Options.validate(opts,
+             struct: AlmanacParseOptions,
+             allowed: @allowed_parse_opt_keys,
+             unsupported: @allowed_write_opt_keys,
+             on_error: &option_error(&1, "AlmanacParseOptions")
+           ) do
+      s =
+        case validated do
+          %AlmanacParseOptions{} = struct_val -> struct_val
+          kw -> struct(AlmanacParseOptions, kw)
+        end
+
+      with {:ok, sys} <-
+             Terms.code_label(s.default_system, fn _ -> orbit_error("default_system", "invalid constellation") end),
+           {:ok, auto} <-
+             Terms.boolean(s.auto_detect_qzss_prns, fn _ ->
+               orbit_error("auto_detect_qzss_prns", "must be a boolean")
+             end),
+           {:ok, mod} <-
+             Numbers.integer(s.rollover_modulus, :u32,
+               on_error: fn _ -> orbit_error("rollover_modulus", "must fit in u32") end
+             ) do
+        {:ok,
+         %{
+           default_system: sys,
+           auto_detect_qzss_prns: auto,
+           rollover_modulus: mod
+         }}
+      end
+    end
+  end
+
+  defp encode_write_options(opts) do
+    with {:ok, validated} <-
+           Options.validate(opts,
+             struct: AlmanacWriteOptions,
+             allowed: @allowed_write_opt_keys,
+             unsupported: @allowed_parse_opt_keys,
+             on_error: &option_error(&1, "AlmanacWriteOptions")
+           ) do
+      s =
+        case validated do
+          %AlmanacWriteOptions{} = struct_val -> struct_val
+          kw -> struct(AlmanacWriteOptions, kw)
+        end
+
+      with {:ok, mod} <-
+             Terms.boolean(s.week_modulo_1024, fn _ -> orbit_error("week_modulo_1024", "must be a boolean") end) do
+        {:ok, %{week_modulo_1024: mod}}
+      end
+    end
+  end
+
+  defp option_error({:unsupported, key}, name), do: orbit_error("options", "unsupported #{name} option #{inspect(key)}")
+
+  defp option_error({:unknown, key}, name), do: orbit_error("options", "unknown #{name} option #{inspect(key)}")
+
+  defp option_error({:wrong_struct, mod}, name),
+    do: orbit_error("options", "expected #{name} or keyword list, got #{inspect(mod)}")
+
+  defp option_error(_other, name), do: orbit_error("options", "expected #{name} or keyword list")
+
+  defp orbit_error(field, reason) do
+    %AlmanacError{
+      kind: :invalid_orbit,
+      detail: %{field: field, reason: reason},
+      message: "invalid almanac orbit parameter #{field}: #{reason}"
     }
   end
 
-  defp encode_record(%AlmanacRecord{} = rec) do
-    Map.from_struct(rec)
+  defp ref_time_error(reason) do
+    %AlmanacError{
+      kind: :invalid_reference_time,
+      detail: %{reason: reason},
+      message: "invalid reference time: #{reason}"
+    }
   end
 
-  @max_u32 4_294_967_295
-
-  defp encode_parse_options(%AlmanacParseOptions{} = opts) do
-    if is_boolean(opts.auto_detect_qzss_prns) and is_integer(opts.rollover_modulus) and
-         opts.rollover_modulus >= 0 and opts.rollover_modulus <= @max_u32 and
-         (is_atom(opts.default_system) or is_binary(opts.default_system)) do
-      {:ok,
-       %{
-         default_system: normalize_system(opts.default_system),
-         auto_detect_qzss_prns: opts.auto_detect_qzss_prns,
-         rollover_modulus: opts.rollover_modulus
-       }}
-    else
-      {:error,
-       %AlmanacError{
-         kind: :invalid_orbit,
-         detail: %{field: "options", reason: "invalid parse option value"},
-         message: "invalid almanac orbit parameter options: invalid parse option value"
-       }}
-    end
+  defp invalid_utf8_error do
+    %AlmanacError{
+      kind: :invalid_utf8,
+      detail: %{},
+      message: "invalid UTF-8: expected binary"
+    }
   end
-
-  defp encode_parse_options(opts) when is_list(opts) do
-    if Keyword.keyword?(opts) do
-      case Enum.find(Keyword.keys(opts), &(&1 not in @allowed_parse_opt_keys)) do
-        nil ->
-          encode_parse_options(struct(AlmanacParseOptions, opts))
-
-        unknown ->
-          {:error,
-           %AlmanacError{
-             kind: :invalid_orbit,
-             detail: %{field: "options", reason: "unknown option #{inspect(unknown)}"},
-             message: "invalid almanac orbit parameter options: unknown option #{inspect(unknown)}"
-           }}
-      end
-    else
-      {:error,
-       %AlmanacError{
-         kind: :invalid_orbit,
-         detail: %{field: "options", reason: "expected AlmanacParseOptions or keyword list"},
-         message: "invalid almanac orbit parameter options: expected AlmanacParseOptions or keyword list"
-       }}
-    end
-  end
-
-  defp encode_parse_options(_other) do
-    {:error,
-     %AlmanacError{
-       kind: :invalid_orbit,
-       detail: %{field: "options", reason: "expected AlmanacParseOptions or keyword list"},
-       message: "invalid almanac orbit parameter options: expected AlmanacParseOptions or keyword list"
-     }}
-  end
-
-  defp encode_write_options(%AlmanacWriteOptions{week_modulo_1024: mod}) when is_boolean(mod) do
-    {:ok, %{week_modulo_1024: mod}}
-  end
-
-  defp encode_write_options(%AlmanacWriteOptions{}) do
-    {:error,
-     %AlmanacError{
-       kind: :invalid_orbit,
-       detail: %{field: "options", reason: "week_modulo_1024 must be a boolean"},
-       message: "invalid almanac orbit parameter options: week_modulo_1024 must be a boolean"
-     }}
-  end
-
-  defp encode_write_options(opts) when is_list(opts) do
-    if Keyword.keyword?(opts) do
-      case Enum.find(Keyword.keys(opts), &(&1 not in @allowed_write_opt_keys)) do
-        nil ->
-          encode_write_options(struct(AlmanacWriteOptions, opts))
-
-        unknown ->
-          {:error,
-           %AlmanacError{
-             kind: :invalid_orbit,
-             detail: %{field: "options", reason: "unknown option #{inspect(unknown)}"},
-             message: "invalid almanac orbit parameter options: unknown option #{inspect(unknown)}"
-           }}
-      end
-    else
-      {:error,
-       %AlmanacError{
-         kind: :invalid_orbit,
-         detail: %{field: "options", reason: "expected AlmanacWriteOptions or keyword list"},
-         message: "invalid almanac orbit parameter options: expected AlmanacWriteOptions or keyword list"
-       }}
-    end
-  end
-
-  defp encode_write_options(_other) do
-    {:error,
-     %AlmanacError{
-       kind: :invalid_orbit,
-       detail: %{field: "options", reason: "expected AlmanacWriteOptions or keyword list"},
-       message: "invalid almanac orbit parameter options: expected AlmanacWriteOptions or keyword list"
-     }}
-  end
-
-  defp normalize_system(sys) when is_atom(sys), do: Atom.to_string(sys)
-  defp normalize_system(sys) when is_binary(sys), do: sys
 
   @doc false
-  def encode_instant({:julian_date, scale, jd_whole, fraction}),
-    do: {:ok, {:julian_date, normalize_scale(scale), jd_whole, fraction}}
-
-  def encode_instant({:nanos, scale, nanos}) when is_integer(nanos), do: {:ok, {:nanos, normalize_scale(scale), nanos}}
-
-  def encode_instant({:utc_civil, y, m, d, h, min, s})
-      when is_integer(y) and is_integer(m) and is_integer(d) and is_integer(h) and is_integer(min),
-      do: {:ok, {:utc_civil, y, m, d, h, min, s}}
-
-  def encode_instant(%DateTime{} = dt) do
-    {{y, m, d}, {h, min, s, us}} = UtcDateTime.to_nif_tuple(dt)
-    {:ok, {:utc_civil, y, m, d, h, min, s + us / 1_000_000.0}}
+  def encode_instant(instant) do
+    Terms.gnss_instant(instant, fn _ -> ref_time_error("unsupported instant representation") end)
   end
-
-  def encode_instant(%NaiveDateTime{} = dt) do
-    {{y, m, d}, {h, min, s, us}} = UtcDateTime.to_nif_tuple(dt)
-    {:ok, {:utc_civil, y, m, d, h, min, s + us / 1_000_000.0}}
-  end
-
-  def encode_instant({{y, m, d}, {h, min, s, us}})
-      when is_integer(y) and is_integer(m) and is_integer(d) and is_integer(h) and is_integer(min) and is_integer(s) and
-             is_integer(us), do: {:ok, {:utc_civil, y, m, d, h, min, s + us / 1_000_000.0}}
-
-  def encode_instant({{y, m, d}, {h, min, s}})
-      when is_integer(y) and is_integer(m) and is_integer(d) and is_integer(h) and is_integer(min),
-      do: {:ok, {:utc_civil, y, m, d, h, min, s}}
-
-  def encode_instant(_other) do
-    {:error,
-     %AlmanacError{
-       kind: :invalid_reference_time,
-       detail: %{reason: "unsupported instant representation"},
-       message: "invalid reference time: unsupported instant representation"
-     }}
-  end
-
-  defp normalize_scale(scale) when is_atom(scale), do: scale |> Atom.to_string() |> String.upcase()
-  defp normalize_scale(scale) when is_binary(scale), do: scale
 end

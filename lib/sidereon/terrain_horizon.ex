@@ -16,6 +16,7 @@ defmodule Sidereon.TerrainHorizon do
   alias Sidereon.Terrain
   alias Sidereon.Terrain.MmapTerrain
   alias Sidereon.Terrain.MmapTerrain.Egm96FifteenMinuteGeoid
+  alias Sidereon.Validation.{Numbers, Options, Terms}
 
   @type maybe_non_finite :: number() | :infinity | :neg_infinity | :nan
   @type interpolation :: :bilinear | :nearest_posting
@@ -227,6 +228,7 @@ defmodule Sidereon.TerrainHorizon do
     :interpolation,
     :coverage
   ]
+  @unsupported_option_keys [:reverse, :signed, :max_grid_memory_bytes, :prefer_bulletin_b]
 
   @doc """
   Compute a terrain horizon mask around `station` from an `MmapTerrain` or
@@ -320,40 +322,54 @@ defmodule Sidereon.TerrainHorizon do
   @doc "Look up the nearest azimuth sector to `azimuth_deg` (wrapped modulo `360°`)."
   @spec sector_at_azimuth_deg(HorizonMask.t(), maybe_non_finite()) ::
           {:ok, HorizonSector.t()} | {:error, HorizonMaskError.t()}
-  def sector_at_azimuth_deg(%HorizonMask{handle: handle}, azimuth_deg) do
-    case NIF.terrain_horizon_sector_at_azimuth_deg(handle, encode_num(azimuth_deg)) do
-      {:ok, raw} -> {:ok, decode_sector(raw)}
-      {:error, details} -> {:error, decode_error(details)}
+  def sector_at_azimuth_deg(mask, azimuth_deg) do
+    with {:ok, %HorizonMask{handle: handle}} <- require_mask(mask),
+         {:ok, az} <- encode_num(azimuth_deg, "azimuth_deg") do
+      case NIF.terrain_horizon_sector_at_azimuth_deg(handle, az) do
+        {:ok, raw} -> {:ok, decode_sector(raw)}
+        {:error, details} -> {:error, decode_error(details)}
+      end
     end
   end
 
   @doc "Look up the nearest azimuth sector to `azimuth_rad` (wrapped modulo `2*pi`)."
   @spec sector_at_azimuth_rad(HorizonMask.t(), maybe_non_finite()) ::
           {:ok, HorizonSector.t()} | {:error, HorizonMaskError.t()}
-  def sector_at_azimuth_rad(%HorizonMask{handle: handle}, azimuth_rad) do
-    case NIF.terrain_horizon_sector_at_azimuth_rad(handle, encode_num(azimuth_rad)) do
-      {:ok, raw} -> {:ok, decode_sector(raw)}
-      {:error, details} -> {:error, decode_error(details)}
+  def sector_at_azimuth_rad(mask, azimuth_rad) do
+    with {:ok, %HorizonMask{handle: handle}} <- require_mask(mask),
+         {:ok, az} <- encode_num(azimuth_rad, "azimuth_rad") do
+      case NIF.terrain_horizon_sector_at_azimuth_rad(handle, az) do
+        {:ok, raw} -> {:ok, decode_sector(raw)}
+        {:error, details} -> {:error, decode_error(details)}
+      end
     end
   end
 
   @doc "Classify a topocentric direction `(azimuth_rad, elevation_rad)` as `:blocked`, `:clear`, or `:unknown`."
   @spec verdict_rad(HorizonMask.t(), maybe_non_finite(), maybe_non_finite()) ::
           {:ok, verdict()} | {:error, HorizonMaskError.t()}
-  def verdict_rad(%HorizonMask{handle: handle}, azimuth_rad, elevation_rad) do
-    case NIF.terrain_horizon_verdict_rad(handle, encode_num(azimuth_rad), encode_num(elevation_rad)) do
-      {:ok, verdict} -> {:ok, verdict}
-      {:error, details} -> {:error, decode_error(details)}
+  def verdict_rad(mask, azimuth_rad, elevation_rad) do
+    with {:ok, %HorizonMask{handle: handle}} <- require_mask(mask),
+         {:ok, az} <- encode_num(azimuth_rad, "azimuth_rad"),
+         {:ok, el} <- encode_num(elevation_rad, "elevation_rad") do
+      case NIF.terrain_horizon_verdict_rad(handle, az, el) do
+        {:ok, verdict} -> {:ok, verdict}
+        {:error, details} -> {:error, decode_error(details)}
+      end
     end
   end
 
   @doc "Classify a topocentric direction `(azimuth_deg, elevation_deg)` as `:blocked`, `:clear`, or `:unknown`."
   @spec verdict_deg(HorizonMask.t(), maybe_non_finite(), maybe_non_finite()) ::
           {:ok, verdict()} | {:error, HorizonMaskError.t()}
-  def verdict_deg(%HorizonMask{handle: handle}, azimuth_deg, elevation_deg) do
-    case NIF.terrain_horizon_verdict_deg(handle, encode_num(azimuth_deg), encode_num(elevation_deg)) do
-      {:ok, verdict} -> {:ok, verdict}
-      {:error, details} -> {:error, decode_error(details)}
+  def verdict_deg(mask, azimuth_deg, elevation_deg) do
+    with {:ok, %HorizonMask{handle: handle}} <- require_mask(mask),
+         {:ok, az} <- encode_num(azimuth_deg, "azimuth_deg"),
+         {:ok, el} <- encode_num(elevation_deg, "elevation_deg") do
+      case NIF.terrain_horizon_verdict_deg(handle, az, el) do
+        {:ok, verdict} -> {:ok, verdict}
+        {:error, details} -> {:error, decode_error(details)}
+      end
     end
   end
 
@@ -362,81 +378,121 @@ defmodule Sidereon.TerrainHorizon do
           HorizonMask.t(),
           ItrfPositionM.t() | {maybe_non_finite(), maybe_non_finite(), maybe_non_finite()}
         ) :: {:ok, verdict()} | {:error, HorizonMaskError.t()}
-  def verdict_for_target(%HorizonMask{handle: handle}, %ItrfPositionM{x_m: x, y_m: y, z_m: z}) do
-    verdict_for_target(%HorizonMask{handle: handle}, {x, y, z})
-  end
-
-  def verdict_for_target(%HorizonMask{handle: handle}, {x, y, z}) do
-    case NIF.terrain_horizon_verdict_for_target(handle, encode_num(x), encode_num(y), encode_num(z)) do
-      {:ok, verdict} -> {:ok, verdict}
-      {:error, details} -> {:error, decode_error(details)}
+  def verdict_for_target(mask, target) do
+    with {:ok, %HorizonMask{handle: handle}} <- require_mask(mask),
+         {:ok, {x, y, z}} <- encode_target(target) do
+      case NIF.terrain_horizon_verdict_for_target(handle, x, y, z) do
+        {:ok, verdict} -> {:ok, verdict}
+        {:error, details} -> {:error, decode_error(details)}
+      end
     end
-  end
-
-  def verdict_for_target(%HorizonMask{}, _other) do
-    {:error, invalid_input("target", "expected ItrfPositionM or {x_m, y_m, z_m}")}
   end
 
   # --- encoding & decoding helpers ----------------------------------------
 
-  defp encode_station(%ItrfPositionM{x_m: x, y_m: y, z_m: z}),
-    do: {:ok, {:itrf, {encode_num(x), encode_num(y), encode_num(z)}}}
+  defp require_mask(mask) do
+    Terms.struct_of(mask, HorizonMask, fn _ -> invalid_input("mask", "expected Sidereon.TerrainHorizon.HorizonMask") end)
+  end
 
-  defp encode_station({:itrf, %ItrfPositionM{x_m: x, y_m: y, z_m: z}}),
-    do: {:ok, {:itrf, {encode_num(x), encode_num(y), encode_num(z)}}}
+  defp encode_target(%ItrfPositionM{x_m: x, y_m: y, z_m: z}), do: encode_target({x, y, z})
 
-  defp encode_station({:itrf, {x, y, z}}), do: {:ok, {:itrf, {encode_num(x), encode_num(y), encode_num(z)}}}
+  defp encode_target({x, y, z}) do
+    with {:ok, xf} <- encode_num(x, "target"),
+         {:ok, yf} <- encode_num(y, "target"),
+         {:ok, zf} <- encode_num(z, "target") do
+      {:ok, {xf, yf, zf}}
+    end
+  end
+
+  defp encode_target(_other), do: {:error, invalid_input("target", "expected ItrfPositionM or {x_m, y_m, z_m}")}
+
+  defp encode_station(%ItrfPositionM{x_m: x, y_m: y, z_m: z}), do: encode_station({:itrf, {x, y, z}})
+  defp encode_station({:itrf, %ItrfPositionM{x_m: x, y_m: y, z_m: z}}), do: encode_station({:itrf, {x, y, z}})
+
+  defp encode_station({:itrf, {x, y, z}}) do
+    with {:ok, xf} <- encode_num(x, "x_m"),
+         {:ok, yf} <- encode_num(y, "y_m"),
+         {:ok, zf} <- encode_num(z, "z_m") do
+      {:ok, {:itrf, {xf, yf, zf}}}
+    end
+  end
 
   defp encode_station(%Wgs84Geodetic{lat_rad: lat, lon_rad: lon, height_m: h}),
-    do: {:ok, {:geodetic, {encode_num(lat), encode_num(lon), encode_num(h)}}}
+    do: encode_station({:geodetic, {lat, lon, h}})
 
   defp encode_station({:geodetic, %Wgs84Geodetic{lat_rad: lat, lon_rad: lon, height_m: h}}),
-    do: {:ok, {:geodetic, {encode_num(lat), encode_num(lon), encode_num(h)}}}
+    do: encode_station({:geodetic, {lat, lon, h}})
 
-  defp encode_station({:geodetic, {lat, lon, h}}),
-    do: {:ok, {:geodetic, {encode_num(lat), encode_num(lon), encode_num(h)}}}
+  defp encode_station({:geodetic, {lat, lon, h}}) do
+    with {:ok, latf} <- encode_num(lat, "lat_rad"),
+         {:ok, lonf} <- encode_num(lon, "lon_rad"),
+         {:ok, hf} <- encode_num(h, "height_m") do
+      {:ok, {:geodetic, {latf, lonf, hf}}}
+    end
+  end
 
-  defp encode_station({:terrain_surface, lat_rad, lon_rad}),
-    do: {:ok, {:terrain_surface, encode_num(lat_rad), encode_num(lon_rad)}}
+  defp encode_station({:terrain_surface, lat_rad, lon_rad}) do
+    with {:ok, latf} <- encode_num(lat_rad, "lat_rad"),
+         {:ok, lonf} <- encode_num(lon_rad, "lon_rad") do
+      {:ok, {:terrain_surface, latf, lonf}}
+    end
+  end
 
-  defp encode_station({:terrain_surface_deg, lat_deg, lon_deg}),
-    do: {:ok, {:terrain_surface_deg, encode_num(lat_deg), encode_num(lon_deg)}}
+  defp encode_station({:terrain_surface_deg, lat_deg, lon_deg}) do
+    with {:ok, latf} <- encode_num(lat_deg, "lat_deg"),
+         {:ok, lonf} <- encode_num(lon_deg, "lon_deg") do
+      {:ok, {:terrain_surface_deg, latf, lonf}}
+    end
+  end
 
   defp encode_station(_other), do: {:error, invalid_input("station", "unsupported station representation")}
 
-  defp encode_options(%HorizonMaskOptions{} = opts) do
-    with {:ok, earth_model} <- encode_earth_model(opts.earth_model),
-         {:ok, interpolation} <- encode_interpolation(opts.interpolation),
-         {:ok, coverage} <- encode_coverage(opts.coverage) do
-      {:ok,
-       %{
-         azimuth_step_deg: encode_num(opts.azimuth_step_deg),
-         min_range_m: encode_num(opts.min_range_m),
-         max_range_m: encode_num(opts.max_range_m),
-         range_step_m: encode_num(opts.range_step_m),
-         antenna_height_m: encode_num(opts.antenna_height_m),
-         earth_model: earth_model,
-         interpolation: interpolation,
-         coverage: coverage
-       }}
-    end
-  end
+  defp encode_options(opts) do
+    with {:ok, validated} <-
+           Options.validate(opts,
+             struct: HorizonMaskOptions,
+             allowed: @allowed_option_keys,
+             unsupported: @unsupported_option_keys,
+             on_error: &option_error/1
+           ) do
+      s =
+        case validated do
+          %HorizonMaskOptions{} = struct_val -> struct_val
+          kw -> struct(HorizonMaskOptions, kw)
+        end
 
-  defp encode_options(opts) when is_list(opts) do
-    if Keyword.keyword?(opts) do
-      case Enum.find(Keyword.keys(opts), &(&1 not in @allowed_option_keys)) do
-        nil ->
-          encode_options(struct(HorizonMaskOptions, opts))
-
-        unknown ->
-          {:error, invalid_input("options", "unknown option #{inspect(unknown)}")}
+      with {:ok, az_step} <- encode_num(s.azimuth_step_deg, "azimuth_step_deg"),
+           {:ok, min_r} <- encode_num(s.min_range_m, "min_range_m"),
+           {:ok, max_r} <- encode_num(s.max_range_m, "max_range_m"),
+           {:ok, r_step} <- encode_num(s.range_step_m, "range_step_m"),
+           {:ok, ant_h} <- encode_num(s.antenna_height_m, "antenna_height_m"),
+           {:ok, earth_model} <- encode_earth_model(s.earth_model),
+           {:ok, interpolation} <- encode_interpolation(s.interpolation),
+           {:ok, coverage} <- encode_coverage(s.coverage) do
+        {:ok,
+         %{
+           azimuth_step_deg: az_step,
+           min_range_m: min_r,
+           max_range_m: max_r,
+           range_step_m: r_step,
+           antenna_height_m: ant_h,
+           earth_model: earth_model,
+           interpolation: interpolation,
+           coverage: coverage
+         }}
       end
-    else
-      {:error, invalid_input("options", "expected HorizonMaskOptions or keyword list")}
     end
   end
 
-  defp encode_options(_other), do: {:error, invalid_input("options", "expected HorizonMaskOptions or keyword list")}
+  defp option_error({:unsupported, key}),
+    do: invalid_input("options", "unsupported HorizonMaskOptions option #{inspect(key)}")
+
+  defp option_error({:unknown, key}), do: invalid_input("options", "unknown option #{inspect(key)}")
+
+  defp option_error({:wrong_struct, mod}),
+    do: invalid_input("options", "expected HorizonMaskOptions or keyword list, got #{inspect(mod)}")
+
+  defp option_error(_other), do: invalid_input("options", "expected HorizonMaskOptions or keyword list")
 
   defp encode_earth_model(:wgs84_egm96_one_degree), do: {:ok, :wgs84_egm96_one_degree}
 
@@ -450,19 +506,21 @@ defmodule Sidereon.TerrainHorizon do
 
   defp encode_earth_model(_other), do: {:error, invalid_input("earth_model", "unsupported earth model")}
 
-  defp encode_interpolation(mode) when mode in [:bilinear, :nearest_posting], do: {:ok, mode}
+  defp encode_interpolation(mode) do
+    Terms.member(mode, [:bilinear, :nearest_posting], fn _ ->
+      invalid_input("interpolation", "must be :bilinear or :nearest_posting")
+    end)
+  end
 
-  defp encode_interpolation(_other),
-    do: {:error, invalid_input("interpolation", "must be :bilinear or :nearest_posting")}
+  defp encode_coverage(policy) do
+    Terms.member(policy, [:require_complete, :allow_partial], fn _ ->
+      invalid_input("coverage", "must be :require_complete or :allow_partial")
+    end)
+  end
 
-  defp encode_coverage(policy) when policy in [:require_complete, :allow_partial], do: {:ok, policy}
-
-  defp encode_coverage(_other), do: {:error, invalid_input("coverage", "must be :require_complete or :allow_partial")}
-
-  defp encode_num(value) when is_float(value), do: value
-  defp encode_num(value) when is_integer(value), do: value
-  defp encode_num(value) when value in [:infinity, :neg_infinity, :nan], do: value
-  defp encode_num(other), do: other
+  defp encode_num(value, field) do
+    Numbers.float_or_non_finite_atom(value, on_error: fn _ -> invalid_input(field, "must be a number") end)
+  end
 
   defp decode_mask_result({:ok, handle}), do: {:ok, %HorizonMask{handle: handle}}
   defp decode_mask_result({:error, details}), do: {:error, decode_error(details)}

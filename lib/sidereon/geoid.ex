@@ -27,6 +27,7 @@ defmodule Sidereon.Geoid do
 
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.Validation.{Numbers, Terms}
 
   @type maybe_non_finite :: number() | :infinity | :neg_infinity | :nan
 
@@ -123,10 +124,14 @@ defmodule Sidereon.Geoid do
 
     @doc "Format an interpolation method using the core display representation."
     @spec to_string(t()) :: String.t()
-    def to_string(method) when is_atom(method) do
-      case NIF.geoid_interpolation_display(method) do
-        {:ok, text} -> text
-        {:error, reason} -> raise ArgumentError, reason
+    def to_string(method) do
+      if is_atom(method) do
+        case NIF.geoid_interpolation_display(method) do
+          {:ok, text} -> text
+          {:error, reason} -> raise ArgumentError, reason
+        end
+      else
+        raise ArgumentError, "unsupported GeoidInterpolation method"
       end
     end
   end
@@ -158,10 +163,14 @@ defmodule Sidereon.Geoid do
 
     @doc "Exact multiplicative factor converting one unit into SI metres."
     @spec to_meters_factor(t()) :: float()
-    def to_meters_factor(unit) when is_atom(unit) do
-      case NIF.geoid_length_unit_to_meters_factor(unit) do
-        {:ok, factor} -> factor
-        {:error, reason} -> raise ArgumentError, reason
+    def to_meters_factor(unit) do
+      if is_atom(unit) do
+        case NIF.geoid_length_unit_to_meters_factor(unit) do
+          {:ok, factor} -> factor
+          {:error, reason} -> raise ArgumentError, reason
+        end
+      else
+        raise ArgumentError, "unsupported GeoidLengthUnit"
       end
     end
   end
@@ -678,10 +687,44 @@ defmodule Sidereon.Geoid do
   @spec from_proj_egm96_gtx(binary()) :: {:ok, grid()} | {:error, term()}
   def from_proj_egm96_gtx(bytes), do: load_proj_egm96_gtx(bytes)
 
+  @reference_frames [
+    :unspecified,
+    :wgs84,
+    :itrf2008,
+    :itrf2014,
+    :itrf2020,
+    :nad83_2011,
+    :nad83_pa11,
+    :nad83_ma11,
+    :nad83_csrs,
+    :etrs89,
+    :etrf2020,
+    :gda2020
+  ]
+  @vertical_datums [
+    :unspecified,
+    :egm96,
+    :egm2008,
+    :navd88,
+    :prvd02,
+    :vivd09,
+    :asvd02,
+    :guvd04,
+    :nmvd03,
+    :cgvd2013,
+    :cgvd28
+  ]
+  @interpolation_methods [:bilinear, :bilinear_proj_fused, :ngs_biquadratic, :ngs_intg_spline]
+  @registrations [:node_centered, :cell_centered]
+  @row_orders [:south_to_north, :north_to_south]
+  @length_units [:meters, :millimeters, :centimeters, :feet, :us_survey_feet]
+
   @doc "Parse any global or regional PROJ / NOAA `.gtx` grid (metres) into a grid handle."
   @spec from_proj_gtx(binary()) :: {:ok, grid()} | {:error, term()}
-  def from_proj_gtx(bytes) when is_binary(bytes) do
-    NIF.geoid_grid_from_proj_gtx(bytes) |> grid_result()
+  def from_proj_gtx(bytes) do
+    with {:ok, bin} <- Terms.binary(bytes, fn _ -> grid_parse_error("expected binary") end) do
+      NIF.geoid_grid_from_proj_gtx(bin) |> grid_result()
+    end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :geoid_grid_from_proj_gtx)
   end
@@ -692,8 +735,12 @@ defmodule Sidereon.Geoid do
 
   @doc "Parse a PROJ / NOAA `.gtx` grid whose samples are stored in `unit`."
   @spec from_proj_gtx_with_unit(binary(), GeoidLengthUnit.t()) :: {:ok, grid()} | {:error, term()}
-  def from_proj_gtx_with_unit(bytes, unit) when is_binary(bytes) and is_atom(unit) do
-    NIF.geoid_grid_from_proj_gtx_with_unit(bytes, unit) |> grid_result()
+  def from_proj_gtx_with_unit(bytes, unit) do
+    with {:ok, bin} <- Terms.binary(bytes, fn _ -> grid_parse_error("expected binary") end),
+         {:ok, valid_unit} <-
+           Terms.member(unit, @length_units, fn _ -> grid_parse_error("unsupported GeoidLengthUnit") end) do
+      NIF.geoid_grid_from_proj_gtx_with_unit(bin, valid_unit) |> grid_result()
+    end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :geoid_grid_from_proj_gtx_with_unit)
   end
@@ -704,8 +751,10 @@ defmodule Sidereon.Geoid do
 
   @doc "Parse a NOAA NGS GEOID18 or GEOID12B binary `.bin` grid (little- or big-endian)."
   @spec from_ngs_bin(binary()) :: {:ok, grid()} | {:error, term()}
-  def from_ngs_bin(bytes) when is_binary(bytes) do
-    NIF.geoid_grid_from_ngs_bin(bytes) |> grid_result()
+  def from_ngs_bin(bytes) do
+    with {:ok, bin} <- Terms.binary(bytes, fn _ -> grid_parse_error("expected binary") end) do
+      NIF.geoid_grid_from_ngs_bin(bin) |> grid_result()
+    end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :geoid_grid_from_ngs_bin)
   end
@@ -716,21 +765,25 @@ defmodule Sidereon.Geoid do
 
   @doc "Parse a NOAA NGS binary `.bin` grid and attach explicit `GeoidReference` metadata."
   @spec from_ngs_bin_with_reference(binary(), GeoidReference.t()) :: {:ok, grid()} | {:error, term()}
-  def from_ngs_bin_with_reference(bytes, %GeoidReference{} = reference) when is_binary(bytes) do
-    NIF.geoid_grid_from_ngs_bin_with_reference(bytes, GeoidReference.to_nif(reference)) |> grid_result()
+  def from_ngs_bin_with_reference(bytes, reference) do
+    with {:ok, bin} <- Terms.binary(bytes, fn _ -> grid_parse_error("expected binary") end),
+         {:ok, ref_map} <- validate_reference(reference, &grid_parse_error/1) do
+      NIF.geoid_grid_from_ngs_bin_with_reference(bin, ref_map) |> grid_result()
+    end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :geoid_grid_from_ngs_bin_with_reference)
   end
 
   @doc "Alias for `from_ngs_bin_with_reference/2`."
   @spec load_ngs_bin_with_reference(binary(), GeoidReference.t()) :: {:ok, grid()} | {:error, term()}
-  def load_ngs_bin_with_reference(bytes, %GeoidReference{} = reference),
-    do: from_ngs_bin_with_reference(bytes, reference)
+  def load_ngs_bin_with_reference(bytes, reference), do: from_ngs_bin_with_reference(bytes, reference)
 
   @doc "Parse an ISG 2.0 text grid (`.isg`) into a grid handle with parsed header metadata."
   @spec from_isg(binary()) :: {:ok, grid()} | {:error, term()}
-  def from_isg(bytes) when is_binary(bytes) do
-    NIF.geoid_grid_from_isg(bytes) |> grid_result()
+  def from_isg(bytes) do
+    with {:ok, bin} <- Terms.binary(bytes, fn _ -> grid_parse_error("expected binary") end) do
+      NIF.geoid_grid_from_isg(bin) |> grid_result()
+    end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :geoid_grid_from_isg)
   end
@@ -818,21 +871,38 @@ defmodule Sidereon.Geoid do
   """
   @spec from_samples(GeoidGridSpec.t(), [maybe_non_finite()], maybe_non_finite() | nil) ::
           {:ok, grid()} | {:error, term()}
-  def from_samples(%GeoidGridSpec{} = spec, values, nodata_sentinel \\ nil) when is_list(values) do
-    spec_map = %{
-      lat_min_deg: spec.lat_min_deg,
-      lon_min_deg: spec.lon_min_deg,
-      dlat_deg: spec.dlat_deg,
-      dlon_deg: spec.dlon_deg,
-      n_lat: spec.n_lat,
-      n_lon: spec.n_lon,
-      registration: spec.registration,
-      row_order: spec.row_order,
-      unit: spec.unit,
-      reference: GeoidReference.to_nif(spec.reference)
-    }
+  def from_samples(spec, values, nodata_sentinel \\ nil) do
+    with {:ok, %GeoidGridSpec{} = s} <-
+           Terms.struct_of(spec, GeoidGridSpec, fn _ -> grid_parse_error("expected GeoidGridSpec") end),
+         {:ok, lat_min} <- encode_grid_spacing(s.lat_min_deg, "lat_min_deg"),
+         {:ok, lon_min} <- encode_grid_spacing(s.lon_min_deg, "lon_min_deg"),
+         {:ok, dlat} <- encode_grid_spacing(s.dlat_deg, "dlat_deg"),
+         {:ok, dlon} <- encode_grid_spacing(s.dlon_deg, "dlon_deg"),
+         {:ok, n_lat} <- encode_grid_dim(s.n_lat, "n_lat"),
+         {:ok, n_lon} <- encode_grid_dim(s.n_lon, "n_lon"),
+         {:ok, reg} <-
+           Terms.member(s.registration, @registrations, fn _ -> grid_parse_error("unsupported GridRegistration") end),
+         {:ok, row_order} <-
+           Terms.member(s.row_order, @row_orders, fn _ -> grid_parse_error("unsupported GridRowOrder") end),
+         {:ok, unit} <- Terms.member(s.unit, @length_units, fn _ -> grid_parse_error("unsupported GeoidLengthUnit") end),
+         {:ok, ref_map} <- validate_reference(s.reference, &grid_parse_error/1),
+         {:ok, sample_list} <- encode_grid_samples(values),
+         {:ok, sentinel} <- encode_optional_sentinel(nodata_sentinel) do
+      spec_map = %{
+        lat_min_deg: lat_min,
+        lon_min_deg: lon_min,
+        dlat_deg: dlat,
+        dlon_deg: dlon,
+        n_lat: n_lat,
+        n_lon: n_lon,
+        registration: reg,
+        row_order: row_order,
+        unit: unit,
+        reference: ref_map
+      }
 
-    NIF.geoid_grid_from_samples(spec_map, values, nodata_sentinel) |> grid_result()
+      NIF.geoid_grid_from_samples(spec_map, sample_list, sentinel) |> grid_result()
+    end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :geoid_grid_from_samples)
   end
@@ -850,10 +920,17 @@ defmodule Sidereon.Geoid do
           non_neg_integer(),
           [maybe_non_finite()]
         ) :: {:ok, grid()} | {:error, term()}
-  def new_cell_centered(south_edge_deg, west_edge_deg, dlat_deg, dlon_deg, n_lat, n_lon, values_m)
-      when is_list(values_m) do
-    NIF.geoid_grid_new_cell_centered(south_edge_deg, west_edge_deg, dlat_deg, dlon_deg, n_lat, n_lon, values_m)
-    |> grid_result()
+  def new_cell_centered(south_edge_deg, west_edge_deg, dlat_deg, dlon_deg, n_lat, n_lon, values_m) do
+    with {:ok, south} <- encode_grid_spacing(south_edge_deg, "south_edge_deg"),
+         {:ok, west} <- encode_grid_spacing(west_edge_deg, "west_edge_deg"),
+         {:ok, dlat} <- encode_grid_spacing(dlat_deg, "dlat_deg"),
+         {:ok, dlon} <- encode_grid_spacing(dlon_deg, "dlon_deg"),
+         {:ok, nl} <- encode_grid_dim(n_lat, "n_lat"),
+         {:ok, no} <- encode_grid_dim(n_lon, "n_lon"),
+         {:ok, samples} <- encode_grid_samples(values_m) do
+      NIF.geoid_grid_new_cell_centered(south, west, dlat, dlon, nl, no, samples)
+      |> grid_result()
+    end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :geoid_grid_new_cell_centered)
   end
@@ -919,8 +996,10 @@ defmodule Sidereon.Geoid do
 
   @doc "Return a copy of the grid with updated `GeoidReference` metadata."
   @spec grid_with_reference(grid(), GeoidReference.t()) :: {:ok, grid()} | {:error, String.t()}
-  def grid_with_reference(handle, %GeoidReference{} = reference) do
-    NIF.geoid_grid_with_reference(handle, GeoidReference.to_nif(reference))
+  def grid_with_reference(handle, reference) do
+    with {:ok, ref_map} <- validate_reference(reference, & &1) do
+      NIF.geoid_grid_with_reference(handle, ref_map)
+    end
   end
 
   @doc "Whether the grid contains any no-data nodes."
@@ -933,30 +1012,32 @@ defmodule Sidereon.Geoid do
 
   @doc "Whether sample `(row, col)` (0-based, south-to-north, west-to-east) is marked no-data."
   @spec grid_is_nodata?(grid(), integer(), integer()) :: boolean()
-  def grid_is_nodata?(handle, row, col)
-      when is_reference(handle) and is_integer(row) and is_integer(col) and row >= 0 and col >= 0 do
-    NIF.geoid_grid_is_nodata(handle, row, col)
+  def grid_is_nodata?(handle, row, col) when is_reference(handle) do
+    if Numbers.fits_usize?(row) and Numbers.fits_usize?(col) do
+      NIF.geoid_grid_is_nodata(handle, row, col)
+    else
+      false
+    end
   end
-
-  def grid_is_nodata?(handle, row, col) when is_reference(handle) and is_integer(row) and is_integer(col), do: false
 
   @doc "Undulation sample (metres) at `(row, col)`, or `nil` if out of bounds or no-data."
   @spec grid_sample_m(grid(), integer(), integer()) :: float() | nil
-  def grid_sample_m(handle, row, col)
-      when is_reference(handle) and is_integer(row) and is_integer(col) and row >= 0 and col >= 0 do
-    NIF.geoid_grid_sample_m(handle, row, col)
+  def grid_sample_m(handle, row, col) when is_reference(handle) do
+    if Numbers.fits_usize?(row) and Numbers.fits_usize?(col) do
+      NIF.geoid_grid_sample_m(handle, row, col)
+    end
   end
-
-  def grid_sample_m(handle, row, col) when is_reference(handle) and is_integer(row) and is_integer(col), do: nil
 
   @doc "Verify that `coordinate_frame` matches the grid's recorded `GeoidReferenceFrame`."
   @spec grid_check_frame_compatibility(grid(), GeoidReferenceFrame.t()) ::
           :ok | {:error, GeoidLookupError.t() | String.t()}
   def grid_check_frame_compatibility(handle, coordinate_frame) do
-    case NIF.geoid_grid_check_frame_compatibility(handle, coordinate_frame) do
-      :ok -> :ok
-      {:error, %{} = map} -> {:error, GeoidLookupError.from_nif(map)}
-      {:error, reason} -> {:error, reason}
+    with {:ok, frame} <- validate_reference_frame(coordinate_frame, &lookup_other_error/1) do
+      case NIF.geoid_grid_check_frame_compatibility(handle, frame) do
+        :ok -> :ok
+        {:error, %{} = map} -> {:error, GeoidLookupError.from_nif(map)}
+        {:error, reason} -> {:error, lookup_other_error(reason)}
+      end
     end
   end
 
@@ -1055,56 +1136,84 @@ defmodule Sidereon.Geoid do
   @spec grid_undulation_biquadratic_deg(grid(), maybe_non_finite(), maybe_non_finite()) ::
           {:ok, float()} | {:error, GeoidLookupError.t() | String.t()}
   def grid_undulation_biquadratic_deg(handle, lat_deg, lon_deg) do
-    NIF.geoid_grid_undulation_biquadratic_deg(handle, lat_deg, lon_deg) |> lookup_result()
+    with {:ok, lat} <- encode_lookup_coord(lat_deg, :latitude),
+         {:ok, lon} <- encode_lookup_coord(lon_deg, :longitude) do
+      NIF.geoid_grid_undulation_biquadratic_deg(handle, lat, lon) |> lookup_result()
+    end
   end
 
   @doc "NOAA NOS NGS 84 nine-point (3x3) biquadratic undulation interpolation (metres), radians."
   @spec grid_undulation_biquadratic_rad(grid(), maybe_non_finite(), maybe_non_finite()) ::
           {:ok, float()} | {:error, GeoidLookupError.t() | String.t()}
   def grid_undulation_biquadratic_rad(handle, lat_rad, lon_rad) do
-    NIF.geoid_grid_undulation_biquadratic_rad(handle, lat_rad, lon_rad) |> lookup_result()
+    with {:ok, lat} <- encode_lookup_coord(lat_rad, :latitude),
+         {:ok, lon} <- encode_lookup_coord(lon_rad, :longitude) do
+      NIF.geoid_grid_undulation_biquadratic_rad(handle, lat, lon) |> lookup_result()
+    end
   end
 
   @doc "NOAA NGS INTG v3.4 natural bicubic spline undulation interpolation (metres), degrees."
   @spec grid_undulation_ngs_intg_deg(grid(), maybe_non_finite(), maybe_non_finite()) ::
           {:ok, float()} | {:error, GeoidLookupError.t() | String.t()}
   def grid_undulation_ngs_intg_deg(handle, lat_deg, lon_deg) do
-    NIF.geoid_grid_undulation_ngs_intg_deg(handle, lat_deg, lon_deg) |> lookup_result()
+    with {:ok, lat} <- encode_lookup_coord(lat_deg, :latitude),
+         {:ok, lon} <- encode_lookup_coord(lon_deg, :longitude) do
+      NIF.geoid_grid_undulation_ngs_intg_deg(handle, lat, lon) |> lookup_result()
+    end
   end
 
   @doc "NOAA NGS INTG v3.4 natural bicubic spline undulation interpolation (metres), radians."
   @spec grid_undulation_ngs_intg_rad(grid(), maybe_non_finite(), maybe_non_finite()) ::
           {:ok, float()} | {:error, GeoidLookupError.t() | String.t()}
   def grid_undulation_ngs_intg_rad(handle, lat_rad, lon_rad) do
-    NIF.geoid_grid_undulation_ngs_intg_rad(handle, lat_rad, lon_rad) |> lookup_result()
+    with {:ok, lat} <- encode_lookup_coord(lat_rad, :latitude),
+         {:ok, lon} <- encode_lookup_coord(lon_rad, :longitude) do
+      NIF.geoid_grid_undulation_ngs_intg_rad(handle, lat, lon) |> lookup_result()
+    end
   end
 
   @doc "Checked undulation interpolation (metres) in radians using `method`, returning `:no_data` error on gaps."
   @spec grid_undulation_checked_rad(grid(), maybe_non_finite(), maybe_non_finite(), GeoidInterpolation.t()) ::
           {:ok, float()} | {:error, GeoidLookupError.t() | String.t()}
-  def grid_undulation_checked_rad(handle, lat_rad, lon_rad, method) when is_atom(method) do
-    NIF.geoid_grid_undulation_checked_rad(handle, lat_rad, lon_rad, method) |> lookup_result()
+  def grid_undulation_checked_rad(handle, lat_rad, lon_rad, method) do
+    with {:ok, lat} <- encode_lookup_coord(lat_rad, :latitude),
+         {:ok, lon} <- encode_lookup_coord(lon_rad, :longitude),
+         {:ok, m} <- validate_interpolation(method) do
+      NIF.geoid_grid_undulation_checked_rad(handle, lat, lon, m) |> lookup_result()
+    end
   end
 
   @doc "Checked undulation interpolation (metres) in degrees using `method`, returning `:no_data` error on gaps."
   @spec grid_undulation_checked_deg(grid(), maybe_non_finite(), maybe_non_finite(), GeoidInterpolation.t()) ::
           {:ok, float()} | {:error, GeoidLookupError.t() | String.t()}
-  def grid_undulation_checked_deg(handle, lat_deg, lon_deg, method) when is_atom(method) do
-    NIF.geoid_grid_undulation_checked_deg(handle, lat_deg, lon_deg, method) |> lookup_result()
+  def grid_undulation_checked_deg(handle, lat_deg, lon_deg, method) do
+    with {:ok, lat} <- encode_lookup_coord(lat_deg, :latitude),
+         {:ok, lon} <- encode_lookup_coord(lon_deg, :longitude),
+         {:ok, m} <- validate_interpolation(method) do
+      NIF.geoid_grid_undulation_checked_deg(handle, lat, lon, m) |> lookup_result()
+    end
   end
 
   @doc "Undulation interpolation (metres) in radians returning `{:ok, nil}` when the stencil touches no-data."
   @spec grid_undulation_or_gap_rad(grid(), maybe_non_finite(), maybe_non_finite(), GeoidInterpolation.t()) ::
           {:ok, float() | nil} | {:error, GeoidLookupError.t() | String.t()}
-  def grid_undulation_or_gap_rad(handle, lat_rad, lon_rad, method) when is_atom(method) do
-    NIF.geoid_grid_undulation_or_gap_rad(handle, lat_rad, lon_rad, method) |> lookup_result()
+  def grid_undulation_or_gap_rad(handle, lat_rad, lon_rad, method) do
+    with {:ok, lat} <- encode_lookup_coord(lat_rad, :latitude),
+         {:ok, lon} <- encode_lookup_coord(lon_rad, :longitude),
+         {:ok, m} <- validate_interpolation(method) do
+      NIF.geoid_grid_undulation_or_gap_rad(handle, lat, lon, m) |> lookup_result()
+    end
   end
 
   @doc "Undulation interpolation (metres) in degrees returning `{:ok, nil}` when the stencil touches no-data."
   @spec grid_undulation_or_gap_deg(grid(), maybe_non_finite(), maybe_non_finite(), GeoidInterpolation.t()) ::
           {:ok, float() | nil} | {:error, GeoidLookupError.t() | String.t()}
-  def grid_undulation_or_gap_deg(handle, lat_deg, lon_deg, method) when is_atom(method) do
-    NIF.geoid_grid_undulation_or_gap_deg(handle, lat_deg, lon_deg, method) |> lookup_result()
+  def grid_undulation_or_gap_deg(handle, lat_deg, lon_deg, method) do
+    with {:ok, lat} <- encode_lookup_coord(lat_deg, :latitude),
+         {:ok, lon} <- encode_lookup_coord(lon_deg, :longitude),
+         {:ok, m} <- validate_interpolation(method) do
+      NIF.geoid_grid_undulation_or_gap_deg(handle, lat, lon, m) |> lookup_result()
+    end
   end
 
   @doc "Frame-checked orthometric height `H = h - N` (metres) in radians."
@@ -1116,17 +1225,14 @@ defmodule Sidereon.Geoid do
           GeoidReferenceFrame.t(),
           GeoidInterpolation.t()
         ) :: {:ok, float()} | {:error, GeoidLookupError.t() | String.t()}
-  def grid_orthometric_height_checked_rad(handle, ellipsoidal_height_m, lat_rad, lon_rad, coordinate_frame, method)
-      when is_atom(method) do
-    NIF.geoid_grid_orthometric_height_checked_rad(
-      handle,
-      ellipsoidal_height_m,
-      lat_rad,
-      lon_rad,
-      coordinate_frame,
-      method
-    )
-    |> lookup_result()
+  def grid_orthometric_height_checked_rad(handle, ellipsoidal_height_m, lat_rad, lon_rad, coordinate_frame, method) do
+    with {:ok, h} <- encode_lookup_coord(ellipsoidal_height_m, :height),
+         {:ok, lat} <- encode_lookup_coord(lat_rad, :latitude),
+         {:ok, lon} <- encode_lookup_coord(lon_rad, :longitude),
+         {:ok, frame} <- validate_reference_frame(coordinate_frame, &lookup_other_error/1),
+         {:ok, m} <- validate_interpolation(method) do
+      NIF.geoid_grid_orthometric_height_checked_rad(handle, h, lat, lon, frame, m) |> lookup_result()
+    end
   end
 
   @doc "Frame-checked orthometric height `H = h - N` (metres) in degrees."
@@ -1138,17 +1244,14 @@ defmodule Sidereon.Geoid do
           GeoidReferenceFrame.t(),
           GeoidInterpolation.t()
         ) :: {:ok, float()} | {:error, GeoidLookupError.t() | String.t()}
-  def grid_orthometric_height_checked_deg(handle, ellipsoidal_height_m, lat_deg, lon_deg, coordinate_frame, method)
-      when is_atom(method) do
-    NIF.geoid_grid_orthometric_height_checked_deg(
-      handle,
-      ellipsoidal_height_m,
-      lat_deg,
-      lon_deg,
-      coordinate_frame,
-      method
-    )
-    |> lookup_result()
+  def grid_orthometric_height_checked_deg(handle, ellipsoidal_height_m, lat_deg, lon_deg, coordinate_frame, method) do
+    with {:ok, h} <- encode_lookup_coord(ellipsoidal_height_m, :height),
+         {:ok, lat} <- encode_lookup_coord(lat_deg, :latitude),
+         {:ok, lon} <- encode_lookup_coord(lon_deg, :longitude),
+         {:ok, frame} <- validate_reference_frame(coordinate_frame, &lookup_other_error/1),
+         {:ok, m} <- validate_interpolation(method) do
+      NIF.geoid_grid_orthometric_height_checked_deg(handle, h, lat, lon, frame, m) |> lookup_result()
+    end
   end
 
   @doc "Frame-checked ellipsoidal height `h = H + N` (metres) in radians."
@@ -1160,17 +1263,14 @@ defmodule Sidereon.Geoid do
           GeoidReferenceFrame.t(),
           GeoidInterpolation.t()
         ) :: {:ok, float()} | {:error, GeoidLookupError.t() | String.t()}
-  def grid_ellipsoidal_height_checked_rad(handle, orthometric_height_m, lat_rad, lon_rad, coordinate_frame, method)
-      when is_atom(method) do
-    NIF.geoid_grid_ellipsoidal_height_checked_rad(
-      handle,
-      orthometric_height_m,
-      lat_rad,
-      lon_rad,
-      coordinate_frame,
-      method
-    )
-    |> lookup_result()
+  def grid_ellipsoidal_height_checked_rad(handle, orthometric_height_m, lat_rad, lon_rad, coordinate_frame, method) do
+    with {:ok, h} <- encode_lookup_coord(orthometric_height_m, :height),
+         {:ok, lat} <- encode_lookup_coord(lat_rad, :latitude),
+         {:ok, lon} <- encode_lookup_coord(lon_rad, :longitude),
+         {:ok, frame} <- validate_reference_frame(coordinate_frame, &lookup_other_error/1),
+         {:ok, m} <- validate_interpolation(method) do
+      NIF.geoid_grid_ellipsoidal_height_checked_rad(handle, h, lat, lon, frame, m) |> lookup_result()
+    end
   end
 
   @doc "Frame-checked ellipsoidal height `h = H + N` (metres) in degrees."
@@ -1182,17 +1282,14 @@ defmodule Sidereon.Geoid do
           GeoidReferenceFrame.t(),
           GeoidInterpolation.t()
         ) :: {:ok, float()} | {:error, GeoidLookupError.t() | String.t()}
-  def grid_ellipsoidal_height_checked_deg(handle, orthometric_height_m, lat_deg, lon_deg, coordinate_frame, method)
-      when is_atom(method) do
-    NIF.geoid_grid_ellipsoidal_height_checked_deg(
-      handle,
-      orthometric_height_m,
-      lat_deg,
-      lon_deg,
-      coordinate_frame,
-      method
-    )
-    |> lookup_result()
+  def grid_ellipsoidal_height_checked_deg(handle, orthometric_height_m, lat_deg, lon_deg, coordinate_frame, method) do
+    with {:ok, h} <- encode_lookup_coord(orthometric_height_m, :height),
+         {:ok, lat} <- encode_lookup_coord(lat_deg, :latitude),
+         {:ok, lon} <- encode_lookup_coord(lon_deg, :longitude),
+         {:ok, frame} <- validate_reference_frame(coordinate_frame, &lookup_other_error/1),
+         {:ok, m} <- validate_interpolation(method) do
+      NIF.geoid_grid_ellipsoidal_height_checked_deg(handle, h, lat, lon, frame, m) |> lookup_result()
+    end
   end
 
   @doc "Frame-checked orthometric height `H = h - N` (metres) in radians, returning `{:ok, nil}` on no-data."
@@ -1204,17 +1301,14 @@ defmodule Sidereon.Geoid do
           GeoidReferenceFrame.t(),
           GeoidInterpolation.t()
         ) :: {:ok, float() | nil} | {:error, GeoidLookupError.t() | String.t()}
-  def grid_orthometric_height_or_gap_rad(handle, ellipsoidal_height_m, lat_rad, lon_rad, coordinate_frame, method)
-      when is_atom(method) do
-    NIF.geoid_grid_orthometric_height_or_gap_rad(
-      handle,
-      ellipsoidal_height_m,
-      lat_rad,
-      lon_rad,
-      coordinate_frame,
-      method
-    )
-    |> lookup_result()
+  def grid_orthometric_height_or_gap_rad(handle, ellipsoidal_height_m, lat_rad, lon_rad, coordinate_frame, method) do
+    with {:ok, h} <- encode_lookup_coord(ellipsoidal_height_m, :height),
+         {:ok, lat} <- encode_lookup_coord(lat_rad, :latitude),
+         {:ok, lon} <- encode_lookup_coord(lon_rad, :longitude),
+         {:ok, frame} <- validate_reference_frame(coordinate_frame, &lookup_other_error/1),
+         {:ok, m} <- validate_interpolation(method) do
+      NIF.geoid_grid_orthometric_height_or_gap_rad(handle, h, lat, lon, frame, m) |> lookup_result()
+    end
   end
 
   @doc "Frame-checked orthometric height `H = h - N` (metres) in degrees, returning `{:ok, nil}` on no-data."
@@ -1226,17 +1320,14 @@ defmodule Sidereon.Geoid do
           GeoidReferenceFrame.t(),
           GeoidInterpolation.t()
         ) :: {:ok, float() | nil} | {:error, GeoidLookupError.t() | String.t()}
-  def grid_orthometric_height_or_gap_deg(handle, ellipsoidal_height_m, lat_deg, lon_deg, coordinate_frame, method)
-      when is_atom(method) do
-    NIF.geoid_grid_orthometric_height_or_gap_deg(
-      handle,
-      ellipsoidal_height_m,
-      lat_deg,
-      lon_deg,
-      coordinate_frame,
-      method
-    )
-    |> lookup_result()
+  def grid_orthometric_height_or_gap_deg(handle, ellipsoidal_height_m, lat_deg, lon_deg, coordinate_frame, method) do
+    with {:ok, h} <- encode_lookup_coord(ellipsoidal_height_m, :height),
+         {:ok, lat} <- encode_lookup_coord(lat_deg, :latitude),
+         {:ok, lon} <- encode_lookup_coord(lon_deg, :longitude),
+         {:ok, frame} <- validate_reference_frame(coordinate_frame, &lookup_other_error/1),
+         {:ok, m} <- validate_interpolation(method) do
+      NIF.geoid_grid_orthometric_height_or_gap_deg(handle, h, lat, lon, frame, m) |> lookup_result()
+    end
   end
 
   @doc "Frame-checked ellipsoidal height `h = H + N` (metres) in radians, returning `{:ok, nil}` on no-data."
@@ -1248,17 +1339,14 @@ defmodule Sidereon.Geoid do
           GeoidReferenceFrame.t(),
           GeoidInterpolation.t()
         ) :: {:ok, float() | nil} | {:error, GeoidLookupError.t() | String.t()}
-  def grid_ellipsoidal_height_or_gap_rad(handle, orthometric_height_m, lat_rad, lon_rad, coordinate_frame, method)
-      when is_atom(method) do
-    NIF.geoid_grid_ellipsoidal_height_or_gap_rad(
-      handle,
-      orthometric_height_m,
-      lat_rad,
-      lon_rad,
-      coordinate_frame,
-      method
-    )
-    |> lookup_result()
+  def grid_ellipsoidal_height_or_gap_rad(handle, orthometric_height_m, lat_rad, lon_rad, coordinate_frame, method) do
+    with {:ok, h} <- encode_lookup_coord(orthometric_height_m, :height),
+         {:ok, lat} <- encode_lookup_coord(lat_rad, :latitude),
+         {:ok, lon} <- encode_lookup_coord(lon_rad, :longitude),
+         {:ok, frame} <- validate_reference_frame(coordinate_frame, &lookup_other_error/1),
+         {:ok, m} <- validate_interpolation(method) do
+      NIF.geoid_grid_ellipsoidal_height_or_gap_rad(handle, h, lat, lon, frame, m) |> lookup_result()
+    end
   end
 
   @doc "Frame-checked ellipsoidal height `h = H + N` (metres) in degrees, returning `{:ok, nil}` on no-data."
@@ -1270,17 +1358,120 @@ defmodule Sidereon.Geoid do
           GeoidReferenceFrame.t(),
           GeoidInterpolation.t()
         ) :: {:ok, float() | nil} | {:error, GeoidLookupError.t() | String.t()}
-  def grid_ellipsoidal_height_or_gap_deg(handle, orthometric_height_m, lat_deg, lon_deg, coordinate_frame, method)
-      when is_atom(method) do
-    NIF.geoid_grid_ellipsoidal_height_or_gap_deg(
-      handle,
-      orthometric_height_m,
-      lat_deg,
-      lon_deg,
-      coordinate_frame,
-      method
+  def grid_ellipsoidal_height_or_gap_deg(handle, orthometric_height_m, lat_deg, lon_deg, coordinate_frame, method) do
+    with {:ok, h} <- encode_lookup_coord(orthometric_height_m, :height),
+         {:ok, lat} <- encode_lookup_coord(lat_deg, :latitude),
+         {:ok, lon} <- encode_lookup_coord(lon_deg, :longitude),
+         {:ok, frame} <- validate_reference_frame(coordinate_frame, &lookup_other_error/1),
+         {:ok, m} <- validate_interpolation(method) do
+      NIF.geoid_grid_ellipsoidal_height_or_gap_deg(handle, h, lat, lon, frame, m) |> lookup_result()
+    end
+  end
+
+  defp grid_parse_error(reason), do: %GridError{kind: :parse, reason: reason}
+
+  defp lookup_other_error(message), do: %GeoidLookupError{kind: :other, message: message}
+
+  defp encode_lookup_coord(value, field) do
+    Numbers.float_or_non_finite_atom(value,
+      on_error: fn _ ->
+        %GeoidLookupError{
+          kind: :non_finite_coordinate,
+          field: field,
+          message: "coordinate #{field} must be a finite number"
+        }
+      end
     )
-    |> lookup_result()
+  end
+
+  defp validate_interpolation(method) do
+    Terms.member(method, @interpolation_methods, fn _ ->
+      lookup_other_error("unsupported GeoidInterpolation method")
+    end)
+  end
+
+  defp validate_reference_frame({:named, name}, _on_error) when is_binary(name), do: {:ok, {:named, name}}
+
+  defp validate_reference_frame(frame, on_error) do
+    Terms.member(frame, @reference_frames, fn _ ->
+      on_error.("expected GeoidReferenceFrame atom or {:named, String.t()}")
+    end)
+  end
+
+  defp validate_vertical_datum({:named, name}, _on_error) when is_binary(name), do: {:ok, {:named, name}}
+
+  defp validate_vertical_datum(datum, on_error) do
+    Terms.member(datum, @vertical_datums, fn _ ->
+      on_error.("expected VerticalDatum atom or {:named, String.t()}")
+    end)
+  end
+
+  defp validate_optional_string(nil, _field, _on_error), do: {:ok, nil}
+
+  defp validate_optional_string(val, field, on_error),
+    do: Terms.binary(val, fn _ -> on_error.("#{field} must be a binary or nil") end)
+
+  defp validate_optional_interpolation(nil, _on_error), do: {:ok, nil}
+
+  defp validate_optional_interpolation(method, on_error),
+    do: Terms.member(method, @interpolation_methods, fn _ -> on_error.("unsupported GeoidInterpolation method") end)
+
+  defp validate_reference(ref, on_error) do
+    with {:ok, %GeoidReference{} = r} <-
+           Terms.struct_of(ref, GeoidReference, fn _ -> on_error.("expected GeoidReference") end),
+         {:ok, frame} <- validate_reference_frame(r.reference_frame, on_error),
+         {:ok, datum} <- validate_vertical_datum(r.vertical_datum, on_error),
+         {:ok, mn} <- validate_optional_string(r.model_name, "model_name", on_error),
+         {:ok, my} <- validate_optional_string(r.model_year, "model_year", on_error),
+         {:ok, re} <- validate_optional_string(r.reference_ellipsoid, "reference_ellipsoid", on_error),
+         {:ok, ts} <- validate_optional_string(r.tide_system, "tide_system", on_error),
+         {:ok, ec} <- validate_optional_string(r.epsg_code, "epsg_code", on_error),
+         {:ok, pi} <- validate_optional_interpolation(r.prescribed_interpolation, on_error) do
+      {:ok,
+       %{
+         reference_frame: frame,
+         vertical_datum: datum,
+         model_name: mn,
+         model_year: my,
+         reference_ellipsoid: re,
+         tide_system: ts,
+         epsg_code: ec,
+         prescribed_interpolation: pi
+       }}
+    end
+  end
+
+  defp encode_grid_spacing(value, field) do
+    Numbers.float_or_non_finite_atom(value, on_error: fn _ -> %GridError{kind: :invalid_spacing, field: field} end)
+  end
+
+  defp encode_grid_dim(value, field) do
+    Numbers.integer(value, :usize, on_error: fn _ -> %GridError{kind: :invalid_spacing, field: field} end)
+  end
+
+  defp encode_grid_samples(values) do
+    with {:ok, list} <- Terms.list(values, fn _ -> grid_parse_error("expected sample list") end) do
+      list
+      |> Enum.with_index()
+      |> Enum.reduce_while({:ok, []}, fn {v, idx}, {:ok, acc} ->
+        case Numbers.float_or_non_finite_atom(v) do
+          {:ok, encoded} -> {:cont, {:ok, [encoded | acc]}}
+          {:error, _} -> {:halt, {:error, %GridError{kind: :non_finite_value, index: idx}}}
+        end
+      end)
+      |> case do
+        {:ok, rev} -> {:ok, Enum.reverse(rev)}
+        err -> err
+      end
+    end
+  end
+
+  defp encode_optional_sentinel(nil), do: {:ok, nil}
+
+  defp encode_optional_sentinel(val) do
+    Numbers.float_or_non_finite_atom(val,
+      on_error: fn _ -> grid_parse_error("nodata_sentinel must be a number or nil") end
+    )
   end
 
   defp metadata!(handle) do

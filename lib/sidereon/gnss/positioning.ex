@@ -67,6 +67,7 @@ defmodule Sidereon.GNSS.Positioning do
   alias Sidereon.GNSS.Time.RtklibEpoch
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.Validation.{Numbers, Options, Terms}
 
   defmodule Solution do
     @moduledoc """
@@ -427,9 +428,16 @@ defmodule Sidereon.GNSS.Positioning do
     @doc "Build placement options from a `%{sat_id => pr_m}` map or `{sat_id, pr_m}` list."
     @spec new(%{String.t() => number()} | [{String.t(), number()}], keyword()) :: t()
     def new(pseudoranges_m, opts \\ []) when (is_map(pseudoranges_m) or is_list(pseudoranges_m)) and is_list(opts) do
+      opts = Keyword.validate!(opts, beidou_if_bias_corrected: false)
+      flag = Keyword.fetch!(opts, :beidou_if_bias_corrected)
+
+      if !is_boolean(flag) do
+        raise ArgumentError, "beidou_if_bias_corrected must be a boolean, got: #{inspect(flag)}"
+      end
+
       %__MODULE__{
         pseudoranges_m: Map.new(pseudoranges_m),
-        beidou_if_bias_corrected: Keyword.get(opts, :beidou_if_bias_corrected, false)
+        beidou_if_bias_corrected: flag
       }
     end
   end
@@ -923,6 +931,8 @@ defmodule Sidereon.GNSS.Positioning do
     run_solve_with_doppler(:broadcast, handle, observations, doppler_observations, epoch, opts)
   end
 
+  def solve_with_doppler(_source, _observations, _doppler_observations, _epoch, _opts), do: {:error, :invalid_input}
+
   @doc """
   Solve single-point positioning using separate satellite-placement pseudoranges.
 
@@ -961,6 +971,8 @@ defmodule Sidereon.GNSS.Positioning do
       when is_list(observations) do
     run_solve_with_placement(:broadcast, handle, observations, placement, epoch, opts)
   end
+
+  def solve_with_placement_pseudoranges(_source, _observations, _placement, _epoch, _opts), do: {:error, :invalid_input}
 
   @doc """
   Solve preferring precise SP3 products, falling back to broadcast ephemeris,
@@ -1243,7 +1255,9 @@ defmodule Sidereon.GNSS.Positioning do
     do: {:broadcast, {:precise_degraded_unusable, Staleness.decode_metadata(metadata), spp_reason}}
 
   defp run_solve_with_doppler(source, handle, observations, doppler_observations, epoch, opts) do
-    with {:ok, pseudorange_code} <- pseudorange_code_option(opts),
+    with {:ok, opts, scalars} <- validate_primitive_spp_opts(:doppler, source, opts),
+         {:ok, obs} <- normalize_pseudorange_observations(observations),
+         {:ok, pseudorange_code} <- pseudorange_code_option(opts),
          {:ok, qzss_clock, troposphere_model} <- model_options(opts),
          {:ok, earth_rotation} <- doppler_earth_rotation_option(opts),
          {:ok, glonass_channels} <-
@@ -1254,20 +1268,20 @@ defmodule Sidereon.GNSS.Positioning do
          {:ok, day_of_year} <- Time.day_of_year(epoch) do
       args = [
         handle,
-        Enum.map(observations, fn {sat, pr} -> {sat, pr / 1.0} end),
+        obs,
         doppler_rows,
         t_rx_j2000_s,
         second_of_day,
         day_of_year,
-        to_tuple4(Keyword.get(opts, :initial_guess, @default_initial_guess)),
-        Keyword.get(opts, :ionosphere, false),
-        Keyword.get(opts, :troposphere, false),
-        to_tuple4(Keyword.get(opts, :klobuchar_alpha, @default_alpha)),
-        to_tuple4(Keyword.get(opts, :klobuchar_beta, @default_beta)),
-        Keyword.get(opts, :pressure_hpa, @default_pressure_hpa) / 1.0,
-        Keyword.get(opts, :temperature_k, @default_temperature_k) / 1.0,
-        Keyword.get(opts, :relative_humidity, @default_relative_humidity) / 1.0,
-        Keyword.get(opts, :with_geodetic, true),
+        scalars.initial_guess,
+        scalars.ionosphere,
+        scalars.troposphere,
+        scalars.klobuchar_alpha,
+        scalars.klobuchar_beta,
+        scalars.pressure_hpa,
+        scalars.temperature_k,
+        scalars.relative_humidity,
+        scalars.with_geodetic,
         huber_arg(opts),
         glonass_channels,
         pseudorange_code,
@@ -1297,15 +1311,14 @@ defmodule Sidereon.GNSS.Positioning do
   end
 
   defp doppler_earth_rotation_option(opts) do
-    case Keyword.get(opts, :earth_rotation, :rtklib_resdop) do
-      mode when mode in [:rtklib_resdop, :range_derivative] -> {:ok, mode}
-      _other -> {:error, {:invalid_option, :earth_rotation}}
-    end
+    Terms.member(Keyword.get(opts, :earth_rotation, :rtklib_resdop), [:rtklib_resdop, :range_derivative], fn _ ->
+      {:invalid_option, :earth_rotation}
+    end)
   end
 
-  @placement_unsupported_options [:max_pdop, :max_gdop, :coarse_search, :robust, :noise_model]
-  @placement_huber_tuning_options [:huber_k, :huber_sigma, :huber_max_iter]
-  @placement_allowed_options [
+  @primitive_unsupported_policy_options [:max_pdop, :max_gdop, :coarse_search, :robust, :noise_model]
+  @primitive_huber_tuning_options [:huber_k, :huber_sigma, :huber_max_iter]
+  @primitive_common_options [
     :initial_guess,
     :ionosphere,
     :troposphere,
@@ -1323,37 +1336,38 @@ defmodule Sidereon.GNSS.Positioning do
     :pseudorange_code,
     :qzss_clock,
     :troposphere_model,
-    :galileo_ionosphere,
-    :beidou_if_bias_corrected
+    :galileo_ionosphere
   ]
 
-  defp validate_placement_opts(source, opts) do
-    if is_list(opts) and Keyword.keyword?(opts) do
-      case Enum.find(Keyword.keys(opts), fn key ->
-             key in @placement_unsupported_options or
-               (source == :sp3 and key == :galileo_ionosphere) or
-               key not in @placement_allowed_options
-           end) do
-        nil ->
-          validate_placement_opt_values(opts)
-
-        key when key in @placement_unsupported_options or (source == :sp3 and key == :galileo_ionosphere) ->
-          {:error, {:unsupported_option, key}}
-
-        unknown ->
-          {:error, {:invalid_option, unknown}}
+  defp validate_primitive_spp_opts(mode, source, opts, check_data \\ nil) do
+    {mode_allowed, mode_unsupported} =
+      case mode do
+        :placement -> {[:beidou_if_bias_corrected], [:earth_rotation]}
+        :doppler -> {[:earth_rotation], [:beidou_if_bias_corrected]}
       end
-    else
-      {:error, {:invalid_option, :opts}}
+
+    source_unsupported = if source == :sp3, do: [:galileo_ionosphere], else: []
+
+    with {:ok, opts} <-
+           Options.validate(opts,
+             allowed: @primitive_common_options ++ mode_allowed,
+             unsupported: @primitive_unsupported_policy_options ++ mode_unsupported ++ source_unsupported,
+             check_data: check_data,
+             on_error: fn
+               {:unsupported, key} -> {:unsupported_option, key}
+               {:unknown, key} -> {:invalid_option, key}
+               {:contradicts_data, key, _reason} -> {:invalid_option, key}
+               _ -> {:invalid_option, :opts}
+             end
+           ),
+         {:ok, scalars} <- validate_primitive_opt_values(opts) do
+      {:ok, opts, scalars}
     end
   end
 
-  defp validate_placement_opt_values(opts) do
+  defp validate_primitive_opt_values(opts) do
     huber? = Keyword.get(opts, :huber, false)
-    ionosphere? = Keyword.get(opts, :ionosphere, false)
-    troposphere? = Keyword.get(opts, :troposphere, false)
-    with_geodetic? = Keyword.get(opts, :with_geodetic, true)
-    inactive_huber_key = if huber? == false, do: Enum.find(@placement_huber_tuning_options, &Keyword.has_key?(opts, &1))
+    inactive_huber_key = if huber? == false, do: Enum.find(@primitive_huber_tuning_options, &Keyword.has_key?(opts, &1))
     huber_opt_error = if huber? == true, do: invalid_huber_opt(opts)
 
     cond do
@@ -1366,44 +1380,67 @@ defmodule Sidereon.GNSS.Positioning do
       huber_opt_error != nil ->
         huber_opt_error
 
-      not is_boolean(ionosphere?) ->
-        {:error, {:invalid_option, :ionosphere}}
-
-      not is_boolean(troposphere?) ->
-        {:error, {:invalid_option, :troposphere}}
-
-      not is_boolean(with_geodetic?) ->
-        {:error, {:invalid_option, :with_geodetic}}
-
-      not valid_tuple4?(Keyword.get(opts, :initial_guess, @default_initial_guess)) ->
-        {:error, {:invalid_option, :initial_guess}}
-
-      not valid_tuple4?(Keyword.get(opts, :klobuchar_alpha, @default_alpha)) ->
-        {:error, {:invalid_option, :klobuchar_alpha}}
-
-      not valid_tuple4?(Keyword.get(opts, :klobuchar_beta, @default_beta)) ->
-        {:error, {:invalid_option, :klobuchar_beta}}
-
-      not is_number(Keyword.get(opts, :pressure_hpa, @default_pressure_hpa)) ->
-        {:error, {:invalid_option, :pressure_hpa}}
-
-      not is_number(Keyword.get(opts, :temperature_k, @default_temperature_k)) ->
-        {:error, {:invalid_option, :temperature_k}}
-
-      not is_number(Keyword.get(opts, :relative_humidity, @default_relative_humidity)) ->
-        {:error, {:invalid_option, :relative_humidity}}
-
       true ->
-        :ok
+        with {:ok, ionosphere} <-
+               Terms.boolean(Keyword.get(opts, :ionosphere, false), fn _ -> {:invalid_option, :ionosphere} end),
+             {:ok, troposphere} <-
+               Terms.boolean(Keyword.get(opts, :troposphere, false), fn _ -> {:invalid_option, :troposphere} end),
+             {:ok, with_geodetic} <-
+               Terms.boolean(Keyword.get(opts, :with_geodetic, true), fn _ -> {:invalid_option, :with_geodetic} end),
+             {:ok, initial_guess} <-
+               Numbers.finite_tuple4(Keyword.get(opts, :initial_guess, @default_initial_guess),
+                 on_error: fn _ -> {:invalid_option, :initial_guess} end
+               ),
+             {:ok, klobuchar_alpha} <-
+               Numbers.finite_tuple4(Keyword.get(opts, :klobuchar_alpha, @default_alpha),
+                 on_error: fn _ -> {:invalid_option, :klobuchar_alpha} end
+               ),
+             {:ok, klobuchar_beta} <-
+               Numbers.finite_tuple4(Keyword.get(opts, :klobuchar_beta, @default_beta),
+                 on_error: fn _ -> {:invalid_option, :klobuchar_beta} end
+               ),
+             {:ok, pressure_hpa} <-
+               Numbers.finite_float(Keyword.get(opts, :pressure_hpa, @default_pressure_hpa),
+                 on_error: fn _ -> {:invalid_option, :pressure_hpa} end
+               ),
+             {:ok, temperature_k} <-
+               Numbers.finite_float(Keyword.get(opts, :temperature_k, @default_temperature_k),
+                 on_error: fn _ -> {:invalid_option, :temperature_k} end
+               ),
+             {:ok, relative_humidity} <-
+               Numbers.finite_float(Keyword.get(opts, :relative_humidity, @default_relative_humidity),
+                 on_error: fn _ -> {:invalid_option, :relative_humidity} end
+               ) do
+          {:ok,
+           %{
+             ionosphere: ionosphere,
+             troposphere: troposphere,
+             with_geodetic: with_geodetic,
+             initial_guess: initial_guess,
+             klobuchar_alpha: klobuchar_alpha,
+             klobuchar_beta: klobuchar_beta,
+             pressure_hpa: pressure_hpa,
+             temperature_k: temperature_k,
+             relative_humidity: relative_humidity
+           }}
+        end
     end
   end
 
-  defp valid_tuple4?({a, b, c, d}) when is_number(a) and is_number(b) and is_number(c) and is_number(d), do: true
-  defp valid_tuple4?([a, b, c, d]) when is_number(a) and is_number(b) and is_number(c) and is_number(d), do: true
-  defp valid_tuple4?(_), do: false
-
   defp run_solve_with_placement(source, handle, observations, placement, epoch, opts) do
-    with :ok <- validate_placement_opts(source, opts),
+    check_placement_contradiction = fn kw ->
+      case {placement, Keyword.fetch(kw, :beidou_if_bias_corrected)} do
+        {%SppPlacementOptions{beidou_if_bias_corrected: struct_flag}, {:ok, opt_flag}}
+        when is_boolean(struct_flag) and is_boolean(opt_flag) and struct_flag != opt_flag ->
+          {:error, {:beidou_if_bias_corrected, "contradicts SppPlacementOptions.beidou_if_bias_corrected"}}
+
+        _ ->
+          :ok
+      end
+    end
+
+    with {:ok, opts, scalars} <- validate_primitive_spp_opts(:placement, source, opts, check_placement_contradiction),
+         {:ok, obs} <- normalize_pseudorange_observations(observations),
          {:ok, placement_pairs, beidou_if_bias_corrected} <- normalize_placement_options(placement, opts),
          {:ok, pseudorange_code} <- pseudorange_code_option(opts),
          {:ok, qzss_clock, troposphere_model} <- model_options(opts),
@@ -1414,21 +1451,21 @@ defmodule Sidereon.GNSS.Positioning do
          {:ok, day_of_year} <- Time.day_of_year(epoch) do
       args = [
         handle,
-        Enum.map(observations, fn {sat, pr} -> {sat, pr / 1.0} end),
+        obs,
         placement_pairs,
         beidou_if_bias_corrected,
         t_rx_j2000_s,
         second_of_day,
         day_of_year,
-        to_tuple4(Keyword.get(opts, :initial_guess, @default_initial_guess)),
-        Keyword.get(opts, :ionosphere, false),
-        Keyword.get(opts, :troposphere, false),
-        to_tuple4(Keyword.get(opts, :klobuchar_alpha, @default_alpha)),
-        to_tuple4(Keyword.get(opts, :klobuchar_beta, @default_beta)),
-        Keyword.get(opts, :pressure_hpa, @default_pressure_hpa) / 1.0,
-        Keyword.get(opts, :temperature_k, @default_temperature_k) / 1.0,
-        Keyword.get(opts, :relative_humidity, @default_relative_humidity) / 1.0,
-        Keyword.get(opts, :with_geodetic, true),
+        scalars.initial_guess,
+        scalars.ionosphere,
+        scalars.troposphere,
+        scalars.klobuchar_alpha,
+        scalars.klobuchar_beta,
+        scalars.pressure_hpa,
+        scalars.temperature_k,
+        scalars.relative_humidity,
+        scalars.with_geodetic,
         huber_arg(opts),
         glonass_channels,
         pseudorange_code,
@@ -1448,6 +1485,26 @@ defmodule Sidereon.GNSS.Positioning do
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :spp_solve_with_placement)
   end
 
+  defp normalize_pseudorange_observations(observations) when is_list(observations) do
+    observations
+    |> Enum.reduce_while({:ok, []}, fn
+      {sat, pr}, {:ok, acc} when is_binary(sat) ->
+        case Numbers.finite_float(pr, on_error: fn _ -> :invalid_input end) do
+          {:ok, pr_f} -> {:cont, {:ok, [{sat, pr_f} | acc]}}
+          {:error, _} = err -> {:halt, err}
+        end
+
+      _other, _acc ->
+        {:halt, {:error, :invalid_input}}
+    end)
+    |> case do
+      {:ok, entries} -> {:ok, Enum.reverse(entries)}
+      {:error, _} = err -> err
+    end
+  end
+
+  defp normalize_pseudorange_observations(_other), do: {:error, :invalid_input}
+
   defp normalize_placement_options(%SppPlacementOptions{pseudoranges_m: map, beidou_if_bias_corrected: corrected}, opts)
        when is_map(map) and is_boolean(corrected) do
     flag = Keyword.get(opts, :beidou_if_bias_corrected, corrected)
@@ -1459,7 +1516,7 @@ defmodule Sidereon.GNSS.Positioning do
     end
   end
 
-  defp normalize_placement_options(map, opts) when is_map(map) do
+  defp normalize_placement_options(map, opts) when is_map(map) and not is_struct(map) do
     flag = Keyword.get(opts, :beidou_if_bias_corrected, false)
 
     if is_boolean(flag) do
@@ -1484,8 +1541,11 @@ defmodule Sidereon.GNSS.Positioning do
   defp normalize_placement_pairs(pairs, flag) do
     pairs
     |> Enum.reduce_while({:ok, []}, fn
-      {sat, pr}, {:ok, acc} when is_binary(sat) and is_number(pr) ->
-        {:cont, {:ok, [{sat, pr / 1.0} | acc]}}
+      {sat, pr}, {:ok, acc} when is_binary(sat) ->
+        case Numbers.finite_float(pr, on_error: fn _ -> {:invalid_option, :placement} end) do
+          {:ok, pr_f} -> {:cont, {:ok, [{sat, pr_f} | acc]}}
+          {:error, _} = err -> {:halt, err}
+        end
 
       _other, _acc ->
         {:halt, {:error, {:invalid_option, :placement}}}
@@ -1496,7 +1556,7 @@ defmodule Sidereon.GNSS.Positioning do
     end
   end
 
-  defp normalize_doppler_observations(observations) do
+  defp normalize_doppler_observations(observations) when is_list(observations) do
     observations
     |> Enum.reduce_while({:ok, []}, fn observation, {:ok, acc} ->
       case normalize_doppler_observation(observation) do
@@ -1510,16 +1570,29 @@ defmodule Sidereon.GNSS.Positioning do
     end
   end
 
-  defp normalize_doppler_observation({sat, doppler_hz}) when is_binary(sat) and is_number(doppler_hz),
-    do: {:ok, {sat, doppler_hz / 1.0, GnssConstants.gps_l1_hz(), 0.0}}
+  defp normalize_doppler_observations(other), do: {:error, {:invalid_doppler_observation, other}}
 
-  defp normalize_doppler_observation({sat, doppler_hz, carrier_hz})
-       when is_binary(sat) and is_number(doppler_hz) and is_number(carrier_hz),
-       do: {:ok, {sat, doppler_hz / 1.0, carrier_hz / 1.0, 0.0}}
+  defp normalize_doppler_observation({sat, doppler_hz} = obs) when is_binary(sat) do
+    with {:ok, d} <- Numbers.finite_float(doppler_hz, on_error: fn _ -> {:invalid_doppler_observation, obs} end) do
+      {:ok, {sat, d, GnssConstants.gps_l1_hz(), 0.0}}
+    end
+  end
 
-  defp normalize_doppler_observation({sat, doppler_hz, carrier_hz, sat_clock_drift_s_s})
-       when is_binary(sat) and is_number(doppler_hz) and is_number(carrier_hz) and is_number(sat_clock_drift_s_s),
-       do: {:ok, {sat, doppler_hz / 1.0, carrier_hz / 1.0, sat_clock_drift_s_s / 1.0}}
+  defp normalize_doppler_observation({sat, doppler_hz, carrier_hz} = obs) when is_binary(sat) do
+    with {:ok, d} <- Numbers.finite_float(doppler_hz, on_error: fn _ -> {:invalid_doppler_observation, obs} end),
+         {:ok, c} <- Numbers.finite_float(carrier_hz, on_error: fn _ -> {:invalid_doppler_observation, obs} end) do
+      {:ok, {sat, d, c, 0.0}}
+    end
+  end
+
+  defp normalize_doppler_observation({sat, doppler_hz, carrier_hz, sat_clock_drift_s_s} = obs) when is_binary(sat) do
+    with {:ok, d} <- Numbers.finite_float(doppler_hz, on_error: fn _ -> {:invalid_doppler_observation, obs} end),
+         {:ok, c} <- Numbers.finite_float(carrier_hz, on_error: fn _ -> {:invalid_doppler_observation, obs} end),
+         {:ok, drift} <-
+           Numbers.finite_float(sat_clock_drift_s_s, on_error: fn _ -> {:invalid_doppler_observation, obs} end) do
+      {:ok, {sat, d, c, drift}}
+    end
+  end
 
   defp normalize_doppler_observation(other), do: {:error, {:invalid_doppler_observation, other}}
 

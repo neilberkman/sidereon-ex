@@ -535,11 +535,52 @@ fn igs_erp_constants() -> (f64, usize, usize) {
     (IGS_ERP_ARCSEC_TO_RAD, UT1R_TERM_COUNT, UT1S_TERM_COUNT)
 }
 
+fn ensure_finite_erp_value(v: ErpValueTerm) -> Result<ErpValueTerm, ErpError> {
+    let ok = v.mjd_utc.is_finite()
+        && v.xp_rad.is_finite()
+        && v.yp_rad.is_finite()
+        && v.xp_arcsec.is_finite()
+        && v.yp_arcsec.is_finite()
+        && v.ut1_minus_utc_s.is_finite()
+        && v.ut1_minus_tai_s.is_finite()
+        && v.lod_s_d.is_finite()
+        && v.xpr_rad_d.is_none_or(f64::is_finite)
+        && v.ypr_rad_d.is_none_or(f64::is_finite);
+    if ok {
+        Ok(v)
+    } else {
+        Err(ErpError::InvalidInput {
+            field: "result",
+            reason: "evaluation produced non-finite value",
+        })
+    }
+}
+
+fn ensure_finite_zonal(c: ZonalTideCorrectionTerm) -> Result<ZonalTideCorrectionTerm, ErpError> {
+    if c.dut1_s.is_finite() && c.dlod_s_d.is_finite() && c.domega_rad_s.is_finite() {
+        Ok(c)
+    } else {
+        Err(ErpError::InvalidInput {
+            field: "t_jc",
+            reason: "evaluation produced non-finite value",
+        })
+    }
+}
+
 #[rustler::nif]
 fn igs_erp_lunisolar_fundamental_arguments<'a>(env: Env<'a>, t_jc: Term<'a>) -> Term<'a> {
     let res = decode_f64(t_jc, "t_jc")
         .and_then(lunisolar_fundamental_arguments)
-        .map(|[a, b, c, d, e]| (a, b, c, d, e));
+        .and_then(|[a, b, c, d, e]| {
+            if a.is_finite() && b.is_finite() && c.is_finite() && d.is_finite() && e.is_finite() {
+                Ok((a, b, c, d, e))
+            } else {
+                Err(ErpError::InvalidInput {
+                    field: "t_jc",
+                    reason: "evaluation produced non-finite value",
+                })
+            }
+        });
     encode_result(env, res.map_err(|e| erp_error(env, e)))
 }
 
@@ -547,7 +588,7 @@ fn igs_erp_lunisolar_fundamental_arguments<'a>(env: Env<'a>, t_jc: Term<'a>) -> 
 fn igs_erp_zonal_tide_ut1r_correction<'a>(env: Env<'a>, t_jc: Term<'a>) -> Term<'a> {
     let res = decode_f64(t_jc, "t_jc")
         .and_then(zonal_tide_ut1r_correction)
-        .map(ZonalTideCorrectionTerm::from);
+        .and_then(|c| ensure_finite_zonal(ZonalTideCorrectionTerm::from(c)));
     encode_result(env, res.map_err(|e| erp_error(env, e)))
 }
 
@@ -555,7 +596,7 @@ fn igs_erp_zonal_tide_ut1r_correction<'a>(env: Env<'a>, t_jc: Term<'a>) -> Term<
 fn igs_erp_zonal_tide_ut1s_correction<'a>(env: Env<'a>, t_jc: Term<'a>) -> Term<'a> {
     let res = decode_f64(t_jc, "t_jc")
         .and_then(zonal_tide_ut1s_correction)
-        .map(ZonalTideCorrectionTerm::from);
+        .and_then(|c| ensure_finite_zonal(ZonalTideCorrectionTerm::from(c)));
     encode_result(env, res.map_err(|e| erp_error(env, e)))
 }
 
@@ -588,7 +629,7 @@ fn igs_erp_evaluate<'a>(
         })?;
         let opts = options.into_core()?;
         let val = handle.file.evaluate_with_options(instant, opts)?;
-        Ok(ErpValueTerm::from(val))
+        ensure_finite_erp_value(ErpValueTerm::from(val))
     })();
     encode_result(env, res.map_err(|e| erp_error(env, e)))
 }
@@ -605,7 +646,7 @@ fn igs_erp_evaluate_at_utc_mjd<'a>(
         let mjd = decode_f64(mjd_utc, "mjd_utc")?;
         let opts = options.into_core()?;
         let val = handle.file.evaluate_at_utc_mjd(mjd, opts)?;
-        Ok(ErpValueTerm::from(val))
+        ensure_finite_erp_value(ErpValueTerm::from(val))
     })();
     encode_result(env, res.map_err(|e| erp_error(env, e)))
 }

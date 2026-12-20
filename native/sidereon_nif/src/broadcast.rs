@@ -28,7 +28,9 @@ mod atoms {
     rustler::atoms! {
         ok,
         error,
-        not_representable
+        not_representable,
+        non_finite_input,
+        non_finite_result
     }
 }
 
@@ -869,7 +871,22 @@ fn broadcast_group_delays_beidou_code_delay_m(
     signal: String,
 ) -> NifResult<f64> {
     let signal = beidou_spp_signal_from_str(&signal)?;
-    Ok(decode_group_delays(&delays).beidou_code_delay_m(signal))
+    let delays = decode_group_delays(&delays);
+    let active_s = match signal {
+        BeidouSppSignal::B1i => delays.beidou_tgd1_s,
+        BeidouSppSignal::B2i => delays.beidou_tgd2_s,
+        _ => None,
+    };
+    if let Some(v) = active_s {
+        if !v.is_finite() {
+            return Err(Error::Term(Box::new(atoms::non_finite_input())));
+        }
+    }
+    let delay_m = delays.beidou_code_delay_m(signal);
+    if !delay_m.is_finite() {
+        return Err(Error::Term(Box::new(atoms::non_finite_result())));
+    }
+    Ok(delay_m)
 }
 
 #[rustler::nif]
@@ -880,7 +897,26 @@ fn broadcast_group_delays_beidou_if_delay_m(
 ) -> NifResult<Option<f64>> {
     let first = beidou_spp_signal_from_str(&first)?;
     let second = beidou_spp_signal_from_str(&second)?;
-    Ok(decode_group_delays(&delays).beidou_ionosphere_free_delay_m(first, second))
+    let delays = decode_group_delays(&delays);
+    for sig in [first, second] {
+        let active_s = match sig {
+            BeidouSppSignal::B1i => delays.beidou_tgd1_s,
+            BeidouSppSignal::B2i => delays.beidou_tgd2_s,
+            _ => None,
+        };
+        if let Some(v) = active_s {
+            if !v.is_finite() {
+                return Err(Error::Term(Box::new(atoms::non_finite_input())));
+            }
+        }
+    }
+    if first == second {
+        return Ok(None);
+    }
+    match delays.beidou_ionosphere_free_delay_m(first, second) {
+        Some(value) if value.is_finite() => Ok(Some(value)),
+        _ => Err(Error::Term(Box::new(atoms::non_finite_result()))),
+    }
 }
 
 #[rustler::nif]
@@ -891,9 +927,31 @@ fn broadcast_group_delays_beidou_if_code_m(
     p1_m: f64,
     p2_m: f64,
 ) -> NifResult<Option<f64>> {
+    if !p1_m.is_finite() || !p2_m.is_finite() {
+        return Err(Error::Term(Box::new(atoms::non_finite_input())));
+    }
     let first = beidou_spp_signal_from_str(&first)?;
     let second = beidou_spp_signal_from_str(&second)?;
-    Ok(decode_group_delays(&delays).beidou_ionosphere_free_code_m(first, second, p1_m, p2_m))
+    let delays = decode_group_delays(&delays);
+    for sig in [first, second] {
+        let active_s = match sig {
+            BeidouSppSignal::B1i => delays.beidou_tgd1_s,
+            BeidouSppSignal::B2i => delays.beidou_tgd2_s,
+            _ => None,
+        };
+        if let Some(v) = active_s {
+            if !v.is_finite() {
+                return Err(Error::Term(Box::new(atoms::non_finite_input())));
+            }
+        }
+    }
+    if first == second {
+        return Ok(None);
+    }
+    match delays.beidou_ionosphere_free_code_m(first, second, p1_m, p2_m) {
+        Some(value) if value.is_finite() => Ok(Some(value)),
+        _ => Err(Error::Term(Box::new(atoms::non_finite_result()))),
+    }
 }
 
 #[rustler::nif]
@@ -905,11 +963,29 @@ fn broadcast_beidou_if_code_at(
     first_m: f64,
     second_m: f64,
 ) -> NifResult<Option<f64>> {
+    if !first_m.is_finite() || !second_m.is_finite() {
+        return Err(Error::Term(Box::new(atoms::non_finite_input())));
+    }
     let system = system_from_letter(&system_letter)?;
     let sat = GnssSatelliteId::new(system, prn).map_err(crate::errors::invalid_input)?;
-    Ok(handle
-        .store
-        .beidou_ionosphere_free_code_at(sat, receive_epoch.epoch, first_m, second_m))
+    let (sig1, sig2) = handle.beidou_spp_signals;
+    let value =
+        handle
+            .store
+            .beidou_ionosphere_free_code_at(sat, receive_epoch.epoch, first_m, second_m);
+    if let Some(v) = value {
+        if !v.is_finite() {
+            return Err(Error::Term(Box::new(atoms::non_finite_result())));
+        }
+    } else if sig1 != sig2
+        && handle
+            .store
+            .beidou_ionosphere_free_code_at(sat, receive_epoch.epoch, 0.0, 0.0)
+            .is_some()
+    {
+        return Err(Error::Term(Box::new(atoms::non_finite_result())));
+    }
+    Ok(value)
 }
 
 /// Number of usable GPS, Galileo, and BeiDou records held by the parsed product.

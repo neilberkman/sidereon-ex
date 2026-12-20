@@ -10,6 +10,7 @@ defmodule Sidereon.Geodesic do
 
   alias Sidereon.GNSS.Ionosphere.Numeric
   alias Sidereon.NIF
+  alias Sidereon.Validation.{Numbers, Options, Terms}
 
   @type maybe_non_finite :: number() | :infinity | :neg_infinity | :nan
   @type vertex_deg :: {maybe_non_finite(), maybe_non_finite()}
@@ -126,9 +127,12 @@ defmodule Sidereon.Geodesic do
     @spec new(Geodesic.maybe_non_finite(), Geodesic.maybe_non_finite()) ::
             {:ok, t()} | {:error, GeodesicError.t()}
     def new(equatorial_radius_m, flattening) do
-      case NIF.geodesic_ellipsoid_new(equatorial_radius_m, flattening) do
-        {:ok, handle} -> {:ok, %__MODULE__{handle: handle}}
-        {:error, err} -> {:error, GeodesicError.from_nif(err)}
+      with {:ok, a} <- Geodesic.encode_num(equatorial_radius_m, "equatorial_radius_m"),
+           {:ok, f} <- Geodesic.encode_num(flattening, "flattening") do
+        case NIF.geodesic_ellipsoid_new(a, f) do
+          {:ok, handle} -> {:ok, %__MODULE__{handle: handle}}
+          {:error, err} -> {:error, GeodesicError.from_nif(err)}
+        end
       end
     end
 
@@ -143,9 +147,11 @@ defmodule Sidereon.Geodesic do
     @doc "Construct a sphere (`flattening = 0.0`) with the given radius in metres."
     @spec sphere(Geodesic.maybe_non_finite()) :: {:ok, t()} | {:error, GeodesicError.t()}
     def sphere(radius_m) do
-      case NIF.geodesic_ellipsoid_sphere(radius_m) do
-        {:ok, handle} -> {:ok, %__MODULE__{handle: handle}}
-        {:error, err} -> {:error, GeodesicError.from_nif(err)}
+      with {:ok, r} <- Geodesic.encode_num(radius_m, "equatorial_radius_m") do
+        case NIF.geodesic_ellipsoid_sphere(r) do
+          {:ok, handle} -> {:ok, %__MODULE__{handle: handle}}
+          {:error, err} -> {:error, GeodesicError.from_nif(err)}
+        end
       end
     end
 
@@ -173,10 +179,16 @@ defmodule Sidereon.Geodesic do
             Geodesic.maybe_non_finite(),
             Geodesic.maybe_non_finite()
           ) :: {:ok, Geodesic.direct_detailed_result()} | {:error, GeodesicError.t()}
-    def direct(%__MODULE__{handle: handle}, lat1_deg, lon1_deg, azi1_deg, s12_m) do
-      case NIF.geodesic_ellipsoid_direct(handle, lat1_deg, lon1_deg, azi1_deg, s12_m) do
-        {:ok, result} -> {:ok, result}
-        {:error, err} -> {:error, GeodesicError.from_nif(err)}
+    def direct(ellipsoid, lat1_deg, lon1_deg, azi1_deg, s12_m) do
+      with {:ok, %__MODULE__{handle: handle}} <- require_ellipsoid(ellipsoid),
+           {:ok, lat1} <- Geodesic.encode_num(lat1_deg, "lat1_deg"),
+           {:ok, lon1} <- Geodesic.encode_num(lon1_deg, "lon1_deg"),
+           {:ok, azi1} <- Geodesic.encode_num(azi1_deg, "azi1_deg"),
+           {:ok, s12} <- Geodesic.encode_num(s12_m, "s12_m") do
+        case NIF.geodesic_ellipsoid_direct(handle, lat1, lon1, azi1, s12) do
+          {:ok, result} -> {:ok, result}
+          {:error, err} -> {:error, GeodesicError.from_nif(err)}
+        end
       end
     end
 
@@ -188,10 +200,16 @@ defmodule Sidereon.Geodesic do
             Geodesic.maybe_non_finite(),
             Geodesic.maybe_non_finite()
           ) :: {:ok, Geodesic.inverse_detailed_result()} | {:error, GeodesicError.t()}
-    def inverse(%__MODULE__{handle: handle}, lat1_deg, lon1_deg, lat2_deg, lon2_deg) do
-      case NIF.geodesic_ellipsoid_inverse(handle, lat1_deg, lon1_deg, lat2_deg, lon2_deg) do
-        {:ok, result} -> {:ok, result}
-        {:error, err} -> {:error, GeodesicError.from_nif(err)}
+    def inverse(ellipsoid, lat1_deg, lon1_deg, lat2_deg, lon2_deg) do
+      with {:ok, %__MODULE__{handle: handle}} <- require_ellipsoid(ellipsoid),
+           {:ok, lat1} <- Geodesic.encode_num(lat1_deg, "lat1_deg"),
+           {:ok, lon1} <- Geodesic.encode_num(lon1_deg, "lon1_deg"),
+           {:ok, lat2} <- Geodesic.encode_num(lat2_deg, "lat2_deg"),
+           {:ok, lon2} <- Geodesic.encode_num(lon2_deg, "lon2_deg") do
+        case NIF.geodesic_ellipsoid_inverse(handle, lat1, lon1, lat2, lon2) do
+          {:ok, result} -> {:ok, result}
+          {:error, err} -> {:error, GeodesicError.from_nif(err)}
+        end
       end
     end
 
@@ -206,16 +224,18 @@ defmodule Sidereon.Geodesic do
     @doc "Compute signed area and perimeter of a closed polygon on this ellipsoid."
     @spec polygon_area_perimeter(t(), [Geodesic.vertex_deg()]) ::
             {:ok, GeodesicPolygonResult.t()} | {:error, GeodesicError.t()}
-    def polygon_area_perimeter(%__MODULE__{} = ellipsoid, vertices_deg) when is_list(vertices_deg) do
+    def polygon_area_perimeter(ellipsoid, vertices_deg) do
       polygon_area_perimeter_with(ellipsoid, vertices_deg, GeodesicPolygonOptions.default())
     end
 
     @doc "Compute area and perimeter of a closed polygon on this ellipsoid with `options`."
     @spec polygon_area_perimeter_with(t(), [Geodesic.vertex_deg()], GeodesicPolygonOptions.t() | keyword()) ::
             {:ok, GeodesicPolygonResult.t()} | {:error, GeodesicError.t()}
-    def polygon_area_perimeter_with(%__MODULE__{handle: handle}, vertices_deg, options) when is_list(vertices_deg) do
-      with {:ok, {reverse, signed}} <- Geodesic.polygon_options(options) do
-        case NIF.geodesic_ellipsoid_polygon_area_perimeter(handle, vertices_deg, reverse, signed) do
+    def polygon_area_perimeter_with(ellipsoid, vertices_deg, options) do
+      with {:ok, %__MODULE__{handle: handle}} <- require_ellipsoid(ellipsoid),
+           {:ok, vertices} <- Geodesic.encode_vertices(vertices_deg, "vertices"),
+           {:ok, {reverse, signed}} <- Geodesic.polygon_options(options) do
+        case NIF.geodesic_ellipsoid_polygon_area_perimeter(handle, vertices, reverse, signed) do
           {:ok, res} -> {:ok, GeodesicPolygonResult.from_nif(res)}
           {:error, err} -> {:error, GeodesicError.from_nif(err)}
         end
@@ -225,18 +245,20 @@ defmodule Sidereon.Geodesic do
     @doc "Compute the length of an open polyline on this ellipsoid."
     @spec polyline_length(t(), [Geodesic.vertex_deg()]) ::
             {:ok, GeodesicPolygonResult.t()} | {:error, GeodesicError.t()}
-    def polyline_length(%__MODULE__{handle: handle}, vertices_deg) when is_list(vertices_deg) do
-      case NIF.geodesic_ellipsoid_polyline_length(handle, vertices_deg) do
-        {:ok, res} -> {:ok, GeodesicPolygonResult.from_nif(res)}
-        {:error, err} -> {:error, GeodesicError.from_nif(err)}
+    def polyline_length(ellipsoid, vertices_deg) do
+      with {:ok, %__MODULE__{handle: handle}} <- require_ellipsoid(ellipsoid),
+           {:ok, vertices} <- Geodesic.encode_vertices(vertices_deg, "vertices") do
+        case NIF.geodesic_ellipsoid_polyline_length(handle, vertices) do
+          {:ok, res} -> {:ok, GeodesicPolygonResult.from_nif(res)}
+          {:error, err} -> {:error, GeodesicError.from_nif(err)}
+        end
       end
     end
 
     @doc "Compute net area and total perimeter of a closed polygon with hole rings on this ellipsoid."
     @spec polygon_with_holes_area_perimeter(t(), [Geodesic.vertex_deg()], [[Geodesic.vertex_deg()]]) ::
             {:ok, GeodesicPolygonWithHolesResult.t()} | {:error, GeodesicError.t()}
-    def polygon_with_holes_area_perimeter(%__MODULE__{} = ellipsoid, exterior_deg, holes_deg)
-        when is_list(exterior_deg) and is_list(holes_deg) do
+    def polygon_with_holes_area_perimeter(ellipsoid, exterior_deg, holes_deg) do
       polygon_with_holes_area_perimeter_with(ellipsoid, exterior_deg, holes_deg, GeodesicPolygonOptions.default())
     end
 
@@ -247,14 +269,22 @@ defmodule Sidereon.Geodesic do
             [[Geodesic.vertex_deg()]],
             GeodesicPolygonOptions.t() | keyword()
           ) :: {:ok, GeodesicPolygonWithHolesResult.t()} | {:error, GeodesicError.t()}
-    def polygon_with_holes_area_perimeter_with(%__MODULE__{handle: handle}, exterior_deg, holes_deg, options)
-        when is_list(exterior_deg) and is_list(holes_deg) do
-      with {:ok, {reverse, signed}} <- Geodesic.polygon_options(options) do
-        case NIF.geodesic_ellipsoid_polygon_with_holes_area_perimeter(handle, exterior_deg, holes_deg, reverse, signed) do
+    def polygon_with_holes_area_perimeter_with(ellipsoid, exterior_deg, holes_deg, options) do
+      with {:ok, %__MODULE__{handle: handle}} <- require_ellipsoid(ellipsoid),
+           {:ok, exterior} <- Geodesic.encode_vertices(exterior_deg, "exterior"),
+           {:ok, holes} <- Geodesic.encode_holes(holes_deg),
+           {:ok, {reverse, signed}} <- Geodesic.polygon_options(options) do
+        case NIF.geodesic_ellipsoid_polygon_with_holes_area_perimeter(handle, exterior, holes, reverse, signed) do
           {:ok, res} -> {:ok, GeodesicPolygonWithHolesResult.from_nif(res)}
           {:error, err} -> {:error, GeodesicError.from_nif(err)}
         end
       end
+    end
+
+    defp require_ellipsoid(ellipsoid) do
+      Terms.struct_of(ellipsoid, __MODULE__, fn _ ->
+        %GeodesicError{field: "ellipsoid", reason: "expected Sidereon.Geodesic.GeodesicEllipsoid"}
+      end)
     end
 
     defp properties!(%__MODULE__{handle: handle}) do
@@ -331,32 +361,41 @@ defmodule Sidereon.Geodesic do
     @doc "Add a vertex `(lat_deg, lon_deg)` in degrees, returning the updated accumulator."
     @spec add_point(t(), Geodesic.maybe_non_finite(), Geodesic.maybe_non_finite()) ::
             {:ok, t()} | {:error, GeodesicError.t()}
-    def add_point(%__MODULE__{handle: handle}, lat_deg, lon_deg) do
-      case NIF.geodesic_polygon_add_point(handle, lat_deg, lon_deg) do
-        {:ok, next} -> {:ok, %__MODULE__{handle: next}}
-        {:error, err} -> {:error, GeodesicError.from_nif(err)}
+    def add_point(poly, lat_deg, lon_deg) do
+      with {:ok, %__MODULE__{handle: handle}} <- require_polygon(poly),
+           {:ok, lat} <- Geodesic.encode_num(lat_deg, "lat_deg"),
+           {:ok, lon} <- Geodesic.encode_num(lon_deg, "lon_deg") do
+        case NIF.geodesic_polygon_add_point(handle, lat, lon) do
+          {:ok, next} -> {:ok, %__MODULE__{handle: next}}
+          {:error, err} -> {:error, GeodesicError.from_nif(err)}
+        end
       end
     end
 
     @doc "Add an edge along forward azimuth `azi_deg` for signed distance `length_m`."
     @spec add_edge(t(), Geodesic.maybe_non_finite(), Geodesic.maybe_non_finite()) ::
             {:ok, t()} | {:error, GeodesicError.t()}
-    def add_edge(%__MODULE__{handle: handle}, azi_deg, length_m) do
-      case NIF.geodesic_polygon_add_edge(handle, azi_deg, length_m) do
-        {:ok, next} -> {:ok, %__MODULE__{handle: next}}
-        {:error, err} -> {:error, GeodesicError.from_nif(err)}
+    def add_edge(poly, azi_deg, length_m) do
+      with {:ok, %__MODULE__{handle: handle}} <- require_polygon(poly),
+           {:ok, azi} <- Geodesic.encode_num(azi_deg, "azi_deg"),
+           {:ok, len} <- Geodesic.encode_num(length_m, "length_m") do
+        case NIF.geodesic_polygon_add_edge(handle, azi, len) do
+          {:ok, next} -> {:ok, %__MODULE__{handle: next}}
+          {:error, err} -> {:error, GeodesicError.from_nif(err)}
+        end
       end
     end
 
     @doc "Compute current perimeter and area using default options."
     @spec compute(t()) :: {:ok, GeodesicPolygonResult.t()} | {:error, GeodesicError.t()}
-    def compute(%__MODULE__{} = poly), do: compute_with(poly, GeodesicPolygonOptions.default())
+    def compute(poly), do: compute_with(poly, GeodesicPolygonOptions.default())
 
     @doc "Compute current perimeter and area using `options`."
     @spec compute_with(t(), GeodesicPolygonOptions.t() | keyword()) ::
             {:ok, GeodesicPolygonResult.t()} | {:error, GeodesicError.t()}
-    def compute_with(%__MODULE__{handle: handle}, options) do
-      with {:ok, {reverse, signed}} <- Geodesic.polygon_options(options) do
+    def compute_with(poly, options) do
+      with {:ok, %__MODULE__{handle: handle}} <- require_polygon(poly),
+           {:ok, {reverse, signed}} <- Geodesic.polygon_options(options) do
         case NIF.geodesic_polygon_compute(handle, reverse, signed) do
           {:ok, res} -> {:ok, GeodesicPolygonResult.from_nif(res)}
           {:error, err} -> {:error, GeodesicError.from_nif(err)}
@@ -367,7 +406,7 @@ defmodule Sidereon.Geodesic do
     @doc "Preview perimeter and area with a tentative final vertex `(lat_deg, lon_deg)`."
     @spec test_point(t(), Geodesic.maybe_non_finite(), Geodesic.maybe_non_finite()) ::
             {:ok, GeodesicPolygonResult.t()} | {:error, GeodesicError.t()}
-    def test_point(%__MODULE__{} = poly, lat_deg, lon_deg) do
+    def test_point(poly, lat_deg, lon_deg) do
       test_point_with(poly, lat_deg, lon_deg, GeodesicPolygonOptions.default())
     end
 
@@ -378,9 +417,12 @@ defmodule Sidereon.Geodesic do
             Geodesic.maybe_non_finite(),
             GeodesicPolygonOptions.t() | keyword()
           ) :: {:ok, GeodesicPolygonResult.t()} | {:error, GeodesicError.t()}
-    def test_point_with(%__MODULE__{handle: handle}, lat_deg, lon_deg, options) do
-      with {:ok, {reverse, signed}} <- Geodesic.polygon_options(options) do
-        case NIF.geodesic_polygon_test_point(handle, lat_deg, lon_deg, reverse, signed) do
+    def test_point_with(poly, lat_deg, lon_deg, options) do
+      with {:ok, %__MODULE__{handle: handle}} <- require_polygon(poly),
+           {:ok, lat} <- Geodesic.encode_num(lat_deg, "lat_deg"),
+           {:ok, lon} <- Geodesic.encode_num(lon_deg, "lon_deg"),
+           {:ok, {reverse, signed}} <- Geodesic.polygon_options(options) do
+        case NIF.geodesic_polygon_test_point(handle, lat, lon, reverse, signed) do
           {:ok, res} -> {:ok, GeodesicPolygonResult.from_nif(res)}
           {:error, err} -> {:error, GeodesicError.from_nif(err)}
         end
@@ -390,7 +432,7 @@ defmodule Sidereon.Geodesic do
     @doc "Preview perimeter and area with a tentative final edge `(azi_deg, length_m)`."
     @spec test_edge(t(), Geodesic.maybe_non_finite(), Geodesic.maybe_non_finite()) ::
             {:ok, GeodesicPolygonResult.t()} | {:error, GeodesicError.t()}
-    def test_edge(%__MODULE__{} = poly, azi_deg, length_m) do
+    def test_edge(poly, azi_deg, length_m) do
       test_edge_with(poly, azi_deg, length_m, GeodesicPolygonOptions.default())
     end
 
@@ -401,13 +443,22 @@ defmodule Sidereon.Geodesic do
             Geodesic.maybe_non_finite(),
             GeodesicPolygonOptions.t() | keyword()
           ) :: {:ok, GeodesicPolygonResult.t()} | {:error, GeodesicError.t()}
-    def test_edge_with(%__MODULE__{handle: handle}, azi_deg, length_m, options) do
-      with {:ok, {reverse, signed}} <- Geodesic.polygon_options(options) do
-        case NIF.geodesic_polygon_test_edge(handle, azi_deg, length_m, reverse, signed) do
+    def test_edge_with(poly, azi_deg, length_m, options) do
+      with {:ok, %__MODULE__{handle: handle}} <- require_polygon(poly),
+           {:ok, azi} <- Geodesic.encode_num(azi_deg, "azi_deg"),
+           {:ok, len} <- Geodesic.encode_num(length_m, "length_m"),
+           {:ok, {reverse, signed}} <- Geodesic.polygon_options(options) do
+        case NIF.geodesic_polygon_test_edge(handle, azi, len, reverse, signed) do
           {:ok, res} -> {:ok, GeodesicPolygonResult.from_nif(res)}
           {:error, err} -> {:error, GeodesicError.from_nif(err)}
         end
       end
+    end
+
+    defp require_polygon(poly) do
+      Terms.struct_of(poly, __MODULE__, fn _ ->
+        %GeodesicError{field: "polygon", reason: "expected Sidereon.Geodesic.GeodesicPolygon"}
+      end)
     end
 
     defp info!(%__MODULE__{handle: handle}) do
@@ -512,16 +563,17 @@ defmodule Sidereon.Geodesic do
   @doc "Compute signed area and perimeter of a closed WGS84 geodesic polygon."
   @spec polygon_area_perimeter([vertex_deg()]) ::
           {:ok, GeodesicPolygonResult.t()} | {:error, GeodesicError.t()}
-  def polygon_area_perimeter(vertices_deg) when is_list(vertices_deg) do
+  def polygon_area_perimeter(vertices_deg) do
     polygon_area_perimeter_with(vertices_deg, GeodesicPolygonOptions.default())
   end
 
   @doc "Compute area and perimeter of a closed WGS84 geodesic polygon with `options`."
   @spec polygon_area_perimeter_with([vertex_deg()], GeodesicPolygonOptions.t() | keyword()) ::
           {:ok, GeodesicPolygonResult.t()} | {:error, GeodesicError.t()}
-  def polygon_area_perimeter_with(vertices_deg, options) when is_list(vertices_deg) do
-    with {:ok, {reverse, signed}} <- polygon_options(options) do
-      case NIF.geodesic_polygon_area_perimeter_wgs84(vertices_deg, reverse, signed) do
+  def polygon_area_perimeter_with(vertices_deg, options) do
+    with {:ok, vertices} <- encode_vertices(vertices_deg, "vertices"),
+         {:ok, {reverse, signed}} <- polygon_options(options) do
+      case NIF.geodesic_polygon_area_perimeter_wgs84(vertices, reverse, signed) do
         {:ok, res} -> {:ok, GeodesicPolygonResult.from_nif(res)}
         {:error, err} -> {:error, GeodesicError.from_nif(err)}
       end
@@ -531,17 +583,19 @@ defmodule Sidereon.Geodesic do
   @doc "Compute the length of an open WGS84 geodesic polyline."
   @spec polyline_length([vertex_deg()]) ::
           {:ok, GeodesicPolygonResult.t()} | {:error, GeodesicError.t()}
-  def polyline_length(vertices_deg) when is_list(vertices_deg) do
-    case NIF.geodesic_polyline_length_wgs84(vertices_deg) do
-      {:ok, res} -> {:ok, GeodesicPolygonResult.from_nif(res)}
-      {:error, err} -> {:error, GeodesicError.from_nif(err)}
+  def polyline_length(vertices_deg) do
+    with {:ok, vertices} <- encode_vertices(vertices_deg, "vertices") do
+      case NIF.geodesic_polyline_length_wgs84(vertices) do
+        {:ok, res} -> {:ok, GeodesicPolygonResult.from_nif(res)}
+        {:error, err} -> {:error, GeodesicError.from_nif(err)}
+      end
     end
   end
 
   @doc "Compute net area and total perimeter of a closed WGS84 polygon with hole rings."
   @spec polygon_with_holes_area_perimeter([vertex_deg()], [[vertex_deg()]]) ::
           {:ok, GeodesicPolygonWithHolesResult.t()} | {:error, GeodesicError.t()}
-  def polygon_with_holes_area_perimeter(exterior_deg, holes_deg) when is_list(exterior_deg) and is_list(holes_deg) do
+  def polygon_with_holes_area_perimeter(exterior_deg, holes_deg) do
     polygon_with_holes_area_perimeter_with(exterior_deg, holes_deg, GeodesicPolygonOptions.default())
   end
 
@@ -551,10 +605,11 @@ defmodule Sidereon.Geodesic do
           [[vertex_deg()]],
           GeodesicPolygonOptions.t() | keyword()
         ) :: {:ok, GeodesicPolygonWithHolesResult.t()} | {:error, GeodesicError.t()}
-  def polygon_with_holes_area_perimeter_with(exterior_deg, holes_deg, options)
-      when is_list(exterior_deg) and is_list(holes_deg) do
-    with {:ok, {reverse, signed}} <- polygon_options(options) do
-      case NIF.geodesic_polygon_with_holes_area_perimeter_wgs84(exterior_deg, holes_deg, reverse, signed) do
+  def polygon_with_holes_area_perimeter_with(exterior_deg, holes_deg, options) do
+    with {:ok, exterior} <- encode_vertices(exterior_deg, "exterior"),
+         {:ok, holes} <- encode_holes(holes_deg),
+         {:ok, {reverse, signed}} <- polygon_options(options) do
+      case NIF.geodesic_polygon_with_holes_area_perimeter_wgs84(exterior, holes, reverse, signed) do
         {:ok, res} -> {:ok, GeodesicPolygonWithHolesResult.from_nif(res)}
         {:error, err} -> {:error, GeodesicError.from_nif(err)}
       end
@@ -564,35 +619,96 @@ defmodule Sidereon.Geodesic do
   @doc false
   @spec polygon_options(GeodesicPolygonOptions.t() | keyword()) ::
           {:ok, {boolean(), boolean()}} | {:error, GeodesicError.t()}
-  def polygon_options(%GeodesicPolygonOptions{reverse: reverse, signed: signed})
-      when is_boolean(reverse) and is_boolean(signed) do
-    {:ok, {reverse, signed}}
-  end
+  def polygon_options(opts) do
+    with {:ok, validated} <-
+           Options.validate(opts,
+             struct: GeodesicPolygonOptions,
+             allowed: [:reverse, :signed],
+             unsupported: [:azimuth_step_deg, :coverage, :max_iter, :tol],
+             on_error: &polygon_option_error/1
+           ) do
+      s =
+        case validated do
+          %GeodesicPolygonOptions{} = struct_val -> struct_val
+          kw -> struct(GeodesicPolygonOptions, kw)
+        end
 
-  def polygon_options(opts) when is_list(opts) do
-    if Keyword.keyword?(opts) do
-      case Enum.find(Keyword.keys(opts), &(&1 not in [:reverse, :signed])) do
-        nil ->
-          reverse = Keyword.get(opts, :reverse, false)
-          signed = Keyword.get(opts, :signed, true)
-
-          if is_boolean(reverse) and is_boolean(signed) do
-            {:ok, {reverse, signed}}
-          else
-            {:error, %GeodesicError{field: "options", reason: "reverse and signed must be booleans"}}
-          end
-
-        unknown ->
-          {:error, %GeodesicError{field: "options", reason: "unknown option #{inspect(unknown)}"}}
+      with {:ok, reverse} <-
+             Terms.boolean(s.reverse, fn _ ->
+               %GeodesicError{field: "options", reason: "reverse must be a boolean"}
+             end),
+           {:ok, signed} <-
+             Terms.boolean(s.signed, fn _ ->
+               %GeodesicError{field: "options", reason: "signed must be a boolean"}
+             end) do
+        {:ok, {reverse, signed}}
       end
-    else
-      {:error, %GeodesicError{field: "options", reason: "expected GeodesicPolygonOptions or keyword list"}}
     end
   end
 
-  def polygon_options(_other) do
-    {:error, %GeodesicError{field: "options", reason: "expected GeodesicPolygonOptions or keyword list"}}
+  @doc false
+  def encode_num(value, field) do
+    Numbers.float_or_non_finite_atom(value,
+      on_error: fn
+        :overflow -> %GeodesicError{field: field, reason: "out_of_range"}
+        _ -> %GeodesicError{field: field, reason: "not_a_number"}
+      end
+    )
   end
+
+  @doc false
+  def encode_vertices(vertices, field) do
+    with {:ok, list} <-
+           Terms.list(vertices, fn _ -> %GeodesicError{field: field, reason: "expected list of vertices"} end) do
+      list
+      |> Enum.reduce_while({:ok, []}, fn
+        {lat, lon}, {:ok, acc} ->
+          with {:ok, lat_v} <- encode_num(lat, "lat_deg"),
+               {:ok, lon_v} <- encode_num(lon, "lon_deg") do
+            {:cont, {:ok, [{lat_v, lon_v} | acc]}}
+          else
+            {:error, _} = err -> {:halt, err}
+          end
+
+        _bad, _acc ->
+          {:halt, {:error, %GeodesicError{field: field, reason: "each vertex must be {lat_deg, lon_deg}"}}}
+      end)
+      |> case do
+        {:ok, rev} -> {:ok, Enum.reverse(rev)}
+        err -> err
+      end
+    end
+  end
+
+  @doc false
+  def encode_holes(holes) do
+    with {:ok, list} <-
+           Terms.list(holes, fn _ -> %GeodesicError{field: "holes", reason: "expected list of hole rings"} end) do
+      list
+      |> Enum.reduce_while({:ok, []}, fn hole, {:ok, acc} ->
+        case encode_vertices(hole, "holes") do
+          {:ok, encoded} -> {:cont, {:ok, [encoded | acc]}}
+          {:error, _} = err -> {:halt, err}
+        end
+      end)
+      |> case do
+        {:ok, rev} -> {:ok, Enum.reverse(rev)}
+        err -> err
+      end
+    end
+  end
+
+  defp polygon_option_error({:unsupported, key}),
+    do: %GeodesicError{field: "options", reason: "unsupported option #{inspect(key)}"}
+
+  defp polygon_option_error({:unknown, key}),
+    do: %GeodesicError{field: "options", reason: "unknown option #{inspect(key)}"}
+
+  defp polygon_option_error({:wrong_struct, mod}),
+    do: %GeodesicError{field: "options", reason: "expected GeodesicPolygonOptions or keyword list, got #{inspect(mod)}"}
+
+  defp polygon_option_error(_other),
+    do: %GeodesicError{field: "options", reason: "expected GeodesicPolygonOptions or keyword list"}
 
   defp inverse_result(solve, lat1, lon1, lat2, lon2) do
     with {:ok, lat1} <- number(lat1, "lat1_deg"),

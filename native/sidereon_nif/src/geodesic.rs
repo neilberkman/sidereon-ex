@@ -69,6 +69,88 @@ fn encode_result<'a, T: Encoder>(env: Env<'a>, result: Result<T, GeodesicError>)
     }
 }
 
+fn check_ellipsoid_finite(
+    ellipsoid: GeodesicEllipsoid,
+) -> Result<GeodesicEllipsoid, GeodesicError> {
+    if ellipsoid.equatorial_radius_m().is_finite()
+        && ellipsoid.flattening().is_finite()
+        && ellipsoid.polar_radius_m().is_finite()
+        && ellipsoid.total_area_m2().is_finite()
+    {
+        Ok(ellipsoid)
+    } else {
+        Err(GeodesicError::InvalidInput {
+            field: "equatorial_radius_m",
+            reason: "ellipsoid geometry overflows finite f64",
+        })
+    }
+}
+
+fn check_direct_finite(res: DirectResult) -> Result<DirectResult, GeodesicError> {
+    if res.lat2_deg.is_finite()
+        && res.lon2_deg.is_finite()
+        && res.azi2_deg.is_finite()
+        && res.s12_m.is_finite()
+        && res.a12_deg.is_finite()
+        && res.m12_m.is_finite()
+        && res.scale12.is_finite()
+        && res.scale21.is_finite()
+    {
+        Ok(res)
+    } else {
+        Err(GeodesicError::InvalidInput {
+            field: "s12_m",
+            reason: "geodesic direct result overflowed to non-finite value",
+        })
+    }
+}
+
+fn check_inverse_finite(res: InverseResult) -> Result<InverseResult, GeodesicError> {
+    if res.azi1_deg.is_finite()
+        && res.azi2_deg.is_finite()
+        && res.s12_m.is_finite()
+        && res.a12_deg.is_finite()
+        && res.m12_m.is_finite()
+        && res.scale12.is_finite()
+        && res.scale21.is_finite()
+    {
+        Ok(res)
+    } else {
+        Err(GeodesicError::InvalidInput {
+            field: "lat1_deg",
+            reason: "geodesic inverse result overflowed to non-finite value",
+        })
+    }
+}
+
+fn check_polygon_result_finite(res: PolygonResultTerm) -> Result<PolygonResultTerm, GeodesicError> {
+    if res.perimeter_m.is_finite() && res.area_m2.is_none_or(f64::is_finite) {
+        Ok(res)
+    } else {
+        Err(GeodesicError::InvalidInput {
+            field: "vertices",
+            reason: "geodesic polygon result overflowed to non-finite value",
+        })
+    }
+}
+
+fn check_polygon_holes_result_finite(
+    res: PolygonWithHolesResultTerm,
+) -> Result<PolygonWithHolesResultTerm, GeodesicError> {
+    if res.exterior_area_m2.is_finite()
+        && res.holes_area_m2.is_finite()
+        && res.area_m2.is_finite()
+        && res.perimeter_m.is_finite()
+    {
+        Ok(res)
+    } else {
+        Err(GeodesicError::InvalidInput {
+            field: "exterior",
+            reason: "geodesic polygon result overflowed to non-finite value",
+        })
+    }
+}
+
 fn decode_f64(term: Term<'_>, field: &'static str) -> Result<f64, GeodesicErrorTerm> {
     if let Ok(value) = term.decode::<f64>() {
         return Ok(value);
@@ -295,6 +377,7 @@ fn geodesic_ellipsoid_new<'a>(
         (Ok(a), Ok(f)) => encode_result(
             env,
             GeodesicEllipsoid::new(a, f)
+                .and_then(check_ellipsoid_finite)
                 .map(|ellipsoid| ResourceArc::new(GeodesicEllipsoidResource { ellipsoid })),
         ),
         (Err(e), _) | (_, Err(e)) => (atoms::error(), e).encode(env),
@@ -321,6 +404,7 @@ fn geodesic_ellipsoid_sphere<'a>(env: Env<'a>, radius_m: Term<'a>) -> Term<'a> {
         Ok(r) => encode_result(
             env,
             GeodesicEllipsoid::sphere(r)
+                .and_then(check_ellipsoid_finite)
                 .map(|ellipsoid| ResourceArc::new(GeodesicEllipsoidResource { ellipsoid })),
         ),
         Err(e) => (atoms::error(), e).encode(env),
@@ -367,7 +451,8 @@ fn geodesic_ellipsoid_direct<'a>(
             env,
             res.ellipsoid
                 .direct(lat1, lon1, azi1, s12)
-                .map(DirectResult::from),
+                .map(DirectResult::from)
+                .and_then(check_direct_finite),
         ),
         Err(e) => (atoms::error(), e).encode(env),
     }
@@ -396,7 +481,8 @@ fn geodesic_ellipsoid_inverse<'a>(
             env,
             res.ellipsoid
                 .inverse(lat1, lon1, lat2, lon2)
-                .map(InverseResult::from),
+                .map(InverseResult::from)
+                .and_then(check_inverse_finite),
         ),
         Err(e) => (atoms::error(), e).encode(env),
     }
@@ -417,7 +503,8 @@ fn geodesic_ellipsoid_polygon_area_perimeter<'a>(
                 env,
                 res.ellipsoid
                     .polygon_area_perimeter_with(&pts, options)
-                    .map(PolygonResultTerm::from),
+                    .map(PolygonResultTerm::from)
+                    .and_then(check_polygon_result_finite),
             )
         }
         (Err(e), _) | (_, Err(e)) => (atoms::error(), e).encode(env),
@@ -435,7 +522,8 @@ fn geodesic_ellipsoid_polyline_length<'a>(
             env,
             res.ellipsoid
                 .polyline_length(&pts)
-                .map(PolygonResultTerm::from),
+                .map(PolygonResultTerm::from)
+                .and_then(check_polygon_result_finite),
         ),
         (Err(e), _) | (_, Err(e)) => (atoms::error(), e).encode(env),
     }
@@ -467,7 +555,8 @@ fn geodesic_ellipsoid_polygon_with_holes_area_perimeter<'a>(
                 env,
                 res.ellipsoid
                     .polygon_with_holes_area_perimeter_with(&ext, &hole_slices, options)
-                    .map(PolygonWithHolesResultTerm::from),
+                    .map(PolygonWithHolesResultTerm::from)
+                    .and_then(check_polygon_holes_result_finite),
             )
         }
         Err(e) => (atoms::error(), e).encode(env),
@@ -614,7 +703,8 @@ fn geodesic_polygon_compute<'a>(
                 env,
                 res.polygon
                     .compute_with(options)
-                    .map(PolygonResultTerm::from),
+                    .map(PolygonResultTerm::from)
+                    .and_then(check_polygon_result_finite),
             )
         }
         Err(e) => (atoms::error(), e).encode(env),
@@ -644,7 +734,8 @@ fn geodesic_polygon_test_point<'a>(
                 env,
                 res.polygon
                     .test_point_with(lat, lon, options)
-                    .map(PolygonResultTerm::from),
+                    .map(PolygonResultTerm::from)
+                    .and_then(check_polygon_result_finite),
             )
         }
         Err(e) => (atoms::error(), e).encode(env),
@@ -674,7 +765,8 @@ fn geodesic_polygon_test_edge<'a>(
                 env,
                 res.polygon
                     .test_edge_with(azi, len, options)
-                    .map(PolygonResultTerm::from),
+                    .map(PolygonResultTerm::from)
+                    .and_then(check_polygon_result_finite),
             )
         }
         Err(e) => (atoms::error(), e).encode(env),
@@ -695,7 +787,9 @@ fn geodesic_polygon_area_perimeter_wgs84<'a>(
             let options = GeodesicPolygonOptions::new(reverse, signed);
             encode_result(
                 env,
-                geodesic_polygon_area_perimeter_with(&pts, options).map(PolygonResultTerm::from),
+                geodesic_polygon_area_perimeter_with(&pts, options)
+                    .map(PolygonResultTerm::from)
+                    .and_then(check_polygon_result_finite),
             )
         }
         Err(e) => (atoms::error(), e).encode(env),
@@ -710,7 +804,9 @@ fn geodesic_polyline_length_wgs84<'a>(
     match decode_vertices(vertices) {
         Ok(pts) => encode_result(
             env,
-            geodesic_polyline_length(&pts).map(PolygonResultTerm::from),
+            geodesic_polyline_length(&pts)
+                .map(PolygonResultTerm::from)
+                .and_then(check_polygon_result_finite),
         ),
         Err(e) => (atoms::error(), e).encode(env),
     }
@@ -739,7 +835,8 @@ fn geodesic_polygon_with_holes_area_perimeter_wgs84<'a>(
             encode_result(
                 env,
                 geodesic_polygon_with_holes_area_perimeter_with(&ext, &hole_slices, options)
-                    .map(PolygonWithHolesResultTerm::from),
+                    .map(PolygonWithHolesResultTerm::from)
+                    .and_then(check_polygon_holes_result_finite),
             )
         }
         Err(e) => (atoms::error(), e).encode(env),
