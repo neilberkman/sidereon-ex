@@ -315,7 +315,7 @@ defmodule Sidereon.ValidationOptions47Test do
   end
 
   test "options contradicting input data are refused", ctx do
-    # Finding 4: nnls_with_options explicit :n disagreeing with non-empty A width
+    # nnls_with_options explicit :n disagreeing with non-empty A width
     assert {:error, {:invalid_argument, "n", _}} =
              LeastSquares.nnls_with_options([[1.0, 2.0]], [1.0], n: 5)
 

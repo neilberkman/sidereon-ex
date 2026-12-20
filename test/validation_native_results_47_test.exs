@@ -89,7 +89,7 @@ defmodule Sidereon.ValidationNativeResults47Test do
        end},
       {"Broadcast.beidou_ionosphere_free_code_at/5",
        fn -> Broadcast.beidou_ionosphere_free_code_at(ctx.nav, "G00", ctx.rtk_epoch, 2.0e7, 2.0e7) end},
-      # Branch-changed wrappers
+      # Propagation, constellation, and ephemeris wrappers
       {"Passes.predict/4",
        fn -> Passes.predict(ctx.tle, bad_station, good_dt, DateTime.add(good_dt, 3600, :second)) end},
       {"Constellation.look_angle_arcs/3",
@@ -102,7 +102,7 @@ defmodule Sidereon.ValidationNativeResults47Test do
        fn -> Ephemeris.position(%Ephemeris{handle: make_ref()}, :sun, :earth, bad_dt_struct) end},
       {"Ephemeris.position/4 (et_from_split)",
        fn -> Ephemeris.position(%Ephemeris{handle: make_ref()}, :sun, :earth, 1.0e308) end},
-      # Pre-existing fallible wrappers fixed so no {:ok, {:error, _}} leaks anywhere
+      # Solid earth tide and RTCM wrappers
       {"Sidereon.solid_earth_tide/8",
        fn ->
          Sidereon.solid_earth_tide({6.378e6, 0.0, 0.0}, 2024, 13, 1, 0.0, {1.5e11, 0.0, 0.0}, {3.8e8, 0.0, 0.0}, [])
@@ -110,7 +110,7 @@ defmodule Sidereon.ValidationNativeResults47Test do
       {"Sidereon.solid_earth_pole_tide/7",
        fn -> Sidereon.solid_earth_pole_tide({6.378e6, 0.0, 0.0}, 2024, 13, 1, 0.0, 0.1, 0.2) end},
       {"RTCM.msm_lli/1", fn -> RTCM.msm_lli([bad_msm]) end},
-      # Audited 4.6.0 wrappers whose Elixir guards reject invalid inputs before calling infallible NIFs
+      # Wrappers whose Elixir guards reject invalid inputs before calling infallible NIFs
       {"TDM.WritePolicy.as_read/1", fn -> WritePolicy.as_read(%{bad: true}) end},
       {"Forces.parameters/1", fn -> Forces.parameters(:not_a_model) end},
       {"Forces.parameter_count/1", fn -> Forces.parameter_count(:not_a_model) end},
