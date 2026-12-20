@@ -6,6 +6,7 @@ defmodule Sidereon.SGP4 do
   alias Sidereon.Elements
   alias Sidereon.NifCall
   alias Sidereon.TemeState
+  alias Sidereon.UtcDateTime
 
   defmodule FitOmmHeader do
     @moduledoc """
@@ -98,9 +99,7 @@ defmodule Sidereon.SGP4 do
   @spec propagate(Elements.t(), DateTime.t()) ::
           {:ok, TemeState.t()} | {:error, propagation_error()}
   def propagate(%Elements{} = tle, %DateTime{} = datetime) do
-    datetime_tuple =
-      {{datetime.year, datetime.month, datetime.day},
-       {datetime.hour, datetime.minute, datetime.second, elem(datetime.microsecond, 0)}}
+    datetime_tuple = UtcDateTime.to_nif_tuple(datetime)
 
     with {:ok, elements_map} <- to_nif_elements_map(tle),
          {:ok, {position, velocity}} <-
@@ -326,7 +325,7 @@ defmodule Sidereon.SGP4 do
   @spec to_nif_elements_map(Elements.t()) :: {:ok, map()} | {:error, element_error()}
   def to_nif_elements_map(%Elements{} = tle) do
     with {:ok, fields} <- validate_elements(tle) do
-      epoch = fields.epoch
+      epoch = UtcDateTime.to_utc(fields.epoch)
       year = epoch.year
 
       epochdays =

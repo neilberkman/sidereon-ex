@@ -7,6 +7,7 @@ defmodule Sidereon.GNSS.Almanac do
 
   alias Sidereon.Frame.ItrfPositionM
   alias Sidereon.NIF
+  alias Sidereon.UtcDateTime
 
   @type format :: :sem | :yuma
   @type health_status :: :healthy | :partially_healthy | :unhealthy
@@ -548,11 +549,20 @@ defmodule Sidereon.GNSS.Almanac do
       when is_integer(y) and is_integer(m) and is_integer(d) and is_integer(h) and is_integer(min),
       do: {:ok, {:utc_civil, y, m, d, h, min, s}}
 
-  def encode_instant(%DateTime{year: y, month: m, day: d, hour: h, minute: min, second: s, microsecond: {us, _}}),
-    do: {:ok, {:utc_civil, y, m, d, h, min, s + us / 1_000_000.0}}
+  def encode_instant(%DateTime{} = dt) do
+    {{y, m, d}, {h, min, s, us}} = UtcDateTime.to_nif_tuple(dt)
+    {:ok, {:utc_civil, y, m, d, h, min, s + us / 1_000_000.0}}
+  end
 
-  def encode_instant(%NaiveDateTime{year: y, month: m, day: d, hour: h, minute: min, second: s, microsecond: {us, _}}),
-    do: {:ok, {:utc_civil, y, m, d, h, min, s + us / 1_000_000.0}}
+  def encode_instant(%NaiveDateTime{} = dt) do
+    {{y, m, d}, {h, min, s, us}} = UtcDateTime.to_nif_tuple(dt)
+    {:ok, {:utc_civil, y, m, d, h, min, s + us / 1_000_000.0}}
+  end
+
+  def encode_instant({{y, m, d}, {h, min, s, us}})
+      when is_integer(y) and is_integer(m) and is_integer(d) and is_integer(h) and is_integer(min) and
+             is_integer(s) and is_integer(us),
+      do: {:ok, {:utc_civil, y, m, d, h, min, s + us / 1_000_000.0}}
 
   def encode_instant({{y, m, d}, {h, min, s}})
       when is_integer(y) and is_integer(m) and is_integer(d) and is_integer(h) and is_integer(min),

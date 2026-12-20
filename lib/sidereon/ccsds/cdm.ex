@@ -37,6 +37,7 @@ defmodule Sidereon.CCSDS.CDM do
 
   alias Sidereon.CCSDS.Error
   alias Sidereon.NIF
+  alias Sidereon.UtcDateTime
 
   defmodule OdParameters do
     @moduledoc """
@@ -485,6 +486,6 @@ defmodule Sidereon.CCSDS.CDM do
   end
 
   defp format_datetime(%DateTime{} = dt) do
-    dt |> DateTime.to_iso8601() |> String.replace("Z", "")
+    dt |> UtcDateTime.to_utc() |> DateTime.to_iso8601() |> String.replace("Z", "")
   end
 end

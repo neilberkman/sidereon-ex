@@ -43,6 +43,7 @@ defmodule Sidereon.GNSS.Data do
   alias Sidereon.GNSS.FtpClient
   alias Sidereon.GNSS.SP3
   alias Sidereon.NIF
+  alias Sidereon.UtcDateTime
   alias Sidereon.NifCall
   alias Sidereon.SpaceWeather
 
@@ -1187,7 +1188,7 @@ defmodule Sidereon.GNSS.Data do
   def publication_status(center, product_type, opts \\ []) do
     center = normalize_code(center)
     product_type = normalize_code(product_type)
-    now = Keyword.get(opts, :now, DateTime.utc_now())
+    now = opts |> Keyword.get(:now, DateTime.utc_now()) |> normalize_datetime()
 
     with {:ok, urls} <- publication_listing_urls(center, product_type, DateTime.to_date(now)) do
       walk_publication_listings(urls, urls, center, product_type, now, opts)
@@ -1264,7 +1265,7 @@ defmodule Sidereon.GNSS.Data do
   defp blank_to_nil(""), do: nil
   defp blank_to_nil(value), do: value
 
-  defp normalize_datetime(%DateTime{} = now), do: now
+  defp normalize_datetime(%DateTime{} = now), do: UtcDateTime.to_utc(now)
   defp normalize_datetime(%NaiveDateTime{} = now), do: DateTime.from_naive!(now, "Etc/UTC")
 
   @doc """

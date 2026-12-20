@@ -37,6 +37,7 @@ defmodule Sidereon.Format.TLE do
   alias Sidereon.Elements
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.UtcDateTime
 
   require Logger
 
@@ -416,7 +417,7 @@ defmodule Sidereon.Format.TLE do
   defp required_datetime(%Elements{} = el, field) do
     case Map.fetch!(el, field) do
       nil -> {:error, {:missing_field, field}}
-      %DateTime{} = value -> {:ok, value}
+      %DateTime{} = value -> {:ok, UtcDateTime.to_utc(value)}
       value -> {:error, {:invalid_field, field, value}}
     end
   end

@@ -9,6 +9,7 @@ defmodule Sidereon.Astro.Observe do
   alias Sidereon.Ephemeris
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.UtcDateTime
 
   @type station ::
           {number(), number(), number()} | %{latitude_deg: number(), longitude_deg: number(), altitude_km: number()}
@@ -19,7 +20,7 @@ defmodule Sidereon.Astro.Observe do
   def observe(station, time, target, opts \\ []) when target in [:sun, :moon, "sun", "moon"] do
     {lat, lon, alt} = station_parts(station)
 
-    NIF.observe_analytic(lat, lon, alt, datetime(time), target_name(target), options(opts))
+    NIF.observe_analytic(lat, lon, alt, UtcDateTime.to_nif_tuple(time), target_name(target), options(opts))
     |> normalize()
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :observe_analytic)
@@ -29,7 +30,7 @@ defmodule Sidereon.Astro.Observe do
   def observe_spk_body(%Ephemeris{handle: handle}, station, time, body, opts \\ []) do
     {lat, lon, alt} = station_parts(station)
 
-    NIF.observe_spk_body_full(handle, lat, lon, alt, datetime(time), body_code(body), options(opts))
+    NIF.observe_spk_body_full(handle, lat, lon, alt, UtcDateTime.to_nif_tuple(time), body_code(body), options(opts))
     |> normalize()
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :observe_spk_body_full)
@@ -39,7 +40,7 @@ defmodule Sidereon.Astro.Observe do
   def observe_spk_body_default(%Ephemeris{handle: handle}, station, time, body) do
     {lat, lon, alt} = station_parts(station)
 
-    NIF.observe_spk_body_default(handle, lat, lon, alt, datetime(time), body_code(body))
+    NIF.observe_spk_body_default(handle, lat, lon, alt, UtcDateTime.to_nif_tuple(time), body_code(body))
     |> normalize()
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :observe_spk_body_default)
@@ -54,7 +55,7 @@ defmodule Sidereon.Astro.Observe do
       lat,
       lon,
       alt,
-      datetime(time),
+      UtcDateTime.to_nif_tuple(time),
       vec3(position_km),
       vec3(velocity_km_s),
       options(opts)
@@ -95,14 +96,6 @@ defmodule Sidereon.Astro.Observe do
 
   defp station_parts({lat, lon, alt}), do: {lat / 1.0, lon / 1.0, alt / 1.0}
   defp station_parts(%{latitude_deg: lat, longitude_deg: lon, altitude_km: alt}), do: station_parts({lat, lon, alt})
-
-  defp datetime(%DateTime{} = dt),
-    do: {{dt.year, dt.month, dt.day}, {dt.hour, dt.minute, dt.second, elem(dt.microsecond, 0)}}
-
-  defp datetime(%NaiveDateTime{} = dt),
-    do: {{dt.year, dt.month, dt.day}, {dt.hour, dt.minute, dt.second, elem(dt.microsecond, 0)}}
-
-  defp datetime({{_y, _m, _d}, {_h, _min, _s, _us}} = tuple), do: tuple
 
   defp vec3({x, y, z}), do: {x / 1.0, y / 1.0, z / 1.0}
 

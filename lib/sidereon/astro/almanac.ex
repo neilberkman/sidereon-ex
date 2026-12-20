@@ -9,6 +9,7 @@ defmodule Sidereon.Astro.Almanac do
   alias Sidereon.Ephemeris
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.UtcDateTime
 
   @type time :: DateTime.t() | NaiveDateTime.t() | {tuple(), tuple()}
   @type time_scale :: :tt | :tdb
@@ -18,10 +19,10 @@ defmodule Sidereon.Astro.Almanac do
   def seasons(window, opts \\ []), do: seasons(:analytic, window, opts)
 
   def seasons(:analytic, {start_time, end_time}, opts),
-    do: call_events(:almanac_seasons_analytic, [datetime(start_time), datetime(end_time)], opts)
+    do: call_events(:almanac_seasons_analytic, [UtcDateTime.to_nif_tuple(start_time), UtcDateTime.to_nif_tuple(end_time)], opts)
 
   def seasons(%Ephemeris{handle: handle}, {start_time, end_time}, opts),
-    do: call_events(:almanac_seasons_spk, [handle, datetime(start_time), datetime(end_time)], opts)
+    do: call_events(:almanac_seasons_spk, [handle, UtcDateTime.to_nif_tuple(start_time), UtcDateTime.to_nif_tuple(end_time)], opts)
 
   def seasons!(window, opts \\ []), do: bang(seasons(window, opts))
   def seasons!(source, window, opts), do: bang(seasons(source, window, opts))
@@ -30,10 +31,10 @@ defmodule Sidereon.Astro.Almanac do
   def moon_phases(window, opts \\ []), do: moon_phases(:analytic, window, opts)
 
   def moon_phases(:analytic, {start_time, end_time}, opts),
-    do: call_events(:almanac_moon_phases_analytic, [datetime(start_time), datetime(end_time)], opts)
+    do: call_events(:almanac_moon_phases_analytic, [UtcDateTime.to_nif_tuple(start_time), UtcDateTime.to_nif_tuple(end_time)], opts)
 
   def moon_phases(%Ephemeris{handle: handle}, {start_time, end_time}, opts),
-    do: call_events(:almanac_moon_phases_spk, [handle, datetime(start_time), datetime(end_time)], opts)
+    do: call_events(:almanac_moon_phases_spk, [handle, UtcDateTime.to_nif_tuple(start_time), UtcDateTime.to_nif_tuple(end_time)], opts)
 
   def moon_phases!(window, opts \\ []), do: bang(moon_phases(window, opts))
   def moon_phases!(source, window, opts), do: bang(moon_phases(source, window, opts))
@@ -42,7 +43,7 @@ defmodule Sidereon.Astro.Almanac do
   def planetary_events(%Ephemeris{handle: handle}, planet, kind, {start_time, end_time}, opts \\ []) do
     call_events(
       :almanac_planetary_events_spk,
-      [handle, name(planet), name(kind), datetime(start_time), datetime(end_time)],
+      [handle, name(planet), name(kind), UtcDateTime.to_nif_tuple(start_time), UtcDateTime.to_nif_tuple(end_time)],
       opts
     )
   end
@@ -59,7 +60,7 @@ defmodule Sidereon.Astro.Almanac do
 
     call_events(
       :almanac_meridian_transits_analytic,
-      [name(body), lat, lon, alt, datetime(start_time), datetime(end_time)],
+      [name(body), lat, lon, alt, UtcDateTime.to_nif_tuple(start_time), UtcDateTime.to_nif_tuple(end_time)],
       opts
     )
   end
@@ -69,7 +70,7 @@ defmodule Sidereon.Astro.Almanac do
 
     call_events(
       :almanac_meridian_transits_spk,
-      [handle, name(body), lat, lon, alt, datetime(start_time), datetime(end_time)],
+      [handle, name(body), lat, lon, alt, UtcDateTime.to_nif_tuple(start_time), UtcDateTime.to_nif_tuple(end_time)],
       opts
     )
   end
@@ -83,10 +84,10 @@ defmodule Sidereon.Astro.Almanac do
   def lunar_solar_eclipses(window, opts \\ []), do: lunar_solar_eclipses(:analytic, window, opts)
 
   def lunar_solar_eclipses(:analytic, {start_time, end_time}, opts),
-    do: call_events(:almanac_lunar_solar_eclipses_analytic, [datetime(start_time), datetime(end_time)], opts)
+    do: call_events(:almanac_lunar_solar_eclipses_analytic, [UtcDateTime.to_nif_tuple(start_time), UtcDateTime.to_nif_tuple(end_time)], opts)
 
   def lunar_solar_eclipses(%Ephemeris{handle: handle}, {start_time, end_time}, opts),
-    do: call_events(:almanac_lunar_solar_eclipses_spk, [handle, datetime(start_time), datetime(end_time)], opts)
+    do: call_events(:almanac_lunar_solar_eclipses_spk, [handle, UtcDateTime.to_nif_tuple(start_time), UtcDateTime.to_nif_tuple(end_time)], opts)
 
   def lunar_solar_eclipses!(window, opts \\ []), do: bang(lunar_solar_eclipses(window, opts))
   def lunar_solar_eclipses!(source, window, opts), do: bang(lunar_solar_eclipses(source, window, opts))
@@ -226,14 +227,6 @@ defmodule Sidereon.Astro.Almanac do
 
   defp event_row(%{maximum_unix_microseconds: us, kind: kind} = row),
     do: row |> Map.put(:maximum_time, DateTime.from_unix!(us, :microsecond)) |> Map.put(:kind, kind_atom(kind))
-
-  defp datetime(%DateTime{} = dt),
-    do: {{dt.year, dt.month, dt.day}, {dt.hour, dt.minute, dt.second, elem(dt.microsecond, 0)}}
-
-  defp datetime(%NaiveDateTime{} = dt),
-    do: {{dt.year, dt.month, dt.day}, {dt.hour, dt.minute, dt.second, elem(dt.microsecond, 0)}}
-
-  defp datetime({{_y, _m, _d}, {_h, _min, _s, _us}} = tuple), do: tuple
 
   defp name(value) when is_atom(value), do: Atom.to_string(value)
   defp name(value) when is_binary(value), do: value

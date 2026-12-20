@@ -20,6 +20,7 @@ defmodule Sidereon.EOP do
   alias Sidereon.Iers2010EarthOrientationProvider.{FrameTransformError, Iers2010EopSample}
   alias Sidereon.NIF
   alias Sidereon.PolarMotionSeriesEarthOrientationProvider
+  alias Sidereon.UtcDateTime
 
   @type flag :: :final | :predicted
   @type finals_value_source :: :bulletin_b | :bulletin_a_final | :bulletin_a_predicted
@@ -848,7 +849,7 @@ defmodule Sidereon.EOP do
           {:ok, float()} | {:error, FrameTransformError.t()}
   def greenwich_mean_sidereal_time_radians(%TimeTables{handle: handle}, datetime, validity \\ :strict)
       when validity in [:strict, :permissive] do
-    case NIF.eop_gmst_radians_with_tables(handle, to_nif_datetime(datetime), validity) do
+    case NIF.eop_gmst_radians_with_tables(handle, UtcDateTime.to_nif_tuple(datetime), validity) do
       {:ok, gmst} -> {:ok, gmst}
       {:error, details} -> {:error, struct!(FrameTransformError, details)}
     end
@@ -859,7 +860,7 @@ defmodule Sidereon.EOP do
           {:ok, [{float(), float(), float()}]} | {:error, FrameTransformError.t()}
   def gcrs_to_itrs_matrix(%TimeTables{handle: handle}, datetime, validity \\ :strict)
       when validity in [:strict, :permissive] do
-    case NIF.eop_gcrs_to_itrs_matrix_with_tables(handle, to_nif_datetime(datetime), validity) do
+    case NIF.eop_gcrs_to_itrs_matrix_with_tables(handle, UtcDateTime.to_nif_tuple(datetime), validity) do
       {:ok, matrix} -> {:ok, matrix}
       {:error, details} -> {:error, struct!(FrameTransformError, details)}
     end
@@ -1067,9 +1068,4 @@ defmodule Sidereon.EOP do
        }}
     end
   end
-
-  defp to_nif_datetime({{y, m, d}, {h, min, s}}), do: {{y, m, d}, {h, min, s, 0}}
-
-  defp to_nif_datetime(%DateTime{} = dt),
-    do: {{dt.year, dt.month, dt.day}, {dt.hour, dt.minute, dt.second, elem(dt.microsecond, 0)}}
 end

@@ -26,6 +26,7 @@ defmodule Sidereon.Constellation do
   alias Sidereon.NIF
   alias Sidereon.Pass
   alias Sidereon.SGP4
+  alias Sidereon.UtcDateTime
 
   defstruct [:name, :satellites, :count]
 
@@ -400,7 +401,7 @@ defmodule Sidereon.Constellation do
            station.latitude,
            station.longitude,
            station.altitude_m,
-           Enum.map(datetimes, &to_nif_datetime/1),
+           Enum.map(datetimes, &UtcDateTime.to_nif_tuple/1),
            opsmode
          ) do
       {:error, error} -> {:error, error}
@@ -413,7 +414,7 @@ defmodule Sidereon.Constellation do
   defp ground_tracks_detailed_nif(elements_maps, datetimes, opsmode) do
     case NIF.constellation_ground_tracks_detailed(
            elements_maps,
-           Enum.map(datetimes, &to_nif_datetime/1),
+           Enum.map(datetimes, &UtcDateTime.to_nif_tuple/1),
            opsmode
          ) do
       {:error, error} -> {:error, error}
@@ -429,8 +430,8 @@ defmodule Sidereon.Constellation do
            station.latitude,
            station.longitude,
            station.altitude_m,
-           to_nif_datetime(start_dt),
-           to_nif_datetime(end_dt),
+           UtcDateTime.to_nif_tuple(start_dt),
+           UtcDateTime.to_nif_tuple(end_dt),
            options.min_elevation,
            options.step_seconds,
            options.opsmode
@@ -450,7 +451,7 @@ defmodule Sidereon.Constellation do
 
   # Validate every entry up front so a non-`DateTime` element returns a tidy
   # `{:error, {:invalid_field, :datetimes, value}}` instead of raising inside
-  # `to_nif_datetime/1` before the NIF rescue runs.
+  # `UtcDateTime.to_nif_tuple/1` before the NIF rescue runs.
   defp validate_datetimes(datetimes) do
     Enum.reduce_while(datetimes, {:ok, datetimes}, fn
       %DateTime{}, acc -> {:cont, acc}
@@ -503,7 +504,7 @@ defmodule Sidereon.Constellation do
        station.latitude,
        station.longitude,
        station.altitude_m,
-       Enum.map(datetimes, &to_nif_datetime/1),
+       Enum.map(datetimes, &UtcDateTime.to_nif_tuple/1),
        opsmode
      )}
   rescue
@@ -514,7 +515,7 @@ defmodule Sidereon.Constellation do
     {:ok,
      NIF.constellation_ground_tracks(
        elements_maps,
-       Enum.map(datetimes, &to_nif_datetime/1),
+       Enum.map(datetimes, &UtcDateTime.to_nif_tuple/1),
        opsmode
      )}
   rescue
@@ -528,8 +529,8 @@ defmodule Sidereon.Constellation do
        station.latitude,
        station.longitude,
        station.altitude_m,
-       to_nif_datetime(start_dt),
-       to_nif_datetime(end_dt),
+       UtcDateTime.to_nif_tuple(start_dt),
+       UtcDateTime.to_nif_tuple(end_dt),
        options.min_elevation,
        options.step_seconds,
        options.opsmode
@@ -576,7 +577,7 @@ defmodule Sidereon.Constellation do
        station.latitude,
        station.longitude,
        station.altitude_m,
-       to_nif_datetime(datetime),
+       UtcDateTime.to_nif_tuple(datetime),
        min_el,
        opsmode
      )}
@@ -595,8 +596,4 @@ defmodule Sidereon.Constellation do
   end
 
   defp satellite_catalog_number(%Elements{catalog_number: catalog_number}), do: catalog_number
-
-  defp to_nif_datetime(%DateTime{} = dt) do
-    {{dt.year, dt.month, dt.day}, {dt.hour, dt.minute, dt.second, elem(dt.microsecond, 0)}}
-  end
 end
