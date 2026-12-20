@@ -33,9 +33,22 @@ defmodule Sidereon.LeastSquares do
     * `:max_nfev` - residual-evaluation budget (default SciPy's `100 * n`).
     * `:ftol`, `:xtol`, `:gtol` - convergence tolerances (SciPy defaults
       `1.0e-8`, `1.0e-8`, `1.0e-10`).
+    * `:subproblem` - trust-region subproblem solver: `:scipy` (default,
+      SciPy-compatible) or `:minpack_lmpar` (safeguarded Moré / MINPACK
+      `lmpar`).
+    * `:diff_step` - relative two-point finite-difference step: `:default`
+      (SciPy `diff_step = None`), a scalar number, or a per-parameter list of
+      numbers.
+    * `:diff_step_scaling` - `:unscaled` (default) or `:from_x_scale` (takes
+      the characteristic coordinate floor from `:x_scale`).
     * `:backend` - `:native` (default, in-crate nalgebra SVD; works everywhere)
-      or `:lapack` (host LAPACK/numpy BLAS for bit-for-bit SciPy parity, requires
+      or `:lapack` (host LAPACK/numpy BLAS, requires
       the `TRUST_REGION_LEAST_SQUARES_LAPACK_PATH` environment variable).
+
+  Linear constrained and quadratic solvers are also provided:
+  `lsq_linear_bvls/5` (bounded-variable linear least squares), `nnls/3` and
+  `nnls_with_options/3` (non-negative least squares), and `solve_dense_qp/7`
+  (Goldfarb–Idnani dense convex quadratic programming).
 
   ## Result
 
@@ -115,6 +128,183 @@ defmodule Sidereon.LeastSquares do
           }
   end
 
+  defmodule BvlsOptions do
+    @moduledoc """
+    Stopping criteria and optional warm start for `Sidereon.LeastSquares.lsq_linear_bvls/5`.
+
+    `start` may be `nil`, `{:parameters, [number()]}`, or `{:active_mask, [-1 | 0 | 1]}`.
+    """
+
+    defstruct tol: 1.0e-10, max_iter: nil, start: nil
+
+    @type start :: {:parameters, [number()]} | {:active_mask, [integer()]} | nil
+    @type t :: %__MODULE__{
+            tol: float(),
+            max_iter: non_neg_integer() | nil,
+            start: start()
+          }
+
+    @doc "Return the default BVLS options."
+    @spec default() :: t()
+    def default, do: %__MODULE__{}
+
+    @doc "Build BVLS options from keyword overrides."
+    @spec new(keyword()) :: t()
+    def new(opts \\ []) when is_list(opts) do
+      %__MODULE__{
+        tol: Keyword.get(opts, :tol, 1.0e-10) / 1.0,
+        max_iter: Keyword.get(opts, :max_iter),
+        start: Keyword.get(opts, :start)
+      }
+    end
+  end
+
+  defmodule BvlsResult do
+    @moduledoc """
+    Solution and diagnostics returned by `Sidereon.LeastSquares.lsq_linear_bvls/5`.
+    """
+
+    @enforce_keys [:x, :cost, :fun, :optimality, :active_mask, :nit, :factorizations, :status, :success]
+    defstruct @enforce_keys
+
+    @type status :: :iteration_limit | :optimality | :cost_change | :unconstrained
+    @type t :: %__MODULE__{
+            x: [float()],
+            cost: float(),
+            fun: [float()],
+            optimality: float(),
+            active_mask: [integer()],
+            nit: non_neg_integer(),
+            factorizations: non_neg_integer(),
+            status: status(),
+            success: boolean()
+          }
+  end
+
+  defmodule NnlsOptions do
+    @moduledoc """
+    Optional iteration limit and warm start for `Sidereon.LeastSquares.nnls_with_options/3`.
+
+    `start` may be `nil`, `{:parameters, [number()]}`, or `{:active_mask, [-1 | 0 | 1]}`.
+    """
+
+    defstruct max_iter: nil, start: nil
+
+    @type t :: %__MODULE__{
+            max_iter: non_neg_integer() | nil,
+            start: BvlsOptions.start()
+          }
+
+    @doc "Return the default NNLS options."
+    @spec default() :: t()
+    def default, do: %__MODULE__{}
+
+    @doc "Build NNLS options from keyword overrides."
+    @spec new(keyword()) :: t()
+    def new(opts \\ []) when is_list(opts) do
+      %__MODULE__{
+        max_iter: Keyword.get(opts, :max_iter),
+        start: Keyword.get(opts, :start)
+      }
+    end
+  end
+
+  defmodule NnlsResult do
+    @moduledoc """
+    Solution and diagnostics returned by `Sidereon.LeastSquares.nnls/3` and
+    `Sidereon.LeastSquares.nnls_with_options/3`.
+    """
+
+    @enforce_keys [:x, :residual_norm, :active_mask, :factorizations]
+    defstruct @enforce_keys
+
+    @type t :: %__MODULE__{
+            x: [float()],
+            residual_norm: float(),
+            active_mask: [integer()],
+            factorizations: non_neg_integer()
+          }
+  end
+
+  defmodule QpOptions do
+    @moduledoc """
+    Feasibility tolerance and active-set step budget for
+    `Sidereon.LeastSquares.solve_dense_qp/7`.
+    """
+
+    alias Sidereon.NIF
+
+    @enforce_keys [:tolerance, :max_steps]
+    defstruct [:tolerance, :max_steps]
+
+    @type t :: %__MODULE__{
+            tolerance: float(),
+            max_steps: non_neg_integer()
+          }
+
+    @doc "Return the core default QP options."
+    @spec default() :: t()
+    def default do
+      {tolerance, max_steps} = NIF.trls_qp_default_options()
+      %__MODULE__{tolerance: tolerance, max_steps: max_steps}
+    end
+
+    @doc "Build QP options from keyword overrides over `default/0`."
+    @spec new(keyword()) :: t()
+    def new(opts \\ []) when is_list(opts) do
+      defaults = default()
+
+      %__MODULE__{
+        tolerance: Keyword.get(opts, :tolerance, defaults.tolerance) / 1.0,
+        max_steps: Keyword.get(opts, :max_steps, defaults.max_steps)
+      }
+    end
+  end
+
+  defmodule QpResult do
+    @moduledoc """
+    Optimal point, multipliers, and active working set returned by
+    `Sidereon.LeastSquares.solve_dense_qp/7`.
+    """
+
+    @enforce_keys [
+      :x,
+      :objective,
+      :equality_multipliers,
+      :inequality_multipliers,
+      :lower_multipliers,
+      :upper_multipliers,
+      :active_set,
+      :steps,
+      :status
+    ]
+    defstruct @enforce_keys
+
+    @type constraint ::
+            {:equality, non_neg_integer()}
+            | {:inequality, non_neg_integer()}
+            | {:lower_bound, non_neg_integer()}
+            | {:upper_bound, non_neg_integer()}
+            | {:fixed_bound, non_neg_integer()}
+
+    @type t :: %__MODULE__{
+            x: [float()],
+            objective: float(),
+            equality_multipliers: [float()],
+            inequality_multipliers: [float()],
+            lower_multipliers: [float()],
+            upper_multipliers: [float()],
+            active_set: [constraint()],
+            steps: non_neg_integer(),
+            status: :optimal
+          }
+  end
+
+  @type bound_value :: number() | :infinity | :neg_infinity
+  @type subproblem :: :scipy | :minpack_lmpar
+  @type diff_step :: :default | number() | [number()]
+  @type diff_step_scaling :: :unscaled | :from_x_scale
+
   @type spec ::
           %{required(:kind) => :linear, required(:a) => [[number()]], required(:b) => [number()]}
           | %{
@@ -131,8 +321,14 @@ defmodule Sidereon.LeastSquares do
   """
   @spec least_squares(spec(), keyword()) :: {:ok, Result.t()} | {:error, atom()}
   def least_squares(spec, opts \\ []) do
-    with {:ok, args} <- build_args(spec, opts) do
-      apply(NIF, :trls_solve, args) |> decode_solve()
+    with {:ok, base_args, ext_args} <- build_args(spec, opts) do
+      result =
+        case ext_args do
+          :default -> apply(NIF, :trls_solve, base_args)
+          extra -> apply(NIF, :trls_solve_with_options, base_args ++ extra)
+        end
+
+      decode_solve(result)
     end
   end
 
@@ -142,8 +338,179 @@ defmodule Sidereon.LeastSquares do
   """
   @spec least_squares_drop_one(spec(), keyword()) :: {:ok, DropOneReport.t()} | {:error, atom()}
   def least_squares_drop_one(spec, opts \\ []) do
-    with {:ok, args} <- build_args(spec, opts) do
-      apply(NIF, :trls_solve_drop_one, args) |> decode_drop_one()
+    with {:ok, base_args, ext_args} <- build_args(spec, opts) do
+      result =
+        case ext_args do
+          :default -> apply(NIF, :trls_solve_drop_one, base_args)
+          extra -> apply(NIF, :trls_solve_drop_one_with_options, base_args ++ extra)
+        end
+
+      decode_drop_one(result)
+    end
+  end
+
+  @doc """
+  Solve the dense trust-region least-squares subproblem using the safeguarded
+  Moré (1977) / MINPACK `lmpar` algorithm.
+
+  `vt` is the row-major `k`-by-`n` matrix `Vᵀ` (a list of `k` rows of length
+  `n`, or a flat list of `k * n` numbers), where `k = min(m, n)`.
+  Returns `{:ok, {step, alpha}}` or `{:error, reason}`.
+  """
+  @spec solve_lsq_trust_region_lmpar(
+          non_neg_integer(),
+          non_neg_integer(),
+          [number()],
+          [number()],
+          [[number()]] | [number()],
+          number(),
+          number()
+        ) :: {:ok, {[float()], float()}} | {:error, atom()}
+  def solve_lsq_trust_region_lmpar(n, m, uf, s, vt, delta, initial_alpha \\ 0.0)
+      when is_integer(n) and n >= 0 and is_integer(m) and m >= 0 and is_list(uf) and is_list(s) and is_list(vt) and
+             is_number(delta) and is_number(initial_alpha) do
+    vt_flat =
+      case vt do
+        [first | _] when is_list(first) -> Enum.flat_map(vt, &to_floats/1)
+        _ -> to_floats(vt)
+      end
+
+    NIF.trls_solve_lsq_trust_region_lmpar(
+      n,
+      m,
+      to_floats(uf),
+      to_floats(s),
+      vt_flat,
+      to_float(delta),
+      to_float(initial_alpha)
+    )
+  end
+
+  @doc """
+  Compute two-point finite-difference absolute step sizes at `x0` and `f0`.
+
+  ## Options
+
+    * `:diff_step` - `:default` (SciPy `diff_step = None`), scalar number, or
+      per-parameter list of numbers.
+    * `:x_scale` - optional list of positive parameter scales; when given, the
+      step floor is taken from `max(x_scale[j], |x0[j]|)`.
+  """
+  @spec compute_absolute_step_2point([number()], [number()], keyword()) ::
+          {:ok, [float()]} | {:error, atom()}
+  def compute_absolute_step_2point(x0, f0, opts \\ [])
+      when is_list(x0) and is_list(f0) and is_list(opts) do
+    with {:ok, diff_kind, diff_vals} <- diff_step(Keyword.get(opts, :diff_step, :default)),
+         {:ok, scale} <- optional_float_list(Keyword.get(opts, :x_scale), :invalid_x_scale) do
+      NIF.trls_compute_absolute_step_2point(to_floats(x0), to_floats(f0), diff_kind, diff_vals, scale)
+    end
+  end
+
+  @doc """
+  Minimize `0.5 * ||A x - b||₂²` subject to componentwise bounds `lb <= x <= ub`
+  using bounded-variable least squares (BVLS).
+
+  `a` is an `m`-by-`n` design matrix (list of `m` rows of length `n`), `b` has
+  length `m`, and `lb`/`ub` have length `n` with `:neg_infinity` / `:infinity`
+  marking unbounded sides. `options` accepts a `%BvlsOptions{}` or keyword list
+  (`:tol`, `:max_iter`, `:start`).
+  """
+  @spec lsq_linear_bvls(
+          [[number()]],
+          [number()],
+          [bound_value()],
+          [bound_value()],
+          BvlsOptions.t() | keyword()
+        ) :: {:ok, BvlsResult.t()} | {:error, term()}
+  def lsq_linear_bvls(a, b, lb, ub, options \\ BvlsOptions.default())
+      when is_list(a) and is_list(b) and is_list(lb) and is_list(ub) do
+    with {:ok, flat_a, m, n} <- flatten_design(a, b, length(lb)),
+         {:ok, lb_terms} <- normalize_bounds(lb),
+         {:ok, ub_terms} <- normalize_bounds(ub),
+         {:ok, tol, max_iter, start_kind, start_params, start_mask} <- normalize_bvls_options(options) do
+      case NIF.trls_lsq_linear_bvls(
+             flat_a,
+             to_floats(b),
+             m,
+             n,
+             lb_terms,
+             ub_terms,
+             tol,
+             max_iter,
+             start_kind,
+             start_params,
+             start_mask
+           ) do
+        {:ok, fields} -> {:ok, struct!(BvlsResult, fields)}
+        {:error, _} = err -> err
+      end
+    end
+  end
+
+  @doc """
+  Minimize `||A x - b||₂` subject to `x >= 0` using the Lawson–Hanson method.
+
+  `a` is an `m`-by-`n` design matrix (list of `m` rows of length `n`) and `b` has
+  length `m`. Pass `max_iter` (`nil` for the default `3 * n`) or use
+  `nnls_with_options/3` to supply warm-start parameters or an active mask.
+  """
+  @spec nnls([[number()]], [number()], non_neg_integer() | nil) ::
+          {:ok, NnlsResult.t()} | {:error, term()}
+  def nnls(a, b, max_iter \\ nil) when is_list(a) and is_list(b) do
+    nnls_with_options(a, b, %NnlsOptions{max_iter: max_iter, start: nil})
+  end
+
+  @doc """
+  Minimize `||A x - b||₂` subject to `x >= 0` with optional iteration limit and
+  warm start (`%NnlsOptions{}` or keyword list `:max_iter`, `:start`, `:n`).
+  """
+  @spec nnls_with_options([[number()]], [number()], NnlsOptions.t() | keyword()) ::
+          {:ok, NnlsResult.t()} | {:error, term()}
+  def nnls_with_options(a, b, options \\ NnlsOptions.default()) when is_list(a) and is_list(b) do
+    explicit_n = if is_list(options), do: Keyword.get(options, :n), else: nil
+
+    with {:ok, flat_a, m, n} <- flatten_design(a, b, explicit_n),
+         {:ok, max_iter, start_kind, start_params, start_mask} <- normalize_nnls_options(options) do
+      case NIF.trls_nnls(flat_a, to_floats(b), m, n, max_iter, start_kind, start_params, start_mask) do
+        {:ok, fields} -> {:ok, struct!(NnlsResult, fields)}
+        {:error, _} = err -> err
+      end
+    end
+  end
+
+  @doc """
+  Minimize `0.5 * xᵀ H x + cᵀ x` subject to linear equalities `E x = e`,
+  linear inequalities `G x >= g`, and box bounds `lb <= x <= ub` using the
+  Goldfarb–Idnani active-set method.
+
+  `h` is the symmetric `n`-by-`n` Hessian (list of `n` rows), `c` has length
+  `n`, `eq` and `ineq` are `nil` or `{matrix_rows, rhs}`, and `lb`/`ub` have
+  length `n` (using `:neg_infinity` / `:infinity` for absent sides).
+  `options` accepts a `%QpOptions{}` or keyword list (`:tolerance`, `:max_steps`).
+  """
+  @spec solve_dense_qp(
+          [[number()]],
+          [number()],
+          {[[number()]], [number()]} | nil,
+          {[[number()]], [number()]} | nil,
+          [bound_value()],
+          [bound_value()],
+          QpOptions.t() | keyword()
+        ) :: {:ok, QpResult.t()} | {:error, term()}
+  def solve_dense_qp(h, c, eq, ineq, lb, ub, options \\ QpOptions.default())
+      when is_list(h) and is_list(c) and is_list(lb) and is_list(ub) do
+    n = length(c)
+
+    with {:ok, flat_h} <- flatten_matrix(h, n, n, "h"),
+         {:ok, flat_eq} <- normalize_constraint_block(eq, n, "eq"),
+         {:ok, flat_ineq} <- normalize_constraint_block(ineq, n, "ineq"),
+         {:ok, lb_terms} <- normalize_bounds(lb),
+         {:ok, ub_terms} <- normalize_bounds(ub),
+         {:ok, tolerance, max_steps} <- normalize_qp_options(options) do
+      case NIF.trls_solve_dense_qp(flat_h, to_floats(c), flat_eq, flat_ineq, lb_terms, ub_terms, tolerance, max_steps) do
+        {:ok, fields} -> {:ok, struct!(QpResult, fields)}
+        {:error, _} = err -> err
+      end
     end
   end
 
@@ -153,7 +520,10 @@ defmodule Sidereon.LeastSquares do
     with {:ok, kind, a, b, m, n, t, y, degree, default_x0} <- residual_args(spec),
          {:ok, x_scale_kind, x_scale_values} <- x_scale(Keyword.get(opts, :x_scale, :unit)),
          {:ok, loss} <- loss(Keyword.get(opts, :loss, :linear)),
-         {:ok, backend} <- backend(Keyword.get(opts, :backend, :native)) do
+         {:ok, backend} <- backend(Keyword.get(opts, :backend, :native)),
+         {:ok, subproblem} <- subproblem(Keyword.get(opts, :subproblem, :scipy)),
+         {:ok, diff_kind, diff_vals} <- diff_step(Keyword.get(opts, :diff_step, :default)),
+         {:ok, diff_scaling} <- diff_step_scaling(Keyword.get(opts, :diff_step_scaling, :unscaled)) do
       x0 = opts |> Keyword.get(:x0, default_x0) |> to_floats()
       f_scale = opts |> Keyword.get(:f_scale, 1.0) |> to_float()
       ftol = opts |> Keyword.get(:ftol, 1.0e-8) |> to_float()
@@ -161,27 +531,35 @@ defmodule Sidereon.LeastSquares do
       gtol = opts |> Keyword.get(:gtol, 1.0e-10) |> to_float()
       max_nfev = max_nfev(Keyword.get(opts, :max_nfev))
 
-      {:ok,
-       [
-         kind,
-         a,
-         b,
-         m,
-         n,
-         t,
-         y,
-         degree,
-         x0,
-         loss,
-         f_scale,
-         x_scale_kind,
-         x_scale_values,
-         max_nfev,
-         ftol,
-         xtol,
-         gtol,
-         backend
-       ]}
+      base = [
+        kind,
+        a,
+        b,
+        m,
+        n,
+        t,
+        y,
+        degree,
+        x0,
+        loss,
+        f_scale,
+        x_scale_kind,
+        x_scale_values,
+        max_nfev,
+        ftol,
+        xtol,
+        gtol,
+        backend
+      ]
+
+      ext =
+        if subproblem == "scipy" and diff_kind == "default" and diff_scaling == "unscaled" do
+          :default
+        else
+          [subproblem, diff_kind, diff_vals, diff_scaling]
+        end
+
+      {:ok, base, ext}
     end
   end
 
@@ -215,6 +593,198 @@ defmodule Sidereon.LeastSquares do
   defp backend(:native), do: {:ok, "native"}
   defp backend(:lapack), do: {:ok, "lapack"}
   defp backend(_other), do: {:error, :invalid_backend}
+
+  defp subproblem(:scipy), do: {:ok, "scipy"}
+  defp subproblem(:minpack_lmpar), do: {:ok, "minpack_lmpar"}
+  defp subproblem(_other), do: {:error, :invalid_subproblem}
+
+  defp diff_step(:default), do: {:ok, "default", []}
+  defp diff_step(value) when is_number(value), do: {:ok, "scalar", [to_float(value)]}
+
+  defp diff_step(values) when is_list(values) do
+    if Enum.all?(values, &is_number/1) do
+      {:ok, "per_parameter", to_floats(values)}
+    else
+      {:error, :invalid_diff_step}
+    end
+  end
+
+  defp diff_step(_other), do: {:error, :invalid_diff_step}
+
+  defp diff_step_scaling(:unscaled), do: {:ok, "unscaled"}
+  defp diff_step_scaling(:from_x_scale), do: {:ok, "from_x_scale"}
+  defp diff_step_scaling(_other), do: {:error, :invalid_diff_step_scaling}
+
+  defp optional_float_list(nil, _err), do: {:ok, nil}
+
+  defp optional_float_list(values, err) when is_list(values) do
+    if Enum.all?(values, &is_number/1), do: {:ok, to_floats(values)}, else: {:error, err}
+  end
+
+  defp optional_float_list(_other, err), do: {:error, err}
+
+  defp flatten_design(a, b, fallback_n) do
+    m = length(b)
+
+    cond do
+      a == [] ->
+        n = fallback_n || 0
+
+        if is_integer(n) and n >= 0 do
+          {:ok, [], m, n}
+        else
+          {:error, {:invalid_argument, "a", "invalid column count"}}
+        end
+
+      not Enum.all?(a, &is_list/1) ->
+        {:error, {:invalid_argument, "a", "expected list of rows"}}
+
+      true ->
+        n = length(hd(a))
+
+        if Enum.all?(a, fn row -> length(row) == n and Enum.all?(row, &is_number/1) end) and
+             Enum.all?(b, &is_number/1) do
+          {:ok, Enum.flat_map(a, &to_floats/1), m, n}
+        else
+          {:error, {:invalid_argument, "a", "inconsistent row lengths or non-numeric entries"}}
+        end
+    end
+  end
+
+  defp flatten_matrix(rows, expected_m, expected_n, name) do
+    cond do
+      length(rows) != expected_m ->
+        {:error, {:invalid_argument, name, "row count mismatch"}}
+
+      Enum.all?(rows, fn row -> is_list(row) and length(row) == expected_n and Enum.all?(row, &is_number/1) end) ->
+        {:ok, Enum.flat_map(rows, &to_floats/1)}
+
+      true ->
+        {:error, {:invalid_argument, name, "inconsistent row lengths or non-numeric entries"}}
+    end
+  end
+
+  defp normalize_constraint_block(nil, _n, _name), do: {:ok, nil}
+
+  defp normalize_constraint_block({rows, rhs}, n, name) when is_list(rows) and is_list(rhs) do
+    with {:ok, flat} <- flatten_matrix(rows, length(rhs), n, name),
+         true <- Enum.all?(rhs, &is_number/1) || {:error, {:invalid_argument, name, "non-numeric rhs"}} do
+      {:ok, {flat, to_floats(rhs)}}
+    end
+  end
+
+  defp normalize_constraint_block(_other, _n, name),
+    do: {:error, {:invalid_argument, name, "expected nil or {rows, rhs}"}}
+
+  defp normalize_bounds(bounds) do
+    bounds
+    |> Enum.reduce_while({:ok, []}, fn
+      v, {:ok, acc} when is_number(v) -> {:cont, {:ok, [to_float(v) | acc]}}
+      v, {:ok, acc} when v in [:infinity, :neg_infinity, :nan] -> {:cont, {:ok, [v | acc]}}
+      _other, _acc -> {:halt, {:error, {:invalid_argument, "bounds", "expected number or :infinity/:neg_infinity"}}}
+    end)
+    |> case do
+      {:ok, list} -> {:ok, Enum.reverse(list)}
+      {:error, _} = err -> err
+    end
+  end
+
+  defp normalize_start(nil), do: {:ok, "none", [], []}
+
+  defp normalize_start({:parameters, values}) when is_list(values) do
+    if Enum.all?(values, &is_number/1) do
+      {:ok, "parameters", to_floats(values), []}
+    else
+      {:error, {:invalid_argument, "start", "parameters must be numbers"}}
+    end
+  end
+
+  defp normalize_start({:active_mask, mask}) when is_list(mask) do
+    if Enum.all?(mask, fn v -> is_integer(v) and v in [-1, 0, 1] end) do
+      {:ok, "active_mask", [], mask}
+    else
+      {:error, {:invalid_argument, "start", "active_mask entries must be -1, 0, or 1"}}
+    end
+  end
+
+  defp normalize_start(_other), do: {:error, {:invalid_argument, "start", "invalid warm start"}}
+
+  defp normalize_max_iter(nil), do: {:ok, nil}
+  defp normalize_max_iter(n) when is_integer(n) and n >= 0, do: {:ok, n}
+  defp normalize_max_iter(_other), do: {:error, {:invalid_argument, "max_iter", "must be non-negative integer"}}
+
+  defp normalize_bvls_options(%BvlsOptions{tol: tol, max_iter: max_iter, start: start}) when is_number(tol) do
+    with {:ok, max_iter} <- normalize_max_iter(max_iter),
+         {:ok, start_kind, start_params, start_mask} <- normalize_start(start) do
+      {:ok, to_float(tol), max_iter, start_kind, start_params, start_mask}
+    end
+  end
+
+  defp normalize_bvls_options(opts) when is_list(opts) do
+    if Keyword.keyword?(opts) do
+      tol = Keyword.get(opts, :tol, 1.0e-10)
+
+      if is_number(tol) do
+        normalize_bvls_options(%BvlsOptions{
+          tol: to_float(tol),
+          max_iter: Keyword.get(opts, :max_iter),
+          start: Keyword.get(opts, :start)
+        })
+      else
+        {:error, {:invalid_argument, "tol", "must be a number"}}
+      end
+    else
+      {:error, {:invalid_argument, "options", "expected BvlsOptions or keyword list"}}
+    end
+  end
+
+  defp normalize_bvls_options(_other),
+    do: {:error, {:invalid_argument, "options", "expected BvlsOptions or keyword list"}}
+
+  defp normalize_nnls_options(%NnlsOptions{max_iter: max_iter, start: start}) do
+    with {:ok, max_iter} <- normalize_max_iter(max_iter),
+         {:ok, start_kind, start_params, start_mask} <- normalize_start(start) do
+      {:ok, max_iter, start_kind, start_params, start_mask}
+    end
+  end
+
+  defp normalize_nnls_options(opts) when is_list(opts) do
+    if Keyword.keyword?(opts) do
+      normalize_nnls_options(%NnlsOptions{
+        max_iter: Keyword.get(opts, :max_iter),
+        start: Keyword.get(opts, :start)
+      })
+    else
+      {:error, {:invalid_argument, "options", "expected NnlsOptions or keyword list"}}
+    end
+  end
+
+  defp normalize_nnls_options(_other),
+    do: {:error, {:invalid_argument, "options", "expected NnlsOptions or keyword list"}}
+
+  defp normalize_qp_options(%QpOptions{tolerance: tol, max_steps: steps})
+       when is_number(tol) and is_integer(steps) and steps >= 0 do
+    {:ok, to_float(tol), steps}
+  end
+
+  defp normalize_qp_options(opts) when is_list(opts) do
+    if Keyword.keyword?(opts) do
+      defaults = QpOptions.default()
+      tol = Keyword.get(opts, :tolerance, defaults.tolerance)
+      steps = Keyword.get(opts, :max_steps, defaults.max_steps)
+
+      if is_number(tol) and is_integer(steps) and steps >= 0 do
+        {:ok, to_float(tol), steps}
+      else
+        {:error, {:invalid_argument, "options", "invalid tolerance or max_steps"}}
+      end
+    else
+      {:error, {:invalid_argument, "options", "expected QpOptions or keyword list"}}
+    end
+  end
+
+  defp normalize_qp_options(_other),
+    do: {:error, {:invalid_argument, "options", "expected QpOptions or keyword list"}}
 
   # A negative budget tells the core to use the SciPy default (100 * n).
   defp max_nfev(nil), do: -1
