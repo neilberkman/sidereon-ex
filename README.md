@@ -349,13 +349,24 @@ The configured policy propagates across the pipeline:
   detection, and network motion fields, repeating-geometry (sidereal)
   filtering, geodesic direct and inverse problems including auxiliary arc,
   reduced length and geodesic scales (`Sidereon.geodesic_direct_detailed/4`
-  and `Sidereon.geodesic_inverse_detailed/4`), an epoch-aware
-  terrestrial frame catalog (ITRF/ETRF Helmert sets), PROJ-compatible EGM96
-  GTX vertical-grid interpolation, EGM2008 geoid grids, and
+  and `Sidereon.geodesic_inverse_detailed/4`), general-ellipsoid geodesics and
+  geodesic polygons with holes (`Sidereon.Geodesic`), an epoch-aware
+  terrestrial frame catalog (ITRF/ETRF Helmert sets and ITRF2014/ITRF2020
+  tectonic plate motion models in `Sidereon.FrameCatalog`), PROJ-compatible
+  EGM96 GTX, NGS `.bin`, and ISG regional geoid grids with biquadratic / INTG
+  interpolation and vertical datum conversions (`Sidereon.Geoid`), terrain
+  horizon masks over DTED and memory-mapped terrain (`Sidereon.TerrainHorizon`),
+  bounded-variable and non-negative linear least squares (`lsq_linear_bvls`,
+  `nnls`), dense convex quadratic programming (`solve_dense_qp`), safeguarded
+  MINPACK `lmpar` trust-region subproblems and configurable finite-difference
+  steps (`Sidereon.LeastSquares`), bounded-iteration LAMBDA ILS search
+  (`Sidereon.ILS`), and
   batch least-squares orbit fitting against precise ephemerides (including
   terrestrial-frame SP3) with a per-satellite residual ledger. See
   `Sidereon.ClockStability`, `Sidereon.Estimation`, `Sidereon.SourceLocalization`,
-  `Sidereon.GeodeticTimeSeries`, `Sidereon.Sidereal`, `Sidereon.OrbitDetermination`.
+  `Sidereon.GeodeticTimeSeries`, `Sidereon.Sidereal`, `Sidereon.OrbitDetermination`,
+  `Sidereon.Geodesic`, `Sidereon.Geoid`, `Sidereon.TerrainHorizon`,
+  `Sidereon.LeastSquares`, `Sidereon.ILS`.
 - **GNSS data and observations** SP3 (read, multi-center merge, write), broadcast
   navigation (RINEX 3.x / 4.x), GPS LNAV/CNAV broadcast ephemeris fitting
   (`Sidereon.GNSS.BroadcastFit`), prediction quality and continuity scoring
@@ -375,20 +386,24 @@ The configured policy propagates across the pipeline:
   combination, precise interpolant artifacts, NTRIP request-byte construction,
   and GPS L1 C/A signal generation, acquisition, and LNAV decode.
   See `Sidereon.GNSS.SP3`, `Sidereon.GNSS.Broadcast`,
-  `Sidereon.GNSS.BroadcastFit`, `Sidereon.GNSS.PredictionQuality`,
+  `Sidereon.GNSS.BroadcastFit`, `Sidereon.GNSS.Almanac`, `Sidereon.GNSS.IgsErp`,
+  `Sidereon.GNSS.NMEA`, `Sidereon.GNSS.PredictionQuality`,
   `Sidereon.GNSS.SatelliteEvents`, `Sidereon.GNSS.SatMetadata`,
   `Sidereon.GNSS.Ephemeris`, `Sidereon.GNSS.EphemerisSource`,
   `Sidereon.GNSS.Bias`, `Sidereon.GNSS.CarrierPhase`, `Sidereon.GNSS.RTCM`,
   `Sidereon.GNSS.HAS`.
 - **Ephemeris and time** JPL SPK / `.bsp` kernels for Sun, Moon, and planets;
   TEME, GCRS, ITRS, geodetic, ECEF, and topocentric frames with IAU2000A
-  nutation and IAU2006 precession; frame-tagged ITRF/WGS84 values and
+  nutation and IAU2006 precession; caller-supplied IERS EOP tables (finals2000A,
+  C04, `Leap_Second.dat`, NIST `leap-seconds.list`) and polar-motion-series
+  Earth orientation providers; frame-tagged ITRF/WGS84 values and
   geocentric NEU basis; UTC / TAI / TT / TDB / UT1 scales. See
-  `Sidereon.Ephemeris`, `Sidereon.Coordinates`, `Sidereon.Frame`,
-  `Sidereon.GNSS.Time`.
+  `Sidereon.Ephemeris`, `Sidereon.EOP`,
+  `Sidereon.PolarMotionSeriesEarthOrientationProvider`, `Sidereon.Coordinates`,
+  `Sidereon.Frame`, `Sidereon.GNSS.Time`.
 - **Geometry and events** pass prediction, look angles, eclipse seasons and
-  GNSS yaw-turn seasons (`Sidereon.EclipseSeason`), conjunction and TCA
-  screening, collision probability (Foster equal-area and numerical), CCSDS CDM
+  GNSS yaw-turn seasons (`Sidereon.EclipseSeason`), conjunction and catalog
+  TCA screening, collision probability (Foster equal-area and numerical), CCSDS CDM
   parsing, covariance propagation, initial orbit determination (Gibbs,
   Herrick-Gibbs, Gauss angles-only), Lambert and Battin transfers, relative
   motion in RIC / RTN / LVLH frames with Clohessy-Wiltshire propagation,
@@ -403,8 +418,8 @@ The configured policy propagates across the pipeline:
   sub-solar and sub-observer points, terminator latitude, parallactic angle,
   and satellite visual magnitude; Moon rise / set, illumination, and meridian
   transits; seasons, moon phases, planetary events, and lunar / solar eclipses
-  over a window. See `Sidereon.Astro.Observe`, `Sidereon.Astro.Almanac`,
-  `Sidereon.Bodies`, `Sidereon.Observation`.
+  over calendar or split Julian date windows. See `Sidereon.Astro.Observe`,
+  `Sidereon.Astro.Almanac`, `Sidereon.Bodies`, `Sidereon.Observation`.
 - **Atmosphere** Klobuchar and Galileo NeQuick-G ionospheric delay, IONEX grids,
   tropospheric zenith delay and mapping, and NRLMSISE-00 neutral density. See
   `Sidereon.GNSS.Ionosphere`, `Sidereon.GNSS.Troposphere`, `Sidereon.Atmosphere`.

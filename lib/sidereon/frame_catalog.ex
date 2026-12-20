@@ -128,7 +128,7 @@ defmodule Sidereon.FrameCatalog do
     @spec all() :: [t()]
     def all, do: @plates
 
-    @doc "Four-letter ITRF / PROJ plate code (for example `\"EURA\"` or `\"NOAM\"`)."
+    @doc ~s{Four-letter ITRF / PROJ plate code (for example `"EURA"` or `"NOAM"`).}
     @spec code(t() | String.t()) :: String.t()
     def code(plate) do
       case NIF.frame_catalog_plate_code(plate) do

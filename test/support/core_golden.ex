@@ -18,7 +18,10 @@ defmodule Sidereon.Test.CoreGolden do
   def f(values) when is_list(values), do: Enum.map(values, &f/1)
 
   def f("0x" <> hex) do
-    case hex |> String.pad_leading(16, "0") |> Base.decode16!(case: :mixed) do
+    hex
+    |> String.pad_leading(16, "0")
+    |> Base.decode16!(case: :mixed)
+    |> case do
       <<0x7FF0::16, 0::48>> -> :infinity
       <<0xFFF0::16, 0::48>> -> :neg_infinity
       <<value::float-64>> -> value

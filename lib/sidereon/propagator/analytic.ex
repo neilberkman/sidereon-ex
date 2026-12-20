@@ -181,8 +181,7 @@ defmodule Sidereon.Propagator.Analytic do
           MeanConversionOptions.t(),
           eckstein_hechler_terms()
         ) :: {:ok, MeanElements.t()} | {:error, AnalyticPropagationError.t()}
-  def eckstein_hechler_mean_elements_with_terms(state, gravity, options, terms)
-      when terms in [:orekit, :published] do
+  def eckstein_hechler_mean_elements_with_terms(state, gravity, options, terms) when terms in [:orekit, :published] do
     result = NIF.analytic_eckstein_hechler_mean_elements_with_terms(native_state(state), gravity, options, terms)
 
     with {:ok, {elements, iterations}} <- decode(result) do
@@ -204,8 +203,7 @@ defmodule Sidereon.Propagator.Analytic do
           ZonalHarmonics.t(),
           eckstein_hechler_terms()
         ) :: {:ok, CircularElements.t()} | {:error, AnalyticPropagationError.t()}
-  def eckstein_hechler_osculating_elements_with_terms(elements, gravity, terms)
-      when terms in [:orekit, :published] do
+  def eckstein_hechler_osculating_elements_with_terms(elements, gravity, terms) when terms in [:orekit, :published] do
     result = NIF.analytic_eckstein_hechler_osculating_elements_with_terms(elements, gravity, terms)
     decode(result, CircularElements)
   end
@@ -233,7 +231,9 @@ defmodule Sidereon.Propagator.Analytic do
           ) :: {:ok, t()} | {:error, AnalyticPropagationError.t()}
     def new_with_terms(state, gravity, options, terms) when terms in [:orekit, :published],
       do:
-        decode_handle(NIF.analytic_eckstein_hechler_new_with_terms(Analytic.native_state(state), gravity, options, terms))
+        decode_handle(
+          NIF.analytic_eckstein_hechler_new_with_terms(Analytic.native_state(state), gravity, options, terms)
+        )
 
     @doc "Construct a propagator from mean elements at a TDB epoch."
     @spec from_mean_elements(number(), CircularElements.t(), ZonalHarmonics.t()) ::

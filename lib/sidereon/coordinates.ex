@@ -242,12 +242,7 @@ defmodule Sidereon.Coordinates do
   """
   @spec gcrs_to_itrs_with_tables(%{position: vec3()}, datetime(), TimeTables.t(), :strict | :permissive) ::
           {:ok, {float(), float(), float()}} | {:error, FrameTransformError.t()}
-  def gcrs_to_itrs_with_tables(
-        %{position: {x, y, z}},
-        datetime,
-        %TimeTables{handle: tables},
-        validity \\ :strict
-      )
+  def gcrs_to_itrs_with_tables(%{position: {x, y, z}}, datetime, %TimeTables{handle: tables}, validity \\ :strict)
       when validity in [:strict, :permissive] do
     case NIF.eop_gcrs_to_itrs_with_tables(
            tables,
@@ -267,12 +262,7 @@ defmodule Sidereon.Coordinates do
   """
   @spec itrs_to_gcrs_with_tables(vec3(), datetime(), TimeTables.t(), :strict | :permissive) ::
           {:ok, {float(), float(), float()}} | {:error, FrameTransformError.t()}
-  def itrs_to_gcrs_with_tables(
-        {x, y, z},
-        datetime,
-        %TimeTables{handle: tables},
-        validity \\ :strict
-      )
+  def itrs_to_gcrs_with_tables({x, y, z}, datetime, %TimeTables{handle: tables}, validity \\ :strict)
       when validity in [:strict, :permissive] do
     case NIF.eop_itrs_to_gcrs_with_tables(
            tables,

@@ -110,8 +110,14 @@ fn terrain_horizon_golden(ctx: &Context) -> Value {
     opts_nearest.interpolation = DtedInterpolation::NearestPosting;
     let mask_nearest = horizon_mask(&terrain, station_deg, &opts_nearest).unwrap();
 
-    let target_high = ItrfPositionM::new(obs_ecef.x_m * 1.1, obs_ecef.y_m * 1.1, obs_ecef.z_m * 1.1).unwrap();
-    let target_low = ItrfPositionM::new(obs_ecef.x_m * 0.99, obs_ecef.y_m * 0.99, obs_ecef.z_m * 0.99).unwrap();
+    let target_high =
+        ItrfPositionM::new(obs_ecef.x_m * 1.1, obs_ecef.y_m * 1.1, obs_ecef.z_m * 1.1).unwrap();
+    let target_low = ItrfPositionM::new(
+        obs_ecef.x_m * 0.99,
+        obs_ecef.y_m * 0.99,
+        obs_ecef.z_m * 0.99,
+    )
+    .unwrap();
 
     // Partial coverage near tile edge (south of 36.02 goes into missing lat=35 tile)
     let mut opts_partial = opts;
@@ -155,9 +161,10 @@ fn terrain_horizon_golden(ctx: &Context) -> Value {
 
 fn geoid_golden(ctx: &Context) -> Value {
     let dir = ctx.fixtures.join("geoid");
-    let prvi_gtx = GeoidGrid::from_proj_gtx(&std::fs::read(dir.join("geoid18_prvi_window.gtx")).unwrap())
-        .unwrap()
-        .with_reference(GeoidReference::geoid18_prvi());
+    let prvi_gtx =
+        GeoidGrid::from_proj_gtx(&std::fs::read(dir.join("geoid18_prvi_window.gtx")).unwrap())
+            .unwrap()
+            .with_reference(GeoidReference::geoid18_prvi());
     let prvi_bin_le = GeoidGrid::from_ngs_bin_with_reference(
         &std::fs::read(dir.join("geoid18_prvi_window_le.bin")).unwrap(),
         GeoidReference::geoid18_prvi(),
@@ -262,7 +269,12 @@ fn geodesic_golden() -> Value {
             .unwrap();
     let octant_grs80 = grs80.polygon_area_perimeter(&octant).unwrap();
 
-    let antimeridian = [(-10.0, 175.0), (-10.0, -175.0), (10.0, -175.0), (10.0, 175.0)];
+    let antimeridian = [
+        (-10.0, 175.0),
+        (-10.0, -175.0),
+        (10.0, -175.0),
+        (10.0, 175.0),
+    ];
     let anti_res = geodesic_polygon_area_perimeter(&antimeridian).unwrap();
 
     let polyline_pts = [(0.0, 0.0), (0.0, 1.0), (1.0, 1.0), (2.0, -1.0)];
@@ -288,7 +300,11 @@ fn geodesic_golden() -> Value {
         .unwrap();
     let preview_edge = inc.test_edge(0.0, 10_001_965.729).unwrap();
     let preview_edge_opts = inc
-        .test_edge_with(0.0, 10_001_965.729, GeodesicPolygonOptions::new(false, false))
+        .test_edge_with(
+            0.0,
+            10_001_965.729,
+            GeodesicPolygonOptions::new(false, false),
+        )
         .unwrap();
     inc.add_edge(0.0, 10_001_965.729).unwrap();
     let inc_after_edge = inc.compute().unwrap();
@@ -371,8 +387,12 @@ fn plate_motion_golden() -> Value {
         PlateMotionModel::Itrf2020PmmRotationOnly,
     )
     .unwrap();
-    let enu_alic_2020 =
-        plate_velocity_enu(alic, TectonicPlate::Australia, PlateMotionModel::Itrf2020Pmm).unwrap();
+    let enu_alic_2020 = plate_velocity_enu(
+        alic,
+        TectonicPlate::Australia,
+        PlateMotionModel::Itrf2020Pmm,
+    )
+    .unwrap();
     let disp_wtzr = plate_displacement(
         wtzr,
         TectonicPlate::Eurasia,
@@ -409,7 +429,8 @@ fn plate_motion_golden() -> Value {
         PlateMotionModel::Itrf2020PmmRotationOnly,
     )
     .unwrap();
-    let pole_eura = plate_rotation_pole(TectonicPlate::Eurasia, PlateMotionModel::Itrf2020Pmm).unwrap();
+    let pole_eura =
+        plate_rotation_pole(TectonicPlate::Eurasia, PlateMotionModel::Itrf2020Pmm).unwrap();
     let orb = plate_motion_origin_rate_bias(PlateMotionModel::Itrf2020Pmm).unwrap();
 
     json!({

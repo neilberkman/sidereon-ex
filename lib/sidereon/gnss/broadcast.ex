@@ -251,7 +251,6 @@ defmodule Sidereon.GNSS.Broadcast do
     @moduledoc """
     Broadcast group-delay fields preserved from a NAV record.
     """
-    alias Sidereon.GNSS.Broadcast
     alias Sidereon.NIF
 
     defstruct [
@@ -1076,8 +1075,7 @@ defmodule Sidereon.GNSS.Broadcast do
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_beidou_if_code_at)
   end
 
-  def beidou_ionosphere_free_code_at(_broadcast, _sat_id, _epoch, _first_m, _second_m),
-    do: {:error, :invalid_input}
+  def beidou_ionosphere_free_code_at(_broadcast, _sat_id, _epoch, _first_m, _second_m), do: {:error, :invalid_input}
 
   @doc """
   Serialize the Keplerian broadcast records to RINEX navigation text.

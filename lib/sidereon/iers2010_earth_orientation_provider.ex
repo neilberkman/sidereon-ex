@@ -61,10 +61,10 @@ defmodule Sidereon.Iers2010EarthOrientationProvider do
   defmodule EarthOrientationHandle do
     @moduledoc "An evaluated Earth orientation for position transforms. Use `equal?/2` to compare its value."
 
+    alias Sidereon.EOP
     alias Sidereon.Iers2010EarthOrientationProvider.EarthOrientation
     alias Sidereon.Iers2010EarthOrientationProvider.FrameTransformError
-    alias Sidereon.EOP
-  alias Sidereon.NIF
+    alias Sidereon.NIF
 
     @derive {Inspect, except: [:handle]}
     @enforce_keys [:handle]

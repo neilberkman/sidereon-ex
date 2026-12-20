@@ -726,9 +726,7 @@ fn selection_policy_from_str(label: &str) -> NifResult<BroadcastSelectionPolicy>
     match label {
         "rtklib_nearest_reference" => Ok(BroadcastSelectionPolicy::RtklibNearestReference),
         "latest_usable" => Ok(BroadcastSelectionPolicy::LatestUsable),
-        _ => Err(Error::Term(Box::new(
-            "invalid broadcast selection policy",
-        ))),
+        _ => Err(Error::Term(Box::new("invalid broadcast selection policy"))),
     }
 }
 

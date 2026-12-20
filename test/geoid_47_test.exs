@@ -2,6 +2,7 @@ defmodule Sidereon.Geoid47Test do
   use ExUnit.Case, async: true
 
   alias Sidereon.Geoid
+
   alias Sidereon.Geoid.{
     GeoidGridSpec,
     GeoidInterpolation,
@@ -12,6 +13,7 @@ defmodule Sidereon.Geoid47Test do
     GridError,
     VerticalDatum
   }
+
   alias Sidereon.Test.CoreGolden
 
   @geoid_dir Path.expand("fixtures/geoid", __DIR__)
@@ -111,10 +113,24 @@ defmodule Sidereon.Geoid47Test do
              {:ok, CoreGolden.f(g["prvi_bin_le_intg_rad"])}
 
     # Frame-checked height conversions (matching NAD 83(2011) succeeds; WGS 84 refused; unspecified grid refused)
-    assert Geoid.grid_orthometric_height_checked_deg(prvi_bin_le, 123.45, prvi_lat, prvi_lon, :nad83_2011, :ngs_intg_spline) ===
+    assert Geoid.grid_orthometric_height_checked_deg(
+             prvi_bin_le,
+             123.45,
+             prvi_lat,
+             prvi_lon,
+             :nad83_2011,
+             :ngs_intg_spline
+           ) ===
              {:ok, CoreGolden.f(g["prvi_ortho_checked_deg"])}
 
-    assert Geoid.grid_ellipsoidal_height_checked_deg(prvi_bin_le, 123.45, prvi_lat, prvi_lon, :nad83_2011, :ngs_intg_spline) ===
+    assert Geoid.grid_ellipsoidal_height_checked_deg(
+             prvi_bin_le,
+             123.45,
+             prvi_lat,
+             prvi_lon,
+             :nad83_2011,
+             :ngs_intg_spline
+           ) ===
              {:ok, CoreGolden.f(g["prvi_ellip_checked_deg"])}
 
     assert Geoid.grid_orthometric_height_checked_rad(
@@ -137,8 +153,16 @@ defmodule Sidereon.Geoid47Test do
 
     assert :ok = Geoid.grid_check_frame_compatibility(prvi_bin_le, :nad83_2011)
 
-    assert {:error, %GeoidLookupError{kind: :reference_frame_mismatch, grid_frame: :nad83_2011, coordinate_frame: :wgs84}} =
-             Geoid.grid_orthometric_height_checked_deg(prvi_bin_le, 123.45, prvi_lat, prvi_lon, :wgs84, :ngs_intg_spline)
+    assert {:error,
+            %GeoidLookupError{kind: :reference_frame_mismatch, grid_frame: :nad83_2011, coordinate_frame: :wgs84}} =
+             Geoid.grid_orthometric_height_checked_deg(
+               prvi_bin_le,
+               123.45,
+               prvi_lat,
+               prvi_lon,
+               :wgs84,
+               :ngs_intg_spline
+             )
 
     assert {:error, %GeoidLookupError{kind: :unspecified_grid_frame, coordinate_frame: :wgs84}} =
              Geoid.grid_orthometric_height_checked_deg(prvi_gtx_raw, 123.45, prvi_lat, prvi_lon, :wgs84, :bilinear)
@@ -173,7 +197,7 @@ defmodule Sidereon.Geoid47Test do
   end
 
   test "from_samples, cell-centered grids, no-data gaps, and lookup errors", %{golden: g} do
-    spec = %GeoidGridSpec{
+    spec = %{
       GeoidGridSpec.new(40.0, -105.0, 0.5, 0.5, 3, 3)
       | registration: :cell_centered,
         row_order: :north_to_south,

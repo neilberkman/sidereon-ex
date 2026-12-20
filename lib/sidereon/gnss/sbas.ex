@@ -83,7 +83,6 @@ defmodule Sidereon.GNSS.SBAS do
     """
 
     alias Sidereon.GNSS.SBAS
-    alias Sidereon.GNSS.Time
     alias Sidereon.NIF
     alias Sidereon.NifCall
 
@@ -112,8 +111,7 @@ defmodule Sidereon.GNSS.SBAS do
     @spec new([igp_input()], 0..255, keyword()) :: {:ok, t()} | {:error, term()}
     def new(igps, iodi, opts \\ [])
 
-    def new(igps, iodi, opts)
-        when is_list(igps) and is_integer(iodi) and iodi in 0..255 and is_list(opts) do
+    def new(igps, iodi, opts) when is_list(igps) and is_integer(iodi) and iodi in 0..255 and is_list(opts) do
       with {:ok, model} <- validate_variance_model(Keyword.get(opts, :variance_model, :rtklib_age_scaled)),
            {:ok, tuples} <- encode_igps(igps) do
         {:ok, %__MODULE__{handle: NIF.sbas_iono_grid_new(tuples, iodi, model)}}
@@ -177,8 +175,8 @@ defmodule Sidereon.GNSS.SBAS do
           azimuth_deg,
           frequency_hz
         )
-        when is_number(lat_deg) and is_number(lon_deg) and is_number(height_m) and
-               is_number(elevation_deg) and is_number(azimuth_deg) and is_number(frequency_hz) do
+        when is_number(lat_deg) and is_number(lon_deg) and is_number(height_m) and is_number(elevation_deg) and
+               is_number(azimuth_deg) and is_number(frequency_hz) do
       {:ok,
        NIF.sbas_iono_grid_slant_delay_m(
          handle,
@@ -211,8 +209,8 @@ defmodule Sidereon.GNSS.SBAS do
           frequency_hz,
           epoch
         )
-        when is_number(lat_deg) and is_number(lon_deg) and is_number(height_m) and
-               is_number(elevation_deg) and is_number(azimuth_deg) and is_number(frequency_hz) do
+        when is_number(lat_deg) and is_number(lon_deg) and is_number(height_m) and is_number(elevation_deg) and
+               is_number(azimuth_deg) and is_number(frequency_hz) do
       with {:ok, t_j2000_s} <- epoch_seconds(epoch) do
         {:ok,
          NIF.sbas_iono_grid_slant_variance_m2(
@@ -240,8 +238,8 @@ defmodule Sidereon.GNSS.SBAS do
           azimuth_deg,
           frequency_hz
         )
-        when is_number(lat_deg) and is_number(lon_deg) and is_number(height_m) and
-               is_number(elevation_deg) and is_number(azimuth_deg) and is_number(frequency_hz) do
+        when is_number(lat_deg) and is_number(lon_deg) and is_number(height_m) and is_number(elevation_deg) and
+               is_number(azimuth_deg) and is_number(frequency_hz) do
       {:ok,
        NIF.sbas_iono_grid_slant_variance_do229_m2(
          handle,
@@ -276,8 +274,8 @@ defmodule Sidereon.GNSS.SBAS do
           epoch,
           model
         )
-        when is_number(lat_deg) and is_number(lon_deg) and is_number(height_m) and
-               is_number(elevation_deg) and is_number(azimuth_deg) and is_number(frequency_hz) do
+        when is_number(lat_deg) and is_number(lon_deg) and is_number(height_m) and is_number(elevation_deg) and
+               is_number(azimuth_deg) and is_number(frequency_hz) do
       with {:ok, model} <- validate_variance_model(model),
            {:ok, t_j2000_s} <- epoch_seconds(epoch) do
         {:ok,
@@ -314,9 +312,9 @@ defmodule Sidereon.GNSS.SBAS do
     end
 
     defp encode_igp({lat, lon, delay, give_var, t0})
-         when is_number(lat) and is_number(lon) and is_number(delay) and
-                (is_nil(give_var) or is_number(give_var)) and is_number(t0) do
-      {:ok, {lat / 1.0, lon / 1.0, delay / 1.0, if(is_nil(give_var), do: nil, else: give_var / 1.0), t0 / 1.0}}
+         when is_number(lat) and is_number(lon) and is_number(delay) and (is_nil(give_var) or is_number(give_var)) and
+                is_number(t0) do
+      {:ok, {lat / 1.0, lon / 1.0, delay / 1.0, if(!is_nil(give_var), do: give_var / 1.0), t0 / 1.0}}
     end
 
     defp encode_igp(%{} = igp) do

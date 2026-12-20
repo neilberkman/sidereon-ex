@@ -2,6 +2,7 @@ defmodule Sidereon.Conjunction.TcaCatalogTest do
   use ExUnit.Case, async: true
 
   alias Sidereon.Conjunction
+
   alias Sidereon.Conjunction.{
     TcaCatalogEntry,
     TcaCatalogHit,
@@ -9,6 +10,7 @@ defmodule Sidereon.Conjunction.TcaCatalogTest do
     TcaCatalogScreeningReport,
     TcaCatalogStageCounts
   }
+
   alias Sidereon.Test.CoreGolden
 
   @l1_a "1 25544U 98067A   18184.80969102  .00001614  00000-0  31745-4 0  9993"
@@ -20,8 +22,7 @@ defmodule Sidereon.Conjunction.TcaCatalogTest do
 
   defp golden, do: CoreGolden.load("astro_47.json")["tca_catalog"]
 
-  defp assert_same_bits(actual, expected_hex),
-    do: assert(CoreGolden.bits(actual) == CoreGolden.bits(expected_hex))
+  defp assert_same_bits(actual, expected_hex), do: assert(CoreGolden.bits(actual) == CoreGolden.bits(expected_hex))
 
   test "serial and parallel TCA catalog screens match core goldens bit-for-bit" do
     ref = golden()
@@ -62,6 +63,7 @@ defmodule Sidereon.Conjunction.TcaCatalogTest do
     assert_same_bits(hit.candidate.miss_distance_km, ref["hit0"]["miss_distance_km"])
 
     {rx, ry, rz} = hit.candidate.relative_position_km
+
     Enum.zip([rx, ry, rz], ref["hit0"]["rel_pos_km"])
     |> Enum.each(fn {a, e} -> assert_same_bits(a, e) end)
 

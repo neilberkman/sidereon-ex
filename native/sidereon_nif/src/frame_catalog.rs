@@ -9,9 +9,8 @@ use rustler::{Atom, Encoder, Env, NifMap, Term};
 use sidereon_core::frame_catalog::{
     plate_displacement as core_plate_displacement,
     plate_motion_origin_rate_bias as core_plate_motion_origin_rate_bias,
-    plate_motion_poles as core_plate_motion_poles,
-    plate_rotation_pole as core_plate_rotation_pole, plate_velocity as core_plate_velocity,
-    plate_velocity_enu as core_plate_velocity_enu,
+    plate_motion_poles as core_plate_motion_poles, plate_rotation_pole as core_plate_rotation_pole,
+    plate_velocity as core_plate_velocity, plate_velocity_enu as core_plate_velocity_enu,
     propagate_position_on_plate as core_propagate_position_on_plate,
     transform_between_epochs as core_transform_between_epochs, OriginRateBias, PlateMotionModel,
     PlateRotationPole, PlateVelocityEnu, TectonicPlate, TerrestrialDisplacementM,
@@ -178,7 +177,7 @@ fn plate_atom(plate: TectonicPlate) -> Atom {
     }
 }
 
-fn decode_plate(term: Term<'_>) -> Result<TectonicPlate, FrameCatalogErrorTerm> {
+fn decode_plate(term: Term<'_>) -> Result<TectonicPlate, Box<FrameCatalogErrorTerm>> {
     if let Ok(atom) = term.decode::<Atom>() {
         if atom == atoms::amuria() {
             return Ok(TectonicPlate::Amuria);
@@ -225,14 +224,14 @@ fn decode_plate(term: Term<'_>) -> Result<TectonicPlate, FrameCatalogErrorTerm> 
             return Ok(plate);
         }
     }
-    Err(FrameCatalogErrorTerm {
+    Err(Box::new(FrameCatalogErrorTerm {
         kind: "invalid_input".to_string(),
         field: Some("plate".to_string()),
         reason: Some("unknown tectonic plate name or code".to_string()),
         from_frame: None,
         to_frame: None,
         epoch_year: None,
-    })
+    }))
 }
 
 fn model_atom(model: PlateMotionModel) -> Atom {
@@ -244,7 +243,7 @@ fn model_atom(model: PlateMotionModel) -> Atom {
     }
 }
 
-fn decode_model(term: Term<'_>) -> Result<PlateMotionModel, FrameCatalogErrorTerm> {
+fn decode_model(term: Term<'_>) -> Result<PlateMotionModel, Box<FrameCatalogErrorTerm>> {
     if let Ok(atom) = term.decode::<Atom>() {
         if atom == atoms::itrf2014_pmm() {
             return Ok(PlateMotionModel::Itrf2014Pmm);
@@ -256,17 +255,17 @@ fn decode_model(term: Term<'_>) -> Result<PlateMotionModel, FrameCatalogErrorTer
             return Ok(PlateMotionModel::Itrf2020PmmRotationOnly);
         }
     }
-    Err(FrameCatalogErrorTerm {
+    Err(Box::new(FrameCatalogErrorTerm {
         kind: "invalid_input".to_string(),
         field: Some("model".to_string()),
         reason: Some("unknown plate motion model".to_string()),
         from_frame: None,
         to_frame: None,
         epoch_year: None,
-    })
+    }))
 }
 
-fn decode_f64(term: Term<'_>, field: &'static str) -> Result<f64, FrameCatalogErrorTerm> {
+fn decode_f64(term: Term<'_>, field: &'static str) -> Result<f64, Box<FrameCatalogErrorTerm>> {
     if let Ok(v) = term.decode::<f64>() {
         return Ok(v);
     }
@@ -284,26 +283,26 @@ fn decode_f64(term: Term<'_>, field: &'static str) -> Result<f64, FrameCatalogEr
             return Ok(f64::NAN);
         }
     }
-    Err(FrameCatalogErrorTerm {
+    Err(Box::new(FrameCatalogErrorTerm {
         kind: "invalid_input".to_string(),
         field: Some(field.to_string()),
         reason: Some("must be a number".to_string()),
         from_frame: None,
         to_frame: None,
         epoch_year: None,
-    })
+    }))
 }
 
-fn decode_vec3(term: Term<'_>, field: &'static str) -> Result<Vec3, FrameCatalogErrorTerm> {
+fn decode_vec3(term: Term<'_>, field: &'static str) -> Result<Vec3, Box<FrameCatalogErrorTerm>> {
     let (x, y, z): (Term<'_>, Term<'_>, Term<'_>) = term.decode().map_err(|_| {
-        FrameCatalogErrorTerm {
+        Box::new(FrameCatalogErrorTerm {
             kind: "invalid_input".to_string(),
             field: Some(field.to_string()),
             reason: Some("expected 3-tuple of numbers".to_string()),
             from_frame: None,
             to_frame: None,
             epoch_year: None,
-        }
+        })
     })?;
     Ok((
         decode_f64(x, "x_m")?,
@@ -599,7 +598,7 @@ fn frame_catalog_plate_model_reference_frame<'a>(env: Env<'a>, model: Term<'a>) 
 fn frame_catalog_plate_model_provenance<'a>(env: Env<'a>, model: Term<'a>) -> Term<'a> {
     match decode_model(model) {
         Ok(m) => (atoms::ok(), m.provenance()).encode(env),
-        Err(e) => (atoms::error(), e).encode(env),
+        Err(e) => (atoms::error(), *e).encode(env),
     }
 }
 
@@ -611,7 +610,7 @@ fn frame_catalog_plate_motion_poles<'a>(env: Env<'a>, model: Term<'a>) -> Term<'
                 core_plate_motion_poles(m).iter().map(pole_term).collect();
             (atoms::ok(), poles).encode(env)
         }
-        Err(e) => (atoms::error(), e).encode(env),
+        Err(e) => (atoms::error(), *e).encode(env),
     }
 }
 
@@ -623,7 +622,7 @@ fn frame_catalog_plate_rotation_pole<'a>(
 ) -> Term<'a> {
     match (decode_plate(plate), decode_model(model)) {
         (Ok(p), Ok(m)) => (atoms::ok(), core_plate_rotation_pole(p, m).map(pole_term)).encode(env),
-        (Err(e), _) | (_, Err(e)) => (atoms::error(), e).encode(env),
+        (Err(e), _) | (_, Err(e)) => (atoms::error(), *e).encode(env),
     }
 }
 
@@ -635,7 +634,7 @@ fn frame_catalog_plate_motion_origin_rate_bias<'a>(env: Env<'a>, model: Term<'a>
             core_plate_motion_origin_rate_bias(m).map(origin_rate_bias_term),
         )
             .encode(env),
-        Err(e) => (atoms::error(), e).encode(env),
+        Err(e) => (atoms::error(), *e).encode(env),
     }
 }
 
@@ -646,7 +645,7 @@ fn frame_catalog_plate_velocity<'a>(
     plate: Term<'a>,
     model: Term<'a>,
 ) -> Term<'a> {
-    let parsed: Result<_, FrameCatalogErrorTerm> = (|| {
+    let parsed: Result<_, Box<FrameCatalogErrorTerm>> = (|| {
         Ok((
             decode_vec3(position_m, "position")?,
             decode_plate(plate)?,
@@ -658,7 +657,7 @@ fn frame_catalog_plate_velocity<'a>(
             Ok(v) => (atoms::ok(), tuple3(v.as_array())).encode(env),
             Err(e) => (atoms::error(), error_term(e)).encode(env),
         },
-        Err(e) => (atoms::error(), e).encode(env),
+        Err(e) => (atoms::error(), *e).encode(env),
     }
 }
 
@@ -669,7 +668,7 @@ fn frame_catalog_plate_velocity_enu<'a>(
     plate: Term<'a>,
     model: Term<'a>,
 ) -> Term<'a> {
-    let parsed: Result<_, FrameCatalogErrorTerm> = (|| {
+    let parsed: Result<_, Box<FrameCatalogErrorTerm>> = (|| {
         Ok((
             decode_vec3(position_m, "position")?,
             decode_plate(plate)?,
@@ -681,7 +680,7 @@ fn frame_catalog_plate_velocity_enu<'a>(
             Ok(enu) => (atoms::ok(), enu_term(enu)).encode(env),
             Err(e) => (atoms::error(), error_term(e)).encode(env),
         },
-        Err(e) => (atoms::error(), e).encode(env),
+        Err(e) => (atoms::error(), *e).encode(env),
     }
 }
 
@@ -694,7 +693,7 @@ fn frame_catalog_plate_displacement<'a>(
     from_epoch_year: Term<'a>,
     to_epoch_year: Term<'a>,
 ) -> Term<'a> {
-    let parsed: Result<_, FrameCatalogErrorTerm> = (|| {
+    let parsed: Result<_, Box<FrameCatalogErrorTerm>> = (|| {
         Ok((
             decode_vec3(position_m, "position")?,
             decode_plate(plate)?,
@@ -710,7 +709,7 @@ fn frame_catalog_plate_displacement<'a>(
                 Err(e) => (atoms::error(), error_term(e)).encode(env),
             }
         }
-        Err(e) => (atoms::error(), e).encode(env),
+        Err(e) => (atoms::error(), *e).encode(env),
     }
 }
 
@@ -723,7 +722,7 @@ fn frame_catalog_propagate_position_on_plate<'a>(
     from_epoch_year: Term<'a>,
     to_epoch_year: Term<'a>,
 ) -> Term<'a> {
-    let parsed: Result<_, FrameCatalogErrorTerm> = (|| {
+    let parsed: Result<_, Box<FrameCatalogErrorTerm>> = (|| {
         Ok((
             decode_vec3(position_m, "position")?,
             decode_plate(plate)?,
@@ -738,7 +737,7 @@ fn frame_catalog_propagate_position_on_plate<'a>(
             position(pos)
                 .and_then(|pos| core_propagate_position_on_plate(pos, p, m, from_ep, to_ep)),
         ),
-        Err(e) => (atoms::error(), e).encode(env),
+        Err(e) => (atoms::error(), *e).encode(env),
     }
 }
 
@@ -762,7 +761,7 @@ fn frame_catalog_transform_between_epochs<'a>(
         Ok(frame) => frame,
         Err(atom) => return (atoms::error(), atom).encode(env),
     };
-    let parsed: Result<_, FrameCatalogErrorTerm> = (|| {
+    let parsed: Result<_, Box<FrameCatalogErrorTerm>> = (|| {
         Ok((
             decode_vec3(position_m, "position")?,
             decode_f64(source_epoch_year, "epoch_year")?,
@@ -774,10 +773,9 @@ fn frame_catalog_transform_between_epochs<'a>(
     match parsed {
         Ok((pos, src_ep, dst_ep, p, m)) => encode_state_result(
             env,
-            position(pos).and_then(|pos| {
-                core_transform_between_epochs(pos, from, src_ep, to, dst_ep, p, m)
-            }),
+            position(pos)
+                .and_then(|pos| core_transform_between_epochs(pos, from, src_ep, to, dst_ep, p, m)),
         ),
-        Err(e) => (atoms::error(), e).encode(env),
+        Err(e) => (atoms::error(), *e).encode(env),
     }
 }

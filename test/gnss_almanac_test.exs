@@ -2,6 +2,7 @@ defmodule Sidereon.GNSS.AlmanacTest do
   use ExUnit.Case, async: true
 
   alias Sidereon.GNSS.Almanac
+
   alias Sidereon.GNSS.Almanac.{
     AlmanacError,
     AlmanacRecord,
@@ -9,6 +10,7 @@ defmodule Sidereon.GNSS.AlmanacTest do
     GpsAlmanacHealth,
     QzssAlmanacHealth
   }
+
   alias Sidereon.Test.CoreGolden
 
   @fixture_dir Path.expand("fixtures/gnss_almanac", __DIR__)
@@ -17,8 +19,7 @@ defmodule Sidereon.GNSS.AlmanacTest do
     CoreGolden.load("gnss_eop_47.json")["gnss_almanac"]
   end
 
-  defp assert_same_bits(actual, expected_hex),
-    do: assert(CoreGolden.bits(actual) == CoreGolden.bits(expected_hex))
+  defp assert_same_bits(actual, expected_hex), do: assert(CoreGolden.bits(actual) == CoreGolden.bits(expected_hex))
 
   defp assert_same_bits_list(actuals, expected_hexes) do
     assert length(actuals) == length(expected_hexes)
@@ -56,10 +57,12 @@ defmodule Sidereon.GNSS.AlmanacTest do
 
     sem_query = {:nanos, ref["sem"]["query_scale"], String.to_integer(ref["sem"]["query_nanos"])}
     assert {:ok, %AlmanacState{} = sem_state} = AlmanacRecord.satellite_state_at(sem0, sem_query)
+
     assert_same_bits_list(
       [sem_state.position_ecef_m.x_m, sem_state.position_ecef_m.y_m, sem_state.position_ecef_m.z_m],
       ref["sem"]["position_ecef_m"]
     )
+
     assert_same_bits(sem_state.clock_bias_s, ref["sem"]["clock_bias_s"])
     assert_same_bits(sem_state.tk_s, ref["sem"]["tk_s"])
 
@@ -69,10 +72,12 @@ defmodule Sidereon.GNSS.AlmanacTest do
     assert yuma0.satellite == ref["yuma"]["first_satellite"]
     yuma_query = {:nanos, ref["yuma"]["query_scale"], String.to_integer(ref["yuma"]["query_nanos"])}
     assert {:ok, yuma_state} = AlmanacRecord.satellite_state_at(yuma0, yuma_query)
+
     assert_same_bits_list(
       [yuma_state.position_ecef_m.x_m, yuma_state.position_ecef_m.y_m, yuma_state.position_ecef_m.z_m],
       ref["yuma"]["position_ecef_m"]
     )
+
     assert_same_bits(yuma_state.clock_bias_s, ref["yuma"]["clock_bias_s"])
 
     assert {:ok, qzss} = Almanac.parse_yuma_with_reference_week(qzss_bytes, 2317, default_system: :qzss)
@@ -81,10 +86,12 @@ defmodule Sidereon.GNSS.AlmanacTest do
     assert qzss0.satellite == ref["qzss"]["first_satellite"]
     qzss_query = {:nanos, ref["qzss"]["query_scale"], String.to_integer(ref["qzss"]["query_nanos"])}
     assert {:ok, qzss_state} = AlmanacRecord.satellite_state_at(qzss0, qzss_query)
+
     assert_same_bits_list(
       [qzss_state.position_ecef_m.x_m, qzss_state.position_ecef_m.y_m, qzss_state.position_ecef_m.z_m],
       ref["qzss"]["position_ecef_m"]
     )
+
     assert_same_bits(qzss_state.clock_bias_s, ref["qzss"]["clock_bias_s"])
 
     # Round-trip writing for both YUMA and SEM

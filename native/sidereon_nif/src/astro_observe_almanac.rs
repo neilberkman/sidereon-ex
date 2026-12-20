@@ -845,7 +845,14 @@ fn almanac_seasons_jd_impl<'a>(
         Ok(e) => e,
         Err(msg) => return (atoms::error(), msg).encode(env),
     };
-    match seasons_jd(source, scale, start, end, step_seconds, time_tolerance_seconds) {
+    match seasons_jd(
+        source,
+        scale,
+        start,
+        end,
+        step_seconds,
+        time_tolerance_seconds,
+    ) {
         Ok(events) => {
             let rows: Vec<TimeKindJdTerm> = events
                 .into_iter()
@@ -923,7 +930,14 @@ fn almanac_moon_phases_jd_impl<'a>(
         Ok(e) => e,
         Err(msg) => return (atoms::error(), msg).encode(env),
     };
-    match moon_phases_jd(source, scale, start, end, step_seconds, time_tolerance_seconds) {
+    match moon_phases_jd(
+        source,
+        scale,
+        start,
+        end,
+        step_seconds,
+        time_tolerance_seconds,
+    ) {
         Ok(events) => {
             let rows: Vec<TimeKindJdTerm> = events
                 .into_iter()
@@ -1036,7 +1050,14 @@ fn almanac_lunar_solar_eclipses_jd_impl<'a>(
         Ok(e) => e,
         Err(msg) => return (atoms::error(), msg).encode(env),
     };
-    match lunar_solar_eclipses_jd(source, scale, start, end, step_seconds, time_tolerance_seconds) {
+    match lunar_solar_eclipses_jd(
+        source,
+        scale,
+        start,
+        end,
+        step_seconds,
+        time_tolerance_seconds,
+    ) {
         Ok(events) => {
             let rows: Vec<EclipseJdTerm> = events
                 .into_iter()

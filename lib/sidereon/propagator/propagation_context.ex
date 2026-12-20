@@ -45,10 +45,9 @@ defmodule Sidereon.Propagator.PropagationContext do
     %{context | handle: NIF.propagation_context_with_body_fixed_frame_provider(handle, provider)}
   end
 
-  def with_body_fixed_frame_provider(
-        %__MODULE__{handle: handle} = context,
-        %PolarMotionSeriesEarthOrientationProvider{handle: provider}
-      ) do
+  def with_body_fixed_frame_provider(%__MODULE__{handle: handle} = context, %PolarMotionSeriesEarthOrientationProvider{
+        handle: provider
+      }) do
     %{context | handle: NIF.propagation_context_with_body_fixed_frame_provider(handle, provider)}
   end
 

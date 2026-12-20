@@ -632,7 +632,9 @@ fn terrain_horizon_metadata(handle: ResourceArc<HorizonMaskResource>) -> Metadat
     }
 }
 
-fn decode_mask_handle(term: Term<'_>) -> Result<ResourceArc<HorizonMaskResource>, HorizonMaskError> {
+fn decode_mask_handle(
+    term: Term<'_>,
+) -> Result<ResourceArc<HorizonMaskResource>, HorizonMaskError> {
     term.decode::<ResourceArc<HorizonMaskResource>>()
         .map_err(|_| HorizonMaskError::InvalidInput {
             field: "mask",
@@ -646,11 +648,10 @@ fn terrain_horizon_sector_at_azimuth_deg<'a>(
     handle: Term<'a>,
     azimuth_deg: Term<'a>,
 ) -> Term<'a> {
-    let result = decode_mask_handle(handle)
-        .and_then(|mask| {
-            let az = decode_f64_field(azimuth_deg, "azimuth_deg")?;
-            Ok(sector_term(env, mask.mask.sector_at_azimuth_deg(az)?))
-        });
+    let result = decode_mask_handle(handle).and_then(|mask| {
+        let az = decode_f64_field(azimuth_deg, "azimuth_deg")?;
+        Ok(sector_term(env, mask.mask.sector_at_azimuth_deg(az)?))
+    });
     encode_result(env, result.map_err(|err| horizon_error(env, err)))
 }
 
@@ -660,11 +661,10 @@ fn terrain_horizon_sector_at_azimuth_rad<'a>(
     handle: Term<'a>,
     azimuth_rad: Term<'a>,
 ) -> Term<'a> {
-    let result = decode_mask_handle(handle)
-        .and_then(|mask| {
-            let az = decode_f64_field(azimuth_rad, "azimuth_rad")?;
-            Ok(sector_term(env, mask.mask.sector_at_azimuth_rad(az)?))
-        });
+    let result = decode_mask_handle(handle).and_then(|mask| {
+        let az = decode_f64_field(azimuth_rad, "azimuth_rad")?;
+        Ok(sector_term(env, mask.mask.sector_at_azimuth_rad(az)?))
+    });
     encode_result(env, result.map_err(|err| horizon_error(env, err)))
 }
 

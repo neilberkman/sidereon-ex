@@ -182,7 +182,7 @@ defmodule Sidereon.GNSS.NMEA do
     @doc "Return the three-character manufacturer code after the leading `P`, or `nil`."
     @spec manufacturer_id(t()) :: String.t() | nil
     def manufacturer_id(%__MODULE__{talker: talker}) do
-      if byte_size(talker) >= 4 and ascii?(talker), do: binary_part(talker, 1, 3), else: nil
+      if byte_size(talker) >= 4 and ascii?(talker), do: binary_part(talker, 1, 3)
     end
 
     @doc "Return the sentence suffix after the three-character manufacturer code."
@@ -652,9 +652,8 @@ defmodule Sidereon.GNSS.NMEA do
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :nmea_write_proprietary)
   end
 
-  defp parse_options(%ParseOptions{allow_proprietary: ap, require_checksum: rc})
-       when is_boolean(ap) and is_boolean(rc),
-       do: {:ok, {ap, rc}}
+  defp parse_options(%ParseOptions{allow_proprietary: ap, require_checksum: rc}) when is_boolean(ap) and is_boolean(rc),
+    do: {:ok, {ap, rc}}
 
   defp parse_options(opts) when is_list(opts) do
     if Keyword.keyword?(opts) do

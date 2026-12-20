@@ -35,9 +35,7 @@ use trust_region_least_squares::numdiff::{
     compute_absolute_step_2point_with_diff_step, compute_absolute_step_2point_with_x_scale,
     DiffStep, FiniteDiffScaling,
 };
-use trust_region_least_squares::qp::{
-    solve_dense_qp, QpConstraint, QpError, QpOptions, QpStatus,
-};
+use trust_region_least_squares::qp::{solve_dense_qp, QpConstraint, QpError, QpOptions, QpStatus};
 use trust_region_least_squares::trf::{
     solve_lsq_trust_region_lmpar, BackendError, HostNumerics, TrfError, TrfResult, TrfSolveOptions,
     TrustRegionSubproblem, XScale,
@@ -932,26 +930,28 @@ pub fn trls_solve_dense_qp<'a>(
         .as_ref()
         .map(|(mat, rhs)| (mat.as_slice(), rhs.as_slice()));
     let options = QpOptions::new(tolerance, max_steps);
-    Ok(match solve_dense_qp(&h, &c, eq_ref, ineq_ref, &lb, &ub, &options) {
-        Ok(res) => (
-            atoms::ok(),
-            QpResultTerm {
-                x: res.x,
-                objective: res.objective,
-                equality_multipliers: res.equality_multipliers,
-                inequality_multipliers: res.inequality_multipliers,
-                lower_multipliers: res.lower_multipliers,
-                upper_multipliers: res.upper_multipliers,
-                active_set: res
-                    .active_set
-                    .into_iter()
-                    .map(qp_constraint_tuple)
-                    .collect(),
-                steps: res.steps,
-                status: qp_status_atom(res.status),
-            },
-        )
-            .encode(env),
-        Err(err) => (atoms::error(), qp_error_term(env, &err)).encode(env),
-    })
+    Ok(
+        match solve_dense_qp(&h, &c, eq_ref, ineq_ref, &lb, &ub, &options) {
+            Ok(res) => (
+                atoms::ok(),
+                QpResultTerm {
+                    x: res.x,
+                    objective: res.objective,
+                    equality_multipliers: res.equality_multipliers,
+                    inequality_multipliers: res.inequality_multipliers,
+                    lower_multipliers: res.lower_multipliers,
+                    upper_multipliers: res.upper_multipliers,
+                    active_set: res
+                        .active_set
+                        .into_iter()
+                        .map(qp_constraint_tuple)
+                        .collect(),
+                    steps: res.steps,
+                    status: qp_status_atom(res.status),
+                },
+            )
+                .encode(env),
+            Err(err) => (atoms::error(), qp_error_term(env, &err)).encode(env),
+        },
+    )
 }

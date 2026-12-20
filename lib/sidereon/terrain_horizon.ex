@@ -59,13 +59,17 @@ defmodule Sidereon.TerrainHorizon do
     alias Sidereon.Frame.{ItrfPositionM, Wgs84Geodetic}
 
     @type t ::
-            {:itrf, ItrfPositionM.t() | {Sidereon.TerrainHorizon.maybe_non_finite(), Sidereon.TerrainHorizon.maybe_non_finite(), Sidereon.TerrainHorizon.maybe_non_finite()}}
+            {:itrf,
+             ItrfPositionM.t()
+             | {Sidereon.TerrainHorizon.maybe_non_finite(), Sidereon.TerrainHorizon.maybe_non_finite(),
+                Sidereon.TerrainHorizon.maybe_non_finite()}}
             | {:geodetic,
                Wgs84Geodetic.t()
                | {Sidereon.TerrainHorizon.maybe_non_finite(), Sidereon.TerrainHorizon.maybe_non_finite(),
                   Sidereon.TerrainHorizon.maybe_non_finite()}}
             | {:terrain_surface, Sidereon.TerrainHorizon.maybe_non_finite(), Sidereon.TerrainHorizon.maybe_non_finite()}
-            | {:terrain_surface_deg, Sidereon.TerrainHorizon.maybe_non_finite(), Sidereon.TerrainHorizon.maybe_non_finite()}
+            | {:terrain_surface_deg, Sidereon.TerrainHorizon.maybe_non_finite(),
+               Sidereon.TerrainHorizon.maybe_non_finite()}
             | ItrfPositionM.t()
             | Wgs84Geodetic.t()
 
@@ -80,11 +84,13 @@ defmodule Sidereon.TerrainHorizon do
     def geodetic({lat_rad, lon_rad, height_m}), do: {:geodetic, {lat_rad, lon_rad, height_m}}
 
     @doc "Place the station on the terrain surface at `(lat_rad, lon_rad)`."
-    @spec terrain_surface_rad(Sidereon.TerrainHorizon.maybe_non_finite(), Sidereon.TerrainHorizon.maybe_non_finite()) :: t()
+    @spec terrain_surface_rad(Sidereon.TerrainHorizon.maybe_non_finite(), Sidereon.TerrainHorizon.maybe_non_finite()) ::
+            t()
     def terrain_surface_rad(lat_rad, lon_rad), do: {:terrain_surface, lat_rad, lon_rad}
 
     @doc "Place the station on the terrain surface at exact degree coordinates `(lat_deg, lon_deg)`."
-    @spec terrain_surface_deg(Sidereon.TerrainHorizon.maybe_non_finite(), Sidereon.TerrainHorizon.maybe_non_finite()) :: t()
+    @spec terrain_surface_deg(Sidereon.TerrainHorizon.maybe_non_finite(), Sidereon.TerrainHorizon.maybe_non_finite()) ::
+            t()
     def terrain_surface_deg(lat_deg, lon_deg), do: {:terrain_surface_deg, lat_deg, lon_deg}
   end
 
@@ -379,8 +385,7 @@ defmodule Sidereon.TerrainHorizon do
   defp encode_station({:itrf, %ItrfPositionM{x_m: x, y_m: y, z_m: z}}),
     do: {:ok, {:itrf, {encode_num(x), encode_num(y), encode_num(z)}}}
 
-  defp encode_station({:itrf, {x, y, z}}),
-    do: {:ok, {:itrf, {encode_num(x), encode_num(y), encode_num(z)}}}
+  defp encode_station({:itrf, {x, y, z}}), do: {:ok, {:itrf, {encode_num(x), encode_num(y), encode_num(z)}}}
 
   defp encode_station(%Wgs84Geodetic{lat_rad: lat, lon_rad: lon, height_m: h}),
     do: {:ok, {:geodetic, {encode_num(lat), encode_num(lon), encode_num(h)}}}
@@ -397,8 +402,7 @@ defmodule Sidereon.TerrainHorizon do
   defp encode_station({:terrain_surface_deg, lat_deg, lon_deg}),
     do: {:ok, {:terrain_surface_deg, encode_num(lat_deg), encode_num(lon_deg)}}
 
-  defp encode_station(_other),
-    do: {:error, invalid_input("station", "unsupported station representation")}
+  defp encode_station(_other), do: {:error, invalid_input("station", "unsupported station representation")}
 
   defp encode_options(%HorizonMaskOptions{} = opts) do
     with {:ok, earth_model} <- encode_earth_model(opts.earth_model),
@@ -432,23 +436,19 @@ defmodule Sidereon.TerrainHorizon do
     end
   end
 
-  defp encode_options(_other),
-    do: {:error, invalid_input("options", "expected HorizonMaskOptions or keyword list")}
+  defp encode_options(_other), do: {:error, invalid_input("options", "expected HorizonMaskOptions or keyword list")}
 
   defp encode_earth_model(:wgs84_egm96_one_degree), do: {:ok, :wgs84_egm96_one_degree}
 
   defp encode_earth_model({:wgs84_egm96_fifteen_minute, %Egm96FifteenMinuteGeoid{handle: handle}})
-       when is_reference(handle),
-       do: {:ok, {:wgs84_egm96_fifteen_minute, handle}}
+       when is_reference(handle), do: {:ok, {:wgs84_egm96_fifteen_minute, handle}}
 
   defp encode_earth_model({:wgs84_egm96_fifteen_minute, handle}) when is_reference(handle),
     do: {:ok, {:wgs84_egm96_fifteen_minute, handle}}
 
-  defp encode_earth_model({:wgs84_geoid_grid, handle}) when is_reference(handle),
-    do: {:ok, {:wgs84_geoid_grid, handle}}
+  defp encode_earth_model({:wgs84_geoid_grid, handle}) when is_reference(handle), do: {:ok, {:wgs84_geoid_grid, handle}}
 
-  defp encode_earth_model(_other),
-    do: {:error, invalid_input("earth_model", "unsupported earth model")}
+  defp encode_earth_model(_other), do: {:error, invalid_input("earth_model", "unsupported earth model")}
 
   defp encode_interpolation(mode) when mode in [:bilinear, :nearest_posting], do: {:ok, mode}
 
@@ -457,8 +457,7 @@ defmodule Sidereon.TerrainHorizon do
 
   defp encode_coverage(policy) when policy in [:require_complete, :allow_partial], do: {:ok, policy}
 
-  defp encode_coverage(_other),
-    do: {:error, invalid_input("coverage", "must be :require_complete or :allow_partial")}
+  defp encode_coverage(_other), do: {:error, invalid_input("coverage", "must be :require_complete or :allow_partial")}
 
   defp encode_num(value) when is_float(value), do: value
   defp encode_num(value) when is_integer(value), do: value
@@ -484,8 +483,7 @@ defmodule Sidereon.TerrainHorizon do
     %HorizonMaskError{kind: kind, detail: decode_error_detail(kind, detail), message: message}
   end
 
-  defp decode_error_detail(kind, %{error: inner} = detail)
-       when kind in [:terrain, :station_elevation_unavailable] do
+  defp decode_error_detail(kind, %{error: inner} = detail) when kind in [:terrain, :station_elevation_unavailable] do
     %{detail | error: decode_terrain_error(inner)}
   end
 

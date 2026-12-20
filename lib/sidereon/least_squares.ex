@@ -398,8 +398,7 @@ defmodule Sidereon.LeastSquares do
   """
   @spec compute_absolute_step_2point([number()], [number()], keyword()) ::
           {:ok, [float()]} | {:error, atom()}
-  def compute_absolute_step_2point(x0, f0, opts \\ [])
-      when is_list(x0) and is_list(f0) and is_list(opts) do
+  def compute_absolute_step_2point(x0, f0, opts \\ []) when is_list(x0) and is_list(f0) and is_list(opts) do
     with {:ok, diff_kind, diff_vals} <- diff_step(Keyword.get(opts, :diff_step, :default)),
          {:ok, scale} <- optional_float_list(Keyword.get(opts, :x_scale), :invalid_x_scale) do
       NIF.trls_compute_absolute_step_2point(to_floats(x0), to_floats(f0), diff_kind, diff_vals, scale)
@@ -467,7 +466,7 @@ defmodule Sidereon.LeastSquares do
   @spec nnls_with_options([[number()]], [number()], NnlsOptions.t() | keyword()) ::
           {:ok, NnlsResult.t()} | {:error, term()}
   def nnls_with_options(a, b, options \\ NnlsOptions.default()) when is_list(a) and is_list(b) do
-    explicit_n = if is_list(options), do: Keyword.get(options, :n), else: nil
+    explicit_n = if is_list(options), do: Keyword.get(options, :n)
 
     with {:ok, flat_a, m, n} <- flatten_design(a, b, explicit_n),
          {:ok, max_iter, start_kind, start_params, start_mask} <- normalize_nnls_options(options) do
@@ -783,8 +782,7 @@ defmodule Sidereon.LeastSquares do
     end
   end
 
-  defp normalize_qp_options(_other),
-    do: {:error, {:invalid_argument, "options", "expected QpOptions or keyword list"}}
+  defp normalize_qp_options(_other), do: {:error, {:invalid_argument, "options", "expected QpOptions or keyword list"}}
 
   # A negative budget tells the core to use the SciPy default (100 * n).
   defp max_nfev(nil), do: -1

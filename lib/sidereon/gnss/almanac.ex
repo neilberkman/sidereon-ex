@@ -134,8 +134,6 @@ defmodule Sidereon.GNSS.Almanac do
   defmodule AlmanacState do
     @moduledoc "ECEF satellite position and clock bias evaluated from an almanac record."
 
-    alias Sidereon.Frame.ItrfPositionM
-
     @enforce_keys [:position_ecef_m, :clock_bias_s, :tk_s]
     defstruct [:position_ecef_m, :clock_bias_s, :tk_s]
 
@@ -232,15 +230,13 @@ defmodule Sidereon.GNSS.Almanac do
 
     @doc "Decode the GPS 8-bit almanac health word when the record belongs to GPS."
     @spec gps_health(t()) :: Almanac.GpsAlmanacHealth.t() | nil
-    def gps_health(%__MODULE__{satellite: "G" <> _, health: health}),
-      do: Almanac.GpsAlmanacHealth.decode(health)
+    def gps_health(%__MODULE__{satellite: "G" <> _, health: health}), do: Almanac.GpsAlmanacHealth.decode(health)
 
     def gps_health(%__MODULE__{}), do: nil
 
     @doc "Decode the QZSS 5-bit almanac health word when the record belongs to QZSS."
     @spec qzss_health(t()) :: Almanac.QzssAlmanacHealth.t() | nil
-    def qzss_health(%__MODULE__{satellite: "J" <> _, health: health}),
-      do: Almanac.QzssAlmanacHealth.decode(health)
+    def qzss_health(%__MODULE__{satellite: "J" <> _, health: health}), do: Almanac.QzssAlmanacHealth.decode(health)
 
     def qzss_health(%__MODULE__{}), do: nil
 
@@ -255,7 +251,7 @@ defmodule Sidereon.GNSS.Almanac do
 
     @doc "Evaluate ECEF satellite position at `epoch`."
     @spec position_ecef_at(t(), Almanac.instant()) ::
-            {:ok, Sidereon.Frame.ItrfPositionM.t()} | {:error, Almanac.AlmanacError.t()}
+            {:ok, ItrfPositionM.t()} | {:error, Almanac.AlmanacError.t()}
     def position_ecef_at(%__MODULE__{} = rec, epoch), do: Almanac.position_ecef_at(rec, epoch)
   end
 
@@ -326,8 +322,7 @@ defmodule Sidereon.GNSS.Almanac do
   @doc "Alias for `parse_sem/3` accepting raw bytes."
   @spec parse_sem_bytes(binary(), instant(), AlmanacParseOptions.t() | keyword()) ::
           {:ok, t()} | {:error, AlmanacError.t()}
-  def parse_sem_bytes(bytes, reference, opts \\ %AlmanacParseOptions{}),
-    do: parse_sem(bytes, reference, opts)
+  def parse_sem_bytes(bytes, reference, opts \\ %AlmanacParseOptions{}), do: parse_sem(bytes, reference, opts)
 
   @doc "Parse a SEM (`.al3`) almanac using an explicit continuous reference week."
   @spec parse_sem_with_reference_week(binary(), non_neg_integer(), AlmanacParseOptions.t() | keyword()) ::
@@ -354,8 +349,7 @@ defmodule Sidereon.GNSS.Almanac do
   @doc "Alias for `parse_yuma/3` accepting raw bytes."
   @spec parse_yuma_bytes(binary(), instant(), AlmanacParseOptions.t() | keyword()) ::
           {:ok, t()} | {:error, AlmanacError.t()}
-  def parse_yuma_bytes(bytes, reference, opts \\ %AlmanacParseOptions{}),
-    do: parse_yuma(bytes, reference, opts)
+  def parse_yuma_bytes(bytes, reference, opts \\ %AlmanacParseOptions{}), do: parse_yuma(bytes, reference, opts)
 
   @doc "Parse a YUMA (`.alm`) almanac using an explicit continuous reference week."
   @spec parse_yuma_with_reference_week(binary(), non_neg_integer(), AlmanacParseOptions.t() | keyword()) ::
@@ -392,7 +386,7 @@ defmodule Sidereon.GNSS.Almanac do
     end
   end
 
-  @doc "Look up the first almanac record matching `satellite_id` (for example `\"G01\"` or `\"J02\"`)."
+  @doc ~s{Look up the first almanac record matching `satellite_id` (for example `"G01"` or `"J02"`).}
   @spec record(t(), String.t()) :: AlmanacRecord.t() | nil
   def record(%__MODULE__{records: records}, satellite_id) when is_binary(satellite_id) do
     Enum.find(records, &(&1.satellite == satellite_id))
@@ -548,8 +542,7 @@ defmodule Sidereon.GNSS.Almanac do
   def encode_instant({:julian_date, scale, jd_whole, fraction}),
     do: {:ok, {:julian_date, normalize_scale(scale), jd_whole, fraction}}
 
-  def encode_instant({:nanos, scale, nanos}) when is_integer(nanos),
-    do: {:ok, {:nanos, normalize_scale(scale), nanos}}
+  def encode_instant({:nanos, scale, nanos}) when is_integer(nanos), do: {:ok, {:nanos, normalize_scale(scale), nanos}}
 
   def encode_instant({:utc_civil, y, m, d, h, min, s})
       when is_integer(y) and is_integer(m) and is_integer(d) and is_integer(h) and is_integer(min),

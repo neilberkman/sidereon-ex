@@ -154,9 +154,8 @@ defmodule Sidereon.ILS do
 
   defp decode_result({:error, reason}), do: {:error, reason}
 
-  defp extract_iteration_limit(%LambdaSearchOptions{iteration_limit: limit})
-       when is_integer(limit) and limit >= 0,
-       do: {:ok, limit}
+  defp extract_iteration_limit(%LambdaSearchOptions{iteration_limit: limit}) when is_integer(limit) and limit >= 0,
+    do: {:ok, limit}
 
   defp extract_iteration_limit(opts) when is_list(opts) do
     if Keyword.keyword?(opts) do

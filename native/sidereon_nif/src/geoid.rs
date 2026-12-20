@@ -501,7 +501,10 @@ fn lookup_error_term<'a>(env: Env<'a>, error: GeoidLookupError) -> Term<'a> {
                 .map_put(atoms::kind(), atoms::reference_frame_mismatch())
                 .expect("map");
             map = map
-                .map_put(atoms::grid_frame(), encode_reference_frame(env, &grid_frame))
+                .map_put(
+                    atoms::grid_frame(),
+                    encode_reference_frame(env, &grid_frame),
+                )
                 .expect("map");
             map = map
                 .map_put(
@@ -966,11 +969,7 @@ fn geoid_grid_from_proj_gtx<'a>(env: Env<'a>, bytes: Binary<'a>) -> Term<'a> {
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]
-fn geoid_grid_from_proj_gtx_with_unit<'a>(
-    env: Env<'a>,
-    bytes: Binary<'a>,
-    unit: Atom,
-) -> Term<'a> {
+fn geoid_grid_from_proj_gtx_with_unit<'a>(env: Env<'a>, bytes: Binary<'a>, unit: Atom) -> Term<'a> {
     match decode_length_unit(unit) {
         Ok(unit) => match GeoidGrid::from_proj_gtx_with_unit(bytes.as_slice(), unit) {
             Ok(grid) => (atoms::ok(), ResourceArc::new(GeoidGridResource { grid })).encode(env),
@@ -995,10 +994,12 @@ fn geoid_grid_from_ngs_bin_with_reference<'a>(
     reference: Term<'a>,
 ) -> Term<'a> {
     match decode_reference(reference) {
-        Ok(reference) => match GeoidGrid::from_ngs_bin_with_reference(bytes.as_slice(), reference) {
-            Ok(grid) => (atoms::ok(), ResourceArc::new(GeoidGridResource { grid })).encode(env),
-            Err(error) => (atoms::error(), geoid_error_term(env, error)).encode(env),
-        },
+        Ok(reference) => {
+            match GeoidGrid::from_ngs_bin_with_reference(bytes.as_slice(), reference) {
+                Ok(grid) => (atoms::ok(), ResourceArc::new(GeoidGridResource { grid })).encode(env),
+                Err(error) => (atoms::error(), geoid_error_term(env, error)).encode(env),
+            }
+        }
         Err(reason) => (atoms::error(), reason).encode(env),
     }
 }
@@ -1108,11 +1109,7 @@ fn geoid_grid_metadata<'a>(env: Env<'a>, handle: Term<'a>) -> Term<'a> {
 }
 
 #[rustler::nif]
-fn geoid_grid_with_reference<'a>(
-    env: Env<'a>,
-    handle: Term<'a>,
-    reference: Term<'a>,
-) -> Term<'a> {
+fn geoid_grid_with_reference<'a>(env: Env<'a>, handle: Term<'a>, reference: Term<'a>) -> Term<'a> {
     match (decode_grid_handle(handle), decode_reference(reference)) {
         (Ok(res), Ok(reference)) => {
             let grid = res.grid.clone().with_reference(reference);

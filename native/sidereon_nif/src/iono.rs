@@ -1106,7 +1106,11 @@ fn tec_sample_to_term(sample: TecSample) -> TecSampleTerm {
 /// The receiver position for a slant query, converting the boundary's degrees to
 /// the radians `Wgs84Geodetic` takes and forwarding `height_m` into the shell
 /// pierce-point geometry.
-fn slant_receiver(lat_deg: f64, lon_deg: f64, height_m: f64) -> Result<Wgs84Geodetic, FrameValueError> {
+fn slant_receiver(
+    lat_deg: f64,
+    lon_deg: f64,
+    height_m: f64,
+) -> Result<Wgs84Geodetic, FrameValueError> {
     Wgs84Geodetic::new(lat_deg.to_radians(), lon_deg.to_radians(), height_m)
 }
 

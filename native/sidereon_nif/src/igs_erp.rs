@@ -508,7 +508,10 @@ fn erp_error<'a>(env: Env<'a>, err: ErpError) -> Refusal<'a> {
         ),
         ErpError::ProviderError(inner) => (
             atoms::provider_error(),
-            detail_map(env, &[(atoms::error(), frame_error(env, inner).encode(env))]),
+            detail_map(
+                env,
+                &[(atoms::error(), frame_error(env, inner).encode(env))],
+            ),
         ),
         _ => (atoms::other(), detail_map(env, &[])),
     };
@@ -626,11 +629,7 @@ fn igs_erp_to_iers2010_eop_samples<'a>(
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]
-fn igs_erp_to_iers2010_provider<'a>(
-    env: Env<'a>,
-    handle: Term<'a>,
-    tide_policy: Atom,
-) -> Term<'a> {
+fn igs_erp_to_iers2010_provider<'a>(env: Env<'a>, handle: Term<'a>, tide_policy: Atom) -> Term<'a> {
     let res = (|| -> Result<ResourceArc<IersProvider>, ErpError> {
         let handle = decode_handle(handle)?;
         let policy = decode_zonal_tide_policy(tide_policy)?;

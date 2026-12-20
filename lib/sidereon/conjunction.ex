@@ -415,13 +415,7 @@ defmodule Sidereon.Conjunction do
           number(),
           TcaCatalogScreeningOptions.t() | keyword()
         ) :: {:ok, TcaCatalogScreeningReport.t()} | {:error, term()}
-  def screen_tca_catalog_serial(
-        catalog,
-        window_start_jd,
-        window_end_jd,
-        miss_distance_threshold_km,
-        opts \\ []
-      ) do
+  def screen_tca_catalog_serial(catalog, window_start_jd, window_end_jd, miss_distance_threshold_km, opts \\ []) do
     screen_tca_catalog_impl(
       :tca_screen_catalog_serial,
       catalog,
@@ -444,13 +438,7 @@ defmodule Sidereon.Conjunction do
           number(),
           TcaCatalogScreeningOptions.t() | keyword()
         ) :: {:ok, TcaCatalogScreeningReport.t()} | {:error, term()}
-  def screen_tca_catalog_parallel(
-        catalog,
-        window_start_jd,
-        window_end_jd,
-        miss_distance_threshold_km,
-        opts \\ []
-      ) do
+  def screen_tca_catalog_parallel(catalog, window_start_jd, window_end_jd, miss_distance_threshold_km, opts \\ []) do
     screen_tca_catalog_impl(
       :tca_screen_catalog_parallel,
       catalog,
