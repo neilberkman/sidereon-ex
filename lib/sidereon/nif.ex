@@ -3577,6 +3577,84 @@ defmodule Sidereon.NIF do
         _backend
       ), do: :erlang.nif_error(:nif_not_loaded)
 
+  def trls_solve_with_options(
+        _kind,
+        _a,
+        _b,
+        _m,
+        _n,
+        _t,
+        _y,
+        _degree,
+        _x0,
+        _loss,
+        _f_scale,
+        _x_scale_kind,
+        _x_scale_values,
+        _max_nfev,
+        _ftol,
+        _xtol,
+        _gtol,
+        _backend,
+        _subproblem,
+        _diff_step_kind,
+        _diff_step_values,
+        _diff_step_scaling
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def trls_solve_drop_one_with_options(
+        _kind,
+        _a,
+        _b,
+        _m,
+        _n,
+        _t,
+        _y,
+        _degree,
+        _x0,
+        _loss,
+        _f_scale,
+        _x_scale_kind,
+        _x_scale_values,
+        _max_nfev,
+        _ftol,
+        _xtol,
+        _gtol,
+        _backend,
+        _subproblem,
+        _diff_step_kind,
+        _diff_step_values,
+        _diff_step_scaling
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def trls_solve_lsq_trust_region_lmpar(_n, _m, _uf, _s, _vt, _delta, _initial_alpha),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def trls_compute_absolute_step_2point(_x0, _f0, _diff_step_kind, _diff_step_values, _x_scale),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def trls_lsq_linear_bvls(
+        _a,
+        _b,
+        _m,
+        _n,
+        _lb,
+        _ub,
+        _tol,
+        _max_iter,
+        _start_kind,
+        _start_params,
+        _start_mask
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def trls_nnls(_a, _b, _m, _n, _max_iter, _start_kind, _start_params, _start_mask),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def trls_qp_default_options, do: :erlang.nif_error(:nif_not_loaded)
+
+  def trls_solve_dense_qp(_h, _c, _eq, _ineq, _lb, _ub, _tolerance, _max_steps),
+    do: :erlang.nif_error(:nif_not_loaded)
+
   # --- covariance / geometry from a Jacobian -------------------------
 
   def covariance_normal_covariance(_jacobian, _variance_scale), do: :erlang.nif_error(:nif_not_loaded)

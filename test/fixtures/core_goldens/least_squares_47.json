@@ -1,0 +1,360 @@
+{
+  "source": "sidereon-core 92dc295e732180d78f15e8e7bd00233fc646971c 4.7 least-squares BVLS, NNLS, dense QP, lmpar subproblem, and diff_step",
+  "bvls": {
+    "a": [
+      [
+        "0x3ff0000000000000",
+        "0x4000000000000000",
+        "0xbff0000000000000"
+      ],
+      [
+        "0x4008000000000000",
+        "0xbff0000000000000",
+        "0x4000000000000000"
+      ],
+      [
+        "0x3fe0000000000000",
+        "0x3ff8000000000000",
+        "0x3ff0000000000000"
+      ],
+      [
+        "0x4000000000000000",
+        "0x3fe0000000000000",
+        "0xbfe0000000000000"
+      ]
+    ],
+    "b": [
+      "0x4010000000000000",
+      "0x3ff0000000000000",
+      "0x4004000000000000",
+      "0x4008000000000000"
+    ],
+    "cold": {
+      "x": [
+        "0x3fdfdbe14c4da86b",
+        "0x400055c8eac79005",
+        "0x3ff4000000000000"
+      ],
+      "cost": "0x4010614c4da868bf",
+      "fun": [
+        "0xbfe563c8039caba0",
+        "0x3fee72ae47563c8c",
+        "0x40007e6b74f0328e",
+        "0xbff9bc466f119bc6"
+      ],
+      "optimality": "0x3cff000000000000",
+      "active_mask": [
+        0,
+        0,
+        -1
+      ],
+      "nit": 3,
+      "factorizations": 3,
+      "status": "optimality",
+      "success": true
+    },
+    "warm_params": {
+      "x": [
+        "0x3fdfdbe14c4da869",
+        "0x400055c8eac79007",
+        "0x3ff4000000000000"
+      ],
+      "cost": "0x4010614c4da868be",
+      "fun": [
+        "0xbfe563c8039cab90",
+        "0x3fee72ae47563c82",
+        "0x40007e6b74f03290",
+        "0xbff9bc466f119bc4"
+      ],
+      "optimality": "0x0000000000000000",
+      "active_mask": [
+        0,
+        0,
+        -1
+      ],
+      "nit": 1,
+      "factorizations": 1,
+      "status": "optimality",
+      "success": true
+    },
+    "warm_mask": {
+      "x": [
+        "0x3fdfdbe14c4da869",
+        "0x400055c8eac79007",
+        "0x3ff4000000000000"
+      ],
+      "cost": "0x4010614c4da868be",
+      "fun": [
+        "0xbfe563c8039cab90",
+        "0x3fee72ae47563c82",
+        "0x40007e6b74f03290",
+        "0xbff9bc466f119bc4"
+      ],
+      "optimality": "0x0000000000000000",
+      "active_mask": [
+        0,
+        0,
+        -1
+      ],
+      "nit": 1,
+      "factorizations": 1,
+      "status": "optimality",
+      "success": true
+    },
+    "unconstrained": {
+      "x": [
+        "0x3ff007f411e52848",
+        "0x3ff7155ff017dc37",
+        "0xbfcf90a70577cc4d"
+      ],
+      "cost": "0x3f9ad7bc6567e436",
+      "fun": [
+        "0x3fc12646961ed200",
+        "0x3fb1e528439a98e0",
+        "0xbfb4e0aef989b140",
+        "0xbfc362eb9e922480"
+      ],
+      "optimality": "0x3d10000000000000",
+      "active_mask": [
+        0,
+        0,
+        0
+      ],
+      "nit": 0,
+      "factorizations": 1,
+      "status": "unconstrained",
+      "success": true
+    }
+  },
+  "nnls": {
+    "a": [
+      [
+        "0x3ff0000000000000",
+        "0x4000000000000000",
+        "0xbff0000000000000"
+      ],
+      [
+        "0x4000000000000000",
+        "0x3fe0000000000000",
+        "0x3ff8000000000000"
+      ],
+      [
+        "0xbff0000000000000",
+        "0x3ff0000000000000",
+        "0x4000000000000000"
+      ],
+      [
+        "0x3fe0000000000000",
+        "0xbfe0000000000000",
+        "0x3ff0000000000000"
+      ]
+    ],
+    "b": [
+      "0x3ff0000000000000",
+      "0x4000000000000000",
+      "0xbfe0000000000000",
+      "0x3fd0000000000000"
+    ],
+    "cold": {
+      "x": [
+        "0x3feb24db24db24dd",
+        "0x3fc42bd42bd42bd5",
+        "0x3fb8679867986790"
+      ],
+      "residual_norm": "0x3fcbf20a7747a11c",
+      "active_mask": [
+        0,
+        0,
+        0
+      ],
+      "factorizations": 3
+    },
+    "warm_params": {
+      "x": [
+        "0x3feb24db24db24db",
+        "0x3fc42bd42bd42bd4",
+        "0x3fb8679867986798"
+      ],
+      "residual_norm": "0x3fcbf20a7747a121",
+      "active_mask": [
+        0,
+        0,
+        0
+      ],
+      "factorizations": 2
+    },
+    "warm_mask": {
+      "x": [
+        "0x3feb24db24db24dc",
+        "0x3fc42bd42bd42bdf",
+        "0x3fb867986798677f"
+      ],
+      "residual_norm": "0x3fcbf20a7747a122",
+      "active_mask": [
+        0,
+        0,
+        0
+      ],
+      "factorizations": 1
+    }
+  },
+  "dense_qp": {
+    "default_tolerance": "0x3d10000000000000",
+    "default_max_steps": 10000,
+    "h": [
+      [
+        "0x4010000000000000",
+        "0x3ff0000000000000",
+        "0x3fe0000000000000"
+      ],
+      [
+        "0x3ff0000000000000",
+        "0x4008000000000000",
+        "0x3fc999999999999a"
+      ],
+      [
+        "0x3fe0000000000000",
+        "0x3fc999999999999a",
+        "0x4000000000000000"
+      ]
+    ],
+    "c": [
+      "0xc014000000000000",
+      "0xc000000000000000",
+      "0xc008000000000000"
+    ],
+    "eq": [
+      [
+        [
+          "0x3ff0000000000000",
+          "0x3ff0000000000000",
+          "0x3ff0000000000000"
+        ]
+      ],
+      [
+        "0x4000000000000000"
+      ]
+    ],
+    "ineq": [
+      [
+        [
+          "0x3ff0000000000000",
+          "0xbff0000000000000",
+          "0x0000000000000000"
+        ],
+        [
+          "0x0000000000000000",
+          "0x3ff0000000000000",
+          "0x3ff0000000000000"
+        ]
+      ],
+      [
+        "0x3fd0000000000000",
+        "0x3fe0000000000000"
+      ]
+    ],
+    "x": [
+      "0x3feec0d4c77b0354",
+      "0x3fb5aec324dc4bc2",
+      "0x3fee8952d3e97336"
+    ],
+    "objective": "0xc0120d0275161dc7",
+    "equality_multipliers": [
+      "0xbfe3022b1383af9e"
+    ],
+    "inequality_multipliers": [
+      "0x0000000000000000",
+      "0x0000000000000000"
+    ],
+    "lower_multipliers": [
+      "0x0000000000000000",
+      "0x0000000000000000",
+      "0x0000000000000000"
+    ],
+    "upper_multipliers": [
+      "0x0000000000000000",
+      "0x0000000000000000",
+      "0x0000000000000000"
+    ],
+    "active_set": [
+      [
+        "equality",
+        0
+      ]
+    ],
+    "steps": 1
+  },
+  "lmpar_subproblem": {
+    "rank_deficient_step": [
+      "0x3f50624dd2f1a9fc",
+      "0x8000000000000000"
+    ],
+    "rank_deficient_alpha": "0x0000000000000000",
+    "boundary_delta": "0x3ff6a09e62b364b8",
+    "boundary_step": [
+      "0xbfefffffffffb9a3",
+      "0xbfeffffff5437eec"
+    ],
+    "boundary_alpha": "0x3e5579022e26d497",
+    "trf_scipy_x": [
+      "0x3f50624dc0000000",
+      "0x0000000000000000"
+    ],
+    "trf_scipy_cost": "0x3ba66e008ed56b01",
+    "trf_scipy_nfev": 33,
+    "trf_lmpar_x": [
+      "0x3f50624dd2f1a9fc",
+      "0x0000000000000000"
+    ],
+    "trf_lmpar_cost": "0x0000000000000000",
+    "trf_lmpar_nfev": 2
+  },
+  "diff_step": {
+    "step_default": [
+      "0x3e50000000000000",
+      "0x3e60000000000000"
+    ],
+    "step_scalar": [
+      "0x3e50000000000000",
+      "0x3ef4f8b588e368f1"
+    ],
+    "step_per_param": [
+      "0x3e50000000000000",
+      "0x3ec0c6f7a0b5ed8d"
+    ],
+    "step_scaled": [
+      "0x3c712e0be826d695",
+      "0x3eb9000000000000"
+    ],
+    "exp_t": [
+      "0x0000000000000000",
+      "0x3ff0000000000000",
+      "0x4000000000000000",
+      "0x4008000000000000",
+      "0x4010000000000000",
+      "0x4014000000000000"
+    ],
+    "exp_y": [
+      "0x400a000000000000",
+      "0x4009fae1ef6570a3",
+      "0x4009f5c52e00606a",
+      "0x4009f0a9bb7b0a11",
+      "0x4009eb8f977fbe42",
+      "0x4009e676c1b8e397"
+    ],
+    "exp_unscaled_x": [
+      "0x4003ffffffff4963",
+      "0xbf50624dd2f24007",
+      "0x3fe800000002da71"
+    ],
+    "exp_unscaled_cost": "0x39b2000000000000",
+    "exp_unscaled_nfev": 85,
+    "exp_scaled_x": [
+      "0x4003fffffffe0e3b",
+      "0xbf50624dd2f342a7",
+      "0x3fe800000007c715"
+    ],
+    "exp_scaled_cost": "0x0000000000000000",
+    "exp_scaled_nfev": 85
+  }
+}

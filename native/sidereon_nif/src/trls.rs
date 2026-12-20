@@ -15,7 +15,7 @@
 //! `TRUST_REGION_LEAST_SQUARES_LAPACK_PATH` env var pointed at a host
 //! LAPACK/numpy BLAS and is only exercised by the Linux-x86_64 parity tests.
 
-use rustler::{Encoder, Env, Term};
+use rustler::{Atom, Encoder, Env, NifResult, Term};
 use trust_region_least_squares::batch::{
     solve_data_problem_drop_one, solve_data_problem_drop_one_with,
 };
@@ -24,15 +24,35 @@ use trust_region_least_squares::data::{
 };
 use trust_region_least_squares::hostlapack::LapackSvd;
 use trust_region_least_squares::loss::Loss;
-use trust_region_least_squares::trf::{HostNumerics, TrfError, TrfResult, XScale};
+use trust_region_least_squares::lsq_linear::{
+    lsq_linear_bvls, BvlsOptions, BvlsStatus, LeastSquaresStart, LinearLeastSquaresError,
+};
+use trust_region_least_squares::model::{
+    solve_model_with_host_and_options, solve_model_with_options, ResidualModel,
+};
+use trust_region_least_squares::nnls::{nnls_with_options, NnlsOptions};
+use trust_region_least_squares::numdiff::{
+    compute_absolute_step_2point_with_diff_step, compute_absolute_step_2point_with_x_scale,
+    DiffStep, FiniteDiffScaling,
+};
+use trust_region_least_squares::qp::{
+    solve_dense_qp, QpConstraint, QpError, QpOptions, QpStatus,
+};
+use trust_region_least_squares::trf::{
+    solve_lsq_trust_region_lmpar, BackendError, HostNumerics, TrfError, TrfResult, TrfSolveOptions,
+    TrustRegionSubproblem, XScale,
+};
+use trust_region_least_squares::NetlibNumerics;
 
 mod atoms {
     rustler::atoms! {
         ok,
         error,
-        // residual kinds
-        // backends
-        // typed solver errors
+        // non-finite float sentinels
+        infinity,
+        neg_infinity,
+        nan,
+        // typed TRF solver errors
         empty_residual,
         empty_parameters,
         non_finite_parameters,
@@ -53,7 +73,31 @@ mod atoms {
         unknown_loss,
         unknown_backend,
         unknown_x_scale,
-        lapack_unavailable
+        unknown_subproblem,
+        unknown_diff_step,
+        unknown_diff_step_scaling,
+        unknown_start,
+        lapack_unavailable,
+        // BVLS / NNLS statuses and errors
+        iteration_limit,
+        optimality,
+        cost_change,
+        unconstrained,
+        invalid_argument,
+        numerical_failure,
+        // QP statuses, constraints, and errors
+        optimal,
+        equality,
+        inequality,
+        lower_bound,
+        upper_bound,
+        fixed_bound,
+        infeasible,
+        unbounded,
+        non_convex,
+        semidefinite_hessian,
+        cycling,
+        step_limit
     }
 }
 
@@ -354,4 +398,560 @@ pub fn trls_solve_drop_one<'a>(
         }
         Err(err) => (atoms::error(), trf_error_atom(&err)).encode(env),
     }
+}
+
+fn subproblem_from_str(kind: &str) -> Option<TrustRegionSubproblem> {
+    match kind {
+        "scipy" => Some(TrustRegionSubproblem::SciPy),
+        "minpack_lmpar" => Some(TrustRegionSubproblem::MinpackLmpar),
+        _ => None,
+    }
+}
+
+fn diff_step_from(kind: &str, values: Vec<f64>) -> Option<DiffStep> {
+    match kind {
+        "default" => Some(DiffStep::Default),
+        "scalar" if values.len() == 1 => Some(DiffStep::Scalar(values[0])),
+        "per_parameter" => Some(DiffStep::PerParameter(values)),
+        _ => None,
+    }
+}
+
+fn diff_step_scaling_from_str(kind: &str) -> Option<FiniteDiffScaling> {
+    match kind {
+        "unscaled" => Some(FiniteDiffScaling::Unscaled),
+        "from_x_scale" => Some(FiniteDiffScaling::FromXScale),
+        _ => None,
+    }
+}
+
+fn build_solve_options(
+    problem: &DataProblem,
+    subproblem: &str,
+    diff_step_kind: &str,
+    diff_step_values: Vec<f64>,
+    diff_step_scaling: &str,
+) -> Result<TrfSolveOptions, Atom> {
+    let Some(subproblem) = subproblem_from_str(subproblem) else {
+        return Err(atoms::unknown_subproblem());
+    };
+    let Some(diff_step) = diff_step_from(diff_step_kind, diff_step_values) else {
+        return Err(atoms::unknown_diff_step());
+    };
+    let Some(scaling) = diff_step_scaling_from_str(diff_step_scaling) else {
+        return Err(atoms::unknown_diff_step_scaling());
+    };
+    Ok(TrfSolveOptions::from_trf(problem.options())
+        .with_subproblem(subproblem)
+        .with_diff_step(diff_step)
+        .with_diff_step_scaling(scaling))
+}
+
+struct DropRow<'a, M: ?Sized> {
+    inner: &'a M,
+    drop: usize,
+}
+
+impl<M: ResidualModel + ?Sized> ResidualModel for DropRow<'_, M> {
+    fn residual(&self, x: &[f64], out: &mut Vec<f64>) {
+        let mut full = Vec::new();
+        self.inner.residual(x, &mut full);
+        out.clear();
+        for (i, value) in full.into_iter().enumerate() {
+            if i != self.drop {
+                out.push(value);
+            }
+        }
+    }
+}
+
+fn solve_drop_one_with_options_and_host(
+    problem: &DataProblem,
+    host: &dyn HostNumerics,
+    options: &TrfSolveOptions,
+) -> Result<(TrfResult, Vec<TrfResult>, Vec<f64>), TrfError> {
+    problem.kind.validate(&problem.x0)?;
+    let base = solve_model_with_host_and_options(&problem.kind, &problem.x0, host, options)?;
+    let m = base.fun.len();
+    let mut drops = Vec::with_capacity(m);
+    for drop in 0..m {
+        let masked = DropRow {
+            inner: &problem.kind,
+            drop,
+        };
+        drops.push(solve_model_with_host_and_options(
+            &masked,
+            &problem.x0,
+            host,
+            options,
+        )?);
+    }
+    let cost_delta = drops
+        .iter()
+        .map(|drop| {
+            let delta = drop.cost - base.cost;
+            if delta.is_nan() {
+                Err(BackendError::Failed("undefined cost difference".to_string()).into())
+            } else {
+                Ok(delta)
+            }
+        })
+        .collect::<Result<Vec<f64>, TrfError>>()?;
+    Ok((base, drops, cost_delta))
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(clippy::too_many_arguments)]
+pub fn trls_solve_with_options<'a>(
+    env: Env<'a>,
+    kind: String,
+    a: Vec<f64>,
+    b: Vec<f64>,
+    m: usize,
+    n: usize,
+    t: Vec<f64>,
+    y: Vec<f64>,
+    degree: usize,
+    x0: Vec<f64>,
+    loss: String,
+    f_scale: f64,
+    x_scale_kind: String,
+    x_scale_values: Vec<f64>,
+    max_nfev: i64,
+    ftol: f64,
+    xtol: f64,
+    gtol: f64,
+    backend: String,
+    subproblem: String,
+    diff_step_kind: String,
+    diff_step_values: Vec<f64>,
+    diff_step_scaling: String,
+) -> Term<'a> {
+    let problem = match build_problem(
+        kind,
+        a,
+        b,
+        m,
+        n,
+        t,
+        y,
+        degree,
+        x0,
+        loss,
+        f_scale,
+        x_scale_kind,
+        x_scale_values,
+        max_nfev,
+        ftol,
+        xtol,
+        gtol,
+    ) {
+        Ok(problem) => problem,
+        Err(atom) => return (atoms::error(), atom).encode(env),
+    };
+    let options = match build_solve_options(
+        &problem,
+        &subproblem,
+        &diff_step_kind,
+        diff_step_values,
+        &diff_step_scaling,
+    ) {
+        Ok(options) => options,
+        Err(atom) => return (atoms::error(), atom).encode(env),
+    };
+    if let Err(err) = problem.kind.validate(&problem.x0) {
+        return (atoms::error(), trf_error_atom(&err)).encode(env);
+    }
+
+    let solved = match backend.as_str() {
+        "native" => solve_model_with_options(&problem.kind, &problem.x0, &options),
+        "lapack" => match lapack_backend() {
+            Ok(lapack) => {
+                solve_model_with_host_and_options(&problem.kind, &problem.x0, &lapack, &options)
+            }
+            Err(atom) => return (atoms::error(), atom).encode(env),
+        },
+        _ => return (atoms::error(), atoms::unknown_backend()).encode(env),
+    };
+
+    match solved {
+        Ok(result) => (atoms::ok(), result_tuple(&result)).encode(env),
+        Err(err) => (atoms::error(), trf_error_atom(&err)).encode(env),
+    }
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(clippy::too_many_arguments)]
+pub fn trls_solve_drop_one_with_options<'a>(
+    env: Env<'a>,
+    kind: String,
+    a: Vec<f64>,
+    b: Vec<f64>,
+    m: usize,
+    n: usize,
+    t: Vec<f64>,
+    y: Vec<f64>,
+    degree: usize,
+    x0: Vec<f64>,
+    loss: String,
+    f_scale: f64,
+    x_scale_kind: String,
+    x_scale_values: Vec<f64>,
+    max_nfev: i64,
+    ftol: f64,
+    xtol: f64,
+    gtol: f64,
+    backend: String,
+    subproblem: String,
+    diff_step_kind: String,
+    diff_step_values: Vec<f64>,
+    diff_step_scaling: String,
+) -> Term<'a> {
+    let problem = match build_problem(
+        kind,
+        a,
+        b,
+        m,
+        n,
+        t,
+        y,
+        degree,
+        x0,
+        loss,
+        f_scale,
+        x_scale_kind,
+        x_scale_values,
+        max_nfev,
+        ftol,
+        xtol,
+        gtol,
+    ) {
+        Ok(problem) => problem,
+        Err(atom) => return (atoms::error(), atom).encode(env),
+    };
+    let options = match build_solve_options(
+        &problem,
+        &subproblem,
+        &diff_step_kind,
+        diff_step_values,
+        &diff_step_scaling,
+    ) {
+        Ok(options) => options,
+        Err(atom) => return (atoms::error(), atom).encode(env),
+    };
+
+    let solved = match backend.as_str() {
+        "native" => solve_drop_one_with_options_and_host(&problem, &NetlibNumerics, &options),
+        "lapack" => match lapack_backend() {
+            Ok(lapack) => solve_drop_one_with_options_and_host(&problem, &lapack, &options),
+            Err(atom) => return (atoms::error(), atom).encode(env),
+        },
+        _ => return (atoms::error(), atoms::unknown_backend()).encode(env),
+    };
+
+    match solved {
+        Ok((base, drops, cost_delta)) => {
+            let base = result_tuple(&base);
+            let drops: Vec<ResultTuple> = drops.iter().map(result_tuple).collect();
+            (atoms::ok(), (base, drops, cost_delta)).encode(env)
+        }
+        Err(err) => (atoms::error(), trf_error_atom(&err)).encode(env),
+    }
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(clippy::too_many_arguments)]
+pub fn trls_solve_lsq_trust_region_lmpar<'a>(
+    env: Env<'a>,
+    n: usize,
+    m: usize,
+    uf: Vec<f64>,
+    s: Vec<f64>,
+    vt: Vec<f64>,
+    delta: f64,
+    initial_alpha: f64,
+) -> Term<'a> {
+    match solve_lsq_trust_region_lmpar(n, m, &uf, &s, &vt, delta, initial_alpha) {
+        Ok((step, alpha)) => (atoms::ok(), (step, alpha)).encode(env),
+        Err(err) => (atoms::error(), trf_error_atom(&err)).encode(env),
+    }
+}
+
+#[rustler::nif]
+pub fn trls_compute_absolute_step_2point<'a>(
+    env: Env<'a>,
+    x0: Vec<f64>,
+    f0: Vec<f64>,
+    diff_step_kind: String,
+    diff_step_values: Vec<f64>,
+    x_scale: Option<Vec<f64>>,
+) -> Term<'a> {
+    let Some(diff_step) = diff_step_from(&diff_step_kind, diff_step_values) else {
+        return (atoms::error(), atoms::unknown_diff_step()).encode(env);
+    };
+    let result = match x_scale {
+        Some(scale) => compute_absolute_step_2point_with_x_scale(&diff_step, &scale, &x0, &f0),
+        None => compute_absolute_step_2point_with_diff_step(&diff_step, &x0, &f0),
+    };
+    match result {
+        Ok(steps) => (atoms::ok(), steps).encode(env),
+        Err(err) => (atoms::error(), trf_error_atom(&err)).encode(env),
+    }
+}
+
+fn decode_bound_float(term: Term<'_>) -> NifResult<f64> {
+    if let Ok(value) = term.decode::<f64>() {
+        return Ok(value);
+    }
+    if let Ok(atom) = term.decode::<Atom>() {
+        if atom == atoms::infinity() {
+            return Ok(f64::INFINITY);
+        }
+        if atom == atoms::neg_infinity() {
+            return Ok(f64::NEG_INFINITY);
+        }
+        if atom == atoms::nan() {
+            return Ok(f64::NAN);
+        }
+    }
+    Err(rustler::Error::BadArg)
+}
+
+fn decode_bound_vec(terms: Vec<Term<'_>>) -> NifResult<Vec<f64>> {
+    terms.into_iter().map(decode_bound_float).collect()
+}
+
+fn decode_start(
+    start_kind: &str,
+    start_params: Vec<f64>,
+    start_mask: Vec<i8>,
+) -> Result<Option<LeastSquaresStart>, Atom> {
+    match start_kind {
+        "none" => Ok(None),
+        "parameters" => Ok(Some(LeastSquaresStart::Parameters(start_params))),
+        "active_mask" => Ok(Some(LeastSquaresStart::ActiveMask(start_mask))),
+        _ => Err(atoms::unknown_start()),
+    }
+}
+
+fn linear_lsq_error_term<'a>(env: Env<'a>, err: &LinearLeastSquaresError) -> Term<'a> {
+    match err {
+        LinearLeastSquaresError::InvalidArgument { argument, reason } => {
+            (atoms::invalid_argument(), *argument, *reason).encode(env)
+        }
+        LinearLeastSquaresError::NumericalFailure { operation } => {
+            (atoms::numerical_failure(), *operation).encode(env)
+        }
+        LinearLeastSquaresError::IterationLimit { limit } => {
+            (atoms::iteration_limit(), *limit).encode(env)
+        }
+        _ => (atoms::numerical_failure(), "unknown").encode(env),
+    }
+}
+
+fn bvls_status_atom(status: BvlsStatus) -> Atom {
+    match status {
+        BvlsStatus::IterationLimit => atoms::iteration_limit(),
+        BvlsStatus::Optimality => atoms::optimality(),
+        BvlsStatus::CostChange => atoms::cost_change(),
+        BvlsStatus::Unconstrained => atoms::unconstrained(),
+        _ => atoms::iteration_limit(),
+    }
+}
+
+#[derive(Debug, Clone, rustler::NifMap)]
+struct BvlsResultTerm {
+    x: Vec<f64>,
+    cost: f64,
+    fun: Vec<f64>,
+    optimality: f64,
+    active_mask: Vec<i8>,
+    nit: usize,
+    factorizations: usize,
+    status: Atom,
+    success: bool,
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(clippy::too_many_arguments)]
+pub fn trls_lsq_linear_bvls<'a>(
+    env: Env<'a>,
+    a: Vec<f64>,
+    b: Vec<f64>,
+    m: usize,
+    n: usize,
+    lb: Vec<Term<'a>>,
+    ub: Vec<Term<'a>>,
+    tol: f64,
+    max_iter: Option<usize>,
+    start_kind: String,
+    start_params: Vec<f64>,
+    start_mask: Vec<i8>,
+) -> NifResult<Term<'a>> {
+    let lb = decode_bound_vec(lb)?;
+    let ub = decode_bound_vec(ub)?;
+    let start = match decode_start(&start_kind, start_params, start_mask) {
+        Ok(start) => start,
+        Err(atom) => return Ok((atoms::error(), atom).encode(env)),
+    };
+    let mut options = BvlsOptions::new(tol, max_iter);
+    options.start = start;
+    Ok(match lsq_linear_bvls(&a, &b, m, n, &lb, &ub, &options) {
+        Ok(res) => {
+            let success = res.success();
+            let term = BvlsResultTerm {
+                x: res.x,
+                cost: res.cost,
+                fun: res.fun,
+                optimality: res.optimality,
+                active_mask: res.active_mask,
+                nit: res.nit,
+                factorizations: res.factorizations,
+                status: bvls_status_atom(res.status),
+                success,
+            };
+            (atoms::ok(), term).encode(env)
+        }
+        Err(err) => (atoms::error(), linear_lsq_error_term(env, &err)).encode(env),
+    })
+}
+
+#[derive(Debug, Clone, rustler::NifMap)]
+struct NnlsResultTerm {
+    x: Vec<f64>,
+    residual_norm: f64,
+    active_mask: Vec<i8>,
+    factorizations: usize,
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(clippy::too_many_arguments)]
+pub fn trls_nnls<'a>(
+    env: Env<'a>,
+    a: Vec<f64>,
+    b: Vec<f64>,
+    m: usize,
+    n: usize,
+    max_iter: Option<usize>,
+    start_kind: String,
+    start_params: Vec<f64>,
+    start_mask: Vec<i8>,
+) -> Term<'a> {
+    let start = match decode_start(&start_kind, start_params, start_mask) {
+        Ok(start) => start,
+        Err(atom) => return (atoms::error(), atom).encode(env),
+    };
+    let options = NnlsOptions::new(max_iter, start);
+    match nnls_with_options(&a, &b, m, n, &options) {
+        Ok(res) => (
+            atoms::ok(),
+            NnlsResultTerm {
+                x: res.x,
+                residual_norm: res.residual_norm,
+                active_mask: res.active_mask,
+                factorizations: res.factorizations,
+            },
+        )
+            .encode(env),
+        Err(err) => (atoms::error(), linear_lsq_error_term(env, &err)).encode(env),
+    }
+}
+
+#[rustler::nif]
+pub fn trls_qp_default_options() -> (f64, usize) {
+    let defaults = QpOptions::default();
+    (defaults.tolerance, defaults.max_steps)
+}
+
+fn qp_constraint_tuple(c: QpConstraint) -> (Atom, usize) {
+    match c {
+        QpConstraint::Equality(i) => (atoms::equality(), i),
+        QpConstraint::Inequality(i) => (atoms::inequality(), i),
+        QpConstraint::LowerBound(i) => (atoms::lower_bound(), i),
+        QpConstraint::UpperBound(i) => (atoms::upper_bound(), i),
+        QpConstraint::FixedBound(i) => (atoms::fixed_bound(), i),
+        _ => (atoms::equality(), 0),
+    }
+}
+
+fn qp_status_atom(status: QpStatus) -> Atom {
+    match status {
+        QpStatus::Optimal => atoms::optimal(),
+        _ => atoms::optimal(),
+    }
+}
+
+fn qp_error_term<'a>(env: Env<'a>, err: &QpError) -> Term<'a> {
+    match err {
+        QpError::InvalidArgument { argument, reason } => {
+            (atoms::invalid_argument(), *argument, *reason).encode(env)
+        }
+        QpError::Infeasible => atoms::infeasible().encode(env),
+        QpError::Unbounded => atoms::unbounded().encode(env),
+        QpError::NonConvex => atoms::non_convex().encode(env),
+        QpError::SemidefiniteHessian => atoms::semidefinite_hessian().encode(env),
+        QpError::Cycling => atoms::cycling().encode(env),
+        QpError::StepLimit { limit } => (atoms::step_limit(), *limit).encode(env),
+        QpError::NumericalFailure => atoms::numerical_failure().encode(env),
+        _ => atoms::numerical_failure().encode(env),
+    }
+}
+
+#[derive(Debug, Clone, rustler::NifMap)]
+struct QpResultTerm {
+    x: Vec<f64>,
+    objective: f64,
+    equality_multipliers: Vec<f64>,
+    inequality_multipliers: Vec<f64>,
+    lower_multipliers: Vec<f64>,
+    upper_multipliers: Vec<f64>,
+    active_set: Vec<(Atom, usize)>,
+    steps: usize,
+    status: Atom,
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(clippy::too_many_arguments)]
+pub fn trls_solve_dense_qp<'a>(
+    env: Env<'a>,
+    h: Vec<f64>,
+    c: Vec<f64>,
+    eq: Option<(Vec<f64>, Vec<f64>)>,
+    ineq: Option<(Vec<f64>, Vec<f64>)>,
+    lb: Vec<Term<'a>>,
+    ub: Vec<Term<'a>>,
+    tolerance: f64,
+    max_steps: usize,
+) -> NifResult<Term<'a>> {
+    let lb = decode_bound_vec(lb)?;
+    let ub = decode_bound_vec(ub)?;
+    let eq_ref = eq
+        .as_ref()
+        .map(|(mat, rhs)| (mat.as_slice(), rhs.as_slice()));
+    let ineq_ref = ineq
+        .as_ref()
+        .map(|(mat, rhs)| (mat.as_slice(), rhs.as_slice()));
+    let options = QpOptions::new(tolerance, max_steps);
+    Ok(match solve_dense_qp(&h, &c, eq_ref, ineq_ref, &lb, &ub, &options) {
+        Ok(res) => (
+            atoms::ok(),
+            QpResultTerm {
+                x: res.x,
+                objective: res.objective,
+                equality_multipliers: res.equality_multipliers,
+                inequality_multipliers: res.inequality_multipliers,
+                lower_multipliers: res.lower_multipliers,
+                upper_multipliers: res.upper_multipliers,
+                active_set: res
+                    .active_set
+                    .into_iter()
+                    .map(qp_constraint_tuple)
+                    .collect(),
+                steps: res.steps,
+                status: qp_status_atom(res.status),
+            },
+        )
+            .encode(env),
+        Err(err) => (atoms::error(), qp_error_term(env, &err)).encode(env),
+    })
 }
