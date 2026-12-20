@@ -15,6 +15,7 @@
 mod astrodynamics;
 mod benchmarks;
 mod defaults;
+mod geodesy_47;
 mod gnss_surfaces;
 mod positioning_models;
 mod reference_models;
@@ -98,6 +99,7 @@ fn main() {
             "positioning_models" => positioning_models::write_goldens(&ctx),
             "reference_models" => reference_models::write_goldens(&ctx),
             "orbit_assessment" => astrodynamics::write_orbit_assessment(&ctx),
+            "geodesy_47" => geodesy_47::write_goldens(&ctx),
             other => gnss_surfaces::write_suite(&ctx, other),
         }
         return;
@@ -118,6 +120,7 @@ fn main() {
     positioning_models::write_goldens(&ctx);
     gnss_surfaces::write_goldens(&ctx);
     satellite_events::write_goldens(&ctx);
+    geodesy_47::write_goldens(&ctx);
 }
 
 fn source(ctx: &Context, what: &str) -> String {
