@@ -67,7 +67,7 @@ defmodule Sidereon.Validation.Terms do
   @doc """
   Validate and convert a datetime (`DateTime`, `NaiveDateTime`, or 3-/4-element
   UTC civil tuple) into `{{y, m, d}, {h, min, s, us}}` with every integer field
-  verified to fit Rust `i32`.
+  verified to fit Rust `i32`, `s in 0..60`, and `us in 0..999_999`.
   """
   @spec utc_datetime_nif_tuple(term(), (term() -> term())) ::
           {:ok, UtcDateTime.nif_tuple()} | {:error, term()}
@@ -103,8 +103,8 @@ defmodule Sidereon.Validation.Terms do
          {:ok, _} <- Numbers.integer(d, :i32),
          {:ok, _} <- Numbers.integer(h, :i32),
          {:ok, _} <- Numbers.integer(min, :i32),
-         {:ok, _} <- Numbers.integer(s, :i32),
-         {:ok, _} <- Numbers.integer(us, :i32) do
+         {:ok, _} <- Numbers.integer(s, :i32, min: 0, max: 60),
+         {:ok, _} <- Numbers.integer(us, :i32, min: 0, max: 999_999) do
       {:ok, tuple}
     else
       _ -> {:error, on_error.(tuple)}
