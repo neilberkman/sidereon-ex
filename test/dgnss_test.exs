@@ -256,6 +256,93 @@ defmodule Sidereon.GNSS.DGNSSTest do
     end
   end
 
+  describe "duplicate satellite refusal" do
+    test "corrections/5 refuses duplicate base observations regardless of spelling or order", ctx do
+      sats = common_visible(ctx.sp3, ctx.base, ctx.rover)
+      base_clean = synth(ctx.sp3, sats, ctx.base, @rx_clock_base)
+      [{sat, pr} | _] = base_clean
+      short_sat = String.replace_prefix(sat, "G0", "G")
+
+      # Exact same token repeated
+      assert DGNSS.corrections(ctx.sp3, ctx.base, base_clean ++ [{sat, pr + 1.0}], @epoch) ==
+               {:error, :invalid_input}
+
+      # Equivalent satellite spellings in both orders ("G05" vs "G5")
+      dup_a = [{"G05", 2.1e7}, {"G5", 2.1e7 + 1.0}]
+      dup_b = [{"G5", 2.1e7 + 1.0}, {"G05", 2.1e7}]
+      assert DGNSS.corrections(ctx.sp3, ctx.base, dup_a, @epoch) == {:error, :invalid_input}
+      assert DGNSS.corrections(ctx.sp3, ctx.base, dup_b, @epoch) == {:error, :invalid_input}
+
+      if short_sat != sat do
+        assert DGNSS.corrections(ctx.sp3, ctx.base, [{sat, pr}, {short_sat, pr + 1.0}], @epoch) ==
+                 {:error, :invalid_input}
+
+        assert DGNSS.corrections(ctx.sp3, ctx.base, [{short_sat, pr + 1.0}, {sat, pr}], @epoch) ==
+                 {:error, :invalid_input}
+      end
+    end
+
+    test "apply/2 refuses duplicate satellite correction keys and malformed inputs" do
+      rover = [{"G05", 2.1e7}]
+
+      assert DGNSS.apply(rover, %{"G05" => 1.0, "G5" => 2.0}) == {:error, :invalid_input}
+      assert DGNSS.apply(rover, %{"G5" => 2.0, "G05" => 1.0}) == {:error, :invalid_input}
+      assert DGNSS.apply(rover, %{"G05" => :bad}) == {:error, :invalid_input}
+      assert DGNSS.apply(:not_a_list, %{"G05" => 1.0}) == {:error, :invalid_input}
+      assert DGNSS.apply(rover, :not_a_map) == {:error, :invalid_input}
+
+      # Integer pseudoranges and corrections are accepted cleanly
+      assert {[{"G05", 99.0}], []} == DGNSS.apply([{"G05", 100}], %{"G05" => 1})
+    end
+
+    test "position/6 refuses duplicate base observations regardless of spelling or order", ctx do
+      sats = common_visible(ctx.sp3, ctx.base, ctx.rover)
+      base_clean = synth(ctx.sp3, sats, ctx.base, @rx_clock_base)
+      rover_clean = synth(ctx.sp3, sats, ctx.rover, @rx_clock_rover)
+      [{sat, pr} | _] = base_clean
+
+      # Exact same base satellite repeated
+      assert DGNSS.position(
+               ctx.sp3,
+               ctx.base,
+               base_clean ++ [{sat, pr + 1.0}],
+               rover_clean,
+               @epoch,
+               initial_guess: guess(ctx.rover)
+             ) == {:error, :invalid_input}
+
+      # Distinct spellings parsing to the same satellite in both orders
+      assert DGNSS.position(
+               ctx.sp3,
+               ctx.base,
+               base_clean ++ [{"G05", 2.1e7}, {"G5", 2.1e7 + 1.0}],
+               rover_clean,
+               @epoch,
+               initial_guess: guess(ctx.rover)
+             ) == {:error, :invalid_input}
+
+      assert DGNSS.position(
+               ctx.sp3,
+               ctx.base,
+               [{"G5", 2.1e7 + 1.0}, {"G05", 2.1e7}] ++ base_clean,
+               rover_clean,
+               @epoch,
+               initial_guess: guess(ctx.rover)
+             ) == {:error, :invalid_input}
+
+      # Duplicate rover observations continue to report :duplicate_observation
+      assert {:error, {:duplicate_observation, ^sat}} =
+               DGNSS.position(
+                 ctx.sp3,
+                 ctx.base,
+                 base_clean,
+                 rover_clean ++ [{sat, pr + 1.0}],
+                 @epoch,
+                 initial_guess: guess(ctx.rover)
+               )
+    end
+  end
+
   # --- helpers -------------------------------------------------------------
 
   # Satellites visible from BOTH stations (GPS, 10 deg mask).

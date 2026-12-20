@@ -85,6 +85,7 @@ defmodule Sidereon.GNSS.DGNSS do
   alias Sidereon.GNSS.SP3
   alias Sidereon.GNSS.Time
   alias Sidereon.NIF
+  alias Sidereon.Validation.Numbers
 
   @typedoc "A satellite id string, e.g. `\"G01\"`."
   @type sat :: String.t()
@@ -125,7 +126,9 @@ defmodule Sidereon.GNSS.DGNSS do
   `{:error, {:invalid_base_observations, term}}` for a bad shape,
   `{:error, {:ut1_outside_coverage, :before_coverage | :after_coverage}}` when
   the source refuses a base satellite state that reads UT1 outside the UT1
-  table, or `{:error, :invalid_input}` for input the core refuses. Never raises.
+  table, or `{:error, :invalid_input}` for input the core refuses (including
+  duplicate base observations that parse to the same satellite, such as
+  `"G05"` and `"G5"`, regardless of order). Never raises.
   """
   @spec corrections(SP3.t(), position(), [observation()], NaiveDateTime.t(), keyword()) ::
           {:ok, corrections()} | {:error, term()}
@@ -164,11 +167,20 @@ defmodule Sidereon.GNSS.DGNSS do
 
   This shadows `Kernel.apply/2` inside the module; call it qualified as
   `Sidereon.GNSS.DGNSS.apply/2`.
+
+  Returns `{:error, :invalid_input}` if `corrections` contains duplicate keys
+  that parse to the same satellite (such as `"G05"` and `"G5"`) or non-finite /
+  malformed values.
   """
-  @spec apply([observation()], corrections()) :: {[observation()], [sat()]}
+  @spec apply([observation()], corrections()) :: {[observation()], [sat()]} | {:error, :invalid_input}
   def apply(rover_observations, corrections) when is_list(rover_observations) and is_map(corrections) do
-    NIF.dgnss_apply(observation_terms(rover_observations), Map.to_list(corrections))
+    with {:ok, rover_terms} <- checked_observation_terms(rover_observations),
+         {:ok, corr_terms} <- checked_correction_terms(corrections) do
+      NIF.dgnss_apply(rover_terms, corr_terms)
+    end
   end
+
+  def apply(_rover_observations, _corrections), do: {:error, :invalid_input}
 
   @doc """
   Differential position solve for the rover from base + rover pseudoranges.
@@ -199,9 +211,10 @@ defmodule Sidereon.GNSS.DGNSS do
 
   where the baseline vector points from the base position to the solved rover
   position and `baseline_m` is its length. Errors from any stage, including a bad
-  observation shape or a point-positioning error such as
-  `{:too_few_satellites, used, required}`, are propagated as `{:error,
-  reason}`. Never raises.
+  observation shape, duplicate base observations that parse to the same
+  satellite (such as `"G05"` and `"G5"` -> `{:error, :invalid_input}`), or a
+  point-positioning error such as `{:too_few_satellites, used, required}`, are
+  propagated as `{:error, reason}`. Never raises.
   """
   @spec position(
           SP3.t(),
@@ -263,6 +276,30 @@ defmodule Sidereon.GNSS.DGNSS do
   defp normalize_position(position), do: Types.normalize_ecef(position, :invalid_base_position)
 
   defp observation_terms(observations), do: Enum.map(observations, fn {sat, pr} -> {sat, pr / 1.0} end)
+
+  defp checked_observation_terms(observations) do
+    observations
+    |> Enum.reduce_while({:ok, []}, fn
+      {sat, pr}, {:ok, acc} when is_binary(sat) ->
+        case Numbers.finite_float(pr, on_error: fn _ -> :invalid_input end) do
+          {:ok, pr_f} -> {:cont, {:ok, [{sat, pr_f} | acc]}}
+          {:error, _} = err -> {:halt, err}
+        end
+
+      _, _ ->
+        {:halt, {:error, :invalid_input}}
+    end)
+    |> case do
+      {:ok, rev} -> {:ok, Enum.reverse(rev)}
+      {:error, _} = err -> err
+    end
+  end
+
+  defp checked_correction_terms(corrections) do
+    corrections
+    |> Map.to_list()
+    |> checked_observation_terms()
+  end
 
   defp initial_guess(opts) do
     case Keyword.get(opts, :initial_guess, @default_initial_guess) do
