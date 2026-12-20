@@ -89,10 +89,13 @@ defmodule Sidereon.GNSS.Observables do
   alias Sidereon.GNSS.{Broadcast, PreciseEphemeris, SP3, Time}
   alias Sidereon.GNSS.Core.Constants
   alias Sidereon.GNSS.Core.Types
+  alias Sidereon.GNSS.Ionosphere.SlantPolicy
   alias Sidereon.GNSS.PreciseEphemeris.Interpolant
   alias Sidereon.GNSS.PreciseEphemeris.InterpolantArtifact
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.UtcDateTime
+  alias Sidereon.Validation.{Numbers, Options, Terms}
 
   @type vec3 :: {float(), float(), float()}
 
@@ -110,6 +113,21 @@ defmodule Sidereon.GNSS.Observables do
           sat_pos_ecef_m: vec3(),
           sat_velocity_m_s: vec3()
         }
+
+  @type media_corrections :: %{
+          troposphere_m: float(),
+          ionosphere_m: float(),
+          total_m: float()
+        }
+
+  @type media_observables :: %{
+          prediction: observables(),
+          range_m: float(),
+          media: media_corrections()
+        }
+
+  @type ephemeris_source ::
+          SP3.t() | Broadcast.t() | PreciseEphemeris.t() | Interpolant.t() | InterpolantArtifact.t()
 
   @typedoc "Structured error detail returned by the additive detailed prediction API."
   @type ionex_missing_nodes_detail :: %{
@@ -290,62 +308,168 @@ defmodule Sidereon.GNSS.Observables do
 
   @doc """
   Predict observables for many `{satellite_id, receiver_ecef, epoch}` requests
-  against one loaded SP3 product in a single NIF call.
+  against one loaded ephemeris source (`SP3`, `Broadcast`, `PreciseEphemeris`,
+  `Interpolant`, or `InterpolantArtifact`) in a single NIF call.
 
   Each request is fully independent (its own satellite, receiver, and epoch), so
   one batch can mix many satellites, receivers, and epochs. The result list is
   index-aligned with `requests`: element `i` is `{:ok, observables}` or
   `{:error, reason}` for `requests[i]`, so one bad request does not sink the
-  batch. The valid requests are predicted as a batch inside the core (one
-  boundary crossing); options are the same as `predict/5`.
+  batch.
+
+  ## Options
+
+    * `:carrier_hz` - carrier frequency for Doppler (default GPS L1)
+    * `:light_time` - boolean (default `true`)
+    * `:sagnac` - boolean (default `true`)
+    * `:parallel` - boolean (default `false`); parallel execution matches serial
+      execution bit for bit.
   """
-  @spec predict_batch(SP3.t(), [{String.t(), vec3() | map(), NaiveDateTime.t()}], keyword()) ::
+  @spec predict_batch(ephemeris_source(), [{String.t(), vec3() | map(), NaiveDateTime.t() | DateTime.t()}], keyword()) ::
           [{:ok, observables()} | {:error, term()}]
-  def predict_batch(%SP3{handle: handle}, requests, opts \\ []) when is_list(requests) do
-    carrier_hz = Keyword.get(opts, :carrier_hz, Constants.gps_l1_hz())
-    light_time? = Keyword.get(opts, :light_time, true)
-    sagnac? = Keyword.get(opts, :sagnac, true)
+  def predict_batch(source, requests, opts \\ [])
 
-    prepared = Enum.map(requests, &prepare_batch_request/1)
-    nif_requests = for {:ok, {tuple, _epoch}} <- prepared, do: tuple
+  def predict_batch(%SP3{handle: handle} = source, requests, opts) when is_list(requests) do
+    if is_list(opts) and Keyword.keyword?(opts) and Keyword.get(opts, :parallel, false) == true do
+      do_generic_predict_batch(source, requests, opts, false)
+    else
+      carrier_hz = Keyword.get(opts, :carrier_hz, Constants.gps_l1_hz())
+      light_time? = Keyword.get(opts, :light_time, true)
+      sagnac? = Keyword.get(opts, :sagnac, true)
 
-    nif_results =
-      case nif_requests do
-        [] -> []
-        _ -> NIF.sp3_predict_batch(handle, nif_requests, carrier_hz, light_time?, sagnac?)
-      end
+      prepared = Enum.map(requests, &prepare_batch_request/1)
+      nif_requests = for {:ok, {tuple, _epoch}} <- prepared, do: tuple
 
-    stitch_batch(prepared, nif_results)
+      nif_results =
+        case nif_requests do
+          [] -> []
+          _ -> NIF.sp3_predict_batch(handle, nif_requests, carrier_hz, light_time?, sagnac?)
+        end
+
+      stitch_batch(prepared, nif_results)
+    end
   rescue
     e in ErlangError ->
       error = NifCall.error(e, __STACKTRACE__, :sp3_predict_batch)
       Enum.map(requests, fn _ -> error end)
   end
 
+  def predict_batch(source, requests, opts) when is_list(requests) do
+    do_generic_predict_batch(source, requests, opts, false)
+  end
+
   @doc "Predict a request batch with one structured result per original request."
   @spec predict_batch_detailed(
-          SP3.t(),
-          [{String.t(), vec3() | map(), NaiveDateTime.t()}],
+          ephemeris_source(),
+          [{String.t(), vec3() | map(), NaiveDateTime.t() | DateTime.t()}],
           keyword()
         ) :: [{:ok, observables()} | {:error, prediction_error()}]
-  def predict_batch_detailed(%SP3{handle: handle}, requests, opts \\ []) when is_list(requests) do
-    carrier_hz = Keyword.get(opts, :carrier_hz, Constants.gps_l1_hz())
-    light_time? = Keyword.get(opts, :light_time, true)
-    sagnac? = Keyword.get(opts, :sagnac, true)
-    prepared = Enum.map(requests, &prepare_batch_request/1)
-    nif_requests = for {:ok, {tuple, _epoch}} <- prepared, do: tuple
+  def predict_batch_detailed(source, requests, opts \\ [])
 
-    nif_results =
-      case nif_requests do
-        [] -> []
-        _ -> NIF.sp3_predict_batch_detailed(handle, nif_requests, carrier_hz, light_time?, sagnac?)
-      end
+  def predict_batch_detailed(%SP3{handle: handle} = source, requests, opts) when is_list(requests) do
+    if is_list(opts) and Keyword.keyword?(opts) and Keyword.get(opts, :parallel, false) == true do
+      do_generic_predict_batch(source, requests, opts, true)
+    else
+      carrier_hz = Keyword.get(opts, :carrier_hz, Constants.gps_l1_hz())
+      light_time? = Keyword.get(opts, :light_time, true)
+      sagnac? = Keyword.get(opts, :sagnac, true)
+      prepared = Enum.map(requests, &prepare_batch_request/1)
+      nif_requests = for {:ok, {tuple, _epoch}} <- prepared, do: tuple
 
-    stitch_batch_detailed(prepared, nif_results)
+      nif_results =
+        case nif_requests do
+          [] -> []
+          _ -> NIF.sp3_predict_batch_detailed(handle, nif_requests, carrier_hz, light_time?, sagnac?)
+        end
+
+      stitch_batch_detailed(prepared, nif_results)
+    end
   rescue
     e in ErlangError ->
       detail = detailed_input_error(NifCall.error(e, __STACKTRACE__, :sp3_predict_batch_detailed))
       Enum.map(requests, fn _ -> {:error, detail} end)
+  end
+
+  def predict_batch_detailed(source, requests, opts) when is_list(requests) do
+    do_generic_predict_batch(source, requests, opts, true)
+  end
+
+  @doc """
+  Predict observables together with neutral-atmosphere (troposphere) and
+  ionosphere media delays for one request.
+
+  Supports `%SP3{}`, `%Broadcast{}`, `%PreciseEphemeris{}`, `%Interpolant{}`,
+  and `%InterpolantArtifact{}` sources. Returns `{:ok, %{prediction: ...,
+  range_m: ..., media: %{troposphere_m: ..., ionosphere_m: ..., total_m: ...}}}`
+  or `{:error, reason}`.
+
+  ## Options
+
+    * `:carrier_hz` - carrier frequency in Hz (default GPS L1)
+    * `:light_time` - boolean (default `true`)
+    * `:sagnac` - boolean (default `true`)
+    * `:extrapolate` - for SP3 sources, allow evaluation outside coverage
+      (default `false`)
+    * `:troposphere` - `false` | `nil` (default), `true` (standard met + Niell),
+      or keyword list / map with `:pressure_hpa`, `:temperature_k`,
+      `:relative_humidity`, and `:mapping` (`:niell` default, or
+      `{:vmf1, ah, aw}`)
+    * `:ionosphere` - `false` | `nil` (default), `{:klobuchar, alpha, beta}`,
+      `{:klobuchar, %{alpha: alpha, beta: beta}}`,
+      `{:galileo_nequick_g, ai0, ai1, ai2}`,
+      `{:galileo_nequick_g, %{ai0: ai0, ai1: ai1, ai2: ai2}}`,
+      `{:ionex, handle}`, or `{:ionex_with_policy, handle, policy}`
+  """
+  @spec predict_with_media(
+          ephemeris_source(),
+          String.t(),
+          vec3() | map(),
+          NaiveDateTime.t() | DateTime.t(),
+          keyword()
+        ) :: {:ok, media_observables()} | {:error, term()}
+  def predict_with_media(source, satellite_id, receiver_ecef, epoch, opts \\ []) do
+    do_predict_with_media(source, satellite_id, receiver_ecef, epoch, opts, false)
+  end
+
+  @doc "Detailed sibling of `predict_with_media/5` returning structured core error maps."
+  @spec predict_with_media_detailed(
+          ephemeris_source(),
+          String.t(),
+          vec3() | map(),
+          NaiveDateTime.t() | DateTime.t(),
+          keyword()
+        ) :: {:ok, media_observables()} | {:error, prediction_error()}
+  def predict_with_media_detailed(source, satellite_id, receiver_ecef, epoch, opts \\ []) do
+    do_predict_with_media(source, satellite_id, receiver_ecef, epoch, opts, true)
+  end
+
+  @doc """
+  Predict media-corrected observables for many `{satellite_id, receiver_ecef,
+  epoch}` requests against one loaded ephemeris source in a single NIF call.
+
+  Accepts all options of `predict_with_media/5` (except `:extrapolate`) plus
+  `:parallel` (boolean, default `false`). Returns `{:ok, rows}` where `rows` is
+  index-aligned with `requests` (`{:ok, media_observables()}` or
+  `{:error, reason}` per request), or `{:error, reason}` on invalid call-level
+  arguments or options.
+  """
+  @spec predict_batch_with_media(
+          ephemeris_source(),
+          [{String.t(), vec3() | map(), NaiveDateTime.t() | DateTime.t()}],
+          keyword()
+        ) :: {:ok, [{:ok, media_observables()} | {:error, term()}]} | {:error, term()}
+  def predict_batch_with_media(source, requests, opts \\ []) do
+    do_predict_batch_with_media(source, requests, opts, false)
+  end
+
+  @doc "Detailed sibling of `predict_batch_with_media/3` returning structured error maps per failed row."
+  @spec predict_batch_with_media_detailed(
+          ephemeris_source(),
+          [{String.t(), vec3() | map(), NaiveDateTime.t() | DateTime.t()}],
+          keyword()
+        ) :: {:ok, [{:ok, media_observables()} | {:error, prediction_error()}]} | {:error, term()}
+  def predict_batch_with_media_detailed(source, requests, opts \\ []) do
+    do_predict_batch_with_media(source, requests, opts, true)
   end
 
   # Normalize one batch request into the NIF tuple plus the epoch (kept for the
@@ -991,4 +1115,356 @@ defmodule Sidereon.GNSS.Observables do
     do: {:ok, {a / 1.0, b / 1.0, c / 1.0, d / 1.0}}
 
   defp emission_tuple4(_value, option), do: {:error, {:invalid_option, option}}
+
+  # --- Generic batch and media prediction helpers ---------------------------
+
+  defp do_generic_predict_batch(source, requests, opts, detailed?) do
+    with {:ok, handle} <- placement_source_handle(source),
+         {:ok, parsed} <- validate_batch_options(opts) do
+      sp3? = match?(%SP3{}, source)
+      prepared = Enum.map(requests, &prepare_generic_batch_request(&1, sp3?))
+      nif_requests = for {:ok, {tuple, _epoch}} <- prepared, do: tuple
+
+      nif_results =
+        case nif_requests do
+          [] ->
+            []
+
+          _ ->
+            NIF.observables_predict_batch(
+              handle,
+              nif_requests,
+              parsed.carrier_hz,
+              parsed.light_time,
+              parsed.sagnac,
+              parsed.parallel,
+              detailed?
+            )
+        end
+
+      if detailed?, do: stitch_batch_detailed(prepared, nif_results), else: stitch_batch(prepared, nif_results)
+    else
+      {:error, reason} ->
+        err = if detailed?, do: {:error, detailed_input_error(reason)}, else: {:error, reason}
+        Enum.map(requests, fn _ -> err end)
+    end
+  rescue
+    e in ErlangError ->
+      err = NifCall.error(e, __STACKTRACE__, :observables_predict_batch)
+      out = if detailed?, do: {:error, detailed_input_error(err)}, else: err
+      Enum.map(requests, fn _ -> out end)
+  end
+
+  defp do_predict_with_media(source, satellite_id, receiver_ecef, epoch, opts, detailed?) do
+    result =
+      with {:ok, handle} <- placement_source_handle(source),
+           {:ok, sat_id} <- Terms.binary(satellite_id, fn _ -> {:bad_sat_id, satellite_id} end),
+           {:ok, system_letter, prn} <- Types.parse_sat_id(sat_id),
+           {:ok, receiver} <- validate_receiver_finite(receiver_ecef),
+           {:ok, naive_epoch} <- normalize_epoch_naive(epoch),
+           {:ok, parsed} <- validate_media_options(opts, false),
+           :ok <- validate_source_coverage_media(source, naive_epoch, parsed.extrapolate),
+           {:ok, epoch_term} <- encode_source_epoch(naive_epoch, match?(%SP3{}, source)) do
+        case NIF.observables_predict_with_media(
+               handle,
+               system_letter,
+               prn,
+               epoch_term,
+               receiver,
+               parsed.carrier_hz,
+               parsed.light_time,
+               parsed.sagnac,
+               parsed.troposphere,
+               parsed.ionosphere,
+               detailed?
+             ) do
+          {:ok, raw_media} -> {:ok, to_media_observables_map(raw_media, naive_epoch)}
+          {:error, _} = err -> err
+        end
+      end
+
+    format_media_error(result, detailed?)
+  rescue
+    e in ErlangError ->
+      format_media_error(NifCall.error(e, __STACKTRACE__, :observables_predict_with_media), detailed?)
+  end
+
+  defp do_predict_batch_with_media(source, requests, opts, detailed?) do
+    with {:ok, handle} <- placement_source_handle(source),
+         {:ok, req_list} <- Terms.list(requests, fn _ -> :invalid_requests end),
+         {:ok, parsed} <- validate_media_options(opts, true) do
+      sp3? = match?(%SP3{}, source)
+      prepared = Enum.map(req_list, &prepare_generic_batch_request(&1, sp3?))
+      nif_requests = for {:ok, {tuple, _epoch}} <- prepared, do: tuple
+
+      case nif_requests do
+        [] ->
+          {:ok, stitch_media_batch(prepared, [], detailed?)}
+
+        _ ->
+          case NIF.observables_predict_batch_with_media(
+                 handle,
+                 nif_requests,
+                 parsed.carrier_hz,
+                 parsed.light_time,
+                 parsed.sagnac,
+                 parsed.troposphere,
+                 parsed.ionosphere,
+                 parsed.parallel,
+                 detailed?
+               ) do
+            {:ok, nif_rows} -> {:ok, stitch_media_batch(prepared, nif_rows, detailed?)}
+            {:error, _} = err -> err
+          end
+      end
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :observables_predict_batch_with_media)
+  end
+
+  defp prepare_generic_batch_request({satellite_id, receiver_ecef, epoch}, sp3?) when is_binary(satellite_id) do
+    with {:ok, receiver} <- validate_receiver_finite(receiver_ecef),
+         {:ok, system_letter, prn} <- Types.parse_sat_id(satellite_id),
+         {:ok, naive_epoch} <- normalize_epoch_naive(epoch),
+         {:ok, epoch_term} <- encode_source_epoch(naive_epoch, sp3?) do
+      {:ok, {{system_letter, prn, epoch_term, receiver}, naive_epoch}}
+    end
+  end
+
+  defp prepare_generic_batch_request(_request, _sp3?), do: {:error, :invalid_request}
+
+  defp encode_source_epoch(naive_epoch, true) do
+    with {:ok, {jd_whole, jd_fraction}} <- Time.epoch_to_split_jd(naive_epoch) do
+      {:ok, {:split_jd, jd_whole, jd_fraction}}
+    end
+  end
+
+  defp encode_source_epoch(naive_epoch, false) do
+    with {:ok, t_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(naive_epoch) do
+      {:ok, {:j2000_s, t_j2000_s}}
+    end
+  end
+
+  defp normalize_epoch_naive(%NaiveDateTime{} = dt), do: {:ok, dt}
+
+  defp normalize_epoch_naive(%DateTime{} = dt) do
+    {:ok, dt |> UtcDateTime.to_utc() |> DateTime.to_naive()}
+  rescue
+    _ -> {:error, :bad_epoch}
+  end
+
+  defp normalize_epoch_naive(_other), do: {:error, :bad_epoch}
+
+  defp validate_receiver_finite({x, y, z}) do
+    Numbers.finite_vec3({x, y, z}, on_error: fn _ -> :invalid_receiver end)
+  end
+
+  defp validate_receiver_finite(%{x_m: x, y_m: y, z_m: z}) do
+    Numbers.finite_vec3({x, y, z}, on_error: fn _ -> :invalid_receiver end)
+  end
+
+  defp validate_receiver_finite(_other), do: {:error, :invalid_receiver}
+
+  defp validate_source_coverage_media(%SP3{} = sp3, epoch, extrapolate?) do
+    if extrapolate? or SP3.covers_epoch?(sp3, epoch), do: :ok, else: {:error, :outside_coverage}
+  end
+
+  defp validate_source_coverage_media(_source, _epoch, _extrapolate?), do: :ok
+
+  defp validate_batch_options(opts) do
+    with {:ok, opts} <-
+           Options.validate(opts,
+             allowed: [:carrier_hz, :light_time, :sagnac, :parallel],
+             on_error: &format_opt_error/1
+           ),
+         {:ok, carrier_hz} <-
+           Numbers.finite_float(Keyword.get(opts, :carrier_hz, Constants.gps_l1_hz()),
+             on_error: fn _ -> {:invalid_option, :carrier_hz} end
+           ),
+         {:ok, light_time} <-
+           Terms.boolean(Keyword.get(opts, :light_time, true), fn _ -> {:invalid_option, :light_time} end),
+         {:ok, sagnac} <-
+           Terms.boolean(Keyword.get(opts, :sagnac, true), fn _ -> {:invalid_option, :sagnac} end),
+         {:ok, parallel} <-
+           Terms.boolean(Keyword.get(opts, :parallel, false), fn _ -> {:invalid_option, :parallel} end) do
+      {:ok, %{carrier_hz: carrier_hz, light_time: light_time, sagnac: sagnac, parallel: parallel}}
+    end
+  end
+
+  defp validate_media_options(opts, batch?) do
+    allowed =
+      if batch?,
+        do: [:carrier_hz, :light_time, :sagnac, :troposphere, :ionosphere, :parallel],
+        else: [:carrier_hz, :light_time, :sagnac, :troposphere, :ionosphere, :extrapolate]
+
+    unsupported = if batch?, do: [:extrapolate], else: [:parallel]
+
+    with {:ok, opts} <-
+           Options.validate(opts,
+             allowed: allowed,
+             unsupported: unsupported,
+             on_error: &format_opt_error/1
+           ),
+         {:ok, carrier_hz} <-
+           Numbers.finite_float(Keyword.get(opts, :carrier_hz, Constants.gps_l1_hz()),
+             on_error: fn _ -> {:invalid_option, :carrier_hz} end
+           ),
+         {:ok, light_time} <-
+           Terms.boolean(Keyword.get(opts, :light_time, true), fn _ -> {:invalid_option, :light_time} end),
+         {:ok, sagnac} <-
+           Terms.boolean(Keyword.get(opts, :sagnac, true), fn _ -> {:invalid_option, :sagnac} end),
+         {:ok, parallel} <-
+           Terms.boolean(Keyword.get(opts, :parallel, false), fn _ -> {:invalid_option, :parallel} end),
+         {:ok, extrapolate} <-
+           Terms.boolean(Keyword.get(opts, :extrapolate, false), fn _ -> {:invalid_option, :extrapolate} end),
+         {:ok, troposphere} <- validate_media_troposphere(Keyword.get(opts, :troposphere, false)),
+         {:ok, ionosphere} <- validate_media_ionosphere(Keyword.get(opts, :ionosphere, false)) do
+      {:ok,
+       %{
+         carrier_hz: carrier_hz,
+         light_time: light_time,
+         sagnac: sagnac,
+         parallel: parallel,
+         extrapolate: extrapolate,
+         troposphere: troposphere,
+         ionosphere: ionosphere
+       }}
+    end
+  end
+
+  defp validate_media_troposphere(false), do: {:ok, nil}
+  defp validate_media_troposphere(nil), do: {:ok, nil}
+
+  defp validate_media_troposphere(true) do
+    {:ok,
+     {SidereonConstants.surface_met_pressure_hpa(), SidereonConstants.surface_met_temperature_k(),
+      SidereonConstants.surface_met_relative_humidity(), :niell}}
+  end
+
+  defp validate_media_troposphere(tropo_opts) do
+    with {:ok, validated} <-
+           Options.validate(tropo_opts,
+             allowed: [:pressure_hpa, :temperature_k, :relative_humidity, :mapping],
+             allow_map: true,
+             on_error: fn _ -> {:invalid_option, :troposphere} end
+           ) do
+      map = if is_map(validated), do: validated, else: Map.new(validated)
+
+      with {:ok, p} <-
+             Numbers.finite_float(
+               Map.get(map, :pressure_hpa, SidereonConstants.surface_met_pressure_hpa()),
+               on_error: fn _ -> {:invalid_option, :troposphere} end
+             ),
+           {:ok, t} <-
+             Numbers.finite_float(
+               Map.get(map, :temperature_k, SidereonConstants.surface_met_temperature_k()),
+               on_error: fn _ -> {:invalid_option, :troposphere} end
+             ),
+           {:ok, rh} <-
+             Numbers.finite_float(
+               Map.get(map, :relative_humidity, SidereonConstants.surface_met_relative_humidity()),
+               on_error: fn _ -> {:invalid_option, :troposphere} end
+             ),
+           {:ok, mapping} <- validate_tropo_mapping(Map.get(map, :mapping, :niell)) do
+        {:ok, {p, t, rh, mapping}}
+      end
+    end
+  end
+
+  defp validate_tropo_mapping(:niell), do: {:ok, :niell}
+
+  defp validate_tropo_mapping({:vmf1, ah, aw}) do
+    with {:ok, ah_f} <- Numbers.finite_float(ah, on_error: fn _ -> {:invalid_option, :troposphere} end),
+         {:ok, aw_f} <- Numbers.finite_float(aw, on_error: fn _ -> {:invalid_option, :troposphere} end) do
+      {:ok, {:vmf1, ah_f, aw_f}}
+    end
+  end
+
+  defp validate_tropo_mapping(_other), do: {:error, {:invalid_option, :troposphere}}
+
+  defp validate_media_ionosphere(nil), do: {:ok, nil}
+  defp validate_media_ionosphere(false), do: {:ok, nil}
+
+  defp validate_media_ionosphere({:klobuchar, %{alpha: alpha, beta: beta}}),
+    do: validate_media_ionosphere({:klobuchar, alpha, beta})
+
+  defp validate_media_ionosphere({:klobuchar, alpha, beta}) do
+    with {:ok, a} <- Numbers.finite_tuple4(alpha, on_error: fn _ -> {:invalid_option, :ionosphere} end),
+         {:ok, b} <- Numbers.finite_tuple4(beta, on_error: fn _ -> {:invalid_option, :ionosphere} end) do
+      {:ok, {:klobuchar, a, b}}
+    end
+  end
+
+  defp validate_media_ionosphere({:galileo_nequick_g, %{ai0: ai0, ai1: ai1, ai2: ai2}}),
+    do: validate_media_ionosphere({:galileo_nequick_g, ai0, ai1, ai2})
+
+  defp validate_media_ionosphere({:galileo_nequick_g, ai0, ai1, ai2}) do
+    with {:ok, a0} <- Numbers.finite_float(ai0, on_error: fn _ -> {:invalid_option, :ionosphere} end),
+         {:ok, a1} <- Numbers.finite_float(ai1, on_error: fn _ -> {:invalid_option, :ionosphere} end),
+         {:ok, a2} <- Numbers.finite_float(ai2, on_error: fn _ -> {:invalid_option, :ionosphere} end) do
+      {:ok, {:galileo_nequick_g, a0, a1, a2}}
+    end
+  end
+
+  defp validate_media_ionosphere({:ionex, handle}) when is_reference(handle),
+    do: {:ok, {:ionex, handle}}
+
+  defp validate_media_ionosphere({:ionex_with_policy, handle, policy}) when is_reference(handle) do
+    with {:ok, policy_term} <- SlantPolicy.to_nif_map(policy) do
+      {:ok, {:ionex_with_policy, handle, policy_term}}
+    end
+  end
+
+  defp validate_media_ionosphere(_other), do: {:error, {:invalid_option, :ionosphere}}
+
+  defp format_opt_error(:not_keyword), do: {:invalid_option, :opts}
+  defp format_opt_error({:wrong_struct, mod}), do: {:invalid_option, {:wrong_struct, mod}}
+  defp format_opt_error({:unsupported, key}), do: {:invalid_option, {:unsupported, key}}
+  defp format_opt_error({:unknown, key}), do: {:invalid_option, key}
+  defp format_opt_error({:conflict, a, b}), do: {:invalid_option, {:conflict, a, b}}
+  defp format_opt_error({:contradicts_data, key, reason}), do: {:invalid_option, {key, reason}}
+
+  defp to_media_observables_map({pred_raw, range_m, {tropo_m, iono_m, total_m}}, epoch) do
+    %{
+      prediction: to_observables_map(pred_raw, epoch),
+      range_m: range_m,
+      media: %{
+        troposphere_m: tropo_m,
+        ionosphere_m: iono_m,
+        total_m: total_m
+      }
+    }
+  end
+
+  defp stitch_media_batch([], _results, _detailed?), do: []
+
+  defp stitch_media_batch([{:error, reason} | rest], results, detailed?) do
+    row = if detailed?, do: {:error, detailed_input_error(reason)}, else: {:error, reason}
+    [row | stitch_media_batch(rest, results, detailed?)]
+  end
+
+  defp stitch_media_batch([{:ok, {_tuple, epoch}} | rest], [result | results], detailed?) do
+    decoded =
+      case result do
+        {:ok, raw_media} -> {:ok, to_media_observables_map(raw_media, epoch)}
+        {:error, %{family: _family, kind: _kind} = detail} -> {:error, detail}
+        {:error, reason} when detailed? -> {:error, detailed_input_error(reason)}
+        {:error, reason} -> {:error, reason}
+      end
+
+    [decoded | stitch_media_batch(rest, results, detailed?)]
+  end
+
+  defp stitch_media_batch([{:ok, {_tuple, _epoch}} | rest], [], detailed?) do
+    row =
+      if detailed?,
+        do: {:error, detailed_input_error(:missing_prediction_result)},
+        else: {:error, :missing_prediction_result}
+
+    [row | stitch_media_batch(rest, [], detailed?)]
+  end
+
+  defp format_media_error({:error, %{family: _family, kind: _kind} = detail}, true), do: {:error, detail}
+  defp format_media_error({:error, reason}, true), do: {:error, detailed_input_error(reason)}
+  defp format_media_error(other, _detailed?), do: other
 end

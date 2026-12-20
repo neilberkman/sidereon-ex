@@ -1008,7 +1008,7 @@ fn tec_grid_error_to_term<'a>(env: Env<'a>, err: TecGridError) -> Term<'a> {
 /// [`IonexSlantPolicy::default`] and each choice is applied through its public
 /// builder. An unknown name for any of the three is an error; none of them falls
 /// back to a default.
-fn decode_slant_policy(term: SlantPolicyTerm) -> NifResult<IonexSlantPolicy> {
+pub(crate) fn decode_slant_policy(term: SlantPolicyTerm) -> NifResult<IonexSlantPolicy> {
     let coverage = if term.coverage == atoms::strict() {
         IonexCoveragePolicy::Strict
     } else if term.coverage == atoms::hold() {

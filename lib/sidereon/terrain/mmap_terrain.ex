@@ -27,6 +27,7 @@ defmodule Sidereon.Terrain.MmapTerrain do
   alias Sidereon.NIF
   alias Sidereon.NifCall
   alias Sidereon.Terrain.MmapTerrain
+  alias Sidereon.Validation.Terms
 
   @max_checksum64 0xFFFF_FFFF_FFFF_FFFF
   @min_signed_i32 -2_147_483_648
@@ -698,6 +699,42 @@ defmodule Sidereon.Terrain.MmapTerrain do
 
   def from_path_attested(path, claimed_checksum64) when is_binary(path) do
     {:error, {:invalid_checksum64, claimed_checksum64}}
+  end
+
+  @doc """
+  Build a canonical terrain store from a DTED tile tree and open it directly
+  without re-hashing the tile payloads just built.
+
+  The underlying bytes are byte-identical to `dted_tree_to_mmap_store/1`, and
+  the returned handle reports `digest_provenance/1` as `:verified`.
+  """
+  @spec from_dted_tree(String.t()) :: {:ok, t()} | {:error, terrain_store_error() | term()}
+  def from_dted_tree(root) do
+    with {:ok, path} <- Terms.binary(root, fn _ -> :invalid_path end) do
+      NIF.terrain_store_mmap_from_dted_tree(path)
+      |> store_handle_result()
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :terrain_store_mmap_from_dted_tree)
+  end
+
+  @doc """
+  Build a canonical terrain store from an explicit DTED tile list and open it
+  directly without re-hashing the tile payloads just built.
+
+  The underlying bytes are byte-identical to `dted_tile_list_to_mmap_store/1`,
+  and the returned handle reports `digest_provenance/1` as `:verified`.
+  """
+  @spec from_dted_tile_list([DtedTileListEntry.t() | map() | tuple()]) ::
+          {:ok, t()} | {:error, terrain_store_error() | term()}
+  def from_dted_tile_list(entries) do
+    with {:ok, list} <- Terms.list(entries, fn _ -> :invalid_tile_list end),
+         {:ok, terms} <- dted_tile_list_terms(list) do
+      NIF.terrain_store_mmap_from_dted_tile_list(terms)
+      |> store_handle_result()
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :terrain_store_mmap_from_dted_tile_list)
   end
 
   @doc """

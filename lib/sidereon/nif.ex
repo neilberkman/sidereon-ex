@@ -5197,4 +5197,44 @@ defmodule Sidereon.NIF do
 
   def ccsds_cuc_encode(_epoch, _coarse_octets, _fine_octets, _coarse_seconds, _fine_fraction, _include_p_field),
     do: :erlang.nif_error(:nif_not_loaded)
+
+  # --- Batch observables with media & direct MmapTerrain DTED builders ---
+  def observables_predict_batch(
+        _source,
+        _requests,
+        _carrier_hz,
+        _light_time,
+        _sagnac,
+        _parallel,
+        _detailed
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def observables_predict_with_media(
+        _source,
+        _system_letter,
+        _prn,
+        _epoch_term,
+        _receiver_ecef_m,
+        _carrier_hz,
+        _light_time,
+        _sagnac,
+        _troposphere,
+        _ionosphere,
+        _detailed
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def observables_predict_batch_with_media(
+        _source,
+        _requests,
+        _carrier_hz,
+        _light_time,
+        _sagnac,
+        _troposphere,
+        _ionosphere,
+        _parallel,
+        _detailed
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def terrain_store_mmap_from_dted_tree(_root), do: :erlang.nif_error(:nif_not_loaded)
+  def terrain_store_mmap_from_dted_tile_list(_entries), do: :erlang.nif_error(:nif_not_loaded)
 end
