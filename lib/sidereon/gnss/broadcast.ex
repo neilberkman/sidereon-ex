@@ -778,9 +778,12 @@ defmodule Sidereon.GNSS.Broadcast do
     * `:beidou_spp_signals` - `{first, second}` pair of BeiDou SPP signals
       (`:b1i`, `:b2i`, `:b3i`, or `:b1c`), defaulting to `{:b1i, :b3i}`.
   """
+  @allowed_parse_options [:message_preference, :selection_policy, :beidou_spp_signals]
+
   @spec parse(String.t(), keyword()) :: {:ok, t()} | {:error, term()}
   def parse(text, opts \\ []) when is_binary(text) and is_list(opts) do
-    with {:ok, pref_str} <- encode_preference(Keyword.get(opts, :message_preference, :legacy)),
+    with :ok <- validate_parse_options(opts),
+         {:ok, pref_str} <- encode_preference(Keyword.get(opts, :message_preference, :legacy)),
          {:ok, policy_str} <- encode_selection_policy(Keyword.get(opts, :selection_policy, :rtklib_nearest_reference)),
          {:ok, {first_str, second_str}} <-
            encode_beidou_spp_signal_pair(Keyword.get(opts, :beidou_spp_signals, {:b1i, :b3i})) do
@@ -799,6 +802,17 @@ defmodule Sidereon.GNSS.Broadcast do
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_parse)
+  end
+
+  defp validate_parse_options(opts) do
+    if Keyword.keyword?(opts) do
+      case Enum.find(Keyword.keys(opts), &(&1 not in @allowed_parse_options)) do
+        nil -> :ok
+        unknown -> {:error, {:invalid_option, unknown}}
+      end
+    else
+      {:error, {:invalid_option, :opts}}
+    end
   end
 
   @doc """

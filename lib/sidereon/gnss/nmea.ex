@@ -471,159 +471,249 @@ defmodule Sidereon.GNSS.NMEA do
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :nmea_parse_messages_with_options)
   end
 
+  @gns_writer_keys [
+    :time,
+    :time_seconds_of_day,
+    :latitude,
+    :latitude_deg,
+    :longitude,
+    :longitude_deg,
+    :coordinate_decimals,
+    :mode_indicator,
+    :satellites_used,
+    :hdop,
+    :altitude_msl_m,
+    :geoid_separation_m,
+    :differential_age_s,
+    :differential_station_id,
+    :navigational_status
+  ]
+  @gns_conflicts [
+    {:time, :time_seconds_of_day},
+    {:latitude, :latitude_deg},
+    {:longitude, :longitude_deg}
+  ]
+  @hdt_writer_keys [:heading_true_deg]
+  @ths_writer_keys [:heading_true_deg, :mode]
+  @rot_writer_keys [:rate_of_turn_deg_min, :status]
+  @vtg_writer_keys [:course_true_deg, :course_magnetic_deg, :speed_kn, :speed_kmh, :faa_mode]
+  @gst_writer_keys [
+    :time,
+    :time_seconds_of_day,
+    :rms_range_residual_m,
+    :semi_major_error_m,
+    :semi_minor_error_m,
+    :orientation_deg,
+    :latitude_sigma_m,
+    :longitude_sigma_m,
+    :altitude_sigma_m
+  ]
+  @gst_conflicts [{:time, :time_seconds_of_day}]
+  @proprietary_writer_keys [:talker, :fields, :checksum, :include_checksum]
+  @proprietary_conflicts [{:checksum, :include_checksum}]
+
   @doc """
   Write a checksummed multi-constellation `GNS` sentence.
   """
   @spec write_gns(keyword() | map() | Gns.t()) :: {:ok, String.t()} | {:error, term()}
   def write_gns(fields) when is_list(fields) or is_map(fields) do
-    write_gns(get_field(fields, :talker, "GN"), fields)
+    with {:ok, talker, rest} <- extract_writer_talker(fields, "GN", Gns) do
+      write_gns(talker, rest)
+    end
   end
+
+  def write_gns(_other), do: {:error, "expected Gns struct, map, or keyword list"}
 
   @doc """
   Write a checksummed multi-constellation `GNS` sentence with an explicit two-character talker.
   """
   @spec write_gns(String.t(), keyword() | map() | Gns.t()) :: {:ok, String.t()} | {:error, term()}
   def write_gns(talker, fields) when is_binary(talker) and (is_list(fields) or is_map(fields)) do
-    NIF.nmea_write_gns(%{
-      talker: talker,
-      time: get_field(fields, :time, nil),
-      time_seconds_of_day: get_field(fields, :time_seconds_of_day, nil),
-      latitude: get_field(fields, :latitude, nil),
-      latitude_deg: get_field(fields, :latitude_deg, nil),
-      longitude: get_field(fields, :longitude, nil),
-      longitude_deg: get_field(fields, :longitude_deg, nil),
-      coordinate_decimals: get_field(fields, :coordinate_decimals, 4),
-      mode_indicator: get_field(fields, :mode_indicator, []),
-      satellites_used: get_field(fields, :satellites_used, nil),
-      hdop: get_field(fields, :hdop, nil),
-      altitude_msl_m: get_field(fields, :altitude_msl_m, nil),
-      geoid_separation_m: get_field(fields, :geoid_separation_m, nil),
-      differential_age_s: get_field(fields, :differential_age_s, nil),
-      differential_station_id: get_field(fields, :differential_station_id, nil),
-      navigational_status: get_field(fields, :navigational_status, nil)
-    })
+    with :ok <- validate_writer_fields(fields, @gns_writer_keys, @gns_conflicts, Gns) do
+      NIF.nmea_write_gns(%{
+        talker: talker,
+        time: get_field(fields, :time, nil),
+        time_seconds_of_day: get_field(fields, :time_seconds_of_day, nil),
+        latitude: get_field(fields, :latitude, nil),
+        latitude_deg: get_field(fields, :latitude_deg, nil),
+        longitude: get_field(fields, :longitude, nil),
+        longitude_deg: get_field(fields, :longitude_deg, nil),
+        coordinate_decimals: get_field(fields, :coordinate_decimals, 4),
+        mode_indicator: get_field(fields, :mode_indicator, []),
+        satellites_used: get_field(fields, :satellites_used, nil),
+        hdop: get_field(fields, :hdop, nil),
+        altitude_msl_m: get_field(fields, :altitude_msl_m, nil),
+        geoid_separation_m: get_field(fields, :geoid_separation_m, nil),
+        differential_age_s: get_field(fields, :differential_age_s, nil),
+        differential_station_id: get_field(fields, :differential_station_id, nil),
+        navigational_status: get_field(fields, :navigational_status, nil)
+      })
+    end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :nmea_write_gns)
   end
+
+  def write_gns(_talker, _fields), do: {:error, "expected binary talker and Gns struct, map, or keyword list"}
 
   @doc """
   Write a checksummed true-heading `HDT` sentence.
   """
   @spec write_hdt(keyword() | map() | Hdt.t()) :: {:ok, String.t()} | {:error, term()}
   def write_hdt(fields) when is_list(fields) or is_map(fields) do
-    write_hdt(get_field(fields, :talker, "GP"), fields)
+    with {:ok, talker, rest} <- extract_writer_talker(fields, "GP", Hdt) do
+      write_hdt(talker, rest)
+    end
   end
+
+  def write_hdt(_other), do: {:error, "expected Hdt struct, map, or keyword list"}
 
   @doc """
   Write a checksummed true-heading `HDT` sentence with an explicit talker.
   """
   @spec write_hdt(String.t(), keyword() | map() | Hdt.t()) :: {:ok, String.t()} | {:error, term()}
   def write_hdt(talker, fields) when is_binary(talker) and (is_list(fields) or is_map(fields)) do
-    NIF.nmea_write_hdt(%{
-      talker: talker,
-      heading_true_deg: get_field(fields, :heading_true_deg, nil)
-    })
+    with :ok <- validate_writer_fields(fields, @hdt_writer_keys, [], Hdt) do
+      NIF.nmea_write_hdt(%{
+        talker: talker,
+        heading_true_deg: get_field(fields, :heading_true_deg, nil)
+      })
+    end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :nmea_write_hdt)
   end
+
+  def write_hdt(_talker, _fields), do: {:error, "expected binary talker and Hdt struct, map, or keyword list"}
 
   @doc """
   Write a checksummed true-heading-and-status `THS` sentence.
   """
   @spec write_ths(keyword() | map() | Ths.t()) :: {:ok, String.t()} | {:error, term()}
   def write_ths(fields) when is_list(fields) or is_map(fields) do
-    write_ths(get_field(fields, :talker, "GN"), fields)
+    with {:ok, talker, rest} <- extract_writer_talker(fields, "GN", Ths) do
+      write_ths(talker, rest)
+    end
   end
+
+  def write_ths(_other), do: {:error, "expected Ths struct, map, or keyword list"}
 
   @doc """
   Write a checksummed true-heading-and-status `THS` sentence with an explicit talker.
   """
   @spec write_ths(String.t(), keyword() | map() | Ths.t()) :: {:ok, String.t()} | {:error, term()}
   def write_ths(talker, fields) when is_binary(talker) and (is_list(fields) or is_map(fields)) do
-    NIF.nmea_write_ths(%{
-      talker: talker,
-      heading_true_deg: get_field(fields, :heading_true_deg, nil),
-      mode: get_field(fields, :mode, nil)
-    })
+    with :ok <- validate_writer_fields(fields, @ths_writer_keys, [], Ths) do
+      NIF.nmea_write_ths(%{
+        talker: talker,
+        heading_true_deg: get_field(fields, :heading_true_deg, nil),
+        mode: get_field(fields, :mode, nil)
+      })
+    end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :nmea_write_ths)
   end
+
+  def write_ths(_talker, _fields), do: {:error, "expected binary talker and Ths struct, map, or keyword list"}
 
   @doc """
   Write a checksummed rate-of-turn `ROT` sentence.
   """
   @spec write_rot(keyword() | map() | Rot.t()) :: {:ok, String.t()} | {:error, term()}
   def write_rot(fields) when is_list(fields) or is_map(fields) do
-    write_rot(get_field(fields, :talker, "GP"), fields)
+    with {:ok, talker, rest} <- extract_writer_talker(fields, "GP", Rot) do
+      write_rot(talker, rest)
+    end
   end
+
+  def write_rot(_other), do: {:error, "expected Rot struct, map, or keyword list"}
 
   @doc """
   Write a checksummed rate-of-turn `ROT` sentence with an explicit talker.
   """
   @spec write_rot(String.t(), keyword() | map() | Rot.t()) :: {:ok, String.t()} | {:error, term()}
   def write_rot(talker, fields) when is_binary(talker) and (is_list(fields) or is_map(fields)) do
-    NIF.nmea_write_rot(%{
-      talker: talker,
-      rate_of_turn_deg_min: get_field(fields, :rate_of_turn_deg_min, nil),
-      status: normalize_rmc_status(get_field(fields, :status, nil))
-    })
+    with :ok <- validate_writer_fields(fields, @rot_writer_keys, [], Rot),
+         {:ok, status} <- normalize_rmc_status(get_field(fields, :status, nil)) do
+      NIF.nmea_write_rot(%{
+        talker: talker,
+        rate_of_turn_deg_min: get_field(fields, :rate_of_turn_deg_min, nil),
+        status: status
+      })
+    end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :nmea_write_rot)
   end
+
+  def write_rot(_talker, _fields), do: {:error, "expected binary talker and Rot struct, map, or keyword list"}
 
   @doc """
   Write a checksummed course-and-speed `VTG` sentence.
   """
   @spec write_vtg(keyword() | map()) :: {:ok, String.t()} | {:error, term()}
   def write_vtg(fields) when is_list(fields) or is_map(fields) do
-    write_vtg(get_field(fields, :talker, "GP"), fields)
+    with {:ok, talker, rest} <- extract_writer_talker(fields, "GP", nil) do
+      write_vtg(talker, rest)
+    end
   end
+
+  def write_vtg(_other), do: {:error, "expected map or keyword list"}
 
   @doc """
   Write a checksummed course-and-speed `VTG` sentence with an explicit talker.
   """
   @spec write_vtg(String.t(), keyword() | map()) :: {:ok, String.t()} | {:error, term()}
   def write_vtg(talker, fields) when is_binary(talker) and (is_list(fields) or is_map(fields)) do
-    NIF.nmea_write_vtg(%{
-      talker: talker,
-      course_true_deg: get_field(fields, :course_true_deg, nil),
-      course_magnetic_deg: get_field(fields, :course_magnetic_deg, nil),
-      speed_kn: get_field(fields, :speed_kn, nil),
-      speed_kmh: get_field(fields, :speed_kmh, nil),
-      faa_mode: get_field(fields, :faa_mode, nil)
-    })
+    with :ok <- validate_writer_fields(fields, @vtg_writer_keys, [], nil) do
+      NIF.nmea_write_vtg(%{
+        talker: talker,
+        course_true_deg: get_field(fields, :course_true_deg, nil),
+        course_magnetic_deg: get_field(fields, :course_magnetic_deg, nil),
+        speed_kn: get_field(fields, :speed_kn, nil),
+        speed_kmh: get_field(fields, :speed_kmh, nil),
+        faa_mode: get_field(fields, :faa_mode, nil)
+      })
+    end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :nmea_write_vtg)
   end
+
+  def write_vtg(_talker, _fields), do: {:error, "expected binary talker and map or keyword list"}
 
   @doc """
   Write a checksummed pseudorange-error-statistics `GST` sentence.
   """
   @spec write_gst(keyword() | map()) :: {:ok, String.t()} | {:error, term()}
   def write_gst(fields) when is_list(fields) or is_map(fields) do
-    write_gst(get_field(fields, :talker, "GN"), fields)
+    with {:ok, talker, rest} <- extract_writer_talker(fields, "GN", nil) do
+      write_gst(talker, rest)
+    end
   end
+
+  def write_gst(_other), do: {:error, "expected map or keyword list"}
 
   @doc """
   Write a checksummed pseudorange-error-statistics `GST` sentence with an explicit talker.
   """
   @spec write_gst(String.t(), keyword() | map()) :: {:ok, String.t()} | {:error, term()}
   def write_gst(talker, fields) when is_binary(talker) and (is_list(fields) or is_map(fields)) do
-    NIF.nmea_write_gst(%{
-      talker: talker,
-      time: get_field(fields, :time, nil),
-      time_seconds_of_day: get_field(fields, :time_seconds_of_day, nil),
-      rms_range_residual_m: get_field(fields, :rms_range_residual_m, nil),
-      semi_major_error_m: get_field(fields, :semi_major_error_m, nil),
-      semi_minor_error_m: get_field(fields, :semi_minor_error_m, nil),
-      orientation_deg: get_field(fields, :orientation_deg, nil),
-      latitude_sigma_m: get_field(fields, :latitude_sigma_m, nil),
-      longitude_sigma_m: get_field(fields, :longitude_sigma_m, nil),
-      altitude_sigma_m: get_field(fields, :altitude_sigma_m, nil)
-    })
+    with :ok <- validate_writer_fields(fields, @gst_writer_keys, @gst_conflicts, nil) do
+      NIF.nmea_write_gst(%{
+        talker: talker,
+        time: get_field(fields, :time, nil),
+        time_seconds_of_day: get_field(fields, :time_seconds_of_day, nil),
+        rms_range_residual_m: get_field(fields, :rms_range_residual_m, nil),
+        semi_major_error_m: get_field(fields, :semi_major_error_m, nil),
+        semi_minor_error_m: get_field(fields, :semi_minor_error_m, nil),
+        orientation_deg: get_field(fields, :orientation_deg, nil),
+        latitude_sigma_m: get_field(fields, :latitude_sigma_m, nil),
+        longitude_sigma_m: get_field(fields, :longitude_sigma_m, nil),
+        altitude_sigma_m: get_field(fields, :altitude_sigma_m, nil)
+      })
+    end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :nmea_write_gst)
   end
+
+  def write_gst(_talker, _fields), do: {:error, "expected binary talker and map or keyword list"}
 
   @doc """
   Write a proprietary `$P...` sentence, preserving or computing its checksum state.
@@ -637,19 +727,89 @@ defmodule Sidereon.GNSS.NMEA do
   end
 
   def write_proprietary(fields) when is_list(fields) or is_map(fields) do
-    checksum =
-      case get_field(fields, :checksum, :__unset__) do
-        :__unset__ -> if get_field(fields, :include_checksum, true), do: :valid, else: :missing
-        value -> value
-      end
-
-    NIF.nmea_write_proprietary(%{
-      talker: get_field(fields, :talker, ""),
-      fields: get_field(fields, :fields, []),
-      checksum: checksum
-    })
+    with :ok <- validate_writer_fields(fields, @proprietary_writer_keys, @proprietary_conflicts, nil),
+         {:ok, checksum} <- resolve_proprietary_checksum(fields) do
+      NIF.nmea_write_proprietary(%{
+        talker: get_field(fields, :talker, ""),
+        fields: get_field(fields, :fields, []),
+        checksum: checksum
+      })
+    end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :nmea_write_proprietary)
+  end
+
+  def write_proprietary(_other), do: {:error, "expected ProprietarySentence, map, or keyword list"}
+
+  defp extract_writer_talker(fields, default_talker, expected_struct) do
+    cond do
+      expected_struct != nil and is_struct(fields, expected_struct) ->
+        {:ok, default_talker, fields}
+
+      is_struct(fields) ->
+        {:error, "unexpected struct #{inspect(fields.__struct__)}"}
+
+      is_list(fields) ->
+        if Keyword.keyword?(fields) do
+          {talker, rest} = Keyword.pop(fields, :talker, default_talker)
+          if is_binary(talker), do: {:ok, talker, rest}, else: {:error, "talker must be a binary"}
+        else
+          {:error, "expected keyword list or map"}
+        end
+
+      is_map(fields) ->
+        {talker, rest} = Map.pop(fields, :talker, default_talker)
+        if is_binary(talker), do: {:ok, talker, rest}, else: {:error, "talker must be a binary"}
+    end
+  end
+
+  defp validate_writer_fields(fields, allowed_keys, conflicts, expected_struct) do
+    cond do
+      expected_struct != nil and is_struct(fields, expected_struct) ->
+        :ok
+
+      is_struct(fields) ->
+        {:error, "unexpected struct #{inspect(fields.__struct__)}"}
+
+      is_list(fields) ->
+        if Keyword.keyword?(fields) do
+          keys = Keyword.keys(fields)
+          check_writer_keys(keys, allowed_keys, conflicts)
+        else
+          {:error, "expected keyword list or map"}
+        end
+
+      is_map(fields) ->
+        keys = Map.keys(fields)
+        check_writer_keys(keys, allowed_keys, conflicts)
+    end
+  end
+
+  defp check_writer_keys(keys, allowed_keys, conflicts) do
+    case Enum.find(keys, &(&1 not in allowed_keys)) do
+      nil ->
+        case Enum.find(conflicts, fn {a, b} -> a in keys and b in keys end) do
+          nil -> :ok
+          {a, b} -> {:error, "conflicting NMEA fields #{inspect(a)} and #{inspect(b)}"}
+        end
+
+      unknown ->
+        {:error, "unknown NMEA field #{inspect(unknown)}"}
+    end
+  end
+
+  defp resolve_proprietary_checksum(fields) do
+    case get_field(fields, :checksum, :__unset__) do
+      :__unset__ ->
+        case get_field(fields, :include_checksum, true) do
+          true -> {:ok, :valid}
+          false -> {:ok, :missing}
+          other -> {:error, "include_checksum must be a boolean, got #{inspect(other)}"}
+        end
+
+      value ->
+        {:ok, value}
+    end
   end
 
   defp parse_options(%ParseOptions{allow_proprietary: ap, require_checksum: rc}) when is_boolean(ap) and is_boolean(rc),
@@ -703,11 +863,12 @@ defmodule Sidereon.GNSS.NMEA do
   defp message_kind_atom("proprietary"), do: :proprietary
   defp message_kind_atom(other), do: kind_atom(other)
 
-  defp normalize_rmc_status(nil), do: nil
-  defp normalize_rmc_status(:valid), do: "valid"
-  defp normalize_rmc_status(:warning), do: "warning"
-  defp normalize_rmc_status({:other, ch}) when is_binary(ch), do: "other:" <> ch
-  defp normalize_rmc_status(value) when is_binary(value), do: value
+  defp normalize_rmc_status(nil), do: {:ok, nil}
+  defp normalize_rmc_status(:valid), do: {:ok, "valid"}
+  defp normalize_rmc_status(:warning), do: {:ok, "warning"}
+  defp normalize_rmc_status({:other, ch}) when is_binary(ch), do: {:ok, "other:" <> ch}
+  defp normalize_rmc_status(value) when is_binary(value), do: {:ok, value}
+  defp normalize_rmc_status(other), do: {:error, "invalid ROT status #{inspect(other)}"}
 
   defp decode_sentences(sentences), do: Enum.map(sentences, &decode_sentence(&1, %{}))
 

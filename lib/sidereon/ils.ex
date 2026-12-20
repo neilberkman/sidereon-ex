@@ -27,7 +27,8 @@ defmodule Sidereon.ILS do
     @doc "Build LAMBDA search options from keyword overrides."
     @spec new(keyword()) :: t()
     def new(opts \\ []) when is_list(opts) do
-      %__MODULE__{iteration_limit: Keyword.get(opts, :iteration_limit, @default_iteration_limit)}
+      opts = Keyword.validate!(opts, iteration_limit: @default_iteration_limit)
+      %__MODULE__{iteration_limit: Keyword.fetch!(opts, :iteration_limit)}
     end
   end
 
@@ -154,14 +155,23 @@ defmodule Sidereon.ILS do
 
   defp decode_result({:error, reason}), do: {:error, reason}
 
-  defp extract_iteration_limit(%LambdaSearchOptions{iteration_limit: limit}) when is_integer(limit) and limit >= 0,
-    do: {:ok, limit}
+  @max_usize 18_446_744_073_709_551_615
+
+  defp extract_iteration_limit(%LambdaSearchOptions{iteration_limit: limit})
+       when is_integer(limit) and limit >= 0 and limit <= @max_usize,
+       do: {:ok, limit}
 
   defp extract_iteration_limit(opts) when is_list(opts) do
     if Keyword.keyword?(opts) do
-      case Keyword.get(opts, :iteration_limit, 1_000_000) do
-        limit when is_integer(limit) and limit >= 0 -> {:ok, limit}
-        _ -> {:error, :invalid_input}
+      case Enum.find(Keyword.keys(opts), &(&1 != :iteration_limit)) do
+        nil ->
+          case Keyword.get(opts, :iteration_limit, 1_000_000) do
+            limit when is_integer(limit) and limit >= 0 and limit <= @max_usize -> {:ok, limit}
+            _ -> {:error, :invalid_input}
+          end
+
+        unknown ->
+          {:error, {:invalid_option, unknown}}
       end
     else
       {:error, :invalid_input}

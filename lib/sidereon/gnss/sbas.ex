@@ -112,7 +112,8 @@ defmodule Sidereon.GNSS.SBAS do
     def new(igps, iodi, opts \\ [])
 
     def new(igps, iodi, opts) when is_list(igps) and is_integer(iodi) and iodi in 0..255 and is_list(opts) do
-      with {:ok, model} <- validate_variance_model(Keyword.get(opts, :variance_model, :rtklib_age_scaled)),
+      with :ok <- validate_new_options(opts),
+           {:ok, model} <- validate_variance_model(Keyword.get(opts, :variance_model, :rtklib_age_scaled)),
            {:ok, tuples} <- encode_igps(igps) do
         {:ok, %__MODULE__{handle: NIF.sbas_iono_grid_new(tuples, iodi, model)}}
       end
@@ -121,6 +122,17 @@ defmodule Sidereon.GNSS.SBAS do
     end
 
     def new(_igps, _iodi, _opts), do: {:error, :invalid_input}
+
+    defp validate_new_options(opts) do
+      if Keyword.keyword?(opts) do
+        case Enum.find(Keyword.keys(opts), &(&1 != :variance_model)) do
+          nil -> :ok
+          unknown -> {:error, {:invalid_option, unknown}}
+        end
+      else
+        {:error, {:invalid_option, :opts}}
+      end
+    end
 
     @doc """
     Extract a resource-backed ionospheric grid for `geo_id` from an SBAS
