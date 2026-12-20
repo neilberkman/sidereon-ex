@@ -1,0 +1,339 @@
+{
+  "source": "sidereon-core 3a77edb9d44e4647e548e8359b1be1dd735d369d batch_media_terrain_47",
+  "rx": [
+    "0x4153482260000000",
+    "0xc134aa8833333333",
+    "0x414bc15780000000"
+  ],
+  "sp3_sats": [
+    "G05",
+    "G13",
+    "G15"
+  ],
+  "nav_sats": [
+    "G05",
+    "G13"
+  ],
+  "sp3_media_klob": [
+    {
+      "geometric_range_m": "0x4173c565d487c17e",
+      "range_rate_m_s": "0x4074ca8c40c50c40",
+      "doppler_hz": "0xc09b508b612793be",
+      "sat_clock_s": "0xbeefffb1c76ccdbe",
+      "elevation_deg": "0x40500db9ce2029f8",
+      "azimuth_deg": "0x4062ff516d6e97a1",
+      "transmit_offset_us": 69153,
+      "los_unit": [
+        "0x3fef4cf567209a51",
+        "0xbfa9dda08aeb9709",
+        "0x3fc9d13010884761"
+      ],
+      "sat_pos_ecef_m": [
+        "0x417828cfaec76d8f",
+        "0xc14252d71ca98457",
+        "0x415dd422416dca93"
+      ],
+      "sat_velocity_m_s": [
+        "0x408e2b5a8ac16b3d",
+        "0x4078c99fa9267fc4",
+        "0xc0a6ea7b7f810000"
+      ],
+      "range_m": "0x4173c5661962c844",
+      "troposphere_m": "0x40057033bdcdb3ce",
+      "ionosphere_m": "0x3ff9fa9f4addda75",
+      "total_m": "0x401136c1b19e5084"
+    },
+    {
+      "geometric_range_m": "0x4173aa0d0c2acb60",
+      "range_rate_m_s": "0xbff857aac4b7b500",
+      "doppler_hz": "0x401ffae869af9192",
+      "sat_clock_s": "0x3ef5e612daccf5a3",
+      "elevation_deg": "0x404fa511d2dd1b8a",
+      "azimuth_deg": "0x40763ac4ec64b311",
+      "transmit_offset_us": 68779,
+      "los_unit": [
+        "0x3fdccb150d7e818a",
+        "0xbfc3ec954869e03e",
+        "0x3fec2424356f74c5"
+      ],
+      "sat_pos_ecef_m": [
+        "0x416b55a84d4e03e5",
+        "0xc15168fba88c5ef4",
+        "0x4174c32be977f304"
+      ],
+      "sat_velocity_m_s": [
+        "0x40851499a5fa3c3b",
+        "0x40a52851db2ea6e2",
+        "0x4060908006100000"
+      ],
+      "range_m": "0x4173aa0d518c17e1",
+      "troposphere_m": "0x40059bee756e72e3",
+      "ionosphere_m": "0x3ffa296f95ee6754",
+      "total_m": "0x401158532032d346"
+    },
+    {
+      "geometric_range_m": "0x417459d7b6a43e94",
+      "range_rate_m_s": "0xc07548f33f74092c",
+      "doppler_hz": "0x409bf69b4bc278bc",
+      "sat_clock_s": "0xbf2d1f90e9076759",
+      "elevation_deg": "0x4046a8afc44090b0",
+      "azimuth_deg": "0x40732bfaf25d7ba6",
+      "transmit_offset_us": 71181,
+      "los_unit": [
+        "0x3fc787ab34991b81",
+        "0xbfe43df121b14f9c",
+        "0x3fe8137c5379fee2"
+      ],
+      "sat_pos_ecef_m": [
+        "0x41611f7ea96e53bb",
+        "0xc16c5467e53809e4",
+        "0x4172c7f1224a2183"
+      ],
+      "sat_velocity_m_s": [
+        "0x4094aa4e15435b65",
+        "0x40a17812e24622d8",
+        "0x409140a1891a0000"
+      ],
+      "range_m": "0x417459d80d241e8e",
+      "troposphere_m": "0x400b2018c8d95d56",
+      "ionosphere_m": "0x40001fd7342455ea",
+      "total_m": "0x40159ff7fe7ed9a0"
+    }
+  ],
+  "sp3_media_vmf1": [
+    {
+      "geometric_range_m": "0x4173c565d487c17e",
+      "range_rate_m_s": "0x4074ca8c40c50c40",
+      "doppler_hz": "0xc09b508b612793be",
+      "sat_clock_s": "0xbeefffb1c76ccdbe",
+      "elevation_deg": "0x40500db9ce2029f8",
+      "azimuth_deg": "0x4062ff516d6e97a1",
+      "transmit_offset_us": 69153,
+      "los_unit": [
+        "0x3fef4cf567209a51",
+        "0xbfa9dda08aeb9709",
+        "0x3fc9d13010884761"
+      ],
+      "sat_pos_ecef_m": [
+        "0x417828cfaec76d8f",
+        "0xc14252d71ca98457",
+        "0x415dd422416dca93"
+      ],
+      "sat_velocity_m_s": [
+        "0x408e2b5a8ac16b3d",
+        "0x4078c99fa9267fc4",
+        "0xc0a6ea7b7f810000"
+      ],
+      "range_m": "0x4173c56620292a21",
+      "troposphere_m": "0x40057031c0dbb15d",
+      "ionosphere_m": "0x4000608290d5280a",
+      "total_m": "0x4012e85a28d86cb4"
+    },
+    {
+      "geometric_range_m": "0x4173aa0d0c2acb60",
+      "range_rate_m_s": "0xbff857aac4b7b500",
+      "doppler_hz": "0x401ffae869af9192",
+      "sat_clock_s": "0x3ef5e612daccf5a3",
+      "elevation_deg": "0x404fa511d2dd1b8a",
+      "azimuth_deg": "0x40763ac4ec64b311",
+      "transmit_offset_us": 68779,
+      "los_unit": [
+        "0x3fdccb150d7e818a",
+        "0xbfc3ec954869e03e",
+        "0x3fec2424356f74c5"
+      ],
+      "sat_pos_ecef_m": [
+        "0x416b55a84d4e03e5",
+        "0xc15168fba88c5ef4",
+        "0x4174c32be977f304"
+      ],
+      "sat_velocity_m_s": [
+        "0x40851499a5fa3c3b",
+        "0x40a52851db2ea6e2",
+        "0x4060908006100000"
+      ],
+      "range_m": "0x4173aa0d585c533e",
+      "troposphere_m": "0x40059bec48f1002e",
+      "ionosphere_m": "0x40007cd7a5f7d731",
+      "total_m": "0x40130c61f7746bb0"
+    },
+    {
+      "geometric_range_m": "0x417459d7b6a43e94",
+      "range_rate_m_s": "0xc07548f33f74092c",
+      "doppler_hz": "0x409bf69b4bc278bc",
+      "sat_clock_s": "0xbf2d1f90e9076759",
+      "elevation_deg": "0x4046a8afc44090b0",
+      "azimuth_deg": "0x40732bfaf25d7ba6",
+      "transmit_offset_us": 71181,
+      "los_unit": [
+        "0x3fc787ab34991b81",
+        "0xbfe43df121b14f9c",
+        "0x3fe8137c5379fee2"
+      ],
+      "sat_pos_ecef_m": [
+        "0x41611f7ea96e53bb",
+        "0xc16c5467e53809e4",
+        "0x4172c7f1224a2183"
+      ],
+      "sat_velocity_m_s": [
+        "0x4094aa4e15435b65",
+        "0x40a17812e24622d8",
+        "0x409140a1891a0000"
+      ],
+      "range_m": "0x417459d81494b1b5",
+      "troposphere_m": "0x400b200e417e6fa3",
+      "ionosphere_m": "0x4003d82b4ee5dc8c",
+      "total_m": "0x40177c1cc8322618"
+    }
+  ],
+  "sp3_media_ionex": [
+    {
+      "geometric_range_m": "0x4173c565d487c17e",
+      "range_rate_m_s": "0x4074ca8c40c50c40",
+      "doppler_hz": "0xc09b508b612793be",
+      "sat_clock_s": "0xbeefffb1c76ccdbe",
+      "elevation_deg": "0x40500db9ce2029f8",
+      "azimuth_deg": "0x4062ff516d6e97a1",
+      "transmit_offset_us": 69153,
+      "los_unit": [
+        "0x3fef4cf567209a51",
+        "0xbfa9dda08aeb9709",
+        "0x3fc9d13010884761"
+      ],
+      "sat_pos_ecef_m": [
+        "0x417828cfaec76d8f",
+        "0xc14252d71ca98457",
+        "0x415dd422416dca93"
+      ],
+      "sat_velocity_m_s": [
+        "0x408e2b5a8ac16b3d",
+        "0x4078c99fa9267fc4",
+        "0xc0a6ea7b7f810000"
+      ],
+      "range_m": "0x4173c5662e8e8314",
+      "troposphere_m": "0x40057033bdcdb3ce",
+      "ionosphere_m": "0x4007932d0d715232",
+      "total_m": "0x401681b0659f8300"
+    },
+    {
+      "geometric_range_m": "0x4173aa0d0c2acb60",
+      "range_rate_m_s": "0xbff857aac4b7b500",
+      "doppler_hz": "0x401ffae869af9192",
+      "sat_clock_s": "0x3ef5e612daccf5a3",
+      "elevation_deg": "0x404fa511d2dd1b8a",
+      "azimuth_deg": "0x40763ac4ec64b311",
+      "transmit_offset_us": 68779,
+      "los_unit": [
+        "0x3fdccb150d7e818a",
+        "0xbfc3ec954869e03e",
+        "0x3fec2424356f74c5"
+      ],
+      "sat_pos_ecef_m": [
+        "0x416b55a84d4e03e5",
+        "0xc15168fba88c5ef4",
+        "0x4174c32be977f304"
+      ],
+      "sat_velocity_m_s": [
+        "0x40851499a5fa3c3b",
+        "0x40a52851db2ea6e2",
+        "0x4060908006100000"
+      ],
+      "range_m": "0x4173aa0d665a0dd9",
+      "troposphere_m": "0x40059bee756e72e3",
+      "ionosphere_m": "0x40077bb2c71d8ff6",
+      "total_m": "0x40168bd09e46016c"
+    },
+    {
+      "geometric_range_m": "0x417459d7b6a43e94",
+      "range_rate_m_s": "0xc07548f33f74092c",
+      "doppler_hz": "0x409bf69b4bc278bc",
+      "sat_clock_s": "0xbf2d1f90e9076759",
+      "elevation_deg": "0x4046a8afc44090b0",
+      "azimuth_deg": "0x40732bfaf25d7ba6",
+      "transmit_offset_us": 71181,
+      "los_unit": [
+        "0x3fc787ab34991b81",
+        "0xbfe43df121b14f9c",
+        "0x3fe8137c5379fee2"
+      ],
+      "sat_pos_ecef_m": [
+        "0x41611f7ea96e53bb",
+        "0xc16c5467e53809e4",
+        "0x4172c7f1224a2183"
+      ],
+      "sat_velocity_m_s": [
+        "0x4094aa4e15435b65",
+        "0x40a17812e24622d8",
+        "0x409140a1891a0000"
+      ],
+      "range_m": "0x417459d8255ed89b",
+      "troposphere_m": "0x400b2018c8d95d56",
+      "ionosphere_m": "0x400c3d343a7deceb",
+      "total_m": "0x401baea681aba520"
+    }
+  ],
+  "nav_media_klob": [
+    {
+      "geometric_range_m": "0x417599542dd528a1",
+      "range_rate_m_s": "0x4083c993550438c2",
+      "doppler_hz": "0xc0a9fef1db390821",
+      "sat_clock_s": "0xbef01383d413147b",
+      "elevation_deg": "0x404098bffe39d964",
+      "azimuth_deg": "0x406452dcf65697ed",
+      "transmit_offset_us": 75546,
+      "los_unit": [
+        "0x3fee16f31dd05428",
+        "0x3f7dc981e0a18e04",
+        "0xbfd5c6e6be0cabde"
+      ],
+      "sat_pos_ecef_m": [
+        "0x41792145054e2668",
+        "0xc132272951b2db12",
+        "0xc14f0a27550dd147"
+      ],
+      "sat_velocity_m_s": [
+        "0xc07bf6c1fe1f44f6",
+        "0x40763f2ae77cf60a",
+        "0xc0a8236bd5aec000"
+      ],
+      "range_m": "0x417599549c001522",
+      "troposphere_m": "0x4011961b947235ea",
+      "ionosphere_m": "0x4003e93f17c65c16",
+      "total_m": "0x401b8abb205563f5"
+    },
+    {
+      "geometric_range_m": "0x4173f8895775e210",
+      "range_rate_m_s": "0x406570b81c1d3b88",
+      "doppler_hz": "0xc08c2ada7e5d06c3",
+      "sat_clock_s": "0x3ef6308d30780a38",
+      "elevation_deg": "0x404c6ee5edda8ec0",
+      "azimuth_deg": "0x404c30dcd188ab62",
+      "transmit_offset_us": 69851,
+      "los_unit": [
+        "0x3fe39cb17b1876ae",
+        "0x3fd3a60ad07c4553",
+        "0x3fe74c938f52862c"
+      ],
+      "sat_pos_ecef_m": [
+        "0x41710f6485029d0c",
+        "0x41535bc11b8a837a",
+        "0x4172029804358295"
+      ],
+      "sat_velocity_m_s": [
+        "0x4090ff7ce68acc70",
+        "0x40a0e58a552e069d",
+        "0xc098e0613f8e0000"
+      ],
+      "range_m": "0x4173f889a14d4b98",
+      "troposphere_m": "0x40070bf29eef0ba5",
+      "ionosphere_m": "0x3ffbbf844a7f6cf0",
+      "total_m": "0x401275da6217610e"
+    }
+  ],
+  "terrain": {
+    "checksum64": "18397567760815412345",
+    "tile_count": 2,
+    "h_36_m105_5": "0x405f000000000000",
+    "h_36_m106_5": "0xc028000000000000"
+  }
+}

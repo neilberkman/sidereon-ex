@@ -593,6 +593,42 @@ fn terrain_store_mmap_from_path_attested<'a>(
     }
 }
 
+/// Build a canonical terrain store from a DTED tile tree and open it directly.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn terrain_store_mmap_from_dted_tree<'a>(env: Env<'a>, root: String) -> Term<'a> {
+    match MmapTerrain::from_dted_tree(root) {
+        Ok(terrain) => (
+            atoms::ok(),
+            ResourceArc::new(MmapTerrainResource::new(terrain)),
+        )
+            .encode(env),
+        Err(error) => (atoms::error(), store_error_term(env, error)).encode(env),
+    }
+}
+
+/// Build a canonical terrain store from an explicit DTED tile list and open it directly.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn terrain_store_mmap_from_dted_tile_list<'a>(
+    env: Env<'a>,
+    entries: Vec<DtedTileListEntryTerm>,
+) -> Term<'a> {
+    let entries = entries
+        .into_iter()
+        .map(|entry| {
+            let (lat_index, lon_index) = entry.tile_id;
+            DtedTileListEntry::new(TerrainTileId::new(lat_index, lon_index), entry.path)
+        })
+        .collect::<Vec<_>>();
+    match MmapTerrain::from_dted_tile_list(&entries) {
+        Ok(terrain) => (
+            atoms::ok(),
+            ResourceArc::new(MmapTerrainResource::new(terrain)),
+        )
+            .encode(env),
+        Err(error) => (atoms::error(), store_error_term(env, error)).encode(env),
+    }
+}
+
 /// Return bilinear orthometric terrain height as metres.
 #[rustler::nif]
 fn terrain_store_height_m<'a>(
