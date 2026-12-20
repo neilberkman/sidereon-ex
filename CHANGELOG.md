@@ -297,6 +297,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `passes/4,5`, `visible_from/3,4`), `Sidereon.Ephemeris.position/4`,
   `Sidereon.solid_earth_tide/7,8`, `Sidereon.solid_earth_pole_tide/7`, and
   `Sidereon.GNSS.RTCM.msm_lli/1`.
+- Encoded overflowing binary64 `cost` (`:infinity`) and `cost_delta`
+  (`:infinity | :neg_infinity`) in `Sidereon.LeastSquares.least_squares/1,2`
+  and `Sidereon.LeastSquares.least_squares_drop_one/1,2` instead of raising
+  `ArgumentError` at the NIF boundary.
 
 ## [4.6.0] - 2026-12-19
 

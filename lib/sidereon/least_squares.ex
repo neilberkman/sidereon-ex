@@ -69,8 +69,9 @@ defmodule Sidereon.LeastSquares do
     A single converged trust-region solve.
 
     `jacobian` is the `m`-by-`n` Jacobian at the solution (a list of rows);
-    `status` is the SciPy-compatible termination code (`1` gtol, `2` ftol,
-    `3` xtol, `4` ftol and xtol, `0` max evaluations).
+    `cost` is a finite float or `:infinity` when `0.5 * ||r||^2` overflows
+    binary64; `status` is the SciPy-compatible termination code (`1` gtol,
+    `2` ftol, `3` xtol, `4` ftol and xtol, `0` max evaluations).
     """
     @enforce_keys [
       :x,
@@ -99,7 +100,7 @@ defmodule Sidereon.LeastSquares do
 
     @type t :: %__MODULE__{
             x: [float()],
-            cost: float(),
+            cost: float() | :infinity,
             residuals: [float()],
             jacobian: [[float()]],
             grad: [float()],
@@ -115,7 +116,9 @@ defmodule Sidereon.LeastSquares do
     @moduledoc """
     A leave-one-out sweep: the `base` solve over all rows, one `drops` solve per
     masked residual row (in row order), and `cost_delta` giving how much the
-    optimum cost moves when each row is removed.
+    optimum cost moves when each row is removed. Entries of `cost_delta` are
+    `:infinity` or `:neg_infinity` when one of the two costs overflows binary64
+    and the other is finite.
     """
     alias Sidereon.LeastSquares.Result
 
@@ -125,7 +128,7 @@ defmodule Sidereon.LeastSquares do
     @type t :: %__MODULE__{
             base: Result.t(),
             drops: [Result.t()],
-            cost_delta: [float()]
+            cost_delta: [float() | :infinity | :neg_infinity]
           }
   end
 

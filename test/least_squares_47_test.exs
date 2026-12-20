@@ -2,7 +2,18 @@ defmodule Sidereon.LeastSquares47Test do
   use ExUnit.Case, async: true
 
   alias Sidereon.LeastSquares
-  alias Sidereon.LeastSquares.{BvlsOptions, BvlsResult, NnlsOptions, NnlsResult, QpOptions, QpResult}
+
+  alias Sidereon.LeastSquares.{
+    BvlsOptions,
+    BvlsResult,
+    DropOneReport,
+    NnlsOptions,
+    NnlsResult,
+    QpOptions,
+    QpResult,
+    Result
+  }
+
   alias Sidereon.Test.CoreGolden
 
   @golden CoreGolden.load("least_squares_47.json")
@@ -275,6 +286,39 @@ defmodule Sidereon.LeastSquares47Test do
 
       assert {:error, :invalid_diff_step} = LeastSquares.least_squares(spec, diff_step: :bogus)
       assert {:error, :invalid_diff_step_scaling} = LeastSquares.least_squares(spec, diff_step_scaling: :bogus)
+    end
+
+    test "encodes infinite cost and cost_delta safely on binary64 cost overflow" do
+      for opts <- [[x0: [0.0], max_nfev: 1], [x0: [0.0], max_nfev: 1, subproblem: :minpack_lmpar]] do
+        assert {:ok, %Result{cost: :infinity} = fit} =
+                 LeastSquares.least_squares(%{kind: :linear, a: [[1.0]], b: [1.0e200]}, opts)
+
+        assert Enum.all?(fit.x, &is_float/1)
+        assert Enum.all?(fit.residuals, &is_float/1)
+        assert Enum.all?(fit.grad, &is_float/1)
+        assert is_float(fit.optimality)
+
+        assert {:ok,
+                %DropOneReport{
+                  base: %Result{cost: :infinity},
+                  drops: [%Result{cost: drop0_cost}, %Result{cost: drop1_cost}],
+                  cost_delta: [:neg_infinity, :neg_infinity]
+                }} =
+                 LeastSquares.least_squares_drop_one(
+                   %{kind: :linear, a: [[1.0], [1.0]], b: [1.4e154, 1.4e154]},
+                   opts
+                 )
+
+        assert is_float(drop0_cost)
+        assert is_float(drop1_cost)
+
+        # Undefined infinity - infinity cost difference returns a typed error.
+        assert {:error, :svd_backend_error} =
+                 LeastSquares.least_squares_drop_one(
+                   %{kind: :linear, a: [[1.0], [1.0]], b: [1.0e200, 1.0e200]},
+                   opts
+                 )
+      end
     end
   end
 end
