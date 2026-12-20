@@ -27,6 +27,7 @@ mod positioning_47;
 mod positioning_models;
 mod reference_models;
 mod satellite_events;
+mod time_formats_47;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -112,6 +113,7 @@ fn main() {
             "positioning_47" => positioning_47::write_goldens(&ctx),
             "least_squares_47" => least_squares_47::write_goldens(&ctx),
             "extensions_47" => extensions_47::write_goldens(&ctx),
+            "time_formats_47" => time_formats_47::write_goldens(&ctx),
             other => gnss_surfaces::write_suite(&ctx, other),
         }
         return;
@@ -138,6 +140,7 @@ fn main() {
     positioning_47::write_goldens(&ctx);
     least_squares_47::write_goldens(&ctx);
     extensions_47::write_goldens(&ctx);
+    time_formats_47::write_goldens(&ctx);
 }
 
 fn source(ctx: &Context, what: &str) -> String {

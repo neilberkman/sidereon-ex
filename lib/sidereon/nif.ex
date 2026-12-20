@@ -5104,4 +5104,97 @@ defmodule Sidereon.NIF do
 
   def tca_teme_to_gcrs_position_covariance(_covariance_teme_km2, _jd_whole, _jd_fraction),
     do: :erlang.nif_error(:nif_not_loaded)
+
+  # --- TimeScales split TT ---
+  def eop_time_scales_from_tt_split(_jd_whole, _tt_fraction), do: :erlang.nif_error(:nif_not_loaded)
+
+  def eop_time_scales_from_tt_split_validated(_jd_whole, _tt_fraction, _validity),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  # --- ISO 8601 / RFC 3339 ---
+  def iso8601_constants, do: :erlang.nif_error(:nif_not_loaded)
+
+  def iso8601_parse_datetime(
+        _text,
+        _scale,
+        _allow_24_hour,
+        _require_utc_designator,
+        _allow_space_separator,
+        _allow_ordinal_date,
+        _allow_lowercase
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def iso8601_parse_instant(
+        _text,
+        _scale,
+        _allow_24_hour,
+        _require_utc_designator,
+        _allow_space_separator,
+        _allow_ordinal_date,
+        _allow_lowercase
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def iso8601_format_fixed(_instant, _fractional_digits), do: :erlang.nif_error(:nif_not_loaded)
+  def iso8601_format_full(_instant), do: :erlang.nif_error(:nif_not_loaded)
+
+  def iso8601_format_with_options(_instant, _date_format, _separator, _precision, _utc_suffix),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  # --- GPS coordinate seconds / days & split MJD ---
+  def gps_coord_constants, do: :erlang.nif_error(:nif_not_loaded)
+  def gps_coord_seconds_new(_scale, _whole_s, _frac_s), do: :erlang.nif_error(:nif_not_loaded)
+  def gps_coord_seconds_from_seconds(_scale, _seconds), do: :erlang.nif_error(:nif_not_loaded)
+  def gps_coord_seconds_to_seconds(_scale, _whole_s, _frac_s), do: :erlang.nif_error(:nif_not_loaded)
+  def gps_coord_seconds_to_instant(_scale, _whole_s, _frac_s), do: :erlang.nif_error(:nif_not_loaded)
+  def gps_coord_seconds_from_instant(_instant), do: :erlang.nif_error(:nif_not_loaded)
+  def instant_from_gps_coord_seconds(_scale, _seconds), do: :erlang.nif_error(:nif_not_loaded)
+  def instant_to_gps_coord_seconds(_instant), do: :erlang.nif_error(:nif_not_loaded)
+  def gps_coord_days_new(_scale, _days, _fraction), do: :erlang.nif_error(:nif_not_loaded)
+  def gps_coord_days_to_days(_scale, _days, _fraction), do: :erlang.nif_error(:nif_not_loaded)
+  def gps_coord_days_to_instant(_scale, _days, _fraction), do: :erlang.nif_error(:nif_not_loaded)
+  def gps_coord_days_from_instant(_instant), do: :erlang.nif_error(:nif_not_loaded)
+  def mjd_split_new(_scale, _mjd_whole, _fraction), do: :erlang.nif_error(:nif_not_loaded)
+  def mjd_split_to_mjd(_scale, _mjd_whole, _fraction), do: :erlang.nif_error(:nif_not_loaded)
+  def mjd_split_to_instant(_scale, _mjd_whole, _fraction), do: :erlang.nif_error(:nif_not_loaded)
+  def mjd_split_from_instant(_instant), do: :erlang.nif_error(:nif_not_loaded)
+
+  # --- CCSDS CDS & CUC binary time codes ---
+  def ccsds_time_constants, do: :erlang.nif_error(:nif_not_loaded)
+  def ccsds_cds_p_field_new(_agency_epoch, _day_width, _resolution), do: :erlang.nif_error(:nif_not_loaded)
+  def ccsds_cds_p_field_from_byte(_byte), do: :erlang.nif_error(:nif_not_loaded)
+  def ccsds_cds_p_field_to_byte(_agency_epoch, _day_width, _resolution), do: :erlang.nif_error(:nif_not_loaded)
+  def ccsds_cds_new(_epoch, _day_width, _days, _millis_of_day, _sub_millis), do: :erlang.nif_error(:nif_not_loaded)
+  def ccsds_cds_meta(_epoch, _day_width, _days, _millis_of_day, _sub_millis), do: :erlang.nif_error(:nif_not_loaded)
+
+  def ccsds_cds_to_instant(_epoch, _day_width, _days, _millis_of_day, _sub_millis),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def ccsds_cds_from_instant(_instant, _epoch, _day_width, _resolution), do: :erlang.nif_error(:nif_not_loaded)
+  def ccsds_cds_decode(_bytes, _implicit_p_field, _agency_epoch_mjd), do: :erlang.nif_error(:nif_not_loaded)
+
+  def ccsds_cds_encode(_epoch, _day_width, _days, _millis_of_day, _sub_millis, _include_p_field),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def ccsds_cuc_p_field_new(_agency_epoch, _coarse_octets, _fine_octets, _agency_reserved_bits),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def ccsds_cuc_p_field_from_bytes(_bytes), do: :erlang.nif_error(:nif_not_loaded)
+
+  def ccsds_cuc_p_field_to_bytes(_agency_epoch, _coarse_octets, _fine_octets, _agency_reserved_bits),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def ccsds_cuc_new(_epoch, _coarse_octets, _fine_octets, _coarse_seconds, _fine_fraction),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def ccsds_cuc_p_field(_epoch, _coarse_octets, _fine_octets, _coarse_seconds, _fine_fraction),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def ccsds_cuc_to_instant(_epoch, _coarse_octets, _fine_octets, _coarse_seconds, _fine_fraction),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def ccsds_cuc_from_instant(_instant, _epoch, _coarse_octets, _fine_octets), do: :erlang.nif_error(:nif_not_loaded)
+  def ccsds_cuc_decode(_bytes, _implicit_p_field, _agency_epoch), do: :erlang.nif_error(:nif_not_loaded)
+
+  def ccsds_cuc_encode(_epoch, _coarse_octets, _fine_octets, _coarse_seconds, _fine_fraction, _include_p_field),
+    do: :erlang.nif_error(:nif_not_loaded)
 end
