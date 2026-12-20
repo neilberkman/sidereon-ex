@@ -46,6 +46,156 @@ defmodule Sidereon.GNSS.NMEA do
   @type warning_diagnostic :: %{at: record_ref(), kind: warning_kind()}
   @type diagnostics :: %{skips: [skip_diagnostic()], warnings: [warning_diagnostic()]}
 
+  @typedoc "GNS per-constellation mode indicator."
+  @type gns_mode ::
+          :no_fix
+          | :autonomous
+          | :differential
+          | :precise
+          | :rtk_fixed
+          | :rtk_float
+          | :estimated
+          | :manual
+          | :simulator
+          | {:other, String.t()}
+
+  @typedoc "THS true-heading mode indicator."
+  @type ths_mode ::
+          :autonomous
+          | :estimated
+          | :manual
+          | :simulator
+          | :invalid
+          | {:other, String.t()}
+
+  @typedoc "Observed or requested wire checksum state."
+  @type checksum_state :: {:valid, non_neg_integer()} | {:missing, non_neg_integer()}
+
+  defmodule ParseOptions do
+    @moduledoc """
+    Options for `Sidereon.GNSS.NMEA.parse_message/2` and `parse_messages/2`.
+    """
+    defstruct allow_proprietary: true, require_checksum: false
+
+    @type t :: %__MODULE__{
+            allow_proprietary: boolean(),
+            require_checksum: boolean()
+          }
+  end
+
+  defmodule Gns do
+    @moduledoc """
+    Multi-constellation GNSS fix data (`GNS`) with variable-length mode indicator.
+    """
+    defstruct [
+      :time,
+      :latitude,
+      :longitude,
+      :satellites_used,
+      :hdop,
+      :altitude_msl_m,
+      :geoid_separation_m,
+      :differential_age_s,
+      :differential_station_id,
+      :navigational_status,
+      mode_indicator: []
+    ]
+
+    @type t :: %__MODULE__{
+            time: map() | nil,
+            latitude: map() | nil,
+            longitude: map() | nil,
+            mode_indicator: [NMEA.gns_mode()],
+            satellites_used: non_neg_integer() | nil,
+            hdop: float() | nil,
+            altitude_msl_m: float() | nil,
+            geoid_separation_m: float() | nil,
+            differential_age_s: float() | nil,
+            differential_station_id: non_neg_integer() | nil,
+            navigational_status: String.t() | nil
+          }
+
+    @doc """
+    Return the NMEA 0183 v4.11 mode indicator for `system`, or `nil` when absent
+    or unsupported (`:sbas`).
+    """
+    @spec mode_for_system(t(), atom() | String.t()) :: NMEA.gns_mode() | nil
+    def mode_for_system(%__MODULE__{mode_indicator: modes}, system) do
+      case system_index(system) do
+        nil -> nil
+        index -> Enum.at(modes, index)
+      end
+    end
+
+    defp system_index(:gps), do: 0
+    defp system_index("G"), do: 0
+    defp system_index(:glonass), do: 1
+    defp system_index("R"), do: 1
+    defp system_index(:galileo), do: 2
+    defp system_index("E"), do: 2
+    defp system_index(:beidou), do: 3
+    defp system_index("C"), do: 3
+    defp system_index(:qzss), do: 4
+    defp system_index("J"), do: 4
+    defp system_index(:navic), do: 5
+    defp system_index("I"), do: 5
+    defp system_index(_), do: nil
+  end
+
+  defmodule Hdt do
+    @moduledoc "True heading (`HDT`) in degrees."
+    defstruct [:heading_true_deg]
+
+    @type t :: %__MODULE__{heading_true_deg: float() | nil}
+  end
+
+  defmodule Ths do
+    @moduledoc "True heading and status (`THS`)."
+    defstruct [:heading_true_deg, :mode]
+
+    @type t :: %__MODULE__{heading_true_deg: float() | nil, mode: NMEA.ths_mode() | nil}
+  end
+
+  defmodule Rot do
+    @moduledoc "Rate of turn (`ROT`) in degrees per minute and validity status."
+    defstruct [:rate_of_turn_deg_min, :status]
+
+    @type t :: %__MODULE__{rate_of_turn_deg_min: float() | nil, status: String.t() | nil}
+  end
+
+  defmodule ProprietarySentence do
+    @moduledoc """
+    Proprietary `$P...` NMEA sentence passed through with talker, fields, and
+    checksum state preserved.
+    """
+    @enforce_keys [:talker, :fields, :checksum]
+    defstruct [:talker, :fields, :checksum, :manufacturer_id, :sentence_code]
+
+    @type t :: %__MODULE__{
+            talker: String.t(),
+            fields: [String.t()],
+            checksum: NMEA.checksum_state(),
+            manufacturer_id: String.t() | nil,
+            sentence_code: String.t()
+          }
+
+    @doc "Return the three-character manufacturer code after the leading `P`, or `nil`."
+    @spec manufacturer_id(t()) :: String.t() | nil
+    def manufacturer_id(%__MODULE__{talker: talker}) do
+      if byte_size(talker) >= 4 and ascii?(talker), do: binary_part(talker, 1, 3), else: nil
+    end
+
+    @doc "Return the sentence suffix after the three-character manufacturer code."
+    @spec sentence_code(t()) :: String.t()
+    def sentence_code(%__MODULE__{talker: talker}) do
+      if byte_size(talker) >= 4 and ascii?(talker),
+        do: binary_part(talker, 4, byte_size(talker) - 4),
+        else: ""
+    end
+
+    defp ascii?(bin), do: Enum.all?(:binary.bin_to_list(bin), &(&1 < 128))
+  end
+
   defmodule Sentence do
     @moduledoc """
     One decoded NMEA sentence.
@@ -60,6 +210,43 @@ defmodule Sidereon.GNSS.NMEA do
             body: map(),
             diagnostics: NMEA.diagnostics()
           }
+  end
+
+  defmodule Message do
+    @moduledoc """
+    One decoded extended NMEA message from `parse_message/2` or `parse_messages/2`,
+    including `GNS`, `HDT`, `THS`, `ROT`, proprietary `$P` passthrough sentences,
+    and observed wire checksum state.
+    """
+    @enforce_keys [:checksum, :kind, :body, :diagnostics]
+    defstruct [:talker, :system, :checksum, :kind, :body, :diagnostics]
+
+    @type t :: %__MODULE__{
+            talker: String.t() | nil,
+            system: String.t() | nil,
+            checksum: NMEA.checksum_state(),
+            kind: atom(),
+            body: map() | NMEA.Gns.t() | NMEA.Hdt.t() | NMEA.Ths.t() | NMEA.Rot.t() | NMEA.ProprietarySentence.t(),
+            diagnostics: NMEA.diagnostics()
+          }
+
+    @doc """
+    Convert one of the eight core sentence kinds into a `Sidereon.GNSS.NMEA.Sentence`,
+    returning `nil` for `GNS`, `HDT`, `THS`, `ROT`, and proprietary messages.
+    """
+    @spec into_sentence(t()) :: NMEA.Sentence.t() | nil
+    def into_sentence(%__MODULE__{talker: talker, system: system, kind: kind, body: body, diagnostics: diagnostics})
+        when is_binary(talker) and kind in [:gga, :rmc, :gsa, :gsv, :gst, :vtg, :gll, :zda] do
+      %NMEA.Sentence{
+        talker: talker,
+        system: system,
+        kind: kind,
+        body: body,
+        diagnostics: diagnostics
+      }
+    end
+
+    def into_sentence(%__MODULE__{}), do: nil
   end
 
   defmodule Snapshot do
@@ -243,6 +430,285 @@ defmodule Sidereon.GNSS.NMEA do
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :nmea_write_gga)
   end
+
+  @doc """
+  Parse one NMEA line into an extended `Message`, decoding `GNS`, `HDT`, `THS`,
+  `ROT`, the eight core sentence types, and proprietary `$P` passthrough sentences.
+
+  ## Options
+
+    * `:allow_proprietary` - pass through `$P...` sentences (default `true`)
+    * `:require_checksum` - reject sentences missing `*HH` (default `false`)
+  """
+  @spec parse_message(String.t(), ParseOptions.t() | keyword()) ::
+          {:ok, %{message: Message.t(), diagnostics: diagnostics()}} | {:error, term()}
+  def parse_message(line, opts \\ %ParseOptions{}) when is_binary(line) do
+    with {:ok, {allow_proprietary, require_checksum}} <- parse_options(opts),
+         {:ok, result} <- NIF.nmea_parse_message_with_options(line, allow_proprietary, require_checksum) do
+      {:ok, %{message: decode_message(result.message, result.diagnostics), diagnostics: result.diagnostics}}
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :nmea_parse_message_with_options)
+  end
+
+  @doc """
+  Parse a multi-line NMEA stream into extended `Message` records and line-numbered
+  diagnostics. Accepts `%ParseOptions{}` or keyword options (`:allow_proprietary`,
+  `:require_checksum`).
+  """
+  @spec parse_messages(binary(), ParseOptions.t() | keyword()) ::
+          {:ok, %{messages: [Message.t()], diagnostics: diagnostics()}} | {:error, term()}
+  def parse_messages(bytes, opts \\ %ParseOptions{}) when is_binary(bytes) do
+    with {:ok, {allow_proprietary, require_checksum}} <- parse_options(opts),
+         {:ok, result} <- NIF.nmea_parse_messages_with_options(bytes, allow_proprietary, require_checksum) do
+      {:ok,
+       %{
+         messages: Enum.map(result.messages, &decode_message(&1, %{})),
+         diagnostics: result.diagnostics
+       }}
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :nmea_parse_messages_with_options)
+  end
+
+  @doc """
+  Write a checksummed multi-constellation `GNS` sentence.
+  """
+  @spec write_gns(keyword() | map() | Gns.t()) :: {:ok, String.t()} | {:error, term()}
+  def write_gns(fields) when is_list(fields) or is_map(fields) do
+    write_gns(get_field(fields, :talker, "GN"), fields)
+  end
+
+  @doc """
+  Write a checksummed multi-constellation `GNS` sentence with an explicit two-character talker.
+  """
+  @spec write_gns(String.t(), keyword() | map() | Gns.t()) :: {:ok, String.t()} | {:error, term()}
+  def write_gns(talker, fields) when is_binary(talker) and (is_list(fields) or is_map(fields)) do
+    NIF.nmea_write_gns(%{
+      talker: talker,
+      time: get_field(fields, :time, nil),
+      time_seconds_of_day: get_field(fields, :time_seconds_of_day, nil),
+      latitude: get_field(fields, :latitude, nil),
+      latitude_deg: get_field(fields, :latitude_deg, nil),
+      longitude: get_field(fields, :longitude, nil),
+      longitude_deg: get_field(fields, :longitude_deg, nil),
+      coordinate_decimals: get_field(fields, :coordinate_decimals, 4),
+      mode_indicator: get_field(fields, :mode_indicator, []),
+      satellites_used: get_field(fields, :satellites_used, nil),
+      hdop: get_field(fields, :hdop, nil),
+      altitude_msl_m: get_field(fields, :altitude_msl_m, nil),
+      geoid_separation_m: get_field(fields, :geoid_separation_m, nil),
+      differential_age_s: get_field(fields, :differential_age_s, nil),
+      differential_station_id: get_field(fields, :differential_station_id, nil),
+      navigational_status: get_field(fields, :navigational_status, nil)
+    })
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :nmea_write_gns)
+  end
+
+  @doc """
+  Write a checksummed true-heading `HDT` sentence.
+  """
+  @spec write_hdt(keyword() | map() | Hdt.t()) :: {:ok, String.t()} | {:error, term()}
+  def write_hdt(fields) when is_list(fields) or is_map(fields) do
+    write_hdt(get_field(fields, :talker, "GP"), fields)
+  end
+
+  @doc """
+  Write a checksummed true-heading `HDT` sentence with an explicit talker.
+  """
+  @spec write_hdt(String.t(), keyword() | map() | Hdt.t()) :: {:ok, String.t()} | {:error, term()}
+  def write_hdt(talker, fields) when is_binary(talker) and (is_list(fields) or is_map(fields)) do
+    NIF.nmea_write_hdt(%{
+      talker: talker,
+      heading_true_deg: get_field(fields, :heading_true_deg, nil)
+    })
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :nmea_write_hdt)
+  end
+
+  @doc """
+  Write a checksummed true-heading-and-status `THS` sentence.
+  """
+  @spec write_ths(keyword() | map() | Ths.t()) :: {:ok, String.t()} | {:error, term()}
+  def write_ths(fields) when is_list(fields) or is_map(fields) do
+    write_ths(get_field(fields, :talker, "GN"), fields)
+  end
+
+  @doc """
+  Write a checksummed true-heading-and-status `THS` sentence with an explicit talker.
+  """
+  @spec write_ths(String.t(), keyword() | map() | Ths.t()) :: {:ok, String.t()} | {:error, term()}
+  def write_ths(talker, fields) when is_binary(talker) and (is_list(fields) or is_map(fields)) do
+    NIF.nmea_write_ths(%{
+      talker: talker,
+      heading_true_deg: get_field(fields, :heading_true_deg, nil),
+      mode: get_field(fields, :mode, nil)
+    })
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :nmea_write_ths)
+  end
+
+  @doc """
+  Write a checksummed rate-of-turn `ROT` sentence.
+  """
+  @spec write_rot(keyword() | map() | Rot.t()) :: {:ok, String.t()} | {:error, term()}
+  def write_rot(fields) when is_list(fields) or is_map(fields) do
+    write_rot(get_field(fields, :talker, "GP"), fields)
+  end
+
+  @doc """
+  Write a checksummed rate-of-turn `ROT` sentence with an explicit talker.
+  """
+  @spec write_rot(String.t(), keyword() | map() | Rot.t()) :: {:ok, String.t()} | {:error, term()}
+  def write_rot(talker, fields) when is_binary(talker) and (is_list(fields) or is_map(fields)) do
+    NIF.nmea_write_rot(%{
+      talker: talker,
+      rate_of_turn_deg_min: get_field(fields, :rate_of_turn_deg_min, nil),
+      status: normalize_rmc_status(get_field(fields, :status, nil))
+    })
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :nmea_write_rot)
+  end
+
+  @doc """
+  Write a checksummed course-and-speed `VTG` sentence.
+  """
+  @spec write_vtg(keyword() | map()) :: {:ok, String.t()} | {:error, term()}
+  def write_vtg(fields) when is_list(fields) or is_map(fields) do
+    write_vtg(get_field(fields, :talker, "GP"), fields)
+  end
+
+  @doc """
+  Write a checksummed course-and-speed `VTG` sentence with an explicit talker.
+  """
+  @spec write_vtg(String.t(), keyword() | map()) :: {:ok, String.t()} | {:error, term()}
+  def write_vtg(talker, fields) when is_binary(talker) and (is_list(fields) or is_map(fields)) do
+    NIF.nmea_write_vtg(%{
+      talker: talker,
+      course_true_deg: get_field(fields, :course_true_deg, nil),
+      course_magnetic_deg: get_field(fields, :course_magnetic_deg, nil),
+      speed_kn: get_field(fields, :speed_kn, nil),
+      speed_kmh: get_field(fields, :speed_kmh, nil),
+      faa_mode: get_field(fields, :faa_mode, nil)
+    })
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :nmea_write_vtg)
+  end
+
+  @doc """
+  Write a checksummed pseudorange-error-statistics `GST` sentence.
+  """
+  @spec write_gst(keyword() | map()) :: {:ok, String.t()} | {:error, term()}
+  def write_gst(fields) when is_list(fields) or is_map(fields) do
+    write_gst(get_field(fields, :talker, "GN"), fields)
+  end
+
+  @doc """
+  Write a checksummed pseudorange-error-statistics `GST` sentence with an explicit talker.
+  """
+  @spec write_gst(String.t(), keyword() | map()) :: {:ok, String.t()} | {:error, term()}
+  def write_gst(talker, fields) when is_binary(talker) and (is_list(fields) or is_map(fields)) do
+    NIF.nmea_write_gst(%{
+      talker: talker,
+      time: get_field(fields, :time, nil),
+      time_seconds_of_day: get_field(fields, :time_seconds_of_day, nil),
+      rms_range_residual_m: get_field(fields, :rms_range_residual_m, nil),
+      semi_major_error_m: get_field(fields, :semi_major_error_m, nil),
+      semi_minor_error_m: get_field(fields, :semi_minor_error_m, nil),
+      orientation_deg: get_field(fields, :orientation_deg, nil),
+      latitude_sigma_m: get_field(fields, :latitude_sigma_m, nil),
+      longitude_sigma_m: get_field(fields, :longitude_sigma_m, nil),
+      altitude_sigma_m: get_field(fields, :altitude_sigma_m, nil)
+    })
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :nmea_write_gst)
+  end
+
+  @doc """
+  Write a proprietary `$P...` sentence, preserving or computing its checksum state.
+  """
+  @spec write_proprietary(ProprietarySentence.t() | keyword() | map()) ::
+          {:ok, String.t()} | {:error, term()}
+  def write_proprietary(%ProprietarySentence{talker: talker, fields: fields, checksum: checksum}) do
+    NIF.nmea_write_proprietary(%{talker: talker, fields: fields, checksum: checksum})
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :nmea_write_proprietary)
+  end
+
+  def write_proprietary(fields) when is_list(fields) or is_map(fields) do
+    checksum =
+      case get_field(fields, :checksum, :__unset__) do
+        :__unset__ -> if get_field(fields, :include_checksum, true), do: :valid, else: :missing
+        value -> value
+      end
+
+    NIF.nmea_write_proprietary(%{
+      talker: get_field(fields, :talker, ""),
+      fields: get_field(fields, :fields, []),
+      checksum: checksum
+    })
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :nmea_write_proprietary)
+  end
+
+  defp parse_options(%ParseOptions{allow_proprietary: ap, require_checksum: rc})
+       when is_boolean(ap) and is_boolean(rc),
+       do: {:ok, {ap, rc}}
+
+  defp parse_options(opts) when is_list(opts) do
+    if Keyword.keyword?(opts) do
+      case Enum.find(Keyword.keys(opts), &(&1 not in [:allow_proprietary, :require_checksum])) do
+        nil ->
+          parse_options(struct(ParseOptions, opts))
+
+        unknown ->
+          {:error, "unknown NMEA parse option #{inspect(unknown)}"}
+      end
+    else
+      {:error, "expected ParseOptions or keyword list"}
+    end
+  end
+
+  defp parse_options(_), do: {:error, "expected ParseOptions or keyword list"}
+
+  defp decode_message(raw, diagnostics) do
+    %Message{
+      talker: raw.talker,
+      system: raw.system,
+      checksum: raw.checksum,
+      kind: message_kind_atom(raw.kind),
+      body: message_body(raw),
+      diagnostics: diagnostics
+    }
+  end
+
+  defp message_body(%{kind: "gga", gga: body}), do: body
+  defp message_body(%{kind: "rmc", rmc: body}), do: body
+  defp message_body(%{kind: "gsa", gsa: body}), do: body
+  defp message_body(%{kind: "gsv", gsv: body}), do: body
+  defp message_body(%{kind: "gst", gst: body}), do: body
+  defp message_body(%{kind: "vtg", vtg: body}), do: body
+  defp message_body(%{kind: "gll", gll: body}), do: body
+  defp message_body(%{kind: "zda", zda: body}), do: body
+  defp message_body(%{kind: "gns", gns: body}), do: struct!(Gns, body)
+  defp message_body(%{kind: "hdt", hdt: body}), do: struct!(Hdt, body)
+  defp message_body(%{kind: "ths", ths: body}), do: struct!(Ths, body)
+  defp message_body(%{kind: "rot", rot: body}), do: struct!(Rot, body)
+  defp message_body(%{kind: "proprietary", proprietary: body}), do: struct!(ProprietarySentence, body)
+
+  defp message_kind_atom("gns"), do: :gns
+  defp message_kind_atom("hdt"), do: :hdt
+  defp message_kind_atom("ths"), do: :ths
+  defp message_kind_atom("rot"), do: :rot
+  defp message_kind_atom("proprietary"), do: :proprietary
+  defp message_kind_atom(other), do: kind_atom(other)
+
+  defp normalize_rmc_status(nil), do: nil
+  defp normalize_rmc_status(:valid), do: "valid"
+  defp normalize_rmc_status(:warning), do: "warning"
+  defp normalize_rmc_status({:other, ch}) when is_binary(ch), do: "other:" <> ch
+  defp normalize_rmc_status(value) when is_binary(value), do: value
 
   defp decode_sentences(sentences), do: Enum.map(sentences, &decode_sentence(&1, %{}))
 

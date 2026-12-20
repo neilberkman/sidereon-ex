@@ -7,6 +7,7 @@ defmodule Sidereon.Propagator.PropagationContext do
   alias Sidereon.DeEphemeris
   alias Sidereon.Iers2010EarthOrientationProvider
   alias Sidereon.NIF
+  alias Sidereon.PolarMotionSeriesEarthOrientationProvider
 
   @enforce_keys [:handle]
   defstruct [:handle, :de_ephemeris]
@@ -30,7 +31,10 @@ defmodule Sidereon.Propagator.PropagationContext do
   Return a context with the given Earth orientation provider. Use `:tdb` for
   the built-in provider with strict UT1 validity.
   """
-  @spec with_body_fixed_frame_provider(t(), :tdb | Iers2010EarthOrientationProvider.t()) :: t()
+  @spec with_body_fixed_frame_provider(
+          t(),
+          :tdb | Iers2010EarthOrientationProvider.t() | PolarMotionSeriesEarthOrientationProvider.t()
+        ) :: t()
   def with_body_fixed_frame_provider(%__MODULE__{handle: handle} = context, :tdb) do
     %{context | handle: NIF.propagation_context_with_body_fixed_frame_provider(handle, :tdb)}
   end
@@ -38,6 +42,13 @@ defmodule Sidereon.Propagator.PropagationContext do
   def with_body_fixed_frame_provider(%__MODULE__{handle: handle} = context, %Iers2010EarthOrientationProvider{
         handle: provider
       }) do
+    %{context | handle: NIF.propagation_context_with_body_fixed_frame_provider(handle, provider)}
+  end
+
+  def with_body_fixed_frame_provider(
+        %__MODULE__{handle: handle} = context,
+        %PolarMotionSeriesEarthOrientationProvider{handle: provider}
+      ) do
     %{context | handle: NIF.propagation_context_with_body_fixed_frame_provider(handle, provider)}
   end
 

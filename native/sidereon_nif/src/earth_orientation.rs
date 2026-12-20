@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use crate::de::DeResource;
+use crate::eop::{LeapSecondEntryTerm, PolarMotionProviderResource};
 use crate::errors::{degrade_reason_atom, detail_map, encode_result, Refusal};
 use crate::{vector_tuple, Vec3};
 use rustler::{Encoder, Env, NifMap, NifUnitEnum, ResourceArc, Term};
@@ -11,6 +12,7 @@ use sidereon_core::astro::frames::{
     Iers2010EopSample, TdbEarthOrientationProvider,
 };
 use sidereon_core::astro::propagator::PropagationContext;
+use sidereon_core::astro::time::scales::LeapSecondEntry;
 use sidereon_core::astro::time::ValidityMode;
 
 rustler::atoms! { invalid_input, ut1_outside_coverage, field, reason }
@@ -137,7 +139,7 @@ impl rustler::Resource for EarthOrientationResource {}
 
 #[derive(NifMap)]
 #[rustler(encode)]
-struct Orientation {
+pub(crate) struct Orientation {
     iers2010_quaternion: Option<(f64, f64, f64, f64)>,
     earth_rotation_vector_itrf_rad_s: Vec3,
     ut1_degraded: Option<rustler::Atom>,
@@ -235,6 +237,66 @@ fn iau2006_rotation_from_utc(
 }
 
 #[rustler::nif]
+fn iau2006_rotation_from_utc_with_leap_seconds(
+    env: Env<'_>,
+    utc: (f64, f64),
+    before: EopSample,
+    after: EopSample,
+    leap_seconds: Vec<LeapSecondEntryTerm>,
+) -> Term<'_> {
+    let leaps: Vec<LeapSecondEntry> = leap_seconds.into_iter().map(Into::into).collect();
+    encode_result(
+        env,
+        Iau2006Rotation::from_utc_with_leap_seconds(
+            [utc.0, utc.1],
+            before.into(),
+            after.into(),
+            &leaps,
+        )
+        .map(Iau2006RotationResource)
+        .map(ResourceArc::new)
+        .map_err(|error| frame_error(env, error)),
+    )
+}
+
+#[rustler::nif]
+fn iau2006_rotation_interpolate_eop_utc(
+    env: Env<'_>,
+    utc: (f64, f64),
+    before: EopSample,
+    after: EopSample,
+) -> Term<'_> {
+    encode_result(
+        env,
+        Iau2006Rotation::interpolate_eop_utc([utc.0, utc.1], before.into(), after.into())
+            .map(|(dut1, pm)| (dut1, (pm.xp_rad, pm.yp_rad)))
+            .map_err(|error| frame_error(env, error)),
+    )
+}
+
+#[rustler::nif]
+fn iau2006_rotation_interpolate_eop_utc_with_leap_seconds(
+    env: Env<'_>,
+    utc: (f64, f64),
+    before: EopSample,
+    after: EopSample,
+    leap_seconds: Vec<LeapSecondEntryTerm>,
+) -> Term<'_> {
+    let leaps: Vec<LeapSecondEntry> = leap_seconds.into_iter().map(Into::into).collect();
+    encode_result(
+        env,
+        Iau2006Rotation::interpolate_eop_utc_with_leap_seconds(
+            [utc.0, utc.1],
+            before.into(),
+            after.into(),
+            &leaps,
+        )
+        .map(|(dut1, pm)| (dut1, (pm.xp_rad, pm.yp_rad)))
+        .map_err(|error| frame_error(env, error)),
+    )
+}
+
+#[rustler::nif]
 fn iau2006_rotation_gcrs_to_cirs_matrix(handle: ResourceArc<Iau2006RotationResource>) -> Vec<Vec3> {
     handle.0.gcrs_to_cirs_matrix().map(vector_tuple).to_vec()
 }
@@ -260,6 +322,24 @@ fn iers2010_new(env: Env<'_>, samples: Vec<EopSample>) -> Term<'_> {
     encode_result(
         env,
         Iers2010EarthOrientationProvider::new(samples)
+            .map(Arc::new)
+            .map(IersProvider)
+            .map(ResourceArc::new)
+            .map_err(|error| frame_error(env, error)),
+    )
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn iers2010_new_with_leap_seconds(
+    env: Env<'_>,
+    samples: Vec<EopSample>,
+    leap_seconds: Vec<LeapSecondEntryTerm>,
+) -> Term<'_> {
+    let samples = samples.into_iter().map(Into::into).collect();
+    let leaps: Vec<LeapSecondEntry> = leap_seconds.into_iter().map(Into::into).collect();
+    encode_result(
+        env,
+        Iers2010EarthOrientationProvider::new_with_leap_seconds(samples, leaps)
             .map(Arc::new)
             .map(IersProvider)
             .map(ResourceArc::new)
@@ -378,6 +458,7 @@ pub(crate) enum BodyFixedProvider {
     Default(DefaultProvider),
     Tdb((DefaultProvider, Validity)),
     Iers(ResourceArc<IersProvider>),
+    PolarMotion(ResourceArc<PolarMotionProviderResource>),
 }
 
 impl BodyFixedProvider {
@@ -397,6 +478,7 @@ impl BodyFixedProvider {
     ) -> &'a dyn EarthOrientationProvider {
         match self {
             Self::Iers(provider) => provider.0.as_ref(),
+            Self::PolarMotion(provider) => provider.provider.as_ref(),
             _ => tdb,
         }
     }
@@ -410,6 +492,7 @@ fn propagation_context_with_body_fixed_frame_provider(
 ) -> Term<'_> {
     let provider: Arc<dyn EarthOrientationProvider> = match &provider {
         BodyFixedProvider::Iers(provider) => provider.0.clone(),
+        BodyFixedProvider::PolarMotion(provider) => provider.provider.clone(),
         _ => Arc::new(provider.tdb_provider()),
     };
     ResourceArc::new(ContextResource(

@@ -16,6 +16,7 @@ mod astrodynamics;
 mod benchmarks;
 mod defaults;
 mod geodesy_47;
+mod gnss_eop_47;
 mod gnss_surfaces;
 mod positioning_models;
 mod reference_models;
@@ -100,6 +101,7 @@ fn main() {
             "reference_models" => reference_models::write_goldens(&ctx),
             "orbit_assessment" => astrodynamics::write_orbit_assessment(&ctx),
             "geodesy_47" => geodesy_47::write_goldens(&ctx),
+            "gnss_eop_47" => gnss_eop_47::write_goldens(&ctx),
             other => gnss_surfaces::write_suite(&ctx, other),
         }
         return;

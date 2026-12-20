@@ -26,6 +26,11 @@ defmodule Sidereon.Test.CoreGolden do
   end
 
   @doc false
+  @spec bits(float() | String.t()) :: binary()
+  def bits("0x" <> _ = hex), do: <<f(hex)::float-64>>
+  def bits(value) when is_float(value), do: <<value::float-64>>
+
+  @doc false
   @spec tuple3(list()) :: {float(), float(), float()}
   def tuple3(values), do: values |> f() |> List.to_tuple()
 
