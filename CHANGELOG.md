@@ -554,6 +554,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `Sidereon.GNSS.Positioning.SppPlacementOptions.new/1,2` and
   `Sidereon.GNSS.Positioning.solve_with_placement_pseudoranges/4,5` instead of
   silently keeping the last entry.
+- Preserved typed `{:code_bias_observable, epoch_index, satellite, field, reason}`
+  errors in `Sidereon.GNSS.PrecisePositioning.Kinematic.solve_kinematic_ppp/2,3,4`
+  and `Sidereon.GNSS.PrecisePositioning.Kinematic.correct_kinematic_state/5,6,7`
+  instead of raising `FunctionClauseError` while decoding string-tagged
+  kinematic solver errors.
+- Validated `:qzss_clock` directly in `Sidereon.GNSS.DGNSS.position/5,6`,
+  refusing unused atmosphere-model selectors (`:troposphere_model`,
+  `:galileo_ionosphere`, `:beidou_klobuchar`, `:galileo_nequick`,
+  `:sbas_iono_grid`) with `{:error, {:unsupported_option, key}}`, refusing
+  inactive `:huber_k`, `:huber_sigma`, `:huber_max_iter`, and
+  `:huber_outer_tol_m` keys when `huber: false` with
+  `{:error, {:invalid_option, key}}`, and validating `:initial_guess`,
+  `:with_geodetic`, and keyword `opts` while preserving the documented no-op
+  for meteorology/Klobuchar options.
 
 ## [4.6.0] - 2026-12-19
 
