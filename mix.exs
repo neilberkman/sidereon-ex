@@ -1,6 +1,7 @@
 defmodule Sidereon.MixProject do
   use Mix.Project
 
+  alias Sidereon.Astro.BodyFrames
   alias Sidereon.CCSDS.CDM
   alias Sidereon.CCSDS.OEM
   alias Sidereon.CCSDS.OPM
@@ -195,6 +196,7 @@ defmodule Sidereon.MixProject do
       groups_for_modules: [
         Core: [Sidereon, Sidereon.Elements, Sidereon.SGP4, Sidereon.TemeState],
         Coordinates: [
+          BodyFrames,
           Sidereon.Coordinates,
           Sidereon.EOP,
           Sidereon.Frame,

@@ -8,6 +8,57 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Planetary and lunar body-fixed reference frames in `Sidereon.Astro.BodyFrames`:
+  - IAU WGCCRE 2015 rotational models for 61 solar-system bodies (`iau_bodies/0`,
+    `iau_body_from_naif_id/1`, `iau_body_info/1`, `iau_orientation_angles/2`,
+    `iau_orientation/2`, `iau_orientation_by_naif_id/2`, `IauOrientationAngles`,
+    `BodyOrientation`, `BodyFixedFrame`, `BodyFixedPositionKm`, `BodyFixedStateKm`,
+    `BodyInertialPositionKm`, `BodyInertialStateKm`). Positions and states carry
+    their body and frame in the struct, and mixing frames or center bodies
+    returns typed `%BodyFrameError{}`.
+  - NAIF binary PCK (`DAF/PCK`) reader and kernel pool supporting segment types
+    2, 3, and 20 and inertial base-frame transforms (`parse_daf_pck/1`, `DafPck`,
+    `PckSegmentDescriptor`, `PckTransform`, `BinaryPck`, `BinaryPckKernels`,
+    `PckError`).
+  - Lunar Principal-Axis (PA) and Mean-Earth/Polar-Axis (ME) frames for JPL
+    DE421 and DE440 (`moon_frame_series_info/1`, `moon_pa_to_me_matrix/1`,
+    `moon_me_to_pa_matrix/1`, `moon_pa_to_me_position/1`,
+    `moon_me_to_pa_position/1`, `moon_pa_to_me_state/1`, `moon_me_to_pa_state/1`,
+    `moon_pa_to_me_orientation/1`, `moon_me_to_pa_orientation/1`,
+    `moon_pa_orientation_from_pck/3`, `moon_me_orientation_from_pck/3`,
+    `moon_pa_orientation_from_kernels/3`, `moon_me_orientation_from_kernels/3`,
+    and lunar NAIF frame/radius constants).
+  - Spherical, oblate, and triaxial ellipsoids (`BodyEllipsoid`), planetocentric
+    and planetographic coordinates with East/West longitude sense
+    (`PlanetocentricPosition`, `PlanetographicPosition`,
+    `planetocentric_to_body_fixed/2`, `body_fixed_to_planetocentric/1`,
+    `planetocentric_surface_to_body_fixed/4`, `planetographic_to_body_fixed/3`,
+    `body_fixed_to_planetographic/3`, `positive_longitude_sense_for_iau_body/1`,
+    `positive_longitude_sense_sign/1`), sub-observer point
+    (`sub_observer_point_on_body/3`, `SubPointResult`), surface illumination
+    angles (`surface_illumination_angles/4`, `IlluminationAngles`), and
+    frame-tagged surface observers (`BodySurfaceObserver`, `LocalEnuBasis`,
+    `BodySurfaceLookAngle`, `BodyObserveOptions`, `BodySurfaceObservation`,
+    `observe_from_body_surface/4`, `BodyObserveError`).
+- BeiDou-3 civilian CNAV (`CNV1`, `CNV2`, `CNV3`) and NavIC L1 (`L1NV`) RINEX 4
+  broadcast navigation support in `Sidereon.GNSS.Broadcast`:
+  - `NavEpoch`, `ModernNavMessage` (`from_rinex/2`, `rinex_token/1`),
+    `BeidouSatelliteType` (`from_code/1`, `reference_axis_m/1`),
+    `BeidouCnavFields`, `NavicL1Fields`, and `ModernBroadcastRecord` (`new/8,9`,
+    `from_rinex/1`, `to_rinex/1`, `beidou_code_delay_s/2`,
+    `beidou_ionosphere_free_delay_s/3`, `navic_l1_code_delay_s/2`,
+    `navic_l5_code_delay_s/1`, `issue/1`, `validity_limit_s/1`, `usable?/1`,
+    `delta_a_m/1`, `transmission_time_sow/1`, `evaluate/3`).
+  - Store and RINEX 4 file helpers: `Broadcast.new/1`,
+    `parse_rinex_modern_records/1`, `encode_rinex_modern_nav/1,2`,
+    `with_message_preference/2`, `modern_records/1`, `extend_modern_records/2`,
+    `select_modern_record_at/3`, `select_modern_by_issue_at/5`,
+    `GroupDelays.try_beidou_code_delay_m/2`, and modern BeiDou SPP signal
+    variants (`:b1c_data`, `:b1c_pilot`, `:b2a_data`, `:b2a_pilot`, `:b2b_i`).
+- Additional JPL/NAIF SPK segment types (1, 5, 8, 9, 12, 13, 14, 15, 17, 18,
+  and 19) in both little-endian and big-endian DAF byte orders via
+  `Sidereon.Ephemeris`, with typed `{:error, {:non_inertial_frame_rotation, from, to}}`
+  errors for unknown or non-inertial segment frames.
 - Full-precision pass prediction and media evaluation at `RtklibEpoch`:
   - `Sidereon.ExactPass` (`to_utc_pass/1`), `Sidereon.Passes`
     (`predict_exact/4,5`, `predict_exact!/4,5`,
@@ -265,6 +316,30 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Upgraded engine dependencies to revision `f0fe72d92fd0541c867093e6a074befef2382126`:
+  - `Sidereon.GNSS.Broadcast.parse/2` and `load/2` retain RINEX 4 BeiDou
+    B-CNAV1/2/3 (`CNV1`, `CNV2`, `CNV3`) and NavIC L1 (`L1NV`) ephemeris records
+    alongside legacy records while preserving default `:legacy` selection and
+    `{:b1i, :b3i}` behavior on mixed files; `with_beidou_spp_signals/3` refuses
+    equal-frequency signal pairs (such as `{:b2i, :b2b_i}` or
+    `{:b1c_data, :b1c_pilot}`) with `{:error, {:invalid_input, reason}}`.
+  - Code- and message-specific BeiDou CNAV and NavIC L1 broadcast group delays
+    are applied consistently across SPP (`Sidereon.GNSS.Positioning.solve/3,4`,
+    `solve_with_doppler/4,5`, `solve_with_placement_pseudoranges/4,5`,
+    `solve_rtklib/4`), static positioning, DGNSS, FDE (`Sidereon.GNSS.QC.fde/3,4`),
+    observable prediction, SBAS, SSR, tight GNSS/INS fusion, and scenario
+    simulation. Missing group delays return typed errors
+    (`:missing_broadcast_group_delay` in `Positioning`, `DGNSS`, and `QC`;
+    `%RtklibSppError{kind: :missing_group_delay}` in `solve_rtklib/4`;
+    `{:missing_broadcast_group_delay, msg}` in `GroupDelays` and
+    `ModernBroadcastRecord`; `MISSING_BROADCAST_GROUP_DELAY` in detailed
+    observable errors), and non-finite or overflowing BeiDou group delays are
+    refused with `:non_finite_input` or `:non_finite_result`.
+  - `Sidereon.Ephemeris` supports SPK segment types 1, 5, 8, 9, 12–15, and
+    17–19 in both little-endian and big-endian DAF byte orders, returns
+    `{:error, {:non_inertial_frame_rotation, from, to}}` for unknown or
+    non-inertial frames, and handles high-order factorial overflow in Type 21
+    Modified Difference Array evaluation without spurious failures.
 - Upgraded engine dependencies to revision `3a77edb9d44e4647e548e8359b1be1dd735d369d`:
   - `Sidereon.GNSS.DGNSS` (`corrections/4,5`, `apply/2`, and `position/5,6`)
     rejects duplicate base observations or correction keys whose tokens parse
@@ -351,7 +426,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     `Sidereon.Constellation`, `Sidereon.Coverage`, and `Sidereon.Conjunction`
     rejects states whose secular semi-major axis has already passed through
     decay (`tempa <= 0` or `a_m < 1` Earth radius), while plain
-    `Sidereon.SGP4.propagate/2` retains Vallado's reference bits.
+    `Sidereon.SGP4.propagate/2` retains existing SGP4 output bits.
   - BeiDou ionosphere-free broadcast SPP (`Sidereon.GNSS.Positioning`,
     `Sidereon.GNSS.StaticPositioning`, `Sidereon.GNSS.Scenario`) accounts for
     the B3I broadcast clock datum; SBAS and SSR BeiDou differential code
@@ -485,7 +560,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `{:error, :invalid_input}` across `Sidereon.SGP4`, `Sidereon.Passes`,
   `Sidereon.Constellation`, `Sidereon.Coverage`, `Sidereon.Conjunction`, and
   `Sidereon.look_angle/3,4`.
-- Defaulted `:opsmode` to `:improved` (Vallado `'i'` formulation, matching the
+- Defaulted `:opsmode` to `:improved` (`'i'` operating mode, matching the
   engine default) on the new exact pass and instant look-angle entry points
   (`Sidereon.Passes.predict_exact/4,5`, `predict_exact!/4,5`,
   `predict_exact_with_validity/4,5`, `look_angle_at_instant/3,4`,
