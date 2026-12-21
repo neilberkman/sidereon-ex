@@ -69,18 +69,33 @@ defmodule Sidereon.GNSS.Troposphere do
   @typedoc "Detailed troposphere result with typed input and core refusals."
   @type detailed_result(value) :: {:ok, value} | {:error, detailed_error()}
 
+  @default_zwd_min_m -500.0
+  @default_zwd_max_m 9000.0
+  @default_zwd_sea_level_m 0.25
+  @default_zwd_scale_height_m 2000.0
+
   @doc """
   Zenith hydrostatic and wet tropospheric delays from supplied meteorology.
+
+  ## Options
+
+    * `:model` - `:saastamoinen` (default), `:zwd_altitude_scaled` (default
+      exponential ZWD profile), or `{:zwd_altitude_scaled, profile}` where
+      `profile` is a keyword list or map with optional `:min_m` (default `-500.0`),
+      `:max_m` (default `9000.0`), `:altitude_clamp` (`{min_m, max_m}` or
+      `%{min_m: ..., max_m: ...}`), `:sea_level_zenith_wet_delay_m` (default `0.25`),
+      and `:wet_scale_height_m` (default `2000.0`).
 
   Returns `{:ok, %{dry_m: dry, wet_m: wet}}` (both positive meters) or
   `{:error, reason}`. The hydrostatic delay carries the gravity correction for
   the receiver latitude and height.
   """
-  @spec zenith_delay(number(), number(), map()) ::
+  @spec zenith_delay(number(), number(), map(), keyword()) ::
           {:ok, %{dry_m: float(), wet_m: float()}} | {:error, term()}
-  def zenith_delay(lat_deg, height_m, met) do
-    with {:ok, p, t, rh} <- meteorology(met) do
-      case NIF.tropo_zenith_delay(lat_deg / 1.0, height_m / 1.0, p, t, rh) do
+  def zenith_delay(lat_deg, height_m, met, opts \\ []) do
+    with {:ok, p, t, rh} <- meteorology(met),
+         {:ok, model} <- validate_zenith_options(opts) do
+      case NIF.tropo_zenith_delay_with_model(model, lat_deg / 1.0, height_m / 1.0, p, t, rh) do
         {dry_m, wet_m} when is_number(dry_m) and is_number(wet_m) ->
           {:ok, %{dry_m: dry_m, wet_m: wet_m}}
 
@@ -93,17 +108,19 @@ defmodule Sidereon.GNSS.Troposphere do
   end
 
   @doc """
-  Detailed sibling of `zenith_delay/3` that returns complete typed refusals.
+  Detailed sibling of `zenith_delay/3,4` that returns complete typed refusals.
 
-  Successful values match `zenith_delay/3`. Core errors retain their kind,
+  Successful values match `zenith_delay/3,4`. Core errors retain their kind,
   message, and debug detail; frame-value and time-model errors retain their
-  family, message, exact field, and reason. The original `zenith_delay/3`
+  family, message, exact field, and reason. The original `zenith_delay/3,4`
   continues to return its established error atom.
   """
-  @spec zenith_delay_detailed(number(), number(), map()) :: detailed_result(%{dry_m: float(), wet_m: float()})
-  def zenith_delay_detailed(lat_deg, height_m, met) do
-    with {:ok, p, t, rh} <- meteorology(met) do
-      case NIF.tropo_zenith_delay_detailed(lat_deg / 1.0, height_m / 1.0, p, t, rh) do
+  @spec zenith_delay_detailed(number(), number(), map(), keyword()) ::
+          detailed_result(%{dry_m: float(), wet_m: float()})
+  def zenith_delay_detailed(lat_deg, height_m, met, opts \\ []) do
+    with {:ok, p, t, rh} <- meteorology(met),
+         {:ok, model} <- validate_zenith_options(opts) do
+      case NIF.tropo_zenith_delay_with_model_detailed(model, lat_deg / 1.0, height_m / 1.0, p, t, rh) do
         {dry_m, wet_m} when is_number(dry_m) and is_number(wet_m) ->
           {:ok, %{dry_m: dry_m, wet_m: wet_m}}
 
@@ -116,19 +133,28 @@ defmodule Sidereon.GNSS.Troposphere do
   end
 
   @doc """
-  Niell hydrostatic and wet mapping factors at an elevation.
+  Tropospheric hydrostatic and wet mapping factors at an elevation.
 
-  `epoch` is a `NaiveDateTime` or `{{y, m, d}, {h, min, s}}` tuple (the Niell
-  seasonal term needs the day-of-year). Returns
-  `{:ok, %{dry: dry, wet: wet}}` (dimensionless) or `{:error, reason}`. Niell
-  mapping rejects elevations below its 3 degree validity bound with
+  `epoch` is a `NaiveDateTime` or `{{y, m, d}, {h, min, s}}` tuple interpreted
+  in GPST (the Niell seasonal term uses the day-of-year and VMF1 uses the
+  modified Julian date).
+
+  ## Options
+
+    * `:model` - `:niell` (default) or `{:vmf1, ah, aw}` where `ah` and `aw`
+      are finite VMF1 hydrostatic and wet `a` coefficients.
+
+  Returns `{:ok, %{dry: dry, wet: wet}}` (dimensionless) or `{:error, reason}`.
+  Mapping rejects elevations below its 3 degree validity bound with
   `{:error, :below_mapping_elevation}`.
   """
-  @spec mapping(number(), number(), number(), NaiveDateTime.t() | tuple()) ::
+  @spec mapping(number(), number(), number(), NaiveDateTime.t() | tuple(), keyword()) ::
           {:ok, %{dry: float(), wet: float()}} | {:error, mapping_error()}
-  def mapping(elevation_deg, lat_deg, height_m, epoch) do
-    with {:ok, {jd_whole, jd_fraction}} <- Sidereon.GNSS.Time.epoch_to_split_jd(epoch) do
-      case NIF.tropo_mapping_factors(
+  def mapping(elevation_deg, lat_deg, height_m, epoch, opts \\ []) do
+    with {:ok, {jd_whole, jd_fraction}} <- Sidereon.GNSS.Time.epoch_to_split_jd(epoch),
+         {:ok, model} <- validate_mapping_options(opts) do
+      case NIF.tropo_mapping_factors_with_model(
+             model,
              elevation_deg / 1.0,
              lat_deg / 1.0,
              height_m / 1.0,
@@ -144,16 +170,18 @@ defmodule Sidereon.GNSS.Troposphere do
   end
 
   @doc """
-  Detailed sibling of `mapping/4` that returns complete typed refusals,
+  Detailed sibling of `mapping/4,5` that returns complete typed refusals,
   including field and reason for frame-value and time-model constructor errors.
 
   The legacy mapping function keeps returning its existing error categories.
   """
-  @spec mapping_detailed(number(), number(), number(), NaiveDateTime.t() | tuple()) ::
+  @spec mapping_detailed(number(), number(), number(), NaiveDateTime.t() | tuple(), keyword()) ::
           detailed_result(%{dry: float(), wet: float()})
-  def mapping_detailed(elevation_deg, lat_deg, height_m, epoch) do
-    with {:ok, {jd_whole, jd_fraction}} <- Sidereon.GNSS.Time.epoch_to_split_jd(epoch) do
-      case NIF.tropo_mapping_factors_detailed(
+  def mapping_detailed(elevation_deg, lat_deg, height_m, epoch, opts \\ []) do
+    with {:ok, {jd_whole, jd_fraction}} <- Sidereon.GNSS.Time.epoch_to_split_jd(epoch),
+         {:ok, model} <- validate_mapping_options(opts) do
+      case NIF.tropo_mapping_factors_with_model_detailed(
+             model,
              elevation_deg / 1.0,
              lat_deg / 1.0,
              height_m / 1.0,
@@ -172,19 +200,13 @@ defmodule Sidereon.GNSS.Troposphere do
   Full slant tropospheric delay in positive meters.
 
   Composes the Saastamoinen zenith delays with the Niell mapping at the given
-  elevation. `epoch` sets the seasonal day-of-year. Returns `{:ok, delay_m}`
-  (positive meters; zero at or below the horizon and outside the height validity
-  range) or `{:error, reason}`.
+  elevation. `epoch` sets the seasonal day-of-year (interpreted in GPST without
+  leap-second shifting, matching `Sidereon.GNSS.Time`). All inputs are validated
+  by the engine before evaluation, returning `{:ok, 0.0}` for valid sub-horizon
+  elevations or out-of-range heights and `{:error, reason}` for invalid inputs.
   """
   @spec slant_delay(number(), number(), number(), number(), map(), NaiveDateTime.t() | tuple()) ::
           {:ok, float()} | {:error, term()}
-  def slant_delay(elevation_deg, _lat_deg, _lon_deg, _height_m, _met, _epoch) when elevation_deg < 0.0 do
-    # Below the horizon there is no signal path, so the slant delay is zero. The
-    # core rejects a negative elevation as out-of-range input, so honor the
-    # documented "zero at or below the horizon" contract here.
-    {:ok, 0.0}
-  end
-
   def slant_delay(elevation_deg, lat_deg, lon_deg, height_m, met, epoch) do
     with {:ok, p, t, rh} <- meteorology(met),
          {:ok, {jd_whole, jd_fraction}} <- Sidereon.GNSS.Time.epoch_to_split_jd(epoch) do
@@ -211,13 +233,11 @@ defmodule Sidereon.GNSS.Troposphere do
   Detailed sibling of `slant_delay/6` that returns complete typed refusals,
   including field and reason for frame-value and time-model constructor errors.
 
-  Successful values and the below-horizon zero retain the legacy behavior.
+  All inputs are validated before evaluation, matching the core `tropo_slant`
+  contract.
   """
   @spec slant_delay_detailed(number(), number(), number(), number(), map(), NaiveDateTime.t() | tuple()) ::
           detailed_result(float())
-  def slant_delay_detailed(elevation_deg, _lat_deg, _lon_deg, _height_m, _met, _epoch) when elevation_deg < 0.0,
-    do: {:ok, 0.0}
-
   def slant_delay_detailed(elevation_deg, lat_deg, lon_deg, height_m, met, epoch) do
     with {:ok, p, t, rh} <- meteorology(met),
          {:ok, {jd_whole, jd_fraction}} <- Sidereon.GNSS.Time.epoch_to_split_jd(epoch) do
@@ -238,6 +258,73 @@ defmodule Sidereon.GNSS.Troposphere do
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :tropo_slant_delay_detailed)
+  end
+
+  @doc """
+  Evaluate the exponential altitude-scaled zenith wet delay (`ZwdProfile`) at
+  `height_m`.
+
+  Options match the `ZwdProfile` fields: `:min_m` (default `-500.0`), `:max_m`
+  (default `9000.0`), `:altitude_clamp` (`{min_m, max_m}` or
+  `%{min_m: ..., max_m: ...}`), `:sea_level_zenith_wet_delay_m` (default `0.25`),
+  and `:wet_scale_height_m` (default `2000.0`).
+  """
+  @spec zwd_zenith_wet_delay(number(), keyword()) :: {:ok, float()} | {:error, term()}
+  def zwd_zenith_wet_delay(height_m, opts \\ []) do
+    with {:ok, h} <- Numbers.finite_float(height_m, on_error: &{:invalid_field, :height_m, &1}),
+         {:ok, {min_m, max_m, zwd0, scale_h}} <- validate_zwd_profile(opts, false) do
+      NIF.tropo_zwd_zenith_wet_delay(h, min_m, max_m, zwd0, scale_h)
+      |> NativeResult.wrap_value()
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :tropo_zwd_zenith_wet_delay)
+  end
+
+  @doc "Detailed sibling of `zwd_zenith_wet_delay/2` returning typed core refusals."
+  @spec zwd_zenith_wet_delay_detailed(number(), keyword()) :: detailed_result(float())
+  def zwd_zenith_wet_delay_detailed(height_m, opts \\ []) do
+    with {:ok, h} <- Numbers.finite_float(height_m, on_error: &{:invalid_field, :height_m, &1}),
+         {:ok, {min_m, max_m, zwd0, scale_h}} <- validate_zwd_profile(opts, false) do
+      NIF.tropo_zwd_zenith_wet_delay_detailed(h, min_m, max_m, zwd0, scale_h)
+      |> NativeResult.wrap_value()
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :tropo_zwd_zenith_wet_delay_detailed)
+  end
+
+  @doc """
+  Compute the altitude-scaled exponential ZWD slant delay (`tropo_zwd_delay_xyz`)
+  from satellite and receiver ECEF positions (metres) and a day-of-year (`1..366`,
+  or `%{day_of_year: doy, unix_nanos: ns}`).
+
+  ## Options
+
+    * `:profile` - optional `ZwdProfile` keyword list or map (defaults to
+      `min_m: -500.0`, `max_m: 9000.0`, `sea_level_zenith_wet_delay_m: 0.25`,
+      `wet_scale_height_m: 2000.0`); profile keys may also be passed directly.
+    * `:receiver_lla` - optional `{lon_deg, lat_deg, height_m}` or
+      `%{lon_deg: ..., lat_deg: ..., height_m: ...}` override; when omitted,
+      computed from `receiver_ecef_m` via WGS84 `itrs_to_geodetic`.
+  """
+  @spec zwd_slant_delay_xyz(
+          {number(), number(), number()},
+          {number(), number(), number()},
+          integer() | map(),
+          keyword()
+        ) :: {:ok, float()} | {:error, term()}
+  def zwd_slant_delay_xyz(sat_ecef_m, receiver_ecef_m, day_of_year_or_epoch, opts \\ []) do
+    do_zwd_slant_delay_xyz(sat_ecef_m, receiver_ecef_m, day_of_year_or_epoch, opts, false)
+  end
+
+  @doc "Detailed sibling of `zwd_slant_delay_xyz/4` returning typed core refusals."
+  @spec zwd_slant_delay_xyz_detailed(
+          {number(), number(), number()},
+          {number(), number(), number()},
+          integer() | map(),
+          keyword()
+        ) :: detailed_result(float())
+  def zwd_slant_delay_xyz_detailed(sat_ecef_m, receiver_ecef_m, day_of_year_or_epoch, opts \\ []) do
+    do_zwd_slant_delay_xyz(sat_ecef_m, receiver_ecef_m, day_of_year_or_epoch, opts, true)
   end
 
   @doc """
@@ -380,6 +467,170 @@ defmodule Sidereon.GNSS.Troposphere do
       end
     end
   end
+
+  defp do_zwd_slant_delay_xyz(sat_ecef_m, receiver_ecef_m, day_of_year_or_epoch, opts, detailed?) do
+    nif = if detailed?, do: :tropo_zwd_delay_xyz_detailed, else: :tropo_zwd_delay_xyz
+
+    with {:ok, sat} <- Numbers.finite_vec3(sat_ecef_m, on_error: &{:invalid_field, :sat_ecef_m, &1}),
+         {:ok, rx} <- Numbers.finite_vec3(receiver_ecef_m, on_error: &{:invalid_field, :receiver_ecef_m, &1}),
+         {:ok, unix_nanos, doy} <- parse_zwd_epoch(day_of_year_or_epoch),
+         {:ok, {min_m, max_m, zwd0, scale_h}, receiver_lla} <- validate_zwd_xyz_options(opts) do
+      apply(NIF, nif, [sat, rx, unix_nanos, doy, min_m, max_m, zwd0, scale_h, receiver_lla])
+      |> NativeResult.wrap_value()
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :tropo_zwd_delay_xyz)
+  end
+
+  defp parse_zwd_epoch(doy) when is_integer(doy) and doy >= 0 and doy <= 65_535, do: {:ok, 0, doy}
+
+  defp parse_zwd_epoch(%{day_of_year: doy} = epoch) when is_integer(doy) and doy >= 0 and doy <= 65_535 do
+    unix_nanos = Map.get(epoch, :unix_nanos, 0)
+
+    if is_integer(unix_nanos) and unix_nanos >= -9_223_372_036_854_775_808 and
+         unix_nanos <= 9_223_372_036_854_775_807 do
+      {:ok, unix_nanos, doy}
+    else
+      {:error, :bad_epoch}
+    end
+  end
+
+  defp parse_zwd_epoch(_other), do: {:error, :bad_epoch}
+
+  defp validate_zenith_options(opts) do
+    with {:ok, opts} <-
+           Options.validate(opts,
+             allowed: [:model],
+             on_error: &format_option_error/1
+           ) do
+      case Keyword.get(opts, :model, :saastamoinen) do
+        :saastamoinen ->
+          {:ok, :saastamoinen}
+
+        :zwd_altitude_scaled ->
+          {:ok, :zwd_altitude_scaled}
+
+        {:zwd_altitude_scaled, profile} ->
+          with {:ok, {min_m, max_m, zwd0, scale_h}} <- validate_zwd_profile(profile, true) do
+            {:ok, {:zwd_altitude_scaled, min_m, max_m, zwd0, scale_h}}
+          end
+
+        other ->
+          {:error, {:invalid_option, {:model, other}}}
+      end
+    end
+  end
+
+  defp validate_zwd_profile(opts, allow_map) do
+    with {:ok, validated} <-
+           Options.validate(opts,
+             allowed: [:min_m, :max_m, :altitude_clamp, :sea_level_zenith_wet_delay_m, :wet_scale_height_m],
+             allow_map: allow_map,
+             on_error: &format_option_error/1
+           ) do
+      map = if is_map(validated), do: validated, else: Map.new(validated)
+
+      with {:ok, min_m, max_m} <- parse_altitude_clamp(map),
+           {:ok, zwd0} <-
+             Numbers.finite_float(
+               Map.get(map, :sea_level_zenith_wet_delay_m, @default_zwd_sea_level_m),
+               on_error: &{:invalid_option, {:sea_level_zenith_wet_delay_m, &1}}
+             ),
+           {:ok, scale_h} <-
+             Numbers.finite_float(
+               Map.get(map, :wet_scale_height_m, @default_zwd_scale_height_m),
+               on_error: &{:invalid_option, {:wet_scale_height_m, &1}}
+             ) do
+        {:ok, {min_m, max_m, zwd0, scale_h}}
+      end
+    end
+  end
+
+  defp parse_altitude_clamp(%{altitude_clamp: clamp} = map) do
+    if Map.has_key?(map, :min_m) or Map.has_key?(map, :max_m) do
+      {:error, {:invalid_option, {:conflict, :altitude_clamp, :min_m}}}
+    else
+      case clamp do
+        {lo, hi} ->
+          Numbers.finite_pair({lo, hi}, on_error: fn _ -> {:invalid_option, {:altitude_clamp, clamp}} end)
+          |> case do
+            {:ok, {lo_f, hi_f}} -> {:ok, lo_f, hi_f}
+            {:error, _} = err -> err
+          end
+
+        %{min_m: lo, max_m: hi} ->
+          Numbers.finite_pair({lo, hi}, on_error: fn _ -> {:invalid_option, {:altitude_clamp, clamp}} end)
+          |> case do
+            {:ok, {lo_f, hi_f}} -> {:ok, lo_f, hi_f}
+            {:error, _} = err -> err
+          end
+
+        _other ->
+          {:error, {:invalid_option, {:altitude_clamp, clamp}}}
+      end
+    end
+  end
+
+  defp parse_altitude_clamp(map) do
+    with {:ok, lo} <-
+           Numbers.finite_float(Map.get(map, :min_m, @default_zwd_min_m),
+             on_error: &{:invalid_option, {:min_m, &1}}
+           ),
+         {:ok, hi} <-
+           Numbers.finite_float(Map.get(map, :max_m, @default_zwd_max_m),
+             on_error: &{:invalid_option, {:max_m, &1}}
+           ) do
+      {:ok, lo, hi}
+    end
+  end
+
+  defp validate_zwd_xyz_options(opts) do
+    with {:ok, opts} <-
+           Options.validate(opts,
+             allowed: [
+               :profile,
+               :receiver_lla,
+               :min_m,
+               :max_m,
+               :altitude_clamp,
+               :sea_level_zenith_wet_delay_m,
+               :wet_scale_height_m
+             ],
+             on_error: &format_option_error/1
+           ),
+         {:ok, receiver_lla} <- parse_receiver_lla(Keyword.get(opts, :receiver_lla)),
+         {:ok, profile_tuple} <-
+           (case Keyword.fetch(opts, :profile) do
+              {:ok, profile} ->
+                if Enum.any?(
+                     [:min_m, :max_m, :altitude_clamp, :sea_level_zenith_wet_delay_m, :wet_scale_height_m],
+                     &Keyword.has_key?(opts, &1)
+                   ) do
+                  {:error, {:invalid_option, {:conflict, :profile, :min_m}}}
+                else
+                  validate_zwd_profile(profile, true)
+                end
+
+              :error ->
+                opts
+                |> Keyword.delete(:receiver_lla)
+                |> validate_zwd_profile(false)
+            end) do
+      {:ok, profile_tuple, receiver_lla}
+    end
+  end
+
+  defp parse_receiver_lla(nil), do: {:ok, nil}
+
+  defp parse_receiver_lla({lon, lat, h}) do
+    Numbers.finite_vec3({lon, lat, h}, on_error: fn _ -> {:invalid_option, {:receiver_lla, {lon, lat, h}}} end)
+  end
+
+  defp parse_receiver_lla(%{lon_deg: lon, lat_deg: lat, height_m: h} = lla) do
+    Numbers.finite_vec3({lon, lat, h}, on_error: fn _ -> {:invalid_option, {:receiver_lla, lla}} end)
+  end
+
+  defp parse_receiver_lla(other), do: {:error, {:invalid_option, {:receiver_lla, other}}}
 
   defp format_option_error(:not_keyword), do: {:invalid_option, :opts}
   defp format_option_error({:wrong_struct, mod}), do: {:invalid_option, {:wrong_struct, mod}}

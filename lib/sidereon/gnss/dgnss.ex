@@ -81,6 +81,7 @@ defmodule Sidereon.GNSS.DGNSS do
   """
 
   alias Sidereon.GNSS.Core.Types
+  alias Sidereon.GNSS.Positioning
   alias Sidereon.GNSS.Positioning.Decode
   alias Sidereon.GNSS.SP3
   alias Sidereon.GNSS.Time
@@ -190,7 +191,10 @@ defmodule Sidereon.GNSS.DGNSS do
   corrected-pseudorange point-positioning solve, and derives the baseline, all in
   the core. The corrected solve always disables the ionosphere and troposphere
   terms because the differential has already removed those delays. The
-  `:initial_guess` and `:with_geodetic` options are passed through; any
+  `:initial_guess`, `:with_geodetic`, `:pseudorange_code` (`:single_frequency`
+  default or `:ionosphere_free`), `:qzss_clock` (`:gps` default or `:separate`),
+  and Huber IRLS options (`:huber`, `:huber_k`, `:huber_sigma`,
+  `:huber_max_iter`, `:huber_outer_tol_m`) are passed through; any
   meteorology/Klobuchar options have no effect since the atmosphere terms are
   disabled. The result is a `Sidereon.GNSS.Positioning.Solution` paired with the
   baseline, exactly as a corrected-pseudorange `Sidereon.GNSS.Positioning.solve/4`
@@ -233,6 +237,9 @@ defmodule Sidereon.GNSS.DGNSS do
          :ok <- non_empty(base_observations, :empty_base_observations),
          :ok <- validate_observations(rover_observations, :invalid_rover_observations),
          :ok <- non_empty(rover_observations, :empty_rover_observations),
+         {:ok, robust} <- Positioning.optional_huber_tuple(opts),
+         {:ok, pseudorange_code} <- Positioning.pseudorange_code_option(opts),
+         {:ok, qzss_clock, _tropo} <- Positioning.model_options(opts),
          {:ok, t_rx_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch),
          {:ok, second_of_day} <- Time.second_of_day(epoch),
          {:ok, day_of_year} <- Time.day_of_year(epoch) do
@@ -245,7 +252,10 @@ defmodule Sidereon.GNSS.DGNSS do
         second_of_day,
         day_of_year,
         initial_guess(opts),
-        Keyword.get(opts, :with_geodetic, true)
+        Keyword.get(opts, :with_geodetic, true),
+        robust,
+        pseudorange_code,
+        qzss_clock
       )
       |> decode_position()
     end

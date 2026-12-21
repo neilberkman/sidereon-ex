@@ -161,7 +161,8 @@ defmodule Sidereon.GNSS.StaticPositioning do
   @default_relative_humidity Constants.surface_met_relative_humidity()
   @default_huber_k 1.345
   @default_huber_sigma 1.0
-  @default_huber_max_iter 5
+  @default_huber_max_iter 100
+  @default_huber_outer_tol_m 1.0e-4
 
   @doc """
   Solve one static receiver position from multiple pseudorange epochs.
@@ -182,8 +183,10 @@ defmodule Sidereon.GNSS.StaticPositioning do
       `:separate`) and `:troposphere_model` (`:rtklib` or
       `:saastamoinen_niell`) match
       `Sidereon.GNSS.Positioning.solve/4`.
-    * `:huber` plus `:huber_k`, `:huber_sigma`, and `:huber_max_iter` enables
-      the core static Huber reweighting.
+    * `:huber` plus `:huber_k`, `:huber_sigma`, `:huber_max_iter`, and
+      `:huber_outer_tol_m` enables the core static Huber reweighting.
+    * `:beidou_klobuchar`, `:galileo_nequick`, and `:sbas_iono_grid` supply
+      per-epoch ionosphere models on SP3 solves.
 
   Returns `{:ok, %Solution{}}` or `{:error, reason}` with typed static solve
   errors from the core, among them
@@ -259,6 +262,7 @@ defmodule Sidereon.GNSS.StaticPositioning do
     weights = Map.get(request, :weights, Keyword.get(opts, :weights))
 
     with :ok <- Positioning.validate_galileo_model(opts),
+         {:ok, extra_iono} <- Positioning.extra_iono_options(opts),
          {:ok, glonass_channels} <- validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})),
          {:ok, pseudorange_code} <- Positioning.pseudorange_code_option(opts),
          {:ok, t_rx_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch),
@@ -291,7 +295,8 @@ defmodule Sidereon.GNSS.StaticPositioning do
          temperature_k: temperature_k,
          relative_humidity: relative_humidity,
          glonass_channels: glonass_channels,
-         pseudorange_code: pseudorange_code
+         pseudorange_code: pseudorange_code,
+         extra_iono: extra_iono
        }}
     end
   end
@@ -327,8 +332,10 @@ defmodule Sidereon.GNSS.StaticPositioning do
         with {:ok, k} <- number_option(Keyword.get(opts, :huber_k, @default_huber_k), :huber_k),
              {:ok, sigma} <- number_option(Keyword.get(opts, :huber_sigma, @default_huber_sigma), :huber_sigma),
              {:ok, max_iter} <-
-               positive_integer_option(Keyword.get(opts, :huber_max_iter, @default_huber_max_iter), :huber_max_iter) do
-          {:ok, {k, sigma, max_iter}}
+               positive_integer_option(Keyword.get(opts, :huber_max_iter, @default_huber_max_iter), :huber_max_iter),
+             {:ok, outer_tol_m} <-
+               number_option(Keyword.get(opts, :huber_outer_tol_m, @default_huber_outer_tol_m), :huber_outer_tol_m) do
+          {:ok, {k, sigma, max_iter, outer_tol_m}}
         end
 
       _other ->

@@ -748,6 +748,10 @@ defmodule Sidereon.GNSS.QC do
   exclusion count and that solution's `:raim` test. An unresolved fault carries
   the core stop reason, last solution, exclusions and faulted RAIM result.
   The optional `:max_gdop` applies the shared-clock geometry ceiling.
+  Robust Huber IRLS tuning accepts `:huber_k` (default `1.345`), `:huber_sigma`
+  (default `1.0`), `:huber_max_iter` (default `100`), and `:huber_outer_tol_m`
+  (default `1.0e-4`). Direct SP3 solves also accept `:beidou_klobuchar`,
+  `:galileo_nequick`, and `:sbas_iono_grid`.
   """
   @spec robust_fde(term(), [Positioning.observation()], Positioning.epoch(), keyword()) ::
           {:ok,
@@ -1344,6 +1348,8 @@ defmodule Sidereon.GNSS.QC do
          {:ok, max_exclusion_rms_m} <- exclusion_rms_cap_arg(max_exclusion_rms_m),
          {:ok, pseudorange_code} <- Positioning.pseudorange_code_option(opts),
          {:ok, qzss_clock, troposphere_model} <- Positioning.model_options(opts),
+         {:ok, extra_iono} <- if(source == :sp3, do: Positioning.extra_iono_options(opts), else: {:ok, nil}),
+         {:ok, robust_tuple} <- if(robust?, do: Positioning.validate_huber_tuning(opts), else: {:ok, nil}),
          {:ok, args} <- fde_common_args(observations, epoch, opts) do
       {weights_mode, weights} = raim_weight_args(weights_opt, opts)
       n_systems = n_systems_arg(Keyword.get(opts, :n_systems))
@@ -1357,7 +1363,13 @@ defmodule Sidereon.GNSS.QC do
           {:broadcast, true} -> :qc_robust_fde_broadcast
         end
 
-      broadcast_args = if source == :broadcast, do: [Positioning.use_nequick?(opts)], else: []
+      trailing_args =
+        case {source, robust?} do
+          {:sp3, false} -> [extra_iono]
+          {:broadcast, false} -> [Positioning.use_nequick?(opts)]
+          {:sp3, true} -> [robust_tuple, extra_iono]
+          {:broadcast, true} -> [Positioning.use_nequick?(opts), robust_tuple]
+        end
 
       validation_opts =
         {
@@ -1384,7 +1396,7 @@ defmodule Sidereon.GNSS.QC do
               pseudorange_code,
               qzss_clock,
               troposphere_model
-            ] ++ broadcast_args
+            ] ++ trailing_args
         )
 
       decode_fde_result(result)

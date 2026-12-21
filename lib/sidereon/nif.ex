@@ -177,7 +177,8 @@ defmodule Sidereon.NIF do
         _glonass_channels,
         _pseudorange_code,
         _qzss_clock,
-        _troposphere_model
+        _troposphere_model,
+        _extra_iono
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def spp_solve_broadcast_exact(
@@ -214,6 +215,20 @@ defmodule Sidereon.NIF do
         _end_datetime,
         _min_elevation_deg,
         _step_seconds,
+        _opsmode
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def predict_passes_with_options(
+        _tle_map,
+        _station_latitude_deg,
+        _station_longitude_deg,
+        _station_altitude_m,
+        _start_datetime,
+        _end_datetime,
+        _min_elevation_deg,
+        _elevation_mask_deg,
+        _step_seconds,
+        _time_tolerance_seconds,
         _opsmode
       ), do: :erlang.nif_error(:nif_not_loaded)
 
@@ -263,6 +278,20 @@ defmodule Sidereon.NIF do
         _opsmode
       ), do: :erlang.nif_error(:nif_not_loaded)
 
+  def constellation_passes_detailed_with_options(
+        _tle_maps,
+        _station_latitude_deg,
+        _station_longitude_deg,
+        _station_altitude_m,
+        _start_datetime,
+        _end_datetime,
+        _min_elevation_deg,
+        _elevation_mask_deg,
+        _step_seconds,
+        _time_tolerance_seconds,
+        _opsmode
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
   def constellation_passes(
         _tle_maps,
         _station_latitude_deg,
@@ -272,6 +301,20 @@ defmodule Sidereon.NIF do
         _end_datetime,
         _min_elevation_deg,
         _step_seconds,
+        _opsmode
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def constellation_passes_with_options(
+        _tle_maps,
+        _station_latitude_deg,
+        _station_longitude_deg,
+        _station_altitude_m,
+        _start_datetime,
+        _end_datetime,
+        _min_elevation_deg,
+        _elevation_mask_deg,
+        _step_seconds,
+        _time_tolerance_seconds,
         _opsmode
       ), do: :erlang.nif_error(:nif_not_loaded)
 
@@ -709,33 +752,10 @@ defmodule Sidereon.NIF do
 
   def drag_force_acceleration(_params, _state), do: :erlang.nif_error(:nif_not_loaded)
 
-  def drag_estimate_decay(
-        _state,
-        _params,
-        _force_model,
-        _abs_tol,
-        _rel_tol,
-        _reentry_altitude_km,
-        _scan_step_s,
-        _crossing_tolerance_s,
-        _max_duration_s,
-        _max_scan_samples
-      ), do: :erlang.nif_error(:nif_not_loaded)
+  def drag_estimate_decay(_state, _params, _options), do: :erlang.nif_error(:nif_not_loaded)
 
-  def drag_estimate_decay_with_space_weather_table(
-        _state,
-        _params,
-        _force_model,
-        _abs_tol,
-        _rel_tol,
-        _reentry_altitude_km,
-        _scan_step_s,
-        _crossing_tolerance_s,
-        _max_duration_s,
-        _max_scan_samples,
-        _table,
-        _policy
-      ), do: :erlang.nif_error(:nif_not_loaded)
+  def drag_estimate_decay_with_space_weather_table(_state, _params, _options, _table, _policy),
+    do: :erlang.nif_error(:nif_not_loaded)
 
   def spk_load(_bytes), do: :erlang.nif_error(:nif_not_loaded)
 
@@ -1771,7 +1791,10 @@ defmodule Sidereon.NIF do
         _t_rx_second_of_day_s,
         _day_of_year,
         _initial_guess,
-        _with_geodetic
+        _with_geodetic,
+        _robust,
+        _pseudorange_code,
+        _qzss_clock
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def geometry_dop(_rows, _receiver_lat_rad, _receiver_lon_rad), do: :erlang.nif_error(:nif_not_loaded)
@@ -2329,7 +2352,8 @@ defmodule Sidereon.NIF do
         _glonass_channels,
         _pseudorange_code,
         _qzss_clock,
-        _troposphere_model
+        _troposphere_model,
+        _extra_iono
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def spp_solve_broadcast(
@@ -2377,7 +2401,8 @@ defmodule Sidereon.NIF do
         _glonass_channels,
         _pseudorange_code,
         _qzss_clock,
-        _troposphere_model
+        _troposphere_model,
+        _extra_iono
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def spp_solve_broadcast_with_doppler(
@@ -2425,7 +2450,8 @@ defmodule Sidereon.NIF do
         _pseudorange_code,
         _qzss_clock,
         _troposphere_model,
-        _earth_rotation
+        _earth_rotation,
+        _extra_iono
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def spp_solve_broadcast_with_doppler_options(
@@ -2474,7 +2500,8 @@ defmodule Sidereon.NIF do
         _glonass_channels,
         _pseudorange_code,
         _qzss_clock,
-        _troposphere_model
+        _troposphere_model,
+        _extra_iono
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def spp_solve_broadcast_with_placement(
@@ -2523,7 +2550,8 @@ defmodule Sidereon.NIF do
         _pseudorange_code,
         _qzss_clock,
         _troposphere_model,
-        _use_nequick
+        _use_nequick,
+        _extra_iono
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def spp_solve_batch_serial(_handle, _epochs, _with_geodetic, _robust, _max_pdop, _coarse_search_seeds),
@@ -2623,7 +2651,8 @@ defmodule Sidereon.NIF do
         _max_pdop,
         _pseudorange_code,
         _qzss_clock,
-        _troposphere_model
+        _troposphere_model,
+        _extra_iono
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def qc_fde_broadcast(
@@ -2678,7 +2707,9 @@ defmodule Sidereon.NIF do
         _max_pdop,
         _pseudorange_code,
         _qzss_clock,
-        _troposphere_model
+        _troposphere_model,
+        _robust_config,
+        _extra_iono
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def qc_robust_fde_broadcast(
@@ -2706,7 +2737,8 @@ defmodule Sidereon.NIF do
         _pseudorange_code,
         _qzss_clock,
         _troposphere_model,
-        _use_nequick
+        _use_nequick,
+        _robust_config
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def klobuchar_delay(_lat_deg, _lon_deg, _azimuth_deg, _elevation_deg, _t_gps_s, _frequency_hz, _alpha, _beta),
@@ -2917,6 +2949,54 @@ defmodule Sidereon.NIF do
         _relative_humidity,
         _jd_whole,
         _jd_fraction
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def tropo_zenith_delay_with_model(_model, _lat_deg, _height_m, _pressure_hpa, _temperature_k, _relative_humidity),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def tropo_zenith_delay_with_model_detailed(
+        _model,
+        _lat_deg,
+        _height_m,
+        _pressure_hpa,
+        _temperature_k,
+        _relative_humidity
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def tropo_mapping_factors_with_model(_model, _elevation_deg, _lat_deg, _height_m, _jd_whole, _jd_fraction),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def tropo_mapping_factors_with_model_detailed(_model, _elevation_deg, _lat_deg, _height_m, _jd_whole, _jd_fraction),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def tropo_zwd_zenith_wet_delay(_height_m, _min_m, _max_m, _sea_level_zwd_m, _scale_height_m),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def tropo_zwd_zenith_wet_delay_detailed(_height_m, _min_m, _max_m, _sea_level_zwd_m, _scale_height_m),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def tropo_zwd_delay_xyz(
+        _sat_xyz,
+        _receiver_xyz,
+        _unix_nanos,
+        _day_of_year,
+        _min_m,
+        _max_m,
+        _sea_level_zwd_m,
+        _scale_height_m,
+        _receiver_lla
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def tropo_zwd_delay_xyz_detailed(
+        _sat_xyz,
+        _receiver_xyz,
+        _unix_nanos,
+        _day_of_year,
+        _min_m,
+        _max_m,
+        _sea_level_zwd_m,
+        _scale_height_m,
+        _receiver_lla
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def iod_gauss(

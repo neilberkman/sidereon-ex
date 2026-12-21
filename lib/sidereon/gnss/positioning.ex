@@ -56,8 +56,10 @@ defmodule Sidereon.GNSS.Positioning do
   alias Sidereon.GeometryQuality
   alias Sidereon.GNSS.Broadcast
   alias Sidereon.GNSS.Core.Constants, as: GnssConstants
+  alias Sidereon.GNSS.Core.Types
   alias Sidereon.GNSS.Positioning.Decode
   alias Sidereon.GNSS.QC
+  alias Sidereon.GNSS.SBAS.IonoGrid, as: SbasIonoGrid
   alias Sidereon.GNSS.SP3
   alias Sidereon.GNSS.SSR
   alias Sidereon.GNSS.Staleness
@@ -435,8 +437,29 @@ defmodule Sidereon.GNSS.Positioning do
         raise ArgumentError, "beidou_if_bias_corrected must be a boolean, got: #{inspect(flag)}"
       end
 
+      entries = if is_map(pseudoranges_m), do: Map.to_list(pseudoranges_m), else: pseudoranges_m
+
+      {map, _seen} =
+        Enum.reduce(entries, {%{}, MapSet.new()}, fn
+          {sat, pr}, {acc, seen} when is_binary(sat) ->
+            canonical =
+              case Types.parse_sat_id(sat) do
+                {:ok, sys, prn} -> {:sat, sys, prn}
+                _ -> {:raw, sat}
+              end
+
+            if MapSet.member?(seen, canonical) do
+              raise ArgumentError, "duplicate placement satellite: #{inspect(sat)}"
+            end
+
+            {Map.put(acc, sat, pr), MapSet.put(seen, canonical)}
+
+          other, _state ->
+            raise ArgumentError, "invalid placement entry: #{inspect(other)}"
+        end)
+
       %__MODULE__{
-        pseudoranges_m: Map.new(pseudoranges_m),
+        pseudoranges_m: map,
         beidou_if_bias_corrected: flag
       }
     end
@@ -482,13 +505,15 @@ defmodule Sidereon.GNSS.Positioning do
   # `Sidereon.NIF.core_defaults/0`).
   @default_huber_k 1.345
   # MAD-scale floor in metres = core `DEFAULT_ROBUST_SCALE_FLOOR_M`. The
-  # outer-loop cap matches core `DEFAULT_ROBUST_MAX_OUTER`.
+  # outer-loop cap matches core `DEFAULT_ROBUST_MAX_OUTER`, and the outer-loop
+  # position step tolerance matches core `DEFAULT_ROBUST_OUTER_TOL_M`.
   @default_huber_sigma 1.0
-  @default_huber_max_iter 5
+  @default_huber_max_iter 100
+  @default_huber_outer_tol_m 1.0e-4
   # Upper bound on a caller-supplied :huber_max_iter. The value is the crate
-  # outer-loop cap (a Rust usize); robust IRLS converges in a handful of outer
-  # solves, so anything beyond this is a denial-of-service knob, not tuning.
-  @huber_max_iter_cap 100
+  # outer-loop count (a Rust usize); keep a generous upper bound above the core
+  # default (100) while still rejecting unbounded denial-of-service counts.
+  @huber_max_iter_cap 10_000
   # Upper bound on the :huber_k / :huber_sigma tuning values. k is dimensionless
   # and near 1; the scale floor is metres. A value this large is nonsensical, and
   # the cap also keeps a huge integer from raising on float coercion downstream.
@@ -542,6 +567,14 @@ defmodule Sidereon.GNSS.Positioning do
     * `:troposphere` - apply the Saastamoinen/Niell troposphere correction (default `false`)
     * `:klobuchar_alpha` - broadcast alpha coefficients, 4-tuple (default zeros)
     * `:klobuchar_beta` - broadcast beta coefficients, 4-tuple (default zeros)
+    * `:beidou_klobuchar` - optional BeiDou Klobuchar coefficients for SP3
+      solves as `%{alpha: tuple4 | list4, beta: tuple4 | list4}` or
+      `{alpha, beta}` (default `nil`)
+    * `:galileo_nequick` - optional Galileo NeQuick-G coefficients for SP3
+      solves as `%{ai0: num, ai1: num, ai2: num}` or `{ai0, ai1, ai2}`
+      (default `nil`)
+    * `:sbas_iono_grid` - optional `%Sidereon.GNSS.SBAS.IonoGrid{}` for SP3
+      solves (default `nil`)
     * `:pressure_hpa` - surface pressure, hPa (default `1013.25`)
     * `:temperature_k` - surface temperature, kelvin (default `288.15`)
     * `:relative_humidity` - relative humidity fraction `[0, 1]` (default `0.5`)
@@ -560,8 +593,17 @@ defmodule Sidereon.GNSS.Positioning do
       geometry is rank-deficient or whose PDOP exceeds the ceiling is refused
       with `{:error, {:degenerate_geometry, pdop}}` (a non-positive value is
       `{:error, {:invalid_option, :max_pdop}}`); default unset.
+    * `:min_plausible_radius_m` - optional lower geocentric radius bound in
+      metres for solution validation (defaults to the core bound `6_344_752.0`).
+    * `:max_plausible_radius_m` - optional upper geocentric radius bound in
+      metres for solution validation (defaults to the core bound `8_378_137.0`).
+    * `:max_converged_residual_rms_m` - optional upper residual RMS bound in
+      metres for solution validation (defaults to the core bound `10_000.0`).
+    * `:huber_outer_tol_m` - optional positive outer-loop position step
+      tolerance in metres when `:huber` or `:robust` is active (default `1.0e-4`).
     * `:robust` - run the core robust SPP FDE driver. Requires an explicit
-      `:weights` map unless `:unsafe_unit_weights` is set.
+      `:weights` map unless `:unsafe_unit_weights` is set. Accepts `:huber_k`,
+      `:huber_sigma`, `:huber_max_iter`, and `:huber_outer_tol_m`.
 
   ### Optional convergence aids
 
@@ -1021,6 +1063,7 @@ defmodule Sidereon.GNSS.Positioning do
       when is_list(precise) and is_list(observations) do
     with {:ok, pseudorange_code} <- pseudorange_code_option(opts),
          {:ok, qzss_clock, troposphere_model} <- model_options(opts),
+         {:ok, extra_iono} <- extra_iono_options(opts),
          {:ok, glonass_channels} <-
            validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})),
          {:ok, t_rx_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch),
@@ -1049,7 +1092,8 @@ defmodule Sidereon.GNSS.Positioning do
         pseudorange_code,
         qzss_clock,
         troposphere_model,
-        use_nequick?(opts)
+        use_nequick?(opts),
+        extra_iono
       ]
 
       NIF
@@ -1148,8 +1192,7 @@ defmodule Sidereon.GNSS.Positioning do
   end
 
   defp run_batch(handle, requests, opts, coarse, parallel?) do
-    with :ok <- validate_max_pdop(Keyword.get(opts, :max_pdop)),
-         :ok <- validate_max_gdop(Keyword.get(opts, :max_gdop)),
+    with {:ok, validation_tuple} <- validation_policy_options(opts),
          {:ok, epochs} <- build_batch_epochs(requests, opts) do
       nif = if parallel?, do: :spp_solve_batch_parallel, else: :spp_solve_batch_serial
 
@@ -1158,7 +1201,7 @@ defmodule Sidereon.GNSS.Positioning do
         epochs,
         Keyword.get(opts, :with_geodetic, true),
         huber_arg(opts),
-        {optional_float(Keyword.get(opts, :max_pdop)), optional_float(Keyword.get(opts, :max_gdop))},
+        validation_tuple,
         optional_count(coarse)
       ]
 
@@ -1198,6 +1241,7 @@ defmodule Sidereon.GNSS.Positioning do
 
     with {:ok, pseudorange_code} <- pseudorange_code_option(opts),
          {:ok, qzss_clock, troposphere_model} <- model_options(opts),
+         {:ok, extra_iono} <- extra_iono_options(opts),
          {:ok, glonass_channels} <-
            validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})),
          {:ok, t_rx_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch),
@@ -1220,7 +1264,8 @@ defmodule Sidereon.GNSS.Positioning do
          glonass_channels: glonass_channels,
          pseudorange_code: pseudorange_code,
          qzss_clock: Atom.to_string(qzss_clock),
-         troposphere_model: Atom.to_string(troposphere_model)
+         troposphere_model: Atom.to_string(troposphere_model),
+         extra_iono: extra_iono
        }}
     end
   end
@@ -1259,6 +1304,7 @@ defmodule Sidereon.GNSS.Positioning do
          {:ok, obs} <- normalize_pseudorange_observations(observations),
          {:ok, pseudorange_code} <- pseudorange_code_option(opts),
          {:ok, qzss_clock, troposphere_model} <- model_options(opts),
+         {:ok, extra_iono} <- if(source == :sp3, do: extra_iono_options(opts), else: {:ok, nil}),
          {:ok, earth_rotation} <- doppler_earth_rotation_option(opts),
          {:ok, glonass_channels} <-
            validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})),
@@ -1292,10 +1338,10 @@ defmodule Sidereon.GNSS.Positioning do
       result =
         case {source, earth_rotation} do
           {:sp3, :rtklib_resdop} ->
-            apply(NIF, :spp_solve_with_doppler, args)
+            apply(NIF, :spp_solve_with_doppler, args ++ [extra_iono])
 
           {:sp3, mode} ->
-            apply(NIF, :spp_solve_with_doppler_options, args ++ [mode])
+            apply(NIF, :spp_solve_with_doppler_options, args ++ [mode, extra_iono])
 
           {:broadcast, :rtklib_resdop} ->
             apply(NIF, :spp_solve_broadcast_with_doppler, args ++ [use_nequick?(opts)])
@@ -1316,8 +1362,17 @@ defmodule Sidereon.GNSS.Positioning do
     end)
   end
 
-  @primitive_unsupported_policy_options [:max_pdop, :max_gdop, :coarse_search, :robust, :noise_model]
-  @primitive_huber_tuning_options [:huber_k, :huber_sigma, :huber_max_iter]
+  @primitive_unsupported_policy_options [
+    :max_pdop,
+    :max_gdop,
+    :min_plausible_radius_m,
+    :max_plausible_radius_m,
+    :max_converged_residual_rms_m,
+    :coarse_search,
+    :robust,
+    :noise_model
+  ]
+  @primitive_huber_tuning_options [:huber_k, :huber_sigma, :huber_max_iter, :huber_outer_tol_m]
   @primitive_common_options [
     :initial_guess,
     :ionosphere,
@@ -1332,12 +1387,14 @@ defmodule Sidereon.GNSS.Positioning do
     :huber_k,
     :huber_sigma,
     :huber_max_iter,
+    :huber_outer_tol_m,
     :glonass_channels,
     :pseudorange_code,
     :qzss_clock,
     :troposphere_model,
     :galileo_ionosphere
   ]
+  @sp3_extra_iono_options [:beidou_klobuchar, :galileo_nequick, :sbas_iono_grid]
 
   defp validate_primitive_spp_opts(mode, source, opts, check_data \\ nil) do
     {mode_allowed, mode_unsupported} =
@@ -1346,11 +1403,15 @@ defmodule Sidereon.GNSS.Positioning do
         :doppler -> {[:earth_rotation], [:beidou_if_bias_corrected]}
       end
 
-    source_unsupported = if source == :sp3, do: [:galileo_ionosphere], else: []
+    {source_allowed, source_unsupported} =
+      case source do
+        :sp3 -> {@sp3_extra_iono_options, [:galileo_ionosphere]}
+        :broadcast -> {[], @sp3_extra_iono_options}
+      end
 
     with {:ok, opts} <-
            Options.validate(opts,
-             allowed: @primitive_common_options ++ mode_allowed,
+             allowed: @primitive_common_options ++ mode_allowed ++ source_allowed,
              unsupported: @primitive_unsupported_policy_options ++ mode_unsupported ++ source_unsupported,
              check_data: check_data,
              on_error: fn
@@ -1444,6 +1505,7 @@ defmodule Sidereon.GNSS.Positioning do
          {:ok, placement_pairs, beidou_if_bias_corrected} <- normalize_placement_options(placement, opts),
          {:ok, pseudorange_code} <- pseudorange_code_option(opts),
          {:ok, qzss_clock, troposphere_model} <- model_options(opts),
+         {:ok, extra_iono} <- if(source == :sp3, do: extra_iono_options(opts), else: {:ok, nil}),
          {:ok, glonass_channels} <-
            validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})),
          {:ok, t_rx_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch),
@@ -1475,7 +1537,7 @@ defmodule Sidereon.GNSS.Positioning do
 
       result =
         case source do
-          :sp3 -> apply(NIF, :spp_solve_with_placement, args)
+          :sp3 -> apply(NIF, :spp_solve_with_placement, args ++ [extra_iono])
           :broadcast -> apply(NIF, :spp_solve_broadcast_with_placement, args ++ [use_nequick?(opts)])
         end
 
@@ -1700,8 +1762,37 @@ defmodule Sidereon.GNSS.Positioning do
       not valid_pos_integer(Keyword.get(opts, :huber_max_iter, @default_huber_max_iter)) ->
         {:error, {:invalid_option, :huber_max_iter}}
 
+      not valid_pos_number(Keyword.get(opts, :huber_outer_tol_m, @default_huber_outer_tol_m)) ->
+        {:error, {:invalid_option, :huber_outer_tol_m}}
+
       true ->
         nil
+    end
+  end
+
+  @doc false
+  def validate_huber_tuning(opts) do
+    case invalid_huber_opt(opts) do
+      nil ->
+        {:ok,
+         {
+           Keyword.get(opts, :huber_k, @default_huber_k) / 1.0,
+           Keyword.get(opts, :huber_sigma, @default_huber_sigma) / 1.0,
+           Keyword.get(opts, :huber_max_iter, @default_huber_max_iter),
+           Keyword.get(opts, :huber_outer_tol_m, @default_huber_outer_tol_m) / 1.0
+         }}
+
+      {:error, _} = err ->
+        err
+    end
+  end
+
+  @doc false
+  def optional_huber_tuple(opts) do
+    case Keyword.get(opts, :huber, false) do
+      false -> {:ok, nil}
+      true -> validate_huber_tuning(opts)
+      _other -> {:error, {:invalid_option, :huber}}
     end
   end
 
@@ -1741,10 +1832,10 @@ defmodule Sidereon.GNSS.Positioning do
   defp coarse_search_count(_other), do: :invalid
 
   defp run_solve(source, handle, observations, epoch, opts, coarse_search_seeds) do
-    with :ok <- validate_max_pdop(Keyword.get(opts, :max_pdop)),
-         :ok <- validate_max_gdop(Keyword.get(opts, :max_gdop)),
+    with {:ok, validation_tuple} <- validation_policy_options(opts),
          {:ok, pseudorange_code} <- pseudorange_code_option(opts),
          {:ok, qzss_clock, troposphere_model} <- model_options(opts),
+         {:ok, extra_iono} <- if(source == :sp3, do: extra_iono_options(opts), else: {:ok, nil}),
          {:ok, glonass_channels} <-
            validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})),
          {:ok, t_rx_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch),
@@ -1759,7 +1850,6 @@ defmodule Sidereon.GNSS.Positioning do
       humidity = Keyword.get(opts, :relative_humidity, @default_relative_humidity)
       initial_guess = Keyword.get(opts, :initial_guess, @default_initial_guess)
       with_geodetic = Keyword.get(opts, :with_geodetic, true)
-      max_pdop = Keyword.get(opts, :max_pdop)
 
       obs = Enum.map(observations, fn {sat, pr} -> {sat, pr / 1.0} end)
 
@@ -1779,7 +1869,7 @@ defmodule Sidereon.GNSS.Positioning do
         humidity / 1.0,
         with_geodetic,
         huber_arg(opts),
-        {optional_float(max_pdop), optional_float(Keyword.get(opts, :max_gdop))},
+        validation_tuple,
         optional_count(coarse_search_seeds),
         glonass_channels,
         pseudorange_code,
@@ -1789,7 +1879,7 @@ defmodule Sidereon.GNSS.Positioning do
 
       result =
         case source do
-          :sp3 -> apply(NIF, :spp_solve, args)
+          :sp3 -> apply(NIF, :spp_solve, args ++ [extra_iono])
           :broadcast -> apply(NIF, :spp_solve_broadcast, args ++ [use_nequick?(opts)])
         end
 
@@ -1800,10 +1890,10 @@ defmodule Sidereon.GNSS.Positioning do
   end
 
   defp run_exact_solve(source, observations, civil_epoch, exact_epoch, exact_handle, opts, coarse_search_seeds) do
-    with :ok <- validate_max_pdop(Keyword.get(opts, :max_pdop)),
-         :ok <- validate_max_gdop(Keyword.get(opts, :max_gdop)),
+    with {:ok, validation_tuple} <- validation_policy_options(opts),
          {:ok, pseudorange_code} <- pseudorange_code_option(opts),
          {:ok, qzss_clock, troposphere_model} <- model_options(opts),
+         {:ok, extra_iono} <- if(match?(%SP3{}, source), do: extra_iono_options(opts), else: {:ok, nil}),
          {:ok, glonass_channels} <-
            validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})),
          {:ok, civil_exact_epoch} <- exact_civil_epoch(civil_epoch),
@@ -1828,7 +1918,7 @@ defmodule Sidereon.GNSS.Positioning do
         Keyword.get(opts, :relative_humidity, @default_relative_humidity) / 1.0,
         Keyword.get(opts, :with_geodetic, true),
         huber_arg(opts),
-        {optional_float(Keyword.get(opts, :max_pdop)), optional_float(Keyword.get(opts, :max_gdop))},
+        validation_tuple,
         optional_count(coarse_search_seeds),
         glonass_channels,
         pseudorange_code,
@@ -1839,7 +1929,7 @@ defmodule Sidereon.GNSS.Positioning do
       {nif, source_args, trailing_args} =
         case source do
           %SP3{handle: handle} ->
-            {:spp_solve_exact, [handle, exact_handle], []}
+            {:spp_solve_exact, [handle, exact_handle], [extra_iono]}
 
           %Broadcast{handle: handle} ->
             {:spp_solve_broadcast_exact, [handle, exact_handle], [use_nequick?(opts)]}
@@ -1901,13 +1991,15 @@ defmodule Sidereon.GNSS.Positioning do
 
   # The crate `robust` NIF argument: `nil` (off, byte-identical to the static
   # elevation-weighted solve) unless `:huber` is set, in which case a
-  # `{huber_k, scale_floor_m, max_outer}` tuple drives the opt-in outer IRLS.
+  # `{huber_k, scale_floor_m, max_outer, outer_tol_m}` tuple drives the opt-in
+  # outer IRLS.
   defp huber_arg(opts) do
     if Keyword.get(opts, :huber, false) do
       {
         Keyword.get(opts, :huber_k, @default_huber_k) / 1.0,
         Keyword.get(opts, :huber_sigma, @default_huber_sigma) / 1.0,
-        Keyword.get(opts, :huber_max_iter, @default_huber_max_iter)
+        Keyword.get(opts, :huber_max_iter, @default_huber_max_iter),
+        Keyword.get(opts, :huber_outer_tol_m, @default_huber_outer_tol_m) / 1.0
       }
     end
   end
@@ -1917,6 +2009,77 @@ defmodule Sidereon.GNSS.Positioning do
 
   defp optional_count(nil), do: nil
   defp optional_count(value), do: value
+
+  @doc false
+  def validation_policy_options(opts) do
+    max_pdop = Keyword.get(opts, :max_pdop)
+    max_gdop = Keyword.get(opts, :max_gdop)
+    min_radius = Keyword.get(opts, :min_plausible_radius_m)
+    max_radius = Keyword.get(opts, :max_plausible_radius_m)
+    max_rms = Keyword.get(opts, :max_converged_residual_rms_m)
+
+    with :ok <- validate_max_pdop(max_pdop),
+         :ok <- validate_max_gdop(max_gdop),
+         {:ok, min_r} <- optional_finite_number(min_radius, :min_plausible_radius_m),
+         {:ok, max_r} <- optional_finite_number(max_radius, :max_plausible_radius_m),
+         {:ok, max_res} <- optional_finite_number(max_rms, :max_converged_residual_rms_m) do
+      {:ok, {optional_float(max_pdop), optional_float(max_gdop), min_r, max_r, max_res}}
+    end
+  end
+
+  defp optional_finite_number(nil, _key), do: {:ok, nil}
+
+  defp optional_finite_number(value, key) do
+    Numbers.finite_float(value, on_error: fn _ -> {:invalid_option, key} end)
+  end
+
+  @doc false
+  def extra_iono_options(opts) do
+    with {:ok, beidou} <- parse_beidou_klobuchar(Keyword.get(opts, :beidou_klobuchar)),
+         {:ok, galileo} <- parse_galileo_nequick(Keyword.get(opts, :galileo_nequick)),
+         {:ok, sbas} <- parse_sbas_iono_grid(Keyword.get(opts, :sbas_iono_grid)) do
+      if beidou == nil and galileo == nil and sbas == nil do
+        {:ok, nil}
+      else
+        {:ok, {beidou, galileo, sbas}}
+      end
+    end
+  end
+
+  defp parse_beidou_klobuchar(nil), do: {:ok, nil}
+
+  defp parse_beidou_klobuchar(%{alpha: alpha, beta: beta}) do
+    parse_beidou_klobuchar({alpha, beta})
+  end
+
+  defp parse_beidou_klobuchar({alpha, beta}) do
+    with {:ok, a} <- Numbers.finite_tuple4(alpha, on_error: fn _ -> {:invalid_option, :beidou_klobuchar} end),
+         {:ok, b} <- Numbers.finite_tuple4(beta, on_error: fn _ -> {:invalid_option, :beidou_klobuchar} end) do
+      {:ok, {a, b}}
+    end
+  end
+
+  defp parse_beidou_klobuchar(_other), do: {:error, {:invalid_option, :beidou_klobuchar}}
+
+  defp parse_galileo_nequick(nil), do: {:ok, nil}
+
+  defp parse_galileo_nequick(%{ai0: a0, ai1: a1, ai2: a2}) do
+    parse_galileo_nequick({a0, a1, a2})
+  end
+
+  defp parse_galileo_nequick({a0, a1, a2}) do
+    with {:ok, f0} <- Numbers.finite_float(a0, on_error: fn _ -> {:invalid_option, :galileo_nequick} end),
+         {:ok, f1} <- Numbers.finite_float(a1, on_error: fn _ -> {:invalid_option, :galileo_nequick} end),
+         {:ok, f2} <- Numbers.finite_float(a2, on_error: fn _ -> {:invalid_option, :galileo_nequick} end) do
+      {:ok, {f0, f1, f2}}
+    end
+  end
+
+  defp parse_galileo_nequick(_other), do: {:error, {:invalid_option, :galileo_nequick}}
+
+  defp parse_sbas_iono_grid(nil), do: {:ok, nil}
+  defp parse_sbas_iono_grid(%SbasIonoGrid{handle: handle}) when is_reference(handle), do: {:ok, handle}
+  defp parse_sbas_iono_grid(_other), do: {:error, {:invalid_option, :sbas_iono_grid}}
 
   defp validate_max_gdop(nil), do: :ok
   defp validate_max_gdop(value) when is_number(value) and value > 0.0, do: :ok

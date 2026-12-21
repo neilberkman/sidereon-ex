@@ -281,7 +281,41 @@ fn predict_passes<'a>(
         start_datetime,
         end_datetime,
         min_elevation_deg,
+        0.0,
         step_seconds,
+        0.0,
+        opsmode,
+    )
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(clippy::too_many_arguments)]
+fn predict_passes_with_options<'a>(
+    env: Env<'a>,
+    tle_map: Term<'a>,
+    station_latitude_deg: f64,
+    station_longitude_deg: f64,
+    station_altitude_m: f64,
+    start_datetime: Term<'a>,
+    end_datetime: Term<'a>,
+    min_elevation_deg: f64,
+    elevation_mask_deg: f64,
+    step_seconds: i64,
+    time_tolerance_seconds: f64,
+    opsmode: Term<'a>,
+) -> NifResult<Vec<(i64, i64, f64, i64)>> {
+    passes::predict_passes_impl(
+        env,
+        tle_map,
+        station_latitude_deg,
+        station_longitude_deg,
+        station_altitude_m,
+        start_datetime,
+        end_datetime,
+        min_elevation_deg,
+        elevation_mask_deg,
+        step_seconds,
+        time_tolerance_seconds,
         opsmode,
     )
 }
@@ -398,7 +432,41 @@ fn constellation_passes_detailed<'a>(
         start_datetime,
         end_datetime,
         min_elevation_deg,
+        0.0,
         step_seconds,
+        0.0,
+        opsmode,
+    )
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn constellation_passes_detailed_with_options<'a>(
+    env: Env<'a>,
+    tle_maps: Vec<Term<'a>>,
+    station_latitude_deg: f64,
+    station_longitude_deg: f64,
+    station_altitude_m: f64,
+    start_datetime: Term<'a>,
+    end_datetime: Term<'a>,
+    min_elevation_deg: f64,
+    elevation_mask_deg: f64,
+    step_seconds: i64,
+    time_tolerance_seconds: f64,
+    opsmode: Term<'a>,
+) -> NifResult<Vec<(usize, Term<'a>)>> {
+    passes::constellation_passes_detailed_impl(
+        env,
+        tle_maps,
+        station_latitude_deg,
+        station_longitude_deg,
+        station_altitude_m,
+        start_datetime,
+        end_datetime,
+        min_elevation_deg,
+        elevation_mask_deg,
+        step_seconds,
+        time_tolerance_seconds,
         opsmode,
     )
 }
@@ -436,7 +504,41 @@ fn constellation_passes<'a>(
         start_datetime,
         end_datetime,
         min_elevation_deg,
+        0.0,
         step_seconds,
+        0.0,
+        opsmode,
+    )
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn constellation_passes_with_options<'a>(
+    env: Env<'a>,
+    tle_maps: Vec<Term<'a>>,
+    station_latitude_deg: f64,
+    station_longitude_deg: f64,
+    station_altitude_m: f64,
+    start_datetime: Term<'a>,
+    end_datetime: Term<'a>,
+    min_elevation_deg: f64,
+    elevation_mask_deg: f64,
+    step_seconds: i64,
+    time_tolerance_seconds: f64,
+    opsmode: Term<'a>,
+) -> NifResult<Vec<passes::FleetPassTerm>> {
+    passes::constellation_passes_impl(
+        env,
+        tle_maps,
+        station_latitude_deg,
+        station_longitude_deg,
+        station_altitude_m,
+        start_datetime,
+        end_datetime,
+        min_elevation_deg,
+        elevation_mask_deg,
+        step_seconds,
+        time_tolerance_seconds,
         opsmode,
     )
 }

@@ -68,7 +68,8 @@ defmodule Sidereon.GNSS.SPP do
 
   @default_huber_k 1.345
   @default_huber_sigma 1.0
-  @default_huber_max_iter 5
+  @default_huber_max_iter 100
+  @default_huber_outer_tol_m 1.0e-4
 
   defmodule EpochInputs do
     @moduledoc """
@@ -158,6 +159,7 @@ defmodule Sidereon.GNSS.SPP do
           | {:huber_k, number()}
           | {:huber_sigma, number()}
           | {:huber_max_iter, pos_integer()}
+          | {:huber_outer_tol_m, number()}
 
   @typedoc "Solve policy options for `solve_spp_from_rinex_obs/3`."
   @type solve_option ::
@@ -165,6 +167,9 @@ defmodule Sidereon.GNSS.SPP do
           | {:with_geodetic, boolean()}
           | {:max_pdop, number()}
           | {:max_gdop, number()}
+          | {:min_plausible_radius_m, number()}
+          | {:max_plausible_radius_m, number()}
+          | {:max_converged_residual_rms_m, number()}
           | {:coarse_search_seeds, pos_integer()}
 
   @typedoc "Sources accepted by the RINEX SPP assembly and solve helpers."
@@ -219,8 +224,8 @@ defmodule Sidereon.GNSS.SPP do
       values for the troposphere model.
     * `:qzss_clock` and `:troposphere_model` - clock grouping and troposphere
       implementation selectors, defaulting to `:gps` and `:rtklib`.
-    * `:huber` plus `:huber_k`, `:huber_sigma`, `:huber_max_iter` - optional
-      robust reweighting for each assembled solve.
+    * `:huber` plus `:huber_k`, `:huber_sigma`, `:huber_max_iter`, and
+      `:huber_outer_tol_m` - optional robust reweighting for each assembled solve.
   """
   @spec spp_inputs_from_rinex_obs(rinex_spp_source(), Observations.t(), [rinex_option()]) ::
           {:ok, [EpochInputs.t()]} | {:error, term()}
@@ -256,6 +261,9 @@ defmodule Sidereon.GNSS.SPP do
       default `true`.
     * `:max_pdop` - optional positive PDOP ceiling.
     * `:max_gdop` - optional positive GDOP ceiling.
+    * `:min_plausible_radius_m` - optional lower geocentric radius bound (m).
+    * `:max_plausible_radius_m` - optional upper geocentric radius bound (m).
+    * `:max_converged_residual_rms_m` - optional converged residual RMS bound (m).
     * `:coarse_search_seeds` - optional positive cold-start search seed count.
   """
   @spec solve_spp_from_rinex_obs(rinex_spp_source(), Observations.t(), [solve_option()]) ::
@@ -265,8 +273,7 @@ defmodule Sidereon.GNSS.SPP do
   def solve_spp_from_rinex_obs(source, %Observations{handle: obs}, opts) when is_list(opts) do
     with {:ok, source_term} <- EphemerisSource.rinex_spp_to_nif_term(source),
          :ok <- validate_models(opts),
-         {:ok, max_pdop} <- optional_positive_float(Keyword.get(opts, :max_pdop), :max_pdop),
-         {:ok, max_gdop} <- optional_positive_float(Keyword.get(opts, :max_gdop), :max_gdop),
+         {:ok, validation_tuple} <- Positioning.validation_policy_options(opts),
          {:ok, coarse_search_seeds} <-
            optional_positive_integer(Keyword.get(opts, :coarse_search_seeds), :coarse_search_seeds) do
       case NIF.solve_spp_from_rinex_obs(
@@ -274,7 +281,7 @@ defmodule Sidereon.GNSS.SPP do
              obs,
              assembly_options(opts),
              Keyword.get(opts, :with_geodetic, true),
-             {max_pdop, max_gdop},
+             validation_tuple,
              coarse_search_seeds
            ) do
         {:ok, epochs} -> {:ok, Enum.map(epochs, &decode_epoch_solution/1)}
@@ -404,10 +411,11 @@ defmodule Sidereon.GNSS.SPP do
         {
           Keyword.get(opts, :huber_k, @default_huber_k) / 1.0,
           Keyword.get(opts, :huber_sigma, @default_huber_sigma) / 1.0,
-          Keyword.get(opts, :huber_max_iter, @default_huber_max_iter)
+          Keyword.get(opts, :huber_max_iter, @default_huber_max_iter),
+          Keyword.get(opts, :huber_outer_tol_m, @default_huber_outer_tol_m) / 1.0
         }
 
-      tuple_size_safe(Keyword.get(opts, :robust)) == 3 ->
+      tuple_size_safe(Keyword.get(opts, :robust)) in [3, 4] ->
         Keyword.fetch!(opts, :robust)
 
       true ->
@@ -417,10 +425,6 @@ defmodule Sidereon.GNSS.SPP do
 
   defp tuple_size_safe(value) when is_tuple(value), do: tuple_size(value)
   defp tuple_size_safe(_value), do: 0
-
-  defp optional_positive_float(nil, _key), do: {:ok, nil}
-  defp optional_positive_float(value, _key) when is_number(value) and value > 0.0, do: {:ok, value / 1.0}
-  defp optional_positive_float(_value, key), do: {:error, {:invalid_option, key}}
 
   defp optional_positive_integer(nil, _key), do: {:ok, nil}
   defp optional_positive_integer(value, _key) when is_integer(value) and value > 0, do: {:ok, value}

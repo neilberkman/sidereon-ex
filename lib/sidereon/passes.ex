@@ -17,7 +17,7 @@ defmodule Sidereon.Passes do
   alias Sidereon.UtcDateTime
   alias Sidereon.Validation.{NativeResult, Numbers, Options, Terms}
 
-  @allowed_options [:min_elevation, :step_seconds, :opsmode]
+  @allowed_options [:min_elevation, :elevation_mask_deg, :step_seconds, :time_tolerance_seconds, :opsmode]
   @allowed_opsmodes [:afspc, :improved]
   @allowed_validity_modes [:strict, :permissive]
   @exact_pass_options [
@@ -69,8 +69,13 @@ defmodule Sidereon.Passes do
     * `end_time` - `DateTime.t()` end of the search window
     * `opts` - keyword list
       * `:min_elevation` - minimum peak elevation in degrees to keep a pass
+        (default `0.0`); filters passes by peak elevation after search while
+        leaving rise/set at `:elevation_mask_deg`
+      * `:elevation_mask_deg` - AOS/LOS elevation mask crossing in degrees
         (default `0.0`)
       * `:step_seconds` - maximum sampling interval in seconds (default `4320`)
+      * `:time_tolerance_seconds` - event refinement tolerance in seconds
+        (default `0.0`, which selects the orbital-period search)
       * `:opsmode` - SGP4 operation mode, `:afspc` (default) or `:improved`.
         The pass search builds the satellite with this opsmode, so passes are
         consistent with `Sidereon.look_angle/4` under the same opsmode.
@@ -136,7 +141,8 @@ defmodule Sidereon.Passes do
       seconds (default `4320.0`). Passing both is refused as a conflicting option.
     * `:time_tolerance_seconds` - event refinement tolerance in seconds
       (default `0.0`, which selects the orbital-period search).
-    * `:opsmode` - SGP4 operation mode, `:afspc` (default) or `:improved`.
+    * `:opsmode` - SGP4 operation mode, `:improved` (default, matching the
+      engine) or `:afspc`.
 
   Uses strict UT1 table coverage; call `predict_exact_with_validity/5` to pass
   `:validity`.
@@ -236,7 +242,8 @@ defmodule Sidereon.Passes do
 
   ## Options
 
-    * `:opsmode` - SGP4 operation mode, `:afspc` (default) or `:improved`.
+    * `:opsmode` - SGP4 operation mode, `:improved` (default, matching the
+      engine) or `:afspc`.
 
   Uses strict UT1 table coverage; call `look_angle_at_instant_with_validity/4`
   to pass `:validity`.
@@ -358,9 +365,18 @@ defmodule Sidereon.Passes do
     if Keyword.keyword?(opts) do
       with :ok <- validate_option_keys(opts),
            {:ok, min_elevation} <- optional_number(opts, :min_elevation, 0.0),
+           {:ok, elevation_mask_deg} <- optional_finite_number(opts, :elevation_mask_deg, 0.0),
            {:ok, step_seconds} <- optional_positive_integer(opts, :step_seconds, 4320),
+           {:ok, time_tolerance_seconds} <- optional_finite_number(opts, :time_tolerance_seconds, 0.0),
            {:ok, opsmode} <- optional_opsmode(opts, :opsmode, :afspc) do
-        {:ok, %{min_elevation: min_elevation, step_seconds: step_seconds, opsmode: opsmode}}
+        {:ok,
+         %{
+           min_elevation: min_elevation,
+           elevation_mask_deg: elevation_mask_deg,
+           step_seconds: step_seconds,
+           time_tolerance_seconds: time_tolerance_seconds,
+           opsmode: opsmode
+         }}
       end
     else
       {:error, {:invalid_option, :opts}}
@@ -384,6 +400,13 @@ defmodule Sidereon.Passes do
     end
   end
 
+  defp optional_finite_number(opts, key, default) do
+    case Keyword.fetch(opts, key) do
+      {:ok, value} -> Numbers.finite_float(value, on_error: fn _ -> {:invalid_option, key} end)
+      :error -> {:ok, default}
+    end
+  end
+
   defp optional_positive_integer(opts, key, default) do
     case Keyword.fetch(opts, key) do
       {:ok, value} when is_integer(value) and value > 0 -> {:ok, value}
@@ -401,7 +424,7 @@ defmodule Sidereon.Passes do
   end
 
   defp predict_with_elements(elements_map, station, start_time, end_time, options) do
-    NIF.predict_passes(
+    NIF.predict_passes_with_options(
       elements_map,
       station.latitude,
       station.longitude,
@@ -409,7 +432,9 @@ defmodule Sidereon.Passes do
       UtcDateTime.to_nif_tuple(start_time),
       UtcDateTime.to_nif_tuple(end_time),
       options.min_elevation,
+      options.elevation_mask_deg,
       options.step_seconds,
+      options.time_tolerance_seconds,
       options.opsmode
     )
     |> NativeResult.wrap_value()
@@ -486,7 +511,7 @@ defmodule Sidereon.Passes do
          {:ok, time_tolerance_seconds} <-
            optional_finite_float_opt(opts, :time_tolerance_seconds, 0.0),
          {:ok, opsmode} <-
-           Terms.member(Keyword.get(opts, :opsmode, :afspc), @allowed_opsmodes, fn v ->
+           Terms.member(Keyword.get(opts, :opsmode, :improved), @allowed_opsmodes, fn v ->
              {:invalid_option, {:opsmode, v}}
            end),
          {:ok, validity} <-
@@ -520,7 +545,7 @@ defmodule Sidereon.Passes do
              on_error: &format_option_error/1
            ),
          {:ok, opsmode} <-
-           Terms.member(Keyword.get(opts, :opsmode, :afspc), @allowed_opsmodes, fn v ->
+           Terms.member(Keyword.get(opts, :opsmode, :improved), @allowed_opsmodes, fn v ->
              {:invalid_option, {:opsmode, v}}
            end),
          {:ok, validity} <-

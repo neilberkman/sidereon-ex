@@ -57,9 +57,8 @@ defmodule Sidereon.ConstantsTest do
       assert core.ppp_ratio_threshold === 3.0
 
       # Robust SPP IRLS defaults (sidereon_core::positioning::DEFAULT_ROBUST_*).
-      # scale-floor and max-outer mirror Sidereon.GNSS.Positioning's
-      # @default_huber_sigma and @default_huber_max_iter; outer-tol has no binding
-      # mirror but is pinned here so a core change surfaces in the binding.
+      # scale-floor, max-outer, and outer-tol mirror Sidereon.GNSS.Positioning's
+      # @default_huber_sigma, @default_huber_max_iter, and @default_huber_outer_tol_m.
       assert core.robust_scale_floor_m === 1.0
       assert core.robust_max_outer === 100
       assert core.robust_outer_tol_m === 1.0e-4

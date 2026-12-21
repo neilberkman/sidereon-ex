@@ -58,7 +58,9 @@ pub(crate) fn predict_passes_impl<'a>(
     start_datetime: Term<'a>,
     end_datetime: Term<'a>,
     min_elevation_deg: f64,
+    elevation_mask_deg: f64,
     step_seconds: i64,
+    time_tolerance_seconds: f64,
     opsmode: Term<'a>,
 ) -> NifResult<Vec<PassTerm>> {
     let elements = elements_from_map(env, tle_map)?;
@@ -72,14 +74,17 @@ pub(crate) fn predict_passes_impl<'a>(
     };
     // `:min_elevation` is a *peak-elevation* filter (see `Sidereon.Passes`): it
     // drops passes whose maximum elevation is below the threshold, while rise/
-    // set/duration always reference the 0-degree horizon. The finder's
-    // `elevation_mask_deg` instead moves AOS/LOS to the threshold crossing, so
-    // we must NOT route `min_elevation` there. Validate it separately (matching
-    // the range the finder's mask validation used to enforce when this value was
-    // incorrectly passed as the mask) before falling back to the peak filter.
+    // set/duration reference `:elevation_mask_deg` (0 degrees by default).
     if !(min_elevation_deg.is_finite() && (-90.0..=90.0).contains(&min_elevation_deg)) {
         return Err(crate::errors::invalid_input(()));
     }
+    let mut options = PassFinderOptions::default();
+    options.elevation_mask_deg = elevation_mask_deg;
+    options.coarse_step_seconds = step_seconds as f64;
+    options.time_tolerance_seconds = time_tolerance_seconds;
+    validate_station_basic(station)
+        .and_then(|()| validate_options_basic(options))
+        .map_err(|_| crate::errors::invalid_input(()))?;
     // Build the SGP4 satellite with the *requested* opsmode and run the
     // satellite-based pass finder, so the pass times come from the same
     // initialized handle (and same opsmode) the look-angle path uses, instead
@@ -90,11 +95,6 @@ pub(crate) fn predict_passes_impl<'a>(
         Ok(satellite) => satellite,
         Err(_) => return Ok(Vec::new()),
     };
-    // Find ALL horizon passes (mask = 0 deg) so AOS/LOS stay on the horizon,
-    // then apply `:min_elevation` as a peak filter below.
-    let mut options = PassFinderOptions::default();
-    options.elevation_mask_deg = 0.0;
-    options.coarse_step_seconds = step_seconds as f64;
 
     Ok(
         find_passes_for_satellite(&satellite, station, start_time, end_time, options)
@@ -503,7 +503,9 @@ pub(crate) fn constellation_passes_impl<'a>(
     start_datetime: Term<'a>,
     end_datetime: Term<'a>,
     min_elevation_deg: f64,
+    elevation_mask_deg: f64,
     step_seconds: i64,
+    time_tolerance_seconds: f64,
     opsmode: Term<'a>,
 ) -> NifResult<Vec<FleetPassTerm>> {
     let opsmode = opsmode_from_term(env, opsmode)?;
@@ -514,17 +516,16 @@ pub(crate) fn constellation_passes_impl<'a>(
         longitude_deg: station_longitude_deg,
         altitude_m: station_altitude_m,
     };
-    // `min_elevation` is a peak-elevation filter, not the finder's AOS/LOS mask
-    // (see `predict_passes_impl`); validate it over the same range before falling
-    // back to the peak filter below.
+    // `min_elevation` is a peak-elevation filter; `elevation_mask_deg` moves
+    // AOS/LOS to the mask crossing (0 deg by default).
     if !(min_elevation_deg.is_finite() && (-90.0..=90.0).contains(&min_elevation_deg)) {
         return Err(crate::errors::invalid_input(()));
     }
-    // Find ALL horizon passes (mask = 0 deg) so AOS/LOS stay on the horizon,
-    // then keep only those whose peak clears `min_elevation`.
     let mut options = PassFinderOptions::default();
-    options.elevation_mask_deg = 0.0;
+    options.elevation_mask_deg = elevation_mask_deg;
     options.coarse_step_seconds = step_seconds as f64;
+    options.time_tolerance_seconds = time_tolerance_seconds;
+    validate_options_basic(options).map_err(|_| crate::errors::invalid_input(()))?;
 
     let mut out = Vec::new();
     for (index, tle_map) in tle_maps.into_iter().enumerate() {
@@ -567,7 +568,9 @@ pub(crate) fn constellation_passes_detailed_impl<'a>(
     start_datetime: Term<'a>,
     end_datetime: Term<'a>,
     min_elevation_deg: f64,
+    elevation_mask_deg: f64,
     step_seconds: i64,
+    time_tolerance_seconds: f64,
     opsmode: Term<'a>,
 ) -> NifResult<Vec<(usize, Term<'a>)>> {
     let opsmode = opsmode_from_term(env, opsmode)?;
@@ -582,8 +585,10 @@ pub(crate) fn constellation_passes_detailed_impl<'a>(
         return Err(crate::errors::invalid_input(()));
     }
     let mut options = PassFinderOptions::default();
-    options.elevation_mask_deg = 0.0;
+    options.elevation_mask_deg = elevation_mask_deg;
     options.coarse_step_seconds = step_seconds as f64;
+    options.time_tolerance_seconds = time_tolerance_seconds;
+    validate_options_basic(options).map_err(|_| crate::errors::invalid_input(()))?;
     tle_maps
         .into_iter()
         .enumerate()
@@ -989,6 +994,7 @@ fn validate_station_basic(station: GroundStation) -> Result<(), (&'static str, &
 }
 
 fn validate_options_basic(options: PassFinderOptions) -> Result<(), (&'static str, &'static str)> {
+    const MAX_STEP_SECONDS: f64 = (i64::MAX / 1_000_000) as f64;
     if !(options.elevation_mask_deg.is_finite()
         && (-90.0..=90.0).contains(&options.elevation_mask_deg))
     {
@@ -997,8 +1003,18 @@ fn validate_options_basic(options: PassFinderOptions) -> Result<(), (&'static st
     if !(options.coarse_step_seconds.is_finite() && options.coarse_step_seconds > 0.0) {
         return Err(("coarse_step_seconds", "must be finite and positive"));
     }
+    if options.coarse_step_seconds > MAX_STEP_SECONDS {
+        return Err(("coarse_step_seconds", "out of range"));
+    }
+    let step_us = (options.coarse_step_seconds * 1_000_000.0).round();
+    if !(step_us.is_finite() && step_us > 0.0) {
+        return Err(("coarse_step_seconds", "must be finite and positive"));
+    }
     if !(options.time_tolerance_seconds.is_finite() && options.time_tolerance_seconds >= 0.0) {
         return Err(("time_tolerance_seconds", "must be finite and non-negative"));
+    }
+    if options.time_tolerance_seconds > MAX_STEP_SECONDS {
+        return Err(("time_tolerance_seconds", "out of range"));
     }
     Ok(())
 }
@@ -1060,12 +1076,13 @@ fn constellation_exact_passes<'a>(
         time_tolerance_seconds,
     );
 
+    if let Err((field, reason)) =
+        validate_station_basic(station).and_then(|()| validate_options_basic(options))
+    {
+        return Ok((atoms::error(), (atoms::invalid_input(), field, reason)).encode(env));
+    }
+
     if tle_maps.is_empty() {
-        if let Err((field, reason)) =
-            validate_station_basic(station).and_then(|()| validate_options_basic(options))
-        {
-            return Ok((atoms::error(), (atoms::invalid_input(), field, reason)).encode(env));
-        }
         return Ok((atoms::ok(), Vec::<Term<'a>>::new()).encode(env));
     }
 
@@ -1234,12 +1251,13 @@ fn constellation_exact_passes_detailed<'a>(
         time_tolerance_seconds,
     );
 
+    if let Err((field, reason)) =
+        validate_station_basic(station).and_then(|()| validate_options_basic(options))
+    {
+        return Ok((atoms::error(), (atoms::invalid_input(), field, reason)).encode(env));
+    }
+
     if tle_maps.is_empty() {
-        if let Err((field, reason)) =
-            validate_station_basic(station).and_then(|()| validate_options_basic(options))
-        {
-            return Ok((atoms::error(), (atoms::invalid_input(), field, reason)).encode(env));
-        }
         return Ok((atoms::ok(), Vec::<(usize, Term<'a>)>::new()).encode(env));
     }
 
@@ -1263,11 +1281,6 @@ fn constellation_exact_passes_detailed<'a>(
             }
         }
         let mut batch_results = if valid_elements.is_empty() {
-            if let Err((field, reason)) =
-                validate_station_basic(station).and_then(|()| validate_options_basic(options))
-            {
-                return Ok((atoms::error(), (atoms::invalid_input(), field, reason)).encode(env));
-            }
             Vec::new().into_iter()
         } else {
             find_exact_passes_batch_parallel_with_validity(
