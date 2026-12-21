@@ -33,6 +33,7 @@ mod request_boundary_47;
 mod satellite_events;
 mod spk_segments_47;
 mod time_formats_47;
+mod time_whole_day_47;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -123,6 +124,7 @@ fn main() {
             "body_frames_47" => body_frames_47::write_goldens(&ctx),
             "modern_nav_47" => modern_nav_47::write_goldens(&ctx),
             "spk_segments_47" => spk_segments_47::write_goldens(&ctx),
+            "time_whole_day_47" => time_whole_day_47::write_goldens(&ctx),
             "request_boundary_47" => request_boundary_47::write_goldens(&ctx),
             other => gnss_surfaces::write_suite(&ctx, other),
         }
@@ -155,6 +157,7 @@ fn main() {
     body_frames_47::write_goldens(&ctx);
     modern_nav_47::write_goldens(&ctx);
     spk_segments_47::write_goldens(&ctx);
+    time_whole_day_47::write_goldens(&ctx);
     request_boundary_47::write_goldens(&ctx);
 }
 
