@@ -722,7 +722,9 @@ values (including `:earth_orientation`) with the refusal details.
   Galileo by default. Set `galileo_ionosphere: :nequick_g` during both assembly
   and solving to use the GAL coefficients in effect at reception. This applies
   to SBAS broadcast fixes too. A precise SP3 fix uses the same Klobuchar inputs
-  whether selected directly or through fallback.
+  whether selected directly or through fallback. NeQuick-G is evaluated exactly;
+  `nequick_g_arithmetic: :fast` uses double arithmetic, which takes a fifth of
+  the time.
   `Sidereon.GNSS.RTCM.to_broadcast_record/2` uses the reception epoch to
   resolve a GLONASS RTCM 1020 message into a broadcast state-vector record.
 - **Time scales, RINEX receive epochs and split-epoch velocities:**

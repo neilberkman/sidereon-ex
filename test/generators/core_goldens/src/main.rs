@@ -28,6 +28,7 @@ mod gnss_eop_47;
 mod gnss_surfaces;
 mod least_squares_47;
 mod modern_nav_47;
+mod nequick_47;
 mod positioning_47;
 mod positioning_models;
 mod reference_models;
@@ -131,6 +132,7 @@ fn main() {
             "request_boundary_47" => request_boundary_47::write_goldens(&ctx),
             "atmosphere_ap_history_47" => atmosphere_ap_history_47::write_goldens(&ctx),
             "two_body_47" => two_body_47::write_goldens(&ctx),
+            "nequick_47" => nequick_47::write_goldens(&ctx),
             "gap_fit_47" => gap_fit_47::write_goldens(&ctx),
             other => gnss_surfaces::write_suite(&ctx, other),
         }
@@ -168,6 +170,7 @@ fn main() {
     atmosphere_ap_history_47::write_goldens(&ctx);
     two_body_47::write_goldens(&ctx);
     gap_fit_47::write_goldens(&ctx);
+    nequick_47::write_goldens(&ctx);
 }
 
 fn source(ctx: &Context, what: &str) -> String {

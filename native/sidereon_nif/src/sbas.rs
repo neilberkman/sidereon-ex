@@ -1904,7 +1904,7 @@ fn sbas_spp_solve_broadcast<'a>(
     glonass_channels: Term<'a>,
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
-    use_nequick: bool,
+    nequick: Option<spp::NequickArithmeticTerm>,
 ) -> NifResult<Term<'a>> {
     let geo = sbas_geo(&geo_id)?;
     let source = corrected_source(&broadcast, &store, geo, &mode)?;
@@ -1928,13 +1928,13 @@ fn sbas_spp_solve_broadcast<'a>(
         spp::decode_qzss_clock(qzss_clock)?,
         spp::decode_troposphere_model(troposphere_model)?,
     );
-    spp::set_broadcast_ionosphere(&mut inputs, &broadcast, use_nequick, 0)?;
+    let arithmetic = spp::set_broadcast_ionosphere(&mut inputs, &broadcast, nequick, 0)?;
     inputs.sbas_iono = source.iono_grid().cloned();
     inputs.glonass_channels = spp::decode_glonass_channels(glonass_channels)?;
     let policy = spp::decode_policy(max_pdop, coarse_search_seeds)?;
     Ok(spp::solve_to_term(
         env,
-        &source,
+        &spp::with_nequick_arithmetic(&source, arithmetic),
         &inputs,
         with_geodetic,
         policy,
@@ -1967,7 +1967,7 @@ fn sbas_spp_solve_broadcast_exact<'a>(
     glonass_channels: Term<'a>,
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
-    use_nequick: bool,
+    nequick: Option<spp::NequickArithmeticTerm>,
 ) -> NifResult<Term<'a>> {
     let geo = sbas_geo(&geo_id)?;
     let source = corrected_source(&broadcast, &store, geo, &mode)?;
@@ -1991,13 +1991,13 @@ fn sbas_spp_solve_broadcast_exact<'a>(
         spp::decode_qzss_clock(qzss_clock)?,
         spp::decode_troposphere_model(troposphere_model)?,
     );
-    spp::set_broadcast_ionosphere(&mut inputs, &broadcast, use_nequick, 0)?;
+    let arithmetic = spp::set_broadcast_ionosphere(&mut inputs, &broadcast, nequick, 0)?;
     inputs.sbas_iono = source.iono_grid().cloned();
     inputs.glonass_channels = spp::decode_glonass_channels(glonass_channels)?;
     let policy = spp::decode_policy(max_pdop, coarse_search_seeds)?;
     Ok(spp::solve_exact_to_term(
         env,
-        &source,
+        &spp::with_nequick_arithmetic(&source, arithmetic),
         inputs,
         receive_epoch.epoch,
         with_geodetic,
@@ -2031,7 +2031,7 @@ fn sbas_spp_solve_broadcast_with_iono_options<'a>(
     glonass_channels: Term<'a>,
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
-    use_nequick: bool,
+    nequick: Option<spp::NequickArithmeticTerm>,
     sbas_iono_grid: Term<'a>,
     sbas_iono_variance_model: Term<'a>,
 ) -> NifResult<Term<'a>> {
@@ -2057,7 +2057,7 @@ fn sbas_spp_solve_broadcast_with_iono_options<'a>(
         spp::decode_qzss_clock(qzss_clock)?,
         spp::decode_troposphere_model(troposphere_model)?,
     );
-    spp::set_broadcast_ionosphere(&mut inputs, &broadcast, use_nequick, 0)?;
+    let arithmetic = spp::set_broadcast_ionosphere(&mut inputs, &broadcast, nequick, 0)?;
     let override_grid = decode_optional_iono_grid(sbas_iono_grid)?;
     let variance_model = decode_optional_iono_variance_model(sbas_iono_variance_model)?;
     inputs.sbas_iono = override_grid
@@ -2070,7 +2070,7 @@ fn sbas_spp_solve_broadcast_with_iono_options<'a>(
     let policy = spp::decode_policy(max_pdop, coarse_search_seeds)?;
     Ok(spp::solve_to_term(
         env,
-        &source,
+        &spp::with_nequick_arithmetic(&source, arithmetic),
         &inputs,
         with_geodetic,
         policy,
@@ -2103,7 +2103,7 @@ fn sbas_spp_solve_broadcast_exact_with_iono_options<'a>(
     glonass_channels: Term<'a>,
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
-    use_nequick: bool,
+    nequick: Option<spp::NequickArithmeticTerm>,
     sbas_iono_grid: Term<'a>,
     sbas_iono_variance_model: Term<'a>,
 ) -> NifResult<Term<'a>> {
@@ -2129,7 +2129,7 @@ fn sbas_spp_solve_broadcast_exact_with_iono_options<'a>(
         spp::decode_qzss_clock(qzss_clock)?,
         spp::decode_troposphere_model(troposphere_model)?,
     );
-    spp::set_broadcast_ionosphere(&mut inputs, &broadcast, use_nequick, 0)?;
+    let arithmetic = spp::set_broadcast_ionosphere(&mut inputs, &broadcast, nequick, 0)?;
     let override_grid = decode_optional_iono_grid(sbas_iono_grid)?;
     let variance_model = decode_optional_iono_variance_model(sbas_iono_variance_model)?;
     inputs.sbas_iono = override_grid
@@ -2142,7 +2142,7 @@ fn sbas_spp_solve_broadcast_exact_with_iono_options<'a>(
     let policy = spp::decode_policy(max_pdop, coarse_search_seeds)?;
     Ok(spp::solve_exact_to_term(
         env,
-        &source,
+        &spp::with_nequick_arithmetic(&source, arithmetic),
         inputs,
         receive_epoch.epoch,
         with_geodetic,

@@ -108,6 +108,7 @@ defmodule Sidereon.GNSS.DGNSS do
     :galileo_ionosphere,
     :beidou_klobuchar,
     :galileo_nequick,
+    :nequick_g_arithmetic,
     :sbas_iono_grid
   ]
 
@@ -206,7 +207,7 @@ defmodule Sidereon.GNSS.DGNSS do
   through; inactive `:huber_*` tuning keys when `huber: false` are refused with
   `{:error, {:invalid_option, key}}`, and atmosphere-model selectors
   (`:troposphere_model`, `:galileo_ionosphere`, `:beidou_klobuchar`,
-  `:galileo_nequick`, `:sbas_iono_grid`) are refused with
+  `:galileo_nequick`, `:nequick_g_arithmetic`, `:sbas_iono_grid`) are refused with
   `{:error, {:unsupported_option, key}}`. Any meteorology/Klobuchar options have
   no effect since the atmosphere terms are disabled. The result is a `Sidereon.GNSS.Positioning.Solution` paired with the
   baseline, exactly as a corrected-pseudorange `Sidereon.GNSS.Positioning.solve/4`

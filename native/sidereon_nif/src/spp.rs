@@ -17,7 +17,7 @@
 //! as the crate produces them.
 
 use sidereon_core::astro::time::{DegradeReason, TimeScales};
-use sidereon_core::atmosphere::ionosphere::GalileoNequickCoeffs;
+use sidereon_core::atmosphere::ionosphere::{GalileoNequickCoeffs, NequickGArithmetic};
 use sidereon_core::positioning::{QzssClock, TroposphereModel};
 use sidereon_core::sbas::SbasIonoGrid;
 use sidereon_core::Error as CoreError;
@@ -32,12 +32,12 @@ use sidereon_core::{
         solve_with_doppler_velocity_with_options, solve_with_placement_pseudoranges,
         spp_inputs_from_rinex_obs as core_spp_inputs_from_rinex_obs, BroadcastReason, Corrections,
         DopplerEarthRotation, DopplerObservation, DopplerVelocityOptions, EphemerisSource,
-        FallbackError, FixSource, KlobucharCoeffs, Observation, PseudorangeCode, ReceiverSolution,
-        RejectionReason, RinexSppAssemblySource, RinexSppEpochInputs, RinexSppEpochSolution,
-        RinexSppError, RinexSppOptions, RobustConfig, RtklibFaultExclusion, RtklibSppError,
-        RtklibSppOptions, RtklibSppSolution, SolveInputs, SolvePolicy, SolvePolicyError,
-        SourcedSolution, SppDopplerSolution, SppError, SppPlacementOptions, SurfaceMet,
-        DEFAULT_ROBUST_OUTER_TOL_M,
+        FallbackError, FixSource, KlobucharCoeffs, NequickGArithmeticSource, Observation,
+        PseudorangeCode, ReceiverSolution, RejectionReason, RinexSppAssemblySource,
+        RinexSppEpochInputs, RinexSppEpochSolution, RinexSppError, RinexSppOptions, RobustConfig,
+        RtklibFaultExclusion, RtklibSppError, RtklibSppOptions, RtklibSppSolution, SolveInputs,
+        SolvePolicy, SolvePolicyError, SourcedSolution, SppDopplerSolution, SppError,
+        SppPlacementOptions, SurfaceMet, DEFAULT_ROBUST_OUTER_TOL_M,
     },
     quality::{RaimSolution, SolutionValidationError, SolutionValidationOptions},
     staleness::{select_sp3, StalenessPolicy},
@@ -758,10 +758,35 @@ pub(crate) fn decode_policy(
     })
 }
 
+/// The `:nequick_g_arithmetic` option.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, rustler::NifUnitEnum)]
+pub(crate) enum NequickArithmeticTerm {
+    Exact,
+    Fast,
+}
+
+impl From<NequickArithmeticTerm> for NequickGArithmetic {
+    fn from(term: NequickArithmeticTerm) -> Self {
+        match term {
+            NequickArithmeticTerm::Exact => Self::Exact,
+            NequickArithmeticTerm::Fast => Self::Fast,
+        }
+    }
+}
+
+/// `source` with the NeQuick-G arithmetic of the caller.
+pub(crate) fn with_nequick_arithmetic<S: ?Sized>(
+    source: &S,
+    arithmetic: NequickGArithmetic,
+) -> NequickGArithmeticSource<'_, S> {
+    NequickGArithmeticSource::new(source, arithmetic)
+}
+
 pub(crate) struct ExtraIonoModels {
     pub(crate) beidou_klobuchar: Option<KlobucharCoeffs>,
     pub(crate) galileo_nequick: Option<GalileoNequickCoeffs>,
     pub(crate) sbas_iono: Option<SbasIonoGrid>,
+    pub(crate) nequick_g_arithmetic: NequickGArithmetic,
 }
 
 pub(crate) fn decode_extra_iono(term: Term<'_>) -> NifResult<ExtraIonoModels> {
@@ -776,9 +801,15 @@ pub(crate) fn decode_extra_iono(term: Term<'_>) -> NifResult<ExtraIonoModels> {
             beidou_klobuchar: None,
             galileo_nequick: None,
             sbas_iono: None,
+            nequick_g_arithmetic: NequickGArithmetic::default(),
         });
     }
-    let (beidou_term, galileo_term, sbas_term): (Term, Term, Term) = term.decode()?;
+    let (beidou_term, galileo_term, sbas_term, arithmetic): (
+        Term,
+        Term,
+        Term,
+        NequickArithmeticTerm,
+    ) = term.decode()?;
     let beidou_klobuchar = if is_nil(beidou_term) {
         None
     } else {
@@ -811,10 +842,15 @@ pub(crate) fn decode_extra_iono(term: Term<'_>) -> NifResult<ExtraIonoModels> {
         beidou_klobuchar,
         galileo_nequick,
         sbas_iono,
+        nequick_g_arithmetic: arithmetic.into(),
     })
 }
 
-pub(crate) fn apply_extra_iono(inputs: &mut SolveInputs, extra: ExtraIonoModels) {
+/// Set the coefficients of an SP3 solve and return the arithmetic for its source.
+pub(crate) fn apply_extra_iono(
+    inputs: &mut SolveInputs,
+    extra: ExtraIonoModels,
+) -> NequickGArithmetic {
     if extra.beidou_klobuchar.is_some() {
         inputs.beidou_klobuchar = extra.beidou_klobuchar;
     }
@@ -824,6 +860,7 @@ pub(crate) fn apply_extra_iono(inputs: &mut SolveInputs, extra: ExtraIonoModels)
     if extra.sbas_iono.is_some() {
         inputs.sbas_iono = extra.sbas_iono;
     }
+    extra.nequick_g_arithmetic
 }
 
 fn decode_optional_tuple4(term: Term<'_>, name: &'static str) -> NifResult<Option<[f64; 4]>> {
@@ -909,6 +946,7 @@ fn decode_rinex_spp_options(version: f64, args: AssemblyOptions<'_>) -> NifResul
     let model = match galileo_ionosphere.atom_to_string()?.as_str() {
         "gps_klobuchar" => GalileoIonosphereModel::GpsKlobuchar,
         "nequick_g" => GalileoIonosphereModel::NequickG,
+        "nequick_g_fast" => GalileoIonosphereModel::NequickGFast,
         _ => return Err(Error::BadArg),
     };
     let mut options = RinexSppOptions::new(decode_signal_policy(version, codes)?)
@@ -1182,19 +1220,20 @@ rustler::atoms! {
 }
 
 /// Select the NAV coefficients in effect at reception. Galileo uses the
-/// caller's GPS Klobuchar coefficients unless NeQuick-G is selected.
+/// caller's GPS Klobuchar coefficients unless NeQuick-G is selected by naming its
+/// arithmetic. Returns the arithmetic for the source of the solve.
 pub(crate) fn set_broadcast_ionosphere(
     inputs: &mut SolveInputs,
     nav: &BroadcastResource,
-    use_nequick: bool,
+    nequick: Option<NequickArithmeticTerm>,
     epoch_index: usize,
-) -> NifResult<()> {
+) -> NifResult<NequickGArithmetic> {
     let iono = nav.store.iono_corrections_at(inputs.t_rx_j2000_s);
     inputs.beidou_klobuchar = iono.beidou.map(|bds| KlobucharCoeffs {
         alpha: bds.alpha,
         beta: bds.beta,
     });
-    if use_nequick && inputs.corrections.ionosphere {
+    if nequick.is_some() && inputs.corrections.ionosphere {
         if iono.galileo.is_none()
             && inputs
                 .observations
@@ -1208,7 +1247,7 @@ pub(crate) fn set_broadcast_ionosphere(
         }
         inputs.galileo_nequick = iono.galileo;
     }
-    Ok(())
+    Ok(nequick.map_or_else(NequickGArithmetic::default, Into::into))
 }
 
 pub(crate) fn decode_qzss_clock(term: Term<'_>) -> NifResult<QzssClock> {
@@ -1391,10 +1430,10 @@ fn spp_solve<'a>(
     set_models(&mut inputs, models.0, models.1);
     inputs.glonass_channels = glonass_channels;
     inputs.pseudorange_code = pseudorange_code;
-    apply_extra_iono(&mut inputs, extra_iono);
+    let arithmetic = apply_extra_iono(&mut inputs, extra_iono);
     Ok(solve_to_term(
         env,
-        &handle.sp3,
+        &with_nequick_arithmetic(&handle.sp3, arithmetic),
         &inputs,
         with_geodetic,
         policy,
@@ -1428,7 +1467,7 @@ fn spp_solve_broadcast<'a>(
     pseudorange_code: Term<'a>,
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
-    use_nequick: bool,
+    nequick: Option<NequickArithmeticTerm>,
 ) -> NifResult<Term<'a>> {
     let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
     let models = decode_models(qzss_clock, troposphere_model)?;
@@ -1453,10 +1492,10 @@ fn spp_solve_broadcast<'a>(
     set_models(&mut inputs, models.0, models.1);
     inputs.glonass_channels = glonass_channels;
     inputs.pseudorange_code = pseudorange_code;
-    set_broadcast_ionosphere(&mut inputs, &handle, use_nequick, 0)?;
+    let arithmetic = set_broadcast_ionosphere(&mut inputs, &handle, nequick, 0)?;
     Ok(solve_to_term(
         env,
-        &handle.store,
+        &with_nequick_arithmetic(&handle.store, arithmetic),
         &inputs,
         with_geodetic,
         policy,
@@ -1513,10 +1552,10 @@ fn spp_solve_exact<'a>(
     set_models(&mut inputs, models.0, models.1);
     inputs.glonass_channels = decode_glonass_channels(glonass_channels)?;
     inputs.pseudorange_code = pseudorange_code;
-    apply_extra_iono(&mut inputs, extra_iono);
+    let arithmetic = apply_extra_iono(&mut inputs, extra_iono);
     Ok(solve_exact_to_term(
         env,
-        &handle.sp3,
+        &with_nequick_arithmetic(&handle.sp3, arithmetic),
         inputs,
         receive_epoch.epoch,
         with_geodetic,
@@ -1549,7 +1588,7 @@ fn spp_solve_broadcast_exact<'a>(
     pseudorange_code: Term<'a>,
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
-    use_nequick: bool,
+    nequick: Option<NequickArithmeticTerm>,
 ) -> NifResult<Term<'a>> {
     let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
     let models = decode_models(qzss_clock, troposphere_model)?;
@@ -1573,10 +1612,10 @@ fn spp_solve_broadcast_exact<'a>(
     set_models(&mut inputs, models.0, models.1);
     inputs.glonass_channels = decode_glonass_channels(glonass_channels)?;
     inputs.pseudorange_code = pseudorange_code;
-    set_broadcast_ionosphere(&mut inputs, &handle, use_nequick, 0)?;
+    let arithmetic = set_broadcast_ionosphere(&mut inputs, &handle, nequick, 0)?;
     Ok(solve_exact_to_term(
         env,
-        &handle.store,
+        &with_nequick_arithmetic(&handle.store, arithmetic),
         inputs,
         receive_epoch.epoch,
         with_geodetic,
@@ -1633,12 +1672,12 @@ fn spp_solve_with_doppler<'a>(
     set_models(&mut inputs, models.0, models.1);
     inputs.glonass_channels = glonass_channels;
     inputs.pseudorange_code = pseudorange_code;
-    apply_extra_iono(&mut inputs, extra_iono);
+    let arithmetic = apply_extra_iono(&mut inputs, extra_iono);
     let doppler_observations = decode_doppler_observations(doppler_observations)?;
 
     Ok(
         match solve_with_doppler_velocity(
-            &handle.sp3,
+            &with_nequick_arithmetic(&handle.sp3, arithmetic),
             &inputs,
             &doppler_observations,
             with_geodetic,
@@ -1673,7 +1712,7 @@ fn spp_solve_broadcast_with_doppler<'a>(
     pseudorange_code: Term<'a>,
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
-    use_nequick: bool,
+    nequick: Option<NequickArithmeticTerm>,
 ) -> NifResult<Term<'a>> {
     let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
     let models = decode_models(qzss_clock, troposphere_model)?;
@@ -1697,12 +1736,12 @@ fn spp_solve_broadcast_with_doppler<'a>(
     set_models(&mut inputs, models.0, models.1);
     inputs.glonass_channels = glonass_channels;
     inputs.pseudorange_code = pseudorange_code;
-    set_broadcast_ionosphere(&mut inputs, &handle, use_nequick, 0)?;
+    let arithmetic = set_broadcast_ionosphere(&mut inputs, &handle, nequick, 0)?;
     let doppler_observations = decode_doppler_observations(doppler_observations)?;
 
     Ok(
         match solve_with_doppler_velocity(
-            &handle.store,
+            &with_nequick_arithmetic(&handle.store, arithmetic),
             &inputs,
             &doppler_observations,
             with_geodetic,
@@ -1799,13 +1838,13 @@ fn spp_solve_with_doppler_options<'a>(
     set_models(&mut inputs, models.0, models.1);
     inputs.glonass_channels = glonass_channels;
     inputs.pseudorange_code = pseudorange_code;
-    apply_extra_iono(&mut inputs, extra_iono);
+    let arithmetic = apply_extra_iono(&mut inputs, extra_iono);
     let doppler_observations = decode_doppler_observations(doppler_observations)?;
     let options = DopplerVelocityOptions::default().with_earth_rotation(earth_rotation);
 
     Ok(
         match solve_with_doppler_velocity_with_options(
-            &handle.sp3,
+            &with_nequick_arithmetic(&handle.sp3, arithmetic),
             &inputs,
             &doppler_observations,
             with_geodetic,
@@ -1841,7 +1880,7 @@ fn spp_solve_broadcast_with_doppler_options<'a>(
     pseudorange_code: Term<'a>,
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
-    use_nequick: bool,
+    nequick: Option<NequickArithmeticTerm>,
     earth_rotation: Term<'a>,
 ) -> NifResult<Term<'a>> {
     let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
@@ -1867,13 +1906,13 @@ fn spp_solve_broadcast_with_doppler_options<'a>(
     set_models(&mut inputs, models.0, models.1);
     inputs.glonass_channels = glonass_channels;
     inputs.pseudorange_code = pseudorange_code;
-    set_broadcast_ionosphere(&mut inputs, &handle, use_nequick, 0)?;
+    let arithmetic = set_broadcast_ionosphere(&mut inputs, &handle, nequick, 0)?;
     let doppler_observations = decode_doppler_observations(doppler_observations)?;
     let options = DopplerVelocityOptions::default().with_earth_rotation(earth_rotation);
 
     Ok(
         match solve_with_doppler_velocity_with_options(
-            &handle.store,
+            &with_nequick_arithmetic(&handle.store, arithmetic),
             &inputs,
             &doppler_observations,
             with_geodetic,
@@ -1936,11 +1975,16 @@ fn spp_solve_with_placement<'a>(
     set_models(&mut inputs, models.0, models.1);
     inputs.glonass_channels = glonass_channels;
     inputs.pseudorange_code = pseudorange_code;
-    apply_extra_iono(&mut inputs, extra_iono);
+    let arithmetic = apply_extra_iono(&mut inputs, extra_iono);
     let mut placement = SppPlacementOptions::new(&placement_map);
     placement.beidou_if_bias_corrected = beidou_if_bias_corrected;
     Ok(
-        match solve_with_placement_pseudoranges(&handle.sp3, &inputs, placement, with_geodetic) {
+        match solve_with_placement_pseudoranges(
+            &with_nequick_arithmetic(&handle.sp3, arithmetic),
+            &inputs,
+            placement,
+            with_geodetic,
+        ) {
             Ok(solution) => encode_solution(env, &solution),
             Err(error) => spp_error_term(env, &error),
         },
@@ -1972,7 +2016,7 @@ fn spp_solve_broadcast_with_placement<'a>(
     pseudorange_code: Term<'a>,
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
-    use_nequick: bool,
+    nequick: Option<NequickArithmeticTerm>,
 ) -> NifResult<Term<'a>> {
     let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
     let models = decode_models(qzss_clock, troposphere_model)?;
@@ -1997,11 +2041,16 @@ fn spp_solve_broadcast_with_placement<'a>(
     set_models(&mut inputs, models.0, models.1);
     inputs.glonass_channels = glonass_channels;
     inputs.pseudorange_code = pseudorange_code;
-    set_broadcast_ionosphere(&mut inputs, &handle, use_nequick, 0)?;
+    let arithmetic = set_broadcast_ionosphere(&mut inputs, &handle, nequick, 0)?;
     let mut placement = SppPlacementOptions::new(&placement_map);
     placement.beidou_if_bias_corrected = beidou_if_bias_corrected;
     Ok(
-        match solve_with_placement_pseudoranges(&handle.store, &inputs, placement, with_geodetic) {
+        match solve_with_placement_pseudoranges(
+            &with_nequick_arithmetic(&handle.store, arithmetic),
+            &inputs,
+            placement,
+            with_geodetic,
+        ) {
             Ok(solution) => encode_solution(env, &solution),
             Err(error) => spp_error_term(env, &error),
         },
@@ -2040,7 +2089,10 @@ impl<'a> BatchEpoch<'a> {
     /// observation/correction marshalling and threading the per-epoch GLONASS
     /// channel map. The `robust` config is shared across the batch (the caller's
     /// single batch-wide reweighting choice).
-    fn into_solve_inputs(self, robust: Option<RobustConfig>) -> NifResult<SolveInputs> {
+    fn into_solve_inputs(
+        self,
+        robust: Option<RobustConfig>,
+    ) -> NifResult<(SolveInputs, NequickGArithmetic)> {
         let extra_iono = decode_extra_iono(self.extra_iono)?;
         let mut inputs = build_solve_inputs(
             self.observations,
@@ -2064,8 +2116,8 @@ impl<'a> BatchEpoch<'a> {
         );
         inputs.glonass_channels = self.glonass_channels.into_iter().collect();
         inputs.pseudorange_code = pseudorange_code_from_atom(self.pseudorange_code)?;
-        apply_extra_iono(&mut inputs, extra_iono);
-        Ok(inputs)
+        let arithmetic = apply_extra_iono(&mut inputs, extra_iono);
+        Ok((inputs, arithmetic))
     }
 }
 
@@ -2086,14 +2138,53 @@ fn encode_batch_results<'a>(
     terms.encode(env)
 }
 
+/// The epochs of a batch with the NeQuick-G arithmetic of each.
+type BatchInputs = Vec<(SolveInputs, NequickGArithmetic)>;
+
+/// Solve the epochs of each arithmetic as one batch, since a batch has one source,
+/// and return the results in request order. Each epoch is an independent solve, so
+/// the grouping does not change its result.
+fn solve_by_arithmetic<F>(
+    sp3: &Sp3,
+    inputs: BatchInputs,
+    solve: F,
+) -> Vec<Result<ReceiverSolution, SolvePolicyError>>
+where
+    F: Fn(
+        &NequickGArithmeticSource<'_, Sp3>,
+        &[SolveInputs],
+    ) -> Vec<Result<ReceiverSolution, SolvePolicyError>>,
+{
+    let mut results = Vec::with_capacity(inputs.len());
+    let (exact, fast): (Vec<_>, Vec<_>) = inputs
+        .into_iter()
+        .enumerate()
+        .partition(|(_, (_, arithmetic))| *arithmetic == NequickGArithmetic::Exact);
+    for (group, arithmetic) in [
+        (exact, NequickGArithmetic::Exact),
+        (fast, NequickGArithmetic::Fast),
+    ] {
+        let (indices, inputs): (Vec<_>, Vec<_>) = group
+            .into_iter()
+            .map(|(index, (inputs, _))| (index, inputs))
+            .unzip();
+        if !inputs.is_empty() {
+            let solved = solve(&with_nequick_arithmetic(sp3, arithmetic), &inputs);
+            results.extend(indices.into_iter().zip(solved));
+        }
+    }
+    results.sort_by_key(|(index, _)| *index);
+    results.into_iter().map(|(_, result)| result).collect()
+}
+
 /// Decode the shared batch arguments common to the serial and parallel entry
-/// points into the per-epoch [`SolveInputs`] list and the shared [`SolvePolicy`].
+/// points into the per-epoch [`BatchInputs`] list and the shared [`SolvePolicy`].
 fn decode_batch<'a>(
     epochs: Vec<BatchEpoch<'a>>,
     robust: Term<'a>,
     max_pdop: Term<'a>,
     coarse_search_seeds: Term<'a>,
-) -> NifResult<(Vec<SolveInputs>, SolvePolicy)> {
+) -> NifResult<(BatchInputs, SolvePolicy)> {
     let robust = decode_robust(robust)?;
     let policy = decode_policy(max_pdop, coarse_search_seeds)?;
     let inputs = epochs
@@ -2120,7 +2211,9 @@ fn spp_solve_batch_serial<'a>(
     coarse_search_seeds: Term<'a>,
 ) -> NifResult<Term<'a>> {
     let (inputs, policy) = decode_batch(epochs, robust, max_pdop, coarse_search_seeds)?;
-    let results = solve_spp_batch_serial(&handle.sp3, &inputs, with_geodetic, policy);
+    let results = solve_by_arithmetic(&handle.sp3, inputs, |source, inputs| {
+        solve_spp_batch_serial(source, inputs, with_geodetic, policy)
+    });
     Ok(encode_batch_results(env, results))
 }
 
@@ -2141,7 +2234,9 @@ fn spp_solve_batch_parallel<'a>(
     coarse_search_seeds: Term<'a>,
 ) -> NifResult<Term<'a>> {
     let (inputs, policy) = decode_batch(epochs, robust, max_pdop, coarse_search_seeds)?;
-    let results = solve_spp_batch_parallel(&handle.sp3, &inputs, with_geodetic, policy);
+    let results = solve_by_arithmetic(&handle.sp3, inputs, |source, inputs| {
+        solve_spp_batch_parallel(source, inputs, with_geodetic, policy)
+    });
     Ok(encode_batch_results(env, results))
 }
 
@@ -2355,7 +2450,7 @@ fn spp_solve_with_fallback<'a>(
     pseudorange_code: Term<'a>,
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
-    use_nequick: bool,
+    nequick: Option<NequickArithmeticTerm>,
     extra_iono: Term<'a>,
 ) -> NifResult<Term<'a>> {
     let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
@@ -2382,7 +2477,7 @@ fn spp_solve_with_fallback<'a>(
     set_models(&mut inputs, models.0, models.1);
     inputs.glonass_channels = glonass_channels;
     inputs.pseudorange_code = pseudorange_code;
-    apply_extra_iono(&mut inputs, extra_iono);
+    let arithmetic = apply_extra_iono(&mut inputs, extra_iono);
     let products: Vec<Sp3> = precise.iter().map(|h| h.sp3.clone()).collect();
     let policy = StalenessPolicy::seconds(max_staleness_s);
     let encode =
@@ -2390,7 +2485,11 @@ fn spp_solve_with_fallback<'a>(
     let reason = match select_sp3(&products, t_rx_j2000_s, policy) {
         Ok(selection) => {
             let staleness = selection.metadata();
-            match solve(&selection, &inputs, with_geodetic) {
+            match solve(
+                &with_nequick_arithmetic(&selection, arithmetic),
+                &inputs,
+                with_geodetic,
+            ) {
                 Ok(solution) => return Ok(encode(solution, FixSource::Precise(staleness))),
                 Err(error) if staleness.kind.is_exact() => {
                     return Ok(fallback_error_term(env, &FallbackError::Precise(error)));
@@ -2403,8 +2502,9 @@ fn spp_solve_with_fallback<'a>(
     inputs.beidou_klobuchar = None;
     inputs.galileo_nequick = None;
     inputs.sbas_iono = None;
-    set_broadcast_ionosphere(&mut inputs, &broadcast, use_nequick, 0)?;
-    Ok(match solve(&broadcast.store, &inputs, with_geodetic) {
+    let arithmetic = set_broadcast_ionosphere(&mut inputs, &broadcast, nequick, 0)?;
+    let source = with_nequick_arithmetic(&broadcast.store, arithmetic);
+    Ok(match solve(&source, &inputs, with_geodetic) {
         Ok(solution) => encode(solution, FixSource::Broadcast(reason)),
         Err(error) => fallback_error_term(env, &FallbackError::Broadcast(error)),
     })

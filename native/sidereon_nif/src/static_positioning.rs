@@ -33,7 +33,7 @@ struct StaticEpochTerm<'a> {
     day_of_year: f64,
     clock_initial_m: f64,
     apply_iono: bool,
-    use_nequick: bool,
+    nequick: Option<crate::spp::NequickArithmeticTerm>,
     apply_tropo: bool,
     alpha: (f64, f64, f64, f64),
     beta: (f64, f64, f64, f64),
@@ -58,6 +58,7 @@ fn static_positioning_solve_sp3<'a>(
     robust: Term<'a>,
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
+    nequick_g_arithmetic: crate::spp::NequickArithmeticTerm,
 ) -> NifResult<Term<'a>> {
     let robust = decode_robust(robust)?;
     let options = static_options(
@@ -68,7 +69,8 @@ fn static_positioning_solve_sp3<'a>(
         troposphere_model,
     )?;
     let epochs = decode_epochs(epochs, initial_position_m, robust, None)?;
-    Ok(match solve_static(&handle.sp3, &epochs, options) {
+    let source = crate::spp::with_nequick_arithmetic(&handle.sp3, nequick_g_arithmetic.into());
+    Ok(match solve_static(&source, &epochs, options) {
         Ok(solution) => (atom::ok(), encode_solution(env, &solution)).encode(env),
         Err(error) => (atom::error(), static_error_term(env, &error)).encode(env),
     })
@@ -87,6 +89,7 @@ fn static_positioning_solve_broadcast<'a>(
     robust: Term<'a>,
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
+    nequick_g_arithmetic: crate::spp::NequickArithmeticTerm,
 ) -> NifResult<Term<'a>> {
     let robust = decode_robust(robust)?;
     let options = static_options(
@@ -97,7 +100,8 @@ fn static_positioning_solve_broadcast<'a>(
         troposphere_model,
     )?;
     let epochs = decode_epochs(epochs, initial_position_m, robust, Some(&handle))?;
-    Ok(match solve_static(&handle.store, &epochs, options) {
+    let source = crate::spp::with_nequick_arithmetic(&handle.store, nequick_g_arithmetic.into());
+    Ok(match solve_static(&source, &epochs, options) {
         Ok(solution) => (atom::ok(), encode_solution(env, &solution)).encode(env),
         Err(error) => (atom::error(), static_error_term(env, &error)).encode(env),
     })
@@ -167,8 +171,9 @@ fn decode_epoch<'a>(
     )?;
     inputs.glonass_channels = glonass_channels;
     inputs.pseudorange_code = pseudorange_code_from_atom(epoch.pseudorange_code)?;
+    // The one source of the solve has the arithmetic of all epochs.
     if let Some(nav) = nav {
-        crate::spp::set_broadcast_ionosphere(&mut inputs, nav, epoch.use_nequick, index)?;
+        crate::spp::set_broadcast_ionosphere(&mut inputs, nav, epoch.nequick, index)?;
     } else {
         crate::spp::apply_extra_iono(&mut inputs, extra_iono);
     }
