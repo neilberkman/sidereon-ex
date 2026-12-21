@@ -699,6 +699,21 @@ defmodule Sidereon.OrbitDetermination do
     :orientation_provider
   ]
 
+  @space_weather_policy_keys [
+    :allow_interpolated,
+    :allow_not_observed,
+    :allow_daily_predicted,
+    :allow_monthly_predicted,
+    :require_geomagnetic
+  ]
+
+  @integration_methods [
+    :automatic,
+    :runge_kutta_4,
+    :dormand_prince_54,
+    :dormand_prince_853
+  ]
+
   @doc false
   def encode_fit_options(opts) do
     with {:ok, nif_opts, _provider} <- options(opts) do
@@ -810,7 +825,13 @@ defmodule Sidereon.OrbitDetermination do
   defp options_detailed(_opts), do: {:error, {"options", "must be an OrbitFitOptions struct or keyword list"}}
 
   defp encode_forces(forces) when is_list(forces) do
-    {:ok, Enum.map(forces, &Propagator.force_token/1)}
+    tokens = Enum.map(forces, &Propagator.force_token/1)
+
+    if Enum.all?(tokens, &(is_binary(&1) and String.valid?(&1))) do
+      {:ok, tokens}
+    else
+      {:error, {"forces", "invalid force model specification"}}
+    end
   rescue
     _ -> {:error, {"forces", "invalid force model specification"}}
   end
@@ -845,14 +866,51 @@ defmodule Sidereon.OrbitDetermination do
   defp encode_integrator(_), do: {:error, {"integrator", "must be :dp54 or :rk4"}}
 
   defp encode_integrator_options(nil), do: {:ok, nil}
-  defp encode_integrator_options(%IntegratorOptions{} = opts), do: {:ok, opts}
+
+  defp encode_integrator_options(%IntegratorOptions{} = opts) do
+    with {:ok, abs_tol} <- encode_positive_float(opts.abs_tol, "integrator_options.abs_tol"),
+         {:ok, rel_tol} <- encode_positive_float(opts.rel_tol, "integrator_options.rel_tol"),
+         {:ok, min_step} <- encode_non_neg_float(opts.min_step, "integrator_options.min_step"),
+         {:ok, max_step} <- encode_positive_float(opts.max_step, "integrator_options.max_step"),
+         {:ok, initial_step} <- encode_positive_float(opts.initial_step, "integrator_options.initial_step"),
+         {:ok, max_steps} <- encode_u32(opts.max_steps, "integrator_options.max_steps"),
+         :ok <- encode_boolean(opts.dense_output, "integrator_options.dense_output"),
+         {:ok, method} <- encode_integration_method(opts.method) do
+      if min_step > max_step do
+        {:error, {"integrator_options.min_step", "exceeds max_step"}}
+      else
+        {:ok,
+         %{
+           abs_tol: abs_tol,
+           rel_tol: rel_tol,
+           min_step: min_step,
+           max_step: max_step,
+           initial_step: initial_step,
+           max_steps: max_steps,
+           dense_output: opts.dense_output,
+           method: method
+         }}
+      end
+    end
+  end
+
   defp encode_integrator_options(_), do: {:error, {"integrator_options", "must be an IntegratorOptions struct"}}
+
+  defp encode_integration_method(nil), do: {:ok, nil}
+  defp encode_integration_method(method) when method in @integration_methods, do: {:ok, method}
+
+  defp encode_integration_method(_) do
+    {:error,
+     {"integrator_options.method",
+      "must be :automatic, :runge_kutta_4, :dormand_prince_54, :dormand_prince_853, or nil"}}
+  end
 
   defp encode_geometry_thresholds(nil), do: {:ok, nil}
 
   defp encode_geometry_thresholds(%Thresholds{cond_cutoff: c, gdop_cutoff: g}), do: encode_positive_thresholds(c, g)
 
-  defp encode_geometry_thresholds(%{cond_cutoff: c, gdop_cutoff: g}), do: encode_positive_thresholds(c, g)
+  defp encode_geometry_thresholds(%{cond_cutoff: c, gdop_cutoff: g} = map) when map_size(map) == 2,
+    do: encode_positive_thresholds(c, g)
 
   defp encode_geometry_thresholds({c, g}), do: encode_positive_thresholds(c, g)
 
@@ -882,7 +940,24 @@ defmodule Sidereon.OrbitDetermination do
   end
 
   defp encode_drag(nil), do: {:ok, nil}
-  defp encode_drag(%Drag.Parameters{space_weather: %Drag.SpaceWeather{}} = drag), do: {:ok, Propagator.drag_map(drag)}
+
+  defp encode_drag(%Drag.Parameters{space_weather: %Drag.SpaceWeather{} = sw} = drag) do
+    with {:ok, bc} <- encode_finite_float(drag.bc_factor_m2_kg, "drag.bc_factor_m2_kg"),
+         {:ok, f107} <- encode_finite_float(sw.f107, "drag.space_weather.f107"),
+         {:ok, f107a} <- encode_finite_float(sw.f107a, "drag.space_weather.f107a"),
+         {:ok, ap} <- encode_finite_float(sw.ap, "drag.space_weather.ap"),
+         {:ok, cutoff} <- encode_finite_float(drag.cutoff_altitude_km, "drag.cutoff_altitude_km") do
+      {:ok,
+       %{
+         bc_factor_m2_kg: bc,
+         f107: f107,
+         f107a: f107a,
+         ap: ap,
+         cutoff_altitude_km: cutoff
+       }}
+    end
+  end
+
   defp encode_drag(_), do: {:error, {"drag", "must be a Drag.Parameters struct"}}
 
   defp encode_space_weather(nil, nil), do: {:ok, nil, nil, nil}
@@ -909,11 +984,24 @@ defmodule Sidereon.OrbitDetermination do
   defp encode_space_weather(_, _policy),
     do: {:error, {"space_weather", "must be a SpaceWeather table or Drag.SpaceWeather struct"}}
 
+  defp encode_positive_float(value, field) do
+    with {:ok, f} <- encode_finite_float(value, field) do
+      if f > 0.0, do: {:ok, f}, else: {:error, {field, "must be a positive finite number"}}
+    end
+  end
+
   defp encode_non_neg_float(value, field) do
     with {:ok, f} <- encode_finite_float(value, field) do
       if f >= 0.0, do: {:ok, f}, else: {:error, {field, "must be non-negative"}}
     end
   end
+
+  defp encode_u32(value, field) do
+    Numbers.integer(value, :u32, on_error: fn _ -> {field, "must be a 32-bit non-negative integer"} end)
+  end
+
+  defp encode_boolean(value, _field) when is_boolean(value), do: :ok
+  defp encode_boolean(_value, field), do: {:error, {field, "must be a boolean"}}
 
   defp encode_handle(nil, _module, _field), do: {:ok, nil}
 
@@ -922,11 +1010,34 @@ defmodule Sidereon.OrbitDetermination do
   defp encode_handle(_, _module, field), do: {:error, {field, "invalid handle"}}
 
   defp encode_policy(nil), do: {:ok, nil}
-  defp encode_policy(%SpaceWeather.Policy{} = policy), do: {:ok, SpaceWeather.policy_to_native(policy)}
+
+  defp encode_policy(%SpaceWeather.Policy{} = policy) do
+    map = Map.from_struct(policy)
+
+    case Enum.find(@space_weather_policy_keys, fn key -> not is_boolean(Map.get(map, key)) end) do
+      nil ->
+        {:ok, SpaceWeather.policy_to_native(policy)}
+
+      bad_key ->
+        {:error, {"space_weather_policy.#{bad_key}", "must be a boolean"}}
+    end
+  end
 
   defp encode_policy(policy) when is_list(policy) do
     if Keyword.keyword?(policy) do
-      {:ok, SpaceWeather.policy_to_native(policy)}
+      case Enum.find(policy, fn {key, _val} -> key not in @space_weather_policy_keys end) do
+        {unknown, _val} ->
+          {:error, {"space_weather_policy.#{unknown}", "unknown space weather policy option"}}
+
+        nil ->
+          case Enum.find(policy, fn {_key, val} -> not is_boolean(val) end) do
+            {bad_key, _val} ->
+              {:error, {"space_weather_policy.#{bad_key}", "must be a boolean"}}
+
+            nil ->
+              {:ok, SpaceWeather.policy_to_native(policy)}
+          end
+      end
     else
       {:error, {"space_weather_policy", "must be a SpaceWeather.Policy struct or keyword list"}}
     end
