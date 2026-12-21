@@ -1,5 +1,14 @@
 defmodule Sidereon.AtmosphereTest do
-  use ExUnit.Case
+  use ExUnit.Case, async: true
+
+  import Bitwise, only: [bsl: 2]
+
+  alias Sidereon.Atmosphere
+  alias Sidereon.SpaceWeather
+  alias Sidereon.SpaceWeather.ApHistory
+  alias Sidereon.Test.CoreGolden
+
+  @drag_arc_csv Path.expand("fixtures/space_weather/drag_arc.csv", __DIR__)
 
   describe "density/3" do
     test "returns density and temperature at ISS altitude" do
@@ -188,6 +197,229 @@ defmodule Sidereon.AtmosphereTest do
 
       assert d_north > 0.0 and t_north > 0.0
       assert d_south > 0.0 and t_south > 0.0
+    end
+  end
+
+  describe "density/3 with 3-hour geomagnetic Ap history (:ap_array)" do
+    setup do
+      {:ok, golden: CoreGolden.load("atmosphere_ap_history_47.json")}
+    end
+
+    defp assert_result_bits(result, expected) do
+      assert CoreGolden.bits(result.density) === CoreGolden.bits(expected["density"])
+      assert CoreGolden.bits(result.temperature) === CoreGolden.bits(expected["temperature"])
+    end
+
+    test "omitting :ap_array or passing nil keeps exact daily-Ap bits", %{golden: g} do
+      pos = %{latitude: 28.5, longitude: -80.6, altitude_km: 400.0}
+      dt = ~U[2024-06-20 12:00:00Z]
+
+      assert {:ok, default_res} = Atmosphere.density(pos, dt)
+      assert {:ok, nil_res} = Atmosphere.density(pos, dt, ap_array: nil)
+
+      assert_result_bits(default_res, g["daily_default"])
+      assert_result_bits(nil_res, g["daily_default"])
+    end
+
+    test "matches core gtd7d bit-for-bit for quiet and storm histories", %{golden: g} do
+      pos = %{latitude: 28.5, longitude: -80.6, altitude_km: 400.0}
+      dt = ~U[2024-06-20 12:00:00Z]
+
+      quiet_ap = CoreGolden.f(g["quiet_history"]["ap_array"])
+      storm_ap = CoreGolden.f(g["storm_history"]["ap_array"])
+
+      assert {:ok, quiet} = Atmosphere.density(pos, dt, ap_array: quiet_ap)
+      assert {:ok, storm} = Atmosphere.density(pos, dt, ap_array: storm_ap)
+
+      assert_result_bits(quiet, g["quiet_history"]["result"])
+      assert_result_bits(storm, g["storm_history"]["result"])
+      assert storm.density > quiet.density
+    end
+
+    test "3-hour history differing from daily Ap matches core gtd7d bit-for-bit and differs from daily mode",
+         %{golden: g} do
+      pos = %{latitude: 28.5, longitude: -80.6, altitude_km: 400.0}
+      dt = ~U[2024-06-20 12:00:00Z]
+      history_ap = CoreGolden.f(g["differs_from_daily"]["ap_array"])
+
+      assert {:ok, daily} = Atmosphere.density(pos, dt, ap: 4.0)
+      assert {:ok, history} = Atmosphere.density(pos, dt, ap: 4.0, ap_array: history_ap)
+
+      assert_result_bits(daily, g["daily_default"])
+      assert_result_bits(history, g["differs_from_daily"]["result"])
+      assert history.density != daily.density
+      assert history.temperature != daily.temperature
+    end
+
+    test "high-altitude non-zero longitude fractional-second evaluation matches core gtd7d bit-for-bit",
+         %{golden: g} do
+      pos = %{latitude: -33.8688, longitude: 151.2093, altitude_km: 600.0}
+      dt = ~U[2024-06-20 07:15:30.500000Z]
+      hi_ap = CoreGolden.f(g["high_altitude_anomalous_oxygen"]["ap_array"])
+
+      assert {:ok, res} =
+               Atmosphere.density(pos, dt,
+                 f107: 180.0,
+                 f107a: 165.0,
+                 ap: 12.0,
+                 ap_array: hi_ap
+               )
+
+      assert_result_bits(res, g["high_altitude_anomalous_oxygen"]["result"])
+
+      # Non-UTC DateTime representing the same instant produces identical bits.
+      shifted = %{DateTime.add(dt, 7200, :second) | utc_offset: 7200, zone_abbr: "+02", time_zone: "Etc/GMT-2"}
+
+      assert {:ok, shifted_res} =
+               Atmosphere.density(pos, shifted,
+                 f107: 180.0,
+                 f107a: 165.0,
+                 ap: 12.0,
+                 ap_array: hi_ap
+               )
+
+      assert_result_bits(shifted_res, g["high_altitude_anomalous_oxygen"]["result"])
+    end
+
+    test "accepts all-zero and integer Ap history values bit-for-bit", %{golden: g} do
+      pos = %{latitude: 0.0, longitude: 0.0, altitude_km: 400.0}
+      dt = ~U[2024-06-20 12:00:00Z]
+
+      assert {:ok, zero_floats} =
+               Atmosphere.density(pos, dt, ap_array: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+
+      assert {:ok, zero_ints} = Atmosphere.density(pos, dt, ap_array: [0, 0, 0, 0, 0, 0, 0])
+
+      assert_result_bits(zero_floats, g["zero_history"]["result"])
+      assert_result_bits(zero_ints, g["zero_history"]["result"])
+    end
+
+    test "feeds SpaceWeather.ap_array_at/2 and ap_history_at_with_policy/3 directly into density/3 bit-for-bit",
+         %{golden: g} do
+      tbl = g["space_weather_table"]
+      assert {:ok, table} = SpaceWeather.load(@drag_arc_csv)
+      epoch = CoreGolden.f(tbl["epoch_j2000_s"])
+
+      assert {:ok, sw} = SpaceWeather.space_weather_at(table, epoch)
+      assert {:ok, ap_array} = SpaceWeather.ap_array_at(table, epoch)
+      assert {:ok, history} = SpaceWeather.ap_history_at_with_policy(table, epoch, %SpaceWeather.Policy{})
+
+      assert CoreGolden.bits(sw.f107) === CoreGolden.bits(tbl["f107"])
+      assert CoreGolden.bits(sw.f107a) === CoreGolden.bits(tbl["f107a"])
+      assert CoreGolden.bits(sw.ap) === CoreGolden.bits(tbl["ap"])
+
+      assert Enum.map(ap_array, &CoreGolden.bits/1) ===
+               Enum.map(tbl["ap_array"], &CoreGolden.bits/1)
+
+      pos = %{latitude: 51.5, longitude: -0.1, altitude_km: 450.0}
+      dt = ~U[2000-01-03 12:00:00Z]
+
+      assert {:ok, daily} =
+               Atmosphere.density(pos, dt, f107: sw.f107, f107a: sw.f107a, ap: sw.ap)
+
+      assert {:ok, from_list} =
+               Atmosphere.density(pos, dt, f107: sw.f107, f107a: sw.f107a, ap_array: ap_array)
+
+      assert {:ok, from_struct} =
+               Atmosphere.density(pos, dt, f107: sw.f107, f107a: sw.f107a, ap_array: history)
+
+      assert {:ok, from_with_ap} =
+               Atmosphere.density(pos, dt, f107: sw.f107, f107a: sw.f107a, ap: sw.ap, ap_array: ap_array)
+
+      assert_result_bits(daily, tbl["daily"])
+      assert_result_bits(from_list, tbl["history"])
+      assert_result_bits(from_struct, tbl["history"])
+      assert_result_bits(from_with_ap, tbl["history"])
+      assert from_list.density != daily.density
+    end
+
+    test "rejects wrong length, non-finite, negative, and malformed :ap_array values" do
+      pos = %{latitude: 28.5, longitude: -80.6, altitude_km: 400.0}
+      dt = ~U[2024-06-20 12:00:00Z]
+      huge = bsl(1, 2000)
+
+      bad_arrays = [
+        [],
+        [4.0, 4.0, 4.0, 4.0, 4.0, 4.0],
+        [4.0, 4.0, 4.0, 4.0, 4.0, 4.0, 4.0, 4.0],
+        [4.0, :nan, 4.0, 4.0, 4.0, 4.0, 4.0],
+        [4.0, 4.0, :infinity, 4.0, 4.0, 4.0, 4.0],
+        [4.0, 4.0, 4.0, :neg_infinity, 4.0, 4.0, 4.0],
+        [4.0, 4.0, 4.0, 4.0, huge, 4.0, 4.0],
+        [-1.0, 4.0, 4.0, 4.0, 4.0, 4.0, 4.0],
+        [4.0, -0.1, 4.0, 4.0, 4.0, 4.0, 4.0],
+        [4.0, 4.0, 4.0, 4.0, 4.0, 4.0, -0.001],
+        [4.0, "4.0", 4.0, 4.0, 4.0, 4.0, 4.0],
+        [4.0, nil, 4.0, 4.0, 4.0, 4.0, 4.0],
+        [4.0, 4.0, 4.0, 4.0, 4.0, 4.0 | 4.0],
+        {4.0, 4.0, 4.0, 4.0, 4.0, 4.0, 4.0},
+        %{ap: [4.0, 4.0, 4.0, 4.0, 4.0, 4.0, 4.0]},
+        4.0,
+        "quiet",
+        %ApHistory{ap: [4.0, 4.0, 4.0], class: :observed, ap_defaulted: false, bins_from_daily_ap: 0},
+        %ApHistory{
+          ap: [4.0, :nan, 4.0, 4.0, 4.0, 4.0, 4.0],
+          class: :observed,
+          ap_defaulted: false,
+          bins_from_daily_ap: 0
+        },
+        %ApHistory{
+          ap: [4.0, -2.0, 4.0, 4.0, 4.0, 4.0, 4.0],
+          class: :observed,
+          ap_defaulted: false,
+          bins_from_daily_ap: 0
+        }
+      ]
+
+      for bad <- bad_arrays do
+        assert {:error, {:invalid_option, :ap_array}} =
+                 Atmosphere.density(pos, dt, ap_array: bad),
+               "expected invalid_option for #{inspect(bad)}"
+      end
+
+      valid_ap = [4.0, 4.0, 4.0, 4.0, 4.0, 4.0, 4.0]
+
+      assert {:error, {:invalid_option, :ap}} =
+               Atmosphere.density(pos, dt, ap: -1.0, ap_array: valid_ap)
+
+      assert {:error, {:invalid_option, :f107}} =
+               Atmosphere.density(pos, dt, f107: :nan, ap_array: valid_ap)
+
+      assert {:error, {:invalid_option, :f107a}} =
+               Atmosphere.density(pos, dt, f107a: huge, ap_array: valid_ap)
+
+      assert {:error, {:nif_error, :out_of_domain}} =
+               Atmosphere.density(%{latitude: 90.1, longitude: 0.0, altitude_km: 400.0}, dt, ap_array: valid_ap)
+    end
+
+    test "native atmosphere_density_with_ap_array rejects wrong length and negative values" do
+      assert {:error, :invalid_input} =
+               Sidereon.NIF.atmosphere_density_with_ap_array(
+                 0.0,
+                 0.0,
+                 400.0,
+                 2024,
+                 172,
+                 43_200.0,
+                 150.0,
+                 150.0,
+                 4.0,
+                 [4.0, 4.0, 4.0]
+               )
+
+      assert {:error, :out_of_domain} =
+               Sidereon.NIF.atmosphere_density_with_ap_array(
+                 0.0,
+                 0.0,
+                 400.0,
+                 2024,
+                 172,
+                 43_200.0,
+                 150.0,
+                 150.0,
+                 4.0,
+                 [4.0, -1.0, 4.0, 4.0, 4.0, 4.0, 4.0]
+               )
     end
   end
 end
