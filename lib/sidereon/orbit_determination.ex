@@ -30,6 +30,7 @@ defmodule Sidereon.OrbitDetermination do
   alias Sidereon.Propagator.IntegratorOptions
   alias Sidereon.Propagator.PropagationContext
   alias Sidereon.SpaceWeather
+  alias Sidereon.Validation.Numbers
 
   defmodule OrbitFitCovariance do
     @moduledoc "Fitted state covariance or an unbounded marker."
@@ -236,9 +237,10 @@ defmodule Sidereon.OrbitDetermination do
             gtol: number() | nil,
             ftol: number() | nil,
             xtol: number() | nil,
-            geometry_thresholds: Thresholds.t() | {number(), number()} | nil,
+            geometry_thresholds:
+              Thresholds.t() | %{cond_cutoff: number(), gdop_cutoff: number()} | {number(), number()} | nil,
             drag: Drag.Parameters.t() | nil,
-            space_weather: SpaceWeather.t() | nil,
+            space_weather: SpaceWeather.t() | Drag.SpaceWeather.t() | nil,
             space_weather_policy: SpaceWeather.Policy.t() | keyword() | nil,
             propagation_context: PropagationContext.t() | nil,
             orientation_provider: Iers2010EarthOrientationProvider.t() | nil
@@ -675,6 +677,28 @@ defmodule Sidereon.OrbitDetermination do
   defp decode_validated({:error, _} = err), do: err
   defp decode_validated(other), do: {:error, other}
 
+  @fit_option_keys [
+    :estimator,
+    :linear_solve,
+    :forces,
+    :tolerance,
+    :abs_tol,
+    :rel_tol,
+    :max_nfev,
+    :min_ledger_samples,
+    :integrator,
+    :integrator_options,
+    :gtol,
+    :ftol,
+    :xtol,
+    :geometry_thresholds,
+    :drag,
+    :space_weather,
+    :space_weather_policy,
+    :propagation_context,
+    :orientation_provider
+  ]
+
   @doc false
   def encode_fit_options(opts) do
     with {:ok, nif_opts, _provider} <- options(opts) do
@@ -682,114 +706,233 @@ defmodule Sidereon.OrbitDetermination do
     end
   end
 
-  defp options(%OrbitFitOptions{} = opts) do
-    with {:ok, estimator} <- encode_estimator(opts.estimator),
+  @doc false
+  def encode_fit_options_detailed(opts) do
+    case options_detailed(opts) do
+      {:ok, _nif_opts, provider} when not is_nil(provider) ->
+        {:error, {"gap_fit.fit.orientation_provider", "not supported for gap_fit"}}
+
+      {:ok, nif_opts, nil} ->
+        {:ok, nif_opts}
+
+      {:error, {field, reason}} ->
+        {:error, {"gap_fit.fit." <> field, reason}}
+    end
+  end
+
+  defp options(opts) do
+    case options_detailed(opts) do
+      {:ok, nif_opts, provider} -> {:ok, nif_opts, provider}
+      {:error, _detail} -> {:error, :invalid_option}
+    end
+  end
+
+  defp options_detailed(%OrbitFitOptions{} = opts) do
+    with {:ok, forces} <- encode_forces(opts.forces),
+         {:ok, abs_tol} <- encode_finite_float(opts.abs_tol, "abs_tol"),
+         {:ok, rel_tol} <- encode_finite_float(opts.rel_tol, "rel_tol"),
+         {:ok, max_nfev} <- encode_usize(opts.max_nfev, "max_nfev"),
+         {:ok, min_ledger_samples} <- encode_usize(opts.min_ledger_samples, "min_ledger_samples"),
+         {:ok, estimator} <- encode_estimator(opts.estimator),
          {:ok, linear_solve} <- encode_linear_solve(opts.linear_solve),
+         {:ok, gtol} <- encode_opt_float(opts.gtol, "gtol"),
+         {:ok, ftol} <- encode_opt_float(opts.ftol, "ftol"),
+         {:ok, xtol} <- encode_opt_float(opts.xtol, "xtol"),
          {:ok, geometry_thresholds} <- encode_geometry_thresholds(opts.geometry_thresholds),
          {:ok, drag} <- encode_drag(opts.drag),
-         {:ok, weather} <- encode_handle(opts.space_weather, SpaceWeather),
-         {:ok, policy} <- encode_policy(opts.space_weather_policy),
-         {:ok, context} <- encode_handle(opts.propagation_context, PropagationContext),
-         {:ok, provider} <- encode_handle(opts.orientation_provider, Iers2010EarthOrientationProvider),
+         {:ok, weather, weather_fixed, policy} <-
+           encode_space_weather(opts.space_weather, opts.space_weather_policy),
+         {:ok, context} <- encode_handle(opts.propagation_context, PropagationContext, "propagation_context"),
+         {:ok, provider} <-
+           encode_handle(opts.orientation_provider, Iers2010EarthOrientationProvider, "orientation_provider"),
          {:ok, integrator} <- encode_integrator(opts.integrator),
          {:ok, integrator_options} <- encode_integrator_options(opts.integrator_options) do
       {:ok,
        %{
-         forces: Enum.map(opts.forces, &Propagator.force_token/1),
-         abs_tol: opts.abs_tol / 1.0,
-         rel_tol: opts.rel_tol / 1.0,
-         max_nfev: opts.max_nfev,
-         min_ledger_samples: opts.min_ledger_samples,
+         forces: forces,
+         abs_tol: abs_tol,
+         rel_tol: rel_tol,
+         max_nfev: max_nfev,
+         min_ledger_samples: min_ledger_samples,
          estimator: estimator,
          linear_solve: linear_solve,
          integrator: integrator,
          integrator_options: integrator_options,
-         gtol: opt_float(opts.gtol),
-         ftol: opt_float(opts.ftol),
-         xtol: opt_float(opts.xtol),
+         gtol: gtol,
+         ftol: ftol,
+         xtol: xtol,
          geometry_thresholds: geometry_thresholds,
          drag: drag,
          space_weather: weather,
+         space_weather_fixed: weather_fixed,
          space_weather_policy: policy,
          propagation_context: context
        }, provider}
     end
   end
 
-  defp options(opts) when is_list(opts) do
-    abs_default = Keyword.get(opts, :tolerance, 1.0e-9)
-    rel_default = Keyword.get(opts, :tolerance, 1.0e-12)
+  defp options_detailed(opts) when is_list(opts) do
+    if Keyword.keyword?(opts) do
+      case Enum.find(opts, fn {key, _val} -> key not in @fit_option_keys end) do
+        {unknown, _val} ->
+          {:error, {Atom.to_string(unknown), "unknown orbit fit option"}}
 
-    options(%OrbitFitOptions{
-      estimator: Keyword.get(opts, :estimator, :auto),
-      linear_solve: Keyword.get(opts, :linear_solve),
-      forces: Keyword.get(opts, :forces, [:earth_phase_a]),
-      abs_tol: Keyword.get(opts, :abs_tol, abs_default),
-      rel_tol: Keyword.get(opts, :rel_tol, rel_default),
-      max_nfev: Keyword.get(opts, :max_nfev, 500),
-      min_ledger_samples: Keyword.get(opts, :min_ledger_samples, 3),
-      integrator: Keyword.get(opts, :integrator),
-      integrator_options: Keyword.get(opts, :integrator_options),
-      gtol: Keyword.get(opts, :gtol),
-      ftol: Keyword.get(opts, :ftol),
-      xtol: Keyword.get(opts, :xtol),
-      geometry_thresholds: Keyword.get(opts, :geometry_thresholds),
-      drag: Keyword.get(opts, :drag),
-      space_weather: Keyword.get(opts, :space_weather),
-      space_weather_policy: Keyword.get(opts, :space_weather_policy),
-      propagation_context: Keyword.get(opts, :propagation_context),
-      orientation_provider: Keyword.get(opts, :orientation_provider)
-    })
+        nil ->
+          abs_default = Keyword.get(opts, :tolerance, 1.0e-9)
+          rel_default = Keyword.get(opts, :tolerance, 1.0e-12)
+
+          options_detailed(%OrbitFitOptions{
+            estimator: Keyword.get(opts, :estimator, :auto),
+            linear_solve: Keyword.get(opts, :linear_solve),
+            forces: Keyword.get(opts, :forces, [:earth_phase_a]),
+            abs_tol: Keyword.get(opts, :abs_tol, abs_default),
+            rel_tol: Keyword.get(opts, :rel_tol, rel_default),
+            max_nfev: Keyword.get(opts, :max_nfev, 500),
+            min_ledger_samples: Keyword.get(opts, :min_ledger_samples, 3),
+            integrator: Keyword.get(opts, :integrator),
+            integrator_options: Keyword.get(opts, :integrator_options),
+            gtol: Keyword.get(opts, :gtol),
+            ftol: Keyword.get(opts, :ftol),
+            xtol: Keyword.get(opts, :xtol),
+            geometry_thresholds: Keyword.get(opts, :geometry_thresholds),
+            drag: Keyword.get(opts, :drag),
+            space_weather: Keyword.get(opts, :space_weather),
+            space_weather_policy: Keyword.get(opts, :space_weather_policy),
+            propagation_context: Keyword.get(opts, :propagation_context),
+            orientation_provider: Keyword.get(opts, :orientation_provider)
+          })
+      end
+    else
+      {:error, {"options", "must be an OrbitFitOptions struct or keyword list"}}
+    end
   end
 
-  defp options(_opts), do: {:error, :invalid_option}
+  defp options_detailed(_opts), do: {:error, {"options", "must be an OrbitFitOptions struct or keyword list"}}
+
+  defp encode_forces(forces) when is_list(forces) do
+    {:ok, Enum.map(forces, &Propagator.force_token/1)}
+  rescue
+    _ -> {:error, {"forces", "invalid force model specification"}}
+  end
+
+  defp encode_forces(_), do: {:error, {"forces", "must be a list"}}
+
+  defp encode_finite_float(value, field) do
+    Numbers.finite_float(value, on_error: fn _ -> {field, "must be a finite number"} end)
+  end
+
+  defp encode_opt_float(nil, _field), do: {:ok, nil}
+  defp encode_opt_float(value, field), do: encode_finite_float(value, field)
+
+  defp encode_usize(value, field) do
+    Numbers.integer(value, :usize, on_error: fn _ -> {field, "must be a non-negative integer"} end)
+  end
 
   defp encode_estimator(:auto), do: {:ok, "auto"}
   defp encode_estimator(:normalized_qr), do: {:ok, "normalized_qr"}
   defp encode_estimator(:trust_region), do: {:ok, "trust_region"}
-  defp encode_estimator(_), do: {:error, :invalid_option}
+  defp encode_estimator(_), do: {:error, {"estimator", "must be :auto, :normalized_qr, or :trust_region"}}
 
   defp encode_linear_solve(nil), do: {:ok, nil}
   defp encode_linear_solve(:nalgebra_lu), do: {:ok, "nalgebra_lu"}
   defp encode_linear_solve(:owned_gaussian_first_tie), do: {:ok, "owned_gaussian_first_tie"}
-  defp encode_linear_solve(_), do: {:error, :invalid_option}
+
+  defp encode_linear_solve(_), do: {:error, {"linear_solve", "must be :owned_gaussian_first_tie or :nalgebra_lu"}}
 
   defp encode_integrator(nil), do: {:ok, nil}
   defp encode_integrator(:dp54), do: {:ok, :dp54}
   defp encode_integrator(:rk4), do: {:ok, :rk4}
-  defp encode_integrator(_), do: {:error, :invalid_option}
+  defp encode_integrator(_), do: {:error, {"integrator", "must be :dp54 or :rk4"}}
 
   defp encode_integrator_options(nil), do: {:ok, nil}
   defp encode_integrator_options(%IntegratorOptions{} = opts), do: {:ok, opts}
-  defp encode_integrator_options(_), do: {:error, :invalid_option}
+  defp encode_integrator_options(_), do: {:error, {"integrator_options", "must be an IntegratorOptions struct"}}
 
   defp encode_geometry_thresholds(nil), do: {:ok, nil}
 
-  defp encode_geometry_thresholds(%Thresholds{cond_cutoff: c, gdop_cutoff: g}) when is_number(c) and is_number(g),
-    do: {:ok, {c / 1.0, g / 1.0}}
+  defp encode_geometry_thresholds(%Thresholds{cond_cutoff: c, gdop_cutoff: g}), do: encode_positive_thresholds(c, g)
 
-  defp encode_geometry_thresholds({c, g}) when is_number(c) and is_number(g), do: {:ok, {c / 1.0, g / 1.0}}
-  defp encode_geometry_thresholds(_), do: {:error, :invalid_option}
+  defp encode_geometry_thresholds(%{cond_cutoff: c, gdop_cutoff: g}), do: encode_positive_thresholds(c, g)
+
+  defp encode_geometry_thresholds({c, g}), do: encode_positive_thresholds(c, g)
+
+  defp encode_geometry_thresholds(_),
+    do: {:error, {"geometry_thresholds", "must be positive finite {cond_cutoff, gdop_cutoff}"}}
+
+  defp encode_positive_thresholds(c, g) do
+    with {:ok, cf} <-
+           Numbers.finite_float(c,
+             on_error: fn _ -> {"geometry_thresholds.cond_cutoff", "not a positive finite number"} end
+           ),
+         {:ok, gf} <-
+           Numbers.finite_float(g,
+             on_error: fn _ -> {"geometry_thresholds.gdop_cutoff", "not a positive finite number"} end
+           ) do
+      cond do
+        cf <= 0.0 ->
+          {:error, {"geometry_thresholds.cond_cutoff", "not a positive finite number"}}
+
+        gf <= 0.0 ->
+          {:error, {"geometry_thresholds.gdop_cutoff", "not a positive finite number"}}
+
+        true ->
+          {:ok, {cf, gf}}
+      end
+    end
+  end
 
   defp encode_drag(nil), do: {:ok, nil}
   defp encode_drag(%Drag.Parameters{space_weather: %Drag.SpaceWeather{}} = drag), do: {:ok, Propagator.drag_map(drag)}
-  defp encode_drag(_), do: {:error, :invalid_option}
+  defp encode_drag(_), do: {:error, {"drag", "must be a Drag.Parameters struct"}}
 
-  defp encode_handle(nil, _module), do: {:ok, nil}
-  defp encode_handle(%module{handle: handle}, module), do: {:ok, handle}
-  defp encode_handle(_, _module), do: {:error, :invalid_option}
+  defp encode_space_weather(nil, nil), do: {:ok, nil, nil, nil}
+
+  defp encode_space_weather(nil, _policy), do: {:error, {"space_weather_policy", "requires a SpaceWeather table"}}
+
+  defp encode_space_weather(%SpaceWeather{handle: handle}, policy) when is_reference(handle) do
+    with {:ok, encoded_policy} <- encode_policy(policy) do
+      {:ok, handle, nil, encoded_policy}
+    end
+  end
+
+  defp encode_space_weather(%Drag.SpaceWeather{} = sw, nil) do
+    with {:ok, f107} <- encode_non_neg_float(sw.f107, "space_weather.f107"),
+         {:ok, f107a} <- encode_non_neg_float(sw.f107a, "space_weather.f107a"),
+         {:ok, ap} <- encode_non_neg_float(sw.ap, "space_weather.ap") do
+      {:ok, nil, %{f107: f107, f107a: f107a, ap: ap}, nil}
+    end
+  end
+
+  defp encode_space_weather(%Drag.SpaceWeather{}, _policy),
+    do: {:error, {"space_weather_policy", "not supported for fixed SpaceWeather"}}
+
+  defp encode_space_weather(_, _policy),
+    do: {:error, {"space_weather", "must be a SpaceWeather table or Drag.SpaceWeather struct"}}
+
+  defp encode_non_neg_float(value, field) do
+    with {:ok, f} <- encode_finite_float(value, field) do
+      if f >= 0.0, do: {:ok, f}, else: {:error, {field, "must be non-negative"}}
+    end
+  end
+
+  defp encode_handle(nil, _module, _field), do: {:ok, nil}
+
+  defp encode_handle(%module{handle: handle}, module, _field) when is_reference(handle), do: {:ok, handle}
+
+  defp encode_handle(_, _module, field), do: {:error, {field, "invalid handle"}}
 
   defp encode_policy(nil), do: {:ok, nil}
   defp encode_policy(%SpaceWeather.Policy{} = policy), do: {:ok, SpaceWeather.policy_to_native(policy)}
 
   defp encode_policy(policy) when is_list(policy) do
-    if Keyword.keyword?(policy), do: {:ok, SpaceWeather.policy_to_native(policy)}, else: {:error, :invalid_option}
+    if Keyword.keyword?(policy) do
+      {:ok, SpaceWeather.policy_to_native(policy)}
+    else
+      {:error, {"space_weather_policy", "must be a SpaceWeather.Policy struct or keyword list"}}
+    end
   end
 
-  defp encode_policy(_), do: {:error, :invalid_option}
-
-  defp opt_float(nil), do: nil
-  defp opt_float(v) when is_number(v), do: v / 1.0
+  defp encode_policy(_), do: {:error, {"space_weather_policy", "must be a SpaceWeather.Policy struct or keyword list"}}
 
   defp encode_initial_state({epoch, {rx, ry, rz}, {vx, vy, vz}})
        when is_number(epoch) and is_number(rx) and is_number(ry) and is_number(rz) and is_number(vx) and is_number(vy) and

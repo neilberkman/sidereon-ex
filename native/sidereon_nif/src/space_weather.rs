@@ -110,6 +110,16 @@ impl From<SpaceWeather> for SpaceWeatherTerm {
     }
 }
 
+impl From<SpaceWeatherTerm> for SpaceWeather {
+    fn from(space_weather: SpaceWeatherTerm) -> Self {
+        Self {
+            f107: space_weather.f107,
+            f107a: space_weather.f107a,
+            ap: space_weather.ap,
+        }
+    }
+}
+
 impl From<SpaceWeatherPolicyTerm> for SpaceWeatherPolicy {
     fn from(policy: SpaceWeatherPolicyTerm) -> Self {
         Self {

@@ -916,28 +916,53 @@ fn encode_seed(seed: PostEventSeed) -> PostEventSeedOut {
     }
 }
 
-fn decode_gap_fit_options(input: GapFitOptionsIn<'_>) -> NifResult<GapFitOptions> {
+fn decode_gap_fit_options(
+    input: GapFitOptionsIn<'_>,
+) -> Result<GapFitOptions, SatelliteEventError> {
     let mut opts = GapFitOptions::default();
-    opts.side_s = decode_maybe_non_finite(input.side_s)?;
+    opts.side_s =
+        decode_maybe_non_finite(input.side_s).map_err(|_| SatelliteEventError::InvalidOption {
+            field: "gap_fit.side_s",
+            reason: "not a valid number",
+        })?;
     opts.min_side_samples = input.min_side_samples;
-    opts.max_gap_s = decode_maybe_non_finite(input.max_gap_s)?;
-    opts.bound_m = decode_maybe_non_finite(input.bound_m)?;
+    opts.max_gap_s = decode_maybe_non_finite(input.max_gap_s).map_err(|_| {
+        SatelliteEventError::InvalidOption {
+            field: "gap_fit.max_gap_s",
+            reason: "not a valid number",
+        }
+    })?;
+    opts.bound_m =
+        decode_maybe_non_finite(input.bound_m).map_err(|_| SatelliteEventError::InvalidOption {
+            field: "gap_fit.bound_m",
+            reason: "not a valid number",
+        })?;
     let validity: ValidityMode = input.validity.into();
     opts.validity = validity;
     if let Some(fit_term) = input.fit {
-        opts.fit = decode_orbit_fit_options(fit_term, validity)?;
+        opts.fit = decode_orbit_fit_options(fit_term, validity).map_err(|_| {
+            SatelliteEventError::InvalidOption {
+                field: "gap_fit.fit",
+                reason: "invalid orbit fit options",
+            }
+        })?;
     }
     Ok(opts)
 }
 
-fn decode_sp3_orbit_options(input: Sp3OrbitEventOptionsIn<'_>) -> NifResult<Sp3OrbitEventOptions> {
+fn decode_sp3_orbit_options(
+    input: Sp3OrbitEventOptionsIn<'_>,
+) -> NifResult<Result<Sp3OrbitEventOptions, SatelliteEventError>> {
     let mut opts = Sp3OrbitEventOptions::default();
     opts.satellites = decode_selection(input.satellites)?;
     opts.product_disagreement_bound_m =
         decode_optional_maybe_non_finite(input.product_disagreement_bound_m)?;
     opts.hold_out_tolerance_m = decode_optional_maybe_non_finite(input.hold_out_tolerance_m)?;
-    opts.gap_fit = input.gap_fit.map(decode_gap_fit_options).transpose()?;
-    Ok(opts)
+    opts.gap_fit = match input.gap_fit.map(decode_gap_fit_options).transpose() {
+        Ok(gap_fit) => gap_fit,
+        Err(err) => return Ok(Err(err)),
+    };
+    Ok(Ok(opts))
 }
 
 fn decode_clock_jump_options(input: ClockJumpOptionsIn<'_>) -> NifResult<ClockJumpOptions> {
@@ -1158,7 +1183,10 @@ fn satellite_events_sp3_orbit_events<'a>(
     products: Vec<ResourceArc<Sp3Resource>>,
     options: Sp3OrbitEventOptionsIn<'a>,
 ) -> NifResult<Term<'a>> {
-    let opts = decode_sp3_orbit_options(options)?;
+    let opts = match decode_sp3_orbit_options(options)? {
+        Ok(opts) => opts,
+        Err(err) => return Ok(encode_result(env, Err::<(), _>(event_error(env, err)))),
+    };
     let refs: Vec<&Sp3> = products.iter().map(|p| &p.sp3).collect();
     Ok(encode_result(
         env,
