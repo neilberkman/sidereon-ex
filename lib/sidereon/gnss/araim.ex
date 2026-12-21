@@ -502,13 +502,13 @@ defmodule Sidereon.GNSS.ARAIM do
     @spec to_nif_tuple(t()) :: tuple()
     def to_nif_tuple(%__MODULE__{} = allocation) do
       {
-        allocation.phmi_total,
-        allocation.phmi_vert,
-        allocation.phmi_hor,
-        allocation.pfa_vert,
-        allocation.pfa_hor,
-        allocation.p_threshold_unmonitored,
-        {allocation.p_emt || 1.0e-5, allocation.max_fault_order}
+        allocation.phmi_total / 1.0,
+        allocation.phmi_vert / 1.0,
+        allocation.phmi_hor / 1.0,
+        allocation.pfa_vert / 1.0,
+        allocation.pfa_hor / 1.0,
+        allocation.p_threshold_unmonitored / 1.0,
+        {(allocation.p_emt || 1.0e-5) / 1.0, allocation.max_fault_order}
       }
     end
 
@@ -635,10 +635,14 @@ defmodule Sidereon.GNSS.ARAIM do
     @moduledoc """
     ARAIM MHSS solver algorithm selection.
 
-    The default `:conservative` selects the MAAST 0.4 baseline with the caller's
-    `max_fault_order`. With `:maast_automatic`, MAAST derives the maximum fault
-    order from the event probabilities and the unmonitored-risk threshold.
-    `:add_first_pass` selects the ADD v3.0 equations.
+    - `:conservative` (default) selects the two-pass EU-US Working Group C
+      Reference ADD v3.1 MHSS algorithm using the caller's `max_fault_order`.
+    - `:maast_automatic` selects the same two-pass ADD v3.1 MHSS algorithm with
+      an automatic maximum fault order derived from the exact Poisson-binomial
+      tail probability against `p_threshold_unmonitored` (WG-C Milestone 3
+      Report Annex A).
+    - `:add_first_pass` selects the single-pass ADD v3.1 / v3.0 equations
+      without second-pass double-counting removal.
     """
     alias Sidereon.NIF
 
@@ -681,11 +685,28 @@ defmodule Sidereon.GNSS.ARAIM do
   @doc """
   Run ARAIM for a geometry snapshot, ISM input, and integrity allocation.
 
-  The default MAAST 0.4 algorithm uses the allocation's `max_fault_order`.
+  Uses the default `:conservative` two-pass EU-US Working Group C Reference ADD
+  v3.1 MHSS algorithm with the allocation's `max_fault_order`.
 
   Returned HPL, VPL, EMT, and accuracy sigma values are meters. Positive-infinite
   HPL and VPL bounds are represented as `:infinity`; unavailable results can
   also contain finite bounds.
+
+  ## Input limits
+
+    * Effective integrity and accuracy range sigmas must lie in `[1.0e-30, 1.0e30]` m
+      (`sigma_ura_m <= 1.0e30` m), with the largest-to-smallest integrity sigma
+      ratio and largest-to-smallest accuracy sigma ratio across the geometry each
+      at most `1.0e15`, nominal biases `b_nom_m` in `[0.0, 1.0e30]` m, and fault
+      probabilities (`p_sat`, `p_const`) equal to `0.0` or in `[1.0e-100, 1.0)`.
+      Inputs outside these bounds return `{:error, :invalid_ism}`.
+    * Integrity and continuity budgets (`phmi_total`, `phmi_vert`, `phmi_hor`,
+      `pfa_vert`, `pfa_hor`, `p_threshold_unmonitored`, `p_emt`) must be `0.0`
+      where allowed (disabled axis, zero unmonitored or EMT threshold, or zero
+      `pfa_vert` / `pfa_hor` on an active axis when no fault modes are monitored)
+      or in `[1.0e-100, 1.0)`, with `phmi_total > 0.0` and at least one of
+      `phmi_vert` or `phmi_hor` strictly positive (both zero is refused).
+      Inputs outside these bounds return `{:error, :invalid_allocation}`.
   """
   @spec araim(Geometry.t(), Ism.t(), IntegrityAllocation.t()) :: {:ok, Result.t()} | {:error, araim_error()}
   def araim(%Geometry{} = geometry, %Ism{} = ism, %IntegrityAllocation{} = allocation) do
@@ -710,6 +731,10 @@ defmodule Sidereon.GNSS.ARAIM do
 
   @doc """
   Run ARAIM for a geometry snapshot, ISM input, integrity allocation, and explicit algorithm.
+
+  Enforces the same ISM and allocation input limits as `araim/3` (returning
+  `{:error, :invalid_ism}` or `{:error, :invalid_allocation}` outside range)
+  and `{:error, :invalid_algorithm}` for an unknown algorithm atom.
   """
   @spec araim_with_algorithm(Geometry.t(), Ism.t(), IntegrityAllocation.t(), AraimAlgorithm.t()) ::
           {:ok, Result.t()} | {:error, araim_error()}
@@ -737,6 +762,10 @@ defmodule Sidereon.GNSS.ARAIM do
   @doc """
   Run ARAIM with an explicit algorithm and return both the protection-level result
   and the per-mode disposition list aligned with `result.fault_modes`.
+
+  Enforces the same ISM and allocation input limits as `araim/3` (returning
+  `{:error, :invalid_ism}` or `{:error, :invalid_allocation}` outside range)
+  and `{:error, :invalid_algorithm}` for an unknown algorithm atom.
   """
   @spec araim_detailed(Geometry.t(), Ism.t(), IntegrityAllocation.t(), AraimAlgorithm.t()) ::
           {:ok, AraimDetailedResult.t()} | {:error, araim_error()}

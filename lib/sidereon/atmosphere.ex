@@ -12,9 +12,20 @@ defmodule Sidereon.Atmosphere do
 
   ## Valid domain
 
-  Altitude must be in `[0, 1000]` km (the model's validity range); `:f107`,
-  `:f107a`, and `:ap` must be finite and non-negative. Inputs outside this
-  domain return a tagged error rather than an extrapolated result.
+  - `altitude_km` must be in `[0, 1000]` km (returns
+    `{:error, {:invalid_field, :altitude_km, value}}` outside this range).
+  - `latitude` must be in `[-90, 90]` degrees (refused by the engine with
+    `{:error, {:nif_error, :out_of_domain}}` outside this range).
+  - Day of year must be in `1..=366` (enforced from the calendar date; invalid
+    dates return `{:error, {:invalid_datetime, datetime}}`).
+  - `:f107`, `:f107a`, and `:ap` must be finite and non-negative (negative or
+    non-numeric values return `{:error, {:invalid_option, key}}`).
+  - Evaluations producing a negative density or non-positive temperature return
+    `{:error, {:nif_error, :out_of_domain}}`.
+  - `density/3` evaluates daily-`Ap` mode (default NRLMSISE-00 switches); in
+    the underlying model, 3-hour magnetic-history mode (negative odd
+    `switches[9]`) requires a 7-element Ap history array and returns
+    `:missing_ap_array` when omitted.
 
   ## Quick example
 
@@ -61,9 +72,11 @@ defmodule Sidereon.Atmosphere do
 
   ## Parameters
 
-    - `position` - geodetic position as `%{latitude: deg, longitude: deg, altitude_km: km}`
+    - `position` - geodetic position as `%{latitude: deg, longitude: deg, altitude_km: km}`,
+      with `latitude` in `[-90, 90]` degrees and `altitude_km` in `[0, 1000]` km
     - `datetime` - observation time as `DateTime` or `{{y,m,d},{h,m,s}}` tuple
-    - `opts` - keyword list of optional space weather indices:
+      (calendar date with day of year in `1..=366`)
+    - `opts` - keyword list of optional non-negative finite space weather indices:
       - `:f107` - daily 10.7 cm solar radio flux (default #{@default_f107})
       - `:f107a` - 81-day average of F10.7 (default #{@default_f107a})
       - `:ap` - daily geomagnetic Ap index (default #{@default_ap})
@@ -71,6 +84,8 @@ defmodule Sidereon.Atmosphere do
   ## Returns
 
   `{:ok, %{density: kg_per_m3, temperature: kelvin}}` or `{:error, reason}`.
+  Latitudes outside `[-90, 90]` degrees or evaluations producing a negative
+  density or non-positive temperature return `{:error, {:nif_error, :out_of_domain}}`.
 
   ## Examples
 
@@ -95,20 +110,23 @@ defmodule Sidereon.Atmosphere do
   end
 
   defp call_nif(lat, lon, alt, year, doy, sec, f107, f107a, ap) do
-    {density, temperature} =
-      Sidereon.NIF.atmosphere_density(
-        lat * 1.0,
-        lon * 1.0,
-        alt * 1.0,
-        year,
-        doy,
-        sec * 1.0,
-        f107 * 1.0,
-        f107a * 1.0,
-        ap * 1.0
-      )
+    case Sidereon.NIF.atmosphere_density(
+           lat * 1.0,
+           lon * 1.0,
+           alt * 1.0,
+           year,
+           doy,
+           sec * 1.0,
+           f107 * 1.0,
+           f107a * 1.0,
+           ap * 1.0
+         ) do
+      {:error, reason} ->
+        {:error, {:nif_error, reason}}
 
-    {:ok, %{density: density, temperature: temperature}}
+      {density, temperature} when is_float(density) and is_float(temperature) ->
+        {:ok, %{density: density, temperature: temperature}}
+    end
   rescue
     e in ErlangError -> Sidereon.NifCall.error(e, __STACKTRACE__, :atmosphere_density, :nif_error)
   end
