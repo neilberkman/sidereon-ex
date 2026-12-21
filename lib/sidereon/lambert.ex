@@ -3,7 +3,9 @@ defmodule Sidereon.Lambert do
   Lambert problem solver (Battin's method).
 
   Given two position vectors and time of flight, find the transfer orbit
-  velocities. Algorithm 61, Vallado 2022, pp. 505-510.
+  velocities using Battin's method (Battin 1987, *An Introduction to the
+  Mathematics and Methods of Astrodynamics*). Evaluated from the published
+  equations and compared with Orekit and high-precision arithmetic.
   """
 
   @type vec3 :: {number(), number(), number()}

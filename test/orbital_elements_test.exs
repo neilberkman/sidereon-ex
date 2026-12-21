@@ -4,7 +4,7 @@ defmodule Sidereon.OrbitalElementsTest do
   alias Sidereon.OrbitalElements
   alias Sidereon.Test.CoreGolden
 
-  # Vallado "Fundamentals of Astrodynamics" example 2-5 Cartesian state (km, km/s).
+  # Published inclined elliptical Cartesian state (km, km/s).
   @r {6524.834, 6862.875, 6448.296}
   @v {4.901327, 5.533756, -1.976341}
 
@@ -14,7 +14,7 @@ defmodule Sidereon.OrbitalElementsTest do
     expected = CoreGolden.load("benchmarks.json")["elements"]
     assert [coe.p, coe.a, coe.ecc, coe.incl, coe.raan, coe.argp, coe.nu] === CoreGolden.f(expected)
 
-    # Eccentricity and inclination from the Vallado worked example.
+    # Published eccentricity and inclination for this two-body state.
     assert_in_delta coe.ecc, 0.832853, 1.0e-5
     assert_in_delta coe.incl, 1.5336056, 1.0e-6
   end

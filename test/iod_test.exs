@@ -1,6 +1,6 @@
 defmodule Sidereon.IODTest do
   @moduledoc """
-  Initial-orbit-determination parity against the published Vallado examples.
+  Initial-orbit-determination checks against published two-body test cases.
   """
   use ExUnit.Case
 
@@ -8,7 +8,7 @@ defmodule Sidereon.IODTest do
 
   alias Sidereon.Test.CoreGolden
 
-  test "Gibbs Example 7-3 velocity matches Vallado at zero ULP" do
+  test "Gibbs three-position case matches published velocity" do
     r1 = {0.0, 0.0, 6378.1363}
     r2 = {0.0, -4464.696, -5102.509}
     r3 = {0.0, 5740.323, 3189.068}
@@ -29,7 +29,7 @@ defmodule Sidereon.IODTest do
              Sidereon.IOD.gibbs({0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {0.0, 1.0, 0.0})
   end
 
-  test "Herrick-Gibbs Example 7-4 velocity matches Vallado at zero ULP" do
+  test "Herrick-Gibbs closely-spaced case matches published velocity" do
     r1 = {3419.85564, 6019.82602, 2784.60022}
     r2 = {2935.91195, 6326.18324, 2660.59584}
     r3 = {2434.95202, 6597.38674, 2521.52311}
@@ -54,7 +54,7 @@ defmodule Sidereon.IODTest do
              Sidereon.IOD.hgibbs(r1, r2, r3, 1.0, 1.0, 1.0)
   end
 
-  test "Gauss angles-only Example 7-2 matches Vallado" do
+  test "Gauss angles-only three-sightline case matches published state" do
     radians = fn degrees -> degrees * :math.pi() / 180.0 end
 
     {r2, v2} =

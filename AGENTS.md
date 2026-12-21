@@ -53,7 +53,7 @@ Bit-exact Skyfield parity requires specific floating-point behavior:
 
 1. **Skyfield parity**: Coordinate transforms (TEME→GCRS→ITRS) produce 0 ULP output vs Skyfield.
 
-2. **Vallado parity**: IOD methods (Gibbs, Herrick-Gibbs) match Vallado's Python at 0 ULP. Iterative methods (Gauss, Lambert) match at 1e-12 relative tolerance.
+2. **Initial orbits, Lambert, and elements**: Gibbs, Herrick-Gibbs, Gauss angles-only IOD, Battin Lambert, and two-body element conversions are evaluated from the published equations and compared with Orekit and high-precision arithmetic.
 
 3. **NIF is private**: Users interact with `Sidereon` and submodules. `Sidereon.NIF` is `@moduledoc false`.
 

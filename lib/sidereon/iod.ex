@@ -20,9 +20,11 @@ defmodule Sidereon.IOD do
   @type iod_error :: {:error, {:iod_error, iod_error_kind(), String.t()}}
 
   @doc """
-  Gibbs method: determine velocity at r2 from three coplanar position vectors.
+  Gibbs method: determine velocity at r2 from three coplanar position vectors
+  (Gibbs 1889).
 
-  Algorithm 54, Vallado 2022, pp. 460-467.
+  Evaluated from the published equations and compared with Orekit and
+  high-precision arithmetic.
 
   ## Parameters
 
@@ -41,9 +43,10 @@ defmodule Sidereon.IOD do
 
   @doc """
   Herrick-Gibbs method: determine velocity at r2 from three closely-spaced
-  position vectors with timestamps.
+  position vectors with timestamps (Herrick 1971).
 
-  Algorithm 55, Vallado 2022, pp. 467-472.
+  Evaluated from the published equations and compared with Orekit and
+  high-precision arithmetic.
 
   ## Parameters
 
@@ -55,9 +58,11 @@ defmodule Sidereon.IOD do
   def hgibbs(r1, r2, r3, jd1, jd2, jd3), do: unwrap_result(Sidereon.NIF.iod_hgibbs(r1, r2, r3, jd1, jd2, jd3))
 
   @doc """
-  Gauss angles-only IOD: determine orbit from three angular observations.
+  Gauss angles-only IOD: determine orbit from three angular observations
+  (Gauss 1809).
 
-  Algorithm 52, Vallado 2022, pp. 448-459.
+  Evaluated from the published equations and compared with Orekit and
+  high-precision arithmetic.
 
   ## Parameters
 

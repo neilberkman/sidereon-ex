@@ -743,10 +743,12 @@ values (including `:earth_orientation`) with the refusal details.
   `SP3.civil_epochs_j2000_seconds/1` with `epoch_grid: :sp3_civil` to query
   SP3 batches on a grid that accounts for UTC and GLO leap seconds.
 - **ARAIM and chi-square:** `Sidereon.GNSS.ARAIM.araim_with_algorithm/4` and
-  `araim_detailed/4` select `:conservative` (the MAAST 0.4 baseline used by
-  `araim/3`, with the caller's maximum fault order), `:maast_automatic`
-  (derives the maximum fault order from event probabilities and the
-  unmonitored-risk threshold), or `:add_first_pass` (ADD v3.0).
+  `araim_detailed/4` select `:conservative` (the two-pass EU-US Working Group C
+  Reference ADD v3.1 MHSS algorithm used by `araim/3`, with the caller's maximum
+  fault order), `:maast_automatic` (the same two-pass ADD v3.1 algorithm with
+  automatic maximum fault order derived from event probabilities and the
+  unmonitored-risk threshold per Milestone 3 Annex A), or `:add_first_pass`
+  (single-pass ADD v3.1 / v3.0).
   `araim_detailed/4` returns `%AraimDetailedResult{}` with per-mode `FaultModeStatus`
   dispositions (`:monitored`, `:unmonitorable`, `:removed_in_allocation`).
   `Sidereon.GNSS.QC.chi2_inv_accurate/2`, `chi2_isf_accurate/2`,
