@@ -4,8 +4,8 @@ Public module-level items of `sidereon-core` and `sidereon` at core revision `3a
 and the native source files that expose each item.
 
 - Items: 3415
-- Bound (used by the native code): 2397
-- MISSING: 1018
+- Bound (used by the native code): 2403
+- MISSING: 1012
 
 ## `sidereon`
 
@@ -838,7 +838,7 @@ and the native source files that expose each item.
 | `itrs_to_gcrs_compute_with_polar_motion` | fn | MISSING |
 | `itrs_to_gcrs_matrix` | fn | MISSING |
 | `itrs_to_gcrs_matrix_with_polar_motion` | fn | MISSING |
-| `itrs_to_geodetic_compute` | fn | `lib.rs` |
+| `itrs_to_geodetic_compute` | fn | `lib.rs`, `tropo.rs` |
 | `itrs_to_topocentric` | fn | MISSING |
 | `itrs_to_topocentric_skyfield` | fn | `lib.rs` |
 | `mat3_vec3_mul` | fn | MISSING |
@@ -856,7 +856,7 @@ and the native source files that expose each item.
 | Item | Kind | Binding |
 |---|---|---|
 | `DynamicsModel` | trait | `rtk_filter.rs` |
-| `Integrator` | trait | `orbit_determination.rs`, `orbit_parameters.rs`, `variational.rs` |
+| `Integrator` | trait | `drag.rs`, `orbit_determination.rs`, `orbit_parameters.rs`, `variational.rs` |
 
 ## `sidereon_core::astro::integrators::dp54`
 
@@ -1308,7 +1308,7 @@ and the native source files that expose each item.
 |---|---|---|
 | `ForceModelComponents` | struct | `force_models.rs`, `propagation.rs` |
 | `ForceModelKind` | enum | `force_models.rs`, `propagation.rs` |
-| `IntegratorKind` | enum | `covariance_transport.rs`, `propagation.rs`, `variational.rs` |
+| `IntegratorKind` | enum | `covariance_transport.rs`, `drag.rs`, `propagation.rs`, `variational.rs` |
 | `StatePropagator` | struct | `covariance_transport.rs`, `propagation.rs`, `variational.rs` |
 | `StateTransitionMatrix` | type | `covariance_transport.rs` |
 
@@ -1462,7 +1462,7 @@ and the native source files that expose each item.
 | `CatalogScreeningOptions` | struct | MISSING |
 | `CatalogScreeningResult` | struct | MISSING |
 | `CatalogStateVector` | struct | MISSING |
-| `DEFAULT_TCA_POSITION_COVARIANCE_KM2` | const | MISSING |
+| `DEFAULT_TCA_POSITION_COVARIANCE_KM2` | const | `conjunction.rs` |
 | `TcaCandidate` | struct | `conjunction.rs` |
 | `TcaConjunction` | struct | `conjunction.rs` |
 | `TcaError` | enum | `conjunction.rs` |
@@ -1582,7 +1582,7 @@ and the native source files that expose each item.
 | `civil_from_j2000_seconds` | fn | MISSING |
 | `civil_from_julian_day_number` | fn | `sp3.rs` |
 | `civil_from_split_julian_date` | fn | MISSING |
-| `day_of_year` | fn | `data.rs`, `dgnss.rs`, `qc.rs`, `sat_metadata.rs`, `sbas.rs`, `spp.rs`, `ssr.rs`, `static_positioning.rs`, `time.rs`, `time_formats.rs` |
+| `day_of_year` | fn | `data.rs`, `dgnss.rs`, `qc.rs`, `sat_metadata.rs`, `sbas.rs`, `spp.rs`, `ssr.rs`, `static_positioning.rs`, `time.rs`, `time_formats.rs`, `tropo.rs` |
 | `day_of_year_int` | fn | MISSING |
 | `days_in_month` | fn | MISSING |
 | `fractional_day_of_year_from_instant` | fn | MISSING |
@@ -2001,7 +2001,7 @@ and the native source files that expose each item.
 | `parse_navcen` | fn | `constellation.rs` |
 | `parse_navcen_at` | fn | `constellation.rs` |
 | `to_csv` | fn | `constellation.rs` |
-| `validate` | fn | `constellation.rs`, `data.rs`, `fusion.rs`, `passes.rs`, `sp3.rs`, `trls.rs` |
+| `validate` | fn | `constellation.rs`, `data.rs`, `fusion.rs`, `sp3.rs`, `trls.rs` |
 | `validate_against_sp3` | fn | MISSING |
 | `validate_against_sp3_ids` | fn | `constellation.rs` |
 | `validate_against_sp3_ids_strict` | fn | `constellation.rs` |
@@ -2078,7 +2078,7 @@ and the native source files that expose each item.
 | `celestrak_gp_url` | fn | `data.rs` |
 | `center_catalog` | fn | `data.rs` |
 | `centers` | fn | `data.rs`, `sp3.rs` |
-| `day_of_year` | fn | `data.rs`, `dgnss.rs`, `qc.rs`, `sat_metadata.rs`, `sbas.rs`, `spp.rs`, `ssr.rs`, `static_positioning.rs`, `time.rs`, `time_formats.rs` |
+| `day_of_year` | fn | `data.rs`, `dgnss.rs`, `qc.rs`, `sat_metadata.rs`, `sbas.rs`, `spp.rs`, `ssr.rs`, `static_positioning.rs`, `time.rs`, `time_formats.rs`, `tropo.rs` |
 | `default_sample` | fn | `data.rs` |
 | `default_sample_for_date` | fn | `data.rs` |
 | `distribution_location` | fn | MISSING |
@@ -2194,7 +2194,7 @@ and the native source files that expose each item.
 | `broadcast_group_delay_s` | fn | MISSING |
 | `broadcast_message_group_delay_s` | fn | MISSING |
 | `broadcast_record_group_delay_s` | fn | MISSING |
-| `sample` | fn | `antex.rs`, `astro_phase_b.rs`, `clock_stability.rs`, `data.rs`, `earth_orientation.rs`, `eclipse_season.rs`, `ephemeris_source.rs`, `fusion.rs`, `geodetic_time_series.rs`, `geofence.rs`, `geometry.rs`, `gnss_attitude.rs`, `iono.rs`, `observable_states.rs`, `observables.rs`, `oem.rs`, `orbit_determination.rs`, `precise_positioning.rs`, `precise_samples.rs`, `primitive_estimation.rs`, `reduced_orbit.rs`, `rtk_filter.rs`, `sbas.rs`, `sp3.rs`, `space_weather.rs`, `ssr.rs`, `tle_fit.rs` |
+| `sample` | fn | `antex.rs`, `astro_phase_b.rs`, `clock_stability.rs`, `data.rs`, `earth_orientation.rs`, `eclipse_season.rs`, `ephemeris_source.rs`, `fusion.rs`, `geodetic_time_series.rs`, `geofence.rs`, `geometry.rs`, `gnss_attitude.rs`, `iono.rs`, `observable_states.rs`, `observables.rs`, `oem.rs`, `orbit_determination.rs`, `precise_positioning.rs`, `precise_samples.rs`, `primitive_estimation.rs`, `reduced_orbit.rs`, `sbas.rs`, `sp3.rs`, `space_weather.rs`, `ssr.rs`, `tle_fit.rs` |
 
 ## `sidereon_core::error`
 
@@ -2910,7 +2910,7 @@ and the native source files that expose each item.
 
 | Item | Kind | Binding |
 |---|---|---|
-| `GalileoNequickCoeffs` | struct | `iono.rs`, `observables.rs` |
+| `GalileoNequickCoeffs` | struct | `iono.rs`, `observables.rs`, `spp.rs` |
 | `GalileoNequickEval` | struct | MISSING |
 | `IonexCoverageError` | enum | `iono.rs`, `observables.rs`, `spp.rs` |
 | `IonexCoveragePolicy` | enum | `iono.rs` |
@@ -4021,7 +4021,7 @@ and the native source files that expose each item.
 |---|---|---|
 | `ReceiverAntennaCalibration` | struct | `rtk_filter.rs` |
 | `ReceiverAntennaCorrections` | struct | `rtk_filter.rs` |
-| `ReceiverAntennaError` | enum | MISSING |
+| `ReceiverAntennaError` | enum | `rtk_filter.rs` |
 
 ## `sidereon_core::rtk_filter::arc`
 
@@ -4321,7 +4321,7 @@ and the native source files that expose each item.
 | `SbasGeoState` | struct | MISSING |
 | `SbasIgp` | struct | `sbas.rs` |
 | `SbasIgpUnavailableReason` | enum | MISSING |
-| `SbasIonoGrid` | struct | `sbas.rs` |
+| `SbasIonoGrid` | struct | `sbas.rs`, `spp.rs` |
 | `SbasIonoVarianceModel` | enum | `sbas.rs` |
 | `SbasLongTermCorrection` | struct | MISSING |
 | `SbasUnavailableIgp` | struct | MISSING |
@@ -4992,10 +4992,10 @@ and the native source files that expose each item.
 
 | Item | Kind | Binding |
 |---|---|---|
-| `AltitudeClamp` | struct | MISSING |
-| `ZwdEpoch` | struct | MISSING |
-| `ZwdProfile` | struct | MISSING |
-| `ZwdSlantOptions` | struct | MISSING |
+| `AltitudeClamp` | struct | `tropo.rs` |
+| `ZwdEpoch` | struct | `tropo.rs` |
+| `ZwdProfile` | struct | `tropo.rs` |
+| `ZwdSlantOptions` | struct | `tropo.rs` |
 
 ## `sidereon_core::validate`
 
