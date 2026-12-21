@@ -4,19 +4,23 @@
 //! forwards them to `sidereon_core::ppp_corrections`, and encodes indexed
 //! correction tables. The correction algebra lives in the crate.
 
+use crate::bias::BiasResource;
 use crate::sp3::Sp3Resource;
 use rustler::{Encoder, Env, Error, NifResult, ResourceArc, Term};
 use sidereon_core::astro::time::{DegradeReason, ValidityMode};
+use sidereon_core::bias::{BiasError, ClockReferenceObservables};
 use sidereon_core::observables::j2000_seconds_from_split;
 use sidereon_core::ppp_corrections as core;
 use sidereon_core::tides::{OceanLoadingBlq, StationTideConstants, NUM_OCEAN_CONSTITUENTS};
 use sidereon_core::{GnssSatelliteId, GnssSystem};
+use std::collections::BTreeMap;
+use std::str::FromStr;
 
 type Vec3 = (f64, f64, f64);
 type DateTuple = (i32, i32, i32);
 type TimeTuple = (i32, i32, i32, i32);
 type DateTimeTuple = (DateTuple, TimeTuple);
-type ObservationTerm = (String, f64, f64);
+type ObservationTerm = (String, f64, f64, Option<i8>);
 type EpochTerm = (DateTimeTuple, f64, f64, Vec<ObservationTerm>);
 type FrequencyTerm = (String, Vec3, Vec<(f64, f64)>);
 type AntennaTerm = (
@@ -31,10 +35,25 @@ pub(crate) type PoleTideTerm = (f64, f64);
 // ocean_loading: {amplitude_rows, phase_rows} | nil, each three rows
 // (radial, west, south) of NUM_OCEAN_CONSTITUENTS coefficients.
 pub(crate) type OceanLoadingTerm = (Vec<Vec<f64>>, Vec<Vec<f64>>);
+// code_bias: {bias_handle, per_sat_pairs, default_pairs, clock_reference_pairs | nil} | nil.
+pub(crate) type CodeBiasTerm = (
+    ResourceArc<BiasResource>,
+    Vec<(String, String, String)>,
+    Vec<(String, String, String)>,
+    Option<Vec<(String, String, String)>>,
+);
 
 mod atoms {
     rustler::atoms! {
-        ok
+        ok,
+        invalid_option,
+        code_bias,
+        missing_clock_reference,
+        code_bias_observable,
+        invalid_input,
+        invalid_epoch,
+        unknown_observable,
+        other,
     }
 }
 
@@ -50,6 +69,7 @@ pub fn ppp_corrections_build<'a>(
     satellite_antenna: Option<SatelliteAntennaTerm>,
     pole_tide: Option<PoleTideTerm>,
     ocean_loading: Option<OceanLoadingTerm>,
+    code_bias: Option<CodeBiasTerm>,
     validity: String,
     tide_constants: String,
 ) -> NifResult<Term<'a>> {
@@ -60,7 +80,7 @@ pub fn ppp_corrections_build<'a>(
     options.ocean_loading = decode_ocean_loading(ocean_loading)?;
     options.phase_windup = phase_windup;
     options.satellite_antenna = decode_satellite_antenna_options(satellite_antenna)?;
-    options.code_bias = None;
+    options.code_bias = decode_code_bias(code_bias)?;
     let validity = match validity.as_str() {
         "strict" => ValidityMode::Strict,
         "permissive" => ValidityMode::Permissive,
@@ -83,7 +103,7 @@ pub fn ppp_corrections_build<'a>(
         validity,
         tide_constants,
     )
-    .map_err(crate::errors::invalid_input)?;
+    .map_err(encode_ppp_corrections_error)?;
     let corrections = validated.value;
     let degraded = validated.degraded.map(|reason| match reason {
         DegradeReason::BeforeCoverage => "before_coverage",
@@ -99,7 +119,11 @@ pub fn ppp_corrections_build<'a>(
             encode_sat_scalars(&corrections.sat_pcv_m),
             encode_tide(&corrections.pole_tide),
             encode_tide(&corrections.ocean_loading),
-            degraded,
+            (
+                encode_sat_scalars(&corrections.code_bias_m),
+                crate::nmea::diagnostics_term(corrections.diagnostics),
+                degraded,
+            ),
         ),
     )
         .encode(env))
@@ -111,12 +135,12 @@ fn decode_epochs(epochs: Vec<EpochTerm>) -> NifResult<Vec<core::PppCorrectionEpo
         .map(|(datetime, jd_whole, jd_fraction, observations)| {
             let observations = observations
                 .into_iter()
-                .map(|(sat, freq1_hz, freq2_hz)| {
+                .map(|(sat, freq1_hz, freq2_hz, glonass_channel)| {
                     Ok(core::PppCorrectionObservation {
                         sat: sat_from_token(&sat)?,
                         freq1_hz,
                         freq2_hz,
-                        glonass_channel: None,
+                        glonass_channel,
                     })
                 })
                 .collect::<NifResult<Vec<_>>>()?;
@@ -185,6 +209,98 @@ pub(crate) fn decode_ocean_loading(
         amplitude_m: blq_rows(amplitude, "ocean_loading amplitude")?,
         phase_deg: blq_rows(phase, "ocean_loading phase")?,
     }))
+}
+
+fn invalid_code_bias_option() -> Error {
+    Error::Term(Box::new((atoms::invalid_option(), atoms::code_bias())))
+}
+
+fn decode_system_letter(letter: &str) -> NifResult<GnssSystem> {
+    let mut chars = letter.chars();
+    match (chars.next(), chars.next()) {
+        (Some(ch), None) => GnssSystem::from_letter(ch).ok_or_else(invalid_code_bias_option),
+        _ => Err(invalid_code_bias_option()),
+    }
+}
+
+fn decode_system_obs_pairs(
+    entries: Vec<(String, String, String)>,
+) -> NifResult<BTreeMap<GnssSystem, (String, String)>> {
+    let mut out = BTreeMap::new();
+    for (system_letter, obs1, obs2) in entries {
+        if obs1.trim().is_empty() || obs2.trim().is_empty() {
+            return Err(invalid_code_bias_option());
+        }
+        let system = decode_system_letter(&system_letter)?;
+        if out.insert(system, (obs1, obs2)).is_some() {
+            return Err(invalid_code_bias_option());
+        }
+    }
+    Ok(out)
+}
+
+/// Decode optional code-bias options `{bias_handle, per_sat, default, clock_ref}`.
+pub(crate) fn decode_code_bias(
+    term: Option<CodeBiasTerm>,
+) -> NifResult<Option<core::CodeBiasOptions>> {
+    let Some((bias_handle, per_sat, defaults, clock_ref)) = term else {
+        return Ok(None);
+    };
+    let mut used_observables_per_sat = BTreeMap::new();
+    for (sat_token, obs1, obs2) in per_sat {
+        if obs1.trim().is_empty() || obs2.trim().is_empty() {
+            return Err(invalid_code_bias_option());
+        }
+        let sat = GnssSatelliteId::from_str(&sat_token).map_err(|_| invalid_code_bias_option())?;
+        if used_observables_per_sat.insert(sat, (obs1, obs2)).is_some() {
+            return Err(invalid_code_bias_option());
+        }
+    }
+    let used_observables_default = decode_system_obs_pairs(defaults)?;
+    let clock_reference = match clock_ref {
+        None => None,
+        Some(entries) => Some(ClockReferenceObservables {
+            per_system: decode_system_obs_pairs(entries)?,
+        }),
+    };
+    let mut options = core::CodeBiasOptions::new(bias_handle.set.clone());
+    options.used_observables_per_sat = used_observables_per_sat;
+    options.used_observables_default = used_observables_default;
+    options.clock_reference = clock_reference;
+    Ok(Some(options))
+}
+
+/// Encode PPP correction build errors, preserving `:invalid_input` for existing
+/// paths while surfacing typed code-bias error variants.
+pub(crate) fn encode_ppp_corrections_error(err: core::PppCorrectionsError) -> Error {
+    match err {
+        core::PppCorrectionsError::Bias {
+            source: BiasError::MissingClockReference,
+        } => Error::Term(Box::new(atoms::missing_clock_reference())),
+        core::PppCorrectionsError::Bias { source } => {
+            let kind = match source {
+                BiasError::InvalidInput { .. } => atoms::invalid_input(),
+                BiasError::InvalidEpoch => atoms::invalid_epoch(),
+                BiasError::UnknownObservable { .. } => atoms::unknown_observable(),
+                BiasError::MissingClockReference => atoms::missing_clock_reference(),
+                _ => atoms::other(),
+            };
+            Error::Term(Box::new((atoms::code_bias(), kind)))
+        }
+        core::PppCorrectionsError::CodeBiasObservable {
+            epoch_index,
+            sat,
+            field,
+            reason,
+        } => Error::Term(Box::new((
+            atoms::code_bias_observable(),
+            epoch_index as u64,
+            sat.to_string(),
+            field,
+            reason,
+        ))),
+        other => crate::errors::invalid_input(other),
+    }
 }
 
 fn blq_rows(

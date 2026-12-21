@@ -688,6 +688,8 @@ fn systems_from_letters(letters: Vec<String>) -> NifResult<BTreeSet<GnssSystem>>
     Ok(systems)
 }
 
+type VerifyContinuityTerm = (Option<String>, Option<f64>, Option<f64>, Option<f64>);
+
 #[allow(clippy::too_many_arguments)]
 fn merge_options_from_terms(
     position_tolerance_m: f64,
@@ -701,7 +703,7 @@ fn merge_options_from_terms(
     system_letters: Vec<String>,
     asserted_frame_label_sets: Vec<Vec<String>>,
     helmert_frame_reconciliation: bool,
-    verify_continuity: Option<(Option<String>, Option<f64>, Option<f64>)>,
+    verify_continuity: Option<VerifyContinuityTerm>,
     provenance: Option<String>,
 ) -> NifResult<MergeOptions> {
     let combine = match combine.as_str() {
@@ -780,9 +782,10 @@ fn merge_options_from_terms(
     options.frame_reconciliation = frame_reconciliation;
     options.verify_continuity = verify_continuity
         .map(
-            |(orbit_class, residual_tolerance_m, gap_threshold_factor)| {
+            |(orbit_class, max_speed_m_s, residual_tolerance_m, gap_threshold_factor)| {
                 continuity_options_from_terms(
                     orbit_class,
+                    max_speed_m_s,
                     residual_tolerance_m,
                     gap_threshold_factor,
                 )
@@ -904,15 +907,24 @@ fn sp3_orbit_class_speed_bound_m_s(orbit_class: String) -> Result<f64, String> {
 
 fn continuity_options_from_terms(
     orbit_class: Option<String>,
+    max_speed_m_s: Option<f64>,
     residual_tolerance_m: Option<f64>,
     gap_threshold_factor: Option<f64>,
 ) -> Result<ContinuityOptions, Sp3ValidationErrorTerm> {
-    let speed_bound = match orbit_class.as_deref() {
-        None => None,
-        Some("meo_gnss") => Some(SpeedBound::OrbitClass(OrbitClass::MeoGnss)),
-        Some("geosynchronous") => Some(SpeedBound::OrbitClass(OrbitClass::Geosynchronous)),
-        Some("leo") => Some(SpeedBound::OrbitClass(OrbitClass::Leo)),
-        Some(other) => {
+    let speed_bound = match (orbit_class.as_deref(), max_speed_m_s) {
+        (Some(class), Some(speed)) => {
+            return Err(validation_error_term(
+                "continuity_options",
+                "speed_bound",
+                format!("{class},{speed:?}"),
+                "conflicting_speed_bound",
+            ))
+        }
+        (None, None) => None,
+        (Some("meo_gnss"), None) => Some(SpeedBound::OrbitClass(OrbitClass::MeoGnss)),
+        (Some("geosynchronous"), None) => Some(SpeedBound::OrbitClass(OrbitClass::Geosynchronous)),
+        (Some("leo"), None) => Some(SpeedBound::OrbitClass(OrbitClass::Leo)),
+        (Some(other), None) => {
             return Err(validation_error_term(
                 "continuity_options",
                 "orbit_class",
@@ -920,6 +932,7 @@ fn continuity_options_from_terms(
                 "unknown_orbit_class",
             ))
         }
+        (None, Some(bound_m_s)) => Some(SpeedBound::ExplicitMaxSpeed(bound_m_s)),
     };
     let mut options = ContinuityOptions::new(speed_bound, residual_tolerance_m)
         .map_err(continuity_validation_term)?;
@@ -940,7 +953,9 @@ fn continuity_options_from_terms(
 /// Attest that a parsed or merged product is physically continuous.
 ///
 /// `orbit_class` selects the physical earth-fixed speed bound
-/// (`"meo_gnss" | "geosynchronous" | "leo"`); passing `nil` disables that gate.
+/// (`"meo_gnss" | "geosynchronous" | "leo"`); `max_speed_m_s` supplies an
+/// explicit caller earth-fixed speed bound (mutually exclusive with
+/// `orbit_class`); passing `nil` for both disables that gate.
 /// `residual_tolerance_m` enables the sensitive hold-out interpolation residual
 /// check; passing `nil` disables it. `gap_threshold_factor` sets the
 /// hold-out interpolation policy; passing `nil` uses the core default (1.5).
@@ -951,11 +966,16 @@ fn continuity_options_from_terms(
 fn sp3_check_continuity(
     handle: ResourceArc<Sp3Resource>,
     orbit_class: Option<String>,
+    max_speed_m_s: Option<f64>,
     residual_tolerance_m: Option<f64>,
     gap_threshold_factor: Option<f64>,
 ) -> Result<ContinuityReportTuple, Sp3ValidationErrorTerm> {
-    let options =
-        continuity_options_from_terms(orbit_class, residual_tolerance_m, gap_threshold_factor)?;
+    let options = continuity_options_from_terms(
+        orbit_class,
+        max_speed_m_s,
+        residual_tolerance_m,
+        gap_threshold_factor,
+    )?;
     let report = check_continuity(&handle.sp3.precise_ephemeris_samples(), &options)
         .map_err(continuity_validation_term)?;
     Ok(continuity_report_to_tuple(&report))
@@ -1209,11 +1229,16 @@ fn sp3_continuity_verdict(
     from_j2000_s: f64,
     through_j2000_s: f64,
     orbit_class: Option<String>,
+    max_speed_m_s: Option<f64>,
     residual_tolerance_m: Option<f64>,
     gap_threshold_factor: Option<f64>,
 ) -> Result<WindowContinuityVerdictTuple, Sp3ValidationErrorTerm> {
-    let options =
-        continuity_options_from_terms(orbit_class, residual_tolerance_m, gap_threshold_factor)?;
+    let options = continuity_options_from_terms(
+        orbit_class,
+        max_speed_m_s,
+        residual_tolerance_m,
+        gap_threshold_factor,
+    )?;
     let window = EpochWindow::new(from_j2000_s, through_j2000_s).map_err(|error| {
         validation_error_term(
             "invalid_continuity_window",
@@ -2810,7 +2835,7 @@ fn sp3_merge<'a>(
     system_letters: Vec<String>,
     asserted_frame_label_sets: Vec<Vec<String>>,
     helmert_frame_reconciliation: bool,
-    verify_continuity: Option<(Option<String>, Option<f64>, Option<f64>)>,
+    verify_continuity: Option<VerifyContinuityTerm>,
     provenance: Option<String>,
 ) -> NifResult<Term<'a>> {
     let opts = merge_options_from_terms(

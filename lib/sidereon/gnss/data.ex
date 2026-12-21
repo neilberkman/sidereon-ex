@@ -2879,27 +2879,61 @@ defmodule Sidereon.GNSS.Data do
 
   defp persisted_verify_continuity(value) when is_map(value) do
     context = {:merge_policy, :verify_continuity}
-    fields = [:orbit_class, :residual_tolerance_m, :gap_threshold_factor]
+    has_max_speed? = Map.has_key?(value, :max_speed_m_s) or Map.has_key?(value, "max_speed_m_s")
+
+    fields =
+      if has_max_speed?,
+        do: [:orbit_class, :max_speed_m_s, :residual_tolerance_m, :gap_threshold_factor],
+        else: [:orbit_class, :residual_tolerance_m, :gap_threshold_factor]
 
     with {:ok, values} <- exact_fields(value, fields, context),
          {:ok, orbit_class} <- persisted_orbit_class(values.orbit_class),
+         max_speed = Map.get(values, :max_speed_m_s),
+         :ok <- optional_nonnegative_float(max_speed, {context, :max_speed_m_s}),
+         :ok <- persisted_speed_bound_consistency(orbit_class, max_speed),
          :ok <- optional_nonnegative_float(values.residual_tolerance_m, {context, :residual_tolerance_m}),
          :ok <- persisted_gap_threshold_factor(values.gap_threshold_factor) do
-      {:ok,
-       [
-         orbit_class: orbit_class,
-         residual_tolerance_m: values.residual_tolerance_m,
-         gap_threshold_factor: values.gap_threshold_factor
-       ],
-       %{
-         orbit_class: orbit_class && Atom.to_string(orbit_class),
-         residual_tolerance_m: values.residual_tolerance_m,
-         gap_threshold_factor: values.gap_threshold_factor
-       }}
+      opts =
+        if is_nil(max_speed) do
+          [
+            orbit_class: orbit_class,
+            residual_tolerance_m: values.residual_tolerance_m,
+            gap_threshold_factor: values.gap_threshold_factor
+          ]
+        else
+          [
+            max_speed_m_s: max_speed,
+            residual_tolerance_m: values.residual_tolerance_m,
+            gap_threshold_factor: values.gap_threshold_factor
+          ]
+        end
+
+      policy =
+        if has_max_speed? do
+          %{
+            orbit_class: orbit_class && Atom.to_string(orbit_class),
+            max_speed_m_s: max_speed,
+            residual_tolerance_m: values.residual_tolerance_m,
+            gap_threshold_factor: values.gap_threshold_factor
+          }
+        else
+          %{
+            orbit_class: orbit_class && Atom.to_string(orbit_class),
+            residual_tolerance_m: values.residual_tolerance_m,
+            gap_threshold_factor: values.gap_threshold_factor
+          }
+        end
+
+      {:ok, opts, policy}
     end
   end
 
   defp persisted_verify_continuity(_value), do: {:error, {:invalid_field, {:merge_policy, :verify_continuity}}}
+
+  defp persisted_speed_bound_consistency(orbit_class, max_speed) when not is_nil(orbit_class) and not is_nil(max_speed),
+    do: {:error, {:invalid_field, {:merge_policy, :verify_continuity, :max_speed_m_s}}}
+
+  defp persisted_speed_bound_consistency(_orbit_class, _max_speed), do: :ok
 
   defp persisted_orbit_class(nil), do: {:ok, nil}
   defp persisted_orbit_class(value) when value in [:meo_gnss, "meo_gnss"], do: {:ok, :meo_gnss}
@@ -3463,10 +3497,13 @@ defmodule Sidereon.GNSS.Data do
     tolerance = map_value(requested, :residual_tolerance_m)
 
     # Each finding is a pair or residual the check counted.
+    orbit_class = map_value(requested, :orbit_class)
+    max_speed = map_value(requested, :max_speed_m_s)
+
     speed_consistent =
-      if is_nil(map_value(requested, :orbit_class)),
+      if is_nil(orbit_class) and is_nil(max_speed),
         do: speed == [] and values.pairs_checked == 0,
-        else: canonical_speed_findings?(speed, requested, values.pairs_checked)
+        else: canonical_speed_findings?(speed, orbit_class, max_speed, values.pairs_checked)
 
     residual_consistent =
       if is_nil(tolerance),
@@ -3480,14 +3517,20 @@ defmodule Sidereon.GNSS.Data do
       else: {:error, :continuity_request_mismatch}
   end
 
-  defp canonical_speed_findings?(speed, requested, pairs_checked) do
+  defp canonical_speed_findings?(speed, _orbit_class, max_speed, pairs_checked) when is_float(max_speed) do
+    length(speed) <= pairs_checked and Enum.all?(speed, &(&1.bound_m_s === max_speed))
+  end
+
+  defp canonical_speed_findings?(speed, orbit_class, nil, pairs_checked) do
     with true <- length(speed) <= pairs_checked,
-         {:ok, bound} <- NIF.sp3_orbit_class_speed_bound_m_s(map_value(requested, :orbit_class)) do
+         {:ok, bound} <- NIF.sp3_orbit_class_speed_bound_m_s(orbit_class) do
       Enum.all?(speed, &(&1.bound_m_s === bound))
     else
       _other -> false
     end
   end
+
+  defp canonical_speed_findings?(_speed, _orbit_class, _max_speed, _pairs_checked), do: false
 
   @continuity_defect_summary [:kind, :satellite, :from_j2000_s, :to_j2000_s, :magnitude, :bound]
 

@@ -841,6 +841,7 @@ defmodule Sidereon.NIF do
         _satellite_antenna,
         _pole_tide,
         _ocean_loading,
+        _code_bias,
         _validity,
         _tide_constants
       ), do: :erlang.nif_error(:nif_not_loaded)
@@ -1136,7 +1137,7 @@ defmodule Sidereon.NIF do
 
   def sp3_orbit_class_speed_bound_m_s(_orbit_class), do: :erlang.nif_error(:nif_not_loaded)
 
-  def sp3_check_continuity(_handle, _orbit_class, _residual_tolerance_m, _gap_threshold_factor \\ nil),
+  def sp3_check_continuity(_handle, _orbit_class, _max_speed_m_s, _residual_tolerance_m, _gap_threshold_factor \\ nil),
     do: :erlang.nif_error(:nif_not_loaded)
 
   def sp3_continuity_verdict(
@@ -1144,6 +1145,7 @@ defmodule Sidereon.NIF do
         _from_j2000_s,
         _through_j2000_s,
         _orbit_class,
+        _max_speed_m_s,
         _residual_tolerance_m,
         _gap_threshold_factor \\ nil
       ), do: :erlang.nif_error(:nif_not_loaded)

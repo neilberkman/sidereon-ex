@@ -48,6 +48,7 @@ defmodule Sidereon.GNSS.SP3 do
   alias Sidereon.GNSS.Time.RtklibEpoch
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.Validation.Numbers
 
   @enforce_keys [:handle, :time_scale, :coverage_start, :coverage_end]
   defstruct [:handle, :time_scale, :coverage_start, :coverage_end]
@@ -549,10 +550,15 @@ defmodule Sidereon.GNSS.SP3 do
 
   Options:
 
-    * `:orbit_class` - `:meo_gnss` (default), `:geosynchronous`, `:leo`, or
-      `nil` to disable the speed gate.
+    * `:orbit_class` - `:meo_gnss` (default when `:max_speed_m_s` is not set),
+      `:geosynchronous`, `:leo`, or `nil` to disable the speed gate. Mutually
+      exclusive with a non-nil `:max_speed_m_s`.
+    * `:max_speed_m_s` - explicit earth-fixed speed bound in m/s (finite number
+      `>= 0.0`), mutually exclusive with a non-nil `:orbit_class`.
     * `:residual_tolerance_m` - tolerance for the residual check, default
       `1.0`; `nil` disables it.
+    * `:gap_threshold_factor` - hold-out interpolation gap threshold factor
+      (default `nil` uses the core default `1.5`).
 
   Returns `{:ok, report}` where `report` has `:defects`, `:attested?`, and the
   counts of what was examined, so "checked and clean" stays distinguishable from
@@ -576,8 +582,8 @@ defmodule Sidereon.GNSS.SP3 do
   """
   @spec check_continuity(t(), keyword()) :: {:ok, map()} | {:error, term()}
   def check_continuity(%__MODULE__{handle: handle}, opts \\ []) do
-    with {:ok, class, tolerance, gap_factor} <- normalize_continuity_options(opts) do
-      case NIF.sp3_check_continuity(handle, class, tolerance, gap_factor) do
+    with {:ok, class, max_speed, tolerance, gap_factor} <- normalize_continuity_options(opts) do
+      case NIF.sp3_check_continuity(handle, class, max_speed, tolerance, gap_factor) do
         {:ok, report} -> {:ok, decode_continuity_report(report)}
         {:error, reason} -> {:error, reason}
       end
@@ -600,13 +606,14 @@ defmodule Sidereon.GNSS.SP3 do
 
   def continuity_verdict(%__MODULE__{handle: handle}, from_j2000_s, through_j2000_s, opts)
       when is_number(from_j2000_s) and is_number(through_j2000_s) do
-    with {:ok, class, tolerance, gap_factor} <- normalize_continuity_options(opts),
+    with {:ok, class, max_speed, tolerance, gap_factor} <- normalize_continuity_options(opts),
          {:ok, verdict} <-
            NIF.sp3_continuity_verdict(
              handle,
              from_j2000_s / 1.0,
              through_j2000_s / 1.0,
              class,
+             max_speed,
              tolerance,
              gap_factor
            ) do
@@ -728,43 +735,98 @@ defmodule Sidereon.GNSS.SP3 do
   defp continuity_decision("accept"), do: :accept
   defp continuity_decision("refuse"), do: :refuse
 
+  @continuity_option_keys [:orbit_class, :max_speed_m_s, :residual_tolerance_m, :gap_threshold_factor]
+
   defp normalize_continuity_options(opts) when is_list(opts) do
-    orbit_class =
-      case Keyword.get(opts, :orbit_class, :meo_gnss) do
-        nil -> nil
-        atom when atom in [:meo_gnss, :geosynchronous, :leo] -> Atom.to_string(atom)
-        other -> {:bad_orbit_class, other}
+    if Keyword.keyword?(opts) do
+      case Enum.find(Keyword.keys(opts), &(&1 not in @continuity_option_keys)) do
+        nil ->
+          with {:ok, orbit_class, max_speed_m_s} <- normalize_continuity_speed_bound(opts),
+               {:ok, tolerance} <-
+                 normalize_continuity_nonnegative_bound(
+                   Keyword.get(opts, :residual_tolerance_m, 1.0),
+                   :residual_tolerance_m
+                 ),
+               {:ok, gap_factor} <- normalize_continuity_gap_factor(Keyword.get(opts, :gap_threshold_factor)) do
+            {:ok, orbit_class, max_speed_m_s, tolerance, gap_factor}
+          end
+
+        unknown ->
+          {:error, {:invalid_option, unknown}}
       end
-
-    tolerance = Keyword.get(opts, :residual_tolerance_m, 1.0)
-    gap_threshold_factor = Keyword.get(opts, :gap_threshold_factor)
-
-    cond do
-      match?({:bad_orbit_class, _}, orbit_class) ->
-        {:bad_orbit_class, other} = orbit_class
-        {:error, {:bad_orbit_class, other}}
-
-      # A residual tolerance is a distance.
-      not (is_nil(tolerance) or (is_number(tolerance) and tolerance >= 0)) ->
-        {:error,
-         {:continuity_options,
-          %{
-            field: :residual_tolerance_m,
-            value: if(is_number(tolerance), do: json_safe_number(tolerance), else: inspect(tolerance)),
-            reason: if(is_number(tolerance) and tolerance < 0, do: :negative, else: :not_numeric_or_finite)
-          }}}
-
-      not (is_nil(gap_threshold_factor) or is_number(gap_threshold_factor)) ->
-        {:error, {:bad_gap_threshold_factor, gap_threshold_factor}}
-
-      true ->
-        tolerance = if is_number(tolerance), do: tolerance / 1.0
-        gap_factor = if is_number(gap_threshold_factor), do: gap_threshold_factor / 1.0
-        {:ok, orbit_class, tolerance, gap_factor}
+    else
+      {:error, {:bad_continuity_options, opts}}
     end
   end
 
   defp normalize_continuity_options(opts), do: {:error, {:bad_continuity_options, opts}}
+
+  defp normalize_continuity_speed_bound(opts) do
+    has_orbit_class? = Keyword.has_key?(opts, :orbit_class)
+    orbit_class_raw = Keyword.get(opts, :orbit_class)
+    max_speed_raw = Keyword.get(opts, :max_speed_m_s)
+
+    cond do
+      has_orbit_class? and not is_nil(orbit_class_raw) and not is_nil(max_speed_raw) ->
+        {:error,
+         {:continuity_options,
+          %{
+            field: :speed_bound,
+            value: {orbit_class_raw, max_speed_raw},
+            reason: :conflicting_speed_bound
+          }}}
+
+      not is_nil(max_speed_raw) ->
+        with {:ok, max_speed} <- normalize_continuity_nonnegative_bound(max_speed_raw, :speed_bound) do
+          {:ok, nil, max_speed}
+        end
+
+      true ->
+        class_value = if has_orbit_class?, do: orbit_class_raw, else: :meo_gnss
+
+        case class_value do
+          nil -> {:ok, nil, nil}
+          atom when atom in [:meo_gnss, :geosynchronous, :leo] -> {:ok, Atom.to_string(atom), nil}
+          other -> {:error, {:bad_orbit_class, other}}
+        end
+    end
+  end
+
+  defp normalize_continuity_nonnegative_bound(nil, _field), do: {:ok, nil}
+
+  defp normalize_continuity_nonnegative_bound(value, field) do
+    case Numbers.finite_float(value, on_error: fn _ -> :invalid end) do
+      {:ok, float} when float >= 0.0 ->
+        {:ok, float}
+
+      {:ok, float} ->
+        {:error,
+         {:continuity_options,
+          %{
+            field: field,
+            value: json_safe_number(float),
+            reason: :negative
+          }}}
+
+      {:error, :invalid} ->
+        {:error,
+         {:continuity_options,
+          %{
+            field: field,
+            value: inspect(value),
+            reason: :not_numeric_or_finite
+          }}}
+    end
+  end
+
+  defp normalize_continuity_gap_factor(nil), do: {:ok, nil}
+
+  defp normalize_continuity_gap_factor(value) do
+    case Numbers.finite_float(value, on_error: fn _ -> :invalid end) do
+      {:ok, float} -> {:ok, float}
+      {:error, :invalid} -> {:error, {:bad_gap_threshold_factor, value}}
+    end
+  end
 
   @doc """
   Return observed/predicted status derived from the SP3 record flags.
@@ -2253,9 +2315,18 @@ defmodule Sidereon.GNSS.SP3 do
   # to report.
   defp continuity_policy_map(nil), do: nil
 
-  defp continuity_policy_map({orbit_class, residual_tolerance_m, gap_threshold_factor}) do
+  defp continuity_policy_map({orbit_class, nil, residual_tolerance_m, gap_threshold_factor}) do
     %{
       orbit_class: orbit_class,
+      residual_tolerance_m: residual_tolerance_m,
+      gap_threshold_factor: gap_threshold_factor
+    }
+  end
+
+  defp continuity_policy_map({orbit_class, max_speed_m_s, residual_tolerance_m, gap_threshold_factor}) do
+    %{
+      orbit_class: orbit_class,
+      max_speed_m_s: max_speed_m_s,
       residual_tolerance_m: residual_tolerance_m,
       gap_threshold_factor: gap_threshold_factor
     }
@@ -2397,8 +2468,8 @@ defmodule Sidereon.GNSS.SP3 do
 
   defp normalize_verify_continuity(opts) when is_list(opts) do
     case normalize_continuity_options(opts) do
-      {:ok, orbit_class, residual_tolerance_m, gap_threshold_factor} ->
-        {:ok, {orbit_class, residual_tolerance_m, gap_threshold_factor}}
+      {:ok, orbit_class, max_speed_m_s, residual_tolerance_m, gap_threshold_factor} ->
+        {:ok, {orbit_class, max_speed_m_s, residual_tolerance_m, gap_threshold_factor}}
 
       {:error, reason} ->
         {:error, {:invalid_verify_continuity, reason}}
