@@ -336,22 +336,25 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   order no longer depends on satellite order (`:add_first_pass` changes by less
   than 0.0001 m).
 - `Sidereon.GNSS.ARAIM` (`araim/3`, `araim_with_algorithm/4`,
-  `araim_detailed/4`) and `Sidereon.Reliability.reliability_araim/3` now refuse
-  both `phmi_vert` and `phmi_hor` set to `0.0` with
-  `{:error, :invalid_allocation}`, accept `0.0` for `pfa_vert` or `pfa_hor` on
-  an active axis when no fault modes are monitored, and refuse extreme range
-  errors, nominal biases, geometry sigma ratios, and nonzero probabilities with
-  `{:error, :invalid_ism}` or `{:error, :invalid_allocation}`.
-- `Sidereon.GNSS.Ionosphere` (`nequick_g_stec/2`, `nequick_g_delay/3`),
-  `Sidereon.GNSS.Observables` (`{:galileo_nequick_g, ...}` media), and GNSS
-  solves using `galileo_ionosphere: :nequick_g` or `:galileo_nequick`
-  (`Sidereon.GNSS.Positioning`, `Sidereon.GNSS.StaticPositioning`,
-  `Sidereon.GNSS.QC`, `Sidereon.GNSS.Fusion`) fix wrong delays for a receiver
-  at a pole (shifting polar slant TEC by up to 500 TECU, or 80 m on E1) and
-  wrap large longitudes accurately. Realistic non-polar rays change by up to
-  6e-12 TECU (9e-13 m on E1), unobstructed high-altitude two-leg limb rays and
-  very large finite longitudes are now accepted, and dipping near-surface chords
-  return `{:error, :invalid_input}`.
+  `araim_detailed/4`) now refuses both `phmi_vert` and `phmi_hor` set to `0.0`
+  with `{:error, :invalid_allocation}`, accepts `0.0` for `pfa_vert` or
+  `pfa_hor` on an active axis when no fault modes are monitored, and refuses
+  extreme range errors, nominal biases, geometry sigma ratios, and nonzero
+  probabilities with `{:error, :invalid_ism}` or
+  `{:error, :invalid_allocation}`. `Sidereon.Reliability.reliability_araim/3`
+  now refuses effective range sigmas outside `[1.0e-30, 1.0e30]` m with
+  `{:error, :invalid_ism}`.
+- `Sidereon.GNSS.Ionosphere` (`nequick_g_stec/2`, `nequick_g_delay/3`) and GNSS
+  solves using 3D NeQuick-G via `galileo_ionosphere: :nequick_g` or
+  `:galileo_nequick` (`Sidereon.GNSS.SPP` `solve_spp_from_rinex_obs/2,3`,
+  `Sidereon.GNSS.Positioning`, `Sidereon.GNSS.StaticPositioning`,
+  `Sidereon.GNSS.QC`, and `Sidereon.GNSS.SBAS` when no SBAS ionospheric grid
+  applies) fix wrong delays for a receiver at a pole (shifting polar slant TEC
+  by up to 500 TECU, or 80 m on E1) and wrap large longitudes accurately.
+  Realistic non-polar rays change by up to 6e-12 TECU (9e-13 m on E1),
+  unobstructed high-altitude two-leg limb rays and very large finite longitudes
+  are now accepted, and dipping near-surface chords return
+  `{:error, :invalid_input}`.
 - `Sidereon.Atmosphere.density/2,3`, `Sidereon.Drag` (`acceleration/2`,
   `estimate_decay/2,3`, `estimate_decay_with_context/3,4`,
   `estimate_decay_with_source_and_context/4,5`), and numerical drag propagation

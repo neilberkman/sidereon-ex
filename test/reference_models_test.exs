@@ -61,6 +61,8 @@ defmodule Sidereon.ReferenceModelsTest do
   alias Sidereon.Propagator.Analytic.MeanElements
   alias Sidereon.Propagator.Analytic.ZonalHarmonics
   alias Sidereon.Propagator.IntegratorOptions
+  alias Sidereon.Reliability
+  alias Sidereon.Reliability.ReliabilityReport
   alias Sidereon.Test.CoreGolden
 
   @sp3_2026 Path.expand("fixtures/sp3/IGS0OPSFIN_20261200945_02H30M_15M_ORB.SP3", __DIR__)
@@ -490,6 +492,61 @@ defmodule Sidereon.ReferenceModelsTest do
       # Zero pfa_vert / pfa_hor accepted on an active axis when no fault modes are monitored
       no_modes_zero_pfa = %{allocation | max_fault_order: 0, pfa_vert: 0.0, pfa_hor: 0.0}
       assert {:ok, %ARAIM.Result{}} = ARAIM.araim(geometry, ism, no_modes_zero_pfa)
+
+      # reliability_araim/3 enforces effective range-sigma bounds [1e-30, 1e30] m,
+      # sigma_acc_m <= sigma_int_m, and positive finite elevation, and does not check
+      # nominal biases, fault probabilities, or allocations.
+      assert {:ok, %ReliabilityReport{}} = Reliability.reliability_araim(geometry, ism)
+
+      rel_too_small_sigma =
+        ARAIM.SatelliteIsmModel.new(1.0, 0.5, 0.75, 1.0e-5,
+          effective_sigma_int_m: 1.0e-31,
+          effective_sigma_acc_m: 1.0e-31
+        )
+
+      rel_too_large_sigma =
+        ARAIM.SatelliteIsmModel.new(1.0e31, 0.5, 0.75, 1.0e-5,
+          effective_sigma_int_m: 1.0e31,
+          effective_sigma_acc_m: 1.0
+        )
+
+      rel_acc_gt_int =
+        ARAIM.SatelliteIsmModel.new(1.0, 0.5, 0.75, 1.0e-5,
+          effective_sigma_int_m: 1.0,
+          effective_sigma_acc_m: 2.0
+        )
+
+      for bad_model <- [rel_too_small_sigma, rel_too_large_sigma, rel_acc_gt_int] do
+        bad_ism = %ARAIM.Ism{
+          constellations: [
+            ARAIM.ConstellationIsm.new("G", 1.0e-4, bad_model),
+            ARAIM.ConstellationIsm.new("E", 1.0e-4, sat_model)
+          ],
+          satellites: []
+        }
+
+        assert {:error, :invalid_ism} = Reliability.reliability_araim(geometry, bad_ism)
+      end
+
+      zero_elev_geometry = %{geometry | rows: [%{hd(rows) | elevation_rad: 0.0} | tl(rows)]}
+      assert {:error, :invalid_ism} = Reliability.reliability_araim(zero_elev_geometry, ism)
+
+      unconstrained_non_sigma_ism = %ARAIM.Ism{
+        constellations: [
+          ARAIM.ConstellationIsm.new(
+            "G",
+            1.0e-101,
+            ARAIM.SatelliteIsmModel.new(1.0, 0.5, 1.0e31, 1.0e-101,
+              effective_sigma_int_m: 1.5,
+              effective_sigma_acc_m: 1.0
+            )
+          ),
+          ARAIM.ConstellationIsm.new("E", 1.0e-4, sat_model)
+        ],
+        satellites: []
+      }
+
+      assert {:ok, %ReliabilityReport{}} = Reliability.reliability_araim(geometry, unconstrained_non_sigma_ism)
     end
   end
 
