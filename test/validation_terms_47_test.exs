@@ -78,6 +78,7 @@ defmodule Sidereon.ValidationTerms47Test do
   alias Sidereon.Terrain.MmapTerrain.{DtedTileListEntry, TerrainTileId}
   alias Sidereon.TerrainHorizon
   alias Sidereon.TerrainHorizon.{HorizonMaskError, HorizonStation}
+  alias Sidereon.Validation.Terms
 
   @fixtures Path.expand("fixtures", __DIR__)
 
@@ -976,5 +977,24 @@ defmodule Sidereon.ValidationTerms47Test do
     assert {[{"G01", 99.0}], []} = DGNSS.apply([{"G01", 100.0}], %{"G01" => 1.0})
     assert {:error, :invalid_input} = DGNSS.apply(bad_struct, %{"G01" => 1.0})
     assert {:error, :invalid_input} = DGNSS.apply([{"G01", 100.0}], bad_struct)
+  end
+
+  test "shared Terms helpers refuse improper lists and non-UTF-8 text" do
+    assert {:ok, []} == Terms.list([], fn _ -> :bad_list end)
+    assert {:ok, [1, 2]} == Terms.list([1, 2], fn _ -> :bad_list end)
+    assert {:error, :bad_list} == Terms.list([1 | :tail], fn _ -> :bad_list end)
+    assert {:error, :bad_list} == Terms.list(:not_a_list, fn _ -> :bad_list end)
+
+    assert {:ok, "hello"} == Terms.text("hello", fn _ -> :bad_text end)
+    assert {:error, :bad_text} == Terms.text(<<255, 255>>, fn _ -> :bad_text end)
+    assert {:error, :bad_text} == Terms.text(123, fn _ -> :bad_text end)
+
+    assert {:ok, "UTC"} == Terms.scale_label(:utc, fn _ -> :bad_scale end)
+    assert {:ok, "UTC"} == Terms.scale_label("UTC", fn _ -> :bad_scale end)
+    assert {:error, :bad_scale} == Terms.scale_label(<<255, 255>>, fn _ -> :bad_scale end)
+
+    assert {:ok, "gps"} == Terms.code_label(:gps, fn _ -> :bad_code end)
+    assert {:ok, "gps"} == Terms.code_label("gps", fn _ -> :bad_code end)
+    assert {:error, :bad_code} == Terms.code_label(<<255, 255>>, fn _ -> :bad_code end)
   end
 end

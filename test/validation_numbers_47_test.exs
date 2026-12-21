@@ -63,6 +63,7 @@ defmodule Sidereon.ValidationNumbers47Test do
   alias Sidereon.Terrain.MmapTerrain.{DtedTileListEntry, TerrainTileId}
   alias Sidereon.TerrainHorizon
   alias Sidereon.TerrainHorizon.{HorizonMaskError, HorizonStation}
+  alias Sidereon.Validation.Numbers
 
   @fixtures Path.expand("fixtures", __DIR__)
   @big 1 <<< 100
@@ -905,5 +906,11 @@ defmodule Sidereon.ValidationNumbers47Test do
       assert {:error, :invalid_input} = DGNSS.apply([{"G01", probe}], %{"G01" => 1.0})
       assert {:error, :invalid_input} = DGNSS.apply([{"G01", 100.0}], %{"G01" => probe})
     end
+  end
+
+  test "Numbers.finite_float_list refuses improper lists without raising" do
+    assert {:ok, [1.0, 2.0]} == Numbers.finite_float_list([1, 2.0])
+    assert {:error, :not_a_number} == Numbers.finite_float_list([1.0 | :tail])
+    assert {:error, :bad_list} == Numbers.finite_float_list([1.0 | :tail], on_error: fn _ -> :bad_list end)
   end
 end

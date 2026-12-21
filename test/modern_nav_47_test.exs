@@ -603,6 +603,69 @@ defmodule Sidereon.ModernNav47Test do
       assert {:error, :invalid_input} ==
                Broadcast.select_modern_by_issue_at(store_modern, "C19", :beidou_cnav1, 0, bad_epoch)
     end
+
+    # Non-UTF-8 binaries never leak native decoder strings or private NIF atoms
+    {:ok, [bds_rec | _]} = Broadcast.parse_rinex_modern_records(ctx.beidou_text)
+    {:ok, [navic_rec | _]} = Broadcast.parse_rinex_modern_records(ctx.navic_text)
+    bad_utf8 = <<255, 255>>
+
+    assert {:error, :invalid_input} ==
+             ModernBroadcastRecord.new(
+               bad_utf8,
+               bds_rec.message,
+               bds_rec.clock_epoch,
+               bds_rec.toc,
+               bds_rec.toe,
+               bds_rec.elements,
+               bds_rec.clock,
+               bds_rec.parameters
+             )
+
+    assert {:error, :invalid_input} ==
+             ModernBroadcastRecord.new(
+               bds_rec.satellite_id,
+               bds_rec.message,
+               bds_rec.clock_epoch,
+               %{bds_rec.toc | system: bad_utf8},
+               bds_rec.toe,
+               bds_rec.elements,
+               bds_rec.clock,
+               bds_rec.parameters
+             )
+
+    assert {:error, :invalid_input} ==
+             ModernBroadcastRecord.new(
+               bds_rec.satellite_id,
+               bds_rec.message,
+               bds_rec.clock_epoch,
+               bds_rec.toc,
+               %{bds_rec.toe | system: bad_utf8},
+               bds_rec.elements,
+               bds_rec.clock,
+               bds_rec.parameters
+             )
+
+    bad_sat_bds = %{bds_rec | satellite_id: bad_utf8}
+    bad_sat_navic = %{navic_rec | satellite_id: bad_utf8}
+    assert {:error, :invalid_input} == ModernBroadcastRecord.to_rinex(bad_sat_bds)
+    assert {:error, :invalid_input} == ModernBroadcastRecord.beidou_code_delay_s(bad_sat_bds, :b1c_pilot)
+
+    assert {:error, :invalid_input} ==
+             ModernBroadcastRecord.beidou_ionosphere_free_delay_s(bad_sat_bds, :b1c_pilot, :b2a_pilot)
+
+    assert {:error, :invalid_input} == ModernBroadcastRecord.navic_l1_code_delay_s(bad_sat_navic, false)
+    assert {:error, :invalid_input} == ModernBroadcastRecord.navic_l5_code_delay_s(bad_sat_navic)
+    assert {:error, :invalid_input} == ModernBroadcastRecord.evaluate(bad_sat_bds, 0.0, 0.0)
+    assert {:error, :invalid_input} == ModernBroadcastRecord.from_rinex(bad_utf8)
+    assert {:error, :invalid_input} == ModernNavMessage.from_rinex(<<255>>, "CNV1")
+    assert {:error, :invalid_input} == ModernNavMessage.from_rinex(:beidou, bad_utf8)
+    assert {:error, :invalid_input} == Broadcast.parse_rinex_modern_records(bad_utf8)
+    assert {:error, :invalid_input} == Broadcast.extend_modern_records(store_modern, [bad_sat_bds])
+    assert {:error, :invalid_input} == Broadcast.encode_rinex_modern_nav([bad_sat_bds])
+
+    # Improper record lists return :invalid_input instead of raising FunctionClauseError
+    assert {:error, :invalid_input} == Broadcast.encode_rinex_modern_nav([bds_rec | :tail])
+    assert {:error, :invalid_input} == Broadcast.extend_modern_records(store_modern, [bds_rec | :tail])
   end
 
   defp assert_record_matches(%ModernBroadcastRecord{} = rec, exp) do
