@@ -127,7 +127,7 @@ defmodule Sidereon.ObservablesMediaBatch47Test do
     end)
 
     # Non-UTC DateTime offset gives identical bits to UTC NaiveDateTime
-    shifted_dt = %DateTime{
+    shifted_dt = %{
       DateTime.add(~U[2020-06-24 01:00:00Z], 7200, :second)
       | utc_offset: 7200,
         time_zone: "Etc/GMT-2"

@@ -69,6 +69,10 @@ defmodule Sidereon.MixProject do
   alias Sidereon.GNSS.SP3
   alias Sidereon.GNSS.SPP
   alias Sidereon.GNSS.StaticPositioning
+  alias Sidereon.GNSS.Time.Ccsds
+  alias Sidereon.GNSS.Time.GpsCoord
+  alias Sidereon.GNSS.Time.Iso8601
+  alias Sidereon.GNSS.Time.TimeModelError
   alias Sidereon.GNSS.Troposphere
   alias Sidereon.GNSS.Velocity
   alias Sidereon.SourceLocalization
@@ -256,10 +260,10 @@ defmodule Sidereon.MixProject do
           Troposphere,
           Data,
           Sidereon.GNSS.Time,
-          Sidereon.GNSS.Time.Iso8601,
-          Sidereon.GNSS.Time.GpsCoord,
-          Sidereon.GNSS.Time.Ccsds,
-          Sidereon.GNSS.Time.TimeModelError,
+          Iso8601,
+          GpsCoord,
+          Ccsds,
+          TimeModelError,
           CA,
           Analysis,
           Correlator,

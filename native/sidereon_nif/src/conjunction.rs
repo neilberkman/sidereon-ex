@@ -521,7 +521,13 @@ fn tca_teme_to_gcrs_position_covariance<'a>(
     jd_fraction: f64,
 ) -> NifResult<Term<'a>> {
     let cov = mat3(Some(covariance_teme_km2))?.expect("Some input yields Some matrix");
-    let result = core_teme_to_gcrs_position_covariance(cov, JulianDate(jd_whole, jd_fraction))
-        .map(|rotated| rotated.into_iter().map(|row| row.to_vec()).collect::<Vec<_>>());
+    let result = core_teme_to_gcrs_position_covariance(cov, JulianDate(jd_whole, jd_fraction)).map(
+        |rotated| {
+            rotated
+                .into_iter()
+                .map(|row| row.to_vec())
+                .collect::<Vec<_>>()
+        },
+    );
     Ok(encode_result(env, result))
 }

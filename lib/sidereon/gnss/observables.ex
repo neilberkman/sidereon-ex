@@ -1410,8 +1410,7 @@ defmodule Sidereon.GNSS.Observables do
     end
   end
 
-  defp validate_media_ionosphere({:ionex, handle}) when is_reference(handle),
-    do: {:ok, {:ionex, handle}}
+  defp validate_media_ionosphere({:ionex, handle}) when is_reference(handle), do: {:ok, {:ionex, handle}}
 
   defp validate_media_ionosphere({:ionex_with_policy, handle, policy}) when is_reference(handle) do
     with {:ok, policy_term} <- SlantPolicy.to_nif_map(policy) do

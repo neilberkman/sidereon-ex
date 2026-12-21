@@ -1380,11 +1380,7 @@ fn eop_time_scales_from_scale_validated_with_tables<'a>(
 }
 
 #[rustler::nif]
-fn eop_time_scales_from_tt_split<'a>(
-    env: Env<'a>,
-    jd_whole: f64,
-    tt_fraction: f64,
-) -> Term<'a> {
+fn eop_time_scales_from_tt_split<'a>(env: Env<'a>, jd_whole: f64, tt_fraction: f64) -> Term<'a> {
     let res = TimeScales::from_tt_split(jd_whole, tt_fraction)
         .map(TimeScalesTerm::from)
         .map_err(|err| time_error(env, err));

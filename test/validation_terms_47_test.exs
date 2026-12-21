@@ -4,17 +4,43 @@ defmodule Sidereon.ValidationTerms47Test do
   import Bitwise
 
   alias Sidereon.Astro.Almanac, as: AstroAlmanac
-  alias Sidereon.{Conjunction, Constellation, Coordinates, EOP, ExactPass, FrameCatalog, Geodesic, Geoid, Iau2006Rotation, Passes}
+
+  alias Sidereon.{
+    Conjunction,
+    Constellation,
+    Coordinates,
+    EOP,
+    ExactPass,
+    FrameCatalog,
+    Geodesic,
+    Geoid,
+    Iau2006Rotation,
+    Passes
+  }
+
   alias Sidereon.Geodesic.{GeodesicEllipsoid, GeodesicError, GeodesicPolygon}
   alias Sidereon.Geoid.{GeoidGridSpec, GeoidLookupError, GeoidReference, GridError}
-  alias Sidereon.GNSS.{Almanac, Broadcast, Data, DGNSS, IgsErp, Ionosphere, NMEA, Observables, Positioning, SP3, Time, Troposphere}
+
+  alias Sidereon.GNSS.{
+    Almanac,
+    Broadcast,
+    Data,
+    DGNSS,
+    IgsErp,
+    Ionosphere,
+    NMEA,
+    Observables,
+    Positioning,
+    SP3,
+    Time,
+    Troposphere
+  }
+
   alias Sidereon.GNSS.Almanac.AlmanacError
   alias Sidereon.GNSS.Broadcast.GroupDelays
   alias Sidereon.GNSS.IgsErp.ErpError
   alias Sidereon.GNSS.SBAS.IonoGrid
   alias Sidereon.GNSS.Time.{Ccsds, GpsCoord, Iso8601, RtklibEpoch, TimeModelError}
-  alias Sidereon.Terrain.MmapTerrain
-  alias Sidereon.Terrain.MmapTerrain.{DtedTileListEntry, TerrainTileId}
   alias Sidereon.{Iers2010EarthOrientationProvider, PolarMotionSeriesEarthOrientationProvider}
   alias Sidereon.Iers2010EarthOrientationProvider.FrameTransformError
   alias Sidereon.Propagator.Analytic
@@ -28,6 +54,8 @@ defmodule Sidereon.ValidationTerms47Test do
   }
 
   alias Sidereon.Terrain
+  alias Sidereon.Terrain.MmapTerrain
+  alias Sidereon.Terrain.MmapTerrain.{DtedTileListEntry, TerrainTileId}
   alias Sidereon.TerrainHorizon
   alias Sidereon.TerrainHorizon.{HorizonMaskError, HorizonStation}
 
@@ -479,8 +507,7 @@ defmodule Sidereon.ValidationTerms47Test do
       {"Passes.predict_exact_with_validity (bad validity)", any_error,
        fn -> Passes.predict_exact_with_validity(ctx.tle, gs, win_start, win_end, validity: :strict) end,
        fn -> Passes.predict_exact_with_validity(ctx.tle, gs, win_start, win_end, validity: :bogus) end},
-      {"Passes.pass_instant_to_utc_epoch (bad instant)", any_error,
-       fn -> Passes.pass_instant_to_utc_epoch(tt_inst) end,
+      {"Passes.pass_instant_to_utc_epoch (bad instant)", any_error, fn -> Passes.pass_instant_to_utc_epoch(tt_inst) end,
        fn -> Passes.pass_instant_to_utc_epoch(bad_inst) end},
       {"Passes.look_angle_at_instant (bad opsmode)", any_error,
        fn -> Passes.look_angle_at_instant(ctx.tle, tt_inst, gs, opsmode: :afspc) end,
@@ -504,7 +531,9 @@ defmodule Sidereon.ValidationTerms47Test do
        fn -> Constellation.look_angle_arcs_at_instants(ctx.constellation, gs, [tt_inst]) end,
        fn -> Constellation.look_angle_arcs_at_instants(ctx.constellation, gs, :not_a_list) end},
       {"Constellation.look_angle_arcs_at_instants_detailed (bad validity)", any_error,
-       fn -> Constellation.look_angle_arcs_at_instants_detailed(ctx.constellation, gs, [tt_inst], validity: :strict) end,
+       fn ->
+         Constellation.look_angle_arcs_at_instants_detailed(ctx.constellation, gs, [tt_inst], validity: :strict)
+       end,
        fn -> Constellation.look_angle_arcs_at_instants_detailed(ctx.constellation, gs, [tt_inst], validity: :bogus) end},
       {"Troposphere.mapping_at_rtklib_epoch (wrong epoch struct)", any_error,
        fn -> Troposphere.mapping_at_rtklib_epoch(30.0, 40.0, 100.0, ctx.rtk_epoch) end,
@@ -520,7 +549,15 @@ defmodule Sidereon.ValidationTerms47Test do
        fn -> Troposphere.slant_delay_at_rtklib_epoch_detailed(30.0, 40.0, -105.0, 100.0, met, bad_struct) end},
       {"Ionosphere.ionex_slant_delay_at_rtklib_epoch (wrong epoch struct)", any_error,
        fn ->
-         Ionosphere.ionex_slant_delay_at_rtklib_epoch(ctx.ionex, 35.0, -15.0, 180.0, 45.0, ctx.ionex_rtk_epoch, 1.57542e9)
+         Ionosphere.ionex_slant_delay_at_rtklib_epoch(
+           ctx.ionex,
+           35.0,
+           -15.0,
+           180.0,
+           45.0,
+           ctx.ionex_rtk_epoch,
+           1.57542e9
+         )
        end,
        fn ->
          Ionosphere.ionex_slant_delay_at_rtklib_epoch(ctx.ionex, 35.0, -15.0, 180.0, 45.0, bad_struct, 1.57542e9)
@@ -551,8 +588,7 @@ defmodule Sidereon.ValidationTerms47Test do
          )
        end},
       {"Coordinates.teme_to_gcrs_matrix (wrong struct)", frame_err,
-       fn -> Coordinates.teme_to_gcrs_matrix(win_start) end,
-       fn -> Coordinates.teme_to_gcrs_matrix(bad_struct) end},
+       fn -> Coordinates.teme_to_gcrs_matrix(win_start) end, fn -> Coordinates.teme_to_gcrs_matrix(bad_struct) end},
       {"Conjunction.teme_to_gcrs_position_covariance (bad time)", any_error,
        fn -> Conjunction.teme_to_gcrs_position_covariance(eye3, {2_460_310.5, 0.5}) end,
        fn -> Conjunction.teme_to_gcrs_position_covariance(eye3, bad_struct) end},
@@ -562,11 +598,9 @@ defmodule Sidereon.ValidationTerms47Test do
       {"Time.time_scales_from_tt_split_validated (bad validity)", frame_err,
        fn -> Time.time_scales_from_tt_split_validated(2_460_310.5, 0.5, :strict) end,
        fn -> Time.time_scales_from_tt_split_validated(2_460_310.5, 0.5, :bogus) end},
-      {"Iso8601.parse_datetime (non-binary)", iso_err,
-       fn -> Iso8601.parse_datetime("2024-01-01T12:00:00Z", :utc) end,
+      {"Iso8601.parse_datetime (non-binary)", iso_err, fn -> Iso8601.parse_datetime("2024-01-01T12:00:00Z", :utc) end,
        fn -> Iso8601.parse_datetime(123, :utc) end},
-      {"Iso8601.parse_instant (bad scale)", iso_err,
-       fn -> Iso8601.parse_instant("2024-01-01T12:00:00Z", :utc) end,
+      {"Iso8601.parse_instant (bad scale)", iso_err, fn -> Iso8601.parse_instant("2024-01-01T12:00:00Z", :utc) end,
        fn -> Iso8601.parse_instant("2024-01-01T12:00:00Z", 123) end},
       {"Iso8601.to_time_scales (wrong struct)", frame_err, fn -> Iso8601.to_time_scales(iso_dt) end,
        fn -> Iso8601.to_time_scales(bad_struct) end},
@@ -609,13 +643,11 @@ defmodule Sidereon.ValidationTerms47Test do
        fn -> GpsCoord.mjd_split_to_instant(bad_struct) end},
       {"GpsCoord.mjd_split_from_instant (bad instant)", tm_err, fn -> GpsCoord.mjd_split_from_instant(tt_inst) end,
        fn -> GpsCoord.mjd_split_from_instant(bad_inst) end},
-      {"Ccsds.cds_p_field_new (bad resolution)", ccsds_err,
-       fn -> Ccsds.cds_p_field_new(false, :bits_16, :none) end,
+      {"Ccsds.cds_p_field_new (bad resolution)", ccsds_err, fn -> Ccsds.cds_p_field_new(false, :bits_16, :none) end,
        fn -> Ccsds.cds_p_field_new(false, :bits_16, :bogus) end},
       {"Ccsds.cds_p_field_to_byte (wrong struct)", ccsds_err, fn -> Ccsds.cds_p_field_to_byte(cds_pf) end,
        fn -> Ccsds.cds_p_field_to_byte(bad_struct) end},
-      {"Ccsds.cds_new (bad epoch)", ccsds_err,
-       fn -> Ccsds.cds_new(:standard_1958, :bits_16, 24_000, 1000, :none) end,
+      {"Ccsds.cds_new (bad epoch)", ccsds_err, fn -> Ccsds.cds_new(:standard_1958, :bits_16, 24_000, 1000, :none) end,
        fn -> Ccsds.cds_new(:bogus, :bits_16, 24_000, 1000, :none) end},
       {"Ccsds.cds_p_field (wrong struct)", ccsds_err, fn -> Ccsds.cds_p_field(cds_time) end,
        fn -> Ccsds.cds_p_field(bad_struct) end},
@@ -633,8 +665,7 @@ defmodule Sidereon.ValidationTerms47Test do
        fn -> Ccsds.encode_cds(bad_struct) end},
       {"Ccsds.cuc_p_field_new (non-bool agency)", ccsds_err, fn -> Ccsds.cuc_p_field_new(false, 4, 2) end,
        fn -> Ccsds.cuc_p_field_new(:yes, 4, 2) end},
-      {"Ccsds.cuc_p_field_from_bytes (non-binary)", ccsds_err,
-       fn -> Ccsds.cuc_p_field_from_bytes(cuc_pf_bytes) end,
+      {"Ccsds.cuc_p_field_from_bytes (non-binary)", ccsds_err, fn -> Ccsds.cuc_p_field_from_bytes(cuc_pf_bytes) end,
        fn -> Ccsds.cuc_p_field_from_bytes(123) end},
       {"Ccsds.cuc_p_field_to_bytes (wrong struct)", ccsds_err, fn -> Ccsds.cuc_p_field_to_bytes(cuc_pf) end,
        fn -> Ccsds.cuc_p_field_to_bytes(bad_struct) end},

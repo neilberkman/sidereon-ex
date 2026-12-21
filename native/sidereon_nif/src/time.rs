@@ -113,8 +113,7 @@ pub(crate) fn decode_instant_term(term: Term<'_>) -> Result<Instant, (&'static s
         term.decode::<(Atom, i32, i32, i32, i32, i32, Term)>()
     {
         if tag == atoms::utc_civil() {
-            let second =
-                decode_f64_or_non_finite(second).ok_or(("second", "must be a number"))?;
+            let second = decode_f64_or_non_finite(second).ok_or(("second", "must be a number"))?;
             return Instant::from_utc_civil(year, month, day, hour, minute, second).map_err(
                 |err| match err {
                     sidereon_core::astro::time::TimeModelError::InvalidInput { field, reason } => {

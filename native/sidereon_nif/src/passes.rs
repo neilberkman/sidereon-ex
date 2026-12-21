@@ -676,9 +676,8 @@ fn decode_exact_pass_datetime(
     term: Term<'_>,
     field: &'static str,
 ) -> Result<UtcInstant, CorePassError> {
-    let ((year, month, day), (hour, minute, second, microsecond)): (DateTuple, TimeTuple) = term
-        .decode()
-        .map_err(|_| CorePassError::InvalidInput {
+    let ((year, month, day), (hour, minute, second, microsecond)): (DateTuple, TimeTuple) =
+        term.decode().map_err(|_| CorePassError::InvalidInput {
             field,
             reason: "invalid UTC datetime tuple",
         })?;
@@ -764,18 +763,12 @@ fn predict_exact_passes<'a>(
             find_exact_passes(&elements, station, start_time, end_time, options)
                 .map(|passes| (passes, None))
         }
-        (ValidityMode::Strict, OpsMode::Afspc) => {
-            find_exact_passes_with_opsmode(&elements, station, start_time, end_time, options, opsmode)
-                .map(|passes| (passes, None))
-        }
+        (ValidityMode::Strict, OpsMode::Afspc) => find_exact_passes_with_opsmode(
+            &elements, station, start_time, end_time, options, opsmode,
+        )
+        .map(|passes| (passes, None)),
         (ValidityMode::Permissive, _) => find_exact_passes_with_validity(
-            &elements,
-            station,
-            start_time,
-            end_time,
-            options,
-            opsmode,
-            validity,
+            &elements, station, start_time, end_time, options, opsmode, validity,
         )
         .map(|validated| {
             (
@@ -852,16 +845,15 @@ fn look_angle_at_instant_nif<'a>(
         (OpsMode::Improved, ValidityMode::Strict) => {
             look_angle_at_instant(&elements, station, instant).map(|look| (look, None))
         }
-        (OpsMode::Improved, ValidityMode::Permissive) => {
-            look_angle_at_instant_with_validity(&elements, station, instant, validity).map(
-                |validated| {
-                    (
-                        validated.value,
-                        validated.degraded.map(crate::errors::degrade_reason_atom),
-                    )
-                },
+        (OpsMode::Improved, ValidityMode::Permissive) => look_angle_at_instant_with_validity(
+            &elements, station, instant, validity,
+        )
+        .map(|validated| {
+            (
+                validated.value,
+                validated.degraded.map(crate::errors::degrade_reason_atom),
             )
-        }
+        }),
         (OpsMode::Afspc, ValidityMode::Strict) => {
             Satellite::from_elements_with_opsmode(&elements, opsmode)
                 .map_err(LookAngleError::Init)
@@ -884,10 +876,19 @@ fn look_angle_at_instant_nif<'a>(
     };
 
     match outcome {
-        Ok((look, degraded)) => {
-            Ok((atoms::ok(), ((look.azimuth_deg, look.elevation_deg, look.range_km), degraded)).encode(env))
-        }
-        Err(err) => Ok((atoms::error(), crate::coverage::look_angle_error_term(env, &err)).encode(env)),
+        Ok((look, degraded)) => Ok((
+            atoms::ok(),
+            (
+                (look.azimuth_deg, look.elevation_deg, look.range_km),
+                degraded,
+            ),
+        )
+            .encode(env)),
+        Err(err) => Ok((
+            atoms::error(),
+            crate::coverage::look_angle_error_term(env, &err),
+        )
+            .encode(env)),
     }
 }
 
@@ -938,18 +939,18 @@ fn look_angle_arc_at_instants_nif<'a>(
     };
 
     let outcome = match validity {
-        ValidityMode::Strict => look_angle_arc_at_instants(&satellite, station, &instants)
-            .map(|looks| (looks, None)),
-        ValidityMode::Permissive => {
-            look_angle_arc_at_instants_with_validity(&satellite, station, &instants, validity).map(
-                |validated| {
-                    (
-                        validated.value,
-                        validated.degraded.map(crate::errors::degrade_reason_atom),
-                    )
-                },
-            )
+        ValidityMode::Strict => {
+            look_angle_arc_at_instants(&satellite, station, &instants).map(|looks| (looks, None))
         }
+        ValidityMode::Permissive => look_angle_arc_at_instants_with_validity(
+            &satellite, station, &instants, validity,
+        )
+        .map(|validated| {
+            (
+                validated.value,
+                validated.degraded.map(crate::errors::degrade_reason_atom),
+            )
+        }),
     };
 
     match outcome {
@@ -960,13 +961,20 @@ fn look_angle_arc_at_instants_nif<'a>(
                 .collect();
             Ok((atoms::ok(), (encoded, degraded)).encode(env))
         }
-        Err(err) => Ok((atoms::error(), crate::coverage::look_angle_error_term(env, &err)).encode(env)),
+        Err(err) => Ok((
+            atoms::error(),
+            crate::coverage::look_angle_error_term(env, &err),
+        )
+            .encode(env)),
     }
 }
 
 fn validate_station_basic(station: GroundStation) -> Result<(), (&'static str, &'static str)> {
     if !(station.latitude_deg.is_finite() && (-90.0..=90.0).contains(&station.latitude_deg)) {
-        return Err(("ground_station.latitude_deg", "must be finite and in [-90, 90]"));
+        return Err((
+            "ground_station.latitude_deg",
+            "must be finite and in [-90, 90]",
+        ));
     }
     if !(station.longitude_deg.is_finite() && (-180.0..=180.0).contains(&station.longitude_deg)) {
         return Err((
@@ -1053,8 +1061,8 @@ fn constellation_exact_passes<'a>(
     );
 
     if tle_maps.is_empty() {
-        if let Err((field, reason)) = validate_station_basic(station)
-            .and_then(|()| validate_options_basic(options))
+        if let Err((field, reason)) =
+            validate_station_basic(station).and_then(|()| validate_options_basic(options))
         {
             return Ok((atoms::error(), (atoms::invalid_input(), field, reason)).encode(env));
         }
@@ -1064,93 +1072,80 @@ fn constellation_exact_passes<'a>(
     let mut elements_vec = Vec::with_capacity(tle_maps.len());
     let mut catalog_numbers = Vec::with_capacity(tle_maps.len());
     for tle_map in tle_maps {
-        catalog_numbers.push(get_map_val::<Option<String>>(env, tle_map, "catalog_number")?);
+        catalog_numbers.push(get_map_val::<Option<String>>(
+            env,
+            tle_map,
+            "catalog_number",
+        )?);
         elements_vec.push(elements_from_map(env, tle_map)?);
     }
 
-    let results: Vec<Result<(Vec<ExactSatellitePass>, Option<Atom>), CorePassError>> =
-        match (parallel, validity, opsmode) {
-            (false, ValidityMode::Strict, OpsMode::Improved) => {
-                find_exact_passes_batch_serial(&elements_vec, station, start_time, end_time, options)
-                    .into_iter()
-                    .map(|r| r.map(|passes| (passes, None)))
-                    .collect()
-            }
-            (false, ValidityMode::Strict, OpsMode::Afspc) => {
-                find_exact_passes_batch_serial_with_opsmode(
-                    &elements_vec,
-                    station,
-                    start_time,
-                    end_time,
-                    options,
-                    opsmode,
-                )
+    type ExactPassOutcome = Result<(Vec<ExactSatellitePass>, Option<Atom>), CorePassError>;
+
+    let results: Vec<ExactPassOutcome> = match (parallel, validity, opsmode) {
+        (false, ValidityMode::Strict, OpsMode::Improved) => {
+            find_exact_passes_batch_serial(&elements_vec, station, start_time, end_time, options)
                 .into_iter()
                 .map(|r| r.map(|passes| (passes, None)))
                 .collect()
-            }
-            (false, ValidityMode::Permissive, _) => find_exact_passes_batch_serial_with_validity(
+        }
+        (false, ValidityMode::Strict, OpsMode::Afspc) => {
+            find_exact_passes_batch_serial_with_opsmode(
                 &elements_vec,
                 station,
                 start_time,
                 end_time,
                 options,
                 opsmode,
-                validity,
-            )
-            .into_iter()
-            .map(|r| {
-                r.map(|v| {
-                    (
-                        v.value,
-                        v.degraded.map(crate::errors::degrade_reason_atom),
-                    )
-                })
-            })
-            .collect(),
-            (true, ValidityMode::Strict, OpsMode::Improved) => find_exact_passes_batch_parallel(
-                &elements_vec,
-                station,
-                start_time,
-                end_time,
-                options,
             )
             .into_iter()
             .map(|r| r.map(|passes| (passes, None)))
-            .collect(),
-            (true, ValidityMode::Strict, OpsMode::Afspc) => {
-                find_exact_passes_batch_parallel_with_opsmode(
-                    &elements_vec,
-                    station,
-                    start_time,
-                    end_time,
-                    options,
-                    opsmode,
-                )
+            .collect()
+        }
+        (false, ValidityMode::Permissive, _) => find_exact_passes_batch_serial_with_validity(
+            &elements_vec,
+            station,
+            start_time,
+            end_time,
+            options,
+            opsmode,
+            validity,
+        )
+        .into_iter()
+        .map(|r| r.map(|v| (v.value, v.degraded.map(crate::errors::degrade_reason_atom))))
+        .collect(),
+        (true, ValidityMode::Strict, OpsMode::Improved) => {
+            find_exact_passes_batch_parallel(&elements_vec, station, start_time, end_time, options)
                 .into_iter()
                 .map(|r| r.map(|passes| (passes, None)))
                 .collect()
-            }
-            (true, ValidityMode::Permissive, _) => find_exact_passes_batch_parallel_with_validity(
+        }
+        (true, ValidityMode::Strict, OpsMode::Afspc) => {
+            find_exact_passes_batch_parallel_with_opsmode(
                 &elements_vec,
                 station,
                 start_time,
                 end_time,
                 options,
                 opsmode,
-                validity,
             )
             .into_iter()
-            .map(|r| {
-                r.map(|v| {
-                    (
-                        v.value,
-                        v.degraded.map(crate::errors::degrade_reason_atom),
-                    )
-                })
-            })
-            .collect(),
-        };
+            .map(|r| r.map(|passes| (passes, None)))
+            .collect()
+        }
+        (true, ValidityMode::Permissive, _) => find_exact_passes_batch_parallel_with_validity(
+            &elements_vec,
+            station,
+            start_time,
+            end_time,
+            options,
+            opsmode,
+            validity,
+        )
+        .into_iter()
+        .map(|r| r.map(|v| (v.value, v.degraded.map(crate::errors::degrade_reason_atom))))
+        .collect(),
+    };
 
     let mut out = Vec::new();
     for ((index, catalog_number), res) in catalog_numbers
@@ -1166,7 +1161,11 @@ fn constellation_exact_passes<'a>(
                         .unwrap_or(true)
                     {
                         out.push(
-                            (index as u32, catalog_number.clone(), encode_exact_pass(env, pass))
+                            (
+                                index as u32,
+                                catalog_number.clone(),
+                                encode_exact_pass(env, pass),
+                            )
                                 .encode(env),
                         );
                     }
@@ -1236,8 +1235,8 @@ fn constellation_exact_passes_detailed<'a>(
     );
 
     if tle_maps.is_empty() {
-        if let Err((field, reason)) = validate_station_basic(station)
-            .and_then(|()| validate_options_basic(options))
+        if let Err((field, reason)) =
+            validate_station_basic(station).and_then(|()| validate_options_basic(options))
         {
             return Ok((atoms::error(), (atoms::invalid_input(), field, reason)).encode(env));
         }
@@ -1249,7 +1248,11 @@ fn constellation_exact_passes_detailed<'a>(
         let mut slots = Vec::with_capacity(tle_maps.len());
         let mut valid_elements = Vec::with_capacity(tle_maps.len());
         for tle_map in tle_maps {
-            catalog_numbers.push(get_map_val::<Option<String>>(env, tle_map, "catalog_number")?);
+            catalog_numbers.push(get_map_val::<Option<String>>(
+                env,
+                tle_map,
+                "catalog_number",
+            )?);
             let elements = elements_from_map(env, tle_map)?;
             match Satellite::from_elements_with_opsmode(&elements, opsmode) {
                 Ok(_) => {
@@ -1260,8 +1263,8 @@ fn constellation_exact_passes_detailed<'a>(
             }
         }
         let mut batch_results = if valid_elements.is_empty() {
-            if let Err((field, reason)) = validate_station_basic(station)
-                .and_then(|()| validate_options_basic(options))
+            if let Err((field, reason)) =
+                validate_station_basic(station).and_then(|()| validate_options_basic(options))
             {
                 return Ok((atoms::error(), (atoms::invalid_input(), field, reason)).encode(env));
             }
@@ -1300,9 +1303,7 @@ fn constellation_exact_passes_detailed<'a>(
                 {
                     Err(error) => (atoms::error(), pass_error_term(env, &error)).encode(env),
                     Ok(validated) => {
-                        let degraded = validated
-                            .degraded
-                            .map(crate::errors::degrade_reason_atom);
+                        let degraded = validated.degraded.map(crate::errors::degrade_reason_atom);
                         let rows: Vec<Term<'a>> = validated
                             .value
                             .into_iter()
@@ -1427,17 +1428,15 @@ fn constellation_look_angle_arcs_at_instants<'a>(
             (false, ValidityMode::Strict) => {
                 look_angle_batch_at_instants_serial(&satellites, station, &instants)
             }
-            (false, ValidityMode::Permissive) => {
-                look_angle_batch_at_instants_serial_with_validity(
-                    &satellites,
-                    station,
-                    &instants,
-                    validity,
-                )
-                .into_iter()
-                .map(|r| r.map(|v| v.value))
-                .collect()
-            }
+            (false, ValidityMode::Permissive) => look_angle_batch_at_instants_serial_with_validity(
+                &satellites,
+                station,
+                &instants,
+                validity,
+            )
+            .into_iter()
+            .map(|r| r.map(|v| v.value))
+            .collect(),
             (true, ValidityMode::Strict) => {
                 look_angle_batch_at_instants_parallel(&satellites, station, &instants)
             }
@@ -1545,14 +1544,7 @@ fn constellation_look_angle_arcs_at_instants_detailed<'a>(
             validity,
         )
         .into_iter()
-        .map(|r| {
-            r.map(|v| {
-                (
-                    v.value,
-                    v.degraded.map(crate::errors::degrade_reason_atom),
-                )
-            })
-        })
+        .map(|r| r.map(|v| (v.value, v.degraded.map(crate::errors::degrade_reason_atom))))
         .collect::<Vec<_>>()
         .into_iter(),
         (true, ValidityMode::Strict) => {
@@ -1569,14 +1561,7 @@ fn constellation_look_angle_arcs_at_instants_detailed<'a>(
             validity,
         )
         .into_iter()
-        .map(|r| {
-            r.map(|v| {
-                (
-                    v.value,
-                    v.degraded.map(crate::errors::degrade_reason_atom),
-                )
-            })
-        })
+        .map(|r| r.map(|v| (v.value, v.degraded.map(crate::errors::degrade_reason_atom))))
         .collect::<Vec<_>>()
         .into_iter(),
     };

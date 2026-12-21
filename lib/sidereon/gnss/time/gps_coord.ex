@@ -68,7 +68,8 @@ defmodule Sidereon.GNSS.Time.GpsCoord do
           {:ok, Seconds.t()} | {:error, TimeModelError.t()}
   def seconds_new(scale, whole_s, frac_s) do
     with {:ok, scale_str} <- Terms.scale_label(scale, fn _ -> TimeModelError.invalid("scale", "unknown time scale") end),
-         {:ok, w} <- Numbers.integer(whole_s, :i64, on_error: fn _ -> TimeModelError.invalid("whole_s", "must fit i64") end),
+         {:ok, w} <-
+           Numbers.integer(whole_s, :i64, on_error: fn _ -> TimeModelError.invalid("whole_s", "must fit i64") end),
          {:ok, f} <-
            Numbers.float_or_non_finite_atom(frac_s,
              on_error: fn _ -> TimeModelError.invalid("frac_s", "must be a number") end
@@ -102,7 +103,8 @@ defmodule Sidereon.GNSS.Time.GpsCoord do
     with {:ok, %Seconds{scale: scale, whole_s: whole_s, frac_s: frac_s}} <-
            Terms.struct_of(coord, Seconds, fn _ -> TimeModelError.invalid("coord", "expected GpsCoord.Seconds") end),
          {:ok, scale_str} <- Terms.scale_label(scale, fn _ -> TimeModelError.invalid("scale", "unknown time scale") end),
-         {:ok, w} <- Numbers.integer(whole_s, :i64, on_error: fn _ -> TimeModelError.invalid("whole_s", "must fit i64") end),
+         {:ok, w} <-
+           Numbers.integer(whole_s, :i64, on_error: fn _ -> TimeModelError.invalid("whole_s", "must fit i64") end),
          {:ok, f} <-
            Numbers.float_or_non_finite_atom(frac_s,
              on_error: fn _ -> TimeModelError.invalid("frac_s", "must be a number") end
@@ -120,7 +122,8 @@ defmodule Sidereon.GNSS.Time.GpsCoord do
     with {:ok, %Seconds{scale: scale, whole_s: whole_s, frac_s: frac_s}} <-
            Terms.struct_of(coord, Seconds, fn _ -> TimeModelError.invalid("coord", "expected GpsCoord.Seconds") end),
          {:ok, scale_str} <- Terms.scale_label(scale, fn _ -> TimeModelError.invalid("scale", "unknown time scale") end),
-         {:ok, w} <- Numbers.integer(whole_s, :i64, on_error: fn _ -> TimeModelError.invalid("whole_s", "must fit i64") end),
+         {:ok, w} <-
+           Numbers.integer(whole_s, :i64, on_error: fn _ -> TimeModelError.invalid("whole_s", "must fit i64") end),
          {:ok, f} <-
            Numbers.float_or_non_finite_atom(frac_s,
              on_error: fn _ -> TimeModelError.invalid("frac_s", "must be a number") end

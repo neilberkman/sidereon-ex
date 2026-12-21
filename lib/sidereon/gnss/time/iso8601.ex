@@ -12,8 +12,8 @@ defmodule Sidereon.GNSS.Time.Iso8601 do
   alias Sidereon.EOP.TimeScales
   alias Sidereon.Iers2010EarthOrientationProvider.FrameTransformError
   alias Sidereon.NIF
-  alias Sidereon.Validation.Options, as: ValidationOptions
   alias Sidereon.Validation.{Numbers, Terms}
+  alias Sidereon.Validation.Options, as: ValidationOptions
 
   defmodule Error do
     @moduledoc """
@@ -402,7 +402,8 @@ defmodule Sidereon.GNSS.Time.Iso8601 do
           kw -> Map.merge(Map.from_struct(%Options{}), Map.new(kw))
         end
 
-      with {:ok, allow_24_hour} <- Terms.boolean(map.allow_24_hour, fn _ -> Error.invalid_input("allow_24_hour must be a boolean") end),
+      with {:ok, allow_24_hour} <-
+             Terms.boolean(map.allow_24_hour, fn _ -> Error.invalid_input("allow_24_hour must be a boolean") end),
            {:ok, require_utc_designator} <-
              Terms.boolean(map.require_utc_designator, fn _ ->
                Error.invalid_input("require_utc_designator must be a boolean")
@@ -484,13 +485,15 @@ defmodule Sidereon.GNSS.Time.Iso8601 do
     end
   end
 
-  defp validate_precision(_other),
-    do: {:error, Error.invalid_input("precision must be :full or {:fixed, digits}")}
+  defp validate_precision(_other), do: {:error, Error.invalid_input("precision must be :full or {:fixed, digits}")}
 
   defp format_opt_error(:not_keyword), do: Error.invalid_input("opts must be a keyword list or option struct")
   defp format_opt_error({:wrong_struct, mod}), do: Error.invalid_input("unexpected option struct #{inspect(mod)}")
   defp format_opt_error({:unsupported, key}), do: Error.invalid_input("unsupported option #{inspect(key)}")
   defp format_opt_error({:unknown, key}), do: Error.invalid_input("unknown option #{inspect(key)}")
-  defp format_opt_error({:conflict, a, b}), do: Error.invalid_input("conflicting options #{inspect(a)} and #{inspect(b)}")
+
+  defp format_opt_error({:conflict, a, b}),
+    do: Error.invalid_input("conflicting options #{inspect(a)} and #{inspect(b)}")
+
   defp format_opt_error({:contradicts_data, key, reason}), do: Error.invalid_input("option #{inspect(key)}: #{reason}")
 end

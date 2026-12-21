@@ -1255,7 +1255,10 @@ enum OwnedIonosphereMedia {
     None,
     Broadcast(IonoModel),
     Ionex(ResourceArc<IonexResource>),
-    IonexWithPolicy(ResourceArc<IonexResource>, sidereon_core::atmosphere::IonexSlantPolicy),
+    IonexWithPolicy(
+        ResourceArc<IonexResource>,
+        sidereon_core::atmosphere::IonexSlantPolicy,
+    ),
 }
 
 impl OwnedIonosphereMedia {
@@ -1264,9 +1267,9 @@ impl OwnedIonosphereMedia {
             Self::None => None,
             Self::Broadcast(model) => Some(ObservableIonosphereCorrection::Broadcast(*model)),
             Self::Ionex(res) => Some(ObservableIonosphereCorrection::Ionex(&res.ionex)),
-            Self::IonexWithPolicy(res, policy) => {
-                Some(ObservableIonosphereCorrection::IonexWithPolicy(&res.ionex, *policy))
-            }
+            Self::IonexWithPolicy(res, policy) => Some(
+                ObservableIonosphereCorrection::IonexWithPolicy(&res.ionex, *policy),
+            ),
         }
     }
 }
@@ -1345,8 +1348,10 @@ fn encode_media_prediction<'a>(
 ) -> Term<'a> {
     match result {
         Ok(media_obs) => {
-            let pred_payload =
-                encode_prediction_payload(env, with_clock_terms_dyn(source, sat, media_obs.prediction));
+            let pred_payload = encode_prediction_payload(
+                env,
+                with_clock_terms_dyn(source, sat, media_obs.prediction),
+            );
             let media_tuple = (
                 media_obs.media.troposphere_m,
                 media_obs.media.ionosphere_m,

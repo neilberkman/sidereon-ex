@@ -42,7 +42,7 @@ defmodule Sidereon.CovarianceFrame47Test do
     assert_mat3_tuples_bits(r_dt, golden["teme_to_gcrs_matrix_utc"])
 
     # Non-UTC offset DateTime maps to the exact same matrix
-    shifted = %DateTime{DateTime.add(dt, -14_400, :second) | utc_offset: -14_400, time_zone: "Etc/GMT+4"}
+    shifted = %{DateTime.add(dt, -14_400, :second) | utc_offset: -14_400, time_zone: "Etc/GMT+4"}
     assert {:ok, ^r_dt} = Coordinates.teme_to_gcrs_matrix(shifted)
 
     # NaiveDateTime and civil tuple
@@ -71,7 +71,9 @@ defmodule Sidereon.CovarianceFrame47Test do
     assert {:error, %FrameTransformError{kind: :invalid_input}} = Coordinates.teme_to_gcrs_matrix(%URI{})
     assert {:error, %FrameTransformError{}} = Coordinates.teme_to_gcrs_matrix({{2020, 2, 30}, {0, 0, 0}})
     assert {:error, %FrameTransformError{}} = Coordinates.teme_to_gcrs_matrix(~U[1950-01-01 00:00:00Z])
-    assert {:error, %FrameTransformError{kind: :invalid_input}} = Coordinates.teme_to_gcrs_matrix(%{ts | jd_whole: :nan})
+
+    assert {:error, %FrameTransformError{kind: :invalid_input}} =
+             Coordinates.teme_to_gcrs_matrix(%{ts | jd_whole: :nan})
   end
 
   test "Conjunction.teme_to_gcrs_position_covariance matches core bits and refuses bad inputs", %{golden: golden} do

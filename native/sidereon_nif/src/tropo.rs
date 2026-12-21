@@ -312,8 +312,8 @@ fn tropo_mapping_at_rtklib_epoch_detailed(
     epoch: ResourceArc<RtklibEpochResource>,
 ) -> NifResult<(f64, f64)> {
     let model = decode_mapping_model(model_term).map_err(core_error_detail)?;
-    let receiver =
-        Wgs84Geodetic::new(lat_deg.to_radians(), 0.0, height_m).map_err(frame_value_error_detail)?;
+    let receiver = Wgs84Geodetic::new(lat_deg.to_radians(), 0.0, height_m)
+        .map_err(frame_value_error_detail)?;
     let factors = core_tropo_mapping_at_rtklib_epoch(
         model,
         elevation_deg.to_radians(),

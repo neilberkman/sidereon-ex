@@ -72,7 +72,9 @@ defmodule Sidereon.TimeFormats47Test do
              Time.time_scales_from_tt_split_validated(2_470_000.0, 0.25, :permissive)
 
     assert {:error, %FrameTransformError{kind: :invalid_input}} = EOP.time_scales_from_tt_split(:nan, 0.0)
-    assert {:error, %FrameTransformError{kind: :invalid_input}} = EOP.time_scales_from_tt_split_validated(2_459_033.0, 0.0, :bad)
+
+    assert {:error, %FrameTransformError{kind: :invalid_input}} =
+             EOP.time_scales_from_tt_split_validated(2_459_033.0, 0.0, :bad)
   end
 
   test "ISO 8601 and RFC 3339 parse, format, precision options, and error positions match core", %{golden: golden} do
@@ -290,13 +292,19 @@ defmodule Sidereon.TimeFormats47Test do
 
     # All CcsdsTimeError variants
     assert {:error, %Ccsds.Error{kind: :empty_input}} = Ccsds.decode_cds(<<>>)
-    assert {:error, %Ccsds.Error{kind: :truncated, expected_bytes: 9, actual_bytes: 2}} = Ccsds.decode_cds(<<0x41, 0x00>>)
+
+    assert {:error, %Ccsds.Error{kind: :truncated, expected_bytes: 9, actual_bytes: 2}} =
+             Ccsds.decode_cds(<<0x41, 0x00>>)
+
     assert {:error, %Ccsds.Error{kind: :trailing_bytes}} = Ccsds.decode_cds(wire <> <<0x00>>)
     assert {:error, %Ccsds.Error{kind: :unsupported_code_id, code_id: 1}} = Ccsds.cds_p_field_from_byte(0x10)
     assert {:error, %Ccsds.Error{kind: :unsupported_extension}} = Ccsds.cds_p_field_from_byte(0xC0)
     assert {:error, %Ccsds.Error{kind: :reserved_submillis_code}} = Ccsds.cds_p_field_from_byte(0x43)
     assert {:error, %Ccsds.Error{kind: :missing_agency_epoch}} = Ccsds.decode_cds(ca_wire)
-    assert {:error, %Ccsds.Error{kind: :invalid_counter, field: "days"}} = Ccsds.cds_new(:standard_1958, :bits_16, 70_000, 0)
+
+    assert {:error, %Ccsds.Error{kind: :invalid_counter, field: "days"}} =
+             Ccsds.cds_new(:standard_1958, :bits_16, 70_000, 0)
+
     assert {:error, %Ccsds.Error{kind: :invalid_format, field: "coarse_octets"}} = Ccsds.cuc_p_field_new(false, 0, 0)
     assert {:error, %Ccsds.Error{kind: :unsupported_scale}} = Ccsds.cds_from_instant(tai_inst)
     assert {:error, %Ccsds.Error{kind: :unsupported_scale}} = Ccsds.cuc_from_instant(utc_leap)
@@ -337,10 +345,17 @@ defmodule Sidereon.TimeFormats47Test do
 
     Enum.zip([audit["boundary_samples"], b_sun_eci, b_moon_eci, b_sun_ecef, b_moon_ecef])
     |> Enum.each(fn {sample, {sex, sey, sez}, {mex, mey, mez}, {sfx, sfy, sfz}, {mfx, mfy, mfz}} ->
-      Enum.zip([sex, sey, sez], sample["sun_eci"]) |> Enum.each(fn {a, e} -> assert CoreGolden.bits(a) == CoreGolden.bits(e) end)
-      Enum.zip([mex, mey, mez], sample["moon_eci"]) |> Enum.each(fn {a, e} -> assert CoreGolden.bits(a) == CoreGolden.bits(e) end)
-      Enum.zip([sfx, sfy, sfz], sample["sun_ecef"]) |> Enum.each(fn {a, e} -> assert CoreGolden.bits(a) == CoreGolden.bits(e) end)
-      Enum.zip([mfx, mfy, mfz], sample["moon_ecef"]) |> Enum.each(fn {a, e} -> assert CoreGolden.bits(a) == CoreGolden.bits(e) end)
+      Enum.zip([sex, sey, sez], sample["sun_eci"])
+      |> Enum.each(fn {a, e} -> assert CoreGolden.bits(a) == CoreGolden.bits(e) end)
+
+      Enum.zip([mex, mey, mez], sample["moon_eci"])
+      |> Enum.each(fn {a, e} -> assert CoreGolden.bits(a) == CoreGolden.bits(e) end)
+
+      Enum.zip([sfx, sfy, sfz], sample["sun_ecef"])
+      |> Enum.each(fn {a, e} -> assert CoreGolden.bits(a) == CoreGolden.bits(e) end)
+
+      Enum.zip([mfx, mfy, mfz], sample["moon_ecef"])
+      |> Enum.each(fn {a, e} -> assert CoreGolden.bits(a) == CoreGolden.bits(e) end)
     end)
   end
 end

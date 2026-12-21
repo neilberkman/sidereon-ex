@@ -49,11 +49,9 @@ pub(crate) fn write_goldens(ctx: &Context) {
     .expect("sp3 fixture");
     let sp3 = Sp3::parse(&sp3_bytes).expect("parse sp3");
 
-    let nav_text = std::fs::read_to_string(
-        ctx.fixtures
-            .join("nav/ESBC00DNK_R_20201770000_01D_MN.rnx"),
-    )
-    .expect("nav fixture");
+    let nav_text =
+        std::fs::read_to_string(ctx.fixtures.join("nav/ESBC00DNK_R_20201770000_01D_MN.rnx"))
+            .expect("nav fixture");
     let nav = BroadcastEphemeris::from_nav(&nav_text).expect("parse nav");
 
     let ionex_bytes =
@@ -159,7 +157,10 @@ pub(crate) fn write_goldens(ctx: &Context) {
     let sp3_media_klob_p = predict_batch_with_media_parallel(&sp3, &sp3_reqs, opts_niell_klob);
     assert_eq!(sp3_media_klob_s, sp3_media_klob_p);
     for (req, row) in sp3_reqs.iter().zip(sp3_media_klob_s.iter()) {
-        assert_eq!(row, &predict_with_media(&sp3, req.0, req.1, req.2, opts_niell_klob));
+        assert_eq!(
+            row,
+            &predict_with_media(&sp3, req.0, req.1, req.2, opts_niell_klob)
+        );
     }
 
     let sp3_media_vmf1 = predict_batch_with_media(&sp3, &sp3_reqs, opts_vmf1_neq);
@@ -181,7 +182,8 @@ pub(crate) fn write_goldens(ctx: &Context) {
             dted_dir.join("n36_w107_1arc_v3.dt2"),
         ),
     ];
-    let list_terrain = MmapTerrain::from_dted_tile_list(&tile_entries).expect("from_dted_tile_list");
+    let list_terrain =
+        MmapTerrain::from_dted_tile_list(&tile_entries).expect("from_dted_tile_list");
     assert_eq!(list_terrain.digest_provenance(), DigestProvenance::Verified);
     assert_eq!(tree_terrain.checksum64(), list_terrain.checksum64());
 
