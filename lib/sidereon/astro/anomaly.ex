@@ -1,6 +1,9 @@
 defmodule Sidereon.Astro.Anomaly do
   @moduledoc """
   Kepler anomaly conversions and two-body propagation for classical elements.
+
+  Inputs outside the range that a function documents return
+  `{:error, :invalid_input}`.
   """
 
   alias Sidereon.NIF
@@ -10,31 +13,72 @@ defmodule Sidereon.Astro.Anomaly do
   @type scalar_result :: {:ok, float()} | {:error, atom() | Sidereon.argument_error()}
   @type kepler_solution :: %{anomaly: float(), iterations: non_neg_integer()}
 
-  @doc "Mean anomaly to eccentric anomaly."
+  @doc """
+  Mean anomaly to eccentric, parabolic (Barker) or hyperbolic anomaly.
+
+  Input range: eccentricity in `[0, 1.0e6]`, elliptic mean anomaly up to `1.0e9`
+  rad, and parabolic or hyperbolic mean anomaly up to `1.0e24` in magnitude.
+  """
   @spec mean_to_eccentric(number(), number()) :: scalar_result()
   def mean_to_eccentric(mean_anom, ecc), do: scalar(:anomaly_mean_to_eccentric, mean_anom, ecc)
 
-  @doc "Eccentric anomaly to mean anomaly."
+  @doc """
+  Eccentric, parabolic (Barker) or hyperbolic anomaly to mean anomaly.
+
+  Input range: eccentricity in `[0, 1.0e6]` and, in magnitude, eccentric anomaly
+  up to `1.0e9` rad, parabolic (Barker) anomaly up to `1.0e12`, and hyperbolic
+  anomaly up to `56`.
+  """
   @spec eccentric_to_mean(number(), number()) :: scalar_result()
   def eccentric_to_mean(ecc_anom, ecc), do: scalar(:anomaly_eccentric_to_mean, ecc_anom, ecc)
 
-  @doc "Eccentric anomaly to true anomaly."
+  @doc """
+  Eccentric, parabolic (Barker) or hyperbolic anomaly to true anomaly.
+
+  Input range: eccentricity in `[0, 1.0e6]` and, in magnitude, eccentric anomaly
+  up to `1.0e9` rad, parabolic (Barker) anomaly up to `1.0e12`, and hyperbolic
+  anomaly up to `56`.
+  """
   @spec eccentric_to_true(number(), number()) :: scalar_result()
   def eccentric_to_true(ecc_anom, ecc), do: scalar(:anomaly_eccentric_to_true, ecc_anom, ecc)
 
-  @doc "True anomaly to eccentric anomaly."
+  @doc """
+  True anomaly to eccentric, parabolic (Barker) or hyperbolic anomaly.
+
+  Input range: eccentricity in `[0, 1.0e6]` and true anomaly up to `1.0e9` rad in
+  magnitude. A parabolic or hyperbolic true anomaly must keep `1 + e cos(nu)` at
+  `1.0e-9` or more, which excludes the asymptote.
+  """
   @spec true_to_eccentric(number(), number()) :: scalar_result()
   def true_to_eccentric(true_anom, ecc), do: scalar(:anomaly_true_to_eccentric, true_anom, ecc)
 
-  @doc "Mean anomaly to true anomaly."
+  @doc """
+  Mean anomaly to true anomaly.
+
+  Input range: eccentricity in `[0, 1.0e6]`, elliptic mean anomaly up to `1.0e9`
+  rad, and parabolic or hyperbolic mean anomaly up to `1.0e24` in magnitude.
+  """
   @spec mean_to_true(number(), number()) :: scalar_result()
   def mean_to_true(mean_anom, ecc), do: scalar(:anomaly_mean_to_true, mean_anom, ecc)
 
-  @doc "True anomaly to mean anomaly."
+  @doc """
+  True anomaly to mean anomaly.
+
+  Input range: eccentricity in `[0, 1.0e6]` and true anomaly up to `1.0e9` rad in
+  magnitude. A parabolic or hyperbolic true anomaly must keep `1 + e cos(nu)` at
+  `1.0e-9` or more, which excludes the asymptote.
+  """
   @spec true_to_mean(number(), number()) :: scalar_result()
   def true_to_mean(true_anom, ecc), do: scalar(:anomaly_true_to_mean, true_anom, ecc)
 
-  @doc "Solve Kepler's equation for the middle anomaly."
+  @doc """
+  Solve Kepler's equation for the eccentric, parabolic (Barker) or hyperbolic
+  anomaly. `iterations` counts the iterations to convergence and is zero for
+  parabolic and circular orbits.
+
+  Input range: eccentricity in `[0, 1.0e6]`, elliptic mean anomaly up to `1.0e9`
+  rad, and parabolic or hyperbolic mean anomaly up to `1.0e24` in magnitude.
+  """
   @spec solve_kepler(number(), number()) :: {:ok, kepler_solution()} | {:error, atom() | Sidereon.argument_error()}
   def solve_kepler(mean_anom, ecc) do
     case NIF.anomaly_solve_kepler(mean_anom / 1.0, ecc / 1.0) do
@@ -45,7 +89,16 @@ defmodule Sidereon.Astro.Anomaly do
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :anomaly_solve_kepler)
   end
 
-  @doc "Propagate classical elements by `dt_s` under two-body Kepler motion."
+  @doc """
+  Propagate classical elements by `dt_s` under two-body Kepler motion.
+
+  Input range: `p` and the magnitude of the semi-major axis in
+  `[1.0e-9, 1.0e15]` km, `mu` in `[1.0e-9, 1.0e15]` km^3/s^2, `dt_s` zero or of
+  magnitude `[1.0e-9, 1.0e15]` s, eccentricity in `[0, 1.0e6]`, inclination in
+  `[0, pi]`, and angles up to `1.0e9` rad. The mean anomaly swept by an ellipse
+  must not exceed `1.0e9` rad, and that reached on an open orbit must not exceed
+  `1.0e24`.
+  """
   @spec propagate_kepler(OrbitalElements.t(), number(), number()) ::
           {:ok, OrbitalElements.t()} | {:error, term()}
   def propagate_kepler(%OrbitalElements{} = elements, dt_s, mu \\ OrbitalElements.mu_earth()) do

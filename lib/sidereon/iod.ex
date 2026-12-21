@@ -36,6 +36,13 @@ defmodule Sidereon.IOD do
     * `v2` - velocity at r2 in km/s
     * `theta12`, `theta23` - angles between position vectors in radians
     * `copa` - coplanarity angle in radians
+
+  ## Input range
+
+  Position lengths in `[1.0e-9, 1.0e15]` km with a ratio of at most `1.0e9`, and
+  positions within 5 degrees of one plane. Directions closer than `1.0e-15` rad
+  count as the same: `r2` and `r3` are refused as `:collinear_vectors`, the other
+  pairs as `:orbit_not_possible`, as are positions that no conic section joins.
   """
   @spec gibbs(vec3(), vec3(), vec3()) ::
           {{float(), float(), float()}, float(), float(), float()} | iod_error()
@@ -52,6 +59,11 @@ defmodule Sidereon.IOD do
 
     * `r1`, `r2`, `r3` - ECI position vectors in km
     * `jd1`, `jd2`, `jd3` - Julian day fractions (only differences matter)
+
+  ## Input range
+
+  Positions as `gibbs/3`, and differences between the epochs of
+  `[1.0e-9, 1.0e15]` s with a ratio of at most `1.0e9`.
   """
   @spec hgibbs(vec3(), vec3(), vec3(), number(), number(), number()) ::
           {{float(), float(), float()}, float(), float(), float()} | iod_error()
@@ -74,6 +86,13 @@ defmodule Sidereon.IOD do
   ## Returns
 
   `{r2, v2}` - position and velocity at the middle observation.
+
+  ## Input range
+
+  Angles up to `1.0e9` rad in magnitude, differences between the epochs of
+  `[1.0e-9, 1.0e15]` s with a ratio of at most `1.0e9` (in any order), and site
+  position lengths of zero or `[1.0e-9, 1.0e15]` km with a ratio of at most
+  `1.0e9`.
   """
   @spec gauss(
           number(),

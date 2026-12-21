@@ -33,6 +33,14 @@ defmodule Sidereon.Lambert do
 
   Returns `{v1t, v2t}` with the transfer velocity vectors at r1 and r2 in
   km/s, or `{:error, {reason, message}}` when no valid transfer exists.
+
+  ## Input range
+
+  `r1` and `r2` lengths in `[1.0e-9, 1.0e15]` km with a ratio of at most
+  `1.0e9`, `dtsec` in `[1.0e-9, 1.0e15]` s, `v1` zero or of length
+  `[1.0e-9, 1.0e9]` km/s, and `nrev >= 0`. Directions closer than `1.0e-15` rad
+  count as the same: parallel endpoints are refused, and antipodal endpoints take
+  the transfer plane from `v1`, which is read only then.
   """
   @spec solve(vec3(), vec3(), vec3(), integer(), integer(), non_neg_integer(), number()) ::
           {{float(), float(), float()}, {float(), float(), float()}} | error()
