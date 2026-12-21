@@ -7,6 +7,7 @@ mod astro_phase_b;
 mod atmosphere;
 mod bias;
 mod bodies;
+mod body_frames;
 mod broadcast;
 mod broadcast_comparison;
 mod broadcast_fit;

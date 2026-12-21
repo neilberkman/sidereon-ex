@@ -5312,4 +5312,156 @@ defmodule Sidereon.NIF do
 
   def terrain_store_mmap_from_dted_tree(_root), do: :erlang.nif_error(:nif_not_loaded)
   def terrain_store_mmap_from_dted_tile_list(_entries), do: :erlang.nif_error(:nif_not_loaded)
+  # --- Body-fixed frames (IAU WGCCRE 2015, binary PCK, lunar PA/ME, surface observers) ---
+  def body_frames_moon_constants, do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_iau_bodies, do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_iau_body_from_naif_id(_naif_id), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_iau_body_info(_body_label), do: :erlang.nif_error(:nif_not_loaded)
+
+  def body_frames_fixed_position_new(_frame, _pos), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_fixed_state_new(_frame, _pos, _vel), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_inertial_position_new(_center_body_id, _pos), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_inertial_state_new(_center_body_id, _pos, _vel), do: :erlang.nif_error(:nif_not_loaded)
+
+  def body_frames_orientation_state_transform_6x6(_frame, _et, _rot, _rate), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_orientation_angular_velocity_icrf(_frame, _et, _rot, _rate), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_orientation_angular_velocity_fixed(_frame, _et, _rot, _rate), do: :erlang.nif_error(:nif_not_loaded)
+
+  def body_frames_icrf_to_body_fixed_position(_frame, _et, _rot, _rate, _center_body_id, _pos),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def body_frames_body_fixed_to_icrf_position(_frame, _et, _rot, _rate, _pos_frame, _pos),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def body_frames_icrf_to_body_fixed_state(_frame, _et, _rot, _rate, _center_body_id, _pos, _vel),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def body_frames_body_fixed_to_icrf_state(_frame, _et, _rot, _rate, _state_frame, _pos, _vel),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def body_frames_iau_orientation_angles(_body_label, _epoch), do: :erlang.nif_error(:nif_not_loaded)
+
+  def body_frames_iau_angles_helpers(_body_label, _et, _ra, _dec, _w, _dra, _ddec, _dw),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def body_frames_iau_orientation(_body_label, _epoch), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_iau_orientation_by_naif_id(_naif_body_id, _epoch), do: :erlang.nif_error(:nif_not_loaded)
+
+  def body_frames_parse_daf_pck(_bytes), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_pck_from_bytes(_bytes), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_pck_load(_path), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_pck_file_record(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_pck_segments(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_pck_raw_transform(_handle, _frame_id, _epoch), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_pck_orientation(_handle, _frame_id, _center_body_id, _epoch), do: :erlang.nif_error(:nif_not_loaded)
+
+  def body_frames_pck_transform_from_inertial_frame(_handle, _frame_id, _inertial_frame_id, _epoch),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def body_frames_pck_transform_helpers(_frame_id, _base_frame_id, _et, _rot, _rate),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def body_frames_pck_kernels_new, do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_pck_kernels_push(_handle, _pck), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_pck_kernels_push_bytes(_handle, _bytes), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_pck_kernels_load(_handle, _path), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_pck_kernels_len(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_pck_kernels_is_empty(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_pck_kernels_list(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_pck_kernels_raw_transform(_handle, _frame_id, _epoch), do: :erlang.nif_error(:nif_not_loaded)
+
+  def body_frames_pck_kernels_orientation(_handle, _frame_id, _center_body_id, _epoch),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def body_frames_pck_kernels_transform_from_inertial_frame(_handle, _frame_id, _inertial_frame_id, _epoch),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def body_frames_moon_series_info(_series), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_moon_pa_to_me_matrix(_series), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_moon_me_to_pa_matrix(_series), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_moon_pa_to_me_position(_frame, _pos), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_moon_me_to_pa_position(_frame, _pos), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_moon_pa_to_me_state(_frame, _pos, _vel), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_moon_me_to_pa_state(_frame, _pos, _vel), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_moon_pa_to_me_orientation(_frame, _et, _rot, _rate), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_moon_me_to_pa_orientation(_frame, _et, _rot, _rate), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_moon_pa_orientation_from_pck(_handle, _series, _epoch), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_moon_me_orientation_from_pck(_handle, _series, _epoch), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_moon_pa_orientation_from_kernels(_handle, _series, _epoch), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_moon_me_orientation_from_kernels(_handle, _series, _epoch), do: :erlang.nif_error(:nif_not_loaded)
+
+  def body_frames_ellipsoid_triaxial(_a, _b, _c), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_ellipsoid_sphere(_r), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_ellipsoid_oblate(_eq, _polar), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_ellipsoid_from_flattening(_eq, _f), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_ellipsoid_from_iau_body(_body_label), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_ellipsoid_flattening(_a, _b, _c), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_ellipsoid_surface_normal(_a, _b, _c, _pt), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_ellipsoid_nearest_point(_a, _b, _c, _pt), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_ellipsoid_surface_point_at_direction(_a, _b, _c, _dir), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_ellipsoid_surface_intercept(_a, _b, _c, _origin, _dir), do: :erlang.nif_error(:nif_not_loaded)
+
+  def body_frames_planetocentric_from_radians(_lon, _lat, _r), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_planetocentric_from_degrees(_lon, _lat, _r), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_planetocentric_degrees(_lon, _lat, _r), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_planetographic_degrees(_lon, _lat, _alt, _sense), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_planetocentric_to_body_fixed(_frame, _lon, _lat, _r), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_body_fixed_to_planetocentric(_frame, _pos), do: :erlang.nif_error(:nif_not_loaded)
+
+  def body_frames_planetocentric_surface_to_body_fixed(_frame, _a, _b, _c, _lon, _lat),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def body_frames_planetographic_from_radians(_lon, _lat, _alt, _sense), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_planetographic_from_degrees(_lon, _lat, _alt, _sense), do: :erlang.nif_error(:nif_not_loaded)
+
+  def body_frames_planetographic_to_body_fixed(_frame, _a, _b, _c, _lon, _lat, _alt, _sense),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def body_frames_body_fixed_to_planetographic(_frame, _pos, _a, _b, _c, _sense), do: :erlang.nif_error(:nif_not_loaded)
+
+  def body_frames_sub_observer_point(_a, _b, _c, _obs_frame, _obs_pos, _method), do: :erlang.nif_error(:nif_not_loaded)
+
+  def body_frames_surface_illumination_angles(
+        _a,
+        _b,
+        _c,
+        _surf_frame,
+        _surf_pos,
+        _obs_frame,
+        _obs_pos,
+        _illum_frame,
+        _illum_pos
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def body_frames_illumination_degrees(_phase, _inc, _em), do: :erlang.nif_error(:nif_not_loaded)
+
+  def body_frames_observer_from_body_fixed(_frame, _pos, _a, _b, _c), do: :erlang.nif_error(:nif_not_loaded)
+
+  def body_frames_observer_from_planetographic(_frame, _a, _b, _c, _lon, _lat, _alt, _sense),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def body_frames_observer_from_planetocentric(_frame, _a, _b, _c, _lon, _lat, _r),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def body_frames_observer_surface_normal(_frame, _a, _b, _c, _pos), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_observer_local_enu_basis(_frame, _a, _b, _c, _pos), do: :erlang.nif_error(:nif_not_loaded)
+
+  def body_frames_observer_look_angle(_frame, _a, _b, _c, _pos, _target_frame, _target_pos),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def body_frames_observe_from_body_surface(
+        _obs_frame,
+        _a,
+        _b,
+        _c,
+        _obs_pos,
+        _orient_frame,
+        _et,
+        _rot,
+        _rate,
+        _target,
+        _light_time,
+        _deflection,
+        _aberration
+      ), do: :erlang.nif_error(:nif_not_loaded)
 end
