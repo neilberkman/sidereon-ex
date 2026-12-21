@@ -810,6 +810,54 @@
       }
     ]
   },
+  "section_13_sp3_explicit_max_speed": {
+    "low_bound_m_s": 1500.0,
+    "high_bound_m_s": 5000.0,
+    "low_pairs_checked": 7125,
+    "low_defect_count": 7125,
+    "low_first_defects": [
+      {
+        "satellite": "G01",
+        "from_j2000_s": "0x41c34255a0000000",
+        "to_j2000_s": "0x41c3425762000000",
+        "interval_s": "0x408c200000000000",
+        "displacement_m": "0x41451b17795c4b01",
+        "implied_speed_m_s": "0x40a803848587ba9a",
+        "bound_m_s": "0x4097700000000000"
+      },
+      {
+        "satellite": "G01",
+        "from_j2000_s": "0x41c3425762000000",
+        "to_j2000_s": "0x41c3425924000000",
+        "interval_s": "0x408c200000000000",
+        "displacement_m": "0x41457d2f3c621af9",
+        "implied_speed_m_s": "0x40a87320204b3695",
+        "bound_m_s": "0x4097700000000000"
+      },
+      {
+        "satellite": "G01",
+        "from_j2000_s": "0x41c3425924000000",
+        "to_j2000_s": "0x41c3425ae6000000",
+        "interval_s": "0x408c200000000000",
+        "displacement_m": "0x4145d10c1b044c24",
+        "implied_speed_m_s": "0x40a8d28aedd08d3f",
+        "bound_m_s": "0x4097700000000000"
+      }
+    ],
+    "high_pairs_checked": 7125,
+    "high_defect_count": 0,
+    "zero_pairs_checked": 7125,
+    "zero_defect_count": 7125,
+    "verdict_from_s": "0x41c3425ca8000000",
+    "verdict_through_s": "0x41c34263b0000000",
+    "verdict_accepted": false,
+    "verdict_influencing_count": 1500,
+    "verdict_all_count": 7125,
+    "merge_pairs_checked": 7125,
+    "merge_defect_count": 7125,
+    "merge_verdict_accepted": false,
+    "merge_verdict_influencing_count": 975
+  },
   "section_15_predict_options": {
     "rx": [
       "0x4153482260000000",
@@ -887,5 +935,81 @@
       "0x4153f36bffffe386"
     ],
     "residual_rms_m": "0x3eeb0e10d47cc605"
+  },
+  "section_33_ppp_code_bias": {
+    "bias_sinex_text": "%=BIA 1.00 TST 2020:176:00000 TST 2020:176:00000 2020:177:00000 A 00000028\n+FILE/REFERENCE\n DESCRIPTION REQUEST BOUNDARY CODE BIAS TEST\n-FILE/REFERENCE\n+BIAS/DESCRIPTION\n BIAS_MODE ABSOLUTE\n TIME_SYSTEM G\n SATELLITE_CLOCK_REFERENCE_OBSERVABLES G C1W C2W\n SATELLITE_CLOCK_REFERENCE_OBSERVABLES R C1P C2P\n-BIAS/DESCRIPTION\n+BIAS/SOLUTION\n OSB  G005 G05           C1C       2020:176:00000 2020:177:00000 ns                 -1.2500 2.00000E-02\n OSB  G005 G05           C1W       2020:176:00000 2020:177:00000 ns                  0.5500 2.00000E-02\n OSB  G005 G05           C2W       2020:176:00000 2020:177:00000 ns                 -0.4000 2.00000E-02\n OSB  G005 G05           C2L       2020:176:00000 2020:177:00000 ns                  0.8000 2.00000E-02\n OSB  G007 G07           C1C       2020:176:00000 2020:177:00000 ns                 -0.9000 2.00000E-02\n OSB  G007 G07           C1W       2020:176:00000 2020:177:00000 ns                  0.4500 2.00000E-02\n OSB  G007 G07           C2W       2020:176:00000 2020:177:00000 ns                 -0.3500 2.00000E-02\n OSB  G007 G07           C2L       2020:176:00000 2020:177:00000 ns                  0.9200 2.00000E-02\n OSB  G013 G13           C1C       2020:176:00000 2020:177:00000 ns                 -0.5500 2.00000E-02\n OSB  G013 G13           C1W       2020:176:00000 2020:177:00000 ns                  0.3500 2.00000E-02\n OSB  G013 G13           C2W       2020:176:00000 2020:177:00000 ns                 -0.3000 2.00000E-02\n OSB  G013 G13           C2L       2020:176:00000 2020:177:00000 ns                  1.0400 2.00000E-02\n OSB  G015 G15           C1C       2020:176:00000 2020:177:00000 ns                 -0.2000 2.00000E-02\n OSB  G015 G15           C1W       2020:176:00000 2020:177:00000 ns                  0.2500 2.00000E-02\n OSB  G015 G15           C2W       2020:176:00000 2020:177:00000 ns                 -0.2500 2.00000E-02\n OSB  G015 G15           C2L       2020:176:00000 2020:177:00000 ns                  1.1600 2.00000E-02\n OSB  G018 G18           C1C       2020:176:00000 2020:177:00000 ns                  0.1500 2.00000E-02\n OSB  G018 G18           C1W       2020:176:00000 2020:177:00000 ns                  0.1500 2.00000E-02\n OSB  G018 G18           C2W       2020:176:00000 2020:177:00000 ns                 -0.2000 2.00000E-02\n OSB  G018 G18           C2L       2020:176:00000 2020:177:00000 ns                  1.2800 2.00000E-02\n OSB  G028 G28           C1C       2020:176:00000 2020:177:00000 ns                  0.5000 2.00000E-02\n OSB  G028 G28           C1W       2020:176:00000 2020:177:00000 ns                  0.0500 2.00000E-02\n OSB  G028 G28           C2W       2020:176:00000 2020:177:00000 ns                 -0.1500 2.00000E-02\n OSB  G028 G28           C2L       2020:176:00000 2020:177:00000 ns                  1.4000 2.00000E-02\n OSB  R701 R01           C1C       2020:176:00000 2020:177:00000 ns                  0.9500 2.00000E-02\n OSB  R701 R01           C1P       2020:176:00000 2020:177:00000 ns                  1.7840 2.00000E-02\n OSB  R701 R01           C2C       2020:176:00000 2020:177:00000 ns                  2.1500 2.00000E-02\n OSB  R701 R01           C2P       2020:176:00000 2020:177:00000 ns                  2.9490 2.00000E-02\n-BIAS/SOLUTION\n%=ENDBIA\n",
+    "rx": [
+      "0x414b63b800000000",
+      "0x412053b000000000",
+      "0x4153f36c00000000"
+    ],
+    "init_pos": [
+      "0x414b63bd00000000",
+      "0x4120539c00000000",
+      "0x4153f36e80000000"
+    ],
+    "first_gps": "G05",
+    "glo_channel": -2,
+    "glo_f1_hz": "0x41d7dada7e000000",
+    "glo_f2_hz": "0x41d28dc662000000",
+    "gps_obs": [
+      [
+        "G05",
+        "0x417512d6d3c5bfda"
+      ],
+      [
+        "G07",
+        "0x4176184021f7d9d6"
+      ],
+      [
+        "G13",
+        "0x41736bd8fc20eca7"
+      ],
+      [
+        "G15",
+        "0x4174d92fc90480f3"
+      ],
+      [
+        "G18",
+        "0x4176d3e2cf359c67"
+      ],
+      [
+        "G28",
+        "0x41749bea755c86dd"
+      ]
+    ],
+    "default_code_bias_m": {
+      "G05": "0x0000000000000000",
+      "G07": "0xbff07c22a70567c9",
+      "G13": "0xbfe5fad8deb1dfb5",
+      "G15": "0xbfd5fad8deb1dfb6",
+      "G18": "0x0000000000000000",
+      "G28": "0x3fd5fad8deb1dfb5",
+      "R01": "0xbfd107aec2720817"
+    },
+    "default_warning_sat": "E05",
+    "default_warning_count": 1,
+    "override_code_bias_m": {
+      "G05": "0x3fe1cb6211daea91",
+      "G07": "0xbfdc46505cb0ea5f",
+      "G13": "0xbfb0e0058940ac12",
+      "G15": "0x3fd3d64d9810944f",
+      "G18": "0x3fe5f24e4938a9d5",
+      "G28": "0x3ff0fcbae33484c0",
+      "R01": "0xbfd107aec2720817"
+    },
+    "base_float_position_m": [
+      "0x414b63b2c5e12a28",
+      "0x412053b50e5ab836",
+      "0x4153f36ca1d516a7"
+    ],
+    "base_float_clock_m": "0xbff40cb035a4fcd9",
+    "biased_float_position_m": [
+      "0x414b63b2ac506d3a",
+      "0x412053b4cea408d8",
+      "0x4153f36ca1afc9aa"
+    ],
+    "biased_float_clock_m": "0xbfe9b53db00099c8",
+    "biased_float_code_rms_m": "0x400bf2cec890f51f"
   }
 }
