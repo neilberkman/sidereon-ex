@@ -138,6 +138,14 @@ pub fn dgnss_position<'a>(
     ) {
         Ok(solution) => Ok(encode_position_solution(env, &solution)),
         Err(DgnssError::Spp(error)) => Ok(spp_error_term(env, &error)),
+        Err(DgnssError::InvalidInput {
+            field: "broadcast group delay for the selected code",
+            reason: "missing",
+        }) => Ok((
+            atom::error(),
+            atom_from(env, "missing_broadcast_group_delay"),
+        )
+            .encode(env)),
         Err(DgnssError::InvalidInput { .. }) => {
             Ok((atom::error(), atom_from(env, "invalid_input")).encode(env))
         }

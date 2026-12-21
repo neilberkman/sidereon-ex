@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use rustler::types::atom;
 use rustler::{Encoder, Env, Error, NifResult, ResourceArc, Term};
-use sidereon_core::positioning::{EphemerisSource, RobustConfig, SppError};
+use sidereon_core::positioning::{EphemerisSource, RobustConfig, SppError, SppInputErrorKind};
 use sidereon_core::quality::{
     self, FdeError, FdeOptions, FdeSppError, FdeSppOptions, FdeUnresolvedReason,
     PseudorangeVarianceModel, PseudorangeVarianceOptions, QualityError, RaimInput, RaimOptions,
@@ -162,6 +162,7 @@ mod atoms {
         invalid_residuals,
         invalid_design,
         invalid_input,
+        missing_broadcast_group_delay,
         invalid_options,
         missing_variances,
         invalid_variance
@@ -1000,6 +1001,10 @@ fn snake_case(name: &str) -> String {
 
 fn encode_spp_public_error<'a>(env: Env<'a>, error: &SppError) -> Term<'a> {
     match error {
+        SppError::InvalidInput {
+            field: "broadcast group delay for the selected code",
+            kind: SppInputErrorKind::Missing,
+        } => (atoms::error(), atoms::missing_broadcast_group_delay()).encode(env),
         SppError::InvalidInput { field, .. } => {
             (atoms::error(), (atoms::invalid_input(), field.to_string())).encode(env)
         }

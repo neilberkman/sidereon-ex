@@ -399,7 +399,7 @@ defmodule Sidereon.GNSS.Positioning do
     @moduledoc "A refusal from `Sidereon.GNSS.Positioning.solve_rtklib/4`."
     defstruct [:kind, :detail, :message]
 
-    @type kind :: :invalid_input | :singular | :iteration_limit | :gdop
+    @type kind :: :invalid_input | :singular | :iteration_limit | :gdop | :missing_group_delay
     @type t :: %__MODULE__{kind: kind(), detail: map(), message: String.t()}
 
     defimpl String.Chars do
@@ -629,7 +629,9 @@ defmodule Sidereon.GNSS.Positioning do
       `:huber` is set: `:huber_k` (Huber constant, default `1.345`),
       `:huber_sigma` (MAD scale floor in metres, default `1.0`, the canonical
       core robust scale floor), `:huber_max_iter` (outer-loop cap,
-      default `5`). A malformed `:huber`/`:huber_k`/`:huber_sigma`/`:huber_max_iter`
+      default `100`), and `:huber_outer_tol_m` (outer-loop step tolerance in
+      metres, default `1.0e-4`). A malformed `:huber`/`:huber_k`/`:huber_sigma`/
+      `:huber_max_iter`/`:huber_outer_tol_m`
       value returns `{:error, {:invalid_option, key}}` before any solve.
 
   Regardless of options, a fix that did not converge to a physical receiver

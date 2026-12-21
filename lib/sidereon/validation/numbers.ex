@@ -9,6 +9,8 @@ defmodule Sidereon.Validation.Numbers do
     u32: {0, 4_294_967_295},
     u64: {0, 18_446_744_073_709_551_615},
     usize: {0, 18_446_744_073_709_551_615},
+    i8: {-128, 127},
+    i16: {-32_768, 32_767},
     i32: {-2_147_483_648, 2_147_483_647},
     i64: {-9_223_372_036_854_775_808, 9_223_372_036_854_775_807},
     i128: {-170_141_183_460_469_231_731_687_303_715_884_105_728, 170_141_183_460_469_231_731_687_303_715_884_105_727}
@@ -16,7 +18,7 @@ defmodule Sidereon.Validation.Numbers do
 
   @non_finite_atoms [:nan, :infinity, :neg_infinity]
 
-  @type int_type :: :u8 | :u16 | :u32 | :u64 | :usize | :i32 | :i64 | :i128
+  @type int_type :: :u8 | :u16 | :u32 | :u64 | :usize | :i8 | :i16 | :i32 | :i64 | :i128
   @type reason :: :non_finite | :out_of_range | :not_an_integer | :not_a_number | :overflow
 
   @doc """

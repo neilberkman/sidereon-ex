@@ -44,6 +44,7 @@ mod atoms {
         epoch_out_of_range,
         unknown_satellite,
         insufficient_precise_nodes,
+        missing_broadcast_group_delay,
         nan,
         corrupt,
         truncated,
@@ -243,6 +244,11 @@ pub fn precise_interpolant_position_at_epoch_query<'a>(
             (atoms::unknown_satellite(), satellite.to_string()),
         )
             .encode(env)),
+        Err(CoreError::MissingBroadcastGroupDelay(message)) => Ok((
+            atoms::error(),
+            (atoms::missing_broadcast_group_delay(), message),
+        )
+            .encode(env)),
         Err(error) => Ok((atoms::error(), error.to_string()).encode(env)),
     }
 }
@@ -338,6 +344,11 @@ fn source_hook_error<'a>(env: Env<'a>, error: CoreError) -> Term<'a> {
         CoreError::Ut1OutsideCoverage(reason) => (
             atoms::error(),
             crate::errors::ut1_outside_coverage_term(env, reason),
+        )
+            .encode(env),
+        CoreError::MissingBroadcastGroupDelay(message) => (
+            atoms::error(),
+            (atoms::missing_broadcast_group_delay(), message),
         )
             .encode(env),
         other => (atoms::error(), other.to_string()).encode(env),
@@ -967,6 +978,9 @@ fn observables_error_reason<'a>(env: Env<'a>, error: &ObservablesError) -> Term<
         }
         ObservablesError::Ephemeris(CoreError::UnknownSatellite(sat)) => {
             (atoms::unknown_satellite(), sat.to_string()).encode(env)
+        }
+        ObservablesError::Ephemeris(CoreError::MissingBroadcastGroupDelay(message)) => {
+            (atoms::missing_broadcast_group_delay(), message.clone()).encode(env)
         }
         ObservablesError::Ephemeris(error) => error.to_string().encode(env),
     }
