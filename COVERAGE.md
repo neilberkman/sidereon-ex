@@ -4,8 +4,8 @@ Public module-level items of `sidereon-core` and `sidereon` at core revision `3a
 and the native source files that expose each item.
 
 - Items: 3415
-- Bound (used by the native code): 2403
-- MISSING: 1012
+- Bound (used by the native code): 2406
+- MISSING: 1009
 
 ## `sidereon`
 
@@ -1779,7 +1779,7 @@ and the native source files that expose each item.
 |---|---|---|
 | `BiasDeparture` | enum | `bias.rs` |
 | `BiasEpoch` | struct | MISSING |
-| `BiasError` | enum | `bias.rs` |
+| `BiasError` | enum | `bias.rs`, `ppp_corrections.rs` |
 | `BiasInfoRow` | struct | MISSING |
 | `BiasKind` | enum | `bias.rs` |
 | `BiasLineCounts` | struct | MISSING |
@@ -1799,7 +1799,7 @@ and the native source files that expose each item.
 | `BiasTarget` | enum | `bias.rs` |
 | `BiasTargetKey` | struct | MISSING |
 | `BiasUnit` | enum | MISSING |
-| `ClockReferenceObservables` | struct | MISSING |
+| `ClockReferenceObservables` | struct | `ppp_corrections.rs` |
 | `CodeDcbOptions` | struct | `bias.rs` |
 | `SINEX_BIAS_SLOPE_DENOMINATOR_S` | const | MISSING |
 | `bias_epoch_instant` | fn | MISSING |
@@ -3390,20 +3390,20 @@ and the native source files that expose each item.
 | Item | Kind | Binding |
 |---|---|---|
 | `CivilDateTime` | struct | `ppp_corrections.rs`, `precise_positioning.rs` |
-| `CodeBiasOptions` | struct | MISSING |
+| `CodeBiasOptions` | struct | `ppp_corrections.rs` |
 | `EpochVectorCorrection` | struct | `ppp_corrections.rs` |
 | `PoleTideOptions` | struct | `ppp_corrections.rs` |
 | `PppCorrectionEpoch` | struct | `ppp_corrections.rs` |
 | `PppCorrectionObservation` | struct | `ppp_corrections.rs` |
 | `PppCorrections` | struct | MISSING |
-| `PppCorrectionsError` | enum | MISSING |
+| `PppCorrectionsError` | enum | `ppp_corrections.rs` |
 | `PppCorrectionsOptions` | struct | `ppp_corrections.rs`, `precise_positioning.rs` |
 | `SatScalarCorrection` | struct | `ppp_corrections.rs` |
 | `SatVectorCorrection` | struct | `ppp_corrections.rs` |
 | `SatelliteAntenna` | struct | `ppp_corrections.rs`, `precise_positioning.rs` |
 | `SatelliteAntennaFrequency` | struct | `ppp_corrections.rs`, `precise_positioning.rs` |
 | `SatelliteAntennaOptions` | struct | `ppp_corrections.rs`, `precise_positioning.rs` |
-| `build` | fn | `collision.rs`, `force_models.rs`, `ntrip.rs`, `precise_samples.rs`, `propagation.rs`, `rtk_filter.rs`, `sp3.rs`, `ssr_bias_exclusion.rs`, `tdm.rs`, `tides.rs`, `time.rs` |
+| `build` | fn | `collision.rs`, `force_models.rs`, `ntrip.rs`, `ppp_corrections.rs`, `precise_samples.rs`, `propagation.rs`, `rtk_filter.rs`, `sp3.rs`, `ssr_bias_exclusion.rs`, `tdm.rs`, `tides.rs`, `time.rs` |
 | `build_with_validity` | fn | MISSING |
 | `build_with_validity_and_tide_constants` | fn | `ppp_corrections.rs` |
 

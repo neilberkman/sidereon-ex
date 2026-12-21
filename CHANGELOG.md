@@ -76,13 +76,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     `emission_media_batch_detailed/3,4`).
   - `Sidereon.Terrain.MmapTerrain` (`from_dted_tree/1` and
     `from_dted_tile_list/1`).
-- Expanded positioning, differential, orbital decay, and time-scale controls:
+- Expanded positioning, differential, PPP, SP3 continuity, orbital decay, and
+  time-scale controls:
   - Direct SP3 ionospheric model options (`:beidou_klobuchar`,
     `:galileo_nequick`, `:sbas_iono_grid`) on `Sidereon.GNSS.Positioning`
-    (`solve/3,4`, `solve_exact/4,5`, `solve_batch/2,3`,
+    (`solve/3,4`, `solve_at_exact_epoch/4,5`, `solve_batch/2,3`,
     `solve_with_doppler/4,5`, `solve_with_placement_pseudoranges/4,5`,
     `solve_with_fallback/4,5`), `Sidereon.GNSS.QC` (`fde/3,4`,
-    `robust_fde/3,4`), and `Sidereon.GNSS.StaticPositioning.solve/2,3`.
+    `robust_fde/3,4`), and `Sidereon.GNSS.StaticPositioning.solve/2,3`
+    (refused with `{:error, {:unsupported_option, key}}` on broadcast sources).
   - Solution validation bounds (`:min_plausible_radius_m`,
     `:max_plausible_radius_m`, `:max_converged_residual_rms_m`) and Huber
     convergence tolerance (`:huber_outer_tol_m`) on `Sidereon.GNSS.Positioning`,
@@ -92,6 +94,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - Robust Huber weighting (`:huber`, `:huber_k`, `:huber_sigma`,
     `:huber_max_iter`, `:huber_outer_tol_m`), `:pseudorange_code`, and
     `:qzss_clock` options on `Sidereon.GNSS.DGNSS.position/5,6`.
+  - Clock-datum `:code_bias` options (`:bias_set`, `:used_observables_per_sat`,
+    `:used_observables_default`, `:clock_reference`) and optional per-observation
+    `:glonass_channel` on `Sidereon.GNSS.PPPCorrections.build/4` (populating
+    `:code_bias_m` and `:diagnostics` on the returned map and on
+    `Sidereon.GNSS.PPPCorrections.empty/0`) and across
+    `Sidereon.GNSS.PrecisePositioning` (`solve_float/4`, `solve_float_epochs/3`,
+    `solve_fixed_epochs/3`, `solve_ppp_auto_init_float/3`,
+    `solve_ppp_auto_init_fixed/3`, `Sidereon.GNSS.PrecisePositioning.Kinematic`,
+    and `Sidereon.GNSS.PrecisePositioning.RAIM`).
+  - Explicit earth-fixed speed bound `:max_speed_m_s` (mutually exclusive with
+    `:orbit_class`) on `Sidereon.GNSS.SP3.check_continuity/2`,
+    `Sidereon.GNSS.SP3.continuity_verdict/4`, `Sidereon.GNSS.SP3.merge/2`
+    (`:verify_continuity`), and `Sidereon.GNSS.Data.verify_merge_report/1`.
   - Full `DecayConfig` and `IntegratorOptions` controls (`:mu_km3_s2`,
     `:integrator`, `:method`, `:min_step`, `:max_step`, `:initial_step`,
     `:max_steps`, `:dense_output`) on `Sidereon.Drag` (`estimate_decay/2,3`,
@@ -302,6 +317,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     underflow.
   - `Sidereon.GNSS.RTK.RtklibRelpos.rtklib_maxsat/0` increased from 204 to 221
     to include BeiDou PRNs 47–63.
+  - RTK receiver-antenna failures (`ReceiverAntennaError`) across
+    `Sidereon.GNSS.RTK.solve_rtk_float/1`, `Sidereon.GNSS.RTK.solve_rtk_fixed/1`,
+    `Sidereon.GNSS.RTK.solve_arc/2`, `Sidereon.GNSS.RTK.solve_static_arc/2`,
+    `Sidereon.GNSS.RTK.update_epoch/3`,
+    `Sidereon.GNSS.RTK.solve_wide_lane_fixed_arc/4`,
+    `Sidereon.GNSS.RTK.solve_wide_lane_fixed_static_arc/4`,
+    `Sidereon.GNSS.RTK.solve_static_rinex_rtk_baseline/5`,
+    `Sidereon.GNSS.RTK.solve_static_reference_station_rinex/5`,
+    `Sidereon.GNSS.RTK.solve_wide_lane_fixed_rinex_rtk_baseline/5`, and
+    `Sidereon.GNSS.RTK.MovingBaseline.solve_epochs/2` now report the specific
+    engine error kind `{:error, {:receiver_antenna, :missing_pcv | :invalid_geometry}}`
+    instead of collapsing both variants to the bare atom `{:error, :receiver_antenna}`.
   - Apparent-disc penumbra and annular occultation in `Sidereon.Eclipse`,
     `Sidereon.Forces.SolarRadiationPressure`,
     `Sidereon.Forces.Ecom2SolarRadiationPressure`, and orbit fits through
@@ -468,8 +495,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `look_angle_arcs_at_instants/3,4`, `look_angle_arcs_at_instants_detailed/3,4`,
   and matching `Sidereon` delegates), while keeping released 4.6.0 pass and
   look-angle functions at `:afspc`.
-- Accepted `%DateTime{}` (including non-UTC offsets) on `%Sidereon.GNSS.SP3{}`
-  in `Sidereon.GNSS.Observables.predict_batch/2,3` and
+- Accepted `%DateTime{}` (including non-UTC offsets) and isolated overflowing
+  integer receiver coordinates per row on `%Sidereon.GNSS.SP3{}` in
+  `Sidereon.GNSS.Observables.predict_batch/2,3` and
   `predict_batch_detailed/2,3` when `parallel: false`, and validated call-level
   media options on empty or all-invalid batches in
   `predict_batch_with_media/2,3` and `predict_batch_with_media_detailed/2,3`
@@ -487,13 +515,39 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   latitude, meteorology, and epoch validation always run in the engine before
   returning `{:ok, 0.0}` for valid sub-horizon elevations.
 - Encoded `:receiver_antenna_corrections` cleanly in
-  `Sidereon.GNSS.RTK.solve_rtk_float/1` and `solve_rtk_fixed/1` and refused
-  empty receiver PCV grids with `{:error, {:receiver_antenna, :missing_pcv}}`
-  instead of synthesizing a `(0.0, 0.0)` PCV sample.
-- Refused duplicate placement satellite keys (including distinct spellings such
-  as `"G01"` and `"G1"`) in `Sidereon.GNSS.Positioning.SppPlacementOptions.new/1,2`
-  and `Sidereon.GNSS.Positioning.solve_with_placement_pseudoranges/4,5` instead
-  of silently keeping the last entry.
+  `Sidereon.GNSS.RTK.solve_rtk_float/1` and `solve_rtk_fixed/1`, refused
+  empty receiver PCV grids instead of synthesizing a `(0.0, 0.0)` PCV sample,
+  and preserved the engine's `:missing_pcv` and `:invalid_geometry` tags across
+  all RTK float, fixed, arc, static-arc, sequential-update, and moving-baseline
+  entry points.
+- Forwarded precomputed PPP corrections (`:code_bias`, `:solid_earth_tide`,
+  `:pole_tide`, `:ocean_loading`, `:phase_windup`, `:satellite_antenna`) in
+  single-epoch `Sidereon.GNSS.PrecisePositioning.solve_float/4` and
+  `Sidereon.GNSS.PrecisePositioning.RAIM` entry points instead of defaulting to
+  an empty lookup table.
+- Validated Huber/robust and meteorology assembly options in
+  `Sidereon.GNSS.SPP.solve_spp_from_rinex_obs/2,3`,
+  `Sidereon.GNSS.SPP.spp_inputs_from_rinex_obs/2,3`, and
+  `Sidereon.GNSS.SPP.spp_inputs_from_rtcm_msm/3,4`, returning typed
+  `{:error, {:invalid_option, key}}` tuples instead of raw arithmetic strings
+  or accepting negative tolerances.
+- Validated allowed, unknown, and mode-mismatched options (`:force_model`,
+  `:space_weather_table`, `:space_weather_policy`, and non-list `opts`) in
+  `Sidereon.Drag.estimate_decay/2,3`, `Sidereon.Drag.estimate_decay_with_context/3,4`,
+  and `Sidereon.Drag.estimate_decay_with_source_and_context/4,5` without raw
+  string errors or uncaught exceptions.
+- Refused SP3-only ionospheric options (`:beidou_klobuchar`,
+  `:galileo_nequick`, `:sbas_iono_grid`) consistently with
+  `{:error, {:unsupported_option, key}}` on `%Sidereon.GNSS.Broadcast{}` across
+  `Sidereon.GNSS.Positioning.solve/3,4`,
+  `Sidereon.GNSS.Positioning.solve_at_exact_epoch/4,5`,
+  `Sidereon.GNSS.QC.fde/3,4`, `Sidereon.GNSS.QC.robust_fde/3,4`, and
+  `Sidereon.GNSS.StaticPositioning.solve/2,3`.
+- Refused duplicate placement satellite keys (including distinct and
+  space-padded spellings such as `"G01"`, `"G1"`, and `"G 1"`) in
+  `Sidereon.GNSS.Positioning.SppPlacementOptions.new/1,2` and
+  `Sidereon.GNSS.Positioning.solve_with_placement_pseudoranges/4,5` instead of
+  silently keeping the last entry.
 
 ## [4.6.0] - 2026-12-19
 
