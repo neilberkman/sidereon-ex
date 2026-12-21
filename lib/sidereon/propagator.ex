@@ -297,6 +297,8 @@ defmodule Sidereon.Propagator do
   :space_weather_table for atmospheric drag or :de_ephemeris for Sun and Moon positions.
   Any tide model in :forces or :additional_forces requires an explicit :context
   with a body-fixed frame provider.
+  The force models have their own gravitational parameter: a :mu_km3_s2 option is
+  refused with a `PropagationError` of kind `:unsupported_option`.
   """
   @spec propagate_state(Analytic.state(), [number()], keyword()) ::
           {:ok, [Analytic.state()]} | {:error, Forces.PropagationError.t()}

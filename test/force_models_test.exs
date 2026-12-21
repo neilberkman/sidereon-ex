@@ -584,6 +584,11 @@ defmodule Sidereon.ForceModelsTest do
       assert Propagator.propagate_covariance({position, velocity}, invalid, [60.0], legacy) === {:error, reason}
     end
 
+    for forces <- [[:earth_phase_a], [{:earth_phase_b, 4, 4}], [:twobody]] do
+      assert {:error, %PropagationError{kind: :unsupported_option}} =
+               Propagator.propagate_state(initial, [30.0], forces: forces, mu_km3_s2: 4.0e5)
+    end
+
     for option <- [:force_model, :mu_km3_s2, :de_ephemeris] do
       assert {:error, %PropagationError{kind: :unsupported_option, detail: %{reason: {:unsupported_option, ^option}}}} =
                Propagator.state_transition_matrix_to_with_context(initial, 60.0, context, [{option, :unused}])
