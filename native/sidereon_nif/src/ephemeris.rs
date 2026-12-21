@@ -7,8 +7,8 @@
 //! query (`spk_state/4`) returning position and velocity. No SPK grammar or
 //! evaluation numerics live here: the parse is [`Spk::from_bytes`] and the query
 //! is [`Spk::spk_state`], so the numbers are exactly what `sidereon-core`
-//! produces, including SPK segment types 2 (Chebyshev position), 3 (Chebyshev
-//! state), and 21 (Extended Modified Difference Arrays).
+//! produces, including SPK segment types 1, 2, 3, 5, 8, 9, 12, 13, 14, 15, 17,
+//! 18, 19, and 21.
 //!
 //! Bodies are addressed by raw NAIF integer code; the Elixir layer maps its body
 //! atoms to codes and passes arbitrary integer codes straight through, which is
@@ -23,7 +23,8 @@ mod atoms {
         ok,
         error,
         unknown_body,
-        no_segment_path
+        no_segment_path,
+        non_inertial_frame_rotation
     }
 }
 
@@ -138,6 +139,11 @@ fn encode_spk_error(env: Env<'_>, error: SpkError) -> Term<'_> {
         SpkError::NoSegmentPath { target, center } => {
             (atoms::error(), (atoms::no_segment_path(), target, center)).encode(env)
         }
+        SpkError::NonInertialFrameRotation { from, to } => (
+            atoms::error(),
+            (atoms::non_inertial_frame_rotation(), from, to),
+        )
+            .encode(env),
         other => (atoms::error(), other.to_string()).encode(env),
     }
 }

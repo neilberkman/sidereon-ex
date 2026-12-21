@@ -7,11 +7,14 @@ defmodule Sidereon.Ephemeris do
 
   The kernel is parsed once into a loaded handle by `load/1`; querying never
   re-reads the file. Reading and evaluation are delegated to
-  `sidereon_core::astro::spk`, the validated SPK reader shared by the rest of the
-  engine and by the other language bindings. It evaluates SPK segment types 2
-  (Chebyshev position), 3 (Chebyshev state), and 21 (Extended Modified Difference
-  Arrays), so DE-series planetary kernels and Horizons spacecraft / asteroid
-  kernels are all supported through the same code path.
+  `sidereon_core::astro::spk`. It evaluates SPK segment types 1 (Modified
+  Difference Arrays), 2 (Chebyshev position), 3 (Chebyshev state), 5 (discrete
+  states with two-body propagation), 8 and 9 (Lagrange interpolation), 12 and 13
+  (Hermite interpolation), 14 (Chebyshev polynomials with unequal intervals),
+  15 (precessing conic), 17 (equinoctial elements), 18 (ESOC/DDID Hermite and
+  Lagrange interpolation), 19 (ESOC/DDID piecewise interpolation), and 21
+  (Extended Modified Difference Arrays) in both little-endian and big-endian
+  DAF byte orders.
 
   ## Example
 
@@ -77,6 +80,7 @@ defmodule Sidereon.Ephemeris do
           {:invalid_body, term()}
           | {:unknown_body, integer()}
           | {:no_segment_path, integer(), integer()}
+          | {:non_inertial_frame_rotation, integer(), integer()}
           | {:nif_error, term()}
   @type position_error :: state_error() | {:invalid_datetime, term()}
 
@@ -197,7 +201,9 @@ defmodule Sidereon.Ephemeris do
   Returns `{:error, {:invalid_body, body}}` for an unknown atom,
   `{:error, {:unknown_body, code}}` when a body is absent from the kernel,
   `{:error, {:no_segment_path, target, center}}` when no segment chain connects
-  them, and `{:error, {:nif_error, reason}}` when a chain exists but none covers
+  them, `{:error, {:non_inertial_frame_rotation, from, to}}` when a segment
+  uses an unknown or non-inertial reference frame, and
+  `{:error, {:nif_error, reason}}` when a chain exists but none covers
   the epoch or the path needs an unsupported segment type.
 
   ## Example
@@ -286,6 +292,7 @@ defmodule Sidereon.Ephemeris do
       {:ok, state} -> {:ok, state}
       {:error, {:unknown_body, _code}} = error -> error
       {:error, {:no_segment_path, _target, _center}} = error -> error
+      {:error, {:non_inertial_frame_rotation, _from, _to}} = error -> error
       {:error, reason} -> {:error, {:nif_error, reason}}
     end
   rescue
