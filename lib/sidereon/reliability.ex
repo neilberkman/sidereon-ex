@@ -249,6 +249,10 @@ defmodule Sidereon.Reliability do
 
   @doc """
   Compute reliability for ARAIM geometry using the supplied ISM range model.
+
+  Enforces the same ISM range-error, nominal-bias, and fault-probability limits
+  as `Sidereon.GNSS.ARAIM.araim/3`, returning `{:error, :invalid_ism}` when an
+  ISM parameter lies outside range.
   """
   @spec reliability_araim(ARAIM.Geometry.t(), ARAIM.Ism.t(), ReliabilityOptions.t() | keyword()) ::
           {:ok, ReliabilityReport.t()} | {:error, reliability_error()}
