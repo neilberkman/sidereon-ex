@@ -44,14 +44,14 @@ use sidereon_core::astro::time::model::{
 use sidereon_core::atmosphere::ionosphere::{
     ionex_slant_delay_at_rtklib_epoch, ionex_slant_delay_results, ionex_slant_delay_with_policy,
     ionex_slant_delay_with_policy_at_rtklib_epoch, ionosphere_delay, klobuchar_native,
-    nequick_g_delay_m as core_nequick_g_delay_m, nequick_g_stec_tecu as core_nequick_g_stec_tecu,
-    GalileoNequickCoeffs, Ionex, IonexAssumedMapping, IonexCoverageError, IonexCoveragePolicy,
-    IonexHeader, IonexMappingDeclaration, IonexMappingFunction, IonexMappingPolicy,
-    IonexMissingNodePolicy, IonexMissingNodes, IonexNodeGap, IonexSlantDelayEvaluation,
-    IonexSlantPolicy, IonexSlantRefusal, IonexSlantRequest, IonexWarning, IonoModel,
-    KlobucharParams, NequickGRayEval, TecGrid, TecGridDelayXyzConversion, TecGridDelayXyzStep,
-    TecGridEpoch, TecGridError, TecGridEvalOptions, TecGridEvaluation, TecGridSamples,
-    TecGridXyzConversion, TecGridXyzStep, TecSample, TecSamplesError,
+    nequick_g_delay_m_with_arithmetic, nequick_g_stec_tecu_with_arithmetic, GalileoNequickCoeffs,
+    Ionex, IonexAssumedMapping, IonexCoverageError, IonexCoveragePolicy, IonexHeader,
+    IonexMappingDeclaration, IonexMappingFunction, IonexMappingPolicy, IonexMissingNodePolicy,
+    IonexMissingNodes, IonexNodeGap, IonexSlantDelayEvaluation, IonexSlantPolicy,
+    IonexSlantRefusal, IonexSlantRequest, IonexWarning, IonoModel, KlobucharParams,
+    NequickGRayEval, TecGrid, TecGridDelayXyzConversion, TecGridDelayXyzStep, TecGridEpoch,
+    TecGridError, TecGridEvalOptions, TecGridEvaluation, TecGridSamples, TecGridXyzConversion,
+    TecGridXyzStep, TecSample, TecSamplesError,
 };
 use sidereon_core::combinations::{self, IonosphereFreeError, PseudorangeDropReason};
 use sidereon_core::frequencies::{self, CarrierBand};
@@ -2107,7 +2107,7 @@ fn nequick_g_ray(
 
 /// Galileo NeQuick-G full three-dimensional slant total electron content (TECU).
 ///
-/// Pure glue over `sidereon_core::atmosphere::ionosphere::nequick_g_stec_tecu`:
+/// Pure glue over `sidereon_core::atmosphere::ionosphere::nequick_g_stec_tecu_with_arithmetic`:
 /// the `ai0`/`ai1`/`ai2` broadcast effective-ionisation coefficients drive the
 /// NeQuick 2 profiler integrated along the full receiver-to-satellite ray. This
 /// is the reference-grade companion to the compact `galileo_nequick_g_delay`
@@ -2127,6 +2127,7 @@ fn nequick_g_stec_tecu(
     satellite_lon_deg: f64,
     satellite_lat_deg: f64,
     satellite_height_m: f64,
+    arithmetic: crate::spp::NequickArithmeticTerm,
 ) -> NifResult<f64> {
     let coeffs = GalileoNequickCoeffs { ai0, ai1, ai2 };
     let ray = nequick_g_ray(
@@ -2139,12 +2140,13 @@ fn nequick_g_stec_tecu(
         satellite_lat_deg,
         satellite_height_m,
     );
-    core_nequick_g_stec_tecu(&coeffs, &ray).map_err(crate::errors::invalid_input)
+    nequick_g_stec_tecu_with_arithmetic(&coeffs, &ray, arithmetic.into())
+        .map_err(crate::errors::invalid_input)
 }
 
 /// Galileo NeQuick-G full slant ionospheric group delay (positive metres).
 ///
-/// Pure glue over `sidereon_core::atmosphere::ionosphere::nequick_g_delay_m`:
+/// Pure glue over `sidereon_core::atmosphere::ionosphere::nequick_g_delay_m_with_arithmetic`:
 /// the full 3D slant TEC mapped to a dispersive group delay on `frequency_hz`.
 #[rustler::nif(schedule = "DirtyCpu")]
 #[allow(clippy::too_many_arguments)]
@@ -2161,6 +2163,7 @@ fn nequick_g_delay_m(
     satellite_lat_deg: f64,
     satellite_height_m: f64,
     frequency_hz: f64,
+    arithmetic: crate::spp::NequickArithmeticTerm,
 ) -> NifResult<f64> {
     let coeffs = GalileoNequickCoeffs { ai0, ai1, ai2 };
     let ray = nequick_g_ray(
@@ -2173,5 +2176,6 @@ fn nequick_g_delay_m(
         satellite_lat_deg,
         satellite_height_m,
     );
-    core_nequick_g_delay_m(&coeffs, &ray, frequency_hz).map_err(crate::errors::invalid_input)
+    nequick_g_delay_m_with_arithmetic(&coeffs, &ray, frequency_hz, arithmetic.into())
+        .map_err(crate::errors::invalid_input)
 }

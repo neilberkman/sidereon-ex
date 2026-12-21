@@ -699,6 +699,7 @@ defmodule Sidereon.GNSS.QC do
 
   `:pseudorange_code` selects the code of the pseudoranges as in
   `Sidereon.GNSS.Positioning.solve/4` (default `:single_frequency`).
+  `:nequick_g_arithmetic` (`:exact` by default, or `:fast`) applies as there.
 
   Malformed FDE options are returned as tagged errors, including
   `{:invalid_option, :p_fa}`, `{:invalid_option, :weights}`,
@@ -751,7 +752,8 @@ defmodule Sidereon.GNSS.QC do
   Robust Huber IRLS tuning accepts `:huber_k` (default `1.345`), `:huber_sigma`
   (default `1.0`), `:huber_max_iter` (default `100`), and `:huber_outer_tol_m`
   (default `1.0e-4`). Direct SP3 solves also accept `:beidou_klobuchar`,
-  `:galileo_nequick`, and `:sbas_iono_grid`.
+  `:galileo_nequick`, and `:sbas_iono_grid`. `:nequick_g_arithmetic` applies as in
+  `Sidereon.GNSS.Positioning.solve/4`.
   """
   @spec robust_fde(term(), [Positioning.observation()], Positioning.epoch(), keyword()) ::
           {:ok,
@@ -1366,9 +1368,9 @@ defmodule Sidereon.GNSS.QC do
       trailing_args =
         case {source, robust?} do
           {:sp3, false} -> [extra_iono]
-          {:broadcast, false} -> [Positioning.use_nequick?(opts)]
+          {:broadcast, false} -> [Positioning.broadcast_nequick(opts)]
           {:sp3, true} -> [robust_tuple, extra_iono]
-          {:broadcast, true} -> [Positioning.use_nequick?(opts), robust_tuple]
+          {:broadcast, true} -> [Positioning.broadcast_nequick(opts), robust_tuple]
         end
 
       validation_opts =

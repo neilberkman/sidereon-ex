@@ -1528,8 +1528,10 @@ defmodule Sidereon.GNSS.SBAS do
   @doc """
   Run SPP against an SBAS-corrected broadcast source.
 
-  Both civil and exact solves accept `:galileo_ionosphere` as in
-  `Sidereon.GNSS.Positioning.solve_broadcast/4`.
+  Both civil and exact solves accept `:galileo_ionosphere` and
+  `:nequick_g_arithmetic` as in `Sidereon.GNSS.Positioning.solve_broadcast/4`.
+  NeQuick-G is not evaluated when the store or `:sbas_iono_grid` supplies an
+  ionospheric grid.
 
   The `:qzss_clock` (`:gps` or `:separate`) and `:troposphere_model`
   (`:rtklib` or `:saastamoinen_niell`) options select the core solve models.
@@ -1557,6 +1559,7 @@ defmodule Sidereon.GNSS.SBAS do
     :qzss_clock,
     :troposphere_model,
     :galileo_ionosphere,
+    :nequick_g_arithmetic,
     :sbas_iono_grid,
     :sbas_iono_variance_model
   ]
@@ -1640,7 +1643,7 @@ defmodule Sidereon.GNSS.SBAS do
         glonass_channels,
         qzss_clock,
         troposphere_model,
-        Positioning.use_nequick?(opts)
+        Positioning.broadcast_nequick(opts)
       ]
 
       result =
@@ -1748,7 +1751,7 @@ defmodule Sidereon.GNSS.SBAS do
         glonass_channels,
         qzss_clock,
         troposphere_model,
-        Positioning.use_nequick?(opts)
+        Positioning.broadcast_nequick(opts)
       ]
 
       result =

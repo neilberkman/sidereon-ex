@@ -187,6 +187,11 @@ defmodule Sidereon.GNSS.StaticPositioning do
       `:huber_outer_tol_m` enables the core static Huber reweighting.
     * `:beidou_klobuchar`, `:galileo_nequick`, and `:sbas_iono_grid` supply
       per-epoch ionosphere models on SP3 solves.
+    * `:nequick_g_arithmetic` - `:exact` (default) or `:fast` as in
+      `Sidereon.GNSS.Positioning.solve/4`, for all epochs. In the options of an
+      epoch it returns `{:error, {:unsupported_option, :nequick_g_arithmetic}}`.
+      A solve of several epochs evaluates tens of thousands of rays, so `:fast`
+      saves the most time here.
 
   Returns `{:ok, %Solution{}}` or `{:error, reason}` with typed static solve
   errors from the core, among them
@@ -230,7 +235,8 @@ defmodule Sidereon.GNSS.StaticPositioning do
         Keyword.get(opts, :with_geodetic, true),
         robust,
         qzss_clock,
-        troposphere_model
+        troposphere_model,
+        Positioning.nequick_g_arithmetic(opts)
       ])
       |> decode()
     end
@@ -261,10 +267,12 @@ defmodule Sidereon.GNSS.StaticPositioning do
 
   defp build_epoch(source, %{observations: observations, epoch: epoch} = request, base_opts)
        when is_list(observations) do
-    opts = Keyword.merge(base_opts, Map.get(request, :opts, []))
+    epoch_opts = Map.get(request, :opts, [])
+    opts = Keyword.merge(base_opts, epoch_opts)
     weights = Map.get(request, :weights, Keyword.get(opts, :weights))
 
-    with :ok <- Positioning.validate_galileo_model(opts),
+    with :ok <- no_epoch_arithmetic(epoch_opts),
+         :ok <- Positioning.validate_galileo_model(opts),
          {:ok, extra_iono} <- Positioning.extra_iono_options_for_source(source, opts),
          {:ok, glonass_channels} <- validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})),
          {:ok, pseudorange_code} <- Positioning.pseudorange_code_option(opts),
@@ -290,7 +298,7 @@ defmodule Sidereon.GNSS.StaticPositioning do
          day_of_year: day_of_year,
          clock_initial_m: clock_initial_m,
          apply_iono: Keyword.get(opts, :ionosphere, false),
-         use_nequick: Positioning.use_nequick?(opts),
+         nequick: Positioning.broadcast_nequick(opts),
          apply_tropo: Keyword.get(opts, :troposphere, false),
          alpha: alpha,
          beta: beta,
@@ -305,6 +313,13 @@ defmodule Sidereon.GNSS.StaticPositioning do
   end
 
   defp build_epoch(_source, _epoch, _base_opts), do: {:error, :invalid_epoch}
+
+  # The epochs share one source, which has the arithmetic.
+  defp no_epoch_arithmetic(epoch_opts) do
+    if Keyword.has_key?(epoch_opts, :nequick_g_arithmetic),
+      do: {:error, {:unsupported_option, :nequick_g_arithmetic}},
+      else: :ok
+  end
 
   defp normalize_weights(nil), do: {:ok, nil}
 

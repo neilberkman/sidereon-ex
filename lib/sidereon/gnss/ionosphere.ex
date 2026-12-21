@@ -66,7 +66,7 @@ defmodule Sidereon.GNSS.Ionosphere do
   alias Sidereon.GNSS.Time.RtklibEpoch
   alias Sidereon.NIF
   alias Sidereon.NifCall
-  alias Sidereon.Validation.Terms
+  alias Sidereon.Validation.{Options, Terms}
 
   @doc """
   GPS broadcast Klobuchar L1 ionospheric group delay, scaled to `frequency_hz`.
@@ -160,6 +160,9 @@ defmodule Sidereon.GNSS.Ionosphere do
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :galileo_nequick_g_delay)
   end
 
+  @typedoc "Options of `nequick_g_stec/3` and `nequick_g_delay/4`."
+  @type nequick_g_option :: {:nequick_g_arithmetic, :exact | :fast}
+
   @doc """
   Galileo NeQuick-G full three-dimensional slant total electron content (TECU).
 
@@ -180,10 +183,35 @@ defmodule Sidereon.GNSS.Ionosphere do
   a double field, `{:invalid_integer, :month, value}` for a `month` that is not
   an integer and `{:value_out_of_range, :month, value}` for one outside `0..255`;
   a map missing a key is `:bad_nequick_params` or `:bad_nequick_ray`.
+
+  ## Options
+
+    * `:nequick_g_arithmetic` - `:exact` (default) or `:fast`. Any other value, and
+      any other option, returns `{:error, {:invalid_option, key}}`.
+
+  `:exact` returns the exact value of the published equations for the given
+  doubles, rounded once to the nearest double. A ray from the ground to a
+  navigation satellite takes 0.63 ms in the median on an Apple M4 core.
+
+  `:fast` uses double arithmetic throughout and takes 0.12 ms. Its errors here are
+  the largest ones found, not bounds: `1.7e-12` relative and `3.0e-11` TECU for
+  750,000 random rays from the ground to navigation satellites at ordinary
+  activity, and `1.1e-11` relative and `3.3e-11` TECU for 56,600 rays of all kinds.
+  They are larger where rounding decides a comparison of the equations the other
+  way, which none of these rays met:
+
+    * The two sums of an integration panel differ by almost exactly the tolerance:
+      `7.0e-3` relative and 0.52 TECU were found in rays chosen for a margin of
+      `1e-13` or less.
+    * A point lies `5e-6` degrees above a row of the MODIP grid, up to rounding:
+      `6.7e-10` relative and `3.9e-8` TECU.
+    * The ray touches a height of 1000 km or 2000 km without crossing it: `1.2e-10`
+      relative. One that touches the reference sphere can be refused.
   """
-  @spec nequick_g_stec(map(), map()) :: {:ok, float()} | {:error, term()}
-  def nequick_g_stec(coeffs, ray) do
-    with {:ok, ai0, ai1, ai2} <- nequick_coeffs(coeffs),
+  @spec nequick_g_stec(map(), map(), [nequick_g_option()]) :: {:ok, float()} | {:error, term()}
+  def nequick_g_stec(coeffs, ray, opts \\ []) do
+    with {:ok, arithmetic} <- nequick_arithmetic(opts),
+         {:ok, ai0, ai1, ai2} <- nequick_coeffs(coeffs),
          {:ok, r} <- nequick_ray(ray) do
       case NIF.nequick_g_stec_tecu(
              ai0,
@@ -196,7 +224,8 @@ defmodule Sidereon.GNSS.Ionosphere do
              r.station_height_m,
              r.satellite_lon_deg,
              r.satellite_lat_deg,
-             r.satellite_height_m
+             r.satellite_height_m,
+             arithmetic
            ) do
         {:error, reason} -> {:error, reason}
         stec when is_number(stec) -> {:ok, stec}
@@ -209,15 +238,21 @@ defmodule Sidereon.GNSS.Ionosphere do
   @doc """
   Galileo NeQuick-G full slant ionospheric group delay (positive meters).
 
-  The full 3D slant TEC from `nequick_g_stec/2` mapped to a dispersive group
-  delay on `frequency_hz`. `coeffs` and `ray` are as in `nequick_g_stec/2`, with
+  The full 3D slant TEC from `nequick_g_stec/3` mapped to a dispersive group
+  delay on `frequency_hz`. `coeffs` and `ray` are as in `nequick_g_stec/3`, with
   the same refusals, and `frequency_hz` is named as a double field.
+
+  `:nequick_g_arithmetic` is `:exact` (default) or `:fast` as in
+  `nequick_g_stec/3`. The exact delay is formed from the unrounded slant TEC and
+  rounded once.
 
   Returns `{:ok, delay_m}` (positive meters) or `{:error, reason}`.
   """
-  @spec nequick_g_delay(map(), map(), number()) :: {:ok, float()} | {:error, term()}
-  def nequick_g_delay(coeffs, ray, frequency_hz) do
-    with {:ok, ai0, ai1, ai2} <- nequick_coeffs(coeffs),
+  @spec nequick_g_delay(map(), map(), number(), [nequick_g_option()]) ::
+          {:ok, float()} | {:error, term()}
+  def nequick_g_delay(coeffs, ray, frequency_hz, opts \\ []) do
+    with {:ok, arithmetic} <- nequick_arithmetic(opts),
+         {:ok, ai0, ai1, ai2} <- nequick_coeffs(coeffs),
          {:ok, r} <- nequick_ray(ray),
          {:ok, frequency_hz} <- double(frequency_hz, :frequency_hz) do
       case NIF.nequick_g_delay_m(
@@ -232,7 +267,8 @@ defmodule Sidereon.GNSS.Ionosphere do
              r.satellite_lon_deg,
              r.satellite_lat_deg,
              r.satellite_height_m,
-             frequency_hz
+             frequency_hz,
+             arithmetic
            ) do
         {:error, reason} -> {:error, reason}
         delay when is_number(delay) -> {:ok, delay}
@@ -816,6 +852,21 @@ defmodule Sidereon.GNSS.Ionosphere do
   end
 
   defp nequick_coeffs(_other), do: {:error, :bad_nequick_params}
+
+  defp nequick_arithmetic(opts) do
+    with {:ok, opts} <-
+           Options.validate(opts,
+             allowed: [:nequick_g_arithmetic],
+             on_error: fn
+               {:unknown, key} -> {:invalid_option, key}
+               _ -> {:invalid_option, :opts}
+             end
+           ) do
+      Terms.member(Keyword.get(opts, :nequick_g_arithmetic, :exact), [:exact, :fast], fn _ ->
+        {:invalid_option, :nequick_g_arithmetic}
+      end)
+    end
+  end
 
   @nequick_ray_doubles [
     :utc_hours,

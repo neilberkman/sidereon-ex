@@ -471,6 +471,9 @@ defmodule Sidereon.GNSS.Positioning do
   @typedoc "A `{satellite_id, pseudorange_m}` pseudorange observation."
   @type observation :: {String.t(), number()}
 
+  @typedoc "The arithmetic of NeQuick-G, see `Sidereon.GNSS.Ionosphere.nequick_g_stec/3`."
+  @type nequick_g_arithmetic :: :exact | :fast
+
   @typedoc """
   A Doppler observation as `{satellite_id, doppler_hz}`, or
   `{satellite_id, doppler_hz, carrier_hz}`, or
@@ -555,6 +558,13 @@ defmodule Sidereon.GNSS.Positioning do
       contains Galileo pseudoranges, NeQuick-G requires GAL coefficients in
       effect at reception. Missing coefficients give
       `{:error, {:missing_galileo_nequick_coefficients, 0}}`.
+    * `:nequick_g_arithmetic` - the arithmetic of NeQuick-G, `:exact` (default)
+      or `:fast`, see `Sidereon.GNSS.Ionosphere.nequick_g_stec/3`. It applies
+      where the solve evaluates NeQuick-G: a broadcast solve with
+      `galileo_ionosphere: :nequick_g` or an SP3 solve with `:galileo_nequick`,
+      for the Galileo pseudoranges when `:ionosphere` is enabled. In every other
+      solve it has no effect. Any other value returns
+      `{:error, {:invalid_option, :nequick_g_arithmetic}}`.
     * `:glonass_channels` - the GLONASS FDMA channel map `%{slot => channel}`
       (default `%{}`), where `slot` is the GLONASS satellite slot/PRN and
       `channel` is its FDMA frequency channel `k` (valid `[-7, +6]`), as carried
@@ -661,7 +671,7 @@ defmodule Sidereon.GNSS.Positioning do
   `{:selection_unsettled, passes}` (the satellite selection, re-made at every
   iterate as RTKLIB `estpos` makes it, did not settle within `passes` passes), or
   `{:invalid_option, key}` for a malformed `:huber`, `:huber_k`, `:huber_sigma`,
-  `:huber_max_iter` or `:pseudorange_code`.
+  `:huber_max_iter`, `:pseudorange_code` or `:nequick_g_arithmetic`.
 
   On a precise (SP3) source the satellite clock takes the relativistic term
   `-2 r·v / c²` RTKLIB `peph2pos` applies, formed from the interpolated
@@ -806,7 +816,8 @@ defmodule Sidereon.GNSS.Positioning do
   defp rtklib_options(opts) do
     base = Keyword.get(opts, :options)
 
-    with {:ok, %RtklibSppOptions{elevation_mask_rad: base_mask, fault_exclusion: base_excl}} <-
+    with :ok <- rtklib_no_nequick(opts),
+         {:ok, %RtklibSppOptions{elevation_mask_rad: base_mask, fault_exclusion: base_excl}} <-
            normalize_rtklib_struct(base) do
       mask = Keyword.get(opts, :elevation_mask_rad, base_mask)
       excl = Keyword.get(opts, :fault_exclusion, base_excl)
@@ -816,6 +827,20 @@ defmodule Sidereon.GNSS.Positioning do
       else
         {:error, %RtklibSppError{kind: :invalid_input, detail: %{}, message: "invalid elevation_mask_rad"}}
       end
+    end
+  end
+
+  # RTKLIB corrects every system with the Klobuchar model.
+  defp rtklib_no_nequick(opts) do
+    if Keyword.has_key?(opts, :nequick_g_arithmetic) do
+      {:error,
+       %RtklibSppError{
+         kind: :invalid_input,
+         detail: %{},
+         message: "solve_rtklib does not evaluate NeQuick-G and has no nequick_g_arithmetic option"
+       }}
+    else
+      :ok
     end
   end
 
@@ -950,8 +975,8 @@ defmodule Sidereon.GNSS.Positioning do
   to GPS L1 and omitted satellite clock drift defaults to zero.
 
   Options match the atmospheric, initial-guess, geodetic, GLONASS-channel,
-  `:pseudorange_code`, `:qzss_clock`, `:troposphere_model` and Huber options
-  from `solve/4`, plus `:earth_rotation` (`:rtklib_resdop` by default, or
+  `:pseudorange_code`, `:qzss_clock`, `:troposphere_model`,
+  `:nequick_g_arithmetic` and Huber options from `solve/4`, plus `:earth_rotation` (`:rtklib_resdop` by default, or
   `:range_derivative` for the exact time derivative of the Sagnac range term).
   This entry calls the core SPP+Doppler primitive directly and does not run the
   `:max_pdop` or `:coarse_search` policy layer.
@@ -991,7 +1016,8 @@ defmodule Sidereon.GNSS.Positioning do
   `:pressure_hpa`, `:temperature_k`, `:relative_humidity`, `:with_geodetic`,
   `:huber` (and `:huber_k`, `:huber_sigma`, `:huber_max_iter` only when
   `huber: true`), `:glonass_channels`, `:pseudorange_code`, `:qzss_clock`,
-  `:troposphere_model`, `:beidou_if_bias_corrected`, and `:galileo_ionosphere`
+  `:troposphere_model`, `:nequick_g_arithmetic`,
+  `:beidou_if_bias_corrected`, and `:galileo_ionosphere`
   (broadcast sources only). Policy and robust-FDE options (`:max_pdop`,
   `:max_gdop`, `:coarse_search`, `:robust`, `:noise_model`) are not run by this
   primitive and return `{:error, {:unsupported_option, key}}`; unknown or
@@ -1049,7 +1075,8 @@ defmodule Sidereon.GNSS.Positioning do
   The remaining options match `solve/4`: `:ionosphere`, `:troposphere`,
   `:klobuchar_alpha`, `:klobuchar_beta`, `:pressure_hpa`, `:temperature_k`,
   `:relative_humidity`, `:initial_guess`, `:with_geodetic`, `:glonass_channels`,
-  `:pseudorange_code`, `:qzss_clock` and `:troposphere_model`. The `:huber` and `:coarse_search` convergence aids are
+  `:pseudorange_code`, `:qzss_clock`, `:troposphere_model` and
+  `:nequick_g_arithmetic`, which applies to both paths. The `:huber` and `:coarse_search` convergence aids are
   not part of the fallback entry, which uses the reference solve on both paths.
   Only a broadcast fix uses the navigation product's BeiDou coefficients
   and the `:galileo_ionosphere` selection as in `solve_broadcast/4`.
@@ -1094,7 +1121,7 @@ defmodule Sidereon.GNSS.Positioning do
         pseudorange_code,
         qzss_clock,
         troposphere_model,
-        use_nequick?(opts),
+        broadcast_nequick(opts),
         extra_iono
       ]
 
@@ -1125,7 +1152,8 @@ defmodule Sidereon.GNSS.Positioning do
   unless a request's `epoch_opts` overrides them: `:ionosphere`, `:troposphere`,
   `:klobuchar_alpha`, `:klobuchar_beta`, `:pressure_hpa`, `:temperature_k`,
   `:relative_humidity`, `:initial_guess`, `:glonass_channels`, `:with_geodetic`,
-  `:pseudorange_code`, `:qzss_clock`, `:troposphere_model`, `:max_pdop`, `:coarse_search`, `:robust`, and the `:huber` reweighting levers
+  `:pseudorange_code`, `:qzss_clock`, `:troposphere_model`, `:galileo_nequick`,
+  `:nequick_g_arithmetic`, `:max_pdop`, `:coarse_search`, `:robust`, and the `:huber` reweighting levers
   (`:huber`, `:huber_k`, `:huber_sigma`, `:huber_max_iter`).
 
     * `:parallel` - fan the independent per-epoch solves across the crate's thread
@@ -1346,10 +1374,10 @@ defmodule Sidereon.GNSS.Positioning do
             apply(NIF, :spp_solve_with_doppler_options, args ++ [mode, extra_iono])
 
           {:broadcast, :rtklib_resdop} ->
-            apply(NIF, :spp_solve_broadcast_with_doppler, args ++ [use_nequick?(opts)])
+            apply(NIF, :spp_solve_broadcast_with_doppler, args ++ [broadcast_nequick(opts)])
 
           {:broadcast, mode} ->
-            apply(NIF, :spp_solve_broadcast_with_doppler_options, args ++ [use_nequick?(opts), mode])
+            apply(NIF, :spp_solve_broadcast_with_doppler_options, args ++ [broadcast_nequick(opts), mode])
         end
 
       decode_doppler_solution(result)
@@ -1394,7 +1422,8 @@ defmodule Sidereon.GNSS.Positioning do
     :pseudorange_code,
     :qzss_clock,
     :troposphere_model,
-    :galileo_ionosphere
+    :galileo_ionosphere,
+    :nequick_g_arithmetic
   ]
   @sp3_extra_iono_options [:beidou_klobuchar, :galileo_nequick, :sbas_iono_grid]
 
@@ -1540,7 +1569,7 @@ defmodule Sidereon.GNSS.Positioning do
       result =
         case source do
           :sp3 -> apply(NIF, :spp_solve_with_placement, args ++ [extra_iono])
-          :broadcast -> apply(NIF, :spp_solve_broadcast_with_placement, args ++ [use_nequick?(opts)])
+          :broadcast -> apply(NIF, :spp_solve_broadcast_with_placement, args ++ [broadcast_nequick(opts)])
         end
 
       Decode.decode(result)
@@ -1890,7 +1919,7 @@ defmodule Sidereon.GNSS.Positioning do
       result =
         case source do
           :sp3 -> apply(NIF, :spp_solve, args ++ [extra_iono])
-          :broadcast -> apply(NIF, :spp_solve_broadcast, args ++ [use_nequick?(opts)])
+          :broadcast -> apply(NIF, :spp_solve_broadcast, args ++ [broadcast_nequick(opts)])
         end
 
       Decode.decode(result)
@@ -1942,7 +1971,7 @@ defmodule Sidereon.GNSS.Positioning do
             {:spp_solve_exact, [handle, exact_handle], [extra_iono]}
 
           %Broadcast{handle: handle} ->
-            {:spp_solve_broadcast_exact, [handle, exact_handle], [use_nequick?(opts)]}
+            {:spp_solve_broadcast_exact, [handle, exact_handle], [broadcast_nequick(opts)]}
 
           {:ssr, %Broadcast{handle: broadcast}, %SSR{handle: store}, ssr_opts} ->
             size_policy =
@@ -1953,7 +1982,7 @@ defmodule Sidereon.GNSS.Positioning do
 
             {:spp_solve_ssr_exact, [broadcast, store, exact_handle],
              [
-               use_nequick?(opts),
+               broadcast_nequick(opts),
                Keyword.get(ssr_opts, :fallback_to_broadcast, false),
                Keyword.get(ssr_opts, :regional_providers, []),
                size_policy
@@ -2063,7 +2092,7 @@ defmodule Sidereon.GNSS.Positioning do
       if beidou == nil and galileo == nil and sbas == nil do
         {:ok, nil}
       else
-        {:ok, {beidou, galileo, sbas}}
+        {:ok, {beidou, galileo, sbas, nequick_g_arithmetic(opts)}}
       end
     end
   end
@@ -2139,13 +2168,29 @@ defmodule Sidereon.GNSS.Positioning do
   def validate_glonass_channels(_other), do: {:error, {:invalid_option, :glonass_channels}}
 
   @doc false
-  def use_nequick?(opts), do: Keyword.get(opts, :galileo_ionosphere) == :nequick_g
+  # The Galileo model of a broadcast solve at the NIF: `nil` for the GPS Klobuchar
+  # coefficients, or the arithmetic of NeQuick-G.
+  @spec broadcast_nequick(keyword()) :: nequick_g_arithmetic() | nil
+  def broadcast_nequick(opts) do
+    if Keyword.get(opts, :galileo_ionosphere) == :nequick_g, do: nequick_g_arithmetic(opts)
+  end
+
+  @doc false
+  @spec nequick_g_arithmetic(keyword()) :: nequick_g_arithmetic()
+  def nequick_g_arithmetic(opts), do: Keyword.get(opts, :nequick_g_arithmetic, :exact)
 
   @doc false
   def validate_galileo_model(opts) do
-    if Keyword.get(opts, :galileo_ionosphere, :gps_klobuchar) in [:gps_klobuchar, :nequick_g],
-      do: :ok,
-      else: {:error, {:invalid_option, :galileo_ionosphere}}
+    cond do
+      Keyword.get(opts, :galileo_ionosphere, :gps_klobuchar) not in [:gps_klobuchar, :nequick_g] ->
+        {:error, {:invalid_option, :galileo_ionosphere}}
+
+      nequick_g_arithmetic(opts) not in [:exact, :fast] ->
+        {:error, {:invalid_option, :nequick_g_arithmetic}}
+
+      true ->
+        :ok
+    end
   end
 
   @doc false

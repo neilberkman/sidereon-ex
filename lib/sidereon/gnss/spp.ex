@@ -73,7 +73,9 @@ defmodule Sidereon.GNSS.SPP do
 
     `qzss_clock`, `troposphere_model` and `galileo_ionosphere` record the model selectors applied
     during assembly and solve. `galileo_nequick` holds the broadcast GAL
-    coefficients when the epoch uses NeQuick-G.
+    coefficients when the epoch uses NeQuick-G. The inputs do not carry
+    `:nequick_g_arithmetic`: pass it to the solve of the inputs, which is exact
+    without it.
     """
 
     @enforce_keys [
@@ -143,6 +145,7 @@ defmodule Sidereon.GNSS.SPP do
           {:codes, %{String.t() => [String.t()]}}
           | {:ionosphere, boolean()}
           | {:galileo_ionosphere, :gps_klobuchar | :nequick_g}
+          | {:nequick_g_arithmetic, Positioning.nequick_g_arithmetic()}
           | {:troposphere, boolean()}
           | {:initial_guess, {number(), number(), number(), number()} | [number()]}
           | {:satellites, [String.t()]}
@@ -213,6 +216,11 @@ defmodule Sidereon.GNSS.SPP do
       With ionosphere correction enabled, NeQuick-G requires GAL coefficients for
       each epoch with Galileo pseudoranges. Missing data returns
       `{:error, {:missing_galileo_nequick_coefficients, epoch_index}}`.
+    * `:nequick_g_arithmetic` - `:exact` (default) or `:fast`, the arithmetic of
+      NeQuick-G in `solve_spp_from_rinex_obs/3`, see
+      `Sidereon.GNSS.Ionosphere.nequick_g_stec/3`. It has no effect with
+      `:gps_klobuchar`, nor on assembled inputs, which do not carry it. Any other
+      value returns `{:error, {:invalid_option, :nequick_g_arithmetic}}`.
     * `:initial_guess` - optional `{x_m, y_m, z_m, b_m}`; omitted uses the RINEX
       `APPROX POSITION XYZ` with zero clock.
     * `:satellites` - optional satellite id allow-list.
@@ -297,7 +305,7 @@ defmodule Sidereon.GNSS.SPP do
   defp call_inputs(source, obs, opts) do
     with :ok <- validate_models(opts),
          {:ok, assembly} <- assembly_options(opts) do
-      decode_inputs(NIF.spp_inputs_from_rinex_obs(source, obs, assembly), assembly.galileo_ionosphere)
+      decode_inputs(NIF.spp_inputs_from_rinex_obs(source, obs, assembly), galileo_ionosphere(opts))
     end
   rescue
     e in [ErlangError, ArgumentError] -> {:error, nif_error_reason(e)}
@@ -331,7 +339,7 @@ defmodule Sidereon.GNSS.SPP do
          {:ok, assembly} <- assembly_options(opts),
          {:ok, times} <- msm_times(messages, map_epoch) do
       rows = Enum.map(messages, &RTCM.msm_fields/1)
-      decode_inputs(NIF.spp_inputs_from_rtcm_msm(source_term, rows, times, assembly), assembly.galileo_ionosphere)
+      decode_inputs(NIF.spp_inputs_from_rtcm_msm(source_term, rows, times, assembly), galileo_ionosphere(opts))
     end
   rescue
     e in [ErlangError, ArgumentError] -> {:error, nif_error_reason(e)}
@@ -402,10 +410,15 @@ defmodule Sidereon.GNSS.SPP do
          robust: robust,
          qzss_clock: Keyword.get(opts, :qzss_clock, :gps),
          troposphere_model: Keyword.get(opts, :troposphere_model, :rtklib),
-         galileo_ionosphere: Keyword.get(opts, :galileo_ionosphere, :gps_klobuchar)
+         galileo_ionosphere: galileo_model(galileo_ionosphere(opts), Positioning.nequick_g_arithmetic(opts))
        }}
     end
   end
+
+  defp galileo_ionosphere(opts), do: Keyword.get(opts, :galileo_ionosphere, :gps_klobuchar)
+
+  defp galileo_model(:nequick_g, :fast), do: :nequick_g_fast
+  defp galileo_model(model, _arithmetic), do: model
 
   defp codes_arg(nil), do: nil
 

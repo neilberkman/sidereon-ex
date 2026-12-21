@@ -203,7 +203,7 @@ defmodule Sidereon.NIF do
         _pseudorange_code,
         _qzss_clock,
         _troposphere_model,
-        _use_nequick
+        _nequick
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def predict_passes(
@@ -1238,7 +1238,7 @@ defmodule Sidereon.NIF do
         _pseudorange_code,
         _qzss_clock,
         _troposphere_model,
-        _use_nequick,
+        _nequick,
         _fallback_to_broadcast,
         _regional_providers,
         _size_policy
@@ -1538,7 +1538,7 @@ defmodule Sidereon.NIF do
         _glonass_channels,
         _qzss_clock,
         _troposphere_model,
-        _use_nequick
+        _nequick
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def sbas_spp_solve_broadcast_exact(
@@ -1564,7 +1564,7 @@ defmodule Sidereon.NIF do
         _glonass_channels,
         _qzss_clock,
         _troposphere_model,
-        _use_nequick
+        _nequick
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def sbas_spp_solve_broadcast_with_iono_options(
@@ -1590,7 +1590,7 @@ defmodule Sidereon.NIF do
         _glonass_channels,
         _qzss_clock,
         _troposphere_model,
-        _use_nequick,
+        _nequick,
         _sbas_iono_grid,
         _sbas_iono_variance_model
       ), do: :erlang.nif_error(:nif_not_loaded)
@@ -1618,7 +1618,7 @@ defmodule Sidereon.NIF do
         _glonass_channels,
         _qzss_clock,
         _troposphere_model,
-        _use_nequick,
+        _nequick,
         _sbas_iono_grid,
         _sbas_iono_variance_model
       ), do: :erlang.nif_error(:nif_not_loaded)
@@ -2438,7 +2438,7 @@ defmodule Sidereon.NIF do
         _pseudorange_code,
         _qzss_clock,
         _troposphere_model,
-        _use_nequick
+        _nequick
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def spp_solve_with_doppler(
@@ -2486,7 +2486,7 @@ defmodule Sidereon.NIF do
         _pseudorange_code,
         _qzss_clock,
         _troposphere_model,
-        _use_nequick
+        _nequick
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def spp_solve_with_doppler_options(
@@ -2535,7 +2535,7 @@ defmodule Sidereon.NIF do
         _pseudorange_code,
         _qzss_clock,
         _troposphere_model,
-        _use_nequick,
+        _nequick,
         _earth_rotation
       ), do: :erlang.nif_error(:nif_not_loaded)
 
@@ -2586,7 +2586,7 @@ defmodule Sidereon.NIF do
         _pseudorange_code,
         _qzss_clock,
         _troposphere_model,
-        _use_nequick
+        _nequick
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def spp_solve_with_fallback(
@@ -2610,7 +2610,7 @@ defmodule Sidereon.NIF do
         _pseudorange_code,
         _qzss_clock,
         _troposphere_model,
-        _use_nequick,
+        _nequick,
         _extra_iono
       ), do: :erlang.nif_error(:nif_not_loaded)
 
@@ -2634,7 +2634,8 @@ defmodule Sidereon.NIF do
         _with_geodetic,
         _robust,
         _qzss_clock,
-        _troposphere_model
+        _troposphere_model,
+        _nequick_g_arithmetic
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def static_positioning_solve_broadcast(
@@ -2644,7 +2645,8 @@ defmodule Sidereon.NIF do
         _with_geodetic,
         _robust,
         _qzss_clock,
-        _troposphere_model
+        _troposphere_model,
+        _nequick_g_arithmetic
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def spp_residual_rms_m(_residuals_m), do: :erlang.nif_error(:nif_not_loaded)
@@ -2740,7 +2742,7 @@ defmodule Sidereon.NIF do
         _pseudorange_code,
         _qzss_clock,
         _troposphere_model,
-        _use_nequick
+        _nequick
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def qc_robust_fde_sp3(
@@ -2797,7 +2799,7 @@ defmodule Sidereon.NIF do
         _pseudorange_code,
         _qzss_clock,
         _troposphere_model,
-        _use_nequick,
+        _nequick,
         _robust_config
       ), do: :erlang.nif_error(:nif_not_loaded)
 
@@ -2828,7 +2830,8 @@ defmodule Sidereon.NIF do
         _station_height_m,
         _satellite_lon_deg,
         _satellite_lat_deg,
-        _satellite_height_m
+        _satellite_height_m,
+        _arithmetic
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def nequick_g_delay_m(
@@ -2843,7 +2846,8 @@ defmodule Sidereon.NIF do
         _satellite_lon_deg,
         _satellite_lat_deg,
         _satellite_height_m,
-        _frequency_hz
+        _frequency_hz,
+        _arithmetic
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def ionex_parse(_bytes), do: :erlang.nif_error(:nif_not_loaded)

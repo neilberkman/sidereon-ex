@@ -8,6 +8,30 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `:nequick_g_arithmetic` chooses the arithmetic of the 3D NeQuick-G model:
+  `:exact`, the default, or `:fast`, which is double arithmetic.
+  - `Sidereon.GNSS.Ionosphere.nequick_g_stec/3` and `nequick_g_delay/4` take it,
+    and so do the solves that can evaluate NeQuick-G:
+    `Sidereon.GNSS.Positioning` (`solve/3,4`, `solve_broadcast/3,4`,
+    `solve_at_exact_epoch/4,5`, `solve_ssr_at_exact_epoch/5,6`, `solve_batch/2,3`
+    with a choice per epoch, `solve_with_doppler/4,5`,
+    `solve_with_placement_pseudoranges/4,5`, `solve_with_fallback/4,5`),
+    `Sidereon.GNSS.QC` (`fde/3,4`, `robust_fde/3,4`),
+    `Sidereon.GNSS.StaticPositioning.solve/2,3` for all its epochs together,
+    `Sidereon.GNSS.SBAS` (`solve_broadcast/5,6`,
+    `solve_broadcast_at_exact_epoch/6,7`) and
+    `Sidereon.GNSS.SPP.solve_spp_from_rinex_obs/2,3`. It has no effect in a solve
+    that does not use NeQuick-G. Assembled inputs do not carry it.
+  - One ray takes 0.63 ms with `:exact` and 0.12 ms with `:fast` in the median on
+    an Apple M4 core.
+  - The largest error of `:fast` found is `1.7e-12` relative and `3.0e-11` TECU in
+    750,000 random rays from the ground to navigation satellites at ordinary
+    activity, and `1.1e-11` relative in 56,600 rays of all kinds. Where rounding
+    decides a comparison the other way it is larger, which none of these rays met:
+    `7.0e-3` relative and 0.52 TECU were found where the acceptance of an
+    integration panel is decided by a margin of `1e-13` or less, and `6.7e-10`
+    relative and `3.9e-8` TECU for a point `5e-6` degrees above a row of the MODIP
+    grid, up to rounding.
 - Optional seven-element 3-hour geomagnetic Ap history (`:ap_array`, accepting
   a 7-element list from `Sidereon.SpaceWeather.ap_array_at/2` or a
   `Sidereon.SpaceWeather.ApHistory` struct from
@@ -355,12 +379,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `:galileo_nequick` (`Sidereon.GNSS.SPP` `solve_spp_from_rinex_obs/2,3`,
   `Sidereon.GNSS.Positioning`, `Sidereon.GNSS.StaticPositioning`,
   `Sidereon.GNSS.QC`, and `Sidereon.GNSS.SBAS` when no SBAS ionospheric grid
-  applies) fix wrong delays for a receiver at a pole (shifting polar slant TEC
-  by up to 500 TECU, or 80 m on E1) and wrap large longitudes accurately.
-  Realistic non-polar rays change by up to 6e-12 TECU (9e-13 m on E1),
-  unobstructed high-altitude two-leg limb rays and very large finite longitudes
-  are now accepted, and dipping near-surface chords return
-  `{:error, :invalid_input}`.
+  applies) now return the exact value of the published equations for the given
+  doubles, rounded once to the nearest double. An exact ray takes about six
+  times as long as in 4.6.0, 0.63 ms instead of 0.10 ms in the median on an
+  Apple M4 core; a solve evaluates a ray that it needs again only once, as long
+  as it has at most 114,688 different rays. `nequick_g_arithmetic: :fast` keeps
+  the speed. Across 12,000 rays from ground receivers to navigation satellites,
+  slant TEC changes by up to `4e-7` TECU, and in 99% of them by less than
+  `7e-12` TECU (`2e-12` m). Wrong delays for a receiver at a pole are fixed,
+  which shifts polar slant TEC by up to 500 TECU, or 80 m on E1, and large
+  longitudes wrap without loss. Unobstructed high-altitude two-leg limb rays and
+  very large finite longitudes are now accepted, and dipping near-surface chords
+  return `{:error, :invalid_input}`.
 - `Sidereon.Atmosphere.density/2,3`, `Sidereon.Drag` (`acceleration/2`,
   `estimate_decay/2,3`, `estimate_decay_with_context/3,4`,
   `estimate_decay_with_source_and_context/4,5`), and numerical drag propagation
