@@ -29,9 +29,20 @@ defmodule Sidereon.Validation.Terms do
   def binary(value, _on_error) when is_binary(value), do: {:ok, value}
   def binary(value, on_error), do: {:error, on_error.(value)}
 
-  @doc "Require `value` to be a list."
+  @doc "Require `value` to be a valid UTF-8 binary string."
+  @spec text(term(), (term() -> term())) :: {:ok, String.t()} | {:error, term()}
+  def text(value, on_error) when is_binary(value) do
+    if String.valid?(value), do: {:ok, value}, else: {:error, on_error.(value)}
+  end
+
+  def text(value, on_error), do: {:error, on_error.(value)}
+
+  @doc "Require `value` to be a proper list."
   @spec list(term(), (term() -> term())) :: {:ok, list()} | {:error, term()}
-  def list(value, _on_error) when is_list(value), do: {:ok, value}
+  def list(value, on_error) when is_list(value) do
+    if List.improper?(value), do: {:error, on_error.(value)}, else: {:ok, value}
+  end
+
   def list(value, on_error), do: {:error, on_error.(value)}
 
   @doc "Require `value` to be a boolean."
@@ -49,7 +60,10 @@ defmodule Sidereon.Validation.Terms do
     {:ok, scale |> Atom.to_string() |> String.upcase()}
   end
 
-  def scale_label(scale, _on_error) when is_binary(scale), do: {:ok, scale}
+  def scale_label(scale, on_error) when is_binary(scale) do
+    if String.valid?(scale), do: {:ok, scale}, else: {:error, on_error.(scale)}
+  end
+
   def scale_label(other, on_error), do: {:error, on_error.(other)}
 
   @doc """
@@ -61,7 +75,10 @@ defmodule Sidereon.Validation.Terms do
     {:ok, code |> Atom.to_string() |> String.replace("-", "_")}
   end
 
-  def code_label(code, _on_error) when is_binary(code), do: {:ok, code}
+  def code_label(code, on_error) when is_binary(code) do
+    if String.valid?(code), do: {:ok, code}, else: {:error, on_error.(code)}
+  end
+
   def code_label(other, on_error), do: {:error, on_error.(other)}
 
   @doc """

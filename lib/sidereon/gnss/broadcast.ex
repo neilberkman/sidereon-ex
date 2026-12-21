@@ -847,7 +847,7 @@ defmodule Sidereon.GNSS.Broadcast do
             {:ok, Broadcast.modern_nav_message() | nil} | {:error, term()}
     def from_rinex(system, token) do
       with {:ok, letter} <- encode_system_letter(system),
-           {:ok, token_bin} <- Terms.binary(token, fn _ -> :invalid_input end) do
+           {:ok, token_bin} <- Terms.text(token, fn _ -> :invalid_input end) do
         case NIF.broadcast_modern_nav_message_from_rinex(letter, token_bin) do
           nil -> {:ok, nil}
           label when is_binary(label) -> {:ok, Broadcast.decode_modern_message(label)}
@@ -877,7 +877,11 @@ defmodule Sidereon.GNSS.Broadcast do
     defp encode_system_letter(:qzss), do: {:ok, "J"}
     defp encode_system_letter(:sbas), do: {:ok, "S"}
     defp encode_system_letter(:navic), do: {:ok, "I"}
-    defp encode_system_letter(letter) when is_binary(letter) and byte_size(letter) == 1, do: {:ok, letter}
+
+    defp encode_system_letter(letter) when is_binary(letter) and byte_size(letter) == 1 do
+      Terms.text(letter, fn _ -> :invalid_input end)
+    end
+
     defp encode_system_letter(_), do: {:error, :invalid_input}
   end
 
@@ -1107,7 +1111,7 @@ defmodule Sidereon.GNSS.Broadcast do
     @doc "Parse a single RINEX 4 ephemeris frame starting with its `> EPH` marker."
     @spec from_rinex(String.t()) :: {:ok, t()} | {:error, term()}
     def from_rinex(frame) do
-      with {:ok, text} <- Terms.binary(frame, fn _ -> :invalid_input end) do
+      with {:ok, text} <- Terms.text(frame, fn _ -> :invalid_input end) do
         case NIF.broadcast_modern_record_from_rinex(text) do
           {:ok, map} -> {:ok, Broadcast.decode_modern_record(map)}
           {:error, _} = err -> err
@@ -1343,7 +1347,7 @@ defmodule Sidereon.GNSS.Broadcast do
   """
   @spec parse(String.t(), keyword()) :: {:ok, t()} | {:error, term()}
   def parse(text, opts \\ []) do
-    with {:ok, text} <- Terms.binary(text, fn _ -> :invalid_input end),
+    with {:ok, text} <- Terms.text(text, fn _ -> :invalid_input end),
          {:ok, opts} <- validate_parse_options(opts),
          {:ok, pref_str} <- encode_preference(Keyword.get(opts, :message_preference, :legacy)),
          {:ok, policy_str} <- encode_selection_policy(Keyword.get(opts, :selection_policy, :rtklib_nearest_reference)),
@@ -1560,7 +1564,7 @@ defmodule Sidereon.GNSS.Broadcast do
   @spec parse_rinex_modern_records(String.t()) ::
           {:ok, [ModernBroadcastRecord.t()]} | {:error, term()}
   def parse_rinex_modern_records(text) do
-    with {:ok, text} <- Terms.binary(text, fn _ -> :invalid_input end) do
+    with {:ok, text} <- Terms.text(text, fn _ -> :invalid_input end) do
       case NIF.rinex_nav_parse_modern_records(text) do
         {:ok, records} -> {:ok, Enum.map(records, &decode_modern_record/1)}
         {:error, _} = err -> err
@@ -1581,10 +1585,9 @@ defmodule Sidereon.GNSS.Broadcast do
   """
   @spec encode_rinex_modern_nav([ModernBroadcastRecord.t()], keyword()) ::
           {:ok, String.t()} | {:error, term()}
-  def encode_rinex_modern_nav(records, opts \\ [])
-
-  def encode_rinex_modern_nav(records, opts) when is_list(records) do
-    with {:ok, opts} <-
+  def encode_rinex_modern_nav(records, opts \\ []) do
+    with {:ok, records} <- Terms.list(records, fn _ -> :invalid_input end),
+         {:ok, opts} <-
            Options.validate(opts,
              allowed: [:version],
              on_error: fn
@@ -1599,8 +1602,6 @@ defmodule Sidereon.GNSS.Broadcast do
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :rinex_nav_encode_modern)
   end
-
-  def encode_rinex_modern_nav(_records, _opts), do: {:error, :invalid_input}
 
   @doc """
   Return a broadcast store configured with `preference` (`:legacy` or `:modern`).
@@ -1644,8 +1645,9 @@ defmodule Sidereon.GNSS.Broadcast do
   modern BeiDou CNAV / NavIC L1 collection.
   """
   @spec extend_modern_records(t(), [ModernBroadcastRecord.t()]) :: {:ok, t()} | {:error, term()}
-  def extend_modern_records(%__MODULE__{handle: handle}, records) when is_list(records) do
-    with {:ok, encoded_records} <- encode_modern_record_list(records) do
+  def extend_modern_records(%__MODULE__{handle: handle}, records) do
+    with {:ok, records} <- Terms.list(records, fn _ -> :invalid_input end),
+         {:ok, encoded_records} <- encode_modern_record_list(records) do
       case NIF.broadcast_extend_modern_records(handle, encoded_records) do
         {:ok, new_handle} when is_reference(new_handle) -> {:ok, %__MODULE__{handle: new_handle}}
         {:error, _} = err -> err
@@ -2449,7 +2451,7 @@ defmodule Sidereon.GNSS.Broadcast do
 
   @doc false
   def encode_modern_record(%ModernBroadcastRecord{} = r) do
-    with {:ok, sat} <- Terms.binary(r.satellite_id, fn _ -> :invalid_input end),
+    with {:ok, sat} <- Terms.text(r.satellite_id, fn _ -> :invalid_input end),
          {:ok, msg} <- encode_modern_message(r.message),
          {:ok, ep} <- encode_nav_epoch(r.clock_epoch),
          {:ok, toc} <- encode_week_tow_checked(r.toc),
@@ -2497,7 +2499,7 @@ defmodule Sidereon.GNSS.Broadcast do
   defp encode_nav_epoch(_), do: {:error, :invalid_input}
 
   defp encode_week_tow_checked(%WeekTow{system: sys, week: w, tow_s: tow}) do
-    with {:ok, sys} <- Terms.binary(sys, fn _ -> :invalid_input end),
+    with {:ok, sys} <- Terms.text(sys, fn _ -> :invalid_input end),
          {:ok, w} <- Numbers.integer(w, :u32, on_error: fn _ -> :invalid_input end),
          {:ok, tow} <- req_finite(tow) do
       {:ok, %{system: sys, week: w, tow_s: tow}}

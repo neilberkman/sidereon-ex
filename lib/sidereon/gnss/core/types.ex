@@ -15,10 +15,10 @@ defmodule Sidereon.GNSS.Core.Types do
 
   def normalize_ecef(_value, error_tag), do: {:error, error_tag}
 
-  def parse_sat_id(<<letter::binary-size(1), rest::binary>>) do
+  def parse_sat_id(<<c, rest::binary>> = sat_id) when c < 128 do
     case Integer.parse(rest) do
-      {prn, ""} when prn >= 0 and prn <= 255 -> {:ok, String.upcase(letter), prn}
-      _ -> {:error, {:bad_sat_id, letter <> rest}}
+      {prn, ""} when prn >= 0 and prn <= 255 -> {:ok, String.upcase(<<c>>), prn}
+      _ -> {:error, {:bad_sat_id, sat_id}}
     end
   end
 

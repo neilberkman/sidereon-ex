@@ -30,7 +30,6 @@ defmodule Sidereon.Astro.BodyFrames do
   alias Sidereon.Astro.BodyFrames
   alias Sidereon.Ephemeris
   alias Sidereon.NIF
-  alias Sidereon.NifCall
   alias Sidereon.Validation.{NativeResult, Numbers, Options, Terms}
 
   @type vec3 :: {float(), float(), float()}
@@ -279,8 +278,11 @@ defmodule Sidereon.Astro.BodyFrames do
 
     @doc "NAIF integer identifier of the body at the center of `frame`."
     @spec center_body_id(t()) :: {:ok, integer()} | {:error, BodyFrameError.t()}
-    def center_body_id(%__MODULE__{center_body_id: id}) when is_integer(id), do: {:ok, id}
-    def center_body_id(_), do: {:error, BodyFrameError.invalid("frame", "expected %BodyFixedFrame{}")}
+    def center_body_id(frame) do
+      with {:ok, validated} <- validate(frame) do
+        {:ok, validated.center_body_id}
+      end
+    end
 
     @doc false
     def from_nif(%{kind: kind, body: body, series: series, frame_id: fid, center_body_id: cid}) do
@@ -288,27 +290,67 @@ defmodule Sidereon.Astro.BodyFrames do
     end
 
     @doc false
-    def to_nif(%__MODULE__{kind: :iau, body: body}) when is_atom(body) and not is_nil(body),
-      do: {:ok, {:iau, Atom.to_string(body)}}
+    def validate(%__MODULE__{kind: :iau, body: body, series: nil, frame_id: nil, center_body_id: cid})
+        when is_atom(body) and not is_nil(body) and not is_boolean(body) do
+      with {:ok, %{body: canonical_body, naif_id: expected_id, frame: canonical_frame}} <-
+             BodyFrames.iau_body_info(body) do
+        cond do
+          body != canonical_body ->
+            {:error, BodyFrameError.invalid("body", "must match canonical IAU body atom")}
 
-    def to_nif(%__MODULE__{kind: :moon_pa, series: s}) when s in [:de421, :de440], do: {:ok, {:moon_pa, s}}
+          cid != expected_id ->
+            {:error, BodyFrameError.invalid("center_body_id", "must match NAIF ID for IAU body")}
 
-    def to_nif(%__MODULE__{kind: :moon_me, series: s}) when s in [:de421, :de440], do: {:ok, {:moon_me, s}}
-
-    def to_nif(%__MODULE__{kind: :pck_frame, frame_id: fid, center_body_id: bid}) do
-      with {:ok, fid} <-
-             Numbers.integer(fid, :i32,
-               on_error: fn _ -> BodyFrameError.invalid("frame_id", "must be an i32 integer") end
-             ),
-           {:ok, bid} <-
-             Numbers.integer(bid, :i32,
-               on_error: fn _ -> BodyFrameError.invalid("body_id", "must be an i32 integer") end
-             ) do
-        {:ok, {:pck_frame, fid, bid}}
+          true ->
+            {:ok, canonical_frame}
+        end
       end
     end
 
-    def to_nif(_), do: {:error, BodyFrameError.invalid("frame", "expected %BodyFixedFrame{}")}
+    def validate(%__MODULE__{kind: :moon_pa, body: nil, series: s, frame_id: nil, center_body_id: cid} = frame)
+        when s in [:de421, :de440] do
+      if cid == BodyFrames.naif_moon_id() do
+        {:ok, frame}
+      else
+        {:error, BodyFrameError.invalid("center_body_id", "must equal NAIF Moon ID (301)")}
+      end
+    end
+
+    def validate(%__MODULE__{kind: :moon_me, body: nil, series: s, frame_id: nil, center_body_id: cid} = frame)
+        when s in [:de421, :de440] do
+      if cid == BodyFrames.naif_moon_id() do
+        {:ok, frame}
+      else
+        {:error, BodyFrameError.invalid("center_body_id", "must equal NAIF Moon ID (301)")}
+      end
+    end
+
+    def validate(%__MODULE__{kind: :pck_frame, body: nil, series: nil, frame_id: fid, center_body_id: bid} = frame) do
+      with {:ok, _fid} <-
+             Numbers.integer(fid, :i32,
+               on_error: fn _ -> BodyFrameError.invalid("frame_id", "must be an i32 integer") end
+             ),
+           {:ok, _bid} <-
+             Numbers.integer(bid, :i32,
+               on_error: fn _ -> BodyFrameError.invalid("body_id", "must be an i32 integer") end
+             ) do
+        {:ok, frame}
+      end
+    end
+
+    def validate(_), do: {:error, BodyFrameError.invalid("frame", "expected valid %BodyFixedFrame{}")}
+
+    @doc false
+    def to_nif(frame) do
+      with {:ok, validated} <- validate(frame) do
+        case validated do
+          %__MODULE__{kind: :iau, body: body} -> {:ok, {:iau, Atom.to_string(body)}}
+          %__MODULE__{kind: :moon_pa, series: s} -> {:ok, {:moon_pa, s}}
+          %__MODULE__{kind: :moon_me, series: s} -> {:ok, {:moon_me, s}}
+          %__MODULE__{kind: :pck_frame, frame_id: fid, center_body_id: bid} -> {:ok, {:pck_frame, fid, bid}}
+        end
+      end
+    end
   end
 
   defmodule BodyFixedPositionKm do
@@ -606,7 +648,6 @@ defmodule Sidereon.Astro.BodyFrames do
 
     alias BodyFrames.{BodyOrientation, PckError, PckSegmentDescriptor, PckTransform}
     alias Sidereon.NIF
-    alias Sidereon.NifCall
     alias Sidereon.Validation.{Numbers, Terms}
 
     @enforce_keys [:handle]
@@ -624,21 +665,20 @@ defmodule Sidereon.Astro.BodyFrames do
         end
       end
     rescue
-      e in ErlangError -> {:error, PckError.invalid_field("bytes", NifCall.describe(e))}
+      e in ErlangError -> {:error, PckError.invalid_field("bytes", BodyFrames.native_error_reason(e, __STACKTRACE__))}
     end
 
     @doc "Load and parse a binary PCK kernel from a filesystem path."
     @spec load(String.t()) :: {:ok, t()} | {:error, PckError.t()}
     def load(path) do
-      with {:ok, p} <- Terms.binary(path, fn _ -> PckError.invalid_field("path", "expected binary path") end),
-           true <- String.valid?(p) || {:error, PckError.invalid_field("path", "expected valid UTF-8 path")} do
+      with {:ok, p} <- Terms.text(path, fn _ -> PckError.invalid_field("path", "expected valid UTF-8 path") end) do
         case NIF.body_frames_pck_load(p) do
           {:ok, handle} -> {:ok, %__MODULE__{handle: handle}}
           {:error, err} -> {:error, PckError.from_nif(err)}
         end
       end
     rescue
-      e in ErlangError -> {:error, PckError.invalid_field("path", NifCall.describe(e))}
+      e in ErlangError -> {:error, PckError.invalid_field("path", BodyFrames.native_error_reason(e, __STACKTRACE__))}
     end
 
     @doc "Return parsed DAF file-record metadata."
@@ -646,7 +686,7 @@ defmodule Sidereon.Astro.BodyFrames do
     def file_record(%__MODULE__{handle: handle}) do
       {:ok, NIF.body_frames_pck_file_record(handle)}
     rescue
-      e in ErlangError -> {:error, PckError.invalid_field("pck", NifCall.describe(e))}
+      e in ErlangError -> {:error, PckError.invalid_field("pck", BodyFrames.native_error_reason(e, __STACKTRACE__))}
     end
 
     def file_record(_), do: {:error, PckError.invalid_field("pck", "expected %BinaryPck{}")}
@@ -654,9 +694,12 @@ defmodule Sidereon.Astro.BodyFrames do
     @doc "Return parsed segment descriptors in DAF summary order."
     @spec segments(t()) :: {:ok, [PckSegmentDescriptor.t()]} | {:error, PckError.t()}
     def segments(%__MODULE__{handle: handle}) do
-      {:ok, handle |> NIF.body_frames_pck_segments() |> Enum.map(&PckSegmentDescriptor.from_nif/1)}
+      case NIF.body_frames_pck_segments(handle) do
+        {:ok, segs} -> {:ok, Enum.map(segs, &PckSegmentDescriptor.from_nif/1)}
+        {:error, err} -> {:error, PckError.from_nif(err)}
+      end
     rescue
-      e in ErlangError -> {:error, PckError.invalid_field("pck", NifCall.describe(e))}
+      e in ErlangError -> {:error, PckError.invalid_field("pck", BodyFrames.native_error_reason(e, __STACKTRACE__))}
     end
 
     def segments(_), do: {:error, PckError.invalid_field("pck", "expected %BinaryPck{}")}
@@ -673,7 +716,7 @@ defmodule Sidereon.Astro.BodyFrames do
         end
       end
     rescue
-      e in ErlangError -> {:error, PckError.invalid_field("pck", NifCall.describe(e))}
+      e in ErlangError -> {:error, PckError.invalid_field("pck", BodyFrames.native_error_reason(e, __STACKTRACE__))}
     end
 
     def raw_transform(_, _, _), do: {:error, PckError.invalid_field("pck", "expected %BinaryPck{}")}
@@ -695,7 +738,7 @@ defmodule Sidereon.Astro.BodyFrames do
         end
       end
     rescue
-      e in ErlangError -> {:error, PckError.invalid_field("pck", NifCall.describe(e))}
+      e in ErlangError -> {:error, PckError.invalid_field("pck", BodyFrames.native_error_reason(e, __STACKTRACE__))}
     end
 
     def orientation(_, _, _, _), do: {:error, PckError.invalid_field("pck", "expected %BinaryPck{}")}
@@ -717,7 +760,7 @@ defmodule Sidereon.Astro.BodyFrames do
         end
       end
     rescue
-      e in ErlangError -> {:error, PckError.invalid_field("pck", NifCall.describe(e))}
+      e in ErlangError -> {:error, PckError.invalid_field("pck", BodyFrames.native_error_reason(e, __STACKTRACE__))}
     end
 
     def transform_from_inertial_frame(_, _, _, _), do: {:error, PckError.invalid_field("pck", "expected %BinaryPck{}")}
@@ -732,7 +775,6 @@ defmodule Sidereon.Astro.BodyFrames do
 
     alias BodyFrames.{BinaryPck, BodyOrientation, PckError, PckTransform}
     alias Sidereon.NIF
-    alias Sidereon.NifCall
     alias Sidereon.Validation.{Numbers, Terms}
 
     @enforce_keys [:handle]
@@ -749,7 +791,7 @@ defmodule Sidereon.Astro.BodyFrames do
     def push(%__MODULE__{handle: h}, %BinaryPck{handle: p}) do
       {:ok, %__MODULE__{handle: NIF.body_frames_pck_kernels_push(h, p)}}
     rescue
-      e in ErlangError -> {:error, PckError.invalid_field("kernels", NifCall.describe(e))}
+      e in ErlangError -> {:error, PckError.invalid_field("kernels", BodyFrames.native_error_reason(e, __STACKTRACE__))}
     end
 
     def push(_, _), do: {:error, PckError.invalid_field("kernels", "expected %BinaryPckKernels{} and %BinaryPck{}")}
@@ -764,7 +806,7 @@ defmodule Sidereon.Astro.BodyFrames do
         end
       end
     rescue
-      e in ErlangError -> {:error, PckError.invalid_field("bytes", NifCall.describe(e))}
+      e in ErlangError -> {:error, PckError.invalid_field("bytes", BodyFrames.native_error_reason(e, __STACKTRACE__))}
     end
 
     def push_bytes(_, _), do: {:error, PckError.invalid_field("kernels", "expected %BinaryPckKernels{}")}
@@ -772,15 +814,14 @@ defmodule Sidereon.Astro.BodyFrames do
     @doc "Load a PCK file from `path` and return a new pool with it appended at highest precedence."
     @spec load(t(), String.t()) :: {:ok, t()} | {:error, PckError.t()}
     def load(%__MODULE__{handle: h}, path) do
-      with {:ok, p} <- Terms.binary(path, fn _ -> PckError.invalid_field("path", "expected binary path") end),
-           true <- String.valid?(p) || {:error, PckError.invalid_field("path", "expected valid UTF-8 path")} do
+      with {:ok, p} <- Terms.text(path, fn _ -> PckError.invalid_field("path", "expected valid UTF-8 path") end) do
         case NIF.body_frames_pck_kernels_load(h, p) do
           {:ok, next} -> {:ok, %__MODULE__{handle: next}}
           {:error, err} -> {:error, PckError.from_nif(err)}
         end
       end
     rescue
-      e in ErlangError -> {:error, PckError.invalid_field("path", NifCall.describe(e))}
+      e in ErlangError -> {:error, PckError.invalid_field("path", BodyFrames.native_error_reason(e, __STACKTRACE__))}
     end
 
     def load(_, _), do: {:error, PckError.invalid_field("kernels", "expected %BinaryPckKernels{}")}
@@ -790,7 +831,7 @@ defmodule Sidereon.Astro.BodyFrames do
     def len(%__MODULE__{handle: h}) do
       {:ok, NIF.body_frames_pck_kernels_len(h)}
     rescue
-      e in ErlangError -> {:error, PckError.invalid_field("kernels", NifCall.describe(e))}
+      e in ErlangError -> {:error, PckError.invalid_field("kernels", BodyFrames.native_error_reason(e, __STACKTRACE__))}
     end
 
     def len(_), do: {:error, PckError.invalid_field("kernels", "expected %BinaryPckKernels{}")}
@@ -800,7 +841,7 @@ defmodule Sidereon.Astro.BodyFrames do
     def empty?(%__MODULE__{handle: h}) do
       {:ok, NIF.body_frames_pck_kernels_is_empty(h)}
     rescue
-      e in ErlangError -> {:error, PckError.invalid_field("kernels", NifCall.describe(e))}
+      e in ErlangError -> {:error, PckError.invalid_field("kernels", BodyFrames.native_error_reason(e, __STACKTRACE__))}
     end
 
     def empty?(_), do: {:error, PckError.invalid_field("kernels", "expected %BinaryPckKernels{}")}
@@ -810,7 +851,7 @@ defmodule Sidereon.Astro.BodyFrames do
     def kernels(%__MODULE__{handle: h}) do
       {:ok, h |> NIF.body_frames_pck_kernels_list() |> Enum.map(&%BinaryPck{handle: &1})}
     rescue
-      e in ErlangError -> {:error, PckError.invalid_field("kernels", NifCall.describe(e))}
+      e in ErlangError -> {:error, PckError.invalid_field("kernels", BodyFrames.native_error_reason(e, __STACKTRACE__))}
     end
 
     def kernels(_), do: {:error, PckError.invalid_field("kernels", "expected %BinaryPckKernels{}")}
@@ -827,7 +868,7 @@ defmodule Sidereon.Astro.BodyFrames do
         end
       end
     rescue
-      e in ErlangError -> {:error, PckError.invalid_field("kernels", NifCall.describe(e))}
+      e in ErlangError -> {:error, PckError.invalid_field("kernels", BodyFrames.native_error_reason(e, __STACKTRACE__))}
     end
 
     def raw_transform(_, _, _), do: {:error, PckError.invalid_field("kernels", "expected %BinaryPckKernels{}")}
@@ -849,7 +890,7 @@ defmodule Sidereon.Astro.BodyFrames do
         end
       end
     rescue
-      e in ErlangError -> {:error, PckError.invalid_field("kernels", NifCall.describe(e))}
+      e in ErlangError -> {:error, PckError.invalid_field("kernels", BodyFrames.native_error_reason(e, __STACKTRACE__))}
     end
 
     def orientation(_, _, _, _), do: {:error, PckError.invalid_field("kernels", "expected %BinaryPckKernels{}")}
@@ -871,7 +912,7 @@ defmodule Sidereon.Astro.BodyFrames do
         end
       end
     rescue
-      e in ErlangError -> {:error, PckError.invalid_field("kernels", NifCall.describe(e))}
+      e in ErlangError -> {:error, PckError.invalid_field("kernels", BodyFrames.native_error_reason(e, __STACKTRACE__))}
     end
 
     def transform_from_inertial_frame(_, _, _, _),
@@ -915,7 +956,12 @@ defmodule Sidereon.Astro.BodyFrames do
 
     @doc "Return `{a_km, b_km, c_km}`."
     @spec radii_km(t()) :: {:ok, BodyFrames.vec3()} | {:error, BodyFrameError.t()}
-    def radii_km(%__MODULE__{a_km: a, b_km: b, c_km: c}), do: {:ok, {a, b, c}}
+    def radii_km(%__MODULE__{a_km: a, b_km: b, c_km: c}) do
+      with {:ok, %__MODULE__{a_km: af, b_km: bf, c_km: cf}} <- triaxial(a, b, c) do
+        {:ok, {af, bf, cf}}
+      end
+    end
+
     def radii_km(_), do: {:error, BodyFrameError.invalid("ellipsoid", "expected %BodyEllipsoid{}")}
 
     @doc "Whether `a_km == b_km`."
@@ -1106,8 +1152,12 @@ defmodule Sidereon.Astro.BodyFrames do
 
     @doc "Return the observer's tagged `%BodyFixedPositionKm{}`."
     @spec position(t()) :: {:ok, BodyFixedPositionKm.t()} | {:error, BodyFrameError.t()}
-    def position(%__MODULE__{frame: frame, position_km: pos}),
-      do: {:ok, %BodyFixedPositionKm{frame: frame, position_km: pos}}
+    def position(%__MODULE__{frame: frame, ellipsoid: ellipsoid, position_km: pos}) do
+      with {:ok, _} <- BodyEllipsoid.radii_km(ellipsoid),
+           {:ok, %BodyFixedPositionKm{} = validated_pos} <- BodyFixedPositionKm.new(frame, pos) do
+        {:ok, validated_pos}
+      end
+    end
 
     def position(_), do: {:error, BodyFrameError.invalid("observer", "expected %BodySurfaceObserver{}")}
 
@@ -1589,7 +1639,7 @@ defmodule Sidereon.Astro.BodyFrames do
       end
     end
   rescue
-    e in ErlangError -> {:error, PckError.invalid_field("bytes", NifCall.describe(e))}
+    e in ErlangError -> {:error, PckError.invalid_field("bytes", native_error_reason(e, __STACKTRACE__))}
   end
 
   @doc false
@@ -1739,7 +1789,7 @@ defmodule Sidereon.Astro.BodyFrames do
       decode_pck(NIF.body_frames_moon_pa_orientation_from_pck(h, s, ep), &BodyOrientation.from_nif/1)
     end
   rescue
-    e in ErlangError -> {:error, PckError.invalid_field("pck", NifCall.describe(e))}
+    e in ErlangError -> {:error, PckError.invalid_field("pck", native_error_reason(e, __STACKTRACE__))}
   end
 
   def moon_pa_orientation_from_pck(_, _, _), do: {:error, PckError.invalid_field("pck", "expected %BinaryPck{}")}
@@ -1753,7 +1803,7 @@ defmodule Sidereon.Astro.BodyFrames do
       decode_pck(NIF.body_frames_moon_me_orientation_from_pck(h, s, ep), &BodyOrientation.from_nif/1)
     end
   rescue
-    e in ErlangError -> {:error, PckError.invalid_field("pck", NifCall.describe(e))}
+    e in ErlangError -> {:error, PckError.invalid_field("pck", native_error_reason(e, __STACKTRACE__))}
   end
 
   def moon_me_orientation_from_pck(_, _, _), do: {:error, PckError.invalid_field("pck", "expected %BinaryPck{}")}
@@ -1767,7 +1817,7 @@ defmodule Sidereon.Astro.BodyFrames do
       decode_pck(NIF.body_frames_moon_pa_orientation_from_kernels(h, s, ep), &BodyOrientation.from_nif/1)
     end
   rescue
-    e in ErlangError -> {:error, PckError.invalid_field("kernels", NifCall.describe(e))}
+    e in ErlangError -> {:error, PckError.invalid_field("kernels", native_error_reason(e, __STACKTRACE__))}
   end
 
   def moon_pa_orientation_from_kernels(_, _, _),
@@ -1782,7 +1832,7 @@ defmodule Sidereon.Astro.BodyFrames do
       decode_pck(NIF.body_frames_moon_me_orientation_from_kernels(h, s, ep), &BodyOrientation.from_nif/1)
     end
   rescue
-    e in ErlangError -> {:error, PckError.invalid_field("kernels", NifCall.describe(e))}
+    e in ErlangError -> {:error, PckError.invalid_field("kernels", native_error_reason(e, __STACKTRACE__))}
   end
 
   def moon_me_orientation_from_kernels(_, _, _),
@@ -2438,7 +2488,7 @@ defmodule Sidereon.Astro.BodyFrames do
       end
     end
   rescue
-    e in ErlangError -> {:error, BodyObserveError.body_frame("observe", NifCall.describe(e))}
+    e in ErlangError -> {:error, BodyObserveError.body_frame("observe", native_error_reason(e, __STACKTRACE__))}
   end
 
   def observe_from_body_surface(_, _, _, _),
@@ -2583,12 +2633,16 @@ defmodule Sidereon.Astro.BodyFrames do
     end
   end
 
-  defp encode_target({:spk_kernels, kernels, naif_id}) when is_list(kernels) do
+  defp encode_target({:spk_kernels, kernels, naif_id}) do
     with {:ok, id} <-
            Numbers.integer(naif_id, :i32,
              on_error: fn _ -> BodyObserveError.body_frame("naif_id", "must be an i32 integer") end
            ),
-         {:ok, handles} <- extract_spk_handles(kernels) do
+         {:ok, kernel_list} <-
+           Terms.list(kernels, fn _ ->
+             BodyObserveError.body_frame("kernels", "expected list of %Sidereon.Ephemeris{}")
+           end),
+         {:ok, handles} <- extract_spk_handles(kernel_list) do
       {:ok, {:spk_kernels, handles, id}}
     end
   end
@@ -2661,6 +2715,12 @@ defmodule Sidereon.Astro.BodyFrames do
     {:error,
      %BodyObserveError{kind: :body_frame, detail: %{cause: cause}, message: "body-frame error: #{cause.message}"}}
   end
+
+  @doc false
+  def native_error_reason(%ArgumentError{}, _stacktrace), do: "invalid handle or argument"
+  def native_error_reason(%ErlangError{original: :nif_panicked}, _stacktrace), do: "native panic"
+  def native_error_reason(%ErlangError{}, _stacktrace), do: "invalid native argument"
+  def native_error_reason(exception, stacktrace), do: reraise(exception, stacktrace)
 
   defp decode_bf({:ok, val}, fun), do: NativeResult.map_value(val, fun)
   defp decode_bf({:error, %{} = err}, _fun), do: {:error, BodyFrameError.from_nif(err)}

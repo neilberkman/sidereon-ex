@@ -1037,8 +1037,20 @@ fn encode_file_record(rec: &DafFileRecord) -> DafFileRecordTerm {
     }
 }
 
-fn encode_pck_segment(seg: &PckSegmentDescriptor) -> PckSegmentDescriptorTerm {
-    PckSegmentDescriptorTerm {
+fn encode_pck_segment(seg: &PckSegmentDescriptor) -> Result<PckSegmentDescriptorTerm, PckError> {
+    if !seg.start_et.is_finite() {
+        return Err(PckError::InvalidDoubleField {
+            field: "segment start ET",
+            value: seg.start_et,
+        });
+    }
+    if !seg.stop_et.is_finite() {
+        return Err(PckError::InvalidDoubleField {
+            field: "segment stop ET",
+            value: seg.stop_et,
+        });
+    }
+    Ok(PckSegmentDescriptorTerm {
         name: seg.name.clone(),
         start_et: seg.start_et,
         stop_et: seg.stop_et,
@@ -1047,14 +1059,19 @@ fn encode_pck_segment(seg: &PckSegmentDescriptor) -> PckSegmentDescriptorTerm {
         data_type: seg.data_type,
         start_address: seg.start_address,
         end_address: seg.end_address,
-    }
+    })
 }
 
-fn encode_daf_pck(daf: &DafPck) -> DafPckTerm {
-    DafPckTerm {
+fn encode_daf_pck(daf: &DafPck) -> Result<DafPckTerm, PckError> {
+    let segments = daf
+        .segments
+        .iter()
+        .map(encode_pck_segment)
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(DafPckTerm {
         file_record: encode_file_record(&daf.file_record),
-        segments: daf.segments.iter().map(encode_pck_segment).collect(),
-    }
+        segments,
+    })
 }
 
 fn encode_pck_transform(t: PckTransform) -> PckTransformTerm {
@@ -1681,7 +1698,7 @@ fn body_frames_iau_orientation_by_naif_id<'a>(
 
 #[rustler::nif(schedule = "DirtyCpu")]
 fn body_frames_parse_daf_pck<'a>(env: Env<'a>, bytes: Binary<'a>) -> Term<'a> {
-    let res = parse_daf_pck(bytes.as_slice()).map(|d| encode_daf_pck(&d));
+    let res = parse_daf_pck(bytes.as_slice()).and_then(|d| encode_daf_pck(&d));
     pck_result(env, res)
 }
 
@@ -1704,15 +1721,14 @@ fn body_frames_pck_file_record(handle: ResourceArc<BinaryPckResource>) -> DafFil
 }
 
 #[rustler::nif]
-fn body_frames_pck_segments(
-    handle: ResourceArc<BinaryPckResource>,
-) -> Vec<PckSegmentDescriptorTerm> {
-    handle
+fn body_frames_pck_segments<'a>(env: Env<'a>, handle: ResourceArc<BinaryPckResource>) -> Term<'a> {
+    let res = handle
         .pck
         .segments()
         .iter()
         .map(encode_pck_segment)
-        .collect()
+        .collect::<Result<Vec<_>, _>>();
+    pck_result(env, res)
 }
 
 #[rustler::nif]

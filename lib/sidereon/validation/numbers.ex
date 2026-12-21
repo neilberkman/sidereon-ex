@@ -130,12 +130,12 @@ defmodule Sidereon.Validation.Numbers do
     format_error(result, on_error)
   end
 
-  @doc "Convert a list of values into finite floats."
+  @doc "Convert a proper list of values into finite floats."
   @spec finite_float_list(term(), keyword()) :: {:ok, [float()]} | {:error, term()}
   def finite_float_list(values, opts \\ []) do
     on_error = Keyword.get(opts, :on_error)
 
-    if is_list(values) do
+    if is_list(values) and not List.improper?(values) do
       values
       |> Enum.reduce_while({:ok, []}, fn v, {:ok, acc} ->
         case finite_float(v, opts) do
