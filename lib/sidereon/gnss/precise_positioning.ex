@@ -52,11 +52,13 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   alias Sidereon.GNSS.Ionosphere.Numeric
   alias Sidereon.GNSS.IonosphereFree
   alias Sidereon.GNSS.Positioning
+  alias Sidereon.GNSS.PPPCorrections
   alias Sidereon.GNSS.RINEX.Clock
   alias Sidereon.GNSS.SP3
   alias Sidereon.GNSS.Time
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.Validation.Numbers
 
   @doc """
   Apply an RTKLIB PPP measurement update and return the state and full covariance.
@@ -1056,8 +1058,10 @@ defmodule Sidereon.GNSS.PrecisePositioning do
 
   defp core_observation_term(observation, needs_frequency?) do
     raw = Map.get(observation, :raw, observation)
-    f1 = if needs_frequency?, do: Map.fetch!(raw, :f1_hz), else: Map.get(raw, :f1_hz, 0.0)
-    f2 = if needs_frequency?, do: Map.fetch!(raw, :f2_hz), else: Map.get(raw, :f2_hz, 0.0)
+    f1 = observation_frequency_float(raw, :f1_hz, needs_frequency?)
+    f2 = observation_frequency_float(raw, :f2_hz, needs_frequency?)
+    signals = observation_signals_term(if is_map(raw), do: Map.get(raw, :signals))
+    glonass_channel = observation_glonass_channel(observation, raw)
 
     {
       Map.fetch!(observation, :satellite_id),
@@ -1066,8 +1070,24 @@ defmodule Sidereon.GNSS.PrecisePositioning do
       Map.fetch!(observation, :phase_m),
       f1,
       f2,
-      observation_signals_term(if is_map(raw), do: Map.get(raw, :signals))
+      {signals, glonass_channel}
     }
+  end
+
+  defp observation_frequency_float(raw, key, true) when is_map(raw), do: Map.fetch!(raw, key) / 1.0
+
+  defp observation_frequency_float(raw, key, false) when is_map(raw) do
+    case Map.get(raw, key) do
+      nil -> 0.0
+      value -> value / 1.0
+    end
+  end
+
+  defp observation_frequency_float(_raw, _key, false), do: 0.0
+
+  defp observation_glonass_channel(observation, raw) do
+    raw_channel = if is_map(raw), do: Map.get(raw, :glonass_channel)
+    if is_nil(raw_channel), do: Map.get(observation, :glonass_channel), else: raw_channel
   end
 
   # The tracking codes an ionosphere-free observation was formed from, as
@@ -1404,15 +1424,20 @@ defmodule Sidereon.GNSS.PrecisePositioning do
       Map.get(corr, :solid_earth_tide?, false),
       Map.get(corr, :phase_windup?, false),
       satellite_antenna_term(Map.get(corr, :satellite_antenna)),
-      {pole_tide_term(Map.get(corr, :pole_tide)), ocean_loading_term(Map.get(corr, :ocean_loading))}
+      {
+        pole_tide_term(Map.get(corr, :pole_tide)),
+        ocean_loading_term(Map.get(corr, :ocean_loading)),
+        Map.get(corr, :code_bias)
+      }
     }
   end
 
   defp pole_tide_term(nil), do: nil
-
+  defp pole_tide_term({xp, yp}) when is_float(xp) and is_float(yp), do: {xp, yp}
   defp pole_tide_term(%{xp_arcsec: xp, yp_arcsec: yp}), do: {xp / 1.0, yp / 1.0}
 
   defp ocean_loading_term(nil), do: nil
+  defp ocean_loading_term({amplitude, phase}) when is_list(amplitude) and is_list(phase), do: {amplitude, phase}
 
   defp ocean_loading_term(%{amplitude_m: amplitude, phase_deg: phase}) when is_list(amplitude) and is_list(phase) do
     {Enum.map(amplitude, fn row -> Enum.map(row, &(&1 / 1.0)) end),
@@ -2392,13 +2417,41 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   defp ensure_nonempty(_), do: :ok
 
   defp normalize_observations(observations) do
-    CoreObservations.normalize_code_phase(observations,
-      container: :list,
-      sort?: true,
-      include_raw?: true,
-      lli: :none
-    )
+    with {:ok, normalized} <-
+           CoreObservations.normalize_code_phase(observations,
+             container: :list,
+             sort?: true,
+             include_raw?: true,
+             lli: :none
+           ),
+         :ok <- validate_observation_extras(normalized) do
+      {:ok, normalized}
+    end
   end
+
+  defp validate_observation_extras(observations) do
+    Enum.reduce_while(observations, :ok, fn obs, :ok ->
+      raw = Map.get(obs, :raw, obs)
+      channel = observation_glonass_channel(obs, raw)
+
+      with {:ok, _} <- PPPCorrections.normalize_glonass_channel(channel),
+           :ok <- validate_optional_frequency(raw, :f1_hz),
+           :ok <- validate_optional_frequency(raw, :f2_hz) do
+        {:cont, :ok}
+      else
+        {:error, _} = err -> {:halt, err}
+      end
+    end)
+  end
+
+  defp validate_optional_frequency(raw, key) when is_map(raw) do
+    case Map.get(raw, key) do
+      nil -> :ok
+      value -> with {:ok, _} <- Numbers.finite_float(value, on_error: fn _ -> {:invalid_field, key, value} end), do: :ok
+    end
+  end
+
+  defp validate_optional_frequency(_raw, _key), do: :ok
 
   defp ensure_enough(obs) when length(obs) >= 4, do: :ok
   defp ensure_enough(obs), do: {:error, {:too_few_satellites, length(obs), 4}}
@@ -2711,7 +2764,10 @@ defmodule Sidereon.GNSS.PrecisePositioning do
          {:ok, satellite_clock} <- satellite_clock_option(opts),
          {:ok, solid_earth_tide?} <- solid_earth_tide_option(opts),
          {:ok, phase_windup?} <- phase_windup_option(opts),
-         {:ok, satellite_antenna} <- satellite_antenna_option(opts) do
+         {:ok, satellite_antenna} <- satellite_antenna_option(opts),
+         {:ok, pole_tide} <- PPPCorrections.normalize_pole_tide_option(Keyword.get(opts, :pole_tide)),
+         {:ok, ocean_loading} <- PPPCorrections.normalize_ocean_loading_option(Keyword.get(opts, :ocean_loading)),
+         {:ok, code_bias} <- PPPCorrections.normalize_code_bias_option(Keyword.get(opts, :code_bias)) do
       {:ok,
        %{
          receiver_antenna: receiver_antenna,
@@ -2720,6 +2776,9 @@ defmodule Sidereon.GNSS.PrecisePositioning do
          solid_earth_tide?: solid_earth_tide?,
          phase_windup?: phase_windup?,
          satellite_antenna: satellite_antenna,
+         pole_tide: pole_tide,
+         ocean_loading: ocean_loading,
+         code_bias: code_bias,
          # Filled in by the solve entry after the arc + seed are known.
          precomputed: nil
        }}

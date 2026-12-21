@@ -14,11 +14,16 @@ defmodule Sidereon.GNSS.PPPCorrections do
   """
 
   alias Sidereon.GNSS.Antex
+  alias Sidereon.GNSS.Bias
   alias Sidereon.GNSS.Core.AntennaTerms
   alias Sidereon.GNSS.Core.Epoch
+  alias Sidereon.GNSS.Core.Types
   alias Sidereon.GNSS.SP3
+  alias Sidereon.GNSS.System, as: GnssSystem
   alias Sidereon.GNSS.Time
   alias Sidereon.NIF
+  alias Sidereon.NifCall
+  alias Sidereon.Validation.Numbers
 
   @type vec3 :: {float(), float(), float()}
 
@@ -29,9 +34,29 @@ defmodule Sidereon.GNSS.PPPCorrections do
           required(:sat_pcv_m) => %{optional({String.t(), NaiveDateTime.t()}) => float()},
           required(:pole_tide) => %{optional(NaiveDateTime.t()) => vec3()},
           required(:ocean_loading) => %{optional(NaiveDateTime.t()) => vec3()},
+          required(:code_bias_m) => %{optional({String.t(), NaiveDateTime.t()}) => float()},
+          required(:diagnostics) => %{skips: [map()], warnings: [map()]},
           optional(:valid) => boolean(),
           optional(:degraded) => :before_coverage | :after_coverage | nil
         }
+
+  @allowed_config_keys [
+    :solid_earth_tide,
+    :phase_windup,
+    :satellite_antenna,
+    :pole_tide,
+    :ocean_loading,
+    :code_bias,
+    :validity,
+    :solid_earth_tide_constants
+  ]
+
+  @allowed_code_bias_keys [
+    :bias_set,
+    :used_observables_per_sat,
+    :used_observables_default,
+    :clock_reference
+  ]
 
   @doc """
   Build the precomputed correction tables for the arc.
@@ -48,6 +73,13 @@ defmodule Sidereon.GNSS.PPPCorrections do
       rows (radial, west, south) of constituent coefficients, to add the ocean
       tide loading displacement (folded into the `tide` table). The engine does
       not embed BLQ data; the caller supplies the per-station block.
+    * `:code_bias` - map or keyword list with `:bias_set` (`%Sidereon.GNSS.Bias.Set{}`),
+      optional `:used_observables_per_sat` (`%{sat_id => {obs1, obs2}}`),
+      optional `:used_observables_default` (`%{system => {obs1, obs2}}`), and
+      optional `:clock_reference` (`nil` or `%{system => {obs1, obs2}}`).
+      Computes per-(sat,epoch) clock-datum code-bias corrections in `:code_bias_m`
+      and records missing-metadata or mismatch warnings in `:diagnostics`.
+      Per-observation maps may also carry `:glonass_channel` (`-128..127` or `nil`).
     * `:validity` - `:strict` (default) or `:permissive` for UT1 table coverage.
     * `:solid_earth_tide_constants` - `:conventions` (default) or `:iers_routine`.
 
@@ -56,17 +88,19 @@ defmodule Sidereon.GNSS.PPPCorrections do
   @spec build(SP3.t(), [map()], vec3(), keyword() | map()) :: {:ok, t()} | {:error, term()}
   def build(%SP3{handle: handle}, epochs, ref_pos, config) do
     with {:ok, config} <- normalize_config(config),
+         :ok <- validate_config_keys(config),
          {:ok, ref_pos} <- ecef_tuple(ref_pos, :ref_pos),
          {:ok, tide?} <- boolean_option(config, :solid_earth_tide, false),
          {:ok, windup?} <- boolean_option(config, :phase_windup, false),
          {:ok, sat_ant_term} <- satellite_antenna_term(Map.get(config, :satellite_antenna)),
-         {:ok, pole_tide_term} <- pole_tide_term(Map.get(config, :pole_tide)),
-         {:ok, ocean_loading_term} <- ocean_loading_term(Map.get(config, :ocean_loading)),
+         {:ok, pole_tide_term} <- normalize_pole_tide_option(Map.get(config, :pole_tide)),
+         {:ok, ocean_loading_term} <- normalize_ocean_loading_option(Map.get(config, :ocean_loading)),
+         {:ok, code_bias_term} <- normalize_code_bias_option(Map.get(config, :code_bias)),
          {:ok, validity} <- validity_mode(Map.get(config, :validity, :strict)),
          {:ok, tide_constants} <- tide_constants(Map.get(config, :solid_earth_tide_constants, :conventions)),
          {:ok, core_epochs} <- epoch_terms(epochs, windup? and is_nil(sat_ant_term)) do
       if not tide? and not windup? and is_nil(sat_ant_term) and is_nil(pole_tide_term) and
-           is_nil(ocean_loading_term) do
+           is_nil(ocean_loading_term) and is_nil(code_bias_term) do
         {:ok, if(Map.has_key?(config, :validity), do: Map.merge(empty(), %{valid: true, degraded: nil}), else: empty())}
       else
         case NIF.ppp_corrections_build(
@@ -78,10 +112,12 @@ defmodule Sidereon.GNSS.PPPCorrections do
                sat_ant_term,
                pole_tide_term,
                ocean_loading_term,
+               code_bias_term,
                validity,
                tide_constants
              ) do
-          {:ok, {tide, windup_m, sat_pco_ecef, sat_pcv_m, pole_tide, ocean_loading, degraded}} ->
+          {:ok,
+           {tide, windup_m, sat_pco_ecef, sat_pcv_m, pole_tide, ocean_loading, {code_bias_m, diagnostics, degraded}}} ->
             epoch_by_index = epoch_index(epochs)
 
             result = %{
@@ -90,7 +126,9 @@ defmodule Sidereon.GNSS.PPPCorrections do
               sat_pco_ecef: sat_vector_map(sat_pco_ecef, epoch_by_index),
               sat_pcv_m: sat_scalar_map(sat_pcv_m, epoch_by_index),
               pole_tide: tide_map(pole_tide, epoch_by_index),
-              ocean_loading: tide_map(ocean_loading, epoch_by_index)
+              ocean_loading: tide_map(ocean_loading, epoch_by_index),
+              code_bias_m: sat_scalar_map(code_bias_m, epoch_by_index),
+              diagnostics: diagnostics
             }
 
             result =
@@ -107,13 +145,26 @@ defmodule Sidereon.GNSS.PPPCorrections do
         end
       end
     end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :ppp_corrections_build)
   end
 
   def build(_sp3, _epochs, _ref_pos, _config), do: {:error, :invalid_arguments}
 
   @doc "Empty correction tables (no precomputed corrections)."
   @spec empty() :: t()
-  def empty, do: %{tide: %{}, windup_m: %{}, sat_pco_ecef: %{}, sat_pcv_m: %{}, pole_tide: %{}, ocean_loading: %{}}
+  def empty do
+    %{
+      tide: %{},
+      windup_m: %{},
+      sat_pco_ecef: %{},
+      sat_pcv_m: %{},
+      pole_tide: %{},
+      ocean_loading: %{},
+      code_bias_m: %{},
+      diagnostics: %{skips: [], warnings: []}
+    }
+  end
 
   defp normalize_config(config) when is_map(config), do: {:ok, config}
 
@@ -126,6 +177,13 @@ defmodule Sidereon.GNSS.PPPCorrections do
   end
 
   defp normalize_config(_config), do: {:error, {:invalid_argument, :config}}
+
+  defp validate_config_keys(config) do
+    case Enum.find(Map.keys(config), &(&1 not in @allowed_config_keys)) do
+      nil -> :ok
+      unknown -> {:error, {:invalid_option, unknown}}
+    end
+  end
 
   defp validity_mode(:strict), do: {:ok, "strict"}
   defp validity_mode(:permissive), do: {:ok, "permissive"}
@@ -146,40 +204,157 @@ defmodule Sidereon.GNSS.PPPCorrections do
     end
   end
 
-  defp ecef_tuple({x, y, z}, _field) when is_number(x) and is_number(y) and is_number(z),
-    do: {:ok, {x / 1.0, y / 1.0, z / 1.0}}
+  defp ecef_tuple({x, y, z} = value, field) do
+    Numbers.finite_vec3({x, y, z}, on_error: fn _ -> {:invalid_field, field, value} end)
+  end
 
   defp ecef_tuple(value, field), do: {:error, {:invalid_field, field, value}}
 
-  defp pole_tide_term(nil), do: {:ok, nil}
+  @doc false
+  def normalize_pole_tide_option(nil), do: {:ok, nil}
 
-  defp pole_tide_term(%{xp_arcsec: xp, yp_arcsec: yp}) when is_number(xp) and is_number(yp),
-    do: {:ok, {xp / 1.0, yp / 1.0}}
+  def normalize_pole_tide_option(%{xp_arcsec: xp, yp_arcsec: yp}) do
+    with {:ok, xp_f} <- Numbers.finite_float(xp, on_error: fn _ -> {:invalid_option, :pole_tide} end),
+         {:ok, yp_f} <- Numbers.finite_float(yp, on_error: fn _ -> {:invalid_option, :pole_tide} end) do
+      {:ok, {xp_f, yp_f}}
+    end
+  end
 
-  defp pole_tide_term(_other), do: {:error, {:invalid_option, :pole_tide}}
+  def normalize_pole_tide_option(_other), do: {:error, {:invalid_option, :pole_tide}}
 
-  defp ocean_loading_term(nil), do: {:ok, nil}
+  @doc false
+  def normalize_ocean_loading_option(nil), do: {:ok, nil}
 
-  defp ocean_loading_term(%{amplitude_m: amplitude, phase_deg: phase}) when is_list(amplitude) and is_list(phase) do
+  def normalize_ocean_loading_option(%{amplitude_m: amplitude, phase_deg: phase})
+      when is_list(amplitude) and is_list(phase) do
     with {:ok, amplitude} <- blq_rows(amplitude, :amplitude_m),
          {:ok, phase} <- blq_rows(phase, :phase_deg) do
       {:ok, {amplitude, phase}}
     end
   end
 
-  defp ocean_loading_term(_other), do: {:error, {:invalid_option, :ocean_loading}}
+  def normalize_ocean_loading_option(_other), do: {:error, {:invalid_option, :ocean_loading}}
 
   # Three rows (radial, west, south); the core validates the per-row coefficient
-  # count, so this only coerces to floats and forwards.
+  # count, so this only coerces finite numbers to floats and forwards.
   defp blq_rows(rows, field) when length(rows) == 3 do
-    if Enum.all?(rows, &(is_list(&1) and Enum.all?(&1, fn v -> is_number(v) end))) do
-      {:ok, Enum.map(rows, fn row -> Enum.map(row, &(&1 / 1.0)) end)}
-    else
-      {:error, {:invalid_option, field}}
+    rows
+    |> Enum.reduce_while({:ok, []}, fn
+      row, {:ok, acc} when is_list(row) ->
+        case blq_row(row, field) do
+          {:ok, floats} -> {:cont, {:ok, [floats | acc]}}
+          {:error, _} = err -> {:halt, err}
+        end
+
+      _row, _acc ->
+        {:halt, {:error, {:invalid_option, field}}}
+    end)
+    |> case do
+      {:ok, parsed} -> {:ok, Enum.reverse(parsed)}
+      {:error, _} = err -> err
     end
   end
 
   defp blq_rows(_rows, field), do: {:error, {:invalid_option, field}}
+
+  defp blq_row(row, field) do
+    row
+    |> Enum.reduce_while({:ok, []}, fn value, {:ok, acc} ->
+      case Numbers.finite_float(value, on_error: fn _ -> {:invalid_option, field} end) do
+        {:ok, float} -> {:cont, {:ok, [float | acc]}}
+        {:error, _} = err -> {:halt, err}
+      end
+    end)
+    |> case do
+      {:ok, floats} -> {:ok, Enum.reverse(floats)}
+      {:error, _} = err -> err
+    end
+  end
+
+  @doc false
+  def normalize_code_bias_option(nil), do: {:ok, nil}
+
+  def normalize_code_bias_option(opt) when is_list(opt) do
+    if Keyword.keyword?(opt),
+      do: normalize_code_bias_option(Map.new(opt)),
+      else: {:error, {:invalid_option, :code_bias}}
+  end
+
+  def normalize_code_bias_option(opt) when is_map(opt) do
+    if Enum.all?(Map.keys(opt), &(&1 in @allowed_code_bias_keys)) do
+      with {:ok, handle} <- code_bias_set_handle(Map.get(opt, :bias_set)),
+           {:ok, per_sat} <- code_bias_per_sat(Map.get(opt, :used_observables_per_sat, %{})),
+           {:ok, defaults} <- code_bias_per_system(Map.get(opt, :used_observables_default, %{})),
+           {:ok, clock_ref} <- code_bias_clock_reference(Map.get(opt, :clock_reference)) do
+        {:ok, {handle, per_sat, defaults, clock_ref}}
+      end
+    else
+      {:error, {:invalid_option, :code_bias}}
+    end
+  end
+
+  def normalize_code_bias_option(_other), do: {:error, {:invalid_option, :code_bias}}
+
+  defp code_bias_set_handle(%Bias.Set{handle: handle}) when is_reference(handle), do: {:ok, handle}
+  defp code_bias_set_handle(_other), do: {:error, {:invalid_option, :code_bias}}
+
+  defp code_bias_per_sat(map) when is_map(map) do
+    map
+    |> Enum.reduce_while({:ok, [], MapSet.new()}, fn
+      {sat, {obs1, obs2}}, {:ok, acc, seen}
+      when is_binary(sat) and is_binary(obs1) and is_binary(obs2) ->
+        with {:ok, letter, prn} <- Types.parse_core_sat_id(sat),
+             true <- String.trim(obs1) != "" and String.trim(obs2) != "",
+             false <- MapSet.member?(seen, {letter, prn}) do
+          canonical = letter <> String.pad_leading(Integer.to_string(prn), 2, "0")
+          {:cont, {:ok, [{canonical, obs1, obs2} | acc], MapSet.put(seen, {letter, prn})}}
+        else
+          _ -> {:halt, {:error, {:invalid_option, :code_bias}}}
+        end
+
+      _other, _state ->
+        {:halt, {:error, {:invalid_option, :code_bias}}}
+    end)
+    |> case do
+      {:ok, entries, _seen} -> {:ok, Enum.reverse(entries)}
+      {:error, _} = err -> err
+    end
+  end
+
+  defp code_bias_per_sat(_other), do: {:error, {:invalid_option, :code_bias}}
+
+  defp code_bias_clock_reference(nil), do: {:ok, nil}
+  defp code_bias_clock_reference(map) when is_map(map), do: code_bias_per_system(map)
+  defp code_bias_clock_reference(_other), do: {:error, {:invalid_option, :code_bias}}
+
+  defp code_bias_per_system(map) when is_map(map) do
+    map
+    |> Enum.reduce_while({:ok, [], MapSet.new()}, fn
+      {system, {obs1, obs2}}, {:ok, acc, seen}
+      when is_binary(obs1) and is_binary(obs2) ->
+        with {:ok, letter} <- GnssSystem.letter(system),
+             true <- String.trim(obs1) != "" and String.trim(obs2) != "",
+             false <- MapSet.member?(seen, letter) do
+          {:cont, {:ok, [{letter, obs1, obs2} | acc], MapSet.put(seen, letter)}}
+        else
+          _ -> {:halt, {:error, {:invalid_option, :code_bias}}}
+        end
+
+      _other, _state ->
+        {:halt, {:error, {:invalid_option, :code_bias}}}
+    end)
+    |> case do
+      {:ok, entries, _seen} -> {:ok, Enum.reverse(entries)}
+      {:error, _} = err -> err
+    end
+  end
+
+  defp code_bias_per_system(_other), do: {:error, {:invalid_option, :code_bias}}
+
+  @doc false
+  def normalize_glonass_channel(nil), do: {:ok, nil}
+  def normalize_glonass_channel(v) when is_integer(v) and v >= -128 and v <= 127, do: {:ok, v}
+  def normalize_glonass_channel(value), do: {:error, {:invalid_field, :glonass_channel, value}}
 
   defp epoch_terms(epochs, needs_observation_frequency?) when is_list(epochs) do
     epochs
@@ -223,11 +398,14 @@ defmodule Sidereon.GNSS.PPPCorrections do
 
   defp observation_term(observation, needs_frequency?) when is_map(observation) do
     raw = Map.get(observation, :raw, observation)
+    raw_channel = if is_map(raw), do: Map.get(raw, :glonass_channel)
+    channel_in = if is_nil(raw_channel), do: Map.get(observation, :glonass_channel), else: raw_channel
 
     with {:ok, sat} <- satellite_id(observation),
          {:ok, f1} <- observation_frequency(raw, :f1_hz, needs_frequency?),
-         {:ok, f2} <- observation_frequency(raw, :f2_hz, needs_frequency?) do
-      {:ok, {sat, f1, f2}}
+         {:ok, f2} <- observation_frequency(raw, :f2_hz, needs_frequency?),
+         {:ok, channel} <- normalize_glonass_channel(channel_in) do
+      {:ok, {sat, f1, f2, channel}}
     end
   end
 
@@ -251,7 +429,7 @@ defmodule Sidereon.GNSS.PPPCorrections do
   end
 
   defp valid_satellite_id?(<<system::binary-size(1), prn::binary>>) do
-    case {Sidereon.GNSS.System.letter(system), Integer.parse(prn)} do
+    case {GnssSystem.letter(system), Integer.parse(prn)} do
       {{:ok, ^system}, {value, ""}} when value > 0 -> true
       _other -> false
     end
@@ -261,16 +439,20 @@ defmodule Sidereon.GNSS.PPPCorrections do
 
   defp observation_frequency(raw, key, true) when is_map(raw) do
     case Map.fetch(raw, key) do
-      {:ok, value} when is_number(value) and value > 0.0 -> {:ok, value / 1.0}
-      {:ok, value} -> {:error, {:invalid_field, key, value}}
-      :error -> {:error, {:missing_field, key}}
+      {:ok, value} ->
+        with {:ok, float} <- Numbers.finite_float(value, on_error: fn _ -> {:invalid_field, key, value} end) do
+          if float > 0.0, do: {:ok, float}, else: {:error, {:invalid_field, key, value}}
+        end
+
+      :error ->
+        {:error, {:missing_field, key}}
     end
   end
 
   defp observation_frequency(raw, key, false) when is_map(raw) do
     case Map.get(raw, key, 0.0) do
-      value when is_number(value) -> {:ok, value / 1.0}
-      value -> {:error, {:invalid_field, key, value}}
+      nil -> {:ok, 0.0}
+      value -> Numbers.finite_float(value, on_error: fn _ -> {:invalid_field, key, value} end)
     end
   end
 

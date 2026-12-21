@@ -32,7 +32,7 @@ type ObservationTerm = (
     f64,
     f64,
     f64,
-    Option<ObservationSignalsTerm>,
+    (Option<ObservationSignalsTerm>, Option<i8>),
 );
 type EpochTerm = (DateTimeTuple, f64, f64, Vec<ObservationTerm>);
 type InitialStateTerm = (
@@ -130,12 +130,15 @@ type SatelliteAntennaTerm = (
     Vec<SatelliteFrequencyTerm>,
 );
 type SatelliteAntennaOptionsTerm = (String, f64, String, f64, Vec<SatelliteAntennaTerm>);
-// Displacement-tide extras (pole tide + ocean loading) grouped into one trailing
-// element so the corrections term stays within rustler's seven-element
-// tuple-decoder ceiling: {pole_tide | nil, ocean_loading | nil}. The element
-// shapes are the shared aliases owned by the ppp_corrections module.
-use crate::ppp_corrections::{OceanLoadingTerm, PoleTideTerm};
-type TideExtrasTerm = (Option<PoleTideTerm>, Option<OceanLoadingTerm>);
+// Precomputed PPP extras (pole tide, ocean loading, code bias) grouped into
+// one trailing element so the corrections term stays within rustler's
+// seven-element tuple-decoder ceiling.
+use crate::ppp_corrections::{CodeBiasTerm, OceanLoadingTerm, PoleTideTerm};
+type TideExtrasTerm = (
+    Option<PoleTideTerm>,
+    Option<OceanLoadingTerm>,
+    Option<CodeBiasTerm>,
+);
 type CorrectionsTerm = (
     bool,
     Option<SatelliteClockTerm>,
@@ -418,6 +421,12 @@ pub fn precise_positioning_solve_float<'a>(
     let epoch = decode_epoch(epoch)?;
     let initial = decode_initial(initial);
     let corrections = decode_corrections(corrections)?;
+    let range = direct_range_corrections(
+        &handle,
+        std::slice::from_ref(&epoch),
+        initial.position_m,
+        &corrections,
+    )?;
     let result = core::solve_float_epoch(
         &handle.sp3,
         epoch,
@@ -425,12 +434,7 @@ pub fn precise_positioning_solve_float<'a>(
         core::FloatSolveConfig::new(
             decode_weights(weights),
             decode_tropo(&tropo)?,
-            core::RangeCorrections {
-                receiver_antenna: corrections.receiver_antenna,
-                sat_clock_relativity: corrections.sat_clock_relativity,
-                satellite_clock: corrections.satellite_clock,
-                ppp: core::PppCorrectionLookup::default(),
-            },
+            range,
             decode_solve_options(solve_options),
             solve_options.5,
             false,
@@ -574,15 +578,16 @@ pub fn precise_positioning_fde_float_epoch<'a>(
     let epoch = decode_epoch(epoch)?;
     let initial = decode_initial(initial);
     let corrections = decode_corrections(corrections)?;
+    let range = direct_range_corrections(
+        &handle,
+        std::slice::from_ref(&epoch),
+        initial.position_m,
+        &corrections,
+    )?;
     let solve = core::FloatSolveConfig::new(
         decode_weights(weights),
         decode_tropo(&tropo)?,
-        core::RangeCorrections {
-            receiver_antenna: corrections.receiver_antenna,
-            sat_clock_relativity: corrections.sat_clock_relativity,
-            satellite_clock: corrections.satellite_clock,
-            ppp: core::PppCorrectionLookup::default(),
-        },
+        range,
         decode_solve_options(solve_options),
         solve_options.5,
         false,
@@ -615,15 +620,16 @@ pub fn precise_positioning_solve_float_epoch_with_raim<'a>(
     let epoch = decode_epoch(epoch)?;
     let initial = decode_initial(initial);
     let corrections = decode_corrections(corrections)?;
+    let range = direct_range_corrections(
+        &handle,
+        std::slice::from_ref(&epoch),
+        initial.position_m,
+        &corrections,
+    )?;
     let solve = core::FloatSolveConfig::new(
         decode_weights(weights),
         decode_tropo(&tropo)?,
-        core::RangeCorrections {
-            receiver_antenna: corrections.receiver_antenna,
-            sat_clock_relativity: corrections.sat_clock_relativity,
-            satellite_clock: corrections.satellite_clock,
-            ppp: core::PppCorrectionLookup::default(),
-        },
+        range,
         decode_solve_options(solve_options),
         solve_options.5,
         false,
@@ -1463,7 +1469,7 @@ fn auto_init_range_corrections(
     let ppp = match sp3 {
         Some(sp3) => {
             core::build_ppp_lookup(sp3, epochs, reference_position, &corrections.ppp_options)
-                .map_err(crate::errors::invalid_input)?
+                .map_err(crate::ppp_corrections::encode_ppp_corrections_error)?
         }
         None if !has_ppp_precomputed_options(&corrections.ppp_options) => {
             core::PppCorrectionLookup::default()
@@ -1494,7 +1500,7 @@ fn direct_range_corrections(
         reference_position,
         &corrections.ppp_options,
     )
-    .map_err(crate::errors::invalid_input)?;
+    .map_err(crate::ppp_corrections::encode_ppp_corrections_error)?;
     Ok(core::RangeCorrections {
         receiver_antenna: corrections.receiver_antenna.clone(),
         sat_clock_relativity: corrections.sat_clock_relativity,
@@ -1549,7 +1555,15 @@ fn decode_epoch(epoch: EpochTerm) -> NifResult<core::FloatEpoch> {
     let observations = observations
         .into_iter()
         .map(
-            |(satellite_id, ambiguity_id, code_m, phase_m, freq1_hz, freq2_hz, signals)| {
+            |(
+                satellite_id,
+                ambiguity_id,
+                code_m,
+                phase_m,
+                freq1_hz,
+                freq2_hz,
+                (signals, glonass_channel),
+            )| {
                 Ok(core::FloatObservation {
                     sat: sat_from_token(&satellite_id)?,
                     satellite_id,
@@ -1558,7 +1572,7 @@ fn decode_epoch(epoch: EpochTerm) -> NifResult<core::FloatEpoch> {
                     phase_m,
                     freq1_hz,
                     freq2_hz,
-                    glonass_channel: None,
+                    glonass_channel,
                     signals: signals.map(decode_observation_signals).transpose()?,
                 })
             },
@@ -1971,7 +1985,7 @@ fn decode_corrections(term: CorrectionsTerm) -> NifResult<DecodedCorrections> {
         solid_earth_tide,
         phase_windup,
         satellite_antenna,
-        (pole_tide, ocean_loading),
+        (pole_tide, ocean_loading, code_bias),
     ) = term;
     let mut ppp_options = ppp::PppCorrectionsOptions::new();
     ppp_options.solid_earth_tide = solid_earth_tide;
@@ -1979,7 +1993,7 @@ fn decode_corrections(term: CorrectionsTerm) -> NifResult<DecodedCorrections> {
     ppp_options.ocean_loading = crate::ppp_corrections::decode_ocean_loading(ocean_loading)?;
     ppp_options.phase_windup = phase_windup;
     ppp_options.satellite_antenna = decode_satellite_antenna_options(satellite_antenna)?;
-    ppp_options.code_bias = None;
+    ppp_options.code_bias = crate::ppp_corrections::decode_code_bias(code_bias)?;
     Ok(DecodedCorrections {
         sat_clock_relativity,
         satellite_clock: decode_satellite_clock(satellite_clock)?,

@@ -85,6 +85,8 @@ defmodule Sidereon.GNSS.PrecisePositioning.Kinematic do
       message: message
     }
 
+  defp decode_error(other), do: other
+
   defp empty_to_nil(""), do: nil
   defp empty_to_nil(value), do: value
 
