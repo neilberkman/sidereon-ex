@@ -1348,7 +1348,7 @@ defmodule Sidereon.GNSS.QC do
          {:ok, max_exclusion_rms_m} <- exclusion_rms_cap_arg(max_exclusion_rms_m),
          {:ok, pseudorange_code} <- Positioning.pseudorange_code_option(opts),
          {:ok, qzss_clock, troposphere_model} <- Positioning.model_options(opts),
-         {:ok, extra_iono} <- if(source == :sp3, do: Positioning.extra_iono_options(opts), else: {:ok, nil}),
+         {:ok, extra_iono} <- Positioning.extra_iono_options_for_source(source, opts),
          {:ok, robust_tuple} <- if(robust?, do: Positioning.validate_huber_tuning(opts), else: {:ok, nil}),
          {:ok, args} <- fde_common_args(observations, epoch, opts) do
       {weights_mode, weights} = raim_weight_args(weights_opt, opts)

@@ -8,7 +8,7 @@ defmodule Sidereon.Drag do
   alias Sidereon.NifCall
   alias Sidereon.Propagator.PropagationContext
   alias Sidereon.SpaceWeather, as: SpaceWeatherTable
-  alias Sidereon.Validation.{Numbers, Terms}
+  alias Sidereon.Validation.{Numbers, Options, Terms}
 
   defmodule SpaceWeather do
     @moduledoc """
@@ -115,19 +115,14 @@ defmodule Sidereon.Drag do
   """
   @spec estimate_decay(State.t(), Parameters.t(), keyword()) :: {:ok, DecayEstimate.t()} | {:error, term()}
   def estimate_decay(%State{} = state, %Parameters{} = params, opts \\ []) do
-    with {:ok, options} <- decay_options_map(opts) do
+    with {:ok, options} <- decay_options_map(opts, :direct),
+         {:ok, weather} <- decay_direct_weather(opts) do
       state_map = Map.from_struct(state)
       params_term = params_map(params)
 
       result =
-        case Keyword.get(opts, :space_weather_table) do
-          %SpaceWeatherTable{handle: handle} ->
-            policy =
-              case Keyword.get(opts, :space_weather_policy) do
-                nil -> nil
-                policy -> SpaceWeatherTable.policy_to_native(policy)
-              end
-
+        case weather do
+          {handle, policy} ->
             NIF.drag_estimate_decay_with_space_weather_table(state_map, params_term, options, handle, policy)
 
           nil ->
@@ -158,60 +153,143 @@ defmodule Sidereon.Drag do
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, fun)
   end
 
+  @allowed_force_models [:twobody, :j2]
   @allowed_integrators [:dp54, :rk4]
   @allowed_methods [:automatic, :runge_kutta_4, :dormand_prince_54, :dormand_prince_853]
+  @decay_common_options [
+    :force_model,
+    :mu_km3_s2,
+    :integrator,
+    :method,
+    :abs_tol,
+    :rel_tol,
+    :min_step,
+    :max_step,
+    :initial_step,
+    :max_steps,
+    :dense_output,
+    :reentry_altitude_km,
+    :scan_step_s,
+    :crossing_tolerance_s,
+    :max_duration_s,
+    :max_scan_samples
+  ]
+  @space_weather_policy_keys [
+    :allow_interpolated,
+    :allow_not_observed,
+    :allow_daily_predicted,
+    :allow_monthly_predicted,
+    :require_geomagnetic
+  ]
 
-  defp decay_options_map(opts) when is_list(opts) do
-    if Keyword.keyword?(opts) do
-      with {:ok, force_model} <- decay_force_model(Keyword.get(opts, :force_model, :twobody)),
-           {:ok, mu_km3_s2} <- optional_finite_float(Keyword.get(opts, :mu_km3_s2), :mu_km3_s2),
-           {:ok, integrator} <-
-             Terms.member(Keyword.get(opts, :integrator, :dp54), @allowed_integrators, fn _ ->
-               {:invalid_option, :integrator}
-             end),
-           {:ok, method} <- decay_method(opts),
-           {:ok, abs_tol} <- opt_finite_float(opts, :abs_tol, 1.0e-9),
-           {:ok, rel_tol} <- opt_finite_float(opts, :rel_tol, 1.0e-12),
-           {:ok, min_step} <- opt_finite_float(opts, :min_step, 1.0e-6),
-           {:ok, max_step} <- opt_finite_float(opts, :max_step, 3600.0),
-           {:ok, initial_step} <- opt_finite_float(opts, :initial_step, 60.0),
-           {:ok, max_steps} <- opt_u32(opts, :max_steps, 1_000_000),
-           {:ok, dense_output} <-
-             Terms.boolean(Keyword.get(opts, :dense_output, false), fn _ -> {:invalid_option, :dense_output} end),
-           {:ok, reentry_altitude_km} <- opt_finite_float(opts, :reentry_altitude_km, @default_cutoff_altitude_km),
-           {:ok, scan_step_s} <- opt_finite_float(opts, :scan_step_s, 60.0),
-           {:ok, crossing_tolerance_s} <- opt_finite_float(opts, :crossing_tolerance_s, 1.0),
-           {:ok, max_duration_s} <- opt_finite_float(opts, :max_duration_s, 12_000_000.0),
-           {:ok, max_scan_samples} <- opt_u32(opts, :max_scan_samples, 200_000) do
-        {:ok,
-         %{
-           force_model: force_model,
-           mu_km3_s2: mu_km3_s2,
-           integrator: integrator,
-           method: method,
-           abs_tol: abs_tol,
-           rel_tol: rel_tol,
-           min_step: min_step,
-           max_step: max_step,
-           initial_step: initial_step,
-           max_steps: max_steps,
-           dense_output: dense_output,
-           reentry_altitude_km: reentry_altitude_km,
-           scan_step_s: scan_step_s,
-           crossing_tolerance_s: crossing_tolerance_s,
-           max_duration_s: max_duration_s,
-           max_scan_samples: max_scan_samples
-         }}
+  defp decay_options_map(opts, mode) do
+    {allowed, unsupported} =
+      case mode do
+        :direct -> {@decay_common_options ++ [:space_weather_table, :space_weather_policy], []}
+        :context -> {@decay_common_options, [:space_weather_table, :space_weather_policy]}
+        :source_and_context -> {@decay_common_options ++ [:space_weather_policy], [:space_weather_table]}
       end
-    else
-      {:error, {:invalid_option, :opts}}
+
+    with {:ok, opts} <-
+           Options.validate(opts,
+             allowed: allowed,
+             unsupported: unsupported,
+             on_error: fn
+               {:unsupported, key} -> {:invalid_option, key}
+               {:unknown, key} -> {:invalid_option, key}
+               _ -> {:invalid_option, :opts}
+             end
+           ),
+         {:ok, force_model} <- decay_force_model(Keyword.get(opts, :force_model, :twobody), mode),
+         {:ok, mu_km3_s2} <- optional_finite_float(Keyword.get(opts, :mu_km3_s2), :mu_km3_s2),
+         {:ok, integrator} <-
+           Terms.member(Keyword.get(opts, :integrator, :dp54), @allowed_integrators, fn _ ->
+             {:invalid_option, :integrator}
+           end),
+         {:ok, method} <- decay_method(opts),
+         {:ok, abs_tol} <- opt_finite_float(opts, :abs_tol, 1.0e-9),
+         {:ok, rel_tol} <- opt_finite_float(opts, :rel_tol, 1.0e-12),
+         {:ok, min_step} <- opt_finite_float(opts, :min_step, 1.0e-6),
+         {:ok, max_step} <- opt_finite_float(opts, :max_step, 3600.0),
+         {:ok, initial_step} <- opt_finite_float(opts, :initial_step, 60.0),
+         {:ok, max_steps} <- opt_u32(opts, :max_steps, 1_000_000),
+         {:ok, dense_output} <-
+           Terms.boolean(Keyword.get(opts, :dense_output, false), fn _ -> {:invalid_option, :dense_output} end),
+         {:ok, reentry_altitude_km} <- opt_finite_float(opts, :reentry_altitude_km, @default_cutoff_altitude_km),
+         {:ok, scan_step_s} <- opt_finite_float(opts, :scan_step_s, 60.0),
+         {:ok, crossing_tolerance_s} <- opt_finite_float(opts, :crossing_tolerance_s, 1.0),
+         {:ok, max_duration_s} <- opt_finite_float(opts, :max_duration_s, 12_000_000.0),
+         {:ok, max_scan_samples} <- opt_u32(opts, :max_scan_samples, 200_000) do
+      {:ok,
+       %{
+         force_model: force_model,
+         mu_km3_s2: mu_km3_s2,
+         integrator: integrator,
+         method: method,
+         abs_tol: abs_tol,
+         rel_tol: rel_tol,
+         min_step: min_step,
+         max_step: max_step,
+         initial_step: initial_step,
+         max_steps: max_steps,
+         dense_output: dense_output,
+         reentry_altitude_km: reentry_altitude_km,
+         scan_step_s: scan_step_s,
+         crossing_tolerance_s: crossing_tolerance_s,
+         max_duration_s: max_duration_s,
+         max_scan_samples: max_scan_samples
+       }}
     end
   end
 
-  defp decay_options_map(_opts), do: {:error, {:invalid_option, :opts}}
+  defp decay_direct_weather(opts) do
+    case {Keyword.get(opts, :space_weather_table), Keyword.has_key?(opts, :space_weather_policy),
+          Keyword.get(opts, :space_weather_policy)} do
+      {%SpaceWeatherTable{handle: handle}, _has_policy?, policy} ->
+        with {:ok, native_policy} <- validate_space_weather_policy(policy) do
+          {:ok, {handle, native_policy}}
+        end
 
-  defp decay_force_model(atom) when is_atom(atom), do: {:ok, Atom.to_string(atom)}
-  defp decay_force_model(_other), do: {:error, {:invalid_option, :force_model}}
+      {nil, true, policy} when not is_nil(policy) ->
+        {:error, {:invalid_option, :space_weather_policy}}
+
+      {nil, _has_policy?, _policy} ->
+        {:ok, nil}
+
+      {_bad_table, _has_policy?, _policy} ->
+        {:error, {:invalid_option, :space_weather_table}}
+    end
+  end
+
+  defp validate_space_weather_policy(nil), do: {:ok, nil}
+
+  defp validate_space_weather_policy(%SpaceWeatherTable.Policy{} = policy) do
+    map = Map.from_struct(policy)
+
+    if Enum.all?(@space_weather_policy_keys, &is_boolean(Map.get(map, &1))) do
+      {:ok, SpaceWeatherTable.policy_to_native(policy)}
+    else
+      {:error, {:invalid_option, :space_weather_policy}}
+    end
+  end
+
+  defp validate_space_weather_policy(opts) when is_list(opts) do
+    with {:ok, opts} <-
+           Options.validate(opts,
+             allowed: @space_weather_policy_keys,
+             on_error: fn _ -> {:invalid_option, :space_weather_policy} end
+           ),
+         true <- Enum.all?(opts, fn {_k, v} -> is_boolean(v) end) || {:error, {:invalid_option, :space_weather_policy}} do
+      {:ok, SpaceWeatherTable.policy_to_native(opts)}
+    end
+  end
+
+  defp validate_space_weather_policy(_other), do: {:error, {:invalid_option, :space_weather_policy}}
+
+  defp decay_force_model(atom, _mode) when atom in @allowed_force_models, do: {:ok, Atom.to_string(atom)}
+  defp decay_force_model(_other, :direct), do: {:error, {:invalid_option, :force_model}}
+  defp decay_force_model(atom, _context_mode) when is_atom(atom), do: {:error, "unknown force model"}
+  defp decay_force_model(_other, _context_mode), do: {:error, {:invalid_option, :force_model}}
 
   defp decay_method(opts) do
     case Keyword.fetch(opts, :method) do
@@ -295,7 +373,7 @@ defmodule Sidereon.Drag do
         %PropagationContext{} = context,
         opts \\ []
       ) do
-    decay_with_context(state, parameters, context, nil, opts)
+    decay_with_context(state, parameters, context, nil, opts, :context)
   end
 
   @doc """
@@ -317,30 +395,36 @@ defmodule Sidereon.Drag do
         %PropagationContext{} = context,
         opts \\ []
       ) do
-    policy = Keyword.get(opts, :space_weather_policy)
-    weather = %{table: table, policy: if(policy, do: SpaceWeatherTable.policy_to_native(policy))}
-    decay_with_context(state, parameters, context, weather, opts)
+    decay_with_context(state, parameters, context, table, opts, :source_and_context)
   end
 
-  defp decay_with_context(state, parameters, context, weather, opts) do
-    case decay_options_map(opts) do
-      {:ok, options} ->
-        case NIF.drag_estimate_decay_with_context(
-               Map.from_struct(state),
-               params_map(parameters),
-               options,
-               context.handle,
-               weather
-             ) do
-          {:ok, fields} -> {:ok, to_decay(fields)}
-          {:error, _} = error -> NifCall.decode(error, DecayError)
-        end
-
+  defp decay_with_context(state, parameters, context, table, opts, mode) do
+    with {:ok, options} <- decay_options_map(opts, mode),
+         {:ok, weather} <- decay_context_weather(table, opts) do
+      case NIF.drag_estimate_decay_with_context(
+             Map.from_struct(state),
+             params_map(parameters),
+             options,
+             context.handle,
+             weather
+           ) do
+        {:ok, fields} -> {:ok, to_decay(fields)}
+        {:error, _} = error -> NifCall.decode(error, DecayError)
+      end
+    else
       {:error, _} = error ->
         NifCall.decode(error, DecayError)
     end
   rescue
     e in ErlangError ->
       NifCall.error(e, __STACKTRACE__, :drag_estimate_decay_with_context) |> NifCall.decode(DecayError)
+  end
+
+  defp decay_context_weather(nil, _opts), do: {:ok, nil}
+
+  defp decay_context_weather(table, opts) do
+    with {:ok, policy} <- validate_space_weather_policy(Keyword.get(opts, :space_weather_policy)) do
+      {:ok, %{table: table, policy: policy}}
+    end
   end
 end

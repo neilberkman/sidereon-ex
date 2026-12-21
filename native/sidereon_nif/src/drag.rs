@@ -17,6 +17,8 @@ mod atoms {
         ok,
         error,
         invalid_input,
+        invalid_option,
+        force_model,
         no_decay_within_horizon,
         scan_budget_exhausted,
         propagation_failed
@@ -102,7 +104,12 @@ pub(crate) fn force_model(name: &str) -> NifResult<PropagationForceModel> {
     Ok(match name {
         "twobody" => PropagationForceModel::TwoBody,
         "j2" => PropagationForceModel::TwoBodyJ2,
-        _ => return Err(Error::Term(Box::new("unknown force model"))),
+        _ => {
+            return Err(Error::Term(Box::new((
+                atoms::invalid_option(),
+                atoms::force_model(),
+            ))))
+        }
     })
 }
 

@@ -480,7 +480,7 @@ defmodule Sidereon.GNSS.Observables do
   # transmit-time reconstruction), or surface the per-request error.
   defp prepare_batch_request({satellite_id, receiver_ecef, epoch})
        when is_binary(satellite_id) and (is_struct(epoch, NaiveDateTime) or is_struct(epoch, DateTime)) do
-    with {:ok, receiver} <- Types.normalize_ecef(receiver_ecef),
+    with {:ok, receiver} <- validate_receiver_finite(receiver_ecef),
          {:ok, system_letter, prn} <- Types.parse_sat_id(satellite_id),
          {:ok, naive_epoch} <- normalize_epoch_naive(epoch),
          {:ok, {jd_whole, jd_fraction}} <- Time.epoch_to_split_jd(naive_epoch) do

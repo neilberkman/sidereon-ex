@@ -211,7 +211,8 @@ defmodule Sidereon.GNSS.StaticPositioning do
   end
 
   defp run_solve(source, handle, epochs, opts) do
-    with {:ok, normalized_epochs} <- build_epochs(epochs, opts),
+    with {:ok, _} <- Positioning.extra_iono_options_for_source(source, opts),
+         {:ok, normalized_epochs} <- build_epochs(source, epochs, opts),
          {:ok, initial_position} <- initial_position(Keyword.get(opts, :initial_position, @default_initial_position)),
          {:ok, robust} <- robust_arg(opts),
          {:ok, qzss_clock, troposphere_model} <- Positioning.model_options(opts) do
@@ -237,10 +238,10 @@ defmodule Sidereon.GNSS.StaticPositioning do
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :static_positioning_solve)
   end
 
-  defp build_epochs(epochs, base_opts) do
+  defp build_epochs(source, epochs, base_opts) do
     epochs
     |> Enum.reduce_while({:ok, []}, fn epoch, {:ok, acc} ->
-      case build_epoch(epoch, base_opts) do
+      case build_epoch(source, epoch, base_opts) do
         {:ok, normalized} -> {:cont, {:ok, [normalized | acc]}}
         {:error, _} = err -> {:halt, err}
       end
@@ -251,18 +252,20 @@ defmodule Sidereon.GNSS.StaticPositioning do
     end
   end
 
-  defp build_epoch({observations, epoch}, base_opts), do: build_epoch({observations, epoch, []}, base_opts)
+  defp build_epoch(source, {observations, epoch}, base_opts),
+    do: build_epoch(source, {observations, epoch, []}, base_opts)
 
-  defp build_epoch({observations, epoch, epoch_opts}, base_opts) when is_list(epoch_opts) do
-    build_epoch(%{observations: observations, epoch: epoch, opts: epoch_opts}, base_opts)
+  defp build_epoch(source, {observations, epoch, epoch_opts}, base_opts) when is_list(epoch_opts) do
+    build_epoch(source, %{observations: observations, epoch: epoch, opts: epoch_opts}, base_opts)
   end
 
-  defp build_epoch(%{observations: observations, epoch: epoch} = request, base_opts) when is_list(observations) do
+  defp build_epoch(source, %{observations: observations, epoch: epoch} = request, base_opts)
+       when is_list(observations) do
     opts = Keyword.merge(base_opts, Map.get(request, :opts, []))
     weights = Map.get(request, :weights, Keyword.get(opts, :weights))
 
     with :ok <- Positioning.validate_galileo_model(opts),
-         {:ok, extra_iono} <- Positioning.extra_iono_options(opts),
+         {:ok, extra_iono} <- Positioning.extra_iono_options_for_source(source, opts),
          {:ok, glonass_channels} <- validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})),
          {:ok, pseudorange_code} <- Positioning.pseudorange_code_option(opts),
          {:ok, t_rx_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch),
@@ -301,7 +304,7 @@ defmodule Sidereon.GNSS.StaticPositioning do
     end
   end
 
-  defp build_epoch(_epoch, _base_opts), do: {:error, :invalid_epoch}
+  defp build_epoch(_source, _epoch, _base_opts), do: {:error, :invalid_epoch}
 
   defp normalize_weights(nil), do: {:ok, nil}
 
