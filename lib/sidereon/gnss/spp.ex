@@ -19,6 +19,7 @@ defmodule Sidereon.GNSS.SPP do
   alias Sidereon.GNSS.RTCM
   alias Sidereon.GNSS.SP3
   alias Sidereon.NIF
+  alias Sidereon.Validation.Numbers
 
   defmodule RinexSppSource do
     @moduledoc """
@@ -65,11 +66,6 @@ defmodule Sidereon.GNSS.SPP do
       )
     end
   end
-
-  @default_huber_k 1.345
-  @default_huber_sigma 1.0
-  @default_huber_max_iter 100
-  @default_huber_outer_tol_m 1.0e-4
 
   defmodule EpochInputs do
     @moduledoc """
@@ -275,11 +271,12 @@ defmodule Sidereon.GNSS.SPP do
          :ok <- validate_models(opts),
          {:ok, validation_tuple} <- Positioning.validation_policy_options(opts),
          {:ok, coarse_search_seeds} <-
-           optional_positive_integer(Keyword.get(opts, :coarse_search_seeds), :coarse_search_seeds) do
+           optional_positive_integer(Keyword.get(opts, :coarse_search_seeds), :coarse_search_seeds),
+         {:ok, assembly} <- assembly_options(opts) do
       case NIF.solve_spp_from_rinex_obs(
              source_term,
              obs,
-             assembly_options(opts),
+             assembly,
              Keyword.get(opts, :with_geodetic, true),
              validation_tuple,
              coarse_search_seeds
@@ -298,8 +295,8 @@ defmodule Sidereon.GNSS.SPP do
   end
 
   defp call_inputs(source, obs, opts) do
-    with :ok <- validate_models(opts) do
-      assembly = assembly_options(opts)
+    with :ok <- validate_models(opts),
+         {:ok, assembly} <- assembly_options(opts) do
       decode_inputs(NIF.spp_inputs_from_rinex_obs(source, obs, assembly), assembly.galileo_ionosphere)
     end
   rescue
@@ -331,9 +328,9 @@ defmodule Sidereon.GNSS.SPP do
   def spp_inputs_from_rtcm_msm(source, messages, map_epoch, opts \\ []) do
     with {:ok, source_term} <- EphemerisSource.rinex_spp_to_nif_term(source),
          :ok <- validate_models(opts),
+         {:ok, assembly} <- assembly_options(opts),
          {:ok, times} <- msm_times(messages, map_epoch) do
       rows = Enum.map(messages, &RTCM.msm_fields/1)
-      assembly = assembly_options(opts)
       decode_inputs(NIF.spp_inputs_from_rtcm_msm(source_term, rows, times, assembly), assembly.galileo_ionosphere)
     end
   rescue
@@ -375,21 +372,39 @@ defmodule Sidereon.GNSS.SPP do
     with {:ok, _, _} <- Positioning.model_options(opts), do: :ok
   end
 
+  @huber_tuning_keys [:huber_k, :huber_sigma, :huber_max_iter, :huber_outer_tol_m]
+
   defp assembly_options(opts) do
-    %{
-      codes: codes_arg(Keyword.get(opts, :codes)),
-      apply_iono: Keyword.get(opts, :ionosphere, true),
-      apply_tropo: Keyword.get(opts, :troposphere, true),
-      initial_guess: initial_guess_arg(Keyword.get(opts, :initial_guess)),
-      satellites: Keyword.get(opts, :satellites, []),
-      pressure_hpa: Keyword.get(opts, :pressure_hpa, Constants.surface_met_pressure_hpa()) / 1.0,
-      temperature_k: Keyword.get(opts, :temperature_k, Constants.surface_met_temperature_k()) / 1.0,
-      relative_humidity: Keyword.get(opts, :relative_humidity, Constants.surface_met_relative_humidity()) / 1.0,
-      robust: robust_arg(opts),
-      qzss_clock: Keyword.get(opts, :qzss_clock, :gps),
-      troposphere_model: Keyword.get(opts, :troposphere_model, :rtklib),
-      galileo_ionosphere: Keyword.get(opts, :galileo_ionosphere, :gps_klobuchar)
-    }
+    with {:ok, initial_guess} <- initial_guess_arg(Keyword.get(opts, :initial_guess)),
+         {:ok, pressure_hpa} <-
+           Numbers.finite_float(Keyword.get(opts, :pressure_hpa, Constants.surface_met_pressure_hpa()),
+             on_error: fn _ -> {:invalid_option, :pressure_hpa} end
+           ),
+         {:ok, temperature_k} <-
+           Numbers.finite_float(Keyword.get(opts, :temperature_k, Constants.surface_met_temperature_k()),
+             on_error: fn _ -> {:invalid_option, :temperature_k} end
+           ),
+         {:ok, relative_humidity} <-
+           Numbers.finite_float(Keyword.get(opts, :relative_humidity, Constants.surface_met_relative_humidity()),
+             on_error: fn _ -> {:invalid_option, :relative_humidity} end
+           ),
+         {:ok, robust} <- robust_arg(opts) do
+      {:ok,
+       %{
+         codes: codes_arg(Keyword.get(opts, :codes)),
+         apply_iono: Keyword.get(opts, :ionosphere, true),
+         apply_tropo: Keyword.get(opts, :troposphere, true),
+         initial_guess: initial_guess,
+         satellites: Keyword.get(opts, :satellites, []),
+         pressure_hpa: pressure_hpa,
+         temperature_k: temperature_k,
+         relative_humidity: relative_humidity,
+         robust: robust,
+         qzss_clock: Keyword.get(opts, :qzss_clock, :gps),
+         troposphere_model: Keyword.get(opts, :troposphere_model, :rtklib),
+         galileo_ionosphere: Keyword.get(opts, :galileo_ionosphere, :gps_klobuchar)
+       }}
+    end
   end
 
   defp codes_arg(nil), do: nil
@@ -401,30 +416,63 @@ defmodule Sidereon.GNSS.SPP do
     |> Enum.sort()
   end
 
-  defp initial_guess_arg(nil), do: nil
-  defp initial_guess_arg({a, b, c, d}), do: {a / 1.0, b / 1.0, c / 1.0, d / 1.0}
-  defp initial_guess_arg([a, b, c, d]), do: {a / 1.0, b / 1.0, c / 1.0, d / 1.0}
+  defp initial_guess_arg(nil), do: {:ok, nil}
+
+  defp initial_guess_arg({a, b, c, d}) do
+    Numbers.finite_tuple4({a, b, c, d}, on_error: fn _ -> {:invalid_option, :initial_guess} end)
+  end
+
+  defp initial_guess_arg([a, b, c, d]) do
+    Numbers.finite_tuple4({a, b, c, d}, on_error: fn _ -> {:invalid_option, :initial_guess} end)
+  end
+
+  defp initial_guess_arg(_other), do: {:error, {:invalid_option, :initial_guess}}
 
   defp robust_arg(opts) do
-    cond do
-      Keyword.get(opts, :huber, false) == true ->
-        {
-          Keyword.get(opts, :huber_k, @default_huber_k) / 1.0,
-          Keyword.get(opts, :huber_sigma, @default_huber_sigma) / 1.0,
-          Keyword.get(opts, :huber_max_iter, @default_huber_max_iter),
-          Keyword.get(opts, :huber_outer_tol_m, @default_huber_outer_tol_m) / 1.0
-        }
-
-      tuple_size_safe(Keyword.get(opts, :robust)) in [3, 4] ->
-        Keyword.fetch!(opts, :robust)
-
+    case Keyword.get(opts, :huber, false) do
       true ->
-        nil
+        Positioning.validate_huber_tuning(opts)
+
+      false ->
+        with :ok <- validate_inactive_huber_tuning(opts) do
+          validate_explicit_robust_tuple(Keyword.get(opts, :robust))
+        end
+
+      _other ->
+        {:error, {:invalid_option, :huber}}
     end
   end
 
-  defp tuple_size_safe(value) when is_tuple(value), do: tuple_size(value)
-  defp tuple_size_safe(_value), do: 0
+  defp validate_inactive_huber_tuning(opts) do
+    if Enum.any?(@huber_tuning_keys, &Keyword.has_key?(opts, &1)) do
+      with {:ok, _} <- Positioning.validate_huber_tuning(opts), do: :ok
+    else
+      :ok
+    end
+  end
+
+  defp validate_explicit_robust_tuple(nil), do: {:ok, nil}
+
+  defp validate_explicit_robust_tuple({k, sigma, max_iter}) do
+    case Positioning.validate_huber_tuning(huber_k: k, huber_sigma: sigma, huber_max_iter: max_iter) do
+      {:ok, tuple} -> {:ok, tuple}
+      {:error, _} -> {:error, {:invalid_option, :robust}}
+    end
+  end
+
+  defp validate_explicit_robust_tuple({k, sigma, max_iter, outer_tol_m}) do
+    case Positioning.validate_huber_tuning(
+           huber_k: k,
+           huber_sigma: sigma,
+           huber_max_iter: max_iter,
+           huber_outer_tol_m: outer_tol_m
+         ) do
+      {:ok, tuple} -> {:ok, tuple}
+      {:error, _} -> {:error, {:invalid_option, :robust}}
+    end
+  end
+
+  defp validate_explicit_robust_tuple(_other), do: {:error, {:invalid_option, :robust}}
 
   defp optional_positive_integer(nil, _key), do: {:ok, nil}
   defp optional_positive_integer(value, _key) when is_integer(value) and value > 0, do: {:ok, value}

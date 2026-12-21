@@ -443,9 +443,9 @@ defmodule Sidereon.GNSS.Positioning do
         Enum.reduce(entries, {%{}, MapSet.new()}, fn
           {sat, pr}, {acc, seen} when is_binary(sat) ->
             canonical =
-              case Types.parse_sat_id(sat) do
+              case Types.parse_core_sat_id(sat) do
                 {:ok, sys, prn} -> {:sat, sys, prn}
-                _ -> {:raw, sat}
+                :error -> {:raw, sat}
               end
 
             if MapSet.member?(seen, canonical) do
@@ -1304,7 +1304,7 @@ defmodule Sidereon.GNSS.Positioning do
          {:ok, obs} <- normalize_pseudorange_observations(observations),
          {:ok, pseudorange_code} <- pseudorange_code_option(opts),
          {:ok, qzss_clock, troposphere_model} <- model_options(opts),
-         {:ok, extra_iono} <- if(source == :sp3, do: extra_iono_options(opts), else: {:ok, nil}),
+         {:ok, extra_iono} <- extra_iono_options_for_source(source, opts),
          {:ok, earth_rotation} <- doppler_earth_rotation_option(opts),
          {:ok, glonass_channels} <-
            validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})),
@@ -1505,7 +1505,7 @@ defmodule Sidereon.GNSS.Positioning do
          {:ok, placement_pairs, beidou_if_bias_corrected} <- normalize_placement_options(placement, opts),
          {:ok, pseudorange_code} <- pseudorange_code_option(opts),
          {:ok, qzss_clock, troposphere_model} <- model_options(opts),
-         {:ok, extra_iono} <- if(source == :sp3, do: extra_iono_options(opts), else: {:ok, nil}),
+         {:ok, extra_iono} <- extra_iono_options_for_source(source, opts),
          {:ok, glonass_channels} <-
            validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})),
          {:ok, t_rx_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch),
@@ -1835,7 +1835,7 @@ defmodule Sidereon.GNSS.Positioning do
     with {:ok, validation_tuple} <- validation_policy_options(opts),
          {:ok, pseudorange_code} <- pseudorange_code_option(opts),
          {:ok, qzss_clock, troposphere_model} <- model_options(opts),
-         {:ok, extra_iono} <- if(source == :sp3, do: extra_iono_options(opts), else: {:ok, nil}),
+         {:ok, extra_iono} <- extra_iono_options_for_source(source, opts),
          {:ok, glonass_channels} <-
            validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})),
          {:ok, t_rx_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch),
@@ -1893,7 +1893,7 @@ defmodule Sidereon.GNSS.Positioning do
     with {:ok, validation_tuple} <- validation_policy_options(opts),
          {:ok, pseudorange_code} <- pseudorange_code_option(opts),
          {:ok, qzss_clock, troposphere_model} <- model_options(opts),
-         {:ok, extra_iono} <- if(match?(%SP3{}, source), do: extra_iono_options(opts), else: {:ok, nil}),
+         {:ok, extra_iono} <- extra_iono_options_for_source(source, opts),
          {:ok, glonass_channels} <-
            validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})),
          {:ok, civil_exact_epoch} <- exact_civil_epoch(civil_epoch),
@@ -2031,6 +2031,18 @@ defmodule Sidereon.GNSS.Positioning do
 
   defp optional_finite_number(value, key) do
     Numbers.finite_float(value, on_error: fn _ -> {:invalid_option, key} end)
+  end
+
+  @doc false
+  def extra_iono_options_for_source(source, opts) when source == :sp3 or is_struct(source, SP3) do
+    extra_iono_options(opts)
+  end
+
+  def extra_iono_options_for_source(_source, opts) do
+    case Enum.find(@sp3_extra_iono_options, &Keyword.has_key?(opts, &1)) do
+      nil -> {:ok, nil}
+      key -> {:error, {:unsupported_option, key}}
+    end
   end
 
   @doc false
