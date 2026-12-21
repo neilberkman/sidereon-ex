@@ -75,16 +75,22 @@ fi
 for notice in \
   LICENSE \
   LICENSES/Apache-2.0.txt \
+  LICENSES/BOOST-LICENSE.txt \
   LICENSES/ERFA-BSD-3-Clause.txt \
-  LICENSES/IERS-Conventions-Software-License.txt \
-  LICENSES/ISC-libloading.txt \
-  LICENSES/SciPy-BSD-3-Clause.txt \
-  LICENSES/OREKIT-NOTICE.txt \
+  LICENSES/GEOGRAPHICLIB-LICENSE.txt \
   LICENSES/HIPPARCHUS-NOTICE.txt \
+  LICENSES/IERS-CONVENTIONS-SOFTWARE-LICENSE.txt \
+  LICENSES/ISC-libloading.txt \
+  LICENSES/NETLIB-LICENSE.txt \
+  LICENSES/OREKIT-NOTICE.txt \
+  LICENSES/RTKLIB-LICENSE.txt \
+  LICENSES/SciPy-BSD-3-Clause.txt \
   THIRD-PARTY-NOTICES.md \
-  third_party_source/sidereon-core-4.6.0/tides/mod.rs \
-  third_party_source/sidereon-core-4.6.0/tides/ocean.rs \
-  third_party_source/sidereon-core-4.6.0/tides/pole.rs; do
+  third_party_source/sidereon-core/tides/mod.rs \
+  third_party_source/sidereon-core/tides/ocean.rs \
+  third_party_source/sidereon-core/tides/ocean_rtklib.rs \
+  third_party_source/sidereon-core/igs_erp/zonal_tides.rs \
+  third_party_source/sidereon-core/rtk_filter/relpos_tide.rs; do
   if [[ ! -s "$package_root/$notice" ]]; then
     echo "packaged source is missing required license material: $notice" >&2
     exit 1
@@ -95,10 +101,10 @@ grep -Fq 'approx 0.5.1' "$package_root/THIRD-PARTY-NOTICES.md"
 grep -Fq 'nalgebra 0.33.3' "$package_root/THIRD-PARTY-NOTICES.md"
 grep -Fq 'nalgebra-macros 0.2.2' "$package_root/THIRD-PARTY-NOTICES.md"
 grep -Fq 'simba 0.9.1' "$package_root/THIRD-PARTY-NOTICES.md"
-grep -Fq 'libloading 0.8.9 and 0.9.0' "$package_root/THIRD-PARTY-NOTICES.md"
-grep -Fq 'Copyright (C) 2013-2021, NumFOCUS Foundation.' \
+grep -Fq 'libloading 0.8.9 and 0.9.1' "$package_root/THIRD-PARTY-NOTICES.md"
+grep -Fq 'Copyright (C) 2013-2023, NumFOCUS Foundation.' \
   "$package_root/LICENSES/ERFA-BSD-3-Clause.txt"
-grep -Fq 'IERS Conventions Software License' "$package_root/LICENSES/IERS-Conventions-Software-License.txt"
+grep -Fq 'IERS Conventions Software License' "$package_root/LICENSES/IERS-CONVENTIONS-SOFTWARE-LICENSE.txt"
 grep -Fq 'Copyright (c) 2001-2002 Enthought, Inc. 2003, SciPy Developers.' \
   "$package_root/LICENSES/SciPy-BSD-3-Clause.txt"
 
@@ -113,25 +119,36 @@ check_sha256() {
   fi
 }
 
-check_sha256 b1858f9a263f22c438a455a32945da51a31a0ae25a21055da13bb7ed57cc3b51 \
+check_sha256 c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566 \
+  "$package_root/LICENSES/BOOST-LICENSE.txt"
+check_sha256 510ac24f4c7b667d3922eb87099ff4cc4cce2cf0af459a122d29d7a8779f37b8 \
   "$package_root/LICENSES/ERFA-BSD-3-Clause.txt"
+check_sha256 44e8d5e992a01915a3522d48296b8a684df5641e8162be44431c9911b9e9f32b \
+  "$package_root/LICENSES/GEOGRAPHICLIB-LICENSE.txt"
+check_sha256 d3f82a2956ae7ddf9d810baa084df421ec2dfef584648c98ad065996914e52b3 \
+  "$package_root/LICENSES/HIPPARCHUS-NOTICE.txt"
 check_sha256 a441d8ffe8151ddd5f1e0a9f82ce88ed54bd2f55e83fee6a519e50b006a8cba2 \
-  "$package_root/LICENSES/IERS-Conventions-Software-License.txt"
+  "$package_root/LICENSES/IERS-CONVENTIONS-SOFTWARE-LICENSE.txt"
+check_sha256 079d6e6f9f25252a85e925ab5ab24c4ed5cbb6d085b1d144d40d880d571fbc39 \
+  "$package_root/LICENSES/NETLIB-LICENSE.txt"
+check_sha256 dc8ea1d4aed11cba83d3f38de87518b274260fb529f01072af9d6c553ce8c440 \
+  "$package_root/LICENSES/OREKIT-NOTICE.txt"
+check_sha256 ade8ffb0bbc44334906e55ca346208a8b5220d169c3d2ce59e23230d88613f50 \
+  "$package_root/LICENSES/RTKLIB-LICENSE.txt"
 check_sha256 221e59f5e910fd7f94e44f0dac77436a11338c285c6346232e4a850a50da0e94 \
   "$package_root/LICENSES/SciPy-BSD-3-Clause.txt"
 
-check_sha256 dc8ea1d4aed11cba83d3f38de87518b274260fb529f01072af9d6c553ce8c440 \
-  "$package_root/LICENSES/OREKIT-NOTICE.txt"
-check_sha256 d3f82a2956ae7ddf9d810baa084df421ec2dfef584648c98ad065996914e52b3 \
-  "$package_root/LICENSES/HIPPARCHUS-NOTICE.txt"
-
-# Exact public sidereon-core v4.6.0 sources.
-check_sha256 9ec7c1df3adb0938647efb467ae95a5af2b696c337102aa76b6436e5dfa043ed \
-  "$package_root/third_party_source/sidereon-core-4.6.0/tides/mod.rs"
-check_sha256 725e4d80287973d66a5d64b87aa0b5bf52a267fd99ec1e4f055296e4266e9f70 \
-  "$package_root/third_party_source/sidereon-core-4.6.0/tides/ocean.rs"
-check_sha256 244176c6aff5c48c37447ea2a487471cc4e373c0a8697c20ed2f1c2bbc2396ad \
-  "$package_root/third_party_source/sidereon-core-4.6.0/tides/pole.rs"
+# Exact sidereon-core IERS-derived sources at the pinned revision.
+check_sha256 d2b1ddc1677d68de51e4fdb3394e79ce1012cca7b5585f1818d7fe62a8ccff5b \
+  "$package_root/third_party_source/sidereon-core/tides/mod.rs"
+check_sha256 9462f56d6ce9d77abdd72f3e0a5eb0849f01c8d1801529380bb772e0db6cee53 \
+  "$package_root/third_party_source/sidereon-core/tides/ocean.rs"
+check_sha256 b70a22232bd5f442dee78ea70ef9f9638f24e3a87e75895ed19ed667e8b1c7d9 \
+  "$package_root/third_party_source/sidereon-core/tides/ocean_rtklib.rs"
+check_sha256 482db6a174a0f35e89764ceac7c722f9668215ce63737123463176aa8c8f2cee \
+  "$package_root/third_party_source/sidereon-core/igs_erp/zonal_tides.rs"
+check_sha256 e2221ff479e6ced59a06d85c4c5cafbf17e497eabe6ecf6449645f796d520657 \
+  "$package_root/third_party_source/sidereon-core/rtk_filter/relpos_tide.rs"
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
