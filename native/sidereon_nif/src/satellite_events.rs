@@ -255,6 +255,42 @@ fn decode_time_scale(text: &str) -> NifResult<TimeScale> {
     }
 }
 
+fn decode_selection_checked(term: Term<'_>) -> Result<SatelliteSelection, SatelliteEventError> {
+    if term.is_atom() {
+        if let Ok("all") = term.atom_to_string().as_deref() {
+            return Ok(SatelliteSelection::All);
+        }
+    }
+    if let Ok((tag, sys)) = term.decode::<(Atom, String)>() {
+        if tag == atoms::system() {
+            return decode_system(&sys)
+                .map(SatelliteSelection::System)
+                .map_err(|_| SatelliteEventError::InvalidOption {
+                    field: "satellites",
+                    reason: "invalid GNSS system",
+                });
+        }
+    }
+    if let Ok((tag, sats)) = term.decode::<(Atom, Vec<String>)>() {
+        if tag == atoms::satellites() {
+            let parsed = sats
+                .iter()
+                .map(|s| {
+                    decode_satellite(s).map_err(|_| SatelliteEventError::InvalidOption {
+                        field: "satellites",
+                        reason: "invalid satellite identifier",
+                    })
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            return Ok(SatelliteSelection::Satellites(parsed));
+        }
+    }
+    Err(SatelliteEventError::InvalidOption {
+        field: "satellites",
+        reason: "invalid satellite selection",
+    })
+}
+
 fn decode_selection(term: Term<'_>) -> NifResult<SatelliteSelection> {
     if term.is_atom() {
         if let Ok("all") = term.atom_to_string().as_deref() {
@@ -952,17 +988,23 @@ fn decode_gap_fit_options(
 
 fn decode_sp3_orbit_options(
     input: Sp3OrbitEventOptionsIn<'_>,
-) -> NifResult<Result<Sp3OrbitEventOptions, SatelliteEventError>> {
+) -> Result<Sp3OrbitEventOptions, SatelliteEventError> {
     let mut opts = Sp3OrbitEventOptions::default();
-    opts.satellites = decode_selection(input.satellites)?;
+    opts.satellites = decode_selection_checked(input.satellites)?;
     opts.product_disagreement_bound_m =
-        decode_optional_maybe_non_finite(input.product_disagreement_bound_m)?;
-    opts.hold_out_tolerance_m = decode_optional_maybe_non_finite(input.hold_out_tolerance_m)?;
-    opts.gap_fit = match input.gap_fit.map(decode_gap_fit_options).transpose() {
-        Ok(gap_fit) => gap_fit,
-        Err(err) => return Ok(Err(err)),
-    };
-    Ok(Ok(opts))
+        decode_optional_maybe_non_finite(input.product_disagreement_bound_m).map_err(|_| {
+            SatelliteEventError::InvalidOption {
+                field: "product_disagreement_bound_m",
+                reason: "not a valid number",
+            }
+        })?;
+    opts.hold_out_tolerance_m = decode_optional_maybe_non_finite(input.hold_out_tolerance_m)
+        .map_err(|_| SatelliteEventError::InvalidOption {
+            field: "hold_out_tolerance_m",
+            reason: "not a valid number",
+        })?;
+    opts.gap_fit = input.gap_fit.map(decode_gap_fit_options).transpose()?;
+    Ok(opts)
 }
 
 fn decode_clock_jump_options(input: ClockJumpOptionsIn<'_>) -> NifResult<ClockJumpOptions> {
@@ -1183,7 +1225,7 @@ fn satellite_events_sp3_orbit_events<'a>(
     products: Vec<ResourceArc<Sp3Resource>>,
     options: Sp3OrbitEventOptionsIn<'a>,
 ) -> NifResult<Term<'a>> {
-    let opts = match decode_sp3_orbit_options(options)? {
+    let opts = match decode_sp3_orbit_options(options) {
         Ok(opts) => opts,
         Err(err) => return Ok(encode_result(env, Err::<(), _>(event_error(env, err)))),
     };

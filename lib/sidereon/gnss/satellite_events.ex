@@ -871,11 +871,24 @@ defmodule Sidereon.GNSS.SatelliteEvents do
 
   defp encode_selection_checked(:all), do: {:ok, :all}
 
-  defp encode_selection_checked({:system, system}) when is_atom(system) or is_binary(system),
-    do: {:ok, {:system, system_letter(system)}}
+  defp encode_selection_checked({:system, system}) when is_atom(system), do: {:ok, {:system, system_letter(system)}}
+
+  defp encode_selection_checked({:system, system}) when is_binary(system) do
+    if String.valid?(system) do
+      {:ok, {:system, system}}
+    else
+      {:error, {"satellites", "invalid satellite selection"}}
+    end
+  end
 
   defp encode_selection_checked({:satellites, sats}) when is_list(sats) do
-    {:ok, {:satellites, Enum.map(sats, &normalize_satellite_id/1)}}
+    normalized = Enum.map(sats, &normalize_satellite_id/1)
+
+    if Enum.all?(normalized, &(is_binary(&1) and String.valid?(&1))) do
+      {:ok, {:satellites, normalized}}
+    else
+      {:error, {"satellites", "invalid satellite selection"}}
+    end
   rescue
     _ -> {:error, {"satellites", "invalid satellite selection"}}
   end
