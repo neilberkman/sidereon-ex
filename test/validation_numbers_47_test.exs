@@ -4,6 +4,23 @@ defmodule Sidereon.ValidationNumbers47Test do
   import Bitwise
 
   alias Sidereon.Astro.Almanac, as: AstroAlmanac
+  alias Sidereon.Astro.BodyFrames
+
+  alias Sidereon.Astro.BodyFrames.{
+    BinaryPck,
+    BinaryPckKernels,
+    BodyEllipsoid,
+    BodyFixedFrame,
+    BodyFixedPositionKm,
+    BodyFixedStateKm,
+    BodyFrameError,
+    BodyInertialPositionKm,
+    BodyInertialStateKm,
+    PckError,
+    PlanetocentricPosition,
+    PlanetographicPosition
+  }
+
   alias Sidereon.{Conjunction, Constellation, Coordinates, EOP, FrameCatalog, Geodesic, Geoid, Iau2006Rotation, Passes}
   alias Sidereon.EOP.{LeapSecondEntry, PolarMotionSample, TimeScales, Ut1Entry}
   alias Sidereon.Geodesic.{GeodesicEllipsoid, GeodesicError, GeodesicPolygon}
@@ -24,7 +41,7 @@ defmodule Sidereon.ValidationNumbers47Test do
   }
 
   alias Sidereon.GNSS.Almanac.AlmanacError
-  alias Sidereon.GNSS.Broadcast.GroupDelays
+  alias Sidereon.GNSS.Broadcast.{BeidouSatelliteType, GroupDelays, ModernBroadcastRecord}
   alias Sidereon.GNSS.IgsErp.ErpError
   alias Sidereon.GNSS.Positioning.SppPlacementOptions
   alias Sidereon.GNSS.SBAS.IonoGrid
@@ -764,6 +781,114 @@ defmodule Sidereon.ValidationNumbers47Test do
        fn -> Troposphere.zwd_slant_delay_xyz_detailed({15_000_000.0, 10_000_000.0, 18_000_000.0}, rx, 176) end,
        fn v -> Troposphere.zwd_slant_delay_xyz_detailed({v, 10_000_000.0, 18_000_000.0}, rx, 176) end}
     ]
+
+    bf_err = &match?(%BodyFrameError{}, &1)
+    pck_err = &match?(%PckError{}, &1)
+    {:ok, bf_pck} = BinaryPck.load(Path.join(@fixtures, "body_frames/moon_pa_de440_excerpt.bpc"))
+    {:ok, bf_pool} = BinaryPckKernels.push(BinaryPckKernels.new(), bf_pck)
+    {:ok, mars_frame} = BodyFixedFrame.iau(:mars)
+    {:ok, mars_ell} = BodyEllipsoid.from_iau_body(:mars)
+
+    cases =
+      cases ++
+        [
+          {"BodyFrames.iau_body_from_naif_id", bf_err, fn -> BodyFrames.iau_body_from_naif_id(499) end,
+           fn v -> BodyFrames.iau_body_from_naif_id(v) end},
+          {"BodyFrames.iau_orientation_angles", bf_err, fn -> BodyFrames.iau_orientation_angles(:mars, 0.0) end,
+           fn v -> BodyFrames.iau_orientation_angles(:mars, v) end},
+          {"BodyFrames.iau_orientation", bf_err, fn -> BodyFrames.iau_orientation(:mars, 0.0) end,
+           fn v -> BodyFrames.iau_orientation(:mars, v) end},
+          {"BodyFrames.iau_orientation_by_naif_id", bf_err, fn -> BodyFrames.iau_orientation_by_naif_id(499, 0.0) end,
+           fn v -> BodyFrames.iau_orientation_by_naif_id(v, 0.0) end},
+          {"BodyFixedFrame.pck_frame", bf_err, fn -> BodyFixedFrame.pck_frame(31_008, 301) end,
+           fn v -> BodyFixedFrame.pck_frame(v, 301) end},
+          {"BodyFixedPositionKm.new", bf_err, fn -> BodyFixedPositionKm.new(mars_frame, {3396.19, 0.0, 0.0}) end,
+           fn v -> BodyFixedPositionKm.new(mars_frame, {v, 0.0, 0.0}) end},
+          {"BodyFixedStateKm.new", bf_err,
+           fn -> BodyFixedStateKm.new(mars_frame, {3396.19, 0.0, 0.0}, {0.0, 1.0, 0.0}) end,
+           fn v -> BodyFixedStateKm.new(mars_frame, {3396.19, 0.0, 0.0}, {v, 1.0, 0.0}) end},
+          {"BodyInertialPositionKm.new", bf_err, fn -> BodyInertialPositionKm.new(499, {3396.19, 0.0, 0.0}) end,
+           fn v -> BodyInertialPositionKm.new(v, {3396.19, 0.0, 0.0}) end},
+          {"BodyInertialStateKm.new", bf_err,
+           fn -> BodyInertialStateKm.new(499, {3396.19, 0.0, 0.0}, {0.0, 1.0, 0.0}) end,
+           fn v -> BodyInertialStateKm.new(499, {3396.19, 0.0, 0.0}, {v, 1.0, 0.0}) end},
+          {"BinaryPck.raw_transform", pck_err, fn -> BinaryPck.raw_transform(bf_pck, 31_008, 755_000_000.5) end,
+           fn v -> BinaryPck.raw_transform(bf_pck, 31_008, v) end},
+          {"BinaryPck.orientation", pck_err, fn -> BinaryPck.orientation(bf_pck, 31_008, 301, 755_000_000.5) end,
+           fn v -> BinaryPck.orientation(bf_pck, v, 301, 755_000_000.5) end},
+          {"BinaryPck.transform_from_inertial_frame", pck_err,
+           fn -> BinaryPck.transform_from_inertial_frame(bf_pck, 31_008, 1, 755_000_000.5) end,
+           fn v -> BinaryPck.transform_from_inertial_frame(bf_pck, 31_008, v, 755_000_000.5) end},
+          {"BinaryPckKernels.orientation", pck_err,
+           fn -> BinaryPckKernels.orientation(bf_pool, 31_008, 301, 755_000_000.5) end,
+           fn v -> BinaryPckKernels.orientation(bf_pool, 31_008, 301, v) end},
+          {"BodyFrames.moon_pa_orientation_from_pck", pck_err,
+           fn -> BodyFrames.moon_pa_orientation_from_pck(bf_pck, :de440, 755_000_000.5) end,
+           fn v -> BodyFrames.moon_pa_orientation_from_pck(bf_pck, :de440, v) end},
+          {"BodyFrames.moon_me_orientation_from_kernels", pck_err,
+           fn -> BodyFrames.moon_me_orientation_from_kernels(bf_pool, :de440, 755_000_000.5) end,
+           fn v -> BodyFrames.moon_me_orientation_from_kernels(bf_pool, :de440, v) end},
+          {"BodyEllipsoid.triaxial", bf_err, fn -> BodyEllipsoid.triaxial(13.0, 11.4, 9.1) end,
+           fn v -> BodyEllipsoid.triaxial(v, 11.4, 9.1) end},
+          {"BodyEllipsoid.sphere", bf_err, fn -> BodyEllipsoid.sphere(1737.4) end, fn v -> BodyEllipsoid.sphere(v) end},
+          {"BodyEllipsoid.oblate", bf_err, fn -> BodyEllipsoid.oblate(3396.19, 3376.2) end,
+           fn v -> BodyEllipsoid.oblate(3396.19, v) end},
+          {"BodyEllipsoid.from_flattening", bf_err, fn -> BodyEllipsoid.from_flattening(6378.137, 0.003) end,
+           fn v -> BodyEllipsoid.from_flattening(6378.137, v) end},
+          {"BodyEllipsoid.surface_normal", bf_err,
+           fn -> BodyEllipsoid.surface_normal(mars_ell, {3396.19, 0.0, 0.0}) end,
+           fn v -> BodyEllipsoid.surface_normal(mars_ell, {v, 0.0, 0.0}) end},
+          {"BodyEllipsoid.nearest_point", bf_err, fn -> BodyEllipsoid.nearest_point(mars_ell, {4000.0, 0.0, 0.0}) end,
+           fn v -> BodyEllipsoid.nearest_point(mars_ell, {v, 0.0, 0.0}) end},
+          {"BodyEllipsoid.surface_point_at_direction", bf_err,
+           fn -> BodyEllipsoid.surface_point_at_direction(mars_ell, {4000.0, 0.0, 0.0}) end,
+           fn v -> BodyEllipsoid.surface_point_at_direction(mars_ell, {v, 0.0, 0.0}) end},
+          {"BodyEllipsoid.surface_intercept", bf_err,
+           fn -> BodyEllipsoid.surface_intercept(mars_ell, {5000.0, 0.0, 0.0}, {-1.0, 0.0, 0.0}) end,
+           fn v -> BodyEllipsoid.surface_intercept(mars_ell, {v, 0.0, 0.0}, {-1.0, 0.0, 0.0}) end},
+          {"PlanetocentricPosition.from_radians", bf_err,
+           fn -> PlanetocentricPosition.from_radians(0.1, 0.2, 3400.0) end,
+           fn v -> PlanetocentricPosition.from_radians(0.1, 0.2, v) end},
+          {"PlanetocentricPosition.from_degrees", bf_err,
+           fn -> PlanetocentricPosition.from_degrees(10.0, 20.0, 3400.0) end,
+           fn v -> PlanetocentricPosition.from_degrees(10.0, v, 3400.0) end},
+          {"BodyFrames.planetocentric_surface_to_body_fixed", bf_err,
+           fn -> BodyFrames.planetocentric_surface_to_body_fixed(mars_frame, mars_ell, 0.1, 0.2) end,
+           fn v -> BodyFrames.planetocentric_surface_to_body_fixed(mars_frame, mars_ell, v, 0.2) end},
+          {"PlanetographicPosition.from_radians", bf_err,
+           fn -> PlanetographicPosition.from_radians(0.1, 0.2, 1.0, :west) end,
+           fn v -> PlanetographicPosition.from_radians(0.1, v, 1.0, :west) end},
+          {"PlanetographicPosition.from_degrees", bf_err,
+           fn -> PlanetographicPosition.from_degrees(10.0, 20.0, 1.0, :east) end,
+           fn v -> PlanetographicPosition.from_degrees(10.0, v, 1.0, :east) end},
+          {"GroupDelays.try_beidou_code_delay_m", any_error,
+           fn -> GroupDelays.try_beidou_code_delay_m(%GroupDelays{beidou_tgd1_s: 1.0e-8}, :b1i) end,
+           fn v -> GroupDelays.try_beidou_code_delay_m(%GroupDelays{beidou_tgd1_s: v}, :b1i) end},
+          {"BeidouSatelliteType.from_code", any_error, fn -> BeidouSatelliteType.from_code(3) end,
+           fn v -> BeidouSatelliteType.from_code(v) end},
+          {"ModernBroadcastRecord.evaluate", any_error,
+           fn ->
+             {:ok, [rec | _]} =
+               Broadcast.parse_rinex_modern_records(File.read!(Path.join(@fixtures, "rinex_nav_modern/beidou.rnx")))
+
+             ModernBroadcastRecord.evaluate(rec, 0.0, 0.0)
+           end,
+           fn v ->
+             {:ok, [rec | _]} =
+               Broadcast.parse_rinex_modern_records(File.read!(Path.join(@fixtures, "rinex_nav_modern/beidou.rnx")))
+
+             ModernBroadcastRecord.evaluate(rec, v, 0.0)
+           end},
+          {"Broadcast.select_modern_record_at", any_error,
+           fn -> Broadcast.select_modern_record_at(ctx.nav, "C19", 0.0) end,
+           fn v -> Broadcast.select_modern_record_at(ctx.nav, "C19", v) end},
+          {"Broadcast.select_modern_by_issue_at (issue)", any_error,
+           fn -> Broadcast.select_modern_by_issue_at(ctx.nav, "C19", :beidou_cnav1, 0, 0.0) end,
+           fn v -> Broadcast.select_modern_by_issue_at(ctx.nav, "C19", :beidou_cnav1, v, 0.0) end},
+          {"Broadcast.select_modern_by_issue_at (epoch)", any_error,
+           fn -> Broadcast.select_modern_by_issue_at(ctx.nav, "C19", :beidou_cnav1, 0, 0.0) end,
+           fn v -> Broadcast.select_modern_by_issue_at(ctx.nav, "C19", :beidou_cnav1, 0, v) end}
+        ]
 
     for {label, check_err, valid_fn, probe_fn} <- cases do
       assert {:ok, _} = valid_fn.(), "#{label} valid call failed"

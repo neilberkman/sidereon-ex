@@ -1,9 +1,22 @@
 defmodule Sidereon.ValidationNativeResults47Test do
   use ExUnit.Case, async: true
 
+  alias Sidereon.Astro.BodyFrames
+
+  alias Sidereon.Astro.BodyFrames.{
+    BinaryPck,
+    BinaryPckKernels,
+    BodyEllipsoid,
+    BodyFixedFrame,
+    BodyFixedPositionKm,
+    BodySurfaceObserver,
+    PlanetographicPosition
+  }
+
   alias Sidereon.CCSDS.TDM.WritePolicy
   alias Sidereon.{Conjunction, Constellation, Coordinates, EOP, Ephemeris, ExactPass, Forces, Passes}
   alias Sidereon.GNSS.{Broadcast, DGNSS, Ionosphere, Observables, RTCM, SBAS, SP3, Time, Troposphere}
+  alias Sidereon.GNSS.Broadcast.{GroupDelays, ModernBroadcastRecord}
   alias Sidereon.GNSS.SBAS.IonoGrid
   alias Sidereon.GNSS.Time.{Ccsds, GpsCoord, Iso8601, RtklibEpoch}
   alias Sidereon.Terrain.MmapTerrain
@@ -401,6 +414,86 @@ defmodule Sidereon.ValidationNativeResults47Test do
        fn -> Troposphere.zwd_slant_delay_xyz_detailed({15_000_000.0, 10_000_000.0, 18_000_000.0}, rx, 176) end,
        fn -> Troposphere.zwd_slant_delay_xyz_detailed({15_000_000.0, 10_000_000.0, 18_000_000.0}, rx, 0) end}
     ]
+
+    {:ok, bf_pck} = BinaryPck.load(Path.join(@fixtures, "body_frames/moon_pa_de440_excerpt.bpc"))
+    {:ok, bf_pool} = BinaryPckKernels.push(BinaryPckKernels.new(), bf_pck)
+    {:ok, bf_spk} = Ephemeris.load(Path.join(@fixtures, "body_frames/moon_mars_de440s_excerpt.bsp"))
+    {:ok, mars_frame} = BodyFixedFrame.iau(:mars)
+    {:ok, moon_me_frame} = BodyFixedFrame.moon_me(:de440)
+    {:ok, mars_ell} = BodyEllipsoid.from_iau_body(:mars)
+    {:ok, moon_ell} = BodyEllipsoid.from_iau_body(:moon)
+    {:ok, moon_me_orient} = BodyFrames.moon_me_orientation_from_pck(bf_pck, :de440, 755_000_000.5)
+    {:ok, mars_pos} = BodyFixedPositionKm.new(mars_frame, {3396.19, 0.0, 0.0})
+    {:ok, mars_obs_pos} = BodyFixedPositionKm.new(mars_frame, {10_000.0, 0.0, 0.0})
+    {:ok, mars_sun_pos} = BodyFixedPositionKm.new(mars_frame, {1.5e8, 0.0, 0.0})
+    {:ok, pgr} = PlanetographicPosition.from_degrees(23.47297, 0.67408, 0.0, :east)
+    {:ok, moon_obs} = BodySurfaceObserver.from_planetographic(moon_me_frame, moon_ell, pgr)
+
+    pairs =
+      pairs ++
+        [
+          {"BodyFrames.iau_orientation/2", fn -> BodyFrames.iau_orientation(:mars, 0.0) end,
+           fn -> BodyFrames.iau_orientation(:mars, :nan) end},
+          {"BodyFrames.iau_orientation_by_naif_id/2", fn -> BodyFrames.iau_orientation_by_naif_id(499, 0.0) end,
+           fn -> BodyFrames.iau_orientation_by_naif_id(99_999, 0.0) end},
+          {"BodyFrames.parse_daf_pck/1",
+           fn ->
+             BodyFrames.parse_daf_pck(File.read!(Path.join(@fixtures, "body_frames/moon_pa_de440_excerpt.bpc")))
+           end, fn -> BodyFrames.parse_daf_pck(<<"bad">>) end},
+          {"BinaryPck.from_bytes/1",
+           fn -> BinaryPck.from_bytes(File.read!(Path.join(@fixtures, "body_frames/moon_pa_de440_excerpt.bpc"))) end,
+           fn -> BinaryPck.from_bytes(<<"bad">>) end},
+          {"BinaryPck.orientation/4", fn -> BinaryPck.orientation(bf_pck, 31_008, 301, 755_000_000.5) end,
+           fn -> BinaryPck.orientation(bf_pck, 99_999, 301, 755_000_000.5) end},
+          {"BinaryPckKernels.orientation/4",
+           fn -> BinaryPckKernels.orientation(bf_pool, 31_008, 301, 755_000_000.5) end,
+           fn -> BinaryPckKernels.orientation(bf_pool, 99_999, 301, 755_000_000.5) end},
+          {"BodyFrames.moon_pa_orientation_from_pck/3",
+           fn -> BodyFrames.moon_pa_orientation_from_pck(bf_pck, :de440, 755_000_000.5) end,
+           fn -> BodyFrames.moon_pa_orientation_from_pck(bf_pck, :de440, -1.0e12) end},
+          {"BodyEllipsoid.triaxial/3", fn -> BodyEllipsoid.triaxial(13.0, 11.4, 9.1) end,
+           fn -> BodyEllipsoid.triaxial(-1.0, 11.4, 9.1) end},
+          {"BodyFrames.sub_observer_point_on_body/3",
+           fn -> BodyFrames.sub_observer_point_on_body(mars_ell, mars_obs_pos, :near_point) end,
+           fn -> BodyFrames.sub_observer_point_on_body(mars_ell, mars_obs_pos, :invalid) end},
+          {"BodyFrames.surface_illumination_angles/4",
+           fn -> BodyFrames.surface_illumination_angles(mars_ell, mars_pos, mars_sun_pos, mars_obs_pos) end,
+           fn -> BodyFrames.surface_illumination_angles(mars_ell, mars_pos, mars_pos, mars_obs_pos) end},
+          {"BodyFrames.observe_from_body_surface/4",
+           fn -> BodyFrames.observe_from_body_surface(moon_obs, moon_me_orient, {:spk, bf_spk, 10}) end,
+           fn -> BodyFrames.observe_from_body_surface(moon_obs, moon_me_orient, {:spk, bf_spk, 999}) end},
+          {"GroupDelays.try_beidou_code_delay_m/2",
+           fn -> GroupDelays.try_beidou_code_delay_m(%GroupDelays{beidou_tgd1_s: 1.0e-8}, :b1i) end,
+           fn -> GroupDelays.try_beidou_code_delay_m(%GroupDelays{}, :b1i) end},
+          {"Broadcast.parse_rinex_modern_records/1",
+           fn ->
+             Broadcast.parse_rinex_modern_records(File.read!(Path.join(@fixtures, "rinex_nav_modern/beidou.rnx")))
+           end, fn -> Broadcast.parse_rinex_modern_records("not rinex") end},
+          {"Broadcast.encode_rinex_modern_nav/2",
+           fn ->
+             {:ok, [r | _]} =
+               Broadcast.parse_rinex_modern_records(File.read!(Path.join(@fixtures, "rinex_nav_modern/beidou.rnx")))
+
+             Broadcast.encode_rinex_modern_nav([r])
+           end,
+           fn ->
+             {:ok, [r | _]} =
+               Broadcast.parse_rinex_modern_records(File.read!(Path.join(@fixtures, "rinex_nav_modern/beidou.rnx")))
+
+             Broadcast.encode_rinex_modern_nav([r], version: {3, 4})
+           end},
+          {"ModernBroadcastRecord.from_rinex/1",
+           fn ->
+             {:ok, [r | _]} =
+               Broadcast.parse_rinex_modern_records(File.read!(Path.join(@fixtures, "rinex_nav_modern/beidou.rnx")))
+
+             {:ok, txt} = ModernBroadcastRecord.to_rinex(r)
+             ModernBroadcastRecord.from_rinex(txt)
+           end, fn -> ModernBroadcastRecord.from_rinex("> EPH C19 CNV1\ntruncated") end},
+          {"Broadcast.with_beidou_spp_signals/3",
+           fn -> Broadcast.with_beidou_spp_signals(ctx.nav, :b1c_pilot, :b3i) end,
+           fn -> Broadcast.with_beidou_spp_signals(ctx.nav, :b2i, :b2b_i) end}
+        ]
 
     for {label, valid_fn, invalid_fn} <- pairs do
       valid = valid_fn.()
