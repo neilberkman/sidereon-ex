@@ -4,17 +4,19 @@ defmodule Sidereon.ValidationNumbers47Test do
   import Bitwise
 
   alias Sidereon.Astro.Almanac, as: AstroAlmanac
-  alias Sidereon.{Conjunction, Coordinates, EOP, FrameCatalog, Geodesic, Geoid, Iau2006Rotation}
-  alias Sidereon.EOP.{LeapSecondEntry, PolarMotionSample, Ut1Entry}
+  alias Sidereon.{Conjunction, Constellation, Coordinates, EOP, FrameCatalog, Geodesic, Geoid, Iau2006Rotation, Passes}
+  alias Sidereon.EOP.{LeapSecondEntry, PolarMotionSample, TimeScales, Ut1Entry}
   alias Sidereon.Geodesic.{GeodesicEllipsoid, GeodesicError, GeodesicPolygon}
   alias Sidereon.Geoid.{GeoidGridSpec, GeoidLookupError, GeoidReference, GridError}
-  alias Sidereon.GNSS.{Almanac, Broadcast, IgsErp, NMEA, Positioning}
+  alias Sidereon.GNSS.{Almanac, Broadcast, DGNSS, IgsErp, Ionosphere, NMEA, Observables, Positioning, SP3, Time, Troposphere}
   alias Sidereon.GNSS.Almanac.AlmanacError
   alias Sidereon.GNSS.Broadcast.GroupDelays
   alias Sidereon.GNSS.IgsErp.ErpError
   alias Sidereon.GNSS.Positioning.SppPlacementOptions
   alias Sidereon.GNSS.SBAS.IonoGrid
-  alias Sidereon.GNSS.Time.RtklibEpoch
+  alias Sidereon.GNSS.Time.{Ccsds, GpsCoord, Iso8601, RtklibEpoch, TimeModelError}
+  alias Sidereon.Terrain.MmapTerrain
+  alias Sidereon.Terrain.MmapTerrain.{DtedTileListEntry, TerrainTileId}
   alias Sidereon.{Iers2010EarthOrientationProvider, ILS, LeastSquares, PolarMotionSeriesEarthOrientationProvider}
   alias Sidereon.Iers2010EarthOrientationProvider.{FrameTransformError, Iers2010EopSample}
   alias Sidereon.Propagator.Analytic
@@ -40,7 +42,10 @@ defmodule Sidereon.ValidationNumbers47Test do
 
   setup_all do
     nav = Broadcast.load!(Path.join(@fixtures, "nav/ESBC00DNK_R_20201770000_01D_MN.rnx"))
+    sp3 = SP3.load!(Path.join(@fixtures, "sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3"))
+    {:ok, ionex} = Ionosphere.parse_ionex(File.read!(Path.join(@fixtures, "synthetic_2map_7x7.20i")))
     {:ok, rtk_epoch} = RtklibEpoch.from_civil(2020, 6, 25, 0, 0, 0.0)
+    {:ok, ionex_rtk_epoch} = RtklibEpoch.from_civil(2020, 6, 24, 1, 0, 0.0)
     {:ok, grid} = IonoGrid.new([{40.0, -100.0, 1.5, 0.25, 0.0}], 1)
     {:ok, finals} = EOP.parse_finals2000a(File.read!(Path.join(@fixtures, "eop/finals2000A_daily_excerpt.txt")))
     {:ok, c04} = EOP.parse_eop_20_c04(File.read!(Path.join(@fixtures, "eop/eopc04_20_excerpt.txt")))
@@ -74,10 +79,15 @@ defmodule Sidereon.ValidationNumbers47Test do
       )
 
     {:ok, tle} = Sidereon.parse_tle(@iss_l1, @iss_l2)
+    constellation = Constellation.from_tles("nums-test", [tle])
+    dted_dir = Path.join(@fixtures, "dted/tiles")
 
     %{
       nav: nav,
+      sp3: sp3,
+      ionex: ionex,
       rtk_epoch: rtk_epoch,
+      ionex_rtk_epoch: ionex_rtk_epoch,
       grid: grid,
       finals: finals,
       c04: c04,
@@ -92,9 +102,11 @@ defmodule Sidereon.ValidationNumbers47Test do
       rec: rec,
       erp: erp,
       dted: dted,
+      dted_dir: dted_dir,
       mask: mask,
       geoid_grid: geoid_grid,
-      tle: tle
+      tle: tle,
+      constellation: constellation
     }
   end
 
@@ -501,5 +513,232 @@ defmodule Sidereon.ValidationNumbers47Test do
                ctx.tables,
                :permissive
              )
+  end
+
+  test "exact passes, covariance, time formats, batch observables, terrain builders, and DGNSS numeric probes never raise alongside valid calls",
+       ctx do
+    any_error = fn _ -> true end
+    frame_err = &match?(%FrameTransformError{}, &1)
+    iso_err = &match?(%Iso8601.Error{}, &1)
+    tm_err = &match?(%TimeModelError{}, &1)
+    ccsds_err = &match?(%Ccsds.Error{}, &1)
+
+    gs = %{latitude: 40.0, longitude: -105.0, altitude_m: 1600.0}
+    win_start = ~U[2024-01-01 12:00:00Z]
+    win_end = ~U[2024-01-01 13:00:00Z]
+    tt_inst = {:julian_date, "TT", 2_460_310.5, 0.5}
+    utc_inst = {:julian_date, "UTC", 2_460_310.5, 0.5}
+    tai_inst = {:julian_date, "TAI", 2_460_310.5, 0.5}
+    met = %{pressure_hpa: 1013.25, temperature_k: 288.15, relative_humidity: 0.5}
+    eye3 = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+    {:ok, %TimeScales{} = ts} = EOP.time_scales_from_tt_split(2_460_310.5, 0.5)
+    {:ok, gps_sec} = GpsCoord.seconds_new(:gps, 1_000_000, 0.25)
+    {:ok, gps_days} = GpsCoord.days_new(:gps, 15_000, 0.5)
+    {:ok, mjd_split} = GpsCoord.mjd_split_new(:tt, 60_310.0, 0.5)
+    {:ok, cds_time} = Ccsds.cds_new(:standard_1958, :bits_16, 24_000, 1000, :none)
+    {:ok, cds_bytes} = Ccsds.encode_cds(cds_time)
+    rx = {4_484_127.992325785, 550_581.6865701446, 4_487_560.540900275}
+    sp3_ep = ~N[2020-06-24 12:00:00]
+    dt2_path = Path.join(ctx.dted_dir, "n36_w106_1arc_v3.dt2")
+
+    cases = [
+      {"Passes.predict_exact (station lat)", any_error,
+       fn -> Passes.predict_exact(ctx.tle, gs, win_start, win_end) end,
+       fn v -> Passes.predict_exact(ctx.tle, %{gs | latitude: v}, win_start, win_end) end},
+      {"Passes.predict_exact (coarse_step_seconds)", any_error,
+       fn -> Passes.predict_exact(ctx.tle, gs, win_start, win_end, coarse_step_seconds: 60.0) end,
+       fn v -> Passes.predict_exact(ctx.tle, gs, win_start, win_end, coarse_step_seconds: v) end},
+      {"Passes.predict_exact_with_validity (elevation_mask_deg)", any_error,
+       fn -> Passes.predict_exact_with_validity(ctx.tle, gs, win_start, win_end, elevation_mask_deg: 5.0) end,
+       fn v -> Passes.predict_exact_with_validity(ctx.tle, gs, win_start, win_end, elevation_mask_deg: v) end},
+      {"Passes.look_angle_at_instant (station lat)", any_error,
+       fn -> Passes.look_angle_at_instant(ctx.tle, tt_inst, gs) end,
+       fn v -> Passes.look_angle_at_instant(ctx.tle, tt_inst, %{gs | latitude: v}) end},
+      {"Passes.look_angle_at_instant_with_validity (instant jd)", any_error,
+       fn -> Passes.look_angle_at_instant_with_validity(ctx.tle, tt_inst, gs) end,
+       fn v -> Passes.look_angle_at_instant_with_validity(ctx.tle, {:julian_date, "TT", v, 0.0}, gs) end},
+      {"Passes.look_angle_arc_at_instants (station alt)", any_error,
+       fn -> Passes.look_angle_arc_at_instants(ctx.tle, [tt_inst], gs) end,
+       fn v -> Passes.look_angle_arc_at_instants(ctx.tle, [tt_inst], %{gs | altitude_m: v}) end},
+      {"Passes.look_angle_arc_at_instants_with_validity (instant jd)", any_error,
+       fn -> Passes.look_angle_arc_at_instants_with_validity(ctx.tle, [tt_inst], gs) end,
+       fn v -> Passes.look_angle_arc_at_instants_with_validity(ctx.tle, [{:julian_date, "TT", v, 0.0}], gs) end},
+      {"Constellation.exact_passes (elevation_mask_deg)", any_error,
+       fn -> Constellation.exact_passes(ctx.constellation, gs, win_start, win_end) end,
+       fn v -> Constellation.exact_passes(ctx.constellation, gs, win_start, win_end, elevation_mask_deg: v) end},
+      {"Constellation.exact_passes_detailed (time_tolerance_seconds)", any_error,
+       fn -> Constellation.exact_passes_detailed(ctx.constellation, gs, win_start, win_end) end,
+       fn v ->
+         Constellation.exact_passes_detailed(ctx.constellation, gs, win_start, win_end, time_tolerance_seconds: v)
+       end},
+      {"Constellation.look_angle_arcs_at_instants (station lat)", any_error,
+       fn -> Constellation.look_angle_arcs_at_instants(ctx.constellation, gs, [tt_inst]) end,
+       fn v -> Constellation.look_angle_arcs_at_instants(ctx.constellation, %{gs | latitude: v}, [tt_inst]) end},
+      {"Constellation.look_angle_arcs_at_instants_detailed (instant jd)", any_error,
+       fn -> Constellation.look_angle_arcs_at_instants_detailed(ctx.constellation, gs, [tt_inst]) end,
+       fn v ->
+         Constellation.look_angle_arcs_at_instants_detailed(ctx.constellation, gs, [{:julian_date, "TT", v, 0.0}])
+       end},
+      {"Troposphere.mapping_at_rtklib_epoch (elevation)", any_error,
+       fn -> Troposphere.mapping_at_rtklib_epoch(30.0, 40.0, 100.0, ctx.rtk_epoch) end,
+       fn v -> Troposphere.mapping_at_rtklib_epoch(v, 40.0, 100.0, ctx.rtk_epoch) end},
+      {"Troposphere.mapping_at_rtklib_epoch_detailed (vmf1 ah)", any_error,
+       fn ->
+         Troposphere.mapping_at_rtklib_epoch_detailed(30.0, 40.0, 100.0, ctx.rtk_epoch, model: {:vmf1, 0.0012, 0.0005})
+       end,
+       fn v ->
+         Troposphere.mapping_at_rtklib_epoch_detailed(30.0, 40.0, 100.0, ctx.rtk_epoch, model: {:vmf1, v, 0.0005})
+       end},
+      {"Troposphere.slant_delay_at_rtklib_epoch (pressure)", any_error,
+       fn -> Troposphere.slant_delay_at_rtklib_epoch(30.0, 40.0, -105.0, 100.0, met, ctx.rtk_epoch) end,
+       fn v -> Troposphere.slant_delay_at_rtklib_epoch(30.0, 40.0, -105.0, 100.0, %{met | pressure_hpa: v}, ctx.rtk_epoch) end},
+      {"Troposphere.slant_delay_at_rtklib_epoch_detailed (lat)", any_error,
+       fn -> Troposphere.slant_delay_at_rtklib_epoch_detailed(30.0, 40.0, -105.0, 100.0, met, ctx.rtk_epoch) end,
+       fn v -> Troposphere.slant_delay_at_rtklib_epoch_detailed(30.0, v, -105.0, 100.0, met, ctx.rtk_epoch) end},
+      {"Ionosphere.ionex_slant_delay_at_rtklib_epoch (frequency)", any_error,
+       fn ->
+         Ionosphere.ionex_slant_delay_at_rtklib_epoch(ctx.ionex, 35.0, -15.0, 180.0, 45.0, ctx.ionex_rtk_epoch, 1.57542e9)
+       end,
+       fn v ->
+         Ionosphere.ionex_slant_delay_at_rtklib_epoch(ctx.ionex, 35.0, -15.0, 180.0, 45.0, ctx.ionex_rtk_epoch, v)
+       end},
+      {"Ionosphere.ionex_slant_evaluation_at_rtklib_epoch (lat)", any_error,
+       fn ->
+         Ionosphere.ionex_slant_evaluation_at_rtklib_epoch(
+           ctx.ionex,
+           35.0,
+           -15.0,
+           180.0,
+           45.0,
+           ctx.ionex_rtk_epoch,
+           1.57542e9
+         )
+       end,
+       fn v ->
+         Ionosphere.ionex_slant_evaluation_at_rtklib_epoch(
+           ctx.ionex,
+           v,
+           -15.0,
+           180.0,
+           45.0,
+           ctx.ionex_rtk_epoch,
+           1.57542e9
+         )
+       end},
+      {"Coordinates.teme_to_gcrs_matrix (TimeScales jd_whole)", frame_err,
+       fn -> Coordinates.teme_to_gcrs_matrix(ts) end,
+       fn v -> Coordinates.teme_to_gcrs_matrix(%TimeScales{ts | jd_whole: v}) end},
+      {"Conjunction.teme_to_gcrs_position_covariance (cov)", any_error,
+       fn -> Conjunction.teme_to_gcrs_position_covariance(eye3, {2_460_310.5, 0.5}) end,
+       fn v -> Conjunction.teme_to_gcrs_position_covariance([[v, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], {2_460_310.5, 0.5}) end},
+      {"Conjunction.teme_to_gcrs_position_covariance (jd_whole)", any_error,
+       fn -> Conjunction.teme_to_gcrs_position_covariance(eye3, {2_460_310.5, 0.5}) end,
+       fn v -> Conjunction.teme_to_gcrs_position_covariance(eye3, {v, 0.5}) end},
+      {"EOP.time_scales_from_tt_split (jd_whole)", frame_err,
+       fn -> EOP.time_scales_from_tt_split(2_460_310.5, 0.5) end,
+       fn v -> EOP.time_scales_from_tt_split(v, 0.5) end},
+      {"EOP.time_scales_from_tt_split_validated (tt_fraction)", frame_err,
+       fn -> EOP.time_scales_from_tt_split_validated(2_460_310.5, 0.5, :strict) end,
+       fn v -> EOP.time_scales_from_tt_split_validated(2_460_310.5, v, :strict) end},
+      {"Time.time_scales_from_tt_split (jd_whole)", frame_err,
+       fn -> Time.time_scales_from_tt_split(2_460_310.5, 0.5) end,
+       fn v -> Time.time_scales_from_tt_split(v, 0.5) end},
+      {"Time.time_scales_from_tt_split_validated (tt_fraction)", frame_err,
+       fn -> Time.time_scales_from_tt_split_validated(2_460_310.5, 0.5, :strict) end,
+       fn v -> Time.time_scales_from_tt_split_validated(2_460_310.5, v, :strict) end},
+      {"Iso8601.format_fixed (digits)", iso_err, fn -> Iso8601.format_fixed(utc_inst, 3) end,
+       fn v -> Iso8601.format_fixed(utc_inst, v) end},
+      {"Iso8601.format (precision digits)", iso_err, fn -> Iso8601.format(utc_inst, precision: {:fixed, 3}) end,
+       fn v -> Iso8601.format(utc_inst, precision: {:fixed, v}) end},
+      {"GpsCoord.seconds_new (whole_s)", tm_err, fn -> GpsCoord.seconds_new(:gps, 100, 0.5) end,
+       fn v -> GpsCoord.seconds_new(:gps, v, 0.5) end},
+      {"GpsCoord.seconds_new (frac_s)", tm_err, fn -> GpsCoord.seconds_new(:gps, 100, 0.5) end,
+       fn v -> GpsCoord.seconds_new(:gps, 100, v) end},
+      {"GpsCoord.seconds_from_float (seconds)", tm_err, fn -> GpsCoord.seconds_from_float(:gps, 100.5) end,
+       fn v -> GpsCoord.seconds_from_float(:gps, v) end},
+      {"GpsCoord.seconds_to_float (whole_s)", tm_err, fn -> GpsCoord.seconds_to_float(gps_sec) end,
+       fn v -> GpsCoord.seconds_to_float(%{gps_sec | whole_s: v}) end},
+      {"GpsCoord.seconds_to_instant (frac_s)", tm_err, fn -> GpsCoord.seconds_to_instant(gps_sec) end,
+       fn v -> GpsCoord.seconds_to_instant(%{gps_sec | frac_s: v}) end},
+      {"GpsCoord.instant_from_gps_coord_seconds (seconds)", tm_err,
+       fn -> GpsCoord.instant_from_gps_coord_seconds(:gps, 100.5) end,
+       fn v -> GpsCoord.instant_from_gps_coord_seconds(:gps, v) end},
+      {"GpsCoord.days_new (days)", tm_err, fn -> GpsCoord.days_new(:gps, 100, 0.5) end,
+       fn v -> GpsCoord.days_new(:gps, v, 0.5) end},
+      {"GpsCoord.days_to_float (fraction)", tm_err, fn -> GpsCoord.days_to_float(gps_days) end,
+       fn v -> GpsCoord.days_to_float(%{gps_days | fraction: v}) end},
+      {"GpsCoord.days_to_instant (days)", tm_err, fn -> GpsCoord.days_to_instant(gps_days) end,
+       fn v -> GpsCoord.days_to_instant(%{gps_days | days: v}) end},
+      {"GpsCoord.mjd_split_new (mjd_whole)", tm_err, fn -> GpsCoord.mjd_split_new(:tt, 60_000.0, 0.5) end,
+       fn v -> GpsCoord.mjd_split_new(:tt, v, 0.5) end},
+      {"GpsCoord.mjd_split_to_mjd (fraction)", tm_err, fn -> GpsCoord.mjd_split_to_mjd(mjd_split) end,
+       fn v -> GpsCoord.mjd_split_to_mjd(%{mjd_split | fraction: v}) end},
+      {"GpsCoord.mjd_split_to_instant (mjd_whole)", tm_err, fn -> GpsCoord.mjd_split_to_instant(mjd_split) end,
+       fn v -> GpsCoord.mjd_split_to_instant(%{mjd_split | mjd_whole: v}) end},
+      {"Ccsds.cds_p_field_from_byte (byte)", ccsds_err, fn -> Ccsds.cds_p_field_from_byte(0x40) end,
+       fn v -> Ccsds.cds_p_field_from_byte(v) end},
+      {"Ccsds.cds_new (days)", ccsds_err, fn -> Ccsds.cds_new(:standard_1958, :bits_16, 24_000, 1000, :none) end,
+       fn v -> Ccsds.cds_new(:standard_1958, :bits_16, v, 1000, :none) end},
+      {"Ccsds.cds_from_instant (agency mjd)", ccsds_err,
+       fn -> Ccsds.cds_from_instant(utc_inst, epoch: {:agency, 36_204}) end,
+       fn v -> Ccsds.cds_from_instant(utc_inst, epoch: {:agency, v}) end},
+      {"Ccsds.decode_cds (implicit_p_field)", ccsds_err, fn -> Ccsds.decode_cds(cds_bytes) end,
+       fn v -> Ccsds.decode_cds(cds_bytes, implicit_p_field: v) end},
+      {"Ccsds.cuc_p_field_new (coarse_octets)", ccsds_err, fn -> Ccsds.cuc_p_field_new(false, 4, 2) end,
+       fn v -> Ccsds.cuc_p_field_new(false, v, 2) end},
+      {"Ccsds.cuc_new (coarse_seconds)", ccsds_err, fn -> Ccsds.cuc_new(:standard_1958_tai, 4, 2, 1000, 0) end,
+       fn v -> Ccsds.cuc_new(:standard_1958_tai, 4, 2, v, 0) end},
+      {"Ccsds.cuc_from_instant (fine_octets)", ccsds_err, fn -> Ccsds.cuc_from_instant(tai_inst, fine_octets: 2) end,
+       fn v -> Ccsds.cuc_from_instant(tai_inst, fine_octets: v) end},
+      {"Observables.predict_with_media (carrier_hz)", any_error,
+       fn -> Observables.predict_with_media(ctx.sp3, "G21", rx, sp3_ep) end,
+       fn v -> Observables.predict_with_media(ctx.sp3, "G21", rx, sp3_ep, carrier_hz: v) end},
+      {"Observables.predict_with_media_detailed (tropo pressure)", any_error,
+       fn -> Observables.predict_with_media_detailed(ctx.sp3, "G21", rx, sp3_ep, troposphere: met) end,
+       fn v ->
+         Observables.predict_with_media_detailed(ctx.sp3, "G21", rx, sp3_ep, troposphere: %{met | pressure_hpa: v})
+       end},
+      {"Observables.predict_batch_with_media (klobuchar alpha)", any_error,
+       fn ->
+         Observables.predict_batch_with_media(ctx.sp3, [{"G21", rx, sp3_ep}],
+           ionosphere: {:klobuchar, {1.0e-8, 0.0, 0.0, 0.0}, {1.0e5, 0.0, 0.0, 0.0}}
+         )
+       end,
+       fn v ->
+         Observables.predict_batch_with_media(ctx.sp3, [{"G21", rx, sp3_ep}],
+           ionosphere: {:klobuchar, {v, 0.0, 0.0, 0.0}, {1.0e5, 0.0, 0.0, 0.0}}
+         )
+       end},
+      {"Observables.predict_batch_with_media_detailed (nequick ai0)", any_error,
+       fn ->
+         Observables.predict_batch_with_media_detailed(ctx.sp3, [{"G21", rx, sp3_ep}],
+           ionosphere: {:galileo_nequick_g, 120.0, 0.4, 0.01}
+         )
+       end,
+       fn v ->
+         Observables.predict_batch_with_media_detailed(ctx.sp3, [{"G21", rx, sp3_ep}],
+           ionosphere: {:galileo_nequick_g, v, 0.4, 0.01}
+         )
+       end},
+      {"MmapTerrain.from_dted_tile_list (tile lat)", any_error,
+       fn -> MmapTerrain.from_dted_tile_list([DtedTileListEntry.new(TerrainTileId.new(36, -106), dt2_path)]) end,
+       fn v -> MmapTerrain.from_dted_tile_list([%DtedTileListEntry{tile_id: %TerrainTileId{lat_index: v, lon_index: -106}, path: dt2_path}]) end}
+    ]
+
+    for {label, check_err, valid_fn, probe_fn} <- cases do
+      assert {:ok, _} = valid_fn.(), "#{label} valid call failed"
+
+      for probe <- @probes do
+        assert_no_exception_and_typed(probe_fn, check_err, label, probe)
+      end
+    end
+
+    # DGNSS.apply/2 numeric probes
+    assert {[{"G01", 99.0}], []} = DGNSS.apply([{"G01", 100.0}], %{"G01" => 1.0})
+
+    for probe <- [:nan, :infinity, 1 <<< 1024] do
+      assert {:error, :invalid_input} = DGNSS.apply([{"G01", probe}], %{"G01" => 1.0})
+      assert {:error, :invalid_input} = DGNSS.apply([{"G01", 100.0}], %{"G01" => probe})
+    end
   end
 end

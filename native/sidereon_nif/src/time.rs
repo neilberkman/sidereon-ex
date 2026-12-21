@@ -57,11 +57,11 @@ pub(crate) fn parse_time_scale_all(abbrev: &str) -> Option<TimeScale> {
         "TCG" => TimeScale::Tcg,
         "TDB" => TimeScale::Tdb,
         "TCB" => TimeScale::Tcb,
-        "GPST" => TimeScale::Gpst,
-        "GST" => TimeScale::Gst,
-        "BDT" => TimeScale::Bdt,
-        "GLONASST" => TimeScale::Glonasst,
-        "QZSST" => TimeScale::Qzsst,
+        "GPST" | "GPS" => TimeScale::Gpst,
+        "GST" | "GALILEO" => TimeScale::Gst,
+        "BDT" | "BEIDOU" => TimeScale::Bdt,
+        "GLONASST" | "GLONASS" => TimeScale::Glonasst,
+        "QZSST" | "QZSS" => TimeScale::Qzsst,
         _ => return None,
     })
 }

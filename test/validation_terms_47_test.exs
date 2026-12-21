@@ -4,15 +4,17 @@ defmodule Sidereon.ValidationTerms47Test do
   import Bitwise
 
   alias Sidereon.Astro.Almanac, as: AstroAlmanac
-  alias Sidereon.{Coordinates, EOP, FrameCatalog, Geodesic, Geoid, Iau2006Rotation}
+  alias Sidereon.{Conjunction, Constellation, Coordinates, EOP, ExactPass, FrameCatalog, Geodesic, Geoid, Iau2006Rotation, Passes}
   alias Sidereon.Geodesic.{GeodesicEllipsoid, GeodesicError, GeodesicPolygon}
   alias Sidereon.Geoid.{GeoidGridSpec, GeoidLookupError, GeoidReference, GridError}
-  alias Sidereon.GNSS.{Almanac, Broadcast, Data, IgsErp, NMEA, Positioning}
+  alias Sidereon.GNSS.{Almanac, Broadcast, Data, DGNSS, IgsErp, Ionosphere, NMEA, Observables, Positioning, SP3, Time, Troposphere}
   alias Sidereon.GNSS.Almanac.AlmanacError
   alias Sidereon.GNSS.Broadcast.GroupDelays
   alias Sidereon.GNSS.IgsErp.ErpError
   alias Sidereon.GNSS.SBAS.IonoGrid
-  alias Sidereon.GNSS.Time.RtklibEpoch
+  alias Sidereon.GNSS.Time.{Ccsds, GpsCoord, Iso8601, RtklibEpoch, TimeModelError}
+  alias Sidereon.Terrain.MmapTerrain
+  alias Sidereon.Terrain.MmapTerrain.{DtedTileListEntry, TerrainTileId}
   alias Sidereon.{Iers2010EarthOrientationProvider, PolarMotionSeriesEarthOrientationProvider}
   alias Sidereon.Iers2010EarthOrientationProvider.FrameTransformError
   alias Sidereon.Propagator.Analytic
@@ -31,9 +33,18 @@ defmodule Sidereon.ValidationTerms47Test do
 
   @fixtures Path.expand("fixtures", __DIR__)
 
+  @iss_l1 "1 25544U 98067A   24001.50000000  .00016717  00000-0  10270-3 0  9009"
+  @iss_l2 "2 25544  51.6416 247.4627 0006703 130.5360 325.0288 15.72125391563537"
+
   setup_all do
     nav = Broadcast.load!(Path.join(@fixtures, "nav/ESBC00DNK_R_20201770000_01D_MN.rnx"))
+    sp3 = SP3.load!(Path.join(@fixtures, "sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3"))
+    {:ok, ionex} = Ionosphere.parse_ionex(File.read!(Path.join(@fixtures, "synthetic_2map_7x7.20i")))
     {:ok, rtk_epoch} = RtklibEpoch.from_civil(2020, 6, 25, 0, 0, 0.0)
+    {:ok, ionex_rtk_epoch} = RtklibEpoch.from_civil(2020, 6, 24, 1, 0, 0.0)
+    {:ok, tle} = Sidereon.parse_tle(@iss_l1, @iss_l2)
+    constellation = Constellation.from_tles("terms-test", [tle])
+    dted_dir = Path.join(@fixtures, "dted/tiles")
     {:ok, grid} = IonoGrid.new([{40.0, -100.0, 1.5, 0.25, 0.0}], 1)
     {:ok, finals} = EOP.parse_finals2000a(File.read!(Path.join(@fixtures, "eop/finals2000A_daily_excerpt.txt")))
     {:ok, c04} = EOP.parse_eop_20_c04(File.read!(Path.join(@fixtures, "eop/eopc04_20_excerpt.txt")))
@@ -67,7 +78,13 @@ defmodule Sidereon.ValidationTerms47Test do
 
     %{
       nav: nav,
+      sp3: sp3,
+      ionex: ionex,
       rtk_epoch: rtk_epoch,
+      ionex_rtk_epoch: ionex_rtk_epoch,
+      tle: tle,
+      constellation: constellation,
+      dted_dir: dted_dir,
       grid: grid,
       finals: finals,
       c04: c04,
@@ -414,5 +431,254 @@ defmodule Sidereon.ValidationTerms47Test do
 
     assert {:ok, _} = Almanac.parse_sem(ctx.sem_bytes, {{2026, 2, 1}, {0, 0, 59, 999_999}})
     assert {:ok, _} = IgsErp.evaluate(ctx.erp, {{2024, 2, 5}, {0, 0, 59, 999_999}})
+  end
+
+  test "exact passes, covariance, time formats, batch observables, terrain builders, and DGNSS refuse wrong structs, bad scales, bad modes, and malformed instants next to valid calls",
+       ctx do
+    bad_struct = %URI{}
+    gs = %{latitude: 40.0, longitude: -105.0, altitude_m: 1600.0}
+    win_start = ~U[2024-01-01 12:00:00Z]
+    win_end = ~U[2024-01-01 13:00:00Z]
+    tt_inst = {:julian_date, "TT", 2_460_310.5, 0.5}
+    utc_inst = {:julian_date, "UTC", 2_460_310.5, 0.5}
+    tai_inst = {:julian_date, "TAI", 2_460_310.5, 0.5}
+    bad_inst = {:julian_date, 123, 2_460_310.5, 0.5}
+    met = %{pressure_hpa: 1013.25, temperature_k: 288.15, relative_humidity: 0.5}
+    eye3 = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+    rx = {4_484_127.992325785, 550_581.6865701446, 4_487_560.540900275}
+    sp3_ep = ~N[2020-06-24 12:00:00]
+    dt2_path = Path.join(ctx.dted_dir, "n36_w106_1arc_v3.dt2")
+
+    {:ok, [exact_pass | _]} =
+      Passes.predict_exact(ctx.tle, gs, win_start, DateTime.add(win_start, 86_400, :second))
+
+    {:ok, iso_dt} = Iso8601.parse_datetime("2024-01-01T12:00:00Z", :utc)
+    {:ok, gps_sec} = GpsCoord.seconds_new(:gps, 1_000_000, 0.25)
+    {:ok, gps_days} = GpsCoord.days_new(:gps, 15_000, 0.5)
+    {:ok, mjd_split} = GpsCoord.mjd_split_new(:tt, 60_310.0, 0.5)
+    {:ok, cds_pf} = Ccsds.cds_p_field_new(false, :bits_16, :none)
+    {:ok, cds_time} = Ccsds.cds_new(:standard_1958, :bits_16, 24_000, 1000, :none)
+    {:ok, cds_bytes} = Ccsds.encode_cds(cds_time)
+    {:ok, cuc_pf} = Ccsds.cuc_p_field_new(false, 4, 2)
+    {:ok, cuc_pf_bytes} = Ccsds.cuc_p_field_to_bytes(cuc_pf)
+    {:ok, cuc_time} = Ccsds.cuc_new(:standard_1958_tai, 4, 2, 1_000_000, 0)
+    {:ok, cuc_bytes} = Ccsds.encode_cuc(cuc_time)
+
+    any_error = fn _ -> true end
+    frame_err = &match?(%FrameTransformError{kind: :invalid_input}, &1)
+    iso_err = &match?(%Iso8601.Error{}, &1)
+    tm_err = &match?(%TimeModelError{}, &1)
+    ccsds_err = &match?(%Ccsds.Error{}, &1)
+
+    pairs = [
+      {"ExactPass.to_utc_pass (wrong struct)", any_error, fn -> ExactPass.to_utc_pass(exact_pass) end,
+       fn -> ExactPass.to_utc_pass(bad_struct) end},
+      {"Passes.predict_exact (wrong struct)", any_error,
+       fn -> Passes.predict_exact(ctx.tle, gs, win_start, win_end) end,
+       fn -> Passes.predict_exact(bad_struct, gs, win_start, win_end) end},
+      {"Passes.predict_exact_with_validity (bad validity)", any_error,
+       fn -> Passes.predict_exact_with_validity(ctx.tle, gs, win_start, win_end, validity: :strict) end,
+       fn -> Passes.predict_exact_with_validity(ctx.tle, gs, win_start, win_end, validity: :bogus) end},
+      {"Passes.pass_instant_to_utc_epoch (bad instant)", any_error,
+       fn -> Passes.pass_instant_to_utc_epoch(tt_inst) end,
+       fn -> Passes.pass_instant_to_utc_epoch(bad_inst) end},
+      {"Passes.look_angle_at_instant (bad opsmode)", any_error,
+       fn -> Passes.look_angle_at_instant(ctx.tle, tt_inst, gs, opsmode: :afspc) end,
+       fn -> Passes.look_angle_at_instant(ctx.tle, tt_inst, gs, opsmode: :bogus) end},
+      {"Passes.look_angle_at_instant_with_validity (bad instant)", any_error,
+       fn -> Passes.look_angle_at_instant_with_validity(ctx.tle, tt_inst, gs) end,
+       fn -> Passes.look_angle_at_instant_with_validity(ctx.tle, bad_inst, gs) end},
+      {"Passes.look_angle_arc_at_instants (non-list)", any_error,
+       fn -> Passes.look_angle_arc_at_instants(ctx.tle, [tt_inst], gs) end,
+       fn -> Passes.look_angle_arc_at_instants(ctx.tle, :not_a_list, gs) end},
+      {"Passes.look_angle_arc_at_instants_with_validity (bad validity)", any_error,
+       fn -> Passes.look_angle_arc_at_instants_with_validity(ctx.tle, [tt_inst], gs, validity: :permissive) end,
+       fn -> Passes.look_angle_arc_at_instants_with_validity(ctx.tle, [tt_inst], gs, validity: :bogus) end},
+      {"Constellation.exact_passes (wrong struct)", any_error,
+       fn -> Constellation.exact_passes(ctx.constellation, gs, win_start, win_end) end,
+       fn -> Constellation.exact_passes(bad_struct, gs, win_start, win_end) end},
+      {"Constellation.exact_passes_detailed (bad parallel)", any_error,
+       fn -> Constellation.exact_passes_detailed(ctx.constellation, gs, win_start, win_end, parallel: false) end,
+       fn -> Constellation.exact_passes_detailed(ctx.constellation, gs, win_start, win_end, parallel: :yes) end},
+      {"Constellation.look_angle_arcs_at_instants (non-list)", any_error,
+       fn -> Constellation.look_angle_arcs_at_instants(ctx.constellation, gs, [tt_inst]) end,
+       fn -> Constellation.look_angle_arcs_at_instants(ctx.constellation, gs, :not_a_list) end},
+      {"Constellation.look_angle_arcs_at_instants_detailed (bad validity)", any_error,
+       fn -> Constellation.look_angle_arcs_at_instants_detailed(ctx.constellation, gs, [tt_inst], validity: :strict) end,
+       fn -> Constellation.look_angle_arcs_at_instants_detailed(ctx.constellation, gs, [tt_inst], validity: :bogus) end},
+      {"Troposphere.mapping_at_rtklib_epoch (wrong epoch struct)", any_error,
+       fn -> Troposphere.mapping_at_rtklib_epoch(30.0, 40.0, 100.0, ctx.rtk_epoch) end,
+       fn -> Troposphere.mapping_at_rtklib_epoch(30.0, 40.0, 100.0, bad_struct) end},
+      {"Troposphere.mapping_at_rtklib_epoch_detailed (bad model)", any_error,
+       fn -> Troposphere.mapping_at_rtklib_epoch_detailed(30.0, 40.0, 100.0, ctx.rtk_epoch, model: :niell) end,
+       fn -> Troposphere.mapping_at_rtklib_epoch_detailed(30.0, 40.0, 100.0, ctx.rtk_epoch, model: :bogus) end},
+      {"Troposphere.slant_delay_at_rtklib_epoch (bad met)", any_error,
+       fn -> Troposphere.slant_delay_at_rtklib_epoch(30.0, 40.0, -105.0, 100.0, met, ctx.rtk_epoch) end,
+       fn -> Troposphere.slant_delay_at_rtklib_epoch(30.0, 40.0, -105.0, 100.0, :bad_met, ctx.rtk_epoch) end},
+      {"Troposphere.slant_delay_at_rtklib_epoch_detailed (wrong epoch struct)", any_error,
+       fn -> Troposphere.slant_delay_at_rtklib_epoch_detailed(30.0, 40.0, -105.0, 100.0, met, ctx.rtk_epoch) end,
+       fn -> Troposphere.slant_delay_at_rtklib_epoch_detailed(30.0, 40.0, -105.0, 100.0, met, bad_struct) end},
+      {"Ionosphere.ionex_slant_delay_at_rtklib_epoch (wrong epoch struct)", any_error,
+       fn ->
+         Ionosphere.ionex_slant_delay_at_rtklib_epoch(ctx.ionex, 35.0, -15.0, 180.0, 45.0, ctx.ionex_rtk_epoch, 1.57542e9)
+       end,
+       fn ->
+         Ionosphere.ionex_slant_delay_at_rtklib_epoch(ctx.ionex, 35.0, -15.0, 180.0, 45.0, bad_struct, 1.57542e9)
+       end},
+      {"Ionosphere.ionex_slant_evaluation_at_rtklib_epoch (bad policy)", any_error,
+       fn ->
+         Ionosphere.ionex_slant_evaluation_at_rtklib_epoch(
+           ctx.ionex,
+           35.0,
+           -15.0,
+           180.0,
+           45.0,
+           ctx.ionex_rtk_epoch,
+           1.57542e9,
+           coverage: :hold
+         )
+       end,
+       fn ->
+         Ionosphere.ionex_slant_evaluation_at_rtklib_epoch(
+           ctx.ionex,
+           35.0,
+           -15.0,
+           180.0,
+           45.0,
+           ctx.ionex_rtk_epoch,
+           1.57542e9,
+           coverage: :bogus
+         )
+       end},
+      {"Coordinates.teme_to_gcrs_matrix (wrong struct)", frame_err,
+       fn -> Coordinates.teme_to_gcrs_matrix(win_start) end,
+       fn -> Coordinates.teme_to_gcrs_matrix(bad_struct) end},
+      {"Conjunction.teme_to_gcrs_position_covariance (bad time)", any_error,
+       fn -> Conjunction.teme_to_gcrs_position_covariance(eye3, {2_460_310.5, 0.5}) end,
+       fn -> Conjunction.teme_to_gcrs_position_covariance(eye3, bad_struct) end},
+      {"EOP.time_scales_from_tt_split_validated (bad validity)", frame_err,
+       fn -> EOP.time_scales_from_tt_split_validated(2_460_310.5, 0.5, :strict) end,
+       fn -> EOP.time_scales_from_tt_split_validated(2_460_310.5, 0.5, :bogus) end},
+      {"Time.time_scales_from_tt_split_validated (bad validity)", frame_err,
+       fn -> Time.time_scales_from_tt_split_validated(2_460_310.5, 0.5, :strict) end,
+       fn -> Time.time_scales_from_tt_split_validated(2_460_310.5, 0.5, :bogus) end},
+      {"Iso8601.parse_datetime (non-binary)", iso_err,
+       fn -> Iso8601.parse_datetime("2024-01-01T12:00:00Z", :utc) end,
+       fn -> Iso8601.parse_datetime(123, :utc) end},
+      {"Iso8601.parse_instant (bad scale)", iso_err,
+       fn -> Iso8601.parse_instant("2024-01-01T12:00:00Z", :utc) end,
+       fn -> Iso8601.parse_instant("2024-01-01T12:00:00Z", 123) end},
+      {"Iso8601.to_time_scales (wrong struct)", frame_err, fn -> Iso8601.to_time_scales(iso_dt) end,
+       fn -> Iso8601.to_time_scales(bad_struct) end},
+      {"Iso8601.format_fixed (bad instant)", iso_err, fn -> Iso8601.format_fixed(utc_inst, 3) end,
+       fn -> Iso8601.format_fixed(bad_inst, 3) end},
+      {"Iso8601.format_full (bad instant)", iso_err, fn -> Iso8601.format_full(utc_inst) end,
+       fn -> Iso8601.format_full(bad_inst) end},
+      {"Iso8601.format (wrong option struct)", iso_err,
+       fn -> Iso8601.format(utc_inst, Iso8601.FormatOptions.full()) end,
+       fn -> Iso8601.format(utc_inst, bad_struct) end},
+      {"GpsCoord.seconds_new (bad scale)", tm_err, fn -> GpsCoord.seconds_new(:gps, 100, 0.5) end,
+       fn -> GpsCoord.seconds_new(123, 100, 0.5) end},
+      {"GpsCoord.seconds_from_float (bad scale)", tm_err, fn -> GpsCoord.seconds_from_float(:gps, 100.5) end,
+       fn -> GpsCoord.seconds_from_float(:bogus, 100.5) end},
+      {"GpsCoord.seconds_to_float (wrong struct)", tm_err, fn -> GpsCoord.seconds_to_float(gps_sec) end,
+       fn -> GpsCoord.seconds_to_float(bad_struct) end},
+      {"GpsCoord.seconds_to_instant (wrong struct)", tm_err, fn -> GpsCoord.seconds_to_instant(gps_sec) end,
+       fn -> GpsCoord.seconds_to_instant(bad_struct) end},
+      {"GpsCoord.seconds_from_instant (bad instant)", tm_err, fn -> GpsCoord.seconds_from_instant(tai_inst) end,
+       fn -> GpsCoord.seconds_from_instant(bad_inst) end},
+      {"GpsCoord.instant_from_gps_coord_seconds (bad scale)", tm_err,
+       fn -> GpsCoord.instant_from_gps_coord_seconds(:gps, 100.5) end,
+       fn -> GpsCoord.instant_from_gps_coord_seconds(:bogus, 100.5) end},
+      {"GpsCoord.instant_to_gps_coord_seconds (bad instant)", tm_err,
+       fn -> GpsCoord.instant_to_gps_coord_seconds(tai_inst) end,
+       fn -> GpsCoord.instant_to_gps_coord_seconds(bad_inst) end},
+      {"GpsCoord.days_new (bad scale)", tm_err, fn -> GpsCoord.days_new(:gps, 100, 0.5) end,
+       fn -> GpsCoord.days_new(:bogus, 100, 0.5) end},
+      {"GpsCoord.days_to_float (wrong struct)", tm_err, fn -> GpsCoord.days_to_float(gps_days) end,
+       fn -> GpsCoord.days_to_float(bad_struct) end},
+      {"GpsCoord.days_to_instant (wrong struct)", tm_err, fn -> GpsCoord.days_to_instant(gps_days) end,
+       fn -> GpsCoord.days_to_instant(bad_struct) end},
+      {"GpsCoord.days_from_instant (bad instant)", tm_err, fn -> GpsCoord.days_from_instant(tai_inst) end,
+       fn -> GpsCoord.days_from_instant(bad_inst) end},
+      {"GpsCoord.mjd_split_new (bad scale)", tm_err, fn -> GpsCoord.mjd_split_new(:tt, 60_000.0, 0.5) end,
+       fn -> GpsCoord.mjd_split_new(:bogus, 60_000.0, 0.5) end},
+      {"GpsCoord.mjd_split_to_mjd (wrong struct)", tm_err, fn -> GpsCoord.mjd_split_to_mjd(mjd_split) end,
+       fn -> GpsCoord.mjd_split_to_mjd(bad_struct) end},
+      {"GpsCoord.mjd_split_to_instant (wrong struct)", tm_err, fn -> GpsCoord.mjd_split_to_instant(mjd_split) end,
+       fn -> GpsCoord.mjd_split_to_instant(bad_struct) end},
+      {"GpsCoord.mjd_split_from_instant (bad instant)", tm_err, fn -> GpsCoord.mjd_split_from_instant(tt_inst) end,
+       fn -> GpsCoord.mjd_split_from_instant(bad_inst) end},
+      {"Ccsds.cds_p_field_new (bad resolution)", ccsds_err,
+       fn -> Ccsds.cds_p_field_new(false, :bits_16, :none) end,
+       fn -> Ccsds.cds_p_field_new(false, :bits_16, :bogus) end},
+      {"Ccsds.cds_p_field_to_byte (wrong struct)", ccsds_err, fn -> Ccsds.cds_p_field_to_byte(cds_pf) end,
+       fn -> Ccsds.cds_p_field_to_byte(bad_struct) end},
+      {"Ccsds.cds_new (bad epoch)", ccsds_err,
+       fn -> Ccsds.cds_new(:standard_1958, :bits_16, 24_000, 1000, :none) end,
+       fn -> Ccsds.cds_new(:bogus, :bits_16, 24_000, 1000, :none) end},
+      {"Ccsds.cds_p_field (wrong struct)", ccsds_err, fn -> Ccsds.cds_p_field(cds_time) end,
+       fn -> Ccsds.cds_p_field(bad_struct) end},
+      {"Ccsds.cds_p_field_byte (wrong struct)", ccsds_err, fn -> Ccsds.cds_p_field_byte(cds_time) end,
+       fn -> Ccsds.cds_p_field_byte(bad_struct) end},
+      {"Ccsds.cds_epoch_mjd (wrong struct)", ccsds_err, fn -> Ccsds.cds_epoch_mjd(cds_time) end,
+       fn -> Ccsds.cds_epoch_mjd(bad_struct) end},
+      {"Ccsds.cds_to_instant (wrong struct)", ccsds_err, fn -> Ccsds.cds_to_instant(cds_time) end,
+       fn -> Ccsds.cds_to_instant(bad_struct) end},
+      {"Ccsds.cds_from_instant (bad instant)", ccsds_err, fn -> Ccsds.cds_from_instant(utc_inst) end,
+       fn -> Ccsds.cds_from_instant(bad_inst) end},
+      {"Ccsds.decode_cds (non-binary)", ccsds_err, fn -> Ccsds.decode_cds(cds_bytes) end,
+       fn -> Ccsds.decode_cds(123) end},
+      {"Ccsds.encode_cds (wrong struct)", ccsds_err, fn -> Ccsds.encode_cds(cds_time) end,
+       fn -> Ccsds.encode_cds(bad_struct) end},
+      {"Ccsds.cuc_p_field_new (non-bool agency)", ccsds_err, fn -> Ccsds.cuc_p_field_new(false, 4, 2) end,
+       fn -> Ccsds.cuc_p_field_new(:yes, 4, 2) end},
+      {"Ccsds.cuc_p_field_from_bytes (non-binary)", ccsds_err,
+       fn -> Ccsds.cuc_p_field_from_bytes(cuc_pf_bytes) end,
+       fn -> Ccsds.cuc_p_field_from_bytes(123) end},
+      {"Ccsds.cuc_p_field_to_bytes (wrong struct)", ccsds_err, fn -> Ccsds.cuc_p_field_to_bytes(cuc_pf) end,
+       fn -> Ccsds.cuc_p_field_to_bytes(bad_struct) end},
+      {"Ccsds.cuc_new (bad epoch)", ccsds_err, fn -> Ccsds.cuc_new(:standard_1958_tai, 4, 2, 1000, 0) end,
+       fn -> Ccsds.cuc_new(:bogus, 4, 2, 1000, 0) end},
+      {"Ccsds.cuc_p_field (wrong struct)", ccsds_err, fn -> Ccsds.cuc_p_field(cuc_time) end,
+       fn -> Ccsds.cuc_p_field(bad_struct) end},
+      {"Ccsds.cuc_to_instant (wrong struct)", ccsds_err, fn -> Ccsds.cuc_to_instant(cuc_time) end,
+       fn -> Ccsds.cuc_to_instant(bad_struct) end},
+      {"Ccsds.cuc_from_instant (bad instant)", ccsds_err, fn -> Ccsds.cuc_from_instant(tai_inst) end,
+       fn -> Ccsds.cuc_from_instant(bad_inst) end},
+      {"Ccsds.decode_cuc (non-binary)", ccsds_err, fn -> Ccsds.decode_cuc(cuc_bytes) end,
+       fn -> Ccsds.decode_cuc(123) end},
+      {"Ccsds.encode_cuc (wrong struct)", ccsds_err, fn -> Ccsds.encode_cuc(cuc_time) end,
+       fn -> Ccsds.encode_cuc(bad_struct) end},
+      {"Observables.predict_with_media (wrong source struct)", any_error,
+       fn -> Observables.predict_with_media(ctx.sp3, "G21", rx, sp3_ep) end,
+       fn -> Observables.predict_with_media(bad_struct, "G21", rx, sp3_ep) end},
+      {"Observables.predict_with_media_detailed (bad ionosphere)", any_error,
+       fn -> Observables.predict_with_media_detailed(ctx.sp3, "G21", rx, sp3_ep) end,
+       fn -> Observables.predict_with_media_detailed(ctx.sp3, "G21", rx, sp3_ep, ionosphere: :bogus) end},
+      {"Observables.predict_batch_with_media (non-list requests)", any_error,
+       fn -> Observables.predict_batch_with_media(ctx.sp3, [{"G21", rx, sp3_ep}]) end,
+       fn -> Observables.predict_batch_with_media(ctx.sp3, :not_a_list) end},
+      {"Observables.predict_batch_with_media_detailed (bad troposphere)", any_error,
+       fn -> Observables.predict_batch_with_media_detailed(ctx.sp3, [{"G21", rx, sp3_ep}]) end,
+       fn -> Observables.predict_batch_with_media_detailed(ctx.sp3, [{"G21", rx, sp3_ep}], troposphere: :bogus) end},
+      {"MmapTerrain.from_dted_tree (non-binary)", any_error, fn -> MmapTerrain.from_dted_tree(ctx.dted_dir) end,
+       fn -> MmapTerrain.from_dted_tree(123) end},
+      {"MmapTerrain.from_dted_tile_list (non-list)", any_error,
+       fn -> MmapTerrain.from_dted_tile_list([DtedTileListEntry.new(TerrainTileId.new(36, -106), dt2_path)]) end,
+       fn -> MmapTerrain.from_dted_tile_list(bad_struct) end}
+    ]
+
+    for {label, check_err, valid_fn, invalid_fn} <- pairs do
+      assert {:ok, _} = valid_fn.(), "#{label} valid call failed"
+      result = invalid_fn.()
+      assert {:error, reason} = result, "#{label} expected {:error, _}, got: #{inspect(result)}"
+      assert check_err.(reason), "#{label} returned unexpected error shape: #{inspect(reason)}"
+    end
+
+    # DGNSS.apply/2 term probes
+    assert {[{"G01", 99.0}], []} = DGNSS.apply([{"G01", 100.0}], %{"G01" => 1.0})
+    assert {:error, :invalid_input} = DGNSS.apply(bad_struct, %{"G01" => 1.0})
+    assert {:error, :invalid_input} = DGNSS.apply([{"G01", 100.0}], bad_struct)
   end
 end

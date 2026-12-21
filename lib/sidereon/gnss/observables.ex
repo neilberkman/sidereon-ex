@@ -330,23 +330,24 @@ defmodule Sidereon.GNSS.Observables do
   def predict_batch(source, requests, opts \\ [])
 
   def predict_batch(%SP3{handle: handle} = source, requests, opts) when is_list(requests) do
-    if is_list(opts) and Keyword.keyword?(opts) and Keyword.get(opts, :parallel, false) == true do
-      do_generic_predict_batch(source, requests, opts, false)
-    else
-      carrier_hz = Keyword.get(opts, :carrier_hz, Constants.gps_l1_hz())
-      light_time? = Keyword.get(opts, :light_time, true)
-      sagnac? = Keyword.get(opts, :sagnac, true)
+    case validate_batch_options(opts) do
+      {:ok, %{parallel: true}} ->
+        do_generic_predict_batch(source, requests, opts, false)
 
-      prepared = Enum.map(requests, &prepare_batch_request/1)
-      nif_requests = for {:ok, {tuple, _epoch}} <- prepared, do: tuple
+      {:ok, %{carrier_hz: carrier_hz, light_time: light_time?, sagnac: sagnac?}} ->
+        prepared = Enum.map(requests, &prepare_batch_request/1)
+        nif_requests = for {:ok, {tuple, _epoch}} <- prepared, do: tuple
 
-      nif_results =
-        case nif_requests do
-          [] -> []
-          _ -> NIF.sp3_predict_batch(handle, nif_requests, carrier_hz, light_time?, sagnac?)
-        end
+        nif_results =
+          case nif_requests do
+            [] -> []
+            _ -> NIF.sp3_predict_batch(handle, nif_requests, carrier_hz, light_time?, sagnac?)
+          end
 
-      stitch_batch(prepared, nif_results)
+        stitch_batch(prepared, nif_results)
+
+      {:error, _} = err ->
+        Enum.map(requests, fn _ -> err end)
     end
   rescue
     e in ErlangError ->
@@ -367,22 +368,25 @@ defmodule Sidereon.GNSS.Observables do
   def predict_batch_detailed(source, requests, opts \\ [])
 
   def predict_batch_detailed(%SP3{handle: handle} = source, requests, opts) when is_list(requests) do
-    if is_list(opts) and Keyword.keyword?(opts) and Keyword.get(opts, :parallel, false) == true do
-      do_generic_predict_batch(source, requests, opts, true)
-    else
-      carrier_hz = Keyword.get(opts, :carrier_hz, Constants.gps_l1_hz())
-      light_time? = Keyword.get(opts, :light_time, true)
-      sagnac? = Keyword.get(opts, :sagnac, true)
-      prepared = Enum.map(requests, &prepare_batch_request/1)
-      nif_requests = for {:ok, {tuple, _epoch}} <- prepared, do: tuple
+    case validate_batch_options(opts) do
+      {:ok, %{parallel: true}} ->
+        do_generic_predict_batch(source, requests, opts, true)
 
-      nif_results =
-        case nif_requests do
-          [] -> []
-          _ -> NIF.sp3_predict_batch_detailed(handle, nif_requests, carrier_hz, light_time?, sagnac?)
-        end
+      {:ok, %{carrier_hz: carrier_hz, light_time: light_time?, sagnac: sagnac?}} ->
+        prepared = Enum.map(requests, &prepare_batch_request/1)
+        nif_requests = for {:ok, {tuple, _epoch}} <- prepared, do: tuple
 
-      stitch_batch_detailed(prepared, nif_results)
+        nif_results =
+          case nif_requests do
+            [] -> []
+            _ -> NIF.sp3_predict_batch_detailed(handle, nif_requests, carrier_hz, light_time?, sagnac?)
+          end
+
+        stitch_batch_detailed(prepared, nif_results)
+
+      {:error, reason} ->
+        detail = detailed_input_error(reason)
+        Enum.map(requests, fn _ -> {:error, detail} end)
     end
   rescue
     e in ErlangError ->
