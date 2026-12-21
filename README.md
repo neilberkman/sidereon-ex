@@ -605,6 +605,17 @@ in radians and epochs are TDB seconds past J2000.
 
 `Sidereon.DeEphemeris` reads JPL DE binary files and returns geocentric
 GCRF Sun and Moon states in metres and metres per second.
+`Sidereon.Ephemeris` evaluates JPL/NAIF SPK kernels across segment types 1, 2,
+3, 5, 8, 9, 12–15, 17–19, and 21 in both little-endian and big-endian DAF byte
+orders, returning `{:error, {:non_inertial_frame_rotation, from, to}}` for
+unknown or non-inertial segment frames.
+`Sidereon.Astro.BodyFrames` provides solar-system body-fixed frames and surface
+geometry: IAU WGCCRE 2015 rotational models for 61 bodies, NAIF binary PCK
+(`DAF/PCK` Types 2, 3, and 20) and `BinaryPckKernels` pools, lunar Principal-Axis
+(PA) and Mean-Earth/Polar-Axis (ME) frames for DE421 and DE440, spherical/oblate/triaxial
+`BodyEllipsoid` geometry, planetocentric and planetographic coordinates with
+East/West longitude sense, sub-observer points, surface illumination angles, and
+frame-tagged surface observations (`observe_from_body_surface/4`).
 `Sidereon.Bodies` also provides analytic GCRS positions. Use
 `Sidereon.Iers2010EarthOrientationProvider` with daily Earth orientation
 samples to evaluate GCRF–ITRF rotations, rotation rates and quaternions.
@@ -682,7 +693,15 @@ values (including `:earth_orientation`) with the refusal details.
   runs RTKLIB's single-frequency broadcast SPP estimator with
   `RtklibSppOptions`, `RtklibFaultExclusion` (`:off`, `:on_failure`, `:always`),
   `RtklibSppSolution`, and typed `RtklibSppError` (`:invalid_input`,
-  `:singular`, `:iteration_limit`, `:gdop`). `Sidereon.GNSS.Time.RtklibEpoch`
+  `:singular`, `:iteration_limit`, `:gdop`, `:missing_group_delay`).
+  `Sidereon.GNSS.Broadcast` also reads, builds, validates, evaluates, and writes
+  RINEX 4 BeiDou-3 civilian CNAV (`CNV1`, `CNV2`, `CNV3`) and NavIC L1 (`L1NV`)
+  ephemerides (`ModernBroadcastRecord`, `BeidouCnavFields`, `NavicL1Fields`,
+  `parse_rinex_modern_records/1`, `encode_rinex_modern_nav/1,2`,
+  `with_message_preference/2`, `extend_modern_records/2`,
+  `select_modern_record_at/3`, `select_modern_by_issue_at/5`) and applies
+  code-specific BeiDou (`:b1c_data`, `:b1c_pilot`, `:b2a_data`, `:b2a_pilot`,
+  `:b2b_i`) and NavIC L1/L5 group delays across positioning solvers. `Sidereon.GNSS.Time.RtklibEpoch`
   preserves whole and fractional seconds for `Sidereon.GNSS.SP3.position_rtklib/3`
   and `transmit_state_rtklib/4`. `Sidereon.GNSS.Geometry.azimuth_elevation_rtklib/2`,
   `dop_rtklib/2`, and `Sidereon.ocean_tide_loading_rtklib/7` expose RTKLIB's
