@@ -8,6 +8,64 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Full-precision pass prediction and media evaluation at `RtklibEpoch`:
+  - `Sidereon.ExactPass` (`to_utc_pass/1`), `Sidereon.Passes`
+    (`predict_exact/4,5`, `predict_exact!/4,5`,
+    `predict_exact_with_validity/4,5`, `pass_instant_to_utc_epoch/1`,
+    `look_angle_at_instant/3,4`, `look_angle_at_instant_with_validity/3,4`,
+    `look_angle_arc_at_instants/3,4`,
+    `look_angle_arc_at_instants_with_validity/3,4`), matching top-level
+    delegates on `Sidereon`, and fleet helpers on `Sidereon.Constellation`
+    (`exact_passes/4,5`, `exact_passes_detailed/4,5`,
+    `look_angle_arcs_at_instants/3,4`,
+    `look_angle_arcs_at_instants_detailed/3,4`, serial and parallel).
+  - `Sidereon.GNSS.Troposphere` (`mapping_at_rtklib_epoch/4,5`,
+    `mapping_at_rtklib_epoch_detailed/4,5`, `slant_delay_at_rtklib_epoch/6`,
+    `slant_delay_at_rtklib_epoch_detailed/6`) and `Sidereon.GNSS.Ionosphere`
+    (`ionex_slant_delay_at_rtklib_epoch/7,8`,
+    `ionex_slant_evaluation_at_rtklib_epoch/7,8,9`).
+- TEME-to-GCRS rotation and covariance frame helpers:
+  - `Sidereon.Coordinates.teme_to_gcrs_matrix/1` (from `%Sidereon.EOP.TimeScales{}`
+    or UTC datetime) and `Sidereon.Conjunction.teme_to_gcrs_position_covariance/2`
+    (also delegated as `Sidereon.teme_to_gcrs_position_covariance/2`), plus
+    explicit GCRS covariance documentation on `find_tca_conjunctions/7,8` and
+    `screen_tca_conjunctions/7,8`.
+- Scale-explicit time formats and split-TT `TimeScales` constructors:
+  - `Sidereon.GNSS.Time.Iso8601` (`Error`, `Options`, `FormatOptions`,
+    `Iso8601DateTime`, `guaranteed_fractional_digits/0`,
+    `leap_second_guaranteed_fractional_digits/0`,
+    `max_fixed_fractional_digits/0`, `parse_datetime/2,3`, `parse_instant/2,3`,
+    `to_time_scales/1`, `format_fixed/2`, `format_full/1`, `format/1,2`).
+  - `Sidereon.GNSS.Time.GpsCoord` (`Seconds`, `Days`,
+    `ModifiedJulianDateSplit`, `gps_epoch_jd/0`, `gps_epoch_mjd/0`,
+    `gps_epoch_jdn/0`, `seconds_new/3`, `seconds_from_float/2`,
+    `seconds_to_float/1`, `seconds_to_instant/1`, `seconds_from_instant/1`,
+    `instant_from_gps_coord_seconds/2`, `instant_to_gps_coord_seconds/1`,
+    `days_new/3`, `days_to_float/1`, `days_to_instant/1`,
+    `days_from_instant/1`, `mjd_split_new/3`, `mjd_split_to_mjd/1`,
+    `mjd_split_to_instant/1`, `mjd_split_from_instant/1`).
+  - `Sidereon.GNSS.Time.Ccsds` (`Error`, `CdsPField`, `CdsTime`, `CucPField`,
+    `CucTime`, `epoch_mjd/0`, `epoch_jd/0`, `agency_1950_epoch_mjd/0`,
+    `cds_p_field_new/3`, `cds_p_field_from_byte/1`, `cds_p_field_to_byte/1`,
+    `cds_new/4,5`, `cds_p_field/1`, `cds_p_field_byte/1`, `cds_epoch_mjd/1`,
+    `cds_to_instant/1`, `cds_from_instant/1,2`, `decode_cds/1,2`,
+    `encode_cds/1,2`, `cuc_p_field_new/3,4`, `cuc_p_field_from_bytes/1`,
+    `cuc_p_field_to_bytes/1`, `cuc_new/4,5`, `cuc_p_field/1`,
+    `cuc_to_instant/1`, `cuc_from_instant/1,2`, `decode_cuc/1,2`,
+    `encode_cuc/1,2`), and `Sidereon.GNSS.Time.TimeModelError`.
+  - `Sidereon.EOP.time_scales_from_tt_split/2`,
+    `Sidereon.EOP.time_scales_from_tt_split_validated/2,3`, and delegates on
+    `Sidereon.GNSS.Time`.
+- Multi-source batch observable predictions with optional media delays and
+  direct DTED terrain store builders:
+  - `Sidereon.GNSS.Observables` (`predict_batch/2,3` and
+    `predict_batch_detailed/2,3` extended to `Broadcast`, `PreciseEphemeris`,
+    `Interpolant`, and `InterpolantArtifact` with `parallel: true | false`, plus
+    `predict_with_media/4,5`, `predict_with_media_detailed/4,5`,
+    `predict_batch_with_media/2,3`, and
+    `predict_batch_with_media_detailed/2,3`).
+  - `Sidereon.Terrain.MmapTerrain` (`from_dted_tree/1` and
+    `from_dted_tile_list/1`).
 - Terrain horizon masks in `Sidereon.TerrainHorizon` (`HorizonMask`,
   `HorizonStation`, `HorizonMaskOptions`, `HorizonSector`,
   `HorizonLimitingPoint`, `HorizonMaskError`, `compute/2,3`,
@@ -157,7 +215,56 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- Upgraded engine dependencies to revision `92dc295e732180d78f15e8e7bd00233fc646971c`:
+- Upgraded engine dependencies to revision `3a77edb9d44e4647e548e8359b1be1dd735d369d`:
+  - `Sidereon.GNSS.DGNSS` (`corrections/4,5`, `apply/2`, and `position/5,6`)
+    rejects duplicate base observations or correction keys whose tokens parse
+    to the same satellite (including distinct spellings such as `"G05"` and
+    `"G5"`) with `{:error, :invalid_input}` regardless of input order;
+    `position/5,6` also rejects solutions whose doubled differential covariance
+    or baseline vector overflows binary64 and computes subnormal/extreme
+    baseline norms via nested `hypot`.
+  - `Sidereon.GNSS.QC.fde/3,4` places broadcast satellites and selects
+    broadcast records at `t_rx_j2000_s` rather than shifting placement to
+    `t_rx_second_of_day_s`, and broadcast solves (`Sidereon.GNSS.Positioning.solve/3,4`,
+    `solve_with_placement_pseudoranges/4,5`, `Sidereon.GNSS.QC.fde/3,4`) retain
+    finer sub-second `t_rx_second_of_day_s` fractions when consistent.
+  - `Sidereon.GNSS.Ionosphere` (`ionex_slant_delay/7,8`,
+    `ionex_slant_evaluation/7,8,9`, `ionex_slant_batch/2,3`) converts
+    fractional-second split-JD instants via exact split seconds instead of
+    collapsing through a single binary64 J2000 second.
+  - `Sidereon.GNSS.Time`, `Sidereon.EOP`, and `Sidereon.Coordinates`
+    (`time_scales_from_utc_with_tables/7,8`,
+    `time_scales_from_scale_validated_with_tables/8,9`,
+    `Sidereon.Iers2010EarthOrientationProvider`, and `Sidereon.Coordinates`
+    frame transforms): accept valid calendar labels at the start of year `0000`
+    in TAI/TT/TDB; evaluate pre-1972 rubber-era TAI-to-UTC lookups on split
+    Julian dates (eliminating +50 ms and +100 ms TT jumps before `1961-08-01`
+    and `1968-02-01`); resolve split JDs within 0.5 ULP of `60.0` s before a
+    positive leap second in UTC/GLONASST to `23:59:60.0` UTC instead of next
+    midnight; avoid panics in `TimeTables` UT1 coverage queries on empty
+    leap-second or out-of-order UT1 slices; and prevent unbounded loops on large
+    opposite-sign split Julian dates across `RtklibEpoch`, SP3, troposphere,
+    ionosphere, and pass-instant conversions.
+  - `Sidereon.GNSS.CarrierPhase.smooth_code/1,2` evaluates band-1 phase
+    differences in exact rational arithmetic when raw phase metres overflow
+    binary64, recovering finite Hatch-smoothed code while returning an error
+    only when the smoothed code itself overflows.
+  - `Sidereon.SourceLocalization` (`locate_source/3,4`,
+    `closed_form_initial_guess/3,4`) and positioning residual RMS
+    (`Sidereon.GNSS.Positioning.solve/3,4`, `solve_with_doppler/4,5`,
+    `solve_with_placement_pseudoranges/4,5`, `Sidereon.GNSS.DGNSS.position/5,6`,
+    `Sidereon.GNSS.SBAS.solve_broadcast/5,6`) scale residual sums by a power of
+    two to avoid intermediate overflow and subnormal underflow to `0.0`.
+  - `Sidereon.GNSS.SPP.spp_inputs_from_rinex_obs/2,3` rolls converted
+    receive-time seconds rounding up to `60.0` onto the start of the next
+    minute instead of rejecting valid epochs near a minute boundary, and
+    `Sidereon.GNSS.SPP.spp_inputs_from_rtcm_msm/3,4` falls back to the next
+    preferred signal code when a higher-priority cell carries an invalid or
+    missing pseudorange.
+  - `Sidereon.GNSS.Attitude`, `Sidereon.EclipseSeason`, `Sidereon.Angles`, and
+    `Sidereon.Astro.Almanac` recover finite Sun-normal, turn-timing, yaw, and
+    angular-geometry values when intermediate vector norms overflow or
+    underflow.
   - `Sidereon.GNSS.RTK.RtklibRelpos.rtklib_maxsat/0` increased from 204 to 221
     to include BeiDou PRNs 47–63.
   - Apparent-disc penumbra and annular occultation in `Sidereon.Eclipse`,

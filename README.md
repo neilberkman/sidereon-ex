@@ -377,7 +377,10 @@ The configured policy propagates across the pipeline:
   `Sidereon.GNSS.Constellation`), IONEX, ANTEX, CLK, satellite code biases
   (Bias-SINEX and CODE DCB with OSB / DSB lookup), uniform satellite-state
   sampling and optional-clock reads (`Sidereon.GNSS.EphemerisSource`) that
-  treat precise and broadcast sources interchangeably, RTCM 3
+  treat precise and broadcast sources interchangeably, serial and parallel
+  multi-source batch observable and media-delay prediction
+  (`Sidereon.GNSS.Observables.predict_batch/3`, `predict_with_media/5`,
+  `predict_batch_with_media/3`), RTCM 3
   broadcast ephemeris decode for GPS (1019), GLONASS (1020), Galileo
   (1045/1046), BeiDou (1042), and QZSS (1044), Galileo HAS MT1 codec and SSR
   ingestion (`Sidereon.GNSS.HAS`, `Sidereon.GNSS.SSR`), each real-data validated,
@@ -390,20 +393,28 @@ The configured policy propagates across the pipeline:
   `Sidereon.GNSS.NMEA`, `Sidereon.GNSS.PredictionQuality`,
   `Sidereon.GNSS.SatelliteEvents`, `Sidereon.GNSS.SatMetadata`,
   `Sidereon.GNSS.Ephemeris`, `Sidereon.GNSS.EphemerisSource`,
-  `Sidereon.GNSS.Bias`, `Sidereon.GNSS.CarrierPhase`, `Sidereon.GNSS.RTCM`,
+  `Sidereon.GNSS.Observables`, `Sidereon.GNSS.Bias`, `Sidereon.GNSS.CarrierPhase`, `Sidereon.GNSS.RTCM`,
   `Sidereon.GNSS.HAS`.
 - **Ephemeris and time** JPL SPK / `.bsp` kernels for Sun, Moon, and planets;
   TEME, GCRS, ITRS, geodetic, ECEF, and topocentric frames with IAU2000A
-  nutation and IAU2006 precession; caller-supplied IERS EOP and leap-second
+  nutation and IAU2006 precession (including `Sidereon.Coordinates.teme_to_gcrs_matrix/1`);
+  caller-supplied IERS EOP and leap-second
   tables (`finals2000A.*`, `finals.*`, EOP 14/20 C04, `Leap_Second.dat`,
   `leap-seconds.list`, USNO `tai-utc.dat`) and polar-motion-series Earth
   orientation providers; frame-tagged ITRF/WGS84 values and geocentric NEU
-  basis; UTC / TAI / TT / TDB / UT1 scales. See `Sidereon.Ephemeris`,
-  `Sidereon.EOP`, `Sidereon.PolarMotionSeriesEarthOrientationProvider`,
-  `Sidereon.Coordinates`, `Sidereon.Frame`, `Sidereon.GNSS.Time`.
-- **Geometry and events** pass prediction, look angles, eclipse seasons and
+  basis; UTC / TAI / TT / TDB / UT1 scales (including split-TT `TimeScales`,
+  scale-explicit ISO 8601 / RFC 3339 parsing and formatting, GPS coordinate
+  seconds/days, split MJD, and CCSDS 301.0-B-4 CDS/CUC binary time codes).
+  See `Sidereon.Ephemeris`, `Sidereon.EOP`,
+  `Sidereon.PolarMotionSeriesEarthOrientationProvider`, `Sidereon.Coordinates`,
+  `Sidereon.Frame`, `Sidereon.GNSS.Time`, `Sidereon.GNSS.Time.Iso8601`,
+  `Sidereon.GNSS.Time.GpsCoord`, `Sidereon.GNSS.Time.Ccsds`.
+- **Geometry and events** pass prediction (microsecond UTC and full-precision
+  `Sidereon.ExactPass` instants with `Sidereon.Passes.predict_exact/5` and
+  `look_angle_at_instant/4`), look angles, eclipse seasons and
   GNSS yaw-turn seasons (`Sidereon.EclipseSeason`), conjunction and catalog
-  TCA screening, collision probability (Foster equal-area and numerical), CCSDS CDM
+  TCA screening with TEME-to-GCRS position covariance rotation
+  (`Sidereon.Conjunction.teme_to_gcrs_position_covariance/2`), collision probability (Foster equal-area and numerical), CCSDS CDM
   parsing, covariance propagation, initial orbit determination (Gibbs,
   Herrick-Gibbs, Gauss angles-only), Lambert and Battin transfers, relative
   motion in RIC / RTN / LVLH frames with Clohessy-Wiltshire propagation,
@@ -420,13 +431,16 @@ The configured policy propagates across the pipeline:
   transits; seasons, moon phases, planetary events, and lunar / solar eclipses
   over calendar or split Julian date windows. See `Sidereon.Astro.Observe`,
   `Sidereon.Astro.Almanac`, `Sidereon.Bodies`, `Sidereon.Observation`.
-- **Atmosphere** Klobuchar and Galileo NeQuick-G ionospheric delay, IONEX grids,
-  tropospheric zenith delay and mapping, and NRLMSISE-00 neutral density. See
+- **Atmosphere** Klobuchar and Galileo NeQuick-G ionospheric delay, IONEX grids
+  (including `RtklibEpoch` slant evaluation),
+  tropospheric zenith delay and mapping (including `RtklibEpoch` mapping and slant
+  delays), and NRLMSISE-00 neutral density. See
   `Sidereon.GNSS.Ionosphere`, `Sidereon.GNSS.Troposphere`, `Sidereon.Atmosphere`.
 - **RF link budget** free-space path loss, EIRP, C/N0, dish gain, and link
   margin. See `Sidereon.RF`.
 - **Terrain and data acquisition** DTED terrain elevation lookup with typed
-  lookup options, memory-mappable terrain stores, EGM2008 raster-window geoid
+  lookup options, memory-mappable terrain stores (including direct DTED builders
+  `Sidereon.Terrain.MmapTerrain.from_dted_tree/1` and `from_dted_tile_list/1`), EGM2008 raster-window geoid
   loading, and cache-first download of GNSS products (SP3, CLK, NAV, IONEX) and
   DTED tiles from public archives. Exact SP3/IONEX requests can select direct,
   NASA CDDIS/Earthdata, local-file, or in-memory sources without changing
