@@ -478,11 +478,13 @@ defmodule Sidereon.GNSS.Observables do
 
   # Normalize one batch request into the NIF tuple plus the epoch (kept for the
   # transmit-time reconstruction), or surface the per-request error.
-  defp prepare_batch_request({satellite_id, receiver_ecef, %NaiveDateTime{} = epoch}) when is_binary(satellite_id) do
+  defp prepare_batch_request({satellite_id, receiver_ecef, epoch})
+       when is_binary(satellite_id) and (is_struct(epoch, NaiveDateTime) or is_struct(epoch, DateTime)) do
     with {:ok, receiver} <- Types.normalize_ecef(receiver_ecef),
          {:ok, system_letter, prn} <- Types.parse_sat_id(satellite_id),
-         {:ok, {jd_whole, jd_fraction}} <- Time.epoch_to_split_jd(epoch) do
-      {:ok, {{system_letter, prn, jd_whole, jd_fraction, receiver}, epoch}}
+         {:ok, naive_epoch} <- normalize_epoch_naive(epoch),
+         {:ok, {jd_whole, jd_fraction}} <- Time.epoch_to_split_jd(naive_epoch) do
+      {:ok, {{system_letter, prn, jd_whole, jd_fraction, receiver}, naive_epoch}}
     end
   end
 
@@ -776,10 +778,16 @@ defmodule Sidereon.GNSS.Observables do
 
     * `:carrier_hz` - carrier frequency for ionospheric group delay, default
       GPS L1.
-    * `:troposphere` - `false`, `true`, or a keyword list with `:pressure_hpa`,
-      `:temperature_k`, and `:relative_humidity`.
-    * `:ionosphere` - `nil`, `{:klobuchar, alpha, beta}`,
-      `{:klobuchar, %{alpha: alpha, beta: beta}}`, or `{:ionex, handle}`.
+    * `:troposphere` - `false`, `nil`, `true`, or a keyword list / map with
+      `:pressure_hpa`, `:temperature_k`, `:relative_humidity`, and `:mapping`
+      (`:niell` default, or `{:vmf1, ah, aw}`). When `troposphere: true`,
+      top-level `:pressure_hpa`, `:temperature_k`, `:relative_humidity`, and
+      `:mapping` options are also read.
+    * `:ionosphere` - `nil`, `false`, `{:klobuchar, alpha, beta}`,
+      `{:klobuchar, %{alpha: alpha, beta: beta}}`,
+      `{:galileo_nequick_g, ai0, ai1, ai2}`,
+      `{:galileo_nequick_g, %{ai0: ai0, ai1: ai1, ai2: ai2}}`,
+      `{:ionex, handle}`, or `{:ionex_with_policy, handle, policy}`.
     * `:min_elevation_deg` - optional minimum receiver elevation. Rows below
       the cutoff keep state and clock outputs but have nil media delays.
   """
@@ -878,8 +886,9 @@ defmodule Sidereon.GNSS.Observables do
     emission_met_tuple(opts)
   end
 
-  defp emission_troposphere(tropo_opts, _opts) when is_list(tropo_opts) do
-    emission_met_tuple(tropo_opts)
+  defp emission_troposphere(tropo_opts, _opts)
+       when is_list(tropo_opts) or (is_map(tropo_opts) and not is_struct(tropo_opts)) do
+    validate_media_troposphere(tropo_opts)
   end
 
   defp emission_troposphere(_other, _opts), do: {:error, {:invalid_option, :troposphere}}
@@ -896,27 +905,13 @@ defmodule Sidereon.GNSS.Observables do
            emission_number(
              Keyword.get(opts, :relative_humidity, SidereonConstants.surface_met_relative_humidity()),
              :troposphere
-           ) do
-      {:ok, {pressure_hpa, temperature_k, relative_humidity}}
+           ),
+         {:ok, mapping} <- validate_tropo_mapping(Keyword.get(opts, :mapping, :niell)) do
+      {:ok, {pressure_hpa, temperature_k, relative_humidity, mapping}}
     end
   end
 
-  defp emission_ionosphere(nil), do: {:ok, nil}
-  defp emission_ionosphere(false), do: {:ok, nil}
-
-  defp emission_ionosphere({:klobuchar, %{alpha: alpha, beta: beta}}),
-    do: emission_ionosphere({:klobuchar, alpha, beta})
-
-  defp emission_ionosphere({:klobuchar, alpha, beta}) do
-    with {:ok, alpha} <- emission_tuple4(alpha, :ionosphere),
-         {:ok, beta} <- emission_tuple4(beta, :ionosphere) do
-      {:ok, {"klobuchar", alpha, beta}}
-    end
-  end
-
-  defp emission_ionosphere({:ionex, handle}) when is_reference(handle), do: {:ok, {"ionex", handle}}
-
-  defp emission_ionosphere(_other), do: {:error, {:invalid_option, :ionosphere}}
+  defp emission_ionosphere(opt), do: validate_media_ionosphere(opt)
 
   defp min_elevation_rad(nil), do: {:ok, nil}
 
@@ -1113,13 +1108,6 @@ defmodule Sidereon.GNSS.Observables do
   defp extrapolate?(opts) when is_list(opts), do: Keyword.get(opts, :extrapolate, false) == true
   defp extrapolate?(_opts), do: false
 
-  defp emission_tuple4({a, b, c, d}, option), do: emission_tuple4([a, b, c, d], option)
-
-  defp emission_tuple4([a, b, c, d], _option) when is_number(a) and is_number(b) and is_number(c) and is_number(d),
-    do: {:ok, {a / 1.0, b / 1.0, c / 1.0, d / 1.0}}
-
-  defp emission_tuple4(_value, option), do: {:error, {:invalid_option, option}}
-
   # --- Generic batch and media prediction helpers ---------------------------
 
   defp do_generic_predict_batch(source, requests, opts, detailed?) do
@@ -1194,36 +1182,34 @@ defmodule Sidereon.GNSS.Observables do
   end
 
   defp do_predict_batch_with_media(source, requests, opts, detailed?) do
-    with {:ok, handle} <- placement_source_handle(source),
-         {:ok, req_list} <- Terms.list(requests, fn _ -> :invalid_requests end),
-         {:ok, parsed} <- validate_media_options(opts, true) do
-      sp3? = match?(%SP3{}, source)
-      prepared = Enum.map(req_list, &prepare_generic_batch_request(&1, sp3?))
-      nif_requests = for {:ok, {tuple, _epoch}} <- prepared, do: tuple
+    result =
+      with {:ok, handle} <- placement_source_handle(source),
+           {:ok, req_list} <- Terms.list(requests, fn _ -> :invalid_requests end),
+           {:ok, parsed} <- validate_media_options(opts, true) do
+        sp3? = match?(%SP3{}, source)
+        prepared = Enum.map(req_list, &prepare_generic_batch_request(&1, sp3?))
+        nif_requests = for {:ok, {tuple, _epoch}} <- prepared, do: tuple
 
-      case nif_requests do
-        [] ->
-          {:ok, stitch_media_batch(prepared, [], detailed?)}
-
-        _ ->
-          case NIF.observables_predict_batch_with_media(
-                 handle,
-                 nif_requests,
-                 parsed.carrier_hz,
-                 parsed.light_time,
-                 parsed.sagnac,
-                 parsed.troposphere,
-                 parsed.ionosphere,
-                 parsed.parallel,
-                 detailed?
-               ) do
-            {:ok, nif_rows} -> {:ok, stitch_media_batch(prepared, nif_rows, detailed?)}
-            {:error, _} = err -> err
-          end
+        case NIF.observables_predict_batch_with_media(
+               handle,
+               nif_requests,
+               parsed.carrier_hz,
+               parsed.light_time,
+               parsed.sagnac,
+               parsed.troposphere,
+               parsed.ionosphere,
+               parsed.parallel,
+               detailed?
+             ) do
+          {:ok, nif_rows} -> {:ok, stitch_media_batch(prepared, nif_rows, detailed?)}
+          {:error, _} = err -> err
+        end
       end
-    end
+
+    format_media_error(result, detailed?)
   rescue
-    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :observables_predict_batch_with_media)
+    e in ErlangError ->
+      format_media_error(NifCall.error(e, __STACKTRACE__, :observables_predict_batch_with_media), detailed?)
   end
 
   defp prepare_generic_batch_request({satellite_id, receiver_ecef, epoch}, sp3?) when is_binary(satellite_id) do

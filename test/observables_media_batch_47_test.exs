@@ -75,6 +75,51 @@ defmodule Sidereon.ObservablesMediaBatch47Test do
     assert sp3_serial == sp3_parallel
     assert sp3_serial == sp3_scalar
 
+    # SP3 predict_batch & predict_batch_detailed accept UTC and non-UTC DateTime on parallel: false and true
+    dt_utc = ~U[2020-06-24 01:00:00Z]
+    dt_plus2 = %{DateTime.add(dt_utc, 7200, :second) | utc_offset: 7200, time_zone: "Etc/GMT-2"}
+    dt_reqs_utc = Enum.map(ctx.golden["sp3_sats"], fn sat -> {sat, ctx.rx, dt_utc} end)
+    dt_reqs_off = Enum.map(ctx.golden["sp3_sats"], fn sat -> {sat, ctx.rx, dt_plus2} end)
+
+    assert Observables.predict_batch(ctx.sp3, dt_reqs_utc, parallel: false) == sp3_serial
+    assert Observables.predict_batch(ctx.sp3, dt_reqs_utc, parallel: true) == sp3_serial
+    assert Observables.predict_batch(ctx.sp3, dt_reqs_off, parallel: false) == sp3_serial
+    assert Observables.predict_batch(ctx.sp3, dt_reqs_off, parallel: true) == sp3_serial
+    assert Observables.predict_batch_detailed(ctx.sp3, dt_reqs_utc, parallel: false) == sp3_serial
+    assert Observables.predict_batch_detailed(ctx.sp3, dt_reqs_off, parallel: false) == sp3_serial
+
+    # predict_batch_with_media validates call-level options even on empty or all-invalid batches,
+    # surfaces typed errors on non-IONEX refs, and returns structured error maps in detailed form
+    first_sat = hd(ctx.golden["sp3_sats"])
+    bad_ref = make_ref()
+
+    assert {:error, :invalid_input} =
+             Observables.predict_batch_with_media(ctx.sp3, [], troposphere: [pressure_hpa: -10.0])
+
+    assert {:error, :invalid_input} =
+             Observables.predict_batch_with_media(ctx.sp3, [{"BAD", {0, 0, 0}, :bad}],
+               troposphere: [pressure_hpa: -10.0]
+             )
+
+    assert {:error, {:invalid_option, :ionosphere}} =
+             Observables.predict_batch_with_media(ctx.sp3, [], ionosphere: {:ionex, bad_ref})
+
+    assert {:error, {:invalid_option, :ionosphere}} =
+             Observables.predict_with_media(ctx.sp3, first_sat, ctx.rx, sp3_epoch, ionosphere: {:ionex, bad_ref})
+
+    assert {:error, {:invalid_option, :ionosphere}} =
+             Observables.predict_with_media(ctx.sp3, first_sat, ctx.rx, sp3_epoch,
+               ionosphere: {:ionex_with_policy, bad_ref, []}
+             )
+
+    assert {:error, %{family: "ElixirInputError", kind: _, reason: :invalid_input}} =
+             Observables.predict_batch_with_media_detailed(ctx.sp3, [{first_sat, ctx.rx, sp3_epoch}],
+               troposphere: [pressure_hpa: -10.0]
+             )
+
+    assert {:error, %{family: "ElixirInputError", kind: _, reason: {:invalid_option, :ionosphere}}} =
+             Observables.predict_batch_with_media_detailed(ctx.sp3, [], ionosphere: {:ionex, bad_ref})
+
     # Broadcast serial == parallel == scalar
     nav_serial = Observables.predict_batch(ctx.nav, nav_reqs)
     nav_parallel = Observables.predict_batch(ctx.nav, nav_reqs, parallel: true)

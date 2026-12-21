@@ -50,7 +50,11 @@ mod atoms {
         klobuchar,
         galileo_nequick_g,
         ionex,
-        ionex_with_policy
+        ionex_with_policy,
+        invalid_option,
+        troposphere,
+        ionosphere,
+        invalid_source
     }
 }
 
@@ -977,78 +981,27 @@ fn emission_media_batch_impl<'a>(
         }
     }
 
-    let troposphere = decode_troposphere(troposphere)?;
+    let troposphere = decode_media_troposphere(troposphere)?;
+    let ionosphere = decode_media_ionosphere(ionosphere)?;
     let min_elevation_rad = decode_optional_f64(min_elevation_rad)?;
     let receiver = vec3_to_array(receiver_ecef_m);
 
-    if is_nil(ionosphere) {
-        let mut media = ObservableMediaOptions::default();
-        media.troposphere = troposphere;
-        media.ionosphere = None;
-        let mut options = EmissionMediaBatchOptions::default();
-        options.carrier_hz = carrier_hz;
-        options.media = media;
-        options.min_elevation_rad = min_elevation_rad;
-        return call_emission_media(
-            env,
-            source,
-            &satellites,
-            &epochs,
-            receiver,
-            options,
-            detailed,
-        );
-    }
-
-    if let Ok((tag, alpha, beta)) = ionosphere.decode::<(String, Coeff4, Coeff4)>() {
-        if tag != "klobuchar" {
-            return Err(Error::Term(Box::new("unknown ionosphere media option")));
-        }
-        let model = IonoModel::Klobuchar(KlobucharParams {
-            alpha: [alpha.0, alpha.1, alpha.2, alpha.3],
-            beta: [beta.0, beta.1, beta.2, beta.3],
-        });
-        let mut media = ObservableMediaOptions::default();
-        media.troposphere = troposphere;
-        media.ionosphere = Some(ObservableIonosphereCorrection::Broadcast(model));
-        let mut options = EmissionMediaBatchOptions::default();
-        options.carrier_hz = carrier_hz;
-        options.media = media;
-        options.min_elevation_rad = min_elevation_rad;
-        return call_emission_media(
-            env,
-            source,
-            &satellites,
-            &epochs,
-            receiver,
-            options,
-            detailed,
-        );
-    }
-
-    if let Ok((tag, ionex)) = ionosphere.decode::<(String, ResourceArc<IonexResource>)>() {
-        if tag != "ionex" {
-            return Err(Error::Term(Box::new("unknown ionosphere media option")));
-        }
-        let mut media = ObservableMediaOptions::default();
-        media.troposphere = troposphere;
-        media.ionosphere = Some(ObservableIonosphereCorrection::Ionex(&ionex.ionex));
-        let mut options = EmissionMediaBatchOptions::default();
-        options.carrier_hz = carrier_hz;
-        options.media = media;
-        options.min_elevation_rad = min_elevation_rad;
-        return call_emission_media(
-            env,
-            source,
-            &satellites,
-            &epochs,
-            receiver,
-            options,
-            detailed,
-        );
-    }
-
-    Err(Error::Term(Box::new("unknown ionosphere media option")))
+    let mut media = ObservableMediaOptions::default();
+    media.troposphere = troposphere;
+    media.ionosphere = ionosphere.as_correction();
+    let mut options = EmissionMediaBatchOptions::default();
+    options.carrier_hz = carrier_hz;
+    options.media = media;
+    options.min_elevation_rad = min_elevation_rad;
+    call_emission_media(
+        env,
+        source,
+        &satellites,
+        &epochs,
+        receiver,
+        options,
+        detailed,
+    )
 }
 
 fn call_emission_media<'a>(
@@ -1094,22 +1047,8 @@ where
     } else if let Ok(handle) = source.decode::<ResourceArc<MappedPreciseInterpolantResource>>() {
         Ok(f(&*handle.read()))
     } else {
-        Err(Error::Term(Box::new(
-            "expected an SP3, precise-sample, or precise-interpolant source handle",
-        )))
+        Err(Error::Term(Box::new(atoms::invalid_source())))
     }
-}
-
-fn decode_troposphere(term: Term<'_>) -> NifResult<Option<ObservableTroposphereCorrection>> {
-    if is_nil(term) {
-        return Ok(None);
-    }
-    let (pressure_hpa, temperature_k, relative_humidity): (f64, f64, f64) = term.decode()?;
-    Ok(Some(ObservableTroposphereCorrection {
-        met: Met::new(pressure_hpa, temperature_k, relative_humidity)
-            .map_err(crate::errors::invalid_input)?,
-        mapping: MappingModel::Niell,
-    }))
 }
 
 fn decode_optional_f64(term: Term<'_>) -> NifResult<Option<f64>> {
@@ -1192,9 +1131,7 @@ where
     } else if let Ok(handle) = source.decode::<ResourceArc<MappedPreciseInterpolantResource>>() {
         Ok(f(&*handle.read()))
     } else {
-        Err(Error::Term(Box::new(
-            "expected an SP3, broadcast, precise-sample, or precise-interpolant source handle",
-        )))
+        Err(Error::Term(Box::new(atoms::invalid_source())))
     }
 }
 
@@ -1229,24 +1166,42 @@ fn decode_media_troposphere(term: Term<'_>) -> NifResult<Option<ObservableTropos
     if is_nil(term) {
         return Ok(None);
     }
+    if let Ok((pressure_hpa, temperature_k, relative_humidity)) = term.decode::<(f64, f64, f64)>() {
+        let met = Met::new(pressure_hpa, temperature_k, relative_humidity)
+            .map_err(crate::errors::invalid_input)?;
+        return Ok(Some(ObservableTroposphereCorrection {
+            met,
+            mapping: MappingModel::Niell,
+        }));
+    }
     let (pressure_hpa, temperature_k, relative_humidity, mapping_term): (f64, f64, f64, Term) =
-        term.decode()?;
+        term.decode()
+            .map_err(|_| Error::Term(Box::new((atoms::invalid_option(), atoms::troposphere()))))?;
     let met = Met::new(pressure_hpa, temperature_k, relative_humidity)
         .map_err(crate::errors::invalid_input)?;
     let mapping = if let Ok(atom) = mapping_term.decode::<Atom>() {
         if atom == atoms::niell() {
             MappingModel::Niell
         } else {
-            return Err(Error::Term(Box::new("unknown troposphere mapping model")));
+            return Err(Error::Term(Box::new((
+                atoms::invalid_option(),
+                atoms::troposphere(),
+            ))));
         }
     } else if let Ok((tag, ah, aw)) = mapping_term.decode::<(Atom, f64, f64)>() {
         if tag == atoms::vmf1() {
             MappingModel::Vmf1 { ah, aw }
         } else {
-            return Err(Error::Term(Box::new("unknown troposphere mapping model")));
+            return Err(Error::Term(Box::new((
+                atoms::invalid_option(),
+                atoms::troposphere(),
+            ))));
         }
     } else {
-        return Err(Error::Term(Box::new("unknown troposphere mapping model")));
+        return Err(Error::Term(Box::new((
+            atoms::invalid_option(),
+            atoms::troposphere(),
+        ))));
     };
     Ok(Some(ObservableTroposphereCorrection { met, mapping }))
 }
@@ -1287,6 +1242,15 @@ fn decode_media_ionosphere(term: Term<'_>) -> NifResult<OwnedIonosphereMedia> {
             return Ok(OwnedIonosphereMedia::Broadcast(model));
         }
     }
+    if let Ok((tag, alpha, beta)) = term.decode::<(String, Coeff4, Coeff4)>() {
+        if tag == "klobuchar" {
+            let model = IonoModel::Klobuchar(KlobucharParams {
+                alpha: [alpha.0, alpha.1, alpha.2, alpha.3],
+                beta: [beta.0, beta.1, beta.2, beta.3],
+            });
+            return Ok(OwnedIonosphereMedia::Broadcast(model));
+        }
+    }
     if let Ok((tag, ai0, ai1, ai2)) = term.decode::<(Atom, f64, f64, f64)>() {
         if tag == atoms::galileo_nequick_g() {
             let model = IonoModel::GalileoNequickG(GalileoNequickCoeffs { ai0, ai1, ai2 });
@@ -1298,6 +1262,11 @@ fn decode_media_ionosphere(term: Term<'_>) -> NifResult<OwnedIonosphereMedia> {
             return Ok(OwnedIonosphereMedia::Ionex(ionex));
         }
     }
+    if let Ok((tag, ionex)) = term.decode::<(String, ResourceArc<IonexResource>)>() {
+        if tag == "ionex" {
+            return Ok(OwnedIonosphereMedia::Ionex(ionex));
+        }
+    }
     if let Ok((tag, ionex, policy_term)) =
         term.decode::<(Atom, ResourceArc<IonexResource>, SlantPolicyTerm)>()
     {
@@ -1306,7 +1275,10 @@ fn decode_media_ionosphere(term: Term<'_>) -> NifResult<OwnedIonosphereMedia> {
             return Ok(OwnedIonosphereMedia::IonexWithPolicy(ionex, policy));
         }
     }
-    Err(Error::Term(Box::new("unknown ionosphere media option")))
+    Err(Error::Term(Box::new((
+        atoms::invalid_option(),
+        atoms::ionosphere(),
+    ))))
 }
 
 fn encode_prediction_payload<'a>(env: Env<'a>, prediction: PredictionWithClockTerms) -> Term<'a> {
