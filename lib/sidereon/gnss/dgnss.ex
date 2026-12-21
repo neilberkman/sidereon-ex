@@ -86,7 +86,8 @@ defmodule Sidereon.GNSS.DGNSS do
   alias Sidereon.GNSS.SP3
   alias Sidereon.GNSS.Time
   alias Sidereon.NIF
-  alias Sidereon.Validation.Numbers
+  alias Sidereon.NifCall
+  alias Sidereon.Validation.{Numbers, Terms}
 
   @typedoc "A satellite id string, e.g. `\"G01\"`."
   @type sat :: String.t()
@@ -102,6 +103,13 @@ defmodule Sidereon.GNSS.DGNSS do
           {number(), number(), number()} | %{x_m: number(), y_m: number(), z_m: number()}
 
   @default_initial_guess {0.0, 0.0, 0.0, 0.0}
+  @unsupported_position_options [
+    :troposphere_model,
+    :galileo_ionosphere,
+    :beidou_klobuchar,
+    :galileo_nequick,
+    :sbas_iono_grid
+  ]
 
   @doc """
   Compute per-satellite pseudorange corrections (PRC) from the surveyed base.
@@ -193,10 +201,14 @@ defmodule Sidereon.GNSS.DGNSS do
   terms because the differential has already removed those delays. The
   `:initial_guess`, `:with_geodetic`, `:pseudorange_code` (`:single_frequency`
   default or `:ionosphere_free`), `:qzss_clock` (`:gps` default or `:separate`),
-  and Huber IRLS options (`:huber`, `:huber_k`, `:huber_sigma`,
-  `:huber_max_iter`, `:huber_outer_tol_m`) are passed through; any
-  meteorology/Klobuchar options have no effect since the atmosphere terms are
-  disabled. The result is a `Sidereon.GNSS.Positioning.Solution` paired with the
+  and Huber IRLS options (`:huber`, plus `:huber_k`, `:huber_sigma`,
+  `:huber_max_iter`, and `:huber_outer_tol_m` when `huber: true`) are passed
+  through; inactive `:huber_*` tuning keys when `huber: false` are refused with
+  `{:error, {:invalid_option, key}}`, and atmosphere-model selectors
+  (`:troposphere_model`, `:galileo_ionosphere`, `:beidou_klobuchar`,
+  `:galileo_nequick`, `:sbas_iono_grid`) are refused with
+  `{:error, {:unsupported_option, key}}`. Any meteorology/Klobuchar options have
+  no effect since the atmosphere terms are disabled. The result is a `Sidereon.GNSS.Positioning.Solution` paired with the
   baseline, exactly as a corrected-pseudorange `Sidereon.GNSS.Positioning.solve/4`
   would produce. The current public receive-time argument is a `NaiveDateTime`
   compatibility input: the facade sends its J2000-seconds `f64` mirror to the
@@ -232,14 +244,22 @@ defmodule Sidereon.GNSS.DGNSS do
 
   def position(%SP3{} = source, base_position, base_observations, rover_observations, %NaiveDateTime{} = epoch, opts)
       when is_list(base_observations) and is_list(rover_observations) do
-    with {:ok, base} <- normalize_position(base_position),
+    with :ok <- validate_opts_keyword(opts),
+         {:ok, base} <- normalize_position(base_position),
          :ok <- validate_observations(base_observations, :invalid_base_observations),
          :ok <- non_empty(base_observations, :empty_base_observations),
          :ok <- validate_observations(rover_observations, :invalid_rover_observations),
          :ok <- non_empty(rover_observations, :empty_rover_observations),
+         :ok <- reject_unsupported_options(opts),
+         {:ok, initial_guess} <-
+           Numbers.finite_tuple4(Keyword.get(opts, :initial_guess, @default_initial_guess),
+             on_error: fn _ -> {:invalid_option, :initial_guess} end
+           ),
+         {:ok, with_geodetic} <-
+           Terms.boolean(Keyword.get(opts, :with_geodetic, true), fn _ -> {:invalid_option, :with_geodetic} end),
          {:ok, robust} <- Positioning.optional_huber_tuple(opts),
          {:ok, pseudorange_code} <- Positioning.pseudorange_code_option(opts),
-         {:ok, qzss_clock, _tropo} <- Positioning.model_options(opts),
+         {:ok, qzss_clock} <- Positioning.qzss_clock_option(opts),
          {:ok, t_rx_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch),
          {:ok, second_of_day} <- Time.second_of_day(epoch),
          {:ok, day_of_year} <- Time.day_of_year(epoch) do
@@ -251,14 +271,16 @@ defmodule Sidereon.GNSS.DGNSS do
         t_rx_j2000_s,
         second_of_day,
         day_of_year,
-        initial_guess(opts),
-        Keyword.get(opts, :with_geodetic, true),
+        initial_guess,
+        with_geodetic,
         robust,
         pseudorange_code,
         qzss_clock
       )
       |> decode_position()
     end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :dgnss_position)
   end
 
   def position(%SP3{}, _base, _base_obs, rover_observations, %NaiveDateTime{}, _opts)
@@ -311,10 +333,14 @@ defmodule Sidereon.GNSS.DGNSS do
     |> checked_observation_terms()
   end
 
-  defp initial_guess(opts) do
-    case Keyword.get(opts, :initial_guess, @default_initial_guess) do
-      {a, b, c, d} -> {a / 1.0, b / 1.0, c / 1.0, d / 1.0}
-      [a, b, c, d] -> {a / 1.0, b / 1.0, c / 1.0, d / 1.0}
+  defp validate_opts_keyword(opts) do
+    if Keyword.keyword?(opts), do: :ok, else: {:error, {:invalid_option, :opts}}
+  end
+
+  defp reject_unsupported_options(opts) do
+    case Enum.find(@unsupported_position_options, &Keyword.has_key?(opts, &1)) do
+      nil -> :ok
+      key -> {:error, {:unsupported_option, key}}
     end
   end
 
