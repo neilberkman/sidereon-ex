@@ -199,7 +199,14 @@ defmodule Sidereon.MixProject do
           Sidereon.Geoid,
           Sidereon.PolarMotionSeriesEarthOrientationProvider
         ],
-        "Ground Station": [Sidereon.Passes, Sidereon.Doppler, Sidereon.RF, Geofence, Sidereon.TerrainHorizon],
+        "Ground Station": [
+          Sidereon.Passes,
+          Sidereon.ExactPass,
+          Sidereon.Doppler,
+          Sidereon.RF,
+          Geofence,
+          Sidereon.TerrainHorizon
+        ],
         "Orbit Determination": [Sidereon.IOD, Sidereon.Lambert, Sidereon.OrbitDetermination],
         "Space Environment": [
           Sidereon.Eclipse,
@@ -249,6 +256,10 @@ defmodule Sidereon.MixProject do
           Troposphere,
           Data,
           Sidereon.GNSS.Time,
+          Sidereon.GNSS.Time.Iso8601,
+          Sidereon.GNSS.Time.GpsCoord,
+          Sidereon.GNSS.Time.Ccsds,
+          Sidereon.GNSS.Time.TimeModelError,
           CA,
           Analysis,
           Correlator,
