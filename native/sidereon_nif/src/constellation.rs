@@ -125,7 +125,8 @@ fn omm_from_term<'a>(env: Env<'a>, term: Term<'a>) -> NifResult<Omm> {
         mean_anomaly_deg: 0.0,
         gm_km3_s2: None,
         spacecraft: None,
-        ephemeris_type: None,
+        ephemeris_type: opt::<i64>(env, term, "ephemeris_type")
+            .and_then(|value| i32::try_from(value).ok()),
         classification_type: None,
         norad_cat_id,
         element_set_no: None,

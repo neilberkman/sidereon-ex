@@ -55,6 +55,18 @@ pub(crate) fn get_map_val<'a, T: rustler::Decoder<'a>>(
     val.decode()
 }
 
+pub(crate) fn get_opt_map_val<'a, T: rustler::Decoder<'a>>(
+    env: Env<'a>,
+    map: Term<'a>,
+    key: &str,
+) -> NifResult<Option<T>> {
+    let atom = rustler::types::atom::Atom::from_str(env, key)?;
+    match map.map_get(atom.to_term(env)) {
+        Ok(val) => val.decode::<Option<T>>(),
+        Err(_) => Ok(None),
+    }
+}
+
 /// Decode the SGP4 [`OpsMode`] selector the Elixir side threads through the
 /// pass/visibility/look-angle NIFs as the atom `:afspc` or `:improved`.
 ///
@@ -537,6 +549,9 @@ pub(crate) fn elements_from_map<'a>(env: Env<'a>, tle_map: Term<'a>) -> NifResul
         .as_deref()
         .map(catalog_number_from_field)
         .transpose()?;
+    let ephemeris_type: Option<i32> = get_opt_map_val::<i64>(env, tle_map, "ephemeris_type")?
+        .map(|v| i32::try_from(v).map_err(errors::invalid_input))
+        .transpose()?;
     let elements = TleElements {
         // The TLE bridge forms the epoch from the year and day and decodes a
         // TLE catalog field. A catalog number no five-column field states (none,
@@ -556,9 +571,9 @@ pub(crate) fn elements_from_map<'a>(env: Env<'a>, tle_map: Term<'a>) -> NifResul
         mean_motion_double_dot_text: None,
         bstar: get_map_val(env, tle_map, "bstar")?,
         bstar_text: None,
-        // The ephemeris type only selects the propagator; SGP4 runs the same
-        // way for an unstated type as for 0, so the map path states none.
-        ephemeris_type: None,
+        // Forward the ephemeris type so `to_element_set()` refuses non-SGP4
+        // records such as SGP4-XP (`ephemeris_type: 4`).
+        ephemeris_type,
         elset_number: None,
         inclination_deg: get_map_val(env, tle_map, "inclination_deg")?,
         raan_deg: get_map_val(env, tle_map, "raan_deg")?,

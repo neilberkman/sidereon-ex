@@ -19,11 +19,14 @@
 
 use crate::time::RtklibEpochResource;
 use rustler::{Atom, Error as RustlerError, NifMap, NifResult, ResourceArc, Term};
+use sidereon_core::astro::frames::transforms::itrs_to_geodetic_compute;
 use sidereon_core::astro::time::model::{Instant, JulianDateSplit, TimeModelError, TimeScale};
 use sidereon_core::atmosphere::troposphere::{
     tropo_mapping, tropo_mapping_at_rtklib_epoch as core_tropo_mapping_at_rtklib_epoch,
     tropo_slant, tropo_slant_at_rtklib_epoch as core_tropo_slant_at_rtklib_epoch, tropo_zenith,
-    MappingModel, Met, TropoModel,
+    tropo_zwd_delay_xyz as core_tropo_zwd_delay_xyz,
+    zwd_zenith_wet_delay as core_zwd_zenith_wet_delay, AltitudeClamp, MappingModel, Met,
+    TropoModel, ZwdEpoch, ZwdProfile, ZwdSlantOptions,
 };
 use sidereon_core::{FrameValueError, Wgs84Geodetic};
 
@@ -34,8 +37,35 @@ mod atoms {
         above_mapping_elevation,
         outside_mapping_height,
         niell,
-        vmf1
+        vmf1,
+        saastamoinen,
+        zwd_altitude_scaled
     }
+}
+
+fn decode_tropo_model(term: Term<'_>) -> Result<TropoModel, sidereon_core::Error> {
+    if let Ok(atom) = term.decode::<Atom>() {
+        if atom == atoms::saastamoinen() {
+            return Ok(TropoModel::Saastamoinen);
+        }
+        if atom == atoms::zwd_altitude_scaled() {
+            return Ok(TropoModel::ZwdAltitudeScaled(ZwdProfile::default()));
+        }
+    }
+    if let Ok((tag, min_m, max_m, sea_level_zwd_m, scale_height_m)) =
+        term.decode::<(Atom, f64, f64, f64, f64)>()
+    {
+        if tag == atoms::zwd_altitude_scaled() {
+            return Ok(TropoModel::ZwdAltitudeScaled(ZwdProfile {
+                altitude_clamp: AltitudeClamp { min_m, max_m },
+                sea_level_zenith_wet_delay_m: sea_level_zwd_m,
+                wet_scale_height_m: scale_height_m,
+            }));
+        }
+    }
+    Err(sidereon_core::Error::InvalidInput(
+        "tropo model must be :saastamoinen or {:zwd_altitude_scaled, min_m, max_m, sea_level_zwd_m, scale_height_m}".to_owned(),
+    ))
 }
 
 fn decode_mapping_model(term: Term<'_>) -> Result<MappingModel, sidereon_core::Error> {
@@ -364,4 +394,200 @@ fn tropo_slant_at_rtklib_epoch_detailed(
         Met::new(pressure_hpa, temperature_k, relative_humidity).map_err(core_error_detail)?;
     core_tropo_slant_at_rtklib_epoch(elevation_deg.to_radians(), receiver, met, epoch.epoch)
         .map_err(core_error_detail)
+}
+
+#[rustler::nif]
+fn tropo_zenith_delay_with_model(
+    model_term: Term<'_>,
+    lat_deg: f64,
+    height_m: f64,
+    pressure_hpa: f64,
+    temperature_k: f64,
+    relative_humidity: f64,
+) -> NifResult<(f64, f64)> {
+    let model = decode_tropo_model(model_term).map_err(crate::errors::invalid_input)?;
+    let receiver = Wgs84Geodetic::new(lat_deg.to_radians(), 0.0, height_m)
+        .map_err(crate::errors::invalid_input)?;
+    let met = Met::new(pressure_hpa, temperature_k, relative_humidity)
+        .map_err(crate::errors::invalid_input)?;
+    let z = tropo_zenith(model, receiver, met).map_err(crate::errors::invalid_input)?;
+    Ok((z.dry_m, z.wet_m))
+}
+
+#[rustler::nif]
+fn tropo_zenith_delay_with_model_detailed(
+    model_term: Term<'_>,
+    lat_deg: f64,
+    height_m: f64,
+    pressure_hpa: f64,
+    temperature_k: f64,
+    relative_humidity: f64,
+) -> NifResult<(f64, f64)> {
+    let model = decode_tropo_model(model_term).map_err(core_error_detail)?;
+    let receiver = Wgs84Geodetic::new(lat_deg.to_radians(), 0.0, height_m)
+        .map_err(frame_value_error_detail)?;
+    let met =
+        Met::new(pressure_hpa, temperature_k, relative_humidity).map_err(core_error_detail)?;
+    let z = tropo_zenith(model, receiver, met).map_err(core_error_detail)?;
+    Ok((z.dry_m, z.wet_m))
+}
+
+#[rustler::nif]
+fn tropo_mapping_factors_with_model(
+    model_term: Term<'_>,
+    elevation_deg: f64,
+    lat_deg: f64,
+    height_m: f64,
+    jd_whole: f64,
+    jd_fraction: f64,
+) -> NifResult<(f64, f64)> {
+    let model = decode_mapping_model(model_term).map_err(crate::errors::invalid_input)?;
+    let receiver = Wgs84Geodetic::new(lat_deg.to_radians(), 0.0, height_m)
+        .map_err(crate::errors::invalid_input)?;
+    let epoch = Instant::from_julian_date(
+        TimeScale::Gpst,
+        JulianDateSplit::new(jd_whole, jd_fraction).map_err(crate::errors::invalid_input)?,
+    );
+    let m =
+        tropo_mapping(model, elevation_deg.to_radians(), receiver, epoch).map_err(mapping_error)?;
+    Ok((m.dry, m.wet))
+}
+
+#[rustler::nif]
+fn tropo_mapping_factors_with_model_detailed(
+    model_term: Term<'_>,
+    elevation_deg: f64,
+    lat_deg: f64,
+    height_m: f64,
+    jd_whole: f64,
+    jd_fraction: f64,
+) -> NifResult<(f64, f64)> {
+    let model = decode_mapping_model(model_term).map_err(core_error_detail)?;
+    let receiver = Wgs84Geodetic::new(lat_deg.to_radians(), 0.0, height_m)
+        .map_err(frame_value_error_detail)?;
+    let epoch = Instant::from_julian_date(
+        TimeScale::Gpst,
+        JulianDateSplit::new(jd_whole, jd_fraction).map_err(time_model_error_detail)?,
+    );
+    let factors = tropo_mapping(model, elevation_deg.to_radians(), receiver, epoch)
+        .map_err(core_error_detail)?;
+    Ok((factors.dry, factors.wet))
+}
+
+#[rustler::nif]
+fn tropo_zwd_zenith_wet_delay(
+    height_m: f64,
+    min_m: f64,
+    max_m: f64,
+    sea_level_zwd_m: f64,
+    scale_height_m: f64,
+) -> NifResult<f64> {
+    let profile = ZwdProfile {
+        altitude_clamp: AltitudeClamp { min_m, max_m },
+        sea_level_zenith_wet_delay_m: sea_level_zwd_m,
+        wet_scale_height_m: scale_height_m,
+    };
+    core_zwd_zenith_wet_delay(profile, height_m).map_err(crate::errors::invalid_input)
+}
+
+#[rustler::nif]
+fn tropo_zwd_zenith_wet_delay_detailed(
+    height_m: f64,
+    min_m: f64,
+    max_m: f64,
+    sea_level_zwd_m: f64,
+    scale_height_m: f64,
+) -> NifResult<f64> {
+    let profile = ZwdProfile {
+        altitude_clamp: AltitudeClamp { min_m, max_m },
+        sea_level_zenith_wet_delay_m: sea_level_zwd_m,
+        wet_scale_height_m: scale_height_m,
+    };
+    core_zwd_zenith_wet_delay(profile, height_m).map_err(core_error_detail)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn eval_zwd_delay_xyz(
+    sat_xyz: (f64, f64, f64),
+    receiver_xyz: (f64, f64, f64),
+    unix_nanos: i64,
+    day_of_year: u16,
+    min_m: f64,
+    max_m: f64,
+    sea_level_zwd_m: f64,
+    scale_height_m: f64,
+    receiver_lla: Option<(f64, f64, f64)>,
+) -> Result<f64, sidereon_core::Error> {
+    let epoch = ZwdEpoch::new(unix_nanos, day_of_year)?;
+    let profile = ZwdProfile {
+        altitude_clamp: AltitudeClamp { min_m, max_m },
+        sea_level_zenith_wet_delay_m: sea_level_zwd_m,
+        wet_scale_height_m: scale_height_m,
+    };
+    let options = ZwdSlantOptions::new(epoch, profile)?;
+    let sat = [sat_xyz.0, sat_xyz.1, sat_xyz.2];
+    let rx = [receiver_xyz.0, receiver_xyz.1, receiver_xyz.2];
+    core_tropo_zwd_delay_xyz(options, &sat, &rx, |ecef| match receiver_lla {
+        Some((lon_deg, lat_deg, height_m)) => [lon_deg, lat_deg, height_m],
+        None => {
+            match itrs_to_geodetic_compute(ecef[0] / 1000.0, ecef[1] / 1000.0, ecef[2] / 1000.0) {
+                Ok((lat_deg, lon_deg, alt_km)) => [lon_deg, lat_deg, alt_km * 1000.0],
+                Err(_) => [f64::NAN, f64::NAN, f64::NAN],
+            }
+        }
+    })
+}
+
+#[rustler::nif]
+#[allow(clippy::too_many_arguments)]
+fn tropo_zwd_delay_xyz(
+    sat_xyz: (f64, f64, f64),
+    receiver_xyz: (f64, f64, f64),
+    unix_nanos: i64,
+    day_of_year: u16,
+    min_m: f64,
+    max_m: f64,
+    sea_level_zwd_m: f64,
+    scale_height_m: f64,
+    receiver_lla: Option<(f64, f64, f64)>,
+) -> NifResult<f64> {
+    eval_zwd_delay_xyz(
+        sat_xyz,
+        receiver_xyz,
+        unix_nanos,
+        day_of_year,
+        min_m,
+        max_m,
+        sea_level_zwd_m,
+        scale_height_m,
+        receiver_lla,
+    )
+    .map_err(crate::errors::invalid_input)
+}
+
+#[rustler::nif]
+#[allow(clippy::too_many_arguments)]
+fn tropo_zwd_delay_xyz_detailed(
+    sat_xyz: (f64, f64, f64),
+    receiver_xyz: (f64, f64, f64),
+    unix_nanos: i64,
+    day_of_year: u16,
+    min_m: f64,
+    max_m: f64,
+    sea_level_zwd_m: f64,
+    scale_height_m: f64,
+    receiver_lla: Option<(f64, f64, f64)>,
+) -> NifResult<f64> {
+    eval_zwd_delay_xyz(
+        sat_xyz,
+        receiver_xyz,
+        unix_nanos,
+        day_of_year,
+        min_m,
+        max_m,
+        sea_level_zwd_m,
+        scale_height_m,
+        receiver_lla,
+    )
+    .map_err(core_error_detail)
 }

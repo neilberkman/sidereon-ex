@@ -17,7 +17,9 @@
 //! as the crate produces them.
 
 use sidereon_core::astro::time::{DegradeReason, TimeScales};
+use sidereon_core::atmosphere::ionosphere::GalileoNequickCoeffs;
 use sidereon_core::positioning::{QzssClock, TroposphereModel};
+use sidereon_core::sbas::SbasIonoGrid;
 use sidereon_core::Error as CoreError;
 use sidereon_core::{
     ephemeris::Sp3,
@@ -648,8 +650,18 @@ pub(crate) fn decode_robust(term: Term<'_>) -> NifResult<Option<RobustConfig>> {
             return Ok(None);
         }
         return Err(Error::Term(Box::new(format!(
-            "robust must be nil or {{k, sigma, max_iter}}, got atom {name:?}"
+            "robust must be nil or {{k, sigma, max_iter[, outer_tol_m]}}, got atom {name:?}"
         ))));
+    }
+    if let Ok((huber_k, scale_floor_m, max_outer, outer_tol_m)) =
+        term.decode::<(f64, f64, u64, f64)>()
+    {
+        let mut robust = RobustConfig::default();
+        robust.huber_k = huber_k;
+        robust.scale_floor_m = scale_floor_m;
+        robust.max_outer = max_outer as usize;
+        robust.outer_tol_m = outer_tol_m;
+        return Ok(Some(robust));
     }
     let (huber_k, scale_floor_m, max_outer): (f64, f64, u64) = term.decode()?;
     let mut robust = RobustConfig::default();
@@ -710,7 +722,21 @@ pub(crate) fn decode_policy(
     coarse_search_seeds: Term<'_>,
 ) -> NifResult<SolvePolicy> {
     let mut validation = SolutionValidationOptions::default();
-    if let Ok((pdop, gdop)) = max_pdop.decode::<(Term, Term)>() {
+    if let Ok((pdop, gdop, min_radius, max_radius, max_rms)) =
+        max_pdop.decode::<(Term, Term, Term, Term, Term)>()
+    {
+        validation.max_pdop = decode_optional_f64(pdop, "max_pdop")?;
+        validation.max_gdop = decode_optional_f64(gdop, "max_gdop")?;
+        if let Some(value) = decode_optional_f64(min_radius, "min_plausible_radius_m")? {
+            validation.min_plausible_radius_m = value;
+        }
+        if let Some(value) = decode_optional_f64(max_radius, "max_plausible_radius_m")? {
+            validation.max_plausible_radius_m = value;
+        }
+        if let Some(value) = decode_optional_f64(max_rms, "max_converged_residual_rms_m")? {
+            validation.max_converged_residual_rms_m = value;
+        }
+    } else if let Ok((pdop, gdop)) = max_pdop.decode::<(Term, Term)>() {
         validation.max_pdop = decode_optional_f64(pdop, "max_pdop")?;
         validation.max_gdop = decode_optional_f64(gdop, "max_gdop")?;
     } else {
@@ -720,6 +746,74 @@ pub(crate) fn decode_policy(
         validation,
         coarse_search_seeds: decode_optional_usize(coarse_search_seeds, "coarse_search_seeds")?,
     })
+}
+
+pub(crate) struct ExtraIonoModels {
+    pub(crate) beidou_klobuchar: Option<KlobucharCoeffs>,
+    pub(crate) galileo_nequick: Option<GalileoNequickCoeffs>,
+    pub(crate) sbas_iono: Option<SbasIonoGrid>,
+}
+
+pub(crate) fn decode_extra_iono(term: Term<'_>) -> NifResult<ExtraIonoModels> {
+    rustler::atoms! {
+        invalid_option,
+        beidou_klobuchar,
+        galileo_nequick,
+        sbas_iono_grid,
+    }
+    if is_nil(term) {
+        return Ok(ExtraIonoModels {
+            beidou_klobuchar: None,
+            galileo_nequick: None,
+            sbas_iono: None,
+        });
+    }
+    let (beidou_term, galileo_term, sbas_term): (Term, Term, Term) = term.decode()?;
+    let beidou_klobuchar = if is_nil(beidou_term) {
+        None
+    } else {
+        type KlobucharPair = ((f64, f64, f64, f64), (f64, f64, f64, f64));
+        let ((a0, a1, a2, a3), (b0, b1, b2, b3)): KlobucharPair = beidou_term
+            .decode()
+            .map_err(|_| Error::Term(Box::new((invalid_option(), beidou_klobuchar()))))?;
+        Some(KlobucharCoeffs {
+            alpha: [a0, a1, a2, a3],
+            beta: [b0, b1, b2, b3],
+        })
+    };
+    let galileo_nequick = if is_nil(galileo_term) {
+        None
+    } else {
+        let (ai0, ai1, ai2): (f64, f64, f64) = galileo_term
+            .decode()
+            .map_err(|_| Error::Term(Box::new((invalid_option(), galileo_nequick()))))?;
+        Some(GalileoNequickCoeffs { ai0, ai1, ai2 })
+    };
+    let sbas_iono = if is_nil(sbas_term) {
+        None
+    } else {
+        let grid = sbas_term
+            .decode::<ResourceArc<crate::sbas::SbasIonoGridResource>>()
+            .map_err(|_| Error::Term(Box::new((invalid_option(), sbas_iono_grid()))))?;
+        Some(grid.grid.clone())
+    };
+    Ok(ExtraIonoModels {
+        beidou_klobuchar,
+        galileo_nequick,
+        sbas_iono,
+    })
+}
+
+pub(crate) fn apply_extra_iono(inputs: &mut SolveInputs, extra: ExtraIonoModels) {
+    if extra.beidou_klobuchar.is_some() {
+        inputs.beidou_klobuchar = extra.beidou_klobuchar;
+    }
+    if extra.galileo_nequick.is_some() {
+        inputs.galileo_nequick = extra.galileo_nequick;
+    }
+    if extra.sbas_iono.is_some() {
+        inputs.sbas_iono = extra.sbas_iono;
+    }
 }
 
 fn decode_optional_tuple4(term: Term<'_>, name: &'static str) -> NifResult<Option<[f64; 4]>> {
@@ -1258,12 +1352,14 @@ fn spp_solve<'a>(
     pseudorange_code: Term<'a>,
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
+    extra_iono: Term<'a>,
 ) -> NifResult<Term<'a>> {
     let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
     let models = decode_models(qzss_clock, troposphere_model)?;
     let robust = decode_robust(robust)?;
     let policy = decode_policy(max_pdop, coarse_search_seeds)?;
     let glonass_channels = decode_glonass_channels(glonass_channels)?;
+    let extra_iono = decode_extra_iono(extra_iono)?;
     let mut inputs = build_solve_inputs(
         observations,
         t_rx_j2000_s,
@@ -1282,6 +1378,7 @@ fn spp_solve<'a>(
     set_models(&mut inputs, models.0, models.1);
     inputs.glonass_channels = glonass_channels;
     inputs.pseudorange_code = pseudorange_code;
+    apply_extra_iono(&mut inputs, extra_iono);
     Ok(solve_to_term(
         env,
         &handle.sp3,
@@ -1378,11 +1475,13 @@ fn spp_solve_exact<'a>(
     pseudorange_code: Term<'a>,
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
+    extra_iono: Term<'a>,
 ) -> NifResult<Term<'a>> {
     let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
     let models = decode_models(qzss_clock, troposphere_model)?;
     let robust = decode_robust(robust)?;
     let policy = decode_policy(max_pdop, coarse_search_seeds)?;
+    let extra_iono = decode_extra_iono(extra_iono)?;
     let mut inputs = build_solve_inputs(
         observations,
         receive_epoch.epoch.j2000_seconds(),
@@ -1401,6 +1500,7 @@ fn spp_solve_exact<'a>(
     set_models(&mut inputs, models.0, models.1);
     inputs.glonass_channels = decode_glonass_channels(glonass_channels)?;
     inputs.pseudorange_code = pseudorange_code;
+    apply_extra_iono(&mut inputs, extra_iono);
     Ok(solve_exact_to_term(
         env,
         &handle.sp3,
@@ -1495,11 +1595,13 @@ fn spp_solve_with_doppler<'a>(
     pseudorange_code: Term<'a>,
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
+    extra_iono: Term<'a>,
 ) -> NifResult<Term<'a>> {
     let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
     let models = decode_models(qzss_clock, troposphere_model)?;
     let robust = decode_robust(robust)?;
     let glonass_channels = decode_glonass_channels(glonass_channels)?;
+    let extra_iono = decode_extra_iono(extra_iono)?;
     let mut inputs = build_solve_inputs(
         observations,
         t_rx_j2000_s,
@@ -1518,6 +1620,7 @@ fn spp_solve_with_doppler<'a>(
     set_models(&mut inputs, models.0, models.1);
     inputs.glonass_channels = glonass_channels;
     inputs.pseudorange_code = pseudorange_code;
+    apply_extra_iono(&mut inputs, extra_iono);
     let doppler_observations = decode_doppler_observations(doppler_observations)?;
 
     Ok(
@@ -1613,11 +1716,21 @@ fn decode_doppler_earth_rotation(term: Term<'_>) -> NifResult<DopplerEarthRotati
 }
 
 fn decode_placement_map(entries: Vec<(String, f64)>) -> NifResult<BTreeMap<GnssSatelliteId, f64>> {
+    rustler::atoms! {
+        invalid_option,
+        placement,
+        duplicate_placement_satellite,
+    }
     let mut map = BTreeMap::new();
     for (token, code_m) in entries {
-        let sat =
-            GnssSatelliteId::from_str(&token).map_err(|e| Error::Term(Box::new(e.to_string())))?;
-        map.insert(sat, code_m);
+        let sat = GnssSatelliteId::from_str(&token)
+            .map_err(|_| Error::Term(Box::new((invalid_option(), placement()))))?;
+        if map.insert(sat, code_m).is_some() {
+            return Err(Error::Term(Box::new((
+                duplicate_placement_satellite(),
+                sat.to_string(),
+            ))));
+        }
     }
     Ok(map)
 }
@@ -1647,12 +1760,14 @@ fn spp_solve_with_doppler_options<'a>(
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
     earth_rotation: Term<'a>,
+    extra_iono: Term<'a>,
 ) -> NifResult<Term<'a>> {
     let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
     let models = decode_models(qzss_clock, troposphere_model)?;
     let robust = decode_robust(robust)?;
     let glonass_channels = decode_glonass_channels(glonass_channels)?;
     let earth_rotation = decode_doppler_earth_rotation(earth_rotation)?;
+    let extra_iono = decode_extra_iono(extra_iono)?;
     let mut inputs = build_solve_inputs(
         observations,
         t_rx_j2000_s,
@@ -1671,6 +1786,7 @@ fn spp_solve_with_doppler_options<'a>(
     set_models(&mut inputs, models.0, models.1);
     inputs.glonass_channels = glonass_channels;
     inputs.pseudorange_code = pseudorange_code;
+    apply_extra_iono(&mut inputs, extra_iono);
     let doppler_observations = decode_doppler_observations(doppler_observations)?;
     let options = DopplerVelocityOptions::default().with_earth_rotation(earth_rotation);
 
@@ -1781,12 +1897,14 @@ fn spp_solve_with_placement<'a>(
     pseudorange_code: Term<'a>,
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
+    extra_iono: Term<'a>,
 ) -> NifResult<Term<'a>> {
     let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
     let models = decode_models(qzss_clock, troposphere_model)?;
     let robust = decode_robust(robust)?;
     let glonass_channels = decode_glonass_channels(glonass_channels)?;
     let placement_map = decode_placement_map(placement_pseudoranges)?;
+    let extra_iono = decode_extra_iono(extra_iono)?;
     let mut inputs = build_solve_inputs(
         observations,
         t_rx_j2000_s,
@@ -1805,6 +1923,7 @@ fn spp_solve_with_placement<'a>(
     set_models(&mut inputs, models.0, models.1);
     inputs.glonass_channels = glonass_channels;
     inputs.pseudorange_code = pseudorange_code;
+    apply_extra_iono(&mut inputs, extra_iono);
     let mut placement = SppPlacementOptions::new(&placement_map);
     placement.beidou_if_bias_corrected = beidou_if_bias_corrected;
     Ok(
@@ -1883,7 +2002,7 @@ fn spp_solve_broadcast_with_placement<'a>(
 /// restricting the core capability. Decoded into a [`SolveInputs`] via the same
 /// [`build_solve_inputs`] glue the single-epoch entry points use.
 #[derive(Debug, Clone, rustler::NifMap)]
-struct BatchEpoch {
+struct BatchEpoch<'a> {
     observations: Vec<(String, f64)>,
     t_rx_j2000_s: f64,
     t_rx_second_of_day_s: f64,
@@ -1900,14 +2019,16 @@ struct BatchEpoch {
     pseudorange_code: rustler::Atom,
     qzss_clock: String,
     troposphere_model: String,
+    extra_iono: Term<'a>,
 }
 
-impl BatchEpoch {
+impl<'a> BatchEpoch<'a> {
     /// Turn one batch element into the core [`SolveInputs`], reusing the shared
     /// observation/correction marshalling and threading the per-epoch GLONASS
     /// channel map. The `robust` config is shared across the batch (the caller's
     /// single batch-wide reweighting choice).
     fn into_solve_inputs(self, robust: Option<RobustConfig>) -> NifResult<SolveInputs> {
+        let extra_iono = decode_extra_iono(self.extra_iono)?;
         let mut inputs = build_solve_inputs(
             self.observations,
             self.t_rx_j2000_s,
@@ -1930,6 +2051,7 @@ impl BatchEpoch {
         );
         inputs.glonass_channels = self.glonass_channels.into_iter().collect();
         inputs.pseudorange_code = pseudorange_code_from_atom(self.pseudorange_code)?;
+        apply_extra_iono(&mut inputs, extra_iono);
         Ok(inputs)
     }
 }
@@ -1954,7 +2076,7 @@ fn encode_batch_results<'a>(
 /// Decode the shared batch arguments common to the serial and parallel entry
 /// points into the per-epoch [`SolveInputs`] list and the shared [`SolvePolicy`].
 fn decode_batch<'a>(
-    epochs: Vec<BatchEpoch>,
+    epochs: Vec<BatchEpoch<'a>>,
     robust: Term<'a>,
     max_pdop: Term<'a>,
     coarse_search_seeds: Term<'a>,
@@ -1978,7 +2100,7 @@ fn decode_batch<'a>(
 fn spp_solve_batch_serial<'a>(
     env: Env<'a>,
     handle: ResourceArc<Sp3Resource>,
-    epochs: Vec<BatchEpoch>,
+    epochs: Vec<BatchEpoch<'a>>,
     with_geodetic: bool,
     robust: Term<'a>,
     max_pdop: Term<'a>,
@@ -1999,7 +2121,7 @@ fn spp_solve_batch_serial<'a>(
 fn spp_solve_batch_parallel<'a>(
     env: Env<'a>,
     handle: ResourceArc<Sp3Resource>,
-    epochs: Vec<BatchEpoch>,
+    epochs: Vec<BatchEpoch<'a>>,
     with_geodetic: bool,
     robust: Term<'a>,
     max_pdop: Term<'a>,
@@ -2221,10 +2343,12 @@ fn spp_solve_with_fallback<'a>(
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
     use_nequick: bool,
+    extra_iono: Term<'a>,
 ) -> NifResult<Term<'a>> {
     let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
     let models = decode_models(qzss_clock, troposphere_model)?;
     let glonass_channels = decode_glonass_channels(glonass_channels)?;
+    let extra_iono = decode_extra_iono(extra_iono)?;
     let mut inputs = build_solve_inputs(
         observations,
         t_rx_j2000_s,
@@ -2245,6 +2369,7 @@ fn spp_solve_with_fallback<'a>(
     set_models(&mut inputs, models.0, models.1);
     inputs.glonass_channels = glonass_channels;
     inputs.pseudorange_code = pseudorange_code;
+    apply_extra_iono(&mut inputs, extra_iono);
     let products: Vec<Sp3> = precise.iter().map(|h| h.sp3.clone()).collect();
     let policy = StalenessPolicy::seconds(max_staleness_s);
     let encode =
@@ -2262,6 +2387,9 @@ fn spp_solve_with_fallback<'a>(
         }
         Err(error) => BroadcastReason::PreciseUnavailable(error),
     };
+    inputs.beidou_klobuchar = None;
+    inputs.galileo_nequick = None;
+    inputs.sbas_iono = None;
     set_broadcast_ionosphere(&mut inputs, &broadcast, use_nequick, 0)?;
     Ok(match solve(&broadcast.store, &inputs, with_geodetic) {
         Ok(solution) => encode(solution, FixSource::Broadcast(reason)),

@@ -341,6 +341,7 @@ defmodule Sidereon.SGP4 do
       {:ok,
        %{
          catalog_number: fields.catalog_number,
+         ephemeris_type: fields.ephemeris_type,
          epoch_jd: epoch_jd_term(tle.epoch_jd),
          omm_epoch_days: tle.omm_epoch_days,
          bstar: fields.bstar,
@@ -370,8 +371,17 @@ defmodule Sidereon.SGP4 do
   def validate_elements(%Elements{} = tle) do
     with {:ok, epoch} <- required_datetime(tle, :epoch),
          {:ok, catalog_number} <- catalog_number_field(tle, :catalog_number),
+         {:ok, ephemeris_type} <- optional_ephemeris_type(tle, :ephemeris_type),
          {:ok, floats} <- required_float_fields(tle) do
-      {:ok, Map.merge(%{epoch: epoch, catalog_number: catalog_number}, floats)}
+      {:ok, Map.merge(%{epoch: epoch, catalog_number: catalog_number, ephemeris_type: ephemeris_type}, floats)}
+    end
+  end
+
+  defp optional_ephemeris_type(tle, field) do
+    case Map.fetch!(tle, field) do
+      nil -> {:ok, nil}
+      value when is_integer(value) -> {:ok, value}
+      value -> {:error, {:invalid_field, field, value}}
     end
   end
 

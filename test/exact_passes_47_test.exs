@@ -83,27 +83,63 @@ defmodule Sidereon.ExactPasses47Test do
   end
 
   test "predict_exact matches core bit-for-bit across opsmodes, masks, and clipped boundaries", ctx do
+    # Default opsmode is :improved (matching the engine)
     {:ok, improved} =
-      Passes.predict_exact(ctx.iss, ctx.station, ctx.start_dt, ctx.end_dt, opsmode: :improved)
+      Passes.predict_exact(ctx.iss, ctx.station, ctx.start_dt, ctx.end_dt)
+
+    assert {:ok, ^improved} =
+             Passes.predict_exact(ctx.iss, ctx.station, ctx.start_dt, ctx.end_dt, opsmode: :improved)
 
     assert length(improved) == length(ctx.golden["passes_improved"])
     Enum.zip(improved, ctx.golden["passes_improved"]) |> Enum.each(fn {a, e} -> assert_exact_pass_bits(a, e) end)
 
     # Root delegate matches Passes.predict_exact
     assert {:ok, ^improved} =
-             Sidereon.predict_exact_passes(ctx.iss, ctx.station, ctx.start_dt, ctx.end_dt, opsmode: :improved)
+             Sidereon.predict_exact_passes(ctx.iss, ctx.station, ctx.start_dt, ctx.end_dt)
 
     # Non-UTC offset DateTimes represent the same instant and yield identical bits
     shifted_start = %{DateTime.add(ctx.start_dt, 7200, :second) | utc_offset: 7200, time_zone: "Etc/GMT-2"}
     shifted_end = %{DateTime.add(ctx.end_dt, -18_000, :second) | utc_offset: -18_000, time_zone: "Etc/GMT+5"}
 
     assert {:ok, ^improved} =
-             Passes.predict_exact(ctx.iss, ctx.station, shifted_start, shifted_end, opsmode: :improved)
+             Passes.predict_exact(ctx.iss, ctx.station, shifted_start, shifted_end)
 
-    # AFSPC default matches core AFSPC exact passes bit-for-bit
-    {:ok, afspc} = Passes.predict_exact(ctx.iss, ctx.station, ctx.start_dt, ctx.end_dt)
+    # Explicit AFSPC matches core AFSPC exact passes bit-for-bit
+    {:ok, afspc} = Passes.predict_exact(ctx.iss, ctx.station, ctx.start_dt, ctx.end_dt, opsmode: :afspc)
     assert length(afspc) == length(ctx.golden["passes_afspc"])
     Enum.zip(afspc, ctx.golden["passes_afspc"]) |> Enum.each(fn {a, e} -> assert_exact_pass_bits(a, e) end)
+
+    # On a near-GEO low-inclination deep-space element set where Vallado 'i' and 'a' diverge,
+    # default opsmode on the new 4.7 functions matches explicit :improved and differs from :afspc.
+    ds = %{
+      ctx.iss
+      | inclination_deg: 0.1,
+        raan_deg: 0.0,
+        arg_perigee_deg: 0.0,
+        mean_motion: 1.0027,
+        eccentricity: 0.0001
+    }
+
+    ds_inst = {:julian_date, "TT", 2_460_664.5, 0.25}
+    ds_station = %{latitude: 0.0, longitude: 0.0, altitude_m: 0.0}
+    ds_fleet = Constellation.from_tles("ds", [ds])
+
+    assert {:ok, ds_def_look} = Passes.look_angle_at_instant(ds, ds_inst, ds_station)
+    assert {:ok, ds_imp_look} = Passes.look_angle_at_instant(ds, ds_inst, ds_station, opsmode: :improved)
+    assert {:ok, ds_afspc_look} = Passes.look_angle_at_instant(ds, ds_inst, ds_station, opsmode: :afspc)
+    assert ds_def_look === ds_imp_look
+    assert ds_def_look != ds_afspc_look
+
+    assert {:ok, ds_def_arcs} = Constellation.look_angle_arcs_at_instants(ds_fleet, ds_station, [ds_inst])
+
+    assert {:ok, ds_imp_arcs} =
+             Constellation.look_angle_arcs_at_instants(ds_fleet, ds_station, [ds_inst], opsmode: :improved)
+
+    assert {:ok, ds_afspc_arcs} =
+             Constellation.look_angle_arcs_at_instants(ds_fleet, ds_station, [ds_inst], opsmode: :afspc)
+
+    assert ds_def_arcs === ds_imp_arcs
+    assert ds_def_arcs != ds_afspc_arcs
 
     # Masked with explicit coarse step and tolerance
     {:ok, masked} =
@@ -165,55 +201,44 @@ defmodule Sidereon.ExactPasses47Test do
     {:ok, [first | _]} = Passes.predict_exact(ctx.iss, ctx.station, ctx.start_dt, ctx.end_dt, opsmode: :improved)
     instants = [first.aos, first.culmination, first.los]
 
-    {:ok, single} = Passes.look_angle_at_instant(ctx.iss, first.culmination, ctx.station, opsmode: :improved)
+    {:ok, single} = Passes.look_angle_at_instant(ctx.iss, first.culmination, ctx.station)
     assert_look_bits(single, ctx.golden["single_look_culmination"])
 
     assert {:ok, ^single} =
-             Sidereon.look_angle_at_instant(ctx.iss, first.culmination, ctx.station, opsmode: :improved)
+             Sidereon.look_angle_at_instant(ctx.iss, first.culmination, ctx.station)
 
-    {:ok, arc} = Passes.look_angle_arc_at_instants(ctx.iss, instants, ctx.station, opsmode: :improved)
+    {:ok, arc} = Passes.look_angle_arc_at_instants(ctx.iss, instants, ctx.station)
     assert length(arc) == 3
     Enum.zip(arc, ctx.golden["arc_looks"]) |> Enum.each(fn {a, e} -> assert_look_bits(a, e) end)
 
     assert {:ok, ^arc} =
-             Sidereon.look_angle_arc_at_instants(ctx.iss, instants, ctx.station, opsmode: :improved)
+             Sidereon.look_angle_arc_at_instants(ctx.iss, instants, ctx.station)
 
     # Permissive look angle outside UT1 coverage
     future_instant = {:utc_civil, 2030, 1, 1, 1, 0, 0.0}
 
     assert {:error, {:frame_transform, {:ut1_outside_coverage, :after_coverage}}} =
-             Passes.look_angle_at_instant(ctx.noaa, future_instant, ctx.station, opsmode: :improved)
+             Passes.look_angle_at_instant(ctx.noaa, future_instant, ctx.station)
 
     {:ok, %{look_angle: perm_look, degraded: :after_coverage}} =
-      Passes.look_angle_at_instant_with_validity(ctx.noaa, future_instant, ctx.station,
-        opsmode: :improved,
-        validity: :permissive
-      )
+      Passes.look_angle_at_instant_with_validity(ctx.noaa, future_instant, ctx.station, validity: :permissive)
 
     assert_look_bits(perm_look, ctx.golden["permissive_look"]["look"])
 
     {:ok, %{look_angles: [perm_arc_look], degraded: :after_coverage}} =
-      Passes.look_angle_arc_at_instants_with_validity(ctx.noaa, [future_instant], ctx.station,
-        opsmode: :improved,
-        validity: :permissive
-      )
+      Passes.look_angle_arc_at_instants_with_validity(ctx.noaa, [future_instant], ctx.station, validity: :permissive)
 
     assert perm_arc_look == perm_look
 
     # Constellation exact passes and look angle arcs: serial == parallel bit-for-bit
+    # Default opsmode on Constellation exact_passes* and look_angle_arcs_at_instants* is :improved
     fleet = Constellation.from_tles("fleet", [ctx.iss, ctx.noaa])
 
     {:ok, serial_passes} =
-      Constellation.exact_passes(fleet, ctx.station, ctx.start_dt, ctx.end_dt,
-        opsmode: :improved,
-        parallel: false
-      )
+      Constellation.exact_passes(fleet, ctx.station, ctx.start_dt, ctx.end_dt, parallel: false)
 
     {:ok, parallel_passes} =
-      Constellation.exact_passes(fleet, ctx.station, ctx.start_dt, ctx.end_dt,
-        opsmode: :improved,
-        parallel: true
-      )
+      Constellation.exact_passes(fleet, ctx.station, ctx.start_dt, ctx.end_dt, parallel: true)
 
     assert serial_passes == parallel_passes
     [iss_count, noaa_count] = ctx.golden["batch_counts"]
@@ -221,16 +246,10 @@ defmodule Sidereon.ExactPasses47Test do
     assert Enum.count(serial_passes, &(&1.satellite_index == 1)) == noaa_count
 
     {:ok, detailed_serial} =
-      Constellation.exact_passes_detailed(fleet, ctx.station, ctx.start_dt, ctx.end_dt,
-        opsmode: :improved,
-        parallel: false
-      )
+      Constellation.exact_passes_detailed(fleet, ctx.station, ctx.start_dt, ctx.end_dt, parallel: false)
 
     {:ok, detailed_parallel} =
-      Constellation.exact_passes_detailed(fleet, ctx.station, ctx.start_dt, ctx.end_dt,
-        opsmode: :improved,
-        parallel: true
-      )
+      Constellation.exact_passes_detailed(fleet, ctx.station, ctx.start_dt, ctx.end_dt, parallel: true)
 
     assert detailed_serial == detailed_parallel
     assert length(detailed_serial) == 2
@@ -238,18 +257,54 @@ defmodule Sidereon.ExactPasses47Test do
     assert length(Enum.at(detailed_serial, 0).value.passes) == iss_count
 
     {:ok, batch_arcs_s} =
-      Constellation.look_angle_arcs_at_instants(fleet, ctx.station, instants,
-        opsmode: :improved,
-        parallel: false
-      )
+      Constellation.look_angle_arcs_at_instants(fleet, ctx.station, instants, parallel: false)
 
     {:ok, batch_arcs_p} =
-      Constellation.look_angle_arcs_at_instants(fleet, ctx.station, instants,
-        opsmode: :improved,
-        parallel: true
-      )
+      Constellation.look_angle_arcs_at_instants(fleet, ctx.station, instants, parallel: true)
 
     assert batch_arcs_s == batch_arcs_p
+
+    # Empty constellation validates step and tolerance upper/lower bounds identically to single-sat predict_exact
+    empty = Constellation.from_tles("empty", [])
+
+    assert {:error, {:invalid_input, "coarse_step_seconds", "out of range"}} =
+             Constellation.exact_passes(empty, ctx.station, ctx.start_dt, ctx.end_dt, coarse_step_seconds: 1.0e20)
+
+    assert {:error, {:invalid_input, "coarse_step_seconds", "out of range"}} =
+             Constellation.exact_passes_detailed(empty, ctx.station, ctx.start_dt, ctx.end_dt,
+               coarse_step_seconds: 1.0e20
+             )
+
+    assert {:error, {:invalid_input, "time_tolerance_seconds", "out of range"}} =
+             Constellation.exact_passes(empty, ctx.station, ctx.start_dt, ctx.end_dt, time_tolerance_seconds: 1.0e20)
+
+    assert {:error, {:invalid_input, "coarse_step_seconds", "must be finite and positive"}} =
+             Constellation.exact_passes(empty, ctx.station, ctx.start_dt, ctx.end_dt, coarse_step_seconds: 1.0e-9)
+
+    # All-failing SGP4 init fleet with invalid station/options matches between serial and parallel
+    bad_sat = %{ctx.iss | mean_motion: 1000.0, eccentricity: 0.99999}
+    bad_fleet = Constellation.from_tles("bad", [bad_sat])
+    bad_station = %{latitude: 95.0, longitude: 0.0, altitude_m: 0.0}
+
+    assert {:error, {:invalid_input, "ground_station.latitude_deg", _}} =
+             res_s =
+             Constellation.exact_passes_detailed(bad_fleet, bad_station, ctx.start_dt, ctx.end_dt, parallel: false)
+
+    assert res_s ==
+             Constellation.exact_passes_detailed(bad_fleet, bad_station, ctx.start_dt, ctx.end_dt, parallel: true)
+
+    assert {:error, {:invalid_input, "coarse_step_seconds", "out of range"}} =
+             opt_s =
+             Constellation.exact_passes_detailed(bad_fleet, ctx.station, ctx.start_dt, ctx.end_dt,
+               coarse_step_seconds: 1.0e20,
+               parallel: false
+             )
+
+    assert opt_s ==
+             Constellation.exact_passes_detailed(bad_fleet, ctx.station, ctx.start_dt, ctx.end_dt,
+               coarse_step_seconds: 1.0e20,
+               parallel: true
+             )
 
     Enum.zip(batch_arcs_s, ctx.golden["batch_looks"])
     |> Enum.each(fn {sat_looks, expected_looks} ->

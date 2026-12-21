@@ -362,9 +362,13 @@ defmodule Sidereon.Constellation do
   ## Options
 
     * `:min_elevation` - minimum peak elevation in degrees to keep a pass
-      (default `0.0`); like `Sidereon.Passes.predict/5`, rise/set always
-      reference the 0-degree horizon
+      (default `0.0`); filters passes by peak elevation while leaving rise/set
+      at `:elevation_mask_deg`
+    * `:elevation_mask_deg` - AOS/LOS elevation mask crossing in degrees
+      (default `0.0`)
     * `:step_seconds` - maximum sampling interval in seconds (default `4320`)
+    * `:time_tolerance_seconds` - event refinement tolerance in seconds
+      (default `0.0`, selecting the orbital-period search)
     * `:opsmode` - SGP4 operation mode, `:afspc` (default) or `:improved`
 
   ## Examples
@@ -438,7 +442,7 @@ defmodule Sidereon.Constellation do
       seconds (default `4320.0`). Passing both is refused as a conflict.
     * `:time_tolerance_seconds` - event refinement tolerance in seconds
       (default `0.0`).
-    * `:opsmode` - `:afspc` (default) or `:improved`.
+    * `:opsmode` - `:improved` (default, matching the engine) or `:afspc`.
     * `:parallel` - boolean (default `false`); parallel execution matches serial
       execution bit for bit.
 
@@ -522,7 +526,7 @@ defmodule Sidereon.Constellation do
 
   Options:
 
-    * `:opsmode` - `:afspc` (default) or `:improved`.
+    * `:opsmode` - `:improved` (default, matching the engine) or `:afspc`.
     * `:parallel` - boolean (default `false`).
 
   Uses strict UT1 table coverage; call `look_angle_arcs_at_instants_detailed/4`
@@ -615,7 +619,7 @@ defmodule Sidereon.Constellation do
   end
 
   defp passes_detailed_nif(elements_maps, station, start_dt, end_dt, options) do
-    case NIF.constellation_passes_detailed(
+    case NIF.constellation_passes_detailed_with_options(
            elements_maps,
            station.latitude,
            station.longitude,
@@ -623,7 +627,9 @@ defmodule Sidereon.Constellation do
            UtcDateTime.to_nif_tuple(start_dt),
            UtcDateTime.to_nif_tuple(end_dt),
            options.min_elevation,
+           options.elevation_mask_deg,
            options.step_seconds,
+           options.time_tolerance_seconds,
            options.opsmode
          ) do
       {:error, error} -> {:error, error}
@@ -653,9 +659,18 @@ defmodule Sidereon.Constellation do
     if Keyword.keyword?(opts) do
       with :ok <- validate_pass_option_keys(opts),
            {:ok, min_elevation} <- optional_number(opts, :min_elevation, 0.0),
+           {:ok, elevation_mask_deg} <- optional_finite_number(opts, :elevation_mask_deg, 0.0),
            {:ok, step_seconds} <- optional_positive_integer(opts, :step_seconds, 4320),
+           {:ok, time_tolerance_seconds} <- optional_finite_number(opts, :time_tolerance_seconds, 0.0),
            {:ok, opsmode} <- validate_opsmode(Keyword.get(opts, :opsmode, :afspc)) do
-        {:ok, %{min_elevation: min_elevation, step_seconds: step_seconds, opsmode: opsmode}}
+        {:ok,
+         %{
+           min_elevation: min_elevation,
+           elevation_mask_deg: elevation_mask_deg,
+           step_seconds: step_seconds,
+           time_tolerance_seconds: time_tolerance_seconds,
+           opsmode: opsmode
+         }}
       end
     else
       {:error, {:invalid_option, :opts}}
@@ -665,7 +680,9 @@ defmodule Sidereon.Constellation do
   defp validate_pass_options(_opts), do: {:error, {:invalid_option, :opts}}
 
   defp validate_pass_option_keys(opts) do
-    case Enum.find(opts, fn {key, _value} -> key not in [:min_elevation, :step_seconds, :opsmode] end) do
+    allowed = [:min_elevation, :elevation_mask_deg, :step_seconds, :time_tolerance_seconds, :opsmode]
+
+    case Enum.find(opts, fn {key, _value} -> key not in allowed end) do
       nil -> :ok
       {key, _value} -> {:error, {:invalid_option, key}}
     end
@@ -675,6 +692,13 @@ defmodule Sidereon.Constellation do
     case Keyword.fetch(opts, key) do
       {:ok, value} when is_number(value) -> {:ok, value}
       {:ok, _value} -> {:error, {:invalid_option, key}}
+      :error -> {:ok, default}
+    end
+  end
+
+  defp optional_finite_number(opts, key, default) do
+    case Keyword.fetch(opts, key) do
+      {:ok, value} -> Numbers.finite_float(value, on_error: fn _ -> {:invalid_option, key} end)
       :error -> {:ok, default}
     end
   end
@@ -713,7 +737,7 @@ defmodule Sidereon.Constellation do
   end
 
   defp passes_nif(elements_maps, station, start_dt, end_dt, options) do
-    NIF.constellation_passes(
+    NIF.constellation_passes_with_options(
       elements_maps,
       station.latitude,
       station.longitude,
@@ -721,7 +745,9 @@ defmodule Sidereon.Constellation do
       UtcDateTime.to_nif_tuple(start_dt),
       UtcDateTime.to_nif_tuple(end_dt),
       options.min_elevation,
+      options.elevation_mask_deg,
       options.step_seconds,
+      options.time_tolerance_seconds,
       options.opsmode
     )
     |> NativeResult.wrap_value()
@@ -848,7 +874,7 @@ defmodule Sidereon.Constellation do
          {:ok, min_elevation} <- optional_nullable_finite_float_opt(opts, :min_elevation),
          {:ok, coarse_step_seconds} <- optional_step_seconds_opt(opts),
          {:ok, time_tolerance_seconds} <- optional_finite_float_opt(opts, :time_tolerance_seconds, 0.0),
-         {:ok, opsmode} <- validate_opsmode(Keyword.get(opts, :opsmode, :afspc)),
+         {:ok, opsmode} <- validate_opsmode(Keyword.get(opts, :opsmode, :improved)),
          {:ok, parallel} <- Terms.boolean(Keyword.get(opts, :parallel, false), &{:invalid_option, {:parallel, &1}}),
          {:ok, validity} <-
            Terms.member(Keyword.get(opts, :validity, :strict), [:strict, :permissive], fn v ->
@@ -877,7 +903,7 @@ defmodule Sidereon.Constellation do
              unsupported: unsupported,
              on_error: &format_option_error/1
            ),
-         {:ok, opsmode} <- validate_opsmode(Keyword.get(opts, :opsmode, :afspc)),
+         {:ok, opsmode} <- validate_opsmode(Keyword.get(opts, :opsmode, :improved)),
          {:ok, parallel} <- Terms.boolean(Keyword.get(opts, :parallel, false), &{:invalid_option, {:parallel, &1}}),
          {:ok, validity} <-
            Terms.member(Keyword.get(opts, :validity, :strict), [:strict, :permissive], fn v ->

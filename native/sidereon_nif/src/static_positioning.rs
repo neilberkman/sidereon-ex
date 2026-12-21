@@ -25,7 +25,7 @@ use std::collections::BTreeMap;
 type Vec3 = (f64, f64, f64);
 
 #[derive(Debug, Clone, rustler::NifMap)]
-struct StaticEpochTerm {
+struct StaticEpochTerm<'a> {
     observations: Vec<(String, f64)>,
     weights: Option<Vec<f64>>,
     t_rx_j2000_s: f64,
@@ -42,6 +42,7 @@ struct StaticEpochTerm {
     relative_humidity: f64,
     glonass_channels: Vec<(u8, i8)>,
     pseudorange_code: rustler::Atom,
+    extra_iono: Term<'a>,
 }
 
 /// Solve one static receiver position from several SP3-backed epochs.
@@ -51,7 +52,7 @@ struct StaticEpochTerm {
 fn static_positioning_solve_sp3<'a>(
     env: Env<'a>,
     handle: ResourceArc<Sp3Resource>,
-    epochs: Vec<StaticEpochTerm>,
+    epochs: Vec<StaticEpochTerm<'a>>,
     initial_position_m: Vec3,
     with_geodetic: bool,
     robust: Term<'a>,
@@ -80,7 +81,7 @@ fn static_positioning_solve_sp3<'a>(
 fn static_positioning_solve_broadcast<'a>(
     env: Env<'a>,
     handle: ResourceArc<BroadcastResource>,
-    epochs: Vec<StaticEpochTerm>,
+    epochs: Vec<StaticEpochTerm<'a>>,
     initial_position_m: Vec3,
     with_geodetic: bool,
     robust: Term<'a>,
@@ -122,8 +123,8 @@ fn static_options(
     Ok(options)
 }
 
-fn decode_epochs(
-    epochs: Vec<StaticEpochTerm>,
+fn decode_epochs<'a>(
+    epochs: Vec<StaticEpochTerm<'a>>,
     initial_position_m: Vec3,
     robust: Option<sidereon_core::positioning::RobustConfig>,
     nav: Option<&BroadcastResource>,
@@ -135,14 +136,15 @@ fn decode_epochs(
         .collect()
 }
 
-fn decode_epoch(
-    epoch: StaticEpochTerm,
+fn decode_epoch<'a>(
+    epoch: StaticEpochTerm<'a>,
     initial_position_m: Vec3,
     robust: Option<sidereon_core::positioning::RobustConfig>,
     nav: Option<&BroadcastResource>,
     index: usize,
 ) -> NifResult<StaticEpoch> {
     let glonass_channels: BTreeMap<u8, i8> = epoch.glonass_channels.into_iter().collect();
+    let extra_iono = crate::spp::decode_extra_iono(epoch.extra_iono)?;
     let mut inputs = build_solve_inputs(
         epoch.observations,
         epoch.t_rx_j2000_s,
@@ -167,6 +169,8 @@ fn decode_epoch(
     inputs.pseudorange_code = pseudorange_code_from_atom(epoch.pseudorange_code)?;
     if let Some(nav) = nav {
         crate::spp::set_broadcast_ionosphere(&mut inputs, nav, epoch.use_nequick, index)?;
+    } else {
+        crate::spp::apply_extra_iono(&mut inputs, extra_iono);
     }
     let mut static_epoch = StaticEpoch::from_solve_inputs(inputs);
     static_epoch.weights = epoch.weights;

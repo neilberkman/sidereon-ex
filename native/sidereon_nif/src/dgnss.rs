@@ -16,7 +16,10 @@ use sidereon_core::dgnss::{
 };
 
 use crate::sp3::Sp3Resource;
-use crate::spp::{atom_from, build_solve_inputs, encode_solution_body, spp_error_term};
+use crate::spp::{
+    atom_from, build_solve_inputs, decode_pseudorange_code, decode_qzss_clock, decode_robust,
+    encode_solution_body, spp_error_term,
+};
 
 type Vec3 = (f64, f64, f64);
 
@@ -94,11 +97,17 @@ pub fn dgnss_position<'a>(
     day_of_year: f64,
     initial_guess: (f64, f64, f64, f64),
     with_geodetic: bool,
+    robust: Term<'a>,
+    pseudorange_code: Term<'a>,
+    qzss_clock: Term<'a>,
 ) -> NifResult<Term<'a>> {
+    let robust = decode_robust(robust)?;
+    let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
+    let qzss_clock = decode_qzss_clock(qzss_clock)?;
     // `solve_position` overrides the observations (with the corrected rover set)
     // and the corrections (forced to NONE), so the empty observation list and the
     // disabled atmosphere here are placeholders the driver replaces.
-    let inputs = build_solve_inputs(
+    let mut inputs = build_solve_inputs(
         Vec::new(),
         t_rx_j2000_s,
         t_rx_second_of_day_s,
@@ -111,8 +120,10 @@ pub fn dgnss_position<'a>(
         STANDARD_PRESSURE_HPA,
         STANDARD_TEMPERATURE_K,
         STANDARD_RELATIVE_HUMIDITY,
-        None,
+        robust,
     )?;
+    inputs.pseudorange_code = pseudorange_code;
+    inputs.qzss_clock = qzss_clock;
 
     let base = code_observations(base_observations);
     let rover = code_observations(rover_observations);
