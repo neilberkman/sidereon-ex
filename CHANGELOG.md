@@ -8,6 +8,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Optional seven-element 3-hour geomagnetic Ap history (`:ap_array`, accepting
+  a 7-element list from `Sidereon.SpaceWeather.ap_array_at/2` or a
+  `Sidereon.SpaceWeather.ApHistory` struct from
+  `Sidereon.SpaceWeather.ap_history_at_with_policy/3`) on
+  `Sidereon.Atmosphere.density/3`, evaluating NRLMSISE-00 `gtd7d` with metric
+  flags and `switches[9] = -1`.
 - Planetary and lunar body-fixed reference frames in `Sidereon.Astro.BodyFrames`:
   - IAU WGCCRE 2015 rotational models for 61 solar-system bodies (`iau_bodies/0`,
     `iau_body_from_naif_id/1`, `iau_body_info/1`, `iau_orientation_angles/2`,

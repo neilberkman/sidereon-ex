@@ -436,7 +436,8 @@ The configured policy propagates across the pipeline:
   (including `RtklibEpoch` slant evaluation),
   tropospheric zenith delay (Saastamoinen and altitude-scaled exponential ZWD),
   mapping (Niell and VMF1), and slant delays (including `RtklibEpoch` and
-  ECEF ZWD evaluation), and NRLMSISE-00 neutral density. See
+  ECEF ZWD evaluation), and NRLMSISE-00 neutral density (daily Ap and
+  seven-element 3-hour Ap history). See
   `Sidereon.GNSS.Ionosphere`, `Sidereon.GNSS.Troposphere`, `Sidereon.Atmosphere`.
 - **RF link budget** free-space path loss, EIRP, C/N0, dish gain, and link
   margin. See `Sidereon.RF`.

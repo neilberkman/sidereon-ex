@@ -4,8 +4,8 @@ Public module-level items of `sidereon-core` and `sidereon` at core revision `fb
 and the native source files that expose each item.
 
 - Items: 3488
-- Bound (used by the native code): 2475
-- MISSING: 1013
+- Bound (used by the native code): 2477
+- MISSING: 1011
 
 ## `sidereon`
 
@@ -273,17 +273,17 @@ and the native source files that expose each item.
 
 | Item | Kind | Binding |
 |---|---|---|
-| `ApArray` | type | MISSING |
+| `ApArray` | type | `atmosphere.rs` |
 | `AtmosphereError` | enum | `errors.rs` |
 | `DEFAULT_AP` | const | MISSING |
 | `DEFAULT_F107` | const | MISSING |
 | `DEFAULT_F107A` | const | MISSING |
-| `Flags` | struct | `eop.rs` |
+| `Flags` | struct | `atmosphere.rs`, `eop.rs` |
 | `MAX_ALTITUDE_KM` | const | MISSING |
 | `NrlmsiseInput` | struct | `atmosphere.rs` |
 | `NrlmsiseOutput` | struct | MISSING |
 | `gtd7` | fn | MISSING |
-| `gtd7d` | fn | MISSING |
+| `gtd7d` | fn | `atmosphere.rs` |
 | `local_solar_time` | fn | `atmosphere.rs` |
 | `nrlmsise00` | fn | `atmosphere.rs` |
 | `nrlmsise00_with_lst` | fn | MISSING |
