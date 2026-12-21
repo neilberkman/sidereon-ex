@@ -132,6 +132,11 @@ jobs:
 
       - run: mix test
 
+      # The Rust unit tests of the NIF crate, which mix test does not run.
+      - name: Test the NIF crate
+        if: matrix.os == 'ubuntu-latest' && matrix.elixir == '1.19'
+        run: cargo test --locked --manifest-path native/sidereon_nif/Cargo.toml
+
       - name: Validate the published-consumer contract against the candidate NIF
         if: matrix.os == 'ubuntu-latest' && matrix.elixir == '1.19'
         env:
