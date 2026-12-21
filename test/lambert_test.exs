@@ -1,12 +1,12 @@
 defmodule Sidereon.LambertTest do
   @moduledoc """
-  Lambert binding parity against the published Vallado reference case.
+  Lambert solver checks against a published Battin transfer case.
   """
   use ExUnit.Case
 
   alias Sidereon.Test.CoreGolden
 
-  test "Battin short-way high-energy case matches Vallado" do
+  test "Battin short-way high-energy transfer matches published velocities" do
     earth_radius_km = 6378.1363
     r1 = {2.5 * earth_radius_km, 0.0, 0.0}
     r2 = {1.9151111 * earth_radius_km, 1.6069690 * earth_radius_km, 0.0}

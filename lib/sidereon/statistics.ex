@@ -88,8 +88,8 @@ defmodule Sidereon.Statistics do
   end
 
   @doc """
-  Shapiro-Wilk W test for normality (Royston AS R94, the `scipy.stats.shapiro`
-  algorithm).
+  Shapiro-Wilk W test for normality (Shapiro and Wilk 1965 for `n = 3`;
+  Royston 1992 for `n >= 4`).
 
   Returns `{:ok, %{w: w, p_value: p}}` with `w` in `(0, 1]` (closer to one is
   more Gaussian). Needs at least three residuals; returns `{:error, :zero_range}`

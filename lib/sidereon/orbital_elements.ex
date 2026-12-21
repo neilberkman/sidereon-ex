@@ -4,9 +4,10 @@ defmodule Sidereon.OrbitalElements do
 
   Converts between a Cartesian state (position in km, velocity in km/s) and the
   classical element set via the `sidereon-core` `astro::elements` kernels
-  (`rv2coe` / `coe2rv`). Angles are in **radians**, the crate's native element
-  unit; distances are in km and `mu` is in km^3/s^2 (defaulting to Earth's
-  gravitational parameter).
+  (`rv2coe` / `coe2rv`), evaluated from the published two-body equations and
+  compared with Orekit and high-precision arithmetic. Angles are in **radians**,
+  the crate's native element unit; distances are in km and `mu` is in km^3/s^2
+  (defaulting to Earth's gravitational parameter).
 
   This struct is distinct from `Sidereon.Elements`, which holds the mean
   TLE/OMM element set used to seed SGP4. The `orbit_type` tag reports which

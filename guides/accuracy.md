@@ -9,7 +9,7 @@ what oracle.
 The normal test suite does **not** import Python packages at runtime. It checks
 Sidereon against committed oracle fixtures: JSON / hex-float vectors generated from
 pinned reference environments (Skyfield, scipy, numpy, gnssanalysis, georinex,
-Astropy, sgp4, and Vallado-derived recipes, depending on the surface under
+Astropy, Orekit, and python-sgp4, depending on the surface under
 test). This makes CI deterministic and prevents package-index, BLAS, ephemeris
 download, or platform-libm changes from moving the release gate.
 
@@ -60,41 +60,29 @@ generated from scipy/numpy/gnssanalysis/georinex/Astropy recipes instead.
 
 ## SGP4 Propagation Oracle Fixture
 
-SGP4 propagation uses Sidereon's pure-Rust port of Vallado's reference
-implementation. The core's committed Vallado verification corpus covers 33
-satellites and 198 propagation points (1,098 position/velocity component
-checks), all at 0 ULP against hex-captured outputs from Vallado's C++ reference.
+SGP4 propagation uses Sidereon's pure-Rust port of `python-sgp4` / David
+Vallado's C++ SGP4 implementation. The core's committed SGP4 verification corpus
+covers 33 satellites and 198 propagation points (1,098 position/velocity
+component checks), all at 0 ULP against hex-captured outputs from that SGP4
+reference.
 The Elixir surface also retains an end-to-end ISS propagation check against a
 pinned Skyfield 1.49 vector at the documented sub-millimetre tolerance.
 
-## Orbit Determination Oracle Fixtures
+## Initial Orbits, Lambert, and Element Conversions
 
-IOD methods are validated against David Vallado's
-[valladopy](https://github.com/CelesTrak/fundamentals-of-astrodynamics)
-Python implementation using the textbook examples.
+Gibbs initial orbit determination (Gibbs 1889), Herrick-Gibbs (Herrick 1971),
+Gauss angles-only IOD (Gauss 1809), Battin Lambert transfers (Battin 1987), and
+two-body classical orbital element conversions (`rv2coe` / `coe2rv`) are evaluated
+from the published equations and compared with Orekit and high-precision
+arithmetic.
 
-| Method                           | Reference           | Precision                      |
-| -------------------------------- | ------------------- | ------------------------------ |
-| Gibbs (Algorithm 54)             | Vallado Example 7-3 | velocity ULP=0\*, angles ULP≤2 |
-| Herrick-Gibbs (Algorithm 55)     | Vallado Example 7-4 | velocity ULP=0\*, angles ULP≤2 |
-| Gauss angles-only (Algorithm 52) | Vallado Example 7-2 | 1e-12 relative                 |
-| Lambert/Battin (Algorithm 61)    | Vallado test suite  | 1e-12 relative                 |
-
-The deterministic methods (Gibbs, Herrick-Gibbs) assert ULP distance on
-their outputs (`iod_test.exs`): the velocity components assert `max_ulp = 0`
-and the inter-vector angles `theta12`/`theta23` assert `max_ulp = 2`
-(near-0-ULP, not strict 0 ULP).
-
-\* The velocity reference values are **decimal literals** transcribed from
-valladopy output (e.g. `5.5311472050176125`), not captured `float.hex()`
-values. A decimal round-trip backs the ULP=0 velocity assertions, which is
-weaker than the hex-float capture discipline used for the coordinate
-transforms; treat the velocity ULP=0 as near-bit-exact rather than a
-hex-float oracle.
-
-The iterative methods (Gauss, Lambert) converge to the same result
-within 1e-12 relative tolerance, which is the tolerance used by
-Vallado's own test suite.
+| Method                 | Published Formulation | Test Check                     |
+| ---------------------- | --------------------- | ------------------------------ |
+| Gibbs                  | Gibbs (1889)          | core golden + velocity check   |
+| Herrick-Gibbs          | Herrick (1971)        | core golden + velocity check   |
+| Gauss angles-only      | Gauss (1809)          | core golden + 1e-12 relative   |
+| Lambert (Battin)       | Battin (1987)         | core golden + 1e-12 relative   |
+| Two-body elements      | Classical Keplerian   | core golden + invertibility    |
 
 ## Conjunction Assessment
 
@@ -138,9 +126,11 @@ so the only way to exercise this row is locally with the file present:
 
 ## What Is NOT Validated
 
-- **Atmospheric density (NRLMSISE-00):** Implemented from the public-domain
-  C translation but not cross-validated against a reference implementation.
-  Results are physically reasonable but not precision-verified.
+- **Atmospheric density (NRLMSISE-00):** Evaluated from the NRLMSISE-00
+  empirical atmosphere formulation (Picone, Hedin, Drob, and Aikin, *J. Geophys.
+  Res.*, 2002; Hedin, *J. Geophys. Res.*, 1987; NRL `nrlmsise00_sub.for`). The
+  Elixir tests verify physical ranges, altitude monotonicity, solar/geomagnetic
+  sensitivity, and domain bounds rather than a separate external fixture.
 
 - **Pass prediction timing:** Uses the full topocentric pipeline for
   elevation, but rise/set times depend on the scan resolution

@@ -6,8 +6,8 @@ defmodule Sidereon.Forces.J2 do
   alias Sidereon.NIF
 
   @doc """
-  Compute the acceleration due to J2 perturbation in ECI.
-  Ref: Vallado (4th ed), Eq 8-30.
+  Compute the acceleration due to the second-degree zonal harmonic (J2)
+  geopotential perturbation in ECI.
   """
   @spec acceleration({float(), float(), float()}, {float(), float(), float()}) ::
           {float(), float(), float()}

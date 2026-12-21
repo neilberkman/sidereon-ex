@@ -31,8 +31,8 @@ defmodule Sidereon.GNSS.ReducedOrbit do
   and the inertial (GCRS) position is the in-plane circle rotated by the node and
   inclination, `r = Rz(raan) * Rx(i) * a * [cos u, sin u, 0]`.
 
-  The nodal rate `raan_rate` is **fitted**, but seeded from the J2 secular nodal
-  regression (Vallado, *Fundamentals of Astrodynamics and Applications*):
+  The nodal rate `raan_rate` is **fitted**, but seeded from the first-order J2
+  secular nodal regression:
 
       raan_rate_j2 = -1.5 * n * J2 * (Re / a)^2 * cos(i)
 

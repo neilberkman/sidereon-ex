@@ -313,9 +313,86 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (`compute_absolute_step_2point/2,3`, `:diff_step` and `:diff_step_scaling`
   options on `least_squares/1,2` and `least_squares_drop_one/1,2`) in
   `Sidereon.LeastSquares`.
+- Full `OrbitFitOptions` coverage on `Sidereon.OrbitDetermination.OrbitFitOptions`
+  and `Sidereon.GNSS.SatelliteEvents.GapFitOptions.fit`: fixed
+  `%Sidereon.Drag.SpaceWeather{}` space-weather sources, five-field solar
+  radiation pressure and Earth radiation pressure force specs (`srp:`,
+  `earth_radiation_pressure:`), map/tuple/`%Sidereon.GeometryQuality.Thresholds{}`
+  `:geometry_thresholds` validation, and typed refusal of invalid option keys,
+  non-positive thresholds, or mode-mismatched options
+  (`%Sidereon.GNSS.SatelliteEvents.SatelliteEventError{kind: :invalid_option}` in
+  `Sidereon.GNSS.SatelliteEvents.sp3_orbit_events/1,2`).
 
 ### Changed
 
+- **Protection levels could be too small.** With several constellations or very
+  uneven fault probabilities, `Sidereon.GNSS.ARAIM.araim/3`,
+  `araim_with_algorithm/4`, and `araim_detailed/4` (`:conservative` and
+  `:maast_automatic`) previously dropped fault modes kept by the EU-US Working
+  Group C ADD (Version 3.1), leaving integrity risk up to 3% above the
+  allocation, VPL up to 2 m too small, and HPL up to 0.3 m too small; those
+  modes are now kept, other cases tighten by up to 0.05 m, EMT changes by up to
+  0.2 m, `p_unmonitored` counts second-pass removed modes, and equal-probability
+  order no longer depends on satellite order (`:add_first_pass` changes by less
+  than 0.0001 m).
+- `Sidereon.GNSS.ARAIM` (`araim/3`, `araim_with_algorithm/4`,
+  `araim_detailed/4`) and `Sidereon.Reliability.reliability_araim/3` now refuse
+  both `phmi_vert` and `phmi_hor` set to `0.0` with
+  `{:error, :invalid_allocation}`, accept `0.0` for `pfa_vert` or `pfa_hor` on
+  an active axis when no fault modes are monitored, and refuse extreme range
+  errors, nominal biases, geometry sigma ratios, and nonzero probabilities with
+  `{:error, :invalid_ism}` or `{:error, :invalid_allocation}`.
+- `Sidereon.GNSS.Ionosphere` (`nequick_g_stec/2`, `nequick_g_delay/3`),
+  `Sidereon.GNSS.Observables` (`{:galileo_nequick_g, ...}` media), and GNSS
+  solves using `galileo_ionosphere: :nequick_g` or `:galileo_nequick`
+  (`Sidereon.GNSS.Positioning`, `Sidereon.GNSS.StaticPositioning`,
+  `Sidereon.GNSS.QC`, `Sidereon.GNSS.Fusion`) fix wrong delays for a receiver
+  at a pole (shifting polar slant TEC by up to 500 TECU, or 80 m on E1) and
+  wrap large longitudes accurately. Realistic non-polar rays change by up to
+  6e-12 TECU (9e-13 m on E1), unobstructed high-altitude two-leg limb rays and
+  very large finite longitudes are now accepted, and dipping near-surface chords
+  return `{:error, :invalid_input}`.
+- `Sidereon.Atmosphere.density/2,3`, `Sidereon.Drag` (`acceleration/2`,
+  `estimate_decay/2,3`, `estimate_decay_with_context/3,4`,
+  `estimate_decay_with_source_and_context/4,5`), and numerical drag propagation
+  follow the NRLMSISE-00 Fortran formulation, fixing the switch handling that
+  counted the daily magnetic term twice when `switches[9]` is `2` (up to 2e4
+  relative in density and 8e-1 in temperature in the underlying model) and the
+  200 km helium boundary condition (up to 2e-2 relative in helium and 1e-6 in
+  total mass density). Realistic densities change by up to 2e-14 relative (up to
+  8e-11 relative in decay altitude and 9e-12 in state), and latitudes outside
+  `[-90, 90]` degrees, days of year outside `1..=366`, negative densities or
+  non-positive temperatures, and missing magnetic-history arrays in 3-hour Ap
+  mode are refused with `{:error, {:nif_error, :out_of_domain}}` or
+  `:missing_ap_array`.
+- Site-wise VMF1 mapping (`Sidereon.GNSS.Troposphere` `mapping/4,5`,
+  `mapping_detailed/4,5`, `mapping_at_rtklib_epoch/4,5`,
+  `mapping_at_rtklib_epoch_detailed/4,5`, `Sidereon.GNSS.Observables`
+  `{:vmf1, ah, aw}`, and `Sidereon.GNSS.PrecisePositioning` `{:vmf1, samples}`)
+  now evaluates the published Böhm, Werl, and Schuh (2006) continued-fraction and
+  seasonal equations directly in binary64. For realistic inputs, hydrostatic
+  mapping factors change by up to 6e-10 relative (9e-9 absolute) and wet mapping
+  factors by up to 2e-9 relative (3e-8 absolute).
+- `Sidereon.Statistics.shapiro_wilk/1` evaluates the published Shapiro–Wilk
+  (1965) and Royston (1992) equations directly in binary64 with
+  cancellation-free `1 - W` evaluation and power-of-two scaling. For realistic
+  samples of size 3 to 6000, `w` changes by up to 8e-10 and `p_value` by up to
+  9e-7, returning exact `w = 0.75, p_value = 0.0` at the three-sample lower
+  bound.
+- `Sidereon.GNSS.RTCM.evaluate_ssr_vtec/5` evaluates RTCM 1264 and IGS SSR 4076
+  subtype 201 ionospheric corrections with exact 6370 km ray-sphere intersection
+  and compensated Legendre summation. For realistic terrestrial cases, pierce
+  latitude changes by up to 6e-12 rad, pierce and sun-fixed longitude by up to
+  2e-8 rad, and mapping factor, VTEC, STEC, and delays by up to 3e-12 relative.
+- `Sidereon.Astro.Relative` (`cw_stm/2`, `cw_stm!/2`, `cw_propagate/3`,
+  `cw_propagate!/3`) avoids small-angle, near-root, periodic-orbit, and
+  large-phase cancellation in the closed-form Hill / Clohessy–Wiltshire
+  equations. Across realistic LEO through GEO orbits over 1 s to 1 yr,
+  `cw_stm/2` changes by up to 7e-13 relative in norm (5e-8 on non-root entries)
+  and `cw_propagate/3` by up to 2e-11 relative in position norm and 4e-12 in
+  velocity norm, returns the exact input state at `dt = 0`, and refuses
+  extreme-scale states whose true propagated coordinates overflow binary64.
+- Upgraded engine dependencies to revision `fbb7ffc5ea30b92f75053e7d779f8ed791d51e69`.
 - Upgraded engine dependencies to revision `f0fe72d92fd0541c867093e6a074befef2382126`:
   - `Sidereon.GNSS.Broadcast.parse/2` and `load/2` retain RINEX 4 BeiDou
     B-CNAV1/2/3 (`CNV1`, `CNV2`, `CNV3`) and NavIC L1 (`L1NV`) ephemeris records
