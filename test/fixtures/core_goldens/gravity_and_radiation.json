@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 4.6.0 geopotential and radiation pressure",
+  "source": "sidereon-core 4ffa8c41f4f44da4548cddd043e8d7d4dcff51f7 geopotential and radiation pressure",
   "initial": [
     "0x41c3410420200000",
     [

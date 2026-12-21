@@ -1,9 +1,9 @@
 {
-  "source": "sidereon-core fbb7ffc5ea30b92f75053e7d779f8ed791d51e69 Two-body element, IOD, Lambert, and NeQuick-G high-activity ray benchmarks",
+  "source": "sidereon-core 4ffa8c41f4f44da4548cddd043e8d7d4dcff51f7 Two-body element, IOD, Lambert, and NeQuick-G high-activity ray benchmarks",
   "elements": [
-    "0x40c59de63017a3c3",
-    "0x40e1a3eacdc7c8ca",
-    "0x3feaa6bc2b9bb938",
+    "0x40c59de63017a3c2",
+    "0x40e1a3eacdc7c8ce",
+    "0x3feaa6bc2b9bb93a",
     "0x3ff889a5fc880078",
     "0x400fd212d7d35cf4",
     "0x3fedd0d64c489043",
@@ -11,14 +11,14 @@
   ],
   "cartesian": [
     [
-      "0x40b97cd5810624e0",
-      "0x40bacee000000001",
-      "0x40b9304bc6a7ef9f"
+      "0x40b97cd5810624df",
+      "0x40bacedfffffffff",
+      "0x40b9304bc6a7ef9e"
     ],
     [
-      "0x40139af5771001d5",
-      "0x40162290eed02cd2",
-      "0xbfff9f17bd8be72b"
+      "0x40139af5771001d7",
+      "0x40162290eed02cd3",
+      "0xbfff9f17bd8be72a"
     ]
   ],
   "gibbs_rad": [
@@ -28,25 +28,25 @@
   ],
   "gauss": [
     [
-      "0x40b8a960cd2436f0",
-      "0x40b47f81713196aa",
-      "0x40b943b508ba6a7d"
+      "0x40b8a960cd24374a",
+      "0x40b47f8171319704",
+      "0x40b943b508ba6ad8"
     ],
     [
-      "0xc010bdf0a3c9124c",
-      "0x4013276aafecb085",
-      "0x3ffb8c24abc4c462"
+      "0xc010bdf0a3c91227",
+      "0x4013276aafecaf52",
+      "0x3ffb8c24abc4c134"
     ]
   ],
   "battin": [
     [
-      "0xbfebd3e3a1e5860b",
-      "0x40195732c3364c21",
+      "0xbfebd3e3a1e585c7",
+      "0x40195732c3364c40",
       "0x0000000000000000"
     ],
     [
-      "0xc00b3f7a4959df9a",
-      "0x4015a5e0292d8052",
+      "0xc00b3f7a4959df8a",
+      "0x4015a5e0292d8081",
       "0x0000000000000000"
     ]
   ],

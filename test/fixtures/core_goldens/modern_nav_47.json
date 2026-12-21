@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core f0fe72d9 rinex_nav modern BeiDou-3 CNAV and NavIC L1 records and code delays",
+  "source": "sidereon-core 4ffa8c41f4f44da4548cddd043e8d7d4dcff51f7 rinex_nav modern BeiDou-3 CNAV and NavIC L1 records and code delays",
   "signal_frequencies": [
     {
       "signal": "b1i",

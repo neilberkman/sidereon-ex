@@ -153,8 +153,8 @@ Conventions software.
 
 `trust-region-least-squares` (`src/netlib.rs`) ports the Reference BLAS and
 LAPACK 3.12.1 thin-SVD (`DGESDD`) and BLAS routines, and `sidereon-core`
-(`src/astro/math/netlib.rs`, `lstsq.rs`, and `small_matrix.rs`) ports 3-vector
-`DDOT`, unblocked Householder QR (`DGEQR2`, `DLARFG`, `DLARF1F`), small-system
+(`src/astro/math/netlib.rs`, `lstsq.rs`, and `small_matrix.rs`) ports
+unblocked Householder QR (`DGEQR2`, `DLARFG`, `DLARF1F`), small-system
 least squares (`DGELSD` / `DLALSD`), and small-matrix linear solve, inverse,
 and 2x2 symmetric eigensolver routines (`DGESV`, `DGETRF2`, `DGETRS`, `DLASWP`,
 `DTRSM`, `DLAEV2`). The complete license text is distributed as

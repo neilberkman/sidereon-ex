@@ -33,7 +33,8 @@ defmodule Sidereon.Atmosphere do
     7. average of eight 3-hour Ap indices from 36 to 57 hours prior.
     A wrong count, negative value, non-finite value, or unsupported shape
     returns `{:error, {:invalid_option, :ap_array}}`.
-  - Evaluations producing a negative density or non-positive temperature return
+  - Every finite result of the model is returned, a negative density included. An
+    evaluation whose result is not finite returns
     `{:error, {:nif_error, :out_of_domain}}`.
   - Without `:ap_array` (or with `ap_array: nil`), `density/3` evaluates
     daily-`Ap` mode (`gtd7d` with `Flags::metric()`). With `:ap_array`, it
