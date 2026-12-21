@@ -301,7 +301,7 @@ The configured policy propagates across the pipeline:
 - Configurable on sample sources via `Sidereon.GNSS.PreciseEphemeris.from_samples/2` and `Sidereon.GNSS.PreciseEphemeris.gap_threshold_factor/1`.
 - Inherited or overridden by cached interpolants via `Sidereon.GNSS.PreciseEphemeris.Interpolant.from_sp3/2`, `from_samples/2`, and `from_precise_ephemeris_samples/2`.
 - Persisted in binary store headers via `artifact_bytes/2` and restored on `open/1` via `Sidereon.GNSS.PreciseEphemeris.InterpolantArtifact` and `PreciseInterpolantArtifact`.
-- Applied during continuity checks and multi-center merges with `Sidereon.GNSS.SP3.check_continuity/2`, `Sidereon.GNSS.SP3.continuity_verdict/4`, and `Sidereon.GNSS.SP3.merge/2` (under `verify_continuity: [gap_threshold_factor: ...]`).
+- Applied during continuity checks and multi-center merges with `Sidereon.GNSS.SP3.check_continuity/2`, `Sidereon.GNSS.SP3.continuity_verdict/4`, and `Sidereon.GNSS.SP3.merge/2` (supporting `:orbit_class`, explicit `:max_speed_m_s`, `:residual_tolerance_m`, and `:gap_threshold_factor` under `:verify_continuity`).
 
 ## What's in the box
 
@@ -317,11 +317,12 @@ The configured policy propagates across the pipeline:
   static positioning with covariance, leave-one-out redundancy diagnostics,
   and robust weighting, RINEX observation to SPP assembly and solve helpers,
   RTK (float, integer-fixed, fix-and-hold) with typed arc/static/wide-lane
-  configs, PPP with temporal-correlation covariance using calibrated day-length
-  bounds, optional elevation cutoff, optional tropospheric-gradient estimation,
-  reference/canonical PPP auto-init strategy selection, and a low-level
-  precomputed-state range-rate prediction and velocity least-squares entry
-  point, with additive detailed PPP solve errors,
+  configs, PPP with precomputed clock-datum `:code_bias` and station/antenna
+  corrections (`Sidereon.GNSS.PPPCorrections`), temporal-correlation covariance
+  using calibrated day-length bounds, optional elevation cutoff, optional
+  tropospheric-gradient estimation, reference/canonical PPP auto-init strategy
+  selection, and a low-level precomputed-state range-rate prediction and
+  velocity least-squares entry point, with additive detailed PPP solve errors,
   DGNSS, Huber-reweighted solves, RAIM with fault detection and exclusion,
   RAIM over existing SPP solutions, SBAS and RTCM SSR / Galileo HAS corrections,
   dilution of precision, and receiver velocity from Doppler. See
