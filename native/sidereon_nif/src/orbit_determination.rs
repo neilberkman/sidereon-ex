@@ -79,6 +79,7 @@ pub(crate) struct OptionsTerm {
     geometry_thresholds: Option<(f64, f64)>,
     drag: Option<crate::drag::DragParametersTerm>,
     space_weather: Option<ResourceArc<SpaceWeatherTableResource>>,
+    space_weather_fixed: Option<crate::space_weather::SpaceWeatherTerm>,
     space_weather_policy: Option<SpaceWeatherPolicyTerm>,
     propagation_context: Option<ResourceArc<ContextResource>>,
 }
@@ -154,7 +155,7 @@ fn vec3(value: [f64; 3]) -> Vec3 {
 }
 
 pub(crate) fn options(term: OptionsTerm, mode: ValidityMode) -> NifResult<OrbitFitOptions> {
-    let force_model = crate::propagation::legacy_force_model_kind(&term.forces)?;
+    let force_model = crate::propagation::covariance_force_model_kind(&term.forces)?;
     let linear_solve = match term.linear_solve.as_deref() {
         None => None,
         Some("nalgebra_lu") => Some(TrustRegionSolve::NalgebraLu),
@@ -210,6 +211,13 @@ pub(crate) fn options(term: OptionsTerm, mode: ValidityMode) -> NifResult<OrbitF
         options.solver_options.xtol = xtol;
     }
     if let Some((cond_cutoff, gdop_cutoff)) = term.geometry_thresholds {
+        if !cond_cutoff.is_finite()
+            || cond_cutoff <= 0.0
+            || !gdop_cutoff.is_finite()
+            || gdop_cutoff <= 0.0
+        {
+            return Err(rustler::Error::Term(Box::new(atoms::invalid_option())));
+        }
         options.geometry_thresholds = GeometryQualityThresholds {
             cond_cutoff,
             gdop_cutoff,
@@ -219,9 +227,32 @@ pub(crate) fn options(term: OptionsTerm, mode: ValidityMode) -> NifResult<OrbitF
         .drag
         .map(crate::drag::DragParametersTerm::decode_with_reason)
         .transpose()?;
-    options.space_weather = term
-        .space_weather
-        .map(|table| table_source(&table, term.space_weather_policy));
+    options.space_weather = match (term.space_weather, term.space_weather_fixed) {
+        (Some(_), Some(_)) => return Err(rustler::Error::Term(Box::new(atoms::invalid_option()))),
+        (Some(table), None) => Some(table_source(&table, term.space_weather_policy)),
+        (None, Some(fixed)) => {
+            if term.space_weather_policy.is_some() {
+                return Err(rustler::Error::Term(Box::new(atoms::invalid_option())));
+            }
+            let sw: sidereon_core::astro::forces::SpaceWeather = fixed.into();
+            if !sw.f107.is_finite()
+                || sw.f107 < 0.0
+                || !sw.f107a.is_finite()
+                || sw.f107a < 0.0
+                || !sw.ap.is_finite()
+                || sw.ap < 0.0
+            {
+                return Err(rustler::Error::Term(Box::new(atoms::invalid_option())));
+            }
+            Some(sidereon_core::astro::forces::SpaceWeatherSource::Fixed(sw))
+        }
+        (None, None) => {
+            if term.space_weather_policy.is_some() {
+                return Err(rustler::Error::Term(Box::new(atoms::invalid_option())));
+            }
+            None
+        }
+    };
     Ok(options)
 }
 

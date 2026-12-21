@@ -812,27 +812,55 @@ defmodule Sidereon.GNSS.SatelliteEvents do
   defp encode_gap_fit(nil), do: {:ok, nil}
 
   defp encode_gap_fit(opts) when is_list(opts) do
-    GapFitOptions.default() |> struct!(opts) |> encode_gap_fit()
+    if Keyword.keyword?(opts) do
+      case Enum.find(opts, fn {key, _} ->
+             key not in [:side_s, :min_side_samples, :max_gap_s, :bound_m, :fit, :validity]
+           end) do
+        {unknown, _} ->
+          invalid_option_error("gap_fit.#{unknown}", "unknown gap fit option")
+
+        nil ->
+          GapFitOptions.default() |> struct!(opts) |> encode_gap_fit()
+      end
+    else
+      invalid_option_error("gap_fit", "must be a GapFitOptions struct, keyword list, or nil")
+    end
   end
 
   defp encode_gap_fit(%GapFitOptions{} = opts) do
     fit_res =
       case opts.fit do
         nil -> {:ok, nil}
-        fit_opts -> OrbitDetermination.encode_fit_options(fit_opts)
+        fit_opts -> OrbitDetermination.encode_fit_options_detailed(fit_opts)
       end
 
-    with {:ok, fit} <- fit_res do
-      {:ok,
-       %{
-         side_s: encode_maybe_non_finite(opts.side_s),
-         min_side_samples: opts.min_side_samples,
-         max_gap_s: encode_maybe_non_finite(opts.max_gap_s),
-         bound_m: encode_maybe_non_finite(opts.bound_m),
-         fit: fit,
-         validity: opts.validity
-       }}
+    case fit_res do
+      {:ok, fit} ->
+        {:ok,
+         %{
+           side_s: encode_maybe_non_finite(opts.side_s),
+           min_side_samples: opts.min_side_samples,
+           max_gap_s: encode_maybe_non_finite(opts.max_gap_s),
+           bound_m: encode_maybe_non_finite(opts.bound_m),
+           fit: fit,
+           validity: opts.validity
+         }}
+
+      {:error, {field, reason}} ->
+        invalid_option_error(field, reason)
     end
+  end
+
+  defp encode_gap_fit(_other),
+    do: invalid_option_error("gap_fit", "must be a GapFitOptions struct, keyword list, or nil")
+
+  defp invalid_option_error(field, reason) do
+    {:error,
+     %SatelliteEventError{
+       kind: :invalid_option,
+       detail: %{field: field, reason: reason},
+       message: "invalid satellite event option #{field}: #{reason}"
+     }}
   end
 
   defp encode_sp3_orbit_options(opts) when is_list(opts) do
