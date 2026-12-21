@@ -877,6 +877,25 @@ fn atmosphere_density(
 }
 
 #[rustler::nif]
+#[allow(clippy::too_many_arguments)]
+fn atmosphere_density_with_ap_array(
+    lat_deg: f64,
+    lon_deg: f64,
+    alt_km: f64,
+    year: i32,
+    doy: i32,
+    sec: f64,
+    f107: f64,
+    f107a: f64,
+    ap: f64,
+    ap_array: Vec<f64>,
+) -> NifResult<(f64, f64)> {
+    atmosphere::atmosphere_density_with_ap_array_impl(
+        lat_deg, lon_deg, alt_km, year, doy, sec, f107, f107a, ap, ap_array,
+    )
+}
+
+#[rustler::nif]
 fn j2000_seconds_from_split(jd_whole: f64, jd_fraction: f64) -> NifResult<f64> {
     sidereon_core::observables::j2000_seconds_from_split(jd_whole, jd_fraction)
         .map_err(errors::invalid_input)
