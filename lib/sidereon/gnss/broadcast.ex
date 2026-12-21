@@ -1194,7 +1194,11 @@ defmodule Sidereon.GNSS.Broadcast do
     @doc "The record's ephemeris issue (IODE for BeiDou or IODEC for NavIC), when present."
     @spec issue(t()) :: {:ok, non_neg_integer() | nil} | {:error, term()}
     def issue(%__MODULE__{} = record) do
-      with {:ok, helpers} <- helpers(record), do: {:ok, helpers.issue}
+      with {:ok, nif_term} <- Broadcast.encode_modern_record(record) do
+        NIF.broadcast_modern_record_issue(nif_term)
+      end
+    rescue
+      e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_modern_record_issue)
     end
 
     def issue(_), do: {:error, :invalid_input}
@@ -1202,7 +1206,11 @@ defmodule Sidereon.GNSS.Broadcast do
     @doc "Age limit in seconds measured from the ephemeris reference time."
     @spec validity_limit_s(t()) :: {:ok, float() | nil} | {:error, term()}
     def validity_limit_s(%__MODULE__{} = record) do
-      with {:ok, helpers} <- helpers(record), do: {:ok, helpers.validity_limit_s}
+      with {:ok, nif_term} <- Broadcast.encode_modern_record(record) do
+        NIF.broadcast_modern_record_validity_limit_s(nif_term)
+      end
+    rescue
+      e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_modern_record_validity_limit_s)
     end
 
     def validity_limit_s(_), do: {:error, :invalid_input}
@@ -1210,7 +1218,11 @@ defmodule Sidereon.GNSS.Broadcast do
     @doc "Whether the record satisfies health, integrity, issue, and accuracy usability checks."
     @spec usable?(t()) :: {:ok, boolean()} | {:error, term()}
     def usable?(%__MODULE__{} = record) do
-      with {:ok, helpers} <- helpers(record), do: {:ok, helpers.usable}
+      with {:ok, nif_term} <- Broadcast.encode_modern_record(record) do
+        NIF.broadcast_modern_record_is_usable(nif_term)
+      end
+    rescue
+      e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_modern_record_is_usable)
     end
 
     def usable?(_), do: {:error, :invalid_input}
@@ -1218,7 +1230,11 @@ defmodule Sidereon.GNSS.Broadcast do
     @doc "Semi-major axis difference from the ICD reference semi-major axis, in metres."
     @spec delta_a_m(t()) :: {:ok, float() | nil} | {:error, term()}
     def delta_a_m(%__MODULE__{} = record) do
-      with {:ok, helpers} <- helpers(record), do: {:ok, helpers.delta_a_m}
+      with {:ok, nif_term} <- Broadcast.encode_modern_record(record) do
+        NIF.broadcast_modern_record_delta_a_m(nif_term)
+      end
+    rescue
+      e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_modern_record_delta_a_m)
     end
 
     def delta_a_m(_), do: {:error, :invalid_input}
@@ -1226,7 +1242,11 @@ defmodule Sidereon.GNSS.Broadcast do
     @doc "Transmission time in seconds of week, omitting the unknown sentinel."
     @spec transmission_time_sow(t()) :: {:ok, float() | nil} | {:error, term()}
     def transmission_time_sow(%__MODULE__{} = record) do
-      with {:ok, helpers} <- helpers(record), do: {:ok, helpers.transmission_time_sow}
+      with {:ok, nif_term} <- Broadcast.encode_modern_record(record) do
+        NIF.broadcast_modern_record_transmission_time_sow(nif_term)
+      end
+    rescue
+      e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_modern_record_transmission_time_sow)
     end
 
     def transmission_time_sow(_), do: {:error, :invalid_input}
@@ -1247,14 +1267,6 @@ defmodule Sidereon.GNSS.Broadcast do
     end
 
     def evaluate(_, _, _), do: {:error, :invalid_input}
-
-    defp helpers(record) do
-      with {:ok, nif_term} <- Broadcast.encode_modern_record(record) do
-        NIF.broadcast_modern_record_helpers(nif_term)
-      end
-    rescue
-      e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_modern_record_helpers)
-    end
 
     defp eval_num_err(:non_finite), do: :non_finite_input
     defp eval_num_err(:overflow), do: :non_finite_input
@@ -1615,6 +1627,16 @@ defmodule Sidereon.GNSS.Broadcast do
     handle
     |> NIF.broadcast_modern_records()
     |> Enum.map(&decode_modern_record/1)
+  rescue
+    e in ErlangError ->
+      reraise ArgumentError,
+              [message: "could not read modern broadcast records: #{NifCall.describe(e)}"],
+              __STACKTRACE__
+  end
+
+  def modern_records(other) do
+    raise ArgumentError,
+          "could not read modern broadcast records: expected %Sidereon.GNSS.Broadcast{}, got: #{inspect(other)}"
   end
 
   @doc """
@@ -2346,7 +2368,11 @@ defmodule Sidereon.GNSS.Broadcast do
   def decode_beidou_sat_type("igso"), do: :igso
   def decode_beidou_sat_type("meo"), do: :meo
 
-  defp encode_modern_query_epoch(epoch) when is_number(epoch) do
+  defp encode_modern_query_epoch(epoch) when is_struct(epoch, NaiveDateTime) or is_tuple(epoch) do
+    Time.epoch_to_j2000_seconds_fractional(epoch)
+  end
+
+  defp encode_modern_query_epoch(epoch) do
     Numbers.finite_float(epoch,
       on_error: fn
         :non_finite -> :non_finite_input
@@ -2355,12 +2381,6 @@ defmodule Sidereon.GNSS.Broadcast do
       end
     )
   end
-
-  defp encode_modern_query_epoch(epoch) when is_struct(epoch, NaiveDateTime) or is_tuple(epoch) do
-    Time.epoch_to_j2000_seconds_fractional(epoch)
-  end
-
-  defp encode_modern_query_epoch(_), do: {:error, :invalid_input}
 
   defp validate_rinex_version({major, minor}) do
     with {:ok, maj} <- Numbers.integer(major, :u8, on_error: fn _ -> {:invalid_option, :version} end),

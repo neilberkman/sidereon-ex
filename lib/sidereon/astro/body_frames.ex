@@ -507,27 +507,15 @@ defmodule Sidereon.Astro.BodyFrames do
 
     @doc "Prime-meridian angle wrapped onto `[0, 2*pi)` radians."
     @spec prime_meridian_0_2pi_rad(t()) :: {:ok, float()} | {:error, BodyFrameError.t()}
-    def prime_meridian_0_2pi_rad(angles) do
-      with {:ok, {pm, _ra, _orient}} <- BodyFrames.iau_angles_helpers(angles) do
-        {:ok, pm}
-      end
-    end
+    def prime_meridian_0_2pi_rad(angles), do: BodyFrames.iau_angles_prime_meridian_0_2pi_rad(angles)
 
     @doc "Pole right ascension wrapped onto `[0, 2*pi)` radians."
     @spec pole_ra_0_2pi_rad(t()) :: {:ok, float()} | {:error, BodyFrameError.t()}
-    def pole_ra_0_2pi_rad(angles) do
-      with {:ok, {_pm, ra, _orient}} <- BodyFrames.iau_angles_helpers(angles) do
-        {:ok, ra}
-      end
-    end
+    def pole_ra_0_2pi_rad(angles), do: BodyFrames.iau_angles_pole_ra_0_2pi_rad(angles)
 
     @doc "Build the `BodyOrientation` rotation matrix and rate from these angles."
     @spec to_orientation(t()) :: {:ok, BodyOrientation.t()} | {:error, BodyFrameError.t()}
-    def to_orientation(angles) do
-      with {:ok, {_pm, _ra, orient}} <- BodyFrames.iau_angles_helpers(angles) do
-        {:ok, orient}
-      end
-    end
+    def to_orientation(angles), do: BodyFrames.iau_angles_to_orientation(angles)
 
     @doc false
     def from_nif(map), do: struct!(__MODULE__, map)
@@ -600,19 +588,11 @@ defmodule Sidereon.Astro.BodyFrames do
 
     @doc "Full 6x6 SPICE-layout state transformation matrix `[[R, 0], [dR/dt, R]]`."
     @spec state_transform_6x6(t()) :: {:ok, BodyFrames.mat6()} | {:error, BodyFrameError.t()}
-    def state_transform_6x6(transform) do
-      with {:ok, {mat6, _av}} <- BodyFrames.pck_transform_helpers(transform) do
-        {:ok, mat6}
-      end
-    end
+    def state_transform_6x6(transform), do: BodyFrames.pck_transform_state_transform_6x6(transform)
 
     @doc "Angular velocity vector (rad/s) of `frame_id` relative to `base_frame_id`, expressed in `base_frame_id`."
     @spec angular_velocity_base_rad_s(t()) :: {:ok, BodyFrames.vec3()} | {:error, BodyFrameError.t()}
-    def angular_velocity_base_rad_s(transform) do
-      with {:ok, {_mat6, av}} <- BodyFrames.pck_transform_helpers(transform) do
-        {:ok, av}
-      end
-    end
+    def angular_velocity_base_rad_s(transform), do: BodyFrames.pck_transform_angular_velocity_base_rad_s(transform)
 
     @doc false
     def from_nif(map), do: struct!(__MODULE__, map)
@@ -662,13 +642,20 @@ defmodule Sidereon.Astro.BodyFrames do
 
     @doc "Return parsed DAF file-record metadata."
     @spec file_record(t()) :: {:ok, map()} | {:error, PckError.t()}
-    def file_record(%__MODULE__{handle: handle}), do: {:ok, NIF.body_frames_pck_file_record(handle)}
+    def file_record(%__MODULE__{handle: handle}) do
+      {:ok, NIF.body_frames_pck_file_record(handle)}
+    rescue
+      e in ErlangError -> {:error, PckError.invalid_field("pck", NifCall.describe(e))}
+    end
+
     def file_record(_), do: {:error, PckError.invalid_field("pck", "expected %BinaryPck{}")}
 
     @doc "Return parsed segment descriptors in DAF summary order."
     @spec segments(t()) :: {:ok, [PckSegmentDescriptor.t()]} | {:error, PckError.t()}
     def segments(%__MODULE__{handle: handle}) do
       {:ok, handle |> NIF.body_frames_pck_segments() |> Enum.map(&PckSegmentDescriptor.from_nif/1)}
+    rescue
+      e in ErlangError -> {:error, PckError.invalid_field("pck", NifCall.describe(e))}
     end
 
     def segments(_), do: {:error, PckError.invalid_field("pck", "expected %BinaryPck{}")}
@@ -760,6 +747,8 @@ defmodule Sidereon.Astro.BodyFrames do
     @spec push(t(), BinaryPck.t()) :: {:ok, t()} | {:error, PckError.t()}
     def push(%__MODULE__{handle: h}, %BinaryPck{handle: p}) do
       {:ok, %__MODULE__{handle: NIF.body_frames_pck_kernels_push(h, p)}}
+    rescue
+      e in ErlangError -> {:error, PckError.invalid_field("kernels", NifCall.describe(e))}
     end
 
     def push(_, _), do: {:error, PckError.invalid_field("kernels", "expected %BinaryPckKernels{} and %BinaryPck{}")}
@@ -796,18 +785,30 @@ defmodule Sidereon.Astro.BodyFrames do
 
     @doc "Number of kernels loaded in the pool."
     @spec len(t()) :: {:ok, non_neg_integer()} | {:error, PckError.t()}
-    def len(%__MODULE__{handle: h}), do: {:ok, NIF.body_frames_pck_kernels_len(h)}
+    def len(%__MODULE__{handle: h}) do
+      {:ok, NIF.body_frames_pck_kernels_len(h)}
+    rescue
+      e in ErlangError -> {:error, PckError.invalid_field("kernels", NifCall.describe(e))}
+    end
+
     def len(_), do: {:error, PckError.invalid_field("kernels", "expected %BinaryPckKernels{}")}
 
     @doc "Whether the kernel pool is empty."
     @spec empty?(t()) :: {:ok, boolean()} | {:error, PckError.t()}
-    def empty?(%__MODULE__{handle: h}), do: {:ok, NIF.body_frames_pck_kernels_is_empty(h)}
+    def empty?(%__MODULE__{handle: h}) do
+      {:ok, NIF.body_frames_pck_kernels_is_empty(h)}
+    rescue
+      e in ErlangError -> {:error, PckError.invalid_field("kernels", NifCall.describe(e))}
+    end
+
     def empty?(_), do: {:error, PckError.invalid_field("kernels", "expected %BinaryPckKernels{}")}
 
     @doc "Return the loaded `%BinaryPck{}` handles in load order (lowest precedence first)."
     @spec kernels(t()) :: {:ok, [BinaryPck.t()]} | {:error, PckError.t()}
     def kernels(%__MODULE__{handle: h}) do
       {:ok, h |> NIF.body_frames_pck_kernels_list() |> Enum.map(&%BinaryPck{handle: &1})}
+    rescue
+      e in ErlangError -> {:error, PckError.invalid_field("kernels", NifCall.describe(e))}
     end
 
     def kernels(_), do: {:error, PckError.invalid_field("kernels", "expected %BinaryPckKernels{}")}
@@ -917,19 +918,11 @@ defmodule Sidereon.Astro.BodyFrames do
 
     @doc "Whether `a_km == b_km`."
     @spec biaxial?(t()) :: {:ok, boolean()} | {:error, BodyFrameError.t()}
-    def biaxial?(ellipsoid) do
-      with {:ok, {biaxial?, _f}} <- BodyFrames.ellipsoid_flattening_pair(ellipsoid) do
-        {:ok, biaxial?}
-      end
-    end
+    def biaxial?(ellipsoid), do: BodyFrames.ellipsoid_biaxial?(ellipsoid)
 
     @doc "Polar flattening `(a_km - c_km) / a_km`."
     @spec flattening(t()) :: {:ok, float()} | {:error, BodyFrameError.t()}
-    def flattening(ellipsoid) do
-      with {:ok, {_biaxial?, f}} <- BodyFrames.ellipsoid_flattening_pair(ellipsoid) do
-        {:ok, f}
-      end
-    end
+    def flattening(ellipsoid), do: BodyFrames.ellipsoid_flattening(ellipsoid)
 
     @doc "Outward unit surface normal at `surface_point_km` on the ellipsoid."
     @spec surface_normal(t(), tuple()) :: {:ok, BodyFrames.vec3()} | {:error, BodyFrameError.t()}
@@ -978,15 +971,11 @@ defmodule Sidereon.Astro.BodyFrames do
 
     @doc "Positive-east longitude in degrees."
     @spec longitude_east_deg(t()) :: {:ok, float()} | {:error, BodyFrameError.t()}
-    def longitude_east_deg(coords) do
-      with {:ok, {lon_deg, _lat_deg}} <- BodyFrames.planetocentric_degrees(coords), do: {:ok, lon_deg}
-    end
+    def longitude_east_deg(coords), do: BodyFrames.planetocentric_longitude_east_deg(coords)
 
     @doc "Planetocentric latitude in degrees."
     @spec latitude_deg(t()) :: {:ok, float()} | {:error, BodyFrameError.t()}
-    def latitude_deg(coords) do
-      with {:ok, {_lon_deg, lat_deg}} <- BodyFrames.planetocentric_degrees(coords), do: {:ok, lat_deg}
-    end
+    def latitude_deg(coords), do: BodyFrames.planetocentric_latitude_deg(coords)
 
     @doc false
     def from_nif(map), do: struct!(__MODULE__, map)
@@ -1032,15 +1021,11 @@ defmodule Sidereon.Astro.BodyFrames do
 
     @doc "Planetographic longitude in degrees."
     @spec longitude_deg(t()) :: {:ok, float()} | {:error, BodyFrameError.t()}
-    def longitude_deg(coords) do
-      with {:ok, {lon_deg, _lat_deg}} <- BodyFrames.planetographic_degrees(coords), do: {:ok, lon_deg}
-    end
+    def longitude_deg(coords), do: BodyFrames.planetographic_longitude_deg(coords)
 
     @doc "Planetographic latitude in degrees."
     @spec latitude_deg(t()) :: {:ok, float()} | {:error, BodyFrameError.t()}
-    def latitude_deg(coords) do
-      with {:ok, {_lon_deg, lat_deg}} <- BodyFrames.planetographic_degrees(coords), do: {:ok, lat_deg}
-    end
+    def latitude_deg(coords), do: BodyFrames.planetographic_latitude_deg(coords)
 
     @doc false
     def from_nif(map), do: struct!(__MODULE__, map)
@@ -1181,27 +1166,19 @@ defmodule Sidereon.Astro.BodyFrames do
 
     @doc "Phase angle in degrees on `[0, 180]`."
     @spec phase_deg(t()) :: {:ok, float()} | {:error, BodyFrameError.t()}
-    def phase_deg(angles) do
-      with {:ok, {phase, _inc, _em, _el}} <- BodyFrames.illumination_degrees(angles), do: {:ok, phase}
-    end
+    def phase_deg(angles), do: BodyFrames.illumination_phase_deg(angles)
 
     @doc "Incidence (solar zenith) angle in degrees on `[0, 180]`."
     @spec incidence_deg(t()) :: {:ok, float()} | {:error, BodyFrameError.t()}
-    def incidence_deg(angles) do
-      with {:ok, {_phase, inc, _em, _el}} <- BodyFrames.illumination_degrees(angles), do: {:ok, inc}
-    end
+    def incidence_deg(angles), do: BodyFrames.illumination_incidence_deg(angles)
 
     @doc "Emission angle in degrees on `[0, 180]`."
     @spec emission_deg(t()) :: {:ok, float()} | {:error, BodyFrameError.t()}
-    def emission_deg(angles) do
-      with {:ok, {_phase, _inc, em, _el}} <- BodyFrames.illumination_degrees(angles), do: {:ok, em}
-    end
+    def emission_deg(angles), do: BodyFrames.illumination_emission_deg(angles)
 
     @doc "Illuminator elevation above the local tangent plane in degrees (`90 - incidence_deg`)."
     @spec illuminator_elevation_deg(t()) :: {:ok, float()} | {:error, BodyFrameError.t()}
-    def illuminator_elevation_deg(angles) do
-      with {:ok, {_phase, _inc, _em, el}} <- BodyFrames.illumination_degrees(angles), do: {:ok, el}
-    end
+    def illuminator_elevation_deg(angles), do: BodyFrames.illumination_illuminator_elevation_deg(angles)
 
     @doc false
     def from_nif(map), do: struct!(__MODULE__, map)
@@ -1518,7 +1495,30 @@ defmodule Sidereon.Astro.BodyFrames do
   end
 
   @doc false
-  def iau_angles_helpers(%IauOrientationAngles{} = a) do
+  def iau_angles_prime_meridian_0_2pi_rad(angles) do
+    with {:ok, {label, et, ra, dec, w, dra, ddec, dw}} <- encode_iau_angles(angles) do
+      decode_bf(NIF.body_frames_iau_angles_prime_meridian_0_2pi_rad(label, et, ra, dec, w, dra, ddec, dw), & &1)
+    end
+  end
+
+  @doc false
+  def iau_angles_pole_ra_0_2pi_rad(angles) do
+    with {:ok, {label, et, ra, dec, w, dra, ddec, dw}} <- encode_iau_angles(angles) do
+      decode_bf(NIF.body_frames_iau_angles_pole_ra_0_2pi_rad(label, et, ra, dec, w, dra, ddec, dw), & &1)
+    end
+  end
+
+  @doc false
+  def iau_angles_to_orientation(angles) do
+    with {:ok, {label, et, ra, dec, w, dra, ddec, dw}} <- encode_iau_angles(angles) do
+      decode_bf(
+        NIF.body_frames_iau_angles_to_orientation(label, et, ra, dec, w, dra, ddec, dw),
+        &BodyOrientation.from_nif/1
+      )
+    end
+  end
+
+  defp encode_iau_angles(%IauOrientationAngles{} = a) do
     with {:ok, label} <- encode_body_label(a.body),
          {:ok, et} <-
            Numbers.float_or_non_finite_atom(a.et_tdb_s,
@@ -1548,14 +1548,11 @@ defmodule Sidereon.Astro.BodyFrames do
            Numbers.float_or_non_finite_atom(a.prime_meridian_rate_rad_s,
              on_error: fn _ -> BodyFrameError.invalid("prime_meridian_rate_rad_s", "must be a number") end
            ) do
-      decode_bf(
-        NIF.body_frames_iau_angles_helpers(label, et, ra, dec, w, dra, ddec, dw),
-        fn {pm, ra_w, orient} -> {pm, ra_w, BodyOrientation.from_nif(orient)} end
-      )
+      {:ok, {label, et, ra, dec, w, dra, ddec, dw}}
     end
   end
 
-  def iau_angles_helpers(_), do: {:error, BodyFrameError.invalid("angles", "expected %IauOrientationAngles{}")}
+  defp encode_iau_angles(_), do: {:error, BodyFrameError.invalid("angles", "expected %IauOrientationAngles{}")}
 
   @doc "Evaluate ICRF-to-body-fixed `BodyOrientation` (rotation and rate) for `body` at `epoch`."
   @spec iau_orientation(atom() | String.t(), epoch()) :: {:ok, BodyOrientation.t()} | {:error, BodyFrameError.t()}
@@ -1594,13 +1591,26 @@ defmodule Sidereon.Astro.BodyFrames do
   end
 
   @doc false
-  def pck_transform_helpers(%PckTransform{
-        frame_id: fid,
-        base_frame_id: bfid,
-        et_tdb_s: et,
-        rotation: rot,
-        rotation_rate: rate
-      }) do
+  def pck_transform_state_transform_6x6(transform) do
+    with {:ok, {fid, bfid, et_t, rot_t, rate_t}} <- encode_pck_transform(transform) do
+      decode_bf(NIF.body_frames_pck_transform_state_transform_6x6(fid, bfid, et_t, rot_t, rate_t), & &1)
+    end
+  end
+
+  @doc false
+  def pck_transform_angular_velocity_base_rad_s(transform) do
+    with {:ok, {fid, bfid, et_t, rot_t, rate_t}} <- encode_pck_transform(transform) do
+      decode_bf(NIF.body_frames_pck_transform_angular_velocity_base(fid, bfid, et_t, rot_t, rate_t), & &1)
+    end
+  end
+
+  defp encode_pck_transform(%PckTransform{
+         frame_id: fid,
+         base_frame_id: bfid,
+         et_tdb_s: et,
+         rotation: rot,
+         rotation_rate: rate
+       }) do
     with {:ok, fid} <-
            Numbers.integer(fid, :i32,
              on_error: fn _ -> BodyFrameError.invalid("frame_id", "must be an i32 integer") end
@@ -1615,11 +1625,11 @@ defmodule Sidereon.Astro.BodyFrames do
            ),
          {:ok, rot_t} <- encode_mat3_or_non_finite(rot, "rotation"),
          {:ok, rate_t} <- encode_mat3_or_non_finite(rate, "rotation_rate") do
-      decode_bf(NIF.body_frames_pck_transform_helpers(fid, bfid, et_t, rot_t, rate_t), & &1)
+      {:ok, {fid, bfid, et_t, rot_t, rate_t}}
     end
   end
 
-  def pck_transform_helpers(_), do: {:error, BodyFrameError.invalid("transform", "expected %PckTransform{}")}
+  defp encode_pck_transform(_), do: {:error, BodyFrameError.invalid("transform", "expected %PckTransform{}")}
 
   # ── Lunar PA / ME frames ────────────────────────────────────────────────────
 
@@ -1726,6 +1736,8 @@ defmodule Sidereon.Astro.BodyFrames do
          {:ok, ep} <- encode_pck_epoch(epoch) do
       decode_pck(NIF.body_frames_moon_pa_orientation_from_pck(h, s, ep), &BodyOrientation.from_nif/1)
     end
+  rescue
+    e in ErlangError -> {:error, PckError.invalid_field("pck", NifCall.describe(e))}
   end
 
   def moon_pa_orientation_from_pck(_, _, _), do: {:error, PckError.invalid_field("pck", "expected %BinaryPck{}")}
@@ -1738,6 +1750,8 @@ defmodule Sidereon.Astro.BodyFrames do
          {:ok, ep} <- encode_pck_epoch(epoch) do
       decode_pck(NIF.body_frames_moon_me_orientation_from_pck(h, s, ep), &BodyOrientation.from_nif/1)
     end
+  rescue
+    e in ErlangError -> {:error, PckError.invalid_field("pck", NifCall.describe(e))}
   end
 
   def moon_me_orientation_from_pck(_, _, _), do: {:error, PckError.invalid_field("pck", "expected %BinaryPck{}")}
@@ -1750,6 +1764,8 @@ defmodule Sidereon.Astro.BodyFrames do
          {:ok, ep} <- encode_pck_epoch(epoch) do
       decode_pck(NIF.body_frames_moon_pa_orientation_from_kernels(h, s, ep), &BodyOrientation.from_nif/1)
     end
+  rescue
+    e in ErlangError -> {:error, PckError.invalid_field("kernels", NifCall.describe(e))}
   end
 
   def moon_pa_orientation_from_kernels(_, _, _),
@@ -1763,6 +1779,8 @@ defmodule Sidereon.Astro.BodyFrames do
          {:ok, ep} <- encode_pck_epoch(epoch) do
       decode_pck(NIF.body_frames_moon_me_orientation_from_kernels(h, s, ep), &BodyOrientation.from_nif/1)
     end
+  rescue
+    e in ErlangError -> {:error, PckError.invalid_field("kernels", NifCall.describe(e))}
   end
 
   def moon_me_orientation_from_kernels(_, _, _),
@@ -1828,7 +1846,14 @@ defmodule Sidereon.Astro.BodyFrames do
   end
 
   @doc false
-  def ellipsoid_flattening_pair(ellipsoid) do
+  def ellipsoid_biaxial?(ellipsoid) do
+    with {:ok, {a, b, c}} <- encode_ellipsoid(ellipsoid) do
+      decode_bf(NIF.body_frames_ellipsoid_is_biaxial(a, b, c), & &1)
+    end
+  end
+
+  @doc false
+  def ellipsoid_flattening(ellipsoid) do
     with {:ok, {a, b, c}} <- encode_ellipsoid(ellipsoid) do
       decode_bf(NIF.body_frames_ellipsoid_flattening(a, b, c), & &1)
     end
@@ -1868,7 +1893,34 @@ defmodule Sidereon.Astro.BodyFrames do
   end
 
   @doc false
-  def planetocentric_degrees(%PlanetocentricPosition{longitude_east_rad: lon, latitude_rad: lat, radius_km: r}) do
+  def planetocentric_longitude_east_deg(coords) do
+    with {:ok, {lon_t, lat_t, r_t}} <- encode_planetocentric(coords) do
+      decode_bf(NIF.body_frames_planetocentric_longitude_east_deg(lon_t, lat_t, r_t), & &1)
+    end
+  end
+
+  @doc false
+  def planetocentric_latitude_deg(coords) do
+    with {:ok, {lon_t, lat_t, r_t}} <- encode_planetocentric(coords) do
+      decode_bf(NIF.body_frames_planetocentric_latitude_deg(lon_t, lat_t, r_t), & &1)
+    end
+  end
+
+  @doc false
+  def planetographic_longitude_deg(coords) do
+    with {:ok, {lon_t, lat_t, alt_t, s}} <- encode_planetographic(coords) do
+      decode_bf(NIF.body_frames_planetographic_longitude_deg(lon_t, lat_t, alt_t, s), & &1)
+    end
+  end
+
+  @doc false
+  def planetographic_latitude_deg(coords) do
+    with {:ok, {lon_t, lat_t, alt_t, s}} <- encode_planetographic(coords) do
+      decode_bf(NIF.body_frames_planetographic_latitude_deg(lon_t, lat_t, alt_t, s), & &1)
+    end
+  end
+
+  defp encode_planetocentric(%PlanetocentricPosition{longitude_east_rad: lon, latitude_rad: lat, radius_km: r}) do
     with {:ok, lon_t} <-
            Numbers.float_or_non_finite_atom(lon,
              on_error: fn _ -> BodyFrameError.invalid("longitude_east_rad", "must be a number") end
@@ -1881,19 +1933,18 @@ defmodule Sidereon.Astro.BodyFrames do
            Numbers.float_or_non_finite_atom(r,
              on_error: fn _ -> BodyFrameError.invalid("radius_km", "must be a number") end
            ) do
-      decode_bf(NIF.body_frames_planetocentric_degrees(lon_t, lat_t, r_t), & &1)
+      {:ok, {lon_t, lat_t, r_t}}
     end
   end
 
-  def planetocentric_degrees(_), do: {:error, BodyFrameError.invalid("coords", "expected %PlanetocentricPosition{}")}
+  defp encode_planetocentric(_), do: {:error, BodyFrameError.invalid("coords", "expected %PlanetocentricPosition{}")}
 
-  @doc false
-  def planetographic_degrees(%PlanetographicPosition{
-        longitude_rad: lon,
-        latitude_rad: lat,
-        altitude_km: alt,
-        longitude_sense: sense
-      }) do
+  defp encode_planetographic(%PlanetographicPosition{
+         longitude_rad: lon,
+         latitude_rad: lat,
+         altitude_km: alt,
+         longitude_sense: sense
+       }) do
     with {:ok, lon_t} <-
            Numbers.float_or_non_finite_atom(lon,
              on_error: fn _ -> BodyFrameError.invalid("longitude_rad", "must be a number") end
@@ -1907,11 +1958,11 @@ defmodule Sidereon.Astro.BodyFrames do
              on_error: fn _ -> BodyFrameError.invalid("altitude_km", "must be a number") end
            ),
          {:ok, s} <- validate_longitude_sense(sense) do
-      decode_bf(NIF.body_frames_planetographic_degrees(lon_t, lat_t, alt_t, s), & &1)
+      {:ok, {lon_t, lat_t, alt_t, s}}
     end
   end
 
-  def planetographic_degrees(_), do: {:error, BodyFrameError.invalid("coords", "expected %PlanetographicPosition{}")}
+  defp encode_planetographic(_), do: {:error, BodyFrameError.invalid("coords", "expected %PlanetographicPosition{}")}
 
   @doc false
   def planetocentric_from_radians(lon, lat, r) do
@@ -2165,7 +2216,34 @@ defmodule Sidereon.Astro.BodyFrames do
        BodyFrameError.invalid("positions", "expected %BodyEllipsoid{} and three %BodyFixedPositionKm{} structs")}
 
   @doc false
-  def illumination_degrees(%IlluminationAngles{phase_rad: p, incidence_rad: i, emission_rad: e}) do
+  def illumination_phase_deg(angles) do
+    with {:ok, {pt, it, et}} <- encode_illumination_angles(angles) do
+      decode_bf(NIF.body_frames_illumination_phase_deg(pt, it, et), & &1)
+    end
+  end
+
+  @doc false
+  def illumination_incidence_deg(angles) do
+    with {:ok, {pt, it, et}} <- encode_illumination_angles(angles) do
+      decode_bf(NIF.body_frames_illumination_incidence_deg(pt, it, et), & &1)
+    end
+  end
+
+  @doc false
+  def illumination_emission_deg(angles) do
+    with {:ok, {pt, it, et}} <- encode_illumination_angles(angles) do
+      decode_bf(NIF.body_frames_illumination_emission_deg(pt, it, et), & &1)
+    end
+  end
+
+  @doc false
+  def illumination_illuminator_elevation_deg(angles) do
+    with {:ok, {pt, it, et}} <- encode_illumination_angles(angles) do
+      decode_bf(NIF.body_frames_illumination_illuminator_elevation_deg(pt, it, et), & &1)
+    end
+  end
+
+  defp encode_illumination_angles(%IlluminationAngles{phase_rad: p, incidence_rad: i, emission_rad: e}) do
     with {:ok, pt} <-
            Numbers.float_or_non_finite_atom(p,
              on_error: fn _ -> BodyFrameError.invalid("phase_rad", "must be a number") end
@@ -2178,11 +2256,11 @@ defmodule Sidereon.Astro.BodyFrames do
            Numbers.float_or_non_finite_atom(e,
              on_error: fn _ -> BodyFrameError.invalid("emission_rad", "must be a number") end
            ) do
-      decode_bf(NIF.body_frames_illumination_degrees(pt, it, et), & &1)
+      {:ok, {pt, it, et}}
     end
   end
 
-  def illumination_degrees(_), do: {:error, BodyFrameError.invalid("angles", "expected %IlluminationAngles{}")}
+  defp encode_illumination_angles(_), do: {:error, BodyFrameError.invalid("angles", "expected %IlluminationAngles{}")}
 
   # ── Surface observers & observe_from_body_surface ───────────────────────────
 

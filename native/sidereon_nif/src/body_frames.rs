@@ -1528,9 +1528,56 @@ fn body_frames_iau_orientation_angles<'a>(
     bf_result(env, res)
 }
 
+fn finite_bf_f64(value: f64) -> Result<f64, BodyFrameError> {
+    if value.is_finite() {
+        Ok(value)
+    } else {
+        Err(BodyFrameError::NonFinite)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn decode_iau_angles(
+    body_label: &str,
+    et_term: Term<'_>,
+    ra_term: Term<'_>,
+    dec_term: Term<'_>,
+    w_term: Term<'_>,
+    dra_term: Term<'_>,
+    ddec_term: Term<'_>,
+    dw_term: Term<'_>,
+) -> Result<IauOrientationAngles, BodyFrameError> {
+    let body = iau_body_from_str(body_label).ok_or(BodyFrameError::InvalidInput {
+        field: "body",
+        reason: "unknown IAU body",
+    })?;
+    let mut angles = iau_orientation_angles(body, 0.0)?;
+    angles.et_tdb_s = decode_f64_field(et_term, "et_tdb_s")?;
+    angles.pole_ra_rad = decode_f64_field(ra_term, "pole_ra_rad")?;
+    angles.pole_dec_rad = decode_f64_field(dec_term, "pole_dec_rad")?;
+    angles.prime_meridian_rad = decode_f64_field(w_term, "prime_meridian_rad")?;
+    angles.pole_ra_rate_rad_s = decode_f64_field(dra_term, "pole_ra_rate_rad_s")?;
+    angles.pole_dec_rate_rad_s = decode_f64_field(ddec_term, "pole_dec_rate_rad_s")?;
+    angles.prime_meridian_rate_rad_s = decode_f64_field(dw_term, "prime_meridian_rate_rad_s")?;
+    if !angles.et_tdb_s.is_finite()
+        || !angles.pole_ra_rad.is_finite()
+        || !angles.pole_dec_rad.is_finite()
+        || !angles.prime_meridian_rad.is_finite()
+        || !angles.pole_ra_rate_rad_s.is_finite()
+        || !angles.pole_dec_rate_rad_s.is_finite()
+        || !angles.prime_meridian_rate_rad_s.is_finite()
+    {
+        return Err(BodyFrameError::InvalidInput {
+            field: "angles",
+            reason: "must be finite",
+        });
+    }
+    Ok(angles)
+}
+
 #[rustler::nif]
 #[allow(clippy::too_many_arguments)]
-fn body_frames_iau_angles_helpers<'a>(
+fn body_frames_iau_angles_prime_meridian_0_2pi_rad<'a>(
     env: Env<'a>,
     body_label: String,
     et_term: Term<'a>,
@@ -1541,25 +1588,73 @@ fn body_frames_iau_angles_helpers<'a>(
     ddec_term: Term<'a>,
     dw_term: Term<'a>,
 ) -> Term<'a> {
-    let res = (|| {
-        let body = iau_body_from_str(&body_label).ok_or(BodyFrameError::InvalidInput {
-            field: "body",
-            reason: "unknown IAU body",
-        })?;
-        let mut angles = iau_orientation_angles(body, 0.0)?;
-        angles.et_tdb_s = decode_f64_field(et_term, "et_tdb_s")?;
-        angles.pole_ra_rad = decode_f64_field(ra_term, "pole_ra_rad")?;
-        angles.pole_dec_rad = decode_f64_field(dec_term, "pole_dec_rad")?;
-        angles.prime_meridian_rad = decode_f64_field(w_term, "prime_meridian_rad")?;
-        angles.pole_ra_rate_rad_s = decode_f64_field(dra_term, "pole_ra_rate_rad_s")?;
-        angles.pole_dec_rate_rad_s = decode_f64_field(ddec_term, "pole_dec_rate_rad_s")?;
-        angles.prime_meridian_rate_rad_s = decode_f64_field(dw_term, "prime_meridian_rate_rad_s")?;
-        let pm = angles.prime_meridian_0_2pi_rad();
-        let ra = angles.pole_ra_0_2pi_rad();
+    let res = decode_iau_angles(
+        &body_label,
+        et_term,
+        ra_term,
+        dec_term,
+        w_term,
+        dra_term,
+        ddec_term,
+        dw_term,
+    )
+    .and_then(|angles| finite_bf_f64(angles.prime_meridian_0_2pi_rad()));
+    bf_result(env, res)
+}
+
+#[rustler::nif]
+#[allow(clippy::too_many_arguments)]
+fn body_frames_iau_angles_pole_ra_0_2pi_rad<'a>(
+    env: Env<'a>,
+    body_label: String,
+    et_term: Term<'a>,
+    ra_term: Term<'a>,
+    dec_term: Term<'a>,
+    w_term: Term<'a>,
+    dra_term: Term<'a>,
+    ddec_term: Term<'a>,
+    dw_term: Term<'a>,
+) -> Term<'a> {
+    let res = decode_iau_angles(
+        &body_label,
+        et_term,
+        ra_term,
+        dec_term,
+        w_term,
+        dra_term,
+        ddec_term,
+        dw_term,
+    )
+    .and_then(|angles| finite_bf_f64(angles.pole_ra_0_2pi_rad()));
+    bf_result(env, res)
+}
+
+#[rustler::nif]
+#[allow(clippy::too_many_arguments)]
+fn body_frames_iau_angles_to_orientation<'a>(
+    env: Env<'a>,
+    body_label: String,
+    et_term: Term<'a>,
+    ra_term: Term<'a>,
+    dec_term: Term<'a>,
+    w_term: Term<'a>,
+    dra_term: Term<'a>,
+    ddec_term: Term<'a>,
+    dw_term: Term<'a>,
+) -> Term<'a> {
+    let res = decode_iau_angles(
+        &body_label,
+        et_term,
+        ra_term,
+        dec_term,
+        w_term,
+        dra_term,
+        ddec_term,
+        dw_term,
+    )
+    .and_then(|angles| {
         let orient = angles.to_orientation();
-        if !pm.is_finite()
-            || !ra.is_finite()
-            || !orient.et_tdb_s.is_finite()
+        if !orient.et_tdb_s.is_finite()
             || !orient
                 .rotation_icrf_to_fixed
                 .iter()
@@ -1573,8 +1668,8 @@ fn body_frames_iau_angles_helpers<'a>(
         {
             return Err(BodyFrameError::NonFinite);
         }
-        Ok((pm, ra, encode_orientation(env, orient)))
-    })();
+        Ok(encode_orientation(env, orient))
+    });
     bf_result(env, res)
 }
 
@@ -1691,8 +1786,40 @@ fn body_frames_pck_transform_from_inertial_frame<'a>(
     pck_result(env, res)
 }
 
+fn decode_pck_transform_as_orientation(
+    frame_id: i32,
+    base_frame_id: i32,
+    et_term: Term<'_>,
+    rot_term: Term<'_>,
+    rate_term: Term<'_>,
+) -> Result<BodyOrientation, BodyFrameError> {
+    let et_tdb_s = decode_f64_field(et_term, "et_tdb_s")?;
+    let rotation = decode_mat3_field(rot_term, "rotation")?;
+    let rotation_rate = decode_mat3_field(rate_term, "rotation_rate")?;
+    if !et_tdb_s.is_finite()
+        || !rotation.iter().flatten().all(|v| v.is_finite())
+        || !rotation_rate.iter().flatten().all(|v| v.is_finite())
+    {
+        return Err(BodyFrameError::InvalidInput {
+            field: "transform",
+            reason: "must be finite",
+        });
+    }
+    // Obtain a PckTransform-shaped orientation via BodyOrientation (which shares
+    // the exact same SPICE 6x6 and XF2RAV operations).
+    Ok(BodyOrientation::from_parts_checked(
+        BodyFixedFrame::PckFrame {
+            frame_id,
+            body_id: base_frame_id,
+        },
+        et_tdb_s,
+        rotation,
+        rotation_rate,
+    ))
+}
+
 #[rustler::nif]
-fn body_frames_pck_transform_helpers<'a>(
+fn body_frames_pck_transform_state_transform_6x6<'a>(
     env: Env<'a>,
     frame_id: i32,
     base_frame_id: i32,
@@ -1700,38 +1827,38 @@ fn body_frames_pck_transform_helpers<'a>(
     rot_term: Term<'a>,
     rate_term: Term<'a>,
 ) -> Term<'a> {
-    let res = (|| {
-        let et_tdb_s = decode_f64_field(et_term, "et_tdb_s")?;
-        let rotation = decode_mat3_field(rot_term, "rotation")?;
-        let rotation_rate = decode_mat3_field(rate_term, "rotation_rate")?;
-        if !et_tdb_s.is_finite()
-            || !rotation.iter().flatten().all(|v| v.is_finite())
-            || !rotation_rate.iter().flatten().all(|v| v.is_finite())
-        {
-            return Err(BodyFrameError::InvalidInput {
-                field: "transform",
-                reason: "must be finite",
+    let res =
+        decode_pck_transform_as_orientation(frame_id, base_frame_id, et_term, rot_term, rate_term)
+            .and_then(|orient| {
+                let m6 = orient.state_transform_6x6();
+                if m6.iter().flatten().all(|v| v.is_finite()) {
+                    Ok(mat6_to_rows(m6))
+                } else {
+                    Err(BodyFrameError::NonFinite)
+                }
             });
-        }
-        // Obtain a valid PckTransform-shaped state matrix & angular velocity
-        // via BodyOrientation (which shares the exact same SPICE 6x6 / XF2RAV ops)
-        // and also verify through PckTransform directly when built from a kernel.
-        let orient = BodyOrientation::from_parts_checked(
-            BodyFixedFrame::PckFrame {
-                frame_id,
-                body_id: base_frame_id,
-            },
-            et_tdb_s,
-            rotation,
-            rotation_rate,
-        );
-        let m6 = orient.state_transform_6x6();
-        let av = orient.angular_velocity_icrf_rad_s();
-        if !m6.iter().flatten().all(|v| v.is_finite()) || !av.iter().all(|v| v.is_finite()) {
-            return Err(BodyFrameError::NonFinite);
-        }
-        Ok((mat6_to_rows(m6), vec3_to_tuple(av)))
-    })();
+    bf_result(env, res)
+}
+
+#[rustler::nif]
+fn body_frames_pck_transform_angular_velocity_base<'a>(
+    env: Env<'a>,
+    frame_id: i32,
+    base_frame_id: i32,
+    et_term: Term<'a>,
+    rot_term: Term<'a>,
+    rate_term: Term<'a>,
+) -> Term<'a> {
+    let res =
+        decode_pck_transform_as_orientation(frame_id, base_frame_id, et_term, rot_term, rate_term)
+            .and_then(|orient| {
+                let av = orient.angular_velocity_icrf_rad_s();
+                if av.iter().all(|v| v.is_finite()) {
+                    Ok(vec3_to_tuple(av))
+                } else {
+                    Err(BodyFrameError::NonFinite)
+                }
+            });
     bf_result(env, res)
 }
 
@@ -2102,20 +2229,25 @@ fn body_frames_ellipsoid_from_iau_body(env: Env<'_>, body_label: String) -> Term
 }
 
 #[rustler::nif]
+fn body_frames_ellipsoid_is_biaxial<'a>(
+    env: Env<'a>,
+    a_term: Term<'a>,
+    b_term: Term<'a>,
+    c_term: Term<'a>,
+) -> Term<'a> {
+    let res = decode_ellipsoid_tuple(a_term, b_term, c_term).map(|e| e.is_biaxial());
+    bf_result(env, res)
+}
+
+#[rustler::nif]
 fn body_frames_ellipsoid_flattening<'a>(
     env: Env<'a>,
     a_term: Term<'a>,
     b_term: Term<'a>,
     c_term: Term<'a>,
 ) -> Term<'a> {
-    let res = decode_ellipsoid_tuple(a_term, b_term, c_term).and_then(|e| {
-        let f = e.flattening();
-        if f.is_finite() {
-            Ok((e.is_biaxial(), f))
-        } else {
-            Err(BodyFrameError::NonFinite)
-        }
-    });
+    let res =
+        decode_ellipsoid_tuple(a_term, b_term, c_term).and_then(|e| finite_bf_f64(e.flattening()));
     bf_result(env, res)
 }
 
@@ -2231,7 +2363,7 @@ fn body_frames_planetocentric_from_degrees<'a>(
 }
 
 #[rustler::nif]
-fn body_frames_planetocentric_degrees<'a>(
+fn body_frames_planetocentric_longitude_east_deg<'a>(
     env: Env<'a>,
     lon_term: Term<'a>,
     lat_term: Term<'a>,
@@ -2242,18 +2374,30 @@ fn body_frames_planetocentric_degrees<'a>(
         let lat = decode_f64_field(lat_term, "latitude_rad")?;
         let r = decode_f64_field(r_term, "radius_km")?;
         let p = PlanetocentricPosition::from_radians(lon, lat, r)?;
-        let lon_deg = p.longitude_east_deg();
-        let lat_deg = p.latitude_deg();
-        if !lon_deg.is_finite() || !lat_deg.is_finite() {
-            return Err(BodyFrameError::NonFinite);
-        }
-        Ok((lon_deg, lat_deg))
+        finite_bf_f64(p.longitude_east_deg())
     })();
     bf_result(env, res)
 }
 
 #[rustler::nif]
-fn body_frames_planetographic_degrees<'a>(
+fn body_frames_planetocentric_latitude_deg<'a>(
+    env: Env<'a>,
+    lon_term: Term<'a>,
+    lat_term: Term<'a>,
+    r_term: Term<'a>,
+) -> Term<'a> {
+    let res = (|| {
+        let lon = decode_f64_field(lon_term, "longitude_east_rad")?;
+        let lat = decode_f64_field(lat_term, "latitude_rad")?;
+        let r = decode_f64_field(r_term, "radius_km")?;
+        let p = PlanetocentricPosition::from_radians(lon, lat, r)?;
+        finite_bf_f64(p.latitude_deg())
+    })();
+    bf_result(env, res)
+}
+
+#[rustler::nif]
+fn body_frames_planetographic_longitude_deg<'a>(
     env: Env<'a>,
     lon_term: Term<'a>,
     lat_term: Term<'a>,
@@ -2269,12 +2413,29 @@ fn body_frames_planetographic_degrees<'a>(
             reason: "must be :east or :west",
         })?;
         let p = PlanetographicPosition::from_radians(lon, lat, alt, sense)?;
-        let lon_deg = p.longitude_deg();
-        let lat_deg = p.latitude_deg();
-        if !lon_deg.is_finite() || !lat_deg.is_finite() {
-            return Err(BodyFrameError::NonFinite);
-        }
-        Ok((lon_deg, lat_deg))
+        finite_bf_f64(p.longitude_deg())
+    })();
+    bf_result(env, res)
+}
+
+#[rustler::nif]
+fn body_frames_planetographic_latitude_deg<'a>(
+    env: Env<'a>,
+    lon_term: Term<'a>,
+    lat_term: Term<'a>,
+    alt_term: Term<'a>,
+    sense_atom: Atom,
+) -> Term<'a> {
+    let res = (|| {
+        let lon = decode_f64_field(lon_term, "longitude_rad")?;
+        let lat = decode_f64_field(lat_term, "latitude_rad")?;
+        let alt = decode_f64_field(alt_term, "altitude_km")?;
+        let sense = longitude_sense_from_atom(sense_atom).ok_or(BodyFrameError::InvalidInput {
+            field: "longitude_sense",
+            reason: "must be :east or :west",
+        })?;
+        let p = PlanetographicPosition::from_radians(lon, lat, alt, sense)?;
+        finite_bf_f64(p.latitude_deg())
     })();
     bf_result(env, res)
 }
@@ -2523,39 +2684,77 @@ fn body_frames_surface_illumination_angles<'a>(
     bf_result(env, res)
 }
 
+fn decode_illumination_angles(
+    phase_term: Term<'_>,
+    inc_term: Term<'_>,
+    em_term: Term<'_>,
+) -> Result<IlluminationAngles, BodyFrameError> {
+    let phase_rad = decode_f64_field(phase_term, "phase_rad")?;
+    let incidence_rad = decode_f64_field(inc_term, "incidence_rad")?;
+    let emission_rad = decode_f64_field(em_term, "emission_rad")?;
+    if !phase_rad.is_finite() || !incidence_rad.is_finite() || !emission_rad.is_finite() {
+        return Err(BodyFrameError::InvalidInput {
+            field: "angles",
+            reason: "must be finite",
+        });
+    }
+    // Build via an exact canonical surface_illumination_angles then assign fields
+    // so the exact core `cspice_dpr()` degree conversion methods are exercised.
+    let moon = BodyEllipsoid::from_iau_body(IauBody::Moon);
+    let sp = BodyFixedPositionKm::new(IauBody::Moon.frame(), [1737.4, 0.0, 0.0])?;
+    let obs = BodyFixedPositionKm::new(IauBody::Moon.frame(), [2737.4, 0.0, 0.0])?;
+    let mut angles = surface_illumination_angles(moon, sp, obs, obs)?;
+    angles.phase_rad = phase_rad;
+    angles.incidence_rad = incidence_rad;
+    angles.emission_rad = emission_rad;
+    Ok(angles)
+}
+
 #[rustler::nif]
-fn body_frames_illumination_degrees<'a>(
+fn body_frames_illumination_phase_deg<'a>(
     env: Env<'a>,
     phase_term: Term<'a>,
     inc_term: Term<'a>,
     em_term: Term<'a>,
 ) -> Term<'a> {
-    let res = (|| {
-        let phase_rad = decode_f64_field(phase_term, "phase_rad")?;
-        let incidence_rad = decode_f64_field(inc_term, "incidence_rad")?;
-        let emission_rad = decode_f64_field(em_term, "emission_rad")?;
-        if !phase_rad.is_finite() || !incidence_rad.is_finite() || !emission_rad.is_finite() {
-            return Err(BodyFrameError::InvalidInput {
-                field: "angles",
-                reason: "must be finite",
-            });
-        }
-        // Build via an exact canonical surface_illumination_angles then assign fields
-        // so the exact core `cspice_dpr()` degree conversion methods are exercised.
-        let moon = BodyEllipsoid::from_iau_body(IauBody::Moon);
-        let sp = BodyFixedPositionKm::new(IauBody::Moon.frame(), [1737.4, 0.0, 0.0])?;
-        let obs = BodyFixedPositionKm::new(IauBody::Moon.frame(), [2737.4, 0.0, 0.0])?;
-        let mut angles = surface_illumination_angles(moon, sp, obs, obs)?;
-        angles.phase_rad = phase_rad;
-        angles.incidence_rad = incidence_rad;
-        angles.emission_rad = emission_rad;
-        Ok((
-            angles.phase_deg(),
-            angles.incidence_deg(),
-            angles.emission_deg(),
-            angles.illuminator_elevation_deg(),
-        ))
-    })();
+    let res = decode_illumination_angles(phase_term, inc_term, em_term)
+        .and_then(|angles| finite_bf_f64(angles.phase_deg()));
+    bf_result(env, res)
+}
+
+#[rustler::nif]
+fn body_frames_illumination_incidence_deg<'a>(
+    env: Env<'a>,
+    phase_term: Term<'a>,
+    inc_term: Term<'a>,
+    em_term: Term<'a>,
+) -> Term<'a> {
+    let res = decode_illumination_angles(phase_term, inc_term, em_term)
+        .and_then(|angles| finite_bf_f64(angles.incidence_deg()));
+    bf_result(env, res)
+}
+
+#[rustler::nif]
+fn body_frames_illumination_emission_deg<'a>(
+    env: Env<'a>,
+    phase_term: Term<'a>,
+    inc_term: Term<'a>,
+    em_term: Term<'a>,
+) -> Term<'a> {
+    let res = decode_illumination_angles(phase_term, inc_term, em_term)
+        .and_then(|angles| finite_bf_f64(angles.emission_deg()));
+    bf_result(env, res)
+}
+
+#[rustler::nif]
+fn body_frames_illumination_illuminator_elevation_deg<'a>(
+    env: Env<'a>,
+    phase_term: Term<'a>,
+    inc_term: Term<'a>,
+    em_term: Term<'a>,
+) -> Term<'a> {
+    let res = decode_illumination_angles(phase_term, inc_term, em_term)
+        .and_then(|angles| finite_bf_f64(angles.illuminator_elevation_deg()));
     bf_result(env, res)
 }
 
