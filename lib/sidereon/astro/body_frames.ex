@@ -630,7 +630,8 @@ defmodule Sidereon.Astro.BodyFrames do
     @doc "Load and parse a binary PCK kernel from a filesystem path."
     @spec load(String.t()) :: {:ok, t()} | {:error, PckError.t()}
     def load(path) do
-      with {:ok, p} <- Terms.binary(path, fn _ -> PckError.invalid_field("path", "expected binary path") end) do
+      with {:ok, p} <- Terms.binary(path, fn _ -> PckError.invalid_field("path", "expected binary path") end),
+           true <- String.valid?(p) || {:error, PckError.invalid_field("path", "expected valid UTF-8 path")} do
         case NIF.body_frames_pck_load(p) do
           {:ok, handle} -> {:ok, %__MODULE__{handle: handle}}
           {:error, err} -> {:error, PckError.from_nif(err)}
@@ -771,7 +772,8 @@ defmodule Sidereon.Astro.BodyFrames do
     @doc "Load a PCK file from `path` and return a new pool with it appended at highest precedence."
     @spec load(t(), String.t()) :: {:ok, t()} | {:error, PckError.t()}
     def load(%__MODULE__{handle: h}, path) do
-      with {:ok, p} <- Terms.binary(path, fn _ -> PckError.invalid_field("path", "expected binary path") end) do
+      with {:ok, p} <- Terms.binary(path, fn _ -> PckError.invalid_field("path", "expected binary path") end),
+           true <- String.valid?(p) || {:error, PckError.invalid_field("path", "expected valid UTF-8 path")} do
         case NIF.body_frames_pck_kernels_load(h, p) do
           {:ok, next} -> {:ok, %__MODULE__{handle: next}}
           {:error, err} -> {:error, PckError.from_nif(err)}
@@ -2482,7 +2484,14 @@ defmodule Sidereon.Astro.BodyFrames do
     {:ok, Atom.to_string(body)}
   end
 
-  defp encode_body_label(body) when is_binary(body), do: {:ok, String.downcase(body)}
+  defp encode_body_label(body) when is_binary(body) do
+    if String.valid?(body) do
+      {:ok, String.downcase(body)}
+    else
+      {:error, BodyFrameError.invalid("body", "expected valid UTF-8 IAU body name")}
+    end
+  end
+
   defp encode_body_label(_), do: {:error, BodyFrameError.invalid("body", "expected IAU body atom")}
 
   defp validate_moon_series_bf(series) do
