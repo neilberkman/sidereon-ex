@@ -62,7 +62,7 @@ pub(super) fn write_goldens(ctx: &Context) {
         satellite_height_m: 20_281_546.18,
     };
     let cases = json!({
-        "source": source(ctx, "Vallado examples and NeQuick-G high-activity ray"),
+        "source": source(ctx, "Two-body element, IOD, Lambert, and NeQuick-G high-activity ray benchmarks"),
         "elements": hv(&[elements.p, elements.a, elements.ecc, elements.incl,
             elements.raan, elements.argp, elements.nu]),
         "cartesian": [hv(&r), hv(&v)],

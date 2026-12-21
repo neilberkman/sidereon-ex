@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 92dc295e732180d78f15e8e7bd00233fc646971c reference models and extended estimation APIs",
+  "source": "sidereon-core fbb7ffc5ea30b92f75053e7d779f8ed791d51e69 reference models and extended estimation APIs",
   "rtklib": {
     "epoch": {
       "e0_parts": [
@@ -297,9 +297,9 @@
   },
   "araim": {
     "conservative": {
-      "hpl_m": "0x4057f8ae26c7ce67",
-      "vpl_m": "0x405608632ffc93e8",
-      "emt_m": "0x403f0dd2e2d1807b",
+      "hpl_m": "0x4057f7e84972a139",
+      "vpl_m": "0x405607e56742d5d0",
+      "emt_m": "0x403f0dd2e2d27400",
       "p_unmonitored": "0x3e628516b31fefb8",
       "available": true,
       "mode_statuses": [
@@ -319,10 +319,10 @@
       ]
     },
     "add_first_pass": {
-      "hpl_m": "0x4057f7e84972a288",
-      "vpl_m": "0x405607e56742d714",
-      "emt_m": "0x403f0dd2e2d27599",
-      "p_unmonitored": "0x3e628516b31ff400",
+      "hpl_m": "0x4057f7e84972a138",
+      "vpl_m": "0x405607e56742d5d1",
+      "emt_m": "0x403f0dd2e2d27400",
+      "p_unmonitored": "0x3e628516b31fefb8",
       "available": true,
       "mode_statuses": [
         "monitored",
@@ -341,9 +341,9 @@
       ]
     },
     "maast_automatic": {
-      "hpl_m": "0x4057f8ae26c7ce67",
-      "vpl_m": "0x405608632ffc93e8",
-      "emt_m": "0x403f0dd2e2d1807b",
+      "hpl_m": "0x4057f7e84972a139",
+      "vpl_m": "0x405607e56742d5d0",
+      "emt_m": "0x403f0dd2e2d27400",
       "p_unmonitored": "0x3e628516b31fefb8",
       "available": true,
       "mode_statuses": [
@@ -373,7 +373,22 @@
       "monitored",
       "monitored",
       "monitored",
-      "monitored"
+      "monitored",
+      "unmonitorable",
+      "unmonitorable",
+      "unmonitorable",
+      "unmonitorable",
+      "unmonitorable",
+      "unmonitorable",
+      "unmonitorable",
+      "unmonitorable",
+      "unmonitorable",
+      "unmonitorable",
+      "unmonitorable",
+      "unmonitorable",
+      "unmonitorable",
+      "unmonitorable",
+      "unmonitorable"
     ]
   },
   "chi2": {

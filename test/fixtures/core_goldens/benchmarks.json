@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 4.6.0 Vallado examples and NeQuick-G high-activity ray",
+  "source": "sidereon-core fbb7ffc5ea30b92f75053e7d779f8ed791d51e69 Two-body element, IOD, Lambert, and NeQuick-G high-activity ray benchmarks",
   "elements": [
     "0x40c59de63017a3c3",
     "0x40e1a3eacdc7c8ca",
@@ -50,6 +50,6 @@
       "0x0000000000000000"
     ]
   ],
-  "nequick_tecu": "0x403466f960c56364",
-  "nequick_e1_m": "0x400a8089682ecb6e"
+  "nequick_tecu": "0x403466f960c56377",
+  "nequick_e1_m": "0x400a8089682ecb87"
 }

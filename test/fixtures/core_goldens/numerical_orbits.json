@@ -13,7 +13,7 @@
       "0x3daf030e1c4da0e3"
     ]
   ],
-  "source": "sidereon-core 4.6.0 TT propagation, UT1 drag and covariance evolution",
+  "source": "sidereon-core fbb7ffc5ea30b92f75053e7d779f8ed791d51e69 TT propagation, UT1 drag and covariance evolution",
   "circular_end": [
     "0x40b6c484425e0d51",
     [
@@ -771,8 +771,8 @@
   ],
   "drag_accel": [
     "0x8000000000000000",
-    "0xbe0618a2aa519e7a",
-    "0xbe0f01c66c2bf8e5"
+    "0xbe0618a2aa519e79",
+    "0xbe0f01c66c2bf8e4"
   ],
   "perturbed_state": [
     "0x41c341045c200000",

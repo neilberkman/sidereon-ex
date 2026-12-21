@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 3a77edb9d44e4647e548e8359b1be1dd735d369d core-reference goldens for request options and field coverage",
+  "source": "sidereon-core fbb7ffc5ea30b92f75053e7d779f8ed791d51e69 core-reference goldens for request options and field coverage",
   "ionex_height": {
     "delay_0m": "0x4019e6e727dc2efb",
     "delay_3000m": "0x4019f97c62a7f690",
@@ -22,9 +22,9 @@
     ],
     "vmf1_nequick": {
       "tropo": [
-        "0x40003b5e30c611fa",
+        "0x40003b5e30c61335",
         null,
-        "0x40005c72cf2aee95"
+        "0x40005c72cf2aefe4"
       ],
       "iono": [
         "0x400060880a01c8dd",
@@ -235,7 +235,7 @@
         "0x412053b0018a47ea",
         "0x4153f36ab479ccee"
       ],
-      "rx_clock_s": "0xbe5ee8d4fc2c53da",
+      "rx_clock_s": "0xbe5ee8d4fc2c53f3",
       "outer_iterations": 0,
       "converged": true,
       "status": "SelectionSettled",
@@ -605,8 +605,8 @@
       "wet_m": "0x3fc36b336f0554b3"
     },
     "mapping_vmf1": {
-      "dry": "0x400e6873d9b29b1c",
-      "wet": "0x400eacd796b25683"
+      "dry": "0x400e6873d9b362cf",
+      "wet": "0x400eacd796b1a5b5"
     },
     "zwd_wet_1500m": "0x3fc36b336f0554b3",
     "sat_xyz": [
@@ -699,12 +699,12 @@
       "position_km": [
         "0x40b172867b329056",
         "0x40b28b3c436f080a",
-        "0x3ef84791a19f6a19"
+        "0x3ef84791a19f6a1a"
       ],
       "velocity_km_s": [
         "0xc016bb1481f02728",
         "0x40151b89034f8cf2",
-        "0x3e69f11746a54abe"
+        "0x3e69f11746a54abf"
       ]
     },
     "dp54_explicit": {
@@ -732,7 +732,7 @@
       "velocity_km_s": [
         "0xc0152996ec8d5ca4",
         "0x4016b64171e0b825",
-        "0x3e6bb600967d227b"
+        "0x3e6bb600967d227d"
       ]
     }
   },
