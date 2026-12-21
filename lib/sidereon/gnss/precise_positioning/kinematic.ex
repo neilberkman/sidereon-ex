@@ -76,7 +76,7 @@ defmodule Sidereon.GNSS.PrecisePositioning.Kinematic do
     end
   end
 
-  defp decode_error({kind, satellite, field, reason, message}),
+  defp decode_error({kind, satellite, field, reason, message}) when is_binary(kind),
     do: %Error{
       kind: error_kind(kind),
       satellite_id: satellite,

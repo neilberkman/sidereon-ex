@@ -1790,9 +1790,17 @@ defmodule Sidereon.GNSS.Positioning do
   @doc false
   def optional_huber_tuple(opts) do
     case Keyword.get(opts, :huber, false) do
-      false -> {:ok, nil}
-      true -> validate_huber_tuning(opts)
-      _other -> {:error, {:invalid_option, :huber}}
+      false ->
+        case Enum.find(@primitive_huber_tuning_options, &Keyword.has_key?(opts, &1)) do
+          nil -> {:ok, nil}
+          key -> {:error, {:invalid_option, key}}
+        end
+
+      true ->
+        validate_huber_tuning(opts)
+
+      _other ->
+        {:error, {:invalid_option, :huber}}
     end
   end
 
@@ -2139,12 +2147,20 @@ defmodule Sidereon.GNSS.Positioning do
   end
 
   @doc false
-  def model_options(opts) do
+  def qzss_clock_option(opts) do
     qzss_clock = Keyword.get(opts, :qzss_clock, :gps)
+
+    if qzss_clock in [:gps, :separate],
+      do: {:ok, qzss_clock},
+      else: {:error, {:invalid_option, :qzss_clock}}
+  end
+
+  @doc false
+  def model_options(opts) do
     troposphere_model = Keyword.get(opts, :troposphere_model, :rtklib)
 
     with :ok <- validate_galileo_model(opts),
-         true <- qzss_clock in [:gps, :separate] || {:error, {:invalid_option, :qzss_clock}},
+         {:ok, qzss_clock} <- qzss_clock_option(opts),
          true <-
            troposphere_model in [:rtklib, :saastamoinen_niell] ||
              {:error, {:invalid_option, :troposphere_model}} do
