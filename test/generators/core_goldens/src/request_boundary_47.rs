@@ -35,9 +35,13 @@ use sidereon_core::atmosphere::troposphere::{
     tropo_mapping, tropo_slant, tropo_zenith, tropo_zwd_delay_xyz, zwd_zenith_wet_delay,
     AltitudeClamp, MappingModel, Met, TropoModel, ZwdEpoch, ZwdProfile, ZwdSlantOptions,
 };
-use sidereon_core::constants::DEG_TO_RAD;
+use sidereon_core::bias::{BiasSet, ClockReferenceObservables};
+use sidereon_core::constants::{DEG_TO_RAD, F_L2_HZ};
 use sidereon_core::dgnss::{solve_position as dgnss_solve_position, CodeObservation};
-use sidereon_core::ephemeris::{BroadcastEphemeris, EphemerisSource, Sp3};
+use sidereon_core::ephemeris::{
+    check_continuity, merge as sp3_merge, BroadcastEphemeris, ContinuityOptions, EphemerisSource,
+    EpochWindow, MergeOptions, Sp3, SpeedBound, StencilExtent,
+};
 use sidereon_core::observables::{
     emission_media_batch_at_j2000_s, j2000_seconds_from_split, predict, EmissionMediaBatchOptions,
     ObservableIonosphereCorrection, ObservableMediaOptions, ObservableTroposphereCorrection,
@@ -47,6 +51,14 @@ use sidereon_core::positioning::{
     solve_spp_from_rinex_obs, solve_static, solve_with_policy, Corrections, KlobucharCoeffs,
     Observation, PseudorangeCode, QzssClock, ReceiverSolution, RinexSppOptions, RobustConfig,
     SolveInputs, SolvePolicy, StaticEpoch, StaticSolveOptions, TroposphereModel,
+};
+use sidereon_core::ppp_corrections::{
+    build as build_ppp_corrections, CivilDateTime, CodeBiasOptions, PppCorrectionEpoch,
+    PppCorrectionObservation, PppCorrectionsOptions,
+};
+use sidereon_core::precise_positioning::{
+    build_ppp_lookup, solve_float_epoch, FloatEpoch, FloatObservation, FloatSolveConfig,
+    FloatSolveOptions, FloatState, MeasurementWeights, RangeCorrections, TroposphereOptions,
 };
 use sidereon_core::quality::{
     spp_robust_fde_driver, FdeOptions, FdeSppOptions, RaimOptions, RaimWeights,
@@ -133,8 +145,10 @@ pub(crate) fn write_goldens(ctx: &Context) {
         "section_10_decay_config": section_10_decay_config(),
         "section_11_rinex_spp": section_11_rinex_spp(ctx),
         "section_13_passes_mask_tol": section_13_passes_mask_tol(),
+        "section_13_sp3_explicit_max_speed": section_13_sp3_explicit_max_speed(ctx),
         "section_15_predict_options": section_15_predict_options(ctx),
         "section_19_static_options": section_19_static_options(ctx),
+        "section_33_ppp_code_bias": section_33_ppp_code_bias(ctx),
     });
     write(&goldens_dir(ctx), "request_boundary_47.json", &out);
 }
@@ -1135,5 +1149,333 @@ fn section_19_static_options(ctx: &Context) -> Value {
         "obs1": obs1.iter().map(|o| json!([o.satellite_id.to_string(), h(o.pseudorange_m)])).collect::<Vec<_>>(),
         "position_m": hv(&sol.position.as_array()),
         "residual_rms_m": h(sol.residual_rms_m()),
+    })
+}
+
+fn section_13_sp3_explicit_max_speed(ctx: &Context) -> Value {
+    let sp3_bytes = std::fs::read(
+        ctx.fixtures
+            .join("sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3"),
+    )
+    .unwrap();
+    let sp3 = Sp3::parse(&sp3_bytes).unwrap();
+    let samples = sp3.precise_ephemeris_samples();
+
+    let opt_low = ContinuityOptions::new(Some(SpeedBound::ExplicitMaxSpeed(1500.0)), None).unwrap();
+    let rep_low = check_continuity(&samples, &opt_low).unwrap();
+    assert!(!rep_low.defects.is_empty());
+
+    let opt_high =
+        ContinuityOptions::new(Some(SpeedBound::ExplicitMaxSpeed(5000.0)), None).unwrap();
+    let rep_high = check_continuity(&samples, &opt_high).unwrap();
+    assert!(rep_high.defects.is_empty());
+    assert!(rep_high.pairs_checked > 0);
+
+    let opt_zero = ContinuityOptions::new(Some(SpeedBound::ExplicitMaxSpeed(0.0)), None).unwrap();
+    let rep_zero = check_continuity(&samples, &opt_zero).unwrap();
+    assert_eq!(rep_zero.defects.len(), rep_zero.pairs_checked);
+
+    let stencil = StencilExtent::for_sp3(&sp3).unwrap();
+    let from_s = civil::j2000_seconds(2020, 6, 24, 1, 0, 0.0);
+    let through_s = civil::j2000_seconds(2020, 6, 24, 2, 0, 0.0);
+    let window = EpochWindow::new(from_s, through_s).unwrap();
+    let verdict = rep_low.verdict_for_window(window, stencil);
+
+    let mut merge_opts = MergeOptions::default();
+    merge_opts.min_agree = 1;
+    merge_opts.clock_min_common = 1;
+    merge_opts.verify_continuity = Some(opt_low.clone());
+    let (_combined, merge_report) = sp3_merge(&[sp3], &merge_opts).unwrap();
+    let merge_cont = merge_report.continuity.expect("continuity report");
+    let merge_verdict = merge_cont.verdict_for_window(window);
+
+    let enc_defect = |d: &sidereon_core::ephemeris::ContinuityDefect| match d {
+        sidereon_core::ephemeris::ContinuityDefect::SpeedBound {
+            sat,
+            from_j2000_s,
+            to_j2000_s,
+            interval_s,
+            displacement_m,
+            implied_speed_m_s,
+            bound_m_s,
+        } => json!({
+            "satellite": sat.to_string(),
+            "from_j2000_s": h(*from_j2000_s),
+            "to_j2000_s": h(*to_j2000_s),
+            "interval_s": h(*interval_s),
+            "displacement_m": h(*displacement_m),
+            "implied_speed_m_s": h(*implied_speed_m_s),
+            "bound_m_s": h(*bound_m_s),
+        }),
+        other => panic!("unexpected defect variant: {other:?}"),
+    };
+
+    json!({
+        "low_bound_m_s": 1500.0,
+        "high_bound_m_s": 5000.0,
+        "low_pairs_checked": rep_low.pairs_checked,
+        "low_defect_count": rep_low.defects.len(),
+        "low_first_defects": rep_low.defects.iter().take(3).map(enc_defect).collect::<Vec<_>>(),
+        "high_pairs_checked": rep_high.pairs_checked,
+        "high_defect_count": rep_high.defects.len(),
+        "zero_pairs_checked": rep_zero.pairs_checked,
+        "zero_defect_count": rep_zero.defects.len(),
+        "verdict_from_s": h(from_s),
+        "verdict_through_s": h(through_s),
+        "verdict_accepted": verdict.accepted(),
+        "verdict_influencing_count": verdict.influencing_defects.len(),
+        "verdict_all_count": verdict.all_defects.len(),
+        "merge_pairs_checked": merge_cont.report.pairs_checked,
+        "merge_defect_count": merge_cont.report.defects.len(),
+        "merge_verdict_accepted": merge_verdict.accepted(),
+        "merge_verdict_influencing_count": merge_verdict.influencing_defects.len(),
+    })
+}
+
+fn bias_osb_row(sat: &str, svn: &str, obs: &str, value_ns: &str) -> String {
+    let row = format!(
+        " OSB  {svn:<4} {sat:<3}           {obs:<4}      2020:176:00000 2020:177:00000 ns   {value_ns:>21} {:>11}",
+        "2.00000E-02"
+    );
+    assert_eq!(row.len(), 103);
+    row
+}
+
+fn section_33_ppp_code_bias(ctx: &Context) -> Value {
+    let sp3_bytes = std::fs::read(
+        ctx.fixtures
+            .join("sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3"),
+    )
+    .unwrap();
+    let sp3 = Sp3::parse(&sp3_bytes).unwrap();
+    let rx = [3_590_000.0, 535_000.0, 5_230_000.0];
+    let (jd_w, jd_f) = civil::split_julian_date(2020, 6, 24, 1, 0, 0.0);
+    let t_rx = j2000_seconds_from_split(jd_w, jd_f).unwrap();
+    let gps_obs = synthetic_obs_for_sp3(&sp3, GnssSystem::Gps, 32, rx, t_rx, 6);
+    assert!(gps_obs.len() >= 5);
+
+    // Build a strict Bias-SINEX 1.00 product covering all selected GPS
+    // satellites plus GLONASS R01 (channel -2), with C1W/C2W clock reference
+    // for GPS and C1P/C2P for GLONASS.
+    let mut rows = Vec::new();
+    for (idx, obs) in gps_obs.iter().enumerate() {
+        let sat_str = obs.satellite_id.to_string();
+        let svn = format!("G{:03}", obs.satellite_id.prn);
+        let c1c = format!("{:.4}", -1.25 + 0.35 * (idx as f64));
+        let c1w = format!("{:.4}", 0.55 - 0.10 * (idx as f64));
+        let c2w = format!("{:.4}", -0.40 + 0.05 * (idx as f64));
+        let c2l = format!("{:.4}", 0.80 + 0.12 * (idx as f64));
+        rows.push(bias_osb_row(&sat_str, &svn, "C1C", &c1c));
+        rows.push(bias_osb_row(&sat_str, &svn, "C1W", &c1w));
+        rows.push(bias_osb_row(&sat_str, &svn, "C2W", &c2w));
+        rows.push(bias_osb_row(&sat_str, &svn, "C2L", &c2l));
+    }
+    rows.push(bias_osb_row("R01", "R701", "C1C", "0.9500"));
+    rows.push(bias_osb_row("R01", "R701", "C1P", "1.7840"));
+    rows.push(bias_osb_row("R01", "R701", "C2C", "2.1500"));
+    rows.push(bias_osb_row("R01", "R701", "C2P", "2.9490"));
+
+    let mut lines = vec![
+        format!(
+            "%=BIA 1.00 TST 2020:176:00000 TST 2020:176:00000 2020:177:00000 A {:08}",
+            rows.len()
+        ),
+        "+FILE/REFERENCE".to_string(),
+        " DESCRIPTION REQUEST BOUNDARY CODE BIAS TEST".to_string(),
+        "-FILE/REFERENCE".to_string(),
+        "+BIAS/DESCRIPTION".to_string(),
+        " BIAS_MODE ABSOLUTE".to_string(),
+        " TIME_SYSTEM G".to_string(),
+        " SATELLITE_CLOCK_REFERENCE_OBSERVABLES G C1W C2W".to_string(),
+        " SATELLITE_CLOCK_REFERENCE_OBSERVABLES R C1P C2P".to_string(),
+        "-BIAS/DESCRIPTION".to_string(),
+        "+BIAS/SOLUTION".to_string(),
+    ];
+    lines.extend(rows);
+    lines.push("-BIAS/SOLUTION".to_string());
+    lines.push("%=ENDBIA".to_string());
+    let bias_sinex_text = lines.join("\n") + "\n";
+
+    let bias_set = BiasSet::parse_bias_sinex(bias_sinex_text.as_bytes())
+        .expect("parse bias sinex")
+        .value;
+
+    let first_gps = gps_obs[0].satellite_id;
+    let r01 = GnssSatelliteId::new(GnssSystem::Glonass, 1).unwrap();
+    let e05 = GnssSatelliteId::new(GnssSystem::Galileo, 5).unwrap();
+    let glo_channel: i8 = -2;
+    let glo_f1_hz = 1_602_000_000.0 + (glo_channel as f64) * 562_500.0;
+    let glo_f2_hz = 1_246_000_000.0 + (glo_channel as f64) * 437_500.0;
+
+    let civil_epoch = CivilDateTime {
+        year: 2020,
+        month: 6,
+        day: 24,
+        hour: 1,
+        minute: 0,
+        second: 0.0,
+    };
+
+    let mut ppp_obs: Vec<PppCorrectionObservation> = gps_obs
+        .iter()
+        .map(|o| PppCorrectionObservation {
+            sat: o.satellite_id,
+            freq1_hz: F_L1_HZ,
+            freq2_hz: F_L2_HZ,
+            glonass_channel: None,
+        })
+        .collect();
+    ppp_obs.push(PppCorrectionObservation {
+        sat: r01,
+        freq1_hz: glo_f1_hz,
+        freq2_hz: glo_f2_hz,
+        glonass_channel: Some(glo_channel),
+    });
+    ppp_obs.push(PppCorrectionObservation {
+        sat: e05,
+        freq1_hz: F_L1_HZ,
+        freq2_hz: 1_176_450_000.0,
+        glonass_channel: None,
+    });
+
+    let ppp_epochs = vec![PppCorrectionEpoch {
+        epoch: civil_epoch,
+        t_rx_j2000_s: t_rx,
+        observations: ppp_obs,
+    }];
+
+    // Case A: default clock_reference from BiasSet + per-sat override on first GPS + GLONASS channel + unmapped Galileo warning
+    let mut cb_default = CodeBiasOptions::new(bias_set.clone());
+    cb_default
+        .used_observables_default
+        .insert(GnssSystem::Gps, ("C1C".to_string(), "C2W".to_string()));
+    cb_default
+        .used_observables_default
+        .insert(GnssSystem::Glonass, ("C1C".to_string(), "C2C".to_string()));
+    cb_default
+        .used_observables_per_sat
+        .insert(first_gps, ("C1W".to_string(), "C2W".to_string()));
+
+    let mut opts_a = PppCorrectionsOptions::new();
+    opts_a.code_bias = Some(cb_default.clone());
+    let corr_a = build_ppp_corrections(&sp3, &ppp_epochs, rx, &opts_a).unwrap();
+    assert_eq!(corr_a.diagnostics.warnings.len(), 1);
+
+    // Case B: explicit clock_reference override changing GPS reference to (C1W, C2L)
+    let mut cb_override = cb_default.clone();
+    let mut override_ref = BTreeMap::new();
+    override_ref.insert(GnssSystem::Gps, ("C1W".to_string(), "C2L".to_string()));
+    override_ref.insert(GnssSystem::Glonass, ("C1P".to_string(), "C2P".to_string()));
+    cb_override.clock_reference = Some(ClockReferenceObservables {
+        per_system: override_ref,
+    });
+    let mut opts_b = PppCorrectionsOptions::new();
+    opts_b.code_bias = Some(cb_override);
+    let corr_b = build_ppp_corrections(&sp3, &ppp_epochs, rx, &opts_b).unwrap();
+
+    // Case C: PrecisePositioning single-epoch float solve with and without code_bias
+    let float_obs: Vec<FloatObservation> = gps_obs
+        .iter()
+        .map(|o| FloatObservation {
+            sat: o.satellite_id,
+            satellite_id: o.satellite_id.to_string(),
+            ambiguity_id: o.satellite_id.to_string(),
+            code_m: o.pseudorange_m,
+            phase_m: o.pseudorange_m + 10.0,
+            freq1_hz: F_L1_HZ,
+            freq2_hz: F_L2_HZ,
+            glonass_channel: None,
+            signals: None,
+        })
+        .collect();
+    let float_epoch = FloatEpoch {
+        epoch: civil_epoch,
+        jd_whole: jd_w,
+        jd_fraction: jd_f,
+        t_rx_j2000_s: t_rx,
+        observations: float_obs.clone(),
+    };
+
+    let init_pos = [rx[0] + 10.0, rx[1] - 10.0, rx[2] + 10.0];
+    let init_amb: BTreeMap<String, f64> = float_obs
+        .iter()
+        .map(|o| (o.ambiguity_id.clone(), o.phase_m - o.code_m))
+        .collect();
+    let init_state = FloatState {
+        position_m: init_pos,
+        clocks_m: vec![0.0],
+        ambiguities_m: init_amb,
+        ztd_m: 0.0,
+        tropo_gradient_north_m: 0.0,
+        tropo_gradient_east_m: 0.0,
+        residual_ionosphere_m: BTreeMap::new(),
+    };
+    let weights = MeasurementWeights {
+        code: 1.0,
+        phase: 100.0,
+        elevation_weighting: false,
+    };
+    let tropo = TroposphereOptions::disabled();
+    let mut solve_opts = FloatSolveOptions::default();
+    solve_opts.max_iterations = 8;
+    solve_opts.position_tolerance_m = 1.0e-4;
+    solve_opts.clock_tolerance_m = 1.0e-4;
+    solve_opts.ambiguity_tolerance_m = 1.0e-4;
+    solve_opts.ztd_tolerance_m = 1.0e-4;
+
+    let base_cfg = FloatSolveConfig::new(
+        weights,
+        tropo.clone(),
+        RangeCorrections::disabled(),
+        solve_opts,
+        None,
+        false,
+        false,
+    );
+    let base_sol =
+        solve_float_epoch(&sp3, float_epoch.clone(), init_state.clone(), base_cfg).unwrap();
+
+    let mut cb_solve = CodeBiasOptions::new(bias_set);
+    cb_solve
+        .used_observables_default
+        .insert(GnssSystem::Gps, ("C1C".to_string(), "C2W".to_string()));
+    let mut ppp_solve_opts = PppCorrectionsOptions::new();
+    ppp_solve_opts.code_bias = Some(cb_solve);
+    let lookup = build_ppp_lookup(&sp3, &[float_epoch.clone()], init_pos, &ppp_solve_opts).unwrap();
+    let mut corr_solve = RangeCorrections::disabled();
+    corr_solve.ppp = lookup;
+    let biased_cfg =
+        FloatSolveConfig::new(weights, tropo, corr_solve, solve_opts, None, false, false);
+    let biased_sol = solve_float_epoch(&sp3, float_epoch, init_state, biased_cfg).unwrap();
+    assert_ne!(
+        base_sol.position_m[0].to_bits(),
+        biased_sol.position_m[0].to_bits()
+    );
+
+    let enc_cb = |entries: &[sidereon_core::ppp_corrections::SatScalarCorrection]| {
+        entries
+            .iter()
+            .map(|e| (e.sat.to_string(), Value::String(h(e.value_m))))
+            .collect::<serde_json::Map<String, Value>>()
+    };
+
+    json!({
+        "bias_sinex_text": bias_sinex_text,
+        "rx": hv(&rx),
+        "init_pos": hv(&init_pos),
+        "first_gps": first_gps.to_string(),
+        "glo_channel": glo_channel,
+        "glo_f1_hz": h(glo_f1_hz),
+        "glo_f2_hz": h(glo_f2_hz),
+        "gps_obs": gps_obs.iter().map(|o| json!([o.satellite_id.to_string(), h(o.pseudorange_m)])).collect::<Vec<_>>(),
+        "default_code_bias_m": enc_cb(&corr_a.code_bias_m),
+        "default_warning_sat": corr_a.diagnostics.warnings[0].at.satellite,
+        "default_warning_count": corr_a.diagnostics.warnings.len(),
+        "override_code_bias_m": enc_cb(&corr_b.code_bias_m),
+        "base_float_position_m": hv(&base_sol.position_m),
+        "base_float_clock_m": h(base_sol.epoch_clocks_m[0]),
+        "biased_float_position_m": hv(&biased_sol.position_m),
+        "biased_float_clock_m": h(biased_sol.epoch_clocks_m[0]),
+        "biased_float_code_rms_m": h(biased_sol.code_rms_m),
     })
 }

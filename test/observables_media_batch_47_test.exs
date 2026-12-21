@@ -88,9 +88,24 @@ defmodule Sidereon.ObservablesMediaBatch47Test do
     assert Observables.predict_batch_detailed(ctx.sp3, dt_reqs_utc, parallel: false) == sp3_serial
     assert Observables.predict_batch_detailed(ctx.sp3, dt_reqs_off, parallel: false) == sp3_serial
 
+    # SP3 predict_batch & predict_batch_detailed isolate overflowing receiver coords per row
+    first_sat = hd(ctx.golden["sp3_sats"])
+    huge_int = Integer.pow(10, 400)
+    mixed_reqs = [{first_sat, ctx.rx, sp3_epoch}, {first_sat, {huge_int, 0.0, 0.0}, sp3_epoch}]
+    [{:ok, ok_s}, {:error, :invalid_receiver}] = Observables.predict_batch(ctx.sp3, mixed_reqs, parallel: false)
+    [{:ok, ok_p}, {:error, :invalid_receiver}] = Observables.predict_batch(ctx.sp3, mixed_reqs, parallel: true)
+    assert ok_s == ok_p
+
+    [{:ok, det_s}, {:error, %{family: "ElixirInputError", reason: :invalid_receiver}}] =
+      Observables.predict_batch_detailed(ctx.sp3, mixed_reqs, parallel: false)
+
+    [{:ok, det_p}, {:error, %{family: "ElixirInputError", reason: :invalid_receiver}}] =
+      Observables.predict_batch_detailed(ctx.sp3, mixed_reqs, parallel: true)
+
+    assert det_s == det_p
+
     # predict_batch_with_media validates call-level options even on empty or all-invalid batches,
     # surfaces typed errors on non-IONEX refs, and returns structured error maps in detailed form
-    first_sat = hd(ctx.golden["sp3_sats"])
     bad_ref = make_ref()
 
     assert {:error, :invalid_input} =

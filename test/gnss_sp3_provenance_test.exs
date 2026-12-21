@@ -632,6 +632,37 @@ defmodule Sidereon.GNSS.SP3ProvenanceTest do
       assert :ok = Data.verify_merge_report(class_report)
     end
 
+    explicit_bound = 1500.0
+
+    explicit_options =
+      fixture_policy_opts(fixture["merge_policy"])
+      |> Keyword.put(:verify_continuity, max_speed_m_s: explicit_bound, residual_tolerance_m: nil)
+      |> Keyword.put(:provenance, :full)
+
+    explicit_report =
+      fixture
+      |> update_in(["merge_policy", "verify_continuity"], fn vc ->
+        vc |> Map.put("orbit_class", nil) |> Map.put("max_speed_m_s", explicit_bound)
+      end)
+      |> update_in(
+        ["merge_report", "continuity", "defects"],
+        &Enum.map(&1, fn d -> rebind_speed_defect(d, explicit_bound) end)
+      )
+      |> update_in(
+        ["merge_report", "continuity", "violations"],
+        &Enum.map(&1, fn v ->
+          %{v | "defect" => rebind_speed_defect(v["defect"], explicit_bound)}
+        end)
+      )
+      |> rebind_fixture_policy(explicit_options)
+
+    assert :ok = Data.verify_merge_report(explicit_report)
+
+    assert {:error, {:invalid_field, {:merge_policy, :verify_continuity, :max_speed_m_s}}} =
+             Data.verify_merge_report(
+               put_in(explicit_report, ["merge_policy", "verify_continuity", "orbit_class"], "meo_gnss")
+             )
+
     wrong_class_bound =
       fixture
       |> update_in(

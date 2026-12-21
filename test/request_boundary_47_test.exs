@@ -6,11 +6,14 @@ defmodule Sidereon.RequestBoundary47Test do
 
   alias Sidereon.GNSS.{
     Antex,
+    Bias,
     Broadcast,
     DGNSS,
     Ionosphere,
     Observables,
     Positioning,
+    PPPCorrections,
+    PrecisePositioning,
     QC,
     RTK,
     SP3,
@@ -25,8 +28,9 @@ defmodule Sidereon.RequestBoundary47Test do
   alias Sidereon.GNSS.RINEX.Observations
   alias Sidereon.GNSS.SBAS
   alias Sidereon.GNSS.SBAS.IonoGrid
-  alias Sidereon.GNSS.Time.{Ccsds, RtklibEpoch}
+  alias Sidereon.GNSS.Time.{Ccsds, ExactEpoch, RtklibEpoch}
   alias Sidereon.Propagator.PropagationContext
+  alias Sidereon.SpaceWeather
   alias Sidereon.Test.CoreGolden
 
   @fixtures Path.expand("fixtures", __DIR__)
@@ -775,6 +779,158 @@ defmodule Sidereon.RequestBoundary47Test do
                    rover: %{antenna: empty_pcv_antenna, frequency: "G01"}
                  }
                })
+
+      ambiguity_satellites = %{"G02" => "G02", "G03" => "G03", "G04" => "G04", "G05" => "G05"}
+      wavelengths_m = %{"G02" => 0.19, "G03" => 0.19, "G04" => 0.19, "G05" => 0.19}
+      offsets_m = %{"G02" => 0.0, "G03" => 0.0, "G04" => 0.0, "G05" => 0.0}
+
+      assert {:error, {:receiver_antenna, :missing_pcv}} =
+               RTK.solve_rtk_fixed(%{
+                 epochs: [epoch],
+                 base: base,
+                 ambiguity_ids: ["G02", "G03", "G04", "G05"],
+                 ambiguity_satellites: ambiguity_satellites,
+                 model: %{
+                   code_sigma_m: 0.3,
+                   phase_sigma_m: 0.003,
+                   stochastic_model: :simple,
+                   elevation_weighting?: false,
+                   sagnac?: true
+                 },
+                 initial_baseline_m: {0.0, 0.0, 0.0},
+                 wavelengths_m: wavelengths_m,
+                 offsets_m: offsets_m,
+                 options: %{max_iterations: 10},
+                 receiver_antenna_corrections: %{
+                   base: %{antenna: empty_pcv_antenna, frequency: "G01"},
+                   rover: %{antenna: empty_pcv_antenna, frequency: "G01"}
+                 }
+               })
+
+      # Degenerate zero-norm receiver position triggers ReceiverAntennaError::InvalidGeometry
+      # across float, fixed, and sequential update paths even with a valid PCV grid.
+      valid_pcv_antenna = %Antex.Antenna{
+        id: "TEST_VALID_PCV",
+        kind: :receiver,
+        type: "TEST_VALID_PCV",
+        serial: "",
+        frequencies: [
+          %Antex.Frequency{
+            frequency: "G01",
+            pco_m: {0.0, 0.0, 0.08},
+            pcv_samples: [
+              %{grid: :noazi, azimuth_deg: nil, zenith_deg: 0.0, value_m: 0.0},
+              %{grid: :noazi, azimuth_deg: nil, zenith_deg: 90.0, value_m: 0.0}
+            ],
+            rms: nil
+          }
+        ]
+      }
+
+      zero_base = {0.0, 0.0, 0.0}
+
+      assert {:error, {:receiver_antenna, :invalid_geometry}} =
+               RTK.solve_rtk_float(%{
+                 epochs: [epoch],
+                 base: zero_base,
+                 ambiguity_ids: ["G02", "G03", "G04", "G05"],
+                 model: %{
+                   code_sigma_m: 0.3,
+                   phase_sigma_m: 0.003,
+                   stochastic_model: :simple,
+                   elevation_weighting?: false,
+                   sagnac?: true
+                 },
+                 initial_baseline_m: {0.0, 0.0, 0.0},
+                 options: %{max_iterations: 10},
+                 receiver_antenna_corrections: %{
+                   base: %{antenna: valid_pcv_antenna, frequency: "G01"},
+                   rover: %{antenna: valid_pcv_antenna, frequency: "G01"}
+                 }
+               })
+
+      assert {:error, {:receiver_antenna, :invalid_geometry}} =
+               RTK.solve_rtk_fixed(%{
+                 epochs: [epoch],
+                 base: zero_base,
+                 ambiguity_ids: ["G02", "G03", "G04", "G05"],
+                 ambiguity_satellites: ambiguity_satellites,
+                 model: %{
+                   code_sigma_m: 0.3,
+                   phase_sigma_m: 0.003,
+                   stochastic_model: :simple,
+                   elevation_weighting?: false,
+                   sagnac?: true
+                 },
+                 initial_baseline_m: {0.0, 0.0, 0.0},
+                 wavelengths_m: wavelengths_m,
+                 offsets_m: offsets_m,
+                 options: %{max_iterations: 10},
+                 receiver_antenna_corrections: %{
+                   base: %{antenna: valid_pcv_antenna, frequency: "G01"},
+                   rover: %{antenna: valid_pcv_antenna, frequency: "G01"}
+                 }
+               })
+
+      arc_state = %RTK.ArcState{
+        version: 1,
+        references: %{"G" => "G01"},
+        sd_ambiguity_ids: ["G02", "G03", "G04", "G05"],
+        ambiguity_prior_sigma_m: 100.0,
+        epoch_count: 1,
+        baseline_m: {0.0, 0.0, 0.0},
+        sd_ambiguities_m: [0.0, 0.0, 0.0, 0.0],
+        information: for(i <- 0..6, j <- 0..6, do: if(i == j, do: 1.0e-4, else: 0.0)),
+        fixed_cycles: %{},
+        fixed_m: %{}
+      }
+
+      update_base_cfg = %{
+        base_m: base,
+        model: %{
+          code_sigma_m: 0.3,
+          phase_sigma_m: 0.003,
+          stochastic_model: :simple,
+          elevation_weighting?: false,
+          sagnac?: true
+        },
+        wavelengths_m: wavelengths_m,
+        offsets_m: offsets_m,
+        update_opts: %{
+          hold_sigma_m: 1.0e-4,
+          position_tol_m: 1.0e-4,
+          ambiguity_tol_m: 1.0e-4,
+          max_iterations: 10,
+          process_noise_baseline_sigma_m: 0.0,
+          ratio_threshold: 3.0,
+          dynamics_model: :constant_position,
+          float_only_systems: [],
+          ar_arming_sigma_m: nil,
+          report_residuals?: false
+        }
+      }
+
+      assert {:error, {:receiver_antenna, :missing_pcv}} =
+               RTK.update_epoch(
+                 arc_state,
+                 epoch,
+                 Map.put(update_base_cfg, :receiver_antenna_corrections, %{
+                   base: %{antenna: empty_pcv_antenna, frequency: "G01"},
+                   rover: %{antenna: empty_pcv_antenna, frequency: "G01"}
+                 })
+               )
+
+      assert {:error, {:receiver_antenna, :invalid_geometry}} =
+               RTK.update_epoch(
+                 arc_state,
+                 epoch,
+                 update_base_cfg
+                 |> Map.put(:base_m, zero_base)
+                 |> Map.put(:receiver_antenna_corrections, %{
+                   base: %{antenna: valid_pcv_antenna, frequency: "G01"},
+                   rover: %{antenna: valid_pcv_antenna, frequency: "G01"}
+                 })
+               )
     end
   end
 
@@ -832,6 +988,14 @@ defmodule Sidereon.RequestBoundary47Test do
         SppPlacementOptions.new(%{"G01" => 21_000_000.0, "G1" => 22_000_000.0})
       end
 
+      assert_raise ArgumentError, ~r/duplicate placement satellite/, fn ->
+        SppPlacementOptions.new(%{"G01" => 21_000_000.0, "G 1" => 22_000_000.0})
+      end
+
+      assert_raise ArgumentError, ~r/duplicate placement satellite/, fn ->
+        SppPlacementOptions.new([{"G01", 21_000_000.0}, {" G 1 ", 22_000_000.0}])
+      end
+
       epoch = ~N[2020-06-25 12:00:00]
 
       assert {:error, {:duplicate_placement_satellite, "G01"}} =
@@ -857,6 +1021,377 @@ defmodule Sidereon.RequestBoundary47Test do
                  %SppPlacementOptions{pseudoranges_m: %{"G01" => 21_000_000.0, "G1" => 22_000_000.0}},
                  epoch
                )
+    end
+  end
+
+  describe "PPP code_bias and glonass_channel on PPPCorrections and PrecisePositioning" do
+    test "PPPCorrections.build and PrecisePositioning.solve_float match core bit-for-bit with code_bias", ctx do
+      g = ctx.golden["section_33_ppp_code_bias"]
+      assert {:ok, bias_set} = Bias.parse_bias_sinex(g["bias_sinex_text"])
+      rx = CoreGolden.tuple3(g["rx"])
+      init_pos = CoreGolden.tuple3(g["init_pos"])
+      epoch = ~N[2020-06-24 01:00:00]
+      f1 = 1_575_420_000.0
+      f2 = 1_227_600_000.0
+      gps_obs = decode_obs(g["gps_obs"])
+
+      ppp_obs =
+        Enum.map(gps_obs, fn {sat, _pr} -> %{satellite_id: sat, f1_hz: f1, f2_hz: f2} end) ++
+          [
+            %{
+              satellite_id: "R01",
+              f1_hz: CoreGolden.f(g["glo_f1_hz"]),
+              f2_hz: CoreGolden.f(g["glo_f2_hz"]),
+              glonass_channel: g["glo_channel"]
+            },
+            %{satellite_id: "E05", f1_hz: f1, f2_hz: 1_176_450_000.0}
+          ]
+
+      epochs = [%{epoch: epoch, observations: ppp_obs}]
+
+      cb_default = %{
+        bias_set: bias_set,
+        used_observables_default: %{"G" => {"C1C", "C2W"}, :glonass => {"C1C", "C2C"}},
+        used_observables_per_sat: %{g["first_gps"] => {"C1W", "C2W"}}
+      }
+
+      assert {:ok, corr_a} = PPPCorrections.build(ctx.sp3_grg, epochs, rx, %{code_bias: cb_default})
+      assert map_size(corr_a.code_bias_m) == map_size(g["default_code_bias_m"])
+
+      for {sat, expected_hex} <- g["default_code_bias_m"] do
+        assert CoreGolden.bits(Map.fetch!(corr_a.code_bias_m, {sat, epoch})) === CoreGolden.bits(expected_hex)
+      end
+
+      assert length(corr_a.diagnostics.warnings) == g["default_warning_count"]
+      assert [%{at: %{record_index: 0, satellite: warn_sat}, kind: "missing_metadata"}] = corr_a.diagnostics.warnings
+      assert warn_sat == g["default_warning_sat"]
+
+      cb_override =
+        Map.put(cb_default, :clock_reference, %{
+          :gps => {"C1W", "C2L"},
+          "R" => {"C1P", "C2P"}
+        })
+
+      assert {:ok, corr_b} = PPPCorrections.build(ctx.sp3_grg, epochs, rx, code_bias: cb_override)
+
+      for {sat, expected_hex} <- g["override_code_bias_m"] do
+        assert CoreGolden.bits(Map.fetch!(corr_b.code_bias_m, {sat, epoch})) === CoreGolden.bits(expected_hex)
+      end
+
+      # PrecisePositioning.solve_float with and without code_bias matches core bit-for-bit.
+      float_obs =
+        Enum.map(gps_obs, fn {sat, pr} ->
+          %{
+            satellite_id: sat,
+            code_m: pr,
+            phase_m: pr + 10.0,
+            f1_hz: f1,
+            f2_hz: f2
+          }
+        end)
+
+      {ix, iy, iz} = init_pos
+      base_opts = [initial_guess: {ix, iy, iz, 0.0}]
+
+      assert {:ok, base_sol} = PrecisePositioning.solve_float(ctx.sp3_grg, float_obs, epoch, base_opts)
+      assert_pos_bits(base_sol.position, g["base_float_position_m"])
+      assert CoreGolden.bits(base_sol.rx_clock_m) === CoreGolden.bits(g["base_float_clock_m"])
+
+      cb_solve = %{
+        bias_set: bias_set,
+        used_observables_default: %{"G" => {"C1C", "C2W"}}
+      }
+
+      assert {:ok, biased_sol} =
+               PrecisePositioning.solve_float(ctx.sp3_grg, float_obs, epoch, base_opts ++ [code_bias: cb_solve])
+
+      assert_pos_bits(biased_sol.position, g["biased_float_position_m"])
+      assert CoreGolden.bits(biased_sol.rx_clock_m) === CoreGolden.bits(g["biased_float_clock_m"])
+      assert CoreGolden.bits(biased_sol.metadata.code_rms_m) === CoreGolden.bits(g["biased_float_code_rms_m"])
+      assert biased_sol.position != base_sol.position
+
+      # Error paths on both PPPCorrections and PrecisePositioning.
+      assert {:error, {:invalid_option, :code_bias}} =
+               PPPCorrections.build(ctx.sp3_grg, epochs, rx, %{code_bias: :bad})
+
+      assert {:error, {:invalid_option, :code_bias}} =
+               PPPCorrections.build(ctx.sp3_grg, epochs, rx, %{code_bias: %{bias_set: bias_set, unknown: 1}})
+
+      assert {:error, {:invalid_option, :code_bias}} =
+               PPPCorrections.build(ctx.sp3_grg, epochs, rx, %{
+                 code_bias: %{
+                   bias_set: bias_set,
+                   used_observables_per_sat: %{"G01" => {"C1C", "C2W"}, "G 1" => {"C1W", "C2W"}}
+                 }
+               })
+
+      assert {:error, {:invalid_option, :code_bias}} =
+               PPPCorrections.build(ctx.sp3_grg, epochs, rx, %{
+                 code_bias: %{
+                   bias_set: bias_set,
+                   used_observables_default: %{"G" => {"C1C", "C2W"}, :gps => {"C1W", "C2W"}}
+                 }
+               })
+
+      assert {:error, {:invalid_option, :unknown_key}} =
+               PPPCorrections.build(ctx.sp3_grg, epochs, rx, %{unknown_key: true})
+
+      assert {:error, :missing_clock_reference} =
+               PPPCorrections.build(ctx.sp3_grg, epochs, rx, %{
+                 code_bias: Map.put(cb_default, :clock_reference, %{})
+               })
+
+      assert {:error, {:code_bias_observable, 0, _, _, "frequency mismatch"}} =
+               PPPCorrections.build(
+                 ctx.sp3_grg,
+                 [%{epoch: epoch, observations: [%{satellite_id: g["first_gps"], f1_hz: f2, f2_hz: f1}]}],
+                 rx,
+                 %{code_bias: cb_default}
+               )
+
+      assert {:error, {:invalid_field, :glonass_channel, 200}} =
+               PPPCorrections.build(
+                 ctx.sp3_grg,
+                 [%{epoch: epoch, observations: [%{satellite_id: "R01", f1_hz: f1, f2_hz: f2, glonass_channel: 200}]}],
+                 rx,
+                 %{code_bias: cb_default}
+               )
+
+      assert {:error, {:invalid_option, :code_bias}} =
+               PrecisePositioning.solve_float(ctx.sp3_grg, float_obs, epoch, base_opts ++ [code_bias: :bad])
+
+      assert {:error, :missing_clock_reference} =
+               PrecisePositioning.solve_float(
+                 ctx.sp3_grg,
+                 float_obs,
+                 epoch,
+                 base_opts ++ [code_bias: Map.put(cb_solve, :clock_reference, %{})]
+               )
+
+      bad_chan_obs = [Map.put(hd(float_obs), :glonass_channel, :bad) | tl(float_obs)]
+
+      assert {:error, {:invalid_field, :glonass_channel, :bad}} =
+               PrecisePositioning.solve_float(ctx.sp3_grg, bad_chan_obs, epoch, base_opts)
+    end
+  end
+
+  describe "SP3 ContinuityOptions SpeedBound::ExplicitMaxSpeed" do
+    test "check_continuity, continuity_verdict, merge, and persisted verification match core bit-for-bit", ctx do
+      g = ctx.golden["section_13_sp3_explicit_max_speed"]
+
+      assert {:ok, rep_low} =
+               SP3.check_continuity(ctx.sp3_grg, max_speed_m_s: g["low_bound_m_s"], residual_tolerance_m: nil)
+
+      assert rep_low.pairs_checked == g["low_pairs_checked"]
+      assert length(rep_low.defects) == g["low_defect_count"]
+      refute rep_low.attested?
+
+      for {got, exp} <- Enum.zip(Enum.take(rep_low.defects, 3), g["low_first_defects"]) do
+        assert got.kind == :speed_bound
+        assert got.satellite == exp["satellite"]
+        assert CoreGolden.bits(got.from_j2000_s) === CoreGolden.bits(exp["from_j2000_s"])
+        assert CoreGolden.bits(got.to_j2000_s) === CoreGolden.bits(exp["to_j2000_s"])
+        assert CoreGolden.bits(got.interval_s) === CoreGolden.bits(exp["interval_s"])
+        assert CoreGolden.bits(got.displacement_m) === CoreGolden.bits(exp["displacement_m"])
+        assert CoreGolden.bits(got.implied_speed_m_s) === CoreGolden.bits(exp["implied_speed_m_s"])
+        assert CoreGolden.bits(got.bound_m_s) === CoreGolden.bits(exp["bound_m_s"])
+      end
+
+      assert {:ok, rep_high} =
+               SP3.check_continuity(ctx.sp3_grg, max_speed_m_s: g["high_bound_m_s"], residual_tolerance_m: nil)
+
+      assert rep_high.pairs_checked == g["high_pairs_checked"]
+      assert length(rep_high.defects) == g["high_defect_count"]
+      assert rep_high.attested?
+
+      assert {:ok, rep_zero} = SP3.check_continuity(ctx.sp3_grg, max_speed_m_s: 0.0, residual_tolerance_m: nil)
+      assert rep_zero.pairs_checked == g["zero_pairs_checked"]
+      assert length(rep_zero.defects) == g["zero_defect_count"]
+
+      assert {:ok, verdict} =
+               SP3.continuity_verdict(
+                 ctx.sp3_grg,
+                 CoreGolden.f(g["verdict_from_s"]),
+                 CoreGolden.f(g["verdict_through_s"]),
+                 max_speed_m_s: g["low_bound_m_s"],
+                 residual_tolerance_m: nil
+               )
+
+      assert verdict.accepted == g["verdict_accepted"]
+      assert length(verdict.influencing_defects) == g["verdict_influencing_count"]
+      assert length(verdict.all_defects) == g["verdict_all_count"]
+
+      merge_opts = [
+        min_agree: 1,
+        clock_min_common: 1,
+        verify_continuity: [max_speed_m_s: g["low_bound_m_s"], residual_tolerance_m: nil]
+      ]
+
+      assert {:ok, _combined, merge_report} = SP3.merge([ctx.sp3_grg], merge_opts)
+      assert merge_report.continuity.pairs_checked == g["merge_pairs_checked"]
+      assert length(merge_report.continuity.defects) == g["merge_defect_count"]
+
+      assert {:ok, merge_verdict} =
+               SP3.merge_continuity_verdict(
+                 merge_report,
+                 CoreGolden.f(g["verdict_from_s"]),
+                 CoreGolden.f(g["verdict_through_s"])
+               )
+
+      assert merge_verdict.accepted == g["merge_verdict_accepted"]
+      assert length(merge_verdict.influencing_defects) == g["merge_verdict_influencing_count"]
+
+      # Conflicting, negative, non-finite, and unknown options are refused with typed errors.
+      assert {:error, {:continuity_options, %{field: :speed_bound, reason: :conflicting_speed_bound}}} =
+               SP3.check_continuity(ctx.sp3_grg, orbit_class: :meo_gnss, max_speed_m_s: 1500.0)
+
+      assert {:error, {:continuity_options, %{field: :speed_bound, reason: :negative}}} =
+               SP3.check_continuity(ctx.sp3_grg, max_speed_m_s: -1.0)
+
+      assert {:error, {:continuity_options, %{field: :speed_bound, reason: :not_numeric_or_finite}}} =
+               SP3.check_continuity(ctx.sp3_grg, max_speed_m_s: :bad)
+
+      assert {:error, {:continuity_options, %{field: :speed_bound, reason: :not_numeric_or_finite}}} =
+               SP3.check_continuity(ctx.sp3_grg, max_speed_m_s: Integer.pow(10, 400))
+
+      assert {:error, {:invalid_option, :unknown_key}} =
+               SP3.check_continuity(ctx.sp3_grg, unknown_key: 1)
+
+      assert {:error, {:invalid_verify_continuity, {:continuity_options, %{field: :speed_bound, reason: :negative}}}} =
+               SP3.merge([ctx.sp3_grg], min_agree: 1, verify_continuity: [max_speed_m_s: -5.0])
+
+      assert {:error,
+              {:invalid_verify_continuity,
+               {:continuity_options, %{field: :speed_bound, reason: :conflicting_speed_bound}}}} =
+               SP3.merge([ctx.sp3_grg],
+                 min_agree: 1,
+                 verify_continuity: [orbit_class: :leo, max_speed_m_s: 1500.0]
+               )
+    end
+  end
+
+  describe "Broadcast extra ionosphere options refused consistently across positioning, QC, and static solves" do
+    test "solve, solve_exact, fde, robust_fde, and StaticPositioning refuse SP3-only iono options on Broadcast", ctx do
+      obs = decode_obs(ctx.golden["section_3_spp_and_dgnss"]["gps_obs"])
+      epoch = ~N[2020-06-25 12:00:00]
+      {:ok, exact_ep} = ExactEpoch.from_civil(2020, 6, 25, 12, 0, 0.0)
+      {:ok, sbas_grid} = IonoGrid.new([{55.0, 10.0, 2.5, 0.25, 0.0}], 1)
+
+      cases = [
+        {:beidou_klobuchar, :garbage},
+        {:galileo_nequick, :garbage},
+        {:sbas_iono_grid, sbas_grid},
+        {:sbas_iono_grid, :garbage}
+      ]
+
+      for {key, val} <- cases do
+        assert {:error, {:unsupported_option, ^key}} =
+                 Positioning.solve(ctx.nav, obs, epoch, [{key, val}])
+
+        assert {:error, {:unsupported_option, ^key}} =
+                 Positioning.solve_at_exact_epoch(ctx.nav, obs, epoch, exact_ep, [{key, val}])
+
+        assert {:error, {:unsupported_option, ^key}} =
+                 QC.fde(ctx.nav, obs, epoch, [{:weights, :unit}, {key, val}])
+
+        assert {:error, {:unsupported_option, ^key}} =
+                 QC.robust_fde(ctx.nav, obs, epoch, [{:weights, :unit}, {key, val}])
+
+        assert {:error, {:unsupported_option, ^key}} =
+                 StaticPositioning.solve(ctx.nav, [{obs, epoch}], [{key, val}])
+
+        assert {:error, {:unsupported_option, ^key}} =
+                 StaticPositioning.solve(ctx.nav, [{obs, epoch, [{key, val}]}], [])
+      end
+    end
+  end
+
+  describe "SPP RINEX/RTCM Huber and assembly option validation" do
+    test "invalid Huber and robust tuning returns typed option errors instead of arithmetic strings", ctx do
+      msm_msg = %{
+        system: "G",
+        header: %{epoch_time: 0},
+        satellites: [],
+        signals: [],
+        cell_mask: []
+      }
+
+      map_epoch = fn _, _ -> nil end
+
+      for {opts, expected_key} <- [
+            {[huber: true, huber_outer_tol_m: :bad], :huber_outer_tol_m},
+            {[huber: true, huber_outer_tol_m: -1.0], :huber_outer_tol_m},
+            {[huber: true, huber_outer_tol_m: 0.0], :huber_outer_tol_m},
+            {[huber_outer_tol_m: -1.0], :huber_outer_tol_m},
+            {[huber: true, huber_k: :bad], :huber_k},
+            {[huber: true, huber_sigma: :bad], :huber_sigma},
+            {[huber: true, huber_max_iter: 0], :huber_max_iter},
+            {[huber: :bad], :huber},
+            {[robust: {-1.0, 1.0, 10, 1.0e-4}], :robust},
+            {[pressure_hpa: :bad], :pressure_hpa}
+          ] do
+        assert {:error, {:invalid_option, ^expected_key}} =
+                 SPP.solve_spp_from_rinex_obs(ctx.nav, ctx.obs, opts)
+
+        assert {:error, {:invalid_option, ^expected_key}} =
+                 SPP.spp_inputs_from_rinex_obs(ctx.nav, ctx.obs, opts)
+
+        assert {:error, {:invalid_option, ^expected_key}} =
+                 SPP.spp_inputs_from_rtcm_msm(ctx.nav, [msm_msg], map_epoch, opts)
+      end
+    end
+  end
+
+  describe "Drag.estimate_decay* option validation and error shapes" do
+    test "refuses unknown, invalid, and mode-mismatched options without raw strings or exceptions" do
+      state = %State{epoch_tdb_seconds: 0.0, position_km: {6_678.0, 0.0, 0.0}, velocity_km_s: {0.0, 7.726, 0.0}}
+      {:ok, drag} = Drag.from_bc_factor(0.02)
+      context = PropagationContext.new()
+
+      csv = """
+      DATE,BSRN,ND,KP1,KP2,KP3,KP4,KP5,KP6,KP7,KP8,KP_SUM,AP1,AP2,AP3,AP4,AP5,AP6,AP7,AP8,AP_AVG,CP,C9,ISN,F10.7_OBS,F10.7_ADJ,F10.7_DATA_TYPE,F10.7_OBS_CENTER81,F10.7_OBS_LAST81,F10.7_ADJ_CENTER81,F10.7_ADJ_LAST81
+      2000-01-01,1,1,10,10,10,10,10,10,10,10,80,4,4,4,4,4,4,4,4,4,0.0,0,10,100.0,101.0,OBS,99.0,98.0,102.0,103.0
+      """
+
+      {:ok, sw_table} = SpaceWeather.parse(csv)
+
+      assert {:error, {:invalid_option, :force_model}} =
+               Drag.estimate_decay(state, drag, force_model: :bogus)
+
+      assert {:error, {:invalid_option, :unknown_opt}} =
+               Drag.estimate_decay(state, drag, unknown_opt: 1)
+
+      assert {:error, {:invalid_option, :space_weather_table}} =
+               Drag.estimate_decay(state, drag, space_weather_table: :bad)
+
+      assert {:error, {:invalid_option, :space_weather_policy}} =
+               Drag.estimate_decay(state, drag, space_weather_policy: [allow_not_observed: true])
+
+      assert {:error, {:invalid_option, :space_weather_policy}} =
+               Drag.estimate_decay(state, drag, space_weather_table: sw_table, space_weather_policy: :bad)
+
+      assert {:error, {:invalid_option, :opts}} =
+               Drag.estimate_decay(state, drag, :not_a_list)
+
+      assert {:error,
+              %Drag.DecayError{kind: :invalid_option, detail: %{reason: {:invalid_option, :space_weather_table}}}} =
+               Drag.estimate_decay_with_context(state, drag, context, space_weather_table: :bad)
+
+      assert {:error, %Drag.DecayError{kind: :invalid_option, detail: %{reason: {:invalid_option, :unknown_opt}}}} =
+               Drag.estimate_decay_with_context(state, drag, context, unknown_opt: 1)
+
+      assert {:error, %Drag.DecayError{kind: :invalid_option, detail: %{reason: {:invalid_option, :opts}}}} =
+               Drag.estimate_decay_with_source_and_context(state, drag, sw_table, context, :not_a_list)
+
+      assert {:error,
+              %Drag.DecayError{kind: :invalid_option, detail: %{reason: {:invalid_option, :space_weather_table}}}} =
+               Drag.estimate_decay_with_source_and_context(state, drag, sw_table, context,
+                 space_weather_table: sw_table
+               )
+
+      assert {:error,
+              %Drag.DecayError{kind: :invalid_option, detail: %{reason: {:invalid_option, :space_weather_policy}}}} =
+               Drag.estimate_decay_with_source_and_context(state, drag, sw_table, context, space_weather_policy: :bad)
     end
   end
 end
