@@ -774,6 +774,120 @@ defmodule Sidereon.BodyFrames47Test do
              BodyFrames.observe_from_body_surface(apollo11_obs, me_440, {:spk, ctx.spk, 999})
   end
 
+  test "independent accessors keep finite results when sibling quantities overflow", ctx do
+    # IlluminationAngles: overflow in one degree conversion does not crash or reject finite siblings
+    finite_ref = %IlluminationAngles{phase_rad: 0.25, incidence_rad: 0.5, emission_rad: 0.5}
+    {:ok, ref_phase_deg} = IlluminationAngles.phase_deg(finite_ref)
+    {:ok, ref_inc_deg} = IlluminationAngles.incidence_deg(finite_ref)
+    {:ok, ref_em_deg} = IlluminationAngles.emission_deg(finite_ref)
+    {:ok, ref_el_deg} = IlluminationAngles.illuminator_elevation_deg(finite_ref)
+
+    phase_overflow = %IlluminationAngles{phase_rad: 1.0e308, incidence_rad: 0.0, emission_rad: 0.5}
+    assert {:error, %BodyFrameError{kind: :non_finite}} = IlluminationAngles.phase_deg(phase_overflow)
+    assert {:ok, 0.0} == IlluminationAngles.incidence_deg(phase_overflow)
+    assert {:ok, ^ref_em_deg} = IlluminationAngles.emission_deg(phase_overflow)
+    assert {:ok, 90.0} == IlluminationAngles.illuminator_elevation_deg(phase_overflow)
+
+    inc_overflow = %IlluminationAngles{phase_rad: 0.25, incidence_rad: 1.0e308, emission_rad: 0.5}
+    assert {:error, %BodyFrameError{kind: :non_finite}} = IlluminationAngles.incidence_deg(inc_overflow)
+    assert {:error, %BodyFrameError{kind: :non_finite}} = IlluminationAngles.illuminator_elevation_deg(inc_overflow)
+    assert {:ok, ^ref_phase_deg} = IlluminationAngles.phase_deg(inc_overflow)
+    assert {:ok, ^ref_em_deg} = IlluminationAngles.emission_deg(inc_overflow)
+
+    em_overflow = %IlluminationAngles{phase_rad: 0.25, incidence_rad: 0.5, emission_rad: 1.0e308}
+    assert {:error, %BodyFrameError{kind: :non_finite}} = IlluminationAngles.emission_deg(em_overflow)
+    assert {:ok, ^ref_phase_deg} = IlluminationAngles.phase_deg(em_overflow)
+    assert {:ok, ^ref_inc_deg} = IlluminationAngles.incidence_deg(em_overflow)
+    assert {:ok, ^ref_el_deg} = IlluminationAngles.illuminator_elevation_deg(em_overflow)
+
+    # BodyEllipsoid: biaxial?/1 succeeds even when flattening/1 overflows
+    {:ok, extreme_biaxial} = BodyEllipsoid.triaxial(1.0e-308, 1.0e-308, 1.0e308)
+    assert {:ok, true} == BodyEllipsoid.biaxial?(extreme_biaxial)
+    assert {:error, %BodyFrameError{kind: :non_finite}} = BodyEllipsoid.flattening(extreme_biaxial)
+
+    {:ok, extreme_triaxial} = BodyEllipsoid.triaxial(1.0e-308, 2.0e-308, 1.0e308)
+    assert {:ok, false} == BodyEllipsoid.biaxial?(extreme_triaxial)
+    assert {:error, %BodyFrameError{kind: :non_finite}} = BodyEllipsoid.flattening(extreme_triaxial)
+
+    # PlanetocentricPosition & PlanetographicPosition: latitude_deg/1 succeeds when longitude_deg overflows
+    {:ok, pc_ref} = PlanetocentricPosition.from_radians(0.0, 0.5, 3400.0)
+    {:ok, pc_lat_ref} = PlanetocentricPosition.latitude_deg(pc_ref)
+    {:ok, pc_huge_lon} = PlanetocentricPosition.from_radians(1.0e308, 0.5, 3400.0)
+    assert {:ok, ^pc_lat_ref} = PlanetocentricPosition.latitude_deg(pc_huge_lon)
+    assert {:error, %BodyFrameError{kind: :non_finite}} = PlanetocentricPosition.longitude_east_deg(pc_huge_lon)
+
+    {:ok, pgr_ref} = PlanetographicPosition.from_radians(0.0, 0.5, 0.0, :east)
+    {:ok, pgr_lat_ref} = PlanetographicPosition.latitude_deg(pgr_ref)
+    {:ok, pgr_huge_lon} = PlanetographicPosition.from_radians(1.0e308, 0.5, 0.0, :east)
+    assert {:ok, ^pgr_lat_ref} = PlanetographicPosition.latitude_deg(pgr_huge_lon)
+    assert {:error, %BodyFrameError{kind: :non_finite}} = PlanetographicPosition.longitude_deg(pgr_huge_lon)
+
+    # PckTransform: state_transform_6x6/1 succeeds even when xf2rav angular velocity overflows
+    rot_huge = [[1.0e200, 0.0, 0.0], [0.0, 1.0e200, 0.0], [0.0, 0.0, 1.0e200]]
+    rate_huge = [[0.0, 1.0e200, 0.0], [-1.0e200, 0.0, 0.0], [0.0, 0.0, 0.0]]
+
+    tf_huge = %PckTransform{
+      frame_id: 31_008,
+      base_frame_id: 1,
+      et_tdb_s: 0.0,
+      rotation: rot_huge,
+      rotation_rate: rate_huge
+    }
+
+    expected_m6 = [
+      [1.0e200, 0.0, 0.0, 0.0, 0.0, 0.0],
+      [0.0, 1.0e200, 0.0, 0.0, 0.0, 0.0],
+      [0.0, 0.0, 1.0e200, 0.0, 0.0, 0.0],
+      [0.0, 1.0e200, 0.0, 1.0e200, 0.0, 0.0],
+      [-1.0e200, 0.0, 0.0, 0.0, 1.0e200, 0.0],
+      [0.0, 0.0, 0.0, 0.0, 0.0, 1.0e200]
+    ]
+
+    assert {:ok, ^expected_m6} = PckTransform.state_transform_6x6(tf_huge)
+    assert {:error, %BodyFrameError{kind: :non_finite}} = PckTransform.angular_velocity_base_rad_s(tf_huge)
+
+    # IauOrientationAngles: wrapped-angle accessors succeed even when to_orientation/1 rate matrix overflows
+    {:ok, mars_angles} = BodyFrames.iau_orientation_angles(:mars, 0.0)
+    {:ok, ref_pm} = IauOrientationAngles.prime_meridian_0_2pi_rad(mars_angles)
+    {:ok, ref_ra} = IauOrientationAngles.pole_ra_0_2pi_rad(mars_angles)
+
+    huge_rate_angles = %{
+      mars_angles
+      | pole_ra_rate_rad_s: 1.7e308,
+        pole_dec_rate_rad_s: 1.7e308,
+        prime_meridian_rate_rad_s: 1.7e308
+    }
+
+    assert {:ok, ^ref_pm} = IauOrientationAngles.prime_meridian_0_2pi_rad(huge_rate_angles)
+    assert {:ok, ^ref_ra} = IauOrientationAngles.pole_ra_0_2pi_rad(huge_rate_angles)
+    assert {:error, %BodyFrameError{kind: :non_finite}} = IauOrientationAngles.to_orientation(huge_rate_angles)
+
+    # Invalid and wrong-resource PCK / pool handles return typed %PckError{} instead of raising
+    pool = BinaryPckKernels.new()
+    et = CoreGolden.f(ctx.golden["et_tdb_s"])
+
+    for bad_pck <- [%BinaryPck{handle: :bad}, %BinaryPck{handle: pool.handle}] do
+      assert {:error, %PckError{kind: :invalid_field}} = BinaryPck.file_record(bad_pck)
+      assert {:error, %PckError{kind: :invalid_field}} = BinaryPck.segments(bad_pck)
+      assert {:error, %PckError{kind: :invalid_field}} = BinaryPckKernels.push(pool, bad_pck)
+      assert {:error, %PckError{kind: :invalid_field}} = BodyFrames.moon_pa_orientation_from_pck(bad_pck, :de440, et)
+      assert {:error, %PckError{kind: :invalid_field}} = BodyFrames.moon_me_orientation_from_pck(bad_pck, :de440, et)
+    end
+
+    for bad_pool <- [%BinaryPckKernels{handle: :bad}, %BinaryPckKernels{handle: ctx.pck_moon_440.handle}] do
+      assert {:error, %PckError{kind: :invalid_field}} = BinaryPckKernels.push(bad_pool, ctx.pck_moon_440)
+      assert {:error, %PckError{kind: :invalid_field}} = BinaryPckKernels.len(bad_pool)
+      assert {:error, %PckError{kind: :invalid_field}} = BinaryPckKernels.empty?(bad_pool)
+      assert {:error, %PckError{kind: :invalid_field}} = BinaryPckKernels.kernels(bad_pool)
+
+      assert {:error, %PckError{kind: :invalid_field}} =
+               BodyFrames.moon_pa_orientation_from_kernels(bad_pool, :de440, et)
+
+      assert {:error, %PckError{kind: :invalid_field}} =
+               BodyFrames.moon_me_orientation_from_kernels(bad_pool, :de440, et)
+    end
+  end
+
   defp assert_pgr_matches(%PlanetographicPosition{} = actual, exp) do
     assert_f64_bits(actual.longitude_rad, exp["lon_rad"])
     assert_f64_bits(actual.latitude_rad, exp["lat_rad"])

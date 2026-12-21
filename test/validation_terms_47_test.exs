@@ -778,6 +778,12 @@ defmodule Sidereon.ValidationTerms47Test do
            fn -> BodyFixedFrame.center_body_id(bad_struct) end},
           {"BodyOrientation.state_transform_6x6", bf_err, fn -> BodyOrientation.state_transform_6x6(mars_orient) end,
            fn -> BodyOrientation.state_transform_6x6(bad_struct) end},
+          {"IauOrientationAngles.prime_meridian_0_2pi_rad", bf_err,
+           fn -> IauOrientationAngles.prime_meridian_0_2pi_rad(mars_angles) end,
+           fn -> IauOrientationAngles.prime_meridian_0_2pi_rad(bad_struct) end},
+          {"IauOrientationAngles.pole_ra_0_2pi_rad", bf_err,
+           fn -> IauOrientationAngles.pole_ra_0_2pi_rad(mars_angles) end,
+           fn -> IauOrientationAngles.pole_ra_0_2pi_rad(bad_struct) end},
           {"IauOrientationAngles.to_orientation", bf_err, fn -> IauOrientationAngles.to_orientation(mars_angles) end,
            fn -> IauOrientationAngles.to_orientation(bad_struct) end},
           {"BodyFrames.parse_daf_pck", pck_err,
@@ -796,6 +802,9 @@ defmodule Sidereon.ValidationTerms47Test do
            fn -> BinaryPck.segments(bad_struct) end},
           {"PckTransform.state_transform_6x6", bf_err, fn -> PckTransform.state_transform_6x6(pck_tf) end,
            fn -> PckTransform.state_transform_6x6(bad_struct) end},
+          {"PckTransform.angular_velocity_base_rad_s", bf_err,
+           fn -> PckTransform.angular_velocity_base_rad_s(pck_tf) end,
+           fn -> PckTransform.angular_velocity_base_rad_s(bad_struct) end},
           {"BinaryPckKernels.push", pck_err, fn -> BinaryPckKernels.push(bf_pool, bf_pck) end,
            fn -> BinaryPckKernels.push(bf_pool, bad_struct) end},
           {"BinaryPckKernels.len", pck_err, fn -> BinaryPckKernels.len(bf_pool) end,
@@ -806,8 +815,18 @@ defmodule Sidereon.ValidationTerms47Test do
            fn -> BodyFrames.moon_pa_to_me_matrix(:de999) end},
           {"BodyEllipsoid.from_iau_body", bf_err, fn -> BodyEllipsoid.from_iau_body(:mars) end,
            fn -> BodyEllipsoid.from_iau_body(:bogus) end},
+          {"BodyEllipsoid.biaxial?", bf_err, fn -> BodyEllipsoid.biaxial?(mars_ell) end,
+           fn -> BodyEllipsoid.biaxial?(bad_struct) end},
           {"BodyEllipsoid.flattening", bf_err, fn -> BodyEllipsoid.flattening(mars_ell) end,
            fn -> BodyEllipsoid.flattening(bad_struct) end},
+          {"PlanetocentricPosition.longitude_east_deg", bf_err, fn -> PlanetocentricPosition.longitude_east_deg(pc) end,
+           fn -> PlanetocentricPosition.longitude_east_deg(bad_struct) end},
+          {"PlanetocentricPosition.latitude_deg", bf_err, fn -> PlanetocentricPosition.latitude_deg(pc) end,
+           fn -> PlanetocentricPosition.latitude_deg(bad_struct) end},
+          {"PlanetographicPosition.longitude_deg", bf_err, fn -> PlanetographicPosition.longitude_deg(pgr) end,
+           fn -> PlanetographicPosition.longitude_deg(bad_struct) end},
+          {"PlanetographicPosition.latitude_deg", bf_err, fn -> PlanetographicPosition.latitude_deg(pgr) end,
+           fn -> PlanetographicPosition.latitude_deg(bad_struct) end},
           {"BodyFrames.planetocentric_to_body_fixed", bf_err,
            fn -> BodyFrames.planetocentric_to_body_fixed(mars_frame, pc) end,
            fn -> BodyFrames.planetocentric_to_body_fixed(mars_frame, bad_struct) end},
@@ -828,6 +847,13 @@ defmodule Sidereon.ValidationTerms47Test do
            fn -> BodyFrames.surface_illumination_angles(bad_struct, mars_pos, mars_sun_pos, mars_obs_pos) end},
           {"IlluminationAngles.phase_deg", bf_err, fn -> IlluminationAngles.phase_deg(illum) end,
            fn -> IlluminationAngles.phase_deg(bad_struct) end},
+          {"IlluminationAngles.incidence_deg", bf_err, fn -> IlluminationAngles.incidence_deg(illum) end,
+           fn -> IlluminationAngles.incidence_deg(bad_struct) end},
+          {"IlluminationAngles.emission_deg", bf_err, fn -> IlluminationAngles.emission_deg(illum) end,
+           fn -> IlluminationAngles.emission_deg(bad_struct) end},
+          {"IlluminationAngles.illuminator_elevation_deg", bf_err,
+           fn -> IlluminationAngles.illuminator_elevation_deg(illum) end,
+           fn -> IlluminationAngles.illuminator_elevation_deg(bad_struct) end},
           {"BodySurfaceObserver.local_enu_basis", bf_err, fn -> BodySurfaceObserver.local_enu_basis(moon_obs) end,
            fn -> BodySurfaceObserver.local_enu_basis(bad_struct) end},
           {"BodySurfaceObserver.look_angle_from_body_fixed", bf_err,
@@ -901,7 +927,42 @@ defmodule Sidereon.ValidationTerms47Test do
                Broadcast.parse_rinex_modern_records(File.read!(Path.join(@fixtures, "rinex_nav_modern/navic.rnx")))
 
              ModernBroadcastRecord.navic_l5_code_delay_s(r)
-           end, fn -> ModernBroadcastRecord.navic_l5_code_delay_s(bad_struct) end}
+           end, fn -> ModernBroadcastRecord.navic_l5_code_delay_s(bad_struct) end},
+          {"ModernBroadcastRecord.issue", any_error,
+           fn ->
+             {:ok, [r | _]} =
+               Broadcast.parse_rinex_modern_records(File.read!(Path.join(@fixtures, "rinex_nav_modern/beidou.rnx")))
+
+             ModernBroadcastRecord.issue(r)
+           end, fn -> ModernBroadcastRecord.issue(bad_struct) end},
+          {"ModernBroadcastRecord.validity_limit_s", any_error,
+           fn ->
+             {:ok, [r | _]} =
+               Broadcast.parse_rinex_modern_records(File.read!(Path.join(@fixtures, "rinex_nav_modern/beidou.rnx")))
+
+             ModernBroadcastRecord.validity_limit_s(r)
+           end, fn -> ModernBroadcastRecord.validity_limit_s(bad_struct) end},
+          {"ModernBroadcastRecord.usable?", any_error,
+           fn ->
+             {:ok, [r | _]} =
+               Broadcast.parse_rinex_modern_records(File.read!(Path.join(@fixtures, "rinex_nav_modern/beidou.rnx")))
+
+             ModernBroadcastRecord.usable?(r)
+           end, fn -> ModernBroadcastRecord.usable?(bad_struct) end},
+          {"ModernBroadcastRecord.delta_a_m", any_error,
+           fn ->
+             {:ok, [r | _]} =
+               Broadcast.parse_rinex_modern_records(File.read!(Path.join(@fixtures, "rinex_nav_modern/beidou.rnx")))
+
+             ModernBroadcastRecord.delta_a_m(r)
+           end, fn -> ModernBroadcastRecord.delta_a_m(bad_struct) end},
+          {"ModernBroadcastRecord.transmission_time_sow", any_error,
+           fn ->
+             {:ok, [r | _]} =
+               Broadcast.parse_rinex_modern_records(File.read!(Path.join(@fixtures, "rinex_nav_modern/beidou.rnx")))
+
+             ModernBroadcastRecord.transmission_time_sow(r)
+           end, fn -> ModernBroadcastRecord.transmission_time_sow(bad_struct) end}
         ]
 
     for {label, check_err, valid_fn, invalid_fn} <- pairs do

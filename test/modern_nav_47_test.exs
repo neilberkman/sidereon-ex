@@ -1,6 +1,8 @@
 defmodule Sidereon.ModernNav47Test do
   use ExUnit.Case, async: true
 
+  import Bitwise
+
   alias Sidereon.GNSS.Broadcast
 
   alias Sidereon.GNSS.Broadcast.{
@@ -282,6 +284,29 @@ defmodule Sidereon.ModernNav47Test do
     assert {:ok, 3600.0} == ModernBroadcastRecord.validity_limit_s(rec)
     assert {:ok, 18.0} == ModernBroadcastRecord.transmission_time_sow(rec)
 
+    # Valid record whose delta_a_m overflows keeps finite siblings and returns :non_finite_result for delta_a_m/1
+    {:ok, huge_sqrt_a_rec} =
+      ModernBroadcastRecord.new(
+        "C19",
+        :beidou_cnav1,
+        epoch,
+        toc,
+        toc,
+        %{elements | sqrt_a: 1.0e200},
+        clock,
+        fields,
+        adot_m_s: 0.0,
+        delta_n_dot_rad_s2: 0.0,
+        health: 0,
+        stated_transmission_time_sow: 18.0
+      )
+
+    assert {:ok, 3} == ModernBroadcastRecord.issue(huge_sqrt_a_rec)
+    assert {:ok, 3600.0} == ModernBroadcastRecord.validity_limit_s(huge_sqrt_a_rec)
+    assert {:ok, false} == ModernBroadcastRecord.usable?(huge_sqrt_a_rec)
+    assert {:ok, 18.0} == ModernBroadcastRecord.transmission_time_sow(huge_sqrt_a_rec)
+    assert {:error, :non_finite_result} == ModernBroadcastRecord.delta_a_m(huge_sqrt_a_rec)
+
     # Disallowed fields and out-of-range values refused on new() and to_rinex()
     assert {:error, {:invalid_input, msg}} =
              ModernBroadcastRecord.new(
@@ -550,6 +575,34 @@ defmodule Sidereon.ModernNav47Test do
                ionosphere: false,
                troposphere: false
              )
+
+    # Broadcast.modern_records/1 raises descriptive ArgumentError on non-struct and invalid handles
+    assert_raise ArgumentError, ~r/could not read modern broadcast records/, fn ->
+      Broadcast.modern_records(:bad)
+    end
+
+    assert_raise ArgumentError, ~r/could not read modern broadcast records/, fn ->
+      Broadcast.modern_records(%Broadcast{handle: :bad})
+    end
+
+    assert_raise ArgumentError, ~r/could not read modern broadcast records/, fn ->
+      Broadcast.modern_records(%Broadcast{handle: make_ref()})
+    end
+
+    # Non-finite epochs return :non_finite_input consistently on modern selection calls
+    for probe <- [:nan, :infinity, :neg_infinity, 1 <<< 2000] do
+      assert {:error, :non_finite_input} == Broadcast.select_modern_record_at(store_modern, "C19", probe)
+
+      assert {:error, :non_finite_input} ==
+               Broadcast.select_modern_by_issue_at(store_modern, "C19", :beidou_cnav1, 0, probe)
+    end
+
+    for bad_epoch <- ["2026-01-04", :other_atom, %URI{}] do
+      assert {:error, :invalid_input} == Broadcast.select_modern_record_at(store_modern, "C19", bad_epoch)
+
+      assert {:error, :invalid_input} ==
+               Broadcast.select_modern_by_issue_at(store_modern, "C19", :beidou_cnav1, 0, bad_epoch)
+    end
   end
 
   defp assert_record_matches(%ModernBroadcastRecord{} = rec, exp) do
