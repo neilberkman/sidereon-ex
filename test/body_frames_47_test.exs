@@ -948,6 +948,122 @@ defmodule Sidereon.BodyFrames47Test do
     end
   end
 
+  test "non-finite PCK segment bounds return PckError.invalid_double_field", ctx do
+    # Confirm segment 0 start_et/stop_et sit at DAF summary record 2 (offset 1048)
+    {:ok, orig_segs} = BinaryPck.segments(ctx.pck_moon_440)
+    [seg0 | _] = orig_segs
+
+    <<prefix::binary-size(1048), orig_start::float-little-64, orig_stop::float-little-64, rest::binary>> =
+      ctx.moon_440_bytes
+
+    assert orig_start == seg0.start_et
+    assert orig_stop == seg0.stop_et
+
+    orig_start_bytes = <<orig_start::float-little-64>>
+    orig_stop_bytes = <<orig_stop::float-little-64>>
+
+    non_finite_doubles = [
+      {:nan, <<0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xF8, 0x7F>>},
+      {:infinity, <<0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xF0, 0x7F>>},
+      {:neg_infinity, <<0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xF0, 0xFF>>}
+    ]
+
+    for {expected_val, bad_bits} <- non_finite_doubles do
+      patched_start = prefix <> bad_bits <> orig_stop_bytes <> rest
+      patched_stop = prefix <> orig_start_bytes <> bad_bits <> rest
+
+      assert {:error,
+              %PckError{kind: :invalid_double_field, detail: %{field: "segment start ET", value: ^expected_val}}} =
+               BodyFrames.parse_daf_pck(patched_start)
+
+      assert {:error, %PckError{kind: :invalid_double_field, detail: %{field: "segment stop ET", value: ^expected_val}}} =
+               BodyFrames.parse_daf_pck(patched_stop)
+
+      assert {:ok, pck_start} = BinaryPck.from_bytes(patched_start)
+      assert {:ok, %{file_type: "PCK"}} = BinaryPck.file_record(pck_start)
+
+      assert {:error,
+              %PckError{kind: :invalid_double_field, detail: %{field: "segment start ET", value: ^expected_val}}} =
+               BinaryPck.segments(pck_start)
+
+      assert {:ok, pck_stop} = BinaryPck.from_bytes(patched_stop)
+
+      assert {:error, %PckError{kind: :invalid_double_field, detail: %{field: "segment stop ET", value: ^expected_val}}} =
+               BinaryPck.segments(pck_stop)
+    end
+  end
+
+  test "BodyEllipsoid.radii_km, BodySurfaceObserver.position, and BodyFixedFrame validate struct invariants", ctx do
+    {:ok, mars_frame} = BodyFixedFrame.iau(:mars)
+    {:ok, moon_pa_frame} = BodyFixedFrame.moon_pa(:de440)
+    {:ok, moon_me_frame} = BodyFixedFrame.moon_me(:de440)
+    {:ok, pck_frame} = BodyFixedFrame.pck_frame(31_008, 301)
+    {:ok, mars_ell} = BodyEllipsoid.from_iau_body(:mars)
+    {:ok, valid_pos} = BodyFixedPositionKm.new(mars_frame, {3396.19, 0.0, 0.0})
+    {:ok, valid_obs} = BodySurfaceObserver.from_body_fixed(valid_pos, mars_ell)
+
+    # Valid structs succeed
+    assert {:ok, {3396.19, 3396.19, 3376.2}} == BodyEllipsoid.radii_km(mars_ell)
+    assert {:ok, ^valid_pos} = BodySurfaceObserver.position(valid_obs)
+    assert {:ok, 499} == BodyFixedFrame.center_body_id(mars_frame)
+    assert {:ok, 301} == BodyFixedFrame.center_body_id(moon_pa_frame)
+    assert {:ok, 301} == BodyFixedFrame.center_body_id(moon_me_frame)
+    assert {:ok, 301} == BodyFixedFrame.center_body_id(pck_frame)
+
+    # BodyEllipsoid.radii_km refuses non-finite, non-positive, and non-numeric fields
+    for bad_ell <- [
+          %BodyEllipsoid{a_km: :nan, b_km: -1.0, c_km: :bad},
+          %BodyEllipsoid{a_km: :infinity, b_km: 1.0, c_km: 1.0},
+          %BodyEllipsoid{a_km: 0.0, b_km: 1.0, c_km: 1.0},
+          %BodyEllipsoid{a_km: 1.0, b_km: -2.0, c_km: 1.0},
+          %BodyEllipsoid{a_km: 1.0, b_km: 1.0, c_km: :neg_infinity}
+        ] do
+      assert {:error, %BodyFrameError{kind: :invalid_input}} = BodyEllipsoid.radii_km(bad_ell)
+    end
+
+    # BodySurfaceObserver.position refuses invalid frame, ellipsoid, and position_km
+    for bad_obs <- [
+          %BodySurfaceObserver{frame: :bad, ellipsoid: :bad, position_km: {:nan, 0, 0}},
+          %{valid_obs | frame: %BodyFixedFrame{kind: :invalid, center_body_id: 999}},
+          %{valid_obs | frame: %{mars_frame | center_body_id: 999}},
+          %{valid_obs | ellipsoid: :bad},
+          %{valid_obs | ellipsoid: %BodyEllipsoid{a_km: :nan, b_km: 1.0, c_km: 1.0}},
+          %{valid_obs | position_km: {:nan, 0.0, 0.0}},
+          %{valid_obs | position_km: {:infinity, 0.0, 0.0}},
+          %{valid_obs | position_km: :bad}
+        ] do
+      assert {:error, %BodyFrameError{kind: :invalid_input}} = BodySurfaceObserver.position(bad_obs)
+    end
+
+    # BodyFixedFrame.center_body_id and frame-tagged constructors refuse invalid/inconsistent frames
+    for bad_frame <- [
+          %BodyFixedFrame{kind: :invalid, center_body_id: 999},
+          %BodyFixedFrame{kind: :pck_frame, frame_id: 31_008, center_body_id: 9_999_999_999_999},
+          %BodyFixedFrame{kind: :pck_frame, frame_id: 9_999_999_999_999, center_body_id: 301},
+          %BodyFixedFrame{kind: :pck_frame, frame_id: nil, center_body_id: 301},
+          %BodyFixedFrame{kind: :iau, body: :mars, center_body_id: 999},
+          %BodyFixedFrame{kind: :iau, body: :bogus, center_body_id: 499},
+          %BodyFixedFrame{kind: :iau, body: :mars, series: :de440, center_body_id: 499},
+          %BodyFixedFrame{kind: :moon_pa, series: :de440, center_body_id: 999},
+          %BodyFixedFrame{kind: :moon_me, series: :de999, center_body_id: 301},
+          %BodyFixedFrame{kind: :moon_me, body: :moon, series: :de440, center_body_id: 301}
+        ] do
+      assert {:error, %BodyFrameError{kind: :invalid_input}} = BodyFixedFrame.center_body_id(bad_frame)
+      assert {:error, %BodyFrameError{kind: :invalid_input}} = BodyFixedPositionKm.new(bad_frame, {1.0, 0.0, 0.0})
+    end
+
+    # Improper SPK kernel list returns a clean kernels validation error (not an internal exception message)
+    {:ok, mars_ori} = BodyFrames.iau_orientation(:mars, 0.0)
+
+    assert {:error,
+            %BodyObserveError{
+              kind: :body_frame,
+              detail: %{cause: %BodyFrameError{kind: :invalid_input, detail: %{field: "kernels", reason: reason}}}
+            }} = BodyFrames.observe_from_body_surface(valid_obs, mars_ori, {:spk_kernels, [ctx.spk | :tail], 10})
+
+    refute reason =~ "no function clause"
+  end
+
   defp assert_pgr_matches(%PlanetographicPosition{} = actual, exp) do
     assert_f64_bits(actual.longitude_rad, exp["lon_rad"])
     assert_f64_bits(actual.latitude_rad, exp["lat_rad"])
