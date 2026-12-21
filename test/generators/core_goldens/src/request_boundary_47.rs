@@ -133,27 +133,27 @@ fn synthetic_obs_for_sp3(
 
 pub(crate) fn write_goldens(ctx: &Context) {
     let out = json!({
-        "source": source(ctx, "request-field coverage across all boundary sections"),
-        "section_1_ionex_height": section_1_ionex_height(ctx),
-        "section_2_emission_media": section_2_emission_media(ctx),
-        "section_3_spp_and_dgnss": section_3_spp_and_dgnss(ctx),
-        "section_4_solve_policy": section_4_solve_policy(ctx),
-        "section_5_and_14_robust": section_5_and_14_robust(ctx),
-        "section_6_tropo_models": section_6_tropo_models(),
-        "section_7_covariance_dp54": section_7_covariance_dp54(),
-        "section_9_tca_single_side_cov": section_9_tca_single_side_cov(),
-        "section_10_decay_config": section_10_decay_config(),
-        "section_11_rinex_spp": section_11_rinex_spp(ctx),
-        "section_13_passes_mask_tol": section_13_passes_mask_tol(),
-        "section_13_sp3_explicit_max_speed": section_13_sp3_explicit_max_speed(ctx),
-        "section_15_predict_options": section_15_predict_options(ctx),
-        "section_19_static_options": section_19_static_options(ctx),
-        "section_33_ppp_code_bias": section_33_ppp_code_bias(ctx),
+        "source": source(ctx, "core-reference goldens for request options and field coverage"),
+        "ionex_height": ionex_height(ctx),
+        "emission_media": emission_media(ctx),
+        "spp_and_dgnss": spp_and_dgnss(ctx),
+        "solve_policy": solve_policy(ctx),
+        "robust_and_fde": robust_and_fde(ctx),
+        "tropo_models": tropo_models(),
+        "covariance_dp54": covariance_dp54(),
+        "tca_single_side_cov": tca_single_side_cov(),
+        "decay_config": decay_config(),
+        "rinex_spp": rinex_spp(ctx),
+        "passes_mask_tol": passes_mask_tol(),
+        "sp3_explicit_max_speed": sp3_explicit_max_speed(ctx),
+        "predict_options": predict_options(ctx),
+        "static_options": static_options(ctx),
+        "ppp_code_bias": ppp_code_bias(ctx),
     });
     write(&goldens_dir(ctx), "request_boundary_47.json", &out);
 }
 
-fn section_1_ionex_height(ctx: &Context) -> Value {
+fn ionex_height(ctx: &Context) -> Value {
     let ionex_bytes =
         std::fs::read(ctx.fixtures.join("synthetic_2map_7x7.20i")).expect("ionex fixture");
     let ionex = Ionex::parse(&ionex_bytes).expect("parse ionex");
@@ -232,7 +232,7 @@ fn section_1_ionex_height(ctx: &Context) -> Value {
     })
 }
 
-fn section_2_emission_media(ctx: &Context) -> Value {
+fn emission_media(ctx: &Context) -> Value {
     let sp3_bytes = std::fs::read(
         ctx.fixtures
             .join("sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3"),
@@ -305,7 +305,7 @@ fn section_2_emission_media(ctx: &Context) -> Value {
     })
 }
 
-fn section_3_spp_and_dgnss(ctx: &Context) -> Value {
+fn spp_and_dgnss(ctx: &Context) -> Value {
     let sp3_bytes = std::fs::read(
         ctx.fixtures
             .join("sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3"),
@@ -583,7 +583,7 @@ fn section_3_spp_and_dgnss(ctx: &Context) -> Value {
     })
 }
 
-fn section_4_solve_policy(ctx: &Context) -> Value {
+fn solve_policy(ctx: &Context) -> Value {
     let sp3_bytes = std::fs::read(
         ctx.fixtures
             .join("sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3"),
@@ -638,7 +638,7 @@ fn section_4_solve_policy(ctx: &Context) -> Value {
     })
 }
 
-fn section_5_and_14_robust(ctx: &Context) -> Value {
+fn robust_and_fde(ctx: &Context) -> Value {
     let sp3_bytes = std::fs::read(
         ctx.fixtures
             .join("sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3"),
@@ -712,7 +712,7 @@ fn section_5_and_14_robust(ctx: &Context) -> Value {
     )
     .unwrap();
 
-    // Robust FDE driver with custom RobustConfig (Section 14)
+    // Robust FDE driver with custom RobustConfig
     let mut raim = RaimOptions::default();
     raim.p_fa = 1.0e-3;
     raim.weights = RaimWeights::Unit;
@@ -744,7 +744,7 @@ fn section_5_and_14_robust(ctx: &Context) -> Value {
     })
 }
 
-fn section_6_tropo_models() -> Value {
+fn tropo_models() -> Value {
     let profile = ZwdProfile {
         altitude_clamp: AltitudeClamp {
             min_m: -200.0,
@@ -803,7 +803,7 @@ fn section_6_tropo_models() -> Value {
     })
 }
 
-fn section_7_covariance_dp54() -> Value {
+fn covariance_dp54() -> Value {
     let mut opts = IntegratorOptions::default();
     opts.method = Some(IntegrationMethod::DormandPrince54);
     opts.abs_tol = 1.0e-7;
@@ -836,7 +836,7 @@ fn section_7_covariance_dp54() -> Value {
     })
 }
 
-fn section_9_tca_single_side_cov() -> Value {
+fn tca_single_side_cov() -> Value {
     let primary = TcaTle::new(IRIDIUM_L1, IRIDIUM_L2);
     let secondary = TcaTle::new(COSMOS_L1, COSMOS_L2);
     let (w0_jd, w0_f) = civil::split_julian_date(2009, 2, 10, 16, 50, 0.0);
@@ -920,7 +920,7 @@ fn section_9_tca_single_side_cov() -> Value {
     })
 }
 
-fn section_10_decay_config() -> Value {
+fn decay_config() -> Value {
     // Low-altitude high-drag orbit that decays within a few minutes.
     let state = CartesianState::new(0.0, [6_530.0, 0.0, 0.0], [0.0, 7.81, 0.0]);
     let drag = DragParameters::from_bc_factor_m2_kg(2.0, Default::default(), 120.0).unwrap();
@@ -988,7 +988,7 @@ fn section_10_decay_config() -> Value {
     })
 }
 
-fn section_11_rinex_spp(ctx: &Context) -> Value {
+fn rinex_spp(ctx: &Context) -> Value {
     let obs_text = std::fs::read_to_string(
         ctx.fixtures
             .join("obs/ESBC00DNK_R_20201770000_01D_30S_MO_trim.rnx"),
@@ -1020,7 +1020,7 @@ fn section_11_rinex_spp(ctx: &Context) -> Value {
     })
 }
 
-fn section_13_passes_mask_tol() -> Value {
+fn passes_mask_tol() -> Value {
     let iss_el = tle::parse(ISS_L1, ISS_L2)
         .unwrap()
         .elements
@@ -1064,7 +1064,7 @@ fn section_13_passes_mask_tol() -> Value {
     })
 }
 
-fn section_15_predict_options(ctx: &Context) -> Value {
+fn predict_options(ctx: &Context) -> Value {
     let sp3_bytes = std::fs::read(
         ctx.fixtures
             .join("sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3"),
@@ -1095,7 +1095,7 @@ fn section_15_predict_options(ctx: &Context) -> Value {
     })
 }
 
-fn section_19_static_options(ctx: &Context) -> Value {
+fn static_options(ctx: &Context) -> Value {
     let sp3_bytes = std::fs::read(
         ctx.fixtures
             .join("sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3"),
@@ -1152,7 +1152,7 @@ fn section_19_static_options(ctx: &Context) -> Value {
     })
 }
 
-fn section_13_sp3_explicit_max_speed(ctx: &Context) -> Value {
+fn sp3_explicit_max_speed(ctx: &Context) -> Value {
     let sp3_bytes = std::fs::read(
         ctx.fixtures
             .join("sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3"),
@@ -1241,7 +1241,7 @@ fn bias_osb_row(sat: &str, svn: &str, obs: &str, value_ns: &str) -> String {
     row
 }
 
-fn section_33_ppp_code_bias(ctx: &Context) -> Value {
+fn ppp_code_bias(ctx: &Context) -> Value {
     let sp3_bytes = std::fs::read(
         ctx.fixtures
             .join("sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3"),
@@ -1432,8 +1432,18 @@ fn section_33_ppp_code_bias(ctx: &Context) -> Value {
         false,
         false,
     );
-    let base_sol =
-        solve_float_epoch(&sp3, float_epoch.clone(), init_state.clone(), base_cfg).unwrap();
+    let base_sol = solve_float_epoch(
+        &sp3,
+        float_epoch.clone(),
+        init_state.clone(),
+        base_cfg.clone(),
+    )
+    .unwrap();
+
+    let mut geocentric_state = init_state.clone();
+    geocentric_state.position_m = [0.0, 0.0, 0.0];
+    let geocentric_sol =
+        solve_float_epoch(&sp3, float_epoch.clone(), geocentric_state, base_cfg).unwrap();
 
     let mut cb_solve = CodeBiasOptions::new(bias_set);
     cb_solve
@@ -1474,6 +1484,8 @@ fn section_33_ppp_code_bias(ctx: &Context) -> Value {
         "override_code_bias_m": enc_cb(&corr_b.code_bias_m),
         "base_float_position_m": hv(&base_sol.position_m),
         "base_float_clock_m": h(base_sol.epoch_clocks_m[0]),
+        "geocentric_float_position_m": hv(&geocentric_sol.position_m),
+        "geocentric_float_clock_m": h(geocentric_sol.epoch_clocks_m[0]),
         "biased_float_position_m": hv(&biased_sol.position_m),
         "biased_float_clock_m": h(biased_sol.epoch_clocks_m[0]),
         "biased_float_code_rms_m": h(biased_sol.code_rms_m),

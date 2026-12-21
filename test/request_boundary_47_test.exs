@@ -25,6 +25,7 @@ defmodule Sidereon.RequestBoundary47Test do
 
   alias Sidereon.GNSS.Ionosphere.SlantPolicy
   alias Sidereon.GNSS.Positioning.SppPlacementOptions
+  alias Sidereon.GNSS.PrecisePositioning.RAIM
   alias Sidereon.GNSS.RINEX.Observations
   alias Sidereon.GNSS.SBAS
   alias Sidereon.GNSS.SBAS.IonoGrid
@@ -89,7 +90,7 @@ defmodule Sidereon.RequestBoundary47Test do
     split_jd
   end
 
-  describe "Finding 4: SGP4-XP ephemeris_type: 4 refusal across element-set bridges" do
+  describe "SGP4-XP ephemeris_type: 4 refusal across element-set bridges" do
     test "parsed SGP4-XP TLE carries ephemeris_type 4 and is refused across SGP4, Passes, Constellation, and look_angle",
          ctx do
       assert ctx.iss_xp_tle.ephemeris_type == 4
@@ -110,9 +111,9 @@ defmodule Sidereon.RequestBoundary47Test do
     end
   end
 
-  describe "Section 1: IONEX receiver height_m forwarding" do
+  describe "IONEX receiver height_m forwarding" do
     test "non-zero receiver height changes slant delay and matches core bit-for-bit", ctx do
-      g = ctx.golden["section_1_ionex_height"]
+      g = ctx.golden["ionex_height"]
       epoch = ~N[2020-06-24 01:00:00]
       {:ok, rtk_epoch} = RtklibEpoch.from_civil(2020, 6, 24, 1, 0, 0.0)
 
@@ -145,9 +146,9 @@ defmodule Sidereon.RequestBoundary47Test do
     end
   end
 
-  describe "Section 2 (Finding 5): emission_media_batch VMF1, NeQuick-G, and IonexWithPolicy" do
+  describe "Observables.emission_media_batch VMF1, NeQuick-G, and IonexWithPolicy" do
     test "matches core bit-for-bit for VMF1 + Galileo NeQuick-G and IonexWithPolicy Hold", ctx do
-      g = ctx.golden["section_2_emission_media"]
+      g = ctx.golden["emission_media"]
       rx = CoreGolden.tuple3(g["rx"])
       t_in = CoreGolden.f(g["t_in"])
       t_hold = CoreGolden.f(g["t_hold"])
@@ -198,9 +199,9 @@ defmodule Sidereon.RequestBoundary47Test do
     end
   end
 
-  describe "Section 3 (Finding 6): Direct SP3 extra iono models and DGNSS robust/code/QZSS controls" do
+  describe "Direct SP3 extra ionosphere models and DGNSS robust/code/QZSS controls" do
     test "direct SP3 positioning forwards beidou_klobuchar, galileo_nequick, and sbas_iono_grid bit-for-bit", ctx do
-      g = ctx.golden["section_3_spp_and_dgnss"]
+      g = ctx.golden["spp_and_dgnss"]
       epoch = ~N[2020-06-25 12:00:00]
       [gx, gy, gz, gc] = CoreGolden.f(g["initial_guess"])
       guess = {gx, gy, gz, gc}
@@ -283,7 +284,7 @@ defmodule Sidereon.RequestBoundary47Test do
     end
 
     test "DGNSS.position/6 forwards huber, pseudorange_code, and qzss_clock bit-for-bit", ctx do
-      dg = ctx.golden["section_3_spp_and_dgnss"]["dgnss"]
+      dg = ctx.golden["spp_and_dgnss"]["dgnss"]
       epoch = ~N[2020-06-24 01:00:00]
       base_rx = CoreGolden.tuple3(dg["base_rx"])
       {bx, by, bz} = base_rx
@@ -316,9 +317,9 @@ defmodule Sidereon.RequestBoundary47Test do
     end
   end
 
-  describe "Section 4 (Finding 7): SolvePolicy plausibility radius and residual RMS bounds" do
+  describe "SolvePolicy plausibility radius and residual RMS bounds" do
     test "spaceborne receiver at r=8_500_000 m is refused by default and solved with max_plausible_radius_m", ctx do
-      g = ctx.golden["section_4_solve_policy"]
+      g = ctx.golden["solve_policy"]
       epoch = ~N[2020-06-24 01:00:00]
       [gx, gy, gz, gc] = CoreGolden.f(g["initial_guess"])
       guess = {gx, gy, gz, gc}
@@ -376,10 +377,10 @@ defmodule Sidereon.RequestBoundary47Test do
     end
   end
 
-  describe "Sections 5 & 14 (Finding 8): RobustConfig default max_outer=100, outer_tol_m, and robust_fde tuning" do
+  describe "RobustConfig default max_outer=100, outer_tol_m, and robust_fde tuning" do
     test "default huber converges on +300 m fault (>5 iterations), huber_max_iter: 5 exhausts, custom outer_tol_m & robust_fde match core bit-for-bit",
          ctx do
-      g = ctx.golden["section_5_and_14_robust"]
+      g = ctx.golden["robust_and_fde"]
       epoch = ~N[2020-06-24 01:00:00]
       [gx, gy, gz, gc] = CoreGolden.f(g["initial_guess"])
       guess = {gx, gy, gz, gc}
@@ -408,7 +409,7 @@ defmodule Sidereon.RequestBoundary47Test do
       assert sol_custom.metadata.huber.outer_iterations == g["sol_custom_tol"]["outer_iterations"]
       assert_pos_bits(sol_custom.position, g["sol_custom_tol"]["position_m"])
 
-      # Section 14: QC.robust_fde/4 forwards custom Huber controls bit-for-bit
+      # QC.robust_fde/4 forwards custom Huber controls bit-for-bit
       fde_base = base ++ [p_fa: 1.0e-3, max_exclusions: 2, weights: :unit]
       assert {:ok, fde_def} = QC.robust_fde(ctx.sp3_grg, faulted, epoch, fde_base)
       assert Enum.map(fde_def.excluded, &elem(&1, 0)) == g["fde_default_excluded"]
@@ -427,9 +428,9 @@ defmodule Sidereon.RequestBoundary47Test do
     end
   end
 
-  describe "Section 6 & 17 (Findings 9 & 15): Troposphere ZWD, VMF1, and sub-horizon input validation" do
+  describe "Troposphere ZWD, VMF1, and sub-horizon input validation" do
     test "zenith ZWD, mapping VMF1, zwd_zenith_wet_delay, and zwd_slant_delay_xyz match core bit-for-bit", ctx do
-      g = ctx.golden["section_6_tropo_models"]
+      g = ctx.golden["tropo_models"]
       met = %{pressure_hpa: 850.0, temperature_k: 280.0, relative_humidity: 0.45}
       epoch = ~N[2020-06-24 01:00:00]
 
@@ -472,7 +473,7 @@ defmodule Sidereon.RequestBoundary47Test do
     end
 
     test "slant_delay/6 and slant_delay_detailed/6 validate lat, met, and epoch before sub-horizon zero return", ctx do
-      g = ctx.golden["section_6_tropo_models"]
+      g = ctx.golden["tropo_models"]
       met = %{pressure_hpa: 850.0, temperature_k: 280.0, relative_humidity: 0.45}
       bad_met = %{pressure_hpa: -10.0, temperature_k: 280.0, relative_humidity: 0.45}
       epoch = ~N[2020-06-24 01:00:00]
@@ -492,9 +493,9 @@ defmodule Sidereon.RequestBoundary47Test do
     end
   end
 
-  describe "Section 7: Covariance propagation DP54 matches core DormandPrince54 bit-for-bit" do
+  describe "Covariance propagation DP54 matches core DormandPrince54 bit-for-bit" do
     test "propagate_covariance with integrator: :dp54 and non-default step controls matches core", ctx do
-      expected = ctx.golden["section_7_covariance_dp54"]["final_covariance"]
+      expected = ctx.golden["covariance_dp54"]["final_covariance"]
       diag = [1.0e-6, 2.0e-6, 3.0e-6, 1.0e-8, 2.0e-8, 3.0e-8]
 
       cov =
@@ -522,9 +523,9 @@ defmodule Sidereon.RequestBoundary47Test do
     end
   end
 
-  describe "Section 9 (Finding 10): TCA single-side covariance defaults the omitted side independently" do
+  describe "TCA single-side covariance defaults the omitted side independently" do
     test "primary-only and secondary-only covariances match core bit-for-bit", ctx do
-      g = ctx.golden["section_9_tca_single_side_cov"]
+      g = ctx.golden["tca_single_side_cov"]
       w0 = split(~N[2009-02-10 16:50:00])
       w1 = split(~N[2009-02-10 17:02:00])
       cov_small = [[0.01, 0.0, 0.0], [0.0, 0.01, 0.0], [0.0, 0.0, 0.01]]
@@ -564,9 +565,9 @@ defmodule Sidereon.RequestBoundary47Test do
     end
   end
 
-  describe "Section 10 (Finding 11): Drag.estimate_decay exposes mu_km3_s2, integrator, and full IntegratorOptions" do
+  describe "Drag.estimate_decay exposes mu_km3_s2, integrator, and full IntegratorOptions" do
     test "custom mu_km3_s2 + RK4, explicit DP54, and default automatic DP853 match core bit-for-bit", ctx do
-      g = ctx.golden["section_10_decay_config"]
+      g = ctx.golden["decay_config"]
       state = %State{epoch_tdb_seconds: 0.0, position_km: {6_530.0, 0.0, 0.0}, velocity_km_s: {0.0, 7.81, 0.0}}
       {:ok, drag} = Drag.from_bc_factor(2.0, cutoff_altitude_km: 120.0)
       context = PropagationContext.new()
@@ -623,9 +624,9 @@ defmodule Sidereon.RequestBoundary47Test do
     end
   end
 
-  describe "Section 11: RINEX SPP signal codes, satellite allowlist, and outer_tol_m" do
+  describe "RINEX SPP signal codes, satellite allowlist, and outer_tol_m" do
     test "solve_spp_from_rinex_obs matches core bit-for-bit with codes, satellites, and huber_outer_tol_m", ctx do
-      g = ctx.golden["section_11_rinex_spp"]["first_epoch"]
+      g = ctx.golden["rinex_spp"]["first_epoch"]
 
       assert {:ok, [first | _]} =
                SPP.solve_spp_from_rinex_obs(ctx.nav, ctx.obs,
@@ -641,7 +642,7 @@ defmodule Sidereon.RequestBoundary47Test do
     end
   end
 
-  describe "Section 12 (Finding 12): Time scale TCG/TCB acceptance and CUC agency_reserved_bits" do
+  describe "Time scale TCG/TCB acceptance and CUC agency_reserved_bits" do
     test "Time.timescale_offset and timescale_offset_at recognize :tcg and :tcb as valid scales (unsupported by core offset)" do
       assert {:error, {:unsupported, "TCG"}} = Time.timescale_offset(:tcg, :tt)
       assert {:error, {:unsupported, "TCB"}} = Time.timescale_offset(:tcb, :tt)
@@ -657,10 +658,10 @@ defmodule Sidereon.RequestBoundary47Test do
     end
   end
 
-  describe "Section 13 (Finding 13): Passes.predict and Constellation.passes expose elevation_mask_deg and time_tolerance_seconds" do
+  describe "Passes.predict and Constellation.passes expose elevation_mask_deg and time_tolerance_seconds" do
     test "elevation_mask_deg and time_tolerance_seconds match core bit-for-bit and shift AOS/LOS vs min_elevation",
          ctx do
-      g = ctx.golden["section_13_passes_mask_tol"]
+      g = ctx.golden["passes_mask_tol"]
       gs = %{latitude: 51.5074, longitude: -0.1278, altitude_m: 11.0}
       start_dt = ~U[2024-12-19 10:00:00Z]
       end_dt = ~U[2024-12-19 16:00:00Z]
@@ -693,9 +694,9 @@ defmodule Sidereon.RequestBoundary47Test do
     end
   end
 
-  describe "Section 15: Observables.predict light_time and sagnac toggles" do
+  describe "Observables.predict light_time and sagnac toggles" do
     test "default true/true vs light_time: false and sagnac: false match core bit-for-bit", ctx do
-      g = ctx.golden["section_15_predict_options"]
+      g = ctx.golden["predict_options"]
       rx = CoreGolden.tuple3(g["rx"])
       epoch = ~N[2020-06-24 01:00:00]
 
@@ -711,7 +712,7 @@ defmodule Sidereon.RequestBoundary47Test do
     end
   end
 
-  describe "Section 18 (Finding 16): RTK receiver antenna calibration refuses empty PCV grid" do
+  describe "RTK receiver antenna calibration refuses empty PCV grid" do
     test "solve_rtk_float refuses receiver antenna with empty pcv_samples with {:receiver_antenna, :missing_pcv}" do
       freq = %Antex.Frequency{
         frequency: "G01",
@@ -934,9 +935,9 @@ defmodule Sidereon.RequestBoundary47Test do
     end
   end
 
-  describe "Section 19: StaticPositioning with_geodetic and huber_outer_tol_m" do
+  describe "StaticPositioning with_geodetic and huber_outer_tol_m" do
     test "with_geodetic: false matches core bit-for-bit and default with_geodetic: true preserves geodetic", ctx do
-      g = ctx.golden["section_19_static_options"]
+      g = ctx.golden["static_options"]
       init = CoreGolden.tuple3(g["initial_position_m"])
 
       requests = [
@@ -972,9 +973,9 @@ defmodule Sidereon.RequestBoundary47Test do
     end
   end
 
-  describe "Section 20 (Finding 17): SppPlacementOptions refuses duplicate satellites" do
+  describe "SppPlacementOptions refuses duplicate satellites" do
     test "SppPlacementOptions.new raises ArgumentError on raw and parsed duplicate keys", ctx do
-      obs = decode_obs(ctx.golden["section_3_spp_and_dgnss"]["gps_obs"])
+      obs = decode_obs(ctx.golden["spp_and_dgnss"]["gps_obs"])
 
       assert_raise ArgumentError, ~r/duplicate placement satellite/, fn ->
         SppPlacementOptions.new([{"G01", 21_000_000.0}, {"G01", 22_000_000.0}])
@@ -1026,7 +1027,7 @@ defmodule Sidereon.RequestBoundary47Test do
 
   describe "PPP code_bias and glonass_channel on PPPCorrections and PrecisePositioning" do
     test "PPPCorrections.build and PrecisePositioning.solve_float match core bit-for-bit with code_bias", ctx do
-      g = ctx.golden["section_33_ppp_code_bias"]
+      g = ctx.golden["ppp_code_bias"]
       assert {:ok, bias_set} = Bias.parse_bias_sinex(g["bias_sinex_text"])
       rx = CoreGolden.tuple3(g["rx"])
       init_pos = CoreGolden.tuple3(g["init_pos"])
@@ -1172,12 +1173,117 @@ defmodule Sidereon.RequestBoundary47Test do
 
       assert {:error, {:invalid_field, :glonass_channel, :bad}} =
                PrecisePositioning.solve_float(ctx.sp3_grg, bad_chan_obs, epoch, base_opts)
+
+      # Geocentric {0.0, 0.0, 0.0} cold starts succeed when no precomputed PPP options are enabled.
+      assert {:ok, geo_sol} =
+               PrecisePositioning.solve_float(ctx.sp3_grg, float_obs, epoch, initial_guess: {0.0, 0.0, 0.0, 0.0})
+
+      assert_pos_bits(geo_sol.position, g["geocentric_float_position_m"])
+      assert CoreGolden.bits(geo_sol.rx_clock_m) === CoreGolden.bits(g["geocentric_float_clock_m"])
+
+      assert {:ok, %{solution: _}} =
+               RAIM.solve_float_epoch_with_raim(ctx.sp3_grg, float_obs, epoch, initial_guess: {0.0, 0.0, 0.0, 0.0})
+
+      assert {:ok, %{solution: _}} =
+               RAIM.fde_float_epoch(ctx.sp3_grg, float_obs, epoch, initial_guess: {0.0, 0.0, 0.0, 0.0})
+
+      # Cold-start auto-init on SP3 and Broadcast (default spp_initial_guess: {0.0, 0.0, 0.0, 0.0}).
+      truth = {3_582_105.291, 532_589.7313, 5_232_754.8054}
+      auto_epochs = [~N[2020-06-25 00:00:00], ~N[2020-06-25 00:05:00], ~N[2020-06-25 00:10:00]]
+      c_m_s = 299_792_458.0
+      l1_wl = c_m_s / f1
+
+      build_auto_epochs = fn source ->
+        sats =
+          1..32
+          |> Enum.map(&("G" <> String.pad_leading(Integer.to_string(&1), 2, "0")))
+          |> Enum.filter(fn sat ->
+            Enum.all?(auto_epochs, fn ep ->
+              match?({:ok, %{elevation_deg: el}} when el > 10.0, Observables.predict(source, sat, truth, ep))
+            end)
+          end)
+          |> Enum.take(7)
+
+        Enum.with_index(auto_epochs)
+        |> Enum.map(fn {ep, idx} ->
+          clock_m = -10.0 + idx * 0.5
+
+          obs =
+            for sat <- sats,
+                {:ok, pred} <- [Observables.predict(source, sat, truth, ep)] do
+              range = pred.geometric_range_m + clock_m - c_m_s * pred.sat_clock_s
+              %{satellite_id: sat, code_m: range, phase_m: range + 25 * l1_wl, f1_hz: f1, f2_hz: f2}
+            end
+
+          {ep, obs}
+        end)
+      end
+
+      sp3_auto_epochs = build_auto_epochs.(ctx.sp3_cod)
+      nav_auto_epochs = build_auto_epochs.(ctx.nav)
+
+      assert {:ok, _} = PrecisePositioning.solve_ppp_auto_init_float(ctx.sp3_cod, sp3_auto_epochs)
+      assert {:ok, _} = PrecisePositioning.solve_float_epochs(ctx.sp3_cod, sp3_auto_epochs)
+      assert {:ok, _} = PrecisePositioning.solve_ppp_auto_init_float(ctx.nav, nav_auto_epochs)
+
+      # Invalid Bias.Set handles return typed {:invalid_option, :code_bias} instead of raising ArgumentError.
+      bad_cb = %{bias_set: %Bias.Set{handle: make_ref()}, used_observables_default: %{"G" => {"C1C", "C2W"}}}
+
+      assert {:error, {:invalid_option, :code_bias}} =
+               PPPCorrections.build(ctx.sp3_grg, epochs, rx, %{code_bias: bad_cb})
+
+      assert {:error, {:invalid_option, :code_bias}} =
+               PrecisePositioning.solve_float(ctx.sp3_grg, float_obs, epoch, base_opts ++ [code_bias: bad_cb])
+
+      assert {:error, {:invalid_option, :code_bias}} =
+               PrecisePositioning.solve_float_epochs(ctx.sp3_cod, sp3_auto_epochs, code_bias: bad_cb)
+
+      assert {:error, {:invalid_option, :code_bias}} =
+               PrecisePositioning.solve_ppp_auto_init_float(ctx.sp3_cod, sp3_auto_epochs, code_bias: bad_cb)
+
+      assert {:error, {:invalid_option, :code_bias}} =
+               RAIM.solve_float_epoch_with_raim(ctx.sp3_grg, float_obs, epoch, base_opts ++ [code_bias: bad_cb])
+
+      assert {:error, {:invalid_argument, :precise_positioning_solve_float}} =
+               PrecisePositioning.solve_float(%{ctx.sp3_grg | handle: make_ref()}, float_obs, epoch, base_opts)
+
+      # Non-SP3 sources refuse precomputed PPP options with typed {:unsupported_option, key}.
+      assert {:error, {:unsupported_option, :code_bias}} =
+               PrecisePositioning.solve_ppp_auto_init_float(ctx.nav, nav_auto_epochs, code_bias: cb_solve)
+
+      assert {:error, {:unsupported_option, :solid_earth_tide}} =
+               PrecisePositioning.solve_ppp_auto_init_float(ctx.nav, nav_auto_epochs, solid_earth_tide: true)
+
+      assert {:error, {:unsupported_option, :code_bias}} =
+               PrecisePositioning.solve_ppp_auto_init_float_with_strategy(
+                 ctx.nav,
+                 nav_auto_epochs,
+                 :reference,
+                 code_bias: cb_solve
+               )
+
+      assert {:error, {:unsupported_option, :code_bias}} =
+               PrecisePositioning.solve_ppp_auto_init_fixed(
+                 ctx.nav,
+                 nav_auto_epochs,
+                 code_bias: cb_solve,
+                 ambiguity_wavelength_m: l1_wl
+               )
+
+      assert {:error, {:unsupported_option, :code_bias}} =
+               PrecisePositioning.solve_ppp_auto_init_fixed_with_strategy(
+                 ctx.nav,
+                 nav_auto_epochs,
+                 :reference,
+                 code_bias: cb_solve,
+                 ambiguity_wavelength_m: l1_wl
+               )
     end
   end
 
   describe "SP3 ContinuityOptions SpeedBound::ExplicitMaxSpeed" do
     test "check_continuity, continuity_verdict, merge, and persisted verification match core bit-for-bit", ctx do
-      g = ctx.golden["section_13_sp3_explicit_max_speed"]
+      g = ctx.golden["sp3_explicit_max_speed"]
 
       assert {:ok, rep_low} =
                SP3.check_continuity(ctx.sp3_grg, max_speed_m_s: g["low_bound_m_s"], residual_tolerance_m: nil)
@@ -1272,7 +1378,7 @@ defmodule Sidereon.RequestBoundary47Test do
 
   describe "Broadcast extra ionosphere options refused consistently across positioning, QC, and static solves" do
     test "solve, solve_exact, fde, robust_fde, and StaticPositioning refuse SP3-only iono options on Broadcast", ctx do
-      obs = decode_obs(ctx.golden["section_3_spp_and_dgnss"]["gps_obs"])
+      obs = decode_obs(ctx.golden["spp_and_dgnss"]["gps_obs"])
       epoch = ~N[2020-06-25 12:00:00]
       {:ok, exact_ep} = ExactEpoch.from_civil(2020, 6, 25, 12, 0, 0.0)
       {:ok, sbas_grid} = IonoGrid.new([{55.0, 10.0, 2.5, 0.25, 0.0}], 1)
@@ -1309,35 +1415,88 @@ defmodule Sidereon.RequestBoundary47Test do
   describe "SPP RINEX/RTCM Huber and assembly option validation" do
     test "invalid Huber and robust tuning returns typed option errors instead of arithmetic strings", ctx do
       msm_msg = %{
-        system: "G",
-        header: %{epoch_time: 0},
-        satellites: [],
-        signals: [],
-        cell_mask: []
+        message_number: 1094,
+        system: "E",
+        kind: "msm4",
+        header: %{
+          reference_station_id: 2003,
+          epoch_time: 100,
+          multiple_message: false,
+          iods: 0,
+          reserved: 0,
+          clock_steering: 0,
+          external_clock: 0,
+          divergence_free_smoothing: false,
+          smoothing_interval: 0
+        },
+        satellites: [
+          %{
+            id: 5,
+            rough_range_ms: 70,
+            rough_range_mod1: 100,
+            extended_info: nil,
+            rough_phase_range_rate_m_s: nil
+          }
+        ],
+        signals: [
+          %{
+            satellite_id: 5,
+            signal_id: 2,
+            fine_pseudorange: 10,
+            fine_phase_range: 20,
+            lock_time_indicator: 5,
+            half_cycle_ambiguity: false,
+            cnr: 30,
+            fine_phase_range_rate: nil
+          }
+        ]
       }
 
-      map_epoch = fn _, _ -> nil end
+      map_epoch = fn "E", 100 -> {646_315_200.0, {{2020, 6, 25}, {0, 0, 0.0}}} end
 
-      for {opts, expected_key} <- [
-            {[huber: true, huber_outer_tol_m: :bad], :huber_outer_tol_m},
-            {[huber: true, huber_outer_tol_m: -1.0], :huber_outer_tol_m},
-            {[huber: true, huber_outer_tol_m: 0.0], :huber_outer_tol_m},
-            {[huber_outer_tol_m: -1.0], :huber_outer_tol_m},
-            {[huber: true, huber_k: :bad], :huber_k},
-            {[huber: true, huber_sigma: :bad], :huber_sigma},
-            {[huber: true, huber_max_iter: 0], :huber_max_iter},
-            {[huber: :bad], :huber},
-            {[robust: {-1.0, 1.0, 10, 1.0e-4}], :robust},
-            {[pressure_hpa: :bad], :pressure_hpa}
+      for {opts, expected_err} <- [
+            {[huber: true, huber_outer_tol_m: :bad], {:invalid_option, :huber_outer_tol_m}},
+            {[huber: true, huber_outer_tol_m: -1.0], {:invalid_option, :huber_outer_tol_m}},
+            {[huber: true, huber_outer_tol_m: 0.0], {:invalid_option, :huber_outer_tol_m}},
+            {[huber_outer_tol_m: -1.0], {:invalid_option, :huber_outer_tol_m}},
+            {[huber: false, huber_k: 2.0], {:invalid_option, :huber_k}},
+            {[huber: false, huber_sigma: 1.5], {:invalid_option, :huber_sigma}},
+            {[huber: false, huber_max_iter: 10], {:invalid_option, :huber_max_iter}},
+            {[huber: false, huber_outer_tol_m: 1.0e-3], {:invalid_option, :huber_outer_tol_m}},
+            {[huber_k: 2.0], {:invalid_option, :huber_k}},
+            {[robust: {2.0, 3.0, 10}, huber_k: 2.0], {:invalid_option, :huber_k}},
+            {[huber: true, robust: {2.0, 3.0, 10}], {:incompatible_options, [:robust, :huber]}},
+            {[huber: true, robust: :bad], {:incompatible_options, [:robust, :huber]}},
+            {[huber: true, huber_k: :bad], {:invalid_option, :huber_k}},
+            {[huber: true, huber_sigma: :bad], {:invalid_option, :huber_sigma}},
+            {[huber: true, huber_max_iter: 0], {:invalid_option, :huber_max_iter}},
+            {[huber: :bad], {:invalid_option, :huber}},
+            {[robust: {-1.0, 1.0, 10, 1.0e-4}], {:invalid_option, :robust}},
+            {[robust: :bad], {:invalid_option, :robust}},
+            {[pressure_hpa: :bad], {:invalid_option, :pressure_hpa}}
           ] do
-        assert {:error, {:invalid_option, ^expected_key}} =
+        assert {:error, ^expected_err} =
                  SPP.solve_spp_from_rinex_obs(ctx.nav, ctx.obs, opts)
 
-        assert {:error, {:invalid_option, ^expected_key}} =
+        assert {:error, ^expected_err} =
                  SPP.spp_inputs_from_rinex_obs(ctx.nav, ctx.obs, opts)
 
-        assert {:error, {:invalid_option, ^expected_key}} =
+        assert {:error, ^expected_err} =
                  SPP.spp_inputs_from_rtcm_msm(ctx.nav, [msm_msg], map_epoch, opts)
+      end
+
+      # Valid Huber and explicit robust tuple configurations succeed on all three entry points.
+      for valid_opts <- [
+            [huber: true, huber_k: 2.0],
+            [huber: true, robust: nil],
+            [robust: {2.0, 3.0, 10}],
+            [robust: {2.0, 3.0, 10, 1.0e-3}]
+          ] do
+        assert {:ok, [_ | _]} = SPP.solve_spp_from_rinex_obs(ctx.nav, ctx.obs, valid_opts)
+        assert {:ok, [_ | _]} = SPP.spp_inputs_from_rinex_obs(ctx.nav, ctx.obs, valid_opts)
+
+        assert {:ok, [_ | _]} =
+                 SPP.spp_inputs_from_rtcm_msm(ctx.nav, [msm_msg], map_epoch, [codes: %{"E" => ["C1C"]}] ++ valid_opts)
       end
     end
   end
