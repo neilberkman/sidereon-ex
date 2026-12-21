@@ -237,7 +237,17 @@ pub(crate) fn spp_error_term<'a>(env: Env<'a>, e: &SppError) -> Term<'a> {
     let reason = spp_error_reason(e);
     let tag = atom_from(env, reason.atom_name());
     match reason {
-        SppErrorReason::InvalidInput { .. } => (atom::error(), tag).encode(env),
+        SppErrorReason::InvalidInput { field, kind } => {
+            if field == "broadcast group delay for the selected code" && kind == "missing" {
+                (
+                    atom::error(),
+                    atom_from(env, "missing_broadcast_group_delay"),
+                )
+                    .encode(env)
+            } else {
+                (atom::error(), tag).encode(env)
+            }
+        }
         SppErrorReason::TooFewSatellites { used, required } => {
             (atom::error(), tag, used, required).encode(env)
         }
@@ -1057,10 +1067,13 @@ fn rinex_spp_core_error_reason(error: CoreError) -> (&'static str, String) {
         CoreError::RtcmEncode(_) => "rtcm_encode",
         CoreError::RtcmConversion(_) => "rtcm_conversion",
         CoreError::Ut1OutsideCoverage(_) => "ut1_outside_coverage",
+        CoreError::MissingBroadcastGroupDelay(_) => "missing_broadcast_group_delay",
         _ => "unhandled",
     };
     let message = match error {
-        CoreError::Parse(message) | CoreError::InvalidInput(message) => message,
+        CoreError::Parse(message)
+        | CoreError::InvalidInput(message)
+        | CoreError::MissingBroadcastGroupDelay(message) => message,
         other => other.to_string(),
     };
     (kind, message)
@@ -2662,10 +2675,15 @@ mod mapping_tests {
                 "ut1_outside_coverage",
                 1,
             ),
+            (
+                CoreError::MissingBroadcastGroupDelay("C19 CNV1 lacks a clock correction".into()),
+                "missing_broadcast_group_delay",
+                1,
+            ),
         ];
 
-        assert_eq!(cases.len(), 22);
-        assert_eq!(cases.iter().map(|(_, _, fields)| fields).sum::<usize>(), 34);
+        assert_eq!(cases.len(), 23);
+        assert_eq!(cases.iter().map(|(_, _, fields)| fields).sum::<usize>(), 35);
         for (error, expected_kind, _) in cases {
             let debug = format!("{error:?}");
             let (expected_message, expected_debug) = match expected_kind {
@@ -2747,6 +2765,10 @@ mod mapping_tests {
                 "ut1_outside_coverage" => (
                     "UT1 outside the table: instant precedes the UT1 table coverage",
                     "Ut1OutsideCoverage(BeforeCoverage)",
+                ),
+                "missing_broadcast_group_delay" => (
+                    "C19 CNV1 lacks a clock correction",
+                    "MissingBroadcastGroupDelay(\"C19 CNV1 lacks a clock correction\")",
                 ),
                 other => panic!("unexpected CoreError kind: {other}"),
             };
@@ -2948,7 +2970,8 @@ mod rtklib_atoms {
         invalid_input,
         singular,
         iteration_limit,
-        gdop
+        gdop,
+        missing_group_delay
     }
 }
 
@@ -3010,6 +3033,7 @@ fn rtklib_spp_error<'a>(env: Env<'a>, error: RtklibSppError) -> crate::errors::R
         RtklibSppError::Singular => rtklib_atoms::singular(),
         RtklibSppError::IterationLimit => rtklib_atoms::iteration_limit(),
         RtklibSppError::Gdop => rtklib_atoms::gdop(),
+        RtklibSppError::MissingGroupDelay => rtklib_atoms::missing_group_delay(),
         _ => rtklib_atoms::invalid_input(),
     };
     crate::errors::Refusal {

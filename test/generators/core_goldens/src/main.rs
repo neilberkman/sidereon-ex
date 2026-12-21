@@ -25,6 +25,7 @@ mod geodesy_47;
 mod gnss_eop_47;
 mod gnss_surfaces;
 mod least_squares_47;
+mod modern_nav_47;
 mod positioning_47;
 mod positioning_models;
 mod reference_models;
@@ -119,6 +120,7 @@ fn main() {
             "time_formats_47" => time_formats_47::write_goldens(&ctx),
             "batch_media_terrain_47" => batch_media_terrain_47::write_goldens(&ctx),
             "body_frames_47" => body_frames_47::write_goldens(&ctx),
+            "modern_nav_47" => modern_nav_47::write_goldens(&ctx),
             "request_boundary_47" => request_boundary_47::write_goldens(&ctx),
             other => gnss_surfaces::write_suite(&ctx, other),
         }
@@ -149,6 +151,7 @@ fn main() {
     time_formats_47::write_goldens(&ctx);
     batch_media_terrain_47::write_goldens(&ctx);
     body_frames_47::write_goldens(&ctx);
+    modern_nav_47::write_goldens(&ctx);
     request_boundary_47::write_goldens(&ctx);
 }
 

@@ -507,6 +507,10 @@ fn core_cause_detail(error: &CoreError) -> CoreCauseDetailTerm {
             detail.kind = "INVALID_INPUT".to_owned();
             detail.input_message = Some(message.clone());
         }
+        CoreError::MissingBroadcastGroupDelay(message) => {
+            detail.kind = "MISSING_BROADCAST_GROUP_DELAY".to_owned();
+            detail.input_message = Some(message.clone());
+        }
         CoreError::IonexOutOfCoverage(reason) => {
             detail.kind = "IONEX_OUT_OF_COVERAGE".to_owned();
             detail.coverage_reason = Some(

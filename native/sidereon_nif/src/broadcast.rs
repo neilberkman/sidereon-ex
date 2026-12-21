@@ -16,13 +16,16 @@ use sidereon_core::ephemeris::{
 };
 use sidereon_core::observables::ObservableEphemerisSource;
 use sidereon_core::rinex::nav::{
-    cnav_ura_ned_m, cnav_ura_nominal_m, encode_nav, parse_glonass, parse_glonass_lenient,
-    parse_leap_seconds, parse_nav, parse_nav_lenient, BroadcastGroupDelays, CnavParameters,
-    CnavSignal, GlonassRecord, KlobucharAlphaBeta, NavDiagnostic, NavMessage, NavMessagePreference,
-    NavWriteError, OtherNavBlock, OtherNavBlockKind, SkippedNavBlock, StatedNavFields,
+    cnav_ura_ned_m, cnav_ura_nominal_m, encode_nav, encode_nav_file, parse_glonass,
+    parse_glonass_lenient, parse_leap_seconds, parse_nav, parse_nav_file, parse_nav_lenient,
+    BeidouCnavFields, BeidouSatelliteType, BroadcastGroupDelays, CnavParameters, CnavSignal,
+    GlonassRecord, KlobucharAlphaBeta, ModernBroadcastRecord, ModernNavMessage,
+    ModernNavParameters, NavDiagnostic, NavEntry, NavEpoch, NavFile, NavHeader, NavMessage,
+    NavMessagePreference, NavParseError, NavVersion, NavWriteError, NavicL1Fields, OtherNavBlock,
+    OtherNavBlockKind, SkippedNavBlock, StatedNavFields,
 };
 use sidereon_core::sbas::IssueAwareBroadcast;
-use sidereon_core::{GnssSatelliteId, GnssSystem};
+use sidereon_core::{Error as CoreError, GnssSatelliteId, GnssSystem};
 
 mod atoms {
     rustler::atoms! {
@@ -30,7 +33,16 @@ mod atoms {
         error,
         not_representable,
         non_finite_input,
-        non_finite_result
+        non_finite_result,
+        missing_broadcast_group_delay,
+        invalid_input,
+        unsupported_header,
+        missing_header_end,
+        truncated_record,
+        bad_field,
+        bad_header_field,
+        unexpected_line,
+        extra_record_lines
     }
 }
 
@@ -38,7 +50,8 @@ mod atoms {
 pub struct BroadcastResource {
     pub store: BroadcastEphemeris,
     pub leap_seconds: Option<f64>,
-    pub raw_nav: String,
+    pub raw_nav: Option<String>,
+    pub extra_modern: Vec<ModernBroadcastRecord>,
     pub beidou_spp_signals: (BeidouSppSignal, BeidouSppSignal),
 }
 
@@ -738,6 +751,11 @@ fn beidou_spp_signal_label(signal: BeidouSppSignal) -> &'static str {
         BeidouSppSignal::B2i => "b2i",
         BeidouSppSignal::B3i => "b3i",
         BeidouSppSignal::B1c => "b1c",
+        BeidouSppSignal::B1cData => "b1c_data",
+        BeidouSppSignal::B1cPilot => "b1c_pilot",
+        BeidouSppSignal::B2aData => "b2a_data",
+        BeidouSppSignal::B2aPilot => "b2a_pilot",
+        BeidouSppSignal::B2bI => "b2b_i",
         _ => "b1i",
     }
 }
@@ -748,28 +766,61 @@ fn beidou_spp_signal_from_str(label: &str) -> NifResult<BeidouSppSignal> {
         "b2i" => Ok(BeidouSppSignal::B2i),
         "b3i" => Ok(BeidouSppSignal::B3i),
         "b1c" => Ok(BeidouSppSignal::B1c),
+        "b1c_data" => Ok(BeidouSppSignal::B1cData),
+        "b1c_pilot" => Ok(BeidouSppSignal::B1cPilot),
+        "b2a_data" => Ok(BeidouSppSignal::B2aData),
+        "b2a_pilot" => Ok(BeidouSppSignal::B2aPilot),
+        "b2b_i" => Ok(BeidouSppSignal::B2bI),
         _ => Err(Error::Term(Box::new("invalid BeiDou SPP signal"))),
     }
 }
 
+fn is_modern_beidou_signal(signal: BeidouSppSignal) -> bool {
+    matches!(
+        signal,
+        BeidouSppSignal::B1cData
+            | BeidouSppSignal::B1cPilot
+            | BeidouSppSignal::B2aData
+            | BeidouSppSignal::B2aPilot
+            | BeidouSppSignal::B2bI
+    )
+}
+
 fn build_broadcast_resource(
-    text: String,
+    raw_nav: Option<String>,
+    extra_modern: Vec<ModernBroadcastRecord>,
     preference: NavMessagePreference,
     policy: BroadcastSelectionPolicy,
     beidou_signals: (BeidouSppSignal, BeidouSppSignal),
 ) -> NifResult<ResourceArc<BroadcastResource>> {
-    let mut store =
-        BroadcastEphemeris::from_nav(&text).map_err(|e| Error::Term(Box::new(e.to_string())))?;
+    let (mut store, leap_seconds) = match &raw_nav {
+        Some(text) => {
+            let store = BroadcastEphemeris::from_nav(text)
+                .map_err(|e| Error::Term(Box::new(e.to_string())))?;
+            let leap = parse_leap_seconds(text).map_err(crate::errors::invalid_input)?;
+            (store, leap)
+        }
+        None => {
+            let store = BroadcastEphemeris::new(Vec::new())
+                .map_err(|e| Error::Term(Box::new(e.to_string())))?;
+            (store, None)
+        }
+    };
+    if !extra_modern.is_empty() {
+        store
+            .extend_modern_records(extra_modern.clone())
+            .map_err(|e| Error::Term(Box::new((atoms::invalid_input(), e.to_string()))))?;
+    }
     store.set_message_preference(preference);
     store.set_selection_policy(policy);
     store
         .set_beidou_spp_signals(beidou_signals.0, beidou_signals.1)
-        .map_err(|e| Error::Term(Box::new(e.to_string())))?;
-    let leap_seconds = parse_leap_seconds(&text).map_err(crate::errors::invalid_input)?;
+        .map_err(|e| Error::Term(Box::new((atoms::invalid_input(), e.to_string()))))?;
     Ok(ResourceArc::new(BroadcastResource {
         store,
         leap_seconds,
-        raw_nav: text,
+        raw_nav,
+        extra_modern,
         beidou_spp_signals: beidou_signals,
     }))
 }
@@ -777,7 +828,8 @@ fn build_broadcast_resource(
 #[rustler::nif(schedule = "DirtyCpu")]
 fn broadcast_parse(text: String) -> NifResult<ResourceArc<BroadcastResource>> {
     build_broadcast_resource(
-        text,
+        Some(text),
+        Vec::new(),
         NavMessagePreference::PreferLegacy,
         BroadcastSelectionPolicy::RtklibNearestReference,
         (BeidouSppSignal::B1i, BeidouSppSignal::B3i),
@@ -792,7 +844,8 @@ fn broadcast_parse_with_preference(
 ) -> NifResult<ResourceArc<BroadcastResource>> {
     let preference = nav_message_preference(&message_preference)?;
     build_broadcast_resource(
-        text,
+        Some(text),
+        Vec::new(),
         preference,
         BroadcastSelectionPolicy::RtklibNearestReference,
         (BeidouSppSignal::B1i, BeidouSppSignal::B3i),
@@ -812,7 +865,36 @@ fn broadcast_parse_with_options(
     let policy = selection_policy_from_str(&selection_policy)?;
     let first = beidou_spp_signal_from_str(&beidou_first)?;
     let second = beidou_spp_signal_from_str(&beidou_second)?;
-    build_broadcast_resource(text, preference, policy, (first, second))
+    build_broadcast_resource(Some(text), Vec::new(), preference, policy, (first, second))
+}
+
+#[rustler::nif]
+fn broadcast_new_empty(
+    message_preference: String,
+    selection_policy: String,
+    beidou_first: String,
+    beidou_second: String,
+) -> NifResult<ResourceArc<BroadcastResource>> {
+    let preference = nav_message_preference(&message_preference)?;
+    let policy = selection_policy_from_str(&selection_policy)?;
+    let first = beidou_spp_signal_from_str(&beidou_first)?;
+    let second = beidou_spp_signal_from_str(&beidou_second)?;
+    build_broadcast_resource(None, Vec::new(), preference, policy, (first, second))
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn broadcast_with_message_preference(
+    handle: ResourceArc<BroadcastResource>,
+    preference: String,
+) -> NifResult<ResourceArc<BroadcastResource>> {
+    let preference = nav_message_preference(&preference)?;
+    build_broadcast_resource(
+        handle.raw_nav.clone(),
+        handle.extra_modern.clone(),
+        preference,
+        handle.store.selection_policy(),
+        handle.beidou_spp_signals,
+    )
 }
 
 #[rustler::nif]
@@ -828,6 +910,7 @@ fn broadcast_with_selection_policy(
     let policy = selection_policy_from_str(&policy)?;
     build_broadcast_resource(
         handle.raw_nav.clone(),
+        handle.extra_modern.clone(),
         handle.store.message_preference(),
         policy,
         handle.beidou_spp_signals,
@@ -854,6 +937,7 @@ fn broadcast_with_beidou_spp_signals(
     let second = beidou_spp_signal_from_str(&second)?;
     build_broadcast_resource(
         handle.raw_nav.clone(),
+        handle.extra_modern.clone(),
         handle.store.message_preference(),
         handle.store.selection_policy(),
         (first, second),
@@ -872,6 +956,16 @@ fn broadcast_group_delays_beidou_code_delay_m(
 ) -> NifResult<f64> {
     let signal = beidou_spp_signal_from_str(&signal)?;
     let delays = decode_group_delays(&delays);
+    if is_modern_beidou_signal(signal) {
+        if let Err(CoreError::MissingBroadcastGroupDelay(msg)) =
+            delays.try_beidou_code_delay_m(signal)
+        {
+            return Err(Error::Term(Box::new((
+                atoms::missing_broadcast_group_delay(),
+                msg,
+            ))));
+        }
+    }
     let active_s = match signal {
         BeidouSppSignal::B1i => delays.beidou_tgd1_s,
         BeidouSppSignal::B2i => delays.beidou_tgd2_s,
@@ -890,6 +984,38 @@ fn broadcast_group_delays_beidou_code_delay_m(
 }
 
 #[rustler::nif]
+fn broadcast_group_delays_try_beidou_code_delay_m<'a>(
+    env: Env<'a>,
+    delays: GroupDelaysTerm,
+    signal: String,
+) -> NifResult<Term<'a>> {
+    let signal = beidou_spp_signal_from_str(&signal)?;
+    let delays = decode_group_delays(&delays);
+    let active_s = match signal {
+        BeidouSppSignal::B1i => delays.beidou_tgd1_s,
+        BeidouSppSignal::B2i => delays.beidou_tgd2_s,
+        _ => None,
+    };
+    if let Some(v) = active_s {
+        if !v.is_finite() {
+            return Ok((atoms::error(), atoms::non_finite_input()).encode(env));
+        }
+        if !(v * sidereon_core::constants::C_M_S).is_finite() {
+            return Ok((atoms::error(), atoms::non_finite_result()).encode(env));
+        }
+    }
+    match delays.try_beidou_code_delay_m(signal) {
+        Ok(value) => Ok((atoms::ok(), value).encode(env)),
+        Err(CoreError::MissingBroadcastGroupDelay(msg)) => Ok((
+            atoms::error(),
+            (atoms::missing_broadcast_group_delay(), msg),
+        )
+            .encode(env)),
+        Err(other) => Ok((atoms::error(), (atoms::invalid_input(), other.to_string())).encode(env)),
+    }
+}
+
+#[rustler::nif]
 fn broadcast_group_delays_beidou_if_delay_m(
     delays: GroupDelaysTerm,
     first: String,
@@ -899,6 +1025,16 @@ fn broadcast_group_delays_beidou_if_delay_m(
     let second = beidou_spp_signal_from_str(&second)?;
     let delays = decode_group_delays(&delays);
     for sig in [first, second] {
+        if is_modern_beidou_signal(sig) {
+            if let Err(CoreError::MissingBroadcastGroupDelay(msg)) =
+                delays.try_beidou_code_delay_m(sig)
+            {
+                return Err(Error::Term(Box::new((
+                    atoms::missing_broadcast_group_delay(),
+                    msg,
+                ))));
+            }
+        }
         let active_s = match sig {
             BeidouSppSignal::B1i => delays.beidou_tgd1_s,
             BeidouSppSignal::B2i => delays.beidou_tgd2_s,
@@ -910,7 +1046,7 @@ fn broadcast_group_delays_beidou_if_delay_m(
             }
         }
     }
-    if first == second {
+    if first.frequency_hz() == second.frequency_hz() {
         return Ok(None);
     }
     match delays.beidou_ionosphere_free_delay_m(first, second) {
@@ -934,6 +1070,16 @@ fn broadcast_group_delays_beidou_if_code_m(
     let second = beidou_spp_signal_from_str(&second)?;
     let delays = decode_group_delays(&delays);
     for sig in [first, second] {
+        if is_modern_beidou_signal(sig) {
+            if let Err(CoreError::MissingBroadcastGroupDelay(msg)) =
+                delays.try_beidou_code_delay_m(sig)
+            {
+                return Err(Error::Term(Box::new((
+                    atoms::missing_broadcast_group_delay(),
+                    msg,
+                ))));
+            }
+        }
         let active_s = match sig {
             BeidouSppSignal::B1i => delays.beidou_tgd1_s,
             BeidouSppSignal::B2i => delays.beidou_tgd2_s,
@@ -945,7 +1091,7 @@ fn broadcast_group_delays_beidou_if_code_m(
             }
         }
     }
-    if first == second {
+    if first.frequency_hz() == second.frequency_hz() {
         return Ok(None);
     }
     match delays.beidou_ionosphere_free_code_m(first, second, p1_m, p2_m) {
@@ -977,7 +1123,7 @@ fn broadcast_beidou_if_code_at(
         if !v.is_finite() {
             return Err(Error::Term(Box::new(atoms::non_finite_result())));
         }
-    } else if sig1 != sig2
+    } else if sig1.frequency_hz() != sig2.frequency_hz()
         && handle
             .store
             .beidou_ionosphere_free_code_at(sat, receive_epoch.epoch, 0.0, 0.0)
@@ -1249,4 +1395,743 @@ fn broadcast_record_velocity_at_epoch_query<'a>(
         )
             .encode(env)),
     }
+}
+
+// ---------------------------------------------------------------------------
+// Modern BeiDou-3 CNAV (CNV1/CNV2/CNV3) and NavIC L1 (L1NV) records
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, rustler::NifMap)]
+struct NavEpochTerm {
+    year: i32,
+    month: u8,
+    day: u8,
+    hour: u8,
+    minute: u8,
+    second: f64,
+}
+
+#[derive(Debug, Clone, rustler::NifMap)]
+struct BeidouCnavFieldsTerm {
+    satellite_type: Option<String>,
+    top_sow: Option<f64>,
+    sisai: (Option<i8>, Option<i8>, Option<i8>, Option<i8>),
+    sismai: Option<i8>,
+    integrity: Option<u8>,
+    isc_b1cd_s: Option<f64>,
+    isc_b2ad_s: Option<f64>,
+    tgd_b1cp_s: Option<f64>,
+    tgd_b2ap_s: Option<f64>,
+    tgd_b2bi_s: Option<f64>,
+    iode: Option<u8>,
+    iodc: Option<u16>,
+}
+
+#[derive(Debug, Clone, rustler::NifMap)]
+struct NavicL1FieldsTerm {
+    iodec: Option<u8>,
+    urai: Option<i8>,
+    rsf: Option<u8>,
+    tgd_l1p_l5_s: Option<f64>,
+    tgd_s_l5_s: Option<f64>,
+    isc_s_l1p_s: Option<f64>,
+    isc_l1d_l1p_s: Option<f64>,
+    isc_l1p_s_s: Option<f64>,
+    isc_l1d_s_s: Option<f64>,
+}
+
+#[derive(Debug, Clone, rustler::NifMap)]
+struct ModernBroadcastRecordTerm {
+    satellite_id: String,
+    message: String,
+    clock_epoch: NavEpochTerm,
+    toc: WeekTowTerm,
+    toe: WeekTowTerm,
+    elements: ElementsList,
+    clock: ClockTuple,
+    adot_m_s: Option<f64>,
+    delta_n_dot_rad_s2: Option<f64>,
+    health: Option<u8>,
+    stated_transmission_time_sow: Option<f64>,
+    parameters_kind: String,
+    beidou: Option<BeidouCnavFieldsTerm>,
+    navic: Option<NavicL1FieldsTerm>,
+}
+
+#[derive(Debug, Clone, rustler::NifMap)]
+struct ModernEvalTerm {
+    position_m: Vec3Tuple,
+    velocity_m_s: Vec3Tuple,
+    clock_poly_s: f64,
+    clock_rel_s: f64,
+    clock_total_s: f64,
+}
+
+#[derive(Debug, Clone, rustler::NifMap)]
+struct ModernHelpersTerm {
+    issue: Option<u8>,
+    validity_limit_s: Option<f64>,
+    usable: bool,
+    delta_a_m: Option<f64>,
+    transmission_time_sow: Option<f64>,
+}
+
+fn modern_message_label(msg: ModernNavMessage) -> &'static str {
+    match msg {
+        ModernNavMessage::BeidouCnav1 => "beidou_cnav1",
+        ModernNavMessage::BeidouCnav2 => "beidou_cnav2",
+        ModernNavMessage::BeidouCnav3 => "beidou_cnav3",
+        ModernNavMessage::NavicL1 => "navic_l1",
+        _ => "beidou_cnav1",
+    }
+}
+
+fn modern_message_from_label(label: &str) -> Result<ModernNavMessage, String> {
+    match label {
+        "beidou_cnav1" => Ok(ModernNavMessage::BeidouCnav1),
+        "beidou_cnav2" => Ok(ModernNavMessage::BeidouCnav2),
+        "beidou_cnav3" => Ok(ModernNavMessage::BeidouCnav3),
+        "navic_l1" => Ok(ModernNavMessage::NavicL1),
+        other => Err(format!("unknown modern navigation message {other:?}")),
+    }
+}
+
+fn beidou_sat_type_label(sat_type: BeidouSatelliteType) -> &'static str {
+    match sat_type {
+        BeidouSatelliteType::Geo => "geo",
+        BeidouSatelliteType::Igso => "igso",
+        BeidouSatelliteType::Meo => "meo",
+        _ => "meo",
+    }
+}
+
+fn beidou_sat_type_from_label(label: &str) -> Result<BeidouSatelliteType, String> {
+    match label {
+        "geo" => Ok(BeidouSatelliteType::Geo),
+        "igso" => Ok(BeidouSatelliteType::Igso),
+        "meo" => Ok(BeidouSatelliteType::Meo),
+        other => Err(format!("unknown BeiDou satellite type {other:?}")),
+    }
+}
+
+fn encode_nav_parse_error<'a>(env: Env<'a>, err: NavParseError) -> Term<'a> {
+    match err {
+        NavParseError::UnsupportedHeader(s) => {
+            (atoms::error(), (atoms::unsupported_header(), s)).encode(env)
+        }
+        NavParseError::MissingHeaderEnd => {
+            (atoms::error(), atoms::missing_header_end()).encode(env)
+        }
+        NavParseError::TruncatedRecord(s) => {
+            (atoms::error(), (atoms::truncated_record(), s)).encode(env)
+        }
+        NavParseError::BadField { satellite, field } => {
+            (atoms::error(), (atoms::bad_field(), satellite, field)).encode(env)
+        }
+        NavParseError::BadHeaderField { field } => {
+            (atoms::error(), (atoms::bad_header_field(), field)).encode(env)
+        }
+        NavParseError::UnexpectedLine { line } => {
+            (atoms::error(), (atoms::unexpected_line(), line as u64)).encode(env)
+        }
+        NavParseError::ExtraRecordLines { satellite } => {
+            (atoms::error(), (atoms::extra_record_lines(), satellite)).encode(env)
+        }
+    }
+}
+
+fn encode_core_modern_error<'a>(env: Env<'a>, err: CoreError) -> Term<'a> {
+    match err {
+        CoreError::MissingBroadcastGroupDelay(msg) => (
+            atoms::error(),
+            (atoms::missing_broadcast_group_delay(), msg),
+        )
+            .encode(env),
+        CoreError::InvalidInput(msg) => (atoms::error(), (atoms::invalid_input(), msg)).encode(env),
+        other => (atoms::error(), (atoms::invalid_input(), other.to_string())).encode(env),
+    }
+}
+
+fn elements_to_list(elements: KeplerianElements) -> ElementsList {
+    vec![
+        elements.sqrt_a,
+        elements.e,
+        elements.m0,
+        elements.delta_n,
+        elements.omega0,
+        elements.i0,
+        elements.omega,
+        elements.omega_dot,
+        elements.idot,
+        elements.cuc,
+        elements.cus,
+        elements.crc,
+        elements.crs,
+        elements.cic,
+        elements.cis,
+        elements.toe_sow,
+    ]
+}
+
+fn modern_record_to_term(record: &ModernBroadcastRecord) -> ModernBroadcastRecordTerm {
+    let (parameters_kind, beidou, navic) = match record.parameters {
+        ModernNavParameters::Beidou(f) => (
+            "beidou".to_string(),
+            Some(BeidouCnavFieldsTerm {
+                satellite_type: f
+                    .satellite_type
+                    .map(|t| beidou_sat_type_label(t).to_string()),
+                top_sow: f.top_sow,
+                sisai: (f.sisai[0], f.sisai[1], f.sisai[2], f.sisai[3]),
+                sismai: f.sismai,
+                integrity: f.integrity,
+                isc_b1cd_s: f.isc_b1cd_s,
+                isc_b2ad_s: f.isc_b2ad_s,
+                tgd_b1cp_s: f.tgd_b1cp_s,
+                tgd_b2ap_s: f.tgd_b2ap_s,
+                tgd_b2bi_s: f.tgd_b2bi_s,
+                iode: f.iode,
+                iodc: f.iodc,
+            }),
+            None,
+        ),
+        ModernNavParameters::Navic(f) => (
+            "navic".to_string(),
+            None,
+            Some(NavicL1FieldsTerm {
+                iodec: f.iodec,
+                urai: f.urai,
+                rsf: f.rsf,
+                tgd_l1p_l5_s: f.tgd_l1p_l5_s,
+                tgd_s_l5_s: f.tgd_s_l5_s,
+                isc_s_l1p_s: f.isc_s_l1p_s,
+                isc_l1d_l1p_s: f.isc_l1d_l1p_s,
+                isc_l1p_s_s: f.isc_l1p_s_s,
+                isc_l1d_s_s: f.isc_l1d_s_s,
+            }),
+        ),
+        _ => ("beidou".to_string(), None, None),
+    };
+    ModernBroadcastRecordTerm {
+        satellite_id: record.satellite_id.to_string(),
+        message: modern_message_label(record.message).to_string(),
+        clock_epoch: NavEpochTerm {
+            year: record.clock_epoch.year,
+            month: record.clock_epoch.month,
+            day: record.clock_epoch.day,
+            hour: record.clock_epoch.hour,
+            minute: record.clock_epoch.minute,
+            second: record.clock_epoch.second,
+        },
+        toc: week_tow_term(record.toc),
+        toe: week_tow_term(record.toe),
+        elements: elements_to_list(record.elements),
+        clock: (
+            record.clock.af0,
+            record.clock.af1,
+            record.clock.af2,
+            record.clock.toc_sow,
+        ),
+        adot_m_s: record.adot_m_s,
+        delta_n_dot_rad_s2: record.delta_n_dot_rad_s2,
+        health: record.health,
+        stated_transmission_time_sow: record.stated_transmission_time_sow,
+        parameters_kind,
+        beidou,
+        navic,
+    }
+}
+
+fn decode_modern_params(term: &ModernBroadcastRecordTerm) -> Result<ModernNavParameters, String> {
+    match term.parameters_kind.as_str() {
+        "beidou" => {
+            let f = term
+                .beidou
+                .as_ref()
+                .ok_or_else(|| "missing beidou parameters".to_string())?;
+            let mut out = BeidouCnavFields::new();
+            out.satellite_type = f
+                .satellite_type
+                .as_deref()
+                .map(beidou_sat_type_from_label)
+                .transpose()?;
+            out.top_sow = f.top_sow;
+            out.sisai = [f.sisai.0, f.sisai.1, f.sisai.2, f.sisai.3];
+            out.sismai = f.sismai;
+            out.integrity = f.integrity;
+            out.isc_b1cd_s = f.isc_b1cd_s;
+            out.isc_b2ad_s = f.isc_b2ad_s;
+            out.tgd_b1cp_s = f.tgd_b1cp_s;
+            out.tgd_b2ap_s = f.tgd_b2ap_s;
+            out.tgd_b2bi_s = f.tgd_b2bi_s;
+            out.iode = f.iode;
+            out.iodc = f.iodc;
+            Ok(ModernNavParameters::Beidou(out))
+        }
+        "navic" => {
+            let f = term
+                .navic
+                .as_ref()
+                .ok_or_else(|| "missing navic parameters".to_string())?;
+            let mut out = NavicL1Fields::new();
+            out.iodec = f.iodec;
+            out.urai = f.urai;
+            out.rsf = f.rsf;
+            out.tgd_l1p_l5_s = f.tgd_l1p_l5_s;
+            out.tgd_s_l5_s = f.tgd_s_l5_s;
+            out.isc_s_l1p_s = f.isc_s_l1p_s;
+            out.isc_l1d_l1p_s = f.isc_l1d_l1p_s;
+            out.isc_l1p_s_s = f.isc_l1p_s_s;
+            out.isc_l1d_s_s = f.isc_l1d_s_s;
+            Ok(ModernNavParameters::Navic(out))
+        }
+        other => Err(format!("unknown modern parameters kind {other:?}")),
+    }
+}
+
+fn decode_modern_record_strict(
+    term: &ModernBroadcastRecordTerm,
+) -> Result<ModernBroadcastRecord, CoreError> {
+    let satellite_id = term.satellite_id.parse::<GnssSatelliteId>().map_err(|_| {
+        CoreError::InvalidInput(format!("invalid satellite_id {:?}", term.satellite_id))
+    })?;
+    let message = modern_message_from_label(&term.message).map_err(CoreError::InvalidInput)?;
+    let clock_epoch = NavEpoch {
+        year: term.clock_epoch.year,
+        month: term.clock_epoch.month,
+        day: term.clock_epoch.day,
+        hour: term.clock_epoch.hour,
+        minute: term.clock_epoch.minute,
+        second: term.clock_epoch.second,
+    };
+    let toc = decode_week_tow(&term.toc).map_err(CoreError::InvalidInput)?;
+    let toe = decode_week_tow(&term.toe).map_err(CoreError::InvalidInput)?;
+    let elements = decode_elements(&term.elements).map_err(CoreError::InvalidInput)?;
+    let clock = ClockPolynomial {
+        af0: term.clock.0,
+        af1: term.clock.1,
+        af2: term.clock.2,
+        toc_sow: term.clock.3,
+    };
+    let parameters = decode_modern_params(term).map_err(CoreError::InvalidInput)?;
+    let mut record = ModernBroadcastRecord::new(
+        satellite_id,
+        message,
+        clock_epoch,
+        toc,
+        toe,
+        elements,
+        clock,
+        parameters,
+    )?;
+    record.adot_m_s = term.adot_m_s;
+    record.delta_n_dot_rad_s2 = term.delta_n_dot_rad_s2;
+    record.health = term.health;
+    record.stated_transmission_time_sow = term.stated_transmission_time_sow;
+    // Validate optional fields (adot_m_s, delta_n_dot_rad_s2, health, stated_transmission_time_sow)
+    // through BroadcastStore::extend_modern_records, which calls record.validate().
+    let mut check_store = BroadcastEphemeris::new(Vec::new())?;
+    check_store.extend_modern_records([record.clone()])?;
+    Ok(record)
+}
+
+/// Construct a `ModernBroadcastRecord` holding arbitrary field values from an Elixir struct
+/// so methods such as `to_rinex()`, `is_usable()`, and `evaluate()` run the engine's exact
+/// refusal checks on mutated records.
+fn decode_modern_record_raw(
+    term: &ModernBroadcastRecordTerm,
+) -> Result<ModernBroadcastRecord, String> {
+    if let Ok(strict) = decode_modern_record_strict(term) {
+        return Ok(strict);
+    }
+    let satellite_id = term
+        .satellite_id
+        .parse::<GnssSatelliteId>()
+        .map_err(|_| format!("invalid satellite_id {:?}", term.satellite_id))?;
+    let message = modern_message_from_label(&term.message)?;
+    let clock_epoch = NavEpoch {
+        year: term.clock_epoch.year,
+        month: term.clock_epoch.month,
+        day: term.clock_epoch.day,
+        hour: term.clock_epoch.hour,
+        minute: term.clock_epoch.minute,
+        second: term.clock_epoch.second,
+    };
+    let toc = decode_week_tow(&term.toc)?;
+    let toe = decode_week_tow(&term.toe)?;
+    let elements = decode_elements(&term.elements)?;
+    let clock = ClockPolynomial {
+        af0: term.clock.0,
+        af1: term.clock.1,
+        af2: term.clock.2,
+        toc_sow: term.clock.3,
+    };
+    let parameters = decode_modern_params(term)?;
+
+    let seed_sat = GnssSatelliteId::new(GnssSystem::BeiDou, 19).expect("C19");
+    let seed_toc = GnssWeekTow::new(TimeScale::Bdt, 1044, 0.0).expect("seed toc");
+    let seed_epoch = NavEpoch {
+        year: 2026,
+        month: 1,
+        day: 4,
+        hour: 0,
+        minute: 0,
+        second: 0.0,
+    };
+    let seed_elements = KeplerianElements {
+        sqrt_a: BeidouSatelliteType::Meo.reference_axis_m().sqrt(),
+        e: 0.001,
+        i0: 0.96,
+        omega0: 0.0,
+        omega: 0.0,
+        m0: 0.0,
+        delta_n: 0.0,
+        idot: 0.0,
+        omega_dot: 0.0,
+        cuc: 0.0,
+        cus: 0.0,
+        crc: 0.0,
+        crs: 0.0,
+        cic: 0.0,
+        cis: 0.0,
+        toe_sow: 0.0,
+    };
+    let seed_clock = ClockPolynomial {
+        af0: 0.0,
+        af1: 0.0,
+        af2: 0.0,
+        toc_sow: 0.0,
+    };
+    let mut record = ModernBroadcastRecord::new(
+        seed_sat,
+        ModernNavMessage::BeidouCnav1,
+        seed_epoch,
+        seed_toc,
+        seed_toc,
+        seed_elements,
+        seed_clock,
+        ModernNavParameters::Beidou(BeidouCnavFields::new()),
+    )
+    .expect("valid seed record");
+    record.satellite_id = satellite_id;
+    record.message = message;
+    record.clock_epoch = clock_epoch;
+    record.toc = toc;
+    record.toe = toe;
+    record.elements = elements;
+    record.clock = clock;
+    record.adot_m_s = term.adot_m_s;
+    record.delta_n_dot_rad_s2 = term.delta_n_dot_rad_s2;
+    record.health = term.health;
+    record.stated_transmission_time_sow = term.stated_transmission_time_sow;
+    record.parameters = parameters;
+    Ok(record)
+}
+
+#[rustler::nif]
+fn broadcast_modern_nav_message_from_rinex(
+    system_letter: String,
+    token: String,
+) -> NifResult<Option<&'static str>> {
+    let system = system_from_letter(&system_letter)?;
+    Ok(ModernNavMessage::from_rinex(system, &token).map(modern_message_label))
+}
+
+#[rustler::nif]
+fn broadcast_modern_nav_message_rinex_token(message: String) -> NifResult<&'static str> {
+    let msg = modern_message_from_label(&message).map_err(|e| Error::Term(Box::new(e)))?;
+    Ok(msg.rinex_token())
+}
+
+#[rustler::nif]
+fn broadcast_beidou_satellite_type_from_code(code: u8) -> Option<&'static str> {
+    BeidouSatelliteType::from_code(code).map(beidou_sat_type_label)
+}
+
+#[rustler::nif]
+fn broadcast_beidou_satellite_type_reference_axis_m(sat_type: String) -> NifResult<f64> {
+    let kind = beidou_sat_type_from_label(&sat_type).map_err(|e| Error::Term(Box::new(e)))?;
+    Ok(kind.reference_axis_m())
+}
+
+#[rustler::nif]
+fn broadcast_modern_record_new<'a>(env: Env<'a>, term: ModernBroadcastRecordTerm) -> Term<'a> {
+    match decode_modern_record_strict(&term) {
+        Ok(record) => (atoms::ok(), modern_record_to_term(&record)).encode(env),
+        Err(err) => encode_core_modern_error(env, err),
+    }
+}
+
+#[rustler::nif]
+fn broadcast_modern_record_from_rinex<'a>(env: Env<'a>, frame: String) -> Term<'a> {
+    match ModernBroadcastRecord::from_rinex(&frame) {
+        Ok(record) => (atoms::ok(), modern_record_to_term(&record)).encode(env),
+        Err(err) => encode_nav_parse_error(env, err),
+    }
+}
+
+#[rustler::nif]
+fn broadcast_modern_record_to_rinex<'a>(env: Env<'a>, term: ModernBroadcastRecordTerm) -> Term<'a> {
+    match decode_modern_record_raw(&term) {
+        Ok(record) => encode_nav_result(env, record.to_rinex()),
+        Err(msg) => (atoms::error(), (atoms::invalid_input(), msg)).encode(env),
+    }
+}
+
+#[rustler::nif]
+fn broadcast_modern_record_beidou_code_delay_s<'a>(
+    env: Env<'a>,
+    term: ModernBroadcastRecordTerm,
+    signal: String,
+) -> NifResult<Term<'a>> {
+    let signal = beidou_spp_signal_from_str(&signal)?;
+    match decode_modern_record_raw(&term) {
+        Ok(record) => match record.beidou_code_delay_s(signal) {
+            Ok(v) => Ok((atoms::ok(), v).encode(env)),
+            Err(err) => Ok(encode_core_modern_error(env, err)),
+        },
+        Err(msg) => Ok((atoms::error(), (atoms::invalid_input(), msg)).encode(env)),
+    }
+}
+
+#[rustler::nif]
+fn broadcast_modern_record_beidou_if_delay_s<'a>(
+    env: Env<'a>,
+    term: ModernBroadcastRecordTerm,
+    first: String,
+    second: String,
+) -> NifResult<Term<'a>> {
+    let first = beidou_spp_signal_from_str(&first)?;
+    let second = beidou_spp_signal_from_str(&second)?;
+    match decode_modern_record_raw(&term) {
+        Ok(record) => match record.beidou_ionosphere_free_delay_s(first, second) {
+            Ok(v) => Ok((atoms::ok(), v).encode(env)),
+            Err(err) => Ok(encode_core_modern_error(env, err)),
+        },
+        Err(msg) => Ok((atoms::error(), (atoms::invalid_input(), msg)).encode(env)),
+    }
+}
+
+#[rustler::nif]
+fn broadcast_modern_record_navic_l1_code_delay_s<'a>(
+    env: Env<'a>,
+    term: ModernBroadcastRecordTerm,
+    data: bool,
+) -> Term<'a> {
+    match decode_modern_record_raw(&term) {
+        Ok(record) => match record.navic_l1_code_delay_s(data) {
+            Ok(v) => (atoms::ok(), v).encode(env),
+            Err(err) => encode_core_modern_error(env, err),
+        },
+        Err(msg) => (atoms::error(), (atoms::invalid_input(), msg)).encode(env),
+    }
+}
+
+#[rustler::nif]
+fn broadcast_modern_record_navic_l5_code_delay_s<'a>(
+    env: Env<'a>,
+    term: ModernBroadcastRecordTerm,
+) -> Term<'a> {
+    match decode_modern_record_raw(&term) {
+        Ok(record) => match record.navic_l5_code_delay_s() {
+            Ok(v) => (atoms::ok(), v).encode(env),
+            Err(err) => encode_core_modern_error(env, err),
+        },
+        Err(msg) => (atoms::error(), (atoms::invalid_input(), msg)).encode(env),
+    }
+}
+
+#[rustler::nif]
+fn broadcast_modern_record_helpers<'a>(env: Env<'a>, term: ModernBroadcastRecordTerm) -> Term<'a> {
+    match decode_modern_record_raw(&term) {
+        Ok(record) => (
+            atoms::ok(),
+            ModernHelpersTerm {
+                issue: record.issue(),
+                validity_limit_s: record.validity_limit_s(),
+                usable: record.is_usable(),
+                delta_a_m: record.delta_a_m(),
+                transmission_time_sow: record.transmission_time_sow(),
+            },
+        )
+            .encode(env),
+        Err(msg) => (atoms::error(), (atoms::invalid_input(), msg)).encode(env),
+    }
+}
+
+#[rustler::nif]
+fn broadcast_modern_record_evaluate<'a>(
+    env: Env<'a>,
+    term: ModernBroadcastRecordTerm,
+    toe_offset_s: f64,
+    toc_offset_s: f64,
+) -> Term<'a> {
+    if !toe_offset_s.is_finite() || !toc_offset_s.is_finite() {
+        return (atoms::error(), atoms::non_finite_input()).encode(env);
+    }
+    match decode_modern_record_raw(&term) {
+        Ok(record) => match record.evaluate(toe_offset_s, toc_offset_s) {
+            Ok((state, velocity)) => {
+                let Ok(pos) = state.orbit.position() else {
+                    return (atoms::error(), atoms::non_finite_result()).encode(env);
+                };
+                let [x, y, z] = pos.as_array();
+                let [vx, vy, vz] = velocity;
+                if ![
+                    x,
+                    y,
+                    z,
+                    vx,
+                    vy,
+                    vz,
+                    state.clock.dt_clock_poly_s,
+                    state.clock.dt_rel_s,
+                    state.clock.dt_clock_total_s,
+                ]
+                .into_iter()
+                .all(f64::is_finite)
+                {
+                    return (atoms::error(), atoms::non_finite_result()).encode(env);
+                }
+                (
+                    atoms::ok(),
+                    ModernEvalTerm {
+                        position_m: (x, y, z),
+                        velocity_m_s: (vx, vy, vz),
+                        clock_poly_s: state.clock.dt_clock_poly_s,
+                        clock_rel_s: state.clock.dt_rel_s,
+                        clock_total_s: state.clock.dt_clock_total_s,
+                    },
+                )
+                    .encode(env)
+            }
+            Err(err) => encode_core_modern_error(env, err),
+        },
+        Err(msg) => (atoms::error(), (atoms::invalid_input(), msg)).encode(env),
+    }
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn rinex_nav_parse_modern_records<'a>(env: Env<'a>, text: String) -> Term<'a> {
+    match parse_nav_file(&text) {
+        Ok(file) => match file.modern_ephemerides().collect::<Result<Vec<_>, _>>() {
+            Ok(records) => (
+                atoms::ok(),
+                records
+                    .iter()
+                    .map(modern_record_to_term)
+                    .collect::<Vec<_>>(),
+            )
+                .encode(env),
+            Err(err) => encode_nav_parse_error(env, err),
+        },
+        Err(err) => encode_nav_parse_error(env, err),
+    }
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn rinex_nav_encode_modern<'a>(
+    env: Env<'a>,
+    terms: Vec<ModernBroadcastRecordTerm>,
+    major: u8,
+    minor: u8,
+) -> Term<'a> {
+    let mut header = NavHeader::new(NavVersion::new(major, minor));
+    header.program = Some(sidereon_core::rinex::observations::PgmRunByDate {
+        program: "sidereon".to_string(),
+        run_by: String::new(),
+        date: String::new(),
+    });
+    let mut file = NavFile::new(header);
+    for term in &terms {
+        let record = match decode_modern_record_raw(term) {
+            Ok(rec) => rec,
+            Err(msg) => return (atoms::error(), (atoms::invalid_input(), msg)).encode(env),
+        };
+        let entry = match NavEntry::from_modern_ephemeris(&record) {
+            Ok(entry) => entry,
+            Err(err) => return encode_nav_result(env, Err(err)),
+        };
+        file.entries.push(entry);
+    }
+    encode_nav_result(env, encode_nav_file(&file))
+}
+
+#[rustler::nif]
+fn broadcast_modern_records(
+    handle: ResourceArc<BroadcastResource>,
+) -> Vec<ModernBroadcastRecordTerm> {
+    handle
+        .store
+        .modern_records()
+        .iter()
+        .map(modern_record_to_term)
+        .collect()
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn broadcast_extend_modern_records<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<BroadcastResource>,
+    terms: Vec<ModernBroadcastRecordTerm>,
+) -> Term<'a> {
+    let mut incoming = Vec::with_capacity(terms.len());
+    for term in &terms {
+        match decode_modern_record_strict(term) {
+            Ok(record) => incoming.push(record),
+            Err(err) => return encode_core_modern_error(env, err),
+        }
+    }
+    let mut extra = handle.extra_modern.clone();
+    extra.extend(incoming);
+    match build_broadcast_resource(
+        handle.raw_nav.clone(),
+        extra,
+        handle.store.message_preference(),
+        handle.store.selection_policy(),
+        handle.beidou_spp_signals,
+    ) {
+        Ok(res) => (atoms::ok(), res).encode(env),
+        Err(Error::Term(term_err)) => (atoms::error(), term_err.encode(env)).encode(env),
+        Err(_) => (atoms::error(), atoms::invalid_input()).encode(env),
+    }
+}
+
+#[rustler::nif]
+fn broadcast_select_modern_record_at(
+    handle: ResourceArc<BroadcastResource>,
+    system_letter: String,
+    prn: u8,
+    t_j2000_s: f64,
+) -> NifResult<Option<ModernBroadcastRecordTerm>> {
+    if !t_j2000_s.is_finite() {
+        return Err(Error::Term(Box::new(atoms::non_finite_input())));
+    }
+    let system = system_from_letter(&system_letter)?;
+    let sat = GnssSatelliteId::new(system, prn).map_err(crate::errors::invalid_input)?;
+    Ok(handle
+        .store
+        .select_modern_record_at(sat, t_j2000_s)
+        .map(modern_record_to_term))
+}
+
+#[rustler::nif]
+fn broadcast_select_modern_by_issue_at(
+    handle: ResourceArc<BroadcastResource>,
+    system_letter: String,
+    prn: u8,
+    message: String,
+    issue: u8,
+    t_j2000_s: f64,
+) -> NifResult<Option<ModernBroadcastRecordTerm>> {
+    if !t_j2000_s.is_finite() {
+        return Err(Error::Term(Box::new(atoms::non_finite_input())));
+    }
+    let system = system_from_letter(&system_letter)?;
+    let sat = GnssSatelliteId::new(system, prn).map_err(crate::errors::invalid_input)?;
+    let msg = modern_message_from_label(&message).map_err(|e| Error::Term(Box::new(e)))?;
+    Ok(handle
+        .store
+        .select_modern_by_issue_at(sat, msg, issue, t_j2000_s)
+        .map(modern_record_to_term))
 }

@@ -1,0 +1,850 @@
+{
+  "source": "sidereon-core f0fe72d9 rinex_nav modern BeiDou-3 CNAV and NavIC L1 records and code delays",
+  "signal_frequencies": [
+    {
+      "signal": "b1i",
+      "frequency_hz": "0x41d7431dc4000000"
+    },
+    {
+      "signal": "b2i",
+      "frequency_hz": "0x41d1fcdfa8000000"
+    },
+    {
+      "signal": "b3i",
+      "frequency_hz": "0x41d2e70510000000"
+    },
+    {
+      "signal": "b1c",
+      "frequency_hz": "0x41d779c018000000"
+    },
+    {
+      "signal": "b1c_data",
+      "frequency_hz": "0x41d779c018000000"
+    },
+    {
+      "signal": "b1c_pilot",
+      "frequency_hz": "0x41d779c018000000"
+    },
+    {
+      "signal": "b2a_data",
+      "frequency_hz": "0x41d187ccf4000000"
+    },
+    {
+      "signal": "b2a_pilot",
+      "frequency_hz": "0x41d187ccf4000000"
+    },
+    {
+      "signal": "b2b_i",
+      "frequency_hz": "0x41d1fcdfa8000000"
+    }
+  ],
+  "legacy_try_beidou_code_delay_m": {
+    "b1i_m": "0x400dfaafda4dbecf",
+    "b2i_m": "0xc001fccfe961d8e3",
+    "b3i_m": "0x0000000000000000"
+  },
+  "beidou_records": [
+    {
+      "satellite_id": "C19",
+      "message": "beidou_cnav1",
+      "issue": 0,
+      "validity_limit_s": "0x40ac200000000000",
+      "usable": true,
+      "delta_a_m": "0x406af750046a0000",
+      "transmission_time_sow": "0x0000000000000000",
+      "adot_m_s": "0xbf89dac00000051a",
+      "delta_n_dot_rad_s2": "0x3d40741721327dbf",
+      "health": 0,
+      "parameters": {
+        "kind": "beidou",
+        "satellite_type": "meo",
+        "top_sow": "0x0000000000000000",
+        "sisai": [
+          0,
+          -5,
+          0,
+          -1
+        ],
+        "sismai": 2,
+        "integrity": 0,
+        "isc_b1cd_s": "0xbe0dffffffffff95",
+        "isc_b2ad_s": null,
+        "tgd_b1cp_s": "0x3e445fffffffff8f",
+        "tgd_b2ap_s": "0x3e1500000000037c",
+        "tgd_b2bi_s": null,
+        "iode": 0,
+        "iodc": 0
+      },
+      "evaluations": [
+        {
+          "offset_s": "0xc082c00000000000",
+          "position_m": [
+            "0xc1363aa41cbb0f24",
+            "0x4170f34c7d57ae44",
+            "0x41747f9954b1ac29"
+          ],
+          "velocity_m_s": [
+            "0xc0a02fb1b3ea9272",
+            "0x4094604fc2a84efa",
+            "0xc093050662c663f5"
+          ],
+          "clock_poly_s": "0xbf4f7194ffc0fe8f",
+          "clock_rel_s": "0xbe077303ac3ce55e",
+          "clock_total_s": "0xbf4f719676f13953"
+        },
+        {
+          "offset_s": "0x0000000000000000",
+          "position_m": [
+            "0xc1444d3c3f9f3cf8",
+            "0x4171b50b63a2731b",
+            "0x4173bc367e3c5a8d"
+          ],
+          "velocity_m_s": [
+            "0xc09e501b28ac9180",
+            "0x4094e8fb4056b858",
+            "0xc096a3cb985c13ba"
+          ],
+          "clock_poly_s": "0xbf4f71997ffffe8f",
+          "clock_rel_s": "0xbe020d46b43553f7",
+          "clock_total_s": "0xbf4f719aa0d469d2"
+        },
+        {
+          "offset_s": "0x4082c00000000000",
+          "position_m": [
+            "0xc14cdbdc0d54099e",
+            "0x41727a7846bb97b2",
+            "0x4172d79188e9df72"
+          ],
+          "velocity_m_s": [
+            "0xc09c13ce9657de46",
+            "0x409528882999cdaf",
+            "0xc09a1c607f73a9e2"
+          ],
+          "clock_poly_s": "0xbf4f719e003efe8f",
+          "clock_rel_s": "0xbdf9123b1980f2ae",
+          "clock_total_s": "0xbf4f719ec8d0d75b"
+        }
+      ]
+    },
+    {
+      "satellite_id": "C19",
+      "message": "beidou_cnav2",
+      "issue": 0,
+      "validity_limit_s": "0x40ac200000000000",
+      "usable": true,
+      "delta_a_m": "0x406af750046a0000",
+      "transmission_time_sow": "0x0000000000000000",
+      "adot_m_s": "0xbf89dac00000051a",
+      "delta_n_dot_rad_s2": "0x3d40741721327dbf",
+      "health": 0,
+      "parameters": {
+        "kind": "beidou",
+        "satellite_type": "meo",
+        "top_sow": "0x0000000000000000",
+        "sisai": [
+          0,
+          -5,
+          0,
+          -1
+        ],
+        "sismai": 2,
+        "integrity": 0,
+        "isc_b1cd_s": null,
+        "isc_b2ad_s": "0xbe2780000000004d",
+        "tgd_b1cp_s": "0x3e445fffffffff8f",
+        "tgd_b2ap_s": "0x3e1500000000037c",
+        "tgd_b2bi_s": null,
+        "iode": 0,
+        "iodc": 0
+      },
+      "evaluations": [
+        {
+          "offset_s": "0xc082c00000000000",
+          "position_m": [
+            "0xc1363aa41cbb0f24",
+            "0x4170f34c7d57ae44",
+            "0x41747f9954b1ac29"
+          ],
+          "velocity_m_s": [
+            "0xc0a02fb1b3ea9272",
+            "0x4094604fc2a84efa",
+            "0xc093050662c663f5"
+          ],
+          "clock_poly_s": "0xbf4f7194ffc0fe8f",
+          "clock_rel_s": "0xbe077303ac3ce55e",
+          "clock_total_s": "0xbf4f719676f13953"
+        },
+        {
+          "offset_s": "0x0000000000000000",
+          "position_m": [
+            "0xc1444d3c3f9f3cf8",
+            "0x4171b50b63a2731b",
+            "0x4173bc367e3c5a8d"
+          ],
+          "velocity_m_s": [
+            "0xc09e501b28ac9180",
+            "0x4094e8fb4056b858",
+            "0xc096a3cb985c13ba"
+          ],
+          "clock_poly_s": "0xbf4f71997ffffe8f",
+          "clock_rel_s": "0xbe020d46b43553f7",
+          "clock_total_s": "0xbf4f719aa0d469d2"
+        },
+        {
+          "offset_s": "0x4082c00000000000",
+          "position_m": [
+            "0xc14cdbdc0d54099e",
+            "0x41727a7846bb97b2",
+            "0x4172d79188e9df72"
+          ],
+          "velocity_m_s": [
+            "0xc09c13ce9657de46",
+            "0x409528882999cdaf",
+            "0xc09a1c607f73a9e2"
+          ],
+          "clock_poly_s": "0xbf4f719e003efe8f",
+          "clock_rel_s": "0xbdf9123b1980f2ae",
+          "clock_total_s": "0xbf4f719ec8d0d75b"
+        }
+      ]
+    },
+    {
+      "satellite_id": "C19",
+      "message": "beidou_cnav3",
+      "issue": null,
+      "validity_limit_s": "0x40ac200000000000",
+      "usable": true,
+      "delta_a_m": "0x406af750046a0000",
+      "transmission_time_sow": "0x0000000000000000",
+      "adot_m_s": "0xbf89dac00000051a",
+      "delta_n_dot_rad_s2": "0x3d40741721327dbf",
+      "health": 0,
+      "parameters": {
+        "kind": "beidou",
+        "satellite_type": "meo",
+        "top_sow": "0x0000000000000000",
+        "sisai": [
+          0,
+          -5,
+          0,
+          -1
+        ],
+        "sismai": 2,
+        "integrity": 0,
+        "isc_b1cd_s": null,
+        "isc_b2ad_s": null,
+        "tgd_b1cp_s": null,
+        "tgd_b2ap_s": null,
+        "tgd_b2bi_s": "0x3e207ffffffffbfe",
+        "iode": null,
+        "iodc": null
+      },
+      "evaluations": [
+        {
+          "offset_s": "0xc082c00000000000",
+          "position_m": [
+            "0xc1363aa41cbb0f24",
+            "0x4170f34c7d57ae44",
+            "0x41747f9954b1ac29"
+          ],
+          "velocity_m_s": [
+            "0xc0a02fb1b3ea9272",
+            "0x4094604fc2a84efa",
+            "0xc093050662c663f5"
+          ],
+          "clock_poly_s": "0xbf4f7194ffc0fe8f",
+          "clock_rel_s": "0xbe077303ac3ce55e",
+          "clock_total_s": "0xbf4f719676f13953"
+        },
+        {
+          "offset_s": "0x0000000000000000",
+          "position_m": [
+            "0xc1444d3c3f9f3cf8",
+            "0x4171b50b63a2731b",
+            "0x4173bc367e3c5a8d"
+          ],
+          "velocity_m_s": [
+            "0xc09e501b28ac9180",
+            "0x4094e8fb4056b858",
+            "0xc096a3cb985c13ba"
+          ],
+          "clock_poly_s": "0xbf4f71997ffffe8f",
+          "clock_rel_s": "0xbe020d46b43553f7",
+          "clock_total_s": "0xbf4f719aa0d469d2"
+        },
+        {
+          "offset_s": "0x4082c00000000000",
+          "position_m": [
+            "0xc14cdbdc0d54099e",
+            "0x41727a7846bb97b2",
+            "0x4172d79188e9df72"
+          ],
+          "velocity_m_s": [
+            "0xc09c13ce9657de46",
+            "0x409528882999cdaf",
+            "0xc09a1c607f73a9e2"
+          ],
+          "clock_poly_s": "0xbf4f719e003efe8f",
+          "clock_rel_s": "0xbdf9123b1980f2ae",
+          "clock_total_s": "0xbf4f719ec8d0d75b"
+        }
+      ]
+    },
+    {
+      "satellite_id": "C38",
+      "message": "beidou_cnav1",
+      "issue": 0,
+      "validity_limit_s": "0x40ac200000000000",
+      "usable": true,
+      "delta_a_m": "0xc0a1c9fdff640000",
+      "transmission_time_sow": "0x0000000000000000",
+      "adot_m_s": "0x3f9f7c20000004d6",
+      "delta_n_dot_rad_s2": "0xbd3926b1b363fa4d",
+      "health": 0,
+      "parameters": {
+        "kind": "beidou",
+        "satellite_type": "igso",
+        "top_sow": "0x0000000000000000",
+        "sisai": [
+          0,
+          -5,
+          -1,
+          -1
+        ],
+        "sismai": 2,
+        "integrity": 0,
+        "isc_b1cd_s": "0xbe10000000000068",
+        "isc_b2ad_s": null,
+        "tgd_b1cp_s": "0x3e373ffffffffdc9",
+        "tgd_b2ap_s": "0xbe3800000000009c",
+        "tgd_b2bi_s": null,
+        "iode": 0,
+        "iodc": 0
+      },
+      "evaluations": [
+        {
+          "offset_s": "0xc082c00000000000",
+          "position_m": [
+            "0xc1730058ac37556a",
+            "0x4181ae536104eec7",
+            "0x40e165215254c6e9"
+          ],
+          "velocity_m_s": [
+            "0x409418e57d26f377",
+            "0x4085744aef250870",
+            "0xc0a480afebb79131"
+          ],
+          "clock_poly_s": "0x3f317ca3d3c7fe21",
+          "clock_rel_s": "0x3e391570a32fce8e",
+          "clock_total_s": "0x3f317cbce938a151"
+        },
+        {
+          "offset_s": "0x0000000000000000",
+          "position_m": [
+            "0xc1723fc169297f3e",
+            "0x4181dc672a55aa21",
+            "0xc13779cecf82d439"
+          ],
+          "velocity_m_s": [
+            "0x4094f662d832ef4f",
+            "0x4081d6eef2a92417",
+            "0xc0a47bde5f135336"
+          ],
+          "clock_poly_s": "0x3f317ca8fffffe21",
+          "clock_rel_s": "0x3e3832f60b28a6d7",
+          "clock_total_s": "0x3f317cc132f6094a"
+        },
+        {
+          "offset_s": "0x4082c00000000000",
+          "position_m": [
+            "0xc17177cdf8ead436",
+            "0x418201d729ab530b",
+            "0xc147b99b5d0df4ce"
+          ],
+          "velocity_m_s": [
+            "0x4095aa9803ce8a75",
+            "0x407c2c365c6d7996",
+            "0xc0a46cf4e3927231"
+          ],
+          "clock_poly_s": "0x3f317cae2c37fe21",
+          "clock_rel_s": "0x3e37448fbd53cc48",
+          "clock_total_s": "0x3f317cc570c7bb75"
+        }
+      ]
+    },
+    {
+      "satellite_id": "C38",
+      "message": "beidou_cnav2",
+      "issue": 0,
+      "validity_limit_s": "0x40ac200000000000",
+      "usable": true,
+      "delta_a_m": "0xc0a1c9fdff640000",
+      "transmission_time_sow": "0x0000000000000000",
+      "adot_m_s": "0x3f9f7c20000004d6",
+      "delta_n_dot_rad_s2": "0xbd3926b1b363fa4d",
+      "health": 0,
+      "parameters": {
+        "kind": "beidou",
+        "satellite_type": "igso",
+        "top_sow": "0x0000000000000000",
+        "sisai": [
+          0,
+          -5,
+          -1,
+          -1
+        ],
+        "sismai": 2,
+        "integrity": 0,
+        "isc_b1cd_s": null,
+        "isc_b2ad_s": "0xbe270000000004b7",
+        "tgd_b1cp_s": "0x3e373ffffffffdc9",
+        "tgd_b2ap_s": "0xbe3800000000009c",
+        "tgd_b2bi_s": null,
+        "iode": 0,
+        "iodc": 0
+      },
+      "evaluations": [
+        {
+          "offset_s": "0xc082c00000000000",
+          "position_m": [
+            "0xc1730058ac37556a",
+            "0x4181ae536104eec7",
+            "0x40e165215254c6e9"
+          ],
+          "velocity_m_s": [
+            "0x409418e57d26f377",
+            "0x4085744aef250870",
+            "0xc0a480afebb79131"
+          ],
+          "clock_poly_s": "0x3f317ca3d3c7fe21",
+          "clock_rel_s": "0x3e391570a32fce8e",
+          "clock_total_s": "0x3f317cbce938a151"
+        },
+        {
+          "offset_s": "0x0000000000000000",
+          "position_m": [
+            "0xc1723fc169297f3e",
+            "0x4181dc672a55aa21",
+            "0xc13779cecf82d439"
+          ],
+          "velocity_m_s": [
+            "0x4094f662d832ef4f",
+            "0x4081d6eef2a92417",
+            "0xc0a47bde5f135336"
+          ],
+          "clock_poly_s": "0x3f317ca8fffffe21",
+          "clock_rel_s": "0x3e3832f60b28a6d7",
+          "clock_total_s": "0x3f317cc132f6094a"
+        },
+        {
+          "offset_s": "0x4082c00000000000",
+          "position_m": [
+            "0xc17177cdf8ead436",
+            "0x418201d729ab530b",
+            "0xc147b99b5d0df4ce"
+          ],
+          "velocity_m_s": [
+            "0x4095aa9803ce8a75",
+            "0x407c2c365c6d7996",
+            "0xc0a46cf4e3927231"
+          ],
+          "clock_poly_s": "0x3f317cae2c37fe21",
+          "clock_rel_s": "0x3e37448fbd53cc48",
+          "clock_total_s": "0x3f317cc570c7bb75"
+        }
+      ]
+    },
+    {
+      "satellite_id": "C38",
+      "message": "beidou_cnav3",
+      "issue": null,
+      "validity_limit_s": "0x40ac200000000000",
+      "usable": true,
+      "delta_a_m": "0xc0a1c9fdff640000",
+      "transmission_time_sow": "0x0000000000000000",
+      "adot_m_s": "0x3f9f7c20000004d6",
+      "delta_n_dot_rad_s2": "0xbd3926b1b363fa4d",
+      "health": 0,
+      "parameters": {
+        "kind": "beidou",
+        "satellite_type": "igso",
+        "top_sow": "0x0000000000000000",
+        "sisai": [
+          0,
+          -5,
+          -1,
+          -1
+        ],
+        "sismai": 2,
+        "integrity": 0,
+        "isc_b1cd_s": null,
+        "isc_b2ad_s": null,
+        "tgd_b1cp_s": null,
+        "tgd_b2ap_s": null,
+        "tgd_b2bi_s": "0xbe34fffffffffec3",
+        "iode": null,
+        "iodc": null
+      },
+      "evaluations": [
+        {
+          "offset_s": "0xc082c00000000000",
+          "position_m": [
+            "0xc1730058ac37556a",
+            "0x4181ae536104eec7",
+            "0x40e165215254c6e9"
+          ],
+          "velocity_m_s": [
+            "0x409418e57d26f377",
+            "0x4085744aef250870",
+            "0xc0a480afebb79131"
+          ],
+          "clock_poly_s": "0x3f317ca3d3c7fe21",
+          "clock_rel_s": "0x3e391570a32fce8e",
+          "clock_total_s": "0x3f317cbce938a151"
+        },
+        {
+          "offset_s": "0x0000000000000000",
+          "position_m": [
+            "0xc1723fc169297f3e",
+            "0x4181dc672a55aa21",
+            "0xc13779cecf82d439"
+          ],
+          "velocity_m_s": [
+            "0x4094f662d832ef4f",
+            "0x4081d6eef2a92417",
+            "0xc0a47bde5f135336"
+          ],
+          "clock_poly_s": "0x3f317ca8fffffe21",
+          "clock_rel_s": "0x3e3832f60b28a6d7",
+          "clock_total_s": "0x3f317cc132f6094a"
+        },
+        {
+          "offset_s": "0x4082c00000000000",
+          "position_m": [
+            "0xc17177cdf8ead436",
+            "0x418201d729ab530b",
+            "0xc147b99b5d0df4ce"
+          ],
+          "velocity_m_s": [
+            "0x4095aa9803ce8a75",
+            "0x407c2c365c6d7996",
+            "0xc0a46cf4e3927231"
+          ],
+          "clock_poly_s": "0x3f317cae2c37fe21",
+          "clock_rel_s": "0x3e37448fbd53cc48",
+          "clock_total_s": "0x3f317cc570c7bb75"
+        }
+      ]
+    }
+  ],
+  "navic_records": [
+    {
+      "satellite_id": "I10",
+      "message": "navic_l1",
+      "issue": 7,
+      "validity_limit_s": "0x409c200000000000",
+      "usable": true,
+      "delta_a_m": "0x4093fb5907f40000",
+      "transmission_time_sow": "0x0000000000000000",
+      "adot_m_s": "0x3f50000000000000",
+      "delta_n_dot_rad_s2": "0x3d06849b86a12b9b",
+      "health": 0,
+      "parameters": {
+        "kind": "navic",
+        "iodec": 7,
+        "urai": 3,
+        "rsf": 1,
+        "tgd_l1p_l5_s": null,
+        "tgd_s_l5_s": "0xbe2f000000000032",
+        "isc_s_l1p_s": null,
+        "isc_l1d_l1p_s": null,
+        "isc_l1p_s_s": "0x3e3dffffffffff95",
+        "isc_l1d_s_s": "0x3e39bfffffffff53"
+      },
+      "evaluations": [
+        {
+          "offset_s": "0xc082c00000000000",
+          "position_m": [
+            "0xc17d3ea7c66ecc02",
+            "0x417b7a1499b97e74",
+            "0x41463cbcec7a13a7"
+          ],
+          "velocity_m_s": [
+            "0xc023642399d28400",
+            "0x401c87045907e500",
+            "0xc0638f9e56ee1709"
+          ],
+          "clock_poly_s": "0x3e8406211e3425d3",
+          "clock_rel_s": "0xbe11609d86adef9f",
+          "clock_total_s": "0x3e83e35fe326c9f4"
+        },
+        {
+          "offset_s": "0x0000000000000000",
+          "position_m": [
+            "0xc17d4008e0c22366",
+            "0x417b7b3149f55cd0",
+            "0x41457ff80c0d2c17"
+          ],
+          "velocity_m_s": [
+            "0xc0223f7fd0617700",
+            "0x402016776446d600",
+            "0xc064b40aec59efaa"
+          ],
+          "clock_poly_s": "0x3e8421f5f40d8376",
+          "clock_rel_s": "0xbe10bd13e8edf45e",
+          "clock_total_s": "0x3e84007bcc3ba78d"
+        },
+        {
+          "offset_s": "0x4082c00000000000",
+          "position_m": [
+            "0xc17d4153293a13bf",
+            "0x417b7c6f46b2c832",
+            "0x4144b8acd88aa9cd"
+          ],
+          "velocity_m_s": [
+            "0xc020f55c4d1d8900",
+            "0x4021d03a55983780",
+            "0xc065ce50fe261a46"
+          ],
+          "clock_poly_s": "0x3e843dcac9e6e119",
+          "clock_rel_s": "0xbe1011585f210098",
+          "clock_total_s": "0x3e841da819289f18"
+        }
+      ]
+    }
+  ],
+  "code_delays": {
+    "cnv1_b1c_data_s": "0x3e427fffffffff96",
+    "cnv1_b1c_pilot_s": "0x3e445fffffffff8f",
+    "cnv1_b2a_pilot_s": "0x3e1500000000037c",
+    "cnv1_b3i_s": "0x0000000000000000",
+    "cnv1_if_b1c_data_b3i_s": "0x3e5a4dc06627888f",
+    "cnv1_if_b1c_pilot_b2a_pilot_s": "0x3e556017d0f40403",
+    "cnv2_b2a_data_s": "0xbe19fffffffffd1e",
+    "cnv2_b2a_pilot_s": "0x3e1500000000037c",
+    "cnv2_if_b2a_data_b3i_s": "0x3e43fb6360854999",
+    "cnv3_b2b_i_s": "0x3e207ffffffffbfe",
+    "cnv3_if_b2b_i_b3i_s": "0xbe53c745d1745849",
+    "navic_rsf1_l1_pilot_s": "0xbe46bfffffffffd7",
+    "navic_rsf1_l1_data_s": "0xbe449fffffffffb6",
+    "navic_rsf1_l5_s": "0xbe5163220455a0b3",
+    "navic_rsf0_l1_pilot_s": "0xbe25798ee2308c3a",
+    "navic_rsf0_l1_data_s": "0xbe2bead3593f1cb2",
+    "navic_rsf0_l5_s": "0xbe33414dce0ad0db"
+  },
+  "encoded_modern_file": "     4.02           N: GNSS NAV DATA    M                   RINEX VERSION / TYPE\nsidereon                                                    PGM / RUN BY / DATE\n                                                            END OF HEADER\n> EPH C19 CNV1\nC19 2026 01 04 00 00 00-9.595870506018e-04-3.493205724681e-12 0.000000000000e+00\n    -1.262426376343e-02-1.987148437500e+02 3.107093708639e-09 2.879243314167e+00\n    -9.863637387753e-06 8.638512226753e-04 5.790032446384e-06 5.282642873460e+03\n     0.000000000000e+00-8.381903171539e-09-6.122534422877e-01-9.313225746155e-10\n     9.871732043892e-01 2.558437500000e+02-8.308638366995e-01-6.654562903541e-09\n    -4.319822795102e-10 1.169089922176e-13 3.000000000000e+00 0.000000000000e+00\n     0.000000000000e+00-5.000000000000e+00 0.000000000000e+00-1.000000000000e+00\n    -8.731149137020e-10                    9.487848728895e-09 1.222360879183e-09\n     2.000000000000e+00 0.000000000000e+00 0.000000000000e+00 0.000000000000e+00\n     0.000000000000e+00                                       0.000000000000e+00\n> EPH I10 L1NV\nI10 2026 01 04 00 00 00 1.500000000000e-07 1.350000000000e-12 0.000000000000e+00\n     9.765625000000e-04-2.593125000000e+02 7.028864208979e-09 2.300305834983e+00\n    -8.691102266312e-06 4.531537415460e-04-3.855675458908e-06 6.493495117188e+03\n     7.000000000000e+00 1.341104507446e-07 1.359342162629e-01-7.078051567078e-08\n     8.594830530333e-02 1.214375000000e+02-5.136403830694e-02-5.858815471753e-09\n    -4.846630453041e-10 1.000000000000e-14                    1.000000000000e+00\n     3.000000000000e+00 0.000000000000e+00                   -3.608874976635e-09\n                                           6.984919309616e-09 5.995389074087e-09\n     0.000000000000e+00                                                         \n",
+  "bds_epoch_j2000_s": "0x41c875e0a7000000",
+  "bds_legacy_pos_clk": [
+    "0xc1444d3c3f0a58da",
+    "0x4171b50b62da4398",
+    "0x4173bc367cb05a7b",
+    "0xbf4f719a9b0670a4"
+  ],
+  "bds_modern_pos_clk": [
+    "0xc1444d3c3f9f3cf8",
+    "0x4171b50b63a2731b",
+    "0x4173bc367e3c5a8d",
+    "0xbf4f719aa0d469d2"
+  ],
+  "bds_if_code_b1c_data_b3i_m": "0x417607a505c08b23",
+  "station_epoch_j2000_s": "0x41c875e0a0000000",
+  "station_nominal_m": [
+    "0x4150a13e73333333",
+    "0x4145ed8280000000",
+    "0x414bda6d26666666"
+  ],
+  "station_solves": [
+    {
+      "label": "b1c_pilot_sf",
+      "first": "b1c_pilot",
+      "second": "b3i",
+      "code": "single_frequency",
+      "observations": [
+        [
+          "C19",
+          "0x41775afe65c28f5c"
+        ],
+        [
+          "C21",
+          "0x41772f4d823d70a4"
+        ],
+        [
+          "C22",
+          "0x4174d05d41eb851f"
+        ],
+        [
+          "C34",
+          "0x41776c459999999a"
+        ],
+        [
+          "C35",
+          "0x4176cb6233851eb8"
+        ],
+        [
+          "C36",
+          "0x4177f61ece147ae1"
+        ],
+        [
+          "C39",
+          "0x41827d3e6ae147ae"
+        ],
+        [
+          "C44",
+          "0x41753075fb851eb8"
+        ],
+        [
+          "C45",
+          "0x417994fcc51eb852"
+        ]
+      ],
+      "position_m": [
+        "0x4150a13e65837b71",
+        "0x4145ed838a4526f0",
+        "0x414bda6e0a3abfee"
+      ],
+      "rx_clock_s": "0x3e594f9d28b4643e",
+      "rtklib": {
+        "position_m": [
+          "0x4150a13e65837b71",
+          "0x4145ed838a4526f0",
+          "0x414bda6e0a3abfee"
+        ],
+        "gps_clock_s": "0x0000000000000000",
+        "inter_system_clock_s": [
+          "0x0000000000000000",
+          "0x0000000000000000",
+          "0x3e594f9d28b4643e",
+          "0x0000000000000000",
+          "0x0000000000000000"
+        ]
+      }
+    },
+    {
+      "label": "b2a_pilot_sf",
+      "first": "b2a_pilot",
+      "second": "b3i",
+      "code": "single_frequency",
+      "observations": [
+        [
+          "C19",
+          "0x41775afe78f5c28f"
+        ],
+        [
+          "C21",
+          "0x41772f4d775c28f6"
+        ],
+        [
+          "C22",
+          "0x4174d05d18f5c28f"
+        ],
+        [
+          "C34",
+          "0x41776c45bdc28f5c"
+        ],
+        [
+          "C35",
+          "0x4176cb624dc28f5c"
+        ],
+        [
+          "C36",
+          "0x4177f61f56666666"
+        ],
+        [
+          "C39",
+          "0x41827d3e5d47ae14"
+        ],
+        [
+          "C44",
+          "0x4175307628a3d70a"
+        ],
+        [
+          "C45",
+          "0x417994fc33333333"
+        ]
+      ],
+      "position_m": [
+        "0x4150a13e69edf80b",
+        "0x4145ed83ae84cad0",
+        "0x414bda6e215db3c6"
+      ],
+      "rx_clock_s": "0x3e639a36d12c14e8",
+      "rtklib": {
+        "position_m": [
+          "0x4150a13e69edf80b",
+          "0x4145ed83ae84cad0",
+          "0x414bda6e215db3c6"
+        ],
+        "gps_clock_s": "0x0000000000000000",
+        "inter_system_clock_s": [
+          "0x0000000000000000",
+          "0x0000000000000000",
+          "0x3e639a36d12c14e8",
+          "0x0000000000000000",
+          "0x0000000000000000"
+        ]
+      }
+    },
+    {
+      "label": "b1c_pilot_b2a_pilot_if",
+      "first": "b1c_pilot",
+      "second": "b2a_pilot",
+      "code": "ionosphere_free",
+      "observations": [
+        [
+          "C19",
+          "0x41775afe4d8e7008"
+        ],
+        [
+          "C21",
+          "0x41772f4d8ff49376"
+        ],
+        [
+          "C22",
+          "0x4174d05d758dea1a"
+        ],
+        [
+          "C34",
+          "0x41776c456c043c77"
+        ],
+        [
+          "C35",
+          "0x4176cb6212711608"
+        ],
+        [
+          "C36",
+          "0x4177f61e223c02d3"
+        ],
+        [
+          "C39",
+          "0x41827d3e7c063336"
+        ],
+        [
+          "C44",
+          "0x41753075c2a43b7c"
+        ],
+        [
+          "C45",
+          "0x417994fd7d11400a"
+        ]
+      ],
+      "position_m": [
+        "0x4150a13e5fe267a1",
+        "0x4145ed835cb94ff9",
+        "0x414bda6ded0bd2b9"
+      ],
+      "rx_clock_s": "0x3e3f2e926e125875",
+      "rtklib": null
+    }
+  ],
+  "station_predict_sat": "C19",
+  "station_predict": {
+    "geometric_range_m": "0x417714c1d67ebf48",
+    "sat_clock_s": "0xbf4f719a87d6f398",
+    "transmit_time_j2000_s": "0x41c875e09ff5aaa3",
+    "sat_position_ecef_m": [
+      "0xc144179fc7432071",
+      "0x4171b072e72ca6e1",
+      "0x4173c12f499fce73"
+    ]
+  }
+}

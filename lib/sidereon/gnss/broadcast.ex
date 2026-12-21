@@ -48,6 +48,8 @@ defmodule Sidereon.GNSS.Broadcast do
   alias Sidereon.NIF
   alias Sidereon.NifCall
   alias Sidereon.Validation.{NativeResult, Numbers, Options, Terms}
+  alias Sidereon.Validation.Numbers
+  alias Sidereon.Validation.Terms
 
   @enforce_keys [:handle]
   defstruct [:handle]
@@ -68,7 +70,18 @@ defmodule Sidereon.GNSS.Broadcast do
           | :navic_lnav
   @type message_preference :: :legacy | :modern
   @type selection_policy :: :rtklib_nearest_reference | :latest_usable
-  @type beidou_spp_signal :: :b1i | :b2i | :b3i | :b1c
+  @type beidou_spp_signal ::
+          :b1i
+          | :b2i
+          | :b3i
+          | :b1c
+          | :b1c_data
+          | :b1c_pilot
+          | :b2a_data
+          | :b2a_pilot
+          | :b2b_i
+  @type modern_nav_message :: :beidou_cnav1 | :beidou_cnav2 | :beidou_cnav3 | :navic_l1
+  @type beidou_satellite_type :: :geo | :igso | :meo
 
   defmodule State do
     @moduledoc """
@@ -286,10 +299,11 @@ defmodule Sidereon.GNSS.Broadcast do
 
     @doc """
     BeiDou single-frequency broadcast group delay in metres for `signal`
-    (`:b1i`, `:b2i`, `:b3i`, or `:b1c`).
+    (`:b1i`, `:b2i`, `:b3i`, `:b1c`, or modern codes).
 
     Returns `{:ok, delay_m}` or `{:error, reason}` when an active delay is
-    non-finite, overflows in metres, or the signal/struct is invalid.
+    non-finite, overflows in metres, belongs only to a modern CNAV message, or
+    the signal/struct is invalid.
     """
     @spec beidou_code_delay_m(t(), Broadcast.beidou_spp_signal()) ::
             {:ok, float()} | {:error, term()}
@@ -304,6 +318,27 @@ defmodule Sidereon.GNSS.Broadcast do
     end
 
     def beidou_code_delay_m(_delays, _signal), do: {:error, :invalid_input}
+
+    @doc """
+    Checked legacy BeiDou code correction in metres for `signal`.
+
+    Returns `{:ok, delay_m}`, `{:error, {:missing_broadcast_group_delay, msg}}`
+    when `signal` belongs to a modern CNAV message or the legacy TGD for `:b1i`
+    or `:b2i` is absent, or `{:error, :non_finite_input | :non_finite_result}`
+    when the delay is non-finite or overflows in metres.
+    """
+    @spec try_beidou_code_delay_m(t(), Broadcast.beidou_spp_signal()) ::
+            {:ok, float()} | {:error, term()}
+    def try_beidou_code_delay_m(%__MODULE__{} = delays, signal) do
+      with {:ok, sig_str} <- Broadcast.encode_beidou_spp_signal(signal, :beidou_spp_signal),
+           {:ok, nif_delays} <- encode_delays(delays) do
+        NIF.broadcast_group_delays_try_beidou_code_delay_m(nif_delays, sig_str)
+      end
+    rescue
+      e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_group_delays_try_beidou_code_delay_m)
+    end
+
+    def try_beidou_code_delay_m(_delays, _signal), do: {:error, :invalid_input}
 
     @doc """
     BeiDou ionosphere-free broadcast group-delay bias in metres for the signal
@@ -777,6 +812,455 @@ defmodule Sidereon.GNSS.Broadcast do
           }
   end
 
+  defmodule NavEpoch do
+    @moduledoc """
+    Calendar clock epoch as written in the first body line of a RINEX NAV record.
+    """
+
+    @enforce_keys [:year, :month, :day, :hour, :minute, :second]
+    defstruct [:year, :month, :day, :hour, :minute, :second]
+
+    @type t :: %__MODULE__{
+            year: integer(),
+            month: non_neg_integer(),
+            day: non_neg_integer(),
+            hour: non_neg_integer(),
+            minute: non_neg_integer(),
+            second: float()
+          }
+  end
+
+  defmodule ModernNavMessage do
+    @moduledoc """
+    Modern RINEX 4 navigation messages with dedicated ephemeris layouts:
+    BeiDou B-CNAV1 (`CNV1`), B-CNAV2 (`CNV2`), B-CNAV3 (`CNV3`), and NavIC L1 (`L1NV`).
+    """
+
+    alias Sidereon.NIF
+    alias Sidereon.NifCall
+
+    @doc """
+    Recognize a RINEX 4 EPH marker by GNSS constellation letter (e.g. `"C"`, `"I"`)
+    or atom (`:beidou`, `:navic`) and message token (`"CNV1"`, `"CNV2"`, `"CNV3"`, `"L1NV"`).
+    """
+    @spec from_rinex(String.t() | atom(), String.t()) ::
+            {:ok, Broadcast.modern_nav_message() | nil} | {:error, term()}
+    def from_rinex(system, token) do
+      with {:ok, letter} <- encode_system_letter(system),
+           {:ok, token_bin} <- Terms.binary(token, fn _ -> :invalid_input end) do
+        case NIF.broadcast_modern_nav_message_from_rinex(letter, token_bin) do
+          nil -> {:ok, nil}
+          label when is_binary(label) -> {:ok, Broadcast.decode_modern_message(label)}
+          {:error, _} = err -> err
+        end
+      end
+    rescue
+      e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_modern_nav_message_from_rinex)
+    end
+
+    @doc """
+    Return the RINEX 4 EPH message token (`"CNV1"`, `"CNV2"`, `"CNV3"`, or `"L1NV"`).
+    """
+    @spec rinex_token(Broadcast.modern_nav_message()) :: {:ok, String.t()} | {:error, term()}
+    def rinex_token(message) do
+      with {:ok, msg_str} <- Broadcast.encode_modern_message(message) do
+        {:ok, NIF.broadcast_modern_nav_message_rinex_token(msg_str)}
+      end
+    rescue
+      e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_modern_nav_message_rinex_token)
+    end
+
+    defp encode_system_letter(:gps), do: {:ok, "G"}
+    defp encode_system_letter(:glonass), do: {:ok, "R"}
+    defp encode_system_letter(:galileo), do: {:ok, "E"}
+    defp encode_system_letter(:beidou), do: {:ok, "C"}
+    defp encode_system_letter(:qzss), do: {:ok, "J"}
+    defp encode_system_letter(:sbas), do: {:ok, "S"}
+    defp encode_system_letter(:navic), do: {:ok, "I"}
+    defp encode_system_letter(letter) when is_binary(letter) and byte_size(letter) == 1, do: {:ok, letter}
+    defp encode_system_letter(_), do: {:error, :invalid_input}
+  end
+
+  defmodule BeidouSatelliteType do
+    @moduledoc """
+    Satellite orbit class carried in BeiDou civilian ephemeris messages
+    (`:geo`, `:igso`, `:meo`, RINEX 4.02 Tables A24-A26).
+    """
+
+    alias Sidereon.NIF
+    alias Sidereon.NifCall
+
+    @doc """
+    Decode the broadcast SatType code (`1 -> :geo`, `2 -> :igso`, `3 -> :meo`,
+    otherwise `nil`).
+    """
+    @spec from_code(integer()) :: {:ok, Broadcast.beidou_satellite_type() | nil} | {:error, term()}
+    def from_code(code) do
+      with {:ok, c} <- Numbers.integer(code, :u8, on_error: fn _ -> :invalid_input end) do
+        case NIF.broadcast_beidou_satellite_type_from_code(c) do
+          nil -> {:ok, nil}
+          label when is_binary(label) -> {:ok, Broadcast.decode_beidou_sat_type(label)}
+        end
+      end
+    rescue
+      e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_beidou_satellite_type_from_code)
+    end
+
+    @doc """
+    ICD reference semi-major axis in metres (`42_162_200.0` for `:geo`/`:igso`,
+    `27_906_100.0` for `:meo`).
+    """
+    @spec reference_axis_m(Broadcast.beidou_satellite_type()) :: {:ok, float()} | {:error, term()}
+    def reference_axis_m(sat_type) do
+      with {:ok, label} <- Broadcast.encode_beidou_sat_type(sat_type) do
+        {:ok, NIF.broadcast_beidou_satellite_type_reference_axis_m(label)}
+      end
+    rescue
+      e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_beidou_satellite_type_reference_axis_m)
+    end
+  end
+
+  defmodule BeidouCnavFields do
+    @moduledoc """
+    Fields specific to BeiDou civilian ephemeris messages (`CNV1`, `CNV2`, `CNV3`).
+    """
+
+    defstruct satellite_type: nil,
+              top_sow: nil,
+              sisai: {nil, nil, nil, nil},
+              sismai: nil,
+              integrity: nil,
+              isc_b1cd_s: nil,
+              isc_b2ad_s: nil,
+              tgd_b1cp_s: nil,
+              tgd_b2ap_s: nil,
+              tgd_b2bi_s: nil,
+              iode: nil,
+              iodc: nil
+
+    @type t :: %__MODULE__{
+            satellite_type: Broadcast.beidou_satellite_type() | nil,
+            top_sow: float() | nil,
+            sisai: {integer() | nil, integer() | nil, integer() | nil, integer() | nil},
+            sismai: integer() | nil,
+            integrity: non_neg_integer() | nil,
+            isc_b1cd_s: float() | nil,
+            isc_b2ad_s: float() | nil,
+            tgd_b1cp_s: float() | nil,
+            tgd_b2ap_s: float() | nil,
+            tgd_b2bi_s: float() | nil,
+            iode: non_neg_integer() | nil,
+            iodc: non_neg_integer() | nil
+          }
+
+    @doc "Create an empty set of BeiDou civilian message fields."
+    @spec new() :: t()
+    def new, do: %__MODULE__{}
+  end
+
+  defmodule NavicL1Fields do
+    @moduledoc """
+    Fields specific to the NavIC L1 ephemeris format (`L1NV`, RINEX 4.02 Table A31).
+    """
+
+    defstruct iodec: nil,
+              urai: nil,
+              rsf: nil,
+              tgd_l1p_l5_s: nil,
+              tgd_s_l5_s: nil,
+              isc_s_l1p_s: nil,
+              isc_l1d_l1p_s: nil,
+              isc_l1p_s_s: nil,
+              isc_l1d_s_s: nil
+
+    @type t :: %__MODULE__{
+            iodec: non_neg_integer() | nil,
+            urai: integer() | nil,
+            rsf: non_neg_integer() | nil,
+            tgd_l1p_l5_s: float() | nil,
+            tgd_s_l5_s: float() | nil,
+            isc_s_l1p_s: float() | nil,
+            isc_l1d_l1p_s: float() | nil,
+            isc_l1p_s_s: float() | nil,
+            isc_l1d_s_s: float() | nil
+          }
+
+    @doc "Create an empty set of NavIC L1 message fields."
+    @spec new() :: t()
+    def new, do: %__MODULE__{}
+  end
+
+  defmodule ModernBroadcastRecord do
+    @moduledoc """
+    A BeiDou B-CNAV1/2/3 (`CNV1`, `CNV2`, `CNV3`) or NavIC L1 (`L1NV`)
+    ephemeris and clock record.
+    """
+
+    alias Broadcast.{
+      BeidouCnavFields,
+      ClockPolynomial,
+      KeplerianElements,
+      NavEpoch,
+      NavicL1Fields,
+      WeekTow
+    }
+
+    alias Sidereon.NIF
+    alias Sidereon.NifCall
+    alias Sidereon.Validation.{Numbers, Options, Terms}
+
+    @enforce_keys [
+      :satellite_id,
+      :message,
+      :clock_epoch,
+      :toc,
+      :toe,
+      :elements,
+      :clock,
+      :parameters
+    ]
+    defstruct [
+      :satellite_id,
+      :message,
+      :clock_epoch,
+      :toc,
+      :toe,
+      :elements,
+      :clock,
+      :parameters,
+      adot_m_s: nil,
+      delta_n_dot_rad_s2: nil,
+      health: nil,
+      stated_transmission_time_sow: nil
+    ]
+
+    @type t :: %__MODULE__{
+            satellite_id: String.t(),
+            message: Broadcast.modern_nav_message(),
+            clock_epoch: NavEpoch.t(),
+            toc: WeekTow.t(),
+            toe: WeekTow.t(),
+            elements: KeplerianElements.t(),
+            clock: ClockPolynomial.t(),
+            adot_m_s: float() | nil,
+            delta_n_dot_rad_s2: float() | nil,
+            health: non_neg_integer() | nil,
+            stated_transmission_time_sow: float() | nil,
+            parameters: BeidouCnavFields.t() | NavicL1Fields.t()
+          }
+
+    @allowed_new_options [:adot_m_s, :delta_n_dot_rad_s2, :health, :stated_transmission_time_sow]
+
+    @doc """
+    Build and validate a `ModernBroadcastRecord` from its required fields and
+    optional keyword fields (`:adot_m_s`, `:delta_n_dot_rad_s2`, `:health`,
+    `:stated_transmission_time_sow`).
+
+    Refuses records whose satellite system, parameter struct, time scale,
+    orbit elements, clock polynomial, or message-specific fields do not belong
+    to `message` or are out of range.
+    """
+    @spec new(
+            String.t(),
+            Broadcast.modern_nav_message(),
+            NavEpoch.t(),
+            WeekTow.t(),
+            WeekTow.t(),
+            KeplerianElements.t(),
+            ClockPolynomial.t(),
+            BeidouCnavFields.t() | NavicL1Fields.t(),
+            keyword()
+          ) :: {:ok, t()} | {:error, term()}
+    def new(satellite_id, message, clock_epoch, toc, toe, elements, clock, parameters, opts \\ []) do
+      with {:ok, opts} <-
+             Options.validate(opts,
+               allowed: @allowed_new_options,
+               on_error: fn
+                 {:unknown, key} -> {:invalid_option, key}
+                 _ -> {:invalid_option, :opts}
+               end
+             ),
+           raw = %__MODULE__{
+             satellite_id: satellite_id,
+             message: message,
+             clock_epoch: clock_epoch,
+             toc: toc,
+             toe: toe,
+             elements: elements,
+             clock: clock,
+             parameters: parameters,
+             adot_m_s: Keyword.get(opts, :adot_m_s),
+             delta_n_dot_rad_s2: Keyword.get(opts, :delta_n_dot_rad_s2),
+             health: Keyword.get(opts, :health),
+             stated_transmission_time_sow: Keyword.get(opts, :stated_transmission_time_sow)
+           },
+           {:ok, nif_term} <- Broadcast.encode_modern_record(raw) do
+        case NIF.broadcast_modern_record_new(nif_term) do
+          {:ok, map} -> {:ok, Broadcast.decode_modern_record(map)}
+          {:error, _} = err -> err
+        end
+      end
+    rescue
+      e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_modern_record_new)
+    end
+
+    @doc "Parse a single RINEX 4 ephemeris frame starting with its `> EPH` marker."
+    @spec from_rinex(String.t()) :: {:ok, t()} | {:error, term()}
+    def from_rinex(frame) do
+      with {:ok, text} <- Terms.binary(frame, fn _ -> :invalid_input end) do
+        case NIF.broadcast_modern_record_from_rinex(text) do
+          {:ok, map} -> {:ok, Broadcast.decode_modern_record(map)}
+          {:error, _} = err -> err
+        end
+      end
+    rescue
+      e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_modern_record_from_rinex)
+    end
+
+    @doc "Serialize this record as a single RINEX 4 ephemeris frame."
+    @spec to_rinex(t()) :: {:ok, String.t()} | {:error, term()}
+    def to_rinex(%__MODULE__{} = record) do
+      with {:ok, nif_term} <- Broadcast.encode_modern_record(record) do
+        NIF.broadcast_modern_record_to_rinex(nif_term)
+      end
+    rescue
+      e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_modern_record_to_rinex)
+    end
+
+    def to_rinex(_), do: {:error, :invalid_input}
+
+    @doc """
+    BeiDou code delay in seconds to subtract from this record's satellite clock
+    for `signal` (for example `:b1c_data`, `:b1c_pilot`, `:b2a_data`, `:b2a_pilot`,
+    `:b2b_i`, or `:b3i`).
+    """
+    @spec beidou_code_delay_s(t(), Broadcast.beidou_spp_signal()) :: {:ok, float()} | {:error, term()}
+    def beidou_code_delay_s(%__MODULE__{} = record, signal) do
+      with {:ok, sig_str} <- Broadcast.encode_beidou_spp_signal(signal, :beidou_spp_signal),
+           {:ok, nif_term} <- Broadcast.encode_modern_record(record) do
+        NIF.broadcast_modern_record_beidou_code_delay_s(nif_term, sig_str)
+      end
+    rescue
+      e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_modern_record_beidou_code_delay_s)
+    end
+
+    def beidou_code_delay_s(_, _), do: {:error, :invalid_input}
+
+    @doc """
+    BeiDou ionosphere-free code delay in seconds referenced to this record's
+    clock using both code corrections carried by this record.
+    """
+    @spec beidou_ionosphere_free_delay_s(t(), Broadcast.beidou_spp_signal(), Broadcast.beidou_spp_signal()) ::
+            {:ok, float()} | {:error, term()}
+    def beidou_ionosphere_free_delay_s(%__MODULE__{} = record, first, second) do
+      with {:ok, first_str} <- Broadcast.encode_beidou_spp_signal(first, :beidou_spp_signal),
+           {:ok, second_str} <- Broadcast.encode_beidou_spp_signal(second, :beidou_spp_signal),
+           {:ok, nif_term} <- Broadcast.encode_modern_record(record) do
+        NIF.broadcast_modern_record_beidou_if_delay_s(nif_term, first_str, second_str)
+      end
+    rescue
+      e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_modern_record_beidou_if_delay_s)
+    end
+
+    def beidou_ionosphere_free_delay_s(_, _, _), do: {:error, :invalid_input}
+
+    @doc """
+    NavIC L1 pilot (`data = false`) or data (`data = true`) code delay in
+    seconds to subtract from the record's clock, using RSF.
+    """
+    @spec navic_l1_code_delay_s(t(), boolean()) :: {:ok, float()} | {:error, term()}
+    def navic_l1_code_delay_s(%__MODULE__{} = record, data) when is_boolean(data) do
+      with {:ok, nif_term} <- Broadcast.encode_modern_record(record) do
+        NIF.broadcast_modern_record_navic_l1_code_delay_s(nif_term, data)
+      end
+    rescue
+      e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_modern_record_navic_l1_code_delay_s)
+    end
+
+    def navic_l1_code_delay_s(_, _), do: {:error, :invalid_input}
+
+    @doc "NavIC L5 code delay in seconds derived from the record's RSF and TGD."
+    @spec navic_l5_code_delay_s(t()) :: {:ok, float()} | {:error, term()}
+    def navic_l5_code_delay_s(%__MODULE__{} = record) do
+      with {:ok, nif_term} <- Broadcast.encode_modern_record(record) do
+        NIF.broadcast_modern_record_navic_l5_code_delay_s(nif_term)
+      end
+    rescue
+      e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_modern_record_navic_l5_code_delay_s)
+    end
+
+    def navic_l5_code_delay_s(_), do: {:error, :invalid_input}
+
+    @doc "The record's ephemeris issue (IODE for BeiDou or IODEC for NavIC), when present."
+    @spec issue(t()) :: {:ok, non_neg_integer() | nil} | {:error, term()}
+    def issue(%__MODULE__{} = record) do
+      with {:ok, helpers} <- helpers(record), do: {:ok, helpers.issue}
+    end
+
+    def issue(_), do: {:error, :invalid_input}
+
+    @doc "Age limit in seconds measured from the ephemeris reference time."
+    @spec validity_limit_s(t()) :: {:ok, float() | nil} | {:error, term()}
+    def validity_limit_s(%__MODULE__{} = record) do
+      with {:ok, helpers} <- helpers(record), do: {:ok, helpers.validity_limit_s}
+    end
+
+    def validity_limit_s(_), do: {:error, :invalid_input}
+
+    @doc "Whether the record satisfies health, integrity, issue, and accuracy usability checks."
+    @spec usable?(t()) :: {:ok, boolean()} | {:error, term()}
+    def usable?(%__MODULE__{} = record) do
+      with {:ok, helpers} <- helpers(record), do: {:ok, helpers.usable}
+    end
+
+    def usable?(_), do: {:error, :invalid_input}
+
+    @doc "Semi-major axis difference from the ICD reference semi-major axis, in metres."
+    @spec delta_a_m(t()) :: {:ok, float() | nil} | {:error, term()}
+    def delta_a_m(%__MODULE__{} = record) do
+      with {:ok, helpers} <- helpers(record), do: {:ok, helpers.delta_a_m}
+    end
+
+    def delta_a_m(_), do: {:error, :invalid_input}
+
+    @doc "Transmission time in seconds of week, omitting the unknown sentinel."
+    @spec transmission_time_sow(t()) :: {:ok, float() | nil} | {:error, term()}
+    def transmission_time_sow(%__MODULE__{} = record) do
+      with {:ok, helpers} <- helpers(record), do: {:ok, helpers.transmission_time_sow}
+    end
+
+    def transmission_time_sow(_), do: {:error, :invalid_input}
+
+    @doc """
+    Evaluate the Earth-fixed position (m), velocity (m/s), and code-independent
+    clock terms (s) at offsets `toe_offset_s` and `toc_offset_s` from `toe` and `toc`.
+    """
+    @spec evaluate(t(), number(), number()) :: {:ok, map()} | {:error, term()}
+    def evaluate(%__MODULE__{} = record, toe_offset_s, toc_offset_s) do
+      with {:ok, nif_term} <- Broadcast.encode_modern_record(record),
+           {:ok, toe_f} <- Numbers.finite_float(toe_offset_s, on_error: &eval_num_err/1),
+           {:ok, toc_f} <- Numbers.finite_float(toc_offset_s, on_error: &eval_num_err/1) do
+        NIF.broadcast_modern_record_evaluate(nif_term, toe_f, toc_f)
+      end
+    rescue
+      e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_modern_record_evaluate)
+    end
+
+    def evaluate(_, _, _), do: {:error, :invalid_input}
+
+    defp helpers(record) do
+      with {:ok, nif_term} <- Broadcast.encode_modern_record(record) do
+        NIF.broadcast_modern_record_helpers(nif_term)
+      end
+    rescue
+      e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_modern_record_helpers)
+    end
+
+    defp eval_num_err(:non_finite), do: :non_finite_input
+    defp eval_num_err(:overflow), do: :non_finite_input
+    defp eval_num_err(_), do: :invalid_input
+  end
+
   @doc """
   Parse a RINEX 3.x or 4.xx navigation file from disk.
 
@@ -806,6 +1290,32 @@ defmodule Sidereon.GNSS.Broadcast do
     end
   end
 
+  @allowed_parse_options [:message_preference, :selection_policy, :beidou_spp_signals]
+  @unsupported_parse_options [:max_pdop, :max_gdop, :earth_rotation, :sbas_iono_grid, :variance_model]
+
+  @doc """
+  Create an empty broadcast store configured with the same options as `parse/2`
+  (`:message_preference`, `:selection_policy`, `:beidou_spp_signals`).
+
+  Use `extend_modern_records/2` to add programmatic or parsed modern BeiDou CNAV
+  and NavIC L1 records to the store.
+  """
+  @spec new(keyword()) :: {:ok, t()} | {:error, term()}
+  def new(opts \\ []) do
+    with {:ok, opts} <- validate_parse_options(opts),
+         {:ok, pref_str} <- encode_preference(Keyword.get(opts, :message_preference, :legacy)),
+         {:ok, policy_str} <- encode_selection_policy(Keyword.get(opts, :selection_policy, :rtklib_nearest_reference)),
+         {:ok, {first_str, second_str}} <-
+           encode_beidou_spp_signal_pair(Keyword.get(opts, :beidou_spp_signals, {:b1i, :b3i})) do
+      case NIF.broadcast_new_empty(pref_str, policy_str, first_str, second_str) do
+        handle when is_reference(handle) -> {:ok, %__MODULE__{handle: handle}}
+        {:error, _} = err -> err
+      end
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_new_empty)
+  end
+
   @doc """
   Parse an in-memory RINEX 3.x or 4.xx navigation text buffer into a handle.
 
@@ -816,11 +1326,9 @@ defmodule Sidereon.GNSS.Broadcast do
       `:latest_usable` (selects the latest usable record transmitted at or
       before the query epoch).
     * `:beidou_spp_signals` - `{first, second}` pair of BeiDou SPP signals
-      (`:b1i`, `:b2i`, `:b3i`, or `:b1c`), defaulting to `{:b1i, :b3i}`.
+      (`:b1i`, `:b2i`, `:b3i`, `:b1c`, `:b1c_data`, `:b1c_pilot`, `:b2a_data`,
+      `:b2a_pilot`, or `:b2b_i`), defaulting to `{:b1i, :b3i}`.
   """
-  @allowed_parse_options [:message_preference, :selection_policy, :beidou_spp_signals]
-  @unsupported_parse_options [:max_pdop, :max_gdop, :earth_rotation, :sbas_iono_grid, :variance_model]
-
   @spec parse(String.t(), keyword()) :: {:ok, t()} | {:error, term()}
   def parse(text, opts \\ []) do
     with {:ok, text} <- Terms.binary(text, fn _ -> :invalid_input end),
@@ -1032,6 +1540,153 @@ defmodule Sidereon.GNSS.Broadcast do
               [message: "could not read detailed broadcast records: #{NifCall.describe(e)}"],
               __STACKTRACE__
   end
+
+  @doc """
+  Parse all BeiDou B-CNAV1/2/3 (`CNV1`, `CNV2`, `CNV3`) and NavIC L1 (`L1NV`)
+  modern ephemeris records from RINEX 4 navigation text.
+  """
+  @spec parse_rinex_modern_records(String.t()) ::
+          {:ok, [ModernBroadcastRecord.t()]} | {:error, term()}
+  def parse_rinex_modern_records(text) do
+    with {:ok, text} <- Terms.binary(text, fn _ -> :invalid_input end) do
+      case NIF.rinex_nav_parse_modern_records(text) do
+        {:ok, records} -> {:ok, Enum.map(records, &decode_modern_record/1)}
+        {:error, _} = err -> err
+      end
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :rinex_nav_parse_modern_records)
+  end
+
+  @doc """
+  Serialize a list of `ModernBroadcastRecord` values into a RINEX navigation
+  file.
+
+  ## Options
+
+    * `:version` - `{major, minor}` RINEX version tuple, defaulting to `{4, 2}`.
+      Versions with `major < 4` are refused with `{:error, {:not_representable, line, reason}}`.
+  """
+  @spec encode_rinex_modern_nav([ModernBroadcastRecord.t()], keyword()) ::
+          {:ok, String.t()} | {:error, term()}
+  def encode_rinex_modern_nav(records, opts \\ [])
+
+  def encode_rinex_modern_nav(records, opts) when is_list(records) do
+    with {:ok, opts} <-
+           Options.validate(opts,
+             allowed: [:version],
+             on_error: fn
+               {:unknown, key} -> {:invalid_option, key}
+               _ -> {:invalid_option, :opts}
+             end
+           ),
+         {:ok, {major, minor}} <- validate_rinex_version(Keyword.get(opts, :version, {4, 2})),
+         {:ok, encoded_records} <- encode_modern_record_list(records) do
+      NIF.rinex_nav_encode_modern(encoded_records, major, minor)
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :rinex_nav_encode_modern)
+  end
+
+  def encode_rinex_modern_nav(_records, _opts), do: {:error, :invalid_input}
+
+  @doc """
+  Return a broadcast store configured with `preference` (`:legacy` or `:modern`).
+  """
+  @spec with_message_preference(t(), message_preference()) :: {:ok, t()} | {:error, term()}
+  def with_message_preference(%__MODULE__{handle: handle}, preference) do
+    with {:ok, pref_str} <- encode_preference(preference) do
+      case NIF.broadcast_with_message_preference(handle, pref_str) do
+        new_handle when is_reference(new_handle) -> {:ok, %__MODULE__{handle: new_handle}}
+        {:error, _} = err -> err
+      end
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_with_message_preference)
+  end
+
+  def with_message_preference(_broadcast, _preference), do: {:error, :invalid_input}
+
+  @doc """
+  Modern BeiDou B-CNAV1/2/3 and NavIC L1 records held by this store.
+  """
+  @spec modern_records(t()) :: [ModernBroadcastRecord.t()]
+  def modern_records(%__MODULE__{handle: handle}) do
+    handle
+    |> NIF.broadcast_modern_records()
+    |> Enum.map(&decode_modern_record/1)
+  end
+
+  @doc """
+  Return a new broadcast store with `records` validated and appended to its
+  modern BeiDou CNAV / NavIC L1 collection.
+  """
+  @spec extend_modern_records(t(), [ModernBroadcastRecord.t()]) :: {:ok, t()} | {:error, term()}
+  def extend_modern_records(%__MODULE__{handle: handle}, records) when is_list(records) do
+    with {:ok, encoded_records} <- encode_modern_record_list(records) do
+      case NIF.broadcast_extend_modern_records(handle, encoded_records) do
+        {:ok, new_handle} when is_reference(new_handle) -> {:ok, %__MODULE__{handle: new_handle}}
+        {:error, _} = err -> err
+      end
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_extend_modern_records)
+  end
+
+  def extend_modern_records(_broadcast, _records), do: {:error, :invalid_input}
+
+  @doc """
+  Select the active BeiDou CNAV or NavIC L1 ephemeris for `sat_id` at GPST
+  `epoch` (float/integer seconds past J2000, `NaiveDateTime`, or calendar tuple)
+  for this store's message preference and first BeiDou SPP signal.
+
+  Returns `{:ok, %ModernBroadcastRecord{} | nil}` or `{:error, reason}`.
+  """
+  @spec select_modern_record_at(t(), String.t(), number() | NaiveDateTime.t() | tuple()) ::
+          {:ok, ModernBroadcastRecord.t() | nil} | {:error, term()}
+  def select_modern_record_at(%__MODULE__{handle: handle}, sat_id, epoch) when is_binary(sat_id) do
+    with {:ok, letter, prn} <- Types.parse_sat_id(sat_id),
+         {:ok, t_j2000_s} <- encode_modern_query_epoch(epoch) do
+      case NIF.broadcast_select_modern_record_at(handle, letter, prn, t_j2000_s) do
+        nil -> {:ok, nil}
+        %{} = map -> {:ok, decode_modern_record(map)}
+        {:error, _} = err -> err
+      end
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_select_modern_record_at)
+  end
+
+  def select_modern_record_at(_broadcast, _sat_id, _epoch), do: {:error, :invalid_input}
+
+  @doc """
+  Select the usable modern ephemeris for `sat_id`, `message` (`:beidou_cnav1`,
+  `:beidou_cnav2`, `:beidou_cnav3`, or `:navic_l1`), and `issue` (`0..255`)
+  nearest to GPST `epoch` within the message's validity limit.
+  """
+  @spec select_modern_by_issue_at(
+          t(),
+          String.t(),
+          modern_nav_message(),
+          non_neg_integer(),
+          number() | NaiveDateTime.t() | tuple()
+        ) :: {:ok, ModernBroadcastRecord.t() | nil} | {:error, term()}
+  def select_modern_by_issue_at(%__MODULE__{handle: handle}, sat_id, message, issue, epoch) when is_binary(sat_id) do
+    with {:ok, letter, prn} <- Types.parse_sat_id(sat_id),
+         {:ok, msg_str} <- encode_modern_message(message),
+         {:ok, issue_u8} <- Numbers.integer(issue, :u8, on_error: fn _ -> :invalid_input end),
+         {:ok, t_j2000_s} <- encode_modern_query_epoch(epoch) do
+      case NIF.broadcast_select_modern_by_issue_at(handle, letter, prn, msg_str, issue_u8, t_j2000_s) do
+        nil -> {:ok, nil}
+        %{} = map -> {:ok, decode_modern_record(map)}
+        {:error, _} = err -> err
+      end
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_select_modern_by_issue_at)
+  end
+
+  def select_modern_by_issue_at(_broadcast, _sat_id, _message, _issue, _epoch), do: {:error, :invalid_input}
 
   @doc """
   GPS/QZSS record-family preference used by mixed LNAV/CNAV selection.
@@ -1616,9 +2271,16 @@ defmodule Sidereon.GNSS.Broadcast do
   def encode_beidou_spp_signal!(:b2i), do: "b2i"
   def encode_beidou_spp_signal!(:b3i), do: "b3i"
   def encode_beidou_spp_signal!(:b1c), do: "b1c"
+  def encode_beidou_spp_signal!(:b1c_data), do: "b1c_data"
+  def encode_beidou_spp_signal!(:b1c_pilot), do: "b1c_pilot"
+  def encode_beidou_spp_signal!(:b2a_data), do: "b2a_data"
+  def encode_beidou_spp_signal!(:b2a_pilot), do: "b2a_pilot"
+  def encode_beidou_spp_signal!(:b2b_i), do: "b2b_i"
 
-  def encode_beidou_spp_signal!(other),
-    do: raise(ArgumentError, "invalid BeiDou SPP signal #{inspect(other)}; expected :b1i, :b2i, :b3i, or :b1c")
+  def encode_beidou_spp_signal!(other) do
+    raise ArgumentError,
+          "invalid BeiDou SPP signal #{inspect(other)}; expected :b1i, :b2i, :b3i, :b1c, :b1c_data, :b1c_pilot, :b2a_data, :b2a_pilot, or :b2b_i"
+  end
 
   defp encode_preference(:legacy), do: {:ok, "legacy"}
   defp encode_preference(:modern), do: {:ok, "modern"}
@@ -1643,12 +2305,310 @@ defmodule Sidereon.GNSS.Broadcast do
   def encode_beidou_spp_signal(:b2i, _key), do: {:ok, "b2i"}
   def encode_beidou_spp_signal(:b3i, _key), do: {:ok, "b3i"}
   def encode_beidou_spp_signal(:b1c, _key), do: {:ok, "b1c"}
+  def encode_beidou_spp_signal(:b1c_data, _key), do: {:ok, "b1c_data"}
+  def encode_beidou_spp_signal(:b1c_pilot, _key), do: {:ok, "b1c_pilot"}
+  def encode_beidou_spp_signal(:b2a_data, _key), do: {:ok, "b2a_data"}
+  def encode_beidou_spp_signal(:b2a_pilot, _key), do: {:ok, "b2a_pilot"}
+  def encode_beidou_spp_signal(:b2b_i, _key), do: {:ok, "b2b_i"}
   def encode_beidou_spp_signal(_, key), do: {:error, {:invalid_option, key}}
 
   defp decode_beidou_spp_signal("b1i"), do: :b1i
   defp decode_beidou_spp_signal("b2i"), do: :b2i
   defp decode_beidou_spp_signal("b3i"), do: :b3i
   defp decode_beidou_spp_signal("b1c"), do: :b1c
+  defp decode_beidou_spp_signal("b1c_data"), do: :b1c_data
+  defp decode_beidou_spp_signal("b1c_pilot"), do: :b1c_pilot
+  defp decode_beidou_spp_signal("b2a_data"), do: :b2a_data
+  defp decode_beidou_spp_signal("b2a_pilot"), do: :b2a_pilot
+  defp decode_beidou_spp_signal("b2b_i"), do: :b2b_i
+
+  @doc false
+  def encode_modern_message(:beidou_cnav1), do: {:ok, "beidou_cnav1"}
+  def encode_modern_message(:beidou_cnav2), do: {:ok, "beidou_cnav2"}
+  def encode_modern_message(:beidou_cnav3), do: {:ok, "beidou_cnav3"}
+  def encode_modern_message(:navic_l1), do: {:ok, "navic_l1"}
+  def encode_modern_message(_), do: {:error, :invalid_input}
+
+  @doc false
+  def decode_modern_message("beidou_cnav1"), do: :beidou_cnav1
+  def decode_modern_message("beidou_cnav2"), do: :beidou_cnav2
+  def decode_modern_message("beidou_cnav3"), do: :beidou_cnav3
+  def decode_modern_message("navic_l1"), do: :navic_l1
+
+  @doc false
+  def encode_beidou_sat_type(:geo), do: {:ok, "geo"}
+  def encode_beidou_sat_type(:igso), do: {:ok, "igso"}
+  def encode_beidou_sat_type(:meo), do: {:ok, "meo"}
+  def encode_beidou_sat_type(_), do: {:error, :invalid_input}
+
+  @doc false
+  def decode_beidou_sat_type("geo"), do: :geo
+  def decode_beidou_sat_type("igso"), do: :igso
+  def decode_beidou_sat_type("meo"), do: :meo
+
+  defp encode_modern_query_epoch(epoch) when is_number(epoch) do
+    Numbers.finite_float(epoch,
+      on_error: fn
+        :non_finite -> :non_finite_input
+        :overflow -> :non_finite_input
+        _ -> :invalid_input
+      end
+    )
+  end
+
+  defp encode_modern_query_epoch(epoch) when is_struct(epoch, NaiveDateTime) or is_tuple(epoch) do
+    Time.epoch_to_j2000_seconds_fractional(epoch)
+  end
+
+  defp encode_modern_query_epoch(_), do: {:error, :invalid_input}
+
+  defp validate_rinex_version({major, minor}) do
+    with {:ok, maj} <- Numbers.integer(major, :u8, on_error: fn _ -> {:invalid_option, :version} end),
+         {:ok, min} <- Numbers.integer(minor, :u8, on_error: fn _ -> {:invalid_option, :version} end) do
+      {:ok, {maj, min}}
+    end
+  end
+
+  defp validate_rinex_version(_), do: {:error, {:invalid_option, :version}}
+
+  defp encode_modern_record_list(records) do
+    records
+    |> Enum.reduce_while({:ok, []}, fn rec, {:ok, acc} ->
+      case encode_modern_record(rec) do
+        {:ok, encoded} -> {:cont, {:ok, [encoded | acc]}}
+        {:error, _} = err -> {:halt, err}
+      end
+    end)
+    |> case do
+      {:ok, rev} -> {:ok, Enum.reverse(rev)}
+      err -> err
+    end
+  end
+
+  @doc false
+  def decode_modern_record(raw) do
+    params =
+      case raw.parameters_kind do
+        "beidou" ->
+          f = raw.beidou
+
+          %BeidouCnavFields{
+            satellite_type: if(f.satellite_type, do: decode_beidou_sat_type(f.satellite_type)),
+            top_sow: f.top_sow,
+            sisai: f.sisai,
+            sismai: f.sismai,
+            integrity: f.integrity,
+            isc_b1cd_s: f.isc_b1cd_s,
+            isc_b2ad_s: f.isc_b2ad_s,
+            tgd_b1cp_s: f.tgd_b1cp_s,
+            tgd_b2ap_s: f.tgd_b2ap_s,
+            tgd_b2bi_s: f.tgd_b2bi_s,
+            iode: f.iode,
+            iodc: f.iodc
+          }
+
+        "navic" ->
+          struct!(NavicL1Fields, raw.navic)
+      end
+
+    %ModernBroadcastRecord{
+      satellite_id: raw.satellite_id,
+      message: decode_modern_message(raw.message),
+      clock_epoch: struct!(NavEpoch, raw.clock_epoch),
+      toc: decode_week_tow(raw.toc),
+      toe: decode_week_tow(raw.toe),
+      elements: decode_elements(raw.elements),
+      clock: decode_clock(raw.clock),
+      adot_m_s: raw.adot_m_s,
+      delta_n_dot_rad_s2: raw.delta_n_dot_rad_s2,
+      health: raw.health,
+      stated_transmission_time_sow: raw.stated_transmission_time_sow,
+      parameters: params
+    }
+  end
+
+  @doc false
+  def encode_modern_record(%ModernBroadcastRecord{} = r) do
+    with {:ok, sat} <- Terms.binary(r.satellite_id, fn _ -> :invalid_input end),
+         {:ok, msg} <- encode_modern_message(r.message),
+         {:ok, ep} <- encode_nav_epoch(r.clock_epoch),
+         {:ok, toc} <- encode_week_tow_checked(r.toc),
+         {:ok, toe} <- encode_week_tow_checked(r.toe),
+         {:ok, elems} <- encode_elements_checked(r.elements),
+         {:ok, clk} <- encode_clock_checked(r.clock),
+         {:ok, adot} <- opt_finite(r.adot_m_s),
+         {:ok, dndot} <- opt_finite(r.delta_n_dot_rad_s2),
+         {:ok, health} <- opt_int(r.health, :u8),
+         {:ok, ttm} <- opt_finite(r.stated_transmission_time_sow),
+         {:ok, {pkind, bds, navic}} <- encode_modern_parameters(r.parameters) do
+      {:ok,
+       %{
+         satellite_id: sat,
+         message: msg,
+         clock_epoch: ep,
+         toc: toc,
+         toe: toe,
+         elements: elems,
+         clock: clk,
+         adot_m_s: adot,
+         delta_n_dot_rad_s2: dndot,
+         health: health,
+         stated_transmission_time_sow: ttm,
+         parameters_kind: pkind,
+         beidou: bds,
+         navic: navic
+       }}
+    end
+  end
+
+  def encode_modern_record(_), do: {:error, :invalid_input}
+
+  defp encode_nav_epoch(%NavEpoch{year: y, month: mo, day: d, hour: h, minute: mi, second: s}) do
+    with {:ok, y} <- Numbers.integer(y, :i32, on_error: fn _ -> :invalid_input end),
+         {:ok, mo} <- Numbers.integer(mo, :u8, on_error: fn _ -> :invalid_input end),
+         {:ok, d} <- Numbers.integer(d, :u8, on_error: fn _ -> :invalid_input end),
+         {:ok, h} <- Numbers.integer(h, :u8, on_error: fn _ -> :invalid_input end),
+         {:ok, mi} <- Numbers.integer(mi, :u8, on_error: fn _ -> :invalid_input end),
+         {:ok, s} <- req_finite(s) do
+      {:ok, %{year: y, month: mo, day: d, hour: h, minute: mi, second: s}}
+    end
+  end
+
+  defp encode_nav_epoch(_), do: {:error, :invalid_input}
+
+  defp encode_week_tow_checked(%WeekTow{system: sys, week: w, tow_s: tow}) do
+    with {:ok, sys} <- Terms.binary(sys, fn _ -> :invalid_input end),
+         {:ok, w} <- Numbers.integer(w, :u32, on_error: fn _ -> :invalid_input end),
+         {:ok, tow} <- req_finite(tow) do
+      {:ok, %{system: sys, week: w, tow_s: tow}}
+    end
+  end
+
+  defp encode_week_tow_checked(_), do: {:error, :invalid_input}
+
+  defp encode_elements_checked(%KeplerianElements{} = e) do
+    encode_elements(e)
+    |> Enum.reduce_while({:ok, []}, fn val, {:ok, acc} ->
+      case req_finite(val) do
+        {:ok, f} -> {:cont, {:ok, [f | acc]}}
+        err -> {:halt, err}
+      end
+    end)
+    |> case do
+      {:ok, rev} -> {:ok, Enum.reverse(rev)}
+      err -> err
+    end
+  end
+
+  defp encode_elements_checked(_), do: {:error, :invalid_input}
+
+  defp encode_clock_checked(%ClockPolynomial{af0: a0, af1: a1, af2: a2, toc_sow: toc}) do
+    with {:ok, a0} <- req_finite(a0),
+         {:ok, a1} <- req_finite(a1),
+         {:ok, a2} <- req_finite(a2),
+         {:ok, toc} <- req_finite(toc) do
+      {:ok, {a0, a1, a2, toc}}
+    end
+  end
+
+  defp encode_clock_checked(_), do: {:error, :invalid_input}
+
+  defp encode_modern_parameters(%BeidouCnavFields{} = f) do
+    with {:ok, sat_type} <- opt_sat_type(f.satellite_type),
+         {:ok, top} <- opt_finite(f.top_sow),
+         {:ok, sisai} <- encode_sisai(f.sisai),
+         {:ok, sismai} <- opt_int(f.sismai, :i8),
+         {:ok, integrity} <- opt_int(f.integrity, :u8),
+         {:ok, isc_b1cd} <- opt_finite(f.isc_b1cd_s),
+         {:ok, isc_b2ad} <- opt_finite(f.isc_b2ad_s),
+         {:ok, tgd_b1cp} <- opt_finite(f.tgd_b1cp_s),
+         {:ok, tgd_b2ap} <- opt_finite(f.tgd_b2ap_s),
+         {:ok, tgd_b2bi} <- opt_finite(f.tgd_b2bi_s),
+         {:ok, iode} <- opt_int(f.iode, :u8),
+         {:ok, iodc} <- opt_int(f.iodc, :u16) do
+      {:ok,
+       {"beidou",
+        %{
+          satellite_type: sat_type,
+          top_sow: top,
+          sisai: sisai,
+          sismai: sismai,
+          integrity: integrity,
+          isc_b1cd_s: isc_b1cd,
+          isc_b2ad_s: isc_b2ad,
+          tgd_b1cp_s: tgd_b1cp,
+          tgd_b2ap_s: tgd_b2ap,
+          tgd_b2bi_s: tgd_b2bi,
+          iode: iode,
+          iodc: iodc
+        }, nil}}
+    end
+  end
+
+  defp encode_modern_parameters(%NavicL1Fields{} = f) do
+    with {:ok, iodec} <- opt_int(f.iodec, :u8),
+         {:ok, urai} <- opt_int(f.urai, :i8),
+         {:ok, rsf} <- opt_int(f.rsf, :u8),
+         {:ok, tgd_l1p} <- opt_finite(f.tgd_l1p_l5_s),
+         {:ok, tgd_s} <- opt_finite(f.tgd_s_l5_s),
+         {:ok, isc_s} <- opt_finite(f.isc_s_l1p_s),
+         {:ok, isc_l1d_l1p} <- opt_finite(f.isc_l1d_l1p_s),
+         {:ok, isc_l1p_s} <- opt_finite(f.isc_l1p_s_s),
+         {:ok, isc_l1d_s} <- opt_finite(f.isc_l1d_s_s) do
+      {:ok,
+       {"navic", nil,
+        %{
+          iodec: iodec,
+          urai: urai,
+          rsf: rsf,
+          tgd_l1p_l5_s: tgd_l1p,
+          tgd_s_l5_s: tgd_s,
+          isc_s_l1p_s: isc_s,
+          isc_l1d_l1p_s: isc_l1d_l1p,
+          isc_l1p_s_s: isc_l1p_s,
+          isc_l1d_s_s: isc_l1d_s
+        }}}
+    end
+  end
+
+  defp encode_modern_parameters(_), do: {:error, :invalid_input}
+
+  defp opt_sat_type(nil), do: {:ok, nil}
+  defp opt_sat_type(val), do: encode_beidou_sat_type(val)
+
+  defp encode_sisai({a, b, c, d}) do
+    with {:ok, a} <- opt_int(a, :i8),
+         {:ok, b} <- opt_int(b, :i8),
+         {:ok, c} <- opt_int(c, :i8),
+         {:ok, d} <- opt_int(d, :i8) do
+      {:ok, {a, b, c, d}}
+    end
+  end
+
+  defp encode_sisai(_), do: {:error, :invalid_input}
+
+  defp req_finite(val) do
+    Numbers.finite_float(val,
+      on_error: fn
+        :non_finite -> :non_finite_input
+        :overflow -> :non_finite_input
+        _ -> :invalid_input
+      end
+    )
+  end
+
+  defp opt_finite(val) do
+    Numbers.optional_finite_float(val,
+      on_error: fn
+        :non_finite -> :non_finite_input
+        :overflow -> :non_finite_input
+        _ -> :invalid_input
+      end
+    )
+  end
+
+  defp opt_int(nil, _kind), do: {:ok, nil}
+  defp opt_int(val, kind), do: Numbers.integer(val, kind, on_error: fn _ -> :invalid_input end)
 
   defp encode_issue(nil), do: nil
   defp encode_issue(%Issue{} = issue), do: %{issue: issue.issue, message: encode_message(issue.message)}

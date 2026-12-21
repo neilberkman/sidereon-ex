@@ -1313,6 +1313,11 @@ defmodule Sidereon.NIF do
   def broadcast_parse_with_options(_text, _message_preference, _selection_policy, _beidou_first, _beidou_second),
     do: :erlang.nif_error(:nif_not_loaded)
 
+  def broadcast_new_empty(_message_preference, _selection_policy, _beidou_first, _beidou_second),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_with_message_preference(_handle, _preference), do: :erlang.nif_error(:nif_not_loaded)
+
   def broadcast_selection_policy(_handle), do: :erlang.nif_error(:nif_not_loaded)
 
   def broadcast_with_selection_policy(_handle, _policy), do: :erlang.nif_error(:nif_not_loaded)
@@ -1325,12 +1330,54 @@ defmodule Sidereon.NIF do
 
   def broadcast_group_delays_beidou_code_delay_m(_delays, _signal), do: :erlang.nif_error(:nif_not_loaded)
 
+  def broadcast_group_delays_try_beidou_code_delay_m(_delays, _signal), do: :erlang.nif_error(:nif_not_loaded)
+
   def broadcast_group_delays_beidou_if_delay_m(_delays, _first, _second), do: :erlang.nif_error(:nif_not_loaded)
 
   def broadcast_group_delays_beidou_if_code_m(_delays, _first, _second, _p1_m, _p2_m),
     do: :erlang.nif_error(:nif_not_loaded)
 
   def broadcast_beidou_if_code_at(_handle, _system_letter, _prn, _receive_epoch, _first_m, _second_m),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_modern_nav_message_from_rinex(_system_letter, _token), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_modern_nav_message_rinex_token(_message), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_beidou_satellite_type_from_code(_code), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_beidou_satellite_type_reference_axis_m(_sat_type), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_modern_record_new(_term), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_modern_record_from_rinex(_frame), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_modern_record_to_rinex(_term), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_modern_record_beidou_code_delay_s(_term, _signal), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_modern_record_beidou_if_delay_s(_term, _first, _second), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_modern_record_navic_l1_code_delay_s(_term, _data), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_modern_record_navic_l5_code_delay_s(_term), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_modern_record_helpers(_term), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_modern_record_evaluate(_term, _toe_offset_s, _toc_offset_s), do: :erlang.nif_error(:nif_not_loaded)
+
+  def rinex_nav_parse_modern_records(_text), do: :erlang.nif_error(:nif_not_loaded)
+
+  def rinex_nav_encode_modern(_terms, _major, _minor), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_modern_records(_handle), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_extend_modern_records(_handle, _terms), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_select_modern_record_at(_handle, _system_letter, _prn, _t_j2000_s),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_select_modern_by_issue_at(_handle, _system_letter, _prn, _message, _issue, _t_j2000_s),
     do: :erlang.nif_error(:nif_not_loaded)
 
   def broadcast_record_count(_handle), do: :erlang.nif_error(:nif_not_loaded)
@@ -5312,6 +5359,7 @@ defmodule Sidereon.NIF do
 
   def terrain_store_mmap_from_dted_tree(_root), do: :erlang.nif_error(:nif_not_loaded)
   def terrain_store_mmap_from_dted_tile_list(_entries), do: :erlang.nif_error(:nif_not_loaded)
+
   # --- Body-fixed frames (IAU WGCCRE 2015, binary PCK, lunar PA/ME, surface observers) ---
   def body_frames_moon_constants, do: :erlang.nif_error(:nif_not_loaded)
   def body_frames_iau_bodies, do: :erlang.nif_error(:nif_not_loaded)
