@@ -1,0 +1,138 @@
+{
+  "source": "sidereon-core f0fe72d9 whole-day (86,400 s), Jan 1, and leap-second bit-exact time verification",
+  "day_2024_06_15": {
+    "split_jd_sha256": "cff33e1e2a9e836edcaa98ad186b88e97f416b12bee4e79bbbe1b02c01f3e845",
+    "utc_instant_split_sha256": "cff33e1e2a9e836edcaa98ad186b88e97f416b12bee4e79bbbe1b02c01f3e845",
+    "body_frames_mars_sha256": "ee66779d3d24779770bb418303e9dc0a41eb5812a2cb5bac28bdfc888d1b9365",
+    "teme_to_gcrs_sha256": "e8b1b4f0089c40103bece950b8c4fe6bbd1f9acf449b02fa3764dfb423cede8f",
+    "sat_metadata_unix_us_sha256": "99e90acf2287d80400b9218c7ab46f63d9e927ac01b5f20d33ceebb2dffd0a5a",
+    "tropo_mapping_sha256": "6f006e1b85aae1062f716a02a60eaf0189b6dd6eca86ef6bb8811469410efb02"
+  },
+  "day_2024_01_01": {
+    "split_jd_sha256": "2c7b9b12f6ef38d7ad46c3de9e220a027517695edface9fc3daa92d4b9a9b525",
+    "utc_instant_split_sha256": "2c7b9b12f6ef38d7ad46c3de9e220a027517695edface9fc3daa92d4b9a9b525",
+    "body_frames_mars_sha256": "5baeaafb4994ff9737e22aef37e4bd3a5bd1ccdfbd780b832e1abbcf58f47177",
+    "teme_to_gcrs_sha256": "bf3f539fba61c8565a8685e7ac636425c520e602e92cda4d819c1778977e47d6",
+    "sat_metadata_unix_us_sha256": "d19aaf1af6b95eff3c303a0d6888680cf22391038af356efa1e3601bbc9ad77a",
+    "tropo_mapping_sha256": "5e72e159164164b3ad519fdb8148322faa010bc45247d3ea5b69c055eac65cac"
+  },
+  "leap_cases": [
+    {
+      "iso": "2016-12-31T23:59:58Z",
+      "civil": [
+        2016,
+        12,
+        31,
+        23,
+        59,
+        "0x404d000000000000"
+      ],
+      "utc_instant_split": [
+        "0x4142c04cc0000000",
+        "0x3fefffcf746ebe63"
+      ],
+      "iso_julian_date": [
+        "0x4142c04cc0000000",
+        "0x3fefffcf746ebe63"
+      ],
+      "iso_nanos": null,
+      "mars_et_tdb_s": "0x41bffa5a822f17a2",
+      "mars_r00": "0x3fec9fba3b781fc5",
+      "mars_r01": "0x3fcd9d32d3d76ef2",
+      "mars_r22": "0x3fe983ba0382734c"
+    },
+    {
+      "iso": "2016-12-31T23:59:59Z",
+      "civil": [
+        2016,
+        12,
+        31,
+        23,
+        59,
+        "0x404d800000000000"
+      ],
+      "utc_instant_split": [
+        "0x4142c04cc0000000",
+        "0x3fefffe7ba375f32"
+      ],
+      "iso_julian_date": [
+        "0x4142c04cc0000000",
+        "0x3fefffe7ba375f32"
+      ],
+      "iso_nanos": null,
+      "mars_et_tdb_s": "0x41bffa5a832f17a2",
+      "mars_r00": "0x3fec9fb5ebe49fea",
+      "mars_r01": "0x3fcd9f40612752a4",
+      "mars_r22": "0x3fe983ba03825c13"
+    },
+    {
+      "iso": "2016-12-31T23:59:60Z",
+      "civil": [
+        2016,
+        12,
+        31,
+        23,
+        59,
+        "0x404e000000000000"
+      ],
+      "utc_instant_split": [
+        "0x4142c04d40000000",
+        "0x0000000000000000"
+      ],
+      "iso_julian_date": [
+        "0x4142c04cc0000000",
+        "0x3ff0000000000000"
+      ],
+      "iso_nanos": null,
+      "mars_et_tdb_s": "0x41bffa5a842f17a2",
+      "mars_r00": "0x3fec9fb199e779d8",
+      "mars_r01": "0x3fcda14debf47544",
+      "mars_r22": "0x3fe983ba038244d9"
+    },
+    {
+      "iso": "2016-12-31T23:59:60.5Z",
+      "civil": [
+        2016,
+        12,
+        31,
+        23,
+        59,
+        "0x404e400000000000"
+      ],
+      "utc_instant_split": null,
+      "iso_julian_date": [
+        "0x4142c04d40000001",
+        "0x3ed84548a0ce5129"
+      ],
+      "iso_nanos": null,
+      "mars_et_tdb_s": "0x41bffa5a84af17a2",
+      "mars_r00": "0x3fec9faf70013e60",
+      "mars_r01": "0x3fcda254b06ecc8e",
+      "mars_r22": "0x3fe983ba0382393c"
+    },
+    {
+      "iso": "2017-01-01T00:00:00Z",
+      "civil": [
+        2017,
+        1,
+        1,
+        0,
+        0,
+        "0x0000000000000000"
+      ],
+      "utc_instant_split": [
+        "0x4142c04d40000000",
+        "0x0000000000000000"
+      ],
+      "iso_julian_date": [
+        "0x4142c04d40000000",
+        "0x0000000000000000"
+      ],
+      "iso_nanos": null,
+      "mars_et_tdb_s": "0x41bffa5a852f17a2",
+      "mars_r00": "0x3fec9fad4580979e",
+      "mars_r01": "0x3fcda35b74494578",
+      "mars_r22": "0x3fe983ba03822d9f"
+    }
+  ]
+}
