@@ -21,9 +21,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     `look_angle_arcs_at_instants_detailed/3,4`, serial and parallel).
   - `Sidereon.GNSS.Troposphere` (`mapping_at_rtklib_epoch/4,5`,
     `mapping_at_rtklib_epoch_detailed/4,5`, `slant_delay_at_rtklib_epoch/6`,
-    `slant_delay_at_rtklib_epoch_detailed/6`) and `Sidereon.GNSS.Ionosphere`
-    (`ionex_slant_delay_at_rtklib_epoch/7,8`,
+    `slant_delay_at_rtklib_epoch_detailed/6`, `:model` selector on
+    `zenith_delay/3,4`, `zenith_delay_detailed/3,4`, `mapping/4,5`, and
+    `mapping_detailed/4,5` for `:zwd_altitude_scaled` and `{:vmf1, ah, aw}`,
+    plus `zwd_zenith_wet_delay/1,2`, `zwd_zenith_wet_delay_detailed/1,2`,
+    `zwd_slant_delay_xyz/3,4`, and `zwd_slant_delay_xyz_detailed/3,4`) and
+    `Sidereon.GNSS.Ionosphere` (`ionex_slant_delay_at_rtklib_epoch/7,8`,
     `ionex_slant_evaluation_at_rtklib_epoch/7,8,9`).
+  - `:elevation_mask_deg` and `:time_tolerance_seconds` options on
+    `Sidereon.Passes.predict/4,5`, `Sidereon.Constellation.passes/4,5`, and
+    `Sidereon.Constellation.passes_detailed/4,5` alongside the existing
+    `:min_elevation` peak-elevation filter.
 - TEME-to-GCRS rotation and covariance frame helpers:
   - `Sidereon.Coordinates.teme_to_gcrs_matrix/1` (from `%Sidereon.EOP.TimeScales{}`
     or UTC datetime) and `Sidereon.Conjunction.teme_to_gcrs_position_covariance/2`
@@ -62,10 +70,37 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     `predict_batch_detailed/2,3` extended to `Broadcast`, `PreciseEphemeris`,
     `Interpolant`, and `InterpolantArtifact` with `parallel: true | false`, plus
     `predict_with_media/4,5`, `predict_with_media_detailed/4,5`,
-    `predict_batch_with_media/2,3`, and
-    `predict_batch_with_media_detailed/2,3`).
+    `predict_batch_with_media/2,3`, `predict_batch_with_media_detailed/2,3`,
+    and VMF1 mapping, Galileo NeQuick-G, and `{:ionex_with_policy, handle, policy}`
+    media support on `emission_media_batch/3,4` and
+    `emission_media_batch_detailed/3,4`).
   - `Sidereon.Terrain.MmapTerrain` (`from_dted_tree/1` and
     `from_dted_tile_list/1`).
+- Expanded positioning, differential, orbital decay, and time-scale controls:
+  - Direct SP3 ionospheric model options (`:beidou_klobuchar`,
+    `:galileo_nequick`, `:sbas_iono_grid`) on `Sidereon.GNSS.Positioning`
+    (`solve/3,4`, `solve_exact/4,5`, `solve_batch/2,3`,
+    `solve_with_doppler/4,5`, `solve_with_placement_pseudoranges/4,5`,
+    `solve_with_fallback/4,5`), `Sidereon.GNSS.QC` (`fde/3,4`,
+    `robust_fde/3,4`), and `Sidereon.GNSS.StaticPositioning.solve/2,3`.
+  - Solution validation bounds (`:min_plausible_radius_m`,
+    `:max_plausible_radius_m`, `:max_converged_residual_rms_m`) and Huber
+    convergence tolerance (`:huber_outer_tol_m`) on `Sidereon.GNSS.Positioning`,
+    `Sidereon.GNSS.SPP.solve_spp_from_rinex_obs/2,3`,
+    `Sidereon.GNSS.QC.robust_fde/3,4`, and
+    `Sidereon.GNSS.StaticPositioning.solve/2,3`.
+  - Robust Huber weighting (`:huber`, `:huber_k`, `:huber_sigma`,
+    `:huber_max_iter`, `:huber_outer_tol_m`), `:pseudorange_code`, and
+    `:qzss_clock` options on `Sidereon.GNSS.DGNSS.position/5,6`.
+  - Full `DecayConfig` and `IntegratorOptions` controls (`:mu_km3_s2`,
+    `:integrator`, `:method`, `:min_step`, `:max_step`, `:initial_step`,
+    `:max_steps`, `:dense_output`) on `Sidereon.Drag` (`estimate_decay/2,3`,
+    `estimate_decay!/2,3`, `estimate_decay_with_context/3,4`,
+    `estimate_decay_with_source_and_context/4,5`).
+  - `:tcg` and `:tcb` scale names recognized in
+    `Sidereon.GNSS.Time.timescale_offset/2` and
+    `Sidereon.GNSS.Time.timescale_offset_at/3` (returning the engine's
+    `{:error, {:unsupported, "TCG" | "TCB"}}` rather than unknown-scale errors).
 - Terrain horizon masks in `Sidereon.TerrainHorizon` (`HorizonMask`,
   `HorizonStation`, `HorizonMaskOptions`, `HorizonSector`,
   `HorizonLimitingPoint`, `HorizonMaskError`, `compute/2,3`,
@@ -408,6 +443,57 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (`:infinity | :neg_infinity`) in `Sidereon.LeastSquares.least_squares/1,2`
   and `Sidereon.LeastSquares.least_squares_drop_one/1,2` instead of raising
   `ArgumentError` at the NIF boundary.
+- Changed the default Huber outer-iteration budget (`:huber_max_iter`) from `5`
+  to `100` (matching the engine's `RobustConfig::default()`) and raised the
+  option cap from `100` to `10_000` across `Sidereon.GNSS.Positioning`,
+  `Sidereon.GNSS.SPP`, `Sidereon.GNSS.StaticPositioning`,
+  `Sidereon.GNSS.QC.robust_fde/3,4`, and `Sidereon.GNSS.DGNSS.position/5,6`,
+  and forwarded custom Huber parameters (`:huber_k`, `:huber_sigma`,
+  `:huber_max_iter`, `:huber_outer_tol_m`) in `Sidereon.GNSS.QC.robust_fde/3,4`.
+  Previously, a +300 m pseudorange fault requiring 7–28 outer IRLS solves
+  exhausted the 5-iteration default and returned an unconverged fix; it now
+  converges under the engine default.
+- Forwarded `:ephemeris_type` through `Sidereon.SGP4` element-set marshalling
+  so type-4 SGP4-XP TLEs parsed by `Sidereon.parse_tle/2` are refused with
+  `{:error, :invalid_input}` across `Sidereon.SGP4`, `Sidereon.Passes`,
+  `Sidereon.Constellation`, `Sidereon.Coverage`, `Sidereon.Conjunction`, and
+  `Sidereon.look_angle/3,4`.
+- Defaulted `:opsmode` to `:improved` (Vallado `'i'` formulation, matching the
+  engine default) on the new exact pass and instant look-angle entry points
+  (`Sidereon.Passes.predict_exact/4,5`, `predict_exact!/4,5`,
+  `predict_exact_with_validity/4,5`, `look_angle_at_instant/3,4`,
+  `look_angle_at_instant_with_validity/3,4`, `look_angle_arc_at_instants/3,4`,
+  `look_angle_arc_at_instants_with_validity/3,4`,
+  `Sidereon.Constellation.exact_passes/4,5`, `exact_passes_detailed/4,5`,
+  `look_angle_arcs_at_instants/3,4`, `look_angle_arcs_at_instants_detailed/3,4`,
+  and matching `Sidereon` delegates), while keeping released 4.6.0 pass and
+  look-angle functions at `:afspc`.
+- Accepted `%DateTime{}` (including non-UTC offsets) on `%Sidereon.GNSS.SP3{}`
+  in `Sidereon.GNSS.Observables.predict_batch/2,3` and
+  `predict_batch_detailed/2,3` when `parallel: false`, and validated call-level
+  media options on empty or all-invalid batches in
+  `predict_batch_with_media/2,3` and `predict_batch_with_media_detailed/2,3`
+  with typed error tuples instead of raw strings.
+- Validated ground-station coordinates and microsecond step/tolerance bounds
+  before empty-fleet short-circuiting or serial/parallel branching in
+  `Sidereon.Constellation.exact_passes/4,5` and `exact_passes_detailed/4,5`.
+- Preserved single-side caller covariances (`:primary_covariance_km2` or
+  `:secondary_covariance_km2`) in `Sidereon.Conjunction.find_tca_conjunctions/7,8`
+  and `screen_tca_conjunctions/7,8` by defaulting only the omitted side to
+  `DEFAULT_TCA_POSITION_COVARIANCE_KM2`, instead of replacing both sides with
+  defaults whenever one side was omitted.
+- Removed the Elixir sub-horizon short-circuit in
+  `Sidereon.GNSS.Troposphere.slant_delay/6` and `slant_delay_detailed/6` so
+  latitude, meteorology, and epoch validation always run in the engine before
+  returning `{:ok, 0.0}` for valid sub-horizon elevations.
+- Encoded `:receiver_antenna_corrections` cleanly in
+  `Sidereon.GNSS.RTK.solve_rtk_float/1` and `solve_rtk_fixed/1` and refused
+  empty receiver PCV grids with `{:error, {:receiver_antenna, :missing_pcv}}`
+  instead of synthesizing a `(0.0, 0.0)` PCV sample.
+- Refused duplicate placement satellite keys (including distinct spellings such
+  as `"G01"` and `"G1"`) in `Sidereon.GNSS.Positioning.SppPlacementOptions.new/1,2`
+  and `Sidereon.GNSS.Positioning.solve_with_placement_pseudoranges/4,5` instead
+  of silently keeping the last entry.
 
 ## [4.6.0] - 2026-12-19
 

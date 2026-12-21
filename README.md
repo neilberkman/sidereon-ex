@@ -433,8 +433,9 @@ The configured policy propagates across the pipeline:
   `Sidereon.Astro.Almanac`, `Sidereon.Bodies`, `Sidereon.Observation`.
 - **Atmosphere** Klobuchar and Galileo NeQuick-G ionospheric delay, IONEX grids
   (including `RtklibEpoch` slant evaluation),
-  tropospheric zenith delay and mapping (including `RtklibEpoch` mapping and slant
-  delays), and NRLMSISE-00 neutral density. See
+  tropospheric zenith delay (Saastamoinen and altitude-scaled exponential ZWD),
+  mapping (Niell and VMF1), and slant delays (including `RtklibEpoch` and
+  ECEF ZWD evaluation), and NRLMSISE-00 neutral density. See
   `Sidereon.GNSS.Ionosphere`, `Sidereon.GNSS.Troposphere`, `Sidereon.Atmosphere`.
 - **RF link budget** free-space path loss, EIRP, C/N0, dish gain, and link
   margin. See `Sidereon.RF`.
