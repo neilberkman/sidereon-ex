@@ -236,17 +236,9 @@ pub(crate) fn options(term: OptionsTerm, mode: ValidityMode) -> NifResult<OrbitF
             if term.space_weather_policy.is_some() {
                 return Err(rustler::Error::Term(Box::new(atoms::invalid_option())));
             }
-            let sw: sidereon_core::astro::forces::SpaceWeather = fixed.into();
-            if !sw.f107.is_finite()
-                || sw.f107 < 0.0
-                || !sw.f107a.is_finite()
-                || sw.f107a < 0.0
-                || !sw.ap.is_finite()
-                || sw.ap < 0.0
-            {
-                return Err(rustler::Error::Term(Box::new(atoms::invalid_option())));
-            }
-            Some(sidereon_core::astro::forces::SpaceWeatherSource::Fixed(sw))
+            Some(sidereon_core::astro::forces::SpaceWeatherSource::Fixed(
+                fixed.into(),
+            ))
         }
         (None, None) => {
             if term.space_weather_policy.is_some() {

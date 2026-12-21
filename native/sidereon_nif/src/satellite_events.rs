@@ -20,6 +20,7 @@ use crate::broadcast::{nav_message_label, BroadcastResource};
 use crate::earth_orientation::Validity;
 use crate::errors::{detail_map, encode_result, Refusal};
 use crate::orbit_determination::{options as decode_orbit_fit_options, OptionsTerm};
+use crate::orbit_parameters::orbit_fit_options_error;
 use crate::sp3::Sp3Resource;
 
 mod atoms {
@@ -106,6 +107,8 @@ mod atoms {
         invalid_option,
         invalid_sample,
         continuity,
+        gap_fit_options,
+        source,
         event_not_ended,
         no_post_event_ephemeris,
         seed_epoch_outside_ephemeris,
@@ -1083,6 +1086,16 @@ fn event_error<'a>(env: Env<'a>, err: SatelliteEventError) -> Refusal<'a> {
                         continuity_rejection_atom(inner.reason).encode(env),
                     ),
                 ],
+            ),
+        ),
+        SatelliteEventError::GapFitOptions(refusal) => (
+            atoms::gap_fit_options(),
+            detail_map(
+                env,
+                &[(
+                    atoms::source(),
+                    orbit_fit_options_error(env, &refusal).encode(env),
+                )],
             ),
         ),
         SatelliteEventError::EventNotEnded { satellite } => (

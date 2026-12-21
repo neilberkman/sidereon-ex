@@ -22,6 +22,7 @@ mod benchmarks;
 mod body_frames_47;
 mod defaults;
 mod extensions_47;
+mod gap_fit_47;
 mod geodesy_47;
 mod gnss_eop_47;
 mod gnss_surfaces;
@@ -35,6 +36,7 @@ mod satellite_events;
 mod spk_segments_47;
 mod time_formats_47;
 mod time_whole_day_47;
+mod two_body_47;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -128,6 +130,8 @@ fn main() {
             "time_whole_day_47" => time_whole_day_47::write_goldens(&ctx),
             "request_boundary_47" => request_boundary_47::write_goldens(&ctx),
             "atmosphere_ap_history_47" => atmosphere_ap_history_47::write_goldens(&ctx),
+            "two_body_47" => two_body_47::write_goldens(&ctx),
+            "gap_fit_47" => gap_fit_47::write_goldens(&ctx),
             other => gnss_surfaces::write_suite(&ctx, other),
         }
         return;
@@ -162,6 +166,8 @@ fn main() {
     time_whole_day_47::write_goldens(&ctx);
     request_boundary_47::write_goldens(&ctx);
     atmosphere_ap_history_47::write_goldens(&ctx);
+    two_body_47::write_goldens(&ctx);
+    gap_fit_47::write_goldens(&ctx);
 }
 
 fn source(ctx: &Context, what: &str) -> String {

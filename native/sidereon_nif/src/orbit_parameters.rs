@@ -19,12 +19,12 @@ use rustler::{Encoder, Env, NifMap, NifResult, ResourceArc, Term};
 use sidereon_core::astro::time::ValidityMode;
 use sidereon_core::orbit_determination::{
     self as orbit, FormalOrbitParameterCovariance, FormalOrbitParameterFit, InertialPositionSample,
-    NormalizedQrOptions, OrbitFitError, OrbitParameterCovariance, OrbitParameterEstimator,
-    OrbitParameterFitError, OrbitParameterFitOptions, Ut1ProviderRole,
+    NormalizedQrOptions, OrbitFitError, OrbitFitOptionsError, OrbitParameterCovariance,
+    OrbitParameterEstimator, OrbitParameterFitError, OrbitParameterFitOptions, Ut1ProviderRole,
 };
 use sidereon_core::TdbEarthOrientationProvider;
 
-rustler::atoms! { condition_number, did_not_converge, empty_selection, error, estimated, field, fit, frame, geometry_quality, got, ill_conditioned_normal_equations, infinity, invalid_epoch, invalid_observation, invalid_option, invalid_parameter, iterations, last_step_sigmas, least_squares, limit, mixed_time_scales, name, nan, negative_infinity, non_monotonic_epochs, numerical_failure, orientation, permissive, propagation, provider, provider_mode, quantity, reason, required, rtn_frame, satellite, singular_geometry, singular_normal_equations, source, strict, too_few_samples, unbounded, unobservable_parameter, ut1_outside_coverage, ut1_validity_mismatch, weakest }
+rustler::atoms! { condition_number, did_not_converge, empty_selection, error, estimated, field, fit, frame, geometry_quality, got, ill_conditioned_normal_equations, infinity, invalid_epoch, invalid_observation, invalid_option, invalid_parameter, iterations, last_step_sigmas, least_squares, limit, mixed_time_scales, name, nan, negative_infinity, non_monotonic_epochs, numerical_failure, orientation, other, permissive, propagation, provider, provider_mode, quantity, reason, required, rtn_frame, satellite, singular_geometry, singular_normal_equations, source, strict, too_few_samples, unbounded, unobservable_parameter, ut1_outside_coverage, ut1_validity_mismatch, weakest }
 
 fn float_term(env: Env<'_>, value: f64) -> Term<'_> {
     if value.is_finite() {
@@ -309,6 +309,68 @@ fn orbit_fit_error<'a>(env: Env<'a>, error: &OrbitFitError) -> Refusal<'a> {
                 ],
             ),
         ),
+    };
+    Refusal {
+        kind,
+        detail,
+        message: error.to_string(),
+    }
+}
+
+/// The reason [`orbit_fit_error`] gives the same refusal, without a satellite.
+pub(crate) fn orbit_fit_options_error<'a>(
+    env: Env<'a>,
+    error: &OrbitFitOptionsError,
+) -> Refusal<'a> {
+    use OrbitFitOptionsError as E;
+    let (kind, detail) = match error {
+        E::InvalidOption { field, reason } => (
+            invalid_option(),
+            detail_map(
+                env,
+                &[
+                    (self::field(), field.encode(env)),
+                    (self::reason(), reason.encode(env)),
+                ],
+            ),
+        ),
+        E::Ut1ValidityMismatch {
+            fit,
+            provider,
+            provider_mode,
+        } => (
+            ut1_validity_mismatch(),
+            detail_map(
+                env,
+                &[
+                    (self::fit(), validity_atom(*fit).encode(env)),
+                    (self::provider(), provider_role(*provider).encode(env)),
+                    (
+                        self::provider_mode(),
+                        validity_atom(*provider_mode).encode(env),
+                    ),
+                ],
+            ),
+        ),
+        E::Propagation(source) => (
+            propagation(),
+            detail_map(
+                env,
+                &[(
+                    self::source(),
+                    propagation_error(env, source.clone()).encode(env),
+                )],
+            ),
+        ),
+        E::LeastSquares(source) => (
+            least_squares(),
+            detail_map(env, &[(self::source(), source.to_string().encode(env))]),
+        ),
+        E::DidNotConverge { iterations } => (
+            did_not_converge(),
+            detail_map(env, &[(self::iterations(), iterations.encode(env))]),
+        ),
+        _ => (other(), detail_map(env, &[])),
     };
     Refusal {
         kind,

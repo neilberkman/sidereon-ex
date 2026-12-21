@@ -4,6 +4,12 @@ defmodule Sidereon.OrbitDetermination do
 
   Positions supplied through SP3 or precise ephemeris samples are ECEF metres.
   Fitted initial states are GCRS kilometres and kilometres per second.
+
+  When a fit needs Earth orientation and the options give no
+  `:propagation_context`, the built-in provider takes the UT1 policy of the call:
+  the mode given to the `_with_validity` functions, and `:strict` in the others. A
+  provider given by the caller keeps its own policy, and a policy that differs from
+  the request is refused with `:ut1_validity_mismatch`.
   """
 
   alias __MODULE__.OrbitArcSpan
@@ -967,9 +973,9 @@ defmodule Sidereon.OrbitDetermination do
   end
 
   defp encode_space_weather(%Drag.SpaceWeather{} = sw, nil) do
-    with {:ok, f107} <- encode_non_neg_float(sw.f107, "space_weather.f107"),
-         {:ok, f107a} <- encode_non_neg_float(sw.f107a, "space_weather.f107a"),
-         {:ok, ap} <- encode_non_neg_float(sw.ap, "space_weather.ap") do
+    with {:ok, f107} <- encode_finite_float(sw.f107, "space_weather.f107"),
+         {:ok, f107a} <- encode_finite_float(sw.f107a, "space_weather.f107a"),
+         {:ok, ap} <- encode_finite_float(sw.ap, "space_weather.ap") do
       {:ok, nil, %{f107: f107, f107a: f107a, ap: ap}, nil}
     end
   end
@@ -979,12 +985,6 @@ defmodule Sidereon.OrbitDetermination do
 
   defp encode_space_weather(_, _policy),
     do: {:error, {"space_weather", "must be a SpaceWeather table or Drag.SpaceWeather struct"}}
-
-  defp encode_non_neg_float(value, field) do
-    with {:ok, f} <- encode_finite_float(value, field) do
-      if f >= 0.0, do: {:ok, f}, else: {:error, {field, "must be non-negative"}}
-    end
-  end
 
   defp encode_u32(value, field) do
     Numbers.integer(value, :u32, on_error: fn _ -> {field, "must be a 32-bit non-negative integer"} end)

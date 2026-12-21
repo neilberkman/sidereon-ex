@@ -1,10 +1,10 @@
 # Core API coverage
 
-Public module-level items of `sidereon-core` and `sidereon` at core revision `fbb7ffc5ea30b92f75053e7d779f8ed791d51e69`,
+Public module-level items of `sidereon-core` and `sidereon` at core revision `4ffa8c41f4f44da4548cddd043e8d7d4dcff51f7`,
 and the native source files that expose each item.
 
-- Items: 3488
-- Bound (used by the native code): 2477
+- Items: 3489
+- Bound (used by the native code): 2478
 - MISSING: 1011
 
 ## `sidereon`
@@ -730,7 +730,7 @@ and the native source files that expose each item.
 | `DragForce` | struct | MISSING |
 | `DragParameters` | struct | `drag.rs`, `propagation.rs` |
 | `SourcedDragForce` | struct | MISSING |
-| `SpaceWeather` | struct | `drag.rs`, `orbit_determination.rs`, `space_weather.rs` |
+| `SpaceWeather` | struct | `drag.rs`, `space_weather.rs` |
 | `SpaceWeatherSource` | enum | `orbit_determination.rs`, `space_weather.rs` |
 
 ## `sidereon_core::astro::forces::ecom`
@@ -3366,6 +3366,7 @@ and the native source files that expose each item.
 | `OrbitFitError` | enum | `orbit_determination.rs`, `orbit_parameters.rs` |
 | `OrbitFitEstimator` | enum | `orbit_determination.rs` |
 | `OrbitFitOptions` | struct | `orbit_determination.rs` |
+| `OrbitFitOptionsError` | enum | `orbit_parameters.rs` |
 | `OrbitFitReport` | struct | `orbit_determination.rs` |
 | `OrbitFitSolution` | struct | `orbit_determination.rs` |
 | `OrbitResidualLedger` | struct | `orbit_determination.rs` |
