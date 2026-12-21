@@ -25,7 +25,7 @@ defmodule Sidereon.RequestBoundary47Test do
 
   alias Sidereon.GNSS.Ionosphere.SlantPolicy
   alias Sidereon.GNSS.Positioning.SppPlacementOptions
-  alias Sidereon.GNSS.PrecisePositioning.RAIM
+  alias Sidereon.GNSS.PrecisePositioning.{Kinematic, RAIM}
   alias Sidereon.GNSS.RINEX.Observations
   alias Sidereon.GNSS.SBAS
   alias Sidereon.GNSS.SBAS.IonoGrid
@@ -314,6 +314,84 @@ defmodule Sidereon.RequestBoundary47Test do
       assert CoreGolden.bits(robust.baseline_m) === CoreGolden.bits(dg["robust_baseline_m"])
       assert_pos_bits(if_sep.solution.position, dg["if_sep_pos"])
       assert plain.solution.position != robust.solution.position
+    end
+
+    test "DGNSS.position/6 refuses unsupported atmosphere selectors and inactive Huber keys", ctx do
+      dg = ctx.golden["spp_and_dgnss"]["dgnss"]
+      epoch = ~N[2020-06-24 01:00:00]
+      base_rx = CoreGolden.tuple3(dg["base_rx"])
+      {bx, by, bz} = base_rx
+      guess = {bx, by, bz, 0.0}
+      base_obs = decode_obs(dg["base_obs"])
+      rover_obs = decode_obs(dg["rover_clean"])
+
+      for {opts, expected} <- [
+            {[troposphere_model: :saastamoinen_niell], {:unsupported_option, :troposphere_model}},
+            {[troposphere_model: :rtklib], {:unsupported_option, :troposphere_model}},
+            {[troposphere_model: :bogus], {:unsupported_option, :troposphere_model}},
+            {[galileo_ionosphere: :nequick_g], {:unsupported_option, :galileo_ionosphere}},
+            {[galileo_ionosphere: :gps_klobuchar], {:unsupported_option, :galileo_ionosphere}},
+            {[galileo_ionosphere: :bogus], {:unsupported_option, :galileo_ionosphere}},
+            {[beidou_klobuchar: :bad], {:unsupported_option, :beidou_klobuchar}},
+            {[galileo_nequick: :bad], {:unsupported_option, :galileo_nequick}},
+            {[sbas_iono_grid: :bad], {:unsupported_option, :sbas_iono_grid}},
+            {[huber_k: 2.0], {:invalid_option, :huber_k}},
+            {[huber: false, huber_k: 2.0], {:invalid_option, :huber_k}},
+            {[huber: false, huber_k: :bad], {:invalid_option, :huber_k}},
+            {[huber: false, huber_sigma: 1.5], {:invalid_option, :huber_sigma}},
+            {[huber: false, huber_max_iter: 10], {:invalid_option, :huber_max_iter}},
+            {[huber: false, huber_outer_tol_m: 1.0e-3], {:invalid_option, :huber_outer_tol_m}},
+            {[huber: false, huber_outer_tol_m: -1.0], {:invalid_option, :huber_outer_tol_m}},
+            {[huber: :bad], {:invalid_option, :huber}},
+            {[huber: true, huber_k: :bad], {:invalid_option, :huber_k}},
+            {[huber: true, huber_outer_tol_m: -1.0], {:invalid_option, :huber_outer_tol_m}},
+            {[qzss_clock: :bogus], {:invalid_option, :qzss_clock}},
+            {[pseudorange_code: :bogus], {:invalid_option, :pseudorange_code}},
+            {[initial_guess: :bad], {:invalid_option, :initial_guess}},
+            {[with_geodetic: :bad], {:invalid_option, :with_geodetic}}
+          ] do
+        assert {:error, ^expected} =
+                 DGNSS.position(
+                   ctx.sp3_grg,
+                   base_rx,
+                   base_obs,
+                   rover_obs,
+                   epoch,
+                   Keyword.merge([initial_guess: guess], opts)
+                 )
+      end
+
+      assert {:error, {:invalid_option, :opts}} =
+               DGNSS.position(ctx.sp3_grg, base_rx, base_obs, rover_obs, epoch, :not_a_list)
+
+      # Valid sibling calls succeed, including active Huber tuning and inert meteorology/Klobuchar keys.
+      assert {:ok, _} =
+               DGNSS.position(ctx.sp3_grg, base_rx, base_obs, rover_obs, epoch,
+                 initial_guess: guess,
+                 huber: true,
+                 huber_k: 2.0,
+                 huber_sigma: 1.5,
+                 huber_max_iter: 40,
+                 huber_outer_tol_m: 1.0e-3
+               )
+
+      assert {:ok, _} =
+               DGNSS.position(ctx.sp3_grg, base_rx, base_obs, rover_obs, epoch,
+                 initial_guess: guess,
+                 huber: false,
+                 qzss_clock: :separate,
+                 pseudorange_code: :ionosphere_free
+               )
+
+      assert {:ok, _} =
+               DGNSS.position(ctx.sp3_grg, base_rx, base_obs, rover_obs, epoch,
+                 initial_guess: guess,
+                 pressure_hpa: 1000.0,
+                 temperature_k: 290.0,
+                 relative_humidity: 0.4,
+                 klobuchar_alpha: {0.0, 0.0, 0.0, 0.0},
+                 klobuchar_beta: {0.0, 0.0, 0.0, 0.0}
+               )
     end
   end
 
@@ -1173,6 +1251,78 @@ defmodule Sidereon.RequestBoundary47Test do
 
       assert {:error, {:invalid_field, :glonass_channel, :bad}} =
                PrecisePositioning.solve_float(ctx.sp3_grg, bad_chan_obs, epoch, base_opts)
+
+      # Kinematic PPP surfaces typed code_bias_observable errors alongside valid code_bias calls.
+      kine_base = Kinematic.config()
+
+      kine_cfg = %{
+        kine_base
+        | initial_state: %{kine_base.initial_state | position_m: init_pos},
+          initial_covariance_m2: Enum.map(0..4, fn i -> Enum.map(0..4, fn j -> if i == j, do: 100.0, else: 0.0 end) end)
+      }
+
+      ambiguity_ids = Enum.map(float_obs, & &1.satellite_id)
+
+      assert {:ok, predicted} =
+               Kinematic.predict_kinematic_state(
+                 kine_cfg.initial_state,
+                 kine_cfg.initial_covariance_m2,
+                 0.0,
+                 ambiguity_ids,
+                 kine_cfg
+               )
+
+      assert {:ok, [_]} =
+               Kinematic.solve_kinematic_ppp(ctx.sp3_grg, [{epoch, float_obs}], kine_cfg, code_bias: cb_solve)
+
+      assert {:ok, %{state: _, covariance_m2: _, summary: _}} =
+               Kinematic.correct_kinematic_state(
+                 ctx.sp3_grg,
+                 [{epoch, float_obs}],
+                 0,
+                 predicted.state,
+                 predicted.covariance_m2,
+                 kine_cfg,
+                 code_bias: cb_solve
+               )
+
+      bad_freq_obs = [%{hd(float_obs) | f1_hz: f2, f2_hz: f1} | tl(float_obs)]
+      first_sat = hd(float_obs).satellite_id
+
+      assert {:error, {:code_bias_observable, 0, ^first_sat, "used observable 1", "frequency mismatch"}} =
+               PrecisePositioning.solve_float(ctx.sp3_grg, bad_freq_obs, epoch, base_opts ++ [code_bias: cb_solve])
+
+      assert {:error, {:code_bias_observable, 0, ^first_sat, "used observable 1", "frequency mismatch"}} =
+               RAIM.solve_float_epoch_with_raim(ctx.sp3_grg, bad_freq_obs, epoch, base_opts ++ [code_bias: cb_solve])
+
+      assert {:error, {:code_bias_observable, 0, ^first_sat, "used observable 1", "frequency mismatch"}} =
+               Kinematic.solve_kinematic_ppp(ctx.sp3_grg, [{epoch, bad_freq_obs}], kine_cfg, code_bias: cb_solve)
+
+      assert {:error, {:code_bias_observable, 0, ^first_sat, "used observable 1", "frequency mismatch"}} =
+               Kinematic.correct_kinematic_state(
+                 ctx.sp3_grg,
+                 [{epoch, bad_freq_obs}],
+                 0,
+                 predicted.state,
+                 predicted.covariance_m2,
+                 kine_cfg,
+                 code_bias: cb_solve
+               )
+
+      assert {:error, :missing_clock_reference} =
+               Kinematic.solve_kinematic_ppp(
+                 ctx.sp3_grg,
+                 [{epoch, float_obs}],
+                 kine_cfg,
+                 code_bias: Map.put(cb_solve, :clock_reference, %{})
+               )
+
+      assert {:error, %Kinematic.Error{kind: :invalid_input}} =
+               Kinematic.solve_kinematic_ppp(
+                 ctx.sp3_grg,
+                 [{epoch, float_obs}],
+                 %{kine_cfg | initial_covariance_m2: [[1.0]]}
+               )
 
       # Geocentric {0.0, 0.0, 0.0} cold starts succeed when no precomputed PPP options are enabled.
       assert {:ok, geo_sol} =
