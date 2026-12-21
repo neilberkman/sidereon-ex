@@ -389,7 +389,17 @@ defmodule Sidereon.ValidationNativeResults47Test do
        fn -> Sidereon.look_angle_arc_at_instants_with_validity(ctx.tle, [tt_inst], bad_station) end},
       {"Sidereon.teme_to_gcrs_position_covariance/2",
        fn -> Sidereon.teme_to_gcrs_position_covariance(eye3, {2_460_310.5, 0.5}) end,
-       fn -> Sidereon.teme_to_gcrs_position_covariance([[1.0]], {2_460_310.5, 0.5}) end}
+       fn -> Sidereon.teme_to_gcrs_position_covariance([[1.0]], {2_460_310.5, 0.5}) end},
+      {"Troposphere.zwd_zenith_wet_delay/2", fn -> Troposphere.zwd_zenith_wet_delay(1000.0) end,
+       fn -> Troposphere.zwd_zenith_wet_delay(1000.0, wet_scale_height_m: -1.0) end},
+      {"Troposphere.zwd_zenith_wet_delay_detailed/2", fn -> Troposphere.zwd_zenith_wet_delay_detailed(1000.0) end,
+       fn -> Troposphere.zwd_zenith_wet_delay_detailed(1000.0, wet_scale_height_m: -1.0) end},
+      {"Troposphere.zwd_slant_delay_xyz/4",
+       fn -> Troposphere.zwd_slant_delay_xyz({15_000_000.0, 10_000_000.0, 18_000_000.0}, rx, 176) end,
+       fn -> Troposphere.zwd_slant_delay_xyz({15_000_000.0, 10_000_000.0, 18_000_000.0}, rx, 0) end},
+      {"Troposphere.zwd_slant_delay_xyz_detailed/4",
+       fn -> Troposphere.zwd_slant_delay_xyz_detailed({15_000_000.0, 10_000_000.0, 18_000_000.0}, rx, 176) end,
+       fn -> Troposphere.zwd_slant_delay_xyz_detailed({15_000_000.0, 10_000_000.0, 18_000_000.0}, rx, 0) end}
     ]
 
     for {label, valid_fn, invalid_fn} <- pairs do

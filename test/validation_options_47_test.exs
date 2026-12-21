@@ -383,6 +383,40 @@ defmodule Sidereon.ValidationOptions47Test do
        fn opts -> Troposphere.mapping_at_rtklib_epoch(30.0, 40.0, 100.0, ctx.rtk_epoch, opts) end},
       {"Troposphere.mapping_at_rtklib_epoch_detailed/5", :validity, :strict,
        fn opts -> Troposphere.mapping_at_rtklib_epoch_detailed(30.0, 40.0, 100.0, ctx.rtk_epoch, opts) end},
+      {"Troposphere.zenith_delay/4", :validity, :strict,
+       fn opts ->
+         Troposphere.zenith_delay(
+           45.0,
+           100.0,
+           %{pressure_hpa: 1013.25, temperature_k: 288.15, relative_humidity: 0.5},
+           opts
+         )
+       end},
+      {"Troposphere.zenith_delay_detailed/4", :validity, :strict,
+       fn opts ->
+         Troposphere.zenith_delay_detailed(
+           45.0,
+           100.0,
+           %{pressure_hpa: 1013.25, temperature_k: 288.15, relative_humidity: 0.5},
+           opts
+         )
+       end},
+      {"Troposphere.mapping/5", :validity, :strict,
+       fn opts -> Troposphere.mapping(30.0, 40.0, 100.0, sp3_ep, opts) end},
+      {"Troposphere.mapping_detailed/5", :validity, :strict,
+       fn opts -> Troposphere.mapping_detailed(30.0, 40.0, 100.0, sp3_ep, opts) end},
+      {"Troposphere.zwd_zenith_wet_delay/2", :validity, :strict,
+       fn opts -> Troposphere.zwd_zenith_wet_delay(1000.0, opts) end},
+      {"Troposphere.zwd_zenith_wet_delay_detailed/2", :validity, :strict,
+       fn opts -> Troposphere.zwd_zenith_wet_delay_detailed(1000.0, opts) end},
+      {"Troposphere.zwd_slant_delay_xyz/4", :validity, :strict,
+       fn opts ->
+         Troposphere.zwd_slant_delay_xyz({15_000_000.0, 10_000_000.0, 18_000_000.0}, rx, 176, opts)
+       end},
+      {"Troposphere.zwd_slant_delay_xyz_detailed/4", :validity, :strict,
+       fn opts ->
+         Troposphere.zwd_slant_delay_xyz_detailed({15_000_000.0, 10_000_000.0, 18_000_000.0}, rx, 176, opts)
+       end},
       {"Iso8601.parse_datetime/3", :date_format, :ordinal,
        fn opts -> Iso8601.parse_datetime("2024-01-01T12:00:00Z", :utc, opts) end},
       {"Iso8601.parse_instant/3", :date_format, :ordinal,
