@@ -868,29 +868,25 @@ defmodule Sidereon.OrbitDetermination do
   defp encode_integrator_options(nil), do: {:ok, nil}
 
   defp encode_integrator_options(%IntegratorOptions{} = opts) do
-    with {:ok, abs_tol} <- encode_positive_float(opts.abs_tol, "integrator_options.abs_tol"),
-         {:ok, rel_tol} <- encode_positive_float(opts.rel_tol, "integrator_options.rel_tol"),
-         {:ok, min_step} <- encode_non_neg_float(opts.min_step, "integrator_options.min_step"),
-         {:ok, max_step} <- encode_positive_float(opts.max_step, "integrator_options.max_step"),
-         {:ok, initial_step} <- encode_positive_float(opts.initial_step, "integrator_options.initial_step"),
+    with {:ok, abs_tol} <- encode_finite_float(opts.abs_tol, "integrator_options.abs_tol"),
+         {:ok, rel_tol} <- encode_finite_float(opts.rel_tol, "integrator_options.rel_tol"),
+         {:ok, min_step} <- encode_finite_float(opts.min_step, "integrator_options.min_step"),
+         {:ok, max_step} <- encode_finite_float(opts.max_step, "integrator_options.max_step"),
+         {:ok, initial_step} <- encode_finite_float(opts.initial_step, "integrator_options.initial_step"),
          {:ok, max_steps} <- encode_u32(opts.max_steps, "integrator_options.max_steps"),
          :ok <- encode_boolean(opts.dense_output, "integrator_options.dense_output"),
          {:ok, method} <- encode_integration_method(opts.method) do
-      if min_step > max_step do
-        {:error, {"integrator_options.min_step", "exceeds max_step"}}
-      else
-        {:ok,
-         %{
-           abs_tol: abs_tol,
-           rel_tol: rel_tol,
-           min_step: min_step,
-           max_step: max_step,
-           initial_step: initial_step,
-           max_steps: max_steps,
-           dense_output: opts.dense_output,
-           method: method
-         }}
-      end
+      {:ok,
+       %{
+         abs_tol: abs_tol,
+         rel_tol: rel_tol,
+         min_step: min_step,
+         max_step: max_step,
+         initial_step: initial_step,
+         max_steps: max_steps,
+         dense_output: opts.dense_output,
+         method: method
+       }}
     end
   end
 
@@ -983,12 +979,6 @@ defmodule Sidereon.OrbitDetermination do
 
   defp encode_space_weather(_, _policy),
     do: {:error, {"space_weather", "must be a SpaceWeather table or Drag.SpaceWeather struct"}}
-
-  defp encode_positive_float(value, field) do
-    with {:ok, f} <- encode_finite_float(value, field) do
-      if f > 0.0, do: {:ok, f}, else: {:error, {field, "must be a positive finite number"}}
-    end
-  end
 
   defp encode_non_neg_float(value, field) do
     with {:ok, f} <- encode_finite_float(value, field) do

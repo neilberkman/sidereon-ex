@@ -788,7 +788,7 @@ defmodule Sidereon.GNSS.SatelliteEventsTest do
                  gap_fit: [fit: [space_weather: sw_table, space_weather_policy: [allow_interpolated: true]]]
                )
 
-      # Malformed IntegratorOptions fields must return typed errors rather than raw NIF decode strings
+      # Malformed IntegratorOptions wire types must return typed errors rather than raw NIF decode strings
       base_int = IntegratorOptions.default()
 
       for {bad_int, expected_field} <- [
@@ -796,7 +796,8 @@ defmodule Sidereon.GNSS.SatelliteEventsTest do
             {%{base_int | max_steps: -1}, "gap_fit.fit.integrator_options.max_steps"},
             {%{base_int | dense_output: :yes}, "gap_fit.fit.integrator_options.dense_output"},
             {%{base_int | abs_tol: :nan}, "gap_fit.fit.integrator_options.abs_tol"},
-            {%{base_int | min_step: 1000.0, max_step: 10.0}, "gap_fit.fit.integrator_options.min_step"}
+            {%{base_int | min_step: :infinity}, "gap_fit.fit.integrator_options.min_step"},
+            {%{base_int | initial_step: :bad}, "gap_fit.fit.integrator_options.initial_step"}
           ] do
         assert {:error, %SatelliteEventError{kind: :invalid_option, detail: %{field: ^expected_field}}} =
                  SatelliteEvents.sp3_orbit_events([sp3_004],
@@ -854,6 +855,143 @@ defmodule Sidereon.GNSS.SatelliteEventsTest do
                SatelliteEvents.sp3_orbit_events([sp3_004],
                  gap_fit: [fit: [orientation_provider: provider]]
                )
+    end
+
+    test "accepts mode-specific IntegratorOptions in OrbitDetermination and GapFitOptions.fit", %{
+      sp3s: sp3s,
+      sp3_004: sp3_004
+    } do
+      base_int = IntegratorOptions.default()
+      rk4_zero_tol = %{base_int | method: :runge_kutta_4, abs_tol: 0.0, rel_tol: 0.0}
+
+      assert {:ok, {fit_struct, _}} =
+               OrbitDetermination.fit_sp3_precise_orbit_with_validity(
+                 sp3_004,
+                 "G04",
+                 [forces: [:twobody], integrator: :rk4, integrator_options: rk4_zero_tol],
+                 :permissive
+               )
+
+      assert {:ok, {fit_top, _}} =
+               OrbitDetermination.fit_sp3_precise_orbit_with_validity(
+                 sp3_004,
+                 "G04",
+                 [forces: [:twobody], integrator: :rk4, abs_tol: 0.0, rel_tol: 0.0],
+                 :permissive
+               )
+
+      assert fit_struct == fit_top
+
+      assert {:ok, gap_struct} =
+               SatelliteEvents.sp3_orbit_events(sp3s,
+                 satellites: {:satellites, ["G03"]},
+                 product_disagreement_bound_m: nil,
+                 hold_out_tolerance_m: nil,
+                 gap_fit: [
+                   fit: [forces: [:twobody], integrator: :rk4, integrator_options: rk4_zero_tol],
+                   validity: :permissive
+                 ]
+               )
+
+      assert {:ok, gap_top} =
+               SatelliteEvents.sp3_orbit_events(sp3s,
+                 satellites: {:satellites, ["G03"]},
+                 product_disagreement_bound_m: nil,
+                 hold_out_tolerance_m: nil,
+                 gap_fit: [
+                   fit: [forces: [:twobody], integrator: :rk4, abs_tol: 0.0, rel_tol: 0.0],
+                   validity: :permissive
+                 ]
+               )
+
+      assert gap_struct == gap_top
+
+      # RK4 and DP54 do not require min_step <= max_step; DP853 validates it in the engine
+      for method <- [:runge_kutta_4, :dormand_prince_54] do
+        inverted_steps = %{base_int | method: method, min_step: 100.0, max_step: 60.0}
+
+        assert {:ok, _} =
+                 OrbitDetermination.fit_sp3_precise_orbit_with_validity(
+                   sp3_004,
+                   "G04",
+                   [forces: [:twobody], integrator_options: inverted_steps],
+                   :permissive
+                 )
+
+        assert {:ok, _} =
+                 SatelliteEvents.sp3_orbit_events(sp3s,
+                   satellites: {:satellites, ["G03"]},
+                   product_disagreement_bound_m: nil,
+                   hold_out_tolerance_m: nil,
+                   gap_fit: [fit: [forces: [:twobody], integrator_options: inverted_steps], validity: :permissive]
+                 )
+      end
+
+      assert {:error, :propagation} =
+               OrbitDetermination.fit_sp3_precise_orbit_with_validity(
+                 sp3_004,
+                 "G04",
+                 [
+                   forces: [:twobody],
+                   estimator: :normalized_qr,
+                   integrator_options: %{base_int | method: :dormand_prince_853, min_step: 100.0, max_step: 60.0}
+                 ],
+                 :permissive
+               )
+
+      # Adaptive negative tolerance reaches the engine and surfaces :propagation, matching top-level options
+      assert {:error, :propagation} =
+               OrbitDetermination.fit_sp3_precise_orbit_with_validity(
+                 sp3_004,
+                 "G04",
+                 [forces: [:twobody], abs_tol: -1.0],
+                 :permissive
+               )
+
+      assert {:error, :propagation} =
+               OrbitDetermination.fit_sp3_precise_orbit_with_validity(
+                 sp3_004,
+                 "G04",
+                 [forces: [:twobody], integrator_options: %{base_int | abs_tol: -1.0}],
+                 :permissive
+               )
+    end
+
+    test "refuses invalid satellites selections in sp3_orbit_events with typed SatelliteEventError", %{
+      sp3_004: sp3_004
+    } do
+      invalid_selections = [
+        :bogus,
+        {:system, :bogus},
+        {:system, "ZZ"},
+        {:system, <<255>>},
+        {:system, 123},
+        {:satellites, ["Z99"]},
+        {:satellites, [{:bogus, 1}]},
+        {:satellites, [{:gps, 0}]},
+        {:satellites, [<<255>>]},
+        {:satellites, [{<<255>>, 1}]},
+        {:satellites, ["G04" | "G05"]},
+        {:satellites, :not_a_list}
+      ]
+
+      for bad_selection <- invalid_selections do
+        assert {:error, %SatelliteEventError{kind: :invalid_option, detail: %{field: "satellites", reason: reason}}} =
+                 SatelliteEvents.sp3_orbit_events([sp3_004], satellites: bad_selection)
+
+        assert is_binary(reason)
+      end
+
+      for good_selection <- [
+            :all,
+            {:system, :gps},
+            {:system, "GPS"},
+            {:satellites, ["G04"]},
+            {:satellites, [{:gps, 4}]}
+          ] do
+        assert {:ok, %SatelliteEventReport{}} =
+                 SatelliteEvents.sp3_orbit_events([sp3_004], satellites: good_selection)
+      end
     end
   end
 end
