@@ -14,9 +14,9 @@ exact-cache-test-failpoints = ["sidereon-core/exact-cache-test-failpoints"]
 rustler = "0.37.3"
 chrono = "0.4"
 serde_json = "1"
-sidereon-core = { git = "https://github.com/neilberkman/sidereon", rev = "f0fe72d92fd0541c867093e6a074befef2382126", features = ["mmap"] }
-sidereon = { git = "https://github.com/neilberkman/sidereon", rev = "f0fe72d92fd0541c867093e6a074befef2382126" }
-trust-region-least-squares = { git = "https://github.com/neilberkman/sidereon", rev = "f0fe72d92fd0541c867093e6a074befef2382126" }
+sidereon-core = { git = "https://github.com/neilberkman/sidereon", rev = "fbb7ffc5ea30b92f75053e7d779f8ed791d51e69", features = ["mmap"] }
+sidereon = { git = "https://github.com/neilberkman/sidereon", rev = "fbb7ffc5ea30b92f75053e7d779f8ed791d51e69" }
+trust-region-least-squares = { git = "https://github.com/neilberkman/sidereon", rev = "fbb7ffc5ea30b92f75053e7d779f8ed791d51e69" }
 # Same major.minor as sidereon-core so the shared `DMatrix`/`DVector` types
 # unify across crates for the covariance/least-squares marshalling.
 nalgebra = "0.33"
