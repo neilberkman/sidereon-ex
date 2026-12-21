@@ -739,6 +739,9 @@ defmodule Sidereon.NIF do
   def atmosphere_density(_lat, _lon, _alt, _year, _doy, _sec, _f107, _f107a, _ap),
     do: :erlang.nif_error(:nif_not_loaded)
 
+  def atmosphere_density_with_ap_array(_lat, _lon, _alt, _year, _doy, _sec, _f107, _f107a, _ap, _ap_array),
+    do: :erlang.nif_error(:nif_not_loaded)
+
   def drag_space_weather_default, do: :erlang.nif_error(:nif_not_loaded)
 
   def drag_parameters_from_area_mass(_cd, _area_m2, _mass_kg, _space_weather, _cutoff_altitude_km),

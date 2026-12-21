@@ -20,35 +20,64 @@ defmodule Sidereon.Atmosphere do
     dates return `{:error, {:invalid_datetime, datetime}}`).
   - `:f107`, `:f107a`, and `:ap` must be finite and non-negative (negative or
     non-numeric values return `{:error, {:invalid_option, key}}`).
+  - `:ap_array`, when supplied and non-`nil`, must be a seven-element list of
+    finite non-negative numbers (or a `Sidereon.SpaceWeather.ApHistory` struct
+    whose `:ap` field holds seven finite non-negative numbers) in NRLMSISE-00
+    `ApArray` order:
+    1. daily Ap index,
+    2. 3-hour Ap for the evaluation time,
+    3. 3-hour Ap 3 hours prior,
+    4. 3-hour Ap 6 hours prior,
+    5. 3-hour Ap 9 hours prior,
+    6. average of eight 3-hour Ap indices from 12 to 33 hours prior,
+    7. average of eight 3-hour Ap indices from 36 to 57 hours prior.
+    A wrong count, negative value, non-finite value, or unsupported shape
+    returns `{:error, {:invalid_option, :ap_array}}`.
   - Evaluations producing a negative density or non-positive temperature return
     `{:error, {:nif_error, :out_of_domain}}`.
-  - `density/3` evaluates daily-`Ap` mode (default NRLMSISE-00 switches); in
-    the underlying model, 3-hour magnetic-history mode (negative odd
-    `switches[9]`) requires a 7-element Ap history array and returns
-    `:missing_ap_array` when omitted.
+  - Without `:ap_array` (or with `ap_array: nil`), `density/3` evaluates
+    daily-`Ap` mode (`gtd7d` with `Flags::metric()`). With `:ap_array`, it
+    evaluates 3-hour magnetic-history mode (`gtd7d` with `Flags::metric()` and
+    `switches[9] = -1`), computing local solar time from UT seconds and
+    longitude identically to daily-`Ap` mode.
 
   ## Quick example
 
       position = %{latitude: 0.0, longitude: 0.0, altitude_km: 400.0}
       {:ok, result} = Sidereon.Atmosphere.density(position, ~U[2024-06-20 12:00:00Z])
-      result.density    # kg/m^3 (e.g., ~3e-12 at ISS altitude)
+      result.density     # kg/m^3 (e.g., ~3e-12 at ISS altitude)
       result.temperature # K
 
   ## Solar/geomagnetic indices
 
-  The model depends on space weather conditions. You can supply these via
-  the `:f107`, `:f107a`, and `:ap` options. If omitted, moderate defaults
-  are used (F10.7 = F10.7A = 150.0, Ap = 4.0).
+  The model depends on space weather conditions. Supply these via `:f107`,
+  `:f107a`, `:ap`, and optionally `:ap_array`. If omitted, moderate defaults
+  are used (F10.7 = F10.7A = 150.0, Ap = 4.0) in daily-`Ap` mode.
 
-  For operational use, fetch current indices from NOAA/SWPC.
+  Values returned by `Sidereon.SpaceWeather.ap_array_at/2` or
+  `Sidereon.SpaceWeather.ap_history_at_with_policy/3` can be passed directly as
+  `:ap_array`:
+
+      {:ok, sw} = Sidereon.SpaceWeather.space_weather_at(table, epoch_j2000_s)
+      {:ok, ap_array} = Sidereon.SpaceWeather.ap_array_at(table, epoch_j2000_s)
+      {:ok, result} =
+        Sidereon.Atmosphere.density(position, datetime,
+          f107: sw.f107,
+          f107a: sw.f107a,
+          ap_array: ap_array
+        )
+
+  For operational use, fetch current indices from NOAA/SWPC or CelesTrak.
   """
 
+  alias Sidereon.SpaceWeather.ApHistory
   alias Sidereon.UtcDateTime
+  alias Sidereon.Validation.Numbers
 
   @default_f107 150.0
   @default_f107a 150.0
   @default_ap 4.0
-  @allowed_options [:f107, :f107a, :ap]
+  @allowed_options [:f107, :f107a, :ap, :ap_array]
   @max_altitude_km 1000.0
 
   @type position :: %{
@@ -59,6 +88,16 @@ defmodule Sidereon.Atmosphere do
   @type datetime ::
           DateTime.t()
           | {{integer(), integer(), integer()}, {integer(), integer(), number()}}
+  @typedoc """
+  Seven-element NRLMSISE-00 geomagnetic Ap history in engine `ApArray` order,
+  or a `Sidereon.SpaceWeather.ApHistory` struct.
+  """
+  @type ap_array :: [number()] | ApHistory.t()
+  @type option ::
+          {:f107, number()}
+          | {:f107a, number()}
+          | {:ap, number()}
+          | {:ap_array, ap_array() | nil}
   @type result :: %{density: float(), temperature: float()}
   @type density_error ::
           {:missing_field, atom()}
@@ -80,6 +119,14 @@ defmodule Sidereon.Atmosphere do
       - `:f107` - daily 10.7 cm solar radio flux (default #{@default_f107})
       - `:f107a` - 81-day average of F10.7 (default #{@default_f107a})
       - `:ap` - daily geomagnetic Ap index (default #{@default_ap})
+      - `:ap_array` - optional 7-element 3-hour geomagnetic Ap history list (as
+        returned by `Sidereon.SpaceWeather.ap_array_at/2`) or
+        `Sidereon.SpaceWeather.ApHistory` struct (as returned by
+        `Sidereon.SpaceWeather.ap_history_at_with_policy/3`), in `ApArray`
+        order: `[daily_ap, ap_0h, ap_m3h, ap_m6h, ap_m9h, ap_avg_12_33h, ap_avg_36_57h]`.
+        When given and non-`nil`, evaluates `gtd7d` with `Flags::metric()` and
+        `switches[9] = -1` using the 3-hour magnetic history instead of scalar
+        `:ap`.
 
   ## Returns
 
@@ -96,20 +143,25 @@ defmodule Sidereon.Atmosphere do
       # With explicit solar indices
       {:ok, result} = Sidereon.Atmosphere.density(pos, ~U[2024-06-20 12:00:00Z],
         f107: 180.0, f107a: 160.0, ap: 15.0)
+
+      # With 3-hour geomagnetic Ap history
+      ap_history = [16.0, 17.0, 16.0, 15.0, 14.0, 9.5, 4.125]
+      {:ok, result} = Sidereon.Atmosphere.density(pos, ~U[2024-06-20 12:00:00Z],
+        f107: 180.0, f107a: 160.0, ap_array: ap_history)
   """
-  @spec density(term(), term(), keyword()) :: {:ok, result()} | {:error, density_error()}
+  @spec density(term(), term(), [option()] | keyword()) :: {:ok, result()} | {:error, density_error()}
   def density(position, datetime, opts \\ [])
 
   def density(position, datetime, opts) do
     with {:ok, %{latitude: lat, longitude: lon, altitude_km: alt}} <- validate_position(position),
          {:ok, %{year: year, doy: doy, seconds_of_day: seconds_of_day}} <-
            datetime_fields(datetime),
-         {:ok, %{f107: f107, f107a: f107a, ap: ap}} <- validate_options(opts) do
-      call_nif(lat, lon, alt, year, doy, seconds_of_day, f107, f107a, ap)
+         {:ok, %{f107: f107, f107a: f107a, ap: ap, ap_array: ap_array}} <- validate_options(opts) do
+      call_nif(lat, lon, alt, year, doy, seconds_of_day, f107, f107a, ap, ap_array)
     end
   end
 
-  defp call_nif(lat, lon, alt, year, doy, sec, f107, f107a, ap) do
+  defp call_nif(lat, lon, alt, year, doy, sec, f107, f107a, ap, nil) do
     case Sidereon.NIF.atmosphere_density(
            lat * 1.0,
            lon * 1.0,
@@ -131,25 +183,54 @@ defmodule Sidereon.Atmosphere do
     e in ErlangError -> Sidereon.NifCall.error(e, __STACKTRACE__, :atmosphere_density, :nif_error)
   end
 
+  defp call_nif(lat, lon, alt, year, doy, sec, f107, f107a, ap, ap_array) do
+    case Sidereon.NIF.atmosphere_density_with_ap_array(
+           lat * 1.0,
+           lon * 1.0,
+           alt * 1.0,
+           year,
+           doy,
+           sec * 1.0,
+           f107 * 1.0,
+           f107a * 1.0,
+           ap * 1.0,
+           ap_array
+         ) do
+      {:error, reason} ->
+        {:error, {:nif_error, reason}}
+
+      {density, temperature} when is_float(density) and is_float(temperature) ->
+        {:ok, %{density: density, temperature: temperature}}
+    end
+  rescue
+    e in ErlangError ->
+      Sidereon.NifCall.error(e, __STACKTRACE__, :atmosphere_density_with_ap_array, :nif_error)
+  end
+
   defp validate_position(%{} = position) do
     with {:ok, latitude} <- required_number(position, :latitude),
          {:ok, longitude} <- required_number(position, :longitude),
          {:ok, altitude_km} <- required_number(position, :altitude_km),
-         :ok <- validate_altitude(altitude_km) do
+         :ok <- validate_altitude(altitude_km, Map.fetch!(position, :altitude_km)) do
       {:ok, %{latitude: latitude, longitude: longitude, altitude_km: altitude_km}}
     end
   end
 
   defp validate_position(value), do: {:error, {:invalid_field, :position, value}}
 
-  defp validate_altitude(alt) when alt >= 0 and alt <= @max_altitude_km, do: :ok
-  defp validate_altitude(alt), do: {:error, {:invalid_field, :altitude_km, alt}}
+  defp validate_altitude(alt, _raw) when alt >= 0.0 and alt <= @max_altitude_km, do: :ok
+  defp validate_altitude(_alt, raw), do: {:error, {:invalid_field, :altitude_km, raw}}
 
   defp required_number(map, key) do
     case Map.fetch(map, key) do
-      {:ok, value} when is_number(value) -> {:ok, value}
-      {:ok, value} -> {:error, {:invalid_field, key, value}}
-      :error -> {:error, {:missing_field, key}}
+      {:ok, value} ->
+        case Numbers.finite_float(value, on_error: fn _ -> {:invalid_field, key, value} end) do
+          {:ok, float_value} -> {:ok, float_value}
+          {:error, _} = err -> err
+        end
+
+      :error ->
+        {:error, {:missing_field, key}}
     end
   end
 
@@ -191,8 +272,9 @@ defmodule Sidereon.Atmosphere do
       with :ok <- validate_option_keys(opts),
            {:ok, f107} <- optional_number(opts, :f107, @default_f107),
            {:ok, f107a} <- optional_number(opts, :f107a, @default_f107a),
-           {:ok, ap} <- optional_number(opts, :ap, @default_ap) do
-        {:ok, %{f107: f107, f107a: f107a, ap: ap}}
+           {:ok, ap} <- optional_number(opts, :ap, @default_ap),
+           {:ok, ap_array} <- optional_ap_array(opts) do
+        {:ok, %{f107: f107, f107a: f107a, ap: ap, ap_array: ap_array}}
       end
     else
       {:error, {:invalid_option, :opts}}
@@ -210,9 +292,43 @@ defmodule Sidereon.Atmosphere do
 
   defp optional_number(opts, key, default) do
     case Keyword.fetch(opts, key) do
-      {:ok, value} when is_number(value) and value >= 0 -> {:ok, value}
-      {:ok, _value} -> {:error, {:invalid_option, key}}
-      :error -> {:ok, default}
+      {:ok, value} ->
+        case Numbers.finite_float(value, on_error: fn _ -> {:invalid_option, key} end) do
+          {:ok, float_value} when float_value >= 0.0 -> {:ok, float_value}
+          _ -> {:error, {:invalid_option, key}}
+        end
+
+      :error ->
+        {:ok, default}
     end
   end
+
+  defp optional_ap_array(opts) do
+    case Keyword.fetch(opts, :ap_array) do
+      :error -> {:ok, nil}
+      {:ok, nil} -> {:ok, nil}
+      {:ok, %ApHistory{ap: values}} -> validate_ap_array(values)
+      {:ok, values} -> validate_ap_array(values)
+    end
+  end
+
+  defp validate_ap_array(values) when is_list(values) do
+    if not List.improper?(values) and length(values) == 7 do
+      case Numbers.finite_float_list(values, on_error: fn _ -> {:invalid_option, :ap_array} end) do
+        {:ok, floats} ->
+          if Enum.all?(floats, &(&1 >= 0.0)) do
+            {:ok, floats}
+          else
+            {:error, {:invalid_option, :ap_array}}
+          end
+
+        {:error, _} = err ->
+          err
+      end
+    else
+      {:error, {:invalid_option, :ap_array}}
+    end
+  end
+
+  defp validate_ap_array(_other), do: {:error, {:invalid_option, :ap_array}}
 end
