@@ -523,14 +523,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Forwarded precomputed PPP corrections (`:code_bias`, `:solid_earth_tide`,
   `:pole_tide`, `:ocean_loading`, `:phase_windup`, `:satellite_antenna`) in
   single-epoch `Sidereon.GNSS.PrecisePositioning.solve_float/4` and
-  `Sidereon.GNSS.PrecisePositioning.RAIM` entry points instead of defaulting to
-  an empty lookup table.
+  `Sidereon.GNSS.PrecisePositioning.RAIM` entry points when enabled while
+  short-circuiting to an empty lookup when none are active (preserving
+  geocentric `{0.0, 0.0, 0.0}` cold starts), refusing invalid `Bias.Set`
+  handles (`{:error, {:invalid_option, :code_bias}}`) and non-SP3 precomputed
+  PPP options (`{:error, {:unsupported_option, key}}`), and rescuing native
+  argument errors via `Sidereon.NifCall`.
 - Validated Huber/robust and meteorology assembly options in
   `Sidereon.GNSS.SPP.solve_spp_from_rinex_obs/2,3`,
   `Sidereon.GNSS.SPP.spp_inputs_from_rinex_obs/2,3`, and
   `Sidereon.GNSS.SPP.spp_inputs_from_rtcm_msm/3,4`, returning typed
-  `{:error, {:invalid_option, key}}` tuples instead of raw arithmetic strings
-  or accepting negative tolerances.
+  `{:error, {:invalid_option, key}}` or
+  `{:error, {:incompatible_options, [:robust, :huber]}}` tuples instead of raw
+  arithmetic strings, accepting negative tolerances, silently ignoring `:robust`
+  when `huber: true`, or validating inactive `:huber_*` keys when `huber: false`.
 - Validated allowed, unknown, and mode-mismatched options (`:force_model`,
   `:space_weather_table`, `:space_weather_policy`, and non-list `opts`) in
   `Sidereon.Drag.estimate_decay/2,3`, `Sidereon.Drag.estimate_decay_with_context/3,4`,
