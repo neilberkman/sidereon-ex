@@ -158,5 +158,36 @@ defmodule Sidereon.AtmosphereTest do
       assert {:error, {:invalid_option, :ap}} =
                Sidereon.Atmosphere.density(position, datetime, ap: -5.0)
     end
+
+    test "rejects out-of-domain latitude and accepts pole and leap-year day-of-year boundaries" do
+      datetime = ~U[2024-06-20 12:00:00Z]
+
+      assert {:error, {:nif_error, :out_of_domain}} =
+               Sidereon.Atmosphere.density(
+                 %{latitude: 90.1, longitude: 0.0, altitude_km: 400.0},
+                 datetime
+               )
+
+      assert {:error, {:nif_error, :out_of_domain}} =
+               Sidereon.Atmosphere.density(
+                 %{latitude: -90.1, longitude: 0.0, altitude_km: 400.0},
+                 datetime
+               )
+
+      assert {:ok, %{density: d_north, temperature: t_north}} =
+               Sidereon.Atmosphere.density(
+                 %{latitude: 90.0, longitude: 0.0, altitude_km: 400.0},
+                 ~U[2024-01-01 00:00:00Z]
+               )
+
+      assert {:ok, %{density: d_south, temperature: t_south}} =
+               Sidereon.Atmosphere.density(
+                 %{latitude: -90.0, longitude: 0.0, altitude_km: 400.0},
+                 ~U[2024-12-31 23:59:59Z]
+               )
+
+      assert d_north > 0.0 and t_north > 0.0
+      assert d_south > 0.0 and t_south > 0.0
+    end
   end
 end

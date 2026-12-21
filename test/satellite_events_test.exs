@@ -1,6 +1,9 @@
 defmodule Sidereon.GNSS.SatelliteEventsTest do
   use ExUnit.Case, async: true
 
+  alias Sidereon.Drag
+  alias Sidereon.Forces.{EarthRadiationPressure, SolarRadiationPressure}
+  alias Sidereon.GeometryQuality.Thresholds
   alias Sidereon.GNSS.Broadcast
   alias Sidereon.GNSS.Broadcast.Issue
   alias Sidereon.GNSS.SatelliteEvents
@@ -21,6 +24,9 @@ defmodule Sidereon.GNSS.SatelliteEventsTest do
   }
 
   alias Sidereon.GNSS.SP3
+  alias Sidereon.OrbitDetermination
+  alias Sidereon.OrbitDetermination.OrbitFitOptions
+  alias Sidereon.Propagator.{IntegratorOptions, PropagationContext}
 
   @golden_path Path.join(__DIR__, "fixtures/core_goldens/satellite_events.json")
   @oracle_path Path.join(__DIR__, "fixtures/rtk/rtklib_ephpos_post_event_seed.json")
@@ -596,6 +602,155 @@ defmodule Sidereon.GNSS.SatelliteEventsTest do
       assert_raise ArgumentError, fn -> SatelliteTimeline.event_free_arcs(bad_tl, :orbit) end
       assert_raise ArgumentError, fn -> SatelliteEventReport.event_free_arcs(bad_report_scale, :orbit) end
       assert_raise ArgumentError, fn -> SatelliteEventReport.event_free_arcs(bad_report_sat, :orbit) end
+    end
+  end
+
+  describe "GapFitOptions.fit full OrbitFitOptions and geometry_thresholds" do
+    setup do
+      sp3_004 = SP3.load!(@sp3_004)
+      sp3_005 = SP3.load!(@sp3_005)
+      sp3_006 = SP3.load!(@sp3_006)
+      {:ok, sp3s: [sp3_004, sp3_005, sp3_006], sp3_004: sp3_004}
+    end
+
+    test "every GapFitOptions.fit field can be configured and changes the gap-fit residual", %{
+      sp3s: sp3s,
+      sp3_004: sp3_004
+    } do
+      {:ok, srp} = SolarRadiationPressure.new(1.2, 0.02)
+      {:ok, erp} = EarthRadiationPressure.new(1.0, 0.02)
+      {:ok, drag} = Drag.from_area_mass(2.2, 20.0, 1500.0)
+      fixed_sw = %Drag.SpaceWeather{f107: 160.0, f107a: 155.0, ap: 12.0}
+      ctx = PropagationContext.new()
+      int_opts = %{IntegratorOptions.default() | max_step: 600.0, method: :dormand_prince_54}
+
+      full_fit = %OrbitFitOptions{
+        estimator: :trust_region,
+        linear_solve: :owned_gaussian_first_tie,
+        forces: [:earth_phase_a, srp, erp],
+        integrator: :dp54,
+        integrator_options: int_opts,
+        gtol: 1.0e-10,
+        ftol: 1.0e-10,
+        xtol: 1.0e-10,
+        max_nfev: 120,
+        min_ledger_samples: 4,
+        geometry_thresholds: Thresholds.new(1.0e6, 8.0),
+        drag: drag,
+        space_weather: fixed_sw,
+        propagation_context: ctx
+      }
+
+      assert {:ok, full_report} =
+               SatelliteEvents.sp3_orbit_events(sp3s,
+                 satellites: {:satellites, ["G03"]},
+                 product_disagreement_bound_m: nil,
+                 hold_out_tolerance_m: nil,
+                 gap_fit: %GapFitOptions{fit: full_fit, validity: :permissive}
+               )
+
+      assert {:ok, twobody_report} =
+               SatelliteEvents.sp3_orbit_events(sp3s,
+                 satellites: {:satellites, ["G03"]},
+                 product_disagreement_bound_m: nil,
+                 hold_out_tolerance_m: nil,
+                 gap_fit: [
+                   fit: [
+                     forces: [:twobody],
+                     geometry_thresholds: {1.0, 1.0}
+                   ],
+                   validity: :permissive
+                 ]
+               )
+
+      [{:arc_fit_residual, %{rms_3d_m: full_rms}}] =
+        hd(SatelliteEvents.timeline(full_report, "G03").events).evidence
+
+      [{:arc_fit_residual, %{rms_3d_m: twobody_rms}}] =
+        hd(SatelliteEvents.timeline(twobody_report, "G03").events).evidence
+
+      assert is_float(full_rms) and is_float(twobody_rms)
+      assert full_rms != twobody_rms
+
+      # Confirm geometry_thresholds directly changes the fit's geometry_quality tier
+      assert {:ok, {loose_fit, _}} =
+               OrbitDetermination.fit_sp3_precise_orbit_with_validity(
+                 sp3_004,
+                 "G04",
+                 [forces: [:twobody], geometry_thresholds: {1.0e12, 1.0e6}],
+                 :permissive
+               )
+
+      assert {:ok, {tight_fit, _}} =
+               OrbitDetermination.fit_sp3_precise_orbit_with_validity(
+                 sp3_004,
+                 "G04",
+                 [forces: [:twobody], geometry_thresholds: {1.0, 1.0e-6}],
+                 :permissive
+               )
+
+      assert hd(loose_fit.fits).geometry_quality.tier == "nominal"
+      assert hd(tight_fit.fits).geometry_quality.tier == "weak"
+    end
+
+    test "refuses invalid geometry_thresholds and invalid GapFitOptions.fit options with typed errors", %{
+      sp3_004: sp3_004
+    } do
+      invalid_thresholds = [
+        {0.0, 10.0},
+        {-1.0, 10.0},
+        {100.0, 0.0},
+        {100.0, -5.0},
+        {:nan, 10.0},
+        {:infinity, 10.0},
+        {:neg_infinity, 10.0},
+        {100.0, :nan},
+        {100.0, :infinity},
+        Thresholds.new(0.0, 10.0),
+        Thresholds.new(:nan, 10.0),
+        %{cond_cutoff: 100.0, gdop_cutoff: -1.0},
+        :bad_thresholds
+      ]
+
+      for bad <- invalid_thresholds do
+        assert {:error, %SatelliteEventError{kind: :invalid_option, detail: %{field: field}}} =
+                 SatelliteEvents.sp3_orbit_events([sp3_004],
+                   satellites: {:satellites, ["G04"]},
+                   gap_fit: [fit: [geometry_thresholds: bad]]
+                 )
+
+        assert String.starts_with?(field, "gap_fit.fit.geometry_thresholds")
+
+        assert {:error, :invalid_option} =
+                 OrbitDetermination.fit_sp3_precise_orbit_with_validity(
+                   sp3_004,
+                   "G04",
+                   [forces: [:twobody], geometry_thresholds: bad],
+                   :permissive
+                 )
+      end
+
+      # Unknown keys, unknown force tokens, policy without table, and unsupported orientation_provider
+      assert {:error, %SatelliteEventError{kind: :invalid_option, detail: %{field: "gap_fit.fit.bogus"}}} =
+               SatelliteEvents.sp3_orbit_events([sp3_004], gap_fit: [fit: [bogus: 1]])
+
+      assert {:error, %SatelliteEventError{kind: :invalid_option, detail: %{field: "gap_fit.bogus"}}} =
+               SatelliteEvents.sp3_orbit_events([sp3_004], gap_fit: [bogus: 1])
+
+      assert {:error, %SatelliteEventError{kind: :invalid_option, detail: %{field: "gap_fit.fit"}}} =
+               SatelliteEvents.sp3_orbit_events([sp3_004], gap_fit: [fit: [forces: [:not_a_force]]])
+
+      assert {:error, %SatelliteEventError{kind: :invalid_option, detail: %{field: "gap_fit.fit.space_weather_policy"}}} =
+               SatelliteEvents.sp3_orbit_events([sp3_004],
+                 gap_fit: [fit: [space_weather_policy: [allow_monthly_predicted: true]]]
+               )
+
+      {:ok, provider} = Sidereon.Iers2010EarthOrientationProvider.new([])
+
+      assert {:error, %SatelliteEventError{kind: :invalid_option, detail: %{field: "gap_fit.fit.orientation_provider"}}} =
+               SatelliteEvents.sp3_orbit_events([sp3_004],
+                 gap_fit: [fit: [orientation_provider: provider]]
+               )
     end
   end
 end

@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 3a77edb9d44e4647e548e8359b1be1dd735d369d batch_media_terrain_47",
+  "source": "sidereon-core fbb7ffc5ea30b92f75053e7d779f8ed791d51e69 batch_media_terrain_47",
   "rx": [
     "0x4153482260000000",
     "0xc134aa8833333333",
@@ -125,9 +125,9 @@
         "0xc0a6ea7b7f810000"
       ],
       "range_m": "0x4173c56620292a21",
-      "troposphere_m": "0x40057031c0dbb15d",
+      "troposphere_m": "0x40057031c0dbb2f8",
       "ionosphere_m": "0x4000608290d5280a",
-      "total_m": "0x4012e85a28d86cb4"
+      "total_m": "0x4012e85a28d86d81"
     },
     {
       "geometric_range_m": "0x4173aa0d0c2acb60",
@@ -153,9 +153,9 @@
         "0x4060908006100000"
       ],
       "range_m": "0x4173aa0d585c533e",
-      "troposphere_m": "0x40059bec48f1002e",
+      "troposphere_m": "0x40059bec48f101e2",
       "ionosphere_m": "0x40007cd7a5f7d731",
-      "total_m": "0x40130c61f7746bb0"
+      "total_m": "0x40130c61f7746c8a"
     },
     {
       "geometric_range_m": "0x417459d7b6a43e94",
@@ -181,9 +181,9 @@
         "0x409140a1891a0000"
       ],
       "range_m": "0x417459d81494b1b5",
-      "troposphere_m": "0x400b200e417e6fa3",
+      "troposphere_m": "0x400b200e417e7592",
       "ionosphere_m": "0x4003d82b4ee5dc8c",
-      "total_m": "0x40177c1cc8322618"
+      "total_m": "0x40177c1cc832290f"
     }
   ],
   "sp3_media_ionex": [

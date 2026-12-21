@@ -413,6 +413,83 @@ defmodule Sidereon.ReferenceModelsTest do
 
       assert {:error, :insufficient_geometry} =
                ARAIM.araim_detailed(%{geometry | rows: []}, ism, allocation, :conservative)
+
+      # Newly enforced ISM input limits: range errors, sigma ratios, nominal biases, fault probabilities
+      too_small_sigma =
+        ARAIM.SatelliteIsmModel.new(1.0, 0.5, 0.75, 1.0e-5, effective_sigma_int_m: 1.0e-31, effective_sigma_acc_m: 1.0)
+
+      too_large_sigma =
+        ARAIM.SatelliteIsmModel.new(1.0e31, 0.5, 0.75, 1.0e-5,
+          effective_sigma_int_m: 1.0e31,
+          effective_sigma_acc_m: 1.0
+        )
+
+      too_large_bias =
+        ARAIM.SatelliteIsmModel.new(1.0, 0.5, 1.0e31, 1.0e-5, effective_sigma_int_m: 1.5, effective_sigma_acc_m: 1.0)
+
+      too_small_psat =
+        ARAIM.SatelliteIsmModel.new(1.0, 0.5, 0.75, 1.0e-101, effective_sigma_int_m: 1.5, effective_sigma_acc_m: 1.0)
+
+      for bad_model <- [too_small_sigma, too_large_sigma, too_large_bias, too_small_psat] do
+        bad_ism = %ARAIM.Ism{
+          constellations: [
+            ARAIM.ConstellationIsm.new("G", 1.0e-4, bad_model),
+            ARAIM.ConstellationIsm.new("E", 1.0e-4, sat_model)
+          ],
+          satellites: []
+        }
+
+        assert {:error, :invalid_ism} = ARAIM.araim(geometry, bad_ism, allocation)
+        assert {:error, :invalid_ism} = ARAIM.araim_with_algorithm(geometry, bad_ism, allocation, :maast_automatic)
+        assert {:error, :invalid_ism} = ARAIM.araim_detailed(geometry, bad_ism, allocation, :add_first_pass)
+      end
+
+      bad_pconst_ism = %ARAIM.Ism{
+        constellations: [
+          ARAIM.ConstellationIsm.new("G", 1.0e-101, sat_model),
+          ARAIM.ConstellationIsm.new("E", 1.0e-4, sat_model)
+        ],
+        satellites: []
+      }
+
+      assert {:error, :invalid_ism} = ARAIM.araim(geometry, bad_pconst_ism, allocation)
+
+      ratio_ism = %ARAIM.Ism{
+        constellations: ism.constellations,
+        satellites: [
+          ARAIM.SatelliteIsm.new("G01", 1.0, 0.5, 0.75, 1.0e-5,
+            effective_sigma_int_m: 1.0e-8,
+            effective_sigma_acc_m: 1.0
+          ),
+          ARAIM.SatelliteIsm.new("G02", 1.0, 0.5, 0.75, 1.0e-5,
+            effective_sigma_int_m: 1.0e8,
+            effective_sigma_acc_m: 1.0
+          )
+        ]
+      }
+
+      assert {:error, :invalid_ism} = ARAIM.araim(geometry, ratio_ism, allocation)
+
+      # Newly enforced allocation limits: both phmi_vert and phmi_hor zero; tiny nonzero probabilities
+      assert {:error, :invalid_allocation} =
+               ARAIM.araim(geometry, ism, %{allocation | phmi_vert: 0.0, phmi_hor: 0.0})
+
+      assert {:error, :invalid_allocation} =
+               ARAIM.araim_detailed(geometry, ism, %{allocation | phmi_vert: 0, phmi_hor: 0}, :conservative)
+
+      for bad_alloc <- [
+            %{allocation | phmi_total: 1.0e-101},
+            %{allocation | pfa_vert: 1.0e-101},
+            %{allocation | pfa_hor: 1.0e-101},
+            %{allocation | p_threshold_unmonitored: 1.0e-101},
+            %{allocation | p_emt: 1.0e-101}
+          ] do
+        assert {:error, :invalid_allocation} = ARAIM.araim(geometry, ism, bad_alloc)
+      end
+
+      # Zero pfa_vert / pfa_hor accepted on an active axis when no fault modes are monitored
+      no_modes_zero_pfa = %{allocation | max_fault_order: 0, pfa_vert: 0.0, pfa_hor: 0.0}
+      assert {:ok, %ARAIM.Result{}} = ARAIM.araim(geometry, ism, no_modes_zero_pfa)
     end
   end
 
