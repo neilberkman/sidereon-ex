@@ -12,6 +12,7 @@ defmodule Sidereon do
   alias Sidereon.GNSS.RINEX.Clock
   alias Sidereon.GNSS.RTCM
   alias Sidereon.GNSS.RTK
+  alias Sidereon.GNSS.Time.RtklibEpoch
   alias Sidereon.NIF
   alias Sidereon.NifCall
   alias Sidereon.UtcDateTime
@@ -174,7 +175,7 @@ defmodule Sidereon do
   See `Sidereon.Passes.pass_instant_to_utc_epoch/1`.
   """
   @spec pass_instant_to_utc_epoch(Sidereon.Passes.instant_input()) ::
-          {:ok, Sidereon.GNSS.Time.RtklibEpoch.t()} | {:error, term()}
+          {:ok, RtklibEpoch.t()} | {:error, term()}
   defdelegate pass_instant_to_utc_epoch(instant), to: Sidereon.Passes
 
   @doc """

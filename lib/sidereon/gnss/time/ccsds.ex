@@ -153,7 +153,8 @@ defmodule Sidereon.GNSS.Time.Ccsds do
   @spec cds_p_field_new(boolean(), CdsPField.day_width(), CdsPField.submillis_resolution()) ::
           {:ok, CdsPField.t()} | {:error, Error.t()}
   def cds_p_field_new(agency_epoch, day_width, submillis_resolution) do
-    with {:ok, agency} <- Terms.boolean(agency_epoch, fn _ -> Error.invalid_format("agency_epoch", "must be boolean") end),
+    with {:ok, agency} <-
+           Terms.boolean(agency_epoch, fn _ -> Error.invalid_format("agency_epoch", "must be boolean") end),
          {:ok, width} <-
            Terms.member(day_width, [:bits_16, :bits_24], fn _ ->
              Error.invalid_format("day_width", "must be :bits_16 or :bits_24")
@@ -286,7 +287,8 @@ defmodule Sidereon.GNSS.Time.Ccsds do
   @spec cds_from_instant(Sidereon.Passes.instant_input(), keyword()) ::
           {:ok, CdsTime.t()} | {:error, Error.t()}
   def cds_from_instant(instant, opts \\ []) do
-    with {:ok, instant_term} <- Terms.gnss_instant(instant, fn _ -> Error.invalid_format("instant", "invalid instant") end),
+    with {:ok, instant_term} <-
+           Terms.gnss_instant(instant, fn _ -> Error.invalid_format("instant", "invalid instant") end),
          {:ok, opts} <-
            Options.validate(opts,
              allowed: [:epoch, :day_width, :resolution],
@@ -379,7 +381,8 @@ defmodule Sidereon.GNSS.Time.Ccsds do
   @spec cuc_p_field_new(boolean(), pos_integer(), non_neg_integer(), keyword()) ::
           {:ok, CucPField.t()} | {:error, Error.t()}
   def cuc_p_field_new(agency_epoch, coarse_octets, fine_octets, opts \\ []) do
-    with {:ok, agency} <- Terms.boolean(agency_epoch, fn _ -> Error.invalid_format("agency_epoch", "must be boolean") end),
+    with {:ok, agency} <-
+           Terms.boolean(agency_epoch, fn _ -> Error.invalid_format("agency_epoch", "must be boolean") end),
          {:ok, coarse} <-
            Numbers.integer(coarse_octets, :u8,
              on_error: fn _ -> Error.invalid_format("coarse_octets", "must fit u8") end
@@ -492,7 +495,8 @@ defmodule Sidereon.GNSS.Time.Ccsds do
   @spec cuc_from_instant(Sidereon.Passes.instant_input(), keyword()) ::
           {:ok, CucTime.t()} | {:error, Error.t()}
   def cuc_from_instant(instant, opts \\ []) do
-    with {:ok, instant_term} <- Terms.gnss_instant(instant, fn _ -> Error.invalid_format("instant", "invalid instant") end),
+    with {:ok, instant_term} <-
+           Terms.gnss_instant(instant, fn _ -> Error.invalid_format("instant", "invalid instant") end),
          {:ok, opts} <-
            Options.validate(opts,
              allowed: [:epoch, :coarse_octets, :fine_octets],
@@ -621,14 +625,18 @@ defmodule Sidereon.GNSS.Time.Ccsds do
 
   defp validate_cds_submillis({:microseconds, us}) do
     with {:ok, u} <-
-           Numbers.integer(us, :u16, on_error: fn _ -> Error.invalid_format("sub_millis", "microseconds must fit u16") end) do
+           Numbers.integer(us, :u16,
+             on_error: fn _ -> Error.invalid_format("sub_millis", "microseconds must fit u16") end
+           ) do
       {:ok, {:microseconds, u}}
     end
   end
 
   defp validate_cds_submillis({:picoseconds, ps}) do
     with {:ok, p} <-
-           Numbers.integer(ps, :u32, on_error: fn _ -> Error.invalid_format("sub_millis", "picoseconds must fit u32") end) do
+           Numbers.integer(ps, :u32,
+             on_error: fn _ -> Error.invalid_format("sub_millis", "picoseconds must fit u32") end
+           ) do
       {:ok, {:picoseconds, p}}
     end
   end
@@ -656,7 +664,8 @@ defmodule Sidereon.GNSS.Time.Ccsds do
 
   defp validate_cuc_epoch({:agency, scale, epoch_mjd}) do
     with {:ok, scale_str} <- Terms.scale_label(scale, fn _ -> Error.invalid_format("epoch", "unknown time scale") end),
-         {:ok, m} <- Numbers.integer(epoch_mjd, :i32, on_error: fn _ -> Error.invalid_format("epoch", "mjd must fit i32") end) do
+         {:ok, m} <-
+           Numbers.integer(epoch_mjd, :i32, on_error: fn _ -> Error.invalid_format("epoch", "mjd must fit i32") end) do
       {:ok, {:agency, scale_str, m}}
     end
   end
@@ -682,7 +691,8 @@ defmodule Sidereon.GNSS.Time.Ccsds do
          {:ok, ep} <- validate_cuc_epoch(ep),
          {:ok, c} <- Numbers.integer(c, :u8, on_error: fn _ -> Error.invalid_format("coarse_octets", "must fit u8") end),
          {:ok, f} <- Numbers.integer(f, :u8, on_error: fn _ -> Error.invalid_format("fine_octets", "must fit u8") end),
-         {:ok, cs} <- Numbers.integer(cs, :u64, on_error: fn _ -> Error.invalid_format("coarse_seconds", "must fit u64") end),
+         {:ok, cs} <-
+           Numbers.integer(cs, :u64, on_error: fn _ -> Error.invalid_format("coarse_seconds", "must fit u64") end),
          {:ok, ff} <-
            Numbers.integer(ff, :i128,
              min: 0,
@@ -700,7 +710,8 @@ defmodule Sidereon.GNSS.Time.Ccsds do
   defp validate_optional_cuc_agency({scale, mjd}) do
     with {:ok, scale_str} <-
            Terms.scale_label(scale, fn _ -> Error.invalid_format("agency_epoch", "unknown time scale") end),
-         {:ok, m} <- Numbers.integer(mjd, :i32, on_error: fn _ -> Error.invalid_format("agency_epoch", "mjd must fit i32") end) do
+         {:ok, m} <-
+           Numbers.integer(mjd, :i32, on_error: fn _ -> Error.invalid_format("agency_epoch", "mjd must fit i32") end) do
       {:ok, {scale_str, m}}
     end
   end
@@ -709,9 +720,16 @@ defmodule Sidereon.GNSS.Time.Ccsds do
     do: {:error, Error.invalid_format("agency_epoch", "expected nil or {scale, mjd}")}
 
   defp format_opt_error(:not_keyword), do: Error.invalid_format("opts", "opts must be a keyword list")
-  defp format_opt_error({:wrong_struct, mod}), do: Error.invalid_format("opts", "unexpected option struct #{inspect(mod)}")
+
+  defp format_opt_error({:wrong_struct, mod}),
+    do: Error.invalid_format("opts", "unexpected option struct #{inspect(mod)}")
+
   defp format_opt_error({:unsupported, key}), do: Error.invalid_format("opts", "unsupported option #{inspect(key)}")
   defp format_opt_error({:unknown, key}), do: Error.invalid_format("opts", "unknown option #{inspect(key)}")
-  defp format_opt_error({:conflict, a, b}), do: Error.invalid_format("opts", "conflicting options #{inspect(a)} and #{inspect(b)}")
-  defp format_opt_error({:contradicts_data, key, reason}), do: Error.invalid_format("opts", "option #{inspect(key)}: #{reason}")
+
+  defp format_opt_error({:conflict, a, b}),
+    do: Error.invalid_format("opts", "conflicting options #{inspect(a)} and #{inspect(b)}")
+
+  defp format_opt_error({:contradicts_data, key, reason}),
+    do: Error.invalid_format("opts", "option #{inspect(key)}: #{reason}")
 end

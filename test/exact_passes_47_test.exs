@@ -94,8 +94,8 @@ defmodule Sidereon.ExactPasses47Test do
              Sidereon.predict_exact_passes(ctx.iss, ctx.station, ctx.start_dt, ctx.end_dt, opsmode: :improved)
 
     # Non-UTC offset DateTimes represent the same instant and yield identical bits
-    shifted_start = %DateTime{DateTime.add(ctx.start_dt, 7200, :second) | utc_offset: 7200, time_zone: "Etc/GMT-2"}
-    shifted_end = %DateTime{DateTime.add(ctx.end_dt, -18_000, :second) | utc_offset: -18_000, time_zone: "Etc/GMT+5"}
+    shifted_start = %{DateTime.add(ctx.start_dt, 7200, :second) | utc_offset: 7200, time_zone: "Etc/GMT-2"}
+    shifted_end = %{DateTime.add(ctx.end_dt, -18_000, :second) | utc_offset: -18_000, time_zone: "Etc/GMT+5"}
 
     assert {:ok, ^improved} =
              Passes.predict_exact(ctx.iss, ctx.station, shifted_start, shifted_end, opsmode: :improved)
@@ -127,7 +127,10 @@ defmodule Sidereon.ExactPasses47Test do
 
     # Raising form returns list directly and raises on error
     assert ^improved = Passes.predict_exact!(ctx.iss, ctx.station, ctx.start_dt, ctx.end_dt, opsmode: :improved)
-    assert_raise ArgumentError, fn -> Passes.predict_exact!(ctx.iss, %{latitude: 95.0, longitude: 0.0, altitude_m: 0.0}, ctx.start_dt, ctx.end_dt) end
+
+    assert_raise ArgumentError, fn ->
+      Passes.predict_exact!(ctx.iss, %{latitude: 95.0, longitude: 0.0, altitude_m: 0.0}, ctx.start_dt, ctx.end_dt)
+    end
 
     # Tampered ExactPass is refused by to_utc_pass/1
     first = hd(improved)

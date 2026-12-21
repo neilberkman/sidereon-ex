@@ -42,9 +42,8 @@ use sidereon_core::astro::time::model::{
     Instant, InstantRepr, JulianDateSplit, TimeModelError, TimeScale,
 };
 use sidereon_core::atmosphere::ionosphere::{
-    ionex_slant_delay_at_rtklib_epoch, ionex_slant_delay_results,
-    ionex_slant_delay_with_policy, ionex_slant_delay_with_policy_at_rtklib_epoch,
-    ionosphere_delay, klobuchar_native,
+    ionex_slant_delay_at_rtklib_epoch, ionex_slant_delay_results, ionex_slant_delay_with_policy,
+    ionex_slant_delay_with_policy_at_rtklib_epoch, ionosphere_delay, klobuchar_native,
     nequick_g_delay_m as core_nequick_g_delay_m, nequick_g_stec_tecu as core_nequick_g_stec_tecu,
     GalileoNequickCoeffs, Ionex, IonexAssumedMapping, IonexCoverageError, IonexCoveragePolicy,
     IonexHeader, IonexMappingDeclaration, IonexMappingFunction, IonexMappingPolicy,
@@ -1724,7 +1723,13 @@ fn ionex_slant_at_rtklib_epoch<'a>(
 ) -> Term<'a> {
     let receiver = match slant_receiver(lat_deg, lon_deg, height_m) {
         Ok(receiver) => receiver,
-        Err(err) => return (atoms::error(), slant_failure_to_term(env, SlantFailure::Receiver(err))).encode(env),
+        Err(err) => {
+            return (
+                atoms::error(),
+                slant_failure_to_term(env, SlantFailure::Receiver(err)),
+            )
+                .encode(env)
+        }
     };
     match ionex_slant_delay_at_rtklib_epoch(
         &handle.ionex,
@@ -1735,7 +1740,11 @@ fn ionex_slant_at_rtklib_epoch<'a>(
         frequency_hz,
     ) {
         Ok(delay_m) => (atoms::ok(), delay_m).encode(env),
-        Err(err) => (atoms::error(), slant_failure_to_term(env, SlantFailure::Core(err))).encode(env),
+        Err(err) => (
+            atoms::error(),
+            slant_failure_to_term(env, SlantFailure::Core(err)),
+        )
+            .encode(env),
     }
 }
 
@@ -1757,10 +1766,11 @@ fn ionex_slant_with_policy_at_rtklib_epoch<'a>(
     let receiver = match slant_receiver(lat_deg, lon_deg, height_m) {
         Ok(receiver) => receiver,
         Err(err) => {
-            return Ok(
-                (atoms::error(), slant_failure_to_term(env, SlantFailure::Receiver(err)))
-                    .encode(env),
+            return Ok((
+                atoms::error(),
+                slant_failure_to_term(env, SlantFailure::Receiver(err)),
             )
+                .encode(env))
         }
     };
     Ok(
@@ -1778,9 +1788,11 @@ fn ionex_slant_with_policy_at_rtklib_epoch<'a>(
                 slant_evaluation_to_term(env, evaluation, handle.ionex.header()),
             )
                 .encode(env),
-            Err(err) => {
-                (atoms::error(), slant_failure_to_term(env, SlantFailure::Core(err))).encode(env)
-            }
+            Err(err) => (
+                atoms::error(),
+                slant_failure_to_term(env, SlantFailure::Core(err)),
+            )
+                .encode(env),
         },
     )
 }

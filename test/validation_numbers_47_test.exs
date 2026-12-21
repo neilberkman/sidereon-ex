@@ -8,15 +8,27 @@ defmodule Sidereon.ValidationNumbers47Test do
   alias Sidereon.EOP.{LeapSecondEntry, PolarMotionSample, TimeScales, Ut1Entry}
   alias Sidereon.Geodesic.{GeodesicEllipsoid, GeodesicError, GeodesicPolygon}
   alias Sidereon.Geoid.{GeoidGridSpec, GeoidLookupError, GeoidReference, GridError}
-  alias Sidereon.GNSS.{Almanac, Broadcast, DGNSS, IgsErp, Ionosphere, NMEA, Observables, Positioning, SP3, Time, Troposphere}
+
+  alias Sidereon.GNSS.{
+    Almanac,
+    Broadcast,
+    DGNSS,
+    IgsErp,
+    Ionosphere,
+    NMEA,
+    Observables,
+    Positioning,
+    SP3,
+    Time,
+    Troposphere
+  }
+
   alias Sidereon.GNSS.Almanac.AlmanacError
   alias Sidereon.GNSS.Broadcast.GroupDelays
   alias Sidereon.GNSS.IgsErp.ErpError
   alias Sidereon.GNSS.Positioning.SppPlacementOptions
   alias Sidereon.GNSS.SBAS.IonoGrid
   alias Sidereon.GNSS.Time.{Ccsds, GpsCoord, Iso8601, RtklibEpoch, TimeModelError}
-  alias Sidereon.Terrain.MmapTerrain
-  alias Sidereon.Terrain.MmapTerrain.{DtedTileListEntry, TerrainTileId}
   alias Sidereon.{Iers2010EarthOrientationProvider, ILS, LeastSquares, PolarMotionSeriesEarthOrientationProvider}
   alias Sidereon.Iers2010EarthOrientationProvider.{FrameTransformError, Iers2010EopSample}
   alias Sidereon.Propagator.Analytic
@@ -30,6 +42,8 @@ defmodule Sidereon.ValidationNumbers47Test do
   }
 
   alias Sidereon.Terrain
+  alias Sidereon.Terrain.MmapTerrain
+  alias Sidereon.Terrain.MmapTerrain.{DtedTileListEntry, TerrainTileId}
   alias Sidereon.TerrainHorizon
   alias Sidereon.TerrainHorizon.{HorizonMaskError, HorizonStation}
 
@@ -542,8 +556,7 @@ defmodule Sidereon.ValidationNumbers47Test do
     dt2_path = Path.join(ctx.dted_dir, "n36_w106_1arc_v3.dt2")
 
     cases = [
-      {"Passes.predict_exact (station lat)", any_error,
-       fn -> Passes.predict_exact(ctx.tle, gs, win_start, win_end) end,
+      {"Passes.predict_exact (station lat)", any_error, fn -> Passes.predict_exact(ctx.tle, gs, win_start, win_end) end,
        fn v -> Passes.predict_exact(ctx.tle, %{gs | latitude: v}, win_start, win_end) end},
       {"Passes.predict_exact (coarse_step_seconds)", any_error,
        fn -> Passes.predict_exact(ctx.tle, gs, win_start, win_end, coarse_step_seconds: 60.0) end,
@@ -591,13 +604,23 @@ defmodule Sidereon.ValidationNumbers47Test do
        end},
       {"Troposphere.slant_delay_at_rtklib_epoch (pressure)", any_error,
        fn -> Troposphere.slant_delay_at_rtklib_epoch(30.0, 40.0, -105.0, 100.0, met, ctx.rtk_epoch) end,
-       fn v -> Troposphere.slant_delay_at_rtklib_epoch(30.0, 40.0, -105.0, 100.0, %{met | pressure_hpa: v}, ctx.rtk_epoch) end},
+       fn v ->
+         Troposphere.slant_delay_at_rtklib_epoch(30.0, 40.0, -105.0, 100.0, %{met | pressure_hpa: v}, ctx.rtk_epoch)
+       end},
       {"Troposphere.slant_delay_at_rtklib_epoch_detailed (lat)", any_error,
        fn -> Troposphere.slant_delay_at_rtklib_epoch_detailed(30.0, 40.0, -105.0, 100.0, met, ctx.rtk_epoch) end,
        fn v -> Troposphere.slant_delay_at_rtklib_epoch_detailed(30.0, v, -105.0, 100.0, met, ctx.rtk_epoch) end},
       {"Ionosphere.ionex_slant_delay_at_rtklib_epoch (frequency)", any_error,
        fn ->
-         Ionosphere.ionex_slant_delay_at_rtklib_epoch(ctx.ionex, 35.0, -15.0, 180.0, 45.0, ctx.ionex_rtk_epoch, 1.57542e9)
+         Ionosphere.ionex_slant_delay_at_rtklib_epoch(
+           ctx.ionex,
+           35.0,
+           -15.0,
+           180.0,
+           45.0,
+           ctx.ionex_rtk_epoch,
+           1.57542e9
+         )
        end,
        fn v ->
          Ionosphere.ionex_slant_delay_at_rtklib_epoch(ctx.ionex, 35.0, -15.0, 180.0, 45.0, ctx.ionex_rtk_epoch, v)
@@ -626,23 +649,25 @@ defmodule Sidereon.ValidationNumbers47Test do
          )
        end},
       {"Coordinates.teme_to_gcrs_matrix (TimeScales jd_whole)", frame_err,
-       fn -> Coordinates.teme_to_gcrs_matrix(ts) end,
-       fn v -> Coordinates.teme_to_gcrs_matrix(%TimeScales{ts | jd_whole: v}) end},
+       fn -> Coordinates.teme_to_gcrs_matrix(ts) end, fn v -> Coordinates.teme_to_gcrs_matrix(%{ts | jd_whole: v}) end},
       {"Conjunction.teme_to_gcrs_position_covariance (cov)", any_error,
        fn -> Conjunction.teme_to_gcrs_position_covariance(eye3, {2_460_310.5, 0.5}) end,
-       fn v -> Conjunction.teme_to_gcrs_position_covariance([[v, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], {2_460_310.5, 0.5}) end},
+       fn v ->
+         Conjunction.teme_to_gcrs_position_covariance(
+           [[v, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+           {2_460_310.5, 0.5}
+         )
+       end},
       {"Conjunction.teme_to_gcrs_position_covariance (jd_whole)", any_error,
        fn -> Conjunction.teme_to_gcrs_position_covariance(eye3, {2_460_310.5, 0.5}) end,
        fn v -> Conjunction.teme_to_gcrs_position_covariance(eye3, {v, 0.5}) end},
-      {"EOP.time_scales_from_tt_split (jd_whole)", frame_err,
-       fn -> EOP.time_scales_from_tt_split(2_460_310.5, 0.5) end,
+      {"EOP.time_scales_from_tt_split (jd_whole)", frame_err, fn -> EOP.time_scales_from_tt_split(2_460_310.5, 0.5) end,
        fn v -> EOP.time_scales_from_tt_split(v, 0.5) end},
       {"EOP.time_scales_from_tt_split_validated (tt_fraction)", frame_err,
        fn -> EOP.time_scales_from_tt_split_validated(2_460_310.5, 0.5, :strict) end,
        fn v -> EOP.time_scales_from_tt_split_validated(2_460_310.5, v, :strict) end},
       {"Time.time_scales_from_tt_split (jd_whole)", frame_err,
-       fn -> Time.time_scales_from_tt_split(2_460_310.5, 0.5) end,
-       fn v -> Time.time_scales_from_tt_split(v, 0.5) end},
+       fn -> Time.time_scales_from_tt_split(2_460_310.5, 0.5) end, fn v -> Time.time_scales_from_tt_split(v, 0.5) end},
       {"Time.time_scales_from_tt_split_validated (tt_fraction)", frame_err,
        fn -> Time.time_scales_from_tt_split_validated(2_460_310.5, 0.5, :strict) end,
        fn v -> Time.time_scales_from_tt_split_validated(2_460_310.5, v, :strict) end},
@@ -722,7 +747,11 @@ defmodule Sidereon.ValidationNumbers47Test do
        end},
       {"MmapTerrain.from_dted_tile_list (tile lat)", any_error,
        fn -> MmapTerrain.from_dted_tile_list([DtedTileListEntry.new(TerrainTileId.new(36, -106), dt2_path)]) end,
-       fn v -> MmapTerrain.from_dted_tile_list([%DtedTileListEntry{tile_id: %TerrainTileId{lat_index: v, lon_index: -106}, path: dt2_path}]) end}
+       fn v ->
+         MmapTerrain.from_dted_tile_list([
+           %DtedTileListEntry{tile_id: %TerrainTileId{lat_index: v, lon_index: -106}, path: dt2_path}
+         ])
+       end}
     ]
 
     for {label, check_err, valid_fn, probe_fn} <- cases do

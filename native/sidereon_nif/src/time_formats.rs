@@ -223,11 +223,7 @@ fn iso8601_parse_datetime<'a>(
     allow_lowercase: bool,
 ) -> Term<'a> {
     let Some(scale) = parse_time_scale_all(&scale_str) else {
-        return (
-            atoms::error(),
-            iso8601_invalid_input("unknown time scale"),
-        )
-            .encode(env);
+        return (atoms::error(), iso8601_invalid_input("unknown time scale")).encode(env);
     };
     let options = build_iso8601_options(
         allow_24_hour,
@@ -277,11 +273,7 @@ fn iso8601_parse_instant<'a>(
     allow_lowercase: bool,
 ) -> Term<'a> {
     let Some(scale) = parse_time_scale_all(&scale_str) else {
-        return (
-            atoms::error(),
-            iso8601_invalid_input("unknown time scale"),
-        )
-            .encode(env);
+        return (atoms::error(), iso8601_invalid_input("unknown time scale")).encode(env);
     };
     let options = build_iso8601_options(
         allow_24_hour,
@@ -452,10 +444,18 @@ fn gps_coord_seconds_new<'a>(
     frac_s_term: Term<'a>,
 ) -> Term<'a> {
     let Some(scale) = parse_time_scale_all(&scale_str) else {
-        return (atoms::error(), time_model_invalid("scale", "unknown time scale")).encode(env);
+        return (
+            atoms::error(),
+            time_model_invalid("scale", "unknown time scale"),
+        )
+            .encode(env);
     };
     let Some(frac_s) = decode_f64_or_non_finite(frac_s_term) else {
-        return (atoms::error(), time_model_invalid("frac_s", "must be a number")).encode(env);
+        return (
+            atoms::error(),
+            time_model_invalid("frac_s", "must be a number"),
+        )
+            .encode(env);
     };
     match GpsCoordSeconds::new(scale, whole_s, frac_s) {
         Ok(coord) => (
@@ -474,10 +474,18 @@ fn gps_coord_seconds_from_seconds<'a>(
     seconds_term: Term<'a>,
 ) -> Term<'a> {
     let Some(scale) = parse_time_scale_all(&scale_str) else {
-        return (atoms::error(), time_model_invalid("scale", "unknown time scale")).encode(env);
+        return (
+            atoms::error(),
+            time_model_invalid("scale", "unknown time scale"),
+        )
+            .encode(env);
     };
     let Some(seconds) = decode_f64_or_non_finite(seconds_term) else {
-        return (atoms::error(), time_model_invalid("seconds", "must be a number")).encode(env);
+        return (
+            atoms::error(),
+            time_model_invalid("seconds", "must be a number"),
+        )
+            .encode(env);
     };
     match GpsCoordSeconds::from_seconds(scale, seconds) {
         Ok(coord) => (
@@ -497,10 +505,18 @@ fn gps_coord_seconds_to_seconds<'a>(
     frac_s_term: Term<'a>,
 ) -> Term<'a> {
     let Some(scale) = parse_time_scale_all(&scale_str) else {
-        return (atoms::error(), time_model_invalid("scale", "unknown time scale")).encode(env);
+        return (
+            atoms::error(),
+            time_model_invalid("scale", "unknown time scale"),
+        )
+            .encode(env);
     };
     let Some(frac_s) = decode_f64_or_non_finite(frac_s_term) else {
-        return (atoms::error(), time_model_invalid("frac_s", "must be a number")).encode(env);
+        return (
+            atoms::error(),
+            time_model_invalid("frac_s", "must be a number"),
+        )
+            .encode(env);
     };
     match GpsCoordSeconds::new(scale, whole_s, frac_s) {
         Ok(coord) => (atoms::ok(), coord.to_seconds()).encode(env),
@@ -516,10 +532,18 @@ fn gps_coord_seconds_to_instant<'a>(
     frac_s_term: Term<'a>,
 ) -> Term<'a> {
     let Some(scale) = parse_time_scale_all(&scale_str) else {
-        return (atoms::error(), time_model_invalid("scale", "unknown time scale")).encode(env);
+        return (
+            atoms::error(),
+            time_model_invalid("scale", "unknown time scale"),
+        )
+            .encode(env);
     };
     let Some(frac_s) = decode_f64_or_non_finite(frac_s_term) else {
-        return (atoms::error(), time_model_invalid("frac_s", "must be a number")).encode(env);
+        return (
+            atoms::error(),
+            time_model_invalid("frac_s", "must be a number"),
+        )
+            .encode(env);
     };
     match GpsCoordSeconds::new(scale, whole_s, frac_s)
         .and_then(Instant::from_gps_coord_seconds_split)
@@ -554,10 +578,18 @@ fn instant_from_gps_coord_seconds<'a>(
     seconds_term: Term<'a>,
 ) -> Term<'a> {
     let Some(scale) = parse_time_scale_all(&scale_str) else {
-        return (atoms::error(), time_model_invalid("scale", "unknown time scale")).encode(env);
+        return (
+            atoms::error(),
+            time_model_invalid("scale", "unknown time scale"),
+        )
+            .encode(env);
     };
     let Some(seconds) = decode_f64_or_non_finite(seconds_term) else {
-        return (atoms::error(), time_model_invalid("seconds", "must be a number")).encode(env);
+        return (
+            atoms::error(),
+            time_model_invalid("seconds", "must be a number"),
+        )
+            .encode(env);
     };
     match Instant::from_gps_coord_seconds(scale, seconds) {
         Ok(instant) => (atoms::ok(), encode_instant_term(env, instant)).encode(env),
@@ -587,10 +619,18 @@ fn gps_coord_days_new<'a>(
     fraction_term: Term<'a>,
 ) -> Term<'a> {
     let Some(scale) = parse_time_scale_all(&scale_str) else {
-        return (atoms::error(), time_model_invalid("scale", "unknown time scale")).encode(env);
+        return (
+            atoms::error(),
+            time_model_invalid("scale", "unknown time scale"),
+        )
+            .encode(env);
     };
     let Some(fraction) = decode_f64_or_non_finite(fraction_term) else {
-        return (atoms::error(), time_model_invalid("fraction", "must be a number")).encode(env);
+        return (
+            atoms::error(),
+            time_model_invalid("fraction", "must be a number"),
+        )
+            .encode(env);
     };
     match GpsCoordDays::new(scale, days, fraction) {
         Ok(coord) => (
@@ -610,10 +650,18 @@ fn gps_coord_days_to_days<'a>(
     fraction_term: Term<'a>,
 ) -> Term<'a> {
     let Some(scale) = parse_time_scale_all(&scale_str) else {
-        return (atoms::error(), time_model_invalid("scale", "unknown time scale")).encode(env);
+        return (
+            atoms::error(),
+            time_model_invalid("scale", "unknown time scale"),
+        )
+            .encode(env);
     };
     let Some(fraction) = decode_f64_or_non_finite(fraction_term) else {
-        return (atoms::error(), time_model_invalid("fraction", "must be a number")).encode(env);
+        return (
+            atoms::error(),
+            time_model_invalid("fraction", "must be a number"),
+        )
+            .encode(env);
     };
     match GpsCoordDays::new(scale, days, fraction) {
         Ok(coord) => (atoms::ok(), coord.to_days()).encode(env),
@@ -629,10 +677,18 @@ fn gps_coord_days_to_instant<'a>(
     fraction_term: Term<'a>,
 ) -> Term<'a> {
     let Some(scale) = parse_time_scale_all(&scale_str) else {
-        return (atoms::error(), time_model_invalid("scale", "unknown time scale")).encode(env);
+        return (
+            atoms::error(),
+            time_model_invalid("scale", "unknown time scale"),
+        )
+            .encode(env);
     };
     let Some(fraction) = decode_f64_or_non_finite(fraction_term) else {
-        return (atoms::error(), time_model_invalid("fraction", "must be a number")).encode(env);
+        return (
+            atoms::error(),
+            time_model_invalid("fraction", "must be a number"),
+        )
+            .encode(env);
     };
     match GpsCoordDays::new(scale, days, fraction).and_then(Instant::from_gps_coord_days) {
         Ok(instant) => (atoms::ok(), encode_instant_term(env, instant)).encode(env),
@@ -666,13 +722,25 @@ fn mjd_split_new<'a>(
     fraction_term: Term<'a>,
 ) -> Term<'a> {
     let Some(scale) = parse_time_scale_all(&scale_str) else {
-        return (atoms::error(), time_model_invalid("scale", "unknown time scale")).encode(env);
+        return (
+            atoms::error(),
+            time_model_invalid("scale", "unknown time scale"),
+        )
+            .encode(env);
     };
     let Some(mjd_whole) = decode_f64_or_non_finite(mjd_whole_term) else {
-        return (atoms::error(), time_model_invalid("mjd_whole", "must be a number")).encode(env);
+        return (
+            atoms::error(),
+            time_model_invalid("mjd_whole", "must be a number"),
+        )
+            .encode(env);
     };
     let Some(fraction) = decode_f64_or_non_finite(fraction_term) else {
-        return (atoms::error(), time_model_invalid("fraction", "must be a number")).encode(env);
+        return (
+            atoms::error(),
+            time_model_invalid("fraction", "must be a number"),
+        )
+            .encode(env);
     };
     match ModifiedJulianDateSplit::new(scale, mjd_whole, fraction) {
         Ok(mjd) => (
@@ -692,13 +760,25 @@ fn mjd_split_to_mjd<'a>(
     fraction_term: Term<'a>,
 ) -> Term<'a> {
     let Some(scale) = parse_time_scale_all(&scale_str) else {
-        return (atoms::error(), time_model_invalid("scale", "unknown time scale")).encode(env);
+        return (
+            atoms::error(),
+            time_model_invalid("scale", "unknown time scale"),
+        )
+            .encode(env);
     };
     let Some(mjd_whole) = decode_f64_or_non_finite(mjd_whole_term) else {
-        return (atoms::error(), time_model_invalid("mjd_whole", "must be a number")).encode(env);
+        return (
+            atoms::error(),
+            time_model_invalid("mjd_whole", "must be a number"),
+        )
+            .encode(env);
     };
     let Some(fraction) = decode_f64_or_non_finite(fraction_term) else {
-        return (atoms::error(), time_model_invalid("fraction", "must be a number")).encode(env);
+        return (
+            atoms::error(),
+            time_model_invalid("fraction", "must be a number"),
+        )
+            .encode(env);
     };
     match ModifiedJulianDateSplit::new(scale, mjd_whole, fraction) {
         Ok(mjd) => (atoms::ok(), mjd.to_mjd()).encode(env),
@@ -714,16 +794,27 @@ fn mjd_split_to_instant<'a>(
     fraction_term: Term<'a>,
 ) -> Term<'a> {
     let Some(scale) = parse_time_scale_all(&scale_str) else {
-        return (atoms::error(), time_model_invalid("scale", "unknown time scale")).encode(env);
+        return (
+            atoms::error(),
+            time_model_invalid("scale", "unknown time scale"),
+        )
+            .encode(env);
     };
     let Some(mjd_whole) = decode_f64_or_non_finite(mjd_whole_term) else {
-        return (atoms::error(), time_model_invalid("mjd_whole", "must be a number")).encode(env);
+        return (
+            atoms::error(),
+            time_model_invalid("mjd_whole", "must be a number"),
+        )
+            .encode(env);
     };
     let Some(fraction) = decode_f64_or_non_finite(fraction_term) else {
-        return (atoms::error(), time_model_invalid("fraction", "must be a number")).encode(env);
+        return (
+            atoms::error(),
+            time_model_invalid("fraction", "must be a number"),
+        )
+            .encode(env);
     };
-    match ModifiedJulianDateSplit::new(scale, mjd_whole, fraction)
-        .and_then(Instant::from_mjd_split)
+    match ModifiedJulianDateSplit::new(scale, mjd_whole, fraction).and_then(Instant::from_mjd_split)
     {
         Ok(instant) => (atoms::ok(), encode_instant_term(env, instant)).encode(env),
         Err(err) => (atoms::error(), time_model_error_term(err)).encode(env),
@@ -839,7 +930,7 @@ fn ccsds_invalid_format(field: &'static str, reason: &'static str) -> CcsdsTimeE
     ccsds_error_term(&CcsdsTimeError::InvalidFormat { field, reason })
 }
 
-fn decode_cds_epoch(term: Term<'_>) -> Result<CdsEpoch, CcsdsTimeErrorTerm> {
+fn decode_cds_epoch(term: Term<'_>) -> Result<CdsEpoch, CcsdsTimeError> {
     if let Ok(atom) = term.decode::<Atom>() {
         if atom == atoms::standard_1958() {
             return Ok(CdsEpoch::Standard1958);
@@ -850,10 +941,10 @@ fn decode_cds_epoch(term: Term<'_>) -> Result<CdsEpoch, CcsdsTimeErrorTerm> {
             return Ok(CdsEpoch::Agency { mjd });
         }
     }
-    Err(ccsds_invalid_format(
-        "epoch",
-        "expected :standard_1958 or {:agency, mjd}",
-    ))
+    Err(CcsdsTimeError::InvalidFormat {
+        field: "epoch",
+        reason: "expected :standard_1958 or {:agency, mjd}",
+    })
 }
 
 fn encode_cds_epoch<'a>(env: Env<'a>, epoch: CdsEpoch) -> Term<'a> {
@@ -864,16 +955,16 @@ fn encode_cds_epoch<'a>(env: Env<'a>, epoch: CdsEpoch) -> Term<'a> {
     }
 }
 
-fn decode_cds_day_width(atom: Atom) -> Result<CdsDayWidth, CcsdsTimeErrorTerm> {
+fn decode_cds_day_width(atom: Atom) -> Result<CdsDayWidth, CcsdsTimeError> {
     if atom == atoms::bits_16() {
         Ok(CdsDayWidth::Bits16)
     } else if atom == atoms::bits_24() {
         Ok(CdsDayWidth::Bits24)
     } else {
-        Err(ccsds_invalid_format(
-            "day_width",
-            "expected :bits_16 or :bits_24",
-        ))
+        Err(CcsdsTimeError::InvalidFormat {
+            field: "day_width",
+            reason: "expected :bits_16 or :bits_24",
+        })
     }
 }
 
@@ -885,7 +976,7 @@ fn encode_cds_day_width(w: CdsDayWidth) -> Atom {
     }
 }
 
-fn decode_cds_resolution(atom: Atom) -> Result<CdsSubmillisResolution, CcsdsTimeErrorTerm> {
+fn decode_cds_resolution(atom: Atom) -> Result<CdsSubmillisResolution, CcsdsTimeError> {
     if atom == atoms::none() {
         Ok(CdsSubmillisResolution::None)
     } else if atom == atoms::microseconds() {
@@ -893,10 +984,10 @@ fn decode_cds_resolution(atom: Atom) -> Result<CdsSubmillisResolution, CcsdsTime
     } else if atom == atoms::picoseconds() {
         Ok(CdsSubmillisResolution::Picoseconds)
     } else {
-        Err(ccsds_invalid_format(
-            "submillis_resolution",
-            "expected :none, :microseconds, or :picoseconds",
-        ))
+        Err(CcsdsTimeError::InvalidFormat {
+            field: "submillis_resolution",
+            reason: "expected :none, :microseconds, or :picoseconds",
+        })
     }
 }
 
@@ -909,7 +1000,7 @@ fn encode_cds_resolution(r: CdsSubmillisResolution) -> Atom {
     }
 }
 
-fn decode_cds_submillis(term: Term<'_>) -> Result<CdsSubmillis, CcsdsTimeErrorTerm> {
+fn decode_cds_submillis(term: Term<'_>) -> Result<CdsSubmillis, CcsdsTimeError> {
     if let Ok(atom) = term.decode::<Atom>() {
         if atom == atoms::none() {
             return Ok(CdsSubmillis::None);
@@ -925,10 +1016,10 @@ fn decode_cds_submillis(term: Term<'_>) -> Result<CdsSubmillis, CcsdsTimeErrorTe
             return Ok(CdsSubmillis::Picoseconds(ps));
         }
     }
-    Err(ccsds_invalid_format(
-        "sub_millis",
-        "expected :none, {:microseconds, u16}, or {:picoseconds, u32}",
-    ))
+    Err(CcsdsTimeError::InvalidFormat {
+        field: "sub_millis",
+        reason: "expected :none, {:microseconds, u16}, or {:picoseconds, u32}",
+    })
 }
 
 fn encode_cds_submillis<'a>(env: Env<'a>, s: CdsSubmillis) -> Term<'a> {
@@ -967,15 +1058,14 @@ fn build_cds_time(
     days: u32,
     millis_of_day: u32,
     sub_millis_term: Term<'_>,
-) -> Result<CcsdsCdsTime, CcsdsTimeErrorTerm> {
+) -> Result<CcsdsCdsTime, CcsdsTimeError> {
     let epoch = decode_cds_epoch(epoch_term)?;
     let day_width = decode_cds_day_width(day_width_atom)?;
     let sub_millis = decode_cds_submillis(sub_millis_term)?;
     CcsdsCdsTime::new(epoch, day_width, days, millis_of_day, sub_millis)
-        .map_err(|e| ccsds_error_term(&e))
 }
 
-fn decode_cuc_epoch(term: Term<'_>) -> Result<CucEpoch, CcsdsTimeErrorTerm> {
+fn decode_cuc_epoch(term: Term<'_>) -> Result<CucEpoch, CcsdsTimeError> {
     if let Ok(atom) = term.decode::<Atom>() {
         if atom == atoms::standard_1958_tai() {
             return Ok(CucEpoch::Standard1958Tai);
@@ -984,15 +1074,18 @@ fn decode_cuc_epoch(term: Term<'_>) -> Result<CucEpoch, CcsdsTimeErrorTerm> {
     if let Ok((tag, scale_str, epoch_mjd)) = term.decode::<(Atom, String, i32)>() {
         if tag == atoms::agency() {
             let Some(scale) = parse_time_scale_all(&scale_str) else {
-                return Err(ccsds_invalid_format("epoch", "unknown time scale"));
+                return Err(CcsdsTimeError::InvalidFormat {
+                    field: "epoch",
+                    reason: "unknown time scale",
+                });
             };
             return Ok(CucEpoch::Agency { scale, epoch_mjd });
         }
     }
-    Err(ccsds_invalid_format(
-        "epoch",
-        "expected :standard_1958_tai or {:agency, scale, epoch_mjd}",
-    ))
+    Err(CcsdsTimeError::InvalidFormat {
+        field: "epoch",
+        reason: "expected :standard_1958_tai or {:agency, scale, epoch_mjd}",
+    })
 }
 
 fn encode_cuc_epoch<'a>(env: Env<'a>, epoch: CucEpoch) -> Term<'a> {
@@ -1033,22 +1126,18 @@ fn build_cuc_time(
     fine_octets: u8,
     coarse_seconds: u64,
     fine_fraction: i128,
-) -> Result<CcsdsCucTime, CcsdsTimeErrorTerm> {
+) -> Result<CcsdsCucTime, CcsdsTimeError> {
     let epoch = decode_cuc_epoch(epoch_term)?;
-    let fine_u128 = u128::try_from(fine_fraction).map_err(|_| {
-        ccsds_invalid_format("fine_fraction", "must be a non-negative integer")
+    let fine_u128 = u128::try_from(fine_fraction).map_err(|_| CcsdsTimeError::InvalidFormat {
+        field: "fine_fraction",
+        reason: "must be a non-negative integer",
     })?;
     CcsdsCucTime::new(epoch, coarse_octets, fine_octets, coarse_seconds, fine_u128)
-        .map_err(|e| ccsds_error_term(&e))
 }
 
 #[rustler::nif]
 fn ccsds_time_constants() -> (i32, f64, i32) {
-    (
-        CCSDS_EPOCH_MJD,
-        CCSDS_EPOCH_JD,
-        CCSDS_AGENCY_1950_EPOCH_MJD,
-    )
+    (CCSDS_EPOCH_MJD, CCSDS_EPOCH_JD, CCSDS_AGENCY_1950_EPOCH_MJD)
 }
 
 #[rustler::nif]
@@ -1060,11 +1149,11 @@ fn ccsds_cds_p_field_new<'a>(
 ) -> Term<'a> {
     let day_width = match decode_cds_day_width(day_width_atom) {
         Ok(w) => w,
-        Err(err) => return (atoms::error(), err).encode(env),
+        Err(err) => return (atoms::error(), ccsds_error_term(&err)).encode(env),
     };
     let resolution = match decode_cds_resolution(resolution_atom) {
         Ok(r) => r,
-        Err(err) => return (atoms::error(), err).encode(env),
+        Err(err) => return (atoms::error(), ccsds_error_term(&err)).encode(env),
     };
     let p = CcsdsCdsPField::new(agency_epoch, day_width, resolution);
     (atoms::ok(), encode_cds_p_field(env, p)).encode(env)
@@ -1087,11 +1176,11 @@ fn ccsds_cds_p_field_to_byte<'a>(
 ) -> Term<'a> {
     let day_width = match decode_cds_day_width(day_width_atom) {
         Ok(w) => w,
-        Err(err) => return (atoms::error(), err).encode(env),
+        Err(err) => return (atoms::error(), ccsds_error_term(&err)).encode(env),
     };
     let resolution = match decode_cds_resolution(resolution_atom) {
         Ok(r) => r,
-        Err(err) => return (atoms::error(), err).encode(env),
+        Err(err) => return (atoms::error(), ccsds_error_term(&err)).encode(env),
     };
     let p = CcsdsCdsPField::new(agency_epoch, day_width, resolution);
     (atoms::ok(), p.to_byte()).encode(env)
@@ -1106,9 +1195,15 @@ fn ccsds_cds_new<'a>(
     millis_of_day: u32,
     sub_millis_term: Term<'a>,
 ) -> Term<'a> {
-    match build_cds_time(epoch_term, day_width_atom, days, millis_of_day, sub_millis_term) {
+    match build_cds_time(
+        epoch_term,
+        day_width_atom,
+        days,
+        millis_of_day,
+        sub_millis_term,
+    ) {
         Ok(cds) => (atoms::ok(), encode_cds_time(env, cds)).encode(env),
-        Err(err) => (atoms::error(), err).encode(env),
+        Err(err) => (atoms::error(), ccsds_error_term(&err)).encode(env),
     }
 }
 
@@ -1121,7 +1216,13 @@ fn ccsds_cds_meta<'a>(
     millis_of_day: u32,
     sub_millis_term: Term<'a>,
 ) -> Term<'a> {
-    match build_cds_time(epoch_term, day_width_atom, days, millis_of_day, sub_millis_term) {
+    match build_cds_time(
+        epoch_term,
+        day_width_atom,
+        days,
+        millis_of_day,
+        sub_millis_term,
+    ) {
         Ok(cds) => (
             atoms::ok(),
             (
@@ -1131,7 +1232,7 @@ fn ccsds_cds_meta<'a>(
             ),
         )
             .encode(env),
-        Err(err) => (atoms::error(), err).encode(env),
+        Err(err) => (atoms::error(), ccsds_error_term(&err)).encode(env),
     }
 }
 
@@ -1144,10 +1245,15 @@ fn ccsds_cds_to_instant<'a>(
     millis_of_day: u32,
     sub_millis_term: Term<'a>,
 ) -> Term<'a> {
-    let cds = match build_cds_time(epoch_term, day_width_atom, days, millis_of_day, sub_millis_term)
-    {
+    let cds = match build_cds_time(
+        epoch_term,
+        day_width_atom,
+        days,
+        millis_of_day,
+        sub_millis_term,
+    ) {
         Ok(cds) => cds,
-        Err(err) => return (atoms::error(), err).encode(env),
+        Err(err) => return (atoms::error(), ccsds_error_term(&err)).encode(env),
     };
     match Instant::from_ccsds_cds(cds) {
         Ok(instant) => (atoms::ok(), encode_instant_term(env, instant)).encode(env),
@@ -1175,15 +1281,15 @@ fn ccsds_cds_from_instant<'a>(
     };
     let epoch = match decode_cds_epoch(epoch_term) {
         Ok(e) => e,
-        Err(err) => return (atoms::error(), err).encode(env),
+        Err(err) => return (atoms::error(), ccsds_error_term(&err)).encode(env),
     };
     let day_width = match decode_cds_day_width(day_width_atom) {
         Ok(w) => w,
-        Err(err) => return (atoms::error(), err).encode(env),
+        Err(err) => return (atoms::error(), ccsds_error_term(&err)).encode(env),
     };
     let resolution = match decode_cds_resolution(resolution_atom) {
         Ok(r) => r,
-        Err(err) => return (atoms::error(), err).encode(env),
+        Err(err) => return (atoms::error(), ccsds_error_term(&err)).encode(env),
     };
     match instant.to_ccsds_cds(epoch, day_width, resolution) {
         Ok(cds) => (atoms::ok(), encode_cds_time(env, cds)).encode(env),
@@ -1242,10 +1348,15 @@ fn ccsds_cds_encode<'a>(
     sub_millis_term: Term<'a>,
     include_p_field: bool,
 ) -> Term<'a> {
-    let cds = match build_cds_time(epoch_term, day_width_atom, days, millis_of_day, sub_millis_term)
-    {
+    let cds = match build_cds_time(
+        epoch_term,
+        day_width_atom,
+        days,
+        millis_of_day,
+        sub_millis_term,
+    ) {
         Ok(cds) => cds,
-        Err(err) => return (atoms::error(), err).encode(env),
+        Err(err) => return (atoms::error(), ccsds_error_term(&err)).encode(env),
     };
     match encode_ccsds_cds(cds, include_p_field) {
         Ok(wire) => (atoms::ok(), vec_to_binary(env, &wire)).encode(env),
@@ -1318,7 +1429,7 @@ fn ccsds_cuc_new<'a>(
         fine_fraction,
     ) {
         Ok(cuc) => (atoms::ok(), encode_cuc_time(env, cuc)).encode(env),
-        Err(err) => (atoms::error(), err).encode(env),
+        Err(err) => (atoms::error(), ccsds_error_term(&err)).encode(env),
     }
 }
 
@@ -1339,7 +1450,7 @@ fn ccsds_cuc_p_field<'a>(
         fine_fraction,
     ) {
         Ok(cuc) => cuc,
-        Err(err) => return (atoms::error(), err).encode(env),
+        Err(err) => return (atoms::error(), ccsds_error_term(&err)).encode(env),
     };
     match cuc.p_field() {
         Ok(p) => (atoms::ok(), encode_cuc_p_field(env, p)).encode(env),
@@ -1364,7 +1475,7 @@ fn ccsds_cuc_to_instant<'a>(
         fine_fraction,
     ) {
         Ok(cuc) => cuc,
-        Err(err) => return (atoms::error(), err).encode(env),
+        Err(err) => return (atoms::error(), ccsds_error_term(&err)).encode(env),
     };
     match Instant::from_ccsds_cuc(cuc) {
         Ok(instant) => (atoms::ok(), encode_instant_term(env, instant)).encode(env),
@@ -1392,7 +1503,7 @@ fn ccsds_cuc_from_instant<'a>(
     };
     let epoch = match decode_cuc_epoch(epoch_term) {
         Ok(e) => e,
-        Err(err) => return (atoms::error(), err).encode(env),
+        Err(err) => return (atoms::error(), ccsds_error_term(&err)).encode(env),
     };
     match instant.to_ccsds_cuc(epoch, coarse_octets, fine_octets) {
         Ok(cuc) => (atoms::ok(), encode_cuc_time(env, cuc)).encode(env),
@@ -1479,7 +1590,7 @@ fn ccsds_cuc_encode<'a>(
         fine_fraction,
     ) {
         Ok(cuc) => cuc,
-        Err(err) => return (atoms::error(), err).encode(env),
+        Err(err) => return (atoms::error(), ccsds_error_term(&err)).encode(env),
     };
     match encode_ccsds_cuc(cuc, include_p_field) {
         Ok(wire) => (atoms::ok(), vec_to_binary(env, &wire)).encode(env),

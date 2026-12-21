@@ -5199,15 +5199,8 @@ defmodule Sidereon.NIF do
     do: :erlang.nif_error(:nif_not_loaded)
 
   # --- Batch observables with media & direct MmapTerrain DTED builders ---
-  def observables_predict_batch(
-        _source,
-        _requests,
-        _carrier_hz,
-        _light_time,
-        _sagnac,
-        _parallel,
-        _detailed
-      ), do: :erlang.nif_error(:nif_not_loaded)
+  def observables_predict_batch(_source, _requests, _carrier_hz, _light_time, _sagnac, _parallel, _detailed),
+    do: :erlang.nif_error(:nif_not_loaded)
 
   def observables_predict_with_media(
         _source,

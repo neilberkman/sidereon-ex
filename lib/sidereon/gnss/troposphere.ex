@@ -368,8 +368,10 @@ defmodule Sidereon.GNSS.Troposphere do
           {:ok, :niell}
 
         {:vmf1, ah, aw} ->
-          with {:ok, ah_f} <- Numbers.finite_float(ah, on_error: fn _ -> {:invalid_option, {:model, {:vmf1, ah, aw}}} end),
-               {:ok, aw_f} <- Numbers.finite_float(aw, on_error: fn _ -> {:invalid_option, {:model, {:vmf1, ah, aw}}} end) do
+          with {:ok, ah_f} <-
+                 Numbers.finite_float(ah, on_error: fn _ -> {:invalid_option, {:model, {:vmf1, ah, aw}}} end),
+               {:ok, aw_f} <-
+                 Numbers.finite_float(aw, on_error: fn _ -> {:invalid_option, {:model, {:vmf1, ah, aw}}} end) do
             {:ok, {:vmf1, ah_f, aw_f}}
           end
 

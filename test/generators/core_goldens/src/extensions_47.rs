@@ -98,28 +98,25 @@ fn write_exact_passes_and_media(ctx: &Context) {
     masked_opts.coarse_step_seconds = 60.0;
     masked_opts.time_tolerance_seconds = 0.05;
 
-    let passes_improved =
-        find_exact_passes(&iss_el, station, start, end, default_opts).expect("exact passes improved");
-    let passes_afspc = find_exact_passes_with_opsmode(
-        &iss_el,
-        station,
-        start,
-        end,
-        default_opts,
-        OpsMode::Afspc,
-    )
-    .expect("exact passes afspc");
+    let passes_improved = find_exact_passes(&iss_el, station, start, end, default_opts)
+        .expect("exact passes improved");
+    let passes_afspc =
+        find_exact_passes_with_opsmode(&iss_el, station, start, end, default_opts, OpsMode::Afspc)
+            .expect("exact passes afspc");
     let passes_masked =
         find_exact_passes(&iss_el, station, start, end, masked_opts).expect("exact passes masked");
 
     // Window-clipped pass: open right inside the first pass
     let first = passes_improved[0];
     let first_utc = first.to_utc_pass().expect("utc pass");
-    let mid_us = (first_utc.aos.unix_microseconds() + first_utc.culmination.unix_microseconds()) / 2;
+    let mid_us =
+        (first_utc.aos.unix_microseconds() + first_utc.culmination.unix_microseconds()) / 2;
     let clipped_start = UtcInstant::from_unix_microseconds(mid_us);
-    let clipped_end = UtcInstant::from_unix_microseconds(first_utc.los.unix_microseconds() + 60_000_000);
-    let passes_clipped = find_exact_passes(&iss_el, station, clipped_start, clipped_end, default_opts)
-        .expect("clipped exact passes");
+    let clipped_end =
+        UtcInstant::from_unix_microseconds(first_utc.los.unix_microseconds() + 60_000_000);
+    let passes_clipped =
+        find_exact_passes(&iss_el, station, clipped_start, clipped_end, default_opts)
+            .expect("clipped exact passes");
 
     // Out-of-coverage permissive window (2030, past embedded UT1 coverage, with low-drag NOAA)
     let future_start = UtcInstant::from_utc(2030, 1, 1, 0, 0, 0, 0).unwrap();
@@ -138,17 +135,23 @@ fn write_exact_passes_and_media(ctx: &Context) {
     // Batch serial vs parallel exact passes
     let fleet = [iss_el.clone(), noaa_el.clone()];
     let batch_serial = find_exact_passes_batch_serial(&fleet, station, start, end, default_opts);
-    let batch_parallel = find_exact_passes_batch_parallel(&fleet, station, start, end, default_opts);
+    let batch_parallel =
+        find_exact_passes_batch_parallel(&fleet, station, start, end, default_opts);
     assert_eq!(batch_serial, batch_parallel);
 
     // Look angles at exact pass instants (single, arc, batch)
     let instants = [first.aos, first.culmination, first.los];
-    let single_look = look_angle_at_instant(&iss_el, station, first.culmination).expect("look at instant");
+    let single_look =
+        look_angle_at_instant(&iss_el, station, first.culmination).expect("look at instant");
     let sat_improved = Satellite::from_elements_with_opsmode(&iss_el, OpsMode::Improved).unwrap();
     let sat_noaa = Satellite::from_elements_with_opsmode(&noaa_el, OpsMode::Improved).unwrap();
-    let arc_looks = look_angle_arc_at_instants(&sat_improved, station, &instants).expect("arc looks");
-    let batch_looks_s =
-        look_angle_batch_at_instants_serial(&[sat_improved.clone(), sat_noaa.clone()], station, &instants);
+    let arc_looks =
+        look_angle_arc_at_instants(&sat_improved, station, &instants).expect("arc looks");
+    let batch_looks_s = look_angle_batch_at_instants_serial(
+        &[sat_improved.clone(), sat_noaa.clone()],
+        station,
+        &instants,
+    );
     let batch_looks_p =
         look_angle_batch_at_instants_parallel(&[sat_improved, sat_noaa], station, &instants);
     assert_eq!(batch_looks_s, batch_looks_p);
@@ -170,17 +173,14 @@ fn write_exact_passes_and_media(ctx: &Context) {
     );
     let gpst_epoch = pass_instant_to_utc_epoch(gpst_instant).expect("gpst epoch");
     // Stored UTC :60 leap-second label (2016-12-31T23:59:60.0Z) and TAI nanos inside the leap second
-    let leap_instant =
-        Instant::from_julian_date(TimeScale::Utc, JulianDateSplit::new(2_457_753.5, 1.0).unwrap());
+    let leap_instant = Instant::from_julian_date(
+        TimeScale::Utc,
+        JulianDateSplit::new(2_457_753.5, 1.0).unwrap(),
+    );
     assert!(pass_instant_to_utc_epoch(leap_instant).is_none());
 
     // Troposphere at RtklibEpoch (Niell, VMF1, slant, sub-horizon slant)
-    let receiver = Wgs84Geodetic::new(
-        49.144 * DEG_TO_RAD,
-        12.879 * DEG_TO_RAD,
-        666.0,
-    )
-    .unwrap();
+    let receiver = Wgs84Geodetic::new(49.144 * DEG_TO_RAD, 12.879 * DEG_TO_RAD, 666.0).unwrap();
     let met = Met::new(1013.25, 288.15, 0.7).unwrap();
     let rtk_epoch = RtklibEpoch::from_civil(2020, 6, 24, 1, 15, 12.345_678_901_234).unwrap();
     let tropo_niell =
@@ -212,7 +212,8 @@ fn write_exact_passes_and_media(ctx: &Context) {
     .unwrap();
 
     // IONEX at RtklibEpoch
-    let ionex_bytes = std::fs::read(ctx.fixtures.join("synthetic_2map_7x7.20i")).expect("ionex fixture");
+    let ionex_bytes =
+        std::fs::read(ctx.fixtures.join("synthetic_2map_7x7.20i")).expect("ionex fixture");
     let ionex = Ionex::parse(&ionex_bytes).expect("parse ionex");
     let iono_receiver = Wgs84Geodetic::new(35.0 * DEG_TO_RAD, -15.0 * DEG_TO_RAD, 120.0).unwrap();
     let f_l1_hz = 1_575_420_000.0;
@@ -315,9 +316,8 @@ fn write_covariance_frame(ctx: &Context) {
     ];
     let jd_whole = 2_459_033.0;
     let jd_fraction = 0.228_272_370_692_795_07;
-    let cov_gcrs =
-        teme_to_gcrs_position_covariance(cov_teme, JulianDate(jd_whole, jd_fraction))
-            .expect("teme_to_gcrs_position_covariance");
+    let cov_gcrs = teme_to_gcrs_position_covariance(cov_teme, JulianDate(jd_whole, jd_fraction))
+        .expect("teme_to_gcrs_position_covariance");
 
     let doc = json!({
         "source": source(ctx, "covariance_frame_47"),

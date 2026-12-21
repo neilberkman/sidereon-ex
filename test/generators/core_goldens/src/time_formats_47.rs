@@ -1,6 +1,6 @@
-//! Core-reference goldens for Step 2.3 (ISO 8601/RFC 3339, GPS coord seconds/days,
-//! split MJD, CCSDS CDS/CUC, TimeScales::from_tt_split) and Step 4 (full-day,
-//! Jan 1, and leap-second Unix-microsecond sun/moon bit checks).
+//! Core-reference goldens for ISO 8601/RFC 3339, GPS coord seconds/days,
+//! split MJD, CCSDS CDS/CUC, TimeScales::from_tt_split, and full-day,
+//! Jan 1, and leap-second Unix-microsecond sun/moon bit checks.
 
 use serde_json::{json, Value};
 use sidereon_core::astro::bodies::{sun_moon_ecef, sun_moon_eci_at};
@@ -9,10 +9,10 @@ use sidereon_core::astro::time::{
     decode_ccsds_cds, decode_ccsds_cuc, encode_ccsds_cds, encode_ccsds_cuc, CcsdsCdsPField,
     CcsdsCdsTime, CcsdsCucPField, CcsdsCucTime, CdsDayWidth, CdsEpoch, CdsSubmillis,
     CdsSubmillisResolution, CucEpoch, GpsCoordDays, GpsCoordSeconds, Instant, InstantRepr,
-    Iso8601DateFormat, Iso8601DateTime, Iso8601FormatOptions, Iso8601Options,
-    Iso8601Separator, Iso8601UtcSuffix, ModifiedJulianDateSplit, TimeScale, TimeScales,
-    ValidityMode, CCSDS_AGENCY_1950_EPOCH_MJD, CCSDS_EPOCH_JD, CCSDS_EPOCH_MJD, GPS_EPOCH_JD,
-    GPS_EPOCH_JDN, GPS_EPOCH_MJD, ISO8601_GUARANTEED_FRACTIONAL_DIGITS,
+    Iso8601DateFormat, Iso8601DateTime, Iso8601FormatOptions, Iso8601Options, Iso8601Separator,
+    Iso8601UtcSuffix, ModifiedJulianDateSplit, TimeScale, TimeScales, ValidityMode,
+    CCSDS_AGENCY_1950_EPOCH_MJD, CCSDS_EPOCH_JD, CCSDS_EPOCH_MJD, GPS_EPOCH_JD, GPS_EPOCH_JDN,
+    GPS_EPOCH_MJD, ISO8601_GUARANTEED_FRACTIONAL_DIGITS,
     ISO8601_LEAP_SECOND_GUARANTEED_FRACTIONAL_DIGITS, ISO8601_MAX_FIXED_FRACTIONAL_DIGITS,
 };
 
@@ -89,9 +89,12 @@ pub(crate) fn write_goldens(ctx: &Context) {
     )
     .unwrap();
 
-    let inst_y0 =
-        Instant::parse_iso8601("0000-01-01T00:00:00Z", TimeScale::Utc, Iso8601Options::default())
-            .unwrap();
+    let inst_y0 = Instant::parse_iso8601(
+        "0000-01-01T00:00:00Z",
+        TimeScale::Utc,
+        Iso8601Options::default(),
+    )
+    .unwrap();
     let inst_y9999 = Instant::parse_iso8601(
         "9999-12-31T23:59:59.99999999999Z",
         TimeScale::Utc,
@@ -113,14 +116,54 @@ pub(crate) fn write_goldens(ctx: &Context) {
     let fmt_tt_full = dt_ordinal.to_instant().to_iso8601_full_precision().unwrap();
 
     let iso_error_cases = [
-        ("unexpected_end", "2024-07", TimeScale::Utc, Iso8601Options::default()),
-        ("unexpected_syntax", "2024/07/04T00:00:00Z", TimeScale::Utc, Iso8601Options::default()),
-        ("trailing_characters", "2024-07-04T00:00:00Zfoo", TimeScale::Utc, Iso8601Options::default()),
-        ("invalid_date", "2024-02-30T00:00:00Z", TimeScale::Utc, Iso8601Options::default()),
-        ("invalid_time", "2024-07-04T23:59:60Z", TimeScale::Utc, Iso8601Options::default()),
-        ("invalid_offset", "2024-07-04T00:00:00+25:00", TimeScale::Utc, Iso8601Options::default()),
-        ("offset_requires_utc", "2024-07-04T00:00:00Z", TimeScale::Tai, Iso8601Options::default()),
-        ("missing_utc_designator", "2024-07-04T00:00:00", TimeScale::Utc, Iso8601Options::rfc3339()),
+        (
+            "unexpected_end",
+            "2024-07",
+            TimeScale::Utc,
+            Iso8601Options::default(),
+        ),
+        (
+            "unexpected_syntax",
+            "2024/07/04T00:00:00Z",
+            TimeScale::Utc,
+            Iso8601Options::default(),
+        ),
+        (
+            "trailing_characters",
+            "2024-07-04T00:00:00Zfoo",
+            TimeScale::Utc,
+            Iso8601Options::default(),
+        ),
+        (
+            "invalid_date",
+            "2024-02-30T00:00:00Z",
+            TimeScale::Utc,
+            Iso8601Options::default(),
+        ),
+        (
+            "invalid_time",
+            "2024-07-04T23:59:60Z",
+            TimeScale::Utc,
+            Iso8601Options::default(),
+        ),
+        (
+            "invalid_offset",
+            "2024-07-04T00:00:00+25:00",
+            TimeScale::Utc,
+            Iso8601Options::default(),
+        ),
+        (
+            "offset_requires_utc",
+            "2024-07-04T00:00:00Z",
+            TimeScale::Tai,
+            Iso8601Options::default(),
+        ),
+        (
+            "missing_utc_designator",
+            "2024-07-04T00:00:00",
+            TimeScale::Utc,
+            Iso8601Options::rfc3339(),
+        ),
     ];
     let iso_errors: Vec<Value> = iso_error_cases
         .iter()
@@ -169,7 +212,10 @@ pub(crate) fn write_goldens(ctx: &Context) {
         .unwrap();
     let cds_leap_wire = encode_ccsds_cds(cds_leap, true).unwrap();
     let cds_leap_no_p = encode_ccsds_cds(cds_leap, false).unwrap();
-    assert_eq!(decode_ccsds_cds(&cds_leap_wire, None, None).unwrap(), cds_leap);
+    assert_eq!(
+        decode_ccsds_cds(&cds_leap_wire, None, None).unwrap(),
+        cds_leap
+    );
     assert_eq!(
         decode_ccsds_cds(&cds_leap_no_p, Some(cds_leap.p_field_byte()), None).unwrap(),
         cds_leap
@@ -196,7 +242,9 @@ pub(crate) fn write_goldens(ctx: &Context) {
         Iso8601Options::default(),
     )
     .unwrap();
-    let cuc_std = tai_inst.to_ccsds_cuc(CucEpoch::Standard1958Tai, 4, 2).unwrap();
+    let cuc_std = tai_inst
+        .to_ccsds_cuc(CucEpoch::Standard1958Tai, 4, 2)
+        .unwrap();
     let cuc_std_wire = encode_ccsds_cuc(cuc_std, true).unwrap();
     let cuc_std_no_p = encode_ccsds_cuc(cuc_std, false).unwrap();
     let cuc_std_inst = Instant::from_ccsds_cuc(cuc_std).unwrap();
@@ -227,7 +275,7 @@ pub(crate) fn write_goldens(ctx: &Context) {
         cuc_ext
     );
 
-    // 5. Step 4 full-day (86,400 s), Jan 1, and leap-second bit check for UtcInstant::try_time_scales vs TimeScales::from_utc
+    // 5. Full-day (86,400 s), Jan 1, and leap-second bit check for UtcInstant::try_time_scales vs TimeScales::from_utc
     let day_start_us = UtcInstant::from_utc(2024, 6, 15, 0, 0, 0, 0)
         .unwrap()
         .unix_microseconds();
@@ -242,9 +290,18 @@ pub(crate) fn write_goldens(ctx: &Context) {
             .try_time_scales()
             .unwrap();
         assert_eq!(ts_civil.jd_whole.to_bits(), ts_unix.jd_whole.to_bits());
-        assert_eq!(ts_civil.ut1_fraction.to_bits(), ts_unix.ut1_fraction.to_bits());
-        assert_eq!(ts_civil.tt_fraction.to_bits(), ts_unix.tt_fraction.to_bits());
-        assert_eq!(ts_civil.tdb_fraction.to_bits(), ts_unix.tdb_fraction.to_bits());
+        assert_eq!(
+            ts_civil.ut1_fraction.to_bits(),
+            ts_unix.ut1_fraction.to_bits()
+        );
+        assert_eq!(
+            ts_civil.tt_fraction.to_bits(),
+            ts_unix.tt_fraction.to_bits()
+        );
+        assert_eq!(
+            ts_civil.tdb_fraction.to_bits(),
+            ts_unix.tdb_fraction.to_bits()
+        );
         assert_eq!(ts_civil.jd_ut1.to_bits(), ts_unix.jd_ut1.to_bits());
         assert_eq!(ts_civil.jd_tt.to_bits(), ts_unix.jd_tt.to_bits());
         assert_eq!(ts_civil.jd_tdb.to_bits(), ts_unix.jd_tdb.to_bits());
