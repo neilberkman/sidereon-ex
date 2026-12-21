@@ -697,7 +697,22 @@ defmodule Sidereon.ValidationTerms47Test do
        fn -> MmapTerrain.from_dted_tree(123) end},
       {"MmapTerrain.from_dted_tile_list (non-list)", any_error,
        fn -> MmapTerrain.from_dted_tile_list([DtedTileListEntry.new(TerrainTileId.new(36, -106), dt2_path)]) end,
-       fn -> MmapTerrain.from_dted_tile_list(bad_struct) end}
+       fn -> MmapTerrain.from_dted_tile_list(bad_struct) end},
+      {"Troposphere.zwd_zenith_wet_delay (bad height)", any_error, fn -> Troposphere.zwd_zenith_wet_delay(1000.0) end,
+       fn -> Troposphere.zwd_zenith_wet_delay(bad_struct) end},
+      {"Troposphere.zwd_zenith_wet_delay_detailed (bad clamp)", any_error,
+       fn -> Troposphere.zwd_zenith_wet_delay_detailed(1000.0) end,
+       fn -> Troposphere.zwd_zenith_wet_delay_detailed(1000.0, altitude_clamp: bad_struct) end},
+      {"Troposphere.zwd_slant_delay_xyz (bad epoch)", any_error,
+       fn -> Troposphere.zwd_slant_delay_xyz({15_000_000.0, 10_000_000.0, 18_000_000.0}, rx, 176) end,
+       fn -> Troposphere.zwd_slant_delay_xyz({15_000_000.0, 10_000_000.0, 18_000_000.0}, rx, bad_struct) end},
+      {"Troposphere.zwd_slant_delay_xyz_detailed (bad receiver_lla)", any_error,
+       fn -> Troposphere.zwd_slant_delay_xyz_detailed({15_000_000.0, 10_000_000.0, 18_000_000.0}, rx, 176) end,
+       fn ->
+         Troposphere.zwd_slant_delay_xyz_detailed({15_000_000.0, 10_000_000.0, 18_000_000.0}, rx, 176,
+           receiver_lla: bad_struct
+         )
+       end}
     ]
 
     for {label, check_err, valid_fn, invalid_fn} <- pairs do

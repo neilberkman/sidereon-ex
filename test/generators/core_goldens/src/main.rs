@@ -27,6 +27,7 @@ mod least_squares_47;
 mod positioning_47;
 mod positioning_models;
 mod reference_models;
+mod request_boundary_47;
 mod satellite_events;
 mod time_formats_47;
 
@@ -116,6 +117,7 @@ fn main() {
             "extensions_47" => extensions_47::write_goldens(&ctx),
             "time_formats_47" => time_formats_47::write_goldens(&ctx),
             "batch_media_terrain_47" => batch_media_terrain_47::write_goldens(&ctx),
+            "request_boundary_47" => request_boundary_47::write_goldens(&ctx),
             other => gnss_surfaces::write_suite(&ctx, other),
         }
         return;
@@ -144,6 +146,7 @@ fn main() {
     extensions_47::write_goldens(&ctx);
     time_formats_47::write_goldens(&ctx);
     batch_media_terrain_47::write_goldens(&ctx);
+    request_boundary_47::write_goldens(&ctx);
 }
 
 fn source(ctx: &Context, what: &str) -> String {

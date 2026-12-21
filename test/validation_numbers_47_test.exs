@@ -751,7 +751,18 @@ defmodule Sidereon.ValidationNumbers47Test do
          MmapTerrain.from_dted_tile_list([
            %DtedTileListEntry{tile_id: %TerrainTileId{lat_index: v, lon_index: -106}, path: dt2_path}
          ])
-       end}
+       end},
+      {"Troposphere.zwd_zenith_wet_delay (height_m)", any_error, fn -> Troposphere.zwd_zenith_wet_delay(1000.0) end,
+       fn v -> Troposphere.zwd_zenith_wet_delay(v) end},
+      {"Troposphere.zwd_zenith_wet_delay_detailed (scale_height)", any_error,
+       fn -> Troposphere.zwd_zenith_wet_delay_detailed(1000.0) end,
+       fn v -> Troposphere.zwd_zenith_wet_delay_detailed(1000.0, wet_scale_height_m: v) end},
+      {"Troposphere.zwd_slant_delay_xyz (day_of_year)", any_error,
+       fn -> Troposphere.zwd_slant_delay_xyz({15_000_000.0, 10_000_000.0, 18_000_000.0}, rx, 176) end,
+       fn v -> Troposphere.zwd_slant_delay_xyz({15_000_000.0, 10_000_000.0, 18_000_000.0}, rx, v) end},
+      {"Troposphere.zwd_slant_delay_xyz_detailed (sat x)", any_error,
+       fn -> Troposphere.zwd_slant_delay_xyz_detailed({15_000_000.0, 10_000_000.0, 18_000_000.0}, rx, 176) end,
+       fn v -> Troposphere.zwd_slant_delay_xyz_detailed({v, 10_000_000.0, 18_000_000.0}, rx, 176) end}
     ]
 
     for {label, check_err, valid_fn, probe_fn} <- cases do
