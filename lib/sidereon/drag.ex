@@ -8,6 +8,7 @@ defmodule Sidereon.Drag do
   alias Sidereon.NifCall
   alias Sidereon.Propagator.PropagationContext
   alias Sidereon.SpaceWeather, as: SpaceWeatherTable
+  alias Sidereon.Validation.{Numbers, Terms}
 
   defmodule SpaceWeather do
     @moduledoc """
@@ -96,7 +97,14 @@ defmodule Sidereon.Drag do
   @doc """
   Estimate the time until the state decays to the reentry altitude.
 
-  Options: `:force_model` (default `:twobody`), `:abs_tol`, `:rel_tol`,
+  Options: `:force_model` (default `:twobody`, or `:j2`), `:mu_km3_s2`
+  (optional gravitational parameter override in km³/s², default `nil`),
+  `:integrator` (`:dp54` default, or `:rk4`), `:method` (`:automatic` default,
+  `:runge_kutta_4`, `:dormand_prince_54`, `:dormand_prince_853`, or `:default` /
+  `nil` to use `:integrator` directly), `:abs_tol` (default `1.0e-9`),
+  `:rel_tol` (default `1.0e-12`), `:min_step` (default `1.0e-6`),
+  `:max_step` (default `3600.0`), `:initial_step` (default `60.0`),
+  `:max_steps` (default `1_000_000`), `:dense_output` (default `false`),
   `:reentry_altitude_km`, `:scan_step_s`, `:crossing_tolerance_s`,
   `:max_duration_s`, `:max_scan_samples`, `:space_weather_table` (a
   `Sidereon.SpaceWeather` table the drag inputs are read from along the arc)
@@ -107,26 +115,29 @@ defmodule Sidereon.Drag do
   """
   @spec estimate_decay(State.t(), Parameters.t(), keyword()) :: {:ok, DecayEstimate.t()} | {:error, term()}
   def estimate_decay(%State{} = state, %Parameters{} = params, opts \\ []) do
-    args = decay_args(state, params, opts)
+    with {:ok, options} <- decay_options_map(opts) do
+      state_map = Map.from_struct(state)
+      params_term = params_map(params)
 
-    result =
-      case Keyword.get(opts, :space_weather_table) do
-        %SpaceWeatherTable{handle: handle} ->
-          policy =
-            case Keyword.get(opts, :space_weather_policy) do
-              nil -> nil
-              policy -> SpaceWeatherTable.policy_to_native(policy)
-            end
+      result =
+        case Keyword.get(opts, :space_weather_table) do
+          %SpaceWeatherTable{handle: handle} ->
+            policy =
+              case Keyword.get(opts, :space_weather_policy) do
+                nil -> nil
+                policy -> SpaceWeatherTable.policy_to_native(policy)
+              end
 
-          apply(NIF, :drag_estimate_decay_with_space_weather_table, args ++ [handle, policy])
+            NIF.drag_estimate_decay_with_space_weather_table(state_map, params_term, options, handle, policy)
 
-        nil ->
-          apply(NIF, :drag_estimate_decay, args)
+          nil ->
+            NIF.drag_estimate_decay(state_map, params_term, options)
+        end
+
+      case result do
+        {:ok, fields} -> {:ok, to_decay(fields)}
+        {:error, reason} -> {:error, reason}
       end
-
-    case result do
-      {:ok, fields} -> {:ok, to_decay(fields)}
-      {:error, reason} -> {:error, reason}
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :drag_estimate_decay)
@@ -147,19 +158,83 @@ defmodule Sidereon.Drag do
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, fun)
   end
 
-  defp decay_args(%State{} = state, %Parameters{} = params, opts) do
-    [
-      Map.from_struct(state),
-      params_map(params),
-      Keyword.get(opts, :force_model, :twobody) |> Atom.to_string(),
-      Keyword.get(opts, :abs_tol, 1.0e-9) / 1.0,
-      Keyword.get(opts, :rel_tol, 1.0e-12) / 1.0,
-      Keyword.get(opts, :reentry_altitude_km, @default_cutoff_altitude_km) / 1.0,
-      Keyword.get(opts, :scan_step_s, 60.0) / 1.0,
-      Keyword.get(opts, :crossing_tolerance_s, 1.0) / 1.0,
-      Keyword.get(opts, :max_duration_s, 12_000_000.0) / 1.0,
-      Keyword.get(opts, :max_scan_samples, 200_000)
-    ]
+  @allowed_integrators [:dp54, :rk4]
+  @allowed_methods [:automatic, :runge_kutta_4, :dormand_prince_54, :dormand_prince_853]
+
+  defp decay_options_map(opts) when is_list(opts) do
+    if Keyword.keyword?(opts) do
+      with {:ok, force_model} <- decay_force_model(Keyword.get(opts, :force_model, :twobody)),
+           {:ok, mu_km3_s2} <- optional_finite_float(Keyword.get(opts, :mu_km3_s2), :mu_km3_s2),
+           {:ok, integrator} <-
+             Terms.member(Keyword.get(opts, :integrator, :dp54), @allowed_integrators, fn _ ->
+               {:invalid_option, :integrator}
+             end),
+           {:ok, method} <- decay_method(opts),
+           {:ok, abs_tol} <- opt_finite_float(opts, :abs_tol, 1.0e-9),
+           {:ok, rel_tol} <- opt_finite_float(opts, :rel_tol, 1.0e-12),
+           {:ok, min_step} <- opt_finite_float(opts, :min_step, 1.0e-6),
+           {:ok, max_step} <- opt_finite_float(opts, :max_step, 3600.0),
+           {:ok, initial_step} <- opt_finite_float(opts, :initial_step, 60.0),
+           {:ok, max_steps} <- opt_u32(opts, :max_steps, 1_000_000),
+           {:ok, dense_output} <-
+             Terms.boolean(Keyword.get(opts, :dense_output, false), fn _ -> {:invalid_option, :dense_output} end),
+           {:ok, reentry_altitude_km} <- opt_finite_float(opts, :reentry_altitude_km, @default_cutoff_altitude_km),
+           {:ok, scan_step_s} <- opt_finite_float(opts, :scan_step_s, 60.0),
+           {:ok, crossing_tolerance_s} <- opt_finite_float(opts, :crossing_tolerance_s, 1.0),
+           {:ok, max_duration_s} <- opt_finite_float(opts, :max_duration_s, 12_000_000.0),
+           {:ok, max_scan_samples} <- opt_u32(opts, :max_scan_samples, 200_000) do
+        {:ok,
+         %{
+           force_model: force_model,
+           mu_km3_s2: mu_km3_s2,
+           integrator: integrator,
+           method: method,
+           abs_tol: abs_tol,
+           rel_tol: rel_tol,
+           min_step: min_step,
+           max_step: max_step,
+           initial_step: initial_step,
+           max_steps: max_steps,
+           dense_output: dense_output,
+           reentry_altitude_km: reentry_altitude_km,
+           scan_step_s: scan_step_s,
+           crossing_tolerance_s: crossing_tolerance_s,
+           max_duration_s: max_duration_s,
+           max_scan_samples: max_scan_samples
+         }}
+      end
+    else
+      {:error, {:invalid_option, :opts}}
+    end
+  end
+
+  defp decay_options_map(_opts), do: {:error, {:invalid_option, :opts}}
+
+  defp decay_force_model(atom) when is_atom(atom), do: {:ok, Atom.to_string(atom)}
+  defp decay_force_model(_other), do: {:error, {:invalid_option, :force_model}}
+
+  defp decay_method(opts) do
+    case Keyword.fetch(opts, :method) do
+      :error -> {:ok, :automatic}
+      {:ok, nil} -> {:ok, nil}
+      {:ok, :default} -> {:ok, nil}
+      {:ok, method} when method in @allowed_methods -> {:ok, method}
+      {:ok, _other} -> {:error, {:invalid_option, :method}}
+    end
+  end
+
+  defp optional_finite_float(nil, _key), do: {:ok, nil}
+  defp optional_finite_float(value, key), do: Numbers.finite_float(value, on_error: fn _ -> {:invalid_option, key} end)
+
+  defp opt_finite_float(opts, key, default) do
+    Numbers.finite_float(Keyword.get(opts, key, default), on_error: fn _ -> {:invalid_option, key} end)
+  end
+
+  defp opt_u32(opts, key, default) do
+    case Keyword.get(opts, key, default) do
+      v when is_integer(v) and v >= 0 and v <= 4_294_967_295 -> {:ok, v}
+      _other -> {:error, {:invalid_option, key}}
+    end
   end
 
   defp to_params(fields) do
@@ -248,24 +323,21 @@ defmodule Sidereon.Drag do
   end
 
   defp decay_with_context(state, parameters, context, weather, opts) do
-    [state, params | integration] = decay_args(state, parameters, opts)
+    case decay_options_map(opts) do
+      {:ok, options} ->
+        case NIF.drag_estimate_decay_with_context(
+               Map.from_struct(state),
+               params_map(parameters),
+               options,
+               context.handle,
+               weather
+             ) do
+          {:ok, fields} -> {:ok, to_decay(fields)}
+          {:error, _} = error -> NifCall.decode(error, DecayError)
+        end
 
-    controls = [
-      :force_model,
-      :abs_tol,
-      :rel_tol,
-      :reentry_altitude_km,
-      :scan_step_s,
-      :crossing_tolerance_s,
-      :max_duration_s,
-      :max_scan_samples
-    ]
-
-    options = controls |> Enum.zip(integration) |> Map.new()
-
-    case NIF.drag_estimate_decay_with_context(state, params, options, context.handle, weather) do
-      {:ok, fields} -> {:ok, to_decay(fields)}
-      {:error, _} = error -> NifCall.decode(error, DecayError)
+      {:error, _} = error ->
+        NifCall.decode(error, DecayError)
     end
   rescue
     e in ErlangError ->

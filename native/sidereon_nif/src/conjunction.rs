@@ -10,7 +10,7 @@ use sidereon_core::astro::tca::{
     TcaCatalogEntry, TcaCatalogHit, TcaCatalogSatelliteError, TcaCatalogScreeningOptions,
     TcaCatalogScreeningReport, TcaCatalogStageCounts, TcaConjunction, TcaFinderOptions,
     TcaPcOptions, TcaScreeningConjunctionHit, TcaScreeningHit, TcaTle, TcaWindow,
-    DEFAULT_CATALOG_GRID_MEMORY_BYTES,
+    DEFAULT_CATALOG_GRID_MEMORY_BYTES, DEFAULT_TCA_POSITION_COVARIANCE_KM2,
 };
 use sidereon_core::astro::tle;
 
@@ -88,21 +88,14 @@ fn pc_options(
     secondary_covariance_km2: Option<Vec<Vec<f64>>>,
 ) -> NifResult<TcaPcOptions> {
     let method = method_from_atom(method)?;
-    match (
-        mat3(primary_covariance_km2)?,
-        mat3(secondary_covariance_km2)?,
-    ) {
-        (Some(primary), Some(secondary)) => Ok(TcaPcOptions::with_covariances(
-            hard_body_radius_km,
-            method,
-            primary,
-            secondary,
-        )),
-        _ => Ok(TcaPcOptions::with_default_covariance(
-            hard_body_radius_km,
-            method,
-        )),
-    }
+    let primary = mat3(primary_covariance_km2)?.unwrap_or(DEFAULT_TCA_POSITION_COVARIANCE_KM2);
+    let secondary = mat3(secondary_covariance_km2)?.unwrap_or(DEFAULT_TCA_POSITION_COVARIANCE_KM2);
+    Ok(TcaPcOptions::with_covariances(
+        hard_body_radius_km,
+        method,
+        primary,
+        secondary,
+    ))
 }
 
 fn candidate_term(candidate: TcaCandidate) -> CandidateTerm {
