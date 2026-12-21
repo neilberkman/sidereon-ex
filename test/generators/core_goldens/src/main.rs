@@ -16,6 +16,7 @@
 
 mod astro_47;
 mod astrodynamics;
+mod atmosphere_ap_history_47;
 mod batch_media_terrain_47;
 mod benchmarks;
 mod body_frames_47;
@@ -126,6 +127,7 @@ fn main() {
             "spk_segments_47" => spk_segments_47::write_goldens(&ctx),
             "time_whole_day_47" => time_whole_day_47::write_goldens(&ctx),
             "request_boundary_47" => request_boundary_47::write_goldens(&ctx),
+            "atmosphere_ap_history_47" => atmosphere_ap_history_47::write_goldens(&ctx),
             other => gnss_surfaces::write_suite(&ctx, other),
         }
         return;
@@ -159,6 +161,7 @@ fn main() {
     spk_segments_47::write_goldens(&ctx);
     time_whole_day_47::write_goldens(&ctx);
     request_boundary_47::write_goldens(&ctx);
+    atmosphere_ap_history_47::write_goldens(&ctx);
 }
 
 fn source(ctx: &Context, what: &str) -> String {
