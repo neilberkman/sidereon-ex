@@ -429,25 +429,27 @@ defmodule Sidereon.GNSS.SPP do
   defp initial_guess_arg(_other), do: {:error, {:invalid_option, :initial_guess}}
 
   defp robust_arg(opts) do
+    robust = Keyword.get(opts, :robust)
+
     case Keyword.get(opts, :huber, false) do
       true ->
-        Positioning.validate_huber_tuning(opts)
+        if is_nil(robust) do
+          Positioning.validate_huber_tuning(opts)
+        else
+          {:error, {:incompatible_options, [:robust, :huber]}}
+        end
 
       false ->
-        with :ok <- validate_inactive_huber_tuning(opts) do
-          validate_explicit_robust_tuple(Keyword.get(opts, :robust))
+        case Enum.find(@huber_tuning_keys, &Keyword.has_key?(opts, &1)) do
+          nil ->
+            validate_explicit_robust_tuple(robust)
+
+          key ->
+            {:error, {:invalid_option, key}}
         end
 
       _other ->
         {:error, {:invalid_option, :huber}}
-    end
-  end
-
-  defp validate_inactive_huber_tuning(opts) do
-    if Enum.any?(@huber_tuning_keys, &Keyword.has_key?(opts, &1)) do
-      with {:ok, _} <- Positioning.validate_huber_tuning(opts), do: :ok
-    else
-      :ok
     end
   end
 

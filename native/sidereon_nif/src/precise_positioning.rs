@@ -134,19 +134,19 @@ type SatelliteAntennaOptionsTerm = (String, f64, String, f64, Vec<SatelliteAnten
 // one trailing element so the corrections term stays within rustler's
 // seven-element tuple-decoder ceiling.
 use crate::ppp_corrections::{CodeBiasTerm, OceanLoadingTerm, PoleTideTerm};
-type TideExtrasTerm = (
+type TideExtrasTerm<'a> = (
     Option<PoleTideTerm>,
     Option<OceanLoadingTerm>,
-    Option<CodeBiasTerm>,
+    Option<CodeBiasTerm<'a>>,
 );
-type CorrectionsTerm = (
+type CorrectionsTerm<'a> = (
     bool,
     Option<SatelliteClockTerm>,
     Option<ReceiverAntennaTerm>,
     bool,
     bool,
     Option<SatelliteAntennaOptionsTerm>,
-    TideExtrasTerm,
+    TideExtrasTerm<'a>,
 );
 
 mod atoms {
@@ -204,7 +204,14 @@ mod atoms {
         invalid_residual,
         invalid_geometry,
         dop,
-        singular_raim_geometry
+        singular_raim_geometry,
+        unsupported_option,
+        solid_earth_tide,
+        pole_tide,
+        ocean_loading,
+        phase_windup,
+        satellite_antenna,
+        code_bias
     }
 }
 
@@ -416,7 +423,7 @@ pub fn precise_positioning_solve_float<'a>(
     weights: WeightsTerm,
     solve_options: SolveOptionsTerm,
     tropo: TropoTerm,
-    corrections: CorrectionsTerm,
+    corrections: CorrectionsTerm<'a>,
 ) -> NifResult<Term<'a>> {
     let epoch = decode_epoch(epoch)?;
     let initial = decode_initial(initial);
@@ -572,7 +579,7 @@ pub fn precise_positioning_fde_float_epoch<'a>(
     weights: WeightsTerm,
     solve_options: SolveOptionsTerm,
     tropo: TropoTerm,
-    corrections: CorrectionsTerm,
+    corrections: CorrectionsTerm<'a>,
     raim: (f64, f64, f64, Option<f64>),
 ) -> NifResult<Term<'a>> {
     let epoch = decode_epoch(epoch)?;
@@ -614,7 +621,7 @@ pub fn precise_positioning_solve_float_epoch_with_raim<'a>(
     weights: WeightsTerm,
     solve_options: SolveOptionsTerm,
     tropo: TropoTerm,
-    corrections: CorrectionsTerm,
+    corrections: CorrectionsTerm<'a>,
     raim: (f64, f64, f64, Option<f64>),
 ) -> NifResult<Term<'a>> {
     let epoch = decode_epoch(epoch)?;
@@ -802,7 +809,7 @@ pub fn precise_positioning_correct_kinematic_state<'a>(
     covariance: Vec<Vec<f64>>,
     base: KinematicBaseConfigTerm,
     tropo: TropoTerm,
-    corrections: CorrectionsTerm,
+    corrections: CorrectionsTerm<'a>,
 ) -> NifResult<Term<'a>> {
     let epochs = decode_epochs(correction_epochs)?;
     let Some(epoch) = epochs.get(epoch_index as usize).cloned() else {
@@ -845,7 +852,7 @@ pub fn precise_positioning_solve_kinematic_ppp<'a>(
     epochs: Vec<EpochTerm>,
     base: KinematicBaseConfigTerm,
     tropo: TropoTerm,
-    corrections: CorrectionsTerm,
+    corrections: CorrectionsTerm<'a>,
 ) -> NifResult<Term<'a>> {
     let epochs = decode_epochs(epochs)?;
     let initial_position = decode_kinematic_state(base.0.clone()).position_m;
@@ -875,7 +882,7 @@ pub fn precise_positioning_solve_ppp_float<'a>(
     weights: WeightsTerm,
     solve_options: SolveOptionsTerm,
     tropo: TropoTerm,
-    corrections: CorrectionsTerm,
+    corrections: CorrectionsTerm<'a>,
     residual_screen: bool,
 ) -> NifResult<Term<'a>> {
     let epochs = decode_epochs(epochs)?;
@@ -906,7 +913,7 @@ pub fn precise_positioning_solve_ppp_float_detailed<'a>(
     weights: WeightsTerm,
     solve_options: SolveOptionsTerm,
     tropo: TropoTerm,
-    corrections: CorrectionsTerm,
+    corrections: CorrectionsTerm<'a>,
     residual_screen: bool,
 ) -> NifResult<Term<'a>> {
     let epochs = decode_epochs(epochs)?;
@@ -951,7 +958,7 @@ pub fn precise_positioning_solve_ppp_fixed<'a>(
     weights: WeightsTerm,
     solve_options: SolveOptionsTerm,
     tropo: TropoTerm,
-    corrections: CorrectionsTerm,
+    corrections: CorrectionsTerm<'a>,
     ambiguity: FixedAmbiguityTerm,
 ) -> NifResult<Term<'a>> {
     let epochs = decode_epochs(epochs)?;
@@ -982,7 +989,7 @@ pub fn precise_positioning_solve_ppp_fixed_detailed<'a>(
     weights: WeightsTerm,
     solve_options: SolveOptionsTerm,
     tropo: TropoTerm,
-    corrections: CorrectionsTerm,
+    corrections: CorrectionsTerm<'a>,
     ambiguity: FixedAmbiguityTerm,
 ) -> NifResult<Term<'a>> {
     let epochs = decode_epochs(epochs)?;
@@ -1021,7 +1028,7 @@ pub fn precise_positioning_solve_ppp_auto_init_float<'a>(
     weights: WeightsTerm,
     solve_options: SolveOptionsTerm,
     tropo: TropoTerm,
-    corrections: CorrectionsTerm,
+    corrections: CorrectionsTerm<'a>,
     residual_screen: bool,
 ) -> NifResult<Term<'a>> {
     let epochs = decode_epochs(epochs)?;
@@ -1113,7 +1120,7 @@ pub fn precise_positioning_solve_ppp_auto_init_fixed<'a>(
     weights: WeightsTerm,
     solve_options: SolveOptionsTerm,
     tropo: TropoTerm,
-    corrections: CorrectionsTerm,
+    corrections: CorrectionsTerm<'a>,
     residual_screen: bool,
     ambiguity: FixedAmbiguityTerm,
 ) -> NifResult<Term<'a>> {
@@ -1217,7 +1224,7 @@ pub fn precise_positioning_solve_ppp_auto_init_float_with_strategy<'a>(
     weights: WeightsTerm,
     solve_options: SolveOptionsTerm,
     tropo: TropoTerm,
-    corrections: CorrectionsTerm,
+    corrections: CorrectionsTerm<'a>,
     residual_screen: bool,
     strategy: String,
 ) -> NifResult<Term<'a>> {
@@ -1308,7 +1315,7 @@ pub fn precise_positioning_solve_ppp_auto_init_fixed_with_strategy<'a>(
     weights: WeightsTerm,
     solve_options: SolveOptionsTerm,
     tropo: TropoTerm,
-    corrections: CorrectionsTerm,
+    corrections: CorrectionsTerm<'a>,
     residual_screen: bool,
     ambiguity: FixedAmbiguityTerm,
     strategy: String,
@@ -1452,32 +1459,50 @@ fn has_ppp_precomputed_options(options: &ppp::PppCorrectionsOptions) -> bool {
         || options.code_bias.is_some()
 }
 
+fn unsupported_ppp_option(options: &ppp::PppCorrectionsOptions) -> rustler::Atom {
+    if options.solid_earth_tide {
+        atoms::solid_earth_tide()
+    } else if options.pole_tide.is_some() {
+        atoms::pole_tide()
+    } else if options.ocean_loading.is_some() {
+        atoms::ocean_loading()
+    } else if options.phase_windup {
+        atoms::phase_windup()
+    } else if options.satellite_antenna.is_some() {
+        atoms::satellite_antenna()
+    } else {
+        atoms::code_bias()
+    }
+}
+
 fn auto_init_range_corrections(
     sp3: Option<&sidereon_core::ephemeris::Sp3>,
     epochs: &[core::FloatEpoch],
     options: &PppAutoInitOptions,
     corrections: &DecodedCorrections,
 ) -> NifResult<core::RangeCorrections> {
-    let reference_position = match options.initial_guess {
-        Some(guess) => guess.position_m,
-        None => [
-            options.spp_initial_guess[0],
-            options.spp_initial_guess[1],
-            options.spp_initial_guess[2],
-        ],
-    };
-    let ppp = match sp3 {
-        Some(sp3) => {
-            core::build_ppp_lookup(sp3, epochs, reference_position, &corrections.ppp_options)
-                .map_err(crate::ppp_corrections::encode_ppp_corrections_error)?
-        }
-        None if !has_ppp_precomputed_options(&corrections.ppp_options) => {
-            core::PppCorrectionLookup::default()
-        }
-        None => {
-            return Err(Error::Term(Box::new(
-                "PPP precomputed corrections require an SP3 source",
-            )));
+    let ppp = if !has_ppp_precomputed_options(&corrections.ppp_options) {
+        core::PppCorrectionLookup::default()
+    } else {
+        let reference_position = match options.initial_guess {
+            Some(guess) => guess.position_m,
+            None => [
+                options.spp_initial_guess[0],
+                options.spp_initial_guess[1],
+                options.spp_initial_guess[2],
+            ],
+        };
+        match sp3 {
+            Some(sp3) => {
+                core::build_ppp_lookup(sp3, epochs, reference_position, &corrections.ppp_options)
+                    .map_err(crate::ppp_corrections::encode_ppp_corrections_error)?
+            }
+            None => {
+                return Err(Error::Term(Box::new((
+                    atoms::unsupported_option(),
+                    unsupported_ppp_option(&corrections.ppp_options),
+                ))));
+            }
         }
     };
     Ok(core::RangeCorrections {
@@ -1494,13 +1519,17 @@ fn direct_range_corrections(
     reference_position: [f64; 3],
     corrections: &DecodedCorrections,
 ) -> NifResult<core::RangeCorrections> {
-    let ppp = core::build_ppp_lookup(
-        &handle.sp3,
-        epochs,
-        reference_position,
-        &corrections.ppp_options,
-    )
-    .map_err(crate::ppp_corrections::encode_ppp_corrections_error)?;
+    let ppp = if !has_ppp_precomputed_options(&corrections.ppp_options) {
+        core::PppCorrectionLookup::default()
+    } else {
+        core::build_ppp_lookup(
+            &handle.sp3,
+            epochs,
+            reference_position,
+            &corrections.ppp_options,
+        )
+        .map_err(crate::ppp_corrections::encode_ppp_corrections_error)?
+    };
     Ok(core::RangeCorrections {
         receiver_antenna: corrections.receiver_antenna.clone(),
         sat_clock_relativity: corrections.sat_clock_relativity,
@@ -1977,7 +2006,7 @@ fn decode_fixed_ambiguity(term: FixedAmbiguityTerm) -> core::FixedAmbiguityOptio
     options
 }
 
-fn decode_corrections(term: CorrectionsTerm) -> NifResult<DecodedCorrections> {
+fn decode_corrections(term: CorrectionsTerm<'_>) -> NifResult<DecodedCorrections> {
     let (
         sat_clock_relativity,
         satellite_clock,
