@@ -155,7 +155,8 @@ fn vec3(value: [f64; 3]) -> Vec3 {
 }
 
 pub(crate) fn options(term: OptionsTerm, mode: ValidityMode) -> NifResult<OrbitFitOptions> {
-    let force_model = crate::propagation::covariance_force_model_kind(&term.forces)?;
+    let force_model = crate::propagation::covariance_force_model_kind(&term.forces)
+        .map_err(|_| rustler::Error::Term(Box::new(atoms::invalid_option())))?;
     let linear_solve = match term.linear_solve.as_deref() {
         None => None,
         Some("nalgebra_lu") => Some(TrustRegionSolve::NalgebraLu),
@@ -226,7 +227,8 @@ pub(crate) fn options(term: OptionsTerm, mode: ValidityMode) -> NifResult<OrbitF
     options.drag = term
         .drag
         .map(crate::drag::DragParametersTerm::decode_with_reason)
-        .transpose()?;
+        .transpose()
+        .map_err(|_| rustler::Error::Term(Box::new(atoms::invalid_option())))?;
     options.space_weather = match (term.space_weather, term.space_weather_fixed) {
         (Some(_), Some(_)) => return Err(rustler::Error::Term(Box::new(atoms::invalid_option()))),
         (Some(table), None) => Some(table_source(&table, term.space_weather_policy)),

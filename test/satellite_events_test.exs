@@ -27,6 +27,7 @@ defmodule Sidereon.GNSS.SatelliteEventsTest do
   alias Sidereon.OrbitDetermination
   alias Sidereon.OrbitDetermination.OrbitFitOptions
   alias Sidereon.Propagator.{IntegratorOptions, PropagationContext}
+  alias Sidereon.SpaceWeather
 
   @golden_path Path.join(__DIR__, "fixtures/core_goldens/satellite_events.json")
   @oracle_path Path.join(__DIR__, "fixtures/rtk/rtklib_ephpos_post_event_seed.json")
@@ -34,6 +35,7 @@ defmodule Sidereon.GNSS.SatelliteEventsTest do
   @sp3_005 Path.join(__DIR__, "fixtures/sp3/IGS0OPSFIN_20240050000_01D_15M_ORB_G03_G04_G05.SP3")
   @sp3_006 Path.join(__DIR__, "fixtures/sp3/IGS0OPSFIN_20240060000_01D_15M_ORB_G03_G04_G05.SP3")
   @nav_005 Path.join(__DIR__, "fixtures/nav/BRDC00IGS_R_20240050000_01D_MN_G03_G04_G05.rnx")
+  @space_weather_csv Path.join(__DIR__, "fixtures/space_weather/drag_arc.csv")
 
   defp float_hex(value) when is_float(value) do
     <<bits::unsigned-64>> = <<value::float-64>>
@@ -709,6 +711,7 @@ defmodule Sidereon.GNSS.SatelliteEventsTest do
         Thresholds.new(0.0, 10.0),
         Thresholds.new(:nan, 10.0),
         %{cond_cutoff: 100.0, gdop_cutoff: -1.0},
+        %{cond_cutoff: 100.0, gdop_cutoff: 10.0, bogus: 1.0},
         :bad_thresholds
       ]
 
@@ -737,13 +740,113 @@ defmodule Sidereon.GNSS.SatelliteEventsTest do
       assert {:error, %SatelliteEventError{kind: :invalid_option, detail: %{field: "gap_fit.bogus"}}} =
                SatelliteEvents.sp3_orbit_events([sp3_004], gap_fit: [bogus: 1])
 
+      assert {:error, %SatelliteEventError{kind: :invalid_option, detail: %{field: "bogus"}}} =
+               SatelliteEvents.sp3_orbit_events([sp3_004], bogus: 1)
+
       assert {:error, %SatelliteEventError{kind: :invalid_option, detail: %{field: "gap_fit.fit"}}} =
                SatelliteEvents.sp3_orbit_events([sp3_004], gap_fit: [fit: [forces: [:not_a_force]]])
+
+      assert {:error, :invalid_option} =
+               OrbitDetermination.fit_sp3_precise_orbit_with_validity(
+                 sp3_004,
+                 "G04",
+                 [forces: [:not_a_force]],
+                 :permissive
+               )
 
       assert {:error, %SatelliteEventError{kind: :invalid_option, detail: %{field: "gap_fit.fit.space_weather_policy"}}} =
                SatelliteEvents.sp3_orbit_events([sp3_004],
                  gap_fit: [fit: [space_weather_policy: [allow_monthly_predicted: true]]]
                )
+
+      {:ok, sw_table} = @space_weather_csv |> File.read!() |> SpaceWeather.parse()
+
+      # Unknown keys and non-boolean values in space_weather_policy must be refused, not dropped or leaked
+      for {bad_policy, expected_field} <- [
+            {[typo: true], "gap_fit.fit.space_weather_policy.typo"},
+            {[allow_interpolated: :yes], "gap_fit.fit.space_weather_policy.allow_interpolated"},
+            {%SpaceWeather.Policy{allow_interpolated: :yes}, "gap_fit.fit.space_weather_policy.allow_interpolated"}
+          ] do
+        assert {:error, %SatelliteEventError{kind: :invalid_option, detail: %{field: ^expected_field}}} =
+                 SatelliteEvents.sp3_orbit_events([sp3_004],
+                   satellites: {:satellites, ["G04"]},
+                   gap_fit: [fit: [space_weather: sw_table, space_weather_policy: bad_policy]]
+                 )
+
+        assert {:error, :invalid_option} =
+                 OrbitDetermination.fit_sp3_precise_orbit_with_validity(
+                   sp3_004,
+                   "G04",
+                   [forces: [:twobody], space_weather: sw_table, space_weather_policy: bad_policy],
+                   :permissive
+                 )
+      end
+
+      assert {:ok, _} =
+               SatelliteEvents.sp3_orbit_events([sp3_004],
+                 satellites: {:satellites, ["G04"]},
+                 gap_fit: [fit: [space_weather: sw_table, space_weather_policy: [allow_interpolated: true]]]
+               )
+
+      # Malformed IntegratorOptions fields must return typed errors rather than raw NIF decode strings
+      base_int = IntegratorOptions.default()
+
+      for {bad_int, expected_field} <- [
+            {%{base_int | method: :bogus}, "gap_fit.fit.integrator_options.method"},
+            {%{base_int | max_steps: -1}, "gap_fit.fit.integrator_options.max_steps"},
+            {%{base_int | dense_output: :yes}, "gap_fit.fit.integrator_options.dense_output"},
+            {%{base_int | abs_tol: :nan}, "gap_fit.fit.integrator_options.abs_tol"},
+            {%{base_int | min_step: 1000.0, max_step: 10.0}, "gap_fit.fit.integrator_options.min_step"}
+          ] do
+        assert {:error, %SatelliteEventError{kind: :invalid_option, detail: %{field: ^expected_field}}} =
+                 SatelliteEvents.sp3_orbit_events([sp3_004],
+                   satellites: {:satellites, ["G04"]},
+                   gap_fit: [fit: [integrator_options: bad_int]]
+                 )
+
+        assert {:error, :invalid_option} =
+                 OrbitDetermination.fit_sp3_precise_orbit_with_validity(
+                   sp3_004,
+                   "G04",
+                   [forces: [:twobody], integrator_options: bad_int],
+                   :permissive
+                 )
+      end
+
+      # Malformed Drag.Parameters fields must return typed errors rather than raw NIF decode strings
+      bad_drag = %Drag.Parameters{
+        bc_factor_m2_kg: -1.0,
+        space_weather: %Drag.SpaceWeather{f107: 150.0, f107a: 150.0, ap: 15.0},
+        cutoff_altitude_km: 1000.0
+      }
+
+      assert {:error, %SatelliteEventError{kind: :invalid_option, detail: %{field: "gap_fit.fit"}}} =
+               SatelliteEvents.sp3_orbit_events([sp3_004],
+                 satellites: {:satellites, ["G04"]},
+                 gap_fit: [fit: [drag: bad_drag]]
+               )
+
+      assert {:error, :invalid_option} =
+               OrbitDetermination.fit_sp3_precise_orbit_with_validity(
+                 sp3_004,
+                 "G04",
+                 [forces: [:twobody], drag: bad_drag],
+                 :permissive
+               )
+
+      # Malformed GapFitOptions top-level fields must return typed SatelliteEventError
+      for {bad_gap_fit, expected_field} <- [
+            {[min_side_samples: -1], "gap_fit.min_side_samples"},
+            {[min_side_samples: :bad], "gap_fit.min_side_samples"},
+            {[validity: :bogus], "gap_fit.validity"},
+            {[side_s: :bogus], "gap_fit.side_s"}
+          ] do
+        assert {:error, %SatelliteEventError{kind: :invalid_option, detail: %{field: ^expected_field}}} =
+                 SatelliteEvents.sp3_orbit_events([sp3_004],
+                   satellites: {:satellites, ["G04"]},
+                   gap_fit: bad_gap_fit
+                 )
+      end
 
       {:ok, provider} = Sidereon.Iers2010EarthOrientationProvider.new([])
 

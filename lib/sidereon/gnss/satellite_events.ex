@@ -13,6 +13,7 @@ defmodule Sidereon.GNSS.SatelliteEvents do
   alias Sidereon.NifCall
   alias Sidereon.OrbitDetermination
   alias Sidereon.OrbitDetermination.OrbitFitOptions
+  alias Sidereon.Validation.Numbers
 
   @type maybe_non_finite :: number() | :infinity | :neg_infinity | :nan
   @type satellite_id :: String.t() | {atom() | String.t(), pos_integer()}
@@ -828,24 +829,25 @@ defmodule Sidereon.GNSS.SatelliteEvents do
   end
 
   defp encode_gap_fit(%GapFitOptions{} = opts) do
-    fit_res =
-      case opts.fit do
-        nil -> {:ok, nil}
-        fit_opts -> OrbitDetermination.encode_fit_options_detailed(fit_opts)
-      end
-
-    case fit_res do
-      {:ok, fit} ->
-        {:ok,
-         %{
-           side_s: encode_maybe_non_finite(opts.side_s),
-           min_side_samples: opts.min_side_samples,
-           max_gap_s: encode_maybe_non_finite(opts.max_gap_s),
-           bound_m: encode_maybe_non_finite(opts.bound_m),
-           fit: fit,
-           validity: opts.validity
-         }}
-
+    with {:ok, side_s} <- encode_gap_fit_float(opts.side_s, "gap_fit.side_s"),
+         {:ok, min_side_samples} <-
+           Numbers.integer(opts.min_side_samples, :usize,
+             on_error: fn _ -> {"gap_fit.min_side_samples", "must be a non-negative integer"} end
+           ),
+         {:ok, max_gap_s} <- encode_gap_fit_float(opts.max_gap_s, "gap_fit.max_gap_s"),
+         {:ok, bound_m} <- encode_gap_fit_float(opts.bound_m, "gap_fit.bound_m"),
+         {:ok, validity} <- encode_gap_fit_validity(opts.validity),
+         {:ok, fit} <- encode_gap_fit_fit(opts.fit) do
+      {:ok,
+       %{
+         side_s: side_s,
+         min_side_samples: min_side_samples,
+         max_gap_s: max_gap_s,
+         bound_m: bound_m,
+         fit: fit,
+         validity: validity
+       }}
+    else
       {:error, {field, reason}} ->
         invalid_option_error(field, reason)
     end
@@ -853,6 +855,32 @@ defmodule Sidereon.GNSS.SatelliteEvents do
 
   defp encode_gap_fit(_other),
     do: invalid_option_error("gap_fit", "must be a GapFitOptions struct, keyword list, or nil")
+
+  defp encode_gap_fit_float(value, field) do
+    Numbers.float_or_non_finite_atom(value, on_error: fn _ -> {field, "not a valid number"} end)
+  end
+
+  defp encode_opt_gap_fit_float(nil, _field), do: {:ok, nil}
+  defp encode_opt_gap_fit_float(value, field), do: encode_gap_fit_float(value, field)
+
+  defp encode_gap_fit_validity(validity) when validity in [:strict, :permissive], do: {:ok, validity}
+  defp encode_gap_fit_validity(_other), do: {:error, {"gap_fit.validity", "must be :strict or :permissive"}}
+
+  defp encode_gap_fit_fit(nil), do: {:ok, nil}
+  defp encode_gap_fit_fit(fit_opts), do: OrbitDetermination.encode_fit_options_detailed(fit_opts)
+
+  defp encode_selection_checked(:all), do: {:ok, :all}
+
+  defp encode_selection_checked({:system, system}) when is_atom(system) or is_binary(system),
+    do: {:ok, {:system, system_letter(system)}}
+
+  defp encode_selection_checked({:satellites, sats}) when is_list(sats) do
+    {:ok, {:satellites, Enum.map(sats, &normalize_satellite_id/1)}}
+  rescue
+    _ -> {:error, {"satellites", "invalid satellite selection"}}
+  end
+
+  defp encode_selection_checked(_other), do: {:error, {"satellites", "invalid satellite selection"}}
 
   defp invalid_option_error(field, reason) do
     {:error,
@@ -864,20 +892,42 @@ defmodule Sidereon.GNSS.SatelliteEvents do
   end
 
   defp encode_sp3_orbit_options(opts) when is_list(opts) do
-    Sp3OrbitEventOptions.default() |> struct!(opts) |> encode_sp3_orbit_options()
+    if Keyword.keyword?(opts) do
+      case Enum.find(opts, fn {key, _} ->
+             key not in [:satellites, :product_disagreement_bound_m, :hold_out_tolerance_m, :gap_fit]
+           end) do
+        {unknown, _} ->
+          invalid_option_error(Atom.to_string(unknown), "unknown sp3 orbit event option")
+
+        nil ->
+          Sp3OrbitEventOptions.default() |> struct!(opts) |> encode_sp3_orbit_options()
+      end
+    else
+      invalid_option_error("options", "must be an Sp3OrbitEventOptions struct or keyword list")
+    end
   end
 
   defp encode_sp3_orbit_options(%Sp3OrbitEventOptions{} = opts) do
-    with {:ok, gap_fit} <- encode_gap_fit(opts.gap_fit) do
+    with {:ok, satellites} <- encode_selection_checked(opts.satellites),
+         {:ok, disagreement} <-
+           encode_opt_gap_fit_float(opts.product_disagreement_bound_m, "product_disagreement_bound_m"),
+         {:ok, hold_out} <- encode_opt_gap_fit_float(opts.hold_out_tolerance_m, "hold_out_tolerance_m"),
+         {:ok, gap_fit} <- encode_gap_fit(opts.gap_fit) do
       {:ok,
        %{
-         satellites: encode_selection(opts.satellites),
-         product_disagreement_bound_m: encode_opt_float(opts.product_disagreement_bound_m),
-         hold_out_tolerance_m: encode_opt_float(opts.hold_out_tolerance_m),
+         satellites: satellites,
+         product_disagreement_bound_m: disagreement,
+         hold_out_tolerance_m: hold_out,
          gap_fit: gap_fit
        }}
+    else
+      {:error, %SatelliteEventError{}} = err -> err
+      {:error, {field, reason}} -> invalid_option_error(field, reason)
     end
   end
+
+  defp encode_sp3_orbit_options(_other),
+    do: invalid_option_error("options", "must be an Sp3OrbitEventOptions struct or keyword list")
 
   defp encode_clock_jump_options(opts) when is_list(opts) do
     ClockJumpOptions.default() |> struct!(opts) |> encode_clock_jump_options()
@@ -905,7 +955,4 @@ defmodule Sidereon.GNSS.SatelliteEvents do
       max_extrapolation_s: encode_maybe_non_finite(opts.max_extrapolation_s)
     }
   end
-
-  defp encode_opt_float(nil), do: nil
-  defp encode_opt_float(v), do: encode_maybe_non_finite(v)
 end
