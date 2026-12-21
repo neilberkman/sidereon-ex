@@ -364,16 +364,56 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `Sidereon.Atmosphere.density/2,3`, `Sidereon.Drag` (`acceleration/2`,
   `estimate_decay/2,3`, `estimate_decay_with_context/3,4`,
   `estimate_decay_with_source_and_context/4,5`), and numerical drag propagation
-  follow the NRLMSISE-00 Fortran formulation, fixing the switch handling that
-  counted the daily magnetic term twice when `switches[9]` is `2` (up to 2e4
-  relative in density and 8e-1 in temperature in the underlying model) and the
-  200 km helium boundary condition (up to 2e-2 relative in helium and 1e-6 in
-  total mass density). Realistic densities change by up to 2e-14 relative (up to
-  8e-11 relative in decay altitude and 9e-12 in state), and latitudes outside
-  `[-90, 90]` degrees, days of year outside `1..=366`, negative densities or
-  non-positive temperatures, and missing magnetic-history arrays in 3-hour Ap
-  mode are refused with `{:error, {:nif_error, :out_of_domain}}` or
-  `:missing_ap_array`.
+  equal the NRL Fortran source of NRLMSISE-00, compiled in double precision, bit
+  for bit. At exactly 200 km helium now gets its turbopause and chemistry
+  correction, which changes total mass density by up to 2e-6 relative. At other
+  altitudes, the derived local solar time, also used for drag at epochs without
+  a split TT, changes densities by up to 3e-14 relative, and by up to 1e-7 right
+  at local midnight.
+- `Sidereon.Atmosphere.density/2,3` now refuses latitudes outside `[-90, 90]`
+  degrees with `{:error, {:nif_error, :out_of_domain}}`. Every finite result is
+  returned, a negative density included: below 62.5 km, inputs with an `:ap`
+  above about 590 that were refused now give a result.
+- `Sidereon.Astro.Anomaly` (`mean_to_eccentric/2`, `eccentric_to_mean/2`,
+  `eccentric_to_true/2`, `true_to_eccentric/2`, `mean_to_true/2`,
+  `true_to_mean/2`, `solve_kepler/2`, and `propagate_kepler/2,3`) is more
+  accurate near parabolic orbits and for large angles. Realistic results change
+  by up to 2e-10 rad for ellipses and 2e-7 relative for open orbits, and
+  `propagate_kepler/2,3` by up to 2e-13 rad. `iterations` of `solve_kepler/2` is
+  the count to convergence, zero for parabolic and circular orbits.
+- `Sidereon.OrbitalElements.rv2coe/2,3`, `coe2rv/1,2`, and
+  `Sidereon.Astro.Relative.mean_motion_from_state/1` are more accurate for
+  near-circular, near-equatorial, and near-parabolic orbits. Realistic angles
+  change by up to 2e-8 rad, the semi-major axis by up to 3e-14 relative, and
+  positions and velocities by up to 4e-15 relative.
+- `Sidereon.Astro.Equinoctial` (`rv2eq/2,3,4`, `eq2rv/1,2`, `rv2mee/2,3,4`,
+  `mee2rv/1,2`, `coe2eq/1,2`, `eq2coe/1`, `coe2mee/1,2`, `mee2coe/1`,
+  `eq2mee/1`, and `mee2eq/1`) changes realistic angles by up to 2e-10 rad,
+  inclination components by up to 7e-9, and positions and velocities by up to
+  2e-10 relative. `eq2coe/1` derives `arglat` and `truelon` of circular orbits
+  from the true longitude, and `lambda` of a hyperbolic orbit no longer has an
+  offset of `2*pi` when `raan + argp` is `2*pi` or more. Inputs at the
+  inclination pole of the retrograde factor are now refused by `eq2coe/1`,
+  `eq2rv/1,2`, `eq2mee/1`, `mee2coe/1`, `mee2rv/1,2`, and `mee2eq/1` too.
+- `Sidereon.IOD.gibbs/3` velocities change by up to 2e-15 relative, and
+  `Sidereon.IOD.gauss/15` by up to 5e-11 relative on ordinary arcs and 2e-5 on
+  short ones. `Sidereon.IOD.hgibbs/6` keeps its velocities; its angles change by
+  up to 1e-14 rad. `gauss/15` now accepts orbits beyond the geostationary
+  altitude and epochs in any order. `gibbs/3` refuses collinear pairs on the same
+  side and positions that no conic section joins (`:orbit_not_possible`).
+- `Sidereon.Lambert.solve/7` solves every transfer with one universal
+  time-of-flight equation. End velocities without a full revolution change by up
+  to 2e-4 relative on elliptical and 4e-3 on strongly hyperbolic long-way
+  transfers, closer to high-precision solutions in every measured case.
+- The two-body conversions, initial orbit determination, and
+  `Sidereon.Lambert.solve/7` refuse inputs far beyond any orbit with their
+  existing errors, for example lengths outside `[1e-9, 1e15]` km or angles above
+  1e9 rad, and position and velocity on one line. Components below 1e-20 of their
+  vector count as zero. The documentation of each call gives its range.
+- `Sidereon.SGP4.fit_tle/1,2` starts from the new equinoctial conversion, and the
+  precise-orbit fits of `Sidereon.OrbitDetermination` without an initial state
+  from the new Herrick-Gibbs estimate, so their results can change in the last
+  digits.
 - Site-wise VMF1 mapping (`Sidereon.GNSS.Troposphere` `mapping/4,5`,
   `mapping_detailed/4,5`, `mapping_at_rtklib_epoch/4,5`,
   `mapping_at_rtklib_epoch_detailed/4,5`, `Sidereon.GNSS.Observables`
@@ -401,7 +441,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and `cw_propagate/3` by up to 2e-11 relative in position norm and 4e-12 in
   velocity norm, returns the exact input state at `dt = 0`, and refuses
   extreme-scale states whose true propagated coordinates overflow binary64.
-- Upgraded engine dependencies to revision `fbb7ffc5ea30b92f75053e7d779f8ed791d51e69`.
+- Upgraded engine dependencies to revision `4ffa8c41f4f44da4548cddd043e8d7d4dcff51f7`.
 - Upgraded engine dependencies to revision `f0fe72d92fd0541c867093e6a074befef2382126`:
   - `Sidereon.GNSS.Broadcast.parse/2` and `load/2` retain RINEX 4 BeiDou
     B-CNAV1/2/3 (`CNV1`, `CNV2`, `CNV3`) and NavIC L1 (`L1NV`) ephemeris records
@@ -563,6 +603,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- `Sidereon.Astro.Equinoctial.eq2rv/1,2` and `mee2rv/1,2` return
+  `{:error, :invalid_input}` for refused elements. Before, they returned
+  `{:ok, %{position_km: :error, velocity_km_s: :invalid_input}}`, and the
+  variants with `!` returned that map.
+- `Sidereon.GNSS.SatelliteEvents.sp3_orbit_events/1,2` returns a
+  `SatelliteEventError` of kind `:gap_fit_options`, with the refusal of the orbit
+  fit in `detail.source`, when no samples can be fitted with the options in
+  `gap_fit.fit`, with or without a gap in the series. Before, every gap was
+  listed as untested with reason `:fit_failed` and a maneuver in it stayed
+  unseen. A fit that fails on the samples of one gap is still listed for that
+  gap.
 - Converted non-UTC `%DateTime{}` values to UTC using their own `utc_offset`
   and `std_offset` (without requiring a time zone database) across every public
   call that accepts a `DateTime`, instead of reading local wall-clock calendar
