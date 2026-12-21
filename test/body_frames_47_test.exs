@@ -888,6 +888,66 @@ defmodule Sidereon.BodyFrames47Test do
     end
   end
 
+  test "non-UTF-8 binaries return typed errors across BodyFrames entry points" do
+    {:ok, mars_angles} = BodyFrames.iau_orientation_angles(:mars, 0.0)
+    pool = BinaryPckKernels.new()
+
+    # Valid UTF-8 case-insensitive body strings continue to succeed
+    assert {:ok, %BodyFixedFrame{kind: :iau, body: :mars}} = BodyFixedFrame.iau("Mars")
+    assert {:ok, %{body: :mars}} = BodyFrames.iau_body_info("MARS")
+    assert {:ok, :west} = BodyFrames.positive_longitude_sense_for_iau_body("Mars")
+    assert {:ok, %BodyEllipsoid{}} = BodyEllipsoid.from_iau_body("Mars")
+    assert {:ok, %IauOrientationAngles{body: :mars}} = BodyFrames.iau_orientation_angles("Mars", 0.0)
+    assert {:ok, %BodyOrientation{}} = BodyFrames.iau_orientation("Mars", 0.0)
+    assert {:ok, _} = IauOrientationAngles.prime_meridian_0_2pi_rad(%{mars_angles | body: "Mars"})
+    assert {:ok, _} = IauOrientationAngles.pole_ra_0_2pi_rad(%{mars_angles | body: "Mars"})
+    assert {:ok, %BodyOrientation{}} = IauOrientationAngles.to_orientation(%{mars_angles | body: "Mars"})
+
+    for bad_utf8 <- [<<255, 255>>, <<255>>, <<0xC0, 0xAF>>, <<0xED, 0xA0, 0x80>>] do
+      bad_angles = %{mars_angles | body: bad_utf8}
+
+      assert {:error, %BodyFrameError{kind: :invalid_input}} = BodyFixedFrame.iau(bad_utf8)
+      assert {:error, %BodyFrameError{kind: :invalid_input}} = IauOrientationAngles.prime_meridian_0_2pi_rad(bad_angles)
+      assert {:error, %BodyFrameError{kind: :invalid_input}} = IauOrientationAngles.pole_ra_0_2pi_rad(bad_angles)
+      assert {:error, %BodyFrameError{kind: :invalid_input}} = IauOrientationAngles.to_orientation(bad_angles)
+      assert {:error, %BodyFrameError{kind: :invalid_input}} = BodyEllipsoid.from_iau_body(bad_utf8)
+      assert {:error, %BodyFrameError{kind: :invalid_input}} = BodyFrames.iau_body_info(bad_utf8)
+
+      assert {:error, %BodyFrameError{kind: :invalid_input}} =
+               BodyFrames.positive_longitude_sense_for_iau_body(bad_utf8)
+
+      assert {:error, %BodyFrameError{kind: :invalid_input}} = BodyFrames.iau_orientation_angles(bad_utf8, 0.0)
+      assert {:error, %BodyFrameError{kind: :invalid_input}} = BodyFrames.iau_orientation(bad_utf8, 0.0)
+
+      # Non-UTF-8 epoch and PCK path inputs also return typed errors
+      assert {:error, %BodyFrameError{kind: :invalid_input}} = BodyFrames.iau_orientation_angles(:mars, bad_utf8)
+      assert {:error, %BodyFrameError{kind: :invalid_input}} = BodyFrames.iau_orientation(:mars, bad_utf8)
+      assert {:error, %BodyFrameError{kind: :invalid_input}} = BodyFrames.iau_orientation_by_naif_id(499, bad_utf8)
+      assert {:error, %PckError{kind: :invalid_field}} = BinaryPck.load(bad_utf8)
+      assert {:error, %PckError{kind: :invalid_field}} = BinaryPckKernels.load(pool, bad_utf8)
+
+      # Underlying NIFs decode body_label safely without raising :badarg
+      assert {:error, %{kind: :invalid_input}} = Sidereon.NIF.body_frames_iau_body_info(bad_utf8)
+
+      assert {:error, %{kind: :invalid_input}} =
+               Sidereon.NIF.body_frames_iau_orientation_angles(bad_utf8, {:et_tdb_s, 0.0})
+
+      assert {:error, %{kind: :invalid_input}} =
+               Sidereon.NIF.body_frames_iau_angles_prime_meridian_0_2pi_rad(bad_utf8, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+
+      assert {:error, %{kind: :invalid_input}} =
+               Sidereon.NIF.body_frames_iau_angles_pole_ra_0_2pi_rad(bad_utf8, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+
+      assert {:error, %{kind: :invalid_input}} =
+               Sidereon.NIF.body_frames_iau_angles_to_orientation(bad_utf8, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+
+      assert {:error, %{kind: :invalid_input}} =
+               Sidereon.NIF.body_frames_iau_orientation(bad_utf8, {:et_tdb_s, 0.0})
+
+      assert {:error, %{kind: :invalid_input}} = Sidereon.NIF.body_frames_ellipsoid_from_iau_body(bad_utf8)
+    end
+  end
+
   defp assert_pgr_matches(%PlanetographicPosition{} = actual, exp) do
     assert_f64_bits(actual.longitude_rad, exp["lon_rad"])
     assert_f64_bits(actual.latitude_rad, exp["lat_rad"])
