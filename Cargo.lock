@@ -627,7 +627,7 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 [[package]]
 name = "sidereon"
 version = "4.6.0"
-source = "git+https://github.com/neilberkman/sidereon?rev=fbb7ffc5ea30b92f75053e7d779f8ed791d51e69#fbb7ffc5ea30b92f75053e7d779f8ed791d51e69"
+source = "git+https://github.com/neilberkman/sidereon?rev=4ffa8c41f4f44da4548cddd043e8d7d4dcff51f7#4ffa8c41f4f44da4548cddd043e8d7d4dcff51f7"
 dependencies = [
  "crc32fast",
  "flate2",
@@ -637,7 +637,7 @@ dependencies = [
 [[package]]
 name = "sidereon-core"
 version = "4.6.0"
-source = "git+https://github.com/neilberkman/sidereon?rev=fbb7ffc5ea30b92f75053e7d779f8ed791d51e69#fbb7ffc5ea30b92f75053e7d779f8ed791d51e69"
+source = "git+https://github.com/neilberkman/sidereon?rev=4ffa8c41f4f44da4548cddd043e8d7d4dcff51f7#4ffa8c41f4f44da4548cddd043e8d7d4dcff51f7"
 dependencies = [
  "approx",
  "cc",
@@ -748,7 +748,7 @@ dependencies = [
 [[package]]
 name = "trust-region-least-squares"
 version = "0.13.1"
-source = "git+https://github.com/neilberkman/sidereon?rev=fbb7ffc5ea30b92f75053e7d779f8ed791d51e69#fbb7ffc5ea30b92f75053e7d779f8ed791d51e69"
+source = "git+https://github.com/neilberkman/sidereon?rev=4ffa8c41f4f44da4548cddd043e8d7d4dcff51f7#4ffa8c41f4f44da4548cddd043e8d7d4dcff51f7"
 dependencies = [
  "approx",
  "libloading 0.8.9",
