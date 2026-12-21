@@ -903,10 +903,17 @@ defmodule Sidereon.GNSS.PrecisePositioning do
         raim
       ]
 
-      result =
+      nif_fun =
         case kind do
-          :fde_float_epoch -> apply(NIF, :precise_positioning_fde_float_epoch, arguments)
-          :solve_float_epoch_with_raim -> apply(NIF, :precise_positioning_solve_float_epoch_with_raim, arguments)
+          :fde_float_epoch -> :precise_positioning_fde_float_epoch
+          :solve_float_epoch_with_raim -> :precise_positioning_solve_float_epoch_with_raim
+        end
+
+      result =
+        try do
+          apply(NIF, nif_fun, arguments)
+        rescue
+          e in ErlangError -> NifCall.error(e, __STACKTRACE__, nif_fun)
         end
 
       case result do
@@ -934,25 +941,33 @@ defmodule Sidereon.GNSS.PrecisePositioning do
 
       case kind do
         :correct ->
-          NIF.precise_positioning_correct_kinematic_state(
-            sp3.handle,
-            terms,
-            epoch_index,
-            state,
-            covariance,
-            base,
-            core_tropo_term(tropo),
-            core_corrections_term(tropo)
-          )
+          try do
+            NIF.precise_positioning_correct_kinematic_state(
+              sp3.handle,
+              terms,
+              epoch_index,
+              state,
+              covariance,
+              base,
+              core_tropo_term(tropo),
+              core_corrections_term(tropo)
+            )
+          rescue
+            e in ErlangError -> NifCall.error(e, __STACKTRACE__, :precise_positioning_correct_kinematic_state)
+          end
 
         :solve ->
-          NIF.precise_positioning_solve_kinematic_ppp(
-            sp3.handle,
-            terms,
-            base,
-            core_tropo_term(tropo),
-            core_corrections_term(tropo)
-          )
+          try do
+            NIF.precise_positioning_solve_kinematic_ppp(
+              sp3.handle,
+              terms,
+              base,
+              core_tropo_term(tropo),
+              core_corrections_term(tropo)
+            )
+          rescue
+            e in ErlangError -> NifCall.error(e, __STACKTRACE__, :precise_positioning_solve_kinematic_ppp)
+          end
       end
     end
   end
@@ -1037,6 +1052,8 @@ defmodule Sidereon.GNSS.PrecisePositioning do
       {:ok, payload} -> {:ok, core_single_solution(payload, obs, tropo)}
       {:error, _reason} = err -> err
     end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :precise_positioning_solve_float)
   end
 
   defp core_epoch_terms(epochs, tropo) do
@@ -2097,6 +2114,8 @@ defmodule Sidereon.GNSS.PrecisePositioning do
       {:ok, payload} -> {:ok, core_multi_solution(payload, epochs, tropo)}
       {:error, _reason} = err -> err
     end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :precise_positioning_solve_ppp_float)
   end
 
   defp solve_ppp_float_detailed_core(%SP3{handle: handle}, epochs, initial, weights, tropo, solve_opts, screen?) do
@@ -2115,6 +2134,8 @@ defmodule Sidereon.GNSS.PrecisePositioning do
       {:ok, payload} -> {:ok, core_multi_solution(payload, epochs, tropo)}
       {:error, _reason} = err -> err
     end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :precise_positioning_solve_ppp_float_detailed)
   end
 
   defp solve_ppp_fixed_core(
@@ -2143,6 +2164,8 @@ defmodule Sidereon.GNSS.PrecisePositioning do
       {:ok, payload} -> {:ok, core_fixed_solution(payload, epochs, tropo)}
       {:error, _reason} = err -> err
     end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :precise_positioning_solve_ppp_fixed)
   end
 
   defp solve_ppp_fixed_detailed_core(
@@ -2171,6 +2194,8 @@ defmodule Sidereon.GNSS.PrecisePositioning do
       {:ok, payload} -> {:ok, core_fixed_solution(payload, epochs, tropo)}
       {:error, _reason} = err -> err
     end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :precise_positioning_solve_ppp_fixed_detailed)
   end
 
   defp solve_ppp_auto_init_float_core(source_term, epochs, auto_init, weights, tropo, solve_opts, screen?) do
@@ -2189,6 +2214,8 @@ defmodule Sidereon.GNSS.PrecisePositioning do
       {:ok, payload} -> {:ok, core_multi_solution(payload, epochs, tropo)}
       {:error, _reason} = err -> err
     end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :precise_positioning_solve_ppp_auto_init_float)
   end
 
   defp solve_ppp_auto_init_fixed_core(
@@ -2219,6 +2246,8 @@ defmodule Sidereon.GNSS.PrecisePositioning do
       {:ok, payload} -> {:ok, core_fixed_solution(payload, epochs, tropo)}
       {:error, _reason} = err -> err
     end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :precise_positioning_solve_ppp_auto_init_fixed)
   end
 
   defp solve_ppp_auto_init_float_with_strategy_core(
@@ -2247,6 +2276,8 @@ defmodule Sidereon.GNSS.PrecisePositioning do
       {:ok, payload} -> {:ok, core_multi_solution(payload, epochs, tropo)}
       {:error, _reason} = err -> err
     end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :precise_positioning_solve_ppp_auto_init_float_with_strategy)
   end
 
   defp solve_ppp_auto_init_fixed_with_strategy_core(
@@ -2279,6 +2310,8 @@ defmodule Sidereon.GNSS.PrecisePositioning do
       {:ok, payload} -> {:ok, core_fixed_solution(payload, epochs, tropo)}
       {:error, _reason} = err -> err
     end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :precise_positioning_solve_ppp_auto_init_fixed_with_strategy)
   end
 
   defp auto_init_strategy(:reference), do: {:ok, :reference}

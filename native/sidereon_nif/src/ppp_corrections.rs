@@ -36,8 +36,8 @@ pub(crate) type PoleTideTerm = (f64, f64);
 // (radial, west, south) of NUM_OCEAN_CONSTITUENTS coefficients.
 pub(crate) type OceanLoadingTerm = (Vec<Vec<f64>>, Vec<Vec<f64>>);
 // code_bias: {bias_handle, per_sat_pairs, default_pairs, clock_reference_pairs | nil} | nil.
-pub(crate) type CodeBiasTerm = (
-    ResourceArc<BiasResource>,
+pub(crate) type CodeBiasTerm<'a> = (
+    Term<'a>,
     Vec<(String, String, String)>,
     Vec<(String, String, String)>,
     Option<Vec<(String, String, String)>>,
@@ -69,7 +69,7 @@ pub fn ppp_corrections_build<'a>(
     satellite_antenna: Option<SatelliteAntennaTerm>,
     pole_tide: Option<PoleTideTerm>,
     ocean_loading: Option<OceanLoadingTerm>,
-    code_bias: Option<CodeBiasTerm>,
+    code_bias: Option<CodeBiasTerm<'a>>,
     validity: String,
     tide_constants: String,
 ) -> NifResult<Term<'a>> {
@@ -241,11 +241,14 @@ fn decode_system_obs_pairs(
 
 /// Decode optional code-bias options `{bias_handle, per_sat, default, clock_ref}`.
 pub(crate) fn decode_code_bias(
-    term: Option<CodeBiasTerm>,
+    term: Option<CodeBiasTerm<'_>>,
 ) -> NifResult<Option<core::CodeBiasOptions>> {
-    let Some((bias_handle, per_sat, defaults, clock_ref)) = term else {
+    let Some((bias_handle_term, per_sat, defaults, clock_ref)) = term else {
         return Ok(None);
     };
+    let bias_handle = bias_handle_term
+        .decode::<ResourceArc<BiasResource>>()
+        .map_err(|_| invalid_code_bias_option())?;
     let mut used_observables_per_sat = BTreeMap::new();
     for (sat_token, obs1, obs2) in per_sat {
         if obs1.trim().is_empty() || obs2.trim().is_empty() {
