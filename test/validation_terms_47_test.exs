@@ -4,12 +4,32 @@ defmodule Sidereon.ValidationTerms47Test do
   import Bitwise
 
   alias Sidereon.Astro.Almanac, as: AstroAlmanac
+  alias Sidereon.Astro.BodyFrames
+
+  alias Sidereon.Astro.BodyFrames.{
+    BinaryPck,
+    BinaryPckKernels,
+    BodyEllipsoid,
+    BodyFixedFrame,
+    BodyFixedPositionKm,
+    BodyFrameError,
+    BodyObserveError,
+    BodyOrientation,
+    BodySurfaceObserver,
+    IauOrientationAngles,
+    IlluminationAngles,
+    PckError,
+    PckTransform,
+    PlanetocentricPosition,
+    PlanetographicPosition
+  }
 
   alias Sidereon.{
     Conjunction,
     Constellation,
     Coordinates,
     EOP,
+    Ephemeris,
     ExactPass,
     FrameCatalog,
     Geodesic,
@@ -37,7 +57,7 @@ defmodule Sidereon.ValidationTerms47Test do
   }
 
   alias Sidereon.GNSS.Almanac.AlmanacError
-  alias Sidereon.GNSS.Broadcast.GroupDelays
+  alias Sidereon.GNSS.Broadcast.{BeidouSatelliteType, GroupDelays, ModernBroadcastRecord, ModernNavMessage}
   alias Sidereon.GNSS.IgsErp.ErpError
   alias Sidereon.GNSS.SBAS.IonoGrid
   alias Sidereon.GNSS.Time.{Ccsds, GpsCoord, Iso8601, RtklibEpoch, TimeModelError}
@@ -714,6 +734,175 @@ defmodule Sidereon.ValidationTerms47Test do
          )
        end}
     ]
+
+    bf_err = &match?(%BodyFrameError{}, &1)
+    pck_err = &match?(%PckError{}, &1)
+    obs_err = &match?(%BodyObserveError{}, &1)
+    {:ok, bf_pck} = BinaryPck.load(Path.join(@fixtures, "body_frames/moon_pa_de440_excerpt.bpc"))
+    {:ok, bf_pool} = BinaryPckKernels.push(BinaryPckKernels.new(), bf_pck)
+    {:ok, bf_spk} = Ephemeris.load(Path.join(@fixtures, "body_frames/moon_mars_de440s_excerpt.bsp"))
+    {:ok, mars_frame} = BodyFixedFrame.iau(:mars)
+    {:ok, moon_me_frame} = BodyFixedFrame.moon_me(:de440)
+    {:ok, mars_ell} = BodyEllipsoid.from_iau_body(:mars)
+    {:ok, moon_ell} = BodyEllipsoid.from_iau_body(:moon)
+    {:ok, mars_angles} = BodyFrames.iau_orientation_angles(:mars, 0.0)
+    {:ok, mars_orient} = BodyFrames.iau_orientation(:mars, 0.0)
+    {:ok, moon_me_orient} = BodyFrames.moon_me_orientation_from_pck(bf_pck, :de440, 755_000_000.5)
+    {:ok, pck_tf} = BinaryPck.raw_transform(bf_pck, 31_008, 755_000_000.5)
+    {:ok, mars_pos} = BodyFixedPositionKm.new(mars_frame, {3396.19, 0.0, 0.0})
+    {:ok, mars_obs_pos} = BodyFixedPositionKm.new(mars_frame, {10_000.0, 0.0, 0.0})
+    {:ok, mars_sun_pos} = BodyFixedPositionKm.new(mars_frame, {1.5e8, 0.0, 0.0})
+    {:ok, illum} = BodyFrames.surface_illumination_angles(mars_ell, mars_pos, mars_sun_pos, mars_obs_pos)
+    {:ok, pc} = PlanetocentricPosition.from_degrees(10.0, 20.0, 3400.0)
+    {:ok, pgr} = PlanetographicPosition.from_degrees(23.47297, 0.67408, 0.0, :east)
+    {:ok, moon_obs} = BodySurfaceObserver.from_planetographic(moon_me_frame, moon_ell, pgr)
+    {:ok, moon_pos} = BodyFixedPositionKm.new(moon_me_frame, {2500.0, 1200.0, 500.0})
+
+    pairs =
+      pairs ++
+        [
+          {"BodyFrames.iau_body_info", bf_err, fn -> BodyFrames.iau_body_info(:mars) end,
+           fn -> BodyFrames.iau_body_info(:unknown_planet) end},
+          {"BodyFrames.positive_longitude_sense_for_iau_body", bf_err,
+           fn -> BodyFrames.positive_longitude_sense_for_iau_body(:mars) end,
+           fn -> BodyFrames.positive_longitude_sense_for_iau_body(:unknown_planet) end},
+          {"BodyFrames.positive_longitude_sense_sign", bf_err,
+           fn -> BodyFrames.positive_longitude_sense_sign(:east) end,
+           fn -> BodyFrames.positive_longitude_sense_sign(:north) end},
+          {"BodyFixedFrame.iau", bf_err, fn -> BodyFixedFrame.iau(:mars) end, fn -> BodyFixedFrame.iau(:bogus) end},
+          {"BodyFixedFrame.moon_pa", bf_err, fn -> BodyFixedFrame.moon_pa(:de440) end,
+           fn -> BodyFixedFrame.moon_pa(:de999) end},
+          {"BodyFixedFrame.moon_me", bf_err, fn -> BodyFixedFrame.moon_me(:de440) end,
+           fn -> BodyFixedFrame.moon_me(:de999) end},
+          {"BodyFixedFrame.center_body_id", bf_err, fn -> BodyFixedFrame.center_body_id(mars_frame) end,
+           fn -> BodyFixedFrame.center_body_id(bad_struct) end},
+          {"BodyOrientation.state_transform_6x6", bf_err, fn -> BodyOrientation.state_transform_6x6(mars_orient) end,
+           fn -> BodyOrientation.state_transform_6x6(bad_struct) end},
+          {"IauOrientationAngles.to_orientation", bf_err, fn -> IauOrientationAngles.to_orientation(mars_angles) end,
+           fn -> IauOrientationAngles.to_orientation(bad_struct) end},
+          {"BodyFrames.parse_daf_pck", pck_err,
+           fn ->
+             BodyFrames.parse_daf_pck(File.read!(Path.join(@fixtures, "body_frames/moon_pa_de440_excerpt.bpc")))
+           end, fn -> BodyFrames.parse_daf_pck(123) end},
+          {"BinaryPck.from_bytes", pck_err,
+           fn -> BinaryPck.from_bytes(File.read!(Path.join(@fixtures, "body_frames/moon_pa_de440_excerpt.bpc"))) end,
+           fn -> BinaryPck.from_bytes(123) end},
+          {"BinaryPck.load", pck_err,
+           fn -> BinaryPck.load(Path.join(@fixtures, "body_frames/moon_pa_de440_excerpt.bpc")) end,
+           fn -> BinaryPck.load(123) end},
+          {"BinaryPck.file_record", pck_err, fn -> BinaryPck.file_record(bf_pck) end,
+           fn -> BinaryPck.file_record(bad_struct) end},
+          {"BinaryPck.segments", pck_err, fn -> BinaryPck.segments(bf_pck) end,
+           fn -> BinaryPck.segments(bad_struct) end},
+          {"PckTransform.state_transform_6x6", bf_err, fn -> PckTransform.state_transform_6x6(pck_tf) end,
+           fn -> PckTransform.state_transform_6x6(bad_struct) end},
+          {"BinaryPckKernels.push", pck_err, fn -> BinaryPckKernels.push(bf_pool, bf_pck) end,
+           fn -> BinaryPckKernels.push(bf_pool, bad_struct) end},
+          {"BinaryPckKernels.len", pck_err, fn -> BinaryPckKernels.len(bf_pool) end,
+           fn -> BinaryPckKernels.len(bad_struct) end},
+          {"BodyFrames.moon_frame_series_info", bf_err, fn -> BodyFrames.moon_frame_series_info(:de440) end,
+           fn -> BodyFrames.moon_frame_series_info(:de999) end},
+          {"BodyFrames.moon_pa_to_me_matrix", bf_err, fn -> BodyFrames.moon_pa_to_me_matrix(:de440) end,
+           fn -> BodyFrames.moon_pa_to_me_matrix(:de999) end},
+          {"BodyEllipsoid.from_iau_body", bf_err, fn -> BodyEllipsoid.from_iau_body(:mars) end,
+           fn -> BodyEllipsoid.from_iau_body(:bogus) end},
+          {"BodyEllipsoid.flattening", bf_err, fn -> BodyEllipsoid.flattening(mars_ell) end,
+           fn -> BodyEllipsoid.flattening(bad_struct) end},
+          {"BodyFrames.planetocentric_to_body_fixed", bf_err,
+           fn -> BodyFrames.planetocentric_to_body_fixed(mars_frame, pc) end,
+           fn -> BodyFrames.planetocentric_to_body_fixed(mars_frame, bad_struct) end},
+          {"BodyFrames.body_fixed_to_planetocentric", bf_err,
+           fn -> BodyFrames.body_fixed_to_planetocentric(mars_pos) end,
+           fn -> BodyFrames.body_fixed_to_planetocentric(bad_struct) end},
+          {"BodyFrames.planetographic_to_body_fixed", bf_err,
+           fn -> BodyFrames.planetographic_to_body_fixed(moon_me_frame, moon_ell, pgr) end,
+           fn -> BodyFrames.planetographic_to_body_fixed(moon_me_frame, moon_ell, bad_struct) end},
+          {"BodyFrames.body_fixed_to_planetographic", bf_err,
+           fn -> BodyFrames.body_fixed_to_planetographic(mars_pos, mars_ell, :west) end,
+           fn -> BodyFrames.body_fixed_to_planetographic(mars_pos, mars_ell, :north) end},
+          {"BodyFrames.sub_observer_point_on_body", bf_err,
+           fn -> BodyFrames.sub_observer_point_on_body(mars_ell, mars_obs_pos, :near_point) end,
+           fn -> BodyFrames.sub_observer_point_on_body(mars_ell, mars_obs_pos, :bogus) end},
+          {"BodyFrames.surface_illumination_angles", bf_err,
+           fn -> BodyFrames.surface_illumination_angles(mars_ell, mars_pos, mars_sun_pos, mars_obs_pos) end,
+           fn -> BodyFrames.surface_illumination_angles(bad_struct, mars_pos, mars_sun_pos, mars_obs_pos) end},
+          {"IlluminationAngles.phase_deg", bf_err, fn -> IlluminationAngles.phase_deg(illum) end,
+           fn -> IlluminationAngles.phase_deg(bad_struct) end},
+          {"BodySurfaceObserver.local_enu_basis", bf_err, fn -> BodySurfaceObserver.local_enu_basis(moon_obs) end,
+           fn -> BodySurfaceObserver.local_enu_basis(bad_struct) end},
+          {"BodySurfaceObserver.look_angle_from_body_fixed", bf_err,
+           fn -> BodySurfaceObserver.look_angle_from_body_fixed(moon_obs, moon_pos) end,
+           fn -> BodySurfaceObserver.look_angle_from_body_fixed(moon_obs, bad_struct) end},
+          {"BodyFrames.observe_from_body_surface", obs_err,
+           fn -> BodyFrames.observe_from_body_surface(moon_obs, moon_me_orient, {:spk, bf_spk, 10}) end,
+           fn -> BodyFrames.observe_from_body_surface(moon_obs, moon_me_orient, {:bogus_target}) end},
+          {"ModernNavMessage.from_rinex", any_error, fn -> ModernNavMessage.from_rinex(:beidou, "CNV1") end,
+           fn -> ModernNavMessage.from_rinex(:bogus, "CNV1") end},
+          {"ModernNavMessage.rinex_token", any_error, fn -> ModernNavMessage.rinex_token(:beidou_cnav1) end,
+           fn -> ModernNavMessage.rinex_token(:bogus) end},
+          {"BeidouSatelliteType.reference_axis_m", any_error, fn -> BeidouSatelliteType.reference_axis_m(:meo) end,
+           fn -> BeidouSatelliteType.reference_axis_m(:bogus) end},
+          {"GroupDelays.try_beidou_code_delay_m", any_error,
+           fn -> GroupDelays.try_beidou_code_delay_m(%GroupDelays{beidou_tgd1_s: 1.0e-8}, :b1i) end,
+           fn -> GroupDelays.try_beidou_code_delay_m(bad_struct, :b1i) end},
+          {"Broadcast.parse_rinex_modern_records", any_error,
+           fn ->
+             Broadcast.parse_rinex_modern_records(File.read!(Path.join(@fixtures, "rinex_nav_modern/beidou.rnx")))
+           end, fn -> Broadcast.parse_rinex_modern_records(123) end},
+          {"Broadcast.encode_rinex_modern_nav", any_error,
+           fn ->
+             {:ok, recs} =
+               Broadcast.parse_rinex_modern_records(File.read!(Path.join(@fixtures, "rinex_nav_modern/beidou.rnx")))
+
+             Broadcast.encode_rinex_modern_nav(recs)
+           end, fn -> Broadcast.encode_rinex_modern_nav(bad_struct) end},
+          {"Broadcast.with_message_preference", any_error,
+           fn -> Broadcast.with_message_preference(ctx.nav, :modern) end,
+           fn -> Broadcast.with_message_preference(ctx.nav, :bogus) end},
+          {"Broadcast.extend_modern_records", any_error,
+           fn ->
+             {:ok, recs} =
+               Broadcast.parse_rinex_modern_records(File.read!(Path.join(@fixtures, "rinex_nav_modern/beidou.rnx")))
+
+             Broadcast.extend_modern_records(ctx.nav, recs)
+           end, fn -> Broadcast.extend_modern_records(ctx.nav, [bad_struct]) end},
+          {"ModernBroadcastRecord.from_rinex", any_error,
+           fn ->
+             {:ok, [r | _]} =
+               Broadcast.parse_rinex_modern_records(File.read!(Path.join(@fixtures, "rinex_nav_modern/beidou.rnx")))
+
+             {:ok, txt} = ModernBroadcastRecord.to_rinex(r)
+             ModernBroadcastRecord.from_rinex(txt)
+           end, fn -> ModernBroadcastRecord.from_rinex(123) end},
+          {"ModernBroadcastRecord.to_rinex", any_error,
+           fn ->
+             {:ok, [r | _]} =
+               Broadcast.parse_rinex_modern_records(File.read!(Path.join(@fixtures, "rinex_nav_modern/beidou.rnx")))
+
+             ModernBroadcastRecord.to_rinex(r)
+           end, fn -> ModernBroadcastRecord.to_rinex(bad_struct) end},
+          {"ModernBroadcastRecord.beidou_code_delay_s", any_error,
+           fn ->
+             {:ok, [r | _]} =
+               Broadcast.parse_rinex_modern_records(File.read!(Path.join(@fixtures, "rinex_nav_modern/beidou.rnx")))
+
+             ModernBroadcastRecord.beidou_code_delay_s(r, :b3i)
+           end, fn -> ModernBroadcastRecord.beidou_code_delay_s(bad_struct, :b3i) end},
+          {"ModernBroadcastRecord.navic_l1_code_delay_s", any_error,
+           fn ->
+             {:ok, [r | _]} =
+               Broadcast.parse_rinex_modern_records(File.read!(Path.join(@fixtures, "rinex_nav_modern/navic.rnx")))
+
+             ModernBroadcastRecord.navic_l1_code_delay_s(r, false)
+           end, fn -> ModernBroadcastRecord.navic_l1_code_delay_s(bad_struct, false) end},
+          {"ModernBroadcastRecord.navic_l5_code_delay_s", any_error,
+           fn ->
+             {:ok, [r | _]} =
+               Broadcast.parse_rinex_modern_records(File.read!(Path.join(@fixtures, "rinex_nav_modern/navic.rnx")))
+
+             ModernBroadcastRecord.navic_l5_code_delay_s(r)
+           end, fn -> ModernBroadcastRecord.navic_l5_code_delay_s(bad_struct) end}
+        ]
 
     for {label, check_err, valid_fn, invalid_fn} <- pairs do
       assert {:ok, _} = valid_fn.(), "#{label} valid call failed"

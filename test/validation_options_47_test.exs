@@ -4,9 +4,21 @@ defmodule Sidereon.ValidationOptions47Test do
   import Bitwise
 
   alias Sidereon.Astro.Almanac, as: AstroAlmanac
-  alias Sidereon.{Conjunction, Constellation, EOP, Geodesic, Passes}
+  alias Sidereon.Astro.BodyFrames
+
+  alias Sidereon.Astro.BodyFrames.{
+    BinaryPck,
+    BodyEllipsoid,
+    BodyFixedFrame,
+    BodyObserveOptions,
+    BodySurfaceObserver,
+    PlanetographicPosition
+  }
+
+  alias Sidereon.{Conjunction, Constellation, EOP, Ephemeris, Geodesic, Passes}
   alias Sidereon.Geodesic.{GeodesicEllipsoid, GeodesicPolygon}
   alias Sidereon.GNSS.{Almanac, Broadcast, IgsErp, NMEA, Observables, Positioning, SBAS, SP3, Troposphere}
+  alias Sidereon.GNSS.Broadcast.ModernBroadcastRecord
   alias Sidereon.GNSS.Positioning.SppPlacementOptions
   alias Sidereon.GNSS.SBAS.IonoGrid
   alias Sidereon.GNSS.Time.{Ccsds, ExactEpoch, Iso8601, RtklibEpoch}
@@ -44,6 +56,16 @@ defmodule Sidereon.ValidationOptions47Test do
     {:ok, cds_bytes} = Ccsds.encode_cds(cds_time)
     {:ok, cuc_time} = Ccsds.cuc_new(:standard_1958_tai, 4, 2, 1_000_000, 0)
     {:ok, cuc_bytes} = Ccsds.encode_cuc(cuc_time)
+    {:ok, moon_pck} = BinaryPck.load(Path.join(@fixtures, "body_frames/moon_pa_de440_excerpt.bpc"))
+    {:ok, bf_spk} = Ephemeris.load(Path.join(@fixtures, "body_frames/moon_mars_de440s_excerpt.bsp"))
+    {:ok, moon_me_frame} = BodyFixedFrame.moon_me(:de440)
+    {:ok, moon_ell} = BodyEllipsoid.from_iau_body(:moon)
+    {:ok, moon_me_orient} = BodyFrames.moon_me_orientation_from_pck(moon_pck, :de440, 755_000_000.5)
+    {:ok, moon_pgr} = PlanetographicPosition.from_degrees(23.47297, 0.67408, 0.0, :east)
+    {:ok, bf_obs} = BodySurfaceObserver.from_planetographic(moon_me_frame, moon_ell, moon_pgr)
+
+    {:ok, modern_recs} =
+      Broadcast.parse_rinex_modern_records(File.read!(Path.join(@fixtures, "rinex_nav_modern/beidou.rnx")))
 
     %{
       nav_path: nav_path,
@@ -66,7 +88,11 @@ defmodule Sidereon.ValidationOptions47Test do
       cds_time: cds_time,
       cds_bytes: cds_bytes,
       cuc_time: cuc_time,
-      cuc_bytes: cuc_bytes
+      cuc_bytes: cuc_bytes,
+      bf_spk: bf_spk,
+      moon_me_orient: moon_me_orient,
+      bf_obs: bf_obs,
+      modern_rec: hd(modern_recs)
     }
   end
 
@@ -436,7 +462,29 @@ defmodule Sidereon.ValidationOptions47Test do
       {"Observables.predict_batch_with_media/3", :extrapolate, true,
        fn opts -> Observables.predict_batch_with_media(ctx.sp3, sp3_req, opts) end},
       {"Observables.predict_batch_with_media_detailed/3", :extrapolate, true,
-       fn opts -> Observables.predict_batch_with_media_detailed(ctx.sp3, sp3_req, opts) end}
+       fn opts -> Observables.predict_batch_with_media_detailed(ctx.sp3, sp3_req, opts) end},
+      {"BodyObserveOptions.new/1", :max_pdop, 1.0, fn opts -> BodyObserveOptions.new(opts) end},
+      {"BodyFrames.observe_from_body_surface/4", :max_pdop, 1.0,
+       fn opts -> BodyFrames.observe_from_body_surface(ctx.bf_obs, ctx.moon_me_orient, {:spk, ctx.bf_spk, 10}, opts) end},
+      {"Broadcast.new/1", :max_pdop, 1.0, fn opts -> Broadcast.new(opts) end},
+      {"Broadcast.encode_rinex_modern_nav/2", :max_pdop, 1.0,
+       fn opts -> Broadcast.encode_rinex_modern_nav([ctx.modern_rec], opts) end},
+      {"ModernBroadcastRecord.new/9", :max_pdop, 1.0,
+       fn opts ->
+         r = ctx.modern_rec
+
+         ModernBroadcastRecord.new(
+           r.satellite_id,
+           r.message,
+           r.clock_epoch,
+           r.toc,
+           r.toe,
+           r.elements,
+           r.clock,
+           r.parameters,
+           opts
+         )
+       end}
     ]
 
     for {label, cross_key, cross_val, fun} <- table do
