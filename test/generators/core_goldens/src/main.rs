@@ -31,6 +31,7 @@ mod positioning_models;
 mod reference_models;
 mod request_boundary_47;
 mod satellite_events;
+mod spk_segments_47;
 mod time_formats_47;
 
 use std::collections::BTreeMap;
@@ -121,6 +122,7 @@ fn main() {
             "batch_media_terrain_47" => batch_media_terrain_47::write_goldens(&ctx),
             "body_frames_47" => body_frames_47::write_goldens(&ctx),
             "modern_nav_47" => modern_nav_47::write_goldens(&ctx),
+            "spk_segments_47" => spk_segments_47::write_goldens(&ctx),
             "request_boundary_47" => request_boundary_47::write_goldens(&ctx),
             other => gnss_surfaces::write_suite(&ctx, other),
         }
@@ -152,6 +154,7 @@ fn main() {
     batch_media_terrain_47::write_goldens(&ctx);
     body_frames_47::write_goldens(&ctx);
     modern_nav_47::write_goldens(&ctx);
+    spk_segments_47::write_goldens(&ctx);
     request_boundary_47::write_goldens(&ctx);
 }
 
