@@ -17,8 +17,8 @@ use sidereon_core::astro::space_weather::{
 use sidereon_core::nmea::Diagnostics;
 
 use crate::drag::{
-    decay_config_from_terms, decode_decay_error, decode_drag_parameters_from_term,
-    DecayEstimateTerm, DragParametersTerm,
+    decay_config_from_options, decode_decay_error, decode_drag_parameters_from_term,
+    DecayEstimateTerm, DecayOptions, DragParametersTerm,
 };
 
 pub struct SpaceWeatherTableResource {
@@ -359,34 +359,15 @@ fn space_weather_to_txt_text(handle: ResourceArc<SpaceWeatherTableResource>) -> 
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]
-#[allow(clippy::too_many_arguments)]
 fn drag_estimate_decay_with_space_weather_table<'a>(
     env: Env<'a>,
     state: crate::drag::CartesianStateTerm,
     params: DragParametersTerm,
-    force_model_name: String,
-    abs_tol: f64,
-    rel_tol: f64,
-    reentry_altitude_km: f64,
-    scan_step_s: f64,
-    crossing_tolerance_s: f64,
-    max_duration_s: f64,
-    max_scan_samples: u32,
+    opts: DecayOptions,
     table: ResourceArc<SpaceWeatherTableResource>,
     policy: Option<SpaceWeatherPolicyTerm>,
 ) -> rustler::NifResult<Term<'a>> {
-    let mut config = decay_config_from_terms(
-        decode_drag_parameters_from_term(params)?,
-        force_model_name,
-        abs_tol,
-        rel_tol,
-        reentry_altitude_km,
-        scan_step_s,
-        crossing_tolerance_s,
-        max_duration_s,
-        max_scan_samples,
-    )?;
-    config.mu_km3_s2 = None;
+    let config = decay_config_from_options(decode_drag_parameters_from_term(params)?, opts)?;
     let source = table_source(&table, policy);
 
     Ok(

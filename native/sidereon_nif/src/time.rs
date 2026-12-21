@@ -396,13 +396,15 @@ fn exact_epoch_query_j2000_seconds(handle: rustler::ResourceArc<ExactEpochQueryR
 }
 
 /// Map a time-scale abbreviation onto the core [`TimeScale`]. Covers every
-/// scale the core knows, including the new GLONASST/QZSST GNSS scales.
+/// scale the core knows, including TCG/TCB and the GNSS scales.
 fn scale_from_abbrev(abbrev: &str) -> Option<TimeScale> {
     Some(match abbrev {
         "UTC" => TimeScale::Utc,
         "TAI" => TimeScale::Tai,
         "TT" => TimeScale::Tt,
+        "TCG" => TimeScale::Tcg,
         "TDB" => TimeScale::Tdb,
+        "TCB" => TimeScale::Tcb,
         "GPST" => TimeScale::Gpst,
         "GST" => TimeScale::Gst,
         "BDT" => TimeScale::Bdt,

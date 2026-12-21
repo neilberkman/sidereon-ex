@@ -162,6 +162,8 @@ mod atoms {
         invalid_input,
         invalid_state,
         receiver_antenna,
+        missing_pcv,
+        invalid_geometry,
         empty_epochs,
         too_few_satellites,
         reference_selection_failed,
@@ -800,10 +802,22 @@ fn encode_validated_fixed_error<'a>(env: Env<'a>, err: ValidatedFixedSolveError)
     }
 }
 
+fn encode_receiver_antenna_error<'a>(
+    env: Env<'a>,
+    err: sidereon_core::rtk_filter::ReceiverAntennaError,
+) -> Term<'a> {
+    use sidereon_core::rtk_filter::ReceiverAntennaError;
+    let kind = match err {
+        ReceiverAntennaError::MissingPcv => atoms::missing_pcv(),
+        ReceiverAntennaError::InvalidGeometry => atoms::invalid_geometry(),
+    };
+    (atoms::receiver_antenna(), kind).encode(env)
+}
+
 fn encode_fixed_error<'a>(env: Env<'a>, err: FixedSolveError) -> Term<'a> {
     match err {
         FixedSolveError::InvalidInput { .. } => atoms::invalid_input().encode(env),
-        FixedSolveError::ReceiverAntenna(_) => atoms::receiver_antenna().encode(env),
+        FixedSolveError::ReceiverAntenna(err) => encode_receiver_antenna_error(env, err),
         FixedSolveError::Float(err) => encode_float_error(env, err),
         FixedSolveError::Ils(err) => encode_ils_error(env, err),
         FixedSolveError::MissingAmbiguity(id) => {
@@ -822,7 +836,7 @@ fn encode_fixed_error<'a>(env: Env<'a>, err: FixedSolveError) -> Term<'a> {
 fn encode_float_error<'a>(env: Env<'a>, err: FloatSolveError) -> Term<'a> {
     match err {
         FloatSolveError::InvalidInput { .. } => atoms::invalid_input().encode(env),
-        FloatSolveError::ReceiverAntenna(_) => atoms::receiver_antenna().encode(env),
+        FloatSolveError::ReceiverAntenna(err) => encode_receiver_antenna_error(env, err),
         FloatSolveError::MissingSystemReference(system) => {
             (atoms::missing_system_reference(), system).encode(env)
         }
@@ -872,7 +886,7 @@ fn encode_update_error<'a>(env: Env<'a>, err: UpdateError) -> Term<'a> {
             };
             (atoms::invalid_input(), field, kind).encode(env)
         }
-        UpdateError::ReceiverAntenna(_) => atoms::receiver_antenna().encode(env),
+        UpdateError::ReceiverAntenna(err) => encode_receiver_antenna_error(env, err),
         UpdateError::ReferenceChanged {
             system,
             expected,
@@ -1047,15 +1061,7 @@ fn decode_receiver_antenna_corrections(
 fn decode_receiver_antenna_calibration(
     term: ReceiverAntennaCorrectionTerm,
 ) -> ReceiverAntennaCalibration {
-    let (pco_neu_m, mut noazi_pcv_m, azi_pcv_m) = term;
-    // A PCO-only calibration carries no PCV samples. The core's PCV lookup
-    // treats a calibration with no usable samples as MissingPcv rather than a
-    // zero contribution, so a PCO-only antenna would be rejected. Supply a
-    // single zero noazi sample, which interpolates to 0.0 at every zenith and
-    // leaves the PCO projection as the only correction (the prior behavior).
-    if noazi_pcv_m.is_empty() && azi_pcv_m.is_empty() {
-        noazi_pcv_m.push((0.0, 0.0));
-    }
+    let (pco_neu_m, noazi_pcv_m, azi_pcv_m) = term;
     ReceiverAntennaCalibration {
         pco_neu_m: vec3(pco_neu_m),
         noazi_pcv_m,

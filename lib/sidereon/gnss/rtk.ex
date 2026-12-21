@@ -1393,7 +1393,7 @@ defmodule Sidereon.GNSS.RTK do
              initial_baseline,
              model,
              float_opts,
-             receiver_antenna_corrections
+             rust_receiver_antenna_corrections_term(receiver_antenna_corrections)
            ) do
         {:ok, term} ->
           decode_rtk_float_solution(
@@ -1449,7 +1449,7 @@ defmodule Sidereon.GNSS.RTK do
              float_opts,
              fixed_opts,
              residual_opts,
-             receiver_antenna_corrections
+             rust_receiver_antenna_corrections_term(receiver_antenna_corrections)
            ) do
         {:ok, {float_term, fixed_term, validation_term, used_ids, used_satellite_terms}} ->
           used_satellites = Map.new(used_satellite_terms)

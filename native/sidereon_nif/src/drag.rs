@@ -3,11 +3,12 @@ use sidereon_core::astro::forces::r#trait::ForceModel;
 use sidereon_core::astro::forces::{DragParameters, SpaceWeather};
 use sidereon_core::astro::propagator::decay::{estimate_decay, DecayConfig};
 use sidereon_core::astro::propagator::{
-    IntegratorOptions, PropagationContext, PropagationForceModel,
+    IntegratorKind, IntegratorOptions, PropagationContext, PropagationForceModel,
 };
 use sidereon_core::astro::state::CartesianState;
 
 use crate::errors;
+use crate::variational::{Integrator, Method};
 
 type Vec3 = (f64, f64, f64);
 
@@ -105,30 +106,49 @@ pub(crate) fn force_model(name: &str) -> NifResult<PropagationForceModel> {
     })
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn decay_config_from_terms(
+#[derive(rustler::NifMap)]
+pub(crate) struct DecayOptions {
+    pub(crate) force_model: String,
+    pub(crate) mu_km3_s2: Option<f64>,
+    pub(crate) integrator: Integrator,
+    pub(crate) method: Option<Method>,
+    pub(crate) abs_tol: f64,
+    pub(crate) rel_tol: f64,
+    pub(crate) min_step: f64,
+    pub(crate) max_step: f64,
+    pub(crate) initial_step: f64,
+    pub(crate) max_steps: u32,
+    pub(crate) dense_output: bool,
+    pub(crate) reentry_altitude_km: f64,
+    pub(crate) scan_step_s: f64,
+    pub(crate) crossing_tolerance_s: f64,
+    pub(crate) max_duration_s: f64,
+    pub(crate) max_scan_samples: u32,
+}
+
+pub(crate) fn decay_config_from_options(
     drag: DragParameters,
-    force_model_name: String,
-    abs_tol: f64,
-    rel_tol: f64,
-    reentry_altitude_km: f64,
-    scan_step_s: f64,
-    crossing_tolerance_s: f64,
-    max_duration_s: f64,
-    max_scan_samples: u32,
+    opts: DecayOptions,
 ) -> NifResult<DecayConfig> {
     let mut integrator_options = IntegratorOptions::default();
-    integrator_options.abs_tol = abs_tol;
-    integrator_options.rel_tol = rel_tol;
-    let mut config = DecayConfig::new(drag)
-        .with_force_model(force_model(&force_model_name)?)
+    integrator_options.method = opts.method.map(Into::into);
+    integrator_options.abs_tol = opts.abs_tol;
+    integrator_options.rel_tol = opts.rel_tol;
+    integrator_options.min_step = opts.min_step;
+    integrator_options.max_step = opts.max_step;
+    integrator_options.initial_step = opts.initial_step;
+    integrator_options.max_steps = opts.max_steps;
+    integrator_options.dense_output = opts.dense_output;
+    let config = DecayConfig::new(drag)
+        .with_force_model(force_model(&opts.force_model)?)
+        .with_mu_km3_s2(opts.mu_km3_s2)
+        .with_integrator(IntegratorKind::from(opts.integrator))
         .with_options(integrator_options)
-        .with_reentry_altitude_km(reentry_altitude_km)
-        .with_scan_step_s(scan_step_s)
-        .with_crossing_tolerance_s(crossing_tolerance_s)
-        .with_max_duration_s(max_duration_s)
-        .with_max_scan_samples(max_scan_samples);
-    config.mu_km3_s2 = None;
+        .with_reentry_altitude_km(opts.reentry_altitude_km)
+        .with_scan_step_s(opts.scan_step_s)
+        .with_crossing_tolerance_s(opts.crossing_tolerance_s)
+        .with_max_duration_s(opts.max_duration_s)
+        .with_max_scan_samples(opts.max_scan_samples);
     Ok(config)
 }
 
@@ -270,32 +290,13 @@ fn drag_force_acceleration<'a>(
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]
-#[allow(clippy::too_many_arguments)]
 fn drag_estimate_decay<'a>(
     env: Env<'a>,
     state: CartesianStateTerm,
     params: Term<'a>,
-    force_model_name: String,
-    abs_tol: f64,
-    rel_tol: f64,
-    reentry_altitude_km: f64,
-    scan_step_s: f64,
-    crossing_tolerance_s: f64,
-    max_duration_s: f64,
-    max_scan_samples: u32,
+    opts: DecayOptions,
 ) -> NifResult<Term<'a>> {
-    let mut integrator_options = IntegratorOptions::default();
-    integrator_options.abs_tol = abs_tol;
-    integrator_options.rel_tol = rel_tol;
-    let mut config = DecayConfig::new(decode_drag_parameters(params)?)
-        .with_force_model(force_model(&force_model_name)?)
-        .with_options(integrator_options)
-        .with_reentry_altitude_km(reentry_altitude_km)
-        .with_scan_step_s(scan_step_s)
-        .with_crossing_tolerance_s(crossing_tolerance_s)
-        .with_max_duration_s(max_duration_s)
-        .with_max_scan_samples(max_scan_samples);
-    config.mu_km3_s2 = None;
+    let config = decay_config_from_options(decode_drag_parameters(params)?, opts)?;
 
     Ok(match estimate_decay(state_from_term(state), &config) {
         Ok(estimate) => (
@@ -307,42 +308,8 @@ fn drag_estimate_decay<'a>(
             },
         )
             .encode(env),
-        Err(error) => match error {
-            sidereon_core::astro::propagator::decay::DecayError::NoDecayWithinHorizon {
-                horizon_s,
-            } => (
-                atoms::error(),
-                (atoms::no_decay_within_horizon(), horizon_s),
-            )
-                .encode(env),
-            sidereon_core::astro::propagator::decay::DecayError::ScanBudgetExhausted {
-                scanned_s,
-                samples,
-            } => (
-                atoms::error(),
-                (atoms::scan_budget_exhausted(), scanned_s, samples),
-            )
-                .encode(env),
-            sidereon_core::astro::propagator::decay::DecayError::Propagation(_) => {
-                (atoms::error(), atoms::propagation_failed()).encode(env)
-            }
-            sidereon_core::astro::propagator::decay::DecayError::InvalidConfig(_) => {
-                (atoms::error(), atoms::invalid_input()).encode(env)
-            }
-        },
+        Err(error) => decode_decay_error(env, error),
     })
-}
-
-#[derive(rustler::NifMap)]
-struct DecayOptions {
-    force_model: String,
-    abs_tol: f64,
-    rel_tol: f64,
-    reentry_altitude_km: f64,
-    scan_step_s: f64,
-    crossing_tolerance_s: f64,
-    max_duration_s: f64,
-    max_scan_samples: u32,
 }
 
 #[derive(rustler::NifMap)]
@@ -366,17 +333,7 @@ fn drag_estimate_decay_with_context(
     rustler::atoms! { propagation, invalid_config, source, field, horizon_s, scanned_s, samples }
     use crate::errors::{detail_map, encode_result, Refusal};
 
-    let config = decay_config_from_terms(
-        params.decode_with_reason()?,
-        opts.force_model,
-        opts.abs_tol,
-        opts.rel_tol,
-        opts.reentry_altitude_km,
-        opts.scan_step_s,
-        opts.crossing_tolerance_s,
-        opts.max_duration_s,
-        opts.max_scan_samples,
-    )?;
+    let config = decay_config_from_options(params.decode_with_reason()?, opts)?;
     let state = state_from_term(state);
     let value = match weather {
         None => estimate_decay_with_context(state, &config, &context.0),
