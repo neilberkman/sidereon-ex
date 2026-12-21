@@ -1237,25 +1237,29 @@ fn body_frames_iau_body_from_naif_id(env: Env<'_>, naif_id: i32) -> Term<'_> {
     bf_result(env, res)
 }
 
+fn decode_iau_body_label(term: Term<'_>) -> Result<IauBody, BodyFrameError> {
+    let label: String = term.decode().map_err(|_| BodyFrameError::InvalidInput {
+        field: "body",
+        reason: "expected valid UTF-8 IAU body name",
+    })?;
+    iau_body_from_str(&label).ok_or(BodyFrameError::InvalidInput {
+        field: "body",
+        reason: "unknown IAU body",
+    })
+}
+
 #[rustler::nif]
-fn body_frames_iau_body_info(env: Env<'_>, body_label: String) -> Term<'_> {
-    let res = iau_body_from_str(&body_label)
-        .ok_or(BodyFrameError::InvalidInput {
-            field: "body",
-            reason: "unknown IAU body",
-        })
-        .map(|body| IauBodyInfoTerm {
-            body: atom_from(env, iau_body_label(body)),
-            naif_id: body.naif_id(),
-            name: body.name().to_owned(),
-            iau_frame_name: body.iau_frame_name().to_owned(),
-            radii_km: vec3_to_tuple(body.radii_km()),
-            retrograde: body.is_retrograde(),
-            frame: encode_frame(env, body.frame()),
-            positive_longitude_sense: longitude_sense_atom(PositiveLongitudeSense::for_iau_body(
-                body,
-            )),
-        });
+fn body_frames_iau_body_info<'a>(env: Env<'a>, body_label: Term<'a>) -> Term<'a> {
+    let res = decode_iau_body_label(body_label).map(|body| IauBodyInfoTerm {
+        body: atom_from(env, iau_body_label(body)),
+        naif_id: body.naif_id(),
+        name: body.name().to_owned(),
+        iau_frame_name: body.iau_frame_name().to_owned(),
+        radii_km: vec3_to_tuple(body.radii_km()),
+        retrograde: body.is_retrograde(),
+        frame: encode_frame(env, body.frame()),
+        positive_longitude_sense: longitude_sense_atom(PositiveLongitudeSense::for_iau_body(body)),
+    });
     bf_result(env, res)
 }
 
@@ -1514,14 +1518,11 @@ fn body_frames_body_fixed_to_icrf_state<'a>(
 #[rustler::nif]
 fn body_frames_iau_orientation_angles<'a>(
     env: Env<'a>,
-    body_label: String,
+    body_label: Term<'a>,
     epoch_term: Term<'a>,
 ) -> Term<'a> {
     let res = (|| {
-        let body = iau_body_from_str(&body_label).ok_or(BodyFrameError::InvalidInput {
-            field: "body",
-            reason: "unknown IAU body",
-        })?;
+        let body = decode_iau_body_label(body_label)?;
         let et_tdb_s = decode_epoch_et_tdb_s(epoch_term)?;
         iau_orientation_angles(body, et_tdb_s).map(|a| encode_iau_angles(env, a))
     })();
@@ -1538,7 +1539,7 @@ fn finite_bf_f64(value: f64) -> Result<f64, BodyFrameError> {
 
 #[allow(clippy::too_many_arguments)]
 fn decode_iau_angles(
-    body_label: &str,
+    body_label: Term<'_>,
     et_term: Term<'_>,
     ra_term: Term<'_>,
     dec_term: Term<'_>,
@@ -1547,10 +1548,7 @@ fn decode_iau_angles(
     ddec_term: Term<'_>,
     dw_term: Term<'_>,
 ) -> Result<IauOrientationAngles, BodyFrameError> {
-    let body = iau_body_from_str(body_label).ok_or(BodyFrameError::InvalidInput {
-        field: "body",
-        reason: "unknown IAU body",
-    })?;
+    let body = decode_iau_body_label(body_label)?;
     let mut angles = iau_orientation_angles(body, 0.0)?;
     angles.et_tdb_s = decode_f64_field(et_term, "et_tdb_s")?;
     angles.pole_ra_rad = decode_f64_field(ra_term, "pole_ra_rad")?;
@@ -1579,7 +1577,7 @@ fn decode_iau_angles(
 #[allow(clippy::too_many_arguments)]
 fn body_frames_iau_angles_prime_meridian_0_2pi_rad<'a>(
     env: Env<'a>,
-    body_label: String,
+    body_label: Term<'a>,
     et_term: Term<'a>,
     ra_term: Term<'a>,
     dec_term: Term<'a>,
@@ -1589,14 +1587,7 @@ fn body_frames_iau_angles_prime_meridian_0_2pi_rad<'a>(
     dw_term: Term<'a>,
 ) -> Term<'a> {
     let res = decode_iau_angles(
-        &body_label,
-        et_term,
-        ra_term,
-        dec_term,
-        w_term,
-        dra_term,
-        ddec_term,
-        dw_term,
+        body_label, et_term, ra_term, dec_term, w_term, dra_term, ddec_term, dw_term,
     )
     .and_then(|angles| finite_bf_f64(angles.prime_meridian_0_2pi_rad()));
     bf_result(env, res)
@@ -1606,7 +1597,7 @@ fn body_frames_iau_angles_prime_meridian_0_2pi_rad<'a>(
 #[allow(clippy::too_many_arguments)]
 fn body_frames_iau_angles_pole_ra_0_2pi_rad<'a>(
     env: Env<'a>,
-    body_label: String,
+    body_label: Term<'a>,
     et_term: Term<'a>,
     ra_term: Term<'a>,
     dec_term: Term<'a>,
@@ -1616,14 +1607,7 @@ fn body_frames_iau_angles_pole_ra_0_2pi_rad<'a>(
     dw_term: Term<'a>,
 ) -> Term<'a> {
     let res = decode_iau_angles(
-        &body_label,
-        et_term,
-        ra_term,
-        dec_term,
-        w_term,
-        dra_term,
-        ddec_term,
-        dw_term,
+        body_label, et_term, ra_term, dec_term, w_term, dra_term, ddec_term, dw_term,
     )
     .and_then(|angles| finite_bf_f64(angles.pole_ra_0_2pi_rad()));
     bf_result(env, res)
@@ -1633,7 +1617,7 @@ fn body_frames_iau_angles_pole_ra_0_2pi_rad<'a>(
 #[allow(clippy::too_many_arguments)]
 fn body_frames_iau_angles_to_orientation<'a>(
     env: Env<'a>,
-    body_label: String,
+    body_label: Term<'a>,
     et_term: Term<'a>,
     ra_term: Term<'a>,
     dec_term: Term<'a>,
@@ -1643,14 +1627,7 @@ fn body_frames_iau_angles_to_orientation<'a>(
     dw_term: Term<'a>,
 ) -> Term<'a> {
     let res = decode_iau_angles(
-        &body_label,
-        et_term,
-        ra_term,
-        dec_term,
-        w_term,
-        dra_term,
-        ddec_term,
-        dw_term,
+        body_label, et_term, ra_term, dec_term, w_term, dra_term, ddec_term, dw_term,
     )
     .and_then(|angles| {
         let orient = angles.to_orientation();
@@ -1676,14 +1653,11 @@ fn body_frames_iau_angles_to_orientation<'a>(
 #[rustler::nif]
 fn body_frames_iau_orientation<'a>(
     env: Env<'a>,
-    body_label: String,
+    body_label: Term<'a>,
     epoch_term: Term<'a>,
 ) -> Term<'a> {
     let res = (|| {
-        let body = iau_body_from_str(&body_label).ok_or(BodyFrameError::InvalidInput {
-            field: "body",
-            reason: "unknown IAU body",
-        })?;
+        let body = decode_iau_body_label(body_label)?;
         let et_tdb_s = decode_epoch_et_tdb_s(epoch_term)?;
         iau_orientation(body, et_tdb_s).map(|o| encode_orientation(env, o))
     })();
@@ -2218,12 +2192,8 @@ fn body_frames_ellipsoid_from_flattening<'a>(
 }
 
 #[rustler::nif]
-fn body_frames_ellipsoid_from_iau_body(env: Env<'_>, body_label: String) -> Term<'_> {
-    let res = iau_body_from_str(&body_label)
-        .ok_or(BodyFrameError::InvalidInput {
-            field: "body",
-            reason: "unknown IAU body",
-        })
+fn body_frames_ellipsoid_from_iau_body<'a>(env: Env<'a>, body_label: Term<'a>) -> Term<'a> {
+    let res = decode_iau_body_label(body_label)
         .map(|b| encode_ellipsoid(BodyEllipsoid::from_iau_body(b)));
     bf_result(env, res)
 }
