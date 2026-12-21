@@ -4,14 +4,12 @@ defmodule Sidereon.ValidationOptions47Test do
   import Bitwise
 
   alias Sidereon.Astro.Almanac, as: AstroAlmanac
-  alias Sidereon.Conjunction
-  alias Sidereon.EOP
-  alias Sidereon.Geodesic
+  alias Sidereon.{Conjunction, Constellation, EOP, Geodesic, Passes}
   alias Sidereon.Geodesic.{GeodesicEllipsoid, GeodesicPolygon}
-  alias Sidereon.GNSS.{Almanac, Broadcast, IgsErp, NMEA, Positioning, SBAS, SP3}
+  alias Sidereon.GNSS.{Almanac, Broadcast, IgsErp, NMEA, Observables, Positioning, SBAS, SP3, Troposphere}
   alias Sidereon.GNSS.Positioning.SppPlacementOptions
   alias Sidereon.GNSS.SBAS.IonoGrid
-  alias Sidereon.GNSS.Time.ExactEpoch
+  alias Sidereon.GNSS.Time.{Ccsds, ExactEpoch, Iso8601, RtklibEpoch}
   alias Sidereon.ILS
   alias Sidereon.LeastSquares
   alias Sidereon.Terrain
@@ -40,6 +38,12 @@ defmodule Sidereon.ValidationOptions47Test do
     {:ok, erp} = IgsErp.parse(File.read!(Path.join(@fixtures, "igs_erp/IGS0OPSFIN_20240350000_07D_01D_ERP.ERP")))
     {:ok, dted} = Terrain.dted(Path.join(@fixtures, "dted/tiles"))
     {:ok, tle} = Sidereon.parse_tle(@iss_l1, @iss_l2)
+    {:ok, rtk_epoch} = RtklibEpoch.from_civil(2020, 6, 24, 12, 0, 0.0)
+    constellation = Constellation.from_tles("opts-test", [tle])
+    {:ok, cds_time} = Ccsds.cds_new(:standard_1958, :bits_16, 24_000, 1000, :none)
+    {:ok, cds_bytes} = Ccsds.encode_cds(cds_time)
+    {:ok, cuc_time} = Ccsds.cuc_new(:standard_1958_tai, 4, 2, 1_000_000, 0)
+    {:ok, cuc_bytes} = Ccsds.encode_cuc(cuc_time)
 
     %{
       nav_path: nav_path,
@@ -56,7 +60,13 @@ defmodule Sidereon.ValidationOptions47Test do
       almanac: almanac,
       erp: erp,
       dted: dted,
-      tle: tle
+      tle: tle,
+      rtk_epoch: rtk_epoch,
+      constellation: constellation,
+      cds_time: cds_time,
+      cds_bytes: cds_bytes,
+      cuc_time: cuc_time,
+      cuc_bytes: cuc_bytes
     }
   end
 
@@ -334,5 +344,95 @@ defmodule Sidereon.ValidationOptions47Test do
                {{2020, 6, 25}, {0, 0, 0}},
                beidou_if_bias_corrected: false
              )
+  end
+
+  test "exact passes, media, time format, and batch observable option functions refuse maps, unknown, unsupported, and conflicting options alongside valid calls",
+       ctx do
+    gs = %{latitude: 40.0, longitude: -105.0, altitude_m: 1600.0}
+    win_start = ~U[2024-01-01 12:00:00Z]
+    win_end = ~U[2024-01-01 13:00:00Z]
+    tt_inst = {:julian_date, "TT", 2_460_310.5, 0.5}
+    utc_inst = {:julian_date, "UTC", 2_460_310.5, 0.5}
+    tai_inst = {:julian_date, "TAI", 2_460_310.5, 0.5}
+    rx = {4_484_127.992325785, 550_581.6865701446, 4_487_560.540900275}
+    sp3_ep = ~N[2020-06-24 12:00:00]
+    sp3_req = [{"G21", rx, sp3_ep}]
+
+    table = [
+      {"Passes.predict_exact/5", :validity, :permissive,
+       fn opts -> Passes.predict_exact(ctx.tle, gs, win_start, win_end, opts) end},
+      {"Passes.predict_exact_with_validity/5", :parallel, true,
+       fn opts -> Passes.predict_exact_with_validity(ctx.tle, gs, win_start, win_end, opts) end},
+      {"Passes.look_angle_at_instant/4", :validity, :permissive,
+       fn opts -> Passes.look_angle_at_instant(ctx.tle, tt_inst, gs, opts) end},
+      {"Passes.look_angle_at_instant_with_validity/4", :parallel, true,
+       fn opts -> Passes.look_angle_at_instant_with_validity(ctx.tle, tt_inst, gs, opts) end},
+      {"Passes.look_angle_arc_at_instants/4", :validity, :permissive,
+       fn opts -> Passes.look_angle_arc_at_instants(ctx.tle, [tt_inst], gs, opts) end},
+      {"Passes.look_angle_arc_at_instants_with_validity/4", :parallel, true,
+       fn opts -> Passes.look_angle_arc_at_instants_with_validity(ctx.tle, [tt_inst], gs, opts) end},
+      {"Constellation.exact_passes/5", :validity, :permissive,
+       fn opts -> Constellation.exact_passes(ctx.constellation, gs, win_start, win_end, opts) end},
+      {"Constellation.exact_passes_detailed/5", :extrapolate, true,
+       fn opts -> Constellation.exact_passes_detailed(ctx.constellation, gs, win_start, win_end, opts) end},
+      {"Constellation.look_angle_arcs_at_instants/4", :validity, :permissive,
+       fn opts -> Constellation.look_angle_arcs_at_instants(ctx.constellation, gs, [tt_inst], opts) end},
+      {"Constellation.look_angle_arcs_at_instants_detailed/4", :extrapolate, true,
+       fn opts -> Constellation.look_angle_arcs_at_instants_detailed(ctx.constellation, gs, [tt_inst], opts) end},
+      {"Troposphere.mapping_at_rtklib_epoch/5", :validity, :strict,
+       fn opts -> Troposphere.mapping_at_rtklib_epoch(30.0, 40.0, 100.0, ctx.rtk_epoch, opts) end},
+      {"Troposphere.mapping_at_rtklib_epoch_detailed/5", :validity, :strict,
+       fn opts -> Troposphere.mapping_at_rtklib_epoch_detailed(30.0, 40.0, 100.0, ctx.rtk_epoch, opts) end},
+      {"Iso8601.parse_datetime/3", :date_format, :ordinal,
+       fn opts -> Iso8601.parse_datetime("2024-01-01T12:00:00Z", :utc, opts) end},
+      {"Iso8601.parse_instant/3", :date_format, :ordinal,
+       fn opts -> Iso8601.parse_instant("2024-01-01T12:00:00Z", :utc, opts) end},
+      {"Iso8601.format/2", :allow_24_hour, true, fn opts -> Iso8601.format(utc_inst, opts) end},
+      {"Ccsds.cds_from_instant/2", :coarse_octets, 4, fn opts -> Ccsds.cds_from_instant(utc_inst, opts) end},
+      {"Ccsds.decode_cds/2", :include_p_field, true, fn opts -> Ccsds.decode_cds(ctx.cds_bytes, opts) end},
+      {"Ccsds.encode_cds/2", :implicit_p_field, 0x40, fn opts -> Ccsds.encode_cds(ctx.cds_time, opts) end},
+      {"Ccsds.cuc_p_field_new/4", :include_p_field, true, fn opts -> Ccsds.cuc_p_field_new(false, 4, 2, opts) end},
+      {"Ccsds.cuc_from_instant/2", :day_width, :bits_16, fn opts -> Ccsds.cuc_from_instant(tai_inst, opts) end},
+      {"Ccsds.decode_cuc/2", :include_p_field, true, fn opts -> Ccsds.decode_cuc(ctx.cuc_bytes, opts) end},
+      {"Ccsds.encode_cuc/2", :implicit_p_field, nil, fn opts -> Ccsds.encode_cuc(ctx.cuc_time, opts) end},
+      {"Observables.predict_with_media/5", :parallel, true,
+       fn opts -> Observables.predict_with_media(ctx.sp3, "G21", rx, sp3_ep, opts) end},
+      {"Observables.predict_with_media_detailed/5", :parallel, true,
+       fn opts -> Observables.predict_with_media_detailed(ctx.sp3, "G21", rx, sp3_ep, opts) end},
+      {"Observables.predict_batch_with_media/3", :extrapolate, true,
+       fn opts -> Observables.predict_batch_with_media(ctx.sp3, sp3_req, opts) end},
+      {"Observables.predict_batch_with_media_detailed/3", :extrapolate, true,
+       fn opts -> Observables.predict_batch_with_media_detailed(ctx.sp3, sp3_req, opts) end}
+    ]
+
+    for {label, cross_key, cross_val, fun} <- table do
+      # Valid default call succeeds
+      assert {:ok, _} = fun.([]), "#{label} valid baseline failed"
+      # Plain map refused
+      assert {:error, _} = fun.(%{}), "#{label} accepted %{} or raised"
+      # Unknown option refused with its name
+      assert_error_mentions(fun.(bogus_option_name: true), :bogus_option_name, "#{label} (unknown)")
+      # Cross-mode / unsupported option refused with its name
+      assert_error_mentions(fun.([{cross_key, cross_val}]), cross_key, "#{label} (cross-mode)")
+    end
+
+    # Conflicting step_seconds + coarse_step_seconds refused on exact pass finders
+    conflict_opts = [step_seconds: 60.0, coarse_step_seconds: 60.0]
+    assert {:error, _} = Passes.predict_exact(ctx.tle, gs, win_start, win_end, conflict_opts)
+    assert {:error, _} = Passes.predict_exact_with_validity(ctx.tle, gs, win_start, win_end, conflict_opts)
+    assert {:error, _} = Constellation.exact_passes(ctx.constellation, gs, win_start, win_end, conflict_opts)
+    assert {:error, _} = Constellation.exact_passes_detailed(ctx.constellation, gs, win_start, win_end, conflict_opts)
+
+    # Observables.predict_batch/3 and predict_batch_detailed/3 return per-row errors on invalid options
+    for source <- [ctx.sp3, ctx.nav] do
+      for batch_fn <- [&Observables.predict_batch/3, &Observables.predict_batch_detailed/3] do
+        assert [{:error, _}] = batch_fn.(source, sp3_req, %{})
+        assert [{:error, reason}] = batch_fn.(source, sp3_req, bogus_option_name: true)
+        assert inspect(reason) =~ "bogus_option_name"
+      end
+    end
+
+    assert [{:ok, _}] = Observables.predict_batch(ctx.sp3, sp3_req, [])
+    assert [{:ok, _}] = Observables.predict_batch_detailed(ctx.sp3, sp3_req, [])
   end
 end
