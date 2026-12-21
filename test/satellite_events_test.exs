@@ -28,6 +28,7 @@ defmodule Sidereon.GNSS.SatelliteEventsTest do
   alias Sidereon.OrbitDetermination.OrbitFitOptions
   alias Sidereon.Propagator.{IntegratorOptions, PropagationContext}
   alias Sidereon.SpaceWeather
+  alias Sidereon.Test.CoreGolden
 
   @golden_path Path.join(__DIR__, "fixtures/core_goldens/satellite_events.json")
   @oracle_path Path.join(__DIR__, "fixtures/rtk/rtklib_ephpos_post_event_seed.json")
@@ -760,6 +761,7 @@ defmodule Sidereon.GNSS.SatelliteEventsTest do
                )
 
       {:ok, sw_table} = @space_weather_csv |> File.read!() |> SpaceWeather.parse()
+      {:ok, drag} = Drag.from_area_mass(2.2, 20.0, 1500.0)
 
       # Unknown keys and non-boolean values in space_weather_policy must be refused, not dropped or leaked
       for {bad_policy, expected_field} <- [
@@ -785,7 +787,7 @@ defmodule Sidereon.GNSS.SatelliteEventsTest do
       assert {:ok, _} =
                SatelliteEvents.sp3_orbit_events([sp3_004],
                  satellites: {:satellites, ["G04"]},
-                 gap_fit: [fit: [space_weather: sw_table, space_weather_policy: [allow_interpolated: true]]]
+                 gap_fit: [fit: [drag: drag, space_weather: sw_table, space_weather_policy: [allow_interpolated: true]]]
                )
 
       # Malformed IntegratorOptions wire types must return typed errors rather than raw NIF decode strings
@@ -855,6 +857,94 @@ defmodule Sidereon.GNSS.SatelliteEventsTest do
                SatelliteEvents.sp3_orbit_events([sp3_004],
                  gap_fit: [fit: [orientation_provider: provider]]
                )
+    end
+
+    test "returns the engine's refusal of gap-fit options that no samples can be fitted with", %{
+      sp3s: sp3s,
+      sp3_004: sp3_004
+    } do
+      refusals = CoreGolden.load("gap_fit_options_47.json")["refusals"]
+      fixed = %Drag.SpaceWeather{f107: 150.0, f107a: 150.0, ap: 4.0}
+      strict = PropagationContext.new() |> PropagationContext.with_body_fixed_frame_provider(:tdb)
+
+      cases = [
+        {"space_weather_without_drag", [space_weather: fixed], :propagation, %{kind: :invalid_input}},
+        {"min_ledger_samples", [min_ledger_samples: 0], :invalid_option,
+         %{field: "min_ledger_samples", reason: "not positive"}},
+        {"max_steps", [integrator_options: %{IntegratorOptions.default() | max_steps: 0}], :propagation,
+         %{kind: :max_steps_exceeded}},
+        {"tide_without_provider", [forces: [:solid_earth_tide], propagation_context: PropagationContext.new()],
+         :propagation, %{kind: :invalid_input}},
+        {"strict_provider", [forces: [:solid_earth_tide], propagation_context: strict], :ut1_validity_mismatch,
+         %{fit: :permissive, provider: :propagation, provider_mode: :strict}},
+        {"solver_tolerance", [estimator: :trust_region, gtol: -1.0], :least_squares, nil}
+      ]
+
+      assert length(cases) == map_size(refusals)
+
+      # The whole series has a gap; its first day has none.
+      for products <- [sp3s, [sp3_004]], {name, fit, kind, expected} <- cases do
+        assert {:error, %SatelliteEventError{kind: :gap_fit_options, message: message, detail: detail}} =
+                 SatelliteEvents.sp3_orbit_events(products, gap_fit: [fit: fit])
+
+        assert %{source: %{kind: ^kind, detail: source_detail, message: source_message}} = detail
+        assert map_size(detail) == 1
+        refute Map.has_key?(source_detail, :satellite)
+        assert message == refusals[name]["message"], name
+        assert source_message == refusals[name]["source"], name
+
+        case kind do
+          :propagation -> assert source_detail.source.kind == expected.kind
+          :least_squares -> assert is_binary(source_detail.source)
+          _ -> assert source_detail == expected
+        end
+      end
+    end
+
+    test "force models with Earth orientation use the built-in provider with the validity of the fit", %{sp3s: sp3s} do
+      # The shortest arcs with enough samples: the test reads the provider's mode, not the fitted values.
+      events = fn gap_fit ->
+        SatelliteEvents.sp3_orbit_events(sp3s,
+          satellites: {:satellites, ["G03"]},
+          product_disagreement_bound_m: nil,
+          hold_out_tolerance_m: nil,
+          gap_fit: [side_s: 7200.0] ++ gap_fit
+        )
+      end
+
+      tide = [forces: [:solid_earth_tide]]
+      context = PropagationContext.with_body_fixed_frame_provider(PropagationContext.new(), :tdb, :permissive)
+
+      # The default validity is the permissive one.
+      assert GapFitOptions.default().validity == :permissive
+
+      for gap_fit <- [
+            [fit: tide],
+            [fit: [forces: [{:earth_phase_b, 4, 4}]]],
+            [fit: [forces: [:solid_earth_pole_tide]]],
+            [fit: [forces: [{:geopotential, 4, 4}]]],
+            [fit: tide, validity: :strict],
+            [fit: tide ++ [propagation_context: context]]
+          ] do
+        assert {:ok, report} = events.(gap_fit)
+        assert [{:arc_fit_residual, %{rms_3d_m: _}}] = hd(SatelliteEvents.timeline(report, "G03").events).evidence
+      end
+    end
+
+    test "leaves fixed space weather to the fits that read it", %{sp3s: sp3s} do
+      {:ok, drag} = Drag.from_area_mass(2.2, 20.0, 1500.0)
+      negative = %Drag.SpaceWeather{f107: -1.0, f107a: 150.0, ap: 4.0}
+
+      # The GPS satellites are above the atmosphere.
+      assert {:ok, report} =
+               SatelliteEvents.sp3_orbit_events(sp3s,
+                 satellites: {:satellites, ["G03"]},
+                 product_disagreement_bound_m: nil,
+                 hold_out_tolerance_m: nil,
+                 gap_fit: [fit: [drag: drag, space_weather: negative]]
+               )
+
+      assert [{:arc_fit_residual, _}] = hd(SatelliteEvents.timeline(report, "G03").events).evidence
     end
 
     test "accepts mode-specific IntegratorOptions in OrbitDetermination and GapFitOptions.fit", %{

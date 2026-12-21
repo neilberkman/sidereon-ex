@@ -58,7 +58,14 @@ defmodule Sidereon.GNSS.SatelliteEvents do
              }}
 
   defmodule SatelliteEventError do
-    @moduledoc "Typed error returned by `Sidereon.GNSS.SatelliteEvents` functions."
+    @moduledoc """
+    Typed error returned by `Sidereon.GNSS.SatelliteEvents` functions.
+
+    With kind `:gap_fit_options`, `detail.source` is the refusal of the orbit fit
+    as `%{kind: kind, detail: map, message: message}`. Its kind is
+    `:invalid_option`, `:ut1_validity_mismatch`, `:propagation`,
+    `:least_squares`, `:did_not_converge` or `:other`.
+    """
 
     defexception [:kind, :detail, :message]
 
@@ -69,6 +76,7 @@ defmodule Sidereon.GNSS.SatelliteEvents do
             | :invalid_option
             | :invalid_sample
             | :continuity
+            | :gap_fit_options
             | :event_not_ended
             | :no_post_event_ephemeris
             | :seed_epoch_outside_ephemeris
@@ -106,7 +114,19 @@ defmodule Sidereon.GNSS.SatelliteEvents do
   end
 
   defmodule GapFitOptions do
-    @moduledoc "Options controlling the orbit arc-fit test across a data gap."
+    @moduledoc """
+    Options controlling the orbit arc-fit test across a data gap.
+
+    `:validity` is the UT1 policy of the gap fit. When the fit needs Earth
+    orientation and `:fit` gives no `:propagation_context`, the built-in provider
+    takes this policy. A provider given by the caller keeps its own policy, and a
+    policy that differs from the request is refused with
+    `:ut1_validity_mismatch`: with the default `:permissive`, use
+    `PropagationContext.with_body_fixed_frame_provider(context, :tdb, :permissive)`.
+
+    Options in `:fit` that no samples can be fitted with are refused with a
+    `SatelliteEventError` of kind `:gap_fit_options`.
+    """
 
     alias Sidereon.NIF
 
@@ -478,7 +498,16 @@ defmodule Sidereon.GNSS.SatelliteEvents do
 
   # ── Detectors & recovery ────────────────────────────────────────────────────
 
-  @doc "Detect orbit maneuvers and discontinuities across a series of parsed `Sidereon.GNSS.SP3` products."
+  @doc """
+  Detect orbit maneuvers and discontinuities across a series of parsed `Sidereon.GNSS.SP3` products.
+
+  Gap-fit options that no samples can be fitted with, such as space weather
+  without drag, return a `SatelliteEventError` of kind `:gap_fit_options` whose
+  `detail.source` is the refusal of the orbit fit, with or without a gap in the
+  series. Fixed space weather that is negative is refused the same way when the
+  fit of a gap reads it. A fit that fails on the samples of one gap leaves that
+  gap untested with reason `:fit_failed`.
+  """
   @spec sp3_orbit_events([SP3.t()], Sp3OrbitEventOptions.t() | keyword()) ::
           {:ok, SatelliteEventReport.t()} | {:error, SatelliteEventError.t() | term()}
   def sp3_orbit_events(products, opts \\ Sp3OrbitEventOptions.default()) when is_list(products) do

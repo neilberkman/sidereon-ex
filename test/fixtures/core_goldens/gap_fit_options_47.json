@@ -1,0 +1,29 @@
+{
+  "source": "sidereon-core 4ffa8c41f4f44da4548cddd043e8d7d4dcff51f7 satellite_events::sp3_orbit_events refusals of gap-fit options",
+  "refusals": {
+    "space_weather_without_drag": {
+      "message": "orbit fit across gaps refused: orbit-fit propagation refused: Invalid input: space weather source without drag",
+      "source": "orbit-fit propagation refused: Invalid input: space weather source without drag"
+    },
+    "min_ledger_samples": {
+      "message": "orbit fit across gaps refused: invalid orbit-fit min_ledger_samples: not positive",
+      "source": "invalid orbit-fit min_ledger_samples: not positive"
+    },
+    "max_steps": {
+      "message": "orbit fit across gaps refused: orbit-fit propagation refused: Maximum number of steps exceeded",
+      "source": "orbit-fit propagation refused: Maximum number of steps exceeded"
+    },
+    "tide_without_provider": {
+      "message": "orbit fit across gaps refused: orbit-fit propagation refused: Invalid input: solid Earth tide geopotential forces require a body-fixed frame provider",
+      "source": "orbit-fit propagation refused: Invalid input: solid Earth tide geopotential forces require a body-fixed frame provider"
+    },
+    "strict_provider": {
+      "message": "orbit fit across gaps refused: orbit fit UT1 mode Permissive differs from the Propagation provider's Strict",
+      "source": "orbit fit UT1 mode Permissive differs from the Propagation provider's Strict"
+    },
+    "solver_tolerance": {
+      "message": "orbit fit across gaps refused: orbit-fit least squares refused: invalid least-squares gtol: not positive",
+      "source": "orbit-fit least squares refused: invalid least-squares gtol: not positive"
+    }
+  }
+}
