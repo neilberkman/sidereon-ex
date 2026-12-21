@@ -1362,7 +1362,15 @@ defmodule Sidereon.NIF do
 
   def broadcast_modern_record_navic_l5_code_delay_s(_term), do: :erlang.nif_error(:nif_not_loaded)
 
-  def broadcast_modern_record_helpers(_term), do: :erlang.nif_error(:nif_not_loaded)
+  def broadcast_modern_record_issue(_term), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_modern_record_validity_limit_s(_term), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_modern_record_is_usable(_term), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_modern_record_delta_a_m(_term), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_modern_record_transmission_time_sow(_term), do: :erlang.nif_error(:nif_not_loaded)
 
   def broadcast_modern_record_evaluate(_term, _toe_offset_s, _toc_offset_s), do: :erlang.nif_error(:nif_not_loaded)
 
@@ -5389,7 +5397,13 @@ defmodule Sidereon.NIF do
 
   def body_frames_iau_orientation_angles(_body_label, _epoch), do: :erlang.nif_error(:nif_not_loaded)
 
-  def body_frames_iau_angles_helpers(_body_label, _et, _ra, _dec, _w, _dra, _ddec, _dw),
+  def body_frames_iau_angles_prime_meridian_0_2pi_rad(_body_label, _et, _ra, _dec, _w, _dra, _ddec, _dw),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def body_frames_iau_angles_pole_ra_0_2pi_rad(_body_label, _et, _ra, _dec, _w, _dra, _ddec, _dw),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def body_frames_iau_angles_to_orientation(_body_label, _et, _ra, _dec, _w, _dra, _ddec, _dw),
     do: :erlang.nif_error(:nif_not_loaded)
 
   def body_frames_iau_orientation(_body_label, _epoch), do: :erlang.nif_error(:nif_not_loaded)
@@ -5406,7 +5420,10 @@ defmodule Sidereon.NIF do
   def body_frames_pck_transform_from_inertial_frame(_handle, _frame_id, _inertial_frame_id, _epoch),
     do: :erlang.nif_error(:nif_not_loaded)
 
-  def body_frames_pck_transform_helpers(_frame_id, _base_frame_id, _et, _rot, _rate),
+  def body_frames_pck_transform_state_transform_6x6(_frame_id, _base_frame_id, _et, _rot, _rate),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def body_frames_pck_transform_angular_velocity_base(_frame_id, _base_frame_id, _et, _rot, _rate),
     do: :erlang.nif_error(:nif_not_loaded)
 
   def body_frames_pck_kernels_new, do: :erlang.nif_error(:nif_not_loaded)
@@ -5443,6 +5460,7 @@ defmodule Sidereon.NIF do
   def body_frames_ellipsoid_oblate(_eq, _polar), do: :erlang.nif_error(:nif_not_loaded)
   def body_frames_ellipsoid_from_flattening(_eq, _f), do: :erlang.nif_error(:nif_not_loaded)
   def body_frames_ellipsoid_from_iau_body(_body_label), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_ellipsoid_is_biaxial(_a, _b, _c), do: :erlang.nif_error(:nif_not_loaded)
   def body_frames_ellipsoid_flattening(_a, _b, _c), do: :erlang.nif_error(:nif_not_loaded)
   def body_frames_ellipsoid_surface_normal(_a, _b, _c, _pt), do: :erlang.nif_error(:nif_not_loaded)
   def body_frames_ellipsoid_nearest_point(_a, _b, _c, _pt), do: :erlang.nif_error(:nif_not_loaded)
@@ -5451,8 +5469,10 @@ defmodule Sidereon.NIF do
 
   def body_frames_planetocentric_from_radians(_lon, _lat, _r), do: :erlang.nif_error(:nif_not_loaded)
   def body_frames_planetocentric_from_degrees(_lon, _lat, _r), do: :erlang.nif_error(:nif_not_loaded)
-  def body_frames_planetocentric_degrees(_lon, _lat, _r), do: :erlang.nif_error(:nif_not_loaded)
-  def body_frames_planetographic_degrees(_lon, _lat, _alt, _sense), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_planetocentric_longitude_east_deg(_lon, _lat, _r), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_planetocentric_latitude_deg(_lon, _lat, _r), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_planetographic_longitude_deg(_lon, _lat, _alt, _sense), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_planetographic_latitude_deg(_lon, _lat, _alt, _sense), do: :erlang.nif_error(:nif_not_loaded)
   def body_frames_planetocentric_to_body_fixed(_frame, _lon, _lat, _r), do: :erlang.nif_error(:nif_not_loaded)
   def body_frames_body_fixed_to_planetocentric(_frame, _pos), do: :erlang.nif_error(:nif_not_loaded)
 
@@ -5481,7 +5501,10 @@ defmodule Sidereon.NIF do
         _illum_pos
       ), do: :erlang.nif_error(:nif_not_loaded)
 
-  def body_frames_illumination_degrees(_phase, _inc, _em), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_illumination_phase_deg(_phase, _inc, _em), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_illumination_incidence_deg(_phase, _inc, _em), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_illumination_emission_deg(_phase, _inc, _em), do: :erlang.nif_error(:nif_not_loaded)
+  def body_frames_illumination_illuminator_elevation_deg(_phase, _inc, _em), do: :erlang.nif_error(:nif_not_loaded)
 
   def body_frames_observer_from_body_fixed(_frame, _pos, _a, _b, _c), do: :erlang.nif_error(:nif_not_loaded)
 

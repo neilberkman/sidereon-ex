@@ -1467,15 +1467,6 @@ struct ModernEvalTerm {
     clock_total_s: f64,
 }
 
-#[derive(Debug, Clone, rustler::NifMap)]
-struct ModernHelpersTerm {
-    issue: Option<u8>,
-    validity_limit_s: Option<f64>,
-    usable: bool,
-    delta_a_m: Option<f64>,
-    transmission_time_sow: Option<f64>,
-}
-
 fn modern_message_label(msg: ModernNavMessage) -> &'static str {
     match msg {
         ModernNavMessage::BeidouCnav1 => "beidou_cnav1",
@@ -1942,19 +1933,62 @@ fn broadcast_modern_record_navic_l5_code_delay_s<'a>(
 }
 
 #[rustler::nif]
-fn broadcast_modern_record_helpers<'a>(env: Env<'a>, term: ModernBroadcastRecordTerm) -> Term<'a> {
+fn broadcast_modern_record_issue<'a>(env: Env<'a>, term: ModernBroadcastRecordTerm) -> Term<'a> {
     match decode_modern_record_raw(&term) {
-        Ok(record) => (
-            atoms::ok(),
-            ModernHelpersTerm {
-                issue: record.issue(),
-                validity_limit_s: record.validity_limit_s(),
-                usable: record.is_usable(),
-                delta_a_m: record.delta_a_m(),
-                transmission_time_sow: record.transmission_time_sow(),
-            },
-        )
-            .encode(env),
+        Ok(record) => (atoms::ok(), record.issue()).encode(env),
+        Err(msg) => (atoms::error(), (atoms::invalid_input(), msg)).encode(env),
+    }
+}
+
+#[rustler::nif]
+fn broadcast_modern_record_validity_limit_s<'a>(
+    env: Env<'a>,
+    term: ModernBroadcastRecordTerm,
+) -> Term<'a> {
+    match decode_modern_record_raw(&term) {
+        Ok(record) => match record.validity_limit_s() {
+            Some(v) if !v.is_finite() => (atoms::error(), atoms::non_finite_result()).encode(env),
+            other => (atoms::ok(), other).encode(env),
+        },
+        Err(msg) => (atoms::error(), (atoms::invalid_input(), msg)).encode(env),
+    }
+}
+
+#[rustler::nif]
+fn broadcast_modern_record_is_usable<'a>(
+    env: Env<'a>,
+    term: ModernBroadcastRecordTerm,
+) -> Term<'a> {
+    match decode_modern_record_raw(&term) {
+        Ok(record) => (atoms::ok(), record.is_usable()).encode(env),
+        Err(msg) => (atoms::error(), (atoms::invalid_input(), msg)).encode(env),
+    }
+}
+
+#[rustler::nif]
+fn broadcast_modern_record_delta_a_m<'a>(
+    env: Env<'a>,
+    term: ModernBroadcastRecordTerm,
+) -> Term<'a> {
+    match decode_modern_record_raw(&term) {
+        Ok(record) => match record.delta_a_m() {
+            Some(v) if !v.is_finite() => (atoms::error(), atoms::non_finite_result()).encode(env),
+            other => (atoms::ok(), other).encode(env),
+        },
+        Err(msg) => (atoms::error(), (atoms::invalid_input(), msg)).encode(env),
+    }
+}
+
+#[rustler::nif]
+fn broadcast_modern_record_transmission_time_sow<'a>(
+    env: Env<'a>,
+    term: ModernBroadcastRecordTerm,
+) -> Term<'a> {
+    match decode_modern_record_raw(&term) {
+        Ok(record) => match record.transmission_time_sow() {
+            Some(v) if !v.is_finite() => (atoms::error(), atoms::non_finite_result()).encode(env),
+            other => (atoms::ok(), other).encode(env),
+        },
         Err(msg) => (atoms::error(), (atoms::invalid_input(), msg)).encode(env),
     }
 }
