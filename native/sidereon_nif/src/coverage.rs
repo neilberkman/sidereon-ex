@@ -196,7 +196,7 @@ fn decode_grid(grid: Vec<Vec<Term<'_>>>) -> NifResult<core_coverage::LookAngleGr
         .collect()
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn coverage_try_visible_mask<'a>(
     env: Env<'a>,
     grid: Vec<Vec<Term<'a>>>,
@@ -209,7 +209,7 @@ fn coverage_try_visible_mask<'a>(
     })
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn coverage_try_access_counts<'a>(
     env: Env<'a>,
     grid: Vec<Vec<Term<'a>>>,

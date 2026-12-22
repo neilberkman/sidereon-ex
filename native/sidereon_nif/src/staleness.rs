@@ -163,7 +163,7 @@ fn index_of_ionex(products: &[Ionex], selected: &Ionex) -> Option<usize> {
 ///
 /// Returns `{:ok, {index, metadata}}` where `index` is the position of the
 /// selected product in `handles`, or `{:error, reason}`.
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn staleness_select_sp3<'a>(
     env: Env<'a>,
     handles: Vec<ResourceArc<Sp3Resource>>,
@@ -180,7 +180,7 @@ fn staleness_select_sp3<'a>(
 }
 
 /// Select an SP3 product usable across `[start, end]` (J2000 seconds).
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn staleness_select_sp3_over_range<'a>(
     env: Env<'a>,
     handles: Vec<ResourceArc<Sp3Resource>>,
@@ -232,7 +232,7 @@ fn sp3_selection<'a>(
 /// Returns `{:ok, {selection, metadata}}` where `selection` is
 /// `{:present, index}` (the caller's untouched grid) or `{:shifted, handle}`
 /// (a fresh whole-day diurnal-shift copy), or `{:error, reason}`.
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn staleness_select_ionex<'a>(
     env: Env<'a>,
     handles: Vec<ResourceArc<IonexResource>>,
@@ -249,7 +249,7 @@ fn staleness_select_ionex<'a>(
 }
 
 /// Select an IONEX product usable across `[start, end]` (J2000 seconds, integer).
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn staleness_select_ionex_over_range<'a>(
     env: Env<'a>,
     handles: Vec<ResourceArc<IonexResource>>,

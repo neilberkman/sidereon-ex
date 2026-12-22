@@ -1336,7 +1336,7 @@ fn satellite_events_event_size<'a>(
     Ok(decoded.size().map(|size| encode_event_size(env, size)))
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn satellite_events_timeline_clean_history_after_s<'a>(
     env: Env<'a>,
     timeline: SatelliteTimelineIn<'a>,
@@ -1346,7 +1346,7 @@ fn satellite_events_timeline_clean_history_after_s<'a>(
     Ok(decoded.clean_history_after_s(index))
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn satellite_events_timeline_event_free_arcs<'a>(
     env: Env<'a>,
     timeline: SatelliteTimelineIn<'a>,
@@ -1361,7 +1361,7 @@ fn satellite_events_timeline_event_free_arcs<'a>(
         .collect())
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn satellite_events_report_event_free_arcs<'a>(
     env: Env<'a>,
     report: SatelliteEventReportIn<'a>,
@@ -1376,7 +1376,7 @@ fn satellite_events_report_event_free_arcs<'a>(
         .collect())
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn satellite_events_report_combine<'a>(
     env: Env<'a>,
     first: SatelliteEventReportIn<'a>,

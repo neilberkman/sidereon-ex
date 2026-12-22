@@ -1162,7 +1162,7 @@ fn geoid_grid_metadata<'a>(env: Env<'a>, handle: Term<'a>) -> Term<'a> {
     }
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn geoid_grid_with_reference<'a>(env: Env<'a>, handle: Term<'a>, reference: Term<'a>) -> Term<'a> {
     match (decode_grid_handle(handle), decode_reference(reference)) {
         (Ok(res), Ok(reference)) => {

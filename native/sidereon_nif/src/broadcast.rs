@@ -1150,7 +1150,7 @@ fn broadcast_encode_nav<'a>(env: Env<'a>, handle: ResourceArc<BroadcastResource>
 }
 
 /// Blocks `BroadcastEphemeris::from_nav` could not read, with line and reason.
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn broadcast_skipped(handle: ResourceArc<BroadcastResource>) -> Vec<SkippedNavBlockTerm> {
     handle
         .store
@@ -1161,7 +1161,7 @@ fn broadcast_skipped(handle: ResourceArc<BroadcastResource>) -> Vec<SkippedNavBl
 }
 
 /// Departures from the format `BroadcastEphemeris::from_nav` read through.
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn broadcast_departures(handle: ResourceArc<BroadcastResource>) -> Vec<NavDiagnosticTerm> {
     handle
         .store
@@ -1178,7 +1178,7 @@ fn broadcast_glonass_record_count(handle: ResourceArc<BroadcastResource>) -> u64
 }
 
 /// Usable GPS, Galileo, and BeiDou broadcast records in file order.
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn broadcast_records(handle: ResourceArc<BroadcastResource>) -> Vec<BroadcastRecordTuple> {
     handle
         .store
@@ -1205,7 +1205,7 @@ fn broadcast_records(handle: ResourceArc<BroadcastResource>) -> Vec<BroadcastRec
 
 /// Usable GPS, Galileo, BeiDou, and CNAV-family broadcast records with every
 /// core field the binding exposes.
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn broadcast_records_detailed(
     handle: ResourceArc<BroadcastResource>,
 ) -> Vec<BroadcastRecordDetailTerm> {
@@ -1224,7 +1224,7 @@ fn broadcast_message_preference(handle: ResourceArc<BroadcastResource>) -> &'sta
 }
 
 /// Healthy GLONASS state-vector broadcast records in file order.
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn broadcast_glonass_records(handle: ResourceArc<BroadcastResource>) -> Vec<GlonassRecordTuple> {
     handle
         .store
@@ -2091,7 +2091,7 @@ fn rinex_nav_encode_modern<'a>(
     encode_nav_result(env, encode_nav_file(&file))
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn broadcast_modern_records(
     handle: ResourceArc<BroadcastResource>,
 ) -> Vec<ModernBroadcastRecordTerm> {

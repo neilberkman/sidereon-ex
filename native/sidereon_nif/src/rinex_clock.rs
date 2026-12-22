@@ -256,7 +256,7 @@ fn rinex_clock_records<'a>(env: Env<'a>, handle: ResourceArc<RinexClockResource>
 }
 
 /// Every header line in order with its typed reading.
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn rinex_clock_header_records<'a>(
     env: Env<'a>,
     handle: ResourceArc<RinexClockResource>,
@@ -294,7 +294,7 @@ fn rinex_clock_series<'a>(env: Env<'a>, handle: ResourceArc<RinexClockResource>)
 }
 
 /// Records read from the source that are not in the satellite series.
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn rinex_clock_skipped_records(handle: ResourceArc<RinexClockResource>) -> Vec<SkipTerm> {
     handle
         .clock
@@ -305,7 +305,7 @@ fn rinex_clock_skipped_records(handle: ResourceArc<RinexClockResource>) -> Vec<S
 }
 
 /// Lines a lossy read kept without reading them, and header time-system errors.
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn rinex_clock_diagnostics<'a>(env: Env<'a>, handle: ResourceArc<RinexClockResource>) -> Term<'a> {
     handle
         .clock
@@ -317,7 +317,7 @@ fn rinex_clock_diagnostics<'a>(env: Env<'a>, handle: ResourceArc<RinexClockResou
 }
 
 /// Findings about how the product was read that do not stop it being read.
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn rinex_clock_notices<'a>(env: Env<'a>, handle: ResourceArc<RinexClockResource>) -> Term<'a> {
     handle
         .clock

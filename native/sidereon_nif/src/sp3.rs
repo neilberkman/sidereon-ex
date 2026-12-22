@@ -841,7 +841,7 @@ fn sp3_parse(
         })?;
         sp3 = sp3.with_interpolation_options(opts);
     }
-    Ok(ResourceArc::new(Sp3Resource { sp3 }))
+    Ok(Sp3Resource::shared(sp3))
 }
 
 /// Position-interpolation gap threshold factor carried by the product.
@@ -887,7 +887,7 @@ fn sp3_declared_start_j2000_seconds(handle: ResourceArc<Sp3Resource>) -> Option<
 }
 
 /// Derive the position interpolator's reach from the parsed product interval.
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn sp3_stencil_extent(handle: ResourceArc<Sp3Resource>) -> Result<(f64, f64), String> {
     let stencil = StencilExtent::for_sp3(&handle.sp3).map_err(|error| error.to_string())?;
     Ok((stencil.before_s(), stencil.after_s()))
@@ -1310,7 +1310,7 @@ fn merge_flag_term(flag: &MergeFlag) -> MergeFlagTerm {
 
 /// Read the retained merge report's dropped input epochs, omitted union-grid
 /// epochs, withheld arc cells and clock omissions.
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn sp3_merge_report_omissions(report: ResourceArc<Sp3MergeReportResource>) -> MergeOmissionsTerm {
     let report = &report.report;
     MergeOmissionsTerm {
@@ -1400,7 +1400,7 @@ struct MergeProvenanceTerm {
 
 /// Read the retained merge report's per-epoch provenance; `nil` when the merge
 /// did not record it.
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn sp3_merge_report_provenance(
     report: ResourceArc<Sp3MergeReportResource>,
 ) -> Option<MergeProvenanceTerm> {
@@ -1458,7 +1458,7 @@ fn sp3_merge_report_provenance(
 }
 
 /// Ask the retained core merge report for its optional continuity verdict.
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn sp3_merge_continuity_verdict(
     report: ResourceArc<Sp3MergeReportResource>,
     from_j2000_s: f64,
@@ -1769,6 +1769,16 @@ pub(crate) fn stored_civil_epoch(
 }
 
 impl Sp3Resource {
+    /// Share a finished product. Its first query builds an index over all epochs,
+    /// which takes more than 1 ms for a full day, so one query is made here, on
+    /// the dirty scheduler of the call that made the product.
+    fn shared(sp3: Sp3) -> ResourceArc<Self> {
+        if let (Some(&sat), Some(&epoch)) = (sp3.satellites().first(), sp3.epochs.first()) {
+            let _ = sp3.position(sat, epoch);
+        }
+        ResourceArc::new(Self { sp3 })
+    }
+
     fn position_at_civil_split(
         &self,
         sat: GnssSatelliteId,
@@ -2030,10 +2040,7 @@ fn sp3_parse_exact<'a>(
             }
             (
                 atoms::ok(),
-                (
-                    ResourceArc::new(Sp3Resource { sp3 }),
-                    exact_coverage(env, coverage),
-                ),
+                (Sp3Resource::shared(sp3), exact_coverage(env, coverage)),
             )
                 .encode(env)
         }
@@ -2058,7 +2065,7 @@ type PredictionEpochTuple = ((f64, f64), bool, Vec<String>, Vec<String>);
 
 /// Per-epoch observed/predicted status and the contiguous observed-through
 /// boundary, derived from the parsed SP3 record flags.
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn sp3_prediction_summary(
     handle: ResourceArc<Sp3Resource>,
 ) -> (Vec<PredictionEpochTuple>, Option<(f64, f64)>) {
@@ -2808,7 +2815,7 @@ fn sp3_align_clock_reference(
     min_common: usize,
 ) -> NifResult<ResourceArc<Sp3Resource>> {
     let aligned = align_clock_reference(&reference.sp3, &other.sp3, min_common);
-    Ok(ResourceArc::new(Sp3Resource { sp3: aligned }))
+    Ok(Sp3Resource::shared(aligned))
 }
 
 /// Merge several SP3 products into one consistent precise-ephemeris dataset.
@@ -2859,7 +2866,7 @@ fn sp3_merge<'a>(
     let sources: Vec<Sp3> = handles.iter().map(|h| h.sp3.clone()).collect();
     let (product, report) = crate_merge(&sources, &opts).map_err(core_validation_error)?;
 
-    let handle = ResourceArc::new(Sp3Resource { sp3: product });
+    let handle = Sp3Resource::shared(product);
     let quarantined: Vec<_> = report.quarantined.iter().map(flag_to_tuple).collect();
     let single_source: Vec<_> = report.single_source.iter().map(flag_to_tuple).collect();
     let position_outliers: Vec<_> = report.position_outliers.iter().map(flag_to_tuple).collect();

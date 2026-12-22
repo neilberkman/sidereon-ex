@@ -655,7 +655,7 @@ pub fn precise_interpolant_store_checksum64_bytes(bytes: Binary<'_>) -> u64 {
 }
 
 /// Return the checksum for an opened precise-interpolant store handle.
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 pub fn precise_interpolant_store_checksum64_handle(
     handle: ResourceArc<MappedPreciseInterpolantResource>,
 ) -> u64 {

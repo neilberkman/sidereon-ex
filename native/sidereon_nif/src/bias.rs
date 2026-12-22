@@ -613,7 +613,7 @@ fn bias_info(handle: ResourceArc<BiasResource>) -> BiasInfoTerm {
 }
 
 /// Non-fatal findings about the product, each a tagged tuple.
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn bias_notices<'a>(env: Env<'a>, handle: ResourceArc<BiasResource>) -> Vec<Term<'a>> {
     handle
         .set

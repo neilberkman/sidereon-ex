@@ -171,7 +171,7 @@ impl From<EarthOrientation> for Orientation {
     }
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn earth_orientation_equal(
     first: ResourceArc<EarthOrientationResource>,
     second: ResourceArc<EarthOrientationResource>,
@@ -356,12 +356,12 @@ fn iers2010_with_validity(
     ResourceArc::new(IersProvider(Arc::new(provider)))
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn iers2010_equal(first: ResourceArc<IersProvider>, second: ResourceArc<IersProvider>) -> bool {
     first.0 == second.0
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn iers2010_orientation_at_utc_mjd(
     env: Env<'_>,
     handle: ResourceArc<IersProvider>,
@@ -378,7 +378,7 @@ fn iers2010_orientation_at_utc_mjd(
     )
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn iers2010_orientation_at_tdb_seconds(
     env: Env<'_>,
     handle: ResourceArc<IersProvider>,
@@ -394,7 +394,7 @@ fn iers2010_orientation_at_tdb_seconds(
     )
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn iers2010_orientation_handle_at_utc_mjd(
     env: Env<'_>,
     handle: ResourceArc<IersProvider>,
@@ -404,7 +404,7 @@ fn iers2010_orientation_handle_at_utc_mjd(
     encode_orientation_handle(env, handle.0.orientation_at_utc_mjd(mjd, seconds))
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn iers2010_orientation_handle_at_tdb_seconds(
     env: Env<'_>,
     handle: ResourceArc<IersProvider>,

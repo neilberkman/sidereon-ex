@@ -339,7 +339,7 @@ fn space_weather_ap_history_at_with_policy<'a>(
     )
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn space_weather_diagnostics(
     handle: ResourceArc<SpaceWeatherTableResource>,
 ) -> crate::nmea::DiagnosticsTerm {

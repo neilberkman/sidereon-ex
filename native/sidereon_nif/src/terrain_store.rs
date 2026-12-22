@@ -815,7 +815,7 @@ fn terrain_store_ellipsoidal_height_m_with_model<'a>(
 }
 
 /// Borrow the parsed tile index records.
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn terrain_store_tile_index(
     handle: ResourceArc<MmapTerrainResource>,
 ) -> Vec<TerrainStoreTileIndexTerm> {

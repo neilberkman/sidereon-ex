@@ -343,7 +343,7 @@ pub fn pp_tec_vertical<'a>(
     )
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 pub fn pp_tec_level<'a>(
     env: Env<'a>,
     samples: Vec<(f64, f64, f64)>,
@@ -542,7 +542,7 @@ pub fn pp_cycle_update_gf<'a>(
     )
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 pub fn pp_cycle_detect<'a>(env: Env<'a>, values: Vec<DualEpoch>, config: CycleConfig) -> Term<'a> {
     result(
         env,

@@ -484,7 +484,7 @@ fn jd_utc_midnight(year: i32, month: i32, day: i32) -> f64 {
     julian_day_number(year, month, day) as f64 - 0.5
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn leap_seconds_batch(dates: Vec<(i32, i32, i32)>) -> Vec<f64> {
     dates
         .into_iter()

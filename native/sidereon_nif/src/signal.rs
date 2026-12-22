@@ -104,7 +104,7 @@ fn signal_ca_chip<'a>(env: Env<'a>, prn: i64, index: i64) -> Term<'a> {
     }
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn signal_ca_autocorrelation(code: Vec<i64>) -> Vec<i64> {
     let code = decode_code(code);
     signal::autocorrelation(&code)
@@ -113,7 +113,7 @@ fn signal_ca_autocorrelation(code: Vec<i64>) -> Vec<i64> {
         .collect()
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn signal_ca_cross_correlation(code_a: Vec<i64>, code_b: Vec<i64>) -> NifResult<Vec<i64>> {
     let code_a = decode_code(code_a);
     let code_b = decode_code(code_b);
@@ -133,7 +133,7 @@ fn signal_ca_correlation_at(code_a: Vec<i64>, code_b: Vec<i64>, lag: i64) -> Nif
     ))
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn signal_correlator_replica<'a>(
     env: Env<'a>,
     prn: i64,

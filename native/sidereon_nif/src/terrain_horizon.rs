@@ -588,7 +588,7 @@ fn terrain_horizon_compute_dted<'a>(
     encode_result(env, result.map_err(|err| horizon_error(env, err)))
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn terrain_horizon_sectors<'a>(env: Env<'a>, handle: ResourceArc<HorizonMaskResource>) -> Term<'a> {
     let sectors: Vec<SectorTerm<'a>> = handle
         .mask
