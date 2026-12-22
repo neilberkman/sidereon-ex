@@ -27,12 +27,12 @@ defmodule Sidereon.Astro.AlmanacJdTest do
     assert_same_bits(wt, ref["seasons_tdb_0"]["jd_whole"])
     assert_same_bits(ft, ref["seasons_tdb_0"]["fraction"])
 
-    # Negative / BCE Julian dates
-    assert {:ok, seasons_neg} = Almanac.seasons_jd(:tt, {{-100_000.5, 0.0}, {-99_635.5, 0.0}})
-    assert length(seasons_neg) == ref["seasons_neg_count"]
-    {wn, fn_} = hd(seasons_neg).time_jd
-    assert_same_bits(wn, ref["seasons_neg_0"]["jd_whole"])
-    assert_same_bits(fn_, ref["seasons_neg_0"]["fraction"])
+    # The first year of the span of the analytic series
+    assert {:ok, seasons_first} = Almanac.seasons_jd(:tt, {{2_378_495.0, 0.0}, {2_378_860.0, 0.0}})
+    assert length(seasons_first) == ref["seasons_first_count"]
+    {wn, fn_} = hd(seasons_first).time_jd
+    assert_same_bits(wn, ref["seasons_first_0"]["jd_whole"])
+    assert_same_bits(fn_, ref["seasons_first_0"]["fraction"])
 
     assert {:ok, phases} = Almanac.moon_phases_jd(:tt, {{2_460_676.5, 0.0}, {2_460_706.5, 0.0}})
     assert length(phases) == ref["phases_tt_count"]
@@ -57,5 +57,24 @@ defmodule Sidereon.Astro.AlmanacJdTest do
     assert {:error, _} = Almanac.seasons_jd(:tt, {{2.0e9, 0.0}, {2.0e9 + 10.0, 0.0}})
     assert {:error, _} = Almanac.moon_phase_deg_jd(:tt, {:nan, 0.0})
     assert {:error, _} = Almanac.moon_phase_deg_jd(:utc, {2_460_690.5, 0.0})
+  end
+
+  test "the analytic source refuses dates outside two centuries around J2000.0" do
+    first = 2_378_495.0
+    last = 2_524_595.0
+
+    for {from, to} <- [{first - 1.0, first + 30.0}, {last - 30.0, last + 1.0}, {-100_000.5, -99_635.5}] do
+      window = {{from, 0.0}, {to, 0.0}}
+      assert {:error, _} = Almanac.seasons_jd(:tt, window)
+      assert {:error, _} = Almanac.moon_phases_jd(:tt, window)
+      assert {:error, _} = Almanac.lunar_solar_eclipses_jd(:tt, window)
+    end
+
+    assert {:ok, _} = Almanac.moon_phases_jd(:tt, {{first, 0.0}, {first + 30.0, 0.0}})
+    assert {:ok, _} = Almanac.moon_phases_jd(:tt, {{last - 30.0, 0.0}, {last, 0.0}})
+    assert {:ok, _} = Almanac.moon_phase_deg_jd(:tt, {first, 0.0})
+    assert {:ok, _} = Almanac.moon_phase_deg_jd(:tt, {last, 0.0})
+    assert {:error, _} = Almanac.moon_phase_deg_jd(:tt, {first, -1.0e-6})
+    assert {:error, _} = Almanac.moon_phase_deg_jd(:tt, {last, 1.0e-6})
   end
 end

@@ -1,0 +1,462 @@
+{
+  "source": "sidereon-core 2872b5856c0284652e87c8e003a58736581b8ee0 NeQuick-G slant TEC, delay and solves, exact and fast",
+  "satellites": [
+    "G02",
+    "G05",
+    "G07",
+    "G08",
+    "G09",
+    "E01",
+    "E03",
+    "E05",
+    "E09"
+  ],
+  "direct": {
+    "exact": [
+      "0x403466f960c56393",
+      "0x400a8089682ecbab"
+    ],
+    "fast": [
+      "0x403466f960c56377",
+      "0x400a8089682ecb87"
+    ]
+  },
+  "broadcast": {
+    "single": {
+      "ai0": "0x4059000000000000",
+      "ai0_text": "1.0000e+02",
+      "exact": [
+        "0x414b544c12df5b81",
+        "0x412040dc0fff2a2c",
+        "0x4153f61cab120661",
+        "0x3f3f849b11671c3b",
+        "0x3fb6ee5a40000000",
+        "0xbfa57a4d80000000",
+        "0xbfb5c6f9b0000000",
+        "0x3fbfbc8e23f8e9f0",
+        "0xbfa75564180e2c20",
+        "0xbfbc7b034c071610",
+        "0x3facafe8e7f1d3e0"
+      ],
+      "fast": [
+        "0x414b544c12df5b81",
+        "0x412040dc0fff2a2c",
+        "0x4153f61cab120661",
+        "0x3f3f849b11671c3b",
+        "0x3fb6ee5a40000000",
+        "0xbfa57a4d80000000",
+        "0xbfb5c6f9b0000000",
+        "0x3fbfbc8e23f8e9f8",
+        "0xbfa75564180e2c10",
+        "0xbfbc7b034c071608",
+        "0x3facafe8e7f1d3f0"
+      ]
+    },
+    "placement": {
+      "ai0": "0x4059000000000000",
+      "ai0_text": "1.0000e+02",
+      "exact": [
+        "0x414b544c12df5b81",
+        "0x412040dc0fff2a2c",
+        "0x4153f61cab120661",
+        "0x3f3f849b11671c3b",
+        "0x3fb6ee5a40000000",
+        "0xbfa57a4d80000000",
+        "0xbfb5c6f9b0000000",
+        "0x3fbfbc8e23f8e9f0",
+        "0xbfa75564180e2c20",
+        "0xbfbc7b034c071610",
+        "0x3facafe8e7f1d3e0"
+      ],
+      "fast": [
+        "0x414b544c12df5b81",
+        "0x412040dc0fff2a2c",
+        "0x4153f61cab120661",
+        "0x3f3f849b11671c3b",
+        "0x3fb6ee5a40000000",
+        "0xbfa57a4d80000000",
+        "0xbfb5c6f9b0000000",
+        "0x3fbfbc8e23f8e9f8",
+        "0xbfa75564180e2c10",
+        "0xbfbc7b034c071608",
+        "0x3facafe8e7f1d3f0"
+      ]
+    },
+    "fde": {
+      "ai0": "0x4059000000000000",
+      "ai0_text": "1.0000e+02",
+      "exact": [
+        "0x414b544c12df5b81",
+        "0x412040dc0fff2a2c",
+        "0x4153f61cab120661",
+        "0x3f3f849b11671c3b",
+        "0x3fb6ee5a40000000",
+        "0xbfa57a4d80000000",
+        "0xbfb5c6f9b0000000",
+        "0x3fbfbc8e23f8e9f0",
+        "0xbfa75564180e2c20",
+        "0xbfbc7b034c071610",
+        "0x3facafe8e7f1d3e0"
+      ],
+      "fast": [
+        "0x414b544c12df5b81",
+        "0x412040dc0fff2a2c",
+        "0x4153f61cab120661",
+        "0x3f3f849b11671c3b",
+        "0x3fb6ee5a40000000",
+        "0xbfa57a4d80000000",
+        "0xbfb5c6f9b0000000",
+        "0x3fbfbc8e23f8e9f8",
+        "0xbfa75564180e2c10",
+        "0xbfbc7b034c071608",
+        "0x3facafe8e7f1d3f0"
+      ]
+    },
+    "robust_fde": {
+      "ai0": "0x4059000000000000",
+      "ai0_text": "1.0000e+02",
+      "exact": [
+        "0x414b544c14f7638b",
+        "0x412040dc2fe1f7f9",
+        "0x4153f61caaa453cd",
+        "0x3f3f849b70e297d8",
+        "0x3fadaf7e80000000",
+        "0xbfa0451ec0000000",
+        "0xbfa83b3ae0000000",
+        "0x3fb5409af0000000",
+        "0xbfa2a8bfe0000000",
+        "0xbfaeb7c520000000",
+        "0x3f9bf06880000000"
+      ],
+      "fast": [
+        "0x414b544c14f7638a",
+        "0x412040dc2fe1f7eb",
+        "0x4153f61caaa453c5",
+        "0x3f3f849b70e296e8",
+        "0x3fadaf7e80000000",
+        "0xbfa0451ee0000000",
+        "0xbfa83b3ae0000000",
+        "0x3fb5409b00000000",
+        "0xbfa2a8bfa0000000",
+        "0xbfaeb7c500000000",
+        "0x3f9bf06880000000"
+      ]
+    },
+    "static": {
+      "ai0": "0x4059000000000000",
+      "ai0_text": "1.0000e+02",
+      "exact": [
+        "0x414b544c1b569584",
+        "0x412040dc2f913585",
+        "0x4153f61cac51f723",
+        "0x3f3f849bef1d6d89",
+        "0x3f3f84a0b1d5b172",
+        "0x3f3f849a4e4ed071",
+        "0x3f3f849f930a17bb"
+      ],
+      "fast": [
+        "0x414b544c1b569583",
+        "0x412040dc2f91357e",
+        "0x4153f61cac51f725",
+        "0x3f3f849bef1d6d53",
+        "0x3f3f84a0b1d5b15e",
+        "0x3f3f849a4e4ecff2",
+        "0x3f3f849f930a1749"
+      ]
+    },
+    "doppler": {
+      "ai0": "0x4059000000000000",
+      "ai0_text": "1.0000e+02",
+      "exact": [
+        "0x414b544c12df5b81",
+        "0x412040dc0fff2a2c",
+        "0x4153f61cab120661",
+        "0x3f3f849b11671c3b",
+        "0x3fb6ee5a40000000",
+        "0xbfa57a4d80000000",
+        "0xbfb5c6f9b0000000",
+        "0x3fbfbc8e23f8e9f0",
+        "0xbfa75564180e2c20",
+        "0xbfbc7b034c071610",
+        "0x3facafe8e7f1d3e0"
+      ],
+      "fast": [
+        "0x414b544c12df5b81",
+        "0x412040dc0fff2a2c",
+        "0x4153f61cab120661",
+        "0x3f3f849b11671c3b",
+        "0x3fb6ee5a40000000",
+        "0xbfa57a4d80000000",
+        "0xbfb5c6f9b0000000",
+        "0x3fbfbc8e23f8e9f8",
+        "0xbfa75564180e2c10",
+        "0xbfbc7b034c071608",
+        "0x3facafe8e7f1d3f0"
+      ]
+    },
+    "ssr": {
+      "ai0": "0x4059000000000000",
+      "ai0_text": "1.0000e+02",
+      "exact": [
+        "0x414b544c14f7639e",
+        "0x412040dc2fe1f7f0",
+        "0x4153f61caaa453cd",
+        "0x3f3f849b70e29aaa",
+        "0x3fadaf7e60000000",
+        "0xbfa0451f20000000",
+        "0xbfa83b3b60000000",
+        "0x3fb5409ac0471e3c",
+        "0xbfa2a8c03f71c388",
+        "0xbfaeb7c53f71c388",
+        "0x3f9bf068411c78f0"
+      ],
+      "fast": [
+        "0x414b544c14f7639e",
+        "0x412040dc2fe1f7f0",
+        "0x4153f61caaa453cd",
+        "0x3f3f849b70e29aaa",
+        "0x3fadaf7e60000000",
+        "0xbfa0451f20000000",
+        "0xbfa83b3b60000000",
+        "0x3fb5409ac0471e38",
+        "0xbfa2a8c03f71c390",
+        "0xbfaeb7c53f71c390",
+        "0x3f9bf068411c78e0"
+      ]
+    },
+    "sbas": {
+      "ai0": "0x4059000000000000",
+      "ai0_text": "1.0000e+02",
+      "exact": [
+        "0x414b544c14f7639e",
+        "0x412040dc2fe1f7f0",
+        "0x4153f61caaa453cd",
+        "0x3f3f849b70e29aaa",
+        "0x3fadaf7e60000000",
+        "0xbfa0451f20000000",
+        "0xbfa83b3b60000000",
+        "0x3fb5409ac0471e3c",
+        "0xbfa2a8c03f71c388",
+        "0xbfaeb7c53f71c388",
+        "0x3f9bf068411c78f0"
+      ],
+      "fast": [
+        "0x414b544c14f7639e",
+        "0x412040dc2fe1f7f0",
+        "0x4153f61caaa453cd",
+        "0x3f3f849b70e29aaa",
+        "0x3fadaf7e60000000",
+        "0xbfa0451f20000000",
+        "0xbfa83b3b60000000",
+        "0x3fb5409ac0471e38",
+        "0xbfa2a8c03f71c390",
+        "0xbfaeb7c53f71c390",
+        "0x3f9bf068411c78e0"
+      ]
+    },
+    "rinex": {
+      "ai0": "0x4059000000000000",
+      "ai0_text": "1.0000e+02",
+      "exact": [
+        "0x414b544c12df5b81",
+        "0x412040dc0fff2a2c",
+        "0x4153f61cab120661",
+        "0x3f3f849b11671c3b",
+        "0x3fb6ee5a40000000",
+        "0xbfa57a4d80000000",
+        "0xbfb5c6f9b0000000",
+        "0x3fbfbc8e23f8e9f0",
+        "0xbfa75564180e2c20",
+        "0xbfbc7b034c071610",
+        "0x3facafe8e7f1d3e0"
+      ],
+      "fast": [
+        "0x414b544c12df5b81",
+        "0x412040dc0fff2a2c",
+        "0x4153f61cab120661",
+        "0x3f3f849b11671c3b",
+        "0x3fb6ee5a40000000",
+        "0xbfa57a4d80000000",
+        "0xbfb5c6f9b0000000",
+        "0x3fbfbc8e23f8e9f8",
+        "0xbfa75564180e2c10",
+        "0xbfbc7b034c071608",
+        "0x3facafe8e7f1d3f0"
+      ]
+    }
+  },
+  "sp3": {
+    "single": {
+      "ai0": "0x4059000000000000",
+      "ai0_text": "1.0000e+02",
+      "exact": [
+        "0x414b544c28f29aad",
+        "0x412040dc2c53eaed",
+        "0x4153f61d2fbc0ade",
+        "0x3f3f847fdb2b8e01",
+        "0xbfdb53c854000000",
+        "0xbf84b01a80000000",
+        "0x3ff757d4b1000000",
+        "0xbfe2aa2a335b6b48",
+        "0xbfbce8565adb5a40",
+        "0x3fe513f094a494b8",
+        "0xbfdec9b492b6d690"
+      ],
+      "fast": [
+        "0x414b544c28f29aad",
+        "0x412040dc2c53eaed",
+        "0x4153f61d2fbc0ade",
+        "0x3f3f847fdb2b8e01",
+        "0xbfdb53c854000000",
+        "0xbf84b01a80000000",
+        "0x3ff757d4b1000000",
+        "0xbfe2aa2a335b6b4c",
+        "0xbfbce8565adb5a60",
+        "0x3fe513f094a494b4",
+        "0xbfdec9b492b6d698"
+      ]
+    },
+    "placement": {
+      "ai0": "0x4059000000000000",
+      "ai0_text": "1.0000e+02",
+      "exact": [
+        "0x414b544c28f29aad",
+        "0x412040dc2c53eaed",
+        "0x4153f61d2fbc0ade",
+        "0x3f3f847fdb2b8e01",
+        "0xbfdb53c854000000",
+        "0xbf84b01a80000000",
+        "0x3ff757d4b1000000",
+        "0xbfe2aa2a335b6b48",
+        "0xbfbce8565adb5a40",
+        "0x3fe513f094a494b8",
+        "0xbfdec9b492b6d690"
+      ],
+      "fast": [
+        "0x414b544c28f29aad",
+        "0x412040dc2c53eaed",
+        "0x4153f61d2fbc0ade",
+        "0x3f3f847fdb2b8e01",
+        "0xbfdb53c854000000",
+        "0xbf84b01a80000000",
+        "0x3ff757d4b1000000",
+        "0xbfe2aa2a335b6b4c",
+        "0xbfbce8565adb5a60",
+        "0x3fe513f094a494b4",
+        "0xbfdec9b492b6d698"
+      ]
+    },
+    "fde": {
+      "ai0": "0x4059000000000000",
+      "ai0_text": "1.0000e+02",
+      "exact": [
+        "0x414b544c28f29a85",
+        "0x412040dc2c53eacf",
+        "0x4153f61d2fbc0abd",
+        "0x3f3f847fdb2b84c0",
+        "0xbfdb53c84c000000",
+        "0xbf84b01980000000",
+        "0x3ff757d4ba000000",
+        "0xbfe2aa2a24000000",
+        "0xbfbce855f0000000",
+        "0x3fe513f098000000",
+        "0xbfdec9b484000000"
+      ],
+      "fast": [
+        "0x414b544c28f29a84",
+        "0x412040dc2c53ead2",
+        "0x4153f61d2fbc0abd",
+        "0x3f3f847fdb2b8426",
+        "0xbfdb53c848000000",
+        "0xbf84b01900000000",
+        "0x3ff757d4bc000000",
+        "0xbfe2aa2a24000000",
+        "0xbfbce85600000000",
+        "0x3fe513f098000000",
+        "0xbfdec9b484000000"
+      ]
+    },
+    "robust_fde": {
+      "ai0": "0x4059000000000000",
+      "ai0_text": "1.0000e+02",
+      "exact": [
+        "0x414b544c24ddd444",
+        "0x412040dc3649e39f",
+        "0x4153f61d21816ee6",
+        "0x3f3f847d5c181624",
+        "0xbfd9bf39d0000000",
+        "0x3f32062000000000",
+        "0x3ffa23a30a000000",
+        "0xbfe1ce19c2000000",
+        "0xbfb70c66d0000000",
+        "0x3fe3627b6c000000",
+        "0xbfdc305d4c000000"
+      ],
+      "fast": [
+        "0x414b544c24dc8eef",
+        "0x412040dc364d9899",
+        "0x4153f61d217ceca0",
+        "0x3f3f847d5b4b2a59",
+        "0xbfd9beb0d0000000",
+        "0x3f33365000000000",
+        "0x3ffa248d04000000",
+        "0xbfe1cdd1b2000000",
+        "0xbfb70ad300000000",
+        "0x3fe361efac000000",
+        "0xbfdc2f7ff0000000"
+      ]
+    },
+    "static": {
+      "ai0": "0x4059000000000000",
+      "ai0_text": "1.0000e+02",
+      "exact": [
+        "0x414b544c30296f45",
+        "0x412040dc2b96b7dc",
+        "0x4153f61d2fc65102",
+        "0x3f3f84803ab3db53",
+        "0x3f3f84a120ae085c",
+        "0x3f3f847e4f41665f",
+        "0x3f3f849ffd2f81cb"
+      ],
+      "fast": [
+        "0x414b544c30296f41",
+        "0x412040dc2b96b7da",
+        "0x4153f61d2fc65104",
+        "0x3f3f84803ab3dbcf",
+        "0x3f3f84a120ae0989",
+        "0x3f3f847e4f4165d5",
+        "0x3f3f849ffd2f8257"
+      ]
+    },
+    "doppler": {
+      "ai0": "0x4059000000000000",
+      "ai0_text": "1.0000e+02",
+      "exact": [
+        "0x414b544c28f29aad",
+        "0x412040dc2c53eaed",
+        "0x4153f61d2fbc0ade",
+        "0x3f3f847fdb2b8e01",
+        "0xbfdb53c854000000",
+        "0xbf84b01a80000000",
+        "0x3ff757d4b1000000",
+        "0xbfe2aa2a335b6b48",
+        "0xbfbce8565adb5a40",
+        "0x3fe513f094a494b8",
+        "0xbfdec9b492b6d690"
+      ],
+      "fast": [
+        "0x414b544c28f29aad",
+        "0x412040dc2c53eaed",
+        "0x4153f61d2fbc0ade",
+        "0x3f3f847fdb2b8e01",
+        "0xbfdb53c854000000",
+        "0xbf84b01a80000000",
+        "0x3ff757d4b1000000",
+        "0xbfe2aa2a335b6b4c",
+        "0xbfbce8565adb5a60",
+        "0x3fe513f094a494b4",
+        "0xbfdec9b492b6d698"
+      ]
+    }
+  }
+}

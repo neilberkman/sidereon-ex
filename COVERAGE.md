@@ -1,10 +1,10 @@
 # Core API coverage
 
-Public module-level items of `sidereon-core` and `sidereon` at core revision `4ffa8c41f4f44da4548cddd043e8d7d4dcff51f7`,
+Public module-level items of `sidereon-core` and `sidereon` at core revision `2872b5856c0284652e87c8e003a58736581b8ee0`,
 and the native source files that expose each item.
 
-- Items: 3489
-- Bound (used by the native code): 2478
+- Items: 3493
+- Bound (used by the native code): 2482
 - MISSING: 1011
 
 ## `sidereon`
@@ -3055,9 +3055,12 @@ and the native source files that expose each item.
 
 | Item | Kind | Binding |
 |---|---|---|
+| `NequickGArithmetic` | enum | `spp.rs` |
 | `NequickGRayEval` | struct | `iono.rs` |
 | `nequick_g_delay_m` | fn | `iono.rs` |
+| `nequick_g_delay_m_with_arithmetic` | fn | `iono.rs` |
 | `nequick_g_stec_tecu` | fn | `iono.rs` |
+| `nequick_g_stec_tecu_with_arithmetic` | fn | `iono.rs` |
 
 ## `sidereon_core::ionex::samples`
 
@@ -3769,12 +3772,17 @@ and the native source files that expose each item.
 | `JarqueBera` | struct | MISSING |
 | `MomentStats` | struct | MISSING |
 | `NormalityError` | enum | `normality.rs` |
-| `ShapiroWilk` | struct | MISSING |
 | `jarque_bera` | fn | `normality.rs` |
 | `kurtosis` | fn | `normality.rs` |
 | `moments` | fn | `normality.rs` |
-| `shapiro_wilk` | fn | `normality.rs` |
 | `skewness` | fn | `normality.rs` |
+
+## `sidereon_core::quality::normality::shapiro_wilk`
+
+| Item | Kind | Binding |
+|---|---|---|
+| `ShapiroWilk` | struct | MISSING |
+| `shapiro_wilk` | fn | `normality.rs` |
 
 ## `sidereon_core::reduced_orbit`
 
@@ -4795,7 +4803,7 @@ and the native source files that expose each item.
 | `SurfaceMet` | struct | `consts.rs`, `precise_positioning.rs`, `spp.rs` |
 | `TroposphereModel` | enum | `spp.rs` |
 | `residual_rms` | fn | `spp.rs` |
-| `solve` | fn | `broadcast.rs`, `dgnss.rs`, `precise_positioning.rs`, `qc.rs`, `rtk_filter.rs`, `sbas.rs`, `source_localization.rs`, `spp.rs`, `ssr_bias_exclusion.rs`, `trls.rs`, `velocity.rs` |
+| `solve` | fn | `broadcast.rs`, `dgnss.rs`, `precise_positioning.rs`, `qc.rs`, `rtk_filter.rs`, `sbas.rs`, `source_localization.rs`, `spp.rs`, `ssr_bias_exclusion.rs`, `static_positioning.rs`, `trls.rs`, `velocity.rs` |
 | `solve_doppler_velocity` | fn | MISSING |
 | `solve_spp_batch_parallel` | fn | `spp.rs` |
 | `solve_spp_batch_serial` | fn | `spp.rs` |
@@ -4827,6 +4835,12 @@ and the native source files that expose each item.
 | `SourcedSolution` | struct | `spp.rs` |
 | `solve_broadcast` | fn | MISSING |
 | `solve_with_fallback` | fn | MISSING |
+
+## `sidereon_core::spp::nequick_source`
+
+| Item | Kind | Binding |
+|---|---|---|
+| `NequickGArithmeticSource` | struct | `spp.rs` |
 
 ## `sidereon_core::spp::rtklib`
 
@@ -5124,4 +5138,4 @@ and the native source files that expose each item.
 | `VelocitySolveOptions` | struct | `velocity.rs` |
 | `doppler_to_range_rate` | fn | `velocity.rs` |
 | `range_rate_to_doppler` | fn | `velocity.rs` |
-| `solve` | fn | `broadcast.rs`, `dgnss.rs`, `precise_positioning.rs`, `qc.rs`, `rtk_filter.rs`, `sbas.rs`, `source_localization.rs`, `spp.rs`, `ssr_bias_exclusion.rs`, `trls.rs`, `velocity.rs` |
+| `solve` | fn | `broadcast.rs`, `dgnss.rs`, `precise_positioning.rs`, `qc.rs`, `rtk_filter.rs`, `sbas.rs`, `source_localization.rs`, `spp.rs`, `ssr_bias_exclusion.rs`, `static_positioning.rs`, `trls.rs`, `velocity.rs` |

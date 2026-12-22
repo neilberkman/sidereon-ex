@@ -149,6 +149,20 @@ defmodule Sidereon.PassesTest do
       assert Sidereon.Passes.predict(tle, @london, t, t) == {:ok, []}
     end
 
+    test "refuses a search of more than 1.0e8 sampling steps", %{tle: tle} do
+      start_time = ~U[2014-12-19 00:00:00Z]
+      end_time = ~U[2024-12-19 00:00:00Z]
+      window = [@london, start_time, end_time, [step_seconds: 1]]
+      many = {:invalid_input, "step_seconds", "too many samples"}
+
+      assert {:error, _} = apply(Sidereon.Passes, :predict, [tle | window])
+      assert {:error, ^many} = apply(Sidereon.Passes, :predict_exact, [tle | window])
+
+      fleet = Sidereon.Constellation.from_tles("one", [tle])
+      assert {:ok, []} = apply(Sidereon.Constellation, :passes, [fleet | window])
+      assert {:error, ^many} = apply(Sidereon.Constellation, :exact_passes, [fleet | window])
+    end
+
     test "refuses window endpoints outside years 0..9999", %{tle: tle} do
       in_range = ~U[2024-12-19 06:00:00Z]
 
