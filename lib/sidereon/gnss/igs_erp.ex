@@ -350,7 +350,11 @@ defmodule Sidereon.GNSS.IgsErp do
     end
   end
 
-  @doc "Convert the ERP file into daily midnight-UTC `Iers2010EopSample` values."
+  @doc """
+  Convert the ERP file into daily midnight-UTC `Iers2010EopSample` values.
+
+  Consecutive records must not be more than 37 days apart.
+  """
   @spec to_iers2010_eop_samples(t(), zonal_tide_policy()) ::
           {:ok, [Iers2010EopSample.t()]} | {:error, ErpError.t()}
   def to_iers2010_eop_samples(erp, tide_policy \\ :refuse_regularized) do
@@ -363,7 +367,11 @@ defmodule Sidereon.GNSS.IgsErp do
     end
   end
 
-  @doc "Convert the ERP file into a strict `Sidereon.Iers2010EarthOrientationProvider`."
+  @doc """
+  Convert the ERP file into a strict `Sidereon.Iers2010EarthOrientationProvider`.
+
+  Consecutive records must not be more than 37 days apart.
+  """
   @spec to_iers2010_provider(t(), zonal_tide_policy()) ::
           {:ok, Iers2010EarthOrientationProvider.t()} | {:error, ErpError.t()}
   def to_iers2010_provider(erp, tide_policy \\ :refuse_regularized) do

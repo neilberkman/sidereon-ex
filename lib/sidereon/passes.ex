@@ -96,7 +96,8 @@ defmodule Sidereon.Passes do
   or NIF boundary failures. Use `predict!/5` for the raising form.
 
   A search takes at most `1.0e8` sampling steps, a century at one step a
-  minute, and is refused if the window, the step or the mean motion needs more.
+  minute. One that needs more, because of the window, the step, the elevation mask,
+  the mean motion or the eccentricity, returns an error.
   """
   @spec predict(Elements.t(), ground_station(), DateTime.t(), DateTime.t(), keyword()) ::
           {:ok, [pass()]} | {:error, predict_error()}
@@ -148,7 +149,9 @@ defmodule Sidereon.Passes do
       engine) or `:afspc`.
 
   A search takes at most `1.0e8` sampling steps, a century at one step a
-  minute, and is refused if the window, the step or the mean motion needs more.
+  minute. One that needs more, because of the window, the step, the elevation mask,
+  the mean motion or the eccentricity, returns an error that names the field, such
+  as `"end_time"`, `"coarse_step_seconds"` or `"elevation_mask_deg"`.
 
   Uses strict UT1 table coverage; call `predict_exact_with_validity/5` to pass
   `:validity`.

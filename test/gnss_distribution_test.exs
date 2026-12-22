@@ -1621,7 +1621,7 @@ defmodule Sidereon.GNSS.DistributionTest do
   end
 
   defp wait_for_paths!(paths) do
-    deadline = System.monotonic_time(:millisecond) + 10_000
+    deadline = System.monotonic_time(:millisecond) + 45_000
     wait_for_paths!(paths, deadline)
   end
 

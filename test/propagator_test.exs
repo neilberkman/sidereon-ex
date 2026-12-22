@@ -23,6 +23,13 @@ defmodule Sidereon.PropagatorTest do
       assert J2.acceleration(position, velocity) === expected
       assert Forces.acceleration(:j2, {0.0, position, velocity}) === {:ok, expected}
     end
+
+    test "an acceleration outside the range of a double raises with a message" do
+      for model <- [TwoBody, J2], x <- [0.0, 1.0e-200] do
+        error = assert_raise ArgumentError, fn -> model.acceleration({x, 0.0, 0.0}, {0.0, 0.0, 0.0}) end
+        refute error.message == "argument error"
+      end
+    end
   end
 
   describe "J2 Perturbation (NIF)" do

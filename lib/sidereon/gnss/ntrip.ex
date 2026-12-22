@@ -441,6 +441,11 @@ defmodule Sidereon.GNSS.Ntrip do
     @default_port 2101
     @default_stall_timeout_s 30.0
 
+    # Input up to this size takes well below 1 ms and runs on the ordinary
+    # schedulers. Longer input runs on the dirty ones, where it can wait for
+    # other long calls.
+    @short_input_bytes 4096
+
     def start_link(opts), do: GenServer.start_link(__MODULE__, opts)
 
     @impl true
@@ -568,9 +573,22 @@ defmodule Sidereon.GNSS.Ntrip do
     defp set_active_once(:gen_tcp, socket), do: :inet.setopts(socket, active: :once)
 
     defp process_bytes(bytes, state) do
-      events = NIF.ntrip_machine_push(state.machine, bytes)
-      process_events(events, state)
+      state.machine
+      |> push_to_machine(bytes)
+      |> process_events(state)
     end
+
+    # A sourcetable is collected over many inputs, and the last one parses it.
+    defp push_to_machine(machine, bytes) do
+      if byte_size(bytes) <= @short_input_bytes and NIF.ntrip_machine_state(machine) != :sourcetable,
+        do: NIF.ntrip_machine_push_short(machine, bytes),
+        else: NIF.ntrip_machine_push(machine, bytes)
+    end
+
+    defp push_to_assembler(assembler, bytes) when byte_size(bytes) <= @short_input_bytes,
+      do: NIF.rtcm_assembler_push_short(assembler, bytes)
+
+    defp push_to_assembler(assembler, bytes), do: NIF.rtcm_assembler_push(assembler, bytes)
 
     defp process_events(events, state) do
       Enum.reduce_while(events, {:ok, state}, fn event, {:ok, next} ->
@@ -598,7 +616,7 @@ defmodule Sidereon.GNSS.Ntrip do
       case payload_sink_mode(state) do
         :rtcm ->
           state.assembler
-          |> NIF.rtcm_assembler_push(bytes)
+          |> push_to_assembler(bytes)
           |> Enum.each(fn
             {:ok, message} -> deliver(state, {:rtcm, message})
             {:error, _reason} -> :ok
@@ -795,7 +813,7 @@ defmodule Sidereon.GNSS.Ntrip do
 
     defp ingest_store_payload(state, bytes) do
       state.assembler
-      |> NIF.rtcm_assembler_push(bytes)
+      |> push_to_assembler(bytes)
       |> Enum.reduce_while(:ok, fn
         {:ok, message}, :ok ->
           case ingest_store_message(state, message) do

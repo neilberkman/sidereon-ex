@@ -187,6 +187,11 @@ defmodule Sidereon.GNSS.SBAS do
     @doc """
     Slant ionospheric delay in metres at `receiver_deg = {lat_deg, lon_deg, height_m}`,
     `elevation_deg`, `azimuth_deg`, scaled to `frequency_hz`.
+
+    `{:ok, nil}` without covering grid points, for a receiver at or above the
+    ionospheric shell, for a line of sight that does not cross the shell ahead of the
+    receiver, for a frequency that is not positive, or where the delay is beyond the
+    range of a double.
     """
     @spec slant_delay_m(t(), {number(), number(), number()}, number(), number(), number()) ::
             {:ok, float() | nil} | {:error, term()}

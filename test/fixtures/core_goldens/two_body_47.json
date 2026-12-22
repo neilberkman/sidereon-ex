@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 2872b5856c0284652e87c8e003a58736581b8ee0 two-body conversions, initial orbits, Lambert, and NRLMSISE-00 at strong Ap",
+  "source": "sidereon-core 36d50df3d5904bce9afd348db19e59a2b9c357e0 two-body conversions, initial orbits, Lambert, and NRLMSISE-00 at strong Ap",
   "anomalies": [
     [
       "mean_to_eccentric",

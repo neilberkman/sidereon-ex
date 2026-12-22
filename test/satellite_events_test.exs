@@ -609,6 +609,9 @@ defmodule Sidereon.GNSS.SatelliteEventsTest do
   end
 
   describe "GapFitOptions.fit full OrbitFitOptions and geometry_thresholds" do
+    # Gap fits with several force models take 5 to 45 s, more on a busy host.
+    @describetag timeout: 600_000
+
     setup do
       sp3_004 = SP3.load!(@sp3_004)
       sp3_005 = SP3.load!(@sp3_005)

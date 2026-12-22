@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 2872b5856c0284652e87c8e003a58736581b8ee0 satellite_events around the 2024-01-05 G03 maneuver",
+  "source": "sidereon-core 36d50df3d5904bce9afd348db19e59a2b9c357e0 satellite_events around the 2024-01-05 G03 maneuver",
   "defaults": {
     "sp3_orbit": {
       "product_disagreement_bound_m": "0x4024000000000000",

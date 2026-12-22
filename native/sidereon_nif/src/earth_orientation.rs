@@ -2,9 +2,10 @@ use std::sync::Arc;
 
 use crate::de::DeResource;
 use crate::eop::{LeapSecondEntryTerm, PolarMotionProviderResource};
-use crate::errors::{degrade_reason_atom, detail_map, encode_result, Refusal};
+use crate::errors::{argument_error, degrade_reason_atom, detail_map, encode_result, Refusal};
+use crate::finite::finite_or;
 use crate::{vector_tuple, Vec3};
-use rustler::{Encoder, Env, NifMap, NifUnitEnum, ResourceArc, Term};
+use rustler::{Encoder, Env, NifMap, NifResult, NifUnitEnum, ResourceArc, Term};
 use sidereon_core::astro::frames::iau2006::Iau2006Rotation;
 use sidereon_core::astro::frames::transforms::FrameTransformError;
 use sidereon_core::astro::frames::{
@@ -307,13 +308,25 @@ fn iau2006_rotation_cirs_to_itrs_matrix(handle: ResourceArc<Iau2006RotationResou
 }
 
 #[rustler::nif]
-fn iau2006_rotation_to_itrs(handle: ResourceArc<Iau2006RotationResource>, position: Vec3) -> Vec3 {
-    vector_tuple(handle.0.to_itrs([position.0, position.1, position.2]))
+fn iau2006_rotation_to_itrs(
+    handle: ResourceArc<Iau2006RotationResource>,
+    position: Vec3,
+) -> NifResult<Vec3> {
+    finite_or(
+        vector_tuple(handle.0.to_itrs([position.0, position.1, position.2])),
+        argument_error("the rotated vector is not finite"),
+    )
 }
 
 #[rustler::nif]
-fn iau2006_rotation_to_gcrs(handle: ResourceArc<Iau2006RotationResource>, position: Vec3) -> Vec3 {
-    vector_tuple(handle.0.to_gcrs([position.0, position.1, position.2]))
+fn iau2006_rotation_to_gcrs(
+    handle: ResourceArc<Iau2006RotationResource>,
+    position: Vec3,
+) -> NifResult<Vec3> {
+    finite_or(
+        vector_tuple(handle.0.to_gcrs([position.0, position.1, position.2])),
+        argument_error("the rotated vector is not finite"),
+    )
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]

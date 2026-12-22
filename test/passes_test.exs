@@ -153,7 +153,7 @@ defmodule Sidereon.PassesTest do
       start_time = ~U[2014-12-19 00:00:00Z]
       end_time = ~U[2024-12-19 00:00:00Z]
       window = [@london, start_time, end_time, [step_seconds: 1]]
-      many = {:invalid_input, "step_seconds", "too many samples"}
+      many = {:invalid_input, "coarse_step_seconds", "too many samples"}
 
       assert {:error, _} = apply(Sidereon.Passes, :predict, [tle | window])
       assert {:error, ^many} = apply(Sidereon.Passes, :predict_exact, [tle | window])

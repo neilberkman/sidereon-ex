@@ -475,7 +475,26 @@ fn ntrip_machine_push<'a>(
     handle: ResourceArc<NtripMachineResource>,
     bytes: Binary<'a>,
 ) -> NifResult<Vec<Term<'a>>> {
-    let mut machine = lock_machine(&handle)?;
+    push_to_machine(env, &handle, bytes)
+}
+
+/// For short input. It does not wait for a dirty scheduler, which other long
+/// calls can hold for seconds.
+#[rustler::nif]
+fn ntrip_machine_push_short<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<NtripMachineResource>,
+    bytes: Binary<'a>,
+) -> NifResult<Vec<Term<'a>>> {
+    push_to_machine(env, &handle, bytes)
+}
+
+fn push_to_machine<'a>(
+    env: Env<'a>,
+    handle: &ResourceArc<NtripMachineResource>,
+    bytes: Binary<'a>,
+) -> NifResult<Vec<Term<'a>>> {
+    let mut machine = lock_machine(handle)?;
     Ok(machine
         .push(bytes.as_slice())
         .into_iter()
@@ -596,7 +615,25 @@ fn rtcm_assembler_push<'a>(
     handle: ResourceArc<RtcmAssemblerResource>,
     bytes: Binary<'a>,
 ) -> NifResult<Vec<Term<'a>>> {
-    let mut assembler = lock_assembler(&handle)?;
+    push_to_assembler(env, &handle, bytes)
+}
+
+/// For short input, as [`ntrip_machine_push_short`].
+#[rustler::nif]
+fn rtcm_assembler_push_short<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<RtcmAssemblerResource>,
+    bytes: Binary<'a>,
+) -> NifResult<Vec<Term<'a>>> {
+    push_to_assembler(env, &handle, bytes)
+}
+
+fn push_to_assembler<'a>(
+    env: Env<'a>,
+    handle: &ResourceArc<RtcmAssemblerResource>,
+    bytes: Binary<'a>,
+) -> NifResult<Vec<Term<'a>>> {
+    let mut assembler = lock_assembler(handle)?;
     Ok(assembler
         .push(bytes.as_slice())
         .into_iter()

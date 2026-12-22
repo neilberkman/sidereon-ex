@@ -7,6 +7,9 @@ defmodule Sidereon.Forces.TwoBody do
 
   @doc """
   Compute the acceleration due to two-body gravity.
+
+  Raises `ArgumentError` where the acceleration is not a finite double, at the
+  geocenter for example.
   """
   @spec acceleration({float(), float(), float()}, {float(), float(), float()}) ::
           {float(), float(), float()}

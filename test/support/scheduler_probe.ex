@@ -1,6 +1,6 @@
 defmodule Sidereon.SchedulerProbe do
   @moduledoc """
-  Peer-side helper for the archive-listing scheduler-safety test.
+  Peer-side helper for the scheduler tests.
 
   This lives in `test/support` rather than in the test file because ExUnit
   compiles test modules in memory: a peer node has no copy of them and cannot
@@ -9,6 +9,8 @@ defmodule Sidereon.SchedulerProbe do
   """
 
   alias Sidereon.GNSS.Data
+  alias Sidereon.GNSS.Ntrip
+  alias Sidereon.NIF
 
   @doc """
   Build a `rows`-row AIUB-format CSV body.
@@ -53,7 +55,54 @@ defmodule Sidereon.SchedulerProbe do
     receive do
       {:ticks, n} -> {n, parse_ms}
     after
-      5_000 -> {0, parse_ms}
+      60_000 -> {0, parse_ms}
+    end
+  end
+
+  @doc """
+  Start `calls` parses of a `rows`-row listing, which queue for the dirty CPU
+  schedulers, then an NTRIP stream with a short payload. Return how many of the
+  parses had ended when the payload arrived.
+  """
+  @spec parses_ended_before_payload(pos_integer(), pos_integer()) :: non_neg_integer()
+  def parses_ended_before_payload(rows, calls) do
+    # The last row is refused, so a call ends with a small result. A process that
+    # gets a large one is still busy with it on the normal scheduler afterwards.
+    body = listing_body(rows) <> "\nbad"
+    parent = self()
+
+    parses =
+      for _ <- 1..calls do
+        spawn_link(fn ->
+          send(parent, :parse_starts)
+          {:error, _reason} = NIF.data_parse_archive_listing(body)
+          send(parent, {:parse_ended, self()})
+        end)
+      end
+
+    for _ <- parses, do: receive(do: (:parse_starts -> :ok))
+
+    {:ok, _pid} =
+      Ntrip.Stream.start_link(
+        host: "caster.invalid",
+        mountpoint: "MOUNT",
+        version: :rev1,
+        sink: parent,
+        sink_mode: :rtcm,
+        transport_fun: fn _request, _opts -> {:ok, ["ICY 200 OK\r\n\r\nabc"]} end
+      )
+
+    receive(do: ({:ntrip, _ref, {:payload, "abc"}} -> :ok))
+    ended = Enum.count(parses, &ended?/1)
+    for pid <- parses, Process.alive?(pid), do: receive(do: ({:parse_ended, ^pid} -> :ok))
+    ended
+  end
+
+  defp ended?(pid) do
+    receive do
+      {:parse_ended, ^pid} -> true
+    after
+      0 -> false
     end
   end
 

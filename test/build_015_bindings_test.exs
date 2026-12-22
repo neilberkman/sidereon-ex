@@ -51,6 +51,40 @@ defmodule Sidereon.Build015BindingsTest do
     assert output.under_covered == [true, true]
   end
 
+  test "sidereal calls with very many phase bins return a score or an error" do
+    series = [0.5, -1.0, 2.0, 0.25, 1.0]
+    interval = [sample_interval_s: 1.0e-9]
+    assert Sidereal.periodicity_strength(series, [1.0e9], interval) == {:ok, [{1.0e9, 0.0}]}
+    assert Sidereal.filter(series, 1.0e9, interval) == {:error, :invalid_input}
+
+    # The filtered second sample would be -3e308.
+    assert Sidereal.filter([1.5e308, -1.5e308], 1.0) == {:error, :invalid_input}
+  end
+
+  test "sidereal results near the largest double are those of the exact numbers" do
+    max = 1.7976931348623157e308
+    # Every phase bin repeats exactly, with a spread beyond the range of a double.
+    assert Sidereal.periodicity_strength([max, -max, max, -max], [2.0]) == {:ok, [{2.0, 1.0}]}
+    assert Sidereal.periodicity_strength([1.0e308, 1.0e308, 0.0, 1.0e308], [1.0]) == {:ok, [{1.0, 0.0}]}
+
+    filter = fn series, method, periods ->
+      Sidereal.filter(series, 1.0, template_method: method, prior_periods: periods, min_coverage: periods)
+    end
+
+    # The median of the history is 1e308 and its deviation 0.
+    assert {:ok, robust} = filter.([5.0e307, 1.0e308, 1.0e308, 1.0e308, 0.0], :robust_mad, 4)
+    assert robust.template == [1.0e308]
+    assert List.last(robust.filtered) == -1.0e308
+
+    assert {:ok, %{template: [mean]}} = filter.([max, max, -max, 0.0], :mean, 3)
+    assert mean == max / 3.0
+
+    assert {:ok, ewma} = filter.([max, -max, 1.0], {:ewma, 0.5}, 2)
+    assert [template] = ewma.template
+    assert template == 0.0
+    assert ewma.filtered == [max, -max, 1.0]
+  end
+
   test "geodetic MIDAS synthetic velocity matches Rust reference exactly" do
     samples =
       for year <- 0..4 do

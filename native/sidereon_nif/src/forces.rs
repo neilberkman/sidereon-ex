@@ -1,6 +1,8 @@
 //! Rustler boundary for core force-model acceleration helpers.
 
-use rustler::{Error, NifResult};
+use crate::errors::argument_error;
+use crate::finite::finite_or;
+use rustler::NifResult;
 use sidereon_core::astro::forces::{ForceModel, J2Gravity, TwoBodyGravity};
 use sidereon_core::astro::propagator::api::PropagationContext;
 use sidereon_core::astro::state::CartesianState;
@@ -23,6 +25,9 @@ fn acceleration_impl(force: &impl ForceModel, position: Vec3, velocity: Vec3) ->
     );
     let acceleration = force
         .acceleration(&state, &PropagationContext::default())
-        .map_err(|_| Error::BadArg)?;
-    Ok((acceleration.x, acceleration.y, acceleration.z))
+        .map_err(argument_error)?;
+    finite_or(
+        (acceleration.x, acceleration.y, acceleration.z),
+        argument_error("the acceleration is not finite"),
+    )
 }
