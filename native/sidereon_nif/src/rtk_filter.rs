@@ -1418,7 +1418,7 @@ pub fn rtk_build_dual_frequency_rinex_rtk_arc<'a>(
 }
 
 /// Return all core-generated single-frequency RINEX RTK arc epochs.
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 pub fn rtk_rinex_arc_epochs<'a>(
     env: Env<'a>,
     handle: ResourceArc<RtkRinexArcResource>,
@@ -1477,7 +1477,7 @@ pub fn rtk_rinex_arc_unresolved_carriers<'a>(
 }
 
 /// Return all core-generated dual-frequency RINEX RTK arc epochs.
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 pub fn rtk_rinex_dual_frequency_arc_epochs<'a>(
     env: Env<'a>,
     handle: ResourceArc<RtkRinexDualFrequencyArcResource>,

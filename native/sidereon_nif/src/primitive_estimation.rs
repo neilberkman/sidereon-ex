@@ -154,7 +154,7 @@ pub fn estimation_nis_gate<'a>(
     )
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 pub fn estimation_mad<'a>(env: Env<'a>, values: Vec<f64>, scale_floor: f64) -> Term<'a> {
     encode_result(env, mad_spread(&values, scale_floor), identity)
 }

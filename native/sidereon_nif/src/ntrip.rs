@@ -469,7 +469,7 @@ fn ntrip_machine_new(
     })
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn ntrip_machine_push<'a>(
     env: Env<'a>,
     handle: ResourceArc<NtripMachineResource>,
@@ -560,7 +560,7 @@ fn ntrip_parse_sourcetable<'a>(env: Env<'a>, bytes: Binary<'a>) -> Term<'a> {
     }
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn ntrip_sourcetable_to_text<'a>(
     env: Env<'a>,
     handle: ResourceArc<SourcetableResource>,
@@ -590,7 +590,7 @@ fn rtcm_assembler_new() -> ResourceArc<RtcmAssemblerResource> {
     })
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn rtcm_assembler_push<'a>(
     env: Env<'a>,
     handle: ResourceArc<RtcmAssemblerResource>,

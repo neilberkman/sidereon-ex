@@ -67,7 +67,7 @@ struct SsrCorrectionSizeFields {
     clock_m: f64,
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn spp_residual_rms_m(residuals_m: Vec<f64>) -> f64 {
     sidereon_core::positioning::residual_rms(&residuals_m)
 }

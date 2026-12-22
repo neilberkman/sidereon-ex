@@ -238,7 +238,7 @@ fn qc_chi2_isf<'a>(env: Env<'a>, p: f64, dof: i64) -> Term<'a> {
     )
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn qc_chi2_inv_accurate<'a>(env: Env<'a>, p: f64, dof: i64) -> Term<'a> {
     encode_quality_float(
         env,
@@ -246,7 +246,7 @@ fn qc_chi2_inv_accurate<'a>(env: Env<'a>, p: f64, dof: i64) -> Term<'a> {
     )
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn qc_chi2_isf_accurate<'a>(env: Env<'a>, p: f64, dof: i64) -> Term<'a> {
     encode_quality_float(
         env,

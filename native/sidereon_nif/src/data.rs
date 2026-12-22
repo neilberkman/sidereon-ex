@@ -792,7 +792,7 @@ fn data_allowed_hosts() -> Vec<String> {
         .collect()
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn data_validate_exact_product_set<'a>(
     env: Env<'a>,
     expected: Vec<Vec<String>>,
@@ -1492,7 +1492,7 @@ fn published_objects(rows: Vec<(String, Option<String>)>) -> Vec<data::Published
         .collect()
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn data_newest_published_product<'a>(
     env: Env<'a>,
     center_code: String,
@@ -1520,7 +1520,7 @@ fn data_newest_published_product<'a>(
     })
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn data_newest_published_product_catalog_details<'a>(
     env: Env<'a>,
     center_code: String,
@@ -1654,7 +1654,7 @@ type CandidateSpecTuple = (
     Option<String>,
 );
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn data_resolve_first_published<'a>(
     env: Env<'a>,
     candidates: Vec<CandidateSpecTuple>,

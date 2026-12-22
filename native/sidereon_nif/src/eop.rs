@@ -1658,7 +1658,7 @@ fn polar_motion_provider_new<'a>(env: Env<'a>, samples: Vec<PolarMotionSampleInp
     encode_result(env, result)
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn polar_motion_provider_with_validity<'a>(
     env: Env<'a>,
     handle: Term<'a>,
@@ -1706,7 +1706,7 @@ fn polar_motion_provider_with_time_tables<'a>(
     encode_result(env, result)
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn polar_motion_provider_equal(
     first: ResourceArc<PolarMotionProviderResource>,
     second: ResourceArc<PolarMotionProviderResource>,

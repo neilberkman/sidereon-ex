@@ -1277,7 +1277,7 @@ fn fusion_rts_history_epoch_count(handle: ResourceArc<FusionRtsHistoryResource>)
     handle.history.epochs.len() as u64
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn fusion_rts_history_epochs(
     handle: ResourceArc<FusionRtsHistoryResource>,
 ) -> Vec<FusionRtsEpochOut> {
@@ -1304,7 +1304,7 @@ fn fusion_smoothed_trajectory_epoch_count(
     handle.trajectory.epochs.len() as u64
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn fusion_smoothed_trajectory_epochs(
     handle: ResourceArc<SmoothedFusionTrajectoryResource>,
 ) -> Vec<SmoothedFusionEpochOut> {

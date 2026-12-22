@@ -273,7 +273,7 @@ fn antex_antenna_at<'a>(
 /// The frequency section a label selects, as its index in the block's
 /// sections: `{:ok, index}` or `{:error, reason}`, refusing a label whose
 /// sections differ as `:ambiguous_frequency`.
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn antex_frequency<'a>(
     env: Env<'a>,
     antenna: LookupAntennaTerm,
@@ -295,7 +295,7 @@ fn antex_frequency<'a>(
     })
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn antex_pco<'a>(
     env: Env<'a>,
     antenna: LookupAntennaTerm,
@@ -308,7 +308,7 @@ fn antex_pco<'a>(
     })
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn antex_pcv<'a>(
     env: Env<'a>,
     antenna: LookupAntennaTerm,

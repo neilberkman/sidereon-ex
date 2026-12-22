@@ -1859,7 +1859,7 @@ fn body_frames_pck_kernels_new() -> ResourceArc<BinaryPckKernelsResource> {
     })
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn body_frames_pck_kernels_push(
     handle: ResourceArc<BinaryPckKernelsResource>,
     pck: ResourceArc<BinaryPckResource>,
@@ -1905,7 +1905,7 @@ fn body_frames_pck_kernels_is_empty(handle: ResourceArc<BinaryPckKernelsResource
     handle.kernels.is_empty()
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn body_frames_pck_kernels_list(
     handle: ResourceArc<BinaryPckKernelsResource>,
 ) -> Vec<ResourceArc<BinaryPckResource>> {

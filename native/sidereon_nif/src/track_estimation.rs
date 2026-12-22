@@ -444,7 +444,7 @@ fn track_rts_history_epoch_count(handle: ResourceArc<TrackRtsHistoryResource>) -
     handle.history.epochs.len()
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn track_rts_history_epochs(handle: ResourceArc<TrackRtsHistoryResource>) -> Vec<TrackRtsEpochOut> {
     handle.history.epochs.iter().map(epoch_out).collect()
 }
@@ -461,7 +461,7 @@ fn track_smoothed_epoch_count(handle: ResourceArc<SmoothedTrackResource>) -> usi
     handle.track.epochs.len()
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn track_smoothed_epochs(handle: ResourceArc<SmoothedTrackResource>) -> Vec<SmoothedTrackEpochOut> {
     handle.track.epochs.iter().map(smoothed_epoch_out).collect()
 }

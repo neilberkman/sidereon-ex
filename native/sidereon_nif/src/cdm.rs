@@ -393,7 +393,7 @@ fn encode_result<'a>(
 
 /// Returns `{:ok, fields}` with date/time fields as raw strings, or
 /// `{:error, reason}` for a structurally invalid message.
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn cdm_parse_kvn<'a>(env: Env<'a>, text: String) -> Term<'a> {
     parse_result(env, cdm::parse_kvn(&text))
 }
@@ -405,7 +405,7 @@ fn cdm_encode_kvn<'a>(env: Env<'a>, fields: CdmFields) -> Term<'a> {
 
 /// Returns `{:ok, fields}` with date/time fields as raw strings, or
 /// `{:error, reason}` for a structurally invalid message.
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn cdm_parse_xml<'a>(env: Env<'a>, text: String) -> Term<'a> {
     parse_result(env, cdm::parse_xml(&text))
 }

@@ -191,7 +191,7 @@ fn encode_issue<'a>(env: Env<'a>, issue: &TleRecordIssue) -> Term<'a> {
 /// `:missing_line_2`, `:orphan_line_2` or `:orphan_name`. The file scan, name
 /// handling and rejection accounting live in
 /// `sidereon_core::astro::sgp4::parse_tle_file_with_policy`; this is glue.
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn parse_tle_file<'a>(env: Env<'a>, text: String, policy: Atom) -> NifResult<Term<'a>> {
     let policy = decode_policy(policy)?;
     let file = sgp4::parse_tle_file_with_policy(&text, sgp4::OpsMode::Improved, policy);

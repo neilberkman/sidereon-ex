@@ -633,7 +633,7 @@ fn rf_fspl(distance_km: f64, frequency_mhz: f64) -> NifResult<f64> {
     rf::fspl_impl(distance_km, frequency_mhz)
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn rf_fspl_batch(distances_km: Vec<f64>, frequency_mhz: f64) -> NifResult<Vec<f64>> {
     rf::fspl_batch_impl(distances_km, frequency_mhz)
 }
@@ -670,7 +670,7 @@ fn rf_link_margin(
     )
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn rf_link_margin_batch(budgets: Vec<(f64, f64, f64, f64, f64)>) -> NifResult<Vec<f64>> {
     rf::link_margin_batch_impl(budgets)
 }

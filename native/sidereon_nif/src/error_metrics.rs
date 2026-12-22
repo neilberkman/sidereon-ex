@@ -150,7 +150,7 @@ fn encode_float<'a>(env: Env<'a>, result: Result<f64, ErrorMetricsError>) -> Ter
 }
 
 /// Compute position error metrics from an ENU covariance matrix in m^2.
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn position_error_metrics_from_enu_covariance<'a>(
     env: Env<'a>,
     covariance_enu_m2: Vec<Vec<f64>>,
@@ -162,7 +162,7 @@ fn position_error_metrics_from_enu_covariance<'a>(
 }
 
 /// Rotate an ECEF covariance to ENU and compute position error metrics.
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn position_error_metrics_from_ecef_covariance<'a>(
     env: Env<'a>,
     covariance_ecef_m2: Vec<Vec<f64>>,
@@ -178,7 +178,7 @@ fn position_error_metrics_from_ecef_covariance<'a>(
 }
 
 /// Compute position error metrics from ECEF and ENU covariance matrices.
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn position_error_metrics_from_position_covariance<'a>(
     env: Env<'a>,
     covariance_ecef_m2: Vec<Vec<f64>>,
@@ -220,7 +220,7 @@ fn position_error_metrics_horizontal_radius_at<'a>(
 }
 
 /// Compute a three-dimensional percentile sphere radius from an ENU covariance matrix.
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn position_error_metrics_spherical_radius_at<'a>(
     env: Env<'a>,
     covariance_enu_m2: Vec<Vec<f64>>,
@@ -246,7 +246,7 @@ fn position_error_metrics_vertical_radius_at<'a>(
 }
 
 /// Compute position error metrics from a public kinematic solution input.
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn position_error_metrics_from_kinematic_solution<'a>(
     env: Env<'a>,
     position_m: Vec3,

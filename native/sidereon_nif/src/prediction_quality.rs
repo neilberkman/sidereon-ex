@@ -579,7 +579,7 @@ fn prediction_quality_max_grid_receivers() -> usize {
     MAX_GRID_RECEIVERS
 }
 
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 fn prediction_quality_options_default<'a>(env: Env<'a>) -> PredictionQualityOptionsTerm<'a> {
     let opts = PredictionQualityOptions::default();
     PredictionQualityOptionsTerm {
