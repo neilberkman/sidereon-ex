@@ -43,11 +43,29 @@ defmodule Sidereon.SchedulerProbe do
           {non_neg_integer(), float()}
   def heartbeat_ticks_during_parse(rows, heartbeat_ms) do
     body = listing_body(rows)
+    heartbeat_ticks(heartbeat_ms, fn -> {:ok, _objects} = Data.parse_archive_listing(body) end)
+  end
+
+  @doc """
+  The same for the end of an NTRIP connection with a sourcetable of `rows`
+  records that has no terminator.
+  """
+  @spec heartbeat_ticks_during_finish(pos_integer(), pos_integer()) ::
+          {non_neg_integer(), float()}
+  def heartbeat_ticks_during_finish(rows, heartbeat_ms) do
+    {:ok, config} = Ntrip.config("caster.invalid", version: :rev1)
+    machine = NIF.ntrip_machine_new(config)
+    record = "STR;MOUNT;ID;RTCM 3.2;1004(1);2;GPS;NET;USA;40.0;-105.0;1;0;GEN;none;B;N;9600;misc\r\n"
+    [] = NIF.ntrip_machine_push(machine, "SOURCETABLE 200 OK\r\n" <> :binary.copy(record, rows))
+    heartbeat_ticks(heartbeat_ms, fn -> [{:sourcetable, _table}] = NIF.ntrip_machine_finish(machine) end)
+  end
+
+  defp heartbeat_ticks(heartbeat_ms, call) do
     parent = self()
     heartbeat = spawn(fn -> loop(0, heartbeat_ms) end)
 
     started = System.monotonic_time()
-    {:ok, _objects} = Data.parse_archive_listing(body)
+    call.()
     parse_ms = System.convert_time_unit(System.monotonic_time() - started, :native, :microsecond) / 1000.0
 
     send(heartbeat, {:stop, parent})
@@ -61,11 +79,11 @@ defmodule Sidereon.SchedulerProbe do
 
   @doc """
   Start `calls` parses of a `rows`-row listing, which queue for the dirty CPU
-  schedulers, then an NTRIP stream with a short payload. Return how many of the
-  parses had ended when the payload arrived.
+  schedulers, then an NTRIP stream with `payload` in one input. Return how many of
+  the parses had ended when the stream had processed it.
   """
-  @spec parses_ended_before_payload(pos_integer(), pos_integer()) :: non_neg_integer()
-  def parses_ended_before_payload(rows, calls) do
+  @spec parses_ended_before_payload(pos_integer(), pos_integer(), binary()) :: non_neg_integer()
+  def parses_ended_before_payload(rows, calls, payload) do
     # The last row is refused, so a call ends with a small result. A process that
     # gets a large one is still busy with it on the normal scheduler afterwards.
     body = listing_body(rows) <> "\nbad"
@@ -89,10 +107,11 @@ defmodule Sidereon.SchedulerProbe do
         version: :rev1,
         sink: parent,
         sink_mode: :rtcm,
-        transport_fun: fn _request, _opts -> {:ok, ["ICY 200 OK\r\n\r\nabc"]} end
+        transport_fun: fn _request, _opts -> {:ok, ["ICY 200 OK\r\n\r\n" <> payload]} end
       )
 
-    receive(do: ({:ntrip, _ref, {:payload, "abc"}} -> :ok))
+    receive(do: ({:ntrip, _ref, {:payload, ^payload}} -> :ok))
+    receive(do: ({:ntrip, _ref, {:down, :normal}} -> :ok))
     ended = Enum.count(parses, &ended?/1)
     for pid <- parses, Process.alive?(pid), do: receive(do: ({:parse_ended, ^pid} -> :ok))
     ended

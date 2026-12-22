@@ -9,7 +9,10 @@ defmodule Sidereon.GNSS.Ntrip do
   protocol rejections and are never followed.
 
   Basic credentials over plain TCP are sent in cleartext. Use `tls: true` when
-  the caster supports it.
+  the caster supports it. The certificate of the caster has to be valid for the host
+  name and signed by an authority that the operating system trusts. For a caster with
+  another authority, `cacertfile: path` names a PEM file of the authorities to trust
+  instead. The checks cannot be switched off.
   """
 
   alias Sidereon.GNSS.Ntrip
@@ -108,6 +111,13 @@ defmodule Sidereon.GNSS.Ntrip do
           | {:stream_stalled, number()}
           | Sidereon.argument_error()
 
+  @typedoc """
+  Reason of a connection over the raw socket that could not be opened, or whose
+  request could not be sent: the reason of `:gen_tcp` or `:ssl` as it is, such as
+  `:econnrefused`, `:timeout` or `{:tls_alert, _}`.
+  """
+  @type connect_reason :: term()
+
   @doc """
   Build the raw NTRIP request bytes for a host and option set.
 
@@ -133,8 +143,14 @@ defmodule Sidereon.GNSS.Ntrip do
 
   @doc """
   Fetch and parse a caster sourcetable.
+
+  With `version: :rev1` or the `:gga` option the request goes over a raw socket. If
+  that connection cannot be opened, or the request cannot be sent, the result is
+  `{:error, reason}` with the reason of the socket, such as `{:error, :econnrefused}`.
+  Without them the request is an HTTP request, and a failed one returns
+  `{:error, {:network, reason}}`, as does a raw connection that fails later.
   """
-  @spec sourcetable(String.t(), keyword()) :: {:ok, Sourcetable.t()} | {:error, error_reason()}
+  @spec sourcetable(String.t(), keyword()) :: {:ok, Sourcetable.t()} | {:error, error_reason() | connect_reason()}
   def sourcetable(host, opts \\ []) when is_binary(host) do
     opts = Keyword.put(opts, :mountpoint, "")
 
@@ -178,26 +194,45 @@ defmodule Sidereon.GNSS.Ntrip do
 
   @doc """
   Return an Elixir stream of payload binaries from a started NTRIP stream process.
+
+  The process and its connection end with the enumeration.
   """
   def stream(opts) when is_list(opts) do
     Stream.resource(
       fn ->
-        owner = self()
-        {:ok, pid} = __MODULE__.Stream.start_link(Keyword.put(opts, :sink, owner))
-        {pid, nil}
+        ref = make_ref()
+        {:ok, pid} = __MODULE__.Stream.start_link(Keyword.merge(opts, sink: self(), stream_ref: ref))
+        {pid, ref}
       end,
-      fn {pid, _} ->
-        stream_next(pid)
-      end,
-      fn {pid, _} -> Process.exit(pid, :normal) end
+      &stream_next/1,
+      &stream_stop/1
     )
   end
 
-  defp stream_next(pid) do
+  defp stream_next({_pid, ref} = stream) do
     receive do
-      {:ntrip, ref, {:payload, bytes}} -> {[bytes], {pid, ref}}
-      {:ntrip, ref, {:down, _reason}} -> {:halt, {pid, ref}}
-      {:ntrip, _ref, _message} -> stream_next(pid)
+      {:ntrip, ^ref, {:payload, bytes}} -> {[bytes], stream}
+      {:ntrip, ^ref, {:down, _reason}} -> {:halt, stream}
+      {:ntrip, ^ref, _message} -> stream_next(stream)
+    end
+  end
+
+  # The process can be waiting for a connection, so it is not asked to stop. Its
+  # socket closes with it.
+  defp stream_stop({pid, ref}) do
+    monitor = Process.monitor(pid)
+    Process.unlink(pid)
+    Process.exit(pid, :kill)
+    receive(do: ({:DOWN, ^monitor, :process, ^pid, _reason} -> :ok))
+    stream_flush(pid, ref)
+  end
+
+  defp stream_flush(pid, ref) do
+    receive do
+      {:ntrip, ^ref, _message} -> stream_flush(pid, ref)
+      {:EXIT, ^pid, _reason} -> stream_flush(pid, ref)
+    after
+      0 -> :ok
     end
   end
 
@@ -273,14 +308,22 @@ defmodule Sidereon.GNSS.Ntrip do
   defp req_get(url, headers, opts) do
     timeout_ms = seconds_to_ms(Keyword.get(opts, :timeout_s, @default_stall_timeout_s))
 
+    # The pool of this library has the default authorities. Other ones need a pool of their own.
+    pool =
+      case Keyword.get(opts, :cacertfile) do
+        nil -> [finch: [name: :"Elixir.Sidereon.GNSS.Ntrip.Finch"]]
+        path -> [connect_options: [transport_opts: [cacertfile: path]]]
+      end
+
     case Req.get(
-           url: url,
-           headers: headers,
-           redirect: false,
-           retry: false,
-           receive_timeout: timeout_ms,
-           finch: [name: :"Elixir.Sidereon.GNSS.Ntrip.Finch"],
-           decode_body: false
+           [
+             url: url,
+             headers: headers,
+             redirect: false,
+             retry: false,
+             receive_timeout: timeout_ms,
+             decode_body: false
+           ] ++ pool
          ) do
       {:ok, %Req.Response{status: status, headers: headers, body: body}} ->
         normalize_http_response({:ok, status, "OK", headers, body})
@@ -356,21 +399,35 @@ defmodule Sidereon.GNSS.Ntrip do
     port = Keyword.get(opts, :port, @default_port)
     timeout = seconds_to_ms(Keyword.get(opts, :timeout_s, @default_stall_timeout_s))
 
-    with {:ok, socket} <- connect(transport, host, port, timeout),
-         :ok <- send_bytes(transport, socket, request) do
-      result = recv_all(transport, socket, timeout, [])
+    with {:ok, socket} <- connect(transport, host, port, timeout, opts) do
+      result =
+        with :ok <- send_bytes(transport, socket, request), do: recv_all(transport, socket, timeout, [])
+
       close_socket(transport, socket)
       result
     end
   end
 
   @doc false
-  def connect(:ssl, host, port, timeout),
-    do: :ssl.connect(String.to_charlist(host), port, [:binary, active: false], timeout)
+  def connect(:ssl, host, port, timeout, opts) do
+    with {:ok, authorities} <- tls_authorities(Keyword.get(opts, :cacertfile)) do
+      # `:ssl` checks the certificate against the host, a name or an address, that it connects to.
+      match_fun = :public_key.pkix_verify_hostname_match_fun(:https)
+      verify = [verify: :verify_peer, customize_hostname_check: [match_fun: match_fun]]
+      :ssl.connect(String.to_charlist(host), port, [:binary, active: false] ++ verify ++ authorities, timeout)
+    end
+  end
 
-  @doc false
-  def connect(:gen_tcp, host, port, timeout),
+  def connect(:gen_tcp, host, port, timeout, _opts),
     do: :gen_tcp.connect(String.to_charlist(host), port, [:binary, active: false, packet: :raw], timeout)
+
+  defp tls_authorities(nil) do
+    {:ok, [cacerts: :public_key.cacerts_get()]}
+  rescue
+    e in ErlangError -> {:error, e.original}
+  end
+
+  defp tls_authorities(path), do: {:ok, [cacertfile: path]}
 
   @doc false
   def send_bytes(:ssl, socket, bytes), do: :ssl.send(socket, bytes)
@@ -433,6 +490,13 @@ defmodule Sidereon.GNSS.Ntrip do
   defmodule Stream do
     @moduledoc """
     GenServer that owns an NTRIP stream connection.
+
+    After a failure of the connection it connects again. `:reconnect` is a map with
+    `:initial_s`, `:factor` and `:cap_s`, the first delay in seconds, its growth per
+    attempt and its largest value (1, 2 and 60 by default), and `:max_reconnects`, the
+    number of attempts, without a limit by default. The attempts count over the life of
+    the process: a connection that succeeds does not set the count back, for the delay
+    either.
     """
     use GenServer
 
@@ -441,10 +505,12 @@ defmodule Sidereon.GNSS.Ntrip do
     @default_port 2101
     @default_stall_timeout_s 30.0
 
-    # Input up to this size takes well below 1 ms and runs on the ordinary
-    # schedulers. Longer input runs on the dirty ones, where it can wait for
-    # other long calls.
-    @short_input_bytes 4096
+    # Input is processed in slices on the ordinary schedulers, because a call on
+    # the dirty ones can wait for other long calls. Both slices take about 0.1 ms
+    # at most in ordinary streams. A byte 0xD3 can start an RTCM frame, whose
+    # checksum takes about 0.01 ms, so a slice full of them takes about 1 ms.
+    @machine_slice_bytes 4096
+    @assembler_slice_bytes 128
 
     def start_link(opts), do: GenServer.start_link(__MODULE__, opts)
 
@@ -453,13 +519,14 @@ defmodule Sidereon.GNSS.Ntrip do
       state = %{
         opts: opts,
         sink: Keyword.get(opts, :sink),
-        ref: make_ref(),
+        ref: Keyword.get_lazy(opts, :stream_ref, &make_ref/0),
         machine: nil,
         assembler: NIF.rtcm_assembler_new(),
         socket: nil,
         transport: nil,
         attempt: 0,
-        last_rx: System.monotonic_time(:millisecond),
+        last_rx: now_ms(),
+        stall_timer_ref: nil,
         gga_timer_ref: nil
       }
 
@@ -474,7 +541,7 @@ defmodule Sidereon.GNSS.Ntrip do
       :inet.setopts(socket, active: :once)
 
       bytes
-      |> process_bytes(%{state | last_rx: System.monotonic_time(:millisecond)})
+      |> process_bytes(%{state | last_rx: now_ms()})
       |> stream_reply()
     end
 
@@ -482,7 +549,7 @@ defmodule Sidereon.GNSS.Ntrip do
       :ssl.setopts(socket, active: :once)
 
       bytes
-      |> process_bytes(%{state | last_rx: System.monotonic_time(:millisecond)})
+      |> process_bytes(%{state | last_rx: now_ms()})
       |> stream_reply()
     end
 
@@ -492,9 +559,16 @@ defmodule Sidereon.GNSS.Ntrip do
     def handle_info({:ssl_closed, socket}, %{socket: socket, transport: :ssl} = state),
       do: socket_closed(state, :stream_ended)
 
-    def handle_info({:tcp_closed, _socket}, state), do: {:noreply, state}
-    def handle_info({:ssl_closed, _socket}, state), do: {:noreply, state}
-    def handle_info(:stall_check, state), do: stall_check(state)
+    def handle_info({tag, socket, reason}, %{socket: socket} = state) when tag in [:tcp_error, :ssl_error],
+      do: reconnect(state, {:network, reason})
+
+    # Messages of a socket that is closed already.
+    def handle_info({tag, _socket}, state) when tag in [:tcp_closed, :ssl_closed], do: {:noreply, state}
+
+    def handle_info({tag, _socket, _}, state) when tag in [:tcp, :ssl, :tcp_error, :ssl_error], do: {:noreply, state}
+
+    def handle_info({:stall_check, ref}, %{stall_timer_ref: ref} = state), do: stall_check(state)
+    def handle_info({:stall_check, _ref}, state), do: {:noreply, state}
     def handle_info(:connect_after_backoff, state), do: connect_stream(state)
 
     def handle_info({:gga_tick, ref}, %{gga_timer_ref: ref} = state) do
@@ -559,13 +633,20 @@ defmodule Sidereon.GNSS.Ntrip do
       host = Keyword.fetch!(opts, :host)
       port = Keyword.get(opts, :port, @default_port)
 
-      with {:ok, socket} <- Ntrip.connect(transport, host, port, timeout),
-           :ok <- Ntrip.send_bytes(transport, socket, request),
-           :ok <- set_active_once(transport, socket) do
-        schedule_stall(opts)
-        {:noreply, %{state | socket: socket, transport: transport}}
-      else
-        {:error, reason} -> reconnect(state, {:network, reason})
+      case Ntrip.connect(transport, host, port, timeout, opts) do
+        {:ok, socket} ->
+          # The stall clock starts anew with each connection.
+          state = schedule_stall(%{state | socket: socket, transport: transport, last_rx: now_ms()})
+
+          with :ok <- Ntrip.send_bytes(transport, socket, request),
+               :ok <- set_active_once(transport, socket) do
+            {:noreply, state}
+          else
+            {:error, reason} -> reconnect(state, {:network, reason})
+          end
+
+        {:error, reason} ->
+          reconnect(state, {:network, reason})
       end
     end
 
@@ -575,18 +656,36 @@ defmodule Sidereon.GNSS.Ntrip do
     defp process_bytes(bytes, state) do
       state.machine
       |> push_to_machine(bytes)
+      |> join_payloads()
       |> process_events(state)
     end
 
-    # A sourcetable is collected over many inputs, and the last one parses it.
+    # A sourcetable is collected over many inputs, and the last one parses it,
+    # which can take long.
     defp push_to_machine(machine, bytes) do
-      if byte_size(bytes) <= @short_input_bytes and NIF.ntrip_machine_state(machine) != :sourcetable,
-        do: NIF.ntrip_machine_push_short(machine, bytes),
-        else: NIF.ntrip_machine_push(machine, bytes)
+      case {NIF.ntrip_machine_state(machine), bytes} do
+        {:sourcetable, _} ->
+          NIF.ntrip_machine_push(machine, bytes)
+
+        {_, <<slice::binary-size(@machine_slice_bytes), rest::binary>>} when rest != "" ->
+          NIF.ntrip_machine_push_short(machine, slice) ++ push_to_machine(machine, rest)
+
+        _ ->
+          NIF.ntrip_machine_push_short(machine, bytes)
+      end
     end
 
-    defp push_to_assembler(assembler, bytes) when byte_size(bytes) <= @short_input_bytes,
-      do: NIF.rtcm_assembler_push_short(assembler, bytes)
+    # One input gives one payload, however it was cut.
+    defp join_payloads([{:payload, _}, {:payload, _} | _] = events) do
+      {payloads, rest} = Enum.split_while(events, &match?({:payload, _}, &1))
+      [{:payload, IO.iodata_to_binary(for {:payload, bytes} <- payloads, do: bytes)} | join_payloads(rest)]
+    end
+
+    defp join_payloads([event | rest]), do: [event | join_payloads(rest)]
+    defp join_payloads([]), do: []
+
+    defp push_to_assembler(assembler, <<slice::binary-size(@assembler_slice_bytes), rest::binary>>) when rest != "",
+      do: NIF.rtcm_assembler_push(assembler, slice) ++ push_to_assembler(assembler, rest)
 
     defp push_to_assembler(assembler, bytes), do: NIF.rtcm_assembler_push(assembler, bytes)
 
@@ -669,7 +768,9 @@ defmodule Sidereon.GNSS.Ntrip do
     defp socket_closed(state, reason) do
       state = %{state | socket: nil, transport: nil, gga_timer_ref: nil}
 
-      if state.machine do
+      # Only a sourcetable has something left at the end. Its parser runs on a
+      # dirty scheduler, for which other streams do not wait.
+      if state.machine && NIF.ntrip_machine_state(state.machine) == :sourcetable do
         state.machine
         |> NIF.ntrip_machine_finish()
         |> process_events(state)
@@ -694,7 +795,10 @@ defmodule Sidereon.GNSS.Ntrip do
         if state.machine, do: NIF.ntrip_machine_reset(state.machine)
         close_state_socket(state)
         Process.send_after(self(), :connect_after_backoff, backoff)
-        {:noreply, %{state | attempt: attempt, socket: nil, transport: nil, gga_timer_ref: nil}}
+        # The next connection does not continue a frame of this one.
+        assembler = NIF.rtcm_assembler_new()
+
+        {:noreply, %{state | attempt: attempt, assembler: assembler, socket: nil, transport: nil, gga_timer_ref: nil}}
       end
     end
 
@@ -702,21 +806,24 @@ defmodule Sidereon.GNSS.Ntrip do
 
     defp stall_check(state) do
       timeout = Ntrip.seconds_to_ms(Keyword.get(state.opts, :stall_timeout_s, @default_stall_timeout_s))
-      elapsed = System.monotonic_time(:millisecond) - state.last_rx
+      elapsed = now_ms() - state.last_rx
 
       if elapsed >= timeout do
         reconnect(state, {:stream_stalled, elapsed / 1000.0})
       else
-        schedule_stall(state.opts)
-        {:noreply, state}
+        {:noreply, schedule_stall(state)}
       end
     end
 
-    defp schedule_stall(opts) do
-      timeout = Ntrip.seconds_to_ms(Keyword.get(opts, :stall_timeout_s, @default_stall_timeout_s))
-      Process.send_after(self(), :stall_check, min(1_000, timeout))
-      :ok
+    # A check of an earlier connection has another reference and is ignored.
+    defp schedule_stall(state) do
+      timeout = Ntrip.seconds_to_ms(Keyword.get(state.opts, :stall_timeout_s, @default_stall_timeout_s))
+      ref = make_ref()
+      Process.send_after(self(), {:stall_check, ref}, min(1_000, timeout))
+      %{state | stall_timer_ref: ref}
     end
+
+    defp now_ms, do: System.monotonic_time(:millisecond)
 
     defp backoff_ms(opts, attempt) do
       policy = Keyword.get(opts, :reconnect, %{})

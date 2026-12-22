@@ -1800,7 +1800,7 @@ and the native source files that expose each item.
 |---|---|---|
 | `Duration` | struct | `cache_lock.rs`, `sidereal.rs` |
 | `GnssWeekTow` | struct | `broadcast.rs`, `has.rs`, `sbas.rs`, `ssr.rs` |
-| `Instant` | struct | `bias.rs`, `gnss_almanac.rs`, `iono.rs`, `observable_states.rs`, `orbit_scoring.rs`, `passes.rs`, `precise_samples.rs`, `sp3.rs`, `sp3_store_grid.rs`, `staleness.rs`, `time.rs`, `time_formats.rs`, `tropo.rs` |
+| `Instant` | struct | `bias.rs`, `gnss_almanac.rs`, `iono.rs`, `ntrip.rs`, `observable_states.rs`, `orbit_scoring.rs`, `passes.rs`, `precise_samples.rs`, `sp3.rs`, `sp3_store_grid.rs`, `staleness.rs`, `time.rs`, `time_formats.rs`, `tropo.rs` |
 | `InstantRepr` | enum | `gnss_almanac.rs`, `iono.rs`, `precise_samples.rs`, `sp3.rs`, `sp3_store_grid.rs`, `time.rs` |
 | `JulianDateSplit` | struct | `astro_observe_almanac.rs`, `bias.rs`, `broadcast_comparison.rs`, `gnss_almanac.rs`, `iono.rs`, `precise_samples.rs`, `sp3.rs`, `time.rs`, `tropo.rs` |
 | `TimeModelError` | enum | `iono.rs`, `time.rs`, `time_formats.rs`, `tropo.rs` |
