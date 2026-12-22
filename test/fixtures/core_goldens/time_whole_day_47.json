@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 4ffa8c41f4f44da4548cddd043e8d7d4dcff51f7 whole-day (86,400 s), Jan 1, and leap-second bit-exact time verification",
+  "source": "sidereon-core 2872b5856c0284652e87c8e003a58736581b8ee0 whole-day (86,400 s), Jan 1, and leap-second bit-exact time verification",
   "day_2024_06_15": {
     "split_jd_sha256": "cff33e1e2a9e836edcaa98ad186b88e97f416b12bee4e79bbbe1b02c01f3e845",
     "utc_instant_split_sha256": "cff33e1e2a9e836edcaa98ad186b88e97f416b12bee4e79bbbe1b02c01f3e845",

@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 4ffa8c41f4f44da4548cddd043e8d7d4dcff51f7 almanac split-JD, TCA catalog screening, and Eckstein-Hechler terms",
+  "source": "sidereon-core 2872b5856c0284652e87c8e003a58736581b8ee0 almanac split-JD, TCA catalog screening, and Eckstein-Hechler terms",
   "almanac_jd": {
     "seasons_tt_count": 4,
     "seasons_tt_0": {
@@ -11,10 +11,10 @@
       "jd_whole": "0x4142c62900000000",
       "fraction": "0x3febc7480a616151"
     },
-    "seasons_neg_count": 4,
-    "seasons_neg_0": {
-      "jd_whole": "0xc0f8674000000000",
-      "fraction": "0x3fd66dd000000000"
+    "seasons_first_count": 4,
+    "seasons_first_0": {
+      "jd_whole": "0x414225a780000000",
+      "fraction": "0x3fd6709000000000"
     },
     "phases_tt_count": 4,
     "phases_tt_0": {

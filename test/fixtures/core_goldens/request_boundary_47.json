@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 4ffa8c41f4f44da4548cddd043e8d7d4dcff51f7 core-reference goldens for request options and field coverage",
+  "source": "sidereon-core 2872b5856c0284652e87c8e003a58736581b8ee0 core-reference goldens for request options and field coverage",
   "ionex_height": {
     "delay_0m": "0x4019e6e727dc2efb",
     "delay_3000m": "0x4019f97c62a7f690",
@@ -235,7 +235,7 @@
         "0x412053b0018a47ea",
         "0x4153f36ab479ccee"
       ],
-      "rx_clock_s": "0xbe5ee8d4fc2c53f3",
+      "rx_clock_s": "0xbe5ee8d4fc2c53d7",
       "outer_iterations": 0,
       "converged": true,
       "status": "SelectionSettled",
@@ -605,8 +605,8 @@
       "wet_m": "0x3fc36b336f0554b3"
     },
     "mapping_vmf1": {
-      "dry": "0x400e6873d9b362cf",
-      "wet": "0x400eacd796b1a5b5"
+      "dry": "0x400e6873d9b362d0",
+      "wet": "0x400eacd796b1a5b4"
     },
     "zwd_wet_1500m": "0x3fc36b336f0554b3",
     "sat_xyz": [

@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 4ffa8c41f4f44da4548cddd043e8d7d4dcff51f7 exact_passes_and_media_47",
+  "source": "sidereon-core 2872b5856c0284652e87c8e003a58736581b8ee0 exact_passes_and_media_47",
   "iss_tle": [
     "1 25544U 98067A   24354.52609954  .00020888  00000-0  37042-3 0  9993",
     "2 25544  51.6393 213.2584 0006955  37.7614  87.9783 15.49970085000007"
@@ -463,8 +463,8 @@
       "0x4002e115bbd63c6a"
     ],
     "vmf1": [
-      "0x4002d3332c057d30",
-      "0x4002e1a59714fc3b"
+      "0x4002d3332c057d31",
+      "0x4002e1a59714fc3a"
     ],
     "slant_m": "0x4016d85e724f0104",
     "slant_culm_m": "0x4025d6c5e08bf54b"

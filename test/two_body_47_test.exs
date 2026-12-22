@@ -176,6 +176,70 @@ defmodule Sidereon.TwoBody47Test do
     assert {:error, :invalid_input} = Anomaly.propagate_kepler(coe, 1.0e16)
   end
 
+  test "open orbits are limited by the asymptote, not by turns" do
+    {:ok, ellipse} = OrbitalElements.rv2coe(@r, @v)
+    hyperbola = %{ellipse | ecc: 1.5, a: ellipse.p / (1.0 - 1.5 * 1.5), nu: 1.0}
+    turn = 2.0 * :math.pi()
+
+    # Whole turns are accepted
+    for coe <- [hyperbola, %{hyperbola | nu: 1.0 + turn}, %{hyperbola | nu: 1.0 - 2 * turn}] do
+      assert {:ok, %{position_km: {x, y, z}}} = OrbitalElements.coe2rv(coe)
+      assert_in_delta :math.sqrt(x * x + y * y + z * z), coe.p / (1.0 + 1.5 * :math.cos(1.0)), 1.0e-8
+      assert {:ok, _} = Equinoctial.coe2eq(coe)
+      assert {:ok, _} = Equinoctial.coe2mee(coe)
+      assert {:ok, _} = Anomaly.propagate_kepler(coe, 60.0)
+      assert {:ok, _} = Anomaly.true_to_mean(coe.nu, coe.ecc)
+    end
+
+    # A radius above 1.0e9 semi-latus recta, short of the asymptote
+    far = %{hyperbola | nu: :math.acos(-1.0 / 1.5) - 1.0e-10}
+    assert {:ok, _} = OrbitalElements.coe2rv(far)
+    assert {:ok, mee} = Equinoctial.coe2mee(far)
+    assert {:ok, _} = Equinoctial.mee2rv(mee)
+    assert {:ok, _} = Equinoctial.mee2coe(mee)
+    assert {:error, :invalid_input} = Equinoctial.mee2eq(mee)
+    assert {:error, :invalid_input} = Equinoctial.coe2eq(far)
+    assert {:error, :invalid_input} = Anomaly.propagate_kepler(far, 60.0)
+    assert {:error, :invalid_input} = Anomaly.true_to_eccentric(far.nu, far.ecc)
+  end
+
+  test "circular types refuse an eccentricity and long axes are accepted" do
+    {:ok, coe} = OrbitalElements.rv2coe(@r, @v)
+    circular = %{coe | orbit_type: :circular_inclined, arglat: 0.3}
+
+    assert {:ok, _} = OrbitalElements.coe2rv(%{circular | ecc: 9.0e-11})
+    assert {:error, {:orbital_elements, :degenerate_orbit, nil}} = OrbitalElements.coe2rv(%{circular | ecc: 1.0e-10})
+    assert {:error, :invalid_input} = Equinoctial.coe2eq(%{circular | ecc: 1.0e-10})
+    assert {:error, :invalid_input} = Equinoctial.coe2mee(%{circular | ecc: 1.0e-10})
+
+    eq = %EquinoctialElements{
+      a: 1.0e20,
+      h: 0.0,
+      k: 1.0 - 1.0e-8,
+      p: 0.1,
+      q: 0.0,
+      lambda: 0.5,
+      retrograde: :prograde
+    }
+
+    assert {:ok, _} = Equinoctial.eq2coe(eq)
+    assert {:error, :invalid_input} = Equinoctial.eq2coe(%{eq | a: 2.0e25})
+  end
+
+  test "states next to the escape energy keep a finite semi-major axis" do
+    speed = :math.sqrt(2.0 * OrbitalElements.mu_earth() / 7000.0)
+
+    # An energy within 1.0e-10 km^2/s^2 of zero, on both sides
+    for {factor, sign} <- [{1.0 - 5.0e-14, 1.0}, {1.0 + 5.0e-14, -1.0}] do
+      assert {:ok, coe} = OrbitalElements.rv2coe({7000.0, 0.0, 0.0}, {0.0, speed * factor, 0.0})
+      assert coe.a * sign > 1.0e15
+    end
+
+    # An energy of exactly zero
+    assert {:error, {:invalid_argument, :elements_rv2coe}} =
+             OrbitalElements.rv2coe({2.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, 1.0)
+  end
+
   test "anomaly conversions refuse inputs outside their documented range" do
     for {name, value, ecc} <- [
           {:mean_to_eccentric, 1.0e10, 0.1},

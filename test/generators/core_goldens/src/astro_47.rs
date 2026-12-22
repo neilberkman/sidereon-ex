@@ -22,7 +22,7 @@ use sidereon_core::astro::time::JulianDateSplit;
 use super::{goldens_dir, h, hv, source, write, Context};
 
 pub(crate) fn write_goldens(ctx: &Context) {
-    // 1. Almanac split-JD (modern TT, modern TDB, and BCE / negative JD)
+    // 1. Almanac split-JD (modern TT, modern TDB, and the ends of the analytic span)
     let j2025_start = JulianDateSplit::new(2_460_676.5, 0.0).unwrap();
     let j2025_end = JulianDateSplit::new(2_461_041.5, 0.0).unwrap();
     let seasons_tt = seasons_jd(
@@ -44,18 +44,18 @@ pub(crate) fn write_goldens(ctx: &Context) {
     )
     .expect("seasons_jd TDB");
 
-    // Pre-epoch / negative JD window (~-5000 BCE)
-    let neg_start = JulianDateSplit::new(-100_000.5, 0.0).unwrap();
-    let neg_end = JulianDateSplit::new(-99_635.5, 0.0).unwrap();
-    let seasons_neg = seasons_jd(
+    // The first year of the span of the analytic series
+    let first_start = JulianDateSplit::new(2_378_495.0, 0.0).unwrap();
+    let first_end = JulianDateSplit::new(2_378_860.0, 0.0).unwrap();
+    let seasons_first = seasons_jd(
         EphemerisSource::Analytic,
         AlmanacTimeScale::Tt,
-        neg_start,
-        neg_end,
+        first_start,
+        first_end,
         86_400.0,
         1.0,
     )
-    .expect("seasons_jd negative JD");
+    .expect("seasons_jd first year");
 
     let mp_start = JulianDateSplit::new(2_460_676.5, 0.0).unwrap();
     let mp_end = JulianDateSplit::new(2_460_706.5, 0.0).unwrap();
@@ -268,10 +268,10 @@ pub(crate) fn write_goldens(ctx: &Context) {
                 "jd_whole": h(seasons_tdb[0].time.jd_whole),
                 "fraction": h(seasons_tdb[0].time.fraction),
             },
-            "seasons_neg_count": seasons_neg.len(),
-            "seasons_neg_0": {
-                "jd_whole": h(seasons_neg[0].time.jd_whole),
-                "fraction": h(seasons_neg[0].time.fraction),
+            "seasons_first_count": seasons_first.len(),
+            "seasons_first_0": {
+                "jd_whole": h(seasons_first[0].time.jd_whole),
+                "fraction": h(seasons_first[0].time.fraction),
             },
             "phases_tt_count": phases_tt.len(),
             "phases_tt_0": {

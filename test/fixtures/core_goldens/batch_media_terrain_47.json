@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 4ffa8c41f4f44da4548cddd043e8d7d4dcff51f7 batch_media_terrain_47",
+  "source": "sidereon-core 2872b5856c0284652e87c8e003a58736581b8ee0 batch_media_terrain_47",
   "rx": [
     "0x4153482260000000",
     "0xc134aa8833333333",
@@ -181,9 +181,9 @@
         "0x409140a1891a0000"
       ],
       "range_m": "0x417459d81494b1b5",
-      "troposphere_m": "0x400b200e417e7592",
+      "troposphere_m": "0x400b200e417e7594",
       "ionosphere_m": "0x4003d82b4ee5dc8c",
-      "total_m": "0x40177c1cc832290f"
+      "total_m": "0x40177c1cc8322910"
     }
   ],
   "sp3_media_ionex": [

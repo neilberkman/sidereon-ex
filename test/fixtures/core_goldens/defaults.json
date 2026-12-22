@@ -1,8 +1,8 @@
 {
-  "source": "sidereon-core 4ffa8c41f4f44da4548cddd043e8d7d4dcff51f7 propagation, estimation, clocks and observables",
+  "source": "sidereon-core 2872b5856c0284652e87c8e003a58736581b8ee0 propagation, estimation, clocks and observables",
   "kepler": {
     "anomaly": "0x3ff16ae57a10c4d9",
-    "iterations": 4,
+    "iterations": 3,
     "true": "0x3ff2df1b295eec80",
     "mean": "0x3ff0000000000000"
   },
@@ -85,8 +85,8 @@
   },
   "hgibbs_rad": [
     "0x3fb41b2e55d0b024",
-    "0x3fb41b2efed667b1",
-    "0xbe6907975b3e7803"
+    "0x3fb41b2efed667b0",
+    "0xbe6907975b6bae23"
   ],
   "underdetermined": {
     "x": [

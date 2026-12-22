@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 4ffa8c41f4f44da4548cddd043e8d7d4dcff51f7 Two-body element, IOD, Lambert, and NeQuick-G high-activity ray benchmarks",
+  "source": "sidereon-core 2872b5856c0284652e87c8e003a58736581b8ee0 Two-body element, IOD, Lambert, and NeQuick-G high-activity ray benchmarks",
   "elements": [
     "0x40c59de63017a3c2",
     "0x40e1a3eacdc7c8ce",
@@ -28,28 +28,28 @@
   ],
   "gauss": [
     [
-      "0x40b8a960cd24374a",
-      "0x40b47f8171319704",
-      "0x40b943b508ba6ad8"
+      "0x40b8a960cd243745",
+      "0x40b47f81713196ff",
+      "0x40b943b508ba6ad3"
     ],
     [
-      "0xc010bdf0a3c91227",
-      "0x4013276aafecaf52",
-      "0x3ffb8c24abc4c134"
+      "0xc010bdf0a3c9121e",
+      "0x4013276aafecaf47",
+      "0x3ffb8c24abc4c122"
     ]
   ],
   "battin": [
     [
-      "0xbfebd3e3a1e585c7",
-      "0x40195732c3364c40",
+      "0xbfebd3e3a1e585ca",
+      "0x40195732c3364c3e",
       "0x0000000000000000"
     ],
     [
-      "0xc00b3f7a4959df8a",
-      "0x4015a5e0292d8081",
+      "0xc00b3f7a4959df87",
+      "0x4015a5e0292d8080",
       "0x0000000000000000"
     ]
   ],
-  "nequick_tecu": "0x403466f960c56377",
-  "nequick_e1_m": "0x400a8089682ecb87"
+  "nequick_tecu": "0x403466f960c56393",
+  "nequick_e1_m": "0x400a8089682ecbab"
 }

@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 4ffa8c41f4f44da4548cddd043e8d7d4dcff51f7 two-body conversions, initial orbits, Lambert, and NRLMSISE-00 at strong Ap",
+  "source": "sidereon-core 2872b5856c0284652e87c8e003a58736581b8ee0 two-body conversions, initial orbits, Lambert, and NRLMSISE-00 at strong Ap",
   "anomalies": [
     [
       "mean_to_eccentric",
@@ -265,13 +265,13 @@
       "0x3ff0000000000000",
       "0x3fb999999999999a",
       "0x3ff16ae57a10c4d9",
-      4
+      3
     ],
     [
       "0x4008000000000000",
       "0x3fee666666666666",
       "0x40088d359d80f6df",
-      4
+      3
     ],
     [
       "0x3fe8000000000000",
@@ -283,7 +283,7 @@
       "0x4010000000000000",
       "0x3ff8000000000000",
       "0x4000e6fe8184ff4a",
-      3
+      4
     ]
   ],
   "states": [
@@ -345,7 +345,7 @@
         "0x40e1a3eacdc7c8ce",
         "0xbfea22ddac55a155",
         "0x3fc4dbb3fb62bec1",
-        "0xbfe6e026dba9a248",
+        "0xbfe6e026dba9a247",
         "0xbfe4abc31dffc5f7",
         "0x40142b0e0028b102"
       ],
@@ -354,7 +354,7 @@
         "0x3fc4dbb3fb62bec1",
         "0xbfea22ddac55a155",
         "0xbfe4abc31dffc5f7",
-        "0xbfe6e026dba9a248",
+        "0xbfe6e026dba9a247",
         "0x3fce6c7659476233"
       ],
       "eq2coe": {
@@ -497,7 +497,7 @@
       "eq2coe": {
         "p": "0x40bb7100e9b145a2",
         "a": "0x40bb7782f02b88e4",
-        "ecc": "0x3f9f271aca9aa626",
+        "ecc": "0x3f9f271aca9aa625",
         "incl": "0x3fcdaf3eaac01bc9",
         "raan": "0x401592133e8489a2",
         "argp": "0x40078ed6cf063afe",
@@ -510,7 +510,7 @@
       "mee2coe": {
         "p": "0x40bb7100e9b145a1",
         "a": "0x40bb7782f02b88e3",
-        "ecc": "0x3f9f271aca9aa626",
+        "ecc": "0x3f9f271aca9aa625",
         "incl": "0x3fcdaf3eaac01bc9",
         "raan": "0x401592133e8489a2",
         "argp": "0x40078ed6cf063afe",
@@ -619,7 +619,7 @@
         "0xc0c8f7784b173aa9",
         "0xbfa43a0398c6ab33",
         "0x3ff8c0ec39af1130",
-        "0xbf8bfceb388b01c6",
+        "0xbf8bfceb388b01c7",
         "0x3fa53bfe25e3e610",
         "0xbf8ef66c87b24ac3"
       ],
@@ -628,14 +628,14 @@
         "0x3ff8c0ec39af1130",
         "0xbfa43a0398c6ab33",
         "0x3fa53bfe25e3e610",
-        "0xbf8bfceb388b01c6",
+        "0xbf8bfceb388b01c7",
         "0x3f8fab45d89fc3cf"
       ],
       "eq2coe": {
         "p": "0x40d16a4e42e5da1e",
         "a": "0xc0c8f7784b173aa9",
         "ecc": "0x3ff8c2fd052ecb6b",
-        "incl": "0x3fb657df50ca66df",
+        "incl": "0x3fb657df50ca66de",
         "raan": "0x4017dc08bcbca8de",
         "argp": "0x3fd2bce370c6f267",
         "nu": "0x3fa4fd01b3b27add",
@@ -648,7 +648,7 @@
         "p": "0x40d16a4e42e5da1f",
         "a": "0xc0c8f7784b173aaa",
         "ecc": "0x3ff8c2fd052ecb6b",
-        "incl": "0x3fb657df50ca66df",
+        "incl": "0x3fb657df50ca66de",
         "raan": "0x4017dc08bcbca8de",
         "argp": "0x3fd2bce370c6f267",
         "nu": "0x3fa4fd01b3b27adf",
@@ -702,24 +702,24 @@
   "gibbs_v2": [
     "0x0000000000000000",
     "0x40161fe50d8ba65a",
-    "0xc014c468e6847d54"
+    "0xc014c468e6847d53"
   ],
   "hgibbs_v2": [
-    "0xc019c42793ede3c8",
-    "0x400e38712bcc6860",
-    "0xbffb8771d99cba40"
+    "0xc019c42793ede3c9",
+    "0x400e38712bcc6849",
+    "0xbffb8771d99cba4b"
   ],
   "lambert": [
     [
       0,
       [
         [
-          "0x400e7bcbdf41334a",
-          "0x4018a37f227b5951",
-          "0x3fdf637ae807f522"
+          "0x400e7bcbdf41334c",
+          "0x4018a37f227b5952",
+          "0x3fdf637ae807f523"
         ],
         [
-          "0xc0155e492b2d1f6f",
+          "0xc0155e492b2d1f70",
           "0xc008e230cf2c7498",
           "0xbfd5e7a685adde29"
         ]
@@ -729,13 +729,13 @@
       1,
       [
         [
-          "0xc001d64fccf2fd7a",
-          "0xc01b6665bbdb44cb",
-          "0xbfdf598260186352"
+          "0xc001d64fccf2fd7c",
+          "0xc01b6665bbdb44cc",
+          "0xbfdf598260186353"
         ],
         [
-          "0x4017dd0eeb17f102",
-          "0x3ff73689e0c3beb1",
+          "0x4017dd0eeb17f103",
+          "0x3ff73689e0c3beae",
           "0x3fd05f132221f059"
         ]
       ]

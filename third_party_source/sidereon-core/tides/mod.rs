@@ -44,7 +44,7 @@
 //!   inlined into private helpers.
 //! * The calendar-to-MJD and `TAI - UTC` steps delegate to the crate's own
 //!   time-scale functions ([`crate::astro::time::scales::julian_day_number`]
-//!   and [`crate::astro::time::scales::tai_minus_utc_on_day`]), matching ERFA
+//!   and a crate-internal `TAI - UTC` lookup), matching ERFA
 //!   2.0.1 `eraCal2jd` and `eraDat` (`ERFA-LICENSE.txt`) over the accepted
 //!   civil-date range (with `0.0` s before 1960 per `eraDat`'s pre-UTC path).
 //!
@@ -798,7 +798,8 @@ pub fn station_displacement_ecef_m_batch_with_validity(
 ///
 /// Returns [`TideError`] when inputs are non-finite or geometrically
 /// degenerate: the station vector must be non-zero and non-polar, and Sun/Moon
-/// vectors must be non-zero.
+/// vectors must be non-zero. A displacement beyond the binary64 range is an
+/// error as well.
 pub fn solid_earth_tide(
     xsta: &[f64; 3],
     year: i32,
@@ -835,9 +836,16 @@ pub fn solid_earth_tide_with_constants(
     constants: StationTideConstants,
 ) -> Result<[f64; 3], TideError> {
     validate_tide_domain(xsta, year, month, day, fhr, xsun, xmon)?;
-    Ok(solid_earth_tide_unchecked(
-        xsta, year, month, day, fhr, xsun, xmon, constants,
-    ))
+    let displacement =
+        solid_earth_tide_unchecked(xsta, year, month, day, fhr, xsun, xmon, constants);
+    if displacement.iter().all(|value| value.is_finite()) {
+        Ok(displacement)
+    } else {
+        Err(TideError::InvalidInput {
+            field: "solid-earth tide displacement",
+            kind: TideInputErrorKind::OutOfRange,
+        })
+    }
 }
 
 fn validate_tide_domain(
