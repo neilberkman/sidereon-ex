@@ -5,6 +5,7 @@
 //! clocks, reconnects, and cache policy.
 
 use std::sync::Mutex;
+use std::time::Instant;
 
 use rustler::{Binary, Encoder, Env, Error, NifResult, OwnedBinary, ResourceArc, Term};
 use sidereon_core::ntrip::{
@@ -478,15 +479,25 @@ fn ntrip_machine_push<'a>(
     push_to_machine(env, &handle, bytes)
 }
 
-/// For short input. It does not wait for a dirty scheduler, which other long
-/// calls can hold for seconds.
+/// Tell the scheduler how much of a timeslice of 1 ms a call has used, so that a
+/// process that makes many short calls gives way to others.
+fn count_time(env: Env<'_>, started: Instant) {
+    let percent = (started.elapsed().as_micros() / 10).clamp(1, 100) as i32;
+    rustler::schedule::consume_timeslice(env, percent);
+}
+
+/// For short input that ends no long sourcetable. It does not wait for a dirty
+/// scheduler, which other long calls can hold for seconds.
 #[rustler::nif]
 fn ntrip_machine_push_short<'a>(
     env: Env<'a>,
     handle: ResourceArc<NtripMachineResource>,
     bytes: Binary<'a>,
 ) -> NifResult<Vec<Term<'a>>> {
-    push_to_machine(env, &handle, bytes)
+    let started = Instant::now();
+    let events = push_to_machine(env, &handle, bytes);
+    count_time(env, started);
+    events
 }
 
 fn push_to_machine<'a>(
@@ -502,7 +513,8 @@ fn push_to_machine<'a>(
         .collect())
 }
 
-#[rustler::nif]
+/// The end of the input parses a sourcetable without a terminator.
+#[rustler::nif(schedule = "DirtyCpu")]
 fn ntrip_machine_finish<'a>(
     env: Env<'a>,
     handle: ResourceArc<NtripMachineResource>,
@@ -609,34 +621,20 @@ fn rtcm_assembler_new() -> ResourceArc<RtcmAssemblerResource> {
     })
 }
 
-#[rustler::nif(schedule = "DirtyCpu")]
+/// For short input, as [`ntrip_machine_push_short`]. The caller cuts longer input.
+#[rustler::nif]
 fn rtcm_assembler_push<'a>(
     env: Env<'a>,
     handle: ResourceArc<RtcmAssemblerResource>,
     bytes: Binary<'a>,
 ) -> NifResult<Vec<Term<'a>>> {
-    push_to_assembler(env, &handle, bytes)
-}
-
-/// For short input, as [`ntrip_machine_push_short`].
-#[rustler::nif]
-fn rtcm_assembler_push_short<'a>(
-    env: Env<'a>,
-    handle: ResourceArc<RtcmAssemblerResource>,
-    bytes: Binary<'a>,
-) -> NifResult<Vec<Term<'a>>> {
-    push_to_assembler(env, &handle, bytes)
-}
-
-fn push_to_assembler<'a>(
-    env: Env<'a>,
-    handle: &ResourceArc<RtcmAssemblerResource>,
-    bytes: Binary<'a>,
-) -> NifResult<Vec<Term<'a>>> {
-    let mut assembler = lock_assembler(handle)?;
-    Ok(assembler
+    let started = Instant::now();
+    let mut assembler = lock_assembler(&handle)?;
+    let messages = assembler
         .push(bytes.as_slice())
         .into_iter()
         .map(|result| encode_message_result(env, result))
-        .collect())
+        .collect();
+    count_time(env, started);
+    Ok(messages)
 }

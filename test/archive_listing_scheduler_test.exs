@@ -43,9 +43,43 @@ defmodule Sidereon.ArchiveListingSchedulerTest do
     # One attempt that keeps the cadence is enough: it cannot happen on an
     # ordinary scheduler. A floor of 2 or more keeps a very short parse from
     # passing without a heartbeat.
+    assert_cadence(fn -> probe(peer, :heartbeat_ticks_during_parse, @rows) end)
+  end
+
+  @tag timeout: 600_000
+  test "the end of a long NTRIP sourcetable does not starve a single normal scheduler" do
+    peer = start_peer([~c"+S", ~c"1:1"])
+    assert_cadence(fn -> probe(peer, :heartbeat_ticks_during_finish, 40_000) end)
+  end
+
+  # A stream that waited for a dirty scheduler would get its payload after the
+  # parses that queued before it.
+  @tag timeout: 600_000
+  test "NTRIP input does not wait for long calls on the dirty schedulers" do
+    # With one normal scheduler all parses are queued before the stream starts.
+    peer = start_peer([~c"+S", ~c"1:1", ~c"+SDcpu", ~c"1:1"])
+    {:ok, _} = :peer.call(peer, Data, :parse_archive_listing, ["a;1;;x"], 120_000)
+    calls = 4
+
+    for payload <- ["abc", :binary.copy("abcdefgh", 1250)] do
+      args = [4 * @rows, calls, payload]
+
+      ended =
+        Enum.reduce_while(1..@attempts, [], fn _, seen ->
+          n = :peer.call(peer, Sidereon.SchedulerProbe, :parses_ended_before_payload, args, 300_000)
+          if n < calls - 1, do: {:halt, [n | seen]}, else: {:cont, [n | seen]}
+        end)
+
+      assert hd(ended) < calls - 1,
+             "a payload of #{byte_size(payload)} bytes was processed after #{inspect(Enum.reverse(ended))} " <>
+               "of #{calls} queued calls in all attempts"
+    end
+  end
+
+  defp assert_cadence(probe) do
     attempts =
       Enum.reduce_while(1..@attempts, [], fn _, seen ->
-        {ticks, parse_ms} = probe(peer)
+        {ticks, parse_ms} = probe.()
         attempt = {ticks, max(trunc(parse_ms / @heartbeat_ms / 4), 2), parse_ms}
         if kept_cadence?(attempt), do: {:halt, [attempt | seen]}, else: {:cont, [attempt | seen]}
       end)
@@ -53,26 +87,7 @@ defmodule Sidereon.ArchiveListingSchedulerTest do
     assert Enum.any?(attempts, &kept_cadence?/1),
            "the heartbeat never kept its cadence during a parse, as {ticks, expected at least, parse ms}: " <>
              "#{inspect(Enum.reverse(attempts))}. The normal scheduler was starved, " <>
-             "which means the listing NIF is not scheduled as dirty CPU work"
-  end
-
-  # A stream that waited for a dirty scheduler would get its payload after the
-  # parses that queued before it.
-  @tag timeout: 600_000
-  test "a short NTRIP payload does not wait for long calls on the dirty schedulers" do
-    # With one normal scheduler all parses are queued before the stream starts.
-    peer = start_peer([~c"+S", ~c"1:1", ~c"+SDcpu", ~c"1:1"])
-    {:ok, _} = :peer.call(peer, Data, :parse_archive_listing, ["a;1;;x"], 120_000)
-    calls = 4
-
-    ended =
-      Enum.reduce_while(1..@attempts, [], fn _, seen ->
-        n = :peer.call(peer, Sidereon.SchedulerProbe, :parses_ended_before_payload, [4 * @rows, calls], 300_000)
-        if n < calls - 1, do: {:halt, [n | seen]}, else: {:cont, [n | seen]}
-      end)
-
-    assert hd(ended) < calls - 1,
-           "the payload came after #{inspect(Enum.reverse(ended))} of #{calls} queued calls in all attempts"
+             "which means the native call is not scheduled as dirty CPU work"
   end
 
   defp start_peer(flags) do
@@ -100,15 +115,8 @@ defmodule Sidereon.ArchiveListingSchedulerTest do
     peer
   end
 
-  defp probe(peer) do
-    :peer.call(
-      peer,
-      Sidereon.SchedulerProbe,
-      :heartbeat_ticks_during_parse,
-      [@rows, @heartbeat_ms],
-      300_000
-    )
-  end
+  defp probe(peer, function, rows),
+    do: :peer.call(peer, Sidereon.SchedulerProbe, function, [rows, @heartbeat_ms], 300_000)
 
   defp kept_cadence?({ticks, floor, _parse_ms}), do: ticks >= floor
 

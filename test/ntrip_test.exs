@@ -151,6 +151,59 @@ defmodule Sidereon.GNSS.NtripTest do
     assert_receive {:ntrip, _ref, {:down, :normal}}, @wait_ms
   end
 
+  test "long input gives one payload and the same messages, however the client cuts it" do
+    frames =
+      @core_fixtures
+      |> Path.join("ssr/SSRA02IGS0_2026181234930_1060.hex")
+      |> File.read!()
+      |> hex_bytes()
+
+    # Text between the frames, and bytes that look like the start of a frame.
+    payload = :binary.copy(frames <> "noise" <> :binary.copy(<<0xD3>>, 40), 250)
+    assert byte_size(payload) > 3 * 4096
+    chunk = Integer.to_string(byte_size(payload), 16) <> "\r\n" <> payload <> "\r\n"
+    http = "HTTP/1.1 200 OK\r\nContent-Type: gnss/data\r\nTransfer-Encoding: chunked\r\n\r\n"
+
+    for {version, response} <- [rev1: "ICY 200 OK\r\n\r\n" <> payload, rev2: http <> chunk] do
+      assert {:ok, _pid} =
+               Ntrip.Stream.start_link(
+                 host: "caster.invalid",
+                 mountpoint: "MOUNT",
+                 version: version,
+                 sink: self(),
+                 sink_mode: :rtcm,
+                 transport_fun: fn _request, _opts -> {:ok, [response]} end
+               )
+
+      assert_receive {:ntrip, ref, {:payload, ^payload}}, @wait_ms
+      assert_receive {:ntrip, ^ref, {:down, :normal}}, @wait_ms
+
+      whole =
+        for {:ok, message} <- Sidereon.NIF.rtcm_assembler_push(Sidereon.NIF.rtcm_assembler_new(), payload), do: message
+
+      assert length(whole) > 200
+      assert received_messages(ref) == whole
+      refute_received {:ntrip, ^ref, _}
+    end
+  end
+
+  test "input after the head of a sourcetable completes it" do
+    records = String.duplicate(@table, 200)
+    response = "SOURCETABLE 200 OK\r\n" <> records <> "ENDSOURCETABLE\r\n"
+    assert byte_size(response) > 3 * 4096
+
+    assert {:ok, _pid} =
+             Ntrip.Stream.start_link(
+               host: "caster.invalid",
+               version: :rev1,
+               sink: self(),
+               transport_fun: fn _request, _opts -> {:ok, [response]} end
+             )
+
+    assert_receive {:ntrip, _ref, {:sourcetable, table}}, @wait_ms
+    assert length(table.records) == 200
+  end
+
   test "fake caster reconnects with backoff after a stream disconnect" do
     caster =
       start_fake_caster([
@@ -303,6 +356,226 @@ defmodule Sidereon.GNSS.NtripTest do
     refute_receive {:ntrip, _ref, {:reconnecting, _reason, _attempt}}, 50
   end
 
+  describe "a stream" do
+    test "reconnects after a socket error and ignores messages of a closed socket" do
+      caster = start_fake_caster([hold_stream("one"), accept_stream("two")])
+      pid = start_stream(caster.port, reconnect: %{initial_s: 0.01, factor: 1.0, cap_s: 0.01, max_reconnects: 1})
+      assert_receive {:ntrip, _ref, {:payload, "one"}}, @wait_ms
+
+      closed = :socket_of_an_earlier_connection
+      send(pid, {:tcp, closed, "late"})
+      send(pid, {:ssl, closed, "late"})
+      send(pid, {:tcp_error, closed, :etimedout})
+      send(pid, {:ssl_error, closed, :etimedout})
+      send(pid, {:tcp_closed, closed})
+      send(pid, {:ssl_closed, closed})
+      send(pid, {:tcp_error, :sys.get_state(pid).socket, :etimedout})
+      send(caster.pid, :go)
+
+      # The next message after "one": nothing came of the closed socket.
+      assert_receive {:ntrip, _ref, message}, @wait_ms
+      assert message == {:reconnecting, {:network, :etimedout}, 1}
+      assert_receive {:ntrip, _ref, {:payload, "two"}}, @wait_ms
+    end
+
+    test "survives data that arrives after a corrupt chunk" do
+      head = "HTTP/1.1 200 OK\r\nContent-Type: gnss/data\r\nTransfer-Encoding: chunked\r\n\r\n"
+
+      corrupt = fn socket, _parent, _index ->
+        {:ok, _request} = recv_request(socket)
+        :ok = :gen_tcp.send(socket, [head, "3\r\nabc\r\n"])
+        for _ <- 1..200, do: :gen_tcp.send(socket, "not a chunk size\r\n")
+      end
+
+      caster = start_fake_caster([corrupt, accept_stream("two")])
+      policy = %{initial_s: 0.05, factor: 1.0, cap_s: 0.05, max_reconnects: 1}
+      start_stream(caster.port, version: :rev2, reconnect: policy)
+      assert_receive {:ntrip, _ref, {:reconnecting, {:protocol, _detail}, 1}}, @wait_ms
+      assert_receive {:ntrip, _ref, {:payload, "two"}}, @wait_ms
+    end
+
+    test "starts frames and the stall clock anew after a reconnect" do
+      frame =
+        @core_fixtures |> Path.join("ssr/SSRA02IGS0_2026181234930_1060.hex") |> File.read!() |> hex_bytes()
+
+      # The first connection ends in a frame of 1023 bytes.
+      caster = start_fake_caster([hold_stream(<<0xD3, 3, 255>>), hold_stream(frame)])
+
+      pid =
+        start_stream(caster.port,
+          sink_mode: :rtcm,
+          reconnect: %{initial_s: 0.01, factor: 1.0, cap_s: 0.01, max_reconnects: 1}
+        )
+
+      assert_receive {:ntrip, _ref, {:payload, <<0xD3, 3, 255>>}}, @wait_ms
+      now = System.monotonic_time(:millisecond)
+      :sys.replace_state(pid, &%{&1 | last_rx: now - 3_600_000})
+      send(caster.pid, :go)
+
+      assert_receive {:fake_caster, :request, 2, _request}, @wait_ms
+      assert :sys.get_state(pid).last_rx >= now
+      assert_receive {:ntrip, _ref, {:rtcm, _message}}, @wait_ms
+      send(caster.pid, :go)
+    end
+
+    test "from stream/1 ends its connection and leaves no message" do
+      endless = fn socket, parent, index ->
+        {:ok, _request} = recv_request(socket)
+        :ok = :gen_tcp.send(socket, "ICY 200 OK\r\n\r\n")
+        send_until_closed(socket, parent, index)
+      end
+
+      caster = start_fake_caster([endless])
+      opts = [host: "127.0.0.1", port: caster.port, mountpoint: "MOUNT", version: :rev1]
+      assert ["x" <> _] = opts |> Ntrip.stream() |> Enum.take(1)
+      assert_receive {:fake_caster, :client_closed, 1}, @wait_ms
+      refute_received {:ntrip, _ref, _message}
+    end
+
+    test "from stream/1 gives only its own payload" do
+      [a, b] =
+        for name <- ["a", "b"] do
+          transport = fn _request, _opts -> {:ok, ["ICY 200 OK\r\n\r\n", name, name, name]} end
+          Ntrip.stream(host: "caster.invalid", mountpoint: "MOUNT", version: :rev1, transport_fun: transport)
+        end
+
+      assert a |> Stream.zip(b) |> Enum.to_list() |> Enum.uniq() == [{"a", "b"}]
+      refute_received {:ntrip, _ref, _message}
+    end
+  end
+
+  describe "tls: true" do
+    @tag :tmp_dir
+    test "connects to a caster with a valid certificate", %{tmp_dir: dir} do
+      {server, cacertfile} = tls_certificate(dir, "localhost")
+      icy = ["ICY 200 OK\r\n\r\n", "one"]
+      port = start_tls_caster(server, icy)
+      start_stream(port, host: "localhost", tls: true, cacertfile: cacertfile)
+      assert_receive {:ntrip, _ref, {:payload, "one"}}, @wait_ms
+
+      port = start_tls_caster(server, ["SOURCETABLE 200 OK\r\n", @table, "ENDSOURCETABLE\r\n"])
+      opts = [port: port, tls: true, cacertfile: cacertfile]
+      assert {:ok, table} = Ntrip.sourcetable("localhost", [version: :rev1] ++ opts)
+      assert [%Ntrip.StrRecord{mountpoint: "MOUNT"}] = table.records
+
+      body = @table <> "ENDSOURCETABLE\r\n"
+      head = "HTTP/1.1 200 OK\r\nContent-Type: gnss/sourcetable\r\nContent-Length: #{byte_size(body)}\r\n\r\n"
+      opts = Keyword.put(opts, :port, start_tls_caster(server, [head, body]))
+      assert {:ok, ^table} = put_handle(Ntrip.sourcetable("localhost", [version: :rev2] ++ opts), table)
+    end
+
+    @tag :tmp_dir
+    @tag :capture_log
+    test "refuses an unknown authority and a certificate for another name", %{tmp_dir: dir} do
+      {server, cacertfile} = tls_certificate(dir, "localhost")
+      port = start_tls_caster(server, "never sent")
+      start_stream(port, host: "localhost", tls: true)
+      assert_receive {:ntrip, _ref, {:down, {:network, {:tls_alert, {:unknown_ca, _text}}}}}, @wait_ms
+
+      for version <- [:rev1, :rev2] do
+        opts = [port: start_tls_caster(server, "never sent"), tls: true, version: version]
+        assert {:error, _reason} = Ntrip.sourcetable("localhost", opts)
+      end
+
+      for {name, host} <- [{"caster.example", "localhost"}, {"localhost", "127.0.0.1"}] do
+        {server, cacertfile} = tls_certificate(dir, name)
+        port = start_tls_caster(server, "never sent")
+        start_stream(port, host: host, tls: true, cacertfile: cacertfile)
+        assert_receive {:ntrip, _ref, {:down, {:network, {:tls_alert, {_alert, text}}}}}, @wait_ms
+        assert to_string(text) =~ "hostname_check_failed"
+
+        for version <- [:rev1, :rev2] do
+          opts = [port: start_tls_caster(server, "never sent"), tls: true, version: version, cacertfile: cacertfile]
+          assert {:error, _reason} = Ntrip.sourcetable(host, opts)
+        end
+      end
+
+      # No option of `:ssl` that would switch the checks off is passed on.
+      port = start_tls_caster(server, "never sent")
+      start_stream(port, host: "127.0.0.1", tls: true, cacertfile: cacertfile, verify: :verify_none)
+      assert_receive {:ntrip, _ref, {:down, {:network, {:tls_alert, _alert}}}}, @wait_ms
+      refute_received {:tls_caster, :request}
+    end
+  end
+
+  defp start_stream(port, opts) do
+    defaults = [
+      host: "127.0.0.1",
+      port: port,
+      mountpoint: "MOUNT",
+      version: :rev1,
+      sink: self(),
+      stall_timeout_s: 30.0,
+      reconnect: %{max_reconnects: 0}
+    ]
+
+    {:ok, pid} = Ntrip.Stream.start_link(Keyword.merge(defaults, opts))
+    on_exit(fn -> stop_stream(pid) end)
+    pid
+  end
+
+  # The certificate of a server for `name`, and a file with the authority that signed it.
+  defp tls_certificate(dir, name) do
+    key = [key: {:namedCurve, :secp256r1}, digest: :sha256]
+    names = {:Extension, {2, 5, 29, 17}, false, [dNSName: String.to_charlist(name)]}
+    chain = %{root: key, intermediates: [], peer: key}
+    server_chain = %{chain | peer: [{:extensions, [names]} | key]}
+    data = :public_key.pkix_test_data(%{server_chain: server_chain, client_chain: chain})
+    path = Path.join(dir, name <> ".pem")
+    pem = for der <- data.client_config[:cacerts], do: {:Certificate, der, :not_encrypted}
+    File.write!(path, :public_key.pem_encode(pem))
+    {Keyword.take(data.server_config, [:cert, :key]), path}
+  end
+
+  # Serves one connection.
+  defp start_tls_caster(server, response) do
+    options = [:binary, active: false, ip: {127, 0, 0, 1}, log_level: :none] ++ server
+    {:ok, listen} = :ssl.listen(0, options)
+    {:ok, {_ip, port}} = :ssl.sockname(listen)
+    parent = self()
+
+    spawn_link(fn ->
+      with {:ok, socket} <- :ssl.transport_accept(listen),
+           {:ok, socket} <- :ssl.handshake(socket, @wait_ms),
+           {:ok, _request} <- :ssl.recv(socket, 0, @wait_ms) do
+        send(parent, {:tls_caster, :request})
+        :ssl.send(socket, response)
+        :ssl.close(socket)
+      end
+    end)
+
+    port
+  end
+
+  defp put_handle({:ok, table}, %{handle: handle}), do: {:ok, %{table | handle: handle}}
+
+  # Keeps the connection until the test sends `:go`.
+  defp hold_stream(payload) do
+    fn socket, parent, index ->
+      accept_stream(payload).(socket, parent, index)
+      receive(do: (:go -> :ok))
+    end
+  end
+
+  defp send_until_closed(socket, parent, index) do
+    case :gen_tcp.send(socket, "x") do
+      :ok ->
+        Process.sleep(1)
+        send_until_closed(socket, parent, index)
+
+      {:error, _reason} ->
+        send(parent, {:fake_caster, :client_closed, index})
+    end
+  end
+
+  defp received_messages(ref) do
+    receive do
+      {:ntrip, ^ref, {:rtcm, message}} -> [message | received_messages(ref)]
+    after
+      0 -> []
+    end
+  end
+
   defp start_fake_caster(handlers) do
     {:ok, listen} = :gen_tcp.listen(0, [:binary, active: false, packet: :raw, ip: {127, 0, 0, 1}])
     {:ok, port} = :inet.port(listen)
@@ -386,7 +659,7 @@ defmodule Sidereon.GNSS.NtripTest do
   end
 
   defp stop_stream(pid) do
-    if Process.alive?(pid), do: Process.exit(pid, :normal)
+    Process.exit(pid, :kill)
   end
 
   defp hex_bytes(hex) do

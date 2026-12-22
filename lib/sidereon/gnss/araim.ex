@@ -70,7 +70,9 @@ defmodule Sidereon.GNSS.ARAIM do
     Build a row from receiver-relative azimuth and elevation in degrees.
 
     Azimuth is clockwise from north, elevation is above the local horizon, and
-    `receiver` is `{lat_rad, lon_rad, height_m}`.
+    `receiver` is `{lat_rad, lon_rad, height_m}`. Returns `{:error, :invalid_input}`
+    for an elevation outside -90 to 90 degrees, a receiver latitude outside -pi/2 to
+    pi/2 or a receiver longitude outside -pi to pi.
     """
     @spec from_az_el_deg(String.t(), number(), number(), ARAIM.Geometry.receiver(), atom() | String.t() | nil) ::
             {:ok, t()} | {:error, term()}
@@ -157,7 +159,9 @@ defmodule Sidereon.GNSS.ARAIM do
 
     Rows may be `{id, azimuth_deg, elevation_deg}`,
     `{id, azimuth_deg, elevation_deg, system}`, or maps with `:id`,
-    `:azimuth_deg`, `:elevation_deg`, and optional `:system`.
+    `:azimuth_deg`, `:elevation_deg`, and optional `:system`. Angles and `receiver`
+    have the ranges of `Sidereon.GNSS.ARAIM.Row.from_az_el_deg/5`, and a value outside
+    them returns `{:error, :invalid_input}`.
     """
     @spec from_az_el_deg([az_el_row()], {number(), number(), number()}, [atom() | String.t()]) ::
             {:ok, t()} | {:error, term()}

@@ -592,15 +592,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   schedulers: position error metrics from a covariance, SP3 coverage, prediction
   and merge reports, product staleness selection, the checksum of a precise
   interpolant store, broadcast record and RINEX clock record lists, bias
-  notices, TLE file and CDM parsing, NTRIP and RTCM stream input of more than
-  4 KiB at once, antenna phase-center lookups, C/A code correlation and replicas, coverage masks, TEC
+  notices, TLE file and CDM parsing, NTRIP sourcetables in a stream, antenna
+  phase-center lookups, C/A code correlation and replicas, coverage masks, TEC
   leveling, cycle-slip detection, smoother histories, RTK arcs, satellite event
   reports, archive listing lookups, terrain tile and horizon lists, IERS 2010
   orientation, copies and comparisons of Earth-orientation providers and of
   kernel and geoid grids, batch link-budget, leap-second and residual
   statistics, space-weather diagnostics, the default options of
   `Sidereon.GNSS.PredictionQuality`, and `Sidereon.GNSS.QC` chi-square quantiles
-  at full accuracy.
+  at full accuracy. Other processes keep running during such a call. The call itself
+  can wait while all dirty CPU schedulers are busy.
 - Loading, aligning and merging an SP3 product builds an index for its queries,
   which takes 4 to 8% more memory per product.
 - Upgraded the engine dependencies.
@@ -791,7 +792,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   whose sum is beyond the range of a double is the exact mean rounded once, and
   `:robust_mad` and `{:ewma, alpha}` also work where a difference of two samples is
   beyond it. A series with a filtered sample beyond the range returns
-  `{:error, :invalid_input}`. 4.6.0 returned
+  `{:error, :invalid_input}`. 4.6.0 returned `{:error, :invalid_input}`,
   `{:error, {:invalid_argument, :sidereal_filter_series}}` or, with `:robust_mad`,
   wrong values in such cases.
 - `Sidereon.Sidereal.periodicity_strength/2,3` takes memory only for the phase bins
@@ -810,8 +811,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `Sidereon.SourceLocalization.locate_source/3,4` refuses a solution whose cost,
   optimality, condition number or GDOP is beyond the range of a double with
   `{:error, {:invalid_input, field, "must be finite"}}`. 4.6.0 returned
-  `{:error, :initializer_singular}` for some of these and raised `ArgumentError`
-  for others.
+  other errors for these, such as `{:error, :initializer_singular}`.
+- `Sidereon.GNSS.Ntrip` with `tls: true` connects. Before, no stream and no
+  sourcetable of NTRIP 1.0 got a connection, because the client named no certificate
+  authorities. It uses those of the operating system and checks the host name. The new
+  option `:cacertfile` names a file of other authorities.
+- `Sidereon.GNSS.Ntrip.Stream` reconnects after a socket error, and ignores messages of
+  a connection that it has closed. Both ended the process, the second one for instance
+  when more data followed a corrupt chunk.
+- After a reconnect, `Sidereon.GNSS.Ntrip.Stream` decodes messages from the start of the
+  new data, and measures `:stall_timeout_s` from the new connection. Before, the rest of
+  a message of the old connection could hide the first messages of the new one, and a
+  slow answer could count as a stall. A connection whose request cannot be sent is
+  closed.
+- `Sidereon.GNSS.Ntrip.stream/1` ends its process and its connection with the
+  enumeration, removes their messages, and gives only payload of its own connection.
+- The end of an NTRIP connection in a long sourcetable no longer holds up a scheduler.
 - These calls return an error when a number of the result is infinite or undefined
   as a double. Before, in 4.6.0 too, they raised `ArgumentError`:
   - `Sidereon.Astro.Equinoctial.mee2coe/1` for a parabolic orbit, whose semi-major
