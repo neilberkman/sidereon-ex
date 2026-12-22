@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 36d50df3d5904bce9afd348db19e59a2b9c357e0 4.7 positioning, broadcast, SBAS, ILS, RTK, and IONEX height additions",
+  "source": "sidereon-core 78d6e131d72d2341f4e0813afcd3f7ecdf6aed85 4.7 positioning, broadcast, SBAS, ILS, RTK, and IONEX height additions",
   "broadcast_selection_policy": {
     "nav_fixture": "nav/ESBC00DNK_R_20201770000_01D_MN.rnx",
     "satellite_id": "G01",

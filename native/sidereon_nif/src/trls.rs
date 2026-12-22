@@ -37,8 +37,8 @@ use trust_region_least_squares::numdiff::{
 };
 use trust_region_least_squares::qp::{solve_dense_qp, QpConstraint, QpError, QpOptions, QpStatus};
 use trust_region_least_squares::trf::{
-    solve_lsq_trust_region_lmpar, BackendError, HostNumerics, TrfError, TrfResult, TrfSolveOptions,
-    TrustRegionSubproblem, XScale,
+    solve_lsq_trust_region_lmpar, BackendError, HostNumerics, OutOfRange, TrfError, TrfResult,
+    TrfSolveOptions, TrustRegionSubproblem, XScale,
 };
 use trust_region_least_squares::NetlibNumerics;
 
@@ -67,6 +67,12 @@ mod atoms {
         invalid_slice_length,
         invalid_svd_output,
         svd_backend_error,
+        out_of_range,
+        initial_cost,
+        step_cost,
+        gradient,
+        parameter_norm,
+        step,
         unknown_residual_kind,
         unknown_loss,
         unknown_backend,
@@ -85,6 +91,8 @@ mod atoms {
         numerical_failure,
         // QP statuses, constraints, and errors
         optimal,
+        relaxed,
+        unknown,
         equality,
         inequality,
         lower_bound,
@@ -118,7 +126,7 @@ fn lapack_backend() -> Result<LapackSvd, rustler::types::atom::Atom> {
 
 /// Encode a float that may legitimately be `±Inf` (such as an overflowing
 /// TRF `cost` or `cost_delta`), rejecting `NaN` with `:svd_backend_error`.
-fn encode_extended_float<'a>(env: Env<'a>, value: f64) -> Result<Term<'a>, Atom> {
+fn encode_extended_float<'a>(env: Env<'a>, value: f64) -> Result<Term<'a>, Term<'a>> {
     if value.is_finite() {
         Ok(value.encode(env))
     } else if value.is_infinite() {
@@ -128,7 +136,7 @@ fn encode_extended_float<'a>(env: Env<'a>, value: f64) -> Result<Term<'a>, Atom>
             Ok(atoms::neg_infinity().encode(env))
         }
     } else {
-        Err(atoms::svd_backend_error())
+        Err(atoms::svd_backend_error().encode(env))
     }
 }
 
@@ -144,14 +152,12 @@ fn all_finite(values: &[f64]) -> bool {
 ///
 /// `cost` may be `+Infinity` when `0.5 * ||r||^2` overflows binary64 and is
 /// encoded as `:infinity`; every other float field must be finite.
-fn encode_trf_result<'a>(env: Env<'a>, result: &TrfResult) -> Result<Term<'a>, Atom> {
-    if !result.optimality.is_finite()
-        || !all_finite(&result.x)
-        || !all_finite(&result.fun)
-        || !all_finite(&result.jac)
-        || !all_finite(&result.grad)
-    {
-        return Err(atoms::svd_backend_error());
+fn encode_trf_result<'a>(env: Env<'a>, result: &TrfResult) -> Result<Term<'a>, Term<'a>> {
+    if !all_finite(&result.x) || !all_finite(&result.fun) || !all_finite(&result.jac) {
+        return Err(atoms::svd_backend_error().encode(env));
+    }
+    if !result.optimality.is_finite() || !all_finite(&result.grad) {
+        return Err((atoms::out_of_range(), atoms::gradient()).encode(env));
     }
     let cost_term = encode_extended_float(env, result.cost)?;
     let n = result.x.len();
@@ -175,7 +181,7 @@ fn encode_drop_one_result<'a>(
     base: &TrfResult,
     drops: &[TrfResult],
     cost_delta: &[f64],
-) -> Result<Term<'a>, Atom> {
+) -> Result<Term<'a>, Term<'a>> {
     let base_term = encode_trf_result(env, base)?;
     let mut drop_terms = Vec::with_capacity(drops.len());
     for drop in drops {
@@ -294,6 +300,20 @@ fn trf_error_atom(err: &TrfError) -> rustler::types::atom::Atom {
     }
 }
 
+/// `{:out_of_range, number}` where a number beyond the range of a double ended
+/// the solve, else the atom of the error.
+fn trf_error_term<'a>(env: Env<'a>, err: &TrfError) -> Term<'a> {
+    let number = match err.out_of_range() {
+        Some(OutOfRange::InitialCost) => atoms::initial_cost(),
+        Some(OutOfRange::StepCost) => atoms::step_cost(),
+        Some(OutOfRange::Gradient) => atoms::gradient(),
+        Some(OutOfRange::ParameterNorm) => atoms::parameter_norm(),
+        Some(OutOfRange::Step) => atoms::step(),
+        _ => return trf_error_atom(err).encode(env),
+    };
+    (atoms::out_of_range(), number).encode(env)
+}
+
 /// Solve a generic data-driven least-squares problem entirely in Rust.
 #[rustler::nif(schedule = "DirtyCpu")]
 #[allow(clippy::too_many_arguments)]
@@ -355,7 +375,7 @@ pub fn trls_solve<'a>(
             Ok(term) => (atoms::ok(), term).encode(env),
             Err(atom) => (atoms::error(), atom).encode(env),
         },
-        Err(err) => (atoms::error(), trf_error_atom(&err)).encode(env),
+        Err(err) => (atoms::error(), trf_error_term(env, &err)).encode(env),
     }
 }
 
@@ -423,7 +443,7 @@ pub fn trls_solve_drop_one<'a>(
                 Err(atom) => (atoms::error(), atom).encode(env),
             }
         }
-        Err(err) => (atoms::error(), trf_error_atom(&err)).encode(env),
+        Err(err) => (atoms::error(), trf_error_term(env, &err)).encode(env),
     }
 }
 
@@ -587,7 +607,7 @@ pub fn trls_solve_with_options<'a>(
         Err(atom) => return (atoms::error(), atom).encode(env),
     };
     if let Err(err) = problem.kind.validate(&problem.x0) {
-        return (atoms::error(), trf_error_atom(&err)).encode(env);
+        return (atoms::error(), trf_error_term(env, &err)).encode(env);
     }
 
     let solved = match backend.as_str() {
@@ -606,7 +626,7 @@ pub fn trls_solve_with_options<'a>(
             Ok(term) => (atoms::ok(), term).encode(env),
             Err(atom) => (atoms::error(), atom).encode(env),
         },
-        Err(err) => (atoms::error(), trf_error_atom(&err)).encode(env),
+        Err(err) => (atoms::error(), trf_error_term(env, &err)).encode(env),
     }
 }
 
@@ -686,7 +706,7 @@ pub fn trls_solve_drop_one_with_options<'a>(
                 Err(atom) => (atoms::error(), atom).encode(env),
             }
         }
-        Err(err) => (atoms::error(), trf_error_atom(&err)).encode(env),
+        Err(err) => (atoms::error(), trf_error_term(env, &err)).encode(env),
     }
 }
 
@@ -710,7 +730,7 @@ pub fn trls_solve_lsq_trust_region_lmpar<'a>(
                 (atoms::error(), atoms::svd_backend_error()).encode(env)
             }
         }
-        Err(err) => (atoms::error(), trf_error_atom(&err)).encode(env),
+        Err(err) => (atoms::error(), trf_error_term(env, &err)).encode(env),
     }
 }
 
@@ -738,7 +758,7 @@ pub fn trls_compute_absolute_step_2point<'a>(
                 (atoms::error(), atoms::svd_backend_error()).encode(env)
             }
         }
-        Err(err) => (atoms::error(), trf_error_atom(&err)).encode(env),
+        Err(err) => (atoms::error(), trf_error_term(env, &err)).encode(env),
     }
 }
 
@@ -940,7 +960,9 @@ fn qp_constraint_tuple(c: QpConstraint) -> (Atom, usize) {
 fn qp_status_atom(status: QpStatus) -> Atom {
     match status {
         QpStatus::Optimal => atoms::optimal(),
-        _ => atoms::optimal(),
+        QpStatus::Relaxed => atoms::relaxed(),
+        // A status that this version does not know must not read as optimal.
+        _ => atoms::unknown(),
     }
 }
 

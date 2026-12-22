@@ -30,7 +30,9 @@ defmodule Sidereon.LeastSquares do
       for a robust loss).
     * `:x_scale` - `:unit` (default), `:jac`, or a list of positive per-parameter
       scales.
-    * `:max_nfev` - residual-evaluation budget (default SciPy's `100 * n`).
+    * `:max_nfev` - residual-evaluation budget (default SciPy's `100 * n`). With
+      `:subproblem`, `:diff_step` or `:diff_step_scaling` a solve can start once more
+      with residuals in a larger unit, and each of the two can take this many.
     * `:ftol`, `:xtol`, `:gtol` - convergence tolerances (SciPy defaults
       `1.0e-8`, `1.0e-8`, `1.0e-10`).
     * `:subproblem` - trust-region subproblem solver: `:scipy` (default,
@@ -54,7 +56,23 @@ defmodule Sidereon.LeastSquares do
 
   `least_squares/2` returns `{:ok, %Sidereon.LeastSquares.Result{}}` or
   `{:error, reason}` where `reason` is a typed atom from the solver
-  (`:empty_residual`, `:non_finite_parameters`, ...).
+  (`:empty_residual`, `:non_finite_parameters`, ...), or
+  `{:out_of_range, number}` for a solve that ended because `number` is beyond the
+  range of a double:
+
+    * `:initial_cost` - the cost at `:x0`
+    * `:step_cost` - the cost at a step from there
+    * `:gradient` - the gradient `J' * r`
+    * `:parameter_norm` - the sum of the squares of the parameters or of a step, as
+      they are or divided by `:x_scale`
+    * `:step` - another number that a step is computed from
+
+  Squares of residuals or parameters leave the range from about `1.0e154` on. Higher
+  powers in a step leave it for much smaller numbers, for instance for a residual of
+  `1.0e6` with a start at `1.0e-100`. Such a solve can be refused although its minimum is in
+  range. Scale the residuals and the parameters of such a problem. A Jacobian beyond
+  the range returns `{:error, :svd_backend_error}`.
+
   `least_squares_drop_one/2` returns `{:ok,
   %Sidereon.LeastSquares.DropOneReport{}}`: the base solve over all rows plus one
   re-solve per masked residual row, with the per-row cost deltas (leave-one-out
@@ -70,8 +88,11 @@ defmodule Sidereon.LeastSquares do
 
     `jacobian` is the `m`-by-`n` Jacobian at the solution (a list of rows);
     `cost` is a finite float or `:infinity` when `0.5 * ||r||^2` overflows
-    binary64; `status` is the SciPy-compatible termination code (`1` gtol,
-    `2` ftol, `3` xtol, `4` ftol and xtol, `0` max evaluations).
+    binary64. With `:subproblem`, `:diff_step` or `:diff_step_scaling` other than
+    their defaults, all numbers are finite, and such a solve returns
+    `{:error, {:out_of_range, number}}`. `status` is the SciPy-compatible
+    termination code (`1` gtol, `2` ftol, `3` xtol, `4` ftol and xtol, `0` max
+    evaluations).
     """
     @enforce_keys [
       :x,
@@ -137,6 +158,8 @@ defmodule Sidereon.LeastSquares do
     Stopping criteria and optional warm start for `Sidereon.LeastSquares.lsq_linear_bvls/5`.
 
     `start` may be `nil`, `{:parameters, [number()]}`, or `{:active_mask, [-1 | 0 | 1]}`.
+    `tol` applies to the steps in double precision. Neither changes the minimum;
+    a start changes the work, and whether `max_iter` or the limit of work is reached.
     """
 
     defstruct tol: 1.0e-10, max_iter: nil, start: nil
@@ -198,6 +221,8 @@ defmodule Sidereon.LeastSquares do
     Optional iteration limit and warm start for `Sidereon.LeastSquares.nnls_with_options/3`.
 
     `start` may be `nil`, `{:parameters, [number()]}`, or `{:active_mask, [-1 | 0 | 1]}`.
+    It changes the work, and whether a given `max_iter` or the limit of work is
+    reached, but not the minimum.
     """
 
     defstruct max_iter: nil, start: nil
@@ -242,8 +267,13 @@ defmodule Sidereon.LeastSquares do
 
   defmodule QpOptions do
     @moduledoc """
-    Feasibility tolerance and active-set step budget for
+    Relaxation tolerance and active-set step budget for
     `Sidereon.LeastSquares.solve_dense_qp/7`.
+
+    `tolerance`, at least 0 and below 1, relaxes all equalities and inequalities if
+    they, with the bounds, have no common point. It is relative to the size of their
+    numbers. `0.0` refuses every contradiction. It changes no result of a feasible
+    problem.
     """
 
     alias Sidereon.NIF
@@ -286,6 +316,10 @@ defmodule Sidereon.LeastSquares do
     @moduledoc """
     Optimal point, multipliers, and active working set returned by
     `Sidereon.LeastSquares.solve_dense_qp/7`.
+
+    `status` is `:optimal` for the given problem, or `:relaxed` if its constraints
+    contradict each other and the result is optimal for the constraints relaxed by
+    the `tolerance` option. `:unknown` stands for a status of a later engine.
     """
 
     @enforce_keys [
@@ -317,11 +351,18 @@ defmodule Sidereon.LeastSquares do
             upper_multipliers: [float()],
             active_set: [constraint()],
             steps: non_neg_integer(),
-            status: :optimal
+            status: :optimal | :relaxed | :unknown
           }
   end
 
   @type bound_value :: number() | :infinity | :neg_infinity
+
+  @typedoc "The number beyond the range of a double that ended a solve. See the module doc."
+  @type out_of_range :: :initial_cost | :step_cost | :gradient | :parameter_norm | :step
+
+  @typedoc "Reason of a failed trust-region solve."
+  @type solve_error :: atom() | {:out_of_range, out_of_range()}
+
   @type subproblem :: :scipy | :minpack_lmpar
   @type diff_step :: :default | number() | [number()]
   @type diff_step_scaling :: :unscaled | :from_x_scale
@@ -340,7 +381,7 @@ defmodule Sidereon.LeastSquares do
   Solve a data-driven least-squares problem. See the module doc for the `spec`
   shapes and options.
   """
-  @spec least_squares(spec(), keyword()) :: {:ok, Result.t()} | {:error, atom()}
+  @spec least_squares(spec(), keyword()) :: {:ok, Result.t()} | {:error, solve_error()}
   def least_squares(spec, opts \\ []) do
     with {:ok, base_args, ext_args} <- build_args(spec, opts) do
       result =
@@ -357,7 +398,7 @@ defmodule Sidereon.LeastSquares do
   Leave-one-out (drop-one) sweep over the residual rows for RAIM/FDE. Same
   `spec`/options as `least_squares/2`.
   """
-  @spec least_squares_drop_one(spec(), keyword()) :: {:ok, DropOneReport.t()} | {:error, atom()}
+  @spec least_squares_drop_one(spec(), keyword()) :: {:ok, DropOneReport.t()} | {:error, solve_error()}
   def least_squares_drop_one(spec, opts \\ []) do
     with {:ok, base_args, ext_args} <- build_args(spec, opts) do
       result =
@@ -474,6 +515,13 @@ defmodule Sidereon.LeastSquares do
   length `m`, and `lb`/`ub` have length `n` with `:neg_infinity` / `:infinity`
   marking unbounded sides. `options` accepts a `%BvlsOptions{}` or keyword list
   (`:tol`, `:max_iter`, `:start`).
+
+  Parameters, residuals and cost are those of the exact minimizer for the given
+  numbers, each rounded once. Dependent columns give the minimizer of least norm. A
+  start changes the work and not the result, except where `:max_iter` or the limit of
+  work ends a solve. `{:error, {:numerical_failure, reason}}` is returned where a
+  result exceeds the range of a double, and where the exact solve exceeds a fixed limit
+  of work.
   """
   @spec lsq_linear_bvls(
           [[number()]],
@@ -516,6 +564,11 @@ defmodule Sidereon.LeastSquares do
   `a` is an `m`-by-`n` design matrix (list of `m` rows of length `n`) and `b` has
   length `m`. Pass `max_iter` (`nil` for the default `3 * n`) or use
   `nnls_with_options/3` to supply warm-start parameters or an active mask.
+
+  Parameters and residual norm are those of the exact minimizer for the given
+  numbers, each rounded once. Dependent columns give the minimizer of least norm.
+  `{:error, {:numerical_failure, reason}}` is returned where a result exceeds the range
+  of a double, and where the exact solve exceeds a fixed limit of work.
   """
   @spec nnls([[number()]], [number()], non_neg_integer() | nil) ::
           {:ok, NnlsResult.t()} | {:error, term()}
@@ -550,6 +603,27 @@ defmodule Sidereon.LeastSquares do
   `n`, `eq` and `ineq` are `nil` or `{matrix_rows, rhs}`, and `lb`/`ub` have
   length `n` (using `:neg_infinity` / `:infinity` for absent sides).
   `options` accepts a `%QpOptions{}` or keyword list (`:tolerance`, `:max_steps`).
+
+  Solution, objective and multipliers are those of the exact minimizer for the given
+  numbers, each rounded once, and multipliers that are not unique have the least
+  norm. `:infeasible`, `:unbounded`, `:non_convex` and `:semidefinite_hessian` are
+  decisions on the exact problem, or on the relaxed one if the constraints contradict
+  each other.
+
+  Equalities and inequalities can contradict each other or the bounds because their
+  numbers are rounded: `x = 0.1`, `y = 0.2` and `x + y = 0.3` have no common point. If
+  the problem is infeasible and `:tolerance` is not zero, the right-hand side `b` of every row `a`
+  is relaxed by `tolerance * (|b| + max |a_j| + sum(|a_j| * m_j))`, where `m_j` is the
+  least size that the bounds of `x_j` admit, and the result has the status `:relaxed`.
+  Bounds stay as they are. Constraints that still contradict each other
+  return `{:error, :infeasible}`.
+
+  `{:error, :numerical_failure}` is returned where a result exceeds the range of a
+  double, and where the exact solve exceeds a fixed limit of work: for numbers that
+  differ in size by hundreds of orders of magnitude, for hundreds of active constraints
+  that nearly depend on each other, for nearly singular matrices, and for programs with
+  hundreds of variables and thousands of rows whose equalities depend on each other or
+  whose constraints are relaxed. The limit ends a solve after one to two minutes.
   """
   @spec solve_dense_qp(
           [[number()]],

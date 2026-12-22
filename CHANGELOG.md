@@ -333,12 +333,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Dense bounded-variable linear least squares (`lsq_linear_bvls/4,5`,
   `BvlsOptions`, `BvlsResult`), non-negative least squares (`nnls/2,3`,
   `nnls_with_options/2,3`, `NnlsOptions`, `NnlsResult`), Goldfarb–Idnani dense
-  convex quadratic programming (`solve_dense_qp/6,7`, `QpOptions`, `QpResult`),
+  convex quadratic programming (`solve_dense_qp/6,7`, `QpOptions`, `QpResult`;
+  constraints without a common point, often by rounding as with `x = 0.1`, `y = 0.2`
+  and `x + y = 0.3`, are relaxed by the `:tolerance` option, and the result then has
+  the status `:relaxed`),
   safeguarded MINPACK `lmpar` subproblem (`solve_lsq_trust_region_lmpar/6,7`,
   `:subproblem` option), and finite-difference step controls
   (`compute_absolute_step_2point/2,3`, `:diff_step` and `:diff_step_scaling`
   options on `least_squares/1,2` and `least_squares_drop_one/1,2`) in
-  `Sidereon.LeastSquares`.
+  `Sidereon.LeastSquares`. The three linear and quadratic solvers return the exact
+  minimizer for the given numbers, each number rounded once. A start changes the work
+  and not the result, except where an iteration limit or the limit of work ends a
+  solve. Infeasible, unbounded and nonconvex quadratic problems are decided exactly.
+  Trust-region solves with `:subproblem`, `:diff_step` or
+  `:diff_step_scaling` return finite numbers only. Solves without these options return
+  `:infinity` for a final cost beyond the range of a double.
 - Full `OrbitFitOptions` coverage on `Sidereon.OrbitDetermination.OrbitFitOptions`
   and `Sidereon.GNSS.SatelliteEvents.GapFitOptions.fit`: fixed
   `%Sidereon.Drag.SpaceWeather{}` space-weather sources, five-field solar
@@ -808,6 +817,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `ewma_update/3`, `ewma_power_of_two/3` and `ewma_update_power_of_two/3` give the
   exact update rounded once where the difference of their arguments is beyond the
   range. 4.6.0 could raise `ArgumentError` in these cases.
+- `Sidereon.LeastSquares.least_squares/1,2` and `least_squares_drop_one/1,2` return
+  `{:error, {:out_of_range, number}}` for a solve that ended because a number is
+  beyond the range of a double. `number` is `:initial_cost`, `:step_cost`,
+  `:gradient`, `:parameter_norm` or `:step`. 4.6.0 returned
+  `{:error, :svd_backend_error}`, which remains for other failures, such as a Jacobian
+  beyond that range.
+- The built-in loss functions, Jacobian scaling and dot products of
+  `Sidereon.LeastSquares` solves give the same bits on every platform. Results can
+  change in the last bits.
 - `Sidereon.SourceLocalization.locate_source/3,4` refuses a solution whose cost,
   optimality, condition number or GDOP is beyond the range of a double with
   `{:error, {:invalid_input, field, "must be finite"}}`. 4.6.0 returned

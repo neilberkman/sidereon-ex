@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 36d50df3d5904bce9afd348db19e59a2b9c357e0 Tolerances, frame, integrity, HAS, and orbit determination",
+  "source": "sidereon-core 78d6e131d72d2341f4e0813afcd3f7ecdf6aed85 Tolerances, frame, integrity, HAS, and orbit determination",
   "tolerances": {
     "pivot_epsilon": "0x3d719799812dea11",
     "frequency_match_eps_hz": "0x3eb0c6f7a0b5ed8d",

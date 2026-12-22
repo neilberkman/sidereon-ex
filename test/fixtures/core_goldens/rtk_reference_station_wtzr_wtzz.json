@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 36d50df3d5904bce9afd348db19e59a2b9c357e0 positioning::solve_static_reference_station_rinex, carrier mode",
+  "source": "sidereon-core 78d6e131d72d2341f4e0813afcd3f7ecdf6aed85 positioning::solve_static_reference_station_rinex, carrier mode",
   "reference_position_m": [
     "0x414f181e2da372f7",
     "0x412c701c211f4e38",
