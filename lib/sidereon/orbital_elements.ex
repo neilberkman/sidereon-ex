@@ -87,7 +87,8 @@ defmodule Sidereon.OrbitalElements do
   Input range: length of `r` in `[1.0e-9, 1.0e15]` km, length of `v` in
   `[1.0e-9, 1.0e9]` km/s, and `mu` in `[1.0e-9, 1.0e15]` km^3/s^2. Position and
   velocity within `1.0e-15` rad of one line are a rectilinear trajectory and are
-  refused.
+  refused. An orbital energy of exactly zero, whose semi-major axis is infinite,
+  returns `{:error, {:invalid_argument, :elements_rv2coe}}`.
   """
   @spec rv2coe(vec3(), vec3(), number()) :: {:ok, t()} | {:error, rv2coe_error()}
   def rv2coe(r, v, mu \\ @mu_earth_km3_s2) do
@@ -128,9 +129,10 @@ defmodule Sidereon.OrbitalElements do
   overflow retain the corresponding `:elements_coe2rv` boundary reasons.
 
   Input range: `p` in `[1.0e-9, 1.0e15]` km, `mu` in `[1.0e-9, 1.0e15]`
-  km^3/s^2, eccentricity in `[0, 1.0e6]`, and angles up to `1.0e9` rad. A
-  parabolic or hyperbolic true anomaly must keep `1 + e cos(nu)` at `1.0e-9` or
-  more, which excludes the asymptote.
+  km^3/s^2, eccentricity in `[0, 1.0e6]`, and angles up to `1.0e9` rad. A true
+  anomaly at or beyond the asymptote is refused for an eccentricity of one or more,
+  and a circular orbit type for an eccentricity of `1.0e-10` or more. The
+  semi-major axis is not read.
   """
   @spec coe2rv(t(), number()) ::
           {:ok, %{position_km: vec3(), velocity_km_s: vec3()}} | {:error, coe2rv_error()}

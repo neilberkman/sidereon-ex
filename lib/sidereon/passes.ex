@@ -94,6 +94,9 @@ defmodule Sidereon.Passes do
 
   Returns `{:error, reason}` for malformed elements, station fields, options,
   or NIF boundary failures. Use `predict!/5` for the raising form.
+
+  A search takes at most `1.0e8` sampling steps, a century at one step a
+  minute, and is refused if the window, the step or the mean motion needs more.
   """
   @spec predict(Elements.t(), ground_station(), DateTime.t(), DateTime.t(), keyword()) ::
           {:ok, [pass()]} | {:error, predict_error()}
@@ -143,6 +146,9 @@ defmodule Sidereon.Passes do
       (default `0.0`, which selects the orbital-period search).
     * `:opsmode` - SGP4 operation mode, `:improved` (default, matching the
       engine) or `:afspc`.
+
+  A search takes at most `1.0e8` sampling steps, a century at one step a
+  minute, and is refused if the window, the step or the mean motion needs more.
 
   Uses strict UT1 table coverage; call `predict_exact_with_validity/5` to pass
   `:validity`.

@@ -291,7 +291,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Split Julian date almanac functions for wide historical and future epochs
   in `Sidereon.Astro.Almanac` (`seasons_jd/2,3,4`, `moon_phases_jd/2,3,4`,
   `moon_phase_deg_jd/2,3`, `lunar_solar_eclipses_jd/2,3,4`, plus `!`
-  variants).
+  variants). The analytic source takes only TT Julian dates from 2378495.0 to
+  2524595.0 (the years 1800 to 2199); farther dates need a kernel.
 - Catalog-scale multi-stage TCA conjunction screening in
   `Sidereon.Conjunction` (`default_catalog_grid_memory_bytes/0`,
   `TcaCatalogEntry`, `TcaCatalogScreeningOptions`, `TcaCatalogHit`,
@@ -374,7 +375,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `Sidereon.GNSS.Positioning`, `Sidereon.GNSS.StaticPositioning`,
   `Sidereon.GNSS.QC`, and `Sidereon.GNSS.SBAS` when no SBAS ionospheric grid
   applies) now return the exact values of the published equations, rounded once.
-  One ray takes about 0.6 ms instead of 0.1 ms; a solve evaluates a ray that it
+  One ray from the ground takes about 0.6 ms instead of 0.1 ms in the median, and
+  one in a hundred more than 1 ms; a solve evaluates a ray that it
   needs again only once, as long as it has at most 114,688 different rays.
   `nequick_g_arithmetic: :fast` keeps the speed. Across 12,000 rays from ground
   receivers to navigation satellites, slant TEC changes by up to `4e-7` TECU,
@@ -409,26 +411,57 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   one, and zero for parabolic and exactly circular orbits. Counts can differ:
   `solve_kepler(0.0, 1.5)` now takes 1 instead of 6, and an eccentricity above
   zero up to 1e-10, which gave 0, now has a count. `true_to_eccentric/2` and
-  `true_to_mean/2` refuse hyperbolic angles beyond the asymptote.
+  `true_to_mean/2` also refuse a true anomaly of an open orbit so close to the
+  asymptote that the radius is more than 1e9 times the semi-latus rectum.
 - `Sidereon.OrbitalElements.rv2coe/2,3`, `coe2rv/1,2`, and
   `Sidereon.Astro.Relative.mean_motion_from_state/1` now return the double nearest
   to the exact value of every element and component. Realistic angles change by up
   to 2e-8 rad, the semi-major axis by up to 3e-14 relative, `p` by up to 2e-15,
-  positions by up to 4e-15 and velocities by up to 6e-16 relative. `coe2rv/1,2`
-  refuses a true anomaly of an open orbit at or beyond the asymptote.
+  positions by up to 4e-15 and velocities by up to 6e-16 relative.
+- `Sidereon.OrbitalElements.rv2coe/2,3` has no finite `a` only for an orbital energy
+  of exactly zero, for which it returns
+  `{:error, {:invalid_argument, :elements_rv2coe}}`. 4.6.0 returned this error for
+  every energy within 1e-10 km^2/s^2 of zero.
+  `Sidereon.Astro.Relative.mean_motion_from_state/1` now accepts the ellipses among
+  these states. Every other state has a finite `a`, nearly rectilinear orbits with
+  an eccentricity next to 1 included.
 - `Sidereon.Astro.Equinoctial` (`rv2eq/2,3,4`, `eq2rv/1,2`, `rv2mee/2,3,4`,
   `mee2rv/1,2`, `coe2eq/1,2`, `eq2coe/1`, `coe2mee/1,2`, `mee2coe/1`,
   `eq2mee/1`, and `mee2eq/1`) now returns the double nearest to the exact value of
   every element and component, with both retrograde factors. From a state,
-  realistic longitudes change by up to 5e-13 rad, the semi-major axis by up to
-  3e-14 and `p` by up to 2e-15 relative, eccentricity components by up to 6e-13
+  realistic longitudes change by up to 6e-10 rad, the semi-major axis by up to
+  3e-14 and `p` by up to 2e-15 relative, eccentricity components by up to 3e-10
   and inclination components by up to 7e-9. `eq2rv/1,2` and `mee2rv/1,2` change by
   up to 2e-10 relative, and conversions between element sets by up to 2e-10 rad
   and 7e-15 relative. `eq2coe/1` derives `arglat` and `truelon` of circular orbits
-  from the true longitude, and `lambda` of a hyperbolic orbit no longer has an
-  offset of `2*pi` when `raan + argp` is `2*pi` or more. Inputs at the
-  inclination pole of the retrograde factor are now refused by `eq2coe/1`,
-  `eq2rv/1,2`, `eq2mee/1`, `mee2coe/1`, `mee2rv/1,2`, and `mee2eq/1` too.
+  from the true longitude. `lambda` of a hyperbolic orbit is now
+  `atan2(h, k)` plus the mean anomaly, so it changes by one or two turns when
+  `argp + raan` (prograde) or `argp - raan` (retrograde) lies outside `(-pi, pi]`.
+  All ten conversions refuse the inclination pole of the retrograde factor only
+  within 1e-10 rad of it, where 4.6.0 refused it within 1e-8 rad.
+- Two-body conversions and initial orbits accept some inputs that 4.6.0 refused:
+  - `rv2coe/2,3`, `rv2eq/2,3,4`, `rv2mee/2,3,4` and `mean_motion_from_state/1`
+    accept positions from 1e-9 km instead of 1e-8 km, and every angular momentum of
+    a position and a velocity that are not on one line, instead of 1e-8 km^2/s or
+    more.
+  - `rv2eq/2,3,4` and `mee2eq/1` accept open orbits next to the asymptote.
+  - `coe2mee/1,2` no longer reads `a`. `propagate_kepler/2,3` accepts circular and
+    equatorial elements of type `:elliptical_inclined`, and circular ones of type
+    `:elliptical_equatorial`.
+  - `Sidereon.IOD` (`gibbs/3`, `hgibbs/6`, `gauss/15`) treats directions as
+    collinear below 1e-15 rad, where 4.6.0 refused a cross product shorter than
+    1e-10 km^2. `gauss/15` refuses a determinant of the lines of sight below 1e-11
+    of the largest cross product, where 4.6.0 refused one below 1e-10.
+- Two-body conversions refuse some inputs that 4.6.0 accepted:
+  - `coe2rv/1,2`, `coe2eq/1,2` and `coe2mee/1,2` refuse a circular orbit type with
+    an eccentricity of 1e-10 or more.
+  - `coe2eq/1,2` and `coe2mee/1,2` refuse a negative eccentricity, an inclination
+    that does not fit the orbit type, and, as `propagate_kepler/2,3` does, one
+    outside `[0, pi]`. `coe2eq/1,2` refuses an `a` whose sign does not fit the
+    eccentricity.
+  - `coe2rv/1,2`, `coe2mee/1,2`, `mee2coe/1` and `mee2rv/1,2` refuse open orbits at
+    or beyond the asymptote. `propagate_kepler/2,3`, `coe2eq/1,2` and `mee2eq/1`
+    refuse open orbits with a radius of more than 1e9 times the semi-latus rectum.
 - `Sidereon.IOD` (`gibbs/3`, `hgibbs/6`, `gauss/15`) now returns the double nearest
   to the exact value of every output. The gravitational parameter is exactly
   398600.4415 km^3/s^2, and the 5 degree limits and the determinant limit are
@@ -475,10 +508,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `Sidereon.Statistics.shapiro_wilk/1` now returns the exact values of the
   published equations, rounded once: Shapiro and Wilk (1965) for three values,
   Royston (1992) from four. For realistic samples of 3 to 6000 values, `w` changes
-  by up to 7e-9 and `p_value` by up to 2e-6. Reversing the sample, changing its
-  sign or scaling it by a power of two does not change a bit, and three values of
-  which two are equal give exactly `w: 0.75, p_value: 0.0`. A call takes 3.3 times
-  as long for 3 to 5 values, 1.7 times for 100, and 1.1 times from 500.
+  by up to 7e-9 and `p_value` by up to 3e-6 relative. Reversing the sample,
+  changing its sign or scaling it by a power of two does not change a bit, and
+  three values of which two are equal give exactly `w: 0.75, p_value: 0.0`. A call
+  takes 3.3 times as long for 3 to 5 values, 1.7 times for 100, and 1.1 times from
+  500.
 - `Sidereon.GNSS.RTCM.evaluate_ssr_vtec/5` now returns the exact value of the
   equations of IGS SSR 1.00, section 4.5.1, rounded once, for every output, and
   decides the horizon and the layers on exact values. In 570,000 random cases with
@@ -511,6 +545,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   or `{:ok, []}` for an empty list. A bad batch-wide value is refused even if
   every epoch overrides it; 4.6.0 used the value of the epoch, except for
   `:max_pdop` and `:max_gdop` without `robust: true`.
+- Pass searches (`Sidereon.Passes` `predict/4,5`, `predict_exact/4,5` and
+  `predict_exact_with_validity/4,5`, and `Sidereon.Constellation` `passes/4,5`,
+  `passes_detailed/4,5`, `exact_passes/4,5` and `exact_passes_detailed/4,5`) refuse
+  a request of more than 1e8 sampling steps, a century at one step a minute. 4.6.0
+  overflowed or ran without end for such mean motions, windows and steps.
+  `Sidereon.Constellation.passes/4,5` leaves such a satellite out, and
+  `exact_passes/4,5` returns the error.
+- Broadcast, SBAS and SSR sources measure a time that lies more than a week from the
+  reference epoch of the selected record by the full time difference. 4.6.0 reduced
+  times in seconds to the week. Times within a week keep their bits.
 - Calls whose native part can take more than 1 ms now run on dirty CPU
   schedulers: position error metrics from a covariance, SP3 coverage, prediction
   and merge reports, product staleness selection, the checksum of a precise
@@ -692,6 +736,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `{:error, :invalid_input}` for refused elements. Before, they returned
   `{:ok, %{position_km: :error, velocity_km_s: :invalid_input}}`, and the
   variants with `!` returned that map.
+- `Sidereon.solid_earth_tide/7,8` returns an error when a Sun or Moon position close
+  to the geocenter gives a displacement that is not finite.
+- Heights from a DTED directory return an error when a tile file or directory cannot
+  be examined, for example without search permission, instead of the sea-level height
+  of a missing tile.
+- NMEA parsing in `Sidereon.GNSS.NMEA`,
+  `Sidereon.GNSS.RINEX.Observations.encode_crinex/1` and
+  `Sidereon.GNSS.Data.newest_published_product/3` no longer fail in the native code
+  on text with characters of more than one byte.
+- The undulations and height conversions of a regional geoid grid are finite for
+  finite longitudes above about 3e306 rad.
 - `Sidereon.GNSS.SatelliteEvents.sp3_orbit_events/1,2` returns a
   `SatelliteEventError` of kind `:gap_fit_options`, with the refusal of the orbit
   fit in `detail.source`, when no samples can be fitted with the options in

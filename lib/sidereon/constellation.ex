@@ -371,6 +371,10 @@ defmodule Sidereon.Constellation do
       (default `0.0`, selecting the orbital-period search)
     * `:opsmode` - SGP4 operation mode, `:afspc` (default) or `:improved`
 
+  A search takes at most `1.0e8` sampling steps, a century at one step a minute. A
+  satellite that needs more contributes no passes; `passes_detailed/5` returns the
+  refusal.
+
   ## Examples
 
       start_dt = DateTime.utc_now()
@@ -445,6 +449,9 @@ defmodule Sidereon.Constellation do
     * `:opsmode` - `:improved` (default, matching the engine) or `:afspc`.
     * `:parallel` - boolean (default `false`); parallel execution matches serial
       execution bit for bit.
+
+  A search takes at most `1.0e8` sampling steps, a century at one step a minute.
+  The call returns an error if a satellite needs more.
 
   Uses strict UT1 table coverage; call `exact_passes_detailed/5` to pass
   `:validity`.

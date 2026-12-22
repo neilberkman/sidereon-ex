@@ -126,6 +126,10 @@ defmodule Sidereon.Astro.Almanac do
   @doc """
   Find equinoxes and solstices over a split-Julian-date window in `:tt` or `:tdb`.
   Accepts Julian dates in `[-1.0e9, 1.0e9]`, including dates before year 0 and negative JDs.
+
+  The analytic source takes only dates within two Julian centuries of J2000.0, TT
+  Julian dates `2378495.0` to `2524595.0` (the years 1800 to 2199). A window that
+  reaches beyond returns an error; farther dates need a kernel.
   """
   @spec seasons_jd(time_scale(), {split_jd(), split_jd()}, keyword()) ::
           {:ok, [%{time_jd: {float(), float()}, scale: time_scale(), kind: atom()}]} | {:error, term()}
@@ -150,6 +154,10 @@ defmodule Sidereon.Astro.Almanac do
 
   @doc """
   Find principal Moon phases over a split-Julian-date window in `:tt` or `:tdb`.
+
+  The analytic source takes only dates within two Julian centuries of J2000.0, TT
+  Julian dates `2378495.0` to `2524595.0` (the years 1800 to 2199). A window that
+  reaches beyond returns an error; farther dates need a kernel.
   """
   @spec moon_phases_jd(time_scale(), {split_jd(), split_jd()}, keyword()) ::
           {:ok, [%{time_jd: {float(), float()}, scale: time_scale(), kind: atom()}]} | {:error, term()}
@@ -175,6 +183,9 @@ defmodule Sidereon.Astro.Almanac do
   @doc """
   Compute the continuous Moon phase angle (`wrap360(L_moon - L_sun)`, degrees) at a
   split Julian date in `:tt` or `:tdb`.
+
+  The analytic source takes only dates within two Julian centuries of J2000.0, as
+  `moon_phases_jd/3`.
   """
   @spec moon_phase_deg_jd(time_scale(), split_jd()) :: {:ok, float()} | {:error, term()}
   def moon_phase_deg_jd(scale, at_jd) do
@@ -209,6 +220,10 @@ defmodule Sidereon.Astro.Almanac do
   @doc """
   Find lunar and solar eclipses whose maxima fall inside a split-Julian-date window
   in `:tt` or `:tdb`.
+
+  The analytic source takes only dates within two Julian centuries of J2000.0, TT
+  Julian dates `2378495.0` to `2524595.0` (the years 1800 to 2199). A window that
+  reaches beyond returns an error; farther dates need a kernel.
   """
   @spec lunar_solar_eclipses_jd(time_scale(), {split_jd(), split_jd()}, keyword()) ::
           {:ok, [map()]} | {:error, term()}
