@@ -322,5 +322,8 @@ defmodule SidereonBuild012BindingsTest do
 
     assert {:error, {:unsupported_constellation, "C"}} =
              SatelliteIsmModel.add_v3_0(:beidou, 30.0 * :math.pi() / 180.0, 0.75, 0.5, 0.5, 1.0e-5)
+
+    assert {:error, :numerical_failure} = SatelliteIsmModel.add_v3_0(:gps, 0.5, 1.0e155, 0.5, 0.5, 1.0e-5)
+    assert {:error, :numerical_failure} = SatelliteIsmModel.add_v3_0(:gps, 0.5, 0.75, 1.0e155, 0.5, 1.0e-5)
   end
 end

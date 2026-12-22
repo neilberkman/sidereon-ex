@@ -286,4 +286,12 @@ defmodule Sidereon.TwoBody47Test do
     assert {:error, {:iod_error, :collinear_vectors, _}} = IOD.gibbs(r2, @r, parallel)
     assert {:error, {:iod_error, _, _}} = IOD.hgibbs(@r, r2, parallel, 0.0, 1.0e12, 2.0e12)
   end
+
+  test "a parabola has no classical elements to return" do
+    assert {:ok, mee} = Equinoctial.rv2mee({2.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, 1.0)
+    assert {:error, {:invalid_argument, :equinoctial_mee2coe}} = Equinoctial.mee2coe(mee)
+    assert_raise ArgumentError, fn -> Equinoctial.mee2coe!(mee) end
+    assert {:error, :invalid_input} = Equinoctial.mee2eq(mee)
+    assert {:ok, %{position_km: {2.0, 0.0, +0.0}}} = Equinoctial.mee2rv(mee, 1.0)
+  end
 end

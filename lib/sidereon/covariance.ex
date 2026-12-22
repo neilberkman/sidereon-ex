@@ -159,7 +159,8 @@ defmodule Sidereon.Covariance do
 
   @doc """
   Trace of the Gauss-Newton Hessian approximation `J^T J`, i.e. the sum of the
-  squared column norms of `jacobian`. No inverse is formed.
+  squared column norms of `jacobian`. No inverse is formed. Raises `ArgumentError`
+  when the sum is outside the range of a double.
   """
   @spec hessian_trace([[number()]]) :: float()
   def hessian_trace(jacobian) when is_list(jacobian) do

@@ -217,6 +217,7 @@ defmodule Sidereon.Round2ParityTest do
     assert_close(cnav.cnav_corrections.l2c_s, 1.1932570487261e-9, 1.0e-21)
     assert_close(Broadcast.cnav_ura_nominal(1), 2.8)
     assert_close(Broadcast.cnav_ura_ned(cnav.cnav, cnav.cnav.top), 0.7071067811865476)
+    assert_raise ArgumentError, fn -> Broadcast.cnav_ura_ned(cnav.cnav, %{cnav.cnav.top | tow_s: 1.0e200}) end
   end
 
   test "GNSS QC suite reports, lints, and repairs fixture data" do

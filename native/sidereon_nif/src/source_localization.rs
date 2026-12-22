@@ -4,6 +4,7 @@
 //! `sidereon-core::source_localization`. This module only decodes Elixir terms
 //! and encodes core result structs.
 
+use crate::finite::{finite_or, Finite};
 use crate::geometry_quality::geometry_quality_to_term;
 use rustler::{Encoder, Env, Term};
 use sidereon_core::dop::{Dop, DopError};
@@ -135,11 +136,11 @@ pub fn source_localization_crlb<'a>(
     encode_result(env, result)
 }
 
-fn encode_result<'a, T: Encoder>(
+fn encode_result<'a, T: Encoder + Finite>(
     env: Env<'a>,
     result: Result<T, SourceLocalizationError>,
 ) -> Term<'a> {
-    match result {
+    match result.and_then(|value| finite_or(value, invalid_input("result", "not finite"))) {
         Ok(value) => (atoms::ok(), value).encode(env),
         Err(error) => (atoms::error(), source_error_reason(env, error)).encode(env),
     }

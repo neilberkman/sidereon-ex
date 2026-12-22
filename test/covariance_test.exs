@@ -63,4 +63,8 @@ defmodule Sidereon.CovarianceTest do
              ])
     end
   end
+
+  test "hessian_trace/1 raises when the sum is outside the range of a double" do
+    assert_raise ArgumentError, fn -> Covariance.hessian_trace([[1.0e155], [1.0]]) end
+  end
 end

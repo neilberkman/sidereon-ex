@@ -1,5 +1,6 @@
 //! Rustler glue for precise-positioning TEC and cycle-slip leaf APIs.
 
+use crate::finite::finite_or;
 use crate::time::ExactEpochResource;
 use rustler::{Encoder, Env, NifMap, ResourceArc, Term};
 use sidereon_core::carrier_phase::CycleSlipOptions;
@@ -490,7 +491,9 @@ pub fn pp_cycle_state_default() -> CycleState {
 pub fn pp_cycle_mw<'a>(env: Env<'a>, obs: Observation) -> Term<'a> {
     result(
         env,
-        core::melbourne_wubbena_cycles(&observation(obs)).map_err(cycle_error),
+        core::melbourne_wubbena_cycles(&observation(obs))
+            .and_then(|v| finite_or(v, core::CycleSlipError::NonFiniteObservation))
+            .map_err(cycle_error),
     )
 }
 
@@ -498,7 +501,9 @@ pub fn pp_cycle_mw<'a>(env: Env<'a>, obs: Observation) -> Term<'a> {
 pub fn pp_cycle_gf<'a>(env: Env<'a>, obs: Observation) -> Term<'a> {
     result(
         env,
-        core::geometry_free_m(&observation(obs)).map_err(cycle_error),
+        core::geometry_free_m(&observation(obs))
+            .and_then(|v| finite_or(v, core::CycleSlipError::NonFiniteObservation))
+            .map_err(cycle_error),
     )
 }
 
@@ -514,6 +519,7 @@ pub fn pp_cycle_update_mw<'a>(
         env,
         core::update_melbourne_wubbena(&mut state, &observation(obs), cycle_config(config))
             .map(|v| (encode_state(state), v.melbourne_wubbena_cycles, v.slip))
+            .and_then(|v| finite_or(v, core::CycleSlipError::NonFiniteObservation))
             .map_err(cycle_error),
     )
 }
@@ -538,6 +544,7 @@ pub fn pp_cycle_update_gf<'a>(
             cycle_config(config),
         )
         .map(|v| (encode_state(state), v.geometry_free_m, v.slip, v.reset))
+        .and_then(|v| finite_or(v, core::CycleSlipError::NonFiniteObservation))
         .map_err(cycle_error),
     )
 }
@@ -958,6 +965,7 @@ pub fn pp_raim_protection<'a>(
         env,
         core::raim::protection_levels(&lines, receiver, raim_config(config))
             .map(|v| (v.hpl_m, v.vpl_m))
+            .and_then(|v| finite_or(v, core::RaimError::NumericalProtectionLevel))
             .map_err(raim_error),
     )
 }
@@ -980,6 +988,7 @@ pub fn pp_raim_protection_weighted<'a>(
         env,
         core::raim::protection_levels_with_weights(&lines, &weights, receiver, raim_config(config))
             .map(|v| (v.hpl_m, v.vpl_m))
+            .and_then(|v| finite_or(v, core::RaimError::NumericalProtectionLevel))
             .map_err(raim_error),
     )
 }
@@ -1170,6 +1179,13 @@ pub fn pp_kinematic_predict<'a>(
         env,
         core::predict_kinematic_state(&mut state, &mut covariance, dt_s, &ids, &config)
             .map(|_| (kine_state_term(state), covariance))
+            .and_then(|v| {
+                let error = core::KinematicSolveError::InvalidInput {
+                    field: "predicted state",
+                    reason: "not finite",
+                };
+                finite_or(v, error)
+            })
             .map_err(kinematic_error),
     )
 }

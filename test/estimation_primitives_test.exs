@@ -79,4 +79,21 @@ defmodule Sidereon.EstimationPrimitivesTest do
     assert gate.in_gate
     assert_in_delta gate.threshold, 5.991_464_547_107_979, 1.0e-12
   end
+
+  test "results outside the range of a double return an error" do
+    not_finite = {:error, {:invalid_input, "result", "not finite"}}
+    state = %AlphaBetaState{level: 1.0e308, rate: 1.0e308}
+    gains = %AlphaBetaGains{alpha: 0.6, beta: 0.8}
+
+    assert Estimation.normalized_innovation(1.0e308, 1.0e-10) == not_finite
+    assert Estimation.nis(1.0e200, 1.0) == not_finite
+    assert Estimation.nis_statistic(1.0e200, 1.0) == not_finite
+    assert Estimation.nis_gate(1.0e200, 1.0, 1, 0.95) == not_finite
+    assert Estimation.nis_gate_test(1.0e200, 1.0, 1, 0.95) == not_finite
+    assert Estimation.alpha_beta_predict(state, 10.0) == not_finite
+    assert Estimation.alpha_beta_apply_measurement(state, -1.0e308, 1.0, gains) == not_finite
+    assert Estimation.alpha_beta_filter_step(%{state | rate: 0.0}, 0.0, 1.0e-10, gains) == not_finite
+    assert Estimation.cfar_ca_threshold(4, 0.001, 1.0e308) == not_finite
+    assert Estimation.nis(1.0e150, 1.0) == {:ok, 1.0e150 * 1.0e150}
+  end
 end

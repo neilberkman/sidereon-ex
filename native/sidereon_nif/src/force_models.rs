@@ -1267,6 +1267,10 @@ fn force_solar_with_pressure_and_spacecraft(
         Ok(model) => model,
         Err(error) => return Ok(force_result(env, Err::<(), _>(error))),
     };
+    if !model.area_to_mass_m2_kg().is_finite() {
+        let error = PropagationError::InvalidInput("area_to_mass_m2_kg must be finite".to_string());
+        return Ok(force_result(env, Err::<(), _>(error)));
+    }
     let fields = (
         model.area_to_mass_m2_kg(),
         Occultation {

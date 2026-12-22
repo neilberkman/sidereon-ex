@@ -35,6 +35,7 @@ mod ephemeris;
 mod ephemeris_source;
 mod error_metrics;
 mod errors;
+mod finite;
 mod force_models;
 mod forces;
 mod frame;
