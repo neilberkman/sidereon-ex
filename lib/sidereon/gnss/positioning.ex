@@ -1161,11 +1161,13 @@ defmodule Sidereon.GNSS.Positioning do
       result; this only changes throughput. Set `false` to force the serial path.
 
   A batch-wide configuration error (a malformed `:robust`, `:huber`,
-  `:coarse_search`, `:max_pdop`, `:parallel`, `:glonass_channels`,
-  `:pseudorange_code` or model selector) fails the whole call with
-  `{:error, reason}`, with an empty `requests` list too and before any epoch is
-  read. Without `:robust`, a malformed epoch or `epoch_opts` value fails the whole
-  call as well; with it, that epoch alone returns an error.
+  `:coarse_search`, `:parallel`, `:max_pdop`, `:max_gdop`,
+  `:min_plausible_radius_m`, `:max_plausible_radius_m`,
+  `:max_converged_residual_rms_m`, `:glonass_channels`, `:pseudorange_code` or
+  model selector) fails the whole call with `{:error, reason}`, with an empty
+  `requests` list too and before any epoch is read. This holds even if every epoch
+  overrides the bad value. Without `:robust`, a malformed epoch or `epoch_opts`
+  value fails the whole call as well; with it, that epoch alone returns an error.
 
   Returns `{:ok, [per_epoch_result]}` or `{:error, reason}`.
   """

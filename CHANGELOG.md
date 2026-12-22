@@ -500,25 +500,33 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   in position norm and 4e-12 in velocity norm, returns the exact input state at
   `dt = 0`, and refuses extreme-scale states whose true propagated coordinates
   overflow binary64.
-- `Sidereon.GNSS.Positioning.solve_batch/2,3` checks the batch-wide options before
-  the epochs. A bad `:nequick_g_arithmetic`, `:galileo_nequick`,
+- `Sidereon.GNSS.Positioning.solve_batch/2,3` checks the batch-wide options
+  before the epochs. A bad `:nequick_g_arithmetic`, `:galileo_nequick`,
   `:beidou_klobuchar`, `:sbas_iono_grid`, `:troposphere_model`, `:qzss_clock`,
-  `:pseudorange_code` or `:glonass_channels` is refused with an empty list too, and
-  with `robust: true` it fails the whole call instead of every epoch.
-- Calls whose native part can take more than 1 ms now run on dirty CPU schedulers:
-  position error metrics from a covariance, SP3 coverage, prediction and merge
-  reports, product staleness selection, the checksum of a precise interpolant
-  store, broadcast record and RINEX clock record lists, bias notices, TLE file and
-  CDM parsing, NTRIP and RTCM stream input, antenna phase-center lookups, C/A code
-  correlation and replicas, coverage masks, TEC leveling, cycle-slip detection,
-  smoother histories, RTK arcs, satellite event reports, archive listing lookups,
-  terrain tile and horizon lists, IERS 2010 orientation, copies and comparisons of
-  Earth-orientation providers and of kernel and geoid grids, and batch link-budget,
-  leap-second and residual statistics, and
-  `Sidereon.GNSS.QC` chi-square quantiles at full accuracy. Loading, aligning and
-  merging an SP3 product now also builds the index that its first query built
-  before.
-- Upgraded engine dependencies to revision `4ffa8c41f4f44da4548cddd043e8d7d4dcff51f7`.
+  `:pseudorange_code` or `:glonass_channels` is refused with an empty list too.
+  With `robust: true`, these and a bad `:max_pdop`, `:max_gdop`,
+  `:min_plausible_radius_m`, `:max_plausible_radius_m` or
+  `:max_converged_residual_rms_m` now return `{:error, reason}` for the whole
+  call, where 4.6.0 returned `{:ok, [error: reason]}` with one error per epoch,
+  or `{:ok, []}` for an empty list. A bad batch-wide value is refused even if
+  every epoch overrides it; 4.6.0 used the value of the epoch, except for
+  `:max_pdop` and `:max_gdop` without `robust: true`.
+- Calls whose native part can take more than 1 ms now run on dirty CPU
+  schedulers: position error metrics from a covariance, SP3 coverage, prediction
+  and merge reports, product staleness selection, the checksum of a precise
+  interpolant store, broadcast record and RINEX clock record lists, bias
+  notices, TLE file and CDM parsing, NTRIP and RTCM stream input, antenna
+  phase-center lookups, C/A code correlation and replicas, coverage masks, TEC
+  leveling, cycle-slip detection, smoother histories, RTK arcs, satellite event
+  reports, archive listing lookups, terrain tile and horizon lists, IERS 2010
+  orientation, copies and comparisons of Earth-orientation providers and of
+  kernel and geoid grids, batch link-budget, leap-second and residual
+  statistics, space-weather diagnostics, the default options of
+  `Sidereon.GNSS.PredictionQuality`, and `Sidereon.GNSS.QC` chi-square quantiles
+  at full accuracy.
+- Loading, aligning and merging an SP3 product builds an index for its queries,
+  which takes 4 to 8% more memory per product.
+- Upgraded the engine dependencies.
 - Upgraded engine dependencies to revision `f0fe72d92fd0541c867093e6a074befef2382126`:
   - `Sidereon.GNSS.Broadcast.parse/2` and `load/2` retain RINEX 4 BeiDou
     B-CNAV1/2/3 (`CNV1`, `CNV2`, `CNV3`) and NavIC L1 (`L1NV`) ephemeris records
