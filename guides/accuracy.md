@@ -71,17 +71,17 @@ pinned Skyfield 1.49 vector at the documented sub-millimetre tolerance.
 ## Initial Orbits, Lambert, and Element Conversions
 
 Gibbs initial orbit determination (Gibbs 1889), Herrick-Gibbs (Herrick 1971),
-Gauss angles-only IOD (Gauss 1809), Battin Lambert transfers (Battin 1987), and
-two-body classical orbital element conversions (`rv2coe` / `coe2rv`) are evaluated
-from the published equations and compared with Orekit and high-precision
-arithmetic.
+Gauss angles-only IOD (Gauss 1809), Lambert transfers (Lancaster and Blanchard
+1969, Izzo 2015), and the two-body anomaly, classical, equinoctial, and modified
+equinoctial element conversions return the exact values of the published equations
+for the given inputs, rounded once to the nearest double.
 
 | Method                 | Published Formulation | Test Check                     |
 | ---------------------- | --------------------- | ------------------------------ |
 | Gibbs                  | Gibbs (1889)          | core golden + velocity check   |
 | Herrick-Gibbs          | Herrick (1971)        | core golden + velocity check   |
 | Gauss angles-only      | Gauss (1809)          | core golden + 1e-12 relative   |
-| Lambert (Battin)       | Battin (1987)         | core golden + 1e-12 relative   |
+| Lambert                | Lancaster-Blanchard   | core golden + 1e-12 relative   |
 | Two-body elements      | Classical Keplerian   | core golden + invertibility    |
 
 ## Conjunction Assessment

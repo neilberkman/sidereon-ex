@@ -94,6 +94,10 @@ defmodule Sidereon.Statistics do
   Returns `{:ok, %{w: w, p_value: p}}` with `w` in `(0, 1]` (closer to one is
   more Gaussian). Needs at least three residuals; returns `{:error, :zero_range}`
   when every residual is equal.
+
+  `w` and `p_value` are the exact values of the published equations for the given
+  residuals, rounded once to the nearest double. Reversing the residuals, changing
+  their sign or scaling them by a power of two does not change them.
   """
   @spec shapiro_wilk([number()]) :: {:ok, %{w: float(), p_value: float()}} | {:error, atom()}
   def shapiro_wilk(x) when is_list(x) do

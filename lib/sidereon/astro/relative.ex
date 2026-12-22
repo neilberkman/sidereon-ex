@@ -32,8 +32,20 @@ defmodule Sidereon.Astro.Relative do
   def absolute_from_relative(%State{} = chief, %State{} = rel),
     do: call_state(:relative_absolute_from_relative, [state_map(chief), state_map(rel)])
 
+  @doc """
+  Clohessy-Wiltshire state transition matrix for mean motion `n` in rad/s over
+  `dt` seconds. Each entry is the closed-form solution, rounded once to the nearest
+  double.
+  """
   def cw_stm(n, dt), do: call_direct(:relative_cw_stm, [n / 1.0, dt / 1.0])
+
+  @doc """
+  Propagate a relative state with the Clohessy-Wiltshire solution for mean motion
+  `n` in rad/s over `dt` seconds. Each component is the closed-form solution,
+  rounded once to the nearest double.
+  """
   def cw_propagate(%State{} = rel, n, dt), do: call_state(:relative_cw_propagate, [state_map(rel), n / 1.0, dt / 1.0])
+
   def mean_motion_circular(radius_km), do: call_direct(:relative_mean_motion_circular, [radius_km / 1.0])
 
   def mean_motion_from_state(%State{} = chief), do: call_direct(:relative_mean_motion_from_state, [state_map(chief)])

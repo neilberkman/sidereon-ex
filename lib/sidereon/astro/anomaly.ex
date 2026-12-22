@@ -2,6 +2,9 @@ defmodule Sidereon.Astro.Anomaly do
   @moduledoc """
   Kepler anomaly conversions and two-body propagation for classical elements.
 
+  Every anomaly and propagated element is the exact solution for the given inputs,
+  rounded once to the nearest double.
+
   Inputs outside the range that a function documents return
   `{:error, :invalid_input}`.
   """

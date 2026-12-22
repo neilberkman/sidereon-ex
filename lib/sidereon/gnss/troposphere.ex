@@ -142,7 +142,9 @@ defmodule Sidereon.GNSS.Troposphere do
   ## Options
 
     * `:model` - `:niell` (default) or `{:vmf1, ah, aw}` where `ah` and `aw`
-      are finite VMF1 hydrostatic and wet `a` coefficients.
+      are finite VMF1 hydrostatic and wet `a` coefficients. Each VMF1 factor is
+      the exact value of the published equations (Boehm, Werl and Schuh 2006, IERS
+      Conventions 2010), rounded once to the nearest double.
 
   Returns `{:ok, %{dry: dry, wet: wet}}` (dimensionless) or `{:error, reason}`.
   Mapping rejects elevations below its 3 degree validity bound with

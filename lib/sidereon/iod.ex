@@ -23,8 +23,8 @@ defmodule Sidereon.IOD do
   Gibbs method: determine velocity at r2 from three coplanar position vectors
   (Gibbs 1889).
 
-  Evaluated from the published equations and compared with Orekit and
-  high-precision arithmetic.
+  Each output is the exact value of the published equations for the given inputs,
+  rounded once to the nearest double.
 
   ## Parameters
 
@@ -52,8 +52,8 @@ defmodule Sidereon.IOD do
   Herrick-Gibbs method: determine velocity at r2 from three closely-spaced
   position vectors with timestamps (Herrick 1971).
 
-  Evaluated from the published equations and compared with Orekit and
-  high-precision arithmetic.
+  Each output is the exact value of the published equations for the given inputs,
+  rounded once to the nearest double.
 
   ## Parameters
 
@@ -71,10 +71,11 @@ defmodule Sidereon.IOD do
 
   @doc """
   Gauss angles-only IOD: determine orbit from three angular observations
-  (Gauss 1809).
+  (Gauss 1809). The velocity comes from the Gibbs equations, or on short arcs from
+  the Herrick-Gibbs equations.
 
-  Evaluated from the published equations and compared with Orekit and
-  high-precision arithmetic.
+  Each output is the exact value of the published equations for the given inputs,
+  rounded once to the nearest double.
 
   ## Parameters
 

@@ -485,8 +485,10 @@ defmodule Sidereon.GNSS.RTCM do
   The computation epoch is GPS seconds of day from the VTEC message's epoch,
   and the frequency is in hertz. Successful results include each layer's
   pierce-point coordinates, VTEC/STEC, mapping factor, and total code delay and
-  carrier-phase advance. Model refusal is returned as a structured
-  `{:vtec_evaluation, details}` error.
+  carrier-phase advance. Every number is the exact value of the equations of IGS
+  SSR 1.00, section 4.5.1, for the given inputs, rounded once to the nearest
+  double. Model refusal is returned as a structured `{:vtec_evaluation, details}`
+  error.
   """
   @spec evaluate_ssr_vtec(message(), [number()], [number()], number(), number()) ::
           {:ok, map()} | {:error, {:vtec_evaluation, map()} | term()}
