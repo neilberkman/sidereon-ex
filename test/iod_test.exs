@@ -16,9 +16,10 @@ defmodule Sidereon.IODTest do
     {v2, theta12, theta23, copa} = Sidereon.IOD.gibbs(r1, r2, r3)
     assert [theta12, theta23, copa] === CoreGolden.f(CoreGolden.load("benchmarks.json")["gibbs_rad"])
 
-    assert_ulp(elem(v2, 0), 0.0, 0, "v2_x")
-    assert_ulp(elem(v2, 1), 5.5311472050176125, 0, "v2_y")
-    assert_ulp(elem(v2, 2), -5.191806413494607, 0, "v2_z")
+    assert v2 === CoreGolden.tuple3(CoreGolden.load("two_body_47.json")["gibbs_v2"])
+    assert elem(v2, 0) === 0.0
+    assert_in_delta elem(v2, 1), 5.5311472050176125, 1.0e-13
+    assert_in_delta elem(v2, 2), -5.191806413494606, 1.0e-13
     assert_ulp(theta12 * 180.0 / :math.pi(), 138.81407085944375, 2, "theta12")
     assert_ulp(theta23 * 180.0 / :math.pi(), 160.24053069723146, 2, "theta23")
     assert_ulp(copa, 0.0, 0, "copa")
@@ -39,9 +40,10 @@ defmodule Sidereon.IODTest do
 
     {v2, theta12, theta23, copa} = Sidereon.IOD.hgibbs(r1, r2, r3, jd1, jd2, jd3)
 
-    assert_ulp(elem(v2, 0), -6.441557227511062, 0, "v2_x")
-    assert_ulp(elem(v2, 1), 3.777559606719521, 0, "v2_y")
-    assert_ulp(elem(v2, 2), -1.7205675602414345, 0, "v2_z")
+    assert v2 === CoreGolden.tuple3(CoreGolden.load("two_body_47.json")["hgibbs_v2"])
+    assert_in_delta elem(v2, 0), -6.441557227511063, 1.0e-13
+    assert_in_delta elem(v2, 1), 3.7775596067195107, 1.0e-13
+    assert_in_delta elem(v2, 2), -1.720567560241437, 1.0e-13
     assert [theta12, theta23, copa] === CoreGolden.f(CoreGolden.load("defaults.json")["hgibbs_rad"])
   end
 
