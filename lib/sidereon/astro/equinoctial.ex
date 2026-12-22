@@ -2,6 +2,10 @@ defmodule Sidereon.Astro.Equinoctial do
   @moduledoc """
   Equinoctial and modified equinoctial orbital element conversions.
 
+  Every element, position and velocity component is the exact value of the
+  conversion for the given inputs, rounded once to the nearest double, with both
+  retrograde factors.
+
   Inputs outside the range that a function documents, and the inclination pole
   of the retrograde factor (`pi` for `:prograde`, `0` for `:retrograde`), are
   refused with an error.
@@ -49,6 +53,8 @@ defmodule Sidereon.Astro.Equinoctial do
   end
 
   @type vec3 :: {number(), number(), number()}
+  @type retrograde_factor :: EquinoctialElements.retrograde_factor()
+  @type error :: {:error, atom() | Sidereon.argument_error()}
 
   @doc """
   Classical elements to equinoctial elements.
@@ -58,6 +64,8 @@ defmodule Sidereon.Astro.Equinoctial do
   anomaly as `Sidereon.Astro.Anomaly.true_to_eccentric/2`. Parabolic orbits are
   refused.
   """
+  @spec coe2eq(OrbitalElements.t(), retrograde_factor()) ::
+          {:ok, EquinoctialElements.t()} | error()
   def coe2eq(%OrbitalElements{} = coe, factor \\ :prograde),
     do: call_eq(:equinoctial_coe2eq, [classical_map(coe), factor_string(factor)])
 
@@ -68,6 +76,8 @@ defmodule Sidereon.Astro.Equinoctial do
   up to `1.0e6` and not parabolic, and mean longitude up to `1.0e9` rad for an
   ellipse or `1.0e24` for a hyperbola.
   """
+  @spec eq2coe(EquinoctialElements.t()) ::
+          {:ok, OrbitalElements.t()} | error()
   def eq2coe(%EquinoctialElements{} = eq), do: call_classical(:equinoctial_eq2coe, [eq_map(eq)])
 
   @doc """
@@ -77,6 +87,8 @@ defmodule Sidereon.Astro.Equinoctial do
   inclination in `[0, pi]`, angles up to `1.0e9` rad, and an open-orbit true
   anomaly as `Sidereon.Astro.Anomaly.true_to_eccentric/2`.
   """
+  @spec coe2mee(OrbitalElements.t(), retrograde_factor()) ::
+          {:ok, ModifiedEquinoctialElements.t()} | error()
   def coe2mee(%OrbitalElements{} = coe, factor \\ :prograde),
     do: call_mee(:equinoctial_coe2mee, [classical_map(coe), factor_string(factor)])
 
@@ -87,6 +99,8 @@ defmodule Sidereon.Astro.Equinoctial do
   longitude up to `1.0e9` rad, and for an open orbit `1 + f cos(l) + g sin(l)` of
   `1.0e-9` or more.
   """
+  @spec mee2coe(ModifiedEquinoctialElements.t()) ::
+          {:ok, OrbitalElements.t()} | error()
   def mee2coe(%ModifiedEquinoctialElements{} = mee), do: call_classical(:equinoctial_mee2coe, [mee_map(mee)])
 
   @doc """
@@ -95,6 +109,8 @@ defmodule Sidereon.Astro.Equinoctial do
   Input range: as `Sidereon.OrbitalElements.rv2coe/3`. Parabolic orbits
   are refused.
   """
+  @spec rv2eq(vec3(), vec3(), number(), retrograde_factor()) ::
+          {:ok, EquinoctialElements.t()} | error()
   def rv2eq(r, v, mu \\ OrbitalElements.mu_earth(), factor \\ :prograde) do
     call_eq(:equinoctial_rv2eq, [floats3(r), floats3(v), mu / 1.0, factor_string(factor)])
   end
@@ -107,6 +123,8 @@ defmodule Sidereon.Astro.Equinoctial do
   ellipse or `1.0e24` for a hyperbola, with `mu` in
   `[1.0e-9, 1.0e15]` km^3/s^2.
   """
+  @spec eq2rv(EquinoctialElements.t(), number()) ::
+          {:ok, %{position_km: vec3(), velocity_km_s: vec3()}} | error()
   def eq2rv(%EquinoctialElements{} = eq, mu \\ OrbitalElements.mu_earth()) do
     case NIF.equinoctial_eq2rv(eq_map(eq), mu / 1.0) do
       {:error, reason} -> {:error, reason}
@@ -121,6 +139,8 @@ defmodule Sidereon.Astro.Equinoctial do
 
   Input range: as `Sidereon.OrbitalElements.rv2coe/3`.
   """
+  @spec rv2mee(vec3(), vec3(), number(), retrograde_factor()) ::
+          {:ok, ModifiedEquinoctialElements.t()} | error()
   def rv2mee(r, v, mu \\ OrbitalElements.mu_earth(), factor \\ :prograde) do
     call_mee(:equinoctial_rv2mee, [floats3(r), floats3(v), mu / 1.0, factor_string(factor)])
   end
@@ -132,6 +152,8 @@ defmodule Sidereon.Astro.Equinoctial do
   longitude up to `1.0e9` rad, and for an open orbit `1 + f cos(l) + g sin(l)` of
   `1.0e-9` or more, with `mu` in `[1.0e-9, 1.0e15]` km^3/s^2.
   """
+  @spec mee2rv(ModifiedEquinoctialElements.t(), number()) ::
+          {:ok, %{position_km: vec3(), velocity_km_s: vec3()}} | error()
   def mee2rv(%ModifiedEquinoctialElements{} = mee, mu \\ OrbitalElements.mu_earth()) do
     case NIF.equinoctial_mee2rv(mee_map(mee), mu / 1.0) do
       {:error, reason} -> {:error, reason}
@@ -146,6 +168,8 @@ defmodule Sidereon.Astro.Equinoctial do
 
   Input range: as `eq2coe/1`.
   """
+  @spec eq2mee(EquinoctialElements.t()) ::
+          {:ok, ModifiedEquinoctialElements.t()} | error()
   def eq2mee(%EquinoctialElements{} = eq), do: call_mee(:equinoctial_eq2mee, [eq_map(eq)])
 
   @doc """
@@ -153,6 +177,8 @@ defmodule Sidereon.Astro.Equinoctial do
 
   Input range: as `mee2coe/1`. Parabolic orbits are refused.
   """
+  @spec mee2eq(ModifiedEquinoctialElements.t()) ::
+          {:ok, EquinoctialElements.t()} | error()
   def mee2eq(%ModifiedEquinoctialElements{} = mee), do: call_eq(:equinoctial_mee2eq, [mee_map(mee)])
 
   def coe2eq!(coe, factor \\ :prograde), do: bang(coe2eq(coe, factor))

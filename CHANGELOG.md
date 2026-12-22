@@ -376,15 +376,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   applies) now return the exact values of the published equations, rounded once.
   One ray takes about 0.6 ms instead of 0.1 ms; a solve evaluates a ray that it
   needs again only once, as long as it has at most 114,688 different rays.
-  `nequick_g_arithmetic: :fast` keeps
-  the speed. Across 12,000 rays from ground receivers to navigation satellites,
-  slant TEC changes by up to `4e-7` TECU, and in 99% of them by less than
-  `7e-12` TECU (`2e-12` m). Wrong delays for a receiver at a pole are fixed,
-  which shifts polar slant TEC by up to 500 TECU, or 80 m on E1, and large
-  longitudes wrap without loss. Unobstructed high-altitude two-leg limb rays and
-  very large finite longitudes are now accepted, and dipping near-surface chords
-  return `{:error, :invalid_input}`, as does a ray from height 0 to a satellite
-  that is below the horizon only by rounding.
+  `nequick_g_arithmetic: :fast` keeps the speed. Across 12,000 rays from ground
+  receivers to navigation satellites, slant TEC changes by up to `4e-7` TECU,
+  and in 99% of them by less than `7e-12` TECU (`2e-12` m). Wrong delays for a
+  receiver at a pole are fixed, which shifts polar slant TEC by up to 500 TECU,
+  or 80 m on E1, and large longitudes wrap without loss. Unobstructed
+  high-altitude two-leg limb rays and very large finite longitudes are now
+  accepted, and dipping near-surface chords return `{:error, :invalid_input}`,
+  as does a ray from height 0 to a satellite that is below the horizon only by
+  rounding, for which 4.6.0 returned 26 to 931 TECU in the cases examined.
 - `Sidereon.Atmosphere.density/2,3`, `Sidereon.Drag` (`acceleration/2`,
   `estimate_decay/2,3`, `estimate_decay_with_context/3,4`,
   `estimate_decay_with_source_and_context/4,5`), and numerical drag propagation
@@ -400,35 +400,59 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   above about 590 that were refused now give a result.
 - `Sidereon.Astro.Anomaly` (`mean_to_eccentric/2`, `eccentric_to_mean/2`,
   `eccentric_to_true/2`, `true_to_eccentric/2`, `mean_to_true/2`,
-  `true_to_mean/2`, `solve_kepler/2`, and `propagate_kepler/2,3`) is more
-  accurate near parabolic orbits and for large angles. Realistic results change
-  by up to 2e-10 rad for ellipses and 2e-7 relative for open orbits, and
-  `propagate_kepler/2,3` by up to 2e-13 rad. `iterations` of `solve_kepler/2` is
-  the count to convergence, zero for parabolic and circular orbits.
+  `true_to_mean/2`, `solve_kepler/2`, and `propagate_kepler/2,3`) now returns the
+  double nearest to the exact result over the whole supported range. Realistic
+  anomalies change by up to 2e-10 rad for ellipses and 2e-7 relative for open
+  orbits when a mean anomaly is solved, and by up to 3e-14 rad (6e-15 relative)
+  in the other conversions, and `propagate_kepler/2,3` by up to 2e-13 rad.
+  `iterations` of `solve_kepler/2` is still the count to convergence, starting at
+  one, and zero for parabolic and exactly circular orbits. Counts can differ:
+  `solve_kepler(0.0, 1.5)` now takes 1 instead of 6, and an eccentricity above
+  zero up to 1e-10, which gave 0, now has a count. `true_to_eccentric/2` and
+  `true_to_mean/2` refuse hyperbolic angles beyond the asymptote.
 - `Sidereon.OrbitalElements.rv2coe/2,3`, `coe2rv/1,2`, and
-  `Sidereon.Astro.Relative.mean_motion_from_state/1` are more accurate for
-  near-circular, near-equatorial, and near-parabolic orbits. Realistic angles
-  change by up to 2e-8 rad, the semi-major axis by up to 3e-14 relative, and
-  positions and velocities by up to 4e-15 relative.
+  `Sidereon.Astro.Relative.mean_motion_from_state/1` now return the double nearest
+  to the exact value of every element and component. Realistic angles change by up
+  to 2e-8 rad, the semi-major axis by up to 3e-14 relative, `p` by up to 2e-15,
+  positions by up to 4e-15 and velocities by up to 6e-16 relative. `coe2rv/1,2`
+  refuses a true anomaly of an open orbit at or beyond the asymptote.
 - `Sidereon.Astro.Equinoctial` (`rv2eq/2,3,4`, `eq2rv/1,2`, `rv2mee/2,3,4`,
   `mee2rv/1,2`, `coe2eq/1,2`, `eq2coe/1`, `coe2mee/1,2`, `mee2coe/1`,
-  `eq2mee/1`, and `mee2eq/1`) changes realistic angles by up to 2e-10 rad,
-  inclination components by up to 7e-9, and positions and velocities by up to
-  2e-10 relative. `eq2coe/1` derives `arglat` and `truelon` of circular orbits
+  `eq2mee/1`, and `mee2eq/1`) now returns the double nearest to the exact value of
+  every element and component, with both retrograde factors. From a state,
+  realistic longitudes change by up to 5e-13 rad, the semi-major axis by up to
+  3e-14 and `p` by up to 2e-15 relative, eccentricity components by up to 6e-13
+  and inclination components by up to 7e-9. `eq2rv/1,2` and `mee2rv/1,2` change by
+  up to 2e-10 relative, and conversions between element sets by up to 2e-10 rad
+  and 7e-15 relative. `eq2coe/1` derives `arglat` and `truelon` of circular orbits
   from the true longitude, and `lambda` of a hyperbolic orbit no longer has an
   offset of `2*pi` when `raan + argp` is `2*pi` or more. Inputs at the
   inclination pole of the retrograde factor are now refused by `eq2coe/1`,
   `eq2rv/1,2`, `eq2mee/1`, `mee2coe/1`, `mee2rv/1,2`, and `mee2eq/1` too.
-- `Sidereon.IOD.gibbs/3` velocities change by up to 2e-15 relative, and
-  `Sidereon.IOD.gauss/15` by up to 5e-11 relative on ordinary arcs and 2e-5 on
-  short ones. `Sidereon.IOD.hgibbs/6` keeps its velocities; its angles change by
-  up to 1e-14 rad. `gauss/15` now accepts orbits beyond the geostationary
-  altitude and epochs in any order. `gibbs/3` refuses collinear pairs on the same
-  side and positions that no conic section joins (`:orbit_not_possible`).
-- `Sidereon.Lambert.solve/7` solves every transfer with one universal
-  time-of-flight equation. End velocities without a full revolution change by up
-  to 2e-4 relative on elliptical and 4e-3 on strongly hyperbolic long-way
-  transfers, closer to high-precision solutions in every measured case.
+- `Sidereon.IOD` (`gibbs/3`, `hgibbs/6`, `gauss/15`) now returns the double nearest
+  to the exact value of every output. The gravitational parameter is exactly
+  398600.4415 km^3/s^2, and the 5 degree limits and the determinant limit are
+  decided on exact values, so inputs within a few units in the last place of 5
+  degrees can switch sides. Over arcs of 20 s to 50 min on orbits from 6,600 to
+  50,000 km, the median velocity change is 6e-14 relative for `gibbs/3`, 8e-15 for
+  `hgibbs/6` and 3e-11 for `gauss/15`, whose positions change by 3e-13; short arcs
+  change more. `gauss/15` now accepts orbits beyond the geostationary altitude,
+  epochs in any order, and very short or asymmetric arcs. `gibbs/3` refuses
+  collinear pairs on the same side and positions that no conic section joins
+  (`:orbit_not_possible`).
+- `Sidereon.Lambert.solve/7` now returns the exact solution of the transfer, every
+  velocity component rounded once, for all revolution counts, both branches, both
+  directions, and 180-degree transfers. It solves the time-of-flight equation of
+  Lancaster and Blanchard (1969) in the variables of Izzo (2015) with a
+  gravitational parameter of exactly 398600.4415 km^3/s^2. For random transfers
+  between 6,600 and 45,000 km, end velocities without a full revolution change by
+  up to 4% (2e-5 in the median), and with one to five revolutions by up to 3e-8
+  relative. Fast hyperbolic transfers, which 4.6.0 could get entirely wrong,
+  change more. Next to the least time for a revolution count, some transfers that
+  were refused are now solved, and some that do not exist are now refused. Two
+  directions count as the same if the sine of the angle between them is below
+  1e-15: parallel positions return `:degenerate_geometry`, and opposite positions
+  take the transfer plane from `v1`, which has a range only there.
 - The two-body conversions, initial orbit determination, and
   `Sidereon.Lambert.solve/7` refuse inputs far beyond any orbit with their
   existing errors, for example lengths outside `[1e-9, 1e15]` km or angles above
@@ -442,29 +466,40 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `mapping_detailed/4,5`, `mapping_at_rtklib_epoch/4,5`,
   `mapping_at_rtklib_epoch_detailed/4,5`, `Sidereon.GNSS.Observables`
   `{:vmf1, ah, aw}`, and `Sidereon.GNSS.PrecisePositioning` `{:vmf1, samples}`)
-  now evaluates the published Böhm, Werl, and Schuh (2006) continued-fraction and
-  seasonal equations directly in binary64. For realistic inputs, hydrostatic
-  mapping factors change by up to 6e-10 relative (9e-9 absolute) and wet mapping
-  factors by up to 2e-9 relative (3e-8 absolute).
-- `Sidereon.Statistics.shapiro_wilk/1` evaluates the published Shapiro–Wilk
-  (1965) and Royston (1992) equations directly in binary64 with
-  cancellation-free `1 - W` evaluation and power-of-two scaling. For realistic
-  samples of size 3 to 6000, `w` changes by up to 8e-10 and `p_value` by up to
-  9e-7, returning exact `w = 0.75, p_value = 0.0` at the three-sample lower
-  bound.
-- `Sidereon.GNSS.RTCM.evaluate_ssr_vtec/5` evaluates RTCM 1264 and IGS SSR 4076
-  subtype 201 ionospheric corrections with exact 6370 km ray-sphere intersection
-  and compensated Legendre summation. For realistic terrestrial cases, pierce
-  latitude changes by up to 6e-12 rad, pierce and sun-fixed longitude by up to
-  2e-8 rad, and mapping factor, VTEC, STEC, and delays by up to 3e-12 relative.
+  now returns the exact value of the published equations (Böhm, Werl, and Schuh
+  2006; IERS Conventions 2010), rounded once, with their printed constants as exact
+  decimals. For realistic inputs, hydrostatic mapping factors change by up to 6e-10
+  relative (9e-9 absolute) and wet mapping factors by up to 2e-9 relative (3e-8
+  absolute). Coefficients near the end of the double range give a finite value
+  instead of `0.0`. One evaluation takes about 0.4 µs instead of 0.05 µs.
+- `Sidereon.Statistics.shapiro_wilk/1` now returns the exact values of the
+  published equations, rounded once: Shapiro and Wilk (1965) for three values,
+  Royston (1992) from four. For realistic samples of 3 to 6000 values, `w` changes
+  by up to 7e-9 and `p_value` by up to 2e-6. Reversing the sample, changing its
+  sign or scaling it by a power of two does not change a bit, and three values of
+  which two are equal give exactly `w: 0.75, p_value: 0.0`. A call takes 3.3 times
+  as long for 3 to 5 values, 1.7 times for 100, and 1.1 times from 500.
+- `Sidereon.GNSS.RTCM.evaluate_ssr_vtec/5` now returns the exact value of the
+  equations of IGS SSR 1.00, section 4.5.1, rounded once, for every output, and
+  decides the horizon and the layers on exact values. In 570,000 random cases with
+  receivers on the ground, satellites above 5 degrees, pierce points up to 85
+  degrees of latitude and one layer of degree 4 to 16, 99.9% of the angles change
+  by less than 2e-13 rad. With coefficients other than the constant term up to 5
+  TECU, 99.9% of the values change by less than 4e-10 TECU (VTEC), 7e-10 TECU
+  (STEC) and 2e-10 m (delay); with coefficients up to the end of their range, by
+  less than 1e-8 TECU, 3e-8 TECU and 5e-9 m. Single cases change by up to 1e-10
+  rad, 4e-7 TECU and 1e-7 m, and by more next to the poles, the horizon or a layer.
+  The sun-fixed longitude can be `2*pi` when it is just below a full turn. A
+  frequency whose square overflows gives a delay and advance of zero instead of a
+  refusal.
 - `Sidereon.Astro.Relative` (`cw_stm/2`, `cw_stm!/2`, `cw_propagate/3`,
-  `cw_propagate!/3`) avoids small-angle, near-root, periodic-orbit, and
-  large-phase cancellation in the closed-form Hill / Clohessy–Wiltshire
-  equations. Across realistic LEO through GEO orbits over 1 s to 1 yr,
-  `cw_stm/2` changes by up to 7e-13 relative in norm (5e-8 on non-root entries)
-  and `cw_propagate/3` by up to 2e-11 relative in position norm and 4e-12 in
-  velocity norm, returns the exact input state at `dt = 0`, and refuses
-  extreme-scale states whose true propagated coordinates overflow binary64.
+  `cw_propagate!/3`) now returns the doubles nearest to the exact values of the
+  closed-form Hill / Clohessy–Wiltshire solution. Across realistic LEO through
+  GEO orbits over 1 s to 1 yr, `cw_stm/2` changes by up to 7e-13 relative in
+  norm (5e-8 on non-root entries) and `cw_propagate/3` by up to 2e-11 relative
+  in position norm and 4e-12 in velocity norm, returns the exact input state at
+  `dt = 0`, and refuses extreme-scale states whose true propagated coordinates
+  overflow binary64.
 - `Sidereon.GNSS.Positioning.solve_batch/2,3` checks the batch-wide options before
   the epochs. A bad `:nequick_g_arithmetic`, `:galileo_nequick`,
   `:beidou_klobuchar`, `:sbas_iono_grid`, `:troposphere_model`, `:qzss_clock`,

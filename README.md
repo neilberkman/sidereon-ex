@@ -417,8 +417,8 @@ The configured policy propagates across the pipeline:
   TCA screening with TEME-to-GCRS position covariance rotation
   (`Sidereon.Conjunction.teme_to_gcrs_position_covariance/2`), collision probability (Foster equal-area and numerical), CCSDS CDM
   parsing, covariance propagation, initial orbit determination (Gibbs,
-  Herrick-Gibbs, Gauss angles-only), Lambert and Battin transfers, relative
-  motion in RIC / RTN / LVLH frames with Clohessy-Wiltshire propagation,
+  Herrick-Gibbs, Gauss angles-only), Lambert transfers, relative motion in
+  RIC / RTN / LVLH frames with Clohessy-Wiltshire propagation,
   anomaly conversions, orbital element conversions including equinoctial and
   modified equinoctial forms, and angular geometry (angular separation,
   position angle, phase angle, beta angle). See `Sidereon.Passes`,

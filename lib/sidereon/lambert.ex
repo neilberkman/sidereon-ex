@@ -1,11 +1,16 @@
 defmodule Sidereon.Lambert do
   @moduledoc """
-  Lambert problem solver (Battin's method).
+  Lambert problem solver.
 
-  Given two position vectors and time of flight, find the transfer orbit
-  velocities using Battin's method (Battin 1987, *An Introduction to the
-  Mathematics and Methods of Astrodynamics*). Evaluated from the published
-  equations and compared with Orekit and high-precision arithmetic.
+  Given two position vectors and a time of flight, find the velocities of the
+  transfer orbit at both ends, with the time-of-flight equation of Lancaster and
+  Blanchard, *A Unified Form of Lambert's Theorem* (1969), in the variables of
+  Izzo, *Revisiting Lambert's Problem* (2015). The gravitational parameter is
+  exactly `398600.4415` km^3/s^2.
+
+  Every velocity component is the exact solution for the given inputs, rounded
+  once to the nearest double. The choice between two solutions, and whether an
+  orbit exists for a number of revolutions, are decided on exact values too.
   """
 
   @type vec3 :: {number(), number(), number()}
@@ -18,7 +23,7 @@ defmodule Sidereon.Lambert do
   @type error :: {:error, {error_reason(), String.t()}}
 
   @doc """
-  Solve Lambert's problem using Battin's method.
+  Solve Lambert's problem.
 
   ## Parameters
 
@@ -37,10 +42,12 @@ defmodule Sidereon.Lambert do
   ## Input range
 
   `r1` and `r2` lengths in `[1.0e-9, 1.0e15]` km with a ratio of at most
-  `1.0e9`, `dtsec` in `[1.0e-9, 1.0e15]` s, `v1` zero or of length
-  `[1.0e-9, 1.0e9]` km/s, and `nrev >= 0`. Directions closer than `1.0e-15` rad
-  count as the same: parallel endpoints are refused, and antipodal endpoints take
-  the transfer plane from `v1`, which is read only then.
+  `1.0e9`, `dtsec` in `[1.0e-9, 1.0e15]` s, and `nrev >= 0`. Components below
+  `1.0e-20` of the vector length count as zero. Directions count as the same if
+  the sine of the angle between them is below `1.0e-15`: parallel positions are
+  refused, and opposite positions take the transfer plane from `v1`. `v1` must be
+  finite, and only a 180-degree transfer uses it: there its length must be zero or
+  in `[1.0e-9, 1.0e9]` km/s.
   """
   @spec solve(vec3(), vec3(), vec3(), integer(), integer(), non_neg_integer(), number()) ::
           {{float(), float(), float()}, {float(), float(), float()}} | error()
