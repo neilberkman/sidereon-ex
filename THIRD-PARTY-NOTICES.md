@@ -133,7 +133,9 @@ rev. 2010-02-25), used under the IERS Conventions Software License (not a
 general permissive license; its conditions apply).
 
 The renamed Rust routines, IERS acknowledgments, and derived-work descriptions
-from the pinned `sidereon-core` revision are distributed under
+from
+[sidereon-core 4.7.0](https://github.com/neilberkman/sidereon/tree/v4.7.0/crates/sidereon-core/src)
+are distributed under
 `third_party_source/sidereon-core/`:
 
 - `third_party_source/sidereon-core/tides/mod.rs` (`DEHANTTIDEINEL.F`)

@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 78d6e131d72d2341f4e0813afcd3f7ecdf6aed85 propagation, estimation, clocks and observables",
+  "source": "sidereon-core 4.7.0 propagation, estimation, clocks and observables",
   "kepler": {
     "anomaly": "0x3ff16ae57a10c4d9",
     "iterations": 3,

@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 78d6e131d72d2341f4e0813afcd3f7ecdf6aed85 nmea 4.7, gnss_almanac, igs_erp, eop, time_tables, and earth orientation data",
+  "source": "sidereon-core 4.7.0 nmea 4.7, gnss_almanac, igs_erp, eop, time_tables, and earth orientation data",
   "nmea": {
     "gpsd_message_count": 18,
     "gpsd_skip_count": 0,

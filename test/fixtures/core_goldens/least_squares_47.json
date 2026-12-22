@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 78d6e131d72d2341f4e0813afcd3f7ecdf6aed85 4.7 least-squares BVLS, NNLS, dense QP, lmpar subproblem, and diff_step",
+  "source": "sidereon-core 4.7.0 4.7 least-squares BVLS, NNLS, dense QP, lmpar subproblem, and diff_step",
   "bvls": {
     "a": [
       [

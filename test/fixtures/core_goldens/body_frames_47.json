@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 78d6e131d72d2341f4e0813afcd3f7ecdf6aed85 astro::body_frames (IAU, PCK, Moon PA/ME, ellipsoids, surface observe)",
+  "source": "sidereon-core 4.7.0 astro::body_frames (IAU, PCK, Moon PA/ME, ellipsoids, surface observe)",
   "et_tdb_s": "0x41c6803160400000",
   "iau_body_count": 61,
   "iau_cases": [

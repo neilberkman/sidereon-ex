@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 78d6e131d72d2341f4e0813afcd3f7ecdf6aed85 core-reference goldens for request options and field coverage",
+  "source": "sidereon-core 4.7.0 core-reference goldens for request options and field coverage",
   "ionex_height": {
     "delay_0m": "0x4019e6e727dc2efb",
     "delay_3000m": "0x4019f97c62a7f690",

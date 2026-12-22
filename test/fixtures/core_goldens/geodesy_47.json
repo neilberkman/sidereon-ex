@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 78d6e131d72d2341f4e0813afcd3f7ecdf6aed85 terrain_horizon, geoid, geodesic, and frame_catalog plate motion",
+  "source": "sidereon-core 4.7.0 terrain_horizon, geoid, geodesic, and frame_catalog plate motion",
   "terrain_horizon": {
     "observer_ecef_m": [
       "0xc135970cb9b1bb73",

@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 78d6e131d72d2341f4e0813afcd3f7ecdf6aed85 IGS satellite metadata SINEX and dated constellation catalogs",
+  "source": "sidereon-core 4.7.0 IGS satellite metadata SINEX and dated constellation catalogs",
   "header": {
     "version": "2.02",
     "file_agency": "DLR",

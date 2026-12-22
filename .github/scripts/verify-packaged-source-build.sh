@@ -137,7 +137,7 @@ check_sha256 ade8ffb0bbc44334906e55ca346208a8b5220d169c3d2ce59e23230d88613f50 \
 check_sha256 221e59f5e910fd7f94e44f0dac77436a11338c285c6346232e4a850a50da0e94 \
   "$package_root/LICENSES/SciPy-BSD-3-Clause.txt"
 
-# Exact sidereon-core IERS-derived sources at the pinned revision.
+# Exact public sidereon-core v4.7.0 IERS-derived sources.
 check_sha256 4377e370aeadbfae99b4c78d6ab022a042dceddde4fb25821ac00e2ea1fa646f \
   "$package_root/third_party_source/sidereon-core/tides/mod.rs"
 check_sha256 9462f56d6ce9d77abdd72f3e0a5eb0849f01c8d1801529380bb772e0db6cee53 \
