@@ -190,23 +190,28 @@ defmodule Sidereon.GNSS.Ionosphere do
       any other option, returns `{:error, {:invalid_option, key}}`.
 
   `:exact` returns the exact value of the published equations for the given
-  doubles, rounded once to the nearest double. A ray from the ground to a
-  navigation satellite takes 0.63 ms in the median on an Apple M4 core.
+  inputs, rounded once to the nearest double. One ray takes about 0.6 ms on an
+  Apple M4 core.
 
-  `:fast` uses double arithmetic throughout and takes 0.12 ms. Its errors here are
-  the largest ones found, not bounds: `1.7e-12` relative and `3.0e-11` TECU for
-  750,000 random rays from the ground to navigation satellites at ordinary
-  activity, and `1.1e-11` relative and `3.3e-11` TECU for 56,600 rays of all kinds.
-  They are larger where rounding decides a comparison of the equations the other
-  way, which none of these rays met:
+  `:fast` uses double arithmetic, about 0.1 ms per ray. In a million random rays
+  from the ground to navigation satellites the largest error found was about
+  `2e-12` relative and `3e-11` TECU. Rare special rays have larger errors, up to
+  `7e-3` relative and 0.5 TECU, where rounding makes the adaptive integration
+  choose other panels.
 
-    * The two sums of an integration panel differ by almost exactly the tolerance:
-      `7.0e-3` relative and 0.52 TECU were found in rays chosen for a margin of
-      `1e-13` or less.
-    * A point lies `5e-6` degrees above a row of the MODIP grid, up to rounding:
-      `6.7e-10` relative and `3.9e-8` TECU.
-    * The ray touches a height of 1000 km or 2000 km without crossing it: `1.2e-10`
-      relative. One that touches the reference sphere can be refused.
+  Largest errors of `:fast` found, by kind of ray. They show the order of
+  magnitude and are not bounds.
+
+  | Ray | Relative | TECU |
+  |---|---|---|
+  | random, from the ground to navigation satellites, ordinary activity | `2e-12` | `3e-11` |
+  | with a point just above a row of the MODIP grid | `4e-7` | `4e-6` |
+  | with an effective ionization level that cancels to nearly 0 | `1e-7` to `1e-4` | `3e-7` to `5e-5` |
+  | touching a height of 1000 km or 2000 km | `3e-10` | `5e-7` |
+  | next to the acceptance limit of an integration panel | `7e-3` | 0.52 |
+
+  None of the million random rays met one of the other cases. A ray that touches
+  the reference sphere can be refused by one arithmetic and accepted by the other.
   """
   @spec nequick_g_stec(map(), map(), [nequick_g_option()]) :: {:ok, float()} | {:error, term()}
   def nequick_g_stec(coeffs, ray, opts \\ []) do

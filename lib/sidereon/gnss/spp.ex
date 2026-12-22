@@ -73,9 +73,9 @@ defmodule Sidereon.GNSS.SPP do
 
     `qzss_clock`, `troposphere_model` and `galileo_ionosphere` record the model selectors applied
     during assembly and solve. `galileo_nequick` holds the broadcast GAL
-    coefficients when the epoch uses NeQuick-G. The inputs do not carry
-    `:nequick_g_arithmetic`: pass it to the solve of the inputs, which is exact
-    without it.
+    coefficients when the epoch uses NeQuick-G. Assembled
+    inputs do not carry the arithmetic. State `:nequick_g_arithmetic` again in the
+    call that solves them; otherwise the solve is exact.
     """
 
     @enforce_keys [
@@ -219,8 +219,10 @@ defmodule Sidereon.GNSS.SPP do
     * `:nequick_g_arithmetic` - `:exact` (default) or `:fast`, the arithmetic of
       NeQuick-G in `solve_spp_from_rinex_obs/3`, see
       `Sidereon.GNSS.Ionosphere.nequick_g_stec/3`. It has no effect with
-      `:gps_klobuchar`, nor on assembled inputs, which do not carry it. Any other
-      value returns `{:error, {:invalid_option, :nequick_g_arithmetic}}`.
+      `:gps_klobuchar`. Assembled inputs do not carry the arithmetic. State
+      `:nequick_g_arithmetic` again in the call that solves them; otherwise the
+      solve is exact. Any other value returns
+      `{:error, {:invalid_option, :nequick_g_arithmetic}}`.
     * `:initial_guess` - optional `{x_m, y_m, z_m, b_m}`; omitted uses the RINEX
       `APPROX POSITION XYZ` with zero clock.
     * `:satellites` - optional satellite id allow-list.
