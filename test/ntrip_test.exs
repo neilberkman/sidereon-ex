@@ -5,6 +5,11 @@ defmodule Sidereon.GNSS.NtripTest do
   alias Sidereon.GNSS.Ntrip.GgaPosition
   alias Sidereon.GNSS.SSR
 
+  @moduletag timeout: 300_000
+
+  # Bounds the wait for a message on a busy host. No test measures it.
+  @wait_ms 30_000
+
   @core_fixtures Path.join(__DIR__, "fixtures")
   @table """
   STR;MOUNT;ID;RTCM 3.2;1004(1),1006(10);2;GPS;NET;USA;40.0;-105.0;1;0;GEN;none;B;N;9600;misc
@@ -142,8 +147,8 @@ defmodule Sidereon.GNSS.NtripTest do
                transport_fun: transport
              )
 
-    assert_receive {:ntrip, _ref, {:payload, "abc"}}, 2_000
-    assert_receive {:ntrip, _ref, {:down, :normal}}, 2_000
+    assert_receive {:ntrip, _ref, {:payload, "abc"}}, @wait_ms
+    assert_receive {:ntrip, _ref, {:down, :normal}}, @wait_ms
   end
 
   test "fake caster reconnects with backoff after a stream disconnect" do
@@ -160,22 +165,22 @@ defmodule Sidereon.GNSS.NtripTest do
                mountpoint: "MOUNT",
                version: :rev1,
                sink: self(),
-               stall_timeout_s: 1.0,
+               stall_timeout_s: 30.0,
                reconnect: %{initial_s: 0.01, factor: 1.0, cap_s: 0.01, max_reconnects: 1}
              )
 
     on_exit(fn -> stop_stream(pid) end)
 
-    assert_receive {:fake_caster, :accepted, 1}, 1_000
-    assert_receive {:fake_caster, :request, 1, request1}, 1_000
+    assert_receive {:fake_caster, :accepted, 1}, @wait_ms
+    assert_receive {:fake_caster, :request, 1, request1}, @wait_ms
     assert request1 =~ "GET /MOUNT HTTP/1.0"
-    assert_receive {:ntrip, _ref, {:payload, "one"}}, 1_000
-    assert_receive {:ntrip, _ref, {:reconnecting, :stream_ended, 1}}, 1_000
+    assert_receive {:ntrip, _ref, {:payload, "one"}}, @wait_ms
+    assert_receive {:ntrip, _ref, {:reconnecting, :stream_ended, 1}}, @wait_ms
 
-    assert_receive {:fake_caster, :accepted, 2}, 1_000
-    assert_receive {:fake_caster, :request, 2, request2}, 1_000
+    assert_receive {:fake_caster, :accepted, 2}, @wait_ms
+    assert_receive {:fake_caster, :request, 2, request2}, @wait_ms
     assert request2 =~ "GET /MOUNT HTTP/1.0"
-    assert_receive {:ntrip, _ref, {:payload, "two"}}, 1_000
+    assert_receive {:ntrip, _ref, {:payload, "two"}}, @wait_ms
   end
 
   test "fake caster observes immediate and paced GGA writes" do
@@ -190,7 +195,7 @@ defmodule Sidereon.GNSS.NtripTest do
                mountpoint: "VRS",
                version: :rev1,
                sink: self(),
-               stall_timeout_s: 1.0,
+               stall_timeout_s: 30.0,
                gga: %{
                  position: fn ->
                    send(test_process, {:gga_generated, System.monotonic_time(:millisecond)})
@@ -203,11 +208,11 @@ defmodule Sidereon.GNSS.NtripTest do
 
     on_exit(fn -> stop_stream(pid) end)
 
-    assert_receive {:fake_caster, :accepted, 1}, 1_000
-    assert_receive {:fake_caster, :gga, 1, first_gga, _first_delay_ms}, 1_000
-    assert_receive {:fake_caster, :gga, 2, second_gga, _second_delay_ms}, 1_000
-    assert_receive {:gga_generated, first_generated_ms}, 1_000
-    assert_receive {:gga_generated, second_generated_ms}, 1_000
+    assert_receive {:fake_caster, :accepted, 1}, @wait_ms
+    assert_receive {:fake_caster, :gga, 1, first_gga, _first_delay_ms}, @wait_ms
+    assert_receive {:fake_caster, :gga, 2, second_gga, _second_delay_ms}, @wait_ms
+    assert_receive {:gga_generated, first_generated_ms}, @wait_ms
+    assert_receive {:gga_generated, second_generated_ms}, @wait_ms
 
     assert first_gga =~ "$GPGGA,"
     assert second_gga =~ "$GPGGA,"
@@ -234,14 +239,14 @@ defmodule Sidereon.GNSS.NtripTest do
                sink_mode: :store,
                store: store,
                week_fun: fn -> {2425, 344_970.0} end,
-               stall_timeout_s: 1.0,
+               stall_timeout_s: 30.0,
                reconnect: %{initial_s: 1.0, factor: 1.0, cap_s: 1.0, max_reconnects: 0}
              )
 
     on_exit(fn -> stop_stream(pid) end)
 
-    assert_receive {:fake_caster, :accepted, 1}, 1_000
-    assert_receive {:ntrip, _ref, {:down, :stream_ended}}, 1_000
+    assert_receive {:fake_caster, :accepted, 1}, @wait_ms
+    assert_receive {:ntrip, _ref, {:down, :stream_ended}}, @wait_ms
     assert {:ok, orbit} = SSR.orbit(store, "G30")
     assert is_float(orbit.radial_m)
   end
@@ -263,12 +268,12 @@ defmodule Sidereon.GNSS.NtripTest do
                mountpoint: "MISSING",
                version: :rev1,
                sink: self(),
-               stall_timeout_s: 1.0,
+               stall_timeout_s: 30.0,
                reconnect: %{initial_s: 0.01, factor: 1.0, cap_s: 0.01, max_reconnects: :infinity}
              )
 
-    assert_receive {:fake_caster, :accepted, 1}, 1_000
-    assert_receive {:ntrip, _ref, {:down, {:mountpoint_not_found, %Ntrip.Sourcetable{} = table}}}, 1_000
+    assert_receive {:fake_caster, :accepted, 1}, @wait_ms
+    assert_receive {:ntrip, _ref, {:down, {:mountpoint_not_found, %Ntrip.Sourcetable{} = table}}}, @wait_ms
     assert [%Ntrip.StrRecord{mountpoint: "MOUNT"}] = table.records
 
     refute_receive {:fake_caster, :accepted, 2}, 150
@@ -289,7 +294,7 @@ defmodule Sidereon.GNSS.NtripTest do
         port: caster.port,
         mountpoint: "MOUNT",
         version: :rev1,
-        stall_timeout_s: 1.0,
+        stall_timeout_s: 30.0,
         reconnect: %{initial_s: 0.01, factor: 1.0, cap_s: 0.01, max_reconnects: 1}
       )
       |> Enum.take(2)
@@ -347,11 +352,11 @@ defmodule Sidereon.GNSS.NtripTest do
       :ok = :gen_tcp.send(socket, "ICY 200 OK\r\n\r\n")
       started_ms = System.monotonic_time(:millisecond)
 
-      {:ok, first_gga} = recv_until(socket, "\r\n", 1_000)
+      {:ok, first_gga} = recv_until(socket, "\r\n", @wait_ms)
       first_delay_ms = System.monotonic_time(:millisecond) - started_ms
       send(parent, {:fake_caster, :gga, 1, first_gga, first_delay_ms})
 
-      {:ok, second_gga} = recv_until(socket, "\r\n", 1_000)
+      {:ok, second_gga} = recv_until(socket, "\r\n", @wait_ms)
       second_delay_ms = System.monotonic_time(:millisecond) - started_ms
       send(parent, {:fake_caster, :gga, 2, second_gga, second_delay_ms})
 
@@ -367,7 +372,7 @@ defmodule Sidereon.GNSS.NtripTest do
     end
   end
 
-  defp recv_request(socket), do: recv_until(socket, "\r\n\r\n", 1_000)
+  defp recv_request(socket), do: recv_until(socket, "\r\n\r\n", @wait_ms)
 
   defp recv_until(socket, marker, timeout_ms, acc \\ "") do
     if :binary.match(acc, marker) == :nomatch do

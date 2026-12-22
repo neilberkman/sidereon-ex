@@ -66,7 +66,8 @@ defmodule Sidereon.RF do
   @doc """
   Batch free-space path loss in dB.
 
-  Each distance is evaluated by the same core helper as `fspl/2`.
+  Each distance is evaluated by the same core helper as `fspl/2`. Raises
+  `ArgumentError` for a distance or frequency that is not positive.
   """
   @spec fspl_batch([number()], number()) :: [float()]
   def fspl_batch(distances_km, frequency_mhz) when is_list(distances_km) do
@@ -156,7 +157,8 @@ defmodule Sidereon.RF do
   @doc """
   Batch link margin in dB.
 
-  `budgets` is a list of maps accepted by `link_margin/1`.
+  `budgets` is a list of maps accepted by `link_margin/1`. Raises `ArgumentError`
+  when a margin is outside the range of a double.
   """
   @spec link_margin_batch([map()]) :: [float()]
   def link_margin_batch(budgets) when is_list(budgets) do

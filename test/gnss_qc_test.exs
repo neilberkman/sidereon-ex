@@ -218,6 +218,16 @@ defmodule Sidereon.GNSS.QCTest do
   end
 
   describe "raim/2 direct post-solve input" do
+    test "a result outside the range of a double raises with a message" do
+      used_sats = ["G01", "G02", "G03", "G04", "G05"]
+      input = QC.RaimInput.new(used_sats, [1.0e155, 0.0, 0.0, 0.0, 0.0])
+      weights = Map.new(used_sats, &{&1, 1.0e-5})
+
+      assert_raise ArgumentError, "the RAIM result is not finite", fn ->
+        QC.raim(input, weights: weights, n_systems: 1)
+      end
+    end
+
     test "builds input from lists and returns the core diagnostic fields" do
       used_sats = ["G01", "G02", "G03", "G04", "G05"]
       residuals_m = [0.15, -0.20, 0.05, 0.10, -0.12]

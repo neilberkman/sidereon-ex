@@ -20,7 +20,7 @@ defmodule Sidereon.Astro.Anomaly do
   Mean anomaly to eccentric, parabolic (Barker) or hyperbolic anomaly.
 
   Input range: eccentricity in `[0, 1.0e6]`, elliptic mean anomaly up to `1.0e9`
-  rad, and parabolic or hyperbolic mean anomaly up to `1.0e24` in magnitude.
+  rad, and parabolic or hyperbolic mean anomaly up to `1.0e60` in magnitude.
   """
   @spec mean_to_eccentric(number(), number()) :: scalar_result()
   def mean_to_eccentric(mean_anom, ecc), do: scalar(:anomaly_mean_to_eccentric, mean_anom, ecc)
@@ -29,8 +29,8 @@ defmodule Sidereon.Astro.Anomaly do
   Eccentric, parabolic (Barker) or hyperbolic anomaly to mean anomaly.
 
   Input range: eccentricity in `[0, 1.0e6]` and, in magnitude, eccentric anomaly
-  up to `1.0e9` rad, parabolic (Barker) anomaly up to `1.0e12`, and hyperbolic
-  anomaly up to `56`.
+  up to `1.0e9` rad, parabolic (Barker) anomaly up to `1.0e20`, and hyperbolic
+  anomaly up to `140`.
   """
   @spec eccentric_to_mean(number(), number()) :: scalar_result()
   def eccentric_to_mean(ecc_anom, ecc), do: scalar(:anomaly_eccentric_to_mean, ecc_anom, ecc)
@@ -39,8 +39,8 @@ defmodule Sidereon.Astro.Anomaly do
   Eccentric, parabolic (Barker) or hyperbolic anomaly to true anomaly.
 
   Input range: eccentricity in `[0, 1.0e6]` and, in magnitude, eccentric anomaly
-  up to `1.0e9` rad, parabolic (Barker) anomaly up to `1.0e12`, and hyperbolic
-  anomaly up to `56`.
+  up to `1.0e9` rad, parabolic (Barker) anomaly up to `1.0e20`, and hyperbolic
+  anomaly up to `140`.
   """
   @spec eccentric_to_true(number(), number()) :: scalar_result()
   def eccentric_to_true(ecc_anom, ecc), do: scalar(:anomaly_eccentric_to_true, ecc_anom, ecc)
@@ -49,9 +49,9 @@ defmodule Sidereon.Astro.Anomaly do
   True anomaly to eccentric, parabolic (Barker) or hyperbolic anomaly.
 
   Input range: eccentricity in `[0, 1.0e6]` and true anomaly up to `1.0e9` rad in
-  magnitude. A parabolic or hyperbolic true anomaly must keep `1 + e cos(nu)` at
-  `1.0e-9` or more, a radius of at most `1.0e9` times the semi-latus rectum, which
-  excludes the asymptote. Whole turns may be added to it.
+  magnitude. A parabolic or hyperbolic true anomaly must lie short of the asymptote,
+  up to the last double before it. For a parabola the double nearest to pi counts as
+  the asymptote. Whole turns may be added to it.
   """
   @spec true_to_eccentric(number(), number()) :: scalar_result()
   def true_to_eccentric(true_anom, ecc), do: scalar(:anomaly_true_to_eccentric, true_anom, ecc)
@@ -60,7 +60,7 @@ defmodule Sidereon.Astro.Anomaly do
   Mean anomaly to true anomaly.
 
   Input range: eccentricity in `[0, 1.0e6]`, elliptic mean anomaly up to `1.0e9`
-  rad, and parabolic or hyperbolic mean anomaly up to `1.0e24` in magnitude.
+  rad, and parabolic or hyperbolic mean anomaly up to `1.0e60` in magnitude.
   """
   @spec mean_to_true(number(), number()) :: scalar_result()
   def mean_to_true(mean_anom, ecc), do: scalar(:anomaly_mean_to_true, mean_anom, ecc)
@@ -79,7 +79,7 @@ defmodule Sidereon.Astro.Anomaly do
   parabolic and circular orbits.
 
   Input range: eccentricity in `[0, 1.0e6]`, elliptic mean anomaly up to `1.0e9`
-  rad, and parabolic or hyperbolic mean anomaly up to `1.0e24` in magnitude.
+  rad, and parabolic or hyperbolic mean anomaly up to `1.0e60` in magnitude.
   """
   @spec solve_kepler(number(), number()) :: {:ok, kepler_solution()} | {:error, atom() | Sidereon.argument_error()}
   def solve_kepler(mean_anom, ecc) do
@@ -97,11 +97,10 @@ defmodule Sidereon.Astro.Anomaly do
   Input range: `p` in `[1.0e-9, 1.0e15]` km, semi-major axis of magnitude
   `[1.0e-21, 1.0e25]` km (not read for a parabolic orbit), `mu` in
   `[1.0e-9, 1.0e15]` km^3/s^2, `dt_s` zero or of magnitude `[1.0e-9, 1.0e15]` s,
-  eccentricity in `[0, 1.0e6]`, inclination in `[0, pi]`, angles up to `1.0e9`
-  rad, and an open-orbit true anomaly as `true_to_eccentric/2`. The mean anomaly
-  swept by an ellipse
-  must not exceed `1.0e9` rad, and that reached on an open orbit must not exceed
-  `1.0e24`.
+  eccentricity in `[0, 1.0e6]`, angles up to `1.0e9` rad, and an open-orbit true
+  anomaly as `true_to_eccentric/2`. An inclination `1.0e-10` rad or more outside
+  `[0, pi]` is refused; one less far outside is returned unchanged. The mean anomaly
+  swept by an ellipse must not exceed `1.0e9` rad.
   """
   @spec propagate_kepler(OrbitalElements.t(), number(), number()) ::
           {:ok, OrbitalElements.t()} | {:error, term()}

@@ -46,6 +46,7 @@ use sidereon_core::inertial::{
 use sidereon_core::GnssSatelliteId;
 
 use crate::broadcast::BroadcastResource;
+use crate::finite::{finite_or, Finite};
 use crate::sp3::Sp3Resource;
 
 mod atoms {
@@ -899,7 +900,7 @@ fn fusion_update_loose<'a>(
     };
     with_filter(env, handle, |filter| {
         match filter.update_loose(&measurement) {
-            Ok(update) => Ok((atoms::ok(), encode_update(update)).encode(env)),
+            Ok(update) => Ok(updated(env, encode_update(update))),
             Err(error) => Ok(fusion_error(env, error)),
         }
     })
@@ -926,7 +927,7 @@ fn fusion_update_loose_recorded<'a>(
         Err(_) => return (atoms::error(), atoms::poisoned_resource()).encode(env),
     };
     match filter.update_loose_recorded(&measurement, &mut history) {
-        Ok(update) => (atoms::ok(), encode_update(update)).encode(env),
+        Ok(update) => updated(env, encode_update(update)),
         Err(error) => fusion_error(env, error),
     }
 }
@@ -938,7 +939,7 @@ fn fusion_update_stationary<'a>(
     handle: ResourceArc<FusionFilterResource>,
 ) -> Term<'a> {
     with_filter(env, handle, |filter| match filter.update_stationary() {
-        Ok(update) => Ok((atoms::ok(), update.map(encode_update)).encode(env)),
+        Ok(update) => Ok(updated(env, update.map(encode_update))),
         Err(error) => Ok(fusion_error(env, error)),
     })
 }
@@ -959,7 +960,7 @@ fn fusion_update_stationary_recorded<'a>(
         Err(_) => return (atoms::error(), atoms::poisoned_resource()).encode(env),
     };
     match filter.update_stationary_recorded(&mut history) {
-        Ok(update) => (atoms::ok(), update.map(encode_update)).encode(env),
+        Ok(update) => updated(env, update.map(encode_update)),
         Err(error) => fusion_error(env, error),
     }
 }
@@ -971,7 +972,7 @@ fn fusion_update_non_holonomic<'a>(
     handle: ResourceArc<FusionFilterResource>,
 ) -> Term<'a> {
     with_filter(env, handle, |filter| match filter.update_non_holonomic() {
-        Ok(update) => Ok((atoms::ok(), update.map(encode_update)).encode(env)),
+        Ok(update) => Ok(updated(env, update.map(encode_update))),
         Err(error) => Ok(fusion_error(env, error)),
     })
 }
@@ -992,7 +993,7 @@ fn fusion_update_non_holonomic_recorded<'a>(
         Err(_) => return (atoms::error(), atoms::poisoned_resource()).encode(env),
     };
     match filter.update_non_holonomic_recorded(&mut history) {
-        Ok(update) => (atoms::ok(), update.map(encode_update)).encode(env),
+        Ok(update) => updated(env, update.map(encode_update)),
         Err(error) => fusion_error(env, error),
     }
 }
@@ -1010,7 +1011,7 @@ fn fusion_update_loose_time_sync<'a>(
     };
     with_filter(env, handle, |filter| {
         match filter.update_loose_time_sync(&measurement) {
-            Ok(update) => Ok((atoms::ok(), encode_time_sync_update(update)).encode(env)),
+            Ok(update) => Ok(updated(env, encode_time_sync_update(update))),
             Err(error) => Ok(fusion_error(env, error)),
         }
     })
@@ -1030,7 +1031,7 @@ fn fusion_update_tight_sp3<'a>(
     };
     with_filter(env, handle, |filter| {
         match filter.update_tight(&source.sp3, &epoch) {
-            Ok(update) => Ok((atoms::ok(), encode_update(update)).encode(env)),
+            Ok(update) => Ok(updated(env, encode_update(update))),
             Err(error) => Ok(fusion_error(env, error)),
         }
     })
@@ -1050,7 +1051,7 @@ fn fusion_update_tight_broadcast<'a>(
     };
     with_filter(env, handle, |filter| {
         match filter.update_tight(&source.store, &epoch) {
-            Ok(update) => Ok((atoms::ok(), encode_update(update)).encode(env)),
+            Ok(update) => Ok(updated(env, encode_update(update))),
             Err(error) => Ok(fusion_error(env, error)),
         }
     })
@@ -1078,7 +1079,7 @@ fn fusion_update_tight_recorded_sp3<'a>(
         Err(_) => return (atoms::error(), atoms::poisoned_resource()).encode(env),
     };
     match filter.update_tight_recorded(&source.sp3, &epoch, &mut history) {
-        Ok(update) => (atoms::ok(), encode_update(update)).encode(env),
+        Ok(update) => updated(env, encode_update(update)),
         Err(error) => fusion_error(env, error),
     }
 }
@@ -1105,7 +1106,7 @@ fn fusion_update_tight_recorded_broadcast<'a>(
         Err(_) => return (atoms::error(), atoms::poisoned_resource()).encode(env),
     };
     match filter.update_tight_recorded(&source.store, &epoch, &mut history) {
-        Ok(update) => (atoms::ok(), encode_update(update)).encode(env),
+        Ok(update) => updated(env, encode_update(update)),
         Err(error) => fusion_error(env, error),
     }
 }
@@ -1124,7 +1125,7 @@ fn fusion_update_tight_time_sync_sp3<'a>(
     };
     with_filter(env, handle, |filter| {
         match filter.update_tight_time_sync(&source.sp3, &epoch) {
-            Ok(update) => Ok((atoms::ok(), encode_time_sync_update(update)).encode(env)),
+            Ok(update) => Ok(updated(env, encode_time_sync_update(update))),
             Err(error) => Ok(fusion_error(env, error)),
         }
     })
@@ -1144,7 +1145,7 @@ fn fusion_update_tight_time_sync_broadcast<'a>(
     };
     with_filter(env, handle, |filter| {
         match filter.update_tight_time_sync(&source.store, &epoch) {
-            Ok(update) => Ok((atoms::ok(), encode_time_sync_update(update)).encode(env)),
+            Ok(update) => Ok(updated(env, encode_time_sync_update(update))),
             Err(error) => Ok(fusion_error(env, error)),
         }
     })
@@ -1955,6 +1956,47 @@ fn encode_smoothed_epoch(epoch: &SmoothedFusionEpoch) -> SmoothedFusionEpochOut 
         error_state_correction: epoch.error_state_correction.clone(),
         covariance: epoch.covariance.clone(),
         rts_gain_to_next: epoch.rts_gain_to_next.clone(),
+    }
+}
+
+impl Finite for FusionUpdateOut {
+    fn all_finite(&self) -> bool {
+        let ekf = &self.ekf;
+        self.nis.is_finite()
+            && ekf.normalized_innovation_squared.is_finite()
+            && ekf.joint_innovation_gate.iter().all(|gate| {
+                gate.statistic.is_finite()
+                    && gate.threshold.is_finite()
+                    && gate.false_alarm_probability.is_finite()
+            })
+            && ekf.innovation_gate.iter().all(|gate| {
+                gate.threshold_sigma.is_finite()
+                    && gate.max_abs_normalized_innovation.all_finite()
+                    && gate.max_rejected_abs_normalized_innovation.all_finite()
+            })
+            && ekf.innovation_covariance.all_finite()
+            && ekf.kalman_gain.all_finite()
+            && ekf.dx.all_finite()
+    }
+}
+
+impl Finite for TimeSyncUpdateOut {
+    fn all_finite(&self) -> bool {
+        self.update.all_finite()
+            && self.restored_checkpoint_epoch_j2000_s.is_finite()
+            && self.current_epoch_j2000_s.is_finite()
+    }
+}
+
+/// `{:ok, update}`, or an error when a number of the update is not finite.
+fn updated<'a>(env: Env<'a>, update: impl Finite + Encoder) -> Term<'a> {
+    let error = FusionError::InvalidInput {
+        field: "result",
+        reason: "not finite",
+    };
+    match finite_or(update, error) {
+        Ok(update) => (atoms::ok(), update).encode(env),
+        Err(error) => fusion_error(env, error),
     }
 }
 

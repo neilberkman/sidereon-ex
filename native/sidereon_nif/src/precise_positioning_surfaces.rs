@@ -378,7 +378,8 @@ pub fn pp_tec_level<'a>(
                         .collect::<Vec<_>>(),
                 )
             })
-            .map_err(tec_error),
+            .map_err(tec_error)
+            .and_then(|v| finite_or(v, tec_error(core::TecError::NonFiniteTec))),
     )
 }
 

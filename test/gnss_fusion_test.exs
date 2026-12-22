@@ -689,6 +689,17 @@ defmodule Sidereon.GNSSFusionTest do
              ]
     end
 
+    test "a loose update outside the range of a double returns an error" do
+      far = %{initial_state() | position_ecef_m: {-1.7e308, 0.0, 0.0}}
+      measurement = loose_measurement(0.0, {@wgs84_a_m, 0.0, 0.0})
+
+      for update <- [&Fusion.update_loose/2, &Fusion.update_loose_time_sync/2] do
+        {:ok, filter} = Fusion.new(far, config(:ekf))
+        assert {:ok, _} = Fusion.configure_time_sync(filter, imu_capacity: 4, checkpoint_capacity: 4)
+        assert update.(filter, measurement) == {:error, {:invalid_input, "result", "not finite"}}
+      end
+    end
+
     test "replays a late loose fix through time-sync checkpoints" do
       {:ok, filter} = Fusion.new(initial_state(), config(:ekf))
       assert {:ok, status0} = Fusion.configure_time_sync(filter, imu_capacity: 4, checkpoint_capacity: 4)

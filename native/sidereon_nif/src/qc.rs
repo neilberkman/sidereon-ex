@@ -19,6 +19,7 @@ use sidereon_core::quality::{
 };
 
 use crate::broadcast::BroadcastResource;
+use crate::finite::{finite_or, Finite};
 use crate::sp3::Sp3Resource;
 
 type Tuple4 = (f64, f64, f64, f64);
@@ -112,6 +113,20 @@ struct RaimResultFields {
     rms_m: f64,
     dof: i64,
     testable: bool,
+}
+
+impl Finite for RaimResultFields {
+    fn all_finite(&self) -> bool {
+        self.test_statistic.is_finite()
+            && self.threshold.all_finite()
+            && self.reduced_chi_square.all_finite()
+            && self.normalized_residuals.all_finite()
+            && self.rms_m.is_finite()
+    }
+}
+
+fn raim_not_finite() -> rustler::Error {
+    crate::errors::argument_error("the RAIM result is not finite")
 }
 
 impl RaimResultFields {
@@ -344,11 +359,10 @@ fn qc_raim_for_solution<'a>(
         estpos_residuals: estpos_residuals.as_deref(),
     };
     Ok(match quality::raim_for_solution(&adapter, &options) {
-        Ok(result) => (
-            atoms::ok(),
-            RaimResultFields::from_core(result, &residuals_m),
-        )
-            .encode(env),
+        Ok(result) => {
+            let fields = RaimResultFields::from_core(result, &residuals_m);
+            (atoms::ok(), finite_or(fields, raim_not_finite())?).encode(env)
+        }
         Err(error) => (atoms::error(), quality_error_atom(error)).encode(env),
     })
 }
@@ -380,21 +394,18 @@ fn qc_raim<'a>(
             let reduced_chi_square =
                 (result.dof > 0).then_some(result.test_statistic / result.dof as f64);
             let rms_m = residual_rms_m(&input.residuals_m);
-            (
-                atoms::ok(),
-                RaimResultFields {
-                    fault_detected: result.fault_detected,
-                    test_statistic: result.test_statistic,
-                    threshold: result.threshold,
-                    worst_sat: result.worst_sat,
-                    reduced_chi_square,
-                    normalized_residuals: result.normalized_residuals.into_iter().collect(),
-                    rms_m,
-                    dof: result.dof as i64,
-                    testable: result.testable,
-                },
-            )
-                .encode(env)
+            let fields = RaimResultFields {
+                fault_detected: result.fault_detected,
+                test_statistic: result.test_statistic,
+                threshold: result.threshold,
+                worst_sat: result.worst_sat,
+                reduced_chi_square,
+                normalized_residuals: result.normalized_residuals.into_iter().collect(),
+                rms_m,
+                dof: result.dof as i64,
+                testable: result.testable,
+            };
+            (atoms::ok(), finite_or(fields, raim_not_finite())?).encode(env)
         }
         Err(error) => (atoms::error(), quality_error_atom(error)).encode(env),
     })

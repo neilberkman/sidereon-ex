@@ -20,7 +20,6 @@ case "$candidate_mode" in
     ;;
 esac
 
-rm -rf "$package_meta" "$package_root" "$probe_root"
 mkdir -p "$package_meta" "$package_root"
 tar -xf /work/sidereon.tar -C "$package_meta"
 tar -xzf "$package_meta/contents.tar.gz" -C "$package_root"
@@ -139,7 +138,7 @@ check_sha256 221e59f5e910fd7f94e44f0dac77436a11338c285c6346232e4a850a50da0e94 \
   "$package_root/LICENSES/SciPy-BSD-3-Clause.txt"
 
 # Exact sidereon-core IERS-derived sources at the pinned revision.
-check_sha256 d2b1ddc1677d68de51e4fdb3394e79ce1012cca7b5585f1818d7fe62a8ccff5b \
+check_sha256 4377e370aeadbfae99b4c78d6ab022a042dceddde4fb25821ac00e2ea1fa646f \
   "$package_root/third_party_source/sidereon-core/tides/mod.rs"
 check_sha256 9462f56d6ce9d77abdd72f3e0a5eb0849f01c8d1801529380bb772e0db6cee53 \
   "$package_root/third_party_source/sidereon-core/tides/ocean.rs"

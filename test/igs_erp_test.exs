@@ -78,6 +78,14 @@ defmodule Sidereon.GNSS.IgsErpTest do
 
     assert {:ok, %Iers2010EarthOrientationProvider{}} = IgsErp.to_iers2010_provider(igs, :restore_iers2010)
 
+    # Daily samples are interpolated over at most 37 days
+    [last_mjd | _] = igs_bytes |> String.split("\n", trim: true) |> List.last() |> String.split()
+    late_mjd = :erlang.float_to_binary(String.to_float(last_mjd) + 38.0, decimals: 2)
+    assert {:ok, gap} = IgsErp.parse(String.replace(igs_bytes, last_mjd, late_mjd))
+    assert {:error, %ErpError{message: message}} = IgsErp.to_iers2010_eop_samples(gap, :restore_iers2010)
+    assert message =~ "37 days"
+    assert {:error, %ErpError{message: ^message}} = IgsErp.to_iers2010_provider(gap, :restore_iers2010)
+
     assert {:ok, pm_samples} = IgsErp.to_polar_motion_samples(igs)
     assert length(pm_samples) == ref["polar_motion_sample_count"]
     assert_same_bits(hd(pm_samples).xp_rad, ref["polar_motion_sample0_xp_rad"])

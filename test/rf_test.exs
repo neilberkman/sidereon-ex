@@ -33,6 +33,20 @@ defmodule Sidereon.RFTest do
   end
 
   describe "fspl_batch/2" do
+    test "a refused element raises with its field" do
+      assert_raise ArgumentError, ~r/distance_km/, fn -> Sidereon.RF.fspl_batch([800.0, 0.0], 1616.0) end
+
+      budget = %{
+        eirp_dbw: 1.7e308,
+        fspl_db: -1.7e308,
+        receiver_gt_dbk: 0.0,
+        other_losses_db: 0.0,
+        required_cn0_dbhz: 0.0
+      }
+
+      assert_raise ArgumentError, ~r/cn0_dbhz/, fn -> Sidereon.RF.link_margin_batch([budget]) end
+    end
+
     test "matches scalar results element by element" do
       distances = [800.0, 1200.0, 2000.0]
 

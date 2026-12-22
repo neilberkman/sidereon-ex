@@ -21,7 +21,7 @@ defmodule Sidereon.Astro.BodyFrames do
   Functions accepting an epoch accept:
 
     * TDB seconds past J2000 as a float or integer;
-    * a `%DateTime{}` with any UTC offset (converted through `Sidereon.UtcDateTime`);
+    * a `%DateTime{}` with any UTC offset;
     * a `%NaiveDateTime{}` (interpreted as UTC);
     * an ISO 8601 / RFC 3339 string with optional numeric offset (parsed by the
       engine preserving its exact instant).

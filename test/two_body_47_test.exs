@@ -197,10 +197,18 @@ defmodule Sidereon.TwoBody47Test do
     assert {:ok, mee} = Equinoctial.coe2mee(far)
     assert {:ok, _} = Equinoctial.mee2rv(mee)
     assert {:ok, _} = Equinoctial.mee2coe(mee)
-    assert {:error, :invalid_input} = Equinoctial.mee2eq(mee)
-    assert {:error, :invalid_input} = Equinoctial.coe2eq(far)
-    assert {:error, :invalid_input} = Anomaly.propagate_kepler(far, 60.0)
-    assert {:error, :invalid_input} = Anomaly.true_to_eccentric(far.nu, far.ecc)
+    assert {:ok, _} = Equinoctial.mee2eq(mee)
+    assert {:ok, _} = Equinoctial.coe2eq(far)
+    assert {:ok, _} = Anomaly.propagate_kepler(far, 60.0)
+    assert {:ok, _} = Anomaly.true_to_eccentric(far.nu, far.ecc)
+    assert {:ok, _} = Anomaly.true_to_mean(far.nu, far.ecc)
+
+    # Beyond it
+    beyond = %{far | nu: far.nu + 1.0e-9}
+    assert {:error, _} = Equinoctial.coe2eq(beyond)
+    assert {:error, _} = Anomaly.propagate_kepler(beyond, 60.0)
+    assert {:error, _} = Anomaly.true_to_eccentric(beyond.nu, beyond.ecc)
+    assert {:error, _} = Anomaly.true_to_mean(beyond.nu, beyond.ecc)
   end
 
   test "circular types refuse an eccentricity and long axes are accepted" do
@@ -243,12 +251,12 @@ defmodule Sidereon.TwoBody47Test do
   test "anomaly conversions refuse inputs outside their documented range" do
     for {name, value, ecc} <- [
           {:mean_to_eccentric, 1.0e10, 0.1},
-          {:mean_to_eccentric, 1.0e25, 2.0},
+          {:mean_to_eccentric, 1.0e61, 2.0},
           {:mean_to_true, 1.0, 1.0e7},
           {:solve_kepler, 1.0e10, 0.1},
           {:eccentric_to_mean, 1.0e10, 0.1},
-          {:eccentric_to_mean, 57.0, 2.0},
-          {:eccentric_to_true, 1.0e13, 1.0},
+          {:eccentric_to_mean, 141.0, 2.0},
+          {:eccentric_to_true, 1.0e21, 1.0},
           {:true_to_eccentric, 3.0, 2.0},
           {:true_to_mean, 1.0e10, 0.1},
           {:true_to_mean, 3.0, 2.0}

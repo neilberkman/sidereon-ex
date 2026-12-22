@@ -165,7 +165,7 @@ defmodule Sidereon.SourceLocalizationTest do
     sensors = Enum.map([[0.0, 0.0], [1000.0, 0.0], [0.0, 800.0], [900.0, 900.0]], &SourceLocalization.sensor/1)
     times = [5.167613720075248, 180.0, 1.0e155, 6.580201435230742]
 
-    assert {:error, {:invalid_input, "result", "not finite"}} =
+    assert {:error, {:invalid_input, "cost", "must be finite"}} =
              SourceLocalization.locate_source(sensors, times, 1.0e-160, mode: {:tdoa, 0}, timing_sigma_s: 0.001)
   end
 end

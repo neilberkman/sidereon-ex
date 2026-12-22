@@ -324,6 +324,9 @@ defmodule Sidereon.GNSS.PrecisePositioningSurfacesTest do
     assert {:error, %CycleSlip.Error{kind: :non_finite_observation}} =
              CycleSlip.update_geometry_free(CycleSlip.state(), far, 0.0)
 
+    apart = %{code_slant_tec_tecu: 1.7e308, phase_slant_tec_tecu: -1.0e308, elevation_rad: 1.0}
+    assert {:error, %TEC.Error{kind: :non_finite_tec}} = TEC.level_slant_tec_arc([apart])
+
     config = Kinematic.config()
 
     fast = %{

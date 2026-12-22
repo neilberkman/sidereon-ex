@@ -585,7 +585,8 @@ defmodule Sidereon.GNSS.QC do
 
   A core refusal raises `Sidereon.GNSS.QC.QualityError`, whose `:kind` is the
   core variant (for example `:missing_variances` or `:invalid_variance`).
-  Binding-level malformed options continue to raise `ArgumentError`.
+  Binding-level malformed options continue to raise `ArgumentError`, and so does a
+  result with a number outside the range of a double.
 
       entries = [
         %{satellite_id: "G01", elevation_deg: 72.0},
@@ -621,7 +622,7 @@ defmodule Sidereon.GNSS.QC do
   with the solution's actual variances and solved receiver-clock count. Under
   `weights: :unit` or explicit satellite weights it uses post-fit
   `solution.residuals_m`. An explicit `:n_systems` overrides the solved clock
-  count.
+  count. Errors are raised as by `raim/2`.
   """
   @spec raim_for_solution(Solution.t(), keyword()) :: raim_result()
   def raim_for_solution(%Solution{} = solution, opts \\ []) do

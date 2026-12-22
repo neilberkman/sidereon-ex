@@ -821,6 +821,24 @@ defmodule Sidereon.ReferenceModelsTest do
       assert Iau2006Rotation.to_itrs(rot_new, vec) === CoreGolden.tuple3(iau_fx["to_itrs"])
       assert Iau2006Rotation.to_gcrs(rot_new, vec) === CoreGolden.tuple3(iau_fx["to_gcrs"])
 
+      # A component of a rotated vector can be longer than those of the vector
+      signs = [-1.79e308, 1.79e308]
+
+      for rotate <- [&Iau2006Rotation.to_itrs/2, &Iau2006Rotation.to_gcrs/2] do
+        messages =
+          for x <- signs, y <- signs do
+            try do
+              {_, _, _} = rotate.(rot_new, {x, y, 0.0})
+              nil
+            rescue
+              e in ArgumentError -> e.message
+            end
+          end
+
+        assert "the rotated vector is not finite" in messages
+        assert Enum.all?(messages, &(&1 in [nil, "the rotated vector is not finite"]))
+      end
+
       before = %Iers2010EopSample{
         mjd_utc: 59_024,
         xp_arcsec: 0.12,

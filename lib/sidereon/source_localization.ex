@@ -305,6 +305,10 @@ defmodule Sidereon.SourceLocalization do
   `sensors` is a list of `Sensor` structs. `arrival_times_s` must have matching
   length. `propagation_speed_m_s` is the default propagation speed in metres per
   second. Options are a keyword list or `Sidereon.SourceLocalization.Options`.
+
+  A solution whose cost, optimality, condition number or GDOP is beyond the range of
+  a double, for example with residuals above about `1.0e154` s, returns
+  `{:error, {:invalid_input, field, "must be finite"}}`.
   """
   @spec locate_source([Sensor.t()], [number()], number(), keyword() | Options.t()) ::
           {:ok, Solution.t()} | {:error, source_error() | :invalid_sensor | :invalid_position | :invalid_options}

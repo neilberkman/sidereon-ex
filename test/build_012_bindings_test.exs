@@ -275,6 +275,40 @@ defmodule SidereonBuild012BindingsTest do
     assert result.vpl_m == :infinity
   end
 
+  test "ARAIM is unavailable when the satellites without one of them lie on one cone" do
+    # Without G01 six satellites at one elevation remain, which give no position.
+    # 4.6.0 returned finite levels as available for each of these skies.
+    for elevation_deg <- [20.0, 35.0, 40.0],
+        azimuths_deg <- [[0.0, 60.0, 120.0, 180.0, 240.0, 300.0], [10.0, 75.0, 130.0, 200.0, 250.0, 330.0]] do
+      ring = Enum.with_index(azimuths_deg, fn azimuth_deg, i -> {"G0#{i + 2}", azimuth_deg, elevation_deg} end)
+      assert {:ok, geometry} = ARAIM.Geometry.from_az_el_deg([{"G01", 0.0, 90.0} | ring], {0.6, 0.3, 100.0}, [:gps])
+
+      model = ARAIM.SatelliteIsmModel.new(0.75, 0.5, 0.5, 1.0e-5)
+      ism = ARAIM.Ism.new([ARAIM.ConstellationIsm.new(:gps, 0.0, model)])
+
+      assert {:ok, detailed} = ARAIM.araim_detailed(geometry, ism, ARAIM.IntegrityAllocation.lpv_200(), :conservative)
+      assert %{available: false, hpl_m: :infinity, vpl_m: :infinity} = detailed.result
+
+      largest = 1.7976931348623157e308
+      without_g01 = Enum.find_index(detailed.result.fault_modes, &(&1.excluded == ["G01"]))
+
+      assert %{
+               monitorable: false,
+               sigma_int_enu_m: {^largest, ^largest, ^largest},
+               bias_enu_m: {^largest, ^largest, ^largest},
+               threshold_enu_m: {^largest, ^largest, ^largest}
+             } = Enum.at(detailed.result.fault_modes, without_g01)
+
+      assert Enum.at(detailed.mode_statuses, without_g01) == :unmonitorable
+    end
+  end
+
+  test "ARAIM azimuth and elevation rows return an error for angles outside their range" do
+    assert {:error, :invalid_input} = ARAIM.Row.from_az_el_deg("G01", 10.0, 200.0, {0.0, 0.0, 0.0})
+    assert {:error, :invalid_input} = ARAIM.Row.from_az_el_deg("G01", 10.0, 20.0, {9.0, 0.0, 0.0})
+    assert {:error, :invalid_input} = ARAIM.Geometry.from_az_el_deg([{"G01", 10.0, 200.0}], {0.0, 0.0, 0.0}, [:gps])
+  end
+
   test "ARAIM bad LOS list returns a typed error" do
     geometry =
       ARAIM.Geometry.new(

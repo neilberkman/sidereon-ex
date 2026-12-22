@@ -74,6 +74,13 @@ defmodule Sidereon.Sidereal do
 
   @doc """
   Filter a residual series with a supplied repeat period in seconds.
+
+  The output holds one template, count and flag for each phase bin, which is one
+  sample interval of the period. A period of more than `2^32` sample intervals, or
+  a series with a filtered sample beyond the range of a double, returns
+  `{:error, :invalid_input}`. So does a period for whose phase bins the system refuses
+  the memory. A long period below the limit can still end the VM on a system that
+  grants more memory than it can provide.
   """
   @spec filter([number()], number(), keyword() | FilterOptions.t()) ::
           {:ok, FilterOutput.t()} | {:error, error_reason()}
@@ -92,7 +99,8 @@ defmodule Sidereon.Sidereal do
   @doc """
   Score repeating components at candidate periods.
 
-  Returns `{period_s, strength}` pairs, where strength is in `[0, 1]`.
+  Returns `{period_s, strength}` pairs, where strength is in `[0, 1]`. Memory is
+  taken only for the phase bins that hold samples.
   """
   @spec periodicity_strength([number()], [number()], keyword()) ::
           {:ok, [{float(), float()}]} | {:error, error_reason()}

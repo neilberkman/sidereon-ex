@@ -77,7 +77,7 @@ defmodule Sidereon.Astro.Equinoctial do
 
   Input range: semi-major axis of magnitude `[1.0e-21, 1.0e25]` km, eccentricity
   up to `1.0e6` and not parabolic, and mean longitude up to `1.0e9` rad for an
-  ellipse or `1.0e24` for a hyperbola.
+  ellipse or `1.0e60` for a hyperbola.
   """
   @spec eq2coe(EquinoctialElements.t()) ::
           {:ok, OrbitalElements.t()} | error()
@@ -126,7 +126,7 @@ defmodule Sidereon.Astro.Equinoctial do
 
   Input range: semi-major axis of magnitude `[1.0e-21, 1.0e25]` km, eccentricity
   up to `1.0e6` and not parabolic, and mean longitude up to `1.0e9` rad for an
-  ellipse or `1.0e24` for a hyperbola, with `mu` in
+  ellipse or `1.0e60` for a hyperbola, with `mu` in
   `[1.0e-9, 1.0e15]` km^3/s^2.
   """
   @spec eq2rv(EquinoctialElements.t(), number()) ::
@@ -156,7 +156,8 @@ defmodule Sidereon.Astro.Equinoctial do
 
   Input range: `p` in `[1.0e-9, 1.0e15]` km, eccentricity up to `1.0e6`, true
   longitude up to `1.0e9` rad, short of the asymptote for an eccentricity of one or
-  more, with `mu` in `[1.0e-9, 1.0e15]` km^3/s^2.
+  more, with `mu` in `[1.0e-9, 1.0e15]` km^3/s^2. Parabolas within `1.0e-15` rad of
+  the asymptote are refused too, where `1 + ecc * cos(nu)` is below `5.0e-31`.
   """
   @spec mee2rv(ModifiedEquinoctialElements.t(), number()) ::
           {:ok, %{position_km: vec3(), velocity_km_s: vec3()}} | error()
@@ -181,8 +182,7 @@ defmodule Sidereon.Astro.Equinoctial do
   @doc """
   Modified equinoctial elements to equinoctial elements.
 
-  Input range: as `mee2coe/1`, with the open-orbit true anomaly as
-  `Sidereon.Astro.Anomaly.true_to_eccentric/2`. Parabolic orbits are refused.
+  Input range: as `mee2coe/1`. Parabolic orbits are refused.
   """
   @spec mee2eq(ModifiedEquinoctialElements.t()) ::
           {:ok, EquinoctialElements.t()} | error()

@@ -131,8 +131,9 @@ defmodule Sidereon.OrbitalElements do
   Input range: `p` in `[1.0e-9, 1.0e15]` km, `mu` in `[1.0e-9, 1.0e15]`
   km^3/s^2, eccentricity in `[0, 1.0e6]`, and angles up to `1.0e9` rad. A true
   anomaly at or beyond the asymptote is refused for an eccentricity of one or more,
-  and a circular orbit type for an eccentricity of `1.0e-10` or more. The
-  semi-major axis is not read.
+  and so is one with `1 + ecc * cos(nu)` below `5.0e-31`, which is a parabola within
+  `1.0e-15` rad of the asymptote. A circular orbit type is refused for an
+  eccentricity of `1.0e-10` or more. The semi-major axis is not read.
   """
   @spec coe2rv(t(), number()) ::
           {:ok, %{position_km: vec3(), velocity_km_s: vec3()}} | {:error, coe2rv_error()}

@@ -265,7 +265,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `parse_bytes/1`, `has_zonal_tides_removed?/1`, `restore_zonal_tides/1`,
   `evaluate/2`, `evaluate_with_options/2,3`, `evaluate_at_utc_mjd/2,3`,
   `to_iers2010_eop_samples/1,2`, `to_iers2010_provider/1,2`,
-  `to_polar_motion_samples/1`).
+  `to_polar_motion_samples/1`). The conversions to daily samples and to a provider
+  refuse records more than 37 days apart.
 - IERS EOP and leap-second file parsers (`parse_finals2000a/1` for
   `finals2000A.all`/`daily`/`data`, `parse_finals_iau1980/1` for
   `finals.all`/`daily`/`data`, `parse_eop_20_c04/1`, `parse_eop_14_c04/1`,
@@ -353,22 +354,41 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Protection levels could be too small.** With several constellations or very
   uneven fault probabilities, `Sidereon.GNSS.ARAIM.araim/3`,
   `araim_with_algorithm/4`, and `araim_detailed/4` (`:conservative` and
-  `:maast_automatic`) previously dropped fault modes kept by the EU-US Working
-  Group C ADD (Version 3.1), leaving integrity risk up to 3% above the
-  allocation, VPL up to 2 m too small, and HPL up to 0.3 m too small; those
-  modes are now kept, other cases tighten by up to 0.05 m, EMT changes by up to
-  0.2 m, `p_unmonitored` counts second-pass removed modes, and equal-probability
-  order no longer depends on satellite order (`:add_first_pass` changes by less
-  than 0.0001 m).
+  `:maast_automatic`) left out fault modes that the algorithm description of the
+  EU-US Working Group C (Version 3.1) keeps. The integrity risk at the returned
+  levels was then larger than the allocation, by up to 3% in the cases measured,
+  with VPL up to 2 m and HPL up to 0.3 m too small. These modes are now kept. In
+  the other cases measured the levels were up to 0.05 m larger than needed, and are
+  now tight. EMT changes by up to 0.2 m, and `p_unmonitored` counts the modes that
+  the second pass leaves out. Results no longer depend on the order of the
+  satellites when fault modes are equally likely; with `:add_first_pass` this
+  changes levels by less than 0.0001 m.
+- **ARAIM results are exact for the given numbers and rounded once.** With
+  `:conservative` and `:maast_automatic`, `vpl_m` is the smallest double at which
+  the integrity equation holds, and `hpl_m` is the exact root of the sum of squares
+  of both horizontal levels, rounded up. The levels of `:add_first_pass` and all
+  other numbers are rounded to the nearest double. Levels for budgets that the
+  unmonitored probability or the fault priors almost use up could be too small, and
+  are now exact too. In the second pass, a fault mode whose jump is the level of an
+  axis counts 1/2 there, and a mode whose tails add up to exactly 1 is removed.
+  Ordinary inputs take about as long as in 4.6.0: tens of microseconds for ten
+  satellites, a few milliseconds for several hundred fault modes. Inputs that need
+  more digits, such as symmetric skies and levels at the jump of a fault mode, take
+  up to about 50 ms with a few fault modes, and up to 0.5 s if line-of-sight
+  components or nominal biases are below `1.0e-120` but not zero. Several thousand
+  fault modes can take up to about 0.13 s, 3 to 11 times as long as in 4.6.0, and
+  150,000 take about 1 s.
 - `Sidereon.GNSS.ARAIM` (`araim/3`, `araim_with_algorithm/4`,
   `araim_detailed/4`) now refuses both `phmi_vert` and `phmi_hor` set to `0.0`
-  with `{:error, :invalid_allocation}`, accepts `0.0` for `pfa_vert` or
-  `pfa_hor` on an active axis when no fault modes are monitored, and refuses
-  extreme range errors, nominal biases, geometry sigma ratios, and nonzero
-  probabilities with `{:error, :invalid_ism}` or
-  `{:error, :invalid_allocation}`. `Sidereon.Reliability.reliability_araim/3`
-  now refuses effective range sigmas outside `[1.0e-30, 1.0e30]` m with
-  `{:error, :invalid_ism}`.
+  with `{:error, :invalid_allocation}`, and accepts `0.0` for `pfa_vert` or
+  `pfa_hor` on an active axis when no fault modes are monitored. Range sigmas
+  outside `1.0e-30` to `1.0e30` m, sigma ratios above `1.0e15`, nominal biases above
+  `1.0e30` m, and nonzero probabilities below `1.0e-100` are refused with
+  `{:error, :invalid_ism}` or `{:error, :invalid_allocation}`. A list of fault modes
+  that no memory can be reserved for returns `{:error, :numerical_failure}`; a system
+  that promises more memory than it has can still end the VM.
+  `Sidereon.Reliability.reliability_araim/3` now refuses effective range sigmas
+  outside `[1.0e-30, 1.0e30]` m with `{:error, :invalid_ism}`.
 - `Sidereon.GNSS.Ionosphere` (`nequick_g_stec/2`, `nequick_g_delay/3`) and GNSS
   solves using 3D NeQuick-G via `galileo_ionosphere: :nequick_g` or
   `:galileo_nequick` (`Sidereon.GNSS.SPP` `solve_spp_from_rinex_obs/2,3`,
@@ -410,9 +430,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `iterations` of `solve_kepler/2` is still the count to convergence, starting at
   one, and zero for parabolic and exactly circular orbits. Counts can differ:
   `solve_kepler(0.0, 1.5)` now takes 1 instead of 6, and an eccentricity above
-  zero up to 1e-10, which gave 0, now has a count. `true_to_eccentric/2` and
-  `true_to_mean/2` also refuse a true anomaly of an open orbit so close to the
-  asymptote that the radius is more than 1e9 times the semi-latus rectum.
+  zero up to 1e-10, which gave 0, now has a count. `true_to_eccentric/2`,
+  `true_to_mean/2`, `propagate_kepler/2,3` and
+  `Sidereon.Astro.Equinoctial.coe2eq/1,2` take every true anomaly of an open orbit
+  up to the last double short of the asymptote. 4.6.0 lost digits there (2e-7
+  relative in the mean anomaly at 1e-10 rad from the asymptote of an eccentricity
+  of 1.5) and refused the last few doubles.
 - `Sidereon.OrbitalElements.rv2coe/2,3`, `coe2rv/1,2`, and
   `Sidereon.Astro.Relative.mean_motion_from_state/1` now return the double nearest
   to the exact value of every element and component. Realistic angles change by up
@@ -444,7 +467,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     accept positions from 1e-9 km instead of 1e-8 km, and every angular momentum of
     a position and a velocity that are not on one line, instead of 1e-8 km^2/s or
     more.
-  - `rv2eq/2,3,4` and `mee2eq/1` accept open orbits next to the asymptote.
+  - `rv2eq/2,3,4`, `mee2eq/1`, `coe2eq/1,2`, `true_to_eccentric/2`,
+    `true_to_mean/2` and `propagate_kepler/2,3` accept open orbits next to the
+    asymptote.
   - `coe2mee/1,2` no longer reads `a`. `propagate_kepler/2,3` accepts circular and
     equatorial elements of type `:elliptical_inclined`, and circular ones of type
     `:elliptical_equatorial`.
@@ -458,11 +483,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - `coe2rv/1,2` and `coe2mee/1,2` refuse a negative eccentricity. `coe2eq/1,2`
     refused it already, and now does for circular orbit types too.
   - `coe2eq/1,2` and `coe2mee/1,2` refuse an inclination that does not fit the orbit
-    type, and, as `propagate_kepler/2,3` does, one outside `[0, pi]`. `coe2eq/1,2`
-    refuses an `a` whose sign does not fit the eccentricity.
-  - `coe2rv/1,2`, `coe2mee/1,2`, `mee2coe/1` and `mee2rv/1,2` refuse open orbits at
-    or beyond the asymptote. `propagate_kepler/2,3`, `coe2eq/1,2` and `mee2eq/1`
-    refuse open orbits with a radius of more than 1e9 times the semi-latus rectum.
+    type and one outside `[0, pi]`. `propagate_kepler/2,3` refuses an inclination
+    1e-10 rad or more outside `[0, pi]`. `coe2eq/1,2` refuses an `a` whose sign does
+    not fit the eccentricity.
+  - `coe2mee/1,2` and `mee2coe/1` refuse open orbits at or beyond the asymptote,
+    where `1 + e cos(nu) <= 0`. `coe2rv/1,2` and `mee2rv/1,2` refuse them too, and
+    orbits short of it with `1 + e cos(nu)` below 5e-31, which are parabolas within
+    1e-15 rad of the asymptote and had no finite result in 4.6.0. `mee2eq/1` refused
+    open orbits at or beyond the asymptote already, except within about 1e-11 rad of
+    it.
 - `Sidereon.IOD` (`gibbs/3`, `hgibbs/6`, `gauss/15`) now returns the double nearest
   to the exact value of every output. The gravitational parameter is exactly
   398600.4415 km^3/s^2, and the 5 degree limits and the determinant limit are
@@ -549,8 +578,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Pass searches (`Sidereon.Passes` `predict/4,5`, `predict_exact/4,5` and
   `predict_exact_with_validity/4,5`, and `Sidereon.Constellation` `passes/4,5`,
   `passes_detailed/4,5`, `exact_passes/4,5` and `exact_passes_detailed/4,5`) refuse
-  a request of more than 1e8 sampling steps, a century at one step a minute. 4.6.0
-  overflowed or ran without end for such mean motions, windows and steps.
+  a request of more than 1e8 sampling steps, a century at one step a minute. The
+  window, the step, the elevation mask, the mean motion or the eccentricity can cause
+  it, and the error of the exact searches names the field, such as
+  `"coarse_step_seconds"`. 4.6.0 overflowed, ran for a very long time or ran without
+  end for such requests.
   `Sidereon.Constellation.passes/4,5` leaves such a satellite out, and
   `exact_passes/4,5` returns the error.
 - Broadcast, SBAS and SSR sources measure a time that lies more than a week from the
@@ -560,8 +592,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   schedulers: position error metrics from a covariance, SP3 coverage, prediction
   and merge reports, product staleness selection, the checksum of a precise
   interpolant store, broadcast record and RINEX clock record lists, bias
-  notices, TLE file and CDM parsing, NTRIP and RTCM stream input, antenna
-  phase-center lookups, C/A code correlation and replicas, coverage masks, TEC
+  notices, TLE file and CDM parsing, NTRIP and RTCM stream input of more than
+  4 KiB at once, antenna phase-center lookups, C/A code correlation and replicas, coverage masks, TEC
   leveling, cycle-slip detection, smoother histories, RTK arcs, satellite event
   reports, archive listing lookups, terrain tile and horizon lists, IERS 2010
   orientation, copies and comparisons of Earth-orientation providers and of
@@ -737,6 +769,49 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `{:error, :invalid_input}` for refused elements. Before, they returned
   `{:ok, %{position_km: :error, velocity_km_s: :invalid_input}}`, and the
   variants with `!` returned that map.
+- **ARAIM could use a set of satellites that gives no position.** When the
+  satellites that remain without one fault mode all lie on one cone, for example at
+  one elevation, they do not determine a position. Rounding decided whether
+  `Sidereon.GNSS.ARAIM.araim/3`, `araim_with_algorithm/4` and `araim_detailed/4`
+  noticed this. With seven satellites, six of them at the same elevation, they
+  returned an HPL of 18.4 m and a VPL of 27.5 m as available, although no level
+  exists. The result is now unavailable with levels of `:infinity`. A fault mode is
+  monitorable when the line-of-sight components of the remaining satellites, taken
+  per receiver clock, differ from their mean by more than `2^-46` (root sum of
+  squares) along every direction. Levels for satellites close to one cone were too
+  small as well.
+- `Sidereon.GNSS.ARAIM.Row.from_az_el_deg/4,5` and `Geometry.from_az_el_deg/3`
+  return an error for a receiver or an angle outside its range. Before, they raised
+  `CaseClauseError`.
+- `Sidereon.Sidereal.filter/2,3` refuses a period of more than `2^32` sample
+  intervals with `{:error, :invalid_input}`. 4.6.0 took memory for every phase bin,
+  and very long periods ended the VM. A period for whose phase bins the system refuses
+  the memory returns the same error. Where the system grants more memory than it can
+  provide, a long period below that limit can still end the VM. The mean of samples
+  whose sum is beyond the range of a double is the exact mean rounded once, and
+  `:robust_mad` and `{:ewma, alpha}` also work where a difference of two samples is
+  beyond it. A series with a filtered sample beyond the range returns
+  `{:error, :invalid_input}`. 4.6.0 returned
+  `{:error, {:invalid_argument, :sidereal_filter_series}}` or, with `:robust_mad`,
+  wrong values in such cases.
+- `Sidereon.Sidereal.periodicity_strength/2,3` takes memory only for the phase bins
+  that hold samples. In 4.6.0 a period of very many sample intervals ended the VM.
+  Where a sum, median, spread or residual of samples near the largest double is beyond
+  the range of a double, the whole score is computed with 53 bits and an unbounded
+  exponent range. 4.6.0 could return a wrong score or
+  `{:error, {:invalid_argument, :sidereal_periodicity_strength}}` there. All other
+  scores are unchanged.
+- `Sidereon.Estimation.mad/1,2` and `mad_spread/1,2` give the spread of samples of
+  about `1.0e307` and more also where a sum or a deviation is beyond the range of a
+  double, and return an error for a spread that is itself beyond it. `ewma/3`,
+  `ewma_update/3`, `ewma_power_of_two/3` and `ewma_update_power_of_two/3` give the
+  exact update rounded once where the difference of their arguments is beyond the
+  range. 4.6.0 could raise `ArgumentError` in these cases.
+- `Sidereon.SourceLocalization.locate_source/3,4` refuses a solution whose cost,
+  optimality, condition number or GDOP is beyond the range of a double with
+  `{:error, {:invalid_input, field, "must be finite"}}`. 4.6.0 returned
+  `{:error, :initializer_singular}` for some of these and raised `ArgumentError`
+  for others.
 - These calls return an error when a number of the result is infinite or undefined
   as a double. Before, in 4.6.0 too, they raised `ArgumentError`:
   - `Sidereon.Astro.Equinoctial.mee2coe/1` for a parabolic orbit, whose semi-major
@@ -752,13 +827,24 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - `Sidereon.GNSS.PrecisePositioning.CycleSlip.melbourne_wubbena_cycles/1`,
     `geometry_free_m/1`, `update_melbourne_wubbena/2,3` and
     `update_geometry_free/3,4,5`, of kind `:non_finite_observation`.
+  - `Sidereon.GNSS.PrecisePositioning.TEC.level_slant_tec_arc/1,2`, of kind
+    `:non_finite_tec`.
   - `Sidereon.GNSS.PrecisePositioning.Kinematic.predict_kinematic_state/4,5`, of kind
     `:invalid_input`.
+  - The filter updates of `Sidereon.GNSS.Fusion` (`update_loose/2`, `update_tight/3`,
+    `update_stationary/1`, `update_non_holonomic/1` and their recorded and
+    time-synchronized forms), with `{:invalid_input, "result", "not finite"}`.
   - `Sidereon.GNSS.PrecisePositioning.RAIM.protection_levels/2,3` and
     `protection_levels_with_weights/3,4`, of kind `:numerical_protection_level`.
   - `Sidereon.GNSS.ARAIM.SatelliteIsmModel.add_v3_0/6`, with `:numerical_failure`.
   - `Sidereon.Forces.SolarRadiationPressure.with_pressure_and_spacecraft/5`, of kind
     `:invalid_input`.
+- The `ArgumentError` for a result with an infinite or undefined number now says so
+  in `Sidereon.GNSS.QC` `raim/1,2` and `raim_for_solution/1,2`,
+  `Sidereon.Forces.TwoBody.acceleration/2`, `Sidereon.Forces.J2.acceleration/2`,
+  `Sidereon.Iau2006Rotation` `to_itrs/2` and `to_gcrs/2`, and `Sidereon.RF`
+  `fspl_batch/2` and `link_margin_batch/1`. Before, its message was only "argument
+  error".
 - `Sidereon.solid_earth_tide/7,8` returns an error when a Sun or Moon position close
   to the geocenter gives a displacement that is not finite.
 - Heights from a DTED directory return an error when a tile file or directory cannot
@@ -768,8 +854,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `Sidereon.GNSS.RINEX.Observations.encode_crinex/1` and
   `Sidereon.GNSS.Data.newest_published_product/3` no longer fail in the native code
   on text with characters of more than one byte.
-- The undulations and height conversions of a regional geoid grid are finite for
-  finite longitudes above about 3e306 rad.
+- Geoid undulations and height conversions reduce a longitude of 2^55 rad (about
+  3.6e16) or more in magnitude as the exact value of the number given. 4.6.0 read an
+  unrelated meridian there, and a regional grid failed above about 3e306 rad.
 - `Sidereon.GNSS.SatelliteEvents.sp3_orbit_events/1,2` returns a
   `SatelliteEventError` of kind `:gap_fit_options`, with the refusal of the orbit
   fit in `detail.source`, when no samples can be fitted with the options in

@@ -5,6 +5,10 @@ defmodule Sidereon.GNSS.ARAIM do
   This module binds the core ARAIM multi-hypothesis snapshot solver. Callers
   provide receiver geometry and integrity support message records. Returned HPL,
   VPL, EMT, and accuracy sigmas are meters.
+
+  Results are exact for the given numbers and rounded once: the levels of
+  `:conservative` and `:maast_automatic` up, all other numbers to the nearest
+  double. See `araim/3` for input limits and times.
   """
 
   alias __MODULE__.{
@@ -74,6 +78,9 @@ defmodule Sidereon.GNSS.ARAIM do
       case NIF.araim_line_of_sight_from_az_el_deg(azimuth_deg / 1.0, elevation_deg / 1.0, receiver) do
         {e_x, e_y, e_z} ->
           {:ok, new(id, {e_x, e_y, e_z}, elevation_deg * :math.pi() / 180.0, system)}
+
+        {:error, _} = err ->
+          err
       end
     rescue
       e in ErlangError -> NifCall.error(e, __STACKTRACE__, :araim_line_of_sight_from_az_el_deg)
@@ -455,8 +462,9 @@ defmodule Sidereon.GNSS.ARAIM do
     @moduledoc """
     ARAIM integrity and continuity risk allocation.
 
-    PHMI and false-alert fields are probabilities. Protection levels returned by
-    the solver are meters.
+    PHMI and false-alert fields are probabilities, `0.0` where allowed or in
+    `[1.0e-100, 1.0)`; `Sidereon.GNSS.ARAIM.araim/3` lists where zero is allowed.
+    Protection levels returned by the solver are meters.
     """
 
     @enforce_keys [
@@ -549,7 +557,11 @@ defmodule Sidereon.GNSS.ARAIM do
     Per-hypothesis ARAIM monitor data.
 
     Sigma, bias, and threshold vectors are local `{east_m, north_m, up_m}` in
-    meters.
+    meters. `:monitorable` is false when the remaining satellites give no position:
+    along some direction, the line-of-sight components of the satellites of each
+    receiver clock deviate from their mean by at most `2^-46` (root sum of squares).
+    The three vectors of such a mode are infinite, which a float cannot hold, and
+    contain the largest double, `1.7976931348623157e308`, instead.
     """
 
     @enforce_keys [
@@ -588,9 +600,12 @@ defmodule Sidereon.GNSS.ARAIM do
 
     `:hpl_m`, `:vpl_m`, `:emt_m`, and sigma fields are meters. Positive-infinite
     HPL and VPL bounds are represented as `:infinity`; an unavailable result can
-    contain finite or unbounded bounds. `:available` is true when the
-    protection-level solve met the supplied allocation. `:availability` is kept
-    as an alias.
+    contain finite or unbounded bounds. The bound of an axis whose integrity
+    allocation is zero is `:infinity` in an available result too. `:available` is
+    true when the protection-level solve met the supplied allocation.
+    `:availability` is kept as an alias. `:p_unmonitored` is the probability of all
+    fault modes that are not monitored: those not listed, those that leave no
+    position, and those that the second pass removes.
     """
 
     alias Sidereon.GNSS.ARAIM.FaultMode
@@ -637,12 +652,15 @@ defmodule Sidereon.GNSS.ARAIM do
 
     - `:conservative` (default) selects the two-pass EU-US Working Group C
       Reference ADD v3.1 MHSS algorithm using the caller's `max_fault_order`.
+      VPL is the smallest double at which the integrity equation holds, and HPL
+      the exact root of the sum of squares of both horizontal levels, rounded up.
     - `:maast_automatic` selects the same two-pass ADD v3.1 MHSS algorithm with
       an automatic maximum fault order derived from the exact Poisson-binomial
       tail probability against `p_threshold_unmonitored` (WG-C Milestone 3
-      Report Annex A).
+      Report Annex A). Levels are rounded as those of `:conservative`.
     - `:add_first_pass` selects the single-pass ADD v3.1 / v3.0 equations
-      without second-pass double-counting removal.
+      without second-pass double-counting removal. HPL and VPL are the exact
+      levels rounded to the nearest double.
     """
     alias Sidereon.NIF
 
@@ -654,7 +672,15 @@ defmodule Sidereon.GNSS.ARAIM do
   end
 
   defmodule FaultModeStatus do
-    @moduledoc "Per-mode disposition aligned with `Sidereon.GNSS.ARAIM.Result.fault_modes`."
+    @moduledoc """
+    Per-mode disposition aligned with `Sidereon.GNSS.ARAIM.Result.fault_modes`.
+
+    - `:monitored` - kept in the final protection levels and monitor threshold.
+    - `:unmonitorable` - left out because the remaining satellites give no
+      position; see `Sidereon.GNSS.ARAIM.FaultMode`.
+    - `:removed_in_allocation` - gives a position, and was removed in the second
+      pass.
+    """
     @type t :: :monitored | :unmonitorable | :removed_in_allocation
   end
 
@@ -692,6 +718,22 @@ defmodule Sidereon.GNSS.ARAIM do
   HPL and VPL bounds are represented as `:infinity`; unavailable results can
   also contain finite bounds.
 
+  The given numbers are taken as exact, and every result is the exact one rounded
+  once: HPL and VPL up, all other numbers to the nearest double. Two jumps of the
+  risk whose separations and biases both differ, or the risk and its target, count
+  as equal if they agree to 3000 bits.
+
+  ## Time and memory
+
+  Both grow with the number of fault modes: tens of microseconds for ten
+  satellites, about 1 s and 0.1 GB for 150,000 modes, and up to 4 kB for each mode
+  in lists of millions. A level at the jump of a fault mode, or satellites placed
+  symmetrically, can take up to about 50 ms with a few modes, and line-of-sight
+  components or nominal biases that are not zero but below `1.0e-120` up to 0.5 s.
+  A list of fault modes that no memory can be reserved for returns
+  `{:error, :numerical_failure}`. A system that promises more memory than it has can
+  still end the VM.
+
   ## Input limits
 
     * Effective integrity and accuracy range sigmas must lie in `[1.0e-30, 1.0e30]` m
@@ -699,7 +741,8 @@ defmodule Sidereon.GNSS.ARAIM do
       ratio and largest-to-smallest accuracy sigma ratio across the geometry each
       at most `1.0e15`, nominal biases `b_nom_m` in `[0.0, 1.0e30]` m, and fault
       probabilities (`p_sat`, `p_const`) equal to `0.0` or in `[1.0e-100, 1.0)`.
-      Inputs outside these bounds return `{:error, :invalid_ism}`.
+      Inputs outside these bounds, and an accuracy sigma above the integrity sigma
+      of the same satellite, return `{:error, :invalid_ism}`.
     * Integrity and continuity budgets (`phmi_total`, `phmi_vert`, `phmi_hor`,
       `pfa_vert`, `pfa_hor`, `p_threshold_unmonitored`, `p_emt`) must be `0.0`
       where allowed (disabled axis, zero unmonitored or EMT threshold, or zero

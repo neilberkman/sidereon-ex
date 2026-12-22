@@ -96,4 +96,17 @@ defmodule Sidereon.EstimationPrimitivesTest do
     assert Estimation.cfar_ca_threshold(4, 0.001, 1.0e308) == not_finite
     assert Estimation.nis(1.0e150, 1.0) == {:ok, 1.0e150 * 1.0e150}
   end
+
+  test "spread and moving average near the largest double are finite or an error" do
+    max = 1.7976931348623157e308
+    assert {:ok, spread} = Estimation.mad_spread([1.0e308, 1.2e308, 1.1e308, 1.3e308])
+    assert_in_delta spread / 1.0e307, 1.482602218505602, 1.0e-12
+    assert {:error, reason} = Estimation.mad_spread([max, -max, max, -max])
+    assert inspect(reason) =~ "invalid_input"
+
+    assert {:ok, middle} = Estimation.ewma_update(max, -max, 0.5)
+    assert middle == 0.0
+    assert {:ok, quarter} = Estimation.ewma_update_power_of_two(max, -max, 2)
+    assert quarter == max / 2.0
+  end
 end

@@ -3614,6 +3614,7 @@ defmodule Sidereon.NIF do
   def ntrip_request_headers(_config), do: :erlang.nif_error(:nif_not_loaded)
   def ntrip_machine_new(_config), do: :erlang.nif_error(:nif_not_loaded)
   def ntrip_machine_push(_machine, _bytes), do: :erlang.nif_error(:nif_not_loaded)
+  def ntrip_machine_push_short(_machine, _bytes), do: :erlang.nif_error(:nif_not_loaded)
   def ntrip_machine_finish(_machine), do: :erlang.nif_error(:nif_not_loaded)
 
   def ntrip_machine_gga(_machine, _now_s, _position, _utc_seconds_of_day), do: :erlang.nif_error(:nif_not_loaded)
@@ -3628,6 +3629,7 @@ defmodule Sidereon.NIF do
   def ntrip_format_gga(_position, _utc_seconds_of_day), do: :erlang.nif_error(:nif_not_loaded)
   def rtcm_assembler_new, do: :erlang.nif_error(:nif_not_loaded)
   def rtcm_assembler_push(_assembler, _bytes), do: :erlang.nif_error(:nif_not_loaded)
+  def rtcm_assembler_push_short(_assembler, _bytes), do: :erlang.nif_error(:nif_not_loaded)
 
   def rtcm_decode_messages(_bytes), do: :erlang.nif_error(:nif_not_loaded)
 

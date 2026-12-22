@@ -25,6 +25,19 @@ pub(crate) fn invalid_input<E>(_err: E) -> rustler::Error {
     rustler::Error::Term(Box::new(atoms::invalid_input()))
 }
 
+/// `ArgumentError` with a message, for calls that return a bare value.
+#[derive(rustler::NifException)]
+#[module = "ArgumentError"]
+struct ArgumentError {
+    message: String,
+}
+
+pub(crate) fn argument_error(message: impl ToString) -> rustler::Error {
+    rustler::Error::RaiseTerm(Box::new(ArgumentError {
+        message: message.to_string(),
+    }))
+}
+
 /// Map a neutral-atmosphere boundary error to a specific raised atom, so the
 /// Elixir caller can distinguish a missing Ap history from a non-finite or
 /// out-of-domain input.

@@ -5,7 +5,7 @@
 //! outputs, surfaced here as the shared `:invalid_input` atom.
 
 use crate::errors;
-use rustler::{Error, NifResult};
+use rustler::NifResult;
 use sidereon_core::astro::rf::{self, LinkBudget};
 
 pub(crate) fn fspl_impl(distance_km: f64, frequency_mhz: f64) -> NifResult<f64> {
@@ -16,7 +16,7 @@ pub(crate) fn fspl_batch_impl(distances_km: Vec<f64>, frequency_mhz: f64) -> Nif
     rf::fspl_batch(&distances_km, frequency_mhz)
         .into_iter()
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|_| Error::BadArg)
+        .map_err(errors::argument_error)
 }
 
 pub(crate) fn eirp_impl(tx_power_dbm: f64, tx_antenna_gain_dbi: f64) -> NifResult<f64> {
@@ -67,7 +67,7 @@ pub(crate) fn link_margin_batch_impl(
     rf::link_margin_batch(&budgets)
         .into_iter()
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|_| Error::BadArg)
+        .map_err(errors::argument_error)
 }
 
 pub(crate) fn wavelength_impl(frequency_hz: f64) -> NifResult<f64> {

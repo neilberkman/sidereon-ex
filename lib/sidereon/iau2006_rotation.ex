@@ -131,6 +131,9 @@ defmodule Sidereon.Iau2006Rotation do
 
   @doc """
   Rotate a geocentric vector from GCRS to ITRS, preserving its units.
+
+  Raises `ArgumentError` when a component of the result is outside the range of a
+  double.
   """
   @spec to_itrs(t(), vector()) :: {float(), float(), float()}
   def to_itrs(%__MODULE__{handle: handle}, {x, y, z}),
@@ -138,6 +141,9 @@ defmodule Sidereon.Iau2006Rotation do
 
   @doc """
   Rotate a geocentric vector from ITRS to GCRS, preserving its units.
+
+  Raises `ArgumentError` when a component of the result is outside the range of a
+  double.
   """
   @spec to_gcrs(t(), vector()) :: {float(), float(), float()}
   def to_gcrs(%__MODULE__{handle: handle}, {x, y, z}),
