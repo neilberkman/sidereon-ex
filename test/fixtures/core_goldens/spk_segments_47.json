@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 78d6e131d72d2341f4e0813afcd3f7ecdf6aed85 astro::spk segment types 1, 5, 8, 9, 12-15, 17-19 (LE/BE) and Galileo Type 1",
+  "source": "sidereon-core 4.7.0 astro::spk segment types 1, 5, 8, 9, 12-15, 17-19 (LE/BE) and Galileo Type 1",
   "segment_count": 43,
   "segment_cases": [
     {

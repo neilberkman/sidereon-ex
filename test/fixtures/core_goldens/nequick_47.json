@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 78d6e131d72d2341f4e0813afcd3f7ecdf6aed85 NeQuick-G slant TEC, delay and solves, exact and fast",
+  "source": "sidereon-core 4.7.0 NeQuick-G slant TEC, delay and solves, exact and fast",
   "satellites": [
     "G02",
     "G05",

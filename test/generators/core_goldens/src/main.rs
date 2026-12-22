@@ -5,7 +5,7 @@
 //! Run from this directory with the published core version in `Cargo.lock`.
 //!
 //! ```text
-//! SIDEREON_CORE_REV=4.6.0 cargo run --locked --release -- ../../fixtures
+//! SIDEREON_CORE_REV=4.7.0 cargo run --locked --release -- ../../fixtures
 //! ```
 //!
 //! Each golden holds the inputs the test hands to the binding and the core's

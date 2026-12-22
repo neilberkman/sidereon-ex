@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 78d6e131d72d2341f4e0813afcd3f7ecdf6aed85 SBAS fast and long-term corrections",
+  "source": "sidereon-core 4.7.0 SBAS fast and long-term corrections",
   "rows": [
     {
       "limit_s": null,

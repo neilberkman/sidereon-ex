@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 78d6e131d72d2341f4e0813afcd3f7ecdf6aed85 satellite_events::sp3_orbit_events refusals of gap-fit options",
+  "source": "sidereon-core 4.7.0 satellite_events::sp3_orbit_events refusals of gap-fit options",
   "refusals": {
     "space_weather_without_drag": {
       "message": "orbit fit across gaps refused: orbit-fit propagation refused: Invalid input: space weather source without drag",

@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.7.0] - 2026-12-22
+
 ### Added
 
 - `:nequick_g_arithmetic` chooses the arithmetic of the 3D NeQuick-G model:
@@ -538,6 +540,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Two outputs contain the engine version and change with 4.7.0 for identical
+  inputs: the scenario results (`engine_version` and, through it,
+  `determinism_fingerprint`), and the default NTRIP `User-Agent`, now
+  `sidereon/4.7.0`.
 - **Protection levels could be too small.** With several constellations or very
   uneven fault probabilities, `Sidereon.GNSS.ARAIM.araim/3`,
   `araim_with_algorithm/4`, and `araim_detailed/4` (`:conservative` and
@@ -791,8 +797,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   can wait while all dirty CPU schedulers are busy.
 - Loading, aligning and merging an SP3 product builds an index for its queries,
   which takes 4 to 8% more memory per product.
-- Upgraded the engine dependencies.
-- Upgraded engine dependencies to revision `f0fe72d92fd0541c867093e6a074befef2382126`:
+- The engine dependencies are `sidereon` 4.7.0, `sidereon-core` 4.7.0 and
+  `trust-region-least-squares` 0.14.0, with these changes:
   - `Sidereon.GNSS.Broadcast.parse/2` and `load/2` retain RINEX 4 BeiDou
     B-CNAV1/2/3 (`CNV1`, `CNV2`, `CNV3`) and NavIC L1 (`L1NV`) ephemeris records
     alongside legacy records while preserving default `:legacy` selection and
@@ -813,7 +819,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     refused with `:non_finite_input` or `:non_finite_result`.
   - `Sidereon.Ephemeris` evaluates Type 21 Modified Difference Arrays of a high
     order, for which a factorial overflowed before.
-- Upgraded engine dependencies to revision `3a77edb9d44e4647e548e8359b1be1dd735d369d`:
   - `Sidereon.GNSS.DGNSS` (`corrections/4,5`, `apply/2`, and `position/5,6`)
     rejects duplicate base observations or correction keys whose tokens parse
     to the same satellite (including distinct spellings such as `"G05"` and
