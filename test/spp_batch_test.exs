@@ -108,6 +108,33 @@ defmodule Sidereon.GNSS.Positioning.BatchTest do
              Positioning.solve_batch(ctx.sp3, requests, ctx.opts ++ [parallel: :yes])
   end
 
+  test "batch-wide options are checked before the epochs, with an empty list too", ctx do
+    bad = [
+      nequick_g_arithmetic: :bogus,
+      troposphere_model: :bogus,
+      qzss_clock: :bogus,
+      pseudorange_code: :bogus,
+      galileo_nequick: :bogus,
+      glonass_channels: :bogus,
+      max_pdop: -1.0,
+      coarse_search: 0,
+      huber: :bogus
+    ]
+
+    modes = [[parallel: true], [parallel: false], [robust: true, unsafe_unit_weights: true]]
+
+    for {key, value} <- bad,
+        mode <- modes,
+        requests <- [[], [{ctx.observations, @epoch}], [{ctx.observations, :bad}]] do
+      expected = Positioning.solve(ctx.sp3, ctx.observations, @epoch, [{key, value} | ctx.opts])
+      assert {:error, _reason} = expected
+      assert Positioning.solve_batch(ctx.sp3, requests, [{key, value} | ctx.opts ++ mode]) == expected
+    end
+
+    assert Positioning.solve_batch(ctx.sp3, [], ctx.opts) == {:ok, []}
+    assert Positioning.solve_batch(ctx.sp3, [], [robust: true] ++ ctx.opts) == {:ok, []}
+  end
+
   # Decode an IEEE-754 double from its raw big-endian 8-byte hex string.
   defp hex_to_float("0x" <> hex) do
     bytes = hex |> String.pad_leading(16, "0") |> Base.decode16!(case: :mixed)

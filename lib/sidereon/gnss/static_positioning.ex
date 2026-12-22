@@ -120,14 +120,23 @@ defmodule Sidereon.GNSS.StaticPositioning do
             required(:observations) => [Positioning.observation()],
             required(:epoch) => Positioning.epoch(),
             optional(:weights) => [number()],
-            optional(:clock_initial_m) => number()
+            optional(:clock_initial_m) => number(),
+            optional(:opts) => keyword()
           }
           | {[Positioning.observation()], Positioning.epoch()}
           | {[Positioning.observation()], Positioning.epoch(), keyword()}
 
-  @typedoc "A core static-positioning refusal with its owned fields and nested cause."
+  @typedoc """
+  A refusal of a static solve: an option or an epoch that the call does not
+  accept, or a core refusal with its owned fields and nested cause.
+  """
   @type static_solve_error ::
-          :empty_epochs
+          {:invalid_option, atom()}
+          | {:unsupported_option, atom()}
+          | :invalid_epoch
+          | Time.epoch_error()
+          | Sidereon.argument_error()
+          | :empty_epochs
           | {:missing_galileo_nequick_coefficients, non_neg_integer()}
           | {:invalid_input, String.t(), String.t()}
           | {:epoch_input, non_neg_integer(), nested_spp_error()}
