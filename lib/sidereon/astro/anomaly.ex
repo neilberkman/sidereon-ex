@@ -50,7 +50,8 @@ defmodule Sidereon.Astro.Anomaly do
 
   Input range: eccentricity in `[0, 1.0e6]` and true anomaly up to `1.0e9` rad in
   magnitude. A parabolic or hyperbolic true anomaly must keep `1 + e cos(nu)` at
-  `1.0e-9` or more, which excludes the asymptote.
+  `1.0e-9` or more, a radius of at most `1.0e9` times the semi-latus rectum, which
+  excludes the asymptote. Whole turns may be added to it.
   """
   @spec true_to_eccentric(number(), number()) :: scalar_result()
   def true_to_eccentric(true_anom, ecc), do: scalar(:anomaly_true_to_eccentric, true_anom, ecc)
@@ -69,7 +70,8 @@ defmodule Sidereon.Astro.Anomaly do
 
   Input range: eccentricity in `[0, 1.0e6]` and true anomaly up to `1.0e9` rad in
   magnitude. A parabolic or hyperbolic true anomaly must keep `1 + e cos(nu)` at
-  `1.0e-9` or more, which excludes the asymptote.
+  `1.0e-9` or more, a radius of at most `1.0e9` times the semi-latus rectum, which
+  excludes the asymptote. Whole turns may be added to it.
   """
   @spec true_to_mean(number(), number()) :: scalar_result()
   def true_to_mean(true_anom, ecc), do: scalar(:anomaly_true_to_mean, true_anom, ecc)
@@ -95,10 +97,12 @@ defmodule Sidereon.Astro.Anomaly do
   @doc """
   Propagate classical elements by `dt_s` under two-body Kepler motion.
 
-  Input range: `p` and the magnitude of the semi-major axis in
-  `[1.0e-9, 1.0e15]` km, `mu` in `[1.0e-9, 1.0e15]` km^3/s^2, `dt_s` zero or of
-  magnitude `[1.0e-9, 1.0e15]` s, eccentricity in `[0, 1.0e6]`, inclination in
-  `[0, pi]`, and angles up to `1.0e9` rad. The mean anomaly swept by an ellipse
+  Input range: `p` in `[1.0e-9, 1.0e15]` km, semi-major axis of magnitude
+  `[1.0e-21, 1.0e25]` km (not read for a parabolic orbit), `mu` in
+  `[1.0e-9, 1.0e15]` km^3/s^2, `dt_s` zero or of magnitude `[1.0e-9, 1.0e15]` s,
+  eccentricity in `[0, 1.0e6]`, inclination in `[0, pi]`, angles up to `1.0e9`
+  rad, and an open-orbit true anomaly as `true_to_eccentric/2`. The mean anomaly
+  swept by an ellipse
   must not exceed `1.0e9` rad, and that reached on an open orbit must not exceed
   `1.0e24`.
   """

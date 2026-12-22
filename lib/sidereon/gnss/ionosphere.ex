@@ -190,8 +190,8 @@ defmodule Sidereon.GNSS.Ionosphere do
       any other option, returns `{:error, {:invalid_option, key}}`.
 
   `:exact` returns the exact value of the published equations for the given
-  inputs, rounded once to the nearest double. One ray takes about 0.6 ms on an
-  Apple M4 core.
+  inputs, rounded once to the nearest double. One ray from the ground takes about
+  0.6 ms on an Apple M4 core, and one in a hundred more than 1 ms.
 
   `:fast` uses double arithmetic, about 0.1 ms per ray. In a million random rays
   from the ground to navigation satellites the largest error found was about
