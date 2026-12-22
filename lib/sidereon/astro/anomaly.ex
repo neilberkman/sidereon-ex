@@ -68,10 +68,7 @@ defmodule Sidereon.Astro.Anomaly do
   @doc """
   True anomaly to mean anomaly.
 
-  Input range: eccentricity in `[0, 1.0e6]` and true anomaly up to `1.0e9` rad in
-  magnitude. A parabolic or hyperbolic true anomaly must keep `1 + e cos(nu)` at
-  `1.0e-9` or more, a radius of at most `1.0e9` times the semi-latus rectum, which
-  excludes the asymptote. Whole turns may be added to it.
+  Input range: as `true_to_eccentric/2`.
   """
   @spec true_to_mean(number(), number()) :: scalar_result()
   def true_to_mean(true_anom, ecc), do: scalar(:anomaly_true_to_mean, true_anom, ecc)

@@ -160,4 +160,12 @@ defmodule Sidereon.SourceLocalizationTest do
     assert_in_delta c11, 0.005, 1.0e-15
     assert_in_delta crlb.covariance.origin_time_s2, 0.000025, 1.0e-18
   end
+
+  test "a solution outside the range of a double returns an error" do
+    sensors = Enum.map([[0.0, 0.0], [1000.0, 0.0], [0.0, 800.0], [900.0, 900.0]], &SourceLocalization.sensor/1)
+    times = [5.167613720075248, 180.0, 1.0e155, 6.580201435230742]
+
+    assert {:error, {:invalid_input, "result", "not finite"}} =
+             SourceLocalization.locate_source(sensors, times, 1.0e-160, mode: {:tdoa, 0}, timing_sigma_s: 0.001)
+  end
 end

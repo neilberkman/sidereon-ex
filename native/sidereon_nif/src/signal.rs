@@ -5,6 +5,7 @@
 //! shapes. C/A generation, sampled replicas, coherent correlation, acquisition,
 //! and loss/SNR formulas live in the crate.
 
+use crate::finite::finite_or;
 use rustler::{Encoder, Env, NifResult, Term};
 use sidereon_core::signal::{
     self,
@@ -288,7 +289,15 @@ fn signal_analysis_modulation_code_rate_hz<'a>(
         Ok(modulation) => modulation,
         Err(err) => return encode_analysis_error(env, err),
     };
-    encode_analysis_result(env, || modulation.code_rate_hz())
+    encode_analysis_result(env, || {
+        let error = SignalAnalysisError::InvalidInput {
+            field: "code_rate_hz",
+            reason: "not finite",
+        };
+        modulation
+            .code_rate_hz()
+            .and_then(|rate| finite_or(rate, error))
+    })
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]

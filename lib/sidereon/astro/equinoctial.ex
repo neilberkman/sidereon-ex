@@ -102,7 +102,8 @@ defmodule Sidereon.Astro.Equinoctial do
 
   Input range: `p` in `[1.0e-9, 1.0e15]` km, eccentricity up to `1.0e6`, true
   longitude up to `1.0e9` rad, short of the asymptote for an eccentricity of one or
-  more.
+  more. A parabolic orbit, whose semi-major axis is infinite, returns
+  `{:error, {:invalid_argument, :equinoctial_mee2coe}}`.
   """
   @spec mee2coe(ModifiedEquinoctialElements.t()) ::
           {:ok, OrbitalElements.t()} | error()
@@ -198,9 +199,17 @@ defmodule Sidereon.Astro.Equinoctial do
   def eq2mee!(eq), do: bang(eq2mee(eq))
   def mee2eq!(mee), do: bang(mee2eq(mee))
 
-  defp call_eq(fun, args), do: decode(apply(NIF, fun, args), &to_eq/1)
-  defp call_mee(fun, args), do: decode(apply(NIF, fun, args), &to_mee/1)
-  defp call_classical(fun, args), do: decode(apply(NIF, fun, args), &to_classical/1)
+  defp call_eq(fun, args), do: call(fun, args, &to_eq/1)
+  defp call_mee(fun, args), do: call(fun, args, &to_mee/1)
+  defp call_classical(fun, args), do: call(fun, args, &to_classical/1)
+
+  # An element that is infinite or undefined has no BEAM float, and encoding it
+  # fails the call.
+  defp call(fun, args, mapper) do
+    decode(apply(NIF, fun, args), mapper)
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, fun)
+  end
 
   defp decode({:ok, fields}, mapper), do: {:ok, mapper.(fields)}
   defp decode({:error, reason}, _mapper), do: {:error, reason}

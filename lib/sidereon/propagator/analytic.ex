@@ -71,7 +71,11 @@ defmodule Sidereon.Propagator.Analytic do
       NIF.analytic_circular_elements_to_cartesian(elements, mu_km3_s2 / 1.0) |> Analytic.decode()
     end
 
-    @doc "Return the magnitude of the eccentricity vector."
+    @doc """
+    Return the magnitude of the eccentricity vector.
+
+    Raises `ArgumentError` when it is outside the range of a double.
+    """
     @spec eccentricity(t()) :: float()
     def eccentricity(%__MODULE__{} = elements), do: NIF.analytic_eccentricity(elements)
   end

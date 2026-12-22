@@ -173,6 +173,19 @@ fn araim_add_v3_0<'a>(
     let system = system_from_term(&system)?;
     Ok(
         match SatelliteIsmModel::add_v3_0(system, elevation, ura, ure, bias, p_sat) {
+            // The square of a large sigma overflows; the terms are unusable then.
+            Ok(m)
+                if [m.effective_sigma_int_m, m.effective_sigma_acc_m]
+                    .into_iter()
+                    .flatten()
+                    .any(|sigma| !sigma.is_finite()) =>
+            {
+                (
+                    atoms::error(),
+                    error_term(env, AraimError::NumericalFailure),
+                )
+                    .encode(env)
+            }
             Ok(m) => (
                 atoms::ok(),
                 (

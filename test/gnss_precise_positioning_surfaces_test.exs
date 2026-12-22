@@ -255,6 +255,26 @@ defmodule Sidereon.GNSS.PrecisePositioningSurfacesTest do
     assert [accuracy.hpl_m, accuracy.vpl_m] === CoreGolden.f(expected["accuracy"])
   end
 
+  test "RAIM reports protection levels outside the range of a double" do
+    geometry =
+      for {line, i} <-
+            Enum.with_index(
+              [{0.63, 0.46, 0.62}, {-0.77, 0.42, 0.48}, {0.4, -0.78, 0.49}, {-0.69, -0.53, 0.5}, {0.68, -0.47, 0.55}],
+              1
+            ) do
+        %{satellite_id: "G0#{i}", line_of_sight: line}
+      end
+
+    receiver = {0.97, 0.22, 0.0}
+    config = %{RAIM.config() | measurement_sigma_m: 1.0e308}
+
+    assert {:error, %RAIM.Error{kind: :numerical_protection_level}} =
+             RAIM.protection_levels(geometry, receiver, config)
+
+    assert {:error, %RAIM.Error{kind: :numerical_protection_level}} =
+             RAIM.protection_levels_with_weights(geometry, [0.1, 0.2, 0.15, 0.3, 0.12], receiver, config)
+  end
+
   test "RAIM reports residual degrees of freedom beyond the core limit" do
     rows = [
       %{satellite_id: "G01", line_of_sight: {1.0, 0.0, 0.0}},
@@ -290,5 +310,28 @@ defmodule Sidereon.GNSS.PrecisePositioningSurfacesTest do
 
     assert to_string(error) ==
              "invalid kinematic PPP input kinematic PPP covariance row count: must match state dimension"
+  end
+
+  test "results outside the range of a double return an error" do
+    far = %{@zero | phi1_cyc: 1.7e308, phi2_cyc: -1.7e308, f1_hz: 3.1e8, f2_hz: 3.0e8}
+
+    assert {:error, %CycleSlip.Error{kind: :non_finite_observation}} = CycleSlip.melbourne_wubbena_cycles(far)
+    assert {:error, %CycleSlip.Error{kind: :non_finite_observation}} = CycleSlip.geometry_free_m(far)
+
+    assert {:error, %CycleSlip.Error{kind: :non_finite_observation}} =
+             CycleSlip.update_melbourne_wubbena(CycleSlip.state(), far)
+
+    assert {:error, %CycleSlip.Error{kind: :non_finite_observation}} =
+             CycleSlip.update_geometry_free(CycleSlip.state(), far, 0.0)
+
+    config = Kinematic.config()
+
+    fast = %{
+      config
+      | motion: %{model: :constant_velocity, velocity_m_s: {1.0e308, 0.0, 0.0}}
+    }
+
+    assert {:error, %Kinematic.Error{kind: :invalid_input, field: "predicted state"}} =
+             Kinematic.predict_kinematic_state(config.initial_state, config.initial_covariance_m2, 10.0, [], fast)
   end
 end

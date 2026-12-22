@@ -1951,6 +1951,8 @@ defmodule Sidereon.GNSS.Broadcast do
 
   @doc """
   Time-dependent CNAV URA_NED bound in metres.
+
+  Raises `ArgumentError` when the bound is outside the range of a double.
   """
   @spec cnav_ura_ned(CnavParameters.t(), WeekTow.t()) :: float() | nil
   def cnav_ura_ned(%CnavParameters{} = cnav, %WeekTow{} = time) do

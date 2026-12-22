@@ -716,4 +716,17 @@ defmodule Sidereon.ForceModelsTest do
 
   defp state([epoch, position, velocity]),
     do: {CoreGolden.f(epoch), CoreGolden.tuple3(position), CoreGolden.tuple3(velocity)}
+
+  test "an area-to-mass ratio outside the range of a double is refused" do
+    assert {:error, %Forces.PropagationError{kind: :invalid_input, message: message}} =
+             Forces.SolarRadiationPressure.with_pressure_and_spacecraft(
+               1.25,
+               15.0,
+               5.0e-324,
+               4.56e-6,
+               149_597_870_700.0
+             )
+
+    assert message =~ "area_to_mass_m2_kg"
+  end
 end

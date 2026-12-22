@@ -14,6 +14,9 @@ defmodule Sidereon.GNSSSignalAnalysisTest do
       assert {:ok, "BPSK(n)"} = Analysis.label(Analysis.bpsk1())
       assert {:ok, 1_023_000.0} = Analysis.code_rate_hz(Analysis.bpsk1())
 
+      assert {:error, {:invalid_input, "code_rate_hz", "not finite"}} =
+               Analysis.code_rate_hz(Analysis.bpsk(1.0e308))
+
       assert {:ok, boc_cosine_psd} = Analysis.signal_psd_hz(Analysis.boc_cosine(10, 5), 10.0 * ref)
       assert_close(boc_cosine_psd, 7.923455221297185e-8, 1.0e-20)
 

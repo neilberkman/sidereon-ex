@@ -3,6 +3,7 @@
 //! The numerical work is delegated to `sidereon-core::estimation`; this file
 //! only translates tuple terms and stable error reasons.
 
+use crate::finite::Finite;
 use rustler::{Encoder, Env, Term};
 use sidereon_core::estimation::{
     alpha_beta_apply_measurement, alpha_beta_filter_step, alpha_beta_predict,
@@ -238,11 +239,21 @@ fn encode_result<'a, T, U, F>(
     mapper: F,
 ) -> Term<'a>
 where
-    U: Encoder,
+    U: Encoder + Finite,
     F: FnOnce(T) -> U,
 {
+    let result = result.map(mapper).and_then(|value| {
+        if value.all_finite() {
+            Ok(value)
+        } else {
+            Err(PrimitiveError::InvalidInput {
+                field: "result",
+                reason: "not finite",
+            })
+        }
+    });
     match result {
-        Ok(value) => (atoms::ok(), mapper(value)).encode(env),
+        Ok(value) => (atoms::ok(), value).encode(env),
         Err(error) => (atoms::error(), primitive_error_reason(error)).encode(env),
     }
 }

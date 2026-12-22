@@ -455,10 +455,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Two-body conversions refuse some inputs that 4.6.0 accepted:
   - `coe2rv/1,2`, `coe2eq/1,2` and `coe2mee/1,2` refuse a circular orbit type with
     an eccentricity of 1e-10 or more.
-  - `coe2eq/1,2` and `coe2mee/1,2` refuse a negative eccentricity, an inclination
-    that does not fit the orbit type, and, as `propagate_kepler/2,3` does, one
-    outside `[0, pi]`. `coe2eq/1,2` refuses an `a` whose sign does not fit the
-    eccentricity.
+  - `coe2rv/1,2` and `coe2mee/1,2` refuse a negative eccentricity. `coe2eq/1,2`
+    refused it already, and now does for circular orbit types too.
+  - `coe2eq/1,2` and `coe2mee/1,2` refuse an inclination that does not fit the orbit
+    type, and, as `propagate_kepler/2,3` does, one outside `[0, pi]`. `coe2eq/1,2`
+    refuses an `a` whose sign does not fit the eccentricity.
   - `coe2rv/1,2`, `coe2mee/1,2`, `mee2coe/1` and `mee2rv/1,2` refuse open orbits at
     or beyond the asymptote. `propagate_kepler/2,3`, `coe2eq/1,2` and `mee2eq/1`
     refuse open orbits with a radius of more than 1e9 times the semi-latus rectum.
@@ -736,6 +737,28 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `{:error, :invalid_input}` for refused elements. Before, they returned
   `{:ok, %{position_km: :error, velocity_km_s: :invalid_input}}`, and the
   variants with `!` returned that map.
+- These calls return an error when a number of the result is infinite or undefined
+  as a double. Before, in 4.6.0 too, they raised `ArgumentError`:
+  - `Sidereon.Astro.Equinoctial.mee2coe/1` for a parabolic orbit, whose semi-major
+    axis is infinite, with `{:invalid_argument, :equinoctial_mee2coe}`. The other
+    conversions of the module that raised for arguments of a wrong type return such
+    an error too.
+  - `Sidereon.Estimation.normalized_innovation/2`, `nis/2`, `nis_statistic/2`,
+    `nis_gate/4`, `nis_gate_test/4`, `alpha_beta_predict/2`,
+    `alpha_beta_apply_measurement/4`, `alpha_beta_filter_step/4` and
+    `cfar_ca_threshold/3`, with `{:invalid_input, "result", "not finite"}`.
+  - `Sidereon.GNSS.Signal.Analysis.code_rate_hz/1`, with
+    `{:invalid_input, "code_rate_hz", "not finite"}`.
+  - `Sidereon.GNSS.PrecisePositioning.CycleSlip.melbourne_wubbena_cycles/1`,
+    `geometry_free_m/1`, `update_melbourne_wubbena/2,3` and
+    `update_geometry_free/3,4,5`, of kind `:non_finite_observation`.
+  - `Sidereon.GNSS.PrecisePositioning.Kinematic.predict_kinematic_state/4,5`, of kind
+    `:invalid_input`.
+  - `Sidereon.GNSS.PrecisePositioning.RAIM.protection_levels/2,3` and
+    `protection_levels_with_weights/3,4`, of kind `:numerical_protection_level`.
+  - `Sidereon.GNSS.ARAIM.SatelliteIsmModel.add_v3_0/6`, with `:numerical_failure`.
+  - `Sidereon.Forces.SolarRadiationPressure.with_pressure_and_spacecraft/5`, of kind
+    `:invalid_input`.
 - `Sidereon.solid_earth_tide/7,8` returns an error when a Sun or Moon position close
   to the geocenter gives a displacement that is not finite.
 - Heights from a DTED directory return an error when a tile file or directory cannot

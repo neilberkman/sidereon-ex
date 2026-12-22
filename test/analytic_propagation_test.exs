@@ -195,4 +195,17 @@ defmodule Sidereon.AnalyticPropagationTest do
     [a, e, i, arg, raan, m] = CoreGolden.f(values)
     %KeplerianElements{a_km: a, e: e, i_rad: i, arg_perigee_rad: arg, raan_rad: raan, mean_anomaly_rad: m}
   end
+
+  test "eccentricity/1 raises when the magnitude is outside the range of a double" do
+    elements = %CircularElements{
+      a_km: 7200.0,
+      ex: 1.0e308,
+      ey: 1.7e308,
+      i_rad: 0.62,
+      raan_rad: 1.2,
+      mean_latitude_argument_rad: 0.15
+    }
+
+    assert_raise ArgumentError, fn -> CircularElements.eccentricity(elements) end
+  end
 end
