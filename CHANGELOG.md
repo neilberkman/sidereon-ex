@@ -465,6 +465,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and `cw_propagate/3` by up to 2e-11 relative in position norm and 4e-12 in
   velocity norm, returns the exact input state at `dt = 0`, and refuses
   extreme-scale states whose true propagated coordinates overflow binary64.
+- `Sidereon.GNSS.Positioning.solve_batch/2,3` checks the batch-wide options before
+  the epochs. A bad `:nequick_g_arithmetic`, `:galileo_nequick`,
+  `:beidou_klobuchar`, `:sbas_iono_grid`, `:troposphere_model`, `:qzss_clock`,
+  `:pseudorange_code` or `:glonass_channels` is refused with an empty list too, and
+  with `robust: true` it fails the whole call instead of every epoch.
 - Upgraded engine dependencies to revision `4ffa8c41f4f44da4548cddd043e8d7d4dcff51f7`.
 - Upgraded engine dependencies to revision `f0fe72d92fd0541c867093e6a074befef2382126`:
   - `Sidereon.GNSS.Broadcast.parse/2` and `load/2` retain RINEX 4 BeiDou

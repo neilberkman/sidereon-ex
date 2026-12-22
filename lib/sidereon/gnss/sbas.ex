@@ -1575,6 +1575,8 @@ defmodule Sidereon.GNSS.SBAS do
     :pseudorange_code
   ]
 
+  @spec solve_broadcast(Broadcast.t(), t(), String.t(), [{String.t(), number()}], epoch(), keyword()) ::
+          {:ok, map()} | {:error, term()}
   def solve_broadcast(broadcast, store, geo_id, observations, epoch, opts \\ [])
 
   def solve_broadcast(%Broadcast{handle: broadcast}, %__MODULE__{handle: store}, geo_id, observations, epoch, opts)

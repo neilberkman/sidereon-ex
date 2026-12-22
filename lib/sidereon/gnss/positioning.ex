@@ -1160,9 +1160,12 @@ defmodule Sidereon.GNSS.Positioning do
       pool (default `true`). Element `i` is byte-for-byte identical to the serial
       result; this only changes throughput. Set `false` to force the serial path.
 
-  A batch-wide configuration error (a malformed `:huber`, `:coarse_search`,
-  `:max_pdop`, `:parallel`, `:glonass_channels`, `:pseudorange_code`, model selectors, or an unparseable epoch) fails
-  the whole call with `{:error, reason}` rather than producing a partial list.
+  A batch-wide configuration error (a malformed `:robust`, `:huber`,
+  `:coarse_search`, `:max_pdop`, `:parallel`, `:glonass_channels`,
+  `:pseudorange_code` or model selector) fails the whole call with
+  `{:error, reason}`, with an empty `requests` list too and before any epoch is
+  read. Without `:robust`, a malformed epoch or `epoch_opts` value fails the whole
+  call as well; with it, that epoch alone returns an error.
 
   Returns `{:ok, [per_epoch_result]}` or `{:error, reason}`.
   """
@@ -1209,20 +1212,24 @@ defmodule Sidereon.GNSS.Positioning do
   end
 
   defp run_robust_batch(source, requests, opts) do
-    results =
-      Enum.map(requests, fn
-        {observations, epoch} ->
-          solve(source, observations, epoch, opts)
+    with {:ok, _validation_tuple} <- validation_policy_options(opts),
+         {:ok, _models} <- epoch_model_options(opts) do
+      results =
+        Enum.map(requests, fn
+          {observations, epoch} ->
+            solve(source, observations, epoch, opts)
 
-        {observations, epoch, epoch_opts} when is_list(epoch_opts) ->
-          solve(source, observations, epoch, Keyword.merge(opts, epoch_opts))
-      end)
+          {observations, epoch, epoch_opts} when is_list(epoch_opts) ->
+            solve(source, observations, epoch, Keyword.merge(opts, epoch_opts))
+        end)
 
-    {:ok, results}
+      {:ok, results}
+    end
   end
 
   defp run_batch(handle, requests, opts, coarse, parallel?) do
     with {:ok, validation_tuple} <- validation_policy_options(opts),
+         {:ok, _models} <- epoch_model_options(opts),
          {:ok, epochs} <- build_batch_epochs(requests, opts) do
       nif = if parallel?, do: :spp_solve_batch_parallel, else: :spp_solve_batch_serial
 
@@ -1244,6 +1251,24 @@ defmodule Sidereon.GNSS.Positioning do
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :spp_solve_batch)
+  end
+
+  # The options that an epoch may override. The batch-wide values are read once
+  # before the epochs, so that a batch without epochs refuses them as well.
+  defp epoch_model_options(opts) do
+    with {:ok, pseudorange_code} <- pseudorange_code_option(opts),
+         {:ok, qzss_clock, troposphere_model} <- model_options(opts),
+         {:ok, extra_iono} <- extra_iono_options(opts),
+         {:ok, glonass_channels} <- validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})) do
+      {:ok,
+       %{
+         pseudorange_code: pseudorange_code,
+         qzss_clock: Atom.to_string(qzss_clock),
+         troposphere_model: Atom.to_string(troposphere_model),
+         extra_iono: extra_iono,
+         glonass_channels: glonass_channels
+       }}
+    end
   end
 
   # Build the per-epoch NIF input maps, aborting on the first configuration error
@@ -1269,16 +1294,12 @@ defmodule Sidereon.GNSS.Positioning do
        when is_list(observations) and is_list(epoch_opts) do
     opts = Keyword.merge(base_opts, epoch_opts)
 
-    with {:ok, pseudorange_code} <- pseudorange_code_option(opts),
-         {:ok, qzss_clock, troposphere_model} <- model_options(opts),
-         {:ok, extra_iono} <- extra_iono_options(opts),
-         {:ok, glonass_channels} <-
-           validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})),
+    with {:ok, models} <- epoch_model_options(opts),
          {:ok, t_rx_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch),
          {:ok, second_of_day} <- Time.second_of_day(epoch),
          {:ok, day_of_year} <- Time.day_of_year(epoch) do
       {:ok,
-       %{
+       Map.merge(models, %{
          observations: Enum.map(observations, fn {sat, pr} -> {sat, pr / 1.0} end),
          t_rx_j2000_s: t_rx_j2000_s,
          t_rx_second_of_day_s: second_of_day,
@@ -1290,13 +1311,8 @@ defmodule Sidereon.GNSS.Positioning do
          beta: to_tuple4(Keyword.get(opts, :klobuchar_beta, @default_beta)),
          pressure_hpa: Keyword.get(opts, :pressure_hpa, @default_pressure_hpa) / 1.0,
          temperature_k: Keyword.get(opts, :temperature_k, @default_temperature_k) / 1.0,
-         relative_humidity: Keyword.get(opts, :relative_humidity, @default_relative_humidity) / 1.0,
-         glonass_channels: glonass_channels,
-         pseudorange_code: pseudorange_code,
-         qzss_clock: Atom.to_string(qzss_clock),
-         troposphere_model: Atom.to_string(troposphere_model),
-         extra_iono: extra_iono
-       }}
+         relative_humidity: Keyword.get(opts, :relative_humidity, @default_relative_humidity) / 1.0
+       })}
     end
   end
 

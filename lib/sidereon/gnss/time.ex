@@ -50,6 +50,15 @@ defmodule Sidereon.GNSS.Time do
   @type time_scale :: atom() | String.t()
 
   @type jd_parts :: {number(), number()}
+  @typedoc """
+  A refusal of an epoch by the conversions of this module. See
+  `epoch_to_split_jd/1`.
+  """
+  @type epoch_error ::
+          {:invalid_epoch_field, :year | :month | :day | :hour | :minute | :second, term()}
+          | {:value_out_of_range, :year | :month | :day | :hour | :minute | :second, integer()}
+          | :bad_epoch
+          | :non_integer_second_epoch
   @type time_error :: %{kind: atom(), detail: map(), message: String.t()}
 
   @doc "Return TAI minus UTC in seconds at a UTC Julian date, with coverage starting on 1960-01-01."
@@ -279,7 +288,7 @@ defmodule Sidereon.GNSS.Time do
     * `:bad_epoch` - a value that is neither a `NaiveDateTime` nor a
       `{{year, month, day}, {hour, minute, second}}` tuple.
   """
-  @spec epoch_to_split_jd(NaiveDateTime.t() | tuple()) :: {:ok, {float(), float()}} | {:error, term()}
+  @spec epoch_to_split_jd(NaiveDateTime.t() | tuple()) :: {:ok, {float(), float()}} | {:error, epoch_error()}
   def epoch_to_split_jd(epoch) do
     with {:ok, {year, month, day, hour, minute, second}} <- civil_fields(epoch) do
       {:ok, NIF.civil_split_julian_date(year, month, day, hour, minute, second)}
@@ -296,7 +305,7 @@ defmodule Sidereon.GNSS.Time do
   read, so only `hour`, `minute` and `second` are checked; the refusals are
   those of `epoch_to_split_jd/1`.
   """
-  @spec second_of_day(NaiveDateTime.t() | tuple()) :: {:ok, float()} | {:error, term()}
+  @spec second_of_day(NaiveDateTime.t() | tuple()) :: {:ok, float()} | {:error, epoch_error()}
   def second_of_day(epoch) do
     with {:ok, {hour, minute, second}} <- clock_fields(epoch) do
       {:ok, NIF.civil_second_of_day(hour, minute, second)}
@@ -313,7 +322,7 @@ defmodule Sidereon.GNSS.Time do
   continuous seconds come from `sidereon_core::astro::time::civil::j2000_seconds`.
   """
   @spec epoch_to_j2000_seconds(NaiveDateTime.t() | tuple()) ::
-          {:ok, integer()} | {:error, term()}
+          {:ok, integer()} | {:error, epoch_error()}
   def epoch_to_j2000_seconds(%NaiveDateTime{} = ndt) do
     {micro, _precision} = ndt.microsecond
 
@@ -342,7 +351,7 @@ defmodule Sidereon.GNSS.Time do
   `{:error, :non_integer_second_epoch}`.
   """
   @spec epoch_to_j2000_seconds_fractional(NaiveDateTime.t() | tuple()) ::
-          {:ok, float()} | {:error, term()}
+          {:ok, float()} | {:error, epoch_error()}
   def epoch_to_j2000_seconds_fractional(%NaiveDateTime{} = epoch), do: j2000_seconds_fractional(epoch)
 
   def epoch_to_j2000_seconds_fractional({{_year, _month, _day}, {_hour, _minute, _second}} = epoch),
@@ -368,7 +377,7 @@ defmodule Sidereon.GNSS.Time do
   `Sidereon.GNSS.Troposphere` agree for the same epoch. The refusals are those
   of `epoch_to_split_jd/1`.
   """
-  @spec day_of_year(NaiveDateTime.t() | tuple()) :: {:ok, float()} | {:error, term()}
+  @spec day_of_year(NaiveDateTime.t() | tuple()) :: {:ok, float()} | {:error, epoch_error()}
   def day_of_year(epoch) do
     with {:ok, {year, month, day, hour, minute, second}} <- civil_fields(epoch) do
       {:ok, NIF.civil_day_of_year(year, month, day, hour, minute, second)}
