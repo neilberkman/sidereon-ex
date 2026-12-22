@@ -172,6 +172,27 @@ defmodule Sidereon.LeastSquares47Test do
                  max_steps: 1
                )
     end
+
+    test "relaxes equalities that contradict each other by rounding" do
+      expected = @golden["dense_qp"]["relaxed"]
+      {lb, ub} = {[:neg_infinity, :neg_infinity], [:infinity, :infinity]}
+
+      solve = fn rhs, opts ->
+        eq = {[[1.0, 0.0], [0.0, 1.0], [1.0, 1.0]], rhs}
+        LeastSquares.solve_dense_qp([[2.0, 0.0], [0.0, 2.0]], [0.0, 0.0], eq, nil, lb, ub, opts)
+      end
+
+      assert {:ok, %QpResult{status: :relaxed} = fit} = solve.([0.1, 0.2, 0.3], [])
+      assert_list_bits(fit.x, expected["x"])
+      assert CoreGolden.bits(fit.objective) == CoreGolden.bits(expected["objective"])
+      assert_list_bits(fit.equality_multipliers, expected["equality_multipliers"])
+
+      assert {:error, :infeasible} = solve.([0.1, 0.2, 0.3], tolerance: 0.0)
+      assert {:error, :infeasible} = solve.([0.1, 0.2, 0.4], [])
+      assert {:ok, %QpResult{status: :optimal, x: [0.25, 0.5]}} = solve.([0.25, 0.5, 0.75], [])
+
+      assert {:error, {:invalid_argument, "tolerance", _}} = solve.([0.1, 0.2, 0.3], tolerance: 1.0)
+    end
   end
 
   describe "trust-region subproblem and finite-difference options" do
@@ -289,36 +310,94 @@ defmodule Sidereon.LeastSquares47Test do
     end
 
     test "encodes infinite cost and cost_delta safely on binary64 cost overflow" do
-      for opts <- [[x0: [0.0], max_nfev: 1], [x0: [0.0], max_nfev: 1, subproblem: :minpack_lmpar]] do
-        assert {:ok, %Result{cost: :infinity} = fit} =
-                 LeastSquares.least_squares(%{kind: :linear, a: [[1.0]], b: [1.0e200]}, opts)
+      opts = [x0: [0.0], max_nfev: 1]
 
-        assert Enum.all?(fit.x, &is_float/1)
-        assert Enum.all?(fit.residuals, &is_float/1)
-        assert Enum.all?(fit.grad, &is_float/1)
-        assert is_float(fit.optimality)
+      assert {:ok, %Result{cost: :infinity} = fit} =
+               LeastSquares.least_squares(%{kind: :linear, a: [[1.0]], b: [1.0e200]}, opts)
 
-        assert {:ok,
-                %DropOneReport{
-                  base: %Result{cost: :infinity},
-                  drops: [%Result{cost: drop0_cost}, %Result{cost: drop1_cost}],
-                  cost_delta: [:neg_infinity, :neg_infinity]
-                }} =
-                 LeastSquares.least_squares_drop_one(
-                   %{kind: :linear, a: [[1.0], [1.0]], b: [1.4e154, 1.4e154]},
-                   opts
-                 )
+      assert Enum.all?(fit.x, &is_float/1)
+      assert Enum.all?(fit.residuals, &is_float/1)
+      assert Enum.all?(fit.grad, &is_float/1)
+      assert is_float(fit.optimality)
 
-        assert is_float(drop0_cost)
-        assert is_float(drop1_cost)
+      assert {:ok,
+              %DropOneReport{
+                base: %Result{cost: :infinity},
+                drops: [%Result{cost: drop0_cost}, %Result{cost: drop1_cost}],
+                cost_delta: [:neg_infinity, :neg_infinity]
+              }} =
+               LeastSquares.least_squares_drop_one(
+                 %{kind: :linear, a: [[1.0], [1.0]], b: [1.4e154, 1.4e154]},
+                 opts
+               )
 
-        # Undefined infinity - infinity cost difference returns a typed error.
-        assert {:error, :svd_backend_error} =
-                 LeastSquares.least_squares_drop_one(
-                   %{kind: :linear, a: [[1.0], [1.0]], b: [1.0e200, 1.0e200]},
-                   opts
-                 )
+      assert is_float(drop0_cost)
+      assert is_float(drop1_cost)
+
+      # Undefined infinity - infinity cost difference returns a typed error.
+      assert {:error, :svd_backend_error} =
+               LeastSquares.least_squares_drop_one(
+                 %{kind: :linear, a: [[1.0], [1.0]], b: [1.0e200, 1.0e200]},
+                 opts
+               )
+    end
+
+    test "returns finite numbers only with the options for subproblem and steps" do
+      for extra <- [[subproblem: :minpack_lmpar], [diff_step: 1.0e-6], [diff_step_scaling: :from_x_scale]] do
+        # One evaluation leaves the cost beyond the range of a double.
+        opts = [x0: [0.0], max_nfev: 1] ++ extra
+        problem = %{kind: :linear, a: [[1.0]], b: [1.0e200]}
+        assert {:error, {:out_of_range, :initial_cost}} = LeastSquares.least_squares(problem, opts)
+
+        rows = %{kind: :linear, a: [[1.0], [1.0]], b: [1.4e154, 1.4e154]}
+        assert {:error, {:out_of_range, :initial_cost}} = LeastSquares.least_squares_drop_one(rows, opts)
+
+        # The squares overflow at the start and not at the solution.
+        steep = %{kind: :linear, a: [[1.0e60]], b: [1.0e200]}
+        assert {:ok, %Result{} = fit} = LeastSquares.least_squares(steep, [x0: [9.0e139]] ++ extra)
+        assert is_float(fit.cost)
+        assert_in_delta hd(fit.x) / 1.0e140, 1.0, 1.0e-9
       end
+    end
+
+    test "names the number beyond the range of a double that ended a solve" do
+      step_options = [[diff_step: 1.0e-6], [diff_step_scaling: :from_x_scale]]
+      other_options = [[] | step_options]
+      all_options = [[subproblem: :minpack_lmpar] | other_options]
+
+      cases = [
+        # The square of the residual at x0 is 1e400.
+        {:initial_cost, %{kind: :linear, a: [[1.0e200]], b: [0.0]}, [x0: [1.0]], [[]]},
+        # The square of the residual after the first step is out of range.
+        {:step_cost, %{kind: :exponential, t: [-100.0, -1.0], y: [1.0e49, -1.0e135]}, [x0: [3.0, -1.0, 1.0]],
+         other_options},
+        # The residual is 1e140 and the Jacobian 1e200.
+        {:gradient, %{kind: :linear, a: [[1.0e200]], b: [0.0]}, [x0: [1.0e-60]], all_options},
+        # The square of the first parameter is 1e320.
+        {:parameter_norm, %{kind: :linear, a: [[1.0e-160, 0.0], [0.0, 0.0]], b: [4.0, 2.0]},
+         [x0: [1.0e160, 1.0], gtol: 0.0], other_options},
+        # The parameters divided by their scale are 1e160.
+        {:parameter_norm, %{kind: :linear, a: [[1.0, 1.0], [1.0, 1.0]], b: [6.0, 8.0]},
+         [x0: [1.0, 1.0], x_scale: [1.0e-160, 1.0e-160]], other_options},
+        # Powers of the residual, the Jacobian or the scale inside a step.
+        {:step, %{kind: :linear, a: [[1.0e100]], b: [0.0]}, [x0: [1.0]], [[]]},
+        {:step, %{kind: :linear, a: [[1.0]], b: [3.0]}, [x0: [1.0], x_scale: [1.0e155]], other_options}
+      ]
+
+      for {number, problem, opts, extras} <- cases, extra <- extras do
+        assert {number, extra, LeastSquares.least_squares(problem, opts ++ extra)} ==
+                 {number, extra, {:error, {:out_of_range, number}}}
+
+        assert {number, extra, LeastSquares.least_squares_drop_one(problem, opts ++ extra)} ==
+                 {number, extra, {:error, {:out_of_range, number}}}
+      end
+
+      # Other failures keep their atoms.
+      assert {:error, :non_finite_initial_residual} =
+               LeastSquares.least_squares(%{kind: :linear, a: [[1.0e200]], b: [0.0]}, x0: [1.0e200])
+
+      assert {:error, :invalid_max_nfev} =
+               LeastSquares.least_squares(%{kind: :linear, a: [[1.0]], b: [1.0]}, max_nfev: 0)
     end
   end
 end

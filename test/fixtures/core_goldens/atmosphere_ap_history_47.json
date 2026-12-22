@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 36d50df3d5904bce9afd348db19e59a2b9c357e0 NRLMSISE-00 gtd7d 3-hour Ap history goldens",
+  "source": "sidereon-core 78d6e131d72d2341f4e0813afcd3f7ecdf6aed85 NRLMSISE-00 gtd7d 3-hour Ap history goldens",
   "daily_default": {
     "density": "0x3d84e73392208551",
     "temperature": "0x408f37885d7cd238"

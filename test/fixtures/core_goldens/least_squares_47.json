@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 36d50df3d5904bce9afd348db19e59a2b9c357e0 4.7 least-squares BVLS, NNLS, dense QP, lmpar subproblem, and diff_step",
+  "source": "sidereon-core 78d6e131d72d2341f4e0813afcd3f7ecdf6aed85 4.7 least-squares BVLS, NNLS, dense QP, lmpar subproblem, and diff_step",
   "bvls": {
     "a": [
       [
@@ -31,18 +31,18 @@
     ],
     "cold": {
       "x": [
-        "0x3fdfdbe14c4da86b",
-        "0x400055c8eac79005",
+        "0x3fdfdbe14c4da869",
+        "0x400055c8eac79007",
         "0x3ff4000000000000"
       ],
       "cost": "0x4010614c4da868bf",
       "fun": [
-        "0xbfe563c8039caba0",
-        "0x3fee72ae47563c8c",
-        "0x40007e6b74f0328e",
-        "0xbff9bc466f119bc6"
+        "0xbfe563c8039cab92",
+        "0x3fee72ae47563c80",
+        "0x40007e6b74f03291",
+        "0xbff9bc466f119bc4"
       ],
-      "optimality": "0x3cff000000000000",
+      "optimality": "0x0000000000000000",
       "active_mask": [
         0,
         0,
@@ -59,11 +59,11 @@
         "0x400055c8eac79007",
         "0x3ff4000000000000"
       ],
-      "cost": "0x4010614c4da868be",
+      "cost": "0x4010614c4da868bf",
       "fun": [
-        "0xbfe563c8039cab90",
-        "0x3fee72ae47563c82",
-        "0x40007e6b74f03290",
+        "0xbfe563c8039cab92",
+        "0x3fee72ae47563c80",
+        "0x40007e6b74f03291",
         "0xbff9bc466f119bc4"
       ],
       "optimality": "0x0000000000000000",
@@ -72,7 +72,7 @@
         0,
         -1
       ],
-      "nit": 1,
+      "nit": 2,
       "factorizations": 1,
       "status": "optimality",
       "success": true
@@ -83,11 +83,11 @@
         "0x400055c8eac79007",
         "0x3ff4000000000000"
       ],
-      "cost": "0x4010614c4da868be",
+      "cost": "0x4010614c4da868bf",
       "fun": [
-        "0xbfe563c8039cab90",
-        "0x3fee72ae47563c82",
-        "0x40007e6b74f03290",
+        "0xbfe563c8039cab92",
+        "0x3fee72ae47563c80",
+        "0x40007e6b74f03291",
         "0xbff9bc466f119bc4"
       ],
       "optimality": "0x0000000000000000",
@@ -96,25 +96,25 @@
         0,
         -1
       ],
-      "nit": 1,
+      "nit": 2,
       "factorizations": 1,
       "status": "optimality",
       "success": true
     },
     "unconstrained": {
       "x": [
-        "0x3ff007f411e52848",
-        "0x3ff7155ff017dc37",
-        "0xbfcf90a70577cc4d"
+        "0x3ff007f411e52844",
+        "0x3ff7155ff017dc36",
+        "0xbfcf90a70577cc4e"
       ],
-      "cost": "0x3f9ad7bc6567e436",
+      "cost": "0x3f9ad7bc6567e42a",
       "fun": [
-        "0x3fc12646961ed200",
-        "0x3fb1e528439a98e0",
-        "0xbfb4e0aef989b140",
-        "0xbfc362eb9e922480"
+        "0x3fc12646961ed1c5",
+        "0x3fb1e528439a981c",
+        "0xbfb4e0aef989b176",
+        "0xbfc362eb9e9224c9"
       ],
-      "optimality": "0x3d10000000000000",
+      "optimality": "0x0000000000000000",
       "active_mask": [
         0,
         0,
@@ -157,11 +157,11 @@
     ],
     "cold": {
       "x": [
-        "0x3feb24db24db24dd",
-        "0x3fc42bd42bd42bd5",
-        "0x3fb8679867986790"
+        "0x3feb24db24db24db",
+        "0x3fc42bd42bd42bd4",
+        "0x3fb8679867986798"
       ],
-      "residual_norm": "0x3fcbf20a7747a11c",
+      "residual_norm": "0x3fcbf20a7747a122",
       "active_mask": [
         0,
         0,
@@ -175,19 +175,19 @@
         "0x3fc42bd42bd42bd4",
         "0x3fb8679867986798"
       ],
-      "residual_norm": "0x3fcbf20a7747a121",
+      "residual_norm": "0x3fcbf20a7747a122",
       "active_mask": [
         0,
         0,
         0
       ],
-      "factorizations": 2
+      "factorizations": 5
     },
     "warm_mask": {
       "x": [
-        "0x3feb24db24db24dc",
-        "0x3fc42bd42bd42bdf",
-        "0x3fb867986798677f"
+        "0x3feb24db24db24db",
+        "0x3fc42bd42bd42bd4",
+        "0x3fb8679867986798"
       ],
       "residual_norm": "0x3fcbf20a7747a122",
       "active_mask": [
@@ -195,10 +195,22 @@
         0,
         0
       ],
-      "factorizations": 1
+      "factorizations": 3
     }
   },
   "dense_qp": {
+    "relaxed": {
+      "x": [
+        "0x3fb9999999999930",
+        "0x3fc9999999999734"
+      ],
+      "objective": "0x3fa999999999959a",
+      "equality_multipliers": [
+        "0x0000000000000000",
+        "0x3fc9999999999538",
+        "0x3fc9999999999930"
+      ]
+    },
     "default_tolerance": "0x3d10000000000000",
     "default_max_steps": 10000,
     "h": [
@@ -254,13 +266,13 @@
       ]
     ],
     "x": [
-      "0x3feec0d4c77b0354",
-      "0x3fb5aec324dc4bc2",
-      "0x3fee8952d3e97336"
+      "0x3feec0d4c77b0353",
+      "0x3fb5aec324dc4bbe",
+      "0x3fee8952d3e97335"
     ],
     "objective": "0xc0120d0275161dc7",
     "equality_multipliers": [
-      "0xbfe3022b1383af9e"
+      "0xbfe3022b1383afa1"
     ],
     "inequality_multipliers": [
       "0x0000000000000000",

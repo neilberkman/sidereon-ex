@@ -9,7 +9,7 @@ use trust_region_least_squares::numdiff::{
     compute_absolute_step_2point_with_diff_step, compute_absolute_step_2point_with_x_scale,
     DiffStep, FiniteDiffScaling,
 };
-use trust_region_least_squares::qp::{solve_dense_qp, QpConstraint, QpOptions};
+use trust_region_least_squares::qp::{solve_dense_qp, QpConstraint, QpOptions, QpStatus};
 use trust_region_least_squares::trf::{
     solve_lsq_trust_region_lmpar, TrfSolveOptions, TrustRegionSubproblem, XScale,
 };
@@ -188,7 +188,25 @@ fn qp_section() -> Value {
         })
         .collect();
 
+    // x1 = 0.1, x2 = 0.2 and x1 + x2 = 0.3 contradict each other by rounding.
+    let relaxed = solve_dense_qp(
+        &[2.0, 0.0, 0.0, 2.0],
+        &[0.0, 0.0],
+        Some((&[1.0, 0.0, 0.0, 1.0, 1.0, 1.0], &[0.1, 0.2, 0.3])),
+        None,
+        &[f64::NEG_INFINITY; 2],
+        &[f64::INFINITY; 2],
+        &defaults,
+    )
+    .unwrap();
+    assert_eq!(relaxed.status, QpStatus::Relaxed);
+
     json!({
+        "relaxed": {
+            "x": hv(&relaxed.x),
+            "objective": h(relaxed.objective),
+            "equality_multipliers": hv(&relaxed.equality_multipliers),
+        },
         "default_tolerance": h(defaults.tolerance),
         "default_max_steps": defaults.max_steps,
         "h": [hv(&h_mat[0..3]), hv(&h_mat[3..6]), hv(&h_mat[6..9])],
