@@ -1659,7 +1659,8 @@ defmodule Sidereon.GNSS.SP3 do
     * `:min_agree`: agreeing sources required to accept a contested cell (default `2`)
     * `:clock_min_common`: common clocked satellites for the clock-datum estimate (default `5`)
     * `:combine`: `:mean` (default), `:median`, or `:precedence`
-    * `:precedence_scope`: `:cell` (default) or `:satellite_arc`
+    * `:precedence_scope`: `:cell` (default) or `:satellite_arc`, which needs
+      `combine: :precedence`
     * `:outlier_reject`: `nil` (default/current behavior), or a map/keyword list
       with `:position_m` and `:clock_ns` tolerances
     * `:epoch_interval_s`: require this target epoch interval, seconds: a whole
@@ -1676,7 +1677,8 @@ defmodule Sidereon.GNSS.SP3 do
   """
   @spec merge([t()], keyword()) :: {:ok, t(), map()} | {:error, term()}
   def merge(sources, opts \\ []) when is_list(sources) do
-    with {:ok, policy} <- normalize_merge_policy(opts) do
+    with {:ok, policy} <- normalize_merge_policy(opts),
+         :ok <- precedence_scope_in_use(policy) do
       handles = Enum.map(sources, fn %__MODULE__{handle: handle} -> handle end)
 
       case NIF.sp3_merge(
@@ -2561,6 +2563,11 @@ defmodule Sidereon.GNSS.SP3 do
   end
 
   defp normalize_asserted_frame_label_sets(value), do: {:error, {:invalid_frame_label_sets, value}}
+
+  # A recorded policy may state a scope beside another rule, a merge may not.
+  defp precedence_scope_in_use(%{combine: combine, precedence_scope: scope}) do
+    if combine == :precedence or scope == :cell, do: :ok, else: {:error, {:invalid_merge_policy, :precedence_scope}}
+  end
 
   defp normalize_precedence_scope(:cell), do: {:ok, :cell}
   defp normalize_precedence_scope(:satellite_arc), do: {:ok, :satellite_arc}

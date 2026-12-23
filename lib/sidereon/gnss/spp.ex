@@ -243,7 +243,7 @@ defmodule Sidereon.GNSS.SPP do
       `{:error, {:missing_galileo_nequick_coefficients, epoch_index}}`.
     * `:nequick_g_arithmetic` - `:exact` (default) or `:fast`, the arithmetic of
       NeQuick-G in `solve_spp_from_rinex_obs/3`, see
-      `Sidereon.GNSS.Ionosphere.nequick_g_stec/3`. It has no effect with
+      `Sidereon.GNSS.Ionosphere.nequick_g_stec/3`. `:fast` is refused with
       `:gps_klobuchar`. Assembled inputs do not carry the arithmetic. State
       `:nequick_g_arithmetic` again in the call that solves them; otherwise the
       solve is exact. Any other value returns
@@ -252,7 +252,7 @@ defmodule Sidereon.GNSS.SPP do
       `APPROX POSITION XYZ` with zero clock.
     * `:satellites` - optional satellite id allow-list.
     * `:pressure_hpa`, `:temperature_k`, `:relative_humidity` - surface met
-      values for the troposphere model.
+      values for the troposphere model, refused with `:rtklib`, which has none.
     * `:qzss_clock` and `:troposphere_model` - clock grouping and troposphere
       implementation selectors, defaulting to `:gps` and `:saastamoinen_niell`.
     * `:huber` plus `:huber_k`, `:huber_sigma`, `:huber_max_iter`, and
@@ -444,7 +444,7 @@ defmodule Sidereon.GNSS.SPP do
   defp decode_inputs(other, _model), do: {:error, other}
 
   defp validate_models(opts) do
-    with {:ok, _, _} <- Positioning.model_options(opts), do: :ok
+    with {:ok, _, _} <- Positioning.model_options(opts, {true, true}), do: :ok
   end
 
   @huber_tuning_keys [:huber_k, :huber_sigma, :huber_max_iter, :huber_outer_tol_m]

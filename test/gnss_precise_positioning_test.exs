@@ -490,6 +490,34 @@ defmodule Sidereon.GNSS.PrecisePositioningTest do
       assert :erlang.term_to_binary(driven) == :erlang.term_to_binary(reference)
     end
 
+    test "applies the residual ionosphere and refuses what the start or the model does not read", ctx do
+      solve = &PrecisePositioning.solve_ppp_auto_init_float(ctx.sp3, ctx.epoch_observations, &1)
+      start = [spp_initial_guess: {3_513_400.0, 780_100.0, 5_249_000.0, 0.0}]
+      guess = [initial_guess: %{position: {3_513_400.0, 780_100.0, 5_249_000.0}, clock_m: -20.0}]
+
+      assert {:ok, %{residual_ionosphere_m: estimated}} = solve.([estimate_residual_ionosphere: true] ++ start)
+      assert map_size(estimated) > 0
+
+      assert solve.(guess ++ start) == {:error, {:invalid_option, :spp_initial_guess}}
+      assert solve.([spp_troposphere: true] ++ guess) == {:error, {:invalid_option, :spp_troposphere}}
+      assert {:ok, _} = solve.([spp_troposphere: false] ++ guess)
+      assert solve.([spp_met: @met] ++ start) == {:error, {:invalid_option, :spp_met}}
+
+      for {key, _} = option <- [pressure_hpa: 900.0, tropo_mapping: :niell, ztd_tolerance_m: 1.0e-3] do
+        assert solve.([option | start]) == {:error, {:invalid_option, key}}
+      end
+
+      assert solve.([troposphere: true, ztd_tolerance_m: 1.0e-3] ++ start) ==
+               {:error, {:invalid_option, :ztd_tolerance_m}}
+
+      assert PrecisePositioning.solve_float(
+               ctx.sp3,
+               ctx.observations,
+               @epoch,
+               [initial_guess: {3_513_400.0, 780_100.0, 5_249_000.0, -20.0}] ++ start
+             ) == {:error, {:invalid_option, :spp_initial_guess}}
+    end
+
     test "accepts an explicit initial guess that bypasses the SPP seed", ctx do
       assert {:ok, sol} =
                PrecisePositioning.solve_ppp_auto_init_float(ctx.sp3, ctx.epoch_observations,

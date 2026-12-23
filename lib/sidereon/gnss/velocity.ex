@@ -16,6 +16,7 @@ defmodule Sidereon.GNSS.Velocity do
   alias Sidereon.GNSS.Core.Types
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.Validation.OptionKeys
 
   @typedoc "Three-component ECEF vector."
   @type vec3 :: {float(), float(), float()}
@@ -41,7 +42,8 @@ defmodule Sidereon.GNSS.Velocity do
   Solve for receiver velocity and clock drift at one receive epoch.
 
   `observations` are `{satellite_id, value}` pairs. Values are pseudorange rates
-  in m/s by default, or Doppler shifts in Hz with `observable: :doppler`.
+  in m/s by default, or Doppler shifts in Hz with `observable: :doppler`. Only the
+  latter take `:carrier_hz` or `:carrier_hz_by_sat`, one of the two.
   """
   @spec solve(SP3.t() | Broadcast.t(), [observation()], NaiveDateTime.t(), receiver(), keyword()) ::
           {:ok, result()} | {:error, term()}
@@ -72,7 +74,16 @@ defmodule Sidereon.GNSS.Velocity do
     light_time? = Keyword.get(opts, :light_time, CoreDefaults.get(:predict, :light_time))
     sagnac? = Keyword.get(opts, :sagnac, CoreDefaults.get(:predict, :sagnac))
 
-    with :ok <- ensure_nonempty(observations),
+    # Range rates have no carrier, and a carrier per satellite takes the place of the common one.
+    idle =
+      cond do
+        observable == :range_rate -> [:carrier_hz, :carrier_hz_by_sat]
+        opts[:carrier_hz_by_sat] != nil -> [:carrier_hz]
+        true -> []
+      end
+
+    with :ok <- OptionKeys.idle(opts, idle),
+         :ok <- ensure_nonempty(observations),
          {:ok, receiver} <- Types.normalize_ecef(receiver_position),
          {:ok, normalized} <- normalize_observations(observations, observable, carrier_fun),
          terms = observation_terms(normalized, sat_drift_fun),

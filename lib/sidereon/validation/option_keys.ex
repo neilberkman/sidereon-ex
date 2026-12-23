@@ -136,10 +136,24 @@ defmodule Sidereon.Validation.OptionKeys do
   def check(_opts, _keys, other, _numbers) when other in [true, :strings], do: :ok
   def check(_opts, _keys, false, _numbers), do: {:error, {:invalid_option, :opts}}
 
+  # Refuses the first of `keys` that `opts` state although the chosen mode does
+  # not read it. `nil` states nothing. A key with a value, `{key, value}`, may be
+  # stated with that value, which is what happens anyway.
+  @doc false
+  @spec idle(keyword() | map(), [atom() | {atom(), term()}], atom()) :: :ok | {:error, {atom(), atom()}}
+  def idle(opts, keys, reason \\ :invalid_option) do
+    Enum.find_value(keys, :ok, fn key ->
+      {key, agreed} = if is_tuple(key), do: key, else: {key, nil}
+      if opts[key] not in [nil, agreed], do: {:error, {reason, key}}
+    end)
+  end
+
   @doc false
   @spec message({:invalid_option, term()}) :: String.t()
   def message({:invalid_option, :opts}), do: "options must be a keyword list"
-  def message({:invalid_option, key}), do: "unknown option or value outside the range of a float: #{inspect(key)}"
+
+  def message({:invalid_option, key}),
+    do: "option that is unknown, not in use here or outside the range of a float: #{inspect(key)}"
 
   defp known(stated, keys, numbers) do
     case Enum.find(stated, fn {key, value} -> key not in keys or (numbers and too_large?(value)) end) do

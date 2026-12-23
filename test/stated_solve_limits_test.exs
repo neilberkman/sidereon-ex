@@ -124,7 +124,7 @@ defmodule Sidereon.StatedSolveLimitsTest do
   test "a Galileo ionosphere is refused with an SP3 product, whose solve does not read it", ctx do
     option = [galileo_ionosphere: :nequick_g]
     assert {:error, {_kind, :galileo_ionosphere}} = Positioning.solve(ctx.sp3, ctx.rows, @epoch, option ++ ctx.opts)
-    assert {:ok, _} = Positioning.solve(ctx.nav, ctx.rows, @epoch, option ++ ctx.opts)
+    assert {:ok, _} = Positioning.solve(ctx.nav, ctx.rows, @epoch, [ionosphere: true] ++ option ++ ctx.opts)
   end
 
   test "the exclusion solve runs the robust one on request", ctx do

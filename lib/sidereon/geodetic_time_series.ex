@@ -281,16 +281,21 @@ defmodule Sidereon.GeodeticTimeSeries do
   @option_keys {[:f_scale_m, :frame, :loss, :max_nfev], other: true}
   def fit_trajectory(samples, model \\ %TrajectoryModel{}, opts \\ []) do
     opts = options_map(opts)
+    # A linear loss has no scale.
+    f_scale_m = CoreDefaults.get(:trajectory_fit, :f_scale_m)
+    idle = if Map.get(opts, :loss, :linear) == :linear, do: [f_scale_m: f_scale_m], else: []
 
-    case NIF.geodetic_fit_trajectory(
-           frame_term(Map.get(opts, :frame, :enu)),
-           sample_terms(samples),
-           trajectory_model(model),
-           trajectory_fit_options(opts)
-         ) do
-      {:ok, trajectory} -> {:ok, trajectory(trajectory)}
-      {:error, _} = err -> err
-      other -> {:error, other}
+    with :ok <- OptionKeys.idle(opts, idle) do
+      case NIF.geodetic_fit_trajectory(
+             frame_term(Map.get(opts, :frame, :enu)),
+             sample_terms(samples),
+             trajectory_model(model),
+             trajectory_fit_options(opts)
+           ) do
+        {:ok, trajectory} -> {:ok, trajectory(trajectory)}
+        {:error, _} = err -> err
+        other -> {:error, other}
+      end
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :geodetic_fit_trajectory)
