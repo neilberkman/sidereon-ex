@@ -2549,6 +2549,15 @@ defmodule Sidereon.GNSS.Positioning do
   end
 
   @doc false
+  def troposphere_model_option(opts) do
+    model = Keyword.get(opts, :troposphere_model, CoreDefaults.get(:positioning, :troposphere_model))
+
+    if model in [:rtklib, :saastamoinen_niell],
+      do: {:ok, model},
+      else: {:error, {:invalid_option, :troposphere_model}}
+  end
+
+  @doc false
   def qzss_clock_option(opts) do
     qzss_clock = Keyword.get(opts, :qzss_clock, :gps)
 
@@ -2559,12 +2568,8 @@ defmodule Sidereon.GNSS.Positioning do
 
   @doc false
   def model_options(opts, defaults \\ {false, false}) do
-    troposphere_model = Keyword.get(opts, :troposphere_model, CoreDefaults.get(:positioning, :troposphere_model))
-
     with :ok <- validate_galileo_model(opts),
-         true <-
-           troposphere_model in [:rtklib, :saastamoinen_niell] ||
-             {:error, {:invalid_option, :troposphere_model}},
+         {:ok, troposphere_model} <- troposphere_model_option(opts),
          :ok <- atmosphere_in_use(opts, defaults),
          {:ok, qzss_clock} <- qzss_clock_option(opts) do
       {:ok, qzss_clock, troposphere_model}
