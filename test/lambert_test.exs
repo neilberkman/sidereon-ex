@@ -45,6 +45,16 @@ defmodule Sidereon.LambertTest do
     end
   end
 
+  test "the direction of energy needs revolutions to choose between" do
+    solve = &Sidereon.Lambert.solve({10_000.0, 0.0, 0.0}, {0.0, 12_000.0, 500.0}, {0.0, 6.0, 0.0}, 0, &1, &2, &3)
+
+    assert {{_, _, _}, {_, _, _}} = solve.(0, 0, 5_000.0)
+    assert {:error, {:energy_without_revolutions, message}} = solve.(1, 0, 5_000.0)
+    assert message =~ "nrev"
+
+    refute solve.(0, 1, 60_000.0) == solve.(1, 1, 60_000.0)
+  end
+
   defp assert_relative(actual, expected, label) do
     for axis <- 0..2 do
       got = elem(actual, axis)

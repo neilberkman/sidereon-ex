@@ -142,6 +142,8 @@ fn srp_from_tokens(
                     let lunar = lunar.parse().map_err(|_| {
                         Error::Term(Box::new("invalid SRP lunar occultation setting"))
                     })?;
+                    crate::force_models::check_occultation(*shadow == "conical", Some(lunar))
+                        .map_err(|error| mode.core_error(error))?;
                     model = model.with_moon_eclipse(lunar);
                 }
                 match *shadow {

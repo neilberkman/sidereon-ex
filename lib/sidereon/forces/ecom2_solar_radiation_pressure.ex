@@ -2,6 +2,9 @@ defmodule Sidereon.Forces.Ecom2SolarRadiationPressure do
   @moduledoc """
   Second-generation CODE empirical solar radiation pressure.
   This struct compares by value.
+
+  `shadow_function: :conical` with `moon_eclipse_enabled: true` contradicts itself
+  and is refused where the model is used, as in `Sidereon.Forces.SolarRadiationPressure`.
   """
 
   alias Sidereon.Eclipse.EarthShadowModel

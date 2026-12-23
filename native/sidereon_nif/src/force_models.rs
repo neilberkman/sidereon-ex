@@ -334,10 +334,29 @@ fn force_builtin_model(env: Env<'_>, model: BuiltIn) -> Term<'_> {
     )
 }
 
+/// The conical shadow is that of the Earth alone. A model that states the lunar
+/// eclipse beside it contradicts itself.
+pub(crate) fn check_occultation(
+    conical: bool,
+    moon_eclipse: Option<bool>,
+) -> Result<(), PropagationError> {
+    if conical && moon_eclipse == Some(true) {
+        return Err(PropagationError::InvalidInput(
+            "shadow_function conical and moon_eclipse_enabled true contradict each other"
+                .to_string(),
+        ));
+    }
+    Ok(())
+}
+
 macro_rules! with_occultation {
     ($model:expr, $options:expr) => {{
         let mut model = $model;
         let options = $options;
+        check_occultation(
+            matches!(options.shadow_function, Some(Shadow::Conical)),
+            options.moon_eclipse_enabled,
+        )?;
         if let Some(enabled) = options.moon_eclipse_enabled {
             model = model.with_moon_eclipse(enabled);
         }

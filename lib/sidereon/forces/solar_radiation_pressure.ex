@@ -2,6 +2,10 @@ defmodule Sidereon.Forces.SolarRadiationPressure do
   @moduledoc """
   Cannonball solar radiation pressure.
   This struct compares by value.
+
+  A field that is `nil` is not stated. `shadow_function: :conical` with
+  `moon_eclipse_enabled: true` contradicts itself and is refused where the model is
+  used; without a stated lunar eclipse the conical shadow leaves it out.
   """
 
   alias Sidereon.Eclipse.EarthShadowModel
