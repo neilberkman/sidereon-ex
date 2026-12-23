@@ -1,5 +1,6 @@
 //! Rustler boundary for SP3/sample-backed precise orbit fitting.
 
+use crate::finite::Extended;
 use rustler::{Encoder, Env, NifMap, NifResult, ResourceArc, Term};
 use sidereon_core::astro::frames::EarthOrientationProvider;
 use sidereon_core::astro::math::least_squares::TrustRegionSolve;
@@ -87,8 +88,8 @@ pub(crate) struct GeometryQualityTerm {
     tier: String,
     redundancy: i64,
     rank: i64,
-    condition_number: f64,
-    gdop: f64,
+    condition_number: Extended,
+    gdop: Extended,
     raim_checkable: bool,
     covariance_validated: bool,
 }
@@ -281,8 +282,8 @@ pub(crate) fn geometry_quality(value: GeometryQuality) -> GeometryQualityTerm {
         tier: tier.to_string(),
         redundancy: value.redundancy as i64,
         rank: value.rank as i64,
-        condition_number: value.condition_number,
-        gdop: value.gdop,
+        condition_number: Extended(value.condition_number),
+        gdop: Extended(value.gdop),
         raim_checkable: value.raim_checkable,
         covariance_validated: value.covariance_validated,
     }

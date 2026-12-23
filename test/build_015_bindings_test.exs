@@ -102,6 +102,27 @@ defmodule Sidereon.Build015BindingsTest do
     assert ClockStability.power_law_slope(:white_fm, :adev) == -0.5
   end
 
+  test "the noise types a clock does not have carry no coefficient" do
+    taus = for k <- 0..10, do: :math.pow(2.0, k)
+
+    curve = %ClockStability.Curve{
+      tau_s: taus,
+      deviation: Enum.map(taus, &(1.0e-11 / :math.sqrt(&1))),
+      n: List.duplicate(100, 11)
+    }
+
+    assert {:ok, fit} = ClockStability.fit_power_law_noise(curve, curve)
+    assert [nil, nil, h0, nil, nil] = fit.coefficients
+    assert is_float(h0) and h0 > 0.0
+    assert [%{noise_type: :white_fm, coefficient: ^h0}] = fit.regions
+  end
+
+  test "a step between samples without scatter has an infinite score" do
+    samples = for k <- 0..60, do: {2020.0 + k / 10, {if(k < 30, do: 0.0, else: 0.5), 0.0, 0.0}}
+
+    assert {:ok, [%{score: :infinity, offset_enu_m: {0.5, +0.0, +0.0}} | _]} = GeodeticTimeSeries.detect_steps(samples)
+  end
+
   test "two-epoch sparse orbit fit reports unbounded covariance and flagged ledger" do
     sp3 = SP3.load!(@sp3_path)
     samples = SP3.precise_ephemeris_samples(sp3)

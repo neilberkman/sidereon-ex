@@ -19,6 +19,7 @@ use std::ops::RangeInclusive;
 
 use crate::broadcast::BroadcastResource;
 use crate::errors;
+use crate::finite::Extended;
 use crate::sp3::Sp3Resource;
 use crate::spp::atom_from;
 
@@ -44,7 +45,7 @@ mod atoms {
 #[derive(Debug, Clone, rustler::NifMap)]
 struct ClassicalTerm {
     p: f64,
-    a: f64,
+    a: Extended,
     ecc: f64,
     incl: f64,
     raan: Option<f64>,
@@ -142,7 +143,7 @@ fn classical_from_term(term: ClassicalTerm) -> NifResult<ClassicalElements> {
         .ok_or_else(|| Error::Term(Box::new("unknown orbit_type")))?;
     Ok(ClassicalElements {
         p: term.p,
-        a: term.a,
+        a: term.a.0,
         ecc: term.ecc,
         incl: term.incl,
         // Core uses non-finite angle values as the sentinel for orbital angles
@@ -162,7 +163,7 @@ fn classical_from_term(term: ClassicalTerm) -> NifResult<ClassicalElements> {
 fn classical_to_term(coe: ClassicalElements) -> ClassicalTerm {
     ClassicalTerm {
         p: coe.p,
-        a: coe.a,
+        a: Extended(coe.a),
         ecc: coe.ecc,
         incl: coe.incl,
         raan: finite(coe.raan),

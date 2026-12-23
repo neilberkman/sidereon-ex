@@ -4,7 +4,47 @@
 //! without naming the reason. Arithmetic on finite arguments can overflow, so a
 //! result that can do so is checked before it is encoded.
 
-use rustler::{Resource, ResourceArc, Term};
+use rustler::{Decoder, Encoder, Env, Error, NifResult, Resource, ResourceArc, Term};
+
+mod atoms {
+    rustler::atoms! { nil, infinity, neg_infinity }
+}
+
+/// A float whose infinity or NaN is an answer of the core and no failure: an
+/// infinity crosses as `:infinity` or `:neg_infinity`, and NaN, a value that is
+/// not defined, as `nil`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Extended(pub f64);
+
+impl Encoder for Extended {
+    fn encode<'a>(&self, env: Env<'a>) -> Term<'a> {
+        if self.0.is_nan() {
+            atoms::nil().encode(env)
+        } else if self.0 == f64::INFINITY {
+            atoms::infinity().encode(env)
+        } else if self.0 == f64::NEG_INFINITY {
+            atoms::neg_infinity().encode(env)
+        } else {
+            self.0.encode(env)
+        }
+    }
+}
+
+impl<'a> Decoder<'a> for Extended {
+    fn decode(term: Term<'a>) -> NifResult<Self> {
+        if let Ok(value) = term.decode::<f64>() {
+            return Ok(Self(value));
+        }
+        let atom: rustler::Atom = term.decode()?;
+        if atom == atoms::infinity() {
+            Ok(Self(f64::INFINITY))
+        } else if atom == atoms::neg_infinity() {
+            Ok(Self(f64::NEG_INFINITY))
+        } else {
+            Err(Error::BadArg)
+        }
+    }
+}
 
 pub(crate) trait Finite {
     /// Whether every float of the value is finite.

@@ -49,7 +49,7 @@ defmodule Sidereon.OrbitalElements do
 
   @type t :: %__MODULE__{
           p: float(),
-          a: float(),
+          a: float() | :infinity,
           ecc: float(),
           incl: float(),
           raan: float() | nil,
@@ -87,8 +87,8 @@ defmodule Sidereon.OrbitalElements do
   Input range: length of `r` in `[1.0e-9, 1.0e15]` km, length of `v` in
   `[1.0e-9, 1.0e9]` km/s, and `mu` in `[1.0e-9, 1.0e15]` km^3/s^2. Position and
   velocity within `1.0e-15` rad of one line are a rectilinear trajectory and are
-  refused. An orbital energy of exactly zero, whose semi-major axis is infinite,
-  returns `{:error, {:invalid_argument, :elements_rv2coe}}`.
+  refused. For an orbital energy of exactly zero the semi-major axis `a` is
+  `:infinity`.
   """
   @spec rv2coe(vec3(), vec3(), number()) :: {:ok, t()} | {:error, rv2coe_error()}
   def rv2coe(r, v, mu \\ @mu_earth_km3_s2) do
