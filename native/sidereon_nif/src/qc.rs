@@ -437,12 +437,14 @@ fn qc_fde_sp3<'a>(
     max_exclusion_rms_m: Term<'a>,
     max_pdop: Term<'a>,
     pseudorange_code: Term<'a>,
+    glonass_channels: Term<'a>,
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
     extra_iono: Term<'a>,
 ) -> NifResult<Term<'a>> {
     let max_exclusion_rms_m = decode_exclusion_rms_cap(max_exclusion_rms_m)?;
     let pseudorange_code = crate::spp::decode_pseudorange_code(pseudorange_code)?;
+    let glonass_channels = crate::spp::decode_glonass_channels(glonass_channels)?;
     let models = crate::spp::decode_models(qzss_clock, troposphere_model)?;
     let extra_iono = crate::spp::decode_extra_iono(extra_iono)?;
     let mut inputs = crate::spp::build_solve_inputs(
@@ -461,6 +463,7 @@ fn qc_fde_sp3<'a>(
         None,
     )?;
     inputs.pseudorange_code = pseudorange_code;
+    inputs.glonass_channels = glonass_channels;
     crate::spp::set_models(&mut inputs, models.0, models.1);
     let arithmetic = crate::spp::apply_extra_iono(&mut inputs, extra_iono);
     let weights = raim_weights(weights_mode, weights)?;
@@ -505,12 +508,14 @@ fn qc_fde_broadcast<'a>(
     max_exclusion_rms_m: Term<'a>,
     max_pdop: Term<'a>,
     pseudorange_code: Term<'a>,
+    glonass_channels: Term<'a>,
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
     nequick: Option<crate::spp::NequickArithmeticTerm>,
 ) -> NifResult<Term<'a>> {
     let max_exclusion_rms_m = decode_exclusion_rms_cap(max_exclusion_rms_m)?;
     let pseudorange_code = crate::spp::decode_pseudorange_code(pseudorange_code)?;
+    let glonass_channels = crate::spp::decode_glonass_channels(glonass_channels)?;
     let models = crate::spp::decode_models(qzss_clock, troposphere_model)?;
     let mut inputs = crate::spp::build_solve_inputs(
         observations,
@@ -528,6 +533,7 @@ fn qc_fde_broadcast<'a>(
         None,
     )?;
     inputs.pseudorange_code = pseudorange_code;
+    inputs.glonass_channels = glonass_channels;
     crate::spp::set_models(&mut inputs, models.0, models.1);
 
     let arithmetic = crate::spp::set_broadcast_ionosphere(&mut inputs, &handle, nequick, 0)?;
@@ -573,6 +579,7 @@ fn qc_robust_fde_sp3<'a>(
     max_exclusion_rms_m: Term<'a>,
     max_pdop: Term<'a>,
     pseudorange_code: Term<'a>,
+    glonass_channels: Term<'a>,
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
     robust_config: Term<'a>,
@@ -580,6 +587,7 @@ fn qc_robust_fde_sp3<'a>(
 ) -> NifResult<Term<'a>> {
     let max_exclusion_rms_m = decode_exclusion_rms_cap(max_exclusion_rms_m)?;
     let pseudorange_code = crate::spp::decode_pseudorange_code(pseudorange_code)?;
+    let glonass_channels = crate::spp::decode_glonass_channels(glonass_channels)?;
     let models = crate::spp::decode_models(qzss_clock, troposphere_model)?;
     let robust = crate::spp::decode_robust(robust_config)?.unwrap_or_default();
     let extra_iono = crate::spp::decode_extra_iono(extra_iono)?;
@@ -599,6 +607,7 @@ fn qc_robust_fde_sp3<'a>(
         None,
     )?;
     inputs.pseudorange_code = pseudorange_code;
+    inputs.glonass_channels = glonass_channels;
     crate::spp::set_models(&mut inputs, models.0, models.1);
     let arithmetic = crate::spp::apply_extra_iono(&mut inputs, extra_iono);
     let weights = raim_weights(weights_mode, weights)?;
@@ -644,6 +653,7 @@ fn qc_robust_fde_broadcast<'a>(
     max_exclusion_rms_m: Term<'a>,
     max_pdop: Term<'a>,
     pseudorange_code: Term<'a>,
+    glonass_channels: Term<'a>,
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
     nequick: Option<crate::spp::NequickArithmeticTerm>,
@@ -651,6 +661,7 @@ fn qc_robust_fde_broadcast<'a>(
 ) -> NifResult<Term<'a>> {
     let max_exclusion_rms_m = decode_exclusion_rms_cap(max_exclusion_rms_m)?;
     let pseudorange_code = crate::spp::decode_pseudorange_code(pseudorange_code)?;
+    let glonass_channels = crate::spp::decode_glonass_channels(glonass_channels)?;
     let models = crate::spp::decode_models(qzss_clock, troposphere_model)?;
     let robust = crate::spp::decode_robust(robust_config)?.unwrap_or_default();
     let mut inputs = crate::spp::build_solve_inputs(
@@ -669,6 +680,7 @@ fn qc_robust_fde_broadcast<'a>(
         None,
     )?;
     inputs.pseudorange_code = pseudorange_code;
+    inputs.glonass_channels = glonass_channels;
     crate::spp::set_models(&mut inputs, models.0, models.1);
 
     let arithmetic = crate::spp::set_broadcast_ionosphere(&mut inputs, &handle, nequick, 0)?;

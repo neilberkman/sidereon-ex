@@ -106,6 +106,17 @@ defmodule Sidereon.OptionKeysTest do
       def own_numbers(opts), do: {:ok, opts}
     end
 
+    defmodule Unstated do
+      use OptionKeys, nil: :unstated
+
+      @option_keys [:a, :b]
+      def plain(x, opts \\ []), do: {:ok, {x, opts}}
+
+      @option_keys [:a]
+      def guarded(x, opts) when is_integer(x), do: {:ok, {x, opts}}
+      def guarded(x, _opts) when is_map(x), do: {:ok, Keyword.fetch!(x, :a)}
+    end
+
     test "names the key and lets known ones through" do
       assert Sample.plain(1) == {:ok, {1, []}}
       assert Sample.plain(1, a: 2) == {:ok, {1, [a: 2]}}
@@ -113,6 +124,29 @@ defmodule Sidereon.OptionKeysTest do
       assert Sample.plain(1, %{a: 2}) == {:error, {:invalid_option, :opts}}
       assert Sample.plain(1, [1]) == {:error, {:invalid_option, :opts}}
       assert_raise ArgumentError, ~r/:c/, fn -> Sample.bare(c: 1) end
+    end
+
+    test "drops options that are nil where the module says so" do
+      assert Unstated.plain(1, a: nil, b: 2) == {:ok, {1, [b: 2]}}
+      assert Unstated.plain(1, c: nil) == {:error, {:invalid_option, :c}}
+      assert Sample.plain(1, a: nil) == {:ok, {1, [a: nil]}}
+    end
+
+    test "the error of a call that fits no clause names the public function" do
+      error = assert_raise FunctionClauseError, fn -> Unstated.guarded("x", a: 1) end
+      assert Exception.message(error) == "no function clause matching in #{inspect(Unstated)}.guarded/2"
+
+      # An error of another function keeps its name.
+      error = assert_raise FunctionClauseError, fn -> Unstated.guarded(%{}, a: 1) end
+      refute Exception.message(error) =~ "guarded"
+    end
+
+    test "nil, equal numbers and lists for tuples agree with a value" do
+      settings = [a: 1.0, b: {0.0, 0.0}, c: %{x: 1.0}]
+      assert OptionKeys.idle([a: 1, b: [0, 0], c: %{x: 1}], settings) == :ok
+      assert OptionKeys.idle([a: nil, b: nil, c: nil], [:a, :b, :c]) == :ok
+      assert OptionKeys.idle([b: {0.0, 1.0}], settings) == {:error, {:invalid_option, :b}}
+      assert OptionKeys.idle(%{a: 2}, settings, :unsupported_option) == {:error, {:unsupported_option, :a}}
     end
 
     test "takes a map or a struct where the function does" do

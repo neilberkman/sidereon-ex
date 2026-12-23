@@ -2075,7 +2075,7 @@ defmodule Sidereon.GNSS.Data do
 
   defp exact_ionex_opts(opts) do
     opts
-    |> Keyword.drop([:lookback, :sample])
+    |> Keyword.drop([:lookback, :cross_line, :sample])
     |> exact_size_options()
   end
 

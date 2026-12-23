@@ -205,6 +205,25 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
       assert path =~ "/nasa_cddis/ionex/"
     end
 
+    test "both lines of the predicted IONEX are asked with :cross_line", %{tmp_dir: root} do
+      parent = self()
+
+      client = fn url, _opts ->
+        send(parent, {:asked, Path.basename(url)})
+        {:ok, 404, [], ""}
+      end
+
+      fetch = &Data.fetch_ionex("cod_prd1", ~D[2026-07-12], [cache_dir: root, http_client: client, retries: 1] ++ &1)
+
+      assert {:error, _} = fetch.(cross_line: true, lookback: 0)
+      assert_received {:asked, "COD0OPSP0D" <> _}
+      assert_received {:asked, "COD0OPSP1D" <> _}
+
+      assert {:error, _} = fetch.(cross_line: false, lookback: 0)
+      assert_received {:asked, "COD0OPS" <> _}
+      refute_received {:asked, _}
+    end
+
     test "a list with another source, a repeated one or none is refused", %{tmp_dir: root} do
       for sources <- [[], [:direct, :direct], [:in_memory], [:elsewhere], :direct] do
         opts = [sources: sources, cache_dir: root, http_client: fn _url, _opts -> flunk("asked") end]

@@ -8,7 +8,7 @@ defmodule Sidereon.GNSS.SPP do
   epoch in one native call.
   """
 
-  use Sidereon.Validation.OptionKeys
+  use Sidereon.Validation.OptionKeys, nil: :unstated
 
   alias Sidereon.Constants
   alias Sidereon.CoreDefaults
@@ -23,6 +23,7 @@ defmodule Sidereon.GNSS.SPP do
   alias Sidereon.GNSS.SP3
   alias Sidereon.NIF
   alias Sidereon.Validation.Numbers
+  alias Sidereon.Validation.OptionKeys
 
   @spp_inputs_from_rinex_obs_keys [
     :codes,
@@ -447,8 +448,6 @@ defmodule Sidereon.GNSS.SPP do
     with {:ok, _, _} <- Positioning.model_options(opts, {true, true}), do: :ok
   end
 
-  @huber_tuning_keys [:huber_k, :huber_sigma, :huber_max_iter, :huber_outer_tol_m]
-
   defp assembly_options(opts) do
     with {:ok, initial_guess} <- initial_guess_arg(Keyword.get(opts, :initial_guess)),
          {:ok, pressure_hpa} <-
@@ -520,13 +519,8 @@ defmodule Sidereon.GNSS.SPP do
         end
 
       false ->
-        case Enum.find(@huber_tuning_keys, &Keyword.has_key?(opts, &1)) do
-          nil ->
-            validate_explicit_robust_tuple(robust)
-
-          key ->
-            {:error, {:invalid_option, key}}
-        end
+        with :ok <- OptionKeys.idle(opts, CoreDefaults.settings(:robust)),
+             do: validate_explicit_robust_tuple(robust)
 
       _other ->
         {:error, {:invalid_option, :huber}}

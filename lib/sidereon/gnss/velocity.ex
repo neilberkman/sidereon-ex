@@ -8,7 +8,7 @@ defmodule Sidereon.GNSS.Velocity do
   option resolution, and public result/error maps.
   """
 
-  use Sidereon.Validation.OptionKeys
+  use Sidereon.Validation.OptionKeys, nil: :unstated
 
   alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.{Broadcast, SP3, Time}
@@ -77,8 +77,8 @@ defmodule Sidereon.GNSS.Velocity do
     # Range rates have no carrier, and a carrier per satellite takes the place of the common one.
     idle =
       cond do
-        observable == :range_rate -> [:carrier_hz, :carrier_hz_by_sat]
-        opts[:carrier_hz_by_sat] != nil -> [:carrier_hz]
+        observable == :range_rate -> [:carrier_hz_by_sat, carrier_hz: Constants.gps_l1_hz()]
+        opts[:carrier_hz_by_sat] != nil -> [carrier_hz: Constants.gps_l1_hz()]
         true -> []
       end
 

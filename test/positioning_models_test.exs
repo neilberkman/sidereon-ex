@@ -226,7 +226,7 @@ defmodule Sidereon.PositioningModelsTest do
 
       nequick = [galileo_ionosphere: :nequick_g] ++ opts
       assert {:error, {:missing_galileo_nequick_coefficients, 0}} = solve.(no_gal, nequick)
-      plain = Keyword.drop(opts, [:ionosphere, :klobuchar_alpha, :klobuchar_beta, :glonass_channels])
+      plain = Keyword.drop(opts, [:ionosphere, :klobuchar_alpha, :klobuchar_beta])
       assert {:ok, _} = solve.(no_gal, [ionosphere: false] ++ plain)
 
       assert {:error, {:invalid_option, :galileo_ionosphere}} =

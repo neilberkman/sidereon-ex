@@ -6,7 +6,7 @@ defmodule Sidereon.Astro.Observe do
   targets, and caller-supplied barycentric states.
   """
 
-  use Sidereon.Validation.OptionKeys
+  use Sidereon.Validation.OptionKeys, nil: :unstated
 
   alias Sidereon.Ephemeris
   alias Sidereon.NIF
@@ -26,15 +26,15 @@ defmodule Sidereon.Astro.Observe do
 
   The analytic series give a geometric place without light time, deflection,
   aberration or polar motion, so of the options only `:refraction` applies.
-  `:polar_motion`, `:deflection` and `:aberration` return
-  `{:error, {:unsupported_option, key}}`; `false` for the last two states what
-  happens anyway.
+  `:polar_motion` returns `{:error, {:unsupported_option, :polar_motion}}`.
+  `:deflection` and `:aberration` change nothing: `true` is their default and
+  `false` what happens anyway.
   """
   @option_keys @observe_keys
   def observe(station, time, target, opts \\ []) when target in [:sun, :moon, "sun", "moon"] do
     {lat, lon, alt} = station_parts(station)
 
-    with :ok <- OptionKeys.idle(opts, [:polar_motion, deflection: false, aberration: false], :unsupported_option) do
+    with :ok <- OptionKeys.idle(opts, [:polar_motion], :unsupported_option) do
       NIF.observe_analytic(lat, lon, alt, UtcDateTime.to_nif_tuple(time), target_name(target), options(opts))
       |> normalize()
     end

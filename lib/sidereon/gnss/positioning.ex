@@ -52,7 +52,7 @@ defmodule Sidereon.GNSS.Positioning do
       solution.rx_clock_s
   """
 
-  use Sidereon.Validation.OptionKeys
+  use Sidereon.Validation.OptionKeys, nil: :unstated
 
   alias Sidereon.Constants
   alias Sidereon.CoreDefaults
@@ -593,11 +593,12 @@ defmodule Sidereon.GNSS.Positioning do
       (default `%{}`), where `slot` is the GLONASS satellite slot/PRN and
       `channel` is its FDMA frequency channel `k` (valid `[-7, +6]`), as carried
       in the broadcast nav `freq_channel` field or a RINEX `GLONASS SLOT / FRQ #`
-      header. Used only to resolve the GLONASS carrier for the `(f_L1/f_k)^2`
-      ionosphere scaling, so it needs `:ionosphere` and matters when the
-      set contains GLONASS observations; an empty map leaves every other
-      constellation bit-identical. A value that is not a `%{integer => integer}`
-      map returns `{:error, {:invalid_option, :glonass_channels}}`.
+      header. It gives the carrier of the GLONASS pseudoranges: for the
+      `(f_L1/f_k)^2` scaling of the ionospheric correction and, without
+      `:ionosphere`, for the variance of the uncorrected delay and so for the
+      weights. It has no effect on the other constellations. A value that is not
+      a `%{integer => integer}` map returns
+      `{:error, {:invalid_option, :glonass_channels}}`.
     * `:troposphere` - apply the Saastamoinen/Niell troposphere correction (default `false`)
     * `:klobuchar_alpha` - broadcast alpha coefficients, 4-tuple (default zeros)
     * `:klobuchar_beta` - broadcast beta coefficients, 4-tuple (default zeros)
@@ -613,11 +614,12 @@ defmodule Sidereon.GNSS.Positioning do
     * `:temperature_k` - surface temperature, kelvin (default `288.15`)
     * `:relative_humidity` - relative humidity fraction `[0, 1]` (default `0.5`)
 
-      The coefficients, grid, channels and Galileo model above need
+      The coefficients, the grid and the Galileo model above need
       `:ionosphere`, the surface values and `:troposphere_model` need
       `:troposphere`, and `troposphere_model: :rtklib` takes no surface values.
       A setting that the solve would not use returns
-      `{:error, {:invalid_option, key}}`.
+      `{:error, {:invalid_option, key}}` unless it states the default. An option
+      that is `nil` is not stated.
     * `:initial_guess` - `{x_m, y_m, z_m, b_m}` start point (default all zeros)
     * `:with_geodetic` - also return the geodetic position (default `true`)
     * `:pseudorange_code` - which code the pseudoranges are:
@@ -828,7 +830,7 @@ defmodule Sidereon.GNSS.Positioning do
   defp rtklib_klobuchar_in_use(_opts, true), do: :ok
 
   defp rtklib_klobuchar_in_use(opts, false) do
-    with {:error, reason} <- OptionKeys.idle(opts, [:klobuchar_alpha, :klobuchar_beta]),
+    with {:error, reason} <- OptionKeys.idle(opts, with_defaults([:klobuchar_alpha, :klobuchar_beta])),
          do: {:error, rtklib_option_error(reason)}
   end
 
@@ -902,15 +904,13 @@ defmodule Sidereon.GNSS.Positioning do
 
   # RTKLIB corrects every system with the Klobuchar model.
   defp rtklib_no_nequick(opts) do
-    if Keyword.has_key?(opts, :nequick_g_arithmetic) do
+    with {:error, _reason} <- refuse_stated(opts, [:nequick_g_arithmetic]) do
       {:error,
        %RtklibSppError{
          kind: :invalid_input,
          detail: %{},
          message: "solve_rtklib does not evaluate NeQuick-G and has no nequick_g_arithmetic option"
        }}
-    else
-      :ok
     end
   end
 
@@ -1250,8 +1250,8 @@ defmodule Sidereon.GNSS.Positioning do
     * `:parallel` - fan the independent per-epoch solves across the crate's thread
       pool (default `true`). Element `i` is byte-for-byte identical to the serial
       result; this only changes throughput. Set `false` to force the serial path.
-      It holds for the whole batch: in the `epoch_opts` of a request it is
-      refused with `{:error, {:unsupported_option, :parallel}}`.
+      It holds for the whole batch: another value in the `epoch_opts` of a
+      request is refused with `{:error, {:unsupported_option, :parallel}}`.
 
   A batch-wide configuration error (a malformed `:robust`, `:huber`,
   `:coarse_search`, `:parallel`, `:max_pdop`, `:max_gdop`,
@@ -1315,16 +1315,15 @@ defmodule Sidereon.GNSS.Positioning do
   end
 
   # The keys of one epoch's options. The epochs of a batch share the choice of
-  # the thread pool.
+  # the thread pool, which one of them may repeat.
   defp epoch_option_error({_observations, _epoch, epoch_opts}, opts) when is_list(epoch_opts) do
     with :ok <- OptionKeys.check(epoch_opts, [:parallel | @solve_options], false),
-         false <- Keyword.has_key?(epoch_opts, :parallel),
+         :ok <- OptionKeys.idle(epoch_opts, [parallel: Keyword.get(opts, :parallel, true)], :unsupported_option),
          combined = Keyword.merge(opts, epoch_opts),
          nil <- inactive_option(epoch_opts, combined[:huber] == true, combined[:robust] == true) do
       nil
     else
       {:error, _} = error -> error
-      true -> {:error, {:unsupported_option, :parallel}}
       key -> {:error, {:invalid_option, key}}
     end
   end
@@ -1346,7 +1345,11 @@ defmodule Sidereon.GNSS.Positioning do
   defp inactive_option(opts, huber?, robust?) do
     huber = if huber? or robust?, do: [], else: @huber_tuning_options
     robust = if robust?, do: [], else: @robust_solve_options
-    Enum.find(huber ++ robust, &Keyword.has_key?(opts, &1))
+
+    case OptionKeys.idle(opts, with_defaults(huber ++ robust)) do
+      :ok -> nil
+      {:error, {_reason, key}} -> key
+    end
   end
 
   # A setting that holds for other epochs of the batch does not belong to this one.
@@ -1643,10 +1646,12 @@ defmodule Sidereon.GNSS.Positioning do
         :broadcast -> {[], @sp3_extra_iono_options}
       end
 
+    unsupported = @primitive_unsupported_policy_options ++ mode_unsupported ++ source_unsupported
+
     with {:ok, opts} <-
-           Options.validate(opts,
+           Options.validate(drop_defaults(opts, unsupported),
              allowed: @primitive_common_options ++ mode_allowed ++ source_allowed,
-             unsupported: @primitive_unsupported_policy_options ++ mode_unsupported ++ source_unsupported,
+             unsupported: unsupported,
              check_data: check_data,
              on_error: fn
                {:unsupported, key} -> {:unsupported_option, key}
@@ -1662,21 +1667,18 @@ defmodule Sidereon.GNSS.Positioning do
 
   defp validate_primitive_opt_values(opts) do
     huber? = Keyword.get(opts, :huber, false)
-    inactive_huber_key = if huber? == false, do: Enum.find(@huber_tuning_options, &Keyword.has_key?(opts, &1))
     huber_opt_error = if huber? == true, do: invalid_huber_opt(opts)
 
     cond do
       not is_boolean(huber?) ->
         {:error, {:invalid_option, :huber}}
 
-      inactive_huber_key != nil ->
-        {:error, {:invalid_option, inactive_huber_key}}
-
       huber_opt_error != nil ->
         huber_opt_error
 
       true ->
-        with {:ok, ionosphere} <-
+        with :ok <- if(huber?, do: :ok, else: OptionKeys.idle(opts, with_defaults(@huber_tuning_options))),
+             {:ok, ionosphere} <-
                Terms.boolean(Keyword.get(opts, :ionosphere, false), fn _ -> {:invalid_option, :ionosphere} end),
              {:ok, troposphere} <-
                Terms.boolean(Keyword.get(opts, :troposphere, false), fn _ -> {:invalid_option, :troposphere} end),
@@ -2040,10 +2042,7 @@ defmodule Sidereon.GNSS.Positioning do
   def optional_huber_tuple(opts) do
     case Keyword.get(opts, :huber, false) do
       false ->
-        case Enum.find(@huber_tuning_options, &Keyword.has_key?(opts, &1)) do
-          nil -> {:ok, nil}
-          key -> {:error, {:invalid_option, key}}
-        end
+        with :ok <- OptionKeys.idle(opts, with_defaults(@huber_tuning_options)), do: {:ok, nil}
 
       true ->
         validate_huber_tuning(opts)
@@ -2269,12 +2268,50 @@ defmodule Sidereon.GNSS.Positioning do
   @doc false
   def exclusion_solve_options, do: @solve_options -- [:robust, :unsafe_unit_weights]
 
+  # Refuses options that a solve has no way to take, unless they state the default.
   @doc false
-  def refuse_stated(opts, keys) do
-    case Enum.find(keys, &(Keyword.get(opts, &1) not in [nil, false])) do
-      nil -> :ok
-      key -> {:error, {:unsupported_option, key}}
+  def refuse_stated(opts, keys), do: OptionKeys.idle(opts, with_defaults(keys), :unsupported_option)
+
+  # `opts` without those of `keys` that state the default.
+  @doc false
+  def drop_defaults(opts, keys) do
+    if Keyword.keyword?(opts) do
+      Enum.reject(opts, fn {key, value} -> key in keys and OptionKeys.agrees?(value, option_defaults()[key]) end)
+    else
+      opts
     end
+  end
+
+  # The names with the default of each, `nil` for one without a default. The core
+  # has defaults for the limits of a solution too, but the solves that refuse
+  # them do not check any.
+  @doc false
+  def with_defaults(keys) do
+    defaults = option_defaults()
+    Enum.map(keys, &{&1, defaults[&1]})
+  end
+
+  defp option_defaults do
+    variance = CoreDefaults.group(:variance)
+
+    [
+      ionosphere: false,
+      troposphere: false,
+      klobuchar_alpha: @default_alpha,
+      klobuchar_beta: @default_beta,
+      galileo_ionosphere: :gps_klobuchar,
+      nequick_g_arithmetic: :exact,
+      pseudorange_code: :single_frequency,
+      beidou_if_bias_corrected: false,
+      huber: false,
+      robust: false,
+      coarse_search: false,
+      unsafe_unit_weights: false,
+      a: variance.a_m,
+      b: variance.b_m,
+      cn0_scale: variance.cn0_scale_m2,
+      model: :elevation
+    ] ++ Enum.flat_map([:positioning, :surface_met, :robust, :fde], &CoreDefaults.settings/1)
   end
 
   @doc false
@@ -2309,10 +2346,7 @@ defmodule Sidereon.GNSS.Positioning do
   end
 
   def extra_iono_options_for_source(_source, opts) do
-    case Enum.find(@sp3_extra_iono_options, &Keyword.has_key?(opts, &1)) do
-      nil -> {:ok, nil}
-      key -> {:error, {:unsupported_option, key}}
-    end
+    with :ok <- refuse_stated(opts, @sp3_extra_iono_options), do: {:ok, nil}
   end
 
   @doc false
@@ -2430,12 +2464,13 @@ defmodule Sidereon.GNSS.Positioning do
     :beidou_klobuchar,
     :galileo_nequick,
     :sbas_iono_grid,
-    galileo_ionosphere: :gps_klobuchar,
-    glonass_channels: %{}
+    :galileo_ionosphere
   ]
   @surface_met [:pressure_hpa, :temperature_k, :relative_humidity]
 
-  # The settings of the atmosphere that a solve with `opts` does not read.
+  # The settings of the atmosphere that a solve with `opts` does not read. The
+  # GLONASS channels are none of them: without the ionosphere they still give the
+  # carrier of the variance that its missing correction adds.
   # `defaults` tells whether it corrects the ionosphere and the troposphere when
   # `opts` do not say. The RTKLIB troposphere has a standard atmosphere of its own.
   defp idle_atmosphere(opts, {ionosphere_default, troposphere_default}) do
@@ -2445,7 +2480,7 @@ defmodule Sidereon.GNSS.Positioning do
     troposphere =
       cond do
         Keyword.get(opts, :troposphere, troposphere_default) == false ->
-          [{:troposphere_model, CoreDefaults.get(:positioning, :troposphere_model)} | @surface_met]
+          [:troposphere_model | @surface_met]
 
         opts[:troposphere_model] == :rtklib ->
           @surface_met
@@ -2455,24 +2490,15 @@ defmodule Sidereon.GNSS.Positioning do
       end
 
     if(ionosphere?, do: [], else: @ionosphere_settings) ++
-      if(nequick?, do: [], else: [nequick_g_arithmetic: :exact]) ++ troposphere
-  end
-
-  defp idle_atmosphere_keys(opts) do
-    opts
-    |> idle_atmosphere({false, false})
-    |> Enum.map(fn
-      {key, _agreed} -> key
-      key -> key
-    end)
+      if(nequick?, do: [], else: [:nequick_g_arithmetic]) ++ troposphere
   end
 
   # The options of one epoch: a setting of the whole call that this epoch
   # switches off does not reach it, one the epoch states itself does.
   @doc false
   def epoch_options(opts, epoch_opts) do
-    combined = Keyword.merge(opts, epoch_opts)
-    Keyword.drop(combined, idle_atmosphere_keys(combined) -- Keyword.keys(epoch_opts))
+    combined = opts |> Keyword.merge(epoch_opts) |> OptionKeys.stated()
+    Keyword.drop(combined, idle_atmosphere(combined, {false, false}) -- Keyword.keys(epoch_opts))
   end
 
   # The options of the whole call without the settings that only some epochs use.
@@ -2480,7 +2506,8 @@ defmodule Sidereon.GNSS.Positioning do
   def common_options(opts, epochs_opts) do
     used =
       Enum.flat_map(epochs_opts, fn epoch_opts ->
-        idle_atmosphere_keys(opts) -- idle_atmosphere_keys(Keyword.merge(opts, epoch_opts))
+        idle_atmosphere(opts, {false, false}) --
+          (opts |> Keyword.merge(epoch_opts) |> OptionKeys.stated() |> idle_atmosphere({false, false}))
       end)
 
     Keyword.drop(opts, used)
@@ -2500,7 +2527,7 @@ defmodule Sidereon.GNSS.Positioning do
     troposphere_model = Keyword.get(opts, :troposphere_model, CoreDefaults.get(:positioning, :troposphere_model))
 
     with :ok <- validate_galileo_model(opts),
-         :ok <- OptionKeys.idle(opts, idle_atmosphere(opts, defaults)),
+         :ok <- OptionKeys.idle(opts, opts |> idle_atmosphere(defaults) |> with_defaults()),
          {:ok, qzss_clock} <- qzss_clock_option(opts),
          true <-
            troposphere_model in [:rtklib, :saastamoinen_niell] ||

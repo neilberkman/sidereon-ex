@@ -31,12 +31,17 @@ defmodule Sidereon.Validation.OptionKeys do
   #     double itself. Without it such a value gives `{:invalid_option, key}` too.
   #
   # A function with options in more than one argument states a list of such pairs.
+  #
+  # An option that is `nil` is one the caller does not state. With
+  # `use Sidereon.Validation.OptionKeys, nil: :unstated` the functions of the
+  # module get their keyword list without such options.
 
   @largest_double 1.797_693_134_862_315_7e308 |> trunc()
 
   @doc false
-  defmacro __using__(_opts) do
+  defmacro __using__(opts) do
     quote do
+      @option_nil unquote(opts[nil])
       Module.register_attribute(__MODULE__, :option_keys, [])
       Module.register_attribute(__MODULE__, :checked_option_keys, accumulate: true)
       @on_definition Sidereon.Validation.OptionKeys
@@ -60,6 +65,7 @@ defmodule Sidereon.Validation.OptionKeys do
   @doc false
   defmacro __before_compile__(env) do
     entries = env.module |> Module.get_attribute(:checked_option_keys) |> Enum.reverse()
+    drop_nil? = Module.get_attribute(env.module, :option_nil) == :unstated
 
     table =
       Map.new(entries, fn {name, args, checks} ->
@@ -71,7 +77,7 @@ defmodule Sidereon.Validation.OptionKeys do
         @doc false
         def __option_keys__, do: unquote(Macro.escape(table))
       end
-      | Enum.map(entries, &checked/1)
+      | Enum.map(entries, &checked(&1, drop_nil?))
     ]
   end
 
@@ -79,20 +85,29 @@ defmodule Sidereon.Validation.OptionKeys do
   defp checks({keys, settings}), do: [{keys, settings}]
   defp checks(keys), do: [{keys, []}]
 
-  defp checked({name, names, checks}) do
+  defp checked({name, names, checks}, drop_nil?) do
     args =
       names |> Enum.with_index() |> Enum.map(fn {arg, index} -> Macro.var(arg || :"arg#{index + 1}", __MODULE__) end)
 
     call = quote do: super(unquote_splicing(args))
-    body = checks |> Enum.reverse() |> Enum.reduce(call, &checked(&1, args, &2))
+    body = checks |> Enum.reverse() |> Enum.reduce(call, &checked(&1, args, &2, drop_nil?))
 
     quote do
       defoverridable [{unquote(name), unquote(length(args))}]
-      def unquote(name)(unquote_splicing(args)), do: unquote(body)
+
+      def unquote(name)(unquote_splicing(args)) do
+        unquote(body)
+      rescue
+        error in FunctionClauseError ->
+          {error, stacktrace} =
+            Sidereon.Validation.OptionKeys.public_name(error, __STACKTRACE__, unquote(name))
+
+          reraise error, stacktrace
+      end
     end
   end
 
-  defp checked({keys, settings}, args, body) do
+  defp checked({keys, settings}, args, body, drop_nil?) do
     opts = Enum.at(args, position(args, settings))
     other = Keyword.get(settings, :other, false)
     numbers = Keyword.get(settings, :numbers, true)
@@ -108,6 +123,16 @@ defmodule Sidereon.Validation.OptionKeys do
 
         true ->
           quote do: {:error, unquote(reason)}
+      end
+
+    body =
+      if drop_nil? do
+        quote do
+          unquote(opts) = Sidereon.Validation.OptionKeys.stated(unquote(opts))
+          unquote(body)
+        end
+      else
+        body
       end
 
     quote do
@@ -138,15 +163,44 @@ defmodule Sidereon.Validation.OptionKeys do
 
   # Refuses the first of `keys` that `opts` state although the chosen mode does
   # not read it. `nil` states nothing. A key with a value, `{key, value}`, may be
-  # stated with that value, which is what happens anyway.
+  # stated with that value: its default, or what happens anyway.
   @doc false
   @spec idle(keyword() | map(), [atom() | {atom(), term()}], atom()) :: :ok | {:error, {atom(), atom()}}
   def idle(opts, keys, reason \\ :invalid_option) do
     Enum.find_value(keys, :ok, fn key ->
       {key, agreed} = if is_tuple(key), do: key, else: {key, nil}
-      if opts[key] not in [nil, agreed], do: {:error, {reason, key}}
+      if not agrees?(opts[key], agreed), do: {:error, {reason, key}}
     end)
   end
+
+  # Whether a stated value says the same as `agreed`. A number may be an integer
+  # or a float, and a tuple of numbers a list.
+  @doc false
+  @spec agrees?(term(), term()) :: boolean()
+  def agrees?(nil, _agreed), do: true
+  def agrees?(value, agreed) when is_list(value) and is_tuple(agreed), do: List.to_tuple(value) == agreed
+  def agrees?(value, agreed), do: value == agreed
+
+  # The options that are stated. Anything but a keyword list is left as it is.
+  @doc false
+  @spec stated(term()) :: term()
+  def stated(opts) when is_list(opts) do
+    if Keyword.keyword?(opts), do: Enum.reject(opts, fn {_key, value} -> value == nil end), else: opts
+  end
+
+  def stated(opts), do: opts
+
+  # The name of the public function in the error of a call that fits none of its
+  # clauses, in place of the name the overridden definition has inside.
+  @doc false
+  @spec public_name(Exception.t(), Exception.stacktrace(), atom()) :: {Exception.t(), Exception.stacktrace()}
+  def public_name(error, [{module, inner, arguments, location} | rest] = stacktrace, name) do
+    if String.starts_with?(Atom.to_string(inner), "#{name} (overridable "),
+      do: {%{error | function: name}, [{module, name, arguments, location} | rest]},
+      else: {error, stacktrace}
+  end
+
+  def public_name(error, stacktrace, _name), do: {error, stacktrace}
 
   @doc false
   @spec message({:invalid_option, term()}) :: String.t()

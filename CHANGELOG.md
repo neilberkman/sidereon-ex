@@ -95,8 +95,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   has no error result, such as `Sidereon.GNSS.SBAS.new/1`. The names inside nested
   options and configurations of `Sidereon.GNSS.RTK`, `Sidereon.GNSS.Fusion`,
   `Sidereon.GNSS.PrecisePositioning` and `Sidereon.GeodeticTimeSeries` are checked
-  too. An option of a related solve that the function cannot take is
-  `{:error, {:unsupported_option, key}}`.
+  too, and those of `:reconnect` of `Sidereon.GNSS.Ntrip` and `:metadata` of
+  `Sidereon.SGP4.fit_tle/2`. An option of a related solve that the function cannot
+  take is `{:error, {:unsupported_option, key}}`. `Sidereon.GNSS.Data.acquire/2`
+  handed an unknown option on to the function in `:http_client`; it is refused now.
+- An option that is `nil` counts as not stated in the pseudorange, velocity and
+  precise point solves, the RTK solves from RINEX observations, the predictions with
+  media, the NTRIP functions, `Sidereon.SGP4.fit_tle/2`,
+  `Sidereon.LeastSquares.least_squares/2` and the fits of
+  `Sidereon.GeodeticTimeSeries` and `Sidereon.SourceLocalization`.
 - An integer outside the range of the core is a tagged error. It raised in the options
   and arguments of `Sidereon.Propagator.propagate/3`, the events and positions of
   `Sidereon.Bodies`, `Sidereon.Collision.probability/2`, `Sidereon.Ephemeris`,
@@ -156,14 +163,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `robust_fde/4`. It was ignored.
 - `:huber_k` and the other settings of the reweighting without `:huber` or `:robust`,
   and those of the exclusion without `:robust`, are refused by every pseudorange
-  solve. Some of them ignored the settings.
+  solve unless they state the default. Some of them ignored the settings.
+- `robust: true` with both `:unsafe_unit_weights` and `:weights` is
+  `{:error, {:incompatible_options, [:unsafe_unit_weights, :weights]}}`. It solved
+  with the weights.
+- `:glonass_channels` takes effect in `Sidereon.GNSS.QC.fde/4` and `robust_fde/4` and
+  with `robust: true` in `Sidereon.GNSS.Positioning`, which did not read it.
 - An option that cannot apply with the others stated had no effect and is refused by
   its name, with `{:error, {:invalid_option, key}}` or, where the function never uses
-  it, `{:error, {:unsupported_option, key}}`. A value that agrees with what happens
-  anyway is accepted:
+  it, `{:error, {:unsupported_option, key}}`. The default of the option, a value that
+  agrees with what happens anyway and `nil` are accepted:
   - in the pseudorange solves the ionosphere coefficients, `:sbas_iono_grid`,
-    `:glonass_channels`, `:galileo_ionosphere` and `:sbas_iono_variance_model` without
-    the ionosphere, `nequick_g_arithmetic: :fast` without NeQuick-G, the surface
+    `:galileo_ionosphere` and `:sbas_iono_variance_model` without the ionosphere,
+    `nequick_g_arithmetic: :fast` without NeQuick-G, the surface
     values and `:troposphere_model` without the troposphere, and the surface values
     with `troposphere_model: :rtklib`. An epoch that switches a correction off does
     not take the settings of the whole call for it;
@@ -174,13 +186,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     with `enable_carrier_rtk: false` the options of the carrier path;
   - in the predictions with media the surface values and `:mapping` without the
     troposphere, and `:carrier_hz` without the ionosphere;
-  - a loss scale other than the default with the linear loss, and
-    `:velocity_weight_s` with `use_velocity: false`;
+  - a loss scale with the linear loss, and `:velocity_weight_s` with
+    `use_velocity: false`;
   - `:cn0` and `:cn0_scale` with the elevation model, and the settings of the variance
     model without weight entries;
   - the carriers of `Sidereon.GNSS.Velocity.solve/5` with range rates;
-  - `:polar_motion`, `:deflection` and `:aberration` of
-    `Sidereon.Astro.Observe.observe/4`;
+  - `:polar_motion` of `Sidereon.Astro.Observe.observe/4`;
   - `precedence_scope: :satellite_arc` of `Sidereon.GNSS.SP3.merge/2` without
     `combine: :precedence`;
   - `:cacertfile` of the NTRIP functions without `:tls`, and `:mountpoint` and an

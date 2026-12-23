@@ -305,7 +305,7 @@ defmodule Sidereon.Drag do
   # Without a stated method, a stated integrator is the method that runs.
   defp decay_method(opts) do
     case Keyword.fetch(opts, :method) do
-      :error -> {:ok, if(!Keyword.has_key?(opts, :integrator), do: :automatic)}
+      :error -> {:ok, if(opts[:integrator] == nil, do: :automatic)}
       {:ok, nil} -> {:ok, nil}
       {:ok, :default} -> {:ok, nil}
       {:ok, method} when method in @allowed_methods -> {:ok, method}

@@ -331,10 +331,13 @@ defmodule Sidereon.Nequick47Test do
 
     for {source, solves} <- [{nav, both ++ broadcast}, {sp3, both ++ batch}],
         {solve, index} <- Enum.with_index(solves),
-        value <- [:quick, "fast", nil] do
+        value <- [:quick, "fast"] do
       result = solve.(source, rows, epoch, [nequick_g_arithmetic: value] ++ c.opts)
       assert result == {:error, {:invalid_option, :nequick_g_arithmetic}}, "#{index} #{inspect(value)}"
     end
+
+    assert Positioning.solve(nav, rows, epoch, [nequick_g_arithmetic: nil] ++ c.opts) ==
+             Positioning.solve(nav, rows, epoch, c.opts)
   end
 
   test "solves that do not evaluate NeQuick-G refuse the option", c do

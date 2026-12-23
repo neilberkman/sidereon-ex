@@ -403,7 +403,7 @@ defmodule Sidereon.GNSS.QCTest do
       sp3 = %SP3{handle: nil, time_scale: "GPS", coverage_start: 0.0, coverage_end: 0.0}
       broadcast = %Broadcast{handle: nil}
 
-      assert QC.fde(sp3, [], @epoch, max_iterations: nil) ==
+      assert QC.fde(sp3, [], @epoch, max_iterations: 5) ==
                {:error, {:invalid_option, :max_iterations}}
 
       assert QC.robust_fde(sp3, [], @epoch, max_iterations: 0, max_exclusions: 0) ==

@@ -9,7 +9,7 @@ defmodule Sidereon.GNSS.StaticPositioning do
   the core solver.
   """
 
-  use Sidereon.Validation.OptionKeys
+  use Sidereon.Validation.OptionKeys, nil: :unstated
 
   alias Sidereon.Constants
   alias Sidereon.CoreDefaults
@@ -233,8 +233,9 @@ defmodule Sidereon.GNSS.StaticPositioning do
     * `:beidou_klobuchar`, `:galileo_nequick`, and `:sbas_iono_grid` supply
       per-epoch ionosphere models on SP3 solves.
     * `:nequick_g_arithmetic` - `:exact` (default) or `:fast` as in
-      `Sidereon.GNSS.Positioning.solve/4`, for all epochs. In the options of an
-      epoch it returns `{:error, {:unsupported_option, :nequick_g_arithmetic}}`.
+      `Sidereon.GNSS.Positioning.solve/4`, for all epochs. Another value in
+      the options of an epoch returns
+      `{:error, {:unsupported_option, :nequick_g_arithmetic}}`.
       A solve of several epochs evaluates tens of thousands of rays, so `:fast`
       saves the most time here.
 
@@ -337,7 +338,7 @@ defmodule Sidereon.GNSS.StaticPositioning do
     opts = Positioning.epoch_options(base_opts, epoch_opts)
     weights = Map.get(request, :weights, Keyword.get(opts, :weights))
 
-    with :ok <- no_epoch_arithmetic(epoch_opts),
+    with :ok <- no_epoch_arithmetic(epoch_opts, base_opts),
          :ok <- Positioning.refuse_stated(epoch_opts, unsupported_options()),
          :ok <- OptionKeys.check(epoch_opts, @solve_option_keys, false),
          :ok <- solve_wide_only(epoch_opts, base_opts),
@@ -392,12 +393,10 @@ defmodule Sidereon.GNSS.StaticPositioning do
 
   # An epoch may repeat the value of the solve, stated or default, not state another one.
   defp solve_wide_only(epoch_opts, base_opts) do
-    case Enum.find(epoch_opts, fn {key, value} ->
-           key in @solve_wide_options and value != Keyword.get_lazy(base_opts, key, fn -> solve_wide_default(key) end)
-         end) do
-      nil -> :ok
-      {key, _value} -> {:error, {:unsupported_option, key}}
-    end
+    settings =
+      Enum.map(@solve_wide_options, &{&1, Keyword.get_lazy(base_opts, &1, fn -> solve_wide_default(&1) end)})
+
+    OptionKeys.idle(epoch_opts, settings, :unsupported_option)
   end
 
   defp solve_wide_default(:initial_position), do: @default_initial_position
@@ -408,10 +407,9 @@ defmodule Sidereon.GNSS.StaticPositioning do
   defp solve_wide_default(tuning), do: CoreDefaults.get(:robust, tuning)
 
   # The epochs share one source, which has the arithmetic.
-  defp no_epoch_arithmetic(epoch_opts) do
-    if Keyword.has_key?(epoch_opts, :nequick_g_arithmetic),
-      do: {:error, {:unsupported_option, :nequick_g_arithmetic}},
-      else: :ok
+  defp no_epoch_arithmetic(epoch_opts, base_opts) do
+    arithmetic = Positioning.nequick_g_arithmetic(base_opts)
+    OptionKeys.idle(epoch_opts, [nequick_g_arithmetic: arithmetic], :unsupported_option)
   end
 
   defp normalize_weights(nil), do: {:ok, nil}

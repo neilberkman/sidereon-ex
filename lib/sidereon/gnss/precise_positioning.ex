@@ -42,7 +42,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   dual-frequency RINEX observations.
   """
 
-  use Sidereon.Validation.OptionKeys
+  use Sidereon.Validation.OptionKeys, nil: :unstated
 
   alias Sidereon.Constants, as: SidereonConstants
   alias Sidereon.CoreDefaults
@@ -2484,24 +2484,34 @@ defmodule Sidereon.GNSS.PrecisePositioning do
     }
   end
 
+  @no_initial_guess {0.0, 0.0, 0.0, 0.0}
+
   defp auto_init_term(opts, spp_troposphere_default \\ false) do
     with {:ok, initial_guess} <- auto_init_guess(Keyword.get(opts, :initial_guess)),
          {:ok, spp_initial_guess} <- auto_init_spp_guess(Keyword.get(opts, :spp_initial_guess)),
          {:ok, spp_troposphere} <-
            auto_init_spp_troposphere(Keyword.get(opts, :spp_troposphere, spp_troposphere_default)),
          {:ok, met} <- auto_init_met(Keyword.get(opts, :spp_met)),
-         :ok <- auto_init_in_use(opts, initial_guess, spp_troposphere) do
+         :ok <- auto_init_in_use(opts, initial_guess, spp_troposphere_default) do
       {:ok, {initial_guess, spp_initial_guess, spp_troposphere, met}}
     end
   end
 
   # An initial guess takes the place of the point solves that would give one, and
   # their meteorology belongs to their troposphere.
-  defp auto_init_in_use(opts, guess, _troposphere) when guess != nil,
-    do: OptionKeys.idle(opts, [:spp_initial_guess, :spp_met, spp_troposphere: false])
+  defp auto_init_in_use(opts, guess, troposphere_default) when guess != nil do
+    # `false` is what happens without the point solves.
+    troposphere = if opts[:spp_troposphere] == false, do: [], else: [spp_troposphere: troposphere_default]
+    OptionKeys.idle(opts, [spp_initial_guess: @no_initial_guess, spp_met: surface_met()] ++ troposphere)
+  end
 
-  defp auto_init_in_use(opts, nil, false), do: OptionKeys.idle(opts, [:spp_met])
-  defp auto_init_in_use(_opts, nil, true), do: :ok
+  defp auto_init_in_use(opts, nil, troposphere_default) do
+    if Keyword.get(opts, :spp_troposphere, troposphere_default),
+      do: :ok,
+      else: OptionKeys.idle(opts, spp_met: surface_met())
+  end
+
+  defp surface_met, do: CoreDefaults.group(:surface_met)
 
   defp auto_init_guess(nil), do: {:ok, nil}
 
@@ -2514,7 +2524,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
 
   defp auto_init_guess(_guess), do: {:error, :invalid_initial_guess}
 
-  defp auto_init_spp_guess(nil), do: {:ok, {0.0, 0.0, 0.0, 0.0}}
+  defp auto_init_spp_guess(nil), do: {:ok, @no_initial_guess}
 
   defp auto_init_spp_guess({x, y, z, b}) when is_number(x) and is_number(y) and is_number(z) and is_number(b),
     do: {:ok, {x / 1.0, y / 1.0, z / 1.0, b / 1.0}}
@@ -2524,7 +2534,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   defp auto_init_spp_troposphere(value) when is_boolean(value), do: {:ok, value}
   defp auto_init_spp_troposphere(_value), do: {:error, {:invalid_option, :spp_troposphere}}
 
-  defp auto_init_met(nil), do: {:ok, {1013.25, 288.15, 0.5}}
+  defp auto_init_met(nil), do: auto_init_met(surface_met())
 
   defp auto_init_met(%{pressure_hpa: p, temperature_k: t, relative_humidity: rh})
        when is_number(p) and is_number(t) and is_number(rh), do: {:ok, {p / 1.0, t / 1.0, rh / 1.0}}
@@ -2786,15 +2796,14 @@ defmodule Sidereon.GNSS.PrecisePositioning do
 
     case Keyword.get(opts, :troposphere, false) do
       false ->
-        settings = [
-          :pressure_hpa,
-          :temperature_k,
-          :relative_humidity,
-          :tropo_mapping,
-          :ztd_tolerance_m,
-          estimate_ztd: false,
-          estimate_tropo_gradients: false
-        ]
+        settings =
+          CoreDefaults.settings(:surface_met) ++
+            [
+              tropo_mapping: :niell,
+              ztd_tolerance_m: CoreDefaults.get(:ppp, :ztd_tolerance_m),
+              estimate_ztd: false,
+              estimate_tropo_gradients: false
+            ]
 
         with :ok <- OptionKeys.idle(opts, settings),
              do: {:ok, %{enabled?: false, met: nil, estimate_ztd?: false, estimate_tropo_gradients?: false}}
@@ -2824,7 +2833,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
           not valid_tropo_mapping?(mapping) ->
             {:error, {:invalid_option, :tropo_mapping}}
 
-          not estimate_ztd and opts[:ztd_tolerance_m] != nil ->
+          not estimate_ztd and not OptionKeys.agrees?(opts[:ztd_tolerance_m], CoreDefaults.get(:ppp, :ztd_tolerance_m)) ->
             {:error, {:invalid_option, :ztd_tolerance_m}}
 
           true ->
@@ -3031,7 +3040,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   defp initial_state(sp3, obs, epoch, opts) do
     case Keyword.fetch(opts, :initial_guess) do
       {:ok, guess} ->
-        with :ok <- OptionKeys.idle(opts, [:spp_initial_guess]),
+        with :ok <- OptionKeys.idle(opts, spp_initial_guess: @no_initial_guess),
              {:ok, {x, y, z, clock_m}} <- normalize_guess(guess) do
           {:ok, state_from_guess(obs, {x, y, z}, clock_m)}
         end
@@ -3057,7 +3066,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
 
   defp spp_seed(sp3, obs, epoch, opts) do
     observations = Enum.map(obs, &{&1.satellite_id, &1.code_m})
-    spp_initial = Keyword.get(opts, :spp_initial_guess, {0.0, 0.0, 0.0, 0.0})
+    spp_initial = Keyword.get(opts, :spp_initial_guess, @no_initial_guess)
 
     case Positioning.solve(sp3, observations, epoch, spp_seed_options(opts, spp_initial)) do
       {:ok, sol} ->
