@@ -452,7 +452,7 @@ defmodule Sidereon.GNSS.Observables do
   epoch}` requests against one loaded ephemeris source in a single NIF call.
 
   Accepts all options of `predict_with_media/5` (except `:extrapolate`) plus
-  `:parallel` (boolean, default `false`). Returns `{:ok, rows}` where `rows` is
+  `:parallel` (boolean, default `true`). Returns `{:ok, rows}` where `rows` is
   index-aligned with `requests` (`{:ok, media_observables()}` or
   `{:error, reason}` per request), or `{:error, reason}` on invalid call-level
   arguments or options.
