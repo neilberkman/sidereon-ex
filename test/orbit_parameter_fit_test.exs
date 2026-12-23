@@ -375,7 +375,7 @@ defmodule Sidereon.OrbitParameterFitTest do
 
     explicit = %OrbitParameterFitOptions{
       forces: [:earth_phase_a],
-      integrator: :dp54,
+      integrator_options: [method: :dormand_prince_853],
       observation_sigma_m: CoreGolden.f(defaults["observation_sigma_m"]),
       max_iterations: defaults["max_iterations"],
       convergence_threshold: CoreGolden.f(defaults["convergence_threshold"]),

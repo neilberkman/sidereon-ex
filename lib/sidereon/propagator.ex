@@ -272,6 +272,15 @@ defmodule Sidereon.Propagator do
     end
 
     def for_fit(_options, _defaults), do: :error
+
+    # A stated DP54 is the method unless the options name another one. RK4 needs
+    # no method: the core takes it from the integrator.
+    @doc false
+    @spec with_integrator(t(), atom()) :: t()
+    def with_integrator(%{method: method} = options, :dp54) when method in [:automatic, nil],
+      do: %{options | method: :dormand_prince_54}
+
+    def with_integrator(options, _integrator), do: options
   end
 
   defmodule VariationalEpoch do
@@ -314,8 +323,7 @@ defmodule Sidereon.Propagator do
   The :forces list selects the built-in configuration. The :additional_forces
   list accepts the same force objects as an orbit parameter fit. The additional
   forces are evaluated in list order after the built-in configuration and drag.
-  Without an explicit selection, propagation uses DP853, or DP54 when
-  continuous output is requested. Set
+  Without an explicit selection, propagation uses DP853. Set
   `integrator: :dp54` for DP54 or `integrator: :rk4` for RK4.
   A specific method set on the `IntegratorOptions` under `:integration`
   takes precedence.
@@ -612,11 +620,8 @@ defmodule Sidereon.Propagator do
   end
 
   defp integration_options(opts) do
-    integration = Keyword.get_lazy(opts, :integration, &IntegratorOptions.default/0)
-
-    case {Keyword.fetch(opts, :integrator), integration} do
-      {{:ok, :dp54}, %{method: :automatic}} -> %{integration | method: :dormand_prince_54}
-      _ -> integration
-    end
+    opts
+    |> Keyword.get_lazy(:integration, &IntegratorOptions.default/0)
+    |> IntegratorOptions.with_integrator(Keyword.get(opts, :integrator))
   end
 end

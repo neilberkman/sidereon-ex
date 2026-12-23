@@ -1302,7 +1302,7 @@ defmodule Sidereon.ReferenceModelsTest do
 
         {integrator, integration} =
           case expected["method"] do
-            "default" -> {:dp54, nil}
+            "default" -> {nil, nil}
             "legacy_rk4" -> {:rk4, nil}
             "runge_kutta_4" -> {:dp54, %{IntegratorOptions.default() | method: :runge_kutta_4}}
             explicit -> {:rk4, %{IntegratorOptions.default() | method: String.to_existing_atom(explicit)}}

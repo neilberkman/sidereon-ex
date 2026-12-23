@@ -92,6 +92,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     DP54; it ran DP853.
   - The orbit fits with a tolerance or a step limit in `:integrator_options` change
     only that setting; the others were replaced as well.
+  - The orbit fits with `integrator: :dp54` run DP54 unless `:integrator_options`
+    name another method; the default of the estimator ran before.
   - `:abs_tol`, `:rel_tol` and `:tolerance` beside `:integrator_options` were ignored.
 - Results of the core that are infinite or not defined made the call fail. They are
   now returned as `:infinity` and `nil`:
