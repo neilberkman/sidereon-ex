@@ -45,7 +45,7 @@ defmodule Sidereon.GNSS.RTK.MovingBaseline do
 
       %{
         model: %{code_sigma_m: 0.3, phase_sigma_m: 0.003,
-                 stochastic_model: :simple, elevation_weighting: false, sagnac: false},
+                 stochastic_model: :simple, elevation_weighting: false, sagnac: true},
         float: %{position_tol_m: 1.0e-4, ambiguity_tol_m: 1.0e-4, max_iterations: 10},
         fixed: %{position_tol_m: 1.0e-4, ambiguity_tol_m: 1.0e-4, max_iterations: 10,
                  ratio_threshold: 3.0, partial_ambiguity_resolution: false,
@@ -55,6 +55,7 @@ defmodule Sidereon.GNSS.RTK.MovingBaseline do
       }
   """
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.GeometryQuality
   alias Sidereon.NIF
   alias Sidereon.NifCall
@@ -109,7 +110,7 @@ defmodule Sidereon.GNSS.RTK.MovingBaseline do
       model.phase_sigma_m / 1.0,
       Atom.to_string(Map.get(model, :stochastic_model, :simple)),
       Map.get(model, :elevation_weighting, false),
-      Map.get(model, :sagnac, false)
+      Map.get(model, :sagnac, true)
     }
   end
 
@@ -127,8 +128,8 @@ defmodule Sidereon.GNSS.RTK.MovingBaseline do
       fixed.ambiguity_tol_m / 1.0,
       fixed.max_iterations,
       fixed.ratio_threshold / 1.0,
-      Map.get(fixed, :partial_ambiguity_resolution, false),
-      Map.get(fixed, :partial_min_ambiguities, 0)
+      Map.get(fixed, :partial_ambiguity_resolution, CoreDefaults.get(:rtk_fixed, :partial_ambiguity_resolution)),
+      Map.get(fixed, :partial_min_ambiguities, CoreDefaults.get(:rtk_fixed, :partial_min_ambiguities))
     }
   end
 

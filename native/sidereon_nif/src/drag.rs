@@ -137,15 +137,15 @@ pub(crate) fn decay_config_from_options(
     drag: DragParameters,
     opts: DecayOptions,
 ) -> NifResult<DecayConfig> {
-    let mut integrator_options = IntegratorOptions::default();
-    integrator_options.method = opts.method.map(Into::into);
-    integrator_options.abs_tol = opts.abs_tol;
-    integrator_options.rel_tol = opts.rel_tol;
-    integrator_options.min_step = opts.min_step;
-    integrator_options.max_step = opts.max_step;
-    integrator_options.initial_step = opts.initial_step;
-    integrator_options.max_steps = opts.max_steps;
-    integrator_options.dense_output = opts.dense_output;
+    let integrator_options = IntegratorOptions::default()
+        .with_method(opts.method.map(Into::into))
+        .with_abs_tol(opts.abs_tol)
+        .with_rel_tol(opts.rel_tol)
+        .with_min_step(opts.min_step)
+        .with_max_step(opts.max_step)
+        .with_initial_step(opts.initial_step)
+        .with_max_steps(opts.max_steps)
+        .with_dense_output(opts.dense_output);
     let config = DecayConfig::new(drag)
         .with_force_model(force_model(&opts.force_model)?)
         .with_mu_km3_s2(opts.mu_km3_s2)

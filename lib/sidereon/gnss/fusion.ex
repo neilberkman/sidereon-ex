@@ -6,6 +6,7 @@ defmodule Sidereon.GNSS.Fusion do
   return snapshots, update reports, or versioned state bytes.
   """
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.Broadcast
   alias Sidereon.GNSS.Fusion
   alias Sidereon.GNSS.SP3
@@ -431,20 +432,23 @@ defmodule Sidereon.GNSS.Fusion do
   defmodule TimeSyncHistoryConfig do
     @moduledoc """
     Retained-history limits for bounded-latency time synchronization.
+
+    A field left at `nil` takes the default of `sidereon-core`:
+    `imu_capacity` `256`, `checkpoint_capacity` `64`.
     """
 
-    defstruct imu_capacity: 256, checkpoint_capacity: 64
+    defstruct imu_capacity: nil, checkpoint_capacity: nil
 
     @type t :: %__MODULE__{
-            imu_capacity: pos_integer(),
-            checkpoint_capacity: pos_integer()
+            imu_capacity: pos_integer() | nil,
+            checkpoint_capacity: pos_integer() | nil
           }
 
     @doc """
     Build time-sync retained-history limits.
     """
-    @spec new(pos_integer(), pos_integer()) :: t()
-    def new(imu_capacity \\ 256, checkpoint_capacity \\ 64) do
+    @spec new(pos_integer() | nil, pos_integer() | nil) :: t()
+    def new(imu_capacity \\ nil, checkpoint_capacity \\ nil) do
       %__MODULE__{imu_capacity: imu_capacity, checkpoint_capacity: checkpoint_capacity}
     end
   end
@@ -1216,8 +1220,8 @@ defmodule Sidereon.GNSS.Fusion do
   @spec configure_time_sync(Filter.t(), keyword() | map()) :: {:ok, map()} | {:error, term()}
   def configure_time_sync(%Filter{handle: handle}, opts) do
     config = %{
-      imu_capacity: field(opts, :imu_capacity, 256),
-      checkpoint_capacity: field(opts, :checkpoint_capacity, 64)
+      imu_capacity: field(opts, :imu_capacity, nil) || CoreDefaults.get(:time_sync, :imu_capacity),
+      checkpoint_capacity: field(opts, :checkpoint_capacity, nil) || CoreDefaults.get(:time_sync, :checkpoint_capacity)
     }
 
     NIF.fusion_configure_time_sync(handle, config)

@@ -25,6 +25,27 @@ defmodule Sidereon.Conjunction.TcaCatalogTest do
 
   defp assert_same_bits(actual, expected_hex), do: assert(CoreGolden.bits(actual) == CoreGolden.bits(expected_hex))
 
+  test "an entry without an SGP4 mode takes the default one" do
+    # The two modes differ for a deep-space orbit only.
+    line1 = "1 23599U 95029B   06171.76535463  .00085586  12891-6  12956-2 0  2905"
+    line2 = "2 23599   6.9327   0.2849 5782022 274.4436  25.2425  4.47796565123555"
+    behind = "2 23599   6.9327   0.2849 5782022 274.4436  25.2435  4.47796565123556"
+
+    screen = fn mode ->
+      catalog =
+        for {name, elements} <- [{"A", {line1, line2}}, {"B", {line1, behind}}],
+            do: %TcaCatalogEntry{name: name, elements: elements, opsmode: mode}
+
+      assert {:ok, %{hits: [_ | _], errors: []} = report} =
+               Conjunction.screen_tca_catalog_serial(catalog, {2_453_907.5, 0.0}, {2_453_908.5, 0.0}, 100.0)
+
+      report
+    end
+
+    assert screen.(nil) == screen.(:improved)
+    refute screen.(nil) == screen.(:afspc)
+  end
+
   test "serial and parallel TCA catalog screens match core goldens bit-for-bit" do
     ref = golden()
     assert Conjunction.default_catalog_grid_memory_bytes() == ref["default_grid_memory_bytes"]

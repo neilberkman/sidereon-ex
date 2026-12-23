@@ -274,6 +274,7 @@ defmodule Sidereon.SourceLocalization do
   optional per-sensor override for simple per-path timing differences.
   """
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.GeometryQuality
   alias Sidereon.NIF
   alias Sidereon.SourceLocalization.Covariance
@@ -450,14 +451,14 @@ defmodule Sidereon.SourceLocalization do
   defp options_term(opts) when is_list(opts) do
     options_term(%Options{
       mode: Keyword.get(opts, :mode, :toa),
-      timing_sigma_s: Keyword.get(opts, :timing_sigma_s, 1.0),
+      timing_sigma_s: Keyword.get(opts, :timing_sigma_s, CoreDefaults.get(:source_location, :timing_sigma_s)),
       loss: Keyword.get(opts, :loss, :linear),
-      f_scale_s: Keyword.get(opts, :f_scale_s, 1.0),
+      f_scale_s: Keyword.get(opts, :f_scale_s, CoreDefaults.get(:source_location, :f_scale_s)),
       ftol: Keyword.get(opts, :ftol),
       xtol: Keyword.get(opts, :xtol),
       gtol: Keyword.get(opts, :gtol),
       max_nfev: Keyword.get(opts, :max_nfev),
-      include_influence: Keyword.get(opts, :include_influence, true)
+      include_influence: Keyword.get(opts, :include_influence, CoreDefaults.get(:source_location, :include_influence))
     })
   end
 

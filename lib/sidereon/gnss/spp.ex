@@ -9,6 +9,7 @@ defmodule Sidereon.GNSS.SPP do
   """
 
   alias Sidereon.Constants
+  alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.Broadcast
   alias Sidereon.GNSS.EphemerisSource
   alias Sidereon.GNSS.Ionosphere.Numeric
@@ -229,7 +230,7 @@ defmodule Sidereon.GNSS.SPP do
     * `:pressure_hpa`, `:temperature_k`, `:relative_humidity` - surface met
       values for the troposphere model.
     * `:qzss_clock` and `:troposphere_model` - clock grouping and troposphere
-      implementation selectors, defaulting to `:gps` and `:rtklib`.
+      implementation selectors, defaulting to `:gps` and `:saastamoinen_niell`.
     * `:huber` plus `:huber_k`, `:huber_sigma`, `:huber_max_iter`, and
       `:huber_outer_tol_m` - optional robust reweighting for each assembled solve.
   """
@@ -411,7 +412,7 @@ defmodule Sidereon.GNSS.SPP do
          relative_humidity: relative_humidity,
          robust: robust,
          qzss_clock: Keyword.get(opts, :qzss_clock, :gps),
-         troposphere_model: Keyword.get(opts, :troposphere_model, :rtklib),
+         troposphere_model: Keyword.get(opts, :troposphere_model, CoreDefaults.get(:positioning, :troposphere_model)),
          galileo_ionosphere: galileo_model(galileo_ionosphere(opts), Positioning.nequick_g_arithmetic(opts))
        }}
     end

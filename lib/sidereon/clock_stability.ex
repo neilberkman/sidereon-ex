@@ -14,6 +14,7 @@ defmodule Sidereon.ClockStability do
   alias __MODULE__.PowerLawNoiseOptions
   alias __MODULE__.PowerLawNoiseRegion
   alias __MODULE__.PowerLawOctave
+  alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.RINEX.Observations
   alias Sidereon.NIF
   alias Sidereon.NifCall
@@ -61,18 +62,21 @@ defmodule Sidereon.ClockStability do
   defmodule PowerLawNoiseOptions do
     @moduledoc """
     Options for power-law clock-noise identification.
+
+    A field left at `nil` takes the default of `sidereon-core`:
+    `min_points_per_octave` `2`, `slope_tolerance` `0.125`, `scatter_tolerance` `0.125`.
     """
 
-    defstruct min_points_per_octave: 2,
-              slope_tolerance: 0.125,
-              scatter_tolerance: 0.125,
+    defstruct min_points_per_octave: nil,
+              slope_tolerance: nil,
+              scatter_tolerance: nil,
               basic_tau_s: 1.0,
               measurement_bandwidth_hz: 0.5
 
     @type t :: %__MODULE__{
-            min_points_per_octave: pos_integer(),
-            slope_tolerance: float(),
-            scatter_tolerance: float(),
+            min_points_per_octave: pos_integer() | nil,
+            slope_tolerance: float() | nil,
+            scatter_tolerance: float() | nil,
             basic_tau_s: float(),
             measurement_bandwidth_hz: float()
           }
@@ -436,9 +440,9 @@ defmodule Sidereon.ClockStability do
     basic_tau_s = Map.get(opts, :basic_tau_s, 1.0) / 1.0
 
     {
-      Map.get(opts, :min_points_per_octave, 2),
-      Map.get(opts, :slope_tolerance, 0.125) / 1.0,
-      Map.get(opts, :scatter_tolerance, 0.125) / 1.0,
+      CoreDefaults.option(opts, :min_points_per_octave, :power_law, :min_points_per_octave),
+      CoreDefaults.option(opts, :slope_tolerance, :power_law, :slope_tolerance) / 1.0,
+      CoreDefaults.option(opts, :scatter_tolerance, :power_law, :scatter_tolerance) / 1.0,
       basic_tau_s,
       Map.get(opts, :measurement_bandwidth_hz, 0.5 / basic_tau_s) / 1.0
     }

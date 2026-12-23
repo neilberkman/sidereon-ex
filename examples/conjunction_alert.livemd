@@ -71,7 +71,7 @@ Convert the CDM to collision parameters and compute Pc with both Foster methods.
 ```elixir
 # Assume a combined hard-body radius of 20 meters.
 cdm_with_hbr = %{cdm | hard_body_radius_m: 20.0}
-params = Sidereon.CCSDS.CDM.to_collision_params(cdm_with_hbr)
+{:ok, params} = Sidereon.CCSDS.CDM.to_collision_params(cdm_with_hbr)
 
 # Compute Pc using both methods.
 {:ok, res_ea} = Sidereon.Collision.probability(params, method: :equal_area)

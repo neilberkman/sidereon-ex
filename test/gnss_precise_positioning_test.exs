@@ -1031,12 +1031,15 @@ defmodule Sidereon.GNSS.PrecisePositioningTest do
                  initial_guess: {3_513_400.0, 780_100.0, 5_249_000.0, -20.0}
                )
 
-      assert {:error, {:invalid_option, :integer_search_radius_cycles}} =
-               PrecisePositioning.solve_fixed_epochs(ctx.sp3, ctx.fixed_epoch_observations,
-                 initial_guess: {3_513_400.0, 780_100.0, 5_249_000.0, -20.0},
-                 ambiguity_wavelength_m: @l1_wavelength_m,
-                 integer_search_radius_cycles: -1
-               )
+      # The search has neither a radius nor a limit on its candidates.
+      for option <- [:integer_search_radius_cycles, :integer_candidate_limit], value <- [-1, 2] do
+        assert {:error, {:unsupported_option, ^option, :lambda_search}} =
+                 PrecisePositioning.solve_fixed_epochs(ctx.sp3, ctx.fixed_epoch_observations, [
+                   {option, value},
+                   initial_guess: {3_513_400.0, 780_100.0, 5_249_000.0, -20.0},
+                   ambiguity_wavelength_m: @l1_wavelength_m
+                 ])
+      end
 
       assert {:error, {:invalid_option, :elevation_weighting}} =
                PrecisePositioning.solve_fixed_epochs(ctx.sp3, ctx.fixed_epoch_observations,

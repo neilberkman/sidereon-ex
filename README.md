@@ -499,7 +499,7 @@ result at a single TDB epoch. It takes the same force options as
 propagation and RK4 for fixed steps. To choose a method explicitly, use
 `:runge_kutta_4`, `:dormand_prince_54` or `:dormand_prince_853`.
 Select DP54 with `integrator: :dp54` or `method: :dormand_prince_54`.
-With DP54 and `dense_output: true`,
+`dense_output: true` does not change the method. With DP54 and that option,
 `DenseOutput.coverage/1` gives the earliest and latest covered epochs and
 `DenseOutput.eval/2` gives the GCRF state at an epoch on the arc.
 

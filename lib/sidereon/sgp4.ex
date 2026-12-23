@@ -3,6 +3,7 @@ defmodule Sidereon.SGP4 do
   SGP4/SDP4 orbit propagation from Two-Line Element sets.
   """
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.Elements
   alias Sidereon.NifCall
   alias Sidereon.TemeState
@@ -90,7 +91,8 @@ defmodule Sidereon.SGP4 do
   @doc """
   Propagate a TLE to a specific datetime, returning a TEME state vector.
 
-  Uses the sgp4 Rust crate in AFSPC compatibility mode. Elements are
+  Uses the `:improved` SGP4 mode, the default of `sidereon-core`; `propagate_batch/3`
+  takes `opsmode: :afspc` for the output of systems that run that mode. Elements are
   passed as individual fields, so this works for both TLE and OMM inputs.
 
   Returns `{:ok, %Sidereon.TemeState{}}` with position in km and velocity in km/s,
@@ -119,10 +121,9 @@ defmodule Sidereon.SGP4 do
 
   `satellites` is a list of `%Sidereon.Elements{}`. Options:
 
-    * `:opsmode` - `:afspc` (default, matching `propagate/2`) or `:improved`.
-    * `:parallel` - when `true`, fans the per-satellite arcs across a thread pool
-      (`propagate_batch_parallel`); the results are bit-identical to the serial
-      path. Defaults to `false`.
+    * `:opsmode` - `:improved` (default, matching `propagate/2`) or `:afspc`.
+    * `:parallel` - when `true`, the default, fans the per-satellite arcs across a
+      thread pool; the results are bit-identical to the serial path.
 
   Returns `{:ok, arcs}` where each arc is `{:ok, [%Sidereon.TemeState{}, ...]}`
   (one state per time, in order) or `{:error, reason}` for a satellite that failed
@@ -132,8 +133,8 @@ defmodule Sidereon.SGP4 do
   @spec propagate_batch([Elements.t()], [number()], keyword()) ::
           {:ok, [{:ok, [TemeState.t()]} | {:error, term()}]} | {:error, term()}
   def propagate_batch(satellites, times_minutes, opts \\ []) when is_list(satellites) and is_list(times_minutes) do
-    opsmode = Keyword.get(opts, :opsmode, :afspc)
-    parallel? = Keyword.get(opts, :parallel, false)
+    opsmode = opsmode_option(opts)
+    parallel? = Keyword.get(opts, :parallel, true)
 
     with {:ok, maps} <- to_nif_elements_maps(satellites) do
       times = Enum.map(times_minutes, &(&1 / 1.0))
@@ -165,7 +166,7 @@ defmodule Sidereon.SGP4 do
   @spec propagate_with_decay_latch(Elements.t(), [number()], keyword()) ::
           {:ok, [{:ok, TemeState.t()} | {:error, term()}]} | {:error, term()}
   def propagate_with_decay_latch(%Elements{} = tle, times_minutes, opts \\ []) when is_list(times_minutes) do
-    opsmode = Keyword.get(opts, :opsmode, :afspc)
+    opsmode = opsmode_option(opts)
 
     with {:ok, elements_map} <- to_nif_elements_map(tle) do
       case Sidereon.NIF.sgp4_propagate_with_decay_latch(elements_map, Enum.map(times_minutes, &(&1 / 1.0)), opsmode) do
@@ -252,12 +253,12 @@ defmodule Sidereon.SGP4 do
       epoch_kind: epoch_kind,
       epoch_jd: epoch_jd,
       epoch_sample: epoch_sample,
-      fit_bstar: Keyword.get(opts, :fit_bstar, true),
-      bstar_seed: Keyword.get(opts, :bstar_seed, 0.0) / 1.0,
-      use_velocity: Keyword.get(opts, :use_velocity, true),
+      fit_bstar: Keyword.get(opts, :fit_bstar, CoreDefaults.get(:tle_fit, :fit_bstar)),
+      bstar_seed: Keyword.get(opts, :bstar_seed, CoreDefaults.get(:tle_fit, :bstar_seed)) / 1.0,
+      use_velocity: Keyword.get(opts, :use_velocity, CoreDefaults.get(:tle_fit, :use_velocity)),
       velocity_weight_s: optional_float(Keyword.get(opts, :velocity_weight_s)),
       weights: optional_float_list(Keyword.get(opts, :weights)),
-      opsmode: Keyword.get(opts, :opsmode, :improved) |> to_string(),
+      opsmode: opts |> opsmode_option() |> to_string(),
       ftol: optional_float(Keyword.get(opts, :ftol)),
       xtol: optional_float(Keyword.get(opts, :xtol)),
       gtol: optional_float(Keyword.get(opts, :gtol)),
@@ -265,7 +266,7 @@ defmodule Sidereon.SGP4 do
       x_scale_kind: x_scale_kind,
       x_scale_values: x_scale_values,
       loss: Keyword.get(opts, :loss, :linear) |> to_string(),
-      f_scale: Keyword.get(opts, :f_scale, 1.0) / 1.0,
+      f_scale: Keyword.get(opts, :f_scale, CoreDefaults.get(:tle_fit, :f_scale)) / 1.0,
       metadata: fit_metadata(Keyword.get(opts, :metadata, [])),
       omm_header: fit_omm_header(Keyword.get(opts, :omm_header))
     }
@@ -299,13 +300,15 @@ defmodule Sidereon.SGP4 do
   defp x_scale({:values, values}), do: {"values", Enum.map(values, &(&1 / 1.0))}
 
   defp fit_metadata(metadata) do
+    defaults = CoreDefaults.group(:tle_metadata)
+
     %{
-      catalog_number: get_opt(metadata, :catalog_number, 99_999),
-      classification: get_opt(metadata, :classification, "U"),
-      international_designator: get_opt(metadata, :international_designator, ""),
-      element_set_number: get_opt(metadata, :element_set_number, 1),
-      rev_at_epoch: get_opt(metadata, :rev_at_epoch, 0),
-      object_name: get_opt(metadata, :object_name, "")
+      catalog_number: get_opt(metadata, :catalog_number, defaults.catalog_number),
+      classification: get_opt(metadata, :classification, defaults.classification),
+      international_designator: get_opt(metadata, :international_designator, defaults.international_designator),
+      element_set_number: get_opt(metadata, :element_set_number, defaults.element_set_number),
+      rev_at_epoch: get_opt(metadata, :rev_at_epoch, defaults.rev_at_epoch),
+      object_name: get_opt(metadata, :object_name, defaults.object_name)
     }
   end
 
@@ -320,6 +323,17 @@ defmodule Sidereon.SGP4 do
   defp optional_float(value), do: value / 1.0
   defp optional_float_list(nil), do: nil
   defp optional_float_list(values), do: Enum.map(values, &(&1 / 1.0))
+
+  # The `:opsmode` of an option list as given, or the engine's default when the
+  # caller states none.
+  @doc false
+  @spec opsmode_option(keyword()) :: term()
+  def opsmode_option(opts) do
+    case Keyword.fetch(opts, :opsmode) do
+      {:ok, opsmode} -> opsmode
+      :error -> Sidereon.NIF.sgp4_default_opsmode()
+    end
+  end
 
   @doc false
   @spec to_nif_elements_map(Elements.t()) :: {:ok, map()} | {:error, element_error()}

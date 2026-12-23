@@ -1969,12 +1969,11 @@ fn decode_solve_options(options: SolveOptionsTerm) -> core::FloatSolveOptions {
 fn decode_tropo(tropo: &TropoTerm) -> NifResult<core::TroposphereOptions> {
     let met = sidereon_core::atmosphere::troposphere::Met::new(tropo.3, tropo.4, tropo.5)
         .map_err(crate::errors::invalid_input)?;
-    let mut options = core::TroposphereOptions::new(met);
-    options.enabled = tropo.0;
-    options.estimate_ztd = tropo.1;
-    options.estimate_tropo_gradients = tropo.2;
-    options.mapping = decode_tropo_mapping(tropo.6.clone())?;
-    Ok(options)
+    Ok(core::TroposphereOptions::new(met)
+        .with_enabled(tropo.0)
+        .with_estimate_ztd(tropo.1)
+        .with_estimate_tropo_gradients(tropo.2)
+        .with_mapping(decode_tropo_mapping(tropo.6.clone())?))
 }
 
 /// Decode the tropospheric mapping selection. `None` is the climatological
@@ -2016,13 +2015,13 @@ fn decode_corrections(term: CorrectionsTerm<'_>) -> NifResult<DecodedCorrections
         satellite_antenna,
         (pole_tide, ocean_loading, code_bias),
     ) = term;
-    let mut ppp_options = ppp::PppCorrectionsOptions::new();
-    ppp_options.solid_earth_tide = solid_earth_tide;
-    ppp_options.pole_tide = crate::ppp_corrections::decode_pole_tide(pole_tide);
-    ppp_options.ocean_loading = crate::ppp_corrections::decode_ocean_loading(ocean_loading)?;
-    ppp_options.phase_windup = phase_windup;
-    ppp_options.satellite_antenna = decode_satellite_antenna_options(satellite_antenna)?;
-    ppp_options.code_bias = crate::ppp_corrections::decode_code_bias(code_bias)?;
+    let ppp_options = ppp::PppCorrectionsOptions::new()
+        .with_solid_earth_tide(solid_earth_tide)
+        .with_pole_tide(crate::ppp_corrections::decode_pole_tide(pole_tide))
+        .with_ocean_loading(crate::ppp_corrections::decode_ocean_loading(ocean_loading)?)
+        .with_phase_windup(phase_windup)
+        .with_satellite_antenna(decode_satellite_antenna_options(satellite_antenna)?)
+        .with_code_bias(crate::ppp_corrections::decode_code_bias(code_bias)?);
     Ok(DecodedCorrections {
         sat_clock_relativity,
         satellite_clock: decode_satellite_clock(satellite_clock)?,

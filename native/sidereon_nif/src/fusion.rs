@@ -1422,38 +1422,39 @@ fn decode_nav_state_inertial(term: NavStateTerm) -> Result<NavState, InertialDec
 }
 
 fn decode_config(term: FilterConfigTerm) -> Result<InertialFilterConfig, FusionError> {
-    let mut config = InertialFilterConfig::new(decode_imu_spec(term.imu_spec)?)?;
-    config.filter_kind = decode_filter_kind(&term.filter_kind)?;
-    config.imu_model = decode_imu_model(term.imu_model)?;
-    config.imu_to_body_dcm = mat3(term.imu_to_body_dcm, "imu_to_body_dcm")?;
-    config.mechanization = decode_mechanization(term.mechanization)?;
-    let mut loose = LooseCouplingConfig::default();
-    loose.lever_arm_body_m = vec3(term.loose.lever_arm_body_m, "loose.lever_arm_body_m")?;
-    loose.update_options = decode_ekf_options(term.loose.update_options)?;
-    loose.fix_status_weighting = decode_fix_status_weighting(term.loose.fix_status_weighting);
-    loose.measurement_reweighting = term
-        .loose
-        .measurement_reweighting
-        .map(decode_igg_iii_reweighting);
-    loose.prediction_adaptation = term
-        .loose
-        .prediction_adaptation
-        .map(decode_yang_prediction_adaptive_factor);
-    loose.stationary_updates = term.loose.stationary_updates.map(decode_stationary_update);
-    loose.non_holonomic = term.loose.non_holonomic.map(decode_non_holonomic);
-    config.loose = loose;
-
-    let mut tight = TightCouplingConfig::default();
-    tight.lever_arm_body_m = vec3(term.tight.lever_arm_body_m, "tight.lever_arm_body_m")?;
-    tight.light_time = term.tight.light_time;
-    tight.sagnac = term.tight.sagnac;
-    tight.initial_clock_bias_variance_m2 = term.tight.initial_clock_bias_variance_m2;
-    tight.initial_clock_drift_variance_m2_s2 = term.tight.initial_clock_drift_variance_m2_s2;
-    tight.clock_bias_random_walk_m2_s = term.tight.clock_bias_random_walk_m2_s;
-    tight.clock_drift_random_walk_m2_s3 = term.tight.clock_drift_random_walk_m2_s3;
-    tight.update_options = decode_ekf_options(term.tight.update_options)?;
-    config.tight = tight;
-    config.ukf_update_options = decode_ukf_options(term.ukf_update_options)?;
+    let loose = LooseCouplingConfig::default()
+        .with_lever_arm_body_m(vec3(term.loose.lever_arm_body_m, "loose.lever_arm_body_m")?)
+        .with_update_options(decode_ekf_options(term.loose.update_options)?)
+        .with_fix_status_weighting(decode_fix_status_weighting(term.loose.fix_status_weighting))
+        .with_measurement_reweighting(
+            term.loose
+                .measurement_reweighting
+                .map(decode_igg_iii_reweighting),
+        )
+        .with_prediction_adaptation(
+            term.loose
+                .prediction_adaptation
+                .map(decode_yang_prediction_adaptive_factor),
+        )
+        .with_stationary_updates(term.loose.stationary_updates.map(decode_stationary_update))
+        .with_non_holonomic(term.loose.non_holonomic.map(decode_non_holonomic));
+    let tight = TightCouplingConfig::default()
+        .with_lever_arm_body_m(vec3(term.tight.lever_arm_body_m, "tight.lever_arm_body_m")?)
+        .with_light_time(term.tight.light_time)
+        .with_sagnac(term.tight.sagnac)
+        .with_initial_clock_bias_variance_m2(term.tight.initial_clock_bias_variance_m2)
+        .with_initial_clock_drift_variance_m2_s2(term.tight.initial_clock_drift_variance_m2_s2)
+        .with_clock_bias_random_walk_m2_s(term.tight.clock_bias_random_walk_m2_s)
+        .with_clock_drift_random_walk_m2_s3(term.tight.clock_drift_random_walk_m2_s3)
+        .with_update_options(decode_ekf_options(term.tight.update_options)?);
+    let config = InertialFilterConfig::new(decode_imu_spec(term.imu_spec)?)?
+        .with_filter_kind(decode_filter_kind(&term.filter_kind)?)
+        .with_imu_model(decode_imu_model(term.imu_model)?)
+        .with_imu_to_body_dcm(mat3(term.imu_to_body_dcm, "imu_to_body_dcm")?)
+        .with_mechanization(decode_mechanization(term.mechanization)?)
+        .with_loose(loose)
+        .with_tight(tight)
+        .with_ukf_update_options(decode_ukf_options(term.ukf_update_options)?);
     config.validate()?;
     Ok(config)
 }
@@ -1585,13 +1586,12 @@ fn decode_mechanization(term: MechanizationTerm) -> Result<MechanizationConfig, 
 }
 
 fn decode_ekf_options(term: EkfOptionsTerm) -> Result<EkfUpdateOptions, FusionError> {
-    let mut options = EkfUpdateOptions::default();
-    options.joint_innovation_gate_probability = term.joint_innovation_gate_probability;
-    options.innovation_gate = term.innovation_gate.map(|gate| InnovationGate {
-        threshold_sigma: gate.threshold_sigma,
-        min_rows: gate.min_rows as usize,
-    });
-    Ok(options)
+    Ok(EkfUpdateOptions::default()
+        .with_joint_innovation_gate_probability(term.joint_innovation_gate_probability)
+        .with_innovation_gate(term.innovation_gate.map(|gate| InnovationGate {
+            threshold_sigma: gate.threshold_sigma,
+            min_rows: gate.min_rows as usize,
+        })))
 }
 
 fn decode_igg_iii_reweighting(
@@ -1643,19 +1643,18 @@ fn decode_non_holonomic(term: NonHolonomicTerm) -> NonHolonomicConstraintConfig 
 }
 
 fn decode_ukf_options(term: UkfOptionsTerm) -> Result<UkfUpdateOptions, FusionError> {
-    let mut transform = UnscentedTransformOptions::default();
-    transform.alpha = term.alpha;
-    transform.beta = term.beta;
-    transform.kappa = term.kappa;
+    let transform = UnscentedTransformOptions::default()
+        .with_alpha(term.alpha)
+        .with_beta(term.beta)
+        .with_kappa(term.kappa);
 
-    let mut options = UkfUpdateOptions::default();
-    options.transform = transform;
-    options.joint_innovation_gate_probability = term.joint_innovation_gate_probability;
-    options.innovation_gate = term.innovation_gate.map(|gate| InnovationGate {
-        threshold_sigma: gate.threshold_sigma,
-        min_rows: gate.min_rows as usize,
-    });
-    Ok(options)
+    Ok(UkfUpdateOptions::default()
+        .with_transform(transform)
+        .with_joint_innovation_gate_probability(term.joint_innovation_gate_probability)
+        .with_innovation_gate(term.innovation_gate.map(|gate| InnovationGate {
+            threshold_sigma: gate.threshold_sigma,
+            min_rows: gate.min_rows as usize,
+        })))
 }
 
 fn decode_imu_sample(term: ImuSampleTerm) -> Result<ImuSample, FusionError> {

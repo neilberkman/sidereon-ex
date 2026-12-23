@@ -642,17 +642,30 @@ defmodule Sidereon.GNSS.QCTest do
                {:error, {:invalid_option, :huber_max_iter}}
     end
 
-    test "an out-of-range :huber_max_iter is rejected (DoS cap), never raises", ctx do
+    test "every positive robust setting the engine takes is accepted", ctx do
       base = @solve_opts ++ [huber: true]
+      solve = &Positioning.solve(ctx.sp3, ctx.clean_obs, @epoch, base ++ &1)
+      assert {:ok, reference} = solve.([])
 
-      # The value becomes the crate outer-loop count; an unbounded value is a
-      # denial-of-service knob, so reject above the cap rather than honor it.
-      assert Positioning.solve(
-               ctx.sp3,
-               ctx.clean_obs,
-               @epoch,
-               base ++ [huber_max_iter: 1_000_000]
-             ) ==
+      # The loop ends at convergence, so a higher bound changes nothing.
+      assert solve.(huber_max_iter: 1_000_000) == {:ok, reference}
+      assert solve.(huber_max_iter: 18_446_744_073_709_551_615) == {:ok, reference}
+
+      for key <- [:huber_k, :huber_sigma, :huber_outer_tol_m], value <- [1.0e7, 10_000_000] do
+        assert {:ok, _} = solve.([{key, value}])
+      end
+    end
+
+    test "a robust setting that does not fit its type is a tagged error, never raises", ctx do
+      base = @solve_opts ++ [huber: true]
+      too_large = Integer.pow(10, 400)
+
+      for key <- [:huber_k, :huber_sigma, :huber_outer_tol_m, :huber_max_iter] do
+        assert Positioning.solve(ctx.sp3, ctx.clean_obs, @epoch, base ++ [{key, too_large}]) ==
+                 {:error, {:invalid_option, key}}
+      end
+
+      assert Positioning.solve(ctx.sp3, ctx.clean_obs, @epoch, base ++ [huber_max_iter: 18_446_744_073_709_551_616]) ==
                {:error, {:invalid_option, :huber_max_iter}}
     end
 

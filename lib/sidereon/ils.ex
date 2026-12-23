@@ -3,6 +3,7 @@ defmodule Sidereon.ILS do
   Integer least-squares search helpers.
   """
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.NIF
   alias Sidereon.NifCall
   alias Sidereon.Validation.{Numbers, Options, Terms}
@@ -15,20 +16,18 @@ defmodule Sidereon.ILS do
     `Sidereon.ILS.max_lambda_search_iterations/0`.
     """
 
-    @default_iteration_limit 1_000_000
-
-    defstruct iteration_limit: @default_iteration_limit
+    defstruct [:iteration_limit]
 
     @type t :: %__MODULE__{iteration_limit: pos_integer()}
 
     @doc "Return the default LAMBDA search options."
     @spec default() :: t()
-    def default, do: %__MODULE__{iteration_limit: @default_iteration_limit}
+    def default, do: %__MODULE__{iteration_limit: CoreDefaults.get(:lambda_search, :iteration_limit)}
 
     @doc "Build LAMBDA search options from keyword overrides."
     @spec new(keyword()) :: t()
     def new(opts \\ []) when is_list(opts) do
-      opts = Keyword.validate!(opts, iteration_limit: @default_iteration_limit)
+      opts = Keyword.validate!(opts, iteration_limit: CoreDefaults.get(:lambda_search, :iteration_limit))
       %__MODULE__{iteration_limit: Keyword.fetch!(opts, :iteration_limit)}
     end
   end
@@ -193,8 +192,8 @@ defmodule Sidereon.ILS do
            ) do
       raw =
         case validated do
-          %LambdaSearchOptions{iteration_limit: limit} -> limit
-          kw -> Keyword.get(kw, :iteration_limit, 1_000_000)
+          %LambdaSearchOptions{iteration_limit: limit} -> limit || CoreDefaults.get(:lambda_search, :iteration_limit)
+          kw -> Keyword.get(kw, :iteration_limit, CoreDefaults.get(:lambda_search, :iteration_limit))
         end
 
       Numbers.integer(raw, :usize, on_error: fn _ -> :invalid_input end)

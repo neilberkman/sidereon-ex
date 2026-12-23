@@ -79,7 +79,7 @@ type UpdateOptsExtraTerm = (String, Vec<String>, Option<f64>, bool);
 type UpdateOptsTerm = (f64, f64, f64, usize, f64, f64, UpdateOptsExtraTerm);
 type FloatSolveOptsTerm = (Vec3, f64, f64, usize);
 type FixedSolveOptsTerm = (f64, f64, usize, f64, bool, usize, Vec<String>);
-type ResidualValidationOptsTerm = (Option<f64>, usize);
+type ResidualValidationOptsTerm = (Option<f64>, Option<usize>);
 type PcvNoaziTerm = (f64, f64);
 type PcvAziTerm = (f64, f64, f64);
 type ReceiverAntennaCorrectionTerm = (Vec3, Vec<PcvNoaziTerm>, Vec<PcvAziTerm>);
@@ -1948,19 +1948,15 @@ fn decode_wide_lane_static_arc_config(
         BTreeMap::new(),
         BTreeMap::new(),
         UpdateOpts {
-            hold_sigma_m: 1.0e-4,
             position_tol_m: float.position_tol_m,
             ambiguity_tol_m: float.ambiguity_tol_m,
             max_iterations: float.max_iterations,
-            process_noise_baseline_sigma_m: 0.0,
-            dynamics_model: DynamicsModel::ConstantPosition,
             float_only_systems,
-            report_residuals: false,
             receiver_antenna_corrections,
-            ar_arming_sigma_m: None,
             search: SearchOpts {
                 ratio_threshold: fixed.ratio_threshold,
             },
+            ..UpdateOpts::default()
         },
         preprocessing,
     );
@@ -1999,19 +1995,15 @@ fn decode_static_arc_config(
         BTreeMap::new(),
         BTreeMap::new(),
         UpdateOpts {
-            hold_sigma_m: 1.0e-4,
             position_tol_m: float.position_tol_m,
             ambiguity_tol_m: float.ambiguity_tol_m,
             max_iterations: float.max_iterations,
-            process_noise_baseline_sigma_m: 0.0,
-            dynamics_model: DynamicsModel::ConstantPosition,
             float_only_systems,
-            report_residuals: false,
             receiver_antenna_corrections,
-            ar_arming_sigma_m: None,
             search: SearchOpts {
                 ratio_threshold: fixed.ratio_threshold,
             },
+            ..UpdateOpts::default()
         },
         preprocessing,
     );
@@ -2074,7 +2066,8 @@ fn decode_residual_validation_opts(term: ResidualValidationOptsTerm) -> Residual
     let (threshold_sigma, max_exclusions) = term;
     ResidualValidationOpts {
         threshold_sigma,
-        max_exclusions,
+        max_exclusions: max_exclusions
+            .unwrap_or_else(|| ResidualValidationOpts::default().max_exclusions),
     }
 }
 

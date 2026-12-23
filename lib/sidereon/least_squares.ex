@@ -35,9 +35,9 @@ defmodule Sidereon.LeastSquares do
       with residuals in a larger unit, and each of the two can take this many.
     * `:ftol`, `:xtol`, `:gtol` - convergence tolerances (SciPy defaults
       `1.0e-8`, `1.0e-8`, `1.0e-10`).
-    * `:subproblem` - trust-region subproblem solver: `:scipy` (default,
-      SciPy-compatible) or `:minpack_lmpar` (safeguarded Moré / MINPACK
-      `lmpar`).
+    * `:subproblem` - trust-region subproblem solver: `:minpack_lmpar`
+      (default, safeguarded Moré / MINPACK `lmpar`) or `:scipy` (the steps of
+      SciPy's `solve_lsq_trust_region`).
     * `:diff_step` - relative two-point finite-difference step: `:default`
       (SciPy `diff_step = None`), a scalar number, or a per-parameter list of
       numbers.
@@ -79,6 +79,7 @@ defmodule Sidereon.LeastSquares do
   RAIM/FDE).
   """
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.NIF
   alias Sidereon.Validation.{Numbers, Options, Terms}
 
@@ -662,14 +663,14 @@ defmodule Sidereon.LeastSquares do
          {:ok, x_scale_kind, x_scale_values} <- x_scale(Keyword.get(opts, :x_scale, :unit)),
          {:ok, loss} <- loss(Keyword.get(opts, :loss, :linear)),
          {:ok, backend} <- backend(Keyword.get(opts, :backend, :native)),
-         {:ok, subproblem} <- subproblem(Keyword.get(opts, :subproblem, :scipy)),
+         {:ok, subproblem} <- subproblem(Keyword.get(opts, :subproblem, CoreDefaults.get(:least_squares, :subproblem))),
          {:ok, diff_kind, diff_vals} <- diff_step(Keyword.get(opts, :diff_step, :default)),
          {:ok, diff_scaling} <- diff_step_scaling(Keyword.get(opts, :diff_step_scaling, :unscaled)),
          {:ok, x0} <- safe_floats(Keyword.get(opts, :x0, default_x0), "x0"),
          {:ok, f_scale} <- safe_float(Keyword.get(opts, :f_scale, 1.0), "f_scale"),
-         {:ok, ftol} <- safe_float(Keyword.get(opts, :ftol, 1.0e-8), "ftol"),
-         {:ok, xtol} <- safe_float(Keyword.get(opts, :xtol, 1.0e-8), "xtol"),
-         {:ok, gtol} <- safe_float(Keyword.get(opts, :gtol, 1.0e-10), "gtol"),
+         {:ok, ftol} <- safe_float(Keyword.get(opts, :ftol, CoreDefaults.get(:solver, :ftol)), "ftol"),
+         {:ok, xtol} <- safe_float(Keyword.get(opts, :xtol, CoreDefaults.get(:solver, :xtol)), "xtol"),
+         {:ok, gtol} <- safe_float(Keyword.get(opts, :gtol, CoreDefaults.get(:solver, :gtol)), "gtol"),
          {:ok, max_nfev} <- max_nfev(Keyword.get(opts, :max_nfev)) do
       base = [
         kind,

@@ -31,6 +31,7 @@ defmodule Sidereon.GNSS.SP3 do
   second, including fractional labels such as `{{2016, 12, 31}, {23, 59, 60.25}}`.
   """
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.Core.Types
   alias Sidereon.GNSS.Distribution
   alias Sidereon.GNSS.Distribution.ProductIdentity
@@ -1858,7 +1859,7 @@ defmodule Sidereon.GNSS.SP3 do
   """
   @spec clock_reference_offset(t(), t(), keyword()) :: [map()]
   def clock_reference_offset(%__MODULE__{handle: reference}, %__MODULE__{handle: other}, opts \\ []) do
-    min_common = Keyword.get(opts, :min_common, 5)
+    min_common = Keyword.get(opts, :min_common, CoreDefaults.get(:sp3_merge, :clock_min_common))
 
     reference
     |> NIF.sp3_clock_reference_offset(other, min_common)
@@ -1889,7 +1890,7 @@ defmodule Sidereon.GNSS.SP3 do
   """
   @spec align_clock_reference(t(), t(), keyword()) :: {:ok, t()} | {:error, term()}
   def align_clock_reference(%__MODULE__{handle: reference}, %__MODULE__{handle: other} = other_sp3, opts \\ []) do
-    min_common = Keyword.get(opts, :min_common, 5)
+    min_common = Keyword.get(opts, :min_common, CoreDefaults.get(:sp3_merge, :clock_min_common))
 
     case NIF.sp3_align_clock_reference(reference, other, min_common) do
       handle when is_reference(handle) ->
@@ -2355,12 +2356,25 @@ defmodule Sidereon.GNSS.SP3 do
          true <- Enum.all?(keys, &(&1 in @merge_policy_keys)) || {:error, {:invalid_merge_policy, :unknown_option}},
          true <- length(keys) == MapSet.size(MapSet.new(keys)) || {:error, {:invalid_merge_policy, :duplicate_option}},
          {:ok, position_tolerance_m} <-
-           normalize_nonnegative_float(Keyword.get(opts, :position_tolerance_m, 0.5), :position_tolerance_m),
+           normalize_nonnegative_float(
+             Keyword.get(opts, :position_tolerance_m, CoreDefaults.get(:sp3_merge, :position_tolerance_m)),
+             :position_tolerance_m
+           ),
          {:ok, clock_tolerance_s} <-
-           normalize_nonnegative_float(Keyword.get(opts, :clock_tolerance_s, 5.0e-9), :clock_tolerance_s),
-         {:ok, min_agree} <- normalize_positive_integer(Keyword.get(opts, :min_agree, 2), :min_agree),
+           normalize_nonnegative_float(
+             Keyword.get(opts, :clock_tolerance_s, CoreDefaults.get(:sp3_merge, :clock_tolerance_s)),
+             :clock_tolerance_s
+           ),
+         {:ok, min_agree} <-
+           normalize_positive_integer(
+             Keyword.get(opts, :min_agree, CoreDefaults.get(:sp3_merge, :min_agree)),
+             :min_agree
+           ),
          {:ok, clock_min_common} <-
-           normalize_positive_integer(Keyword.get(opts, :clock_min_common, 5), :clock_min_common),
+           normalize_positive_integer(
+             Keyword.get(opts, :clock_min_common, CoreDefaults.get(:sp3_merge, :clock_min_common)),
+             :clock_min_common
+           ),
          {:ok, combine} <- normalize_combine(Keyword.get(opts, :combine, :mean)),
          {:ok, precedence_scope} <-
            normalize_precedence_scope(Keyword.get(opts, :precedence_scope, :cell)),

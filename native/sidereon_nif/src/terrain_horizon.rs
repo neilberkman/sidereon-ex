@@ -5,7 +5,7 @@
 //! computed `HorizonMask` as an immutable resource handle, and forwards all
 //! sector and verdict queries directly to the core.
 
-use rustler::{Atom, Encoder, Env, NifMap, ResourceArc, Term};
+use rustler::{Atom, Encoder, Env, NifMap, NifResult, ResourceArc, Term};
 use sidereon_core::frame::{ItrfPositionM, Wgs84Geodetic};
 use sidereon_core::terrain::DtedInterpolation;
 use sidereon_core::terrain_horizon::{
@@ -212,30 +212,26 @@ fn decode_earth_model(term: Term<'_>) -> Result<DecodedEarthModel, HorizonMaskEr
     })
 }
 
-fn decode_interpolation(atom: Atom) -> Result<DtedInterpolation, HorizonMaskError> {
-    if atom == atoms::bilinear() {
-        Ok(DtedInterpolation::Bilinear)
-    } else if atom == atoms::nearest_posting() {
-        Ok(DtedInterpolation::NearestPosting)
-    } else {
-        Err(HorizonMaskError::InvalidInput {
+fn atom_label(env: Env<'_>, atom: Atom) -> Option<String> {
+    atom.to_term(env).atom_to_string().ok()
+}
+
+fn decode_interpolation(env: Env<'_>, atom: Atom) -> Result<DtedInterpolation, HorizonMaskError> {
+    atom_label(env, atom)
+        .and_then(|label| DtedInterpolation::from_label(&label))
+        .ok_or(HorizonMaskError::InvalidInput {
             field: "interpolation",
             reason: "must be :bilinear or :nearest_posting",
         })
-    }
 }
 
-fn decode_coverage(atom: Atom) -> Result<HorizonCoveragePolicy, HorizonMaskError> {
-    if atom == atoms::require_complete() {
-        Ok(HorizonCoveragePolicy::RequireComplete)
-    } else if atom == atoms::allow_partial() {
-        Ok(HorizonCoveragePolicy::AllowPartial)
-    } else {
-        Err(HorizonMaskError::InvalidInput {
+fn decode_coverage(env: Env<'_>, atom: Atom) -> Result<HorizonCoveragePolicy, HorizonMaskError> {
+    atom_label(env, atom)
+        .and_then(|label| HorizonCoveragePolicy::from_label(&label))
+        .ok_or(HorizonMaskError::InvalidInput {
             field: "coverage",
             reason: "must be :require_complete or :allow_partial",
         })
-    }
 }
 
 #[derive(NifMap)]
@@ -488,7 +484,7 @@ struct PreparedOptions {
 }
 
 impl PreparedOptions {
-    fn from_input(input: OptionsInput<'_>) -> Result<Self, HorizonMaskError> {
+    fn from_input(env: Env<'_>, input: OptionsInput<'_>) -> Result<Self, HorizonMaskError> {
         Ok(Self {
             azimuth_step_deg: decode_f64_field(input.azimuth_step_deg, "azimuth_step_deg")?,
             min_range_m: decode_f64_field(input.min_range_m, "min_range_m")?,
@@ -496,45 +492,37 @@ impl PreparedOptions {
             range_step_m: decode_f64_field(input.range_step_m, "range_step_m")?,
             antenna_height_m: decode_f64_field(input.antenna_height_m, "antenna_height_m")?,
             earth_model: decode_earth_model(input.earth_model)?,
-            interpolation: decode_interpolation(input.interpolation)?,
-            coverage: decode_coverage(input.coverage)?,
+            interpolation: decode_interpolation(env, input.interpolation)?,
+            coverage: decode_coverage(env, input.coverage)?,
         })
     }
 
     fn as_core(&self) -> HorizonMaskOptions<'_> {
-        let mut opts = HorizonMaskOptions::default();
-        opts.azimuth_step_deg = self.azimuth_step_deg;
-        opts.min_range_m = self.min_range_m;
-        opts.max_range_m = self.max_range_m;
-        opts.range_step_m = self.range_step_m;
-        opts.antenna_height_m = self.antenna_height_m;
-        opts.earth_model = self.earth_model.as_core();
-        opts.interpolation = self.interpolation;
-        opts.coverage = self.coverage;
-        opts
+        HorizonMaskOptions::default()
+            .with_azimuth_step_deg(self.azimuth_step_deg)
+            .with_min_range_m(self.min_range_m)
+            .with_max_range_m(self.max_range_m)
+            .with_range_step_m(self.range_step_m)
+            .with_antenna_height_m(self.antenna_height_m)
+            .with_earth_model(self.earth_model.as_core())
+            .with_interpolation(self.interpolation)
+            .with_coverage(self.coverage)
     }
 }
 
 #[rustler::nif]
-fn terrain_horizon_default_options() -> DefaultOptionsTerm {
+fn terrain_horizon_default_options(env: Env<'_>) -> NifResult<DefaultOptionsTerm> {
     let d = HorizonMaskOptions::default();
-    DefaultOptionsTerm {
+    Ok(DefaultOptionsTerm {
         azimuth_step_deg: d.azimuth_step_deg,
         min_range_m: d.min_range_m,
         max_range_m: d.max_range_m,
         range_step_m: d.range_step_m,
         antenna_height_m: d.antenna_height_m,
         earth_model: atoms::wgs84_egm96_one_degree(),
-        interpolation: match d.interpolation {
-            DtedInterpolation::Bilinear => atoms::bilinear(),
-            DtedInterpolation::NearestPosting => atoms::nearest_posting(),
-        },
-        coverage: match d.coverage {
-            HorizonCoveragePolicy::RequireComplete => atoms::require_complete(),
-            HorizonCoveragePolicy::AllowPartial => atoms::allow_partial(),
-            _ => atoms::require_complete(),
-        },
-    }
+        interpolation: Atom::from_str(env, d.interpolation.label())?,
+        coverage: Atom::from_str(env, d.coverage.label())?,
+    })
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]
@@ -552,7 +540,7 @@ fn terrain_horizon_compute_mmap<'a>(
                 reason: "invalid MmapTerrain handle",
             })?;
         let station = decode_station(station)?;
-        let prepared = PreparedOptions::from_input(options)?;
+        let prepared = PreparedOptions::from_input(env, options)?;
         let core_opts = prepared.as_core();
         let guard = terrain.read();
         let mask = horizon_mask(&*guard, station, &core_opts)?;
@@ -576,7 +564,7 @@ fn terrain_horizon_compute_dted<'a>(
                 reason: "invalid DtedTerrain handle",
             })?;
         let station = decode_station(station)?;
-        let prepared = PreparedOptions::from_input(options)?;
+        let prepared = PreparedOptions::from_input(env, options)?;
         let core_opts = prepared.as_core();
         let mut guard = terrain
             .terrain

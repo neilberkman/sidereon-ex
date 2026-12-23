@@ -86,8 +86,8 @@ defmodule Sidereon.GNSS.Observables do
   """
 
   alias Sidereon.Constants, as: SidereonConstants
+  alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.{Broadcast, PreciseEphemeris, SP3, Time}
-  alias Sidereon.GNSS.Core.Constants
   alias Sidereon.GNSS.Core.Types
   alias Sidereon.GNSS.Ionosphere.SlantPolicy
   alias Sidereon.GNSS.PreciseEphemeris.Interpolant
@@ -239,9 +239,9 @@ defmodule Sidereon.GNSS.Observables do
       when is_binary(satellite_id), do: do_predict_detailed(source, satellite_id, receiver_ecef, epoch, opts)
 
   defp do_predict_detailed(source, satellite_id, receiver_ecef, epoch, opts) do
-    carrier_hz = Keyword.get(opts, :carrier_hz, Constants.gps_l1_hz())
-    light_time? = Keyword.get(opts, :light_time, true)
-    sagnac? = Keyword.get(opts, :sagnac, true)
+    carrier_hz = Keyword.get(opts, :carrier_hz, CoreDefaults.get(:predict, :carrier_hz))
+    light_time? = Keyword.get(opts, :light_time, CoreDefaults.get(:predict, :light_time))
+    sagnac? = Keyword.get(opts, :sagnac, CoreDefaults.get(:predict, :sagnac))
 
     result =
       with {:ok, receiver} <- Types.normalize_ecef(receiver_ecef),
@@ -269,9 +269,9 @@ defmodule Sidereon.GNSS.Observables do
   end
 
   defp do_predict(source, satellite_id, receiver_ecef, epoch, opts) do
-    carrier_hz = Keyword.get(opts, :carrier_hz, Constants.gps_l1_hz())
-    light_time? = Keyword.get(opts, :light_time, true)
-    sagnac? = Keyword.get(opts, :sagnac, true)
+    carrier_hz = Keyword.get(opts, :carrier_hz, CoreDefaults.get(:predict, :carrier_hz))
+    light_time? = Keyword.get(opts, :light_time, CoreDefaults.get(:predict, :light_time))
+    sagnac? = Keyword.get(opts, :sagnac, CoreDefaults.get(:predict, :sagnac))
 
     with {:ok, receiver} <- Types.normalize_ecef(receiver_ecef),
          {:ok, system_letter, prn} <- Types.parse_sat_id(satellite_id),
@@ -322,7 +322,7 @@ defmodule Sidereon.GNSS.Observables do
     * `:carrier_hz` - carrier frequency for Doppler (default GPS L1)
     * `:light_time` - boolean (default `true`)
     * `:sagnac` - boolean (default `true`)
-    * `:parallel` - boolean (default `false`); parallel execution matches serial
+    * `:parallel` - boolean (default `true`); parallel execution matches serial
       execution bit for bit.
   """
   @spec predict_batch(ephemeris_source(), [{String.t(), vec3() | map(), NaiveDateTime.t() | DateTime.t()}], keyword()) ::
@@ -594,8 +594,8 @@ defmodule Sidereon.GNSS.Observables do
         ) ::
           {:ok, [range_result()]} | {:error, term()}
   def predict_ranges(source, requests, opts \\ []) when is_list(requests) do
-    light_time? = Keyword.get(opts, :light_time, true)
-    sagnac? = Keyword.get(opts, :sagnac, true)
+    light_time? = Keyword.get(opts, :light_time, CoreDefaults.get(:predict, :light_time))
+    sagnac? = Keyword.get(opts, :sagnac, CoreDefaults.get(:predict, :sagnac))
 
     with {:ok, handle} <- source_handle(source),
          {:ok, nif_requests} <- prepare_range_requests(requests) do
@@ -664,7 +664,7 @@ defmodule Sidereon.GNSS.Observables do
         ) :: {:ok, pseudorange_geometry()} | {:error, term()}
   def pseudorange_transmit_geometry(source, satellite_id, receiver_ecef, epoch, pseudorange_m, opts \\ [])
       when is_number(pseudorange_m) do
-    sagnac? = Keyword.get(opts, :sagnac, true)
+    sagnac? = Keyword.get(opts, :sagnac, CoreDefaults.get(:predict, :sagnac))
 
     with {:ok, handle} <- placement_source_handle(source),
          {:ok, receiver} <- Types.normalize_ecef(receiver_ecef),
@@ -819,7 +819,8 @@ defmodule Sidereon.GNSS.Observables do
     with {:ok, handle} <- source_handle(source),
          {:ok, nif_requests} <- prepare_emission_requests(requests),
          {:ok, receiver} <- Types.normalize_ecef(receiver_ecef),
-         {:ok, carrier_hz} <- emission_number(Keyword.get(opts, :carrier_hz, Constants.gps_l1_hz()), :carrier_hz),
+         {:ok, carrier_hz} <-
+           emission_number(Keyword.get(opts, :carrier_hz, CoreDefaults.get(:predict, :carrier_hz)), :carrier_hz),
          {:ok, troposphere} <- emission_troposphere(Keyword.get(opts, :troposphere, false), opts),
          {:ok, ionosphere} <- emission_ionosphere(Keyword.get(opts, :ionosphere)),
          {:ok, min_elevation_rad} <- min_elevation_rad(Keyword.get(opts, :min_elevation_deg)) do
@@ -1134,7 +1135,11 @@ defmodule Sidereon.GNSS.Observables do
             )
         end
 
-      if detailed?, do: stitch_batch_detailed(prepared, nif_results), else: stitch_batch(prepared, nif_results)
+      case nif_results do
+        {:error, _refusal} -> refused_batch(requests, sp3?, detailed?)
+        results when detailed? -> stitch_batch_detailed(prepared, results)
+        results -> stitch_batch(prepared, results)
+      end
     else
       {:error, reason} ->
         err = if detailed?, do: {:error, detailed_input_error(reason)}, else: {:error, reason}
@@ -1145,6 +1150,20 @@ defmodule Sidereon.GNSS.Observables do
       err = NifCall.error(e, __STACKTRACE__, :observables_predict_batch)
       out = if detailed?, do: {:error, detailed_input_error(err)}, else: err
       Enum.map(requests, fn _ -> out end)
+  end
+
+  # The native call refused the source: every request has the error of its batch call.
+  defp refused_batch(requests, sp3?, detailed?) do
+    call =
+      case {sp3?, detailed?} do
+        {true, true} -> :sp3_predict_batch_detailed
+        {true, false} -> :sp3_predict_batch
+        {false, _} -> :observables_predict_batch
+      end
+
+    error = {:error, {:invalid_argument, call}}
+    out = if detailed?, do: {:error, detailed_input_error(error)}, else: error
+    Enum.map(requests, fn _ -> out end)
   end
 
   defp do_predict_with_media(source, satellite_id, receiver_ecef, epoch, opts, detailed?) do
@@ -1268,15 +1287,19 @@ defmodule Sidereon.GNSS.Observables do
              on_error: &format_opt_error/1
            ),
          {:ok, carrier_hz} <-
-           Numbers.finite_float(Keyword.get(opts, :carrier_hz, Constants.gps_l1_hz()),
+           Numbers.finite_float(Keyword.get(opts, :carrier_hz, CoreDefaults.get(:predict, :carrier_hz)),
              on_error: fn _ -> {:invalid_option, :carrier_hz} end
            ),
          {:ok, light_time} <-
-           Terms.boolean(Keyword.get(opts, :light_time, true), fn _ -> {:invalid_option, :light_time} end),
+           Terms.boolean(Keyword.get(opts, :light_time, CoreDefaults.get(:predict, :light_time)), fn _ ->
+             {:invalid_option, :light_time}
+           end),
          {:ok, sagnac} <-
-           Terms.boolean(Keyword.get(opts, :sagnac, true), fn _ -> {:invalid_option, :sagnac} end),
+           Terms.boolean(Keyword.get(opts, :sagnac, CoreDefaults.get(:predict, :sagnac)), fn _ ->
+             {:invalid_option, :sagnac}
+           end),
          {:ok, parallel} <-
-           Terms.boolean(Keyword.get(opts, :parallel, false), fn _ -> {:invalid_option, :parallel} end) do
+           Terms.boolean(Keyword.get(opts, :parallel, true), fn _ -> {:invalid_option, :parallel} end) do
       {:ok, %{carrier_hz: carrier_hz, light_time: light_time, sagnac: sagnac, parallel: parallel}}
     end
   end
@@ -1296,15 +1319,19 @@ defmodule Sidereon.GNSS.Observables do
              on_error: &format_opt_error/1
            ),
          {:ok, carrier_hz} <-
-           Numbers.finite_float(Keyword.get(opts, :carrier_hz, Constants.gps_l1_hz()),
+           Numbers.finite_float(Keyword.get(opts, :carrier_hz, CoreDefaults.get(:predict, :carrier_hz)),
              on_error: fn _ -> {:invalid_option, :carrier_hz} end
            ),
          {:ok, light_time} <-
-           Terms.boolean(Keyword.get(opts, :light_time, true), fn _ -> {:invalid_option, :light_time} end),
+           Terms.boolean(Keyword.get(opts, :light_time, CoreDefaults.get(:predict, :light_time)), fn _ ->
+             {:invalid_option, :light_time}
+           end),
          {:ok, sagnac} <-
-           Terms.boolean(Keyword.get(opts, :sagnac, true), fn _ -> {:invalid_option, :sagnac} end),
+           Terms.boolean(Keyword.get(opts, :sagnac, CoreDefaults.get(:predict, :sagnac)), fn _ ->
+             {:invalid_option, :sagnac}
+           end),
          {:ok, parallel} <-
-           Terms.boolean(Keyword.get(opts, :parallel, false), fn _ -> {:invalid_option, :parallel} end),
+           Terms.boolean(Keyword.get(opts, :parallel, true), fn _ -> {:invalid_option, :parallel} end),
          {:ok, extrapolate} <-
            Terms.boolean(Keyword.get(opts, :extrapolate, false), fn _ -> {:invalid_option, :extrapolate} end),
          {:ok, troposphere} <- validate_media_troposphere(Keyword.get(opts, :troposphere, false)),

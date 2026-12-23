@@ -5,6 +5,7 @@ defmodule Sidereon.GNSS.SatelliteEvents do
   (`sidereon::satellite_events`).
   """
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.Broadcast
   alias Sidereon.GNSS.Broadcast.Issue
   alias Sidereon.GNSS.SatelliteEvents
@@ -126,22 +127,26 @@ defmodule Sidereon.GNSS.SatelliteEvents do
 
     Options in `:fit` that no samples can be fitted with are refused with a
     `SatelliteEventError` of kind `:gap_fit_options`.
+
+    A field left at `nil` takes the default of `sidereon-core`:
+    `side_s` `21_600.0`, `min_side_samples` `9`, `max_gap_s` `172_800.0`,
+    `bound_m` `500.0`.
     """
 
     alias Sidereon.NIF
 
-    defstruct side_s: 21_600.0,
-              min_side_samples: 9,
-              max_gap_s: 172_800.0,
-              bound_m: 500.0,
+    defstruct side_s: nil,
+              min_side_samples: nil,
+              max_gap_s: nil,
+              bound_m: nil,
               fit: nil,
               validity: :permissive
 
     @type t :: %__MODULE__{
-            side_s: SatelliteEvents.maybe_non_finite(),
-            min_side_samples: non_neg_integer(),
-            max_gap_s: SatelliteEvents.maybe_non_finite(),
-            bound_m: SatelliteEvents.maybe_non_finite(),
+            side_s: SatelliteEvents.maybe_non_finite() | nil,
+            min_side_samples: non_neg_integer() | nil,
+            max_gap_s: SatelliteEvents.maybe_non_finite() | nil,
+            bound_m: SatelliteEvents.maybe_non_finite() | nil,
             fit: OrbitFitOptions.t() | keyword() | nil,
             validity: :strict | :permissive
           }
@@ -211,22 +216,28 @@ defmodule Sidereon.GNSS.SatelliteEvents do
   end
 
   defmodule ClockJumpOptions do
-    @moduledoc "Options controlling `clock_series_jumps/3` and `sp3_clock_events/2`."
+    @moduledoc """
+    Options controlling `clock_series_jumps/3` and `sp3_clock_events/2`.
+
+    A field left at `nil` takes the default of `sidereon-core`:
+    `threshold_sigmas` `5.0`, `min_step_s` `1.0e-12`, `min_differences` `10`,
+    `gap_factor` `1.5`.
+    """
 
     alias Sidereon.NIF
 
     defstruct satellites: :all,
-              threshold_sigmas: 5.0,
-              min_step_s: 1.0e-12,
-              min_differences: 10,
-              gap_factor: 1.5
+              threshold_sigmas: nil,
+              min_step_s: nil,
+              min_differences: nil,
+              gap_factor: nil
 
     @type t :: %__MODULE__{
             satellites: SatelliteEvents.satellite_selection(),
-            threshold_sigmas: SatelliteEvents.maybe_non_finite(),
-            min_step_s: SatelliteEvents.maybe_non_finite(),
-            min_differences: non_neg_integer(),
-            gap_factor: SatelliteEvents.maybe_non_finite()
+            threshold_sigmas: SatelliteEvents.maybe_non_finite() | nil,
+            min_step_s: SatelliteEvents.maybe_non_finite() | nil,
+            min_differences: non_neg_integer() | nil,
+            gap_factor: SatelliteEvents.maybe_non_finite() | nil
           }
 
     @doc "Return the core default `ClockJumpOptions`."
@@ -245,20 +256,26 @@ defmodule Sidereon.GNSS.SatelliteEvents do
   end
 
   defmodule BroadcastEventOptions do
-    @moduledoc "Options controlling `broadcast_events/2` and `post_event_broadcast_seed/4`."
+    @moduledoc """
+    Options controlling `broadcast_events/2` and `post_event_broadcast_seed/4`.
+
+    A field left at `nil` takes the default of `sidereon-core`:
+    `orbit_step_bound_m` `300.0`, `clock_step_bound_s` `1.0e-6`,
+    `max_extrapolation_s` `3600.0`.
+    """
 
     alias Sidereon.NIF
 
     defstruct satellites: :all,
-              orbit_step_bound_m: 300.0,
-              clock_step_bound_s: 1.0e-6,
-              max_extrapolation_s: 3600.0
+              orbit_step_bound_m: nil,
+              clock_step_bound_s: nil,
+              max_extrapolation_s: nil
 
     @type t :: %__MODULE__{
             satellites: SatelliteEvents.satellite_selection(),
-            orbit_step_bound_m: SatelliteEvents.maybe_non_finite(),
-            clock_step_bound_s: SatelliteEvents.maybe_non_finite(),
-            max_extrapolation_s: SatelliteEvents.maybe_non_finite()
+            orbit_step_bound_m: SatelliteEvents.maybe_non_finite() | nil,
+            clock_step_bound_s: SatelliteEvents.maybe_non_finite() | nil,
+            max_extrapolation_s: SatelliteEvents.maybe_non_finite() | nil
           }
 
     @doc "Return the core default `BroadcastEventOptions`."
@@ -858,6 +875,8 @@ defmodule Sidereon.GNSS.SatelliteEvents do
   end
 
   defp encode_gap_fit(%GapFitOptions{} = opts) do
+    opts = CoreDefaults.fill(opts, :gap_fit)
+
     with {:ok, side_s} <- encode_gap_fit_float(opts.side_s, "gap_fit.side_s"),
          {:ok, min_side_samples} <-
            Numbers.integer(opts.min_side_samples, :usize,
@@ -976,6 +995,8 @@ defmodule Sidereon.GNSS.SatelliteEvents do
   end
 
   defp encode_clock_jump_options(%ClockJumpOptions{} = opts) do
+    opts = CoreDefaults.fill(opts, :clock_jumps)
+
     %{
       satellites: encode_selection(opts.satellites),
       threshold_sigmas: encode_maybe_non_finite(opts.threshold_sigmas),
@@ -990,6 +1011,8 @@ defmodule Sidereon.GNSS.SatelliteEvents do
   end
 
   defp encode_broadcast_options(%BroadcastEventOptions{} = opts) do
+    opts = CoreDefaults.fill(opts, :broadcast_events)
+
     %{
       satellites: encode_selection(opts.satellites),
       orbit_step_bound_m: encode_maybe_non_finite(opts.orbit_step_bound_m),

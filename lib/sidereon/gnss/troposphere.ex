@@ -29,6 +29,7 @@ defmodule Sidereon.GNSS.Troposphere do
   with its sign.
   """
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.Time.RtklibEpoch
   alias Sidereon.NIF
   alias Sidereon.NifCall
@@ -68,11 +69,6 @@ defmodule Sidereon.GNSS.Troposphere do
 
   @typedoc "Detailed troposphere result with typed input and core refusals."
   @type detailed_result(value) :: {:ok, value} | {:error, detailed_error()}
-
-  @default_zwd_min_m -500.0
-  @default_zwd_max_m 9000.0
-  @default_zwd_sea_level_m 0.25
-  @default_zwd_scale_height_m 2000.0
 
   @doc """
   Zenith hydrostatic and wet tropospheric delays from supplied meteorology.
@@ -535,12 +531,12 @@ defmodule Sidereon.GNSS.Troposphere do
       with {:ok, min_m, max_m} <- parse_altitude_clamp(map),
            {:ok, zwd0} <-
              Numbers.finite_float(
-               Map.get(map, :sea_level_zenith_wet_delay_m, @default_zwd_sea_level_m),
+               Map.get(map, :sea_level_zenith_wet_delay_m, CoreDefaults.get(:zwd, :sea_level_m)),
                on_error: &{:invalid_option, {:sea_level_zenith_wet_delay_m, &1}}
              ),
            {:ok, scale_h} <-
              Numbers.finite_float(
-               Map.get(map, :wet_scale_height_m, @default_zwd_scale_height_m),
+               Map.get(map, :wet_scale_height_m, CoreDefaults.get(:zwd, :scale_height_m)),
                on_error: &{:invalid_option, {:wet_scale_height_m, &1}}
              ) do
         {:ok, {min_m, max_m, zwd0, scale_h}}
@@ -575,11 +571,11 @@ defmodule Sidereon.GNSS.Troposphere do
 
   defp parse_altitude_clamp(map) do
     with {:ok, lo} <-
-           Numbers.finite_float(Map.get(map, :min_m, @default_zwd_min_m),
+           Numbers.finite_float(Map.get(map, :min_m, CoreDefaults.get(:zwd, :min_m)),
              on_error: &{:invalid_option, {:min_m, &1}}
            ),
          {:ok, hi} <-
-           Numbers.finite_float(Map.get(map, :max_m, @default_zwd_max_m),
+           Numbers.finite_float(Map.get(map, :max_m, CoreDefaults.get(:zwd, :max_m)),
              on_error: &{:invalid_option, {:max_m, &1}}
            ) do
       {:ok, lo, hi}

@@ -1,0 +1,182 @@
+defmodule Sidereon.StatedOptionsTest do
+  use ExUnit.Case, async: true
+
+  alias Sidereon.Astro.Relative.State
+  alias Sidereon.CoreDefaults
+  alias Sidereon.Drag
+  alias Sidereon.GNSS.Observables
+  alias Sidereon.GNSS.SatelliteEvents.Sp3OrbitEventOptions
+  alias Sidereon.GNSS.SP3
+  alias Sidereon.NIF
+  alias Sidereon.OrbitDetermination
+  alias Sidereon.OrbitDetermination.OrbitFitOptions
+  alias Sidereon.OrbitDetermination.Parameters
+  alias Sidereon.OrbitDetermination.Parameters.OrbitParameterFitOptions
+  alias Sidereon.Propagator.IntegratorOptions
+  alias Sidereon.Test.CoreGolden
+
+  @reference Path.expand("fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_73epoch.sp3", __DIR__)
+
+  describe "the integrator of a decay estimate" do
+    setup do
+      {:ok, drag} = Drag.from_bc_factor(2.0, cutoff_altitude_km: 120.0)
+      state = %State{epoch_tdb_seconds: 0.0, position_km: {6_530.0, 0.0, 0.0}, velocity_km_s: {0.0, 7.81, 0.0}}
+
+      opts = [
+        force_model: :j2,
+        abs_tol: 1.0e-7,
+        rel_tol: 1.0e-9,
+        max_step: 120.0,
+        initial_step: 10.0,
+        reentry_altitude_km: 140.0,
+        max_duration_s: 10_000.0
+      ]
+
+      {:ok,
+       run: fn extra ->
+         assert {:ok, estimate} = Drag.estimate_decay(state, drag, opts ++ extra)
+         estimate
+       end}
+    end
+
+    test "runs when it is stated without a method", %{run: run} do
+      assert run.(integrator: :dp54) === run.(integrator: :dp54, method: nil)
+      assert run.(integrator: :dp54) === run.(method: :dormand_prince_54)
+      assert run.(integrator: :rk4) === run.(method: :runge_kutta_4)
+      refute run.(integrator: :dp54) === run.([])
+    end
+
+    test "gives way to a stated method, and is the automatic one without either", %{run: run} do
+      assert run.([]) === run.(method: :automatic)
+      assert run.([]) === run.(method: :dormand_prince_853)
+      assert run.(integrator: :dp54, method: :dormand_prince_853) === run.([])
+    end
+  end
+
+  describe "integration settings of an orbit parameter fit" do
+    setup do
+      expected = CoreGolden.load("orbit_assessment.json")["fit"]
+
+      samples =
+        Enum.map(expected["samples"], fn [epoch, position] ->
+          %Parameters.InertialPositionSample{
+            epoch: %{time_scale: "TDB", nanos_since_j2000: epoch},
+            position_gcrf_m: CoreGolden.tuple3(position)
+          }
+        end)
+
+      {:ok,
+       fit: fn integration ->
+         options = %OrbitParameterFitOptions{forces: [:twobody], integrator_options: integration}
+         assert {:ok, fit} = Parameters.fit_inertial_orbit_parameters(samples, "G01", options: options)
+         {fit.initial_state, fit.condition_number}
+       end}
+    end
+
+    test "change alone", %{fit: fit} do
+      defaults = struct!(IntegratorOptions, NIF.orbit_parameter_fit_integration_defaults())
+      assert fit.(nil) === fit.(defaults)
+      assert fit.([]) === fit.(nil)
+
+      for change <- [[abs_tol: 1.0e-3, rel_tol: 1.0e-3], [max_step: 30.0], [max_step: 30], [initial_step: 1.0]] do
+        assert fit.(change) === fit.(struct!(defaults, Enum.map(change, fn {key, value} -> {key, value / 1.0} end)))
+      end
+
+      refute fit.(max_step: 30.0) === fit.(nil)
+    end
+
+    test "are refused when they are no setting" do
+      for integration <- [[tolerance: 1.0], [abs_tol: :small], [:abs_tol], :fast] do
+        options = %OrbitParameterFitOptions{forces: [:twobody], integrator_options: integration}
+        assert {:error, _reason} = Parameters.fit_inertial_orbit_parameters([], "G01", options: options)
+      end
+    end
+  end
+
+  describe "integration settings of a precise orbit fit" do
+    setup do
+      product = SP3.load!(@reference)
+
+      {:ok,
+       fit: fn opts ->
+         assert {:ok, fit} = OrbitDetermination.fit_sp3_precise_orbit(product, "G01", [forces: [:twobody]] ++ opts)
+         fit
+       end}
+    end
+
+    @tag timeout: 300_000
+    test "change alone, beside a stated tolerance", %{fit: fit} do
+      defaults = struct!(IntegratorOptions, NIF.orbit_fit_integration_defaults())
+      plain = fit.([])
+      assert plain === fit.(integrator_options: defaults)
+      assert plain === fit.(integrator_options: [])
+
+      stepped = fit.(integrator_options: [max_step: 60.0])
+      assert stepped === fit.(integrator_options: %{defaults | max_step: 60.0})
+      refute stepped === plain
+
+      loose = %{defaults | max_step: 60.0, abs_tol: 1.0e-2, rel_tol: 1.0e-2}
+      assert fit.(tolerance: 1.0e-2, integrator_options: [max_step: 60.0]) === fit.(integrator_options: loose)
+
+      assert fit.(abs_tol: 1.0e-2, rel_tol: 1.0e-2, integrator_options: %{defaults | max_step: 60.0}) ===
+               fit.(integrator_options: loose)
+    end
+  end
+
+  describe "options that are left out" do
+    test "have the value of the core" do
+      defaults = NIF.core_option_defaults()
+
+      for {group, options} <- defaults, {key, value} <- options do
+        assert CoreDefaults.get(group, key) === value
+        assert CoreDefaults.option(%{}, key, group, key) === value
+        assert CoreDefaults.option(%{key => nil}, key, group, key) === value
+        assert CoreDefaults.option(%{key => :stated}, key, group, key) == :stated
+      end
+
+      assert CoreDefaults.option(%{second: false}, [:first, :second], :predict, :sagnac) == false
+    end
+
+    test "equal the defaults of the options structs" do
+      # The two fields whose `nil` has a meaning of its own hold the value itself.
+      integration = NIF.integration_defaults()
+      assert IntegratorOptions.default() == struct!(IntegratorOptions, integration)
+      stated = Map.take(integration, [:abs_tol, :rel_tol, :min_step, :max_step, :initial_step, :max_steps])
+      assert struct!(IntegratorOptions, stated) == IntegratorOptions.default()
+
+      events = %Sp3OrbitEventOptions{}
+
+      assert Map.take(events, [:product_disagreement_bound_m, :hold_out_tolerance_m]) ==
+               NIF.core_option_defaults().orbit_events
+
+      fit = %OrbitFitOptions{}
+
+      assert %{max_nfev: fit.max_nfev, min_ledger_samples: fit.min_ledger_samples} in [
+               NIF.core_option_defaults().orbit_fit,
+               %{max_nfev: nil, min_ledger_samples: nil}
+             ]
+    end
+
+    test "do not change a batch, whose rows are predicted in parallel" do
+      sp3 = SP3.load!(@reference)
+      station = {3_512_900.0, 780_500.0, 5_248_700.0}
+
+      requests = [
+        {"G01", station, ~N[2020-06-25 01:00:00]},
+        {"G01", station, ~N[2020-06-25 01:00:30]},
+        {"G77", station, ~N[2020-06-25 01:00:00]},
+        {"G01", station, ~N[2021-06-25 01:00:00]},
+        {"nothing", station, ~N[2020-06-25 01:00:00]},
+        {"G02", {1.0, :two, 3.0}, ~N[2020-06-25 01:00:00]},
+        {"G01", station, ~N[0000-01-01 00:00:00]}
+      ]
+
+      for call <- [&Observables.predict_batch/3, &Observables.predict_batch_detailed/3] do
+        serial = call.(sp3, requests, parallel: false)
+        assert call.(sp3, requests, []) === serial
+        assert [{:ok, _}, {:ok, _} | refused] = serial
+        assert Enum.all?(refused, &match?({:error, _reason}, &1))
+      end
+    end
+  end
+end

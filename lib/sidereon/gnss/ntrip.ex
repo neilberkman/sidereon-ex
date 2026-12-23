@@ -111,13 +111,6 @@ defmodule Sidereon.GNSS.Ntrip do
           | {:stream_stalled, number()}
           | Sidereon.argument_error()
 
-  @typedoc """
-  Reason of a connection over the raw socket that could not be opened, or whose
-  request could not be sent: the reason of `:gen_tcp` or `:ssl` as it is, such as
-  `:econnrefused`, `:timeout` or `{:tls_alert, _}`.
-  """
-  @type connect_reason :: term()
-
   @doc """
   Build the raw NTRIP request bytes for a host and option set.
 
@@ -144,13 +137,12 @@ defmodule Sidereon.GNSS.Ntrip do
   @doc """
   Fetch and parse a caster sourcetable.
 
-  With `version: :rev1` or the `:gga` option the request goes over a raw socket. If
-  that connection cannot be opened, or the request cannot be sent, the result is
-  `{:error, reason}` with the reason of the socket, such as `{:error, :econnrefused}`.
-  Without them the request is an HTTP request, and a failed one returns
-  `{:error, {:network, reason}}`, as does a raw connection that fails later.
+  With `version: :rev1` or the `:gga` option the request goes over a raw socket,
+  without them it is an HTTP request. A connection that cannot be opened, a request
+  that cannot be sent and a connection that fails later return
+  `{:error, {:network, reason}}`, such as `{:error, {:network, :econnrefused}}`.
   """
-  @spec sourcetable(String.t(), keyword()) :: {:ok, Sourcetable.t()} | {:error, error_reason() | connect_reason()}
+  @spec sourcetable(String.t(), keyword()) :: {:ok, Sourcetable.t()} | {:error, error_reason()}
   def sourcetable(host, opts \\ []) when is_binary(host) do
     opts = Keyword.put(opts, :mountpoint, "")
 
@@ -399,14 +391,17 @@ defmodule Sidereon.GNSS.Ntrip do
     port = Keyword.get(opts, :port, @default_port)
     timeout = seconds_to_ms(Keyword.get(opts, :timeout_s, @default_stall_timeout_s))
 
-    with {:ok, socket} <- connect(transport, host, port, timeout, opts) do
+    with {:ok, socket} <- network(connect(transport, host, port, timeout, opts)) do
       result =
-        with :ok <- send_bytes(transport, socket, request), do: recv_all(transport, socket, timeout, [])
+        with :ok <- network(send_bytes(transport, socket, request)), do: recv_all(transport, socket, timeout, [])
 
       close_socket(transport, socket)
       result
     end
   end
+
+  defp network({:error, reason}), do: {:error, {:network, reason}}
+  defp network(result), do: result
 
   @doc false
   def connect(:ssl, host, port, timeout, opts) do

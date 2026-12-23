@@ -21,6 +21,7 @@ defmodule Sidereon.OrbitDetermination do
   alias __MODULE__.OrbitResidualLedger
   alias __MODULE__.OrbitResidualStats
   alias __MODULE__.OrientedPreciseEphemerisStateSample
+  alias Sidereon.CoreDefaults
   alias Sidereon.Drag
   alias Sidereon.GeometryQuality.Thresholds
   alias Sidereon.GNSS.PreciseEphemerisSample
@@ -202,6 +203,12 @@ defmodule Sidereon.OrbitDetermination do
 
     Pass either `%OrbitFitOptions{}` or a keyword list to the fit functions in
     `Sidereon.OrbitDetermination`.
+
+    `integrator_options` takes an `IntegratorOptions` struct, which states every
+    setting, or a keyword list with the settings to change. `abs_tol` and
+    `rel_tol` set the tolerance of that name in either. A `nil` value and a
+    setting not stated keep the default of `sidereon-core`: `1.0e-9` for
+    `abs_tol` and `1.0e-12` for `rel_tol`.
     """
 
     alias Sidereon.Drag
@@ -214,8 +221,8 @@ defmodule Sidereon.OrbitDetermination do
     defstruct estimator: :auto,
               linear_solve: nil,
               forces: [:earth_phase_a],
-              abs_tol: 1.0e-9,
-              rel_tol: 1.0e-12,
+              abs_tol: nil,
+              rel_tol: nil,
               max_nfev: 500,
               min_ledger_samples: 3,
               integrator: nil,
@@ -234,12 +241,12 @@ defmodule Sidereon.OrbitDetermination do
             estimator: OrbitFitEstimator.t(),
             linear_solve: linear_solve() | nil,
             forces: [atom() | String.t()],
-            abs_tol: number(),
-            rel_tol: number(),
+            abs_tol: number() | nil,
+            rel_tol: number() | nil,
             max_nfev: pos_integer(),
             min_ledger_samples: non_neg_integer(),
             integrator: :dp54 | :rk4 | nil,
-            integrator_options: IntegratorOptions.t() | nil,
+            integrator_options: IntegratorOptions.t() | keyword() | nil,
             gtol: number() | nil,
             ftol: number() | nil,
             xtol: number() | nil,
@@ -750,8 +757,8 @@ defmodule Sidereon.OrbitDetermination do
 
   defp options_detailed(%OrbitFitOptions{} = opts) do
     with {:ok, forces} <- encode_forces(opts.forces),
-         {:ok, abs_tol} <- encode_finite_float(opts.abs_tol, "abs_tol"),
-         {:ok, rel_tol} <- encode_finite_float(opts.rel_tol, "rel_tol"),
+         {:ok, abs_tol} <- encode_opt_float(opts.abs_tol, "abs_tol"),
+         {:ok, rel_tol} <- encode_opt_float(opts.rel_tol, "rel_tol"),
          {:ok, max_nfev} <- encode_usize(opts.max_nfev, "max_nfev"),
          {:ok, min_ledger_samples} <- encode_usize(opts.min_ledger_samples, "min_ledger_samples"),
          {:ok, estimator} <- encode_estimator(opts.estimator),
@@ -767,12 +774,10 @@ defmodule Sidereon.OrbitDetermination do
          {:ok, provider} <-
            encode_handle(opts.orientation_provider, Iers2010EarthOrientationProvider, "orientation_provider"),
          {:ok, integrator} <- encode_integrator(opts.integrator),
-         {:ok, integrator_options} <- encode_integrator_options(opts.integrator_options) do
+         {:ok, integrator_options} <- encode_integrator_options(opts.integrator_options, abs_tol, rel_tol) do
       {:ok,
        %{
          forces: forces,
-         abs_tol: abs_tol,
-         rel_tol: rel_tol,
          max_nfev: max_nfev,
          min_ledger_samples: min_ledger_samples,
          estimator: estimator,
@@ -799,17 +804,17 @@ defmodule Sidereon.OrbitDetermination do
           {:error, {Atom.to_string(unknown), "unknown orbit fit option"}}
 
         nil ->
-          abs_default = Keyword.get(opts, :tolerance, 1.0e-9)
-          rel_default = Keyword.get(opts, :tolerance, 1.0e-12)
+          tolerance = Keyword.get(opts, :tolerance)
 
           options_detailed(%OrbitFitOptions{
             estimator: Keyword.get(opts, :estimator, :auto),
             linear_solve: Keyword.get(opts, :linear_solve),
             forces: Keyword.get(opts, :forces, [:earth_phase_a]),
-            abs_tol: Keyword.get(opts, :abs_tol, abs_default),
-            rel_tol: Keyword.get(opts, :rel_tol, rel_default),
-            max_nfev: Keyword.get(opts, :max_nfev, 500),
-            min_ledger_samples: Keyword.get(opts, :min_ledger_samples, 3),
+            abs_tol: Keyword.get(opts, :abs_tol, tolerance),
+            rel_tol: Keyword.get(opts, :rel_tol, tolerance),
+            max_nfev: Keyword.get(opts, :max_nfev, CoreDefaults.get(:orbit_fit, :max_nfev)),
+            min_ledger_samples:
+              Keyword.get(opts, :min_ledger_samples, CoreDefaults.get(:orbit_fit, :min_ledger_samples)),
             integrator: Keyword.get(opts, :integrator),
             integrator_options: Keyword.get(opts, :integrator_options),
             gtol: Keyword.get(opts, :gtol),
@@ -871,7 +876,19 @@ defmodule Sidereon.OrbitDetermination do
   defp encode_integrator(:rk4), do: {:ok, :rk4}
   defp encode_integrator(_), do: {:error, {"integrator", "must be :dp54 or :rk4"}}
 
-  defp encode_integrator_options(nil), do: {:ok, nil}
+  defp encode_integrator_options(options, abs_tol, rel_tol) do
+    with {:ok, opts} <- IntegratorOptions.for_fit(options, NIF.orbit_fit_integration_defaults()),
+         {:ok, encoded} <- encode_integrator_options(opts) do
+      stated = Map.reject(%{abs_tol: abs_tol, rel_tol: rel_tol}, fn {_key, value} -> is_nil(value) end)
+      {:ok, Map.merge(encoded, stated)}
+    else
+      :error ->
+        {:error, {"integrator_options", "must be an IntegratorOptions struct or a keyword list of its fields"}}
+
+      {:error, _detail} = error ->
+        error
+    end
+  end
 
   defp encode_integrator_options(%IntegratorOptions{} = opts) do
     with {:ok, abs_tol} <- encode_finite_float(opts.abs_tol, "integrator_options.abs_tol"),
@@ -895,8 +912,6 @@ defmodule Sidereon.OrbitDetermination do
        }}
     end
   end
-
-  defp encode_integrator_options(_), do: {:error, {"integrator_options", "must be an IntegratorOptions struct"}}
 
   defp encode_integration_method(nil), do: {:ok, nil}
   defp encode_integration_method(method) when method in @integration_methods, do: {:ok, method}

@@ -38,6 +38,7 @@ defmodule Sidereon.GNSS.Staleness do
   integer seconds, so an IONEX request must be a whole-second epoch.
   """
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.EphemerisSource
   alias Sidereon.GNSS.SP3
   alias Sidereon.GNSS.Time
@@ -60,7 +61,6 @@ defmodule Sidereon.GNSS.Staleness do
     @type t :: %__MODULE__{max_staleness_s: float()}
 
     @seconds_per_day 86_400.0
-    @default_days 3.0
 
     @doc "A policy with the cap expressed in days."
     @spec days(number()) :: t()
@@ -72,7 +72,7 @@ defmodule Sidereon.GNSS.Staleness do
 
     @doc "The default policy: a three-day staleness cap."
     @spec default() :: t()
-    def default, do: days(@default_days)
+    def default, do: days(CoreDefaults.get(:staleness, :max_days))
   end
 
   defmodule StalenessMetadata do

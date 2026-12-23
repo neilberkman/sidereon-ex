@@ -218,6 +218,40 @@ defmodule Sidereon.GNSS.RTKTest do
     end
   end
 
+  describe "residual validation without :max_exclusions" do
+    test "leaves no satellite out, as the engine's default" do
+      ids = ["G02", "G03", "G04", "G05"]
+
+      config = fn residual_options ->
+        %{
+          epochs: residual_validation_epochs(),
+          base: {4_075_580.0, 931_854.0, 4_801_568.0},
+          ambiguity_ids: ids,
+          ambiguity_satellites: Map.new(ids, &{&1, &1}),
+          wavelengths_m: Map.new(ids, &{&1, @l1_wavelength_m}),
+          offsets_m: Map.new(ids, &{&1, 0.0}),
+          model: %{
+            code_sigma_m: 0.3,
+            phase_sigma_m: 0.003,
+            stochastic: :simple,
+            elevation_weighting: false,
+            sagnac: false
+          },
+          initial_baseline_m: {-30.0, 25.0, -10.0},
+          float_options: %{position_tol_m: 1.0e-3, ambiguity_tol_m: 1.0e-6, max_iterations: 10},
+          fixed_options: %{position_tol_m: 1.0e-3, ambiguity_tol_m: 1.0e-6, max_iterations: 10, ratio_threshold: 3.0},
+          residual_options: residual_options
+        }
+      end
+
+      unstated = RTK.solve_rtk_fixed(config.(%{threshold_sigma: 6.0}))
+      assert {:error, {:residual_validation_failed, _outlier, []}} = unstated
+      assert unstated == RTK.solve_rtk_fixed(config.(%{threshold_sigma: 6.0, max_exclusions: 0}))
+      assert unstated == RTK.solve_rtk_fixed(config.(%ResidualValidationOptions{threshold_sigma: 6.0}))
+      refute unstated == RTK.solve_rtk_fixed(config.(%{threshold_sigma: 6.0, max_exclusions: 1}))
+    end
+  end
+
   describe "solve_arc/2" do
     test "declares carried state ambiguity and information vectors as flat float lists" do
       assert {:ok, types} = Code.Typespec.fetch_types(ArcState)

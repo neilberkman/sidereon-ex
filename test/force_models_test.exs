@@ -439,7 +439,9 @@ defmodule Sidereon.ForceModelsTest do
     initial = {{7000.0, 0.0, 0.0}, {0.0, 7.546049108166282, 0.0}}
     {_, position, velocity} = state(expected["legacy_twobody"])
 
+    # The reference states an absolute and a relative tolerance of 1.0e-12.
     assert Propagator.propagate(initial, 60.0,
+             tolerance: 1.0e-12,
              force_model: :unused,
              mu_km3_s2: :unused,
              additional_forces: :unused,
@@ -461,7 +463,7 @@ defmodule Sidereon.ForceModelsTest do
 
     {_, position, velocity} = state(expected["legacy_tide"])
 
-    assert Propagator.propagate(initial, 60.0, forces: [:solid_earth_tide, :solid_earth_pole_tide]) ===
+    assert Propagator.propagate(initial, 60.0, tolerance: 1.0e-12, forces: [:solid_earth_tide, :solid_earth_pole_tide]) ===
              {:ok, {position, velocity}}
   end
 
@@ -536,7 +538,7 @@ defmodule Sidereon.ForceModelsTest do
       |> Enum.map(fn {value, index} -> List.replace_at(List.duplicate(0.0, 6), index, value) end)
 
     forces = [:solid_earth_tide, :solid_earth_pole_tide]
-    legacy = [forces: forces, max_step: 30.0, initial_step: 1.0]
+    legacy = [forces: forces, abs_tol: 1.0e-12, max_step: 30.0, initial_step: 1.0]
 
     nodes = covariance_nodes(expected["tide_covariance_nodes"])
 
@@ -657,7 +659,7 @@ defmodule Sidereon.ForceModelsTest do
       for {value, index} <- Enum.with_index(diagonal), do: List.replace_at(List.duplicate(0.0, 6), index, value)
 
     epochs = [60.0, 120.0]
-    integrator = [max_step: 30.0, initial_step: 1.0]
+    integrator = [abs_tol: 1.0e-12, max_step: 30.0, initial_step: 1.0]
 
     for {forces, golden} <- [
           {[:twobody_j2], "j2_covariance_nodes"},

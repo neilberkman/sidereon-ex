@@ -77,13 +77,12 @@ defmodule Sidereon.GNSS.Geometry do
   finer rise/set epochs.
   """
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.Core.Types
   alias Sidereon.GNSS.Ionosphere.Numeric
   alias Sidereon.GNSS.{SP3, Time}
   alias Sidereon.NIF
   alias Sidereon.NifCall
-
-  @default_mask_deg 5.0
 
   @type receiver ::
           {number(), number(), number()} | %{x_m: number(), y_m: number(), z_m: number()}
@@ -569,7 +568,7 @@ defmodule Sidereon.GNSS.Geometry do
     with :ok <- validate_keyword_options(opts),
          {:ok, elevation_mask_deg} <-
            validate_number_option(
-             Keyword.get(opts, :elevation_mask_deg, @default_mask_deg),
+             Keyword.get(opts, :elevation_mask_deg, CoreDefaults.get(:visibility, :elevation_mask_deg)),
              :elevation_mask_deg
            ),
          {:ok, systems} <- validate_systems(Keyword.get(opts, :systems)),

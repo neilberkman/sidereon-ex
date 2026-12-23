@@ -410,15 +410,15 @@ fn run_covariance(
     let context = context
         .unwrap_or_else(|| crate::propagation::propagation_context_for_force_model(force_model));
     let initial = state(initial_state);
-    let mut integrator_options = IntegratorOptions::default();
-    integrator_options.method = Some(method);
-    integrator_options.abs_tol = options.abs_tol;
-    integrator_options.rel_tol = options.rel_tol;
-    integrator_options.min_step = options.min_step;
-    integrator_options.max_step = options.max_step;
-    integrator_options.initial_step = options.initial_step;
-    integrator_options.max_steps = options.max_steps;
-    integrator_options.dense_output = options.dense_output;
+    let integrator_options = IntegratorOptions::default()
+        .with_method(Some(method))
+        .with_abs_tol(options.abs_tol)
+        .with_rel_tol(options.rel_tol)
+        .with_min_step(options.min_step)
+        .with_max_step(options.max_step)
+        .with_initial_step(options.initial_step)
+        .with_max_steps(options.max_steps)
+        .with_dense_output(options.dense_output);
 
     let propagator = StatePropagator::new(
         initial.epoch_tdb_seconds,

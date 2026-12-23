@@ -39,6 +39,7 @@ defmodule Sidereon.GNSS.Broadcast do
   governing record. No leap-second shifting is applied to the supplied epoch.
   """
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.Broadcast
   alias Sidereon.GNSS.Core.Types
   alias Sidereon.GNSS.EphemerisSource
@@ -1320,7 +1321,10 @@ defmodule Sidereon.GNSS.Broadcast do
   def new(opts \\ []) do
     with {:ok, opts} <- validate_parse_options(opts),
          {:ok, pref_str} <- encode_preference(Keyword.get(opts, :message_preference, :legacy)),
-         {:ok, policy_str} <- encode_selection_policy(Keyword.get(opts, :selection_policy, :rtklib_nearest_reference)),
+         {:ok, policy_str} <-
+           encode_selection_policy(
+             Keyword.get(opts, :selection_policy, CoreDefaults.get(:broadcast, :selection_policy))
+           ),
          {:ok, {first_str, second_str}} <-
            encode_beidou_spp_signal_pair(Keyword.get(opts, :beidou_spp_signals, {:b1i, :b3i})) do
       case NIF.broadcast_new_empty(pref_str, policy_str, first_str, second_str) do
@@ -1338,9 +1342,9 @@ defmodule Sidereon.GNSS.Broadcast do
   ## Options
 
     * `:message_preference` - `:legacy` (default) or `:modern`.
-    * `:selection_policy` - `:rtklib_nearest_reference` (default) or
-      `:latest_usable` (selects the latest usable record transmitted at or
-      before the query epoch).
+    * `:selection_policy` - `:latest_usable` (default), the latest usable record
+      transmitted at or before the query epoch, or `:rtklib_nearest_reference`, the
+      record with the nearest reference time, as RTKLIB selects it.
     * `:beidou_spp_signals` - `{first, second}` pair of BeiDou SPP signals
       (`:b1i`, `:b2i`, `:b3i`, `:b1c`, `:b1c_data`, `:b1c_pilot`, `:b2a_data`,
       `:b2a_pilot`, or `:b2b_i`), defaulting to `{:b1i, :b3i}`.
@@ -1350,18 +1354,13 @@ defmodule Sidereon.GNSS.Broadcast do
     with {:ok, text} <- Terms.text(text, fn _ -> :invalid_input end),
          {:ok, opts} <- validate_parse_options(opts),
          {:ok, pref_str} <- encode_preference(Keyword.get(opts, :message_preference, :legacy)),
-         {:ok, policy_str} <- encode_selection_policy(Keyword.get(opts, :selection_policy, :rtklib_nearest_reference)),
+         {:ok, policy_str} <-
+           encode_selection_policy(
+             Keyword.get(opts, :selection_policy, CoreDefaults.get(:broadcast, :selection_policy))
+           ),
          {:ok, {first_str, second_str}} <-
            encode_beidou_spp_signal_pair(Keyword.get(opts, :beidou_spp_signals, {:b1i, :b3i})) do
-      result =
-        if pref_str == "legacy" and policy_str == "rtklib_nearest_reference" and
-             first_str == "b1i" and second_str == "b3i" do
-          NIF.broadcast_parse(text)
-        else
-          NIF.broadcast_parse_with_options(text, pref_str, policy_str, first_str, second_str)
-        end
-
-      case result do
+      case NIF.broadcast_parse_with_options(text, pref_str, policy_str, first_str, second_str) do
         handle when is_reference(handle) -> {:ok, %__MODULE__{handle: handle}}
         {:error, _} = err -> err
       end

@@ -488,7 +488,7 @@ defmodule Sidereon.GNSS.ARAIM do
       :pfa_hor,
       :p_threshold_unmonitored,
       :max_fault_order,
-      p_emt: 1.0e-5
+      :p_emt
     ]
 
     @type t :: %__MODULE__{
@@ -498,7 +498,7 @@ defmodule Sidereon.GNSS.ARAIM do
             pfa_vert: float(),
             pfa_hor: float(),
             p_threshold_unmonitored: float(),
-            p_emt: float(),
+            p_emt: float() | nil,
             max_fault_order: non_neg_integer()
           }
 
@@ -520,7 +520,7 @@ defmodule Sidereon.GNSS.ARAIM do
         allocation.pfa_vert / 1.0,
         allocation.pfa_hor / 1.0,
         allocation.p_threshold_unmonitored / 1.0,
-        {(allocation.p_emt || 1.0e-5) / 1.0, allocation.max_fault_order}
+        {(allocation.p_emt || lpv_200().p_emt) / 1.0, allocation.max_fault_order}
       }
     end
 

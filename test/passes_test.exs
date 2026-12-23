@@ -2,6 +2,7 @@ defmodule Sidereon.PassesTest do
   use ExUnit.Case, async: true
 
   alias Sidereon.Format.TLE
+  alias Sidereon.SGP4
   alias Sidereon.Test.CoreGolden
 
   # ISS TLE (epoch 2024-12-19)
@@ -330,6 +331,51 @@ defmodule Sidereon.PassesTest do
       # Both crossings fall in the same half-second search interval.
       assert hd(afspc).rise == hd(improved).rise
       assert hd(afspc).max_elevation != hd(improved).max_elevation
+    end
+
+    test "a call without :opsmode runs the engine's default, :improved" do
+      assert Sidereon.NIF.sgp4_default_opsmode() == :improved
+      {:ok, tle} = TLE.parse(@ds_l1, @ds_l2)
+      datetime = DateTime.add(tle.epoch, 720 * 60, :second)
+      start_time = ~U[2006-06-21 00:00:00Z]
+      end_time = ~U[2006-06-22 00:00:00Z]
+
+      calls = [
+        look_angle: &Sidereon.look_angle(tle, datetime, @equator, &1),
+        ground_track: &Sidereon.ground_track(tle, [datetime], &1),
+        predict: &Sidereon.Passes.predict(tle, @equator, start_time, end_time, &1),
+        predict_exact: &Sidereon.Passes.predict_exact(tle, @equator, start_time, end_time, &1),
+        propagate_batch: &SGP4.propagate_batch([tle], [720.0], &1),
+        decay_latch: &SGP4.propagate_with_decay_latch(tle, [720.0], &1),
+        arcs:
+          &Sidereon.Constellation.look_angle_arcs(%Sidereon.Constellation{satellites: [tle]}, @equator, [datetime], &1),
+        tracks: &Sidereon.Constellation.ground_tracks(%Sidereon.Constellation{satellites: [tle]}, [datetime], &1)
+      ]
+
+      for {name, call} <- calls do
+        assert {:ok, _} = call.([])
+        assert {name, call.([])} == {name, call.(opsmode: :improved)}
+        refute {name, call.([])} == {name, call.(opsmode: :afspc)}
+      end
+
+      # propagate/2 and the coverage grid take no mode and run the default too.
+      {:ok, [{:ok, [state]}]} = SGP4.propagate_batch([tle], [720.0])
+      {:ok, at_datetime} = SGP4.propagate(tle, datetime)
+      {:ok, [{:ok, [afspc]}]} = SGP4.propagate_batch([tle], [720.0], opsmode: :afspc)
+
+      distance = fn a, b ->
+        a.position
+        |> Tuple.to_list()
+        |> Enum.zip(Tuple.to_list(b.position))
+        |> Enum.map(fn {x, y} -> abs(x - y) end)
+        |> Enum.max()
+      end
+
+      assert distance.(state, at_datetime) < distance.(state, afspc) / 100
+
+      {:ok, look} = Sidereon.look_angle(tle, datetime, @equator)
+      [[{:ok, {_azimuth, elevation, _range}}]] = Sidereon.Coverage.look_angles([tle], [@equator], datetime)
+      assert elevation == look.elevation
     end
 
     test "near-Earth ISS is opsmode-invariant (correct SGP4: no deep-space path)" do

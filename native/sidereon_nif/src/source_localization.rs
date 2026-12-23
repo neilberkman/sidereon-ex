@@ -185,14 +185,7 @@ fn decode_mode(
 }
 
 fn decode_loss(loss: &str) -> Result<Loss, SourceLocalizationError> {
-    match loss {
-        "linear" => Ok(Loss::Linear),
-        "huber" => Ok(Loss::Huber),
-        "soft_l1" => Ok(Loss::SoftL1),
-        "cauchy" => Ok(Loss::Cauchy),
-        "arctan" => Ok(Loss::Arctan),
-        _ => Err(invalid_input("loss", "unknown loss")),
-    }
+    Loss::from_label(loss).ok_or_else(|| invalid_input("loss", "unknown loss"))
 }
 
 fn solution_to_term<'a>(env: Env<'a>, solution: SourceSolution) -> SolutionTerm<'a> {

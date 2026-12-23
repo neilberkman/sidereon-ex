@@ -1,9 +1,10 @@
 defmodule Sidereon.Constants do
   @moduledoc false
 
+  alias Sidereon.CoreDefaults
+
   # Each value below mirrors its canonical `sidereon_core` constant (see
-  # `Sidereon.NIF.core_constants/0`) or default (see
-  # `Sidereon.NIF.core_defaults/0`). The literals are kept for compile-time
+  # `Sidereon.NIF.core_constants/0`). The literals are kept for compile-time
   # ergonomics; `test/constants_test.exs` asserts every one is bit-equal to the
   # core value via the NIF, so a binding constant can never silently drift from
   # the core.
@@ -18,15 +19,6 @@ defmodule Sidereon.Constants do
   @omega_e_dot_rad_s 7.292_115_146_7e-5
   @au_km 149_597_870.700
 
-  # Standard-atmosphere surface meteorology, the troposphere term's fallback when
-  # a caller does not supply pressure / temperature / humidity. Mirrors
-  # `sidereon_core::positioning::SurfaceMet::default()` (exposed by
-  # `Sidereon.NIF.core_defaults/0`); this is the single binding home shared by
-  # `Sidereon.GNSS.Positioning` and `Sidereon.GNSS.QC`.
-  @surface_met_pressure_hpa 1013.25
-  @surface_met_temperature_k 288.15
-  @surface_met_relative_humidity 0.5
-
   def speed_of_light_m_s, do: @speed_of_light_m_s
   def gm_earth_km3_s2, do: @gm_earth_km3_s2
   def wgs84_a_km, do: @wgs84_a_km
@@ -35,7 +27,9 @@ defmodule Sidereon.Constants do
   def j2_earth, do: @j2_earth
   def omega_e_dot_rad_s, do: @omega_e_dot_rad_s
   def au_km, do: @au_km
-  def surface_met_pressure_hpa, do: @surface_met_pressure_hpa
-  def surface_met_temperature_k, do: @surface_met_temperature_k
-  def surface_met_relative_humidity, do: @surface_met_relative_humidity
+  # The troposphere term's surface meteorology without a stated value, from
+  # `sidereon_core::positioning::SurfaceMet::default()`.
+  def surface_met_pressure_hpa, do: CoreDefaults.get(:surface_met, :pressure_hpa)
+  def surface_met_temperature_k, do: CoreDefaults.get(:surface_met, :temperature_k)
+  def surface_met_relative_humidity, do: CoreDefaults.get(:surface_met, :relative_humidity)
 end

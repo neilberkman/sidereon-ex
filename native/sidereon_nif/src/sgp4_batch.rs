@@ -9,10 +9,10 @@
 //! so one bad satellite never collapses the batch.
 
 use crate::propagation::{elements_from_map, opsmode_from_term};
-use rustler::{Encoder, Env, NifResult, Term};
+use rustler::{Atom, Encoder, Env, NifResult, Term};
 use sidereon_core::astro::sgp4::{
     propagate_batch, propagate_batch_parallel, DecayLatch, DecayLatchedError, Error as Sgp4Error,
-    MinutesSinceEpoch, Prediction, Satellite,
+    MinutesSinceEpoch, OpsMode, Prediction, Satellite,
 };
 
 mod atoms {
@@ -120,6 +120,13 @@ fn batch_impl<'a>(
 
     let encoded: Vec<Term<'a>> = arcs.into_iter().map(|arc| encode_arc(env, arc)).collect();
     Ok((atoms::ok(), encoded).encode(env))
+}
+
+/// The SGP4 mode the core uses when the caller states none, as `:improved` or
+/// `:afspc`.
+#[rustler::nif]
+fn sgp4_default_opsmode(env: Env<'_>) -> NifResult<Atom> {
+    Atom::from_str(env, OpsMode::default().label())
 }
 
 /// Serial batch SGP4: propagate every satellite across the shared time list.

@@ -9,6 +9,7 @@ defmodule Sidereon.Geofence do
   model.
   """
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.NIF
   alias Sidereon.NifCall
 
@@ -366,8 +367,8 @@ defmodule Sidereon.Geofence do
   defp normalize_hysteresis(opts) when is_list(opts) do
     {:ok,
      Hysteresis.new(
-       Keyword.get(opts, :enter_confidence, 0.95),
-       Keyword.get(opts, :leave_confidence, 0.95)
+       Keyword.get(opts, :enter_confidence, CoreDefaults.get(:geofence, :enter_confidence)),
+       Keyword.get(opts, :leave_confidence, CoreDefaults.get(:geofence, :leave_confidence))
      )}
   end
 

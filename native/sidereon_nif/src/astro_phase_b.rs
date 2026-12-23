@@ -681,17 +681,13 @@ fn terrain_dted_height<'a>(
     latitude_deg: f64,
     interpolation: String,
 ) -> NifResult<Term<'a>> {
-    let interpolation = match interpolation.as_str() {
-        "nearest_posting" => DtedInterpolation::NearestPosting,
-        "bilinear" => DtedInterpolation::Bilinear,
-        _ => return Err(Error::Term(Box::new("unknown DTED interpolation"))),
-    };
+    let interpolation = DtedInterpolation::from_label(&interpolation)
+        .ok_or_else(|| Error::Term(Box::new("unknown DTED interpolation")))?;
     let mut terrain = handle
         .terrain
         .lock()
         .map_err(|_| Error::Term(Box::new("terrain lock poisoned")))?;
-    let mut lookup_options = DtedLookupOptions::default();
-    lookup_options.interpolation = interpolation;
+    let lookup_options = DtedLookupOptions::default().with_interpolation(interpolation);
     Ok(dted_height_term(
         env,
         terrain.height_m_with_options(longitude_deg, latitude_deg, lookup_options),
@@ -718,17 +714,13 @@ fn terrain_dted_height_batch<'a>(
     points: Vec<(f64, f64)>,
     interpolation: String,
 ) -> NifResult<Vec<Term<'a>>> {
-    let interpolation = match interpolation.as_str() {
-        "nearest_posting" => DtedInterpolation::NearestPosting,
-        "bilinear" => DtedInterpolation::Bilinear,
-        _ => return Err(Error::Term(Box::new("unknown DTED interpolation"))),
-    };
+    let interpolation = DtedInterpolation::from_label(&interpolation)
+        .ok_or_else(|| Error::Term(Box::new("unknown DTED interpolation")))?;
     let mut terrain = handle
         .terrain
         .lock()
         .map_err(|_| Error::Term(Box::new("terrain lock poisoned")))?;
-    let mut lookup_options = DtedLookupOptions::default();
-    lookup_options.interpolation = interpolation;
+    let lookup_options = DtedLookupOptions::default().with_interpolation(interpolation);
     Ok(terrain
         .height_batch(&points, lookup_options)
         .into_iter()

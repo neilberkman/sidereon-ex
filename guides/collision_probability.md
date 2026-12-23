@@ -16,12 +16,13 @@ cdm.collision_probability  # 1.23e-06
 
 ## Computing Pc
 
-To compute Pc from a CDM, we first convert it to collision parameters:
+To compute Pc from a CDM, we first convert it to collision parameters. The hard-body
+radius comes from the message or, if the message has none, from `:hard_body_radius_m`:
 
 ```elixir
-params = Sidereon.CCSDS.CDM.to_collision_params(cdm)
+{:ok, params} = Sidereon.CCSDS.CDM.to_collision_params(cdm, hard_body_radius_m: 20.0)
 
-# Compute Pc using the default 2D Foster equal-area method
+# Compute Pc using the default method, the one-dimensional integral of Alfano
 {:ok, result} = Sidereon.Collision.probability(params)
 result.pc  #=> 1.23e-06
 ```
@@ -30,8 +31,9 @@ result.pc  #=> 1.23e-06
 
 Sidereon supports multiple methods for Pc calculation:
 
-1.  `:equal_area` (Default): The 2D Foster method using an equal-area square approximation. It is the lower-cost method used by default for typical conjunction geometries.
-2.  `:numerical`: Direct numerical integration of the 2D Gaussian over the hard-body radius circle. Use it when a direct integral over the circle is preferred.
+1.  `:alfano_2005` (default): The probability over the hard-body circle as a one-dimensional integral (Alfano 2005).
+2.  `:equal_area`: The 2D Foster method using an equal-area square approximation. It has the lowest cost.
+3.  `:numerical`: Direct numerical integration of the 2D Gaussian over the hard-body radius circle. Use it when a direct integral over the circle is preferred.
 
 ```elixir
 {:ok, result} = Sidereon.Collision.probability(params, method: :numerical)

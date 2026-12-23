@@ -628,7 +628,7 @@ defmodule Sidereon do
 
   ## Options
 
-    * `:opsmode` - SGP4 operation mode, `:afspc` (default) or `:improved`. The
+    * `:opsmode` - SGP4 operation mode, `:improved` (default) or `:afspc`. The
       satellite is built with this opsmode, so the track is consistent with
       `Sidereon.geodetic/2` and `Sidereon.predict_passes/5` under the same
       opsmode.
@@ -646,7 +646,7 @@ defmodule Sidereon do
   @spec ground_track(Sidereon.Elements.t(), [DateTime.t()], keyword()) ::
           {:ok, [Sidereon.Geodetic.t()]} | {:error, term()}
   def ground_track(%Sidereon.Elements{} = tle, datetimes, opts \\ []) when is_list(datetimes) do
-    with {:ok, opsmode} <- validate_opsmode(Keyword.get(opts, :opsmode, :afspc)),
+    with {:ok, opsmode} <- validate_opsmode(Sidereon.SGP4.opsmode_option(opts)),
          {:ok, datetimes} <- validate_datetimes(datetimes),
          {:ok, elements_map} <- Sidereon.SGP4.to_nif_elements_map(tle),
          {:ok, points} <- ground_track_nif(elements_map, datetimes, opsmode) do
@@ -719,7 +719,7 @@ defmodule Sidereon do
 
   ## Options
 
-    * `:opsmode` - SGP4 operation mode, `:afspc` (default) or `:improved`. The
+    * `:opsmode` - SGP4 operation mode, `:improved` (default) or `:afspc`. The
       satellite is built with this opsmode, so the look angle is consistent with
       `Sidereon.predict_passes/5` run under the same opsmode.
 
@@ -734,7 +734,7 @@ defmodule Sidereon do
   def look_angle(%Sidereon.Elements{} = tle, %DateTime{} = datetime, station, opts \\ []) do
     datetime_tuple = UtcDateTime.to_nif_tuple(datetime)
 
-    with {:ok, opsmode} <- validate_opsmode(Keyword.get(opts, :opsmode, :afspc)),
+    with {:ok, opsmode} <- validate_opsmode(Sidereon.SGP4.opsmode_option(opts)),
          {:ok, elements_map} <- Sidereon.SGP4.to_nif_elements_map(tle),
          {:ok, {azimuth, elevation, range_km}} <-
            Sidereon.NIF.tle_look_angle(

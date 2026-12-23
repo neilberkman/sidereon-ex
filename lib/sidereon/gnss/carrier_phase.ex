@@ -34,13 +34,10 @@ defmodule Sidereon.GNSS.CarrierPhase do
   it retains the legacy numeric-second and `NaiveDateTime` comparison.
   """
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.Time.ExactEpoch
   alias Sidereon.NIF
 
-  @default_gf_threshold_m 0.05
-  @default_mw_threshold_cycles 4.0
-  @default_min_arc_gap_s 300.0
-  @default_hatch_window_cap 100
   @gap_reference ~N[2000-01-01 00:00:00]
 
   @type epoch_map :: %{optional(atom()) => term()}
@@ -188,9 +185,9 @@ defmodule Sidereon.GNSS.CarrierPhase do
 
   Options:
 
-    * `:gf_threshold_m` (default `#{@default_gf_threshold_m}`)
-    * `:mw_threshold_cycles` (default `#{@default_mw_threshold_cycles}`)
-    * `:min_arc_gap_s` (default `#{@default_min_arc_gap_s}`)
+    * `:gf_threshold_m` (default `0.05`)
+    * `:mw_threshold_cycles` (default `4.0`)
+    * `:min_arc_gap_s` (default `300.0`)
 
   Thresholds must be non-negative numbers; invalid values raise
   `ArgumentError`.
@@ -220,7 +217,7 @@ defmodule Sidereon.GNSS.CarrierPhase do
 
   The filter resets on detected cycle slips, LLI loss of lock, data gaps, or
   missing band-1 code/phase/frequency. `:hatch_window_cap` defaults to
-  `#{@default_hatch_window_cap}` and must be a positive integer.
+  `100` and must be a positive integer.
   """
   @spec smooth_code([epoch_map()], keyword()) :: [smooth_result()]
   def smooth_code(arc, opts \\ []) when is_list(arc) do
@@ -274,9 +271,9 @@ defmodule Sidereon.GNSS.CarrierPhase do
   end
 
   defp validate_slip_opts!(opts) do
-    gf = Keyword.get(opts, :gf_threshold_m, @default_gf_threshold_m)
-    mw = Keyword.get(opts, :mw_threshold_cycles, @default_mw_threshold_cycles)
-    gap = Keyword.get(opts, :min_arc_gap_s, @default_min_arc_gap_s)
+    gf = Keyword.get(opts, :gf_threshold_m, CoreDefaults.get(:cycle_slip, :gf_threshold_m))
+    mw = Keyword.get(opts, :mw_threshold_cycles, CoreDefaults.get(:cycle_slip, :mw_threshold_cycles))
+    gap = Keyword.get(opts, :min_arc_gap_s, CoreDefaults.get(:cycle_slip, :min_arc_gap_s))
 
     {non_negative!(:gf_threshold_m, gf), non_negative!(:mw_threshold_cycles, mw), non_negative!(:min_arc_gap_s, gap)}
   end
@@ -288,7 +285,7 @@ defmodule Sidereon.GNSS.CarrierPhase do
   end
 
   defp validate_cap!(opts) do
-    cap = Keyword.get(opts, :hatch_window_cap, @default_hatch_window_cap)
+    cap = Keyword.get(opts, :hatch_window_cap, CoreDefaults.get(:cycle_slip, :hatch_window_cap))
 
     if is_integer(cap) and cap >= 1 do
       cap

@@ -20,6 +20,7 @@ defmodule Sidereon.Constellation do
       {:ok, visible} = Sidereon.Constellation.visible_from(constellation, station, datetime)
   """
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.Elements
   alias Sidereon.ExactPass
   alias Sidereon.Geodetic
@@ -179,8 +180,8 @@ defmodule Sidereon.Constellation do
 
   ## Options
 
-    * `:min_elevation` - minimum elevation in degrees (default: 10.0)
-    * `:opsmode` - SGP4 operation mode, `:afspc` (default) or `:improved`. Each
+    * `:min_elevation` - minimum elevation in degrees (default: 0.0)
+    * `:opsmode` - SGP4 operation mode, `:improved` (default) or `:afspc`. Each
       satellite is built with this opsmode, so visibility is consistent with the
       look angle and passes computed under the same opsmode.
 
@@ -194,9 +195,9 @@ defmodule Sidereon.Constellation do
   @spec visible_from(t(), map(), DateTime.t(), keyword()) ::
           {:ok, [visible_satellite()]} | {:error, visible_error()}
   def visible_from(%__MODULE__{} = constellation, station, datetime, opts \\ []) do
-    min_el = Keyword.get(opts, :min_elevation, 10.0)
+    min_el = Keyword.get(opts, :min_elevation, CoreDefaults.get(:passes, :min_elevation))
 
-    with {:ok, opsmode} <- validate_opsmode(Keyword.get(opts, :opsmode, :afspc)),
+    with {:ok, opsmode} <- validate_opsmode(SGP4.opsmode_option(opts)),
          {:ok, elements_maps} <- constellation_elements_maps(constellation),
          {:ok, visible_terms} <-
            visible_with_elements(elements_maps, station, datetime, min_el, opsmode) do
@@ -216,7 +217,7 @@ defmodule Sidereon.Constellation do
 
   ## Options
 
-    * `:opsmode` - SGP4 operation mode, `:afspc` (default) or `:improved`. Each
+    * `:opsmode` - SGP4 operation mode, `:improved` (default) or `:afspc`. Each
       satellite is built with this opsmode, so the arcs are consistent with
       `visible_from/4` and `passes/5` computed under the same opsmode.
 
@@ -229,7 +230,7 @@ defmodule Sidereon.Constellation do
   @spec look_angle_arcs(t(), map(), [DateTime.t()], keyword()) ::
           {:ok, [[LookAngle.t()]]} | {:error, batch_error()}
   def look_angle_arcs(%__MODULE__{} = constellation, station, datetimes, opts \\ []) when is_list(datetimes) do
-    with {:ok, opsmode} <- validate_opsmode(Keyword.get(opts, :opsmode, :afspc)),
+    with {:ok, opsmode} <- validate_opsmode(SGP4.opsmode_option(opts)),
          {:ok, datetimes} <- validate_datetimes(datetimes),
          {:ok, elements_maps} <- constellation_elements_maps(constellation),
          {:ok, arcs} <- look_angle_arcs_nif(elements_maps, station, datetimes, opsmode) do
@@ -252,7 +253,7 @@ defmodule Sidereon.Constellation do
   @spec look_angle_arcs_detailed(t(), map(), [DateTime.t()], keyword()) ::
           {:ok, [detailed_look_arc()]} | {:error, batch_error()}
   def look_angle_arcs_detailed(%__MODULE__{} = constellation, station, datetimes, opts \\ []) when is_list(datetimes) do
-    with {:ok, opsmode} <- validate_opsmode(Keyword.get(opts, :opsmode, :afspc)),
+    with {:ok, opsmode} <- validate_opsmode(SGP4.opsmode_option(opts)),
          {:ok, datetimes} <- validate_datetimes(datetimes),
          {:ok, elements_maps} <- constellation_elements_maps(constellation),
          {:ok, outcomes} <-
@@ -281,7 +282,7 @@ defmodule Sidereon.Constellation do
   @spec ground_tracks_detailed(t(), [DateTime.t()], keyword()) ::
           {:ok, [detailed_ground_track()]} | {:error, batch_error()}
   def ground_tracks_detailed(%__MODULE__{} = constellation, datetimes, opts \\ []) when is_list(datetimes) do
-    with {:ok, opsmode} <- validate_opsmode(Keyword.get(opts, :opsmode, :afspc)),
+    with {:ok, opsmode} <- validate_opsmode(SGP4.opsmode_option(opts)),
          {:ok, datetimes} <- validate_datetimes(datetimes),
          {:ok, elements_maps} <- constellation_elements_maps(constellation),
          {:ok, outcomes} <- ground_tracks_detailed_nif(elements_maps, datetimes, opsmode) do
@@ -316,7 +317,7 @@ defmodule Sidereon.Constellation do
 
   ## Options
 
-    * `:opsmode` - SGP4 operation mode, `:afspc` (default) or `:improved`.
+    * `:opsmode` - SGP4 operation mode, `:improved` (default) or `:afspc`.
 
   ## Examples
 
@@ -327,7 +328,7 @@ defmodule Sidereon.Constellation do
   @spec ground_tracks(t(), [DateTime.t()], keyword()) ::
           {:ok, [[Geodetic.t()]]} | {:error, batch_error()}
   def ground_tracks(%__MODULE__{} = constellation, datetimes, opts \\ []) when is_list(datetimes) do
-    with {:ok, opsmode} <- validate_opsmode(Keyword.get(opts, :opsmode, :afspc)),
+    with {:ok, opsmode} <- validate_opsmode(SGP4.opsmode_option(opts)),
          {:ok, datetimes} <- validate_datetimes(datetimes),
          {:ok, elements_maps} <- constellation_elements_maps(constellation),
          {:ok, tracks} <- ground_tracks_nif(elements_maps, datetimes, opsmode) do
@@ -369,7 +370,7 @@ defmodule Sidereon.Constellation do
     * `:step_seconds` - maximum sampling interval in seconds (default `4320`)
     * `:time_tolerance_seconds` - event refinement tolerance in seconds
       (default `0.0`, selecting the orbital-period search)
-    * `:opsmode` - SGP4 operation mode, `:afspc` (default) or `:improved`
+    * `:opsmode` - SGP4 operation mode, `:improved` (default) or `:afspc`
 
   A search takes at most `1.0e8` sampling steps, a century at one step a minute. A
   satellite that needs more contributes no passes; `passes_detailed/5` returns the
@@ -447,7 +448,7 @@ defmodule Sidereon.Constellation do
     * `:time_tolerance_seconds` - event refinement tolerance in seconds
       (default `0.0`).
     * `:opsmode` - `:improved` (default, matching the engine) or `:afspc`.
-    * `:parallel` - boolean (default `false`); parallel execution matches serial
+    * `:parallel` - boolean (default `true`); parallel execution matches serial
       execution bit for bit.
 
   A search takes at most `1.0e8` sampling steps, a century at one step a minute.
@@ -534,7 +535,7 @@ defmodule Sidereon.Constellation do
   Options:
 
     * `:opsmode` - `:improved` (default, matching the engine) or `:afspc`.
-    * `:parallel` - boolean (default `false`).
+    * `:parallel` - boolean (default `true`).
 
   Uses strict UT1 table coverage; call `look_angle_arcs_at_instants_detailed/4`
   to pass `:validity`.
@@ -669,7 +670,7 @@ defmodule Sidereon.Constellation do
            {:ok, elevation_mask_deg} <- optional_finite_number(opts, :elevation_mask_deg, 0.0),
            {:ok, step_seconds} <- optional_positive_integer(opts, :step_seconds, 4320),
            {:ok, time_tolerance_seconds} <- optional_finite_number(opts, :time_tolerance_seconds, 0.0),
-           {:ok, opsmode} <- validate_opsmode(Keyword.get(opts, :opsmode, :afspc)) do
+           {:ok, opsmode} <- validate_opsmode(SGP4.opsmode_option(opts)) do
         {:ok,
          %{
            min_elevation: min_elevation,
@@ -881,8 +882,8 @@ defmodule Sidereon.Constellation do
          {:ok, min_elevation} <- optional_nullable_finite_float_opt(opts, :min_elevation),
          {:ok, coarse_step_seconds} <- optional_step_seconds_opt(opts),
          {:ok, time_tolerance_seconds} <- optional_finite_float_opt(opts, :time_tolerance_seconds, 0.0),
-         {:ok, opsmode} <- validate_opsmode(Keyword.get(opts, :opsmode, :improved)),
-         {:ok, parallel} <- Terms.boolean(Keyword.get(opts, :parallel, false), &{:invalid_option, {:parallel, &1}}),
+         {:ok, opsmode} <- validate_opsmode(SGP4.opsmode_option(opts)),
+         {:ok, parallel} <- Terms.boolean(Keyword.get(opts, :parallel, true), &{:invalid_option, {:parallel, &1}}),
          {:ok, validity} <-
            Terms.member(Keyword.get(opts, :validity, :strict), [:strict, :permissive], fn v ->
              {:invalid_option, {:validity, v}}
@@ -910,8 +911,8 @@ defmodule Sidereon.Constellation do
              unsupported: unsupported,
              on_error: &format_option_error/1
            ),
-         {:ok, opsmode} <- validate_opsmode(Keyword.get(opts, :opsmode, :improved)),
-         {:ok, parallel} <- Terms.boolean(Keyword.get(opts, :parallel, false), &{:invalid_option, {:parallel, &1}}),
+         {:ok, opsmode} <- validate_opsmode(SGP4.opsmode_option(opts)),
+         {:ok, parallel} <- Terms.boolean(Keyword.get(opts, :parallel, true), &{:invalid_option, {:parallel, &1}}),
          {:ok, validity} <-
            Terms.member(Keyword.get(opts, :validity, :strict), [:strict, :permissive], fn v ->
              {:invalid_option, {:validity, v}}

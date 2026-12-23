@@ -42,6 +42,8 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   dual-frequency RINEX observations.
   """
 
+  alias Sidereon.Constants, as: SidereonConstants
+  alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.Antex
   alias Sidereon.GNSS.Core.AntennaTerms
   alias Sidereon.GNSS.Core.Constants
@@ -93,18 +95,8 @@ defmodule Sidereon.GNSS.PrecisePositioning do
 
   defp floats(_, _), do: {:error, :invalid_dimensions}
 
-  @default_max_iterations 8
-  @default_position_tolerance_m 1.0e-4
-  @default_clock_tolerance_m 1.0e-4
   @default_code_sigma_m 1.0
   @default_phase_sigma_m 0.01
-  @default_pressure_hpa 1013.25
-  @default_temperature_k 288.15
-  @default_relative_humidity 0.5
-  @default_ztd_tolerance_m 1.0e-4
-  @default_integer_search_radius_cycles 1
-  @default_integer_ratio_threshold 3.0
-  @default_integer_candidate_limit 200_000
 
   @doc "Maximum number of six-hourly VMF site samples carried for one arc."
   @spec vmf_site_max_samples() :: 8
@@ -1411,8 +1403,8 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   defp residual_epoch_index(residual, epoch_index), do: Map.fetch(epoch_index, residual.epoch)
 
   defp core_tropo_term(%{enabled?: false} = tropo) do
-    {false, false, false, @default_pressure_hpa, @default_temperature_k, @default_relative_humidity,
-     tropo_mapping_term(tropo)}
+    {false, false, false, SidereonConstants.surface_met_pressure_hpa(), SidereonConstants.surface_met_temperature_k(),
+     SidereonConstants.surface_met_relative_humidity(), tropo_mapping_term(tropo)}
   end
 
   defp core_tropo_term(
@@ -1709,12 +1701,10 @@ defmodule Sidereon.GNSS.PrecisePositioning do
 
     * `:integer_ratio_threshold` - minimum second-best / best weighted-score
       ratio for `metadata.integer_status == :fixed` (default `3.0`).
-    * `:integer_search_radius_cycles` / `:integer_candidate_limit` - retained and
-      still validated for backward compatibility, but no longer bound the search:
-      integer resolution uses the LAMBDA method (decorrelation + reduction +
-      MLAMBDA search), which finds the true integer-least-squares optimum for any
-      geometry with no search box, so it cannot return
-      `{:error, {:too_many_integer_candidates, ...}}`.
+    * `:integer_search_radius_cycles` and `:integer_candidate_limit` are refused with
+      `{:error, {:unsupported_option, key, :lambda_search}}`: the integers come from the
+      LAMBDA search (decorrelation, reduction and MLAMBDA search), which finds the
+      integer least-squares optimum without a search box or a candidate limit.
     * `:ambiguity_offset_m` - optional scalar or `%{"G05" => offset_m, ...}` map
       subtracted from each float ambiguity before converting to cycles and added
       back after fixing (default `0.0`). This is mainly for affine carrier-phase
@@ -2579,11 +2569,11 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   end
 
   defp solve_options(opts) do
-    max_iterations = Keyword.get(opts, :max_iterations, @default_max_iterations)
-    pos_tol = Keyword.get(opts, :position_tolerance_m, @default_position_tolerance_m)
-    clock_tol = Keyword.get(opts, :clock_tolerance_m, @default_clock_tolerance_m)
-    ambiguity_tol = Keyword.get(opts, :ambiguity_tolerance_m, @default_position_tolerance_m)
-    ztd_tol = Keyword.get(opts, :ztd_tolerance_m, @default_ztd_tolerance_m)
+    max_iterations = Keyword.get(opts, :max_iterations, CoreDefaults.get(:ppp, :max_iterations))
+    pos_tol = Keyword.get(opts, :position_tolerance_m, CoreDefaults.get(:ppp, :position_tolerance_m))
+    clock_tol = Keyword.get(opts, :clock_tolerance_m, CoreDefaults.get(:ppp, :clock_tolerance_m))
+    ambiguity_tol = Keyword.get(opts, :ambiguity_tolerance_m, CoreDefaults.get(:ppp, :position_tolerance_m))
+    ztd_tol = Keyword.get(opts, :ztd_tolerance_m, CoreDefaults.get(:ppp, :ztd_tolerance_m))
     elevation_cutoff = Keyword.get(opts, :elevation_cutoff_deg)
     estimate_residual_ionosphere = Keyword.get(opts, :estimate_residual_ionosphere, false)
 
@@ -2627,11 +2617,11 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   # field/reason pair can cross the boundary. Shape/type failures remain host
   # boundary errors and never reach the NIF.
   defp solve_options_detailed(opts) do
-    max_iterations = Keyword.get(opts, :max_iterations, @default_max_iterations)
-    pos_tol = Keyword.get(opts, :position_tolerance_m, @default_position_tolerance_m)
-    clock_tol = Keyword.get(opts, :clock_tolerance_m, @default_clock_tolerance_m)
-    ambiguity_tol = Keyword.get(opts, :ambiguity_tolerance_m, @default_position_tolerance_m)
-    ztd_tol = Keyword.get(opts, :ztd_tolerance_m, @default_ztd_tolerance_m)
+    max_iterations = Keyword.get(opts, :max_iterations, CoreDefaults.get(:ppp, :max_iterations))
+    pos_tol = Keyword.get(opts, :position_tolerance_m, CoreDefaults.get(:ppp, :position_tolerance_m))
+    clock_tol = Keyword.get(opts, :clock_tolerance_m, CoreDefaults.get(:ppp, :clock_tolerance_m))
+    ambiguity_tol = Keyword.get(opts, :ambiguity_tolerance_m, CoreDefaults.get(:ppp, :position_tolerance_m))
+    ztd_tol = Keyword.get(opts, :ztd_tolerance_m, CoreDefaults.get(:ppp, :ztd_tolerance_m))
     elevation_cutoff = Keyword.get(opts, :elevation_cutoff_deg)
     estimate_residual_ionosphere = Keyword.get(opts, :estimate_residual_ionosphere, false)
 
@@ -2662,15 +2652,14 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   defp normalize_elevation_cutoff(value), do: value / 1.0
 
   defp integer_options(opts) do
-    radius =
-      Keyword.get(opts, :integer_search_radius_cycles, @default_integer_search_radius_cycles)
+    ratio = Keyword.get(opts, :integer_ratio_threshold, CoreDefaults.get(:ppp, :integer_ratio_threshold))
 
-    ratio = Keyword.get(opts, :integer_ratio_threshold, @default_integer_ratio_threshold)
-    limit = Keyword.get(opts, :integer_candidate_limit, @default_integer_candidate_limit)
+    box_option = Enum.find([:integer_search_radius_cycles, :integer_candidate_limit], &Keyword.has_key?(opts, &1))
 
     cond do
-      not is_integer(radius) or radius < 0 ->
-        {:error, {:invalid_option, :integer_search_radius_cycles}}
+      # The LAMBDA search has no box and no candidate limit.
+      box_option != nil ->
+        {:error, {:unsupported_option, box_option, :lambda_search}}
 
       # RTKLIB rejects thresar[0] < 1.0: the ratio test compares the
       # second-best to best residual, which is structurally >= 1, so a
@@ -2678,16 +2667,8 @@ defmodule Sidereon.GNSS.PrecisePositioning do
       not is_number(ratio) or ratio < 1.0 ->
         {:error, {:invalid_option, :integer_ratio_threshold}}
 
-      not is_integer(limit) or limit < 1 ->
-        {:error, {:invalid_option, :integer_candidate_limit}}
-
       true ->
-        {:ok,
-         %{
-           radius_cycles: radius,
-           ratio_threshold: ratio / 1.0,
-           candidate_limit: limit
-         }}
+        {:ok, %{ratio_threshold: ratio / 1.0}}
     end
   end
 
@@ -2720,9 +2701,9 @@ defmodule Sidereon.GNSS.PrecisePositioning do
         end
 
       true ->
-        pressure = Keyword.get(opts, :pressure_hpa, @default_pressure_hpa)
-        temperature = Keyword.get(opts, :temperature_k, @default_temperature_k)
-        humidity = Keyword.get(opts, :relative_humidity, @default_relative_humidity)
+        pressure = Keyword.get(opts, :pressure_hpa, SidereonConstants.surface_met_pressure_hpa())
+        temperature = Keyword.get(opts, :temperature_k, SidereonConstants.surface_met_temperature_k())
+        humidity = Keyword.get(opts, :relative_humidity, SidereonConstants.surface_met_relative_humidity())
         mapping = Keyword.get(opts, :tropo_mapping, :niell)
 
         cond do
@@ -2990,9 +2971,9 @@ defmodule Sidereon.GNSS.PrecisePositioning do
     [
       ionosphere: false,
       troposphere: Keyword.get(opts, :troposphere, false),
-      pressure_hpa: Keyword.get(opts, :pressure_hpa, @default_pressure_hpa),
-      temperature_k: Keyword.get(opts, :temperature_k, @default_temperature_k),
-      relative_humidity: Keyword.get(opts, :relative_humidity, @default_relative_humidity),
+      pressure_hpa: Keyword.get(opts, :pressure_hpa, SidereonConstants.surface_met_pressure_hpa()),
+      temperature_k: Keyword.get(opts, :temperature_k, SidereonConstants.surface_met_temperature_k()),
+      relative_humidity: Keyword.get(opts, :relative_humidity, SidereonConstants.surface_met_relative_humidity()),
       initial_guess: initial_guess,
       with_geodetic: false
     ]

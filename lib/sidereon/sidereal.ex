@@ -9,6 +9,7 @@ defmodule Sidereon.Sidereal do
 
   alias __MODULE__.FilterOptions
   alias __MODULE__.FilterOutput
+  alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.Broadcast
   alias Sidereon.NIF
   alias Sidereon.NifCall
@@ -16,19 +17,22 @@ defmodule Sidereon.Sidereal do
   defmodule FilterOptions do
     @moduledoc """
     Options for sidereal residual filtering.
+
+    A field left at `nil` takes the default of `sidereon-core`:
+    `prior_periods` `1`, `min_coverage` `1`.
     """
 
     defstruct sample_interval_s: 1.0,
-              prior_periods: 1,
-              min_coverage: 1,
+              prior_periods: nil,
+              min_coverage: nil,
               template_method: :mean
 
     @type template_method :: :mean | :robust_mad | {:ewma, number()}
 
     @type t :: %__MODULE__{
             sample_interval_s: float(),
-            prior_periods: pos_integer(),
-            min_coverage: non_neg_integer(),
+            prior_periods: pos_integer() | nil,
+            min_coverage: non_neg_integer() | nil,
             template_method: template_method()
           }
   end
@@ -118,8 +122,8 @@ defmodule Sidereon.Sidereal do
 
   defp filter_options(opts) when is_map(opts) do
     sample_interval_s = Map.get(opts, :sample_interval_s, 1.0) / 1.0
-    prior_periods = Map.get(opts, :prior_periods, 1)
-    min_coverage = Map.get(opts, :min_coverage, 1)
+    prior_periods = CoreDefaults.option(opts, :prior_periods, :sidereal, :prior_periods)
+    min_coverage = CoreDefaults.option(opts, :min_coverage, :sidereal, :min_coverage)
 
     with {:ok, method, alpha} <- template_method(Map.get(opts, :template_method, :mean)) do
       {:ok, {sample_interval_s, prior_periods, min_coverage, method, alpha || 0.0}}

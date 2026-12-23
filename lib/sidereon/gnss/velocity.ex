@@ -8,6 +8,7 @@ defmodule Sidereon.GNSS.Velocity do
   option resolution, and public result/error maps.
   """
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.{Broadcast, SP3, Time}
   alias Sidereon.GNSS.Core.Constants
   alias Sidereon.GNSS.Core.Types
@@ -65,8 +66,8 @@ defmodule Sidereon.GNSS.Velocity do
     carrier_hz = Keyword.get(opts, :carrier_hz, Constants.gps_l1_hz()) * 1.0
     carrier_fun = carrier_hz_fun(Keyword.get(opts, :carrier_hz_by_sat), carrier_hz)
     sat_drift_fun = sat_clock_drift_fun(Keyword.get(opts, :sat_clock_drift))
-    light_time? = Keyword.get(opts, :light_time, true)
-    sagnac? = Keyword.get(opts, :sagnac, true)
+    light_time? = Keyword.get(opts, :light_time, CoreDefaults.get(:predict, :light_time))
+    sagnac? = Keyword.get(opts, :sagnac, CoreDefaults.get(:predict, :sagnac))
 
     with :ok <- ensure_nonempty(observations),
          {:ok, receiver} <- Types.normalize_ecef(receiver_position),

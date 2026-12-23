@@ -194,7 +194,7 @@ fn encode_issue<'a>(env: Env<'a>, issue: &TleRecordIssue) -> Term<'a> {
 #[rustler::nif(schedule = "DirtyCpu")]
 fn parse_tle_file<'a>(env: Env<'a>, text: String, policy: Atom) -> NifResult<Term<'a>> {
     let policy = decode_policy(policy)?;
-    let file = sgp4::parse_tle_file_with_policy(&text, sgp4::OpsMode::Improved, policy);
+    let file = sgp4::parse_tle_file_with_policy(&text, sgp4::OpsMode::default(), policy);
     let mut satellites = Vec::with_capacity(file.satellites.len());
     for named in file.satellites {
         // Re-derive the normalized element fields from the satellite's source

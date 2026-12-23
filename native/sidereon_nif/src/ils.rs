@@ -90,8 +90,7 @@ fn ils_lambda_search_with_options<'a>(
     ratio_threshold: f64,
     iteration_limit: usize,
 ) -> NifResult<Term<'a>> {
-    let mut options = LambdaSearchOptions::default();
-    options.iteration_limit = iteration_limit;
+    let options = LambdaSearchOptions::default().with_iteration_limit(iteration_limit);
     match lambda_ils_search_with_options(&float_cycles, &covariance, ratio_threshold, options) {
         Ok(res) => encode_ils(env, Ok(res)),
         Err(LambdaSearchError::IterationLimitExceeded { limit }) => {

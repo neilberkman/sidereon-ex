@@ -286,6 +286,10 @@ defmodule Sidereon.OrbitDetermination.Parameters do
     QR and Dormand–Prince 5(4) (DP54) for column-scaled. Both estimators
     accept all three integrators.
 
+    `integrator_options` takes a keyword list with the settings to change, such
+    as `[abs_tol: 1.0e-10]`; the others keep the fit's own defaults. An
+    `IntegratorOptions` struct states every setting.
+
     To select the 4.2.0 algorithm, set `estimator: :column_scaled`,
     `integrator: :dp54`, `integrator_options: IntegratorOptions.default()`, and
     `max_iterations: 25`.
@@ -318,7 +322,7 @@ defmodule Sidereon.OrbitDetermination.Parameters do
             additional_forces: [Forces.model()],
             estimated_parameters: [String.t()],
             integrator: :dp54 | :rk4 | nil,
-            integrator_options: IntegratorOptions.t() | nil,
+            integrator_options: IntegratorOptions.t() | keyword() | nil,
             propagation_context: PropagationContext.t() | nil,
             observation_sigma_m: float() | nil,
             max_iterations: non_neg_integer() | nil,
@@ -496,11 +500,13 @@ defmodule Sidereon.OrbitDetermination.Parameters do
          {:ok, weather} <- native_handle(:space_weather, opts.space_weather, SpaceWeather),
          {:ok, context} <- native_handle(:propagation_context, opts.propagation_context, PropagationContext),
          {:ok, policy} <- native_policy(opts.space_weather_policy),
-         {:ok, estimator} <- native_estimator(opts.estimator) do
+         {:ok, estimator} <- native_estimator(opts.estimator),
+         {:ok, integration} <- native_integration(opts.integrator_options) do
       {:ok,
        %{
          opts
          | forces: selectors,
+           integrator_options: integration,
            additional_forces: forces,
            drag: drag,
            space_weather: weather,
@@ -516,6 +522,19 @@ defmodule Sidereon.OrbitDetermination.Parameters do
   end
 
   defp native_options(options), do: invalid_option(:options, options)
+
+  defp native_integration(nil), do: {:ok, nil}
+  defp native_integration(%IntegratorOptions{} = options), do: {:ok, options}
+
+  defp native_integration(options) do
+    with {:ok, stated} <- IntegratorOptions.for_fit(options, NIF.orbit_parameter_fit_integration_defaults()),
+         keys = [:abs_tol, :rel_tol, :min_step, :max_step, :initial_step],
+         true <- Enum.all?(keys, &is_number(Map.fetch!(stated, &1))) do
+      {:ok, Enum.reduce(keys, stated, fn key, acc -> Map.update!(acc, key, &(&1 / 1.0)) end)}
+    else
+      _ -> invalid_option(:integrator_options, options)
+    end
+  end
 
   defp native_estimator(nil), do: {:ok, nil}
   defp native_estimator(:column_scaled), do: {:ok, :column_scaled}

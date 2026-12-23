@@ -11,6 +11,7 @@ defmodule Sidereon.TerrainHorizon do
   blockage verdicts (`:blocked`, `:clear`, `:unknown`).
   """
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.Frame.{ItrfPositionM, Wgs84Geodetic}
   alias Sidereon.NIF
   alias Sidereon.Terrain
@@ -98,28 +99,34 @@ defmodule Sidereon.TerrainHorizon do
   defmodule HorizonMaskOptions do
     @moduledoc """
     Configuration for `Sidereon.TerrainHorizon.compute/3`.
+
+    A field left at `nil` takes the default of `sidereon-core`:
+    `azimuth_step_deg` `1.0`, `min_range_m` `300.0`, `max_range_m` `30_000.0`,
+    `range_step_m` `30.0`, `antenna_height_m` `0.0`,
+    `earth_model` `:wgs84_egm96_one_degree`, `interpolation` `:bilinear`,
+    `coverage` `:require_complete`.
     """
 
     alias Sidereon.NIF
 
-    defstruct azimuth_step_deg: 1.0,
-              min_range_m: 300.0,
-              max_range_m: 30_000.0,
-              range_step_m: 30.0,
-              antenna_height_m: 0.0,
-              earth_model: :wgs84_egm96_one_degree,
-              interpolation: :bilinear,
-              coverage: :require_complete
+    defstruct azimuth_step_deg: nil,
+              min_range_m: nil,
+              max_range_m: nil,
+              range_step_m: nil,
+              antenna_height_m: nil,
+              earth_model: nil,
+              interpolation: nil,
+              coverage: nil
 
     @type t :: %__MODULE__{
-            azimuth_step_deg: Sidereon.TerrainHorizon.maybe_non_finite(),
-            min_range_m: Sidereon.TerrainHorizon.maybe_non_finite(),
-            max_range_m: Sidereon.TerrainHorizon.maybe_non_finite(),
-            range_step_m: Sidereon.TerrainHorizon.maybe_non_finite(),
-            antenna_height_m: Sidereon.TerrainHorizon.maybe_non_finite(),
-            earth_model: Sidereon.TerrainHorizon.earth_model(),
-            interpolation: Sidereon.TerrainHorizon.interpolation(),
-            coverage: Sidereon.TerrainHorizon.coverage_policy()
+            azimuth_step_deg: Sidereon.TerrainHorizon.maybe_non_finite() | nil,
+            min_range_m: Sidereon.TerrainHorizon.maybe_non_finite() | nil,
+            max_range_m: Sidereon.TerrainHorizon.maybe_non_finite() | nil,
+            range_step_m: Sidereon.TerrainHorizon.maybe_non_finite() | nil,
+            antenna_height_m: Sidereon.TerrainHorizon.maybe_non_finite() | nil,
+            earth_model: Sidereon.TerrainHorizon.earth_model() | nil,
+            interpolation: Sidereon.TerrainHorizon.interpolation() | nil,
+            coverage: Sidereon.TerrainHorizon.coverage_policy() | nil
           }
 
     @doc "Return the core default `HorizonMaskOptions`."
@@ -460,6 +467,7 @@ defmodule Sidereon.TerrainHorizon do
           %HorizonMaskOptions{} = struct_val -> struct_val
           kw -> struct(HorizonMaskOptions, kw)
         end
+        |> CoreDefaults.fill(:terrain_horizon)
 
       with {:ok, az_step} <- encode_num(s.azimuth_step_deg, "azimuth_step_deg"),
            {:ok, min_r} <- encode_num(s.min_range_m, "min_range_m"),

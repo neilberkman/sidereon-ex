@@ -78,10 +78,10 @@ pub(crate) fn predict_passes_impl<'a>(
     if !(min_elevation_deg.is_finite() && (-90.0..=90.0).contains(&min_elevation_deg)) {
         return Err(crate::errors::invalid_input(()));
     }
-    let mut options = PassFinderOptions::default();
-    options.elevation_mask_deg = elevation_mask_deg;
-    options.coarse_step_seconds = step_seconds as f64;
-    options.time_tolerance_seconds = time_tolerance_seconds;
+    let options = PassFinderOptions::default()
+        .with_elevation_mask_deg(elevation_mask_deg)
+        .with_coarse_step_seconds(step_seconds as f64)
+        .with_time_tolerance_seconds(time_tolerance_seconds);
     validate_station_basic(station)
         .and_then(|()| validate_options_basic(options))
         .map_err(|_| crate::errors::invalid_input(()))?;
@@ -521,10 +521,10 @@ pub(crate) fn constellation_passes_impl<'a>(
     if !(min_elevation_deg.is_finite() && (-90.0..=90.0).contains(&min_elevation_deg)) {
         return Err(crate::errors::invalid_input(()));
     }
-    let mut options = PassFinderOptions::default();
-    options.elevation_mask_deg = elevation_mask_deg;
-    options.coarse_step_seconds = step_seconds as f64;
-    options.time_tolerance_seconds = time_tolerance_seconds;
+    let options = PassFinderOptions::default()
+        .with_elevation_mask_deg(elevation_mask_deg)
+        .with_coarse_step_seconds(step_seconds as f64)
+        .with_time_tolerance_seconds(time_tolerance_seconds);
     validate_options_basic(options).map_err(|_| crate::errors::invalid_input(()))?;
 
     let mut out = Vec::new();
@@ -584,10 +584,10 @@ pub(crate) fn constellation_passes_detailed_impl<'a>(
     if !(min_elevation_deg.is_finite() && (-90.0..=90.0).contains(&min_elevation_deg)) {
         return Err(crate::errors::invalid_input(()));
     }
-    let mut options = PassFinderOptions::default();
-    options.elevation_mask_deg = elevation_mask_deg;
-    options.coarse_step_seconds = step_seconds as f64;
-    options.time_tolerance_seconds = time_tolerance_seconds;
+    let options = PassFinderOptions::default()
+        .with_elevation_mask_deg(elevation_mask_deg)
+        .with_coarse_step_seconds(step_seconds as f64)
+        .with_time_tolerance_seconds(time_tolerance_seconds);
     validate_options_basic(options).map_err(|_| crate::errors::invalid_input(()))?;
     tle_maps
         .into_iter()
@@ -699,11 +699,10 @@ fn build_exact_options(
     coarse_step_seconds: f64,
     time_tolerance_seconds: f64,
 ) -> PassFinderOptions {
-    let mut options = PassFinderOptions::default();
-    options.elevation_mask_deg = elevation_mask_deg;
-    options.coarse_step_seconds = coarse_step_seconds;
-    options.time_tolerance_seconds = time_tolerance_seconds;
-    options
+    PassFinderOptions::default()
+        .with_elevation_mask_deg(elevation_mask_deg)
+        .with_coarse_step_seconds(coarse_step_seconds)
+        .with_time_tolerance_seconds(time_tolerance_seconds)
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]

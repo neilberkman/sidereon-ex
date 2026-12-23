@@ -91,12 +91,8 @@ defmodule Sidereon.GNSS.Signal.Correlator do
   competing gain formula is exposed.
   """
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.NIF
-
-  @default_doppler_min_hz -2500.0
-  @default_doppler_max_hz 2500.0
-  @default_doppler_step_hz 500.0
-  @default_sample_rate_hz 2.046e6
 
   @doc """
   Builds a sampled `±1` C/A code replica.
@@ -127,9 +123,9 @@ defmodule Sidereon.GNSS.Signal.Correlator do
   def replica(prn, _opts) when not is_integer(prn), do: {:error, {:unsupported_prn, prn}}
 
   def replica(prn, opts) do
-    fs = Keyword.get(opts, :sample_rate_hz, @default_sample_rate_hz)
-    code_phase = Keyword.get(opts, :code_phase_chips, 0.0) * 1.0
-    code_doppler = Keyword.get(opts, :code_doppler_hz, 0.0) * 1.0
+    fs = Keyword.get(opts, :sample_rate_hz, CoreDefaults.get(:signal, :sample_rate_hz))
+    code_phase = Keyword.get(opts, :code_phase_chips, CoreDefaults.get(:signal, :code_phase_chips)) * 1.0
+    code_doppler = Keyword.get(opts, :code_doppler_hz, CoreDefaults.get(:signal, :code_doppler_hz)) * 1.0
     n = num_samples(opts, fs)
 
     NIF.signal_correlator_replica(prn, n, fs, code_phase, code_doppler)
@@ -157,10 +153,10 @@ defmodule Sidereon.GNSS.Signal.Correlator do
   def correlate(_iq, prn, _opts) when not is_integer(prn), do: {:error, {:unsupported_prn, prn}}
 
   def correlate(iq, prn, opts) when is_list(iq) do
-    fs = Keyword.get(opts, :sample_rate_hz, @default_sample_rate_hz)
-    doppler = Keyword.get(opts, :doppler_hz, 0.0) * 1.0
-    code_phase = Keyword.get(opts, :code_phase_chips, 0.0) * 1.0
-    code_doppler = Keyword.get(opts, :code_doppler_hz, 0.0) * 1.0
+    fs = Keyword.get(opts, :sample_rate_hz, CoreDefaults.get(:signal, :sample_rate_hz))
+    doppler = Keyword.get(opts, :doppler_hz, CoreDefaults.get(:signal, :doppler_hz)) * 1.0
+    code_phase = Keyword.get(opts, :code_phase_chips, CoreDefaults.get(:signal, :code_phase_chips)) * 1.0
+    code_doppler = Keyword.get(opts, :code_doppler_hz, CoreDefaults.get(:signal, :code_doppler_hz)) * 1.0
 
     case NIF.signal_correlator_correlate(
            normalize_iq(iq),
@@ -232,10 +228,10 @@ defmodule Sidereon.GNSS.Signal.Correlator do
   def acquire(_samples, prn, _opts) when not is_integer(prn), do: {:error, {:unsupported_prn, prn}}
 
   def acquire(samples, prn, opts) when is_list(samples) do
-    fs = Keyword.get(opts, :sample_rate_hz, @default_sample_rate_hz)
-    dmin = Keyword.get(opts, :doppler_min_hz, @default_doppler_min_hz) * 1.0
-    dmax = Keyword.get(opts, :doppler_max_hz, @default_doppler_max_hz) * 1.0
-    dstep = Keyword.get(opts, :doppler_step_hz, @default_doppler_step_hz) * 1.0
+    fs = Keyword.get(opts, :sample_rate_hz, CoreDefaults.get(:signal, :sample_rate_hz))
+    dmin = Keyword.get(opts, :doppler_min_hz, CoreDefaults.get(:signal, :doppler_min_hz)) * 1.0
+    dmax = Keyword.get(opts, :doppler_max_hz, CoreDefaults.get(:signal, :doppler_max_hz)) * 1.0
+    dstep = Keyword.get(opts, :doppler_step_hz, CoreDefaults.get(:signal, :doppler_step_hz)) * 1.0
 
     case NIF.signal_correlator_acquire(normalize_iq(samples), prn, fs, dmin, dmax, dstep) do
       {:ok, {code_phase_chips, doppler_hz, metric, peak_power, grid}} ->

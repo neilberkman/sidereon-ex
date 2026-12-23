@@ -120,6 +120,14 @@ defmodule Sidereon.GNSS.NtripTest do
     assert [%Ntrip.StrRecord{mountpoint: "MOUNT"}] = table.records
   end
 
+  test "a raw socket that is refused is a network error" do
+    {:ok, listen} = :gen_tcp.listen(0, ip: {127, 0, 0, 1})
+    {:ok, port} = :inet.port(listen)
+    :ok = :gen_tcp.close(listen)
+
+    assert {:error, {:network, :econnrefused}} = Ntrip.sourcetable("127.0.0.1", version: :rev1, port: port)
+  end
+
   test "an exception the injected transport raises reaches the caller as itself" do
     fails = fn _request, _opts -> :erlang.error({:transport_down, :test}) end
     call = fn -> Ntrip.sourcetable("caster.invalid", version: :rev1, transport_fun: fails) end

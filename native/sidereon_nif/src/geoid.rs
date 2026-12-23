@@ -412,19 +412,18 @@ struct GridSpecInput<'a> {
 }
 
 fn decode_grid_spec(input: GridSpecInput<'_>) -> Result<GeoidGridSpec, String> {
-    let mut spec = GeoidGridSpec::new(
+    Ok(GeoidGridSpec::new(
         decode_maybe_non_finite_f64(input.lat_min_deg)?,
         decode_maybe_non_finite_f64(input.lon_min_deg)?,
         decode_maybe_non_finite_f64(input.dlat_deg)?,
         decode_maybe_non_finite_f64(input.dlon_deg)?,
         input.n_lat,
         input.n_lon,
-    );
-    spec.registration = decode_registration(input.registration)?;
-    spec.row_order = decode_row_order(input.row_order)?;
-    spec.unit = decode_length_unit(input.unit)?;
-    spec.reference = decode_reference(input.reference)?;
-    Ok(spec)
+    )
+    .with_registration(decode_registration(input.registration)?)
+    .with_row_order(decode_row_order(input.row_order)?)
+    .with_unit(decode_length_unit(input.unit)?)
+    .with_reference(decode_reference(input.reference)?))
 }
 
 #[derive(NifMap)]

@@ -528,6 +528,7 @@ fn decode_optional_transport(term: Term<'_>, field: &'static str) -> NifResult<O
 /// `TecGridEvalOptions::with_shell_geometry` would; the caller states that one
 /// separately.
 fn apply_xyz_options(
+    env: Env<'_>,
     mut options: TecGridEvalOptions,
     term: &TecGridXyzOptionsTerm<'_>,
 ) -> NifResult<(TecGridEvalOptions, IonexMissingNodePolicy)> {
@@ -545,7 +546,10 @@ fn apply_xyz_options(
     if let Some(value) = decode_optional_transport(term.shell_height_m, "shell_height_m")? {
         options.shell_geometry.shell_height_m = value;
     }
-    Ok((options, decode_missing_node_policy(term.missing_nodes)?))
+    Ok((
+        options,
+        decode_missing_node_policy(env, term.missing_nodes)?,
+    ))
 }
 
 /// `{:convert, stage, xyz}`: the ECEF position `conversion` asks to have
@@ -1006,24 +1010,15 @@ fn tec_grid_error_to_term<'a>(env: Env<'a>, err: TecGridError) -> Term<'a> {
 /// [`IonexSlantPolicy::default`] and each choice is applied through its public
 /// builder. An unknown name for any of the three is an error; none of them falls
 /// back to a default.
-pub(crate) fn decode_slant_policy(term: SlantPolicyTerm) -> NifResult<IonexSlantPolicy> {
-    let coverage = if term.coverage == atoms::strict() {
-        IonexCoveragePolicy::Strict
-    } else if term.coverage == atoms::hold() {
-        IonexCoveragePolicy::Hold
-    } else {
-        return Err(Error::Term(Box::new("unknown coverage policy")));
-    };
-
-    let missing_nodes = decode_missing_node_policy(term.missing_nodes)?;
-
-    let mapping = if term.mapping == atoms::single_layer() {
-        IonexMappingPolicy::SingleLayer
-    } else if term.mapping == atoms::declared() {
-        IonexMappingPolicy::Declared
-    } else {
-        return Err(Error::Term(Box::new("unknown mapping policy")));
-    };
+pub(crate) fn decode_slant_policy(
+    env: Env<'_>,
+    term: SlantPolicyTerm,
+) -> NifResult<IonexSlantPolicy> {
+    let coverage = IonexCoveragePolicy::from_label(&atom_label(env, term.coverage)?)
+        .ok_or_else(|| Error::Term(Box::new("unknown coverage policy")))?;
+    let missing_nodes = decode_missing_node_policy(env, term.missing_nodes)?;
+    let mapping = IonexMappingPolicy::from_label(&atom_label(env, term.mapping)?)
+        .ok_or_else(|| Error::Term(Box::new("unknown mapping policy")))?;
 
     Ok(IonexSlantPolicy::default()
         .with_coverage(coverage)
@@ -1031,14 +1026,16 @@ pub(crate) fn decode_slant_policy(term: SlantPolicyTerm) -> NifResult<IonexSlant
         .with_mapping(mapping))
 }
 
-fn decode_missing_node_policy(policy: rustler::Atom) -> NifResult<IonexMissingNodePolicy> {
-    if policy == atoms::strict() {
-        Ok(IonexMissingNodePolicy::Strict)
-    } else if policy == atoms::renormalize() {
-        Ok(IonexMissingNodePolicy::Renormalize)
-    } else {
-        Err(Error::Term(Box::new("unknown missing_nodes policy")))
-    }
+fn atom_label(env: Env<'_>, atom: rustler::Atom) -> NifResult<String> {
+    atom.to_term(env).atom_to_string()
+}
+
+fn decode_missing_node_policy(
+    env: Env<'_>,
+    policy: rustler::Atom,
+) -> NifResult<IonexMissingNodePolicy> {
+    IonexMissingNodePolicy::from_label(&atom_label(env, policy)?)
+        .ok_or_else(|| Error::Term(Box::new("unknown missing_nodes policy")))
 }
 
 fn grid_samples_from_term(term: TecGridSamplesTerm<'_>) -> NifResult<TecGridSamples> {
@@ -1618,7 +1615,7 @@ fn ionex_slant_with_policy<'a>(
     frequency_hz: f64,
     policy: SlantPolicyTerm,
 ) -> NifResult<Term<'a>> {
-    let policy = decode_slant_policy(policy)?;
+    let policy = decode_slant_policy(env, policy)?;
     Ok(
         match evaluate_slant(
             &handle.ionex,
@@ -1655,7 +1652,7 @@ fn ionex_slant_with_policy_and_height<'a>(
     frequency_hz: f64,
     policy: SlantPolicyTerm,
 ) -> NifResult<Term<'a>> {
-    let policy = decode_slant_policy(policy)?;
+    let policy = decode_slant_policy(env, policy)?;
     Ok(
         match evaluate_slant(
             &handle.ionex,
@@ -1757,7 +1754,7 @@ fn ionex_slant_with_policy_at_rtklib_epoch<'a>(
     frequency_hz: f64,
     policy: SlantPolicyTerm,
 ) -> NifResult<Term<'a>> {
-    let policy = decode_slant_policy(policy)?;
+    let policy = decode_slant_policy(env, policy)?;
     let receiver = match slant_receiver(lat_deg, lon_deg, height_m) {
         Ok(receiver) => receiver,
         Err(err) => {
@@ -1807,7 +1804,7 @@ fn ionex_slant_batch<'a>(
     requests: Vec<SlantRequestTerm>,
     policy: SlantPolicyTerm,
 ) -> NifResult<Term<'a>> {
-    let policy = decode_slant_policy(policy)?;
+    let policy = decode_slant_policy(env, policy)?;
     let prepared: Vec<PreparedRequest> = requests.iter().map(prepare_slant_request).collect();
     let ready: Vec<IonexSlantRequest> = prepared
         .iter()
@@ -1889,7 +1886,7 @@ fn tec_grid_vtec_at_pierce_point<'a>(
     latitude_deg: f64,
     missing_nodes: rustler::Atom,
 ) -> NifResult<Term<'a>> {
-    let policy = decode_missing_node_policy(missing_nodes)?;
+    let policy = decode_missing_node_policy(env, missing_nodes)?;
     let epoch = TecGridEpoch::new(unix_nanos, 0);
     Ok(
         match handle.grid.vtec_at_pierce_point_with_policy(
@@ -1966,7 +1963,7 @@ fn tec_grid_tec_xyz_prepare<'a>(
     let satellite_xyz = decode_transport_xyz(satellite_xyz, "satellite_xyz")?;
     let receiver_xyz = decode_transport_xyz(receiver_xyz, "receiver_xyz")?;
     let epoch = TecGridEpoch::new(unix_nanos, 0);
-    let (options, policy) = apply_xyz_options(TecGridEvalOptions::l1(epoch), &options)?;
+    let (options, policy) = apply_xyz_options(env, TecGridEvalOptions::l1(epoch), &options)?;
     Ok(
         match TecGridXyzConversion::prepare(options, &satellite_xyz, &receiver_xyz, policy) {
             Ok(conversion) => (atoms::ok(), tec_xyz_request(env, handle, conversion)).encode(env),
@@ -2034,7 +2031,7 @@ fn tec_grid_iono_delay_xyz_prepare<'a>(
     let receiver_xyz = decode_transport_xyz(receiver_xyz, "receiver_xyz")?;
     let epoch = TecGridEpoch::new(unix_nanos, 0);
     let (options, policy) =
-        apply_xyz_options(TecGridEvalOptions::new(epoch, frequency_hz), &options)?;
+        apply_xyz_options(env, TecGridEvalOptions::new(epoch, frequency_hz), &options)?;
     Ok(
         match TecGridDelayXyzConversion::prepare(options, &satellite_xyz, &receiver_xyz, policy) {
             Ok(conversion) => (atoms::ok(), delay_xyz_request(env, handle, conversion)).encode(env),

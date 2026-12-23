@@ -32,6 +32,7 @@ defmodule Sidereon.GNSS.RTK do
       iex> result.double_differences
       [%{satellite_id: "G02", reference_satellite_id: "G01", ambiguity_id: "G02", code_m: 15.0, phase_m: 17.0}]
   """
+  alias Sidereon.CoreDefaults
   alias Sidereon.GeometryQuality
   alias Sidereon.GNSS.Antex
   alias Sidereon.GNSS.Core.AntennaTerms
@@ -41,23 +42,10 @@ defmodule Sidereon.GNSS.RTK do
   alias Sidereon.GNSS.RTK
   alias Sidereon.GNSS.RTK.{ArcConfig, DualFrequencyRinexArc, RinexArc}
   alias Sidereon.GNSS.SP3
-
-  # Sourced from the canonical core defaults (`sidereon_core::rtk_filter::defaults`,
-  # mirrored by `Sidereon.NIF.core_defaults/0`). `test/constants_test.exs` pins the
-  # core values and `test/gnss_rtk_test.exs` checks the default flows through the
-  # solve metadata, so the binding default cannot drift from the core.
   alias Sidereon.GNSS.Time.ExactEpoch
   alias Sidereon.NIF
   alias Sidereon.NifCall
 
-  @default_code_sigma_m 0.3
-  @default_phase_sigma_m 0.003
-  @default_max_iterations 10
-  @default_position_tolerance_m 1.0e-4
-  @default_ambiguity_tolerance_m 1.0e-4
-  @default_integer_ratio_threshold 3.0
-  @default_partial_min_ambiguities 4
-  @default_max_residual_exclusions 1
   @default_prior_sigma_m 30.0
   @max_native_usize Integer.pow(2, :erlang.system_info(:wordsize) * 8) - 1
   @gap_reference ~N[2000-01-01 00:00:00]
@@ -370,65 +358,83 @@ defmodule Sidereon.GNSS.RTK do
   defmodule FloatOptions do
     @moduledoc """
     Iteration controls for an RTK float solve.
+
+    A field left at `nil` takes the default of `sidereon-core`:
+    `position_tolerance_m` `1.0e-4`, `ambiguity_tolerance_m` `1.0e-4`,
+    `max_iterations` `10`.
     """
 
-    defstruct position_tolerance_m: 1.0e-4,
-              ambiguity_tolerance_m: 1.0e-4,
-              max_iterations: 10
+    defstruct position_tolerance_m: nil,
+              ambiguity_tolerance_m: nil,
+              max_iterations: nil
 
     @type t :: %__MODULE__{
-            position_tolerance_m: number(),
-            ambiguity_tolerance_m: number(),
-            max_iterations: pos_integer()
+            position_tolerance_m: number() | nil,
+            ambiguity_tolerance_m: number() | nil,
+            max_iterations: pos_integer() | nil
           }
   end
 
   defmodule FixedOptions do
     @moduledoc """
     Iteration and integer-search controls for RTK fixed solving.
+
+    A field left at `nil` takes the default of `sidereon-core`:
+    `position_tolerance_m` `1.0e-4`, `ambiguity_tolerance_m` `1.0e-4`,
+    `max_iterations` `10`, `ratio_threshold` `3.0`, `partial_ambiguity_resolution?` `false`, `partial_min_ambiguities` `4`.
     """
 
-    defstruct position_tolerance_m: 1.0e-4,
-              ambiguity_tolerance_m: 1.0e-4,
-              max_iterations: 10,
-              ratio_threshold: 3.0,
-              partial_ambiguity_resolution?: false,
-              partial_min_ambiguities: 4
+    defstruct position_tolerance_m: nil,
+              ambiguity_tolerance_m: nil,
+              max_iterations: nil,
+              ratio_threshold: nil,
+              partial_ambiguity_resolution?: nil,
+              partial_min_ambiguities: nil
 
     @type t :: %__MODULE__{
-            position_tolerance_m: number(),
-            ambiguity_tolerance_m: number(),
-            max_iterations: pos_integer(),
-            ratio_threshold: number(),
-            partial_ambiguity_resolution?: boolean(),
-            partial_min_ambiguities: pos_integer()
+            position_tolerance_m: number() | nil,
+            ambiguity_tolerance_m: number() | nil,
+            max_iterations: pos_integer() | nil,
+            ratio_threshold: number() | nil,
+            partial_ambiguity_resolution?: boolean() | nil,
+            partial_min_ambiguities: pos_integer() | nil
           }
   end
 
   defmodule ResidualValidationOptions do
     @moduledoc """
     Residual validation controls for RTK fixed solving.
+
+    `threshold_sigma` turns the check on. `max_exclusions` is the number of
+    satellites the solve may leave out to pass it; `nil`, the default, takes
+    the default of `sidereon-core`, `0`: a solution that fails the check is
+    returned as `{:error, {:residual_validation_failed, _}}`.
     """
 
-    defstruct threshold_sigma: nil, max_exclusions: 1
+    defstruct threshold_sigma: nil, max_exclusions: nil
 
     @type t :: %__MODULE__{
             threshold_sigma: number() | nil,
-            max_exclusions: non_neg_integer()
+            max_exclusions: non_neg_integer() | nil
           }
   end
 
   defmodule ArcUpdateOptions do
     @moduledoc """
     Per-epoch sequential-update controls for the RTK arc driver.
+
+    A field left at `nil` takes the default of `sidereon-core`:
+    `hold_sigma_m` `1.0e-4`, `position_tol_m` `1.0e-4`, `ambiguity_tol_m` `1.0e-4`,
+    `max_iterations` `10`, `process_noise_baseline_sigma_m` `0.0`,
+    `ratio_threshold` `3.0`.
     """
 
-    defstruct hold_sigma_m: 1.0e-4,
-              position_tol_m: 1.0e-4,
-              ambiguity_tol_m: 1.0e-4,
-              max_iterations: 10,
-              process_noise_baseline_sigma_m: 0.0,
-              ratio_threshold: 3.0,
+    defstruct hold_sigma_m: nil,
+              position_tol_m: nil,
+              ambiguity_tol_m: nil,
+              max_iterations: nil,
+              process_noise_baseline_sigma_m: nil,
+              ratio_threshold: nil,
               dynamics_model: :constant_position,
               float_only_systems: [],
               ar_arming_sigma_m: nil,
@@ -436,12 +442,12 @@ defmodule Sidereon.GNSS.RTK do
 
     @type dynamics_model :: :constant_position | :velocity_propagated
     @type t :: %__MODULE__{
-            hold_sigma_m: number(),
-            position_tol_m: number(),
-            ambiguity_tol_m: number(),
-            max_iterations: pos_integer(),
-            process_noise_baseline_sigma_m: number(),
-            ratio_threshold: number(),
+            hold_sigma_m: number() | nil,
+            position_tol_m: number() | nil,
+            ambiguity_tol_m: number() | nil,
+            max_iterations: pos_integer() | nil,
+            process_noise_baseline_sigma_m: number() | nil,
+            ratio_threshold: number() | nil,
             dynamics_model: dynamics_model(),
             float_only_systems: [String.t()],
             ar_arming_sigma_m: number() | nil,
@@ -538,19 +544,22 @@ defmodule Sidereon.GNSS.RTK do
   defmodule DualCycleSlipConfig do
     @moduledoc """
     Optional dual-frequency cycle-slip preprocessing controls.
+
+    A field left at `nil` takes the default of `sidereon-core`:
+    `gf_threshold_m` `0.05`, `mw_threshold_cycles` `4.0`, `min_arc_gap_s` `300.0`.
     """
 
     defstruct policy: nil,
-              gf_threshold_m: 0.05,
-              mw_threshold_cycles: 4.0,
-              min_arc_gap_s: 300.0
+              gf_threshold_m: nil,
+              mw_threshold_cycles: nil,
+              min_arc_gap_s: nil
 
     @type policy :: :error | :drop_satellite | :split_arc
     @type t :: %__MODULE__{
             policy: policy(),
-            gf_threshold_m: number(),
-            mw_threshold_cycles: number(),
-            min_arc_gap_s: number()
+            gf_threshold_m: number() | nil,
+            mw_threshold_cycles: number() | nil,
+            min_arc_gap_s: number() | nil
           }
   end
 
@@ -582,7 +591,7 @@ defmodule Sidereon.GNSS.RTK do
     defstruct base_m: nil,
               initial_baseline_m: {0.0, 0.0, 0.0},
               reference: :auto,
-              apply_troposphere: false
+              apply_troposphere: true
 
     @type t :: %__MODULE__{
             base_m: RTK.ecef_input(),
@@ -1692,7 +1701,7 @@ defmodule Sidereon.GNSS.RTK do
     with :ok <- ensure_nonempty_epochs(epochs),
          {:ok, normalized} <- normalize_dual_baseline_epochs(epochs) do
       case NIF.rtk_solve_wide_lane_fixed_arc(
-             dual_frequency_arc_epoch_terms(normalized, Map.get(ionosphere, :apply_troposphere, false)),
+             dual_frequency_arc_epoch_terms(normalized, Map.get(ionosphere, :apply_troposphere, true)),
              wide_lane_arc_config_term(wide),
              ionosphere_free_arc_config_term(ionosphere),
              arc_config_term(arc)
@@ -1740,7 +1749,7 @@ defmodule Sidereon.GNSS.RTK do
     with :ok <- ensure_nonempty_epochs(epochs),
          {:ok, normalized} <- normalize_dual_baseline_epochs(epochs) do
       case NIF.rtk_solve_wide_lane_fixed_static_arc(
-             dual_frequency_arc_epoch_terms(normalized, Map.get(ionosphere, :apply_troposphere, false)),
+             dual_frequency_arc_epoch_terms(normalized, Map.get(ionosphere, :apply_troposphere, true)),
              wide_lane_arc_config_term(wide),
              ionosphere_free_arc_config_term(ionosphere),
              wide_lane_static_arc_config_term(static_config)
@@ -1781,7 +1790,7 @@ defmodule Sidereon.GNSS.RTK do
   def prepare_ionosphere_free_rtk_arc(%DualFrequencyRinexArc{} = arc, wide_lane_cycles, config)
       when is_map(wide_lane_cycles) and is_map(config) do
     with {:ok, _apply_troposphere} <-
-           boolean_option(Map.get(config, :apply_troposphere, false), :apply_troposphere) do
+           boolean_option(Map.get(config, :apply_troposphere, true), :apply_troposphere) do
       prepare_ionosphere_free_rtk_arc(
         DualFrequencyRinexArc.baseline_epochs(arc),
         wide_lane_cycles,
@@ -1793,7 +1802,7 @@ defmodule Sidereon.GNSS.RTK do
   def prepare_ionosphere_free_rtk_arc(epochs, wide_lane_cycles, config)
       when is_list(epochs) and is_map(wide_lane_cycles) and is_map(config) do
     with {:ok, apply_troposphere?} <-
-           boolean_option(Map.get(config, :apply_troposphere, false), :apply_troposphere),
+           boolean_option(Map.get(config, :apply_troposphere, true), :apply_troposphere),
          :ok <- ensure_nonempty_epochs(epochs),
          {:ok, normalized_epochs} <- normalize_dual_baseline_epochs(epochs) do
       wide_lane_terms = wide_lane_cycles |> Map.to_list() |> Enum.sort()
@@ -2082,11 +2091,14 @@ defmodule Sidereon.GNSS.RTK do
       offsets_m: static_arc_scale_term(Map.fetch!(config, :offsets_m), :offsets_m),
       float_opts:
         {arc_vec3(Map.get(config, :initial_baseline_m, {0.0, 0.0, 0.0})), float_position_tolerance(solve_opts),
-         float_ambiguity_tolerance(solve_opts), option_value(solve_opts, :max_iterations)},
+         float_ambiguity_tolerance(solve_opts),
+         CoreDefaults.option(config_map(solve_opts), :max_iterations, :rtk_float, :max_iterations)},
       fixed_opts:
         {float_position_tolerance(solve_opts), float_ambiguity_tolerance(solve_opts),
-         option_value(solve_opts, :max_iterations), option_value(fixed_opts, :ratio_threshold),
-         fixed_partial_ambiguity_resolution?(fixed_opts), option_value(fixed_opts, :partial_min_ambiguities),
+         CoreDefaults.option(config_map(solve_opts), :max_iterations, :rtk_float, :max_iterations),
+         CoreDefaults.option(config_map(fixed_opts), :ratio_threshold, :rtk_fixed, :ratio_threshold),
+         fixed_partial_ambiguity_resolution?(fixed_opts),
+         CoreDefaults.option(config_map(fixed_opts), :partial_min_ambiguities, :rtk_fixed, :partial_min_ambiguities),
          Map.fetch!(config, :float_only_systems)},
       residual_opts: {option_value(residual_opts, :threshold_sigma), option_value(residual_opts, :max_exclusions)},
       preprocessing: arc_preprocessing_term(Map.get(config, :preprocessing, %{})),
@@ -2255,8 +2267,8 @@ defmodule Sidereon.GNSS.RTK do
 
   defp default_rinex_model do
     %{
-      code_sigma_m: @default_code_sigma_m,
-      phase_sigma_m: @default_phase_sigma_m,
+      code_sigma_m: CoreDefaults.get(:rtk, :code_sigma_m),
+      phase_sigma_m: CoreDefaults.get(:rtk, :phase_sigma_m),
       stochastic_model: :simple,
       elevation_weighting?: false,
       sagnac?: true
@@ -2438,27 +2450,24 @@ defmodule Sidereon.GNSS.RTK do
   defp rinex_update_opts_term(opts, float_options, fixed_options, float_only_systems) do
     with {:ok, update_options} <- rinex_update_options_map(opts) do
       position_tol_m =
-        Map.get(
-          float_options,
-          :position_tol_m,
-          Map.get(float_options, :position_tolerance_m, @default_position_tolerance_m)
-        )
+        CoreDefaults.option(float_options, [:position_tol_m, :position_tolerance_m], :rtk_float, :position_tolerance_m)
 
       ambiguity_tol_m =
-        Map.get(
+        CoreDefaults.option(
           float_options,
-          :ambiguity_tol_m,
-          Map.get(float_options, :ambiguity_tolerance_m, @default_ambiguity_tolerance_m)
+          [:ambiguity_tol_m, :ambiguity_tolerance_m],
+          :rtk_float,
+          :ambiguity_tolerance_m
         )
 
       update_options =
         %{
-          hold_sigma_m: @default_ambiguity_tolerance_m,
+          hold_sigma_m: CoreDefaults.get(:rtk_update, :hold_sigma_m),
           position_tol_m: position_tol_m,
           ambiguity_tol_m: ambiguity_tol_m,
-          max_iterations: Map.get(float_options, :max_iterations, @default_max_iterations),
-          process_noise_baseline_sigma_m: 0.0,
-          ratio_threshold: Map.get(fixed_options, :ratio_threshold, @default_integer_ratio_threshold),
+          max_iterations: CoreDefaults.option(float_options, :max_iterations, :rtk_float, :max_iterations),
+          process_noise_baseline_sigma_m: CoreDefaults.get(:rtk_update, :process_noise_baseline_sigma_m),
+          ratio_threshold: CoreDefaults.option(fixed_options, :ratio_threshold, :rtk_fixed, :ratio_threshold),
           dynamics_model: :constant_position,
           float_only_systems: float_only_systems,
           report_residuals?: false
@@ -2761,9 +2770,9 @@ defmodule Sidereon.GNSS.RTK do
     {:ok,
      {
        initial_baseline,
-       Map.get(opts, :position_tol_m, Map.get(opts, :position_tolerance_m, @default_position_tolerance_m)) / 1.0,
-       Map.get(opts, :ambiguity_tol_m, Map.get(opts, :ambiguity_tolerance_m, @default_ambiguity_tolerance_m)) / 1.0,
-       Map.get(opts, :max_iterations, @default_max_iterations)
+       CoreDefaults.option(opts, [:position_tol_m, :position_tolerance_m], :rtk_float, :position_tolerance_m) / 1.0,
+       CoreDefaults.option(opts, [:ambiguity_tol_m, :ambiguity_tolerance_m], :rtk_float, :ambiguity_tolerance_m) / 1.0,
+       CoreDefaults.option(opts, :max_iterations, :rtk_float, :max_iterations)
      }}
   end
 
@@ -2772,12 +2781,17 @@ defmodule Sidereon.GNSS.RTK do
   defp direct_fixed_opts(opts, float_only_systems) when is_map(opts) do
     {:ok,
      {
-       Map.get(opts, :position_tol_m, Map.get(opts, :position_tolerance_m, @default_position_tolerance_m)) / 1.0,
-       Map.get(opts, :ambiguity_tol_m, Map.get(opts, :ambiguity_tolerance_m, @default_ambiguity_tolerance_m)) / 1.0,
-       Map.get(opts, :max_iterations, @default_max_iterations),
-       Map.get(opts, :ratio_threshold, @default_integer_ratio_threshold) / 1.0,
-       Map.get(opts, :partial_ambiguity_resolution?, Map.get(opts, :partial_ambiguity_resolution, false)),
-       Map.get(opts, :partial_min_ambiguities, @default_partial_min_ambiguities),
+       CoreDefaults.option(opts, [:position_tol_m, :position_tolerance_m], :rtk_fixed, :position_tolerance_m) / 1.0,
+       CoreDefaults.option(opts, [:ambiguity_tol_m, :ambiguity_tolerance_m], :rtk_fixed, :ambiguity_tolerance_m) / 1.0,
+       CoreDefaults.option(opts, :max_iterations, :rtk_fixed, :max_iterations),
+       CoreDefaults.option(opts, :ratio_threshold, :rtk_fixed, :ratio_threshold) / 1.0,
+       CoreDefaults.option(
+         opts,
+         [:partial_ambiguity_resolution?, :partial_ambiguity_resolution],
+         :rtk_fixed,
+         :partial_ambiguity_resolution
+       ),
+       CoreDefaults.option(opts, :partial_min_ambiguities, :rtk_fixed, :partial_min_ambiguities),
        float_only_systems
      }}
   end
@@ -2785,7 +2799,7 @@ defmodule Sidereon.GNSS.RTK do
   defp direct_fixed_opts(_opts, _float_only_systems), do: {:error, {:invalid_option, :fixed_options}}
 
   defp direct_residual_opts(opts) when is_map(opts) do
-    {:ok, {Map.get(opts, :threshold_sigma), Map.get(opts, :max_exclusions, @default_max_residual_exclusions)}}
+    {:ok, {Map.get(opts, :threshold_sigma), Map.get(opts, :max_exclusions)}}
   end
 
   defp direct_residual_opts(_opts), do: {:error, {:invalid_option, :residual_options}}
@@ -2969,12 +2983,12 @@ defmodule Sidereon.GNSS.RTK do
     opts = config_map(opts)
 
     {
-      Map.fetch!(opts, :hold_sigma_m) / 1.0,
-      Map.fetch!(opts, :position_tol_m) / 1.0,
-      Map.fetch!(opts, :ambiguity_tol_m) / 1.0,
-      Map.fetch!(opts, :max_iterations),
-      Map.get(opts, :process_noise_baseline_sigma_m, 0.0) / 1.0,
-      Map.fetch!(opts, :ratio_threshold) / 1.0,
+      CoreDefaults.option(opts, :hold_sigma_m, :rtk_update, :hold_sigma_m) / 1.0,
+      CoreDefaults.option(opts, :position_tol_m, :rtk_update, :position_tol_m) / 1.0,
+      CoreDefaults.option(opts, :ambiguity_tol_m, :rtk_update, :ambiguity_tol_m) / 1.0,
+      CoreDefaults.option(opts, :max_iterations, :rtk_update, :max_iterations),
+      CoreDefaults.option(opts, :process_noise_baseline_sigma_m, :rtk_update, :process_noise_baseline_sigma_m) / 1.0,
+      CoreDefaults.option(opts, :ratio_threshold, :rtk_update, :ratio_threshold) / 1.0,
       {
         opts |> Map.get(:dynamics_model, Map.get(opts, :dynamics, :constant_position)) |> option_label(),
         Map.get(opts, :float_only_systems, []),
@@ -2995,24 +3009,24 @@ defmodule Sidereon.GNSS.RTK do
   defp float_position_tolerance(options) do
     options = config_map(options)
 
-    case Map.fetch(options, :position_tolerance_m) do
-      {:ok, value} -> value / 1.0
-      :error -> Map.fetch!(options, :position_tol_m) / 1.0
-    end
+    CoreDefaults.option(options, [:position_tolerance_m, :position_tol_m], :rtk_float, :position_tolerance_m) / 1.0
   end
 
   defp float_ambiguity_tolerance(options) do
     options = config_map(options)
 
-    case Map.fetch(options, :ambiguity_tolerance_m) do
-      {:ok, value} -> value / 1.0
-      :error -> Map.fetch!(options, :ambiguity_tol_m) / 1.0
-    end
+    CoreDefaults.option(options, [:ambiguity_tolerance_m, :ambiguity_tol_m], :rtk_float, :ambiguity_tolerance_m) / 1.0
   end
 
   defp fixed_partial_ambiguity_resolution?(options) do
     options = config_map(options)
-    Map.get(options, :partial_ambiguity_resolution?, Map.get(options, :partial_ambiguity_resolution, false))
+
+    CoreDefaults.option(
+      options,
+      [:partial_ambiguity_resolution?, :partial_ambiguity_resolution],
+      :rtk_fixed,
+      :partial_ambiguity_resolution
+    )
   end
 
   defp arc_position_pairs(positions) do
@@ -3380,9 +3394,9 @@ defmodule Sidereon.GNSS.RTK do
 
     %{
       policy: arc_cycle_slip_policy_term(Map.fetch!(config, :policy)),
-      gf_threshold_m: Map.get(config, :gf_threshold_m, 0.05) / 1.0,
-      mw_threshold_cycles: Map.get(config, :mw_threshold_cycles, 4.0) / 1.0,
-      min_arc_gap_s: Map.get(config, :min_arc_gap_s, 300.0) / 1.0
+      gf_threshold_m: CoreDefaults.option(config, :gf_threshold_m, :cycle_slip, :gf_threshold_m) / 1.0,
+      mw_threshold_cycles: CoreDefaults.option(config, :mw_threshold_cycles, :cycle_slip, :mw_threshold_cycles) / 1.0,
+      min_arc_gap_s: CoreDefaults.option(config, :min_arc_gap_s, :cycle_slip, :min_arc_gap_s) / 1.0
     }
   end
 
