@@ -66,14 +66,15 @@ defmodule Sidereon.StatedOptionsTest do
         end)
 
       {:ok,
-       fit: fn integration ->
-         options = %OrbitParameterFitOptions{forces: [:twobody], integrator_options: integration}
+       fit: fn integration, stated ->
+         options = struct!(%OrbitParameterFitOptions{forces: [:twobody], integrator_options: integration}, stated)
          assert {:ok, fit} = Parameters.fit_inertial_orbit_parameters(samples, "G01", options: options)
          {fit.initial_state, fit.condition_number}
        end}
     end
 
-    test "change alone", %{fit: fit} do
+    test "change alone", %{fit: run} do
+      fit = &run.(&1, [])
       defaults = struct!(IntegratorOptions, NIF.orbit_parameter_fit_integration_defaults())
       assert fit.(nil) === fit.(defaults)
       assert fit.([]) === fit.(nil)
@@ -83,6 +84,21 @@ defmodule Sidereon.StatedOptionsTest do
       end
 
       refute fit.(max_step: 30.0) === fit.(nil)
+    end
+
+    test "take a stated integrator that they do not name", %{fit: run} do
+      defaults = struct!(IntegratorOptions, NIF.orbit_parameter_fit_integration_defaults())
+      dp54 = run.(%{defaults | method: :dormand_prince_54}, [])
+      dp853 = run.(%{defaults | method: :dormand_prince_853}, [])
+      refute dp54 === dp853
+
+      for integration <- [nil, [], defaults, [method: :automatic], [method: nil]] do
+        assert run.(integration, integrator: :dp54) === dp54
+      end
+
+      assert run.(nil, []) === dp853
+      assert run.([method: :dormand_prince_853], integrator: :dp54) === dp853
+      assert run.(nil, integrator: :rk4) === run.(%{defaults | method: :runge_kutta_4}, [])
     end
 
     test "are refused when they are no setting" do
@@ -120,6 +136,18 @@ defmodule Sidereon.StatedOptionsTest do
 
       assert fit.(abs_tol: 1.0e-2, rel_tol: 1.0e-2, integrator_options: %{defaults | max_step: 60.0}) ===
                fit.(integrator_options: loose)
+    end
+
+    @tag timeout: 300_000
+    test "take a stated integrator that they do not name", %{fit: fit} do
+      dp54 = fit.(integrator_options: [method: :dormand_prince_54])
+      dp853 = fit.(integrator_options: [method: :dormand_prince_853])
+      refute dp54 === dp853
+
+      assert fit.(integrator: :dp54) === dp54
+      assert fit.(integrator: :dp54, integrator_options: [method: :automatic]) === dp54
+      assert fit.(integrator: :dp54, integrator_options: [method: :dormand_prince_853]) === dp853
+      assert fit.(integrator: :rk4) === fit.(integrator_options: [method: :runge_kutta_4])
     end
   end
 

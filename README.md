@@ -541,8 +541,8 @@ default `max_iterations` is 40. `OrbitParameterFit.iterations` counts
 Gauss–Newton steps.
 
 Both estimators honour an explicit integration method. With `:automatic` or
-`nil`, `integrator: :rk4` selects RK4. Otherwise normalized QR uses DP853
-and column-scaled uses Dormand–Prince 5(4) (DP54). Select the 4.2.0 algorithm
+`nil`, `integrator: :rk4` selects RK4 and `integrator: :dp54` Dormand–Prince
+5(4) (DP54). Otherwise normalized QR uses DP853 and column-scaled uses DP54. Select the 4.2.0 algorithm
 with `estimator: :column_scaled`, `integrator: :dp54`,
 `integrator_options: IntegratorOptions.default()`, and `max_iterations: 25`.
 

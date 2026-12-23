@@ -209,6 +209,10 @@ defmodule Sidereon.OrbitDetermination do
     `rel_tol` set the tolerance of that name in either. A `nil` value and a
     setting not stated keep the default of `sidereon-core`: `1.0e-9` for
     `abs_tol` and `1.0e-12` for `rel_tol`.
+
+    `integrator: :dp54` selects Dormand–Prince 5(4) and `integrator: :rk4`
+    selects RK4, unless `integrator_options` name a method. With neither, the
+    estimator selects its own default.
     """
 
     alias Sidereon.Drag
@@ -774,7 +778,7 @@ defmodule Sidereon.OrbitDetermination do
          {:ok, provider} <-
            encode_handle(opts.orientation_provider, Iers2010EarthOrientationProvider, "orientation_provider"),
          {:ok, integrator} <- encode_integrator(opts.integrator),
-         {:ok, integrator_options} <- encode_integrator_options(opts.integrator_options, abs_tol, rel_tol) do
+         {:ok, integrator_options} <- encode_integrator_options(opts.integrator_options, integrator, abs_tol, rel_tol) do
       {:ok,
        %{
          forces: forces,
@@ -876,9 +880,9 @@ defmodule Sidereon.OrbitDetermination do
   defp encode_integrator(:rk4), do: {:ok, :rk4}
   defp encode_integrator(_), do: {:error, {"integrator", "must be :dp54 or :rk4"}}
 
-  defp encode_integrator_options(options, abs_tol, rel_tol) do
+  defp encode_integrator_options(options, integrator, abs_tol, rel_tol) do
     with {:ok, opts} <- IntegratorOptions.for_fit(options, NIF.orbit_fit_integration_defaults()),
-         {:ok, encoded} <- encode_integrator_options(opts) do
+         {:ok, encoded} <- encode_integrator_options(IntegratorOptions.with_integrator(opts, integrator)) do
       stated = Map.reject(%{abs_tol: abs_tol, rel_tol: rel_tol}, fn {_key, value} -> is_nil(value) end)
       {:ok, Map.merge(encoded, stated)}
     else

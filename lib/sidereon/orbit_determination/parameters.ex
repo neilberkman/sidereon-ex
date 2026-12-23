@@ -281,9 +281,10 @@ defmodule Sidereon.OrbitDetermination.Parameters do
     for normalized QR.
 
     For either estimator, an explicit integration method takes precedence.
-    With `:automatic` or `nil`, `integrator: :rk4` selects RK4.
+    With `:automatic` or `nil`, `integrator: :rk4` selects RK4 and
+    `integrator: :dp54` Dormand–Prince 5(4) (DP54).
     Otherwise the estimator selects its own default, DP853 for normalized
-    QR and Dormand–Prince 5(4) (DP54) for column-scaled. Both estimators
+    QR and DP54 for column-scaled. Both estimators
     accept all three integrators.
 
     `integrator_options` takes a keyword list with the settings to change, such
@@ -501,7 +502,7 @@ defmodule Sidereon.OrbitDetermination.Parameters do
          {:ok, context} <- native_handle(:propagation_context, opts.propagation_context, PropagationContext),
          {:ok, policy} <- native_policy(opts.space_weather_policy),
          {:ok, estimator} <- native_estimator(opts.estimator),
-         {:ok, integration} <- native_integration(opts.integrator_options) do
+         {:ok, integration} <- native_integration(opts.integrator_options, opts.integrator) do
       {:ok,
        %{
          opts
@@ -523,13 +524,16 @@ defmodule Sidereon.OrbitDetermination.Parameters do
 
   defp native_options(options), do: invalid_option(:options, options)
 
-  defp native_integration(nil), do: {:ok, nil}
-  defp native_integration(%IntegratorOptions{} = options), do: {:ok, options}
+  defp native_integration(nil, integrator) when integrator != :dp54, do: {:ok, nil}
 
-  defp native_integration(options) do
+  defp native_integration(%IntegratorOptions{} = options, integrator),
+    do: {:ok, IntegratorOptions.with_integrator(options, integrator)}
+
+  defp native_integration(options, integrator) do
     with {:ok, stated} <- IntegratorOptions.for_fit(options, NIF.orbit_parameter_fit_integration_defaults()),
          keys = [:abs_tol, :rel_tol, :min_step, :max_step, :initial_step],
          true <- Enum.all?(keys, &is_number(Map.fetch!(stated, &1))) do
+      stated = IntegratorOptions.with_integrator(stated, integrator)
       {:ok, Enum.reduce(keys, stated, fn key, acc -> Map.update!(acc, key, &(&1 / 1.0)) end)}
     else
       _ -> invalid_option(:integrator_options, options)
