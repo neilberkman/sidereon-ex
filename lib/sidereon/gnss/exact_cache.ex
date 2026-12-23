@@ -15,6 +15,7 @@ defmodule Sidereon.GNSS.ExactCache do
   alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.Distribution.ProductIdentity
   alias Sidereon.NIF
+  alias Sidereon.Validation.OptionKeys
 
   @control_directory ".sidereon-cache-v3"
   @max_duration_ms 18_446_744_073_709_551_615
@@ -254,9 +255,9 @@ defmodule Sidereon.GNSS.ExactCache do
 
   defp single_flight_options(opts) when is_list(opts) do
     if Keyword.keyword?(opts) do
-      case Enum.find(Keyword.keys(opts), &(&1 not in @single_flight_option_keys)) do
-        nil -> duration_options(opts)
-        key -> {:error, {:invalid_option, key}}
+      case OptionKeys.only(opts, @single_flight_option_keys) do
+        {:ok, opts} -> duration_options(opts)
+        {:unknown, key} -> {:error, {:invalid_option, key}}
       end
     else
       {:error, {:invalid_option, :opts}}

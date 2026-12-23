@@ -274,7 +274,7 @@ defmodule Sidereon.StatedOptionsTest do
       assert SlantPolicy.new() == {:ok, struct!(SlantPolicy, slant)}
       assert SlantPolicy.hold() == struct!(SlantPolicy, %{slant | coverage: :hold})
       assert SlantPolicy.renormalize() == struct!(SlantPolicy, %{slant | missing_nodes: :renormalize})
-      assert {:error, {:invalid_policy_value, :mapping, nil}} = SlantPolicy.new(mapping: nil)
+      assert SlantPolicy.new(mapping: nil) == SlantPolicy.new()
 
       assert Map.from_struct(DtedLookupOptions.new()) == NIF.core_option_defaults().dted
       assert DtedLookupOptions.new().interpolation == :bilinear

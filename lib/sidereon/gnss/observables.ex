@@ -85,7 +85,7 @@ defmodule Sidereon.GNSS.Observables do
       }
   """
 
-  use Sidereon.Validation.OptionKeys, nil: :unstated
+  use Sidereon.Validation.OptionKeys
 
   alias Sidereon.Constants, as: SidereonConstants
   alias Sidereon.CoreDefaults
@@ -803,7 +803,9 @@ defmodule Sidereon.GNSS.Observables do
       `:pressure_hpa`, `:temperature_k`, `:relative_humidity`, and `:mapping`
       (`:niell` default, or `{:vmf1, ah, aw}`). When `troposphere: true`,
       top-level `:pressure_hpa`, `:temperature_k`, `:relative_humidity`, and
-      `:mapping` options are also read.
+      `:mapping` options are also read. Without the correction they return
+      `{:error, {:option_requires, key, :troposphere}}`, and `:carrier_hz` the
+      same for `:ionosphere`, unless the correction is stated as `false`.
     * `:ionosphere` - `nil`, `false`, `{:klobuchar, alpha, beta}`,
       `{:klobuchar, %{alpha: alpha, beta: beta}}`,
       `{:galileo_nequick_g, ai0, ai1, ai2}`,
@@ -846,8 +848,8 @@ defmodule Sidereon.GNSS.Observables do
            emission_number(Keyword.get(opts, :carrier_hz, CoreDefaults.get(:predict, :carrier_hz)), :carrier_hz),
          {:ok, troposphere} <- emission_troposphere(Keyword.get(opts, :troposphere, false), opts),
          {:ok, ionosphere} <- emission_ionosphere(Keyword.get(opts, :ionosphere)),
-         :ok <-
-           OptionKeys.idle(opts, if(ionosphere, do: [], else: [carrier_hz: CoreDefaults.get(:predict, :carrier_hz)])),
+         carrier = [carrier_hz: CoreDefaults.get(:predict, :carrier_hz)],
+         :ok <- if(ionosphere, do: :ok, else: OptionKeys.needs(opts, carrier, :ionosphere)),
          {:ok, min_elevation_rad} <- min_elevation_rad(Keyword.get(opts, :min_elevation_deg)) do
       result =
         if detailed? do
@@ -907,8 +909,8 @@ defmodule Sidereon.GNSS.Observables do
 
   defp emission_troposphere_settings, do: [mapping: :niell] ++ CoreDefaults.settings(:surface_met)
 
-  defp emission_troposphere(off, opts) when off in [false, nil] do
-    with :ok <- OptionKeys.idle(opts, emission_troposphere_settings()), do: {:ok, nil}
+  defp emission_troposphere(false, opts) do
+    with :ok <- OptionKeys.needs(opts, emission_troposphere_settings(), :troposphere), do: {:ok, nil}
   end
 
   defp emission_troposphere(true, opts) do

@@ -99,11 +99,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `Sidereon.SGP4.fit_tle/2`. An option of a related solve that the function cannot
   take is `{:error, {:unsupported_option, key}}`. `Sidereon.GNSS.Data.acquire/2`
   handed an unknown option on to the function in `:http_client`; it is refused now.
-- An option that is `nil` counts as not stated in the pseudorange, velocity and
-  precise point solves, the RTK solves from RINEX observations, the predictions with
-  media, the NTRIP functions, `Sidereon.SGP4.fit_tle/2`,
-  `Sidereon.LeastSquares.least_squares/2` and the fits of
-  `Sidereon.GeodeticTimeSeries` and `Sidereon.SourceLocalization`.
+- An option that is `nil` is not stated, in every function, in the options of an
+  epoch and in options nested in another. The exceptions are the checks that `nil`
+  switches off: `:orbit_class` and `:residual_tolerance_m` of the continuity check of
+  `Sidereon.GNSS.SP3`, and `:product_disagreement_bound_m`, `:hold_out_tolerance_m`
+  and `:gap_fit` of `Sidereon.GNSS.SatelliteEvents.sp3_orbit_events/2`.
 - An integer outside the range of the core is a tagged error. It raised in the options
   and arguments of `Sidereon.Propagator.propagate/3`, the events and positions of
   `Sidereon.Bodies`, `Sidereon.Collision.probability/2`, `Sidereon.Ephemeris`,
@@ -173,19 +173,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   its name, with `{:error, {:invalid_option, key}}` or, where the function never uses
   it, `{:error, {:unsupported_option, key}}`. The default of the option, a value that
   agrees with what happens anyway and `nil` are accepted:
-  - in the pseudorange solves the ionosphere coefficients, `:sbas_iono_grid`,
-    `:galileo_ionosphere` and `:sbas_iono_variance_model` without the ionosphere,
-    `nequick_g_arithmetic: :fast` without NeQuick-G, the surface
-    values and `:troposphere_model` without the troposphere, and the surface values
-    with `troposphere_model: :rtklib`. An epoch that switches a correction off does
-    not take the settings of the whole call for it;
-  - in the precise point solves the surface values, `:tropo_mapping` and
-    `:ztd_tolerance_m` without the model they belong to, `:spp_met` without
-    `:spp_troposphere`, and the options of the code solve beside `:initial_guess`;
+  - `nequick_g_arithmetic: :fast` without NeQuick-G, and the surface values with
+    `troposphere_model: :rtklib`;
+  - in the precise point solves `:ztd_tolerance_m` without the estimate it belongs to,
+    and the options of the code solve beside `:initial_guess`;
   - in the static RTK solves the priors and the settings of the sequential update, and
     with `enable_carrier_rtk: false` the options of the carrier path;
-  - in the predictions with media the surface values and `:mapping` without the
-    troposphere, and `:carrier_hz` without the ionosphere;
   - a loss scale with the linear loss, and `:velocity_weight_s` with
     `use_velocity: false`;
   - `:cn0` and `:cn0_scale` with the elevation model, and the settings of the variance
@@ -196,14 +189,24 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     `combine: :precedence`;
   - `:cacertfile` of the NTRIP functions without `:tls`, and `:mountpoint` and an
     unused `:http_client` of `Sidereon.GNSS.Ntrip.sourcetable/2`.
+- The data and the model of a correction that is off had no effect. Without a stated
+  switch they are refused with `{:error, {:option_requires, key, switch}}`; with the
+  correction stated to be off, such as `ionosphere: false`, they may stay in place.
+  These are, for `:ionosphere`, the coefficients, `:sbas_iono_grid`,
+  `:galileo_ionosphere` and `:nequick_g_arithmetic` of the pseudorange solves and
+  `:carrier_hz` of the predictions with media; for `:troposphere`, the surface values,
+  `:troposphere_model`, `:tropo_mapping` and `:mapping`; and `:spp_met` for
+  `:spp_troposphere`. An epoch that switches a correction off does not take the
+  settings of the whole call for it.
 - A solar radiation pressure model that states `shadow_function: :conical` and
   `moon_eclipse_enabled: true` is refused where it is used. The conical shadow left
   the Moon out.
 - `Sidereon.Lambert.solve/7` refuses a direction of energy other than `0` without
   revolutions, with `{:error, {:energy_without_revolutions, message}}`. It had no
   effect.
-- `:galileo_ionosphere` of a solve with an SP3 product, and the atmosphere options that
-  `Sidereon.GNSS.DGNSS.position/6` has no use for, are refused. They had no effect.
+- `:galileo_ionosphere` of a solve with an SP3 product, and the atmospheric corrections
+  of `Sidereon.GNSS.DGNSS.position/6`, which never applies them, are refused. They had
+  no effect.
 - The RTK solves from RINEX observations take a setting directly or in `:arc_options`;
   one of the two was ignored. Two different values are refused.
 - `Sidereon.GNSS.RTK.solve_static_arc/2` applies the tolerances and the iteration limit

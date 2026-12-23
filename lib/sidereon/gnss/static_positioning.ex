@@ -9,7 +9,7 @@ defmodule Sidereon.GNSS.StaticPositioning do
   the core solver.
   """
 
-  use Sidereon.Validation.OptionKeys, nil: :unstated
+  use Sidereon.Validation.OptionKeys
 
   alias Sidereon.Constants
   alias Sidereon.CoreDefaults
@@ -259,7 +259,7 @@ defmodule Sidereon.GNSS.StaticPositioning do
   """
   @spec solve(SP3.t() | Broadcast.t(), [epoch_request()], keyword()) ::
           {:ok, Solution.t()} | {:error, static_solve_error()}
-  @option_keys @solve_option_keys
+  @option_keys {@solve_option_keys, epochs: 1}
   def solve(source, epochs, opts \\ [])
 
   def solve(%SP3{handle: handle}, epochs, opts) when is_list(epochs) do

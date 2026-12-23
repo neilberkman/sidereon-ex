@@ -52,6 +52,7 @@ defmodule Sidereon.GNSS.SP3 do
   alias Sidereon.NIF
   alias Sidereon.NifCall
   alias Sidereon.Validation.Numbers
+  alias Sidereon.Validation.OptionKeys
 
   @enforce_keys [:handle, :time_scale, :coverage_start, :coverage_end]
   defstruct [:handle, :time_scale, :coverage_start, :coverage_end]
@@ -744,12 +745,14 @@ defmodule Sidereon.GNSS.SP3 do
   defp continuity_decision("accept"), do: :accept
   defp continuity_decision("refuse"), do: :refuse
 
+  # `nil` switches these two checks off.
+  @nil_continuity_options [:orbit_class, :residual_tolerance_m]
   @continuity_option_keys [:orbit_class, :max_speed_m_s, :residual_tolerance_m, :gap_threshold_factor]
 
   defp normalize_continuity_options(opts) when is_list(opts) do
     if Keyword.keyword?(opts) do
-      case Enum.find(Keyword.keys(opts), &(&1 not in @continuity_option_keys)) do
-        nil ->
+      case OptionKeys.only(opts, @continuity_option_keys, @nil_continuity_options) do
+        {:ok, opts} ->
           with {:ok, orbit_class, max_speed_m_s} <- normalize_continuity_speed_bound(opts),
                {:ok, tolerance} <-
                  normalize_continuity_nonnegative_bound(
@@ -760,8 +763,8 @@ defmodule Sidereon.GNSS.SP3 do
             {:ok, orbit_class, max_speed_m_s, tolerance, gap_factor}
           end
 
-        unknown ->
-          {:error, {:invalid_option, unknown}}
+        {:unknown, key} ->
+          {:error, {:invalid_option, key}}
       end
     else
       {:error, {:bad_continuity_options, opts}}
@@ -1672,7 +1675,8 @@ defmodule Sidereon.GNSS.SP3 do
     * `:helmert`: enable catalog Helmert reconciliation for known ITRF/IGS
       labels
     * `:verify_continuity`: `false` (default), `true` for the standard options,
-      or continuity options with `:orbit_class` and `:residual_tolerance_m`
+      or continuity options with `:orbit_class` and `:residual_tolerance_m`,
+      where `nil` disables the check as in `check_continuity/2`
     * `:provenance`: `nil` (default, none recorded), `:summary` or `:full`
   """
   @spec merge([t()], keyword()) :: {:ok, t(), map()} | {:error, term()}
@@ -2367,11 +2371,16 @@ defmodule Sidereon.GNSS.SP3 do
     :provenance
   ]
 
+  defp stated_merge_policy(opts) do
+    with {:unknown, _key} <- OptionKeys.only(opts, @merge_policy_keys),
+         do: {:error, {:invalid_merge_policy, :unknown_option}}
+  end
+
   defp normalize_merge_policy(opts) when is_list(opts) do
     keys = Keyword.keys(opts)
 
     with true <- Keyword.keyword?(opts) || {:error, {:invalid_merge_policy, :not_keyword}},
-         true <- Enum.all?(keys, &(&1 in @merge_policy_keys)) || {:error, {:invalid_merge_policy, :unknown_option}},
+         {:ok, opts} <- stated_merge_policy(opts),
          true <- length(keys) == MapSet.size(MapSet.new(keys)) || {:error, {:invalid_merge_policy, :duplicate_option}},
          {:ok, position_tolerance_m} <-
            normalize_nonnegative_float(
@@ -2577,13 +2586,15 @@ defmodule Sidereon.GNSS.SP3 do
 
   defp normalize_outlier_reject(value) when is_list(value) do
     if Keyword.keyword?(value) and length(Keyword.keys(value)) == MapSet.size(MapSet.new(Keyword.keys(value))) do
-      value |> Map.new() |> normalize_outlier_reject()
+      value |> OptionKeys.stated() |> Map.new() |> normalize_outlier_reject()
     else
       {:error, {:invalid_outlier_reject, value}}
     end
   end
 
-  defp normalize_outlier_reject(%{} = value) do
+  defp normalize_outlier_reject(%{} = stated) do
+    value = OptionKeys.stated(stated)
+
     case value do
       %{position_tolerance_m: position_m, clock_tolerance_s: clock_s} when map_size(value) == 2 ->
         with {:ok, position_m} <- normalize_nonnegative_float(position_m, :outlier_position_tolerance_m),

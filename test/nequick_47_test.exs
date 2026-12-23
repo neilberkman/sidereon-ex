@@ -117,9 +117,11 @@ defmodule Sidereon.Nequick47Test do
     assert Ionosphere.nequick_g_stec(@coeffs, @ray) == Ionosphere.nequick_g_stec(@coeffs, @ray, [])
     assert Ionosphere.nequick_g_delay(@coeffs, @ray, @e1_hz) == Ionosphere.nequick_g_delay(@coeffs, @ray, @e1_hz, [])
 
+    unstated = [nequick_g_arithmetic: nil]
+    assert Ionosphere.nequick_g_stec(@coeffs, @ray) == Ionosphere.nequick_g_stec(@coeffs, @ray, unstated)
+
     for {opts, key} <- [
           {[nequick_g_arithmetic: :quick], :nequick_g_arithmetic},
-          {[nequick_g_arithmetic: nil], :nequick_g_arithmetic},
           {[arithmetic: :fast], :arithmetic}
         ] do
       assert {:error, {:invalid_option, ^key}} = Ionosphere.nequick_g_stec(@coeffs, @ray, opts)
@@ -297,7 +299,12 @@ defmodule Sidereon.Nequick47Test do
         ] do
       assert {:ok, _} = result = solve.(c.opts)
       assert solve.([nequick_g_arithmetic: :exact] ++ c.opts) == result
-      assert solve.([nequick_g_arithmetic: :fast] ++ c.opts) == {:error, {:invalid_option, :nequick_g_arithmetic}}
+
+      # The refusal names the correction where that is off, and the setting where it is on.
+      assert solve.([nequick_g_arithmetic: :fast] ++ c.opts) in [
+               {:error, {:option_requires, :nequick_g_arithmetic, :ionosphere}},
+               {:error, {:invalid_option, :nequick_g_arithmetic}}
+             ]
     end
   end
 

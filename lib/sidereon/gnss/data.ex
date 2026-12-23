@@ -669,8 +669,8 @@ defmodule Sidereon.GNSS.Data do
   def fetch_celestrak_gp(query, format \\ :json, opts \\ [])
 
   def fetch_celestrak_gp(query, opts, []) when is_list(opts) do
-    {format, opts} = Keyword.pop(opts, :format, :json)
-    fetch_celestrak_gp(query, format, opts)
+    {format, opts} = Keyword.pop(opts, :format)
+    fetch_celestrak_gp(query, format || :json, opts)
   end
 
   def fetch_celestrak_gp(query, format, opts) do
@@ -694,8 +694,8 @@ defmodule Sidereon.GNSS.Data do
   def fetch_constellation(system, format \\ :json, opts \\ [])
 
   def fetch_constellation(system, opts, []) when is_list(opts) do
-    {format, opts} = Keyword.pop(opts, :format, :json)
-    fetch_constellation(system, format, opts)
+    {format, opts} = Keyword.pop(opts, :format)
+    fetch_constellation(system, format || :json, opts)
   end
 
   def fetch_constellation(system, format, opts) do

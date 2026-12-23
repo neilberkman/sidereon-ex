@@ -6,7 +6,7 @@ defmodule Sidereon.Astro.Observe do
   targets, and caller-supplied barycentric states.
   """
 
-  use Sidereon.Validation.OptionKeys, nil: :unstated
+  use Sidereon.Validation.OptionKeys
 
   alias Sidereon.Ephemeris
   alias Sidereon.NIF

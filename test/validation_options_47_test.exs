@@ -24,6 +24,7 @@ defmodule Sidereon.ValidationOptions47Test do
   alias Sidereon.GNSS.Time.{Ccsds, ExactEpoch, Iso8601, RtklibEpoch}
   alias Sidereon.ILS
   alias Sidereon.LeastSquares
+  alias Sidereon.OptionProbe
   alias Sidereon.Terrain
   alias Sidereon.TerrainHorizon
   alias Sidereon.TerrainHorizon.HorizonStation
@@ -242,7 +243,14 @@ defmodule Sidereon.ValidationOptions47Test do
       # 2. Unknown option name refused
       assert_error_mentions(fun.(bogus_option_name: true), :bogus_option_name, "#{label} (unknown)")
 
-      # 3. Option of another mode/policy refused with its name
+      # 3. An option that is nil is not stated
+      plain = OptionProbe.outcome(fn -> fun.([]) end)
+
+      for key <- OptionProbe.keys(fun) do
+        assert OptionProbe.outcome(fn -> fun.([{key, nil}]) end) == plain, "#{label} (#{key}: nil)"
+      end
+
+      # 4. Option of another mode/policy refused with its name
       assert_error_mentions(fun.([{cross_key, cross_val}]), cross_key, "#{label} (cross-mode)")
     end
 
@@ -263,7 +271,6 @@ defmodule Sidereon.ValidationOptions47Test do
       [1],
       [{1, 0}],
       %URI{},
-      nil,
       %{1 => 1 <<< 100},
       %{1 => :nan},
       %{-1 => 0},

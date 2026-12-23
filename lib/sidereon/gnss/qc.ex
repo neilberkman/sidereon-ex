@@ -8,7 +8,7 @@ defmodule Sidereon.GNSS.QC do
   unchanged public result maps.
   """
 
-  use Sidereon.Validation.OptionKeys, nil: :unstated
+  use Sidereon.Validation.OptionKeys
 
   alias Sidereon.Constants
   alias Sidereon.CoreDefaults

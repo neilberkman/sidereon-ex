@@ -807,7 +807,7 @@ defmodule Sidereon.GNSS.Fusion do
           {:ok, StrapdownMechanizer.t()} | {:error, term()}
   @option_keys {[:imu_model, :mechanization], other: :strings}
   def new_strapdown_mechanizer(state, opts \\ []) do
-    with :ok <- nested_keys(opts, imu_model: @imu_model_keys, mechanization: [:coning_correction]),
+    with {:ok, opts} <- nested_keys(opts, imu_model: @imu_model_keys, mechanization: [:coning_correction]),
          do: strapdown_mechanizer(state, opts)
   end
 
@@ -862,7 +862,7 @@ defmodule Sidereon.GNSS.Fusion do
           {:ok, ImuSimulator.t()} | {:error, term()}
   @option_keys {@new_imu_simulator_keys, other: :strings}
   def new_imu_simulator(spec, opts \\ []) do
-    with :ok <- simulator_keys(opts), do: imu_simulator(spec, imu_simulation_options_term(opts))
+    with {:ok, opts} <- simulator_keys(opts), do: imu_simulator(spec, imu_simulation_options_term(opts))
   end
 
   defp imu_simulator(spec, options) do
@@ -917,7 +917,7 @@ defmodule Sidereon.GNSS.Fusion do
           {:ok, SimulatedImuSequence.t()} | {:error, term()}
   @option_keys {@new_imu_simulator_keys, other: :strings}
   def simulate_imu_samples(trajectory, spec, opts \\ []) when is_list(trajectory) do
-    with :ok <- simulator_keys(opts),
+    with {:ok, opts} <- simulator_keys(opts),
          {:ok, sequence} <-
            NIF.fusion_simulate_imu_samples(
              Enum.map(trajectory, &nav_state_term/1),
@@ -937,7 +937,7 @@ defmodule Sidereon.GNSS.Fusion do
   def simulate_imu_samples_from_increments(increments, spec, opts \\ []) when is_list(increments) do
     terms = Enum.map(increments, &corrected_increment_term/1)
 
-    with :ok <- simulator_keys(opts),
+    with {:ok, opts} <- simulator_keys(opts),
          {:ok, sequence} <-
            NIF.fusion_simulate_imu_samples_from_increments(
              terms,
@@ -1369,7 +1369,7 @@ defmodule Sidereon.GNSS.Fusion do
   end
 
   defp config_term(config) do
-    keys!(config, [:imu_spec | @filter_config_keys])
+    config = keys!(config, [:imu_spec | @filter_config_keys])
 
     # What `filter_config/2` returned comes out of it unchanged.
     config = filter_config(field(config, :imu_spec, :mems), without(config, :imu_spec))
@@ -1478,7 +1478,7 @@ defmodule Sidereon.GNSS.Fusion do
   end
 
   defp normalize_imu_model(model) do
-    keys!(model, @imu_model_keys)
+    model = keys!(model, @imu_model_keys)
 
     %{
       bias: %{
@@ -1503,15 +1503,16 @@ defmodule Sidereon.GNSS.Fusion do
   end
 
   defp normalize_loose_config(config) do
-    keys!(config, [
-      :lever_arm_body_m,
-      :update_options,
-      :fix_status_weighting,
-      :measurement_reweighting,
-      :prediction_adaptation,
-      :stationary_updates,
-      :non_holonomic
-    ])
+    config =
+      keys!(config, [
+        :lever_arm_body_m,
+        :update_options,
+        :fix_status_weighting,
+        :measurement_reweighting,
+        :prediction_adaptation,
+        :stationary_updates,
+        :non_holonomic
+      ])
 
     %{
       lever_arm_body_m: vec3(field(config, :lever_arm_body_m, {0.0, 0.0, 0.0})),
@@ -1525,16 +1526,17 @@ defmodule Sidereon.GNSS.Fusion do
   end
 
   defp normalize_tight_config(config) do
-    keys!(config, [
-      :lever_arm_body_m,
-      :light_time,
-      :sagnac,
-      :initial_clock_bias_variance_m2,
-      :initial_clock_drift_variance_m2_s2,
-      :clock_bias_random_walk_m2_s,
-      :clock_drift_random_walk_m2_s3,
-      :update_options
-    ])
+    config =
+      keys!(config, [
+        :lever_arm_body_m,
+        :light_time,
+        :sagnac,
+        :initial_clock_bias_variance_m2,
+        :initial_clock_drift_variance_m2_s2,
+        :clock_bias_random_walk_m2_s,
+        :clock_drift_random_walk_m2_s3,
+        :update_options
+      ])
 
     %{
       lever_arm_body_m: vec3(field(config, :lever_arm_body_m, {0.0, 0.0, 0.0})),
@@ -1549,7 +1551,7 @@ defmodule Sidereon.GNSS.Fusion do
   end
 
   defp normalize_ekf_options(options) do
-    keys!(options, [:joint_innovation_gate_probability, :innovation_gate])
+    options = keys!(options, [:joint_innovation_gate_probability, :innovation_gate])
 
     %{
       joint_innovation_gate_probability: field(options, :joint_innovation_gate_probability, nil),
@@ -1558,7 +1560,7 @@ defmodule Sidereon.GNSS.Fusion do
   end
 
   defp normalize_ukf_options(options) do
-    keys!(options, [:alpha, :beta, :kappa, :joint_innovation_gate_probability, :innovation_gate])
+    options = keys!(options, [:alpha, :beta, :kappa, :joint_innovation_gate_probability, :innovation_gate])
 
     %{
       alpha: field(options, :alpha, 0.5) / 1.0,
@@ -1572,7 +1574,7 @@ defmodule Sidereon.GNSS.Fusion do
   defp normalize_innovation_gate(nil), do: nil
 
   defp normalize_innovation_gate(gate) do
-    keys!(gate, [:threshold_sigma, :min_rows])
+    gate = keys!(gate, [:threshold_sigma, :min_rows])
     %{threshold_sigma: field!(gate, :threshold_sigma) / 1.0, min_rows: field(gate, :min_rows, 1)}
   end
 
@@ -1814,21 +1816,25 @@ defmodule Sidereon.GNSS.Fusion do
 
   # The settings below an option hold the same rule as the options themselves.
   defp keys!(options, keys) do
-    case OptionKeys.check(options, keys, :strings) do
-      :ok -> :ok
+    case OptionKeys.nested(options, keys, :strings) do
+      {:ok, stated} -> stated
       {:error, reason} -> raise ArgumentError, OptionKeys.message(reason)
     end
   end
 
   defp nested_keys(opts, nested) do
-    Enum.reduce_while(nested, :ok, fn {key, keys}, :ok ->
-      case OptionKeys.check(field(opts, key, []), keys, :strings) do
-        :ok -> {:cont, :ok}
+    Enum.reduce_while(nested, {:ok, opts}, fn {key, keys}, {:ok, opts} ->
+      case OptionKeys.nested(field(opts, key, []), keys, :strings) do
+        {:ok, stated} -> {:cont, {:ok, replace(opts, key, stated)}}
         {:error, {:invalid_option, :opts}} -> {:halt, {:error, {:invalid_option, key}}}
         {:error, _reason} = error -> {:halt, error}
       end
     end)
   end
+
+  defp replace(options, key, value) when is_list(options), do: Keyword.replace(options, key, value)
+
+  defp replace(options, key, value), do: options |> Map.replace(key, value) |> Map.replace(Atom.to_string(key), value)
 
   defp without(options, key) when is_list(options), do: Keyword.delete(options, key)
   defp without(options, key), do: Map.drop(options, [key, Atom.to_string(key)])

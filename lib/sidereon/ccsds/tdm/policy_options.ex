@@ -1,6 +1,8 @@
 defmodule Sidereon.CCSDS.TDM.PolicyOptions do
   @moduledoc false
 
+  alias Sidereon.Validation.OptionKeys
+
   # The one place a TDM reader or writer policy is read from caller options.
   #
   # Both policies are a set of axes, each `:strict` or `:forgive`. A key left
@@ -35,9 +37,9 @@ defmodule Sidereon.CCSDS.TDM.PolicyOptions do
   def to_nif_map(policy), do: Map.from_struct(policy)
 
   defp validate(module, keys, opts) do
-    case Enum.reject(Map.keys(opts), &(&1 in keys)) do
-      [] -> choices(module, keys, opts)
-      [key | _rest] -> {:error, {:unknown_policy_key, key}}
+    case OptionKeys.only(opts, keys) do
+      {:ok, opts} -> choices(module, keys, opts)
+      {:unknown, key} -> {:error, {:unknown_policy_key, key}}
     end
   end
 

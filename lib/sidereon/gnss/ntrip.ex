@@ -15,7 +15,7 @@ defmodule Sidereon.GNSS.Ntrip do
   instead. The checks cannot be switched off.
   """
 
-  use Sidereon.Validation.OptionKeys, nil: :unstated
+  use Sidereon.Validation.OptionKeys
 
   alias Sidereon.GNSS.Ntrip
   alias Sidereon.GNSS.SSR
@@ -555,7 +555,7 @@ defmodule Sidereon.GNSS.Ntrip do
     either.
     """
 
-    use Sidereon.Validation.OptionKeys, nil: :unstated
+    use Sidereon.Validation.OptionKeys
     use GenServer
 
     alias Sidereon.NIF
@@ -906,7 +906,7 @@ defmodule Sidereon.GNSS.Ntrip do
     defp now_ms, do: System.monotonic_time(:millisecond)
 
     defp backoff_ms(opts, attempt) do
-      policy = opts |> Keyword.get(:reconnect, %{}) |> Enum.to_list() |> OptionKeys.stated() |> Map.new()
+      policy = opts |> Keyword.get(:reconnect, %{}) |> OptionKeys.stated() |> Map.new()
       initial = Map.get(policy, :initial_s, 1.0)
       factor = Map.get(policy, :factor, 2.0)
       cap = Map.get(policy, :cap_s, 60.0)

@@ -1486,7 +1486,7 @@ defmodule Sidereon.GNSS.RTK do
   @spec solve_rtk_float(map()) :: {:ok, FloatBaselineSolution.t()} | {:error, term()}
   @option_keys {@direct_float_keys, other: true}
   def solve_rtk_float(config) when is_map(config) do
-    with :ok <- nested_config(config),
+    with {:ok, config} <- nested_config(config),
          {:ok, epochs} <- direct_epochs(config),
          {:ok, base} <- direct_base(config),
          {:ok, ambiguity_ids} <- direct_ambiguity_ids(config),
@@ -1531,7 +1531,7 @@ defmodule Sidereon.GNSS.RTK do
   @spec solve_rtk_fixed(map()) :: {:ok, FixedBaselineSolution.t()} | {:error, term()}
   @option_keys {@direct_fixed_keys, other: true}
   def solve_rtk_fixed(config) when is_map(config) do
-    with :ok <- nested_config(config),
+    with {:ok, config} <- nested_config(config),
          {:ok, epochs} <- direct_epochs(config),
          {:ok, base} <- direct_base(config),
          {:ok, ambiguity_ids} <- direct_ambiguity_ids(config),
@@ -1650,7 +1650,7 @@ defmodule Sidereon.GNSS.RTK do
   def solve_arc(%RinexArc{} = arc, config) when is_map(config), do: solve_arc(RinexArc.to_epochs(arc), config)
 
   def solve_arc(epochs, config) when is_list(epochs) and is_map(config) do
-    with :ok <- nested_config(config),
+    with {:ok, config} <- nested_config(config),
          {:ok, solution} <- NIF.rtk_solve_arc(Enum.map(epochs, &arc_epoch_term/1), arc_config_term(config)) do
       {:ok, decode_arc_solution(solution)}
     end
@@ -1670,7 +1670,7 @@ defmodule Sidereon.GNSS.RTK do
     do: solve_static_arc(RinexArc.to_epochs(arc), config)
 
   def solve_static_arc(epochs, config) when is_list(epochs) and is_map(config) do
-    with :ok <- nested_config(config),
+    with {:ok, config} <- nested_config(config),
          :ok <- static_settings(config),
          {:ok, solution} <-
            NIF.rtk_solve_static_arc(Enum.map(epochs, &arc_epoch_term/1), static_arc_config_term(config)) do
@@ -1691,7 +1691,7 @@ defmodule Sidereon.GNSS.RTK do
   @spec update_epoch(ArcState.t(), map(), map()) :: {:ok, map()} | {:error, term()}
   @option_keys {@arc_config_keys, other: true}
   def update_epoch(%ArcState{} = state, epoch, config) when is_map(epoch) and is_map(config) do
-    with :ok <- nested_config(config), do: updated_epoch(state, epoch, config)
+    with {:ok, config} <- nested_config(config), do: updated_epoch(state, epoch, config)
   end
 
   defp updated_epoch(state, epoch, config) do
@@ -1747,7 +1747,7 @@ defmodule Sidereon.GNSS.RTK do
     do: fix_wide_lane_rtk_arc(DualFrequencyRinexArc.baseline_epochs(arc), config)
 
   def fix_wide_lane_rtk_arc(epochs, config) when is_list(epochs) and is_map(config) do
-    with :ok <- wide_lane_nested(config),
+    with {:ok, config} <- wide_lane_nested(config),
          :ok <- ensure_nonempty_epochs(epochs),
          {:ok, normalized_epochs} <- normalize_dual_baseline_epochs(epochs) do
       case NIF.rtk_fix_wide_lane_arc(
@@ -1816,9 +1816,9 @@ defmodule Sidereon.GNSS.RTK do
   end
 
   defp solve_wide_lane_fixed_sequential_arc(epochs, wide, ionosphere, arc) do
-    with :ok <- OptionKeys.check(arc, @arc_config_keys, true),
-         :ok <- nested_config(arc),
-         :ok <- wide_lane_nested(wide),
+    with {:ok, arc} <- OptionKeys.nested(arc, @arc_config_keys),
+         {:ok, arc} <- nested_config(arc),
+         {:ok, wide} <- wide_lane_nested(wide),
          :ok <- ensure_nonempty_epochs(epochs),
          {:ok, normalized} <- normalize_dual_baseline_epochs(epochs) do
       case NIF.rtk_solve_wide_lane_fixed_arc(
@@ -1871,10 +1871,10 @@ defmodule Sidereon.GNSS.RTK do
   def solve_wide_lane_fixed_static_arc(epochs, wide, ionosphere, static_config)
       when is_list(epochs) and is_map(wide) and is_map(ionosphere) and is_map(static_config) and
              not is_struct(static_config, ArcConfig) do
-    with :ok <- OptionKeys.check(static_config, @static_arc_config_keys, true),
-         :ok <- nested_config(static_config),
+    with {:ok, static_config} <- OptionKeys.nested(static_config, @static_arc_config_keys),
+         {:ok, static_config} <- nested_config(static_config),
          :ok <- static_settings(static_config),
-         :ok <- wide_lane_nested(wide),
+         {:ok, wide} <- wide_lane_nested(wide),
          :ok <- ensure_nonempty_epochs(epochs),
          {:ok, normalized} <- normalize_dual_baseline_epochs(epochs) do
       case NIF.rtk_solve_wide_lane_fixed_static_arc(
@@ -2324,12 +2324,11 @@ defmodule Sidereon.GNSS.RTK do
     {"map", 0.0, arc_float_pairs(values)}
   end
 
-  defp rinex_opts_map(opts) when is_struct(opts), do: {:ok, opts}
-  defp rinex_opts_map(opts) when is_map(opts), do: {:ok, opts |> Map.to_list() |> OptionKeys.stated() |> Map.new()}
+  defp rinex_opts_map(opts) when is_map(opts), do: {:ok, opts}
 
   defp rinex_opts_map(opts) when is_list(opts) do
     if Keyword.keyword?(opts),
-      do: {:ok, opts |> OptionKeys.stated() |> Map.new()},
+      do: {:ok, Map.new(opts)},
       else: {:error, {:invalid_option, :opts}}
   end
 
@@ -2474,7 +2473,7 @@ defmodule Sidereon.GNSS.RTK do
   defp rinex_model(opts) do
     model = Map.get(opts, :model, default_rinex_model())
 
-    with :ok <- OptionKeys.check(model, @model_keys, true),
+    with {:ok, model} <- OptionKeys.nested(model, @model_keys),
          {:ok, model_term} <- direct_model(%{model: model}),
          {:ok, weights} <- direct_weights(%{model: model}) do
       {:ok, model, model_term, weights}
@@ -2518,8 +2517,8 @@ defmodule Sidereon.GNSS.RTK do
   defp rinex_nested_options(opts, key), do: nested_options(Map.get(opts, key, %{}), key)
 
   defp nested_options(value, key) when is_map(value) or is_list(value) do
-    case OptionKeys.check(value, Map.fetch!(@rinex_nested_keys, key), true) do
-      :ok -> {:ok, Map.new(config_map(value))}
+    case OptionKeys.nested(value, Map.fetch!(@rinex_nested_keys, key)) do
+      {:ok, stated} -> {:ok, Map.new(config_map(stated))}
       {:error, {:invalid_option, :opts}} -> {:error, {:invalid_option, key}}
       {:error, _reason} = error -> error
     end
@@ -2948,24 +2947,23 @@ defmodule Sidereon.GNSS.RTK do
   defp nested_config(config, keys \\ @nested_config_keys)
 
   defp nested_config(%StaticArcConfig{arc: arc} = config, keys) when is_map(arc) do
-    with :ok <- OptionKeys.check(arc, @arc_config_keys, true),
-         :ok <- nested_config(arc, keys),
-         do: nested_config(Map.from_struct(%{config | arc: nil}), keys)
+    with {:ok, arc} <- OptionKeys.nested(arc, @arc_config_keys),
+         {:ok, arc} <- nested_config(arc, keys),
+         {:ok, config} <- nested_config(Map.from_struct(%{config | arc: nil}), keys),
+         do: {:ok, struct!(StaticArcConfig, %{config | arc: arc})}
   end
 
   defp nested_config(config, keys) do
-    config
-    |> config_map()
-    |> Enum.reduce_while(:ok, fn {name, value}, :ok ->
-      case keys do
-        %{^name => known} when is_map(value) or is_list(value) ->
-          case OptionKeys.check(value, known, true) do
-            :ok -> {:cont, :ok}
+    Enum.reduce_while(keys, {:ok, config}, fn {name, known}, {:ok, config} ->
+      case config do
+        %{^name => value} when is_map(value) or is_list(value) ->
+          case OptionKeys.nested(value, known) do
+            {:ok, stated} -> {:cont, {:ok, Map.put(config, name, stated)}}
             error -> {:halt, error}
           end
 
         _ ->
-          {:cont, :ok}
+          {:cont, {:ok, config}}
       end
     end)
   end
@@ -3271,7 +3269,7 @@ defmodule Sidereon.GNSS.RTK do
   defp config_map(%{__struct__: _} = config), do: Map.from_struct(config)
   defp config_map(config), do: config
 
-  defp option_value(options, key), do: Map.fetch!(config_map(options), key)
+  defp option_value(options, key), do: Map.get(config_map(options), key)
 
   defp option_label(value) when is_atom(value), do: Atom.to_string(value)
   defp option_label(value) when is_binary(value), do: value
@@ -3488,7 +3486,7 @@ defmodule Sidereon.GNSS.RTK do
 
   def double_differences(base_observations, rover_observations, opts)
       when is_list(base_observations) and is_list(rover_observations) do
-    with :ok <- validate_options(opts, @double_difference_options),
+    with {:ok, opts} <- stated_options(opts, @double_difference_options),
          {:ok, base} <-
            normalize_observation_terms(base_observations, :invalid_base_observations),
          {:ok, rover} <-
@@ -3568,20 +3566,7 @@ defmodule Sidereon.GNSS.RTK do
   defp ensure_nonempty_epochs([]), do: {:error, :no_epochs}
   defp ensure_nonempty_epochs(_epochs), do: :ok
 
-  defp validate_options(opts, allowed) when is_list(opts) do
-    if Keyword.keyword?(opts) do
-      allowed = MapSet.new(allowed)
-
-      case Enum.find(Keyword.keys(opts), &(not MapSet.member?(allowed, &1))) do
-        nil -> :ok
-        key -> {:error, {:invalid_option, key}}
-      end
-    else
-      {:error, {:invalid_option, :opts}}
-    end
-  end
-
-  defp validate_options(_opts, _allowed), do: {:error, {:invalid_option, :opts}}
+  defp stated_options(opts, keys), do: OptionKeys.nested(opts, keys, false)
 
   defp normalize_dual_baseline_epochs(epochs) do
     epochs
@@ -3657,7 +3642,7 @@ defmodule Sidereon.GNSS.RTK do
       min_epochs: Map.fetch!(options, :min_epochs),
       tolerance_cycles: Map.fetch!(options, :tolerance_cycles) / 1.0,
       skip_short_fragments: Map.fetch!(options, :skip_short_fragments),
-      cycle_slip: dual_cycle_slip_config_term(Map.fetch!(config, :cycle_slip))
+      cycle_slip: dual_cycle_slip_config_term(Map.get(config, :cycle_slip))
     }
   end
 
@@ -3681,7 +3666,7 @@ defmodule Sidereon.GNSS.RTK do
     config = config_map(config)
 
     %{
-      policy: arc_cycle_slip_policy_term(Map.fetch!(config, :policy)),
+      policy: arc_cycle_slip_policy_term(Map.get(config, :policy)),
       gf_threshold_m: CoreDefaults.option(config, :gf_threshold_m, :cycle_slip, :gf_threshold_m) / 1.0,
       mw_threshold_cycles: CoreDefaults.option(config, :mw_threshold_cycles, :cycle_slip, :mw_threshold_cycles) / 1.0,
       min_arc_gap_s: CoreDefaults.option(config, :min_arc_gap_s, :cycle_slip, :min_arc_gap_s) / 1.0

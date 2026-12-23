@@ -102,10 +102,10 @@ defmodule Sidereon.Drag do
   Estimate the time until the state decays to the reentry altitude.
 
   Options: `:force_model` (`:j2`, two-body gravity with J2, or `:twobody`; default `:j2`), `:mu_km3_s2`
-  (optional gravitational parameter override in km³/s², default `nil`),
+  (optional gravitational parameter override in km³/s²),
   `:integrator` (`:dp54` or `:rk4`, which run directly when stated), `:method`
   (`:automatic`, `:runge_kutta_4`, `:dormand_prince_54`, `:dormand_prince_853`,
-  or `:default` / `nil` to use `:integrator` directly; a stated `:method` takes
+  or `:default` to use `:integrator` directly; a stated `:method` takes
   precedence over `:integrator`, and with neither option the method is
   `:automatic`), `:abs_tol` (default `1.0e-9`),
   `:rel_tol` (default `1.0e-12`; read by DP54, while DP853 derives its relative

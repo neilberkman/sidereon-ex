@@ -12,7 +12,7 @@ defmodule Sidereon.GNSS.SBAS do
   either fresh correction can be used on its own.
   """
 
-  use Sidereon.Validation.OptionKeys, nil: :unstated
+  use Sidereon.Validation.OptionKeys
 
   alias __MODULE__.{ProtectionGeometry, SbasErrorModel, SbasKMultipliers, SbasPlError, SbasProtection}
   alias Sidereon.Constants
@@ -30,7 +30,6 @@ defmodule Sidereon.GNSS.SBAS do
   alias Sidereon.NIF
   alias Sidereon.NifCall
   alias Sidereon.Validation.{NativeResult, Numbers, Options, Terms}
-  alias Sidereon.Validation.OptionKeys
 
   @default_initial_guess {0.0, 0.0, 0.0, 0.0}
   @default_alpha {0.0, 0.0, 0.0, 0.0}
@@ -1866,13 +1865,10 @@ defmodule Sidereon.GNSS.SBAS do
   defp sbas_exact_civil_epoch(_epoch), do: {:error, :invalid_epoch}
 
   defp sbas_iono_options(opts) do
-    # The variance model is that of the ionospheric correction.
-    idle = if Keyword.get(opts, :ionosphere, true), do: [], else: [:sbas_iono_variance_model]
     grid_opt = Keyword.get(opts, :sbas_iono_grid)
     model_opt = Keyword.get(opts, :sbas_iono_variance_model)
 
-    with :ok <- OptionKeys.idle(opts, idle),
-         {:ok, grid_handle} <- validate_iono_grid_opt(grid_opt),
+    with {:ok, grid_handle} <- validate_iono_grid_opt(grid_opt),
          {:ok, model} <- validate_optional_variance_model(model_opt) do
       {:ok, grid_handle, model}
     end
