@@ -14,6 +14,7 @@ mod atoms {
         non_positive_time_of_flight,
         degenerate_geometry,
         non_finite_value,
+        energy_without_revolutions,
     }
 }
 
@@ -34,6 +35,17 @@ pub(crate) fn lambert_battin_impl<'a>(
     let r1a = [r1.0, r1.1, r1.2];
     let r2a = [r2.0, r2.1, r2.2];
     let v1a = [v1.0, v1.1, v1.2];
+
+    // One orbit exists without revolutions, so there is nothing to choose.
+    if nrev == 0 && de != 0 {
+        let message = "the direction of energy selects between the two orbits with revolutions, \
+                       and nrev is 0";
+        return (
+            atoms::error(),
+            (atoms::energy_without_revolutions(), message),
+        )
+            .encode(env);
+    }
 
     let dm = if dm == 0 {
         DirectionOfMotion::Short

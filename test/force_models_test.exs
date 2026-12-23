@@ -276,6 +276,36 @@ defmodule Sidereon.ForceModelsTest do
             }} = Ecom2SolarRadiationPressure.acceleration_with_sun(ecom2, position, velocity, sun)
   end
 
+  test "a conical shadow beside a stated lunar eclipse contradicts itself" do
+    initial = {0.0, {7000.0, 0.0, 0.0}, {0.0, 7.5, 0.0}}
+    {:ok, solar} = SolarRadiationPressure.new(1.3, 0.02)
+    {:ok, spacecraft} = SolarRadiationPressure.with_pressure_and_spacecraft(1.3, 20.0, 1000.0, 4.56e-6, 1.495978707e11)
+    {:ok, ecom1} = Ecom1SolarRadiationPressure.new(%Ecom1Coefficients{d0: 1.3e-9})
+    {:ok, ecom2} = Ecom2SolarRadiationPressure.d2b1(%Ecom2D2b1Coefficients{d0: 2.0e-9})
+
+    for %module{} = model <- [solar, spacecraft, ecom1, ecom2] do
+      both = %{model | shadow_function: :conical, moon_eclipse_enabled: true}
+
+      for refusal <- [Forces.acceleration(both, initial), module.with_shadow_function(both, :conical)] do
+        assert {:error, %PropagationError{kind: :invalid_input, message: message}} = refusal
+        assert message =~ "shadow_function conical"
+        assert message =~ "moon_eclipse_enabled true"
+      end
+
+      # Not stated, the conical shadow switches it off; the setters replace the other setting.
+      unstated = %{both | moon_eclipse_enabled: nil}
+      assert {:ok, _} = accelerated = Forces.acceleration(unstated, initial)
+      assert Forces.acceleration(%{both | moon_eclipse_enabled: false}, initial) == accelerated
+      assert %{moon_eclipse_enabled: false} = conical = module.with_shadow_function(model, :conical)
+      assert module.with_moon_eclipse(conical, true) == model
+    end
+
+    both = %{solar | shadow_function: :conical, moon_eclipse_enabled: true}
+    assert {:error, refusal} = Propagator.propagate_state(initial, [30.0], forces: [both])
+    assert inspect(refusal) =~ "shadow_function conical"
+    assert {:ok, _} = Propagator.propagate_state(initial, [30.0], forces: [%{both | moon_eclipse_enabled: nil}])
+  end
+
   test "force-model failures retain the rejected eclipse input" do
     assert {:ok, model} = SolarRadiationPressure.new(1.25, 0.02)
 

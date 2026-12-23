@@ -196,6 +196,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     `combine: :precedence`;
   - `:cacertfile` of the NTRIP functions without `:tls`, and `:mountpoint` and an
     unused `:http_client` of `Sidereon.GNSS.Ntrip.sourcetable/2`.
+- A solar radiation pressure model that states `shadow_function: :conical` and
+  `moon_eclipse_enabled: true` is refused where it is used. The conical shadow left
+  the Moon out.
+- `Sidereon.Lambert.solve/7` refuses a direction of energy other than `0` without
+  revolutions, with `{:error, {:energy_without_revolutions, message}}`. It had no
+  effect.
 - `:galileo_ionosphere` of a solve with an SP3 product, and the atmosphere options that
   `Sidereon.GNSS.DGNSS.position/6` has no use for, are refused. They had no effect.
 - The RTK solves from RINEX observations take a setting directly or in `:arc_options`;

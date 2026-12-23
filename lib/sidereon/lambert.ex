@@ -20,6 +20,7 @@ defmodule Sidereon.Lambert do
           | :non_positive_time_of_flight
           | :degenerate_geometry
           | :non_finite_value
+          | :energy_without_revolutions
   @type error :: {:error, {error_reason(), String.t()}}
 
   @doc """
@@ -30,7 +31,9 @@ defmodule Sidereon.Lambert do
     * `r1`, `r2` - initial and final ECI position vectors in km
     * `v1` - initial velocity in km/s (needed for 180° transfers)
     * `dm` - direction of motion: `0` = short way, `1` = long way
-    * `de` - direction of energy: `0` = low, `1` = high
+    * `de` - direction of energy: `0` = low, `1` = high. It selects between the two
+      orbits that exist with revolutions. With `nrev` 0 there is one orbit, and a
+      `de` other than 0 gives `{:error, {:energy_without_revolutions, message}}`
     * `nrev` - number of revolutions (0, 1, 2, ...)
     * `dtsec` - time of flight in seconds
 
