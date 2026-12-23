@@ -502,6 +502,16 @@ defmodule Sidereon.GNSS.Positioning do
   # seeds cover the sphere finely enough that at least one lands in the
   # convergence basin on the ESBC00DNK GPS-L1 arc, with margin under the bar.
   @default_coarse_seeds 24
+  @solve_policy_options [
+    :max_pdop,
+    :max_gdop,
+    :min_plausible_radius_m,
+    :max_plausible_radius_m,
+    :max_converged_residual_rms_m,
+    :coarse_search,
+    :huber,
+    :robust
+  ]
   @default_alpha {0.0, 0.0, 0.0, 0.0}
   @default_beta {0.0, 0.0, 0.0, 0.0}
 
@@ -703,6 +713,9 @@ defmodule Sidereon.GNSS.Positioning do
     * `:klobuchar_alpha` - 4-tuple of broadcast alpha coefficients (default zeros)
     * `:klobuchar_beta` - 4-tuple of broadcast beta coefficients (default zeros)
     * `:pseudorange_code` - `:single_frequency` (default) or `:ionosphere_free`
+
+  The limits, the start search and the reweighting of `solve/4` are not part of
+  `pntpos`. Stating one of them is an `:invalid_input` error.
   """
   @spec solve_rtklib(Broadcast.t(), [observation()], RtklibEpoch.t(), keyword()) ::
           {:ok, RtklibSppSolution.t()} | {:error, RtklibSppError.t()}
@@ -789,6 +802,7 @@ defmodule Sidereon.GNSS.Positioning do
     base = Keyword.get(opts, :options)
 
     with :ok <- rtklib_no_nequick(opts),
+         :ok <- rtklib_no_solve_policy(opts),
          {:ok, %RtklibSppOptions{elevation_mask_rad: base_mask, fault_exclusion: base_excl}} <-
            normalize_rtklib_struct(base) do
       mask = Keyword.get(opts, :elevation_mask_rad, base_mask)
@@ -799,6 +813,12 @@ defmodule Sidereon.GNSS.Positioning do
       else
         {:error, %RtklibSppError{kind: :invalid_input, detail: %{}, message: "invalid elevation_mask_rad"}}
       end
+    end
+  end
+
+  defp rtklib_no_solve_policy(opts) do
+    with {:error, {:unsupported_option, key}} <- refuse_stated(opts, @solve_policy_options) do
+      {:error, %RtklibSppError{kind: :invalid_input, detail: %{}, message: "solve_rtklib has no #{key} option"}}
     end
   end
 
@@ -1058,12 +1078,18 @@ defmodule Sidereon.GNSS.Positioning do
   Returns `{:ok, %Sidereon.GNSS.Positioning.SourcedSolution{}}` or
   `{:error, {:precise, reason}}` / `{:error, {:broadcast, reason}}` where `reason`
   is the SPP solve error from the path that failed.
+
+  The fallback solve of the core takes no limits, start search or reweighting:
+  `:max_pdop`, `:max_gdop`, `:min_plausible_radius_m`, `:max_plausible_radius_m`,
+  `:max_converged_residual_rms_m`, `:coarse_search`, `:huber` and `:robust` are
+  refused with `{:error, {:unsupported_option, key}}`.
   """
   @spec solve_with_fallback([SP3.t()], Broadcast.t(), [observation()], epoch(), keyword()) ::
           {:ok, SourcedSolution.t()} | {:error, term()}
   def solve_with_fallback(precise, %Broadcast{} = broadcast, observations, epoch, opts \\ [])
       when is_list(precise) and is_list(observations) do
-    with {:ok, pseudorange_code} <- pseudorange_code_option(opts),
+    with :ok <- refuse_stated(opts, @solve_policy_options),
+         {:ok, pseudorange_code} <- pseudorange_code_option(opts),
          {:ok, qzss_clock, troposphere_model} <- model_options(opts),
          {:ok, extra_iono} <- extra_iono_options(opts),
          {:ok, glonass_channels} <-
@@ -1126,12 +1152,16 @@ defmodule Sidereon.GNSS.Positioning do
   `:klobuchar_alpha`, `:klobuchar_beta`, `:pressure_hpa`, `:temperature_k`,
   `:relative_humidity`, `:initial_guess`, `:glonass_channels`, `:with_geodetic`,
   `:pseudorange_code`, `:qzss_clock`, `:troposphere_model`, `:galileo_nequick`,
-  `:nequick_g_arithmetic`, `:max_pdop`, `:coarse_search`, `:robust`, and the `:huber` reweighting levers
-  (`:huber`, `:huber_k`, `:huber_sigma`, `:huber_max_iter`).
+  `:nequick_g_arithmetic`, `:max_pdop`, `:max_gdop`, `:min_plausible_radius_m`,
+  `:max_plausible_radius_m`, `:max_converged_residual_rms_m`, `:coarse_search`,
+  `:robust`, and the `:huber` reweighting levers (`:huber`, `:huber_k`,
+  `:huber_sigma`, `:huber_max_iter`, `:huber_outer_tol_m`).
 
     * `:parallel` - fan the independent per-epoch solves across the crate's thread
       pool (default `true`). Element `i` is byte-for-byte identical to the serial
       result; this only changes throughput. Set `false` to force the serial path.
+      It holds for the whole batch: in the `epoch_opts` of a request it is
+      refused with `{:error, {:unsupported_option, :parallel}}`.
 
   A batch-wide configuration error (a malformed `:robust`, `:huber`,
   `:coarse_search`, `:parallel`, `:max_pdop`, `:max_gdop`,
@@ -1140,7 +1170,8 @@ defmodule Sidereon.GNSS.Positioning do
   model selector) fails the whole call with `{:error, reason}`, with an empty
   `requests` list too and before any epoch is read. This holds even if every epoch
   overrides the bad value. Without `:robust`, a malformed epoch or `epoch_opts`
-  value fails the whole call as well; with it, that epoch alone returns an error.
+  value fails the whole call as well; with it, batch-wide or for that epoch, the
+  epoch alone returns an error.
 
   Returns `{:ok, [per_epoch_result]}` or `{:error, reason}`.
   """
@@ -1149,7 +1180,6 @@ defmodule Sidereon.GNSS.Positioning do
   def solve_batch(source, requests, opts \\ [])
 
   def solve_batch(%SP3{} = source, requests, opts) when is_list(requests) do
-    handle = source.handle
     robust? = Keyword.get(opts, :robust, false)
     huber? = Keyword.get(opts, :huber, false)
     parallel? = Keyword.get(opts, :parallel, true)
@@ -1178,13 +1208,22 @@ defmodule Sidereon.GNSS.Positioning do
       robust? and is_integer(coarse) ->
         {:error, {:incompatible_options, [:coarse_search, :robust]}}
 
+      Enum.any?(requests, &epoch_states_parallel?/1) ->
+        {:error, {:unsupported_option, :parallel}}
+
       robust? ->
         run_robust_batch(source, requests, opts)
 
       true ->
-        run_batch(handle, requests, opts, coarse, parallel?)
+        run_batch(source, requests, opts, coarse, parallel?)
     end
   end
+
+  # The epochs of a batch share the choice of the thread pool.
+  defp epoch_states_parallel?({_observations, _epoch, epoch_opts}) when is_list(epoch_opts),
+    do: Keyword.has_key?(epoch_opts, :parallel)
+
+  defp epoch_states_parallel?(_request), do: false
 
   defp run_robust_batch(source, requests, opts) do
     with {:ok, _validation_tuple} <- validation_policy_options(opts),
@@ -1202,31 +1241,55 @@ defmodule Sidereon.GNSS.Positioning do
     end
   end
 
-  defp run_batch(handle, requests, opts, coarse, parallel?) do
+  defp run_batch(source, requests, opts, coarse, parallel?) do
     with {:ok, validation_tuple} <- validation_policy_options(opts),
          {:ok, _models} <- epoch_model_options(opts),
-         {:ok, epochs} <- build_batch_epochs(requests, opts) do
+         base_policy = {Keyword.get(opts, :with_geodetic, true), huber_arg(opts), validation_tuple, coarse},
+         {:ok, epochs} <- build_batch_epochs(source, requests, opts, base_policy) do
       nif = if parallel?, do: :spp_solve_batch_parallel, else: :spp_solve_batch_serial
+      {solved, epochs} = epochs |> Enum.with_index() |> Enum.split_with(&match?({{:solved, _}, _}, &1))
 
-      args = [
-        handle,
-        epochs,
-        Keyword.get(opts, :with_geodetic, true),
-        huber_arg(opts),
-        validation_tuple,
-        optional_count(coarse)
-      ]
-
+      # The core takes one policy for a batch, so the epochs go to it in groups of
+      # the same policy. The batch-wide one is always among them: the core checks
+      # it without epochs too.
       results =
-        NIF
-        |> apply(nif, args)
-        |> Enum.map(&Decode.decode/1)
+        epochs
+        |> Enum.group_by(fn {{policy, _epoch}, _index} -> policy end, fn {{_policy, epoch}, index} -> {epoch, index} end)
+        |> Map.put_new(base_policy, [])
+        |> Enum.flat_map(fn {{with_geodetic, huber, validation, coarse}, group} ->
+          {inputs, indices} = Enum.unzip(group)
 
-      {:ok, results}
+          NIF
+          |> apply(nif, [source.handle, inputs, with_geodetic, huber, validation, coarse])
+          |> Enum.map(&Decode.decode/1)
+          |> Enum.zip(indices)
+        end)
+
+      solved = Enum.map(solved, fn {{:solved, result}, index} -> {result, index} end)
+
+      {:ok, (solved ++ results) |> Enum.sort_by(&elem(&1, 1)) |> Enum.map(&elem(&1, 0))}
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :spp_solve_batch)
   end
+
+  # The policy of one epoch, under the same rules as in `solve/4`.
+  defp epoch_policy(opts) do
+    coarse = coarse_search_count(Keyword.get(opts, :coarse_search))
+
+    with {:ok, huber} <- epoch_huber(Keyword.get(opts, :huber, false), opts),
+         false <- coarse == :invalid,
+         {:ok, validation} <- validation_policy_options(opts) do
+      {:ok, {Keyword.get(opts, :with_geodetic, true), huber, validation, coarse}}
+    else
+      true -> {:error, {:invalid_option, :coarse_search}}
+      {:error, _} = error -> error
+    end
+  end
+
+  defp epoch_huber(false, _opts), do: {:ok, nil}
+  defp epoch_huber(true, opts), do: validate_huber_tuning(opts)
+  defp epoch_huber(_other, _opts), do: {:error, {:invalid_option, :huber}}
 
   # The options that an epoch may override. The batch-wide values are read once
   # before the epochs, so that a batch without epochs refuses them as well.
@@ -1249,10 +1312,10 @@ defmodule Sidereon.GNSS.Positioning do
   # Build the per-epoch NIF input maps, aborting on the first configuration error
   # (a bad epoch time or GLONASS channel map) so a malformed request fails the
   # whole batch rather than silently dropping an epoch.
-  defp build_batch_epochs(requests, base_opts) do
+  defp build_batch_epochs(source, requests, base_opts, base_policy) do
     requests
     |> Enum.reduce_while({:ok, []}, fn request, {:ok, acc} ->
-      case build_batch_epoch(request, base_opts) do
+      case build_batch_request(source, request, base_opts, base_policy) do
         {:ok, epoch} -> {:cont, {:ok, [epoch | acc]}}
         {:error, _} = error -> {:halt, error}
       end
@@ -1263,12 +1326,30 @@ defmodule Sidereon.GNSS.Positioning do
     end
   end
 
-  defp build_batch_epoch({observations, epoch}, base_opts), do: build_batch_epoch({observations, epoch, []}, base_opts)
+  defp build_batch_request(_source, {observations, epoch}, base_opts, base_policy) when is_list(observations) do
+    with {:ok, input} <- build_batch_epoch(observations, epoch, base_opts), do: {:ok, {base_policy, input}}
+  end
 
-  defp build_batch_epoch({observations, epoch, epoch_opts}, base_opts)
+  defp build_batch_request(source, {observations, epoch, epoch_opts}, base_opts, _base_policy)
        when is_list(observations) and is_list(epoch_opts) do
     opts = Keyword.merge(base_opts, epoch_opts)
 
+    # The core has no batch of robust solves, so such an epoch is solved alone.
+    case Keyword.get(opts, :robust, false) do
+      false ->
+        with {:ok, policy} <- epoch_policy(opts),
+             {:ok, input} <- build_batch_epoch(observations, epoch, opts),
+             do: {:ok, {policy, input}}
+
+      true ->
+        {:ok, {:solved, solve(source, observations, epoch, opts)}}
+
+      _other ->
+        {:error, {:invalid_option, :robust}}
+    end
+  end
+
+  defp build_batch_epoch(observations, epoch, opts) do
     with {:ok, models} <- epoch_model_options(opts),
          {:ok, t_rx_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch),
          {:ok, second_of_day} <- Time.second_of_day(epoch),
@@ -1833,12 +1914,14 @@ defmodule Sidereon.GNSS.Positioning do
   defp valid_pos_integer(v), do: is_integer(v) and v > 0 and Numbers.fits_usize?(v)
 
   # Normalize the :coarse_search option to a seed count, or nil when off.
-  defp coarse_search_count(nil), do: nil
-  defp coarse_search_count(false), do: nil
-  defp coarse_search_count(true), do: @default_coarse_seeds
-  defp coarse_search_count(n) when is_integer(n) and n >= 1, do: n
+  @doc false
+  def coarse_search_count(value)
+  def coarse_search_count(nil), do: nil
+  def coarse_search_count(false), do: nil
+  def coarse_search_count(true), do: @default_coarse_seeds
+  def coarse_search_count(n) when is_integer(n) and n >= 1, do: n
 
-  defp coarse_search_count(opts) when is_list(opts) do
+  def coarse_search_count(opts) when is_list(opts) do
     # Only a proper keyword list is the [seeds: n] form; any other list (a
     # charlist, a positional list) is an invalid request, not a default.
     if Keyword.keyword?(opts) do
@@ -1850,7 +1933,7 @@ defmodule Sidereon.GNSS.Positioning do
 
   # Any other value (0, negative, non-integer) is an invalid request, surfaced
   # as a tagged error by dispatch rather than crashing solve/4.
-  defp coarse_search_count(_other), do: :invalid
+  def coarse_search_count(_other), do: :invalid
 
   defp run_solve(source, handle, observations, epoch, opts, coarse_search_seeds) do
     with {:ok, validation_tuple} <- validation_policy_options(opts),
@@ -2031,6 +2114,18 @@ defmodule Sidereon.GNSS.Positioning do
   defp optional_count(nil), do: nil
   defp optional_count(value), do: value
 
+  # The options of `solve/4` that some other solves of the core have no way to take.
+  @doc false
+  def solve_policy_options, do: @solve_policy_options
+
+  @doc false
+  def refuse_stated(opts, keys) do
+    case Enum.find(keys, &(Keyword.get(opts, &1) not in [nil, false])) do
+      nil -> :ok
+      key -> {:error, {:unsupported_option, key}}
+    end
+  end
+
   @doc false
   def validation_policy_options(opts) do
     max_pdop = Keyword.get(opts, :max_pdop)
@@ -2115,12 +2210,12 @@ defmodule Sidereon.GNSS.Positioning do
   defp parse_sbas_iono_grid(_other), do: {:error, {:invalid_option, :sbas_iono_grid}}
 
   defp validate_max_gdop(nil), do: :ok
-  defp validate_max_gdop(value) when is_number(value) and value > 0.0, do: :ok
-  defp validate_max_gdop(_value), do: {:error, {:invalid_option, :max_gdop}}
+
+  defp validate_max_gdop(value), do: if(valid_pos_number(value), do: :ok, else: {:error, {:invalid_option, :max_gdop}})
 
   defp validate_max_pdop(nil), do: :ok
-  defp validate_max_pdop(value) when is_number(value) and value > 0.0, do: :ok
-  defp validate_max_pdop(_value), do: {:error, {:invalid_option, :max_pdop}}
+
+  defp validate_max_pdop(value), do: if(valid_pos_number(value), do: :ok, else: {:error, {:invalid_option, :max_pdop}})
 
   # The GLONASS FDMA channel map, `%{slot => channel}`. Slots are GLONASS PRNs
   # (`u8`) and channels are the FDMA `k` index decoded as `i8` at the NIF; only

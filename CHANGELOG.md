@@ -108,6 +108,24 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     that take classical elements accept it.
   - The `condition_number` and `gdop` of a singular geometry in the orbit and
     trajectory fits are `:infinity`.
+- Solves returned a result although a stated limit or start search was not read. The
+  options are `:max_pdop`, `:max_gdop`, `:min_plausible_radius_m`,
+  `:max_plausible_radius_m`, `:max_converged_residual_rms_m` and `:coarse_search`:
+  - `Sidereon.GNSS.Positioning.solve_batch/3` applies them, `:huber`, `:robust` and
+    `:with_geodetic` in the options of an epoch, for that epoch. `:parallel` there is
+    refused.
+  - `Sidereon.GNSS.DGNSS.position/6`, `Sidereon.GNSS.StaticPositioning.solve/3` and
+    `Sidereon.GNSS.Positioning.solve_with_fallback/5` refuse them and `:robust` with
+    `{:error, {:unsupported_option, key}}`, `solve_with_fallback/5` also `:huber`.
+    `solve_rtklib/4` refuses them, `:huber` and `:robust` as `:invalid_input`.
+  - `Sidereon.GNSS.QC.fde/4` and `robust_fde/4` refuse `:coarse_search`. They applied
+    the limits before.
+  - `Sidereon.GNSS.SPP.solve_spp_from_rinex_obs/3` takes `:coarse_search`.
+  - `Sidereon.GNSS.SBAS.solve_broadcast/6` and `solve_broadcast_at_exact_epoch/7` take
+    the radius and residual limits, which they refused.
+- An option of one epoch of `Sidereon.GNSS.StaticPositioning.solve/3` that holds for
+  the whole solve, such as `:with_geodetic`, `:troposphere_model` or `:huber`, was not
+  read. A value other than that of the solve is refused.
 - `:integer_search_radius_cycles` and `:integer_candidate_limit` of
   `Sidereon.GNSS.PrecisePositioning.solve_fixed_epochs/3` had no effect. A call that
   states one returns `{:error, {:unsupported_option, key, :lambda_search}}`; it
