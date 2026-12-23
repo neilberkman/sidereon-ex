@@ -446,7 +446,8 @@ defmodule Sidereon.SourceLocalization do
 
   defp options_term(%Options{} = options) do
     with {:ok, mode} <- mode_term(options.mode),
-         {:ok, loss} <- loss_string(options.loss) do
+         {:ok, loss} <- loss_string(options.loss),
+         :ok <- loss_scale_in_use(options) do
       {:ok,
        {{mode, options.timing_sigma_s / 1.0, loss, options.f_scale_s / 1.0, options.include_influence},
         {maybe_float(options.ftol), maybe_float(options.xtol), maybe_float(options.gtol), options.max_nfev}}}
@@ -468,6 +469,13 @@ defmodule Sidereon.SourceLocalization do
   end
 
   defp options_term(_opts), do: {:error, :invalid_options}
+
+  # A linear loss has no scale. The struct carries the default.
+  defp loss_scale_in_use(%Options{loss: :linear, f_scale_s: scale}) do
+    if scale == CoreDefaults.get(:source_location, :f_scale_s), do: :ok, else: {:error, {:invalid_option, :f_scale_s}}
+  end
+
+  defp loss_scale_in_use(_options), do: :ok
 
   defp mode_term(:toa), do: {:ok, {"toa", 0}}
   defp mode_term({:tdoa, reference}) when is_integer(reference) and reference >= 0, do: {:ok, {"tdoa", reference}}

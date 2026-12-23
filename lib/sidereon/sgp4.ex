@@ -10,6 +10,7 @@ defmodule Sidereon.SGP4 do
   alias Sidereon.NifCall
   alias Sidereon.TemeState
   alias Sidereon.UtcDateTime
+  alias Sidereon.Validation.OptionKeys
 
   defmodule FitOmmHeader do
     @moduledoc """
@@ -208,6 +209,23 @@ defmodule Sidereon.SGP4 do
     :xtol
   ]
   def fit_tle(samples, opts \\ []) when is_list(samples) do
+    with :ok <- fit_settings_in_use(opts), do: run_fit(samples, opts)
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sgp4_fit_tle)
+  end
+
+  # A linear loss has no scale, and a fit without velocities has no weight for them.
+  defp fit_settings_in_use(opts) do
+    loss =
+      if Keyword.get(opts, :loss, :linear) == :linear, do: [f_scale: CoreDefaults.get(:tle_fit, :f_scale)], else: []
+
+    velocity =
+      if Keyword.get(opts, :use_velocity, CoreDefaults.get(:tle_fit, :use_velocity)), do: [], else: [:velocity_weight_s]
+
+    OptionKeys.idle(opts, loss ++ velocity)
+  end
+
+  defp run_fit(samples, opts) do
     case Sidereon.NIF.sgp4_fit_tle(Enum.map(samples, &fit_sample/1), fit_config(opts)) do
       {:ok, fit} ->
         {:ok, decode_fit(fit)}
@@ -224,8 +242,6 @@ defmodule Sidereon.SGP4 do
       {:error, _reason} = err ->
         err
     end
-  rescue
-    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sgp4_fit_tle)
   end
 
   defp to_nif_elements_maps(satellites) do

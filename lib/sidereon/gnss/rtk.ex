@@ -1671,6 +1671,7 @@ defmodule Sidereon.GNSS.RTK do
 
   def solve_static_arc(epochs, config) when is_list(epochs) and is_map(config) do
     with :ok <- nested_config(config),
+         :ok <- static_settings(config),
          {:ok, solution} <-
            NIF.rtk_solve_static_arc(Enum.map(epochs, &arc_epoch_term/1), static_arc_config_term(config)) do
       {:ok, decode_static_arc_solution(solution)}
@@ -1872,6 +1873,7 @@ defmodule Sidereon.GNSS.RTK do
              not is_struct(static_config, ArcConfig) do
     with :ok <- OptionKeys.check(static_config, @static_arc_config_keys, true),
          :ok <- nested_config(static_config),
+         :ok <- static_settings(static_config),
          :ok <- wide_lane_nested(wide),
          :ok <- ensure_nonempty_epochs(epochs),
          {:ok, normalized} <- normalize_dual_baseline_epochs(epochs) do
@@ -2046,7 +2048,9 @@ defmodule Sidereon.GNSS.RTK do
   `base_m` is the base antenna reference point in ECEF metres. Options include
   `:model`, `:reference`, `:max_epochs`, `:arc_options`, `:preprocessing`,
   `:float_options`, `:fixed_options`, `:residual_options`, `:float_only_systems`,
-  `:initial_baseline_m`, and `:receiver_antenna_corrections`.
+  `:initial_baseline_m`, and `:receiver_antenna_corrections`. The priors and the
+  settings of the sequential update do not apply to a static solve and return
+  `{:error, {:unsupported_option, key}}`.
 
   The result map carries `:skipped_epoch_count`, `:epoch_count` and
   `:unresolved_carriers`, the `Sidereon.GNSS.RTK.RinexUnresolvedCarrier`
@@ -2105,13 +2109,33 @@ defmodule Sidereon.GNSS.RTK do
 
   def solve_static_rinex_rtk_baseline(_sp3, _base_obs, _rover_obs, _base_m, _opts), do: {:error, :invalid_input}
 
+  @carrier_option_keys [
+    :arc_options,
+    :reference,
+    :reference_satellite_id,
+    :model,
+    :max_epochs,
+    :preprocessing,
+    :float_options,
+    :fixed_options,
+    :residual_options,
+    :float_only_systems,
+    :initial_baseline_m,
+    :receiver_antenna_corrections,
+    :baseline_prior_sigma_m,
+    :ambiguity_prior_sigma_m,
+    :update_options,
+    :update_opts
+  ]
+
   @doc """
   Solve a static reference-station coordinate from paired RINEX OBS handles and SP3.
 
   `reference_position_m` is the known reference receiver ECEF position in
   metres. Options mirror `solve_static_rinex_rtk_baseline/5` for the carrier
   path and also accept `:enable_code_dgnss`, `:enable_carrier_rtk`, and
-  `:with_geodetic`.
+  `:with_geodetic`. With `enable_carrier_rtk: false` an option of the carrier
+  path returns `{:error, {:invalid_option, key}}`.
   """
   @spec solve_static_reference_station_rinex(
           SP3.t(),
@@ -2120,27 +2144,7 @@ defmodule Sidereon.GNSS.RTK do
           ecef_input(),
           keyword() | map()
         ) :: {:ok, StaticReferenceStationSolution.t()} | {:error, term()}
-  @option_keys {[
-                  :arc_options,
-                  :reference,
-                  :reference_satellite_id,
-                  :model,
-                  :max_epochs,
-                  :preprocessing,
-                  :float_options,
-                  :fixed_options,
-                  :residual_options,
-                  :float_only_systems,
-                  :initial_baseline_m,
-                  :receiver_antenna_corrections,
-                  :baseline_prior_sigma_m,
-                  :ambiguity_prior_sigma_m,
-                  :update_options,
-                  :update_opts,
-                  :enable_code_dgnss,
-                  :enable_carrier_rtk,
-                  :with_geodetic
-                ], other: true}
+  @option_keys {[:enable_code_dgnss, :enable_carrier_rtk, :with_geodetic | @carrier_option_keys], other: true}
   def solve_static_reference_station_rinex(sp3, reference_obs, rover_obs, reference_position_m, opts \\ [])
 
   def solve_static_reference_station_rinex(
@@ -2398,6 +2402,7 @@ defmodule Sidereon.GNSS.RTK do
     with {:ok, enable_code_dgnss} <- boolean_option(Map.get(opts, :enable_code_dgnss, true), :enable_code_dgnss),
          {:ok, enable_carrier_rtk} <- boolean_option(Map.get(opts, :enable_carrier_rtk, true), :enable_carrier_rtk),
          {:ok, with_geodetic} <- boolean_option(Map.get(opts, :with_geodetic, true), :with_geodetic),
+         :ok <- if(enable_carrier_rtk, do: :ok, else: OptionKeys.idle(opts, @carrier_option_keys)),
          {:ok, carrier_config} <- rinex_static_config_term(reference_position, opts) do
       {:ok,
        %{
@@ -2470,6 +2475,13 @@ defmodule Sidereon.GNSS.RTK do
   end
 
   defp rinex_reference(opts) do
+    with :ok <- one_of(opts, :reference, :reference_satellite_id), do: rinex_reference_term(opts)
+  end
+
+  # Two names of one setting may not state different values.
+  defp one_of(opts, name, other), do: OptionKeys.idle(opts, if(opts[name] == nil, do: [], else: [{other, opts[name]}]))
+
+  defp rinex_reference_term(opts) do
     case Map.get(opts, :reference, Map.get(opts, :reference_satellite_id, :auto)) do
       :auto -> {:ok, :auto}
       sat when is_binary(sat) -> {:ok, {:satellite, sat}}
@@ -2641,7 +2653,8 @@ defmodule Sidereon.GNSS.RTK do
   defp rinex_system_term(_system), do: {:error, {:invalid_option, :signal_pairs}}
 
   defp rinex_update_opts_term(opts, float_options, fixed_options, float_only_systems) do
-    with {:ok, update_options} <- rinex_update_options_map(opts) do
+    with {:ok, update_options} <- rinex_update_options_map(opts),
+         :ok <- sequential_settings(Map.put(opts, :update_opts, update_options), float_only_systems) do
       position_tol_m =
         CoreDefaults.option(float_options, [:position_tol_m, :position_tolerance_m], :rtk_float, :position_tolerance_m)
 
@@ -2672,8 +2685,37 @@ defmodule Sidereon.GNSS.RTK do
     end
   end
 
-  defp rinex_update_options_map(opts),
-    do: nested_options(Map.get(opts, :update_options, Map.get(opts, :update_opts, %{})), :update_options)
+  # A static solve has no state from epoch to epoch, so the priors and the settings
+  # of the sequential update do not apply to it. The defaults of the update that
+  # keep the baseline constant and report nothing state what it does.
+  defp sequential_settings(config, float_only_systems) do
+    config = config_map(config)
+    update = config |> Map.get(:update_opts, %{}) |> config_map()
+
+    agreed = [
+      dynamics_model: :constant_position,
+      dynamics: :constant_position,
+      report_residuals?: false,
+      report_residuals: false
+    ]
+
+    settings = (@rinex_nested_keys.update_options -- Keyword.keys(agreed)) ++ agreed
+
+    with :ok <- OptionKeys.idle(config, [:baseline_prior_sigma_m, :ambiguity_prior_sigma_m], :unsupported_option),
+         :ok <- OptionKeys.idle(update, settings, :unsupported_option) do
+      if Map.get(update, :float_only_systems, []) in [[], float_only_systems],
+        do: :ok,
+        else: {:error, {:unsupported_option, :float_only_systems}}
+    end
+  end
+
+  defp static_settings(%StaticArcConfig{} = config), do: sequential_settings(config.arc, config.float_only_systems)
+  defp static_settings(config), do: sequential_settings(config, Map.get(config, :float_only_systems, []))
+
+  defp rinex_update_options_map(opts) do
+    with :ok <- one_of(opts, :update_options, :update_opts),
+         do: nested_options(Map.get(opts, :update_options, Map.get(opts, :update_opts, %{})), :update_options)
+  end
 
   defp decode_static_reference_station_solution(
          {mode, fix_status, position, geodetic, covariance, baseline_vector, baseline_m, code_solution,

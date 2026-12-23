@@ -157,6 +157,34 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `:huber_k` and the other settings of the reweighting without `:huber` or `:robust`,
   and those of the exclusion without `:robust`, are refused by every pseudorange
   solve. Some of them ignored the settings.
+- An option that cannot apply with the others stated had no effect and is refused by
+  its name, with `{:error, {:invalid_option, key}}` or, where the function never uses
+  it, `{:error, {:unsupported_option, key}}`. A value that agrees with what happens
+  anyway is accepted:
+  - in the pseudorange solves the ionosphere coefficients, `:sbas_iono_grid`,
+    `:glonass_channels`, `:galileo_ionosphere` and `:sbas_iono_variance_model` without
+    the ionosphere, `nequick_g_arithmetic: :fast` without NeQuick-G, the surface
+    values and `:troposphere_model` without the troposphere, and the surface values
+    with `troposphere_model: :rtklib`. An epoch that switches a correction off does
+    not take the settings of the whole call for it;
+  - in the precise point solves the surface values, `:tropo_mapping` and
+    `:ztd_tolerance_m` without the model they belong to, `:spp_met` without
+    `:spp_troposphere`, and the options of the code solve beside `:initial_guess`;
+  - in the static RTK solves the priors and the settings of the sequential update, and
+    with `enable_carrier_rtk: false` the options of the carrier path;
+  - in the predictions with media the surface values and `:mapping` without the
+    troposphere, and `:carrier_hz` without the ionosphere;
+  - a loss scale other than the default with the linear loss, and
+    `:velocity_weight_s` with `use_velocity: false`;
+  - `:cn0` and `:cn0_scale` with the elevation model, and the settings of the variance
+    model without weight entries;
+  - the carriers of `Sidereon.GNSS.Velocity.solve/5` with range rates;
+  - `:polar_motion`, `:deflection` and `:aberration` of
+    `Sidereon.Astro.Observe.observe/4`;
+  - `precedence_scope: :satellite_arc` of `Sidereon.GNSS.SP3.merge/2` without
+    `combine: :precedence`;
+  - `:cacertfile` of the NTRIP functions without `:tls`, and `:mountpoint` and an
+    unused `:http_client` of `Sidereon.GNSS.Ntrip.sourcetable/2`.
 - `:galileo_ionosphere` of a solve with an SP3 product, and the atmosphere options that
   `Sidereon.GNSS.DGNSS.position/6` has no use for, are refused. They had no effect.
 - The RTK solves from RINEX observations take a setting directly or in `:arc_options`;

@@ -23,6 +23,7 @@ defmodule Sidereon.GNSS.QC do
   alias Sidereon.NIF
   alias Sidereon.NifCall
   alias Sidereon.Validation.Numbers
+  alias Sidereon.Validation.OptionKeys
 
   @huber_tuning_keys [:huber_k, :huber_sigma, :huber_max_iter, :huber_outer_tol_m]
   @exclusion_solve_keys [:max_iterations | Positioning.exclusion_solve_options()]
@@ -1064,6 +1065,11 @@ defmodule Sidereon.GNSS.QC do
   end
 
   defp variance_args(opts) do
+    if Keyword.get(opts, :model, :elevation) == :elevation do
+      with {:error, reason} <- OptionKeys.idle(opts, [:cn0, :cn0_scale]),
+           do: raise(ArgumentError, "the elevation model does not read #{inspect(elem(reason, 1))}")
+    end
+
     a = Keyword.get(opts, :a, CoreDefaults.get(:variance, :a_m)) / 1.0
     b = Keyword.get(opts, :b, CoreDefaults.get(:variance, :b_m)) / 1.0
 
@@ -1097,6 +1103,10 @@ defmodule Sidereon.GNSS.QC do
 
     validate_p_fa!(p_fa)
     validate_weights!(weights_opt)
+
+    with {:error, {_kind, key}} <- variance_settings_in_use(weights_opt, opts),
+         do: raise(ArgumentError, "raim takes #{inspect(key)} only with a list of weight entries")
+
     {weights_mode, weights} = raim_weight_args(weights_opt, opts)
     n_systems = n_systems_arg(Keyword.get(opts, :n_systems))
 
@@ -1127,6 +1137,10 @@ defmodule Sidereon.GNSS.QC do
 
     validate_p_fa!(p_fa)
     validate_weights!(weights_opt)
+
+    with {:error, {_kind, key}} <- variance_settings_in_use(weights_opt, opts),
+         do: raise(ArgumentError, "raim takes #{inspect(key)} only with a list of weight entries")
+
     {weights_mode, weights} = raim_weight_args(weights_opt, opts)
     n_systems = n_systems_arg(Keyword.get(opts, :n_systems))
 
@@ -1286,6 +1300,10 @@ defmodule Sidereon.GNSS.QC do
     raise ArgumentError, "raim :weights must all be positive numbers, got: #{inspect(weights)}"
   end
 
+  # The settings of the variance model belong to weight entries.
+  defp variance_settings_in_use(entries, _opts) when is_list(entries), do: :ok
+  defp variance_settings_in_use(_weights, opts), do: OptionKeys.idle(opts, [:a, :b, :model, :cn0, :cn0_scale])
+
   defp raim_weight_args(:solution, _opts), do: {:solution, []}
   defp raim_weight_args(:unit, _opts), do: {:unit, []}
 
@@ -1375,6 +1393,7 @@ defmodule Sidereon.GNSS.QC do
     with :ok <- Positioning.refuse_stated(opts, [:coarse_search]),
          :ok <- validate_p_fa(p_fa),
          :ok <- validate_weights(weights_opt),
+         :ok <- variance_settings_in_use(weights_opt, opts),
          :ok <- validate_max_pdop(Keyword.get(opts, :max_pdop)),
          :ok <- validate_max_gdop(Keyword.get(opts, :max_gdop)),
          :ok <- validate_optional_number(Keyword.get(opts, :min_plausible_radius_m), :min_plausible_radius_m),
@@ -1387,8 +1406,8 @@ defmodule Sidereon.GNSS.QC do
          {:ok, max_exclusions} <- max_exclusions_arg(max_exclusions),
          {:ok, max_exclusion_rms_m} <- exclusion_rms_cap_arg(max_exclusion_rms_m),
          {:ok, pseudorange_code} <- Positioning.pseudorange_code_option(opts),
-         {:ok, qzss_clock, troposphere_model} <- Positioning.model_options(opts),
          {:ok, extra_iono} <- Positioning.extra_iono_options_for_source(source, opts),
+         {:ok, qzss_clock, troposphere_model} <- Positioning.model_options(opts),
          {:ok, robust_tuple} <- if(robust?, do: Positioning.validate_huber_tuning(opts), else: {:ok, nil}),
          {:ok, args} <- fde_common_args(observations, epoch, opts) do
       {weights_mode, weights} = raim_weight_args(weights_opt, opts)

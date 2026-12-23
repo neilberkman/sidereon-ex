@@ -82,6 +82,7 @@ defmodule Sidereon.LeastSquares do
   alias Sidereon.CoreDefaults
   alias Sidereon.NIF
   alias Sidereon.Validation.{Numbers, Options, Terms}
+  alias Sidereon.Validation.OptionKeys
 
   defmodule Result do
     @moduledoc """
@@ -671,6 +672,7 @@ defmodule Sidereon.LeastSquares do
          {:ok, kind, a, b, m, n, t, y, degree, default_x0} <- residual_args(spec),
          {:ok, x_scale_kind, x_scale_values} <- x_scale(Keyword.get(opts, :x_scale, :unit)),
          {:ok, loss} <- loss(Keyword.get(opts, :loss, :linear)),
+         :ok <- if(loss == "linear", do: OptionKeys.idle(opts, f_scale: 1.0), else: :ok),
          {:ok, backend} <- backend(Keyword.get(opts, :backend, :native)),
          {:ok, subproblem} <- subproblem(Keyword.get(opts, :subproblem, CoreDefaults.get(:least_squares, :subproblem))),
          {:ok, diff_kind, diff_vals} <- diff_step(Keyword.get(opts, :diff_step, :default)),

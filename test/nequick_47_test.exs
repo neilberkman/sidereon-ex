@@ -284,19 +284,20 @@ defmodule Sidereon.Nequick47Test do
     assert hd(fast).galileo_ionosphere == :nequick_g
   end
 
-  test "the arithmetic has no effect without NeQuick-G", c do
+  test "the fast arithmetic is refused without NeQuick-G", c do
     %{observations: rows, epoch: epoch} = c.first
     nav = Broadcast.load!(@nav)
     {:ok, sp3} = SP3.load(@orbit)
 
     for solve <- [
           &Positioning.solve(nav, rows, epoch, &1),
-          &Positioning.solve(nav, rows, epoch, [galileo_ionosphere: :nequick_g] ++ Keyword.put(&1, :ionosphere, false)),
+          &Positioning.solve(nav, rows, epoch, Keyword.take(&1, [:initial_guess, :nequick_g_arithmetic])),
           &Positioning.solve(sp3, rows, epoch, &1),
           &SPP.solve_spp_from_rinex_obs(nav, c.obs, Keyword.take(&1, [:nequick_g_arithmetic]))
         ] do
       assert {:ok, _} = result = solve.(c.opts)
-      assert solve.([nequick_g_arithmetic: :fast] ++ c.opts) == result
+      assert solve.([nequick_g_arithmetic: :exact] ++ c.opts) == result
+      assert solve.([nequick_g_arithmetic: :fast] ++ c.opts) == {:error, {:invalid_option, :nequick_g_arithmetic}}
     end
   end
 

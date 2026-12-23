@@ -587,14 +587,14 @@ defmodule Sidereon.GNSS.Positioning do
       where the solve evaluates NeQuick-G: a broadcast solve with
       `galileo_ionosphere: :nequick_g` or an SP3 solve with `:galileo_nequick`,
       for the Galileo pseudoranges when `:ionosphere` is enabled. In every other
-      solve it has no effect. Any other value returns
+      solve `:fast` is refused. Any other value returns
       `{:error, {:invalid_option, :nequick_g_arithmetic}}`.
     * `:glonass_channels` - the GLONASS FDMA channel map `%{slot => channel}`
       (default `%{}`), where `slot` is the GLONASS satellite slot/PRN and
       `channel` is its FDMA frequency channel `k` (valid `[-7, +6]`), as carried
       in the broadcast nav `freq_channel` field or a RINEX `GLONASS SLOT / FRQ #`
       header. Used only to resolve the GLONASS carrier for the `(f_L1/f_k)^2`
-      ionosphere scaling, so it matters only when `:ionosphere` is `true` and the
+      ionosphere scaling, so it needs `:ionosphere` and matters when the
       set contains GLONASS observations; an empty map leaves every other
       constellation bit-identical. A value that is not a `%{integer => integer}`
       map returns `{:error, {:invalid_option, :glonass_channels}}`.
@@ -612,6 +612,12 @@ defmodule Sidereon.GNSS.Positioning do
     * `:pressure_hpa` - surface pressure, hPa (default `1013.25`)
     * `:temperature_k` - surface temperature, kelvin (default `288.15`)
     * `:relative_humidity` - relative humidity fraction `[0, 1]` (default `0.5`)
+
+      The coefficients, grid, channels and Galileo model above need
+      `:ionosphere`, the surface values and `:troposphere_model` need
+      `:troposphere`, and `troposphere_model: :rtklib` takes no surface values.
+      A setting that the solve would not use returns
+      `{:error, {:invalid_option, key}}`.
     * `:initial_guess` - `{x_m, y_m, z_m, b_m}` start point (default all zeros)
     * `:with_geodetic` - also return the geodetic position (default `true`)
     * `:pseudorange_code` - which code the pseudoranges are:
@@ -791,7 +797,8 @@ defmodule Sidereon.GNSS.Positioning do
          {:ok, pseudorange_code} <- rtklib_pseudorange_code(opts),
          {:ok, elevation_mask_rad, fault_exclusion} <- rtklib_options(opts),
          {:ok, apply_iono} <- rtklib_bool(Keyword.get(opts, :ionosphere, false), :ionosphere),
-         {:ok, apply_tropo} <- rtklib_bool(Keyword.get(opts, :troposphere, false), :troposphere) do
+         {:ok, apply_tropo} <- rtklib_bool(Keyword.get(opts, :troposphere, false), :troposphere),
+         :ok <- rtklib_klobuchar_in_use(opts, apply_iono) do
       case NIF.spp_solve_rtklib(
              handle,
              obs,
@@ -816,6 +823,13 @@ defmodule Sidereon.GNSS.Positioning do
 
   def solve_rtklib(_source, _observations, _receive_epoch, _opts) do
     {:error, %RtklibSppError{kind: :invalid_input, detail: %{}, message: "invalid RTKLIB SPP arguments"}}
+  end
+
+  defp rtklib_klobuchar_in_use(_opts, true), do: :ok
+
+  defp rtklib_klobuchar_in_use(opts, false) do
+    with {:error, reason} <- OptionKeys.idle(opts, [:klobuchar_alpha, :klobuchar_beta]),
+         do: {:error, rtklib_option_error(reason)}
   end
 
   defp normalize_rtklib_observations(observations) do
@@ -1317,6 +1331,8 @@ defmodule Sidereon.GNSS.Positioning do
 
   defp epoch_option_error(_request, _opts), do: nil
 
+  defp epochs_options(requests), do: for({_observations, _epoch, opts} when is_list(opts) <- requests, do: opts)
+
   defp any_active?(requests, opts, key) do
     opts[key] == true or
       Enum.any?(requests, fn
@@ -1343,14 +1359,14 @@ defmodule Sidereon.GNSS.Positioning do
 
   defp run_robust_batch(source, requests, opts) do
     with {:ok, _validation_tuple} <- validation_policy_options(opts),
-         {:ok, _models} <- epoch_model_options(opts) do
+         {:ok, _models} <- epoch_model_options(common_options(opts, epochs_options(requests))) do
       results =
         Enum.map(requests, fn
           {observations, epoch} ->
-            solve_alone(source, observations, epoch, opts)
+            solve_alone(source, observations, epoch, epoch_options(opts, []))
 
           {observations, epoch, epoch_opts} when is_list(epoch_opts) ->
-            solve_alone(source, observations, epoch, Keyword.merge(opts, epoch_opts))
+            solve_alone(source, observations, epoch, epoch_options(opts, epoch_opts))
         end)
 
       {:ok, results}
@@ -1359,7 +1375,7 @@ defmodule Sidereon.GNSS.Positioning do
 
   defp run_batch(source, requests, opts, coarse, parallel?) do
     with {:ok, validation_tuple} <- validation_policy_options(opts),
-         {:ok, _models} <- epoch_model_options(opts),
+         {:ok, _models} <- epoch_model_options(common_options(opts, epochs_options(requests))),
          base_policy = {Keyword.get(opts, :with_geodetic, true), huber_arg(opts), validation_tuple, coarse},
          {:ok, epochs} <- build_batch_epochs(source, requests, opts, base_policy) do
       nif = if parallel?, do: :spp_solve_batch_parallel, else: :spp_solve_batch_serial
@@ -1443,12 +1459,13 @@ defmodule Sidereon.GNSS.Positioning do
   end
 
   defp build_batch_request(_source, {observations, epoch}, base_opts, base_policy) when is_list(observations) do
-    with {:ok, input} <- build_batch_epoch(observations, epoch, base_opts), do: {:ok, {base_policy, input}}
+    with {:ok, input} <- build_batch_epoch(observations, epoch, epoch_options(base_opts, [])),
+         do: {:ok, {base_policy, input}}
   end
 
   defp build_batch_request(source, {observations, epoch, epoch_opts}, base_opts, _base_policy)
        when is_list(observations) and is_list(epoch_opts) do
-    opts = Keyword.merge(base_opts, epoch_opts)
+    opts = epoch_options(base_opts, epoch_opts)
 
     # The core has no batch of robust solves, so such an epoch is solved alone.
     case Keyword.get(opts, :robust, false) do
@@ -1522,8 +1539,8 @@ defmodule Sidereon.GNSS.Positioning do
     with {:ok, opts, scalars} <- validate_primitive_spp_opts(:doppler, source, opts),
          {:ok, obs} <- normalize_observations(observations),
          {:ok, pseudorange_code} <- pseudorange_code_option(opts),
-         {:ok, qzss_clock, troposphere_model} <- model_options(opts),
          {:ok, extra_iono} <- extra_iono_options_for_source(source, opts),
+         {:ok, qzss_clock, troposphere_model} <- model_options(opts),
          {:ok, earth_rotation} <- doppler_earth_rotation_option(opts),
          {:ok, glonass_channels} <-
            validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})),
@@ -1721,8 +1738,8 @@ defmodule Sidereon.GNSS.Positioning do
          {:ok, obs} <- normalize_observations(observations),
          {:ok, placement_pairs, beidou_if_bias_corrected} <- normalize_placement_options(placement, opts),
          {:ok, pseudorange_code} <- pseudorange_code_option(opts),
-         {:ok, qzss_clock, troposphere_model} <- model_options(opts),
          {:ok, extra_iono} <- extra_iono_options_for_source(source, opts),
+         {:ok, qzss_clock, troposphere_model} <- model_options(opts),
          {:ok, glonass_channels} <-
            validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})),
          {:ok, t_rx_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch),
@@ -1942,6 +1959,9 @@ defmodule Sidereon.GNSS.Positioning do
 
   defp run_robust_solve(source, observations, epoch, opts) do
     cond do
+      Keyword.has_key?(opts, :weights) and opts[:unsafe_unit_weights] == true ->
+        {:error, {:incompatible_options, [:unsafe_unit_weights, :weights]}}
+
       Keyword.has_key?(opts, :weights) ->
         run_core_robust_solve(source, observations, epoch, opts)
 
@@ -2067,8 +2087,8 @@ defmodule Sidereon.GNSS.Positioning do
   defp run_solve(source, handle, observations, epoch, opts, coarse_search_seeds) do
     with {:ok, validation_tuple} <- validation_policy_options(opts),
          {:ok, pseudorange_code} <- pseudorange_code_option(opts),
-         {:ok, qzss_clock, troposphere_model} <- model_options(opts),
          {:ok, extra_iono} <- extra_iono_options_for_source(source, opts),
+         {:ok, qzss_clock, troposphere_model} <- model_options(opts),
          {:ok, glonass_channels} <-
            validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})),
          {:ok, obs} <- normalize_observations(observations),
@@ -2124,8 +2144,8 @@ defmodule Sidereon.GNSS.Positioning do
   defp run_exact_solve(source, observations, civil_epoch, exact_epoch, exact_handle, opts, coarse_search_seeds) do
     with {:ok, validation_tuple} <- validation_policy_options(opts),
          {:ok, pseudorange_code} <- pseudorange_code_option(opts),
-         {:ok, qzss_clock, troposphere_model} <- model_options(opts),
          {:ok, extra_iono} <- extra_iono_options_for_source(source, opts),
+         {:ok, qzss_clock, troposphere_model} <- model_options(opts),
          {:ok, glonass_channels} <-
            validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})),
          {:ok, observations} <- normalize_observations(observations),
@@ -2404,6 +2424,68 @@ defmodule Sidereon.GNSS.Positioning do
     end
   end
 
+  @ionosphere_settings [
+    :klobuchar_alpha,
+    :klobuchar_beta,
+    :beidou_klobuchar,
+    :galileo_nequick,
+    :sbas_iono_grid,
+    galileo_ionosphere: :gps_klobuchar,
+    glonass_channels: %{}
+  ]
+  @surface_met [:pressure_hpa, :temperature_k, :relative_humidity]
+
+  # The settings of the atmosphere that a solve with `opts` does not read.
+  # `defaults` tells whether it corrects the ionosphere and the troposphere when
+  # `opts` do not say. The RTKLIB troposphere has a standard atmosphere of its own.
+  defp idle_atmosphere(opts, {ionosphere_default, troposphere_default}) do
+    ionosphere? = Keyword.get(opts, :ionosphere, ionosphere_default) != false
+    nequick? = ionosphere? and (opts[:galileo_ionosphere] == :nequick_g or opts[:galileo_nequick] != nil)
+
+    troposphere =
+      cond do
+        Keyword.get(opts, :troposphere, troposphere_default) == false ->
+          [{:troposphere_model, CoreDefaults.get(:positioning, :troposphere_model)} | @surface_met]
+
+        opts[:troposphere_model] == :rtklib ->
+          @surface_met
+
+        true ->
+          []
+      end
+
+    if(ionosphere?, do: [], else: @ionosphere_settings) ++
+      if(nequick?, do: [], else: [nequick_g_arithmetic: :exact]) ++ troposphere
+  end
+
+  defp idle_atmosphere_keys(opts) do
+    opts
+    |> idle_atmosphere({false, false})
+    |> Enum.map(fn
+      {key, _agreed} -> key
+      key -> key
+    end)
+  end
+
+  # The options of one epoch: a setting of the whole call that this epoch
+  # switches off does not reach it, one the epoch states itself does.
+  @doc false
+  def epoch_options(opts, epoch_opts) do
+    combined = Keyword.merge(opts, epoch_opts)
+    Keyword.drop(combined, idle_atmosphere_keys(combined) -- Keyword.keys(epoch_opts))
+  end
+
+  # The options of the whole call without the settings that only some epochs use.
+  @doc false
+  def common_options(opts, epochs_opts) do
+    used =
+      Enum.flat_map(epochs_opts, fn epoch_opts ->
+        idle_atmosphere_keys(opts) -- idle_atmosphere_keys(Keyword.merge(opts, epoch_opts))
+      end)
+
+    Keyword.drop(opts, used)
+  end
+
   @doc false
   def qzss_clock_option(opts) do
     qzss_clock = Keyword.get(opts, :qzss_clock, :gps)
@@ -2414,10 +2496,11 @@ defmodule Sidereon.GNSS.Positioning do
   end
 
   @doc false
-  def model_options(opts) do
+  def model_options(opts, defaults \\ {false, false}) do
     troposphere_model = Keyword.get(opts, :troposphere_model, CoreDefaults.get(:positioning, :troposphere_model))
 
     with :ok <- validate_galileo_model(opts),
+         :ok <- OptionKeys.idle(opts, idle_atmosphere(opts, defaults)),
          {:ok, qzss_clock} <- qzss_clock_option(opts),
          true <-
            troposphere_model in [:rtklib, :saastamoinen_niell] ||

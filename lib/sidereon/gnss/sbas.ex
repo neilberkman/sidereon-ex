@@ -30,6 +30,7 @@ defmodule Sidereon.GNSS.SBAS do
   alias Sidereon.NIF
   alias Sidereon.NifCall
   alias Sidereon.Validation.{NativeResult, Numbers, Options, Terms}
+  alias Sidereon.Validation.OptionKeys
 
   @default_initial_guess {0.0, 0.0, 0.0, 0.0}
   @default_alpha {0.0, 0.0, 0.0, 0.0}
@@ -1649,7 +1650,7 @@ defmodule Sidereon.GNSS.SBAS do
            Terms.boolean(Keyword.get(opts, :with_geodetic, true), fn _ -> {:invalid_option, :with_geodetic} end),
          {:ok, validation_tuple} <- Positioning.validation_policy_options(opts),
          {:ok, coarse_search_seeds} <- sbas_coarse_search_count(Keyword.get(opts, :coarse_search)),
-         {:ok, qzss_clock, troposphere_model} <- Positioning.model_options(opts),
+         {:ok, qzss_clock, troposphere_model} <- Positioning.model_options(opts, {true, false}),
          {:ok, iono_grid_handle, variance_model} <- sbas_iono_options(opts),
          {:ok, glonass_channels} <- Positioning.validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})),
          {:ok, t_rx_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch),
@@ -1759,7 +1760,7 @@ defmodule Sidereon.GNSS.SBAS do
          {:ok, day_of_year} <- Time.day_of_year(civil_epoch),
          {:ok, validation_tuple} <- Positioning.validation_policy_options(opts),
          {:ok, coarse_search_seeds} <- sbas_coarse_search_count(Keyword.get(opts, :coarse_search)),
-         {:ok, qzss_clock, troposphere_model} <- Positioning.model_options(opts),
+         {:ok, qzss_clock, troposphere_model} <- Positioning.model_options(opts, {true, false}),
          {:ok, iono_grid_handle, variance_model} <- sbas_iono_options(opts),
          {:ok, glonass_channels} <- Positioning.validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})) do
       args = [
@@ -1862,10 +1863,13 @@ defmodule Sidereon.GNSS.SBAS do
   defp sbas_exact_civil_epoch(_epoch), do: {:error, :invalid_epoch}
 
   defp sbas_iono_options(opts) do
+    # The variance model is that of the ionospheric correction.
+    idle = if Keyword.get(opts, :ionosphere, true), do: [], else: [:sbas_iono_variance_model]
     grid_opt = Keyword.get(opts, :sbas_iono_grid)
     model_opt = Keyword.get(opts, :sbas_iono_variance_model)
 
-    with {:ok, grid_handle} <- validate_iono_grid_opt(grid_opt),
+    with :ok <- OptionKeys.idle(opts, idle),
+         {:ok, grid_handle} <- validate_iono_grid_opt(grid_opt),
          {:ok, model} <- validate_optional_variance_model(model_opt) do
       {:ok, grid_handle, model}
     end

@@ -12,6 +12,7 @@ defmodule Sidereon.Astro.Observe do
   alias Sidereon.NIF
   alias Sidereon.NifCall
   alias Sidereon.UtcDateTime
+  alias Sidereon.Validation.OptionKeys
 
   @observe_keys [:aberration, :deflection, :polar_motion, :refraction]
 
@@ -20,13 +21,23 @@ defmodule Sidereon.Astro.Observe do
   @type time :: DateTime.t() | NaiveDateTime.t() | {tuple(), tuple()}
   @type vec3 :: {number(), number(), number()}
 
-  @doc "Observe the analytic Sun or Moon from a station."
+  @doc """
+  Observe the analytic Sun or Moon from a station.
+
+  The analytic series give a geometric place without light time, deflection,
+  aberration or polar motion, so of the options only `:refraction` applies.
+  `:polar_motion`, `:deflection` and `:aberration` return
+  `{:error, {:unsupported_option, key}}`; `false` for the last two states what
+  happens anyway.
+  """
   @option_keys @observe_keys
   def observe(station, time, target, opts \\ []) when target in [:sun, :moon, "sun", "moon"] do
     {lat, lon, alt} = station_parts(station)
 
-    NIF.observe_analytic(lat, lon, alt, UtcDateTime.to_nif_tuple(time), target_name(target), options(opts))
-    |> normalize()
+    with :ok <- OptionKeys.idle(opts, [:polar_motion, deflection: false, aberration: false], :unsupported_option) do
+      NIF.observe_analytic(lat, lon, alt, UtcDateTime.to_nif_tuple(time), target_name(target), options(opts))
+      |> normalize()
+    end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :observe_analytic)
   end

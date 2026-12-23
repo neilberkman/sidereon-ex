@@ -98,6 +98,7 @@ defmodule Sidereon.GNSS.Observables do
   alias Sidereon.NifCall
   alias Sidereon.UtcDateTime
   alias Sidereon.Validation.{Numbers, Options, Terms}
+  alias Sidereon.Validation.OptionKeys
 
   @predict_keys [:carrier_hz, :extrapolate, :light_time, :sagnac]
   @emission_media_batch_keys [
@@ -845,6 +846,7 @@ defmodule Sidereon.GNSS.Observables do
            emission_number(Keyword.get(opts, :carrier_hz, CoreDefaults.get(:predict, :carrier_hz)), :carrier_hz),
          {:ok, troposphere} <- emission_troposphere(Keyword.get(opts, :troposphere, false), opts),
          {:ok, ionosphere} <- emission_ionosphere(Keyword.get(opts, :ionosphere)),
+         :ok <- OptionKeys.idle(opts, if(ionosphere, do: [], else: [:carrier_hz])),
          {:ok, min_elevation_rad} <- min_elevation_rad(Keyword.get(opts, :min_elevation_deg)) do
       result =
         if detailed? do
@@ -902,16 +904,19 @@ defmodule Sidereon.GNSS.Observables do
 
   defp prepare_emission_request(_request), do: {:error, :invalid_request}
 
-  defp emission_troposphere(false, _opts), do: {:ok, nil}
-  defp emission_troposphere(nil, _opts), do: {:ok, nil}
+  @emission_troposphere_settings [:pressure_hpa, :temperature_k, :relative_humidity, :mapping]
+
+  defp emission_troposphere(off, opts) when off in [false, nil] do
+    with :ok <- OptionKeys.idle(opts, @emission_troposphere_settings), do: {:ok, nil}
+  end
 
   defp emission_troposphere(true, opts) do
     emission_met_tuple(opts)
   end
 
-  defp emission_troposphere(tropo_opts, _opts)
+  defp emission_troposphere(tropo_opts, opts)
        when is_list(tropo_opts) or (is_map(tropo_opts) and not is_struct(tropo_opts)) do
-    validate_media_troposphere(tropo_opts)
+    with :ok <- OptionKeys.idle(opts, @emission_troposphere_settings), do: validate_media_troposphere(tropo_opts)
   end
 
   defp emission_troposphere(_other, _opts), do: {:error, {:invalid_option, :troposphere}}

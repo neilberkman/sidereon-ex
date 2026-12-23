@@ -262,16 +262,19 @@ defmodule Sidereon.GNSS.VelocityTest do
                )
     end
 
-    test "per-sat carriers are ignored on the :range_rate path", ctx do
+    test "carriers are refused on the :range_rate path", ctx do
       observations = synth_observations(ctx.sp3, ctx.sats, {12.0, -7.0, 3.0}, 1.0e-9)
 
-      assert {:ok, base} = Velocity.solve(ctx.sp3, observations, @epoch, @receiver)
+      solve = &Velocity.solve(ctx.sp3, observations, @epoch, @receiver, &1)
+      carriers = %{hd(ctx.sats) => 1.6e9}
 
-      # A bogus carrier map must not affect the range-rate path (no conversion).
-      assert {:ok, same} =
-               Velocity.solve(ctx.sp3, observations, @epoch, @receiver, carrier_hz_by_sat: %{hd(ctx.sats) => -1.0})
+      # Range rates need no conversion.
+      assert {:ok, _} = solve.([])
+      assert solve.(carrier_hz_by_sat: carriers) == {:error, {:invalid_option, :carrier_hz_by_sat}}
+      assert solve.(carrier_hz: 1.6e9) == {:error, {:invalid_option, :carrier_hz}}
 
-      assert same.velocity_m_s == base.velocity_m_s
+      assert solve.(observable: :doppler, carrier_hz: 1.6e9, carrier_hz_by_sat: carriers) ==
+               {:error, {:invalid_option, :carrier_hz}}
     end
   end
 

@@ -399,6 +399,7 @@ defmodule Sidereon.GNSS.RTKTest do
                RTK.solve_static_arc(
                  arc_epochs(),
                  arc_config()
+                 |> Map.drop([:baseline_prior_sigma_m, :ambiguity_prior_sigma_m, :update_opts])
                  |> Map.put(:float_opts, float_opts())
                  |> Map.put(:fixed_opts, fixed_opts())
                  |> Map.put(:residual_opts, residual_opts())
@@ -428,6 +429,32 @@ defmodule Sidereon.GNSS.RTKTest do
       assert {:ok, short} = solve.(max_iterations: 1, position_tolerance_m: 1.0e-12, ambiguity_tolerance_m: 1.0e-12)
       assert short.float_term == plain.float_term
       refute short.fixed_term == plain.fixed_term
+    end
+
+    test "refuses the priors and the settings of the sequential update" do
+      config = typed_static_arc_config()
+      solve = &RTK.solve_static_arc(arc_epochs(), %{config | arc: struct!(config.arc, &1)})
+      update = &solve.(update_opts: struct!(ArcUpdateOptions, &1))
+      assert {:ok, _} = update.(dynamics_model: :constant_position, report_residuals?: false)
+
+      for key <- [:baseline_prior_sigma_m, :ambiguity_prior_sigma_m] do
+        assert solve.([{key, 30.0}]) == {:error, {:unsupported_option, key}}
+      end
+
+      for {key, _} = option <- [
+            hold_sigma_m: 1.0e-4,
+            position_tol_m: 1.0e-4,
+            ambiguity_tol_m: 1.0e-4,
+            max_iterations: 20,
+            process_noise_baseline_sigma_m: 1.0,
+            ratio_threshold: 2.0,
+            ar_arming_sigma_m: 0.1,
+            dynamics_model: :velocity_propagated,
+            report_residuals?: true,
+            float_only_systems: ["R"]
+          ] do
+        assert update.([option]) == {:error, {:unsupported_option, key}}
+      end
     end
 
     test "refuses unknown names in the config and its options" do
@@ -652,6 +679,27 @@ defmodule Sidereon.GNSS.RTKTest do
       assert solve.([max_epochs: 24, arc_options: %{max_epochs: 24}] ++ base) == {:ok, direct}
       assert solve.([max_epochs: 24, arc_options: [max_epochs: 25]] ++ base) == {:error, {:invalid_option, :max_epochs}}
       assert solve.([arc_options: [max_epoch: 24]] ++ base) == {:error, {:invalid_option, :max_epoch}}
+    end
+
+    test "refuses what a static solve or the chosen path does not read", ctx do
+      solves = [
+        &RTK.solve_static_rinex_rtk_baseline/5,
+        &RTK.solve_wide_lane_fixed_rinex_rtk_baseline/5,
+        &RTK.solve_static_reference_station_rinex/5
+      ]
+
+      for solve <- solves do
+        run = &solve.(ctx.sp3, ctx.base_obs, ctx.rover_obs, ctx.base_arp, &1)
+        assert run.(baseline_prior_sigma_m: 30.0) == {:error, {:unsupported_option, :baseline_prior_sigma_m}}
+        assert run.(update_options: %{hold_sigma_m: 1.0e-3}) == {:error, {:unsupported_option, :hold_sigma_m}}
+        assert run.(update_opts: %{hold_sigma_m: 1.0e-3}) == {:error, {:unsupported_option, :hold_sigma_m}}
+
+        assert run.(reference: "G30", reference_satellite_id: "G05") ==
+                 {:error, {:invalid_option, :reference_satellite_id}}
+      end
+
+      station = &RTK.solve_static_reference_station_rinex(ctx.sp3, ctx.base_obs, ctx.rover_obs, ctx.base_arp, &1)
+      assert station.(enable_carrier_rtk: false, max_epochs: 24) == {:error, {:invalid_option, :max_epochs}}
     end
 
     test "solves the WTZR to WTZZ wide-lane fixed baseline from raw dual-frequency RINEX", ctx do
@@ -897,7 +945,12 @@ defmodule Sidereon.GNSS.RTKTest do
 
   defp typed_static_arc_config do
     %StaticArcConfig{
-      arc: typed_arc_config(),
+      arc: %{
+        typed_arc_config()
+        | baseline_prior_sigma_m: nil,
+          ambiguity_prior_sigma_m: nil,
+          update_opts: %ArcUpdateOptions{}
+      },
       float_options: struct!(FloatOptions, float_opts()),
       fixed_options:
         struct!(

@@ -271,8 +271,9 @@ defmodule Sidereon.GNSS.StaticPositioning do
 
   defp run_solve(source, handle, epochs, opts) do
     with :ok <- Positioning.refuse_stated(opts, unsupported_options()),
-         {:ok, qzss_clock, troposphere_model} <- Positioning.model_options(opts),
          {:ok, _} <- Positioning.extra_iono_options_for_source(source, opts),
+         {:ok, qzss_clock, troposphere_model} <-
+           Positioning.model_options(Positioning.common_options(opts, epochs_options(epochs))),
          {:ok, normalized_epochs} <- build_epochs(source, epochs, opts),
          {:ok, initial_position} <- initial_position(Keyword.get(opts, :initial_position, @default_initial_position)),
          {:ok, robust} <- robust_arg(opts) do
@@ -299,6 +300,16 @@ defmodule Sidereon.GNSS.StaticPositioning do
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :static_positioning_solve)
   end
 
+  defp epochs_options(epochs) do
+    epochs
+    |> Enum.map(fn
+      {_observations, _epoch, opts} -> opts
+      %{opts: opts} -> opts
+      _epoch -> []
+    end)
+    |> Enum.filter(&Keyword.keyword?/1)
+  end
+
   defp build_epochs(source, epochs, base_opts) do
     epochs
     |> Enum.reduce_while({:ok, []}, fn epoch, {:ok, acc} ->
@@ -323,15 +334,15 @@ defmodule Sidereon.GNSS.StaticPositioning do
   defp build_epoch(source, %{observations: observations, epoch: epoch} = request, base_opts)
        when is_list(observations) do
     epoch_opts = Map.get(request, :opts, [])
-    opts = Keyword.merge(base_opts, epoch_opts)
+    opts = Positioning.epoch_options(base_opts, epoch_opts)
     weights = Map.get(request, :weights, Keyword.get(opts, :weights))
 
     with :ok <- no_epoch_arithmetic(epoch_opts),
          :ok <- Positioning.refuse_stated(epoch_opts, unsupported_options()),
          :ok <- OptionKeys.check(epoch_opts, @solve_option_keys, false),
          :ok <- solve_wide_only(epoch_opts, base_opts),
-         :ok <- Positioning.validate_galileo_model(opts),
          {:ok, extra_iono} <- Positioning.extra_iono_options_for_source(source, opts),
+         {:ok, _qzss_clock, _troposphere_model} <- Positioning.model_options(opts),
          {:ok, glonass_channels} <- validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})),
          {:ok, pseudorange_code} <- Positioning.pseudorange_code_option(opts),
          {:ok, observations} <- Positioning.normalize_observations(observations),

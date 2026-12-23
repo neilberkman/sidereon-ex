@@ -21,6 +21,7 @@ defmodule Sidereon.GNSS.Ntrip do
   alias Sidereon.GNSS.SSR
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.Validation.OptionKeys
 
   @default_port 2101
   @default_stall_timeout_s 30.0
@@ -161,17 +162,15 @@ defmodule Sidereon.GNSS.Ntrip do
     :version
   ]
   def sourcetable(host, opts \\ []) when is_binary(host) do
-    opts = Keyword.put(opts, :mountpoint, "")
+    fun = Keyword.get(opts, :transport_fun)
+    http? = fun == nil and Keyword.get(opts, :version, :auto) in [:auto, :rev2] and not Keyword.has_key?(opts, :gga)
 
-    cond do
-      fun = Keyword.get(opts, :transport_fun) ->
-        raw_sourcetable(host, opts, fun)
-
-      Keyword.get(opts, :version, :auto) in [:auto, :rev2] and not Keyword.has_key?(opts, :gga) ->
-        http_sourcetable(host, opts)
-
-      true ->
-        raw_sourcetable(host, opts, nil)
+    # The table is what a caster gives without a mountpoint.
+    with :ok <- OptionKeys.idle(opts, [mountpoint: ""], :unsupported_option),
+         :ok <- OptionKeys.idle(opts, if(http?, do: [], else: [:http_client])),
+         :ok <- authorities_in_use(opts) do
+      opts = Keyword.put(opts, :mountpoint, "")
+      if http?, do: http_sourcetable(host, opts), else: raw_sourcetable(host, opts, fun)
     end
   end
 
@@ -225,6 +224,8 @@ defmodule Sidereon.GNSS.Ntrip do
                   :transport_fun
                 ], raise: true}
   def stream(opts) when is_list(opts) do
+    with {:error, reason} <- authorities_in_use(opts), do: raise(ArgumentError, OptionKeys.message(reason))
+
     Stream.resource(
       fn ->
         ref = make_ref()
@@ -438,6 +439,12 @@ defmodule Sidereon.GNSS.Ntrip do
   defp network({:error, reason}), do: {:error, {:network, reason}}
   defp network(result), do: result
 
+  # Without TLS no certificate is checked. A caller's transport reads the options itself.
+  @doc false
+  def authorities_in_use(opts) do
+    if opts[:tls] == true or opts[:transport_fun] != nil, do: :ok, else: OptionKeys.idle(opts, [:cacertfile])
+  end
+
   @doc false
   def connect(:ssl, host, port, timeout, opts) do
     with {:ok, authorities} <- tls_authorities(Keyword.get(opts, :cacertfile)) do
@@ -564,7 +571,9 @@ defmodule Sidereon.GNSS.Ntrip do
       :week_fun,
       :transport_fun
     ]
-    def start_link(opts), do: GenServer.start_link(__MODULE__, opts)
+    def start_link(opts) do
+      with :ok <- Ntrip.authorities_in_use(opts), do: GenServer.start_link(__MODULE__, opts)
+    end
 
     @impl true
     def init(opts) do
