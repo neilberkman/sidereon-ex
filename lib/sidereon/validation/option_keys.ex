@@ -32,16 +32,23 @@ defmodule Sidereon.Validation.OptionKeys do
   #
   # A function with options in more than one argument states a list of such pairs.
   #
-  # An option that is `nil` is one the caller does not state. With
-  # `use Sidereon.Validation.OptionKeys, nil: :unstated` the functions of the
-  # module get their keyword list without such options.
+  # An option that is `nil` is one the caller does not state. The function gets its
+  # options without it, so no code behind the check sees one. An unknown name is
+  # refused with `nil` too. Two settings belong to this:
+  #
+  #   * `epochs: index` - the list at that position holds the epochs of the solve,
+  #     whose own options are cleared of `nil` as well: `{observations, epoch, options}`
+  #     or a map with `:opts`;
+  #   * `keep_nil: keys` - the options for which `nil` is a documented value with a
+  #     meaning of its own.
+  #
+  # The options nested in an option go through `nested/4`, which does the same.
 
   @largest_double 1.797_693_134_862_315_7e308 |> trunc()
 
   @doc false
-  defmacro __using__(opts) do
+  defmacro __using__(_opts) do
     quote do
-      @option_nil unquote(opts[nil])
       Module.register_attribute(__MODULE__, :option_keys, [])
       Module.register_attribute(__MODULE__, :checked_option_keys, accumulate: true)
       @on_definition Sidereon.Validation.OptionKeys
@@ -65,7 +72,6 @@ defmodule Sidereon.Validation.OptionKeys do
   @doc false
   defmacro __before_compile__(env) do
     entries = env.module |> Module.get_attribute(:checked_option_keys) |> Enum.reverse()
-    drop_nil? = Module.get_attribute(env.module, :option_nil) == :unstated
 
     table =
       Map.new(entries, fn {name, args, checks} ->
@@ -77,7 +83,7 @@ defmodule Sidereon.Validation.OptionKeys do
         @doc false
         def __option_keys__, do: unquote(Macro.escape(table))
       end
-      | Enum.map(entries, &checked(&1, drop_nil?))
+      | Enum.map(entries, &checked/1)
     ]
   end
 
@@ -85,12 +91,12 @@ defmodule Sidereon.Validation.OptionKeys do
   defp checks({keys, settings}), do: [{keys, settings}]
   defp checks(keys), do: [{keys, []}]
 
-  defp checked({name, names, checks}, drop_nil?) do
+  defp checked({name, names, checks}) do
     args =
       names |> Enum.with_index() |> Enum.map(fn {arg, index} -> Macro.var(arg || :"arg#{index + 1}", __MODULE__) end)
 
     call = quote do: super(unquote_splicing(args))
-    body = checks |> Enum.reverse() |> Enum.reduce(call, &checked(&1, args, &2, drop_nil?))
+    body = checks |> Enum.reverse() |> Enum.reduce(call, &checked(&1, args, &2))
 
     quote do
       defoverridable [{unquote(name), unquote(length(args))}]
@@ -107,7 +113,7 @@ defmodule Sidereon.Validation.OptionKeys do
     end
   end
 
-  defp checked({keys, settings}, args, body, drop_nil?) do
+  defp checked({keys, settings}, args, body) do
     opts = Enum.at(args, position(args, settings))
     other = Keyword.get(settings, :other, false)
     numbers = Keyword.get(settings, :numbers, true)
@@ -125,14 +131,19 @@ defmodule Sidereon.Validation.OptionKeys do
           quote do: {:error, unquote(reason)}
       end
 
-    body =
-      if drop_nil? do
-        quote do
-          unquote(opts) = Sidereon.Validation.OptionKeys.stated(unquote(opts))
-          unquote(body)
-        end
+    epochs =
+      if index = settings[:epochs] do
+        requests = Enum.at(args, index)
+        [quote(do: unquote(requests) = Sidereon.Validation.OptionKeys.stated_epochs(unquote(requests), unquote(keys)))]
       else
-        body
+        []
+      end
+
+    body =
+      quote do
+        unquote(opts) = Sidereon.Validation.OptionKeys.stated(unquote(opts), unquote(settings[:keep_nil] || []))
+        unquote_splicing(epochs)
+        unquote(body)
       end
 
     quote do
@@ -173,6 +184,17 @@ defmodule Sidereon.Validation.OptionKeys do
     end)
   end
 
+  # The same for the data and the model of a correction that is off. One who states
+  # that with `switch: false` may leave them in place. Without the switch the
+  # caller expects them to be used, so the refusal names it.
+  @doc false
+  @spec needs(keyword() | map(), [atom() | {atom(), term()}], atom()) ::
+          :ok | {:error, {:option_requires, atom(), atom()}}
+  def needs(opts, keys, switch) do
+    with {:error, {_reason, key}} <- if(opts[switch] == false, do: :ok, else: idle(opts, keys)),
+         do: {:error, {:option_requires, key, switch}}
+  end
+
   # Whether a stated value says the same as `agreed`. A number may be an integer
   # or a float, and a tuple of numbers a list.
   @doc false
@@ -181,14 +203,63 @@ defmodule Sidereon.Validation.OptionKeys do
   def agrees?(value, agreed) when is_list(value) and is_tuple(agreed), do: List.to_tuple(value) == agreed
   def agrees?(value, agreed), do: value == agreed
 
-  # The options that are stated. Anything but a keyword list is left as it is.
+  # The options that are stated: `opts` without those that are `nil`, except `keep`.
+  # Anything but a keyword list or a plain map is left as it is.
   @doc false
-  @spec stated(term()) :: term()
-  def stated(opts) when is_list(opts) do
-    if Keyword.keyword?(opts), do: Enum.reject(opts, fn {_key, value} -> value == nil end), else: opts
+  @spec stated(term(), [atom()]) :: term()
+  def stated(opts, keep \\ [])
+
+  def stated([_ | _] = opts, keep) do
+    if Keyword.keyword?(opts), do: Enum.reject(opts, &unstated?(&1, keep)), else: opts
   end
 
-  def stated(opts), do: opts
+  def stated(opts, keep) when is_map(opts) and not is_struct(opts), do: Map.reject(opts, &unstated?(&1, keep))
+  def stated(opts, _keep), do: opts
+
+  defp unstated?({key, value}, keep), do: value == nil and key not in keep
+
+  # The options that are stated, or the first name that is not in `keys`, for a
+  # module with reasons of its own.
+  @doc false
+  @spec only(keyword() | map(), [term()], [atom()]) :: {:ok, keyword() | map()} | {:unknown, term()}
+  def only(opts, keys, keep \\ []) do
+    case Enum.find(opts, fn {key, _value} -> key not in keys end) do
+      nil -> {:ok, stated(opts, keep)}
+      {key, _value} -> {:unknown, key}
+    end
+  end
+
+  # The check of the options nested in an option, and those of them that are stated.
+  @doc false
+  @spec nested(term(), [atom()], boolean() | :strings, [atom()]) :: {:ok, term()} | {:error, {:invalid_option, term()}}
+  def nested(opts, keys, other \\ true, keep \\ []) do
+    with :ok <- check(opts, keys, other), do: {:ok, stated(opts, keep)}
+  end
+
+  # The epochs of a solve with the options that each states. A name that is not in
+  # `keys` stays, for the solve to refuse.
+  @doc false
+  @spec stated_epochs(term(), [atom()]) :: term()
+  def stated_epochs([_ | _] = requests, keys) do
+    if List.improper?(requests), do: requests, else: Enum.map(requests, &stated_epoch(&1, keys))
+  end
+
+  def stated_epochs(requests, _keys), do: requests
+
+  defp stated_epoch({observations, epoch, opts}, keys), do: {observations, epoch, stated_known(opts, keys)}
+
+  defp stated_epoch(request, keys) when is_map(request) and not is_struct(request) do
+    request = stated(request)
+    if is_map_key(request, :opts), do: %{request | opts: stated_known(request.opts, keys)}, else: request
+  end
+
+  defp stated_epoch(request, _keys), do: request
+
+  defp stated_known(opts, keys) do
+    if is_list(opts) and Keyword.keyword?(opts),
+      do: Enum.reject(opts, fn {key, value} -> value == nil and key in keys end),
+      else: opts
+  end
 
   # The name of the public function in the error of a call that fits none of its
   # clauses, in place of the name the overridden definition has inside.
@@ -203,8 +274,10 @@ defmodule Sidereon.Validation.OptionKeys do
   def public_name(error, stacktrace, _name), do: {error, stacktrace}
 
   @doc false
-  @spec message({:invalid_option, term()}) :: String.t()
+  @spec message({:invalid_option, term()} | {:option_requires, atom(), atom()}) :: String.t()
   def message({:invalid_option, :opts}), do: "options must be a keyword list"
+
+  def message({:option_requires, key, switch}), do: "option #{inspect(key)} needs #{inspect(switch)}"
 
   def message({:invalid_option, key}),
     do: "option that is unknown, not in use here or outside the range of a float: #{inspect(key)}"

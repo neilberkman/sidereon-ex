@@ -4,6 +4,9 @@ defmodule Sidereon.OptionKeysTest do
   alias Sidereon.Astro.Relative.State
   alias Sidereon.Drag
   alias Sidereon.EOP
+  alias Sidereon.Estimation.TrackFilter
+  alias Sidereon.Estimation.TrackFilterConfig
+  alias Sidereon.GeodeticTimeSeries
   alias Sidereon.GNSS.ARAIM.Ism
   alias Sidereon.GNSS.Broadcast
   alias Sidereon.GNSS.Data
@@ -20,6 +23,7 @@ defmodule Sidereon.OptionKeysTest do
   alias Sidereon.GNSS.SBAS
   alias Sidereon.GNSS.SP3
   alias Sidereon.GNSS.SSR
+  alias Sidereon.OptionProbe
   alias Sidereon.OrbitDetermination
   alias Sidereon.Propagator.Analytic
   alias Sidereon.Propagator.Analytic.BrouwerLyddanePropagator
@@ -30,6 +34,7 @@ defmodule Sidereon.OptionKeysTest do
   alias Sidereon.Terrain.MmapTerrain
   alias Sidereon.Tides
   alias Sidereon.Validation.OptionKeys
+  alias Sidereon.Validation.Options
 
   @fixtures Path.expand("fixtures", __DIR__)
   @lib Path.expand("../lib", __DIR__)
@@ -51,6 +56,26 @@ defmodule Sidereon.OptionKeysTest do
     {Sidereon.GNSS.Ntrip.Stream, :init, 1} => "the start argument the stream hands to itself"
   }
 
+  # Options whose documentation gives `nil` a meaning of its own: it switches the
+  # check off. Those of the continuity hold in `:verify_continuity` of a merge too.
+  @nil_has_a_meaning %{
+    {SP3, :check_continuity} => [:orbit_class, :residual_tolerance_m],
+    {SP3, :continuity_verdict} => [:orbit_class, :residual_tolerance_m],
+    {SatelliteEvents, :sp3_orbit_events} => [:product_disagreement_bound_m, :hold_out_tolerance_m, :gap_fit]
+  }
+
+  # Records whose fields are all required.
+  @required [TrackFilter, TrackFilterConfig]
+
+  # Keeps a call that is otherwise complete from a connection or a long arc.
+  @short %{
+    Data => [offline: true],
+    Drag => [max_duration_s: 600.0],
+    Sidereon.GNSS.Ntrip.Stream => [host: "caster.invalid", transport_fun: &__MODULE__.no_caster/2]
+  }
+
+  def no_caster(_request, _opts), do: {:ok, []}
+
   # Functions that check their options in a test of their own.
   @own_test Path.expand("validation_options_47_test.exs", __DIR__)
 
@@ -65,7 +90,7 @@ defmodule Sidereon.OptionKeysTest do
           label = "#{inspect(module)}.#{name}/#{arity}",
           reason = refusal(function, functions, calls),
           reason != :refused,
-          not Enum.any?(own, &String.ends_with?(String.replace(label, "!", ""), "." <> &1)),
+          not own?(label, own),
           do: {label, reason}
 
     assert missing == [], inspect(missing, pretty: true, limit: :infinity, printable_limit: 200)
@@ -83,6 +108,88 @@ defmodule Sidereon.OptionKeysTest do
           {MovingBaseline, :solve_epochs, 2}
         ] do
       assert function in functions
+    end
+  end
+
+  @tag :capture_log
+  test "an option that is nil does not reach the function behind the check" do
+    leaks =
+      for module <- modules(),
+          function_exported?(module, :__option_keys__, 0),
+          {{name, arity}, checks} <- module.__option_keys__(),
+          {position, keys} <- checks do
+        arguments = for index <- 0..(arity - 1), do: if(List.keymember?(checks, index, 0), do: [])
+        body = {module, :"#{name} (overridable 1)", arity}
+
+        {_outcome, calls} =
+          OptionProbe.watch(
+            fn -> apply(module, name, List.replace_at(arguments, position, Enum.map(keys, &{&1, nil}))) end,
+            [body]
+          )
+
+        case calls do
+          [{_module, _name, seen} | _] -> if Enum.at(seen, position) != [], do: {module, name, Enum.at(seen, position)}
+          [] -> {module, name, :not_called}
+        end
+      end
+
+    assert length(leaks) > 300
+    assert Enum.reject(leaks, &is_nil/1) == []
+  end
+
+  @tag :capture_log
+  @tag timeout: 600_000
+  test "every option of every public function gives the same with nil as without it" do
+    own = own_test_labels()
+    calls = calls()
+    functions = option_functions()
+
+    different =
+      for {module, name, arity, position} = function <- functions,
+          not is_map_key(@not_options, {module, name, arity}),
+          label = "#{inspect(module)}.#{name}/#{arity}",
+          module not in @required,
+          fault = nil_fault(function, functions, calls),
+          fault != nil,
+          not (fault == :no_keys and own?(label, own)),
+          do: {label, position, fault}
+
+    assert different == [], inspect(different, pretty: true, limit: :infinity, printable_limit: 400)
+  end
+
+  test "an option nested in another gives the same with nil as without it" do
+    %{{SP3, "merge"} => [[sp3 | _]], {Fusion, "new"} => [inertial]} = calls()
+    receiver = {4_484_127.992325785, 550_581.6865701446, 4_487_560.540900275}
+    predict = &Observables.emission_media_batch(sp3, [{"G01", 646_315_200.0}], receiver, troposphere: &1)
+    samples = for day <- 0..1500//5, do: {2020.0 + day / 365.25, {0.001 * day, 0.0, 0.002 * day}}
+    merge = &SP3.merge([sp3, sp3], [&1])
+    fit = &OrbitDetermination.fit_sp3_precise_orbit(sp3, "G01", [&1])
+
+    fusion = fn config ->
+      with {:ok, filter} <- Fusion.new(inertial, config), do: Fusion.encode_state(filter)
+    end
+
+    for {label, call, nested} <- [
+          {"loose", &fusion.(loose: &1), [lever_arm_body_m: nil, update_options: nil, stationary_updates: nil]},
+          {"loose map", &fusion.(%{"loose" => Map.new(&1)}), [lever_arm_body_m: nil, non_holonomic: nil]},
+          {"update options", &fusion.(loose: [update_options: &1]), [innovation_gate: nil]},
+          {"tight", &fusion.(tight: &1), [light_time: nil, sagnac: nil, clock_bias_random_walk_m2_s: nil]},
+          {"UKF", &fusion.(filter_kind: :ukf, ukf_update_options: &1), [alpha: nil, beta: nil, kappa: nil]},
+          {"IMU model", &fusion.(imu_model: &1), [accel_mps2: nil, gyro_scale_misalignment: nil]},
+          {"MIDAS", &GeodeticTimeSeries.detect_steps(samples, midas: &1),
+           [period_tolerance_years: nil, min_pairs: nil]},
+          {"troposphere", predict, [pressure_hpa: nil, mapping: nil]},
+          {"continuity", &merge.({:verify_continuity, &1}), [max_speed_m_s: nil, gap_threshold_factor: nil]},
+          {"integrator", &fit.({:integrator_options, &1}), [abs_tol: nil, max_step: nil]},
+          {"gap fit", &SatelliteEvents.sp3_orbit_events([sp3], gap_fit: &1), [bound_m: nil, validity: nil]}
+        ] do
+      plain = OptionProbe.outcome(fn -> call.([]) end)
+      assert {:returned, result} = plain
+      assert elem(result, 0) == :ok, "#{label} #{inspect(result)}"
+
+      for option <- [nested | Enum.map(nested, &[&1])] do
+        assert OptionProbe.outcome(fn -> call.(List.wrap(option)) end) == plain, "#{label} #{inspect(option)}"
+      end
     end
   end
 
@@ -106,11 +213,14 @@ defmodule Sidereon.OptionKeysTest do
       def own_numbers(opts), do: {:ok, opts}
     end
 
-    defmodule Unstated do
-      use OptionKeys, nil: :unstated
+    defmodule Settings do
+      use OptionKeys
 
-      @option_keys [:a, :b]
-      def plain(x, opts \\ []), do: {:ok, {x, opts}}
+      @option_keys {[:a, :b], keep_nil: [:b]}
+      def kept(opts), do: {:ok, opts}
+
+      @option_keys {[:a, :b], epochs: 0}
+      def epochs(requests, opts), do: {:ok, {requests, opts}}
 
       @option_keys [:a]
       def guarded(x, opts) when is_integer(x), do: {:ok, {x, opts}}
@@ -126,18 +236,49 @@ defmodule Sidereon.OptionKeysTest do
       assert_raise ArgumentError, ~r/:c/, fn -> Sample.bare(c: 1) end
     end
 
-    test "drops options that are nil where the module says so" do
-      assert Unstated.plain(1, a: nil, b: 2) == {:ok, {1, [b: 2]}}
-      assert Unstated.plain(1, c: nil) == {:error, {:invalid_option, :c}}
-      assert Sample.plain(1, a: nil) == {:ok, {1, [a: nil]}}
+    test "takes an option that is nil as not stated" do
+      assert Sample.plain(1, a: nil, b: 2) == {:ok, {1, [b: 2]}}
+      assert Sample.plain(1, c: nil) == {:error, {:invalid_option, :c}}
+      assert Sample.first(%{a: nil}, 2) == {:ok, {2, %{}}}
+      assert Sample.names(%{"a" => nil}) == {:ok, %{}}
+      assert Sample.bare(a: nil) == []
+      assert Settings.kept(a: nil, b: nil) == {:ok, [b: nil]}
+    end
+
+    test "takes an option of an epoch that is nil as not stated" do
+      requests = [{[], 0, [a: nil, b: 1]}, {[], 0}, %{epoch: 0, weights: nil, opts: [a: nil]}]
+
+      assert Settings.epochs(requests, a: 1, b: nil) ==
+               {:ok, {[{[], 0, [b: 1]}, {[], 0}, %{epoch: 0, opts: []}], [a: 1]}}
+
+      # An unknown name stays for the solve to refuse.
+      assert Settings.epochs([{[], 0, [c: nil]}], []) == {:ok, {[{[], 0, [c: nil]}], []}}
+    end
+
+    test "takes a nested option that is nil as not stated" do
+      assert OptionKeys.nested([a: nil, b: 1], [:a, :b]) == {:ok, [b: 1]}
+      assert OptionKeys.nested(%{a: nil}, [:a]) == {:ok, %{}}
+      assert OptionKeys.nested([c: nil], [:a]) == {:error, {:invalid_option, :c}}
+      assert OptionKeys.nested([a: nil, b: nil], [:a, :b], true, [:b]) == {:ok, [b: nil]}
+      assert Options.validate([a: nil, b: 1], allowed: [:a, :b], on_error: & &1) == {:ok, [b: 1]}
+      assert Options.validate([a: nil, b: 1], allowed: [:a, :b], conflicts: [{:a, :b}], on_error: & &1) == {:ok, [b: 1]}
+      assert {:error, _} = Options.validate([c: nil], allowed: [:a], on_error: & &1)
+    end
+
+    test "data and model of a correction need its switch, or its statement to be off" do
+      assert OptionKeys.needs([a: 1], [a: 0], :on) == {:error, {:option_requires, :a, :on}}
+      assert OptionKeys.needs([a: 0], [a: 0], :on) == :ok
+      assert OptionKeys.needs([a: nil], [a: 0], :on) == :ok
+      assert OptionKeys.needs([a: 1, on: false], [a: 0], :on) == :ok
+      assert OptionKeys.message({:option_requires, :a, :on}) == "option :a needs :on"
     end
 
     test "the error of a call that fits no clause names the public function" do
-      error = assert_raise FunctionClauseError, fn -> Unstated.guarded("x", a: 1) end
-      assert Exception.message(error) == "no function clause matching in #{inspect(Unstated)}.guarded/2"
+      error = assert_raise FunctionClauseError, fn -> Settings.guarded("x", a: 1) end
+      assert Exception.message(error) == "no function clause matching in #{inspect(Settings)}.guarded/2"
 
       # An error of another function keeps its name.
-      error = assert_raise FunctionClauseError, fn -> Unstated.guarded(%{}, a: 1) end
+      error = assert_raise FunctionClauseError, fn -> Settings.guarded(%{}, a: 1) end
       refute Exception.message(error) =~ "guarded"
     end
 
@@ -181,6 +322,45 @@ defmodule Sidereon.OptionKeysTest do
     end
   end
 
+  # The options that change the outcome of a call when they are `nil`.
+  defp nil_fault({module, name, arity, position}, functions, calls) do
+    nothing = for index <- 0..(arity - 1), do: if({module, name, arity, index} in functions, do: [])
+    bare_name = name |> Atom.to_string() |> String.trim_trailing("!")
+
+    full =
+      case Map.fetch(calls, {module, bare_name}) do
+        {:ok, arguments} -> List.insert_at(arguments, position, [])
+        :error -> nothing
+      end
+
+    call = fn opts -> apply(module, name, List.replace_at(full, position, opts)) end
+
+    if keys = OptionProbe.keys(call) do
+      base = Enum.filter(Map.get(@short, module, []), fn {key, _value} -> key in keys end)
+      without = OptionProbe.outcome(fn -> call.(base) end)
+
+      case for key <- keys,
+               not List.keymember?(base, key, 0),
+               key not in Map.get(@nil_has_a_meaning, {module, name}, []),
+               outcome = OptionProbe.outcome(fn -> call.([{key, nil} | base]) end),
+               outcome != without,
+               do: key do
+        [] -> nil
+        keys -> keys
+      end
+    else
+      :no_keys
+    end
+  end
+
+  defp own?(label, own), do: Enum.any?(own, &String.ends_with?(String.replace(label, "!", ""), "." <> &1))
+
+  defp modules do
+    {:ok, modules} = :application.get_key(:sidereon, :modules)
+    Enum.each(modules, &Code.ensure_loaded!/1)
+    modules
+  end
+
   # The other arguments of the functions that read one of them before the options.
   defp calls do
     epoch = ~N[2020-06-24 12:00:00]
@@ -189,6 +369,9 @@ defmodule Sidereon.OptionKeysTest do
     nav = Broadcast.load!(Path.join(@fixtures, "nav/ESBC00DNK_R_20201770000_01D_MN.rnx"))
     sp3 = SP3.load!(Path.join(@fixtures, "sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3"))
     samples = SP3.precise_ephemeris_samples(sp3)
+    # Three satellites, for the fits.
+    arc = SP3.load!(Path.join(@fixtures, "sp3/IGS0OPSFIN_20240040000_01D_15M_ORB_G03_G04_G05.SP3"))
+    arc_samples = SP3.precise_ephemeris_samples(arc)
     {:ok, finals} = EOP.parse_finals2000a(File.read!(Path.join(@fixtures, "eop/finals2000A_daily_excerpt.txt")))
     {:ok, c04} = EOP.parse_eop_20_c04(File.read!(Path.join(@fixtures, "eop/eopc04_20_excerpt.txt")))
     {:ok, leaps} = EOP.parse_leap_seconds_list(File.read!(Path.join(@fixtures, "eop/iers_leap-seconds.list")))
@@ -217,21 +400,21 @@ defmodule Sidereon.OptionKeysTest do
 
     fits =
       for name <- ~w[fit_sp3_precise_orbit fit_sp3_ecef_precise_orbit], into: %{} do
-        {name, [sp3, "G01"]}
+        {name, [arc, "G03"]}
       end
 
     fits =
       Map.merge(fits, %{
-        "fit_sp3_precise_orbit_with_initial_state" => [sp3, "G01", seed],
-        "fit_sp3_precise_orbits" => [sp3, ["G01"]],
-        "fit_sp3_ecef_precise_orbits" => [sp3, ["G01"]],
-        "fit_all_sp3_precise_orbits" => [sp3],
-        "fit_all_sp3_ecef_precise_orbits" => [sp3],
-        "fit_precise_ephemeris_sample_orbit" => [samples, "G01"],
-        "fit_precise_ephemeris_sample_orbit_with_initial_state" => [samples, "G01", seed],
-        "fit_precise_ephemeris_sample_orbits" => [samples, ["G01"]],
-        "fit_precise_ephemeris_state_sample_orbit" => [[], "G01"],
-        "fit_precise_ephemeris_state_sample_orbits" => [[], ["G01"]]
+        "fit_sp3_precise_orbit_with_initial_state" => [arc, "G03", seed],
+        "fit_sp3_precise_orbits" => [arc, ["G03"]],
+        "fit_sp3_ecef_precise_orbits" => [arc, ["G03"]],
+        "fit_all_sp3_precise_orbits" => [arc],
+        "fit_all_sp3_ecef_precise_orbits" => [arc],
+        "fit_precise_ephemeris_sample_orbit" => [arc_samples, "G03"],
+        "fit_precise_ephemeris_sample_orbit_with_initial_state" => [arc_samples, "G03", seed],
+        "fit_precise_ephemeris_sample_orbits" => [arc_samples, ["G03"]],
+        "fit_precise_ephemeris_state_sample_orbit" => [[], "G03"],
+        "fit_precise_ephemeris_state_sample_orbits" => [[], ["G03"]]
       })
 
     fits =

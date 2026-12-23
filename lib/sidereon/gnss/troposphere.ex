@@ -33,7 +33,7 @@ defmodule Sidereon.GNSS.Troposphere do
   alias Sidereon.GNSS.Time.RtklibEpoch
   alias Sidereon.NIF
   alias Sidereon.NifCall
-  alias Sidereon.Validation.{NativeResult, Numbers, OptionKeys, Options, Terms}
+  alias Sidereon.Validation.{NativeResult, Numbers, Options, Terms}
 
   @typedoc "Failure reason returned by checked troposphere mapping."
   @type mapping_error :: :below_mapping_elevation | :above_mapping_elevation | :outside_mapping_height | term()
@@ -596,7 +596,6 @@ defmodule Sidereon.GNSS.Troposphere do
              ],
              on_error: &format_option_error/1
            ),
-         opts = OptionKeys.stated(opts),
          {:ok, receiver_lla} <- parse_receiver_lla(Keyword.get(opts, :receiver_lla)),
          {:ok, profile_tuple} <-
            (case Keyword.fetch(opts, :profile) do

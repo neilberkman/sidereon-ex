@@ -43,6 +43,7 @@ defmodule Sidereon.GNSS.Ionosphere.SlantPolicy do
   """
 
   alias Sidereon.CoreDefaults
+  alias Sidereon.Validation.OptionKeys
 
   defstruct [:coverage, :missing_nodes, :mapping]
 
@@ -139,7 +140,7 @@ defmodule Sidereon.GNSS.Ionosphere.SlantPolicy do
   def to_nif_map(_other), do: {:error, :bad_slant_policy}
 
   defp from_map(opts) do
-    with :ok <- reject_unknown_keys(opts),
+    with {:ok, opts} <- stated_options(opts),
          {:ok, coverage} <- choice(opts, :coverage),
          {:ok, missing_nodes} <- choice(opts, :missing_nodes),
          {:ok, mapping} <- choice(opts, :mapping) do
@@ -149,14 +150,8 @@ defmodule Sidereon.GNSS.Ionosphere.SlantPolicy do
 
   defp defaults(policy), do: CoreDefaults.fill(policy, :ionex_slant)
 
-  # A key is unknown by what it is, not by what it holds: a map keyed by `nil`
-  # is an unknown key whose name happens to be `nil`, so presence is decided by
-  # filtering rather than by a search that reports absence as `nil` too.
-  defp reject_unknown_keys(opts) do
-    case Enum.reject(Map.keys(opts), &(&1 in @keys)) do
-      [] -> :ok
-      [key | _rest] -> {:error, {:unknown_policy_key, key}}
-    end
+  defp stated_options(opts) do
+    with {:unknown, key} <- OptionKeys.only(opts, @keys), do: {:error, {:unknown_policy_key, key}}
   end
 
   defp reject_duplicate_keys(keys) do

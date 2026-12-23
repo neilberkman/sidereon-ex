@@ -77,6 +77,12 @@ defmodule Sidereon.GeofenceTest do
                hysteresis: [enter_confidence: 0.7, leave_confidence: 0.7]
              )
 
+    samples = [{@outside, @uncertainty}, {@inside, @uncertainty}, {@outside, @uncertainty}]
+    crossing = &Geofence.crossing_probability(fence, samples, hysteresis: &1)
+    assert {:ok, [_ | _]} = plain = crossing.([])
+    assert crossing.(enter_confidence: nil, leave_confidence: nil) == plain
+    assert crossing.(enter: 0.7) == {:error, {:invalid_option, :enter}}
+
     assert entered_probability.sample_index == 1
     assert entered_probability.kind == :entered
     assert entered_probability.inside_probability == 1.0

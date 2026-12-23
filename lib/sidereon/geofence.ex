@@ -14,6 +14,7 @@ defmodule Sidereon.Geofence do
   alias Sidereon.CoreDefaults
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.Validation.OptionKeys
 
   defmodule Fence do
     @moduledoc """
@@ -370,11 +371,13 @@ defmodule Sidereon.Geofence do
   defp normalize_hysteresis(%Hysteresis{} = hysteresis), do: {:ok, hysteresis}
 
   defp normalize_hysteresis(opts) when is_list(opts) do
-    {:ok,
-     Hysteresis.new(
-       Keyword.get(opts, :enter_confidence, CoreDefaults.get(:geofence, :enter_confidence)),
-       Keyword.get(opts, :leave_confidence, CoreDefaults.get(:geofence, :leave_confidence))
-     )}
+    with {:ok, opts} <- OptionKeys.nested(opts, [:enter_confidence, :leave_confidence]) do
+      {:ok,
+       Hysteresis.new(
+         Keyword.get(opts, :enter_confidence, CoreDefaults.get(:geofence, :enter_confidence)),
+         Keyword.get(opts, :leave_confidence, CoreDefaults.get(:geofence, :leave_confidence))
+       )}
+    end
   end
 
   defp normalize_hysteresis(other), do: {:error, {:invalid_input, "hysteresis", inspect(other)}}

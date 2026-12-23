@@ -954,7 +954,7 @@ defmodule Sidereon.GNSS.IonexBindingsTest do
       assert {:error, {:value_out_of_range, :frequency_hz, @oversized}} = big_carrier
 
       option_cases = [
-        {[min_elevation_rad: nil], {:invalid_double, :min_elevation_rad, nil}},
+        {[min_elevation_rad: :up], {:invalid_double, :min_elevation_rad, :up}},
         {[earth_radius_m: @oversized], {:value_out_of_range, :earth_radius_m, @oversized}},
         {[shell_height_km: 450.0], {:unknown_option_key, :shell_height_km}},
         {[earth_radius_m: 1.0, earth_radius_m: 2.0], {:duplicate_option_key, :earth_radius_m}},

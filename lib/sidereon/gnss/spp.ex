@@ -8,7 +8,7 @@ defmodule Sidereon.GNSS.SPP do
   epoch in one native call.
   """
 
-  use Sidereon.Validation.OptionKeys, nil: :unstated
+  use Sidereon.Validation.OptionKeys
 
   alias Sidereon.Constants
   alias Sidereon.CoreDefaults

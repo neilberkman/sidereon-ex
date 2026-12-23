@@ -87,10 +87,10 @@ defmodule Sidereon.GNSS.RTK.MovingBaseline do
   @spec solve_epochs([map()], map()) :: {:ok, [solution()]} | {:error, term()}
   @option_keys {[:model, :float, :fixed, :initial_baseline_m, :warm_start], other: true}
   def solve_epochs(epochs, opts) when is_list(epochs) do
-    with :ok <- OptionKeys.check(Map.fetch!(opts, :model), @model_keys, true),
-         :ok <- OptionKeys.check(Map.fetch!(opts, :float), @float_keys, true),
-         :ok <- OptionKeys.check(Map.fetch!(opts, :fixed), @fixed_keys, true) do
-      solve_terms(epochs, opts)
+    with {:ok, model} <- OptionKeys.nested(Map.fetch!(opts, :model), @model_keys),
+         {:ok, float} <- OptionKeys.nested(Map.fetch!(opts, :float), @float_keys),
+         {:ok, fixed} <- OptionKeys.nested(Map.fetch!(opts, :fixed), @fixed_keys) do
+      solve_terms(epochs, Map.merge(opts, %{model: model, float: float, fixed: fixed}))
     end
   end
 

@@ -45,8 +45,9 @@ defmodule Sidereon.OutOfRangeIntegersTest do
 
     for find <- [&Bodies.find_moon_transits/4, &Bodies.find_moon_elevation_crossings/4],
         key <- [:step_seconds, :time_tolerance_seconds],
-        value <- [@huge, "60", nil] do
+        value <- [@huge, "60"] do
       assert find.(station, from, until, [{key, value}]) == {:error, {:invalid_option, key}}
+      assert find.(station, from, until, [{key, nil}]) == find.(station, from, until, [])
     end
 
     assert Bodies.find_moon_elevation_crossings(station, from, until, elevation_threshold_deg: @huge) ==

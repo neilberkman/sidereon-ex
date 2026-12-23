@@ -75,6 +75,7 @@ defmodule Sidereon.Atmosphere do
   alias Sidereon.SpaceWeather.ApHistory
   alias Sidereon.UtcDateTime
   alias Sidereon.Validation.Numbers
+  alias Sidereon.Validation.OptionKeys
 
   @allowed_options [:f107, :f107a, :ap, :ap_array]
   @max_altitude_km 1000.0
@@ -268,7 +269,7 @@ defmodule Sidereon.Atmosphere do
 
   defp validate_options(opts) when is_list(opts) do
     if Keyword.keyword?(opts) do
-      with :ok <- validate_option_keys(opts),
+      with {:ok, opts} <- stated_options(opts),
            {:ok, f107} <- optional_number(opts, :f107, CoreDefaults.get(:space_weather, :f107)),
            {:ok, f107a} <- optional_number(opts, :f107a, CoreDefaults.get(:space_weather, :f107a)),
            {:ok, ap} <- optional_number(opts, :ap, CoreDefaults.get(:space_weather, :ap)),
@@ -282,11 +283,8 @@ defmodule Sidereon.Atmosphere do
 
   defp validate_options(_opts), do: {:error, {:invalid_option, :opts}}
 
-  defp validate_option_keys(opts) do
-    case Enum.find(opts, fn {key, _value} -> key not in @allowed_options end) do
-      nil -> :ok
-      {key, _value} -> {:error, {:invalid_option, key}}
-    end
+  defp stated_options(opts) do
+    with {:unknown, key} <- OptionKeys.only(opts, @allowed_options), do: {:error, {:invalid_option, key}}
   end
 
   defp optional_number(opts, key, default) do
@@ -305,7 +303,6 @@ defmodule Sidereon.Atmosphere do
   defp optional_ap_array(opts) do
     case Keyword.fetch(opts, :ap_array) do
       :error -> {:ok, nil}
-      {:ok, nil} -> {:ok, nil}
       {:ok, %ApHistory{ap: values}} -> validate_ap_array(values)
       {:ok, values} -> validate_ap_array(values)
     end

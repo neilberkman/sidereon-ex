@@ -2,7 +2,8 @@ defmodule Sidereon.IdleOptionsTest do
   @moduledoc """
   An option that a function knows but that cannot apply with the others stated is
   refused by its name. Its default, a value that agrees with what happens anyway
-  and `nil`, which states nothing, are accepted.
+  and `nil`, which states nothing, are accepted. So are the data and the model of a
+  correction that the caller states to be off.
   """
   use ExUnit.Case, async: true
 
@@ -59,8 +60,13 @@ defmodule Sidereon.IdleOptionsTest do
 
       solves = [
         {ctx.opts, &Positioning.solve(ctx.nav, ctx.rows, @epoch, &1)},
+        {ctx.opts, &Positioning.solve(ctx.sp3, ctx.rows, @epoch, &1)},
+        {ctx.opts, &Positioning.solve_batch(ctx.sp3, [{ctx.rows, @epoch}], &1)},
+        {[], &Positioning.solve_batch(ctx.sp3, [{ctx.rows, @epoch, &1}], ctx.opts)},
+        {ctx.opts, &Positioning.solve_with_doppler(ctx.nav, ctx.rows, [], @epoch, &1)},
         {ctx.opts, &Positioning.solve_with_fallback([], ctx.nav, ctx.rows, @epoch, &1)},
         {ctx.opts, &QC.fde(ctx.nav, ctx.rows, @epoch, &1)},
+        {ctx.opts, &QC.robust_fde(ctx.nav, ctx.rows, @epoch, &1)},
         {off, &SPP.solve_spp_from_rinex_obs(ctx.nav, ctx.obs, &1)},
         {ctx.opts ++ off, &SBAS.solve_broadcast(ctx.nav, SBAS.new(), "S120", ctx.rows, @epoch, &1)},
         {[initial_position: {x, y, z}], &StaticPositioning.solve(ctx.nav, [{ctx.rows, @epoch}], &1)}
@@ -69,8 +75,18 @@ defmodule Sidereon.IdleOptionsTest do
       for {base, solve} <- solves do
         assert {:ok, _} = solve.(base)
 
-        for {key, _} = option <- @ionosphere ++ @surface do
-          assert solve.([option | base]) == {:error, {:invalid_option, key}}
+        for {options, switch} <- [{@ionosphere, :ionosphere}, {@surface, :troposphere}],
+            {key, _} = option <- options,
+            # Not an option of the solve over RINEX observations or SP3 orbits.
+            solve.([option | base]) not in [
+              {:error, {:invalid_option, key}},
+              {:error, {:unsupported_option, key}}
+            ] do
+          if base[switch] == nil do
+            assert solve.([option | base]) == {:error, {:option_requires, key, switch}}
+          end
+
+          assert solve.([option, {switch, false}] ++ base) == solve.(base)
         end
 
         defaults = [
@@ -91,7 +107,7 @@ defmodule Sidereon.IdleOptionsTest do
         end
 
         assert solve.([troposphere_model: :rtklib] ++ base) in [
-                 {:error, {:invalid_option, :troposphere_model}},
+                 {:error, {:option_requires, :troposphere_model, :troposphere}},
                  solve.(base)
                ]
       end
@@ -158,24 +174,73 @@ defmodule Sidereon.IdleOptionsTest do
       settings = Keyword.drop(on, [:ionosphere, :troposphere])
       switch = [ionosphere: true, troposphere: true]
       assert batch.([{ctx.rows, @epoch, switch}, {ctx.rows, @epoch}], settings) == {:ok, [with_both, without]}
-      assert batch.([{ctx.rows, @epoch}], settings) == {:error, {:invalid_option, :klobuchar_alpha}}
+      refused = {:error, {:option_requires, :klobuchar_alpha, :ionosphere}}
+      assert batch.([{ctx.rows, @epoch}], settings) == refused
 
-      assert {:error, {:invalid_option, :pressure_hpa}} =
-               batch.([{ctx.rows, @epoch, off ++ [pressure_hpa: 900.0]}], on)
+      # The epoch states that they are off, for itself and beside settings of the call.
+      assert batch.([{ctx.rows, @epoch, off ++ [pressure_hpa: 900.0]}], on) == {:ok, [without]}
+      assert batch.([{ctx.rows, @epoch, off}], settings) == {:ok, [without]}
+      assert batch.([{ctx.rows, @epoch}], off ++ settings) == {:ok, [without]}
 
       {x, y, z, _} = ctx.opts[:initial_guess]
       static = &StaticPositioning.solve(ctx.sp3, &1, [initial_position: {x, y, z}] ++ &2)
       assert {:ok, _} = static.([{ctx.rows, @epoch}, {ctx.rows, @epoch, off}], on)
       assert {:ok, _} = static.([{ctx.rows, @epoch, switch}, {ctx.rows, @epoch}], settings)
-      assert static.([{ctx.rows, @epoch}], settings) == {:error, {:invalid_option, :klobuchar_alpha}}
+      assert static.([{ctx.rows, @epoch}], settings) == refused
+      assert {:ok, _} = plain = static.([{ctx.rows, @epoch}], [])
+      assert static.([{ctx.rows, @epoch, off}], settings) == plain
+      assert static.([{ctx.rows, @epoch, off ++ settings}], []) == plain
+      assert static.([{ctx.rows, @epoch}], off ++ settings) == plain
+    end
+
+    test "an option of an epoch that is nil keeps the value of the whole call", ctx do
+      weights = Map.new(ctx.rows, fn {sat, _} -> {sat, 0.5 + rem(:erlang.phash2(sat), 5)} end)
+      channels = Map.new(1..24, &{&1, rem(&1, 7) - 2})
+
+      for {key, call} <- [
+            ionosphere: [ionosphere: true, klobuchar_alpha: @alpha],
+            klobuchar_alpha: [ionosphere: true, klobuchar_alpha: @alpha],
+            troposphere: [troposphere: true, pressure_hpa: 900.0],
+            pressure_hpa: [troposphere: true, pressure_hpa: 900.0],
+            glonass_channels: [glonass_channels: channels],
+            huber: [huber: true, huber_k: 0.5],
+            huber_k: [huber: true, huber_k: 0.5],
+            max_pdop: [max_pdop: 0.5],
+            coarse_search: [coarse_search: 4],
+            robust: [robust: true, unsafe_unit_weights: true],
+            weights: [robust: true, weights: weights],
+            initial_guess: [initial_guess: {3.5e6, 5.3e5, 5.2e6, 0.0}]
+          ] do
+        batch = &Positioning.solve_batch(ctx.sp3, [{ctx.rows, @epoch, &1}], call ++ ctx.opts)
+        assert {:ok, [_]} = plain = batch.([])
+        assert batch.([{key, nil}]) == plain, inspect(key)
+      end
+
+      {x, y, z, _} = ctx.opts[:initial_guess]
+
+      for {key, call} <- [
+            ionosphere: [ionosphere: true, klobuchar_alpha: @alpha],
+            troposphere: [troposphere: true, pressure_hpa: 900.0],
+            pressure_hpa: [troposphere: true, pressure_hpa: 900.0],
+            glonass_channels: [glonass_channels: channels],
+            huber: [huber: true, huber_k: 0.5]
+          ] do
+        static = &StaticPositioning.solve(ctx.sp3, &1, [initial_position: {x, y, z}] ++ call)
+        assert {:ok, _} = plain = static.([{ctx.rows, @epoch}])
+        assert static.([{ctx.rows, @epoch, [{key, nil}]}]) == plain, inspect(key)
+        assert static.([%{observations: ctx.rows, epoch: @epoch, opts: [{key, nil}]}]) == plain
+      end
+
+      assert Positioning.solve_batch(ctx.sp3, [{ctx.rows, @epoch, [hubr: nil]}], ctx.opts) ==
+               {:error, {:invalid_option, :hubr}}
     end
 
     test "the SBAS variance model needs the ionosphere", ctx do
       solve = &SBAS.solve_broadcast(ctx.nav, SBAS.new(), "S120", ctx.rows, @epoch, &1 ++ ctx.opts)
       assert {:ok, _} = solve.(sbas_iono_variance_model: :do229)
 
-      assert solve.(sbas_iono_variance_model: :do229, ionosphere: false) ==
-               {:error, {:invalid_option, :sbas_iono_variance_model}}
+      # It may stay in place where the correction is stated to be off.
+      assert solve.(sbas_iono_variance_model: :do229, ionosphere: false) == solve.(ionosphere: false)
     end
 
     test "the RTKLIB solve takes coefficients with the ionosphere only", ctx do
@@ -185,6 +250,10 @@ defmodule Sidereon.IdleOptionsTest do
                Positioning.solve_rtklib(ctx.nav, ctx.rows, epoch, klobuchar_alpha: @alpha)
 
       assert message =~ "klobuchar_alpha"
+      assert message =~ "ionosphere"
+
+      solve = &Positioning.solve_rtklib(ctx.nav, ctx.rows, epoch, &1)
+      assert solve.(klobuchar_alpha: @alpha, ionosphere: false) == solve.([])
     end
   end
 
@@ -286,7 +355,8 @@ defmodule Sidereon.IdleOptionsTest do
     assert {:ok, _} = predict.([])
 
     for {key, _} = option <- @surface do
-      assert predict.([option]) == {:error, {:invalid_option, key}}
+      assert predict.([option]) == {:error, {:option_requires, key, :troposphere}}
+      assert predict.([option, troposphere: false]) == predict.([])
       assert {:ok, _} = predict.([option, troposphere: true])
       assert predict.([option, troposphere: [pressure_hpa: 950.0]]) == {:error, {:invalid_option, key}}
     end
@@ -297,7 +367,8 @@ defmodule Sidereon.IdleOptionsTest do
 
     klobuchar = {:klobuchar, @alpha, @alpha}
     refute predict.(ionosphere: klobuchar, carrier_hz: 1.2e9) == predict.(ionosphere: klobuchar)
-    assert predict.(carrier_hz: 1.2e9) == {:error, {:invalid_option, :carrier_hz}}
+    assert predict.(carrier_hz: 1.2e9) == {:error, {:option_requires, :carrier_hz, :ionosphere}}
+    assert predict.(carrier_hz: 1.2e9, ionosphere: false) == predict.([])
   end
 
   test "options of a solve without them may state the default", ctx do
@@ -319,6 +390,10 @@ defmodule Sidereon.IdleOptionsTest do
 
     assert dgnss.(defaults) == plain
     assert dgnss.(pressure_hpa: 900.0) == {:error, {:unsupported_option, :pressure_hpa}}
+    off = [ionosphere: false, troposphere: false]
+    assert dgnss.(off ++ [klobuchar_alpha: @alpha, galileo_ionosphere: :nequick_g] ++ @surface) == plain
+    assert dgnss.(ionosphere: true) == {:error, {:unsupported_option, :ionosphere}}
+    assert dgnss.(troposphere: true) == {:error, {:unsupported_option, :troposphere}}
     assert dgnss.(max_pdop: 6.0) == {:error, {:unsupported_option, :max_pdop}}
 
     static = &StaticPositioning.solve(ctx.nav, [{ctx.rows, @epoch, &1}], [initial_position: {x, y, z}] ++ &2)

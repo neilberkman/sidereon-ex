@@ -159,7 +159,7 @@ defmodule Sidereon.PositioningModelsTest do
 
     assert {:ok, [_ | _]} = SPP.spp_inputs_from_rinex_obs(no_gal, obs, ionosphere: false)
 
-    assert {:error, {:invalid_option, :galileo_ionosphere}} =
+    assert {:ok, [_ | _]} =
              SPP.spp_inputs_from_rinex_obs(no_gal, obs, ionosphere: false, galileo_ionosphere: :nequick_g)
   end
 
@@ -229,8 +229,9 @@ defmodule Sidereon.PositioningModelsTest do
       plain = Keyword.drop(opts, [:ionosphere, :klobuchar_alpha, :klobuchar_beta])
       assert {:ok, _} = solve.(no_gal, [ionosphere: false] ++ plain)
 
-      assert {:error, {:invalid_option, :galileo_ionosphere}} =
-               solve.(no_gal, [ionosphere: false, galileo_ionosphere: :nequick_g] ++ plain)
+      # The model may stay in place where the correction is stated to be off.
+      off = [ionosphere: false] ++ plain
+      assert solve.(no_gal, [galileo_ionosphere: :nequick_g] ++ off) == solve.(no_gal, off)
     end
   end
 
@@ -288,7 +289,7 @@ defmodule Sidereon.PositioningModelsTest do
     assert {:error, {:invalid_option, :galileo_ionosphere}} =
              Positioning.solve(nav, first.observations, first.epoch, galileo_ionosphere: :unknown)
 
-    assert {:error, {:invalid_option, :galileo_ionosphere}} =
+    assert {:error, {:option_requires, :galileo_ionosphere, :ionosphere}} =
              Positioning.solve(nav, first.observations, first.epoch, galileo_ionosphere: :nequick_g)
 
     assert {:ok, _} = Positioning.solve(nav, first.observations, first.epoch, galileo_ionosphere: :gps_klobuchar)

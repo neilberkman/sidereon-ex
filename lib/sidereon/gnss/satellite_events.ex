@@ -174,7 +174,12 @@ defmodule Sidereon.GNSS.SatelliteEvents do
   end
 
   defmodule Sp3OrbitEventOptions do
-    @moduledoc "Options controlling `Sidereon.GNSS.SatelliteEvents.sp3_orbit_events/2`."
+    @moduledoc """
+    Options controlling `Sidereon.GNSS.SatelliteEvents.sp3_orbit_events/2`.
+
+    `nil` in `:product_disagreement_bound_m`, `:hold_out_tolerance_m` or `:gap_fit`
+    leaves that test out, in the struct and in a keyword list.
+    """
 
     alias Sidereon.GNSS.SatelliteEvents.GapFitOptions
     alias Sidereon.NIF
@@ -870,13 +875,11 @@ defmodule Sidereon.GNSS.SatelliteEvents do
 
   defp encode_gap_fit(opts) when is_list(opts) do
     if Keyword.keyword?(opts) do
-      case Enum.find(opts, fn {key, _} ->
-             key not in [:side_s, :min_side_samples, :max_gap_s, :bound_m, :fit, :validity]
-           end) do
-        {unknown, _} ->
+      case OptionKeys.only(opts, [:side_s, :min_side_samples, :max_gap_s, :bound_m, :fit, :validity]) do
+        {:unknown, unknown} ->
           invalid_option_error("gap_fit.#{unknown}", "unknown gap fit option")
 
-        nil ->
+        {:ok, opts} ->
           GapFitOptions.default() |> struct!(opts) |> encode_gap_fit()
       end
     else
@@ -967,15 +970,16 @@ defmodule Sidereon.GNSS.SatelliteEvents do
      }}
   end
 
+  # `nil` leaves the test out.
+  @optional_orbit_tests [:product_disagreement_bound_m, :hold_out_tolerance_m, :gap_fit]
+
   defp encode_sp3_orbit_options(opts) when is_list(opts) do
     if Keyword.keyword?(opts) do
-      case Enum.find(opts, fn {key, _} ->
-             key not in [:satellites, :product_disagreement_bound_m, :hold_out_tolerance_m, :gap_fit]
-           end) do
-        {unknown, _} ->
+      case OptionKeys.only(opts, [:satellites | @optional_orbit_tests], @optional_orbit_tests) do
+        {:unknown, unknown} ->
           invalid_option_error(Atom.to_string(unknown), "unknown sp3 orbit event option")
 
-        nil ->
+        {:ok, opts} ->
           Sp3OrbitEventOptions.default() |> struct!(opts) |> encode_sp3_orbit_options()
       end
     else

@@ -93,6 +93,7 @@ defmodule Sidereon.GNSS.Ionosphere.TecGrid do
   alias Sidereon.GNSS.Ionosphere.Refusal
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.Validation.OptionKeys
 
   @enforce_keys [:handle]
   defstruct [:handle]
@@ -516,10 +517,9 @@ defmodule Sidereon.GNSS.Ionosphere.TecGrid do
   # starts from the core's defaults and sets only the ones given.
   defp xyz_options(opts) when is_list(opts) do
     if Keyword.keyword?(opts) do
-      keys = Keyword.keys(opts)
-
-      with :ok <- reject_unknown_keys(keys, @xyz_option_keys),
-           :ok <- reject_duplicate_keys(keys),
+      with {:ok, stated} <- stated_options(opts, @xyz_option_keys),
+           :ok <- reject_duplicate_keys(Keyword.keys(opts)),
+           opts = stated,
            {:ok, missing_nodes} <-
              choice(Keyword.get(opts, :missing_nodes, CoreDefaults.get(:ionex_slant, :missing_nodes))) do
         double_options(opts, %{missing_nodes: missing_nodes})
@@ -554,11 +554,9 @@ defmodule Sidereon.GNSS.Ionosphere.TecGrid do
   # keyed by `nil` is an unknown key named `nil`.
   defp missing_node_policy(opts) when is_list(opts) do
     if Keyword.keyword?(opts) do
-      keys = Keyword.keys(opts)
-
-      with :ok <- reject_unknown_keys(keys, @option_keys),
-           :ok <- reject_duplicate_keys(keys) do
-        choice(Keyword.get(opts, :missing_nodes, CoreDefaults.get(:ionex_slant, :missing_nodes)))
+      with {:ok, stated} <- stated_options(opts, @option_keys),
+           :ok <- reject_duplicate_keys(Keyword.keys(opts)) do
+        choice(Keyword.get(stated, :missing_nodes, CoreDefaults.get(:ionex_slant, :missing_nodes)))
       end
     else
       {:error, {:invalid_options, opts}}
@@ -567,11 +565,8 @@ defmodule Sidereon.GNSS.Ionosphere.TecGrid do
 
   defp missing_node_policy(opts), do: {:error, {:invalid_options, opts}}
 
-  defp reject_unknown_keys(keys, allowed) do
-    case Enum.reject(keys, &(&1 in allowed)) do
-      [] -> :ok
-      [key | _rest] -> {:error, {:unknown_option_key, key}}
-    end
+  defp stated_options(opts, allowed) do
+    with {:unknown, key} <- OptionKeys.only(opts, allowed), do: {:error, {:unknown_option_key, key}}
   end
 
   defp reject_duplicate_keys(keys) do

@@ -241,6 +241,18 @@ defmodule Sidereon.GNSS.PrecisePositioningTest do
       end
     end
 
+    test "an option that is nil is not stated", ctx do
+      opts = [initial_guess: {3_513_400.0, 780_100.0, 5_249_000.0, -20.0}, troposphere: true]
+
+      for fun <- [&RAIM.fde_float_epoch/4, &RAIM.solve_float_epoch_with_raim/4] do
+        assert {:ok, _} = plain = fun.(ctx.sp3, ctx.observations, @epoch, opts)
+
+        for key <- [:pressure_hpa, :tropo_mapping, :estimate_ztd, :position_tolerance_m, :max_iterations, :code_bias] do
+          assert fun.(ctx.sp3, ctx.observations, @epoch, [{key, nil} | opts]) == plain, inspect(key)
+        end
+      end
+    end
+
     test "zero redundancy FDE reports untested", ctx do
       opts = [initial_guess: {3_513_400.0, 780_100.0, 5_249_000.0, -20.0}]
       assert {:ok, result} = RAIM.fde_float_epoch(ctx.sp3, Enum.take(ctx.observations, 4), @epoch, opts)
@@ -300,6 +312,21 @@ defmodule Sidereon.GNSS.PrecisePositioningTest do
       assert length(solutions) == 3
       assert Enum.all?(solutions, &(&1.status == :updated))
       assert List.last(solutions).used_sats == ambiguity_ids
+
+      for key <- [:troposphere, :pressure_hpa, :tropo_mapping, :code_bias] do
+        assert Kinematic.solve_kinematic_ppp(ctx.sp3, ctx.epoch_observations, config, [{key, nil}]) == {:ok, solutions}
+
+        assert Kinematic.correct_kinematic_state(
+                 ctx.sp3,
+                 ctx.epoch_observations,
+                 0,
+                 predicted.state,
+                 predicted.covariance_m2,
+                 config,
+                 [{key, nil}]
+               ) == {:ok, corrected}
+      end
+
       assert position_error(List.last(solutions).position_m, @truth) < 10.0
     end
 
@@ -502,11 +529,27 @@ defmodule Sidereon.GNSS.PrecisePositioningTest do
       assert solve.(guess ++ start) == {:error, {:invalid_option, :spp_initial_guess}}
       assert solve.([spp_troposphere: true] ++ guess) == {:error, {:invalid_option, :spp_troposphere}}
       assert {:ok, _} = solve.([spp_troposphere: false] ++ guess)
-      assert solve.([spp_met: %{@met | pressure_hpa: 900.0}] ++ start) == {:error, {:invalid_option, :spp_met}}
+      met = [spp_met: %{@met | pressure_hpa: 900.0}]
+      assert solve.(met ++ start) == {:error, {:option_requires, :spp_met, :spp_troposphere}}
+      assert solve.(met ++ [spp_troposphere: false] ++ start) == solve.(start)
+      assert solve.(met ++ [spp_troposphere: false] ++ guess) == solve.(guess)
+      assert solve.(met ++ guess) == {:error, {:invalid_option, :spp_met}}
 
-      for {key, _} = option <- [pressure_hpa: 900.0, ztd_tolerance_m: 1.0] do
-        assert solve.([option | start]) == {:error, {:invalid_option, key}}
-      end
+      # Without an effect here, and still checked for its names.
+      misspelled = [spp_met: Map.put(@met, :bogus_key, 1), spp_troposphere: false]
+      assert solve.(misspelled ++ start) == {:error, {:invalid_option, :bogus_key}}
+
+      assert solve.([pressure_hpa: 900.0] ++ start) == {:error, {:option_requires, :pressure_hpa, :troposphere}}
+      assert solve.([ztd_tolerance_m: 1.0] ++ start) == {:error, {:invalid_option, :ztd_tolerance_m}}
+
+      # The start of the solve over epochs takes the troposphere of the solve.
+      epochs = &PrecisePositioning.solve_float_epochs(ctx.sp3, ctx.epoch_observations, &1 ++ start)
+      assert {:ok, _} = plain = epochs.([])
+      assert epochs.(met) == {:error, {:option_requires, :spp_met, :spp_troposphere}}
+      assert epochs.([troposphere: false] ++ met) == plain
+
+      data = [pressure_hpa: 900.0, temperature_k: 280.0, relative_humidity: 0.1, tropo_mapping: :niell]
+      assert solve.([troposphere: false] ++ data ++ start) == solve.(start)
 
       assert solve.([troposphere: true, ztd_tolerance_m: 1.0] ++ start) ==
                {:error, {:invalid_option, :ztd_tolerance_m}}

@@ -1,6 +1,8 @@
 defmodule Sidereon.Validation.Options do
   @moduledoc false
 
+  alias Sidereon.Validation.OptionKeys
+
   @type error_kind ::
           :not_keyword
           | {:wrong_struct, module()}
@@ -32,6 +34,9 @@ defmodule Sidereon.Validation.Options do
       keys safely without conflating absence with `nil`);
     * refuses any colliding pair in `:conflicts` with `{:conflict, a, b}`;
     * runs optional `:check_data` to reject options contradicting the call data.
+
+  Returns the options without those that are `nil`, which are not stated. Under a
+  name that is not known they are refused all the same.
   """
   @spec validate(term(), config()) :: {:ok, term()} | {:error, term()}
   def validate(opts, config) do
@@ -67,22 +72,25 @@ defmodule Sidereon.Validation.Options do
   end
 
   defp validate_keys(keys, opts, allowed, unsupported, conflicts, check_data, on_error) do
-    case Enum.filter(keys, &(&1 in unsupported)) do
+    stated = OptionKeys.stated(opts)
+    stated_keys = Enum.map(stated, &elem(&1, 0))
+
+    case Enum.filter(stated_keys, &(&1 in unsupported)) do
       [key | _] ->
         {:error, on_error.({:unsupported, key})}
 
       [] ->
-        case Enum.reject(keys, &(&1 in allowed)) do
+        case Enum.reject(keys, &(&1 in allowed or &1 in unsupported)) do
           [unknown | _] ->
             {:error, on_error.({:unknown, unknown})}
 
           [] ->
-            case Enum.find(conflicts, fn {a, b} -> a in keys and b in keys end) do
+            case Enum.find(conflicts, fn {a, b} -> a in stated_keys and b in stated_keys end) do
               {a, b} ->
                 {:error, on_error.({:conflict, a, b})}
 
               nil ->
-                run_data_check(opts, check_data, on_error)
+                run_data_check(stated, check_data, on_error)
             end
         end
     end

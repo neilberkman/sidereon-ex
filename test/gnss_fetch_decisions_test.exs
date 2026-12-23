@@ -392,6 +392,12 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
       assert Distribution.cache_layout_root() == Path.join(Data.default_cache_dir(), "products/v1")
       refute File.exists?(path)
 
+      # A directory that is nil is the default one, not a path relative to the present one.
+      assert Distribution.cache_layout_root(cache_dir: nil) == Distribution.cache_layout_root()
+      assert {:ok, default} = Distribution.cache_path(identity, :direct)
+      assert Distribution.cache_path(identity, :direct, cache_dir: nil) == {:ok, default}
+      assert Path.type(default) == :absolute
+
       client = by_host(%{}, {:ok, 200, [], :zlib.gzip(sp3(@date))})
       {:ok, request} = Data.request(final_product(), [:direct])
       assert {:ok, result} = Data.acquire(request, [http_client: client] ++ opts)

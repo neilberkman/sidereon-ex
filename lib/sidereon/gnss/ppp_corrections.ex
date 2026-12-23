@@ -25,6 +25,7 @@ defmodule Sidereon.GNSS.PPPCorrections do
   alias Sidereon.NIF
   alias Sidereon.NifCall
   alias Sidereon.Validation.Numbers
+  alias Sidereon.Validation.OptionKeys
 
   @type vec3 :: {float(), float(), float()}
 
@@ -89,7 +90,7 @@ defmodule Sidereon.GNSS.PPPCorrections do
   @spec build(SP3.t(), [map()], vec3(), keyword() | map()) :: {:ok, t()} | {:error, term()}
   def build(%SP3{handle: handle}, epochs, ref_pos, config) do
     with {:ok, config} <- normalize_config(config),
-         :ok <- validate_config_keys(config),
+         {:ok, config} <- stated_config(config),
          {:ok, ref_pos} <- ecef_tuple(ref_pos, :ref_pos),
          {:ok, tide?} <- boolean_option(config, :solid_earth_tide, false),
          {:ok, windup?} <- boolean_option(config, :phase_windup, false),
@@ -179,11 +180,8 @@ defmodule Sidereon.GNSS.PPPCorrections do
 
   defp normalize_config(_config), do: {:error, {:invalid_argument, :config}}
 
-  defp validate_config_keys(config) do
-    case Enum.find(Map.keys(config), &(&1 not in @allowed_config_keys)) do
-      nil -> :ok
-      unknown -> {:error, {:invalid_option, unknown}}
-    end
+  defp stated_config(config) do
+    with {:unknown, key} <- OptionKeys.only(config, @allowed_config_keys), do: {:error, {:invalid_option, key}}
   end
 
   defp validity_mode(:strict), do: {:ok, "strict"}
@@ -282,15 +280,17 @@ defmodule Sidereon.GNSS.PPPCorrections do
   end
 
   def normalize_code_bias_option(opt) when is_map(opt) do
-    if Enum.all?(Map.keys(opt), &(&1 in @allowed_code_bias_keys)) do
-      with {:ok, handle} <- code_bias_set_handle(Map.get(opt, :bias_set)),
-           {:ok, per_sat} <- code_bias_per_sat(Map.get(opt, :used_observables_per_sat, %{})),
-           {:ok, defaults} <- code_bias_per_system(Map.get(opt, :used_observables_default, %{})),
-           {:ok, clock_ref} <- code_bias_clock_reference(Map.get(opt, :clock_reference)) do
-        {:ok, {handle, per_sat, defaults, clock_ref}}
-      end
-    else
-      {:error, {:invalid_option, :code_bias}}
+    case OptionKeys.only(opt, @allowed_code_bias_keys) do
+      {:ok, opt} ->
+        with {:ok, handle} <- code_bias_set_handle(Map.get(opt, :bias_set)),
+             {:ok, per_sat} <- code_bias_per_sat(Map.get(opt, :used_observables_per_sat, %{})),
+             {:ok, defaults} <- code_bias_per_system(Map.get(opt, :used_observables_default, %{})),
+             {:ok, clock_ref} <- code_bias_clock_reference(Map.get(opt, :clock_reference)) do
+          {:ok, {handle, per_sat, defaults, clock_ref}}
+        end
+
+      {:unknown, _key} ->
+        {:error, {:invalid_option, :code_bias}}
     end
   end
 

@@ -271,7 +271,7 @@ defmodule Sidereon.SpaceWeather do
   @doc false
   @spec native_policy(term()) :: {:ok, map()} | {:error, {:invalid_option, :space_weather_policy}}
   def native_policy(policy) do
-    with :ok <- OptionKeys.check(policy, @policy_keys, is_struct(policy, Policy)),
+    with {:ok, policy} <- OptionKeys.nested(policy, @policy_keys, is_struct(policy, Policy)),
          native = policy_map(policy),
          true <- Enum.all?(Map.values(native), &is_boolean/1) do
       {:ok, native}

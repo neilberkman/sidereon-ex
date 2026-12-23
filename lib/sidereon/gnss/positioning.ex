@@ -52,7 +52,7 @@ defmodule Sidereon.GNSS.Positioning do
       solution.rx_clock_s
   """
 
-  use Sidereon.Validation.OptionKeys, nil: :unstated
+  use Sidereon.Validation.OptionKeys
 
   alias Sidereon.Constants
   alias Sidereon.CoreDefaults
@@ -617,9 +617,12 @@ defmodule Sidereon.GNSS.Positioning do
       The coefficients, the grid and the Galileo model above need
       `:ionosphere`, the surface values and `:troposphere_model` need
       `:troposphere`, and `troposphere_model: :rtklib` takes no surface values.
-      A setting that the solve would not use returns
-      `{:error, {:invalid_option, key}}` unless it states the default. An option
-      that is `nil` is not stated.
+      A setting of a correction that is not switched on returns
+      `{:error, {:option_requires, key, :ionosphere}}` or, for the troposphere,
+      `{:error, {:option_requires, key, :troposphere}}`, unless it states the
+      default. With `ionosphere: false` or `troposphere: false` stated it may
+      stay in place. Any other setting that the solve would not use returns
+      `{:error, {:invalid_option, key}}`. An option that is `nil` is not stated.
     * `:initial_guess` - `{x_m, y_m, z_m, b_m}` start point (default all zeros)
     * `:with_geodetic` - also return the geodetic position (default `true`)
     * `:pseudorange_code` - which code the pseudoranges are:
@@ -768,7 +771,8 @@ defmodule Sidereon.GNSS.Positioning do
     * `:ionosphere` - apply the Klobuchar ionosphere model (default `false`)
     * `:troposphere` - apply the RTKLIB Saastamoinen troposphere model (default `false`)
     * `:klobuchar_alpha` - 4-tuple of broadcast alpha coefficients (default zeros)
-    * `:klobuchar_beta` - 4-tuple of broadcast beta coefficients (default zeros)
+    * `:klobuchar_beta` - 4-tuple of broadcast beta coefficients (default zeros).
+      Coefficients need `ionosphere: true`, unless `ionosphere: false` is stated.
     * `:pseudorange_code` - `:single_frequency` (default) or `:ionosphere_free`
 
   The limits, the start search and the reweighting of `solve/4` are not part of
@@ -830,7 +834,7 @@ defmodule Sidereon.GNSS.Positioning do
   defp rtklib_klobuchar_in_use(_opts, true), do: :ok
 
   defp rtklib_klobuchar_in_use(opts, false) do
-    with {:error, reason} <- OptionKeys.idle(opts, with_defaults([:klobuchar_alpha, :klobuchar_beta])),
+    with {:error, reason} <- OptionKeys.needs(opts, with_defaults([:klobuchar_alpha, :klobuchar_beta]), :ionosphere),
          do: {:error, rtklib_option_error(reason)}
   end
 
@@ -1267,7 +1271,7 @@ defmodule Sidereon.GNSS.Positioning do
   """
   @spec solve_batch(SP3.t(), [batch_request()], keyword()) ::
           {:ok, [{:ok, Solution.t()} | {:error, term()}]} | {:error, term()}
-  @option_keys [:parallel | @solve_options]
+  @option_keys {[:parallel | @solve_options], epochs: 1}
   def solve_batch(source, requests, opts \\ [])
 
   def solve_batch(%SP3{} = source, requests, opts) when is_list(requests) do
@@ -1330,7 +1334,12 @@ defmodule Sidereon.GNSS.Positioning do
 
   defp epoch_option_error(_request, _opts), do: nil
 
-  defp epochs_options(requests), do: for({_observations, _epoch, opts} when is_list(opts) <- requests, do: opts)
+  defp epochs_options(requests) do
+    Enum.map(requests, fn
+      {_observations, _epoch, opts} when is_list(opts) -> opts
+      _request -> []
+    end)
+  end
 
   defp any_active?(requests, opts, key) do
     opts[key] == true or
@@ -2073,7 +2082,7 @@ defmodule Sidereon.GNSS.Positioning do
     # Only a proper keyword list is the [seeds: n] form; any other list (a
     # charlist, a positional list) is an invalid request, not a default.
     if Keyword.keyword?(opts) and Enum.all?(Keyword.keys(opts), &(&1 == :seeds)) do
-      coarse_search_count(Keyword.get(opts, :seeds, true))
+      coarse_search_count(Keyword.get(OptionKeys.stated(opts), :seeds, true))
     else
       :invalid
     end
@@ -2260,6 +2269,16 @@ defmodule Sidereon.GNSS.Positioning do
   defp optional_count(nil), do: nil
   defp optional_count(value), do: value
 
+  @ionosphere_settings [
+    :klobuchar_alpha,
+    :klobuchar_beta,
+    :beidou_klobuchar,
+    :galileo_nequick,
+    :sbas_iono_grid,
+    :galileo_ionosphere
+  ]
+  @surface_met [:pressure_hpa, :temperature_k, :relative_humidity]
+
   # The options of `solve/4` that some other solves of the core have no way to take.
   @doc false
   def solve_policy_options, do: @solve_policy_options
@@ -2270,7 +2289,14 @@ defmodule Sidereon.GNSS.Positioning do
 
   # Refuses options that a solve has no way to take, unless they state the default.
   @doc false
-  def refuse_stated(opts, keys), do: OptionKeys.idle(opts, with_defaults(keys), :unsupported_option)
+  def refuse_stated(opts, keys) do
+    # The data of a correction may stay in place where the caller states that it is off.
+    off =
+      if(opts[:ionosphere] == false, do: [:nequick_g_arithmetic | @ionosphere_settings], else: []) ++
+        if opts[:troposphere] == false, do: [:troposphere_model | @surface_met], else: []
+
+    OptionKeys.idle(opts, with_defaults(keys -- off), :unsupported_option)
+  end
 
   # `opts` without those of `keys` that state the default.
   @doc false
@@ -2340,7 +2366,7 @@ defmodule Sidereon.GNSS.Positioning do
   @doc false
   def extra_iono_options_for_source(source, opts) when source == :sp3 or is_struct(source, SP3) do
     # The Galileo model of an SP3 solve is stated by its coefficients.
-    if Keyword.get(opts, :galileo_ionosphere, :gps_klobuchar) == :gps_klobuchar,
+    if opts[:ionosphere] == false or Keyword.get(opts, :galileo_ionosphere, :gps_klobuchar) == :gps_klobuchar,
       do: extra_iono_options(opts),
       else: {:error, {:unsupported_option, :galileo_ionosphere}}
   end
@@ -2458,59 +2484,68 @@ defmodule Sidereon.GNSS.Positioning do
     end
   end
 
-  @ionosphere_settings [
-    :klobuchar_alpha,
-    :klobuchar_beta,
-    :beidou_klobuchar,
-    :galileo_nequick,
-    :sbas_iono_grid,
-    :galileo_ionosphere
-  ]
-  @surface_met [:pressure_hpa, :temperature_k, :relative_humidity]
-
   # The settings of the atmosphere that a solve with `opts` does not read. The
   # GLONASS channels are none of them: without the ionosphere they still give the
   # carrier of the variance that its missing correction adds.
   # `defaults` tells whether it corrects the ionosphere and the troposphere when
   # `opts` do not say. The RTKLIB troposphere has a standard atmosphere of its own.
-  defp idle_atmosphere(opts, {ionosphere_default, troposphere_default}) do
-    ionosphere? = Keyword.get(opts, :ionosphere, ionosphere_default) != false
-    nequick? = ionosphere? and (opts[:galileo_ionosphere] == :nequick_g or opts[:galileo_nequick] != nil)
+  defp idle_atmosphere(opts, defaults \\ {false, false}) do
+    idle_ionosphere(opts, defaults) ++ idle_troposphere(opts, defaults)
+  end
 
-    troposphere =
-      cond do
-        Keyword.get(opts, :troposphere, troposphere_default) == false ->
-          [:troposphere_model | @surface_met]
+  defp idle_ionosphere(opts, {default, _troposphere}) do
+    cond do
+      Keyword.get(opts, :ionosphere, default) == false -> @ionosphere_settings ++ [:nequick_g_arithmetic]
+      opts[:galileo_ionosphere] == :nequick_g or opts[:galileo_nequick] != nil -> []
+      true -> [:nequick_g_arithmetic]
+    end
+  end
 
-        opts[:troposphere_model] == :rtklib ->
-          @surface_met
+  defp idle_troposphere(opts, {_ionosphere, default}) do
+    cond do
+      Keyword.get(opts, :troposphere, default) == false -> [:troposphere_model | @surface_met]
+      opts[:troposphere_model] == :rtklib -> @surface_met
+      true -> []
+    end
+  end
 
-        true ->
-          []
-      end
+  # Refuses the settings of the atmosphere that `opts` state for nothing.
+  defp atmosphere_in_use(opts, {ionosphere, troposphere} = defaults) do
+    with :ok <- correction_in_use(opts, idle_ionosphere(opts, defaults), :ionosphere, ionosphere),
+         do: correction_in_use(opts, idle_troposphere(opts, defaults), :troposphere, troposphere)
+  end
 
-    if(ionosphere?, do: [], else: @ionosphere_settings) ++
-      if(nequick?, do: [], else: [:nequick_g_arithmetic]) ++ troposphere
+  defp correction_in_use(opts, idle, switch, default) do
+    if Keyword.get(opts, switch, default) == false,
+      do: OptionKeys.needs(opts, with_defaults(idle), switch),
+      else: OptionKeys.idle(opts, with_defaults(idle))
   end
 
   # The options of one epoch: a setting of the whole call that this epoch
   # switches off does not reach it, one the epoch states itself does.
   @doc false
   def epoch_options(opts, epoch_opts) do
-    combined = opts |> Keyword.merge(epoch_opts) |> OptionKeys.stated()
-    Keyword.drop(combined, idle_atmosphere(combined, {false, false}) -- Keyword.keys(epoch_opts))
+    combined = Keyword.merge(opts, epoch_opts)
+    Keyword.drop(combined, idle_atmosphere(combined) -- Keyword.keys(epoch_opts))
   end
 
-  # The options of the whole call without the settings that only some epochs use.
+  # The options of the whole call without the settings that only some epochs use,
+  # and without those of a correction that every epoch states to be off.
   @doc false
   def common_options(opts, epochs_opts) do
-    used =
-      Enum.flat_map(epochs_opts, fn epoch_opts ->
-        idle_atmosphere(opts, {false, false}) --
-          (opts |> Keyword.merge(epoch_opts) |> OptionKeys.stated() |> idle_atmosphere({false, false}))
-      end)
+    epochs = Enum.map(epochs_opts, &Keyword.merge(opts, &1))
+    used = Enum.flat_map(epochs, &(idle_atmosphere(opts) -- idle_atmosphere(&1)))
 
-    Keyword.drop(opts, used)
+    off =
+      for {switch, settings} <- [
+            ionosphere: [:nequick_g_arithmetic | @ionosphere_settings],
+            troposphere: [:troposphere_model | @surface_met]
+          ],
+          epochs != [] and Enum.all?(epochs, &(&1[switch] == false)),
+          setting <- settings,
+          do: setting
+
+    Keyword.drop(opts, used ++ off)
   end
 
   @doc false
@@ -2527,11 +2562,11 @@ defmodule Sidereon.GNSS.Positioning do
     troposphere_model = Keyword.get(opts, :troposphere_model, CoreDefaults.get(:positioning, :troposphere_model))
 
     with :ok <- validate_galileo_model(opts),
-         :ok <- OptionKeys.idle(opts, opts |> idle_atmosphere(defaults) |> with_defaults()),
-         {:ok, qzss_clock} <- qzss_clock_option(opts),
          true <-
            troposphere_model in [:rtklib, :saastamoinen_niell] ||
-             {:error, {:invalid_option, :troposphere_model}} do
+             {:error, {:invalid_option, :troposphere_model}},
+         :ok <- atmosphere_in_use(opts, defaults),
+         {:ok, qzss_clock} <- qzss_clock_option(opts) do
       {:ok, qzss_clock, troposphere_model}
     else
       {:error, _} = error -> error

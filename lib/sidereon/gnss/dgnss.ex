@@ -80,7 +80,7 @@ defmodule Sidereon.GNSS.DGNSS do
   propagate it, even though `Sidereon.GNSS.Observables` exposes `range_rate_m_s`.
   """
 
-  use Sidereon.Validation.OptionKeys, nil: :unstated
+  use Sidereon.Validation.OptionKeys
 
   alias Sidereon.GNSS.Core.Types
   alias Sidereon.GNSS.Positioning
@@ -219,11 +219,13 @@ defmodule Sidereon.GNSS.DGNSS do
   `:beidou_klobuchar`, `:galileo_nequick`, `:nequick_g_arithmetic`,
   `:sbas_iono_grid`, `:pressure_hpa`, `:temperature_k` and
   `:relative_humidity`) with a value other than their default are refused with
-  `{:error, {:unsupported_option, key}}`. So are the options that the core's
-  differential solve does not take: `:max_pdop`, `:max_gdop`,
+  `{:error, {:unsupported_option, key}}`. The solve never applies these
+  corrections; with `ionosphere: false` or `troposphere: false` stated, the data
+  and the model of that correction may stay in place. Refused too are the options
+  that the core's differential solve does not take: `:max_pdop`, `:max_gdop`,
   `:min_plausible_radius_m`, `:max_plausible_radius_m`,
-  `:max_converged_residual_rms_m`, `:coarse_search` and `:robust`. The result is a `Sidereon.GNSS.Positioning.Solution` paired with the
-  baseline, exactly as a corrected-pseudorange `Sidereon.GNSS.Positioning.solve/4`
+  `:max_converged_residual_rms_m`, `:coarse_search` and `:robust`. The result is a
+  `Sidereon.GNSS.Positioning.Solution` paired with the baseline, exactly as a corrected-pseudorange `Sidereon.GNSS.Positioning.solve/4`
   would produce. The current public receive-time argument is a `NaiveDateTime`
   compatibility input: the facade sends its J2000-seconds `f64` mirror to the
   existing core `solve_position` API. Core derives and retains its binary exact

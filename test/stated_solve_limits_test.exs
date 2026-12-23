@@ -241,8 +241,8 @@ defmodule Sidereon.StatedSolveLimitsTest do
       assert Enum.all?(refused, &match?({:error, _}, &1))
     end
 
-    test "lets an epoch take back a batch-wide option", ctx do
-      requests = [{ctx.rows, @epoch}, {ctx.rows, @epoch, [max_pdop: nil]}]
+    test "lets an epoch replace a batch-wide option, and keeps it where the epoch has nil", ctx do
+      requests = [{ctx.rows, @epoch, [max_pdop: nil]}, {ctx.rows, @epoch, [max_pdop: 1.0e6]}]
 
       assert {:ok, [{:error, _}, {:ok, solution}]} =
                Positioning.solve_batch(ctx.sp3, requests, [max_pdop: 0.5] ++ ctx.opts)

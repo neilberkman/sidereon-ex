@@ -348,7 +348,7 @@ defmodule Sidereon.Propagator do
 
     def for_fit(options, defaults) when is_list(options) do
       if Keyword.keyword?(options) and Enum.all?(options, fn {key, _value} -> is_map_key(defaults, key) end),
-        do: {:ok, __MODULE__ |> struct!(defaults) |> struct!(options)},
+        do: {:ok, __MODULE__ |> struct!(defaults) |> struct!(OptionKeys.stated(options))},
         else: :error
     end
 
@@ -372,7 +372,7 @@ defmodule Sidereon.Propagator do
         ],
         {:ok, base},
         fn {key, fields}, {:ok, settings} ->
-          with {:ok, stated} <- opts |> OptionKeys.stated() |> Keyword.fetch(key),
+          with {:ok, stated} <- Keyword.fetch(opts, key),
                {:ok, value} <- setting(key, stated) do
             {:cont, {:ok, Enum.reduce(fields, settings, &Map.replace!(&2, &1, value))}}
           else

@@ -38,6 +38,7 @@ defmodule Sidereon.OrbitDetermination do
   alias Sidereon.Propagator.PropagationContext
   alias Sidereon.SpaceWeather
   alias Sidereon.Validation.Numbers
+  alias Sidereon.Validation.OptionKeys
 
   defmodule OrbitFitCovariance do
     @moduledoc "Fitted state covariance or an unbounded marker."
@@ -804,11 +805,11 @@ defmodule Sidereon.OrbitDetermination do
 
   defp options_detailed(opts) when is_list(opts) do
     if Keyword.keyword?(opts) do
-      case Enum.find(opts, fn {key, _val} -> key not in @fit_option_keys end) do
-        {unknown, _val} ->
+      case OptionKeys.only(opts, @fit_option_keys) do
+        {:unknown, unknown} ->
           {:error, {Atom.to_string(unknown), "unknown orbit fit option"}}
 
-        nil ->
+        {:ok, opts} ->
           tolerance = Keyword.get(opts, :tolerance)
 
           options_detailed(%OrbitFitOptions{
@@ -1035,11 +1036,11 @@ defmodule Sidereon.OrbitDetermination do
 
   defp encode_policy(policy) when is_list(policy) do
     if Keyword.keyword?(policy) do
-      case Enum.find(policy, fn {key, _val} -> key not in @space_weather_policy_keys end) do
-        {unknown, _val} ->
+      case OptionKeys.only(policy, @space_weather_policy_keys) do
+        {:unknown, unknown} ->
           {:error, {"space_weather_policy.#{unknown}", "unknown space weather policy option"}}
 
-        nil ->
+        {:ok, policy} ->
           case Enum.find(policy, fn {_key, val} -> not is_boolean(val) end) do
             {bad_key, _val} ->
               {:error, {"space_weather_policy.#{bad_key}", "must be a boolean"}}

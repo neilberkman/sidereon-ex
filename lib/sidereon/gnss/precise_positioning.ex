@@ -42,7 +42,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   dual-frequency RINEX observations.
   """
 
-  use Sidereon.Validation.OptionKeys, nil: :unstated
+  use Sidereon.Validation.OptionKeys
 
   alias Sidereon.Constants, as: SidereonConstants
   alias Sidereon.CoreDefaults
@@ -879,6 +879,10 @@ defmodule Sidereon.GNSS.PrecisePositioning do
       `samples` is a non-empty, ascending list of `%{mjd:, ah:, aw:}` site-wise
       VMF1 `a`-coefficient samples (the Saastamoinen zenith delays are unchanged;
       only the mapping differs).
+
+      The surface values and the mapping need `troposphere: true` and return
+      `{:error, {:option_requires, key, :troposphere}}` without it. With
+      `troposphere: false` stated they may stay in place.
     * `:estimate_ztd` - on multi-epoch/fixed solves only, estimate one residual
       zenith troposphere delay in metres over the whole static arc, mapped with
       the Niell wet mapping factor. Requires `troposphere: true` (default
@@ -1090,7 +1094,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   def solve_float_epochs(%SP3{}, _epoch_observations, _opts), do: {:error, :no_epochs}
 
   defp solve_float_epochs_auto_init(%SP3{} = sp3, epoch_observations, opts) do
-    spp_troposphere = Keyword.get(opts, :troposphere, false)
+    {opts, spp_troposphere} = shared_troposphere(opts)
 
     with {:ok, epochs} <- normalize_epoch_observations(epoch_observations),
          {:ok, tropo} <- troposphere_options(opts),
@@ -1946,7 +1950,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   end
 
   defp solve_fixed_epochs_auto_init(%SP3{} = sp3, epoch_observations, opts) do
-    spp_troposphere = Keyword.get(opts, :troposphere, false)
+    {opts, spp_troposphere} = shared_troposphere(opts)
 
     with {:ok, epochs} <- normalize_epoch_observations(epoch_observations),
          {:ok, tropo} <- troposphere_options(opts),
@@ -1990,7 +1994,8 @@ defmodule Sidereon.GNSS.PrecisePositioning do
     * `:spp_initial_guess` - `{x, y, z, b}` SPP cold-start (default all-zero)
     * `:spp_troposphere` - apply the troposphere in the SPP seed (default `false`)
     * `:spp_met` - `%{pressure_hpa:, temperature_k:, relative_humidity:}` for the
-      SPP seed troposphere (default standard atmosphere)
+      SPP seed troposphere (default standard atmosphere). It needs
+      `:spp_troposphere` and may stay in place with `spp_troposphere: false`
 
   Returns `{:ok, solution}` or `{:error, reason}`.
   """
@@ -2449,9 +2454,8 @@ defmodule Sidereon.GNSS.PrecisePositioning do
 
   defp velocity_vec3(_value, field), do: {:error, {:invalid_input, field}}
 
-  defp velocity_config_term(%{minimum_observations: minimum, robust: robust})
-       when is_integer(minimum) and minimum >= 0 do
-    with {:ok, robust} <- velocity_robust_config_term(robust) do
+  defp velocity_config_term(%{minimum_observations: minimum} = config) when is_integer(minimum) and minimum >= 0 do
+    with {:ok, robust} <- velocity_robust_config_term(Map.get(config, :robust)) do
       {:ok, {minimum, robust}}
     end
   end
@@ -2484,6 +2488,12 @@ defmodule Sidereon.GNSS.PrecisePositioning do
     }
   end
 
+  # The start takes the troposphere of the solve, and off if that is stated to be off.
+  defp shared_troposphere(opts) do
+    troposphere = Keyword.get(opts, :troposphere, false)
+    {if(opts[:troposphere] == false, do: Keyword.put_new(opts, :spp_troposphere, false), else: opts), troposphere}
+  end
+
   @no_initial_guess {0.0, 0.0, 0.0, 0.0}
 
   defp auto_init_term(opts, spp_troposphere_default \\ false) do
@@ -2500,15 +2510,19 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   # An initial guess takes the place of the point solves that would give one, and
   # their meteorology belongs to their troposphere.
   defp auto_init_in_use(opts, guess, troposphere_default) when guess != nil do
-    # `false` is what happens without the point solves.
-    troposphere = if opts[:spp_troposphere] == false, do: [], else: [spp_troposphere: troposphere_default]
-    OptionKeys.idle(opts, [spp_initial_guess: @no_initial_guess, spp_met: surface_met()] ++ troposphere)
+    # `false` is what happens without the point solves, and leaves the meteorology in place.
+    troposphere =
+      if opts[:spp_troposphere] == false,
+        do: [],
+        else: [spp_met: surface_met(), spp_troposphere: troposphere_default]
+
+    OptionKeys.idle(opts, [spp_initial_guess: @no_initial_guess] ++ troposphere)
   end
 
   defp auto_init_in_use(opts, nil, troposphere_default) do
     if Keyword.get(opts, :spp_troposphere, troposphere_default),
       do: :ok,
-      else: OptionKeys.idle(opts, spp_met: surface_met())
+      else: OptionKeys.needs(opts, [spp_met: surface_met()], :spp_troposphere)
   end
 
   defp surface_met, do: CoreDefaults.group(:surface_met)
@@ -2536,10 +2550,18 @@ defmodule Sidereon.GNSS.PrecisePositioning do
 
   defp auto_init_met(nil), do: auto_init_met(surface_met())
 
-  defp auto_init_met(%{pressure_hpa: p, temperature_k: t, relative_humidity: rh})
-       when is_number(p) and is_number(t) and is_number(rh), do: {:ok, {p / 1.0, t / 1.0, rh / 1.0}}
+  defp auto_init_met(met) do
+    with {:ok, met} <- OptionKeys.nested(met, Map.keys(surface_met())) do
+      case met do
+        %{pressure_hpa: p, temperature_k: t, relative_humidity: rh}
+        when is_number(p) and is_number(t) and is_number(rh) ->
+          {:ok, {p / 1.0, t / 1.0, rh / 1.0}}
 
-  defp auto_init_met(_met), do: {:error, {:invalid_option, :spp_met}}
+        _incomplete ->
+          {:error, {:invalid_option, :spp_met}}
+      end
+    end
+  end
 
   # --- input normalization -------------------------------------------------
 
@@ -2796,16 +2818,14 @@ defmodule Sidereon.GNSS.PrecisePositioning do
 
     case Keyword.get(opts, :troposphere, false) do
       false ->
-        settings =
-          CoreDefaults.settings(:surface_met) ++
-            [
-              tropo_mapping: :niell,
-              ztd_tolerance_m: CoreDefaults.get(:ppp, :ztd_tolerance_m),
-              estimate_ztd: false,
-              estimate_tropo_gradients: false
-            ]
+        estimation = [
+          ztd_tolerance_m: CoreDefaults.get(:ppp, :ztd_tolerance_m),
+          estimate_ztd: false,
+          estimate_tropo_gradients: false
+        ]
 
-        with :ok <- OptionKeys.idle(opts, settings),
+        with :ok <- OptionKeys.needs(opts, [tropo_mapping: :niell] ++ CoreDefaults.settings(:surface_met), :troposphere),
+             :ok <- OptionKeys.idle(opts, estimation),
              do: {:ok, %{enabled?: false, met: nil, estimate_ztd?: false, estimate_tropo_gradients?: false}}
 
       true ->

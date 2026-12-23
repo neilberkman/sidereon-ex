@@ -5,7 +5,7 @@ defmodule Sidereon.GeodeticTimeSeries do
   Epochs are decimal years. Positions are metres in the selected frame.
   """
 
-  use Sidereon.Validation.OptionKeys, nil: :unstated
+  use Sidereon.Validation.OptionKeys
 
   alias Sidereon.CoreDefaults
   alias Sidereon.NIF
@@ -318,7 +318,8 @@ defmodule Sidereon.GeodeticTimeSeries do
   def detect_steps(samples, opts \\ []) do
     opts = options_map(opts)
 
-    with :ok <- OptionKeys.check(Map.get(opts, :midas, []), @midas_keys, true), do: candidates(samples, opts)
+    with {:ok, midas} <- OptionKeys.nested(Map.get(opts, :midas, []), @midas_keys),
+         do: candidates(samples, Map.replace(opts, :midas, midas))
   end
 
   defp candidates(samples, opts) do

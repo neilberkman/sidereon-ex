@@ -8,7 +8,7 @@ defmodule Sidereon.GNSS.Velocity do
   option resolution, and public result/error maps.
   """
 
-  use Sidereon.Validation.OptionKeys, nil: :unstated
+  use Sidereon.Validation.OptionKeys
 
   alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.{Broadcast, SP3, Time}
