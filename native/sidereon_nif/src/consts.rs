@@ -19,6 +19,10 @@ use sidereon_core::astro::propagator::decay::DecayConfig;
 use sidereon_core::astro::propagator::PropagationForceModel;
 use sidereon_core::astro::sgp4::{FitConfig, TleMetadata};
 use sidereon_core::astro::tca::{CatalogScreeningOptions, TcaFinderOptions};
+use sidereon_core::astro::time::eop::{C04ConversionOptions, FinalsConversionOptions};
+use sidereon_core::astro::time::{
+    CdsDayWidth, CdsSubmillisResolution, Iso8601FormatOptions, ValidityMode,
+};
 use sidereon_core::atmosphere::ionosphere::IonexSlantPolicy;
 use sidereon_core::atmosphere::troposphere::ZwdProfile;
 use sidereon_core::carrier_phase::{CycleSlipOptions, DEFAULT_HATCH_WINDOW_CAP};
@@ -249,6 +253,9 @@ fn core_option_defaults(env: Env<'_>) -> Term<'_> {
     let slant = IonexSlantPolicy::default();
     let dted = DtedLookupOptions::default();
     let gap_fit = GapFitOptions::default();
+    let finals = FinalsConversionOptions::default();
+    let c04 = C04ConversionOptions::default();
+    let iso8601 = Iso8601FormatOptions::default();
     let orbit_events = Sp3OrbitEventOptions::default();
     let clock_jumps = ClockJumpOptions::default();
     let broadcast_events = BroadcastEventOptions::default();
@@ -435,6 +442,27 @@ fn core_option_defaults(env: Env<'_>) -> Term<'_> {
             coverage: atom(env, slant.coverage.label()),
             missing_nodes: atom(env, slant.missing_nodes.label()),
             mapping: atom(env, slant.mapping.label()),
+        }),
+        time_tables: group!(env, { validity: atom(env, ValidityMode::default().label()) }),
+        finals_conversion: group!(env, {
+            prefer_bulletin_b: finals.prefer_bulletin_b,
+            include_predictions: finals.include_predictions,
+            missing_lod: atom(env, finals.missing_lod.label()),
+            missing_celestial_pole: atom(env, finals.missing_celestial_pole.label()),
+        }),
+        c04_conversion: group!(env, {
+            use_pole_rates: c04.use_pole_rates,
+            missing_lod: atom(env, c04.missing_lod.label()),
+            missing_celestial_pole: atom(env, c04.missing_celestial_pole.label()),
+        }),
+        cds: group!(env, {
+            day_width: atom(env, CdsDayWidth::default().label()),
+            resolution: atom(env, CdsSubmillisResolution::default().label()),
+        }),
+        iso8601_format: group!(env, {
+            date_format: atom(env, iso8601.date_format.label()),
+            separator: atom(env, iso8601.separator.label()),
+            utc_suffix: atom(env, iso8601.utc_suffix.label()),
         }),
         gap_fit: group!(env, {
             side_s: gap_fit.side_s,

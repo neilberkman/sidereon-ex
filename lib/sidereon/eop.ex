@@ -16,6 +16,7 @@ defmodule Sidereon.EOP do
   `Sidereon.PolarMotionSeriesEarthOrientationProvider`.
   """
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.Iers2010EarthOrientationProvider
   alias Sidereon.Iers2010EarthOrientationProvider.{FrameTransformError, Iers2010EopSample}
   alias Sidereon.NIF
@@ -187,32 +188,38 @@ defmodule Sidereon.EOP do
   end
 
   defmodule FinalsConversionOptions do
-    @moduledoc "Options controlling projection of a `FinalsTable` into provider sample types."
+    @moduledoc """
+    Options controlling projection of a `FinalsTable` into provider sample types.
 
-    defstruct prefer_bulletin_b: true,
-              include_predictions: true,
-              missing_lod: :zero,
-              missing_celestial_pole: :zero
+    A field left at `nil` takes the default of `sidereon-core`:
+    `prefer_bulletin_b` and `include_predictions` `true`, `missing_lod` and
+    `missing_celestial_pole` `:zero`.
+    """
+
+    defstruct [:prefer_bulletin_b, :include_predictions, :missing_lod, :missing_celestial_pole]
 
     @type t :: %__MODULE__{
-            prefer_bulletin_b: boolean(),
-            include_predictions: boolean(),
-            missing_lod: Sidereon.EOP.missing_field_policy(),
-            missing_celestial_pole: Sidereon.EOP.missing_field_policy()
+            prefer_bulletin_b: boolean() | nil,
+            include_predictions: boolean() | nil,
+            missing_lod: Sidereon.EOP.missing_field_policy() | nil,
+            missing_celestial_pole: Sidereon.EOP.missing_field_policy() | nil
           }
   end
 
   defmodule C04ConversionOptions do
-    @moduledoc "Options controlling projection of a `C04Table` into `Iers2010EopSample` values."
+    @moduledoc """
+    Options controlling projection of a `C04Table` into `Iers2010EopSample` values.
 
-    defstruct use_pole_rates: true,
-              missing_lod: :zero,
-              missing_celestial_pole: :zero
+    A field left at `nil` takes the default of `sidereon-core`: `use_pole_rates`
+    `true`, `missing_lod` and `missing_celestial_pole` `:zero`.
+    """
+
+    defstruct [:use_pole_rates, :missing_lod, :missing_celestial_pole]
 
     @type t :: %__MODULE__{
-            use_pole_rates: boolean(),
-            missing_lod: Sidereon.EOP.missing_field_policy(),
-            missing_celestial_pole: Sidereon.EOP.missing_field_policy()
+            use_pole_rates: boolean() | nil,
+            missing_lod: Sidereon.EOP.missing_field_policy() | nil,
+            missing_celestial_pole: Sidereon.EOP.missing_field_policy() | nil
           }
   end
 
@@ -844,7 +851,16 @@ defmodule Sidereon.EOP do
         ) ::
           {:ok, %{time_scales: TimeScales.t(), degraded: :before_coverage | :after_coverage | nil}}
           | {:error, FrameTransformError.t()}
-  def time_scales_from_utc_with_tables(tables, year, month, day, hour, minute, second, validity \\ :strict) do
+  def time_scales_from_utc_with_tables(
+        tables,
+        year,
+        month,
+        day,
+        hour,
+        minute,
+        second,
+        validity \\ CoreDefaults.get(:time_tables, :validity)
+      ) do
     with {:ok, %TimeTables{handle: handle}} <- require_time_tables(tables),
          {:ok, y} <- validate_civil_i32(year, "year"),
          {:ok, mo} <- validate_civil_i32(month, "month"),
@@ -889,7 +905,7 @@ defmodule Sidereon.EOP do
         hour,
         minute,
         second,
-        validity \\ :strict
+        validity \\ CoreDefaults.get(:time_tables, :validity)
       ) do
     with {:ok, %TimeTables{handle: handle}} <- require_time_tables(tables),
          {:ok, scale_str} <- Terms.scale_label(scale, fn _ -> frame_invalid("scale", "invalid time scale") end),
@@ -951,7 +967,7 @@ defmodule Sidereon.EOP do
   @spec time_scales_from_tt_split_validated(number(), number(), validity()) ::
           {:ok, %{time_scales: TimeScales.t(), degraded: :before_coverage | :after_coverage | nil}}
           | {:error, FrameTransformError.t()}
-  def time_scales_from_tt_split_validated(jd_whole, tt_fraction, validity \\ :strict) do
+  def time_scales_from_tt_split_validated(jd_whole, tt_fraction, validity \\ CoreDefaults.get(:time_tables, :validity)) do
     with {:ok, w} <-
            Numbers.finite_float(jd_whole, on_error: fn _ -> frame_invalid("jd_whole", "must be a finite number") end),
          {:ok, f} <-
@@ -969,7 +985,7 @@ defmodule Sidereon.EOP do
   @doc "Compute Greenwich Mean Sidereal Time (radians) at a UTC datetime using caller-loaded `TimeTables`."
   @spec greenwich_mean_sidereal_time_radians(TimeTables.t(), Sidereon.Coordinates.datetime(), validity()) ::
           {:ok, float()} | {:error, FrameTransformError.t()}
-  def greenwich_mean_sidereal_time_radians(tables, datetime, validity \\ :strict) do
+  def greenwich_mean_sidereal_time_radians(tables, datetime, validity \\ CoreDefaults.get(:time_tables, :validity)) do
     with {:ok, %TimeTables{handle: handle}} <- require_time_tables(tables),
          {:ok, dt_tuple} <-
            Terms.utc_datetime_nif_tuple(datetime, fn _ -> frame_invalid("datetime", "invalid UTC datetime") end),
@@ -984,7 +1000,7 @@ defmodule Sidereon.EOP do
   @doc "Compute the 3x3 GCRS-to-ITRS rotation matrix at a UTC datetime using caller-loaded `TimeTables`."
   @spec gcrs_to_itrs_matrix(TimeTables.t(), Sidereon.Coordinates.datetime(), validity()) ::
           {:ok, [{float(), float(), float()}]} | {:error, FrameTransformError.t()}
-  def gcrs_to_itrs_matrix(tables, datetime, validity \\ :strict) do
+  def gcrs_to_itrs_matrix(tables, datetime, validity \\ CoreDefaults.get(:time_tables, :validity)) do
     with {:ok, %TimeTables{handle: handle}} <- require_time_tables(tables),
          {:ok, dt_tuple} <-
            Terms.utc_datetime_nif_tuple(datetime, fn _ -> frame_invalid("datetime", "invalid UTC datetime") end),
@@ -1224,6 +1240,7 @@ defmodule Sidereon.EOP do
           %FinalsConversionOptions{} = struct_val -> struct_val
           kw -> struct(FinalsConversionOptions, kw)
         end
+        |> CoreDefaults.fill(:finals_conversion)
 
       if is_boolean(s.prefer_bulletin_b) and is_boolean(s.include_predictions) and
            s.missing_lod in [:skip_row, :zero] and
@@ -1254,6 +1271,7 @@ defmodule Sidereon.EOP do
           %C04ConversionOptions{} = struct_val -> struct_val
           kw -> struct(C04ConversionOptions, kw)
         end
+        |> CoreDefaults.fill(:c04_conversion)
 
       if is_boolean(s.use_pole_rates) and s.missing_lod in [:skip_row, :zero] and
            s.missing_celestial_pole in [:skip_row, :zero] do

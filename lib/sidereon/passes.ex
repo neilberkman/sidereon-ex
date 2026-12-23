@@ -8,6 +8,7 @@ defmodule Sidereon.Passes do
   the public Sidereon API shape.
   """
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.Elements
   alias Sidereon.ExactPass
   alias Sidereon.GNSS.Time.RtklibEpoch
@@ -523,9 +524,13 @@ defmodule Sidereon.Passes do
              {:invalid_option, {:opsmode, v}}
            end),
          {:ok, validity} <-
-           Terms.member(Keyword.get(opts, :validity, :strict), @allowed_validity_modes, fn v ->
-             {:invalid_option, {:validity, v}}
-           end) do
+           Terms.member(
+             Keyword.get(opts, :validity, CoreDefaults.get(:time_tables, :validity)),
+             @allowed_validity_modes,
+             fn v ->
+               {:invalid_option, {:validity, v}}
+             end
+           ) do
       {:ok,
        %{
          elevation_mask_deg: elevation_mask_deg,
@@ -557,9 +562,13 @@ defmodule Sidereon.Passes do
              {:invalid_option, {:opsmode, v}}
            end),
          {:ok, validity} <-
-           Terms.member(Keyword.get(opts, :validity, :strict), @allowed_validity_modes, fn v ->
-             {:invalid_option, {:validity, v}}
-           end) do
+           Terms.member(
+             Keyword.get(opts, :validity, CoreDefaults.get(:time_tables, :validity)),
+             @allowed_validity_modes,
+             fn v ->
+               {:invalid_option, {:validity, v}}
+             end
+           ) do
       {:ok, %{opsmode: opsmode, validity: validity}}
     end
   end

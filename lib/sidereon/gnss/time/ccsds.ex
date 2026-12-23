@@ -5,6 +5,7 @@ defmodule Sidereon.GNSS.Time.Ccsds do
   and structured errors.
   """
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.NIF
   alias Sidereon.Validation.{Numbers, Options, Terms}
 
@@ -296,13 +297,17 @@ defmodule Sidereon.GNSS.Time.Ccsds do
            ),
          {:ok, ep} <- validate_cds_epoch(Keyword.get(opts, :epoch, :standard_1958)),
          {:ok, w} <-
-           Terms.member(Keyword.get(opts, :day_width, :bits_16), [:bits_16, :bits_24], fn _ ->
+           Terms.member(Keyword.get(opts, :day_width, CoreDefaults.get(:cds, :day_width)), [:bits_16, :bits_24], fn _ ->
              Error.invalid_format("day_width", "must be :bits_16 or :bits_24")
            end),
          {:ok, res} <-
-           Terms.member(Keyword.get(opts, :resolution, :none), [:none, :microseconds, :picoseconds], fn _ ->
-             Error.invalid_format("resolution", "must be :none, :microseconds, or :picoseconds")
-           end) do
+           Terms.member(
+             Keyword.get(opts, :resolution, CoreDefaults.get(:cds, :resolution)),
+             [:none, :microseconds, :picoseconds],
+             fn _ ->
+               Error.invalid_format("resolution", "must be :none, :microseconds, or :picoseconds")
+             end
+           ) do
       case NIF.ccsds_cds_from_instant(instant_term, ep, w, res) do
         {:ok, tuple} -> {:ok, decode_cds_time(tuple)}
         {:error, err} -> {:error, Error.from_nif_map(err)}

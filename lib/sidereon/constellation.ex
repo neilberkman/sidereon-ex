@@ -885,9 +885,13 @@ defmodule Sidereon.Constellation do
          {:ok, opsmode} <- validate_opsmode(SGP4.opsmode_option(opts)),
          {:ok, parallel} <- Terms.boolean(Keyword.get(opts, :parallel, true), &{:invalid_option, {:parallel, &1}}),
          {:ok, validity} <-
-           Terms.member(Keyword.get(opts, :validity, :strict), [:strict, :permissive], fn v ->
-             {:invalid_option, {:validity, v}}
-           end) do
+           Terms.member(
+             Keyword.get(opts, :validity, CoreDefaults.get(:time_tables, :validity)),
+             [:strict, :permissive],
+             fn v ->
+               {:invalid_option, {:validity, v}}
+             end
+           ) do
       {:ok,
        %{
          elevation_mask_deg: elevation_mask_deg,
@@ -914,9 +918,13 @@ defmodule Sidereon.Constellation do
          {:ok, opsmode} <- validate_opsmode(SGP4.opsmode_option(opts)),
          {:ok, parallel} <- Terms.boolean(Keyword.get(opts, :parallel, true), &{:invalid_option, {:parallel, &1}}),
          {:ok, validity} <-
-           Terms.member(Keyword.get(opts, :validity, :strict), [:strict, :permissive], fn v ->
-             {:invalid_option, {:validity, v}}
-           end) do
+           Terms.member(
+             Keyword.get(opts, :validity, CoreDefaults.get(:time_tables, :validity)),
+             [:strict, :permissive],
+             fn v ->
+               {:invalid_option, {:validity, v}}
+             end
+           ) do
       {:ok, %{opsmode: opsmode, parallel: parallel, validity: validity}}
     end
   end

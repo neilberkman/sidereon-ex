@@ -9,6 +9,7 @@ defmodule Sidereon.GNSS.Time.Iso8601 do
   `24:00:00`, and valid leap-second `:60` labels.
   """
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.EOP.TimeScales
   alias Sidereon.Iers2010EarthOrientationProvider.FrameTransformError
   alias Sidereon.NIF
@@ -102,12 +103,12 @@ defmodule Sidereon.GNSS.Time.Iso8601 do
   defmodule FormatOptions do
     @moduledoc """
     Formatting options for `Sidereon.GNSS.Time.Iso8601.format/2`.
+
+    A field left at `nil` takes the default of `sidereon-core`: `date_format`
+    `:calendar`, `separator` `:t` and `utc_suffix` `:auto`.
     """
 
-    defstruct date_format: :calendar,
-              separator: :t,
-              precision: :full,
-              utc_suffix: :auto
+    defstruct [:date_format, :separator, :utc_suffix, precision: :full]
 
     @type date_format :: :calendar | :ordinal
     @type separator :: :t | :space
@@ -115,10 +116,10 @@ defmodule Sidereon.GNSS.Time.Iso8601 do
     @type utc_suffix :: :auto | :none
 
     @type t :: %__MODULE__{
-            date_format: date_format(),
-            separator: separator(),
+            date_format: date_format() | nil,
+            separator: separator() | nil,
             precision: precision(),
-            utc_suffix: utc_suffix()
+            utc_suffix: utc_suffix() | nil
           }
 
     @doc "Calendar date, `'T'` separator, shortest full-precision form, `'Z'` for UTC only."
@@ -439,9 +440,10 @@ defmodule Sidereon.GNSS.Time.Iso8601 do
            ) do
       map =
         case validated do
-          %FormatOptions{} = s -> Map.from_struct(s)
-          kw -> Map.merge(Map.from_struct(%FormatOptions{}), Map.new(kw))
+          %FormatOptions{} = s -> s
+          kw -> struct!(FormatOptions, kw)
         end
+        |> CoreDefaults.fill(:iso8601_format)
 
       with {:ok, date_format} <-
              Terms.member(map.date_format, [:calendar, :ordinal], fn _ ->

@@ -14,6 +14,7 @@ defmodule Sidereon.Coordinates do
   rotations use the mean equator and equinox at the supplied instant.
   """
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.EOP
   alias Sidereon.EOP.{TimeScales, TimeTables}
   alias Sidereon.Iers2010EarthOrientationProvider.FrameTransformError
@@ -264,7 +265,7 @@ defmodule Sidereon.Coordinates do
   """
   @spec teme_to_gcrs_with_tables(state(), datetime(), TimeTables.t(), :strict | :permissive) ::
           {:ok, state()} | {:error, FrameTransformError.t()}
-  def teme_to_gcrs_with_tables(state, datetime, tables, validity \\ :strict) do
+  def teme_to_gcrs_with_tables(state, datetime, tables, validity \\ CoreDefaults.get(:time_tables, :validity)) do
     with {:ok, {x, y, z}, {vx, vy, vz}} <- validate_state_vectors(state),
          {:ok, dt_tuple} <-
            Terms.utc_datetime_nif_tuple(datetime, fn _ -> coord_invalid("datetime", "invalid UTC datetime") end),
@@ -283,7 +284,7 @@ defmodule Sidereon.Coordinates do
   """
   @spec gcrs_to_itrs_with_tables(%{position: vec3()}, datetime(), TimeTables.t(), :strict | :permissive) ::
           {:ok, {float(), float(), float()}} | {:error, FrameTransformError.t()}
-  def gcrs_to_itrs_with_tables(state, datetime, tables, validity \\ :strict) do
+  def gcrs_to_itrs_with_tables(state, datetime, tables, validity \\ CoreDefaults.get(:time_tables, :validity)) do
     with {:ok, {x, y, z}} <- validate_position_map(state),
          {:ok, dt_tuple} <-
            Terms.utc_datetime_nif_tuple(datetime, fn _ -> coord_invalid("datetime", "invalid UTC datetime") end),
@@ -302,7 +303,7 @@ defmodule Sidereon.Coordinates do
   """
   @spec itrs_to_gcrs_with_tables(vec3(), datetime(), TimeTables.t(), :strict | :permissive) ::
           {:ok, {float(), float(), float()}} | {:error, FrameTransformError.t()}
-  def itrs_to_gcrs_with_tables(pos, datetime, tables, validity \\ :strict) do
+  def itrs_to_gcrs_with_tables(pos, datetime, tables, validity \\ CoreDefaults.get(:time_tables, :validity)) do
     with {:ok, {x, y, z}} <-
            Numbers.finite_vec3(pos, on_error: fn _ -> coord_invalid("position", "must be a finite 3-tuple") end),
          {:ok, dt_tuple} <-
@@ -328,7 +329,13 @@ defmodule Sidereon.Coordinates do
           TimeTables.t(),
           :strict | :permissive
         ) :: {:ok, Sidereon.LookAngle.t()} | {:error, FrameTransformError.t()}
-  def to_topocentric_with_tables(state, datetime, station, tables, validity \\ :strict) do
+  def to_topocentric_with_tables(
+        state,
+        datetime,
+        station,
+        tables,
+        validity \\ CoreDefaults.get(:time_tables, :validity)
+      ) do
     with {:ok, {x, y, z}} <- validate_position_map(state),
          {:ok, dt_tuple} <-
            Terms.utc_datetime_nif_tuple(datetime, fn _ -> coord_invalid("datetime", "invalid UTC datetime") end),
