@@ -273,7 +273,9 @@ defmodule Sidereon.GNSS.StaticPositioning do
   defp run_solve(source, handle, epochs, opts) do
     with :ok <- Positioning.refuse_stated(opts, unsupported_options()),
          {:ok, _} <- Positioning.extra_iono_options_for_source(source, opts),
-         {:ok, qzss_clock, troposphere_model} <-
+         # The model holds for the epochs that switch the troposphere on themselves too.
+         {:ok, troposphere_model} <- Positioning.troposphere_model_option(opts),
+         {:ok, qzss_clock, _model} <-
            Positioning.model_options(Positioning.common_options(opts, epochs_options(epochs))),
          {:ok, normalized_epochs} <- build_epochs(source, epochs, opts),
          {:ok, initial_position} <- initial_position(Keyword.get(opts, :initial_position, @default_initial_position)),

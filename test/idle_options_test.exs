@@ -149,6 +149,54 @@ defmodule Sidereon.IdleOptionsTest do
       assert static.([{rows, @epoch}], channels) == {:ok, one}
     end
 
+    test "an assembled epoch solves as it is, with each correction on and off", ctx do
+      gps = Broadcast.iono_corrections(ctx.nav).gps
+
+      for source <- [ctx.nav, ctx.sp3],
+          ionosphere <- [true, false],
+          troposphere <- [true, false],
+          model <- [:gps_klobuchar, :nequick_g],
+          surface <- [[troposphere_model: :rtklib], [troposphere_model: :saastamoinen_niell] ++ @surface],
+          # The precise product has no coefficients for NeQuick-G.
+          source == ctx.nav or model == :gps_klobuchar or not ionosphere do
+        stated = [ionosphere: ionosphere, troposphere: troposphere, galileo_ionosphere: model] ++ surface
+        assert {:ok, [input | _]} = SPP.spp_inputs_from_rinex_obs(source, ctx.obs, stated)
+        assert {:ok, [%{solution: {:ok, solution}} | _]} = SPP.solve_spp_from_rinex_obs(source, ctx.obs, stated)
+        assert input.corrections == %{ionosphere: ionosphere, troposphere: troposphere}
+        {x, y, z, _} = input.initial_guess
+        guess = [initial_guess: input.initial_guess]
+        position = [initial_position: {x, y, z}]
+        {rows, epoch} = {input.observations, input.epoch}
+
+        opts =
+          [
+            galileo_ionosphere: input.galileo_ionosphere,
+            troposphere_model: input.troposphere_model,
+            qzss_clock: input.qzss_clock,
+            glonass_channels: input.glonass_channels,
+            klobuchar_alpha: gps.alpha,
+            klobuchar_beta: gps.beta
+          ] ++ Map.to_list(input.corrections) ++ Keyword.delete(surface, :troposphere_model)
+
+        precise = if source == ctx.sp3, do: [ctx.sp3], else: []
+        assert Positioning.solve(source, rows, epoch, opts ++ guess) == {:ok, solution}
+        assert {:ok, fallback} = Positioning.solve_with_fallback(precise, ctx.nav, rows, epoch, opts ++ guess)
+        assert fallback.solution == solution
+        assert {:ok, _} = QC.fde(source, rows, epoch, opts ++ guess)
+        assert {:ok, static} = StaticPositioning.solve(source, [{rows, epoch}], opts ++ position)
+        # The static solve takes the model for all its epochs, and an epoch may repeat it.
+        whole = [troposphere_model: input.troposphere_model] ++ position
+        assert StaticPositioning.solve(source, [{rows, epoch, opts}], whole) == {:ok, static}
+
+        if source == ctx.sp3 do
+          assert Positioning.solve_batch(source, [{rows, epoch}], opts ++ guess) == {:ok, [{:ok, solution}]}
+          assert Positioning.solve_batch(source, [{rows, epoch, opts}], guess) == {:ok, [{:ok, solution}]}
+        else
+          assert {:ok, _} = SBAS.solve_broadcast(source, SBAS.new(), "S120", rows, epoch, opts ++ guess)
+        end
+      end
+    end
+
     test "the RTKLIB troposphere takes no surface values", ctx do
       solve = &Positioning.solve(ctx.nav, ctx.rows, @epoch, [troposphere: true] ++ &1 ++ ctx.opts)
       assert {:ok, _} = solve.(troposphere_model: :rtklib)
