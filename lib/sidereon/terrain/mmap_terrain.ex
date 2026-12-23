@@ -23,6 +23,7 @@ defmodule Sidereon.Terrain.MmapTerrain do
     TerrainTileId
   }
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.Geoid.GridError
   alias Sidereon.NIF
   alias Sidereon.NifCall
@@ -991,7 +992,7 @@ defmodule Sidereon.Terrain.MmapTerrain do
   defp ellipsoidal_result(other), do: {:error, other}
 
   defp interpolation(opts) do
-    case Keyword.get(opts, :interpolation, :bilinear) do
+    case Keyword.get(opts, :interpolation, CoreDefaults.get(:dted, :interpolation)) do
       :bilinear -> {:ok, "bilinear"}
       :nearest_posting -> {:ok, "nearest_posting"}
       other -> {:error, {:bad_interpolation, other}}

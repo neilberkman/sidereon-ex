@@ -19,6 +19,7 @@ use sidereon_core::astro::propagator::decay::DecayConfig;
 use sidereon_core::astro::propagator::PropagationForceModel;
 use sidereon_core::astro::sgp4::{FitConfig, TleMetadata};
 use sidereon_core::astro::tca::{CatalogScreeningOptions, TcaFinderOptions};
+use sidereon_core::atmosphere::ionosphere::IonexSlantPolicy;
 use sidereon_core::atmosphere::troposphere::ZwdProfile;
 use sidereon_core::carrier_phase::{CycleSlipOptions, DEFAULT_HATCH_WINDOW_CAP};
 use sidereon_core::clock_stability::PowerLawNoiseOptions;
@@ -56,6 +57,7 @@ use sidereon_core::sidereal::SiderealFilterOptions;
 use sidereon_core::signal::{AcquisitionOptions, CorrelateOptions};
 use sidereon_core::source_localization::{SourceLocateConfig, SourceLocateOptions};
 use sidereon_core::staleness::DEFAULT_MAX_STALENESS_DAYS;
+use sidereon_core::terrain::DtedLookupOptions;
 use sidereon_core::terrain_horizon::{HorizonEarthModel, HorizonMaskOptions};
 use trust_region_least_squares::trf::TrustRegionSubproblem;
 
@@ -244,6 +246,8 @@ fn core_option_defaults(env: Env<'_>) -> Term<'_> {
     let trajectory = TrajectoryFitOptions::default();
     let step = StepDetectionOptions::default();
     let horizon = HorizonMaskOptions::default();
+    let slant = IonexSlantPolicy::default();
+    let dted = DtedLookupOptions::default();
     let gap_fit = GapFitOptions::default();
     let orbit_events = Sp3OrbitEventOptions::default();
     let clock_jumps = ClockJumpOptions::default();
@@ -425,6 +429,12 @@ fn core_option_defaults(env: Env<'_>) -> Term<'_> {
             }),
             interpolation: atom(env, horizon.interpolation.label()),
             coverage: atom(env, horizon.coverage.label()),
+        }),
+        dted: group!(env, { interpolation: atom(env, dted.interpolation.label()) }),
+        ionex_slant: group!(env, {
+            coverage: atom(env, slant.coverage.label()),
+            missing_nodes: atom(env, slant.missing_nodes.label()),
+            mapping: atom(env, slant.mapping.label()),
         }),
         gap_fit: group!(env, {
             side_s: gap_fit.side_s,
