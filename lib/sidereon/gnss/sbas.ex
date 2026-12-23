@@ -1539,7 +1539,9 @@ defmodule Sidereon.GNSS.SBAS do
 
   The `:qzss_clock` (`:gps` or `:separate`) and `:troposphere_model`
   (`:rtklib` or `:saastamoinen_niell`) options select the core solve models.
-  `:max_gdop` optionally sets the shared-clock geometry ceiling.
+  `:max_pdop`, `:max_gdop`, `:min_plausible_radius_m`, `:max_plausible_radius_m`
+  and `:max_converged_residual_rms_m` limit the solution as in
+  `Sidereon.GNSS.Positioning.solve/4`.
   `:sbas_iono_variance_model` (`:rtklib_age_scaled` or `:do229`) overrides the
   SBAS ionosphere variance model applied during weighting, and `:sbas_iono_grid`
   accepts a `%Sidereon.GNSS.SBAS.IonoGrid{}` to supply or override the ionospheric
@@ -1558,6 +1560,9 @@ defmodule Sidereon.GNSS.SBAS do
     :with_geodetic,
     :max_pdop,
     :max_gdop,
+    :min_plausible_radius_m,
+    :max_plausible_radius_m,
+    :max_converged_residual_rms_m,
     :coarse_search,
     :glonass_channels,
     :qzss_clock,
@@ -1617,8 +1622,7 @@ defmodule Sidereon.GNSS.SBAS do
            Terms.boolean(Keyword.get(opts, :troposphere, false), fn _ -> {:invalid_option, :troposphere} end),
          {:ok, with_geo?} <-
            Terms.boolean(Keyword.get(opts, :with_geodetic, true), fn _ -> {:invalid_option, :with_geodetic} end),
-         {:ok, max_pdop} <- sbas_optional_positive_float(Keyword.get(opts, :max_pdop), :max_pdop),
-         {:ok, max_gdop} <- sbas_optional_positive_float(Keyword.get(opts, :max_gdop), :max_gdop),
+         {:ok, validation_tuple} <- Positioning.validation_policy_options(opts),
          {:ok, coarse_search_seeds} <- sbas_coarse_search_count(Keyword.get(opts, :coarse_search)),
          {:ok, qzss_clock, troposphere_model} <- Positioning.model_options(opts),
          {:ok, iono_grid_handle, variance_model} <- sbas_iono_options(opts),
@@ -1644,7 +1648,7 @@ defmodule Sidereon.GNSS.SBAS do
         temperature,
         humidity,
         with_geo?,
-        {max_pdop, max_gdop},
+        validation_tuple,
         coarse_search_seeds,
         glonass_channels,
         qzss_clock,
@@ -1728,8 +1732,7 @@ defmodule Sidereon.GNSS.SBAS do
          true <- ExactEpoch.compare(civil_exact_epoch, exact_epoch) == :equal || {:error, :epoch_label_mismatch},
          {:ok, second_of_day} <- Time.second_of_day(civil_epoch),
          {:ok, day_of_year} <- Time.day_of_year(civil_epoch),
-         {:ok, max_pdop} <- sbas_optional_positive_float(Keyword.get(opts, :max_pdop), :max_pdop),
-         {:ok, max_gdop} <- sbas_optional_positive_float(Keyword.get(opts, :max_gdop), :max_gdop),
+         {:ok, validation_tuple} <- Positioning.validation_policy_options(opts),
          {:ok, coarse_search_seeds} <- sbas_coarse_search_count(Keyword.get(opts, :coarse_search)),
          {:ok, qzss_clock, troposphere_model} <- Positioning.model_options(opts),
          {:ok, iono_grid_handle, variance_model} <- sbas_iono_options(opts),
@@ -1752,7 +1755,7 @@ defmodule Sidereon.GNSS.SBAS do
         temperature,
         humidity,
         with_geo?,
-        {max_pdop, max_gdop},
+        validation_tuple,
         coarse_search_seeds,
         glonass_channels,
         qzss_clock,
@@ -1814,15 +1817,6 @@ defmodule Sidereon.GNSS.SBAS do
   defp validate_mode_name(:sbas_only), do: {:ok, "sbas_only"}
   defp validate_mode_name(value) when is_binary(value), do: {:ok, value}
   defp validate_mode_name(_other), do: {:error, {:invalid_option, :mode}}
-
-  defp sbas_optional_positive_float(nil, _key), do: {:ok, nil}
-
-  defp sbas_optional_positive_float(value, key) do
-    case Numbers.finite_float(value) do
-      {:ok, f} when f > 0.0 -> {:ok, f}
-      _ -> {:error, {:invalid_option, key}}
-    end
-  end
 
   defp sbas_exact_civil_epoch(%NaiveDateTime{
          year: year,

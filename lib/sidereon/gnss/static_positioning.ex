@@ -163,6 +163,17 @@ defmodule Sidereon.GNSS.StaticPositioning do
           :singular_jacobian
           | {:invalid_input, String.t(), String.t()}
 
+  @solve_wide_options [
+    :initial_position,
+    :with_geodetic,
+    :qzss_clock,
+    :troposphere_model,
+    :huber,
+    :huber_k,
+    :huber_sigma,
+    :huber_max_iter,
+    :huber_outer_tol_m
+  ]
   @default_initial_position {0.0, 0.0, 0.0}
   @default_alpha {0.0, 0.0, 0.0, 0.0}
   @default_beta {0.0, 0.0, 0.0, 0.0}
@@ -196,6 +207,13 @@ defmodule Sidereon.GNSS.StaticPositioning do
       A solve of several epochs evaluates tens of thousands of rays, so `:fast`
       saves the most time here.
 
+  The position seed, the output choice, `:qzss_clock`, `:troposphere_model` and the
+  Huber options hold for all epochs. Another value in the options of an epoch
+  returns `{:error, {:unsupported_option, key}}`. So do `:max_pdop`, `:max_gdop`,
+  `:min_plausible_radius_m`, `:max_plausible_radius_m`,
+  `:max_converged_residual_rms_m`, `:coarse_search` and `:robust` anywhere, which
+  the static solve of the core does not take.
+
   Returns `{:ok, %Solution{}}` or `{:error, reason}` with typed static solve
   errors from the core, among them
   `{:ut1_outside_coverage, :before_coverage | :after_coverage}` when the
@@ -219,7 +237,8 @@ defmodule Sidereon.GNSS.StaticPositioning do
   end
 
   defp run_solve(source, handle, epochs, opts) do
-    with {:ok, _} <- Positioning.extra_iono_options_for_source(source, opts),
+    with :ok <- Positioning.refuse_stated(opts, unsupported_options()),
+         {:ok, _} <- Positioning.extra_iono_options_for_source(source, opts),
          {:ok, normalized_epochs} <- build_epochs(source, epochs, opts),
          {:ok, initial_position} <- initial_position(Keyword.get(opts, :initial_position, @default_initial_position)),
          {:ok, robust} <- robust_arg(opts),
@@ -275,6 +294,8 @@ defmodule Sidereon.GNSS.StaticPositioning do
     weights = Map.get(request, :weights, Keyword.get(opts, :weights))
 
     with :ok <- no_epoch_arithmetic(epoch_opts),
+         :ok <- Positioning.refuse_stated(epoch_opts, unsupported_options()),
+         :ok <- solve_wide_only(epoch_opts, base_opts),
          :ok <- Positioning.validate_galileo_model(opts),
          {:ok, extra_iono} <- Positioning.extra_iono_options_for_source(source, opts),
          {:ok, glonass_channels} <- validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})),
@@ -320,6 +341,18 @@ defmodule Sidereon.GNSS.StaticPositioning do
   end
 
   defp build_epoch(_source, _epoch, _base_opts), do: {:error, :invalid_epoch}
+
+  defp unsupported_options, do: Positioning.solve_policy_options() -- [:huber]
+
+  # An epoch may repeat the value of the solve, not state another one.
+  defp solve_wide_only(epoch_opts, base_opts) do
+    case Enum.find(epoch_opts, fn {key, value} ->
+           key in @solve_wide_options and value != Keyword.get(base_opts, key)
+         end) do
+      nil -> :ok
+      {key, _value} -> {:error, {:unsupported_option, key}}
+    end
+  end
 
   # The epochs share one source, which has the arithmetic.
   defp no_epoch_arithmetic(epoch_opts) do

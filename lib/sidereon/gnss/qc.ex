@@ -698,7 +698,11 @@ defmodule Sidereon.GNSS.QC do
   actual per-satellite variances; `weights: :unit` and a positive satellite map
   remain explicit alternatives. `max_exclusions` defaults to one and the RMS cap
   defaults to 100 metres; use `:infinity` to remove the cap. The optional
-  `:max_gdop` applies the core shared-clock geometry ceiling.
+  `:max_pdop`, `:max_gdop`, `:min_plausible_radius_m`, `:max_plausible_radius_m`
+  and `:max_converged_residual_rms_m` limit each solve as in
+  `Sidereon.GNSS.Positioning.solve/4`. The exclusion loop of the core takes no
+  start search: `:coarse_search` is refused with
+  `{:error, {:unsupported_option, :coarse_search}}`.
   The removed `:max_iterations` option is explicitly rejected, including when
   supplied together with `:max_exclusions`.
   Core quality refusals return `{:error, %Sidereon.GNSS.QC.QualityError{}}`;
@@ -738,7 +742,7 @@ defmodule Sidereon.GNSS.QC do
   The successful result carries the accepted solution, ordered exclusions,
   exclusion count and that solution's `:raim` test. An unresolved fault carries
   the core stop reason, last solution, exclusions and faulted RAIM result.
-  The optional `:max_gdop` applies the shared-clock geometry ceiling.
+  The limits apply, and `:coarse_search` is refused, as in `fde/4`.
   Robust Huber IRLS tuning accepts `:huber_k` (default `1.345`), `:huber_sigma`
   (default `1.0`), `:huber_max_iter` (default `100`), and `:huber_outer_tol_m`
   (default `1.0e-4`). Direct SP3 solves also accept `:beidou_klobuchar`,
@@ -1325,7 +1329,8 @@ defmodule Sidereon.GNSS.QC do
     max_exclusions = Keyword.get(opts, :max_exclusions, CoreDefaults.get(:fde, :max_exclusions))
     max_exclusion_rms_m = Keyword.get(opts, :max_exclusion_rms_m, CoreDefaults.get(:fde, :max_exclusion_rms_m))
 
-    with :ok <- validate_p_fa(p_fa),
+    with :ok <- Positioning.refuse_stated(opts, [:coarse_search]),
+         :ok <- validate_p_fa(p_fa),
          :ok <- validate_weights(weights_opt),
          :ok <- validate_max_pdop(Keyword.get(opts, :max_pdop)),
          :ok <- validate_max_gdop(Keyword.get(opts, :max_gdop)),

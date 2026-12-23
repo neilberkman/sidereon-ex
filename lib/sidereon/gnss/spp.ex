@@ -171,6 +171,7 @@ defmodule Sidereon.GNSS.SPP do
           | {:max_plausible_radius_m, number()}
           | {:max_converged_residual_rms_m, number()}
           | {:coarse_search_seeds, pos_integer()}
+          | {:coarse_search, boolean() | pos_integer() | [seeds: pos_integer()] | nil}
 
   @typedoc "Sources accepted by the RINEX SPP assembly and solve helpers."
   @type rinex_spp_source :: Broadcast.t() | SP3.t() | RinexSppSource.t()
@@ -272,6 +273,8 @@ defmodule Sidereon.GNSS.SPP do
     * `:max_plausible_radius_m` - optional upper geocentric radius bound (m).
     * `:max_converged_residual_rms_m` - optional converged residual RMS bound (m).
     * `:coarse_search_seeds` - optional positive cold-start search seed count.
+    * `:coarse_search` - the same search in the forms of
+      `Sidereon.GNSS.Positioning.solve/4`. Stating both is an error.
   """
   @spec solve_spp_from_rinex_obs(rinex_spp_source(), Observations.t(), [solve_option()]) ::
           {:ok, [EpochSolution.t()]} | {:error, term()}
@@ -281,8 +284,7 @@ defmodule Sidereon.GNSS.SPP do
     with {:ok, source_term} <- EphemerisSource.rinex_spp_to_nif_term(source),
          :ok <- validate_models(opts),
          {:ok, validation_tuple} <- Positioning.validation_policy_options(opts),
-         {:ok, coarse_search_seeds} <-
-           optional_positive_integer(Keyword.get(opts, :coarse_search_seeds), :coarse_search_seeds),
+         {:ok, coarse_search_seeds} <- coarse_search_seeds(opts),
          {:ok, assembly} <- assembly_options(opts) do
       case NIF.solve_spp_from_rinex_obs(
              source_term,
@@ -303,6 +305,15 @@ defmodule Sidereon.GNSS.SPP do
 
   def solve_spp_from_rinex_obs(%Observations{handle: _} = obs, source, opts) when is_list(opts) do
     solve_spp_from_rinex_obs(source, obs, opts)
+  end
+
+  defp coarse_search_seeds(opts) do
+    case {Positioning.coarse_search_count(Keyword.get(opts, :coarse_search)), Keyword.get(opts, :coarse_search_seeds)} do
+      {:invalid, _seeds} -> {:error, {:invalid_option, :coarse_search}}
+      {nil, seeds} -> optional_positive_integer(seeds, :coarse_search_seeds)
+      {count, nil} -> {:ok, count}
+      {_count, _seeds} -> {:error, {:incompatible_options, [:coarse_search, :coarse_search_seeds]}}
+    end
   end
 
   defp call_inputs(source, obs, opts) do
