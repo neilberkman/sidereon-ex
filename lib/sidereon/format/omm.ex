@@ -617,12 +617,14 @@ defmodule Sidereon.Format.OMM do
   end
 
   # The epoch as a `DateTime` to the microsecond. A UTC leap second, which a
-  # `DateTime` cannot hold, is the instant after 23:59:59 by its seconds, the
-  # same Julian date the core forms for it. The core has already checked that
-  # the epoch names a UTC instant.
+  # `DateTime` cannot hold, counts as the second after it, the same Julian date
+  # the core forms for it. The core has already checked that the epoch names a
+  # UTC instant.
   defp epoch_instant(%Epoch{second: 60} = epoch) do
-    with {:ok, datetime} <- epoch_to_datetime(%{epoch | second: 59}) do
-      {:ok, DateTime.add(datetime, 1, :second)}
+    time = {epoch.hour, epoch.minute, 60 + epoch.microsecond / 1_000_000}
+
+    with {:ok, unix_us} <- NIF.utc_calendar_to_unix_microseconds({epoch.year, epoch.month, epoch.day}, time) do
+      DateTime.from_unix(unix_us, :microsecond)
     end
   end
 

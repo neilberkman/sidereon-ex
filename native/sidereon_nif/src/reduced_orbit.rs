@@ -198,10 +198,10 @@ fn encode_piecewise_error<'a>(env: Env<'a>, e: &PiecewiseOrbitError) -> Term<'a>
     (atoms::error(), reason).encode(env)
 }
 
-fn encode_orbit_parts<'a>(
-    env: Env<'a>,
-    orbit: &ReducedOrbit,
-) -> (Term<'a>, EpochTuple, Vec<f64>, (f64, f64, i64)) {
+/// The model with its elements, the epoch, the element values and the statistics.
+type OrbitParts<'a> = (Term<'a>, EpochTuple, Vec<f64>, (f64, f64, i64));
+
+fn encode_orbit_parts<'a>(env: Env<'a>, orbit: &ReducedOrbit) -> NifResult<OrbitParts<'a>> {
     let e = orbit.elements;
     let (model_atom, elements) = match e.model {
         Model::CircularSecular => (
@@ -239,7 +239,7 @@ fn encode_orbit_parts<'a>(
         orbit.stats.max_m,
         orbit.stats.n_samples as i64,
     );
-    (model_atom, epoch_to_tuple(&e.epoch), elements, stats)
+    Ok((model_atom, epoch_to_tuple(&e.epoch)?, elements, stats))
 }
 
 /// Fit the chosen model (`"circular_secular"` or `"eccentric_secular"`) to ECEF
@@ -274,7 +274,7 @@ fn reduced_orbit_fit<'a>(
 
     match ro::fit_with_model(&ecef, scale, model) {
         Ok(orbit) => {
-            let (model_atom, epoch, elements, stats) = encode_orbit_parts(env, &orbit);
+            let (model_atom, epoch, elements, stats) = encode_orbit_parts(env, &orbit)?;
             Ok((atoms::ok(), model_atom, epoch, elements, stats).encode(env))
         }
         Err(e) => Ok(encode_error(env, &e)),
@@ -354,20 +354,20 @@ fn reduced_orbit_piecewise_fit<'a>(
                 .segments
                 .iter()
                 .map(|seg| {
-                    let (model_atom, epoch, elements, stats) = encode_orbit_parts(env, &seg.orbit);
-                    (
-                        epoch_to_tuple(&seg.t0),
-                        epoch_to_tuple(&seg.t1),
+                    let (model_atom, epoch, elements, stats) = encode_orbit_parts(env, &seg.orbit)?;
+                    Ok((
+                        epoch_to_tuple(&seg.t0)?,
+                        epoch_to_tuple(&seg.t1)?,
                         model_atom,
                         epoch,
                         elements,
                         stats,
-                    )
+                    ))
                 })
-                .collect();
+                .collect::<NifResult<_>>()?;
             Ok((
                 atoms::ok(),
-                epoch_to_tuple(&piecewise.t1),
+                epoch_to_tuple(&piecewise.t1)?,
                 piecewise.segment_s,
                 segments,
             )
@@ -378,14 +378,15 @@ fn reduced_orbit_piecewise_fit<'a>(
 }
 
 /// Encode a [`CalendarEpoch`] as the `{{y,m,d},{h,min,s,us}}` tuple the Elixir
-/// layer reads, splitting the fractional second into whole seconds + microseconds.
-fn epoch_to_tuple(cal: &CalendarEpoch) -> EpochTuple {
-    let whole = cal.second.trunc();
-    let micros = ((cal.second - whole) * 1_000_000.0).round() as i32;
-    (
+/// layer reads, to the nearest microsecond. A second just below 60 is the next
+/// minute.
+fn epoch_to_tuple(cal: &CalendarEpoch) -> NifResult<EpochTuple> {
+    crate::time::calendar_to_microseconds(
         (cal.year, cal.month, cal.day),
-        (cal.hour, cal.minute, whole as i32, micros),
+        (cal.hour, cal.minute, cal.second),
     )
+    .map_err(crate::time::conversion_as_model_error)
+    .map_err(crate::tropo::time_model_error_detail)
 }
 
 /// Evaluate the model position at `query` in `frame` (`"ecef"` or `"gcrs"`),
@@ -549,8 +550,8 @@ fn reduced_orbit_piecewise_drift<'a>(
             let per_epoch: Vec<_> = report
                 .per_epoch
                 .iter()
-                .map(|d| (epoch_to_tuple(&d.epoch), d.error_m))
-                .collect();
+                .map(|d| Ok((epoch_to_tuple(&d.epoch)?, d.error_m)))
+                .collect::<NifResult<_>>()?;
             let idx: i64 = report
                 .per_epoch
                 .iter()
@@ -660,7 +661,7 @@ fn reduced_orbit_fit_gcrs_trust_region<'a>(
         &NetlibNumerics,
     ) {
         Ok(orbit) => {
-            let (model_atom, epoch, elements, stats) = encode_orbit_parts(env, &orbit);
+            let (model_atom, epoch, elements, stats) = encode_orbit_parts(env, &orbit)?;
             Ok((atoms::ok(), model_atom, epoch, elements, stats).encode(env))
         }
         Err(e) => Ok(encode_gcrs_error(env, &e)),

@@ -242,7 +242,7 @@ defmodule Sidereon.Atmosphere do
      %{
        year: year,
        doy: Date.day_of_year(Date.new!(year, month, day)),
-       seconds_of_day: hour * 3600 + minute * 60 + second + microsecond / 1_000_000
+       seconds_of_day: Sidereon.NIF.civil_second_of_day(hour, minute, second / 1.0) + microsecond / 1_000_000
      }}
   end
 
@@ -255,7 +255,7 @@ defmodule Sidereon.Atmosphere do
        %{
          year: year,
          doy: Date.day_of_year(date),
-         seconds_of_day: hour * 3600 + minute * 60 + second
+         seconds_of_day: Sidereon.NIF.civil_second_of_day(hour, minute, second / 1.0)
        }}
     else
       _ -> {:error, {:invalid_datetime, datetime}}

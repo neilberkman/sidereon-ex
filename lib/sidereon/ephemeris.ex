@@ -43,7 +43,6 @@ defmodule Sidereon.Ephemeris do
   alias Sidereon.NIF
   alias Sidereon.NifCall
   alias Sidereon.UtcDateTime
-  alias Sidereon.Validation.NativeResult
 
   defstruct [:handle]
 
@@ -300,34 +299,17 @@ defmodule Sidereon.Ephemeris do
   end
 
   # Convert a calendar epoch or Julian Date (TDB) to ephemeris seconds past
-  # J2000, going through the precise time-scale and split-JD NIFs so the
-  # integer-day subtraction stays exact.
+  # J2000 TDB.
   defp to_et_seconds(%DateTime{} = dt), do: dt |> UtcDateTime.to_nif_tuple() |> et_from_utc()
   defp to_et_seconds(%NaiveDateTime{} = dt), do: dt |> UtcDateTime.to_nif_tuple() |> et_from_utc()
 
-  defp to_et_seconds(jd) when is_float(jd) do
-    whole = Float.floor(jd)
-    et_from_split(whole, jd - whole)
-  end
-
-  defp to_et_seconds(jd) when is_integer(jd), do: et_from_split(jd * 1.0, 0.0)
+  defp to_et_seconds(jd) when is_float(jd), do: NIF.tdb_jd_to_j2000_seconds(jd)
+  defp to_et_seconds(jd) when is_integer(jd), do: NIF.tdb_jd_to_j2000_seconds(jd * 1.0)
   defp to_et_seconds(datetime), do: {:error, {:invalid_datetime, datetime}}
 
-  defp et_from_utc({{year, month, day}, {hour, minute, second, microsecond}}) do
-    second_with_micro = second + microsecond / 1_000_000
-
-    case NIF.utc_to_tdb_jd_split(year, month, day, hour, minute, second_with_micro) do
-      {:error, _} = err -> err
-      {whole, fraction} -> et_from_split(whole, fraction)
-    end
+  defp et_from_utc({date, {hour, minute, second, microsecond}}) do
+    NIF.utc_to_tdb_j2000_seconds(date, {hour, minute, second + microsecond / 1_000_000})
   rescue
-    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :utc_to_tdb_jd_split, :nif_error)
-  end
-
-  defp et_from_split(whole, fraction) do
-    NIF.j2000_seconds_from_split(whole, fraction)
-    |> NativeResult.wrap_value()
-  rescue
-    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :j2000_seconds_from_split, :nif_error)
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :utc_to_tdb_j2000_seconds, :nif_error)
   end
 end

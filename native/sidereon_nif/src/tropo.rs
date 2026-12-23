@@ -20,7 +20,7 @@
 use crate::time::RtklibEpochResource;
 use rustler::{Atom, Error as RustlerError, NifMap, NifResult, ResourceArc, Term};
 use sidereon_core::astro::frames::transforms::itrs_to_geodetic_compute;
-use sidereon_core::astro::time::model::{Instant, JulianDateSplit, TimeModelError, TimeScale};
+use sidereon_core::astro::time::model::{TimeModelError, TimeScale};
 use sidereon_core::atmosphere::troposphere::{
     tropo_mapping, tropo_mapping_at_rtklib_epoch as core_tropo_mapping_at_rtklib_epoch,
     tropo_slant, tropo_slant_at_rtklib_epoch as core_tropo_slant_at_rtklib_epoch, tropo_zenith,
@@ -198,10 +198,8 @@ fn tropo_mapping_factors(
 ) -> NifResult<(f64, f64)> {
     let receiver = Wgs84Geodetic::new(lat_deg.to_radians(), 0.0, height_m)
         .map_err(crate::errors::invalid_input)?;
-    let epoch = Instant::from_julian_date(
-        TimeScale::Gpst,
-        JulianDateSplit::new(jd_whole, jd_fraction).map_err(crate::errors::invalid_input)?,
-    );
+    let epoch = crate::time::instant_from_split(TimeScale::Gpst, jd_whole, jd_fraction)
+        .map_err(crate::errors::invalid_input)?;
     let m = tropo_mapping(
         MappingModel::Niell,
         elevation_deg.to_radians(),
@@ -235,10 +233,8 @@ fn tropo_slant_delay(
         .map_err(crate::errors::invalid_input)?;
     let met = Met::new(pressure_hpa, temperature_k, relative_humidity)
         .map_err(crate::errors::invalid_input)?;
-    let epoch = Instant::from_julian_date(
-        TimeScale::Gpst,
-        JulianDateSplit::new(jd_whole, jd_fraction).map_err(crate::errors::invalid_input)?,
-    );
+    let epoch = crate::time::instant_from_split(TimeScale::Gpst, jd_whole, jd_fraction)
+        .map_err(crate::errors::invalid_input)?;
     tropo_slant(elevation_deg.to_radians(), receiver, met, epoch)
         .map_err(crate::errors::invalid_input)
 }
@@ -271,10 +267,8 @@ fn tropo_mapping_factors_detailed(
 ) -> NifResult<(f64, f64)> {
     let receiver = Wgs84Geodetic::new(lat_deg.to_radians(), 0.0, height_m)
         .map_err(frame_value_error_detail)?;
-    let epoch = Instant::from_julian_date(
-        TimeScale::Gpst,
-        JulianDateSplit::new(jd_whole, jd_fraction).map_err(time_model_error_detail)?,
-    );
+    let epoch = crate::time::instant_from_split(TimeScale::Gpst, jd_whole, jd_fraction)
+        .map_err(time_model_error_detail)?;
     let factors = tropo_mapping(
         MappingModel::Niell,
         elevation_deg.to_radians(),
@@ -303,10 +297,8 @@ fn tropo_slant_delay_detailed(
         .map_err(frame_value_error_detail)?;
     let met =
         Met::new(pressure_hpa, temperature_k, relative_humidity).map_err(core_error_detail)?;
-    let epoch = Instant::from_julian_date(
-        TimeScale::Gpst,
-        JulianDateSplit::new(jd_whole, jd_fraction).map_err(time_model_error_detail)?,
-    );
+    let epoch = crate::time::instant_from_split(TimeScale::Gpst, jd_whole, jd_fraction)
+        .map_err(time_model_error_detail)?;
     tropo_slant(elevation_deg.to_radians(), receiver, met, epoch).map_err(core_error_detail)
 }
 
@@ -444,10 +436,8 @@ fn tropo_mapping_factors_with_model(
     let model = decode_mapping_model(model_term).map_err(crate::errors::invalid_input)?;
     let receiver = Wgs84Geodetic::new(lat_deg.to_radians(), 0.0, height_m)
         .map_err(crate::errors::invalid_input)?;
-    let epoch = Instant::from_julian_date(
-        TimeScale::Gpst,
-        JulianDateSplit::new(jd_whole, jd_fraction).map_err(crate::errors::invalid_input)?,
-    );
+    let epoch = crate::time::instant_from_split(TimeScale::Gpst, jd_whole, jd_fraction)
+        .map_err(crate::errors::invalid_input)?;
     let m =
         tropo_mapping(model, elevation_deg.to_radians(), receiver, epoch).map_err(mapping_error)?;
     Ok((m.dry, m.wet))
@@ -465,10 +455,8 @@ fn tropo_mapping_factors_with_model_detailed(
     let model = decode_mapping_model(model_term).map_err(core_error_detail)?;
     let receiver = Wgs84Geodetic::new(lat_deg.to_radians(), 0.0, height_m)
         .map_err(frame_value_error_detail)?;
-    let epoch = Instant::from_julian_date(
-        TimeScale::Gpst,
-        JulianDateSplit::new(jd_whole, jd_fraction).map_err(time_model_error_detail)?,
-    );
+    let epoch = crate::time::instant_from_split(TimeScale::Gpst, jd_whole, jd_fraction)
+        .map_err(time_model_error_detail)?;
     let factors = tropo_mapping(model, elevation_deg.to_radians(), receiver, epoch)
         .map_err(core_error_detail)?;
     Ok((factors.dry, factors.wet))

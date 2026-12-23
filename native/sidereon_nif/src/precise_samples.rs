@@ -137,7 +137,7 @@ fn decode_accuracy_sample(
 ) -> NifResult<PreciseEphemerisAccuracySample> {
     let system = system_from_letter(&letter)?;
     let sat = GnssSatelliteId::new(system, prn).map_err(crate::errors::invalid_input)?;
-    let epoch = instant_from_fields(epoch)?;
+    let epoch = sample_epoch(epoch)?;
     Ok(PreciseEphemerisAccuracySample::new(
         sat,
         epoch,
@@ -159,7 +159,7 @@ pub(crate) fn decode_sample(
 ) -> NifResult<PreciseEphemerisSample> {
     let system = system_from_letter(&letter)?;
     let sat = GnssSatelliteId::new(system, prn).map_err(crate::errors::invalid_input)?;
-    let epoch = instant_from_fields(epoch)?;
+    let epoch = sample_epoch(epoch)?;
     Ok(PreciseEphemerisSample {
         sat,
         epoch,
@@ -172,7 +172,7 @@ pub(crate) fn decode_sample(
 pub(crate) fn decode_state_sample(term: StateSampleTerm) -> NifResult<PreciseEphemerisStateSample> {
     let system = system_from_letter(&term.letter)?;
     let sat = GnssSatelliteId::new(system, term.prn).map_err(crate::errors::invalid_input)?;
-    let epoch = instant_from_fields(term.epoch)?;
+    let epoch = sample_epoch(term.epoch)?;
     let (x, y, z) = term.position_ecef_m;
     let (vx, vy, vz) = term.velocity_ecef_m_s;
     Ok(PreciseEphemerisStateSample {
@@ -186,19 +186,37 @@ pub(crate) fn decode_state_sample(term: StateSampleTerm) -> NifResult<PreciseEph
     })
 }
 
+/// The epoch of a sample. A finite split Julian date too large to carry is kept
+/// as given: `from_samples` refuses it and names its satellite.
+fn sample_epoch(fields: EpochTerm) -> NifResult<Instant> {
+    let scale = time_scale_from_abbrev(&fields.time_scale)?;
+    let given = fields.julian_date;
+    instant_from_fields(fields).or_else(|refusal| match given {
+        Some((jd_whole, jd_fraction)) => JulianDateSplit::new(jd_whole, jd_fraction)
+            .map(|split| Instant::from_julian_date(scale, split))
+            .map_err(|_| refusal),
+        None => Err(refusal),
+    })
+}
+
 pub(crate) fn instant_from_fields(fields: EpochTerm) -> NifResult<Instant> {
     let scale = time_scale_from_abbrev(&fields.time_scale)?;
     match (fields.julian_date, fields.nanos_since_j2000) {
         (Some((jd_whole, jd_fraction)), None) => {
-            let split = JulianDateSplit::new(jd_whole, jd_fraction)
-                .map_err(crate::tropo::time_model_error_detail)?;
-            Ok(Instant::from_julian_date(scale, split))
+            crate::time::instant_from_split(scale, jd_whole, jd_fraction)
+                .map_err(crate::tropo::time_model_error_detail)
         }
         (None, Some(nanos)) => {
             let nanos = nanos
                 .parse::<i128>()
                 .map_err(|_| Error::Term(Box::new("invalid nanosecond epoch")))?;
-            Ok(Instant::from_nanos(scale, nanos))
+            // A count beyond the days a split Julian date holds is refused here,
+            // so every decoded epoch has a split.
+            let instant = Instant::from_nanos(scale, nanos);
+            crate::time::split_of_instant(instant)
+                .map_err(crate::time::conversion_as_model_error)
+                .map_err(crate::tropo::time_model_error_detail)?;
+            Ok(instant)
         }
         _ => Err(Error::Term(Box::new(
             "epoch must contain exactly one representation",

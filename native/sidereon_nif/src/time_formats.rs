@@ -4,17 +4,18 @@
 use crate::earth_orientation::time_error;
 use crate::eop::TimeScalesTerm;
 use crate::time::{
-    decode_f64_or_non_finite, decode_instant_term, encode_instant_term, parse_time_scale_all,
+    conversion_as_model_error, decode_f64_or_non_finite, decode_instant_term, encode_instant_term,
+    parse_time_scale_all,
 };
 use rustler::{Atom, Binary, Encoder, Env, NifMap, OwnedBinary, Term};
 use sidereon_core::astro::time::{
-    decode_ccsds_cds, decode_ccsds_cuc, encode_ccsds_cds, encode_ccsds_cuc, CcsdsCdsPField,
-    CcsdsCdsTime, CcsdsCucPField, CcsdsCucTime, CcsdsTimeError, CdsDayWidth, CdsEpoch,
-    CdsSubmillis, CdsSubmillisResolution, CucEpoch, GpsCoordDays, GpsCoordSeconds, Instant,
-    Iso8601DateFormat, Iso8601DateTime, Iso8601Error, Iso8601FormatOptions, Iso8601Options,
-    Iso8601Precision, Iso8601Separator, Iso8601UtcSuffix, ModifiedJulianDateSplit, TimeModelError,
-    TimeScale, CCSDS_AGENCY_1950_EPOCH_MJD, CCSDS_EPOCH_JD, CCSDS_EPOCH_MJD, GPS_EPOCH_JD,
-    GPS_EPOCH_JDN, GPS_EPOCH_MJD, ISO8601_GUARANTEED_FRACTIONAL_DIGITS,
+    decode_ccsds_cds, decode_ccsds_cuc, encode_ccsds_cds, encode_ccsds_cuc, instant_from_mjd_split,
+    CcsdsCdsPField, CcsdsCdsTime, CcsdsCucPField, CcsdsCucTime, CcsdsTimeError, CdsDayWidth,
+    CdsEpoch, CdsSubmillis, CdsSubmillisResolution, CucEpoch, GpsCoordDays, GpsCoordSeconds,
+    Instant, Iso8601DateFormat, Iso8601DateTime, Iso8601Error, Iso8601FormatOptions,
+    Iso8601Options, Iso8601Precision, Iso8601Separator, Iso8601UtcSuffix, ModifiedJulianDateSplit,
+    TimeModelError, TimeScale, CCSDS_AGENCY_1950_EPOCH_MJD, CCSDS_EPOCH_JD, CCSDS_EPOCH_MJD,
+    GPS_EPOCH_JD, GPS_EPOCH_JDN, GPS_EPOCH_MJD, ISO8601_GUARANTEED_FRACTIONAL_DIGITS,
     ISO8601_LEAP_SECOND_GUARANTEED_FRACTIONAL_DIGITS, ISO8601_MAX_FIXED_FRACTIONAL_DIGITS,
 };
 
@@ -814,8 +815,11 @@ fn mjd_split_to_instant<'a>(
         )
             .encode(env);
     };
-    match ModifiedJulianDateSplit::new(scale, mjd_whole, fraction).and_then(Instant::from_mjd_split)
-    {
+    let instant = ModifiedJulianDateSplit::new(scale, mjd_whole, fraction).and_then(|mjd| {
+        instant_from_mjd_split(mjd.scale, mjd.mjd_whole, mjd.fraction)
+            .map_err(conversion_as_model_error)
+    });
+    match instant {
         Ok(instant) => (atoms::ok(), encode_instant_term(env, instant)).encode(env),
         Err(err) => (atoms::error(), time_model_error_term(err)).encode(env),
     }

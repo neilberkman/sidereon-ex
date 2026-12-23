@@ -5,6 +5,7 @@
 //! accumulator as a resource between chunk calls.
 
 use rustler::{Atom, Binary, Encoder, Env, ResourceArc, Term};
+use sidereon_core::astro::time::civil;
 use sidereon_core::nmea::{
     group_epochs, parse_message_with_options, parse_messages_with_options, parse_nmea_str,
     parse_sentence, write_gga, write_gns, write_gst, write_hdt, write_proprietary, write_rot,
@@ -707,10 +708,11 @@ fn talker_term(talker: NmeaTalker) -> String {
 }
 
 fn time_term(time: NmeaTime) -> TimeTerm {
-    let seconds_of_day = f64::from(time.hour) * 3600.0
-        + f64::from(time.minute) * 60.0
-        + f64::from(time.second)
-        + f64::from(time.nanos) * 1.0e-9;
+    let seconds_of_day = civil::second_of_day(
+        i32::from(time.hour),
+        i32::from(time.minute),
+        f64::from(time.second),
+    ) + f64::from(time.nanos) * 1.0e-9;
     TimeTerm {
         hour: i64::from(time.hour),
         minute: i64::from(time.minute),

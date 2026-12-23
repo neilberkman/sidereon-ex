@@ -4,8 +4,8 @@ Public module-level items of `sidereon-core` and `sidereon` at core revision `81
 and the native source files that expose each item.
 
 - Items: 3493
-- Bound (used by the native code): 2482
-- MISSING: 1011
+- Bound (used by the native code): 2481
+- MISSING: 1012
 
 ## `sidereon`
 
@@ -1452,7 +1452,7 @@ and the native source files that expose each item.
 | `DecayLatchedError` | enum | `sgp4_batch.rs` |
 | `ElementSet` | struct | `omm.rs`, `propagation.rs`, `tle_fit.rs` |
 | `Error` | enum | `analytic.rs`, `antex.rs`, `araim.rs`, `astro_observe_almanac.rs`, `astro_phase_b.rs`, `bias.rs`, `body_frames.rs`, `broadcast.rs`, `broadcast_comparison.rs`, `cdm.rs`, `clock_stability.rs`, `collision.rs`, `conjunction.rs`, `constellation.rs`, `covariance.rs`, `coverage.rs`, `data.rs`, `drag.rs`, `eclipse.rs`, `eclipse_season.rs`, `elements.rs`, `eop.rs`, `ephemeris.rs`, `ephemeris_source.rs`, `error_metrics.rs`, `errors.rs`, `force_models.rs`, `geodetic_time_series.rs`, `geometry_quality.rs`, `gnss_almanac.rs`, `gnss_attitude.rs`, `has.rs`, `igs_erp.rs`, `inertial.rs`, `integrity.rs`, `iono.rs`, `ndm_errors.rs`, `ntrip.rs`, `observable_states.rs`, `observables.rs`, `oem.rs`, `omm.rs`, `opm.rs`, `orbit_determination.rs`, `orbit_parameters.rs`, `orbit_scoring.rs`, `passes.rs`, `ppp_corrections.rs`, `precise_positioning.rs`, `precise_positioning_surfaces.rs`, `precise_samples.rs`, `prediction_quality.rs`, `propagation.rs`, `qc.rs`, `reduced_orbit.rs`, `relpos.rs`, `rinex_clock.rs`, `rinex_obs.rs`, `rinex_qc.rs`, `rtcm.rs`, `rtk_filter.rs`, `sat_metadata.rs`, `satellite_events.rs`, `sbas.rs`, `sgp4_batch.rs`, `sidereal.rs`, `sp3.rs`, `spp.rs`, `ssr.rs`, `ssr_bias_exclusion.rs`, `tdm.rs`, `terrain_horizon.rs`, `terrain_store.rs`, `tides.rs`, `time.rs`, `tle.rs`, `trls.rs`, `tropo.rs`, `variational.rs` |
-| `JulianDate` | struct | `conjunction.rs`, `gnss_almanac.rs`, `iono.rs`, `omm.rs`, `precise_samples.rs`, `propagation.rs`, `sp3.rs`, `sp3_store_grid.rs`, `time.rs`, `tle_fit.rs` |
+| `JulianDate` | struct | `conjunction.rs`, `gnss_almanac.rs`, `iono.rs`, `omm.rs`, `precise_samples.rs`, `propagation.rs`, `sp3_store_grid.rs`, `time.rs`, `tle_fit.rs` |
 | `MinutesSinceEpoch` | struct | `sgp4_batch.rs` |
 | `NamedSatellite` | struct | MISSING |
 | `OpsMode` | enum | `coverage.rs`, `passes.rs`, `propagation.rs`, `tle.rs`, `tle_fit.rs` |
@@ -1688,12 +1688,12 @@ and the native source files that expose each item.
 | `j2000_seconds_from_split` | fn | `body_frames.rs`, `geometry.rs`, `lib.rs`, `observables.rs`, `ppp_corrections.rs`, `precise_positioning.rs`, `sp3.rs`, `sp3_store_grid.rs`, `velocity.rs` |
 | `julian_date_from_instant` | fn | MISSING |
 | `mjd_from_jd` | fn | MISSING |
-| `second_of_day` | fn | `sat_metadata.rs`, `time.rs` |
+| `second_of_day` | fn | `nmea.rs`, `sat_metadata.rs`, `time.rs` |
 | `second_of_day_from_instant` | fn | MISSING |
 | `seconds_between_splits` | fn | MISSING |
-| `split_julian_date` | fn | `propagation.rs`, `sp3.rs`, `time.rs` |
+| `split_julian_date` | fn | `sp3.rs`, `time.rs` |
 | `split_julian_date_add_seconds` | fn | MISSING |
-| `split_julian_date_from_j2000_seconds` | fn | `bias.rs` |
+| `split_julian_date_from_j2000_seconds` | fn | MISSING |
 
 ## `sidereon_core::astro::time::eop`
 
@@ -1800,11 +1800,11 @@ and the native source files that expose each item.
 |---|---|---|
 | `Duration` | struct | `cache_lock.rs`, `sidereal.rs` |
 | `GnssWeekTow` | struct | `broadcast.rs`, `has.rs`, `sbas.rs`, `ssr.rs` |
-| `Instant` | struct | `bias.rs`, `gnss_almanac.rs`, `iono.rs`, `ntrip.rs`, `observable_states.rs`, `orbit_scoring.rs`, `passes.rs`, `precise_samples.rs`, `sp3.rs`, `sp3_store_grid.rs`, `staleness.rs`, `time.rs`, `time_formats.rs`, `tropo.rs` |
-| `InstantRepr` | enum | `gnss_almanac.rs`, `iono.rs`, `precise_samples.rs`, `sp3.rs`, `sp3_store_grid.rs`, `time.rs` |
-| `JulianDateSplit` | struct | `astro_observe_almanac.rs`, `bias.rs`, `broadcast_comparison.rs`, `gnss_almanac.rs`, `iono.rs`, `precise_samples.rs`, `sp3.rs`, `time.rs`, `tropo.rs` |
+| `Instant` | struct | `bias.rs`, `gnss_almanac.rs`, `iono.rs`, `ntrip.rs`, `observable_states.rs`, `orbit_scoring.rs`, `passes.rs`, `precise_samples.rs`, `sp3.rs`, `sp3_store_grid.rs`, `time.rs`, `time_formats.rs` |
+| `InstantRepr` | enum | `gnss_almanac.rs`, `iono.rs`, `precise_samples.rs`, `sp3_store_grid.rs`, `time.rs` |
+| `JulianDateSplit` | struct | `astro_observe_almanac.rs`, `broadcast_comparison.rs`, `precise_samples.rs`, `sp3.rs`, `time.rs` |
 | `TimeModelError` | enum | `iono.rs`, `time.rs`, `time_formats.rs`, `tropo.rs` |
-| `TimeScale` | enum | `bias.rs`, `body_frames.rs`, `broadcast.rs`, `eop.rs`, `gnss_almanac.rs`, `has.rs`, `iono.rs`, `observable_states.rs`, `reduced_orbit.rs`, `rinex_clock.rs`, `satellite_events.rs`, `sbas.rs`, `sp3.rs`, `sp3_store_grid.rs`, `spp.rs`, `ssr.rs`, `staleness.rs`, `tides.rs`, `time.rs`, `time_formats.rs`, `tropo.rs` |
+| `TimeScale` | enum | `bias.rs`, `body_frames.rs`, `broadcast.rs`, `eop.rs`, `gnss_almanac.rs`, `has.rs`, `iono.rs`, `observable_states.rs`, `propagation.rs`, `reduced_orbit.rs`, `rinex_clock.rs`, `satellite_events.rs`, `sbas.rs`, `sp3.rs`, `sp3_store_grid.rs`, `spp.rs`, `ssr.rs`, `staleness.rs`, `tides.rs`, `time.rs`, `time_formats.rs`, `tropo.rs` |
 
 ## `sidereon_core::astro::time::rtklib`
 
