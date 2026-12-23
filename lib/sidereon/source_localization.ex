@@ -274,7 +274,7 @@ defmodule Sidereon.SourceLocalization do
   optional per-sensor override for simple per-path timing differences.
   """
 
-  use Sidereon.Validation.OptionKeys
+  use Sidereon.Validation.OptionKeys, nil: :unstated
 
   alias Sidereon.CoreDefaults
   alias Sidereon.GeometryQuality

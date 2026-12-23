@@ -1,14 +1,18 @@
 defmodule Sidereon.IdleOptionsTest do
   @moduledoc """
   An option that a function knows but that cannot apply with the others stated is
-  refused by its name. A value that agrees with what happens anyway is accepted.
+  refused by its name. Its default, a value that agrees with what happens anyway
+  and `nil`, which states nothing, are accepted.
   """
   use ExUnit.Case, async: true
 
   alias Sidereon.Astro.Observe
+  alias Sidereon.Constants
+  alias Sidereon.CoreDefaults
   alias Sidereon.GeodeticTimeSeries
   alias Sidereon.GeodeticTimeSeries.TrajectoryModel
   alias Sidereon.GNSS.Broadcast
+  alias Sidereon.GNSS.DGNSS
   alias Sidereon.GNSS.Ntrip
   alias Sidereon.GNSS.Observables
   alias Sidereon.GNSS.Positioning
@@ -45,7 +49,6 @@ defmodule Sidereon.IdleOptionsTest do
     @ionosphere [
       klobuchar_alpha: @alpha,
       klobuchar_beta: @alpha,
-      glonass_channels: %{1 => 1},
       galileo_ionosphere: :nequick_g
     ]
     @surface [pressure_hpa: 900.0, temperature_k: 280.0, relative_humidity: 0.2]
@@ -70,7 +73,22 @@ defmodule Sidereon.IdleOptionsTest do
           assert solve.([option | base]) == {:error, {:invalid_option, key}}
         end
 
-        assert {:ok, _} = solve.([galileo_ionosphere: :gps_klobuchar, nequick_g_arithmetic: :exact] ++ base)
+        defaults = [
+          klobuchar_alpha: {0.0, 0.0, 0.0, 0.0},
+          klobuchar_beta: [0, 0, 0, 0],
+          galileo_ionosphere: :gps_klobuchar,
+          nequick_g_arithmetic: :exact,
+          troposphere_model: CoreDefaults.get(:positioning, :troposphere_model),
+          pressure_hpa: Constants.surface_met_pressure_hpa(),
+          temperature_k: Constants.surface_met_temperature_k(),
+          relative_humidity: Constants.surface_met_relative_humidity()
+        ]
+
+        # The solve over RINEX observations reads the coefficients from the navigation file.
+        for {key, _} = option <- defaults, solve.([{key, nil} | base]) != {:error, {:invalid_option, key}} do
+          assert solve.([option | base]) == solve.(base)
+          assert solve.([{key, nil} | base]) == solve.(base)
+        end
 
         assert solve.([troposphere_model: :rtklib] ++ base) in [
                  {:error, {:invalid_option, :troposphere_model}},
@@ -79,9 +97,40 @@ defmodule Sidereon.IdleOptionsTest do
       end
     end
 
-    test "an empty channel map states nothing", ctx do
-      solve = &Positioning.solve(ctx.nav, ctx.rows, @epoch, &1 ++ ctx.opts)
-      assert solve.(glonass_channels: %{}) == solve.([])
+    test "the GLONASS channels give the carrier of the variance without the ionosphere", ctx do
+      codes = %{"G" => ["C1C"], "R" => ["C1C"], "E" => ["C1C"], "C" => ["C2I"]}
+      {:ok, [%{observations: rows} | _]} = SPP.spp_inputs_from_rinex_obs(ctx.nav, ctx.obs, codes: codes)
+      channels = [glonass_channels: Map.new(1..24, &{&1, rem(&1, 7) - 2})]
+      {x, y, z, _} = ctx.opts[:initial_guess]
+      static = &StaticPositioning.solve(ctx.sp3, &1, [initial_position: {x, y, z}] ++ &2)
+
+      for solve <- [
+            &Positioning.solve(ctx.sp3, rows, @epoch, &1 ++ ctx.opts),
+            &Positioning.solve_with_fallback([ctx.sp3], ctx.nav, rows, @epoch, &1 ++ ctx.opts),
+            &QC.fde(ctx.sp3, rows, @epoch, &1 ++ ctx.opts),
+            &QC.robust_fde(ctx.sp3, rows, @epoch, &1 ++ ctx.opts),
+            &static.([{rows, @epoch}], &1)
+          ] do
+        assert {:ok, plain} = solve.([])
+        assert {:ok, weighted} = solve.(channels)
+        refute weighted == plain
+        assert solve.(glonass_channels: %{}) == {:ok, plain}
+        assert solve.(glonass_channels: %{1 => :a}) == {:error, {:invalid_option, :glonass_channels}}
+      end
+
+      # An epoch without the ionosphere takes the channels of the whole call.
+      on = [ionosphere: true] ++ channels
+      {:ok, alone} = Positioning.solve(ctx.sp3, rows, @epoch, channels ++ ctx.opts)
+
+      assert {:ok, [_, {:ok, ^alone}]} =
+               Positioning.solve_batch(
+                 ctx.sp3,
+                 [{rows, @epoch}, {rows, @epoch, ionosphere: false}],
+                 on ++ ctx.opts
+               )
+
+      assert {:ok, one} = static.([{rows, @epoch, ionosphere: false}], on)
+      assert static.([{rows, @epoch}], channels) == {:ok, one}
     end
 
     test "the RTKLIB troposphere takes no surface values", ctx do
@@ -92,6 +141,8 @@ defmodule Sidereon.IdleOptionsTest do
       for {key, _} = option <- @surface do
         assert solve.([option, troposphere_model: :rtklib]) == {:error, {:invalid_option, key}}
       end
+
+      assert solve.(pressure_hpa: 1013.25, troposphere_model: :rtklib) == solve.(troposphere_model: :rtklib)
     end
 
     test "an epoch that switches a correction off drops the settings of the whole call", ctx do
@@ -137,6 +188,70 @@ defmodule Sidereon.IdleOptionsTest do
     end
   end
 
+  describe "the reweighting and the exclusion of the pseudorange solves" do
+    test "take nil and their defaults without their switch", ctx do
+      variance = CoreDefaults.group(:variance)
+
+      stated =
+        CoreDefaults.settings(:robust) ++
+          CoreDefaults.settings(:fde) ++
+          [unsafe_unit_weights: false, model: :elevation, a: variance.a_m, b: variance.b_m] ++
+          [cn0_scale: variance.cn0_scale_m2, weights: nil, cn0: nil, n_systems: nil]
+
+      for solve <- [
+            &Positioning.solve(ctx.sp3, ctx.rows, @epoch, &1 ++ ctx.opts),
+            &Positioning.solve_batch(ctx.sp3, [{ctx.rows, @epoch}], &1 ++ ctx.opts),
+            &Positioning.solve_batch(ctx.sp3, [{ctx.rows, @epoch, &1}], ctx.opts)
+          ] do
+        assert {:ok, _} = plain = solve.([])
+        assert solve.(stated) == plain
+        assert solve.(Enum.map(stated, fn {key, _} -> {key, nil} end)) == plain
+        assert solve.(unsafe_unit_weights: true) == {:error, {:invalid_option, :unsafe_unit_weights}}
+      end
+
+      tuning = CoreDefaults.settings(:robust)
+      {x, y, z, _} = ctx.opts[:initial_guess]
+
+      for solve <- [
+            &QC.fde(ctx.nav, ctx.rows, @epoch, &1 ++ ctx.opts),
+            &Positioning.solve_with_fallback([], ctx.nav, ctx.rows, @epoch, &1 ++ ctx.opts),
+            &Positioning.solve_with_doppler(ctx.nav, ctx.rows, [], @epoch, &1 ++ ctx.opts),
+            &SBAS.solve_broadcast(ctx.nav, SBAS.new(), "S120", ctx.rows, @epoch, &1 ++ ctx.opts),
+            &StaticPositioning.solve(ctx.nav, [{ctx.rows, @epoch}], [initial_position: {x, y, z}] ++ &1)
+          ] do
+        assert {:ok, _} = plain = solve.([])
+        assert solve.([robust: nil, coarse_search: nil] ++ tuning) == plain
+        assert solve.(Enum.map(tuning, fn {key, _} -> {key, nil} end)) == plain
+        assert {:error, {_, :huber_k}} = solve.(huber_k: 2.0)
+      end
+    end
+
+    test "nil in the options of an active switch is the default", ctx do
+      solve = &Positioning.solve(ctx.sp3, ctx.rows, @epoch, &1 ++ ctx.opts)
+      assert {:ok, _} = plain = solve.(huber: true)
+      assert solve.(huber: true, huber_k: nil) == plain
+    end
+
+    test "an epoch cannot state a setting that it does not use", ctx do
+      batch = &Positioning.solve_batch(ctx.sp3, [{ctx.rows, @epoch, &1}, {ctx.rows, @epoch}], &2 ++ ctx.opts)
+      assert batch.([huber_k: 2.0], []) == {:error, {:invalid_option, :huber_k}}
+      assert batch.([huber: false, huber_k: 2.0], huber: true) == {:error, {:invalid_option, :huber_k}}
+      assert batch.([p_fa: 0.01], []) == {:error, {:invalid_option, :p_fa}}
+      assert {:ok, _} = batch.([huber: true, huber_k: 2.0], [])
+      assert {:ok, _} = batch.([huber_k: 2.0], huber: true)
+
+      assert {:ok, _} = batch.([parallel: true], [])
+      assert batch.([parallel: false], []) == {:error, {:unsupported_option, :parallel}}
+    end
+
+    test "the reweighted exclusion runs over broadcast orbits too", ctx do
+      fde = &QC.fde(ctx.nav, ctx.rows, @epoch, &1 ++ ctx.opts)
+      assert {:ok, _} = robust = fde.(robust: true)
+      assert robust == QC.robust_fde(ctx.nav, ctx.rows, @epoch, ctx.opts)
+      refute robust == fde.([])
+    end
+  end
+
   test "the variance model needs weight entries, and its CN0 the CN0 model", ctx do
     for weights <- [:solution, :unit, Map.new(ctx.rows, fn {sat, _} -> {sat, 1.0} end)] do
       assert QC.fde(ctx.nav, ctx.rows, @epoch, [weights: weights, a: 2.0] ++ ctx.opts) ==
@@ -150,6 +265,17 @@ defmodule Sidereon.IdleOptionsTest do
 
     assert_raise ArgumentError, ~r/:cn0/, fn -> QC.sigmas(entries, cn0: 40.0) end
     assert %{} = QC.sigmas(entries, model: :elevation_cn0, cn0: 40.0)
+    assert QC.sigmas(entries, cn0: nil, cn0_scale: CoreDefaults.get(:variance, :cn0_scale_m2)) == QC.sigmas(entries)
+    assert_raise ArgumentError, ~r/:cn0/, fn -> QC.raim(input, weights: entries, cn0: 40.0, n_systems: 1) end
+
+    # The solves have an error result.
+    weights = for {sat, _} <- ctx.rows, do: {sat, 50.0}
+
+    for {key, _} = option <- [cn0: 40.0, cn0_scale: 4.0],
+        solve <- [&QC.fde/4, &QC.robust_fde/4, &Positioning.solve(&1, &2, &3, [robust: true] ++ &4)] do
+      assert solve.(ctx.nav, ctx.rows, @epoch, [option, weights: weights] ++ ctx.opts) ==
+               {:error, {:invalid_option, key}}
+    end
   end
 
   test "media settings need their correction", ctx do
@@ -159,28 +285,71 @@ defmodule Sidereon.IdleOptionsTest do
     predict = &Observables.emission_media_batch(ctx.sp3, [{sat, j2000_s}], {x, y, z}, &1)
     assert {:ok, _} = predict.([])
 
-    for option <- [pressure_hpa: 900.0, temperature_k: 280.0, relative_humidity: 0.2, mapping: :niell] do
-      {key, _} = option
+    for {key, _} = option <- @surface do
       assert predict.([option]) == {:error, {:invalid_option, key}}
       assert {:ok, _} = predict.([option, troposphere: true])
       assert predict.([option, troposphere: [pressure_hpa: 950.0]]) == {:error, {:invalid_option, key}}
     end
+
+    defaults = [carrier_hz: CoreDefaults.get(:predict, :carrier_hz), mapping: :niell, pressure_hpa: 1013.25]
+    assert predict.(defaults) == predict.([])
+    assert predict.(Enum.map(defaults, fn {key, _} -> {key, nil} end)) == predict.([])
 
     klobuchar = {:klobuchar, @alpha, @alpha}
     refute predict.(ionosphere: klobuchar, carrier_hz: 1.2e9) == predict.(ionosphere: klobuchar)
     assert predict.(carrier_hz: 1.2e9) == {:error, {:invalid_option, :carrier_hz}}
   end
 
+  test "options of a solve without them may state the default", ctx do
+    {x, y, z, _} = ctx.opts[:initial_guess]
+    base = Enum.map(ctx.rows, fn {sat, range} -> {sat, range + 3.0} end)
+    dgnss = &DGNSS.position(ctx.sp3, {x, y, z}, base, ctx.rows, @epoch, &1 ++ ctx.opts)
+    assert {:ok, _} = plain = dgnss.([])
+
+    defaults = [
+      ionosphere: false,
+      troposphere_model: CoreDefaults.get(:positioning, :troposphere_model),
+      klobuchar_alpha: {0.0, 0.0, 0.0, 0.0},
+      nequick_g_arithmetic: :exact,
+      pressure_hpa: 1013.25,
+      coarse_search: false,
+      beidou_klobuchar: nil,
+      max_pdop: nil
+    ]
+
+    assert dgnss.(defaults) == plain
+    assert dgnss.(pressure_hpa: 900.0) == {:error, {:unsupported_option, :pressure_hpa}}
+    assert dgnss.(max_pdop: 6.0) == {:error, {:unsupported_option, :max_pdop}}
+
+    static = &StaticPositioning.solve(ctx.nav, [{ctx.rows, @epoch, &1}], [initial_position: {x, y, z}] ++ &2)
+    assert {:ok, _} = plain = static.([], [])
+    assert static.([initial_position: [x, y, z], huber_k: nil, nequick_g_arithmetic: :exact], []) == plain
+
+    assert static.([nequick_g_arithmetic: :fast], []) ==
+             {:error, {:unsupported_option, :nequick_g_arithmetic}}
+  end
+
   test "a loss scale needs a loss that has one" do
     problem = %{kind: :linear, a: [[1.0, 1.0], [1.0, 2.0], [1.0, 3.0]], b: [3.0, 5.0, 7.5]}
     assert LeastSquares.least_squares(problem, f_scale: 0.1) == {:error, {:invalid_option, :f_scale}}
     assert {:ok, _} = LeastSquares.least_squares(problem, f_scale: 1.0)
+    assert LeastSquares.least_squares(problem, f_scale: 1) == LeastSquares.least_squares(problem, [])
+    assert LeastSquares.least_squares(problem, f_scale: nil) == LeastSquares.least_squares(problem, [])
     assert {:ok, _} = LeastSquares.least_squares(problem, f_scale: 0.1, loss: :soft_l1)
 
     assert SGP4.fit_tle([], f_scale: 0.1) == {:error, {:invalid_option, :f_scale}}
 
     assert SGP4.fit_tle([], use_velocity: false, velocity_weight_s: 10.0) ==
              {:error, {:invalid_option, :velocity_weight_s}}
+
+    refute match?({:error, {:invalid_option, _}}, SGP4.fit_tle([], f_scale: 1, velocity_weight_s: nil))
+    assert SGP4.fit_tle([], metadata: [catalog_nr: 5]) == {:error, {:invalid_option, :catalog_nr}}
+    assert SGP4.fit_tle([], metadata: %{catalog_nr: 5}) == {:error, {:invalid_option, :catalog_nr}}
+
+    refute match?(
+             {:error, {:invalid_option, _}},
+             SGP4.fit_tle([], metadata: %{catalog_number: 5, object_name: nil})
+           )
 
     samples = for year <- 0..9, do: {2020.0 + year / 10, {0.01 * year, 0.0, 0.002 * year}}
     model = %TrajectoryModel{}
@@ -210,10 +379,8 @@ defmodule Sidereon.IdleOptionsTest do
     observe = &Observe.observe({40.0, -105.0, 1.6}, ~U[2025-03-20 12:00:00Z], :sun, &1)
     assert {:ok, plain} = observe.([])
     assert observe.(deflection: false, aberration: false) == {:ok, plain}
-
-    for {key, _} = option <- [polar_motion: {0.1, 0.2}, deflection: true, aberration: true] do
-      assert observe.([option]) == {:error, {:unsupported_option, key}}
-    end
+    assert observe.(deflection: true, aberration: true, polar_motion: nil) == {:ok, plain}
+    assert observe.(polar_motion: {0.1, 0.2}) == {:error, {:unsupported_option, :polar_motion}}
   end
 
   test "a scope of the precedence needs the precedence", ctx do
@@ -234,5 +401,11 @@ defmodule Sidereon.IdleOptionsTest do
     stream = [host: "caster.invalid", mountpoint: "MOUNT"] ++ authorities
     assert Ntrip.Stream.start_link(stream) == {:error, {:invalid_option, :cacertfile}}
     assert_raise ArgumentError, ~r/:cacertfile/, fn -> Ntrip.stream(stream) end
+
+    for {reconnect, key} <- [{%{max_reconnect: 3}, :max_reconnect}, {[cap: 3], :cap}, {3, :reconnect}] do
+      stream = [host: "caster.invalid", mountpoint: "MOUNT", reconnect: reconnect]
+      assert Ntrip.Stream.start_link(stream) == {:error, {:invalid_option, key}}
+      assert_raise ArgumentError, ~r/:#{key}/, fn -> Ntrip.stream(stream) end
+    end
   end
 end

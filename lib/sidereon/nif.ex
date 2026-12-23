@@ -2696,6 +2696,7 @@ defmodule Sidereon.NIF do
         _max_exclusion_rms_m,
         _max_pdop,
         _pseudorange_code,
+        _glonass_channels,
         _qzss_clock,
         _troposphere_model,
         _extra_iono
@@ -2724,6 +2725,7 @@ defmodule Sidereon.NIF do
         _max_exclusion_rms_m,
         _max_pdop,
         _pseudorange_code,
+        _glonass_channels,
         _qzss_clock,
         _troposphere_model,
         _nequick
@@ -2752,6 +2754,7 @@ defmodule Sidereon.NIF do
         _max_exclusion_rms_m,
         _max_pdop,
         _pseudorange_code,
+        _glonass_channels,
         _qzss_clock,
         _troposphere_model,
         _robust_config,
@@ -2781,6 +2784,7 @@ defmodule Sidereon.NIF do
         _max_exclusion_rms_m,
         _max_pdop,
         _pseudorange_code,
+        _glonass_channels,
         _qzss_clock,
         _troposphere_model,
         _nequick,

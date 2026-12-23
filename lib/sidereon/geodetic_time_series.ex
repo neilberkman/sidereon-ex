@@ -5,7 +5,7 @@ defmodule Sidereon.GeodeticTimeSeries do
   Epochs are decimal years. Positions are metres in the selected frame.
   """
 
-  use Sidereon.Validation.OptionKeys
+  use Sidereon.Validation.OptionKeys, nil: :unstated
 
   alias Sidereon.CoreDefaults
   alias Sidereon.NIF

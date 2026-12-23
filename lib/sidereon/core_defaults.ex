@@ -10,6 +10,10 @@ defmodule Sidereon.CoreDefaults do
   @spec group(atom()) :: map()
   def group(name), do: Map.fetch!(all(), name)
 
+  @doc "One option set as a keyword list, in the order of the names."
+  @spec settings(atom()) :: keyword()
+  def settings(name), do: name |> group() |> Enum.sort()
+
   @doc "The default of one option."
   @spec get(atom(), atom()) :: term()
   def get(group, key), do: group |> group() |> Map.fetch!(key)

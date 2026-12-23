@@ -21,6 +21,7 @@ defmodule Sidereon.Propagator do
   alias Sidereon.Propagator.PropagationContext
   alias Sidereon.SpaceWeather
   alias Sidereon.Validation.Numbers
+  alias Sidereon.Validation.OptionKeys
 
   @type vec3 :: {float(), float(), float()}
   @type state :: {r :: vec3(), v :: vec3()}
@@ -371,7 +372,7 @@ defmodule Sidereon.Propagator do
         ],
         {:ok, base},
         fn {key, fields}, {:ok, settings} ->
-          with {:ok, stated} <- Keyword.fetch(opts, key),
+          with {:ok, stated} <- opts |> OptionKeys.stated() |> Keyword.fetch(key),
                {:ok, value} <- setting(key, stated) do
             {:cont, {:ok, Enum.reduce(fields, settings, &Map.replace!(&2, &1, value))}}
           else
@@ -768,7 +769,7 @@ defmodule Sidereon.Propagator do
   end
 
   defp integration_options(opts) do
-    single = Enum.find([:dense_output | @step_keys], &Keyword.has_key?(opts, &1))
+    single = Enum.find([:dense_output | @step_keys], &(opts[&1] != nil))
 
     with {:ok, settings} <- whole_integration(opts[:integration], single),
          {:ok, settings} <- IntegratorOptions.with_stated(settings, opts) do

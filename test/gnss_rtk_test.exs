@@ -1,6 +1,7 @@
 defmodule Sidereon.GNSS.RTKTest do
   use ExUnit.Case, async: true
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.GeometryQuality
   alias Sidereon.GNSS.RINEX.Observations, as: RinexObservations
   alias Sidereon.GNSS.RTK
@@ -429,6 +430,12 @@ defmodule Sidereon.GNSS.RTKTest do
       assert {:ok, short} = solve.(max_iterations: 1, position_tolerance_m: 1.0e-12, ambiguity_tolerance_m: 1.0e-12)
       assert short.float_term == plain.float_term
       refute short.fixed_term == plain.fixed_term
+
+      # The limit alone counts, because no solve converges within these tolerances.
+      endless = [position_tolerance_m: 1.0e-300, ambiguity_tolerance_m: 1.0e-300]
+      assert {:ok, one} = solve.([max_iterations: 1] ++ endless)
+      assert {:ok, three} = solve.([max_iterations: 3] ++ endless)
+      refute one.fixed_term == three.fixed_term
     end
 
     test "refuses the priors and the settings of the sequential update" do
@@ -438,13 +445,16 @@ defmodule Sidereon.GNSS.RTKTest do
       assert {:ok, _} = update.(dynamics_model: :constant_position, report_residuals?: false)
 
       for key <- [:baseline_prior_sigma_m, :ambiguity_prior_sigma_m] do
-        assert solve.([{key, 30.0}]) == {:error, {:unsupported_option, key}}
+        assert solve.([{key, 5.0}]) == {:error, {:unsupported_option, key}}
       end
 
+      assert solve.(baseline_prior_sigma_m: 30, ambiguity_prior_sigma_m: 30.0) == solve.([])
+      assert update.(CoreDefaults.settings(:rtk_update)) == solve.([])
+
       for {key, _} = option <- [
-            hold_sigma_m: 1.0e-4,
-            position_tol_m: 1.0e-4,
-            ambiguity_tol_m: 1.0e-4,
+            hold_sigma_m: 1.0e-2,
+            position_tol_m: 1.0e-2,
+            ambiguity_tol_m: 1.0e-2,
             max_iterations: 20,
             process_noise_baseline_sigma_m: 1.0,
             ratio_threshold: 2.0,
@@ -690,16 +700,38 @@ defmodule Sidereon.GNSS.RTKTest do
 
       for solve <- solves do
         run = &solve.(ctx.sp3, ctx.base_obs, ctx.rover_obs, ctx.base_arp, &1)
-        assert run.(baseline_prior_sigma_m: 30.0) == {:error, {:unsupported_option, :baseline_prior_sigma_m}}
-        assert run.(update_options: %{hold_sigma_m: 1.0e-3}) == {:error, {:unsupported_option, :hold_sigma_m}}
-        assert run.(update_opts: %{hold_sigma_m: 1.0e-3}) == {:error, {:unsupported_option, :hold_sigma_m}}
+        assert run.(baseline_prior_sigma_m: 5.0) == {:error, {:unsupported_option, :baseline_prior_sigma_m}}
+        assert run.(update_options: %{hold_sigma_m: 1.0e-2}) == {:error, {:unsupported_option, :hold_sigma_m}}
+        assert run.(update_opts: %{hold_sigma_m: 1.0e-2}) == {:error, {:unsupported_option, :hold_sigma_m}}
 
         assert run.(reference: "G30", reference_satellite_id: "G05") ==
                  {:error, {:invalid_option, :reference_satellite_id}}
       end
 
       station = &RTK.solve_static_reference_station_rinex(ctx.sp3, ctx.base_obs, ctx.rover_obs, ctx.base_arp, &1)
-      assert station.(enable_carrier_rtk: false, max_epochs: 24) == {:error, {:invalid_option, :max_epochs}}
+      # Without either path the core ends the solve at once.
+      code = &station.([enable_code_dgnss: false, enable_carrier_rtk: false] ++ &1)
+      assert {:error, reason} = plain = code.([])
+      refute match?({:invalid_option, _}, reason)
+
+      for {key, _} = option <- [
+            float_options: %{max_iterations: 1},
+            fixed_options: %{ratio_threshold: 9.0},
+            residual_options: %{threshold_sigma: 1.0},
+            initial_baseline_m: {1.0, 2.0, 3.0}
+          ] do
+        assert code.([option]) == {:error, {:invalid_option, key}}
+      end
+
+      defaults = [
+        reference: :auto,
+        reference_satellite_id: nil,
+        fixed_options: %{ratio_threshold: CoreDefaults.get(:rtk_fixed, :ratio_threshold)},
+        float_options: %{},
+        baseline_prior_sigma_m: 30.0
+      ]
+
+      assert code.(defaults) == plain
     end
 
     test "solves the WTZR to WTZZ wide-lane fixed baseline from raw dual-frequency RINEX", ctx do

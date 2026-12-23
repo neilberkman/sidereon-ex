@@ -2324,10 +2324,13 @@ defmodule Sidereon.GNSS.RTK do
     {"map", 0.0, arc_float_pairs(values)}
   end
 
-  defp rinex_opts_map(opts) when is_map(opts), do: {:ok, opts}
+  defp rinex_opts_map(opts) when is_struct(opts), do: {:ok, opts}
+  defp rinex_opts_map(opts) when is_map(opts), do: {:ok, opts |> Map.to_list() |> OptionKeys.stated() |> Map.new()}
 
   defp rinex_opts_map(opts) when is_list(opts) do
-    if Keyword.keyword?(opts), do: {:ok, Map.new(opts)}, else: {:error, {:invalid_option, :opts}}
+    if Keyword.keyword?(opts),
+      do: {:ok, opts |> OptionKeys.stated() |> Map.new()},
+      else: {:error, {:invalid_option, :opts}}
   end
 
   defp rinex_opts_map(_opts), do: {:error, {:invalid_option, :opts}}
@@ -2402,7 +2405,7 @@ defmodule Sidereon.GNSS.RTK do
     with {:ok, enable_code_dgnss} <- boolean_option(Map.get(opts, :enable_code_dgnss, true), :enable_code_dgnss),
          {:ok, enable_carrier_rtk} <- boolean_option(Map.get(opts, :enable_carrier_rtk, true), :enable_carrier_rtk),
          {:ok, with_geodetic} <- boolean_option(Map.get(opts, :with_geodetic, true), :with_geodetic),
-         :ok <- if(enable_carrier_rtk, do: :ok, else: OptionKeys.idle(opts, @carrier_option_keys)),
+         :ok <- if(enable_carrier_rtk, do: :ok, else: carrier_defaults(reference_position, opts)),
          {:ok, carrier_config} <- rinex_static_config_term(reference_position, opts) do
       {:ok,
        %{
@@ -2412,6 +2415,20 @@ defmodule Sidereon.GNSS.RTK do
          with_geodetic: with_geodetic,
          carrier: carrier_config.term
        }}
+    end
+  end
+
+  # Without the carrier path its options state nothing but their defaults: each
+  # of them alone gives the configuration that none of them gives.
+  defp carrier_defaults(reference_position, opts) do
+    with {:ok, defaults} <- rinex_static_config_term(reference_position, %{}) do
+      Enum.find_value(@carrier_option_keys, :ok, fn key ->
+        case rinex_static_config_term(reference_position, Map.take(opts, [key])) do
+          {:ok, ^defaults} -> nil
+          {:ok, _stated} -> {:error, {:invalid_option, key}}
+          {:error, _reason} = error -> error
+        end
+      end)
     end
   end
 
@@ -2686,8 +2703,7 @@ defmodule Sidereon.GNSS.RTK do
   end
 
   # A static solve has no state from epoch to epoch, so the priors and the settings
-  # of the sequential update do not apply to it. The defaults of the update that
-  # keep the baseline constant and report nothing state what it does.
+  # of the sequential update do not apply to it. Their defaults change nothing.
   defp sequential_settings(config, float_only_systems) do
     config = config_map(config)
     update = config |> Map.get(:update_opts, %{}) |> config_map()
@@ -2699,11 +2715,12 @@ defmodule Sidereon.GNSS.RTK do
       report_residuals: false
     ]
 
-    settings = (@rinex_nested_keys.update_options -- Keyword.keys(agreed)) ++ agreed
+    priors = [baseline_prior_sigma_m: @default_prior_sigma_m, ambiguity_prior_sigma_m: @default_prior_sigma_m]
+    settings = agreed ++ [:ar_arming_sigma_m | CoreDefaults.settings(:rtk_update)]
 
-    with :ok <- OptionKeys.idle(config, [:baseline_prior_sigma_m, :ambiguity_prior_sigma_m], :unsupported_option),
+    with :ok <- OptionKeys.idle(config, priors, :unsupported_option),
          :ok <- OptionKeys.idle(update, settings, :unsupported_option) do
-      if Map.get(update, :float_only_systems, []) in [[], float_only_systems],
+      if Map.get(update, :float_only_systems) in [nil, [], float_only_systems],
         do: :ok,
         else: {:error, {:unsupported_option, :float_only_systems}}
     end

@@ -601,10 +601,10 @@ defmodule Sidereon.Passes do
 
   defp optional_step_seconds_opt(opts) do
     cond do
-      Keyword.has_key?(opts, :coarse_step_seconds) ->
+      opts[:coarse_step_seconds] != nil ->
         optional_finite_float_opt(opts, :coarse_step_seconds, 4320.0)
 
-      Keyword.has_key?(opts, :step_seconds) ->
+      opts[:step_seconds] != nil ->
         optional_finite_float_opt(opts, :step_seconds, 4320.0)
 
       true ->

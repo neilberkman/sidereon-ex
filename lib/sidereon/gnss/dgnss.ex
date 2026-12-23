@@ -80,7 +80,7 @@ defmodule Sidereon.GNSS.DGNSS do
   propagate it, even though `Sidereon.GNSS.Observables` exposes `range_rate_m_s`.
   """
 
-  use Sidereon.Validation.OptionKeys
+  use Sidereon.Validation.OptionKeys, nil: :unstated
 
   alias Sidereon.GNSS.Core.Types
   alias Sidereon.GNSS.Positioning
@@ -218,7 +218,7 @@ defmodule Sidereon.GNSS.DGNSS do
   `:galileo_ionosphere`, `:klobuchar_alpha`, `:klobuchar_beta`,
   `:beidou_klobuchar`, `:galileo_nequick`, `:nequick_g_arithmetic`,
   `:sbas_iono_grid`, `:pressure_hpa`, `:temperature_k` and
-  `:relative_humidity`) are refused with
+  `:relative_humidity`) with a value other than their default are refused with
   `{:error, {:unsupported_option, key}}`. So are the options that the core's
   differential solve does not take: `:max_pdop`, `:max_gdop`,
   `:min_plausible_radius_m`, `:max_plausible_radius_m`,
@@ -276,7 +276,7 @@ defmodule Sidereon.GNSS.DGNSS do
          :ok <- non_empty(base_observations, :empty_base_observations),
          :ok <- validate_observations(rover_observations, :invalid_rover_observations),
          :ok <- non_empty(rover_observations, :empty_rover_observations),
-         :ok <- reject_unsupported_options(opts),
+         :ok <- Positioning.refuse_stated(opts, @unsupported_position_options),
          :ok <-
            Positioning.refuse_stated(opts, [:ionosphere, :troposphere | Positioning.solve_policy_options() -- [:huber]]),
          {:ok, initial_guess} <-
@@ -363,13 +363,6 @@ defmodule Sidereon.GNSS.DGNSS do
 
   defp validate_opts_keyword(opts) do
     if Keyword.keyword?(opts), do: :ok, else: {:error, {:invalid_option, :opts}}
-  end
-
-  defp reject_unsupported_options(opts) do
-    case Enum.find(@unsupported_position_options, &Keyword.has_key?(opts, &1)) do
-      nil -> :ok
-      key -> {:error, {:unsupported_option, key}}
-    end
   end
 
   # Decode the single-driver result. The success term carries the SPP solution

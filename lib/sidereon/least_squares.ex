@@ -669,6 +669,7 @@ defmodule Sidereon.LeastSquares do
 
   defp build_args(spec, opts) do
     with {:ok, opts} <- validate_keyword_opts(opts, @allowed_trf_option_keys, @unsupported_trf_option_keys),
+         opts = OptionKeys.stated(opts),
          {:ok, kind, a, b, m, n, t, y, degree, default_x0} <- residual_args(spec),
          {:ok, x_scale_kind, x_scale_values} <- x_scale(Keyword.get(opts, :x_scale, :unit)),
          {:ok, loss} <- loss(Keyword.get(opts, :loss, :linear)),

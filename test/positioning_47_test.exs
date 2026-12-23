@@ -318,7 +318,7 @@ defmodule Sidereon.Positioning47Test do
                )
 
       assert {:error, {:invalid_option, :huber_sigma}} =
-               Positioning.solve_with_placement_pseudoranges(nav, observations, placement, epoch, huber_sigma: 1.0)
+               Positioning.solve_with_placement_pseudoranges(nav, observations, placement, epoch, huber_sigma: 1.5)
 
       assert {:error, {:invalid_option, :unknown_opt}} =
                Positioning.solve_with_placement_pseudoranges(nav, observations, placement, epoch,

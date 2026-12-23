@@ -12,7 +12,7 @@ defmodule Sidereon.GNSS.SBAS do
   either fresh correction can be used on its own.
   """
 
-  use Sidereon.Validation.OptionKeys
+  use Sidereon.Validation.OptionKeys, nil: :unstated
 
   alias __MODULE__.{ProtectionGeometry, SbasErrorModel, SbasKMultipliers, SbasPlError, SbasProtection}
   alias Sidereon.Constants
@@ -1603,6 +1603,7 @@ defmodule Sidereon.GNSS.SBAS do
     :huber_k,
     :huber_sigma,
     :huber_max_iter,
+    :huber_outer_tol_m,
     :robust,
     :noise_model,
     :earth_rotation,
@@ -1809,7 +1810,9 @@ defmodule Sidereon.GNSS.SBAS do
     do: {:error, :invalid_exact_epoch}
 
   defp validate_sbas_solve_opts(opts) do
-    Options.validate(opts,
+    opts
+    |> Positioning.drop_defaults(@sbas_solve_unsupported_options)
+    |> Options.validate(
       allowed: @sbas_solve_allowed_options,
       unsupported: @sbas_solve_unsupported_options,
       on_error: fn

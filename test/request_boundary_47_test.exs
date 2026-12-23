@@ -324,13 +324,13 @@ defmodule Sidereon.RequestBoundary47Test do
       guess = {bx, by, bz, 0.0}
       base_obs = decode_obs(dg["base_obs"])
       rover_obs = decode_obs(dg["rover_clean"])
+      default_model = Sidereon.CoreDefaults.get(:positioning, :troposphere_model)
+      [other_model] = [:rtklib, :saastamoinen_niell] -- [default_model]
 
       for {opts, expected} <- [
-            {[troposphere_model: :saastamoinen_niell], {:unsupported_option, :troposphere_model}},
-            {[troposphere_model: :rtklib], {:unsupported_option, :troposphere_model}},
+            {[troposphere_model: other_model], {:unsupported_option, :troposphere_model}},
             {[troposphere_model: :bogus], {:unsupported_option, :troposphere_model}},
             {[galileo_ionosphere: :nequick_g], {:unsupported_option, :galileo_ionosphere}},
-            {[galileo_ionosphere: :gps_klobuchar], {:unsupported_option, :galileo_ionosphere}},
             {[galileo_ionosphere: :bogus], {:unsupported_option, :galileo_ionosphere}},
             {[beidou_klobuchar: :bad], {:unsupported_option, :beidou_klobuchar}},
             {[galileo_nequick: :bad], {:unsupported_option, :galileo_nequick}},
@@ -388,8 +388,8 @@ defmodule Sidereon.RequestBoundary47Test do
             pressure_hpa: 1000.0,
             temperature_k: 290.0,
             relative_humidity: 0.4,
-            klobuchar_alpha: {0.0, 0.0, 0.0, 0.0},
-            klobuchar_beta: {0.0, 0.0, 0.0, 0.0},
+            klobuchar_alpha: {1.0e-8, 0.0, 0.0, 0.0},
+            klobuchar_beta: {1.0e-8, 0.0, 0.0, 0.0},
             ionosphere: true,
             troposphere: true
           ] do

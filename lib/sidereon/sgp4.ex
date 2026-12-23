@@ -3,7 +3,7 @@ defmodule Sidereon.SGP4 do
   SGP4/SDP4 orbit propagation from Two-Line Element sets.
   """
 
-  use Sidereon.Validation.OptionKeys
+  use Sidereon.Validation.OptionKeys, nil: :unstated
 
   alias Sidereon.CoreDefaults
   alias Sidereon.Elements
@@ -222,7 +222,10 @@ defmodule Sidereon.SGP4 do
     velocity =
       if Keyword.get(opts, :use_velocity, CoreDefaults.get(:tle_fit, :use_velocity)), do: [], else: [:velocity_weight_s]
 
-    OptionKeys.idle(opts, loss ++ velocity)
+    metadata = Keyword.get(opts, :metadata, [])
+
+    with :ok <- OptionKeys.idle(opts, loss ++ velocity),
+         do: OptionKeys.check(metadata, Map.keys(CoreDefaults.group(:tle_metadata)), true)
   end
 
   defp run_fit(samples, opts) do
@@ -339,6 +342,7 @@ defmodule Sidereon.SGP4 do
 
   defp fit_metadata(metadata) do
     defaults = CoreDefaults.group(:tle_metadata)
+    metadata = if is_struct(metadata), do: metadata, else: metadata |> Enum.to_list() |> OptionKeys.stated()
 
     %{
       catalog_number: get_opt(metadata, :catalog_number, defaults.catalog_number),

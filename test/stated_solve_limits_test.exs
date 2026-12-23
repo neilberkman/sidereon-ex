@@ -70,7 +70,7 @@ defmodule Sidereon.StatedSolveLimitsTest do
       assert solve.([option]) == {:error, {:unsupported_option, key}}
     end
 
-    for {key, _value} = option <- [klobuchar_alpha: {0.0, 0.0, 0.0, 0.0}, pressure_hpa: 1013.0, troposphere: true] do
+    for {key, _value} = option <- [klobuchar_alpha: {1.0e-8, 0.0, 0.0, 0.0}, pressure_hpa: 1013.0, troposphere: true] do
       assert solve.([option]) == {:error, {:unsupported_option, key}}
     end
 
@@ -116,7 +116,7 @@ defmodule Sidereon.StatedSolveLimitsTest do
       assert solve.([{key, 2}]) == {:error, {:invalid_option, key}}
     end
 
-    for solve <- Enum.take(solves, 2), option <- [p_fa: 1.0e-3, unsafe_unit_weights: true] do
+    for solve <- Enum.take(solves, 2), option <- [p_fa: 1.0e-2, unsafe_unit_weights: true] do
       assert solve.([option]) == {:error, {:invalid_option, elem(option, 0)}}
     end
   end

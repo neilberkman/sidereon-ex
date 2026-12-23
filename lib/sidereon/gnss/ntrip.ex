@@ -15,7 +15,7 @@ defmodule Sidereon.GNSS.Ntrip do
   instead. The checks cannot be switched off.
   """
 
-  use Sidereon.Validation.OptionKeys
+  use Sidereon.Validation.OptionKeys, nil: :unstated
 
   alias Sidereon.GNSS.Ntrip
   alias Sidereon.GNSS.SSR
@@ -224,7 +224,7 @@ defmodule Sidereon.GNSS.Ntrip do
                   :transport_fun
                 ], raise: true}
   def stream(opts) when is_list(opts) do
-    with {:error, reason} <- authorities_in_use(opts), do: raise(ArgumentError, OptionKeys.message(reason))
+    with {:error, reason} <- stream_settings_in_use(opts), do: raise(ArgumentError, OptionKeys.message(reason))
 
     Stream.resource(
       fn ->
@@ -445,6 +445,25 @@ defmodule Sidereon.GNSS.Ntrip do
     if opts[:tls] == true or opts[:transport_fun] != nil, do: :ok, else: OptionKeys.idle(opts, [:cacertfile])
   end
 
+  # The names of the `:reconnect` policy of a stream, beside the authorities.
+  @doc false
+  def stream_settings_in_use(opts) do
+    policy = Keyword.get(opts, :reconnect) || %{}
+
+    cond do
+      not is_map(policy) and not Keyword.keyword?(policy) -> {:error, {:invalid_option, :reconnect}}
+      reason = unknown_reconnect(policy) -> {:error, reason}
+      true -> authorities_in_use(opts)
+    end
+  end
+
+  defp unknown_reconnect(policy) do
+    case OptionKeys.check(policy, [:initial_s, :factor, :cap_s, :max_reconnects], true) do
+      {:error, reason} -> reason
+      :ok -> nil
+    end
+  end
+
   @doc false
   def connect(:ssl, host, port, timeout, opts) do
     with {:ok, authorities} <- tls_authorities(Keyword.get(opts, :cacertfile)) do
@@ -536,7 +555,7 @@ defmodule Sidereon.GNSS.Ntrip do
     either.
     """
 
-    use Sidereon.Validation.OptionKeys
+    use Sidereon.Validation.OptionKeys, nil: :unstated
     use GenServer
 
     alias Sidereon.NIF
@@ -572,7 +591,7 @@ defmodule Sidereon.GNSS.Ntrip do
       :transport_fun
     ]
     def start_link(opts) do
-      with :ok <- Ntrip.authorities_in_use(opts), do: GenServer.start_link(__MODULE__, opts)
+      with :ok <- Ntrip.stream_settings_in_use(opts), do: GenServer.start_link(__MODULE__, opts)
     end
 
     @impl true
@@ -887,7 +906,7 @@ defmodule Sidereon.GNSS.Ntrip do
     defp now_ms, do: System.monotonic_time(:millisecond)
 
     defp backoff_ms(opts, attempt) do
-      policy = Keyword.get(opts, :reconnect, %{})
+      policy = opts |> Keyword.get(:reconnect, %{}) |> Enum.to_list() |> OptionKeys.stated() |> Map.new()
       initial = Map.get(policy, :initial_s, 1.0)
       factor = Map.get(policy, :factor, 2.0)
       cap = Map.get(policy, :cap_s, 60.0)
