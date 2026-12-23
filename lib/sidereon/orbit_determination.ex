@@ -315,7 +315,7 @@ defmodule Sidereon.OrbitDetermination do
   """
   @spec tdb_orientation_handle(number(), validity()) ::
           {:ok, EarthOrientationHandle.t()} | {:error, FrameTransformError.t()}
-  def tdb_orientation_handle(tdb_seconds, mode \\ :strict)
+  def tdb_orientation_handle(tdb_seconds, mode \\ CoreDefaults.get(:time_tables, :validity))
       when is_number(tdb_seconds) and mode in [:strict, :permissive] do
     case NIF.orbit_fit_tdb_orientation_handle(tdb_seconds / 1.0, mode) do
       {:ok, handle} -> {:ok, %EarthOrientationHandle{handle: handle}}

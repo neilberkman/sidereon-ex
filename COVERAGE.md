@@ -1659,10 +1659,10 @@ and the native source files that expose each item.
 | `CcsdsCucPField` | struct | `time_formats.rs` |
 | `CcsdsCucTime` | struct | `time_formats.rs` |
 | `CcsdsTimeError` | enum | `time_formats.rs` |
-| `CdsDayWidth` | enum | `time_formats.rs` |
+| `CdsDayWidth` | enum | `consts.rs`, `time_formats.rs` |
 | `CdsEpoch` | enum | `time_formats.rs` |
 | `CdsSubmillis` | enum | `time_formats.rs` |
-| `CdsSubmillisResolution` | enum | `time_formats.rs` |
+| `CdsSubmillisResolution` | enum | `consts.rs`, `time_formats.rs` |
 | `CucEpoch` | enum | `time_formats.rs` |
 | `decode_ccsds_cds` | fn | `time_formats.rs` |
 | `decode_ccsds_cuc` | fn | `time_formats.rs` |
@@ -1705,14 +1705,14 @@ and the native source files that expose each item.
 | `TimeScaleInputErrorKind` | enum | `earth_orientation.rs`, `tides.rs` |
 | `Ut1Provenance` | struct | MISSING |
 | `Validated` | struct | `orbit_determination.rs`, `tides.rs`, `time.rs` |
-| `ValidityMode` | enum | `earth_orientation.rs`, `eop.rs`, `orbit_determination.rs`, `orbit_parameters.rs`, `passes.rs`, `ppp_corrections.rs`, `propagation.rs`, `satellite_events.rs`, `tides.rs` |
+| `ValidityMode` | enum | `consts.rs`, `earth_orientation.rs`, `eop.rs`, `orbit_determination.rs`, `orbit_parameters.rs`, `passes.rs`, `ppp_corrections.rs`, `propagation.rs`, `satellite_events.rs`, `tides.rs` |
 | `check_ut1_coverage` | fn | MISSING |
 
 ## `sidereon_core::astro::time::eop::c04`
 
 | Item | Kind | Binding |
 |---|---|---|
-| `C04ConversionOptions` | struct | `eop.rs` |
+| `C04ConversionOptions` | struct | `consts.rs`, `eop.rs` |
 | `C04Row` | struct | `eop.rs` |
 | `C04Series` | enum | `eop.rs` |
 | `C04Table` | struct | `eop.rs` |
@@ -1723,7 +1723,7 @@ and the native source files that expose each item.
 
 | Item | Kind | Binding |
 |---|---|---|
-| `FinalsConversionOptions` | struct | `eop.rs` |
+| `FinalsConversionOptions` | struct | `consts.rs`, `eop.rs` |
 | `FinalsRow` | struct | `eop.rs` |
 | `FinalsTable` | struct | `eop.rs` |
 | `parse_finals2000a` | fn | `eop.rs` |
@@ -1788,7 +1788,7 @@ and the native source files that expose each item.
 | `Iso8601DateFormat` | enum | `time_formats.rs` |
 | `Iso8601DateTime` | struct | `body_frames.rs`, `time_formats.rs` |
 | `Iso8601Error` | enum | `time_formats.rs` |
-| `Iso8601FormatOptions` | struct | `time_formats.rs` |
+| `Iso8601FormatOptions` | struct | `consts.rs`, `time_formats.rs` |
 | `Iso8601Options` | struct | `body_frames.rs`, `time_formats.rs` |
 | `Iso8601Precision` | enum | `time_formats.rs` |
 | `Iso8601Separator` | enum | `time_formats.rs` |

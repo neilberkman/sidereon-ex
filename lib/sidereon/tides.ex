@@ -51,6 +51,7 @@ end
 defmodule Sidereon.Tides do
   @moduledoc "High-level geophysical tide corrections."
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.NIF
   alias Sidereon.Tides.StationDisplacement
   alias Sidereon.Tides.StationTideConstants
@@ -192,7 +193,7 @@ defmodule Sidereon.Tides do
          {:ok, polar_motion} <- polar_motion(field(options, :polar_motion_arcsec, nil)),
          {:ok, ocean_amplitude, ocean_phase} <- ocean_loading(field(options, :ocean_loading, nil)),
          {:ok, tide_constants} <- constants(field(options, :solid_earth_tide_constants, :conventions)),
-         {:ok, validity} <- validity(field(options, :validity, :strict)) do
+         {:ok, validity} <- validity(field(options, :validity, CoreDefaults.get(:time_tables, :validity))) do
       {:ok,
        %{
          position_kind: position_kind,

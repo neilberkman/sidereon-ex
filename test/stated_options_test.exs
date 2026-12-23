@@ -8,6 +8,8 @@ defmodule Sidereon.StatedOptionsTest do
   alias Sidereon.GNSS.Observables
   alias Sidereon.GNSS.SatelliteEvents.Sp3OrbitEventOptions
   alias Sidereon.GNSS.SP3
+  alias Sidereon.GNSS.Time.Ccsds
+  alias Sidereon.GNSS.Time.Iso8601
   alias Sidereon.NIF
   alias Sidereon.OrbitDetermination
   alias Sidereon.OrbitDetermination.OrbitFitOptions
@@ -179,6 +181,31 @@ defmodule Sidereon.StatedOptionsTest do
 
       assert Map.from_struct(DtedLookupOptions.new()) == NIF.core_option_defaults().dted
       assert DtedLookupOptions.new().interpolation == :bilinear
+    end
+
+    test "take the labels of the core in the time functions" do
+      defaults = NIF.core_option_defaults()
+
+      assert defaults.time_tables == %{validity: :strict}
+      assert defaults.cds == %{day_width: :bits_16, resolution: :none}
+      assert defaults.iso8601_format == %{date_format: :calendar, separator: :t, utc_suffix: :auto}
+      assert defaults.c04_conversion == %{use_pole_rates: true, missing_lod: :zero, missing_celestial_pole: :zero}
+
+      assert defaults.finals_conversion == %{
+               prefer_bulletin_b: true,
+               include_predictions: true,
+               missing_lod: :zero,
+               missing_celestial_pole: :zero
+             }
+
+      epoch = ~N[2024-06-17 12:30:45.5]
+      stated = Map.to_list(defaults.iso8601_format)
+      assert {:ok, text} = Iso8601.format(epoch, stated)
+      assert Iso8601.format(epoch, %Iso8601.FormatOptions{}) == {:ok, text}
+      assert Iso8601.format(epoch, date_format: :calendar) == {:ok, text}
+
+      assert {:ok, cds} = Ccsds.cds_from_instant(epoch, Map.to_list(defaults.cds))
+      assert Ccsds.cds_from_instant(epoch) == {:ok, cds}
     end
 
     test "equal the defaults of the options structs" do

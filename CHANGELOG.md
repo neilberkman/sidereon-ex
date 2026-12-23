@@ -67,7 +67,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `Sidereon.TerrainHorizon.HorizonMaskOptions` and
   `Sidereon.GeodeticTimeSeries.MidasOptions`. Their documentation states the values.
   The fields of `Sidereon.GNSS.Ionosphere.SlantPolicy` are too; its functions return
-  a policy with every field set.
+  a policy with every field set. So are those of
+  `Sidereon.EOP.FinalsConversionOptions`, `Sidereon.EOP.C04ConversionOptions` and,
+  but for `:precision`, `Sidereon.GNSS.Time.Iso8601.FormatOptions`.
 - The upper limits of `:huber_max_iter` and of the other robust options are gone. An
   integer that is too large for the core is still returned as an error.
 - `Sidereon.Geoid` lookups without a grid read the EGM96 1-degree grid.

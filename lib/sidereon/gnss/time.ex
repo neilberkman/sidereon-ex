@@ -17,6 +17,7 @@ defmodule Sidereon.GNSS.Time do
   caller supplied it in (typically GPS time for these models).
   """
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.EOP.TimeScales
   alias Sidereon.EOP.TimeTables
   alias Sidereon.GNSS.Ionosphere.CivilFields
@@ -518,7 +519,16 @@ defmodule Sidereon.GNSS.Time do
         ) ::
           {:ok, %{time_scales: TimeScales.t(), degraded: :before_coverage | :after_coverage | nil}}
           | {:error, FrameTransformError.t()}
-  def time_scales_from_utc_with_tables(tables, year, month, day, hour, minute, second, validity \\ :strict) do
+  def time_scales_from_utc_with_tables(
+        tables,
+        year,
+        month,
+        day,
+        hour,
+        minute,
+        second,
+        validity \\ CoreDefaults.get(:time_tables, :validity)
+      ) do
     Sidereon.EOP.time_scales_from_utc_with_tables(
       tables,
       year,
@@ -557,7 +567,7 @@ defmodule Sidereon.GNSS.Time do
         hour,
         minute,
         second,
-        validity \\ :strict
+        validity \\ CoreDefaults.get(:time_tables, :validity)
       ) do
     Sidereon.EOP.time_scales_from_scale_validated_with_tables(
       tables,
@@ -587,5 +597,7 @@ defmodule Sidereon.GNSS.Time do
   @spec time_scales_from_tt_split_validated(number(), number(), :strict | :permissive) ::
           {:ok, %{time_scales: TimeScales.t(), degraded: :before_coverage | :after_coverage | nil}}
           | {:error, FrameTransformError.t()}
-  defdelegate time_scales_from_tt_split_validated(jd_whole, tt_fraction, validity \\ :strict), to: Sidereon.EOP
+  def time_scales_from_tt_split_validated(jd_whole, tt_fraction, validity \\ CoreDefaults.get(:time_tables, :validity)) do
+    Sidereon.EOP.time_scales_from_tt_split_validated(jd_whole, tt_fraction, validity)
+  end
 end

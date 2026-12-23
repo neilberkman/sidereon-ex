@@ -13,6 +13,7 @@ defmodule Sidereon.GNSS.PPPCorrections do
   calibration data across the NIF, and rebuilds the unchanged public maps.
   """
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.Antex
   alias Sidereon.GNSS.Bias
   alias Sidereon.GNSS.Core.AntennaTerms
@@ -96,7 +97,7 @@ defmodule Sidereon.GNSS.PPPCorrections do
          {:ok, pole_tide_term} <- normalize_pole_tide_option(Map.get(config, :pole_tide)),
          {:ok, ocean_loading_term} <- normalize_ocean_loading_option(Map.get(config, :ocean_loading)),
          {:ok, code_bias_term} <- normalize_code_bias_option(Map.get(config, :code_bias)),
-         {:ok, validity} <- validity_mode(Map.get(config, :validity, :strict)),
+         {:ok, validity} <- validity_mode(Map.get(config, :validity, CoreDefaults.get(:time_tables, :validity))),
          {:ok, tide_constants} <- tide_constants(Map.get(config, :solid_earth_tide_constants, :conventions)),
          {:ok, core_epochs} <- epoch_terms(epochs, windup? and is_nil(sat_ant_term)) do
       if not tide? and not windup? and is_nil(sat_ant_term) and is_nil(pole_tide_term) and
