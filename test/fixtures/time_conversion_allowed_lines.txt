@@ -87,9 +87,11 @@ lib/sidereon/gnss/data.ex
     defp decode_sp3_content_start_convention("filename_epoch_minus_one_day", -86_400) do
     content_start_offset_s: -86_400
 lib/sidereon/gnss/distribution.ex
+    ?M -> value * 60
     ?H -> value * 3600
     ?D -> value * 86_400
 lib/sidereon/gnss/staleness.ex
+    def days(days) when is_number(days), do: %__MODULE__{max_staleness_s: days * @seconds_per_day}
     @seconds_per_day 86_400.0
 native/sidereon_nif/src/passes.rs
     const MAX_STEP_SECONDS: f64 = (i64::MAX / 1_000_000) as f64;
@@ -97,6 +99,7 @@ native/sidereon_nif/src/passes.rs
 
 # Text of a UTC offset.
 lib/sidereon/gnss/data.ex
+    offset_seconds = if rem(magnitude, 60) == 0, do: "", else: ":" <> pad.(rem(magnitude, 60))
     hours_minutes = pad.(div(magnitude, 3600)) <> ":" <> pad.(div(rem(magnitude, 3600), 60))
 
 # The text of a refusal.
@@ -112,10 +115,46 @@ lib/sidereon/gnss/sp3.ex
 
 # The scale of the epochs of an interpolant store, for which the core has no reader yet.
 native/sidereon_nif/src/sp3_store_grid.rs
+    const NANOS_PER_SECOND: i128 = 1_000_000_000;
+    let whole = ns.div_euclid(NANOS_PER_SECOND) as f64;
+    whole + fraction
     let fraction = ns.rem_euclid(NANOS_PER_SECOND) as f64 / 1.0e9;
 
 # The uniform scale of civil epochs across an inserted second, for which the core has no function yet.
 native/sidereon_nif/src/sp3.rs
+    use sidereon_core::astro::time::scales::GLONASST_MINUS_UTC_S;
+    let ticks10 = (fraction * SP3_TICKS_PER_SECOND).round();
+    if (0.0..SP3_TICKS_PER_SECOND).contains(&ticks10)
+    && forward_civil_fraction(scale, offset, ticks10 / SP3_TICKS_PER_SECOND) == fraction
+    const NANOS_PER_SECOND: f64 = 1_000_000_000.0;
+    let nanos = (fraction * NANOS_PER_SECOND).round();
+    if (0.0..NANOS_PER_SECOND).contains(&nanos)
+    && forward_civil_fraction(scale, offset, nanos / NANOS_PER_SECOND) == fraction
+    const TICKS_PER_SECOND: i128 = 100_000_000;
+    const MINUTE_TICKS: i128 = 60 * TICKS_PER_SECOND;
+    if !(0..86_400 * TICKS_PER_SECOND).contains(&tick) {
+    let hour = total_minutes / 60;
+    let minute = total_minutes % 60;
+    let second = (tick % MINUTE_TICKS) as f64 / SP3_TICKS_PER_SECOND;
+    use sidereon_core::constants::GPST_MINUS_TAI_S;
+    let tai = i128::from(whole) + 43_200 + GPST_MINUS_TAI_S as i128 - i128::from(shift_s);
+    let offset = (tai_minus_utc - GPST_MINUS_TAI_S as i128) as i64;
+    RecoveredFraction::Sp3Tick(ticks) => ticks as f64 / SP3_TICKS_PER_SECOND,
+    let second = (local_sec_in_day % 60) as f64 + recovered_fraction;
+    let ticks = ((utc_fraction - day_offset) * day_length * SP3_TICKS_PER_SECOND).round() as i64;
+    let ticks_per_second = SP3_TICKS_PER_SECOND as i64;
+    let length_ticks = (day_length * SP3_TICKS_PER_SECOND).round() as i64;
+    let second = 60.0 + (ticks - day_ticks) as f64 / SP3_TICKS_PER_SECOND;
+    let local_ticks = ticks + shift_s * ticks_per_second;
+    let ticks_per_minute = 60 * ticks_per_second;
+    let minute = (local_ticks / ticks_per_minute) as i32;
+    let second = (local_ticks % ticks_per_minute) as f64 / SP3_TICKS_PER_SECOND;
+    const SP3_TICKS_PER_SECOND: f64 = 100_000_000.0;
+    let civil_minute = hour * 60 + minute;
+    let minute = (boundary_s - 60.0) as i32 / 60;
+    return order.then_with(|| second.total_cmp(&(61.0 + ticks / SP3_TICKS_PER_SECOND)));
+    let minute_ticks = 60.0 * SP3_TICKS_PER_SECOND;
+    (record_ticks - f64::from(record_minute) * minute_ticks) / SP3_TICKS_PER_SECOND;
     use sidereon_core::constants::{J2000_JD, SECONDS_PER_DAY};
     SECONDS_PER_DAY + (find_leap_seconds(day + 1.0) - drift_end)
     GLONASST_MINUS_UTC_S / SECONDS_PER_DAY
@@ -152,3 +191,35 @@ native/sidereon_nif/src/sp3.rs
     let ticks = (fraction * (SECONDS_PER_DAY * SP3_TICKS_PER_SECOND)).round();
     let boundary_s = (record_day - midnight) * SECONDS_PER_DAY;
 
+# Minutes of arc.
+lib/sidereon/geoid.ex
+    def degrees(spacing), do: arc_minutes(spacing) / 60.0
+
+# Whole microseconds from the decimal digits of a second.
+lib/sidereon/gnss/antex.ex
+    microsecond = digits * Integer.pow(10, 6 - scale)
+
+# A time-out or a pause in the unit the runtime takes.
+lib/sidereon/gnss/data.ex
+    Process.sleep(round(backoff_s * :math.pow(2, attempt - 1) * 1000))
+    defp seconds_to_ms(ms) when is_integer(ms) and ms > 1000, do: ms
+    defp seconds_to_ms(seconds) when is_number(seconds), do: round(seconds * 1000)
+    defp seconds_to_ms(_), do: round(@default_timeout_s * 1000)
+lib/sidereon/gnss/distribution.ex
+    defp seconds_to_ms(milliseconds) when is_integer(milliseconds) and milliseconds > 1000, do: milliseconds
+    defp seconds_to_ms(seconds) when is_number(seconds), do: round(seconds * 1000)
+    defp seconds_to_ms(_value), do: round(@default_timeout_s * 1000)
+lib/sidereon/gnss/ntrip.ex
+    def seconds_to_ms(seconds) when is_integer(seconds) and seconds > 1000, do: seconds
+    def seconds_to_ms(seconds) when is_number(seconds), do: max(1, round(seconds * 1000))
+    reconnect(state, {:stream_stalled, elapsed / 1000.0})
+
+# The variance of a clock drift.
+lib/sidereon/gnss/fusion.ex
+    initial_clock_drift_variance_m2_s2: field(config, :initial_clock_drift_variance_m2_s2, 1.0e6) / 1.0,
+
+# The range of a civil field, and the text of its refusal.
+native/sidereon_nif/src/eop.rs
+    if !(0..=60).contains(&second) || !(0..1_000_000).contains(&microsecond) {
+    "second must be in 0..=60 and microsecond in 0..1_000_000".encode(env),
+    message: "second must be in 0..=60 and microsecond in 0..1_000_000".to_string(),
