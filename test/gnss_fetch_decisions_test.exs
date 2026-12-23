@@ -1,0 +1,581 @@
+defmodule Sidereon.GNSS.FetchDecisionsTest do
+  use ExUnit.Case, async: true
+
+  alias Sidereon.GNSS.Data
+  alias Sidereon.GNSS.Distribution
+  alias Sidereon.GNSS.Distribution.EarthdataAuth
+  alias Sidereon.GNSS.ExactCache
+  alias Sidereon.TestSupport.ExactSp3Fixture
+
+  @date ~D[2026-07-12]
+  @target ~N[2026-07-12 06:30:00]
+  @archive_host "cddis.nasa.gov"
+  @login_host "urs.earthdata.nasa.gov"
+  @ionex_fixture Path.join(__DIR__, "fixtures/synthetic_2map_7x7.20i")
+  @moduletag :tmp_dir
+
+  # --- redirects ------------------------------------------------------------
+
+  describe "redirects of an authenticated fetch" do
+    test "an http callback is asked over https with the credentials of its host", %{tmp_dir: root} do
+      {:ok, url} = Distribution.cddis_url(final_identity())
+      http_callback = String.replace(url, "https://", "http://") <> "?code=callback-secret"
+      body = :zlib.gzip(sp3(@date))
+
+      client =
+        recording(fn
+          ^url, _headers ->
+            redirect("https://#{@login_host}/oauth/authorize?a=1", "archive=one; Secure")
+
+          "https://#{@login_host}" <> _, _headers ->
+            redirect(http_callback, "login=two; Secure")
+
+          "https://#{@archive_host}" <> _, _headers ->
+            {:ok, 200, [], body}
+        end)
+
+      assert {:ok, result} = acquire_cddis(root, client, EarthdataAuth.bearer("bearer-secret"))
+
+      assert [{first, first_headers}, {login, login_headers}, {callback, callback_headers}] = requests()
+      assert Enum.all?([first, login, callback], &String.starts_with?(&1, "https://"))
+      assert callback == url <> "?code=callback-secret"
+
+      assert Enum.map([first_headers, login_headers, callback_headers], & &1["authorization"]) ==
+               List.duplicate("Bearer bearer-secret", 3)
+
+      assert Enum.map([first_headers, login_headers, callback_headers], & &1["cookie"]) == [nil, nil, "archive=one"]
+      assert_no_secret(result)
+      assert_no_secret(File.read!(result.path <> ".provenance.json"))
+    end
+
+    test "a user name and password go to the login host alone", %{tmp_dir: root} do
+      netrc = Path.join(root, "netrc")
+      File.write!(netrc, "machine #{@login_host} login someone password netrc-secret\n")
+      {:ok, url} = Distribution.cddis_url(final_identity())
+      body = :zlib.gzip(sp3(@date))
+
+      client =
+        recording(fn
+          ^url, _headers -> redirect("https://#{@login_host}/oauth/authorize?a=1")
+          "https://#{@login_host}" <> _, _headers -> redirect(url <> "?code=callback-secret")
+          _url, _headers -> {:ok, 200, [], body}
+        end)
+
+      assert {:ok, result} = acquire_cddis(root, client, EarthdataAuth.netrc(netrc))
+      basic = "Basic " <> Base.encode64("someone:netrc-secret")
+      assert Enum.map(requests(), fn {_url, headers} -> headers["authorization"] end) == [nil, basic, nil]
+      assert_no_secret(result)
+    end
+
+    test "a foreign host is not asked", %{tmp_dir: root} do
+      {:ok, url} = Distribution.cddis_url(final_identity())
+
+      for {location, index} <-
+            Enum.with_index([
+              "https://example.org/a?token=callback-secret",
+              "http://example.org/a",
+              "http://#{@archive_host}:8080/a",
+              "https://#{@archive_host}.example.org/a",
+              "ftp://#{@archive_host}/a",
+              ""
+            ]) do
+        client = recording(fn _url, _headers -> redirect(location) end)
+
+        assert {:error, {:redirect_policy_failure, 302, ^url} = reason} =
+                 acquire_cddis(Path.join(root, "#{index}"), client, EarthdataAuth.bearer("bearer-secret"))
+
+        assert [{^url, _headers}] = requests()
+        assert_no_secret(reason)
+      end
+    end
+
+    test "a cookie set without Secure is sent over https only", %{tmp_dir: root} do
+      {:ok, url} = Distribution.cddis_url(final_identity())
+      http_url = String.replace(url, "https://", "http://")
+      body = :zlib.gzip(sp3(@date))
+
+      client =
+        recording(fn
+          ^url, _headers -> redirect(http_url <> "?next=1", "plain=cookie-secret")
+          _url, _headers -> {:ok, 200, [], body}
+        end)
+
+      assert {:ok, result} = acquire_cddis(root, client, EarthdataAuth.bearer("bearer-secret"))
+      assert [{^url, _}, {next, %{"cookie" => "plain=cookie-secret"}}] = requests()
+      assert next == url <> "?next=1"
+      assert_no_secret(result)
+    end
+
+    test "an endless redirect ends at the core's limit", %{tmp_dir: root} do
+      client = recording(fn _url, _headers -> redirect("http://#{@archive_host}/again") end)
+
+      assert {:error, {:redirect_policy_failure, 302, _url}} =
+               acquire_cddis(root, client, EarthdataAuth.bearer("bearer-secret"))
+
+      limit = Sidereon.NIF.core_option_defaults().downloads.max_redirects
+      assert length(requests()) == limit + 1
+    end
+  end
+
+  # --- ordered sources ------------------------------------------------------
+
+  describe "ordered sources of a catalog fetch" do
+    test "the next source is asked after an absence and the attempt names its source", %{tmp_dir: root} do
+      client = by_host(%{@archive_host => {:ok, 200, [], :zlib.gzip(sp3(@date))}}, {:ok, 404, [], ""})
+      opts = [cache_dir: root, http_client: client, retries: 1]
+
+      assert {:ok, _merged, report} =
+               Data.fetch_merged_sp3(@date, [:cod], [sources: [:direct, :nasa_cddis]] ++ opts)
+
+      assert [contributor] = report.contributors
+      assert contributor.artifact_identity.distribution_source == :nasa_cddis
+
+      assert [%{source: :direct, error_type: :product_not_published, status: 404}] =
+               contributor.acquisition.attempts
+
+      assert :ok = Data.verify_merge_report(report)
+      map = report |> Data.merge_report_to_map() |> Jason.encode!() |> Jason.decode!()
+      assert :ok = Data.verify_merge_report(map)
+    end
+
+    test "an ultra-rapid product from the second source verifies", %{tmp_dir: root} do
+      client =
+        client_for(fn url, identity ->
+          if String.contains?(url, @archive_host), do: {:ok, 200, [], ultra(identity)}, else: {:ok, 404, [], ""}
+        end)
+
+      assert {:ok, _merged, report} =
+               Data.fetch_merged_sp3(@target, [:esa_ult],
+                 sources: [:direct, :nasa_cddis],
+                 cache_dir: root,
+                 http_client: client,
+                 retries: 1
+               )
+
+      assert [%{artifact_identity: %{distribution_source: :nasa_cddis}}] = report.contributors
+      assert :ok = Data.verify_merge_report(report)
+
+      assert :ok =
+               report |> Data.merge_report_to_map() |> Jason.encode!() |> Jason.decode!() |> Data.verify_merge_report()
+    end
+
+    test "a source that cannot be used does not stop the list, a refused one does", %{tmp_dir: root} do
+      product = final_product()
+
+      busy = by_host(%{@archive_host => {:ok, 200, [], :zlib.gzip(sp3(@date))}}, {:ok, 503, [], ""})
+      opts = [cache_dir: Path.join(root, "busy"), http_client: busy, retries: 1]
+      assert {:ok, path} = Data.fetch(product, [sources: [:direct, :nasa_cddis]] ++ opts)
+      {:ok, entry} = Distribution.cache_path(final_identity(), :nasa_cddis, opts)
+      assert String.starts_with?(path, Path.dirname(entry))
+
+      denied = by_host(%{@archive_host => {:ok, 403, [], ""}}, {:ok, 200, [], :zlib.gzip(sp3(@date))})
+      opts = [cache_dir: Path.join(root, "denied"), http_client: denied, retries: 1]
+
+      assert {:error, {:authorization_denied, 403, _url}} =
+               Data.fetch(product, [sources: [:nasa_cddis, :direct]] ++ opts)
+    end
+
+    test "the deciding failure is returned when no source has the product", %{tmp_dir: root} do
+      product = final_product()
+
+      for {direct, archive, expected} <- [
+            {404, 404, {:product_not_published, 404}},
+            {404, 503, {:http_status, 503}},
+            {410, 404, {:retired_endpoint, 410}},
+            {404, 401, {:authentication_required, 401}}
+          ] do
+        client = by_host(%{@archive_host => {:ok, archive, [], ""}}, {:ok, direct, [], ""})
+        opts = [cache_dir: Path.join(root, "#{direct}-#{archive}"), http_client: client, retries: 1]
+        assert {:error, {type, status, _url}} = Data.fetch(product, [sources: [:direct, :nasa_cddis]] ++ opts)
+        assert {type, status} == expected
+      end
+    end
+
+    test "IONEX candidates are asked from the sources", %{tmp_dir: root} do
+      client = by_host(%{@archive_host => {:ok, 200, [], :zlib.gzip(ionex(@date))}}, {:ok, 404, [], ""})
+
+      assert {:ok, path} =
+               Data.fetch_ionex(:cod_rap, @date,
+                 sources: [:direct, :nasa_cddis],
+                 cache_dir: root,
+                 http_client: client,
+                 retries: 1
+               )
+
+      assert path =~ "/nasa_cddis/ionex/"
+    end
+
+    test "a list with another source, a repeated one or none is refused", %{tmp_dir: root} do
+      for sources <- [[], [:direct, :direct], [:in_memory], [:elsewhere], :direct] do
+        opts = [sources: sources, cache_dir: root, http_client: fn _url, _opts -> flunk("asked") end]
+        assert {:error, {:invalid_option, :sources}} = Data.fetch(final_product(), opts)
+        assert {:error, {:invalid_option, :sources}} = Data.fetch_merged_sp3(@date, [:cod], opts)
+        assert {:error, {:invalid_option, :sources}} = Data.fetch_ionex(:cod_rap, @date, opts)
+      end
+    end
+  end
+
+  # --- failed centers -------------------------------------------------------
+
+  describe "a failed center" do
+    setup %{tmp_dir: root} do
+      client =
+        client_for(fn _url, identity ->
+          case identity.analysis_center do
+            "esa_ult" -> {:ok, 200, [], ultra(identity)}
+            "igs_ult" -> {:ok, 500, [], ""}
+            "gfz_ult" -> {:ok, 200, [], :zlib.gzip("no product")}
+          end
+        end)
+
+      {:ok, opts: [cache_dir: root, http_client: client, retries: 1]}
+    end
+
+    test "stops the fetch by default", %{opts: opts} do
+      assert {:error, {:http_status, 500, _url}} = Data.fetch_merged_sp3(@target, [:esa_ult, :igs_ult], opts)
+
+      assert {:error, {:http_status, 500, _url}} =
+               Data.fetch_merged_sp3(@target, [:esa_ult, :igs_ult], [on_center_error: :stop] ++ opts)
+    end
+
+    test "is recorded with its reason on request", %{opts: opts} do
+      assert {:ok, _merged, report} =
+               Data.fetch_merged_sp3(@target, [:igs_ult, :esa_ult, :gfz_ult], [on_center_error: :record] ++ opts)
+
+      assert Enum.map(report.contributors, & &1.center) == ["esa_ult"]
+
+      assert [
+               %{center: "igs_ult", reason: "http_status", http_status: 500, detail: nil},
+               %{center: "gfz_ult", reason: "unclassified", http_status: nil, detail: detail}
+             ] = report.absent
+
+      assert is_binary(detail)
+      assert :ok = Data.verify_merge_report(report)
+
+      assert :ok =
+               report |> Data.merge_report_to_map() |> Jason.encode!() |> Jason.decode!() |> Data.verify_merge_report()
+    end
+
+    test "an empty result and refused options still end the fetch", %{opts: opts} do
+      record = [on_center_error: :record] ++ opts
+      assert {:error, {:no_products, [%{center: "igs_ult"}]}} = Data.fetch_merged_sp3(@target, [:igs_ult], record)
+      assert {:error, {:unknown_center, "nowhere"}} = Data.fetch_merged_sp3(@target, [:nowhere, :esa_ult], record)
+
+      assert {:error, {:invalid_option, :on_center_error}} =
+               Data.fetch_merged_sp3(@target, [:esa_ult], [on_center_error: :ignore] ++ opts)
+    end
+  end
+
+  # --- common issue ---------------------------------------------------------
+
+  describe "a common issue" do
+    test "is the newest one every center has", %{tmp_dir: root} do
+      opts = issue_opts(root, %{"esa_ult" => ["0600", "0000"], "igs_ult" => ["0000"]})
+      centers = [:esa_ult, :igs_ult]
+
+      assert {:ok, _merged, report} = Data.fetch_merged_sp3(@target, centers, opts)
+      assert Enum.map(report.contributors, & &1.issue) == ["0600", "0000"]
+
+      assert {:ok, _merged, report} = Data.fetch_merged_sp3(@target, centers, [common_issue: :all] ++ opts)
+      assert Enum.map(report.contributors, &{&1.center, &1.issue}) == [{"esa_ult", "0000"}, {"igs_ult", "0000"}]
+      assert report.absent == []
+    end
+
+    test "leaves out a center without it when enough others have it", %{tmp_dir: root} do
+      opts = issue_opts(root, %{"esa_ult" => ["0600", "0000"], "gfz_ult" => ["0600"], "igs_ult" => ["0000"]})
+      centers = [:igs_ult, :esa_ult, :gfz_ult]
+
+      assert {:ok, _merged, report} = Data.fetch_merged_sp3(@target, centers, [common_issue: 2] ++ opts)
+      assert Enum.map(report.contributors, &{&1.center, &1.issue}) == [{"esa_ult", "0600"}, {"gfz_ult", "0600"}]
+      assert [%{center: "igs_ult", reason: "product_not_published", http_status: 404}] = report.absent
+    end
+
+    test "that does not exist names the newest absence of each center", %{tmp_dir: root} do
+      opts = issue_opts(root, %{"esa_ult" => ["0600"], "igs_ult" => ["0000"]})
+
+      assert {:error, {:no_common_issue, absent}} =
+               Data.fetch_merged_sp3(@target, [:esa_ult, :igs_ult], [common_issue: :all] ++ opts)
+
+      assert Enum.map(absent, & &1.center) == ["esa_ult", "igs_ult"]
+      assert Enum.all?(absent, &(&1.reason == "product_not_published"))
+      # The newest issue is 0600: the second center was asked for it and lacks it.
+      assert List.last(absent).filename =~ "20261930600"
+    end
+
+    test "a recorded failure takes its center out of the search", %{tmp_dir: root} do
+      broken =
+        client_for(fn _url, identity ->
+          cond do
+            identity.analysis_center == "igs_ult" -> {:ok, 500, [], ""}
+            identity.issue == "0600" -> {:ok, 200, [], ultra(identity)}
+            true -> {:ok, 404, [], ""}
+          end
+        end)
+
+      opts = [common_issue: :all, cache_dir: root, http_client: broken, retries: 1]
+      centers = [:igs_ult, :esa_ult]
+      assert {:error, {:http_status, 500, _url}} = Data.fetch_merged_sp3(@target, centers, opts)
+
+      assert {:ok, _merged, report} = Data.fetch_merged_sp3(@target, centers, [on_center_error: :record] ++ opts)
+      assert [%{center: "esa_ult", issue: "0600"}] = report.contributors
+      assert [%{center: "igs_ult", reason: "http_status"}] = report.absent
+    end
+
+    test "is refused without a target time, beside an issue, and for a number no search can meet", %{tmp_dir: root} do
+      opts = [cache_dir: root, http_client: fn _url, _opts -> flunk("asked") end]
+      refused = {:error, {:invalid_option, :common_issue}}
+
+      assert Data.fetch_merged_sp3(@date, [:esa_ult], [common_issue: :all] ++ opts) == refused
+      assert Data.fetch_merged_sp3(@target, [:esa_ult], [common_issue: :all, issue: "0600"] ++ opts) == refused
+      assert Data.fetch_merged_sp3(@target, [:cod], [common_issue: :all] ++ opts) == refused
+
+      for requirement <- [0, 2, -1, 1.0, :most, Integer.pow(2, 80)] do
+        assert Data.fetch_merged_sp3(@target, [:esa_ult], [common_issue: requirement] ++ opts) == refused
+      end
+    end
+  end
+
+  # --- cache paths ----------------------------------------------------------
+
+  describe "the cache path of an identity" do
+    test "names the entry a fetch commits", %{tmp_dir: root} do
+      opts = [cache_dir: root]
+      identity = final_identity()
+
+      assert {:ok, path} = Distribution.cache_path(identity, :direct, opts)
+
+      assert path ==
+               Path.join([
+                 root,
+                 "products/v1/direct/sp3",
+                 Distribution.identity_key(identity),
+                 identity.official_filename
+               ])
+
+      assert Distribution.cache_layout_root(opts) == Path.join(root, "products/v1")
+      assert Distribution.cache_layout_root() == Path.join(Data.default_cache_dir(), "products/v1")
+      refute File.exists?(path)
+
+      client = by_host(%{}, {:ok, 200, [], :zlib.gzip(sp3(@date))})
+      {:ok, request} = Data.request(final_product(), [:direct])
+      assert {:ok, result} = Data.acquire(request, [http_client: client] ++ opts)
+      assert {:ok, %{product: product}} = ExactCache.committed_files(path, identity, :direct)
+      assert product == result.path
+    end
+
+    test "is refused for an unknown source and an unknown product" do
+      identity = final_identity()
+      assert {:error, {:unsupported_distribution, :elsewhere, _}} = Distribution.cache_path(identity, :elsewhere)
+
+      assert {:error, {:product_validation_failed, :requested_identity}} =
+               Distribution.cache_path(%{identity | span: "02D"}, :direct)
+
+      assert {:error, {:product_validation_failed, :requested_identity}} = Distribution.cache_path(:none, :direct)
+    end
+  end
+
+  # --- format versions ------------------------------------------------------
+
+  describe "an identity without a format version" do
+    test "is satisfied by the one version that is available" do
+      for {open, first, second} <- version_cases() do
+        mismatch = &match?({:error, {:exact_product_set, _message}}, &1)
+
+        assert Data.validate_exact_product_set([open], [first]) == :ok
+        assert mismatch.(Data.validate_exact_product_set([first], [second]))
+        assert mismatch.(Data.validate_exact_product_set([first], [open]))
+        assert mismatch.(Data.validate_exact_product_set([open], [first, second]))
+        assert mismatch.(Data.validate_exact_product_set([open, first], [first]))
+        assert Data.validate_exact_product_set([open, first], [first, second]) == :ok
+        assert Data.validate_exact_product_set([first, open], [second, first]) == :ok
+      end
+    end
+
+    test "accepts the resolved identity of its own fetch", %{tmp_dir: root} do
+      for {product, body} <- [{final_product(), sp3(@date)}, {rapid_ionex(), ionex(@date)}] do
+        {:ok, request} = Data.request(product, [:direct])
+        client = by_host(%{}, {:ok, 200, [], :zlib.gzip(body)})
+        {:ok, result} = Data.acquire(request, cache_dir: root, http_client: client)
+
+        assert is_nil(request.identity.format_version)
+        assert is_binary(result.provenance.resolved_identity.format_version)
+        assert Data.validate_exact_product_set([request.identity], [result.provenance.resolved_identity]) == :ok
+      end
+    end
+
+    test "and the stated version find each other's cache entry", %{tmp_dir: root} do
+      for {product, body} <- [{final_product(), sp3(@date)}, {rapid_ionex(), ionex(@date)}],
+          first <- [:open, :stated] do
+        {:ok, request} = Data.request(product, [:direct])
+        client = by_host(%{}, {:ok, 200, [], :zlib.gzip(body)})
+        dir = Path.join(root, "#{request.identity.family}-#{first}")
+        {:ok, probe} = Data.acquire(request, cache_dir: Path.join(dir, "probe"), http_client: client)
+        stated = %{request | identity: probe.provenance.resolved_identity}
+        {stored, asked} = if first == :open, do: {request, stated}, else: {stated, request}
+
+        {:ok, committed} = Data.acquire(stored, cache_dir: dir, http_client: client)
+        assert {:ok, found} = Data.acquire(asked, cache_dir: dir, offline: true)
+        assert found.path == committed.path
+        assert found.provenance.cache_hit
+        assert found.provenance.requested_identity == asked.identity
+        assert found.provenance.resolved_identity == probe.provenance.resolved_identity
+
+        # Another stated version is not served by it.
+        other = if request.identity.family == "sp3", do: "SP3-c", else: "IONEX-1.0"
+        other = %{asked | identity: %{asked.identity | format_version: other}}
+        assert {:error, :offline_cache_miss} = Data.acquire(other, cache_dir: dir, offline: true)
+
+        # A damaged entry is passed over and left as it is.
+        File.write!(committed.path, "damaged")
+        assert {:error, :offline_cache_miss} = Data.acquire(asked, cache_dir: dir, offline: true)
+        assert File.read!(committed.path) == "damaged"
+      end
+    end
+
+    test "is the same as one with an empty version", %{tmp_dir: root} do
+      {:ok, request} = Data.request(final_product(), [:direct])
+      client = by_host(%{}, {:ok, 200, [], :zlib.gzip(sp3(@date))})
+      empty = %{request | identity: %{request.identity | format_version: ""}}
+      assert {:ok, result} = Data.acquire(empty, cache_dir: root, http_client: client)
+      assert result.provenance.requested_identity == request.identity
+      assert {:ok, again} = Data.acquire(request, cache_dir: root, offline: true)
+      assert again.path == result.path
+
+      assert Distribution.cache_path(empty.identity, :direct, cache_dir: root) ==
+               Distribution.cache_path(request.identity, :direct, cache_dir: root)
+    end
+  end
+
+  # --- helpers --------------------------------------------------------------
+
+  defp version_cases do
+    {:ok, ionex_product} = Data.predicted_ionex(:cod_prd1, @date)
+    {:ok, ionex_open} = Data.identity(ionex_product)
+    {:ok, sp3_product} = Data.ops_ultra_sp3(:esa_ult, ~D[2026-10-30], issue: "1800")
+    {:ok, sp3_open} = Data.identity(sp3_product)
+
+    [
+      {ionex_open, %{ionex_open | format_version: "IONEX-1.0"}, %{ionex_open | format_version: "IONEX-1.1"}},
+      {sp3_open, %{sp3_open | format_version: "SP3-c"}, %{sp3_open | format_version: "SP3-d"}}
+    ]
+  end
+
+  defp final_product do
+    {:ok, product} = Data.mgex_sp3(:cod, @date)
+    product
+  end
+
+  defp rapid_ionex do
+    {:ok, product} = Data.rapid_ionex(@date)
+    product
+  end
+
+  defp final_identity do
+    {:ok, identity} = Data.identity(final_product())
+    identity
+  end
+
+  defp acquire_cddis(root, client, auth) do
+    {:ok, request} = Data.request(final_product(), [:nasa_cddis])
+    Data.acquire(request, cache_dir: root, http_client: client, earthdata_auth: auth, retries: 1)
+  end
+
+  defp redirect(location), do: {:ok, 302, [{"location", location}], ""}
+  defp redirect(location, cookie), do: {:ok, 302, [{"location", location}, {"set-cookie", cookie}], ""}
+
+  # A client that answers with `answer.(url, headers)` and sends each request to the test.
+  defp recording(answer) do
+    parent = self()
+
+    fn url, opts ->
+      headers = Map.new(Keyword.fetch!(opts, :headers))
+      send(parent, {:request, url, headers})
+      answer.(url, headers)
+    end
+  end
+
+  defp requests do
+    receive do
+      {:request, url, headers} -> [{url, headers} | requests()]
+    after
+      0 -> []
+    end
+  end
+
+  defp assert_no_secret(value) do
+    text = if is_binary(value), do: value, else: inspect(value, limit: :infinity)
+    refute text =~ "secret"
+  end
+
+  defp by_host(answers, otherwise) do
+    fn url, _opts -> Map.get(answers, URI.parse(url).host, otherwise) end
+  end
+
+  # A client that answers with `answer.(url, identity)`, the center and issue of the file asked for.
+  defp client_for(answer) do
+    fn url, _opts -> answer.(url, ultra_file(url)) end
+  end
+
+  @files %{"ESA0" => {"esa_ult", "ESOC"}, "IGS0" => {"igs_ult", "IGS"}, "GFZ0" => {"gfz_ult", "GFZ"}}
+
+  defp ultra_file(url) do
+    <<token::binary-size(4), _line::binary-size(7), year::binary-size(4), day::binary-size(3), issue::binary-size(4),
+      "_", span::binary-size(3), "_", sample::binary-size(3), _rest::binary>> =
+      url |> Path.basename() |> String.replace(~r/^(.{4}).*?_(\d{11})/, "\\1_______\\2")
+
+    {center, agency} = Map.fetch!(@files, token)
+
+    %{
+      analysis_center: center,
+      agency: agency,
+      date: Date.add(Date.new!(String.to_integer(year), 1, 1), String.to_integer(day) - 1),
+      issue: issue,
+      span_s: String.to_integer(binary_part(span, 0, 2)) * 86_400,
+      sample_s: String.to_integer(binary_part(sample, 0, 2)) * 60
+    }
+  end
+
+  defp ultra(file) do
+    :zlib.gzip(
+      ExactSp3Fixture.build(file.date,
+        issue: file.issue,
+        span_s: file.span_s,
+        sample_s: file.sample_s,
+        agency: file.agency
+      )
+    )
+  end
+
+  defp issue_opts(root, issues) do
+    client =
+      client_for(fn _url, file ->
+        if file.issue in Map.fetch!(issues, file.analysis_center) and file.date == @date,
+          do: {:ok, 200, [], ultra(file)},
+          else: {:ok, 404, [], ""}
+      end)
+
+    [cache_dir: root, http_client: client, retries: 1, min_agree: 1]
+  end
+
+  defp sp3(date), do: ExactSp3Fixture.build(date, agency: "AIUB")
+
+  defp ionex(date) do
+    {lines, _map_count} =
+      @ionex_fixture
+      |> File.read!()
+      |> String.split("\n")
+      |> Enum.map_reduce(0, fn line, map_count ->
+        if line |> String.trim_trailing() |> String.ends_with?("EPOCH OF CURRENT MAP") do
+          prefix =
+            [date.year, date.month, date.day, map_count, 0, 0]
+            |> Enum.map_join(&(&1 |> Integer.to_string() |> String.pad_leading(6)))
+
+          {prefix <> String.slice(line, 36..-1//1), map_count + 1}
+        else
+          {line, map_count}
+        end
+      end)
+
+    Enum.join(lines, "\n")
+  end
+end
