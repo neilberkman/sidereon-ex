@@ -3,6 +3,8 @@ defmodule Sidereon.GNSS.NMEA do
   NMEA 0183 parsing, epoch accumulation, and GGA writing.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.GNSS.NMEA
   alias Sidereon.NIF
   alias Sidereon.NifCall
@@ -337,6 +339,7 @@ defmodule Sidereon.GNSS.NMEA do
   Create an incremental accumulator for chunked NMEA streams.
   """
   @spec accumulator(keyword()) :: {:ok, Accumulator.t()} | {:error, term()}
+  @option_keys [:date, :max_sentences_per_epoch]
   def accumulator(opts \\ []) do
     date = accumulator_date(Keyword.get(opts, :date))
     max_sentences = Keyword.get(opts, :max_sentences_per_epoch, 0)

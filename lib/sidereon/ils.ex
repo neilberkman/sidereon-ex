@@ -16,9 +16,11 @@ defmodule Sidereon.ILS do
     `Sidereon.ILS.max_lambda_search_iterations/0`.
     """
 
+    use Sidereon.Validation.OptionKeys
+
     defstruct [:iteration_limit]
 
-    @type t :: %__MODULE__{iteration_limit: pos_integer()}
+    @type t :: %__MODULE__{iteration_limit: pos_integer() | nil}
 
     @doc "Return the default LAMBDA search options."
     @spec default() :: t()
@@ -26,6 +28,7 @@ defmodule Sidereon.ILS do
 
     @doc "Build LAMBDA search options from keyword overrides."
     @spec new(keyword()) :: t()
+    @option_keys {[:iteration_limit], raise: true}
     def new(opts \\ []) when is_list(opts) do
       opts = Keyword.validate!(opts, iteration_limit: CoreDefaults.get(:lambda_search, :iteration_limit))
       %__MODULE__{iteration_limit: Keyword.fetch!(opts, :iteration_limit)}

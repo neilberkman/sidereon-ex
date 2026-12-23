@@ -20,9 +20,12 @@ defmodule Sidereon.Bodies do
   tuple.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.CoreDefaults
   alias Sidereon.NIF
   alias Sidereon.UtcDateTime
+  alias Sidereon.Validation.Numbers
 
   @type station ::
           {number(), number(), number()}
@@ -39,19 +42,21 @@ defmodule Sidereon.Bodies do
   @doc """
   Topocentric azimuth/elevation/range of the Sun from a site.
   """
-  @spec sun_az_el(station(), time()) :: {:ok, az_el()} | {:error, atom()}
+  @spec sun_az_el(station(), time()) :: {:ok, az_el()} | {:error, atom() | {:invalid_input, :station}}
   def sun_az_el(station, time) do
-    {lat, lon, alt} = station_parts(station)
-    NIF.bodies_sun_az_el(lat, lon, alt, UtcDateTime.to_nif_tuple(time)) |> decode_az_el()
+    with {:ok, {lat, lon, alt}} <- station_parts(station) do
+      NIF.bodies_sun_az_el(lat, lon, alt, UtcDateTime.to_nif_tuple(time)) |> decode_az_el()
+    end
   end
 
   @doc """
   Topocentric azimuth/elevation/range of the Moon from a site.
   """
-  @spec moon_az_el(station(), time()) :: {:ok, az_el()} | {:error, atom()}
+  @spec moon_az_el(station(), time()) :: {:ok, az_el()} | {:error, atom() | {:invalid_input, :station}}
   def moon_az_el(station, time) do
-    {lat, lon, alt} = station_parts(station)
-    NIF.bodies_moon_az_el(lat, lon, alt, UtcDateTime.to_nif_tuple(time)) |> decode_az_el()
+    with {:ok, {lat, lon, alt}} <- station_parts(station) do
+      NIF.bodies_moon_az_el(lat, lon, alt, UtcDateTime.to_nif_tuple(time)) |> decode_az_el()
+    end
   end
 
   @doc """
@@ -61,26 +66,24 @@ defmodule Sidereon.Bodies do
   `[0, 1]` (0 = new, 1 = full) and the Sun-Moon-observer phase angle in degrees.
   """
   @spec moon_illumination(station(), time()) ::
-          {:ok, %{illuminated_fraction: float(), phase_angle_deg: float()}} | {:error, atom()}
+          {:ok, %{illuminated_fraction: float(), phase_angle_deg: float()}}
+          | {:error, atom() | {:invalid_input, :station}}
   def moon_illumination(station, time) do
-    {lat, lon, alt} = station_parts(station)
-
-    case NIF.bodies_moon_illumination(lat, lon, alt, UtcDateTime.to_nif_tuple(time)) do
-      {:ok, {fraction, phase_angle_deg}} ->
-        {:ok, %{illuminated_fraction: fraction, phase_angle_deg: phase_angle_deg}}
-
-      {:error, _reason} = err ->
-        err
+    with {:ok, {lat, lon, alt}} <- station_parts(station),
+         {:ok, {fraction, phase_angle_deg}} <-
+           NIF.bodies_moon_illumination(lat, lon, alt, UtcDateTime.to_nif_tuple(time)) do
+      {:ok, %{illuminated_fraction: fraction, phase_angle_deg: phase_angle_deg}}
     end
   end
 
   @doc """
   Topocentric geometric Moon (disk-center) elevation at a site, degrees.
   """
-  @spec moon_elevation_deg(station(), time()) :: {:ok, float()} | {:error, atom()}
+  @spec moon_elevation_deg(station(), time()) :: {:ok, float()} | {:error, atom() | {:invalid_input, :station}}
   def moon_elevation_deg(station, time) do
-    {lat, lon, alt} = station_parts(station)
-    NIF.bodies_moon_elevation_deg(lat, lon, alt, UtcDateTime.to_nif_tuple(time))
+    with {:ok, {lat, lon, alt}} <- station_parts(station) do
+      NIF.bodies_moon_elevation_deg(lat, lon, alt, UtcDateTime.to_nif_tuple(time))
+    end
   end
 
   @doc """
@@ -97,21 +100,25 @@ defmodule Sidereon.Bodies do
   Returns `{:ok, [%{time: DateTime, kind: :rising | :setting, elevation_deg:}]}`.
   """
   @spec find_moon_elevation_crossings(station(), time(), time(), keyword()) ::
-          {:ok, [event()]} | {:error, atom()}
+          {:ok, [event()]} | {:error, atom() | {:invalid_input, :station} | {:invalid_option, atom()}}
+  @option_keys [:elevation_threshold_deg, :step_seconds, :time_tolerance_seconds]
   def find_moon_elevation_crossings(station, start_time, end_time, opts \\ []) do
-    {lat, lon, alt} = station_parts(station)
-
-    NIF.bodies_find_moon_elevation_crossings(
-      lat,
-      lon,
-      alt,
-      UtcDateTime.to_nif_tuple(start_time),
-      UtcDateTime.to_nif_tuple(end_time),
-      Keyword.get(opts, :elevation_threshold_deg, CoreDefaults.get(:moon_events, :elevation_threshold_deg)) / 1.0,
-      Keyword.get(opts, :step_seconds, CoreDefaults.get(:moon_events, :step_seconds)) / 1.0,
-      Keyword.get(opts, :time_tolerance_seconds, CoreDefaults.get(:moon_events, :time_tolerance_seconds)) / 1.0
-    )
-    |> decode_events()
+    with {:ok, {lat, lon, alt}} <- station_parts(station),
+         {:ok, threshold} <- event_option(opts, :elevation_threshold_deg),
+         {:ok, step} <- event_option(opts, :step_seconds),
+         {:ok, tolerance} <- event_option(opts, :time_tolerance_seconds) do
+      NIF.bodies_find_moon_elevation_crossings(
+        lat,
+        lon,
+        alt,
+        UtcDateTime.to_nif_tuple(start_time),
+        UtcDateTime.to_nif_tuple(end_time),
+        threshold,
+        step,
+        tolerance
+      )
+      |> decode_events()
+    end
   end
 
   @doc """
@@ -126,28 +133,37 @@ defmodule Sidereon.Bodies do
   Returns `{:ok, [%{time: DateTime, kind: :upper | :lower, elevation_deg:}]}`.
   """
   @spec find_moon_transits(station(), time(), time(), keyword()) ::
-          {:ok, [event()]} | {:error, atom()}
+          {:ok, [event()]} | {:error, atom() | {:invalid_input, :station} | {:invalid_option, atom()}}
+  @option_keys [:step_seconds, :time_tolerance_seconds]
   def find_moon_transits(station, start_time, end_time, opts \\ []) do
-    {lat, lon, alt} = station_parts(station)
-
-    NIF.bodies_find_moon_transits(
-      lat,
-      lon,
-      alt,
-      UtcDateTime.to_nif_tuple(start_time),
-      UtcDateTime.to_nif_tuple(end_time),
-      Keyword.get(opts, :step_seconds, CoreDefaults.get(:moon_events, :step_seconds)) / 1.0,
-      Keyword.get(opts, :time_tolerance_seconds, CoreDefaults.get(:moon_events, :time_tolerance_seconds)) / 1.0
-    )
-    |> decode_events()
+    with {:ok, {lat, lon, alt}} <- station_parts(station),
+         {:ok, step} <- event_option(opts, :step_seconds),
+         {:ok, tolerance} <- event_option(opts, :time_tolerance_seconds) do
+      NIF.bodies_find_moon_transits(
+        lat,
+        lon,
+        alt,
+        UtcDateTime.to_nif_tuple(start_time),
+        UtcDateTime.to_nif_tuple(end_time),
+        step,
+        tolerance
+      )
+      |> decode_events()
+    end
   end
 
   # --- marshalling ----------------------------------------------------------
 
-  defp station_parts({lat, lon, alt}) when is_number(lat) and is_number(lon) and is_number(alt),
-    do: {lat / 1.0, lon / 1.0, alt / 1.0}
+  defp station_parts({_lat, _lon, _alt} = station),
+    do: Numbers.finite_vec3(station, on_error: fn _ -> {:invalid_input, :station} end)
 
-  defp station_parts(%{latitude_deg: lat, longitude_deg: lon, altitude_km: alt}), do: {lat / 1.0, lon / 1.0, alt / 1.0}
+  defp station_parts(%{latitude_deg: lat, longitude_deg: lon, altitude_km: alt}), do: station_parts({lat, lon, alt})
+
+  defp event_option(opts, key) do
+    Numbers.finite_float(Keyword.get(opts, key, CoreDefaults.get(:moon_events, key)),
+      on_error: fn _ -> {:invalid_option, key} end
+    )
+  end
 
   defp decode_az_el({:ok, {azimuth_deg, elevation_deg, range_km}}),
     do: {:ok, %{azimuth_deg: azimuth_deg, elevation_deg: elevation_deg, range_km: range_km}}
@@ -175,7 +191,9 @@ defmodule Sidereon.Bodies do
 
   @doc "Return geocentric GCRS Sun and Moon positions in metres from Julian centuries of TT."
   @spec sun_moon_gcrs(number()) :: {:ok, {vector(), vector()}} | {:error, SunMoonError.t()}
-  def sun_moon_gcrs(epoch), do: NIF.bodies_sun_moon_gcrs(epoch / 1.0) |> decode_celestial()
+  def sun_moon_gcrs(epoch) do
+    with {:ok, epoch} <- celestial_epoch(epoch), do: NIF.bodies_sun_moon_gcrs(epoch) |> decode_celestial()
+  end
 
   @doc "Return geocentric GCRS Sun and Moon positions in metres at a UTC instant."
   @spec sun_moon_gcrs_at(time()) :: {:ok, {vector(), vector()}} | {:error, SunMoonError.t()}
@@ -183,11 +201,21 @@ defmodule Sidereon.Bodies do
 
   @doc "Return geocentric GCRS Sun and Moon positions in metres at TDB seconds past J2000."
   @spec sun_moon_gcrs_at_tdb_seconds(number()) :: {:ok, {vector(), vector()}} | {:error, SunMoonError.t()}
-  def sun_moon_gcrs_at_tdb_seconds(epoch),
-    do: NIF.bodies_sun_moon_gcrs_at_tdb_seconds(epoch / 1.0) |> decode_celestial()
+  def sun_moon_gcrs_at_tdb_seconds(epoch) do
+    with {:ok, epoch} <- celestial_epoch(epoch),
+         do: NIF.bodies_sun_moon_gcrs_at_tdb_seconds(epoch) |> decode_celestial()
+  end
 
   @typedoc "Cartesian components in metres."
   @type vector :: {float(), float(), float()}
+  defp celestial_epoch(epoch) do
+    Numbers.finite_float(epoch,
+      on_error: fn _ ->
+        %SunMoonError{kind: :invalid_input, detail: %{field: :epoch}, message: "epoch is not a finite number"}
+      end
+    )
+  end
+
   defp decode_celestial({:ok, _} = result), do: result
   defp decode_celestial({:error, fields}), do: {:error, struct!(SunMoonError, fields)}
 end

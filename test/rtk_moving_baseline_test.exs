@@ -108,4 +108,14 @@ defmodule Sidereon.GNSS.RTK.MovingBaselineTest do
       assert_in_delta solution.baseline_length_m, truth_len, 1.0e-6
     end
   end
+
+  test "unknown names in the options and in the settings inside them are refused" do
+    epochs = Enum.map(@bases, &synth_epoch(&1, @truth))
+    refused = {:error, {:invalid_option, :unheard_of}}
+    assert MovingBaseline.solve_epochs(epochs, Map.put(opts(), :unheard_of, 1)) == refused
+
+    for key <- [:model, :float, :fixed] do
+      assert MovingBaseline.solve_epochs(epochs, Map.update!(opts(), key, &Map.put(&1, :unheard_of, 1))) == refused
+    end
+  end
 end

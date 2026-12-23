@@ -42,9 +42,13 @@ defmodule Sidereon.GNSS.Bias do
     * `{:error, :invalid_epoch}` - the query epoch cannot be converted.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.GNSS.Time
   alias Sidereon.NIF
   alias Sidereon.NifCall
+
+  @load_code_dcb_keys [:month, :pair, :policy, :receiver_system, :time_scale, :year]
 
   defmodule Set do
     @moduledoc """
@@ -159,33 +163,41 @@ defmodule Sidereon.GNSS.Bias do
   @type lookup :: {:ok, float(), provenance()} | {:error, lookup_error() | term()}
 
   @spec load_bias_sinex(Path.t(), keyword()) :: {:ok, Set.t()} | {:error, error_reason()}
+  @option_keys [:policy]
   def load_bias_sinex(path, opts \\ []), do: load_resource(:bias_load_sinex, [path, policy(opts)])
 
   @spec load_bias_sinex_lossy(Path.t(), keyword()) ::
           {:ok, Set.t(), map()} | {:error, error_reason()}
+  @option_keys [:policy]
   def load_bias_sinex_lossy(path, opts \\ []), do: load_lossy(:bias_load_sinex_lossy, [path, policy(opts)])
 
   @spec parse_bias_sinex(binary(), keyword()) :: {:ok, Set.t()} | {:error, error_reason()}
+  @option_keys [:policy]
   def parse_bias_sinex(bytes, opts \\ []), do: load_resource(:bias_parse_sinex, [bytes, policy(opts)])
 
   @spec parse_bias_sinex_lossy(binary(), keyword()) ::
           {:ok, Set.t(), map()} | {:error, error_reason()}
+  @option_keys [:policy]
   def parse_bias_sinex_lossy(bytes, opts \\ []), do: load_lossy(:bias_parse_sinex_lossy, [bytes, policy(opts)])
 
   @spec load_code_dcb(Path.t(), keyword()) :: {:ok, Set.t()} | {:error, error_reason()}
+  @option_keys @load_code_dcb_keys
   def load_code_dcb(path, opts \\ []), do: load_resource(:bias_load_code_dcb, [path, dcb_options(opts), policy(opts)])
 
   @spec load_code_dcb_lossy(Path.t(), keyword()) ::
           {:ok, Set.t(), map()} | {:error, error_reason()}
+  @option_keys @load_code_dcb_keys
   def load_code_dcb_lossy(path, opts \\ []),
     do: load_lossy(:bias_load_code_dcb_lossy, [path, dcb_options(opts), policy(opts)])
 
   @spec parse_code_dcb(binary(), keyword()) :: {:ok, Set.t()} | {:error, error_reason()}
+  @option_keys @load_code_dcb_keys
   def parse_code_dcb(bytes, opts \\ []),
     do: load_resource(:bias_parse_code_dcb, [bytes, dcb_options(opts), policy(opts)])
 
   @spec parse_code_dcb_lossy(binary(), keyword()) ::
           {:ok, Set.t(), map()} | {:error, error_reason()}
+  @option_keys @load_code_dcb_keys
   def parse_code_dcb_lossy(bytes, opts \\ []),
     do: load_lossy(:bias_parse_code_dcb_lossy, [bytes, dcb_options(opts), policy(opts)])
 

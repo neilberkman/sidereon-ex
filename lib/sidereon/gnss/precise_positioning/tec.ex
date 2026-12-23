@@ -1,6 +1,10 @@
 defmodule Sidereon.GNSS.PrecisePositioning.TEC do
   @moduledoc "Dual-frequency slant and vertical TEC estimation delegated to the core."
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.NIF
+
+  @config_keys [:shell_height_m, :earth_radius_m]
 
   defmodule Error do
     @moduledoc "A TEC refusal with a stable core variant and display text."
@@ -50,14 +54,17 @@ defmodule Sidereon.GNSS.PrecisePositioning.TEC do
     do: map_estimate(NIF.pp_tec_estimate_phase(observation_term(observation)), :phase_geometry_free_m)
 
   @doc "Compute the core thin-shell mapping function."
+  @option_keys {@config_keys, other: true}
   def thin_shell_mapping_function(elevation_rad, config \\ config()),
     do: normalize(NIF.pp_tec_mapping(elevation_rad / 1, config_term(config)))
 
   @doc "Map slant TECU to vertical TECU."
+  @option_keys {@config_keys, other: true}
   def vertical_tec_from_slant_tec(slant, elevation_rad, config \\ config()),
     do: normalize(NIF.pp_tec_vertical(slant / 1, elevation_rad / 1, config_term(config)))
 
   @doc "Level one continuous code/phase TEC arc."
+  @option_keys {@config_keys, other: true}
   def level_slant_tec_arc(samples, config \\ config()) do
     terms = Enum.map(samples, &{&1.code_slant_tec_tecu / 1, &1.phase_slant_tec_tecu / 1, &1.elevation_rad / 1})
 
@@ -84,6 +91,7 @@ defmodule Sidereon.GNSS.PrecisePositioning.TEC do
   end
 
   @doc "Compute an ionospheric pierce point on the configured shell."
+  @option_keys {@config_keys, other: true}
   def ionospheric_pierce_point(lat, lon, elevation, azimuth, config \\ config()) do
     case NIF.pp_tec_pierce_point(lat / 1, lon / 1, elevation / 1, azimuth / 1, config_term(config)) do
       {:ok, {latr, lonr, latd, lond, angle, height}} ->
@@ -103,6 +111,7 @@ defmodule Sidereon.GNSS.PrecisePositioning.TEC do
   end
 
   @doc "Estimate leveled slant and vertical TEC over ordered epochs."
+  @option_keys {@config_keys, other: true}
   def estimate_tec(epochs, config \\ config()) do
     terms =
       Enum.map(epochs, fn epoch ->

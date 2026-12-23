@@ -31,6 +31,8 @@ defmodule Sidereon.CCSDS.OPM do
       {:ok, opm2} = Sidereon.CCSDS.OPM.parse(xml)
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.CCSDS.Error
   alias Sidereon.CCSDS.OPM
   alias Sidereon.NIF
@@ -48,7 +50,7 @@ defmodule Sidereon.CCSDS.OPM do
   reader returns it unchanged, or (writers only) fields that do not form a
   message, such as a covariance without exactly 21 lower-triangle values.
   """
-  @type error :: Error.opm()
+  @type error :: Error.opm() | {:invalid_option, atom()}
 
   defmodule Metadata do
     @moduledoc """
@@ -312,6 +314,7 @@ defmodule Sidereon.CCSDS.OPM do
     * `:format` - `:kvn` (default) or `:xml`
   """
   @spec encode(t(), keyword()) :: {:ok, String.t()} | {:error, error()}
+  @option_keys [:format]
   def encode(opm, opts \\ [])
 
   def encode(%__MODULE__{} = opm, opts) do

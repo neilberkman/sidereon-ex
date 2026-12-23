@@ -80,6 +80,8 @@ defmodule Sidereon.GNSS.DGNSS do
   propagate it, even though `Sidereon.GNSS.Observables` exposes `range_rate_m_s`.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.GNSS.Core.Types
   alias Sidereon.GNSS.Positioning
   alias Sidereon.GNSS.Positioning.Decode
@@ -109,7 +111,12 @@ defmodule Sidereon.GNSS.DGNSS do
     :beidou_klobuchar,
     :galileo_nequick,
     :nequick_g_arithmetic,
-    :sbas_iono_grid
+    :sbas_iono_grid,
+    :pressure_hpa,
+    :temperature_k,
+    :relative_humidity,
+    :klobuchar_alpha,
+    :klobuchar_beta
   ]
 
   @doc """
@@ -142,6 +149,7 @@ defmodule Sidereon.GNSS.DGNSS do
   """
   @spec corrections(SP3.t(), position(), [observation()], NaiveDateTime.t(), keyword()) ::
           {:ok, corrections()} | {:error, term()}
+  @option_keys []
   def corrections(source, base_position, base_observations, epoch, opts \\ [])
 
   def corrections(%SP3{} = source, base_position, base_observations, %NaiveDateTime{} = epoch, _opts)
@@ -205,14 +213,16 @@ defmodule Sidereon.GNSS.DGNSS do
   and Huber IRLS options (`:huber`, plus `:huber_k`, `:huber_sigma`,
   `:huber_max_iter`, and `:huber_outer_tol_m` when `huber: true`) are passed
   through; inactive `:huber_*` tuning keys when `huber: false` are refused with
-  `{:error, {:invalid_option, key}}`, and atmosphere-model selectors
-  (`:troposphere_model`, `:galileo_ionosphere`, `:beidou_klobuchar`,
-  `:galileo_nequick`, `:nequick_g_arithmetic`, `:sbas_iono_grid`) are refused with
+  `{:error, {:invalid_option, key}}`, and the options of the atmosphere terms
+  (`:ionosphere` and `:troposphere` other than `false`, `:troposphere_model`,
+  `:galileo_ionosphere`, `:klobuchar_alpha`, `:klobuchar_beta`,
+  `:beidou_klobuchar`, `:galileo_nequick`, `:nequick_g_arithmetic`,
+  `:sbas_iono_grid`, `:pressure_hpa`, `:temperature_k` and
+  `:relative_humidity`) are refused with
   `{:error, {:unsupported_option, key}}`. So are the options that the core's
   differential solve does not take: `:max_pdop`, `:max_gdop`,
   `:min_plausible_radius_m`, `:max_plausible_radius_m`,
-  `:max_converged_residual_rms_m`, `:coarse_search` and `:robust`. Any meteorology/Klobuchar options have
-  no effect since the atmosphere terms are disabled. The result is a `Sidereon.GNSS.Positioning.Solution` paired with the
+  `:max_converged_residual_rms_m`, `:coarse_search` and `:robust`. The result is a `Sidereon.GNSS.Positioning.Solution` paired with the
   baseline, exactly as a corrected-pseudorange `Sidereon.GNSS.Positioning.solve/4`
   would produce. The current public receive-time argument is a `NaiveDateTime`
   compatibility input: the facade sends its J2000-seconds `f64` mirror to the
@@ -244,6 +254,18 @@ defmodule Sidereon.GNSS.DGNSS do
           NaiveDateTime.t(),
           keyword()
         ) :: {:ok, map()} | {:error, term()}
+  @option_keys [
+    :huber,
+    :huber_k,
+    :huber_max_iter,
+    :huber_outer_tol_m,
+    :huber_sigma,
+    :initial_guess,
+    :pseudorange_code,
+    :qzss_clock,
+    :with_geodetic
+    | [:ionosphere, :troposphere] ++ @unsupported_position_options ++ Positioning.solve_policy_options()
+  ]
   def position(source, base_position, base_observations, rover_observations, epoch, opts \\ [])
 
   def position(%SP3{} = source, base_position, base_observations, rover_observations, %NaiveDateTime{} = epoch, opts)
@@ -255,7 +277,8 @@ defmodule Sidereon.GNSS.DGNSS do
          :ok <- validate_observations(rover_observations, :invalid_rover_observations),
          :ok <- non_empty(rover_observations, :empty_rover_observations),
          :ok <- reject_unsupported_options(opts),
-         :ok <- Positioning.refuse_stated(opts, Positioning.solve_policy_options() -- [:huber]),
+         :ok <-
+           Positioning.refuse_stated(opts, [:ionosphere, :troposphere | Positioning.solve_policy_options() -- [:huber]]),
          {:ok, initial_guess} <-
            Numbers.finite_tuple4(Keyword.get(opts, :initial_guess, @default_initial_guess),
              on_error: fn _ -> {:invalid_option, :initial_guess} end

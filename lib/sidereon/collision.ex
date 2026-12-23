@@ -13,10 +13,13 @@ defmodule Sidereon.Collision do
   the method, marshals across the NIF, and packages the `%Result{}`.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.Collision.Result
   alias Sidereon.CoreDefaults
   alias Sidereon.Covariance
   alias Sidereon.NIF
+  alias Sidereon.Validation.Numbers
 
   @type params :: %{
           r1: {float(), float(), float()},
@@ -51,7 +54,9 @@ defmodule Sidereon.Collision do
 
   Returns `{:ok, %Result{}}` or `{:error, reason}`.
   """
-  @spec probability(params(), keyword()) :: {:ok, Result.t()} | {:error, String.t()}
+  @spec probability(params(), keyword()) ::
+          {:ok, Result.t()} | {:error, String.t() | {:invalid_option, atom()} | {:invalid_input, atom()}}
+  @option_keys [:method]
   def probability(params, opts \\ []) do
     %{cov1: cov1, cov2: cov2} = params
 
@@ -110,22 +115,26 @@ defmodule Sidereon.Collision do
     %{r1: r1, v1: v1, cov1: cov1, r2: r2, v2: v2, cov2: cov2, hard_body_radius_km: hbr} = params
     {_, result_method} = Map.fetch!(@methods, core_method)
 
-    case NIF.collision_probability(r1, v1, cov1, r2, v2, cov2, hbr, core_method) do
-      {:ok, {pc, miss_km, relative_speed_km_s, sigma_x_km, sigma_z_km}} ->
-        {:ok,
-         %Result{
-           pc: pc,
-           miss_km: miss_km,
-           relative_speed_km_s: relative_speed_km_s,
-           sigma_x_km: sigma_x_km,
-           sigma_z_km: sigma_z_km,
-           method: result_method
-         }}
-
-      {:error, reason} ->
-        {:error, conjunction_reason(reason)}
+    with {:ok, hbr} <- Numbers.finite_float(hbr, on_error: fn _ -> {:invalid_input, :hard_body_radius_km} end) do
+      r1
+      |> NIF.collision_probability(v1, cov1, r2, v2, cov2, hbr, core_method)
+      |> decode(result_method)
     end
   end
+
+  defp decode({:ok, {pc, miss_km, relative_speed_km_s, sigma_x_km, sigma_z_km}}, method) do
+    {:ok,
+     %Result{
+       pc: pc,
+       miss_km: miss_km,
+       relative_speed_km_s: relative_speed_km_s,
+       sigma_x_km: sigma_x_km,
+       sigma_z_km: sigma_z_km,
+       method: method
+     }}
+  end
+
+  defp decode({:error, reason}, _method), do: {:error, conjunction_reason(reason)}
 
   # The core returns the zero-relative-velocity case as the `:undefined_frame`
   # atom; surface it as this module's documented string reason.

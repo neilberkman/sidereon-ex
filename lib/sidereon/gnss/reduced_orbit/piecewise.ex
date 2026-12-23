@@ -40,6 +40,9 @@ defmodule Sidereon.GNSS.ReducedOrbit.Piecewise do
   or after `t1` returns `{:error, :out_of_range}`.
 
   """
+
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.GNSS.Core.Epoch
   alias Sidereon.GNSS.Core.Native
   alias Sidereon.GNSS.Core.Validation
@@ -104,6 +107,7 @@ defmodule Sidereon.GNSS.ReducedOrbit.Piecewise do
   `{:error, {:too_few_samples, 0, #{@min_samples}}}`.
   """
   @spec fit([{epoch(), {number(), number(), number()}}], keyword()) :: {:ok, t()} | {:error, term()}
+  @option_keys [:frame, :model, :segment_s, :time_scale, :window]
   def fit(samples, opts \\ []) when is_list(samples) do
     with {:ok, {t0, t1}} <- Epoch.fetch_window(opts),
          {:ok, segment_s} <- validate_segment_s(Keyword.get(opts, :segment_s)),
@@ -264,6 +268,7 @@ defmodule Sidereon.GNSS.ReducedOrbit.Piecewise do
   An epoch outside the full span returns `{:error, :out_of_range}`.
   """
   @spec position(t(), epoch(), keyword()) :: {:ok, ReducedOrbit.vec3()} | {:error, term()}
+  @option_keys [:frame]
   def position(%__MODULE__{} = pw, epoch, opts \\ []) do
     with {:ok, frame} <- frame_string(Keyword.get(opts, :frame, :ecef)) do
       case Native.safe_nif(fn ->
@@ -294,6 +299,7 @@ defmodule Sidereon.GNSS.ReducedOrbit.Piecewise do
   returns `{:error, :out_of_range}`.
   """
   @spec position_velocity(t(), epoch(), keyword()) :: {:ok, map()} | {:error, term()}
+  @option_keys [:frame]
   def position_velocity(%__MODULE__{} = pw, epoch, opts \\ []) do
     with {:ok, frame} <- frame_string(Keyword.get(opts, :frame, :ecef)) do
       case Native.safe_nif(fn ->
@@ -370,6 +376,7 @@ defmodule Sidereon.GNSS.ReducedOrbit.Piecewise do
   """
   @spec drift(t(), [{epoch(), {number(), number(), number()}}], keyword()) :: {:ok, map()} | {:error, term()}
 
+  @option_keys [:threshold_m]
   def drift(%__MODULE__{} = pw, samples, opts) when is_list(samples) do
     run_drift(pw, samples, length(samples), opts)
   end

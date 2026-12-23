@@ -62,6 +62,8 @@ defmodule Sidereon.GNSS.Navigation.LNAV do
 
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.GNSS.Navigation.LNAV.Ephemeris
 
   @doc """
@@ -210,6 +212,7 @@ defmodule Sidereon.GNSS.Navigation.LNAV do
   """
   @spec encode(Ephemeris.t(), keyword()) ::
           {:ok, %{1 => [0 | 1], 2 => [0 | 1], 3 => [0 | 1]}} | {:error, term()}
+  @option_keys [:alert, :anti_spoof, :integrity, :tlm_message, :tow]
   def encode(%Ephemeris{} = params, opts \\ []) do
     # Field order mirrors the Rust `LnavParams` decode order; `nil`-defaults match
     # the historical clock/ephemeris optional-field semantics.

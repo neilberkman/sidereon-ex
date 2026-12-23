@@ -8,6 +8,8 @@ defmodule Sidereon.ClockStability do
   times are seconds.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias __MODULE__.Curve
   alias __MODULE__.Curves
   alias __MODULE__.PowerLawNoiseFit
@@ -258,6 +260,7 @@ defmodule Sidereon.ClockStability do
     * `:gap_policy` - `:reject` or `:omit_terms` for gapped series.
   """
   @spec compute_allan_deviations(series(), number(), keyword()) :: {:ok, Curves.t()} | {:error, allan_error()}
+  @option_keys [:estimators, :gap_policy, :tau_grid]
   def compute_allan_deviations(series, tau0_s, opts \\ []) do
     with {:ok, kind, samples} <- normalize_series(series),
          {:ok, estimator_flags} <- estimator_flags(Keyword.get(opts, :estimators, :standard)),
@@ -305,6 +308,8 @@ defmodule Sidereon.ClockStability do
   """
   @spec fit_power_law_noise(Curve.t(), Curve.t(), keyword() | PowerLawNoiseOptions.t()) ::
           {:ok, PowerLawNoiseFit.t()} | {:error, allan_error()}
+  @option_keys {[:basic_tau_s, :measurement_bandwidth_hz, :min_points_per_octave, :scatter_tolerance, :slope_tolerance],
+                other: true}
   def fit_power_law_noise(%Curve{} = adev, %Curve{} = mdev, opts \\ []) do
     case NIF.clock_fit_power_law_noise(curve_to_nif(adev), curve_to_nif(mdev), power_law_options(opts)) do
       {:ok, fit} -> {:ok, power_law_fit(fit)}

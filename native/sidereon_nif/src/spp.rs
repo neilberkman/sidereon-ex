@@ -2452,6 +2452,7 @@ fn spp_solve_with_fallback<'a>(
     troposphere_model: Term<'a>,
     nequick: Option<NequickArithmeticTerm>,
     extra_iono: Term<'a>,
+    robust: Term<'a>,
 ) -> NifResult<Term<'a>> {
     let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
     let models = decode_models(qzss_clock, troposphere_model)?;
@@ -2470,9 +2471,7 @@ fn spp_solve_with_fallback<'a>(
         pressure_hpa,
         temperature_k,
         relative_humidity,
-        // The fallback entry uses the crate's plain `solve` on both paths, so no
-        // Huber/IRLS reweighting is threaded here.
-        None,
+        decode_robust(robust)?,
     )?;
     set_models(&mut inputs, models.0, models.1);
     inputs.glonass_channels = glonass_channels;

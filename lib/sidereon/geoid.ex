@@ -558,9 +558,11 @@ defmodule Sidereon.Geoid do
   EGM96 1-degree geoid undulation `N` (metres) at a geodetic position in
   radians.
   """
-  @spec undulation(number(), number()) :: float()
+  @spec undulation(number(), number()) :: float() | {:error, {:invalid_input, :position}}
   def undulation(lat_rad, lon_rad) do
-    NIF.geoid_undulation_rad(lat_rad / 1.0, lon_rad / 1.0)
+    with {:ok, {lat_rad, lon_rad}} <-
+           Numbers.finite_pair({lat_rad, lon_rad}, on_error: fn _ -> {:invalid_input, :position} end),
+         do: NIF.geoid_undulation_rad(lat_rad, lon_rad)
   end
 
   @doc """

@@ -5,17 +5,13 @@ use crate::errors;
 use rustler::Error;
 use rustler::{Encoder, Env, NifResult, Term};
 use sidereon_core::astro::forces::{
-    DragParameters, EarthRadiationPressure, SchwarzschildRelativity, SolarRadiationPressure,
+    EarthRadiationPressure, SchwarzschildRelativity, SolarRadiationPressure,
     SolidEarthPoleTideGravity, SolidEarthTideGravity, SphericalHarmonicGravityConfig,
     ThirdBodyGravity, ZonalCoefficients, ZonalDegrees, ZonalGravity,
 };
 use sidereon_core::astro::frames::TdbEarthOrientationProvider;
-use sidereon_core::astro::propagator::{
-    ForceModelComponents, ForceModelKind, IntegratorKind, IntegratorOptions, PropagationContext,
-    StatePropagator,
-};
+use sidereon_core::astro::propagator::{ForceModelComponents, ForceModelKind, PropagationContext};
 use sidereon_core::astro::sgp4::{ElementSet, JulianDate, OpsMode, Satellite};
-use sidereon_core::astro::state::CartesianState;
 use sidereon_core::astro::time::{TimeScale, ValidityMode};
 use sidereon_core::astro::tle::TleElements;
 use std::sync::Arc;
@@ -82,11 +78,10 @@ pub(crate) fn opsmode_from_term<'a>(env: Env<'a>, term: Term<'a>) -> NifResult<O
     OpsMode::from_label(&atom.to_term(env).atom_to_string()?).ok_or(rustler::Error::BadArg)
 }
 
-fn normalized_force_tokens(forces: &[String], legacy: bool) -> Vec<String> {
+fn normalized_force_tokens(forces: &[String]) -> Vec<String> {
     forces
         .iter()
         .map(|force| force.trim().to_ascii_lowercase())
-        .filter(|force| !legacy || !force.is_empty())
         .collect()
 }
 
@@ -96,30 +91,24 @@ fn has_force(tokens: &[String], aliases: &[&str]) -> bool {
         .any(|force| aliases.iter().any(|alias| force == alias))
 }
 
-fn no_composite_perturbations(tokens: &[String], legacy: bool) -> bool {
+fn no_composite_perturbations(tokens: &[String]) -> bool {
     tokens.iter().all(|force| {
         matches!(
             force.as_str(),
-            "twobody" | "two_body" | "two-body" | "j2" | "composite"
-        ) || (!legacy && force == "twobody_j2")
+            "twobody" | "two_body" | "two-body" | "j2" | "twobody_j2" | "composite"
+        )
     })
 }
 
 #[derive(Clone, Copy)]
 enum ForceSelectorMode {
-    Legacy,
     Display,
     Structured,
 }
 
 impl ForceSelectorMode {
-    fn legacy(self) -> bool {
-        matches!(self, Self::Legacy)
-    }
-
     fn core_error(self, error: sidereon_core::astro::error::PropagationError) -> Error {
         match self {
-            Self::Legacy => errors::invalid_input(error),
             Self::Display => Error::Term(Box::new(error.to_string())),
             Self::Structured => crate::force_models::propagation_refusal(error),
         }
@@ -135,7 +124,7 @@ fn srp_from_tokens(
     for token in tokens {
         if let Some(rest) = token.strip_prefix("srp:") {
             let fields: Vec<&str> = rest.split(':').collect();
-            if fields.len() != 2 && (mode.legacy() || fields.len() != 5) {
+            if fields.len() != 2 && fields.len() != 5 {
                 return Err(Error::Term(Box::new(
                     "srp token must be srp:cr:area_to_mass",
                 )));
@@ -281,11 +270,6 @@ pub(crate) fn force_model_kind(forces: &[String]) -> NifResult<ForceModelKind> {
     decode_force_model(forces, ForceSelectorMode::Structured)
 }
 
-/// Keep the released force-list interpretation for propagation and state fits.
-pub(crate) fn legacy_force_model_kind(forces: &[String]) -> NifResult<ForceModelKind> {
-    decode_force_model(forces, ForceSelectorMode::Legacy)
-}
-
 pub(crate) fn covariance_force_model_kind(forces: &[String]) -> NifResult<ForceModelKind> {
     decode_force_model(forces, ForceSelectorMode::Display)
 }
@@ -348,19 +332,12 @@ fn validate_force_tokens(tokens: &[String]) -> NifResult<()> {
 }
 
 fn decode_force_model(forces: &[String], mode: ForceSelectorMode) -> NifResult<ForceModelKind> {
-    let legacy = mode.legacy();
-    let tokens = normalized_force_tokens(forces, legacy);
+    let tokens = normalized_force_tokens(forces);
     let srp = srp_from_tokens(&tokens, mode)?;
-    let earth_radiation = if legacy {
-        None
-    } else {
-        earth_radiation_from_tokens(&tokens, mode)?
-    };
+    let earth_radiation = earth_radiation_from_tokens(&tokens, mode)?;
     let spherical_harmonic = spherical_harmonic_from_tokens(&tokens, mode)?;
     let tide_system = tide_system_from_tokens(&tokens)?;
-    if !legacy {
-        validate_force_tokens(&tokens)?;
-    }
+    validate_force_tokens(&tokens)?;
     let requests_solid_earth_tide =
         has_force(&tokens, &["solid_earth_tide", "solid-earth-tide"]) || tide_system.is_some();
 
@@ -390,7 +367,7 @@ fn decode_force_model(forces: &[String], mode: ForceSelectorMode) -> NifResult<F
         .map_err(|error| mode.core_error(error));
     }
 
-    let wants_j2 = has_force(&tokens, &["j2"]) || (!legacy && has_force(&tokens, &["twobody_j2"]));
+    let wants_j2 = has_force(&tokens, &["j2", "twobody_j2"]);
     let wants_full_zonal = has_force(
         &tokens,
         &["j2_j6", "j2-j6", "zonal", "zonal_j2_j6", "zonals"],
@@ -414,7 +391,7 @@ fn decode_force_model(forces: &[String], mode: ForceSelectorMode) -> NifResult<F
         || srp.is_some()
         || earth_radiation.is_some();
 
-    if wants_j2 && no_composite_perturbations(&tokens, legacy) {
+    if wants_j2 && no_composite_perturbations(&tokens) {
         return Ok(ForceModelKind::two_body_j2());
     }
     if !wants_composite && !wants_j2 {
@@ -632,130 +609,6 @@ pub(crate) fn propagate_with_elements_impl<'a>(
             Ok((ok, (pos, vel)).encode(env))
         }
         Err(e) => Ok((error, format!("SGP4 propagate: {e}")).encode(env)),
-    }
-}
-
-/// Adaptive Dormand-Prince 5(4) numerical propagation of a raw ECI Cartesian
-/// state over a relative span `dt_seconds`. Marshals the public options into
-/// the core driver and returns `{:ok, {{rx, ry, rz}, {vx, vy, vz}}}` or
-/// `{:error, atom}`.
-pub(crate) fn propagate_dp54_impl(
-    env: Env<'_>,
-    position_km: (f64, f64, f64),
-    velocity_km_s: (f64, f64, f64),
-    dt_seconds: f64,
-    forces: Vec<String>,
-    abs_tol: f64,
-    rel_tol: f64,
-) -> NifResult<Term<'_>> {
-    propagate_dp54_impl_with_drag(
-        env,
-        position_km,
-        velocity_km_s,
-        dt_seconds,
-        forces,
-        abs_tol,
-        rel_tol,
-        None,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn propagate_dp54_impl_with_drag(
-    env: Env<'_>,
-    position_km: (f64, f64, f64),
-    velocity_km_s: (f64, f64, f64),
-    dt_seconds: f64,
-    forces: Vec<String>,
-    abs_tol: f64,
-    rel_tol: f64,
-    drag: Option<DragParameters>,
-) -> NifResult<Term<'_>> {
-    let ok = rustler::types::atom::Atom::from_str(env, "ok")?;
-    let error = rustler::types::atom::Atom::from_str(env, "error")?;
-
-    let options = IntegratorOptions::default()
-        .with_abs_tol(abs_tol)
-        .with_rel_tol(rel_tol);
-    let force_model = legacy_force_model_kind(&forces)?;
-    let context = propagation_context_for_force_model(force_model);
-    let propagator = StatePropagator {
-        initial: CartesianState::new(
-            0.0,
-            [position_km.0, position_km.1, position_km.2],
-            [velocity_km_s.0, velocity_km_s.1, velocity_km_s.2],
-        ),
-        force_model,
-        integrator: IntegratorKind::Dp54,
-        options,
-        drag,
-        space_weather: None,
-    };
-
-    match propagator.ephemeris_with_context(&[dt_seconds], &context) {
-        Ok(states) => {
-            let state = states[0];
-            let pos = state.position_array();
-            let vel = state.velocity_array();
-            let r = (pos[0], pos[1], pos[2]);
-            let v = (vel[0], vel[1], vel[2]);
-            Ok((ok, (r, v)).encode(env))
-        }
-        Err(_) => {
-            let reason = rustler::types::atom::Atom::from_str(env, "propagation_failed")?;
-            Ok((error, reason).encode(env))
-        }
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn propagate_dp54_impl_with_drag_and_space_weather(
-    env: Env<'_>,
-    position_km: (f64, f64, f64),
-    velocity_km_s: (f64, f64, f64),
-    epoch_tdb_seconds: f64,
-    dt_seconds: f64,
-    forces: Vec<String>,
-    abs_tol: f64,
-    rel_tol: f64,
-    drag: DragParameters,
-    table: rustler::ResourceArc<crate::space_weather::SpaceWeatherTableResource>,
-    policy: Option<crate::space_weather::SpaceWeatherPolicyTerm>,
-) -> NifResult<Term<'_>> {
-    let ok = rustler::types::atom::Atom::from_str(env, "ok")?;
-    let error = rustler::types::atom::Atom::from_str(env, "error")?;
-
-    let options = IntegratorOptions::default()
-        .with_abs_tol(abs_tol)
-        .with_rel_tol(rel_tol);
-    let force_model = legacy_force_model_kind(&forces)?;
-    let context = propagation_context_for_force_model(force_model);
-    let propagator = StatePropagator {
-        initial: CartesianState::new(
-            epoch_tdb_seconds,
-            [position_km.0, position_km.1, position_km.2],
-            [velocity_km_s.0, velocity_km_s.1, velocity_km_s.2],
-        ),
-        force_model,
-        integrator: IntegratorKind::Dp54,
-        options,
-        drag: Some(drag),
-        space_weather: Some(crate::space_weather::table_source(&table, policy)),
-    };
-
-    match propagator.ephemeris_with_context(&[epoch_tdb_seconds + dt_seconds], &context) {
-        Ok(states) => {
-            let state = states[0];
-            let pos = state.position_array();
-            let vel = state.velocity_array();
-            let r = (pos[0], pos[1], pos[2]);
-            let v = (vel[0], vel[1], vel[2]);
-            Ok((ok, (r, v)).encode(env))
-        }
-        Err(_) => {
-            let reason = rustler::types::atom::Atom::from_str(env, "propagation_failed")?;
-            Ok((error, reason).encode(env))
-        }
     }
 }
 

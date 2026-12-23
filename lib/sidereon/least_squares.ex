@@ -163,6 +163,8 @@ defmodule Sidereon.LeastSquares do
     a start changes the work, and whether `max_iter` or the limit of work is reached.
     """
 
+    use Sidereon.Validation.OptionKeys
+
     defstruct tol: 1.0e-10, max_iter: nil, start: nil
 
     @type start :: {:parameters, [number()]} | {:active_mask, [integer()]} | nil
@@ -178,6 +180,7 @@ defmodule Sidereon.LeastSquares do
 
     @doc "Build BVLS options from keyword overrides."
     @spec new(keyword()) :: t()
+    @option_keys {[:max_iter, :start, :tol], raise: true}
     def new(opts \\ []) when is_list(opts) do
       opts = Keyword.validate!(opts, tol: 1.0e-10, max_iter: nil, start: nil)
 
@@ -226,6 +229,8 @@ defmodule Sidereon.LeastSquares do
     reached, but not the minimum.
     """
 
+    use Sidereon.Validation.OptionKeys
+
     defstruct max_iter: nil, start: nil
 
     @type t :: %__MODULE__{
@@ -239,6 +244,7 @@ defmodule Sidereon.LeastSquares do
 
     @doc "Build NNLS options from keyword overrides."
     @spec new(keyword()) :: t()
+    @option_keys {[:max_iter, :start], raise: true}
     def new(opts \\ []) when is_list(opts) do
       opts = Keyword.validate!(opts, max_iter: nil, start: nil)
 
@@ -277,6 +283,8 @@ defmodule Sidereon.LeastSquares do
     problem.
     """
 
+    use Sidereon.Validation.OptionKeys
+
     alias Sidereon.NIF
 
     @enforce_keys [:tolerance, :max_steps]
@@ -296,6 +304,7 @@ defmodule Sidereon.LeastSquares do
 
     @doc "Build QP options from keyword overrides over `default/0`."
     @spec new(keyword()) :: t()
+    @option_keys {[:max_steps, :tolerance], raise: true}
     def new(opts \\ []) when is_list(opts) do
       defaults = default()
       opts = Keyword.validate!(opts, tolerance: defaults.tolerance, max_steps: defaults.max_steps)

@@ -8,12 +8,22 @@ defmodule Sidereon.Conjunction do
   uses the core fixed-step default: `60.0` s step or `1.0e-3` s tolerance).
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.CoreDefaults
   alias Sidereon.Elements
   alias Sidereon.NIF
   alias Sidereon.NifCall
   alias Sidereon.SGP4
   alias Sidereon.Validation.{Numbers, Options, Terms}
+
+  @find_tca_conjunctions_keys [
+    :coarse_step_seconds,
+    :method,
+    :primary_covariance_km2,
+    :secondary_covariance_km2,
+    :time_tolerance_seconds
+  ]
 
   @type split_jd :: {number(), number()}
   @type vec3 :: {float(), float(), float()}
@@ -158,6 +168,7 @@ defmodule Sidereon.Conjunction do
           split_jd(),
           keyword()
         ) :: {:ok, [tca_candidate()]} | {:error, term()}
+  @option_keys [:coarse_step_seconds, :time_tolerance_seconds]
   def find_tca_candidates(
         primary_line1,
         primary_line2,
@@ -222,6 +233,7 @@ defmodule Sidereon.Conjunction do
           number(),
           keyword()
         ) :: {:ok, [tca_conjunction()]} | {:error, term()}
+  @option_keys @find_tca_conjunctions_keys
   def find_tca_conjunctions(
         primary_line1,
         primary_line2,
@@ -285,6 +297,7 @@ defmodule Sidereon.Conjunction do
           number(),
           keyword()
         ) :: {:ok, [%{secondary_index: non_neg_integer(), candidate: tca_candidate()}]} | {:error, term()}
+  @option_keys [:coarse_step_seconds, :time_tolerance_seconds]
   def screen_tca_candidates(
         primary_line1,
         primary_line2,
@@ -355,6 +368,7 @@ defmodule Sidereon.Conjunction do
         ) ::
           {:ok, [%{secondary_index: non_neg_integer(), conjunction: tca_conjunction()}]}
           | {:error, term()}
+  @option_keys @find_tca_conjunctions_keys
   def screen_tca_conjunctions(
         primary_line1,
         primary_line2,

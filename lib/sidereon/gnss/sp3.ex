@@ -31,6 +31,8 @@ defmodule Sidereon.GNSS.SP3 do
   second, including fractional labels such as `{{2016, 12, 31}, {23, 59, 60.25}}`.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.Core.Types
   alias Sidereon.GNSS.Distribution
@@ -81,6 +83,8 @@ defmodule Sidereon.GNSS.SP3 do
     constraints; the remaining fields are exposed for inspection only.
     """
 
+    use Sidereon.Validation.OptionKeys
+
     alias Sidereon.NIF
     alias Sidereon.NifCall
 
@@ -106,6 +110,7 @@ defmodule Sidereon.GNSS.SP3 do
     """
     @spec new(Date.t() | NaiveDateTime.t() | tuple(), String.t(), String.t(), keyword()) ::
             {:ok, t()} | {:error, term()}
+    @option_keys [:expected_agency, :issue]
     def new(date, span, sample, opts \\ [])
 
     def new(date, span, sample, opts) when is_binary(span) and is_binary(sample) and is_list(opts) do
@@ -241,6 +246,7 @@ defmodule Sidereon.GNSS.SP3 do
   with the supplied value and core refusal reason.
   """
   @spec load(String.t(), keyword()) :: {:ok, t()} | {:error, term()}
+  @option_keys [:gap_threshold_factor]
   def load(path, opts \\ []) when is_binary(path) and is_list(opts) do
     with {:ok, bytes} <- File.read(path) do
       parse_bytes(bytes, opts)
@@ -270,6 +276,7 @@ defmodule Sidereon.GNSS.SP3 do
   reason. SP3 grammar failures keep their existing error term.
   """
   @spec parse(binary(), keyword()) :: {:ok, t()} | {:error, term()}
+  @option_keys [:gap_threshold_factor]
   def parse(bytes, opts \\ []) when is_binary(bytes) and is_list(opts), do: parse_bytes(bytes, opts)
 
   defp parse_bytes(bytes, opts) do
@@ -302,6 +309,7 @@ defmodule Sidereon.GNSS.SP3 do
   """
   @spec parse_exact(binary(), ExactRequest.t(), keyword()) ::
           {:ok, t(), exact_coverage()} | {:error, term()}
+  @option_keys [:gap_threshold_factor]
   def parse_exact(bytes, request, opts \\ [])
 
   def parse_exact(bytes, %ExactRequest{handle: request}, opts) when is_binary(bytes) and is_list(opts) do
@@ -1053,6 +1061,7 @@ defmodule Sidereon.GNSS.SP3 do
               %{satellite: binary(), epoch_index: non_neg_integer(), message: binary()}
             }
           | {atom(), map()}
+          | {:invalid_option, atom()}
 
   @doc """
   Serialize the product to standard SP3-c / SP3-d text as iodata. Pure, no I/O.
@@ -1106,6 +1115,7 @@ defmodule Sidereon.GNSS.SP3 do
       #=> true
   """
   @spec to_iodata(t(), keyword()) :: {:ok, iodata()} | {:error, writer_error()}
+  @option_keys []
   def to_iodata(%__MODULE__{handle: handle}, _opts \\ []) do
     case NIF.sp3_to_iodata(handle) do
       {:ok, text} -> {:ok, text}
@@ -1152,6 +1162,7 @@ defmodule Sidereon.GNSS.SP3 do
   """
   @spec to_iodata_with_rounding(t(), keyword()) ::
           {:ok, iodata(), rounding_report()} | {:error, writer_error()}
+  @option_keys []
   def to_iodata_with_rounding(%__MODULE__{handle: handle}, _opts \\ []) do
     case NIF.sp3_to_iodata_with_rounding(handle) do
       {:ok, iodata, report} -> {:ok, iodata, report}
@@ -1212,6 +1223,7 @@ defmodule Sidereon.GNSS.SP3 do
   @spec to_iodata_with_accuracy_rounding(t(), accuracy_rounding_policy(), keyword()) ::
           {:ok, iodata(), detailed_rounding_report()}
           | {:error, writer_error() | :invalid_accuracy_rounding_policy}
+  @option_keys []
   def to_iodata_with_accuracy_rounding(sp3, policy, opts \\ [])
 
   def to_iodata_with_accuracy_rounding(%__MODULE__{handle: handle}, :conservative, _opts) do
@@ -1255,6 +1267,7 @@ defmodule Sidereon.GNSS.SP3 do
           {:ok, StateBatch.t()} | {:error, term()}
   @spec interpolate(t(), String.t(), [number()], keyword()) ::
           {:ok, StateBatch.t()} | {:error, term()}
+  @option_keys [:epoch_grid, :extrapolate]
   def interpolate(%__MODULE__{} = sp3, sat_id, epochs_j2000_s, opts \\ [])
       when is_binary(sat_id) and is_list(epochs_j2000_s) do
     satellites = List.duplicate(sat_id, length(epochs_j2000_s))
@@ -1282,6 +1295,7 @@ defmodule Sidereon.GNSS.SP3 do
   """
   @spec position(t(), String.t(), NaiveDateTime.t() | tuple(), keyword()) ::
           {:ok, State.t()} | {:error, term()}
+  @option_keys [:extrapolate]
   def position(%__MODULE__{handle: handle}, sat_id, epoch, opts \\ []) when is_binary(sat_id) do
     with {:ok, system_letter, prn} <- Types.parse_sat_id(sat_id),
          {:ok, civil} <- Time.civil_fields(epoch) do
@@ -1858,6 +1872,7 @@ defmodule Sidereon.GNSS.SP3 do
     * `:min_common`: minimum common clocked satellites per epoch (default `5`)
   """
   @spec clock_reference_offset(t(), t(), keyword()) :: [map()]
+  @option_keys {[:min_common], raise: true}
   def clock_reference_offset(%__MODULE__{handle: reference}, %__MODULE__{handle: other}, opts \\ []) do
     min_common = Keyword.get(opts, :min_common, CoreDefaults.get(:sp3_merge, :clock_min_common))
 
@@ -1889,6 +1904,7 @@ defmodule Sidereon.GNSS.SP3 do
     * `:min_common`: minimum common clocked satellites per epoch (default `5`)
   """
   @spec align_clock_reference(t(), t(), keyword()) :: {:ok, t()} | {:error, term()}
+  @option_keys [:min_common]
   def align_clock_reference(%__MODULE__{handle: reference}, %__MODULE__{handle: other} = other_sp3, opts \\ []) do
     min_common = Keyword.get(opts, :min_common, CoreDefaults.get(:sp3_merge, :clock_min_common))
 

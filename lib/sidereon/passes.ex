@@ -8,6 +8,8 @@ defmodule Sidereon.Passes do
   the public Sidereon API shape.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.CoreDefaults
   alias Sidereon.Elements
   alias Sidereon.ExactPass
@@ -102,6 +104,7 @@ defmodule Sidereon.Passes do
   """
   @spec predict(Elements.t(), ground_station(), DateTime.t(), DateTime.t(), keyword()) ::
           {:ok, [pass()]} | {:error, predict_error()}
+  @option_keys [:elevation_mask_deg, :min_elevation, :opsmode, :step_seconds, :time_tolerance_seconds]
   def predict(tle, ground_station, start_time, end_time, opts \\ []) do
     with {:ok, %Elements{} = tle} <- validate_tle(tle),
          {:ok, %DateTime{} = start_time} <- validate_datetime(start_time, :start_time),

@@ -8,6 +8,8 @@ defmodule Sidereon.Reliability do
   detectable bias, external effects, and aggregate degrees of freedom.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias __MODULE__.{
     ObservationReliability,
     RangeReliabilityRow,
@@ -20,6 +22,8 @@ defmodule Sidereon.Reliability do
   alias Sidereon.NIF
   alias Sidereon.NifCall
 
+  @reliability_design_keys [:alpha, :lambda0_override, :min_redundancy, :power]
+
   defmodule ReliabilityOptions do
     @moduledoc """
     Options for classical reliability calculations.
@@ -29,6 +33,8 @@ defmodule Sidereon.Reliability do
     noncentrality parameter. `:min_redundancy` is the reporting floor below
     which an observation is marked uncheckable.
     """
+
+    use Sidereon.Validation.OptionKeys
 
     @enforce_keys [:alpha, :power, :lambda0_override, :min_redundancy]
     defstruct [:alpha, :power, :lambda0_override, :min_redundancy]
@@ -59,6 +65,7 @@ defmodule Sidereon.Reliability do
     Build reliability options from a keyword list.
     """
     @spec new(keyword()) :: t()
+    @option_keys {[:alpha, :lambda0_override, :min_redundancy, :power], raise: true}
     def new(opts \\ []) when is_list(opts) do
       default = default()
 
@@ -235,6 +242,7 @@ defmodule Sidereon.Reliability do
   """
   @spec reliability_design([RangeReliabilityRow.t()], ReliabilityOptions.t() | keyword()) ::
           {:ok, ReliabilityReport.t()} | {:error, reliability_error()}
+  @option_keys {@reliability_design_keys, other: true}
   def reliability_design(rows, options \\ ReliabilityOptions.default()) when is_list(rows) do
     case NIF.reliability_design(
            Enum.map(rows, &RangeReliabilityRow.to_nif_tuple/1),
@@ -260,6 +268,7 @@ defmodule Sidereon.Reliability do
   """
   @spec reliability_araim(ARAIM.Geometry.t(), ARAIM.Ism.t(), ReliabilityOptions.t() | keyword()) ::
           {:ok, ReliabilityReport.t()} | {:error, reliability_error()}
+  @option_keys {@reliability_design_keys, other: true}
   def reliability_araim(%ARAIM.Geometry{} = geometry, %ARAIM.Ism{} = ism, options \\ ReliabilityOptions.default()) do
     with {:ok, {rows, receiver, clock_systems}} <- ARAIM.Geometry.to_nif_terms(geometry),
          {:ok, {constellations, satellites}} <- ARAIM.Ism.to_nif_terms(ism) do

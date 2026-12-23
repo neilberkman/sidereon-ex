@@ -9,6 +9,8 @@ defmodule Sidereon.GNSS.StaticPositioning do
   the core solver.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.Constants
   alias Sidereon.CoreDefaults
   alias Sidereon.GeometryQuality
@@ -18,6 +20,8 @@ defmodule Sidereon.GNSS.StaticPositioning do
   alias Sidereon.GNSS.Time
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.Validation.Numbers
+  alias Sidereon.Validation.OptionKeys
 
   defmodule Solution do
     @moduledoc """
@@ -174,6 +178,33 @@ defmodule Sidereon.GNSS.StaticPositioning do
     :huber_max_iter,
     :huber_outer_tol_m
   ]
+  @solve_option_keys [
+                       :beidou_klobuchar,
+                       :clock_initial_m,
+                       :galileo_ionosphere,
+                       :galileo_nequick,
+                       :glonass_channels,
+                       :huber,
+                       :huber_k,
+                       :huber_max_iter,
+                       :huber_outer_tol_m,
+                       :huber_sigma,
+                       :initial_position,
+                       :ionosphere,
+                       :klobuchar_alpha,
+                       :klobuchar_beta,
+                       :nequick_g_arithmetic,
+                       :pressure_hpa,
+                       :pseudorange_code,
+                       :qzss_clock,
+                       :relative_humidity,
+                       :sbas_iono_grid,
+                       :temperature_k,
+                       :troposphere,
+                       :troposphere_model,
+                       :weights,
+                       :with_geodetic
+                     ] ++ Positioning.solve_policy_options()
   @default_initial_position {0.0, 0.0, 0.0}
   @default_alpha {0.0, 0.0, 0.0, 0.0}
   @default_beta {0.0, 0.0, 0.0, 0.0}
@@ -208,7 +239,8 @@ defmodule Sidereon.GNSS.StaticPositioning do
       saves the most time here.
 
   The position seed, the output choice, `:qzss_clock`, `:troposphere_model` and the
-  Huber options hold for all epochs. Another value in the options of an epoch
+  Huber options hold for all epochs. An epoch may repeat the value of the solve,
+  stated or default. Another value in the options of an epoch
   returns `{:error, {:unsupported_option, key}}`. So do `:max_pdop`, `:max_gdop`,
   `:min_plausible_radius_m`, `:max_plausible_radius_m`,
   `:max_converged_residual_rms_m`, `:coarse_search` and `:robust` anywhere, which
@@ -226,6 +258,7 @@ defmodule Sidereon.GNSS.StaticPositioning do
   """
   @spec solve(SP3.t() | Broadcast.t(), [epoch_request()], keyword()) ::
           {:ok, Solution.t()} | {:error, static_solve_error()}
+  @option_keys @solve_option_keys
   def solve(source, epochs, opts \\ [])
 
   def solve(%SP3{handle: handle}, epochs, opts) when is_list(epochs) do
@@ -238,11 +271,11 @@ defmodule Sidereon.GNSS.StaticPositioning do
 
   defp run_solve(source, handle, epochs, opts) do
     with :ok <- Positioning.refuse_stated(opts, unsupported_options()),
+         {:ok, qzss_clock, troposphere_model} <- Positioning.model_options(opts),
          {:ok, _} <- Positioning.extra_iono_options_for_source(source, opts),
          {:ok, normalized_epochs} <- build_epochs(source, epochs, opts),
          {:ok, initial_position} <- initial_position(Keyword.get(opts, :initial_position, @default_initial_position)),
-         {:ok, robust} <- robust_arg(opts),
-         {:ok, qzss_clock, troposphere_model} <- Positioning.model_options(opts) do
+         {:ok, robust} <- robust_arg(opts) do
       nif =
         case source do
           :sp3 -> :static_positioning_solve_sp3
@@ -295,11 +328,13 @@ defmodule Sidereon.GNSS.StaticPositioning do
 
     with :ok <- no_epoch_arithmetic(epoch_opts),
          :ok <- Positioning.refuse_stated(epoch_opts, unsupported_options()),
+         :ok <- OptionKeys.check(epoch_opts, @solve_option_keys, false),
          :ok <- solve_wide_only(epoch_opts, base_opts),
          :ok <- Positioning.validate_galileo_model(opts),
          {:ok, extra_iono} <- Positioning.extra_iono_options_for_source(source, opts),
          {:ok, glonass_channels} <- validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})),
          {:ok, pseudorange_code} <- Positioning.pseudorange_code_option(opts),
+         {:ok, observations} <- Positioning.normalize_observations(observations),
          {:ok, t_rx_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch),
          {:ok, second_of_day} <- Time.second_of_day(epoch),
          {:ok, day_of_year} <- Time.day_of_year(epoch),
@@ -319,7 +354,7 @@ defmodule Sidereon.GNSS.StaticPositioning do
            number_option(Map.get(request, :clock_initial_m, Keyword.get(opts, :clock_initial_m, 0.0)), :clock_initial_m) do
       {:ok,
        %{
-         observations: Enum.map(observations, fn {sat, pr} -> {sat, pr / 1.0} end),
+         observations: observations,
          weights: weights,
          t_rx_j2000_s: t_rx_j2000_s,
          t_rx_second_of_day_s: second_of_day,
@@ -344,15 +379,22 @@ defmodule Sidereon.GNSS.StaticPositioning do
 
   defp unsupported_options, do: Positioning.solve_policy_options() -- [:huber]
 
-  # An epoch may repeat the value of the solve, not state another one.
+  # An epoch may repeat the value of the solve, stated or default, not state another one.
   defp solve_wide_only(epoch_opts, base_opts) do
     case Enum.find(epoch_opts, fn {key, value} ->
-           key in @solve_wide_options and value != Keyword.get(base_opts, key)
+           key in @solve_wide_options and value != Keyword.get_lazy(base_opts, key, fn -> solve_wide_default(key) end)
          end) do
       nil -> :ok
       {key, _value} -> {:error, {:unsupported_option, key}}
     end
   end
+
+  defp solve_wide_default(:initial_position), do: @default_initial_position
+  defp solve_wide_default(:with_geodetic), do: true
+  defp solve_wide_default(:qzss_clock), do: :gps
+  defp solve_wide_default(:troposphere_model), do: CoreDefaults.get(:positioning, :troposphere_model)
+  defp solve_wide_default(:huber), do: false
+  defp solve_wide_default(tuning), do: CoreDefaults.get(:robust, tuning)
 
   # The epochs share one source, which has the arithmetic.
   defp no_epoch_arithmetic(epoch_opts) do
@@ -364,11 +406,7 @@ defmodule Sidereon.GNSS.StaticPositioning do
   defp normalize_weights(nil), do: {:ok, nil}
 
   defp normalize_weights(weights) when is_list(weights) do
-    if Enum.all?(weights, &is_number/1) do
-      {:ok, Enum.map(weights, &(&1 / 1.0))}
-    else
-      {:error, {:invalid_option, :weights}}
-    end
+    Numbers.finite_float_list(weights, on_error: fn _ -> {:invalid_option, :weights} end)
   end
 
   defp normalize_weights(_weights), do: {:error, {:invalid_option, :weights}}
@@ -384,7 +422,7 @@ defmodule Sidereon.GNSS.StaticPositioning do
   defp robust_arg(opts) do
     case Keyword.get(opts, :huber, false) do
       false ->
-        {:ok, nil}
+        Positioning.optional_huber_tuple(opts)
 
       true ->
         with {:ok, k} <- number_option(Keyword.get(opts, :huber_k, CoreDefaults.get(:robust, :huber_k)), :huber_k),
@@ -534,8 +572,7 @@ defmodule Sidereon.GNSS.StaticPositioning do
     }
   end
 
-  defp number_option(value, _option) when is_number(value), do: {:ok, value / 1.0}
-  defp number_option(_value, option), do: {:error, {:invalid_option, option}}
+  defp number_option(value, option), do: Numbers.finite_float(value, on_error: fn _ -> {:invalid_option, option} end)
 
   defp positive_integer_option(value, _option) when is_integer(value) and value > 0, do: {:ok, value}
   defp positive_integer_option(_value, option), do: {:error, {:invalid_option, option}}

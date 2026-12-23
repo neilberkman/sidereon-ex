@@ -18,6 +18,8 @@ defmodule Sidereon.Statistics do
   `:zero_range`.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.NIF
 
   @typedoc """
@@ -38,7 +40,8 @@ defmodule Sidereon.Statistics do
   (`scipy.stats.skew`); `bias: false` applies the sample correction
   (`scipy.stats.skew(bias=False)`), which needs at least three residuals.
   """
-  @spec skewness([number()], keyword()) :: {:ok, float()} | {:error, atom()}
+  @spec skewness([number()], keyword()) :: {:ok, float()} | {:error, atom() | {:invalid_option, atom()}}
+  @option_keys [:bias]
   def skewness(x, opts \\ []) when is_list(x) do
     NIF.normality_skewness(to_floats(x), Keyword.get(opts, :bias, true))
   end
@@ -51,7 +54,8 @@ defmodule Sidereon.Statistics do
   `bias: false` applies the sample correction, which needs at least four
   residuals.
   """
-  @spec kurtosis([number()], keyword()) :: {:ok, float()} | {:error, atom()}
+  @spec kurtosis([number()], keyword()) :: {:ok, float()} | {:error, atom() | {:invalid_option, atom()}}
+  @option_keys [:bias, :fisher]
   def kurtosis(x, opts \\ []) when is_list(x) do
     NIF.normality_kurtosis(to_floats(x), Keyword.get(opts, :fisher, true), Keyword.get(opts, :bias, true))
   end
@@ -62,7 +66,8 @@ defmodule Sidereon.Statistics do
   `:fisher` and `:bias` select the kurtosis convention and the bias correction,
   exactly as in `skewness/2` and `kurtosis/2`.
   """
-  @spec moments([number()], keyword()) :: {:ok, moments()} | {:error, atom()}
+  @spec moments([number()], keyword()) :: {:ok, moments()} | {:error, atom() | {:invalid_option, atom()}}
+  @option_keys [:bias, :fisher]
   def moments(x, opts \\ []) when is_list(x) do
     case NIF.normality_moments(to_floats(x), Keyword.get(opts, :fisher, true), Keyword.get(opts, :bias, true)) do
       {:ok, {mean, variance, skewness, kurtosis}} ->

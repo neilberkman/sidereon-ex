@@ -5,11 +5,15 @@ defmodule Sidereon.GNSS.BroadcastFit do
   scale-factor grids, and measure broadcast record fit accuracy.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.GNSS.Broadcast
   alias Sidereon.GNSS.Broadcast.DetailedRecord
   alias Sidereon.GNSS.Broadcast.WeekTow
   alias Sidereon.GNSS.EphemerisSource
   alias Sidereon.NIF
+
+  @fit_broadcast_ephemeris_keys [:message, :fit_interval_s, :sample_step_s, :ftol, :xtol, :gtol, :max_nfev]
 
   @type message :: :gps_lnav | :gps_cnav
 
@@ -170,6 +174,7 @@ defmodule Sidereon.GNSS.BroadcastFit do
           WeekTow.t(),
           BroadcastFitOptions.t() | keyword()
         ) :: {:ok, BroadcastFit.t()} | {:error, BroadcastFitError.t() | term()}
+  @option_keys {@fit_broadcast_ephemeris_keys, other: true}
   def fit_broadcast_ephemeris(source, satellite_id, %WeekTow{} = toe, options \\ BroadcastFitOptions.default())
       when is_binary(satellite_id) do
     with {:ok, source_term} <- EphemerisSource.to_nif_term(source) do
@@ -194,6 +199,7 @@ defmodule Sidereon.GNSS.BroadcastFit do
           DetailedRecord.t(),
           BroadcastFitOptions.t() | keyword()
         ) :: {:ok, BroadcastFitAccuracy.t()} | {:error, BroadcastFitError.t() | term()}
+  @option_keys {@fit_broadcast_ephemeris_keys, other: true}
   def broadcast_record_fit_accuracy(source, %DetailedRecord{} = record, options \\ BroadcastFitOptions.default()) do
     with {:ok, source_term} <- EphemerisSource.to_nif_term(source) do
       opts = encode_options(options)

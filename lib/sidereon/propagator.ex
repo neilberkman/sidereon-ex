@@ -5,6 +5,8 @@ defmodule Sidereon.Propagator do
   Adaptive propagation defaults to Dormand–Prince 8(5,3) (DP853).
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias __MODULE__.DenseOutput
   alias __MODULE__.IntegratorOptions
   alias __MODULE__.PropagationResult
@@ -18,6 +20,7 @@ defmodule Sidereon.Propagator do
   alias Sidereon.Propagator.Analytic
   alias Sidereon.Propagator.PropagationContext
   alias Sidereon.SpaceWeather
+  alias Sidereon.Validation.Numbers
 
   @type vec3 :: {float(), float(), float()}
   @type state :: {r :: vec3(), v :: vec3()}
@@ -27,12 +30,42 @@ defmodule Sidereon.Propagator do
           frame: String.t()
         }
 
+  @step_keys [:abs_tol, :rel_tol, :tolerance, :initial_step, :min_step, :max_step, :max_steps]
+  @force_model_keys [:force_model, :mu_km3_s2]
+  @trajectory_keys [
+                     :forces,
+                     :additional_forces,
+                     :context,
+                     :de_ephemeris,
+                     :drag,
+                     :space_weather_table,
+                     :space_weather_policy,
+                     :integrator,
+                     :integration
+                   ] ++ @step_keys ++ @force_model_keys
+  @covariance_keys [
+                     :epoch_tdb_seconds,
+                     :input_frame,
+                     :output_frame,
+                     :process_noise,
+                     :forces,
+                     :integrator,
+                     :dense_output
+                   ] ++ @step_keys ++ @force_model_keys
+
   @doc """
-  Propagate by `dt` seconds using adaptive Dormand–Prince 8(5,3).
+  Propagate by `dt` seconds. The default is adaptive Dormand–Prince 8(5,3).
 
   ## Options
-    * `:tolerance` - Integration tolerance ; sets the absolute and the
+    * `:tolerance` - integration tolerance, which sets the absolute and the
       relative tolerance (default: 1.0e-9 km absolute, 1.0e-12 relative)
+    * `:abs_tol`, `:rel_tol` - the absolute and the relative tolerance singly;
+      each takes precedence over `:tolerance`. DP853 derives its relative
+      tolerances from the absolute one, so only DP54 reads `:rel_tol`
+    * `:initial_step`, `:min_step`, `:max_step` - step sizes in seconds. DP853
+      selects its first step itself, so only DP54 and RK4 read `:initial_step`
+    * `:max_steps` - largest number of steps
+    * `:integrator` - `:dp54` or `:rk4`
     * `:forces` - List of active force models: `[:twobody, :j2]`,
       `[:composite, :j2_j6, :third_body, {:srp, cr, area_to_mass_m2_kg}, :relativity]`,
       `[:composite, {:geopotential, degree, order}]`,
@@ -43,39 +76,83 @@ defmodule Sidereon.Propagator do
     * `:space_weather_policy` - the `Sidereon.SpaceWeather.Policy` (or keyword
       list) the table is read under; without it the default policy, which
       refuses Ap values the file does not state and rows with no flux
-      observation
-    * `:epoch_tdb_seconds` - initial epoch for table-backed drag (default: 0.0)
+      observation. It is refused without a table
+    * `:epoch_tdb_seconds` - epoch of the state in TDB seconds since J2000, for
+      forces that depend on time (default: 0.0)
+
+  The force models have their own gravitational parameter and only the final
+  state is returned, so `:mu_km3_s2`, `:force_model` and `:dense_output` give
+  `{:error, {:unsupported_option, key}}`. An unknown option or a value that an
+  option cannot take gives `{:error, {:invalid_option, key}}`.
   """
-  @spec propagate(state(), float(), keyword()) :: {:ok, state()} | {:error, any()}
+  @spec propagate(state(), number(), keyword()) :: {:ok, state()} | {:error, any()}
+  @option_keys [
+                 :forces,
+                 :drag,
+                 :space_weather_table,
+                 :space_weather_policy,
+                 :epoch_tdb_seconds,
+                 :integrator,
+                 :dense_output
+               ] ++ @step_keys ++ @force_model_keys
   def propagate({r, v}, dt, opts \\ []) do
-    defaults = NIF.integration_defaults()
-    abs_tol = Keyword.get(opts, :tolerance, defaults.abs_tol) / 1.0
-    rel_tol = Keyword.get(opts, :tolerance, defaults.rel_tol) / 1.0
-    forces = force_tokens(opts)
+    with :ok <- supported(opts, @force_model_keys ++ [:dense_output]),
+         {:ok, position} <- Numbers.finite_vec3(r, on_error: fn _ -> {:invalid_input, :position_km} end),
+         {:ok, velocity} <- Numbers.finite_vec3(v, on_error: fn _ -> {:invalid_input, :velocity_km_s} end),
+         {:ok, dt} <- Numbers.finite_float(dt, on_error: fn _ -> {:invalid_input, :dt_seconds} end),
+         {:ok, epoch} <- finite_option(opts, :epoch_tdb_seconds, 0.0),
+         {:ok, options} <- relative_options(opts) do
+      NIF.propagate_relative({epoch, position, velocity}, dt, options)
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :propagate_relative)
+  end
 
+  defp relative_options(opts) do
     case {Keyword.get(opts, :drag), Keyword.get(opts, :space_weather_table)} do
-      {nil, nil} ->
-        Sidereon.NIF.propagate_dp54(r, v, dt * 1.0, forces, abs_tol, rel_tol)
-
-      {%Parameters{} = drag, nil} ->
-        Sidereon.NIF.propagate_dp54_with_drag(r, v, dt * 1.0, forces, abs_tol, rel_tol, drag_map(drag))
-
-      {%Parameters{} = drag, %SpaceWeather{handle: handle}} ->
-        Sidereon.NIF.propagate_dp54_with_drag_and_space_weather(
-          r,
-          v,
-          Keyword.get(opts, :epoch_tdb_seconds, 0.0) / 1.0,
-          dt * 1.0,
-          forces,
-          abs_tol,
-          rel_tol,
-          drag_map(drag),
-          handle,
-          space_weather_policy(opts)
-        )
-
       {nil, %SpaceWeather{}} ->
         {:error, :space_weather_source_without_drag}
+
+      {drag, _table} when not (is_nil(drag) or is_struct(drag, Parameters)) ->
+        {:error, {:invalid_option, :drag}}
+
+      {_drag, table} when not (is_nil(table) or is_struct(table, SpaceWeather)) ->
+        {:error, {:invalid_option, :space_weather_table}}
+
+      {_drag, _table} ->
+        with {:ok, forces} <- force_tokens(opts),
+             {:ok, integrator} <- integrator_option(opts),
+             {:ok, integration} <- IntegratorOptions.with_stated(IntegratorOptions.default(), opts),
+             {:ok, policy} <- space_weather_policy(opts) do
+          {:ok,
+           builtin_options(
+             opts,
+             forces,
+             integrator,
+             IntegratorOptions.with_integrator(integration, opts[:integrator]),
+             policy
+           )}
+        end
+    end
+  end
+
+  # `nil` is no choice, as for a state that leaves the integrator to the method.
+  defp integrator_option(opts) do
+    case Keyword.get(opts, :integrator) do
+      nil -> {:ok, :dp54}
+      integrator when integrator in [:dp54, :rk4] -> {:ok, integrator}
+      _other -> {:error, {:invalid_option, :integrator}}
+    end
+  end
+
+  defp finite_option(opts, key, default) do
+    Numbers.finite_float(Keyword.get(opts, key, default), on_error: fn _ -> {:invalid_option, key} end)
+  end
+
+  defp supported(opts, unsupported) do
+    case Enum.find(Keyword.keys(opts), &(&1 in unsupported)) do
+      nil -> :ok
+      key -> {:error, {:unsupported_option, key}}
     end
   end
 
@@ -87,27 +164,40 @@ defmodule Sidereon.Propagator do
   `:forces` option selects the built-in forces, including `:twobody_j2` for
   two-body gravity with J2.
   Select `:dp54` or `:rk4` with `:integrator`. The default is DP853.
+  `:tolerance` sets the absolute and the relative tolerance, `:abs_tol` and
+  `:rel_tol` set them singly (DP853 derives its relative tolerances from the
+  absolute one and its first step itself, so it does not read `:rel_tol` and
+  `:initial_step`), and `:initial_step`, `:min_step`, `:max_step` and
+  `:max_steps` set the steps.
+
+  The force models have their own gravitational parameter, so `:mu_km3_s2` and
+  `:force_model` give `{:error, {:unsupported_option, key}}`.
   """
   @spec propagate_covariance(state(), [[number()]], [number()], keyword()) ::
           {:ok, [covariance_node()]} | {:error, term()}
+  @option_keys @covariance_keys
   def propagate_covariance({r, v}, covariance, epochs_tdb_seconds, opts \\ [])
       when is_list(covariance) and is_list(epochs_tdb_seconds) do
-    initial_epoch = Keyword.get(opts, :epoch_tdb_seconds, 0.0) / 1.0
-
-    Sidereon.NIF.propagate_covariance(
-      {initial_epoch, vec3(r), vec3(v)},
-      rows(covariance),
-      Enum.map(epochs_tdb_seconds, &(&1 / 1.0)),
-      covariance_options(opts)
-    )
+    with :ok <- supported(opts, @force_model_keys),
+         {:ok, initial_epoch} <- finite_option(opts, :epoch_tdb_seconds, 0.0),
+         {:ok, forces} <- force_tokens(opts),
+         {:ok, options} <- covariance_options(opts, forces) do
+      NIF.propagate_covariance(
+        {initial_epoch, vec3(r), vec3(v)},
+        rows(covariance),
+        Enum.map(epochs_tdb_seconds, &(&1 / 1.0)),
+        options
+      )
+    end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :propagate_covariance)
   end
 
   defp space_weather_policy(opts) do
-    case Keyword.get(opts, :space_weather_policy) do
-      nil -> nil
-      policy -> SpaceWeather.policy_to_native(policy)
+    case {Keyword.get(opts, :space_weather_policy), Keyword.get(opts, :space_weather_table)} do
+      {nil, _table} -> {:ok, nil}
+      {_policy, nil} -> {:error, {:invalid_option, :space_weather_policy}}
+      {policy, _table} -> SpaceWeather.native_policy(policy)
     end
   end
 
@@ -123,30 +213,20 @@ defmodule Sidereon.Propagator do
     }
   end
 
-  defp covariance_options(opts, forces \\ nil) do
+  defp covariance_options(opts, forces) do
     defaults = NIF.integration_defaults()
 
-    %{
-      input_frame: frame(Keyword.get(opts, :input_frame, :inertial)),
-      output_frame: frame(Keyword.get(opts, :output_frame, :inertial)),
-      process_noise: process_noise(Keyword.get(opts, :process_noise, :none)),
-      forces: forces || force_tokens(opts),
-      integrator: Keyword.get(opts, :integrator, defaults.method) |> to_string(),
-      abs_tol: stated(opts, [:abs_tol, :tolerance], defaults.abs_tol) / 1.0,
-      rel_tol: stated(opts, [:rel_tol, :tolerance], defaults.rel_tol) / 1.0,
-      min_step: Keyword.get(opts, :min_step, defaults.min_step) / 1.0,
-      max_step: Keyword.get(opts, :max_step, defaults.max_step) / 1.0,
-      initial_step: Keyword.get(opts, :initial_step, defaults.initial_step) / 1.0,
-      max_steps: Keyword.get(opts, :max_steps, defaults.max_steps),
-      dense_output: Keyword.get(opts, :dense_output, defaults.dense_output)
-    }
-  end
-
-  # The first of `names` that is stated, or `default`.
-  defp stated(opts, names, default) do
-    case Enum.find(names, &Keyword.has_key?(opts, &1)) do
-      nil -> default
-      name -> Keyword.fetch!(opts, name)
+    with {:ok, settings} <- IntegratorOptions.with_stated(defaults, opts) do
+      {:ok,
+       settings
+       |> Map.delete(:method)
+       |> Map.merge(%{
+         input_frame: frame(Keyword.get(opts, :input_frame, :inertial)),
+         output_frame: frame(Keyword.get(opts, :output_frame, :inertial)),
+         process_noise: process_noise(Keyword.get(opts, :process_noise, :none)),
+         forces: forces,
+         integrator: Keyword.get(opts, :integrator, defaults.method) |> to_string()
+       })}
     end
   end
 
@@ -273,6 +353,42 @@ defmodule Sidereon.Propagator do
 
     def for_fit(_options, _defaults), do: :error
 
+    # Lays the settings that `opts` state singly over `base`. `:tolerance` sets
+    # both tolerances, and `:abs_tol` or `:rel_tol` beside it its own.
+    @doc false
+    @spec with_stated(t() | map(), keyword()) :: {:ok, t() | map()} | {:error, {:invalid_option, atom()}}
+    def with_stated(base, opts) do
+      Enum.reduce_while(
+        [
+          {:tolerance, [:abs_tol, :rel_tol]},
+          {:abs_tol, [:abs_tol]},
+          {:rel_tol, [:rel_tol]},
+          {:min_step, [:min_step]},
+          {:max_step, [:max_step]},
+          {:initial_step, [:initial_step]},
+          {:max_steps, [:max_steps]},
+          {:dense_output, [:dense_output]}
+        ],
+        {:ok, base},
+        fn {key, fields}, {:ok, settings} ->
+          with {:ok, stated} <- Keyword.fetch(opts, key),
+               {:ok, value} <- setting(key, stated) do
+            {:cont, {:ok, Enum.reduce(fields, settings, &Map.replace!(&2, &1, value))}}
+          else
+            :error -> {:cont, {:ok, settings}}
+            {:error, _} = error -> {:halt, error}
+          end
+        end
+      )
+    end
+
+    defp setting(:max_steps, value),
+      do: Numbers.integer(value, :u32, on_error: fn _ -> {:invalid_option, :max_steps} end)
+
+    defp setting(:dense_output, value) when is_boolean(value), do: {:ok, value}
+    defp setting(:dense_output, _value), do: {:error, {:invalid_option, :dense_output}}
+    defp setting(key, value), do: Numbers.finite_float(value, on_error: fn _ -> {:invalid_option, key} end)
+
     # A stated DP54 is the method unless the options name another one. RK4 needs
     # no method: the core takes it from the integrator.
     @doc false
@@ -327,6 +443,11 @@ defmodule Sidereon.Propagator do
   `integrator: :dp54` for DP54 or `integrator: :rk4` for RK4.
   A specific method set on the `IntegratorOptions` under `:integration`
   takes precedence.
+  `:integration` states all step and error controls. `:tolerance`, `:abs_tol`,
+  `:rel_tol`, `:initial_step`, `:min_step`, `:max_step` and `:max_steps` state
+  them singly, as in `propagate/3`, and the others keep their defaults. Beside
+  `:integration` they are refused with a `PropagationError` of kind
+  `:incompatible_options`.
   Set :drag and
   :space_weather_table for atmospheric drag or :de_ephemeris for Sun and Moon positions.
   Any tide model in :forces or :additional_forces requires an explicit :context
@@ -336,6 +457,7 @@ defmodule Sidereon.Propagator do
   """
   @spec propagate_state(Analytic.state(), [number()], keyword()) ::
           {:ok, [Analytic.state()]} | {:error, Forces.PropagationError.t()}
+  @option_keys {@trajectory_keys, error: :option_error}
   def propagate_state(initial, epochs_tdb_seconds, opts \\ []) do
     with {:ok, options} <- trajectory_options(opts) do
       NIF.propagate_state_nodes(
@@ -438,7 +560,7 @@ defmodule Sidereon.Propagator do
   Use the same options as propagate_state/3, including a :context with a
   body-fixed frame provider for tide forces. To retain a continuous interpolant,
   set `dense_output: true` in the `IntegratorOptions` passed under
-  `:integration` together with `integrator: :dp54` or the method
+  `:integration`, or as an option of its own, together with `integrator: :dp54` or the method
   `:dormand_prince_54`. The option does not change the integrator: the automatic
   selection stays DP853, whose accepted steps are returned without an interpolant,
   so `dense` is `nil`, as with RK4. An explicit DP853 dense request returns a
@@ -446,6 +568,7 @@ defmodule Sidereon.Propagator do
   """
   @spec propagate_to_with_context(Analytic.state(), number(), keyword()) ::
           {:ok, PropagationResult.t()} | {:error, Forces.PropagationError.t()}
+  @option_keys {[:dense_output | @trajectory_keys], error: :option_error}
   def propagate_to_with_context(initial, target_tdb_seconds, opts \\ []) do
     with {:ok, options} <- trajectory_options(opts),
          {:ok, result} <-
@@ -462,19 +585,27 @@ defmodule Sidereon.Propagator do
   end
 
   defp trajectory_options(opts) do
-    with :ok <- supported_options(opts, [:force_model, :mu_km3_s2]),
+    with :ok <- supported_options(opts, @force_model_keys),
          {:ok, forces} <- native_force_tokens(Keyword.get(opts, :forces, [:twobody])),
-         {:ok, additional} <- Forces.native_models(Keyword.get(opts, :additional_forces, [])) do
+         {:ok, additional} <- Forces.native_models(Keyword.get(opts, :additional_forces, [])),
+         {:ok, propagation} <- builtin_propagation_options(opts, forces) do
       {:ok,
        %{
-         propagation: builtin_propagation_options(opts, forces),
+         propagation: propagation,
          context: Forces.native_context(opts),
          additional_forces: additional
        }}
     end
   end
 
-  defp force_tokens(opts), do: Enum.map(Keyword.get(opts, :forces, [:twobody]), &force_token/1)
+  defp force_tokens(opts) do
+    case Keyword.get(opts, :forces, [:twobody]) do
+      forces when is_list(forces) -> {:ok, Enum.map(forces, &force_token/1)}
+      _other -> {:error, {:invalid_option, :forces}}
+    end
+  rescue
+    _ in [ArgumentError, ArithmeticError, Protocol.UndefinedError] -> {:error, {:invalid_option, :forces}}
+  end
 
   @doc false
   @spec native_force_tokens(term()) :: {:ok, [String.t()]} | {:error, Forces.PropagationError.t()}
@@ -487,33 +618,35 @@ defmodule Sidereon.Propagator do
   defp native_force_token(selector) do
     force_token(selector)
   rescue
-    Protocol.UndefinedError -> inspect(selector)
+    _ in [ArgumentError, ArithmeticError, Protocol.UndefinedError] -> inspect(selector)
   end
 
   defp supported_options(opts, unsupported) do
-    case Keyword.take(opts, unsupported) do
-      [] -> :ok
-      [{key, _} | _] -> Forces.decode({:error, {:unsupported_option, key}})
-    end
+    with {:error, _} = error <- supported(opts, unsupported), do: Forces.decode(error)
   end
+
+  defp option_error(reason), do: Forces.option_error(reason)
 
   @doc """
   Integrate an inertial state, its state transition matrix and its force parameter sensitivities.
 
   Both matrices are relative to the initial epoch and returned in row-major order.
-  The :integrator, :integration and :de_ephemeris options configure the calculation.
+  The :integrator, :integration, :context and :de_ephemeris options configure the calculation.
+  The step and error controls of `propagate_state/3` may be stated singly here too.
   """
   @spec propagate_variational(Analytic.state(), [VariationalEpoch.t()], VariationalEquations.t(), keyword()) ::
           {:ok, [VariationalState.t()]} | {:error, Forces.PropagationError.t()}
+  @option_keys {[:context, :de_ephemeris, :integration, :integrator] ++ @step_keys, error: :option_error}
   def propagate_variational(initial, epochs, %VariationalEquations{} = equations, opts \\ []) do
-    with {:ok, force} <- Forces.native_model(equations.force),
+    with {:ok, integration} <- integration_options(opts),
+         {:ok, force} <- Forces.native_model(equations.force),
          {:ok, states} <-
            NIF.propagate_variational_states(
              Analytic.native_state(initial),
              epochs,
              %{equations | force: force, parameters: Forces.floats(equations.parameters)},
              Keyword.get(opts, :integrator, :dp54),
-             integration_options(opts),
+             integration,
              Forces.native_context(opts)
            )
            |> Forces.decode() do
@@ -529,15 +662,17 @@ defmodule Sidereon.Propagator do
   """
   @spec propagate_covariance_with_context(state(), [[number()]], [number()], PropagationContext.t(), keyword()) ::
           {:ok, [covariance_node()]} | {:error, Forces.PropagationError.t()}
+  @option_keys {@covariance_keys, error: :option_error}
   def propagate_covariance_with_context({r, v}, covariance, epochs, %PropagationContext{handle: context}, opts \\ []) do
-    with {:ok, forces} <- native_force_tokens(Keyword.get(opts, :forces, [:twobody])) do
-      initial_epoch = Keyword.get(opts, :epoch_tdb_seconds, 0.0) / 1.0
-
+    with :ok <- supported_options(opts, @force_model_keys),
+         {:ok, forces} <- native_force_tokens(Keyword.get(opts, :forces, [:twobody])),
+         {:ok, initial_epoch} <- opts |> finite_option(:epoch_tdb_seconds, 0.0) |> decode_refusal(),
+         {:ok, options} <- opts |> covariance_options(forces) |> decode_refusal() do
       NIF.propagate_covariance_with_context(
         {initial_epoch, vec3(r), vec3(v)},
         rows(covariance),
         Forces.floats(epochs),
-        covariance_options(opts, forces),
+        options,
         context
       )
       |> Forces.decode()
@@ -548,7 +683,8 @@ defmodule Sidereon.Propagator do
 
   @doc """
   Propagate an inertial state and covariance across a relative span in seconds.
-  Use :forces for built-in gravity and perturbations, :integration for tolerances,
+  Use :forces for built-in gravity and perturbations, the step and error controls of
+  `propagate_state/3` for the integration,
   and the context argument for Earth orientation and JPL DE ephemerides.
   A covariance with dimensions other than 6×6 returns a `PropagationError` of kind `:invalid_dimensions`.
   """
@@ -560,6 +696,7 @@ defmodule Sidereon.Propagator do
           keyword()
         ) ::
           {:ok, {Analytic.state(), [[float()]]}} | {:error, Forces.PropagationError.t()}
+  @option_keys {@trajectory_keys, error: :option_error}
   def propagate_state_with_covariance_with_context(
         initial,
         covariance,
@@ -567,13 +704,14 @@ defmodule Sidereon.Propagator do
         %PropagationContext{handle: context},
         opts \\ []
       ) do
-    with :ok <- supported_options(opts, [:force_model, :mu_km3_s2, :additional_forces, :de_ephemeris, :context]),
-         {:ok, forces} <- native_force_tokens(Keyword.get(opts, :forces, [:twobody])) do
+    with :ok <- supported_options(opts, @force_model_keys ++ [:additional_forces, :de_ephemeris, :context]),
+         {:ok, forces} <- native_force_tokens(Keyword.get(opts, :forces, [:twobody])),
+         {:ok, options} <- builtin_propagation_options(opts, forces) do
       NIF.propagate_state_with_covariance_with_context(
         Analytic.native_state(initial),
         rows(covariance),
         span / 1.0,
-        builtin_propagation_options(opts, forces),
+        options,
         context
       )
       |> Forces.decode()
@@ -585,18 +723,21 @@ defmodule Sidereon.Propagator do
 
   @doc """
   Evaluate the numerical state transition matrix at an absolute TDB epoch.
-  Use :forces for built-in gravity and perturbations, :integration for tolerances,
+  Use :forces for built-in gravity and perturbations, the step and error controls of
+  `propagate_state/3` for the integration,
   and the context argument for Earth orientation and JPL DE ephemerides.
   """
   @spec state_transition_matrix_to_with_context(Analytic.state(), number(), PropagationContext.t(), keyword()) ::
           {:ok, [[float()]]} | {:error, Forces.PropagationError.t()}
+  @option_keys {@trajectory_keys, error: :option_error}
   def state_transition_matrix_to_with_context(initial, epoch, %PropagationContext{handle: context}, opts \\ []) do
-    with :ok <- supported_options(opts, [:force_model, :mu_km3_s2, :additional_forces, :de_ephemeris, :context]),
-         {:ok, forces} <- native_force_tokens(Keyword.get(opts, :forces, [:twobody])) do
+    with :ok <- supported_options(opts, @force_model_keys ++ [:additional_forces, :de_ephemeris, :context]),
+         {:ok, forces} <- native_force_tokens(Keyword.get(opts, :forces, [:twobody])),
+         {:ok, options} <- builtin_propagation_options(opts, forces) do
       NIF.state_transition_matrix_to_with_context(
         Analytic.native_state(initial),
         epoch / 1.0,
-        builtin_propagation_options(opts, forces),
+        options,
         context
       )
       |> Forces.decode()
@@ -606,22 +747,47 @@ defmodule Sidereon.Propagator do
   end
 
   defp builtin_propagation_options(opts, forces) do
+    with {:ok, integration} <- integration_options(opts),
+         {:ok, policy} <- opts |> space_weather_policy() |> decode_refusal() do
+      {:ok, builtin_options(opts, forces, Keyword.get(opts, :integrator, :dp54), integration, policy)}
+    end
+  end
+
+  defp builtin_options(opts, forces, integrator, integration, policy) do
     drag = Keyword.get(opts, :drag)
     table = Keyword.get(opts, :space_weather_table)
 
     %{
       forces: forces,
-      integrator: Keyword.get(opts, :integrator, :dp54),
-      integration: integration_options(opts),
+      integrator: integrator,
+      integration: integration,
       drag: if(drag, do: drag_map(drag)),
       space_weather: if(table, do: table.handle),
-      space_weather_policy: space_weather_policy(opts)
+      space_weather_policy: policy
     }
   end
 
   defp integration_options(opts) do
-    opts
-    |> Keyword.get_lazy(:integration, &IntegratorOptions.default/0)
-    |> IntegratorOptions.with_integrator(Keyword.get(opts, :integrator))
+    single = Enum.find([:dense_output | @step_keys], &Keyword.has_key?(opts, &1))
+
+    with {:ok, settings} <- whole_integration(opts[:integration], single),
+         {:ok, settings} <- IntegratorOptions.with_stated(settings, opts) do
+      {:ok, IntegratorOptions.with_integrator(settings, Keyword.get(opts, :integrator))}
+    else
+      error -> Forces.decode(error)
+    end
   end
+
+  # `:integration` states every control, so a single one beside it has no place.
+  defp whole_integration(nil, _single), do: {:ok, IntegratorOptions.default()}
+
+  defp whole_integration(integration, nil) do
+    with :error <- IntegratorOptions.for_fit(integration, NIF.integration_defaults()),
+         do: {:error, {:invalid_option, :integration}}
+  end
+
+  defp whole_integration(_integration, single), do: {:error, {:incompatible_options, [:integration, single]}}
+
+  defp decode_refusal({:ok, _} = ok), do: ok
+  defp decode_refusal({:error, _} = error), do: Forces.decode(error)
 end

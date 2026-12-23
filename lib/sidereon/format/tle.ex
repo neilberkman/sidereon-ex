@@ -33,6 +33,8 @@ defmodule Sidereon.Format.TLE do
       {:ok, {line1, line2}} = Sidereon.Format.TLE.encode(elements)
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.CCSDS.Error
   alias Sidereon.Elements
   alias Sidereon.NIF
@@ -108,7 +110,7 @@ defmodule Sidereon.Format.TLE do
 
   """
   @spec parse(String.t(), String.t(), keyword()) ::
-          {:ok, Elements.t()} | {:error, Error.tle() | {:invalid_field, :policy, term()}}
+          {:ok, Elements.t()} | {:error, Error.tle() | {:invalid_field, :policy, term()} | {:invalid_option, atom()}}
   def parse(longstr1, longstr2, opts \\ []) do
     case parse_with_warnings(longstr1, longstr2, opts) do
       {:ok, elements, checksum_warnings} ->
@@ -129,7 +131,8 @@ defmodule Sidereon.Format.TLE do
   """
   @spec parse_with_warnings(String.t(), String.t(), keyword()) ::
           {:ok, Elements.t(), [checksum_warning()]}
-          | {:error, Error.tle() | {:invalid_field, :policy, term()}}
+          | {:error, Error.tle() | {:invalid_field, :policy, term()} | {:invalid_option, atom()}}
+  @option_keys [:policy]
   def parse_with_warnings(longstr1, longstr2, opts \\ []) do
     with {:ok, policy} <- policy_opt(opts) do
       case NIF.tle_parse(longstr1, longstr2, policy) do
@@ -187,7 +190,8 @@ defmodule Sidereon.Format.TLE do
              rejected: [rejected_record()],
              skipped: non_neg_integer()
            }}
-          | {:error, {:invalid_field, :policy, term()}}
+          | {:error, {:invalid_field, :policy, term()} | {:invalid_option, atom()}}
+  @option_keys [:policy]
   def parse_file(text, opts \\ []) when is_binary(text) do
     with {:ok, policy} <- policy_opt(opts) do
       {:ok, satellites, rejected} = NIF.parse_tle_file(text, policy)

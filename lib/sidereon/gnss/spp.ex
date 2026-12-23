@@ -8,6 +8,8 @@ defmodule Sidereon.GNSS.SPP do
   epoch in one native call.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.Constants
   alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.Broadcast
@@ -21,6 +23,27 @@ defmodule Sidereon.GNSS.SPP do
   alias Sidereon.GNSS.SP3
   alias Sidereon.NIF
   alias Sidereon.Validation.Numbers
+
+  @spp_inputs_from_rinex_obs_keys [
+    :codes,
+    :galileo_ionosphere,
+    :huber,
+    :huber_k,
+    :huber_max_iter,
+    :huber_outer_tol_m,
+    :huber_sigma,
+    :initial_guess,
+    :ionosphere,
+    :nequick_g_arithmetic,
+    :pressure_hpa,
+    :qzss_clock,
+    :relative_humidity,
+    :robust,
+    :satellites,
+    :temperature_k,
+    :troposphere,
+    :troposphere_model
+  ]
 
   defmodule RinexSppSource do
     @moduledoc """
@@ -237,6 +260,7 @@ defmodule Sidereon.GNSS.SPP do
   """
   @spec spp_inputs_from_rinex_obs(rinex_spp_source(), Observations.t(), [rinex_option()]) ::
           {:ok, [EpochInputs.t()]} | {:error, term()}
+  @option_keys @spp_inputs_from_rinex_obs_keys
   def spp_inputs_from_rinex_obs(source, obs, opts \\ [])
 
   def spp_inputs_from_rinex_obs(source, %Observations{handle: obs}, opts) when is_list(opts) do
@@ -278,6 +302,34 @@ defmodule Sidereon.GNSS.SPP do
   """
   @spec solve_spp_from_rinex_obs(rinex_spp_source(), Observations.t(), [solve_option()]) ::
           {:ok, [EpochSolution.t()]} | {:error, term()}
+  @option_keys [
+    :coarse_search,
+    :coarse_search_seeds,
+    :codes,
+    :galileo_ionosphere,
+    :huber,
+    :huber_k,
+    :huber_max_iter,
+    :huber_outer_tol_m,
+    :huber_sigma,
+    :initial_guess,
+    :ionosphere,
+    :max_converged_residual_rms_m,
+    :max_gdop,
+    :max_pdop,
+    :max_plausible_radius_m,
+    :min_plausible_radius_m,
+    :nequick_g_arithmetic,
+    :pressure_hpa,
+    :qzss_clock,
+    :relative_humidity,
+    :robust,
+    :satellites,
+    :temperature_k,
+    :troposphere,
+    :troposphere_model,
+    :with_geodetic
+  ]
   def solve_spp_from_rinex_obs(source, obs, opts \\ [])
 
   def solve_spp_from_rinex_obs(source, %Observations{handle: obs}, opts) when is_list(opts) do
@@ -347,6 +399,7 @@ defmodule Sidereon.GNSS.SPP do
           [rinex_option()]
         ) ::
           {:ok, [EpochInputs.t()]} | {:error, term()}
+  @option_keys @spp_inputs_from_rinex_obs_keys
   def spp_inputs_from_rtcm_msm(source, messages, map_epoch, opts \\ []) do
     with {:ok, source_term} <- EphemerisSource.rinex_spp_to_nif_term(source),
          :ok <- validate_models(opts),

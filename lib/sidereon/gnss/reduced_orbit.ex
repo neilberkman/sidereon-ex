@@ -67,6 +67,9 @@ defmodule Sidereon.GNSS.ReducedOrbit do
   This is a compact approximation for caching or visibility, never a substitute
   for precise source data.
   """
+
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.GNSS.Core.Epoch
   alias Sidereon.GNSS.Core.Native
   alias Sidereon.GNSS.Core.Validation
@@ -188,6 +191,7 @@ defmodule Sidereon.GNSS.ReducedOrbit do
   sample's frame transform needs UT1 outside the UT1 table.
   """
   @spec fit([{epoch(), {number(), number(), number()}}], keyword()) :: {:ok, t()} | {:error, term()}
+  @option_keys [:frame, :model, :time_scale]
   def fit(source, opts \\ [])
 
   def fit(samples, opts) when is_list(samples) do
@@ -311,6 +315,7 @@ defmodule Sidereon.GNSS.ReducedOrbit do
   `{:ok, %{x_m:, y_m:, z_m:}}` or `{:error, reason}`.
   """
   @spec position(t(), epoch(), keyword()) :: {:ok, vec3()} | {:error, term()}
+  @option_keys [:frame]
   def position(%__MODULE__{} = model, epoch, opts \\ []) do
     with {:ok, frame} <- frame_string(Keyword.get(opts, :frame, :ecef)) do
       case Native.safe_nif(fn ->
@@ -335,6 +340,7 @@ defmodule Sidereon.GNSS.ReducedOrbit do
   `{:ok, %{position: %{x_m:, y_m:, z_m:}, velocity: %{vx_m_s:, vy_m_s:, vz_m_s:}}}`.
   """
   @spec position_velocity(t(), epoch(), keyword()) :: {:ok, map()} | {:error, term()}
+  @option_keys [:frame]
   def position_velocity(%__MODULE__{} = model, epoch, opts \\ []) do
     with {:ok, frame} <- frame_string(Keyword.get(opts, :frame, :ecef)) do
       case Native.safe_nif(fn ->
@@ -376,6 +382,7 @@ defmodule Sidereon.GNSS.ReducedOrbit do
   """
   @spec drift(t(), [{epoch(), {number(), number(), number()}}], keyword()) :: {:ok, map()} | {:error, term()}
 
+  @option_keys [:threshold_m]
   def drift(%__MODULE__{} = model, samples, opts) when is_list(samples) do
     run_drift(model, samples, length(samples), opts)
   end
@@ -475,6 +482,7 @@ defmodule Sidereon.GNSS.ReducedOrbit do
           [number()],
           keyword()
         ) :: {:ok, t()} | {:error, term()}
+  @option_keys {[:ftol, :gtol, :max_nfev, :time_scale, :xtol], numbers: false}
   def fit_gcrs_trust_region(samples, %ReducedOrbitElements{} = initial, parameter_scales, opts)
       when is_list(samples) and is_list(parameter_scales) and is_list(opts) do
     with {:ok, scale} <- required_time_scale(opts),
@@ -528,6 +536,7 @@ defmodule Sidereon.GNSS.ReducedOrbit do
   @spec position_velocity_gcrs_at_offset(ReducedOrbitElements.t(), number(), keyword()) ::
           {:ok, %{position: vec3(), velocity: %{vx_m_s: float(), vy_m_s: float(), vz_m_s: float()}}}
           | {:error, term()}
+  @option_keys [:time_scale]
   def position_velocity_gcrs_at_offset(%ReducedOrbitElements{} = elem, offset_seconds, opts)
       when is_number(offset_seconds) and is_list(opts) do
     with {:ok, scale} <- required_time_scale(opts) do

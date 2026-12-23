@@ -6,12 +6,44 @@ defmodule Sidereon.GNSS.Fusion do
   return snapshots, update reports, or versioned state bytes.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.Broadcast
   alias Sidereon.GNSS.Fusion
   alias Sidereon.GNSS.SP3
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.Validation.OptionKeys
+
+  @filter_config_keys [
+    :filter_kind,
+    :imu_model,
+    :imu_to_body_dcm,
+    :loose,
+    :mechanization,
+    :tight,
+    :ukf_update_options
+  ]
+  @imu_model_keys [
+    :accel_mps2,
+    :accel_bias_mps2,
+    :gyro_rps,
+    :gyro_bias_rps,
+    :accel_scale_misalignment,
+    :gyro_scale_misalignment
+  ]
+  @imu_spec_keys [
+    :accel_vrw_mps_sqrt_s,
+    :gyro_arw_rad_sqrt_s,
+    :accel_bias_instab_mps2,
+    :gyro_bias_instab_rps,
+    :accel_bias_tau_s,
+    :gyro_bias_tau_s,
+    :accel_scale_instab_ppm,
+    :gyro_scale_instab_ppm
+  ]
+  @new_imu_simulator_keys [:calibration, :initial_bias, :output, :rate_random_walk, :seed]
 
   defmodule Filter do
     @moduledoc """
@@ -189,10 +221,13 @@ defmodule Sidereon.GNSS.Fusion do
   defmodule MechanizationConfig do
     @moduledoc "Options for standalone ECEF strapdown propagation."
 
+    use Sidereon.Validation.OptionKeys
+
     defstruct coning_correction: :off
     @type t :: %__MODULE__{coning_correction: :off}
 
     @spec new(keyword() | map()) :: t()
+    @option_keys {[:coning_correction], other: :strings, raise: true}
     def new(options \\ []), do: struct!(__MODULE__, Map.new(options))
   end
 
@@ -244,6 +279,8 @@ defmodule Sidereon.GNSS.Fusion do
     GNSS PVT measurement used by loose-coupled fusion updates.
     """
 
+    use Sidereon.Validation.OptionKeys
+
     @enforce_keys [:t_j2000_s, :position_ecef_m, :covariance]
     defstruct [
       :t_j2000_s,
@@ -269,6 +306,7 @@ defmodule Sidereon.GNSS.Fusion do
     Build a position-only GNSS fix measurement.
     """
     @spec position(number(), Fusion.vec3(), [[number()]], non_neg_integer(), keyword()) :: t()
+    @option_keys {[:fix_status, :solution_valid], raise: true}
     def position(t_j2000_s, position_ecef_m, position_covariance_m2, satellites_used, opts \\ []) do
       %__MODULE__{
         t_j2000_s: t_j2000_s,
@@ -291,6 +329,7 @@ defmodule Sidereon.GNSS.Fusion do
             non_neg_integer(),
             keyword()
           ) :: t()
+    @option_keys {[:fix_status, :solution_valid], raise: true}
     def position_velocity(t_j2000_s, position_ecef_m, velocity_ecef_mps, covariance, satellites_used, opts \\ []) do
       %__MODULE__{
         t_j2000_s: t_j2000_s,
@@ -365,6 +404,8 @@ defmodule Sidereon.GNSS.Fusion do
     Raw GNSS observation for one satellite in a tight update.
     """
 
+    use Sidereon.Validation.OptionKeys
+
     @enforce_keys [:satellite_id, :pseudorange_m, :pseudorange_sigma_m]
     defstruct [
       :satellite_id,
@@ -390,6 +431,7 @@ defmodule Sidereon.GNSS.Fusion do
     Build a tight GNSS observation.
     """
     @spec new(String.t(), number(), number(), keyword()) :: t()
+    @option_keys {[:carrier_phase, :ionosphere_delay_m, :range_rate, :troposphere_delay_m], raise: true}
     def new(satellite_id, pseudorange_m, pseudorange_sigma_m, opts \\ []) do
       %__MODULE__{
         satellite_id: satellite_id,
@@ -670,6 +712,7 @@ defmodule Sidereon.GNSS.Fusion do
   The current core surface exposes `:off` coning correction.
   """
   @spec strapdown_config(keyword() | map()) :: map()
+  @option_keys {[:coning_correction], other: :strings, raise: true}
   def strapdown_config(opts \\ []) do
     %{coning_correction: field(opts, :coning_correction, :off)}
   end
@@ -762,7 +805,13 @@ defmodule Sidereon.GNSS.Fusion do
   @doc "Create a standalone ECEF strapdown mechanizer from a navigation state."
   @spec new_strapdown_mechanizer(NavState.t() | map(), keyword() | map()) ::
           {:ok, StrapdownMechanizer.t()} | {:error, term()}
+  @option_keys {[:imu_model, :mechanization], other: :strings}
   def new_strapdown_mechanizer(state, opts \\ []) do
+    with :ok <- nested_keys(opts, imu_model: @imu_model_keys, mechanization: [:coning_correction]),
+         do: strapdown_mechanizer(state, opts)
+  end
+
+  defp strapdown_mechanizer(state, opts) do
     nominal = field(state, :nominal, state)
 
     state_term = %{
@@ -811,32 +860,12 @@ defmodule Sidereon.GNSS.Fusion do
   @doc "Create a deterministic stateful IMU simulator."
   @spec new_imu_simulator(imu_spec(), keyword() | map()) ::
           {:ok, ImuSimulator.t()} | {:error, term()}
+  @option_keys {@new_imu_simulator_keys, other: :strings}
   def new_imu_simulator(spec, opts \\ []) do
-    options = %{
-      output: opts |> field(:output, :increment) |> label(),
-      seed: field(opts, :seed, nil),
-      initial_bias: %{
-        accel_mps2: opts |> field(:initial_bias, %{}) |> field(:accel_mps2, {0.0, 0.0, 0.0}) |> vec3(),
-        gyro_rps: opts |> field(:initial_bias, %{}) |> field(:gyro_rps, {0.0, 0.0, 0.0}) |> vec3()
-      },
-      calibration: %{
-        accel_scale_misalignment:
-          opts |> field(:calibration, %{}) |> field(:accel_scale_misalignment, zero3()) |> mat3(),
-        gyro_scale_misalignment: opts |> field(:calibration, %{}) |> field(:gyro_scale_misalignment, zero3()) |> mat3()
-      },
-      rate_random_walk:
-        case field(opts, :rate_random_walk, nil) do
-          nil ->
-            nil
+    with :ok <- simulator_keys(opts), do: imu_simulator(spec, imu_simulation_options_term(opts))
+  end
 
-          walk ->
-            %{
-              accel_mps2_sqrt_s: field!(walk, :accel_mps2_sqrt_s) / 1.0,
-              gyro_rps_sqrt_s: field!(walk, :gyro_rps_sqrt_s) / 1.0
-            }
-        end
-    }
-
+  defp imu_simulator(spec, options) do
     case NIF.fusion_imu_simulator_new(imu_spec_term(imu_spec(spec)), options) do
       {:ok, handle} -> {:ok, %ImuSimulator{handle: handle}}
       error -> error
@@ -886,14 +915,16 @@ defmodule Sidereon.GNSS.Fusion do
   @doc "Generate a batch of samples from a navigation-state truth trajectory."
   @spec simulate_imu_samples([NavState.t() | map()], imu_spec(), keyword() | map()) ::
           {:ok, SimulatedImuSequence.t()} | {:error, term()}
+  @option_keys {@new_imu_simulator_keys, other: :strings}
   def simulate_imu_samples(trajectory, spec, opts \\ []) when is_list(trajectory) do
-    case NIF.fusion_simulate_imu_samples(
-           Enum.map(trajectory, &nav_state_term/1),
-           imu_spec_term(imu_spec(spec)),
-           imu_simulation_options_term(opts)
-         ) do
-      {:ok, sequence} -> {:ok, simulated_sequence_from_term(sequence)}
-      error -> error
+    with :ok <- simulator_keys(opts),
+         {:ok, sequence} <-
+           NIF.fusion_simulate_imu_samples(
+             Enum.map(trajectory, &nav_state_term/1),
+             imu_spec_term(imu_spec(spec)),
+             imu_simulation_options_term(opts)
+           ) do
+      {:ok, simulated_sequence_from_term(sequence)}
     end
   rescue
     error in ErlangError -> NifCall.error(error, __STACKTRACE__, :fusion_simulate_imu_samples)
@@ -902,16 +933,18 @@ defmodule Sidereon.GNSS.Fusion do
   @doc "Generate a batch of samples from explicit corrected truth increments."
   @spec simulate_imu_samples_from_increments([CorrectedImuIncrement.t() | map()], imu_spec(), keyword() | map()) ::
           {:ok, SimulatedImuSequence.t()} | {:error, term()}
+  @option_keys {@new_imu_simulator_keys, other: :strings}
   def simulate_imu_samples_from_increments(increments, spec, opts \\ []) when is_list(increments) do
     terms = Enum.map(increments, &corrected_increment_term/1)
 
-    case NIF.fusion_simulate_imu_samples_from_increments(
-           terms,
-           imu_spec_term(imu_spec(spec)),
-           imu_simulation_options_term(opts)
-         ) do
-      {:ok, sequence} -> {:ok, simulated_sequence_from_term(sequence)}
-      error -> error
+    with :ok <- simulator_keys(opts),
+         {:ok, sequence} <-
+           NIF.fusion_simulate_imu_samples_from_increments(
+             terms,
+             imu_spec_term(imu_spec(spec)),
+             imu_simulation_options_term(opts)
+           ) do
+      {:ok, simulated_sequence_from_term(sequence)}
     end
   rescue
     error in ErlangError -> NifCall.error(error, __STACKTRACE__, :fusion_simulate_imu_samples_from_increments)
@@ -934,6 +967,8 @@ defmodule Sidereon.GNSS.Fusion do
   end
 
   def imu_spec(spec) when is_map(spec) or is_list(spec) do
+    keys!(spec, @imu_spec_keys)
+
     %{
       accel_vrw_mps_sqrt_s: field!(spec, :accel_vrw_mps_sqrt_s) / 1.0,
       gyro_arw_rad_sqrt_s: field!(spec, :gyro_arw_rad_sqrt_s) / 1.0,
@@ -964,6 +999,7 @@ defmodule Sidereon.GNSS.Fusion do
   other filter kind are refused.
   """
   @spec filter_config(imu_spec(), keyword() | map()) :: filter_config()
+  @option_keys {@filter_config_keys, other: :strings, raise: true}
   def filter_config(spec \\ :mems, opts \\ []) do
     %{
       imu_spec: imu_spec(spec),
@@ -981,6 +1017,8 @@ defmodule Sidereon.GNSS.Fusion do
   Return per-fix-status sigma multipliers for loose GNSS updates.
   """
   @spec gnss_fix_status_weighting(keyword() | map()) :: map()
+  @option_keys {[:fixed_sigma_multiplier, :float_sigma_multiplier, :single_sigma_multiplier],
+                other: :strings, raise: true}
   def gnss_fix_status_weighting(opts \\ []) do
     %{
       single_sigma_multiplier: field(opts, :single_sigma_multiplier, 1.0) / 1.0,
@@ -993,6 +1031,8 @@ defmodule Sidereon.GNSS.Fusion do
   Return windowed IMU thresholds for stationary update detection.
   """
   @spec stationary_detector_config(keyword() | map()) :: map()
+  @option_keys {[:max_body_rate_wrt_ecef_norm_rps, :max_specific_force_norm_error_mps2, :window_len],
+                other: :strings, raise: true}
   def stationary_detector_config(opts) do
     %{
       window_len: field!(opts, :window_len),
@@ -1005,6 +1045,7 @@ defmodule Sidereon.GNSS.Fusion do
   Return zero-velocity and zero-angular-rate stationary update settings.
   """
   @spec stationary_update_config(keyword() | map()) :: map()
+  @option_keys {[:detector, :zero_angular_rate_sigma_rps, :zero_velocity_sigma_mps], other: :strings, raise: true}
   def stationary_update_config(opts) do
     %{
       detector: stationary_detector_config(field!(opts, :detector)),
@@ -1017,6 +1058,12 @@ defmodule Sidereon.GNSS.Fusion do
   Return wheeled-vehicle lateral and vertical velocity constraint settings.
   """
   @spec non_holonomic_constraint_config(keyword() | map()) :: map()
+  @option_keys {[
+                  :lateral_velocity_sigma_mps,
+                  :max_body_rate_wrt_ecef_norm_rps,
+                  :min_speed_mps,
+                  :vertical_velocity_sigma_mps
+                ], other: :strings, raise: true}
   def non_holonomic_constraint_config(opts) do
     %{
       lateral_velocity_sigma_mps: field!(opts, :lateral_velocity_sigma_mps) / 1.0,
@@ -1030,6 +1077,7 @@ defmodule Sidereon.GNSS.Fusion do
   Return endpoint velocity matching settings for one GNSS outage.
   """
   @spec velocity_matching_config(keyword() | map()) :: map()
+  @option_keys {[:max_outage_duration_s], other: :strings, raise: true}
   def velocity_matching_config(opts) do
     %{max_outage_duration_s: field!(opts, :max_outage_duration_s) / 1.0}
   end
@@ -1038,6 +1086,7 @@ defmodule Sidereon.GNSS.Fusion do
   Return standard IGG-III measurement reweighting settings for loose updates.
   """
   @spec igg_iii_measurement_reweighting(keyword() | map()) :: map()
+  @option_keys {[:k0_sigma, :k1_sigma], other: :strings, raise: true}
   def igg_iii_measurement_reweighting(opts \\ []) do
     %{k0_sigma: field(opts, :k0_sigma, 2.0) / 1.0, k1_sigma: field(opts, :k1_sigma, 5.0) / 1.0}
   end
@@ -1046,6 +1095,7 @@ defmodule Sidereon.GNSS.Fusion do
   Return standard Yang predicted-covariance adaptation settings for loose updates.
   """
   @spec yang_prediction_adaptive_factor(keyword() | map()) :: map()
+  @option_keys {[:outlier_gate_probability, :threshold], other: :strings, raise: true}
   def yang_prediction_adaptive_factor(opts \\ []) do
     %{
       threshold: field(opts, :threshold, 1.0) / 1.0,
@@ -1218,6 +1268,7 @@ defmodule Sidereon.GNSS.Fusion do
   Configure retained IMU samples and GNSS checkpoints for time synchronization.
   """
   @spec configure_time_sync(Filter.t(), keyword() | map()) :: {:ok, map()} | {:error, term()}
+  @option_keys {[:checkpoint_capacity, :imu_capacity], other: :strings}
   def configure_time_sync(%Filter{handle: handle}, opts) do
     config = %{
       imu_capacity: field(opts, :imu_capacity, nil) || CoreDefaults.get(:time_sync, :imu_capacity),
@@ -1288,6 +1339,7 @@ defmodule Sidereon.GNSS.Fusion do
   """
   @spec velocity_match_outage([velocity_match_state()], loose_measurement(), keyword() | map()) ::
           {:ok, map()} | {:error, term()}
+  @option_keys {[:max_outage_duration_s], other: :strings}
   def velocity_match_outage(states, first_good_fix, config) when is_list(states) do
     NIF.fusion_velocity_match_outage(
       Enum.map(states, &velocity_match_state_term/1),
@@ -1317,13 +1369,10 @@ defmodule Sidereon.GNSS.Fusion do
   end
 
   defp config_term(config) do
-    config =
-      if has_field?(config, :imu_model) and has_field?(config, :imu_to_body_dcm) and has_field?(config, :loose) and
-           has_field?(config, :tight) do
-        config
-      else
-        filter_config(field(config, :imu_spec, :mems), config)
-      end
+    keys!(config, [:imu_spec | @filter_config_keys])
+
+    # What `filter_config/2` returned comes out of it unchanged.
+    config = filter_config(field(config, :imu_spec, :mems), without(config, :imu_spec))
 
     %{
       imu_spec: imu_spec_term(config.imu_spec),
@@ -1372,6 +1421,19 @@ defmodule Sidereon.GNSS.Fusion do
     }
   end
 
+  defp simulator_keys(opts) do
+    walk =
+      if field(opts, :rate_random_walk, nil), do: [rate_random_walk: [:accel_mps2_sqrt_s, :gyro_rps_sqrt_s]], else: []
+
+    nested_keys(
+      opts,
+      [
+        initial_bias: [:accel_mps2, :gyro_rps],
+        calibration: [:accel_scale_misalignment, :gyro_scale_misalignment]
+      ] ++ walk
+    )
+  end
+
   defp imu_simulation_options_term(opts) do
     %{
       output: opts |> field(:output, :increment) |> label(),
@@ -1407,7 +1469,17 @@ defmodule Sidereon.GNSS.Fusion do
     })
   end
 
+  # The form this function returns is taken as it is.
+  defp normalize_imu_model(%{bias: _, calibration: _} = model) do
+    keys!(model, [:bias, :calibration])
+    keys!(model.bias, [:accel_mps2, :gyro_rps])
+    keys!(model.calibration, [:accel_scale_misalignment, :gyro_scale_misalignment])
+    imu_model_term(model)
+  end
+
   defp normalize_imu_model(model) do
+    keys!(model, @imu_model_keys)
+
     %{
       bias: %{
         accel_mps2: vec3(field(model, :accel_mps2, field(model, :accel_bias_mps2, {0.0, 0.0, 0.0}))),
@@ -1431,6 +1503,16 @@ defmodule Sidereon.GNSS.Fusion do
   end
 
   defp normalize_loose_config(config) do
+    keys!(config, [
+      :lever_arm_body_m,
+      :update_options,
+      :fix_status_weighting,
+      :measurement_reweighting,
+      :prediction_adaptation,
+      :stationary_updates,
+      :non_holonomic
+    ])
+
     %{
       lever_arm_body_m: vec3(field(config, :lever_arm_body_m, {0.0, 0.0, 0.0})),
       update_options: normalize_ekf_options(field(config, :update_options, %{})),
@@ -1443,6 +1525,17 @@ defmodule Sidereon.GNSS.Fusion do
   end
 
   defp normalize_tight_config(config) do
+    keys!(config, [
+      :lever_arm_body_m,
+      :light_time,
+      :sagnac,
+      :initial_clock_bias_variance_m2,
+      :initial_clock_drift_variance_m2_s2,
+      :clock_bias_random_walk_m2_s,
+      :clock_drift_random_walk_m2_s3,
+      :update_options
+    ])
+
     %{
       lever_arm_body_m: vec3(field(config, :lever_arm_body_m, {0.0, 0.0, 0.0})),
       light_time: field(config, :light_time, true),
@@ -1456,6 +1549,8 @@ defmodule Sidereon.GNSS.Fusion do
   end
 
   defp normalize_ekf_options(options) do
+    keys!(options, [:joint_innovation_gate_probability, :innovation_gate])
+
     %{
       joint_innovation_gate_probability: field(options, :joint_innovation_gate_probability, nil),
       innovation_gate: normalize_innovation_gate(field(options, :innovation_gate, nil))
@@ -1463,6 +1558,8 @@ defmodule Sidereon.GNSS.Fusion do
   end
 
   defp normalize_ukf_options(options) do
+    keys!(options, [:alpha, :beta, :kappa, :joint_innovation_gate_probability, :innovation_gate])
+
     %{
       alpha: field(options, :alpha, 0.5) / 1.0,
       beta: field(options, :beta, 2.0) / 1.0,
@@ -1475,6 +1572,7 @@ defmodule Sidereon.GNSS.Fusion do
   defp normalize_innovation_gate(nil), do: nil
 
   defp normalize_innovation_gate(gate) do
+    keys!(gate, [:threshold_sigma, :min_rows])
     %{threshold_sigma: field!(gate, :threshold_sigma) / 1.0, min_rows: field(gate, :min_rows, 1)}
   end
 
@@ -1714,7 +1812,26 @@ defmodule Sidereon.GNSS.Fusion do
   defp label(value) when is_atom(value), do: Atom.to_string(value)
   defp label(value) when is_binary(value), do: value
 
-  defp has_field?(map, key), do: match?({:ok, _value}, fetch(map, key))
+  # The settings below an option hold the same rule as the options themselves.
+  defp keys!(options, keys) do
+    case OptionKeys.check(options, keys, :strings) do
+      :ok -> :ok
+      {:error, reason} -> raise ArgumentError, OptionKeys.message(reason)
+    end
+  end
+
+  defp nested_keys(opts, nested) do
+    Enum.reduce_while(nested, :ok, fn {key, keys}, :ok ->
+      case OptionKeys.check(field(opts, key, []), keys, :strings) do
+        :ok -> {:cont, :ok}
+        {:error, {:invalid_option, :opts}} -> {:halt, {:error, {:invalid_option, key}}}
+        {:error, _reason} = error -> {:halt, error}
+      end
+    end)
+  end
+
+  defp without(options, key) when is_list(options), do: Keyword.delete(options, key)
+  defp without(options, key), do: Map.drop(options, [key, Atom.to_string(key)])
 
   defp field!(map, key) do
     case fetch(map, key) do

@@ -728,7 +728,7 @@ and the native source files that expose each item.
 | Item | Kind | Binding |
 |---|---|---|
 | `DragForce` | struct | MISSING |
-| `DragParameters` | struct | `drag.rs`, `propagation.rs` |
+| `DragParameters` | struct | `drag.rs` |
 | `SourcedDragForce` | struct | MISSING |
 | `SpaceWeather` | struct | `drag.rs`, `space_weather.rs` |
 | `SpaceWeatherSource` | enum | `orbit_determination.rs`, `space_weather.rs` |
@@ -1330,7 +1330,7 @@ and the native source files that expose each item.
 | Item | Kind | Binding |
 |---|---|---|
 | `IntegrationMethod` | enum | `covariance_transport.rs`, `variational.rs` |
-| `IntegratorOptions` | struct | `covariance_transport.rs`, `drag.rs`, `propagation.rs`, `variational.rs` |
+| `IntegratorOptions` | struct | `covariance_transport.rs`, `drag.rs`, `variational.rs` |
 | `PropagationContext` | struct | `covariance_transport.rs`, `drag.rs`, `earth_orientation.rs`, `forces.rs`, `propagation.rs`, `variational.rs` |
 
 ## `sidereon_core::astro::propagator::controller`
@@ -1392,9 +1392,9 @@ and the native source files that expose each item.
 | Item | Kind | Binding |
 |---|---|---|
 | `ForceModelComponents` | struct | `force_models.rs`, `propagation.rs` |
-| `ForceModelKind` | enum | `force_models.rs`, `propagation.rs` |
-| `IntegratorKind` | enum | `covariance_transport.rs`, `drag.rs`, `propagation.rs`, `variational.rs` |
-| `StatePropagator` | struct | `covariance_transport.rs`, `propagation.rs`, `variational.rs` |
+| `ForceModelKind` | enum | `force_models.rs`, `propagation.rs`, `variational.rs` |
+| `IntegratorKind` | enum | `covariance_transport.rs`, `drag.rs`, `variational.rs` |
+| `StatePropagator` | struct | `covariance_transport.rs`, `variational.rs` |
 | `StateTransitionMatrix` | type | `covariance_transport.rs` |
 
 ## `sidereon_core::astro::propagator::result`
@@ -1547,7 +1547,7 @@ and the native source files that expose each item.
 
 | Item | Kind | Binding |
 |---|---|---|
-| `CartesianState` | struct | `analytic.rs`, `astro_phase_b.rs`, `covariance_transport.rs`, `drag.rs`, `forces.rs`, `propagation.rs` |
+| `CartesianState` | struct | `analytic.rs`, `astro_phase_b.rs`, `covariance_transport.rs`, `drag.rs`, `forces.rs` |
 | `StateDerivative` | struct | MISSING |
 
 ## `sidereon_core::astro::tca`
@@ -3823,7 +3823,7 @@ and the native source files that expose each item.
 | `piecewise_drift` | fn | `reduced_orbit.rs` |
 | `piecewise_position` | fn | `reduced_orbit.rs` |
 | `piecewise_position_velocity` | fn | `reduced_orbit.rs` |
-| `position` | fn | `analytic.rs`, `angles.rs`, `antex.rs`, `broadcast.rs`, `cdm.rs`, `covariance.rs`, `covariance_transport.rs`, `drag.rs`, `earth_orientation.rs`, `elements.rs`, `ephemeris.rs`, `error_metrics.rs`, `force_models.rs`, `forces.rs`, `frame_catalog.rs`, `fusion.rs`, `geodetic_time_series.rs`, `geofence.rs`, `geoid.rs`, `gnss_attitude.rs`, `gravity_field.rs`, `iono.rs`, `lib.rs`, `nmea.rs`, `ntrip.rs`, `observable_states.rs`, `observables.rs`, `oem.rs`, `omm.rs`, `orbit_scoring.rs`, `passes.rs`, `precise_positioning.rs`, `precise_positioning_surfaces.rs`, `precise_samples.rs`, `propagation.rs`, `reduced_orbit.rs`, `rinex_clock.rs`, `rinex_obs.rs`, `rtk_filter.rs`, `sbas.rs`, `sgp4_batch.rs`, `sp3.rs`, `spp.rs`, `ssr.rs`, `staleness.rs`, `static_positioning.rs`, `tides.rs`, `time_formats.rs`, `unix_compress.rs`, `velocity.rs` |
+| `position` | fn | `analytic.rs`, `angles.rs`, `antex.rs`, `broadcast.rs`, `cdm.rs`, `covariance.rs`, `covariance_transport.rs`, `drag.rs`, `earth_orientation.rs`, `elements.rs`, `ephemeris.rs`, `error_metrics.rs`, `force_models.rs`, `forces.rs`, `frame_catalog.rs`, `fusion.rs`, `geodetic_time_series.rs`, `geofence.rs`, `geoid.rs`, `gnss_attitude.rs`, `gravity_field.rs`, `iono.rs`, `lib.rs`, `nmea.rs`, `ntrip.rs`, `observable_states.rs`, `observables.rs`, `oem.rs`, `omm.rs`, `orbit_scoring.rs`, `passes.rs`, `precise_positioning.rs`, `precise_positioning_surfaces.rs`, `precise_samples.rs`, `propagation.rs`, `reduced_orbit.rs`, `rinex_clock.rs`, `rinex_obs.rs`, `rtk_filter.rs`, `sbas.rs`, `sgp4_batch.rs`, `sp3.rs`, `spp.rs`, `ssr.rs`, `staleness.rs`, `static_positioning.rs`, `tides.rs`, `time_formats.rs`, `unix_compress.rs`, `variational.rs`, `velocity.rs` |
 | `position_velocity` | fn | `reduced_orbit.rs` |
 | `position_velocity_gcrs_at_offset` | fn | `reduced_orbit.rs` |
 | `select_piecewise_segment` | fn | `reduced_orbit.rs` |

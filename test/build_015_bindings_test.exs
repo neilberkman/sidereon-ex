@@ -121,6 +121,8 @@ defmodule Sidereon.Build015BindingsTest do
     samples = for k <- 0..60, do: {2020.0 + k / 10, {if(k < 30, do: 0.0, else: 0.5), 0.0, 0.0}}
 
     assert {:ok, [%{score: :infinity, offset_enu_m: {0.5, +0.0, +0.0}} | _]} = GeodeticTimeSeries.detect_steps(samples)
+
+    assert GeodeticTimeSeries.detect_steps(samples, midas: [unheard_of: 1]) == {:error, {:invalid_option, :unheard_of}}
   end
 
   test "two-epoch sparse orbit fit reports unbounded covariance and flagged ledger" do

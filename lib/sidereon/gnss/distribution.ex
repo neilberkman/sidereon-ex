@@ -13,6 +13,8 @@ defmodule Sidereon.GNSS.Distribution do
   `acquire/2` here.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.GNSS.ArchiveCompression
   alias Sidereon.GNSS.ArchiveIngress
   alias Sidereon.GNSS.Data
@@ -236,12 +238,14 @@ defmodule Sidereon.GNSS.Distribution do
 
   @doc "Caller-provided local file source."
   @spec local_file(String.t(), keyword()) :: Source.t()
+  @option_keys {[:compression], raise: true}
   def local_file(path, opts \\ []) when is_binary(path) do
     %Source{type: :local_file, path: path, compression: Keyword.get(opts, :compression, :auto)}
   end
 
   @doc "Caller-provided in-memory product bytes."
   @spec in_memory(binary(), keyword()) :: Source.t()
+  @option_keys {[:compression], raise: true}
   def in_memory(content, opts \\ []) when is_binary(content) do
     %Source{type: :in_memory, content: content, compression: Keyword.get(opts, :compression, :auto)}
   end
@@ -309,9 +313,9 @@ defmodule Sidereon.GNSS.Distribution do
 
   The expected set must be non-empty. Both lists reject duplicates; missing and
   undeclared identities fail. Comparison includes every identity field, not
-  only the official filename. An expected identity without a format version now
-  accepts the one available identity that is equal in every other field. Such a
-  set was refused before. For SP3 observed/predicted timing, use
+  only the official filename. An expected identity without a format version
+  accepts the one available identity that is equal in every other field. For SP3
+  observed/predicted timing, use
   `Sidereon.GNSS.SP3.prediction_summary/1`; catalog fields and issue times are
   not substitutes for product record flags.
   """
@@ -393,6 +397,22 @@ defmodule Sidereon.GNSS.Distribution do
   included. Callback failures are ignored.
   """
   @spec acquire(Request.t(), keyword()) :: {:ok, Result.t()} | {:error, error_reason() | term()}
+  @option_keys [
+    :cache_dir,
+    :offline,
+    :sha256,
+    :earthdata_auth,
+    :cache_lock_timeout_ms,
+    :max_archive_bytes,
+    :max_product_bytes,
+    :timeout,
+    :timeout_s,
+    :retries,
+    :backoff_s,
+    :ftp_client,
+    :http_client,
+    :http_client_exception_diagnostics
+  ]
   def acquire(%Request{} = request, opts \\ []) do
     request = %{request | identity: unstated_format_version(request.identity)}
 
@@ -512,7 +532,7 @@ defmodule Sidereon.GNSS.Distribution do
   defp acquire_from_source(identity, source, attempts, opts, direct_location) do
     auth = Keyword.get(opts, :earthdata_auth, %EarthdataAuth{})
 
-    with {:ok, path} <- cache_path(identity, source.type, opts) do
+    with {:ok, path} <- cache_path(identity, source.type, Keyword.take(opts, [:cache_dir])) do
       ExactCache.with_lock(
         path,
         identity,
@@ -775,7 +795,7 @@ defmodule Sidereon.GNSS.Distribution do
   # redirect policy is untouched.
   defp download_once("ftp://" <> _ = current, source, _auth, opts) do
     with :ok <- validate_ftp_url(current, source) do
-      case Data.ftp_fetch(current, opts) do
+      case Data.ftp_fetch(current, Keyword.put(opts, :max_compressed_bytes, max_archive_bytes(opts))) do
         {:ok, archive} ->
           with :ok <- enforce_size(archive, max_archive_bytes(opts)) do
             {:ok,
@@ -1460,6 +1480,7 @@ defmodule Sidereon.GNSS.Distribution do
   """
   @spec cache_path(ProductIdentity.t(), Source.source_type(), keyword()) ::
           {:ok, String.t()} | {:error, error_reason() | term()}
+  @option_keys [:cache_dir]
   def cache_path(identity, source, opts \\ [])
 
   def cache_path(%ProductIdentity{} = identity, source, opts)
@@ -1482,6 +1503,7 @@ defmodule Sidereon.GNSS.Distribution do
   Takes `:cache_dir` as `cache_path/3` does.
   """
   @spec cache_layout_root(keyword()) :: String.t()
+  @option_keys {[:cache_dir], raise: true}
   def cache_layout_root(opts \\ []), do: Path.join(cache_root(opts), NIF.data_cache_layout_root())
 
   defp cache_root(opts) do
@@ -1559,7 +1581,7 @@ defmodule Sidereon.GNSS.Distribution do
 
   defp read_alternative_entry(identity, fields, alternative_fields, source, attempts, opts) do
     with {:ok, alternative} <- decode_core_product_identity(alternative_fields),
-         {:ok, path} <- cache_path(alternative, source, opts),
+         {:ok, path} <- cache_path(alternative, source, Keyword.take(opts, [:cache_dir])),
          {:ok, files} <- ExactCache.committed_files(path, alternative, source),
          {:ok, content, provenance} <- verified_entry(files, alternative, source, opts),
          {:ok, true} <-

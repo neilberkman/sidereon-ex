@@ -3,6 +3,8 @@ defmodule Sidereon.SGP4 do
   SGP4/SDP4 orbit propagation from Two-Line Element sets.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.CoreDefaults
   alias Sidereon.Elements
   alias Sidereon.NifCall
@@ -132,6 +134,7 @@ defmodule Sidereon.SGP4 do
   """
   @spec propagate_batch([Elements.t()], [number()], keyword()) ::
           {:ok, [{:ok, [TemeState.t()]} | {:error, term()}]} | {:error, term()}
+  @option_keys [:opsmode, :parallel]
   def propagate_batch(satellites, times_minutes, opts \\ []) when is_list(satellites) and is_list(times_minutes) do
     opsmode = opsmode_option(opts)
     parallel? = Keyword.get(opts, :parallel, true)
@@ -165,6 +168,7 @@ defmodule Sidereon.SGP4 do
   """
   @spec propagate_with_decay_latch(Elements.t(), [number()], keyword()) ::
           {:ok, [{:ok, TemeState.t()} | {:error, term()}]} | {:error, term()}
+  @option_keys [:opsmode]
   def propagate_with_decay_latch(%Elements{} = tle, times_minutes, opts \\ []) when is_list(times_minutes) do
     opsmode = opsmode_option(opts)
 
@@ -185,6 +189,24 @@ defmodule Sidereon.SGP4 do
   header for the fitted OMM. The core validates the header and object metadata.
   """
   @spec fit_tle([map()], keyword()) :: {:ok, Fit.t()} | {:error, term()}
+  @option_keys [
+    :bstar_seed,
+    :epoch,
+    :f_scale,
+    :fit_bstar,
+    :ftol,
+    :gtol,
+    :loss,
+    :max_nfev,
+    :metadata,
+    :omm_header,
+    :opsmode,
+    :use_velocity,
+    :velocity_weight_s,
+    :weights,
+    :x_scale,
+    :xtol
+  ]
   def fit_tle(samples, opts \\ []) when is_list(samples) do
     case Sidereon.NIF.sgp4_fit_tle(Enum.map(samples, &fit_sample/1), fit_config(opts)) do
       {:ok, fit} ->

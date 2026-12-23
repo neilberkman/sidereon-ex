@@ -23,6 +23,8 @@ defmodule Sidereon.Format.OMM do
   comment other than the single header comment GP JSON carries.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.CCSDS.Error
   alias Sidereon.Elements
   alias Sidereon.GNSS.Data.CelestrakGpRecord
@@ -260,7 +262,7 @@ defmodule Sidereon.Format.OMM do
   """
   @type error :: Error.omm() | {:invalid_field, atom(), term()}
 
-  @type encode_error :: error()
+  @type encode_error :: error() | {:invalid_option, atom()}
 
   @doc """
   Parse an OMM from text or from a decoded JSON map.
@@ -433,6 +435,7 @@ defmodule Sidereon.Format.OMM do
   """
   @spec encode(t() | Elements.t()) :: {:ok, String.t()} | {:error, encode_error()} | map()
   @spec encode(t(), keyword()) :: {:ok, String.t()} | {:error, encode_error()}
+  @option_keys [:format]
   def encode(value, opts \\ [])
 
   def encode(%__MODULE__{} = omm, opts) do

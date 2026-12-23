@@ -208,7 +208,8 @@ defmodule Sidereon.OrbitDetermination do
     setting, or a keyword list with the settings to change. `abs_tol` and
     `rel_tol` set the tolerance of that name in either. A `nil` value and a
     setting not stated keep the default of `sidereon-core`: `1.0e-9` for
-    `abs_tol` and `1.0e-12` for `rel_tol`.
+    `abs_tol` and `1.0e-12` for `rel_tol`. DP853 derives its relative tolerances
+    from `abs_tol`; only DP54 reads `rel_tol`.
 
     `integrator: :dp54` selects Dormand–Prince 5(4) and `integrator: :rk4`
     selects RK4, unless `integrator_options` name a method. With neither, the

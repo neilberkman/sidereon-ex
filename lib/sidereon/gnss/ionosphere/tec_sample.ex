@@ -23,6 +23,8 @@ defmodule Sidereon.GNSS.Ionosphere.TecSample do
     * the epoch refusals of `Sidereon.GNSS.Ionosphere.Epoch`.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.GNSS.Ionosphere.Epoch
   alias Sidereon.GNSS.Ionosphere.Numeric
 
@@ -50,6 +52,7 @@ defmodule Sidereon.GNSS.Ionosphere.TecSample do
   this constructor.
   """
   @spec new(Epoch.t(), number(), number(), keyword()) :: t()
+  @option_keys {[:vtec_tecu, :rms_tecu, :height_offset_km], raise: true}
   def new(%Epoch{} = epoch, lat_deg, lon_deg, opts \\ []) when is_number(lat_deg) and is_number(lon_deg) do
     struct!(__MODULE__, Keyword.merge(opts, epoch: epoch, lat_deg: lat_deg, lon_deg: lon_deg))
   end

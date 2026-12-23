@@ -77,12 +77,16 @@ defmodule Sidereon.GNSS.Geometry do
   finer rise/set epochs.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.Core.Types
   alias Sidereon.GNSS.Ionosphere.Numeric
   alias Sidereon.GNSS.{SP3, Time}
   alias Sidereon.NIF
   alias Sidereon.NifCall
+
+  @dop_keys [:elevation_mask_deg, :extrapolate, :light_time, :satellites, :systems, :weights]
 
   @type receiver ::
           {number(), number(), number()} | %{x_m: number(), y_m: number(), z_m: number()}
@@ -139,6 +143,7 @@ defmodule Sidereon.GNSS.Geometry do
   """
   @spec visible(SP3.t(), receiver(), NaiveDateTime.t(), keyword()) ::
           [visible_sat()] | {:error, geometry_error()}
+  @option_keys [:elevation_mask_deg, :extrapolate, :systems]
   def visible(%SP3{handle: handle} = sp3, receiver, %NaiveDateTime{} = epoch, opts \\ []) do
     with {:ok, rx} <- Types.normalize_ecef(receiver),
          {:ok, {elevation_mask_deg, systems, extrapolate?}} <- visibility_options(opts),
@@ -195,6 +200,7 @@ defmodule Sidereon.GNSS.Geometry do
   """
   @spec dop(SP3.t(), receiver(), NaiveDateTime.t(), keyword()) ::
           dop_result() | {:error, geometry_error()}
+  @option_keys @dop_keys
   def dop(%SP3{handle: handle} = sp3, receiver, %NaiveDateTime{} = epoch, opts \\ []) do
     with {:ok, rx} <- Types.normalize_ecef(receiver),
          {:ok, dop_opts} <- dop_options(opts),
@@ -257,6 +263,7 @@ defmodule Sidereon.GNSS.Geometry do
           keyword()
         ) ::
           [map()] | {:error, geometry_error()}
+  @option_keys @dop_keys
   def dop_series(%SP3{handle: handle} = sp3, receiver, {t0, t1}, step_seconds, opts \\ []) do
     with {:ok, rx} <- Types.normalize_ecef(receiver),
          {:ok, step_seconds} <- validate_step_seconds(step_seconds),
@@ -317,6 +324,7 @@ defmodule Sidereon.GNSS.Geometry do
         ) ::
           [%{epoch: NaiveDateTime.t(), n_visible: non_neg_integer()}]
           | {:error, geometry_error()}
+  @option_keys [:elevation_mask_deg, :extrapolate, :systems]
   def visibility_series(%SP3{handle: handle} = sp3, receiver, {t0, t1}, step_seconds, opts \\ []) do
     with {:ok, rx} <- Types.normalize_ecef(receiver),
          {:ok, step_seconds} <- validate_step_seconds(step_seconds),
@@ -375,6 +383,7 @@ defmodule Sidereon.GNSS.Geometry do
           keyword()
         ) ::
           [map()] | {:error, geometry_error()}
+  @option_keys [:elevation_mask_deg, :extrapolate, :systems]
   def passes(%SP3{handle: handle} = sp3, receiver, {t0, t1}, step_seconds, opts \\ []) do
     with {:ok, rx} <- Types.normalize_ecef(receiver),
          {:ok, step_seconds} <- validate_step_seconds(step_seconds),

@@ -5,6 +5,8 @@ defmodule Sidereon.GNSS.SatelliteEvents do
   (`sidereon::satellite_events`).
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.Broadcast
   alias Sidereon.GNSS.Broadcast.Issue
@@ -15,6 +17,10 @@ defmodule Sidereon.GNSS.SatelliteEvents do
   alias Sidereon.OrbitDetermination
   alias Sidereon.OrbitDetermination.OrbitFitOptions
   alias Sidereon.Validation.Numbers
+  alias Sidereon.Validation.OptionKeys
+
+  @sp3_clock_events_keys [:satellites, :threshold_sigmas, :min_step_s, :min_differences, :gap_factor]
+  @broadcast_events_keys [:satellites, :orbit_step_bound_m, :clock_step_bound_s, :max_extrapolation_s]
 
   @type maybe_non_finite :: number() | :infinity | :neg_infinity | :nan
   @type satellite_id :: String.t() | {atom() | String.t(), pos_integer()}
@@ -543,6 +549,7 @@ defmodule Sidereon.GNSS.SatelliteEvents do
   @doc "Detect clock events and jumps across a series of parsed `Sidereon.GNSS.SP3` products."
   @spec sp3_clock_events([SP3.t()], ClockJumpOptions.t() | keyword()) ::
           {:ok, SatelliteEventReport.t()} | {:error, SatelliteEventError.t() | term()}
+  @option_keys {@sp3_clock_events_keys, other: true, error: :option_error}
   def sp3_clock_events(products, opts \\ ClockJumpOptions.default()) when is_list(products) do
     with {:ok, handles} <- sp3_handles(products) do
       encoded_opts = encode_clock_jump_options(opts)
@@ -564,6 +571,7 @@ defmodule Sidereon.GNSS.SatelliteEvents do
           ClockJumpOptions.t() | keyword()
         ) ::
           {:ok, SatelliteTimeline.t()} | {:error, SatelliteEventError.t() | term()}
+  @option_keys {@sp3_clock_events_keys, other: true, error: :option_error}
   def clock_series_jumps(satellite_id, samples, opts \\ ClockJumpOptions.default()) when is_list(samples) do
     sat = normalize_satellite_id(satellite_id)
     encoded_samples = Enum.map(samples, &encode_clock_sample/1)
@@ -581,6 +589,7 @@ defmodule Sidereon.GNSS.SatelliteEvents do
   @doc "Detect broadcast outages, maneuvers, uploads, and clock steps in a `Sidereon.GNSS.Broadcast` store."
   @spec broadcast_events(Broadcast.t(), BroadcastEventOptions.t() | keyword()) ::
           {:ok, SatelliteEventReport.t()} | {:error, SatelliteEventError.t() | term()}
+  @option_keys {@broadcast_events_keys, other: true, error: :option_error}
   def broadcast_events(%Broadcast{handle: handle}, opts \\ BroadcastEventOptions.default()) do
     encoded_opts = encode_broadcast_options(opts)
 
@@ -606,6 +615,7 @@ defmodule Sidereon.GNSS.SatelliteEvents do
           maybe_non_finite() | nil,
           BroadcastEventOptions.t() | keyword()
         ) :: {:ok, PostEventSeed.t()} | {:error, SatelliteEventError.t() | term()}
+  @option_keys {@broadcast_events_keys, other: true, error: :option_error}
   def post_event_broadcast_seed(
         %Broadcast{handle: handle},
         %SatelliteEvent{} = event,
@@ -942,6 +952,11 @@ defmodule Sidereon.GNSS.SatelliteEvents do
   end
 
   defp encode_selection_checked(_other), do: {:error, {"satellites", "invalid satellite selection"}}
+
+  defp option_error({:invalid_option, key} = reason) do
+    {:error, error} = invalid_option_error(to_string(key), OptionKeys.message(reason))
+    error
+  end
 
   defp invalid_option_error(field, reason) do
     {:error,

@@ -7,6 +7,8 @@ defmodule Sidereon.Sidereal do
   residual unit as long as each series uses one unit consistently.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias __MODULE__.FilterOptions
   alias __MODULE__.FilterOutput
   alias Sidereon.CoreDefaults
@@ -88,6 +90,7 @@ defmodule Sidereon.Sidereal do
   """
   @spec filter([number()], number(), keyword() | FilterOptions.t()) ::
           {:ok, FilterOutput.t()} | {:error, error_reason()}
+  @option_keys {[:min_coverage, :prior_periods, :sample_interval_s, :template_method], other: true}
   def filter(series, period_s, opts \\ []) do
     with {:ok, options} <- filter_options(opts) do
       case NIF.sidereal_filter_series(numbers(series), period_s / 1.0, options) do
@@ -108,6 +111,7 @@ defmodule Sidereon.Sidereal do
   """
   @spec periodicity_strength([number()], [number()], keyword()) ::
           {:ok, [{float(), float()}]} | {:error, error_reason()}
+  @option_keys [:sample_interval_s]
   def periodicity_strength(series, candidate_periods_s, opts \\ []) do
     sample_interval_s = Keyword.get(opts, :sample_interval_s, 1.0) / 1.0
 

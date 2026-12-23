@@ -305,6 +305,7 @@ defmodule Sidereon.Nequick47Test do
     exact = exact_epoch(c.first)
     nav = Broadcast.load!(@nav)
     {:ok, sp3} = SP3.load(@orbit)
+    rinex = [:nequick_g_arithmetic, :ionosphere, :troposphere]
 
     both = [
       &Positioning.solve/4,
@@ -313,9 +314,9 @@ defmodule Sidereon.Nequick47Test do
       &Positioning.solve_with_placement_pseudoranges(&1, &2, rows, &3, &4),
       &QC.fde/4,
       &QC.robust_fde/4,
-      &StaticPositioning.solve(&1, [{&2, &3}], &4),
-      fn source, _rows, _epoch, opts -> SPP.solve_spp_from_rinex_obs(source, c.obs, opts) end,
-      fn source, _rows, _epoch, opts -> SPP.spp_inputs_from_rinex_obs(source, c.obs, opts) end
+      &StaticPositioning.solve(&1, [{&2, &3}], Keyword.delete(&4, :initial_guess)),
+      fn source, _rows, _epoch, opts -> SPP.solve_spp_from_rinex_obs(source, c.obs, Keyword.take(opts, rinex)) end,
+      fn source, _rows, _epoch, opts -> SPP.spp_inputs_from_rinex_obs(source, c.obs, Keyword.take(opts, rinex)) end
     ]
 
     broadcast = [

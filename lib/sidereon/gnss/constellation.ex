@@ -44,6 +44,8 @@ defmodule Sidereon.GNSS.Constellation do
   decoded maps.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.CCSDS.Error
   alias Sidereon.GNSS.Constellation
   alias Sidereon.GNSS.SatMetadata
@@ -660,6 +662,7 @@ defmodule Sidereon.GNSS.Constellation do
       `true`/`false`) or `:title` (`True`/`False`, for a pandas consumer).
   """
   @spec to_csv([Record.t()], keyword()) :: String.t()
+  @option_keys {[:booleans], raise: true}
   def to_csv(records, opts \\ []) when is_list(records) do
     booleans = if Keyword.get(opts, :booleans, :lower) == :title, do: "title", else: "lower"
     NIF.constellation_to_csv(Enum.map(records, &to_nif_record/1), booleans)

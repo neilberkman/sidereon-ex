@@ -4,6 +4,8 @@ defmodule Sidereon.OrbitDetermination.Parameters do
   positions in GCRF or to Earth-fixed SP3 observations.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.Drag
   alias Sidereon.Forces
   alias Sidereon.GNSS.PreciseEphemerisSample
@@ -359,6 +361,7 @@ defmodule Sidereon.OrbitDetermination.Parameters do
           keyword()
         ) ::
           {:ok, {OrbitParameterFit.t(), departure()}} | {:error, OrbitParameterFitError.t()}
+  @option_keys {[:initial_state, :options], error: :option_error}
   def fit_inertial_orbit_parameters_with_validity(samples, satellite, mode, opts \\ []) do
     with {:ok, sat} <- OrbitScoring.native_satellite(satellite),
          {:ok, samples} <- OrbitScoring.convert_all(samples, &native_sample/1),
@@ -382,6 +385,7 @@ defmodule Sidereon.OrbitDetermination.Parameters do
   @doc "Fit Earth-fixed SP3 positions under an explicit UT1 policy and return any departure."
   @spec fit_sp3_ecef_orbit_parameters_with_validity(SP3.t(), OrbitScoring.satellite_id(), validity(), keyword()) ::
           {:ok, {OrbitParameterFit.t(), departure()}} | {:error, OrbitParameterFitError.t()}
+  @option_keys {[:initial_state, :options, :orientation_provider], error: :option_error}
   def fit_sp3_ecef_orbit_parameters_with_validity(%SP3{handle: product}, satellite, mode, opts \\ []) do
     with {:ok, sat} <- OrbitScoring.native_satellite(satellite),
          {:ok, options} <- native_options(Keyword.get(opts, :options, %OrbitParameterFitOptions{})),
@@ -416,6 +420,7 @@ defmodule Sidereon.OrbitDetermination.Parameters do
           validity(),
           keyword()
         ) :: {:ok, {FormalOrbitParameterFit.t(), departure()}} | {:error, OrbitParameterFitError.t()}
+  @option_keys {[:initial_state, :options], error: :option_error}
   def fit_inertial_orbit_parameters_with_formal_covariance_and_validity(samples, satellite, mode, opts \\ []) do
     with {:ok, sat} <- OrbitScoring.native_satellite(satellite),
          {:ok, samples} <- OrbitScoring.convert_all(samples, &native_sample/1),
@@ -450,6 +455,7 @@ defmodule Sidereon.OrbitDetermination.Parameters do
           validity(),
           keyword()
         ) :: {:ok, {FormalOrbitParameterFit.t(), departure()}} | {:error, OrbitParameterFitError.t()}
+  @option_keys {[:initial_state, :options, :orientation_provider], error: :option_error}
   def fit_sp3_ecef_orbit_parameters_with_formal_covariance_and_validity(
         %SP3{handle: product},
         satellite,
@@ -602,12 +608,9 @@ defmodule Sidereon.OrbitDetermination.Parameters do
   defp native_handle(key, value, _module), do: invalid_option(key, value)
 
   defp native_policy(nil), do: {:ok, nil}
-  defp native_policy(%SpaceWeather.Policy{} = policy), do: {:ok, SpaceWeather.policy_to_native(policy)}
 
   defp native_policy(policy) do
-    if Keyword.keyword?(policy),
-      do: {:ok, SpaceWeather.policy_to_native(policy)},
-      else: invalid_option(:space_weather_policy, policy)
+    with {:error, _} <- SpaceWeather.native_policy(policy), do: invalid_option(:space_weather_policy, policy)
   end
 
   defp invalid_option(key, value), do: {:error, {:invalid_input, {key, value}}}
@@ -660,5 +663,10 @@ defmodule Sidereon.OrbitDetermination.Parameters do
         residuals: Enum.map(fit.residuals, &struct!(OrbitRtnResidual, &1)),
         residual_stats: struct!(OrbitResidualStats, fit.residual_stats)
     })
+  end
+
+  defp option_error(reason) do
+    {:error, error} = decode({:error, reason})
+    error
   end
 end

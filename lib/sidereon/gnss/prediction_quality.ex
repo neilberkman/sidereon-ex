@@ -10,12 +10,25 @@ defmodule Sidereon.GNSS.PredictionQuality do
   `Sidereon.GNSS.EphemerisSource`.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.GNSS.EphemerisSource
   alias Sidereon.GNSS.PredictionQuality
   alias Sidereon.NIF
   alias Sidereon.OrbitScoring.ErrorStats
   alias Sidereon.OrbitScoring.RtnComponents
   alias Sidereon.OrbitScoring.SisreWeights
+
+  @assess_prediction_keys [
+    :triad,
+    :velocity_half_step_s,
+    :sisre_weights,
+    :clock_datum,
+    :grid,
+    :elevation_mask_deg,
+    :chip_rate_hz,
+    :carrier_hz
+  ]
 
   @type triad :: :inertial | :earth_fixed
   @type clock_datum :: :epoch_system_median | :unadjusted
@@ -387,6 +400,7 @@ defmodule Sidereon.GNSS.PredictionQuality do
           PredictionSpan.t(),
           PredictionQualityOptions.t() | keyword()
         ) :: {:ok, PredictionQualityReport.t()} | {:error, PredictionQualityError.t() | term()}
+  @option_keys {@assess_prediction_keys, other: true}
   def assess_prediction(
         predicted,
         truth,
@@ -418,6 +432,7 @@ defmodule Sidereon.GNSS.PredictionQuality do
           PredictionSpan.t(),
           PredictionQualityOptions.t() | keyword()
         ) :: {:ok, PredictionContinuityReport.t()} | {:error, PredictionQualityError.t() | term()}
+  @option_keys {@assess_prediction_keys, other: true}
   def prediction_continuity(
         earlier,
         later,

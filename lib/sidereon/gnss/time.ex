@@ -29,6 +29,7 @@ defmodule Sidereon.GNSS.Time do
   # multi-system catalog work; GLONASST (like UTC) is leap-second-based.
   alias Sidereon.Iers2010EarthOrientationProvider.FrameTransformError
   alias Sidereon.NIF
+  alias Sidereon.Validation.Numbers
 
   @time_scales %{
     utc: "UTC",
@@ -158,8 +159,9 @@ defmodule Sidereon.GNSS.Time do
           {:ok, float()} | {:error, term()}
   def timescale_offset_at(from, to, utc_jd) when is_number(utc_jd) do
     with {:ok, from} <- scale_abbrev(from),
-         {:ok, to} <- scale_abbrev(to) do
-      NIF.timescale_offset_at(from, to, utc_jd / 1.0)
+         {:ok, to} <- scale_abbrev(to),
+         {:ok, utc_jd} <- Numbers.finite_float(utc_jd, on_error: fn _ -> {:invalid_input, :utc_jd} end) do
+      NIF.timescale_offset_at(from, to, utc_jd)
     end
   end
 
@@ -169,9 +171,9 @@ defmodule Sidereon.GNSS.Time do
   Delegates to `sidereon_core::astro::time::scales::julian_day_number` and
   `sidereon_core::astro::time::scales::find_leap_seconds`.
   """
-  @spec leap_seconds(integer(), integer(), integer()) :: float()
+  @spec leap_seconds(integer(), integer(), integer()) :: float() | {:error, {:invalid_input, atom()}}
   def leap_seconds(year, month, day) when is_integer(year) and is_integer(month) and is_integer(day) do
-    NIF.leap_seconds(year, month, day)
+    with {:ok, {year, month, day}} <- civil_date({year, month, day}), do: NIF.leap_seconds(year, month, day)
   end
 
   @doc """
@@ -182,9 +184,9 @@ defmodule Sidereon.GNSS.Time do
   the constant 19 s `TAI - GPST`, so it is the value to use whenever you mean
   "GPS - UTC", not `leap_seconds/3` (which is `TAI - UTC`).
   """
-  @spec gps_utc_offset_s(integer(), integer(), integer()) :: float()
+  @spec gps_utc_offset_s(integer(), integer(), integer()) :: float() | {:error, {:invalid_input, atom()}}
   def gps_utc_offset_s(year, month, day) when is_integer(year) and is_integer(month) and is_integer(day) do
-    NIF.gps_utc_offset_s(year, month, day)
+    with {:ok, {year, month, day}} <- civil_date({year, month, day}), do: NIF.gps_utc_offset_s(year, month, day)
   end
 
   @doc """
@@ -194,9 +196,9 @@ defmodule Sidereon.GNSS.Time do
   quantity, 37 s from 2017); it returns the identical value. Use
   `gps_utc_offset_s/3` for the GNSS "GPS - UTC" offset instead.
   """
-  @spec tai_utc_offset_s(integer(), integer(), integer()) :: float()
+  @spec tai_utc_offset_s(integer(), integer(), integer()) :: float() | {:error, {:invalid_input, atom()}}
   def tai_utc_offset_s(year, month, day) when is_integer(year) and is_integer(month) and is_integer(day) do
-    NIF.tai_utc_offset_s(year, month, day)
+    with {:ok, {year, month, day}} <- civil_date({year, month, day}), do: NIF.tai_utc_offset_s(year, month, day)
   end
 
   @doc """
@@ -492,16 +494,22 @@ defmodule Sidereon.GNSS.Time do
   end
 
   @doc "Return TDB minus TT in seconds at TT seconds past J2000."
-  @spec tdb_minus_tt_seconds(number()) :: float()
-  def tdb_minus_tt_seconds(epoch), do: Sidereon.NIF.tdb_minus_tt_seconds(epoch / 1.0)
+  @spec tdb_minus_tt_seconds(number()) :: float() | {:error, {:invalid_input, :epoch}}
+  def tdb_minus_tt_seconds(epoch) do
+    with {:ok, epoch} <- finite_epoch(epoch), do: NIF.tdb_minus_tt_seconds(epoch)
+  end
 
   @doc "Convert TT seconds past J2000 to TDB seconds past J2000."
-  @spec tdb_from_tt_j2000_seconds(number()) :: float()
-  def tdb_from_tt_j2000_seconds(epoch), do: Sidereon.NIF.tdb_from_tt_j2000_seconds(epoch / 1.0)
+  @spec tdb_from_tt_j2000_seconds(number()) :: float() | {:error, {:invalid_input, :epoch}}
+  def tdb_from_tt_j2000_seconds(epoch) do
+    with {:ok, epoch} <- finite_epoch(epoch), do: NIF.tdb_from_tt_j2000_seconds(epoch)
+  end
 
   @doc "Convert TDB seconds past J2000 to TT seconds past J2000."
-  @spec tt_from_tdb_j2000_seconds(number()) :: float()
-  def tt_from_tdb_j2000_seconds(epoch), do: Sidereon.NIF.tt_from_tdb_j2000_seconds(epoch / 1.0)
+  @spec tt_from_tdb_j2000_seconds(number()) :: float() | {:error, {:invalid_input, :epoch}}
+  def tt_from_tdb_j2000_seconds(epoch) do
+    with {:ok, epoch} <- finite_epoch(epoch), do: NIF.tt_from_tdb_j2000_seconds(epoch)
+  end
 
   @doc """
   Evaluate `Sidereon.EOP.TimeScales` at a UTC calendar instant using caller-loaded
@@ -599,5 +607,15 @@ defmodule Sidereon.GNSS.Time do
           | {:error, FrameTransformError.t()}
   def time_scales_from_tt_split_validated(jd_whole, tt_fraction, validity \\ CoreDefaults.get(:time_tables, :validity)) do
     Sidereon.EOP.time_scales_from_tt_split_validated(jd_whole, tt_fraction, validity)
+  end
+
+  defp finite_epoch(epoch), do: Numbers.finite_float(epoch, on_error: fn _ -> {:invalid_input, :epoch} end)
+
+  # The core takes the date in 32-bit integers.
+  defp civil_date({year, month, day}) do
+    with {:ok, _} <- Numbers.integer(year, :i32, on_error: fn _ -> {:invalid_input, :year} end),
+         {:ok, _} <- Numbers.integer(month, :i32, on_error: fn _ -> {:invalid_input, :month} end),
+         {:ok, _} <- Numbers.integer(day, :i32, on_error: fn _ -> {:invalid_input, :day} end),
+         do: {:ok, {year, month, day}}
   end
 end

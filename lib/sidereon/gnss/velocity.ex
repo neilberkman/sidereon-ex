@@ -8,6 +8,8 @@ defmodule Sidereon.GNSS.Velocity do
   option resolution, and public result/error maps.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.{Broadcast, SP3, Time}
   alias Sidereon.GNSS.Core.Constants
@@ -43,6 +45,7 @@ defmodule Sidereon.GNSS.Velocity do
   """
   @spec solve(SP3.t() | Broadcast.t(), [observation()], NaiveDateTime.t(), receiver(), keyword()) ::
           {:ok, result()} | {:error, term()}
+  @option_keys [:carrier_hz, :carrier_hz_by_sat, :light_time, :observable, :sagnac, :sat_clock_drift]
   def solve(source, observations, epoch, receiver_position, opts \\ [])
 
   def solve(%SP3{} = source, observations, %NaiveDateTime{} = epoch, receiver_position, opts)

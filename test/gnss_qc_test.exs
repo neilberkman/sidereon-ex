@@ -671,7 +671,7 @@ defmodule Sidereon.GNSS.QCTest do
 
     test "QC.fde/4 refuses huber: true rather than forwarding it into re-solves", ctx do
       assert QC.fde(ctx.sp3, ctx.clean_obs, @epoch, huber: true) ==
-               {:error, {:incompatible_options, [:robust, :huber]}}
+               {:error, {:unsupported_option, :huber}}
     end
   end
 

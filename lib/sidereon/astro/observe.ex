@@ -6,10 +6,14 @@ defmodule Sidereon.Astro.Observe do
   targets, and caller-supplied barycentric states.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.Ephemeris
   alias Sidereon.NIF
   alias Sidereon.NifCall
   alias Sidereon.UtcDateTime
+
+  @observe_keys [:aberration, :deflection, :polar_motion, :refraction]
 
   @type station ::
           {number(), number(), number()} | %{latitude_deg: number(), longitude_deg: number(), altitude_km: number()}
@@ -17,6 +21,7 @@ defmodule Sidereon.Astro.Observe do
   @type vec3 :: {number(), number(), number()}
 
   @doc "Observe the analytic Sun or Moon from a station."
+  @option_keys @observe_keys
   def observe(station, time, target, opts \\ []) when target in [:sun, :moon, "sun", "moon"] do
     {lat, lon, alt} = station_parts(station)
 
@@ -27,6 +32,7 @@ defmodule Sidereon.Astro.Observe do
   end
 
   @doc "Observe a body from an SPK kernel by NAIF id or known body atom."
+  @option_keys @observe_keys
   def observe_spk_body(%Ephemeris{handle: handle}, station, time, body, opts \\ []) do
     {lat, lon, alt} = station_parts(station)
 
@@ -47,6 +53,7 @@ defmodule Sidereon.Astro.Observe do
   end
 
   @doc "Observe a caller-supplied SSB-centered barycentric state."
+  @option_keys @observe_keys
   def observe_barycentric_state(%Ephemeris{handle: handle}, station, time, position_km, velocity_km_s, opts \\ []) do
     {lat, lon, alt} = station_parts(station)
 
