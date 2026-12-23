@@ -42,6 +42,8 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   dual-frequency RINEX observations.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.Constants, as: SidereonConstants
   alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.Antex
@@ -61,6 +63,50 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   alias Sidereon.NIF
   alias Sidereon.NifCall
   alias Sidereon.Validation.Numbers
+
+  @velocity_config_keys [:minimum_observations, :robust]
+
+  @solve_ppp_float_keys [
+    :ambiguity_tolerance_m,
+    :clock_tolerance_m,
+    :code_bias,
+    :code_sigma_m,
+    :elevation_cutoff_deg,
+    :elevation_weighting,
+    :estimate_residual_ionosphere,
+    :estimate_tropo_gradients,
+    :estimate_ztd,
+    :max_iterations,
+    :ocean_loading,
+    :phase_sigma_m,
+    :phase_windup,
+    :pole_tide,
+    :position_tolerance_m,
+    :pressure_hpa,
+    :receiver_antenna,
+    :relative_humidity,
+    :residual_screen,
+    :satellite_antenna,
+    :satellite_clock,
+    :satellite_clock_relativity,
+    :solid_earth_tide,
+    :temperature_k,
+    :tropo_mapping,
+    :troposphere,
+    :ztd_tolerance_m
+  ]
+  # The LAMBDA search has no box and no candidate limit, so their two options are refused by name.
+  @integer_keys [
+    :ambiguity_offset_m,
+    :ambiguity_wavelength_m,
+    :integer_ratio_threshold,
+    :integer_search_radius_cycles,
+    :integer_candidate_limit
+  ]
+  @seed_keys [:initial_guess, :spp_initial_guess, :spp_met, :spp_troposphere]
+  @solve_ppp_fixed_keys (@solve_ppp_float_keys -- [:residual_screen]) ++ @integer_keys
+  @auto_init_float_keys @solve_ppp_float_keys ++ @seed_keys
+  @auto_init_fixed_keys @auto_init_float_keys ++ @integer_keys
 
   @doc """
   Apply an RTKLIB PPP measurement update and return the state and full covariance.
@@ -232,6 +278,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   """
   @spec solve_velocity_least_squares([velocity_observation()], {number(), number(), number()}, velocity_config()) ::
           {:ok, velocity_solution()} | {:error, term()}
+  @option_keys {@velocity_config_keys, other: true}
   def solve_velocity_least_squares(observations, receiver_position_m, config \\ velocity_config())
 
   def solve_velocity_least_squares(observations, {x, y, z}, config)
@@ -851,6 +898,36 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   """
   @spec solve_float(SP3.t(), [observation()], NaiveDateTime.t(), keyword()) ::
           {:ok, Solution.t()} | {:error, term()}
+  @option_keys [
+    :ambiguity_tolerance_m,
+    :clock_tolerance_m,
+    :code_bias,
+    :code_sigma_m,
+    :elevation_cutoff_deg,
+    :elevation_weighting,
+    :estimate_residual_ionosphere,
+    :estimate_tropo_gradients,
+    :estimate_ztd,
+    :initial_guess,
+    :max_iterations,
+    :ocean_loading,
+    :phase_sigma_m,
+    :phase_windup,
+    :pole_tide,
+    :position_tolerance_m,
+    :pressure_hpa,
+    :receiver_antenna,
+    :relative_humidity,
+    :satellite_antenna,
+    :satellite_clock,
+    :satellite_clock_relativity,
+    :solid_earth_tide,
+    :spp_initial_guess,
+    :temperature_k,
+    :tropo_mapping,
+    :troposphere,
+    :ztd_tolerance_m
+  ]
   def solve_float(source, observations, epoch, opts \\ [])
 
   def solve_float(%SP3{} = sp3, observations, %NaiveDateTime{} = epoch, opts) when is_list(observations) do
@@ -1002,6 +1079,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   """
   @spec solve_float_epochs(SP3.t(), [epoch_observations()], keyword()) ::
           {:ok, MultiEpochSolution.t()} | {:error, term()}
+  @option_keys @auto_init_float_keys
   def solve_float_epochs(source, epoch_observations, opts \\ [])
 
   def solve_float_epochs(%SP3{} = sp3, epoch_observations, opts) when is_list(epoch_observations) do
@@ -1715,6 +1793,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   """
   @spec solve_fixed_epochs(SP3.t(), [epoch_observations()], keyword()) ::
           {:ok, FixedSolution.t()} | {:error, term()}
+  @option_keys @auto_init_fixed_keys
   def solve_fixed_epochs(source, epoch_observations, opts \\ [])
 
   def solve_fixed_epochs(%SP3{} = sp3, epoch_observations, opts) when is_list(epoch_observations) do
@@ -1728,6 +1807,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   """
   @spec solve_ppp_float(SP3.t(), list(), map(), keyword()) ::
           {:ok, MultiEpochSolution.t()} | {:error, term()}
+  @option_keys @solve_ppp_float_keys
   def solve_ppp_float(source, epoch_observations, initial_state, opts \\ [])
 
   def solve_ppp_float(%SP3{} = sp3, epoch_observations, initial_state, opts)
@@ -1754,6 +1834,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   """
   @spec solve_ppp_float_detailed(SP3.t(), list(), map(), keyword()) ::
           {:ok, MultiEpochSolution.t()} | {:error, term()}
+  @option_keys @solve_ppp_float_keys
   def solve_ppp_float_detailed(source, epoch_observations, initial_state, opts \\ [])
 
   def solve_ppp_float_detailed(%SP3{} = sp3, epoch_observations, initial_state, opts)
@@ -1776,6 +1857,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   """
   @spec solve_ppp_fixed(SP3.t(), list(), MultiEpochSolution.t(), keyword()) ::
           {:ok, FixedSolution.t()} | {:error, term()}
+  @option_keys @solve_ppp_fixed_keys
   def solve_ppp_fixed(source, epoch_observations, float_solution, opts \\ [])
 
   def solve_ppp_fixed(%SP3{} = sp3, epoch_observations, %MultiEpochSolution{} = float_solution, opts)
@@ -1812,6 +1894,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   """
   @spec solve_ppp_fixed_detailed(SP3.t(), list(), MultiEpochSolution.t(), keyword()) ::
           {:ok, FixedSolution.t()} | {:error, term()}
+  @option_keys @solve_ppp_fixed_keys
   def solve_ppp_fixed_detailed(source, epoch_observations, float_solution, opts \\ [])
 
   def solve_ppp_fixed_detailed(%SP3{} = sp3, epoch_observations, %MultiEpochSolution{} = float_solution, opts)
@@ -1912,6 +1995,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   """
   @spec solve_ppp_auto_init_float(EphemerisSource.observable(), list(), keyword()) ::
           {:ok, map()} | {:error, term()}
+  @option_keys @auto_init_float_keys
   def solve_ppp_auto_init_float(source, epoch_observations, opts \\ [])
 
   def solve_ppp_auto_init_float(source, epoch_observations, opts) when is_list(epoch_observations) do
@@ -1950,6 +2034,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   """
   @spec solve_ppp_auto_init_fixed(EphemerisSource.observable(), list(), keyword()) ::
           {:ok, map()} | {:error, term()}
+  @option_keys @auto_init_fixed_keys
   def solve_ppp_auto_init_fixed(source, epoch_observations, opts \\ [])
 
   def solve_ppp_auto_init_fixed(source, epoch_observations, opts) when is_list(epoch_observations) do
@@ -2001,6 +2086,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
           keyword()
         ) ::
           {:ok, map()} | {:error, term()}
+  @option_keys @auto_init_float_keys
   def solve_ppp_auto_init_float_with_strategy(source, epoch_observations, strategy, opts \\ [])
 
   def solve_ppp_auto_init_float_with_strategy(source, epoch_observations, strategy, opts)
@@ -2048,6 +2134,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
           keyword()
         ) ::
           {:ok, map()} | {:error, term()}
+  @option_keys @auto_init_fixed_keys
   def solve_ppp_auto_init_fixed_with_strategy(source, epoch_observations, strategy, opts \\ [])
 
   def solve_ppp_auto_init_fixed_with_strategy(source, epoch_observations, strategy, opts)

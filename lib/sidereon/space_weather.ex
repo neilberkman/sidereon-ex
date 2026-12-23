@@ -7,14 +7,25 @@ defmodule Sidereon.SpaceWeather do
   the parsed native resource.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.Drag
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.Validation.OptionKeys
 
   @enforce_keys [:handle]
   defstruct [:handle]
 
   @type t :: %__MODULE__{handle: reference()}
+
+  @policy_keys [
+    :allow_interpolated,
+    :allow_not_observed,
+    :allow_daily_predicted,
+    :allow_monthly_predicted,
+    :require_geomagnetic
+  ]
 
   defmodule Sample do
     @moduledoc """
@@ -163,6 +174,7 @@ defmodule Sidereon.SpaceWeather do
   end
 
   @spec sample_at_with_policy(t(), number(), Policy.t() | keyword()) :: {:ok, Sample.t()} | {:error, error_reason()}
+  @option_keys {@policy_keys, other: true}
   def sample_at_with_policy(%__MODULE__{handle: handle}, epoch_j2000_s, policy) when is_number(epoch_j2000_s) do
     case NIF.space_weather_sample_at_with_policy(handle, epoch_j2000_s / 1.0, policy_map(policy)) do
       {:ok, fields} -> {:ok, to_sample(fields)}
@@ -187,6 +199,7 @@ defmodule Sidereon.SpaceWeather do
   """
   @spec ap_history_at_with_policy(t(), number(), Policy.t() | keyword()) ::
           {:ok, ApHistory.t()} | {:error, error_reason()}
+  @option_keys {@policy_keys, other: true}
   def ap_history_at_with_policy(%__MODULE__{handle: handle}, epoch_j2000_s, policy) when is_number(epoch_j2000_s) do
     case NIF.space_weather_ap_history_at_with_policy(handle, epoch_j2000_s / 1.0, policy_map(policy)) do
       {:ok, fields} -> {:ok, struct!(ApHistory, fields)}
@@ -254,11 +267,23 @@ defmodule Sidereon.SpaceWeather do
   @spec policy_to_native(Policy.t() | keyword()) :: map()
   def policy_to_native(policy), do: policy_map(policy)
 
+  # The policy stated as an option of another function.
+  @doc false
+  @spec native_policy(term()) :: {:ok, map()} | {:error, {:invalid_option, :space_weather_policy}}
+  def native_policy(policy) do
+    with :ok <- OptionKeys.check(policy, @policy_keys, is_struct(policy, Policy)),
+         native = policy_map(policy),
+         true <- Enum.all?(Map.values(native), &is_boolean/1) do
+      {:ok, native}
+    else
+      _refused -> {:error, {:invalid_option, :space_weather_policy}}
+    end
+  end
+
   defp policy_map(%Policy{} = policy), do: Map.from_struct(policy)
 
   defp policy_map(opts) when is_list(opts) do
-    defaults = %Policy{}
-    struct!(Policy, Keyword.take(opts, Map.keys(Map.from_struct(defaults)))) |> Map.from_struct()
+    Policy |> struct!(opts) |> Map.from_struct()
   end
 
   defp bang({:ok, value}), do: value

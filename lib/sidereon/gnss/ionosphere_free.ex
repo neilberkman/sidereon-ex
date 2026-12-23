@@ -62,6 +62,8 @@ defmodule Sidereon.GNSS.IonosphereFree do
   ionospheric term, or triple-frequency combinations.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.GNSS.RINEX.Observations
   alias Sidereon.NIF
 
@@ -224,6 +226,7 @@ defmodule Sidereon.GNSS.IonosphereFree do
   """
   @spec iono_free_pseudoranges([observation()], [observation()], keyword()) ::
           {[observation()], [{String.t(), drop_reason()}]}
+  @option_keys {[:pairs], raise: true}
   def iono_free_pseudoranges(band1, band2, opts \\ []) when is_list(band1) and is_list(band2) do
     overrides = opts |> Keyword.get(:pairs, %{}) |> encode_pair_overrides()
     NIF.iono_free_pseudoranges(band1, band2, overrides)
@@ -252,6 +255,7 @@ defmodule Sidereon.GNSS.IonosphereFree do
   """
   @spec iono_free_from_obs(Observations.t(), non_neg_integer() | tuple(), keyword()) ::
           {:ok, {[observation()], [{String.t(), drop_reason()}]}} | {:error, term()}
+  @option_keys [:codes, :pairs]
   def iono_free_from_obs(%Observations{} = obs, epoch, opts \\ []) do
     code_map = Keyword.get(opts, :codes) || default_obs_codes(obs)
 

@@ -434,21 +434,30 @@ defmodule Sidereon.ForceModelsTest do
              Propagator.propagate_state(initial, [target], Keyword.delete(opts, :drag))
   end
 
-  test "relative propagation preserves force-token refusals and ignores unknown options" do
+  test "relative propagation refuses the forces and the options it does not have" do
     expected = CoreGolden.load("numerical_orbits.json")
     initial = {{7000.0, 0.0, 0.0}, {0.0, 7.546049108166282, 0.0}}
     {_, position, velocity} = state(expected["legacy_twobody"])
 
     # The reference states an absolute and a relative tolerance of 1.0e-12.
-    assert Propagator.propagate(initial, 60.0,
-             tolerance: 1.0e-12,
-             force_model: :unused,
-             mu_km3_s2: :unused,
-             additional_forces: :unused,
-             context: :unused,
-             de_ephemeris: :unused,
-             forces: [:unrecognized]
-           ) === {:ok, {position, velocity}}
+    assert Propagator.propagate(initial, 60.0, tolerance: 1.0e-12) === {:ok, {position, velocity}}
+
+    assert Propagator.propagate(initial, 60.0, forces: [:unrecognized]) ===
+             {:error, "unknown force token: unrecognized"}
+
+    # The forces are those of a covariance propagation.
+    assert Propagator.propagate(initial, 60.0, forces: [:twobody_j2]) ===
+             Propagator.propagate(initial, 60.0, forces: [:twobody, :j2])
+
+    refute Propagator.propagate(initial, 60.0, forces: [:twobody_j2]) === Propagator.propagate(initial, 60.0)
+
+    for key <- [:force_model, :mu_km3_s2] do
+      assert Propagator.propagate(initial, 60.0, [{key, 1.0}]) === {:error, {:unsupported_option, key}}
+    end
+
+    for key <- [:additional_forces, :context, :de_ephemeris] do
+      assert Propagator.propagate(initial, 60.0, [{key, nil}]) === {:error, {:invalid_option, key}}
+    end
 
     {:ok, table} = SpaceWeather.parse(File.read!(Path.join(__DIR__, "fixtures/space_weather/drag_arc.csv")))
 

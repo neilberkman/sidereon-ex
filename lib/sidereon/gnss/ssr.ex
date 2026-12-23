@@ -7,6 +7,8 @@ defmodule Sidereon.GNSS.SSR do
   resource and evaluates corrected satellite states through the core.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.GNSS.Antex
   alias Sidereon.GNSS.Broadcast
   alias Sidereon.GNSS.EphemerisSource
@@ -17,6 +19,22 @@ defmodule Sidereon.GNSS.SSR do
   alias Sidereon.GNSS.Time.ExactEpochQuery
   alias Sidereon.NIF
   alias Sidereon.NifCall
+
+  @corrected_position_keys [
+    :correction_size_policy,
+    :fallback_to_broadcast,
+    :regional_providers,
+    :satellite_antex,
+    :satellite_attitude
+  ]
+  @corrected_position_at_epoch_query_keys [
+    :correction_size_policy,
+    :fallback_to_broadcast,
+    :regional_providers,
+    :satellite_antex,
+    :satellite_attitude,
+    :selection_epoch_query
+  ]
 
   @enforce_keys [:handle]
   defstruct [:handle]
@@ -31,6 +49,8 @@ defmodule Sidereon.GNSS.SSR do
     options, usable anywhere an ephemeris source is accepted.
     """
 
+    use Sidereon.Validation.OptionKeys
+
     @enforce_keys [:broadcast, :store]
     defstruct [:broadcast, :store, opts: []]
 
@@ -42,6 +62,13 @@ defmodule Sidereon.GNSS.SSR do
 
     @doc "Create a configured SSR-corrected broadcast ephemeris source."
     @spec new(Broadcast.t(), SSR.t(), keyword()) :: t()
+    @option_keys {[
+                    :correction_size_policy,
+                    :fallback_to_broadcast,
+                    :regional_providers,
+                    :satellite_antex,
+                    :satellite_attitude
+                  ], raise: true}
     def new(%Broadcast{} = broadcast, %SSR{} = store, opts \\ []) when is_list(opts) do
       %__MODULE__{broadcast: broadcast, store: store, opts: opts}
     end
@@ -258,6 +285,7 @@ defmodule Sidereon.GNSS.SSR do
   corrections: :antenna_phase_center (default) or :center_of_mass.
   """
   @spec new(keyword()) :: t()
+  @option_keys {[:reference_point], raise: true}
   def new(opts \\ []) do
     point = reference_point_policy(Keyword.get(opts, :reference_point, :antenna_phase_center))
     %__MODULE__{handle: NIF.ssr_store_new(point)}
@@ -289,6 +317,7 @@ defmodule Sidereon.GNSS.SSR do
              ingest_refusals: [%{message_number: integer(), reason: String.t()}]
            }}
           | {:error, term()}
+  @option_keys [:reference_point, :scale]
   def from_rtcm(bytes, week, tow_s, opts \\ []) when is_binary(bytes) do
     scale = time_scale(Keyword.get(opts, :scale, :gpst))
 
@@ -314,6 +343,7 @@ defmodule Sidereon.GNSS.SSR do
   a message the store refuses.
   """
   @spec from_rtcm_strict(binary(), non_neg_integer(), number(), keyword()) :: {:ok, t()} | {:error, term()}
+  @option_keys [:reference_point, :scale]
   def from_rtcm_strict(bytes, week, tow_s, opts \\ []) when is_binary(bytes) do
     scale = time_scale(Keyword.get(opts, :scale, :gpst))
 
@@ -362,6 +392,7 @@ defmodule Sidereon.GNSS.SSR do
   `week` and `tow_s` give the GST reception time (`:scale` defaults to `:gst`).
   """
   @spec ingest_has_mt1(t(), HAS.Message.t(), non_neg_integer(), number(), keyword()) :: :ok | {:error, term()}
+  @option_keys [:scale]
   def ingest_has_mt1(%__MODULE__{handle: handle}, %HAS.Message{} = message, week, tow_s, opts \\ [])
       when is_integer(week) and is_number(tow_s) and is_list(opts) do
     scale = time_scale(Keyword.get(opts, :scale, :gst))
@@ -390,6 +421,7 @@ defmodule Sidereon.GNSS.SSR do
              has_refusals: boolean()
            }}
           | {:error, term()}
+  @option_keys [:scale]
   def ingest_has_mt1_with_report(%__MODULE__{handle: handle}, %HAS.Message{} = message, week, tow_s, opts \\ [])
       when is_integer(week) and is_number(tow_s) and is_list(opts) do
     scale = time_scale(Keyword.get(opts, :scale, :gst))
@@ -476,6 +508,7 @@ defmodule Sidereon.GNSS.SSR do
              oversized_corrections: [OversizedCorrection.t()]
            }}
           | {:error, term()}
+  @option_keys @corrected_position_keys
   def corrected_position(%Broadcast{handle: broadcast}, %__MODULE__{handle: store}, satellite_id, epoch, opts \\ []) do
     with {:ok, t_j2000_s} <- epoch_seconds(epoch),
          {:ok, {satellite_antex, attitude}} <- source_options(opts) do
@@ -522,6 +555,7 @@ defmodule Sidereon.GNSS.SSR do
              oversized_corrections: [OversizedCorrection.t()]
            }}
           | {:error, term()}
+  @option_keys @corrected_position_at_epoch_query_keys
   def corrected_position_at_epoch_query(broadcast, store, satellite_id, epoch, opts \\ [])
 
   def corrected_position_at_epoch_query(
@@ -587,6 +621,7 @@ defmodule Sidereon.GNSS.SSR do
           ExactEpochQuery.t(),
           keyword()
         ) :: {:ok, map() | nil} | {:error, term()}
+  @option_keys @corrected_position_keys
   def selected_state_at_epoch_queries(broadcast, store, satellite_id, state_query, selection_query, opts \\ []) do
     source_exact_epoch_hook(
       broadcast,
@@ -609,6 +644,7 @@ defmodule Sidereon.GNSS.SSR do
           ExactEpochQuery.t(),
           keyword()
         ) :: {:ok, %{clock_s: float(), degraded: atom() | nil} | nil} | {:error, term()}
+  @option_keys @corrected_position_keys
   def transmit_clock_at_epoch_queries(broadcast, store, satellite_id, state_query, selection_query, opts \\ []) do
     source_exact_epoch_hook(
       broadcast,
@@ -631,6 +667,7 @@ defmodule Sidereon.GNSS.SSR do
           {number(), number(), number()},
           keyword()
         ) :: :not_applicable | :unavailable | {:term, float()} | {:error, term()}
+  @option_keys @corrected_position_keys
   def clock_relativity_for_state_at_epoch_query(
         broadcast,
         store,
@@ -660,6 +697,7 @@ defmodule Sidereon.GNSS.SSR do
           ExactEpochQuery.t(),
           keyword()
         ) :: float() | nil | {:error, term()}
+  @option_keys @corrected_position_keys
   def ephemeris_variance_at_epoch_queries(broadcast, store, satellite_id, state_query, selection_query, opts \\ []) do
     source_exact_epoch_hook(
       broadcast,
@@ -675,6 +713,7 @@ defmodule Sidereon.GNSS.SSR do
 
   @doc "Return the time scale in which this SSR-corrected ephemeris source is queried (`\"GPST\"`)."
   @spec query_time_scale(Broadcast.t(), t(), keyword()) :: String.t() | nil | {:error, term()}
+  @option_keys @corrected_position_keys
   def query_time_scale(%Broadcast{handle: broadcast}, %__MODULE__{handle: store}, opts \\ []) when is_list(opts) do
     with {:ok, {satellite_antex, attitude}} <- source_options(opts) do
       NIF.ssr_query_time_scale(
@@ -733,6 +772,7 @@ defmodule Sidereon.GNSS.SSR do
           number(),
           keyword()
         ) :: {:ok, {float(), float(), float()}} | {:error, term()}
+  @option_keys @corrected_position_keys
   def velocity_selected_at_epoch_query(broadcast, store, satellite_id, epoch_query, selection_j2000_s, opts \\ [])
 
   def velocity_selected_at_epoch_query(
@@ -828,6 +868,7 @@ defmodule Sidereon.GNSS.SSR do
   Accepts the same `:satellite_antex` and `:satellite_attitude` options as
   `corrected_position/5`.
   """
+  @option_keys @corrected_position_keys
   def sample(%Broadcast{handle: broadcast}, %__MODULE__{handle: store}, satellites, {from, to}, step_s, opts \\ []) do
     with {:ok, start_s} <- epoch_seconds(from),
          {:ok, stop_s} <- epoch_seconds(to),
@@ -869,6 +910,7 @@ defmodule Sidereon.GNSS.SSR do
           keyword()
         ) ::
           {:ok, [map()]} | {:error, term()}
+  @option_keys @corrected_position_at_epoch_query_keys
   def sample_at_epoch_queries(broadcast, store, satellites, queries, opts \\ [])
 
   def sample_at_epoch_queries(%Broadcast{} = broadcast, %__MODULE__{} = store, satellites, queries, opts)

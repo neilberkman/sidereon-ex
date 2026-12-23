@@ -85,6 +85,8 @@ defmodule Sidereon.GNSS.Observables do
       }
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.Constants, as: SidereonConstants
   alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.{Broadcast, PreciseEphemeris, SP3, Time}
@@ -96,6 +98,18 @@ defmodule Sidereon.GNSS.Observables do
   alias Sidereon.NifCall
   alias Sidereon.UtcDateTime
   alias Sidereon.Validation.{Numbers, Options, Terms}
+
+  @predict_keys [:carrier_hz, :extrapolate, :light_time, :sagnac]
+  @emission_media_batch_keys [
+    :carrier_hz,
+    :ionosphere,
+    :mapping,
+    :min_elevation_deg,
+    :pressure_hpa,
+    :relative_humidity,
+    :temperature_k,
+    :troposphere
+  ]
 
   @type vec3 :: {float(), float(), float()}
 
@@ -170,15 +184,17 @@ defmodule Sidereon.GNSS.Observables do
           raw: term()
         }
 
-  @type prediction_error :: %{
-          family: String.t(),
-          kind: String.t(),
-          message: String.t(),
-          field: String.t() | nil,
-          reason: term() | nil,
-          input_kind: String.t() | nil,
-          cause: core_cause_detail() | elixir_input_cause_detail() | nil
-        }
+  @type prediction_error ::
+          %{
+            family: String.t(),
+            kind: String.t(),
+            message: String.t(),
+            field: String.t() | nil,
+            reason: term() | nil,
+            input_kind: String.t() | nil,
+            cause: core_cause_detail() | elixir_input_cause_detail() | nil
+          }
+          | {:invalid_option, atom()}
 
   @doc """
   Predict the observables for `satellite_id` seen from `receiver_ecef` at `epoch`.
@@ -204,6 +220,7 @@ defmodule Sidereon.GNSS.Observables do
   """
   @spec predict(SP3.t() | Broadcast.t(), String.t(), vec3() | map(), NaiveDateTime.t(), keyword()) ::
           {:ok, observables()} | {:error, term()}
+  @option_keys @predict_keys
   def predict(source, satellite_id, receiver_ecef, epoch, opts \\ [])
 
   def predict(%SP3{} = source, satellite_id, receiver_ecef, %NaiveDateTime{} = epoch, opts)
@@ -230,6 +247,7 @@ defmodule Sidereon.GNSS.Observables do
           NaiveDateTime.t(),
           keyword()
         ) :: {:ok, observables()} | {:error, prediction_error()}
+  @option_keys @predict_keys
   def predict_detailed(source, satellite_id, receiver_ecef, epoch, opts \\ [])
 
   def predict_detailed(%SP3{} = source, satellite_id, receiver_ecef, %NaiveDateTime{} = epoch, opts)
@@ -593,6 +611,7 @@ defmodule Sidereon.GNSS.Observables do
           keyword()
         ) ::
           {:ok, [range_result()]} | {:error, term()}
+  @option_keys [:light_time, :sagnac]
   def predict_ranges(source, requests, opts \\ []) when is_list(requests) do
     light_time? = Keyword.get(opts, :light_time, CoreDefaults.get(:predict, :light_time))
     sagnac? = Keyword.get(opts, :sagnac, CoreDefaults.get(:predict, :sagnac))
@@ -662,6 +681,7 @@ defmodule Sidereon.GNSS.Observables do
           number(),
           keyword()
         ) :: {:ok, pseudorange_geometry()} | {:error, term()}
+  @option_keys [:sagnac]
   def pseudorange_transmit_geometry(source, satellite_id, receiver_ecef, epoch, pseudorange_m, opts \\ [])
       when is_number(pseudorange_m) do
     sagnac? = Keyword.get(opts, :sagnac, CoreDefaults.get(:predict, :sagnac))
@@ -797,6 +817,7 @@ defmodule Sidereon.GNSS.Observables do
           vec3() | map(),
           keyword()
         ) :: {:ok, emission_media_batch()} | {:error, term()}
+  @option_keys @emission_media_batch_keys
   def emission_media_batch(source, requests, receiver_ecef, opts \\ []) when is_list(requests) do
     do_emission_media_batch(source, requests, receiver_ecef, opts, false)
   end
@@ -811,6 +832,7 @@ defmodule Sidereon.GNSS.Observables do
           vec3() | map(),
           keyword()
         ) :: {:ok, detailed_emission_media_batch()} | {:error, term()}
+  @option_keys @emission_media_batch_keys
   def emission_media_batch_detailed(source, requests, receiver_ecef, opts \\ []) when is_list(requests) do
     do_emission_media_batch(source, requests, receiver_ecef, opts, true)
   end

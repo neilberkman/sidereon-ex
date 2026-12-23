@@ -44,6 +44,7 @@ defmodule Sidereon.GNSS.Staleness do
   alias Sidereon.GNSS.Time
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.Validation.Numbers
 
   defmodule Policy do
     @moduledoc """
@@ -63,12 +64,20 @@ defmodule Sidereon.GNSS.Staleness do
     @seconds_per_day 86_400.0
 
     @doc "A policy with the cap expressed in days."
-    @spec days(number()) :: t()
-    def days(days) when is_number(days), do: %__MODULE__{max_staleness_s: days * @seconds_per_day}
+    @spec days(number()) :: t() | {:error, {:invalid_input, :days}}
+    def days(days) when is_number(days) do
+      with {:ok, days} <- cap(days, :days), do: seconds(days * @seconds_per_day)
+    rescue
+      _ in ArithmeticError -> {:error, {:invalid_input, :days}}
+    end
 
     @doc "A policy with the cap expressed in seconds."
-    @spec seconds(number()) :: t()
-    def seconds(seconds) when is_number(seconds), do: %__MODULE__{max_staleness_s: seconds / 1.0}
+    @spec seconds(number()) :: t() | {:error, {:invalid_input, :seconds}}
+    def seconds(seconds) when is_number(seconds) do
+      with {:ok, seconds} <- cap(seconds, :seconds), do: %__MODULE__{max_staleness_s: seconds}
+    end
+
+    defp cap(value, field), do: Numbers.finite_float(value, on_error: fn _ -> {:invalid_input, field} end)
 
     @doc "The default policy: a three-day staleness cap."
     @spec default() :: t()
@@ -185,6 +194,7 @@ defmodule Sidereon.GNSS.Staleness do
           | {:beyond_staleness_cap, map()}
           | {:invalid_product, String.t()}
           | {:invalid_policy, float()}
+          | {:invalid_input, :policy}
           | {:overflow, String.t()}
           | {:ionex_epoch, term()}
 
@@ -202,11 +212,12 @@ defmodule Sidereon.GNSS.Staleness do
   @spec select_sp3([SP3.t()], epoch(), Policy.t()) ::
           {:ok, Sp3Selection.t()} | {:error, term()}
   def select_sp3(products, epoch, policy \\ Policy.default()) when is_list(products) do
-    with {:ok, epoch_s} <- Time.epoch_to_j2000_seconds_fractional(epoch) do
+    with {:ok, cap_s} <- cap_s(policy),
+         {:ok, epoch_s} <- Time.epoch_to_j2000_seconds_fractional(epoch) do
       handles = Enum.map(products, & &1.handle)
 
       handles
-      |> NIF.staleness_select_sp3(epoch_s, policy.max_staleness_s)
+      |> NIF.staleness_select_sp3(epoch_s, cap_s)
       |> decode_sp3_selection(products)
     end
   rescue
@@ -222,12 +233,13 @@ defmodule Sidereon.GNSS.Staleness do
   @spec select_sp3_over_range([SP3.t()], epoch(), epoch(), Policy.t()) ::
           {:ok, Sp3Selection.t()} | {:error, term()}
   def select_sp3_over_range(products, start_epoch, end_epoch, policy \\ Policy.default()) when is_list(products) do
-    with {:ok, start_s} <- Time.epoch_to_j2000_seconds_fractional(start_epoch),
+    with {:ok, cap_s} <- cap_s(policy),
+         {:ok, start_s} <- Time.epoch_to_j2000_seconds_fractional(start_epoch),
          {:ok, end_s} <- Time.epoch_to_j2000_seconds_fractional(end_epoch) do
       handles = Enum.map(products, & &1.handle)
 
       handles
-      |> NIF.staleness_select_sp3_over_range(start_s, end_s, policy.max_staleness_s)
+      |> NIF.staleness_select_sp3_over_range(start_s, end_s, cap_s)
       |> decode_sp3_selection(products)
     end
   rescue
@@ -246,9 +258,10 @@ defmodule Sidereon.GNSS.Staleness do
   @spec select_ionex([reference()], epoch(), Policy.t()) ::
           {:ok, IonexSelection.t()} | {:error, term()}
   def select_ionex(handles, epoch, policy \\ Policy.default()) when is_list(handles) do
-    with {:ok, epoch_s} <- Time.epoch_to_j2000_seconds(epoch) do
+    with {:ok, cap_s} <- cap_s(policy),
+         {:ok, epoch_s} <- Time.epoch_to_j2000_seconds(epoch) do
       handles
-      |> NIF.staleness_select_ionex(epoch_s, policy.max_staleness_s)
+      |> NIF.staleness_select_ionex(epoch_s, cap_s)
       |> decode_ionex_selection(handles)
     end
   rescue
@@ -263,15 +276,19 @@ defmodule Sidereon.GNSS.Staleness do
   @spec select_ionex_over_range([reference()], epoch(), epoch(), Policy.t()) ::
           {:ok, IonexSelection.t()} | {:error, term()}
   def select_ionex_over_range(handles, start_epoch, end_epoch, policy \\ Policy.default()) when is_list(handles) do
-    with {:ok, start_s} <- Time.epoch_to_j2000_seconds(start_epoch),
+    with {:ok, cap_s} <- cap_s(policy),
+         {:ok, start_s} <- Time.epoch_to_j2000_seconds(start_epoch),
          {:ok, end_s} <- Time.epoch_to_j2000_seconds(end_epoch) do
       handles
-      |> NIF.staleness_select_ionex_over_range(start_s, end_s, policy.max_staleness_s)
+      |> NIF.staleness_select_ionex_over_range(start_s, end_s, cap_s)
       |> decode_ionex_selection(handles)
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :staleness_select_ionex_over_range)
   end
+
+  defp cap_s(%Policy{max_staleness_s: cap_s}) when is_float(cap_s), do: {:ok, cap_s}
+  defp cap_s(_policy), do: {:error, {:invalid_input, :policy}}
 
   # --- decoding (shared with the precise-to-broadcast fallback source) ------
 

@@ -82,6 +82,8 @@ defmodule Sidereon.GNSS.RINEX.Observations do
   rather than dropped.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.GNSS.RINEX.Observations.DowngradeChange
   alias Sidereon.GNSS.RINEX.Observations.Epoch
   alias Sidereon.GNSS.RINEX.Observations.Header
@@ -505,6 +507,7 @@ defmodule Sidereon.GNSS.RINEX.Observations do
   """
   @spec pseudoranges(t(), non_neg_integer() | tuple(), keyword()) ::
           {:ok, [observation()]} | {:error, term()}
+  @option_keys [:codes]
   def pseudoranges(obs, epoch, opts \\ [])
 
   def pseudoranges(%__MODULE__{handle: handle}, index, opts) when is_epoch_index(index) do
@@ -560,6 +563,7 @@ defmodule Sidereon.GNSS.RINEX.Observations do
   """
   @spec values(t(), non_neg_integer() | tuple(), keyword()) ::
           {:ok, observation_value_map()} | {:error, term()}
+  @option_keys [:codes]
   def values(obs, epoch, opts \\ [])
 
   def values(%__MODULE__{handle: handle}, index, opts) when is_epoch_index(index) do
@@ -595,6 +599,7 @@ defmodule Sidereon.GNSS.RINEX.Observations do
   """
   @spec cycle_slips(t(), non_neg_integer() | tuple(), keyword()) ::
           {:ok, observation_value_map()} | {:error, term()}
+  @option_keys [:codes]
   def cycle_slips(obs, epoch, opts \\ [])
 
   def cycle_slips(%__MODULE__{handle: handle}, index, opts) when is_epoch_index(index) do
@@ -651,6 +656,7 @@ defmodule Sidereon.GNSS.RINEX.Observations do
   """
   @spec phases(t(), non_neg_integer() | tuple(), keyword()) ::
           {:ok, %{String.t() => [PhaseRow.t()]}} | {:error, term()}
+  @option_keys [:codes]
   def phases(obs, epoch, opts \\ [])
 
   def phases(%__MODULE__{handle: handle}, index, opts) when is_epoch_index(index) do

@@ -43,6 +43,7 @@ defmodule Sidereon.Ephemeris do
   alias Sidereon.NIF
   alias Sidereon.NifCall
   alias Sidereon.UtcDateTime
+  alias Sidereon.Validation.Numbers
 
   defstruct [:handle]
 
@@ -212,8 +213,9 @@ defmodule Sidereon.Ephemeris do
   @spec state(t(), body(), body(), number()) :: {:ok, state()} | {:error, state_error()}
   def state(%__MODULE__{handle: handle}, target, center, et_seconds) do
     with {:ok, target_code} <- resolve_body_code(target),
-         {:ok, center_code} <- resolve_body_code(center) do
-      spk_state(handle, target_code, center_code, et_seconds * 1.0)
+         {:ok, center_code} <- resolve_body_code(center),
+         {:ok, et_seconds} <- Numbers.finite_float(et_seconds, on_error: fn _ -> {:invalid_input, :et_seconds} end) do
+      spk_state(handle, target_code, center_code, et_seconds)
     end
   end
 
@@ -303,8 +305,11 @@ defmodule Sidereon.Ephemeris do
   defp to_et_seconds(%DateTime{} = dt), do: dt |> UtcDateTime.to_nif_tuple() |> et_from_utc()
   defp to_et_seconds(%NaiveDateTime{} = dt), do: dt |> UtcDateTime.to_nif_tuple() |> et_from_utc()
 
-  defp to_et_seconds(jd) when is_float(jd), do: NIF.tdb_jd_to_j2000_seconds(jd)
-  defp to_et_seconds(jd) when is_integer(jd), do: NIF.tdb_jd_to_j2000_seconds(jd * 1.0)
+  defp to_et_seconds(jd) when is_number(jd) do
+    with {:ok, jd} <- Numbers.finite_float(jd, on_error: fn _ -> {:invalid_datetime, jd} end),
+         do: NIF.tdb_jd_to_j2000_seconds(jd)
+  end
+
   defp to_et_seconds(datetime), do: {:error, {:invalid_datetime, datetime}}
 
   defp et_from_utc({date, {hour, minute, second, microsecond}}) do

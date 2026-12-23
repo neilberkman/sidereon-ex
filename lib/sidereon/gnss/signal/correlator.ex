@@ -91,6 +91,8 @@ defmodule Sidereon.GNSS.Signal.Correlator do
   competing gain formula is exposed.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.CoreDefaults
   alias Sidereon.NIF
 
@@ -118,7 +120,8 @@ defmodule Sidereon.GNSS.Signal.Correlator do
 
   """
   @spec replica(integer(), keyword()) ::
-          {:ok, [integer()]} | {:error, {:unsupported_prn, integer()}}
+          {:ok, [integer()]} | {:error, {:unsupported_prn, integer()} | {:invalid_option, atom()}}
+  @option_keys [:code_doppler_hz, :code_phase_chips, :integration_time_s, :num_samples, :sample_rate_hz]
   def replica(prn, opts \\ [])
   def replica(prn, _opts) when not is_integer(prn), do: {:error, {:unsupported_prn, prn}}
 
@@ -147,7 +150,8 @@ defmodule Sidereon.GNSS.Signal.Correlator do
   """
   @spec correlate(list(), integer(), keyword()) ::
           {:ok, %{i: float(), q: float(), power: float()}}
-          | {:error, {:unsupported_prn, integer()} | :empty_samples}
+          | {:error, {:unsupported_prn, integer()} | :empty_samples | {:invalid_option, atom()}}
+  @option_keys [:code_doppler_hz, :code_phase_chips, :doppler_hz, :sample_rate_hz]
   def correlate(iq, prn, opts \\ [])
   def correlate([], _prn, _opts), do: {:error, :empty_samples}
   def correlate(_iq, prn, _opts) when not is_integer(prn), do: {:error, {:unsupported_prn, prn}}
@@ -221,7 +225,8 @@ defmodule Sidereon.GNSS.Signal.Correlator do
   """
   @spec acquire(list(), integer(), keyword()) ::
           {:ok, map()}
-          | {:error, :empty_samples | :too_short | {:unsupported_prn, integer()}}
+          | {:error, :empty_samples | :too_short | {:unsupported_prn, integer()} | {:invalid_option, atom()}}
+  @option_keys [:doppler_max_hz, :doppler_min_hz, :doppler_step_hz, :sample_rate_hz]
   def acquire(samples, prn, opts \\ [])
   def acquire([], _prn, _opts), do: {:error, :empty_samples}
 

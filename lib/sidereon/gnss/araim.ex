@@ -246,6 +246,8 @@ defmodule Sidereon.GNSS.ARAIM do
     the prior satellite-fault probability.
     """
 
+    use Sidereon.Validation.OptionKeys
+
     @enforce_keys [:sigma_ura_m, :sigma_ure_m, :b_nom_m, :p_sat]
     defstruct [:sigma_ura_m, :sigma_ure_m, :effective_sigma_int_m, :effective_sigma_acc_m, :b_nom_m, :p_sat]
 
@@ -266,6 +268,7 @@ defmodule Sidereon.GNSS.ARAIM do
     both.
     """
     @spec new(number(), number(), number(), number(), keyword()) :: t()
+    @option_keys {[:effective_sigma_acc_m, :effective_sigma_int_m], raise: true}
     def new(sigma_ura_m, sigma_ure_m, b_nom_m, p_sat, opts \\ []) do
       %__MODULE__{
         sigma_ura_m: sigma_ura_m / 1.0,
@@ -361,6 +364,8 @@ defmodule Sidereon.GNSS.ARAIM do
     `:p_sat` is the prior satellite-fault probability.
     """
 
+    use Sidereon.Validation.OptionKeys
+
     @enforce_keys [:id, :sigma_ura_m, :sigma_ure_m, :b_nom_m, :p_sat]
     defstruct [:id, :sigma_ura_m, :sigma_ure_m, :effective_sigma_int_m, :effective_sigma_acc_m, :b_nom_m, :p_sat]
 
@@ -382,6 +387,7 @@ defmodule Sidereon.GNSS.ARAIM do
     both.
     """
     @spec new(String.t(), number(), number(), number(), number(), keyword()) :: t()
+    @option_keys {[:effective_sigma_acc_m, :effective_sigma_int_m], raise: true}
     def new(id, sigma_ura_m, sigma_ure_m, b_nom_m, p_sat, opts \\ []) do
       %__MODULE__{
         id: id,

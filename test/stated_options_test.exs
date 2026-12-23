@@ -15,6 +15,7 @@ defmodule Sidereon.StatedOptionsTest do
   alias Sidereon.OrbitDetermination.OrbitFitOptions
   alias Sidereon.OrbitDetermination.Parameters
   alias Sidereon.OrbitDetermination.Parameters.OrbitParameterFitOptions
+  alias Sidereon.Propagator
   alias Sidereon.Propagator.IntegratorOptions
   alias Sidereon.Terrain.DtedLookupOptions
   alias Sidereon.Test.CoreGolden
@@ -54,6 +55,93 @@ defmodule Sidereon.StatedOptionsTest do
       assert run.([]) === run.(method: :automatic)
       assert run.([]) === run.(method: :dormand_prince_853)
       assert run.(integrator: :dp54, method: :dormand_prince_853) === run.([])
+    end
+  end
+
+  describe "the settings of a decay estimate" do
+    setup do
+      {:ok, drag} = Drag.from_bc_factor(2.0, cutoff_altitude_km: 120.0)
+      state = %State{epoch_tdb_seconds: 0.0, position_km: {6_530.0, 0.0, 0.0}, velocity_km_s: {0.0, 7.81, 0.0}}
+      opts = [reentry_altitude_km: 140.0, max_duration_s: 10_000.0, integrator: :dp54]
+      {:ok, run: &Drag.estimate_decay(state, drag, opts ++ &1)}
+    end
+
+    test "take effect one by one", %{run: run} do
+      assert {:ok, plain} = run.([])
+
+      # A loose relative tolerance leaves the step to the absolute one.
+      assert {:ok, tight} = run.(rel_tol: 1.0e-14, abs_tol: 1.0e-9)
+      assert {:ok, loose} = run.(rel_tol: 1.0e-14, abs_tol: 1.0e-2)
+      refute tight === loose
+
+      for change <- [[rel_tol: 1.0e-4], [max_step: 20.0], [initial_step: 1.0]] do
+        assert {:ok, changed} = run.(change)
+        refute changed === plain, inspect(change)
+      end
+
+      assert {:error, _reason} = run.(max_steps: 2)
+    end
+  end
+
+  describe "the settings of a relative propagation" do
+    setup do
+      state = {{7000.0, 0.0, 0.0}, {0.0, 7.5, 1.0}}
+      {:ok, run: &Propagator.propagate(state, 5400.0, &1)}
+    end
+
+    test "take effect one by one", %{run: run} do
+      assert {:ok, plain} = run.([])
+
+      for change <- [
+            [abs_tol: 1.0e-3],
+            [max_step: 20.0],
+            [integrator: :dp54, initial_step: 1.0],
+            [integrator: :dp54],
+            [integrator: :rk4]
+          ] do
+        assert {:ok, changed} = run.(change)
+        refute changed === plain, inspect(change)
+      end
+
+      assert {:error, _reason} = run.(max_steps: 2)
+    end
+
+    test "a tolerance is the absolute and the relative one", ctx do
+      # DP853 derives its relative tolerances from the absolute one.
+      assert ctx.run.(rel_tol: 1.0e-4) === ctx.run.([])
+      run = &ctx.run.([integrator: :dp54] ++ &1)
+      both = run.(abs_tol: 1.0e-5, rel_tol: 1.0e-5)
+      assert {:ok, _} = both
+      assert run.(tolerance: 1.0e-5) === both
+      refute run.(abs_tol: 1.0e-5) === both
+      refute run.(rel_tol: 1.0e-5) === both
+      assert run.(tolerance: 1.0e-5, rel_tol: 1.0e-9) === run.(abs_tol: 1.0e-5, rel_tol: 1.0e-9)
+    end
+
+    test "those of another function are refused", %{run: run} do
+      for key <- [:force_model, :mu_km3_s2, :dense_output] do
+        assert run.([{key, true}]) == {:error, {:unsupported_option, key}}
+      end
+    end
+
+    test "hold for a trajectory and a covariance too" do
+      initial = {0.0, {7000.0, 0.0, 0.0}, {0.0, 7.5, 1.0}}
+      covariance = for i <- 0..5, do: for(j <- 0..5, do: if(i == j, do: 1.0e-6, else: 0.0))
+      epochs = [0.0, 5400.0]
+
+      propagations = [
+        &Propagator.propagate_state(initial, epochs, &1),
+        &Propagator.propagate_to_with_context(initial, 5400.0, &1),
+        &Propagator.propagate_covariance({{7000.0, 0.0, 0.0}, {0.0, 7.5, 1.0}}, covariance, epochs, &1)
+      ]
+
+      for run <- propagations do
+        assert {:ok, _} = run.([])
+        refute run.(tolerance: 1.0e-4) === run.([])
+        assert run.(tolerance: 1.0e-4) === run.(abs_tol: 1.0e-4, rel_tol: 1.0e-4)
+        refute run.(max_step: 20.0) === run.([])
+        assert {:error, _reason} = run.(max_steps: 2)
+      end
     end
   end
 
@@ -140,6 +228,15 @@ defmodule Sidereon.StatedOptionsTest do
 
       assert fit.(abs_tol: 1.0e-2, rel_tol: 1.0e-2, integrator_options: %{defaults | max_step: 60.0}) ===
                fit.(integrator_options: loose)
+
+      # A tolerance is both; one alone gives another fit with DP54, which reads both.
+      both = fit.(integrator_options: %{defaults | method: :dormand_prince_54, abs_tol: 1.0e-6, rel_tol: 1.0e-13})
+      assert fit.(integrator: :dp54, abs_tol: 1.0e-6, rel_tol: 1.0e-13) === both
+      assert fit.(integrator: :dp54, tolerance: 1.0e-6, rel_tol: 1.0e-13) === both
+      refute fit.(integrator: :dp54, abs_tol: 1.0e-10, rel_tol: 1.0e-13) === both
+      tolerance = fit.(integrator: :dp54, tolerance: 1.0e-10)
+      assert tolerance === fit.(integrator: :dp54, abs_tol: 1.0e-10, rel_tol: 1.0e-10)
+      refute tolerance === fit.(integrator: :dp54, abs_tol: 1.0e-10)
     end
 
     @tag timeout: 300_000

@@ -39,6 +39,8 @@ defmodule Sidereon.GNSS.Broadcast do
   governing record. No leap-second shifting is applied to the supplied epoch.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.Broadcast
   alias Sidereon.GNSS.Core.Types
@@ -2055,6 +2057,7 @@ defmodule Sidereon.GNSS.Broadcast do
   """
   @spec record_velocity_at_epoch_query(t(), String.t(), ExactEpochQuery.t(), ExactEpochQuery.t(), keyword()) ::
           {:ok, {float(), float(), float()}} | {:error, term()}
+  @option_keys [:iode]
   def record_velocity_at_epoch_query(broadcast, sat_id, epoch_query, selection_query, opts \\ [])
 
   def record_velocity_at_epoch_query(

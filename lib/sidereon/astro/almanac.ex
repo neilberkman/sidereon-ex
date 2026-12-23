@@ -6,6 +6,8 @@ defmodule Sidereon.Astro.Almanac do
   UTC Unix microsecond epochs.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.Ephemeris
   alias Sidereon.NIF
   alias Sidereon.NifCall
@@ -19,6 +21,7 @@ defmodule Sidereon.Astro.Almanac do
   @doc "Find equinoxes and solstices."
   def seasons(window, opts \\ []), do: seasons(:analytic, window, opts)
 
+  @option_keys [:step_seconds, :time_tolerance_seconds]
   def seasons(:analytic, {start_time, end_time}, opts),
     do:
       call_events(
@@ -41,6 +44,7 @@ defmodule Sidereon.Astro.Almanac do
   @doc "Find principal Moon phases."
   def moon_phases(window, opts \\ []), do: moon_phases(:analytic, window, opts)
 
+  @option_keys [:step_seconds, :time_tolerance_seconds]
   def moon_phases(:analytic, {start_time, end_time}, opts),
     do:
       call_events(
@@ -61,6 +65,7 @@ defmodule Sidereon.Astro.Almanac do
   def moon_phases!(source, window, opts), do: bang(moon_phases(source, window, opts))
 
   @doc "Find planetary conjunctions or oppositions from an SPK kernel."
+  @option_keys [:step_seconds, :time_tolerance_seconds]
   def planetary_events(%Ephemeris{handle: handle}, planet, kind, {start_time, end_time}, opts \\ []) do
     call_events(
       :almanac_planetary_events_spk,
@@ -76,6 +81,7 @@ defmodule Sidereon.Astro.Almanac do
   def meridian_transits(body, station, window, opts \\ []),
     do: meridian_transits(:analytic, body, station, window, opts)
 
+  @option_keys [:step_seconds, :time_tolerance_seconds]
   def meridian_transits(:analytic, body, station, {start_time, end_time}, opts) do
     {lat, lon, alt} = station_parts(station)
 
@@ -104,6 +110,7 @@ defmodule Sidereon.Astro.Almanac do
   @doc "Find lunar and solar eclipses whose maxima fall inside the window."
   def lunar_solar_eclipses(window, opts \\ []), do: lunar_solar_eclipses(:analytic, window, opts)
 
+  @option_keys [:step_seconds, :time_tolerance_seconds]
   def lunar_solar_eclipses(:analytic, {start_time, end_time}, opts),
     do:
       call_events(

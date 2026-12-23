@@ -6,6 +6,8 @@ defmodule Sidereon.Forces do
   velocity in km/s and acceleration in km/s².
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.DeEphemeris
   alias Sidereon.Drag.Parameters
   alias Sidereon.Drag.SpaceWeather
@@ -124,6 +126,7 @@ defmodule Sidereon.Forces do
   @doc "Evaluate the acceleration at the model's parameter values."
   @spec acceleration(model(), Analytic.state(), options()) ::
           {:ok, Analytic.vector()} | {:error, PropagationError.t()}
+  @option_keys {[:context, :de_ephemeris], error: :option_error}
   def acceleration(model, state, opts \\ []) do
     with {:ok, handle} <- native_model(model) do
       NIF.force_acceleration(handle, Analytic.native_state(state), native_context(opts))
@@ -134,6 +137,7 @@ defmodule Sidereon.Forces do
   @doc "Evaluate the acceleration in km/s² at parameter values in model order."
   @spec acceleration_with_parameters(model(), [number()], Analytic.state(), options()) ::
           {:ok, Analytic.vector()} | {:error, PropagationError.t()}
+  @option_keys {[:context, :de_ephemeris], error: :option_error}
   def acceleration_with_parameters(model, parameters, state, opts \\ []) do
     with {:ok, handle} <- native_model(model) do
       NIF.force_acceleration_with_parameters(
@@ -149,6 +153,7 @@ defmodule Sidereon.Forces do
   @doc "Evaluate the position and velocity partial derivatives of acceleration."
   @spec acceleration_partials(model(), [number()], Analytic.state(), options()) ::
           {:ok, AccelerationPartials.t()} | {:error, PropagationError.t()}
+  @option_keys {[:context, :de_ephemeris], error: :option_error}
   def acceleration_partials(model, parameters, state, opts \\ []) do
     with {:ok, handle} <- native_model(model),
          {:ok, partials} <-
@@ -166,6 +171,7 @@ defmodule Sidereon.Forces do
   @doc "Evaluate one acceleration derivative per parameter, in model order."
   @spec parameter_partials(model(), [number()], Analytic.state(), options()) ::
           {:ok, [Analytic.vector()]} | {:error, PropagationError.t()}
+  @option_keys {[:context, :de_ephemeris], error: :option_error}
   def parameter_partials(model, parameters, state, opts \\ []) do
     with {:ok, handle} <- native_model(model) do
       NIF.force_parameter_partials(handle, floats(parameters), Analytic.native_state(state), native_context(opts))
@@ -251,6 +257,13 @@ defmodule Sidereon.Forces do
   @doc false
   @spec decode(term()) :: term()
   def decode(result), do: NifCall.decode(result, PropagationError)
+
+  @doc false
+  @spec option_error({:invalid_option, term()}) :: PropagationError.t()
+  def option_error(reason) do
+    {:error, error} = decode({:error, reason})
+    error
+  end
 
   @doc false
   @spec floats([number()]) :: [float()]

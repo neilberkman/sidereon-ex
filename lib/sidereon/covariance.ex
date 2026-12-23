@@ -10,6 +10,8 @@ defmodule Sidereon.Covariance do
   module marshals inputs, performs structural validation, and decodes results.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.NIF
 
   @type mat3 :: [[float()]]
@@ -136,6 +138,7 @@ defmodule Sidereon.Covariance do
   Transport a 6x6 covariance through precomputed state-transition segments.
   """
   @spec transport_segments6(mat6(), [map()], keyword()) :: {:ok, [mat6()]} | {:error, term()}
+  @option_keys [:process_noise]
   def transport_segments6(matrix, segments, opts \\ []) when is_list(matrix) and is_list(segments) do
     NIF.covariance6_transport_segments(to_rows(matrix), Enum.map(segments, &segment_term/1), transport_options(opts))
   end

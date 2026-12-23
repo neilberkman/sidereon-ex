@@ -20,6 +20,8 @@ defmodule Sidereon.Constellation do
       {:ok, visible} = Sidereon.Constellation.visible_from(constellation, station, datetime)
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.CoreDefaults
   alias Sidereon.Elements
   alias Sidereon.ExactPass
@@ -30,6 +32,8 @@ defmodule Sidereon.Constellation do
   alias Sidereon.SGP4
   alias Sidereon.UtcDateTime
   alias Sidereon.Validation.{NativeResult, Numbers, Options, Terms}
+
+  @passes_keys [:elevation_mask_deg, :min_elevation, :opsmode, :step_seconds, :time_tolerance_seconds]
 
   defstruct [:name, :satellites, :count]
 
@@ -52,6 +56,7 @@ defmodule Sidereon.Constellation do
   @type visible_error ::
           {:invalid_satellites, invalid_satellites()}
           | {:nif_error, String.t()}
+          | {:invalid_option, atom()}
 
   @type fleet_pass :: %{
           satellite_index: non_neg_integer(),
@@ -65,6 +70,7 @@ defmodule Sidereon.Constellation do
           | {:invalid_field, atom(), term()}
           | :invalid_input
           | {:nif_error, String.t()}
+          | {:invalid_option, atom()}
 
   @type detailed_look_arc :: %{
           satellite_index: non_neg_integer(),
@@ -194,6 +200,7 @@ defmodule Sidereon.Constellation do
   """
   @spec visible_from(t(), map(), DateTime.t(), keyword()) ::
           {:ok, [visible_satellite()]} | {:error, visible_error()}
+  @option_keys [:min_elevation, :opsmode]
   def visible_from(%__MODULE__{} = constellation, station, datetime, opts \\ []) do
     min_el = Keyword.get(opts, :min_elevation, CoreDefaults.get(:passes, :min_elevation))
 
@@ -229,6 +236,7 @@ defmodule Sidereon.Constellation do
   """
   @spec look_angle_arcs(t(), map(), [DateTime.t()], keyword()) ::
           {:ok, [[LookAngle.t()]]} | {:error, batch_error()}
+  @option_keys [:opsmode]
   def look_angle_arcs(%__MODULE__{} = constellation, station, datetimes, opts \\ []) when is_list(datetimes) do
     with {:ok, opsmode} <- validate_opsmode(SGP4.opsmode_option(opts)),
          {:ok, datetimes} <- validate_datetimes(datetimes),
@@ -252,6 +260,7 @@ defmodule Sidereon.Constellation do
   """
   @spec look_angle_arcs_detailed(t(), map(), [DateTime.t()], keyword()) ::
           {:ok, [detailed_look_arc()]} | {:error, batch_error()}
+  @option_keys [:opsmode]
   def look_angle_arcs_detailed(%__MODULE__{} = constellation, station, datetimes, opts \\ []) when is_list(datetimes) do
     with {:ok, opsmode} <- validate_opsmode(SGP4.opsmode_option(opts)),
          {:ok, datetimes} <- validate_datetimes(datetimes),
@@ -281,6 +290,7 @@ defmodule Sidereon.Constellation do
   """
   @spec ground_tracks_detailed(t(), [DateTime.t()], keyword()) ::
           {:ok, [detailed_ground_track()]} | {:error, batch_error()}
+  @option_keys [:opsmode]
   def ground_tracks_detailed(%__MODULE__{} = constellation, datetimes, opts \\ []) when is_list(datetimes) do
     with {:ok, opsmode} <- validate_opsmode(SGP4.opsmode_option(opts)),
          {:ok, datetimes} <- validate_datetimes(datetimes),
@@ -327,6 +337,7 @@ defmodule Sidereon.Constellation do
   """
   @spec ground_tracks(t(), [DateTime.t()], keyword()) ::
           {:ok, [[Geodetic.t()]]} | {:error, batch_error()}
+  @option_keys [:opsmode]
   def ground_tracks(%__MODULE__{} = constellation, datetimes, opts \\ []) when is_list(datetimes) do
     with {:ok, opsmode} <- validate_opsmode(SGP4.opsmode_option(opts)),
          {:ok, datetimes} <- validate_datetimes(datetimes),
@@ -385,6 +396,7 @@ defmodule Sidereon.Constellation do
   """
   @spec passes(t(), map(), DateTime.t(), DateTime.t(), keyword()) ::
           {:ok, [fleet_pass()]} | {:error, batch_error()}
+  @option_keys @passes_keys
   def passes(%__MODULE__{} = constellation, station, start_dt, end_dt, opts \\ []) do
     with {:ok, %DateTime{} = start_dt} <- validate_datetime(start_dt, :start_dt),
          {:ok, %DateTime{} = end_dt} <- validate_datetime(end_dt, :end_dt),
@@ -403,6 +415,7 @@ defmodule Sidereon.Constellation do
   """
   @spec passes_detailed(t(), map(), DateTime.t(), DateTime.t(), keyword()) ::
           {:ok, [detailed_fleet_pass()]} | {:error, batch_error()}
+  @option_keys @passes_keys
   def passes_detailed(%__MODULE__{} = constellation, station, start_dt, end_dt, opts \\ []) do
     with {:ok, %DateTime{} = start_dt} <- validate_datetime(start_dt, :start_dt),
          {:ok, %DateTime{} = end_dt} <- validate_datetime(end_dt, :end_dt),

@@ -58,6 +58,8 @@ defmodule Sidereon.GNSS.RTCM do
   `{:ssr_records_short, message_number, declared, read}`.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.GNSS.Broadcast
   alias Sidereon.GNSS.Ionosphere.Numeric
   alias Sidereon.NIF
@@ -330,6 +332,7 @@ defmodule Sidereon.GNSS.RTCM do
   """
   @spec decode_stream(binary(), keyword()) ::
           {:ok, %{messages: [message()], diagnostics: diagnostics()}} | {:error, term()}
+  @option_keys [:policy]
   def decode_stream(bytes, opts \\ []) when is_binary(bytes) do
     case NIF.rtcm_decode_stream(bytes, policy(opts)) do
       {:ok, {messages, diagnostics}} ->

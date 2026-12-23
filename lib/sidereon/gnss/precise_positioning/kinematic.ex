@@ -1,11 +1,36 @@
 defmodule Sidereon.GNSS.PrecisePositioning.Kinematic do
   @moduledoc "Kinematic PPP state prediction and sequential filtering."
+
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.GNSS.PrecisePositioning
   alias Sidereon.NIF
+
+  @config_keys [:initial_state, :initial_covariance_m2, :motion, :process_noise, :new_ambiguity_variance_m2, :weights]
+
+  @correct_kinematic_state_keys [
+    :code_bias,
+    :estimate_tropo_gradients,
+    :estimate_ztd,
+    :ocean_loading,
+    :phase_windup,
+    :pole_tide,
+    :pressure_hpa,
+    :receiver_antenna,
+    :relative_humidity,
+    :satellite_antenna,
+    :satellite_clock,
+    :satellite_clock_relativity,
+    :solid_earth_tide,
+    :temperature_k,
+    :tropo_mapping,
+    :troposphere
+  ]
 
   @doc "Return the complete core default kinematic configuration."
   def config, do: NIF.pp_kinematic_config_default() |> decode_config()
   @doc "Predict a kinematic state and covariance through the core."
+  @option_keys {@config_keys, other: true}
   def predict_kinematic_state(state, covariance_m2, dt_s, ambiguity_ids, config \\ config()) do
     case NIF.pp_kinematic_predict(state_term(state), covariance_m2, dt_s / 1, ambiguity_ids, config_term(config)) do
       {:ok, {state, covariance}} -> {:ok, %{state: decode_state(state), covariance_m2: covariance}}
@@ -14,6 +39,7 @@ defmodule Sidereon.GNSS.PrecisePositioning.Kinematic do
   end
 
   @doc "Correct one kinematic state with an indexed epoch and its complete correction arc."
+  @option_keys [{@correct_kinematic_state_keys, []}, {@config_keys, at: 5, other: true}]
   def correct_kinematic_state(sp3, correction_epochs, epoch_index, state, covariance_m2, config \\ config(), opts \\ []) do
     case PrecisePositioning.__kinematic_ppp__(
            :correct,
@@ -34,6 +60,7 @@ defmodule Sidereon.GNSS.PrecisePositioning.Kinematic do
   end
 
   @doc "Solve an ordered epoch arc with the core kinematic PPP EKF."
+  @option_keys [{@correct_kinematic_state_keys, []}, {@config_keys, at: 2, other: true}]
   def solve_kinematic_ppp(sp3, epochs, config \\ config(), opts \\ []) do
     case PrecisePositioning.__kinematic_ppp__(:solve, sp3, epochs, 0, nil, nil, config_term(config), opts) do
       {:ok, values} -> {:ok, Enum.map(values, &decode_solution/1)}

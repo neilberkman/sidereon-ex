@@ -35,6 +35,8 @@ defmodule Sidereon.CCSDS.CDM do
       {:ok, cdm2} = Sidereon.CCSDS.CDM.parse(xml)
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.CCSDS.Error
   alias Sidereon.NIF
   alias Sidereon.UtcDateTime
@@ -349,7 +351,8 @@ defmodule Sidereon.CCSDS.CDM do
   ## Options
     * `:format` - `:kvn` (default) or `:xml`
   """
-  @spec encode(t(), keyword()) :: {:ok, String.t()} | {:error, Error.cdm()}
+  @spec encode(t(), keyword()) :: {:ok, String.t()} | {:error, Error.cdm() | {:invalid_option, atom()}}
+  @option_keys [:format]
   def encode(cdm, opts \\ [])
 
   def encode(%__MODULE__{} = cdm, opts) do
@@ -421,6 +424,7 @@ defmodule Sidereon.CCSDS.CDM do
   """
   @spec to_collision_params(t(), keyword()) ::
           {:ok, map()} | {:error, :missing_hard_body_radius | {:invalid_option, :hard_body_radius_m}}
+  @option_keys [:hard_body_radius_m]
   def to_collision_params(%__MODULE__{} = cdm, opts \\ []) do
     stated = Keyword.get(opts, :hard_body_radius_m)
     radius = if is_nil(stated), do: cdm.hard_body_radius_m, else: stated

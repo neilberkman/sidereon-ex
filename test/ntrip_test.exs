@@ -498,10 +498,10 @@ defmodule Sidereon.GNSS.NtripTest do
         end
       end
 
-      # No option of `:ssl` that would switch the checks off is passed on.
-      port = start_tls_caster(server, "never sent")
-      start_stream(port, host: "127.0.0.1", tls: true, cacertfile: cacertfile, verify: :verify_none)
-      assert_receive {:ntrip, _ref, {:down, {:network, {:tls_alert, _alert}}}}, @wait_ms
+      # An option of `:ssl` that would switch the checks off is refused.
+      opts = [host: "127.0.0.1", mountpoint: "MOUNT", tls: true, cacertfile: cacertfile, verify: :verify_none]
+      assert Ntrip.Stream.start_link([sink: self()] ++ opts) == {:error, {:invalid_option, :verify}}
+      assert_raise ArgumentError, ~r/verify/, fn -> Ntrip.stream(opts) end
       refute_received {:tls_caster, :request}
     end
   end

@@ -51,11 +51,17 @@ end
 defmodule Sidereon.Tides do
   @moduledoc "High-level geophysical tide corrections."
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.CoreDefaults
   alias Sidereon.NIF
   alias Sidereon.Tides.StationDisplacement
   alias Sidereon.Tides.StationTideConstants
   alias Sidereon.Tides.TideSystem
+
+  # The functions with a validity argument take no `:validity` option.
+  @row_keys [:polar_motion_arcsec, :solid_earth_tide, :pole_tide, :ocean_loading, :solid_earth_tide_constants]
+  @displacement_keys [:validity | @row_keys]
 
   @type validity_mode :: :strict | :permissive
   @type station_tide_error :: %{
@@ -81,6 +87,7 @@ defmodule Sidereon.Tides do
   @doc "Evaluate station displacement from ECEF or WGS84 geodetic coordinates."
   @spec station_displacement(map(), map(), keyword() | map()) ::
           {:ok, StationDisplacement.t()} | {:error, term()}
+  @option_keys {@displacement_keys, other: true}
   def station_displacement(position, epoch, opts \\ []) do
     with {:ok, request} <- request(position, epoch, opts) do
       case NIF.station_displacement(request) do
@@ -95,11 +102,13 @@ defmodule Sidereon.Tides do
   @doc "Alias for `station_displacement/3` with the station-tide name."
   @spec station_tide_displacement(map(), map(), keyword() | map()) ::
           {:ok, StationDisplacement.t()} | {:error, term()}
+  @option_keys {@displacement_keys, other: true}
   def station_tide_displacement(position, epoch, opts \\ []), do: station_displacement(position, epoch, opts)
 
   @doc "Evaluate station displacement under an explicit UT1 table-validity policy."
   @spec station_displacement_with_validity(map(), map(), validity_mode(), keyword() | map()) ::
           {:ok, StationDisplacement.t()} | {:error, term()}
+  @option_keys {@row_keys, other: true}
   def station_displacement_with_validity(position, epoch, validity, opts \\ [])
 
   def station_displacement_with_validity(position, epoch, validity, opts) when validity in [:strict, :permissive] do
@@ -111,12 +120,14 @@ defmodule Sidereon.Tides do
   @doc "Station-tide displacement with an explicit UT1 validity policy."
   @spec station_tide_displacement_with_validity(map(), map(), validity_mode(), keyword() | map()) ::
           {:ok, StationDisplacement.t()} | {:error, term()}
+  @option_keys {@row_keys, other: true}
   def station_tide_displacement_with_validity(position, epoch, validity, opts \\ []),
     do: station_displacement_with_validity(position, epoch, validity, opts)
 
   @doc "Evaluate station displacement independently at each epoch, retaining row-local errors."
   @spec station_displacement_batch(map(), [map()], keyword() | map()) ::
-          {:ok, [station_displacement_row()]}
+          {:ok, [station_displacement_row()]} | {:error, term()}
+  @option_keys {@displacement_keys, other: true}
   def station_displacement_batch(position, epochs, opts \\ []) when is_list(epochs) do
     prepared = Enum.map(epochs, &request(position, &1, opts))
 
@@ -170,7 +181,8 @@ defmodule Sidereon.Tides do
 
   @doc "Evaluate station displacement at each epoch under a selected validity mode."
   @spec station_displacement_batch_with_validity(map(), [map()], validity_mode(), keyword() | map()) ::
-          {:ok, [station_displacement_row()]}
+          {:ok, [station_displacement_row()]} | {:error, term()}
+  @option_keys {@row_keys, other: true}
   def station_displacement_batch_with_validity(position, epochs, validity, opts \\ [])
 
   def station_displacement_batch_with_validity(position, epochs, validity, opts)

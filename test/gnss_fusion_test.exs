@@ -1044,4 +1044,14 @@ defmodule Sidereon.GNSSFusionTest do
     |> Enum.take(size)
     |> Enum.map(&Enum.take(&1, size))
   end
+
+  describe "unknown names inside the settings" do
+    test "are refused where the settings are made" do
+      for key <- [:loose, :tight, :ukf_update_options, :imu_model, :mechanization] do
+        assert_raise ArgumentError, ~r/unheard_of/, fn ->
+          Fusion.filter_config(zero_imu_spec(), [{key, [unheard_of: 1]}])
+        end
+      end
+    end
+  end
 end

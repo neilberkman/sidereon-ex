@@ -12,6 +12,8 @@ defmodule Sidereon.GNSS.SBAS do
   either fresh correction can be used on its own.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias __MODULE__.{ProtectionGeometry, SbasErrorModel, SbasKMultipliers, SbasPlError, SbasProtection}
   alias Sidereon.Constants
   alias Sidereon.CoreDefaults
@@ -64,6 +66,7 @@ defmodule Sidereon.GNSS.SBAS do
           | :invalid_input
           | String.t()
           | {:sbas_encode_error, sbas_encode_error_fields()}
+          | {:invalid_option, atom()}
           | Sidereon.argument_error()
   @type policy :: :strict | :lenient
   @type iono_variance_model :: :rtklib_age_scaled | :do229
@@ -334,6 +337,8 @@ defmodule Sidereon.GNSS.SBAS do
     and mode, usable anywhere an ephemeris source is accepted.
     """
 
+    use Sidereon.Validation.OptionKeys
+
     alias Sidereon.GNSS.SBAS
 
     @enforce_keys [:broadcast, :store, :geo_id]
@@ -348,6 +353,7 @@ defmodule Sidereon.GNSS.SBAS do
 
     @doc "Create a configured SBAS-corrected broadcast ephemeris source."
     @spec new(Broadcast.t(), SBAS.t(), String.t(), keyword()) :: t()
+    @option_keys {[:mode], raise: true}
     def new(%Broadcast{} = broadcast, %SBAS{} = store, geo_id, opts \\ []) when is_binary(geo_id) and is_list(opts) do
       %__MODULE__{
         broadcast: broadcast,
@@ -717,6 +723,8 @@ defmodule Sidereon.GNSS.SBAS do
     Supplied SBAS degradation terms for protection-level error modeling.
     """
 
+    use Sidereon.Validation.OptionKeys
+
     @enforce_keys [:delta_udre, :eps_fc_m, :eps_rrc_m, :eps_ltc_m, :eps_er_m, :eps_iono_m, :rss_udre]
     defstruct [:delta_udre, :eps_fc_m, :eps_rrc_m, :eps_ltc_m, :eps_er_m, :eps_iono_m, :rss_udre]
 
@@ -734,6 +742,7 @@ defmodule Sidereon.GNSS.SBAS do
     Build SBAS degradation parameters from options.
     """
     @spec new(keyword()) :: t()
+    @option_keys {[:delta_udre, :eps_er_m, :eps_fc_m, :eps_iono_m, :eps_ltc_m, :eps_rrc_m, :rss_udre], raise: true}
     def new(opts \\ []) when is_list(opts) do
       defaults = none()
 
@@ -928,6 +937,7 @@ defmodule Sidereon.GNSS.SBAS do
   """
   @spec encode_unsupported(0..63, 0..255, binary(), keyword()) ::
           {:ok, binary(), [departure()]} | {:error, error()}
+  @option_keys [:form, :pad_bits, :policy]
   def encode_unsupported(message_type, preamble, data, opts \\ [])
 
   def encode_unsupported(message_type, preamble, data, opts)
@@ -1021,6 +1031,7 @@ defmodule Sidereon.GNSS.SBAS do
   which resolves a NovAtel OEM3 10-bit week).
   """
   @spec parse_ems_log(String.t(), keyword()) :: {:ok, Log.t()} | {:error, term()}
+  @option_keys [:policy, :reference_week]
   def parse_ems_log(text, opts \\ []) when is_binary(text), do: parse_log(:sbas_parse_ems_log, text, opts)
 
   @doc """
@@ -1028,6 +1039,7 @@ defmodule Sidereon.GNSS.SBAS do
   `parse_ems_log/2`.
   """
   @spec parse_rtklib_log(String.t(), keyword()) :: {:ok, Log.t()} | {:error, term()}
+  @option_keys [:policy, :reference_week]
   def parse_rtklib_log(text, opts \\ []) when is_binary(text), do: parse_log(:sbas_parse_rtklib_log, text, opts)
 
   defp parse_log(fun, text, opts) do
@@ -1062,11 +1074,13 @@ defmodule Sidereon.GNSS.SBAS do
 
   @doc "Create an empty correction store."
   @spec new(keyword()) :: t()
+  @option_keys {[:allow_partial, :max_staleness_s], raise: true}
   def new(opts \\ []) do
     %__MODULE__{handle: NIF.sbas_store_new(max_staleness(opts), Keyword.get(opts, :allow_partial, false))}
   end
 
   @doc "Build a correction store from EMS log text."
+  @option_keys [:allow_partial, :max_staleness_s]
   def store_from_ems(text, opts \\ []) when is_binary(text) do
     build_store(:sbas_store_from_ems, [text], opts)
   end
@@ -1074,6 +1088,7 @@ defmodule Sidereon.GNSS.SBAS do
   def store_from_ems!(text, opts \\ []), do: bang(store_from_ems(text, opts))
 
   @doc "Build a correction store from RTKLIB SBAS log text."
+  @option_keys [:allow_partial, :max_staleness_s]
   def store_from_rtklib(text, opts \\ []) when is_binary(text) do
     build_store(:sbas_store_from_rtklib, [text], opts)
   end
@@ -1081,6 +1096,7 @@ defmodule Sidereon.GNSS.SBAS do
   def store_from_rtklib!(text, opts \\ []), do: bang(store_from_rtklib(text, opts))
 
   @doc "Build a correction store from decoded message tuples."
+  @option_keys [:allow_partial, :max_staleness_s]
   def store_from_messages(messages, opts \\ []) when is_list(messages) do
     terms =
       Enum.map(messages, fn
@@ -1162,6 +1178,7 @@ defmodule Sidereon.GNSS.SBAS do
   def geo_nav!(store, geo_id), do: bang(geo_nav(store, geo_id))
 
   @doc "Evaluate an SBAS-corrected broadcast satellite state."
+  @option_keys [:mode]
   def corrected_position(
         %Broadcast{handle: broadcast},
         %__MODULE__{handle: store},
@@ -1194,6 +1211,7 @@ defmodule Sidereon.GNSS.SBAS do
           ExactEpochQuery.t(),
           keyword()
         ) :: {:ok, map()} | {:error, term()}
+  @option_keys [:mode, :selection_epoch_query]
   def corrected_position_at_epoch_query(broadcast, store, geo_id, satellite_id, epoch, opts \\ [])
 
   def corrected_position_at_epoch_query(
@@ -1246,6 +1264,7 @@ defmodule Sidereon.GNSS.SBAS do
           ExactEpochQuery.t(),
           keyword()
         ) :: {:ok, map() | nil} | {:error, term()}
+  @option_keys [:mode]
   def selected_state_at_epoch_queries(broadcast, store, geo_id, satellite_id, state_query, selection_query, opts \\ []) do
     source_exact_epoch_hook(
       broadcast,
@@ -1270,6 +1289,7 @@ defmodule Sidereon.GNSS.SBAS do
           ExactEpochQuery.t(),
           keyword()
         ) :: {:ok, %{clock_s: float(), degraded: atom() | nil} | nil} | {:error, term()}
+  @option_keys [:mode]
   def transmit_clock_at_epoch_queries(broadcast, store, geo_id, satellite_id, state_query, selection_query, opts \\ []) do
     source_exact_epoch_hook(
       broadcast,
@@ -1294,6 +1314,7 @@ defmodule Sidereon.GNSS.SBAS do
           {number(), number(), number()},
           keyword()
         ) :: :not_applicable | :unavailable | {:term, float()} | {:error, term()}
+  @option_keys [:mode]
   def clock_relativity_for_state_at_epoch_query(
         broadcast,
         store,
@@ -1326,6 +1347,7 @@ defmodule Sidereon.GNSS.SBAS do
           ExactEpochQuery.t(),
           keyword()
         ) :: float() | nil | {:error, term()}
+  @option_keys [:mode]
   def ephemeris_variance_at_epoch_queries(
         broadcast,
         store,
@@ -1350,6 +1372,7 @@ defmodule Sidereon.GNSS.SBAS do
 
   @doc "Return the time scale in which this SBAS-corrected ephemeris source is queried (`\"GPST\"`)."
   @spec query_time_scale(Broadcast.t(), t(), String.t(), keyword()) :: String.t() | nil | {:error, term()}
+  @option_keys [:mode]
   def query_time_scale(%Broadcast{handle: broadcast}, %__MODULE__{handle: store}, geo_id, opts \\ [])
       when is_binary(geo_id) and is_list(opts) do
     NIF.sbas_query_time_scale(broadcast, store, geo_id, mode_name(Keyword.get(opts, :mode, :mixed)))
@@ -1403,6 +1426,7 @@ defmodule Sidereon.GNSS.SBAS do
           number(),
           keyword()
         ) :: {:ok, {float(), float(), float()}} | {:error, term()}
+  @option_keys [:mode]
   def velocity_selected_at_epoch_query(
         broadcast,
         store,
@@ -1497,6 +1521,7 @@ defmodule Sidereon.GNSS.SBAS do
   defp decode_source_hook(value), do: value
 
   @doc "Sample an SBAS-corrected broadcast source over a grid."
+  @option_keys [:mode]
   def sample(
         %Broadcast{handle: broadcast},
         %__MODULE__{handle: store},
@@ -1853,14 +1878,10 @@ defmodule Sidereon.GNSS.SBAS do
   defp validate_optional_variance_model(nil), do: {:ok, nil}
   defp validate_optional_variance_model(model), do: IonoGrid.validate_variance_model(model)
 
-  defp sbas_coarse_search_count(nil), do: {:ok, nil}
-  defp sbas_coarse_search_count(false), do: {:ok, nil}
-  defp sbas_coarse_search_count(true), do: {:ok, 24}
-
-  defp sbas_coarse_search_count(count) do
-    case Numbers.integer(count, :usize, min: 1) do
-      {:ok, n} -> {:ok, n}
-      {:error, _} -> {:error, {:invalid_option, :coarse_search}}
+  defp sbas_coarse_search_count(stated) do
+    case Positioning.coarse_search_count(stated) do
+      :invalid -> {:error, {:invalid_option, :coarse_search}}
+      count -> {:ok, count}
     end
   end
 

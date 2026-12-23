@@ -5,9 +5,14 @@ defmodule Sidereon.GeodeticTimeSeries do
   Epochs are decimal years. Positions are metres in the selected frame.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.CoreDefaults
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.Validation.OptionKeys
+
+  @midas_keys [:dominant_period_years, :period_tolerance_years, :min_pairs]
 
   defmodule PositionSample do
     @moduledoc """
@@ -248,6 +253,7 @@ defmodule Sidereon.GeodeticTimeSeries do
   `:enu`.
   """
   @spec velocity_midas([sample()], keyword() | MidasOptions.t()) :: {:ok, Velocity.t()} | {:error, error_reason()}
+  @option_keys {[:dominant_period_years, :frame, :min_pairs, :period_tolerance_years], other: true}
   def velocity_midas(samples, opts \\ []) do
     opts = options_map(opts)
 
@@ -272,6 +278,7 @@ defmodule Sidereon.GeodeticTimeSeries do
   """
   @spec fit_trajectory([sample()], TrajectoryModel.t(), keyword() | TrajectoryFitOptions.t()) ::
           {:ok, Trajectory.t()} | {:error, error_reason()}
+  @option_keys {[:f_scale_m, :frame, :loss, :max_nfev], other: true}
   def fit_trajectory(samples, model \\ %TrajectoryModel{}, opts \\ []) do
     opts = options_map(opts)
 
@@ -294,9 +301,22 @@ defmodule Sidereon.GeodeticTimeSeries do
   """
   @spec detect_steps([sample()], keyword() | StepDetectionOptions.t()) ::
           {:ok, [StepCandidate.t()]} | {:error, error_reason()}
+  @option_keys {[
+                  :frame,
+                  :midas,
+                  :min_offset_m,
+                  :min_samples_each_side,
+                  :min_separation_years,
+                  :score_threshold,
+                  :window_years
+                ], other: true}
   def detect_steps(samples, opts \\ []) do
     opts = options_map(opts)
 
+    with :ok <- OptionKeys.check(Map.get(opts, :midas, []), @midas_keys, true), do: candidates(samples, opts)
+  end
+
+  defp candidates(samples, opts) do
     case NIF.geodetic_detect_steps(
            frame_term(Map.get(opts, :frame, :enu)),
            sample_terms(samples),
@@ -317,6 +337,7 @@ defmodule Sidereon.GeodeticTimeSeries do
   """
   @spec network_field([NetworkStation.t()], {number(), number(), number()}, keyword()) ::
           {:ok, MotionField.t()} | {:error, error_reason()}
+  @option_keys [:remove_common_mode]
   def network_field(stations, origin, opts \\ []) do
     frame = {geodetic(origin), Keyword.get(opts, :remove_common_mode, false)}
 
@@ -376,6 +397,8 @@ defmodule Sidereon.GeodeticTimeSeries do
   defp step_options(%{midas: %MidasOptions{} = midas} = opts) do
     step_options(%{opts | midas: Map.from_struct(midas)})
   end
+
+  defp step_options(%{midas: midas} = opts) when is_list(midas), do: step_options(%{opts | midas: Map.new(midas)})
 
   defp step_options(opts) do
     {

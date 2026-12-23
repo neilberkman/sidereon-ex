@@ -420,6 +420,32 @@ defmodule Sidereon.GNSS.RTKTest do
              } = solution.geometry_quality
     end
 
+    test "applies the limits stated for the fixed solve" do
+      config = typed_static_arc_config()
+      solve = &RTK.solve_static_arc(arc_epochs(), %{config | fixed_options: struct!(config.fixed_options, &1)})
+
+      assert {:ok, plain} = solve.([])
+      assert {:ok, short} = solve.(max_iterations: 1, position_tolerance_m: 1.0e-12, ambiguity_tolerance_m: 1.0e-12)
+      assert short.float_term == plain.float_term
+      refute short.fixed_term == plain.fixed_term
+    end
+
+    test "refuses unknown names in the config and its options" do
+      base =
+        arc_config()
+        |> Map.put(:float_opts, float_opts())
+        |> Map.put(:fixed_opts, fixed_opts())
+        |> Map.put(:residual_opts, residual_opts())
+
+      assert RTK.solve_static_arc(arc_epochs(), Map.put(base, :refernce, "G01")) ==
+               {:error, {:invalid_option, :refernce}}
+
+      for key <- [:model, :float_opts, :fixed_opts, :residual_opts] do
+        config = Map.update!(base, key, &Map.put(&1, :unheard_of, 1))
+        assert RTK.solve_static_arc(arc_epochs(), config) == {:error, {:invalid_option, :unheard_of}}
+      end
+    end
+
     test "accepts typed static arc config structs on the real static solver path" do
       assert {:ok, solution} = RTK.solve_static_arc(arc_epochs(), typed_static_arc_config())
 
@@ -617,6 +643,17 @@ defmodule Sidereon.GNSS.RTKTest do
       assert length(solution.float_solution.metadata.ambiguity_float.covariance_m) == 11
     end
 
+    test "takes a setting directly or in the arc options", ctx do
+      solve = &RTK.solve_static_rinex_rtk_baseline(ctx.sp3, ctx.base_obs, ctx.rover_obs, ctx.base_arp, &1)
+      base = Keyword.drop(rinex_oracle_opts(), [:max_epochs, :arc_options])
+
+      assert {:ok, %{epoch_count: 24} = direct} = solve.([max_epochs: 24] ++ base)
+      assert solve.([arc_options: [max_epochs: 24]] ++ base) == {:ok, direct}
+      assert solve.([max_epochs: 24, arc_options: %{max_epochs: 24}] ++ base) == {:ok, direct}
+      assert solve.([max_epochs: 24, arc_options: [max_epochs: 25]] ++ base) == {:error, {:invalid_option, :max_epochs}}
+      assert solve.([arc_options: [max_epoch: 24]] ++ base) == {:error, {:invalid_option, :max_epoch}}
+    end
+
     test "solves the WTZR to WTZZ wide-lane fixed baseline from raw dual-frequency RINEX", ctx do
       assert {:ok, solution} =
                RTK.solve_wide_lane_fixed_rinex_rtk_baseline(
@@ -624,7 +661,7 @@ defmodule Sidereon.GNSS.RTKTest do
                  ctx.base_obs,
                  ctx.rover_obs,
                  ctx.base_arp,
-                 rinex_oracle_opts()
+                 rinex_oracle_opts() |> Keyword.delete(:preprocessing) |> Keyword.put(:apply_troposphere, true)
                )
 
       assert solution.epoch_count == 120
@@ -1019,8 +1056,7 @@ defmodule Sidereon.GNSS.RTKTest do
       preprocessing: %{cycle_slip: :split_arc},
       float_options: %{max_iterations: 10},
       fixed_options: %{ratio_threshold: 3.0},
-      residual_options: %{threshold_sigma: nil, max_exclusions: 0},
-      apply_troposphere: true
+      residual_options: %{threshold_sigma: nil, max_exclusions: 0}
     ]
   end
 

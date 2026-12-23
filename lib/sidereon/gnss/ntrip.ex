@@ -15,6 +15,8 @@ defmodule Sidereon.GNSS.Ntrip do
   instead. The checks cannot be switched off.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.GNSS.Ntrip
   alias Sidereon.GNSS.SSR
   alias Sidereon.NIF
@@ -109,6 +111,7 @@ defmodule Sidereon.GNSS.Ntrip do
           | {:protocol, term()}
           | {:network, term()}
           | {:stream_stalled, number()}
+          | {:invalid_option, atom()}
           | Sidereon.argument_error()
 
   @doc """
@@ -120,6 +123,7 @@ defmodule Sidereon.GNSS.Ntrip do
   sourcetable flows.
   """
   @spec request_bytes(String.t(), keyword()) :: {:ok, binary()} | {:error, error_reason()}
+  @option_keys [:credentials, :gga, :mountpoint, :port, :user_agent_product, :version]
   def request_bytes(host, opts \\ []) when is_binary(host) and is_list(opts) do
     with {:ok, config} <- config(host, opts) do
       NIF.ntrip_request_bytes(config)
@@ -143,6 +147,19 @@ defmodule Sidereon.GNSS.Ntrip do
   `{:error, {:network, reason}}`, such as `{:error, {:network, :econnrefused}}`.
   """
   @spec sourcetable(String.t(), keyword()) :: {:ok, Sourcetable.t()} | {:error, error_reason()}
+  @option_keys [
+    :cacertfile,
+    :credentials,
+    :gga,
+    :http_client,
+    :mountpoint,
+    :port,
+    :timeout_s,
+    :tls,
+    :transport_fun,
+    :user_agent_product,
+    :version
+  ]
   def sourcetable(host, opts \\ []) when is_binary(host) do
     opts = Keyword.put(opts, :mountpoint, "")
 
@@ -189,6 +206,24 @@ defmodule Sidereon.GNSS.Ntrip do
 
   The process and its connection end with the enumeration.
   """
+  @option_keys {[
+                  :host,
+                  :port,
+                  :mountpoint,
+                  :version,
+                  :credentials,
+                  :user_agent_product,
+                  :gga,
+                  :tls,
+                  :cacertfile,
+                  :connect_timeout_s,
+                  :stall_timeout_s,
+                  :reconnect,
+                  :sink_mode,
+                  :store,
+                  :week_fun,
+                  :transport_fun
+                ], raise: true}
   def stream(opts) when is_list(opts) do
     Stream.resource(
       fn ->
@@ -493,6 +528,8 @@ defmodule Sidereon.GNSS.Ntrip do
     the process: a connection that succeeds does not set the count back, for the delay
     either.
     """
+
+    use Sidereon.Validation.OptionKeys
     use GenServer
 
     alias Sidereon.NIF
@@ -507,6 +544,26 @@ defmodule Sidereon.GNSS.Ntrip do
     @machine_slice_bytes 4096
     @assembler_slice_bytes 128
 
+    @option_keys [
+      :host,
+      :port,
+      :mountpoint,
+      :version,
+      :credentials,
+      :user_agent_product,
+      :gga,
+      :tls,
+      :cacertfile,
+      :connect_timeout_s,
+      :stall_timeout_s,
+      :reconnect,
+      :sink,
+      :sink_mode,
+      :store,
+      :stream_ref,
+      :week_fun,
+      :transport_fun
+    ]
     def start_link(opts), do: GenServer.start_link(__MODULE__, opts)
 
     @impl true

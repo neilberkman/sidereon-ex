@@ -8,12 +8,17 @@ defmodule Sidereon.EclipseSeason do
   `Sidereon.GNSS.Attitude.OrbitAttitudeTrajectory`.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.GNSS.Attitude.AttitudeMode
   alias Sidereon.GNSS.Attitude.AttitudeSample
   alias Sidereon.GNSS.Attitude.GnssAttitudeError
   alias Sidereon.GNSS.Attitude.GnssAttitudeLaw
   alias Sidereon.GNSS.Attitude.OrbitAttitudeTrajectory
   alias Sidereon.NIF
+  alias Sidereon.Validation.OptionKeys
+
+  @season_geometry_keys [:limit, :earth, :scan_step_s, :time_tolerance_s, :shadow_passes, :gm_m3_s2]
 
   @type limit :: :penumbra | :umbra | {:beta, float()}
   @type earth_model :: :spherical | :wgs84_oblate
@@ -291,6 +296,7 @@ defmodule Sidereon.EclipseSeason do
   """
   @spec season_geometry(AttitudeSample.t() | map(), SeasonOptions.t() | keyword()) ::
           {:ok, SeasonGeometry.t()} | {:error, SeasonError.t()}
+  @option_keys {@season_geometry_keys, other: true, error: :option_error}
   def season_geometry(%{position_m: pos, velocity_m_s: vel, sun_position_m: sun}, options \\ SeasonOptions.default()) do
     opts = encode_options(options)
 
@@ -305,6 +311,7 @@ defmodule Sidereon.EclipseSeason do
   """
   @spec eclipse_seasons(OrbitAttitudeTrajectory.t(), number(), number(), SeasonOptions.t() | keyword()) ::
           {:ok, [EclipseSeason.t()]} | {:error, SeasonError.t()}
+  @option_keys {@season_geometry_keys, other: true, error: :option_error}
   def eclipse_seasons(%OrbitAttitudeTrajectory{} = trajectory, start_s, end_s, options \\ SeasonOptions.default())
       when is_number(start_s) and is_number(end_s) do
     opts = encode_options(options)
@@ -330,6 +337,7 @@ defmodule Sidereon.EclipseSeason do
           number(),
           SeasonOptions.t() | keyword()
         ) :: {:ok, GnssTurnSeasons.t()} | {:error, SeasonError.t()}
+  @option_keys {@season_geometry_keys, other: true, error: :option_error}
   def gnss_turn_seasons(
         law,
         %OrbitAttitudeTrajectory{} = trajectory,
@@ -363,6 +371,7 @@ defmodule Sidereon.EclipseSeason do
   """
   @spec constellation_seasons_serial([constellation_entry()], number(), number(), SeasonOptions.t() | keyword()) ::
           {:ok, [{:ok, SatelliteSeasons.t()} | {:error, SeasonError.t()}]} | {:error, SeasonError.t()}
+  @option_keys {@season_geometry_keys, other: true, error: :option_error}
   def constellation_seasons_serial(satellites, start_s, end_s, options \\ SeasonOptions.default())
       when is_list(satellites) and is_number(start_s) and is_number(end_s) do
     run_constellation(:serial, satellites, start_s, end_s, options)
@@ -376,6 +385,7 @@ defmodule Sidereon.EclipseSeason do
   """
   @spec constellation_seasons_parallel([constellation_entry()], number(), number(), SeasonOptions.t() | keyword()) ::
           {:ok, [{:ok, SatelliteSeasons.t()} | {:error, SeasonError.t()}]} | {:error, SeasonError.t()}
+  @option_keys {@season_geometry_keys, other: true, error: :option_error}
   def constellation_seasons_parallel(satellites, start_s, end_s, options \\ SeasonOptions.default())
       when is_list(satellites) and is_number(start_s) and is_number(end_s) do
     run_constellation(:parallel, satellites, start_s, end_s, options)
@@ -486,4 +496,12 @@ defmodule Sidereon.EclipseSeason do
   end
 
   defp decode_error(%{} = raw), do: struct!(SeasonError, raw)
+
+  defp option_error({:invalid_option, key}) do
+    %SeasonError{
+      kind: :invalid_option,
+      detail: %{option: key},
+      message: OptionKeys.message({:invalid_option, key})
+    }
+  end
 end

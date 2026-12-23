@@ -1,7 +1,43 @@
 defmodule Sidereon.GNSS.PrecisePositioning.RAIM do
   @moduledoc "Snapshot RAIM residual tests and protection levels for precise positioning."
+
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.GNSS.PrecisePositioning
   alias Sidereon.NIF
+
+  @config_keys [:false_alarm_probability, :missed_detection_probability, :measurement_sigma_m, :chi_square_threshold]
+
+  @fde_float_epoch_keys [
+    :ambiguity_tolerance_m,
+    :clock_tolerance_m,
+    :code_bias,
+    :code_sigma_m,
+    :elevation_cutoff_deg,
+    :elevation_weighting,
+    :estimate_residual_ionosphere,
+    :estimate_tropo_gradients,
+    :estimate_ztd,
+    :initial_guess,
+    :max_iterations,
+    :ocean_loading,
+    :phase_sigma_m,
+    :phase_windup,
+    :pole_tide,
+    :position_tolerance_m,
+    :pressure_hpa,
+    :receiver_antenna,
+    :relative_humidity,
+    :satellite_antenna,
+    :satellite_clock,
+    :satellite_clock_relativity,
+    :solid_earth_tide,
+    :spp_initial_guess,
+    :temperature_k,
+    :tropo_mapping,
+    :troposphere,
+    :ztd_tolerance_m
+  ]
 
   defmodule Error do
     @moduledoc """
@@ -32,14 +68,17 @@ defmodule Sidereon.GNSS.PrecisePositioning.RAIM do
   end
 
   @doc "Run the global PPP RAIM test."
+  @option_keys {@config_keys, other: true}
   def global_test(residuals, n_states, config \\ config()),
     do: call(&NIF.pp_raim_global/3, [residual_terms(residuals), n_states, config_term(config)])
 
   @doc "Run global RAIM with snapshot geometry and identification."
+  @option_keys {@config_keys, other: true}
   def global_test_with_geometry(residuals, geometry, config \\ config()),
     do: call(&NIF.pp_raim_global_geometry/3, [residual_terms(residuals), geometry_terms(geometry), config_term(config)])
 
   @doc "Compute standardized per-satellite residual statistics."
+  @option_keys {@config_keys, other: true}
   def per_satellite_statistics(residuals, geometry, config \\ config()) do
     case NIF.pp_raim_statistics(residual_terms(residuals), geometry_terms(geometry), config_term(config)) do
       {:ok, {rows, fault}} -> {:ok, %{statistics: Enum.map(rows, &decode_statistic/1), most_likely_fault: fault}}
@@ -48,6 +87,7 @@ defmodule Sidereon.GNSS.PrecisePositioning.RAIM do
   end
 
   @doc "Compute Brown snapshot-RAIM fault protection levels; positive redundancy is required."
+  @option_keys {@config_keys, other: true}
   def protection_levels(geometry, receiver, config \\ config()) do
     case NIF.pp_raim_protection(geometry_terms(geometry), receiver, config_term(config)) do
       {:ok, {hpl, vpl}} -> {:ok, %{hpl_m: hpl, vpl_m: vpl}}
@@ -56,11 +96,13 @@ defmodule Sidereon.GNSS.PrecisePositioning.RAIM do
   end
 
   @doc "Compute weighted Brown snapshot-RAIM fault protection levels. Weights are inverse standard deviations."
+  @option_keys {@config_keys, other: true}
   def protection_levels_with_weights(geometry, weights, receiver, config \\ config()) do
     protection_call(&NIF.pp_raim_protection_weighted/4, geometry, weights, receiver, config)
   end
 
   @doc "Compute weighted fault-free accuracy bounds; these are not fault protection levels."
+  @option_keys {@config_keys, other: true}
   def fault_free_accuracy_bounds(geometry, weights, receiver, config \\ config()) do
     protection_call(&NIF.pp_raim_fault_free_accuracy/4, geometry, weights, receiver, config)
   end
@@ -73,11 +115,13 @@ defmodule Sidereon.GNSS.PrecisePositioning.RAIM do
   end
 
   @doc "Run PPP FDE for one SP3-backed float epoch; `:untested` means there is no residual redundancy."
+  @option_keys [{@fde_float_epoch_keys, at: 3}, {@config_keys, other: true}]
   def fde_float_epoch(sp3, observations, epoch, opts \\ [], config \\ config()) do
     solve_epoch(:fde_float_epoch, sp3, observations, epoch, opts, config)
   end
 
   @doc "Solve one SP3-backed float epoch with RAIM/FDE."
+  @option_keys [{@fde_float_epoch_keys, at: 3}, {@config_keys, other: true}]
   def solve_float_epoch_with_raim(sp3, observations, epoch, opts \\ [], config \\ config()) do
     solve_epoch(:solve_float_epoch_with_raim, sp3, observations, epoch, opts, config)
   end

@@ -3,6 +3,8 @@ defmodule Sidereon.Terrain do
   DTED terrain loading and elevation lookup.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.CoreDefaults
   alias Sidereon.NIF
   alias Sidereon.NifCall
@@ -168,6 +170,7 @@ defmodule Sidereon.Terrain do
   """
   @spec height(Dted.t(), number(), number(), lookup_options()) ::
           {:ok, float()} | {:error, lookup_error() | atom() | Sidereon.argument_error()}
+  @option_keys {[:interpolation], other: true}
   def height(%Dted{handle: handle}, longitude_deg, latitude_deg, opts \\ []) do
     with {:ok, interpolation} <- interpolation(opts) do
       handle
@@ -204,6 +207,7 @@ defmodule Sidereon.Terrain do
   """
   @spec height_batch(Dted.t(), [{number(), number()}], lookup_options()) ::
           [{:ok, float()} | {:error, lookup_error() | atom()}] | {:error, term()}
+  @option_keys {[:interpolation], other: true}
   def height_batch(%Dted{handle: handle}, points, opts \\ []) when is_list(points) do
     with {:ok, interpolation} <- interpolation(opts) do
       normalized =

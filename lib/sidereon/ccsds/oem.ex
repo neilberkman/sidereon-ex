@@ -33,6 +33,8 @@ defmodule Sidereon.CCSDS.OEM do
       {:ok, oem2} = Sidereon.CCSDS.OEM.parse(xml)
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.CCSDS.Error
   alias Sidereon.CCSDS.OEM
   alias Sidereon.NIF
@@ -50,7 +52,7 @@ defmodule Sidereon.CCSDS.OEM do
   reader returns it unchanged, or (writers only) fields that do not form a
   message, such as a covariance without exactly 21 lower-triangle values.
   """
-  @type error :: Error.oem()
+  @type error :: Error.oem() | {:invalid_option, atom()}
 
   defmodule State do
     @moduledoc """
@@ -288,6 +290,7 @@ defmodule Sidereon.CCSDS.OEM do
     * `:format` - `:kvn` (default) or `:xml`
   """
   @spec encode(t(), keyword()) :: {:ok, String.t()} | {:error, error()}
+  @option_keys [:format]
   def encode(oem, opts \\ [])
 
   def encode(%__MODULE__{} = oem, opts) do

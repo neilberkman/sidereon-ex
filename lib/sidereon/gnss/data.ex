@@ -32,6 +32,8 @@ defmodule Sidereon.GNSS.Data do
   directly and provide their own transport and cache policy.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.CCSDS.Error
   alias Sidereon.Format.OMM
   alias Sidereon.Format.TLE
@@ -46,6 +48,7 @@ defmodule Sidereon.GNSS.Data do
   alias Sidereon.NifCall
   alias Sidereon.SpaceWeather
   alias Sidereon.UtcDateTime
+  alias Sidereon.Validation.OptionKeys
   alias Sidereon.Validation.Terms
 
   @default_max_compressed_bytes 64 * 1024 * 1024
@@ -54,6 +57,46 @@ defmodule Sidereon.GNSS.Data do
   @default_retries 3
   @default_backoff_s 0.5
   @gp_formats [:tle, :three_line, :two_line, :xml, :kvn, :json, :json_pretty, :csv]
+  @merge_option_keys [
+    :systems,
+    :epoch_interval_s,
+    :position_tolerance_m,
+    :clock_tolerance_s,
+    :min_agree,
+    :clock_min_common,
+    :combine,
+    :precedence_scope,
+    :outlier_reject,
+    :asserted_frame_label_sets,
+    :helmert,
+    :verify_continuity,
+    :provenance
+  ]
+  # What the plain downloads read.
+  @transfer_keys [
+    :cache_dir,
+    :offline,
+    :sha256,
+    :max_compressed_bytes,
+    :timeout,
+    :timeout_s,
+    :retries,
+    :backoff,
+    :backoff_s,
+    :http_client
+  ]
+  @archive_keys [:ftp_client, :max_decompressed_bytes | @transfer_keys]
+  # What the exact product cache reads besides.
+  @exact_only_keys [
+    :earthdata_auth,
+    :cache_lock_timeout_ms,
+    :max_archive_bytes,
+    :max_product_bytes,
+    :http_client_exception_diagnostics
+  ]
+  @exact_keys @archive_keys ++ @exact_only_keys
+  @merged_sp3_keys [:sources, :sample, :issue, :catalog_variants, :on_center_error, :common_issue] ++
+                     @merge_option_keys ++ @exact_keys
   @gp_selectors [:group, :catalog_number, :international_designator, :name, :special]
 
   @type error_reason ::
@@ -622,6 +665,7 @@ defmodule Sidereon.GNSS.Data do
           {:ok, CelestrakGpResponse.t()} | {:error, term()}
   @spec fetch_celestrak_gp(celestrak_gp_query(), celestrak_gp_format(), keyword()) ::
           {:ok, CelestrakGpResponse.t()} | {:error, term()}
+  @option_keys [:max_age_s | @transfer_keys]
   def fetch_celestrak_gp(query, format \\ :json, opts \\ [])
 
   def fetch_celestrak_gp(query, opts, []) when is_list(opts) do
@@ -646,6 +690,7 @@ defmodule Sidereon.GNSS.Data do
           {:ok, CelestrakGpResponse.t()} | {:error, term()}
   @spec fetch_constellation(atom() | String.t(), celestrak_gp_format(), keyword()) ::
           {:ok, CelestrakGpResponse.t()} | {:error, term()}
+  @option_keys [:max_age_s | @transfer_keys]
   def fetch_constellation(system, format \\ :json, opts \\ [])
 
   def fetch_constellation(system, opts, []) when is_list(opts) do
@@ -661,6 +706,7 @@ defmodule Sidereon.GNSS.Data do
 
   @doc "Fetch and cache the NAVCEN GPS constellation-status page as bytes."
   @spec fetch_navcen_constellation_status(keyword()) :: {:ok, binary()} | {:error, term()}
+  @option_keys [:max_age_s | @transfer_keys]
   def fetch_navcen_constellation_status(opts \\ []) do
     fetch_cached_url(navcen_constellation_url(), opts, fn bytes -> {:ok, bytes} end, false)
   end
@@ -921,6 +967,7 @@ defmodule Sidereon.GNSS.Data do
   """
   @spec product(term(), term(), Date.t() | NaiveDateTime.t() | tuple(), keyword()) ::
           {:ok, Product.t()} | {:error, error_reason()}
+  @option_keys [:issue, :sample]
   def product(center, product_type, date, opts \\ []) do
     center = normalize_code(center)
     product_type = normalize_code(product_type)
@@ -989,6 +1036,7 @@ defmodule Sidereon.GNSS.Data do
   their fail-closed single-line behavior; pass `cross_line: true` to
   `fetch_ionex/3` to acquire through this walk in one call.
   """
+  @option_keys [:sample]
   def predicted_ionex_line_candidates(map_date, opts \\ []) do
     sample = Keyword.get(opts, :sample)
 
@@ -1181,6 +1229,15 @@ defmodule Sidereon.GNSS.Data do
   `{:not_posted, status}`, or `{:error, reason}`; tests inject recorded
   bodies here).
   """
+  @option_keys [
+    :now,
+    :listing_fetcher,
+    :http_client,
+    :ftp_client,
+    :timeout,
+    :timeout_s,
+    :max_compressed_bytes
+  ]
   def publication_status(center, product_type, opts \\ []) do
     center = normalize_code(center)
     product_type = normalize_code(product_type)
@@ -1270,6 +1327,7 @@ defmodule Sidereon.GNSS.Data do
   When `:sample` is omitted, the core catalog selects the published cadence for
   the exact issue, including intraday cadence transitions.
   """
+  @option_keys [:issue, :sample]
   def ops_ultra_sp3(center, target, opts \\ []) do
     center = normalize_code(center)
 
@@ -1474,10 +1532,14 @@ defmodule Sidereon.GNSS.Data do
   that function such as `:earthdata_auth` apply.
   """
   @spec fetch(Product.t(), keyword()) :: {:ok, String.t()} | {:error, error_reason()}
+  @option_keys [:sources | @exact_keys]
   def fetch(%Product{} = product, opts \\ []) do
     case Keyword.get(opts, :sources) do
-      nil -> fetch_from_archive(product, opts)
-      _sources -> fetch_from_sources(product, opts)
+      nil ->
+        with :ok <- OptionKeys.check(opts, [:sources | @archive_keys], false), do: fetch_from_archive(product, opts)
+
+      _sources ->
+        fetch_from_sources(product, opts)
     end
   end
 
@@ -1521,6 +1583,7 @@ defmodule Sidereon.GNSS.Data do
   Fetch, verify, cache, and parse a space-weather product.
   """
   @spec fetch_space_weather(keyword()) :: {:ok, SpaceWeather.t()} | {:error, error_reason()}
+  @option_keys [:product, :max_age_s | @archive_keys]
   def fetch_space_weather(opts \\ []) do
     product = Keyword.get(opts, :product, :sw_all) |> normalize_space_weather_product()
 
@@ -1558,6 +1621,7 @@ defmodule Sidereon.GNSS.Data do
   each candidate is asked from, as in `fetch/2`; without it only the cataloged
   archive is asked. The next candidate is tried when no source has the product.
   """
+  @option_keys [:lookback, :cross_line, :sample, :sources | @exact_keys]
   def fetch_ionex(center, target, opts \\ []) do
     center = normalize_code(center)
     lookback = Keyword.get(opts, :lookback, 2)
@@ -1626,6 +1690,7 @@ defmodule Sidereon.GNSS.Data do
       recorded. Without a common issue the result is
       `{:error, {:no_common_issue, absent}}` with the newest absence of each center.
   """
+  @option_keys @merged_sp3_keys
   def fetch_merged_sp3(target, centers, opts \\ [])
 
   def fetch_merged_sp3(target, centers, opts) when is_list(centers) do
@@ -1671,6 +1736,7 @@ defmodule Sidereon.GNSS.Data do
   @doc """
   Fetch merged SP3 and write it to a file.
   """
+  @option_keys [:gzip | @merged_sp3_keys]
   def fetch_merged_sp3_file(target, centers, path, opts \\ []) do
     with {:ok, written, _report} <-
            fetch_merged_sp3_file_with_report(target, centers, path, opts) do
@@ -1681,9 +1747,12 @@ defmodule Sidereon.GNSS.Data do
   @doc """
   Fetch and write merged SP3 while returning the complete acquisition report.
   """
+  @option_keys [:gzip | @merged_sp3_keys]
   def fetch_merged_sp3_file_with_report(target, centers, path, opts \\ []) do
+    {write_opts, opts} = Keyword.split(opts, [:gzip])
+
     with {:ok, sp3, report} <- fetch_merged_sp3(target, centers, opts),
-         {:ok, written} <- write_sp3(sp3, path, opts) do
+         {:ok, written} <- write_sp3(sp3, path, write_opts) do
       {:ok, written, report}
     end
   end
@@ -1802,6 +1871,7 @@ defmodule Sidereon.GNSS.Data do
   Nothing is written when the SP3 writer refuses the product; its refusal is
   returned as `Sidereon.GNSS.SP3.to_iodata/2` documents it.
   """
+  @option_keys [:gzip]
   def write_sp3(%SP3{} = sp3, path, opts \\ []) when is_binary(path) do
     with {:ok, text} <- SP3.to_sp3_string(sp3),
          data = if(truthy?(Keyword.get(opts, :gzip)), do: :zlib.gzip(text), else: text),
@@ -1819,6 +1889,7 @@ defmodule Sidereon.GNSS.Data do
   in SI units; header fields and epochs retain the strict writer's exact checks.
   Pass `gzip: true` to compress the output.
   """
+  @option_keys [:gzip]
   def write_sp3_with_rounding(%SP3{} = sp3, path, opts \\ []) when is_binary(path) do
     with {:ok, text, report} <- SP3.to_sp3_string_with_rounding(sp3),
          data = if(truthy?(Keyword.get(opts, :gzip)), do: :zlib.gzip(text), else: text),
@@ -1838,6 +1909,7 @@ defmodule Sidereon.GNSS.Data do
   """
   @spec write_sp3_with_accuracy_rounding(SP3.t(), String.t(), SP3.accuracy_rounding_policy(), keyword()) ::
           {:ok, String.t(), SP3.detailed_rounding_report()} | {:error, term()}
+  @option_keys [:gzip]
   def write_sp3_with_accuracy_rounding(%SP3{} = sp3, path, policy, opts \\ []) when is_binary(path) do
     with {:ok, text, report} <- SP3.to_sp3_string_with_accuracy_rounding(sp3, policy),
          data = if(truthy?(Keyword.get(opts, :gzip)), do: :zlib.gzip(text), else: text),
@@ -1851,6 +1923,7 @@ defmodule Sidereon.GNSS.Data do
   @doc """
   Fetch the DTED tile covering `lat_deg`, `lon_deg`.
   """
+  @option_keys [:strict | @archive_keys]
   def fetch_dted(lat_deg, lon_deg, opts \\ []) when is_number(lat_deg) and is_number(lon_deg) do
     with {:ok, {lat_index, lon_index}} <- terrain_tile_index(lat_deg, lon_deg),
          {:ok, result} <- fetch_dted_tile({lat_index, lon_index}, opts) do
@@ -1865,6 +1938,7 @@ defmodule Sidereon.GNSS.Data do
   @doc """
   Prefetch all terrain tiles in an inclusive bounding box.
   """
+  @option_keys @archive_keys
   def prefetch_dted_bbox(bbox, opts \\ [])
 
   def prefetch_dted_bbox({min_lat, min_lon, max_lat, max_lon}, opts) do
@@ -1889,6 +1963,7 @@ defmodule Sidereon.GNSS.Data do
   @doc """
   Prefetch an explicit list of terrain tile indices or Skadi tile ids.
   """
+  @option_keys @archive_keys
   def prefetch_dted_tiles(tiles, opts \\ [])
 
   def prefetch_dted_tiles(tiles, opts) when is_list(tiles) do
@@ -1922,6 +1997,7 @@ defmodule Sidereon.GNSS.Data do
   @doc """
   Populate a terrain cache from a bbox tuple or tile list.
   """
+  @option_keys @archive_keys
   def populate_terrain_cache(region, opts \\ [])
 
   def populate_terrain_cache({_, _, _, _} = bbox, opts), do: prefetch_dted_bbox(bbox, opts)
@@ -2007,6 +2083,7 @@ defmodule Sidereon.GNSS.Data do
     opts
     |> rename_option(:max_compressed_bytes, :max_archive_bytes)
     |> rename_option(:max_decompressed_bytes, :max_product_bytes)
+    |> rename_option(:backoff, :backoff_s)
   end
 
   defp rename_option(opts, old, new) do
@@ -2238,6 +2315,7 @@ defmodule Sidereon.GNSS.Data do
   end
 
   defp configuration_error?({type, _detail}), do: type in [:invalid_option, :unsupported_product, :unknown_center]
+  defp configuration_error?({:http_client_failure, :invalid_option, _url}), do: true
   defp configuration_error?(_reason), do: false
 
   defp exact_sp3_opts(opts) do
@@ -2291,22 +2369,6 @@ defmodule Sidereon.GNSS.Data do
 
   defp contributor_candidate(product, provenance),
     do: {product.filename || provenance.official_filename, product.pattern || "canonical"}
-
-  @merge_option_keys [
-    :systems,
-    :epoch_interval_s,
-    :position_tolerance_m,
-    :clock_tolerance_s,
-    :min_agree,
-    :clock_min_common,
-    :combine,
-    :precedence_scope,
-    :outlier_reject,
-    :asserted_frame_label_sets,
-    :helmert,
-    :verify_continuity,
-    :provenance
-  ]
 
   defp merge_opts(opts), do: Keyword.take(opts, @merge_option_keys)
 

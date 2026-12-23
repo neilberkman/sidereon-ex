@@ -31,6 +31,8 @@ defmodule Sidereon.GNSS.PreciseEphemeris do
   to retain those records and epochs.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.GNSS.Core.Types
   alias Sidereon.GNSS.EphemerisSource
   alias Sidereon.GNSS.PreciseEphemeris.Interpolant
@@ -103,6 +105,7 @@ defmodule Sidereon.GNSS.PreciseEphemeris do
   """
   @spec from_samples([PreciseEphemerisSample.t()], keyword()) ::
           {:ok, t()} | {:error, construction_error()}
+  @option_keys [:gap_threshold_factor]
   def from_samples(samples, opts \\ []) when is_list(samples) do
     with {:ok, factor} <- normalize_gap_threshold_factor(opts),
          {:ok, tuples} <- to_nif_tuples(samples) do
@@ -134,6 +137,7 @@ defmodule Sidereon.GNSS.PreciseEphemeris do
           [PreciseEphemerisAccuracySample.t()],
           keyword()
         ) :: {:ok, t()} | {:error, construction_error()}
+  @option_keys [:gap_threshold_factor]
   def from_samples_with_accuracy(samples, accuracy, opts \\ [])
 
   def from_samples_with_accuracy(samples, accuracy, opts) when is_list(samples) and is_list(accuracy) do

@@ -11,6 +11,8 @@ defmodule Sidereon.Terrain.MmapTerrain do
   Terrain lookup axes are always `(longitude_deg, latitude_deg)`.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias __MODULE__.{
     DtedTileListEntry,
     Egm96FifteenMinuteGeoid,
@@ -758,6 +760,7 @@ defmodule Sidereon.Terrain.MmapTerrain do
   Return orthometric terrain height at `(longitude_deg, latitude_deg)` with lookup options.
   """
   @spec height_m_with_options(t(), number(), number(), keyword()) :: {:ok, OrthometricHeightM.t()} | {:error, term()}
+  @option_keys [:interpolation]
   def height_m_with_options(%__MODULE__{handle: handle}, longitude_deg, latitude_deg, opts) do
     with {:ok, interpolation} <- interpolation(opts) do
       NIF.terrain_store_height_m_with_options(handle, longitude_deg / 1.0, latitude_deg / 1.0, interpolation)
@@ -781,6 +784,7 @@ defmodule Sidereon.Terrain.MmapTerrain do
   """
   @spec orthometric_height_m_with_options(t(), number(), number(), keyword()) ::
           {:ok, OrthometricHeightM.t()} | {:error, term()}
+  @option_keys [:interpolation]
   def orthometric_height_m_with_options(%__MODULE__{handle: handle}, longitude_deg, latitude_deg, opts) do
     with {:ok, interpolation} <- interpolation(opts) do
       NIF.terrain_store_orthometric_height_m_with_options(
@@ -809,6 +813,7 @@ defmodule Sidereon.Terrain.MmapTerrain do
   """
   @spec orthometric_height_batch(t(), [{number(), number()}], keyword()) ::
           [{:ok, OrthometricHeightM.t()} | {:error, term()}] | {:error, term()}
+  @option_keys [:interpolation]
   def orthometric_height_batch(%__MODULE__{handle: handle}, points, opts \\ []) when is_list(points) do
     with {:ok, interpolation} <- interpolation(opts),
          {:ok, normalized} <- points(points) do
@@ -833,6 +838,7 @@ defmodule Sidereon.Terrain.MmapTerrain do
   """
   @spec ellipsoidal_height_m_with_options(t(), number(), number(), keyword()) ::
           {:ok, EllipsoidalHeightM.t()} | {:error, terrain_datum_error() | term()}
+  @option_keys [:interpolation]
   def ellipsoidal_height_m_with_options(%__MODULE__{handle: handle}, longitude_deg, latitude_deg, opts) do
     with {:ok, interpolation} <- interpolation(opts) do
       NIF.terrain_store_ellipsoidal_height_m_with_options(
@@ -860,6 +866,7 @@ defmodule Sidereon.Terrain.MmapTerrain do
           TerrainGeoidModel.t() | :egm96_one_degree,
           keyword()
         ) :: {:ok, EllipsoidalHeightM.t()} | {:error, terrain_datum_error() | term()}
+  @option_keys [:interpolation]
   def ellipsoidal_height_m_with_model(%__MODULE__{handle: handle}, longitude_deg, latitude_deg, model, opts \\ []) do
     with {:ok, interpolation} <- interpolation(opts),
          {:ok, {model_name, geoid_handle}} <- TerrainGeoidModel.to_nif(model) do

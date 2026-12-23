@@ -55,10 +55,17 @@ defmodule Sidereon.GNSS.RTK.MovingBaseline do
       }
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.CoreDefaults
   alias Sidereon.GeometryQuality
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.Validation.OptionKeys
+
+  @model_keys [:code_sigma_m, :phase_sigma_m, :stochastic_model, :elevation_weighting, :sagnac]
+  @float_keys [:position_tol_m, :ambiguity_tol_m, :max_iterations]
+  @fixed_keys @float_keys ++ [:ratio_threshold, :partial_ambiguity_resolution, :partial_min_ambiguities]
 
   @type vec3 :: {number(), number(), number()}
   @type solution :: %{
@@ -78,7 +85,16 @@ defmodule Sidereon.GNSS.RTK.MovingBaseline do
   `{:error, {epoch_index, reason}}` for the first failing epoch.
   """
   @spec solve_epochs([map()], map()) :: {:ok, [solution()]} | {:error, term()}
+  @option_keys {[:model, :float, :fixed, :initial_baseline_m, :warm_start], other: true}
   def solve_epochs(epochs, opts) when is_list(epochs) do
+    with :ok <- OptionKeys.check(Map.fetch!(opts, :model), @model_keys, true),
+         :ok <- OptionKeys.check(Map.fetch!(opts, :float), @float_keys, true),
+         :ok <- OptionKeys.check(Map.fetch!(opts, :fixed), @fixed_keys, true) do
+      solve_terms(epochs, opts)
+    end
+  end
+
+  defp solve_terms(epochs, opts) do
     {model, float_opts, fixed_opts, initial_baseline, warm_start} = opts_terms(opts)
 
     case NIF.rtk_solve_moving_baseline(

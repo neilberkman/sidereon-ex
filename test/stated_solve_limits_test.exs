@@ -5,6 +5,7 @@ defmodule Sidereon.StatedSolveLimitsTest do
   """
   use ExUnit.Case, async: true
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.Broadcast
   alias Sidereon.GNSS.DGNSS
   alias Sidereon.GNSS.Positioning
@@ -69,6 +70,10 @@ defmodule Sidereon.StatedSolveLimitsTest do
       assert solve.([option]) == {:error, {:unsupported_option, key}}
     end
 
+    for {key, _value} = option <- [klobuchar_alpha: {0.0, 0.0, 0.0, 0.0}, pressure_hpa: 1013.0, troposphere: true] do
+      assert solve.([option]) == {:error, {:unsupported_option, key}}
+    end
+
     assert solve.(max_pdop: nil, coarse_search: false, robust: false) == solve.([])
     assert {:ok, _} = solve.(huber: true)
   end
@@ -77,9 +82,61 @@ defmodule Sidereon.StatedSolveLimitsTest do
     solve = &Positioning.solve_with_fallback([ctx.sp3], ctx.nav, ctx.rows, @epoch, &1 ++ ctx.opts)
     assert {:ok, _} = solve.([])
 
-    for {key, _value} = option <- @unmet ++ [coarse_search: 8, huber: true, robust: true] do
+    for {key, _value} = option <- @unmet ++ [coarse_search: 8, robust: true] do
       assert solve.([option]) == {:error, {:unsupported_option, key}}
     end
+  end
+
+  test "the fallback solve reweights as the plain solve does", ctx do
+    fallback = fn source, opts ->
+      Positioning.solve_with_fallback(source, ctx.nav, ctx.rows, @epoch, opts ++ ctx.opts)
+    end
+
+    for opts <- [[huber: true], [huber: true, huber_k: 0.5, huber_max_iter: 3], [huber: false]] do
+      assert {:ok, precise} = fallback.([ctx.sp3], opts)
+      assert precise.solution == solved(ctx.sp3, ctx, opts)
+      assert {:ok, broadcast} = fallback.([], opts)
+      assert broadcast.solution == solved(ctx.nav, ctx, opts)
+    end
+
+    refute solved(ctx.sp3, ctx, huber: true, huber_k: 0.5) == solved(ctx.sp3, ctx, [])
+    assert fallback.([ctx.sp3], huber: 1) == {:error, {:invalid_option, :huber}}
+  end
+
+  test "reweighting and exclusion settings are refused without their switch", ctx do
+    solves = [
+      &Positioning.solve(ctx.sp3, ctx.rows, @epoch, &1 ++ ctx.opts),
+      &Positioning.solve_batch(ctx.sp3, [{ctx.rows, @epoch}], &1 ++ ctx.opts),
+      &Positioning.solve_with_fallback([ctx.sp3], ctx.nav, ctx.rows, @epoch, &1 ++ ctx.opts),
+      &StaticPositioning.solve(ctx.sp3, [{ctx.rows, @epoch}, {ctx.rows, @epoch}], &1),
+      &DGNSS.position(ctx.sp3, {3.5e6, 5.3e5, 5.2e6}, ctx.rows, ctx.rows, @epoch, &1 ++ ctx.opts)
+    ]
+
+    for solve <- solves, key <- [:huber_k, :huber_sigma, :huber_max_iter, :huber_outer_tol_m] do
+      assert solve.([{key, 2}]) == {:error, {:invalid_option, key}}
+    end
+
+    for solve <- Enum.take(solves, 2), option <- [p_fa: 1.0e-3, unsafe_unit_weights: true] do
+      assert solve.([option]) == {:error, {:invalid_option, elem(option, 0)}}
+    end
+  end
+
+  test "a Galileo ionosphere is refused with an SP3 product, whose solve does not read it", ctx do
+    option = [galileo_ionosphere: :nequick_g]
+    assert {:error, {_kind, :galileo_ionosphere}} = Positioning.solve(ctx.sp3, ctx.rows, @epoch, option ++ ctx.opts)
+    assert {:ok, _} = Positioning.solve(ctx.nav, ctx.rows, @epoch, option ++ ctx.opts)
+  end
+
+  test "the exclusion solve runs the robust one on request", ctx do
+    fde = &QC.fde(ctx.sp3, ctx.rows, @epoch, &1 ++ ctx.opts)
+    robust = [huber_k: 0.5]
+
+    assert {:ok, _} = fde.([robust: true] ++ robust)
+    assert fde.([robust: true] ++ robust) == QC.robust_fde(ctx.sp3, ctx.rows, @epoch, robust ++ ctx.opts)
+    refute fde.([robust: true] ++ robust) == fde.([])
+    assert fde.(robust: false) == fde.([])
+    assert fde.(robust: :yes) == {:error, {:invalid_option, :robust}}
+    assert fde.(huber: true) == {:error, {:unsupported_option, :huber}}
   end
 
   test "the static solve refuses what the core does not take, also in one epoch", ctx do
@@ -99,10 +156,32 @@ defmodule Sidereon.StatedSolveLimitsTest do
     end
 
     # Values that hold for all epochs: an epoch may repeat them, not change them.
-    for {key, value} = option <- [with_geodetic: false, qzss_clock: :separate, troposphere_model: :rtklib, huber: true] do
+    default = CoreDefaults.get(:positioning, :troposphere_model)
+    [other] = [:rtklib, :saastamoinen_niell] -- [default]
+
+    for {key, value} = option <- [with_geodetic: false, qzss_clock: :separate, troposphere_model: other, huber: true] do
       assert solve.([], [option]) == {:error, {:unsupported_option, key}}, inspect(value)
       assert solve.([option], [option]) == solve.([option], [])
     end
+
+    # The value of the solve may be its default.
+    for option <- [
+          with_geodetic: true,
+          qzss_clock: :gps,
+          troposphere_model: default,
+          huber: false,
+          huber_k: CoreDefaults.get(:robust, :huber_k)
+        ] do
+      assert solve.([], [option]) == solve.([], []), inspect(option)
+      assert {:ok, _} = solve.([], [option])
+    end
+
+    assert solve.([], initial_position: {x, y, z}) == solve.([], [])
+  end
+
+  defp solved(source, ctx, opts) do
+    assert {:ok, solution} = Positioning.solve(source, ctx.rows, @epoch, opts ++ ctx.opts)
+    solution
   end
 
   test "the RTKLIB solve refuses the options of the other solve", ctx do

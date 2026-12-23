@@ -7,8 +7,18 @@ defmodule Sidereon.GNSS.Signal.Analysis do
   return `{:ok, value}` or `{:error, reason}`.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.GNSS.Signal.Analysis
   alias Sidereon.NIF
+
+  @dll_jitter_keys [
+    :cn0_db_hz,
+    :correlator_spacing_chips,
+    :integration_time_s,
+    :loop_bandwidth_hz,
+    :receiver_bandwidth_hz
+  ]
 
   defmodule InterferenceTerm do
     @moduledoc """
@@ -387,6 +397,7 @@ defmodule Sidereon.GNSS.Signal.Analysis do
   `processing` is `:coherent` or `:non_coherent`.
   """
   @spec dll_jitter(modulation(), dll_options(), :coherent | :non_coherent) :: {:ok, jitter()} | {:error, term()}
+  @option_keys {@dll_jitter_keys, at: 1, other: true}
   def dll_jitter(modulation, options, processing \\ :coherent) do
     case NIF.signal_analysis_dll_jitter(
            modulation_term(modulation),
@@ -411,6 +422,7 @@ defmodule Sidereon.GNSS.Signal.Analysis do
   Return the DLL lower bound for code-delay tracking jitter.
   """
   @spec dll_lower_bound(modulation(), dll_options()) :: {:ok, jitter()} | {:error, term()}
+  @option_keys {@dll_jitter_keys, other: true}
   def dll_lower_bound(modulation, options) do
     case NIF.signal_analysis_dll_lower_bound(modulation_term(modulation), dll_options_term(options)) do
       {:ok, tuple} -> {:ok, jitter_map(tuple)}
@@ -429,6 +441,7 @@ defmodule Sidereon.GNSS.Signal.Analysis do
   """
   @spec multipath_envelope(modulation(), multipath_options(), [number()]) ::
           {:ok, [multipath_point()]} | {:error, term()}
+  @option_keys {[:correlator_spacing_chips, :multipath_to_direct_ratio, :receiver_bandwidth_hz], at: 1, other: true}
   def multipath_envelope(modulation, options, delay_chips) when is_list(delay_chips) do
     case NIF.signal_analysis_multipath_envelope(
            modulation_term(modulation),

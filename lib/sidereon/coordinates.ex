@@ -14,6 +14,8 @@ defmodule Sidereon.Coordinates do
   rotations use the mean equator and equinox at the supplied instant.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.CoreDefaults
   alias Sidereon.EOP
   alias Sidereon.EOP.{TimeScales, TimeTables}
@@ -51,6 +53,7 @@ defmodule Sidereon.Coordinates do
   Returns a map with GCRS `:position` and `:velocity`.
   """
   @spec teme_to_gcrs(state(), datetime(), keyword()) :: state()
+  @option_keys {[:skyfield_compat], raise: true}
   def teme_to_gcrs(%{position: {x, y, z}, velocity: {vx, vy, vz}}, datetime, opts \\ []) do
     datetime_tuple = UtcDateTime.to_nif_tuple(datetime)
     skyfield_compat = Keyword.get(opts, :skyfield_compat, false)
@@ -75,6 +78,7 @@ defmodule Sidereon.Coordinates do
   """
   @spec gcrs_to_itrs(%{position: vec3()}, datetime(), keyword()) ::
           {float(), float(), float()}
+  @option_keys {[:skyfield_compat], raise: true}
   def gcrs_to_itrs(%{position: {x, y, z}}, datetime, opts \\ []) do
     datetime_tuple = UtcDateTime.to_nif_tuple(datetime)
     skyfield_compat = Keyword.get(opts, :skyfield_compat, false)
@@ -143,6 +147,7 @@ defmodule Sidereon.Coordinates do
   """
   @spec to_topocentric(%{position: vec3()}, datetime(), ground_station(), keyword()) ::
           Sidereon.LookAngle.t()
+  @option_keys {[:skyfield_compat], raise: true}
   def to_topocentric(%{position: {x, y, z}}, datetime, station, opts \\ []) do
     datetime_tuple = UtcDateTime.to_nif_tuple(datetime)
     alt_km = station.altitude_m / 1000.0

@@ -89,6 +89,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Every function with options checks their names. An option that is unknown,
+  misspelled or belongs to another function was ignored; it is
+  `{:error, {:invalid_option, key}}` now, or an `ArgumentError` from a function that
+  has no error result, such as `Sidereon.GNSS.SBAS.new/1`. The names inside nested
+  options and configurations of `Sidereon.GNSS.RTK`, `Sidereon.GNSS.Fusion`,
+  `Sidereon.GNSS.PrecisePositioning` and `Sidereon.GeodeticTimeSeries` are checked
+  too. An option of a related solve that the function cannot take is
+  `{:error, {:unsupported_option, key}}`.
+- An integer outside the range of the core is a tagged error. It raised in the options
+  and arguments of `Sidereon.Propagator.propagate/3`, the events and positions of
+  `Sidereon.Bodies`, `Sidereon.Collision.probability/2`, `Sidereon.Ephemeris`,
+  `Sidereon.GNSS.Time`, `Sidereon.Geoid.undulation/2`,
+  `Sidereon.GNSS.Staleness.Policy`, `Sidereon.GNSS.QC.pseudorange_variance/2` and
+  `:coarse_search` of `Sidereon.GNSS.Positioning.solve_batch/3`.
 - A stated integrator, tolerance or step limit takes effect on its own. A call that
   states one can return other numbers than before, or be refused where the stated
   settings do not converge or are not valid:
@@ -99,6 +113,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - The orbit fits with `integrator: :dp54` run DP54 unless `:integrator_options`
     name another method; the default of the estimator ran before.
   - `:abs_tol`, `:rel_tol` and `:tolerance` beside `:integrator_options` were ignored.
+  - `Sidereon.Propagator.propagate/3` takes `:integrator`, `:abs_tol`, `:rel_tol`,
+    `:initial_step`, `:min_step`, `:max_step` and `:max_steps`, and `propagate_state/3`
+    and `propagate_to_with_context/3` take the tolerances and step limits beside
+    `:integrator`. All of them were ignored. `:tolerance` sets both tolerances.
+  - A force that `propagate/3` does not know is refused, and `:twobody_j2` and the Earth
+    radiation pressure take effect. It left all of them out of the force model.
+  - `propagate/3` and `propagate_covariance/4` refuse `:mu_km3_s2` and `:force_model`,
+    which had no effect.
 - Results of the core that are infinite or not defined made the call fail. They are
   now returned as `:infinity` and `nil`:
   - `Sidereon.ClockStability.fit_power_law_noise/3` failed unless the clock had all
@@ -118,7 +140,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     refused.
   - `Sidereon.GNSS.DGNSS.position/6`, `Sidereon.GNSS.StaticPositioning.solve/3` and
     `Sidereon.GNSS.Positioning.solve_with_fallback/5` refuse them and `:robust` with
-    `{:error, {:unsupported_option, key}}`, `solve_with_fallback/5` also `:huber`.
+    `{:error, {:unsupported_option, key}}`.
     `solve_rtklib/4` refuses them, `:huber` and `:robust` as `:invalid_input`.
   - `Sidereon.GNSS.QC.fde/4` and `robust_fde/4` refuse `:coarse_search`. They applied
     the limits before.
@@ -127,11 +149,27 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     the radius and residual limits, which they refused.
 - An option of one epoch of `Sidereon.GNSS.StaticPositioning.solve/3` that holds for
   the whole solve, such as `:with_geodetic`, `:troposphere_model` or `:huber`, was not
-  read. A value other than that of the solve is refused.
+  read. A value other than that of the solve, stated or default, is refused.
+- `Sidereon.GNSS.Positioning.solve_with_fallback/5` applies `:huber` and its settings
+  on the precise and on the broadcast path. It ignored them.
+- `robust: true` of `Sidereon.GNSS.QC.fde/4` runs the reweighted exclusion solve of
+  `robust_fde/4`. It was ignored.
+- `:huber_k` and the other settings of the reweighting without `:huber` or `:robust`,
+  and those of the exclusion without `:robust`, are refused by every pseudorange
+  solve. Some of them ignored the settings.
+- `:galileo_ionosphere` of a solve with an SP3 product, and the atmosphere options that
+  `Sidereon.GNSS.DGNSS.position/6` has no use for, are refused. They had no effect.
+- The RTK solves from RINEX observations take a setting directly or in `:arc_options`;
+  one of the two was ignored. Two different values are refused.
+- `Sidereon.GNSS.RTK.solve_static_arc/2` applies the tolerances and the iteration limit
+  stated for the fixed solve.
 - `:integer_search_radius_cycles` and `:integer_candidate_limit` of
   `Sidereon.GNSS.PrecisePositioning.solve_fixed_epochs/3` had no effect. A call that
   states one returns `{:error, {:unsupported_option, key, :lambda_search}}`; it
   succeeded before.
+- `:backoff` of the fetch functions of `Sidereon.GNSS.Data` holds for products that are
+  fetched by their exact identity too; there only `:backoff_s` was read.
+- `Sidereon.GNSS.FtpClient` refuses a `:mode` other than `:passive`, which it ignored.
 - `Sidereon.GNSS.Ntrip.sourcetable/2` over a raw socket returned the bare reason of a
   connection that failed to open or a request that could not be sent. It returns
   `{:error, {:network, reason}}` like every other network error.

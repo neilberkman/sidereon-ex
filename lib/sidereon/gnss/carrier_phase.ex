@@ -34,9 +34,13 @@ defmodule Sidereon.GNSS.CarrierPhase do
   it retains the legacy numeric-second and `NaiveDateTime` comparison.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.Time.ExactEpoch
   alias Sidereon.NIF
+
+  @smooth_code_keys [:gf_threshold_m, :hatch_window_cap, :min_arc_gap_s, :mw_threshold_cycles]
 
   @gap_reference ~N[2000-01-01 00:00:00]
 
@@ -193,6 +197,7 @@ defmodule Sidereon.GNSS.CarrierPhase do
   `ArgumentError`.
   """
   @spec detect_cycle_slips([epoch_map()], keyword()) :: [slip_result()]
+  @option_keys {[:gf_threshold_m, :min_arc_gap_s, :mw_threshold_cycles], raise: true}
   def detect_cycle_slips(arc, opts \\ []) when is_list(arc) do
     {gf_threshold_m, mw_threshold_cycles, min_arc_gap_s} = validate_slip_opts!(opts)
     encoded = encode_arc(arc)
@@ -220,6 +225,7 @@ defmodule Sidereon.GNSS.CarrierPhase do
   `100` and must be a positive integer.
   """
   @spec smooth_code([epoch_map()], keyword()) :: [smooth_result()]
+  @option_keys {@smooth_code_keys, raise: true}
   def smooth_code(arc, opts \\ []) when is_list(arc) do
     cap = validate_cap!(opts)
     {gf_threshold_m, mw_threshold_cycles, min_arc_gap_s} = validate_slip_opts!(opts)
@@ -245,6 +251,7 @@ defmodule Sidereon.GNSS.CarrierPhase do
   then applies the same Hatch recursion and reset policy as `smooth_code/2`.
   """
   @spec smooth_iono_free_code([epoch_map()], keyword()) :: [iono_free_smooth_result()]
+  @option_keys {@smooth_code_keys, raise: true}
   def smooth_iono_free_code(arc, opts \\ []) when is_list(arc) do
     cap = validate_cap!(opts)
     {gf_threshold_m, mw_threshold_cycles, min_arc_gap_s} = validate_slip_opts!(opts)

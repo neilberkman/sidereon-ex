@@ -4,6 +4,8 @@ defmodule Sidereon do
   transformations, and ground station pass prediction.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.CCSDS.Error
   alias Sidereon.Format.TLE
   alias Sidereon.Geodesic.GeodesicError
@@ -58,7 +60,8 @@ defmodule Sidereon do
 
   """
   @spec parse_tle(String.t(), String.t(), keyword()) ::
-          {:ok, Sidereon.Elements.t()} | {:error, Error.tle() | {:invalid_field, :policy, term()}}
+          {:ok, Sidereon.Elements.t()}
+          | {:error, Error.tle() | {:invalid_field, :policy, term()} | {:invalid_option, atom()}}
   defdelegate parse_tle(line1, line2, opts \\ []), to: TLE, as: :parse
 
   @doc """
@@ -91,7 +94,7 @@ defmodule Sidereon do
              rejected: [TLE.rejected_record()],
              skipped: non_neg_integer()
            }}
-          | {:error, {:invalid_field, :policy, term()}}
+          | {:error, {:invalid_field, :policy, term()} | {:invalid_option, atom()}}
   defdelegate parse_tle_file(text, opts \\ []), to: TLE, as: :parse_file
 
   @doc """
@@ -450,6 +453,7 @@ defmodule Sidereon do
   """
   @spec solid_earth_tide(vec3(), integer(), integer(), integer(), number(), vec3(), vec3(), keyword()) ::
           {:ok, vec3()} | {:error, term()}
+  @option_keys [:constants]
   def solid_earth_tide(station_ecef_m, year, month, day, fhr, sun_ecef_m, moon_ecef_m, opts \\ []) do
     with {:ok, station} <- public_vec3(station_ecef_m, :station_ecef_m),
          {:ok, sun} <- public_vec3(sun_ecef_m, :sun_ecef_m),
@@ -645,6 +649,7 @@ defmodule Sidereon do
   """
   @spec ground_track(Sidereon.Elements.t(), [DateTime.t()], keyword()) ::
           {:ok, [Sidereon.Geodetic.t()]} | {:error, term()}
+  @option_keys [:opsmode]
   def ground_track(%Sidereon.Elements{} = tle, datetimes, opts \\ []) when is_list(datetimes) do
     with {:ok, opsmode} <- validate_opsmode(Sidereon.SGP4.opsmode_option(opts)),
          {:ok, datetimes} <- validate_datetimes(datetimes),
@@ -731,6 +736,7 @@ defmodule Sidereon do
   """
   @spec look_angle(Sidereon.Elements.t(), DateTime.t(), ground_station(), keyword()) ::
           {:ok, Sidereon.LookAngle.t()} | {:error, term()}
+  @option_keys [:opsmode]
   def look_angle(%Sidereon.Elements{} = tle, %DateTime{} = datetime, station, opts \\ []) do
     datetime_tuple = UtcDateTime.to_nif_tuple(datetime)
 

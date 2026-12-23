@@ -45,6 +45,8 @@ defmodule Sidereon.GNSS.Ionosphere.Header do
   code is held and read back unchanged until a caller asks for text.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.GNSS.Ionosphere.Numeric
 
   defstruct version: 1.0,
@@ -93,6 +95,21 @@ defmodule Sidereon.GNSS.Ionosphere.Header do
   the other records.
   """
   @spec new(mapping_function(), keyword()) :: t()
+  @option_keys {[
+                  :version,
+                  :satellite_system,
+                  :program,
+                  :run_by,
+                  :date,
+                  :descriptions,
+                  :comments,
+                  :interval_s,
+                  :elevation_cutoff_deg,
+                  :observables_used,
+                  :station_count,
+                  :satellite_count,
+                  :maps_in_file
+                ], raise: true, numbers: false}
   def new(mapping_function \\ nil, opts \\ []) do
     struct!(__MODULE__, Keyword.put(opts, :mapping_function, mapping_function))
   end

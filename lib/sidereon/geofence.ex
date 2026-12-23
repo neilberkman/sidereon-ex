@@ -9,6 +9,8 @@ defmodule Sidereon.Geofence do
   model.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.CoreDefaults
   alias Sidereon.NIF
   alias Sidereon.NifCall
@@ -106,6 +108,7 @@ defmodule Sidereon.Geofence do
           | {:invalid_input, String.t(), String.t()}
           | {:geodesic, String.t()}
           | {:uncertainty_validation_failed, atom()}
+          | {:invalid_option, atom()}
           | Sidereon.argument_error()
 
   @doc """
@@ -174,6 +177,7 @@ defmodule Sidereon.Geofence do
   """
   @spec containment_probability(Fence.t(), position(), uncertainty(), keyword()) ::
           {:ok, float()} | {:error, error_reason()}
+  @option_keys [:method]
   def containment_probability(%Fence{handle: handle}, position, uncertainty, opts \\ []) do
     with {:ok, normalized_position} <- normalize_position(position),
          {:ok, normalized_uncertainty} <- normalize_uncertainty(uncertainty),
@@ -219,6 +223,7 @@ defmodule Sidereon.Geofence do
   """
   @spec crossing_probability(Fence.t(), [term()], keyword()) ::
           {:ok, [crossing_event()]} | {:error, error_reason()}
+  @option_keys [:hysteresis, :method]
   def crossing_probability(%Fence{handle: handle}, samples, opts \\ []) when is_list(samples) do
     with {:ok, normalized_samples} <- normalize_probability_samples(samples),
          {:ok, method} <- probability_method(Keyword.get(opts, :method, :boundary_normal)),

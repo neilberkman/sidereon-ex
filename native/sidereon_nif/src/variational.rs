@@ -6,7 +6,7 @@ use rustler::{Atom, Encoder, Env, NifMap, NifResult, NifUnitEnum, ResourceArc, T
 use sidereon_core::astro::propagator::dense_output::{DenseOutput, DenseOutputError};
 use sidereon_core::astro::propagator::result::PropagationResult;
 use sidereon_core::astro::propagator::{
-    propagate_variational, IntegrationMethod, IntegratorKind, IntegratorOptions,
+    propagate_variational, ForceModelKind, IntegrationMethod, IntegratorKind, IntegratorOptions,
     PropagationContext, StatePropagator, VariationalEpoch, VariationalEquations, VariationalState,
 };
 use sidereon_core::orbit_determination::{OrbitFitOptions, OrbitParameterFitOptions};
@@ -373,9 +373,18 @@ struct BuiltInPropagationOptions {
 
 impl BuiltInPropagationOptions {
     fn propagator(self, initial: StateTerm) -> NifResult<StatePropagator> {
+        let force_model = crate::propagation::force_model_kind(&self.forces)?;
+        self.propagator_with(initial, force_model)
+    }
+
+    fn propagator_with(
+        self,
+        initial: StateTerm,
+        force_model: ForceModelKind,
+    ) -> NifResult<StatePropagator> {
         Ok(StatePropagator {
             initial: decode_state(initial),
-            force_model: crate::propagation::force_model_kind(&self.forces)?,
+            force_model,
             integrator: self.integrator.into(),
             options: self.integration.into(),
             drag: self
@@ -387,6 +396,39 @@ impl BuiltInPropagationOptions {
                 .map(|table| table_source(&table, self.space_weather_policy)),
         })
     }
+}
+
+/// Propagates a state over a relative span under the force tokens of the raw
+/// Cartesian entry, which has no context argument: forces that need a
+/// body-fixed frame get the built-in one.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn propagate_relative(
+    env: Env<'_>,
+    initial: StateTerm,
+    dt_seconds: f64,
+    options: BuiltInPropagationOptions,
+) -> NifResult<Term<'_>> {
+    rustler::atoms! { propagation_failed }
+    let mut options = options;
+    let drag = options
+        .drag
+        .take()
+        .map(crate::drag::decode_drag_parameters_from_term)
+        .transpose()?;
+    let force_model = crate::propagation::covariance_force_model_kind(&options.forces)?;
+    let context = crate::propagation::propagation_context_for_force_model(force_model);
+    let target = initial.0 + dt_seconds;
+    let mut propagator = options.propagator_with(initial, force_model)?;
+    propagator.drag = drag;
+    Ok(
+        match propagator.ephemeris_with_context(&[target], &context) {
+            Ok(states) => {
+                let (_epoch, position, velocity) = encode_state(states[0]);
+                (rustler::types::atom::ok(), (position, velocity)).encode(env)
+            }
+            Err(_) => (rustler::types::atom::error(), propagation_failed()).encode(env),
+        },
+    )
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]

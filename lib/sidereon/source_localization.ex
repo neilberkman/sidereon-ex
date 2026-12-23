@@ -274,6 +274,8 @@ defmodule Sidereon.SourceLocalization do
   optional per-sensor override for simple per-path timing differences.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.CoreDefaults
   alias Sidereon.GeometryQuality
   alias Sidereon.NIF
@@ -285,6 +287,8 @@ defmodule Sidereon.SourceLocalization do
   alias Sidereon.SourceLocalization.Sensor
   alias Sidereon.SourceLocalization.SensorInfluence
   alias Sidereon.SourceLocalization.Solution
+
+  @locate_keys [:mode, :timing_sigma_s, :loss, :f_scale_s, :ftol, :xtol, :gtol, :max_nfev, :include_influence]
 
   @type source_error ::
           {:invalid_input, String.t(), String.t()}
@@ -313,6 +317,7 @@ defmodule Sidereon.SourceLocalization do
   """
   @spec locate_source([Sensor.t()], [number()], number(), keyword() | Options.t()) ::
           {:ok, Solution.t()} | {:error, source_error() | :invalid_sensor | :invalid_position | :invalid_options}
+  @option_keys {@locate_keys, other: true}
   def locate_source(sensors, arrival_times_s, propagation_speed_m_s, opts \\ [])
       when is_list(sensors) and is_list(arrival_times_s) do
     with {:ok, sensor_terms} <- sensor_terms(sensors),

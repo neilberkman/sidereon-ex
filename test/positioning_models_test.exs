@@ -231,8 +231,12 @@ defmodule Sidereon.PositioningModelsTest do
   test "an exact SP3 fix is independent of broadcast Galileo coefficients" do
     {nav, no_gal, input, opts} = mixed_epoch()
     {:ok, sp3} = SP3.load(@orbit)
-    opts = [galileo_ionosphere: :nequick_g] ++ opts
     assert {:ok, direct} = Positioning.solve(sp3, input.observations, input.epoch, opts)
+    opts = [galileo_ionosphere: :nequick_g] ++ opts
+
+    # The broadcast model has no place in a solve that has no broadcast product.
+    assert Positioning.solve(sp3, input.observations, input.epoch, opts) ==
+             {:error, {:unsupported_option, :galileo_ionosphere}}
 
     for broadcast <- [nav, no_gal] do
       assert {:ok, %{solution: solution, source: {:precise, %{kind: :exact}}}} =

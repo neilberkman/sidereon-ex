@@ -91,7 +91,7 @@ lib/sidereon/gnss/distribution.ex
     ?H -> value * 3600
     ?D -> value * 86_400
 lib/sidereon/gnss/staleness.ex
-    def days(days) when is_number(days), do: %__MODULE__{max_staleness_s: days * @seconds_per_day}
+    with {:ok, days} <- cap(days, :days), do: seconds(days * @seconds_per_day)
     @seconds_per_day 86_400.0
 native/sidereon_nif/src/passes.rs
     const MAX_STEP_SECONDS: f64 = (i64::MAX / 1_000_000) as f64;

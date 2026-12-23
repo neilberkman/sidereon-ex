@@ -1293,7 +1293,7 @@ defmodule Sidereon.GNSS.DistributionTest do
     request = request!([Distribution.nasa_cddis(), Distribution.in_memory(sp3_body(@date), compression: :none)])
 
     client = fn url, opts ->
-      send(parent, {:diagnostic_request, url, Keyword.fetch!(opts, :headers), Keyword.fetch!(opts, :private_probe)})
+      send(parent, {:diagnostic_request, url, Keyword.fetch!(opts, :headers), raw_secret})
       raise exception_message
     end
 
@@ -1303,7 +1303,6 @@ defmodule Sidereon.GNSS.DistributionTest do
              Data.acquire(request,
                cache_dir: Path.join(root, "raised-client-secret-redaction"),
                earthdata_auth: EarthdataAuth.bearer(token),
-               private_probe: raw_secret,
                http_client: client,
                http_client_exception_diagnostics: diagnostics,
                retries: 3

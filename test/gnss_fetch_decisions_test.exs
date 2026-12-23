@@ -165,7 +165,7 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
       busy = by_host(%{@archive_host => {:ok, 200, [], :zlib.gzip(sp3(@date))}}, {:ok, 503, [], ""})
       opts = [cache_dir: Path.join(root, "busy"), http_client: busy, retries: 1]
       assert {:ok, path} = Data.fetch(product, [sources: [:direct, :nasa_cddis]] ++ opts)
-      {:ok, entry} = Distribution.cache_path(final_identity(), :nasa_cddis, opts)
+      {:ok, entry} = Distribution.cache_path(final_identity(), :nasa_cddis, Keyword.take(opts, [:cache_dir]))
       assert String.starts_with?(path, Path.dirname(entry))
 
       denied = by_host(%{@archive_host => {:ok, 403, [], ""}}, {:ok, 200, [], :zlib.gzip(sp3(@date))})
@@ -238,6 +238,16 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
                Data.fetch_merged_sp3(@target, [:esa_ult, :igs_ult], [on_center_error: :stop] ++ opts)
     end
 
+    test "is asked again after the stated wait", %{opts: opts} do
+      for key <- [:backoff, :backoff_s] do
+        started = System.monotonic_time(:millisecond)
+        opts = [{key, 0.8} | Keyword.put(opts, :retries, 2)]
+        assert {:error, {:http_status, 500, _url}} = Data.fetch_merged_sp3(@target, [:igs_ult], opts)
+        # The default wait is 0.5 s.
+        assert System.monotonic_time(:millisecond) - started >= 800
+      end
+    end
+
     test "is recorded with its reason on request", %{opts: opts} do
       assert {:ok, _merged, report} =
                Data.fetch_merged_sp3(@target, [:igs_ult, :esa_ult, :gfz_ult], [on_center_error: :record] ++ opts)
@@ -263,6 +273,13 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
 
       assert {:error, {:invalid_option, :on_center_error}} =
                Data.fetch_merged_sp3(@target, [:esa_ult], [on_center_error: :ignore] ++ opts)
+
+      # A refusal that only the fetch of a center finds is no failure of the center.
+      assert Data.fetch_merged_sp3(@target, [:igs_ult, :esa_ult], [max_archive_bytes: 0] ++ record) ==
+               {:error, {:invalid_option, :max_archive_bytes}}
+
+      assert {:error, {:http_client_failure, :invalid_option, _url}} =
+               Data.fetch_merged_sp3(@target, [:igs_ult, :esa_ult], Keyword.put(record, :http_client, :none))
     end
   end
 

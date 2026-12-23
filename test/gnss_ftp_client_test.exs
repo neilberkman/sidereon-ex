@@ -109,6 +109,11 @@ defmodule Sidereon.GNSS.FtpClientTest do
       assert {:error, :timeout} == FtpClient.open(~c"127.0.0.1", timeout: 100, mode: :passive)
     end
 
+    test "a mode the client does not have is refused" do
+      assert FtpClient.open(~c"127.0.0.1", mode: :active) == {:error, {:unsupported_option, :mode}}
+      assert FtpClient.open(~c"127.0.0.1", mdoe: :passive) == {:error, {:invalid_option, :mdoe}}
+    end
+
     test "multiline reply parsing" do
       {:ok, multi_server} =
         FakeFtpServer.start_link(

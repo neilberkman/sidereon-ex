@@ -11,6 +11,7 @@ defmodule Sidereon.GNSS.FtpClient do
       Allows overriding the default control port (21) for local test servers.
   """
 
+  use Sidereon.Validation.OptionKeys
   use GenServer
 
   @default_port 21
@@ -25,7 +26,16 @@ defmodule Sidereon.GNSS.FtpClient do
   Opens an FTP control connection to `host`.
   """
   @spec open(host(), [opt()]) :: {:ok, pid()} | {:error, term()}
+  @option_keys [:timeout, :mode]
   def open(host, opts) do
+    # The client has no active mode.
+    case Keyword.get(opts, :mode, :passive) do
+      :passive -> open_passive(host, opts)
+      _other -> {:error, {:unsupported_option, :mode}}
+    end
+  end
+
+  defp open_passive(host, opts) do
     timeout = Keyword.get(opts, :timeout, @default_timeout_ms)
     port = Application.get_env(:sidereon, :ftp_port, @default_port)
 

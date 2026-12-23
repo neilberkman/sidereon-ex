@@ -8,6 +8,8 @@ defmodule Sidereon.GNSS.QC do
   unchanged public result maps.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.Constants
   alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.Broadcast
@@ -20,6 +22,21 @@ defmodule Sidereon.GNSS.QC do
   alias Sidereon.GNSS.Time
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.Validation.Numbers
+
+  @huber_tuning_keys [:huber_k, :huber_sigma, :huber_max_iter, :huber_outer_tol_m]
+  @exclusion_solve_keys [:max_iterations | Positioning.exclusion_solve_options()]
+  @pseudorange_variance_keys [:a, :b, :cn0, :cn0_scale, :model]
+  @raim_keys [:a, :b, :cn0, :cn0_scale, :model, :n_systems, :p_fa, :weights]
+  @repair_obs_text_keys [
+    :drop_empty_records,
+    :drop_unsupported,
+    :file_stamp,
+    :set_interval,
+    :set_obs_counts,
+    :set_time_of_last_obs,
+    :sort_records
+  ]
 
   @quality_error_kinds [
     :invalid_elevation,
@@ -518,14 +535,17 @@ defmodule Sidereon.GNSS.QC do
   nonzero elevation-scaled term has undefined variance at the horizon.
   """
   @spec pseudorange_variance(number(), keyword()) :: float() | {:error, QualityError.kind()}
+  @option_keys @pseudorange_variance_keys
   def pseudorange_variance(elevation_deg, opts \\ [])
 
   def pseudorange_variance(elevation_deg, opts) do
     {a, b, model, cn0, scale} = variance_args(opts)
 
-    case NIF.qc_pseudorange_variance(elevation_deg / 1.0, a, b, model, cn0, scale) do
-      {:ok, value} -> value
-      {:error, kind} when kind in @quality_error_kinds -> {:error, kind}
+    with {:ok, elevation_deg} <- Numbers.finite_float(elevation_deg, on_error: fn _ -> :invalid_elevation end) do
+      case NIF.qc_pseudorange_variance(elevation_deg, a, b, model, cn0, scale) do
+        {:ok, value} -> value
+        {:error, kind} when kind in @quality_error_kinds -> {:error, kind}
+      end
     end
   end
 
@@ -533,6 +553,7 @@ defmodule Sidereon.GNSS.QC do
   Build a `satellite => sigma_m` map for a list of weight entries.
   """
   @spec sigmas([weight_entry()], keyword()) :: %{String.t() => float()}
+  @option_keys {@pseudorange_variance_keys, raise: true}
   def sigmas(entries, opts \\ []) when is_list(entries) do
     {a, b, model, cn0, scale} = variance_args(opts)
 
@@ -546,6 +567,7 @@ defmodule Sidereon.GNSS.QC do
   Build a `satellite => inverse_variance_weight` map for a list of weight entries.
   """
   @spec weight_vector([weight_entry()], keyword()) :: %{String.t() => float()}
+  @option_keys {@pseudorange_variance_keys, raise: true}
   def weight_vector(entries, opts \\ []) when is_list(entries) do
     {a, b, model, cn0, scale} = variance_args(opts)
 
@@ -586,6 +608,7 @@ defmodule Sidereon.GNSS.QC do
       Sidereon.GNSS.QC.raim(input, weights: weights)
   """
   @spec raim(Solution.t() | RaimInput.t(), keyword()) :: raim_result() | RaimResult.t()
+  @option_keys {@raim_keys, raise: true}
   def raim(input, opts \\ [])
 
   def raim(%RaimInput{} = input, opts) do
@@ -614,6 +637,7 @@ defmodule Sidereon.GNSS.QC do
   count. Errors are raised as by `raim/2`.
   """
   @spec raim_for_solution(Solution.t(), keyword()) :: raim_result()
+  @option_keys {@raim_keys, raise: true}
   def raim_for_solution(%Solution{} = solution, opts \\ []) do
     solution
     |> run_raim_for_solution(opts)
@@ -653,6 +677,7 @@ defmodule Sidereon.GNSS.QC do
   Core quality refusals return `{:error, %Sidereon.GNSS.QC.QualityError{}}`.
   """
   @spec raim_fde_design([map()], keyword()) :: {:ok, map()} | {:error, term()}
+  @option_keys [:max_exclusion_rms_m, :max_exclusions, :max_iterations, :min_redundancy, :p_fa]
   def raim_fde_design(rows, opts \\ []) when is_list(rows) do
     p_fa = Keyword.get(opts, :p_fa, CoreDefaults.get(:fde, :p_fa))
     max_exclusions = Keyword.get(opts, :max_exclusions, CoreDefaults.get(:fde, :max_exclusions))
@@ -702,7 +727,11 @@ defmodule Sidereon.GNSS.QC do
   and `:max_converged_residual_rms_m` limit each solve as in
   `Sidereon.GNSS.Positioning.solve/4`. The exclusion loop of the core takes no
   start search: `:coarse_search` is refused with
-  `{:error, {:unsupported_option, :coarse_search}}`.
+  `{:error, {:unsupported_option, :coarse_search}}`. `robust: true` runs
+  `robust_fde/4` with its settings, which are refused without it. The
+  reweighting without exclusion, `:huber`, belongs to
+  `Sidereon.GNSS.Positioning.solve/4` and is refused with
+  `{:error, {:unsupported_option, :huber}}`.
   The removed `:max_iterations` option is explicitly rejected, including when
   supplied together with `:max_exclusions`.
   Core quality refusals return `{:error, %Sidereon.GNSS.QC.QualityError{}}`;
@@ -726,14 +755,15 @@ defmodule Sidereon.GNSS.QC do
            }}
           | {:error, {:fault_unresolved, fde_unresolved()}}
           | {:error, term()}
+  @option_keys [:robust | @exclusion_solve_keys]
   def fde(source, observations, epoch, opts \\ [])
 
   def fde(%SP3{handle: handle}, observations, epoch, opts) when is_list(observations) do
-    fde_impl(:sp3, handle, observations, epoch, opts, false)
+    fde_impl(:sp3, handle, observations, epoch, opts, Keyword.get(opts, :robust, false))
   end
 
   def fde(%Broadcast{handle: handle}, observations, epoch, opts) when is_list(observations) do
-    fde_impl(:broadcast, handle, observations, epoch, opts, false)
+    fde_impl(:broadcast, handle, observations, epoch, opts, Keyword.get(opts, :robust, false))
   end
 
   @doc """
@@ -759,6 +789,7 @@ defmodule Sidereon.GNSS.QC do
            }}
           | {:error, {:fault_unresolved, fde_unresolved()}}
           | {:error, term()}
+  @option_keys @exclusion_solve_keys
   def robust_fde(source, observations, epoch, opts \\ [])
 
   def robust_fde(%SP3{handle: handle}, observations, epoch, opts) when is_list(observations) do
@@ -774,6 +805,7 @@ defmodule Sidereon.GNSS.QC do
   """
   @spec observation_report(Observations.t(), keyword()) ::
           {:ok, ObservationReport.t()} | {:error, term()}
+  @option_keys [:clock_jump_threshold_s, :gap_factor, :interval_s]
   def observation_report(%Observations{handle: handle}, opts \\ []) do
     interval = Keyword.get(opts, :interval_s)
     gap_factor = Keyword.get(opts, :gap_factor, CoreDefaults.get(:observation_qc, :gap_factor))
@@ -907,6 +939,7 @@ defmodule Sidereon.GNSS.QC do
       `:unhandled`.
   """
   @spec repair_obs_text(String.t(), keyword()) :: {:ok, map()} | {:error, term()}
+  @option_keys @repair_obs_text_keys
   def repair_obs_text(text, opts \\ []) when is_binary(text) do
     case NIF.rinex_qc_repair_obs_text(text, repair_options(opts)) do
       {:ok, repair} -> {:ok, normalize_repair(repair)}
@@ -931,6 +964,7 @@ defmodule Sidereon.GNSS.QC do
   unclassified Galileo record.
   """
   @spec repair_nav_text(String.t(), keyword()) :: {:ok, map()} | {:error, term()}
+  @option_keys @repair_obs_text_keys
   def repair_nav_text(text, opts \\ []) when is_binary(text) do
     case NIF.rinex_qc_repair_nav_text(text, repair_options(opts)) do
       {:ok, repair} -> {:ok, normalize_repair(repair)}
@@ -1312,11 +1346,20 @@ defmodule Sidereon.GNSS.QC do
       Keyword.has_key?(opts, :max_iterations) ->
         {:error, {:invalid_option, :max_iterations}}
 
-      huber? == true ->
-        {:error, {:incompatible_options, [:robust, :huber]}}
+      not is_boolean(robust?) ->
+        {:error, {:invalid_option, :robust}}
 
       not is_boolean(huber?) ->
         {:error, {:invalid_option, :huber}}
+
+      huber? and robust? ->
+        {:error, {:incompatible_options, [:robust, :huber]}}
+
+      huber? ->
+        {:error, {:unsupported_option, :huber}}
+
+      inactive = !robust? && Enum.find(@huber_tuning_keys, &Keyword.has_key?(opts, &1)) ->
+        {:error, {:invalid_option, inactive}}
 
       true ->
         run_core_fde(source, handle, observations, epoch, opts, robust?)
@@ -1418,14 +1461,13 @@ defmodule Sidereon.GNSS.QC do
   defp validate_max_pdop(_value), do: {:error, {:invalid_option, :max_pdop}}
 
   defp fde_common_args(observations, epoch, opts) do
-    with {:ok, t_rx_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch),
+    with {:ok, observations} <- Positioning.normalize_observations(observations),
+         {:ok, t_rx_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch),
          {:ok, sod} <- Time.second_of_day(epoch),
          {:ok, doy} <- Time.day_of_year(epoch) do
-      obs = Enum.map(observations, fn {sat, pr} -> {sat, pr / 1.0} end)
-
       {:ok,
        [
-         obs,
+         observations,
          t_rx_j2000_s,
          sod,
          doy,

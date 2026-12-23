@@ -137,24 +137,7 @@ defmodule Sidereon.NIF do
 
   def propagate_with_elements(_tle_map, _datetime_tuple), do: :erlang.nif_error(:nif_not_loaded)
 
-  def propagate_dp54(_position_km, _velocity_km_s, _dt_seconds, _forces, _abs_tol, _rel_tol),
-    do: :erlang.nif_error(:nif_not_loaded)
-
-  def propagate_dp54_with_drag(_position_km, _velocity_km_s, _dt_seconds, _forces, _abs_tol, _rel_tol, _drag),
-    do: :erlang.nif_error(:nif_not_loaded)
-
-  def propagate_dp54_with_drag_and_space_weather(
-        _position_km,
-        _velocity_km_s,
-        _epoch_tdb_seconds,
-        _dt_seconds,
-        _forces,
-        _abs_tol,
-        _rel_tol,
-        _drag,
-        _table,
-        _policy
-      ), do: :erlang.nif_error(:nif_not_loaded)
+  def propagate_relative(_initial, _dt_seconds, _options), do: :erlang.nif_error(:nif_not_loaded)
 
   def spp_solve_exact(
         _handle,
@@ -2611,7 +2594,8 @@ defmodule Sidereon.NIF do
         _qzss_clock,
         _troposphere_model,
         _nequick,
-        _extra_iono
+        _extra_iono,
+        _robust
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def spp_solve_batch_serial(_handle, _epochs, _with_geodetic, _robust, _max_pdop, _coarse_search_seeds),

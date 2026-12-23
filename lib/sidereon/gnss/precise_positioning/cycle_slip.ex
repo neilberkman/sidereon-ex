@@ -5,8 +5,18 @@ defmodule Sidereon.GNSS.PrecisePositioning.CycleSlip do
   All maps are plain Elixir values and compare structurally with `==`. Numerical
   work and validation are delegated to the precise-positioning core.
   """
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.GNSS.Time.ExactEpoch
   alias Sidereon.NIF
+
+  @config_keys [
+    :melbourne_wubbena_threshold_cycles,
+    :geometry_free_threshold_m,
+    :minimum_arc_length,
+    :running_statistic_k_factor,
+    :maximum_gap_s
+  ]
 
   defmodule Error do
     @moduledoc "A cycle-slip refusal with stable core detail and display text."
@@ -47,6 +57,7 @@ defmodule Sidereon.GNSS.PrecisePositioning.CycleSlip do
   def geometry_free_m(observation), do: normalize(NIF.pp_cycle_gf(observation_term(observation)))
 
   @doc "Update Melbourne-Wubbena state, returning the updated state and classification."
+  @option_keys {@config_keys, other: true}
   def update_melbourne_wubbena(state, observation, config \\ config()) do
     case NIF.pp_cycle_update_mw(state_term(state), observation_term(observation), config_term(config)) do
       {:ok, {next, value, slip}} -> {:ok, %{state: decode_state(next), melbourne_wubbena_cycles: value, slip: slip}}
@@ -55,6 +66,7 @@ defmodule Sidereon.GNSS.PrecisePositioning.CycleSlip do
   end
 
   @doc "Update geometry-free state, returning the updated state and classification."
+  @option_keys {@config_keys, other: true}
   def update_geometry_free(state, observation, epoch_time_s, epoch \\ nil, config \\ config()) do
     case NIF.pp_cycle_update_gf(
            state_term(state),
@@ -72,6 +84,7 @@ defmodule Sidereon.GNSS.PrecisePositioning.CycleSlip do
   end
 
   @doc "Detect cycle slips across ordered dual-frequency epochs."
+  @option_keys {@config_keys, other: true}
   def detect_cycle_slips(epochs, config \\ config()) do
     terms =
       Enum.map(epochs, fn epoch ->

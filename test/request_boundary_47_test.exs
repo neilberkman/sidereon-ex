@@ -364,7 +364,7 @@ defmodule Sidereon.RequestBoundary47Test do
       assert {:error, {:invalid_option, :opts}} =
                DGNSS.position(ctx.sp3_grg, base_rx, base_obs, rover_obs, epoch, :not_a_list)
 
-      # Valid sibling calls succeed, including active Huber tuning and inert meteorology/Klobuchar keys.
+      # Valid sibling calls succeed, including active Huber tuning.
       assert {:ok, _} =
                DGNSS.position(ctx.sp3_grg, base_rx, base_obs, rover_obs, epoch,
                  initial_guess: guess,
@@ -383,14 +383,25 @@ defmodule Sidereon.RequestBoundary47Test do
                  pseudorange_code: :ionosphere_free
                )
 
+      # The solve has no atmosphere terms, so what belongs to them is refused too.
+      for {key, _value} = option <- [
+            pressure_hpa: 1000.0,
+            temperature_k: 290.0,
+            relative_humidity: 0.4,
+            klobuchar_alpha: {0.0, 0.0, 0.0, 0.0},
+            klobuchar_beta: {0.0, 0.0, 0.0, 0.0},
+            ionosphere: true,
+            troposphere: true
+          ] do
+        assert DGNSS.position(ctx.sp3_grg, base_rx, base_obs, rover_obs, epoch, [option, initial_guess: guess]) ==
+                 {:error, {:unsupported_option, key}}
+      end
+
       assert {:ok, _} =
                DGNSS.position(ctx.sp3_grg, base_rx, base_obs, rover_obs, epoch,
                  initial_guess: guess,
-                 pressure_hpa: 1000.0,
-                 temperature_k: 290.0,
-                 relative_humidity: 0.4,
-                 klobuchar_alpha: {0.0, 0.0, 0.0, 0.0},
-                 klobuchar_beta: {0.0, 0.0, 0.0, 0.0}
+                 ionosphere: false,
+                 troposphere: false
                )
     end
   end
@@ -879,7 +890,7 @@ defmodule Sidereon.RequestBoundary47Test do
                  initial_baseline_m: {0.0, 0.0, 0.0},
                  wavelengths_m: wavelengths_m,
                  offsets_m: offsets_m,
-                 options: %{max_iterations: 10},
+                 float_options: %{max_iterations: 10},
                  receiver_antenna_corrections: %{
                    base: %{antenna: empty_pcv_antenna, frequency: "G01"},
                    rover: %{antenna: empty_pcv_antenna, frequency: "G01"}
@@ -944,7 +955,7 @@ defmodule Sidereon.RequestBoundary47Test do
                  initial_baseline_m: {0.0, 0.0, 0.0},
                  wavelengths_m: wavelengths_m,
                  offsets_m: offsets_m,
-                 options: %{max_iterations: 10},
+                 float_options: %{max_iterations: 10},
                  receiver_antenna_corrections: %{
                    base: %{antenna: valid_pcv_antenna, frequency: "G01"},
                    rover: %{antenna: valid_pcv_antenna, frequency: "G01"}

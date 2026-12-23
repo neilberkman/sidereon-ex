@@ -13,6 +13,8 @@ defmodule Sidereon.GNSS.PreciseEphemeris.Interpolant do
   preserve independent state and record-selection queries.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.GNSS.Broadcast
   alias Sidereon.GNSS.Core.Types
   alias Sidereon.GNSS.EphemerisSource
@@ -62,6 +64,7 @@ defmodule Sidereon.GNSS.PreciseEphemeris.Interpolant do
   `PreciseEphemeris.interpolation_error()` map.
   """
   @spec from_sp3(SP3.t(), keyword()) :: {:ok, t()} | {:error, term()}
+  @option_keys [:gap_threshold_factor]
   def from_sp3(%SP3{handle: handle}, opts \\ []) do
     with {:ok, factor} <- normalize_gap_threshold_factor(opts) do
       case NIF.precise_interpolant_from_sp3(handle, factor) do
@@ -129,6 +132,7 @@ defmodule Sidereon.GNSS.PreciseEphemeris.Interpolant do
   """
   @spec from_samples([PreciseEphemerisSample.t()], keyword()) ::
           {:ok, t()} | {:error, PreciseEphemeris.construction_error()}
+  @option_keys [:gap_threshold_factor]
   def from_samples(samples, opts \\ []) when is_list(samples) do
     with {:ok, factor} <- normalize_gap_threshold_factor(opts),
          {:ok, tuples} <- to_nif_tuples(samples) do
@@ -183,6 +187,7 @@ defmodule Sidereon.GNSS.PreciseEphemeris.Interpolant do
   `PreciseEphemeris.interpolation_error()` map.
   """
   @spec from_precise_ephemeris_samples(PreciseEphemeris.t(), keyword()) :: {:ok, t()} | {:error, term()}
+  @option_keys [:gap_threshold_factor]
   def from_precise_ephemeris_samples(%PreciseEphemeris{handle: handle}, opts \\ []) do
     with {:ok, factor} <- normalize_gap_threshold_factor(opts) do
       case NIF.precise_interpolant_from_precise_samples(handle, factor) do
@@ -214,6 +219,7 @@ defmodule Sidereon.GNSS.PreciseEphemeris.Interpolant do
       factor recorded in the artifact header.
   """
   @spec artifact_bytes(SP3.t() | t(), keyword()) :: {:ok, binary()} | {:error, term()}
+  @option_keys [:gap_threshold_factor]
   def artifact_bytes(source, opts \\ [])
 
   def artifact_bytes(%SP3{handle: handle}, opts) do
@@ -674,6 +680,7 @@ defmodule Sidereon.GNSS.PreciseEphemeris.Interpolant do
   """
   @spec states_at_j2000_s(source(), [String.t()], [number()]) :: {:ok, StateBatch.t()} | {:error, term()}
   @spec states_at_j2000_s(source(), [String.t()], [number()], keyword()) :: {:ok, StateBatch.t()} | {:error, term()}
+  @option_keys [:epoch_grid, :extrapolate]
   def states_at_j2000_s(source, satellites, epochs_j2000_s, opts \\ [])
       when is_list(satellites) and is_list(epochs_j2000_s) do
     with {:ok, handle} <- source_handle(source),
