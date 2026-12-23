@@ -14,6 +14,7 @@ defmodule Sidereon.Collision do
   """
 
   alias Sidereon.Collision.Result
+  alias Sidereon.CoreDefaults
   alias Sidereon.Covariance
   alias Sidereon.NIF
 
@@ -42,11 +43,11 @@ defmodule Sidereon.Collision do
 
   ## Options
     * `:method` - one of:
-      * `:equal_area` (default) - Foster 2D equal-area-square approximation
+      * `:equal_area` - Foster 2D equal-area-square approximation, which replaces
+        the circle of the hard body by a square of the same area
       * `:numerical` - Foster 2D with polar-grid numerical integration
-      * `:alfano_2005` - Alfano (2005) 1D Simpson's rule with analytical
-        cross-axis integration. Independent cross-check against the Foster
-        methods.
+      * `:alfano_2005` (default) - Alfano (2005) 1D Simpson's rule with
+        analytical cross-axis integration over the circle.
 
   Returns `{:ok, %Result{}}` or `{:error, reason}`.
   """
@@ -68,7 +69,7 @@ defmodule Sidereon.Collision do
         {:error, "cov2 is not positive semidefinite"}
 
       true ->
-        method = Keyword.get(opts, :method, :equal_area)
+        method = Keyword.get(opts, :method, CoreDefaults.get(:collision, :method))
 
         case Map.fetch(@methods, method) do
           {:ok, {core_method, _}} -> run(params, core_method)

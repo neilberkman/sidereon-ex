@@ -10,6 +10,7 @@ defmodule Sidereon.GNSS.StaticPositioning do
   """
 
   alias Sidereon.Constants
+  alias Sidereon.CoreDefaults
   alias Sidereon.GeometryQuality
   alias Sidereon.GNSS.Broadcast
   alias Sidereon.GNSS.Positioning
@@ -165,13 +166,6 @@ defmodule Sidereon.GNSS.StaticPositioning do
   @default_initial_position {0.0, 0.0, 0.0}
   @default_alpha {0.0, 0.0, 0.0, 0.0}
   @default_beta {0.0, 0.0, 0.0, 0.0}
-  @default_pressure_hpa Constants.surface_met_pressure_hpa()
-  @default_temperature_k Constants.surface_met_temperature_k()
-  @default_relative_humidity Constants.surface_met_relative_humidity()
-  @default_huber_k 1.345
-  @default_huber_sigma 1.0
-  @default_huber_max_iter 100
-  @default_huber_outer_tol_m 1.0e-4
 
   @doc """
   Solve one static receiver position from multiple pseudorange epochs.
@@ -291,11 +285,15 @@ defmodule Sidereon.GNSS.StaticPositioning do
          {:ok, weights} <- normalize_weights(weights),
          {:ok, alpha} <- tuple4(Keyword.get(opts, :klobuchar_alpha, @default_alpha), :klobuchar_alpha),
          {:ok, beta} <- tuple4(Keyword.get(opts, :klobuchar_beta, @default_beta), :klobuchar_beta),
-         {:ok, pressure_hpa} <- number_option(Keyword.get(opts, :pressure_hpa, @default_pressure_hpa), :pressure_hpa),
+         {:ok, pressure_hpa} <-
+           number_option(Keyword.get(opts, :pressure_hpa, Constants.surface_met_pressure_hpa()), :pressure_hpa),
          {:ok, temperature_k} <-
-           number_option(Keyword.get(opts, :temperature_k, @default_temperature_k), :temperature_k),
+           number_option(Keyword.get(opts, :temperature_k, Constants.surface_met_temperature_k()), :temperature_k),
          {:ok, relative_humidity} <-
-           number_option(Keyword.get(opts, :relative_humidity, @default_relative_humidity), :relative_humidity),
+           number_option(
+             Keyword.get(opts, :relative_humidity, Constants.surface_met_relative_humidity()),
+             :relative_humidity
+           ),
          {:ok, clock_initial_m} <-
            number_option(Map.get(request, :clock_initial_m, Keyword.get(opts, :clock_initial_m, 0.0)), :clock_initial_m) do
       {:ok,
@@ -356,12 +354,19 @@ defmodule Sidereon.GNSS.StaticPositioning do
         {:ok, nil}
 
       true ->
-        with {:ok, k} <- number_option(Keyword.get(opts, :huber_k, @default_huber_k), :huber_k),
-             {:ok, sigma} <- number_option(Keyword.get(opts, :huber_sigma, @default_huber_sigma), :huber_sigma),
+        with {:ok, k} <- number_option(Keyword.get(opts, :huber_k, CoreDefaults.get(:robust, :huber_k)), :huber_k),
+             {:ok, sigma} <-
+               number_option(Keyword.get(opts, :huber_sigma, CoreDefaults.get(:robust, :huber_sigma)), :huber_sigma),
              {:ok, max_iter} <-
-               positive_integer_option(Keyword.get(opts, :huber_max_iter, @default_huber_max_iter), :huber_max_iter),
+               positive_integer_option(
+                 Keyword.get(opts, :huber_max_iter, CoreDefaults.get(:robust, :huber_max_iter)),
+                 :huber_max_iter
+               ),
              {:ok, outer_tol_m} <-
-               number_option(Keyword.get(opts, :huber_outer_tol_m, @default_huber_outer_tol_m), :huber_outer_tol_m) do
+               number_option(
+                 Keyword.get(opts, :huber_outer_tol_m, CoreDefaults.get(:robust, :huber_outer_tol_m)),
+                 :huber_outer_tol_m
+               ) do
           {:ok, {k, sigma, max_iter, outer_tol_m}}
         end
 

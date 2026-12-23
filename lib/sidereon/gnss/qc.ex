@@ -9,6 +9,7 @@ defmodule Sidereon.GNSS.QC do
   """
 
   alias Sidereon.Constants
+  alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.Broadcast
   alias Sidereon.GNSS.Positioning
   alias Sidereon.GNSS.Positioning.Decode
@@ -20,11 +21,6 @@ defmodule Sidereon.GNSS.QC do
   alias Sidereon.NIF
   alias Sidereon.NifCall
 
-  @default_a 0.3
-  @default_b 0.3
-  @default_p_fa 1.0e-3
-  @default_max_exclusions 1
-  @default_max_exclusion_rms_m 100.0
   @quality_error_kinds [
     :invalid_elevation,
     :missing_cn0,
@@ -44,13 +40,6 @@ defmodule Sidereon.GNSS.QC do
   @default_initial_guess {0.0, 0.0, 0.0, 0.0}
   @default_alpha {0.0, 0.0, 0.0, 0.0}
   @default_beta {0.0, 0.0, 0.0, 0.0}
-  # Standard-atmosphere surface meteorology fallback, sourced from the single
-  # binding home `Sidereon.Constants` (mirrors
-  # `sidereon_core::positioning::SurfaceMet::default()`, drift-tested against
-  # `Sidereon.NIF.core_defaults/0`) so it cannot diverge from the core.
-  @default_pressure_hpa Constants.surface_met_pressure_hpa()
-  @default_temperature_k Constants.surface_met_temperature_k()
-  @default_relative_humidity Constants.surface_met_relative_humidity()
 
   defmodule ObservationReport do
     @moduledoc "RINEX observation QC report."
@@ -647,7 +636,7 @@ defmodule Sidereon.GNSS.QC do
   Options:
 
     * `:p_fa` - false-alarm probability for the global chi-square test
-      (default `#{@default_p_fa}`)
+      (default `1.0e-3`)
     * `:max_exclusions` - maximum measurements the exclusion loop may remove
       (default: one, matching RTKLIB demo5)
     * `:min_redundancy` - minimum redundancy an exclusion must leave behind
@@ -665,10 +654,10 @@ defmodule Sidereon.GNSS.QC do
   """
   @spec raim_fde_design([map()], keyword()) :: {:ok, map()} | {:error, term()}
   def raim_fde_design(rows, opts \\ []) when is_list(rows) do
-    p_fa = Keyword.get(opts, :p_fa, @default_p_fa)
-    max_exclusions = Keyword.get(opts, :max_exclusions, @default_max_exclusions)
+    p_fa = Keyword.get(opts, :p_fa, CoreDefaults.get(:fde, :p_fa))
+    max_exclusions = Keyword.get(opts, :max_exclusions, CoreDefaults.get(:fde, :max_exclusions))
     min_redundancy = Keyword.get(opts, :min_redundancy, 1)
-    max_exclusion_rms_m = Keyword.get(opts, :max_exclusion_rms_m, @default_max_exclusion_rms_m)
+    max_exclusion_rms_m = Keyword.get(opts, :max_exclusion_rms_m, CoreDefaults.get(:fde, :max_exclusion_rms_m))
 
     with false <- Keyword.has_key?(opts, :max_iterations),
          {:ok, max_exclusions} <- max_exclusions_arg(max_exclusions),
@@ -783,7 +772,7 @@ defmodule Sidereon.GNSS.QC do
           {:ok, ObservationReport.t()} | {:error, term()}
   def observation_report(%Observations{handle: handle}, opts \\ []) do
     interval = Keyword.get(opts, :interval_s)
-    gap_factor = Keyword.get(opts, :gap_factor, 1.5)
+    gap_factor = Keyword.get(opts, :gap_factor, CoreDefaults.get(:observation_qc, :gap_factor))
 
     clock_jump_threshold_s =
       case Keyword.get(opts, :clock_jump_threshold_s) do
@@ -1037,8 +1026,8 @@ defmodule Sidereon.GNSS.QC do
   end
 
   defp variance_args(opts) do
-    a = Keyword.get(opts, :a, @default_a) / 1.0
-    b = Keyword.get(opts, :b, @default_b) / 1.0
+    a = Keyword.get(opts, :a, CoreDefaults.get(:variance, :a_m)) / 1.0
+    b = Keyword.get(opts, :b, CoreDefaults.get(:variance, :b_m)) / 1.0
 
     model =
       case Keyword.get(opts, :model, :elevation) do
@@ -1052,7 +1041,7 @@ defmodule Sidereon.GNSS.QC do
         value -> value / 1.0
       end
 
-    scale = Keyword.get(opts, :cn0_scale, 1.0) / 1.0
+    scale = Keyword.get(opts, :cn0_scale, CoreDefaults.get(:variance, :cn0_scale_m2)) / 1.0
     {a, b, model, cn0, scale}
   end
 
@@ -1065,7 +1054,7 @@ defmodule Sidereon.GNSS.QC do
   end
 
   defp run_raim(used_sats, residuals_m, variances_m2, opts) do
-    p_fa = Keyword.get(opts, :p_fa, @default_p_fa)
+    p_fa = Keyword.get(opts, :p_fa, CoreDefaults.get(:fde, :p_fa))
     weights_opt = Keyword.get(opts, :weights, :solution)
 
     validate_p_fa!(p_fa)
@@ -1095,7 +1084,7 @@ defmodule Sidereon.GNSS.QC do
 
   defp run_raim_for_solution(%Solution{} = solution, opts) do
     opts = solution_raim_opts(solution, opts)
-    p_fa = Keyword.get(opts, :p_fa, @default_p_fa)
+    p_fa = Keyword.get(opts, :p_fa, CoreDefaults.get(:fde, :p_fa))
     weights_opt = Keyword.get(opts, :weights, :solution)
 
     validate_p_fa!(p_fa)
@@ -1331,10 +1320,10 @@ defmodule Sidereon.GNSS.QC do
   end
 
   defp run_core_fde(source, handle, observations, epoch, opts, robust?) do
-    p_fa = Keyword.get(opts, :p_fa, @default_p_fa)
+    p_fa = Keyword.get(opts, :p_fa, CoreDefaults.get(:fde, :p_fa))
     weights_opt = Keyword.get(opts, :weights, :solution)
-    max_exclusions = Keyword.get(opts, :max_exclusions, @default_max_exclusions)
-    max_exclusion_rms_m = Keyword.get(opts, :max_exclusion_rms_m, @default_max_exclusion_rms_m)
+    max_exclusions = Keyword.get(opts, :max_exclusions, CoreDefaults.get(:fde, :max_exclusions))
+    max_exclusion_rms_m = Keyword.get(opts, :max_exclusion_rms_m, CoreDefaults.get(:fde, :max_exclusion_rms_m))
 
     with :ok <- validate_p_fa(p_fa),
          :ok <- validate_weights(weights_opt),
@@ -1440,9 +1429,9 @@ defmodule Sidereon.GNSS.QC do
          Keyword.get(opts, :troposphere, false),
          to_tuple4(Keyword.get(opts, :klobuchar_alpha, @default_alpha)),
          to_tuple4(Keyword.get(opts, :klobuchar_beta, @default_beta)),
-         Keyword.get(opts, :pressure_hpa, @default_pressure_hpa) / 1.0,
-         Keyword.get(opts, :temperature_k, @default_temperature_k) / 1.0,
-         Keyword.get(opts, :relative_humidity, @default_relative_humidity) / 1.0,
+         Keyword.get(opts, :pressure_hpa, Constants.surface_met_pressure_hpa()) / 1.0,
+         Keyword.get(opts, :temperature_k, Constants.surface_met_temperature_k()) / 1.0,
+         Keyword.get(opts, :relative_humidity, Constants.surface_met_relative_humidity()) / 1.0,
          Keyword.get(opts, :with_geodetic, true)
        ]}
     end

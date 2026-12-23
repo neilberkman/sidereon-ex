@@ -216,17 +216,6 @@ fn builtin_residual(
     }
 }
 
-fn loss_from_str(loss: &str) -> Option<Loss> {
-    Some(match loss {
-        "linear" => Loss::Linear,
-        "soft_l1" => Loss::SoftL1,
-        "huber" => Loss::Huber,
-        "cauchy" => Loss::Cauchy,
-        "arctan" => Loss::Arctan,
-        _ => return None,
-    })
-}
-
 fn x_scale_from(kind: &str, values: Vec<f64>) -> Option<XScale> {
     Some(match kind {
         "unit" => XScale::Unit,
@@ -261,7 +250,7 @@ fn build_problem(
     let Some(residual) = builtin_residual(&kind, a, b, m, n, t, y, degree) else {
         return Err(atoms::unknown_residual_kind());
     };
-    let Some(loss) = loss_from_str(&loss) else {
+    let Some(loss) = Loss::from_label(&loss) else {
         return Err(atoms::unknown_loss());
     };
     let Some(x_scale) = x_scale_from(&x_scale_kind, x_scale_values) else {
@@ -857,8 +846,7 @@ pub fn trls_lsq_linear_bvls<'a>(
         Ok(start) => start,
         Err(atom) => return Ok((atoms::error(), atom).encode(env)),
     };
-    let mut options = BvlsOptions::new(tol, max_iter);
-    options.start = start;
+    let options = BvlsOptions::new(tol, max_iter).with_start(start);
     Ok(match lsq_linear_bvls(&a, &b, m, n, &lb, &ub, &options) {
         Ok(res) => {
             if !res.cost.is_finite()

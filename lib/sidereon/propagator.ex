@@ -31,7 +31,8 @@ defmodule Sidereon.Propagator do
   Propagate by `dt` seconds using adaptive Dormand–Prince 8(5,3).
 
   ## Options
-    * `:tolerance` - Integration tolerance (default: 1.0e-12)
+    * `:tolerance` - Integration tolerance ; sets the absolute and the
+      relative tolerance (default: 1.0e-9 km absolute, 1.0e-12 relative)
     * `:forces` - List of active force models: `[:twobody, :j2]`,
       `[:composite, :j2_j6, :third_body, {:srp, cr, area_to_mass_m2_kg}, :relativity]`,
       `[:composite, {:geopotential, degree, order}]`,
@@ -47,15 +48,17 @@ defmodule Sidereon.Propagator do
   """
   @spec propagate(state(), float(), keyword()) :: {:ok, state()} | {:error, any()}
   def propagate({r, v}, dt, opts \\ []) do
-    tol = Keyword.get(opts, :tolerance, 1.0e-12)
+    defaults = NIF.integration_defaults()
+    abs_tol = Keyword.get(opts, :tolerance, defaults.abs_tol) / 1.0
+    rel_tol = Keyword.get(opts, :tolerance, defaults.rel_tol) / 1.0
     forces = force_tokens(opts)
 
     case {Keyword.get(opts, :drag), Keyword.get(opts, :space_weather_table)} do
       {nil, nil} ->
-        Sidereon.NIF.propagate_dp54(r, v, dt * 1.0, forces, tol, tol)
+        Sidereon.NIF.propagate_dp54(r, v, dt * 1.0, forces, abs_tol, rel_tol)
 
       {%Parameters{} = drag, nil} ->
-        Sidereon.NIF.propagate_dp54_with_drag(r, v, dt * 1.0, forces, tol, tol, drag_map(drag))
+        Sidereon.NIF.propagate_dp54_with_drag(r, v, dt * 1.0, forces, abs_tol, rel_tol, drag_map(drag))
 
       {%Parameters{} = drag, %SpaceWeather{handle: handle}} ->
         Sidereon.NIF.propagate_dp54_with_drag_and_space_weather(
@@ -64,8 +67,8 @@ defmodule Sidereon.Propagator do
           Keyword.get(opts, :epoch_tdb_seconds, 0.0) / 1.0,
           dt * 1.0,
           forces,
-          tol,
-          tol,
+          abs_tol,
+          rel_tol,
           drag_map(drag),
           handle,
           space_weather_policy(opts)
@@ -121,22 +124,30 @@ defmodule Sidereon.Propagator do
   end
 
   defp covariance_options(opts, forces \\ nil) do
-    tolerance = Keyword.get(opts, :tolerance, 1.0e-12) / 1.0
+    defaults = NIF.integration_defaults()
 
     %{
       input_frame: frame(Keyword.get(opts, :input_frame, :inertial)),
       output_frame: frame(Keyword.get(opts, :output_frame, :inertial)),
       process_noise: process_noise(Keyword.get(opts, :process_noise, :none)),
       forces: forces || force_tokens(opts),
-      integrator: Keyword.get(opts, :integrator, :automatic) |> to_string(),
-      abs_tol: Keyword.get(opts, :abs_tol, tolerance) / 1.0,
-      rel_tol: Keyword.get(opts, :rel_tol, tolerance) / 1.0,
-      min_step: Keyword.get(opts, :min_step, 1.0e-6) / 1.0,
-      max_step: Keyword.get(opts, :max_step, 300.0) / 1.0,
-      initial_step: Keyword.get(opts, :initial_step, 1.0) / 1.0,
-      max_steps: Keyword.get(opts, :max_steps, 100_000),
-      dense_output: Keyword.get(opts, :dense_output, false)
+      integrator: Keyword.get(opts, :integrator, defaults.method) |> to_string(),
+      abs_tol: stated(opts, [:abs_tol, :tolerance], defaults.abs_tol) / 1.0,
+      rel_tol: stated(opts, [:rel_tol, :tolerance], defaults.rel_tol) / 1.0,
+      min_step: Keyword.get(opts, :min_step, defaults.min_step) / 1.0,
+      max_step: Keyword.get(opts, :max_step, defaults.max_step) / 1.0,
+      initial_step: Keyword.get(opts, :initial_step, defaults.initial_step) / 1.0,
+      max_steps: Keyword.get(opts, :max_steps, defaults.max_steps),
+      dense_output: Keyword.get(opts, :dense_output, defaults.dense_output)
     }
+  end
+
+  # The first of `names` that is stated, or `default`.
+  defp stated(opts, names, default) do
+    case Enum.find(names, &Keyword.has_key?(opts, &1)) do
+      nil -> default
+      name -> Keyword.fetch!(opts, name)
+    end
   end
 
   defp frame(:eci), do: "inertial"
@@ -246,6 +257,21 @@ defmodule Sidereon.Propagator do
     @doc "Return the default numerical integration settings."
     @spec default() :: t()
     def default, do: struct!(__MODULE__, NIF.integration_defaults())
+
+    # Settings for a fit: a struct states every one of them, a keyword list only
+    # those it holds, and the others keep `defaults`, the fit's own.
+    @doc false
+    @spec for_fit(t() | keyword() | nil, map()) :: {:ok, t()} | :error
+    def for_fit(nil, defaults), do: {:ok, struct!(__MODULE__, defaults)}
+    def for_fit(%__MODULE__{} = options, _defaults), do: {:ok, options}
+
+    def for_fit(options, defaults) when is_list(options) do
+      if Keyword.keyword?(options) and Enum.all?(options, fn {key, _value} -> is_map_key(defaults, key) end),
+        do: {:ok, __MODULE__ |> struct!(defaults) |> struct!(options)},
+        else: :error
+    end
+
+    def for_fit(_options, _defaults), do: :error
   end
 
   defmodule VariationalEpoch do
@@ -404,9 +430,11 @@ defmodule Sidereon.Propagator do
   Use the same options as propagate_state/3, including a :context with a
   body-fixed frame provider for tide forces. To retain a continuous interpolant,
   set `dense_output: true` in the `IntegratorOptions` passed under
-  `:integration`. Automatic selection then uses DP54. An explicit DP853
-  dense request returns a propagation error with `kind: :invalid_input`.
-  RK4 returns `nil` for dense output.
+  `:integration` together with `integrator: :dp54` or the method
+  `:dormand_prince_54`. The option does not change the integrator: the automatic
+  selection stays DP853, whose accepted steps are returned without an interpolant,
+  so `dense` is `nil`, as with RK4. An explicit DP853 dense request returns a
+  propagation error with `kind: :invalid_input`.
   """
   @spec propagate_to_with_context(Analytic.state(), number(), keyword()) ::
           {:ok, PropagationResult.t()} | {:error, Forces.PropagationError.t()}
@@ -588,7 +616,6 @@ defmodule Sidereon.Propagator do
 
     case {Keyword.fetch(opts, :integrator), integration} do
       {{:ok, :dp54}, %{method: :automatic}} -> %{integration | method: :dormand_prince_54}
-      {:error, %{method: :automatic, dense_output: true}} -> %{integration | method: :dormand_prince_54}
       _ -> integration
     end
   end

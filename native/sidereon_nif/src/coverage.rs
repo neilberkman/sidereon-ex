@@ -18,7 +18,7 @@ fn satellites_from_maps<'a>(env: Env<'a>, tle_maps: Vec<Term<'a>>) -> NifResult<
     let mut satellites = Vec::with_capacity(tle_maps.len());
     for tle_map in tle_maps {
         let elements = elements_from_map(env, tle_map)?;
-        let satellite = Satellite::from_elements_with_opsmode(&elements, OpsMode::Afspc)
+        let satellite = Satellite::from_elements_with_opsmode(&elements, OpsMode::default())
             .map_err(|error| sgp4_rustler_error(env, &error, None))?;
         satellites.push(satellite);
     }
@@ -265,7 +265,7 @@ fn coverage_look_angles_detailed<'a>(
     let mut satellites = Vec::with_capacity(tle_maps.len());
     for tle_map in tle_maps {
         let elements = elements_from_map(env, tle_map)?;
-        match Satellite::from_elements_with_opsmode(&elements, OpsMode::Afspc) {
+        match Satellite::from_elements_with_opsmode(&elements, OpsMode::default()) {
             Ok(satellite) => {
                 satellites.push(satellite);
                 satellite_results.push(Ok(()));

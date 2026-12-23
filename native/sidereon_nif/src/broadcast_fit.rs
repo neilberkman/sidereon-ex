@@ -125,14 +125,13 @@ impl From<BroadcastFitOptions> for BroadcastFitOptionsTerm {
 
 impl From<BroadcastFitOptionsTerm> for BroadcastFitOptions {
     fn from(opts: BroadcastFitOptionsTerm) -> Self {
-        let mut out = Self::for_message(opts.message.into());
-        out.fit_interval_s = opts.fit_interval_s;
-        out.sample_step_s = opts.sample_step_s;
-        out.ftol = opts.ftol;
-        out.xtol = opts.xtol;
-        out.gtol = opts.gtol;
-        out.max_nfev = opts.max_nfev;
-        out
+        Self::for_message(opts.message.into())
+            .with_fit_interval_s(opts.fit_interval_s)
+            .with_sample_step_s(opts.sample_step_s)
+            .with_ftol(opts.ftol)
+            .with_xtol(opts.xtol)
+            .with_gtol(opts.gtol)
+            .with_max_nfev(opts.max_nfev)
     }
 }
 

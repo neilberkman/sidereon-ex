@@ -5,6 +5,7 @@ defmodule Sidereon.GeodeticTimeSeries do
   Epochs are decimal years. Positions are metres in the selected frame.
   """
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.NIF
   alias Sidereon.NifCall
 
@@ -26,16 +27,20 @@ defmodule Sidereon.GeodeticTimeSeries do
   defmodule MidasOptions do
     @moduledoc """
     Options for the MIDAS velocity estimator.
+
+    A field left at `nil` takes the default of `sidereon-core`:
+    `dominant_period_years` `1.0`, `period_tolerance_years` `0.001`,
+    `min_pairs` `3`.
     """
 
-    defstruct dominant_period_years: 1.0,
-              period_tolerance_years: 0.001,
-              min_pairs: 3
+    defstruct dominant_period_years: nil,
+              period_tolerance_years: nil,
+              min_pairs: nil
 
     @type t :: %__MODULE__{
-            dominant_period_years: float(),
-            period_tolerance_years: float(),
-            min_pairs: pos_integer()
+            dominant_period_years: float() | nil,
+            period_tolerance_years: float() | nil,
+            min_pairs: pos_integer() | nil
           }
   end
 
@@ -111,13 +116,16 @@ defmodule Sidereon.GeodeticTimeSeries do
   defmodule TrajectoryFitOptions do
     @moduledoc """
     Least-squares controls for trajectory fitting.
+
+    A field left at `nil` takes the default of `sidereon-core`:
+    `f_scale_m` `1.0`.
     """
 
-    defstruct loss: :linear, f_scale_m: 1.0, max_nfev: nil
+    defstruct loss: :linear, f_scale_m: nil, max_nfev: nil
 
     @type t :: %__MODULE__{
             loss: :linear | :soft_l1 | :huber | :cauchy | :arctan,
-            f_scale_m: float(),
+            f_scale_m: float() | nil,
             max_nfev: pos_integer() | nil
           }
   end
@@ -147,21 +155,25 @@ defmodule Sidereon.GeodeticTimeSeries do
   defmodule StepDetectionOptions do
     @moduledoc """
     Options for displacement step detection.
+
+    A field left at `nil` takes the default of `sidereon-core`:
+    `window_years` `0.75`, `score_threshold` `8.0`, `min_offset_m` `1.0e-4`,
+    `min_samples_each_side` `4`, `min_separation_years` `0.25`.
     """
 
-    defstruct window_years: 0.75,
-              score_threshold: 8.0,
-              min_offset_m: 1.0e-4,
-              min_samples_each_side: 4,
-              min_separation_years: 0.25,
+    defstruct window_years: nil,
+              score_threshold: nil,
+              min_offset_m: nil,
+              min_samples_each_side: nil,
+              min_separation_years: nil,
               midas: %MidasOptions{}
 
     @type t :: %__MODULE__{
-            window_years: float(),
-            score_threshold: float(),
-            min_offset_m: float(),
-            min_samples_each_side: pos_integer(),
-            min_separation_years: float(),
+            window_years: float() | nil,
+            score_threshold: float() | nil,
+            min_offset_m: float() | nil,
+            min_samples_each_side: pos_integer() | nil,
+            min_separation_years: float() | nil,
             midas: MidasOptions.t()
           }
   end
@@ -336,9 +348,9 @@ defmodule Sidereon.GeodeticTimeSeries do
 
   defp midas_options(opts) do
     {
-      Map.get(opts, :dominant_period_years, 1.0) / 1.0,
-      Map.get(opts, :period_tolerance_years, 0.001) / 1.0,
-      Map.get(opts, :min_pairs, 3)
+      CoreDefaults.option(opts, :dominant_period_years, :midas, :dominant_period_years) / 1.0,
+      CoreDefaults.option(opts, :period_tolerance_years, :midas, :period_tolerance_years) / 1.0,
+      CoreDefaults.option(opts, :min_pairs, :midas, :min_pairs)
     }
   end
 
@@ -354,7 +366,7 @@ defmodule Sidereon.GeodeticTimeSeries do
   defp trajectory_fit_options(opts) do
     {
       Map.get(opts, :loss, :linear) |> to_string(),
-      Map.get(opts, :f_scale_m, 1.0) / 1.0,
+      CoreDefaults.option(opts, :f_scale_m, :trajectory_fit, :f_scale_m) / 1.0,
       Map.get(opts, :max_nfev)
     }
   end
@@ -365,11 +377,11 @@ defmodule Sidereon.GeodeticTimeSeries do
 
   defp step_options(opts) do
     {
-      Map.get(opts, :window_years, 0.75) / 1.0,
-      Map.get(opts, :score_threshold, 8.0) / 1.0,
-      Map.get(opts, :min_offset_m, 1.0e-4) / 1.0,
-      Map.get(opts, :min_samples_each_side, 4),
-      Map.get(opts, :min_separation_years, 0.25) / 1.0,
+      CoreDefaults.option(opts, :window_years, :step_detection, :window_years) / 1.0,
+      CoreDefaults.option(opts, :score_threshold, :step_detection, :score_threshold) / 1.0,
+      CoreDefaults.option(opts, :min_offset_m, :step_detection, :min_offset_m) / 1.0,
+      CoreDefaults.option(opts, :min_samples_each_side, :step_detection, :min_samples_each_side),
+      CoreDefaults.option(opts, :min_separation_years, :step_detection, :min_separation_years) / 1.0,
       midas_options(Map.get(opts, :midas, %{}))
     }
   end

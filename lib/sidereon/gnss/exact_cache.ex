@@ -12,14 +12,11 @@ defmodule Sidereon.GNSS.ExactCache do
   and interpret the authenticated provenance before use.
   """
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.Distribution.ProductIdentity
   alias Sidereon.NIF
 
   @control_directory ".sidereon-cache-v3"
-  @default_poll_interval_ms 50
-  @default_heartbeat_interval_ms 5_000
-  @default_liveness_timeout_ms 30_000
-  @default_wait_timeout_ms 1_800_000
   @max_duration_ms 18_446_744_073_709_551_615
   @single_flight_option_keys [
     :poll_interval_ms,
@@ -270,13 +267,13 @@ defmodule Sidereon.GNSS.ExactCache do
 
   defp duration_options(opts) do
     with {:ok, poll_interval_ms} <-
-           duration_option(opts, :poll_interval_ms, @default_poll_interval_ms),
+           duration_option(opts, :poll_interval_ms, CoreDefaults.get(:single_flight, :poll_interval_ms)),
          {:ok, heartbeat_interval_ms} <-
-           duration_option(opts, :heartbeat_interval_ms, @default_heartbeat_interval_ms),
+           duration_option(opts, :heartbeat_interval_ms, CoreDefaults.get(:single_flight, :heartbeat_interval_ms)),
          {:ok, liveness_timeout_ms} <-
-           duration_option(opts, :liveness_timeout_ms, @default_liveness_timeout_ms),
+           duration_option(opts, :liveness_timeout_ms, CoreDefaults.get(:single_flight, :liveness_timeout_ms)),
          {:ok, wait_timeout_ms} <-
-           duration_option(opts, :wait_timeout_ms, @default_wait_timeout_ms),
+           duration_option(opts, :wait_timeout_ms, CoreDefaults.get(:single_flight, :wait_timeout_ms)),
          :ok <- validate_liveness(heartbeat_interval_ms, liveness_timeout_ms) do
       {:ok, {poll_interval_ms, heartbeat_interval_ms, liveness_timeout_ms, wait_timeout_ms}}
     end

@@ -257,8 +257,8 @@ defmodule Sidereon.GNSS.PreciseEphemeris.Interpolant do
     * an arc of three nodes, or of four or more nodes whose last two intervals
       differ, can be refitted when the store opens, which can change its clocks
       in the last bits; other arcs keep their stored coefficients;
-    * the stores keep no product epoch grid, so `extrapolate: false` has no
-      effect on them.
+    * the stores keep no product epoch grid, so an epoch
+      outside the span is evaluated with either value of `:extrapolate`.
 
   To read linear clocks, parse the SP3 product again and write a new store from
   it with `artifact_bytes/2`.
@@ -668,9 +668,9 @@ defmodule Sidereon.GNSS.PreciseEphemeris.Interpolant do
   or reopened product store. A scalar that uniquely identifies a UTC or GLO
   SP3 record uses the record's epoch. Use `position_at_epoch_query/3` to
   supply a subsecond epoch independently of the scalar grid.
-  `extrapolate: false` reports gaps outside the retained span for parsed
-  products, sample sources, cached interpolants and reopened stores that
-  retain the product grid.
+  An epoch outside the retained span is reported as a gap for parsed products,
+  sample sources, cached interpolants and reopened stores that retain the
+  product grid. `extrapolate: true` evaluates it beyond the span instead.
   """
   @spec states_at_j2000_s(source(), [String.t()], [number()]) :: {:ok, StateBatch.t()} | {:error, term()}
   @spec states_at_j2000_s(source(), [String.t()], [number()], keyword()) :: {:ok, StateBatch.t()} | {:error, term()}
@@ -680,7 +680,7 @@ defmodule Sidereon.GNSS.PreciseEphemeris.Interpolant do
          {:ok, sat_terms} <- satellite_terms(satellites) do
       epochs = Enum.map(epochs_j2000_s, &(&1 / 1.0))
       sp3_civil_grid = Keyword.get(opts, :epoch_grid) == :sp3_civil
-      extrapolate = Keyword.get(opts, :extrapolate, true) == true
+      extrapolate = Keyword.get(opts, :extrapolate, false) == true
 
       case NIF.observable_states_at_j2000_s(handle, sat_terms, epochs, sp3_civil_grid, extrapolate) do
         {:ok, tuple} -> {:ok, StateBatch.from_nif_tuple(tuple)}

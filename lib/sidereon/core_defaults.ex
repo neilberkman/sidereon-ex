@@ -1,0 +1,62 @@
+defmodule Sidereon.CoreDefaults do
+  @moduledoc false
+
+  # The default of an option the caller leaves out is the core's. The values are
+  # read once from `Sidereon.NIF.core_option_defaults/0`, one map per option set.
+
+  alias Sidereon.NIF
+
+  @doc "The defaults of one option set."
+  @spec group(atom()) :: map()
+  def group(name), do: Map.fetch!(all(), name)
+
+  @doc "The default of one option."
+  @spec get(atom(), atom()) :: term()
+  def get(group, key), do: group |> group() |> Map.fetch!(key)
+
+  @doc """
+  The value of an option in a map or an options struct, or its default if it is
+  absent or `nil`. `keys` is the name of the option, or its names in the order in
+  which they are read.
+  """
+  @spec option(map(), atom() | [atom()], atom(), atom()) :: term()
+  def option(options, keys, group, key) do
+    keys
+    |> List.wrap()
+    |> Enum.find_value(&present(options, &1))
+    |> case do
+      {:ok, value} -> value
+      nil -> get(group, key)
+    end
+  end
+
+  defp present(options, key) do
+    case options do
+      %{^key => value} when not is_nil(value) -> {:ok, value}
+      _ -> nil
+    end
+  end
+
+  @doc "Replace the `nil` fields of an options struct that have a core default."
+  @spec fill(options, atom()) :: options when options: struct()
+  def fill(%_{} = options, group) do
+    Enum.reduce(group(group), options, fn {key, value}, acc ->
+      case acc do
+        %{^key => nil} -> Map.replace!(acc, key, value)
+        _ -> acc
+      end
+    end)
+  end
+
+  defp all do
+    case :persistent_term.get(__MODULE__, nil) do
+      nil ->
+        defaults = NIF.core_option_defaults()
+        :persistent_term.put(__MODULE__, defaults)
+        defaults
+
+      defaults ->
+        defaults
+    end
+  end
+end

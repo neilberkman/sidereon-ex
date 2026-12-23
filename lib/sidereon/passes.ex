@@ -76,7 +76,7 @@ defmodule Sidereon.Passes do
       * `:step_seconds` - maximum sampling interval in seconds (default `4320`)
       * `:time_tolerance_seconds` - event refinement tolerance in seconds
         (default `0.0`, which selects the orbital-period search)
-      * `:opsmode` - SGP4 operation mode, `:afspc` (default) or `:improved`.
+      * `:opsmode` - SGP4 operation mode, `:improved` (default) or `:afspc`.
         The pass search builds the satellite with this opsmode, so passes are
         consistent with `Sidereon.look_angle/4` under the same opsmode.
 
@@ -377,7 +377,7 @@ defmodule Sidereon.Passes do
            {:ok, elevation_mask_deg} <- optional_finite_number(opts, :elevation_mask_deg, 0.0),
            {:ok, step_seconds} <- optional_positive_integer(opts, :step_seconds, 4320),
            {:ok, time_tolerance_seconds} <- optional_finite_number(opts, :time_tolerance_seconds, 0.0),
-           {:ok, opsmode} <- optional_opsmode(opts, :opsmode, :afspc) do
+           {:ok, opsmode} <- optional_opsmode(opts, :opsmode) do
         {:ok,
          %{
            min_elevation: min_elevation,
@@ -424,11 +424,10 @@ defmodule Sidereon.Passes do
     end
   end
 
-  defp optional_opsmode(opts, key, default) do
-    case Keyword.fetch(opts, key) do
-      {:ok, value} when value in @allowed_opsmodes -> {:ok, value}
-      {:ok, _value} -> {:error, {:invalid_option, key}}
-      :error -> {:ok, default}
+  defp optional_opsmode(opts, key) do
+    case SGP4.opsmode_option(opts) do
+      value when value in @allowed_opsmodes -> {:ok, value}
+      _value -> {:error, {:invalid_option, key}}
     end
   end
 
@@ -520,7 +519,7 @@ defmodule Sidereon.Passes do
          {:ok, time_tolerance_seconds} <-
            optional_finite_float_opt(opts, :time_tolerance_seconds, 0.0),
          {:ok, opsmode} <-
-           Terms.member(Keyword.get(opts, :opsmode, :improved), @allowed_opsmodes, fn v ->
+           Terms.member(SGP4.opsmode_option(opts), @allowed_opsmodes, fn v ->
              {:invalid_option, {:opsmode, v}}
            end),
          {:ok, validity} <-
@@ -554,7 +553,7 @@ defmodule Sidereon.Passes do
              on_error: &format_option_error/1
            ),
          {:ok, opsmode} <-
-           Terms.member(Keyword.get(opts, :opsmode, :improved), @allowed_opsmodes, fn v ->
+           Terms.member(SGP4.opsmode_option(opts), @allowed_opsmodes, fn v ->
              {:invalid_option, {:opsmode, v}}
            end),
          {:ok, validity} <-

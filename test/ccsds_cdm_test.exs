@@ -286,11 +286,11 @@ defmodule Sidereon.CCSDS.CDMTest do
     end
   end
 
-  describe "to_collision_params/1" do
+  describe "to_collision_params/2" do
     test "produces valid input for Collision.probability/1", %{cdm: cdm} do
       # Override HBR since fixture doesn't have one in COMMENT
       cdm = %{cdm | hard_body_radius_m: 20.0}
-      params = CDM.to_collision_params(cdm)
+      assert {:ok, params} = CDM.to_collision_params(cdm)
 
       assert is_tuple(params.r1)
       assert is_tuple(params.v1)
@@ -308,17 +308,26 @@ defmodule Sidereon.CCSDS.CDMTest do
       assert_in_delta params.hard_body_radius_km, 0.020, 1.0e-6
     end
 
-    test "default HBR when CDM has none", %{cdm: cdm} do
-      params = CDM.to_collision_params(cdm)
-      # Default is 15m = 0.015 km
-      assert_in_delta params.hard_body_radius_km, 0.015, 1.0e-6
+    test "a message without a radius needs one from the caller", %{cdm: cdm} do
+      assert {:error, :missing_hard_body_radius} = CDM.to_collision_params(cdm)
+      assert {:error, :missing_hard_body_radius} = CDM.to_collision_params(cdm, hard_body_radius_m: nil)
+      assert {:ok, %{hard_body_radius_km: 0.015}} = CDM.to_collision_params(cdm, hard_body_radius_m: 15)
+
+      # A stated radius comes before the one of the message.
+      stated = %{cdm | hard_body_radius_m: 20.0}
+      assert {:ok, %{hard_body_radius_km: 0.015}} = CDM.to_collision_params(stated, hard_body_radius_m: 15.0)
+
+      for refused <- [0.0, -1.0, :large, "15", Integer.pow(10, 400)] do
+        assert {:error, {:invalid_option, :hard_body_radius_m}} =
+                 CDM.to_collision_params(cdm, hard_body_radius_m: refused)
+      end
     end
 
     test "CDM -> Pc pipeline produces physically reasonable Pc", %{cdm: cdm} do
       # CDM states Pc = 4.835e-05 (JSPOC FOSTER-1992)
       cdm = %{cdm | hard_body_radius_m: 20.0}
-      params = CDM.to_collision_params(cdm)
-      {:ok, result} = Sidereon.Collision.probability(params)
+      {:ok, params} = CDM.to_collision_params(cdm)
+      {:ok, result} = Sidereon.Collision.probability(params, method: :equal_area)
 
       assert result.pc > 1.0e-9 and result.pc < 1.0e-4
       assert_in_delta result.miss_km, 0.716, 0.001

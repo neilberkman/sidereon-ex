@@ -71,13 +71,11 @@ defmodule Sidereon.Atmosphere do
   For operational use, fetch current indices from NOAA/SWPC or CelesTrak.
   """
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.SpaceWeather.ApHistory
   alias Sidereon.UtcDateTime
   alias Sidereon.Validation.Numbers
 
-  @default_f107 150.0
-  @default_f107a 150.0
-  @default_ap 4.0
   @allowed_options [:f107, :f107a, :ap, :ap_array]
   @max_altitude_km 1000.0
 
@@ -117,9 +115,9 @@ defmodule Sidereon.Atmosphere do
     - `datetime` - observation time as `DateTime` or `{{y,m,d},{h,m,s}}` tuple
       (calendar date with day of year in `1..=366`)
     - `opts` - keyword list of optional non-negative finite space weather indices:
-      - `:f107` - daily 10.7 cm solar radio flux (default #{@default_f107})
-      - `:f107a` - 81-day average of F10.7 (default #{@default_f107a})
-      - `:ap` - daily geomagnetic Ap index (default #{@default_ap})
+      - `:f107` - daily 10.7 cm solar radio flux (default 150.0)
+      - `:f107a` - 81-day average of F10.7 (default 150.0)
+      - `:ap` - daily geomagnetic Ap index (default 4.0)
       - `:ap_array` - optional 7-element 3-hour geomagnetic Ap history list (as
         returned by `Sidereon.SpaceWeather.ap_array_at/2`) or
         `Sidereon.SpaceWeather.ApHistory` struct (as returned by
@@ -271,9 +269,9 @@ defmodule Sidereon.Atmosphere do
   defp validate_options(opts) when is_list(opts) do
     if Keyword.keyword?(opts) do
       with :ok <- validate_option_keys(opts),
-           {:ok, f107} <- optional_number(opts, :f107, @default_f107),
-           {:ok, f107a} <- optional_number(opts, :f107a, @default_f107a),
-           {:ok, ap} <- optional_number(opts, :ap, @default_ap),
+           {:ok, f107} <- optional_number(opts, :f107, CoreDefaults.get(:space_weather, :f107)),
+           {:ok, f107a} <- optional_number(opts, :f107a, CoreDefaults.get(:space_weather, :f107a)),
+           {:ok, ap} <- optional_number(opts, :ap, CoreDefaults.get(:space_weather, :ap)),
            {:ok, ap_array} <- optional_ap_array(opts) do
         {:ok, %{f107: f107, f107a: f107a, ap: ap, ap_array: ap_array}}
       end

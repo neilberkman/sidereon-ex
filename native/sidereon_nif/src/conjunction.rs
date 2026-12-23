@@ -10,7 +10,7 @@ use sidereon_core::astro::tca::{
     TcaCatalogEntry, TcaCatalogHit, TcaCatalogSatelliteError, TcaCatalogScreeningOptions,
     TcaCatalogScreeningReport, TcaCatalogStageCounts, TcaConjunction, TcaFinderOptions,
     TcaPcOptions, TcaScreeningConjunctionHit, TcaScreeningHit, TcaTle, TcaWindow,
-    DEFAULT_CATALOG_GRID_MEMORY_BYTES, DEFAULT_TCA_POSITION_COVARIANCE_KM2,
+    DEFAULT_CATALOG_GRID_MEMORY_BYTES,
 };
 use sidereon_core::astro::tle;
 
@@ -37,10 +37,9 @@ fn tuple3(v: [f64; 3]) -> Vec3 {
 }
 
 fn finder_options(coarse_step_seconds: f64, time_tolerance_seconds: f64) -> TcaFinderOptions {
-    let mut options = TcaFinderOptions::default();
-    options.coarse_step_seconds = coarse_step_seconds;
-    options.time_tolerance_seconds = time_tolerance_seconds;
-    options
+    TcaFinderOptions::default()
+        .with_coarse_step_seconds(coarse_step_seconds)
+        .with_time_tolerance_seconds(time_tolerance_seconds)
 }
 
 fn tca_window(
@@ -87,14 +86,11 @@ fn pc_options(
     primary_covariance_km2: Option<Vec<Vec<f64>>>,
     secondary_covariance_km2: Option<Vec<Vec<f64>>>,
 ) -> NifResult<TcaPcOptions> {
-    let method = method_from_atom(method)?;
-    let primary = mat3(primary_covariance_km2)?.unwrap_or(DEFAULT_TCA_POSITION_COVARIANCE_KM2);
-    let secondary = mat3(secondary_covariance_km2)?.unwrap_or(DEFAULT_TCA_POSITION_COVARIANCE_KM2);
-    Ok(TcaPcOptions::with_covariances(
+    Ok(TcaPcOptions::from_optional_covariances(
         hard_body_radius_km,
-        method,
-        primary,
-        secondary,
+        method_from_atom(method)?,
+        mat3(primary_covariance_km2)?,
+        mat3(secondary_covariance_km2)?,
     ))
 }
 

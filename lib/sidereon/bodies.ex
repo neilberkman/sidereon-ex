@@ -20,6 +20,7 @@ defmodule Sidereon.Bodies do
   tuple.
   """
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.NIF
   alias Sidereon.UtcDateTime
 
@@ -89,7 +90,7 @@ defmodule Sidereon.Bodies do
 
     * `:elevation_threshold_deg` - crossing threshold (default `-0.833`, the
       standard upper-limb-on-the-horizon convention).
-    * `:step_seconds` - event-finder scan step (default `600.0`).
+    * `:step_seconds` - event-finder scan step (default `300.0`).
     * `:time_tolerance_seconds` - crossing-time refinement tolerance (default
       `1.0`).
 
@@ -106,9 +107,9 @@ defmodule Sidereon.Bodies do
       alt,
       UtcDateTime.to_nif_tuple(start_time),
       UtcDateTime.to_nif_tuple(end_time),
-      Keyword.get(opts, :elevation_threshold_deg, -0.833) / 1.0,
-      Keyword.get(opts, :step_seconds, 600.0) / 1.0,
-      Keyword.get(opts, :time_tolerance_seconds, 1.0) / 1.0
+      Keyword.get(opts, :elevation_threshold_deg, CoreDefaults.get(:moon_events, :elevation_threshold_deg)) / 1.0,
+      Keyword.get(opts, :step_seconds, CoreDefaults.get(:moon_events, :step_seconds)) / 1.0,
+      Keyword.get(opts, :time_tolerance_seconds, CoreDefaults.get(:moon_events, :time_tolerance_seconds)) / 1.0
     )
     |> decode_events()
   end
@@ -118,7 +119,7 @@ defmodule Sidereon.Bodies do
 
   ## Options
 
-    * `:step_seconds` - event-finder scan step (default `600.0`).
+    * `:step_seconds` - event-finder scan step (default `300.0`).
     * `:time_tolerance_seconds` - crossing-time refinement tolerance (default
       `1.0`).
 
@@ -135,8 +136,8 @@ defmodule Sidereon.Bodies do
       alt,
       UtcDateTime.to_nif_tuple(start_time),
       UtcDateTime.to_nif_tuple(end_time),
-      Keyword.get(opts, :step_seconds, 600.0) / 1.0,
-      Keyword.get(opts, :time_tolerance_seconds, 1.0) / 1.0
+      Keyword.get(opts, :step_seconds, CoreDefaults.get(:moon_events, :step_seconds)) / 1.0,
+      Keyword.get(opts, :time_tolerance_seconds, CoreDefaults.get(:moon_events, :time_tolerance_seconds)) / 1.0
     )
     |> decode_events()
   end

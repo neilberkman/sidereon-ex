@@ -38,6 +38,7 @@ defmodule Sidereon.CCSDS.CDM do
   alias Sidereon.CCSDS.Error
   alias Sidereon.NIF
   alias Sidereon.UtcDateTime
+  alias Sidereon.Validation.Numbers
 
   defmodule OdParameters do
     @moduledoc """
@@ -408,9 +409,37 @@ defmodule Sidereon.CCSDS.CDM do
 
   @doc """
   Convert a parsed CDM to inputs for `Sidereon.Collision.probability/1`.
+
+  ## Options
+
+    * `:hard_body_radius_m` - the combined hard-body radius in metres. A stated
+      one replaces the radius of the message.
+
+  Returns `{:ok, params}`, or `{:error, :missing_hard_body_radius}` when neither
+  the message nor the option states a radius. A radius that is not a positive
+  number returns `{:error, {:invalid_option, :hard_body_radius_m}}`.
   """
-  @spec to_collision_params(t()) :: map()
-  def to_collision_params(%__MODULE__{} = cdm) do
+  @spec to_collision_params(t(), keyword()) ::
+          {:ok, map()} | {:error, :missing_hard_body_radius | {:invalid_option, :hard_body_radius_m}}
+  def to_collision_params(%__MODULE__{} = cdm, opts \\ []) do
+    stated = Keyword.get(opts, :hard_body_radius_m)
+    radius = if is_nil(stated), do: cdm.hard_body_radius_m, else: stated
+
+    with {:ok, hard_body_radius_m} <- hard_body_radius(radius) do
+      {:ok, collision_params(cdm, hard_body_radius_m)}
+    end
+  end
+
+  defp hard_body_radius(nil), do: {:error, :missing_hard_body_radius}
+
+  defp hard_body_radius(radius) do
+    case Numbers.finite_float(radius) do
+      {:ok, value} when value > 0.0 -> {:ok, value}
+      _ -> {:error, {:invalid_option, :hard_body_radius_m}}
+    end
+  end
+
+  defp collision_params(cdm, hard_body_radius_m) do
     {r1, v1} = cdm.object1.state
     {r2, v2} = cdm.object2.state
 
@@ -426,8 +455,6 @@ defmodule Sidereon.CCSDS.CDM do
     cov1_km2 = m2_to_km2(cov1_eci)
     cov2_km2 = m2_to_km2(cov2_eci)
 
-    hbr_km = (cdm.hard_body_radius_m || 15.0) / 1000.0
-
     %{
       r1: r1,
       v1: v1,
@@ -435,7 +462,7 @@ defmodule Sidereon.CCSDS.CDM do
       r2: r2,
       v2: v2,
       cov2: cov2_km2,
-      hard_body_radius_km: hbr_km
+      hard_body_radius_km: hard_body_radius_m / 1000.0
     }
   end
 

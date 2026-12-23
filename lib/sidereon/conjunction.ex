@@ -8,14 +8,12 @@ defmodule Sidereon.Conjunction do
   uses the core fixed-step default: `60.0` s step or `1.0e-3` s tolerance).
   """
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.Elements
   alias Sidereon.NIF
   alias Sidereon.NifCall
   alias Sidereon.SGP4
   alias Sidereon.Validation.{Numbers, Options, Terms}
-
-  @default_coarse_step_seconds 0.0
-  @default_time_tolerance_seconds 0.0
 
   @type split_jd :: {number(), number()}
   @type vec3 :: {float(), float(), float()}
@@ -43,15 +41,16 @@ defmodule Sidereon.Conjunction do
     One named satellite entry in an all-against-all TCA catalog screen.
 
     `elements` may be a `%Sidereon.Elements{}` struct or a `{line1, line2}` TLE
-    line pair. `opsmode` defaults to `:improved` (matching `sidereon-core`).
+    line pair. `opsmode` is `:improved` or
+    `:afspc`; `nil`, the default, takes the default of `sidereon-core`, `:improved`.
     """
     @enforce_keys [:name, :elements]
-    defstruct [:name, :elements, opsmode: :improved]
+    defstruct [:name, :elements, :opsmode]
 
     @type t :: %__MODULE__{
             name: String.t(),
             elements: Sidereon.Elements.t() | {String.t(), String.t()},
-            opsmode: :improved | :afspc
+            opsmode: :improved | :afspc | nil
           }
   end
 
@@ -59,14 +58,17 @@ defmodule Sidereon.Conjunction do
     @moduledoc """
     Configuration for `screen_tca_catalog_serial/4` and
     `screen_tca_catalog_parallel/4`.
+
+    A field left at `nil` takes the default of `sidereon-core`:
+    `coarse_step_seconds` `0.0`, `time_tolerance_seconds` `0.0`.
     """
-    defstruct coarse_step_seconds: 0.0,
-              time_tolerance_seconds: 0.0,
+    defstruct coarse_step_seconds: nil,
+              time_tolerance_seconds: nil,
               max_grid_memory_bytes: nil
 
     @type t :: %__MODULE__{
-            coarse_step_seconds: float(),
-            time_tolerance_seconds: float(),
+            coarse_step_seconds: float() | nil,
+            time_tolerance_seconds: float() | nil,
             max_grid_memory_bytes: pos_integer() | nil
           }
   end
@@ -544,17 +546,17 @@ defmodule Sidereon.Conjunction do
   end
 
   defp encode_catalog_entry(%TcaCatalogEntry{name: name, elements: elements, opsmode: opsmode}, idx)
-       when is_binary(name) and opsmode in [:improved, :afspc] do
+       when is_binary(name) and opsmode in [nil, :improved, :afspc] do
     encode_catalog_source(name, elements, opsmode, idx)
   end
 
   defp encode_catalog_entry(%Elements{} = elements, idx) do
     name = elements.object_name || elements.catalog_number || "SAT-#{idx}"
-    encode_catalog_source(name, elements, :improved, idx)
+    encode_catalog_source(name, elements, nil, idx)
   end
 
   defp encode_catalog_entry({name, elements}, idx) when is_binary(name) do
-    encode_catalog_source(name, elements, :improved, idx)
+    encode_catalog_source(name, elements, nil, idx)
   end
 
   defp encode_catalog_entry(other, idx), do: {:error, {:invalid_catalog_entry, idx, other}}
@@ -590,8 +592,8 @@ defmodule Sidereon.Conjunction do
         case validated do
           %TcaCatalogScreeningOptions{} = s ->
             [
-              coarse_step_seconds: s.coarse_step_seconds,
-              time_tolerance_seconds: s.time_tolerance_seconds,
+              coarse_step_seconds: CoreDefaults.option(s, :coarse_step_seconds, :tca, :coarse_step_seconds),
+              time_tolerance_seconds: CoreDefaults.option(s, :time_tolerance_seconds, :tca, :time_tolerance_seconds),
               max_grid_memory_bytes: s.max_grid_memory_bytes
             ]
 
@@ -622,9 +624,9 @@ defmodule Sidereon.Conjunction do
 
   defp finder_options(opts) do
     with {:ok, coarse_step_seconds} <-
-           non_negative_number(opts, :coarse_step_seconds, @default_coarse_step_seconds),
+           non_negative_number(opts, :coarse_step_seconds, CoreDefaults.get(:tca, :coarse_step_seconds)),
          {:ok, time_tolerance_seconds} <-
-           non_negative_number(opts, :time_tolerance_seconds, @default_time_tolerance_seconds) do
+           non_negative_number(opts, :time_tolerance_seconds, CoreDefaults.get(:tca, :time_tolerance_seconds)) do
       {:ok,
        %{
          coarse_step_seconds: coarse_step_seconds,
@@ -634,7 +636,7 @@ defmodule Sidereon.Conjunction do
   end
 
   defp pc_options(hard_body_radius_km, opts) do
-    method = Keyword.get(opts, :method, :equal_area)
+    method = Keyword.get(opts, :method, CoreDefaults.get(:collision, :method))
 
     if method in [:equal_area, :numerical, :alfano_2005, :foster_equal_area, :foster_numerical] do
       {:ok,

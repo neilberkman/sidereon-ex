@@ -74,13 +74,13 @@ pub fn ppp_corrections_build<'a>(
     tide_constants: String,
 ) -> NifResult<Term<'a>> {
     let epochs = decode_epochs(epochs)?;
-    let mut options = core::PppCorrectionsOptions::new();
-    options.solid_earth_tide = solid_earth_tide;
-    options.pole_tide = decode_pole_tide(pole_tide);
-    options.ocean_loading = decode_ocean_loading(ocean_loading)?;
-    options.phase_windup = phase_windup;
-    options.satellite_antenna = decode_satellite_antenna_options(satellite_antenna)?;
-    options.code_bias = decode_code_bias(code_bias)?;
+    let options = core::PppCorrectionsOptions::new()
+        .with_solid_earth_tide(solid_earth_tide)
+        .with_pole_tide(decode_pole_tide(pole_tide))
+        .with_ocean_loading(decode_ocean_loading(ocean_loading)?)
+        .with_phase_windup(phase_windup)
+        .with_satellite_antenna(decode_satellite_antenna_options(satellite_antenna)?)
+        .with_code_bias(decode_code_bias(code_bias)?);
     let validity = match validity.as_str() {
         "strict" => ValidityMode::Strict,
         "permissive" => ValidityMode::Permissive,
@@ -266,10 +266,10 @@ pub(crate) fn decode_code_bias(
             per_system: decode_system_obs_pairs(entries)?,
         }),
     };
-    let mut options = core::CodeBiasOptions::new(bias_handle.set.clone());
-    options.used_observables_per_sat = used_observables_per_sat;
-    options.used_observables_default = used_observables_default;
-    options.clock_reference = clock_reference;
+    let options = core::CodeBiasOptions::new(bias_handle.set.clone())
+        .with_used_observables_per_sat(used_observables_per_sat)
+        .with_used_observables_default(used_observables_default)
+        .with_clock_reference(clock_reference);
     Ok(Some(options))
 }
 

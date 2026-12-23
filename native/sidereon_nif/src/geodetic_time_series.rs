@@ -179,11 +179,10 @@ fn samples(values: Vec<SampleTerm>) -> NifResult<Vec<PositionSample>> {
 fn midas_options(
     (dominant_period_years, period_tolerance_years, min_pairs): MidasOptionsTerm,
 ) -> MidasOptions {
-    let mut options = MidasOptions::default();
-    options.dominant_period_years = dominant_period_years;
-    options.period_tolerance_years = period_tolerance_years;
-    options.min_pairs = min_pairs;
-    options
+    MidasOptions::default()
+        .with_dominant_period_years(dominant_period_years)
+        .with_period_tolerance_years(period_tolerance_years)
+        .with_min_pairs(min_pairs)
 }
 
 fn trajectory_model(
@@ -198,24 +197,16 @@ fn trajectory_model(
 }
 
 fn loss(kind: &str) -> NifResult<Loss> {
-    match kind {
-        "linear" => Ok(Loss::Linear),
-        "soft_l1" => Ok(Loss::SoftL1),
-        "huber" => Ok(Loss::Huber),
-        "cauchy" => Ok(Loss::Cauchy),
-        "arctan" => Ok(Loss::Arctan),
-        _ => Err(Error::Term(Box::new("unknown trajectory loss"))),
-    }
+    Loss::from_label(kind).ok_or_else(|| Error::Term(Box::new("unknown trajectory loss")))
 }
 
 fn fit_options(
     (loss_kind, f_scale_m, max_nfev): TrajectoryFitOptionsTerm,
 ) -> NifResult<TrajectoryFitOptions> {
-    let mut options = TrajectoryFitOptions::default();
-    options.loss = loss(&loss_kind)?;
-    options.f_scale_m = f_scale_m;
-    options.max_nfev = max_nfev;
-    Ok(options)
+    Ok(TrajectoryFitOptions::default()
+        .with_loss(loss(&loss_kind)?)
+        .with_f_scale_m(f_scale_m)
+        .with_max_nfev(max_nfev))
 }
 
 fn step_options(
@@ -228,14 +219,13 @@ fn step_options(
         midas,
     ): StepOptionsTerm,
 ) -> StepDetectionOptions {
-    let mut options = StepDetectionOptions::default();
-    options.window_years = window_years;
-    options.score_threshold = score_threshold;
-    options.min_offset_m = min_offset_m;
-    options.min_samples_each_side = min_samples_each_side;
-    options.min_separation_years = min_separation_years;
-    options.midas = midas_options(midas);
-    options
+    StepDetectionOptions::default()
+        .with_window_years(window_years)
+        .with_score_threshold(score_threshold)
+        .with_min_offset_m(min_offset_m)
+        .with_min_samples_each_side(min_samples_each_side)
+        .with_min_separation_years(min_separation_years)
+        .with_midas(midas_options(midas))
 }
 
 fn network_frame(

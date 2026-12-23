@@ -3123,6 +3123,8 @@ defmodule Sidereon.NIF do
 
   def core_defaults, do: :erlang.nif_error(:nif_not_loaded)
 
+  def core_option_defaults, do: :erlang.nif_error(:nif_not_loaded)
+
   def constellation_from_celestrak_omm(_system_letter, _omms), do: :erlang.nif_error(:nif_not_loaded)
 
   def constellation_from_celestrak_json(_system_letter, _json), do: :erlang.nif_error(:nif_not_loaded)
@@ -3578,6 +3580,8 @@ defmodule Sidereon.NIF do
 
   def geoid_grid_ellipsoidal_height_rad(_handle, _orthometric_height_m, _lat_rad, _lon_rad),
     do: :erlang.nif_error(:nif_not_loaded)
+
+  def sgp4_default_opsmode, do: :erlang.nif_error(:nif_not_loaded)
 
   def sgp4_propagate_batch(_tle_maps, _times_minutes, _opsmode), do: :erlang.nif_error(:nif_not_loaded)
 
@@ -4179,6 +4183,8 @@ defmodule Sidereon.NIF do
 
   def force_earth_acceleration_with_sun_moon(_description, _state, _sun, _moon), do: :erlang.nif_error(:nif_not_loaded)
 
+  def orbit_fit_integration_defaults, do: :erlang.nif_error(:nif_not_loaded)
+  def orbit_parameter_fit_integration_defaults, do: :erlang.nif_error(:nif_not_loaded)
   def integration_defaults, do: :erlang.nif_error(:nif_not_loaded)
   def variational_epoch_from_tdb_seconds(_initial, _target), do: :erlang.nif_error(:nif_not_loaded)
 

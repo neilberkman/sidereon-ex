@@ -192,47 +192,48 @@ impl TryFrom<Options> for RelposOptions {
     type Error = RelposError;
 
     fn try_from(o: Options) -> Result<Self, Self::Error> {
-        let mut result = Self::default();
-        result.dynamics = o.dynamics;
-        result.frequencies = o.frequencies;
-        result.elevation_mask_rad = o.elevation_mask_rad;
-        result.beidou_ambiguities = o.beidou_ambiguities;
-        result.ambiguity_filter = o.ambiguity_filter;
-        result.max_outage = o.max_outage;
-        result.min_lock = o.min_lock;
-        result.min_fix_satellites = o.min_fix_satellites;
-        result.min_hold_satellites = o.min_hold_satellites;
-        result.min_drop_satellites = o.min_drop_satellites;
-        result.min_fix = o.min_fix;
-        result.phase_error_m = o.phase_error_m;
-        result.phase_error_elevation_m = o.phase_error_elevation_m;
-        result.phase_error_baseline_m = o.phase_error_baseline_m;
-        result.satellite_clock_stability = o.satellite_clock_stability;
-        result.initial_bias_std_cycles = o.initial_bias_std_cycles;
-        result.bias_process_noise = o.bias_process_noise;
-        result.ratio_threshold = o.ratio_threshold;
-        result.max_position_variance_m2 = o.max_position_variance_m2;
-        result.min_ratio_threshold = o.min_ratio_threshold;
-        result.max_ratio_threshold = o.max_ratio_threshold;
-        result.ambiguity_elevation_mask_rad = o.ambiguity_elevation_mask_rad;
-        result.hold_elevation_mask_rad = o.hold_elevation_mask_rad;
-        result.slip_threshold_m = o.slip_threshold_m;
-        result.hold_variance_cycles2 = o.hold_variance_cycles2;
-        result.max_age_s = o.max_age_s;
-        result.iterations = o.iterations;
-        result.solid_earth_tide = o.solid_earth_tide;
-        result.hydrostatic_troposphere = o.hydrostatic_troposphere;
-        result.mode = o.mode.into();
-        result.ambiguity_mode = o.ambiguity_mode.into();
-        result.glonass_ambiguity_mode = o.glonass_ambiguity_mode.into();
-        result.systems = o
-            .systems
-            .iter()
-            .map(|s| system(s).ok_or(RelposError::InvalidOptions("systems")))
-            .collect::<Result<_, _>>()?;
-        result.code_phase_ratio = o.code_phase_ratio.into();
-        result.max_innovation_m = o.max_innovation_m.into();
-        result.base_ecef_m = o.base_ecef_m.into();
+        let mut result = Self::default()
+            .with_dynamics(o.dynamics)
+            .with_frequencies(o.frequencies)
+            .with_elevation_mask_rad(o.elevation_mask_rad)
+            .with_beidou_ambiguities(o.beidou_ambiguities)
+            .with_ambiguity_filter(o.ambiguity_filter)
+            .with_max_outage(o.max_outage)
+            .with_min_lock(o.min_lock)
+            .with_min_fix_satellites(o.min_fix_satellites)
+            .with_min_hold_satellites(o.min_hold_satellites)
+            .with_min_drop_satellites(o.min_drop_satellites)
+            .with_min_fix(o.min_fix)
+            .with_phase_error_m(o.phase_error_m)
+            .with_phase_error_elevation_m(o.phase_error_elevation_m)
+            .with_phase_error_baseline_m(o.phase_error_baseline_m)
+            .with_satellite_clock_stability(o.satellite_clock_stability)
+            .with_initial_bias_std_cycles(o.initial_bias_std_cycles)
+            .with_bias_process_noise(o.bias_process_noise)
+            .with_ratio_threshold(o.ratio_threshold)
+            .with_max_position_variance_m2(o.max_position_variance_m2)
+            .with_min_ratio_threshold(o.min_ratio_threshold)
+            .with_max_ratio_threshold(o.max_ratio_threshold)
+            .with_ambiguity_elevation_mask_rad(o.ambiguity_elevation_mask_rad)
+            .with_hold_elevation_mask_rad(o.hold_elevation_mask_rad)
+            .with_slip_threshold_m(o.slip_threshold_m)
+            .with_hold_variance_cycles2(o.hold_variance_cycles2)
+            .with_max_age_s(o.max_age_s)
+            .with_iterations(o.iterations)
+            .with_solid_earth_tide(o.solid_earth_tide)
+            .with_hydrostatic_troposphere(o.hydrostatic_troposphere)
+            .with_mode(o.mode.into())
+            .with_ambiguity_mode(o.ambiguity_mode.into())
+            .with_glonass_ambiguity_mode(o.glonass_ambiguity_mode.into())
+            .with_systems(
+                o.systems
+                    .iter()
+                    .map(|s| system(s).ok_or(RelposError::InvalidOptions("systems")))
+                    .collect::<Result<_, _>>()?,
+            )
+            .with_code_phase_ratio(o.code_phase_ratio.into())
+            .with_max_innovation_m(o.max_innovation_m.into())
+            .with_base_ecef_m(o.base_ecef_m.into());
         let (rover, base) = o.antenna_offset_enu_m;
         result.antenna_offset_enu_m = [rover, base].map(|(a, b, c)| [a.into(), b.into(), c.into()]);
         let (rover, base) = o.antenna_delta_enu_m;

@@ -75,10 +75,10 @@ pub fn sp3_observables<'a>(
     let result = sat_from_parts(&system_letter, prn).and_then(|sat| {
         let t_rx_j2000_s =
             j2000_seconds_from_split(jd_whole, jd_fraction).map_err(PredictFailure::from)?;
-        let mut options = PredictOptions::default();
-        options.carrier_hz = carrier_hz;
-        options.light_time = light_time;
-        options.sagnac = sagnac;
+        let options = PredictOptions::default()
+            .with_carrier_hz(carrier_hz)
+            .with_light_time(light_time)
+            .with_sagnac(sagnac);
         predict(
             &handle.sp3,
             sat,
@@ -106,10 +106,10 @@ pub fn broadcast_observables<'a>(
     sagnac: bool,
 ) -> Term<'a> {
     let result = sat_from_parts(&system_letter, prn).and_then(|sat| {
-        let mut options = PredictOptions::default();
-        options.carrier_hz = carrier_hz;
-        options.light_time = light_time;
-        options.sagnac = sagnac;
+        let options = PredictOptions::default()
+            .with_carrier_hz(carrier_hz)
+            .with_light_time(light_time)
+            .with_sagnac(sagnac);
         predict(
             &handle.store,
             sat,
@@ -141,10 +141,10 @@ pub fn sp3_observables_detailed<'a>(
     let result = sat_from_parts(&system_letter, prn).and_then(|sat| {
         let t_rx_j2000_s =
             j2000_seconds_from_split(jd_whole, jd_fraction).map_err(PredictFailure::from)?;
-        let mut options = PredictOptions::default();
-        options.carrier_hz = carrier_hz;
-        options.light_time = light_time;
-        options.sagnac = sagnac;
+        let options = PredictOptions::default()
+            .with_carrier_hz(carrier_hz)
+            .with_light_time(light_time)
+            .with_sagnac(sagnac);
         predict(
             &handle.sp3,
             sat,
@@ -173,10 +173,10 @@ pub fn broadcast_observables_detailed<'a>(
     sagnac: bool,
 ) -> Term<'a> {
     let result = sat_from_parts(&system_letter, prn).and_then(|sat| {
-        let mut options = PredictOptions::default();
-        options.carrier_hz = carrier_hz;
-        options.light_time = light_time;
-        options.sagnac = sagnac;
+        let options = PredictOptions::default()
+            .with_carrier_hz(carrier_hz)
+            .with_light_time(light_time)
+            .with_sagnac(sagnac);
         predict(
             &handle.store,
             sat,
@@ -202,10 +202,10 @@ pub fn sp3_predict_batch<'a>(
     light_time: bool,
     sagnac: bool,
 ) -> Term<'a> {
-    let mut options = PredictOptions::default();
-    options.carrier_hz = carrier_hz;
-    options.light_time = light_time;
-    options.sagnac = sagnac;
+    let options = PredictOptions::default()
+        .with_carrier_hz(carrier_hz)
+        .with_light_time(light_time)
+        .with_sagnac(sagnac);
     // Resolve every request's satellite/epoch up front so a malformed request is
     // reported in place (preserving index alignment) without entering the core.
     let mut prepared: Vec<Result<PredictRequest, PredictFailure>> =
@@ -255,10 +255,10 @@ pub fn sp3_predict_batch_detailed<'a>(
     light_time: bool,
     sagnac: bool,
 ) -> Term<'a> {
-    let mut options = PredictOptions::default();
-    options.carrier_hz = carrier_hz;
-    options.light_time = light_time;
-    options.sagnac = sagnac;
+    let options = PredictOptions::default()
+        .with_carrier_hz(carrier_hz)
+        .with_light_time(light_time)
+        .with_sagnac(sagnac);
     let mut prepared: Vec<Result<PredictRequest, PredictFailure>> =
         Vec::with_capacity(requests.len());
     for (system_letter, prn, jd_whole, jd_fraction, receiver_ecef_m) in requests {
@@ -744,10 +744,10 @@ pub fn predict_ranges_batch<'a>(
         ));
     }
 
-    let mut options = PredictOptions::default();
-    options.carrier_hz = 0.0;
-    options.light_time = light_time;
-    options.sagnac = sagnac;
+    let options = PredictOptions::default()
+        .with_carrier_hz(0.0)
+        .with_light_time(light_time)
+        .with_sagnac(sagnac);
     let mut out = vec![
         RangePrediction {
             geometric_range_m: 0.0,
@@ -990,13 +990,13 @@ fn emission_media_batch_impl<'a>(
     let min_elevation_rad = decode_optional_f64(min_elevation_rad)?;
     let receiver = vec3_to_array(receiver_ecef_m);
 
-    let mut media = ObservableMediaOptions::default();
-    media.troposphere = troposphere;
-    media.ionosphere = ionosphere.as_correction();
-    let mut options = EmissionMediaBatchOptions::default();
-    options.carrier_hz = carrier_hz;
-    options.media = media;
-    options.min_elevation_rad = min_elevation_rad;
+    let media = ObservableMediaOptions::default()
+        .with_troposphere(troposphere)
+        .with_ionosphere(ionosphere.as_correction());
+    let options = EmissionMediaBatchOptions::default()
+        .with_carrier_hz(carrier_hz)
+        .with_media(media)
+        .with_min_elevation_rad(min_elevation_rad);
     call_emission_media(
         env,
         source,
@@ -1275,7 +1275,7 @@ fn decode_media_ionosphere(term: Term<'_>) -> NifResult<OwnedIonosphereMedia> {
         term.decode::<(Atom, ResourceArc<IonexResource>, SlantPolicyTerm)>()
     {
         if tag == atoms::ionex_with_policy() {
-            let policy = decode_slant_policy(policy_term)?;
+            let policy = decode_slant_policy(term.get_env(), policy_term)?;
             return Ok(OwnedIonosphereMedia::IonexWithPolicy(ionex, policy));
         }
     }
@@ -1358,10 +1358,10 @@ pub fn observables_predict_batch<'a>(
     parallel: bool,
     detailed: bool,
 ) -> NifResult<Term<'a>> {
-    let mut options = PredictOptions::default();
-    options.carrier_hz = carrier_hz;
-    options.light_time = light_time;
-    options.sagnac = sagnac;
+    let options = PredictOptions::default()
+        .with_carrier_hz(carrier_hz)
+        .with_light_time(light_time)
+        .with_sagnac(sagnac);
 
     let mut prepared: Vec<Result<PredictRequest, PredictFailure>> =
         Vec::with_capacity(requests.len());
@@ -1465,18 +1465,18 @@ pub fn observables_predict_with_media<'a>(
         }
     };
 
-    let mut pred_opts = PredictOptions::default();
-    pred_opts.carrier_hz = carrier_hz;
-    pred_opts.light_time = light_time;
-    pred_opts.sagnac = sagnac;
+    let pred_opts = PredictOptions::default()
+        .with_carrier_hz(carrier_hz)
+        .with_light_time(light_time)
+        .with_sagnac(sagnac);
 
-    let mut media_opts = ObservableMediaOptions::default();
-    media_opts.troposphere = troposphere;
-    media_opts.ionosphere = ionosphere.as_correction();
+    let media_opts = ObservableMediaOptions::default()
+        .with_troposphere(troposphere)
+        .with_ionosphere(ionosphere.as_correction());
 
-    let mut options = MediaPredictOptions::default();
-    options.prediction = pred_opts;
-    options.media = media_opts;
+    let options = MediaPredictOptions::default()
+        .with_prediction(pred_opts)
+        .with_media(media_opts);
 
     let receiver = vec3_to_array(receiver_ecef_m);
     with_any_sync_source(source, |src| {
@@ -1503,18 +1503,18 @@ pub fn observables_predict_batch_with_media<'a>(
     let troposphere = decode_media_troposphere(troposphere_term)?;
     let ionosphere = decode_media_ionosphere(ionosphere_term)?;
 
-    let mut pred_opts = PredictOptions::default();
-    pred_opts.carrier_hz = carrier_hz;
-    pred_opts.light_time = light_time;
-    pred_opts.sagnac = sagnac;
+    let pred_opts = PredictOptions::default()
+        .with_carrier_hz(carrier_hz)
+        .with_light_time(light_time)
+        .with_sagnac(sagnac);
 
-    let mut media_opts = ObservableMediaOptions::default();
-    media_opts.troposphere = troposphere;
-    media_opts.ionosphere = ionosphere.as_correction();
+    let media_opts = ObservableMediaOptions::default()
+        .with_troposphere(troposphere)
+        .with_ionosphere(ionosphere.as_correction());
 
-    let mut options = MediaPredictOptions::default();
-    options.prediction = pred_opts;
-    options.media = media_opts;
+    let options = MediaPredictOptions::default()
+        .with_prediction(pred_opts)
+        .with_media(media_opts);
 
     let mut prepared: Vec<Result<PredictRequest, PredictFailure>> =
         Vec::with_capacity(requests.len());

@@ -14,6 +14,7 @@ defmodule Sidereon.GNSS.SBAS do
 
   alias __MODULE__.{ProtectionGeometry, SbasErrorModel, SbasKMultipliers, SbasPlError, SbasProtection}
   alias Sidereon.Constants
+  alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.ARAIM
   alias Sidereon.GNSS.Broadcast
   alias Sidereon.GNSS.Core.Types
@@ -31,9 +32,6 @@ defmodule Sidereon.GNSS.SBAS do
   @default_initial_guess {0.0, 0.0, 0.0, 0.0}
   @default_alpha {0.0, 0.0, 0.0, 0.0}
   @default_beta {0.0, 0.0, 0.0, 0.0}
-  @default_pressure_hpa Constants.surface_met_pressure_hpa()
-  @default_temperature_k Constants.surface_met_temperature_k()
-  @default_relative_humidity Constants.surface_met_relative_humidity()
 
   @enforce_keys [:handle]
   defstruct [:handle]
@@ -111,14 +109,15 @@ defmodule Sidereon.GNSS.SBAS do
     Build an SBAS ionospheric grid from IGP records and an IODI byte (`0..255`).
 
     Options:
-      * `:variance_model` - `:rtklib_age_scaled` (default) or `:do229`.
+      * `:variance_model` - `:do229` (default) or `:rtklib_age_scaled`.
     """
     @spec new([igp_input()], 0..255, keyword()) :: {:ok, t()} | {:error, term()}
     def new(igps, iodi, opts \\ []) do
       with {:ok, igps} <- Terms.list(igps, fn _ -> :invalid_input end),
            {:ok, iodi} <- Numbers.integer(iodi, :u8, on_error: fn _ -> :invalid_input end),
            {:ok, opts} <- validate_new_options(opts),
-           {:ok, model} <- validate_variance_model(Keyword.get(opts, :variance_model, :rtklib_age_scaled)),
+           {:ok, model} <-
+             validate_variance_model(Keyword.get(opts, :variance_model, CoreDefaults.get(:sbas, :variance_model))),
            {:ok, tuples} <- encode_igps(igps) do
         NIF.sbas_iono_grid_new(tuples, iodi, model)
         |> NativeResult.map_value(&%__MODULE__{handle: &1})
@@ -1602,15 +1601,15 @@ defmodule Sidereon.GNSS.SBAS do
              on_error: fn _ -> {:invalid_option, :klobuchar_beta} end
            ),
          {:ok, pressure} <-
-           Numbers.finite_float(Keyword.get(opts, :pressure_hpa, @default_pressure_hpa),
+           Numbers.finite_float(Keyword.get(opts, :pressure_hpa, Constants.surface_met_pressure_hpa()),
              on_error: fn _ -> {:invalid_option, :pressure_hpa} end
            ),
          {:ok, temperature} <-
-           Numbers.finite_float(Keyword.get(opts, :temperature_k, @default_temperature_k),
+           Numbers.finite_float(Keyword.get(opts, :temperature_k, Constants.surface_met_temperature_k()),
              on_error: fn _ -> {:invalid_option, :temperature_k} end
            ),
          {:ok, humidity} <-
-           Numbers.finite_float(Keyword.get(opts, :relative_humidity, @default_relative_humidity),
+           Numbers.finite_float(Keyword.get(opts, :relative_humidity, Constants.surface_met_relative_humidity()),
              on_error: fn _ -> {:invalid_option, :relative_humidity} end
            ),
          {:ok, iono?} <- Terms.boolean(Keyword.get(opts, :ionosphere, true), fn _ -> {:invalid_option, :ionosphere} end),
@@ -1709,15 +1708,15 @@ defmodule Sidereon.GNSS.SBAS do
              on_error: fn _ -> {:invalid_option, :klobuchar_beta} end
            ),
          {:ok, pressure} <-
-           Numbers.finite_float(Keyword.get(opts, :pressure_hpa, @default_pressure_hpa),
+           Numbers.finite_float(Keyword.get(opts, :pressure_hpa, Constants.surface_met_pressure_hpa()),
              on_error: fn _ -> {:invalid_option, :pressure_hpa} end
            ),
          {:ok, temperature} <-
-           Numbers.finite_float(Keyword.get(opts, :temperature_k, @default_temperature_k),
+           Numbers.finite_float(Keyword.get(opts, :temperature_k, Constants.surface_met_temperature_k()),
              on_error: fn _ -> {:invalid_option, :temperature_k} end
            ),
          {:ok, humidity} <-
-           Numbers.finite_float(Keyword.get(opts, :relative_humidity, @default_relative_humidity),
+           Numbers.finite_float(Keyword.get(opts, :relative_humidity, Constants.surface_met_relative_humidity()),
              on_error: fn _ -> {:invalid_option, :relative_humidity} end
            ),
          {:ok, iono?} <- Terms.boolean(Keyword.get(opts, :ionosphere, true), fn _ -> {:invalid_option, :ionosphere} end),

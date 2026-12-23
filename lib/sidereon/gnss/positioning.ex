@@ -53,6 +53,7 @@ defmodule Sidereon.GNSS.Positioning do
   """
 
   alias Sidereon.Constants
+  alias Sidereon.CoreDefaults
   alias Sidereon.GeometryQuality
   alias Sidereon.GNSS.Broadcast
   alias Sidereon.GNSS.Core.Constants, as: GnssConstants
@@ -501,37 +502,8 @@ defmodule Sidereon.GNSS.Positioning do
   # seeds cover the sphere finely enough that at least one lands in the
   # convergence basin on the ESBC00DNK GPS-L1 arc, with margin under the bar.
   @default_coarse_seeds 24
-  # Default crate-layer Huber/IRLS tuning, sourced from the canonical core
-  # defaults so the binding produces the same robust solve as every other
-  # interface. k = 1.345 is the textbook ~95%-efficiency Huber constant
-  # (`sidereon_core::astro::math::robust::HUBER_K`, mirrored by
-  # `Sidereon.NIF.core_defaults/0`).
-  @default_huber_k 1.345
-  # MAD-scale floor in metres = core `DEFAULT_ROBUST_SCALE_FLOOR_M`. The
-  # outer-loop cap matches core `DEFAULT_ROBUST_MAX_OUTER`, and the outer-loop
-  # position step tolerance matches core `DEFAULT_ROBUST_OUTER_TOL_M`.
-  @default_huber_sigma 1.0
-  @default_huber_max_iter 100
-  @default_huber_outer_tol_m 1.0e-4
-  # Upper bound on a caller-supplied :huber_max_iter. The value is the crate
-  # outer-loop count (a Rust usize); keep a generous upper bound above the core
-  # default (100) while still rejecting unbounded denial-of-service counts.
-  @huber_max_iter_cap 10_000
-  # Upper bound on the :huber_k / :huber_sigma tuning values. k is dimensionless
-  # and near 1; the scale floor is metres. A value this large is nonsensical, and
-  # the cap also keeps a huge integer from raising on float coercion downstream.
-  @huber_param_cap 1.0e6
   @default_alpha {0.0, 0.0, 0.0, 0.0}
   @default_beta {0.0, 0.0, 0.0, 0.0}
-  # Standard-atmosphere surface meteorology, used when the troposphere term is
-  # enabled and the caller does not override it. Sourced from the single binding
-  # home `Sidereon.Constants`, which mirrors
-  # `sidereon_core::positioning::SurfaceMet::default()` and is drift-tested
-  # against `Sidereon.NIF.core_defaults/0`, so the fallback cannot diverge from
-  # the core.
-  @default_pressure_hpa Constants.surface_met_pressure_hpa()
-  @default_temperature_k Constants.surface_met_temperature_k()
-  @default_relative_humidity Constants.surface_met_relative_humidity()
 
   @doc """
   Solve single-point positioning for one receive epoch.
@@ -597,7 +569,7 @@ defmodule Sidereon.GNSS.Positioning do
       `prange` does, or `:ionosphere_free`, to which none applies. Any other
       value returns `{:error, {:invalid_option, :pseudorange_code}}`.
     * `:qzss_clock` - `:gps` (default) or `:separate` receiver-clock grouping.
-    * `:troposphere_model` - `:rtklib` (default) or `:saastamoinen_niell`.
+    * `:troposphere_model` - `:saastamoinen_niell` (default) or `:rtklib`.
     * `:max_gdop` - optional positive shared-clock GDOP ceiling (unset by default); rejection is `{:degenerate_geometry_gdop, gdop}`.
     * `:max_pdop` - optional positive PDOP ceiling. When set, a fix whose
       geometry is rank-deficient or whose PDOP exceeds the ceiling is refused
@@ -976,8 +948,9 @@ defmodule Sidereon.GNSS.Positioning do
 
   Options match the atmospheric, initial-guess, geodetic, GLONASS-channel,
   `:pseudorange_code`, `:qzss_clock`, `:troposphere_model`,
-  `:nequick_g_arithmetic` and Huber options from `solve/4`, plus `:earth_rotation` (`:rtklib_resdop` by default, or
-  `:range_derivative` for the exact time derivative of the Sagnac range term).
+  `:nequick_g_arithmetic` and Huber options from `solve/4`, plus `:earth_rotation`:
+  `:range_derivative` (default), the exact time derivative of the Sagnac range term, or
+  `:rtklib_resdop`, the term of RTKLIB's `resdop`.
   This entry calls the core SPP+Doppler primitive directly and does not run the
   `:max_pdop` or `:coarse_search` policy layer.
   """
@@ -1112,9 +1085,9 @@ defmodule Sidereon.GNSS.Positioning do
         Keyword.get(opts, :troposphere, false),
         to_tuple4(Keyword.get(opts, :klobuchar_alpha, @default_alpha)),
         to_tuple4(Keyword.get(opts, :klobuchar_beta, @default_beta)),
-        Keyword.get(opts, :pressure_hpa, @default_pressure_hpa) / 1.0,
-        Keyword.get(opts, :temperature_k, @default_temperature_k) / 1.0,
-        Keyword.get(opts, :relative_humidity, @default_relative_humidity) / 1.0,
+        Keyword.get(opts, :pressure_hpa, Constants.surface_met_pressure_hpa()) / 1.0,
+        Keyword.get(opts, :temperature_k, Constants.surface_met_temperature_k()) / 1.0,
+        Keyword.get(opts, :relative_humidity, Constants.surface_met_relative_humidity()) / 1.0,
         Keyword.get(opts, :with_geodetic, true),
         policy.max_staleness_s,
         glonass_channels,
@@ -1311,9 +1284,9 @@ defmodule Sidereon.GNSS.Positioning do
          apply_tropo: Keyword.get(opts, :troposphere, false),
          alpha: to_tuple4(Keyword.get(opts, :klobuchar_alpha, @default_alpha)),
          beta: to_tuple4(Keyword.get(opts, :klobuchar_beta, @default_beta)),
-         pressure_hpa: Keyword.get(opts, :pressure_hpa, @default_pressure_hpa) / 1.0,
-         temperature_k: Keyword.get(opts, :temperature_k, @default_temperature_k) / 1.0,
-         relative_humidity: Keyword.get(opts, :relative_humidity, @default_relative_humidity) / 1.0
+         pressure_hpa: Keyword.get(opts, :pressure_hpa, Constants.surface_met_pressure_hpa()) / 1.0,
+         temperature_k: Keyword.get(opts, :temperature_k, Constants.surface_met_temperature_k()) / 1.0,
+         relative_humidity: Keyword.get(opts, :relative_humidity, Constants.surface_met_relative_humidity()) / 1.0
        })}
     end
   end
@@ -1384,18 +1357,12 @@ defmodule Sidereon.GNSS.Positioning do
       ]
 
       result =
-        case {source, earth_rotation} do
-          {:sp3, :rtklib_resdop} ->
-            apply(NIF, :spp_solve_with_doppler, args ++ [extra_iono])
+        case source do
+          :sp3 ->
+            apply(NIF, :spp_solve_with_doppler_options, args ++ [earth_rotation, extra_iono])
 
-          {:sp3, mode} ->
-            apply(NIF, :spp_solve_with_doppler_options, args ++ [mode, extra_iono])
-
-          {:broadcast, :rtklib_resdop} ->
-            apply(NIF, :spp_solve_broadcast_with_doppler, args ++ [broadcast_nequick(opts)])
-
-          {:broadcast, mode} ->
-            apply(NIF, :spp_solve_broadcast_with_doppler_options, args ++ [broadcast_nequick(opts), mode])
+          :broadcast ->
+            apply(NIF, :spp_solve_broadcast_with_doppler_options, args ++ [broadcast_nequick(opts), earth_rotation])
         end
 
       decode_doppler_solution(result)
@@ -1405,9 +1372,13 @@ defmodule Sidereon.GNSS.Positioning do
   end
 
   defp doppler_earth_rotation_option(opts) do
-    Terms.member(Keyword.get(opts, :earth_rotation, :rtklib_resdop), [:rtklib_resdop, :range_derivative], fn _ ->
-      {:invalid_option, :earth_rotation}
-    end)
+    Terms.member(
+      Keyword.get(opts, :earth_rotation, CoreDefaults.get(:positioning, :earth_rotation)),
+      [:rtklib_resdop, :range_derivative],
+      fn _ ->
+        {:invalid_option, :earth_rotation}
+      end
+    )
   end
 
   @primitive_unsupported_policy_options [
@@ -1510,15 +1481,15 @@ defmodule Sidereon.GNSS.Positioning do
                  on_error: fn _ -> {:invalid_option, :klobuchar_beta} end
                ),
              {:ok, pressure_hpa} <-
-               Numbers.finite_float(Keyword.get(opts, :pressure_hpa, @default_pressure_hpa),
+               Numbers.finite_float(Keyword.get(opts, :pressure_hpa, Constants.surface_met_pressure_hpa()),
                  on_error: fn _ -> {:invalid_option, :pressure_hpa} end
                ),
              {:ok, temperature_k} <-
-               Numbers.finite_float(Keyword.get(opts, :temperature_k, @default_temperature_k),
+               Numbers.finite_float(Keyword.get(opts, :temperature_k, Constants.surface_met_temperature_k()),
                  on_error: fn _ -> {:invalid_option, :temperature_k} end
                ),
              {:ok, relative_humidity} <-
-               Numbers.finite_float(Keyword.get(opts, :relative_humidity, @default_relative_humidity),
+               Numbers.finite_float(Keyword.get(opts, :relative_humidity, Constants.surface_met_relative_humidity()),
                  on_error: fn _ -> {:invalid_option, :relative_humidity} end
                ) do
           {:ok,
@@ -1802,16 +1773,16 @@ defmodule Sidereon.GNSS.Positioning do
   # the Elixir arithmetic or sending a nonsensical config into the NIF/crate.
   defp invalid_huber_opt(opts) do
     cond do
-      not valid_pos_number(Keyword.get(opts, :huber_k, @default_huber_k)) ->
+      not valid_pos_number(Keyword.get(opts, :huber_k, CoreDefaults.get(:robust, :huber_k))) ->
         {:error, {:invalid_option, :huber_k}}
 
-      not valid_pos_number(Keyword.get(opts, :huber_sigma, @default_huber_sigma)) ->
+      not valid_pos_number(Keyword.get(opts, :huber_sigma, CoreDefaults.get(:robust, :huber_sigma))) ->
         {:error, {:invalid_option, :huber_sigma}}
 
-      not valid_pos_integer(Keyword.get(opts, :huber_max_iter, @default_huber_max_iter)) ->
+      not valid_pos_integer(Keyword.get(opts, :huber_max_iter, CoreDefaults.get(:robust, :huber_max_iter))) ->
         {:error, {:invalid_option, :huber_max_iter}}
 
-      not valid_pos_number(Keyword.get(opts, :huber_outer_tol_m, @default_huber_outer_tol_m)) ->
+      not valid_pos_number(Keyword.get(opts, :huber_outer_tol_m, CoreDefaults.get(:robust, :huber_outer_tol_m))) ->
         {:error, {:invalid_option, :huber_outer_tol_m}}
 
       true ->
@@ -1825,10 +1796,10 @@ defmodule Sidereon.GNSS.Positioning do
       nil ->
         {:ok,
          {
-           Keyword.get(opts, :huber_k, @default_huber_k) / 1.0,
-           Keyword.get(opts, :huber_sigma, @default_huber_sigma) / 1.0,
-           Keyword.get(opts, :huber_max_iter, @default_huber_max_iter),
-           Keyword.get(opts, :huber_outer_tol_m, @default_huber_outer_tol_m) / 1.0
+           Keyword.get(opts, :huber_k, CoreDefaults.get(:robust, :huber_k)) / 1.0,
+           Keyword.get(opts, :huber_sigma, CoreDefaults.get(:robust, :huber_sigma)) / 1.0,
+           Keyword.get(opts, :huber_max_iter, CoreDefaults.get(:robust, :huber_max_iter)),
+           Keyword.get(opts, :huber_outer_tol_m, CoreDefaults.get(:robust, :huber_outer_tol_m)) / 1.0
          }}
 
       {:error, _} = err ->
@@ -1853,20 +1824,13 @@ defmodule Sidereon.GNSS.Positioning do
     end
   end
 
-  # A strictly-positive number in the physically sane range for a Huber tuning
-  # constant or a metre-scale floor. BEAM floats are always finite (overflow
-  # raises rather than producing infinity or NaN), but BEAM integers are
-  # arbitrary-precision and still satisfy is_number/1, so an enormous integer
-  # would pass a bare `> 0.0` check and then raise on the `/ 1.0` float coercion
-  # in huber_arg/1. The cap rejects it as a tagged error instead, honoring the
-  # "never raises" contract; anything above it is nonsensical tuning regardless.
-  defp valid_pos_number(v) when is_float(v), do: v > 0.0 and v <= @huber_param_cap
-  defp valid_pos_number(v) when is_integer(v), do: v > 0 and v <= @huber_param_cap
-  defp valid_pos_number(_), do: false
-  # A positive integer capped at @huber_max_iter_cap: the value becomes the
-  # crate outer-loop count (decoded to a Rust usize), so an unbounded value is a
-  # denial-of-service knob, not a useful tuning.
-  defp valid_pos_integer(v), do: is_integer(v) and v > 0 and v <= @huber_max_iter_cap
+  # A positive number that a double holds, which is what the core accepts. BEAM
+  # integers are unbounded, so an integer above the largest double is refused
+  # here instead of raising in the float conversion.
+  defp valid_pos_number(v), do: match?({:ok, float} when float > 0.0, Numbers.finite_float(v))
+
+  # A positive integer that fits the core's iteration count, a `usize`.
+  defp valid_pos_integer(v), do: is_integer(v) and v > 0 and Numbers.fits_usize?(v)
 
   # Normalize the :coarse_search option to a seed count, or nil when off.
   defp coarse_search_count(nil), do: nil
@@ -1902,9 +1866,9 @@ defmodule Sidereon.GNSS.Positioning do
       apply_tropo = Keyword.get(opts, :troposphere, false)
       alpha = Keyword.get(opts, :klobuchar_alpha, @default_alpha)
       beta = Keyword.get(opts, :klobuchar_beta, @default_beta)
-      pressure = Keyword.get(opts, :pressure_hpa, @default_pressure_hpa)
-      temperature = Keyword.get(opts, :temperature_k, @default_temperature_k)
-      humidity = Keyword.get(opts, :relative_humidity, @default_relative_humidity)
+      pressure = Keyword.get(opts, :pressure_hpa, Constants.surface_met_pressure_hpa())
+      temperature = Keyword.get(opts, :temperature_k, Constants.surface_met_temperature_k())
+      humidity = Keyword.get(opts, :relative_humidity, Constants.surface_met_relative_humidity())
       initial_guess = Keyword.get(opts, :initial_guess, @default_initial_guess)
       with_geodetic = Keyword.get(opts, :with_geodetic, true)
 
@@ -1970,9 +1934,9 @@ defmodule Sidereon.GNSS.Positioning do
         Keyword.get(opts, :troposphere, false),
         to_tuple4(Keyword.get(opts, :klobuchar_alpha, @default_alpha)),
         to_tuple4(Keyword.get(opts, :klobuchar_beta, @default_beta)),
-        Keyword.get(opts, :pressure_hpa, @default_pressure_hpa) / 1.0,
-        Keyword.get(opts, :temperature_k, @default_temperature_k) / 1.0,
-        Keyword.get(opts, :relative_humidity, @default_relative_humidity) / 1.0,
+        Keyword.get(opts, :pressure_hpa, Constants.surface_met_pressure_hpa()) / 1.0,
+        Keyword.get(opts, :temperature_k, Constants.surface_met_temperature_k()) / 1.0,
+        Keyword.get(opts, :relative_humidity, Constants.surface_met_relative_humidity()) / 1.0,
         Keyword.get(opts, :with_geodetic, true),
         huber_arg(opts),
         validation_tuple,
@@ -2053,10 +2017,10 @@ defmodule Sidereon.GNSS.Positioning do
   defp huber_arg(opts) do
     if Keyword.get(opts, :huber, false) do
       {
-        Keyword.get(opts, :huber_k, @default_huber_k) / 1.0,
-        Keyword.get(opts, :huber_sigma, @default_huber_sigma) / 1.0,
-        Keyword.get(opts, :huber_max_iter, @default_huber_max_iter),
-        Keyword.get(opts, :huber_outer_tol_m, @default_huber_outer_tol_m) / 1.0
+        Keyword.get(opts, :huber_k, CoreDefaults.get(:robust, :huber_k)) / 1.0,
+        Keyword.get(opts, :huber_sigma, CoreDefaults.get(:robust, :huber_sigma)) / 1.0,
+        Keyword.get(opts, :huber_max_iter, CoreDefaults.get(:robust, :huber_max_iter)),
+        Keyword.get(opts, :huber_outer_tol_m, CoreDefaults.get(:robust, :huber_outer_tol_m)) / 1.0
       }
     end
   end
@@ -2222,7 +2186,7 @@ defmodule Sidereon.GNSS.Positioning do
 
   @doc false
   def model_options(opts) do
-    troposphere_model = Keyword.get(opts, :troposphere_model, :rtklib)
+    troposphere_model = Keyword.get(opts, :troposphere_model, CoreDefaults.get(:positioning, :troposphere_model))
 
     with :ok <- validate_galileo_model(opts),
          {:ok, qzss_clock} <- qzss_clock_option(opts),

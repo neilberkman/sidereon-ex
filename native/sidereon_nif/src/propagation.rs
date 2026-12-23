@@ -68,20 +68,18 @@ pub(crate) fn get_opt_map_val<'a, T: rustler::Decoder<'a>>(
 }
 
 /// Decode the SGP4 [`OpsMode`] selector the Elixir side threads through the
-/// pass/visibility/look-angle NIFs as the atom `:afspc` or `:improved`.
+/// pass/visibility/look-angle NIFs as the atom `:afspc` or `:improved`, or
+/// `nil` for the core's default.
 ///
 /// The whole point is that a satellite's passes, visibility, and look angle are
 /// built with the *same* opsmode, so the propagation underneath them is
 /// consistent rather than silently forced to AFSPC by an element-set helper.
 pub(crate) fn opsmode_from_term<'a>(env: Env<'a>, term: Term<'a>) -> NifResult<OpsMode> {
     let atom: rustler::Atom = term.decode()?;
-    if atom == rustler::types::atom::Atom::from_str(env, "improved")? {
-        Ok(OpsMode::Improved)
-    } else if atom == rustler::types::atom::Atom::from_str(env, "afspc")? {
-        Ok(OpsMode::Afspc)
-    } else {
-        Err(rustler::Error::BadArg)
+    if atom == rustler::types::atom::nil() {
+        return Ok(OpsMode::default());
     }
+    OpsMode::from_label(&atom.to_term(env).atom_to_string()?).ok_or(rustler::Error::BadArg)
 }
 
 fn normalized_force_tokens(forces: &[String], legacy: bool) -> Vec<String> {
@@ -613,11 +611,7 @@ pub(crate) fn propagate_with_elements_impl<'a>(
 
     let dt = parse_datetime_tuple(datetime_tuple)?;
 
-    // AFSPC opsmode: matches the historical sidereon behavior (which used the
-    // third-party sgp4 crate's `_afspc_compatibility_mode` functions). The
-    // Skyfield reference values stored in oracle tests were calibrated to
-    // AFSPC, so we preserve that mode for compatibility.
-    let satellite = match Satellite::from_elements_with_opsmode(&elements, OpsMode::Afspc) {
+    let satellite = match Satellite::from_elements_with_opsmode(&elements, OpsMode::default()) {
         Ok(s) => s,
         Err(e) => return Ok((error, format!("SGP4 init: {e}")).encode(env)),
     };
@@ -680,9 +674,9 @@ pub(crate) fn propagate_dp54_impl_with_drag(
     let ok = rustler::types::atom::Atom::from_str(env, "ok")?;
     let error = rustler::types::atom::Atom::from_str(env, "error")?;
 
-    let mut options = IntegratorOptions::default();
-    options.abs_tol = abs_tol;
-    options.rel_tol = rel_tol;
+    let options = IntegratorOptions::default()
+        .with_abs_tol(abs_tol)
+        .with_rel_tol(rel_tol);
     let force_model = legacy_force_model_kind(&forces)?;
     let context = propagation_context_for_force_model(force_model);
     let propagator = StatePropagator {
@@ -731,9 +725,9 @@ pub(crate) fn propagate_dp54_impl_with_drag_and_space_weather(
     let ok = rustler::types::atom::Atom::from_str(env, "ok")?;
     let error = rustler::types::atom::Atom::from_str(env, "error")?;
 
-    let mut options = IntegratorOptions::default();
-    options.abs_tol = abs_tol;
-    options.rel_tol = rel_tol;
+    let options = IntegratorOptions::default()
+        .with_abs_tol(abs_tol)
+        .with_rel_tol(rel_tol);
     let force_model = legacy_force_model_kind(&forces)?;
     let context = propagation_context_for_force_model(force_model);
     let propagator = StatePropagator {

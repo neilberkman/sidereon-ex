@@ -1,10 +1,10 @@
 defmodule Sidereon.ConstantsTest do
   @moduledoc """
-  Drift guards: every physical constant the binding mirrors, and every solver
-  default it carries, must be bit-equal to its canonical `sidereon_core` value.
-  The core values are read back through `Sidereon.NIF.core_constants/0` and
-  `Sidereon.NIF.core_defaults/0`, so a future edit cannot silently diverge a
-  binding literal from the core.
+  Drift guards: every physical constant the binding mirrors must be bit-equal to
+  its canonical `sidereon_core` value, read back through
+  `Sidereon.NIF.core_constants/0`. The solver defaults come from the core at the
+  call; their documented values are checked here through
+  `Sidereon.NIF.core_defaults/0`.
   """
   use ExUnit.Case, async: true
 
@@ -35,20 +35,13 @@ defmodule Sidereon.ConstantsTest do
       assert core.rtk_max_iterations === 10
 
       # RTK convergence / integer defaults (sidereon_core::rtk_filter::defaults).
-      # These mirror Sidereon.GNSS.RTK's @default_position_tolerance_m,
-      # @default_ambiguity_tolerance_m, @default_integer_ratio_threshold, and
-      # @default_partial_min_ambiguities.
       assert core.rtk_position_tol_m === 1.0e-4
       assert core.rtk_ambiguity_tol_m === 1.0e-4
       assert core.rtk_ratio_threshold === 3.0
       assert core.rtk_partial_min_ambiguities === 4
 
       # Static-PPP convergence / iteration / integer defaults
-      # (sidereon_core::precise_positioning::defaults). These mirror
-      # Sidereon.GNSS.PrecisePositioning's @default_position_tolerance_m,
-      # @default_clock_tolerance_m, @default_ambiguity_tolerance_m,
-      # @default_ztd_tolerance_m, @default_max_iterations, and
-      # @default_integer_ratio_threshold.
+      # (sidereon_core::precise_positioning::defaults).
       assert core.ppp_position_tol_m === 1.0e-4
       assert core.ppp_clock_tol_m === 1.0e-4
       assert core.ppp_ambiguity_tol_m === 1.0e-4
@@ -57,8 +50,6 @@ defmodule Sidereon.ConstantsTest do
       assert core.ppp_ratio_threshold === 3.0
 
       # Robust SPP IRLS defaults (sidereon_core::positioning::DEFAULT_ROBUST_*).
-      # scale-floor, max-outer, and outer-tol mirror Sidereon.GNSS.Positioning's
-      # @default_huber_sigma, @default_huber_max_iter, and @default_huber_outer_tol_m.
       assert core.robust_scale_floor_m === 1.0
       assert core.robust_max_outer === 100
       assert core.robust_outer_tol_m === 1.0e-4

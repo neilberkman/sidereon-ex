@@ -235,25 +235,6 @@ fn decode_epoch(config: &FitConfigTerm) -> Option<FitEpoch> {
     }
 }
 
-fn decode_opsmode(label: &str) -> Option<OpsMode> {
-    match label {
-        "improved" => Some(OpsMode::Improved),
-        "afspc" => Some(OpsMode::Afspc),
-        _ => None,
-    }
-}
-
-fn decode_loss(label: &str) -> Option<Loss> {
-    match label {
-        "linear" => Some(Loss::Linear),
-        "soft_l1" => Some(Loss::SoftL1),
-        "huber" => Some(Loss::Huber),
-        "cauchy" => Some(Loss::Cauchy),
-        "arctan" => Some(Loss::Arctan),
-        _ => None,
-    }
-}
-
 fn decode_x_scale(config: &FitConfigTerm) -> Option<Option<XScale>> {
     match config.x_scale_kind.as_str() {
         "default" => Some(None),
@@ -266,34 +247,35 @@ fn decode_x_scale(config: &FitConfigTerm) -> Option<Option<XScale>> {
 
 fn decode_config(config: FitConfigTerm) -> Option<FitConfig> {
     let epoch = decode_epoch(&config)?;
-    let opsmode = decode_opsmode(&config.opsmode)?;
+    let opsmode = OpsMode::from_label(&config.opsmode)?;
     let x_scale = decode_x_scale(&config)?;
-    let loss = decode_loss(&config.loss)?;
+    let loss = Loss::from_label(&config.loss)?;
     let max_nfev = config.max_nfev.map(usize::try_from).transpose().ok()?;
 
-    let mut fit_config = FitConfig::default();
-    fit_config.epoch = epoch;
-    fit_config.fit_bstar = config.fit_bstar;
-    fit_config.bstar_seed = config.bstar_seed;
-    fit_config.use_velocity = config.use_velocity;
-    fit_config.velocity_weight_s = config.velocity_weight_s;
-    fit_config.weights = config.weights;
-    fit_config.opsmode = opsmode;
-    fit_config.ftol = config.ftol;
-    fit_config.xtol = config.xtol;
-    fit_config.gtol = config.gtol;
-    fit_config.max_nfev = max_nfev;
-    fit_config.x_scale = x_scale;
-    fit_config.loss = loss;
-    fit_config.f_scale = config.f_scale;
-    fit_config.metadata = config.metadata.into();
-    fit_config.omm_header = config.omm_header.map(|(creation_date, originator)| {
-        sidereon_core::astro::sgp4::fit::FitOmmHeader {
-            creation_date,
-            originator,
-        }
-    });
-    Some(fit_config)
+    Some(
+        FitConfig::default()
+            .with_epoch(epoch)
+            .with_fit_bstar(config.fit_bstar)
+            .with_bstar_seed(config.bstar_seed)
+            .with_use_velocity(config.use_velocity)
+            .with_velocity_weight_s(config.velocity_weight_s)
+            .with_weights(config.weights)
+            .with_opsmode(opsmode)
+            .with_ftol(config.ftol)
+            .with_xtol(config.xtol)
+            .with_gtol(config.gtol)
+            .with_max_nfev(max_nfev)
+            .with_x_scale(x_scale)
+            .with_loss(loss)
+            .with_f_scale(config.f_scale)
+            .with_metadata(config.metadata.into())
+            .with_omm_header(config.omm_header.map(|(creation_date, originator)| {
+                sidereon_core::astro::sgp4::fit::FitOmmHeader {
+                    creation_date,
+                    originator,
+                }
+            })),
+    )
 }
 
 fn encode_fit_result<'a>(env: Env<'a>, result: Result<TleFit, TleFitError>) -> Term<'a> {

@@ -84,14 +84,22 @@ defmodule Sidereon.PropagatorTest do
       assert {:ok, [state]} = Propagator.propagate_state(initial, [300.0], integrator: :dp54, integration: integration)
       assert state === dp54.final_state
 
-      assert {:ok, default} = Propagator.propagate_to_with_context(initial, 300.0, integration: integration)
-      assert %DenseOutput{} = default.dense
-      assert default.final_state === dp54.final_state
-      assert default.stats === dp54.stats
-      assert DenseOutput.eval(default.dense, 150.0) === {:ok, midpoint}
-
       assert {:error, %Propagator.DenseOutputError{kind: :non_finite_epoch}} =
-               DenseOutput.eval(default.dense, Integer.pow(2, 1024))
+               DenseOutput.eval(selected.dense, Integer.pow(2, 1024))
+    end
+
+    test "dense output keeps the automatic integrator and its steps" do
+      initial = {0.0, {7000.0, 0.0, 0.0}, {0.0, 7.5, 0.0}}
+      defaults = IntegratorOptions.default()
+
+      assert {:ok, plain} = Propagator.propagate_to_with_context(initial, 300.0, integration: defaults)
+
+      assert {:ok, dense} =
+               Propagator.propagate_to_with_context(initial, 300.0, integration: %{defaults | dense_output: true})
+
+      assert dense.final_state === plain.final_state
+      assert dense.stats === plain.stats
+      assert dense.dense == nil
     end
 
     test "explicit DP853 rejects dense output on the full propagation result" do
@@ -140,7 +148,11 @@ defmodule Sidereon.PropagatorTest do
                  covariance,
                  [300.0],
                  context,
-                 integrator: :dp54
+                 integrator: :dp54,
+                 abs_tol: integration.abs_tol,
+                 max_step: integration.max_step,
+                 initial_step: integration.initial_step,
+                 max_steps: integration.max_steps
                )
 
       assert node.state.position_km === expected_position

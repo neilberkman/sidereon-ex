@@ -65,14 +65,12 @@ type OrientedStateSampleTerm = (StateSampleTerm, ResourceArc<EarthOrientationRes
 #[rustler(decode)]
 pub(crate) struct OptionsTerm {
     forces: Vec<String>,
-    abs_tol: f64,
-    rel_tol: f64,
     max_nfev: usize,
     min_ledger_samples: usize,
     estimator: String,
     linear_solve: Option<String>,
     integrator: Option<Integrator>,
-    integrator_options: Option<IntegratorOptionsTerm>,
+    integrator_options: IntegratorOptionsTerm,
     gtol: Option<f64>,
     ftol: Option<f64>,
     xtol: Option<f64>,
@@ -163,28 +161,16 @@ pub(crate) fn options(term: OptionsTerm, mode: ValidityMode) -> NifResult<OrbitF
         Some("owned_gaussian_first_tie") => Some(TrustRegionSolve::OwnedGaussianFirstTie),
         Some(_) => return Err(rustler::Error::Term(Box::new(atoms::invalid_option()))),
     };
-    let mut options = match term.estimator.as_str() {
-        "auto" => {
-            let mut options = OrbitFitOptions::default();
-            options.estimator = OrbitFitEstimator::Auto;
-            if let Some(linear_solve) = linear_solve {
-                options.linear_solve = linear_solve;
-            }
-            options
-        }
-        "normalized_qr" => {
-            let mut options = OrbitFitOptions::default();
-            options.estimator = OrbitFitEstimator::NormalizedQr;
-            if let Some(linear_solve) = linear_solve {
-                options.linear_solve = linear_solve;
-            }
-            options
-        }
-        "trust_region" => OrbitFitOptions::trust_region(
-            linear_solve.unwrap_or_else(|| OrbitFitOptions::default().linear_solve),
-        ),
+    let estimator = match term.estimator.as_str() {
+        "auto" => OrbitFitEstimator::Auto,
+        "normalized_qr" => OrbitFitEstimator::NormalizedQr,
+        "trust_region" => OrbitFitEstimator::TrustRegion,
         _ => return Err(rustler::Error::Term(Box::new(atoms::invalid_option()))),
     };
+    let mut options = OrbitFitOptions::default().with_estimator(estimator);
+    if let Some(linear_solve) = linear_solve {
+        options = options.with_linear_solve(linear_solve);
+    }
     options.force_model = force_model;
     options.propagation_context = if term.propagation_context.is_some() {
         propagation_context(term.propagation_context)
@@ -195,12 +181,7 @@ pub(crate) fn options(term: OptionsTerm, mode: ValidityMode) -> NifResult<OrbitF
     if let Some(integrator) = term.integrator {
         options.integrator = integrator.into();
     }
-    if let Some(integrator_options) = term.integrator_options {
-        options.integrator_options = integrator_options.into();
-    } else {
-        options.integrator_options.abs_tol = term.abs_tol;
-        options.integrator_options.rel_tol = term.rel_tol;
-    }
+    options.integrator_options = term.integrator_options.into();
     options.solver_options.max_nfev = term.max_nfev;
     if let Some(gtol) = term.gtol {
         options.solver_options.gtol = gtol;

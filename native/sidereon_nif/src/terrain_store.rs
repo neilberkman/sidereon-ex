@@ -225,17 +225,12 @@ fn bytes_to_binary<'a>(env: Env<'a>, bytes: &[u8]) -> Term<'a> {
 }
 
 fn interpolation_from_str(interpolation: &str) -> NifResult<DtedInterpolation> {
-    match interpolation {
-        "nearest_posting" => Ok(DtedInterpolation::NearestPosting),
-        "bilinear" => Ok(DtedInterpolation::Bilinear),
-        _ => Err(Error::Term(Box::new("unknown terrain interpolation"))),
-    }
+    DtedInterpolation::from_label(interpolation)
+        .ok_or_else(|| Error::Term(Box::new("unknown terrain interpolation")))
 }
 
 fn lookup_options(interpolation: String) -> NifResult<DtedLookupOptions> {
-    let mut options = DtedLookupOptions::default();
-    options.interpolation = interpolation_from_str(&interpolation)?;
-    Ok(options)
+    Ok(DtedLookupOptions::default().with_interpolation(interpolation_from_str(&interpolation)?))
 }
 
 fn vertical_datum_name(datum: VerticalDatum) -> &'static str {
@@ -637,8 +632,7 @@ fn terrain_store_height_m<'a>(
     longitude_deg: f64,
     latitude_deg: f64,
 ) -> Term<'a> {
-    let mut options = DtedLookupOptions::default();
-    options.interpolation = DtedInterpolation::Bilinear;
+    let options = DtedLookupOptions::default().with_interpolation(DtedInterpolation::Bilinear);
     terrain_result_term(
         env,
         handle
@@ -677,8 +671,7 @@ fn terrain_store_orthometric_height_m<'a>(
     longitude_deg: f64,
     latitude_deg: f64,
 ) -> Term<'a> {
-    let mut options = DtedLookupOptions::default();
-    options.interpolation = DtedInterpolation::Bilinear;
+    let options = DtedLookupOptions::default().with_interpolation(DtedInterpolation::Bilinear);
     orthometric_result_term(
         env,
         handle
@@ -759,8 +752,7 @@ fn terrain_store_ellipsoidal_height_m<'a>(
     longitude_deg: f64,
     latitude_deg: f64,
 ) -> Term<'a> {
-    let mut options = DtedLookupOptions::default();
-    options.interpolation = DtedInterpolation::Bilinear;
+    let options = DtedLookupOptions::default().with_interpolation(DtedInterpolation::Bilinear);
     ellipsoidal_result_term(
         env,
         handle

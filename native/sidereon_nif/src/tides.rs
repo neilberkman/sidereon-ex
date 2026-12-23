@@ -123,11 +123,11 @@ pub(crate) fn station_displacement_batch_impl<'a>(
         }
     };
 
-    let mut options = StationDisplacementOptions::default();
-    options.solid_earth_tide = first.solid_earth_tide;
-    options.pole_tide = first.pole_tide;
-    options.ocean_loading = ocean_loading.as_ref();
-    options.solid_earth_tide_constants = tide_constants;
+    let options = StationDisplacementOptions::default()
+        .with_solid_earth_tide(first.solid_earth_tide)
+        .with_pole_tide(first.pole_tide)
+        .with_ocean_loading(ocean_loading.as_ref())
+        .with_solid_earth_tide_constants(tide_constants);
     let mut epochs = Vec::with_capacity(requests.len());
     let mut failures = Vec::with_capacity(requests.len());
     for request in &requests {
@@ -377,11 +377,11 @@ fn station_displacement_result(
             ))
         }
     };
-    let mut options = StationDisplacementOptions::default();
-    options.solid_earth_tide = request.solid_earth_tide;
-    options.pole_tide = request.pole_tide;
-    options.ocean_loading = ocean_loading.as_ref();
-    options.solid_earth_tide_constants = tide_constants;
+    let options = StationDisplacementOptions::default()
+        .with_solid_earth_tide(request.solid_earth_tide)
+        .with_pole_tide(request.pole_tide)
+        .with_ocean_loading(ocean_loading.as_ref())
+        .with_solid_earth_tide_constants(tide_constants);
     let result = station_displacement_ecef_m_with_validity(position, epoch, options, validity)?;
     Ok(StationDisplacementResult {
         ecef_m: result.value.ecef_m.to_vec(),

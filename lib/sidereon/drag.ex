@@ -4,6 +4,7 @@ defmodule Sidereon.Drag do
   """
 
   alias Sidereon.Astro.Relative.State
+  alias Sidereon.CoreDefaults
   alias Sidereon.NIF
   alias Sidereon.NifCall
   alias Sidereon.Propagator.PropagationContext
@@ -47,8 +48,6 @@ defmodule Sidereon.Drag do
           }
   end
 
-  @default_cutoff_altitude_km 100.0
-
   @spec default_space_weather() :: SpaceWeather.t()
   def default_space_weather do
     fields = NIF.drag_space_weather_default()
@@ -63,7 +62,7 @@ defmodule Sidereon.Drag do
       area_m2 / 1.0,
       mass_kg / 1.0,
       space_weather_map(Keyword.get(opts, :space_weather, default_space_weather())),
-      Keyword.get(opts, :cutoff_altitude_km, @default_cutoff_altitude_km) / 1.0
+      Keyword.get(opts, :cutoff_altitude_km, CoreDefaults.get(:decay, :reentry_altitude_km)) / 1.0
     ])
   end
 
@@ -72,7 +71,7 @@ defmodule Sidereon.Drag do
     call_params(:drag_parameters_from_bc_factor, [
       bc_factor_m2_kg / 1.0,
       space_weather_map(Keyword.get(opts, :space_weather, default_space_weather())),
-      Keyword.get(opts, :cutoff_altitude_km, @default_cutoff_altitude_km) / 1.0
+      Keyword.get(opts, :cutoff_altitude_km, CoreDefaults.get(:decay, :reentry_altitude_km)) / 1.0
     ])
   end
 
@@ -82,7 +81,7 @@ defmodule Sidereon.Drag do
     call_params(:drag_parameters_from_ballistic_coefficient, [
       bc_kg_m2 / 1.0,
       space_weather_map(Keyword.get(opts, :space_weather, default_space_weather())),
-      Keyword.get(opts, :cutoff_altitude_km, @default_cutoff_altitude_km) / 1.0
+      Keyword.get(opts, :cutoff_altitude_km, CoreDefaults.get(:decay, :reentry_altitude_km)) / 1.0
     ])
   end
 
@@ -97,11 +96,13 @@ defmodule Sidereon.Drag do
   @doc """
   Estimate the time until the state decays to the reentry altitude.
 
-  Options: `:force_model` (default `:twobody`, or `:j2`), `:mu_km3_s2`
+  Options: `:force_model` (`:j2`, two-body gravity with J2, or `:twobody`; default `:j2`), `:mu_km3_s2`
   (optional gravitational parameter override in km³/s², default `nil`),
-  `:integrator` (`:dp54` default, or `:rk4`), `:method` (`:automatic` default,
-  `:runge_kutta_4`, `:dormand_prince_54`, `:dormand_prince_853`, or `:default` /
-  `nil` to use `:integrator` directly), `:abs_tol` (default `1.0e-9`),
+  `:integrator` (`:dp54` or `:rk4`, which run directly when stated), `:method`
+  (`:automatic`, `:runge_kutta_4`, `:dormand_prince_54`, `:dormand_prince_853`,
+  or `:default` / `nil` to use `:integrator` directly; a stated `:method` takes
+  precedence over `:integrator`, and with neither option the method is
+  `:automatic`), `:abs_tol` (default `1.0e-9`),
   `:rel_tol` (default `1.0e-12`), `:min_step` (default `1.0e-6`),
   `:max_step` (default `3600.0`), `:initial_step` (default `60.0`),
   `:max_steps` (default `1_000_000`), `:dense_output` (default `false`),
@@ -200,26 +201,30 @@ defmodule Sidereon.Drag do
                _ -> {:invalid_option, :opts}
              end
            ),
-         {:ok, force_model} <- decay_force_model(Keyword.get(opts, :force_model, :twobody), mode),
+         integration = NIF.integration_defaults(),
+         {:ok, force_model} <-
+           decay_force_model(Keyword.get(opts, :force_model, CoreDefaults.get(:decay, :force_model)), mode),
          {:ok, mu_km3_s2} <- optional_finite_float(Keyword.get(opts, :mu_km3_s2), :mu_km3_s2),
          {:ok, integrator} <-
            Terms.member(Keyword.get(opts, :integrator, :dp54), @allowed_integrators, fn _ ->
              {:invalid_option, :integrator}
            end),
          {:ok, method} <- decay_method(opts),
-         {:ok, abs_tol} <- opt_finite_float(opts, :abs_tol, 1.0e-9),
-         {:ok, rel_tol} <- opt_finite_float(opts, :rel_tol, 1.0e-12),
-         {:ok, min_step} <- opt_finite_float(opts, :min_step, 1.0e-6),
-         {:ok, max_step} <- opt_finite_float(opts, :max_step, 3600.0),
-         {:ok, initial_step} <- opt_finite_float(opts, :initial_step, 60.0),
-         {:ok, max_steps} <- opt_u32(opts, :max_steps, 1_000_000),
+         {:ok, abs_tol} <- opt_finite_float(opts, :abs_tol, integration.abs_tol),
+         {:ok, rel_tol} <- opt_finite_float(opts, :rel_tol, integration.rel_tol),
+         {:ok, min_step} <- opt_finite_float(opts, :min_step, integration.min_step),
+         {:ok, max_step} <- opt_finite_float(opts, :max_step, integration.max_step),
+         {:ok, initial_step} <- opt_finite_float(opts, :initial_step, integration.initial_step),
+         {:ok, max_steps} <- opt_u32(opts, :max_steps, integration.max_steps),
          {:ok, dense_output} <-
            Terms.boolean(Keyword.get(opts, :dense_output, false), fn _ -> {:invalid_option, :dense_output} end),
-         {:ok, reentry_altitude_km} <- opt_finite_float(opts, :reentry_altitude_km, @default_cutoff_altitude_km),
-         {:ok, scan_step_s} <- opt_finite_float(opts, :scan_step_s, 60.0),
-         {:ok, crossing_tolerance_s} <- opt_finite_float(opts, :crossing_tolerance_s, 1.0),
-         {:ok, max_duration_s} <- opt_finite_float(opts, :max_duration_s, 12_000_000.0),
-         {:ok, max_scan_samples} <- opt_u32(opts, :max_scan_samples, 200_000) do
+         {:ok, reentry_altitude_km} <-
+           opt_finite_float(opts, :reentry_altitude_km, CoreDefaults.get(:decay, :reentry_altitude_km)),
+         {:ok, scan_step_s} <- opt_finite_float(opts, :scan_step_s, CoreDefaults.get(:decay, :scan_step_s)),
+         {:ok, crossing_tolerance_s} <-
+           opt_finite_float(opts, :crossing_tolerance_s, CoreDefaults.get(:decay, :crossing_tolerance_s)),
+         {:ok, max_duration_s} <- opt_finite_float(opts, :max_duration_s, CoreDefaults.get(:decay, :max_duration_s)),
+         {:ok, max_scan_samples} <- opt_u32(opts, :max_scan_samples, CoreDefaults.get(:decay, :max_scan_samples)) do
       {:ok,
        %{
          force_model: force_model,
@@ -291,9 +296,10 @@ defmodule Sidereon.Drag do
   defp decay_force_model(atom, _context_mode) when is_atom(atom), do: {:error, "unknown force model"}
   defp decay_force_model(_other, _context_mode), do: {:error, {:invalid_option, :force_model}}
 
+  # Without a stated method, a stated integrator is the method that runs.
   defp decay_method(opts) do
     case Keyword.fetch(opts, :method) do
-      :error -> {:ok, :automatic}
+      :error -> {:ok, if(!Keyword.has_key?(opts, :integrator), do: :automatic)}
       {:ok, nil} -> {:ok, nil}
       {:ok, :default} -> {:ok, nil}
       {:ok, method} when method in @allowed_methods -> {:ok, method}

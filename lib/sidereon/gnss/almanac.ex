@@ -5,6 +5,7 @@ defmodule Sidereon.GNSS.Almanac do
   and RTKLIB `alm2pos` position and clock evaluation (`sidereon::gnss_almanac`).
   """
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.Frame.ItrfPositionM
   alias Sidereon.NIF
   alias Sidereon.Validation.{Numbers, Options, Terms}
@@ -43,16 +44,21 @@ defmodule Sidereon.GNSS.Almanac do
   end
 
   defmodule AlmanacParseOptions do
-    @moduledoc "Constellation and rollover options for SEM and YUMA parsing."
+    @moduledoc """
+    Constellation and rollover options for SEM and YUMA parsing.
+
+    A field left at `nil` takes the default of `sidereon-core`:
+    `auto_detect_qzss_prns` `true`, `rollover_modulus` `1024`.
+    """
 
     defstruct default_system: "G",
-              auto_detect_qzss_prns: true,
-              rollover_modulus: 1024
+              auto_detect_qzss_prns: nil,
+              rollover_modulus: nil
 
     @type t :: %__MODULE__{
             default_system: String.t() | atom(),
-            auto_detect_qzss_prns: boolean(),
-            rollover_modulus: non_neg_integer()
+            auto_detect_qzss_prns: boolean() | nil,
+            rollover_modulus: non_neg_integer() | nil
           }
   end
 
@@ -580,6 +586,7 @@ defmodule Sidereon.GNSS.Almanac do
           %AlmanacParseOptions{} = struct_val -> struct_val
           kw -> struct(AlmanacParseOptions, kw)
         end
+        |> CoreDefaults.fill(:almanac)
 
       with {:ok, sys} <-
              Terms.code_label(s.default_system, fn _ -> orbit_error("default_system", "invalid constellation") end),

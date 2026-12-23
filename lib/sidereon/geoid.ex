@@ -8,9 +8,9 @@ defmodule Sidereon.Geoid do
 
   Entry points over the `sidereon-core` `geoid` module:
 
-    * zero-setup lookups against the crate's coarse 30-degree built-in global
-      grid (`undulation/2`, `orthometric_height_m/3`, `ellipsoidal_height_m/3`)
-      and embedded 1-degree EGM96 grid (`egm96_undulation/2`, `egm96_grid/0`),
+    * zero-setup lookups in the embedded 1-degree EGM96 grid (`undulation/2`,
+      `orthometric_height_m/3`, `ellipsoidal_height_m/3`, `egm96_undulation/2`,
+      `egm96_grid/0`),
     * readers for national-agency grids: PROJ/NOAA `.gtx` (`from_proj_gtx/1`,
       `from_proj_gtx_with_unit/2`), NOAA NGS `.bin` (`from_ngs_bin/1`,
       `from_ngs_bin_with_reference/2`), ISG 2.0 `.isg` (`from_isg/1`), NGA
@@ -555,7 +555,7 @@ defmodule Sidereon.Geoid do
   # --- Built-in grids ------------------------------------------------------
 
   @doc """
-  Built-in coarse-grid geoid undulation `N` (metres) at a geodetic position in
+  EGM96 1-degree geoid undulation `N` (metres) at a geodetic position in
   radians.
   """
   @spec undulation(number(), number()) :: float()
@@ -564,7 +564,7 @@ defmodule Sidereon.Geoid do
   end
 
   @doc """
-  Built-in coarse-grid geoid undulations `N` (metres) for positions in radians.
+  EGM96 1-degree geoid undulations `N` (metres) for positions in radians.
   """
   @spec undulations([{number(), number()}]) :: [float()]
   def undulations(points_rad) when is_list(points_rad) do
@@ -572,7 +572,7 @@ defmodule Sidereon.Geoid do
   end
 
   @doc """
-  Built-in coarse-grid geoid undulations `N` (metres) for positions in degrees.
+  EGM96 1-degree geoid undulations `N` (metres) for positions in degrees.
   """
   @spec undulations_deg([{number(), number()}]) :: [float()]
   def undulations_deg(points_deg) when is_list(points_deg) do

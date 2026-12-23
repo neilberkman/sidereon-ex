@@ -9,6 +9,7 @@ use sidereon_core::astro::propagator::{
     propagate_variational, IntegrationMethod, IntegratorKind, IntegratorOptions,
     PropagationContext, StatePropagator, VariationalEpoch, VariationalEquations, VariationalState,
 };
+use sidereon_core::orbit_determination::{OrbitFitOptions, OrbitParameterFitOptions};
 
 #[derive(NifUnitEnum)]
 pub(crate) enum Integrator {
@@ -107,16 +108,15 @@ pub(crate) struct Options {
 
 impl From<Options> for IntegratorOptions {
     fn from(options: Options) -> Self {
-        let mut value = Self::default();
-        value.abs_tol = options.abs_tol;
-        value.rel_tol = options.rel_tol;
-        value.min_step = options.min_step;
-        value.max_step = options.max_step;
-        value.initial_step = options.initial_step;
-        value.max_steps = options.max_steps;
-        value.dense_output = options.dense_output;
-        value.method = options.method.map(Into::into);
-        value
+        Self::default()
+            .with_abs_tol(options.abs_tol)
+            .with_rel_tol(options.rel_tol)
+            .with_min_step(options.min_step)
+            .with_max_step(options.max_step)
+            .with_initial_step(options.initial_step)
+            .with_max_steps(options.max_steps)
+            .with_dense_output(options.dense_output)
+            .with_method(options.method.map(Into::into))
     }
 }
 
@@ -329,16 +329,35 @@ fn propagate_state_nodes(
 
 #[rustler::nif]
 fn integration_defaults() -> Options {
-    let value = IntegratorOptions::default();
-    Options {
-        abs_tol: value.abs_tol,
-        rel_tol: value.rel_tol,
-        min_step: value.min_step,
-        max_step: value.max_step,
-        initial_step: value.initial_step,
-        max_steps: value.max_steps,
-        dense_output: value.dense_output,
-        method: value.method.map(Method::from),
+    IntegratorOptions::default().into()
+}
+
+/// The integration settings a state-only orbit fit starts from.
+#[rustler::nif]
+fn orbit_fit_integration_defaults() -> Options {
+    OrbitFitOptions::default().integrator_options.into()
+}
+
+/// The integration settings an orbit parameter fit starts from.
+#[rustler::nif]
+fn orbit_parameter_fit_integration_defaults() -> Options {
+    OrbitParameterFitOptions::default()
+        .integrator_options
+        .into()
+}
+
+impl From<IntegratorOptions> for Options {
+    fn from(value: IntegratorOptions) -> Self {
+        Self {
+            abs_tol: value.abs_tol,
+            rel_tol: value.rel_tol,
+            min_step: value.min_step,
+            max_step: value.max_step,
+            initial_step: value.initial_step,
+            max_steps: value.max_steps,
+            dense_output: value.dense_output,
+            method: value.method.map(Method::from),
+        }
     }
 }
 

@@ -123,21 +123,24 @@ fn instant(datetime: Term) -> NifResult<UtcInstant> {
 
 fn observe_options(term: Term<'_>) -> NifResult<ObserveOptions> {
     let decoded: ObserveOptionsTerm = term.decode()?;
-    let mut options = ObserveOptions::default();
-    options.polar_motion = decoded
-        .polar_motion
-        .map(|(xp, yp)| PolarMotion::from_radians(xp, yp))
-        .transpose()
-        .map_err(errors::invalid_input)?;
-    options.refraction = decoded
-        .refraction
-        .map(|(pressure_mbar, temperature_c)| Refraction {
-            pressure_mbar,
-            temperature_c,
-        });
-    options.deflection = decoded.deflection;
-    options.aberration = decoded.aberration;
-    Ok(options)
+    Ok(ObserveOptions::default()
+        .with_polar_motion(
+            decoded
+                .polar_motion
+                .map(|(xp, yp)| PolarMotion::from_radians(xp, yp))
+                .transpose()
+                .map_err(errors::invalid_input)?,
+        )
+        .with_refraction(
+            decoded
+                .refraction
+                .map(|(pressure_mbar, temperature_c)| Refraction {
+                    pressure_mbar,
+                    temperature_c,
+                }),
+        )
+        .with_deflection(decoded.deflection)
+        .with_aberration(decoded.aberration))
 }
 
 fn equatorial_term(value: Equatorial) -> EquatorialTerm {

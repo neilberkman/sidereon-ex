@@ -6,8 +6,52 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `:hard_body_radius_m` on `Sidereon.CCSDS.CDM.to_collision_params/2`.
+
 ### Changed
 
+- Options that are not stated take the default of `sidereon-core`. Where this
+  package had a default of its own, or the default of the core was not the best
+  choice, results of calls without the option change. The old value stays available
+  as a stated option:
+
+  | Option | 4.7.0 | now |
+  |---|---|---|
+  | `:opsmode` of every function that takes elements | `:afspc` in some, `:improved` in others | `:improved` |
+  | `:max_exclusions` of the RTK residual validation | `1` | `0` |
+  | `:tolerance` of `Sidereon.Propagator.propagate/3` | `1.0e-12` | `1.0e-9` km absolute, `1.0e-12` relative |
+  | `:abs_tol`, `:initial_step`, `:max_step`, `:max_steps` of `propagate_covariance/4` | `1.0e-12`, `1.0`, `300.0`, `100_000` | `1.0e-9`, `60.0`, `3600.0`, `1_000_000` |
+  | `:min_elevation` of `Sidereon.Constellation.visible_from/4` | `10.0` | `0.0` |
+  | `:method` of the collision probability | `:equal_area` | `:alfano_2005` |
+  | `:force_model` of the decay estimate | `:twobody` | `:j2` |
+  | `:step_seconds` of `Sidereon.Bodies.find_moon_elevation_crossings/4` and `find_moon_transits/4` | `600.0` | `300.0` |
+  | `:apply_troposphere` of the wide-lane and ionosphere-free RTK arcs | `false` | `true` |
+  | `:sagnac` and `:partial_min_ambiguities` of the moving baseline | `false`, `0` | `true`, `4` |
+  | `:troposphere_model` of the receiver solves | `:rtklib` | `:saastamoinen_niell` |
+  | `:earth_rotation` of `solve_with_doppler/5` | `:rtklib_resdop` | `:range_derivative` |
+  | `:selection_policy` of `Sidereon.GNSS.Broadcast` | `:rtklib_nearest_reference` | `:latest_usable` |
+  | `:variance_model` of the SBAS ionosphere | `:rtklib_age_scaled` | `:do229` |
+  | `:subproblem` of `Sidereon.LeastSquares` | `:scipy` | `:minpack_lmpar` |
+  | catalog and element set number of a fitted TLE | `99999`, `1` | `0`, `999` |
+  | `:parallel` of the batch functions | `false` | `true`, with the same results |
+- `Sidereon.GNSS.PreciseEphemeris.Interpolant.states_at_j2000_s/4` reports an epoch
+  outside the coverage as a gap unless `extrapolate: true` is stated. It
+  extrapolated before.
+- `Sidereon.CCSDS.CDM.to_collision_params/2` returns `{:ok, params}` or an error
+  instead of the bare map. A message without a hard-body radius took 15 m; now it is
+  `{:error, :missing_hard_body_radius}` unless the caller states a radius.
+- `dense_output: true` does not change the integrator. The automatic selection ran
+  DP54 for it and now stays DP853, which returns its accepted steps and no
+  interpolant; state `integrator: :dp54` for the interpolant.
+- Numeric fields of the option structs that have a default in `sidereon-core` are
+  `nil` until they are stated, for example in `Sidereon.GNSS.RTK.FloatOptions`,
+  `Sidereon.TerrainHorizon.HorizonMaskOptions` and
+  `Sidereon.GeodeticTimeSeries.MidasOptions`. Their documentation states the values.
+- The upper limits of `:huber_max_iter` and of the other robust options are gone. An
+  integer that is too large for the core is still returned as an error.
+- `Sidereon.Geoid` lookups without a grid read the EGM96 1-degree grid.
 - Epochs convert through the time functions of `sidereon-core`. A split Julian date
   with a part outside its normal range carries over instead of losing a second, a
   second just below 60 that rounds up is the next minute, and the day of year of a
@@ -15,6 +59,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A stated integrator, tolerance or step limit takes effect on its own. A call that
+  states one can return other numbers than before, or be refused where the stated
+  settings do not converge or are not valid:
+  - `Sidereon.Drag.estimate_decay/3` with `integrator: :dp54` and no `:method` runs
+    DP54; it ran DP853.
+  - The orbit fits with a tolerance or a step limit in `:integrator_options` change
+    only that setting; the others were replaced as well.
+  - `:abs_tol`, `:rel_tol` and `:tolerance` beside `:integrator_options` were ignored.
+- `:integer_search_radius_cycles` and `:integer_candidate_limit` of
+  `Sidereon.GNSS.PrecisePositioning.solve_fixed_epochs/3` had no effect. A call that
+  states one returns `{:error, {:unsupported_option, key, :lambda_search}}`; it
+  succeeded before.
+- `Sidereon.GNSS.Ntrip.sourcetable/2` over a raw socket returned the bare reason of a
+  connection that failed to open or a request that could not be sent. It returns
+  `{:error, {:network, reason}}` like every other network error.
 - An impossible calendar date is an error in propagation.
 
 ## [4.7.0] - 2026-12-22
