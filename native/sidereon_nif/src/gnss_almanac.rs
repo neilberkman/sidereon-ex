@@ -5,7 +5,7 @@
 //! RTKLIB `alm2pos` state evaluation.
 
 use rustler::{Atom, Binary, Encoder, Env, NifMap, Term};
-use sidereon_core::astro::time::model::{Instant, InstantRepr, JulianDateSplit, TimeScale};
+use sidereon_core::astro::time::model::{Instant, InstantRepr, TimeScale};
 use sidereon_core::gnss_almanac::{
     resolve_week_rollover, AlmanacError, AlmanacFormat, AlmanacHealth, AlmanacParseOptions,
     AlmanacRecord, AlmanacState, AlmanacWriteOptions, GnssAlmanac, GpsAlmanacHealth,
@@ -121,12 +121,11 @@ pub(crate) fn decode_instant(term: Term<'_>) -> Result<Instant, AlmanacError> {
                     reason: "jd_fraction must be a number",
                 }
             })?;
-            let split = JulianDateSplit::new(jd_whole, fraction).map_err(|_| {
+            return crate::time::instant_from_split(scale, jd_whole, fraction).map_err(|_| {
                 AlmanacError::InvalidReferenceTime {
                     reason: "invalid split Julian date",
                 }
-            })?;
-            return Ok(Instant::from_julian_date(scale, split));
+            });
         }
     }
     if let Ok((tag, scale, nanos)) = term.decode::<(Atom, String, i128)>() {

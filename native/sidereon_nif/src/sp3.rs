@@ -18,7 +18,7 @@
 use crate::time::{ExactEpochQueryResource, RtklibEpochResource};
 use rustler::{Encoder, Env, Error, NifResult, ResourceArc, Term};
 use sidereon_core::astro::time::civil::civil_from_julian_day_number;
-use sidereon_core::astro::time::model::{Instant, InstantRepr, JulianDateSplit, TimeScale};
+use sidereon_core::astro::time::model::{Instant, JulianDateSplit, TimeScale};
 use sidereon_core::astro::time::scales::GLONASST_MINUS_UTC_S;
 use sidereon_core::astro::time::{
     find_leap_seconds, j2000_seconds, j2000_seconds_from_split, split_julian_date, ExactEpoch,
@@ -2648,33 +2648,13 @@ type FrameReconciliationTuple = (
     ),
 );
 
-/// Split an [`Instant`] into the `(jd_whole, jd_fraction)` pair the SP3 epoch
-/// tuples use, in the product's own time scale. An integer-nanosecond count is
-/// split in `i128` as a parsed SP3 epoch line is: whole days from the civil
-/// midnight before the J2000 origin (JD 2451544.5, exact in `f64`) and the day
-/// fraction, rounded once.
+/// The `(jd_whole, jd_fraction)` pair the SP3 epoch tuples use, in the product's
+/// own time scale: the stored pair, or the split of a nanosecond count.
 pub(crate) fn instant_split(epoch: &Instant) -> (f64, f64) {
-    match epoch.repr {
-        InstantRepr::JulianDate(split) => (split.jd_whole, split.fraction),
-        InstantRepr::Nanos(nanos) => {
-            const NANOS_PER_DAY: i128 = 86_400_000_000_000;
-            const NANOS_PER_HALF_DAY: i128 = NANOS_PER_DAY / 2;
-            // Shift to the midnight origin after dividing, so no count
-            // overflows.
-            let (mut days, mut within_day) = (
-                nanos.div_euclid(NANOS_PER_DAY),
-                nanos.rem_euclid(NANOS_PER_DAY) + NANOS_PER_HALF_DAY,
-            );
-            if within_day >= NANOS_PER_DAY {
-                days += 1;
-                within_day -= NANOS_PER_DAY;
-            }
-            (
-                sidereon_core::constants::J2000_JD - 0.5 + days as f64,
-                within_day as f64 / NANOS_PER_DAY as f64,
-            )
-        }
-    }
+    // Product epochs are read from civil fields and sample epochs are checked
+    // when they are decoded.
+    let split = crate::time::split_of_instant(*epoch).expect("the epoch has a Julian date");
+    (split.jd_whole, split.fraction)
 }
 
 /// Per-accepted-cell consensus agreement, nested so the tuple stays within the

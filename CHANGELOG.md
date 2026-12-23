@@ -6,6 +6,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Epochs convert through the time functions of `sidereon-core`. A split Julian date
+  with a part outside its normal range carries over instead of losing a second, a
+  second just below 60 that rounds up is the next minute, and the day of year of a
+  TLE can differ in its last bits.
+
+### Fixed
+
+- An impossible calendar date is an error in propagation.
+
 ## [4.7.0] - 2026-12-22
 
 ### Added

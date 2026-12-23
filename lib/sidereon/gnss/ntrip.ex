@@ -902,7 +902,7 @@ defmodule Sidereon.GNSS.Ntrip do
     defp utc_seconds_of_day do
       now = DateTime.utc_now()
       {microsecond, _precision} = now.microsecond
-      now.hour * 3600.0 + now.minute * 60.0 + now.second + microsecond / 1_000_000.0
+      Sidereon.NIF.civil_second_of_day(now.hour, now.minute, now.second / 1.0) + microsecond / 1_000_000.0
     end
 
     defp payload_sink_mode(state) do

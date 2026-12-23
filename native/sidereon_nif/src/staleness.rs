@@ -28,6 +28,7 @@
 
 use rustler::{Encoder, Env, ResourceArc, Term};
 
+use sidereon_core::astro::time::{instant_from_whole_j2000_seconds, TimeScale};
 use sidereon_core::atmosphere::ionosphere::Ionex;
 use sidereon_core::ephemeris::Sp3;
 use sidereon_core::staleness::{
@@ -278,23 +279,14 @@ fn ionex_selection<'a>(
     let result = if start_epoch_j2000_s == end_epoch_j2000_s {
         select_ionex(
             &products,
-            sidereon_core::astro::time::model::Instant::from_nanos(
-                sidereon_core::astro::time::model::TimeScale::Gpst,
-                i128::from(start_epoch_j2000_s) * 1_000_000_000,
-            ),
+            instant_from_whole_j2000_seconds(TimeScale::Gpst, start_epoch_j2000_s),
             policy,
         )
     } else {
         select_ionex_over_range(
             &products,
-            sidereon_core::astro::time::model::Instant::from_nanos(
-                sidereon_core::astro::time::model::TimeScale::Gpst,
-                i128::from(start_epoch_j2000_s) * 1_000_000_000,
-            ),
-            sidereon_core::astro::time::model::Instant::from_nanos(
-                sidereon_core::astro::time::model::TimeScale::Gpst,
-                i128::from(end_epoch_j2000_s) * 1_000_000_000,
-            ),
+            instant_from_whole_j2000_seconds(TimeScale::Gpst, start_epoch_j2000_s),
+            instant_from_whole_j2000_seconds(TimeScale::Gpst, end_epoch_j2000_s),
             policy,
         )
     };

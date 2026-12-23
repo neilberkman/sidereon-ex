@@ -1,6 +1,8 @@
 defmodule Sidereon.GNSS.Core.Epoch do
   @moduledoc false
 
+  alias Sidereon.NIF
+
   @type epoch ::
           NaiveDateTime.t()
           | {{integer(), integer(), integer()}, {integer(), integer(), number()}}
@@ -16,10 +18,15 @@ defmodule Sidereon.GNSS.Core.Epoch do
     NaiveDateTime.new(y, mo, d, h, mi, s, {0, 6})
   end
 
+  # To the nearest microsecond, so a second just below 60 is the next minute.
   def to_naive({{y, mo, d}, {h, mi, s}}) when is_float(s) do
-    sec = trunc(s)
-    micro = round((s - sec) * 1_000_000)
-    NaiveDateTime.new(y, mo, d, h, mi, sec, {micro, 6})
+    with {:ok, _civil} <- NaiveDateTime.new(y, mo, d, h, mi, trunc(s)),
+         {:ok, unix_us} <- NIF.gps_calendar_to_unix_microseconds({y, mo, d}, {h, mi, s}) do
+      {:ok, unix_us |> DateTime.from_unix!(:microsecond) |> DateTime.to_naive()}
+    else
+      {:error, {_field, _reason}} -> {:error, :invalid_time}
+      {:error, reason} -> {:error, reason}
+    end
   end
 
   def to_naive(_), do: {:error, :invalid_epoch}

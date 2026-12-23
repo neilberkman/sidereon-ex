@@ -3097,6 +3097,24 @@ defmodule Sidereon.NIF do
 
   def civil_j2000_seconds(_year, _month, _day, _hour, _minute, _second), do: :erlang.nif_error(:nif_not_loaded)
 
+  def utc_to_tdb_j2000_seconds(_date, _time), do: :erlang.nif_error(:nif_not_loaded)
+
+  def tdb_jd_to_j2000_seconds(_jd), do: :erlang.nif_error(:nif_not_loaded)
+
+  def utc_calendar_to_unix_microseconds(_date, _time), do: :erlang.nif_error(:nif_not_loaded)
+
+  def gps_calendar_to_unix_microseconds(_date, _time), do: :erlang.nif_error(:nif_not_loaded)
+
+  def utc_day_of_year_to_unix_microseconds(_year, _day_of_year), do: :erlang.nif_error(:nif_not_loaded)
+
+  def unix_microseconds_to_utc_day_of_year(_unix_us), do: :erlang.nif_error(:nif_not_loaded)
+
+  def instant_split_julian_date(_instant), do: :erlang.nif_error(:nif_not_loaded)
+
+  def instant_floor_j2000_second(_instant), do: :erlang.nif_error(:nif_not_loaded)
+
+  def utc_split_is_leap_label(_jd_whole, _fraction), do: :erlang.nif_error(:nif_not_loaded)
+
   def civil_second_of_day(_hour, _minute, _second), do: :erlang.nif_error(:nif_not_loaded)
 
   def civil_day_of_year(_year, _month, _day, _hour, _minute, _second), do: :erlang.nif_error(:nif_not_loaded)

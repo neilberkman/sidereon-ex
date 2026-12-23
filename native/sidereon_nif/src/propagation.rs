@@ -16,7 +16,7 @@ use sidereon_core::astro::propagator::{
 };
 use sidereon_core::astro::sgp4::{ElementSet, JulianDate, OpsMode, Satellite};
 use sidereon_core::astro::state::CartesianState;
-use sidereon_core::astro::time::{civil, ValidityMode};
+use sidereon_core::astro::time::{TimeScale, ValidityMode};
 use sidereon_core::astro::tle::TleElements;
 use std::sync::Arc;
 
@@ -766,17 +766,15 @@ pub(crate) fn propagate_dp54_impl_with_drag_and_space_weather(
 }
 
 /// Build a split-form Julian date `(jd_whole, jd_fraction)` from a UTC calendar
-/// tuple. Returns `None` for an out-of-range month/day.
+/// tuple.
 ///
-/// The calendar arithmetic delegates to [`civil::split_julian_date`] (the single
-/// core civil-time conversion); only the input range guard and the microsecond
-/// fold into fractional seconds remain on this side.
+/// A date or time the UTC calendar does not have is refused.
 fn utc_components_to_jd_split(dt: &DatetimeComponents) -> Option<JulianDate> {
-    if dt.month < 1 || dt.month > 12 || dt.day < 1 || dt.day > 31 {
-        return None;
-    }
-    let second = dt.second as f64 + dt.microsecond as f64 / 1_000_000.0;
-    let (jd_whole, jd_fraction) =
-        civil::split_julian_date(dt.year, dt.month, dt.day, dt.hour, dt.minute, second);
-    Some(JulianDate(jd_whole, jd_fraction))
+    let split = crate::time::instant_from_civil_microseconds(
+        TimeScale::Utc,
+        (dt.year, dt.month, dt.day),
+        (dt.hour, dt.minute, dt.second, dt.microsecond),
+    )?
+    .julian_date()?;
+    Some(JulianDate(split.jd_whole, split.fraction))
 }

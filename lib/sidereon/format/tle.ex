@@ -41,8 +41,6 @@ defmodule Sidereon.Format.TLE do
 
   require Logger
 
-  @microseconds_per_day 86_400 * 1_000_000
-
   @typedoc "How column 69, the line checksum, is treated."
   @type policy :: :strict | :lenient
 
@@ -303,18 +301,11 @@ defmodule Sidereon.Format.TLE do
     end)
   end
 
-  # Build a UTC DateTime from the TLE epoch year and one-based fractional
-  # day-of-year. This is the host's native epoch type; the format parsing itself
-  # lives in the core.
-  defp calculate_epoch(year, epochdays) do
-    days_from_jan1 = epochdays - 1
-    whole_days = trunc(days_from_jan1)
-    fractional_day = days_from_jan1 - whole_days
-
-    start = DateTime.new!(Date.new!(year, 1, 1), Time.new!(0, 0, 0, 0), "Etc/UTC")
-    with_days = DateTime.add(start, whole_days, :day)
-    microseconds = round(fractional_day * @microseconds_per_day)
-    DateTime.add(with_days, microseconds, :microsecond)
+  # The TLE epoch, a UTC year and one-based fractional day of the year, as the
+  # host's `DateTime` to the nearest microsecond.
+  defp calculate_epoch(year, day_of_year) do
+    {:ok, unix_us} = NIF.utc_day_of_year_to_unix_microseconds(year, day_of_year)
+    DateTime.from_unix!(unix_us, :microsecond)
   end
 
   # -- Encode: normalize inputs and marshal the epoch for the core --
@@ -324,6 +315,7 @@ defmodule Sidereon.Format.TLE do
          {:ok, classification} <- required_classification(el),
          {:ok, international_designator} <- required_string(el, :international_designator),
          {:ok, epoch} <- required_datetime(el, :epoch),
+         {:ok, {epoch_year, epoch_day_of_year}} <- epoch_year_and_day(epoch),
          {:ok, mean_motion_dot} <- required_float(el, :mean_motion_dot),
          {:ok, mean_motion_double_dot} <- required_float(el, :mean_motion_double_dot),
          {:ok, bstar} <- required_float(el, :bstar),
@@ -343,8 +335,8 @@ defmodule Sidereon.Format.TLE do
          catalog_number: catalog_number,
          classification: classification,
          international_designator: international_designator,
-         epoch_year: epoch.year,
-         epoch_day_of_year: epoch_day_of_year(epoch),
+         epoch_year: epoch_year,
+         epoch_day_of_year: epoch_day_of_year,
          mean_motion_dot: mean_motion_dot,
          mean_motion_double_dot: mean_motion_double_dot,
          mean_motion_double_dot_text: mean_motion_double_dot_text,
@@ -363,11 +355,16 @@ defmodule Sidereon.Format.TLE do
     end
   end
 
-  # Fractional one-based day-of-year of a UTC DateTime (the TLE epoch convention).
-  defp epoch_day_of_year(epoch) do
-    jan1 = DateTime.new!(Date.new!(epoch.year, 1, 1), Time.new!(0, 0, 0, 0), "Etc/UTC")
-    diff_us = DateTime.diff(epoch, jan1, :microsecond)
-    1.0 + diff_us / @microseconds_per_day
+  # The TLE epoch fields of a `DateTime`: the UTC year and the one-based
+  # fractional day of that year.
+  defp epoch_year_and_day(epoch) do
+    epoch
+    |> DateTime.to_unix(:microsecond)
+    |> NIF.unix_microseconds_to_utc_day_of_year()
+    |> case do
+      {:ok, year_and_day} -> {:ok, year_and_day}
+      {:error, _refusal} -> {:error, {:invalid_field, :epoch, epoch}}
+    end
   end
 
   defp encode_with_nif(fields) do

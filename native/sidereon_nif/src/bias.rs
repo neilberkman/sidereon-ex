@@ -1,6 +1,6 @@
 use rustler::{Encoder, Env, Error, NifResult, OwnedBinary, ResourceArc, Term};
-use sidereon_core::astro::time::civil;
-use sidereon_core::astro::time::model::{Instant, JulianDateSplit, TimeScale};
+use sidereon_core::astro::time::instant_from_j2000_seconds;
+use sidereon_core::astro::time::model::{Instant, TimeScale};
 use sidereon_core::bias::{
     BiasDeparture, BiasError, BiasKind, BiasLookup, BiasMode, BiasNotice, BiasObservableFamily,
     BiasReadPolicy, BiasRecord, BiasSet, BiasTarget, CodeDcbOptions, Parsed,
@@ -169,12 +169,9 @@ fn sat_id(token: &str) -> NifResult<GnssSatelliteId> {
 
 fn instant(scale: String, j2000_s: f64) -> NifResult<Instant> {
     let scale = parse_time_scale(&scale)?;
-    let (jd_whole, fraction) = civil::split_julian_date_from_j2000_seconds(j2000_s.round() as i64);
-    let fraction = fraction + (j2000_s - j2000_s.round()) / 86_400.0;
-    Ok(Instant::from_julian_date(
-        scale,
-        JulianDateSplit::new(jd_whole, fraction).map_err(crate::tropo::time_model_error_detail)?,
-    ))
+    instant_from_j2000_seconds(scale, j2000_s)
+        .map_err(crate::time::conversion_as_model_error)
+        .map_err(crate::tropo::time_model_error_detail)
 }
 
 fn kind_label(kind: BiasKind) -> &'static str {

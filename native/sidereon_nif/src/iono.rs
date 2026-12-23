@@ -38,9 +38,8 @@ use std::sync::{Mutex, PoisonError};
 
 use crate::time::RtklibEpochResource;
 use rustler::{Decoder, Encoder, Env, Error, NifResult, ResourceArc, Term};
-use sidereon_core::astro::time::model::{
-    Instant, InstantRepr, JulianDateSplit, TimeModelError, TimeScale,
-};
+use sidereon_core::astro::time::instant_from_whole_j2000_seconds;
+use sidereon_core::astro::time::model::{Instant, InstantRepr, TimeModelError, TimeScale};
 use sidereon_core::atmosphere::ionosphere::{
     ionex_slant_delay_at_rtklib_epoch, ionex_slant_delay_results, ionex_slant_delay_with_policy,
     ionex_slant_delay_with_policy_at_rtklib_epoch, ionosphere_delay, klobuchar_native,
@@ -159,8 +158,8 @@ mod atoms {
 /// [`Instant`] carries either a split Julian date or exact integer nanoseconds,
 /// and the two are not interchangeable without loss, so the term names which one
 /// it carries: `{:julian_date, scale, jd_whole, jd_fraction}` or
-/// `{:nanos, scale, nanos}`. Nothing here converts between them or rounds, in
-/// either direction. The IONEX parser builds its map epochs as split Julian
+/// `{:nanos, scale, nanos}`. Nothing here converts between them. A split whose
+/// fraction lies outside `[0, 1)` is carried, as every split the core forms. The IONEX parser builds its map epochs as split Julian
 /// dates; the sample constructors accept both, and an instant built from
 /// nanoseconds comes back out as nanoseconds.
 ///
@@ -195,11 +194,11 @@ impl<'a> Decoder<'a> for EpochTerm {
                 // `TimeModelError::InvalidInput` names the rejected part and
                 // why; both are carried through rather than flattened into one
                 // message that names neither.
-                let split = JulianDateSplit::new(jd_whole, fraction).map_err(|err| {
-                    let TimeModelError::InvalidInput { field, reason } = err;
-                    Error::Term(Box::new((atoms::invalid_field(), field, reason)))
-                })?;
-                return Ok(Self(Instant::from_julian_date(scale, split)));
+                return crate::time::instant_from_split(scale, jd_whole, fraction)
+                    .map(Self)
+                    .map_err(|TimeModelError::InvalidInput { field, reason }| {
+                        Error::Term(Box::new((atoms::invalid_field(), field, reason)))
+                    });
             }
         }
         if let Ok((tag, scale, nanos)) = term.decode::<(rustler::Atom, String, i128)>() {
@@ -1155,10 +1154,7 @@ fn prepare_slant_request(term: &SlantRequestTerm) -> PreparedRequest {
             receiver,
             term.elevation_deg.to_radians(),
             term.azimuth_deg.to_radians(),
-            Instant::from_nanos(
-                TimeScale::Utc,
-                i128::from(term.epoch_j2000_s) * 1_000_000_000,
-            ),
+            instant_from_whole_j2000_seconds(TimeScale::Utc, term.epoch_j2000_s),
             term.frequency_hz,
         )),
         Err(err) => PreparedRequest::Invalid(err),
@@ -1381,9 +1377,8 @@ fn galileo_nequick_g_delay(
 ) -> NifResult<f64> {
     let receiver = Wgs84Geodetic::new(lat_deg.to_radians(), lon_deg.to_radians(), 0.0)
         .map_err(crate::errors::invalid_input)?;
-    let split = JulianDateSplit::new(jd_whole, jd_fraction)
+    let epoch = crate::time::instant_from_split(TimeScale::Gpst, jd_whole, jd_fraction)
         .map_err(crate::tropo::time_model_error_detail)?;
-    let epoch = Instant::from_julian_date(TimeScale::Gpst, split);
     let model = IonoModel::GalileoNequickG(GalileoNequickCoeffs { ai0, ai1, ai2 });
     ionosphere_delay(
         receiver,
@@ -1562,7 +1557,7 @@ fn ionex_slant<'a>(
         0.0,
         elevation_deg,
         azimuth_deg,
-        Instant::from_nanos(TimeScale::Utc, i128::from(epoch_j2000_s) * 1_000_000_000),
+        instant_from_whole_j2000_seconds(TimeScale::Utc, epoch_j2000_s),
         frequency_hz,
         IonexSlantPolicy::default(),
     ) {
@@ -1591,7 +1586,7 @@ fn ionex_slant_with_height<'a>(
         height_m,
         elevation_deg,
         azimuth_deg,
-        Instant::from_nanos(TimeScale::Utc, i128::from(epoch_j2000_s) * 1_000_000_000),
+        instant_from_whole_j2000_seconds(TimeScale::Utc, epoch_j2000_s),
         frequency_hz,
         IonexSlantPolicy::default(),
     ) {
@@ -1632,7 +1627,7 @@ fn ionex_slant_with_policy<'a>(
             0.0,
             elevation_deg,
             azimuth_deg,
-            Instant::from_nanos(TimeScale::Utc, i128::from(epoch_j2000_s) * 1_000_000_000),
+            instant_from_whole_j2000_seconds(TimeScale::Utc, epoch_j2000_s),
             frequency_hz,
             policy,
         ) {
@@ -1669,7 +1664,7 @@ fn ionex_slant_with_policy_and_height<'a>(
             height_m,
             elevation_deg,
             azimuth_deg,
-            Instant::from_nanos(TimeScale::Utc, i128::from(epoch_j2000_s) * 1_000_000_000),
+            instant_from_whole_j2000_seconds(TimeScale::Utc, epoch_j2000_s),
             frequency_hz,
             policy,
         ) {

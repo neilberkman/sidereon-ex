@@ -4034,12 +4034,11 @@ defmodule Sidereon.GNSS.Data do
 
   defp merge_epoch_split(_epoch, context), do: {:error, {:invalid_field, context}}
 
-  defp epoch_split(%{nanos_since_j2000: nanos}, _context) when is_integer(nanos) do
-    nanos_per_day = 86_400_000_000_000
-    shifted = nanos + div(nanos_per_day, 2)
-
-    {:ok,
-     {2_451_544.5 + Integer.floor_div(shifted, nanos_per_day), Integer.mod(shifted, nanos_per_day) / nanos_per_day}}
+  defp epoch_split(%{time_scale: scale, nanos_since_j2000: nanos}, context) when is_integer(nanos) do
+    case NIF.instant_split_julian_date({:nanos, scale, nanos}) do
+      {:ok, split} -> {:ok, split}
+      {:error, _refusal} -> {:error, {:invalid_field, {context, :nanos_since_j2000}}}
+    end
   end
 
   defp epoch_split(%{nanos_since_j2000: _nanos}, context), do: {:error, {:invalid_field, {context, :nanos_since_j2000}}}
@@ -4727,20 +4726,11 @@ defmodule Sidereon.GNSS.Data do
       else: {:error, :merge_report_epoch_grid_mismatch}
   end
 
+  # `canonical_epoch/3` has admitted the pair, as a UTC label where it is one, so
+  # it has a whole second.
   defp j2000_second_key(value) do
-    day_seconds = (value.jd_whole - 2_451_545.0) * 86_400.0
-    within_day_seconds = value.jd_fraction * 86_400.0
-    nearest_within_day = Float.round(within_day_seconds)
-    canonical_integer_fraction = nearest_within_day / 86_400.0
-
-    if value.jd_fraction == canonical_integer_fraction do
-      trunc(day_seconds + nearest_within_day)
-    else
-      whole_second = Float.floor(within_day_seconds)
-      fractional_second = within_day_seconds - whole_second
-
-      trunc(Float.floor(day_seconds + whole_second + fractional_second))
-    end
+    {:ok, second} = NIF.instant_floor_j2000_second({:julian_date, "UTC", value.jd_whole, value.jd_fraction})
+    second
   end
 
   defp verify_precedence_flags(_quarantined, _single_source, _position_outliers, _clock_outliers, %{combine: combine})
@@ -5079,27 +5069,9 @@ defmodule Sidereon.GNSS.Data do
              {:error, {:invalid_field, {context, :jd_whole}}},
          :ok <- finite_float(jd_fraction, {context, :jd_fraction}),
          true <-
-           ((jd_fraction >= 0.0 and jd_fraction <= 1.0) or leap_second_label?(jd_whole, jd_fraction)) ||
-             {:error, {:invalid_field, {context, :jd_fraction}}},
-         true <-
-           (jd_fraction != 1.0 or positive_leap_second_day?(jd_whole)) ||
+           ((jd_fraction >= 0.0 and jd_fraction < 1.0) or NIF.utc_split_is_leap_label(jd_whole, jd_fraction)) ||
              {:error, {:invalid_field, {context, :jd_fraction}}} do
       :ok
-    end
-  end
-
-  # The core holds a UTC `23:59:60.x` epoch on the next day's boundary with the
-  # negative fraction of the time remaining to it, `(x - 1) / 86400`.
-  defp leap_second_label?(jd_whole, jd_fraction) do
-    jd_fraction < 0.0 and jd_fraction >= -1.0 / 86_400.0 and positive_leap_second_day?(jd_whole - 1.0)
-  end
-
-  defp positive_leap_second_day?(jd_whole) do
-    with {:ok, before} <- NIF.timescale_offset_at("UTC", "TAI", jd_whole),
-         {:ok, after_offset} <- NIF.timescale_offset_at("UTC", "TAI", jd_whole + 1.0) do
-      after_offset - before == 1.0
-    else
-      _error -> false
     end
   end
 
