@@ -146,13 +146,16 @@ defmodule Sidereon.ClockStability do
             octave_count: pos_integer(),
             point_count: pos_integer(),
             mean_slope: float(),
-            coefficient: float()
+            coefficient: float() | nil
           }
   end
 
   defmodule PowerLawNoiseFit do
     @moduledoc """
     Power-law clock-noise identification result.
+
+    `coefficients` holds the PSD coefficients `[h_-2, h_-1, h_0, h_1, h_2]`. The
+    coefficient of a noise type that no region has is `nil`.
     """
 
     @enforce_keys [:dominant_per_octave, :coefficients, :regions]
@@ -160,7 +163,7 @@ defmodule Sidereon.ClockStability do
 
     @type t :: %__MODULE__{
             dominant_per_octave: [PowerLawOctave.t()],
-            coefficients: [float()],
+            coefficients: [float() | nil],
             regions: [PowerLawNoiseRegion.t()]
           }
   end

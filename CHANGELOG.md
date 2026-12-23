@@ -93,6 +93,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - The orbit fits with a tolerance or a step limit in `:integrator_options` change
     only that setting; the others were replaced as well.
   - `:abs_tol`, `:rel_tol` and `:tolerance` beside `:integrator_options` were ignored.
+- Results of the core that are infinite or not defined made the call fail. They are
+  now returned as `:infinity` and `nil`:
+  - `Sidereon.ClockStability.fit_power_law_noise/3` failed unless the clock had all
+    five noise types. The coefficient of a type it does not have is `nil`.
+  - `Sidereon.GeodeticTimeSeries.detect_steps/2` failed for a step between samples
+    without scatter, whose `score` is `:infinity`.
+  - `Sidereon.OrbitalElements.rv2coe/3` and `Sidereon.Astro.Equinoctial.mee2coe/1`
+    failed for a parabola. The semi-major axis `a` is `:infinity`, and the functions
+    that take classical elements accept it.
+  - The `condition_number` and `gdop` of a singular geometry in the orbit and
+    trajectory fits are `:infinity`.
 - `:integer_search_radius_cycles` and `:integer_candidate_limit` of
   `Sidereon.GNSS.PrecisePositioning.solve_fixed_epochs/3` had no effect. A call that
   states one returns `{:error, {:unsupported_option, key, :lambda_search}}`; it

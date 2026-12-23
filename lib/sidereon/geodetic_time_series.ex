@@ -181,6 +181,8 @@ defmodule Sidereon.GeodeticTimeSeries do
   defmodule StepCandidate do
     @moduledoc """
     Candidate displacement step from the labelled detector heuristic.
+
+    `score` is `:infinity` for a step between samples without any scatter.
     """
 
     @enforce_keys [:epoch_year, :offset_enu_m, :score, :before_count, :after_count, :heuristic]
@@ -189,7 +191,7 @@ defmodule Sidereon.GeodeticTimeSeries do
     @type t :: %__MODULE__{
             epoch_year: float(),
             offset_enu_m: {float(), float(), float()},
-            score: float(),
+            score: float() | :infinity,
             before_count: non_neg_integer(),
             after_count: non_neg_integer(),
             heuristic: atom()

@@ -244,8 +244,15 @@ defmodule Sidereon.TwoBody47Test do
     end
 
     # An energy of exactly zero
-    assert {:error, {:invalid_argument, :elements_rv2coe}} =
+    assert {:ok, %{a: :infinity, p: 4.0, ecc: 1.0} = parabola} =
              OrbitalElements.rv2coe({2.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, 1.0)
+
+    assert {:ok, %{position_km: {x, _, _}}} = OrbitalElements.coe2rv(parabola, 1.0)
+    assert_in_delta x, 2.0, 1.0e-12
+    assert {:ok, %{a: :infinity, p: 4.0} = later} = Anomaly.propagate_kepler(parabola, 1.0, 1.0)
+    assert later.nu > 0.0
+    assert {:ok, %{p: 4.0}} = Equinoctial.coe2mee(parabola)
+    assert {:error, :invalid_input} = Equinoctial.coe2eq(parabola)
   end
 
   test "anomaly conversions refuse inputs outside their documented range" do
@@ -295,10 +302,10 @@ defmodule Sidereon.TwoBody47Test do
     assert {:error, {:iod_error, _, _}} = IOD.hgibbs(@r, r2, parallel, 0.0, 1.0e12, 2.0e12)
   end
 
-  test "a parabola has no classical elements to return" do
+  test "the semi-major axis of a parabola is infinite" do
     assert {:ok, mee} = Equinoctial.rv2mee({2.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, 1.0)
-    assert {:error, {:invalid_argument, :equinoctial_mee2coe}} = Equinoctial.mee2coe(mee)
-    assert_raise ArgumentError, fn -> Equinoctial.mee2coe!(mee) end
+    assert {:ok, %{a: :infinity, p: 4.0} = coe} = Equinoctial.mee2coe(mee)
+    assert Equinoctial.mee2coe!(mee) === coe
     assert {:error, :invalid_input} = Equinoctial.mee2eq(mee)
     assert {:ok, %{position_km: {2.0, 0.0, +0.0}}} = Equinoctial.mee2rv(mee, 1.0)
   end

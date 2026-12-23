@@ -1,5 +1,6 @@
 //! Rustler boundary for geodetic position time-series estimators.
 
+use crate::finite::Extended;
 use rustler::{Encoder, Env, Error, NifResult, Term};
 use sidereon_core::frame::Wgs84Geodetic;
 use sidereon_core::geodetic_time_series::{
@@ -59,8 +60,8 @@ struct GeometryQualityTerm {
     tier: String,
     redundancy: i64,
     rank: i64,
-    condition_number: f64,
-    gdop: f64,
+    condition_number: Extended,
+    gdop: Extended,
     raim_checkable: bool,
     covariance_validated: bool,
 }
@@ -95,7 +96,7 @@ struct TrajectoryTermOut {
 struct StepCandidateTerm {
     epoch_year: f64,
     offset_enu_m: Vec3,
-    score: f64,
+    score: Extended,
     before_count: i64,
     after_count: i64,
     heuristic: String,
@@ -281,8 +282,8 @@ fn geometry_quality(value: GeometryQuality) -> GeometryQualityTerm {
         tier: tier.to_string(),
         redundancy: value.redundancy as i64,
         rank: value.rank as i64,
-        condition_number: value.condition_number,
-        gdop: value.gdop,
+        condition_number: Extended(value.condition_number),
+        gdop: Extended(value.gdop),
         raim_checkable: value.raim_checkable,
         covariance_validated: value.covariance_validated,
     }
@@ -338,7 +339,7 @@ fn step_candidate(value: StepCandidate) -> StepCandidateTerm {
     StepCandidateTerm {
         epoch_year: value.epoch_year,
         offset_enu_m: vec3(value.offset_enu_m),
-        score: value.score,
+        score: Extended(value.score),
         before_count: value.before_count as i64,
         after_count: value.after_count as i64,
         heuristic: "detrended_sliding_median".to_string(),

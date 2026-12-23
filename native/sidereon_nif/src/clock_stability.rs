@@ -4,6 +4,7 @@
 //! decodes tagged sample series and option terms, calls the core functions, and
 //! encodes the result curves. Numeric samples cross as ordinary list terms.
 
+use crate::finite::Extended;
 use crate::rinex_obs::RinexObsResource;
 use rustler::{Encoder, Env, Error, NifResult, ResourceArc, Term};
 use sidereon_core::clock_stability::{
@@ -72,13 +73,13 @@ struct PowerLawRegionTerm {
     octave_count: i64,
     point_count: i64,
     mean_slope: f64,
-    coefficient: f64,
+    coefficient: Extended,
 }
 
 #[derive(Debug, Clone, rustler::NifMap)]
 struct PowerLawFitTerm {
     dominant_per_octave: Vec<PowerLawOctaveTerm>,
-    coefficients: Vec<f64>,
+    coefficients: Vec<Extended>,
     regions: Vec<PowerLawRegionTerm>,
 }
 
@@ -294,7 +295,7 @@ fn region_term(value: PowerLawNoiseRegion) -> PowerLawRegionTerm {
         octave_count: value.octave_count as i64,
         point_count: value.point_count as i64,
         mean_slope: value.mean_slope,
-        coefficient: value.coefficient,
+        coefficient: Extended(value.coefficient),
     }
 }
 
@@ -305,7 +306,7 @@ fn fit_term(value: PowerLawNoiseFit) -> PowerLawFitTerm {
             .into_iter()
             .map(octave_term)
             .collect(),
-        coefficients: value.coefficients.into_iter().collect(),
+        coefficients: value.coefficients.into_iter().map(Extended).collect(),
         regions: value.regions.into_iter().map(region_term).collect(),
     }
 }

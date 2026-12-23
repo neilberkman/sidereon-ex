@@ -9,6 +9,7 @@
 //! `{:error, {:orbital_elements, kind, field}}`; `field` is present only for
 //! non-finite inputs.
 
+use crate::finite::Extended;
 use rustler::{Encoder, Env, NifResult, Term};
 use sidereon_core::astro::elements::{coe2rv, rv2coe, ClassicalElements, ElementsError, OrbitType};
 
@@ -37,7 +38,7 @@ type Vec3 = (f64, f64, f64);
 #[derive(Debug, Clone, rustler::NifMap)]
 struct ClassicalElementsFields {
     p: f64,
-    a: f64,
+    a: Extended,
     ecc: f64,
     incl: f64,
     raan: Option<f64>,
@@ -115,7 +116,7 @@ impl From<ClassicalElements> for ClassicalElementsFields {
     fn from(c: ClassicalElements) -> Self {
         Self {
             p: c.p,
-            a: c.a,
+            a: Extended(c.a),
             ecc: c.ecc,
             incl: c.incl,
             raan: finite(c.raan),
