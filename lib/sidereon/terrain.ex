@@ -3,6 +3,7 @@ defmodule Sidereon.Terrain do
   DTED terrain loading and elevation lookup.
   """
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.NIF
   alias Sidereon.NifCall
 
@@ -23,8 +24,10 @@ defmodule Sidereon.Terrain do
     Options for DTED height lookup.
     """
 
+    alias Sidereon.CoreDefaults
+
     @enforce_keys [:interpolation]
-    defstruct interpolation: :bilinear
+    defstruct [:interpolation]
 
     @typedoc """
     DTED lookup options.
@@ -35,7 +38,7 @@ defmodule Sidereon.Terrain do
     Build DTED lookup options.
     """
     @spec new(Sidereon.Terrain.interpolation()) :: t()
-    def new(interpolation \\ :bilinear), do: %__MODULE__{interpolation: interpolation}
+    def new(interpolation \\ CoreDefaults.get(:dted, :interpolation)), do: %__MODULE__{interpolation: interpolation}
   end
 
   defmodule DtedTile do
@@ -398,7 +401,7 @@ defmodule Sidereon.Terrain do
   defp interpolation(%DtedLookupOptions{interpolation: interpolation}), do: interpolation(interpolation: interpolation)
 
   defp interpolation(opts) when is_list(opts) do
-    case Keyword.get(opts, :interpolation, :bilinear) do
+    case Keyword.get(opts, :interpolation, CoreDefaults.get(:dted, :interpolation)) do
       mode when mode in [:bilinear, :nearest_posting] -> {:ok, mode}
       other -> {:error, {:bad_interpolation, other}}
     end

@@ -86,6 +86,7 @@ defmodule Sidereon.GNSS.Ionosphere.TecGrid do
   finite value crosses as a float.
   """
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.Ionosphere.Boundary
   alias Sidereon.GNSS.Ionosphere.NodeGap
   alias Sidereon.GNSS.Ionosphere.Numeric
@@ -519,7 +520,8 @@ defmodule Sidereon.GNSS.Ionosphere.TecGrid do
 
       with :ok <- reject_unknown_keys(keys, @xyz_option_keys),
            :ok <- reject_duplicate_keys(keys),
-           {:ok, missing_nodes} <- choice(Keyword.get(opts, :missing_nodes, :strict)) do
+           {:ok, missing_nodes} <-
+             choice(Keyword.get(opts, :missing_nodes, CoreDefaults.get(:ionex_slant, :missing_nodes))) do
         double_options(opts, %{missing_nodes: missing_nodes})
       end
     else
@@ -556,7 +558,7 @@ defmodule Sidereon.GNSS.Ionosphere.TecGrid do
 
       with :ok <- reject_unknown_keys(keys, @option_keys),
            :ok <- reject_duplicate_keys(keys) do
-        choice(Keyword.get(opts, :missing_nodes, :strict))
+        choice(Keyword.get(opts, :missing_nodes, CoreDefaults.get(:ionex_slant, :missing_nodes)))
       end
     else
       {:error, {:invalid_options, opts}}

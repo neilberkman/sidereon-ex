@@ -3018,7 +3018,7 @@ and the native source files that expose each item.
 | `IonexNodeGap` | struct | `iono.rs`, `spp.rs` |
 | `IonexSlantDelayEvaluation` | struct | `iono.rs` |
 | `IonexSlantDelayStatus` | struct | `iono.rs` |
-| `IonexSlantPolicy` | struct | `iono.rs`, `observables.rs` |
+| `IonexSlantPolicy` | struct | `consts.rs`, `iono.rs`, `observables.rs` |
 | `IonexSlantRefusal` | enum | `iono.rs`, `observables.rs`, `spp.rs` |
 | `IonexSlantRequest` | struct | `iono.rs` |
 | `IonoModel` | enum | `iono.rs`, `observables.rs` |
@@ -4980,7 +4980,7 @@ and the native source files that expose each item.
 |---|---|---|
 | `DtedHorizontalDatum` | enum | `spp.rs`, `terrain_store.rs` |
 | `DtedInterpolation` | enum | `astro_phase_b.rs`, `terrain_horizon.rs`, `terrain_store.rs` |
-| `DtedLookupOptions` | struct | `astro_phase_b.rs`, `terrain_store.rs` |
+| `DtedLookupOptions` | struct | `astro_phase_b.rs`, `consts.rs`, `terrain_store.rs` |
 | `DtedTerrain` | struct | `astro_phase_b.rs`, `terrain_horizon.rs` |
 | `DtedTile` | struct | `astro_phase_b.rs` |
 | `DtedTileError` | enum | `astro_phase_b.rs`, `spp.rs` |

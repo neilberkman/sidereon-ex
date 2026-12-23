@@ -38,19 +38,22 @@ defmodule Sidereon.GNSS.Ionosphere.SlantPolicy do
     * `:bad_slant_policy` - an options container that is neither a keyword list
       nor a plain map.
 
-  A key left out takes its documented default.
+  A key left out, and a field of the struct that is `nil`, take the default of
+  `sidereon-core`, which is the documented one.
   """
 
-  defstruct coverage: :strict, missing_nodes: :strict, mapping: :single_layer
+  alias Sidereon.CoreDefaults
+
+  defstruct [:coverage, :missing_nodes, :mapping]
 
   @type coverage_choice :: :strict | :hold
   @type missing_node_choice :: :strict | :renormalize
   @type mapping_choice :: :single_layer | :declared
 
   @type t :: %__MODULE__{
-          coverage: coverage_choice(),
-          missing_nodes: missing_node_choice(),
-          mapping: mapping_choice()
+          coverage: coverage_choice() | nil,
+          missing_nodes: missing_node_choice() | nil,
+          mapping: mapping_choice() | nil
         }
 
   @choices %{
@@ -62,23 +65,22 @@ defmodule Sidereon.GNSS.Ionosphere.SlantPolicy do
   @keys Map.keys(@choices)
 
   @doc """
-  The default policy: strict coverage, strict missing nodes, single-layer
-  mapping.
+  Strict coverage and strict missing nodes, with the default mapping.
   """
   @spec strict() :: t()
-  def strict, do: %__MODULE__{}
+  def strict, do: defaults(%__MODULE__{coverage: :strict, missing_nodes: :strict})
 
   @doc """
   The default policy with `:coverage` set to `:hold`.
   """
   @spec hold() :: t()
-  def hold, do: %__MODULE__{coverage: :hold}
+  def hold, do: defaults(%__MODULE__{coverage: :hold})
 
   @doc """
   The default policy with `:missing_nodes` set to `:renormalize`.
   """
   @spec renormalize() :: t()
-  def renormalize, do: %__MODULE__{missing_nodes: :renormalize}
+  def renormalize, do: defaults(%__MODULE__{missing_nodes: :renormalize})
 
   @doc """
   Builds a policy from `opts`, which may set any of `:coverage`,
@@ -105,10 +107,13 @@ defmodule Sidereon.GNSS.Ionosphere.SlantPolicy do
   def new(_other), do: {:error, :bad_slant_policy}
 
   @doc """
-  Checks that every field of `policy` names a choice the binding recognizes.
+  Checks that every field of `policy` names a choice the binding recognizes, and
+  returns the policy with the default in each field that is `nil`.
   """
   @spec validate(t()) :: {:ok, t()} | {:error, term()}
   def validate(%__MODULE__{} = policy) do
+    policy = defaults(policy)
+
     Enum.reduce_while(@keys, {:ok, policy}, fn field, acc ->
       case choice(Map.from_struct(policy), field) do
         {:ok, _value} -> {:cont, acc}
@@ -142,6 +147,8 @@ defmodule Sidereon.GNSS.Ionosphere.SlantPolicy do
     end
   end
 
+  defp defaults(policy), do: CoreDefaults.fill(policy, :ionex_slant)
+
   # A key is unknown by what it is, not by what it holds: a map keyed by `nil`
   # is an unknown key whose name happens to be `nil`, so presence is decided by
   # filtering rather than by a search that reports absence as `nil` too.
@@ -161,7 +168,7 @@ defmodule Sidereon.GNSS.Ionosphere.SlantPolicy do
 
   defp choice(opts, field) do
     allowed = Map.fetch!(@choices, field)
-    value = Map.get(opts, field, hd(allowed))
+    value = Map.get_lazy(opts, field, fn -> CoreDefaults.get(:ionex_slant, field) end)
 
     if value in allowed do
       {:ok, value}

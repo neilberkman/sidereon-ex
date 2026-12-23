@@ -4,6 +4,7 @@ defmodule Sidereon.StatedOptionsTest do
   alias Sidereon.Astro.Relative.State
   alias Sidereon.CoreDefaults
   alias Sidereon.Drag
+  alias Sidereon.GNSS.Ionosphere.SlantPolicy
   alias Sidereon.GNSS.Observables
   alias Sidereon.GNSS.SatelliteEvents.Sp3OrbitEventOptions
   alias Sidereon.GNSS.SP3
@@ -13,6 +14,7 @@ defmodule Sidereon.StatedOptionsTest do
   alias Sidereon.OrbitDetermination.Parameters
   alias Sidereon.OrbitDetermination.Parameters.OrbitParameterFitOptions
   alias Sidereon.Propagator.IntegratorOptions
+  alias Sidereon.Terrain.DtedLookupOptions
   alias Sidereon.Test.CoreGolden
 
   @reference Path.expand("fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_73epoch.sp3", __DIR__)
@@ -163,6 +165,20 @@ defmodule Sidereon.StatedOptionsTest do
       end
 
       assert CoreDefaults.option(%{second: false}, [:first, :second], :predict, :sagnac) == false
+    end
+
+    test "take the label of the core in a slant policy and a terrain lookup" do
+      slant = NIF.core_option_defaults().ionex_slant
+      assert slant == %{coverage: :strict, missing_nodes: :strict, mapping: :single_layer}
+      assert {:ok, ^slant} = SlantPolicy.to_nif_map(%SlantPolicy{})
+      assert {:ok, ^slant} = SlantPolicy.to_nif_map([])
+      assert SlantPolicy.new() == {:ok, struct!(SlantPolicy, slant)}
+      assert SlantPolicy.hold() == struct!(SlantPolicy, %{slant | coverage: :hold})
+      assert SlantPolicy.renormalize() == struct!(SlantPolicy, %{slant | missing_nodes: :renormalize})
+      assert {:error, {:invalid_policy_value, :mapping, nil}} = SlantPolicy.new(mapping: nil)
+
+      assert Map.from_struct(DtedLookupOptions.new()) == NIF.core_option_defaults().dted
+      assert DtedLookupOptions.new().interpolation == :bilinear
     end
 
     test "equal the defaults of the options structs" do
