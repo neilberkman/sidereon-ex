@@ -285,8 +285,10 @@ auth = Distribution.EarthdataAuth.netrc()
 ```
 
 The bearer token, netrc path and password, cookies, authorization headers, and
-URL queries are excluded from errors and provenance. Redirects are restricted
-to approved HTTPS hosts. Cookies retain their documented host/domain, path, and
+URL queries are excluded from errors and provenance. A redirect is followed to an
+approved host only, and always over HTTPS: an `http` address of such a host is asked
+over `https`. A netrc user name and password go to the Earthdata Login host alone.
+Cookies retain their documented host/domain, path, and
 secure restrictions.
 
 The path and authentication decisions follow these official public sources:
@@ -337,6 +339,12 @@ record names that transaction and is atomically replaced only after the files
 and directories are synchronized. Hits follow only that record, then recheck
 both hashes and lengths, full requested and resolved identities, source, caller
 checksum, and a fresh SP3/IONEX semantic parse.
+
+A request without a format version is also served by the entry of the same product
+that was fetched with one, if there is exactly one, and a request with a version by
+the entry that was fetched without. `Distribution.cache_path(identity, source, opts)`
+returns the path of an identity's product file and
+`Distribution.cache_layout_root(opts)` the directory all entries are in.
 
 On Linux and macOS, acquisition delegates to the shared Rust transaction
 implementation. Threads, BEAM instances, and other cooperating processes use
@@ -406,6 +414,28 @@ policy options are forwarded unchanged, including guarded cell precedence:
 
 prediction = Sidereon.GNSS.SP3.prediction_summary(merged_sp3)
 prediction.observed_through
+```
+
+A center whose fetch fails for a reason other than absence ends the whole fetch.
+`on_center_error: :record` lists it in `report.absent` with its reason and merges the
+others. `common_issue: :all` takes the ultra-rapid products of one issue, the newest
+that every requested center has; a number is enough of them for that many centers.
+Without such an issue the result is `{:error, {:no_common_issue, absent}}`.
+
+`sources: [:direct, :nasa_cddis]`, also an option of `fetch/2` and `fetch_ionex/3`,
+asks the second source for a product that the first does not have or cannot deliver
+now. A failed check of the bytes, a failed login or a refused redirect ends the fetch.
+
+```elixir
+{:ok, merged_sp3, report} =
+  Sidereon.GNSS.Data.fetch_merged_sp3(
+    ~N[2026-07-12 18:30:00],
+    [:igs_ult, :esa_ult, :gfz_ult],
+    sources: [:direct, :nasa_cddis],
+    earthdata_auth: auth,
+    on_center_error: :record,
+    common_issue: 2
+  )
 ```
 
 The default merge timeline uses the finest commensurate input cadence, with

@@ -8,6 +8,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Fetches from an ordered list of sources: `:sources`, a list of `:direct` and
+  `:nasa_cddis`, on `Sidereon.GNSS.Data.fetch/2`, `fetch_ionex/3` and
+  `fetch_merged_sp3/3` with its file variants. The next source is asked after one
+  that does not have the product, does not carry it, has withdrawn it or cannot be
+  used now. A failed check of the bytes, a failed login, a refused redirect and a
+  failed cache write end the fetch. The attempts in a merge report name the source
+  they were made at, and `verify_merge_report/1` accepts contributors from CDDIS.
+- `:on_center_error` on `Sidereon.GNSS.Data.fetch_merged_sp3/3`: `:record` lists a
+  center whose fetch failed in `:absent` of the report and goes on with the others.
+  The default `:stop` ends the fetch, as before.
+- `:common_issue` on `Sidereon.GNSS.Data.fetch_merged_sp3/3`: `:all` or a number of
+  centers takes the products of the ultra-rapid centers from the newest issue that
+  all, or that many, of them have. Without such an issue the result is
+  `{:error, {:no_common_issue, absent}}`.
+- `Sidereon.GNSS.Distribution.cache_path/3` and `cache_layout_root/1` return where
+  the exact product cache keeps an identity's entry.
 - `:hard_body_radius_m` on `Sidereon.CCSDS.CDM.to_collision_params/2`.
 
 ### Changed
@@ -36,6 +52,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   | `:subproblem` of `Sidereon.LeastSquares` | `:scipy` | `:minpack_lmpar` |
   | catalog and element set number of a fitted TLE | `99999`, `1` | `0`, `999` |
   | `:parallel` of the batch functions | `false` | `true`, with the same results |
+  | redirects of a download | at most 5 | at most 8 |
 - `Sidereon.GNSS.PreciseEphemeris.Interpolant.states_at_j2000_s/4` reports an epoch
   outside the coverage as a gap unless `extrapolate: true` is stated. It
   extrapolated before.
@@ -52,6 +69,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The upper limits of `:huber_max_iter` and of the other robust options are gone. An
   integer that is too large for the core is still returned as an error.
 - `Sidereon.Geoid` lookups without a grid read the EGM96 1-degree grid.
+- An address, a redirect and the credentials of a download are checked by
+  `sidereon-core`. A redirect from CDDIS or Earthdata Login to `http` on one of these
+  two hosts is followed over `https`; it was refused before. The downloads of
+  `Sidereon.GNSS.Data` follow a redirect within the same host.
+- `Sidereon.GNSS.Distribution.validate_exact_product_set/2`: an expected identity
+  without a format version now accepts the one available identity that is equal in
+  every other field. Such a set was refused before.
+- A request with, or without, a format version finds the cache entry of the same
+  product that was fetched without, or with, it.
 - Epochs convert through the time functions of `sidereon-core`. A split Julian date
   with a part outside its normal range carries over instead of losing a second, a
   second just below 60 that rounds up is the next minute, and the day of year of a
@@ -75,6 +101,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   connection that failed to open or a request that could not be sent. It returns
   `{:error, {:network, reason}}` like every other network error.
 - An impossible calendar date is an error in propagation.
+- A `ProductIdentity` with an empty `:format_version` is the one without a version.
 
 ## [4.7.0] - 2026-12-22
 

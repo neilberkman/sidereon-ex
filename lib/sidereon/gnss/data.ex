@@ -53,10 +53,6 @@ defmodule Sidereon.GNSS.Data do
   @default_timeout_s 30.0
   @default_retries 3
   @default_backoff_s 0.5
-  @max_redirects 5
-  @aiub_web_host "www.aiub.unibe.ch"
-  @aiub_download_host "download.aiub.unibe.ch"
-  @aiub_object_store_suffix ".s3.cloud.switch.ch"
   @gp_formats [:tle, :three_line, :two_line, :xml, :kvn, :json, :json_pretty, :csv]
   @gp_selectors [:group, :catalog_number, :international_designator, :name, :special]
 
@@ -82,7 +78,10 @@ defmodule Sidereon.GNSS.Data do
           | {:invalid_tile_index, integer(), integer()}
           | {:invalid_tile_id, String.t()}
           | {:incompatible_sources, [String.t()], term()}
-          | {:no_products, [term()]}
+          | {:no_products, [AbsentCenter.t()]}
+          | {:no_common_issue, [AbsentCenter.t()]}
+          | {:invalid_option, atom()}
+          | Distribution.error_reason()
           | {:no_coverage, String.t()}
           | {:unknown_product, term()}
 
@@ -768,12 +767,8 @@ defmodule Sidereon.GNSS.Data do
             {:error, {:not_found_on_archive, url}}
 
           _ when status in 300..399 ->
-            with true <- redirects < @max_redirects,
-                 location when is_binary(location) <- header_value(headers, "location"),
-                 {:ok, target} <- validated_redirect_url(url, status, location) do
+            with {:ok, target} <- redirect_url(url, status, headers, redirects) do
               fetch_catalog_response(target, opts, parse, gp?, redirects + 1, attempt, verified_path)
-            else
-              _ -> {:error, {:redirect_not_allowed, status, url}}
             end
 
           _ when (status in [408, 429] or status >= 500) and attempt < retries ->
@@ -1227,7 +1222,7 @@ defmodule Sidereon.GNSS.Data do
   end
 
   # The built-in listing fetch goes through the same bounded transport the
-  # acquisition path uses: at most `@max_redirects` validated redirects on the
+  # acquisition path uses: a bounded number of validated redirects on the
   # cataloged host allowlist, streamed byte caps, and the same `:http_client`
   # injection point. Following a redirect does not bend the asymmetric
   # publication-status rules - a 3xx is neither an authoritative 404 (no
@@ -1468,9 +1463,33 @@ defmodule Sidereon.GNSS.Data do
 
   @doc """
   Fetch a GNSS product and return the verified local file path.
+
+  The product comes from its cataloged archive. `:sources`, an SP3 or IONEX
+  product's ordered list of `:direct` and `:nasa_cddis`, asks these sources one
+  after the other instead: the next one after a source that does not have the
+  product, does not carry it, has withdrawn it or cannot be used now. A failed
+  check of the bytes, a failed login, a refused redirect and a failed cache write
+  end the fetch. With `:sources` the file is kept in the exact product cache of
+  `Sidereon.GNSS.Distribution.acquire/2`, below `products/v1`, and the options of
+  that function such as `:earthdata_auth` apply.
   """
   @spec fetch(Product.t(), keyword()) :: {:ok, String.t()} | {:error, error_reason()}
   def fetch(%Product{} = product, opts \\ []) do
+    case Keyword.get(opts, :sources) do
+      nil -> fetch_from_archive(product, opts)
+      _sources -> fetch_from_sources(product, opts)
+    end
+  end
+
+  defp fetch_from_sources(product, opts) do
+    case Distribution.acquire_catalog_product(product, exact_size_options(opts)) do
+      {:ok, result} -> {:ok, result.path}
+      {:error, reason, _attempts} -> {:error, reason}
+      {:error, _reason} = error -> error
+    end
+  end
+
+  defp fetch_from_archive(product, opts) do
     with {:ok, filename} <- canonical_filename(product),
          cache_filename = product.cache_filename || filename,
          {:ok, path} <- safe_cache_path(resolve_cache_dir(opts, :gnss), [cache_filename]),
@@ -1534,6 +1553,10 @@ defmodule Sidereon.GNSS.Data do
 
   @doc """
   Fetch the newest available IONEX candidate for a target date.
+
+  `:sources`, an ordered list of `:direct` and `:nasa_cddis`, names the sources
+  each candidate is asked from, as in `fetch/2`; without it only the cataloged
+  archive is asked. The next candidate is tried when no source has the product.
   """
   def fetch_ionex(center, target, opts \\ []) do
     center = normalize_code(center)
@@ -1583,6 +1606,25 @@ defmodule Sidereon.GNSS.Data do
   means, medians, and clock-datum adjustments. Higher-precision input records
   can still require the opt-in rounding writer. Agreement metrics use combined
   values before final column quantization.
+
+  ## Options of the fetch
+
+    * `:sources` - ordered list of `:direct` and `:nasa_cddis` from which each
+      center's product is asked, as in `fetch/2`. The attempts in the report name
+      the source they were made at. Without it only the cataloged archive is asked.
+    * `:on_center_error` - `:stop` (default) ends the fetch with the error of the
+      first center that fails. `:record` lists such a center in `:absent` of the
+      report with its reason and goes on with the others. A center whose product is
+      not there is listed there with either value. An invalid option, center or
+      product, and a failed merge, always end the fetch.
+    * `:common_issue` - takes every ultra-rapid center's product from the same
+      issue: the newest one at or before the target that all of these centers
+      (`:all`) or at least the stated number of them have. The target is a
+      `NaiveDateTime` and `:issue` is not stated. A center without the selected
+      issue is listed in `:absent`; centers without separate issues are fetched as
+      usual and do not count. `:all` leaves out centers that failed and were
+      recorded. Without a common issue the result is
+      `{:error, {:no_common_issue, absent}}` with the newest absence of each center.
   """
   def fetch_merged_sp3(target, centers, opts \\ [])
 
@@ -1594,10 +1636,13 @@ defmodule Sidereon.GNSS.Data do
     # fetched; the core validates exact interval ticks and continuity options
     # when the identity or merge is constructed.
     with :ok <- validate_centers(normalized_centers),
-         :ok <- SP3.validate_identity_policy(merge_opts(opts)) do
+         :ok <- validate_center_error_policy(Keyword.get(opts, :on_center_error, :stop)),
+         {:ok, _sources} <- Distribution.catalog_sources(Keyword.get(opts, :sources)),
+         :ok <- SP3.validate_identity_policy(merge_opts(opts)),
+         {:ok, issue_results} <- fetch_common_issue(normalized_centers, target, opts) do
       normalized_centers
       |> Enum.reduce_while({:ok, [], []}, fn center, {:ok, contributors, absent} ->
-        case fetch_center_sp3(center, target, opts) do
+        case Map.get_lazy(issue_results, center, fn -> fetch_center_sp3(center, target, opts) end) do
           {:ok, info, sp3} -> {:cont, {:ok, [{:ok, info, sp3} | contributors], absent}}
           {:absent, info} -> {:cont, {:ok, contributors, [info | absent]}}
           {:error, reason} -> {:halt, {:error, reason}}
@@ -1926,9 +1971,8 @@ defmodule Sidereon.GNSS.Data do
     sample = Keyword.get(opts, :sample)
 
     with {:ok, date} <- Date.new(year, month, day),
-         {:ok, product} <- product(center, :ionex, date, sample: sample),
-         {:ok, request} <- request(product, [Distribution.direct()]) do
-      case acquire(request, exact_ionex_opts(opts)) do
+         {:ok, product} <- product(center, :ionex, date, sample: sample) do
+      case acquire_ionex(product, exact_ionex_opts(opts)) do
         {:ok, result} ->
           {:ok, result.path}
 
@@ -1944,9 +1988,23 @@ defmodule Sidereon.GNSS.Data do
     end
   end
 
+  defp acquire_ionex(product, opts) do
+    if Keyword.get(opts, :sources) do
+      with {:error, reason, _attempts} <- Distribution.acquire_catalog_product(product, opts), do: {:error, reason}
+    else
+      with {:ok, request} <- request(product, [Distribution.direct()]),
+           do: acquire(request, Keyword.delete(opts, :sources))
+    end
+  end
+
   defp exact_ionex_opts(opts) do
     opts
     |> Keyword.drop([:lookback, :sample])
+    |> exact_size_options()
+  end
+
+  defp exact_size_options(opts) do
+    opts
     |> rename_option(:max_compressed_bytes, :max_archive_bytes)
     |> rename_option(:max_decompressed_bytes, :max_product_bytes)
   end
@@ -1955,6 +2013,105 @@ defmodule Sidereon.GNSS.Data do
     case Keyword.pop(opts, old) do
       {nil, opts} -> opts
       {value, opts} -> Keyword.put(opts, new, value)
+    end
+  end
+
+  defp validate_center_error_policy(policy) when policy in [:stop, :record], do: :ok
+  defp validate_center_error_policy(_policy), do: {:error, {:invalid_option, :on_center_error}}
+
+  # The product of every center with issues, all from the issue the core selects.
+  # The core names each center and issue to ask for; a repeated question is not
+  # asked. Centers without issues are not in the result.
+  defp fetch_common_issue(centers, target, opts) do
+    case Keyword.get(opts, :common_issue) do
+      nil ->
+        {:ok, %{}}
+
+      requirement ->
+        with {:ok, at_least} <- common_issue_count(requirement),
+             %NaiveDateTime{} <- target,
+             nil <- Keyword.get(opts, :issue) do
+          target = {target.year, target.month, target.day, target.hour, target.minute, target.second}
+          search_common_issue(centers, target, at_least, opts, [])
+        else
+          _ -> {:error, {:invalid_option, :common_issue}}
+        end
+    end
+  end
+
+  defp common_issue_count(:all), do: {:ok, nil}
+  defp common_issue_count(count) when is_integer(count) and count in 1..0xFFFFFFFF, do: {:ok, count}
+  defp common_issue_count(_requirement), do: :error
+
+  # `asked` holds the center, issue, outcome and result of each question, newest first.
+  defp search_common_issue(centers, target, at_least, opts, asked) do
+    outcomes = asked |> Enum.reverse() |> Enum.map(fn {center, issue, outcome, _result} -> {center, issue, outcome} end)
+
+    case NIF.data_common_issue_step(centers, target, at_least, outcomes) do
+      {:probe, center, issue} ->
+        case fetch_center_issue(center, issue, opts) do
+          {:error, _reason} = error ->
+            error
+
+          result ->
+            search_common_issue(centers, target, at_least, opts, [
+              {center, issue, issue_outcome(result), result} | asked
+            ])
+        end
+
+      {:selected, issue, _available} ->
+        {:ok, Map.new(issue_centers(centers), &{&1, issue_result(asked, &1, issue)})}
+
+      :exhausted ->
+        absent = for center <- issue_centers(centers), absence = newest_absence(asked, center), do: absence
+        {:error, {:no_common_issue, absent}}
+
+      {:error, reason} when reason in [:no_issue_centers, :invalid_requirement] ->
+        {:error, {:invalid_option, :common_issue}}
+
+      {:error, _reason} = error ->
+        core(error)
+    end
+  end
+
+  defp fetch_center_issue(center, issue, opts) do
+    sample = if Keyword.has_key?(opts, :sample), do: opts[:sample] && to_string(opts[:sample])
+
+    with {:ok, candidates} <- build_sp3_candidates(center, [issue], sample, not Keyword.has_key?(opts, :sample)) do
+      fetch_first_center_sp3(center, candidates, opts, {nil, []})
+    end
+  end
+
+  defp issue_outcome({:ok, _info, _sp3}), do: "available"
+
+  defp issue_outcome({:absent, %AbsentCenter{reason: reason}}),
+    do: if(NIF.data_center_absence_is_failure(reason), do: "failed", else: "absent")
+
+  defp issue_centers(centers) do
+    Enum.filter(centers, fn center -> match?({:ok, %{issues: [_ | _]}}, center_entry(center)) end)
+  end
+
+  # The answer for the selected issue; a center that failed is not asked again,
+  # and one that does not catalog the issue has no candidate for it.
+  defp issue_result(asked, center, issue) do
+    answers = for {^center, asked_issue, outcome, result} <- asked, do: {asked_issue, outcome, result}
+
+    case List.keyfind(answers, issue, 0) || List.keyfind(answers, "failed", 1) do
+      {_issue, _outcome, result} -> result
+      nil -> {:absent, %AbsentCenter{center: center, reason: "no_candidate"}}
+    end
+  end
+
+  defp newest_absence(asked, center) do
+    case for {^center, _issue, _outcome, result} <- Enum.reverse(asked), do: result do
+      [] ->
+        %AbsentCenter{center: center, reason: "no_candidate"}
+
+      results ->
+        Enum.find_value(results, fn
+          {:absent, info} -> info
+          {:ok, _info, _sp3} -> nil
+        end)
     end
   end
 
@@ -2024,7 +2181,21 @@ defmodule Sidereon.GNSS.Data do
              }, sp3}
 
           {:error, reason} ->
-            {:error, {:product_validation_failed, reason}}
+            center_failure(center, product, filename, candidate_url, {:product_validation_failed, reason}, opts)
+        end
+
+      {:error, reason, source_failures} ->
+        url = source_failures |> Enum.map(& &1.url) |> Enum.find(candidate_url, &is_binary/1)
+
+        if absent_reason?(reason) do
+          fetch_first_center_sp3(
+            center,
+            rest,
+            opts,
+            {{filename, product.pattern || "canonical", url, reason}, Enum.reverse(source_failures, attempts)}
+          )
+        else
+          center_failure(center, product, filename, url, reason, opts)
         end
 
       {:error, :offline_cache_miss} ->
@@ -2050,9 +2221,24 @@ defmodule Sidereon.GNSS.Data do
         )
 
       {:error, reason} ->
-        {:error, reason}
+        center_failure(center, product, filename, candidate_url, reason, opts)
     end
   end
+
+  defp absent_reason?(:offline_cache_miss), do: true
+  defp absent_reason?({:product_not_published, 404, _url}), do: true
+  defp absent_reason?(_reason), do: false
+
+  # What the failure of one center does to the fetch over several. A refusal of
+  # the caller's own options ends it with either policy.
+  defp center_failure(center, product, filename, url, reason, opts) do
+    if Keyword.get(opts, :on_center_error, :stop) == :record and not configuration_error?(reason),
+      do: {:absent, absent_center(center, filename, product.pattern || "canonical", url, reason)},
+      else: {:error, reason}
+  end
+
+  defp configuration_error?({type, _detail}), do: type in [:invalid_option, :unsupported_product, :unknown_center]
+  defp configuration_error?(_reason), do: false
 
   defp exact_sp3_opts(opts) do
     opts
@@ -2073,10 +2259,11 @@ defmodule Sidereon.GNSS.Data do
       :sample,
       :issue,
       :catalog_variants,
-      :gzip
+      :gzip,
+      :on_center_error,
+      :common_issue
     ])
-    |> rename_option(:max_compressed_bytes, :max_archive_bytes)
-    |> rename_option(:max_decompressed_bytes, :max_product_bytes)
+    |> exact_size_options()
   end
 
   defp contributor_candidate(%Product{issue: issue} = product, provenance) when is_binary(issue) do
@@ -2772,22 +2959,30 @@ defmodule Sidereon.GNSS.Data do
                identity.issue
              )
            ),
-         {pattern, span, sample, filename, url, compression} <-
+         {_pattern, _span, _sample, _filename, _url, _compression} <-
            Enum.find(rows, fn {pattern, span, sample, filename, url, compression} ->
              pattern == values.pattern and filename == values.filename and
                span == identity.span and sample == identity.sample and
-               url == acquisition.original_url and
-               compression == Atom.to_string(artifact.compression)
-           end),
-         true <-
-           pattern == values.pattern and filename == values.filename and url == acquisition.original_url and
-             span == identity.span and sample == identity.sample and
-             compression == Atom.to_string(artifact.compression) do
+               catalog_origin?(artifact, url, compression, acquisition.original_url)
+           end) do
       :ok
     else
       _ -> {:error, {:contributor_mismatch, index, :catalog}}
     end
   end
+
+  # Whether the catalog has `original_url`, with the artifact's compression, as
+  # the location of the product at the source it came from. `url` and
+  # `compression` are those of the center's own archive.
+  defp catalog_origin?(%{distribution_source: :nasa_cddis} = artifact, _url, _compression, original_url) do
+    case Distribution.location(artifact.requested_identity, :nasa_cddis) do
+      {:ok, location} -> location.original_url == original_url and location.compression == artifact.compression
+      {:error, _reason} -> false
+    end
+  end
+
+  defp catalog_origin?(artifact, url, compression, original_url),
+    do: url == original_url and compression == Atom.to_string(artifact.compression)
 
   defp persisted_merge_policy(policy, schema_version) when is_map(policy) do
     reporting_fields = if schema_version >= 3, do: [:verify_continuity, :provenance], else: []
@@ -5826,12 +6021,8 @@ defmodule Sidereon.GNSS.Data do
         {:error, {:not_found_on_archive, url}}
 
       status in 300..399 ->
-        with true <- redirect_count < @max_redirects,
-             location when is_binary(location) <- header_value(headers, "location"),
-             {:ok, target_url} <- validated_redirect_url(url, status, location) do
+        with {:ok, target_url} <- redirect_url(url, status, headers, redirect_count) do
           do_download_once(target_url, opts, redirect_count + 1)
-        else
-          _ -> {:error, {:redirect_not_allowed, status, url}}
         end
 
       true ->
@@ -5841,21 +6032,13 @@ defmodule Sidereon.GNSS.Data do
 
   defp handle_http_response({:error, _} = error, _url, _opts, _redirect_count), do: error
 
-  defp validated_redirect_url(source_url, status, location) do
-    source = URI.parse(source_url)
-    target = URI.merge(source_url, location)
-    source_host = source.host && String.downcase(source.host)
-    target_host = target.host && String.downcase(target.host)
+  defp redirect_url(source_url, status, headers, redirect_count) do
+    location = header_value(headers, "location") || ""
 
-    allowed? =
-      source.scheme == "https" and target.scheme == "https" and
-        ((source_host == @aiub_web_host and target_host == @aiub_download_host) or
-           (source_host in [@aiub_web_host, @aiub_download_host] and
-              is_binary(target_host) and String.ends_with?(target_host, @aiub_object_store_suffix)))
-
-    if allowed?,
-      do: {:ok, URI.to_string(target)},
-      else: {:error, {:redirect_not_allowed, status, source_url}}
+    case NIF.data_resolve_product_redirect("direct", source_url, location, redirect_count) do
+      {:ok, {url, _host, _credentials, _upgraded_from_http}} -> {:ok, url}
+      {:error, _refusal} -> {:error, {:redirect_not_allowed, status, source_url}}
+    end
   end
 
   defp header_value(headers, name) when is_map(headers) do

@@ -97,7 +97,7 @@ fn bytes_to_binary<'a>(env: Env<'a>, bytes: &[u8]) -> Term<'a> {
     binary.release(env).encode(env)
 }
 
-fn center(code: &str) -> Result<AnalysisCenter, DataCatalogError> {
+pub(crate) fn center(code: &str) -> Result<AnalysisCenter, DataCatalogError> {
     code.parse()
 }
 
@@ -105,7 +105,7 @@ fn product_type(code: &str) -> Result<ProductType, DataCatalogError> {
     code.parse()
 }
 
-fn distribution_source(code: &str) -> Result<DistributionSource, DataCatalogError> {
+pub(crate) fn distribution_source(code: &str) -> Result<DistributionSource, DataCatalogError> {
     match code {
         "direct" => Ok(DistributionSource::Direct),
         "nasa_cddis" => Ok(DistributionSource::NasaCddis),
@@ -230,13 +230,17 @@ fn earth_orientation_product(code: &str) -> Result<EarthOrientationProduct, Data
     code.parse()
 }
 
-fn product_date(year: i32, month: i32, day: i32) -> Result<ProductDate, DataCatalogError> {
+pub(crate) fn product_date(
+    year: i32,
+    month: i32,
+    day: i32,
+) -> Result<ProductDate, DataCatalogError> {
     let month = u8::try_from(month).map_err(|_| DataCatalogError::DateOutOfRange)?;
     let day = u8::try_from(day).map_err(|_| DataCatalogError::DateOutOfRange)?;
     ProductDate::new(year, month, day)
 }
 
-fn product_datetime(
+pub(crate) fn product_datetime(
     year: i32,
     month: i32,
     day: i32,
@@ -628,7 +632,7 @@ fn catalog_projection_term<'a>(env: Env<'a>, projection: CatalogErrorProjection)
     map
 }
 
-fn encode_catalog_error<'a>(env: Env<'a>, err: DataCatalogError) -> Term<'a> {
+pub(crate) fn encode_catalog_error<'a>(env: Env<'a>, err: DataCatalogError) -> Term<'a> {
     let projection = catalog_error_projection(&err);
     match err {
         DataCatalogError::UnknownCenter(code) => {
@@ -730,7 +734,7 @@ fn encode_hgt_error<'a>(env: Env<'a>, err: HgtConversionError) -> Term<'a> {
     }
 }
 
-fn encode_result<'a, T, F>(
+pub(crate) fn encode_result<'a, T, F>(
     env: Env<'a>,
     result: Result<T, DataCatalogError>,
     encode_ok: F,

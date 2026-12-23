@@ -3397,6 +3397,23 @@ defmodule Sidereon.NIF do
   def data_validate_exact_product_set(_expected, _available), do: :erlang.nif_error(:nif_not_loaded)
   def data_validate_product_identity_catalog_details(_identity_fields), do: :erlang.nif_error(:nif_not_loaded)
 
+  def data_product_request_target(_source, _url), do: :erlang.nif_error(:nif_not_loaded)
+
+  def data_resolve_product_redirect(_source, _current, _location, _redirects_followed),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def data_catalog_source_continues(_outcome), do: :erlang.nif_error(:nif_not_loaded)
+  def data_summarize_catalog_sources(_outcomes), do: :erlang.nif_error(:nif_not_loaded)
+  def data_center_absence_is_failure(_reason), do: :erlang.nif_error(:nif_not_loaded)
+  def data_common_issue_step(_centers, _target, _at_least, _outcomes), do: :erlang.nif_error(:nif_not_loaded)
+  def data_cache_layout_root, do: :erlang.nif_error(:nif_not_loaded)
+  def data_cache_product_relpath(_identity_fields, _source), do: :erlang.nif_error(:nif_not_loaded)
+  def data_product_identity_key(_identity_fields), do: :erlang.nif_error(:nif_not_loaded)
+  def data_cache_lookup_alternatives(_identity_fields), do: :erlang.nif_error(:nif_not_loaded)
+
+  def data_is_served_by_cached(_identity_fields, _source, _entry_source, _entry_identity_fields),
+    do: :erlang.nif_error(:nif_not_loaded)
+
   def data_exact_cache_open(_path, _identity_fields, _source, _timeout_ms), do: :erlang.nif_error(:nif_not_loaded)
 
   def data_exact_cache_open_single_flight(

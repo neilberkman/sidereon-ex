@@ -27,12 +27,7 @@ defmodule Sidereon.GNSS.Distribution do
   @default_cache_lock_timeout_ms 30_000
   @default_retries 3
   @default_backoff_s 0.5
-  @max_redirects 8
-  @cddis_host "cddis.nasa.gov"
-  @urs_host "urs.earthdata.nasa.gov"
-  @aiub_web_host "www.aiub.unibe.ch"
-  @aiub_download_host "download.aiub.unibe.ch"
-  @aiub_object_store_suffix ".s3.cloud.switch.ch"
+  @earthdata_login_host "urs.earthdata.nasa.gov"
 
   defmodule Source do
     @moduledoc "One explicit public distributor or caller-provided input."
@@ -314,7 +309,9 @@ defmodule Sidereon.GNSS.Distribution do
 
   The expected set must be non-empty. Both lists reject duplicates; missing and
   undeclared identities fail. Comparison includes every identity field, not
-  only the official filename. For SP3 observed/predicted timing, use
+  only the official filename. An expected identity without a format version now
+  accepts the one available identity that is equal in every other field. Such a
+  set was refused before. For SP3 observed/predicted timing, use
   `Sidereon.GNSS.SP3.prediction_summary/1`; catalog fields and issue times are
   not substitutes for product record flags.
   """
@@ -397,6 +394,8 @@ defmodule Sidereon.GNSS.Distribution do
   """
   @spec acquire(Request.t(), keyword()) :: {:ok, Result.t()} | {:error, error_reason() | term()}
   def acquire(%Request{} = request, opts \\ []) do
+    request = %{request | identity: unstated_format_version(request.identity)}
+
     with :ok <- validate_request_identity(request.identity),
          :ok <- validate_size_limits(opts),
          :ok <- validate_cache_lock_timeout(opts),
@@ -410,52 +409,127 @@ defmodule Sidereon.GNSS.Distribution do
   end
 
   @doc false
+  # Without `:sources` the product comes from its cataloged archive alone. With it
+  # the sources are asked in their order under the catalog rule: only a product
+  # that must not be covered up by another source stops the list. A fetch that
+  # ends without a product then returns `{:error, reason, attempts}`, the reason
+  # of the attempt that decides and the failure of every source asked.
   @spec acquire_catalog_product(Data.Product.t(), keyword()) ::
-          {:ok, Result.t()} | {:error, error_reason() | term()}
+          {:ok, Result.t()}
+          | {:error, error_reason() | term()}
+          | {:error, error_reason() | term(), [SourceFailure.t()]}
   def acquire_catalog_product(%Data.Product{} = product, opts \\ []) do
+    {sources, opts} = Keyword.pop(opts, :sources)
+
     with {:ok, identity} <- catalog_product_identity(product),
          :ok <- validate_request_identity(identity),
          {:ok, location} <- catalog_direct_location(product, identity),
          :ok <- validate_size_limits(opts),
-         :ok <- validate_cache_lock_timeout(opts) do
-      do_acquire(
-        %Request{identity: identity, sources: [direct()]},
-        opts,
-        location
+         :ok <- validate_cache_lock_timeout(opts),
+         {:ok, sources} <- catalog_sources(sources) do
+      case sources do
+        nil -> do_acquire(%Request{identity: identity, sources: [direct()]}, opts, location)
+        sources -> acquire_from_sources(identity, sources, opts, location, [])
+      end
+    end
+  end
+
+  @doc false
+  # The source list of a catalog fetch: distributors with an address, each once.
+  @spec catalog_sources(term()) :: {:ok, [Source.t()] | nil} | {:error, {:invalid_option, :sources}}
+  def catalog_sources(nil), do: {:ok, nil}
+
+  def catalog_sources([_ | _] = sources) do
+    with {:ok, normalized} <- normalize_sources(sources),
+         types = Enum.map(normalized, & &1.type),
+         true <- Enum.all?(types, &(&1 in [:direct, :nasa_cddis])) and Enum.uniq(types) == types do
+      {:ok, normalized}
+    else
+      _ -> {:error, {:invalid_option, :sources}}
+    end
+  end
+
+  def catalog_sources(_sources), do: {:error, {:invalid_option, :sources}}
+
+  defp acquire_from_sources(_identity, [], _opts, _location, attempts) do
+    attempts = Enum.reverse(attempts)
+
+    index =
+      attempts
+      |> Enum.map(fn {_source, _reason, outcome} -> outcome end)
+      |> NIF.data_summarize_catalog_sources()
+      |> case do
+        {:failed, index} ->
+          index
+
+        # The product is not there: a source that carries it says how.
+        :absent ->
+          Enum.find_index(attempts, fn {_source, _reason, outcome} -> outcome in ["not_published", "offline_miss"] end)
+      end
+
+    {_source, reason, _outcome} = Enum.at(attempts, index)
+    {:error, reason, Enum.map(attempts, fn {source, reason, _outcome} -> source_failure(source, reason) end)}
+  end
+
+  defp acquire_from_sources(identity, [source | rest], opts, location, attempts) do
+    failures = Enum.map(attempts, fn {type, reason, _outcome} -> source_failure(type, reason) end)
+
+    case acquire_from_source(identity, source, failures, opts, location) do
+      {:ok, %Result{} = result} ->
+        {:ok, result}
+
+      {:error, reason} ->
+        outcome = source_outcome(identity, source, reason)
+        attempts = [{source.type, reason, outcome} | attempts]
+        rest = if NIF.data_catalog_source_continues(outcome), do: rest, else: []
+        acquire_from_sources(identity, rest, opts, location, attempts)
+    end
+  end
+
+  # How the attempt at one source ended, as the core's source rule names it.
+  defp source_outcome(_identity, _source, :offline_cache_miss), do: "offline_miss"
+  defp source_outcome(_identity, _source, {:product_not_published, 404, _url}), do: "not_published"
+  defp source_outcome(_identity, _source, {:retired_endpoint, 410, _url}), do: "retired"
+
+  defp source_outcome(identity, source, reason) do
+    cond do
+      retryable?(reason) -> "unavailable"
+      match?({:error, ^reason}, carried_location(identity, source.type)) -> "not_carried"
+      true -> "rejected"
+    end
+  end
+
+  # A source without a cataloged location for the product answers a request with
+  # the error of its location.
+  defp carried_location(identity, type) do
+    case location(identity, type) do
+      {:ok, %{original_url: url}} when is_binary(url) -> :ok
+      {:ok, _location} -> {:error, {:unsupported_distribution, type, identity.family}}
+      {:error, _reason} = error -> error
+    end
+  end
+
+  defp acquire_from_source(identity, source, attempts, opts, direct_location) do
+    auth = Keyword.get(opts, :earthdata_auth, %EarthdataAuth{})
+
+    with {:ok, path} <- cache_path(identity, source.type, opts) do
+      ExactCache.with_lock(
+        path,
+        identity,
+        source.type,
+        cache_lock_timeout_ms(opts),
+        fn exact_cache ->
+          :ok = ExactCache.cleanup_abandoned(exact_cache)
+          acquire_locked(identity, source, path, auth, attempts, opts, exact_cache, direct_location)
+        end
       )
     end
   end
 
   defp do_acquire(request, opts, direct_location \\ nil) do
-    auth = Keyword.get(opts, :earthdata_auth, %EarthdataAuth{})
-
     request.sources
     |> Enum.reduce_while({[], nil, nil}, fn source, {attempts, _last_error, first_availability_error} ->
-      path = cache_path(request.identity, source.type, opts)
-
-      result =
-        ExactCache.with_lock(
-          path,
-          request.identity,
-          source.type,
-          cache_lock_timeout_ms(opts),
-          fn exact_cache ->
-            :ok = ExactCache.cleanup_abandoned(exact_cache)
-
-            acquire_locked(
-              request.identity,
-              source,
-              path,
-              auth,
-              attempts,
-              opts,
-              exact_cache,
-              direct_location
-            )
-          end
-        )
-
-      case result do
+      case acquire_from_source(request.identity, source, attempts, opts, direct_location) do
         {:ok, %Result{} = success} ->
           {:halt, {:ok, success}}
 
@@ -500,17 +574,19 @@ defmodule Sidereon.GNSS.Distribution do
         {:ok, result}
 
       :miss ->
-        acquire_after_cache_miss(
-          identity,
-          source,
-          path,
-          auth,
-          attempts,
-          opts,
-          nil,
-          exact_cache,
-          direct_location
-        )
+        with :miss <- load_alternative_entry(identity, source.type, attempts, opts) do
+          acquire_after_cache_miss(
+            identity,
+            source,
+            path,
+            auth,
+            attempts,
+            opts,
+            nil,
+            exact_cache,
+            direct_location
+          )
+        end
 
       {:error, {:cache_write_failed, _detail}} = error ->
         error
@@ -698,7 +774,7 @@ defmodule Sidereon.GNSS.Distribution do
   # must degrade a merge batch, never halt it. FTP has no redirects, so the
   # redirect policy is untouched.
   defp download_once("ftp://" <> _ = current, source, _auth, opts) do
-    with :ok <- validate_url(current, source) do
+    with :ok <- validate_ftp_url(current, source) do
       case Data.ftp_fetch(current, opts) do
         {:ok, archive} ->
           with :ok <- enforce_size(archive, max_archive_bytes(opts)) do
@@ -728,16 +804,21 @@ defmodule Sidereon.GNSS.Distribution do
   end
 
   defp download_once(url, source, auth, opts) do
-    do_download_once(url, url, source, auth, opts, 0, %{})
+    with {:ok, target} <- request_target(url, source) do
+      do_download_once(target, url, source, auth, opts, 0, %{})
+    end
   end
 
   defp ftp_transport_kind({:ftp, :ehost}), do: :connection
   defp ftp_transport_kind({:ftp, :etimedout}), do: :timeout
   defp ftp_transport_kind(_reason), do: :other
 
-  defp do_download_once(current, original, source, auth, opts, redirect_count, cookies) do
-    with :ok <- validate_url(current, source),
-         {:ok, auth_headers} <- auth_headers(current, source, auth),
+  # `target` is an address the core has checked, with the credentials a request
+  # to it may carry. The headers of every request are built anew from it.
+  defp do_download_once(target, original, source, auth, opts, redirect_count, cookies) do
+    current = target.url
+
+    with {:ok, auth_headers} <- auth_headers(target.credentials, auth),
          headers = auth_headers ++ cookie_headers(cookies, current),
          {:ok, status, response_headers, body} <- request_http(current, headers, opts) do
       cookies = collect_cookies(response_headers, cookies, current)
@@ -908,12 +989,14 @@ defmodule Sidereon.GNSS.Distribution do
 
   defp handle_response(status, headers, _body, current, original, source, auth, opts, redirects, cookies)
        when status in 300..399 do
-    with true <- redirects < @max_redirects,
-         location when is_binary(location) <- header_value(headers, "location"),
-         {:ok, target} <- redirect_target(current, status, location, source) do
-      do_download_once(target, original, source, auth, opts, redirects + 1, cookies)
-    else
-      _ -> {:error, {:redirect_policy_failure, status, sanitize_url(current)}}
+    location = header_value(headers, "location") || ""
+
+    case NIF.data_resolve_product_redirect(Atom.to_string(source), current, location, redirects) do
+      {:ok, target} ->
+        do_download_once(checked_target(target), original, source, auth, opts, redirects + 1, cookies)
+
+      {:error, _refusal} ->
+        {:error, {:redirect_policy_failure, status, sanitize_url(current)}}
     end
   end
 
@@ -950,93 +1033,50 @@ defmodule Sidereon.GNSS.Distribution do
   defp handle_response(status, _headers, _body, current, _original, _source, _auth, _opts, _redirects, _cookies),
     do: {:error, {:http_status, status, sanitize_url(current)}}
 
-  defp validate_url(url, source) do
-    uri = URI.parse(url)
-    host = uri.host && String.downcase(uri.host)
-
-    scheme_ok? =
-      case source do
-        :nasa_cddis ->
-          uri.scheme == "https"
-
-        :direct ->
-          # `ftp` is accepted only for hosts the core catalog itself serves
-          # over anonymous FTP (WHU's IGS data center); everything else stays
-          # http/https.
-          uri.scheme in ["http", "https"] or
-            (uri.scheme == "ftp" and host in Data.ftp_hosts())
-      end
-
-    host_ok? =
-      case source do
-        :nasa_cddis ->
-          host in [@cddis_host, @urs_host]
-
-        :direct ->
-          host in Data.allowed_hosts() or (is_binary(host) and String.ends_with?(host, @aiub_object_store_suffix))
-      end
-
-    if scheme_ok? and is_binary(host) and is_nil(uri.userinfo) and host_ok?,
-      do: :ok,
-      else: {:error, {:malformed_url, sanitize_url(url)}}
-  end
-
-  defp redirect_target(current, status, location, source) do
-    source_uri = URI.parse(current)
-    target = URI.merge(current, location)
-    source_host = source_uri.host && String.downcase(source_uri.host)
-    target_host = target.host && String.downcase(target.host)
-
-    allowed? =
-      target.scheme == "https" and is_binary(target_host) and
-        case source do
-          :nasa_cddis ->
-            source_host in [@cddis_host, @urs_host] and target_host in [@cddis_host, @urs_host]
-
-          :direct ->
-            source_host == target_host or
-              (source_host == @aiub_web_host and target_host == @aiub_download_host) or
-              (source_host in [@aiub_web_host, @aiub_download_host] and
-                 String.ends_with?(target_host, @aiub_object_store_suffix))
-        end
-
-    if allowed?,
-      do: {:ok, URI.to_string(target)},
-      else: {:error, {:redirect_policy_failure, status, sanitize_url(current)}}
-  end
-
-  defp auth_headers(_url, :direct, _auth), do: {:ok, []}
-
-  defp auth_headers(url, :nasa_cddis, %EarthdataAuth{} = auth) do
-    host = URI.parse(url).host
-
-    cond do
-      host not in [@cddis_host, @urs_host] ->
-        {:ok, []}
-
-      is_binary(auth.bearer_token) ->
-        {:ok, [{"authorization", "Bearer " <> auth.bearer_token}]}
-
-      auth.use_netrc and host == @urs_host ->
-        with {:ok, {login, password}} <- read_netrc(auth) do
-          {:ok, [{"authorization", "Basic " <> Base.encode64(login <> ":" <> password)}]}
-        end
-
-      true ->
-        {:ok, []}
+  defp request_target(url, source) do
+    case NIF.data_product_request_target(Atom.to_string(source), url) do
+      {:ok, target} -> {:ok, checked_target(target)}
+      {:error, _refusal} -> {:error, {:malformed_url, sanitize_url(url)}}
     end
   end
+
+  defp checked_target({url, _host, credentials, _upgraded_from_http}), do: %{url: url, credentials: credentials}
+
+  # `ftp` is accepted only for the direct source and for hosts the core catalog
+  # itself serves over anonymous FTP.
+  defp validate_ftp_url(url, source) do
+    uri = URI.parse(url)
+
+    if source == :direct and is_nil(uri.userinfo) and is_binary(uri.host) and
+         String.downcase(uri.host) in Data.ftp_hosts(),
+       do: :ok,
+       else: {:error, {:malformed_url, sanitize_url(url)}}
+  end
+
+  defp auth_headers("none", _auth), do: {:ok, []}
+
+  defp auth_headers(scope, %EarthdataAuth{bearer_token: token})
+       when scope in ["earthdata_archive", "earthdata_login"] and is_binary(token),
+       do: {:ok, [{"authorization", "Bearer " <> token}]}
+
+  defp auth_headers("earthdata_login", %EarthdataAuth{use_netrc: true} = auth) do
+    with {:ok, {login, password}} <- read_netrc(auth) do
+      {:ok, [{"authorization", "Basic " <> Base.encode64(login <> ":" <> password)}]}
+    end
+  end
+
+  defp auth_headers(_scope, _auth), do: {:ok, []}
 
   defp read_netrc(auth) do
     path = auth.netrc_path || Path.join(System.user_home!(), ".netrc")
 
     with {:ok, contents} <- File.read(path),
-         {:ok, entry} <- netrc_entry(String.split(contents), @urs_host),
+         {:ok, entry} <- netrc_entry(String.split(contents), @earthdata_login_host),
          login when is_binary(login) <- Map.get(entry, "login"),
          password when is_binary(password) <- Map.get(entry, "password") do
       {:ok, {login, password}}
     else
-      _ -> {:error, {:authentication_failed, 0, "https://#{@urs_host}/"}}
+      _ -> {:error, {:authentication_failed, 0, "https://#{@earthdata_login_host}/"}}
     end
   end
 
@@ -1403,51 +1443,69 @@ defmodule Sidereon.GNSS.Distribution do
     }
   end
 
-  defp cache_path(identity, source, opts) do
-    root =
-      case Keyword.fetch(opts, :cache_dir) do
-        {:ok, path} -> to_string(path)
-        :error -> Data.default_cache_dir()
-      end
+  @doc """
+  The path of an exact product's cache entry for one source.
 
-    Path.join([
-      root,
-      "products",
-      "v1",
-      Atom.to_string(source),
-      identity.family,
-      identity_key(identity),
-      identity.official_filename
-    ])
+  `source` is the distributor the product comes from, `:direct`, `:nasa_cddis`,
+  `:local_file` or `:in_memory`. `:cache_dir` sets the cache root as for
+  `acquire/2`; without it the root is `Sidereon.GNSS.Data.default_cache_dir/0`.
+  Below the root the path is
+  `products/v1/<source>/<family>/<key>/<official filename>`.
+
+  The path names the entry and normally no file: the committed files change with
+  every commit, so read them with
+  `Sidereon.GNSS.ExactCache.committed_files/3`, which takes this path. An identity
+  with a format version and the same identity without one have different entries.
+  No file is read or written here.
+  """
+  @spec cache_path(ProductIdentity.t(), Source.source_type(), keyword()) ::
+          {:ok, String.t()} | {:error, error_reason() | term()}
+  def cache_path(identity, source, opts \\ [])
+
+  def cache_path(%ProductIdentity{} = identity, source, opts)
+      when source in [:direct, :nasa_cddis, :local_file, :in_memory] do
+    identity = unstated_format_version(identity)
+
+    with :ok <- validate_request_identity(identity),
+         {:ok, relpath} <- NIF.data_cache_product_relpath(ExactCache.identity_fields(identity), Atom.to_string(source)) do
+      {:ok, Path.join(cache_root(opts), relpath)}
+    end
   end
 
-  @doc "Returns the stable cache key derived from every exact identity field."
+  def cache_path(%ProductIdentity{}, source, _opts), do: {:error, {:unsupported_distribution, source, "unknown source"}}
+
+  def cache_path(_identity, _source, _opts), do: {:error, {:product_validation_failed, :requested_identity}}
+
+  @doc """
+  The directory below which the exact product cache keeps all its entries.
+
+  Takes `:cache_dir` as `cache_path/3` does.
+  """
+  @spec cache_layout_root(keyword()) :: String.t()
+  def cache_layout_root(opts \\ []), do: Path.join(cache_root(opts), NIF.data_cache_layout_root())
+
+  defp cache_root(opts) do
+    case Keyword.fetch(opts, :cache_dir) do
+      {:ok, path} -> to_string(path)
+      :error -> Data.default_cache_dir()
+    end
+  end
+
+  # An empty format version is an unstated one.
+  defp unstated_format_version(%ProductIdentity{format_version: ""} = identity), do: %{identity | format_version: nil}
+  defp unstated_format_version(identity), do: identity
+
+  @doc """
+  Returns the stable cache key derived from every exact identity field.
+
+  Raises `ArgumentError` for fields that are no cataloged product identity.
+  """
   @spec identity_key(ProductIdentity.t()) :: String.t()
   def identity_key(%ProductIdentity{} = identity) do
-    payload =
-      [
-        identity.family,
-        identity.analysis_center,
-        identity.publisher,
-        identity.solution_class,
-        identity.campaign,
-        Integer.to_string(identity.filename_version),
-        Date.to_iso8601(identity.date),
-        identity.issue,
-        identity.span,
-        identity.sample,
-        identity.official_filename,
-        identity.format,
-        identity.format_version || "",
-        if(identity.prediction_horizon_days,
-          do: Integer.to_string(identity.prediction_horizon_days),
-          else: ""
-        )
-      ]
-      |> Enum.join(<<0>>)
-
-    digest = :crypto.hash(:sha256, payload) |> Base.encode16(case: :lower) |> binary_part(0, 20)
-    "#{String.downcase(identity.publisher)}-#{identity.solution_class}-#{digest}"
+    case NIF.data_product_identity_key(ExactCache.identity_fields(identity)) do
+      {:ok, key} -> key
+      {:error, reason} -> raise ArgumentError, "not a product identity: #{inspect(reason)}"
+    end
   end
 
   defp load_cache(path, identity, source, attempts, opts, exact_cache) do
@@ -1459,22 +1517,9 @@ defmodule Sidereon.GNSS.Distribution do
         {:error, {:cache_read_failed, Path.basename(path)}}
 
       {:ok, files, legacy?} ->
-        with {:ok, content} <- cache_content(files, :product),
-             {:ok, archive} <- cache_content(files, :archive),
-             {:ok, json} <- cache_provenance(files),
-             {:ok, map} <- Jason.decode(json),
-             {:ok, provenance} <- provenance_from_map(map),
-             true <- provenance.requested_identity == identity,
-             true <- provenance.distribution_source == source,
-             true <- provenance.sha256 == sha256(content),
-             true <- provenance.byte_length == byte_size(content),
-             true <- provenance.archive_sha256 == sha256(archive),
-             true <- provenance.archive_byte_length == byte_size(archive),
-             :ok <- verify_checksum(content, Keyword.get(opts, :sha256)),
-             {:ok, resolved} <- validate_product(identity, content, provenance.original_url),
-             true <- resolved == provenance.resolved_identity,
+        with {:ok, content, provenance} <- verified_entry(files, identity, source, opts),
              {:ok, committed_path} <-
-               maybe_migrate_cache(exact_cache, content, archive, provenance, files.product, legacy?) do
+               maybe_migrate_cache(exact_cache, content, files, provenance, legacy?) do
           {:ok,
            %Result{
              path: committed_path,
@@ -1485,6 +1530,77 @@ defmodule Sidereon.GNSS.Distribution do
           {:error, {:cache_write_failed, _detail}} = error -> error
           _ -> {:error, {:cache_read_failed, Path.basename(path)}}
         end
+    end
+  end
+
+  # The format version is part of the cache key, so a product fetched without a
+  # stated version has another entry than the same product fetched with one. The
+  # core names the entries to read and their order; one that is damaged or that it
+  # does not accept is passed over and left as it is. They are read without their
+  # locks, because two callers could otherwise wait for each other's entry.
+  defp load_alternative_entry(identity, source, attempts, opts) when source in [:direct, :nasa_cddis] do
+    fields = ExactCache.identity_fields(identity)
+
+    case NIF.data_cache_lookup_alternatives(fields) do
+      {:ok, alternatives} ->
+        Enum.find_value(alternatives, :miss, fn alternative_fields ->
+          case read_alternative_entry(identity, fields, alternative_fields, source, attempts, opts) do
+            {:ok, %Result{}} = hit -> hit
+            _ -> nil
+          end
+        end)
+
+      _ ->
+        :miss
+    end
+  end
+
+  defp load_alternative_entry(_identity, _source, _attempts, _opts), do: :miss
+
+  defp read_alternative_entry(identity, fields, alternative_fields, source, attempts, opts) do
+    with {:ok, alternative} <- decode_core_product_identity(alternative_fields),
+         {:ok, path} <- cache_path(alternative, source, opts),
+         {:ok, files} <- ExactCache.committed_files(path, alternative, source),
+         {:ok, content, provenance} <- verified_entry(files, alternative, source, opts),
+         {:ok, true} <-
+           NIF.data_is_served_by_cached(
+             fields,
+             Atom.to_string(source),
+             Atom.to_string(provenance.distribution_source),
+             ExactCache.identity_fields(provenance.resolved_identity)
+           ),
+         {:ok, _resolved} <- validate_product(identity, content, provenance.original_url) do
+      {:ok,
+       %Result{
+         path: files.product,
+         provenance: %{
+           provenance
+           | requested_identity: identity,
+             cache_hit: true,
+             attempts: Enum.reverse(attempts)
+         }
+       }}
+    end
+  end
+
+  # The product bytes and the provenance of a cache entry that states the same
+  # identity, source and digests as its files have.
+  defp verified_entry(files, identity, source, opts) do
+    with {:ok, content} <- cache_content(files, :product),
+         {:ok, archive} <- cache_content(files, :archive),
+         {:ok, json} <- cache_provenance(files),
+         {:ok, map} <- Jason.decode(json),
+         {:ok, provenance} <- provenance_from_map(map),
+         true <- provenance.requested_identity == identity,
+         true <- provenance.distribution_source == source,
+         true <- provenance.sha256 == sha256(content),
+         true <- provenance.byte_length == byte_size(content),
+         true <- provenance.archive_sha256 == sha256(archive),
+         true <- provenance.archive_byte_length == byte_size(archive),
+         :ok <- verify_checksum(content, Keyword.get(opts, :sha256)),
+         {:ok, resolved} <- validate_product(identity, content, provenance.original_url),
+         true <- resolved == provenance.resolved_identity do
+      {:ok, content, provenance}
     end
   end
 
@@ -1513,10 +1629,11 @@ defmodule Sidereon.GNSS.Distribution do
     end
   end
 
-  defp maybe_migrate_cache(exact_cache, content, archive, provenance, _product_path, true),
-    do: commit_cache(exact_cache, content, archive, provenance)
+  defp maybe_migrate_cache(exact_cache, content, files, provenance, true) do
+    with {:ok, archive} <- cache_content(files, :archive), do: commit_cache(exact_cache, content, archive, provenance)
+  end
 
-  defp maybe_migrate_cache(_exact_cache, _content, _archive, _provenance, product_path, false), do: {:ok, product_path}
+  defp maybe_migrate_cache(_exact_cache, _content, files, _provenance, false), do: {:ok, files.product}
 
   defp cache_content(%{product_bytes: bytes}, :product) when is_binary(bytes), do: {:ok, bytes}
   defp cache_content(%{archive_bytes: bytes}, :archive) when is_binary(bytes), do: {:ok, bytes}
