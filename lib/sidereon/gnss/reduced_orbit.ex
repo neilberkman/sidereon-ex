@@ -167,8 +167,9 @@ defmodule Sidereon.GNSS.ReducedOrbit do
   @doc """
   Fit a mean-element model to ECEF samples.
 
-  Default fits use SciPy's unbounded trust-region reflective formulation
-  with Reference BLAS/LAPACK 3.12.1, including piecewise and orbit-source fits.
+  Default fits use the unbounded trust-region reflective iteration of SciPy's
+  `least_squares` with the step of MINPACK's `lmpar` and Reference BLAS/LAPACK
+  3.12.1, including piecewise and orbit-source fits. The step has no option here.
 
   ## Options
 

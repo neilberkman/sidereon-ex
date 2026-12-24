@@ -574,8 +574,15 @@ evaluates the elements directly in metres and metres per second. Both take
 the reference epoch's `:time_scale` explicitly. Default single-point solves use
 RTKLIB demo5 `estpos` iteration (with `satposs` placement for broadcast
 ephemerides), while robust SPP, multi-epoch static positioning, reduced-orbit
-fits and source localization use SciPy's dense trust-region reflective
-formulation with Reference BLAS/LAPACK 3.12.1.
+fits and source localization use the dense trust-region reflective iteration of
+SciPy's `least_squares` with Reference BLAS/LAPACK 3.12.1. The step inside the
+trust region is that of MINPACK's `lmpar` by default. State `subproblem: :scipy`
+for SciPy's step in `Sidereon.LeastSquares`, `Sidereon.SGP4.fit_tle/2`,
+`Sidereon.GNSS.StaticPositioning.solve/3`,
+`Sidereon.GNSS.BroadcastFit.fit_broadcast_ephemeris/4`,
+`Sidereon.GeodeticTimeSeries.fit_trajectory/3` and
+`Sidereon.SourceLocalization.locate_source/4`. The minimum is the same and the
+last digits differ. Robust SPP and the reduced-orbit fits have no option for it.
 
 Solar radiation pressure uses the apparent discs of the WGS84 oblate Earth
 and the Moon by default, with flux based on satellite–Sun distance. Construct
