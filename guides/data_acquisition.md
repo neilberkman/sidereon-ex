@@ -350,12 +350,21 @@ On Linux and macOS, acquisition delegates to the shared Rust transaction
 implementation. Threads, BEAM instances, and other cooperating processes use
 its per-entry advisory lock across cache validation, acquisition, and commit.
 Waiters therefore reuse the completed entry instead of downloading it again.
-`:cache_lock_timeout_ms` bounds the wait (30,000 milliseconds by default); a
+`:cache_lock_timeout_ms` bounds the wait (30 minutes by default); a
 timeout or cache write failure is terminal and never authorizes trying another
 distributor. The operating system releases a dead owner's lock, so abandoned
 transactions are removed only after a new owner holds it. Low-level callers can
 use `Sidereon.GNSS.ExactCache` directly while retaining responsibility for
 transport and product-format validation.
+
+`:retries` is the number of times one address is requested, the first request
+included: 3 by default and at most 32. A request is repeated after a network error
+and after the statuses 408, 429 and 500 to 599. `:backoff_s` (0.5 seconds by
+default) is the wait before the second request, and it doubles before each later one.
+A request without data for `:timeout_s` (30 seconds by default) counts as failed.
+
+`Sidereon.GNSS.Data.prune_exact_cache/1` removes old entries by age or total size;
+`dry_run: true` shows what it would remove.
 
 Publication relies on same-filesystem atomic rename, synchronized regular
 files, and synchronized entry, entries, and commit-record directories. A process
