@@ -895,18 +895,14 @@ fn decode_signal_policy(version: f64, codes: Term<'_>) -> NifResult<SignalPolicy
     Ok(policy)
 }
 
-fn decode_satellite_set(satellites: Vec<String>) -> NifResult<Option<BTreeSet<GnssSatelliteId>>> {
-    if satellites.is_empty() {
-        return Ok(None);
-    }
+fn decode_satellite_set(satellites: Vec<String>) -> NifResult<BTreeSet<GnssSatelliteId>> {
     satellites
         .iter()
         .map(|sat| {
             GnssSatelliteId::from_str(sat)
                 .map_err(|_| Error::Term(Box::new(format!("bad satellite token {sat:?}"))))
         })
-        .collect::<NifResult<BTreeSet<_>>>()
-        .map(Some)
+        .collect()
 }
 
 #[derive(rustler::NifMap)]
@@ -916,7 +912,7 @@ struct AssemblyOptions<'a> {
     apply_iono: bool,
     apply_tropo: bool,
     initial_guess: Term<'a>,
-    satellites: Vec<String>,
+    satellites: Option<Vec<String>>,
     pressure_hpa: f64,
     temperature_k: f64,
     relative_humidity: f64,
@@ -967,8 +963,8 @@ fn decode_rinex_spp_options(version: f64, args: AssemblyOptions<'_>) -> NifResul
     if let Some(initial_guess) = decode_optional_tuple4(initial_guess, "initial_guess")? {
         options = options.with_initial_guess(initial_guess);
     }
-    if let Some(satellites) = decode_satellite_set(satellites)? {
-        options = options.with_satellites(satellites);
+    if let Some(satellites) = satellites {
+        options = options.with_satellites(decode_satellite_set(satellites)?);
     }
 
     Ok(options)

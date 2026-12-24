@@ -251,7 +251,7 @@ defmodule Sidereon.GNSS.SPP do
       `{:error, {:invalid_option, :nequick_g_arithmetic}}`.
     * `:initial_guess` - optional `{x_m, y_m, z_m, b_m}`; omitted uses the RINEX
       `APPROX POSITION XYZ` with zero clock.
-    * `:satellites` - optional satellite id allow-list.
+    * `:satellites` - optional satellite id allow-list; an empty one allows none.
     * `:pressure_hpa`, `:temperature_k`, `:relative_humidity` - surface met
       values for the troposphere model, refused with `:rtklib`, which has none.
     * `:qzss_clock` and `:troposphere_model` - clock grouping and troposphere
@@ -469,7 +469,7 @@ defmodule Sidereon.GNSS.SPP do
          apply_iono: Keyword.get(opts, :ionosphere, true),
          apply_tropo: Keyword.get(opts, :troposphere, true),
          initial_guess: initial_guess,
-         satellites: Keyword.get(opts, :satellites, []),
+         satellites: Keyword.get(opts, :satellites),
          pressure_hpa: pressure_hpa,
          temperature_k: temperature_k,
          relative_humidity: relative_humidity,

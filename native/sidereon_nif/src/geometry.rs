@@ -109,7 +109,7 @@ pub fn sp3_geometry_visible<'a>(
     jd_whole: f64,
     jd_fraction: f64,
     elevation_mask_deg: f64,
-    systems: Vec<String>,
+    systems: Option<Vec<String>>,
 ) -> Term<'a> {
     let mut options = VisibilityOptions::default();
     options.elevation_mask_deg = elevation_mask_deg;
@@ -148,7 +148,7 @@ pub fn sp3_geometry_dop<'a>(
     jd_whole: f64,
     jd_fraction: f64,
     elevation_mask_deg: f64,
-    systems: Vec<String>,
+    systems: Option<Vec<String>>,
     weighting: String,
     light_time: bool,
     use_explicit_satellites: bool,
@@ -199,7 +199,7 @@ pub fn sp3_geometry_dop_series<'a>(
     end_jd_fraction: f64,
     step_seconds: u64,
     elevation_mask_deg: f64,
-    systems: Vec<String>,
+    systems: Option<Vec<String>>,
     weighting: String,
     light_time: bool,
     use_explicit_satellites: bool,
@@ -262,7 +262,7 @@ pub fn sp3_geometry_visibility_series<'a>(
     end_jd_fraction: f64,
     step_seconds: u64,
     elevation_mask_deg: f64,
-    systems: Vec<String>,
+    systems: Option<Vec<String>>,
 ) -> Term<'a> {
     let mut options = VisibilityOptions::default();
     options.elevation_mask_deg = elevation_mask_deg;
@@ -305,7 +305,7 @@ pub fn sp3_geometry_passes<'a>(
     end_jd_fraction: f64,
     step_seconds: u64,
     elevation_mask_deg: f64,
-    systems: Vec<String>,
+    systems: Option<Vec<String>>,
 ) -> Term<'a> {
     let mut options = VisibilityOptions::default();
     options.elevation_mask_deg = elevation_mask_deg;
@@ -383,17 +383,14 @@ fn vec3_to_array(vec: Vec3) -> [f64; 3] {
     [vec.0, vec.1, vec.2]
 }
 
-fn system_filter(systems: Vec<String>) -> Option<BTreeSet<GnssSystem>> {
-    if systems.is_empty() {
-        None
-    } else {
-        Some(
-            systems
-                .iter()
-                .filter_map(|system| strict_system_letter(system))
-                .collect(),
-        )
-    }
+/// `None` keeps every system, an empty list none.
+fn system_filter(systems: Option<Vec<String>>) -> Option<BTreeSet<GnssSystem>> {
+    systems.map(|systems| {
+        systems
+            .iter()
+            .filter_map(|system| strict_system_letter(system))
+            .collect()
+    })
 }
 
 fn strict_system_letter(system: &str) -> Option<GnssSystem> {

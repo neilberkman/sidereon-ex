@@ -134,7 +134,7 @@ defmodule Sidereon.GNSS.Geometry do
       satellite is included iff its elevation is at or above this value.
     * `:systems` - keep only these constellations, given as leading-letter
       strings (e.g. `["G"]` for GPS, `["G", "E"]` for GPS + Galileo). Default:
-      keep all systems.
+      keep all systems. An empty list keeps none.
     * `:extrapolate` - allow evaluation outside the parsed SP3 coverage.
       Default `false`.
 
@@ -190,7 +190,7 @@ defmodule Sidereon.GNSS.Geometry do
       `true` to match a converged positioning geometry exactly.
     * `:satellites` - an explicit list of satellite ids to use instead of the
       visibility scan (still subject to predicting successfully); useful to pin
-      the geometry to a known set. An empty list is not stated.
+      the geometry to a known set. An empty list uses none.
 
   Returns `%{gdop, pdop, hdop, vdop, tdop, n_satellites, satellites}` or a
   tagged error: `{:error, :invalid_receiver}`, `{:error, :too_few_satellites}`
@@ -595,7 +595,7 @@ defmodule Sidereon.GNSS.Geometry do
   defp validate_number_option(value, _key) when is_number(value), do: {:ok, value / 1.0}
   defp validate_number_option(_value, key), do: {:error, {:invalid_option, key}}
 
-  defp validate_systems(nil), do: {:ok, []}
+  defp validate_systems(nil), do: {:ok, nil}
 
   defp validate_systems(systems) when is_list(systems) do
     if Enum.all?(systems, &is_binary/1) do

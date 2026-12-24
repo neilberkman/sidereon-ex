@@ -130,11 +130,8 @@ defmodule Sidereon.GNSS.SP3ProvenanceTest do
 
     assert is_binary(interval_error.value)
 
-    # An empty list is not stated.
-    assert mutations["empty_systems"] == []
-
-    assert SP3.merge_input_identity([esa, cod], Keyword.put(mean_opts, :systems, [])) ==
-             SP3.merge_input_identity([esa, cod], Keyword.delete(mean_opts, :systems))
+    assert {:error, {:invalid_merge_policy, :systems}} =
+             SP3.merge_input_identity([esa, cod], Keyword.put(mean_opts, :systems, mutations["empty_systems"]))
   end
 
   test "negative-zero policy values canonicalize to the golden positive-zero identity", %{golden: golden} do

@@ -42,11 +42,10 @@ defmodule Sidereon.Validation.OptionKeys do
   #   * `keep_nil: keys` - the options for which `nil` is a documented value with a
   #     meaning of its own.
   #
-  # An empty list of satellites, systems or GLONASS channels is not stated either.
+  # An empty list of GLONASS channels, which are data, is not stated either. An empty
+  # list of satellites or systems is a selection of none and stays.
   #
   # The options nested in an option go through `nested/4`, which does the same.
-
-  @lists [:glonass_channels, :satellites, :systems]
 
   @largest_double 1.797_693_134_862_315_7e308 |> trunc()
 
@@ -220,7 +219,7 @@ defmodule Sidereon.Validation.OptionKeys do
   def stated(opts, keep) when is_map(opts) and not is_struct(opts), do: Map.reject(opts, &unstated?(&1, keep))
   def stated(opts, _keep), do: opts
 
-  defp unstated?({key, []}, _keep) when key in @lists, do: true
+  defp unstated?({:glonass_channels, []}, _keep), do: true
   defp unstated?({key, value}, keep), do: value == nil and key not in keep
 
   # The options that are stated, or the first name that is not in `keys`, for a
