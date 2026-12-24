@@ -72,22 +72,26 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   | `:method` of the collision probability | `:equal_area` | `:alfano_2005` |
   | `:force_model` of the decay estimate | `:twobody` | `:j2` |
   | `:step_seconds` of `Sidereon.Bodies.find_moon_elevation_crossings/4` and `find_moon_transits/4` | `600.0` | `300.0` |
-  | `:apply_troposphere` of the wide-lane and ionosphere-free RTK arcs | `false` | `true` |
+  | `:apply_troposphere` of the functions that solve wide-lane and ionosphere-free RTK arcs | `false` | `true` |
   | `:sagnac` and `:partial_min_ambiguities` of the moving baseline | `false`, `0` | `true`, `4` |
   | `:troposphere_model` of the receiver solves | `:rtklib` | `:saastamoinen_niell` |
+  | weather of a pseudorange solve with `:saastamoinen_niell` and of a precise point solve that state none | standard atmosphere at sea level | standard atmosphere at the height of the receiver; state `pressure_hpa: 1013.25, temperature_k: 288.15, relative_humidity: 0.5` for the former |
+  | `:ionosphere` of `Sidereon.GNSS.SBAS.solve_broadcast/6` and `solve_broadcast_at_exact_epoch/7` | `true` | `true` with `:sbas_iono_grid` or a usable grid in the store, `false` without |
   | `:earth_rotation` of `solve_with_doppler/5` | `:rtklib_resdop` | `:range_derivative` |
   | `:selection_policy` of `Sidereon.GNSS.Broadcast` | `:rtklib_nearest_reference` | `:latest_usable` |
   | `:variance_model` of the SBAS ionosphere | `:rtklib_age_scaled` | `:do229` |
   | `:subproblem` of `Sidereon.LeastSquares` | `:scipy` | `:minpack_lmpar` |
-  | `:cycle_slip` of the preprocessing of the RTK arcs | none | `:split_arc`; `false` for none |
+  | `:cycle_slip` of the preprocessing of the RTK arcs and of `Sidereon.GNSS.RTK.WideLaneArcConfig`, also where it is `nil` | none | `:split_arc`; `false` for none |
   | `:min_epochs`, `:tolerance_cycles`, `:skip_short_fragments` of the wide-lane arcs | required, required, `false` | `10`, `0.5`, `true` |
+  | `:cycle_slip`, `:min_epochs`, `:skip_short_fragments` of `Sidereon.GNSS.RTK.solve_wide_lane_fixed_rinex_rtk_baseline/5` | fixed at `[policy: :drop_satellite]`, `2`, `false` | `:split_arc`, `10`, `true` |
   | `dynamics`, `glonass_ambiguity_mode` of `Sidereon.GNSS.RTK.RtklibRelpos` | `true`, `:fix_and_hold` | `false`, `:off` |
   | `:missing_lod`, `:missing_celestial_pole` of the EOP conversions | `:zero` | `:keep` |
   | Earth figure of the shadow in eclipse seasons | sphere | WGS84 ellipsoid |
   | terms of the Eckstein-Hechler theory | `:orekit` | `:published` |
   | residual tolerance of the SP3 continuity checks | 1 m for every sample | follows the orbit |
   | wait for the lock of a cache entry | 30 seconds | 30 minutes |
-  | troposphere of the code solves that start a precise point solve | off | that of the solve |
+  | `:timeout` of `Sidereon.GNSS.FtpClient.open/2` | 5 seconds | 30 seconds |
+  | troposphere of the code solves that start `solve_ppp_auto_init_float/3` and `solve_ppp_auto_init_fixed/3` | off | that of the solve |
   | catalog and element set number of a fitted TLE | `99999`, `1` | `0`, `999` |
   | `:parallel` of the batch functions | `false` | `true`, with the same results |
   | redirects of a download | at most 5 | at most 8 |
@@ -99,7 +103,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   satellites in `extrapolated_sats`.
 - The nonlinear fits and solves take the trust-region step of MINPACK instead of SciPy's.
   The minimum is the same and the last digits differ: a position by up to 8e-9 m, or
-  0.4 mm with robust weights, and the TLE fit of a geostationary orbit by up to 1 m.
+  0.6 mm with robust weights, and the TLE fit of a geostationary orbit by up to 1 m.
 - `Sidereon.LeastSquares` returns `{:error, {:out_of_range, number}}` for a cost beyond the
   range of a double with every option. The solves without `:subproblem` and `:diff_step`
   returned a result with the cost `:infinity`.
@@ -125,6 +129,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   that the interpolation of its orbit can have there. `:attested?` is `true` only when no
   sample was left unjudged; before, a product of which nothing was judged was attested. A
   window that rests on a sample that was not judged is refused.
+- `glonass_ambiguity_mode: :off` of `Sidereon.GNSS.RTK.RtklibRelpos` leaves the GLONASS
+  ambiguities float. It resolved them as `:on` does; state `:on` for the former results.
+- The static RTK solves over an arc go on through an epoch with fewer than three double
+  differences. Such an epoch could end the solve as singular geometry.
+- A wide-lane solve with `skip_short_fragments: true` in which every part is too short
+  returns the error `too_few_wide_lane_epochs` with the count and the minimum, instead
+  of `no_epochs`.
+- Atmospheric drag has a density where the temperature of NRLMSISE-00 leaves its range, at
+  high latitudes near 110 km for a daily `Ap` above about 200. The density fell towards
+  zero there, or the propagation ended with an error.
+- The lighting ratio with the Earth and Moon terms of Orekit is never below 0.
 - With `:split_arc`, a part of a single epoch that a cycle slip or a gap has cut off is left
   out unless an epoch needs it. `min_ambiguity_epochs: 1` keeps every part.
 - An active `UNUSUFN` notice makes a satellite unusable in
@@ -199,7 +214,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - `:codes` of `pseudoranges/3`, `values/3`, `cycle_slips/3` and `phases/3` of
     `Sidereon.GNSS.RINEX.Observations` and of the solves from RINEX. `codes: %{}` and
     `codes: []` give no rows. A system with an empty list of codes still means all of its
-    codes.
+    codes in `values/3`, `cycle_slips/3` and `phases/3`. In `pseudoranges/3` and the
+    solves the list is an order of preference, and an empty one still leaves the system
+    out.
 - A `:satellites` option of `Sidereon.GNSS.SatelliteEvents` that is no selection, such as
   a bare list, is a `SatelliteEventError` in every function. All but `sp3_orbit_events/2`
   raised `FunctionClauseError`.
@@ -295,7 +312,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     `combine: :precedence`;
   - `:cacertfile` of the NTRIP functions without `:tls`, and `:mountpoint` and an
     unused `:http_client` of `Sidereon.GNSS.Ntrip.sourcetable/2`.
-- The data and the model of a correction that is off had no effect. Without a stated
+- The data and the model of a correction that is off had no effect, except in the solves
+  of `Sidereon.GNSS.SBAS`, which corrected the ionosphere with stated coefficients also
+  without `ionosphere: true`; state it there. Without a stated
   switch they are refused with `{:error, {:option_requires, key, switch}}`; with the
   correction stated to be off, such as `ionosphere: false`, they may stay in place.
   These are, for `:ionosphere`, the coefficients, `:sbas_iono_grid`,
@@ -303,7 +322,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `:carrier_hz` of the predictions with media; for `:troposphere`, the surface values,
   `:troposphere_model`, `:tropo_mapping` and `:mapping`; and `:spp_met` for
   `:spp_troposphere`. An epoch that switches a correction off does not take the
-  settings of the whole call for it.
+  settings of the whole call for it. The surface values have no default, so `1013.25`,
+  `288.15` and `0.5` are refused there like any others, and so they are with
+  `troposphere_model: :rtklib`.
+- `:pressure_hpa`, `:temperature_k` and `:relative_humidity` are stated together or not
+  at all, in the solves, the precise point solves and the predictions with media. One or
+  two of them return `{:error, {:missing_field, key}}`; the rest was filled with the
+  values at sea level.
 - A solar radiation pressure model that states `shadow_function: :conical` and
   `moon_eclipse_enabled: true` is refused where it is used. The conical shadow left
   the Moon out.
