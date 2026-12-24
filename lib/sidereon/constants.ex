@@ -27,9 +27,9 @@ defmodule Sidereon.Constants do
   def j2_earth, do: @j2_earth
   def omega_e_dot_rad_s, do: @omega_e_dot_rad_s
   def au_km, do: @au_km
-  # The troposphere term's surface meteorology without a stated value, from
-  # `sidereon_core::positioning::SurfaceMet::default()`.
-  def surface_met_pressure_hpa, do: CoreDefaults.get(:surface_met, :pressure_hpa)
-  def surface_met_temperature_k, do: CoreDefaults.get(:surface_met, :temperature_k)
-  def surface_met_relative_humidity, do: CoreDefaults.get(:surface_met, :relative_humidity)
+  # The weather of the standard atmosphere at sea level, from
+  # `sidereon_core::observables::ObservableTroposphereCorrection::default()`.
+  def surface_met_pressure_hpa, do: CoreDefaults.get(:sea_level_met, :pressure_hpa)
+  def surface_met_temperature_k, do: CoreDefaults.get(:sea_level_met, :temperature_k)
+  def surface_met_relative_humidity, do: CoreDefaults.get(:sea_level_met, :relative_humidity)
 end

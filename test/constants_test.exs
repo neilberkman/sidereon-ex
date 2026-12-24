@@ -63,7 +63,7 @@ defmodule Sidereon.ConstantsTest do
 
       # Single binding home in Sidereon.Constants, shared by
       # Sidereon.GNSS.Positioning and Sidereon.GNSS.QC, mirroring
-      # sidereon_core::positioning::SurfaceMet::default().
+      # sidereon_core::observables::ObservableTroposphereCorrection::default().
       assert Constants.surface_met_pressure_hpa() === core.surface_met_pressure_hpa
       assert Constants.surface_met_temperature_k() === core.surface_met_temperature_k
       assert Constants.surface_met_relative_humidity() === core.surface_met_relative_humidity

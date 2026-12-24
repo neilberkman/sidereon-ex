@@ -10,7 +10,6 @@ defmodule Sidereon.GNSS.QC do
 
   use Sidereon.Validation.OptionKeys
 
-  alias Sidereon.Constants
   alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.Broadcast
   alias Sidereon.GNSS.Positioning
@@ -1480,9 +1479,9 @@ defmodule Sidereon.GNSS.QC do
          Keyword.get(opts, :troposphere, false),
          to_tuple4(Keyword.get(opts, :klobuchar_alpha, @default_alpha)),
          to_tuple4(Keyword.get(opts, :klobuchar_beta, @default_beta)),
-         Keyword.get(opts, :pressure_hpa, Constants.surface_met_pressure_hpa()) / 1.0,
-         Keyword.get(opts, :temperature_k, Constants.surface_met_temperature_k()) / 1.0,
-         Keyword.get(opts, :relative_humidity, Constants.surface_met_relative_humidity()) / 1.0,
+         CoreDefaults.surface_met(opts, :pressure_hpa) / 1.0,
+         CoreDefaults.surface_met(opts, :temperature_k) / 1.0,
+         CoreDefaults.surface_met(opts, :relative_humidity) / 1.0,
          Keyword.get(opts, :with_geodetic, CoreDefaults.get(:positioning, :with_geodetic))
        ]}
     end

@@ -54,7 +54,6 @@ defmodule Sidereon.GNSS.Positioning do
 
   use Sidereon.Validation.OptionKeys
 
-  alias Sidereon.Constants
   alias Sidereon.CoreDefaults
   alias Sidereon.GeometryQuality
   alias Sidereon.GNSS.Broadcast
@@ -618,9 +617,13 @@ defmodule Sidereon.GNSS.Positioning do
       solves (default `nil`). It gives the whole ionosphere: a satellite outside
       the grid is rejected, and the coefficients of another ionosphere model
       return `{:error, {:invalid_option, key}}` beside it.
-    * `:pressure_hpa` - surface pressure, hPa (default `1013.25`)
-    * `:temperature_k` - surface temperature, kelvin (default `288.15`)
-    * `:relative_humidity` - relative humidity fraction `[0, 1]` (default `0.5`)
+    * `:pressure_hpa` - pressure at the receiver, hPa
+    * `:temperature_k` - temperature at the receiver, kelvin
+    * `:relative_humidity` - relative humidity fraction `[0, 1]`
+
+      Without any of these three the solve takes the standard atmosphere at the
+      height of the receiver. One or two of them without the rest return
+      `{:error, {:missing_field, key}}`.
 
       The coefficients, the grid and the Galileo model above need
       `:ionosphere`, the surface values and `:troposphere_model` need
@@ -628,7 +631,7 @@ defmodule Sidereon.GNSS.Positioning do
       A setting of a correction that is not switched on returns
       `{:error, {:option_requires, key, :ionosphere}}` or, for the troposphere,
       `{:error, {:option_requires, key, :troposphere}}`, unless it states the
-      default. With `ionosphere: false` or `troposphere: false` stated it may
+      default; the surface values have none. With `ionosphere: false` or `troposphere: false` stated it may
       stay in place. Any other setting that the solve would not use returns
       `{:error, {:invalid_option, key}}`. An option that is `nil` is not stated.
     * `:initial_guess` - `{x_m, y_m, z_m, b_m}` start point (default all zeros)
@@ -1217,9 +1220,9 @@ defmodule Sidereon.GNSS.Positioning do
         Keyword.get(opts, :troposphere, false),
         to_tuple4(Keyword.get(opts, :klobuchar_alpha, @default_alpha)),
         to_tuple4(Keyword.get(opts, :klobuchar_beta, @default_beta)),
-        Keyword.get(opts, :pressure_hpa, Constants.surface_met_pressure_hpa()) / 1.0,
-        Keyword.get(opts, :temperature_k, Constants.surface_met_temperature_k()) / 1.0,
-        Keyword.get(opts, :relative_humidity, Constants.surface_met_relative_humidity()) / 1.0,
+        CoreDefaults.surface_met(opts, :pressure_hpa) / 1.0,
+        CoreDefaults.surface_met(opts, :temperature_k) / 1.0,
+        CoreDefaults.surface_met(opts, :relative_humidity) / 1.0,
         Keyword.get(opts, :with_geodetic, CoreDefaults.get(:positioning, :with_geodetic)),
         policy.max_staleness_s,
         glonass_channels,
@@ -1535,9 +1538,9 @@ defmodule Sidereon.GNSS.Positioning do
          apply_tropo: Keyword.get(opts, :troposphere, false),
          alpha: to_tuple4(Keyword.get(opts, :klobuchar_alpha, @default_alpha)),
          beta: to_tuple4(Keyword.get(opts, :klobuchar_beta, @default_beta)),
-         pressure_hpa: Keyword.get(opts, :pressure_hpa, Constants.surface_met_pressure_hpa()) / 1.0,
-         temperature_k: Keyword.get(opts, :temperature_k, Constants.surface_met_temperature_k()) / 1.0,
-         relative_humidity: Keyword.get(opts, :relative_humidity, Constants.surface_met_relative_humidity()) / 1.0
+         pressure_hpa: CoreDefaults.surface_met(opts, :pressure_hpa) / 1.0,
+         temperature_k: CoreDefaults.surface_met(opts, :temperature_k) / 1.0,
+         relative_humidity: CoreDefaults.surface_met(opts, :relative_humidity) / 1.0
        })}
     end
   end
@@ -1740,15 +1743,15 @@ defmodule Sidereon.GNSS.Positioning do
                  on_error: fn _ -> {:invalid_option, :klobuchar_beta} end
                ),
              {:ok, pressure_hpa} <-
-               Numbers.finite_float(Keyword.get(opts, :pressure_hpa, Constants.surface_met_pressure_hpa()),
+               Numbers.finite_float(CoreDefaults.surface_met(opts, :pressure_hpa),
                  on_error: fn _ -> {:invalid_option, :pressure_hpa} end
                ),
              {:ok, temperature_k} <-
-               Numbers.finite_float(Keyword.get(opts, :temperature_k, Constants.surface_met_temperature_k()),
+               Numbers.finite_float(CoreDefaults.surface_met(opts, :temperature_k),
                  on_error: fn _ -> {:invalid_option, :temperature_k} end
                ),
              {:ok, relative_humidity} <-
-               Numbers.finite_float(Keyword.get(opts, :relative_humidity, Constants.surface_met_relative_humidity()),
+               Numbers.finite_float(CoreDefaults.surface_met(opts, :relative_humidity),
                  on_error: fn _ -> {:invalid_option, :relative_humidity} end
                ) do
           {:ok,
@@ -2142,9 +2145,9 @@ defmodule Sidereon.GNSS.Positioning do
       apply_tropo = Keyword.get(opts, :troposphere, false)
       alpha = Keyword.get(opts, :klobuchar_alpha, @default_alpha)
       beta = Keyword.get(opts, :klobuchar_beta, @default_beta)
-      pressure = Keyword.get(opts, :pressure_hpa, Constants.surface_met_pressure_hpa())
-      temperature = Keyword.get(opts, :temperature_k, Constants.surface_met_temperature_k())
-      humidity = Keyword.get(opts, :relative_humidity, Constants.surface_met_relative_humidity())
+      pressure = CoreDefaults.surface_met(opts, :pressure_hpa)
+      temperature = CoreDefaults.surface_met(opts, :temperature_k)
+      humidity = CoreDefaults.surface_met(opts, :relative_humidity)
       initial_guess = Keyword.get(opts, :initial_guess, @default_initial_guess)
       with_geodetic = Keyword.get(opts, :with_geodetic, CoreDefaults.get(:positioning, :with_geodetic))
 
@@ -2207,9 +2210,9 @@ defmodule Sidereon.GNSS.Positioning do
         Keyword.get(opts, :troposphere, false),
         to_tuple4(Keyword.get(opts, :klobuchar_alpha, @default_alpha)),
         to_tuple4(Keyword.get(opts, :klobuchar_beta, @default_beta)),
-        Keyword.get(opts, :pressure_hpa, Constants.surface_met_pressure_hpa()) / 1.0,
-        Keyword.get(opts, :temperature_k, Constants.surface_met_temperature_k()) / 1.0,
-        Keyword.get(opts, :relative_humidity, Constants.surface_met_relative_humidity()) / 1.0,
+        CoreDefaults.surface_met(opts, :pressure_hpa) / 1.0,
+        CoreDefaults.surface_met(opts, :temperature_k) / 1.0,
+        CoreDefaults.surface_met(opts, :relative_humidity) / 1.0,
         Keyword.get(opts, :with_geodetic, CoreDefaults.get(:positioning, :with_geodetic)),
         huber_arg(opts),
         validation_tuple,
@@ -2370,7 +2373,7 @@ defmodule Sidereon.GNSS.Positioning do
       b: variance.b_m,
       cn0_scale: variance.cn0_scale_m2,
       model: :elevation
-    ] ++ Enum.flat_map([:positioning, :surface_met, :robust, :fde], &CoreDefaults.settings/1)
+    ] ++ Enum.flat_map([:positioning, :robust, :fde], &CoreDefaults.settings/1)
   end
 
   # The limits of a solution and the count of its starts, for the NIF.
@@ -2559,7 +2562,17 @@ defmodule Sidereon.GNSS.Positioning do
   # Refuses the settings of the atmosphere that `opts` state for nothing.
   defp atmosphere_in_use(opts, {ionosphere, troposphere} = defaults) do
     with :ok <- correction_in_use(opts, idle_ionosphere(opts, defaults), :ionosphere, ionosphere),
-         do: correction_in_use(opts, idle_troposphere(opts, defaults), :troposphere, troposphere)
+         :ok <- correction_in_use(opts, idle_troposphere(opts, defaults), :troposphere, troposphere),
+         do: whole_weather(opts, troposphere)
+  end
+
+  # Data left in place beside a troposphere that is off need not be whole.
+  defp whole_weather(opts, default) do
+    if Keyword.get(opts, :troposphere, default) == true do
+      with {:ok, _stated?} <- CoreDefaults.stated_weather(opts), do: :ok
+    else
+      :ok
+    end
   end
 
   defp correction_in_use(opts, idle, switch, default) do
@@ -2592,8 +2605,12 @@ defmodule Sidereon.GNSS.Positioning do
           setting <- settings,
           do: setting
 
-    Keyword.drop(opts, used ++ off)
+    # An epoch may complete the weather of the whole call, and is checked for that.
+    completed = if Enum.any?(epochs_opts, &states_weather?/1), do: @surface_met, else: []
+    Keyword.drop(opts, used ++ off ++ completed)
   end
+
+  defp states_weather?(opts), do: Enum.any?(@surface_met, &(opts[&1] != nil))
 
   @doc false
   def troposphere_model_option(opts) do

@@ -34,6 +34,38 @@ defmodule Sidereon.CoreDefaults do
     end
   end
 
+  @surface_met [:pressure_hpa, :temperature_k, :relative_humidity]
+
+  @doc """
+  One of the three surface values of a receiver solve: the stated one where all three
+  are, otherwise that of the core's default, which means weather that is not stated.
+  A stated value that is no number is given back, for the caller to refuse.
+  """
+  @spec surface_met(keyword(), atom()) :: term()
+  def surface_met(opts, key) do
+    value = opts[key]
+
+    if value != nil and (not is_number(value) or Enum.all?(@surface_met, &(opts[&1] != nil))),
+      do: value,
+      else: get(:surface_met, key)
+  end
+
+  @doc """
+  Whether a keyword list or a map states all three surface values. One or two of
+  them are refused with the name of the first that is missing. A value that is no
+  number is left to the check of the values.
+  """
+  @spec stated_weather(keyword() | map()) :: {:ok, boolean()} | {:error, {:missing_field, atom()}}
+  def stated_weather(opts) do
+    {missing, stated} = Enum.split_with(@surface_met, &(opts[&1] == nil))
+
+    cond do
+      stated == [] -> {:ok, false}
+      missing == [] or not Enum.all?(stated, &is_number(opts[&1])) -> {:ok, true}
+      true -> {:error, {:missing_field, hd(missing)}}
+    end
+  end
+
   @doc "The stated `:extrapolate`, or its default. Another value than a boolean is refused."
   @spec extrapolate(keyword()) :: {:ok, boolean()} | {:error, {:invalid_option, :extrapolate}}
   def extrapolate(opts) do

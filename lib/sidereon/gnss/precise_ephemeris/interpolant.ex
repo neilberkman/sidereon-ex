@@ -688,7 +688,7 @@ defmodule Sidereon.GNSS.PreciseEphemeris.Interpolant do
   `epoch_grid: :sp3_civil` to use the grid from
   `SP3.civil_epochs_j2000_seconds/1` with a parsed product, cached interpolant
   or reopened product store. A scalar that uniquely identifies a UTC or GLO
-  SP3 record uses the record's epoch. Use `position_at_epoch_query/3` to
+  SP3 record uses the record's epoch. Use `position_at_epoch_query/4` to
   supply a subsecond epoch independently of the scalar grid.
   An epoch outside the records of its satellite is reported as a gap.
   `extrapolate: true` evaluates it up to 900 seconds beyond them instead.

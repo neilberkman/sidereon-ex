@@ -47,7 +47,7 @@ use sidereon_core::geometry::VisibilityOptions;
 use sidereon_core::gnss_almanac::AlmanacParseOptions;
 use sidereon_core::ils::{LambdaSearchOptions, DEFAULT_CANDIDATE_LIMIT};
 use sidereon_core::ntrip::NtripConfig;
-use sidereon_core::observables::PredictOptions;
+use sidereon_core::observables::{ObservableTroposphereCorrection, PredictOptions};
 use sidereon_core::observation_qc::ObservationQcOptions;
 use sidereon_core::orbit_determination::OrbitFitOptions;
 use sidereon_core::positioning::{
@@ -102,7 +102,7 @@ fn core_constants(env: Env<'_>) -> Term<'_> {
 /// defaults (`rtk_filter::defaults`), the static-PPP convergence defaults
 /// (`precise_positioning::defaults`), the robust SPP IRLS defaults
 /// (`positioning::DEFAULT_ROBUST_*`), the standard-atmosphere surface
-/// meteorology defaults (`positioning::SurfaceMet::default()`), and the publicly
+/// weather at sea level (`observables::ObservableTroposphereCorrection`), and the publicly
 /// exported Huber constant (`astro::math::robust::HUBER_K`).
 #[rustler::nif]
 fn core_defaults(env: Env<'_>) -> Term<'_> {
@@ -150,10 +150,8 @@ fn core_defaults(env: Env<'_>) -> Term<'_> {
     let m = put(env, m, "robust_max_outer", DEFAULT_ROBUST_MAX_OUTER as i64);
     let m = put(env, m, "robust_outer_tol_m", DEFAULT_ROBUST_OUTER_TOL_M);
 
-    // Standard-atmosphere surface meteorology defaults, read from
-    // `SurfaceMet::default()` so the troposphere term's fallback pressure /
-    // temperature / humidity in the binding cannot diverge from the core.
-    let met = SurfaceMet::default();
+    // The weather of the standard atmosphere at sea level.
+    let met = ObservableTroposphereCorrection::default().met;
     let m = put(env, m, "surface_met_pressure_hpa", met.pressure_hpa);
     let m = put(env, m, "surface_met_temperature_k", met.temperature_k);
     let m = put(
@@ -287,6 +285,7 @@ fn core_option_defaults(env: Env<'_>) -> Term<'_> {
     let predict = PredictOptions::default();
     let orbit_residual = OrbitResidualTolerance::default();
     let met = SurfaceMet::default();
+    let sea_level_met = ObservableTroposphereCorrection::default().met;
     let power_law = PowerLawNoiseOptions::new(1.0, 0.5);
     let decay_force = DragParameters::from_bc_factor_m2_kg(1.0, SpaceWeather::default(), 1.0)
         .map_or(PropagationForceModel::default(), |drag| {
@@ -364,6 +363,11 @@ fn core_option_defaults(env: Env<'_>) -> Term<'_> {
             pressure_hpa: met.pressure_hpa,
             temperature_k: met.temperature_k,
             relative_humidity: met.relative_humidity,
+        }),
+        sea_level_met: group!(env, {
+            pressure_hpa: sea_level_met.pressure_hpa,
+            temperature_k: sea_level_met.temperature_k,
+            relative_humidity: sea_level_met.relative_humidity,
         }),
         observation_qc: group!(env, { gap_factor: ObservationQcOptions::default().gap_factor }),
         rtk: group!(env, {

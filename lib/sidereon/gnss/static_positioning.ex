@@ -11,7 +11,6 @@ defmodule Sidereon.GNSS.StaticPositioning do
 
   use Sidereon.Validation.OptionKeys
 
-  alias Sidereon.Constants
   alias Sidereon.CoreDefaults
   alias Sidereon.GeometryQuality
   alias Sidereon.GNSS.Broadcast
@@ -379,12 +378,12 @@ defmodule Sidereon.GNSS.StaticPositioning do
          {:ok, alpha} <- tuple4(Keyword.get(opts, :klobuchar_alpha, @default_alpha), :klobuchar_alpha),
          {:ok, beta} <- tuple4(Keyword.get(opts, :klobuchar_beta, @default_beta), :klobuchar_beta),
          {:ok, pressure_hpa} <-
-           number_option(Keyword.get(opts, :pressure_hpa, Constants.surface_met_pressure_hpa()), :pressure_hpa),
+           number_option(CoreDefaults.surface_met(opts, :pressure_hpa), :pressure_hpa),
          {:ok, temperature_k} <-
-           number_option(Keyword.get(opts, :temperature_k, Constants.surface_met_temperature_k()), :temperature_k),
+           number_option(CoreDefaults.surface_met(opts, :temperature_k), :temperature_k),
          {:ok, relative_humidity} <-
            number_option(
-             Keyword.get(opts, :relative_humidity, Constants.surface_met_relative_humidity()),
+             CoreDefaults.surface_met(opts, :relative_humidity),
              :relative_humidity
            ),
          {:ok, clock_initial_m} <-

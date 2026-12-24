@@ -539,6 +539,10 @@ defmodule Sidereon.GNSS.PrecisePositioningTest do
       misspelled = [spp_met: Map.put(@met, :bogus_key, 1), spp_troposphere: false]
       assert solve.(misspelled ++ start) == {:error, {:invalid_option, :bogus_key}}
 
+      part = [spp_troposphere: true, spp_met: Map.delete(@met, :temperature_k)]
+      assert solve.(part ++ start) == {:error, {:missing_field, :temperature_k}}
+      assert solve.([spp_troposphere: true, spp_met: %{}] ++ start) == solve.([spp_troposphere: true] ++ start)
+
       assert solve.([pressure_hpa: 900.0] ++ start) == {:error, {:option_requires, :pressure_hpa, :troposphere}}
       assert solve.([ztd_tolerance_m: 1.0] ++ start) == {:error, {:invalid_option, :ztd_tolerance_m}}
 
@@ -554,15 +558,12 @@ defmodule Sidereon.GNSS.PrecisePositioningTest do
       assert solve.([troposphere: true, ztd_tolerance_m: 1.0] ++ start) ==
                {:error, {:invalid_option, :ztd_tolerance_m}}
 
-      default_met = Map.new(CoreDefaults.settings(:surface_met))
-
-      defaults =
-        [tropo_mapping: :niell, ztd_tolerance_m: CoreDefaults.get(:ppp, :ztd_tolerance_m), spp_met: default_met] ++
-          CoreDefaults.settings(:surface_met)
+      defaults = [tropo_mapping: :niell, ztd_tolerance_m: CoreDefaults.get(:ppp, :ztd_tolerance_m)]
 
       assert solve.(defaults ++ start) == solve.(start)
       assert solve.(Enum.map(defaults, fn {key, _} -> {key, nil} end) ++ start) == solve.(start)
-      assert solve.([spp_initial_guess: {0, 0, 0, 0}, spp_met: default_met] ++ guess) == solve.(guess)
+      assert solve.([spp_initial_guess: {0, 0, 0, 0}, spp_met: nil] ++ guess) == solve.(guess)
+      assert solve.([spp_met: @met] ++ guess) == {:error, {:invalid_option, :spp_met}}
 
       assert PrecisePositioning.solve_float(
                ctx.sp3,

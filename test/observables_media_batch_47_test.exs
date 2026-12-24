@@ -109,11 +109,13 @@ defmodule Sidereon.ObservablesMediaBatch47Test do
     bad_ref = make_ref()
 
     assert {:error, :invalid_input} =
-             Observables.predict_batch_with_media(ctx.sp3, [], troposphere: [pressure_hpa: -10.0])
+             Observables.predict_batch_with_media(ctx.sp3, [],
+               troposphere: [pressure_hpa: -10.0, temperature_k: 288.15, relative_humidity: 0.5]
+             )
 
     assert {:error, :invalid_input} =
              Observables.predict_batch_with_media(ctx.sp3, [{"BAD", {0, 0, 0}, :bad}],
-               troposphere: [pressure_hpa: -10.0]
+               troposphere: [pressure_hpa: -10.0, temperature_k: 288.15, relative_humidity: 0.5]
              )
 
     assert {:error, {:invalid_option, :ionosphere}} =
@@ -129,7 +131,7 @@ defmodule Sidereon.ObservablesMediaBatch47Test do
 
     assert {:error, %{family: "ElixirInputError", kind: _, reason: :invalid_input}} =
              Observables.predict_batch_with_media_detailed(ctx.sp3, [{first_sat, ctx.rx, sp3_epoch}],
-               troposphere: [pressure_hpa: -10.0]
+               troposphere: [pressure_hpa: -10.0, temperature_k: 288.15, relative_humidity: 0.5]
              )
 
     assert {:error, %{family: "ElixirInputError", kind: _, reason: {:invalid_option, :ionosphere}}} =

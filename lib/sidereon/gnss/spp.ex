@@ -10,7 +10,6 @@ defmodule Sidereon.GNSS.SPP do
 
   use Sidereon.Validation.OptionKeys
 
-  alias Sidereon.Constants
   alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.Broadcast
   alias Sidereon.GNSS.EphemerisSource
@@ -236,7 +235,9 @@ defmodule Sidereon.GNSS.SPP do
   Options:
 
     * `:codes` - per-system pseudorange code policy, e.g. `%{"G" => ["C1C"]}`;
-      omitted means the core default for the RINEX version.
+      omitted means the core default for the RINEX version. The list of a system is
+      an order of preference, so a system with an empty list is left out. An empty
+      map or list selects nothing.
     * `:ionosphere` / `:troposphere` - requested corrections, both default `true`.
     * `:galileo_ionosphere` - `:gps_klobuchar` (default) or `:nequick_g`.
       With ionosphere correction enabled, NeQuick-G requires GAL coefficients for
@@ -252,8 +253,9 @@ defmodule Sidereon.GNSS.SPP do
     * `:initial_guess` - optional `{x_m, y_m, z_m, b_m}`; omitted uses the RINEX
       `APPROX POSITION XYZ` with zero clock.
     * `:satellites` - optional satellite id allow-list; an empty one allows none.
-    * `:pressure_hpa`, `:temperature_k`, `:relative_humidity` - surface met
-      values for the troposphere model, refused with `:rtklib`, which has none.
+    * `:pressure_hpa`, `:temperature_k`, `:relative_humidity` - weather at the
+      receiver for the troposphere model, as in `Sidereon.GNSS.Positioning.solve/4`.
+      Refused with `:rtklib`, which has none.
     * `:qzss_clock` and `:troposphere_model` - clock grouping and troposphere
       implementation selectors, defaulting to `:gps` and `:saastamoinen_niell`.
     * `:huber` plus `:huber_k`, `:huber_sigma`, `:huber_max_iter`, and
@@ -451,15 +453,15 @@ defmodule Sidereon.GNSS.SPP do
   defp assembly_options(opts) do
     with {:ok, initial_guess} <- initial_guess_arg(Keyword.get(opts, :initial_guess)),
          {:ok, pressure_hpa} <-
-           Numbers.finite_float(Keyword.get(opts, :pressure_hpa, Constants.surface_met_pressure_hpa()),
+           Numbers.finite_float(CoreDefaults.surface_met(opts, :pressure_hpa),
              on_error: fn _ -> {:invalid_option, :pressure_hpa} end
            ),
          {:ok, temperature_k} <-
-           Numbers.finite_float(Keyword.get(opts, :temperature_k, Constants.surface_met_temperature_k()),
+           Numbers.finite_float(CoreDefaults.surface_met(opts, :temperature_k),
              on_error: fn _ -> {:invalid_option, :temperature_k} end
            ),
          {:ok, relative_humidity} <-
-           Numbers.finite_float(Keyword.get(opts, :relative_humidity, Constants.surface_met_relative_humidity()),
+           Numbers.finite_float(CoreDefaults.surface_met(opts, :relative_humidity),
              on_error: fn _ -> {:invalid_option, :relative_humidity} end
            ),
          {:ok, robust} <- robust_arg(opts) do

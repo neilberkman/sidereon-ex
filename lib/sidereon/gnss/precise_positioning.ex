@@ -44,7 +44,6 @@ defmodule Sidereon.GNSS.PrecisePositioning do
 
   use Sidereon.Validation.OptionKeys
 
-  alias Sidereon.Constants, as: SidereonConstants
   alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.Antex
   alias Sidereon.GNSS.Core.AntennaTerms
@@ -868,12 +867,10 @@ defmodule Sidereon.GNSS.PrecisePositioning do
       `1.0e-4` m).
     * `:troposphere` - apply an a-priori Saastamoinen/Niell slant
       tropospheric delay to both code and phase (default `false`).
-    * `:pressure_hpa` - surface pressure in hPa when `:troposphere` is true
-      (default `1013.25`).
-    * `:temperature_k` - surface temperature in kelvin when `:troposphere` is
-      true (default `288.15`).
-    * `:relative_humidity` - relative humidity fraction when `:troposphere` is
-      true (default `0.5`).
+    * `:pressure_hpa`, `:temperature_k`, `:relative_humidity` - the weather at the
+      receiver when `:troposphere` is true: hPa, kelvin and a fraction. State all
+      three or none; a part is `{:error, {:missing_field, key}}`. Without them the
+      solve takes the standard atmosphere at the height of the receiver.
     * `:tropo_mapping` - the tropospheric mapping function when `:troposphere`
       is true: `:niell` (the climatological default) or `{:vmf1, samples}` where
       `samples` is a non-empty, ascending list of `%{mjd:, ah:, aw:}` site-wise
@@ -1507,15 +1504,13 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   defp residual_epoch_index(residual, epoch_index), do: Map.fetch(epoch_index, residual.epoch)
 
   defp core_tropo_term(%{enabled?: false} = tropo) do
-    {false, false, false, SidereonConstants.surface_met_pressure_hpa(), SidereonConstants.surface_met_temperature_k(),
-     SidereonConstants.surface_met_relative_humidity(), tropo_mapping_term(tropo)}
+    {false, false, false, nil, tropo_mapping_term(tropo)}
   end
 
   defp core_tropo_term(
          %{enabled?: true, estimate_ztd?: estimate_ztd?, estimate_tropo_gradients?: gradients?, met: met} = tropo
        ) do
-    {true, estimate_ztd?, gradients?, met.pressure_hpa, met.temperature_k, met.relative_humidity,
-     tropo_mapping_term(tropo)}
+    {true, estimate_ztd?, gradients?, met, tropo_mapping_term(tropo)}
   end
 
   # Tropospheric mapping selection. Absent or `:niell` is the Niell (1996)
@@ -2015,7 +2010,8 @@ defmodule Sidereon.GNSS.PrecisePositioning do
       it does so where the PPP solve does, with the weather of the PPP solve.
       `true` takes the weather of `:spp_met`, `false` corrects none
     * `:spp_met` - `%{pressure_hpa:, temperature_k:, relative_humidity:}` for
-      `spp_troposphere: true` (default standard atmosphere). It needs
+      `spp_troposphere: true`, all three stated (default: the standard atmosphere
+      at the height of the receiver). It needs
       `:spp_troposphere` and may stay in place with `spp_troposphere: false`
     * `:spp_policy` - a keyword list with the limits (`:max_pdop`, `:max_gdop`,
       `:min_plausible_radius_m`, `:max_plausible_radius_m`,
@@ -2540,21 +2536,19 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   # their meteorology belongs to their troposphere.
   defp auto_init_in_use(opts, guess) when guess != nil do
     # `false` is what happens without the point solves, and leaves the meteorology in place.
-    troposphere = if opts[:spp_troposphere] == false, do: [], else: [spp_met: surface_met(), spp_troposphere: nil]
+    troposphere = if opts[:spp_troposphere] == false, do: [], else: [:spp_met, :spp_troposphere]
     OptionKeys.idle(opts, [spp_initial_guess: @no_initial_guess, spp_policy: []] ++ troposphere)
   end
 
   defp auto_init_in_use(opts, nil) do
     if opts[:spp_troposphere] == true or (opts[:spp_troposphere] == nil and opts[:troposphere] == false),
       do: :ok,
-      else: OptionKeys.needs(opts, [spp_met: surface_met()], :spp_troposphere)
+      else: OptionKeys.needs(opts, [:spp_met], :spp_troposphere)
   end
 
   defp auto_init_policy(policy) do
     with {:ok, policy} <- OptionKeys.nested(policy, @spp_policy_keys, false), do: Positioning.solve_policy(policy)
   end
-
-  defp surface_met, do: CoreDefaults.group(:surface_met)
 
   defp auto_init_guess(nil), do: {:ok, nil}
 
@@ -2577,11 +2571,15 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   defp auto_init_spp_troposphere(value) when is_boolean(value) or value == nil, do: {:ok, value}
   defp auto_init_spp_troposphere(_value), do: {:error, {:invalid_option, :spp_troposphere}}
 
-  defp auto_init_met(nil), do: auto_init_met(surface_met())
+  defp auto_init_met(nil), do: {:ok, nil}
 
   defp auto_init_met(met) do
-    with {:ok, met} <- OptionKeys.nested(met, Map.keys(surface_met())) do
+    with {:ok, met} <- OptionKeys.nested(met, [:pressure_hpa, :temperature_k, :relative_humidity]),
+         {:ok, _stated?} <- CoreDefaults.stated_weather(met) do
       case met do
+        met when met == %{} ->
+          {:ok, nil}
+
         %{pressure_hpa: p, temperature_k: t, relative_humidity: rh}
         when is_number(p) and is_number(t) and is_number(rh) ->
           {:ok, {p / 1.0, t / 1.0, rh / 1.0}}
@@ -2853,24 +2851,29 @@ defmodule Sidereon.GNSS.PrecisePositioning do
           estimate_tropo_gradients: false
         ]
 
-        with :ok <- OptionKeys.needs(opts, [tropo_mapping: :niell] ++ CoreDefaults.settings(:surface_met), :troposphere),
+        with :ok <-
+               OptionKeys.needs(
+                 opts,
+                 [{:tropo_mapping, :niell}, :pressure_hpa, :temperature_k, :relative_humidity],
+                 :troposphere
+               ),
              :ok <- OptionKeys.idle(opts, estimation),
              do: {:ok, %{enabled?: false, met: nil, estimate_ztd?: false, estimate_tropo_gradients?: false}}
 
       true ->
-        pressure = Keyword.get(opts, :pressure_hpa, SidereonConstants.surface_met_pressure_hpa())
-        temperature = Keyword.get(opts, :temperature_k, SidereonConstants.surface_met_temperature_k())
-        humidity = Keyword.get(opts, :relative_humidity, SidereonConstants.surface_met_relative_humidity())
+        pressure = opts[:pressure_hpa]
+        temperature = opts[:temperature_k]
+        humidity = opts[:relative_humidity]
         mapping = Keyword.get(opts, :tropo_mapping, :niell)
 
         cond do
-          not is_number(pressure) or pressure <= 0.0 ->
+          pressure != nil and (not is_number(pressure) or pressure <= 0.0) ->
             {:error, {:invalid_option, :pressure_hpa}}
 
-          not is_number(temperature) or temperature <= 0.0 ->
+          temperature != nil and (not is_number(temperature) or temperature <= 0.0) ->
             {:error, {:invalid_option, :temperature_k}}
 
-          not is_number(humidity) or humidity < 0.0 or humidity > 1.0 ->
+          humidity != nil and (not is_number(humidity) or humidity < 0.0 or humidity > 1.0) ->
             {:error, {:invalid_option, :relative_humidity}}
 
           estimate_ztd not in [true, false] ->
@@ -2886,18 +2889,16 @@ defmodule Sidereon.GNSS.PrecisePositioning do
             {:error, {:invalid_option, :ztd_tolerance_m}}
 
           true ->
-            {:ok,
-             %{
-               enabled?: true,
-               estimate_ztd?: estimate_ztd,
-               estimate_tropo_gradients?: estimate_tropo_gradients,
-               mapping: mapping,
-               met: %{
-                 pressure_hpa: pressure / 1.0,
-                 temperature_k: temperature / 1.0,
-                 relative_humidity: humidity / 1.0
-               }
-             }}
+            with {:ok, stated?} <- CoreDefaults.stated_weather(opts) do
+              {:ok,
+               %{
+                 enabled?: true,
+                 estimate_ztd?: estimate_ztd,
+                 estimate_tropo_gradients?: estimate_tropo_gradients,
+                 mapping: mapping,
+                 met: if(stated?, do: {pressure / 1.0, temperature / 1.0, humidity / 1.0})
+               }}
+            end
         end
 
       _other ->
@@ -3129,7 +3130,6 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   end
 
   defp spp_seed_options(opts, initial_guess) do
-    # The surface values are the caller's or, in both solves, the core's standard atmosphere.
     Keyword.take(opts, [:troposphere, :pressure_hpa, :temperature_k, :relative_humidity]) ++
       [initial_guess: initial_guess, with_geodetic: false]
   end
