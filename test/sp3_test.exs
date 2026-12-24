@@ -383,6 +383,8 @@ defmodule Sidereon.GNSS.SP3Test do
       epochs = SP3.epochs_j2000_seconds(product)
       first = hd(epochs)
       last = List.last(epochs)
+      # The core reads a time within 4e-11 s of a record as that of the record, since a split
+      # Julian date rounds by as much.
       queries = [first - 1.0e-6, first, last, last + 1.0e-6]
       satellites = List.duplicate("G01", length(queries))
 

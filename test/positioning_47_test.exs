@@ -24,7 +24,8 @@ defmodule Sidereon.Positioning47Test do
   end
 
   # Recorded with the trust-region step of SciPy. The step of MINPACK ends up to
-  # 8e-9 m from there in the measurements of sidereon-core.
+  # 8e-9 m from there in the measurements of sidereon-core, and these solves have no
+  # option for the step.
   defp assert_vec3_near({x, y, z}, expected) do
     for {value, golden} <- Enum.zip([x, y, z], CoreGolden.f(expected)), do: assert_in_delta(value, golden, 8.0e-9)
   end
