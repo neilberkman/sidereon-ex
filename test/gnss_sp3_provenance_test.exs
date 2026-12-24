@@ -865,6 +865,20 @@ defmodule Sidereon.GNSS.SP3ProvenanceTest do
     assert :ok = Data.verify_merge_report(put_in(fixture, ["merge_report", "dropped_input_epochs"], [dropped]))
   end
 
+  test "an identity recorded with a precedence scope and no precedence is formed and verified", %{
+    first: first,
+    second: second
+  } do
+    opts = [precedence_scope: :satellite_arc]
+    sources = [coverage_product(0, 72, 0.0), coverage_product(0, 72, 0.0)]
+    assert SP3.merge(sources, opts) == {:error, {:invalid_merge_policy, :precedence_scope}}
+    assert {:ok, _merged, report} = SP3.merge(sources, [])
+
+    recorded = persisted_report([first, second], opts, report)
+    assert :ok = Data.verify_merge_report(recorded)
+    assert :ok = recorded |> Jason.encode!() |> Jason.decode!() |> Data.verify_merge_report()
+  end
+
   test "a version 3 map verifies core withheld arcs, omissions and splices against its agreement", %{
     first: first,
     second: second

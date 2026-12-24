@@ -1879,7 +1879,9 @@ defmodule Sidereon.GNSS.SP3 do
   `:merge_policy` records every option, including `:verify_continuity` (`nil`
   or `%{orbit_class: ..., residual_tolerance_m: ..., gap_threshold_factor:
   ...}`, with `:max_speed_m_s` and `:orbit_residual_tolerance` where these apply) and `:provenance` (`nil`, `"summary"` or `"full"`), which change
-  neither the merged product nor the stable identity.
+  neither the merged product nor the stable identity. `precedence_scope:
+  :satellite_arc` without `combine: :precedence`, which `merge/2` refuses, is taken
+  here, so that the identity of a merge recorded with it can be verified.
   """
   @spec merge_input_identity([map()], keyword()) :: {:ok, map()} | {:error, term()}
   def merge_input_identity(contributors, opts \\ [])
