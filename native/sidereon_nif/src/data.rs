@@ -1133,7 +1133,8 @@ fn data_distribution_location_for_identity_catalog_details<'a>(
             .encode(env)
     })
 }
-/// Officially cataloged dated ultra-rapid SP3 locations for one exact issue.
+/// Officially cataloged dated SP3 locations for one exact issue of a center with
+/// several issues a day.
 #[rustler::nif]
 fn data_ultra_sp3_locations<'a>(
     env: Env<'a>,
