@@ -101,6 +101,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   900 seconds without a sign of it, with errors that can reach decimetres. State
   `extrapolate: true` for the former results. The solves still extrapolate and name the
   satellites in `extrapolated_sats`.
+- The standard atmosphere at the height of the receiver, which a precise point solve
+  without stated weather takes now, moves the height of a station at 956 m from -0.96 m
+  to 0.09 m off with a fixed troposphere, and from -31 mm to -19 mm off with an estimated
+  zenith delay.
+- The integer-fixed precise point solves refuse `estimate_residual_ionosphere: true` with
+  `{:error, {:unsupported_option, :estimate_residual_ionosphere}}`, and
+  `Sidereon.GNSS.PrecisePositioning.solve_ppp_fixed/4` refuses a float solution that
+  estimated these delays with `{:error, {:invalid_field, :residual_ionosphere_m}}`. A
+  common shift of the delays and the ambiguities leaves the observations unchanged, so the
+  ambiguities are not integers.
 - The nonlinear fits and solves take the trust-region step of MINPACK instead of SciPy's.
   The minimum is the same and the last digits differ: a position by up to 8e-9 m, or
   0.6 mm with robust weights, and the TLE fit of a geostationary orbit by up to 1 m.
@@ -346,6 +356,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `Sidereon.GNSS.PrecisePositioning.solve_fixed_epochs/3` had no effect. A call that
   states one returns `{:error, {:unsupported_option, key, :lambda_search}}`; it
   succeeded before.
+- The float precise point solves with `estimate_residual_ionosphere: true` hold the sum of
+  the estimated delays at zero for the arcs that share epochs. Nothing determined their
+  common shift before: the clocks depended on the start and were up to 8 km off in a
+  solution marked as converged, or the solve ended as singular geometry. The position is
+  the same to 0.1 mm. The variance factor counts one more degree of freedom.
+- The SBAS ionosphere returns for every longitude. A huge one, such as `1.0e155` radians,
+  did not return.
 - `:backoff` of the fetch functions of `Sidereon.GNSS.Data` holds for products that are
   fetched by their exact identity too; there only `:backoff_s` was read.
 - `Sidereon.GNSS.FtpClient` refuses a `:mode` other than `:passive`, which it ignored.
