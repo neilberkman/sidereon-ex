@@ -3260,7 +3260,7 @@ and the native source files that expose each item.
 | `ObservableState` | struct | `astro_phase_b.rs`, `observable_states.rs` |
 | `ObservableStateBatch` | struct | `observable_states.rs` |
 | `ObservableStateElementStatus` | enum | `observable_states.rs` |
-| `ObservableTroposphereCorrection` | struct | `observables.rs` |
+| `ObservableTroposphereCorrection` | struct | `consts.rs`, `observables.rs` |
 | `ObservablesError` | enum | `astro_phase_b.rs`, `observable_states.rs`, `observables.rs` |
 | `ObservablesInputErrorKind` | enum | `observables.rs` |
 | `PredictOptions` | struct | `consts.rs`, `observables.rs` |
