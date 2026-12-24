@@ -4,14 +4,14 @@ Public module-level items of `sidereon-core` and `sidereon` at core revision `81
 and the native source files that expose each item.
 
 - Items: 3493
-- Bound (used by the native code): 2489
-- MISSING: 1004
+- Bound (used by the native code): 2483
+- MISSING: 1010
 
 ## `sidereon`
 
 | Item | Kind | Binding |
 |---|---|---|
-| `Error` | enum | `acquisition.rs`, `analytic.rs`, `antex.rs`, `araim.rs`, `astro_observe_almanac.rs`, `astro_phase_b.rs`, `bias.rs`, `body_frames.rs`, `broadcast.rs`, `broadcast_comparison.rs`, `cdm.rs`, `clock_stability.rs`, `collision.rs`, `conjunction.rs`, `constellation.rs`, `covariance.rs`, `coverage.rs`, `data.rs`, `drag.rs`, `eclipse.rs`, `eclipse_season.rs`, `elements.rs`, `eop.rs`, `ephemeris.rs`, `ephemeris_source.rs`, `error_metrics.rs`, `errors.rs`, `finite.rs`, `force_models.rs`, `geodetic_time_series.rs`, `geometry_quality.rs`, `gnss_almanac.rs`, `gnss_attitude.rs`, `has.rs`, `igs_erp.rs`, `inertial.rs`, `integrity.rs`, `iono.rs`, `ndm_errors.rs`, `ntrip.rs`, `observable_states.rs`, `observables.rs`, `oem.rs`, `omm.rs`, `opm.rs`, `orbit_determination.rs`, `orbit_parameters.rs`, `orbit_scoring.rs`, `passes.rs`, `ppp_corrections.rs`, `precise_positioning.rs`, `precise_positioning_surfaces.rs`, `precise_samples.rs`, `prediction_quality.rs`, `propagation.rs`, `qc.rs`, `reduced_orbit.rs`, `relpos.rs`, `rinex_clock.rs`, `rinex_obs.rs`, `rinex_qc.rs`, `rtcm.rs`, `rtk_filter.rs`, `sat_metadata.rs`, `satellite_events.rs`, `sbas.rs`, `sgp4_batch.rs`, `sidereal.rs`, `sp3.rs`, `spp.rs`, `ssr.rs`, `ssr_bias_exclusion.rs`, `tdm.rs`, `terrain_horizon.rs`, `terrain_store.rs`, `tides.rs`, `time.rs`, `tle.rs`, `trls.rs`, `tropo.rs`, `variational.rs` |
+| `Error` | enum | `acquisition.rs`, `analytic.rs`, `antex.rs`, `araim.rs`, `astro_observe_almanac.rs`, `astro_phase_b.rs`, `bias.rs`, `body_frames.rs`, `broadcast.rs`, `broadcast_comparison.rs`, `cdm.rs`, `clock_stability.rs`, `collision.rs`, `conjunction.rs`, `constellation.rs`, `consts.rs`, `covariance.rs`, `coverage.rs`, `data.rs`, `dgnss.rs`, `drag.rs`, `eclipse.rs`, `eclipse_season.rs`, `elements.rs`, `eop.rs`, `ephemeris.rs`, `ephemeris_source.rs`, `error_metrics.rs`, `errors.rs`, `finite.rs`, `force_models.rs`, `geodetic_time_series.rs`, `geometry_quality.rs`, `gnss_almanac.rs`, `gnss_attitude.rs`, `has.rs`, `igs_erp.rs`, `inertial.rs`, `integrity.rs`, `iono.rs`, `ndm_errors.rs`, `ntrip.rs`, `observable_states.rs`, `observables.rs`, `oem.rs`, `omm.rs`, `opm.rs`, `orbit_determination.rs`, `orbit_parameters.rs`, `orbit_scoring.rs`, `passes.rs`, `ppp_corrections.rs`, `precise_positioning.rs`, `precise_positioning_surfaces.rs`, `precise_samples.rs`, `prediction_quality.rs`, `propagation.rs`, `qc.rs`, `reduced_orbit.rs`, `relpos.rs`, `rinex_clock.rs`, `rinex_obs.rs`, `rinex_qc.rs`, `rtcm.rs`, `rtk_filter.rs`, `sat_metadata.rs`, `satellite_events.rs`, `sbas.rs`, `sgp4_batch.rs`, `sidereal.rs`, `sp3.rs`, `spp.rs`, `ssr.rs`, `ssr_bias_exclusion.rs`, `tdm.rs`, `terrain_horizon.rs`, `terrain_store.rs`, `tides.rs`, `time.rs`, `tle.rs`, `trls.rs`, `tropo.rs`, `variational.rs` |
 | `PppFixedConfig` | struct | MISSING |
 | `PppFloatConfig` | struct | MISSING |
 | `ReadmeDoctests` | struct | MISSING |
@@ -76,7 +76,7 @@ and the native source files that expose each item.
 
 | Item | Kind | Binding |
 |---|---|---|
-| `CycleSlipPolicy` | enum | `precise_positioning_surfaces.rs`, `rtk_filter.rs` |
+| `CycleSlipPolicy` | enum | `consts.rs`, `precise_positioning_surfaces.rs`, `rtk_filter.rs` |
 
 ## `sidereon_core::antex`
 
@@ -358,14 +358,14 @@ and the native source files that expose each item.
 | `MoonIllumination` | struct | MISSING |
 | `Observation` | struct | `astro_observe_almanac.rs`, `precise_positioning_surfaces.rs`, `relpos.rs`, `rtk.rs`, `rtk_filter.rs`, `spp.rs` |
 | `ObserveError` | enum | MISSING |
-| `ObserveOptions` | struct | `astro_observe_almanac.rs` |
+| `ObserveOptions` | struct | `astro_observe_almanac.rs`, `consts.rs` |
 | `Refraction` | struct | `astro_observe_almanac.rs` |
-| `Target` | enum | `astro_observe_almanac.rs` |
+| `Target` | enum | `astro_observe_almanac.rs`, `observable_states.rs` |
 | `moon_az_el` | fn | `bodies.rs` |
 | `moon_az_el_with_validity` | fn | MISSING |
 | `moon_illumination` | fn | `bodies.rs` |
 | `moon_illumination_with_validity` | fn | MISSING |
-| `observe` | fn | `astro_observe_almanac.rs`, `bodies.rs`, `rtcm.rs` |
+| `observe` | fn | `astro_observe_almanac.rs`, `bodies.rs`, `consts.rs`, `rtcm.rs` |
 | `observe_spk_body` | fn | `astro_observe_almanac.rs` |
 | `observe_spk_body_with_validity` | fn | MISSING |
 | `observe_with_time_scales` | fn | MISSING |
@@ -474,7 +474,7 @@ and the native source files that expose each item.
 |---|---|---|
 | `BodyEllipsoid` | struct | `body_frames.rs` |
 | `BodyObserveError` | enum | `body_frames.rs` |
-| `BodyObserveOptions` | struct | `body_frames.rs` |
+| `BodyObserveOptions` | struct | `body_frames.rs`, `consts.rs` |
 | `BodySurfaceLookAngle` | struct | `body_frames.rs` |
 | `BodySurfaceObservation` | struct | `body_frames.rs` |
 | `BodySurfaceObserver` | struct | `body_frames.rs` |
@@ -636,7 +636,7 @@ and the native source files that expose each item.
 
 | Item | Kind | Binding |
 |---|---|---|
-| `PropagationError` | enum | `drag.rs`, `force_models.rs`, `propagation.rs` |
+| `PropagationError` | enum | `drag.rs`, `force_models.rs`, `orbit_determination.rs`, `propagation.rs`, `variational.rs` |
 
 ## `sidereon_core::astro::events`
 
@@ -662,7 +662,7 @@ and the native source files that expose each item.
 | `shadow_fraction_with_model` | fn | `eclipse.rs` |
 | `shadow_fraction_with_model_and_moon` | fn | `eclipse.rs` |
 | `shadow_fraction_with_moon` | fn | `eclipse.rs` |
-| `status` | fn | `araim.rs`, `astro_phase_b.rs`, `bias.rs`, `broadcast_fit.rs`, `constellation.rs`, `eclipse.rs`, `eop.rs`, `error_metrics.rs`, `fusion.rs`, `geodetic_time_series.rs`, `iono.rs`, `nmea.rs`, `ntrip.rs`, `observables.rs`, `precise_positioning.rs`, `precise_positioning_surfaces.rs`, `relpos.rs`, `rinex_clock.rs`, `rinex_obs.rs`, `rtcm.rs`, `rtk_filter.rs`, `sbas.rs`, `source_localization.rs`, `sp3.rs`, `spp.rs`, `ssr.rs`, `ssr_bias_exclusion.rs`, `static_positioning.rs`, `terrain_horizon.rs`, `tle_fit.rs`, `trls.rs` |
+| `status` | fn | `araim.rs`, `astro_phase_b.rs`, `bias.rs`, `broadcast_fit.rs`, `constellation.rs`, `consts.rs`, `eclipse.rs`, `eop.rs`, `error_metrics.rs`, `fusion.rs`, `geodetic_time_series.rs`, `iono.rs`, `nmea.rs`, `ntrip.rs`, `observables.rs`, `precise_positioning.rs`, `precise_positioning_surfaces.rs`, `relpos.rs`, `rinex_clock.rs`, `rinex_obs.rs`, `rtcm.rs`, `rtk_filter.rs`, `sbas.rs`, `source_localization.rs`, `sp3.rs`, `spp.rs`, `ssr.rs`, `ssr_bias_exclusion.rs`, `static_positioning.rs`, `terrain_horizon.rs`, `tle_fit.rs`, `trls.rs` |
 | `status_with_model` | fn | `eclipse.rs` |
 | `status_with_model_and_moon` | fn | `eclipse.rs` |
 | `status_with_moon` | fn | `eclipse.rs` |
@@ -728,9 +728,9 @@ and the native source files that expose each item.
 | Item | Kind | Binding |
 |---|---|---|
 | `DragForce` | struct | MISSING |
-| `DragParameters` | struct | `drag.rs` |
+| `DragParameters` | struct | `consts.rs`, `drag.rs` |
 | `SourcedDragForce` | struct | MISSING |
-| `SpaceWeather` | struct | `drag.rs`, `space_weather.rs` |
+| `SpaceWeather` | struct | `consts.rs`, `drag.rs`, `space_weather.rs` |
 | `SpaceWeatherSource` | enum | `orbit_determination.rs`, `space_weather.rs` |
 
 ## `sidereon_core::astro::forces::ecom`
@@ -1046,7 +1046,7 @@ and the native source files that expose each item.
 | `solve_linear_last_tie` | fn | MISSING |
 | `solve_matrix_flat_first_tie_into` | fn | MISSING |
 | `solve_matrix_last_tie` | fn | MISSING |
-| `transpose` | fn | `antex.rs`, `astro_observe_almanac.rs`, `bias.rs`, `broadcast.rs`, `cdm.rs`, `constellation.rs`, `data.rs`, `eclipse_season.rs`, `frame_catalog.rs`, `fusion.rs`, `geodetic_time_series.rs`, `has.rs`, `nmea.rs`, `omm.rs`, `opm.rs`, `orbit_determination.rs`, `orbit_parameters.rs`, `orbit_scoring.rs`, `ppp_corrections.rs`, `precise_positioning.rs`, `propagation.rs`, `rtcm.rs`, `sat_metadata.rs`, `satellite_events.rs`, `sp3.rs`, `ssr_bias_exclusion.rs`, `tle_fit.rs`, `variational.rs` |
+| `transpose` | fn | `antex.rs`, `astro_observe_almanac.rs`, `bias.rs`, `broadcast.rs`, `cache_lock.rs`, `cdm.rs`, `constellation.rs`, `data.rs`, `eclipse_season.rs`, `frame_catalog.rs`, `fusion.rs`, `geodetic_time_series.rs`, `has.rs`, `nmea.rs`, `omm.rs`, `opm.rs`, `orbit_determination.rs`, `orbit_parameters.rs`, `orbit_scoring.rs`, `ppp_corrections.rs`, `precise_positioning.rs`, `propagation.rs`, `rtcm.rs`, `sat_metadata.rs`, `satellite_events.rs`, `sp3.rs`, `ssr_bias_exclusion.rs`, `tle_fit.rs`, `variational.rs` |
 
 ## `sidereon_core::astro::math::mat3`
 
@@ -1451,8 +1451,8 @@ and the native source files that expose each item.
 | `DecayLatch` | struct | `sgp4_batch.rs` |
 | `DecayLatchedError` | enum | `sgp4_batch.rs` |
 | `ElementSet` | struct | `omm.rs`, `propagation.rs`, `tle_fit.rs` |
-| `Error` | enum | `acquisition.rs`, `analytic.rs`, `antex.rs`, `araim.rs`, `astro_observe_almanac.rs`, `astro_phase_b.rs`, `bias.rs`, `body_frames.rs`, `broadcast.rs`, `broadcast_comparison.rs`, `cdm.rs`, `clock_stability.rs`, `collision.rs`, `conjunction.rs`, `constellation.rs`, `covariance.rs`, `coverage.rs`, `data.rs`, `drag.rs`, `eclipse.rs`, `eclipse_season.rs`, `elements.rs`, `eop.rs`, `ephemeris.rs`, `ephemeris_source.rs`, `error_metrics.rs`, `errors.rs`, `finite.rs`, `force_models.rs`, `geodetic_time_series.rs`, `geometry_quality.rs`, `gnss_almanac.rs`, `gnss_attitude.rs`, `has.rs`, `igs_erp.rs`, `inertial.rs`, `integrity.rs`, `iono.rs`, `ndm_errors.rs`, `ntrip.rs`, `observable_states.rs`, `observables.rs`, `oem.rs`, `omm.rs`, `opm.rs`, `orbit_determination.rs`, `orbit_parameters.rs`, `orbit_scoring.rs`, `passes.rs`, `ppp_corrections.rs`, `precise_positioning.rs`, `precise_positioning_surfaces.rs`, `precise_samples.rs`, `prediction_quality.rs`, `propagation.rs`, `qc.rs`, `reduced_orbit.rs`, `relpos.rs`, `rinex_clock.rs`, `rinex_obs.rs`, `rinex_qc.rs`, `rtcm.rs`, `rtk_filter.rs`, `sat_metadata.rs`, `satellite_events.rs`, `sbas.rs`, `sgp4_batch.rs`, `sidereal.rs`, `sp3.rs`, `spp.rs`, `ssr.rs`, `ssr_bias_exclusion.rs`, `tdm.rs`, `terrain_horizon.rs`, `terrain_store.rs`, `tides.rs`, `time.rs`, `tle.rs`, `trls.rs`, `tropo.rs`, `variational.rs` |
-| `JulianDate` | struct | `conjunction.rs`, `gnss_almanac.rs`, `iono.rs`, `omm.rs`, `precise_samples.rs`, `propagation.rs`, `sp3_store_grid.rs`, `time.rs`, `tle_fit.rs` |
+| `Error` | enum | `acquisition.rs`, `analytic.rs`, `antex.rs`, `araim.rs`, `astro_observe_almanac.rs`, `astro_phase_b.rs`, `bias.rs`, `body_frames.rs`, `broadcast.rs`, `broadcast_comparison.rs`, `cdm.rs`, `clock_stability.rs`, `collision.rs`, `conjunction.rs`, `constellation.rs`, `consts.rs`, `covariance.rs`, `coverage.rs`, `data.rs`, `dgnss.rs`, `drag.rs`, `eclipse.rs`, `eclipse_season.rs`, `elements.rs`, `eop.rs`, `ephemeris.rs`, `ephemeris_source.rs`, `error_metrics.rs`, `errors.rs`, `finite.rs`, `force_models.rs`, `geodetic_time_series.rs`, `geometry_quality.rs`, `gnss_almanac.rs`, `gnss_attitude.rs`, `has.rs`, `igs_erp.rs`, `inertial.rs`, `integrity.rs`, `iono.rs`, `ndm_errors.rs`, `ntrip.rs`, `observable_states.rs`, `observables.rs`, `oem.rs`, `omm.rs`, `opm.rs`, `orbit_determination.rs`, `orbit_parameters.rs`, `orbit_scoring.rs`, `passes.rs`, `ppp_corrections.rs`, `precise_positioning.rs`, `precise_positioning_surfaces.rs`, `precise_samples.rs`, `prediction_quality.rs`, `propagation.rs`, `qc.rs`, `reduced_orbit.rs`, `relpos.rs`, `rinex_clock.rs`, `rinex_obs.rs`, `rinex_qc.rs`, `rtcm.rs`, `rtk_filter.rs`, `sat_metadata.rs`, `satellite_events.rs`, `sbas.rs`, `sgp4_batch.rs`, `sidereal.rs`, `sp3.rs`, `spp.rs`, `ssr.rs`, `ssr_bias_exclusion.rs`, `tdm.rs`, `terrain_horizon.rs`, `terrain_store.rs`, `tides.rs`, `time.rs`, `tle.rs`, `trls.rs`, `tropo.rs`, `variational.rs` |
+| `JulianDate` | struct | `conjunction.rs`, `gnss_almanac.rs`, `iono.rs`, `omm.rs`, `precise_samples.rs`, `propagation.rs`, `time.rs`, `tle_fit.rs` |
 | `MinutesSinceEpoch` | struct | `sgp4_batch.rs` |
 | `NamedSatellite` | struct | MISSING |
 | `OpsMode` | enum | `coverage.rs`, `passes.rs`, `propagation.rs`, `sgp4_batch.rs`, `tle.rs`, `tle_fit.rs` |
@@ -1556,7 +1556,7 @@ and the native source files that expose each item.
 |---|---|---|
 | `CatalogCollision` | struct | MISSING |
 | `CatalogScreeningCandidate` | struct | MISSING |
-| `CatalogScreeningOptions` | struct | `consts.rs` |
+| `CatalogScreeningOptions` | struct | MISSING |
 | `CatalogScreeningResult` | struct | MISSING |
 | `CatalogStateVector` | struct | MISSING |
 | `DEFAULT_TCA_POSITION_COVARIANCE_KM2` | const | MISSING |
@@ -1684,8 +1684,8 @@ and the native source files that expose each item.
 | `days_in_month` | fn | MISSING |
 | `fractional_day_of_year_from_instant` | fn | MISSING |
 | `is_leap_year` | fn | MISSING |
-| `j2000_seconds` | fn | `sbas.rs`, `sp3.rs`, `spp.rs`, `ssr.rs`, `time.rs` |
-| `j2000_seconds_from_split` | fn | `body_frames.rs`, `geometry.rs`, `lib.rs`, `observables.rs`, `ppp_corrections.rs`, `precise_positioning.rs`, `sp3.rs`, `sp3_store_grid.rs`, `velocity.rs` |
+| `j2000_seconds` | fn | `sbas.rs`, `spp.rs`, `ssr.rs`, `time.rs` |
+| `j2000_seconds_from_split` | fn | `body_frames.rs`, `geometry.rs`, `lib.rs`, `observables.rs`, `ppp_corrections.rs`, `precise_positioning.rs`, `sp3.rs`, `velocity.rs` |
 | `julian_date_from_instant` | fn | MISSING |
 | `mjd_from_jd` | fn | MISSING |
 | `second_of_day` | fn | `nmea.rs`, `sat_metadata.rs`, `time.rs` |
@@ -1749,7 +1749,7 @@ and the native source files that expose each item.
 | `EopFileError` | enum | `eop.rs` |
 | `EopFlag` | enum | `eop.rs` |
 | `FinalsValueSource` | enum | `eop.rs` |
-| `MissingFieldPolicy` | enum | `eop.rs` |
+| `MissingFieldPolicy` | enum | `eop.rs`, `igs_erp.rs` |
 
 ## `sidereon_core::astro::time::exact`
 
@@ -1801,10 +1801,10 @@ and the native source files that expose each item.
 | `Duration` | struct | `cache_lock.rs`, `consts.rs`, `sidereal.rs` |
 | `GnssWeekTow` | struct | `broadcast.rs`, `has.rs`, `sbas.rs`, `ssr.rs` |
 | `Instant` | struct | `bias.rs`, `gnss_almanac.rs`, `iono.rs`, `ntrip.rs`, `observable_states.rs`, `orbit_scoring.rs`, `passes.rs`, `precise_samples.rs`, `sp3.rs`, `sp3_store_grid.rs`, `time.rs`, `time_formats.rs` |
-| `InstantRepr` | enum | `gnss_almanac.rs`, `iono.rs`, `precise_samples.rs`, `sp3_store_grid.rs`, `time.rs` |
+| `InstantRepr` | enum | `gnss_almanac.rs`, `iono.rs`, `precise_samples.rs`, `time.rs` |
 | `JulianDateSplit` | struct | `astro_observe_almanac.rs`, `broadcast_comparison.rs`, `precise_samples.rs`, `sp3.rs`, `time.rs` |
 | `TimeModelError` | enum | `iono.rs`, `time.rs`, `time_formats.rs`, `tropo.rs` |
-| `TimeScale` | enum | `bias.rs`, `body_frames.rs`, `broadcast.rs`, `eop.rs`, `gnss_almanac.rs`, `has.rs`, `iono.rs`, `observable_states.rs`, `propagation.rs`, `reduced_orbit.rs`, `rinex_clock.rs`, `satellite_events.rs`, `sbas.rs`, `sp3.rs`, `sp3_store_grid.rs`, `spp.rs`, `ssr.rs`, `staleness.rs`, `tides.rs`, `time.rs`, `time_formats.rs`, `tropo.rs` |
+| `TimeScale` | enum | `bias.rs`, `body_frames.rs`, `broadcast.rs`, `eop.rs`, `gnss_almanac.rs`, `has.rs`, `iono.rs`, `observable_states.rs`, `propagation.rs`, `reduced_orbit.rs`, `rinex_clock.rs`, `satellite_events.rs`, `sbas.rs`, `sp3.rs`, `spp.rs`, `ssr.rs`, `staleness.rs`, `tides.rs`, `time.rs`, `time_formats.rs`, `tropo.rs` |
 
 ## `sidereon_core::astro::time::rtklib`
 
@@ -1830,7 +1830,7 @@ and the native source files that expose each item.
 | `gps_utc_offset_s` | fn | `time.rs` |
 | `julian_day_number` | fn | `time.rs` |
 | `leap_second_table` | fn | `eop.rs`, `time.rs` |
-| `tai_to_utc_jd` | fn | `sp3.rs`, `time.rs` |
+| `tai_to_utc_jd` | fn | `time.rs` |
 | `tai_utc_offset_s` | fn | `time.rs` |
 | `tcb_to_tdb_jd` | fn | MISSING |
 | `tcg_to_tt_jd` | fn | MISSING |
@@ -2291,13 +2291,13 @@ and the native source files that expose each item.
 | `broadcast_group_delay_s` | fn | MISSING |
 | `broadcast_message_group_delay_s` | fn | MISSING |
 | `broadcast_record_group_delay_s` | fn | MISSING |
-| `sample` | fn | `antex.rs`, `astro_phase_b.rs`, `clock_stability.rs`, `data.rs`, `earth_orientation.rs`, `eclipse_season.rs`, `ephemeris_source.rs`, `fusion.rs`, `geodetic_time_series.rs`, `geofence.rs`, `geometry.rs`, `gnss_attitude.rs`, `iono.rs`, `observable_states.rs`, `observables.rs`, `oem.rs`, `orbit_determination.rs`, `precise_positioning.rs`, `precise_samples.rs`, `primitive_estimation.rs`, `reduced_orbit.rs`, `sbas.rs`, `sp3.rs`, `space_weather.rs`, `ssr.rs`, `tle_fit.rs` |
+| `sample` | fn | `antex.rs`, `astro_phase_b.rs`, `clock_stability.rs`, `data.rs`, `earth_orientation.rs`, `eclipse_season.rs`, `ephemeris_source.rs`, `fusion.rs`, `geodetic_time_series.rs`, `geofence.rs`, `geometry.rs`, `gnss_attitude.rs`, `iono.rs`, `observable_states.rs`, `observables.rs`, `oem.rs`, `orbit_determination.rs`, `precise_positioning.rs`, `precise_samples.rs`, `primitive_estimation.rs`, `reduced_orbit.rs`, `sbas.rs`, `sp3.rs`, `sp3_store_grid.rs`, `space_weather.rs`, `ssr.rs`, `tle_fit.rs` |
 
 ## `sidereon_core::error`
 
 | Item | Kind | Binding |
 |---|---|---|
-| `Error` | enum | `acquisition.rs`, `analytic.rs`, `antex.rs`, `araim.rs`, `astro_observe_almanac.rs`, `astro_phase_b.rs`, `bias.rs`, `body_frames.rs`, `broadcast.rs`, `broadcast_comparison.rs`, `cdm.rs`, `clock_stability.rs`, `collision.rs`, `conjunction.rs`, `constellation.rs`, `covariance.rs`, `coverage.rs`, `data.rs`, `drag.rs`, `eclipse.rs`, `eclipse_season.rs`, `elements.rs`, `eop.rs`, `ephemeris.rs`, `ephemeris_source.rs`, `error_metrics.rs`, `errors.rs`, `finite.rs`, `force_models.rs`, `geodetic_time_series.rs`, `geometry_quality.rs`, `gnss_almanac.rs`, `gnss_attitude.rs`, `has.rs`, `igs_erp.rs`, `inertial.rs`, `integrity.rs`, `iono.rs`, `ndm_errors.rs`, `ntrip.rs`, `observable_states.rs`, `observables.rs`, `oem.rs`, `omm.rs`, `opm.rs`, `orbit_determination.rs`, `orbit_parameters.rs`, `orbit_scoring.rs`, `passes.rs`, `ppp_corrections.rs`, `precise_positioning.rs`, `precise_positioning_surfaces.rs`, `precise_samples.rs`, `prediction_quality.rs`, `propagation.rs`, `qc.rs`, `reduced_orbit.rs`, `relpos.rs`, `rinex_clock.rs`, `rinex_obs.rs`, `rinex_qc.rs`, `rtcm.rs`, `rtk_filter.rs`, `sat_metadata.rs`, `satellite_events.rs`, `sbas.rs`, `sgp4_batch.rs`, `sidereal.rs`, `sp3.rs`, `spp.rs`, `ssr.rs`, `ssr_bias_exclusion.rs`, `tdm.rs`, `terrain_horizon.rs`, `terrain_store.rs`, `tides.rs`, `time.rs`, `tle.rs`, `trls.rs`, `tropo.rs`, `variational.rs` |
+| `Error` | enum | `acquisition.rs`, `analytic.rs`, `antex.rs`, `araim.rs`, `astro_observe_almanac.rs`, `astro_phase_b.rs`, `bias.rs`, `body_frames.rs`, `broadcast.rs`, `broadcast_comparison.rs`, `cdm.rs`, `clock_stability.rs`, `collision.rs`, `conjunction.rs`, `constellation.rs`, `consts.rs`, `covariance.rs`, `coverage.rs`, `data.rs`, `dgnss.rs`, `drag.rs`, `eclipse.rs`, `eclipse_season.rs`, `elements.rs`, `eop.rs`, `ephemeris.rs`, `ephemeris_source.rs`, `error_metrics.rs`, `errors.rs`, `finite.rs`, `force_models.rs`, `geodetic_time_series.rs`, `geometry_quality.rs`, `gnss_almanac.rs`, `gnss_attitude.rs`, `has.rs`, `igs_erp.rs`, `inertial.rs`, `integrity.rs`, `iono.rs`, `ndm_errors.rs`, `ntrip.rs`, `observable_states.rs`, `observables.rs`, `oem.rs`, `omm.rs`, `opm.rs`, `orbit_determination.rs`, `orbit_parameters.rs`, `orbit_scoring.rs`, `passes.rs`, `ppp_corrections.rs`, `precise_positioning.rs`, `precise_positioning_surfaces.rs`, `precise_samples.rs`, `prediction_quality.rs`, `propagation.rs`, `qc.rs`, `reduced_orbit.rs`, `relpos.rs`, `rinex_clock.rs`, `rinex_obs.rs`, `rinex_qc.rs`, `rtcm.rs`, `rtk_filter.rs`, `sat_metadata.rs`, `satellite_events.rs`, `sbas.rs`, `sgp4_batch.rs`, `sidereal.rs`, `sp3.rs`, `spp.rs`, `ssr.rs`, `ssr_bias_exclusion.rs`, `tdm.rs`, `terrain_horizon.rs`, `terrain_store.rs`, `tides.rs`, `time.rs`, `tle.rs`, `trls.rs`, `tropo.rs`, `variational.rs` |
 | `Result` | type | `acquisition.rs`, `analytic.rs`, `antex.rs`, `araim.rs`, `astro_observe_almanac.rs`, `astro_phase_b.rs`, `bias.rs`, `bodies.rs`, `body_frames.rs`, `broadcast.rs`, `cache_lock.rs`, `carrier_phase.rs`, `cdm.rs`, `clock_stability.rs`, `conjunction.rs`, `constellation.rs`, `covariance.rs`, `covariance_transport.rs`, `data.rs`, `drag.rs`, `earth_orientation.rs`, `eclipse.rs`, `eclipse_season.rs`, `eop.rs`, `error_metrics.rs`, `errors.rs`, `finite.rs`, `force_models.rs`, `frame.rs`, `frame_catalog.rs`, `fusion.rs`, `gauss.rs`, `geodesic.rs`, `geodetic_time_series.rs`, `geofence.rs`, `geoid.rs`, `gnss_almanac.rs`, `gnss_attitude.rs`, `gravity_field.rs`, `igs_erp.rs`, `ils.rs`, `integrity.rs`, `iod.rs`, `iono.rs`, `lib.rs`, `nmea.rs`, `normality.rs`, `ntrip.rs`, `observable_states.rs`, `observables.rs`, `oem.rs`, `omm.rs`, `opm.rs`, `orbit_determination.rs`, `orbit_scoring.rs`, `passes.rs`, `precise_positioning.rs`, `precise_positioning_surfaces.rs`, `prediction_quality.rs`, `primitive_estimation.rs`, `qc.rs`, `reduced_orbit.rs`, `relpos.rs`, `rf.rs`, `rinex_clock.rs`, `rinex_obs.rs`, `rtcm.rs`, `rtk_filter.rs`, `satellite_events.rs`, `sgp4_batch.rs`, `signal.rs`, `source_localization.rs`, `sp3.rs`, `space_weather.rs`, `spp.rs`, `staleness.rs`, `tdm.rs`, `terrain_horizon.rs`, `terrain_store.rs`, `tides.rs`, `time.rs`, `time_formats.rs`, `tle_fit.rs`, `track_estimation.rs`, `trls.rs`, `tropo.rs`, `unix_compress.rs`, `velocity.rs` |
 
 ## `sidereon_core::error_metrics`
@@ -2786,7 +2786,7 @@ and the native source files that expose each item.
 | `DopOptions` | struct | `geometry.rs` |
 | `DopSeriesPoint` | struct | MISSING |
 | `DopWeighting` | enum | `geometry.rs` |
-| `Error` | type | `acquisition.rs`, `analytic.rs`, `antex.rs`, `araim.rs`, `astro_observe_almanac.rs`, `astro_phase_b.rs`, `bias.rs`, `body_frames.rs`, `broadcast.rs`, `broadcast_comparison.rs`, `cdm.rs`, `clock_stability.rs`, `collision.rs`, `conjunction.rs`, `constellation.rs`, `covariance.rs`, `coverage.rs`, `data.rs`, `drag.rs`, `eclipse.rs`, `eclipse_season.rs`, `elements.rs`, `eop.rs`, `ephemeris.rs`, `ephemeris_source.rs`, `error_metrics.rs`, `errors.rs`, `finite.rs`, `force_models.rs`, `geodetic_time_series.rs`, `geometry_quality.rs`, `gnss_almanac.rs`, `gnss_attitude.rs`, `has.rs`, `igs_erp.rs`, `inertial.rs`, `integrity.rs`, `iono.rs`, `ndm_errors.rs`, `ntrip.rs`, `observable_states.rs`, `observables.rs`, `oem.rs`, `omm.rs`, `opm.rs`, `orbit_determination.rs`, `orbit_parameters.rs`, `orbit_scoring.rs`, `passes.rs`, `ppp_corrections.rs`, `precise_positioning.rs`, `precise_positioning_surfaces.rs`, `precise_samples.rs`, `prediction_quality.rs`, `propagation.rs`, `qc.rs`, `reduced_orbit.rs`, `relpos.rs`, `rinex_clock.rs`, `rinex_obs.rs`, `rinex_qc.rs`, `rtcm.rs`, `rtk_filter.rs`, `sat_metadata.rs`, `satellite_events.rs`, `sbas.rs`, `sgp4_batch.rs`, `sidereal.rs`, `sp3.rs`, `spp.rs`, `ssr.rs`, `ssr_bias_exclusion.rs`, `tdm.rs`, `terrain_horizon.rs`, `terrain_store.rs`, `tides.rs`, `time.rs`, `tle.rs`, `trls.rs`, `tropo.rs`, `variational.rs` |
+| `Error` | type | `acquisition.rs`, `analytic.rs`, `antex.rs`, `araim.rs`, `astro_observe_almanac.rs`, `astro_phase_b.rs`, `bias.rs`, `body_frames.rs`, `broadcast.rs`, `broadcast_comparison.rs`, `cdm.rs`, `clock_stability.rs`, `collision.rs`, `conjunction.rs`, `constellation.rs`, `consts.rs`, `covariance.rs`, `coverage.rs`, `data.rs`, `dgnss.rs`, `drag.rs`, `eclipse.rs`, `eclipse_season.rs`, `elements.rs`, `eop.rs`, `ephemeris.rs`, `ephemeris_source.rs`, `error_metrics.rs`, `errors.rs`, `finite.rs`, `force_models.rs`, `geodetic_time_series.rs`, `geometry_quality.rs`, `gnss_almanac.rs`, `gnss_attitude.rs`, `has.rs`, `igs_erp.rs`, `inertial.rs`, `integrity.rs`, `iono.rs`, `ndm_errors.rs`, `ntrip.rs`, `observable_states.rs`, `observables.rs`, `oem.rs`, `omm.rs`, `opm.rs`, `orbit_determination.rs`, `orbit_parameters.rs`, `orbit_scoring.rs`, `passes.rs`, `ppp_corrections.rs`, `precise_positioning.rs`, `precise_positioning_surfaces.rs`, `precise_samples.rs`, `prediction_quality.rs`, `propagation.rs`, `qc.rs`, `reduced_orbit.rs`, `relpos.rs`, `rinex_clock.rs`, `rinex_obs.rs`, `rinex_qc.rs`, `rtcm.rs`, `rtk_filter.rs`, `sat_metadata.rs`, `satellite_events.rs`, `sbas.rs`, `sgp4_batch.rs`, `sidereal.rs`, `sp3.rs`, `spp.rs`, `ssr.rs`, `ssr_bias_exclusion.rs`, `tdm.rs`, `terrain_horizon.rs`, `terrain_store.rs`, `tides.rs`, `time.rs`, `tle.rs`, `trls.rs`, `tropo.rs`, `variational.rs` |
 | `VisibilityOptions` | struct | `consts.rs`, `geometry.rs` |
 | `VisibilityPass` | struct | MISSING |
 | `VisibilitySeriesPoint` | struct | MISSING |
@@ -2869,7 +2869,7 @@ and the native source files that expose each item.
 
 | Item | Kind | Binding |
 |---|---|---|
-| `GnssSatelliteId` | struct | `araim.rs`, `astro_phase_b.rs`, `bias.rs`, `broadcast.rs`, `broadcast_comparison.rs`, `broadcast_fit.rs`, `ephemeris_source.rs`, `fusion.rs`, `geometry.rs`, `gnss_almanac.rs`, `has.rs`, `observable_states.rs`, `observables.rs`, `orbit_determination.rs`, `orbit_scoring.rs`, `ppp_corrections.rs`, `precise_positioning.rs`, `precise_samples.rs`, `prediction_quality.rs`, `sat_metadata.rs`, `satellite_events.rs`, `sbas.rs`, `sidereal.rs`, `sp3.rs`, `spp.rs`, `ssr.rs`, `ssr_bias_exclusion.rs`, `velocity.rs` |
+| `GnssSatelliteId` | struct | `araim.rs`, `astro_phase_b.rs`, `bias.rs`, `broadcast.rs`, `broadcast_comparison.rs`, `broadcast_fit.rs`, `ephemeris_source.rs`, `errors.rs`, `fusion.rs`, `geometry.rs`, `gnss_almanac.rs`, `has.rs`, `observable_states.rs`, `observables.rs`, `orbit_determination.rs`, `orbit_scoring.rs`, `ppp_corrections.rs`, `precise_positioning.rs`, `precise_samples.rs`, `prediction_quality.rs`, `sat_metadata.rs`, `satellite_events.rs`, `sbas.rs`, `sidereal.rs`, `sp3.rs`, `spp.rs`, `ssr.rs`, `ssr_bias_exclusion.rs`, `static_positioning.rs`, `velocity.rs` |
 | `GnssSystem` | enum | `araim.rs`, `broadcast.rs`, `broadcast_comparison.rs`, `constellation.rs`, `data.rs`, `frequencies.rs`, `geometry.rs`, `gnss_almanac.rs`, `has.rs`, `iono.rs`, `nmea.rs`, `observables.rs`, `ppp_corrections.rs`, `precise_positioning.rs`, `relpos.rs`, `rinex_obs.rs`, `rinex_qc.rs`, `rtcm.rs`, `rtk_filter.rs`, `sat_metadata.rs`, `satellite_events.rs`, `sp3.rs`, `spp.rs`, `ssr_bias_exclusion.rs`, `velocity.rs` |
 | `SatelliteIdError` | enum | `orbit_scoring.rs`, `rtcm.rs` |
 
@@ -3276,7 +3276,7 @@ and the native source files that expose each item.
 | `emission_media_batch_at_j2000_s_with_receiver_context_into` | fn | MISSING |
 | `flight_time_seed_s` | fn | MISSING |
 | `is_observable_state_gap` | fn | MISSING |
-| `j2000_seconds_from_split` | fn | `body_frames.rs`, `geometry.rs`, `lib.rs`, `observables.rs`, `ppp_corrections.rs`, `precise_positioning.rs`, `sp3.rs`, `sp3_store_grid.rs`, `velocity.rs` |
+| `j2000_seconds_from_split` | fn | `body_frames.rs`, `geometry.rs`, `lib.rs`, `observables.rs`, `ppp_corrections.rs`, `precise_positioning.rs`, `sp3.rs`, `velocity.rs` |
 | `observable_media_corrections` | fn | MISSING |
 | `observable_states_at_j2000_s` | fn | `observable_states.rs` |
 | `observable_states_at_shared_j2000_s` | fn | `observable_states.rs` |
@@ -3357,7 +3357,7 @@ and the native source files that expose each item.
 
 | Item | Kind | Binding |
 |---|---|---|
-| `Error` | type | `acquisition.rs`, `analytic.rs`, `antex.rs`, `araim.rs`, `astro_observe_almanac.rs`, `astro_phase_b.rs`, `bias.rs`, `body_frames.rs`, `broadcast.rs`, `broadcast_comparison.rs`, `cdm.rs`, `clock_stability.rs`, `collision.rs`, `conjunction.rs`, `constellation.rs`, `covariance.rs`, `coverage.rs`, `data.rs`, `drag.rs`, `eclipse.rs`, `eclipse_season.rs`, `elements.rs`, `eop.rs`, `ephemeris.rs`, `ephemeris_source.rs`, `error_metrics.rs`, `errors.rs`, `finite.rs`, `force_models.rs`, `geodetic_time_series.rs`, `geometry_quality.rs`, `gnss_almanac.rs`, `gnss_attitude.rs`, `has.rs`, `igs_erp.rs`, `inertial.rs`, `integrity.rs`, `iono.rs`, `ndm_errors.rs`, `ntrip.rs`, `observable_states.rs`, `observables.rs`, `oem.rs`, `omm.rs`, `opm.rs`, `orbit_determination.rs`, `orbit_parameters.rs`, `orbit_scoring.rs`, `passes.rs`, `ppp_corrections.rs`, `precise_positioning.rs`, `precise_positioning_surfaces.rs`, `precise_samples.rs`, `prediction_quality.rs`, `propagation.rs`, `qc.rs`, `reduced_orbit.rs`, `relpos.rs`, `rinex_clock.rs`, `rinex_obs.rs`, `rinex_qc.rs`, `rtcm.rs`, `rtk_filter.rs`, `sat_metadata.rs`, `satellite_events.rs`, `sbas.rs`, `sgp4_batch.rs`, `sidereal.rs`, `sp3.rs`, `spp.rs`, `ssr.rs`, `ssr_bias_exclusion.rs`, `tdm.rs`, `terrain_horizon.rs`, `terrain_store.rs`, `tides.rs`, `time.rs`, `tle.rs`, `trls.rs`, `tropo.rs`, `variational.rs` |
+| `Error` | type | `acquisition.rs`, `analytic.rs`, `antex.rs`, `araim.rs`, `astro_observe_almanac.rs`, `astro_phase_b.rs`, `bias.rs`, `body_frames.rs`, `broadcast.rs`, `broadcast_comparison.rs`, `cdm.rs`, `clock_stability.rs`, `collision.rs`, `conjunction.rs`, `constellation.rs`, `consts.rs`, `covariance.rs`, `coverage.rs`, `data.rs`, `dgnss.rs`, `drag.rs`, `eclipse.rs`, `eclipse_season.rs`, `elements.rs`, `eop.rs`, `ephemeris.rs`, `ephemeris_source.rs`, `error_metrics.rs`, `errors.rs`, `finite.rs`, `force_models.rs`, `geodetic_time_series.rs`, `geometry_quality.rs`, `gnss_almanac.rs`, `gnss_attitude.rs`, `has.rs`, `igs_erp.rs`, `inertial.rs`, `integrity.rs`, `iono.rs`, `ndm_errors.rs`, `ntrip.rs`, `observable_states.rs`, `observables.rs`, `oem.rs`, `omm.rs`, `opm.rs`, `orbit_determination.rs`, `orbit_parameters.rs`, `orbit_scoring.rs`, `passes.rs`, `ppp_corrections.rs`, `precise_positioning.rs`, `precise_positioning_surfaces.rs`, `precise_samples.rs`, `prediction_quality.rs`, `propagation.rs`, `qc.rs`, `reduced_orbit.rs`, `relpos.rs`, `rinex_clock.rs`, `rinex_obs.rs`, `rinex_qc.rs`, `rtcm.rs`, `rtk_filter.rs`, `sat_metadata.rs`, `satellite_events.rs`, `sbas.rs`, `sgp4_batch.rs`, `sidereal.rs`, `sp3.rs`, `spp.rs`, `ssr.rs`, `ssr_bias_exclusion.rs`, `tdm.rs`, `terrain_horizon.rs`, `terrain_store.rs`, `tides.rs`, `time.rs`, `tle.rs`, `trls.rs`, `tropo.rs`, `variational.rs` |
 | `ReducedOrbitModel` | type | MISSING |
 
 ## `sidereon_core::orbit_determination`
@@ -3470,7 +3470,7 @@ and the native source files that expose each item.
 
 | Item | Kind | Binding |
 |---|---|---|
-| `Error` | type | `acquisition.rs`, `analytic.rs`, `antex.rs`, `araim.rs`, `astro_observe_almanac.rs`, `astro_phase_b.rs`, `bias.rs`, `body_frames.rs`, `broadcast.rs`, `broadcast_comparison.rs`, `cdm.rs`, `clock_stability.rs`, `collision.rs`, `conjunction.rs`, `constellation.rs`, `covariance.rs`, `coverage.rs`, `data.rs`, `drag.rs`, `eclipse.rs`, `eclipse_season.rs`, `elements.rs`, `eop.rs`, `ephemeris.rs`, `ephemeris_source.rs`, `error_metrics.rs`, `errors.rs`, `finite.rs`, `force_models.rs`, `geodetic_time_series.rs`, `geometry_quality.rs`, `gnss_almanac.rs`, `gnss_attitude.rs`, `has.rs`, `igs_erp.rs`, `inertial.rs`, `integrity.rs`, `iono.rs`, `ndm_errors.rs`, `ntrip.rs`, `observable_states.rs`, `observables.rs`, `oem.rs`, `omm.rs`, `opm.rs`, `orbit_determination.rs`, `orbit_parameters.rs`, `orbit_scoring.rs`, `passes.rs`, `ppp_corrections.rs`, `precise_positioning.rs`, `precise_positioning_surfaces.rs`, `precise_samples.rs`, `prediction_quality.rs`, `propagation.rs`, `qc.rs`, `reduced_orbit.rs`, `relpos.rs`, `rinex_clock.rs`, `rinex_obs.rs`, `rinex_qc.rs`, `rtcm.rs`, `rtk_filter.rs`, `sat_metadata.rs`, `satellite_events.rs`, `sbas.rs`, `sgp4_batch.rs`, `sidereal.rs`, `sp3.rs`, `spp.rs`, `ssr.rs`, `ssr_bias_exclusion.rs`, `tdm.rs`, `terrain_horizon.rs`, `terrain_store.rs`, `tides.rs`, `time.rs`, `tle.rs`, `trls.rs`, `tropo.rs`, `variational.rs` |
+| `Error` | type | `acquisition.rs`, `analytic.rs`, `antex.rs`, `araim.rs`, `astro_observe_almanac.rs`, `astro_phase_b.rs`, `bias.rs`, `body_frames.rs`, `broadcast.rs`, `broadcast_comparison.rs`, `cdm.rs`, `clock_stability.rs`, `collision.rs`, `conjunction.rs`, `constellation.rs`, `consts.rs`, `covariance.rs`, `coverage.rs`, `data.rs`, `dgnss.rs`, `drag.rs`, `eclipse.rs`, `eclipse_season.rs`, `elements.rs`, `eop.rs`, `ephemeris.rs`, `ephemeris_source.rs`, `error_metrics.rs`, `errors.rs`, `finite.rs`, `force_models.rs`, `geodetic_time_series.rs`, `geometry_quality.rs`, `gnss_almanac.rs`, `gnss_attitude.rs`, `has.rs`, `igs_erp.rs`, `inertial.rs`, `integrity.rs`, `iono.rs`, `ndm_errors.rs`, `ntrip.rs`, `observable_states.rs`, `observables.rs`, `oem.rs`, `omm.rs`, `opm.rs`, `orbit_determination.rs`, `orbit_parameters.rs`, `orbit_scoring.rs`, `passes.rs`, `ppp_corrections.rs`, `precise_positioning.rs`, `precise_positioning_surfaces.rs`, `precise_samples.rs`, `prediction_quality.rs`, `propagation.rs`, `qc.rs`, `reduced_orbit.rs`, `relpos.rs`, `rinex_clock.rs`, `rinex_obs.rs`, `rinex_qc.rs`, `rtcm.rs`, `rtk_filter.rs`, `sat_metadata.rs`, `satellite_events.rs`, `sbas.rs`, `sgp4_batch.rs`, `sidereal.rs`, `sp3.rs`, `spp.rs`, `ssr.rs`, `ssr_bias_exclusion.rs`, `tdm.rs`, `terrain_horizon.rs`, `terrain_store.rs`, `tides.rs`, `time.rs`, `tle.rs`, `trls.rs`, `tropo.rs`, `variational.rs` |
 | `RinexSppAssemblySource` | trait | `ephemeris_source.rs`, `spp.rs` |
 | `RinexSppBroadcastCorrections` | struct | MISSING |
 | `RinexSppEpochInputs` | struct | `spp.rs` |
@@ -3745,7 +3745,7 @@ and the native source files that expose each item.
 | `RangeMeasurementDiagnostic` | struct | `qc.rs` |
 | `ResidualDiagnostics` | struct | MISSING |
 | `SolutionValidationError` | enum | `qc.rs`, `spp.rs` |
-| `SolutionValidationOptions` | struct | `qc.rs`, `spp.rs` |
+| `SolutionValidationOptions` | struct | `spp.rs` |
 | `WeightEntry` | struct | `qc.rs` |
 | `chi2_inv` | fn | `qc.rs` |
 | `chi2_inv_accurate` | fn | `qc.rs` |
@@ -3814,7 +3814,7 @@ and the native source files that expose each item.
 | `drift` | fn | `consts.rs`, `propagation.rs`, `reduced_orbit.rs`, `sp3.rs` |
 | `drift_piecewise_reduced_orbit_source` | fn | MISSING |
 | `drift_reduced_orbit_source` | fn | MISSING |
-| `fit` | fn | `broadcast_fit.rs`, `clock_stability.rs`, `consts.rs`, `covariance.rs`, `nmea.rs`, `orbit_parameters.rs`, `precise_positioning.rs`, `reduced_orbit.rs`, `rtcm.rs`, `satellite_events.rs`, `spp.rs`, `ssr_bias_exclusion.rs`, `tle_fit.rs`, `variational.rs` |
+| `fit` | fn | `broadcast_fit.rs`, `clock_stability.rs`, `consts.rs`, `covariance.rs`, `nmea.rs`, `orbit_parameters.rs`, `precise_positioning.rs`, `reduced_orbit.rs`, `rtcm.rs`, `satellite_events.rs`, `spp.rs`, `ssr_bias_exclusion.rs`, `tle_fit.rs`, `trls.rs`, `variational.rs` |
 | `fit_gcrs_trust_region` | fn | `reduced_orbit.rs` |
 | `fit_piecewise` | fn | `reduced_orbit.rs` |
 | `fit_piecewise_reduced_orbit_source` | fn | MISSING |
@@ -4114,7 +4114,7 @@ and the native source files that expose each item.
 | `ReferenceReport` | enum | `rtk.rs` |
 | `ReferenceSelection` | enum | `rtk.rs` |
 | `WideLaneError` | enum | `rtk_filter.rs` |
-| `WideLaneOptions` | struct | `rtk_filter.rs` |
+| `WideLaneOptions` | struct | `consts.rs`, `rtk_filter.rs` |
 | `apply_elevation_mask` | fn | `rtk_filter.rs` |
 | `baseline_reference_satellites` | fn | `rtk.rs`, `rtk_filter.rs` |
 | `build_ionosphere_free_baseline_epochs` | fn | MISSING |
@@ -4150,9 +4150,9 @@ and the native source files that expose each item.
 | `RtkArcEpochSolution` | struct | `rtk_filter.rs` |
 | `RtkArcError` | enum | `rtk_filter.rs` |
 | `RtkArcObservation` | struct | `rtk_filter.rs` |
-| `RtkArcPreprocessing` | struct | `rtk_filter.rs` |
+| `RtkArcPreprocessing` | struct | `consts.rs`, `rtk_filter.rs` |
 | `RtkArcSolution` | struct | `rtk_filter.rs` |
-| `RtkDualCycleSlipConfig` | struct | `rtk_filter.rs` |
+| `RtkDualCycleSlipConfig` | struct | `consts.rs`, `rtk_filter.rs` |
 | `RtkDualFrequencyArcEpoch` | struct | `rtk_filter.rs` |
 | `RtkDualFrequencyObservation` | struct | `rtk_filter.rs` |
 | `RtkDualFrequencySatelliteObservation` | struct | `rtk_filter.rs` |
@@ -4257,7 +4257,7 @@ and the native source files that expose each item.
 |---|---|---|
 | `RtkRinexArc` | struct | `rtk_filter.rs` |
 | `RtkRinexArcError` | enum | `rtk_filter.rs` |
-| `RtkRinexArcOptions` | struct | `rtk_filter.rs` |
+| `RtkRinexArcOptions` | struct | `consts.rs`, `rtk_filter.rs` |
 | `RtkRinexDualArcOptions` | struct | `rtk_filter.rs` |
 | `RtkRinexDualFrequencyArc` | struct | `rtk_filter.rs` |
 | `RtkRinexDualSignalPair` | struct | `rtk_filter.rs` |
@@ -4609,7 +4609,7 @@ and the native source files that expose each item.
 
 | Item | Kind | Binding |
 |---|---|---|
-| `Sp3` | struct | `astro_phase_b.rs`, `data.rs`, `ephemeris_source.rs`, `gnss_attitude.rs`, `observable_states.rs`, `precise_positioning.rs`, `satellite_events.rs`, `sp3.rs`, `sp3_store_grid.rs`, `spp.rs`, `staleness.rs` |
+| `Sp3` | struct | `astro_phase_b.rs`, `data.rs`, `ephemeris_source.rs`, `gnss_attitude.rs`, `observable_states.rs`, `precise_positioning.rs`, `satellite_events.rs`, `sp3.rs`, `spp.rs`, `staleness.rs` |
 | `Sp3AccuracyCodeGroup` | struct | `sp3.rs` |
 | `Sp3AccuracyValue` | enum | `precise_samples.rs`, `sp3.rs` |
 | `Sp3ClockRecord` | struct | MISSING |
@@ -4682,7 +4682,7 @@ and the native source files that expose each item.
 | `UnusableSampleReason` | enum | `sp3.rs` |
 | `WindowContinuityDecision` | enum | `sp3.rs` |
 | `WindowContinuityVerdict` | struct | `sp3.rs` |
-| `check_continuity` | fn | `sp3.rs` |
+| `check_continuity` | fn | MISSING |
 
 ## `sidereon_core::sp3::coverage`
 
@@ -4793,14 +4793,14 @@ and the native source files that expose each item.
 | `RejectionReason` | enum | `spp.rs`, `static_positioning.rs` |
 | `RobustConfig` | struct | `consts.rs`, `qc.rs`, `spp.rs`, `static_positioning.rs` |
 | `SolutionMetadata` | struct | MISSING |
-| `SolveInputs` | struct | `qc.rs`, `spp.rs` |
+| `SolveInputs` | struct | `qc.rs`, `sbas.rs`, `spp.rs` |
 | `SolvePolicy` | struct | `spp.rs` |
 | `SolvePolicyError` | enum | `spp.rs` |
 | `SppDopplerSolution` | struct | `spp.rs` |
 | `SppError` | enum | `qc.rs`, `spp.rs` |
 | `SppInputErrorKind` | enum | `qc.rs`, `spp.rs` |
 | `SppPlacementOptions` | struct | `spp.rs` |
-| `SurfaceMet` | struct | `consts.rs`, `precise_positioning.rs`, `spp.rs` |
+| `SurfaceMet` | struct | `consts.rs`, `dgnss.rs`, `precise_positioning.rs`, `spp.rs` |
 | `TroposphereModel` | enum | `consts.rs`, `spp.rs` |
 | `residual_rms` | fn | `spp.rs` |
 | `solve` | fn | `broadcast.rs`, `dgnss.rs`, `precise_positioning.rs`, `qc.rs`, `rtk_filter.rs`, `sbas.rs`, `source_localization.rs`, `spp.rs`, `ssr_bias_exclusion.rs`, `static_positioning.rs`, `trls.rs`, `velocity.rs` |
@@ -4808,11 +4808,11 @@ and the native source files that expose each item.
 | `solve_spp_batch_parallel` | fn | `spp.rs` |
 | `solve_spp_batch_serial` | fn | `spp.rs` |
 | `solve_trust_region_with_doppler_velocity` | fn | MISSING |
-| `solve_with_doppler_velocity` | fn | `spp.rs` |
-| `solve_with_doppler_velocity_with_options` | fn | `spp.rs` |
+| `solve_with_doppler_velocity` | fn | MISSING |
+| `solve_with_doppler_velocity_with_options` | fn | MISSING |
 | `solve_with_exact_epoch` | fn | MISSING |
 | `solve_with_exact_epoch_and_policy` | fn | `spp.rs` |
-| `solve_with_placement_pseudoranges` | fn | `spp.rs` |
+| `solve_with_placement_pseudoranges` | fn | MISSING |
 | `solve_with_policy` | fn | MISSING |
 | `solve_with_solver` | fn | MISSING |
 
@@ -4821,7 +4821,7 @@ and the native source files that expose each item.
 | Item | Kind | Binding |
 |---|---|---|
 | `DEFAULT_ROBUST_MAX_OUTER` | const | `consts.rs` |
-| `DEFAULT_ROBUST_OUTER_TOL_M` | const | `consts.rs`, `spp.rs` |
+| `DEFAULT_ROBUST_OUTER_TOL_M` | const | `consts.rs` |
 | `DEFAULT_ROBUST_SCALE_FLOOR_M` | const | `consts.rs` |
 | `ELEVATION_MASK_RAD` | const | MISSING |
 
@@ -4830,7 +4830,7 @@ and the native source files that expose each item.
 | Item | Kind | Binding |
 |---|---|---|
 | `BroadcastReason` | enum | `spp.rs` |
-| `FallbackError` | enum | `spp.rs` |
+| `FallbackError` | enum | MISSING |
 | `FixSource` | enum | `spp.rs` |
 | `SourcedSolution` | struct | `spp.rs` |
 | `solve_broadcast` | fn | MISSING |
@@ -4933,7 +4933,7 @@ and the native source files that expose each item.
 | `StalenessPolicy` | struct | `sbas.rs`, `spp.rs`, `staleness.rs` |
 | `select_ionex` | fn | `staleness.rs` |
 | `select_ionex_over_range` | fn | `staleness.rs` |
-| `select_sp3` | fn | `spp.rs`, `staleness.rs` |
+| `select_sp3` | fn | `staleness.rs` |
 | `select_sp3_over_range` | fn | `staleness.rs` |
 
 ## `sidereon_core::static_positioning`
