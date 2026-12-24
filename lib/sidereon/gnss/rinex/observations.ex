@@ -499,8 +499,9 @@ defmodule Sidereon.GNSS.RINEX.Observations do
   When `:codes` is given it **defines the whole policy**: only the listed systems
   are extracted, each with its given code preference, e.g. `codes: %{"G" =>
   ["C1C"]}` yields GPS-only pseudoranges and `codes: %{"G" => ["C1C"], "C" =>
-  ["C2I"]}` yields GPS + BeiDou. An empty map lists no system and gives no
-  pseudorange; `nil` is the same as no `:codes`.
+  ["C2I"]}` yields GPS + BeiDou. The list is an order of preference, so a system
+  with an empty one gives no pseudorange, unlike in `values/3`. An empty map or list
+  gives none at all; `nil` is the same as no `:codes`.
 
   Returns `{:ok, [{"G01", range_m}, ...]}` (ascending satellite id),
   `{:error, :epoch_out_of_range}`, `{:error, :unknown_epoch}` or
