@@ -161,7 +161,7 @@ defmodule SidereonPublishedHexConsumerTest do
     end
 
     diagnostics = fn event -> send(parent, {:diagnostic, event}) end
-    cache = Path.join(System.tmp_dir!(), "sidereon-public-consumer-redaction")
+    cache = Path.join(System.tmp_dir!(), "sidereon-public-consumer-redaction-#{option_secret}")
     File.rm_rf!(cache)
     on_exit(fn -> File.rm_rf!(cache) end)
 
@@ -169,7 +169,6 @@ defmodule SidereonPublishedHexConsumerTest do
              Data.acquire(request,
                cache_dir: cache,
                earthdata_auth: EarthdataAuth.bearer(token),
-               private_probe: option_secret,
                http_client: client,
                http_client_exception_diagnostics: diagnostics,
                retries: 1
@@ -179,7 +178,7 @@ defmodule SidereonPublishedHexConsumerTest do
     refute safe_url =~ token
     assert_received {:request, raw_url, request_opts}
     assert raw_url =~ "cddis.nasa.gov"
-    assert Keyword.fetch!(request_opts, :private_probe) == option_secret
+    assert Keyword.fetch!(request_opts, :cache_dir) =~ option_secret
     assert_received {:diagnostic, event}
     assert Map.keys(event) |> Enum.sort() == [:client_callsite, :exception_class, :stack_frames]
     assert event.exception_class == RuntimeError
