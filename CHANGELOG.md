@@ -104,8 +104,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   switches off: `:orbit_class` and `:residual_tolerance_m` of the continuity check of
   `Sidereon.GNSS.SP3`, and `:product_disagreement_bound_m`, `:hold_out_tolerance_m`
   and `:gap_fit` of `Sidereon.GNSS.SatelliteEvents.sp3_orbit_events/2`. An empty list
-  of satellites, systems or GLONASS channels is not stated either; some functions
-  refused it.
+  of GLONASS channels is not stated either; it was refused.
+- An empty list of satellites or systems selects none of them. Only `nil`, or leaving
+  the option out, selects all. An empty list selected all with
+  - `:systems` of `Sidereon.GNSS.Geometry.visible/4`, `dop/4`, `dop_series/5`,
+    `visibility_series/5` and `passes/5`; `dop/4` now returns
+    `{:error, :too_few_satellites}`, `visibility_series/5` counts of 0, and the others
+    an empty list;
+  - `:satellites` of `Sidereon.GNSS.SPP.spp_inputs_from_rinex_obs/3` and
+    `solve_spp_from_rinex_obs/3`, which now return `{:ok, []}`.
+- A `:satellites` option of `Sidereon.GNSS.SatelliteEvents` that is no selection, such as
+  a bare list, is a `SatelliteEventError` in every function. All but `sp3_orbit_events/2`
+  raised `FunctionClauseError`.
 - A required setting of the RTK solves that is missing or `nil` is
   `{:error, {:missing_field, key}}`. A missing one raised `KeyError`.
   `:apply_troposphere` of an ionosphere-free arc given as a map is `true` when it is not

@@ -566,6 +566,7 @@ defmodule Sidereon.GNSS.SatelliteEvents do
       end
     end
   rescue
+    e in SatelliteEventError -> {:error, e}
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :satellite_events_sp3_clock_events)
   end
 
@@ -588,6 +589,7 @@ defmodule Sidereon.GNSS.SatelliteEvents do
       {:error, _} = err -> err
     end
   rescue
+    e in SatelliteEventError -> {:error, e}
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :satellite_events_clock_series_jumps)
   end
 
@@ -604,6 +606,7 @@ defmodule Sidereon.GNSS.SatelliteEvents do
       {:error, _} = err -> err
     end
   rescue
+    e in SatelliteEventError -> {:error, e}
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :satellite_events_broadcast_events)
   end
 
@@ -637,6 +640,7 @@ defmodule Sidereon.GNSS.SatelliteEvents do
       {:error, _} = err -> err
     end
   rescue
+    e in SatelliteEventError -> {:error, e}
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :satellite_events_post_event_broadcast_seed)
   end
 
@@ -845,6 +849,11 @@ defmodule Sidereon.GNSS.SatelliteEvents do
 
   defp encode_selection({:satellites, sats}) when is_list(sats) do
     {:satellites, Enum.map(sats, &normalize_satellite_id/1)}
+  end
+
+  defp encode_selection(_other) do
+    {:error, error} = invalid_option_error("satellites", "invalid satellite selection")
+    raise error
   end
 
   defp system_letter(:gps), do: "G"

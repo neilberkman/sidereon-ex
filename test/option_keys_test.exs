@@ -11,7 +11,6 @@ defmodule Sidereon.OptionKeysTest do
   alias Sidereon.GNSS.Broadcast
   alias Sidereon.GNSS.Data
   alias Sidereon.GNSS.Fusion
-  alias Sidereon.GNSS.Geometry
   alias Sidereon.GNSS.Ionosphere.TecGrid
   alias Sidereon.GNSS.Observables
   alias Sidereon.GNSS.Positioning
@@ -201,21 +200,6 @@ defmodule Sidereon.OptionKeysTest do
     for struct <- [%URI{}, %Sidereon.GNSS.Bias.Set{handle: make_ref()}] do
       assert build.(struct) == {:error, {:invalid_argument, :config}}
       assert build.(%{code_bias: struct}) == {:error, {:invalid_option, :code_bias}}
-    end
-  end
-
-  test "an empty list of satellites or systems is not stated" do
-    sp3 = SP3.load!(Path.join(@fixtures, "sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3"))
-    outcome = &OptionProbe.outcome/1
-
-    for {call, key} <- [
-          {&SP3.merge([sp3, sp3], &1), :systems},
-          {&SP3.merge_input_identity([], &1), :systems},
-          {&SatelliteEvents.sp3_orbit_events([sp3], &1), :satellites},
-          {&Geometry.dop(sp3, {45.0, 7.0, 0.0}, ~N[2020-06-24 12:00:00], &1), :satellites}
-        ] do
-      assert {:returned, _} = plain = outcome.(fn -> call.([]) end)
-      assert outcome.(fn -> call.([{key, []}]) end) == plain
     end
   end
 
