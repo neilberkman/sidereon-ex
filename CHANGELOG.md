@@ -376,8 +376,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `Sidereon.Constellation` give the crest as the time and value of the highest elevation
   where it lies in the first or last sampling step of a pass. They gave the start or end
   of the pass, or a lower maximum, mostly for a pass open at the window start with its
-  crest soon after: up to 710 s and 2.23 degrees off. A crest within a second of a window
-  end can still be given about half a second off. All other culminations keep their bits.
+  crest soon after. A crest within a second of a window end can still be given about half
+  a second off. All other culminations keep their bits.
 - The SBAS ionosphere returns for every longitude. A huge one, such as `1.0e155` radians,
   did not return.
 - `:backoff` of the fetch functions of `Sidereon.GNSS.Data` holds for products that are
