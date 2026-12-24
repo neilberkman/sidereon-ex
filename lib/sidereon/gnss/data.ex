@@ -960,9 +960,9 @@ defmodule Sidereon.GNSS.Data do
   @doc """
   Return the cataloged first-content convention for one exact SP3 issue.
 
-  Ultra-rapid centers require an official `HHMM` issue. Product lines without
-  issue times require `nil`. The result comes directly from the core catalog,
-  including historical publication transitions.
+  Centers with issue times, the ultra-rapid ones and `wum_nrt`, require an official
+  `HHMM` issue. Product lines without issue times require `nil`. The result
+  comes directly from the core catalog, including historical publication transitions.
   """
   @spec sp3_content_start_convention(
           term(),
@@ -1420,7 +1420,8 @@ defmodule Sidereon.GNSS.Data do
   defp normalize_datetime(%NaiveDateTime{} = now), do: DateTime.from_naive!(now, "Etc/UTC")
 
   @doc """
-  Build an ultra-rapid OPS SP3 product.
+  Build the OPS SP3 product of a center with several issues a day: the ultra-rapid
+  centers and the near-real-time center `wum_nrt`.
 
   When `:sample` is omitted, the core catalog selects the published cadence for
   the exact issue, including intraday cadence transitions.
@@ -1779,13 +1780,14 @@ defmodule Sidereon.GNSS.Data do
       report with its reason and goes on with the others. A center whose product is
       not there is listed there with either value. An invalid option, center or
       product, and a failed merge, always end the fetch.
-    * `:common_issue` - takes every ultra-rapid center's product from the same
-      issue: the newest one at or before the target that all of these centers
-      (`:all`) or at least the stated number of them have. The target is a
-      `NaiveDateTime` and `:issue` is not stated. A center without the selected
-      issue is listed in `:absent`; centers without separate issues are fetched as
-      usual and do not count. `:all` leaves out centers that failed and were
-      recorded. Without a common issue the result is
+    * `:common_issue` - takes the product of every center with separate issues, the
+      ultra-rapid ones and `wum_nrt` with its hourly issues, from the same issue: the
+      newest one at or before the target that all of these centers (`:all`) or at
+      least the stated number of them have. The target is a `NaiveDateTime` and
+      `:issue` is not stated. A center without the selected issue is listed in
+      `:absent`; centers without separate issues are fetched as usual and do not
+      count. `:all` leaves out centers that failed and were recorded. Without a
+      common issue the result is
       `{:error, {:no_common_issue, absent}}` with the newest absence of each center.
   """
   @option_keys @merged_sp3_keys

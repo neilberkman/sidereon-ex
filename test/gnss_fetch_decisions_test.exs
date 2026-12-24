@@ -317,6 +317,16 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
       assert report.absent == []
     end
 
+    test "is searched at the near-real-time center too, which has hourly issues", %{tmp_dir: root} do
+      opts = issue_opts(root, %{"wum_nrt" => ["0700", "0600"], "igs_ult" => ["0600"]})
+      # 0600 is the newest in common, 0700 is that of wum_nrt alone.
+      target = ~N[2026-07-12 07:30:00]
+      opts = [common_issue: :all] ++ opts
+
+      assert {:ok, _merged, report} = Data.fetch_merged_sp3(target, [:wum_nrt, :igs_ult], opts)
+      assert Enum.map(report.contributors, &{&1.center, &1.issue}) == [{"wum_nrt", "0600"}, {"igs_ult", "0600"}]
+    end
+
     test "leaves out a center without it when enough others have it", %{tmp_dir: root} do
       opts = issue_opts(root, %{"esa_ult" => ["0600", "0000"], "gfz_ult" => ["0600"], "igs_ult" => ["0000"]})
       centers = [:igs_ult, :esa_ult, :gfz_ult]
@@ -558,7 +568,12 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
     fn url, _opts -> answer.(url, ultra_file(url)) end
   end
 
-  @files %{"ESA0" => {"esa_ult", "ESOC"}, "IGS0" => {"igs_ult", "IGS"}, "GFZ0" => {"gfz_ult", "GFZ"}}
+  @files %{
+    "ESA0" => {"esa_ult", "ESOC"},
+    "IGS0" => {"igs_ult", "IGS"},
+    "GFZ0" => {"gfz_ult", "GFZ"},
+    "WUM0" => {"wum_nrt", "WHU"}
+  }
 
   defp ultra_file(url) do
     <<token::binary-size(4), _line::binary-size(7), year::binary-size(4), day::binary-size(3), issue::binary-size(4),
@@ -596,7 +611,15 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
           else: {:ok, 404, [], ""}
       end)
 
-    [cache_dir: root, http_client: client, retries: 1, min_agree: 1]
+    # The archive of wum_nrt is an FTP server.
+    ftp_client = fn url, opts ->
+      case client.(url, opts) do
+        {:ok, 200, [], body} -> {:ok, body}
+        {:ok, 404, [], ""} -> {:error, {:not_found_on_archive, url}}
+      end
+    end
+
+    [cache_dir: root, http_client: client, ftp_client: ftp_client, retries: 1, min_agree: 1]
   end
 
   defp sp3(date), do: ExactSp3Fixture.build(date, agency: "AIUB")

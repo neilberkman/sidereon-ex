@@ -427,8 +427,9 @@ prediction.observed_through
 
 A center whose fetch fails for a reason other than absence ends the whole fetch.
 `on_center_error: :record` lists it in `report.absent` with its reason and merges the
-others. `common_issue: :all` takes the ultra-rapid products of one issue, the newest
-that every requested center has; a number is enough of them for that many centers.
+others. `common_issue: :all` takes the products of one issue, the newest that every
+requested center with separate issues has: the ultra-rapid centers and `wum_nrt` with
+its hourly issues. A number asks for at least that many of these centers.
 Without such an issue the result is `{:error, {:no_common_issue, absent}}`.
 
 `sources: [:direct, :nasa_cddis]`, also an option of `fetch/2` and `fetch_ionex/3`,

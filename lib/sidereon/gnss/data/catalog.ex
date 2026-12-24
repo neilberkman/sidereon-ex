@@ -97,8 +97,10 @@ defmodule Sidereon.GNSS.Data.Catalog do
   end
 
   @doc """
-  Return ultra-rapid issue candidates for a date-time while retaining typed
-  date and issue diagnostics.
+  Return the candidate issues of a center with listed issues for a date-time while
+  retaining typed date and issue diagnostics.
+
+  Such centers are the ultra-rapid ones and the near-real-time center `wum_nrt`.
   """
   @spec ultra_issue_candidates(term(), NaiveDateTime.t() | DateTime.t() | tuple()) ::
           {:ok, term()} | {:error, CatalogError.t() | term()}
@@ -118,7 +120,7 @@ defmodule Sidereon.GNSS.Data.Catalog do
   end
 
   @doc """
-  Return the latest ultra-rapid issue at or before a UTC instant.
+  Return the latest issue of a center with listed issues at or before a UTC instant.
 
   `available_issues` is `nil` when availability is unknown, or a list of
   `{date, issue}` tuples such as `{{2026, 1, 2}, "0000"}` when it is known.

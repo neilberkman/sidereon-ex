@@ -6,6 +6,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- The documentation of `:common_issue`, `Sidereon.GNSS.Data.ops_ultra_sp3/3`,
+  `sp3_content_start_convention/3` and the issue functions of
+  `Sidereon.GNSS.Data.Catalog` named only ultra-rapid centers. Every center whose
+  catalog entry lists issues takes part, the near-real-time center `wum_nrt` with its
+  hourly issues included. Which centers are asked is unchanged.
+
 ## [4.8.0] - 2026-12-24
 
 ### Added
