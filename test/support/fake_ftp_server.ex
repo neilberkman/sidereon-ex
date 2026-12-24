@@ -1,6 +1,17 @@
 defmodule Sidereon.TestSupport.FakeFtpServer do
   @moduledoc false
 
+  # Options besides `:files`, `:listings` and `:missing_paths`:
+  #
+  #   * `:notify` - a process that gets `:ftp_connection` for every control
+  #     connection and `{:ftp_command, line}` for every command.
+  #   * `:replies` - `%{verb => reply}` replaces the answer to a command.
+  #   * `:passive_host` - the host the passive reply names, "127,0,0,1" by default.
+  #   * `:before_data` - a reply sent before the 150 that starts a transfer.
+  #   * `:after_data` - the reply after the data instead of the 226, or `:close`
+  #     to end the control connection without one.
+  #   * `:reset_data` - sends half of the data and resets the connection.
+
   use GenServer
 
   @spec start_link(keyword()) :: GenServer.on_start()
@@ -81,6 +92,8 @@ defmodule Sidereon.TestSupport.FakeFtpServer do
   end
 
   defp handle_control(socket, opts) do
+    notify(opts, :ftp_connection)
+
     if Keyword.get(opts, :non_answering_control, false) do
       # Do not send greeting or process commands (used for timeout testing)
       Process.sleep(:infinity)
@@ -122,7 +135,14 @@ defmodule Sidereon.TestSupport.FakeFtpServer do
   defp process_command(line, state) do
     clean_line = line |> String.trim_trailing("\r\n") |> String.trim_trailing("\n")
 
-    case parse_cmd(clean_line) do
+    notify(state.opts, {:ftp_command, clean_line})
+    {verb, _arg} = command = parse_cmd(clean_line)
+
+    case Map.get(Keyword.get(state.opts, :replies, %{}), verb, command) do
+      reply when is_binary(reply) ->
+        _ = :gen_tcp.send(state.control_socket, reply)
+        {:ok, state}
+
       {"USER", _user} ->
         user_reply = Keyword.get(state.opts, :user_reply, "331 Password required\r\n")
         _ = :gen_tcp.send(state.control_socket, user_reply)
@@ -145,7 +165,7 @@ defmodule Sidereon.TestSupport.FakeFtpServer do
             {:ok, data_port} = :inet.port(data_listener)
             p1 = div(data_port, 256)
             p2 = rem(data_port, 256)
-            reply = "227 Entering Passive Mode (127,0,0,1,#{p1},#{p2})\r\n"
+            reply = "227 Entering Passive Mode (#{Keyword.get(state.opts, :passive_host, "127,0,0,1")},#{p1},#{p2})\r\n"
             _ = :gen_tcp.send(state.control_socket, reply)
             {:ok, %{state | data_listener: data_listener}}
 
@@ -153,6 +173,12 @@ defmodule Sidereon.TestSupport.FakeFtpServer do
             _ = :gen_tcp.send(state.control_socket, "425 Cannot open data connection\r\n")
             {:ok, state}
         end
+
+      {"EPSV", _} ->
+        {:ok, data_listener} = :gen_tcp.listen(0, [:binary, packet: :raw, active: false, ip: {127, 0, 0, 1}])
+        {:ok, data_port} = :inet.port(data_listener)
+        _ = :gen_tcp.send(state.control_socket, "229 Entering Extended Passive Mode (|||#{data_port}|)\r\n")
+        {:ok, %{state | data_listener: data_listener}}
 
       {"LIST", path} ->
         if path_550?(path, state.opts) do
@@ -163,15 +189,14 @@ defmodule Sidereon.TestSupport.FakeFtpServer do
           _ =
             :gen_tcp.send(
               state.control_socket,
-              "150 Opening BINARY mode data connection for LIST\r\n"
+              Keyword.get(state.opts, :before_data, "") <> "150 Opening BINARY mode data connection for LIST\r\n"
             )
 
           content = get_listing_content(path, state.opts)
 
-          case accept_data_and_send(state.data_listener, content) do
+          case accept_data_and_send(state.data_listener, content, state.opts) do
             :ok ->
-              _ = :gen_tcp.send(state.control_socket, "226 Transfer complete\r\n")
-              {:ok, %{state | data_listener: nil}}
+              finish_transfer(%{state | data_listener: nil})
 
             {:error, _reason} ->
               _ = :gen_tcp.send(state.control_socket, "425 Data connection failed\r\n")
@@ -188,15 +213,14 @@ defmodule Sidereon.TestSupport.FakeFtpServer do
           _ =
             :gen_tcp.send(
               state.control_socket,
-              "150 Opening BINARY mode data connection for RETR\r\n"
+              Keyword.get(state.opts, :before_data, "") <> "150 Opening BINARY mode data connection for RETR\r\n"
             )
 
           content = get_file_content(path, state.opts)
 
-          case accept_data_and_send(state.data_listener, content) do
+          case accept_data_and_send(state.data_listener, content, state.opts) do
             :ok ->
-              _ = :gen_tcp.send(state.control_socket, "226 Transfer complete\r\n")
-              {:ok, %{state | data_listener: nil}}
+              finish_transfer(%{state | data_listener: nil})
 
             {:error, _reason} ->
               _ = :gen_tcp.send(state.control_socket, "425 Data connection failed\r\n")
@@ -238,12 +262,35 @@ defmodule Sidereon.TestSupport.FakeFtpServer do
     Map.get(files, path, "DEFAULT_FILE_CONTENT_FOR_TESTING")
   end
 
-  defp accept_data_and_send(nil, _content), do: {:error, :no_listener}
+  defp notify(opts, message) do
+    if pid = opts[:notify], do: send(pid, message)
+  end
 
-  defp accept_data_and_send(data_listener, content) do
+  defp finish_transfer(state) do
+    case Keyword.get(state.opts, :after_data, "226 Transfer complete\r\n") do
+      :close ->
+        {:stop, state}
+
+      reply ->
+        _ = :gen_tcp.send(state.control_socket, reply)
+        {:ok, state}
+    end
+  end
+
+  defp accept_data_and_send(nil, _content, _opts), do: {:error, :no_listener}
+
+  defp accept_data_and_send(data_listener, content, opts) do
     case :gen_tcp.accept(data_listener, 2000) do
       {:ok, data_socket} ->
-        _ = :gen_tcp.send(data_socket, content)
+        if opts[:reset_data] do
+          _ = :gen_tcp.send(data_socket, binary_part(content, 0, div(byte_size(content), 2)))
+          # A close without lingering resets the connection.
+          Process.sleep(50)
+          :ok = :inet.setopts(data_socket, linger: {true, 0})
+        else
+          _ = :gen_tcp.send(data_socket, content)
+        end
+
         :gen_tcp.close(data_socket)
         :gen_tcp.close(data_listener)
         :ok
