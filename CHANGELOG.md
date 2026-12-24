@@ -18,6 +18,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   FTP server and its products are near-real-time. The address of such a center is now
   compared with the address in the catalog. A report that names another scheme, host
   or path for it is still refused, and so is an FTP address of any other center.
+- `Sidereon.GNSS.Data.verify_merge_report/1` decides on every stored report as the
+  Python package does. It now refuses
+  - an `http` or `https` address with upper case in scheme or host, an empty user, an
+    empty or impossible port, a tab or a line break,
+  - an original address of a daily center that is not the catalog's for the product at
+    its source, as it did for the centers with separate issues, and an address for a
+    local file or for bytes in memory,
+  - an archive compression of a daily center that is not the catalog's,
+  - the issue `nil` for "0000" of a center with separate issues, and "0000" for a daily
+    center, which has none.
+
+  It accepts a product of a center with separate issues from a local file or from
+  bytes in memory, and the compression `unix_compress` of such a product. The reports
+  that earlier versions write are accepted as before, those with the address that the
+  catalog had for `cod` before 0.33.0 included. A refusal names `:original_url`,
+  `:compression` or `:distribution_source` where it named `:catalog`.
 - Downloads from the FTP archive of the center `wum_nrt`, and `Sidereon.GNSS.FtpClient`:
   - The data connection goes to the address of the control connection. It went to the
     host that the server named in its passive reply, so a server could send the client

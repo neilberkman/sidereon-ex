@@ -182,6 +182,109 @@ defmodule Sidereon.GNSS.SP3ProvenanceTest do
            ]
   end
 
+  test "a contributor states the catalog's address and compression for its source", %{first: first, second: second} do
+    for source <- [:direct, :nasa_cddis] do
+      report = persisted_report([%{first | distribution_source: source}, second], [], empty_merge_report())
+      assert :ok = Data.verify_merge_report(report)
+      address = get_in(report, [:contributors, Access.at(0), :acquisition_facts, :original_url])
+      change = fn field, value -> put_in(report, [:contributors, Access.at(0) | field], value) end
+
+      for other <- [nil, address <> "x", String.trim_trailing(address, ".gz"), "https://archive.example.org/a.SP3.gz"] do
+        assert Data.verify_merge_report(change.([:acquisition_facts, :original_url], other)) ==
+                 {:error, {:contributor_mismatch, 0, :original_url}}
+      end
+
+      # A redirect may lead to another host.
+      moved = change.([:acquisition_facts, :final_url], "https://archive.example.org:8443/a.SP3.gz")
+      assert :ok = Data.verify_merge_report(moved)
+
+      for compression <- [:none, :unix_compress] do
+        assert Data.verify_merge_report(change.([:artifact_identity, :compression], compression)) ==
+                 {:error, {:contributor_mismatch, 0, :compression}}
+      end
+    end
+  end
+
+  test "the address that the catalog had for CODE before 0.33.0 is accepted for its products alone", context do
+    former = &String.replace(&1, "https://www.aiub.unibe.ch/download/", "http://ftp.aiub.unibe.ch/")
+    stated = [:contributors, Access.at(0), :acquisition_facts, :original_url]
+    report = persisted_report([context.first], [], empty_merge_report())
+    address = former.(get_in(report, stated))
+    assert address == "http://ftp.aiub.unibe.ch/CODE_MGEX/CODE/2026/COD0MGXFIN_20261930000_01D_05M_ORB.SP3.gz"
+    assert :ok = Data.verify_merge_report(put_in(report, stated, address))
+
+    esa = persisted_report([context.second], [], empty_merge_report())
+    from_cddis = persisted_report([%{context.first | distribution_source: :nasa_cddis}], [], empty_merge_report())
+
+    for {changed, url} <- [
+          {report, String.replace(address, "http:", "https:")},
+          {report, String.replace(address, "/2026/", "/2025/")},
+          {from_cddis, address},
+          {esa, "http://ftp.aiub.unibe.ch/2427/" <> Path.basename(get_in(esa, stated))}
+        ] do
+      assert Data.verify_merge_report(put_in(changed, stated, url)) ==
+               {:error, {:contributor_mismatch, 0, :original_url}}
+    end
+  end
+
+  test "a contributor from the caller has no address, and the compression of its bytes", %{first: first, second: second} do
+    for source <- [:local_file, :in_memory], compression <- [:none, :gzip, :unix_compress] do
+      own = %{first | distribution_source: source, compression: compression}
+      report = persisted_report([own, second], [], empty_merge_report())
+      assert :ok = Data.verify_merge_report(report)
+      assert :ok = report |> Jason.encode!() |> Jason.decode!() |> Data.verify_merge_report()
+
+      stated = put_in(report, [:contributors, Access.at(0), :acquisition_facts, :original_url], catalog_address(first))
+      assert Data.verify_merge_report(stated) == {:error, {:contributor_mismatch, 0, :original_url}}
+    end
+  end
+
+  test "an address that no version writes is refused in every field", %{first: first} do
+    report = persisted_report([first], [], empty_merge_report())
+    attempt = %{source: "direct", error_type: "transport_failure", message: "transport:timeout", url: nil, status: nil}
+    acquisition = [:contributors, Access.at(0), :acquisition_facts]
+
+    absent = %{
+      center: "esa",
+      filename: "ESA0MGNFIN_20261930000_01D_05M_ORB.SP3",
+      pattern: "canonical",
+      reason: "product_not_published",
+      http_status: 404
+    }
+
+    with_url = fn url ->
+      [
+        put_in(report, acquisition ++ [:final_url], url),
+        put_in(report, acquisition ++ [:attempts], [%{attempt | url: url}]),
+        %{report | absent: [Map.put(absent, :url, url)], requested_centers: ["cod", "esa"]}
+      ]
+    end
+
+    for url <- ["https://example.org/a.gz", "http://example.org:8080/a.gz"], changed <- with_url.(url) do
+      assert :ok = Data.verify_merge_report(changed)
+    end
+
+    for url <- [
+          "HTTPS://example.org/a.gz",
+          "https://Example.org/a.gz",
+          "https://@example.org/a.gz",
+          "https://user@example.org/a.gz",
+          "https://example.org:/a.gz",
+          "https://example.org:port/a.gz",
+          "https://example.org:080/a.gz",
+          "https://example.org:65536/a.gz",
+          "https://example.org/a\t.gz",
+          "https://example.org/a.gz\n",
+          "https://example.org/a\r\n.gz",
+          "https://example.org/a.gz?b",
+          "https://example.org/a.gz#",
+          "https:///a.gz"
+        ],
+        changed <- with_url.(url) do
+      assert {:error, {:invalid_field, _field}} = Data.verify_merge_report(changed)
+    end
+  end
+
   test "incomplete and malformed contributor records fail closed", %{first: first} do
     assert {:error, {:invalid_merge_contributor, 0, :incomplete}} =
              SP3.merge_input_identity([Map.delete(first, :archive_sha256)])
@@ -198,13 +301,13 @@ defmodule Sidereon.GNSS.SP3ProvenanceTest do
       center: "cod",
       filename: first.official_filename,
       date: ~D[2026-07-12],
-      issue: "0000",
+      issue: nil,
       pattern: "canonical",
       artifact_identity: struct!(Data.ArtifactIdentity, first),
       acquisition: %Data.AcquisitionFacts{
         retrieved_at: "2026-07-16T12:00:00Z",
         cache_hit: false,
-        original_url: "https://example.invalid/public.SP3.gz",
+        original_url: catalog_address(first),
         final_url: "https://example.invalid/public.SP3.gz"
       }
     }
@@ -231,7 +334,9 @@ defmodule Sidereon.GNSS.SP3ProvenanceTest do
     assert persisted.merge_policy.provenance == nil
     assert :ok = Data.verify_merge_report(persisted)
     assert :ok = encoded |> Jason.decode!() |> Data.verify_merge_report()
-    assert :ok = Data.verify_merge_report(put_in(persisted, [:contributors, Access.at(0), :issue], nil))
+    # Such a center has no issues, which a report states in one way.
+    assert {:error, {:contributor_mismatch, 0, :issue}} =
+             Data.verify_merge_report(put_in(persisted, [:contributors, Access.at(0), :issue], "0000"))
 
     # A version 2 map, written before the report carried the continuity report
     # and the provenance and the policy recorded the options that request
@@ -716,7 +821,7 @@ defmodule Sidereon.GNSS.SP3ProvenanceTest do
           acquisition: %Data.AcquisitionFacts{
             retrieved_at: "2026-07-16T12:00:00Z",
             cache_hit: false,
-            original_url: url,
+            original_url: catalog_address(esa),
             final_url: url,
             # This binding's transport failure, which the record spells as
             # the shared vocabulary does.
@@ -2122,6 +2227,11 @@ defmodule Sidereon.GNSS.SP3ProvenanceTest do
     }
   end
 
+  defp catalog_address(artifact) do
+    {:ok, location} = Distribution.location(artifact.requested_identity, artifact.distribution_source)
+    location.original_url
+  end
+
   defp persisted_report(artifacts, opts, merge_report) do
     assert {:ok, identity} = SP3.merge_input_identity(artifacts, opts)
 
@@ -2133,13 +2243,13 @@ defmodule Sidereon.GNSS.SP3ProvenanceTest do
           center: requested.analysis_center,
           filename: artifact.official_filename,
           date: requested.date,
-          issue: requested.issue,
+          issue: nil,
           pattern: "canonical",
           artifact_identity: struct!(Data.ArtifactIdentity, artifact),
           acquisition: %Data.AcquisitionFacts{
             retrieved_at: "2026-07-16T12:00:00Z",
             cache_hit: false,
-            original_url: "https://example.invalid/#{artifact.official_filename}",
+            original_url: catalog_address(artifact),
             final_url: "https://example.invalid/#{artifact.official_filename}"
           }
         }

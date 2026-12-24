@@ -33,7 +33,7 @@
         "etag": null,
         "final_url": "https://example.invalid/ESA0MGNFIN_20261970000_01D_05M_ORB.SP3.gz",
         "last_modified": null,
-        "original_url": "https://example.invalid/ESA0MGNFIN_20261970000_01D_05M_ORB.SP3.gz",
+        "original_url": "https://navigation-office.esa.int/products/gnss-products/2427/ESA0MGNFIN_20261970000_01D_05M_ORB.SP3.gz",
         "retrieved_at": "2026-07-16T12:00:00+00:00",
         "schema_version": 1
       },

@@ -2991,6 +2991,7 @@ fn sp3_merge_input_identity(
                 let compression = match compression.as_str() {
                     "gzip" => ArchiveCompression::Gzip,
                     "none" => ArchiveCompression::None,
+                    "unix_compress" => ArchiveCompression::UnixCompress,
                     _ => return Err(Error::Term(Box::new("unknown archive compression"))),
                 };
                 Ok(Sp3ArtifactIdentity {
