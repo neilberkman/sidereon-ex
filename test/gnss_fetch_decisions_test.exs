@@ -325,6 +325,13 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
 
       assert {:ok, _merged, report} = Data.fetch_merged_sp3(target, [:wum_nrt, :igs_ult], opts)
       assert Enum.map(report.contributors, &{&1.center, &1.issue}) == [{"wum_nrt", "0600"}, {"igs_ult", "0600"}]
+      assert :ok = Data.verify_merge_report(report)
+      assert :ok = report |> stored() |> Data.verify_merge_report()
+
+      # The same products out of the cache.
+      assert {:ok, _merged, cached} = Data.fetch_merged_sp3(target, [:wum_nrt, :igs_ult], opts)
+      assert Enum.all?(cached.contributors, & &1.acquisition.cache_hit)
+      assert :ok = cached |> stored() |> Data.verify_merge_report()
     end
 
     test "leaves out a center without it when enough others have it", %{tmp_dir: root} do
@@ -377,6 +384,118 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
 
       for requirement <- [0, 2, -1, 1.0, :most, Integer.pow(2, 80)] do
         assert Data.fetch_merged_sp3(@target, [:esa_ult], [common_issue: requirement] ++ opts) == refused
+      end
+    end
+  end
+
+  # --- stored reports with an FTP center ------------------------------------
+
+  @wum_dir "/pub/gps/products/mgex/2427"
+  @wum_name "WUM0MGXNRT_20261930600_02D_05M_ORB.SP3"
+  @wum_url "ftp://igs.gnsswhu.cn#{@wum_dir}/#{@wum_name}.gz"
+
+  describe "the stored report of a merge with an FTP center" do
+    setup %{tmp_dir: root} do
+      opts = issue_opts(root, %{"wum_nrt" => ["0600"], "igs_ult" => ["0600"]})
+      # The newest issue of wum_nrt, 0700, is not there: the record keeps the attempt.
+      assert {:ok, _merged, report} = Data.fetch_merged_sp3(~N[2026-07-12 07:30:00], [:wum_nrt, :igs_ult], opts)
+      record = stored(report)
+      assert :ok = Data.verify_merge_report(record)
+      assert get_in(record, acquisition(0, "original_url")) == @wum_url
+      assert get_in(record, acquisition(0, "final_url")) == @wum_url
+      {:ok, record: record}
+    end
+
+    test "is refused at an address that is not a public one of the catalog", %{record: record} do
+      for url <- [
+            "ftp://ftp.example.org#{@wum_dir}/#{@wum_name}.gz",
+            "ftp://igs.gnsswhu.cn.example.org#{@wum_dir}/#{@wum_name}.gz",
+            "ftp://igs.gnsswhu.cn:2121#{@wum_dir}/#{@wum_name}.gz",
+            "ftp://user@igs.gnsswhu.cn#{@wum_dir}/#{@wum_name}.gz",
+            "sftp://igs.gnsswhu.cn#{@wum_dir}/#{@wum_name}.gz"
+          ] do
+        for field <- [:original_url, :final_url] do
+          assert record |> put_in(acquisition(0, Atom.to_string(field)), url) |> Data.verify_merge_report() ==
+                   {:error, {:invalid_field, {:acquisition, 0, field}}}
+        end
+
+        assert record |> with_attempt(0, url) |> Data.verify_merge_report() ==
+                 {:error, {:invalid_field, {{:attempt, 0, 0}, :url}}}
+      end
+    end
+
+    test "is refused at an address that is not that of the product", %{record: record} do
+      earlier = String.replace(@wum_url, "0600_", "0500_")
+
+      for url <- [
+            String.replace(@wum_url, "ftp:", "https:"),
+            String.replace(@wum_url, "/2427/", "/2426/"),
+            String.replace(@wum_url, ".gz", ""),
+            earlier
+          ] do
+        assert record |> put_in(acquisition(0, "original_url"), url) |> Data.verify_merge_report() ==
+                 {:error, {:contributor_mismatch, 0, :catalog}}
+
+        assert record |> put_in(acquisition(0, "final_url"), url) |> Data.verify_merge_report() ==
+                 {:error, {:contributor_mismatch, 0, :final_url}}
+
+        # A failed attempt may be at another issue of the catalog.
+        expected = if url == earlier, do: :ok, else: {:error, {:contributor_mismatch, 0, :attempts}}
+        assert record |> with_attempt(0, url) |> Data.verify_merge_report() == expected
+      end
+    end
+
+    test "is refused with another issue, class, source, digest or a missing address", %{record: record} do
+      artifact = &["contributors", Access.at(0), "artifact_identity" | &1]
+
+      assert record |> put_in(["contributors", Access.at(0), "issue"], "0500") |> Data.verify_merge_report() ==
+               {:error, {:contributor_mismatch, 0, :issue}}
+
+      assert {:error, {:contributor_mismatch, 0, :catalog}} =
+               record
+               |> put_in(artifact.(["requested_identity", "solution_class"]), "ultra_rapid")
+               |> put_in(artifact.(["resolved_identity", "solution_class"]), "ultra_rapid")
+               |> Data.verify_merge_report()
+
+      assert record |> put_in(artifact.(["distribution_source"]), "nasa_cddis") |> Data.verify_merge_report() ==
+               {:error, {:contributor_mismatch, 0, :catalog}}
+
+      assert record |> put_in(acquisition(0, "original_url"), nil) |> Data.verify_merge_report() ==
+               {:error, {:contributor_mismatch, 0, :catalog}}
+
+      assert {:error, :merge_input_identity_mismatch} =
+               record
+               |> put_in(artifact.(["product_sha256"]), String.duplicate("0", 64))
+               |> Data.verify_merge_report()
+    end
+
+    test "is refused when another center states the FTP address", %{record: record} do
+      assert record |> put_in(acquisition(1, "original_url"), @wum_url) |> Data.verify_merge_report() ==
+               {:error, {:contributor_mismatch, 1, :catalog}}
+
+      assert record |> put_in(acquisition(1, "final_url"), @wum_url) |> Data.verify_merge_report() ==
+               {:error, {:contributor_mismatch, 1, :final_url}}
+
+      assert record |> with_attempt(1, @wum_url) |> Data.verify_merge_report() ==
+               {:error, {:contributor_mismatch, 1, :attempts}}
+    end
+
+    test "names the catalog address of an absent product", %{tmp_dir: root} do
+      opts = issue_opts(Path.join(root, "absent"), %{"wum_nrt" => [], "igs_ult" => ["0600"]})
+      assert {:ok, _merged, report} = Data.fetch_merged_sp3(~N[2026-07-12 07:30:00], [:wum_nrt, :igs_ult], opts)
+      record = stored(report)
+      assert [%{"center" => "wum_nrt", "url" => "ftp://igs.gnsswhu.cn/" <> _ = url}] = record["absent"]
+      assert :ok = Data.verify_merge_report(record)
+      refused = {:error, {:invalid_field, {:absent, 0, :url}}}
+      moved = {:error, {:invalid_field, {{:absent, 0}, :url}}}
+
+      for {old, new, expected} <- [
+            {"igs.gnsswhu.cn", "ftp.example.org", refused},
+            {"ftp:", "https:", moved},
+            {"/mgex/", "/other/", moved}
+          ] do
+        changed = put_in(record, ["absent", Access.at(0), "url"], String.replace(url, old, new))
+        assert Data.verify_merge_report(changed) == expected
       end
     end
   end
@@ -601,6 +720,22 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
         agency: file.agency
       )
     )
+  end
+
+  defp stored(report), do: report |> Data.merge_report_to_map() |> Jason.encode!() |> Jason.decode!()
+
+  defp acquisition(index, field), do: ["contributors", Access.at(index), "acquisition_facts", field]
+
+  defp with_attempt(record, index, url) do
+    failure = %{
+      "source" => "direct",
+      "error_type" => "transport_failure",
+      "message" => "no",
+      "url" => url,
+      "status" => nil
+    }
+
+    put_in(record, acquisition(index, "attempts"), [failure])
   end
 
   defp issue_opts(root, issues) do
