@@ -436,6 +436,31 @@ pub fn trls_solve_drop_one<'a>(
     }
 }
 
+/// The trust-region step of a fit, `:scipy` or `:minpack_lmpar`.
+#[derive(Clone, Copy, Debug, rustler::NifUnitEnum)]
+pub(crate) enum SubproblemTerm {
+    Scipy,
+    MinpackLmpar,
+}
+
+impl From<SubproblemTerm> for TrustRegionSubproblem {
+    fn from(term: SubproblemTerm) -> Self {
+        match term {
+            SubproblemTerm::Scipy => Self::SciPy,
+            SubproblemTerm::MinpackLmpar => Self::MinpackLmpar,
+        }
+    }
+}
+
+impl From<TrustRegionSubproblem> for SubproblemTerm {
+    fn from(subproblem: TrustRegionSubproblem) -> Self {
+        match subproblem {
+            TrustRegionSubproblem::SciPy => Self::Scipy,
+            _ => Self::MinpackLmpar,
+        }
+    }
+}
+
 fn subproblem_from_str(kind: &str) -> Option<TrustRegionSubproblem> {
     match kind {
         "scipy" => Some(TrustRegionSubproblem::SciPy),

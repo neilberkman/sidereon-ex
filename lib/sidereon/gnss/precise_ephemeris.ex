@@ -186,30 +186,39 @@ defmodule Sidereon.GNSS.PreciseEphemeris do
 
   @doc """
   Evaluate states for parallel satellite and J2000-second arrays.
+
+  An epoch outside the records of its satellite is reported as a gap unless
+  `extrapolate: true` is given.
   """
-  @spec observable_states_at_j2000_s(t(), [String.t()], [number()]) ::
+  @spec observable_states_at_j2000_s(t(), [String.t()], [number()], keyword()) ::
           {:ok, StateBatch.t()} | {:error, term()}
-  def observable_states_at_j2000_s(%__MODULE__{} = source, satellites, epochs_j2000_s) do
-    Interpolant.states_at_j2000_s(source, satellites, epochs_j2000_s)
+  @option_keys [:extrapolate]
+  def observable_states_at_j2000_s(%__MODULE__{} = source, satellites, epochs_j2000_s, opts \\ []) do
+    Interpolant.states_at_j2000_s(source, satellites, epochs_j2000_s, opts)
   end
 
   @doc """
   Evaluate state batches while retaining structured error details for failed
-  rows. Existing `observable_states_at_j2000_s/3` behavior is unchanged.
+  rows. `observable_states_at_j2000_s/4` behavior is unchanged.
   """
-  @spec observable_states_at_j2000_s_detailed(t(), [String.t()], [number()]) ::
+  @spec observable_states_at_j2000_s_detailed(t(), [String.t()], [number()], keyword()) ::
           {:ok, StateBatch.t()} | {:error, term()}
-  def observable_states_at_j2000_s_detailed(%__MODULE__{} = source, satellites, epochs_j2000_s) do
-    Interpolant.states_at_j2000_s_detailed(source, satellites, epochs_j2000_s)
+  @option_keys [:extrapolate]
+  def observable_states_at_j2000_s_detailed(%__MODULE__{} = source, satellites, epochs_j2000_s, opts \\ []) do
+    Interpolant.states_at_j2000_s_detailed(source, satellites, epochs_j2000_s, opts)
   end
 
   @doc """
   Evaluate states for many satellites at one shared J2000-second epoch.
+
+  An epoch outside the records of a satellite is reported as a gap unless
+  `extrapolate: true` is given.
   """
-  @spec observable_states_at_shared_j2000_s(t(), [String.t()], number()) ::
+  @spec observable_states_at_shared_j2000_s(t(), [String.t()], number(), keyword()) ::
           {:ok, StateBatch.t()} | {:error, term()}
-  def observable_states_at_shared_j2000_s(%__MODULE__{} = source, satellites, epoch_j2000_s) do
-    Interpolant.states_at_shared_j2000_s(source, satellites, epoch_j2000_s)
+  @option_keys [:extrapolate]
+  def observable_states_at_shared_j2000_s(%__MODULE__{} = source, satellites, epoch_j2000_s, opts \\ []) do
+    Interpolant.states_at_shared_j2000_s(source, satellites, epoch_j2000_s, opts)
   end
 
   @doc """

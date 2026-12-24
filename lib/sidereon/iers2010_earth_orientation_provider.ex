@@ -13,7 +13,11 @@ defmodule Sidereon.Iers2010EarthOrientationProvider do
     @moduledoc """
     Daily Earth orientation at midnight UTC MJD. Polar motion and celestial pole
     offsets are in arcseconds, UT1−UTC and excess length of day are in seconds,
-    and optional polar rates are in radians per second. This struct compares by value.
+    and optional polar rates are in radians per second. A length of day or a
+    celestial pole offset that the source does not state is `nil`. The provider takes
+    a missing length of day from the neighbouring UT1−UTC values. It has no source
+    for missing pole offsets and refuses an epoch on or next to such a sample, naming
+    `dx_arcsec, dy_arcsec`. This struct compares by value.
     """
     @enforce_keys [:mjd_utc, :xp_arcsec, :yp_arcsec, :ut1_minus_utc_s, :lod_s, :dx_arcsec, :dy_arcsec]
     defstruct [:mjd_utc, :xp_arcsec, :yp_arcsec, :ut1_minus_utc_s, :lod_s, :dx_arcsec, :dy_arcsec, :pole_rates_rad_s]
@@ -23,9 +27,9 @@ defmodule Sidereon.Iers2010EarthOrientationProvider do
             xp_arcsec: float(),
             yp_arcsec: float(),
             ut1_minus_utc_s: float(),
-            lod_s: float(),
-            dx_arcsec: float(),
-            dy_arcsec: float(),
+            lod_s: float() | nil,
+            dx_arcsec: float() | nil,
+            dy_arcsec: float() | nil,
             pole_rates_rad_s: {float(), float()} | nil
           }
   end

@@ -396,11 +396,12 @@ defmodule Sidereon.GNSS.ConstellationTest do
       refute unusufn.status.usable?
     end
 
-    test "keeps the legacy parser's pre-existing UNUSUFN behavior" do
+    test "counts an active UNUSUFN notice and no forecast without an evaluation time" do
       assert {:ok, rows} = Constellation.parse_navcen_html(navcen_forecast_html())
 
-      refute Enum.find(rows, &(&1.prn == 7)).usable?
-      assert Enum.find(rows, &(&1.prn == 20)).usable?
+      refute Enum.find(rows, &(&1.prn == 20)).usable?
+      # A forecast; there is no time to compare it with.
+      assert Enum.find(rows, &(&1.prn == 7)).usable?
     end
 
     test "distinguishes invalid HTML and evaluation-time arguments" do

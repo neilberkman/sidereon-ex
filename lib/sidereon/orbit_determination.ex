@@ -209,8 +209,11 @@ defmodule Sidereon.OrbitDetermination do
     setting, or a keyword list with the settings to change. `abs_tol` and
     `rel_tol` set the tolerance of that name in either. A `nil` value and a
     setting not stated keep the default of `sidereon-core`: `1.0e-9` for
-    `abs_tol` and `1.0e-12` for `rel_tol`. DP853 derives its relative tolerances
-    from `abs_tol`; only DP54 reads `rel_tol`.
+    `abs_tol`, `1.0e-12` for `rel_tol`, `500` for `max_nfev` and `3` for
+    `min_ledger_samples`. DP853, which runs where no integrator is stated, derives
+    its relative tolerances from `abs_tol` and selects its first step itself. With
+    it a stated `rel_tol` or `initial_step` other than the default is refused, and
+    with RK4 a stated `abs_tol`, `rel_tol`, `min_step` or `max_step`.
 
     `integrator: :dp54` selects Dormand–Prince 5(4) and `integrator: :rk4`
     selects RK4, unless `integrator_options` name a method. With neither, the
@@ -229,8 +232,8 @@ defmodule Sidereon.OrbitDetermination do
               forces: [:earth_phase_a],
               abs_tol: nil,
               rel_tol: nil,
-              max_nfev: 500,
-              min_ledger_samples: 3,
+              max_nfev: nil,
+              min_ledger_samples: nil,
               integrator: nil,
               integrator_options: nil,
               gtol: nil,
@@ -249,8 +252,8 @@ defmodule Sidereon.OrbitDetermination do
             forces: [atom() | String.t()],
             abs_tol: number() | nil,
             rel_tol: number() | nil,
-            max_nfev: pos_integer(),
-            min_ledger_samples: non_neg_integer(),
+            max_nfev: pos_integer() | nil,
+            min_ledger_samples: non_neg_integer() | nil,
             integrator: :dp54 | :rk4 | nil,
             integrator_options: IntegratorOptions.t() | keyword() | nil,
             gtol: number() | nil,
@@ -271,10 +274,11 @@ defmodule Sidereon.OrbitDetermination do
 
     @doc """
     Build options selecting the damped finite-difference trust-region estimator
-    with `linear_solve` (`:owned_gaussian_first_tie` by default, or `:nalgebra_lu`).
+    with `linear_solve` (`:owned_gaussian_first_tie`, the default of `sidereon-core`, or
+    `:nalgebra_lu`).
     """
-    @spec trust_region(linear_solve()) :: t()
-    def trust_region(linear_solve \\ :owned_gaussian_first_tie) do
+    @spec trust_region(linear_solve() | nil) :: t()
+    def trust_region(linear_solve \\ nil) do
       %__MODULE__{estimator: :trust_region, linear_solve: linear_solve}
     end
   end
@@ -291,6 +295,10 @@ defmodule Sidereon.OrbitDetermination do
   @type satellite_id :: String.t() | {String.t(), pos_integer()} | {atom(), pos_integer()}
   @type validity :: :strict | :permissive
   @type departure :: :before_coverage | :after_coverage | nil
+  @typedoc """
+  Reason a fit gives no result. `{:invalid_input, reason}` is the core's refusal of
+  a setting of the propagation, such as `rel_tol` with a method that does not read it.
+  """
   @type error_reason ::
           :empty_selection
           | :invalid_option
@@ -301,6 +309,7 @@ defmodule Sidereon.OrbitDetermination do
           | :invalid_observation
           | :frame
           | :propagation
+          | {:invalid_input, String.t()}
           | :least_squares
           | :singular_geometry
           | :did_not_converge
@@ -762,6 +771,8 @@ defmodule Sidereon.OrbitDetermination do
   end
 
   defp options_detailed(%OrbitFitOptions{} = opts) do
+    opts = CoreDefaults.fill(opts, :orbit_fit)
+
     with {:ok, forces} <- encode_forces(opts.forces),
          {:ok, abs_tol} <- encode_opt_float(opts.abs_tol, "abs_tol"),
          {:ok, rel_tol} <- encode_opt_float(opts.rel_tol, "rel_tol"),
@@ -817,10 +828,9 @@ defmodule Sidereon.OrbitDetermination do
             linear_solve: Keyword.get(opts, :linear_solve),
             forces: Keyword.get(opts, :forces, [:earth_phase_a]),
             abs_tol: Keyword.get(opts, :abs_tol, tolerance),
-            rel_tol: Keyword.get(opts, :rel_tol, tolerance),
-            max_nfev: Keyword.get(opts, :max_nfev, CoreDefaults.get(:orbit_fit, :max_nfev)),
-            min_ledger_samples:
-              Keyword.get(opts, :min_ledger_samples, CoreDefaults.get(:orbit_fit, :min_ledger_samples)),
+            rel_tol: Keyword.get(opts, :rel_tol, if(dormand_prince_54?(opts), do: tolerance)),
+            max_nfev: Keyword.get(opts, :max_nfev),
+            min_ledger_samples: Keyword.get(opts, :min_ledger_samples),
             integrator: Keyword.get(opts, :integrator),
             integrator_options: Keyword.get(opts, :integrator_options),
             gtol: Keyword.get(opts, :gtol),
@@ -840,6 +850,18 @@ defmodule Sidereon.OrbitDetermination do
   end
 
   defp options_detailed(_opts), do: {:error, {"options", "must be an OrbitFitOptions struct or keyword list"}}
+
+  # Only DP54 has a relative tolerance of its own.
+  defp dormand_prince_54?(opts) do
+    method =
+      case Keyword.get(opts, :integrator_options) do
+        %IntegratorOptions{method: method} -> method
+        settings when is_list(settings) -> if Keyword.keyword?(settings), do: settings[:method]
+        _none -> nil
+      end
+
+    method == :dormand_prince_54 or (method in [nil, :automatic] and opts[:integrator] == :dp54)
+  end
 
   defp encode_forces(forces) when is_list(forces) do
     tokens = Enum.map(forces, &Propagator.force_token/1)

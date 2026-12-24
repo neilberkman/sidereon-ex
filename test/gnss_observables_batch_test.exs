@@ -137,7 +137,8 @@ defmodule Sidereon.GNSS.ObservablesBatchTest do
                0.0,
                nil,
                {"klobuchar", {0.0, 0.0, 0.0, 0.0}, {0.0, 0.0, 0.0, 0.0}},
-               nil
+               nil,
+               false
              )
 
     assert error.family == "ObservablesError"

@@ -39,6 +39,7 @@ defmodule Sidereon.GNSS.SP3 do
   alias Sidereon.GNSS.Distribution.ProductIdentity
   alias Sidereon.GNSS.EphemerisSource
   alias Sidereon.GNSS.ExactCache
+  alias Sidereon.GNSS.OrbitResidualTolerance
   alias Sidereon.GNSS.PreciseEphemeris.Interpolant
   alias Sidereon.GNSS.PreciseEphemeris.StateBatch
   alias Sidereon.GNSS.PreciseEphemerisAccuracySample
@@ -459,8 +460,9 @@ defmodule Sidereon.GNSS.SP3 do
   @doc """
   Return the parsed SP3 epoch grid as seconds since J2000.
 
-  Values count from noon on 2000-01-01 in the product's time scale. UTC and
-  GLO leap records share the scalar timestamp of the following civil boundary.
+  Values count from noon on 2000-01-01 in the product's time scale. A UTC or GLO
+  record in an inserted leap second has the count of the same fraction of the second
+  after it, so the count of the record that follows can be smaller.
   Use `position/4` with a civil label to distinguish those records or
   `civil_epochs_j2000_seconds/1` for a grid that accounts for stepped days.
   """
@@ -565,15 +567,34 @@ defmodule Sidereon.GNSS.SP3 do
       exclusive with a non-nil `:max_speed_m_s`.
     * `:max_speed_m_s` - explicit earth-fixed speed bound in m/s (finite number
       `>= 0.0`), mutually exclusive with a non-nil `:orbit_class`.
-    * `:residual_tolerance_m` - tolerance for the residual check, default
-      `1.0`; `nil` disables it.
+    * `:orbit_residual_tolerance` - the tolerance for the residual check, on by
+      default. It follows the interpolation error of each prediction: `base_m +
+      bound_factor * bound`, with `bound` the largest error an orbit within the
+      limits of the satellite can leave at that epoch. A map or keyword list with
+      any of `:base_m` (default 0.2), `:bound_factor` (1.0), `:maximum_m` (1.0, the
+      largest tolerance a sample passes with), `:systems` and `:satellites` (limits
+      by system or satellite id, `%{"G" => %{min_semi_major_axis_m: 26.5e6,
+      max_eccentricity: 0.03}}`), and `:built_in_limits` (`true`: the limits of the
+      GNSS constellations apply where none are stated).
+    * `:residual_tolerance_m` - one tolerance for every sample instead. The two
+      cannot both have a value. `nil` for either, without a value for the other,
+      disables the check.
     * `:gap_threshold_factor` - hold-out interpolation gap threshold factor
       (default `nil` uses the core default `1.5`).
 
-  Returns `{:ok, report}` where `report` has `:defects`, `:attested?`, and the
-  counts of what was examined, so "checked and clean" stays distinguishable from
-  "not checked". This reports rather than refuses: whether a product with
-  defects is acceptable is the caller's decision.
+  Returns `{:ok, report}` where `report` has `:defects`, `:attested?`, the
+  counts of what was examined, and `:untested`, the samples counted in
+  `:residuals_skipped`, so "checked and clean" stays distinguishable from
+  "not checked". `:attested?` is `true` without defects and without such samples.
+  Each of them is `%{satellite: id, epoch_j2000_s: seconds, reason: reason,
+  tolerance_m: number | nil}` with `reason` `:no_prediction` (too few samples, a
+  short run or a gap), `:outside_nodes` (the prediction would extrapolate),
+  `:tolerance_above_maximum` (with that tolerance) or `:no_orbit_limits`. At 900 s
+  the first and last samples of a GPS run are among them, and at 1800 s nearly all
+  samples of a medium Earth orbit.
+
+  This reports rather than refuses: whether a product with defects is acceptable is
+  the caller's decision.
 
   Each defect has `:kind` (`:duplicate_epoch`, `:single_sample_series`,
   `:unusable_sample`, `:speed_bound` or `:hold_out_residual`), `:satellite`, the summary
@@ -608,7 +629,9 @@ defmodule Sidereon.GNSS.SP3 do
 
   The existing product-wide checks and options are unchanged. The core filters
   their report using the interpolation reach returned by `stencil_extent/1`,
-  retaining both the influencing subset and every product-wide finding.
+  retaining both the influencing subset and every product-wide finding. A window is
+  also refused when a sample that was not judged can influence it;
+  `:untested_influencing` lists those samples as `check_continuity/2` does.
   """
   @spec continuity_verdict(t(), number(), number(), keyword()) ::
           {:ok, map()} | {:error, term()}
@@ -635,17 +658,25 @@ defmodule Sidereon.GNSS.SP3 do
 
   def continuity_verdict(_sp3, _from_j2000_s, _through_j2000_s, _opts), do: {:error, :invalid_continuity_window}
 
-  defp decode_continuity_report({defects, {pairs, residuals, skipped}}) do
+  defp decode_continuity_report({defects, {pairs, residuals, skipped}, attested, untested}) do
     decoded = Enum.map(defects, &decode_continuity_defect/1)
 
     %{
       defects: decoded,
-      attested?: decoded == [],
+      attested?: attested,
       pairs_checked: pairs,
       residuals_checked: residuals,
-      residuals_skipped: skipped
+      residuals_skipped: skipped,
+      untested: Enum.map(untested, &decode_untested_sample/1)
     }
   end
+
+  defp decode_untested_sample(sample), do: Map.update!(sample, :reason, &untested_reason/1)
+
+  defp untested_reason("no_prediction"), do: :no_prediction
+  defp untested_reason("outside_nodes"), do: :outside_nodes
+  defp untested_reason("tolerance_above_maximum"), do: :tolerance_above_maximum
+  defp untested_reason("no_orbit_limits"), do: :no_orbit_limits
 
   # The summary fields every kind fills where it has them, then every field of
   # the defect's kind under the core's name; the NIF leaves the fields of other
@@ -730,7 +761,7 @@ defmodule Sidereon.GNSS.SP3 do
   end
 
   defp decode_window_continuity_verdict(
-         {decision, accepted, influencing_defects, influencing_splices, all_defects, all_splices}
+         {decision, accepted, influencing_defects, influencing_splices, all_defects, all_splices, untested}
        ) do
     %{
       decision: continuity_decision(decision),
@@ -738,27 +769,30 @@ defmodule Sidereon.GNSS.SP3 do
       influencing_defects: Enum.map(influencing_defects, &decode_continuity_defect/1),
       influencing_splices: Enum.map(influencing_splices, &decode_merge_continuity_violation/1),
       all_defects: Enum.map(all_defects, &decode_continuity_defect/1),
-      all_splices: Enum.map(all_splices, &decode_merge_continuity_violation/1)
+      all_splices: Enum.map(all_splices, &decode_merge_continuity_violation/1),
+      untested_influencing: Enum.map(untested, &decode_untested_sample/1)
     }
   end
 
   defp continuity_decision("accept"), do: :accept
   defp continuity_decision("refuse"), do: :refuse
 
-  # `nil` switches these two checks off.
-  @nil_continuity_options [:orbit_class, :residual_tolerance_m]
-  @continuity_option_keys [:orbit_class, :max_speed_m_s, :residual_tolerance_m, :gap_threshold_factor]
+  # `nil` switches these checks off.
+  @nil_continuity_options [:orbit_class, :orbit_residual_tolerance, :residual_tolerance_m]
+  @continuity_option_keys [
+    :orbit_class,
+    :orbit_residual_tolerance,
+    :max_speed_m_s,
+    :residual_tolerance_m,
+    :gap_threshold_factor
+  ]
 
   defp normalize_continuity_options(opts) when is_list(opts) do
     if Keyword.keyword?(opts) do
       case OptionKeys.only(opts, @continuity_option_keys, @nil_continuity_options) do
         {:ok, opts} ->
           with {:ok, orbit_class, max_speed_m_s} <- normalize_continuity_speed_bound(opts),
-               {:ok, tolerance} <-
-                 normalize_continuity_nonnegative_bound(
-                   Keyword.get(opts, :residual_tolerance_m, 1.0),
-                   :residual_tolerance_m
-                 ),
+               {:ok, tolerance} <- normalize_residual_tolerance(opts),
                {:ok, gap_factor} <- normalize_continuity_gap_factor(Keyword.get(opts, :gap_threshold_factor)) do
             {:ok, orbit_class, max_speed_m_s, tolerance, gap_factor}
           end
@@ -772,6 +806,37 @@ defmodule Sidereon.GNSS.SP3 do
   end
 
   defp normalize_continuity_options(opts), do: {:error, {:bad_continuity_options, opts}}
+
+  # One number for every sample, the map of the tolerance that follows the orbit, or
+  # `nil` for no residual check.
+  defp normalize_residual_tolerance(opts) do
+    flat = Keyword.get(opts, :residual_tolerance_m)
+    orbit = Keyword.get(opts, :orbit_residual_tolerance)
+
+    cond do
+      flat != nil and orbit != nil ->
+        {:error,
+         {:continuity_options,
+          %{field: :residual_tolerance_m, value: inspect(flat), reason: :conflicting_residual_tolerance}}}
+
+      orbit != nil ->
+        normalize_orbit_tolerance(orbit)
+
+      flat != nil ->
+        normalize_continuity_nonnegative_bound(flat, :residual_tolerance_m)
+
+      Keyword.has_key?(opts, :residual_tolerance_m) or Keyword.has_key?(opts, :orbit_residual_tolerance) ->
+        {:ok, nil}
+
+      true ->
+        {:ok, OrbitResidualTolerance.default()}
+    end
+  end
+
+  defp normalize_orbit_tolerance(options) do
+    with {:error, field} <- OrbitResidualTolerance.normalize(options),
+         do: {:error, {:continuity_options, %{field: field, value: inspect(options), reason: :invalid}}}
+  end
 
   defp normalize_continuity_speed_bound(opts) do
     has_orbit_class? = Keyword.has_key?(opts, :orbit_class)
@@ -1274,7 +1339,7 @@ defmodule Sidereon.GNSS.SP3 do
   def interpolate(%__MODULE__{} = sp3, sat_id, epochs_j2000_s, opts \\ [])
       when is_binary(sat_id) and is_list(epochs_j2000_s) do
     satellites = List.duplicate(sat_id, length(epochs_j2000_s))
-    Interpolant.states_at_j2000_s(sp3, satellites, epochs_j2000_s, Keyword.put_new(opts, :extrapolate, false))
+    Interpolant.states_at_j2000_s(sp3, satellites, epochs_j2000_s, opts)
   end
 
   @doc """
@@ -1286,8 +1351,9 @@ defmodule Sidereon.GNSS.SP3 do
   file's own time scale.
 
   By default, epochs outside the parsed SP3 node coverage return
-  `{:error, :outside_coverage}`. Pass `extrapolate: true` to opt into the
-  underlying evaluator's extrapolation of up to 900 seconds at either end.
+  `{:error, :outside_coverage}`, and epochs outside the records of the satellite
+  `{:error, :epoch_out_of_range}`. Pass `extrapolate: true` to extrapolate by up to
+  900 seconds at either end, with errors of up to decimetres.
 
   The default spans irregular intervals when all eleven selected epochs have
   orbit data. At satellite outages or with an explicit gap policy, the
@@ -1301,8 +1367,9 @@ defmodule Sidereon.GNSS.SP3 do
   @option_keys [:extrapolate]
   def position(%__MODULE__{handle: handle}, sat_id, epoch, opts \\ []) when is_binary(sat_id) do
     with {:ok, system_letter, prn} <- Types.parse_sat_id(sat_id),
-         {:ok, civil} <- Time.civil_fields(epoch) do
-      case NIF.sp3_position(handle, system_letter, prn, civil, extrapolate?(opts)) do
+         {:ok, civil} <- Time.civil_fields(epoch),
+         {:ok, extrapolate} <- CoreDefaults.extrapolate(opts) do
+      case NIF.sp3_position(handle, system_letter, prn, civil, extrapolate) do
         {x_m, y_m, z_m, clock} ->
           # `clock` is already `nil` (no estimate) or a float (seconds).
           {:ok, %State{x_m: x_m, y_m: y_m, z_m: z_m, clock_s: clock}}
@@ -1318,13 +1385,22 @@ defmodule Sidereon.GNSS.SP3 do
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sp3_position)
   end
 
-  @doc "Interpolate an SP3 state at an exact query without converting it to a civil float."
-  @spec position_at_epoch_query(t(), String.t(), ExactEpochQuery.t()) ::
+  @doc """
+  Interpolate an SP3 state at an exact query without converting it to a civil float.
+
+  A query outside the records of the satellite returns
+  `{:error, :epoch_out_of_range}` unless `extrapolate: true` is given.
+  """
+  @spec position_at_epoch_query(t(), String.t(), ExactEpochQuery.t(), keyword()) ::
           {:ok, State.t()} | {:error, term()}
-  def position_at_epoch_query(%__MODULE__{handle: handle}, sat_id, %ExactEpochQuery{handle: query})
+  @option_keys [:extrapolate]
+  def position_at_epoch_query(sp3, sat_id, query, opts \\ [])
+
+  def position_at_epoch_query(%__MODULE__{handle: handle}, sat_id, %ExactEpochQuery{handle: query}, opts)
       when is_binary(sat_id) do
-    with {:ok, system_letter, prn} <- Types.parse_sat_id(sat_id) do
-      case NIF.sp3_position_at_epoch_query(handle, system_letter, prn, query) do
+    with {:ok, system_letter, prn} <- Types.parse_sat_id(sat_id),
+         {:ok, extrapolate} <- CoreDefaults.extrapolate(opts) do
+      case NIF.sp3_position_at_epoch_query(handle, system_letter, prn, query, extrapolate) do
         {x_m, y_m, z_m, clock} -> {:ok, %State{x_m: x_m, y_m: y_m, z_m: z_m, clock_s: clock}}
         {:error, _} = error -> error
         other -> {:error, other}
@@ -1334,18 +1410,26 @@ defmodule Sidereon.GNSS.SP3 do
     error in ErlangError -> NifCall.error(error, __STACKTRACE__, :sp3_position_at_epoch_query)
   end
 
-  def position_at_epoch_query(_sp3, _satellite, _query), do: {:error, :invalid_exact_epoch_query}
+  def position_at_epoch_query(_sp3, _satellite, _query, _opts), do: {:error, :invalid_exact_epoch_query}
 
   @doc """
   Interpolate the state of `sat_id` at an `Sidereon.GNSS.Time.RtklibEpoch`
   using RTKLIB `pephpos` time-series interpolation.
 
+  An epoch outside the records of the satellite returns
+  `{:error, :epoch_out_of_range}` unless `extrapolate: true` is given; `pephpos`
+  extrapolates up to 900 seconds.
+
   Returns `{:ok, %Sidereon.GNSS.SP3.State{}}` or `{:error, reason}`.
   """
-  @spec position_rtklib(t(), String.t(), RtklibEpoch.t()) :: {:ok, State.t()} | {:error, term()}
-  def position_rtklib(%__MODULE__{handle: handle}, sat_id, %RtklibEpoch{handle: epoch}) when is_binary(sat_id) do
-    with {:ok, system_letter, prn} <- Types.parse_sat_id(sat_id) do
-      case NIF.sp3_position_rtklib(handle, system_letter, prn, epoch) do
+  @spec position_rtklib(t(), String.t(), RtklibEpoch.t(), keyword()) :: {:ok, State.t()} | {:error, term()}
+  @option_keys [:extrapolate]
+  def position_rtklib(sp3, sat_id, epoch, opts \\ [])
+
+  def position_rtklib(%__MODULE__{handle: handle}, sat_id, %RtklibEpoch{handle: epoch}, opts) when is_binary(sat_id) do
+    with {:ok, system_letter, prn} <- Types.parse_sat_id(sat_id),
+         {:ok, extrapolate} <- CoreDefaults.extrapolate(opts) do
+      case NIF.sp3_position_rtklib(handle, system_letter, prn, epoch, extrapolate) do
         {:ok, state} -> {:ok, struct!(State, state)}
         {:error, _} = err -> err
         other -> {:error, other}
@@ -1355,7 +1439,7 @@ defmodule Sidereon.GNSS.SP3 do
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sp3_position_rtklib)
   end
 
-  def position_rtklib(_sp3, _sat_id, _epoch), do: {:error, :invalid_rtklib_epoch}
+  def position_rtklib(_sp3, _sat_id, _epoch, _opts), do: {:error, :invalid_rtklib_epoch}
 
   @doc """
   Resolve the signal transmit epoch and interpolated satellite state at
@@ -1675,8 +1759,7 @@ defmodule Sidereon.GNSS.SP3 do
     * `:helmert`: enable catalog Helmert reconciliation for known ITRF/IGS
       labels
     * `:verify_continuity`: `false` (default), `true` for the standard options,
-      or continuity options with `:orbit_class` and `:residual_tolerance_m`,
-      where `nil` disables the check as in `check_continuity/2`
+      or the options of `check_continuity/2`, where `nil` disables a check too
     * `:provenance`: `nil` (default, none recorded), `:summary` or `:full`
   """
   @spec merge([t()], keyword()) :: {:ok, t(), map()} | {:error, term()}
@@ -1795,7 +1878,7 @@ defmodule Sidereon.GNSS.SP3 do
   10-nanosecond tick and under-100000-second interval validation. The returned
   `:merge_policy` records every option, including `:verify_continuity` (`nil`
   or `%{orbit_class: ..., residual_tolerance_m: ..., gap_threshold_factor:
-  ...}`) and `:provenance` (`nil`, `"summary"` or `"full"`), which change
+  ...}`, with `:max_speed_m_s` and `:orbit_residual_tolerance` where these apply) and `:provenance` (`nil`, `"summary"` or `"full"`), which change
   neither the merged product nor the stable identity.
   """
   @spec merge_input_identity([map()], keyword()) :: {:ok, map()} | {:error, term()}
@@ -1804,7 +1887,7 @@ defmodule Sidereon.GNSS.SP3 do
   def merge_input_identity(contributors, opts) when is_list(contributors) do
     with {:ok, encoded} <- encode_merge_contributors(contributors),
          {:ok, policy} <- normalize_merge_policy(opts),
-         :ok <- validate_core_identity_interval(policy.epoch_interval_s) do
+         :ok <- validate_core_policy(policy) do
       result =
         NIF.sp3_merge_input_identity(
           encoded,
@@ -1856,7 +1939,7 @@ defmodule Sidereon.GNSS.SP3 do
   @spec validate_identity_policy(keyword()) :: :ok | {:error, term()}
   def validate_identity_policy(opts) do
     with {:ok, policy} <- normalize_merge_policy(opts) do
-      validate_core_identity_interval(policy.epoch_interval_s)
+      with :ok <- precedence_scope_in_use(policy), do: validate_core_policy(policy)
     end
   end
 
@@ -2338,21 +2421,15 @@ defmodule Sidereon.GNSS.SP3 do
   # to report.
   defp continuity_policy_map(nil), do: nil
 
-  defp continuity_policy_map({orbit_class, nil, residual_tolerance_m, gap_threshold_factor}) do
-    %{
+  defp continuity_policy_map({orbit_class, max_speed_m_s, tolerance, gap_threshold_factor}) do
+    policy = %{
       orbit_class: orbit_class,
-      residual_tolerance_m: residual_tolerance_m,
+      residual_tolerance_m: if(is_float(tolerance), do: tolerance),
       gap_threshold_factor: gap_threshold_factor
     }
-  end
 
-  defp continuity_policy_map({orbit_class, max_speed_m_s, residual_tolerance_m, gap_threshold_factor}) do
-    %{
-      orbit_class: orbit_class,
-      max_speed_m_s: max_speed_m_s,
-      residual_tolerance_m: residual_tolerance_m,
-      gap_threshold_factor: gap_threshold_factor
-    }
+    policy = if max_speed_m_s, do: Map.put(policy, :max_speed_m_s, max_speed_m_s), else: policy
+    if is_map(tolerance), do: Map.put(policy, :orbit_residual_tolerance, tolerance), else: policy
   end
 
   @merge_policy_keys [
@@ -2473,17 +2550,15 @@ defmodule Sidereon.GNSS.SP3 do
 
   defp normalize_epoch_interval(_value), do: {:error, {:invalid_merge_policy, :epoch_interval_s}}
 
-  # Ask the core's identity validator to check the same exact tick interval
-  # and specification range before data acquisition begins.
-  defp validate_core_identity_interval(value) do
-    case NIF.sp3_validate_merge_target_interval(value) do
-      {:ok, {}} -> :ok
-      :ok -> :ok
+  # Ask the core to check the tick interval, the specification range and the
+  # continuity settings before data acquisition begins.
+  defp validate_core_policy(policy) do
+    case NIF.sp3_validate_merge_policy(policy.epoch_interval_s, policy.verify_continuity) do
+      {} -> :ok
       {:error, _reason} = error -> error
-      other -> {:error, {:invalid_merge_input_identity, other}}
     end
   rescue
-    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sp3_validate_merge_target_interval)
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sp3_validate_merge_policy)
   end
 
   defp json_safe_number(value) when is_float(value) do
@@ -2680,7 +2755,4 @@ defmodule Sidereon.GNSS.SP3 do
 
   defp canonical_zero(value) when value == 0.0, do: 0.0
   defp canonical_zero(value), do: value
-
-  defp extrapolate?(opts) when is_list(opts), do: Keyword.get(opts, :extrapolate, false) == true
-  defp extrapolate?(_opts), do: false
 end

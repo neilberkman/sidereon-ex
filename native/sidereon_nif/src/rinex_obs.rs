@@ -483,8 +483,8 @@ fn rinex_obs_epochs(handle: ResourceArc<RinexObsResource>) -> Vec<ObsEpochTerm> 
 }
 
 /// Single-frequency pseudoranges for one epoch (by index), with an optional
-/// per-system code override map `[{"G", ["C1C"]}, ...]` (an empty list uses the
-/// crate's version-aware defaults).
+/// per-system code list `[{"G", ["C1C"]}, ...]`. `nil` uses the crate's
+/// version-aware defaults; an empty list names no system and gives no row.
 ///
 /// Returns `{:ok, [{"G01", range_m}, ...]}` (exactly the solver's input shape),
 /// `{:error, :epoch_out_of_range}` or `{:error, {:unknown_system, letter}}`.
@@ -493,16 +493,20 @@ fn rinex_obs_pseudoranges<'a>(
     env: Env<'a>,
     handle: ResourceArc<RinexObsResource>,
     epoch_index: usize,
-    overrides: Vec<(String, Vec<String>)>,
+    overrides: Option<Vec<(String, Vec<String>)>>,
 ) -> Term<'a> {
     let Some(epoch) = handle.obs.epochs.get(epoch_index) else {
         return (atoms::error(), atoms::epoch_out_of_range()).encode(env);
     };
 
-    // An empty override list uses the crate's version-aware defaults across all
-    // systems; a non-empty override list defines the policy on its own (only the
-    // listed systems are extracted), so a GPS-only request never pulls in, say,
-    // GLONASS satellites that a later correction cannot model.
+    let Some(overrides) = stated_codes(overrides) else {
+        return no_rows(env);
+    };
+
+    // Without a stated list the crate's version-aware defaults apply across all
+    // systems; a stated list defines the policy on its own (only the listed
+    // systems are extracted), so a GPS-only request never pulls in, say, GLONASS
+    // satellites that a later correction cannot model.
     let policy = if overrides.is_empty() {
         match SignalPolicy::default_for(handle.obs.header.version) {
             Ok(policy) => policy,
@@ -540,19 +544,22 @@ fn rinex_obs_pseudoranges<'a>(
 /// Returns `{:ok, [{"G01", [{"C1C", kind, units, value | nil, lli | nil,
 /// ssi | nil}, ...]}, ...]}`, `{:error, :epoch_out_of_range}` or
 /// `{:error, {:unknown_system, letter}}`. `overrides` is an optional
-/// per-system code filter `[{"G", ["L1C", "L2W"]}, ...]`: an empty list crosses
-/// every code for every satellite, while a non-empty list restricts the result
-/// to the listed systems only, and, within a listed system, to the listed codes
-/// (an empty code list keeps all of that system's codes).
+/// per-system code filter `[{"G", ["L1C", "L2W"]}, ...]`: `nil` crosses every
+/// code for every satellite, while a list restricts the result to the listed
+/// systems only, so an empty one gives no row, and, within a listed system, to
+/// the listed codes (an empty code list keeps all of that system's codes).
 #[rustler::nif(schedule = "DirtyCpu")]
 fn rinex_obs_values<'a>(
     env: Env<'a>,
     handle: ResourceArc<RinexObsResource>,
     epoch_index: usize,
-    overrides: Vec<(String, Vec<String>)>,
+    overrides: Option<Vec<(String, Vec<String>)>>,
 ) -> Term<'a> {
     let Some(epoch) = handle.obs.epochs.get(epoch_index) else {
         return (atoms::error(), atoms::epoch_out_of_range()).encode(env);
+    };
+    let Some(overrides) = stated_codes(overrides) else {
+        return no_rows(env);
     };
     let filter = match decode_observation_filter(overrides) {
         Ok(filter) => filter,
@@ -571,10 +578,13 @@ fn rinex_obs_cycle_slips<'a>(
     env: Env<'a>,
     handle: ResourceArc<RinexObsResource>,
     epoch_index: usize,
-    overrides: Vec<(String, Vec<String>)>,
+    overrides: Option<Vec<(String, Vec<String>)>>,
 ) -> Term<'a> {
     let Some(epoch) = handle.obs.epochs.get(epoch_index) else {
         return (atoms::error(), atoms::epoch_out_of_range()).encode(env);
+    };
+    let Some(overrides) = stated_codes(overrides) else {
+        return no_rows(env);
     };
     let filter = match decode_observation_filter(overrides) {
         Ok(filter) => filter,
@@ -601,10 +611,13 @@ fn rinex_obs_phases<'a>(
     env: Env<'a>,
     handle: ResourceArc<RinexObsResource>,
     epoch_index: usize,
-    overrides: Vec<(String, Vec<String>)>,
+    overrides: Option<Vec<(String, Vec<String>)>>,
 ) -> Term<'a> {
     let Some(epoch) = handle.obs.epochs.get(epoch_index) else {
         return (atoms::error(), atoms::epoch_out_of_range()).encode(env);
+    };
+    let Some(overrides) = stated_codes(overrides) else {
+        return no_rows(env);
     };
     let filter = match decode_observation_filter(overrides) {
         Ok(filter) => filter,
@@ -686,6 +699,20 @@ fn rinex_obs_band_frequency_hz<'a>(
         Some(freq) => freq.encode(env),
         None => rustler::types::atom::nil().encode(env),
     }
+}
+
+/// The codes of a call in the core's form, where an empty list is a filter that
+/// is not stated. `None` is a stated list without a system, which selects nothing.
+fn stated_codes(codes: Option<Vec<(String, Vec<String>)>>) -> Option<Vec<(String, Vec<String>)>> {
+    match codes {
+        None => Some(Vec::new()),
+        Some(codes) if codes.is_empty() => None,
+        stated => stated,
+    }
+}
+
+fn no_rows(env: Env<'_>) -> Term<'_> {
+    (atoms::ok(), Vec::<Term<'_>>::new()).encode(env)
 }
 
 fn labelled_rows<'a>(

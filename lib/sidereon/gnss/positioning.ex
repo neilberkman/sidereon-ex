@@ -106,7 +106,10 @@ defmodule Sidereon.GNSS.Positioning do
     satellites; the former are the estimator's code variances in square metres,
     while the latter are inverse variances and include final Huber factors when
     robust reweighting is enabled. `used_sats` are the
-    contributing satellite id strings (e.g. `"G01"`); `rejected_sats` pairs each
+    contributing satellite id strings (e.g. `"G01"`). `extrapolated_sats` are those
+    of them whose orbit or clock was extrapolated past the records of the SP3
+    product, which the solves allow for up to 900 seconds and where the orbit
+    error can reach decimetres. `rejected_sats` pairs each
     excluded satellite id with its reason. `:non_finite_pseudorange` and
     `:non_positive_pseudorange` identify invalid measurements.
     `rtklib_single_clock_dop` contains RTKLIB shared-clock DOP, independently
@@ -160,7 +163,8 @@ defmodule Sidereon.GNSS.Positioning do
       :used_sats,
       :rejected_sats,
       :metadata,
-      estpos_residuals: nil
+      estpos_residuals: nil,
+      extrapolated_sats: []
     ]
 
     @typedoc "Receiver ECEF position in metres."
@@ -252,6 +256,7 @@ defmodule Sidereon.GNSS.Positioning do
             pseudorange_variances_m2: [float()] | nil,
             weights: [float()] | nil,
             used_sats: [String.t()],
+            extrapolated_sats: [String.t()],
             rejected_sats: [{String.t(), rejection_reason()}],
             metadata: metadata()
           }
@@ -326,6 +331,7 @@ defmodule Sidereon.GNSS.Positioning do
             state_covariance: [[float()]],
             residuals_m_s: %{String.t() => float()},
             used_sats: [String.t()],
+            extrapolated_sats: [String.t()],
             n_satellites: non_neg_integer()
           }
 
@@ -634,7 +640,10 @@ defmodule Sidereon.GNSS.Positioning do
       `prange` does, or `:ionosphere_free`, to which none applies. Any other
       value returns `{:error, {:invalid_option, :pseudorange_code}}`.
     * `:qzss_clock` - `:gps` (default) or `:separate` receiver-clock grouping.
-    * `:troposphere_model` - `:saastamoinen_niell` (default) or `:rtklib`.
+    * `:troposphere_model` - `:saastamoinen_niell` (default), the Saastamoinen
+      zenith delay with the Niell mapping, which reads the surface values above,
+      or `:rtklib`, the model of RTKLIB `tropmodel`. Without stated surface values
+      the first takes the standard atmosphere at the height of the receiver.
     * `:max_gdop` - optional positive shared-clock GDOP ceiling (unset by default); rejection is `{:degenerate_geometry_gdop, gdop}`.
     * `:max_pdop` - optional positive PDOP ceiling. When set, a fix whose
       geometry is rank-deficient or whose PDOP exceeds the ceiling is refused
@@ -668,7 +677,8 @@ defmodule Sidereon.GNSS.Positioning do
       (`redundancy >= 1`) converged fix, so no hardcoded prior is needed.
       Accepts `true` (the default seed count), a positive integer seed count, or
       a keyword list `[seeds: n]`. Each seed is one extra crate solve, so the
-      cost scales with the seed count; leave it off on the hot path where a good
+      cost scales with the seed count, of which there may be 10,000; leave it off
+      on the hot path where a good
       prior is known. Composes with the integrity gates (including `:max_pdop`)
       per candidate. A non-positive or non-integer value returns
       `{:error, {:invalid_option, :coarse_search}}`.
@@ -1057,11 +1067,12 @@ defmodule Sidereon.GNSS.Positioning do
   `:nequick_g_arithmetic` and Huber options from `solve/4`, plus `:earth_rotation`:
   `:range_derivative` (default), the exact time derivative of the Sagnac range term, or
   `:rtklib_resdop`, the term of RTKLIB's `resdop`.
-  The core solve behind this entry takes no limits, start search or fault
-  exclusion: `:max_pdop`, `:max_gdop`, `:min_plausible_radius_m`,
-  `:max_plausible_radius_m`, `:max_converged_residual_rms_m`, `:coarse_search`
-  and `:robust` give `{:error, {:unsupported_option, key}}`, and an unknown
-  option gives `{:error, {:invalid_option, key}}`.
+  `:max_pdop`, `:max_gdop`, `:min_plausible_radius_m`,
+  `:max_plausible_radius_m`, `:max_converged_residual_rms_m` and
+  `:coarse_search` apply to the position as in `solve/4`; a refused position
+  returns its error without a velocity. The fault exclusion of `:robust` is not
+  part of this solve and gives `{:error, {:unsupported_option, :robust}}`. An
+  unknown option gives `{:error, {:invalid_option, key}}`.
   """
   @spec solve_with_doppler(
           SP3.t() | Broadcast.t(),
@@ -1100,10 +1111,11 @@ defmodule Sidereon.GNSS.Positioning do
   `huber: true`), `:glonass_channels`, `:pseudorange_code`, `:qzss_clock`,
   `:troposphere_model`, `:nequick_g_arithmetic`,
   `:beidou_if_bias_corrected`, and `:galileo_ionosphere`
-  (broadcast sources only). Policy and robust-FDE options (`:max_pdop`,
-  `:max_gdop`, `:coarse_search`, `:robust`, `:noise_model`) are not run by this
-  primitive and return `{:error, {:unsupported_option, key}}`; unknown or
-  inactive options return `{:error, {:invalid_option, key}}`.
+  (broadcast sources only). `:max_pdop`, `:max_gdop`, `:min_plausible_radius_m`,
+  `:max_plausible_radius_m`, `:max_converged_residual_rms_m` and
+  `:coarse_search` apply as in `solve/4`. The fault exclusion of `:robust` is not
+  part of this solve and returns `{:error, {:unsupported_option, :robust}}`;
+  unknown or inactive options return `{:error, {:invalid_option, key}}`.
   """
   @spec solve_with_placement_pseudoranges(
           SP3.t() | Broadcast.t(),
@@ -1168,17 +1180,20 @@ defmodule Sidereon.GNSS.Positioning do
   `{:error, {:precise, reason}}` / `{:error, {:broadcast, reason}}` where `reason`
   is the SPP solve error from the path that failed.
 
-  The fallback solve of the core takes no limits, start search or fault
-  exclusion: `:max_pdop`, `:max_gdop`, `:min_plausible_radius_m`,
-  `:max_plausible_radius_m`, `:max_converged_residual_rms_m`, `:coarse_search`
-  and `:robust` are refused with `{:error, {:unsupported_option, key}}`.
+  `:max_pdop`, `:max_gdop`, `:min_plausible_radius_m`,
+  `:max_plausible_radius_m`, `:max_converged_residual_rms_m` and
+  `:coarse_search` apply to the solve on either source as in `solve/4`. A precise
+  fix that a limit refuses is `{:error, {:precise, reason}}`, from a stale product
+  too: broadcast is not tried in its place. The fault exclusion of `:robust` is
+  refused with `{:error, {:unsupported_option, :robust}}`.
   """
   @spec solve_with_fallback([SP3.t()], Broadcast.t(), [observation()], epoch(), keyword()) ::
           {:ok, SourcedSolution.t()} | {:error, term()}
   @option_keys [:policy | @exact_epoch_options]
   def solve_with_fallback(precise, %Broadcast{} = broadcast, observations, epoch, opts \\ [])
       when is_list(precise) and is_list(observations) do
-    with :ok <- refuse_stated(opts, @solve_policy_options -- [:huber]),
+    with :ok <- refuse_stated(opts, [:robust]),
+         {:ok, limits, coarse_search_seeds} <- solve_policy(opts),
          {:ok, robust} <- optional_huber_tuple(opts),
          {:ok, policy} <- staleness_policy(Keyword.get_lazy(opts, :policy, &Staleness.Policy.default/0)),
          {:ok, observations} <- normalize_observations(observations),
@@ -1205,7 +1220,7 @@ defmodule Sidereon.GNSS.Positioning do
         Keyword.get(opts, :pressure_hpa, Constants.surface_met_pressure_hpa()) / 1.0,
         Keyword.get(opts, :temperature_k, Constants.surface_met_temperature_k()) / 1.0,
         Keyword.get(opts, :relative_humidity, Constants.surface_met_relative_humidity()) / 1.0,
-        Keyword.get(opts, :with_geodetic, true),
+        Keyword.get(opts, :with_geodetic, CoreDefaults.get(:positioning, :with_geodetic)),
         policy.max_staleness_s,
         glonass_channels,
         pseudorange_code,
@@ -1213,7 +1228,9 @@ defmodule Sidereon.GNSS.Positioning do
         troposphere_model,
         broadcast_nequick(opts),
         extra_iono,
-        robust
+        robust,
+        limits,
+        coarse_search_seeds
       ]
 
       NIF
@@ -1279,7 +1296,7 @@ defmodule Sidereon.GNSS.Positioning do
   def solve_batch(%SP3{} = source, requests, opts) when is_list(requests) do
     robust? = Keyword.get(opts, :robust, false)
     huber? = Keyword.get(opts, :huber, false)
-    parallel? = Keyword.get(opts, :parallel, true)
+    parallel? = Keyword.get(opts, :parallel, CoreDefaults.get(:batch, :parallel))
     coarse = coarse_search_count(Keyword.get(opts, :coarse_search))
     huber_opt_error = if huber? == true, do: invalid_huber_opt(opts)
     epoch_error = Enum.find_value(requests, &epoch_option_error(&1, opts))
@@ -1303,9 +1320,6 @@ defmodule Sidereon.GNSS.Positioning do
       robust? and huber? ->
         {:error, {:incompatible_options, [:robust, :huber]}}
 
-      robust? and is_integer(coarse) ->
-        {:error, {:incompatible_options, [:coarse_search, :robust]}}
-
       epoch_error != nil ->
         epoch_error
 
@@ -1324,7 +1338,12 @@ defmodule Sidereon.GNSS.Positioning do
   # the thread pool, which one of them may repeat.
   defp epoch_option_error({_observations, _epoch, epoch_opts}, opts) when is_list(epoch_opts) do
     with :ok <- OptionKeys.check(epoch_opts, [:parallel | @solve_options], false),
-         :ok <- OptionKeys.idle(epoch_opts, [parallel: Keyword.get(opts, :parallel, true)], :unsupported_option),
+         :ok <-
+           OptionKeys.idle(
+             epoch_opts,
+             [parallel: Keyword.get(opts, :parallel, CoreDefaults.get(:batch, :parallel))],
+             :unsupported_option
+           ),
          combined = Keyword.merge(opts, epoch_opts),
          nil <- inactive_option(epoch_opts, combined[:huber] == true, combined[:robust] == true) do
       nil
@@ -1390,7 +1409,9 @@ defmodule Sidereon.GNSS.Positioning do
   defp run_batch(source, requests, opts, coarse, parallel?) do
     with {:ok, validation_tuple} <- validation_policy_options(opts),
          {:ok, _models} <- epoch_model_options(common_options(opts, epochs_options(requests))),
-         base_policy = {Keyword.get(opts, :with_geodetic, true), huber_arg(opts), validation_tuple, coarse},
+         base_policy =
+           {Keyword.get(opts, :with_geodetic, CoreDefaults.get(:positioning, :with_geodetic)), huber_arg(opts),
+            validation_tuple, coarse},
          {:ok, epochs} <- build_batch_epochs(source, requests, opts, base_policy) do
       nif = if parallel?, do: :spp_solve_batch_parallel, else: :spp_solve_batch_serial
       {solved, epochs} = epochs |> Enum.with_index() |> Enum.split_with(&match?({{:solved, _}, _}, &1))
@@ -1426,7 +1447,8 @@ defmodule Sidereon.GNSS.Positioning do
     with {:ok, huber} <- epoch_huber(Keyword.get(opts, :huber, false), opts),
          false <- coarse == :invalid,
          {:ok, validation} <- validation_policy_options(opts) do
-      {:ok, {Keyword.get(opts, :with_geodetic, true), huber, validation, coarse}}
+      {:ok,
+       {Keyword.get(opts, :with_geodetic, CoreDefaults.get(:positioning, :with_geodetic)), huber, validation, coarse}}
     else
       true -> {:error, {:invalid_option, :coarse_search}}
       {:error, _} = error -> error
@@ -1551,6 +1573,7 @@ defmodule Sidereon.GNSS.Positioning do
 
   defp run_solve_with_doppler(source, handle, observations, doppler_observations, epoch, opts) do
     with {:ok, opts, scalars} <- validate_primitive_spp_opts(:doppler, source, opts),
+         {:ok, limits, coarse_search_seeds} <- solve_policy(opts),
          {:ok, obs} <- normalize_observations(observations),
          {:ok, pseudorange_code} <- pseudorange_code_option(opts),
          {:ok, extra_iono} <- extra_iono_options_for_source(source, opts),
@@ -1588,10 +1611,14 @@ defmodule Sidereon.GNSS.Positioning do
       result =
         case source do
           :sp3 ->
-            apply(NIF, :spp_solve_with_doppler_options, args ++ [earth_rotation, extra_iono])
+            apply(NIF, :spp_solve_with_doppler, args ++ [earth_rotation, extra_iono, limits, coarse_search_seeds])
 
           :broadcast ->
-            apply(NIF, :spp_solve_broadcast_with_doppler_options, args ++ [broadcast_nequick(opts), earth_rotation])
+            apply(
+              NIF,
+              :spp_solve_broadcast_with_doppler,
+              args ++ [broadcast_nequick(opts), earth_rotation, limits, coarse_search_seeds]
+            )
         end
 
       decode_doppler_solution(result)
@@ -1610,17 +1637,14 @@ defmodule Sidereon.GNSS.Positioning do
     )
   end
 
-  @primitive_unsupported_policy_options [
+  @primitive_unsupported_policy_options [:robust, :noise_model]
+  @primitive_common_options [
     :max_pdop,
     :max_gdop,
     :min_plausible_radius_m,
     :max_plausible_radius_m,
     :max_converged_residual_rms_m,
     :coarse_search,
-    :robust,
-    :noise_model
-  ]
-  @primitive_common_options [
     :initial_guess,
     :ionosphere,
     :troposphere,
@@ -1700,7 +1724,9 @@ defmodule Sidereon.GNSS.Positioning do
              {:ok, troposphere} <-
                Terms.boolean(Keyword.get(opts, :troposphere, false), fn _ -> {:invalid_option, :troposphere} end),
              {:ok, with_geodetic} <-
-               Terms.boolean(Keyword.get(opts, :with_geodetic, true), fn _ -> {:invalid_option, :with_geodetic} end),
+               Terms.boolean(Keyword.get(opts, :with_geodetic, CoreDefaults.get(:positioning, :with_geodetic)), fn _ ->
+                 {:invalid_option, :with_geodetic}
+               end),
              {:ok, initial_guess} <-
                Numbers.finite_tuple4(Keyword.get(opts, :initial_guess, @default_initial_guess),
                  on_error: fn _ -> {:invalid_option, :initial_guess} end
@@ -1754,6 +1780,7 @@ defmodule Sidereon.GNSS.Positioning do
     end
 
     with {:ok, opts, scalars} <- validate_primitive_spp_opts(:placement, source, opts, check_placement_contradiction),
+         {:ok, limits, coarse_search_seeds} <- solve_policy(opts),
          {:ok, obs} <- normalize_observations(observations),
          {:ok, placement_pairs, beidou_if_bias_corrected} <- normalize_placement_options(placement, opts),
          {:ok, pseudorange_code} <- pseudorange_code_option(opts),
@@ -1788,10 +1815,12 @@ defmodule Sidereon.GNSS.Positioning do
         troposphere_model
       ]
 
+      policy = [limits, coarse_search_seeds]
+
       result =
         case source do
-          :sp3 -> apply(NIF, :spp_solve_with_placement, args ++ [extra_iono])
-          :broadcast -> apply(NIF, :spp_solve_broadcast_with_placement, args ++ [broadcast_nequick(opts)])
+          :sp3 -> apply(NIF, :spp_solve_with_placement, args ++ [extra_iono | policy])
+          :broadcast -> apply(NIF, :spp_solve_broadcast_with_placement, args ++ [broadcast_nequick(opts) | policy])
         end
 
       Decode.decode(result)
@@ -1927,7 +1956,7 @@ defmodule Sidereon.GNSS.Positioning do
 
   defp decode_velocity_payload(nil), do: nil
 
-  defp decode_velocity_payload({velocity, speed, clock_drift, state_covariance, residuals, used_sats}) do
+  defp decode_velocity_payload({velocity, speed, clock_drift, state_covariance, residuals, used_sats, extrapolated}) do
     %{
       velocity_m_s: velocity,
       speed_m_s: speed,
@@ -1935,6 +1964,7 @@ defmodule Sidereon.GNSS.Positioning do
       state_covariance: state_covariance,
       residuals_m_s: Map.new(residuals),
       used_sats: used_sats,
+      extrapolated_sats: extrapolated,
       n_satellites: length(used_sats)
     }
   end
@@ -1965,9 +1995,6 @@ defmodule Sidereon.GNSS.Positioning do
       robust? and huber? ->
         {:error, {:incompatible_options, [:robust, :huber]}}
 
-      robust? and is_integer(coarse) ->
-        {:error, {:incompatible_options, [:coarse_search, :robust]}}
-
       robust? ->
         run_robust_solve(source, observations, epoch, opts)
 
@@ -1993,7 +2020,7 @@ defmodule Sidereon.GNSS.Positioning do
   end
 
   defp run_core_robust_solve(source, observations, epoch, opts) do
-    solve_only = [:robust, :huber, :coarse_search, :unsafe_unit_weights]
+    solve_only = [:robust, :huber, :unsafe_unit_weights]
 
     case QC.robust_fde(source, observations, epoch, Keyword.drop(opts, solve_only)) do
       {:ok, %{solution: solution, excluded: excluded, iterations: iterations, raim: raim}} ->
@@ -2119,7 +2146,7 @@ defmodule Sidereon.GNSS.Positioning do
       temperature = Keyword.get(opts, :temperature_k, Constants.surface_met_temperature_k())
       humidity = Keyword.get(opts, :relative_humidity, Constants.surface_met_relative_humidity())
       initial_guess = Keyword.get(opts, :initial_guess, @default_initial_guess)
-      with_geodetic = Keyword.get(opts, :with_geodetic, true)
+      with_geodetic = Keyword.get(opts, :with_geodetic, CoreDefaults.get(:positioning, :with_geodetic))
 
       args = [
         handle,
@@ -2183,7 +2210,7 @@ defmodule Sidereon.GNSS.Positioning do
         Keyword.get(opts, :pressure_hpa, Constants.surface_met_pressure_hpa()) / 1.0,
         Keyword.get(opts, :temperature_k, Constants.surface_met_temperature_k()) / 1.0,
         Keyword.get(opts, :relative_humidity, Constants.surface_met_relative_humidity()) / 1.0,
-        Keyword.get(opts, :with_geodetic, true),
+        Keyword.get(opts, :with_geodetic, CoreDefaults.get(:positioning, :with_geodetic)),
         huber_arg(opts),
         validation_tuple,
         optional_count(coarse_search_seeds),
@@ -2287,7 +2314,7 @@ defmodule Sidereon.GNSS.Positioning do
   ]
   @surface_met [:pressure_hpa, :temperature_k, :relative_humidity]
 
-  # The options of `solve/4` that some other solves of the core have no way to take.
+  # The options of `solve/4` that `pntpos` has no way to take.
   @doc false
   def solve_policy_options, do: @solve_policy_options
 
@@ -2316,9 +2343,7 @@ defmodule Sidereon.GNSS.Positioning do
     end
   end
 
-  # The names with the default of each, `nil` for one without a default. The core
-  # has defaults for the limits of a solution too, but the solves that refuse
-  # them do not check any.
+  # The names with the default of each, `nil` for one without a default.
   @doc false
   def with_defaults(keys) do
     defaults = option_defaults()
@@ -2346,6 +2371,17 @@ defmodule Sidereon.GNSS.Positioning do
       cn0_scale: variance.cn0_scale_m2,
       model: :elevation
     ] ++ Enum.flat_map([:positioning, :surface_met, :robust, :fde], &CoreDefaults.settings/1)
+  end
+
+  # The limits of a solution and the count of its starts, for the NIF.
+  @doc false
+  def solve_policy(opts) do
+    with {:ok, limits} <- validation_policy_options(opts) do
+      case coarse_search_count(Keyword.get(opts, :coarse_search)) do
+        :invalid -> {:error, {:invalid_option, :coarse_search}}
+        count -> {:ok, limits, count}
+      end
+    end
   end
 
   @doc false

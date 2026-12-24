@@ -21,30 +21,32 @@ use sidereon_core::astro::time::civil::civil_from_julian_day_number;
 use sidereon_core::astro::time::model::{Instant, JulianDateSplit, TimeScale};
 use sidereon_core::astro::time::scales::GLONASST_MINUS_UTC_S;
 use sidereon_core::astro::time::{
-    find_leap_seconds, j2000_seconds, j2000_seconds_from_split, split_julian_date, ExactEpoch,
-    ExactEpochQuery, RtklibEpoch, TimeScales,
+    find_leap_seconds, j2000_seconds_from_split, split_julian_date, ExactEpoch, ExactEpochQuery,
+    RtklibEpoch, TimeScales,
 };
 use sidereon_core::constants::{J2000_JD, SECONDS_PER_DAY};
 use sidereon_core::data::{ArchiveCompression, DistributionSource, ProductDate};
 use sidereon_core::ephemeris::{
-    align_clock_reference, check_continuity, clock_reference_offset, merge as crate_merge,
+    align_clock_reference, assess_continuity, clock_reference_offset, merge as crate_merge,
     parse_exact_sp3, validate_exact_sp3, AgreementMetric, CellSelection, ClockOmissionReason,
     ContinuityDefect, ContinuityOptions, ContinuityOptionsError, DroppedEpochReason,
     EpochAgreement, EpochWindow, ExactSp3Coverage, ExactSp3Request, ExactSp3ValidationError,
     InterpolationNodes, MergeCombine, MergeContinuityCell, MergeContinuityCellRole,
     MergeContinuityReport, MergeContinuityViolation, MergeFlag, MergeOptions, MergePrecedenceScope,
-    MergeReport, MergeToleranceError, MergeToleranceField, OrbitClass, OutlierRejectOptions,
-    ProvenanceMode, Sp3, Sp3AccuracyRoundingPolicy, Sp3AccuracyRoundingReport, Sp3ArtifactIdentity,
-    Sp3EpochIntervalError, Sp3FrameLabelSet, Sp3FrameReconciliation, Sp3FrameReconciliationMethod,
-    Sp3FrameReconciliationOptions, Sp3InterpolationOptions, Sp3MergeInputIdentity,
-    Sp3MergeInputIdentityError, Sp3RoundingReport, Sp3State, Sp3WriteError, SpeedBound,
-    StencilExtent, TransitionReason, WindowContinuityDecision, WindowContinuityVerdict,
+    MergeReport, MergeToleranceError, MergeToleranceField, OrbitClass, OrbitLimits,
+    OrbitResidualTolerance, OutlierRejectOptions, ProvenanceMode, Sp3, Sp3AccuracyRoundingPolicy,
+    Sp3AccuracyRoundingReport, Sp3ArtifactIdentity, Sp3EpochIntervalError, Sp3FrameLabelSet,
+    Sp3FrameReconciliation, Sp3FrameReconciliationMethod, Sp3FrameReconciliationOptions,
+    Sp3InterpolationOptions, Sp3MergeInputIdentity, Sp3MergeInputIdentityError, Sp3RoundingReport,
+    Sp3State, Sp3WriteError, SpeedBound, StencilExtent, TransitionReason, UntestedContinuitySample,
+    UntestedSampleReason, WindowContinuityDecision, WindowContinuityVerdict,
 };
 use sidereon_core::observables::ObservableEphemerisSource;
 use sidereon_core::positioning::EphemerisSource;
 use sidereon_core::{Error as CoreError, GnssSatelliteId, GnssSystem};
 use std::cmp::Ordering;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
+use std::sync::OnceLock;
 
 mod atoms {
     rustler::atoms! {
@@ -187,6 +189,7 @@ mod atoms {
 /// when the last Elixir reference is collected.
 pub struct Sp3Resource {
     pub sp3: Sp3,
+    extrapolating: OnceLock<Sp3>,
 }
 
 /// Opaque validated exact-SP3 request. Keeping the core value in a resource
@@ -347,7 +350,102 @@ struct MergeContinuityCellTerm {
     selection: Option<CellSelectionTerm>,
 }
 /// `{defects, {pairs_checked, residuals_checked, residuals_skipped}}`
-type ContinuityReportTuple = (Vec<ContinuityDefectTuple>, (u64, u64, u64));
+type ContinuityReportTuple = (
+    Vec<ContinuityDefectTuple>,
+    (u64, u64, u64),
+    bool,
+    Vec<UntestedSampleTerm>,
+);
+
+/// A sample the hold-out residual check did not judge, and why.
+#[derive(Debug, rustler::NifMap)]
+struct UntestedSampleTerm {
+    satellite: String,
+    epoch_j2000_s: f64,
+    reason: String,
+    tolerance_m: Option<f64>,
+}
+
+impl From<&UntestedContinuitySample> for UntestedSampleTerm {
+    fn from(sample: &UntestedContinuitySample) -> Self {
+        let (reason, tolerance_m) = match sample.reason {
+            UntestedSampleReason::NoPrediction => ("no_prediction", None),
+            UntestedSampleReason::OutsideNodes => ("outside_nodes", None),
+            UntestedSampleReason::ToleranceAboveMaximum { tolerance_m } => {
+                ("tolerance_above_maximum", Some(tolerance_m))
+            }
+            UntestedSampleReason::NoOrbitLimits => ("no_orbit_limits", None),
+            _ => ("unknown", None),
+        };
+        Self {
+            satellite: sample.sat.to_string(),
+            epoch_j2000_s: sample.epoch_j2000_s,
+            reason: reason.to_string(),
+            tolerance_m,
+        }
+    }
+}
+
+fn untested_terms<'a>(
+    samples: impl IntoIterator<Item = &'a UntestedContinuitySample>,
+) -> Vec<UntestedSampleTerm> {
+    samples.into_iter().map(UntestedSampleTerm::from).collect()
+}
+
+/// `{min_semi_major_axis_m, max_eccentricity}` of a satellite's orbit.
+#[derive(Debug, rustler::NifMap)]
+struct OrbitLimitsTerm {
+    min_semi_major_axis_m: f64,
+    max_eccentricity: f64,
+}
+
+#[derive(Debug, rustler::NifMap)]
+struct OrbitResidualToleranceTerm {
+    base_m: f64,
+    bound_factor: f64,
+    maximum_m: f64,
+    built_in_limits: bool,
+    systems: HashMap<String, OrbitLimitsTerm>,
+    satellites: HashMap<String, OrbitLimitsTerm>,
+}
+
+/// One tolerance for every sample, or the one that follows the orbit.
+#[derive(Debug, rustler::NifUntaggedEnum)]
+enum ResidualToleranceTerm {
+    Flat(f64),
+    Orbit(OrbitResidualToleranceTerm),
+}
+
+impl OrbitResidualToleranceTerm {
+    fn tolerance(self) -> Result<OrbitResidualTolerance, Sp3ValidationErrorTerm> {
+        fn refused(name: String) -> Sp3ValidationErrorTerm {
+            validation_error_term(
+                "continuity_options",
+                "orbit_residual_tolerance",
+                name,
+                "unknown_identifier",
+            )
+        }
+        let limits = |term: OrbitLimitsTerm| {
+            OrbitLimits::new(term.min_semi_major_axis_m, term.max_eccentricity)
+                .map_err(continuity_validation_term)
+        };
+        let mut tolerance = OrbitResidualTolerance::default();
+        tolerance.base_m = self.base_m;
+        tolerance.bound_factor = self.bound_factor;
+        tolerance.maximum_m = self.maximum_m;
+        tolerance.built_in_limits = self.built_in_limits;
+        for (name, term) in self.systems {
+            let system = system_from_letter(&name).map_err(|_| refused(name))?;
+            tolerance.systems.insert(system, limits(term)?);
+        }
+        for (name, term) in self.satellites {
+            let satellite = name.parse::<GnssSatelliteId>().map_err(|_| refused(name))?;
+            tolerance.satellites.insert(satellite, limits(term)?);
+        }
+        Ok(tolerance)
+    }
+}
 /// `{defect, from_sources, to_sources, crosses_contributors, cells, sources}`
 type MergeContinuityViolationTuple = (
     ContinuityDefectTuple,
@@ -365,6 +463,7 @@ type WindowContinuityVerdictTuple = (
     Vec<MergeContinuityViolationTuple>,
     Vec<ContinuityDefectTuple>,
     Vec<MergeContinuityViolationTuple>,
+    Vec<UntestedSampleTerm>,
 );
 type FlagsTuple = (bool, bool, bool, bool);
 type ExactRequestFields = (
@@ -688,7 +787,12 @@ fn systems_from_letters(letters: Vec<String>) -> NifResult<BTreeSet<GnssSystem>>
     Ok(systems)
 }
 
-type VerifyContinuityTerm = (Option<String>, Option<f64>, Option<f64>, Option<f64>);
+type VerifyContinuityTerm = (
+    Option<String>,
+    Option<f64>,
+    Option<ResidualToleranceTerm>,
+    Option<f64>,
+);
 
 #[allow(clippy::too_many_arguments)]
 fn merge_options_from_terms(
@@ -780,19 +884,7 @@ fn merge_options_from_terms(
     frame_reconciliation.asserted_equivalent_label_sets = asserted_equivalent_label_sets;
     frame_reconciliation.helmert = helmert_frame_reconciliation;
     options.frame_reconciliation = frame_reconciliation;
-    options.verify_continuity = verify_continuity
-        .map(
-            |(orbit_class, max_speed_m_s, residual_tolerance_m, gap_threshold_factor)| {
-                continuity_options_from_terms(
-                    orbit_class,
-                    max_speed_m_s,
-                    residual_tolerance_m,
-                    gap_threshold_factor,
-                )
-            },
-        )
-        .transpose()
-        .map_err(|error| Error::Term(Box::new(error)))?;
+    options.verify_continuity = verify_continuity_options(verify_continuity)?;
     options.provenance = provenance;
     Ok(options)
 }
@@ -908,7 +1000,7 @@ fn sp3_orbit_class_speed_bound_m_s(orbit_class: String) -> Result<f64, String> {
 fn continuity_options_from_terms(
     orbit_class: Option<String>,
     max_speed_m_s: Option<f64>,
-    residual_tolerance_m: Option<f64>,
+    residual_tolerance: Option<ResidualToleranceTerm>,
     gap_threshold_factor: Option<f64>,
 ) -> Result<ContinuityOptions, Sp3ValidationErrorTerm> {
     let speed_bound = match (orbit_class.as_deref(), max_speed_m_s) {
@@ -934,8 +1026,14 @@ fn continuity_options_from_terms(
         }
         (None, Some(bound_m_s)) => Some(SpeedBound::ExplicitMaxSpeed(bound_m_s)),
     };
-    let mut options = ContinuityOptions::new(speed_bound, residual_tolerance_m)
-        .map_err(continuity_validation_term)?;
+    let (flat, orbit) = match residual_tolerance {
+        None => (None, None),
+        Some(ResidualToleranceTerm::Flat(tolerance_m)) => (Some(tolerance_m), None),
+        Some(ResidualToleranceTerm::Orbit(term)) => (None, Some(term.tolerance()?)),
+    };
+    let mut options =
+        ContinuityOptions::new(speed_bound, flat).map_err(continuity_validation_term)?;
+    options.orbit_residual_tolerance = orbit;
     if let Some(factor) = gap_threshold_factor {
         let interpolation = Sp3InterpolationOptions::new(factor).map_err(|error| {
             validation_error_term(
@@ -950,14 +1048,32 @@ fn continuity_options_from_terms(
     Ok(options)
 }
 
+fn verify_continuity_options(
+    term: Option<VerifyContinuityTerm>,
+) -> NifResult<Option<ContinuityOptions>> {
+    term.map(
+        |(orbit_class, max_speed_m_s, residual_tolerance, gap_threshold_factor)| {
+            continuity_options_from_terms(
+                orbit_class,
+                max_speed_m_s,
+                residual_tolerance,
+                gap_threshold_factor,
+            )
+        },
+    )
+    .transpose()
+    .map_err(|error| Error::Term(Box::new(error)))
+}
+
 /// Attest that a parsed or merged product is physically continuous.
 ///
 /// `orbit_class` selects the physical earth-fixed speed bound
 /// (`"meo_gnss" | "geosynchronous" | "leo"`); `max_speed_m_s` supplies an
 /// explicit caller earth-fixed speed bound (mutually exclusive with
 /// `orbit_class`); passing `nil` for both disables that gate.
-/// `residual_tolerance_m` enables the sensitive hold-out interpolation residual
-/// check; passing `nil` disables it. `gap_threshold_factor` sets the
+/// `residual_tolerance` enables the sensitive hold-out interpolation residual
+/// check, with one number for every sample or the map of a tolerance that follows
+/// the orbit; passing `nil` disables it. `gap_threshold_factor` sets the
 /// hold-out interpolation policy; passing `nil` uses the core default (1.5).
 /// Returns the defects with their epochs and magnitudes plus the counts of what
 /// was actually examined, so a caller can tell "checked and clean" from "not
@@ -967,22 +1083,26 @@ fn sp3_check_continuity(
     handle: ResourceArc<Sp3Resource>,
     orbit_class: Option<String>,
     max_speed_m_s: Option<f64>,
-    residual_tolerance_m: Option<f64>,
+    residual_tolerance: Option<ResidualToleranceTerm>,
     gap_threshold_factor: Option<f64>,
 ) -> Result<ContinuityReportTuple, Sp3ValidationErrorTerm> {
     let options = continuity_options_from_terms(
         orbit_class,
         max_speed_m_s,
-        residual_tolerance_m,
+        residual_tolerance,
         gap_threshold_factor,
     )?;
-    let report = check_continuity(&handle.sp3.precise_ephemeris_samples(), &options)
+    let assessment = assess_continuity(&handle.sp3.precise_ephemeris_samples(), &options)
         .map_err(continuity_validation_term)?;
-    Ok(continuity_report_to_tuple(&report))
+    Ok(continuity_report_to_tuple(
+        &assessment.report,
+        &assessment.untested,
+    ))
 }
 
 fn continuity_report_to_tuple(
     report: &sidereon_core::ephemeris::ContinuityReport,
+    untested: &[UntestedContinuitySample],
 ) -> ContinuityReportTuple {
     (
         report
@@ -995,6 +1115,8 @@ fn continuity_report_to_tuple(
             report.residuals_checked as u64,
             report.residuals_skipped as u64,
         ),
+        report.attested(),
+        untested_terms(untested),
     )
 }
 
@@ -1179,7 +1301,7 @@ fn merge_continuity_violation_to_tuple(
 
 fn merge_continuity_report_to_tuple(report: &MergeContinuityReport) -> MergeContinuityReportTuple {
     (
-        continuity_report_to_tuple(&report.report),
+        continuity_report_to_tuple(&report.report, report.untested()),
         report
             .violations
             .iter()
@@ -1190,6 +1312,7 @@ fn merge_continuity_report_to_tuple(report: &MergeContinuityReport) -> MergeCont
 
 fn window_continuity_verdict_to_tuple(
     verdict: WindowContinuityVerdict<'_>,
+    untested_influencing: Vec<&UntestedContinuitySample>,
 ) -> WindowContinuityVerdictTuple {
     let decision = match verdict.decision {
         WindowContinuityDecision::Accept => "accept",
@@ -1218,6 +1341,7 @@ fn window_continuity_verdict_to_tuple(
             .into_iter()
             .map(merge_continuity_violation_to_tuple)
             .collect(),
+        untested_terms(untested_influencing),
     )
 }
 
@@ -1230,13 +1354,13 @@ fn sp3_continuity_verdict(
     through_j2000_s: f64,
     orbit_class: Option<String>,
     max_speed_m_s: Option<f64>,
-    residual_tolerance_m: Option<f64>,
+    residual_tolerance: Option<ResidualToleranceTerm>,
     gap_threshold_factor: Option<f64>,
 ) -> Result<WindowContinuityVerdictTuple, Sp3ValidationErrorTerm> {
     let options = continuity_options_from_terms(
         orbit_class,
         max_speed_m_s,
-        residual_tolerance_m,
+        residual_tolerance,
         gap_threshold_factor,
     )?;
     let window = EpochWindow::new(from_j2000_s, through_j2000_s).map_err(|error| {
@@ -1255,10 +1379,11 @@ fn sp3_continuity_verdict(
             &error.to_string(),
         )
     })?;
-    let report = check_continuity(&handle.sp3.precise_ephemeris_samples(), &options)
+    let assessment = assess_continuity(&handle.sp3.precise_ephemeris_samples(), &options)
         .map_err(continuity_validation_term)?;
     Ok(window_continuity_verdict_to_tuple(
-        report.verdict_for_window(window, stencil),
+        assessment.verdict_for_window(window, stencil),
+        assessment.untested_influencing(window, stencil),
     ))
 }
 
@@ -1466,10 +1591,12 @@ fn sp3_merge_continuity_verdict(
 ) -> Result<Option<WindowContinuityVerdictTuple>, String> {
     let window =
         EpochWindow::new(from_j2000_s, through_j2000_s).map_err(|error| error.to_string())?;
-    Ok(report
-        .report
-        .continuity_verdict_for_window(window)
-        .map(window_continuity_verdict_to_tuple))
+    Ok(report.report.continuity.as_ref().map(|continuity| {
+        window_continuity_verdict_to_tuple(
+            continuity.verdict_for_window(window),
+            continuity.untested_influencing(window),
+        )
+    }))
 }
 
 /// Epochs of the position nodes some interpolation of `satellite` in the
@@ -1583,191 +1710,6 @@ fn sp3_civil_epochs_j2000_seconds(handle: ResourceArc<Sp3Resource>) -> Vec<f64> 
     }
 }
 
-pub(crate) fn scalar_coverage(sp3: &Sp3, civil_grid: bool) -> Option<(f64, f64)> {
-    if civil_grid && uses_civil_grid(sp3.header.time_scale) {
-        Some((
-            civil_node_seconds(sp3.epochs.first()?),
-            civil_node_seconds(sp3.epochs.last()?),
-        ))
-    } else {
-        let epochs = sp3.epochs_j2000_seconds();
-        Some((*epochs.first()?, *epochs.last()?))
-    }
-}
-
-fn forward_civil_fraction(scale: TimeScale, offset: i64, fraction: f64) -> f64 {
-    if scale == TimeScale::Utc && offset > 0 {
-        let sum = fraction + offset as f64;
-        let carry = sum.floor();
-        if carry == offset as f64 {
-            return sum - carry;
-        }
-    }
-    fraction
-}
-
-enum RecoveredFraction {
-    Sp3Tick(i64),
-    Nano(i64),
-    Raw(f64),
-}
-
-fn recover_civil_fraction(scale: TimeScale, offset: i64, fraction: f64) -> RecoveredFraction {
-    let ticks10 = (fraction * SP3_TICKS_PER_SECOND).round();
-    if (0.0..SP3_TICKS_PER_SECOND).contains(&ticks10)
-        && forward_civil_fraction(scale, offset, ticks10 / SP3_TICKS_PER_SECOND) == fraction
-    {
-        return RecoveredFraction::Sp3Tick(ticks10 as i64);
-    }
-    const NANOS_PER_SECOND: f64 = 1_000_000_000.0;
-    let nanos = (fraction * NANOS_PER_SECOND).round();
-    if (0.0..NANOS_PER_SECOND).contains(&nanos)
-        && forward_civil_fraction(scale, offset, nanos / NANOS_PER_SECOND) == fraction
-    {
-        return RecoveredFraction::Nano(nanos as i64);
-    }
-    RecoveredFraction::Raw(fraction)
-}
-
-/// Recover the exact F11.8 grid timestamp when a split Julian date encodes one.
-pub(crate) fn grid_tick_j2000_seconds(split: JulianDateSplit) -> Option<f64> {
-    if (split.jd_whole + 0.5).fract() != 0.0 || !(0.0..1.0).contains(&split.fraction) {
-        return None;
-    }
-    const TICKS_PER_SECOND: i128 = 100_000_000;
-    const MINUTE_TICKS: i128 = 60 * TICKS_PER_SECOND;
-    let tick = (split.fraction * SECONDS_PER_DAY * SP3_TICKS_PER_SECOND).round() as i128;
-    if !(0..86_400 * TICKS_PER_SECOND).contains(&tick) {
-        return None;
-    }
-    let total_minutes = i32::try_from(tick / MINUTE_TICKS).ok()?;
-    let hour = total_minutes / 60;
-    let minute = total_minutes % 60;
-    let second = (tick % MINUTE_TICKS) as f64 / SP3_TICKS_PER_SECOND;
-    let (year, month, date) = civil_from_julian_day_number((split.jd_whole + 0.5) as i64);
-    let (year, month, date) = (i32::try_from(year).ok()?, month as i32, date as i32);
-    let (rebuilt_whole, rebuilt_fraction) =
-        split_julian_date(year, month, date, hour, minute, second);
-    if rebuilt_whole == split.jd_whole && rebuilt_fraction == split.fraction {
-        Some(j2000_seconds(year, month, date, hour, minute, second))
-    } else {
-        None
-    }
-}
-
-/// Recover the civil label and its source-scale scalar from a product store epoch.
-pub(crate) fn stored_civil_epoch(
-    scale: TimeScale,
-    whole: i64,
-    fraction: f64,
-) -> Option<(Instant, f64)> {
-    use sidereon_core::astro::time::scales::tai_to_utc_jd;
-    use sidereon_core::constants::GPST_MINUS_TAI_S;
-
-    const UTC_START: f64 = 2_436_934.5;
-    const INTEGER_LEAP_START: f64 = 2_441_317.5;
-    let shift_s = (civil_shift_days(scale) * SECONDS_PER_DAY) as i64;
-    let tai = i128::from(whole) + 43_200 + GPST_MINUS_TAI_S as i128 - i128::from(shift_s);
-    let tai_day = J2000_JD - 0.5 + tai.div_euclid(86_400) as f64;
-    let tai_fraction = (tai.rem_euclid(86_400) as f64 + fraction) / SECONDS_PER_DAY;
-    let utc_fraction = match tai_to_utc_jd([tai_day, tai_fraction]) {
-        Ok([_, utc_fraction]) => utc_fraction,
-        // Before UTC, the store uses the offset at its start and nominal days.
-        Err(_) if tai_day <= UTC_START => {
-            tai_fraction - find_leap_seconds(UTC_START) / SECONDS_PER_DAY
-        }
-        Err(_) => return None,
-    };
-    let day_offset = utc_fraction.floor();
-    let day = tai_day + day_offset;
-    let day_length = if day < UTC_START {
-        SECONDS_PER_DAY
-    } else {
-        utc_day_length(day)
-    };
-    if day >= INTEGER_LEAP_START {
-        let tai_minus_utc = find_leap_seconds(day).round() as i128;
-        let day_index = (day - (J2000_JD - 0.5)).round() as i128;
-        let utc_sec = tai - (day_index * 86_400 + tai_minus_utc);
-        let length_s = day_length.round() as i128;
-        if (0..length_s).contains(&utc_sec) {
-            let offset = (tai_minus_utc - GPST_MINUS_TAI_S as i128) as i64;
-            let recovered = recover_civil_fraction(scale, offset, fraction);
-            let recovered_fraction = match recovered {
-                RecoveredFraction::Sp3Tick(ticks) => ticks as f64 / SP3_TICKS_PER_SECOND,
-                RecoveredFraction::Nano(nanos) => nanos as f64 / 1_000_000_000.0,
-                RecoveredFraction::Raw(raw) => raw,
-            };
-            if utc_sec >= 86_400 {
-                let second = 60.0 + (utc_sec - 86_400) as f64 + recovered_fraction;
-                let (_, split_fraction) = split_julian_date(2000, 1, 1, 0, -1, second - 1.0);
-                let boundary = day + 1.0 + civil_shift_days(scale);
-                let split = JulianDateSplit::new(boundary, split_fraction).ok()?;
-                return Some((
-                    Instant::from_julian_date(scale, split),
-                    j2000_seconds_from_split(boundary, 0.0),
-                ));
-            }
-            let label_whole = whole.checked_sub(offset)?;
-            if let RecoveredFraction::Nano(nanos) = recovered {
-                let total_nanos = i128::from(label_whole)
-                    .checked_mul(1_000_000_000)?
-                    .checked_add(i128::from(nanos))?;
-                return Some((
-                    Instant::from_nanos(scale, total_nanos),
-                    label_whole as f64 + recovered_fraction,
-                ));
-            }
-            let local_sec = utc_sec + i128::from(shift_s);
-            let local_day = day + local_sec.div_euclid(86_400) as f64;
-            let local_sec_in_day = local_sec.rem_euclid(86_400) as i32;
-            let hour = local_sec_in_day / 3600;
-            let minute = (local_sec_in_day % 3600) / 60;
-            let second = (local_sec_in_day % 60) as f64 + recovered_fraction;
-            let (year, month, date) = civil_from_julian_day_number((local_day + 0.5) as i64);
-            let (year, month, date) = (i32::try_from(year).ok()?, month as i32, date as i32);
-            let (jd_whole, jd_fraction) =
-                split_julian_date(year, month, date, hour, minute, second);
-            let split = JulianDateSplit::new(jd_whole, jd_fraction).ok()?;
-            let seconds = match recovered {
-                RecoveredFraction::Sp3Tick(_) => {
-                    j2000_seconds(year, month, date, hour, minute, second)
-                }
-                _ => label_whole as f64 + recovered_fraction,
-            };
-            return Some((Instant::from_julian_date(scale, split), seconds));
-        }
-    }
-    let ticks = ((utc_fraction - day_offset) * day_length * SP3_TICKS_PER_SECOND).round() as i64;
-    let ticks_per_second = SP3_TICKS_PER_SECOND as i64;
-    let day_ticks = 86_400 * ticks_per_second;
-    let length_ticks = (day_length * SP3_TICKS_PER_SECOND).round() as i64;
-    let (day, fraction, seconds) = if (day_ticks..length_ticks).contains(&ticks) {
-        let second = 60.0 + (ticks - day_ticks) as f64 / SP3_TICKS_PER_SECOND;
-        let (_, fraction) = split_julian_date(2000, 1, 1, 0, -1, second - 1.0);
-        let boundary = day + 1.0 + civil_shift_days(scale);
-        (boundary, fraction, j2000_seconds_from_split(boundary, 0.0))
-    } else {
-        let local_ticks = ticks + shift_s * ticks_per_second;
-        let local_day = day + local_ticks.div_euclid(day_ticks) as f64;
-        let local_ticks = local_ticks.rem_euclid(day_ticks);
-        let ticks_per_minute = 60 * ticks_per_second;
-        let minute = (local_ticks / ticks_per_minute) as i32;
-        let second = (local_ticks % ticks_per_minute) as f64 / SP3_TICKS_PER_SECOND;
-        let (year, month, date) = civil_from_julian_day_number((local_day + 0.5) as i64);
-        let (year, month, date) = (i32::try_from(year).ok()?, month as i32, date as i32);
-        // Form both values from the clock fields, as the SP3 reader does.
-        let (day, fraction) = split_julian_date(year, month, date, 0, minute, second);
-        (
-            day,
-            fraction,
-            j2000_seconds(year, month, date, 0, minute, second),
-        )
-    };
-    let split = JulianDateSplit::new(day, fraction).ok()?;
-    Some((Instant::from_julian_date(scale, split), seconds))
-}
-
 impl Sp3Resource {
     /// Share a finished product. Its first query builds an index over all epochs,
     /// which takes more than 1 ms for a full day, so one query is made here, on
@@ -1776,7 +1718,21 @@ impl Sp3Resource {
         if let (Some(&sat), Some(&epoch)) = (sp3.satellites().first(), sp3.epochs.first()) {
             let _ = sp3.position(sat, epoch);
         }
-        ResourceArc::new(Self { sp3 })
+        ResourceArc::new(Self {
+            sp3,
+            extrapolating: OnceLock::new(),
+        })
+    }
+
+    /// The product, or a copy whose state functions extrapolate.
+    pub(crate) fn source(&self, extrapolate: bool) -> &Sp3 {
+        if !extrapolate {
+            return &self.sp3;
+        }
+        self.extrapolating.get_or_init(|| {
+            let options = self.sp3.interpolation_options().with_extrapolate(true);
+            self.sp3.clone().with_interpolation_options(options)
+        })
     }
 
     fn position_at_civil_split(
@@ -1784,15 +1740,14 @@ impl Sp3Resource {
         sat: GnssSatelliteId,
         split: (f64, f64),
         query: Option<&ExactEpochQuery>,
+        extrapolate: bool,
     ) -> Result<Sp3State, CoreError> {
+        let sp3 = self.source(extrapolate);
         if let Some(query) = query {
-            return self.sp3.position_at_epoch_query(sat, query);
+            return sp3.position_at_epoch_query(sat, query);
         }
         let jd = JulianDateSplit::new(split.0, split.1).map_err(|_| CoreError::EpochOutOfRange)?;
-        self.sp3.position(
-            sat,
-            Instant::from_julian_date(self.sp3.header.time_scale, jd),
-        )
+        sp3.position(sat, Instant::from_julian_date(sp3.header.time_scale, jd))
     }
 }
 
@@ -2334,7 +2289,7 @@ fn sp3_position<'a>(
     } else {
         None
     };
-    let result = handle.position_at_civil_split(sat, split, query.as_ref());
+    let result = handle.position_at_civil_split(sat, split, query.as_ref(), extrapolate);
     let state = match result {
         Ok(state) => state,
         Err(error) => return Ok(encode_sp3_error(env, error)),
@@ -2364,10 +2319,14 @@ fn sp3_position_at_epoch_query<'a>(
     system_letter: String,
     prn: u8,
     query: ResourceArc<ExactEpochQueryResource>,
+    extrapolate: bool,
 ) -> NifResult<Term<'a>> {
     let system = system_from_letter(&system_letter)?;
     let sat = GnssSatelliteId::new(system, prn).map_err(crate::errors::invalid_input)?;
-    let state = match handle.sp3.position_at_epoch_query(sat, &query.query) {
+    let state = match handle
+        .source(extrapolate)
+        .position_at_epoch_query(sat, &query.query)
+    {
         Ok(state) => state,
         Err(error) => return Ok(encode_sp3_error(env, error)),
     };
@@ -2422,10 +2381,11 @@ fn sp3_position_rtklib<'a>(
     system_letter: String,
     prn: u8,
     epoch: ResourceArc<RtklibEpochResource>,
+    extrapolate: bool,
 ) -> NifResult<Term<'a>> {
     let system = system_from_letter(&system_letter)?;
     let sat = GnssSatelliteId::new(system, prn).map_err(crate::errors::invalid_input)?;
-    let state = match handle.sp3.position_rtklib(sat, epoch.epoch) {
+    let state = match handle.source(extrapolate).position_rtklib(sat, epoch.epoch) {
         Ok(state) => state,
         Err(error) => return Ok(encode_sp3_error(env, error)),
     };
@@ -2981,15 +2941,17 @@ fn policy_validation_artifact() -> Result<Sp3ArtifactIdentity, Sp3ValidationErro
 }
 
 #[rustler::nif]
-fn sp3_validate_merge_target_interval(
+fn sp3_validate_merge_policy(
     target_epoch_interval_s: Option<f64>,
-) -> Result<(), Sp3ValidationErrorTerm> {
+    verify_continuity: Option<VerifyContinuityTerm>,
+) -> NifResult<()> {
     let mut options = MergeOptions::default();
     options.target_epoch_interval_s = target_epoch_interval_s;
-    let artifact = policy_validation_artifact()?;
+    options.verify_continuity = verify_continuity_options(verify_continuity)?;
+    let artifact = policy_validation_artifact().map_err(|error| Error::Term(Box::new(error)))?;
     Sp3MergeInputIdentity::new(&[artifact], &options)
         .map(|_| ())
-        .map_err(identity_validation_term)
+        .map_err(|error| Error::Term(Box::new(identity_validation_term(error))))
 }
 
 /// Build the shared, versioned identity for exact SP3 artifacts and merge policy.

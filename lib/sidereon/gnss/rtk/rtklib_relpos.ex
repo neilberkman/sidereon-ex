@@ -1,8 +1,10 @@
 defmodule Sidereon.GNSS.RTK.RelposOptions do
   @moduledoc """
-  RTKLIB relative positioning settings. Start from `default/0`, disable
-  receiver dynamics and choose `:off` or `:on` for GLONASS ambiguity resolution
-  when using the default systems. Set `base_ecef_m` to the station position.
+  RTKLIB relative positioning settings. Start from `default/0` and set
+  `base_ecef_m` to the station position. The defaults are those of RTKLIB except
+  for the two settings that the filter does not compute: receiver dynamics are off,
+  and `glonass_ambiguity_mode` is `:off`, so GLONASS ambiguities stay float. `:on`
+  resolves them; `dynamics: true` is refused.
 
   Frequencies count carrier slots (one to three). Receiver antenna tuples
   put rover before base, with three east/north/up offsets per receiver and
@@ -93,7 +95,7 @@ defmodule Sidereon.GNSS.RTK.RelposOptions do
   ]
   defstruct @enforce_keys ++ [hydrostatic_troposphere: true]
 
-  @doc "RTKLIB processing defaults, including receiver dynamics."
+  @doc "The default settings of `sidereon-core`: those of RTKLIB without receiver dynamics and GLONASS ambiguity resolution."
   @spec default() :: t()
   def default, do: struct!(__MODULE__, NIF.relpos_defaults())
 end

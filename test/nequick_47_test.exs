@@ -40,6 +40,7 @@ defmodule Sidereon.Nequick47Test do
     nav = Broadcast.load!(@nav)
     obs = Observations.load!(@obs)
 
+    # The values were recorded with the troposphere and the record selection of RTKLIB.
     {:ok, epochs} =
       SPP.spp_inputs_from_rinex_obs(nav, obs, galileo_ionosphere: :nequick_g, satellites: golden["satellites"])
 
@@ -49,6 +50,7 @@ defmodule Sidereon.Nequick47Test do
     opts = [
       ionosphere: true,
       troposphere: true,
+      troposphere_model: :rtklib,
       klobuchar_alpha: gps.alpha,
       klobuchar_beta: gps.beta,
       initial_guess: first.initial_guess
@@ -58,7 +60,11 @@ defmodule Sidereon.Nequick47Test do
   end
 
   defp nav_with(text, %{"ai0_text" => ai0}) do
-    {:ok, nav} = text |> String.replace(@nav_ai0, "GAL    " <> ai0, global: false) |> Broadcast.parse()
+    {:ok, nav} =
+      text
+      |> String.replace(@nav_ai0, "GAL    " <> ai0, global: false)
+      |> Broadcast.parse(selection_policy: :rtklib_nearest_reference)
+
     nav
   end
 
@@ -85,12 +91,24 @@ defmodule Sidereon.Nequick47Test do
     assert Enum.map(values, &CoreGolden.bits/1) == Enum.map(expected, &CoreGolden.bits/1), label
   end
 
+  # The robust solves were recorded with the trust-region step of SciPy. The step of
+  # MINPACK goes another way to the same minimum, up to 0.4 mm from there in the
+  # measurements of sidereon-core. The fast and the exact arithmetic are closer than
+  # that, so the two are told apart by their bits.
+  defp assert_near([x, y, z, clock | residuals], expected, label) do
+    [ex, ey, ez, expected_clock | expected_residuals] = CoreGolden.f(expected)
+    metres = Enum.zip([x, y, z | residuals], [ex, ey, ez | expected_residuals])
+    assert length(residuals) == length(expected_residuals), label
+    for {value, golden} <- metres, do: assert_in_delta(value, golden, 4.0e-4, label)
+    assert_in_delta clock, expected_clock, 4.0e-4 / 299_792_458.0, label
+  end
+
   # Solve with each choice of the option. `solve` returns the values.
-  defp assert_choices(row, label, solve) do
+  defp assert_choices(row, label, solve, compare \\ &assert_bits/3) do
     assert row["exact"] != row["fast"]
 
     for {choice, arithmetic} <- @choices do
-      assert_bits(solve.(choice), row[arithmetic], "#{label} #{inspect(choice)}")
+      compare.(solve.(choice), row[arithmetic], "#{label} #{inspect(choice)}")
     end
   end
 
@@ -203,8 +221,9 @@ defmodule Sidereon.Nequick47Test do
           {"robust_fde", &QC.robust_fde(&1, rows, epoch, &2)}
         ] do
       {row, source, opts} = side.(c, kind)
+      compare = if kind == "robust_fde", do: &assert_near/3, else: &assert_bits/3
 
-      assert_choices(row, "#{name} #{kind}", fn choice ->
+      values = fn choice ->
         assert {:ok, result} = solve.(source, choice ++ opts)
 
         solution =
@@ -215,7 +234,11 @@ defmodule Sidereon.Nequick47Test do
           end
 
         solution_values(solution)
-      end)
+      end
+
+      assert_choices(row, "#{name} #{kind}", values, compare)
+      assert values.([]) == values.(nequick_g_arithmetic: :exact)
+      refute values.([]) == values.(nequick_g_arithmetic: :fast)
     end
   end
 
@@ -277,7 +300,7 @@ defmodule Sidereon.Nequick47Test do
   test "RINEX solves, whose assembled inputs do not carry the arithmetic", c do
     row = c.golden["broadcast"]["rinex"]
     nav = nav_with(c.nav_text, row)
-    opts = [galileo_ionosphere: :nequick_g, satellites: c.golden["satellites"]]
+    opts = [galileo_ionosphere: :nequick_g, troposphere_model: :rtklib, satellites: c.golden["satellites"]]
 
     assert_choices(row, "rinex", fn choice ->
       assert {:ok, [%{solution: {:ok, solution}} | _]} = SPP.solve_spp_from_rinex_obs(nav, c.obs, choice ++ opts)

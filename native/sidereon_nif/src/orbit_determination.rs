@@ -2,6 +2,7 @@
 
 use crate::finite::Extended;
 use rustler::{Encoder, Env, NifMap, NifResult, ResourceArc, Term};
+use sidereon_core::astro::error::PropagationError;
 use sidereon_core::astro::frames::EarthOrientationProvider;
 use sidereon_core::astro::math::least_squares::TrustRegionSolve;
 use sidereon_core::astro::time::ValidityMode;
@@ -47,6 +48,7 @@ mod atoms {
         invalid_observation,
         frame,
         propagation,
+        invalid_input,
         least_squares,
         singular_geometry,
         did_not_converge,
@@ -367,6 +369,10 @@ fn error_term<'a>(env: Env<'a>, error: OrbitFitError) -> Term<'a> {
         OrbitFitError::InvalidEpoch { .. } => atoms::invalid_epoch().encode(env),
         OrbitFitError::InvalidObservation { .. } => atoms::invalid_observation().encode(env),
         OrbitFitError::Frame { .. } => atoms::frame().encode(env),
+        OrbitFitError::Propagation {
+            source: PropagationError::InvalidInput(reason),
+            ..
+        } => (atoms::invalid_input(), reason).encode(env),
         OrbitFitError::Propagation { .. } => atoms::propagation().encode(env),
         OrbitFitError::LeastSquares { .. } => atoms::least_squares().encode(env),
         OrbitFitError::SingularGeometry { .. } => atoms::singular_geometry().encode(env),

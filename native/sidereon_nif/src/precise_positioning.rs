@@ -216,12 +216,15 @@ mod atoms {
 }
 
 // (initial_guess {position, clock_m} | nil, spp_initial_guess [x, y, z, b],
-//  spp_troposphere, spp_met {pressure_hpa, temperature_k, relative_humidity}).
-type PppAutoInitTerm = (
+//  spp_troposphere | nil, spp_met {pressure_hpa, temperature_k, relative_humidity},
+//  limits, coarse_search_seeds | nil).
+type PppAutoInitTerm<'a> = (
     Option<(Vec3, f64)>,
     (f64, f64, f64, f64),
-    bool,
+    Option<bool>,
     (f64, f64, f64),
+    Term<'a>,
+    Term<'a>,
 );
 type VelocityObservationTerm = (String, Vec3, Vec3, f64, f64, f64);
 type VelocityRobustConfigTerm = (f64, f64, u64, f64);
@@ -934,6 +937,34 @@ pub fn precise_positioning_solve_ppp_float_detailed<'a>(
     ))
 }
 
+/// The satellites of each epoch whose state the source extrapolates in a PPP solve.
+#[rustler::nif(schedule = "DirtyCpu")]
+pub fn precise_positioning_extrapolated_sats(
+    source: Term<'_>,
+    epochs: Vec<EpochTerm>,
+) -> NifResult<Vec<Vec<String>>> {
+    struct Op<'a>(&'a [core::FloatEpoch]);
+    impl crate::ephemeris_source::ObservableEphemerisOp<Vec<Vec<GnssSatelliteId>>> for Op<'_> {
+        fn run<S>(
+            self,
+            source: &S,
+            _sp3: Option<&sidereon_core::ephemeris::Sp3>,
+        ) -> NifResult<Vec<Vec<GnssSatelliteId>>>
+        where
+            S: sidereon_core::ephemeris::EphemerisSource
+                + sidereon_core::ephemeris::ObservableEphemerisSource,
+        {
+            Ok(core::extrapolated_sats(source, self.0))
+        }
+    }
+    let epochs = decode_epochs(epochs)?;
+    let sats = crate::ephemeris_source::with_observable_ephemeris_source(source, Op(&epochs))?;
+    Ok(sats
+        .iter()
+        .map(|sats| crate::errors::sat_names(sats))
+        .collect())
+}
+
 /// Decode a float-solution payload into the core solution, as the fixed solve
 /// does, and encode it back, as the float solve does. Returns the payload, or
 /// `{:error, reason}` for one the decoder refuses.
@@ -1024,7 +1055,7 @@ pub fn precise_positioning_solve_ppp_auto_init_float<'a>(
     env: Env<'a>,
     source: Term<'a>,
     epochs: Vec<EpochTerm>,
-    auto_init: PppAutoInitTerm,
+    auto_init: PppAutoInitTerm<'a>,
     weights: WeightsTerm,
     solve_options: SolveOptionsTerm,
     tropo: TropoTerm,
@@ -1033,7 +1064,7 @@ pub fn precise_positioning_solve_ppp_auto_init_float<'a>(
 ) -> NifResult<Term<'a>> {
     let epochs = decode_epochs(epochs)?;
     let corrections = decode_corrections(corrections)?;
-    let options = decode_auto_init(auto_init);
+    let options = decode_auto_init(auto_init)?;
     let weights = decode_weights(weights);
     let tropo_opts = decode_tropo(&tropo)?;
     let core_solve_opts = decode_solve_options(solve_options);
@@ -1116,7 +1147,7 @@ pub fn precise_positioning_solve_ppp_auto_init_fixed<'a>(
     env: Env<'a>,
     source: Term<'a>,
     epochs: Vec<EpochTerm>,
-    auto_init: PppAutoInitTerm,
+    auto_init: PppAutoInitTerm<'a>,
     weights: WeightsTerm,
     solve_options: SolveOptionsTerm,
     tropo: TropoTerm,
@@ -1126,7 +1157,7 @@ pub fn precise_positioning_solve_ppp_auto_init_fixed<'a>(
 ) -> NifResult<Term<'a>> {
     let epochs = decode_epochs(epochs)?;
     let corrections = decode_corrections(corrections)?;
-    let options = decode_auto_init(auto_init);
+    let options = decode_auto_init(auto_init)?;
     let weights = decode_weights(weights);
     let tropo_opts = decode_tropo(&tropo)?;
     let core_solve_opts = decode_solve_options(solve_options);
@@ -1220,7 +1251,7 @@ pub fn precise_positioning_solve_ppp_auto_init_float_with_strategy<'a>(
     env: Env<'a>,
     source: Term<'a>,
     epochs: Vec<EpochTerm>,
-    auto_init: PppAutoInitTerm,
+    auto_init: PppAutoInitTerm<'a>,
     weights: WeightsTerm,
     solve_options: SolveOptionsTerm,
     tropo: TropoTerm,
@@ -1230,7 +1261,7 @@ pub fn precise_positioning_solve_ppp_auto_init_float_with_strategy<'a>(
 ) -> NifResult<Term<'a>> {
     let epochs = decode_epochs(epochs)?;
     let corrections = decode_corrections(corrections)?;
-    let options = decode_auto_init(auto_init);
+    let options = decode_auto_init(auto_init)?;
     let strategy = decode_auto_init_strategy(&strategy)?;
     let weights = decode_weights(weights);
     let tropo_opts = decode_tropo(&tropo)?;
@@ -1311,7 +1342,7 @@ pub fn precise_positioning_solve_ppp_auto_init_fixed_with_strategy<'a>(
     env: Env<'a>,
     source: Term<'a>,
     epochs: Vec<EpochTerm>,
-    auto_init: PppAutoInitTerm,
+    auto_init: PppAutoInitTerm<'a>,
     weights: WeightsTerm,
     solve_options: SolveOptionsTerm,
     tropo: TropoTerm,
@@ -1322,7 +1353,7 @@ pub fn precise_positioning_solve_ppp_auto_init_fixed_with_strategy<'a>(
 ) -> NifResult<Term<'a>> {
     let epochs = decode_epochs(epochs)?;
     let corrections = decode_corrections(corrections)?;
-    let options = decode_auto_init(auto_init);
+    let options = decode_auto_init(auto_init)?;
     let strategy = decode_auto_init_strategy(&strategy)?;
     let weights = decode_weights(weights);
     let tropo_opts = decode_tropo(&tropo)?;
@@ -1422,26 +1453,32 @@ fn decode_auto_init_strategy(strategy: &str) -> NifResult<PppAutoInitStrategy> {
 }
 
 /// Decode the auto-init policy term into [`PppAutoInitOptions`].
-fn decode_auto_init(term: PppAutoInitTerm) -> PppAutoInitOptions {
-    let (initial_guess, spp_initial_guess, spp_troposphere, met) = term;
-    let mut options = PppAutoInitOptions::default();
-    options.initial_guess = initial_guess.map(|(position, clock_m)| PppInitialGuess {
-        position_m: vec3_to_array(position),
-        clock_m,
-    });
-    options.spp_initial_guess = [
-        spp_initial_guess.0,
-        spp_initial_guess.1,
-        spp_initial_guess.2,
-        spp_initial_guess.3,
-    ];
-    options.spp_troposphere = spp_troposphere;
-    options.spp_met = SurfaceMet {
-        pressure_hpa: met.0,
-        temperature_k: met.1,
-        relative_humidity: met.2,
-    };
-    options
+fn decode_auto_init(term: PppAutoInitTerm<'_>) -> NifResult<PppAutoInitOptions> {
+    let (initial_guess, spp_initial_guess, spp_troposphere, met, limits, coarse_search_seeds) =
+        term;
+    let options = PppAutoInitOptions::default()
+        .with_initial_guess(initial_guess.map(|(position, clock_m)| PppInitialGuess {
+            position_m: vec3_to_array(position),
+            clock_m,
+        }))
+        .with_spp_initial_guess([
+            spp_initial_guess.0,
+            spp_initial_guess.1,
+            spp_initial_guess.2,
+            spp_initial_guess.3,
+        ])
+        .with_spp_met(SurfaceMet {
+            pressure_hpa: met.0,
+            temperature_k: met.1,
+            relative_humidity: met.2,
+        })
+        .with_spp_policy(crate::spp::decode_policy(limits, coarse_search_seeds)?);
+    // A stated choice replaces the troposphere of the PPP solve.
+    Ok(match spp_troposphere {
+        None => options,
+        Some(true) => options.with_spp_troposphere(true),
+        Some(false) => options.with_follow_ppp_troposphere(false),
+    })
 }
 
 /// Build the PPP range corrections for an auto-init solve.
@@ -1823,13 +1860,12 @@ fn decode_observation_keys(
 }
 
 fn decode_float_solve_options(term: FloatSolveOptionsTerm) -> core::FloatSolveOptions {
-    let mut options = core::FloatSolveOptions::default();
-    options.max_iterations = term.0 as usize;
-    options.position_tolerance_m = term.1;
-    options.clock_tolerance_m = term.2;
-    options.ambiguity_tolerance_m = term.3;
-    options.ztd_tolerance_m = term.4;
-    options
+    core::FloatSolveOptions::default()
+        .with_max_iterations(term.0 as usize)
+        .with_position_tolerance_m(term.1)
+        .with_clock_tolerance_m(term.2)
+        .with_ambiguity_tolerance_m(term.3)
+        .with_ztd_tolerance_m(term.4)
 }
 
 fn encode_float_solve_options(options: core::FloatSolveOptions) -> FloatSolveOptionsTerm {
@@ -1957,13 +1993,12 @@ fn decode_weights(weights: WeightsTerm) -> core::MeasurementWeights {
 }
 
 fn decode_solve_options(options: SolveOptionsTerm) -> core::FloatSolveOptions {
-    let mut opts = core::FloatSolveOptions::default();
-    opts.max_iterations = options.0 as usize;
-    opts.position_tolerance_m = options.1;
-    opts.clock_tolerance_m = options.2;
-    opts.ambiguity_tolerance_m = options.3;
-    opts.ztd_tolerance_m = options.4;
-    opts
+    core::FloatSolveOptions::default()
+        .with_max_iterations(options.0 as usize)
+        .with_position_tolerance_m(options.1)
+        .with_clock_tolerance_m(options.2)
+        .with_ambiguity_tolerance_m(options.3)
+        .with_ztd_tolerance_m(options.4)
 }
 
 fn decode_tropo(tropo: &TropoTerm) -> NifResult<core::TroposphereOptions> {

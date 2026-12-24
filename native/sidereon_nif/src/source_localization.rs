@@ -17,7 +17,14 @@ use sidereon_core::source_localization::{
 type SensorTerm = (Vec<f64>, Option<f64>);
 type ModeTerm = (String, usize);
 type OptionsTerm = (
-    (ModeTerm, f64, String, f64, bool),
+    (
+        ModeTerm,
+        f64,
+        String,
+        f64,
+        bool,
+        crate::trls::SubproblemTerm,
+    ),
     (Option<f64>, Option<f64>, Option<f64>, Option<usize>),
 );
 type DopTerm = (f64, f64, f64, f64, f64);
@@ -64,9 +71,10 @@ pub fn source_localization_locate<'a>(
 ) -> Term<'a> {
     let options = decode_options(options);
     let result = match options {
-        Ok((options, include_influence)) => {
+        Ok((options, include_influence, subproblem)) => {
             let mut config = SourceLocateConfig::from(options);
             config.include_influence = include_influence;
+            config.subproblem = subproblem.into();
             locate_source_with(
                 &decode_sensors(sensors),
                 &arrival_times_s,
@@ -158,10 +166,10 @@ fn decode_sensors(sensors: Vec<SensorTerm>) -> Vec<Sensor> {
 
 fn decode_options(
     (
-        (mode, timing_sigma_s, loss, f_scale_s, include_influence),
+        (mode, timing_sigma_s, loss, f_scale_s, include_influence, subproblem),
         (ftol, xtol, gtol, max_nfev),
     ): OptionsTerm,
-) -> Result<(SourceLocateOptions, bool), SourceLocalizationError> {
+) -> Result<(SourceLocateOptions, bool, crate::trls::SubproblemTerm), SourceLocalizationError> {
     let mut options = SourceLocateOptions::default();
     options.mode = decode_mode(mode)?;
     options.timing_sigma_s = timing_sigma_s;
@@ -171,7 +179,7 @@ fn decode_options(
     options.xtol = xtol;
     options.gtol = gtol;
     options.max_nfev = max_nfev;
-    Ok((options, include_influence))
+    Ok((options, include_influence, subproblem))
 }
 
 fn decode_mode(

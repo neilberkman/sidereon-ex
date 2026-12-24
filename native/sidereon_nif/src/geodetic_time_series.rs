@@ -31,7 +31,7 @@ type SampleTerm = (f64, Vec3, Option<Vec<Vec<f64>>>);
 type FrameTerm = (String, Option<GeodeticTerm>);
 type MidasOptionsTerm = (f64, f64, usize);
 type TrajectoryModelTerm = (Option<f64>, bool, bool, Vec<f64>);
-type TrajectoryFitOptionsTerm = (String, f64, Option<usize>);
+type TrajectoryFitOptionsTerm = (String, f64, Option<usize>, crate::trls::SubproblemTerm);
 type StepOptionsTerm = (f64, f64, f64, usize, f64, MidasOptionsTerm);
 type NetworkFrameTerm = (GeodeticTerm, bool);
 type NetworkStationTerm = (String, GeodeticTerm, FrameTerm, Vec<SampleTerm>);
@@ -202,12 +202,13 @@ fn loss(kind: &str) -> NifResult<Loss> {
 }
 
 fn fit_options(
-    (loss_kind, f_scale_m, max_nfev): TrajectoryFitOptionsTerm,
+    (loss_kind, f_scale_m, max_nfev, subproblem): TrajectoryFitOptionsTerm,
 ) -> NifResult<TrajectoryFitOptions> {
     Ok(TrajectoryFitOptions::default()
         .with_loss(loss(&loss_kind)?)
         .with_f_scale_m(f_scale_m)
-        .with_max_nfev(max_nfev))
+        .with_max_nfev(max_nfev)
+        .with_subproblem(subproblem.into()))
 }
 
 fn step_options(

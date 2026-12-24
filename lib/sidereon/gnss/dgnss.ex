@@ -82,6 +82,7 @@ defmodule Sidereon.GNSS.DGNSS do
 
   use Sidereon.Validation.OptionKeys
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.Core.Types
   alias Sidereon.GNSS.Positioning
   alias Sidereon.GNSS.Positioning.Decode
@@ -221,10 +222,10 @@ defmodule Sidereon.GNSS.DGNSS do
   `:relative_humidity`) with a value other than their default are refused with
   `{:error, {:unsupported_option, key}}`. The solve never applies these
   corrections; with `ionosphere: false` or `troposphere: false` stated, the data
-  and the model of that correction may stay in place. Refused too are the options
-  that the core's differential solve does not take: `:max_pdop`, `:max_gdop`,
+  and the model of that correction may stay in place. `:max_pdop`, `:max_gdop`,
   `:min_plausible_radius_m`, `:max_plausible_radius_m`,
-  `:max_converged_residual_rms_m`, `:coarse_search` and `:robust`. The result is a
+  `:max_converged_residual_rms_m` and `:coarse_search` apply to the rover solve as
+  in `Sidereon.GNSS.Positioning.solve/4`; `:robust` is refused. The result is a
   `Sidereon.GNSS.Positioning.Solution` paired with the baseline, exactly as a corrected-pseudorange `Sidereon.GNSS.Positioning.solve/4`
   would produce. The current public receive-time argument is a `NaiveDateTime`
   compatibility input: the facade sends its J2000-seconds `f64` mirror to the
@@ -279,14 +280,16 @@ defmodule Sidereon.GNSS.DGNSS do
          :ok <- validate_observations(rover_observations, :invalid_rover_observations),
          :ok <- non_empty(rover_observations, :empty_rover_observations),
          :ok <- Positioning.refuse_stated(opts, @unsupported_position_options),
-         :ok <-
-           Positioning.refuse_stated(opts, [:ionosphere, :troposphere | Positioning.solve_policy_options() -- [:huber]]),
+         :ok <- Positioning.refuse_stated(opts, [:ionosphere, :troposphere, :robust]),
+         {:ok, limits, coarse_search_seeds} <- Positioning.solve_policy(opts),
          {:ok, initial_guess} <-
            Numbers.finite_tuple4(Keyword.get(opts, :initial_guess, @default_initial_guess),
              on_error: fn _ -> {:invalid_option, :initial_guess} end
            ),
          {:ok, with_geodetic} <-
-           Terms.boolean(Keyword.get(opts, :with_geodetic, true), fn _ -> {:invalid_option, :with_geodetic} end),
+           Terms.boolean(Keyword.get(opts, :with_geodetic, CoreDefaults.get(:positioning, :with_geodetic)), fn _ ->
+             {:invalid_option, :with_geodetic}
+           end),
          {:ok, robust} <- Positioning.optional_huber_tuple(opts),
          {:ok, pseudorange_code} <- Positioning.pseudorange_code_option(opts),
          {:ok, qzss_clock} <- Positioning.qzss_clock_option(opts),
@@ -305,7 +308,9 @@ defmodule Sidereon.GNSS.DGNSS do
         with_geodetic,
         robust,
         pseudorange_code,
-        qzss_clock
+        qzss_clock,
+        limits,
+        coarse_search_seeds
       )
       |> decode_position()
     end

@@ -7,18 +7,25 @@
 //! with these values, and reads the option defaults from `core_option_defaults`.
 
 use rustler::{Encoder, Env, Term};
-use sidereon_core::acquisition::MAX_PRODUCT_REDIRECTS;
+use sidereon_core::acquisition::{
+    is_retryable_product_status, DEFAULT_EXACT_CACHE_LOCK_TIMEOUT,
+    DEFAULT_PRODUCT_REQUEST_ATTEMPTS, DEFAULT_PRODUCT_RETRY_WAIT, DEFAULT_PRODUCT_STALL_TIMEOUT,
+    MAX_PRODUCT_REDIRECTS, MAX_PRODUCT_REQUEST_ATTEMPTS,
+};
 use sidereon_core::astro::atmosphere::{DEFAULT_AP, DEFAULT_F107, DEFAULT_F107A};
 use sidereon_core::astro::bodies::rise_set::{MoonElevationOptions, SunElevationOptions};
+use sidereon_core::astro::bodies::ObserveOptions;
+use sidereon_core::astro::body_frames::BodyObserveOptions;
 use sidereon_core::astro::conjunction::PcMethod;
 use sidereon_core::astro::constants::earth::{GM_EARTH_KM3_S2, J2_EARTH};
+use sidereon_core::astro::forces::{DragParameters, SpaceWeather};
 use sidereon_core::astro::math::least_squares::SolveOptions;
 use sidereon_core::astro::math::robust::HUBER_K;
 use sidereon_core::astro::passes::PassPredictionOptions;
 use sidereon_core::astro::propagator::decay::DecayConfig;
 use sidereon_core::astro::propagator::PropagationForceModel;
 use sidereon_core::astro::sgp4::{FitConfig, TleMetadata};
-use sidereon_core::astro::tca::{CatalogScreeningOptions, TcaFinderOptions};
+use sidereon_core::astro::tca::TcaFinderOptions;
 use sidereon_core::astro::time::eop::{C04ConversionOptions, FinalsConversionOptions};
 use sidereon_core::astro::time::{
     CdsDayWidth, CdsSubmillisResolution, Iso8601FormatOptions, ValidityMode,
@@ -28,8 +35,9 @@ use sidereon_core::atmosphere::troposphere::ZwdProfile;
 use sidereon_core::carrier_phase::{CycleSlipOptions, DEFAULT_HATCH_WINDOW_CAP};
 use sidereon_core::clock_stability::PowerLawNoiseOptions;
 use sidereon_core::constants::{AU_KM, C_M_S, OMEGA_E_DOT_RAD_S, WGS84_A_KM, WGS84_E2, WGS84_F};
+use sidereon_core::ephemeris::OrbitResidualTolerance;
 use sidereon_core::ephemeris::{BroadcastSelectionPolicy, MergeOptions};
-use sidereon_core::exact_cache::ExactCacheSingleFlightOptions;
+use sidereon_core::exact_cache::{ExactCachePruneOptions, ExactCacheSingleFlightOptions};
 use sidereon_core::fusion::timesync::TimeSyncHistoryConfig;
 use sidereon_core::geodetic_time_series::{
     MidasOptions, StepDetectionOptions, TrajectoryFitOptions,
@@ -37,14 +45,14 @@ use sidereon_core::geodetic_time_series::{
 use sidereon_core::geofence::ProbabilityHysteresis;
 use sidereon_core::geometry::VisibilityOptions;
 use sidereon_core::gnss_almanac::AlmanacParseOptions;
-use sidereon_core::ils::LambdaSearchOptions;
+use sidereon_core::ils::{LambdaSearchOptions, DEFAULT_CANDIDATE_LIMIT};
 use sidereon_core::ntrip::NtripConfig;
 use sidereon_core::observables::PredictOptions;
 use sidereon_core::observation_qc::ObservationQcOptions;
 use sidereon_core::orbit_determination::OrbitFitOptions;
 use sidereon_core::positioning::{
     DopplerEarthRotation, RobustConfig, SurfaceMet, TroposphereModel, DEFAULT_ROBUST_MAX_OUTER,
-    DEFAULT_ROBUST_OUTER_TOL_M, DEFAULT_ROBUST_SCALE_FLOOR_M,
+    DEFAULT_ROBUST_OUTER_TOL_M, DEFAULT_ROBUST_SCALE_FLOOR_M, DEFAULT_WITH_GEODETIC,
 };
 use sidereon_core::precise_positioning::defaults as ppp_defaults;
 use sidereon_core::quality::{
@@ -52,7 +60,10 @@ use sidereon_core::quality::{
 };
 use sidereon_core::rtk_filter::defaults as rtk_defaults;
 use sidereon_core::rtk_filter::defaults::{CODE_SIGMA_M, MAX_ITERATIONS, PHASE_SIGMA_M};
-use sidereon_core::rtk_filter::{FixedSolveOpts, FloatSolveOpts, UpdateOpts};
+use sidereon_core::rtk_filter::{
+    CycleSlipPolicy, FixedSolveOpts, FloatSolveOpts, RtkArcPreprocessing, RtkDualCycleSlipConfig,
+    RtkRinexArcOptions, UpdateOpts, WideLaneOptions,
+};
 use sidereon_core::satellite_events::{
     BroadcastEventOptions, ClockJumpOptions, GapFitOptions, Sp3OrbitEventOptions,
 };
@@ -63,6 +74,7 @@ use sidereon_core::source_localization::{SourceLocateConfig, SourceLocateOptions
 use sidereon_core::staleness::DEFAULT_MAX_STALENESS_DAYS;
 use sidereon_core::terrain::DtedLookupOptions;
 use sidereon_core::terrain_horizon::{HorizonEarthModel, HorizonMaskOptions};
+use sidereon_core::DEFAULT_PARALLEL;
 use trust_region_least_squares::trf::TrustRegionSubproblem;
 
 fn put<'a>(env: Env<'a>, map: Term<'a>, key: &str, value: impl Encoder) -> Term<'a> {
@@ -154,6 +166,12 @@ fn core_defaults(env: Env<'_>) -> Term<'_> {
     put(env, m, "huber_k", HUBER_K)
 }
 
+/// Whether an answer with this status is worth another request.
+#[rustler::nif]
+fn product_status_retryable(status: u16) -> bool {
+    is_retryable_product_status(status)
+}
+
 macro_rules! group {
     ($env:expr, { $($key:ident : $value:expr),+ $(,)? }) => {{
         let map = Term::map_new($env);
@@ -180,17 +198,18 @@ fn pc_method(method: PcMethod) -> &'static str {
     }
 }
 
-fn earth_rotation(mode: DopplerEarthRotation) -> &'static str {
-    match mode {
-        DopplerEarthRotation::RangeDerivative => "range_derivative",
-        _ => "rtklib_resdop",
-    }
-}
-
 fn broadcast_selection(policy: BroadcastSelectionPolicy) -> &'static str {
     match policy {
         BroadcastSelectionPolicy::LatestUsable => "latest_usable",
         _ => "rtklib_nearest_reference",
+    }
+}
+
+fn cycle_slip_policy(policy: CycleSlipPolicy) -> &'static str {
+    match policy {
+        CycleSlipPolicy::Error => "error",
+        CycleSlipPolicy::DropSatellite => "drop_satellite",
+        CycleSlipPolicy::SplitArc => "split_arc",
     }
 }
 
@@ -266,10 +285,28 @@ fn core_option_defaults(env: Env<'_>) -> Term<'_> {
     let sidereal = SiderealFilterOptions::default();
     let almanac = AlmanacParseOptions::default();
     let predict = PredictOptions::default();
+    let orbit_residual = OrbitResidualTolerance::default();
     let met = SurfaceMet::default();
     let power_law = PowerLawNoiseOptions::new(1.0, 0.5);
+    let decay_force = DragParameters::from_bc_factor_m2_kg(1.0, SpaceWeather::default(), 1.0)
+        .map_or(PropagationForceModel::default(), |drag| {
+            DecayConfig::new(drag).force_model
+        });
+    let rinex_arc = RtkRinexArcOptions::gps_l1_c();
+    let preprocessing = RtkArcPreprocessing::default();
+    let dual_slip = RtkDualCycleSlipConfig::default();
+    let wide_lane = WideLaneOptions::default();
+    let prune = ExactCachePruneOptions::default();
+    let observe = ObserveOptions::default();
+    let body_observe = BodyObserveOptions::default();
 
     group!(env, {
+        orbit_residual_tolerance: group!(env, {
+            base_m: orbit_residual.base_m,
+            bound_factor: orbit_residual.bound_factor,
+            maximum_m: orbit_residual.maximum_m,
+            built_in_limits: orbit_residual.built_in_limits,
+        }),
         sun_events: group!(env, {
             elevation_threshold_deg: sun.elevation_threshold_deg,
             step_seconds: sun.step_seconds,
@@ -282,7 +319,7 @@ fn core_option_defaults(env: Env<'_>) -> Term<'_> {
         }),
         passes: group!(env, { min_elevation: passes.min_elevation_deg }),
         decay: group!(env, {
-            force_model: atom(env, decay_force_model(PropagationForceModel::default())),
+            force_model: atom(env, decay_force_model(decay_force)),
             reentry_altitude_km: DecayConfig::DEFAULT_REENTRY_ALTITUDE_KM,
             scan_step_s: DecayConfig::DEFAULT_SCAN_STEP_S,
             crossing_tolerance_s: DecayConfig::DEFAULT_CROSSING_TOLERANCE_S,
@@ -299,7 +336,7 @@ fn core_option_defaults(env: Env<'_>) -> Term<'_> {
             time_tolerance_seconds: finder.time_tolerance_seconds,
         }),
         collision: group!(env, {
-            method: atom(env, pc_method(CatalogScreeningOptions::default().method)),
+            method: atom(env, pc_method(PcMethod::default())),
         }),
         cycle_slip: group!(env, {
             gf_threshold_m: cycle_slip.gf_threshold_m,
@@ -332,6 +369,27 @@ fn core_option_defaults(env: Env<'_>) -> Term<'_> {
         rtk: group!(env, {
             code_sigma_m: CODE_SIGMA_M,
             phase_sigma_m: PHASE_SIGMA_M,
+            sagnac: rtk_defaults::SAGNAC,
+            apply_troposphere: rtk_defaults::APPLY_TROPOSPHERE,
+            min_ambiguity_epochs: rtk_defaults::MIN_AMBIGUITY_EPOCHS,
+        }),
+        rtk_preprocessing: group!(env, {
+            cycle_slip: atom(env, preprocessing.cycle_slip.map_or("none", cycle_slip_policy)),
+        }),
+        rtk_rinex_arc: group!(env, {
+            min_common_satellites: rinex_arc.min_common_satellites,
+            include_prediction_time: rinex_arc.include_prediction_time,
+        }),
+        wide_lane: group!(env, {
+            min_epochs: wide_lane.min_epochs,
+            tolerance_cycles: wide_lane.tolerance_cycles,
+            skip_short_fragments: wide_lane.skip_short_fragments,
+        }),
+        dual_cycle_slip: group!(env, {
+            policy: atom(env, cycle_slip_policy(dual_slip.policy)),
+            gf_threshold_m: dual_slip.options.gf_threshold_m,
+            mw_threshold_cycles: dual_slip.options.mw_threshold_cycles,
+            min_arc_gap_s: dual_slip.options.min_arc_gap_s,
         }),
         rtk_float: group!(env, {
             position_tolerance_m: float.position_tol_m,
@@ -496,6 +554,8 @@ fn core_option_defaults(env: Env<'_>) -> Term<'_> {
         lambda_search: group!(env, {
             iteration_limit: LambdaSearchOptions::default().iteration_limit,
         }),
+        bounded_search: group!(env, { candidate_limit: DEFAULT_CANDIDATE_LIMIT }),
+        batch: group!(env, { parallel: DEFAULT_PARALLEL }),
         least_squares: group!(env, {
             subproblem: atom(env, trust_region_subproblem(TrustRegionSubproblem::default())),
         }),
@@ -516,6 +576,7 @@ fn core_option_defaults(env: Env<'_>) -> Term<'_> {
         sidereal: group!(env, {
             prior_periods: sidereal.prior_periods,
             min_coverage: sidereal.min_coverage,
+            sample_interval_s: sidereal.sample_interval.as_seconds(),
         }),
         almanac: group!(env, {
             auto_detect_qzss_prns: almanac.auto_detect_qzss_prns,
@@ -525,9 +586,11 @@ fn core_option_defaults(env: Env<'_>) -> Term<'_> {
             carrier_hz: predict.carrier_hz,
             light_time: predict.light_time,
             sagnac: predict.sagnac,
+            extrapolate: predict.extrapolate,
         }),
         positioning: group!(env, {
-            earth_rotation: atom(env, earth_rotation(DopplerEarthRotation::default())),
+            earth_rotation: atom(env, DopplerEarthRotation::default().label()),
+            with_geodetic: DEFAULT_WITH_GEODETIC,
             troposphere_model: atom(env, troposphere_model(TroposphereModel::default())),
         }),
         broadcast: group!(env, {
@@ -536,7 +599,27 @@ fn core_option_defaults(env: Env<'_>) -> Term<'_> {
         sbas: group!(env, {
             variance_model: atom(env, iono_variance(SbasIonoVarianceModel::default())),
         }),
-        downloads: group!(env, { max_redirects: MAX_PRODUCT_REDIRECTS }),
+        downloads: group!(env, {
+            max_redirects: MAX_PRODUCT_REDIRECTS,
+            attempts: DEFAULT_PRODUCT_REQUEST_ATTEMPTS,
+            max_attempts: MAX_PRODUCT_REQUEST_ATTEMPTS,
+            retry_wait_s: DEFAULT_PRODUCT_RETRY_WAIT.as_secs_f64(),
+            stall_timeout_s: DEFAULT_PRODUCT_STALL_TIMEOUT.as_secs_f64(),
+            cache_lock_timeout_ms: millis(DEFAULT_EXACT_CACHE_LOCK_TIMEOUT),
+        }),
+        cache_prune: group!(env, {
+            path_grace_s: prune.path_grace.as_secs(),
+            dry_run: prune.dry_run,
+        }),
+        observe: group!(env, {
+            deflection: observe.deflection,
+            aberration: observe.aberration,
+        }),
+        body_observe: group!(env, {
+            light_time: body_observe.light_time,
+            deflection: body_observe.deflection,
+            aberration: body_observe.aberration,
+        }),
         ntrip: group!(env, { port: NtripConfig::default().port }),
     })
 }

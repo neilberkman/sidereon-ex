@@ -25,6 +25,6 @@ defmodule Sidereon.GeoidEgm96Test do
   test "the genuine egm96 model differs from the coarse built-in grid" do
     lat = 30.0 * @deg
     lon = 200.0 * @deg
-    refute_in_delta Geoid.egm96_undulation(lat, lon), Geoid.undulation(lat, lon), 1.0e-6
+    refute_in_delta Geoid.egm96_undulation(lat, lon), Geoid.coarse_undulation(lat, lon), 1.0e-6
   end
 end

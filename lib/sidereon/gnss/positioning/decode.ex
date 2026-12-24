@@ -56,6 +56,20 @@ defmodule Sidereon.GNSS.Positioning.Decode do
           rx_clock_drift_s_s, position_covariance, pseudorange_variances_m2, weights, single_clock_dop,
           estpos_residuals}}
       ) do
+    decode(
+      {:ok,
+       {position, rx_clock_s, geodetic, dop, residuals, used, rejected, metadata, system_clocks, system_tdops,
+        rx_clock_drift_s_s, position_covariance, pseudorange_variances_m2, weights, single_clock_dop, estpos_residuals,
+        []}}
+    )
+  end
+
+  def decode(
+        {:ok,
+         {position, rx_clock_s, geodetic, dop, residuals, used, rejected, metadata, system_clocks, system_tdops,
+          rx_clock_drift_s_s, position_covariance, pseudorange_variances_m2, weights, single_clock_dop,
+          estpos_residuals, extrapolated}}
+      ) do
     {:ok,
      %Solution{
        position: position_map(position),
@@ -72,6 +86,7 @@ defmodule Sidereon.GNSS.Positioning.Decode do
        pseudorange_variances_m2: pseudorange_variances_m2,
        weights: weights,
        used_sats: used,
+       extrapolated_sats: extrapolated,
        rejected_sats: Enum.map(rejected, fn {sat, reason} -> {sat, reason} end),
        metadata: metadata_map(metadata)
      }}

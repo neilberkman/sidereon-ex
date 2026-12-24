@@ -18,6 +18,7 @@ defmodule Sidereon.GNSS.Distribution do
   alias Sidereon.GNSS.ArchiveCompression
   alias Sidereon.GNSS.ArchiveIngress
   alias Sidereon.GNSS.Data
+  alias Sidereon.GNSS.DownloadPolicy
   alias Sidereon.GNSS.ExactCache
   alias Sidereon.GNSS.Ionosphere
   alias Sidereon.GNSS.SP3
@@ -25,10 +26,6 @@ defmodule Sidereon.GNSS.Distribution do
 
   @default_max_archive_bytes 64 * 1024 * 1024
   @default_max_product_bytes 500 * 1024 * 1024
-  @default_timeout_s 30.0
-  @default_cache_lock_timeout_ms 30_000
-  @default_retries 3
-  @default_backoff_s 0.5
   @earthdata_login_host "urs.earthdata.nasa.gov"
 
   defmodule Source do
@@ -537,7 +534,7 @@ defmodule Sidereon.GNSS.Distribution do
         path,
         identity,
         source.type,
-        cache_lock_timeout_ms(opts),
+        DownloadPolicy.cache_lock_timeout_ms(opts),
         fn exact_cache ->
           :ok = ExactCache.cleanup_abandoned(exact_cache)
           acquire_locked(identity, source, path, auth, attempts, opts, exact_cache, direct_location)
@@ -769,16 +766,16 @@ defmodule Sidereon.GNSS.Distribution do
     }
   end
 
-  defp download(url, source, auth, opts), do: do_download(url, source, auth, opts, 1)
+  defp download(url, source, auth, opts) do
+    with {:ok, attempts} <- DownloadPolicy.attempts(opts), do: do_download(url, source, auth, opts, 1, attempts)
+  end
 
-  defp do_download(url, source, auth, opts, attempt) do
-    retries = Keyword.get(opts, :retries, @default_retries)
-
+  defp do_download(url, source, auth, opts, attempt, attempts) do
     case download_once(url, source, auth, opts) do
       {:error, reason} = error ->
-        if retryable?(reason) and attempt < retries do
-          sleep_backoff(opts, attempt)
-          do_download(url, source, auth, opts, attempt + 1)
+        if retryable?(reason) and attempt < attempts do
+          DownloadPolicy.sleep(opts, attempt)
+          do_download(url, source, auth, opts, attempt + 1, attempts)
         else
           error
         end
@@ -972,10 +969,7 @@ defmodule Sidereon.GNSS.Distribution do
   defp http_client_failure(kind, url), do: {:error, {:http_client_failure, kind, sanitize_url(url)}}
 
   defp request_req_http(url, headers, opts) do
-    timeout_ms =
-      opts
-      |> Keyword.get(:timeout, Keyword.get(opts, :timeout_s, @default_timeout_s))
-      |> seconds_to_ms()
+    timeout_ms = DownloadPolicy.timeout_ms(opts)
 
     case Req.get(
            url: url,
@@ -2113,7 +2107,7 @@ defmodule Sidereon.GNSS.Distribution do
   defp enforce_size(_bytes, limit), do: {:error, {:download_size_exceeded, limit}}
 
   defp retryable?({:transport, _kind, _url}), do: true
-  defp retryable?({:http_status, status, _url}), do: status in [408, 429] or status in 500..599
+  defp retryable?({:http_status, status, _url}), do: DownloadPolicy.retryable_status?(status)
   defp retryable?(_reason), do: false
 
   defp transport_kind(%Req.TransportError{reason: :timeout}), do: :timeout
@@ -2124,7 +2118,6 @@ defmodule Sidereon.GNSS.Distribution do
 
   defp max_archive_bytes(opts), do: Keyword.get(opts, :max_archive_bytes, @default_max_archive_bytes)
   defp max_product_bytes(opts), do: Keyword.get(opts, :max_product_bytes, @default_max_product_bytes)
-  defp cache_lock_timeout_ms(opts), do: Keyword.get(opts, :cache_lock_timeout_ms, @default_cache_lock_timeout_ms)
 
   defp validate_size_limits(opts) do
     with :ok <- validate_positive_byte_limit(max_archive_bytes(opts), :max_archive_bytes) do
@@ -2136,20 +2129,11 @@ defmodule Sidereon.GNSS.Distribution do
   defp validate_positive_byte_limit(_value, option), do: {:error, {:invalid_option, option}}
 
   defp validate_cache_lock_timeout(opts) do
-    case cache_lock_timeout_ms(opts) do
+    case DownloadPolicy.cache_lock_timeout_ms(opts) do
       value when is_integer(value) and value >= 0 -> :ok
       _ -> {:error, {:cache_write_failed, {:invalid_lock_timeout, :cache_lock_timeout_ms}}}
     end
   end
-
-  defp sleep_backoff(opts, attempt) do
-    backoff = Keyword.get(opts, :backoff_s, @default_backoff_s)
-    Process.sleep(round(backoff * :math.pow(2, attempt - 1) * 1000))
-  end
-
-  defp seconds_to_ms(milliseconds) when is_integer(milliseconds) and milliseconds > 1000, do: milliseconds
-  defp seconds_to_ms(seconds) when is_number(seconds), do: round(seconds * 1000)
-  defp seconds_to_ms(_value), do: round(@default_timeout_s * 1000)
 
   defp truthy?(value), do: value in [true, "true", "1", 1]
   defp sha256(bytes), do: :crypto.hash(:sha256, bytes) |> Base.encode16(case: :lower)

@@ -58,10 +58,6 @@ mod atoms {
         bulletin_a_final,
         bulletin_a_predicted,
 
-        // Policies
-        skip_row,
-        zero,
-
         // Leap second formats & expiration
         leap_seconds_list,
         iers_leap_second_dat,
@@ -202,16 +198,10 @@ fn leap_format_atom(format: LeapSecondFileFormat) -> Atom {
     }
 }
 
-fn decode_missing_policy(atom: Atom) -> Result<MissingFieldPolicy, EopFileError> {
-    if atom == atoms::skip_row() {
-        Ok(MissingFieldPolicy::SkipRow)
-    } else if atom == atoms::zero() {
-        Ok(MissingFieldPolicy::Zero)
-    } else {
-        Err(EopFileError::Conversion {
-            reason: "missing field policy must be :skip_row or :zero".to_string(),
-        })
-    }
+fn decode_missing_policy(label: &str) -> Result<MissingFieldPolicy, EopFileError> {
+    MissingFieldPolicy::from_label(label).ok_or_else(|| EopFileError::Conversion {
+        reason: "missing field policy must be :keep, :zero or :skip_row".to_string(),
+    })
 }
 
 fn decode_scale(label: &str) -> Result<TimeScale, &'static str> {
@@ -561,8 +551,8 @@ impl From<LeapSecondEntryTerm> for LeapSecondEntry {
 struct FinalsOptionsInput {
     prefer_bulletin_b: bool,
     include_predictions: bool,
-    missing_lod: Atom,
-    missing_celestial_pole: Atom,
+    missing_lod: String,
+    missing_celestial_pole: String,
 }
 
 impl FinalsOptionsInput {
@@ -570,24 +560,24 @@ impl FinalsOptionsInput {
         Ok(FinalsConversionOptions::new()
             .with_prefer_bulletin_b(self.prefer_bulletin_b)
             .with_include_predictions(self.include_predictions)
-            .with_missing_lod(decode_missing_policy(self.missing_lod)?)
-            .with_missing_celestial_pole(decode_missing_policy(self.missing_celestial_pole)?))
+            .with_missing_lod(decode_missing_policy(&self.missing_lod)?)
+            .with_missing_celestial_pole(decode_missing_policy(&self.missing_celestial_pole)?))
     }
 }
 
 #[derive(NifMap)]
 struct C04OptionsInput {
     use_pole_rates: bool,
-    missing_lod: Atom,
-    missing_celestial_pole: Atom,
+    missing_lod: String,
+    missing_celestial_pole: String,
 }
 
 impl C04OptionsInput {
     fn into_core(self) -> Result<C04ConversionOptions, EopFileError> {
         Ok(C04ConversionOptions::new()
             .with_use_pole_rates(self.use_pole_rates)
-            .with_missing_lod(decode_missing_policy(self.missing_lod)?)
-            .with_missing_celestial_pole(decode_missing_policy(self.missing_celestial_pole)?))
+            .with_missing_lod(decode_missing_policy(&self.missing_lod)?)
+            .with_missing_celestial_pole(decode_missing_policy(&self.missing_celestial_pole)?))
     }
 }
 

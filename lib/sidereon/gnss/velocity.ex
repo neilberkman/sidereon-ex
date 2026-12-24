@@ -27,7 +27,11 @@ defmodule Sidereon.GNSS.Velocity do
   @typedoc "One range-rate or Doppler observation."
   @type observation :: {String.t(), number()}
 
-  @typedoc "Receiver velocity solve result with unit-variance state covariance."
+  @typedoc """
+  Receiver velocity solve result with unit-variance state covariance.
+  `extrapolated_sats` are the used satellites whose state was extrapolated past the
+  records of the SP3 product.
+  """
   @type result :: %{
           velocity_m_s: vec3(),
           speed_m_s: float(),
@@ -35,6 +39,7 @@ defmodule Sidereon.GNSS.Velocity do
           state_covariance: [[float()]],
           residuals_m_s: %{String.t() => float()},
           used_sats: [String.t()],
+          extrapolated_sats: [String.t()],
           n_satellites: non_neg_integer()
         }
 
@@ -197,7 +202,7 @@ defmodule Sidereon.GNSS.Velocity do
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_velocity_solve)
   end
 
-  defp to_result_map({velocity, speed, clock_drift, state_covariance, residuals, used_sats}) do
+  defp to_result_map({velocity, speed, clock_drift, state_covariance, residuals, used_sats, extrapolated}) do
     %{
       velocity_m_s: velocity,
       speed_m_s: speed,
@@ -205,6 +210,7 @@ defmodule Sidereon.GNSS.Velocity do
       state_covariance: state_covariance,
       residuals_m_s: Map.new(residuals),
       used_sats: used_sats,
+      extrapolated_sats: extrapolated,
       n_satellites: length(used_sats)
     }
   end

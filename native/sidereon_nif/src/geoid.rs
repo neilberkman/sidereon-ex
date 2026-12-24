@@ -7,6 +7,9 @@
 
 use rustler::{Atom, Binary, Encoder, Env, NifMap, ResourceArc, Term};
 use sidereon_core::geoid::{
+    coarse_ellipsoidal_height_m, coarse_geoid_undulation,
+    coarse_geoid_undulations_deg as core_coarse_geoid_undulations_deg,
+    coarse_geoid_undulations_rad as core_coarse_geoid_undulations_rad, coarse_orthometric_height_m,
     egm96_ellipsoidal_height_m, egm96_grid, egm96_orthometric_height_m, egm96_undulation,
     egm96_undulations_deg as core_egm96_undulations_deg,
     egm96_undulations_rad as core_egm96_undulations_rad, ellipsoidal_height_m, geoid_undulation,
@@ -612,16 +615,47 @@ fn geoid_ellipsoidal_height_m(orthometric_height: f64, lat_rad: f64, lon_rad: f6
     ellipsoidal_height_m(orthometric_height, lat_rad, lon_rad)
 }
 
-/// Batch built-in coarse-grid geoid undulation lookup, with positions in radians.
+/// Batch built-in 1-degree geoid undulation lookup, with positions in radians.
 #[rustler::nif(schedule = "DirtyCpu")]
 fn geoid_undulations_rad(points_rad: Vec<(f64, f64)>) -> Vec<f64> {
     core_geoid_undulations_rad(&points_rad)
 }
 
-/// Batch built-in coarse-grid geoid undulation lookup, with positions in degrees.
+/// Batch built-in 1-degree geoid undulation lookup, with positions in degrees.
 #[rustler::nif(schedule = "DirtyCpu")]
 fn geoid_undulations_deg(points_deg: Vec<(f64, f64)>) -> Vec<f64> {
     core_geoid_undulations_deg(&points_deg)
+}
+
+/// Geoid undulation `N` (metres) at a geodetic position in radians, from the
+/// coarse 30-degree grid.
+#[rustler::nif]
+fn geoid_coarse_undulation_rad(lat_rad: f64, lon_rad: f64) -> f64 {
+    coarse_geoid_undulation(lat_rad, lon_rad)
+}
+
+/// Batch coarse-grid geoid undulation lookup, with positions in radians.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn geoid_coarse_undulations_rad(points_rad: Vec<(f64, f64)>) -> Vec<f64> {
+    core_coarse_geoid_undulations_rad(&points_rad)
+}
+
+/// Batch coarse-grid geoid undulation lookup, with positions in degrees.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn geoid_coarse_undulations_deg(points_deg: Vec<(f64, f64)>) -> Vec<f64> {
+    core_coarse_geoid_undulations_deg(&points_deg)
+}
+
+/// Orthometric height from an ellipsoidal height, using the coarse grid.
+#[rustler::nif]
+fn geoid_coarse_orthometric_height_m(ellipsoidal_height: f64, lat_rad: f64, lon_rad: f64) -> f64 {
+    coarse_orthometric_height_m(ellipsoidal_height, lat_rad, lon_rad)
+}
+
+/// Ellipsoidal height from an orthometric height, using the coarse grid.
+#[rustler::nif]
+fn geoid_coarse_ellipsoidal_height_m(orthometric_height: f64, lat_rad: f64, lon_rad: f64) -> f64 {
+    coarse_ellipsoidal_height_m(orthometric_height, lat_rad, lon_rad)
 }
 
 /// Geoid undulation `N` (metres) at a geodetic position in radians, from the

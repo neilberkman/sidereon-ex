@@ -733,9 +733,9 @@ defmodule Sidereon.GNSS.QC do
   defaults to 100 metres; use `:infinity` to remove the cap. The optional
   `:max_pdop`, `:max_gdop`, `:min_plausible_radius_m`, `:max_plausible_radius_m`
   and `:max_converged_residual_rms_m` limit each solve as in
-  `Sidereon.GNSS.Positioning.solve/4`. The exclusion loop of the core takes no
-  start search: `:coarse_search` is refused with
-  `{:error, {:unsupported_option, :coarse_search}}`. `robust: true` runs
+  `Sidereon.GNSS.Positioning.solve/4`. `:coarse_search` applies as there to the
+  solve of the full set; the solves that leave one satellite out have the starts
+  of RTKLIB `raim_fde`. `robust: true` runs
   `robust_fde/4` with its settings, which are refused without it. The
   reweighting without exclusion, `:huber`, belongs to
   `Sidereon.GNSS.Positioning.solve/4` and is refused with
@@ -780,7 +780,7 @@ defmodule Sidereon.GNSS.QC do
   The successful result carries the accepted solution, ordered exclusions,
   exclusion count and that solution's `:raim` test. An unresolved fault carries
   the core stop reason, last solution, exclusions and faulted RAIM result.
-  The limits apply, and `:coarse_search` is refused, as in `fde/4`.
+  The limits apply as in `fde/4`. `:coarse_search` applies to each solve.
   Robust Huber IRLS tuning accepts `:huber_k` (default `1.345`), `:huber_sigma`
   (default `1.0`), `:huber_max_iter` (default `100`), and `:huber_outer_tol_m`
   (default `1.0e-4`). Direct SP3 solves also accept `:beidou_klobuchar`,
@@ -1405,19 +1405,10 @@ defmodule Sidereon.GNSS.QC do
     max_exclusions = Keyword.get(opts, :max_exclusions, CoreDefaults.get(:fde, :max_exclusions))
     max_exclusion_rms_m = Keyword.get(opts, :max_exclusion_rms_m, CoreDefaults.get(:fde, :max_exclusion_rms_m))
 
-    with :ok <- Positioning.refuse_stated(opts, [:coarse_search]),
-         :ok <- validate_p_fa(p_fa),
+    with :ok <- validate_p_fa(p_fa),
          :ok <- validate_weights(weights_opt),
          :ok <- variance_settings_in_use(weights_opt, opts),
-         :ok <- validate_max_pdop(Keyword.get(opts, :max_pdop)),
-         :ok <- validate_max_gdop(Keyword.get(opts, :max_gdop)),
-         :ok <- validate_optional_number(Keyword.get(opts, :min_plausible_radius_m), :min_plausible_radius_m),
-         :ok <- validate_optional_number(Keyword.get(opts, :max_plausible_radius_m), :max_plausible_radius_m),
-         :ok <-
-           validate_optional_number(
-             Keyword.get(opts, :max_converged_residual_rms_m),
-             :max_converged_residual_rms_m
-           ),
+         {:ok, limits, coarse_search_seeds} <- Positioning.solve_policy(opts),
          {:ok, max_exclusions} <- max_exclusions_arg(max_exclusions),
          {:ok, max_exclusion_rms_m} <- exclusion_rms_cap_arg(max_exclusion_rms_m),
          {:ok, pseudorange_code} <- Positioning.pseudorange_code_option(opts),
@@ -1429,7 +1420,6 @@ defmodule Sidereon.GNSS.QC do
          {:ok, args} <- fde_common_args(observations, epoch, opts) do
       {weights_mode, weights} = raim_weight_args(weights_opt, opts)
       n_systems = n_systems_arg(Keyword.get(opts, :n_systems))
-      max_pdop = Keyword.get(opts, :max_pdop)
 
       nif_fun =
         case {source, robust?} do
@@ -1447,15 +1437,6 @@ defmodule Sidereon.GNSS.QC do
           {:broadcast, true} -> [Positioning.broadcast_nequick(opts), robust_tuple]
         end
 
-      validation_opts =
-        {
-          optional_float(max_pdop),
-          optional_float(Keyword.get(opts, :max_gdop)),
-          optional_float(Keyword.get(opts, :min_plausible_radius_m)),
-          optional_float(Keyword.get(opts, :max_plausible_radius_m)),
-          optional_float(Keyword.get(opts, :max_converged_residual_rms_m))
-        }
-
       result =
         apply(
           NIF,
@@ -1468,7 +1449,8 @@ defmodule Sidereon.GNSS.QC do
               n_systems,
               max_exclusions,
               max_exclusion_rms_m,
-              validation_opts,
+              limits,
+              coarse_search_seeds,
               pseudorange_code,
               glonass_channels,
               qzss_clock,
@@ -1481,21 +1463,6 @@ defmodule Sidereon.GNSS.QC do
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :qc_fde)
   end
-
-  defp optional_float(nil), do: nil
-  defp optional_float(value), do: value / 1.0
-
-  defp validate_optional_number(nil, _key), do: :ok
-  defp validate_optional_number(value, _key) when is_number(value), do: :ok
-  defp validate_optional_number(_value, key), do: {:error, {:invalid_option, key}}
-
-  defp validate_max_gdop(nil), do: :ok
-  defp validate_max_gdop(value) when is_number(value) and value > 0.0, do: :ok
-  defp validate_max_gdop(_value), do: {:error, {:invalid_option, :max_gdop}}
-
-  defp validate_max_pdop(nil), do: :ok
-  defp validate_max_pdop(value) when is_number(value) and value > 0.0, do: :ok
-  defp validate_max_pdop(_value), do: {:error, {:invalid_option, :max_pdop}}
 
   defp fde_common_args(observations, epoch, opts) do
     with {:ok, observations} <- Positioning.normalize_observations(observations),
@@ -1516,7 +1483,7 @@ defmodule Sidereon.GNSS.QC do
          Keyword.get(opts, :pressure_hpa, Constants.surface_met_pressure_hpa()) / 1.0,
          Keyword.get(opts, :temperature_k, Constants.surface_met_temperature_k()) / 1.0,
          Keyword.get(opts, :relative_humidity, Constants.surface_met_relative_humidity()) / 1.0,
-         Keyword.get(opts, :with_geodetic, true)
+         Keyword.get(opts, :with_geodetic, CoreDefaults.get(:positioning, :with_geodetic))
        ]}
     end
   end

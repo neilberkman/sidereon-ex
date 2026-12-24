@@ -408,7 +408,7 @@ fn propagate_relative(
     dt_seconds: f64,
     options: BuiltInPropagationOptions,
 ) -> NifResult<Term<'_>> {
-    rustler::atoms! { propagation_failed }
+    rustler::atoms! { propagation_failed, invalid_input }
     let mut options = options;
     let drag = options
         .drag
@@ -425,6 +425,9 @@ fn propagate_relative(
             Ok(states) => {
                 let (_epoch, position, velocity) = encode_state(states[0]);
                 (rustler::types::atom::ok(), (position, velocity)).encode(env)
+            }
+            Err(sidereon_core::astro::error::PropagationError::InvalidInput(reason)) => {
+                (rustler::types::atom::error(), (invalid_input(), reason)).encode(env)
             }
             Err(_) => (rustler::types::atom::error(), propagation_failed()).encode(env),
         },

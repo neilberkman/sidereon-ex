@@ -133,7 +133,8 @@ defmodule Sidereon.PositioningModelsTest do
   end
 
   test "Galileo model governs assembly and solution of mixed RINEX epochs", %{golden: g} do
-    nav = Broadcast.load!(@nav)
+    # Recorded with the record selection and the troposphere of RTKLIB.
+    nav = Broadcast.load!(@nav, selection_policy: :rtklib_nearest_reference)
     obs = Observations.load!(@obs)
     expected = g["galileo"]
     assert {:ok, [%{galileo_nequick: nil} | _]} = SPP.spp_inputs_from_rinex_obs(nav, obs)
@@ -144,7 +145,9 @@ defmodule Sidereon.PositioningModelsTest do
     assert_bits([gal.ai0, gal.ai1, gal.ai2], expected["coefficients"])
 
     for model <- [:gps_klobuchar, :nequick_g] do
-      assert {:ok, [%{solution: {:ok, sol}} | _]} = SPP.solve_spp_from_rinex_obs(nav, obs, galileo_ionosphere: model)
+      assert {:ok, [%{solution: {:ok, sol}} | _]} =
+               SPP.solve_spp_from_rinex_obs(nav, obs, galileo_ionosphere: model, troposphere_model: :rtklib)
+
       want = expected[Atom.to_string(model)]
       assert_bits([sol.position.x_m, sol.position.y_m, sol.position.z_m], want["position"])
       assert_bits(sol.rx_clock_s, want["clock"])
@@ -164,7 +167,8 @@ defmodule Sidereon.PositioningModelsTest do
   end
 
   test "broadcast solves retain the Galileo model of the assembled epoch", %{golden: g} do
-    nav = Broadcast.load!(@nav)
+    # Recorded with the record selection and the troposphere of RTKLIB.
+    nav = Broadcast.load!(@nav, selection_policy: :rtklib_nearest_reference)
     obs = Observations.load!(@obs)
 
     for selection <- [[], [galileo_ionosphere: :gps_klobuchar], [galileo_ionosphere: :nequick_g]] do
@@ -188,7 +192,7 @@ defmodule Sidereon.PositioningModelsTest do
   end
 
   defp mixed_epoch do
-    nav = Broadcast.load!(@nav)
+    nav = Broadcast.load!(@nav, selection_policy: :rtklib_nearest_reference)
     {:ok, no_gal} = @nav |> File.read!() |> String.replace(~r/^GAL .*\n/m, "") |> Broadcast.parse()
     {:ok, [input | _]} = SPP.spp_inputs_from_rinex_obs(nav, Observations.load!(@obs))
     {nav, no_gal, input, mixed_options(nav, input)}
@@ -200,6 +204,7 @@ defmodule Sidereon.PositioningModelsTest do
     [
       ionosphere: true,
       troposphere: true,
+      troposphere_model: :rtklib,
       klobuchar_alpha: gps.alpha,
       klobuchar_beta: gps.beta,
       glonass_channels: input.glonass_channels,
@@ -322,7 +327,7 @@ defmodule Sidereon.PositioningModelsTest do
 
   defp relative_filter(g) do
     defaults = RelposOptions.default()
-    assert {:error, {:invalid_options, _}} = RtklibRelpos.new(defaults)
+    assert {:ok, _filter} = RtklibRelpos.new(defaults)
     data = g["relpos"]
     base = CoreGolden.tuple3(data["base"])
 

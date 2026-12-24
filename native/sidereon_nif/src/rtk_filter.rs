@@ -1090,6 +1090,7 @@ struct RtkArcObservationTerm {
 
 #[derive(Debug, Clone, rustler::NifMap)]
 struct RtkArcPreprocessingTerm {
+    min_ambiguity_epochs: usize,
     cycle_slip: Option<String>,
     hatch_window_cap: Option<usize>,
     elevation_mask_deg: Option<f64>,
@@ -1188,13 +1189,18 @@ struct RtkDualCycleSlipConfigTerm {
     min_arc_gap_s: f64,
 }
 
+#[derive(Debug, Clone, Copy, rustler::NifMap)]
+struct RtkWideLaneOptionsTerm {
+    min_epochs: usize,
+    tolerance_cycles: f64,
+    skip_short_fragments: bool,
+}
+
 #[derive(Debug, Clone, rustler::NifMap)]
 struct RtkWideLaneArcConfigTerm {
     base_m: Vec3,
     reference: RtkArcReferenceTerm,
-    min_epochs: u64,
-    tolerance_cycles: f64,
-    skip_short_fragments: bool,
+    options: RtkWideLaneOptionsTerm,
     cycle_slip: Option<RtkDualCycleSlipConfigTerm>,
 }
 
@@ -1279,6 +1285,9 @@ struct RtkRinexWideLaneFixedConfigTerm {
     residual_opts: ResidualValidationOptsTerm,
     receiver_antenna_corrections: Option<ReceiverAntennaCorrectionsTerm>,
     apply_troposphere: bool,
+    wide_lane: RtkWideLaneOptionsTerm,
+    cycle_slip: Option<RtkDualCycleSlipConfigTerm>,
+    min_ambiguity_epochs: usize,
 }
 
 fn encode_rinex_arc_observation(observation: &RtkArcObservation) -> RtkArcObservationTerm {
@@ -1930,6 +1939,7 @@ fn decode_wide_lane_static_arc_config(
     let model = decode_model(term.model).ok_or(StaticConfigError::InvalidStochasticModel)?;
     let reference =
         decode_arc_reference(term.reference).ok_or(StaticConfigError::InvalidReference)?;
+    let min_ambiguity_epochs = term.preprocessing.min_ambiguity_epochs;
     let preprocessing = decode_arc_preprocessing(term.preprocessing)
         .ok_or(StaticConfigError::InvalidPreprocessing)?;
     let float = decode_float_solve_opts(term.float_opts);
@@ -1959,7 +1969,8 @@ fn decode_wide_lane_static_arc_config(
             ..UpdateOpts::default()
         },
         preprocessing,
-    );
+    )
+    .with_min_ambiguity_epochs(min_ambiguity_epochs);
     Ok(RtkStaticArcConfig::new(
         arc,
         ValidatedFixedSolveOpts {
@@ -1977,6 +1988,7 @@ fn decode_static_arc_config(
     let model = decode_model(term.model).ok_or(StaticConfigError::InvalidStochasticModel)?;
     let reference =
         decode_arc_reference(term.reference).ok_or(StaticConfigError::InvalidReference)?;
+    let min_ambiguity_epochs = term.preprocessing.min_ambiguity_epochs;
     let preprocessing = decode_arc_preprocessing(term.preprocessing)
         .ok_or(StaticConfigError::InvalidPreprocessing)?;
     let float = decode_float_solve_opts(term.float_opts);
@@ -2006,7 +2018,8 @@ fn decode_static_arc_config(
             ..UpdateOpts::default()
         },
         preprocessing,
-    );
+    )
+    .with_min_ambiguity_epochs(min_ambiguity_epochs);
     let ambiguity_satellites = static_ambiguity_satellites(epochs, &arc)?;
     arc.wavelengths_m = expand_static_scale(
         term.wavelengths_m,
@@ -2698,17 +2711,18 @@ fn decode_wide_lane_arc_config(term: RtkWideLaneArcConfigTerm) -> Option<RtkWide
         Some(term) => Some(decode_dual_cycle_slip_config(term)?),
         None => None,
     };
-    let mut options = sidereon_core::rtk_filter::WideLaneOptions::new(
-        term.min_epochs as usize,
-        term.tolerance_cycles,
-    );
-    options.skip_short_fragments = term.skip_short_fragments;
     Some(RtkWideLaneArcConfig::new(
         vec3(term.base_m),
         decode_arc_reference(term.reference)?,
-        options,
+        decode_wide_lane_options(term.options),
         cycle_slip,
     ))
+}
+
+fn decode_wide_lane_options(term: RtkWideLaneOptionsTerm) -> WideLaneOptions {
+    let mut options = WideLaneOptions::new(term.min_epochs, term.tolerance_cycles);
+    options.skip_short_fragments = term.skip_short_fragments;
+    options
 }
 
 fn decode_dual_cycle_slip_config(
@@ -2844,7 +2858,8 @@ fn decode_rinex_static_config(
         offsets_m,
         update_opts,
         preprocessing,
-    );
+    )
+    .with_min_ambiguity_epochs(term.preprocessing.min_ambiguity_epochs);
 
     Ok(RtkStaticArcConfig::new(
         arc,
@@ -2885,7 +2900,8 @@ fn decode_rinex_wide_lane_fixed_config(
         BTreeMap::new(),
         update_opts,
         RtkArcPreprocessing::default(),
-    );
+    )
+    .with_min_ambiguity_epochs(term.min_ambiguity_epochs);
 
     let static_config = RtkStaticArcConfig::new(
         arc,
@@ -2896,16 +2912,16 @@ fn decode_rinex_wide_lane_fixed_config(
         },
     );
 
-    let mut options = WideLaneOptions::new(2, 0.5);
-    options.skip_short_fragments = false;
-
-    let cycle_slip = Some(RtkDualCycleSlipConfig::new(
-        CycleSlipPolicy::DropSatellite,
-        CycleSlipOptions::default(),
-    ));
-
-    let wide_lane =
-        RtkWideLaneArcConfig::new(vec3(term.base_m), reference.clone(), options, cycle_slip);
+    let cycle_slip = match term.cycle_slip.clone() {
+        Some(slip) => Some(decode_dual_cycle_slip_config(slip).ok_or_else(atoms::invalid_option)?),
+        None => None,
+    };
+    let wide_lane = RtkWideLaneArcConfig::new(
+        vec3(term.base_m),
+        reference.clone(),
+        decode_wide_lane_options(term.wide_lane),
+        cycle_slip,
+    );
 
     let ionosphere_free = RtkIonosphereFreeArcConfig::new(
         vec3(term.base_m),
@@ -3509,6 +3525,7 @@ fn decode_arc_config(term: RtkArcConfigTerm) -> NifResult<RtkArcConfig> {
         .map(decode_receiver_antenna_corrections);
     let reference = decode_arc_reference(term.reference)
         .ok_or_else(|| rustler::Error::Term(Box::new("invalid reference selection")))?;
+    let min_ambiguity_epochs = term.preprocessing.min_ambiguity_epochs;
     let preprocessing = decode_arc_preprocessing(term.preprocessing)
         .ok_or_else(|| rustler::Error::Term(Box::new("invalid cycle-slip policy")))?;
     Ok(RtkArcConfig::new(
@@ -3522,7 +3539,8 @@ fn decode_arc_config(term: RtkArcConfigTerm) -> NifResult<RtkArcConfig> {
         term.offsets_m.into_iter().collect(),
         update_opts,
         preprocessing,
-    ))
+    )
+    .with_min_ambiguity_epochs(min_ambiguity_epochs))
 }
 
 fn decode_arc_preprocessing(term: RtkArcPreprocessingTerm) -> Option<RtkArcPreprocessing> {

@@ -126,7 +126,11 @@ defmodule Sidereon.OrbitScoringTest do
   end
 
   test "broadcast and precise orbits have nonzero RTN and SISRE statistics" do
-    nav = Broadcast.load!(Path.join(__DIR__, "fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx"))
+    nav =
+      Broadcast.load!(Path.join(__DIR__, "fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx"),
+        selection_policy: :rtklib_nearest_reference
+      )
+
     assert {:ok, source} = BroadcastOrbit.new(nav, @origin)
     product = SP3.load!(@reference)
     options = %OrbitScoreOptions{horizon_bin_edges_s: [-1.0e7, 1.0e7]}

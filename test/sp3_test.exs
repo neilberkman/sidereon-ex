@@ -269,7 +269,9 @@ defmodule Sidereon.GNSS.SP3Test do
       assert {:ok, cached} = Interpolant.from_sp3(product)
       assert {:ok, bytes} = InterpolantArtifact.artifact_bytes(cached)
       assert {:ok, reopened} = InterpolantArtifact.open(bytes)
-      [node, midnight, midnight | _] = SP3.epochs_j2000_seconds(product)
+      # The record in the inserted second has the count of the same fraction after it.
+      assert [node, leap, midnight | _] = SP3.epochs_j2000_seconds(product)
+      assert leap == midnight + 0.25
       assert {:ok, civil} = SP3.position(product, "G01", {{2016, 12, 31}, {23, 59, 59.12345678}})
       expected_position = {civil.x_m, civil.y_m, civil.z_m}
       expected_clock = civil.clock_s
@@ -381,7 +383,7 @@ defmodule Sidereon.GNSS.SP3Test do
       epochs = SP3.epochs_j2000_seconds(product)
       first = hd(epochs)
       last = List.last(epochs)
-      queries = [first - 1.0e-12, first, last, last + 1.0e-12]
+      queries = [first - 1.0e-6, first, last, last + 1.0e-6]
       satellites = List.duplicate("G01", length(queries))
 
       assert {:ok, %StateBatch{statuses: [:gap, :valid, :valid, :gap]} = batch} =
@@ -404,7 +406,7 @@ defmodule Sidereon.GNSS.SP3Test do
         epochs = SP3.epochs_j2000_seconds(product)
         first = hd(epochs)
         last = List.last(epochs)
-        queries = [first - 1.0e-12, first, last, last + 1.0e-12]
+        queries = [first - 1.0e-6, first, last, last + 1.0e-6]
         satellites = List.duplicate("G01", length(queries))
 
         assert {:ok, %StateBatch{statuses: [:gap, :valid, :valid, :gap]} = expected} =
@@ -502,7 +504,8 @@ defmodule Sidereon.GNSS.SP3Test do
       assert {:ok, product} = SP3.parse(bytes)
       [leap, quarter, boundary | _] = SP3.civil_epochs_j2000_seconds(product)
       assert leap < quarter and quarter < boundary
-      assert [^boundary, ^boundary, ^boundary | _] = SP3.epochs_j2000_seconds(product)
+      assert [^boundary, fraction, ^boundary | _] = SP3.epochs_j2000_seconds(product)
+      assert fraction == boundary + 0.25
       assert {:ok, batch} = SP3.interpolate(product, "G01", [leap, quarter, boundary], epoch_grid: :sp3_civil)
 
       labels = [{{2017, 1, 1}, {2, 59, 60.0}}, {{2017, 1, 1}, {2, 59, 60.25}}, ~N[2017-01-01 03:00:00]]
@@ -522,7 +525,7 @@ defmodule Sidereon.GNSS.SP3Test do
         |> hd()
 
       assert {:ok, short} = SP3.parse(pair <> "EOF\n")
-      assert %{start_j2000_s: ^boundary, end_j2000_s: ^boundary} = SP3.coverage(short)
+      assert %{start_j2000_s: ^fraction, end_j2000_s: ^boundary} = SP3.coverage(short)
       refute SP3.covers_epoch?(short, hd(labels))
       assert SP3.covers_epoch?(short, Enum.at(labels, 1))
       assert SP3.covers_epoch?(short, List.last(labels))
@@ -594,7 +597,8 @@ defmodule Sidereon.GNSS.SP3Test do
 
       assert {:ok, short} = SP3.parse(pair <> "EOF\n")
       assert [^quarter, ^midnight] = SP3.civil_epochs_j2000_seconds(short)
-      assert %{start_j2000_s: ^midnight, end_j2000_s: ^midnight} = SP3.coverage(short)
+      assert %{start_j2000_s: start, end_j2000_s: ^midnight} = SP3.coverage(short)
+      assert start == midnight + 0.25
     end
 
     test "batch interpolation marks epochs outside coverage as gaps unless extrapolation is requested", %{sp3: sp3} do

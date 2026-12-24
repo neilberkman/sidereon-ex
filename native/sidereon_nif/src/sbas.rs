@@ -2,6 +2,7 @@ use rustler::{Binary, Encoder, Env, Error, NifResult, ResourceArc, Term};
 use sidereon_core::astro::time::model::{GnssWeekTow, TimeScale};
 use sidereon_core::ephemeris::{self, EphemerisSampleStatus, EphemerisSource};
 use sidereon_core::observables::ObservableEphemerisSource;
+use sidereon_core::positioning::SolveInputs;
 use sidereon_core::sbas::{
     give_variance_m2_for_givei, parse_ems_lines, parse_ems_log, parse_rtklib_lines,
     parse_rtklib_log, sat_to_sbas_prn, sbas_prn_to_sat, udre_variance_m2_for_udrei, SbasBlock,
@@ -995,8 +996,7 @@ fn sbas_iono_grid_new(
     iodi: u8,
     variance_model: Term<'_>,
 ) -> NifResult<ResourceArc<SbasIonoGridResource>> {
-    let model = decode_optional_iono_variance_model(variance_model)?
-        .unwrap_or(SbasIonoVarianceModel::RtklibAgeScaled);
+    let model = decode_optional_iono_variance_model(variance_model)?.unwrap_or_default();
     let points = igps
         .into_iter()
         .map(
@@ -1878,6 +1878,28 @@ fn sbas_sample_broadcast(
     Ok(rows.into_iter().map(sample_row).collect())
 }
 
+/// Set the grid of a solve: `stated`, or the one of the store that is usable at the epoch.
+/// `ionosphere` says whether the solve corrects the ionosphere, `None` where there is a grid.
+fn set_iono_grid(
+    inputs: &mut SolveInputs,
+    source: &SbasCorrectedEphemeris<'_>,
+    ionosphere: Option<bool>,
+    stated: Option<SbasIonoGrid>,
+    variance_model: Option<SbasIonoVarianceModel>,
+) {
+    source.apply_ionosphere(inputs, ionosphere);
+    if let Some(grid) = stated {
+        inputs.sbas_iono = Some(grid);
+        inputs.corrections.ionosphere = ionosphere.unwrap_or(true);
+    }
+    if let Some(model) = variance_model {
+        inputs.sbas_iono = inputs
+            .sbas_iono
+            .take()
+            .map(|grid| grid.with_variance_model(model));
+    }
+}
+
 #[rustler::nif(schedule = "DirtyCpu")]
 #[allow(clippy::too_many_arguments)]
 fn sbas_spp_solve_broadcast<'a>(
@@ -1891,7 +1913,7 @@ fn sbas_spp_solve_broadcast<'a>(
     t_rx_second_of_day_s: f64,
     day_of_year: f64,
     initial_guess: (f64, f64, f64, f64),
-    apply_iono: bool,
+    apply_iono: Option<bool>,
     apply_tropo: bool,
     alpha: (f64, f64, f64, f64),
     beta: (f64, f64, f64, f64),
@@ -1905,6 +1927,8 @@ fn sbas_spp_solve_broadcast<'a>(
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
     nequick: Option<spp::NequickArithmeticTerm>,
+    sbas_iono_grid: Term<'a>,
+    sbas_iono_variance_model: Term<'a>,
 ) -> NifResult<Term<'a>> {
     let geo = sbas_geo(&geo_id)?;
     let source = corrected_source(&broadcast, &store, geo, &mode)?;
@@ -1914,7 +1938,7 @@ fn sbas_spp_solve_broadcast<'a>(
         t_rx_second_of_day_s,
         day_of_year,
         initial_guess,
-        apply_iono,
+        false,
         apply_tropo,
         alpha,
         beta,
@@ -1928,8 +1952,14 @@ fn sbas_spp_solve_broadcast<'a>(
         spp::decode_qzss_clock(qzss_clock)?,
         spp::decode_troposphere_model(troposphere_model)?,
     );
+    set_iono_grid(
+        &mut inputs,
+        &source,
+        apply_iono,
+        decode_optional_iono_grid(sbas_iono_grid)?,
+        decode_optional_iono_variance_model(sbas_iono_variance_model)?,
+    );
     let arithmetic = spp::set_broadcast_ionosphere(&mut inputs, &broadcast, nequick, 0)?;
-    inputs.sbas_iono = source.iono_grid().cloned();
     inputs.glonass_channels = spp::decode_glonass_channels(glonass_channels)?;
     let policy = spp::decode_policy(max_pdop, coarse_search_seeds)?;
     Ok(spp::solve_to_term(
@@ -1954,143 +1984,7 @@ fn sbas_spp_solve_broadcast_exact<'a>(
     t_rx_second_of_day_s: f64,
     day_of_year: f64,
     initial_guess: (f64, f64, f64, f64),
-    apply_iono: bool,
-    apply_tropo: bool,
-    alpha: (f64, f64, f64, f64),
-    beta: (f64, f64, f64, f64),
-    pressure_hpa: f64,
-    temperature_k: f64,
-    relative_humidity: f64,
-    with_geodetic: bool,
-    max_pdop: Term<'a>,
-    coarse_search_seeds: Term<'a>,
-    glonass_channels: Term<'a>,
-    qzss_clock: Term<'a>,
-    troposphere_model: Term<'a>,
-    nequick: Option<spp::NequickArithmeticTerm>,
-) -> NifResult<Term<'a>> {
-    let geo = sbas_geo(&geo_id)?;
-    let source = corrected_source(&broadcast, &store, geo, &mode)?;
-    let mut inputs = spp::build_solve_inputs(
-        observations,
-        receive_epoch.epoch.j2000_seconds(),
-        t_rx_second_of_day_s,
-        day_of_year,
-        initial_guess,
-        apply_iono,
-        apply_tropo,
-        alpha,
-        beta,
-        pressure_hpa,
-        temperature_k,
-        relative_humidity,
-        None,
-    )?;
-    spp::set_models(
-        &mut inputs,
-        spp::decode_qzss_clock(qzss_clock)?,
-        spp::decode_troposphere_model(troposphere_model)?,
-    );
-    let arithmetic = spp::set_broadcast_ionosphere(&mut inputs, &broadcast, nequick, 0)?;
-    inputs.sbas_iono = source.iono_grid().cloned();
-    inputs.glonass_channels = spp::decode_glonass_channels(glonass_channels)?;
-    let policy = spp::decode_policy(max_pdop, coarse_search_seeds)?;
-    Ok(spp::solve_exact_to_term(
-        env,
-        &spp::with_nequick_arithmetic(&source, arithmetic),
-        inputs,
-        receive_epoch.epoch,
-        with_geodetic,
-        policy,
-    ))
-}
-
-#[rustler::nif(schedule = "DirtyCpu")]
-#[allow(clippy::too_many_arguments)]
-fn sbas_spp_solve_broadcast_with_iono_options<'a>(
-    env: Env<'a>,
-    broadcast: ResourceArc<BroadcastResource>,
-    store: ResourceArc<SbasStoreResource>,
-    geo_id: String,
-    mode: String,
-    observations: Vec<(String, f64)>,
-    t_rx_j2000_s: f64,
-    t_rx_second_of_day_s: f64,
-    day_of_year: f64,
-    initial_guess: (f64, f64, f64, f64),
-    apply_iono: bool,
-    apply_tropo: bool,
-    alpha: (f64, f64, f64, f64),
-    beta: (f64, f64, f64, f64),
-    pressure_hpa: f64,
-    temperature_k: f64,
-    relative_humidity: f64,
-    with_geodetic: bool,
-    max_pdop: Term<'a>,
-    coarse_search_seeds: Term<'a>,
-    glonass_channels: Term<'a>,
-    qzss_clock: Term<'a>,
-    troposphere_model: Term<'a>,
-    nequick: Option<spp::NequickArithmeticTerm>,
-    sbas_iono_grid: Term<'a>,
-    sbas_iono_variance_model: Term<'a>,
-) -> NifResult<Term<'a>> {
-    let geo = sbas_geo(&geo_id)?;
-    let source = corrected_source(&broadcast, &store, geo, &mode)?;
-    let mut inputs = spp::build_solve_inputs(
-        observations,
-        t_rx_j2000_s,
-        t_rx_second_of_day_s,
-        day_of_year,
-        initial_guess,
-        apply_iono,
-        apply_tropo,
-        alpha,
-        beta,
-        pressure_hpa,
-        temperature_k,
-        relative_humidity,
-        None,
-    )?;
-    spp::set_models(
-        &mut inputs,
-        spp::decode_qzss_clock(qzss_clock)?,
-        spp::decode_troposphere_model(troposphere_model)?,
-    );
-    let arithmetic = spp::set_broadcast_ionosphere(&mut inputs, &broadcast, nequick, 0)?;
-    let override_grid = decode_optional_iono_grid(sbas_iono_grid)?;
-    let variance_model = decode_optional_iono_variance_model(sbas_iono_variance_model)?;
-    inputs.sbas_iono = override_grid
-        .or_else(|| source.iono_grid().cloned())
-        .map(|grid| match variance_model {
-            Some(model) => grid.with_variance_model(model),
-            None => grid,
-        });
-    inputs.glonass_channels = spp::decode_glonass_channels(glonass_channels)?;
-    let policy = spp::decode_policy(max_pdop, coarse_search_seeds)?;
-    Ok(spp::solve_to_term(
-        env,
-        &spp::with_nequick_arithmetic(&source, arithmetic),
-        &inputs,
-        with_geodetic,
-        policy,
-    ))
-}
-
-#[rustler::nif(schedule = "DirtyCpu")]
-#[allow(clippy::too_many_arguments)]
-fn sbas_spp_solve_broadcast_exact_with_iono_options<'a>(
-    env: Env<'a>,
-    broadcast: ResourceArc<BroadcastResource>,
-    store: ResourceArc<SbasStoreResource>,
-    geo_id: String,
-    mode: String,
-    observations: Vec<(String, f64)>,
-    receive_epoch: ResourceArc<ExactEpochResource>,
-    t_rx_second_of_day_s: f64,
-    day_of_year: f64,
-    initial_guess: (f64, f64, f64, f64),
-    apply_iono: bool,
+    apply_iono: Option<bool>,
     apply_tropo: bool,
     alpha: (f64, f64, f64, f64),
     beta: (f64, f64, f64, f64),
@@ -2115,7 +2009,7 @@ fn sbas_spp_solve_broadcast_exact_with_iono_options<'a>(
         t_rx_second_of_day_s,
         day_of_year,
         initial_guess,
-        apply_iono,
+        false,
         apply_tropo,
         alpha,
         beta,
@@ -2129,15 +2023,14 @@ fn sbas_spp_solve_broadcast_exact_with_iono_options<'a>(
         spp::decode_qzss_clock(qzss_clock)?,
         spp::decode_troposphere_model(troposphere_model)?,
     );
+    set_iono_grid(
+        &mut inputs,
+        &source,
+        apply_iono,
+        decode_optional_iono_grid(sbas_iono_grid)?,
+        decode_optional_iono_variance_model(sbas_iono_variance_model)?,
+    );
     let arithmetic = spp::set_broadcast_ionosphere(&mut inputs, &broadcast, nequick, 0)?;
-    let override_grid = decode_optional_iono_grid(sbas_iono_grid)?;
-    let variance_model = decode_optional_iono_variance_model(sbas_iono_variance_model)?;
-    inputs.sbas_iono = override_grid
-        .or_else(|| source.iono_grid().cloned())
-        .map(|grid| match variance_model {
-            Some(model) => grid.with_variance_model(model),
-            None => grid,
-        });
     inputs.glonass_channels = spp::decode_glonass_channels(glonass_channels)?;
     let policy = spp::decode_policy(max_pdop, coarse_search_seeds)?;
     Ok(spp::solve_exact_to_term(

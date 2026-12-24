@@ -103,6 +103,7 @@ defmodule Sidereon.GNSS.Observables do
   @predict_keys [:carrier_hz, :extrapolate, :light_time, :sagnac]
   @emission_media_batch_keys [
     :carrier_hz,
+    :extrapolate,
     :ionosphere,
     :mapping,
     :min_elevation_deg,
@@ -211,8 +212,10 @@ defmodule Sidereon.GNSS.Observables do
     * `:light_time` - apply the light-time / transmit-time correction, default
       `true`. When `false`, the satellite is evaluated at `epoch`.
     * `:sagnac` - apply the Sagnac / Earth-rotation correction, default `true`.
-    * `:extrapolate` - for SP3 sources, allow evaluation outside the parsed
-      product coverage. Default `false`.
+    * `:extrapolate` - predict from an extrapolated state of a precise source, default
+      `false`: a prediction whose reception and transmission epochs both lie
+      outside the records of the satellite is `{:error, :outside_coverage}`.
+      Extrapolation reaches 900 s, with errors of up to decimetres.
 
   Returns `{:ok, observables}`, `{:error, :invalid_receiver}` for a malformed
   receiver position, or propagates any ephemeris position error (e.g. an unknown
@@ -265,7 +268,7 @@ defmodule Sidereon.GNSS.Observables do
     result =
       with {:ok, receiver} <- Types.normalize_ecef(receiver_ecef),
            {:ok, system_letter, prn} <- Types.parse_sat_id(satellite_id),
-           :ok <- validate_source_coverage(source, epoch, opts),
+           {:ok, extrapolate?} <- extrapolate_option(opts),
            {:ok, raw} <-
              core_predict_detailed(
                source,
@@ -275,7 +278,8 @@ defmodule Sidereon.GNSS.Observables do
                epoch,
                carrier_hz,
                light_time?,
-               sagnac?
+               sagnac?,
+               extrapolate?
              ) do
         {:ok, to_observables_map(raw, epoch)}
       end
@@ -294,7 +298,7 @@ defmodule Sidereon.GNSS.Observables do
 
     with {:ok, receiver} <- Types.normalize_ecef(receiver_ecef),
          {:ok, system_letter, prn} <- Types.parse_sat_id(satellite_id),
-         :ok <- validate_source_coverage(source, epoch, opts),
+         {:ok, extrapolate?} <- extrapolate_option(opts),
          {:ok, result} <-
            core_predict(
              source,
@@ -304,7 +308,8 @@ defmodule Sidereon.GNSS.Observables do
              epoch,
              carrier_hz,
              light_time?,
-             sagnac?
+             sagnac?,
+             extrapolate?
            ) do
       {:ok, to_observables_map(result, epoch)}
     end
@@ -341,6 +346,7 @@ defmodule Sidereon.GNSS.Observables do
     * `:carrier_hz` - carrier frequency for Doppler (default GPS L1)
     * `:light_time` - boolean (default `true`)
     * `:sagnac` - boolean (default `true`)
+    * `:extrapolate` - as for `predict/5`, default `false`
     * `:parallel` - boolean (default `true`); parallel execution matches serial
       execution bit for bit.
   """
@@ -353,14 +359,14 @@ defmodule Sidereon.GNSS.Observables do
       {:ok, %{parallel: true}} ->
         do_generic_predict_batch(source, requests, opts, false)
 
-      {:ok, %{carrier_hz: carrier_hz, light_time: light_time?, sagnac: sagnac?}} ->
+      {:ok, %{carrier_hz: carrier_hz, light_time: light_time?, sagnac: sagnac?, extrapolate: extrapolate?}} ->
         prepared = Enum.map(requests, &prepare_batch_request/1)
         nif_requests = for {:ok, {tuple, _epoch}} <- prepared, do: tuple
 
         nif_results =
           case nif_requests do
             [] -> []
-            _ -> NIF.sp3_predict_batch(handle, nif_requests, carrier_hz, light_time?, sagnac?)
+            _ -> NIF.sp3_predict_batch(handle, nif_requests, carrier_hz, light_time?, sagnac?, extrapolate?)
           end
 
         stitch_batch(prepared, nif_results)
@@ -391,14 +397,14 @@ defmodule Sidereon.GNSS.Observables do
       {:ok, %{parallel: true}} ->
         do_generic_predict_batch(source, requests, opts, true)
 
-      {:ok, %{carrier_hz: carrier_hz, light_time: light_time?, sagnac: sagnac?}} ->
+      {:ok, %{carrier_hz: carrier_hz, light_time: light_time?, sagnac: sagnac?, extrapolate: extrapolate?}} ->
         prepared = Enum.map(requests, &prepare_batch_request/1)
         nif_requests = for {:ok, {tuple, _epoch}} <- prepared, do: tuple
 
         nif_results =
           case nif_requests do
             [] -> []
-            _ -> NIF.sp3_predict_batch_detailed(handle, nif_requests, carrier_hz, light_time?, sagnac?)
+            _ -> NIF.sp3_predict_batch_detailed(handle, nif_requests, carrier_hz, light_time?, sagnac?, extrapolate?)
           end
 
         stitch_batch_detailed(prepared, nif_results)
@@ -431,8 +437,10 @@ defmodule Sidereon.GNSS.Observables do
     * `:carrier_hz` - carrier frequency in Hz (default GPS L1)
     * `:light_time` - boolean (default `true`)
     * `:sagnac` - boolean (default `true`)
-    * `:extrapolate` - for SP3 sources, allow evaluation outside coverage
-      (default `false`)
+    * `:extrapolate` - predict from an extrapolated state of a precise source, default
+      `false`: a prediction whose reception and transmission epochs both lie
+      outside the records of the satellite is `{:error, :outside_coverage}`.
+      Extrapolation reaches 900 s, with errors of up to decimetres.
     * `:troposphere` - `false` | `nil` (default), `true` (standard met + Niell),
       or keyword list / map with `:pressure_hpa`, `:temperature_k`,
       `:relative_humidity`, and `:mapping` (`:niell` default, or
@@ -605,6 +613,7 @@ defmodule Sidereon.GNSS.Observables do
     * `:light_time` - apply the light-time / transmit-time correction, default
       `true`. When `false`, the satellite is evaluated at the receive epoch.
     * `:sagnac` - apply the Sagnac / Earth-rotation correction, default `true`.
+    * `:extrapolate` - as for `predict/5`, default `false`.
   """
   @spec predict_ranges(
           SP3.t() | PreciseEphemeris.t() | Interpolant.t() | InterpolantArtifact.t(),
@@ -612,14 +621,15 @@ defmodule Sidereon.GNSS.Observables do
           keyword()
         ) ::
           {:ok, [range_result()]} | {:error, term()}
-  @option_keys [:light_time, :sagnac]
+  @option_keys [:extrapolate, :light_time, :sagnac]
   def predict_ranges(source, requests, opts \\ []) when is_list(requests) do
     light_time? = Keyword.get(opts, :light_time, CoreDefaults.get(:predict, :light_time))
     sagnac? = Keyword.get(opts, :sagnac, CoreDefaults.get(:predict, :sagnac))
 
     with {:ok, handle} <- source_handle(source),
+         {:ok, extrapolate?} <- extrapolate_option(opts),
          {:ok, nif_requests} <- prepare_range_requests(requests) do
-      case NIF.predict_ranges_batch(handle, nif_requests, light_time?, sagnac?) do
+      case NIF.predict_ranges_batch(handle, nif_requests, light_time?, sagnac?, extrapolate?) do
         {:ok, rows} -> {:ok, Enum.map(rows, &to_range_map/1)}
         {:error, _} = err -> err
         other -> {:error, other}
@@ -673,6 +683,8 @@ defmodule Sidereon.GNSS.Observables do
   ## Options
 
     * `:sagnac` - add the Sagnac term, default `true`.
+    * `:extrapolate` - take a satellite state outside the records of a precise
+      source, default `false`: `{:error, :outside_coverage}`.
   """
   @spec pseudorange_transmit_geometry(
           SP3.t() | Broadcast.t() | PreciseEphemeris.t() | Interpolant.t() | InterpolantArtifact.t(),
@@ -682,7 +694,7 @@ defmodule Sidereon.GNSS.Observables do
           number(),
           keyword()
         ) :: {:ok, pseudorange_geometry()} | {:error, term()}
-  @option_keys [:sagnac]
+  @option_keys [:extrapolate, :sagnac]
   def pseudorange_transmit_geometry(source, satellite_id, receiver_ecef, epoch, pseudorange_m, opts \\ [])
       when is_number(pseudorange_m) do
     sagnac? = Keyword.get(opts, :sagnac, CoreDefaults.get(:predict, :sagnac))
@@ -690,6 +702,7 @@ defmodule Sidereon.GNSS.Observables do
     with {:ok, handle} <- placement_source_handle(source),
          {:ok, receiver} <- Types.normalize_ecef(receiver_ecef),
          {:ok, system_letter, prn} <- Types.parse_sat_id(satellite_id),
+         {:ok, extrapolate?} <- extrapolate_option(opts),
          {:ok, t_rx_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch) do
       case NIF.observables_pseudorange_transmit_geometry(
              handle,
@@ -698,7 +711,8 @@ defmodule Sidereon.GNSS.Observables do
              receiver,
              t_rx_j2000_s,
              pseudorange_m / 1.0,
-             sagnac?
+             sagnac?,
+             extrapolate?
            ) do
         {:ok, result} -> {:ok, to_pseudorange_geometry(result)}
         {:error, _} = err -> err
@@ -813,6 +827,8 @@ defmodule Sidereon.GNSS.Observables do
       `{:ionex, handle}`, or `{:ionex_with_policy, handle, policy}`.
     * `:min_elevation_deg` - optional minimum receiver elevation. Rows below
       the cutoff keep state and clock outputs but have nil media delays.
+    * `:extrapolate` - evaluate an emission epoch outside the records of its
+      satellite, default `false`: the row is a gap.
   """
   @spec emission_media_batch(
           SP3.t() | PreciseEphemeris.t() | Interpolant.t() | InterpolantArtifact.t(),
@@ -850,6 +866,7 @@ defmodule Sidereon.GNSS.Observables do
          {:ok, ionosphere} <- emission_ionosphere(Keyword.get(opts, :ionosphere)),
          carrier = [carrier_hz: CoreDefaults.get(:predict, :carrier_hz)],
          :ok <- if(ionosphere, do: :ok, else: OptionKeys.needs(opts, carrier, :ionosphere)),
+         {:ok, extrapolate?} <- extrapolate_option(opts),
          {:ok, min_elevation_rad} <- min_elevation_rad(Keyword.get(opts, :min_elevation_deg)) do
       result =
         if detailed? do
@@ -860,7 +877,8 @@ defmodule Sidereon.GNSS.Observables do
             carrier_hz / 1.0,
             troposphere,
             ionosphere,
-            min_elevation_rad
+            min_elevation_rad,
+            extrapolate?
           )
         else
           NIF.emission_media_batch(
@@ -870,7 +888,8 @@ defmodule Sidereon.GNSS.Observables do
             carrier_hz / 1.0,
             troposphere,
             ionosphere,
-            min_elevation_rad
+            min_elevation_rad,
+            extrapolate?
           )
         end
 
@@ -964,7 +983,17 @@ defmodule Sidereon.GNSS.Observables do
     }
   end
 
-  defp core_predict(%SP3{handle: handle}, system_letter, prn, receiver, epoch, carrier_hz, light_time?, sagnac?) do
+  defp core_predict(
+         %SP3{handle: handle},
+         system_letter,
+         prn,
+         receiver,
+         epoch,
+         carrier_hz,
+         light_time?,
+         sagnac?,
+         extrapolate?
+       ) do
     with {:ok, {jd_whole, jd_fraction}} <- Time.epoch_to_split_jd(epoch) do
       case NIF.sp3_observables(
              handle,
@@ -975,7 +1004,8 @@ defmodule Sidereon.GNSS.Observables do
              receiver,
              carrier_hz,
              light_time?,
-             sagnac?
+             sagnac?,
+             extrapolate?
            ) do
         {:ok, result} -> {:ok, result}
         {:error, _} = err -> err
@@ -986,7 +1016,17 @@ defmodule Sidereon.GNSS.Observables do
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sp3_observables)
   end
 
-  defp core_predict(%Broadcast{handle: handle}, system_letter, prn, receiver, epoch, carrier_hz, light_time?, sagnac?) do
+  defp core_predict(
+         %Broadcast{handle: handle},
+         system_letter,
+         prn,
+         receiver,
+         epoch,
+         carrier_hz,
+         light_time?,
+         sagnac?,
+         _extrapolate?
+       ) do
     with {:ok, t_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch) do
       case NIF.broadcast_observables(
              handle,
@@ -1015,7 +1055,8 @@ defmodule Sidereon.GNSS.Observables do
          epoch,
          carrier_hz,
          light_time?,
-         sagnac?
+         sagnac?,
+         extrapolate?
        ) do
     with {:ok, {jd_whole, jd_fraction}} <- Time.epoch_to_split_jd(epoch) do
       case NIF.sp3_observables_detailed(
@@ -1027,7 +1068,8 @@ defmodule Sidereon.GNSS.Observables do
              receiver,
              carrier_hz,
              light_time?,
-             sagnac?
+             sagnac?,
+             extrapolate?
            ) do
         {:ok, result} -> {:ok, result}
         {:error, _} = err -> err
@@ -1046,7 +1088,8 @@ defmodule Sidereon.GNSS.Observables do
          epoch,
          carrier_hz,
          light_time?,
-         sagnac?
+         sagnac?,
+         _extrapolate?
        ) do
     with {:ok, t_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch) do
       case NIF.broadcast_observables_detailed(
@@ -1126,18 +1169,11 @@ defmodule Sidereon.GNSS.Observables do
     }
   end
 
-  defp validate_source_coverage(%SP3{} = sp3, epoch, opts) do
-    if extrapolate?(opts) or SP3.covers_epoch?(sp3, epoch) do
-      :ok
-    else
-      {:error, :outside_coverage}
-    end
-  end
-
-  defp validate_source_coverage(_source, _epoch, _opts), do: :ok
-
-  defp extrapolate?(opts) when is_list(opts), do: Keyword.get(opts, :extrapolate, false) == true
-  defp extrapolate?(_opts), do: false
+  defp extrapolate_option(opts),
+    do:
+      Terms.boolean(Keyword.get(opts, :extrapolate, CoreDefaults.get(:predict, :extrapolate)), fn _ ->
+        {:invalid_option, :extrapolate}
+      end)
 
   # --- Generic batch and media prediction helpers ---------------------------
 
@@ -1160,6 +1196,7 @@ defmodule Sidereon.GNSS.Observables do
               parsed.carrier_hz,
               parsed.light_time,
               parsed.sagnac,
+              parsed.extrapolate,
               parsed.parallel,
               detailed?
             )
@@ -1204,7 +1241,6 @@ defmodule Sidereon.GNSS.Observables do
            {:ok, receiver} <- validate_receiver_finite(receiver_ecef),
            {:ok, naive_epoch} <- normalize_epoch_naive(epoch),
            {:ok, parsed} <- validate_media_options(opts, false),
-           :ok <- validate_source_coverage_media(source, naive_epoch, parsed.extrapolate),
            {:ok, epoch_term} <- encode_source_epoch(naive_epoch, match?(%SP3{}, source)) do
         case NIF.observables_predict_with_media(
                handle,
@@ -1215,6 +1251,7 @@ defmodule Sidereon.GNSS.Observables do
                parsed.carrier_hz,
                parsed.light_time,
                parsed.sagnac,
+               parsed.extrapolate,
                parsed.troposphere,
                parsed.ionosphere,
                detailed?
@@ -1245,6 +1282,7 @@ defmodule Sidereon.GNSS.Observables do
                parsed.carrier_hz,
                parsed.light_time,
                parsed.sagnac,
+               parsed.extrapolate,
                parsed.troposphere,
                parsed.ionosphere,
                parsed.parallel,
@@ -1304,16 +1342,10 @@ defmodule Sidereon.GNSS.Observables do
 
   defp validate_receiver_finite(_other), do: {:error, :invalid_receiver}
 
-  defp validate_source_coverage_media(%SP3{} = sp3, epoch, extrapolate?) do
-    if extrapolate? or SP3.covers_epoch?(sp3, epoch), do: :ok, else: {:error, :outside_coverage}
-  end
-
-  defp validate_source_coverage_media(_source, _epoch, _extrapolate?), do: :ok
-
   defp validate_batch_options(opts) do
     with {:ok, opts} <-
            Options.validate(opts,
-             allowed: [:carrier_hz, :light_time, :sagnac, :parallel],
+             allowed: [:carrier_hz, :extrapolate, :light_time, :parallel, :sagnac],
              on_error: &format_opt_error/1
            ),
          {:ok, carrier_hz} <-
@@ -1329,18 +1361,28 @@ defmodule Sidereon.GNSS.Observables do
              {:invalid_option, :sagnac}
            end),
          {:ok, parallel} <-
-           Terms.boolean(Keyword.get(opts, :parallel, true), fn _ -> {:invalid_option, :parallel} end) do
-      {:ok, %{carrier_hz: carrier_hz, light_time: light_time, sagnac: sagnac, parallel: parallel}}
+           Terms.boolean(Keyword.get(opts, :parallel, CoreDefaults.get(:batch, :parallel)), fn _ ->
+             {:invalid_option, :parallel}
+           end),
+         {:ok, extrapolate} <- extrapolate_option(opts) do
+      {:ok,
+       %{
+         carrier_hz: carrier_hz,
+         light_time: light_time,
+         sagnac: sagnac,
+         parallel: parallel,
+         extrapolate: extrapolate
+       }}
     end
   end
 
   defp validate_media_options(opts, batch?) do
     allowed =
       if batch?,
-        do: [:carrier_hz, :light_time, :sagnac, :troposphere, :ionosphere, :parallel],
+        do: [:carrier_hz, :light_time, :sagnac, :troposphere, :ionosphere, :extrapolate, :parallel],
         else: [:carrier_hz, :light_time, :sagnac, :troposphere, :ionosphere, :extrapolate]
 
-    unsupported = if batch?, do: [:extrapolate], else: [:parallel]
+    unsupported = if batch?, do: [], else: [:parallel]
 
     with {:ok, opts} <-
            Options.validate(opts,
@@ -1361,9 +1403,10 @@ defmodule Sidereon.GNSS.Observables do
              {:invalid_option, :sagnac}
            end),
          {:ok, parallel} <-
-           Terms.boolean(Keyword.get(opts, :parallel, true), fn _ -> {:invalid_option, :parallel} end),
-         {:ok, extrapolate} <-
-           Terms.boolean(Keyword.get(opts, :extrapolate, false), fn _ -> {:invalid_option, :extrapolate} end),
+           Terms.boolean(Keyword.get(opts, :parallel, CoreDefaults.get(:batch, :parallel)), fn _ ->
+             {:invalid_option, :parallel}
+           end),
+         {:ok, extrapolate} <- extrapolate_option(opts),
          {:ok, troposphere} <- validate_media_troposphere(Keyword.get(opts, :troposphere, false)),
          {:ok, ionosphere} <- validate_media_ionosphere(Keyword.get(opts, :ionosphere, false)) do
       {:ok,

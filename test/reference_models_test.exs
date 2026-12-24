@@ -594,7 +594,7 @@ defmodule Sidereon.ReferenceModelsTest do
       gravity = ZonalHarmonics.earth()
 
       {:ok, eh} =
-        EcksteinHechlerPropagator.from_mean_elements(
+        EcksteinHechlerPropagator.from_mean_elements_with_terms(
           0.0,
           %CircularElements{
             a_km: 26_560.0,
@@ -604,7 +604,8 @@ defmodule Sidereon.ReferenceModelsTest do
             raan_rad: 0.0,
             mean_latitude_argument_rad: 4.9
           },
-          gravity
+          gravity,
+          :orekit
         )
 
       traj = OrbitAttitudeTrajectory.from_eckstein_hechler(eh)

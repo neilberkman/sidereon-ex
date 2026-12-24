@@ -92,9 +92,9 @@ struct EopSample {
     xp_arcsec: f64,
     yp_arcsec: f64,
     ut1_minus_utc_s: f64,
-    lod_s: f64,
-    dx_arcsec: f64,
-    dy_arcsec: f64,
+    lod_s: Option<f64>,
+    dx_arcsec: Option<f64>,
+    dy_arcsec: Option<f64>,
     pole_rates_rad_s: Option<(f64, f64)>,
 }
 
@@ -105,9 +105,9 @@ impl From<EopSample> for Iers2010EopSample {
             xp_arcsec: sample.xp_arcsec,
             yp_arcsec: sample.yp_arcsec,
             ut1_minus_utc_s: sample.ut1_minus_utc_s,
-            lod_s: sample.lod_s,
-            dx_arcsec: sample.dx_arcsec,
-            dy_arcsec: sample.dy_arcsec,
+            lod_s: sample.lod_s.unwrap_or(Self::MISSING),
+            dx_arcsec: sample.dx_arcsec.unwrap_or(Self::MISSING),
+            dy_arcsec: sample.dy_arcsec.unwrap_or(Self::MISSING),
             pole_rates_rad_s: sample.pole_rates_rad_s.map(Into::into),
         }
     }

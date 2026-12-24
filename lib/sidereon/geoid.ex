@@ -583,7 +583,7 @@ defmodule Sidereon.Geoid do
 
   @doc """
   Orthometric height `H = h - N` (metres) from an ellipsoidal height, using the
-  built-in grid. Position in radians.
+  EGM96 1-degree grid. Position in radians.
   """
   @spec orthometric_height_m(number(), number(), number()) :: float()
   def orthometric_height_m(ellipsoidal_height_m, lat_rad, lon_rad) do
@@ -592,12 +592,43 @@ defmodule Sidereon.Geoid do
 
   @doc """
   Ellipsoidal height `h = H + N` (metres) from an orthometric height, using the
-  built-in grid. Position in radians.
+  EGM96 1-degree grid. Position in radians.
   """
   @spec ellipsoidal_height_m(number(), number(), number()) :: float()
   def ellipsoidal_height_m(orthometric_height_m, lat_rad, lon_rad) do
     NIF.geoid_ellipsoidal_height_m(orthometric_height_m / 1.0, lat_rad / 1.0, lon_rad / 1.0)
   end
+
+  @doc """
+  Geoid undulation `N` (metres) from the coarse built-in 30-degree grid, whose errors
+  reach tens of metres. Use it to test code that takes a geoid, and `undulation/2`
+  for heights. Position in radians.
+  """
+  @spec coarse_undulation(number(), number()) :: float() | {:error, {:invalid_input, :position}}
+  def coarse_undulation(lat_rad, lon_rad) do
+    with {:ok, {lat_rad, lon_rad}} <-
+           Numbers.finite_pair({lat_rad, lon_rad}, on_error: fn _ -> {:invalid_input, :position} end),
+         do: NIF.geoid_coarse_undulation_rad(lat_rad, lon_rad)
+  end
+
+  @doc "Undulations of the coarse grid of `coarse_undulation/2` for positions in radians."
+  @spec coarse_undulations([{number(), number()}]) :: [float()]
+  def coarse_undulations(points_rad) when is_list(points_rad), do: NIF.geoid_coarse_undulations_rad(points(points_rad))
+
+  @doc "Undulations of the coarse grid of `coarse_undulation/2` for positions in degrees."
+  @spec coarse_undulations_deg([{number(), number()}]) :: [float()]
+  def coarse_undulations_deg(points_deg) when is_list(points_deg),
+    do: NIF.geoid_coarse_undulations_deg(points(points_deg))
+
+  @doc "Orthometric height `H = h - N` (metres) with the undulation of `coarse_undulation/2`."
+  @spec coarse_orthometric_height_m(number(), number(), number()) :: float()
+  def coarse_orthometric_height_m(ellipsoidal_height_m, lat_rad, lon_rad),
+    do: NIF.geoid_coarse_orthometric_height_m(ellipsoidal_height_m / 1.0, lat_rad / 1.0, lon_rad / 1.0)
+
+  @doc "Ellipsoidal height `h = H + N` (metres) with the undulation of `coarse_undulation/2`."
+  @spec coarse_ellipsoidal_height_m(number(), number(), number()) :: float()
+  def coarse_ellipsoidal_height_m(orthometric_height_m, lat_rad, lon_rad),
+    do: NIF.geoid_coarse_ellipsoidal_height_m(orthometric_height_m / 1.0, lat_rad / 1.0, lon_rad / 1.0)
 
   @doc """
   Return a handle to the embedded genuine EGM96 1-degree global grid with its

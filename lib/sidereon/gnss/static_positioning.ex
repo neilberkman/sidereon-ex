@@ -31,7 +31,9 @@ defmodule Sidereon.GNSS.StaticPositioning do
     `per_epoch_clock` contains the fitted receiver clock for each epoch and
     constellation. `covariance` contains the full stacked state covariance plus
     ECEF and ENU position covariance blocks. Influence and residual fields are
-    index-aligned to the input epochs and used measurements. `rejected_sats`
+    index-aligned to the input epochs and used measurements. `extrapolated_sats`
+    lists, per epoch, the used satellites whose orbit or clock was extrapolated past
+    the records of the SP3 product. `rejected_sats`
     lists, per epoch, each satellite left out with its
     `t:Sidereon.GNSS.Positioning.Solution.rejection_reason/0`; with the
     ionosphere requested, a satellite with no resolvable carrier (a GLONASS
@@ -69,7 +71,8 @@ defmodule Sidereon.GNSS.StaticPositioning do
       :used_sats,
       :rejected_sats,
       :metadata,
-      :residual_rms_m
+      :residual_rms_m,
+      extrapolated_sats: []
     ]
 
     @typedoc "ECEF receiver position in metres."
@@ -113,6 +116,7 @@ defmodule Sidereon.GNSS.StaticPositioning do
             geometry_quality: GeometryQuality.t(),
             residuals_m: [map()],
             used_sats: [[String.t()]],
+            extrapolated_sats: [[String.t()]],
             rejected_sats: [[{String.t(), Solution.rejection_reason()}]],
             metadata: metadata(),
             residual_rms_m: float()
@@ -169,6 +173,7 @@ defmodule Sidereon.GNSS.StaticPositioning do
 
   @solve_wide_options [
     :initial_position,
+    :subproblem,
     :with_geodetic,
     :qzss_clock,
     :troposphere_model,
@@ -177,6 +182,12 @@ defmodule Sidereon.GNSS.StaticPositioning do
     :huber_sigma,
     :huber_max_iter,
     :huber_outer_tol_m,
+    :max_pdop,
+    :max_gdop,
+    :min_plausible_radius_m,
+    :max_plausible_radius_m,
+    :max_converged_residual_rms_m,
+    :coarse_search,
     # The epochs share one source, which has the arithmetic.
     :nequick_g_arithmetic
   ]
@@ -201,6 +212,7 @@ defmodule Sidereon.GNSS.StaticPositioning do
                        :qzss_clock,
                        :relative_humidity,
                        :sbas_iono_grid,
+                       :subproblem,
                        :temperature_k,
                        :troposphere,
                        :troposphere_model,
@@ -232,6 +244,8 @@ defmodule Sidereon.GNSS.StaticPositioning do
       `Sidereon.GNSS.Positioning.solve/4`.
     * `:huber` plus `:huber_k`, `:huber_sigma`, `:huber_max_iter`, and
       `:huber_outer_tol_m` enables the core static Huber reweighting.
+    * `:subproblem` - the trust-region step, `:minpack_lmpar` (default) or `:scipy`.
+      The minimum is the same, the last digits differ.
     * `:beidou_klobuchar`, `:galileo_nequick`, and `:sbas_iono_grid` supply
       per-epoch ionosphere models on SP3 solves.
     * `:nequick_g_arithmetic` - `:exact` (default) or `:fast` as in
@@ -239,15 +253,18 @@ defmodule Sidereon.GNSS.StaticPositioning do
       A solve of several epochs evaluates tens of thousands of rays, so `:fast`
       saves the most time here.
 
-  The position seed, the output choice, `:qzss_clock`, `:troposphere_model`,
+  The position seed, the output choice, `:subproblem`, `:qzss_clock`, `:troposphere_model`,
   `:nequick_g_arithmetic` and the Huber options hold for all epochs. A solve that
   does not state one takes it from the epochs that do. Epochs that differ from each
   other or from the solve return `{:error, {:unsupported_option, key}}`. The model
   or the arithmetic of a correction that an epoch does not apply does not count. The
-  same error comes from `:max_pdop`, `:max_gdop`,
-  `:min_plausible_radius_m`, `:max_plausible_radius_m`,
-  `:max_converged_residual_rms_m`, `:coarse_search` and `:robust` anywhere, which
-  the static solve of the core does not take.
+  same holds for `:max_pdop`, `:max_gdop`, `:min_plausible_radius_m`,
+  `:max_plausible_radius_m`, `:max_converged_residual_rms_m` and `:coarse_search`,
+  which limit the one solution of all epochs as in
+  `Sidereon.GNSS.Positioning.solve/4`: the PDOP is that of the shared position, the
+  RMS that of the residuals of all epochs. A refused solution is
+  `{:error, {:singular_geometry, cause}}`, whose cause names the limit. The fault exclusion of
+  `:robust` returns `{:error, {:unsupported_option, :robust}}` anywhere.
 
   Returns `{:ok, %Solution{}}` or `{:error, reason}` with typed static solve
   errors from the core, among them
@@ -273,7 +290,7 @@ defmodule Sidereon.GNSS.StaticPositioning do
   end
 
   defp run_solve(source, handle, epochs, opts) do
-    with :ok <- Positioning.refuse_stated(opts, unsupported_options()),
+    with :ok <- Positioning.refuse_stated(opts, [:robust]),
          {:ok, opts} <- solve_settings(opts, epochs_options(epochs)),
          {:ok, _} <- Positioning.extra_iono_options_for_source(source, opts),
          # The model holds for the epochs that switch the troposphere on themselves too.
@@ -282,6 +299,8 @@ defmodule Sidereon.GNSS.StaticPositioning do
            Positioning.model_options(Positioning.common_options(opts, epochs_options(epochs))),
          {:ok, normalized_epochs} <- build_epochs(source, epochs, opts),
          {:ok, initial_position} <- initial_position(Keyword.get(opts, :initial_position, @default_initial_position)),
+         {:ok, limits, coarse_search_seeds} <- Positioning.solve_policy(opts),
+         {:ok, subproblem} <- CoreDefaults.subproblem(opts),
          {:ok, robust} <- robust_arg(opts) do
       nif =
         case source do
@@ -294,11 +313,14 @@ defmodule Sidereon.GNSS.StaticPositioning do
         handle,
         normalized_epochs,
         initial_position,
-        Keyword.get(opts, :with_geodetic, true),
+        Keyword.get(opts, :with_geodetic, CoreDefaults.get(:positioning, :with_geodetic)),
         robust,
         qzss_clock,
         troposphere_model,
-        Positioning.nequick_g_arithmetic(opts)
+        Positioning.nequick_g_arithmetic(opts),
+        limits,
+        coarse_search_seeds,
+        subproblem
       ])
       |> decode()
     end
@@ -343,7 +365,7 @@ defmodule Sidereon.GNSS.StaticPositioning do
     opts = Positioning.epoch_options(base_opts, epoch_opts)
     weights = Map.get(request, :weights, Keyword.get(opts, :weights))
 
-    with :ok <- Positioning.refuse_stated(epoch_opts, unsupported_options()),
+    with :ok <- Positioning.refuse_stated(epoch_opts, [:robust]),
          :ok <- OptionKeys.check(epoch_opts, @solve_option_keys, false),
          {:ok, extra_iono} <- Positioning.extra_iono_options_for_source(source, opts),
          {:ok, _qzss_clock, _troposphere_model} <- Positioning.model_options(opts),
@@ -391,8 +413,6 @@ defmodule Sidereon.GNSS.StaticPositioning do
   end
 
   defp build_epoch(_source, _epoch, _base_opts), do: {:error, :invalid_epoch}
-
-  defp unsupported_options, do: Positioning.solve_policy_options() -- [:huber]
 
   # The options of the solve with the settings that hold for all its epochs. One
   # that only epochs state is taken from them. All that state it have to agree,
@@ -488,7 +508,7 @@ defmodule Sidereon.GNSS.StaticPositioning do
   defp decode_solution(
          {position, geodetic, per_epoch_clock, covariance, per_epoch_influence, per_satellite_influence,
           per_satellite_batch_influence, geometry_quality, residuals, used_sats, rejected_sats, metadata,
-          residual_rms_m}
+          residual_rms_m, extrapolated_sats}
        ) do
     %Solution{
       position: position_map(position),
@@ -501,6 +521,7 @@ defmodule Sidereon.GNSS.StaticPositioning do
       geometry_quality: GeometryQuality.from_nif(geometry_quality),
       residuals_m: Enum.map(residuals, &residual_map/1),
       used_sats: used_sats,
+      extrapolated_sats: extrapolated_sats,
       rejected_sats: rejected_sats,
       metadata: metadata_map(metadata),
       residual_rms_m: residual_rms_m

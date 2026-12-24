@@ -27,20 +27,21 @@ use sidereon_core::{
         estimate, EstimateError, EstimateInput, EstimateOptions, EstimateOutput, StrategyId,
     },
     positioning::{
-        solve, solve_rtklib, solve_spp_batch_parallel, solve_spp_batch_serial,
-        solve_spp_from_rinex_obs as core_solve_spp_from_rinex_obs, solve_with_doppler_velocity,
-        solve_with_doppler_velocity_with_options, solve_with_placement_pseudoranges,
+        solve_rtklib, solve_spp_batch_parallel, solve_spp_batch_serial,
+        solve_spp_from_rinex_obs as core_solve_spp_from_rinex_obs,
+        solve_with_doppler_velocity_with_policy, solve_with_fallback_with_options,
+        solve_with_placement_pseudoranges_and_policy,
         spp_inputs_from_rinex_obs as core_spp_inputs_from_rinex_obs, BroadcastReason, Corrections,
         DopplerEarthRotation, DopplerObservation, DopplerVelocityOptions, EphemerisSource,
-        FallbackError, FixSource, KlobucharCoeffs, NequickGArithmeticSource, Observation,
-        PseudorangeCode, ReceiverSolution, RejectionReason, RinexSppAssemblySource,
+        FallbackOptions, FallbackPolicyError, FixSource, KlobucharCoeffs, NequickGArithmeticSource,
+        Observation, PseudorangeCode, ReceiverSolution, RejectionReason, RinexSppAssemblySource,
         RinexSppEpochInputs, RinexSppEpochSolution, RinexSppError, RinexSppOptions, RobustConfig,
         RtklibFaultExclusion, RtklibSppError, RtklibSppOptions, RtklibSppSolution, SolveInputs,
         SolvePolicy, SolvePolicyError, SourcedSolution, SppDopplerSolution, SppError,
-        SppPlacementOptions, SurfaceMet, DEFAULT_ROBUST_OUTER_TOL_M,
+        SppPlacementOptions, SurfaceMet,
     },
     quality::{RaimSolution, SolutionValidationError, SolutionValidationOptions},
-    staleness::{select_sp3, StalenessPolicy},
+    staleness::StalenessPolicy,
     velocity::{VelocityError, VelocitySolution},
     GnssSatelliteId, GnssSystem,
 };
@@ -267,47 +268,49 @@ pub(crate) fn spp_error_term<'a>(env: Env<'a>, e: &SppError) -> Term<'a> {
 }
 
 fn validation_error_term<'a>(env: Env<'a>, error: SolutionValidationError) -> Term<'a> {
+    (atom::error(), validation_reason_term(env, error)).encode(env)
+}
+
+fn validation_reason_term<'a>(env: Env<'a>, error: SolutionValidationError) -> Term<'a> {
     match error {
-        SolutionValidationError::InvalidOptions { .. } => {
-            (atom::error(), atom_from(env, "invalid_options")).encode(env)
-        }
-        SolutionValidationError::InvalidResiduals => {
-            (atom::error(), atom_from(env, "invalid_residuals")).encode(env)
-        }
+        SolutionValidationError::InvalidOptions { .. } => atom_from(env, "invalid_options"),
+        SolutionValidationError::InvalidResiduals => atom_from(env, "invalid_residuals"),
         SolutionValidationError::DegenerateGeometryRankDeficient => (
-            atom::error(),
-            (
-                atom_from(env, "degenerate_geometry"),
-                atom_from(env, "rank_deficient"),
-            ),
+            atom_from(env, "degenerate_geometry"),
+            atom_from(env, "rank_deficient"),
         )
             .encode(env),
-        SolutionValidationError::DegenerateGeometryGdop(gdop) => (
-            atom::error(),
-            (atom_from(env, "degenerate_geometry_gdop"), gdop),
-        )
-            .encode(env),
-        SolutionValidationError::DegenerateGeometryPdop(pdop) => {
-            (atom::error(), (atom_from(env, "degenerate_geometry"), pdop)).encode(env)
+        SolutionValidationError::DegenerateGeometryGdop(gdop) => {
+            (atom_from(env, "degenerate_geometry_gdop"), gdop).encode(env)
         }
-        SolutionValidationError::ImplausiblePosition(radius) => (
-            atom::error(),
-            (atom_from(env, "implausible_position"), radius),
-        )
-            .encode(env),
+        SolutionValidationError::DegenerateGeometryPdop(pdop) => {
+            (atom_from(env, "degenerate_geometry"), pdop).encode(env)
+        }
+        SolutionValidationError::ImplausiblePosition(radius) => {
+            (atom_from(env, "implausible_position"), radius).encode(env)
+        }
         SolutionValidationError::NoConvergence(rms) => {
-            (atom::error(), (atom_from(env, "no_convergence"), rms)).encode(env)
+            (atom_from(env, "no_convergence"), rms).encode(env)
         }
     }
 }
 
-fn solve_policy_error_term<'a>(env: Env<'a>, error: &SolvePolicyError) -> Term<'a> {
+pub(crate) fn solve_policy_error_term<'a>(env: Env<'a>, error: &SolvePolicyError) -> Term<'a> {
     match error {
         SolvePolicyError::Solve(error) => spp_error_term(env, error),
         SolvePolicyError::Validation(error) => validation_error_term(env, *error),
         SolvePolicyError::NoCoarseSolution => {
             (atom::error(), atom_from(env, "no_coarse_solution")).encode(env)
         }
+    }
+}
+
+/// The reason of [`solve_policy_error_term`] without its `:error`.
+fn solve_policy_reason_term<'a>(env: Env<'a>, error: &SolvePolicyError) -> Term<'a> {
+    match error {
+        SolvePolicyError::Solve(error) => spp_error_reason_term(env, error),
+        SolvePolicyError::Validation(error) => validation_reason_term(env, *error),
+        SolvePolicyError::NoCoarseSolution => atom_from(env, "no_coarse_solution"),
     }
 }
 
@@ -365,7 +368,8 @@ pub(crate) fn atom_from<'a>(env: Env<'a>, name: &str) -> Term<'a> {
 ///  [variance_m2, ...],                   # code variances, used_sats order
 ///  [effective_weight, ...],              # inverse variances, used_sats order
 ///  {gdop, pdop, hdop, vdop, tdop} | nil, # RTKLIB single-clock DOP
-///  [{"G01", estpos_res_m}, ...] | nil}   # last pre-update estpos residuals
+///  [{"G01", estpos_res_m}, ...] | nil,   # last pre-update estpos residuals
+///  ["G01", ...]}                         # used satellites with an extrapolated state
 /// ```
 pub(crate) fn encode_solution<'a>(env: Env<'a>, sol: &ReceiverSolution) -> Term<'a> {
     (atom::ok(), encode_solution_body(env, sol)).encode(env)
@@ -518,6 +522,7 @@ pub(crate) fn encode_solution_body<'a>(env: Env<'a>, sol: &ReceiverSolution) -> 
                 .map(|d| (d.gdop, d.pdop, d.hdop, d.vdop, d.tdop))
                 .encode(env),
             estpos_residuals.encode(env),
+            crate::errors::sat_names(&sol.extrapolated_sats).encode(env),
         ],
     )
 }
@@ -570,6 +575,7 @@ fn encode_velocity_body<'a>(env: Env<'a>, velocity: &VelocitySolution) -> Term<'
         matrix4_to_rows(velocity.state_covariance),
         residuals,
         used_sats,
+        crate::errors::sat_names(&velocity.extrapolated_sats),
     )
         .encode(env)
 }
@@ -666,20 +672,21 @@ pub(crate) fn decode_robust(term: Term<'_>) -> NifResult<Option<RobustConfig>> {
     if let Ok((huber_k, scale_floor_m, max_outer, outer_tol_m)) =
         term.decode::<(f64, f64, u64, f64)>()
     {
-        let mut robust = RobustConfig::default();
-        robust.huber_k = huber_k;
-        robust.scale_floor_m = scale_floor_m;
-        robust.max_outer = max_outer as usize;
-        robust.outer_tol_m = outer_tol_m;
-        return Ok(Some(robust));
+        return Ok(Some(
+            RobustConfig::default()
+                .with_huber_k(huber_k)
+                .with_scale_floor_m(scale_floor_m)
+                .with_max_outer(max_outer as usize)
+                .with_outer_tol_m(outer_tol_m),
+        ));
     }
     let (huber_k, scale_floor_m, max_outer): (f64, f64, u64) = term.decode()?;
-    let mut robust = RobustConfig::default();
-    robust.huber_k = huber_k;
-    robust.scale_floor_m = scale_floor_m;
-    robust.max_outer = max_outer as usize;
-    robust.outer_tol_m = DEFAULT_ROBUST_OUTER_TOL_M;
-    Ok(Some(robust))
+    Ok(Some(
+        RobustConfig::default()
+            .with_huber_k(huber_k)
+            .with_scale_floor_m(scale_floor_m)
+            .with_max_outer(max_outer as usize),
+    ))
 }
 
 /// Decode the GLONASS FDMA channel map. The Elixir wrapper passes the public
@@ -731,6 +738,17 @@ pub(crate) fn decode_policy(
     max_pdop: Term<'_>,
     coarse_search_seeds: Term<'_>,
 ) -> NifResult<SolvePolicy> {
+    Ok(SolvePolicy::default()
+        .with_validation(decode_solution_limits(max_pdop)?)
+        .with_coarse_search_seeds(decode_optional_usize(
+            coarse_search_seeds,
+            "coarse_search_seeds",
+        )?))
+}
+
+/// The limits of a solution as `{max_pdop, max_gdop, min_radius, max_radius, max_rms}`, `nil` for
+/// one that is not stated, or the PDOP limit alone.
+pub(crate) fn decode_solution_limits(max_pdop: Term<'_>) -> NifResult<SolutionValidationOptions> {
     let mut validation = SolutionValidationOptions::default();
     if let Ok((pdop, gdop, min_radius, max_radius, max_rms)) =
         max_pdop.decode::<(Term, Term, Term, Term, Term)>()
@@ -752,10 +770,7 @@ pub(crate) fn decode_policy(
     } else {
         validation.max_pdop = decode_optional_f64(max_pdop, "max_pdop")?;
     }
-    Ok(SolvePolicy {
-        validation,
-        coarse_search_seeds: decode_optional_usize(coarse_search_seeds, "coarse_search_seeds")?,
-    })
+    Ok(validation)
 }
 
 /// The `:nequick_g_arithmetic` option.
@@ -1203,7 +1218,7 @@ pub(crate) fn build_solve_inputs(
             relative_humidity,
         },
         qzss_clock: QzssClock::Gps,
-        troposphere_model: TroposphereModel::Rtklib,
+        troposphere_model: TroposphereModel::default(),
         robust,
         // Single-frequency code, the core default; entry points that expose
         // `:pseudorange_code` set it after building the inputs.
@@ -1619,6 +1634,38 @@ fn spp_solve_broadcast_exact<'a>(
     ))
 }
 
+fn decode_doppler_earth_rotation(term: Term<'_>) -> NifResult<DopplerEarthRotation> {
+    let label = if let Ok(atom_str) = term.atom_to_string() {
+        atom_str
+    } else if let Ok(s) = term.decode::<String>() {
+        s
+    } else {
+        return Err(Error::Term(Box::new("invalid doppler earth_rotation")));
+    };
+    DopplerEarthRotation::from_label(&label)
+        .ok_or_else(|| Error::Term(Box::new("invalid doppler earth_rotation")))
+}
+
+fn decode_placement_map(entries: Vec<(String, f64)>) -> NifResult<BTreeMap<GnssSatelliteId, f64>> {
+    rustler::atoms! {
+        invalid_option,
+        placement,
+        duplicate_placement_satellite,
+    }
+    let mut map = BTreeMap::new();
+    for (token, code_m) in entries {
+        let sat = GnssSatelliteId::from_str(&token)
+            .map_err(|_| Error::Term(Box::new((invalid_option(), placement()))))?;
+        if map.insert(sat, code_m).is_some() {
+            return Err(Error::Term(Box::new((
+                duplicate_placement_satellite(),
+                sat.to_string(),
+            ))));
+        }
+    }
+    Ok(map)
+}
+
 #[rustler::nif(schedule = "DirtyCpu")]
 #[allow(clippy::too_many_arguments)]
 fn spp_solve_with_doppler<'a>(
@@ -1643,12 +1690,17 @@ fn spp_solve_with_doppler<'a>(
     pseudorange_code: Term<'a>,
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
+    earth_rotation: Term<'a>,
     extra_iono: Term<'a>,
+    max_pdop: Term<'a>,
+    coarse_search_seeds: Term<'a>,
 ) -> NifResult<Term<'a>> {
     let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
     let models = decode_models(qzss_clock, troposphere_model)?;
     let robust = decode_robust(robust)?;
     let glonass_channels = decode_glonass_channels(glonass_channels)?;
+    let earth_rotation = decode_doppler_earth_rotation(earth_rotation)?;
+    let policy = decode_policy(max_pdop, coarse_search_seeds)?;
     let extra_iono = decode_extra_iono(extra_iono)?;
     let mut inputs = build_solve_inputs(
         observations,
@@ -1670,16 +1722,19 @@ fn spp_solve_with_doppler<'a>(
     inputs.pseudorange_code = pseudorange_code;
     let arithmetic = apply_extra_iono(&mut inputs, extra_iono);
     let doppler_observations = decode_doppler_observations(doppler_observations)?;
+    let options = DopplerVelocityOptions::default().with_earth_rotation(earth_rotation);
 
     Ok(
-        match solve_with_doppler_velocity(
+        match solve_with_doppler_velocity_with_policy(
             &with_nequick_arithmetic(&handle.sp3, arithmetic),
             &inputs,
             &doppler_observations,
             with_geodetic,
+            options,
+            policy,
         ) {
             Ok(solution) => encode_spp_doppler_solution(env, &solution),
-            Err(error) => spp_error_term(env, &error),
+            Err(error) => solve_policy_error_term(env, &error),
         },
     )
 }
@@ -1709,181 +1764,16 @@ fn spp_solve_broadcast_with_doppler<'a>(
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
     nequick: Option<NequickArithmeticTerm>,
-) -> NifResult<Term<'a>> {
-    let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
-    let models = decode_models(qzss_clock, troposphere_model)?;
-    let robust = decode_robust(robust)?;
-    let glonass_channels = decode_glonass_channels(glonass_channels)?;
-    let mut inputs = build_solve_inputs(
-        observations,
-        t_rx_j2000_s,
-        t_rx_second_of_day_s,
-        day_of_year,
-        initial_guess,
-        apply_iono,
-        apply_tropo,
-        alpha,
-        beta,
-        pressure_hpa,
-        temperature_k,
-        relative_humidity,
-        robust,
-    )?;
-    set_models(&mut inputs, models.0, models.1);
-    inputs.glonass_channels = glonass_channels;
-    inputs.pseudorange_code = pseudorange_code;
-    let arithmetic = set_broadcast_ionosphere(&mut inputs, &handle, nequick, 0)?;
-    let doppler_observations = decode_doppler_observations(doppler_observations)?;
-
-    Ok(
-        match solve_with_doppler_velocity(
-            &with_nequick_arithmetic(&handle.store, arithmetic),
-            &inputs,
-            &doppler_observations,
-            with_geodetic,
-        ) {
-            Ok(solution) => encode_spp_doppler_solution(env, &solution),
-            Err(error) => spp_error_term(env, &error),
-        },
-    )
-}
-
-fn decode_doppler_earth_rotation(term: Term<'_>) -> NifResult<DopplerEarthRotation> {
-    let label = if let Ok(atom_str) = term.atom_to_string() {
-        atom_str
-    } else if let Ok(s) = term.decode::<String>() {
-        s
-    } else {
-        return Err(Error::Term(Box::new("invalid doppler earth_rotation")));
-    };
-    match label.as_str() {
-        "rtklib_resdop" => Ok(DopplerEarthRotation::RtklibResdop),
-        "range_derivative" => Ok(DopplerEarthRotation::RangeDerivative),
-        _ => Err(Error::Term(Box::new("invalid doppler earth_rotation"))),
-    }
-}
-
-fn decode_placement_map(entries: Vec<(String, f64)>) -> NifResult<BTreeMap<GnssSatelliteId, f64>> {
-    rustler::atoms! {
-        invalid_option,
-        placement,
-        duplicate_placement_satellite,
-    }
-    let mut map = BTreeMap::new();
-    for (token, code_m) in entries {
-        let sat = GnssSatelliteId::from_str(&token)
-            .map_err(|_| Error::Term(Box::new((invalid_option(), placement()))))?;
-        if map.insert(sat, code_m).is_some() {
-            return Err(Error::Term(Box::new((
-                duplicate_placement_satellite(),
-                sat.to_string(),
-            ))));
-        }
-    }
-    Ok(map)
-}
-
-#[rustler::nif(schedule = "DirtyCpu")]
-#[allow(clippy::too_many_arguments)]
-fn spp_solve_with_doppler_options<'a>(
-    env: Env<'a>,
-    handle: ResourceArc<Sp3Resource>,
-    observations: Vec<(String, f64)>,
-    doppler_observations: Vec<DopplerObservationTerm>,
-    t_rx_j2000_s: f64,
-    t_rx_second_of_day_s: f64,
-    day_of_year: f64,
-    initial_guess: (f64, f64, f64, f64),
-    apply_iono: bool,
-    apply_tropo: bool,
-    alpha: (f64, f64, f64, f64),
-    beta: (f64, f64, f64, f64),
-    pressure_hpa: f64,
-    temperature_k: f64,
-    relative_humidity: f64,
-    with_geodetic: bool,
-    robust: Term<'a>,
-    glonass_channels: Term<'a>,
-    pseudorange_code: Term<'a>,
-    qzss_clock: Term<'a>,
-    troposphere_model: Term<'a>,
     earth_rotation: Term<'a>,
-    extra_iono: Term<'a>,
+    max_pdop: Term<'a>,
+    coarse_search_seeds: Term<'a>,
 ) -> NifResult<Term<'a>> {
     let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
     let models = decode_models(qzss_clock, troposphere_model)?;
     let robust = decode_robust(robust)?;
     let glonass_channels = decode_glonass_channels(glonass_channels)?;
     let earth_rotation = decode_doppler_earth_rotation(earth_rotation)?;
-    let extra_iono = decode_extra_iono(extra_iono)?;
-    let mut inputs = build_solve_inputs(
-        observations,
-        t_rx_j2000_s,
-        t_rx_second_of_day_s,
-        day_of_year,
-        initial_guess,
-        apply_iono,
-        apply_tropo,
-        alpha,
-        beta,
-        pressure_hpa,
-        temperature_k,
-        relative_humidity,
-        robust,
-    )?;
-    set_models(&mut inputs, models.0, models.1);
-    inputs.glonass_channels = glonass_channels;
-    inputs.pseudorange_code = pseudorange_code;
-    let arithmetic = apply_extra_iono(&mut inputs, extra_iono);
-    let doppler_observations = decode_doppler_observations(doppler_observations)?;
-    let options = DopplerVelocityOptions::default().with_earth_rotation(earth_rotation);
-
-    Ok(
-        match solve_with_doppler_velocity_with_options(
-            &with_nequick_arithmetic(&handle.sp3, arithmetic),
-            &inputs,
-            &doppler_observations,
-            with_geodetic,
-            options,
-        ) {
-            Ok(solution) => encode_spp_doppler_solution(env, &solution),
-            Err(error) => spp_error_term(env, &error),
-        },
-    )
-}
-
-#[rustler::nif(schedule = "DirtyCpu")]
-#[allow(clippy::too_many_arguments)]
-fn spp_solve_broadcast_with_doppler_options<'a>(
-    env: Env<'a>,
-    handle: ResourceArc<BroadcastResource>,
-    observations: Vec<(String, f64)>,
-    doppler_observations: Vec<DopplerObservationTerm>,
-    t_rx_j2000_s: f64,
-    t_rx_second_of_day_s: f64,
-    day_of_year: f64,
-    initial_guess: (f64, f64, f64, f64),
-    apply_iono: bool,
-    apply_tropo: bool,
-    alpha: (f64, f64, f64, f64),
-    beta: (f64, f64, f64, f64),
-    pressure_hpa: f64,
-    temperature_k: f64,
-    relative_humidity: f64,
-    with_geodetic: bool,
-    robust: Term<'a>,
-    glonass_channels: Term<'a>,
-    pseudorange_code: Term<'a>,
-    qzss_clock: Term<'a>,
-    troposphere_model: Term<'a>,
-    nequick: Option<NequickArithmeticTerm>,
-    earth_rotation: Term<'a>,
-) -> NifResult<Term<'a>> {
-    let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
-    let models = decode_models(qzss_clock, troposphere_model)?;
-    let robust = decode_robust(robust)?;
-    let glonass_channels = decode_glonass_channels(glonass_channels)?;
-    let earth_rotation = decode_doppler_earth_rotation(earth_rotation)?;
+    let policy = decode_policy(max_pdop, coarse_search_seeds)?;
     let mut inputs = build_solve_inputs(
         observations,
         t_rx_j2000_s,
@@ -1907,15 +1797,16 @@ fn spp_solve_broadcast_with_doppler_options<'a>(
     let options = DopplerVelocityOptions::default().with_earth_rotation(earth_rotation);
 
     Ok(
-        match solve_with_doppler_velocity_with_options(
+        match solve_with_doppler_velocity_with_policy(
             &with_nequick_arithmetic(&handle.store, arithmetic),
             &inputs,
             &doppler_observations,
             with_geodetic,
             options,
+            policy,
         ) {
             Ok(solution) => encode_spp_doppler_solution(env, &solution),
-            Err(error) => spp_error_term(env, &error),
+            Err(error) => solve_policy_error_term(env, &error),
         },
     )
 }
@@ -1946,12 +1837,15 @@ fn spp_solve_with_placement<'a>(
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
     extra_iono: Term<'a>,
+    max_pdop: Term<'a>,
+    coarse_search_seeds: Term<'a>,
 ) -> NifResult<Term<'a>> {
     let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
     let models = decode_models(qzss_clock, troposphere_model)?;
     let robust = decode_robust(robust)?;
     let glonass_channels = decode_glonass_channels(glonass_channels)?;
     let placement_map = decode_placement_map(placement_pseudoranges)?;
+    let policy = decode_policy(max_pdop, coarse_search_seeds)?;
     let extra_iono = decode_extra_iono(extra_iono)?;
     let mut inputs = build_solve_inputs(
         observations,
@@ -1972,17 +1866,18 @@ fn spp_solve_with_placement<'a>(
     inputs.glonass_channels = glonass_channels;
     inputs.pseudorange_code = pseudorange_code;
     let arithmetic = apply_extra_iono(&mut inputs, extra_iono);
-    let mut placement = SppPlacementOptions::new(&placement_map);
-    placement.beidou_if_bias_corrected = beidou_if_bias_corrected;
+    let placement = SppPlacementOptions::new(&placement_map)
+        .with_beidou_if_bias_corrected(beidou_if_bias_corrected);
     Ok(
-        match solve_with_placement_pseudoranges(
+        match solve_with_placement_pseudoranges_and_policy(
             &with_nequick_arithmetic(&handle.sp3, arithmetic),
             &inputs,
             placement,
             with_geodetic,
+            policy,
         ) {
             Ok(solution) => encode_solution(env, &solution),
-            Err(error) => spp_error_term(env, &error),
+            Err(error) => solve_policy_error_term(env, &error),
         },
     )
 }
@@ -2013,12 +1908,15 @@ fn spp_solve_broadcast_with_placement<'a>(
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
     nequick: Option<NequickArithmeticTerm>,
+    max_pdop: Term<'a>,
+    coarse_search_seeds: Term<'a>,
 ) -> NifResult<Term<'a>> {
     let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
     let models = decode_models(qzss_clock, troposphere_model)?;
     let robust = decode_robust(robust)?;
     let glonass_channels = decode_glonass_channels(glonass_channels)?;
     let placement_map = decode_placement_map(placement_pseudoranges)?;
+    let policy = decode_policy(max_pdop, coarse_search_seeds)?;
     let mut inputs = build_solve_inputs(
         observations,
         t_rx_j2000_s,
@@ -2038,17 +1936,18 @@ fn spp_solve_broadcast_with_placement<'a>(
     inputs.glonass_channels = glonass_channels;
     inputs.pseudorange_code = pseudorange_code;
     let arithmetic = set_broadcast_ionosphere(&mut inputs, &handle, nequick, 0)?;
-    let mut placement = SppPlacementOptions::new(&placement_map);
-    placement.beidou_if_bias_corrected = beidou_if_bias_corrected;
+    let placement = SppPlacementOptions::new(&placement_map)
+        .with_beidou_if_bias_corrected(beidou_if_bias_corrected);
     Ok(
-        match solve_with_placement_pseudoranges(
+        match solve_with_placement_pseudoranges_and_policy(
             &with_nequick_arithmetic(&handle.store, arithmetic),
             &inputs,
             placement,
             with_geodetic,
+            policy,
         ) {
             Ok(solution) => encode_solution(env, &solution),
-            Err(error) => spp_error_term(env, &error),
+            Err(error) => solve_policy_error_term(env, &error),
         },
     )
 }
@@ -2403,25 +2302,33 @@ fn encode_sourced_solution<'a>(env: Env<'a>, sourced: &SourcedSolution) -> Term<
         .encode(env)
 }
 
-/// Encode a [`FallbackError`] as `{:error, {:precise | :broadcast, reason}}`,
+/// Encode a [`FallbackPolicyError`] as `{:error, {:precise | :broadcast, reason}}`,
 /// tagged with which path's solve failed.
-fn fallback_error_term<'a>(env: Env<'a>, error: &FallbackError) -> Term<'a> {
-    let (path, spp_error) = match error {
-        FallbackError::Precise(e) => ("precise", e),
-        FallbackError::Broadcast(e) => ("broadcast", e),
+fn fallback_error_term<'a>(env: Env<'a>, error: &FallbackPolicyError) -> Term<'a> {
+    let reason = match error {
+        FallbackPolicyError::Precise(error) => (
+            atom_from(env, "precise"),
+            solve_policy_reason_term(env, error),
+        )
+            .encode(env),
+        FallbackPolicyError::Broadcast(error) => (
+            atom_from(env, "broadcast"),
+            solve_policy_reason_term(env, error),
+        )
+            .encode(env),
+        FallbackPolicyError::BroadcastInputs { field } => {
+            (atom_from(env, "broadcast_inputs"), field.to_string()).encode(env)
+        }
+        other => (atom_from(env, "unrecognized_reason"), other.to_string()).encode(env),
     };
-    (
-        atom::error(),
-        (atom_from(env, path), spp_error_reason_term(env, spp_error)),
-    )
-        .encode(env)
+    (atom::error(), reason).encode(env)
 }
 
 /// Solve preferring precise SP3 products and falling back to the broadcast
 /// product, reporting which source produced the fix and how stale it is.
 ///
-/// Core's unified solver takes one set of corrections for both sources.
-/// Select the product first so only a broadcast fix reads NAV coefficients.
+/// The broadcast solve has inputs of its own: only a broadcast fix reads the
+/// coefficients of the navigation product.
 #[rustler::nif(schedule = "DirtyCpu")]
 #[allow(clippy::too_many_arguments)]
 fn spp_solve_with_fallback<'a>(
@@ -2449,11 +2356,14 @@ fn spp_solve_with_fallback<'a>(
     nequick: Option<NequickArithmeticTerm>,
     extra_iono: Term<'a>,
     robust: Term<'a>,
+    max_pdop: Term<'a>,
+    coarse_search_seeds: Term<'a>,
 ) -> NifResult<Term<'a>> {
     let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
     let models = decode_models(qzss_clock, troposphere_model)?;
     let glonass_channels = decode_glonass_channels(glonass_channels)?;
     let extra_iono = decode_extra_iono(extra_iono)?;
+    let policy = decode_policy(max_pdop, coarse_search_seeds)?;
     let mut inputs = build_solve_inputs(
         observations,
         t_rx_j2000_s,
@@ -2474,34 +2384,47 @@ fn spp_solve_with_fallback<'a>(
     inputs.pseudorange_code = pseudorange_code;
     let arithmetic = apply_extra_iono(&mut inputs, extra_iono);
     let products: Vec<Sp3> = precise.iter().map(|h| h.sp3.clone()).collect();
-    let policy = StalenessPolicy::seconds(max_staleness_s);
-    let encode =
-        |solution, source| encode_sourced_solution(env, &SourcedSolution { solution, source });
-    let reason = match select_sp3(&products, t_rx_j2000_s, policy) {
-        Ok(selection) => {
-            let staleness = selection.metadata();
-            match solve(
-                &with_nequick_arithmetic(&selection, arithmetic),
-                &inputs,
-                with_geodetic,
-            ) {
-                Ok(solution) => return Ok(encode(solution, FixSource::Precise(staleness))),
-                Err(error) if staleness.kind.is_exact() => {
-                    return Ok(fallback_error_term(env, &FallbackError::Precise(error)));
-                }
-                Err(error) => BroadcastReason::PreciseDegradedUnusable { staleness, error },
-            }
-        }
-        Err(error) => BroadcastReason::PreciseUnavailable(error),
+    let mut broadcast_inputs = inputs.clone();
+    broadcast_inputs.beidou_klobuchar = None;
+    broadcast_inputs.galileo_nequick = None;
+    broadcast_inputs.sbas_iono = None;
+    // Missing coefficients matter only where broadcast is solved on.
+    let (nav_arithmetic, nav_error) =
+        match set_broadcast_ionosphere(&mut broadcast_inputs, &broadcast, nequick, 0) {
+            Ok(value) => (value, None),
+            Err(error) => (arithmetic, Some(error)),
+        };
+    // Both arithmetics come from the one option of the caller.
+    let arithmetic = if nequick.is_some() {
+        nav_arithmetic
+    } else {
+        arithmetic
     };
-    inputs.beidou_klobuchar = None;
-    inputs.galileo_nequick = None;
-    inputs.sbas_iono = None;
-    let arithmetic = set_broadcast_ionosphere(&mut inputs, &broadcast, nequick, 0)?;
-    let source = with_nequick_arithmetic(&broadcast.store, arithmetic);
-    Ok(match solve(&source, &inputs, with_geodetic) {
-        Ok(solution) => encode(solution, FixSource::Broadcast(reason)),
-        Err(error) => fallback_error_term(env, &FallbackError::Broadcast(error)),
+    let options = FallbackOptions::default()
+        .with_staleness(StalenessPolicy::seconds(max_staleness_s))
+        .with_geodetic(with_geodetic)
+        .with_policy(Some(policy))
+        .with_broadcast_inputs(Some(&broadcast_inputs));
+    let result = solve_with_fallback_with_options(
+        &products,
+        &with_nequick_arithmetic(&broadcast.store, arithmetic),
+        &inputs,
+        options,
+    );
+    let on_broadcast = matches!(
+        &result,
+        Ok(SourcedSolution {
+            source: FixSource::Broadcast(_),
+            ..
+        }) | Err(FallbackPolicyError::Broadcast(_))
+    );
+    match nav_error {
+        Some(error) if on_broadcast => return Err(error),
+        _ => {}
+    }
+    Ok(match result {
+        Ok(solution) => encode_sourced_solution(env, &solution),
+        Err(error) => fallback_error_term(env, &error),
     })
 }
 

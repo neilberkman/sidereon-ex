@@ -291,7 +291,11 @@ defmodule Sidereon.OrbitDetermination.Parameters do
 
     `integrator_options` takes a keyword list with the settings to change, such
     as `[abs_tol: 1.0e-10]`; the others keep the fit's own defaults. An
-    `IntegratorOptions` struct states every setting.
+    `IntegratorOptions` struct states every setting. A setting that the method which
+    runs does not read is refused where it differs from the default: `rel_tol` and
+    `initial_step` with DP853; `abs_tol`, `rel_tol`, `min_step` and `max_step` with
+    RK4. With DP853 a stated `abs_tol` is also refused beside the
+    `position_tolerance_m` of `NormalizedQrOptions`, which replaces it.
 
     To select the 4.2.0 algorithm, set `estimator: :column_scaled`,
     `integrator: :dp54`, `integrator_options: IntegratorOptions.default()`, and

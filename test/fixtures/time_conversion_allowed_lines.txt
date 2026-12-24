@@ -113,42 +113,16 @@ lib/sidereon/ccsds/cdm.ex
 lib/sidereon/gnss/sp3.ex
     {:ok, {position_m, canonical_zero(clock_ns * 1.0e-9)}}
 
-# The scale of the epochs of an interpolant store, for which the core has no reader yet.
-native/sidereon_nif/src/sp3_store_grid.rs
-    const NANOS_PER_SECOND: i128 = 1_000_000_000;
-    let whole = ns.div_euclid(NANOS_PER_SECOND) as f64;
-    whole + fraction
-    let fraction = ns.rem_euclid(NANOS_PER_SECOND) as f64 / 1.0e9;
+# Milliseconds for the timers of the runtime, from an option in seconds.
+lib/sidereon/gnss/download_policy.ex
+    Process.sleep(round(seconds * :math.pow(2, attempt - 1) * 1000))
+    milliseconds when is_integer(milliseconds) and milliseconds > 1000 -> milliseconds
+    seconds when is_number(seconds) -> round(seconds * 1000)
+    def stall_timeout_ms, do: round(CoreDefaults.get(:downloads, :stall_timeout_s) * 1000)
 
 # The uniform scale of civil epochs across an inserted second, for which the core has no function yet.
 native/sidereon_nif/src/sp3.rs
     use sidereon_core::astro::time::scales::GLONASST_MINUS_UTC_S;
-    let ticks10 = (fraction * SP3_TICKS_PER_SECOND).round();
-    if (0.0..SP3_TICKS_PER_SECOND).contains(&ticks10)
-    && forward_civil_fraction(scale, offset, ticks10 / SP3_TICKS_PER_SECOND) == fraction
-    const NANOS_PER_SECOND: f64 = 1_000_000_000.0;
-    let nanos = (fraction * NANOS_PER_SECOND).round();
-    if (0.0..NANOS_PER_SECOND).contains(&nanos)
-    && forward_civil_fraction(scale, offset, nanos / NANOS_PER_SECOND) == fraction
-    const TICKS_PER_SECOND: i128 = 100_000_000;
-    const MINUTE_TICKS: i128 = 60 * TICKS_PER_SECOND;
-    if !(0..86_400 * TICKS_PER_SECOND).contains(&tick) {
-    let hour = total_minutes / 60;
-    let minute = total_minutes % 60;
-    let second = (tick % MINUTE_TICKS) as f64 / SP3_TICKS_PER_SECOND;
-    use sidereon_core::constants::GPST_MINUS_TAI_S;
-    let tai = i128::from(whole) + 43_200 + GPST_MINUS_TAI_S as i128 - i128::from(shift_s);
-    let offset = (tai_minus_utc - GPST_MINUS_TAI_S as i128) as i64;
-    RecoveredFraction::Sp3Tick(ticks) => ticks as f64 / SP3_TICKS_PER_SECOND,
-    let second = (local_sec_in_day % 60) as f64 + recovered_fraction;
-    let ticks = ((utc_fraction - day_offset) * day_length * SP3_TICKS_PER_SECOND).round() as i64;
-    let ticks_per_second = SP3_TICKS_PER_SECOND as i64;
-    let length_ticks = (day_length * SP3_TICKS_PER_SECOND).round() as i64;
-    let second = 60.0 + (ticks - day_ticks) as f64 / SP3_TICKS_PER_SECOND;
-    let local_ticks = ticks + shift_s * ticks_per_second;
-    let ticks_per_minute = 60 * ticks_per_second;
-    let minute = (local_ticks / ticks_per_minute) as i32;
-    let second = (local_ticks % ticks_per_minute) as f64 / SP3_TICKS_PER_SECOND;
     const SP3_TICKS_PER_SECOND: f64 = 100_000_000.0;
     let civil_minute = hour * 60 + minute;
     let minute = (boundary_s - 60.0) as i32 / 60;
@@ -162,23 +136,6 @@ native/sidereon_nif/src/sp3.rs
     SECONDS_PER_DAY + (fraction - shift) * SECONDS_PER_DAY,
     (day + shift, (fraction - shift) * SECONDS_PER_DAY)
     if length == SECONDS_PER_DAY && fraction >= 0.0 {
-    let tick = (split.fraction * SECONDS_PER_DAY * SP3_TICKS_PER_SECOND).round() as i128;
-    let shift_s = (civil_shift_days(scale) * SECONDS_PER_DAY) as i64;
-    let tai_day = J2000_JD - 0.5 + tai.div_euclid(86_400) as f64;
-    let tai_fraction = (tai.rem_euclid(86_400) as f64 + fraction) / SECONDS_PER_DAY;
-    tai_fraction - find_leap_seconds(UTC_START) / SECONDS_PER_DAY
-    SECONDS_PER_DAY
-    let day_index = (day - (J2000_JD - 0.5)).round() as i128;
-    let utc_sec = tai - (day_index * 86_400 + tai_minus_utc);
-    RecoveredFraction::Nano(nanos) => nanos as f64 / 1_000_000_000.0,
-    if utc_sec >= 86_400 {
-    let second = 60.0 + (utc_sec - 86_400) as f64 + recovered_fraction;
-    .checked_mul(1_000_000_000)?
-    let local_day = day + local_sec.div_euclid(86_400) as f64;
-    let local_sec_in_day = local_sec.rem_euclid(86_400) as i32;
-    let hour = local_sec_in_day / 3600;
-    let minute = (local_sec_in_day % 3600) / 60;
-    let day_ticks = 86_400 * ticks_per_second;
     let utc_day = J2000_JD - 0.5 + ((seconds / SECONDS_PER_DAY) + 0.5 - shift).floor();
     if length == SECONDS_PER_DAY {
     let day_fraction = elapsed / SECONDS_PER_DAY;
@@ -200,15 +157,6 @@ lib/sidereon/gnss/antex.ex
     microsecond = digits * Integer.pow(10, 6 - scale)
 
 # A time-out or a pause in the unit the runtime takes.
-lib/sidereon/gnss/data.ex
-    Process.sleep(round(backoff_s * :math.pow(2, attempt - 1) * 1000))
-    defp seconds_to_ms(ms) when is_integer(ms) and ms > 1000, do: ms
-    defp seconds_to_ms(seconds) when is_number(seconds), do: round(seconds * 1000)
-    defp seconds_to_ms(_), do: round(@default_timeout_s * 1000)
-lib/sidereon/gnss/distribution.ex
-    defp seconds_to_ms(milliseconds) when is_integer(milliseconds) and milliseconds > 1000, do: milliseconds
-    defp seconds_to_ms(seconds) when is_number(seconds), do: round(seconds * 1000)
-    defp seconds_to_ms(_value), do: round(@default_timeout_s * 1000)
 lib/sidereon/gnss/ntrip.ex
     def seconds_to_ms(seconds) when is_integer(seconds) and seconds > 1000, do: seconds
     def seconds_to_ms(seconds) when is_number(seconds), do: max(1, round(seconds * 1000))

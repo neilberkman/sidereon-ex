@@ -27,15 +27,7 @@ defmodule Sidereon.StatedOptionsTest do
       {:ok, drag} = Drag.from_bc_factor(2.0, cutoff_altitude_km: 120.0)
       state = %State{epoch_tdb_seconds: 0.0, position_km: {6_530.0, 0.0, 0.0}, velocity_km_s: {0.0, 7.81, 0.0}}
 
-      opts = [
-        force_model: :j2,
-        abs_tol: 1.0e-7,
-        rel_tol: 1.0e-9,
-        max_step: 120.0,
-        initial_step: 10.0,
-        reentry_altitude_km: 140.0,
-        max_duration_s: 10_000.0
-      ]
+      opts = [force_model: :j2, reentry_altitude_km: 140.0, max_duration_s: 10_000.0]
 
       {:ok,
        run: fn extra ->
@@ -45,14 +37,17 @@ defmodule Sidereon.StatedOptionsTest do
     end
 
     test "runs when it is stated without a method", %{run: run} do
-      assert run.(integrator: :dp54) === run.(integrator: :dp54, method: nil)
-      assert run.(integrator: :dp54) === run.(method: :dormand_prince_54)
+      tolerances = [abs_tol: 1.0e-7, rel_tol: 1.0e-9, max_step: 120.0, initial_step: 10.0]
+      dp54 = run.([integrator: :dp54] ++ tolerances)
+      assert dp54 === run.([integrator: :dp54, method: nil] ++ tolerances)
+      assert dp54 === run.([method: :dormand_prince_54] ++ tolerances)
       assert run.(integrator: :rk4) === run.(method: :runge_kutta_4)
       refute run.(integrator: :dp54) === run.([])
     end
 
     test "gives way to a stated method, and is the automatic one without either", %{run: run} do
       assert run.([]) === run.(method: :automatic)
+      refute run.(abs_tol: 1.0e-3) === run.([])
       assert run.([]) === run.(method: :dormand_prince_853)
       assert run.(integrator: :dp54, method: :dormand_prince_853) === run.([])
     end
@@ -107,8 +102,12 @@ defmodule Sidereon.StatedOptionsTest do
     end
 
     test "a tolerance is the absolute and the relative one", ctx do
-      # DP853 derives its relative tolerances from the absolute one.
-      assert ctx.run.(rel_tol: 1.0e-4) === ctx.run.([])
+      # DP853 derives its relative tolerances from the absolute one, and RK4 has none.
+      assert {:error, {:invalid_input, "rel_tol: Dormand-Prince 8(5,3)" <> _}} = ctx.run.(rel_tol: 1.0e-4)
+      assert {:error, {:invalid_input, "initial_step: Dormand-Prince 8(5,3)" <> _}} = ctx.run.(initial_step: 1.0)
+      assert {:error, {:invalid_input, "abs_tol: Runge-Kutta 4" <> _}} = ctx.run.(integrator: :rk4, abs_tol: 1.0e-4)
+      assert ctx.run.(rel_tol: 1.0e-12, initial_step: 60.0) === ctx.run.([])
+      assert ctx.run.(tolerance: 1.0e-4) === ctx.run.(abs_tol: 1.0e-4)
       run = &ctx.run.([integrator: :dp54] ++ &1)
       both = run.(abs_tol: 1.0e-5, rel_tol: 1.0e-5)
       assert {:ok, _} = both
@@ -138,7 +137,7 @@ defmodule Sidereon.StatedOptionsTest do
       for run <- propagations do
         assert {:ok, _} = run.([])
         refute run.(tolerance: 1.0e-4) === run.([])
-        assert run.(tolerance: 1.0e-4) === run.(abs_tol: 1.0e-4, rel_tol: 1.0e-4)
+        assert run.(tolerance: 1.0e-4) === run.(abs_tol: 1.0e-4)
         refute run.(max_step: 20.0) === run.([])
         assert {:error, _reason} = run.(max_steps: 2)
       end
@@ -171,7 +170,7 @@ defmodule Sidereon.StatedOptionsTest do
       assert fit.(nil) === fit.(defaults)
       assert fit.([]) === fit.(nil)
 
-      for change <- [[abs_tol: 1.0e-3, rel_tol: 1.0e-3], [max_step: 30.0], [max_step: 30], [initial_step: 1.0]] do
+      for change <- [[abs_tol: 1.0e-3], [max_step: 30.0], [max_step: 30]] do
         assert fit.(change) === fit.(struct!(defaults, Enum.map(change, fn {key, value} -> {key, value / 1.0} end)))
       end
 
@@ -223,11 +222,10 @@ defmodule Sidereon.StatedOptionsTest do
       assert stepped === fit.(integrator_options: %{defaults | max_step: 60.0})
       refute stepped === plain
 
-      loose = %{defaults | max_step: 60.0, abs_tol: 1.0e-2, rel_tol: 1.0e-2}
+      loose = %{defaults | max_step: 60.0, abs_tol: 1.0e-2}
       assert fit.(tolerance: 1.0e-2, integrator_options: [max_step: 60.0]) === fit.(integrator_options: loose)
 
-      assert fit.(abs_tol: 1.0e-2, rel_tol: 1.0e-2, integrator_options: %{defaults | max_step: 60.0}) ===
-               fit.(integrator_options: loose)
+      assert fit.(abs_tol: 1.0e-2, integrator_options: %{defaults | max_step: 60.0}) === fit.(integrator_options: loose)
 
       # A tolerance is both; one alone gives another fit with DP54, which reads both.
       both = fit.(integrator_options: %{defaults | method: :dormand_prince_54, abs_tol: 1.0e-6, rel_tol: 1.0e-13})
@@ -286,13 +284,13 @@ defmodule Sidereon.StatedOptionsTest do
       assert defaults.time_tables == %{validity: :strict}
       assert defaults.cds == %{day_width: :bits_16, resolution: :none}
       assert defaults.iso8601_format == %{date_format: :calendar, separator: :t, utc_suffix: :auto}
-      assert defaults.c04_conversion == %{use_pole_rates: true, missing_lod: :zero, missing_celestial_pole: :zero}
+      assert defaults.c04_conversion == %{use_pole_rates: true, missing_lod: :keep, missing_celestial_pole: :keep}
 
       assert defaults.finals_conversion == %{
                prefer_bulletin_b: true,
                include_predictions: true,
-               missing_lod: :zero,
-               missing_celestial_pole: :zero
+               missing_lod: :keep,
+               missing_celestial_pole: :keep
              }
 
       epoch = ~N[2024-06-17 12:30:45.5]

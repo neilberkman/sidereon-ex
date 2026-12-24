@@ -510,6 +510,11 @@ defmodule Sidereon.GNSS.Constellation do
 
   Returns status rows keyed by PRN/SVN; merge them into CelesTrak records with
   `merge_navcen/2`.
+
+  A satellite with an active notice of the types `UNUSABLE`, `DECOM` or `UNUSUFN` is
+  not usable. A forecast (`FCST...`) says when an outage is planned, and this function
+  has no time to compare with, so it leaves the satellite usable. Use
+  `parse_navcen_html_at/2` to evaluate forecasts at a stated time.
   """
   @spec parse_navcen_html(String.t()) :: {:ok, [NavcenStatus.t()]} | error()
   def parse_navcen_html(html) when is_binary(html) do
@@ -530,11 +535,9 @@ defmodule Sidereon.GNSS.Constellation do
   complete interval or an explicit `:unparseable` result. It never reads the
   host clock.
 
-  Active `UNUSABLE` and `DECOM` notices retain their legacy immediate-unusable
-  behavior. This time-aware path additionally recognizes `UNUSUFN` as
-  immediately unusable; the legacy parser's pre-existing omission remains
-  unchanged. An ambiguous forecast is retained and conservatively leaves the
-  satellite usable rather than inventing a time window.
+  Active `UNUSABLE`, `DECOM` and `UNUSUFN` notices make the satellite unusable at
+  once, as in `parse_navcen_html/1`. An ambiguous forecast is retained and
+  conservatively leaves the satellite usable rather than inventing a time window.
   """
   @spec parse_navcen_html_at(String.t(), DateTime.t()) ::
           {:ok, [NavcenAssessment.t()]} | error()

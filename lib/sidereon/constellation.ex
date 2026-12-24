@@ -896,7 +896,11 @@ defmodule Sidereon.Constellation do
          {:ok, coarse_step_seconds} <- optional_step_seconds_opt(opts),
          {:ok, time_tolerance_seconds} <- optional_finite_float_opt(opts, :time_tolerance_seconds, 0.0),
          {:ok, opsmode} <- validate_opsmode(SGP4.opsmode_option(opts)),
-         {:ok, parallel} <- Terms.boolean(Keyword.get(opts, :parallel, true), &{:invalid_option, {:parallel, &1}}),
+         {:ok, parallel} <-
+           Terms.boolean(
+             Keyword.get(opts, :parallel, CoreDefaults.get(:batch, :parallel)),
+             &{:invalid_option, {:parallel, &1}}
+           ),
          {:ok, validity} <-
            Terms.member(
              Keyword.get(opts, :validity, CoreDefaults.get(:time_tables, :validity)),
@@ -929,7 +933,11 @@ defmodule Sidereon.Constellation do
              on_error: &format_option_error/1
            ),
          {:ok, opsmode} <- validate_opsmode(SGP4.opsmode_option(opts)),
-         {:ok, parallel} <- Terms.boolean(Keyword.get(opts, :parallel, true), &{:invalid_option, {:parallel, &1}}),
+         {:ok, parallel} <-
+           Terms.boolean(
+             Keyword.get(opts, :parallel, CoreDefaults.get(:batch, :parallel)),
+             &{:invalid_option, {:parallel, &1}}
+           ),
          {:ok, validity} <-
            Terms.member(
              Keyword.get(opts, :validity, CoreDefaults.get(:time_tables, :validity)),

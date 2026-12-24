@@ -21,10 +21,10 @@ defmodule Sidereon.Sidereal do
     Options for sidereal residual filtering.
 
     A field left at `nil` takes the default of `sidereon-core`:
-    `prior_periods` `1`, `min_coverage` `1`.
+    `sample_interval_s` `1.0`, `prior_periods` `1`, `min_coverage` `1`.
     """
 
-    defstruct sample_interval_s: 1.0,
+    defstruct sample_interval_s: nil,
               prior_periods: nil,
               min_coverage: nil,
               template_method: :mean
@@ -32,7 +32,7 @@ defmodule Sidereon.Sidereal do
     @type template_method :: :mean | :robust_mad | {:ewma, number()}
 
     @type t :: %__MODULE__{
-            sample_interval_s: float(),
+            sample_interval_s: float() | nil,
             prior_periods: pos_integer() | nil,
             min_coverage: non_neg_integer() | nil,
             template_method: template_method()
@@ -113,7 +113,7 @@ defmodule Sidereon.Sidereal do
           {:ok, [{float(), float()}]} | {:error, error_reason()}
   @option_keys [:sample_interval_s]
   def periodicity_strength(series, candidate_periods_s, opts \\ []) do
-    sample_interval_s = Keyword.get(opts, :sample_interval_s, 1.0) / 1.0
+    sample_interval_s = CoreDefaults.option(opts, :sample_interval_s, :sidereal, :sample_interval_s) / 1.0
 
     NIF.sidereal_periodicity_strength(numbers(series), numbers(candidate_periods_s), sample_interval_s)
   rescue
@@ -125,7 +125,7 @@ defmodule Sidereon.Sidereal do
   defp filter_options(opts) when is_list(opts), do: opts |> Map.new() |> filter_options()
 
   defp filter_options(opts) when is_map(opts) do
-    sample_interval_s = Map.get(opts, :sample_interval_s, 1.0) / 1.0
+    sample_interval_s = CoreDefaults.option(opts, :sample_interval_s, :sidereal, :sample_interval_s) / 1.0
     prior_periods = CoreDefaults.option(opts, :prior_periods, :sidereal, :prior_periods)
     min_coverage = CoreDefaults.option(opts, :min_coverage, :sidereal, :min_coverage)
 

@@ -27,7 +27,8 @@ defmodule Sidereon.GNSS.PositioningDopplerTest do
   test "matches the core Doppler solve of the same pseudoranges and Doppler rows", ctx do
     assert {:ok, %Positioning.DopplerSolution{} = solution} =
              Positioning.solve_with_doppler(ctx.sp3, ctx.pseudoranges, ctx.doppler_rows, ctx.epoch,
-               initial_guess: ctx.golden["initial_guess"] |> CoreGolden.f() |> List.to_tuple()
+               initial_guess: ctx.golden["initial_guess"] |> CoreGolden.f() |> List.to_tuple(),
+               earth_rotation: :rtklib_resdop
              )
 
     receiver = solution.receiver

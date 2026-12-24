@@ -7,13 +7,14 @@ defmodule Sidereon.GNSS.BroadcastFit do
 
   use Sidereon.Validation.OptionKeys
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.Broadcast
   alias Sidereon.GNSS.Broadcast.DetailedRecord
   alias Sidereon.GNSS.Broadcast.WeekTow
   alias Sidereon.GNSS.EphemerisSource
   alias Sidereon.NIF
 
-  @fit_broadcast_ephemeris_keys [:message, :fit_interval_s, :sample_step_s, :ftol, :xtol, :gtol, :max_nfev]
+  @fit_broadcast_ephemeris_keys [:message, :fit_interval_s, :sample_step_s, :ftol, :xtol, :gtol, :max_nfev, :subproblem]
 
   @type message :: :gps_lnav | :gps_cnav
 
@@ -41,12 +42,17 @@ defmodule Sidereon.GNSS.BroadcastFit do
   end
 
   defmodule BroadcastFitOptions do
-    @moduledoc "Configuration for `Sidereon.GNSS.BroadcastFit.fit_broadcast_ephemeris/4`."
+    @moduledoc """
+    Configuration for `Sidereon.GNSS.BroadcastFit.fit_broadcast_ephemeris/4`.
+
+    `subproblem` is the trust-region step, `:minpack_lmpar` (default) or `:scipy`. The
+    minimum is the same, the last digits differ.
+    """
 
     alias Sidereon.NIF
 
     @enforce_keys [:message, :fit_interval_s, :sample_step_s, :ftol, :xtol, :gtol, :max_nfev]
-    defstruct [:message, :fit_interval_s, :sample_step_s, :ftol, :xtol, :gtol, :max_nfev]
+    defstruct [:message, :fit_interval_s, :sample_step_s, :ftol, :xtol, :gtol, :max_nfev, :subproblem]
 
     @type t :: %__MODULE__{
             message: :gps_lnav | :gps_cnav,
@@ -55,7 +61,8 @@ defmodule Sidereon.GNSS.BroadcastFit do
             ftol: float(),
             xtol: float(),
             gtol: float(),
-            max_nfev: non_neg_integer()
+            max_nfev: non_neg_integer(),
+            subproblem: :minpack_lmpar | :scipy | nil
           }
 
     @doc "Return the default options for a GPS LNAV fit (4 hours sampled every 300 s)."
@@ -177,8 +184,8 @@ defmodule Sidereon.GNSS.BroadcastFit do
   @option_keys {@fit_broadcast_ephemeris_keys, other: true}
   def fit_broadcast_ephemeris(source, satellite_id, %WeekTow{} = toe, options \\ BroadcastFitOptions.default())
       when is_binary(satellite_id) do
-    with {:ok, source_term} <- EphemerisSource.to_nif_term(source) do
-      opts = encode_options(options)
+    with {:ok, source_term} <- EphemerisSource.to_nif_term(source),
+         {:ok, opts} <- encode_options(options) do
       toe_term = %{system: toe.system, week: toe.week, tow_s: toe.tow_s / 1.0}
 
       case NIF.broadcast_fit_ephemeris(source_term, satellite_id, toe_term, opts) do
@@ -201,8 +208,8 @@ defmodule Sidereon.GNSS.BroadcastFit do
         ) :: {:ok, BroadcastFitAccuracy.t()} | {:error, BroadcastFitError.t() | term()}
   @option_keys {@fit_broadcast_ephemeris_keys, other: true}
   def broadcast_record_fit_accuracy(source, %DetailedRecord{} = record, options \\ BroadcastFitOptions.default()) do
-    with {:ok, source_term} <- EphemerisSource.to_nif_term(source) do
-      opts = encode_options(options)
+    with {:ok, source_term} <- EphemerisSource.to_nif_term(source),
+         {:ok, opts} <- encode_options(options) do
       record_term = Broadcast.encode_detailed_record(record)
 
       case NIF.broadcast_fit_record_accuracy(source_term, record_term, opts) do
@@ -232,6 +239,16 @@ defmodule Sidereon.GNSS.BroadcastFit do
   # ── Internal codecs ─────────────────────────────────────────────────────────
 
   defp encode_options(%BroadcastFitOptions{} = opts) do
+    with {:ok, subproblem} <- CoreDefaults.subproblem(opts), do: {:ok, encode_options(opts, subproblem)}
+  end
+
+  defp encode_options(opts) when is_list(opts) do
+    message = Keyword.get(opts, :message, :gps_lnav)
+    base = BroadcastFitOptions.for_message(message)
+    encode_options(struct!(base, opts))
+  end
+
+  defp encode_options(opts, subproblem) do
     %{
       message: opts.message,
       fit_interval_s: opts.fit_interval_s / 1.0,
@@ -239,14 +256,9 @@ defmodule Sidereon.GNSS.BroadcastFit do
       ftol: opts.ftol / 1.0,
       xtol: opts.xtol / 1.0,
       gtol: opts.gtol / 1.0,
-      max_nfev: opts.max_nfev
+      max_nfev: opts.max_nfev,
+      subproblem: subproblem
     }
-  end
-
-  defp encode_options(opts) when is_list(opts) do
-    message = Keyword.get(opts, :message, :gps_lnav)
-    base = BroadcastFitOptions.for_message(message)
-    encode_options(struct!(base, opts))
   end
 
   defp decode_solution(%{record: record, accuracy: accuracy}) do

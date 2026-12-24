@@ -6,9 +6,9 @@
 
 use rustler::{Encoder, Env, Term};
 use sidereon_core::rtk::{
-    baseline_reference_satellites, double_differences, BaselineReferenceEpoch,
-    BaselineReferenceSelection, DoubleDifferenceError, Observation, ReferenceReport,
-    ReferenceSelection,
+    baseline_reference_satellites, double_differences, double_differences_with_elevations,
+    BaselineReferenceEpoch, BaselineReferenceSelection, DoubleDifferenceError, Observation,
+    ReferenceReport, ReferenceSelection,
 };
 use std::collections::BTreeMap;
 
@@ -40,6 +40,7 @@ pub fn rtk_double_differences<'a>(
     base_observations: Vec<ObservationTerm>,
     rover_observations: Vec<ObservationTerm>,
     reference: ReferenceTerm,
+    elevations: Option<Vec<(String, f64)>>,
 ) -> Term<'a> {
     let Some(reference) = decode_reference(reference) else {
         return (
@@ -51,7 +52,16 @@ pub fn rtk_double_differences<'a>(
     let base = decode_observations(base_observations);
     let rover = decode_observations(rover_observations);
 
-    match double_differences(&base, &rover, reference) {
+    let result = match elevations {
+        None => double_differences(&base, &rover, reference),
+        Some(elevations) => double_differences_with_elevations(
+            &base,
+            &rover,
+            reference,
+            &elevations.into_iter().collect(),
+        ),
+    };
+    match result {
         Ok(result) => {
             let reference = encode_reference_report(result.reference_satellite_id);
             let double_differences = result

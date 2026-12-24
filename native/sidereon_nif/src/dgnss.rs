@@ -9,16 +9,17 @@ use std::collections::BTreeMap;
 
 use rustler::types::atom;
 use rustler::types::tuple::make_tuple;
-use rustler::{Encoder, Env, NifResult, ResourceArc, Term};
+use rustler::{Encoder, Env, Error, NifResult, ResourceArc, Term};
 use sidereon_core::dgnss::{
-    apply_corrections, pseudorange_corrections, solve_position, CodeObservation, DgnssError,
-    PositionSolution,
+    apply_corrections, pseudorange_corrections, solve_position_with_policy, CodeObservation,
+    DgnssError, DgnssPolicyError, PositionSolution,
 };
+use sidereon_core::positioning::SurfaceMet;
 
 use crate::sp3::Sp3Resource;
 use crate::spp::{
-    atom_from, build_solve_inputs, decode_pseudorange_code, decode_qzss_clock, decode_robust,
-    encode_solution_body, spp_error_term,
+    atom_from, build_solve_inputs, decode_policy, decode_pseudorange_code, decode_qzss_clock,
+    decode_robust, encode_solution_body, solve_policy_error_term, spp_error_term,
 };
 
 type Vec3 = (f64, f64, f64);
@@ -29,10 +30,6 @@ type Vec3 = (f64, f64, f64);
 // surface meteorology are therefore never read; standard finite values keep the
 // crate's input validation satisfied without affecting the result.
 const KLOBUCHAR_NONE: (f64, f64, f64, f64) = (0.0, 0.0, 0.0, 0.0);
-const STANDARD_PRESSURE_HPA: f64 = 1013.25;
-const STANDARD_TEMPERATURE_K: f64 = 288.15;
-const STANDARD_RELATIVE_HUMIDITY: f64 = 0.5;
-
 #[rustler::nif(schedule = "DirtyCpu")]
 pub fn dgnss_corrections(
     handle: ResourceArc<Sp3Resource>,
@@ -100,13 +97,17 @@ pub fn dgnss_position<'a>(
     robust: Term<'a>,
     pseudorange_code: Term<'a>,
     qzss_clock: Term<'a>,
+    max_pdop: Term<'a>,
+    coarse_search_seeds: Term<'a>,
 ) -> NifResult<Term<'a>> {
+    let policy = decode_policy(max_pdop, coarse_search_seeds)?;
     let robust = decode_robust(robust)?;
     let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
     let qzss_clock = decode_qzss_clock(qzss_clock)?;
     // `solve_position` overrides the observations (with the corrected rover set)
     // and the corrections (forced to NONE), so the empty observation list and the
     // disabled atmosphere here are placeholders the driver replaces.
+    let met = SurfaceMet::default();
     let mut inputs = build_solve_inputs(
         Vec::new(),
         t_rx_j2000_s,
@@ -117,9 +118,9 @@ pub fn dgnss_position<'a>(
         false,
         KLOBUCHAR_NONE,
         KLOBUCHAR_NONE,
-        STANDARD_PRESSURE_HPA,
-        STANDARD_TEMPERATURE_K,
-        STANDARD_RELATIVE_HUMIDITY,
+        met.pressure_hpa,
+        met.temperature_k,
+        met.relative_humidity,
         robust,
     )?;
     inputs.pseudorange_code = pseudorange_code;
@@ -128,30 +129,37 @@ pub fn dgnss_position<'a>(
     let base = code_observations(base_observations);
     let rover = code_observations(rover_observations);
 
-    match solve_position(
+    let result = solve_position_with_policy(
         &handle.sp3,
         vec3_to_array(base_position_m),
         &base,
         &rover,
         inputs,
         with_geodetic,
-    ) {
-        Ok(solution) => Ok(encode_position_solution(env, &solution)),
-        Err(DgnssError::Spp(error)) => Ok(spp_error_term(env, &error)),
-        Err(DgnssError::InvalidInput {
+        policy,
+    );
+    let error = match result {
+        Ok(solution) => return Ok(encode_position_solution(env, &solution)),
+        Err(DgnssPolicyError::Rover(error)) => return Ok(solve_policy_error_term(env, &error)),
+        Err(DgnssPolicyError::Dgnss(error)) => error,
+        Err(error) => return Err(Error::Term(Box::new(error.to_string()))),
+    };
+    match error {
+        DgnssError::Spp(error) => Ok(spp_error_term(env, &error)),
+        DgnssError::InvalidInput {
             field: "broadcast group delay for the selected code",
             reason: "missing",
-        }) => Ok((
+        } => Ok((
             atom::error(),
             atom_from(env, "missing_broadcast_group_delay"),
         )
             .encode(env)),
-        Err(DgnssError::InvalidInput { .. }) => {
+        DgnssError::InvalidInput { .. } => {
             Ok((atom::error(), atom_from(env, "invalid_input")).encode(env))
         }
         // The flat `{:error, tag, detail}` shape of the SPP errors, which
         // `Sidereon.GNSS.Positioning.Decode` reads.
-        Err(DgnssError::Ut1OutsideCoverage(reason)) => Ok((
+        DgnssError::Ut1OutsideCoverage(reason) => Ok((
             atom::error(),
             atom_from(env, "ut1_outside_coverage"),
             crate::errors::degrade_reason_atom(reason),

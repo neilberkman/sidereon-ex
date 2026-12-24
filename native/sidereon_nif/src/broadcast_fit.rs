@@ -107,6 +107,7 @@ struct BroadcastFitOptionsTerm {
     xtol: f64,
     gtol: f64,
     max_nfev: usize,
+    subproblem: crate::trls::SubproblemTerm,
 }
 
 impl From<BroadcastFitOptions> for BroadcastFitOptionsTerm {
@@ -119,6 +120,7 @@ impl From<BroadcastFitOptions> for BroadcastFitOptionsTerm {
             xtol: opts.xtol,
             gtol: opts.gtol,
             max_nfev: opts.max_nfev,
+            subproblem: opts.subproblem.into(),
         }
     }
 }
@@ -132,6 +134,7 @@ impl From<BroadcastFitOptionsTerm> for BroadcastFitOptions {
             .with_xtol(opts.xtol)
             .with_gtol(opts.gtol)
             .with_max_nfev(opts.max_nfev)
+            .with_subproblem(opts.subproblem.into())
     }
 }
 

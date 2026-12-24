@@ -297,8 +297,7 @@ defmodule Sidereon.GNSS.RTKTest do
           {&RTK.update_epoch(state, hd(prepared_epochs()), &1), arc_config(), [:update_opts] ++ arc ++ sigmas},
           {&RTK.solve_static_arc(arc_epochs(), &1), static,
            [:float_opts, :fixed_opts, :residual_opts, :float_only_systems] ++ arc ++ sigmas},
-          {&RTK.fix_wide_lane_rtk_arc(dual_frequency_epochs(), &1), wide_lane_config(),
-           [:base_m, :reference, :min_epochs, :tolerance_cycles, :skip_short_fragments]},
+          {&RTK.fix_wide_lane_rtk_arc(dual_frequency_epochs(), &1), wide_lane_config(), [:base_m, :reference]},
           {&RTK.prepare_ionosphere_free_rtk_arc(dated, cycles, &1), free, Map.keys(free) -- [:apply_troposphere]}
         ] do
       assert {:ok, _} = solve.(config)
@@ -747,7 +746,19 @@ defmodule Sidereon.GNSS.RTKTest do
       assert fixed_error_m < 0.01
       assert solution.fixed_solution.metadata.integer_status == :not_fixed
       assert solution.fixed_solution.metadata.integer_ratio < 3.0
-      assert length(solution.float_solution.metadata.ambiguity_float.covariance_m) == 11
+      # Parts of one epoch that a slip cut off carry no ambiguity of their own.
+      assert length(solution.float_solution.metadata.ambiguity_float.covariance_m) == 10
+      solve = &RTK.solve_static_rinex_rtk_baseline(ctx.sp3, ctx.base_obs, ctx.rover_obs, ctx.base_arp, &1)
+      assert {:ok, every_part} = solve.([min_ambiguity_epochs: 1] ++ rinex_oracle_opts())
+      assert length(every_part.float_solution.metadata.ambiguity_float.covariance_m) == 11
+      assert norm(sub3(ecef_tuple(every_part.fixed_solution.baseline_m), ctx.truth_baseline)) < 0.01
+
+      # Slips split the arc where the caller says nothing about them.
+      without = Keyword.delete(rinex_oracle_opts(), :preprocessing)
+      assert solve.(without) == {:ok, solution}
+      assert solve.([preprocessing: %{cycle_slip: nil}] ++ without) == {:ok, solution}
+      assert {:ok, unlooked} = solve.([preprocessing: %{cycle_slip: false}] ++ without)
+      refute unlooked == solution
     end
 
     test "takes a setting directly or in the arc options", ctx do
@@ -828,7 +839,16 @@ defmodule Sidereon.GNSS.RTKTest do
       assert fixed_error_m < 0.01
       assert solution.fixed_solution.metadata.integer_status == :fixed
       assert solution.fixed_solution.metadata.integer_ratio > 3.0
-      assert length(solution.float_solution.metadata.ambiguity_float.covariance_m) == 7
+      assert length(solution.float_solution.metadata.ambiguity_float.covariance_m) == 9
+
+      # Leaving out the satellites with a slip, as before.
+      opts = rinex_oracle_opts() |> Keyword.delete(:preprocessing) |> Keyword.put(:cycle_slip, policy: :drop_satellite)
+
+      assert {:ok, dropped} =
+               RTK.solve_wide_lane_fixed_rinex_rtk_baseline(ctx.sp3, ctx.base_obs, ctx.rover_obs, ctx.base_arp, opts)
+
+      assert length(dropped.float_solution.metadata.ambiguity_float.covariance_m) == 7
+      assert dropped.fixed_solution.metadata.integer_status == :fixed
     end
 
     test "solves the WTZR to WTZZ static reference-station coordinate", ctx do

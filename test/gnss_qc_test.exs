@@ -738,9 +738,9 @@ defmodule Sidereon.GNSS.QCTest do
     test "matches core raim_for_solution and FDE RAIM bit-for-bit on RINEX ESBC epoch 0" do
       expected = CoreGolden.load("positioning_models.json")["raim_for_solution"]
       obs = Observations.load!(@esbc_obs)
-      nav = Broadcast.load!(@esbc_nav)
+      nav = Broadcast.load!(@esbc_nav, selection_policy: :rtklib_nearest_reference)
 
-      assert {:ok, [first_solved | _]} = SPP.solve_spp_from_rinex_obs(nav, obs)
+      assert {:ok, [first_solved | _]} = SPP.solve_spp_from_rinex_obs(nav, obs, troposphere_model: :rtklib)
       assert {:ok, solution} = first_solved.solution
       assert is_list(solution.estpos_residuals)
 

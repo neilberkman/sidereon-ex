@@ -19,11 +19,15 @@ defmodule Sidereon.GNSS.ExactCache do
 
   @control_directory ".sidereon-cache-v3"
   @max_duration_ms 18_446_744_073_709_551_615
+  # The longest delay of a BEAM timer.
+  @max_sleep_ms 4_294_967_295
   @single_flight_option_keys [
     :poll_interval_ms,
     :heartbeat_interval_ms,
     :liveness_timeout_ms,
-    :wait_timeout_ms
+    :wait_timeout_ms,
+    :replace_entry,
+    :replace_unreadable
   ]
 
   defmodule Owner do
@@ -56,7 +60,9 @@ defmodule Sidereon.GNSS.ExactCache do
           {:poll_interval_ms, pos_integer()}
           | {:heartbeat_interval_ms, pos_integer()}
           | {:liveness_timeout_ms, pos_integer()}
-          | {:wait_timeout_ms, pos_integer()}
+          | {:wait_timeout_ms, non_neg_integer()}
+          | {:replace_entry, String.t() | nil}
+          | {:replace_unreadable, boolean()}
 
   @type single_flight_open :: {:hit, entry()} | {:owner, Owner.t()}
 
@@ -71,10 +77,15 @@ defmodule Sidereon.GNSS.ExactCache do
   @spec control_directory() :: String.t()
   def control_directory, do: @control_directory
 
-  @doc "Runs an operation while holding the bounded cross-process writer lock."
+  @doc """
+  Runs an operation while holding the bounded cross-process writer lock.
+
+  `timeout_ms` limits the wait for the lock, by default 30 minutes.
+  """
   @spec with_lock(String.t(), ProductIdentity.t(), atom(), non_neg_integer(), (term() -> result)) :: result
         when result: term()
-  def with_lock(path, identity, source, timeout_ms \\ 30_000, operation) when is_function(operation, 1) do
+  def with_lock(path, identity, source, timeout_ms \\ default_lock_timeout_ms(), operation)
+      when is_function(operation, 1) do
     fields = identity_fields(identity)
 
     case NIF.data_exact_cache_open(path, fields, Atom.to_string(source), timeout_ms) do
@@ -107,23 +118,47 @@ defmodule Sidereon.GNSS.ExactCache do
   Timing options are positive integer milliseconds. Defaults are 50 ms for
   `:poll_interval_ms`, 5 seconds for `:heartbeat_interval_ms`, 30 seconds for
   `:liveness_timeout_ms`, and 30 minutes for `:wait_timeout_ms`. The heartbeat
-  interval must be shorter than the liveness timeout.
+  interval must be shorter than the liveness timeout. The total wait counts
+  from this call; `wait_timeout_ms: 0` makes one attempt and does not wait. The
+  calling process sleeps between the attempts, so no scheduler is held.
+
+  A caller that read a hit and does not accept it calls again with
+  `:replace_entry`, the `:entry_id` of that hit, which then counts as a miss, and
+  with what is left of its own `:wait_timeout_ms`. `replace_unreadable: true`
+  also counts a committed entry that cannot be read or verified as a miss; by
+  default it is an error.
   """
   @spec open_single_flight(String.t(), ProductIdentity.t(), atom(), [single_flight_option()]) ::
           single_flight_open() | {:error, single_flight_error()}
   def open_single_flight(path, identity, source, opts \\ []) do
-    with {:ok, {poll_interval_ms, heartbeat_interval_ms, liveness_timeout_ms, wait_timeout_ms}} <-
-           single_flight_options(opts) do
-      path
-      |> NIF.data_exact_cache_open_single_flight(
-        identity_fields(identity),
-        Atom.to_string(source),
-        poll_interval_ms,
-        heartbeat_interval_ms,
-        liveness_timeout_ms,
-        wait_timeout_ms
-      )
-      |> decode_single_flight_open()
+    with {:ok, [poll, heartbeat, liveness, wait, replace_entry, replace_unreadable]} <- single_flight_options(opts),
+         {:ok, flight} <-
+           NIF.data_exact_cache_begin_single_flight(
+             path,
+             identity_fields(identity),
+             Atom.to_string(source),
+             poll,
+             heartbeat,
+             liveness,
+             wait,
+             replace_entry,
+             replace_unreadable
+           ) do
+      poll_single_flight(flight)
+    else
+      {:error, {:invalid_option, _key}} = error -> error
+      error -> decode_single_flight_open(error)
+    end
+  end
+
+  defp poll_single_flight(flight) do
+    case NIF.data_exact_cache_poll_single_flight(flight) do
+      {:wait, delay_ms} ->
+        Process.sleep(min(delay_ms, @max_sleep_ms))
+        poll_single_flight(flight)
+
+      step ->
+        decode_single_flight_open(step)
     end
   end
 
@@ -190,6 +225,8 @@ defmodule Sidereon.GNSS.ExactCache do
     end
   end
 
+  defp default_lock_timeout_ms, do: CoreDefaults.get(:downloads, :cache_lock_timeout_ms)
+
   @doc false
   @spec identity_fields(ProductIdentity.t()) :: [String.t()]
   def identity_fields(%ProductIdentity{} = identity) do
@@ -235,6 +272,8 @@ defmodule Sidereon.GNSS.ExactCache do
 
   defp decode_single_flight_open({:error, :invalid_single_flight_options}), do: {:error, {:invalid_option, :opts}}
 
+  defp decode_single_flight_open({:error, :invalid_entry_id}), do: {:error, {:invalid_option, :replace_entry}}
+
   defp decode_single_flight_open({:error, reason}), do: {:error, {:cache_read_failed, reason}}
 
   defp decode_single_flight_write_error(:single_flight_ownership_lost), do: {:error, :single_flight_ownership_lost}
@@ -274,15 +313,30 @@ defmodule Sidereon.GNSS.ExactCache do
          {:ok, liveness_timeout_ms} <-
            duration_option(opts, :liveness_timeout_ms, CoreDefaults.get(:single_flight, :liveness_timeout_ms)),
          {:ok, wait_timeout_ms} <-
-           duration_option(opts, :wait_timeout_ms, CoreDefaults.get(:single_flight, :wait_timeout_ms)),
-         :ok <- validate_liveness(heartbeat_interval_ms, liveness_timeout_ms) do
-      {:ok, {poll_interval_ms, heartbeat_interval_ms, liveness_timeout_ms, wait_timeout_ms}}
+           duration_option(opts, :wait_timeout_ms, CoreDefaults.get(:single_flight, :wait_timeout_ms), 0),
+         :ok <- validate_liveness(heartbeat_interval_ms, liveness_timeout_ms),
+         {:ok, replace_entry} <- typed_option(opts, :replace_entry, nil, &(is_nil(&1) or is_binary(&1))),
+         {:ok, replace_unreadable} <- typed_option(opts, :replace_unreadable, false, &is_boolean/1) do
+      {:ok,
+       [
+         poll_interval_ms,
+         heartbeat_interval_ms,
+         liveness_timeout_ms,
+         wait_timeout_ms,
+         replace_entry,
+         replace_unreadable
+       ]}
     end
   end
 
-  defp duration_option(opts, key, default) do
+  defp typed_option(opts, key, default, valid?) do
+    value = Keyword.get(opts, key, default)
+    if valid?.(value), do: {:ok, value}, else: {:error, {:invalid_option, key}}
+  end
+
+  defp duration_option(opts, key, default, minimum \\ 1) do
     case Keyword.get(opts, key, default) do
-      value when is_integer(value) and value > 0 and value <= @max_duration_ms -> {:ok, value}
+      value when is_integer(value) and value >= minimum and value <= @max_duration_ms -> {:ok, value}
       _value -> {:error, {:invalid_option, key}}
     end
   end

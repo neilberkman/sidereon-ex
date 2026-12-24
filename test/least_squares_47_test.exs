@@ -259,7 +259,7 @@ defmodule Sidereon.LeastSquares47Test do
       {:ok, fit_unscaled} =
         LeastSquares.least_squares(
           spec,
-          base_opts ++ [diff_step: 1.0e-5, diff_step_scaling: :unscaled]
+          base_opts ++ [subproblem: :scipy, diff_step: 1.0e-5, diff_step_scaling: :unscaled]
         )
 
       {:ok, fit_scaled} =
@@ -309,41 +309,21 @@ defmodule Sidereon.LeastSquares47Test do
       assert {:error, :invalid_diff_step_scaling} = LeastSquares.least_squares(spec, diff_step_scaling: :bogus)
     end
 
-    test "encodes infinite cost and cost_delta safely on binary64 cost overflow" do
-      opts = [x0: [0.0], max_nfev: 1]
+    test "a cost beyond the range of a double is an error, with either subproblem" do
+      for extra <- [[], [subproblem: :scipy]] do
+        opts = [x0: [0.0], max_nfev: 1] ++ extra
+        far = %{kind: :linear, a: [[1.0]], b: [1.0e200]}
+        assert LeastSquares.least_squares(far, opts) == {:error, {:out_of_range, :initial_cost}}
 
-      assert {:ok, %Result{cost: :infinity} = fit} =
-               LeastSquares.least_squares(%{kind: :linear, a: [[1.0]], b: [1.0e200]}, opts)
-
-      assert Enum.all?(fit.x, &is_float/1)
-      assert Enum.all?(fit.residuals, &is_float/1)
-      assert Enum.all?(fit.grad, &is_float/1)
-      assert is_float(fit.optimality)
-
-      assert {:ok,
-              %DropOneReport{
-                base: %Result{cost: :infinity},
-                drops: [%Result{cost: drop0_cost}, %Result{cost: drop1_cost}],
-                cost_delta: [:neg_infinity, :neg_infinity]
-              }} =
-               LeastSquares.least_squares_drop_one(
-                 %{kind: :linear, a: [[1.0], [1.0]], b: [1.4e154, 1.4e154]},
-                 opts
-               )
-
-      assert is_float(drop0_cost)
-      assert is_float(drop1_cost)
-
-      # Undefined infinity - infinity cost difference returns a typed error.
-      assert {:error, :svd_backend_error} =
-               LeastSquares.least_squares_drop_one(
-                 %{kind: :linear, a: [[1.0], [1.0]], b: [1.0e200, 1.0e200]},
-                 opts
-               )
+        for b <- [1.4e154, 1.0e200] do
+          rows = %{kind: :linear, a: [[1.0], [1.0]], b: [b, b]}
+          assert LeastSquares.least_squares_drop_one(rows, opts) == {:error, {:out_of_range, :initial_cost}}
+        end
+      end
     end
 
-    test "returns finite numbers only with the options for subproblem and steps" do
-      for extra <- [[subproblem: :minpack_lmpar], [diff_step: 1.0e-6], [diff_step_scaling: :from_x_scale]] do
+    test "a solve whose squares overflow on the way ends with finite numbers" do
+      for extra <- [[], [subproblem: :scipy], [diff_step: 1.0e-6], [diff_step_scaling: :from_x_scale]] do
         # One evaluation leaves the cost beyond the range of a double.
         opts = [x0: [0.0], max_nfev: 1] ++ extra
         problem = %{kind: :linear, a: [[1.0]], b: [1.0e200]}
@@ -366,8 +346,6 @@ defmodule Sidereon.LeastSquares47Test do
       all_options = [[subproblem: :minpack_lmpar] | other_options]
 
       cases = [
-        # The square of the residual at x0 is 1e400.
-        {:initial_cost, %{kind: :linear, a: [[1.0e200]], b: [0.0]}, [x0: [1.0]], [[]]},
         # The square of the residual after the first step is out of range.
         {:step_cost, %{kind: :exponential, t: [-100.0, -1.0], y: [1.0e49, -1.0e135]}, [x0: [3.0, -1.0, 1.0]],
          other_options},
@@ -380,16 +358,25 @@ defmodule Sidereon.LeastSquares47Test do
         {:parameter_norm, %{kind: :linear, a: [[1.0, 1.0], [1.0, 1.0]], b: [6.0, 8.0]},
          [x0: [1.0, 1.0], x_scale: [1.0e-160, 1.0e-160]], other_options},
         # Powers of the residual, the Jacobian or the scale inside a step.
-        {:step, %{kind: :linear, a: [[1.0e100]], b: [0.0]}, [x0: [1.0]], [[]]},
         {:step, %{kind: :linear, a: [[1.0]], b: [3.0]}, [x0: [1.0], x_scale: [1.0e155]], other_options}
       ]
 
+      # Another subproblem takes another step, which can end in range.
       for {number, problem, opts, extras} <- cases, extra <- extras do
+        extra = Keyword.put_new(extra, :subproblem, :scipy)
+
         assert {number, extra, LeastSquares.least_squares(problem, opts ++ extra)} ==
                  {number, extra, {:error, {:out_of_range, number}}}
 
         assert {number, extra, LeastSquares.least_squares_drop_one(problem, opts ++ extra)} ==
                  {number, extra, {:error, {:out_of_range, number}}}
+      end
+
+      # Squares and powers beyond the range on the way are taken in a larger unit.
+      for a <- [1.0e200, 1.0e100], extra <- [[], [subproblem: :scipy]] do
+        problem = %{kind: :linear, a: [[a]], b: [0.0]}
+        assert {:ok, %Result{success: true, cost: cost}} = LeastSquares.least_squares(problem, [x0: [1.0]] ++ extra)
+        assert is_float(cost)
       end
 
       # Other failures keep their atoms.
