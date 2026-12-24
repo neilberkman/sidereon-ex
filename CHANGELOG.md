@@ -25,6 +25,35 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `Sidereon.GNSS.Distribution.cache_path/3` and `cache_layout_root/1` return where
   the exact product cache keeps an identity's entry.
 - `:hard_body_radius_m` on `Sidereon.CCSDS.CDM.to_collision_params/2`.
+- `Sidereon.GNSS.Data.prune_exact_cache/1` removes entries of the exact product cache
+  by age and total size, and reports what it did. `dry_run: true` only reports.
+- `:replace_entry` and `:replace_unreadable` on
+  `Sidereon.GNSS.ExactCache.open_single_flight/4` count an entry the caller refuses, or
+  one that cannot be read, as a miss. `wait_timeout_ms: 0` makes one attempt.
+- `:coarse_search`, `:max_pdop`, `:max_gdop`, `:min_plausible_radius_m`,
+  `:max_plausible_radius_m` and `:max_converged_residual_rms_m` on every pseudorange
+  solve but `solve_rtklib/4`: the Doppler, placement, fallback, static, differential,
+  exclusion and SBAS solves too. `:spp_policy` states them for the code solves that start
+  a precise point solve.
+- `extrapolated_sats` in the results of the pseudorange, static and velocity solves and of
+  the precise point solves names the satellites whose state lay outside the records of the
+  precise product.
+- `:extrapolate` on the functions that read a state of a precise product or predict from
+  one. See the change of their default below.
+- `:min_ambiguity_epochs` on the RTK arc solves, `:wide_lane_options` and `:cycle_slip` on
+  the wide-lane RINEX solve, and `:elevations` on
+  `Sidereon.GNSS.RTK.double_differences/3`, which then takes the highest satellite of each
+  system as the reference.
+- `:subproblem`, `:minpack_lmpar` or `:scipy`, on `Sidereon.SGP4.fit_tle/2`,
+  `Sidereon.GNSS.BroadcastFit.fit_broadcast_ephemeris/4`,
+  `Sidereon.GeodeticTimeSeries.fit_trajectory/3`,
+  `Sidereon.GNSS.StaticPositioning.solve/3` and
+  `Sidereon.SourceLocalization.locate_source/4`.
+- `:orbit_residual_tolerance` on the continuity checks of `Sidereon.GNSS.SP3`, and in their
+  reports `:untested`, the samples that were not judged, with the reason for each.
+- `coarse_undulation/2`, `coarse_undulations/1`, `coarse_undulations_deg/1`,
+  `coarse_orthometric_height_m/3` and `coarse_ellipsoidal_height_m/3` in `Sidereon.Geoid`
+  read the built-in 30-degree grid.
 
 ### Changed
 
@@ -50,12 +79,65 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   | `:selection_policy` of `Sidereon.GNSS.Broadcast` | `:rtklib_nearest_reference` | `:latest_usable` |
   | `:variance_model` of the SBAS ionosphere | `:rtklib_age_scaled` | `:do229` |
   | `:subproblem` of `Sidereon.LeastSquares` | `:scipy` | `:minpack_lmpar` |
+  | `:cycle_slip` of the preprocessing of the RTK arcs | none | `:split_arc`; `false` for none |
+  | `:min_epochs`, `:tolerance_cycles`, `:skip_short_fragments` of the wide-lane arcs | required, required, `false` | `10`, `0.5`, `true` |
+  | `dynamics`, `glonass_ambiguity_mode` of `Sidereon.GNSS.RTK.RtklibRelpos` | `true`, `:fix_and_hold` | `false`, `:off` |
+  | `:missing_lod`, `:missing_celestial_pole` of the EOP conversions | `:zero` | `:keep` |
+  | Earth figure of the shadow in eclipse seasons | sphere | WGS84 ellipsoid |
+  | terms of the Eckstein-Hechler theory | `:orekit` | `:published` |
+  | residual tolerance of the SP3 continuity checks | 1 m for every sample | follows the orbit |
+  | wait for the lock of a cache entry | 30 seconds | 30 minutes |
+  | troposphere of the code solves that start a precise point solve | off | that of the solve |
   | catalog and element set number of a fitted TLE | `99999`, `1` | `0`, `999` |
   | `:parallel` of the batch functions | `false` | `true`, with the same results |
   | redirects of a download | at most 5 | at most 8 |
-- `Sidereon.GNSS.PreciseEphemeris.Interpolant.states_at_j2000_s/4` reports an epoch
-  outside the coverage as a gap unless `extrapolate: true` is stated. It
-  extrapolated before.
+- The functions that read a state of a precise product, and the predictions of
+  `Sidereon.GNSS.Observables` from one, refuse an epoch before the first or after the
+  last record of the satellite; a batch reports it as a gap. They extrapolated by up to
+  900 seconds without a sign of it, with errors that can reach decimetres. State
+  `extrapolate: true` for the former results. The solves still extrapolate and name the
+  satellites in `extrapolated_sats`.
+- The nonlinear fits and solves take the trust-region step of MINPACK instead of SciPy's.
+  The minimum is the same and the last digits differ: a position by up to 8e-9 m, or
+  0.4 mm with robust weights, and the TLE fit of a geostationary orbit by up to 1 m.
+- `Sidereon.LeastSquares` returns `{:error, {:out_of_range, number}}` for a cost beyond the
+  range of a double with every option. The solves without `:subproblem` and `:diff_step`
+  returned a result with the cost `:infinity`.
+- Every pseudorange solve refuses a fix outside the default limits: a geocentric radius
+  from 6,344,752 m to 8,378,137 m, a residual RMS up to 10 km and geometry of full rank.
+  Several solves returned such a fix. To take any fix, state limits that are as wide as
+  they can be: `min_plausible_radius_m: 2.3e-308`, and `1.7e308` for the other two.
+- An integrator setting that the running method does not read is refused where it differs
+  from the default: `:rel_tol` and `:initial_step` with DP853, which is also the automatic
+  choice, and `:abs_tol`, `:rel_tol`, `:min_step` and `:max_step` with RK4. They had no
+  effect. Leave the setting out, or state `integrator: :dp54`, which reads all of them.
+  `Sidereon.Propagator.propagate/3` and the orbit fits return this refusal as
+  `{:error, {:invalid_input, reason}}`. `:tolerance` sets the relative tolerance only with
+  DP54.
+- The orbit fits that state no integrator run DP853, as `Sidereon.Propagator` does, instead
+  of DP54. On one-day GPS arcs the state moves by at most 0.3 mm.
+- A blank length of day, `dX` or `dY` of an EOP file is `nil` instead of `0.0`. IERS files
+  leave them blank in predicted rows. `Sidereon.Iers2010EarthOrientationProvider` takes a
+  missing length of day from the daily UT1-UTC values and refuses epochs next to a row
+  without `dX` and `dY`. State `:zero` for the former results or `:skip_row` to leave such
+  rows out.
+- The continuity checks of `Sidereon.GNSS.SP3` judge each sample against the largest error
+  that the interpolation of its orbit can have there. `:attested?` is `true` only when no
+  sample was left unjudged; before, a product of which nothing was judged was attested. A
+  window that rests on a sample that was not judged is refused.
+- With `:split_arc`, a part of a single epoch that a cycle slip or a gap has cut off is left
+  out unless an epoch needs it. `min_ambiguity_epochs: 1` keeps every part.
+- An active `UNUSUFN` notice makes a satellite unusable in
+  `Sidereon.GNSS.Constellation.parse_navcen_html/1`, and a forecast no longer does.
+- `:retries` of the downloads counts the first request and is at most 32. A larger number
+  is `{:error, {:invalid_option, :retries}}`.
+- `Sidereon.GNSS.Data.fetch_merged_sp3/3` checks the options of the merge, the continuity
+  options included, before the first request.
+- `Sidereon.GNSS.ExactCache.open_single_flight/4` waits in the calling process and holds no
+  scheduler.
+- A coarse search takes at most 10,000 seeds.
+- `Sidereon.GNSS.SP3.epochs_j2000_seconds/1` gives a record in an inserted leap second the
+  count of the same fraction of the second after it. It dropped the fraction.
 - `Sidereon.CCSDS.CDM.to_collision_params/2` returns `{:ok, params}` or an error
   instead of the bare map. A message without a hard-body radius took 15 m; now it is
   `{:error, :missing_hard_body_radius}` unless the caller states a radius.
@@ -72,7 +154,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   but for `:precision`, `Sidereon.GNSS.Time.Iso8601.FormatOptions`.
 - The upper limits of `:huber_max_iter` and of the other robust options are gone. An
   integer that is too large for the core is still returned as an error.
-- `Sidereon.Geoid` lookups without a grid read the EGM96 1-degree grid.
+- `Sidereon.Geoid` lookups without a grid read the EGM96 1-degree grid. The 30-degree grid
+  they read before differs from it by 20 m RMS and is read by the `coarse_` functions.
 - An address, a redirect and the credentials of a download are checked by
   `sidereon-core`. A redirect from CDDIS or Earthdata Login to `http` on one of these
   two hosts is followed over `https`; it was refused before. The downloads of
@@ -101,8 +184,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   handed an unknown option on to the function in `:http_client`; it is refused now.
 - An option that is `nil` is not stated, in every function, in the options of an
   epoch and in options nested in another. The exceptions are the checks that `nil`
-  switches off: `:orbit_class` and `:residual_tolerance_m` of the continuity check of
-  `Sidereon.GNSS.SP3`, and `:product_disagreement_bound_m`, `:hold_out_tolerance_m`
+  switches off: `:orbit_class`, `:residual_tolerance_m` and `:orbit_residual_tolerance` of
+  the continuity check of `Sidereon.GNSS.SP3`, and `:product_disagreement_bound_m`, `:hold_out_tolerance_m`
   and `:gap_fit` of `Sidereon.GNSS.SatelliteEvents.sp3_orbit_events/2`. An empty list
   of GLONASS channels is not stated either; it was refused.
 - An empty list of satellites or systems selects none of them. Only `nil`, or leaving
@@ -112,7 +195,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     `{:error, :too_few_satellites}`, `visibility_series/5` counts of 0, and the others
     an empty list;
   - `:satellites` of `Sidereon.GNSS.SPP.spp_inputs_from_rinex_obs/3` and
-    `solve_spp_from_rinex_obs/3`, which now return `{:ok, []}`.
+    `solve_spp_from_rinex_obs/3`, which now return `{:ok, []}`;
+  - `:codes` of `pseudoranges/3`, `values/3`, `cycle_slips/3` and `phases/3` of
+    `Sidereon.GNSS.RINEX.Observations` and of the solves from RINEX. `codes: %{}` and
+    `codes: []` give no rows. A system with an empty list of codes still means all of its
+    codes.
 - A `:satellites` option of `Sidereon.GNSS.SatelliteEvents` that is no selection, such as
   a bare list, is a `SatelliteEventError` in every function. All but `sp3_orbit_events/2`
   raised `FunctionClauseError`.
@@ -162,11 +249,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     `:with_geodetic` in the options of an epoch, for that epoch. `:parallel` there is
     refused.
   - `Sidereon.GNSS.DGNSS.position/6`, `Sidereon.GNSS.StaticPositioning.solve/3` and
-    `Sidereon.GNSS.Positioning.solve_with_fallback/5` refuse them and `:robust` with
-    `{:error, {:unsupported_option, key}}`.
-    `solve_rtklib/4` refuses them, `:huber` and `:robust` as `:invalid_input`.
-  - `Sidereon.GNSS.QC.fde/4` and `robust_fde/4` refuse `:coarse_search`. They applied
-    the limits before.
+    `Sidereon.GNSS.Positioning.solve_with_fallback/5` apply them, and refuse `:robust` with
+    `{:error, {:unsupported_option, :robust}}`. `solve_rtklib/4` refuses them, `:huber` and
+    `:robust` as `:invalid_input`.
+  - `Sidereon.GNSS.QC.fde/4` and `robust_fde/4` apply `:coarse_search`, as they did the
+    limits.
   - `Sidereon.GNSS.SPP.solve_spp_from_rinex_obs/3` takes `:coarse_search`.
   - `Sidereon.GNSS.SBAS.solve_broadcast/6` and `solve_broadcast_at_exact_epoch/7` take
     the radius and residual limits, which they refused.
@@ -241,6 +328,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   connection that failed to open or a request that could not be sent. It returns
   `{:error, {:network, reason}}` like every other network error.
 - An impossible calendar date is an error in propagation.
+- An epoch labelled `23:59:60` in UTC or GLONASS time is read as the time it states, one
+  second after `:59` and one second before `:00`. In SP3 and RINEX clock products, look
+  angles, orbit fits, EOP evaluation and ISO 8601 output it was taken for `:59`, so results
+  beside a leap second were off by up to a second.
+- `Sidereon.GNSS.PreciseEphemeris` samples with cubic clocks at fractional seconds stay at
+  the time they state. They were put on the whole second before, which moved a GPS
+  satellite by up to 3.2 km. A store written from such samples by an earlier version has
+  to be written again; whole-second samples keep their bits.
+- The troposphere model `:saastamoinen_niell` and the precise point solves correct
+  receivers from 5 km below to 84.8 km above the ellipsoid. Below -100 m and above 10 km
+  the delay was zero.
 - A `ProductIdentity` with an empty `:format_version` is the one without a version.
 
 ## [4.7.0] - 2026-12-22
