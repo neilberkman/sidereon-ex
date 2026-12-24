@@ -1,4 +1,4 @@
-defmodule Sidereon.Round2ParityTest do
+defmodule Sidereon.CoreResultsTest do
   use ExUnit.Case, async: true
 
   alias Sidereon.Format.TLE
