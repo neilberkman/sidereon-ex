@@ -19,12 +19,16 @@ defmodule Sidereon.CoreDefaults48Test do
   alias Sidereon.GNSS.Observables
   alias Sidereon.GNSS.Positioning
   alias Sidereon.GNSS.PreciseEphemeris.Interpolant
+  alias Sidereon.GNSS.PrecisePositioning
+  alias Sidereon.GNSS.QC
   alias Sidereon.GNSS.RINEX.Observations
   alias Sidereon.GNSS.RTK
+  alias Sidereon.GNSS.SBAS
   alias Sidereon.GNSS.SBAS.IonoGrid
   alias Sidereon.GNSS.SP3
   alias Sidereon.GNSS.SPP
   alias Sidereon.GNSS.StaticPositioning
+  alias Sidereon.GNSS.Time.ExactEpoch
   alias Sidereon.Iers2010EarthOrientationProvider
   alias Sidereon.Propagator
 
@@ -54,8 +58,133 @@ defmodule Sidereon.CoreDefaults48Test do
         assert read.(codes: []) == {:ok, none}
       end
 
-      assert {:ok, inputs} = SPP.spp_inputs_from_rinex_obs(nav, obs, codes: %{})
-      assert Enum.all?(inputs, &(&1.observations == []))
+      for codes <- [%{}, []] do
+        assert {:ok, inputs} = SPP.spp_inputs_from_rinex_obs(nav, obs, codes: codes)
+        assert Enum.all?(inputs, &(&1.observations == []))
+        assert SPP.solve_spp_from_rinex_obs(nav, obs, codes: codes) == {:ok, []}
+      end
+
+      assert SPP.solve_spp_from_rinex_obs(nav, obs, codes: [G: ["C1C"]]) ==
+               SPP.solve_spp_from_rinex_obs(nav, obs, codes: %{"G" => ["C1C"]})
+    end
+
+    test "an empty list of a system is all its codes, or no code to prefer", %{obs: obs, nav: nav} do
+      gps = [codes: %{"G" => []}]
+
+      for read <- [&Observations.values/3, &Observations.phases/3, &Observations.cycle_slips/3] do
+        assert {:ok, all} = read.(obs, 0, [])
+        assert read.(obs, 0, gps) == {:ok, Map.filter(all, fn {sat, _} -> String.starts_with?(sat, "G") end)}
+      end
+
+      assert {:ok, %{"G02" => _}} = Observations.values(obs, 0, gps)
+
+      assert Observations.pseudoranges(obs, 0, gps) == {:ok, []}
+      assert SPP.solve_spp_from_rinex_obs(nav, obs, gps) == {:ok, []}
+    end
+  end
+
+  describe "the atmosphere that is not stated" do
+    test "is no ionosphere in an SBAS solve without a grid", %{nav: nav, obs: obs} do
+      {:ok, rows} = Observations.pseudoranges(obs, 0, codes: %{"G" => ["C1C"]})
+      header = Observations.header(obs)
+      {x, y, z} = header.approx_position_m
+      epoch = {{2020, 6, 25}, {0, 0, 0}}
+      {:ok, exact} = ExactEpoch.from_civil(2020, 6, 25, 0, 0, 0.0)
+
+      igps =
+        for lat <- 20..80//5, lon <- -60..80//5, do: {lat / 1.0, lon / 1.0, 1.5, 0.25, 0.0}
+
+      {:ok, grid} = IonoGrid.new(igps, 1)
+
+      for solve <- [
+            &SBAS.solve_broadcast(nav, SBAS.new(), "S120", rows, epoch, &1 ++ [initial_guess: {x, y, z, 0.0}]),
+            &SBAS.solve_broadcast_at_exact_epoch(
+              nav,
+              SBAS.new(),
+              "S120",
+              rows,
+              epoch,
+              exact,
+              &1 ++ [initial_guess: {x, y, z, 0.0}]
+            )
+          ] do
+        assert {:ok, unstated} = solve.([])
+        refute unstated.metadata.ionosphere_applied
+        assert solve.(ionosphere: false) == {:ok, unstated}
+        assert {:ok, %{metadata: %{ionosphere_applied: true}}} = solve.(ionosphere: true)
+        assert {:ok, %{metadata: %{ionosphere_applied: true}}} = solve.(sbas_iono_grid: grid)
+      end
+    end
+
+    test "is refused where it is stated in part", %{sp3: sp3, nav: nav, obs: obs} do
+      epoch = ~N[2020-06-25 12:00:00]
+      {x, y, z} = @receiver
+      whole = [pressure_hpa: 990.0, temperature_k: 280.0, relative_humidity: 0.4]
+      guess = [initial_guess: {x, y, z, 0.0}]
+      rows = for prn <- 1..5, do: {"G0#{prn}", 2.2e7}
+      phases = for {sat, range} <- rows, do: %{satellite_id: sat, code_m: range, phase_m: range}
+      emitted = [{"G01", 646_272_000.0}]
+
+      for {missing, _} <- whole, opts = [troposphere: true] ++ Keyword.delete(whole, missing) do
+        for solve <- [
+              &Positioning.solve(sp3, rows, epoch, &1 ++ guess),
+              &Positioning.solve_broadcast(nav, rows, epoch, &1 ++ guess),
+              &QC.fde(sp3, rows, epoch, &1 ++ guess),
+              &SBAS.solve_broadcast(nav, SBAS.new(), "S120", rows, epoch, &1 ++ guess),
+              &SPP.solve_spp_from_rinex_obs(nav, obs, &1),
+              &SPP.spp_inputs_from_rinex_obs(nav, obs, &1),
+              &StaticPositioning.solve(sp3, [{rows, epoch}], [initial_position: @receiver] ++ &1),
+              &PrecisePositioning.solve_float(sp3, phases, epoch, &1 ++ guess),
+              &Observables.emission_media_batch(sp3, emitted, @receiver, &1),
+              &Observables.emission_media_batch(sp3, emitted, @receiver, troposphere: Keyword.delete(&1, :troposphere))
+            ] do
+          assert solve.(opts) == {:error, {:missing_field, missing}}
+        end
+
+        # An epoch may complete what the whole call states.
+        epochs = [{rows, epoch, Keyword.take(whole, [missing])}]
+        static = StaticPositioning.solve(sp3, epochs, [initial_position: @receiver] ++ opts)
+
+        assert static ==
+                 StaticPositioning.solve(
+                   sp3,
+                   [{rows, epoch}],
+                   [initial_position: @receiver, troposphere: true] ++ whole
+                 )
+
+        # What a troposphere that is off leaves unread may be a part.
+        assert Positioning.solve(sp3, rows, epoch, Keyword.put(opts, :troposphere, false) ++ guess) ==
+                 Positioning.solve(sp3, rows, epoch, guess)
+      end
+    end
+
+    test "is the weather at the height of the receiver", %{sp3: sp3} do
+      epoch = ~N[2020-06-25 12:00:00]
+      {x, y, z} = @receiver
+
+      rows =
+        for sat <- SP3.satellite_ids(sp3),
+            String.starts_with?(sat, "G"),
+            {:ok, seen} <- [Observables.predict(sp3, sat, @receiver, epoch)],
+            seen.elevation_deg > 15.0 do
+          {sat, seen.geometric_range_m - 299_792_458.0 * (seen.sat_clock_s || 0.0)}
+        end
+
+      sea_level = [pressure_hpa: 1013.25, temperature_k: 288.15, relative_humidity: 0.5]
+
+      for solve <- [
+            &Positioning.solve(sp3, rows, epoch, [troposphere: true, initial_guess: {x, y, z, 0.0}] ++ &1),
+            &StaticPositioning.solve(sp3, [{rows, epoch}], [troposphere: true, initial_position: @receiver] ++ &1)
+          ] do
+        assert {:ok, unstated} = solve.([])
+        assert {:ok, stated} = solve.(sea_level)
+        assert {:ok, beside} = solve.(Keyword.put(sea_level, :pressure_hpa, 1013.2501))
+        # The stated values take effect, and as closely as those beside them.
+        assert abs(stated.geodetic.height_m - unstated.geodetic.height_m) > 0.05
+        assert_in_delta stated.geodetic.height_m, beside.geodetic.height_m, 1.0e-4
+        assert solve.(Enum.map(sea_level, fn {key, _} -> {key, nil} end)) == {:ok, unstated}
+        assert {:ok, _dry} = solve.(Keyword.put(sea_level, :relative_humidity, 0.0))
+      end
     end
   end
 
@@ -243,10 +372,12 @@ defmodule Sidereon.CoreDefaults48Test do
   end
 
   test "the trust-region step of the fits is stated or that of the core", %{sp3: sp3} do
-    toe = %WeekTow{system: "GPS", week: 2111, tow_s: 388_800.0}
+    toe = %WeekTow{system: "GPST", week: 2111, tow_s: 388_800.0}
     fit = &BroadcastFit.fit_broadcast_ephemeris(sp3, "G01", toe, &1)
     assert CoreDefaults.get(:least_squares, :subproblem) == :minpack_lmpar
-    assert fit.([]) == fit.(subproblem: :minpack_lmpar)
+    assert {:ok, %BroadcastFit.BroadcastFit{}} = stated = fit.(subproblem: :minpack_lmpar)
+    assert fit.([]) == stated
+    assert {:ok, _} = fit.(subproblem: :scipy)
     assert fit.(subproblem: :other) == {:error, {:invalid_option, :subproblem}}
 
     samples = for day <- 0..1500//5, do: {2020.0 + day / 365.25, {0.001 * day, 0.0, 0.002 * day}}
