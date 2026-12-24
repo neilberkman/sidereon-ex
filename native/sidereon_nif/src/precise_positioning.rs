@@ -204,6 +204,9 @@ mod atoms {
         dop,
         singular_raim_geometry,
         unsupported_option,
+        estimate_residual_ionosphere,
+        invalid_field,
+        residual_ionosphere_m,
         solid_earth_tide,
         pole_tide,
         ocean_loading,
@@ -2482,6 +2485,27 @@ fn encode_fixed_result<'a>(
             )
                 .encode(env)
         }
+        // The core refuses the states of the residual ionosphere in a fixed solve, stated
+        // as an option or carried by the float solution.
+        Err(core::FixedSolveError::Float(core::FloatSolveError::InvalidInput {
+            field: "estimate_residual_ionosphere",
+            ..
+        })) => (
+            atoms::error(),
+            (
+                atoms::unsupported_option(),
+                atoms::estimate_residual_ionosphere(),
+            ),
+        )
+            .encode(env),
+        Err(core::FixedSolveError::Float(core::FloatSolveError::InvalidInput {
+            field: "ppp float_solution residual_ionosphere_m",
+            ..
+        })) => (
+            atoms::error(),
+            (atoms::invalid_field(), atoms::residual_ionosphere_m()),
+        )
+            .encode(env),
         Err(core::FixedSolveError::Float(err)) => encode_float_error(env, err),
         Err(core::FixedSolveError::Integer(err)) => encode_ils_error(env, err),
         Err(core::FixedSolveError::MissingWavelength(id)) => {

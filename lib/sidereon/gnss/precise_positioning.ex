@@ -886,6 +886,13 @@ defmodule Sidereon.GNSS.PrecisePositioning do
       `false`).
     * `:ztd_tolerance_m` - residual-ZTD update convergence threshold when
       `:estimate_ztd` is true (default `1.0e-4` m).
+    * `:estimate_residual_ionosphere` - estimate one delay of the ionosphere in
+      metres for each carrier arc, returned in `residual_ionosphere_m` (default
+      `false`). The observations do not separate a common shift of these delays, the
+      clocks and the ambiguities, so the delays of the arcs that share epochs sum to
+      zero and the clocks hold their mean. Observations that do not determine the
+      position beside them, as those of a single epoch, are
+      `{:error, :singular_geometry}`.
 
   Returns `{:ok, %Solution{}}` or `{:error, reason}`. Reasons include
   `:no_observations`, `{:too_few_satellites, used, 4}`,
@@ -1808,6 +1815,12 @@ defmodule Sidereon.GNSS.PrecisePositioning do
       subtracted from each float ambiguity before converting to cycles and added
       back after fixing (default `0.0`). This is mainly for affine carrier-phase
       combinations such as wide-lane/narrow-lane fixing.
+    * `:estimate_residual_ionosphere` is refused with
+      `{:error, {:unsupported_option, :estimate_residual_ionosphere}}` in every fixed
+      solve: the common shift it leaves open moves the ambiguities off the integers.
+      `solve_ppp_fixed/4` refuses a float solution with these delays with
+      `{:error, {:invalid_field, :residual_ionosphere_m}}`. `solve_ppp_fixed_detailed/4`
+      returns both refusals as `{:error, {:invalid_input, field, reason, message}}`.
 
   The fixed solution is returned even when the ratio test is not met; in that
   case `metadata.integer_status` is `:not_fixed` so callers can reject it.

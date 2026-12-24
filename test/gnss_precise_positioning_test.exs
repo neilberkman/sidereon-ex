@@ -754,14 +754,13 @@ defmodule Sidereon.GNSS.PrecisePositioningTest do
                PrecisePositioning.solve_ppp_fixed(
                  ctx.sp3,
                  ctx.fixed_epoch_observations,
-                 float_direct,
-                 ambiguity_wavelength_m: @l1_wavelength_m,
-                 estimate_residual_ionosphere: true
+                 float_seed,
+                 ambiguity_wavelength_m: @l1_wavelength_m
                )
 
       assert fixed_direct.metadata.integer_status == :fixed
       assert fixed_direct.metadata.posterior_variance_factor_estimated == true
-      assert fixed_direct.float_solution == float_direct
+      assert fixed_direct.float_solution == float_seed
       assert fixed_direct.solved_epoch_indices == [0, 1, 2]
       assert fixed_direct.ssr_bias_exclusions == []
       assert fixed_direct.unplaced_observations == []
@@ -771,12 +770,108 @@ defmodule Sidereon.GNSS.PrecisePositioningTest do
         assert Enum.at(fixed_direct.epochs, residual.epoch_index) == residual.epoch
       end
 
-      assert map_size(fixed_direct.residual_ionosphere_m) == length(fixed_direct.used_sats)
+      assert fixed_direct.residual_ionosphere_m == %{}
       assert square_matrix?(fixed_direct.temporal_position_covariance.ecef_m2, 3)
 
       for {sat, cycles} <- true_fixed_cycles(ctx.multi_sats) do
         assert fixed_direct.fixed_ambiguities_cycles[sat] == cycles
       end
+    end
+  end
+
+  describe "estimate_residual_ionosphere" do
+    test "gives one float solution from every start, with delays that sum to zero", ctx do
+      solve = fn offset_m, clock_m ->
+        {x, y, z} = @truth
+
+        state = %{
+          position_m: {x + offset_m, y, z},
+          clocks_m: Enum.map(@epochs, fn _epoch -> clock_m end),
+          ambiguities_m: Map.new(ctx.multi_sats, fn {sat, _} -> {sat, 0.0} end)
+        }
+
+        assert {:ok, solution} =
+                 PrecisePositioning.solve_ppp_float(ctx.sp3, ctx.epoch_observations, state,
+                   estimate_residual_ionosphere: true
+                 )
+
+        solution
+      end
+
+      first = solve.(0.0, 0.0)
+      assert first.metadata.converged
+      assert map_size(first.residual_ionosphere_m) == length(ctx.multi_sats)
+
+      for {offset_m, clock_m} <- [{1.0, 1.0}, {100.0, 100.0}, {-30.0, 8_000.0}] do
+        other = solve.(offset_m, clock_m)
+        assert other.metadata.converged
+        assert abs(Enum.sum(Map.values(other.residual_ionosphere_m))) < 1.0e-6
+        assert position_error(other.position, @truth) < 1.0e-3
+
+        for {clock, expected} <- Enum.zip(other.epoch_clocks, @epoch_clocks_m) do
+          assert abs(clock.rx_clock_m - expected) < 1.0e-3
+        end
+
+        for {sat, delay} <- other.residual_ionosphere_m do
+          assert abs(delay - first.residual_ionosphere_m[sat]) < 1.0e-4
+        end
+      end
+    end
+
+    test "is refused by the fixed solves, stated or in the float solution", ctx do
+      refused = {:error, {:unsupported_option, :estimate_residual_ionosphere}}
+      wavelength = [ambiguity_wavelength_m: @l1_wavelength_m]
+      stated = [estimate_residual_ionosphere: true] ++ wavelength
+      epochs = ctx.fixed_epoch_observations
+      start = [spp_initial_guess: {3_513_400.0, 780_100.0, 5_249_000.0, 0.0}]
+
+      assert PrecisePositioning.solve_fixed_epochs(ctx.sp3, epochs, stated ++ start) == refused
+      assert PrecisePositioning.solve_ppp_auto_init_fixed(ctx.sp3, epochs, stated ++ start) == refused
+
+      for strategy <- [:reference, :canonical] do
+        assert PrecisePositioning.solve_ppp_auto_init_fixed_with_strategy(
+                 ctx.sp3,
+                 epochs,
+                 strategy,
+                 stated ++ start
+               ) == refused
+      end
+
+      assert {:ok, %FixedSolution{}} =
+               PrecisePositioning.solve_ppp_auto_init_fixed(
+                 ctx.sp3,
+                 epochs,
+                 [estimate_residual_ionosphere: false] ++ wavelength ++ start
+               )
+
+      assert {:ok, plain} = PrecisePositioning.solve_float_epochs(ctx.sp3, epochs, start)
+
+      assert {:ok, with_delays} =
+               PrecisePositioning.solve_float_epochs(
+                 ctx.sp3,
+                 epochs,
+                 [estimate_residual_ionosphere: true] ++ start
+               )
+
+      assert PrecisePositioning.solve_ppp_fixed(ctx.sp3, epochs, plain, stated) == refused
+
+      assert PrecisePositioning.solve_ppp_fixed(ctx.sp3, epochs, with_delays, wavelength) ==
+               {:error, {:invalid_field, :residual_ionosphere_m}}
+
+      assert {:error, {:invalid_input, "estimate_residual_ionosphere", reason, _message}} =
+               PrecisePositioning.solve_ppp_fixed_detailed(ctx.sp3, epochs, plain, stated)
+
+      assert reason =~ "not available in a fixed solve"
+
+      assert {:error, {:invalid_input, "ppp float_solution residual_ionosphere_m", ^reason, _message}} =
+               PrecisePositioning.solve_ppp_fixed_detailed(ctx.sp3, epochs, with_delays, wavelength)
+    end
+
+    test "is singular with the observations of one epoch", ctx do
+      assert PrecisePositioning.solve_float(ctx.sp3, ctx.observations, @epoch,
+               initial_guess: {3_513_400.0, 780_100.0, 5_249_000.0, -20.0},
+               estimate_residual_ionosphere: true
+             ) == {:error, :singular_geometry}
     end
   end
 
