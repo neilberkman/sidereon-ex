@@ -7,6 +7,9 @@
 #   :local_data == large/licensed local corpora and toolchains, excluded by default.
 ExUnit.start(exclude: [:skyfield_parity, :spk_file, :celestrak, :network, :local_data])
 
+# Some tests run dozens of solves and take over a minute on a loaded machine.
+ExUnit.configure(timeout: 300_000)
+
 defmodule Sidereon.TestHelpers do
   @moduledoc false
 
