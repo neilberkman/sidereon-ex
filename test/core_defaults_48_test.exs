@@ -158,6 +158,58 @@ defmodule Sidereon.CoreDefaults48Test do
       end
     end
 
+    test "is refused where all of it is zero", %{sp3: sp3, nav: nav, obs: obs} do
+      epoch = ~N[2020-06-25 12:00:00]
+      {:ok, exact} = ExactEpoch.from_civil(2020, 6, 25, 12, 0, 0.0)
+      {x, y, z} = @receiver
+      guess = [initial_guess: {x, y, z, 0.0}]
+      rows = for prn <- 1..5, do: {"G0#{prn}", 2.2e7}
+      doppler = for prn <- 1..5, do: {"G0#{prn}", 0.0}
+      phases = for {sat, range} <- rows, do: %{satellite_id: sat, code_m: range, phase_m: range}
+      later = ~N[2020-06-25 12:15:00]
+      arc = [%{epoch: epoch, observations: phases}, %{epoch: later, observations: phases}]
+      static = [initial_position: @receiver]
+      refused = {:error, {:invalid_option, :pressure_hpa}}
+
+      for zeros <- [
+            [pressure_hpa: 0, temperature_k: 0, relative_humidity: 0],
+            [pressure_hpa: 0.0, temperature_k: -0.0, relative_humidity: 0.0]
+          ] do
+        for {name, solve} <- [
+              solve: &Positioning.solve(sp3, rows, epoch, &1 ++ guess),
+              doppler: &Positioning.solve_with_doppler(sp3, rows, doppler, epoch, &1 ++ guess),
+              fallback: &Positioning.solve_with_fallback([sp3], nav, rows, epoch, &1 ++ guess),
+              broadcast: &Positioning.solve_broadcast(nav, rows, epoch, &1 ++ guess),
+              fde: &QC.fde(sp3, rows, epoch, &1 ++ guess),
+              robust_fde: &QC.robust_fde(sp3, rows, epoch, &1 ++ guess),
+              sbas: &SBAS.solve_broadcast(nav, SBAS.new(), "S120", rows, epoch, &1 ++ guess),
+              sbas_exact:
+                &SBAS.solve_broadcast_at_exact_epoch(nav, SBAS.new(), "S120", rows, epoch, exact, &1 ++ guess),
+              rinex: &SPP.solve_spp_from_rinex_obs(nav, obs, &1),
+              rinex_inputs: &SPP.spp_inputs_from_rinex_obs(nav, obs, &1),
+              static: &StaticPositioning.solve(sp3, [{rows, epoch}], static ++ &1),
+              static_epoch:
+                &StaticPositioning.solve(
+                  sp3,
+                  [{rows, epoch, Keyword.delete(&1, :troposphere)}],
+                  [troposphere: true] ++ static
+                ),
+              point: &PrecisePositioning.solve_float(sp3, phases, epoch, &1 ++ guess),
+              spp_met:
+                &PrecisePositioning.solve_ppp_auto_init_float(sp3, arc,
+                  spp_troposphere: true,
+                  spp_met: Map.new(Keyword.delete(&1, :troposphere))
+                )
+            ] do
+          assert {name, solve.([troposphere: true] ++ zeros)} == {name, refused}
+        end
+
+        # A troposphere that is off does not read them.
+        assert Positioning.solve(sp3, rows, epoch, [troposphere: false] ++ zeros ++ guess) ==
+                 Positioning.solve(sp3, rows, epoch, guess)
+      end
+    end
+
     test "is the weather at the height of the receiver", %{sp3: sp3} do
       epoch = ~N[2020-06-25 12:00:00]
       {x, y, z} = @receiver

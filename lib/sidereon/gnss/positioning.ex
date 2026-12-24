@@ -623,7 +623,8 @@ defmodule Sidereon.GNSS.Positioning do
 
       Without any of these three the solve takes the standard atmosphere at the
       height of the receiver. One or two of them without the rest return
-      `{:error, {:missing_field, key}}`.
+      `{:error, {:missing_field, key}}`, and zero for all three returns
+      `{:error, {:invalid_option, :pressure_hpa}}`.
 
       The coefficients, the grid and the Galileo model above need
       `:ionosphere`, the surface values and `:troposphere_model` need
@@ -2569,7 +2570,7 @@ defmodule Sidereon.GNSS.Positioning do
   # Data left in place beside a troposphere that is off need not be whole.
   defp whole_weather(opts, default) do
     if Keyword.get(opts, :troposphere, default) == true do
-      with {:ok, _stated?} <- CoreDefaults.stated_weather(opts), do: :ok
+      with {:ok, _stated?} <- CoreDefaults.solve_weather(opts), do: :ok
     else
       :ok
     end

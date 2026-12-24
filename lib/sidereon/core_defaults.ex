@@ -66,6 +66,20 @@ defmodule Sidereon.CoreDefaults do
     end
   end
 
+  @doc """
+  `stated_weather/1` for a receiver solve. Three zeros mean to the core that no weather
+  is stated, so three stated zeros are refused here, with the name of the pressure.
+  """
+  @spec solve_weather(keyword() | map()) ::
+          {:ok, boolean()} | {:error, {:missing_field | :invalid_option, atom()}}
+  def solve_weather(opts) do
+    with {:ok, true} <- stated_weather(opts) do
+      if Enum.all?(@surface_met, &(opts[&1] == 0)),
+        do: {:error, {:invalid_option, :pressure_hpa}},
+        else: {:ok, true}
+    end
+  end
+
   @doc "The stated `:extrapolate`, or its default. Another value than a boolean is refused."
   @spec extrapolate(keyword()) :: {:ok, boolean()} | {:error, {:invalid_option, :extrapolate}}
   def extrapolate(opts) do

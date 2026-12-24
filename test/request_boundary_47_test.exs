@@ -83,8 +83,9 @@ defmodule Sidereon.RequestBoundary47Test do
   end
 
   # The positions of the robust solves were recorded with the trust-region step of
-  # SciPy. The step of MINPACK goes another way to the same minimum, up to 0.4 mm
-  # from there in the measurements of sidereon-core; the solves have no option for it.
+  # SciPy. The step of MINPACK goes another way to the same minimum, up to 0.6 mm
+  # from there in the measurements of sidereon-core and less than 0.4 mm in these cases;
+  # the solves have no option for it.
   defp assert_robust_pos(pos, expected_hex_list) do
     for {actual, expected} <- Enum.zip([pos.x_m, pos.y_m, pos.z_m], CoreGolden.f(expected_hex_list)) do
       assert_in_delta actual, expected, 4.0e-4
