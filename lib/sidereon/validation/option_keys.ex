@@ -42,7 +42,11 @@ defmodule Sidereon.Validation.OptionKeys do
   #   * `keep_nil: keys` - the options for which `nil` is a documented value with a
   #     meaning of its own.
   #
+  # An empty list of satellites, systems or GLONASS channels is not stated either.
+  #
   # The options nested in an option go through `nested/4`, which does the same.
+
+  @lists [:glonass_channels, :satellites, :systems]
 
   @largest_double 1.797_693_134_862_315_7e308 |> trunc()
 
@@ -216,6 +220,7 @@ defmodule Sidereon.Validation.OptionKeys do
   def stated(opts, keep) when is_map(opts) and not is_struct(opts), do: Map.reject(opts, &unstated?(&1, keep))
   def stated(opts, _keep), do: opts
 
+  defp unstated?({key, []}, _keep) when key in @lists, do: true
   defp unstated?({key, value}, keep), do: value == nil and key not in keep
 
   # The options that are stated, or the first name that is not in `keys`, for a
@@ -226,6 +231,18 @@ defmodule Sidereon.Validation.OptionKeys do
     case Enum.find(opts, fn {key, _value} -> key not in keys end) do
       nil -> {:ok, stated(opts, keep)}
       {key, _value} -> {:unknown, key}
+    end
+  end
+
+  # A setting without a default. The error of a missing one is a term, so a function
+  # that turns the errors of its native call into a result returns it as
+  # `{:error, {:missing_field, key}}`.
+  @doc false
+  @spec required!(map(), atom()) :: term()
+  def required!(config, key) do
+    case Map.get(config, key) do
+      nil -> :erlang.error({:missing_field, key})
+      value -> value
     end
   end
 
@@ -257,7 +274,7 @@ defmodule Sidereon.Validation.OptionKeys do
 
   defp stated_known(opts, keys) do
     if is_list(opts) and Keyword.keyword?(opts),
-      do: Enum.reject(opts, fn {key, value} -> value == nil and key in keys end),
+      do: Enum.reject(opts, fn {key, _value} = option -> key in keys and unstated?(option, []) end),
       else: opts
   end
 

@@ -168,7 +168,7 @@ defmodule Sidereon.GNSS.PPPCorrections do
     }
   end
 
-  defp normalize_config(config) when is_map(config), do: {:ok, config}
+  defp normalize_config(config) when is_map(config) and not is_struct(config), do: {:ok, config}
 
   defp normalize_config(config) when is_list(config) do
     if Keyword.keyword?(config) do
@@ -279,7 +279,7 @@ defmodule Sidereon.GNSS.PPPCorrections do
       else: {:error, {:invalid_option, :code_bias}}
   end
 
-  def normalize_code_bias_option(opt) when is_map(opt) do
+  def normalize_code_bias_option(opt) when is_map(opt) and not is_struct(opt) do
     case OptionKeys.only(opt, @allowed_code_bias_keys) do
       {:ok, opt} ->
         with {:ok, handle} <- code_bias_set_handle(Map.get(opt, :bias_set)),

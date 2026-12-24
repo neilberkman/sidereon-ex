@@ -2495,8 +2495,6 @@ defmodule Sidereon.GNSS.SP3 do
   defp normalize_policy_systems(opts) do
     case Keyword.fetch(opts, :systems) do
       :error -> {:ok, []}
-      {:ok, nil} -> {:ok, []}
-      {:ok, []} -> {:error, {:invalid_merge_policy, :systems}}
       {:ok, systems} -> normalize_merge_systems(systems)
     end
   end

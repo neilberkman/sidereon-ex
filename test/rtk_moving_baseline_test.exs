@@ -89,6 +89,26 @@ defmodule Sidereon.GNSS.RTK.MovingBaselineTest do
   ]
   @truth {1.2, -0.85, 0.91}
 
+  test "a required setting that is missing or nil is an error with its name" do
+    epochs = [synth_epoch(hd(@bases), @truth)]
+    tolerances = [:position_tol_m, :ambiguity_tol_m, :max_iterations]
+
+    for {group, keys} <- [
+          model: [:code_sigma_m, :phase_sigma_m],
+          float: tolerances,
+          fixed: [:ratio_threshold | tolerances]
+        ] do
+      missing = fn change -> MovingBaseline.solve_epochs(epochs, change.(opts())) end
+      assert missing.(&Map.delete(&1, group)) == {:error, {:missing_field, group}}
+      assert missing.(&Map.put(&1, group, nil)) == {:error, {:missing_field, group}}
+
+      for key <- keys do
+        assert missing.(&elem(pop_in(&1, [group, key]), 1)) == {:error, {:missing_field, key}}
+        assert missing.(&put_in(&1, [group, key], nil)) == {:error, {:missing_field, key}}
+      end
+    end
+  end
+
   test "solve_epochs recovers the fixed baseline per epoch as the base moves" do
     epochs = Enum.map(@bases, &synth_epoch(&1, @truth))
     assert {:ok, solutions} = MovingBaseline.solve_epochs(epochs, opts())

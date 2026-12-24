@@ -176,7 +176,9 @@ defmodule Sidereon.GNSS.StaticPositioning do
     :huber_k,
     :huber_sigma,
     :huber_max_iter,
-    :huber_outer_tol_m
+    :huber_outer_tol_m,
+    # The epochs share one source, which has the arithmetic.
+    :nequick_g_arithmetic
   ]
   @solve_option_keys [
                        :beidou_klobuchar,
@@ -233,16 +235,16 @@ defmodule Sidereon.GNSS.StaticPositioning do
     * `:beidou_klobuchar`, `:galileo_nequick`, and `:sbas_iono_grid` supply
       per-epoch ionosphere models on SP3 solves.
     * `:nequick_g_arithmetic` - `:exact` (default) or `:fast` as in
-      `Sidereon.GNSS.Positioning.solve/4`, for all epochs. Another value in
-      the options of an epoch returns
-      `{:error, {:unsupported_option, :nequick_g_arithmetic}}`.
+      `Sidereon.GNSS.Positioning.solve/4`, for all epochs.
       A solve of several epochs evaluates tens of thousands of rays, so `:fast`
       saves the most time here.
 
-  The position seed, the output choice, `:qzss_clock`, `:troposphere_model` and the
-  Huber options hold for all epochs. An epoch may repeat the value of the solve,
-  stated or default. Another value in the options of an epoch
-  returns `{:error, {:unsupported_option, key}}`. So do `:max_pdop`, `:max_gdop`,
+  The position seed, the output choice, `:qzss_clock`, `:troposphere_model`,
+  `:nequick_g_arithmetic` and the Huber options hold for all epochs. A solve that
+  does not state one takes it from the epochs that do. Epochs that differ from each
+  other or from the solve return `{:error, {:unsupported_option, key}}`. The model
+  or the arithmetic of a correction that an epoch does not apply does not count. The
+  same error comes from `:max_pdop`, `:max_gdop`,
   `:min_plausible_radius_m`, `:max_plausible_radius_m`,
   `:max_converged_residual_rms_m`, `:coarse_search` and `:robust` anywhere, which
   the static solve of the core does not take.
@@ -272,6 +274,7 @@ defmodule Sidereon.GNSS.StaticPositioning do
 
   defp run_solve(source, handle, epochs, opts) do
     with :ok <- Positioning.refuse_stated(opts, unsupported_options()),
+         {:ok, opts} <- solve_settings(opts, epochs_options(epochs)),
          {:ok, _} <- Positioning.extra_iono_options_for_source(source, opts),
          # The model holds for the epochs that switch the troposphere on themselves too.
          {:ok, troposphere_model} <- Positioning.troposphere_model_option(opts),
@@ -340,10 +343,8 @@ defmodule Sidereon.GNSS.StaticPositioning do
     opts = Positioning.epoch_options(base_opts, epoch_opts)
     weights = Map.get(request, :weights, Keyword.get(opts, :weights))
 
-    with :ok <- no_epoch_arithmetic(epoch_opts, base_opts),
-         :ok <- Positioning.refuse_stated(epoch_opts, unsupported_options()),
+    with :ok <- Positioning.refuse_stated(epoch_opts, unsupported_options()),
          :ok <- OptionKeys.check(epoch_opts, @solve_option_keys, false),
-         :ok <- solve_wide_only(epoch_opts, base_opts),
          {:ok, extra_iono} <- Positioning.extra_iono_options_for_source(source, opts),
          {:ok, _qzss_clock, _troposphere_model} <- Positioning.model_options(opts),
          {:ok, glonass_channels} <- validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})),
@@ -393,28 +394,33 @@ defmodule Sidereon.GNSS.StaticPositioning do
 
   defp unsupported_options, do: Positioning.solve_policy_options() -- [:huber]
 
-  # An epoch may repeat the value of the solve, stated or default, not state another one.
-  defp solve_wide_only(epoch_opts, base_opts) do
-    settings =
-      Enum.map(@solve_wide_options, &{&1, Keyword.get_lazy(base_opts, &1, fn -> solve_wide_default(&1) end)})
+  # The options of the solve with the settings that hold for all its epochs. One
+  # that only epochs state is taken from them. All that state it have to agree,
+  # with each other and with the solve.
+  defp solve_settings(opts, epochs_opts) do
+    Enum.reduce_while(@solve_wide_options, {:ok, opts}, fn key, {:ok, opts} ->
+      stated = for epoch <- epochs_opts, value <- [epoch_setting(key, epoch, opts)], value != nil, do: value
 
-    OptionKeys.idle(epoch_opts, settings, :unsupported_option)
+      case if(opts[key] == nil, do: stated, else: [opts[key] | stated]) do
+        [] ->
+          {:cont, {:ok, opts}}
+
+        [value | others] ->
+          if Enum.all?(others, &(OptionKeys.agrees?(&1, value) or OptionKeys.agrees?(value, &1))),
+            do: {:cont, {:ok, Keyword.put(opts, key, value)}},
+            else: {:halt, {:error, {:unsupported_option, key}}}
+      end
+    end)
   end
 
-  defp solve_wide_default(:initial_position), do: @default_initial_position
-  defp solve_wide_default(:with_geodetic), do: true
-  defp solve_wide_default(:qzss_clock), do: :gps
-  defp solve_wide_default(:troposphere_model), do: CoreDefaults.get(:positioning, :troposphere_model)
-  defp solve_wide_default(:huber), do: false
-  defp solve_wide_default(tuning), do: CoreDefaults.get(:robust, tuning)
-
-  # The epochs share one source, which has the arithmetic.
-  defp no_epoch_arithmetic(epoch_opts, base_opts) do
-    arithmetic = Positioning.nequick_g_arithmetic(base_opts)
-    OptionKeys.idle(epoch_opts, [nequick_g_arithmetic: arithmetic], :unsupported_option)
+  # The model of a correction that the epoch does not apply does not count.
+  defp epoch_setting(key, epoch, opts) do
+    correction = %{troposphere_model: :troposphere, nequick_g_arithmetic: :ionosphere}[key]
+    applied? = correction == nil or Keyword.get(epoch, correction, opts[correction]) == true
+    if applied?, do: epoch[key]
   end
 
-  defp normalize_weights(nil), do: {:ok, nil}
+  defp normalize_weights(unstated) when unstated in [nil, []], do: {:ok, nil}
 
   defp normalize_weights(weights) when is_list(weights) do
     Numbers.finite_float_list(weights, on_error: fn _ -> {:invalid_option, :weights} end)

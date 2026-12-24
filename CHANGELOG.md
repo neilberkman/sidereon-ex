@@ -103,7 +103,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   epoch and in options nested in another. The exceptions are the checks that `nil`
   switches off: `:orbit_class` and `:residual_tolerance_m` of the continuity check of
   `Sidereon.GNSS.SP3`, and `:product_disagreement_bound_m`, `:hold_out_tolerance_m`
-  and `:gap_fit` of `Sidereon.GNSS.SatelliteEvents.sp3_orbit_events/2`.
+  and `:gap_fit` of `Sidereon.GNSS.SatelliteEvents.sp3_orbit_events/2`. An empty list
+  of satellites, systems or GLONASS channels is not stated either; some functions
+  refused it.
+- A required setting of the RTK solves that is missing or `nil` is
+  `{:error, {:missing_field, key}}`. A missing one raised `KeyError`.
+  `:apply_troposphere` of an ionosphere-free arc given as a map is `true` when it is not
+  stated, as in the struct.
 - An integer outside the range of the core is a tagged error. It raised in the options
   and arguments of `Sidereon.Propagator.propagate/3`, the events and positions of
   `Sidereon.Bodies`, `Sidereon.Collision.probability/2`, `Sidereon.Ephemeris`,
@@ -156,7 +162,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     the radius and residual limits, which they refused.
 - An option of one epoch of `Sidereon.GNSS.StaticPositioning.solve/3` that holds for
   the whole solve, such as `:with_geodetic`, `:troposphere_model` or `:huber`, was not
-  read. A value other than that of the solve, stated or default, is refused.
+  read. The solve takes it from the epochs when it does not state one itself, and
+  refuses values that differ. The model of a correction that an epoch does not apply
+  does not count.
 - `Sidereon.GNSS.Positioning.solve_with_fallback/5` applies `:huber` and its settings
   on the precise and on the broadcast path. It ignored them.
 - `robust: true` of `Sidereon.GNSS.QC.fde/4` runs the reweighted exclusion solve of
@@ -181,8 +189,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     with `enable_carrier_rtk: false` the options of the carrier path;
   - a loss scale with the linear loss, and `:velocity_weight_s` with
     `use_velocity: false`;
-  - `:cn0` and `:cn0_scale` with the elevation model, and the settings of the variance
-    model without weight entries;
+  - `:cn0` with the elevation model, `:cn0_scale` with it where no entry has a C/N0 of
+    its own, and the settings of the variance model without weight entries;
+  - the coefficients of another ionosphere model beside `:sbas_iono_grid`;
   - the carriers of `Sidereon.GNSS.Velocity.solve/5` with range rates;
   - `:polar_motion` of `Sidereon.Astro.Observe.observe/4`;
   - `precedence_scope: :satellite_arc` of `Sidereon.GNSS.SP3.merge/2` without
