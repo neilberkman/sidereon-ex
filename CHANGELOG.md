@@ -13,6 +13,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `Sidereon.GNSS.Data.Catalog` named only ultra-rapid centers. Every center whose
   catalog entry lists issues takes part, the near-real-time center `wum_nrt` with its
   hourly issues included. Which centers are asked is unchanged.
+- `Sidereon.GNSS.Data.verify_merge_report/1` refused every report with the center
+  `wum_nrt`, whether it took part or was absent, because the center's archive is an
+  FTP server and its products are near-real-time. The address of such a center is now
+  compared with the address in the catalog. A report that names another scheme, host
+  or path for it is still refused, and so is an FTP address of any other center.
 
 ## [4.8.0] - 2026-12-24
 

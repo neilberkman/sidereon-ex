@@ -3067,14 +3067,72 @@ defmodule Sidereon.GNSS.Data do
          true <- values.date == resolved.date || {:error, {:contributor_mismatch, index, :date}},
          # A product without an issue is the catalog's issue "0000", which its
          # identity states.
-         true <- persisted_issue == requested.issue || {:error, {:contributor_mismatch, index, :issue}} do
-      verify_contributor_catalog(values, artifact, acquisition, index)
+         true <- persisted_issue == requested.issue || {:error, {:contributor_mismatch, index, :issue}},
+         :ok <- verify_contributor_catalog(values, artifact, acquisition, index) do
+      verify_contributor_addresses(values.center, artifact, acquisition, index)
+    end
+  end
+
+  # An FTP transfer is not redirected, so a center with an FTP archive states
+  # the catalog address of the exact product and no other. A failed attempt may
+  # be at an earlier candidate, so its address is that of any product of the
+  # center. FTP addresses belong to no other center.
+  defp verify_contributor_addresses(center, artifact, acquisition, index) do
+    attempts = Enum.map(acquisition.attempts, &{map_value(&1, :source), map_value(&1, :url)})
+
+    with {:ok, entry} <- center_entry(center) do
+      {served?, attempted?} =
+        if entry.protocol == "ftp" do
+          origin =
+            case Distribution.location(artifact.requested_identity, artifact.distribution_source) do
+              {:ok, location} -> {:ok, location.original_url}
+              {:error, _reason} -> :error
+            end
+
+          {fn field, url -> {:ok, url} == origin or (field == :final_url and is_nil(url)) end,
+           fn {source, url} ->
+             is_nil(url) or
+               (label_string(source) == "direct" and
+                  catalog_sp3_address?(center, url |> Path.basename() |> String.trim_trailing(".gz"), url))
+           end}
+        else
+          {fn _field, url -> not ftp_url?(url) end, fn {_source, url} -> not ftp_url?(url) end}
+        end
+
+      cond do
+        not served?.(:original_url, acquisition.original_url) ->
+          {:error, {:contributor_mismatch, index, :original_url}}
+
+        not served?.(:final_url, acquisition.final_url) ->
+          {:error, {:contributor_mismatch, index, :final_url}}
+
+        not Enum.all?(attempts, attempted?) ->
+          {:error, {:contributor_mismatch, index, :attempts}}
+
+        true ->
+          :ok
+      end
+    end
+  end
+
+  defp ftp_url?(url), do: is_binary(url) and String.starts_with?(url, "ftp://")
+
+  # Whether `url` is where the catalog places the center's SP3 file.
+  defp catalog_sp3_address?(center, filename, url) do
+    with {:ok, %{date: date, issue: issue}} <-
+           newest_published_product(center, "sp3", [%{path: filename, observed_at: nil}]),
+         {:ok, rows} <- core(NIF.data_ultra_sp3_locations(center, date.year, date.month, date.day, issue)) do
+      Enum.any?(rows, fn {_pattern, _span, _sample, name, address, _compression} ->
+        name == filename and address == url
+      end)
+    else
+      _ -> false
     end
   end
 
   # A canonical contributor is a center's dated product and a requested-sample
-  # one an ultra-rapid center's product at the sample the request named; the
-  # catalog derives either's identity and filename exactly.
+  # one the product of a center with separate issues at the sample the request
+  # named; the catalog derives either's identity and filename exactly.
   defp verify_contributor_catalog(%{pattern: pattern} = values, artifact, _acquisition, index)
        when pattern in ["canonical", "requested_sample"] do
     requested = artifact.requested_identity
@@ -3107,7 +3165,9 @@ defmodule Sidereon.GNSS.Data do
   defp verify_contributor_catalog(values, artifact, acquisition, index) do
     identity = artifact.requested_identity
 
-    with true <- identity.solution_class == "ultra_rapid" || {:error, {:contributor_mismatch, index, :pattern}},
+    with {:ok, %{issues: [_ | _]}} <- center_entry(identity.analysis_center),
+         {:ok, solution_class} <- product_solution_class(identity.analysis_center, "sp3"),
+         true <- identity.solution_class == solution_class,
          true <- is_binary(acquisition.original_url) || {:error, {:contributor_mismatch, index, :original_url}},
          {:ok, rows} <-
            core(
@@ -3469,6 +3529,7 @@ defmodule Sidereon.GNSS.Data do
            :ok <- optional_http_status(values.http_status, {:absent, index, :http_status}),
            :ok <- verify_absence_candidate(values, {:absent, index}),
            :ok <- verify_absence_reason(values, schema_version, {:absent, index}),
+           :ok <- verify_absence_address(values, {:absent, index}),
            true <- values.center not in contributor_centers || {:error, :absent_contributor_overlap} do
         {:cont, {:ok, [values.center | centers]}}
       else
@@ -3498,6 +3559,21 @@ defmodule Sidereon.GNSS.Data do
         (is_nil(values.filename) or not String.contains?(values.filename, ["/", "\\"]))
 
     if consistent, do: :ok, else: {:error, {:invalid_field, {context, :candidate}}}
+  end
+
+  # As for a contributor, a center with an FTP archive states the catalog
+  # address of the named product, and no other center states an FTP address.
+  defp verify_absence_address(%{url: nil}, _context), do: :ok
+
+  defp verify_absence_address(values, context) do
+    with {:ok, entry} <- center_entry(values.center) do
+      consistent =
+        if entry.protocol == "ftp",
+          do: catalog_sp3_address?(values.center, values.filename, values.url),
+          else: not ftp_url?(values.url)
+
+      if consistent, do: :ok, else: {:error, {:invalid_field, {context, :url}}}
+    end
   end
 
   # A schema 3 absence is one of the six shared cases, each with the candidate
@@ -5620,13 +5696,17 @@ defmodule Sidereon.GNSS.Data do
   defp public_url(value, field) when is_binary(value) do
     uri = URI.parse(value)
 
-    if uri.scheme in ["http", "https"] and is_binary(uri.host) and uri.host != "" and
+    if (uri.scheme in ["http", "https"] or catalog_ftp_url?(value)) and is_binary(uri.host) and uri.host != "" and
          is_nil(uri.userinfo) and is_nil(uri.query) and is_nil(uri.fragment),
        do: :ok,
        else: {:error, {:invalid_field, field}}
   end
 
   defp public_url(_value, field), do: {:error, {:invalid_field, field}}
+
+  # Whether an FTP address is on a host the catalog serves over FTP.
+  defp catalog_ftp_url?(value),
+    do: ftp_url?(value) and Enum.any?(ftp_hosts(), &String.starts_with?(value, "ftp://#{&1}/"))
 
   defp optional_http_status(nil, _field), do: :ok
 
