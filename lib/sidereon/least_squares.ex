@@ -6,8 +6,9 @@ defmodule Sidereon.LeastSquares do
   hand over the data arrays, and the whole trust-region iteration runs in Rust:
   the residual and Jacobian for every step are evaluated inside the
   `trust-region-least-squares` engine, so a fit pays one boundary crossing in and
-  one out, never one per function evaluation. This mirrors SciPy's
-  `least_squares(method="trf")` on its unbounded path.
+  one out, never one per function evaluation. The iteration is that of SciPy's
+  `least_squares(method="trf")` on its unbounded path, with the trust-region step of
+  MINPACK's `lmpar`. State `subproblem: :scipy` for the step of SciPy too.
 
   ## Residual kinds
 
