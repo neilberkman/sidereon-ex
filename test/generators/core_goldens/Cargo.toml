@@ -9,8 +9,7 @@ description = "Writes the core-derived expected values the Elixir tests compare 
 [workspace]
 
 [dependencies]
-# The same exact core requirement as native/sidereon_nif, so the goldens come
-# from the core the binding candidate builds with.
+# The core release that the goldens name in their `source` field.
 sidereon-core = { version = "=4.7.0", features = ["mmap"] }
 trust-region-least-squares = "=0.14.0"
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
