@@ -168,7 +168,7 @@ defmodule Sidereon.GNSS.Data.CatalogTest do
             %CatalogError{
               kind: :no_available_ultra_issue,
               fields: %{},
-              message: "no available ultra-rapid issue at or before target"
+              message: "no available issue at or before target"
             }} =
              Catalog.latest_ultra_issue(:igs_ult, {2026, 1, 2, 12, 0, 0}, [])
   end
