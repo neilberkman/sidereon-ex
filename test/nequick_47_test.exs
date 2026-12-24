@@ -92,9 +92,10 @@ defmodule Sidereon.Nequick47Test do
   end
 
   # The robust solves were recorded with the trust-region step of SciPy. The step of
-  # MINPACK goes another way to the same minimum, up to 0.4 mm from there in the
-  # measurements of sidereon-core, and these solves have no option for the step. The fast and the exact arithmetic are closer than
-  # that, so the two are told apart by their bits.
+  # MINPACK goes another way to the same minimum, up to 0.6 mm from there in the
+  # measurements of sidereon-core and less than 0.4 mm in these cases, and these solves
+  # have no option for the step. The fast and the exact arithmetic are closer than that,
+  # so the two are told apart by their bits.
   defp assert_near([x, y, z, clock | residuals], expected, label) do
     [ex, ey, ez, expected_clock | expected_residuals] = CoreGolden.f(expected)
     metres = Enum.zip([x, y, z | residuals], [ex, ey, ez | expected_residuals])

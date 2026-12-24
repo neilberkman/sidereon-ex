@@ -2588,7 +2588,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
 
   defp auto_init_met(met) do
     with {:ok, met} <- OptionKeys.nested(met, [:pressure_hpa, :temperature_k, :relative_humidity]),
-         {:ok, _stated?} <- CoreDefaults.stated_weather(met) do
+         {:ok, _stated?} <- CoreDefaults.solve_weather(met) do
       case met do
         met when met == %{} ->
           {:ok, nil}

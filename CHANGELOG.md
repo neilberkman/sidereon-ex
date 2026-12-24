@@ -338,7 +338,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `:pressure_hpa`, `:temperature_k` and `:relative_humidity` are stated together or not
   at all, in the solves, the precise point solves and the predictions with media. One or
   two of them return `{:error, {:missing_field, key}}`; the rest was filled with the
-  values at sea level.
+  values at sea level. Zero for all three is refused, as before; the solves return
+  `{:error, {:invalid_option, :pressure_hpa}}` for it.
 - A solar radiation pressure model that states `shadow_function: :conical` and
   `moon_eclipse_enabled: true` is refused where it is used. The conical shadow left
   the Moon out.

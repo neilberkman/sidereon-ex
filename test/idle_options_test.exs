@@ -8,7 +8,6 @@ defmodule Sidereon.IdleOptionsTest do
   use ExUnit.Case, async: true
 
   alias Sidereon.Astro.Observe
-  alias Sidereon.Constants
   alias Sidereon.CoreDefaults
   alias Sidereon.GeodeticTimeSeries
   alias Sidereon.GeodeticTimeSeries.TrajectoryModel
