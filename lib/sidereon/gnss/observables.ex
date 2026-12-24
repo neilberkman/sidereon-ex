@@ -442,9 +442,9 @@ defmodule Sidereon.GNSS.Observables do
       outside the records of the satellite is `{:error, :outside_coverage}`.
       Extrapolation reaches 900 s, with errors of up to decimetres.
     * `:troposphere` - `false` | `nil` (default), `true` (standard met + Niell),
-      or keyword list / map with `:pressure_hpa`, `:temperature_k`,
-      `:relative_humidity`, and `:mapping` (`:niell` default, or
-      `{:vmf1, ah, aw}`)
+      or keyword list / map with `:pressure_hpa`, `:temperature_k` and
+      `:relative_humidity`, all three or none, and `:mapping` (`:niell` default, or
+      `{:vmf1, ah, aw}`). Without weather it is the standard atmosphere at sea level
     * `:ionosphere` - `false` | `nil` (default), `{:klobuchar, alpha, beta}`,
       `{:klobuchar, %{alpha: alpha, beta: beta}}`,
       `{:galileo_nequick_g, ai0, ai1, ai2}`,
@@ -817,7 +817,9 @@ defmodule Sidereon.GNSS.Observables do
       `:pressure_hpa`, `:temperature_k`, `:relative_humidity`, and `:mapping`
       (`:niell` default, or `{:vmf1, ah, aw}`). When `troposphere: true`,
       top-level `:pressure_hpa`, `:temperature_k`, `:relative_humidity`, and
-      `:mapping` options are also read. Without the correction they return
+      `:mapping` options are also read. The three surface values are stated together
+      or not at all, a part is `{:error, {:missing_field, key}}`; without them it is
+      the standard atmosphere at sea level. Without the correction they return
       `{:error, {:option_requires, key, :troposphere}}`, and `:carrier_hz` the
       same for `:ionosphere`, unless the correction is stated as `false`.
     * `:ionosphere` - `nil`, `false`, `{:klobuchar, alpha, beta}`,
@@ -926,7 +928,7 @@ defmodule Sidereon.GNSS.Observables do
 
   defp prepare_emission_request(_request), do: {:error, :invalid_request}
 
-  defp emission_troposphere_settings, do: [mapping: :niell] ++ CoreDefaults.settings(:surface_met)
+  defp emission_troposphere_settings, do: [{:mapping, :niell}, :pressure_hpa, :temperature_k, :relative_humidity]
 
   defp emission_troposphere(false, opts) do
     with :ok <- OptionKeys.needs(opts, emission_troposphere_settings(), :troposphere), do: {:ok, nil}
@@ -956,6 +958,7 @@ defmodule Sidereon.GNSS.Observables do
              Keyword.get(opts, :relative_humidity, SidereonConstants.surface_met_relative_humidity()),
              :troposphere
            ),
+         {:ok, _stated?} <- CoreDefaults.stated_weather(opts),
          {:ok, mapping} <- validate_tropo_mapping(Keyword.get(opts, :mapping, :niell)) do
       {:ok, {pressure_hpa, temperature_k, relative_humidity, mapping}}
     end
@@ -1455,6 +1458,7 @@ defmodule Sidereon.GNSS.Observables do
                Map.get(map, :relative_humidity, SidereonConstants.surface_met_relative_humidity()),
                on_error: fn _ -> {:invalid_option, :troposphere} end
              ),
+           {:ok, _stated?} <- CoreDefaults.stated_weather(map),
            {:ok, mapping} <- validate_tropo_mapping(Map.get(map, :mapping, :niell)) do
         {:ok, {p, t, rh, mapping}}
       end

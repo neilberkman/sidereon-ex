@@ -15,7 +15,6 @@ defmodule Sidereon.GNSS.SBAS do
   use Sidereon.Validation.OptionKeys
 
   alias __MODULE__.{ProtectionGeometry, SbasErrorModel, SbasKMultipliers, SbasPlError, SbasProtection}
-  alias Sidereon.Constants
   alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.ARAIM
   alias Sidereon.GNSS.Broadcast
@@ -1639,15 +1638,15 @@ defmodule Sidereon.GNSS.SBAS do
              on_error: fn _ -> {:invalid_option, :klobuchar_beta} end
            ),
          {:ok, pressure} <-
-           Numbers.finite_float(Keyword.get(opts, :pressure_hpa, Constants.surface_met_pressure_hpa()),
+           Numbers.finite_float(CoreDefaults.surface_met(opts, :pressure_hpa),
              on_error: fn _ -> {:invalid_option, :pressure_hpa} end
            ),
          {:ok, temperature} <-
-           Numbers.finite_float(Keyword.get(opts, :temperature_k, Constants.surface_met_temperature_k()),
+           Numbers.finite_float(CoreDefaults.surface_met(opts, :temperature_k),
              on_error: fn _ -> {:invalid_option, :temperature_k} end
            ),
          {:ok, humidity} <-
-           Numbers.finite_float(Keyword.get(opts, :relative_humidity, Constants.surface_met_relative_humidity()),
+           Numbers.finite_float(CoreDefaults.surface_met(opts, :relative_humidity),
              on_error: fn _ -> {:invalid_option, :relative_humidity} end
            ),
          {:ok, iono?} <- sbas_ionosphere(Keyword.get(opts, :ionosphere)),
@@ -1741,15 +1740,15 @@ defmodule Sidereon.GNSS.SBAS do
              on_error: fn _ -> {:invalid_option, :klobuchar_beta} end
            ),
          {:ok, pressure} <-
-           Numbers.finite_float(Keyword.get(opts, :pressure_hpa, Constants.surface_met_pressure_hpa()),
+           Numbers.finite_float(CoreDefaults.surface_met(opts, :pressure_hpa),
              on_error: fn _ -> {:invalid_option, :pressure_hpa} end
            ),
          {:ok, temperature} <-
-           Numbers.finite_float(Keyword.get(opts, :temperature_k, Constants.surface_met_temperature_k()),
+           Numbers.finite_float(CoreDefaults.surface_met(opts, :temperature_k),
              on_error: fn _ -> {:invalid_option, :temperature_k} end
            ),
          {:ok, humidity} <-
-           Numbers.finite_float(Keyword.get(opts, :relative_humidity, Constants.surface_met_relative_humidity()),
+           Numbers.finite_float(CoreDefaults.surface_met(opts, :relative_humidity),
              on_error: fn _ -> {:invalid_option, :relative_humidity} end
            ),
          {:ok, iono?} <- sbas_ionosphere(Keyword.get(opts, :ionosphere)),

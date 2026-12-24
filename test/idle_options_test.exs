@@ -96,9 +96,7 @@ defmodule Sidereon.IdleOptionsTest do
           galileo_ionosphere: :gps_klobuchar,
           nequick_g_arithmetic: :exact,
           troposphere_model: CoreDefaults.get(:positioning, :troposphere_model),
-          pressure_hpa: Constants.surface_met_pressure_hpa(),
-          temperature_k: Constants.surface_met_temperature_k(),
-          relative_humidity: Constants.surface_met_relative_humidity()
+          pressure_hpa: nil
         ]
 
         # The solve over RINEX observations reads the coefficients from the navigation file.
@@ -273,11 +271,13 @@ defmodule Sidereon.IdleOptionsTest do
         assert solve.([option, troposphere_model: :rtklib]) == {:error, {:invalid_option, key}}
       end
 
-      assert solve.(pressure_hpa: 1013.25, troposphere_model: :rtklib) == solve.(troposphere_model: :rtklib)
+      # The surface values have no default that a caller could state.
+      assert solve.(pressure_hpa: 1013.25, troposphere_model: :rtklib) == {:error, {:invalid_option, :pressure_hpa}}
+      assert solve.(pressure_hpa: nil, troposphere_model: :rtklib) == solve.(troposphere_model: :rtklib)
     end
 
     test "an epoch that switches a correction off drops the settings of the whole call", ctx do
-      on = [ionosphere: true, klobuchar_alpha: @alpha, troposphere: true, pressure_hpa: 900.0]
+      on = [ionosphere: true, klobuchar_alpha: @alpha, troposphere: true] ++ @surface
       off = [ionosphere: false, troposphere: false]
       batch = &Positioning.solve_batch(ctx.sp3, &1, &2 ++ ctx.opts)
       {:ok, [with_both]} = batch.([{ctx.rows, @epoch}], on)
@@ -315,8 +315,8 @@ defmodule Sidereon.IdleOptionsTest do
       for {key, call} <- [
             ionosphere: [ionosphere: true, klobuchar_alpha: @alpha],
             klobuchar_alpha: [ionosphere: true, klobuchar_alpha: @alpha],
-            troposphere: [troposphere: true, pressure_hpa: 900.0],
-            pressure_hpa: [troposphere: true, pressure_hpa: 900.0],
+            troposphere: [troposphere: true] ++ @surface,
+            pressure_hpa: [troposphere: true] ++ @surface,
             glonass_channels: [glonass_channels: channels],
             huber: [huber: true, huber_k: 0.5],
             huber_k: [huber: true, huber_k: 0.5],
@@ -335,8 +335,8 @@ defmodule Sidereon.IdleOptionsTest do
 
       for {key, call} <- [
             ionosphere: [ionosphere: true, klobuchar_alpha: @alpha],
-            troposphere: [troposphere: true, pressure_hpa: 900.0],
-            pressure_hpa: [troposphere: true, pressure_hpa: 900.0],
+            troposphere: [troposphere: true] ++ @surface,
+            pressure_hpa: [troposphere: true] ++ @surface,
             glonass_channels: [glonass_channels: channels],
             huber: [huber: true, huber_k: 0.5]
           ] do
@@ -501,11 +501,12 @@ defmodule Sidereon.IdleOptionsTest do
     for {key, _} = option <- @surface do
       assert predict.([option]) == {:error, {:option_requires, key, :troposphere}}
       assert predict.([option, troposphere: false]) == predict.([])
-      assert {:ok, _} = predict.([option, troposphere: true])
-      assert predict.([option, troposphere: [pressure_hpa: 950.0]]) == {:error, {:invalid_option, key}}
+      assert {:error, {:missing_field, _}} = predict.([option, troposphere: true])
+      assert predict.([option, troposphere: @surface]) == {:error, {:invalid_option, key}}
     end
 
-    defaults = [carrier_hz: CoreDefaults.get(:predict, :carrier_hz), mapping: :niell, pressure_hpa: 1013.25]
+    assert {:ok, _} = predict.([troposphere: true] ++ @surface)
+    defaults = [carrier_hz: CoreDefaults.get(:predict, :carrier_hz), mapping: :niell]
     assert predict.(defaults) == predict.([])
     assert predict.(Enum.map(defaults, fn {key, _} -> {key, nil} end)) == predict.([])
 
@@ -526,7 +527,6 @@ defmodule Sidereon.IdleOptionsTest do
       troposphere_model: CoreDefaults.get(:positioning, :troposphere_model),
       klobuchar_alpha: {0.0, 0.0, 0.0, 0.0},
       nequick_g_arithmetic: :exact,
-      pressure_hpa: 1013.25,
       coarse_search: false,
       beidou_klobuchar: nil,
       max_pdop: nil

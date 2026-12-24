@@ -105,17 +105,15 @@ type FloatPayloadTerm<'a> = (
 );
 type WeightsTerm = (f64, f64, bool);
 type SolveOptionsTerm = (u64, f64, f64, f64, f64, Option<f64>, bool);
-// (enabled, estimate_ztd, estimate_tropo_gradients, pressure_hpa,
-//  temperature_k, relative_humidity, vmf1_site_samples | nil). The trailing
-//  element selects the tropospheric mapping: `nil` is Niell (the default),
+// (enabled, estimate_ztd, estimate_tropo_gradients,
+//  {pressure_hpa, temperature_k, relative_humidity} | nil, vmf1_site_samples | nil).
+//  The trailing element selects the tropospheric mapping: `nil` is Niell (the default),
 //  `Some([{mjd, ah, aw}, ...])` is VMF1.
 type TropoTerm = (
     bool,
     bool,
     bool,
-    f64,
-    f64,
-    f64,
+    Option<(f64, f64, f64)>,
     Option<Vec<(f64, f64, f64)>>,
 );
 type FixedAmbiguityTerm = (Vec<(String, f64)>, Vec<(String, f64)>, f64);
@@ -222,7 +220,7 @@ type PppAutoInitTerm<'a> = (
     Option<(Vec3, f64)>,
     (f64, f64, f64, f64),
     Option<bool>,
-    (f64, f64, f64),
+    Option<(f64, f64, f64)>,
     Term<'a>,
     Term<'a>,
 );
@@ -1467,11 +1465,11 @@ fn decode_auto_init(term: PppAutoInitTerm<'_>) -> NifResult<PppAutoInitOptions> 
             spp_initial_guess.2,
             spp_initial_guess.3,
         ])
-        .with_spp_met(SurfaceMet {
+        .with_spp_met(met.map_or(SurfaceMet::default(), |met| SurfaceMet {
             pressure_hpa: met.0,
             temperature_k: met.1,
             relative_humidity: met.2,
-        })
+        }))
         .with_spp_policy(crate::spp::decode_policy(limits, coarse_search_seeds)?);
     // A stated choice replaces the troposphere of the PPP solve.
     Ok(match spp_troposphere {
@@ -2002,13 +2000,23 @@ fn decode_solve_options(options: SolveOptionsTerm) -> core::FloatSolveOptions {
 }
 
 fn decode_tropo(tropo: &TropoTerm) -> NifResult<core::TroposphereOptions> {
-    let met = sidereon_core::atmosphere::troposphere::Met::new(tropo.3, tropo.4, tropo.5)
-        .map_err(crate::errors::invalid_input)?;
+    // Without stated weather the core decides on it.
+    let met = match tropo.3 {
+        Some((pressure_hpa, temperature_k, relative_humidity)) => {
+            sidereon_core::atmosphere::troposphere::Met::new(
+                pressure_hpa,
+                temperature_k,
+                relative_humidity,
+            )
+            .map_err(crate::errors::invalid_input)?
+        }
+        None => core::TroposphereOptions::disabled().met,
+    };
     Ok(core::TroposphereOptions::new(met)
         .with_enabled(tropo.0)
         .with_estimate_ztd(tropo.1)
         .with_estimate_tropo_gradients(tropo.2)
-        .with_mapping(decode_tropo_mapping(tropo.6.clone())?))
+        .with_mapping(decode_tropo_mapping(tropo.4.clone())?))
 }
 
 /// Decode the tropospheric mapping selection. `None` is the climatological
