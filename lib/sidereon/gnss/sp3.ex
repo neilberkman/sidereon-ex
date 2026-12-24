@@ -575,7 +575,9 @@ defmodule Sidereon.GNSS.SP3 do
       largest tolerance a sample passes with), `:systems` and `:satellites` (limits
       by system or satellite id, `%{"G" => %{min_semi_major_axis_m: 26.5e6,
       max_eccentricity: 0.03}}`), and `:built_in_limits` (`true`: the limits of the
-      GNSS constellations apply where none are stated).
+      GNSS constellations apply where none are stated). Those of a Galileo satellite
+      go by the orbit its samples show and, for the eccentric orbits of E14 and E18,
+      by the date.
     * `:residual_tolerance_m` - one tolerance for every sample instead. The two
       cannot both have a value. `nil` for either, without a value for the other,
       disables the check.
@@ -589,9 +591,10 @@ defmodule Sidereon.GNSS.SP3 do
   Each of them is `%{satellite: id, epoch_j2000_s: seconds, reason: reason,
   tolerance_m: number | nil}` with `reason` `:no_prediction` (too few samples, a
   short run or a gap), `:outside_nodes` (the prediction would extrapolate),
-  `:tolerance_above_maximum` (with that tolerance) or `:no_orbit_limits`. At 900 s
-  the first and last samples of a GPS run are among them, and at 1800 s nearly all
-  samples of a medium Earth orbit.
+  `:tolerance_above_maximum` (with that tolerance) or `:no_orbit_limits` (the
+  satellite has no limits, or the samples of Galileo E14 or E18 show one orbit, but
+  none that has published limits). At 900 s the first and last samples of a GPS run
+  are among them, and at 1800 s nearly all samples of a medium Earth orbit.
 
   This reports rather than refuses: whether a product with defects is acceptable is
   the caller's decision.
