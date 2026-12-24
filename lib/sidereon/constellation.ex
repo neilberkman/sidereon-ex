@@ -383,6 +383,9 @@ defmodule Sidereon.Constellation do
       (default `0.0`, selecting the orbital-period search)
     * `:opsmode` - SGP4 operation mode, `:improved` (default) or `:afspc`
 
+  `Sidereon.Passes.predict/5` describes which dips below the mask and short passes
+  the search finds.
+
   A search takes at most `1.0e8` sampling steps, a century at one step a minute. A
   satellite that needs more contributes no passes; `passes_detailed/5` returns the
   refusal.
@@ -463,6 +466,9 @@ defmodule Sidereon.Constellation do
     * `:opsmode` - `:improved` (default, matching the engine) or `:afspc`.
     * `:parallel` - boolean (default `true`); parallel execution matches serial
       execution bit for bit.
+
+  `Sidereon.Passes.predict/5` describes which dips below the mask and short passes
+  the search finds.
 
   A search takes at most `1.0e8` sampling steps, a century at one step a minute.
   The call returns an error if a satellite needs more.

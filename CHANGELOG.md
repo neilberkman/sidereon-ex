@@ -361,7 +361,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the estimated delays at zero for the arcs that share epochs. Nothing determined their
   common shift before: the clocks depended on the start and were up to 8 km off in a
   solution marked as converged, or the solve ended as singular geometry. The position is
-  the same to 0.1 mm. The variance factor counts one more degree of freedom.
+  the same to 0.1 mm where the arc determines it. The variance factor counts one more
+  degree of freedom.
+- The default pass search (`time_tolerance_seconds: 0.0`) of `Sidereon.Passes` and
+  `Sidereon.Constellation` finds dips below the mask, and short passes, that lie between
+  its samples. It gave two passes as one, or left out a pass that ended before another
+  one still open at the window end. This concerns medium, geosynchronous and eccentric
+  orbits: from latitude 0, longitude 0 with a mask of 10 degrees, the six hours from
+  2026-12-23 00:00 UTC lacked the pass of COSMOS 2476 from 1,936 s to 14,312 s. All other
+  passes keep their bits. Dips and passes of at most 0.5 s can still be missed, and with a
+  positive tolerance those between two samples of the scan, which a smaller
+  `:step_seconds` finds.
 - The SBAS ionosphere returns for every longitude. A huge one, such as `1.0e155` radians,
   did not return.
 - `:backoff` of the fetch functions of `Sidereon.GNSS.Data` holds for products that are
