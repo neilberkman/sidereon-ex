@@ -234,6 +234,43 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
     end
   end
 
+  # --- a cache of a version before 0.33.0 ------------------------------------
+
+  describe "a merge from a cache that a version before 0.33.0 filled" do
+    test "states the address of that time, and its report is accepted", %{tmp_dir: root} do
+      client = fn _url, _opts -> {:ok, 200, [], :zlib.gzip(sp3(@date))} end
+      {:ok, request} = Data.request(final_product(), [:direct])
+      {:ok, fetched} = Data.acquire(request, cache_dir: Path.join(root, "now"), http_client: client)
+      today = fetched.provenance.original_url
+      former = String.replace(today, "https://www.aiub.unibe.ch/download/", "http://ftp.aiub.unibe.ch/")
+
+      # Those versions kept three plain files below this folder.
+      {:ok, path} = Distribution.cache_path(final_identity(), :direct, cache_dir: Path.join(root, "former"))
+
+      fields = [
+        ~w(sp3 cod COD final MGX 0 2026-07-12 0000 01D 05M),
+        final_product() |> Data.canonical_filename() |> elem(1)
+      ]
+
+      payload = Enum.join(List.flatten(fields) ++ ["SP3", "", ""], <<0>>)
+      key = :sha256 |> :crypto.hash(payload) |> Base.encode16(case: :lower) |> binary_part(0, 20)
+      assert Path.dirname(path) == Path.join([root, "former", "products/v1/direct/sp3", "cod-final-" <> key])
+
+      File.mkdir_p!(Path.dirname(path))
+      File.write!(path, File.read!(fetched.path))
+      File.write!(path <> ".archive", File.read!(fetched.path <> ".archive"))
+      provenance = String.replace(File.read!(fetched.path <> ".provenance.json"), today, former)
+      File.write!(path <> ".provenance.json", provenance)
+
+      assert {:ok, _merged, report} =
+               Data.fetch_merged_sp3(@date, [:cod], cache_dir: Path.join(root, "former"), offline: true)
+
+      record = stored(report)
+      assert get_in(record, acquisition(0, "original_url")) == former
+      assert :ok = Data.verify_merge_report(record)
+    end
+  end
+
   # --- failed centers -------------------------------------------------------
 
   describe "a failed center" do
@@ -434,7 +471,7 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
             earlier
           ] do
         assert record |> put_in(acquisition(0, "original_url"), url) |> Data.verify_merge_report() ==
-                 {:error, {:contributor_mismatch, 0, :catalog}}
+                 {:error, {:contributor_mismatch, 0, :original_url}}
 
         assert record |> put_in(acquisition(0, "final_url"), url) |> Data.verify_merge_report() ==
                  {:error, {:contributor_mismatch, 0, :final_url}}
@@ -458,10 +495,10 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
                |> Data.verify_merge_report()
 
       assert record |> put_in(artifact.(["distribution_source"]), "nasa_cddis") |> Data.verify_merge_report() ==
-               {:error, {:contributor_mismatch, 0, :catalog}}
+               {:error, {:contributor_mismatch, 0, :distribution_source}}
 
       assert record |> put_in(acquisition(0, "original_url"), nil) |> Data.verify_merge_report() ==
-               {:error, {:contributor_mismatch, 0, :catalog}}
+               {:error, {:contributor_mismatch, 0, :original_url}}
 
       assert {:error, :merge_input_identity_mismatch} =
                record
@@ -471,13 +508,24 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
 
     test "is refused when another center states the FTP address", %{record: record} do
       assert record |> put_in(acquisition(1, "original_url"), @wum_url) |> Data.verify_merge_report() ==
-               {:error, {:contributor_mismatch, 1, :catalog}}
+               {:error, {:contributor_mismatch, 1, :original_url}}
 
       assert record |> put_in(acquisition(1, "final_url"), @wum_url) |> Data.verify_merge_report() ==
                {:error, {:contributor_mismatch, 1, :final_url}}
 
       assert record |> with_attempt(1, @wum_url) |> Data.verify_merge_report() ==
                {:error, {:contributor_mismatch, 1, :attempts}}
+    end
+
+    test "states the issue 0000 of a center with separate issues", %{tmp_dir: root} do
+      opts = issue_opts(Path.join(root, "midnight"), %{"igs_ult" => ["0000"]})
+      assert {:ok, _merged, report} = Data.fetch_merged_sp3(~N[2026-07-12 03:30:00], [:igs_ult], opts)
+      record = stored(report)
+      assert [%{"issue" => "0000"}] = record["contributors"]
+      assert :ok = Data.verify_merge_report(record)
+
+      assert record |> put_in(["contributors", Access.at(0), "issue"], nil) |> Data.verify_merge_report() ==
+               {:error, {:contributor_mismatch, 0, :issue}}
     end
 
     test "names the catalog address of an absent product", %{tmp_dir: root} do

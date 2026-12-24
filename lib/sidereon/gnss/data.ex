@@ -3065,58 +3065,77 @@ defmodule Sidereon.GNSS.Data do
   defp verify_contributor_metadata(values, artifact, acquisition, index) do
     requested = artifact.requested_identity
     resolved = artifact.resolved_identity
-    persisted_issue = if values.issue in [nil, ""], do: "0000", else: values.issue
 
     with true <- values.center == requested.analysis_center || {:error, {:contributor_mismatch, index, :center}},
          true <- values.center == resolved.analysis_center || {:error, {:contributor_mismatch, index, :center}},
          true <- values.date == requested.date || {:error, {:contributor_mismatch, index, :date}},
          true <- values.date == resolved.date || {:error, {:contributor_mismatch, index, :date}},
-         # A product without an issue is the catalog's issue "0000", which its
-         # identity states.
-         true <- persisted_issue == requested.issue || {:error, {:contributor_mismatch, index, :issue}},
-         :ok <- verify_contributor_catalog(values, artifact, acquisition, index) do
-      verify_contributor_addresses(values.center, artifact, acquisition, index)
+         {:ok, entry} <- center_entry(values.center),
+         # A center without separate issues states none; the identity of its
+         # products has the catalog's "0000".
+         true <-
+           values.issue == if(entry.issues != [], do: requested.issue) ||
+             {:error, {:contributor_mismatch, index, :issue}},
+         :ok <- verify_contributor_catalog(values, artifact, index),
+         :ok <- verify_contributor_location(artifact, acquisition, index) do
+      verify_contributor_addresses(values.center, acquisition, index)
     end
   end
 
-  # An FTP transfer is not redirected, so a center with an FTP archive states
-  # the catalog address of the exact product and no other. A failed attempt may
-  # be at an earlier candidate, so its address is that of any product of the
-  # center. FTP addresses belong to no other center.
-  defp verify_contributor_addresses(center, artifact, acquisition, index) do
+  # The original address and the archive compression are those of the exact
+  # product in the catalog, at the source the contributor names. A local file and
+  # bytes in memory have no address, and their compression was read from them.
+  defp verify_contributor_location(artifact, acquisition, index) do
+    case Distribution.location(artifact.requested_identity, artifact.distribution_source) do
+      {:ok, %{original_url: url, compression: compression}} ->
+        cond do
+          acquisition.original_url != url and acquisition.original_url != former_address(artifact, url) ->
+            {:error, {:contributor_mismatch, index, :original_url}}
+
+          is_binary(url) and compression != artifact.compression ->
+            {:error, {:contributor_mismatch, index, :compression}}
+
+          true ->
+            :ok
+        end
+
+      {:error, _reason} ->
+        {:error, {:contributor_mismatch, index, :distribution_source}}
+    end
+  end
+
+  # The catalog of the versions before 0.33.0 had the final products of CODE on
+  # another host, at the same path. Reports of those versions state it, and so do
+  # later ones for a product from a cache that they filled.
+  defp former_address(%{distribution_source: :direct, requested_identity: %{analysis_center: "cod"}}, url),
+    do: String.replace_prefix(url, "https://www.aiub.unibe.ch/download/", "http://ftp.aiub.unibe.ch/")
+
+  defp former_address(_artifact, url), do: url
+
+  # An FTP transfer is not redirected, so the final address of a center with an
+  # FTP archive is the original one. A failed attempt may be at an earlier
+  # candidate, so its address is that of any product of the center. FTP addresses
+  # belong to no other center.
+  defp verify_contributor_addresses(center, acquisition, index) do
     attempts = Enum.map(acquisition.attempts, &{map_value(&1, :source), map_value(&1, :url)})
 
     with {:ok, entry} <- center_entry(center) do
-      {served?, attempted?} =
+      {final?, attempted?} =
         if entry.protocol == "ftp" do
-          origin =
-            case Distribution.location(artifact.requested_identity, artifact.distribution_source) do
-              {:ok, location} -> {:ok, location.original_url}
-              {:error, _reason} -> :error
-            end
-
-          {fn field, url -> {:ok, url} == origin or (field == :final_url and is_nil(url)) end,
+          {&(&1 in [nil, acquisition.original_url]),
            fn {source, url} ->
              is_nil(url) or
                (label_string(source) == "direct" and
                   catalog_sp3_address?(center, url |> Path.basename() |> String.trim_trailing(".gz"), url))
            end}
         else
-          {fn _field, url -> not ftp_url?(url) end, fn {_source, url} -> not ftp_url?(url) end}
+          {&(not ftp_url?(&1)), fn {_source, url} -> not ftp_url?(url) end}
         end
 
       cond do
-        not served?.(:original_url, acquisition.original_url) ->
-          {:error, {:contributor_mismatch, index, :original_url}}
-
-        not served?.(:final_url, acquisition.final_url) ->
-          {:error, {:contributor_mismatch, index, :final_url}}
-
-        not Enum.all?(attempts, attempted?) ->
-          {:error, {:contributor_mismatch, index, :attempts}}
-
-        true ->
-          :ok
+        not final?.(acquisition.final_url) -> {:error, {:contributor_mismatch, index, :final_url}}
+        not Enum.all?(attempts, attempted?) -> {:error, {:contributor_mismatch, index, :attempts}}
+        true -> :ok
       end
     end
   end
@@ -3139,24 +3158,19 @@ defmodule Sidereon.GNSS.Data do
   # A canonical contributor is a center's dated product and a requested-sample
   # one the product of a center with separate issues at the sample the request
   # named; the catalog derives either's identity and filename exactly.
-  defp verify_contributor_catalog(%{pattern: pattern} = values, artifact, _acquisition, index)
+  defp verify_contributor_catalog(%{pattern: pattern} = values, artifact, index)
        when pattern in ["canonical", "requested_sample"] do
     requested = artifact.requested_identity
 
     with {:ok, entry} <- center_entry(values.center),
          true <-
            pattern == "canonical" == (entry.issues == []) || {:error, {:contributor_mismatch, index, :pattern}} do
-      product_issue =
-        if !(entry.issues == [] and values.issue in [nil, "", "0000"]) do
-          values.issue
-        end
-
       product = %Product{
         center: values.center,
         product_type: "sp3",
         date: values.date,
         sample: requested.sample,
-        issue: product_issue
+        issue: values.issue
       }
 
       with {:ok, identity} <- Distribution.identity(product),
@@ -3168,13 +3182,12 @@ defmodule Sidereon.GNSS.Data do
     end
   end
 
-  defp verify_contributor_catalog(values, artifact, acquisition, index) do
+  defp verify_contributor_catalog(values, artifact, index) do
     identity = artifact.requested_identity
 
     with {:ok, %{issues: [_ | _]}} <- center_entry(identity.analysis_center),
          {:ok, solution_class} <- product_solution_class(identity.analysis_center, "sp3"),
          true <- identity.solution_class == solution_class,
-         true <- is_binary(acquisition.original_url) || {:error, {:contributor_mismatch, index, :original_url}},
          {:ok, rows} <-
            core(
              NIF.data_ultra_sp3_locations(
@@ -3186,29 +3199,15 @@ defmodule Sidereon.GNSS.Data do
              )
            ),
          {_pattern, _span, _sample, _filename, _url, _compression} <-
-           Enum.find(rows, fn {pattern, span, sample, filename, url, compression} ->
+           Enum.find(rows, fn {pattern, span, sample, filename, _url, _compression} ->
              pattern == values.pattern and filename == values.filename and
-               span == identity.span and sample == identity.sample and
-               catalog_origin?(artifact, url, compression, acquisition.original_url)
+               span == identity.span and sample == identity.sample
            end) do
       :ok
     else
       _ -> {:error, {:contributor_mismatch, index, :catalog}}
     end
   end
-
-  # Whether the catalog has `original_url`, with the artifact's compression, as
-  # the location of the product at the source it came from. `url` and
-  # `compression` are those of the center's own archive.
-  defp catalog_origin?(%{distribution_source: :nasa_cddis} = artifact, _url, _compression, original_url) do
-    case Distribution.location(artifact.requested_identity, :nasa_cddis) do
-      {:ok, location} -> location.original_url == original_url and location.compression == artifact.compression
-      {:error, _reason} -> false
-    end
-  end
-
-  defp catalog_origin?(artifact, url, compression, original_url),
-    do: url == original_url and compression == Atom.to_string(artifact.compression)
 
   defp persisted_merge_policy(policy, schema_version) when is_map(policy) do
     reporting_fields = if schema_version >= 3, do: [:verify_continuity, :provenance], else: []
@@ -3477,6 +3476,7 @@ defmodule Sidereon.GNSS.Data do
 
   defp persisted_compression(value) when value in [:gzip, "gzip"], do: {:ok, :gzip}
   defp persisted_compression(value) when value in [:none, "none"], do: {:ok, :none}
+  defp persisted_compression(value) when value in [:unix_compress, "unix_compress"], do: {:ok, :unix_compress}
   defp persisted_compression(_value), do: {:error, :invalid_compression}
 
   defp persisted_combine(value) when value in [:mean, "mean"], do: {:ok, :mean}
@@ -5700,15 +5700,21 @@ defmodule Sidereon.GNSS.Data do
   defp public_url(nil, _field), do: :ok
 
   defp public_url(value, field) when is_binary(value) do
-    uri = URI.parse(value)
-
-    if (uri.scheme in ["http", "https"] or catalog_ftp_url?(value)) and is_binary(uri.host) and uri.host != "" and
-         is_nil(uri.userinfo) and is_nil(uri.query) and is_nil(uri.fragment),
-       do: :ok,
-       else: {:error, {:invalid_field, field}}
+    if plain_http_url?(value) or catalog_ftp_url?(value), do: :ok, else: {:error, {:invalid_field, field}}
   end
 
   defp public_url(_value, field), do: {:error, {:invalid_field, field}}
+
+  # Whether an address is written as this library writes it: scheme and host in
+  # lower case, a port only as its plain number, no user information, query,
+  # fragment, tab or line break.
+  defp plain_http_url?(value) do
+    case Regex.run(~r"\Ahttps?://([^/?\#@:\[\]\t\r\n]+)(?::([1-9][0-9]{0,4}|0))?(?:/[^?\#\t\r\n]*)?\z", value) do
+      [_url, host] -> host == String.downcase(host)
+      [_url, host, port] -> host == String.downcase(host) and String.to_integer(port) <= 65_535
+      nil -> false
+    end
+  end
 
   # Whether an FTP address is on a host the catalog serves over FTP.
   defp catalog_ftp_url?(value),
