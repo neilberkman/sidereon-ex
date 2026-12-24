@@ -25,6 +25,40 @@ defmodule Sidereon.PassesTest do
   end
 
   describe "predict/5" do
+    test "the default search finds a pass that ends before the window does" do
+      # COSMOS 2476 is above the mask at every crest and at the window end, and dips
+      # below it in between.
+      {:ok, tle} =
+        TLE.parse(
+          "1 37867U 11064A   26356.28522569 -.00000020  00000+0  00000+0 0  9995",
+          "2 37867  65.3846  66.5322 0025384 235.2461 232.4172  2.13103686117778"
+        )
+
+      station = %{latitude: 0.0, longitude: 0.0, altitude_m: 0.0}
+      start_time = ~U[2026-12-23 00:00:00Z]
+      end_time = ~U[2026-12-23 06:00:00Z]
+      mask = [elevation_mask_deg: 10.0]
+      fine = [step_seconds: 120, time_tolerance_seconds: 1.0e-3] ++ mask
+      fleet = %Sidereon.Constellation{satellites: [tle]}
+
+      assert {:ok, [pass]} = Sidereon.Passes.predict(tle, station, start_time, end_time, mask)
+      assert {:ok, [scanned]} = Sidereon.Passes.predict(tle, station, start_time, end_time, fine)
+
+      for found <- [pass, scanned] do
+        assert_in_delta DateTime.diff(found.rise, start_time, :millisecond) / 1000, 1_935.8, 1.0
+        assert_in_delta DateTime.diff(found.set, start_time, :millisecond) / 1000, 14_312.0, 1.0
+      end
+
+      assert {:ok, [exact]} = Sidereon.Passes.predict_exact(tle, station, start_time, end_time, mask)
+      assert {:ok, ^pass} = Sidereon.ExactPass.to_utc_pass(exact)
+
+      assert {:ok, [%{pass: ^pass}]} =
+               Sidereon.Constellation.passes(fleet, station, start_time, end_time, mask)
+
+      assert {:ok, [%{pass: ^exact}]} =
+               Sidereon.Constellation.exact_passes(fleet, station, start_time, end_time, mask)
+    end
+
     test "returns a list of Pass structs", %{tle: tle} do
       start_time = ~U[2024-12-19 00:00:00Z]
       end_time = ~U[2024-12-19 12:00:00Z]

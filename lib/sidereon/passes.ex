@@ -98,6 +98,13 @@ defmodule Sidereon.Passes do
   Returns `{:error, reason}` for malformed elements, station fields, options,
   or NIF boundary failures. Use `predict!/5` for the raising form.
 
+  With `:time_tolerance_seconds` `0.0`, the search also finds dips below the mask and
+  short passes that lie between its samples; a dip separates two passes. Beside a crest
+  between two samples it looks for them where the satellite makes at most six
+  revolutions per day at apogee. Those of at most 0.5 s can be missed. With a positive
+  tolerance, a dip or a pass between two samples of the scan is missed; a smaller
+  `:step_seconds` finds it.
+
   A search takes at most `1.0e8` sampling steps, a century at one step a
   minute. One that needs more, because of the window, the step, the elevation mask,
   the mean motion or the eccentricity, returns an error.
@@ -136,7 +143,8 @@ defmodule Sidereon.Passes do
 
   Runs the same pass search as `predict/5`, returning each event (`aos`,
   `culmination`, `los`) as a full-precision instant instead of projecting onto
-  integer microseconds. Window-clipped boundary events are returned as exact UTC
+  integer microseconds. The search finds and misses the same dips and short passes,
+  as `predict/5` describes. Window-clipped boundary events are returned as exact UTC
   instants matching the window boundary.
 
   ## Options

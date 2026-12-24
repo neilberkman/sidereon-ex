@@ -133,5 +133,7 @@ so the only way to exercise this row is locally with the file present:
   sensitivity, and domain bounds rather than a separate external fixture.
 
 - **Pass prediction timing:** Uses the full topocentric pipeline for
-  elevation, but rise/set times depend on the scan resolution
-  (`step_seconds` option) and bisection precision.
+  elevation. The default search refines rise and set to 0.5 s and can miss a dip
+  below the mask, or a pass, of at most 0.5 s. With a positive
+  `time_tolerance_seconds`, those between two samples of the scan are missed; a
+  smaller `step_seconds` finds them.
