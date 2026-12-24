@@ -19,11 +19,11 @@ defmodule Sidereon.CoreDefaults do
   def get(group, key), do: group |> group() |> Map.fetch!(key)
 
   @doc """
-  The value of an option in a map or an options struct, or its default if it is
+  The value of an option in a keyword list, a map or an options struct, or its default if it is
   absent or `nil`. `keys` is the name of the option, or its names in the order in
   which they are read.
   """
-  @spec option(map(), atom() | [atom()], atom(), atom()) :: term()
+  @spec option(keyword() | map(), atom() | [atom()], atom(), atom()) :: term()
   def option(options, keys, group, key) do
     keys
     |> List.wrap()
@@ -34,9 +34,31 @@ defmodule Sidereon.CoreDefaults do
     end
   end
 
+  @doc "The stated `:extrapolate`, or its default. Another value than a boolean is refused."
+  @spec extrapolate(keyword()) :: {:ok, boolean()} | {:error, {:invalid_option, :extrapolate}}
+  def extrapolate(opts) do
+    case Keyword.get(opts, :extrapolate, get(:predict, :extrapolate)) do
+      value when is_boolean(value) -> {:ok, value}
+      _other -> {:error, {:invalid_option, :extrapolate}}
+    end
+  end
+
+  @doc """
+  The stated `:subproblem` of a fit in a keyword list, a map or a struct, or its
+  default. Another value than the names of the core is refused.
+  """
+  @spec subproblem(keyword() | map()) :: {:ok, atom()} | {:error, {:invalid_option, :subproblem}}
+  def subproblem(options) do
+    case option(options, :subproblem, :least_squares, :subproblem) do
+      value when value in [:scipy, :minpack_lmpar] -> {:ok, value}
+      _other -> {:error, {:invalid_option, :subproblem}}
+    end
+  end
+
   defp present(options, key) do
     case options do
       %{^key => value} when not is_nil(value) -> {:ok, value}
+      [_ | _] -> present(Map.new(options), key)
       _ -> nil
     end
   end

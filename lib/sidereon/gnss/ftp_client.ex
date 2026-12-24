@@ -14,8 +14,9 @@ defmodule Sidereon.GNSS.FtpClient do
   use Sidereon.Validation.OptionKeys
   use GenServer
 
+  alias Sidereon.GNSS.DownloadPolicy
+
   @default_port 21
-  @default_timeout_ms 5000
 
   defstruct [:control_socket, :data_socket, :host, :timeout]
 
@@ -36,7 +37,7 @@ defmodule Sidereon.GNSS.FtpClient do
   end
 
   defp open_passive(host, opts) do
-    timeout = Keyword.get(opts, :timeout, @default_timeout_ms)
+    timeout = Keyword.get(opts, :timeout, DownloadPolicy.stall_timeout_ms())
     port = Application.get_env(:sidereon, :ftp_port, @default_port)
 
     host_target = normalize_host(host)

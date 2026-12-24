@@ -81,15 +81,8 @@ pub fn ppp_corrections_build<'a>(
         .with_phase_windup(phase_windup)
         .with_satellite_antenna(decode_satellite_antenna_options(satellite_antenna)?)
         .with_code_bias(decode_code_bias(code_bias)?);
-    let validity = match validity.as_str() {
-        "strict" => ValidityMode::Strict,
-        "permissive" => ValidityMode::Permissive,
-        _ => {
-            return Err(Error::Term(Box::new(
-                "validity must be strict or permissive",
-            )))
-        }
-    };
+    let validity = ValidityMode::from_label(&validity)
+        .ok_or_else(|| Error::Term(Box::new("validity must be strict or permissive")))?;
     let tide_constants = match tide_constants.as_str() {
         "conventions" => StationTideConstants::Conventions,
         "iers_routine" => StationTideConstants::IersRoutine,

@@ -123,15 +123,17 @@ defmodule Sidereon.GeodeticTimeSeries do
     Least-squares controls for trajectory fitting.
 
     A field left at `nil` takes the default of `sidereon-core`:
-    `f_scale_m` `1.0`.
+    `f_scale_m` `1.0`, `subproblem` `:minpack_lmpar`. The subproblem is the
+    trust-region step; with `:scipy` the minimum is the same and the last digits differ.
     """
 
-    defstruct loss: :linear, f_scale_m: nil, max_nfev: nil
+    defstruct loss: :linear, f_scale_m: nil, max_nfev: nil, subproblem: nil
 
     @type t :: %__MODULE__{
             loss: :linear | :soft_l1 | :huber | :cauchy | :arctan,
             f_scale_m: float() | nil,
-            max_nfev: pos_integer() | nil
+            max_nfev: pos_integer() | nil,
+            subproblem: :minpack_lmpar | :scipy | nil
           }
   end
 
@@ -278,19 +280,20 @@ defmodule Sidereon.GeodeticTimeSeries do
   """
   @spec fit_trajectory([sample()], TrajectoryModel.t(), keyword() | TrajectoryFitOptions.t()) ::
           {:ok, Trajectory.t()} | {:error, error_reason()}
-  @option_keys {[:f_scale_m, :frame, :loss, :max_nfev], other: true}
+  @option_keys {[:f_scale_m, :frame, :loss, :max_nfev, :subproblem], other: true}
   def fit_trajectory(samples, model \\ %TrajectoryModel{}, opts \\ []) do
     opts = options_map(opts)
     # A linear loss has no scale.
     f_scale_m = CoreDefaults.get(:trajectory_fit, :f_scale_m)
     idle = if Map.get(opts, :loss, :linear) == :linear, do: [f_scale_m: f_scale_m], else: []
 
-    with :ok <- OptionKeys.idle(opts, idle) do
+    with :ok <- OptionKeys.idle(opts, idle),
+         {:ok, subproblem} <- CoreDefaults.subproblem(opts) do
       case NIF.geodetic_fit_trajectory(
              frame_term(Map.get(opts, :frame, :enu)),
              sample_terms(samples),
              trajectory_model(model),
-             trajectory_fit_options(opts)
+             trajectory_fit_options(opts, subproblem)
            ) do
         {:ok, trajectory} -> {:ok, trajectory(trajectory)}
         {:error, _} = err -> err
@@ -392,11 +395,12 @@ defmodule Sidereon.GeodeticTimeSeries do
     }
   end
 
-  defp trajectory_fit_options(opts) do
+  defp trajectory_fit_options(opts, subproblem) do
     {
       Map.get(opts, :loss, :linear) |> to_string(),
       CoreDefaults.option(opts, :f_scale_m, :trajectory_fit, :f_scale_m) / 1.0,
-      Map.get(opts, :max_nfev)
+      Map.get(opts, :max_nfev),
+      subproblem
     }
   end
 

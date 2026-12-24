@@ -165,10 +165,14 @@ defmodule Sidereon.Propagator.Analytic do
     @type t :: %__MODULE__{elements: CircularElements.t() | KeplerianElements.t(), iterations: non_neg_integer()}
   end
 
-  @typedoc "Coefficient variant for Eckstein-Hechler analytic propagation (`:orekit` default or `:published`)."
+  @typedoc """
+  Coefficient variant for Eckstein-Hechler analytic propagation. `:published`, the
+  default, evaluates the terms as the theory was published; `:orekit` evaluates
+  them as Orekit does.
+  """
   @type eckstein_hechler_terms :: :orekit | :published
 
-  @doc "Compute mean elements with the Eckstein-Hechler theory."
+  @doc "Compute mean elements with the published terms of the Eckstein-Hechler theory."
   @spec eckstein_hechler_mean_elements(state(), ZonalHarmonics.t(), MeanConversionOptions.t()) ::
           {:ok, MeanElements.t()} | {:error, AnalyticPropagationError.t()}
   def eckstein_hechler_mean_elements(state, gravity, options) do
@@ -199,7 +203,7 @@ defmodule Sidereon.Propagator.Analytic do
     end
   end
 
-  @doc "Compute osculating elements with the Eckstein-Hechler theory."
+  @doc "Compute osculating elements with the published terms of the Eckstein-Hechler theory."
   @spec eckstein_hechler_osculating_elements(CircularElements.t(), ZonalHarmonics.t()) ::
           {:ok, CircularElements.t()} | {:error, AnalyticPropagationError.t()}
   def eckstein_hechler_osculating_elements(elements, gravity) do
@@ -223,7 +227,11 @@ defmodule Sidereon.Propagator.Analytic do
   end
 
   defmodule EcksteinHechlerPropagator do
-    @moduledoc "Closed-form propagation with the Eckstein-Hechler zonal theory."
+    @moduledoc """
+    Closed-form propagation with the Eckstein-Hechler zonal theory. `new/3` and
+    `from_mean_elements/3` evaluate the published terms; the functions with a
+    `terms` argument also offer those of Orekit.
+    """
     alias Sidereon.Propagator.Analytic.AnalyticPropagationError
 
     @enforce_keys [:handle]

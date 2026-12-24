@@ -63,10 +63,10 @@ pub fn sp3_velocity_solve<'a>(
         Err(_) => return (atoms::error(), atoms::invalid_epoch()).encode(env),
     };
     let result = decode_observable(&observable).map(|observable| {
-        let mut options = VelocitySolveOptions::default();
-        options.observable = observable;
-        options.light_time = light_time;
-        options.sagnac = sagnac;
+        let options = VelocitySolveOptions::default()
+            .with_observable(observable)
+            .with_light_time(light_time)
+            .with_sagnac(sagnac);
         solve(
             &handle.sp3,
             &decode_observations(observations),
@@ -91,10 +91,10 @@ pub fn broadcast_velocity_solve<'a>(
     sagnac: bool,
 ) -> Term<'a> {
     let result = decode_observable(&observable).map(|observable| {
-        let mut options = VelocitySolveOptions::default();
-        options.observable = observable;
-        options.light_time = light_time;
-        options.sagnac = sagnac;
+        let options = VelocitySolveOptions::default()
+            .with_observable(observable)
+            .with_light_time(light_time)
+            .with_sagnac(sagnac);
         solve(
             &handle.store,
             &decode_observations(observations),
@@ -171,6 +171,7 @@ fn encode_solution<'a>(env: Env<'a>, solution: &VelocitySolution) -> Term<'a> {
             solution.state_covariance.map(|row| row.to_vec()).to_vec(),
             residuals,
             used_sats,
+            crate::errors::sat_names(&solution.extrapolated_sats),
         ),
     )
         .encode(env)

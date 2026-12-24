@@ -3,7 +3,17 @@ defmodule Sidereon.EopTest do
 
   alias Sidereon.Coordinates
   alias Sidereon.EOP
-  alias Sidereon.EOP.{C04Table, EopFileError, FinalsTable, LeapSecondFile, TimeTables}
+
+  alias Sidereon.EOP.{
+    C04ConversionOptions,
+    C04Table,
+    EopFileError,
+    FinalsConversionOptions,
+    FinalsTable,
+    LeapSecondFile,
+    TimeTables
+  }
+
   alias Sidereon.GNSS.Data
   alias Sidereon.GNSS.Time
   alias Sidereon.Iau2006Rotation
@@ -35,6 +45,10 @@ defmodule Sidereon.EopTest do
 
   test "parsers, TimeTables, providers, Iau2006Rotation, Coordinates, and Data catalog match core bit-for-bit" do
     ref = golden()
+
+    # Recorded with zeros in the place of missing fields.
+    finals_zero = %FinalsConversionOptions{missing_lod: :zero, missing_celestial_pole: :zero}
+    c04_zero = %C04ConversionOptions{missing_lod: :zero, missing_celestial_pole: :zero}
 
     finals_bytes = File.read!(Path.join(@fixture_dir, "finals2000A_all_excerpt.txt"))
     finals_1980_bytes = File.read!(Path.join(@fixture_dir, "finals_iau1980_excerpt.txt"))
@@ -183,14 +197,14 @@ defmodule Sidereon.EopTest do
     assert Atom.to_string(a_pm_src) == res_ref["a_pm_source"]
 
     # Iers2010EarthOrientationProvider with caller-supplied leap seconds
-    assert {:ok, iers_provider} = FinalsTable.to_iers2010_provider_with_leap_seconds(finals, leap_list)
+    assert {:ok, iers_provider} = FinalsTable.to_iers2010_provider_with_leap_seconds(finals, leap_list, finals_zero)
 
     assert {:ok, iers_ori} =
              Iers2010EarthOrientationProvider.orientation_at_utc_mjd(iers_provider, mid["mjd_utc"], 21_600.0)
 
     assert_mat3_bits(iers_ori.gcrf_to_itrf_matrix, ref["iers_ori_gcrf_to_itrf"])
 
-    assert {:ok, iers_samples} = FinalsTable.to_iers2010_samples(finals)
+    assert {:ok, iers_samples} = FinalsTable.to_iers2010_samples(finals, finals_zero)
     assert {:ok, iers_direct} = Iers2010EarthOrientationProvider.new_with_leap_seconds(iers_samples, leap_list)
     assert Iers2010EarthOrientationProvider.equal?(iers_provider, iers_direct)
 
@@ -233,7 +247,7 @@ defmodule Sidereon.EopTest do
     assert PropagationContext.ut1_departure(ctx) == nil
 
     # Iau2006Rotation interpolation (built-in and caller leap seconds) & from_utc_with_leap_seconds
-    assert {:ok, {before_s, after_s}} = FinalsTable.bracket_iers2010_samples(finals, mid["mjd_utc"])
+    assert {:ok, {before_s, after_s}} = FinalsTable.bracket_iers2010_samples(finals, mid["mjd_utc"], finals_zero)
     utc_jd = {2_400_000.5 + mid["mjd_utc"], 0.25}
 
     assert {:ok, {dut1_bi, {ixp_bi, iyp_bi}}} = Iau2006Rotation.interpolate_eop_utc(utc_jd, before_s, after_s)
@@ -253,7 +267,7 @@ defmodule Sidereon.EopTest do
 
     # C04 rows, row_at, UT1 entries, providers, polar-motion conversions, and bracketing
     c04_ref = ref["c04"]
-    assert {:ok, c04_samples} = C04Table.to_iers2010_samples(c04_20)
+    assert {:ok, c04_samples} = C04Table.to_iers2010_samples(c04_20, c04_zero)
     assert_same_bits(hd(c04_samples).xp_arcsec, ref["c04_sample0_xp_arcsec"])
 
     assert {:ok, c04_all_rows} = C04Table.rows(c04_20)
@@ -266,14 +280,14 @@ defmodule Sidereon.EopTest do
     assert length(c04_ut1) == c04_ref["ut1_entry_count"]
     assert_same_bits(hd(c04_ut1).ut1_utc, c04_ref["ut1_entry0_ut1_utc"])
 
-    assert {:ok, c04_iers_bi} = C04Table.to_iers2010_provider(c04_20)
+    assert {:ok, c04_iers_bi} = C04Table.to_iers2010_provider(c04_20, c04_zero)
 
     assert {:ok, c04_ori_bi} =
              Iers2010EarthOrientationProvider.orientation_at_utc_mjd(c04_iers_bi, c04_ref["mid_mjd_utc"], 21_600.0)
 
     assert_mat3_bits(c04_ori_bi.gcrf_to_itrf_matrix, c04_ref["iers_ori_builtin_gcrf_to_itrf"])
 
-    assert {:ok, c04_iers_ls} = C04Table.to_iers2010_provider_with_leap_seconds(c04_20, leap_list)
+    assert {:ok, c04_iers_ls} = C04Table.to_iers2010_provider_with_leap_seconds(c04_20, leap_list, c04_zero)
 
     assert {:ok, c04_ori_ls} =
              Iers2010EarthOrientationProvider.orientation_at_utc_mjd(c04_iers_ls, c04_ref["mid_mjd_utc"], 21_600.0)
@@ -292,7 +306,7 @@ defmodule Sidereon.EopTest do
 
     assert_mat3_bits(c04_pm_ori.gcrf_to_itrf_matrix, c04_ref["pm_ori_gcrf_to_itrf"])
 
-    assert {:ok, {c04_b, c04_a}} = C04Table.bracket_iers2010_samples(c04_20, c04_ref["mid_mjd_utc"])
+    assert {:ok, {c04_b, c04_a}} = C04Table.bracket_iers2010_samples(c04_20, c04_ref["mid_mjd_utc"], c04_zero)
     assert c04_b.mjd_utc == c04_ref["bracket_before_mjd"]
     assert c04_a.mjd_utc == c04_ref["bracket_after_mjd"]
     assert_same_bits(c04_b.ut1_minus_utc_s, c04_ref["bracket_before_ut1"])

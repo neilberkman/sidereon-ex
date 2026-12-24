@@ -30,9 +30,9 @@ defmodule Sidereon.LeastSquares do
       for a robust loss).
     * `:x_scale` - `:unit` (default), `:jac`, or a list of positive per-parameter
       scales.
-    * `:max_nfev` - residual-evaluation budget (default SciPy's `100 * n`). With
-      `:subproblem`, `:diff_step` or `:diff_step_scaling` a solve can start once more
-      with residuals in a larger unit, and each of the two can take this many.
+    * `:max_nfev` - residual-evaluation budget (default SciPy's `100 * n`). A solve
+      can start once more with residuals in a larger unit, and each of the two can
+      take this many.
     * `:ftol`, `:xtol`, `:gtol` - convergence tolerances (SciPy defaults
       `1.0e-8`, `1.0e-8`, `1.0e-10`).
     * `:subproblem` - trust-region subproblem solver: `:minpack_lmpar`
@@ -89,10 +89,8 @@ defmodule Sidereon.LeastSquares do
     A single converged trust-region solve.
 
     `jacobian` is the `m`-by-`n` Jacobian at the solution (a list of rows);
-    `cost` is a finite float or `:infinity` when `0.5 * ||r||^2` overflows
-    binary64. With `:subproblem`, `:diff_step` or `:diff_step_scaling` other than
-    their defaults, all numbers are finite, and such a solve returns
-    `{:error, {:out_of_range, number}}`. `status` is the SciPy-compatible
+    `cost` is `0.5 * ||r||^2`. All numbers are finite: a solve that ends with one
+    beyond the range of binary64 returns `{:error, {:out_of_range, number}}`. `status` is the SciPy-compatible
     termination code (`1` gtol, `2` ftol, `3` xtol, `4` ftol and xtol, `0` max
     evaluations).
     """
@@ -123,7 +121,7 @@ defmodule Sidereon.LeastSquares do
 
     @type t :: %__MODULE__{
             x: [float()],
-            cost: float() | :infinity,
+            cost: float(),
             residuals: [float()],
             jacobian: [[float()]],
             grad: [float()],
@@ -139,9 +137,8 @@ defmodule Sidereon.LeastSquares do
     @moduledoc """
     A leave-one-out sweep: the `base` solve over all rows, one `drops` solve per
     masked residual row (in row order), and `cost_delta` giving how much the
-    optimum cost moves when each row is removed. Entries of `cost_delta` are
-    `:infinity` or `:neg_infinity` when one of the two costs overflows binary64
-    and the other is finite.
+    optimum cost moves when each row is removed. A cost beyond the range of
+    binary64 ends the sweep with `{:error, {:out_of_range, number}}`.
     """
     alias Sidereon.LeastSquares.Result
 
@@ -151,7 +148,7 @@ defmodule Sidereon.LeastSquares do
     @type t :: %__MODULE__{
             base: Result.t(),
             drops: [Result.t()],
-            cost_delta: [float() | :infinity | :neg_infinity]
+            cost_delta: [float()]
           }
   end
 
@@ -705,7 +702,7 @@ defmodule Sidereon.LeastSquares do
       ]
 
       ext =
-        if subproblem == "scipy" and diff_kind == "default" and diff_scaling == "unscaled" do
+        if {:ok, subproblem} == default_subproblem() and diff_kind == "default" and diff_scaling == "unscaled" do
           :default
         else
           [subproblem, diff_kind, diff_vals, diff_scaling]
@@ -757,6 +754,9 @@ defmodule Sidereon.LeastSquares do
   defp backend(:native), do: {:ok, "native"}
   defp backend(:lapack), do: {:ok, "lapack"}
   defp backend(_other), do: {:error, :invalid_backend}
+
+  # The plain solves of the core take this one.
+  defp default_subproblem, do: subproblem(CoreDefaults.get(:least_squares, :subproblem))
 
   defp subproblem(:scipy), do: {:ok, "scipy"}
   defp subproblem(:minpack_lmpar), do: {:ok, "minpack_lmpar"}

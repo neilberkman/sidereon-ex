@@ -310,7 +310,7 @@ defmodule Sidereon.GNSS.PredictionQualityTest do
       {:ok, final_sp3} = SP3.load(@final_sp3)
       {:ok, ult_1800} = SP3.load(@ult_1800)
       {:ok, ult_0000} = SP3.load(@ult_0000)
-      {:ok, brdc_2026} = Broadcast.load(@brdc_2026)
+      {:ok, brdc_2026} = Broadcast.load(@brdc_2026, selection_policy: :rtklib_nearest_reference)
 
       start = 831_902_400.0
       step = 900.0
@@ -343,7 +343,7 @@ defmodule Sidereon.GNSS.PredictionQualityTest do
 
       # Orbit-only G21 on 2026-04-30
       {:ok, day120_sp3} = SP3.load(@day120_sp3)
-      {:ok, day120_nav} = Broadcast.load(@day120_nav)
+      {:ok, day120_nav} = Broadcast.load(@day120_nav, selection_policy: :rtklib_nearest_reference)
       g21_g = g["g21_orbit_only"]
       {:ok, g21_span} = PredictionSpan.new(hex_float(g21_g["start_j2000_s"]), hex_float(g21_g["end_j2000_s"]), 900.0)
 

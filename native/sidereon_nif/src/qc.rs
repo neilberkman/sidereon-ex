@@ -14,8 +14,7 @@ use sidereon_core::quality::{
     self, FdeError, FdeOptions, FdeSppError, FdeSppOptions, FdeUnresolvedReason,
     PseudorangeVarianceModel, PseudorangeVarianceOptions, QualityError, RaimInput, RaimOptions,
     RaimResult, RaimSolution, RaimWeights, RangeChiSquareTest, RangeFdeOptions, RangeFdeResult,
-    RangeFdeRow, RangeMeasurementDiagnostic, SolutionValidationError, SolutionValidationOptions,
-    WeightEntry,
+    RangeFdeRow, RangeMeasurementDiagnostic, SolutionValidationError, WeightEntry,
 };
 
 use crate::broadcast::BroadcastResource;
@@ -436,6 +435,7 @@ fn qc_fde_sp3<'a>(
     max_exclusions: u64,
     max_exclusion_rms_m: Term<'a>,
     max_pdop: Term<'a>,
+    coarse_search_seeds: Term<'a>,
     pseudorange_code: Term<'a>,
     glonass_channels: Term<'a>,
     qzss_clock: Term<'a>,
@@ -479,6 +479,7 @@ fn qc_fde_sp3<'a>(
         max_exclusions,
         max_exclusion_rms_m,
         max_pdop,
+        coarse_search_seeds,
     )
 }
 
@@ -507,6 +508,7 @@ fn qc_fde_broadcast<'a>(
     max_exclusions: u64,
     max_exclusion_rms_m: Term<'a>,
     max_pdop: Term<'a>,
+    coarse_search_seeds: Term<'a>,
     pseudorange_code: Term<'a>,
     glonass_channels: Term<'a>,
     qzss_clock: Term<'a>,
@@ -550,6 +552,7 @@ fn qc_fde_broadcast<'a>(
         max_exclusions,
         max_exclusion_rms_m,
         max_pdop,
+        coarse_search_seeds,
     )
 }
 
@@ -578,6 +581,7 @@ fn qc_robust_fde_sp3<'a>(
     max_exclusions: u64,
     max_exclusion_rms_m: Term<'a>,
     max_pdop: Term<'a>,
+    coarse_search_seeds: Term<'a>,
     pseudorange_code: Term<'a>,
     glonass_channels: Term<'a>,
     qzss_clock: Term<'a>,
@@ -624,6 +628,7 @@ fn qc_robust_fde_sp3<'a>(
         max_exclusions,
         max_exclusion_rms_m,
         max_pdop,
+        coarse_search_seeds,
     )
 }
 
@@ -652,6 +657,7 @@ fn qc_robust_fde_broadcast<'a>(
     max_exclusions: u64,
     max_exclusion_rms_m: Term<'a>,
     max_pdop: Term<'a>,
+    coarse_search_seeds: Term<'a>,
     pseudorange_code: Term<'a>,
     glonass_channels: Term<'a>,
     qzss_clock: Term<'a>,
@@ -698,6 +704,7 @@ fn qc_robust_fde_broadcast<'a>(
         max_exclusions,
         max_exclusion_rms_m,
         max_pdop,
+        coarse_search_seeds,
     )
 }
 
@@ -739,31 +746,6 @@ fn qc_raim_fde_design<'a>(
     })
 }
 
-fn decode_solution_validation_options(term: Term<'_>) -> NifResult<SolutionValidationOptions> {
-    let mut validation = SolutionValidationOptions::default();
-    if let Ok((pdop, gdop, min_radius, max_radius, max_rms)) =
-        term.decode::<(Term, Term, Term, Term, Term)>()
-    {
-        validation.max_pdop = decode_optional_f64(pdop)?;
-        validation.max_gdop = decode_optional_f64(gdop)?;
-        if let Some(value) = decode_optional_f64(min_radius)? {
-            validation.min_plausible_radius_m = value;
-        }
-        if let Some(value) = decode_optional_f64(max_radius)? {
-            validation.max_plausible_radius_m = value;
-        }
-        if let Some(value) = decode_optional_f64(max_rms)? {
-            validation.max_converged_residual_rms_m = value;
-        }
-    } else if let Ok((pdop, gdop)) = term.decode::<(Term, Term)>() {
-        validation.max_pdop = decode_optional_f64(pdop)?;
-        validation.max_gdop = decode_optional_f64(gdop)?;
-    } else {
-        validation.max_pdop = decode_optional_f64(term)?;
-    }
-    Ok(validation)
-}
-
 #[allow(clippy::too_many_arguments)]
 fn encode_fde_result<'a>(
     env: Env<'a>,
@@ -776,8 +758,9 @@ fn encode_fde_result<'a>(
     max_exclusions: u64,
     max_exclusion_rms_m: f64,
     max_pdop: Term<'a>,
+    coarse_search_seeds: Term<'a>,
 ) -> NifResult<Term<'a>> {
-    let validation = decode_solution_validation_options(max_pdop)?;
+    let policy = crate::spp::decode_policy(max_pdop, coarse_search_seeds)?;
 
     let mut raim = RaimOptions::default();
     raim.p_fa = p_fa;
@@ -788,7 +771,8 @@ fn encode_fde_result<'a>(
         .map_err(|_| Error::Term(Box::new("max_exclusions exceeds platform range")))?;
     let mut fde = FdeOptions::new(raim, max_exclusions);
     fde.max_exclusion_rms_m = max_exclusion_rms_m;
-    let options = FdeSppOptions::new(fde, validation);
+    let options = FdeSppOptions::new(fde, policy.validation)
+        .with_coarse_search_seeds(policy.coarse_search_seeds);
 
     let result = quality::fde_spp(eph, &inputs, with_geodetic, &options);
 
@@ -808,8 +792,9 @@ fn encode_robust_fde_result<'a>(
     max_exclusions: u64,
     max_exclusion_rms_m: f64,
     max_pdop: Term<'a>,
+    coarse_search_seeds: Term<'a>,
 ) -> NifResult<Term<'a>> {
-    let validation = decode_solution_validation_options(max_pdop)?;
+    let policy = crate::spp::decode_policy(max_pdop, coarse_search_seeds)?;
 
     let mut raim = RaimOptions::default();
     raim.p_fa = p_fa;
@@ -820,7 +805,8 @@ fn encode_robust_fde_result<'a>(
         .map_err(|_| Error::Term(Box::new("max_exclusions exceeds platform range")))?;
     let mut fde = FdeOptions::new(raim, max_exclusions);
     fde.max_exclusion_rms_m = max_exclusion_rms_m;
-    let options = FdeSppOptions::new(fde, validation);
+    let options = FdeSppOptions::new(fde, policy.validation)
+        .with_coarse_search_seeds(policy.coarse_search_seeds);
 
     let result = quality::spp_robust_fde_driver(eph, &inputs, with_geodetic, robust, &options);
 

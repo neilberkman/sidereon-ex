@@ -39,7 +39,7 @@ defmodule Sidereon.AnalyticPropagationTest do
     assert AnalyticTheory.to_string(:brouwer_lyddane) === "Brouwer-Lyddane"
     assert AnalyticTheory.to_string(:eckstein_hechler) === "Eckstein-Hechler"
 
-    assert {:ok, eh} = EcksteinHechlerPropagator.from_mean_elements(10.0, @circular, gravity)
+    assert {:ok, eh} = EcksteinHechlerPropagator.from_mean_elements_with_terms(10.0, @circular, gravity, :orekit)
     assert {:ok, bl} = BrouwerLyddanePropagator.from_mean_elements(10.0, @keplerian, gravity, 1.0e-15)
     assert EcksteinHechlerPropagator.epoch_tdb_seconds(eh) === 10.0
     assert BrouwerLyddanePropagator.epoch_tdb_seconds(bl) === 10.0
@@ -60,7 +60,7 @@ defmodule Sidereon.AnalyticPropagationTest do
     assert EcksteinHechlerPropagator.osculating_elements(eh, 600.0) === {:ok, circular(expected["eh_osc"])}
     assert BrouwerLyddanePropagator.osculating_elements(bl, 600.0) === {:ok, keplerian(expected["bl_osc"])}
 
-    assert Analytic.eckstein_hechler_osculating_elements(@circular, gravity) ===
+    assert Analytic.eckstein_hechler_osculating_elements_with_terms(@circular, gravity, :orekit) ===
              {:ok, circular(expected["eh_initial_osc"])}
 
     assert Analytic.brouwer_lyddane_osculating_elements(@keplerian, gravity) ===
@@ -98,13 +98,13 @@ defmodule Sidereon.AnalyticPropagationTest do
     want_eh = circular(eh_elements)
     want_bl = keplerian(bl_elements)
 
-    assert Analytic.eckstein_hechler_mean_elements(initial, gravity, eh_opts) ===
+    assert Analytic.eckstein_hechler_mean_elements_with_terms(initial, gravity, eh_opts, :orekit) ===
              {:ok, %MeanElements{elements: want_eh, iterations: eh_iterations}}
 
     assert Analytic.brouwer_lyddane_mean_elements(initial, gravity, bl_opts) ===
              {:ok, %MeanElements{elements: want_bl, iterations: bl_iterations}}
 
-    assert {:ok, eh} = EcksteinHechlerPropagator.new(initial, gravity, eh_opts)
+    assert {:ok, eh} = EcksteinHechlerPropagator.new_with_terms(initial, gravity, eh_opts, :orekit)
     assert {:ok, bl} = BrouwerLyddanePropagator.new(initial, gravity, 0.0, bl_opts)
     assert EcksteinHechlerPropagator.mean_elements(eh) === circular(expected["eh_propagator_mean"])
     assert BrouwerLyddanePropagator.mean_elements(bl) === keplerian(expected["bl_propagator_mean"])

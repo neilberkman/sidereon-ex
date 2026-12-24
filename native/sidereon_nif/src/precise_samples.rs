@@ -12,6 +12,8 @@
 //! - `sp3_precise_ephemeris_samples/1` extracts a parsed SP3 product as the
 //!   canonical samples, one per real position record.
 
+use std::sync::OnceLock;
+
 use rustler::{Encoder, Env, Error, NifResult, ResourceArc, Term};
 use sidereon_core::astro::time::model::{Instant, InstantRepr, JulianDateSplit};
 use sidereon_core::ephemeris::{
@@ -23,7 +25,7 @@ use sidereon_core::GnssSatelliteId;
 use crate::sp3::{
     interpolation_options_error_term, system_from_letter, time_scale_from_abbrev, Sp3Resource,
 };
-use crate::sp3_store_grid::ScalarGrid;
+use crate::sp3_store_grid::sample_epochs;
 
 mod atoms {
     rustler::atoms! {
@@ -82,7 +84,21 @@ type AccuracySampleTerm<'a> = (
 /// calls. Read-only after construction, so it is shared (`ResourceArc`).
 pub struct SampleSourceResource {
     pub source: PreciseEphemerisSamples,
-    pub(crate) grid: ScalarGrid,
+    extrapolating: OnceLock<PreciseEphemerisSamples>,
+    pub(crate) civil_epochs: Vec<Instant>,
+}
+
+impl SampleSourceResource {
+    /// The source, or a copy whose state functions extrapolate.
+    pub(crate) fn source(&self, extrapolate: bool) -> &PreciseEphemerisSamples {
+        if !extrapolate {
+            return &self.source;
+        }
+        self.extrapolating.get_or_init(|| {
+            let options = self.source.interpolation_options().with_extrapolate(true);
+            self.source.clone().with_interpolation_options(options)
+        })
+    }
 }
 
 #[rustler::resource_impl]
@@ -289,7 +305,8 @@ pub fn precise_samples_from_samples(
         atoms::ok(),
         ResourceArc::new(SampleSourceResource {
             source,
-            grid: ScalarGrid::from_samples(epochs),
+            extrapolating: OnceLock::new(),
+            civil_epochs: sample_epochs(epochs),
         }),
     )
         .encode(env))
@@ -328,7 +345,8 @@ pub fn precise_samples_from_samples_with_accuracy<'a>(
         atoms::ok(),
         ResourceArc::new(SampleSourceResource {
             source,
-            grid: ScalarGrid::from_samples(epochs),
+            extrapolating: OnceLock::new(),
+            civil_epochs: sample_epochs(epochs),
         }),
     )
         .encode(env))

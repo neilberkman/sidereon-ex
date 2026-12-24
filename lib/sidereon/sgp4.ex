@@ -138,7 +138,7 @@ defmodule Sidereon.SGP4 do
   @option_keys [:opsmode, :parallel]
   def propagate_batch(satellites, times_minutes, opts \\ []) when is_list(satellites) and is_list(times_minutes) do
     opsmode = opsmode_option(opts)
-    parallel? = Keyword.get(opts, :parallel, true)
+    parallel? = Keyword.get(opts, :parallel, CoreDefaults.get(:batch, :parallel))
 
     with {:ok, maps} <- to_nif_elements_maps(satellites) do
       times = Enum.map(times_minutes, &(&1 / 1.0))
@@ -188,6 +188,9 @@ defmodule Sidereon.SGP4 do
 
   Set `:omm_header` to a `FitOmmHeader` to supply the CCSDS
   header for the fitted OMM. The core validates the header and object metadata.
+
+  `:subproblem` is the trust-region step, `:minpack_lmpar` (default) or `:scipy`. The
+  minimum is the same, the last digits differ.
   """
   @spec fit_tle([map()], keyword()) :: {:ok, Fit.t()} | {:error, term()}
   @option_keys [
@@ -202,6 +205,7 @@ defmodule Sidereon.SGP4 do
     :metadata,
     :omm_header,
     :opsmode,
+    :subproblem,
     :use_velocity,
     :velocity_weight_s,
     :weights,
@@ -225,6 +229,7 @@ defmodule Sidereon.SGP4 do
     metadata = Keyword.get(opts, :metadata, [])
 
     with :ok <- OptionKeys.idle(opts, loss ++ velocity),
+         {:ok, _subproblem} <- CoreDefaults.subproblem(opts),
          do: OptionKeys.check(metadata, Map.keys(CoreDefaults.group(:tle_metadata)), true)
   end
 
@@ -289,6 +294,7 @@ defmodule Sidereon.SGP4 do
   defp fit_config(opts) do
     {epoch_kind, epoch_jd, epoch_sample} = fit_epoch(Keyword.get(opts, :epoch, :midpoint))
     {x_scale_kind, x_scale_values} = x_scale(Keyword.get(opts, :x_scale, :default))
+    {:ok, subproblem} = CoreDefaults.subproblem(opts)
 
     %{
       epoch_kind: epoch_kind,
@@ -308,6 +314,7 @@ defmodule Sidereon.SGP4 do
       x_scale_values: x_scale_values,
       loss: Keyword.get(opts, :loss, :linear) |> to_string(),
       f_scale: Keyword.get(opts, :f_scale, CoreDefaults.get(:tle_fit, :f_scale)) / 1.0,
+      subproblem: subproblem,
       metadata: fit_metadata(Keyword.get(opts, :metadata, [])),
       omm_header: fit_omm_header(Keyword.get(opts, :omm_header))
     }

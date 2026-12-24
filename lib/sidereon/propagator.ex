@@ -58,15 +58,18 @@ defmodule Sidereon.Propagator do
   Propagate by `dt` seconds. The default is adaptive Dormand–Prince 8(5,3).
 
   ## Options
-    * `:tolerance` - integration tolerance, which sets the absolute and the
-      relative tolerance (default: 1.0e-9 km absolute, 1.0e-12 relative)
+    * `:tolerance` - integration tolerance: the absolute tolerance, and with
+      `integrator: :dp54` also the relative one (default: 1.0e-9 km absolute,
+      1.0e-12 relative)
     * `:abs_tol`, `:rel_tol` - the absolute and the relative tolerance singly;
-      each takes precedence over `:tolerance`. DP853 derives its relative
-      tolerances from the absolute one, so only DP54 reads `:rel_tol`
-    * `:initial_step`, `:min_step`, `:max_step` - step sizes in seconds. DP853
-      selects its first step itself, so only DP54 and RK4 read `:initial_step`
+      each takes precedence over `:tolerance`
+    * `:initial_step`, `:min_step`, `:max_step` - step sizes in seconds
     * `:max_steps` - largest number of steps
-    * `:integrator` - `:dp54` or `:rk4`
+    * `:integrator` - `:dp54` or `:rk4`. Left out, Dormand–Prince 8(5,3) runs, which
+      derives its relative tolerances from the absolute one and selects its first
+      step itself. With it, `:rel_tol` and `:initial_step` are refused where they
+      differ from the default, and RK4, which has a fixed step, refuses `:abs_tol`,
+      `:rel_tol`, `:min_step` and `:max_step`
     * `:forces` - List of active force models: `[:twobody, :j2]`,
       `[:composite, :j2_j6, :third_body, {:srp, cr, area_to_mass_m2_kg}, :relativity]`,
       `[:composite, {:geopotential, degree, order}]`,
@@ -84,7 +87,8 @@ defmodule Sidereon.Propagator do
   The force models have their own gravitational parameter and only the final
   state is returned, so `:mu_km3_s2`, `:force_model` and `:dense_output` give
   `{:error, {:unsupported_option, key}}`. An unknown option or a value that an
-  option cannot take gives `{:error, {:invalid_option, key}}`.
+  option cannot take gives `{:error, {:invalid_option, key}}`, and a setting that the
+  core refuses, such as `:rel_tol` without DP54, `{:error, {:invalid_input, reason}}`.
   """
   @spec propagate(state(), number(), keyword()) :: {:ok, state()} | {:error, any()}
   @option_keys [
@@ -165,11 +169,8 @@ defmodule Sidereon.Propagator do
   `:forces` option selects the built-in forces, including `:twobody_j2` for
   two-body gravity with J2.
   Select `:dp54` or `:rk4` with `:integrator`. The default is DP853.
-  `:tolerance` sets the absolute and the relative tolerance, `:abs_tol` and
-  `:rel_tol` set them singly (DP853 derives its relative tolerances from the
-  absolute one and its first step itself, so it does not read `:rel_tol` and
-  `:initial_step`), and `:initial_step`, `:min_step`, `:max_step` and
-  `:max_steps` set the steps.
+  `:tolerance`, `:abs_tol`, `:rel_tol`, `:initial_step`, `:min_step`, `:max_step`
+  and `:max_steps` are those of `propagate/3`, with the same refusals.
 
   The force models have their own gravitational parameter, so `:mu_km3_s2` and
   `:force_model` give `{:error, {:unsupported_option, key}}`.
@@ -308,7 +309,15 @@ defmodule Sidereon.Propagator do
   end
 
   defmodule IntegratorOptions do
-    @moduledoc "Step and error controls for numerical propagation. This struct compares by value."
+    @moduledoc """
+    Step and error controls for numerical propagation. This struct compares by value.
+
+    The method that runs refuses a control that it does not read, by name, where it
+    differs from the default: Dormand–Prince 8(5,3) `rel_tol` and `initial_step`, RK4
+    `abs_tol`, `rel_tol`, `min_step` and `max_step`. Dormand–Prince 5(4) reads all.
+    With `dense_output` the accepted steps are returned; only Dormand–Prince 5(4)
+    also gives a continuous solution.
+    """
     alias Sidereon.NIF
     alias Sidereon.Propagator.IntegrationMethod
 
@@ -354,14 +363,15 @@ defmodule Sidereon.Propagator do
 
     def for_fit(_options, _defaults), do: :error
 
-    # Lays the settings that `opts` state singly over `base`. `:tolerance` sets
-    # both tolerances, and `:abs_tol` or `:rel_tol` beside it its own.
+    # Lays the settings that `opts` state singly over `base`. `:tolerance` sets the
+    # absolute tolerance and with DP54, which alone reads it, the relative one;
+    # `:abs_tol` or `:rel_tol` beside it sets its own.
     @doc false
     @spec with_stated(t() | map(), keyword()) :: {:ok, t() | map()} | {:error, {:invalid_option, atom()}}
     def with_stated(base, opts) do
       Enum.reduce_while(
         [
-          {:tolerance, [:abs_tol, :rel_tol]},
+          {:tolerance, if(dormand_prince_54?(base, opts), do: [:abs_tol, :rel_tol], else: [:abs_tol])},
           {:abs_tol, [:abs_tol]},
           {:rel_tol, [:rel_tol]},
           {:min_step, [:min_step]},
@@ -382,6 +392,9 @@ defmodule Sidereon.Propagator do
         end
       )
     end
+
+    defp dormand_prince_54?(%{method: method}, opts),
+      do: method == :dormand_prince_54 or (method in [nil, :automatic] and opts[:integrator] in [:dp54, "dp54"])
 
     defp setting(:max_steps, value),
       do: Numbers.integer(value, :u32, on_error: fn _ -> {:invalid_option, :max_steps} end)
@@ -563,9 +576,8 @@ defmodule Sidereon.Propagator do
   set `dense_output: true` in the `IntegratorOptions` passed under
   `:integration`, or as an option of its own, together with `integrator: :dp54` or the method
   `:dormand_prince_54`. The option does not change the integrator: the automatic
-  selection stays DP853, whose accepted steps are returned without an interpolant,
-  so `dense` is `nil`, as with RK4. An explicit DP853 dense request returns a
-  propagation error with `kind: :invalid_input`.
+  selection stays DP853, stated or not. Its accepted steps are returned in `points`
+  and `dense` is `nil`, as with RK4: select DP54 for a continuous solution.
   """
   @spec propagate_to_with_context(Analytic.state(), number(), keyword()) ::
           {:ok, PropagationResult.t()} | {:error, Forces.PropagationError.t()}

@@ -343,7 +343,7 @@ defmodule Sidereon.GNSS.SPP do
              source_term,
              obs,
              assembly,
-             Keyword.get(opts, :with_geodetic, true),
+             Keyword.get(opts, :with_geodetic, CoreDefaults.get(:positioning, :with_geodetic)),
              validation_tuple,
              coarse_search_seeds
            ) do

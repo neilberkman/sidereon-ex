@@ -24,7 +24,15 @@ defmodule Sidereon.Propagator.EcksteinHechlerTermsTest do
     assert {:ok, mean_orekit} = Analytic.eckstein_hechler_mean_elements_with_terms(state, gravity, opts, :orekit)
     assert {:ok, mean_published} = Analytic.eckstein_hechler_mean_elements_with_terms(state, gravity, opts, :published)
 
-    assert mean_default == mean_orekit
+    assert mean_default == mean_published
+
+    assert Analytic.eckstein_hechler_osculating_elements(mean_published.elements, gravity) ==
+             Analytic.eckstein_hechler_osculating_elements_with_terms(mean_published.elements, gravity, :published)
+
+    assert {:ok, unstated} = EcksteinHechlerPropagator.new(state, gravity, opts)
+    assert EcksteinHechlerPropagator.terms(unstated) == :published
+    assert {:ok, unstated} = EcksteinHechlerPropagator.from_mean_elements(0.0, mean_published.elements, gravity)
+    assert EcksteinHechlerPropagator.terms(unstated) == :published
     assert_same_bits(mean_orekit.elements.mean_latitude_argument_rad, ref["mean_orekit_mlat"])
     assert_same_bits(mean_published.elements.mean_latitude_argument_rad, ref["mean_published_mlat"])
     assert mean_orekit.elements.mean_latitude_argument_rad != mean_published.elements.mean_latitude_argument_rad

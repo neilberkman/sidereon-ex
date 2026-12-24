@@ -71,6 +71,8 @@ defmodule Sidereon.GNSS.RTK do
       @iteration_keys ++
         [:ratio_threshold, :partial_ambiguity_resolution?, :partial_ambiguity_resolution, :partial_min_ambiguities],
     residual_options: [:threshold_sigma, :max_exclusions],
+    wide_lane_options: [:min_epochs, :tolerance_cycles, :skip_short_fragments],
+    cycle_slip: [:policy, :gf_threshold_m, :mw_threshold_cycles, :min_arc_gap_s],
     update_options: [
       :hold_sigma_m,
       :position_tol_m,
@@ -98,10 +100,11 @@ defmodule Sidereon.GNSS.RTK do
     :offsets_m,
     :update_opts,
     :preprocessing,
+    :min_ambiguity_epochs,
     :receiver_antenna_corrections
   ]
   @static_arc_config_keys @arc_config_keys ++ [:float_opts, :fixed_opts, :residual_opts, :float_only_systems]
-  @wide_lane_options_keys [:min_epochs, :tolerance_cycles, :skip_short_fragments]
+  @wide_lane_options_keys @rinex_nested_keys.wide_lane_options
   @wide_lane_config_keys [:base_m, :reference, :options, :cycle_slip | @wide_lane_options_keys]
   @ionosphere_free_config_keys [:base_m, :initial_baseline_m, :reference, :apply_troposphere]
   @direct_float_keys [
@@ -141,14 +144,14 @@ defmodule Sidereon.GNSS.RTK do
     fixed_opts: @rinex_nested_keys.fixed_options,
     residual_options: @rinex_nested_keys.residual_options,
     residual_opts: @rinex_nested_keys.residual_options,
-    cycle_slip: [:policy, :gf_threshold_m, :mw_threshold_cycles, :min_arc_gap_s]
+    cycle_slip: @rinex_nested_keys.cycle_slip
   }
 
   @default_prior_sigma_m 30.0
   @max_native_usize Integer.pow(2, :erlang.system_info(:wordsize) * 8) - 1
   @gap_reference ~N[2000-01-01 00:00:00]
   @min_elevation_sin 0.05
-  @double_difference_options [:reference_satellite_id]
+  @double_difference_options [:reference_satellite_id, :elevations]
 
   defmodule RinexUnresolvedCarrier do
     @moduledoc """
@@ -434,14 +437,15 @@ defmodule Sidereon.GNSS.RTK do
 
   defmodule MeasurementModel do
     @moduledoc """
-    RTK measurement weighting and correction model.
+    RTK measurement weighting and correction model. `sagnac?` left at `nil` is the
+    default of `sidereon-core`, `true`.
     """
 
     defstruct code_sigma_m: nil,
               phase_sigma_m: nil,
               stochastic_model: :simple,
               elevation_weighting?: false,
-              sagnac?: true
+              sagnac?: nil
 
     @type stochastic_model :: :simple | :rtklib
     @type t :: %__MODULE__{
@@ -449,7 +453,7 @@ defmodule Sidereon.GNSS.RTK do
             phase_sigma_m: number(),
             stochastic_model: stochastic_model(),
             elevation_weighting?: boolean(),
-            sagnac?: boolean()
+            sagnac?: boolean() | nil
           }
   end
 
@@ -555,14 +559,19 @@ defmodule Sidereon.GNSS.RTK do
 
   defmodule ArcPreprocessing do
     @moduledoc """
-    Optional preprocessing chained ahead of the sequential RTK arc solve.
+    Preprocessing chained ahead of the RTK arc solves.
+
+    `cycle_slip` states what happens at a cycle slip: `:split_arc` starts a new
+    ambiguity, `:drop_satellite` leaves the satellite out, `:error` refuses the
+    arc, and `false` does not look for slips. Left at `nil` it is the default of
+    `sidereon-core`, `:split_arc`. The other two stages are off at `nil`.
     """
 
     defstruct cycle_slip: nil, hatch_window_cap: nil, elevation_mask_deg: nil
 
     @type cycle_slip_policy :: :error | :drop_satellite | :split_arc
     @type t :: %__MODULE__{
-            cycle_slip: cycle_slip_policy() | nil,
+            cycle_slip: cycle_slip_policy() | false | nil,
             hatch_window_cap: pos_integer() | nil,
             elevation_mask_deg: number() | nil
           }
@@ -571,6 +580,11 @@ defmodule Sidereon.GNSS.RTK do
   defmodule ArcConfig do
     @moduledoc """
     Complete typed configuration for a sequential RTK arc solve.
+
+    `min_ambiguity_epochs` is the fewest epochs of a part of a satellite's arc that
+    a slip or a gap has cut off, where `cycle_slip` is `:split_arc`; shorter parts are
+    left out, unless an epoch would keep fewer than four double differences. Left at
+    `nil` it is the default of `sidereon-core`, `2`; `1` keeps every part.
     """
 
     alias RTK.{ArcPreprocessing, ArcUpdateOptions, MeasurementModel}
@@ -585,6 +599,7 @@ defmodule Sidereon.GNSS.RTK do
               offsets_m: %{},
               update_opts: %ArcUpdateOptions{},
               preprocessing: %ArcPreprocessing{},
+              min_ambiguity_epochs: nil,
               receiver_antenna_corrections: nil
 
     @type reference_selection :: :auto | {:satellite, String.t()} | {:per_system, %{String.t() => String.t()}}
@@ -599,6 +614,7 @@ defmodule Sidereon.GNSS.RTK do
             offsets_m: %{String.t() => number()},
             update_opts: ArcUpdateOptions.t() | map(),
             preprocessing: ArcPreprocessing.t() | map(),
+            min_ambiguity_epochs: pos_integer() | nil,
             receiver_antenna_corrections: map() | nil
           }
   end
@@ -628,22 +644,25 @@ defmodule Sidereon.GNSS.RTK do
   defmodule WideLaneOptions do
     @moduledoc """
     Wide-lane integer estimation controls.
+
+    A field left at `nil` takes the default of `sidereon-core`: `min_epochs` `10`,
+    `tolerance_cycles` `0.5`, `skip_short_fragments` `true`.
     """
 
-    defstruct min_epochs: nil, tolerance_cycles: nil, skip_short_fragments: false
+    defstruct min_epochs: nil, tolerance_cycles: nil, skip_short_fragments: nil
 
     @type t :: %__MODULE__{
-            min_epochs: pos_integer(),
-            tolerance_cycles: number(),
-            skip_short_fragments: boolean()
+            min_epochs: pos_integer() | nil,
+            tolerance_cycles: number() | nil,
+            skip_short_fragments: boolean() | nil
           }
   end
 
   defmodule DualCycleSlipConfig do
     @moduledoc """
-    Optional dual-frequency cycle-slip preprocessing controls.
+    Dual-frequency cycle-slip preprocessing controls.
 
-    A field left at `nil` takes the default of `sidereon-core`:
+    A field left at `nil` takes the default of `sidereon-core`: `policy` `:split_arc`,
     `gf_threshold_m` `0.05`, `mw_threshold_cycles` `4.0`, `min_arc_gap_s` `300.0`.
     """
 
@@ -654,7 +673,7 @@ defmodule Sidereon.GNSS.RTK do
 
     @type policy :: :error | :drop_satellite | :split_arc
     @type t :: %__MODULE__{
-            policy: policy(),
+            policy: policy() | nil,
             gf_threshold_m: number() | nil,
             mw_threshold_cycles: number() | nil,
             min_arc_gap_s: number() | nil
@@ -664,6 +683,9 @@ defmodule Sidereon.GNSS.RTK do
   defmodule WideLaneArcConfig do
     @moduledoc """
     Complete typed configuration for wide-lane RTK arc fixing.
+
+    `options` and `cycle_slip` left at `nil` are the defaults of `WideLaneOptions`
+    and `DualCycleSlipConfig`; `cycle_slip: false` does not look for slips.
     """
 
     alias RTK.{ArcConfig, DualCycleSlipConfig, WideLaneOptions}
@@ -676,26 +698,27 @@ defmodule Sidereon.GNSS.RTK do
     @type t :: %__MODULE__{
             base_m: RTK.ecef_input(),
             reference: ArcConfig.reference_selection(),
-            options: WideLaneOptions.t() | map(),
-            cycle_slip: DualCycleSlipConfig.t() | map() | nil
+            options: WideLaneOptions.t() | map() | nil,
+            cycle_slip: DualCycleSlipConfig.t() | map() | false | nil
           }
   end
 
   defmodule IonosphereFreeArcConfig do
     @moduledoc """
     Complete typed configuration for ionosphere-free RTK arc setup.
+    `apply_troposphere` left at `nil` is the default of `sidereon-core`, `true`.
     """
 
     defstruct base_m: nil,
               initial_baseline_m: {0.0, 0.0, 0.0},
               reference: :auto,
-              apply_troposphere: true
+              apply_troposphere: nil
 
     @type t :: %__MODULE__{
             base_m: RTK.ecef_input(),
             initial_baseline_m: RTK.ecef_input(),
             reference: ArcConfig.reference_selection(),
-            apply_troposphere: boolean()
+            apply_troposphere: boolean() | nil
           }
   end
 
@@ -1684,7 +1707,7 @@ defmodule Sidereon.GNSS.RTK do
   Update a carried sequential RTK state with one prepared double-difference
   epoch. `config` is a config of `solve_arc/2`, of which the base, model,
   wavelength, offset, update and receiver antenna settings hold for one epoch; the
-  reference, the priors and the preprocessing belong to the arc. Missing held cycles return
+  reference, the priors, the preprocessing and `:min_ambiguity_epochs` belong to the arc. Missing held cycles return
   `{:invalid_input, "state.fixed_cycles", "missing"}`; a missing gauge column
   returns `{:missing_ambiguity_column, id}`.
   """
@@ -2039,7 +2062,8 @@ defmodule Sidereon.GNSS.RTK do
   Solve a static RTK baseline directly from parsed RINEX OBS handles and SP3.
 
   `base_m` is the base antenna reference point in ECEF metres. Options include
-  `:model`, `:reference`, `:max_epochs`, `:arc_options`, `:preprocessing`,
+  `:model`, `:reference`, `:max_epochs`, `:arc_options`, `:preprocessing` (as
+  `ArcPreprocessing`), `:min_ambiguity_epochs` (as in `ArcConfig`),
   `:float_options`, `:fixed_options`, `:residual_options`, `:float_only_systems`,
   `:initial_baseline_m`, and `:receiver_antenna_corrections`. The priors and the
   settings of the sequential update do not apply to a static solve and return
@@ -2064,6 +2088,7 @@ defmodule Sidereon.GNSS.RTK do
                   :model,
                   :max_epochs,
                   :preprocessing,
+                  :min_ambiguity_epochs,
                   :float_options,
                   :fixed_options,
                   :residual_options,
@@ -2109,6 +2134,7 @@ defmodule Sidereon.GNSS.RTK do
     :model,
     :max_epochs,
     :preprocessing,
+    :min_ambiguity_epochs,
     :float_options,
     :fixed_options,
     :residual_options,
@@ -2169,6 +2195,15 @@ defmodule Sidereon.GNSS.RTK do
   `:wide_lane` metadata for the wide-lane integers used before the final
   narrow-lane solve, and `:unresolved_carriers` as for
   `solve_static_rinex_rtk_baseline/5`.
+
+  The options are those of `solve_static_rinex_rtk_baseline/5` without
+  `:preprocessing`, and:
+
+    * `:wide_lane_options` - the settings of `WideLaneOptions`
+    * `:cycle_slip` - the settings of `DualCycleSlipConfig`, or `false` to look for no
+      slips on the two carriers. `[policy: :drop_satellite]` leaves out a satellite
+      with a slip
+    * `:apply_troposphere` - default `true`
   """
   @spec solve_wide_lane_fixed_rinex_rtk_baseline(
           SP3.t(),
@@ -2193,7 +2228,10 @@ defmodule Sidereon.GNSS.RTK do
                   :ambiguity_prior_sigma_m,
                   :update_options,
                   :update_opts,
-                  :apply_troposphere
+                  :apply_troposphere,
+                  :wide_lane_options,
+                  :cycle_slip,
+                  :min_ambiguity_epochs
                 ], other: true}
   def solve_wide_lane_fixed_rinex_rtk_baseline(sp3, base_obs, rover_obs, base_m, opts \\ [])
 
@@ -2285,7 +2323,7 @@ defmodule Sidereon.GNSS.RTK do
          CoreDefaults.option(config_map(fixed_opts), :partial_min_ambiguities, :rtk_fixed, :partial_min_ambiguities),
          OptionKeys.required!(config, :float_only_systems)},
       residual_opts: {option_value(residual_opts, :threshold_sigma), option_value(residual_opts, :max_exclusions)},
-      preprocessing: arc_preprocessing_term(Map.get(config, :preprocessing, %{})),
+      preprocessing: arc_preprocessing_term(Map.get(config, :preprocessing, %{}), config),
       receiver_antenna_corrections:
         rust_receiver_antenna_corrections_term(Map.get(config, :receiver_antenna_corrections))
     }
@@ -2336,8 +2374,10 @@ defmodule Sidereon.GNSS.RTK do
        %{
          signal_pairs: signal_pairs,
          max_epochs: Map.get(arc_options, :max_epochs),
-         min_common_satellites: Map.get(arc_options, :min_common_satellites, 4),
-         include_prediction_time: Map.get(arc_options, :include_prediction_time, true)
+         min_common_satellites:
+           CoreDefaults.option(arc_options, :min_common_satellites, :rtk_rinex_arc, :min_common_satellites),
+         include_prediction_time:
+           CoreDefaults.option(arc_options, :include_prediction_time, :rtk_rinex_arc, :include_prediction_time)
        }}
     end
   end
@@ -2381,7 +2421,7 @@ defmodule Sidereon.GNSS.RTK do
            ambiguity_prior_sigma_m: Map.get(opts, :ambiguity_prior_sigma_m, @default_prior_sigma_m) / 1.0,
            initial_baseline_m: arc_vec3(initial_baseline),
            update_opts: update_opts,
-           preprocessing: arc_preprocessing_term(preprocessing),
+           preprocessing: arc_preprocessing_term(preprocessing, opts),
            float_opts: float_opts,
            fixed_opts: fixed_opts,
            residual_opts: residual_opts,
@@ -2396,7 +2436,8 @@ defmodule Sidereon.GNSS.RTK do
   defp static_reference_station_config_term(reference_position, opts) do
     with {:ok, enable_code_dgnss} <- boolean_option(Map.get(opts, :enable_code_dgnss, true), :enable_code_dgnss),
          {:ok, enable_carrier_rtk} <- boolean_option(Map.get(opts, :enable_carrier_rtk, true), :enable_carrier_rtk),
-         {:ok, with_geodetic} <- boolean_option(Map.get(opts, :with_geodetic, true), :with_geodetic),
+         {:ok, with_geodetic} <-
+           boolean_option(Map.get(opts, :with_geodetic, CoreDefaults.get(:positioning, :with_geodetic)), :with_geodetic),
          :ok <- if(enable_carrier_rtk, do: :ok, else: carrier_defaults(reference_position, opts)),
          {:ok, carrier_config} <- rinex_static_config_term(reference_position, opts) do
       {:ok,
@@ -2425,8 +2466,10 @@ defmodule Sidereon.GNSS.RTK do
   end
 
   defp rinex_wide_lane_fixed_config_term(base, opts) do
-    with {:ok, apply_troposphere} <-
-           boolean_option(Map.get(opts, :apply_troposphere, true), :apply_troposphere),
+    with {:ok, wide_lane} <- rinex_nested_options(opts, :wide_lane_options),
+         {:ok, cycle_slip} <- rinex_cycle_slip(opts),
+         {:ok, apply_troposphere} <-
+           boolean_option(apply_troposphere(opts), :apply_troposphere),
          {:ok, reference} <- rinex_reference(opts),
          {:ok, arc_options} <- rinex_dual_arc_options_term(opts),
          {:ok, _model, model_term, weights} <- rinex_model(opts),
@@ -2455,11 +2498,21 @@ defmodule Sidereon.GNSS.RTK do
            fixed_opts: fixed_opts,
            residual_opts: residual_opts,
            receiver_antenna_corrections: rust_receiver_antenna_corrections_term(receiver_antenna_corrections),
-           apply_troposphere: apply_troposphere
+           apply_troposphere: apply_troposphere,
+           wide_lane: wide_lane_options_term(wide_lane),
+           cycle_slip: dual_cycle_slip_config_term(cycle_slip),
+           min_ambiguity_epochs: CoreDefaults.option(opts, :min_ambiguity_epochs, :rtk, :min_ambiguity_epochs)
          },
          weights: weights,
          preprocessing: %{}
        }}
+    end
+  end
+
+  defp rinex_cycle_slip(opts) do
+    case Map.get(opts, :cycle_slip) do
+      off when off in [nil, false] -> {:ok, off}
+      _stated -> rinex_nested_options(opts, :cycle_slip)
     end
   end
 
@@ -2479,7 +2532,7 @@ defmodule Sidereon.GNSS.RTK do
       phase_sigma_m: CoreDefaults.get(:rtk, :phase_sigma_m),
       stochastic_model: :simple,
       elevation_weighting?: false,
-      sagnac?: true
+      sagnac?: CoreDefaults.get(:rtk, :sagnac)
     }
   end
 
@@ -2528,8 +2581,10 @@ defmodule Sidereon.GNSS.RTK do
        %{
          signal_pairs: signal_pairs,
          max_epochs: Map.get(arc_options, :max_epochs),
-         min_common_satellites: Map.get(arc_options, :min_common_satellites, 4),
-         include_prediction_time: Map.get(arc_options, :include_prediction_time, true)
+         min_common_satellites:
+           CoreDefaults.option(arc_options, :min_common_satellites, :rtk_rinex_arc, :min_common_satellites),
+         include_prediction_time:
+           CoreDefaults.option(arc_options, :include_prediction_time, :rtk_rinex_arc, :include_prediction_time)
        }}
     end
   end
@@ -2543,8 +2598,10 @@ defmodule Sidereon.GNSS.RTK do
        %{
          signal_pairs: signal_pairs,
          max_epochs: Map.get(arc_options, :max_epochs),
-         min_common_satellites: Map.get(arc_options, :min_common_satellites, 4),
-         include_prediction_time: Map.get(arc_options, :include_prediction_time, true)
+         min_common_satellites:
+           CoreDefaults.option(arc_options, :min_common_satellites, :rtk_rinex_arc, :min_common_satellites),
+         include_prediction_time:
+           CoreDefaults.option(arc_options, :include_prediction_time, :rtk_rinex_arc, :include_prediction_time)
        }}
     end
   end
@@ -2984,7 +3041,7 @@ defmodule Sidereon.GNSS.RTK do
     with {:ok, stochastic} <- direct_stochastic(Map.get(model, :stochastic_model, Map.get(model, :stochastic, :simple))),
          {:ok, elevation_weighting?} <-
            direct_boolean(Map.get(model, :elevation_weighting?, Map.get(model, :elevation_weighting, false))),
-         {:ok, sagnac?} <- direct_boolean(Map.get(model, :sagnac?, Map.get(model, :sagnac, true))) do
+         {:ok, sagnac?} <- direct_boolean(sagnac?(model)) do
       {:ok,
        {
          OptionKeys.required!(model, :code_sigma_m) / 1.0,
@@ -3003,7 +3060,7 @@ defmodule Sidereon.GNSS.RTK do
            direct_stochastic_atom(Map.get(model, :stochastic_model, Map.get(model, :stochastic, :simple))),
          {:ok, elevation_weighting?} <-
            direct_boolean(Map.get(model, :elevation_weighting?, Map.get(model, :elevation_weighting, false))),
-         {:ok, sagnac?} <- direct_boolean(Map.get(model, :sagnac?, Map.get(model, :sagnac, true))) do
+         {:ok, sagnac?} <- direct_boolean(sagnac?(model)) do
       {:ok,
        %{
          code_sigma_m: OptionKeys.required!(model, :code_sigma_m) / 1.0,
@@ -3197,23 +3254,25 @@ defmodule Sidereon.GNSS.RTK do
       wavelengths_m: arc_float_pairs(OptionKeys.required!(config, :wavelengths_m)),
       offsets_m: arc_float_pairs(OptionKeys.required!(config, :offsets_m)),
       update_opts: arc_update_opts_term(OptionKeys.required!(config, :update_opts)),
-      preprocessing: arc_preprocessing_term(Map.get(config, :preprocessing, %{})),
+      preprocessing: arc_preprocessing_term(Map.get(config, :preprocessing, %{}), config),
       receiver_antenna_corrections:
         rust_receiver_antenna_corrections_term(Map.get(config, :receiver_antenna_corrections))
     }
   end
 
-  defp arc_preprocessing_term(preprocessing) do
+  defp arc_preprocessing_term(preprocessing, config) do
     preprocessing = config_map(preprocessing || %{})
+    policy = CoreDefaults.option(preprocessing, :cycle_slip, :rtk_preprocessing, :cycle_slip)
 
     %{
-      cycle_slip: arc_cycle_slip_policy_term(Map.get(preprocessing, :cycle_slip)),
+      min_ambiguity_epochs: CoreDefaults.option(config, :min_ambiguity_epochs, :rtk, :min_ambiguity_epochs),
+      cycle_slip: arc_cycle_slip_policy_term(policy),
       hatch_window_cap: Map.get(preprocessing, :hatch_window_cap),
       elevation_mask_deg: arc_float_or_nil(Map.get(preprocessing, :elevation_mask_deg))
     }
   end
 
-  defp arc_cycle_slip_policy_term(nil), do: nil
+  defp arc_cycle_slip_policy_term(off) when off in [false, :none], do: nil
   defp arc_cycle_slip_policy_term(:error), do: "error"
   defp arc_cycle_slip_policy_term(:drop_satellite), do: "drop_satellite"
   defp arc_cycle_slip_policy_term(:split_arc), do: "split_arc"
@@ -3236,9 +3295,11 @@ defmodule Sidereon.GNSS.RTK do
       OptionKeys.required!(model, :phase_sigma_m) / 1.0,
       model |> Map.get(:stochastic_model, Map.get(model, :stochastic, :simple)) |> option_label(),
       Map.get(model, :elevation_weighting?, Map.get(model, :elevation_weighting, false)),
-      Map.get(model, :sagnac?, Map.get(model, :sagnac, true))
+      sagnac?(model)
     }
   end
+
+  defp sagnac?(model), do: CoreDefaults.option(model, [:sagnac?, :sagnac], :rtk, :sagnac)
 
   defp arc_update_opts_term(opts) do
     opts = config_map(opts)
@@ -3466,9 +3527,12 @@ defmodule Sidereon.GNSS.RTK do
     * `:reference_satellite_id` - reference satellite for the second
       difference: a satellite id binary (single-system data only) or a
       per-system map covering every observed system. When omitted, each
-      system's lexicographically first common satellite is selected
-      deterministically. Non-reference satellites difference against their own
+      system's common satellite with the highest of the `:elevations` is
+      selected, and without `:elevations` the lexicographically first one, which
+      can be a low one. Non-reference satellites difference against their own
       system's reference.
+    * `:elevations` - `%{satellite_id => elevation}` in any one unit, one for each
+      common satellite. Of equal elevations the lower satellite id is taken
 
   Returns `{:ok, result}` or a tagged error. At least two common satellites are
   required so one non-reference double difference can be produced.
@@ -3485,8 +3549,9 @@ defmodule Sidereon.GNSS.RTK do
          {:ok, rover} <-
            normalize_observation_terms(rover_observations, :invalid_rover_observations),
          {:ok, reference} <- double_difference_reference_term(opts),
+         {:ok, elevations} <- double_difference_elevations(opts),
          {:ok, {reference_report, dds, dropped}} <-
-           NIF.rtk_double_differences(base, rover, reference) do
+           NIF.rtk_double_differences(base, rover, reference, elevations) do
       {:ok,
        %{
          reference_satellite_id: decode_rtk_reference_report(reference_report),
@@ -3518,6 +3583,29 @@ defmodule Sidereon.GNSS.RTK do
     |> case do
       {:ok, terms} -> {:ok, Enum.reverse(terms)}
       {:error, _reason} = err -> err
+    end
+  end
+
+  # A stated reference leaves no choice to the elevations.
+  defp double_difference_elevations(opts) do
+    case Keyword.get(opts, :elevations) do
+      nil ->
+        {:ok, nil}
+
+      elevations when is_map(elevations) ->
+        cond do
+          Keyword.get(opts, :reference_satellite_id) != nil ->
+            {:error, {:unsupported_option, :elevations}}
+
+          Enum.all?(elevations, fn {satellite, value} -> is_binary(satellite) and is_number(value) end) ->
+            {:ok, Enum.map(elevations, fn {satellite, value} -> {satellite, value / 1.0} end)}
+
+          true ->
+            {:error, {:invalid_option, :elevations}}
+        end
+
+      _other ->
+        {:error, {:invalid_option, :elevations}}
     end
   end
 
@@ -3632,10 +3720,16 @@ defmodule Sidereon.GNSS.RTK do
     %{
       base_m: arc_vec3(OptionKeys.required!(config, :base_m)),
       reference: arc_reference_term(OptionKeys.required!(config, :reference)),
-      min_epochs: OptionKeys.required!(options, :min_epochs),
-      tolerance_cycles: OptionKeys.required!(options, :tolerance_cycles) / 1.0,
-      skip_short_fragments: OptionKeys.required!(options, :skip_short_fragments),
+      options: wide_lane_options_term(options),
       cycle_slip: dual_cycle_slip_config_term(Map.get(config, :cycle_slip))
+    }
+  end
+
+  defp wide_lane_options_term(options) do
+    %{
+      min_epochs: CoreDefaults.option(options, :min_epochs, :wide_lane, :min_epochs),
+      tolerance_cycles: CoreDefaults.option(options, :tolerance_cycles, :wide_lane, :tolerance_cycles) / 1.0,
+      skip_short_fragments: CoreDefaults.option(options, :skip_short_fragments, :wide_lane, :skip_short_fragments)
     }
   end
 
@@ -3650,24 +3744,19 @@ defmodule Sidereon.GNSS.RTK do
     }
   end
 
-  # On unless stated, in a map as in the struct.
-  defp apply_troposphere(config) do
-    case Map.get(config, :apply_troposphere) do
-      nil -> true
-      value -> value
-    end
-  end
+  defp apply_troposphere(config), do: CoreDefaults.option(config, :apply_troposphere, :rtk, :apply_troposphere)
 
   defp wide_lane_options(%{options: options}) when not is_nil(options), do: config_map(options)
   defp wide_lane_options(config), do: config
 
-  defp dual_cycle_slip_config_term(nil), do: nil
+  defp dual_cycle_slip_config_term(nil), do: dual_cycle_slip_config_term(%{})
+  defp dual_cycle_slip_config_term(false), do: nil
 
   defp dual_cycle_slip_config_term(config) when is_map(config) do
     config = config_map(config)
 
     %{
-      policy: arc_cycle_slip_policy_term(Map.get(config, :policy)),
+      policy: arc_cycle_slip_policy_term(CoreDefaults.option(config, :policy, :dual_cycle_slip, :policy)),
       gf_threshold_m: CoreDefaults.option(config, :gf_threshold_m, :cycle_slip, :gf_threshold_m) / 1.0,
       mw_threshold_cycles: CoreDefaults.option(config, :mw_threshold_cycles, :cycle_slip, :mw_threshold_cycles) / 1.0,
       min_arc_gap_s: CoreDefaults.option(config, :min_arc_gap_s, :cycle_slip, :min_arc_gap_s) / 1.0

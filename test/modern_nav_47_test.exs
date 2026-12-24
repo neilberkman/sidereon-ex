@@ -488,6 +488,7 @@ defmodule Sidereon.ModernNav47Test do
           initial_guess: guess,
           ionosphere: false,
           troposphere: true,
+          troposphere_model: :rtklib,
           pseudorange_code: code
         )
 

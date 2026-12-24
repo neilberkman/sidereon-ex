@@ -43,7 +43,7 @@ defmodule Sidereon.StatedSolveLimitsTest do
      opts: [initial_guess: first.initial_guess]}
   end
 
-  test "the exclusion solves apply the limits and refuse the start search", ctx do
+  test "the exclusion solves apply the limits and the start search", ctx do
     for source <- [ctx.nav, ctx.sp3], fun <- [&QC.fde/4, &QC.robust_fde/4] do
       assert {:ok, _} = fun.(source, ctx.rows, @epoch, ctx.opts)
 
@@ -52,10 +52,12 @@ defmodule Sidereon.StatedSolveLimitsTest do
         refute match?({:invalid_option, _}, reason)
       end
 
-      assert fun.(source, ctx.rows, @epoch, [coarse_search: 16] ++ ctx.opts) ==
-               {:error, {:unsupported_option, :coarse_search}}
-
-      assert {:ok, _} = fun.(source, ctx.rows, @epoch, [coarse_search: false] ++ ctx.opts)
+      search = &fun.(source, ctx.rows, @epoch, &1)
+      assert {:ok, %{solution: found}} = search.(coarse_search: 16)
+      assert {:ok, %{solution: fix}} = search.(ctx.opts)
+      assert distance_m(found.position, fix.position) < 1.0e-2
+      assert search.([coarse_search: false] ++ ctx.opts) == search.(ctx.opts)
+      assert search.(coarse_search: 0) == {:error, {:invalid_option, :coarse_search}}
     end
   end
 
@@ -66,11 +68,17 @@ defmodule Sidereon.StatedSolveLimitsTest do
 
     assert {:ok, _} = solve.([])
 
-    for {key, _value} = option <- @unmet ++ [coarse_search: true, robust: true] do
-      assert solve.([option]) == {:error, {:unsupported_option, key}}
+    for limit <- @unmet do
+      assert {:error, reason} = solve.([limit])
+      refute match?({kind, _} when kind in [:invalid_option, :unsupported_option], reason)
     end
 
-    for {key, _value} = option <- [klobuchar_alpha: {1.0e-8, 0.0, 0.0, 0.0}, pressure_hpa: 1013.0, troposphere: true] do
+    for {key, _value} = option <- [
+          robust: true,
+          klobuchar_alpha: {1.0e-8, 0.0, 0.0, 0.0},
+          pressure_hpa: 1013.0,
+          troposphere: true
+        ] do
       assert solve.([option]) == {:error, {:unsupported_option, key}}
     end
 
@@ -78,13 +86,17 @@ defmodule Sidereon.StatedSolveLimitsTest do
     assert {:ok, _} = solve.(huber: true)
   end
 
-  test "the fallback solve refuses what the core does not take", ctx do
+  test "the fallback solve applies the limits and the start search", ctx do
     solve = &Positioning.solve_with_fallback([ctx.sp3], ctx.nav, ctx.rows, @epoch, &1 ++ ctx.opts)
     assert {:ok, _} = solve.([])
 
-    for {key, _value} = option <- @unmet ++ [coarse_search: 8, robust: true] do
-      assert solve.([option]) == {:error, {:unsupported_option, key}}
+    for limit <- @unmet do
+      assert {:error, reason} = solve.([limit])
+      refute match?({kind, _} when kind in [:invalid_option, :unsupported_option], reason)
     end
+
+    assert {:ok, _} = solve.(coarse_search: 8)
+    assert solve.(robust: true) == {:error, {:unsupported_option, :robust}}
   end
 
   test "the fallback solve reweights as the plain solve does", ctx do
@@ -150,10 +162,27 @@ defmodule Sidereon.StatedSolveLimitsTest do
 
     assert {:ok, _} = solve.([], [])
 
-    for {key, _value} = option <- @unmet ++ [coarse_search: 8, robust: true] do
-      assert solve.([option], []) == {:error, {:unsupported_option, key}}
-      assert solve.([], [option]) == {:error, {:unsupported_option, key}}
+    for limit <- @unmet do
+      assert {:error, reason} = solve.([limit], [])
+      refute match?({kind, _} when kind in [:invalid_option, :unsupported_option], reason)
     end
+
+    # They hold for the solve of all epochs, which takes them from an epoch too.
+    for {key, _value} = option <- @unmet ++ [coarse_search: 8] do
+      assert solve.([], [option]) == solve.([option], [])
+      assert solve.([{key, 9.0e6}], [option]) == {:error, {:unsupported_option, key}}
+    end
+
+    assert {:ok, _} = StaticPositioning.solve(ctx.sp3, [{ctx.rows, @epoch}], coarse_search: 8)
+
+    assert solve.([robust: true], []) == {:error, {:unsupported_option, :robust}}
+    assert solve.([], robust: true) == {:error, {:unsupported_option, :robust}}
+
+    assert {:ok, scipy} = solve.([subproblem: :scipy], [])
+    assert {:ok, minpack} = solve.([subproblem: :minpack_lmpar], [])
+    assert solve.([], []) == {:ok, minpack}
+    assert distance_m(scipy.position, minpack.position) < 1.0e-3
+    assert solve.([subproblem: :other], []) == {:error, {:invalid_option, :subproblem}}
 
     # Values that hold for all epochs: an epoch may state them, not change them.
     default = CoreDefaults.get(:positioning, :troposphere_model)
@@ -184,6 +213,8 @@ defmodule Sidereon.StatedSolveLimitsTest do
 
     assert solve.([], initial_position: {x, y, z}) == solve.([], [])
   end
+
+  defp distance_m(a, b), do: :math.sqrt((a.x_m - b.x_m) ** 2 + (a.y_m - b.y_m) ** 2 + (a.z_m - b.z_m) ** 2)
 
   defp solved(source, ctx, opts) do
     assert {:ok, solution} = Positioning.solve(source, ctx.rows, @epoch, opts ++ ctx.opts)

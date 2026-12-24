@@ -20,12 +20,23 @@ defmodule Sidereon.GeoidTest do
 
   test "built-in grid returns documented node undulations (radians)" do
     expected = CoreGolden.load("defaults.json")["geodesy"]["equator_m"]
-    assert [Geoid.undulation(0.0, 0.0), Geoid.undulation(0.0, :math.pi() / 2.0)] === CoreGolden.f(expected)
+    quarter = :math.pi() / 2.0
+    assert [Geoid.coarse_undulation(0.0, 0.0), Geoid.coarse_undulation(0.0, quarter)] === CoreGolden.f(expected)
+    assert Geoid.coarse_undulations([{0.0, 0.0}, {0.0, quarter}]) === CoreGolden.f(expected)
+    assert Geoid.coarse_undulations_deg([{0.0, 0.0}, {0.0, 90.0}]) === CoreGolden.f(expected)
+  end
+
+  test "a lookup without a grid reads the EGM96 1-degree grid" do
+    assert_in_delta Geoid.undulation(0.0, 0.0), 17.16, 1.0e-9
+    refute Geoid.undulation(0.0, 0.0) == Geoid.coarse_undulation(0.0, 0.0)
+    assert Geoid.undulation(0.4, 1.3) === Geoid.egm96_undulation(0.4, 1.3)
   end
 
   test "orthometric and ellipsoidal height conversions invert each other" do
-    assert_in_delta Geoid.orthometric_height_m(117.0, 0.0, 0.0), 100.0, 1.0e-12
-    assert_in_delta Geoid.ellipsoidal_height_m(100.0, 0.0, 0.0), 117.0, 1.0e-12
+    assert_in_delta Geoid.coarse_orthometric_height_m(117.0, 0.0, 0.0), 100.0, 1.0e-12
+    assert_in_delta Geoid.coarse_ellipsoidal_height_m(100.0, 0.0, 0.0), 117.0, 1.0e-12
+    height = Geoid.orthometric_height_m(117.0, 0.5, 0.5)
+    assert_in_delta Geoid.ellipsoidal_height_m(height, 0.5, 0.5), 117.0, 1.0e-12
   end
 
   test "load_grid parses a text grid and interpolates" do

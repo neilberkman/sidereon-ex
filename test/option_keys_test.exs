@@ -59,8 +59,8 @@ defmodule Sidereon.OptionKeysTest do
   # Options whose documentation gives `nil` a meaning of its own: it switches the
   # check off. Those of the continuity hold in `:verify_continuity` of a merge too.
   @nil_has_a_meaning %{
-    {SP3, :check_continuity} => [:orbit_class, :residual_tolerance_m],
-    {SP3, :continuity_verdict} => [:orbit_class, :residual_tolerance_m],
+    {SP3, :check_continuity} => [:orbit_class, :orbit_residual_tolerance, :residual_tolerance_m],
+    {SP3, :continuity_verdict} => [:orbit_class, :orbit_residual_tolerance, :residual_tolerance_m],
     {SatelliteEvents, :sp3_orbit_events} => [:product_disagreement_bound_m, :hold_out_tolerance_m, :gap_fit]
   }
 

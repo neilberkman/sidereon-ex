@@ -377,7 +377,7 @@ defmodule Sidereon do
                 float_cycles,
                 covariance,
                 radius \\ 1,
-                candidate_limit \\ 200_000,
+                candidate_limit \\ Sidereon.CoreDefaults.get(:bounded_search, :candidate_limit),
                 ratio_threshold \\ 3.0
               ),
               to: Sidereon.ILS

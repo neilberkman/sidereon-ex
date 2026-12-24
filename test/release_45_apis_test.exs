@@ -216,7 +216,7 @@ defmodule Sidereon.Release45ApisTest do
       gravity = ZonalHarmonics.earth()
 
       {:ok, orbit} =
-        EcksteinHechlerPropagator.from_mean_elements(
+        EcksteinHechlerPropagator.from_mean_elements_with_terms(
           0.0,
           %CircularElements{
             a_km: 26_560.0,
@@ -226,7 +226,8 @@ defmodule Sidereon.Release45ApisTest do
             raan_rad: 0.0,
             mean_latitude_argument_rad: 0.0
           },
-          gravity
+          gravity,
+          :orekit
         )
 
       trajectory = Trajectory.from_eckstein_hechler(orbit)
@@ -287,8 +288,9 @@ defmodule Sidereon.Release45ApisTest do
         {"auto", [forces: [:twobody], estimator: :auto]},
         {"normalized_qr", [forces: [:twobody], estimator: :normalized_qr]},
         {"trust_region_owned_gaussian_first_tie",
-         %{OrbitFitOptions.trust_region(:owned_gaussian_first_tie) | forces: [:twobody]}},
-        {"trust_region_nalgebra_lu", %{OrbitFitOptions.trust_region(:nalgebra_lu) | forces: [:twobody]}}
+         %{OrbitFitOptions.trust_region(:owned_gaussian_first_tie) | forces: [:twobody], integrator: :dp54}},
+        {"trust_region_nalgebra_lu",
+         %{OrbitFitOptions.trust_region(:nalgebra_lu) | forces: [:twobody], integrator: :dp54}}
       ]
 
       for {key, opts} <- cases do

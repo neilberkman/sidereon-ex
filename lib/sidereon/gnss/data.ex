@@ -35,6 +35,7 @@ defmodule Sidereon.GNSS.Data do
   use Sidereon.Validation.OptionKeys
 
   alias Sidereon.CCSDS.Error
+  alias Sidereon.CoreDefaults
   alias Sidereon.Format.OMM
   alias Sidereon.Format.TLE
   alias Sidereon.GNSS.ArchiveCompression
@@ -42,20 +43,20 @@ defmodule Sidereon.GNSS.Data do
   alias Sidereon.GNSS.Data.Catalog.CatalogError
   alias Sidereon.GNSS.Distribution
   alias Sidereon.GNSS.Distribution.ProductIdentity
+  alias Sidereon.GNSS.DownloadPolicy
   alias Sidereon.GNSS.FtpClient
+  alias Sidereon.GNSS.OrbitResidualTolerance
   alias Sidereon.GNSS.SP3
   alias Sidereon.NIF
   alias Sidereon.NifCall
   alias Sidereon.SpaceWeather
   alias Sidereon.UtcDateTime
+  alias Sidereon.Validation.Numbers
   alias Sidereon.Validation.OptionKeys
   alias Sidereon.Validation.Terms
 
   @default_max_compressed_bytes 64 * 1024 * 1024
   @default_max_decompressed_bytes 500 * 1024 * 1024
-  @default_timeout_s 30.0
-  @default_retries 3
-  @default_backoff_s 0.5
   @gp_formats [:tle, :three_line, :two_line, :xml, :kvn, :json, :json_pretty, :csv]
   @merge_option_keys [
     :systems,
@@ -98,6 +99,37 @@ defmodule Sidereon.GNSS.Data do
   @merged_sp3_keys [:sources, :sample, :issue, :catalog_variants, :on_center_error, :common_issue] ++
                      @merge_option_keys ++ @exact_keys
   @gp_selectors [:group, :catalog_number, :international_designator, :name, :special]
+
+  @max_u64 18_446_744_073_709_551_615
+
+  @typedoc """
+  Result of `prune_exact_cache/1`. `:bytes_before` and `:bytes_after` count committed
+  entries, `:bytes_retired` those retired by this call, `:bytes_removed` what it
+  deleted from disk. `:bytes_over_limit` remains because entries were skipped or
+  failed, `:bytes_uncommitted` is on disk in entries that are not committed.
+  """
+  @type prune_report :: %{
+          dry_run: boolean(),
+          entries_seen: non_neg_integer(),
+          bytes_before: non_neg_integer(),
+          bytes_after: non_neg_integer(),
+          bytes_retired: non_neg_integer(),
+          bytes_removed: non_neg_integer(),
+          bytes_over_limit: non_neg_integer(),
+          bytes_uncommitted: non_neg_integer(),
+          items: [
+            %{
+              relative_path: String.t(),
+              source: String.t(),
+              bytes: non_neg_integer(),
+              committed_at: DateTime.t() | nil,
+              reason: :age | :total_size | :abandoned | :other,
+              action: :retired | :removed | :skipped_locked | :skipped_in_flight | :skipped_changed | :failed | :other,
+              detail: String.t() | nil
+            }
+          ],
+          untouched: [%{relative_path: String.t(), detail: String.t()}]
+        }
 
   @type error_reason ::
           CatalogError.t()
@@ -321,6 +353,68 @@ defmodule Sidereon.GNSS.Data do
   @spec default_cache_dir(:gnss | :terrain) :: String.t()
   def default_cache_dir(kind) when kind in [:gnss, :terrain] do
     Path.join(user_cache_root(), Atom.to_string(kind))
+  end
+
+  @doc """
+  Removes committed entries of the exact-product cache by age and total size.
+
+  Options:
+
+    * `:cache_dir` - the cache root of the exact fetch functions, by default
+      `default_cache_dir/0`;
+    * `:max_age_s` - selects the entries committed at least this long ago;
+    * `:max_total_bytes` - then selects the oldest entries until the rest has at
+      most this many bytes;
+    * `:path_grace_s` - how long the files of a removed entry stay on disk for
+      callers that hold only their path, by default one hour;
+    * `:dry_run` - makes the same selection and changes nothing, by default `false`.
+
+  Without `:max_age_s` and `:max_total_bytes` the result is `{:error, :no_limit}`.
+  A selected entry is retired first: new fetches miss it, and the first prune after
+  `:path_grace_s` deletes its files. The age is that of the commit, not of the last
+  use. Entries that another process has locked or is fetching are skipped.
+
+  Only `products/v1/<source>/<family>/<key>` below the root is read; other paths
+  stay and are listed under `:untouched`.
+  """
+  @spec prune_exact_cache(keyword()) :: {:ok, prune_report()} | {:error, term()}
+  @option_keys [:cache_dir, :max_age_s, :max_total_bytes, :path_grace_s, :dry_run]
+  def prune_exact_cache(opts) do
+    dry_run = CoreDefaults.option(opts, :dry_run, :cache_prune, :dry_run)
+    max_bytes = Keyword.get(opts, :max_total_bytes)
+
+    with {:ok, max_age_s} <- prune_seconds(Keyword.get(opts, :max_age_s), :max_age_s),
+         :ok <-
+           prune_valid(is_nil(max_bytes) or (is_integer(max_bytes) and max_bytes in 0..@max_u64), :max_total_bytes),
+         {:ok, grace_s} <-
+           prune_seconds(CoreDefaults.option(opts, :path_grace_s, :cache_prune, :path_grace_s), :path_grace_s),
+         :ok <- prune_valid(is_boolean(dry_run), :dry_run),
+         {:ok, report} <-
+           NIF.data_exact_cache_prune(resolve_cache_dir(opts, :gnss), max_age_s, max_bytes, grace_s, dry_run) do
+      {:ok, Map.update!(report, :items, fn items -> Enum.map(items, &prune_item/1) end)}
+    end
+  end
+
+  defp prune_seconds(nil, _key), do: {:ok, nil}
+  defp prune_seconds(value, key), do: Numbers.finite_float(value, on_error: fn _ -> {:invalid_option, key} end)
+
+  defp prune_valid(true, _key), do: :ok
+  defp prune_valid(false, key), do: {:error, {:invalid_option, key}}
+
+  @prune_labels Map.new(
+                  [:age, :total_size, :abandoned] ++
+                    [:retired, :removed, :skipped_locked, :skipped_in_flight, :skipped_changed, :failed] ++ [:other],
+                  &{Atom.to_string(&1), &1}
+                )
+
+  defp prune_item(item) do
+    {committed_at, item} = Map.pop!(item, :committed_at_unix_us)
+
+    Map.merge(item, %{
+      committed_at: committed_at && DateTime.from_unix!(committed_at, :microsecond),
+      reason: Map.fetch!(@prune_labels, item.reason),
+      action: Map.fetch!(@prune_labels, item.action)
+    })
   end
 
   @doc """
@@ -773,8 +867,11 @@ defmodule Sidereon.GNSS.Data do
   defp attach_gp_cache_path(result, _path), do: result
 
   defp fetch_catalog_response(url, opts, parse, gp?, redirects, attempt, verified_path) do
-    retries = Keyword.get(opts, :retries, @default_retries)
+    with {:ok, attempts} <- DownloadPolicy.attempts(opts),
+         do: fetch_catalog_response(url, opts, parse, gp?, redirects, attempt, attempts, verified_path)
+  end
 
+  defp fetch_catalog_response(url, opts, parse, gp?, redirects, attempt, attempts, verified_path) do
     response =
       try do
         case Keyword.get(opts, :http_client) do
@@ -814,21 +911,22 @@ defmodule Sidereon.GNSS.Data do
 
           _ when status in 300..399 ->
             with {:ok, target} <- redirect_url(url, status, headers, redirects) do
-              fetch_catalog_response(target, opts, parse, gp?, redirects + 1, attempt, verified_path)
+              fetch_catalog_response(target, opts, parse, gp?, redirects + 1, attempt, attempts, verified_path)
             end
 
-          _ when (status in [408, 429] or status >= 500) and attempt < retries ->
-            sleep_backoff(opts, attempt)
-            fetch_catalog_response(url, opts, parse, gp?, redirects, attempt + 1, verified_path)
-
           _ ->
-            {:error, {:http_status, status, url}}
+            if attempt < attempts and DownloadPolicy.retryable_status?(status) do
+              DownloadPolicy.sleep(opts, attempt)
+              fetch_catalog_response(url, opts, parse, gp?, redirects, attempt + 1, attempts, verified_path)
+            else
+              {:error, {:http_status, status, url}}
+            end
         end
 
       {:error, {:network, _}} = error ->
-        if attempt < Keyword.get(opts, :retries, @default_retries) do
-          sleep_backoff(opts, attempt)
-          fetch_catalog_response(url, opts, parse, gp?, redirects, attempt + 1, verified_path)
+        if attempt < attempts do
+          DownloadPolicy.sleep(opts, attempt)
+          fetch_catalog_response(url, opts, parse, gp?, redirects, attempt + 1, attempts, verified_path)
         else
           error
         end
@@ -1696,10 +1794,8 @@ defmodule Sidereon.GNSS.Data do
   def fetch_merged_sp3(target, centers, opts) when is_list(centers) do
     normalized_centers = Enum.map(centers, &normalize_code/1)
 
-    # The merge and its input identity both run after every fetch. A policy
-    # rejected by the facade's own checks is refused before any product is
-    # fetched; the core validates exact interval ticks and continuity options
-    # when the identity or merge is constructed.
+    # The merge and its input identity both run after every fetch, so a policy
+    # that they would refuse is refused before any product is fetched.
     with :ok <- validate_centers(normalized_centers),
          :ok <- validate_center_error_policy(Keyword.get(opts, :on_center_error, :stop)),
          {:ok, _sources} <- Distribution.catalog_sources(Keyword.get(opts, :sources)),
@@ -3136,12 +3232,10 @@ defmodule Sidereon.GNSS.Data do
 
   defp persisted_verify_continuity(value) when is_map(value) do
     context = {:merge_policy, :verify_continuity}
-    has_max_speed? = Map.has_key?(value, :max_speed_m_s) or Map.has_key?(value, "max_speed_m_s")
-
-    fields =
-      if has_max_speed?,
-        do: [:orbit_class, :max_speed_m_s, :residual_tolerance_m, :gap_threshold_factor],
-        else: [:orbit_class, :residual_tolerance_m, :gap_threshold_factor]
+    # Written only for an explicit speed bound and for a tolerance that follows the
+    # orbit, so the other policies keep their fields.
+    optional = Enum.filter([:max_speed_m_s, :orbit_residual_tolerance], &has_field?(value, &1))
+    fields = [:orbit_class, :residual_tolerance_m, :gap_threshold_factor] ++ optional
 
     with {:ok, values} <- exact_fields(value, fields, context),
          {:ok, orbit_class} <- persisted_orbit_class(values.orbit_class),
@@ -3149,43 +3243,44 @@ defmodule Sidereon.GNSS.Data do
          :ok <- optional_nonnegative_float(max_speed, {context, :max_speed_m_s}),
          :ok <- persisted_speed_bound_consistency(orbit_class, max_speed),
          :ok <- optional_nonnegative_float(values.residual_tolerance_m, {context, :residual_tolerance_m}),
+         {:ok, orbit_tolerance} <- persisted_orbit_tolerance(values),
          :ok <- persisted_gap_threshold_factor(values.gap_threshold_factor) do
-      opts =
-        if is_nil(max_speed) do
-          [
-            orbit_class: orbit_class,
-            residual_tolerance_m: values.residual_tolerance_m,
-            gap_threshold_factor: values.gap_threshold_factor
-          ]
-        else
-          [
-            max_speed_m_s: max_speed,
-            residual_tolerance_m: values.residual_tolerance_m,
-            gap_threshold_factor: values.gap_threshold_factor
-          ]
-        end
+      speed = if is_nil(max_speed), do: [orbit_class: orbit_class], else: [max_speed_m_s: max_speed]
+
+      tolerance =
+        if orbit_tolerance,
+          do: [orbit_residual_tolerance: orbit_tolerance],
+          else: [residual_tolerance_m: values.residual_tolerance_m]
 
       policy =
-        if has_max_speed? do
-          %{
-            orbit_class: orbit_class && Atom.to_string(orbit_class),
-            max_speed_m_s: max_speed,
-            residual_tolerance_m: values.residual_tolerance_m,
-            gap_threshold_factor: values.gap_threshold_factor
-          }
-        else
-          %{
-            orbit_class: orbit_class && Atom.to_string(orbit_class),
-            residual_tolerance_m: values.residual_tolerance_m,
-            gap_threshold_factor: values.gap_threshold_factor
-          }
-        end
+        values
+        |> Map.put(:orbit_class, orbit_class && Atom.to_string(orbit_class))
+        |> Map.merge(if(orbit_tolerance, do: %{orbit_residual_tolerance: orbit_tolerance}, else: %{}))
 
-      {:ok, opts, policy}
+      {:ok, speed ++ tolerance ++ [gap_threshold_factor: values.gap_threshold_factor], policy}
     end
   end
 
   defp persisted_verify_continuity(_value), do: {:error, {:invalid_field, {:merge_policy, :verify_continuity}}}
+
+  defp has_field?(map, field), do: Map.has_key?(map, field) or Map.has_key?(map, Atom.to_string(field))
+
+  defp persisted_orbit_tolerance(%{orbit_residual_tolerance: stated, residual_tolerance_m: nil}) when is_map(stated) do
+    field = {:merge_policy, :verify_continuity, :orbit_residual_tolerance}
+    names = [:base_m, :bound_factor, :maximum_m, :built_in_limits, :systems, :satellites]
+
+    with {:ok, values} <- exact_fields(stated, names, field),
+         :ok <- nonnegative_float(values.base_m, {field, :base_m}),
+         :ok <- nonnegative_float(values.bound_factor, {field, :bound_factor}),
+         :ok <- nonnegative_float(values.maximum_m, {field, :maximum_m}) do
+      with {:error, name} <- OrbitResidualTolerance.normalize(values), do: {:error, {:invalid_field, {field, name}}}
+    end
+  end
+
+  defp persisted_orbit_tolerance(%{orbit_residual_tolerance: _stated}),
+    do: {:error, {:invalid_field, {:merge_policy, :verify_continuity, :orbit_residual_tolerance}}}
+
+  defp persisted_orbit_tolerance(_values), do: {:ok, nil}
 
   defp persisted_speed_bound_consistency(orbit_class, max_speed) when not is_nil(orbit_class) and not is_nil(max_speed),
     do: {:error, {:invalid_field, {:merge_policy, :verify_continuity, :max_speed_m_s}}}
@@ -3711,14 +3806,20 @@ defmodule Sidereon.GNSS.Data do
   defp verify_merge_continuity(nil, nil, _source_count, _policy), do: :ok
 
   defp verify_merge_continuity(report, requested, source_count, policy) when is_map(report) and is_map(requested) do
+    # `untested` names the samples counted in `residuals_skipped`. A record without it
+    # was written while such samples did not keep a product from being attested.
+    named = if has_field?(report, :untested), do: [:untested], else: []
     fields = [:defects, :attested, :pairs_checked, :residuals_checked, :residuals_skipped, :violations, :splices]
 
-    with {:ok, values} <- exact_fields(report, fields, :continuity),
+    with {:ok, values} <- exact_fields(report, fields ++ named, :continuity),
          {:ok, defects} <- verify_list(values.defects, :continuity_defects, &verify_continuity_defect/2),
-         true <- values.attested === (defects == []) || {:error, {:invalid_field, {:continuity, :attested}}},
          :ok <- nonnegative_integer(values.pairs_checked, {:continuity, :pairs_checked}),
          :ok <- nonnegative_integer(values.residuals_checked, {:continuity, :residuals_checked}),
          :ok <- nonnegative_integer(values.residuals_skipped, {:continuity, :residuals_skipped}),
+         {:ok, untested} <- verify_untested(values),
+         true <-
+           values.attested === (defects == [] and untested == []) ||
+             {:error, {:invalid_field, {:continuity, :attested}}},
          {:ok, violations} <-
            verify_list(
              values.violations,
@@ -3728,7 +3829,7 @@ defmodule Sidereon.GNSS.Data do
          true <-
            Enum.map(violations, & &1.defect) == values.defects ||
              {:error, :continuity_violation_defect_mismatch},
-         :ok <- verify_continuity_request(defects, values, requested),
+         :ok <- verify_continuity_request(defects, untested, values, requested),
          true <- is_list(values.splices) || {:error, {:invalid_field, {:continuity, :splices}}} do
       splices =
         values.violations
@@ -3746,9 +3847,11 @@ defmodule Sidereon.GNSS.Data do
   # orbit class no pair is checked and no speed-gate finding exists, and every
   # speed-gate finding states the one class bound; without a residual tolerance
   # no residual is checked or skipped and no residual finding exists, and every
-  # residual finding states the requested tolerance. The core counts each pair
+  # residual finding states the requested flat tolerance. A tolerance that follows
+  # the orbit is its base or more, and only with it is a sample not judged for its
+  # tolerance or for want of orbit limits. The core counts each pair
   # and residual it checks, so there are no more findings than checks.
-  defp verify_continuity_request(defects, values, requested) do
+  defp verify_continuity_request(defects, untested, values, requested) do
     speed = Enum.filter(defects, &(label_string(&1.kind) == "speed_bound"))
     residual = Enum.filter(defects, &(label_string(&1.kind) == "hold_out_residual"))
     tolerance = map_value(requested, :residual_tolerance_m)
@@ -3762,16 +3865,51 @@ defmodule Sidereon.GNSS.Data do
         do: speed == [] and values.pairs_checked == 0,
         else: canonical_speed_findings?(speed, orbit_class, max_speed, values.pairs_checked)
 
+    orbit_tolerance = map_value(requested, :orbit_residual_tolerance)
+
     residual_consistent =
-      if is_nil(tolerance),
-        do: residual == [] and values.residuals_checked == 0 and values.residuals_skipped == 0,
-        else:
-          length(residual) <= values.residuals_checked and
-            Enum.all?(residual, &(&1.tolerance_m === tolerance))
+      cond do
+        length(residual) > values.residuals_checked ->
+          false
+
+        orbit_tolerance != nil ->
+          Enum.all?(residual, &(&1.tolerance_m >= map_value(orbit_tolerance, :base_m)))
+
+        Enum.any?(untested, &(&1.reason in ["tolerance_above_maximum", "no_orbit_limits"])) ->
+          false
+
+        is_nil(tolerance) ->
+          values.residuals_checked == 0 and values.residuals_skipped == 0
+
+        true ->
+          Enum.all?(residual, &(&1.tolerance_m === tolerance))
+      end
 
     if speed_consistent and residual_consistent,
       do: :ok,
       else: {:error, :continuity_request_mismatch}
+  end
+
+  defp verify_untested(%{untested: samples, residuals_skipped: skipped}) when length(samples) == skipped,
+    do: verify_list(samples, :continuity_untested, &verify_untested_sample/2)
+
+  defp verify_untested(%{untested: _samples}), do: {:error, {:invalid_field, {:continuity, :untested}}}
+  defp verify_untested(_values), do: {:ok, []}
+
+  defp verify_untested_sample(sample, context) do
+    with {:ok, values} <- exact_fields(sample, [:satellite, :epoch_j2000_s, :reason, :tolerance_m], context),
+         :ok <- satellite_id(values.satellite, {context, :satellite}),
+         :ok <- finite_float(values.epoch_j2000_s, {context, :epoch_j2000_s}),
+         :ok <- optional_finite_float(values.tolerance_m, {context, :tolerance_m}),
+         reason = label_string(values.reason),
+         true <-
+           reason in ["no_prediction", "outside_nodes", "tolerance_above_maximum", "no_orbit_limits"] ||
+             {:error, {:invalid_field, {context, :reason}}},
+         true <-
+           is_nil(values.tolerance_m) == (reason != "tolerance_above_maximum") ||
+             {:error, {:invalid_field, {context, :tolerance_m}}} do
+      {:ok, %{values | reason: reason}}
+    end
   end
 
   defp canonical_speed_findings?(speed, _orbit_class, max_speed, pairs_checked) when is_float(max_speed) do
@@ -5869,32 +6007,32 @@ defmodule Sidereon.GNSS.Data do
   end
 
   defp download(url, protocol, opts) do
-    with :ok <- check_host(url, protocol) do
-      do_download(url, opts, 1)
+    with :ok <- check_host(url, protocol),
+         {:ok, attempts} <- DownloadPolicy.attempts(opts) do
+      do_download(url, opts, 1, attempts)
     end
   end
 
-  defp do_download(url, opts, attempt) do
-    retries = Keyword.get(opts, :retries, @default_retries)
-
+  defp do_download(url, opts, attempt, attempts) do
     case download_once(url, opts) do
       {:ok, body} ->
         if byte_size(body) > max_compressed_bytes(opts),
           do: {:error, {:download_size_exceeded, max_compressed_bytes(opts)}},
           else: {:ok, body}
 
-      {:error, {:http_status, status, _}} when (status in [408, 429] or status >= 500) and attempt < retries ->
-        sleep_backoff(opts, attempt)
-        do_download(url, opts, attempt + 1)
-
-      {:error, {:network, _}} when attempt < retries ->
-        sleep_backoff(opts, attempt)
-        do_download(url, opts, attempt + 1)
-
-      other ->
-        other
+      {:error, reason} = error ->
+        if attempt < attempts and retryable?(reason) do
+          DownloadPolicy.sleep(opts, attempt)
+          do_download(url, opts, attempt + 1, attempts)
+        else
+          error
+        end
     end
   end
+
+  defp retryable?({:http_status, status, _url}), do: DownloadPolicy.retryable_status?(status)
+  defp retryable?({:network, _reason}), do: true
+  defp retryable?(_reason), do: false
 
   @doc false
   # Narrow cross-layer surface for `Sidereon.GNSS.Distribution`: the exact
@@ -5946,8 +6084,7 @@ defmodule Sidereon.GNSS.Data do
   defp ftp_download_via_otp(url, opts) do
     uri = URI.parse(url)
 
-    timeout_ms =
-      opts |> Keyword.get(:timeout, Keyword.get(opts, :timeout_s, @default_timeout_s)) |> seconds_to_ms()
+    timeout_ms = DownloadPolicy.timeout_ms(opts)
 
     limit = max_compressed_bytes(opts)
 
@@ -6035,7 +6172,7 @@ defmodule Sidereon.GNSS.Data do
   end
 
   defp req_download(url, opts) do
-    timeout_ms = opts |> Keyword.get(:timeout, Keyword.get(opts, :timeout_s, @default_timeout_s)) |> seconds_to_ms()
+    timeout_ms = DownloadPolicy.timeout_ms(opts)
 
     case Req.get(
            url: url,
@@ -6338,15 +6475,6 @@ defmodule Sidereon.GNSS.Data do
       path -> to_string(path)
     end
   end
-
-  defp sleep_backoff(opts, attempt) do
-    backoff_s = Keyword.get(opts, :backoff, Keyword.get(opts, :backoff_s, @default_backoff_s))
-    Process.sleep(round(backoff_s * :math.pow(2, attempt - 1) * 1000))
-  end
-
-  defp seconds_to_ms(ms) when is_integer(ms) and ms > 1000, do: ms
-  defp seconds_to_ms(seconds) when is_number(seconds), do: round(seconds * 1000)
-  defp seconds_to_ms(_), do: round(@default_timeout_s * 1000)
 
   defp product_sample(center, product_type, date, issue, opts) do
     case Keyword.fetch(opts, :sample) do

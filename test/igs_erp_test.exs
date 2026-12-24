@@ -138,7 +138,7 @@ defmodule Sidereon.GNSS.IgsErpTest do
     assert_same_bits(hd(samples).lod_s, jpl_ref["sample0_lod_s"])
 
     assert {:ok, %Iers2010EarthOrientationProvider{} = provider} =
-             IgsErp.to_iers2010_provider(jpl, :restore_iers2010)
+             IgsErp.to_iers2010_provider(jpl, :restore_iers2010, :zero)
 
     assert {:ok, ori} =
              Iers2010EarthOrientationProvider.orientation_at_utc_mjd(provider, jpl_ref["sample0_mjd_utc"], 21_600.0)

@@ -102,14 +102,13 @@ defmodule Sidereon.PropagatorTest do
       assert dense.dense == nil
     end
 
-    test "explicit DP853 rejects dense output on the full propagation result" do
+    test "explicit DP853 gives the accepted steps for dense output and no interpolant" do
       initial = {0.0, {7000.0, 0.0, 0.0}, {0.0, 7.5, 0.0}}
       integration = %{IntegratorOptions.default() | method: :dormand_prince_853, dense_output: true}
 
-      assert {:error, %Forces.PropagationError{kind: :invalid_input, detail: %{reason: reason}}} =
-               Propagator.propagate_to_with_context(initial, 300.0, integrator: :dp54, integration: integration)
-
-      assert reason =~ "does not provide a PropagationResult dense interpolant"
+      assert {:ok, result} = Propagator.propagate_to_with_context(initial, 300.0, integration: integration)
+      assert [_, _ | _] = result.points
+      assert result.dense == nil
       assert {:ok, states} = Propagator.propagate_state(initial, [300.0], integration: integration)
 
       assert Propagator.propagate_state(initial, [300.0], integration: %{integration | dense_output: false}) ===

@@ -45,6 +45,7 @@ defmodule Sidereon.SourceLocalization.Options do
   | `gtol` | `nil` | Optional solver gradient tolerance. |
   | `max_nfev` | `nil` | Optional maximum residual evaluations. |
   | `include_influence` | `true` | Compute per-sensor leave-one-out influence diagnostics. Set to `false` to skip one full nonlinear re-solve per sensor and return an empty influence list. |
+  | `subproblem` | `nil` | Trust-region step: `:minpack_lmpar`, which `nil` also takes, or `:scipy`. The minimum is the same, the last digits differ. |
   """
 
   defstruct mode: :toa,
@@ -55,7 +56,8 @@ defmodule Sidereon.SourceLocalization.Options do
             xtol: nil,
             gtol: nil,
             max_nfev: nil,
-            include_influence: true
+            include_influence: true,
+            subproblem: nil
 
   @type solve_mode :: :toa | {:tdoa, non_neg_integer()}
   @type loss :: :linear | :huber | :soft_l1 | :cauchy | :arctan
@@ -69,7 +71,8 @@ defmodule Sidereon.SourceLocalization.Options do
           xtol: float() | nil,
           gtol: float() | nil,
           max_nfev: pos_integer() | nil,
-          include_influence: boolean()
+          include_influence: boolean(),
+          subproblem: :minpack_lmpar | :scipy | nil
         }
 end
 
@@ -288,7 +291,18 @@ defmodule Sidereon.SourceLocalization do
   alias Sidereon.SourceLocalization.SensorInfluence
   alias Sidereon.SourceLocalization.Solution
 
-  @locate_keys [:mode, :timing_sigma_s, :loss, :f_scale_s, :ftol, :xtol, :gtol, :max_nfev, :include_influence]
+  @locate_keys [
+    :mode,
+    :timing_sigma_s,
+    :loss,
+    :f_scale_s,
+    :ftol,
+    :xtol,
+    :gtol,
+    :max_nfev,
+    :include_influence,
+    :subproblem
+  ]
 
   @type source_error ::
           {:invalid_input, String.t(), String.t()}
@@ -447,9 +461,10 @@ defmodule Sidereon.SourceLocalization do
   defp options_term(%Options{} = options) do
     with {:ok, mode} <- mode_term(options.mode),
          {:ok, loss} <- loss_string(options.loss),
-         :ok <- loss_scale_in_use(options) do
+         :ok <- loss_scale_in_use(options),
+         {:ok, subproblem} <- CoreDefaults.subproblem(options) do
       {:ok,
-       {{mode, options.timing_sigma_s / 1.0, loss, options.f_scale_s / 1.0, options.include_influence},
+       {{mode, options.timing_sigma_s / 1.0, loss, options.f_scale_s / 1.0, options.include_influence, subproblem},
         {maybe_float(options.ftol), maybe_float(options.xtol), maybe_float(options.gtol), options.max_nfev}}}
     end
   end
@@ -464,7 +479,8 @@ defmodule Sidereon.SourceLocalization do
       xtol: Keyword.get(opts, :xtol),
       gtol: Keyword.get(opts, :gtol),
       max_nfev: Keyword.get(opts, :max_nfev),
-      include_influence: Keyword.get(opts, :include_influence, CoreDefaults.get(:source_location, :include_influence))
+      include_influence: Keyword.get(opts, :include_influence, CoreDefaults.get(:source_location, :include_influence)),
+      subproblem: Keyword.get(opts, :subproblem)
     })
   end
 

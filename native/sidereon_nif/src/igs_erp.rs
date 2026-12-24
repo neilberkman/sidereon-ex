@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use rustler::{Atom, Binary, Encoder, Env, NifMap, ResourceArc, Term};
 use sidereon_core::astro::frames::{Iers2010EopSample, PolarMotionSample};
+use sidereon_core::astro::time::eop::MissingFieldPolicy;
 use sidereon_core::igs_erp::{
     lunisolar_fundamental_arguments, zonal_tide_ut1r_correction, zonal_tide_ut1s_correction,
     ErpCorrelations, ErpError, ErpEvalOptions, ErpLodConvention, ErpNutationOffset,
@@ -383,10 +384,15 @@ pub(crate) struct Iers2010EopSampleTerm {
     pub xp_arcsec: f64,
     pub yp_arcsec: f64,
     pub ut1_minus_utc_s: f64,
-    pub lod_s: f64,
-    pub dx_arcsec: f64,
-    pub dy_arcsec: f64,
+    pub lod_s: Option<f64>,
+    pub dx_arcsec: Option<f64>,
+    pub dy_arcsec: Option<f64>,
     pub pole_rates_rad_s: Option<(f64, f64)>,
+}
+
+/// `None` in place of `Iers2010EopSample::MISSING`, which is a NaN.
+fn present(value: f64) -> Option<f64> {
+    (!value.is_nan()).then_some(value)
 }
 
 impl From<Iers2010EopSample> for Iers2010EopSampleTerm {
@@ -396,9 +402,9 @@ impl From<Iers2010EopSample> for Iers2010EopSampleTerm {
             xp_arcsec: s.xp_arcsec,
             yp_arcsec: s.yp_arcsec,
             ut1_minus_utc_s: s.ut1_minus_utc_s,
-            lod_s: s.lod_s,
-            dx_arcsec: s.dx_arcsec,
-            dy_arcsec: s.dy_arcsec,
+            lod_s: s.lod(),
+            dx_arcsec: present(s.dx_arcsec),
+            dy_arcsec: present(s.dy_arcsec),
             pole_rates_rad_s: s.pole_rates_rad_s.map(|[x, y]| (x, y)),
         }
     }
@@ -651,16 +657,27 @@ fn igs_erp_evaluate_at_utc_mjd<'a>(
     encode_result(env, res.map_err(|e| erp_error(env, e)))
 }
 
+fn decode_missing(label: &str) -> Result<MissingFieldPolicy, ErpError> {
+    MissingFieldPolicy::from_label(label).ok_or(ErpError::InvalidInput {
+        field: "missing_celestial_pole",
+        reason: "unknown policy",
+    })
+}
+
 #[rustler::nif(schedule = "DirtyCpu")]
 fn igs_erp_to_iers2010_eop_samples<'a>(
     env: Env<'a>,
     handle: Term<'a>,
     tide_policy: Atom,
+    missing_celestial_pole: String,
 ) -> Term<'a> {
     let res = (|| -> Result<Vec<Iers2010EopSampleTerm>, ErpError> {
         let handle = decode_handle(handle)?;
         let policy = decode_zonal_tide_policy(tide_policy)?;
-        let samples = handle.file.to_iers2010_eop_samples(policy)?;
+        let samples = handle.file.to_iers2010_eop_samples_with_policy(
+            policy,
+            decode_missing(&missing_celestial_pole)?,
+        )?;
         Ok(samples
             .into_iter()
             .map(Iers2010EopSampleTerm::from)
@@ -670,11 +687,18 @@ fn igs_erp_to_iers2010_eop_samples<'a>(
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]
-fn igs_erp_to_iers2010_provider<'a>(env: Env<'a>, handle: Term<'a>, tide_policy: Atom) -> Term<'a> {
+fn igs_erp_to_iers2010_provider<'a>(
+    env: Env<'a>,
+    handle: Term<'a>,
+    tide_policy: Atom,
+    missing_celestial_pole: String,
+) -> Term<'a> {
     let res = (|| -> Result<ResourceArc<IersProvider>, ErpError> {
         let handle = decode_handle(handle)?;
         let policy = decode_zonal_tide_policy(tide_policy)?;
-        let provider = handle.file.to_iers2010_provider(policy)?;
+        let provider = handle
+            .file
+            .to_iers2010_provider_with_policy(policy, decode_missing(&missing_celestial_pole)?)?;
         Ok(ResourceArc::new(IersProvider(Arc::new(provider))))
     })();
     encode_result(env, res.map_err(|e| erp_error(env, e)))

@@ -92,7 +92,7 @@ defmodule Sidereon.LeastSquaresTest do
       a = [[1.0, 2.0, 3.0]]
       b = [1.0]
 
-      assert {:ok, fit} = LeastSquares.least_squares(%{kind: :linear, a: a, b: b})
+      assert {:ok, fit} = LeastSquares.least_squares(%{kind: :linear, a: a, b: b}, subproblem: :scipy)
       expected = CoreGolden.load("defaults.json")["underdetermined"]
       assert fit.x === CoreGolden.f(expected["x"])
       assert fit.cost === CoreGolden.f(expected["cost"])

@@ -1567,7 +1567,12 @@ defmodule Sidereon.GNSS.SBAS do
   `:max_pdop`, `:max_gdop`, `:min_plausible_radius_m`, `:max_plausible_radius_m`
   and `:max_converged_residual_rms_m` limit the solution as in
   `Sidereon.GNSS.Positioning.solve/4`.
-  `:sbas_iono_variance_model` (`:rtklib_age_scaled` or `:do229`) overrides the
+  `:ionosphere` states whether the solve corrects the ionosphere. Left out, it does
+  so where `:sbas_iono_grid` is stated or the store has a grid of the GEO that is
+  usable at the epoch, neither expired nor withdrawn. With `ionosphere: true` and
+  no such grid the solve uses the broadcast coefficients that you state, which
+  need the option.
+  `:sbas_iono_variance_model` (`:do229` or `:rtklib_age_scaled`) overrides the
   SBAS ionosphere variance model applied during weighting, and `:sbas_iono_grid`
   accepts a `%Sidereon.GNSS.SBAS.IonoGrid{}` to supply or override the ionospheric
   grid directly. A stated grid gives the whole ionosphere, so `:klobuchar_alpha`,
@@ -1645,14 +1650,15 @@ defmodule Sidereon.GNSS.SBAS do
            Numbers.finite_float(Keyword.get(opts, :relative_humidity, Constants.surface_met_relative_humidity()),
              on_error: fn _ -> {:invalid_option, :relative_humidity} end
            ),
-         {:ok, iono?} <- Terms.boolean(Keyword.get(opts, :ionosphere, true), fn _ -> {:invalid_option, :ionosphere} end),
+         {:ok, iono?} <- sbas_ionosphere(Keyword.get(opts, :ionosphere)),
          {:ok, tropo?} <-
            Terms.boolean(Keyword.get(opts, :troposphere, false), fn _ -> {:invalid_option, :troposphere} end),
          {:ok, with_geo?} <-
-           Terms.boolean(Keyword.get(opts, :with_geodetic, true), fn _ -> {:invalid_option, :with_geodetic} end),
-         {:ok, validation_tuple} <- Positioning.validation_policy_options(opts),
-         {:ok, coarse_search_seeds} <- sbas_coarse_search_count(Keyword.get(opts, :coarse_search)),
-         {:ok, qzss_clock, troposphere_model} <- Positioning.model_options(opts, {true, false}),
+           Terms.boolean(Keyword.get(opts, :with_geodetic, CoreDefaults.get(:positioning, :with_geodetic)), fn _ ->
+             {:invalid_option, :with_geodetic}
+           end),
+         {:ok, limits, coarse_search_seeds} <- Positioning.solve_policy(opts),
+         {:ok, qzss_clock, troposphere_model} <- Positioning.model_options(opts, {opts[:sbas_iono_grid] != nil, false}),
          {:ok, iono_grid_handle, variance_model} <- sbas_iono_options(opts),
          {:ok, glonass_channels} <- Positioning.validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})),
          {:ok, t_rx_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch),
@@ -1676,22 +1682,17 @@ defmodule Sidereon.GNSS.SBAS do
         temperature,
         humidity,
         with_geo?,
-        validation_tuple,
+        limits,
         coarse_search_seeds,
         glonass_channels,
         qzss_clock,
         troposphere_model,
-        Positioning.broadcast_nequick(opts)
+        Positioning.broadcast_nequick(opts),
+        iono_grid_handle,
+        variance_model
       ]
 
-      result =
-        if is_nil(iono_grid_handle) and is_nil(variance_model) do
-          apply(NIF, :sbas_spp_solve_broadcast, args)
-        else
-          apply(NIF, :sbas_spp_solve_broadcast_with_iono_options, args ++ [iono_grid_handle, variance_model])
-        end
-
-      Decode.decode(result)
+      NIF |> apply(:sbas_spp_solve_broadcast, args) |> Decode.decode()
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sbas_spp_solve_broadcast)
@@ -1751,18 +1752,19 @@ defmodule Sidereon.GNSS.SBAS do
            Numbers.finite_float(Keyword.get(opts, :relative_humidity, Constants.surface_met_relative_humidity()),
              on_error: fn _ -> {:invalid_option, :relative_humidity} end
            ),
-         {:ok, iono?} <- Terms.boolean(Keyword.get(opts, :ionosphere, true), fn _ -> {:invalid_option, :ionosphere} end),
+         {:ok, iono?} <- sbas_ionosphere(Keyword.get(opts, :ionosphere)),
          {:ok, tropo?} <-
            Terms.boolean(Keyword.get(opts, :troposphere, false), fn _ -> {:invalid_option, :troposphere} end),
          {:ok, with_geo?} <-
-           Terms.boolean(Keyword.get(opts, :with_geodetic, true), fn _ -> {:invalid_option, :with_geodetic} end),
+           Terms.boolean(Keyword.get(opts, :with_geodetic, CoreDefaults.get(:positioning, :with_geodetic)), fn _ ->
+             {:invalid_option, :with_geodetic}
+           end),
          {:ok, civil_exact_epoch} <- sbas_exact_civil_epoch(civil_epoch),
          true <- ExactEpoch.compare(civil_exact_epoch, exact_epoch) == :equal || {:error, :epoch_label_mismatch},
          {:ok, second_of_day} <- Time.second_of_day(civil_epoch),
          {:ok, day_of_year} <- Time.day_of_year(civil_epoch),
-         {:ok, validation_tuple} <- Positioning.validation_policy_options(opts),
-         {:ok, coarse_search_seeds} <- sbas_coarse_search_count(Keyword.get(opts, :coarse_search)),
-         {:ok, qzss_clock, troposphere_model} <- Positioning.model_options(opts, {true, false}),
+         {:ok, limits, coarse_search_seeds} <- Positioning.solve_policy(opts),
+         {:ok, qzss_clock, troposphere_model} <- Positioning.model_options(opts, {opts[:sbas_iono_grid] != nil, false}),
          {:ok, iono_grid_handle, variance_model} <- sbas_iono_options(opts),
          {:ok, glonass_channels} <- Positioning.validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})) do
       args = [
@@ -1783,22 +1785,17 @@ defmodule Sidereon.GNSS.SBAS do
         temperature,
         humidity,
         with_geo?,
-        validation_tuple,
+        limits,
         coarse_search_seeds,
         glonass_channels,
         qzss_clock,
         troposphere_model,
-        Positioning.broadcast_nequick(opts)
+        Positioning.broadcast_nequick(opts),
+        iono_grid_handle,
+        variance_model
       ]
 
-      result =
-        if is_nil(iono_grid_handle) and is_nil(variance_model) do
-          apply(NIF, :sbas_spp_solve_broadcast_exact, args)
-        else
-          apply(NIF, :sbas_spp_solve_broadcast_exact_with_iono_options, args ++ [iono_grid_handle, variance_model])
-        end
-
-      Decode.decode(result)
+      NIF |> apply(:sbas_spp_solve_broadcast_exact, args) |> Decode.decode()
     else
       {:error, _reason} = error -> error
       false -> {:error, :epoch_label_mismatch}
@@ -1883,12 +1880,9 @@ defmodule Sidereon.GNSS.SBAS do
   defp validate_optional_variance_model(nil), do: {:ok, nil}
   defp validate_optional_variance_model(model), do: IonoGrid.validate_variance_model(model)
 
-  defp sbas_coarse_search_count(stated) do
-    case Positioning.coarse_search_count(stated) do
-      :invalid -> {:error, {:invalid_option, :coarse_search}}
-      count -> {:ok, count}
-    end
-  end
+  # `nil` corrects the ionosphere where there is a grid.
+  defp sbas_ionosphere(nil), do: {:ok, nil}
+  defp sbas_ionosphere(stated), do: Terms.boolean(stated, fn _ -> {:invalid_option, :ionosphere} end)
 
   defp sbas_protection(fields) do
     %SbasProtection{

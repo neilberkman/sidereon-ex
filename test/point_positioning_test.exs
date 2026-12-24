@@ -77,7 +77,8 @@ defmodule Sidereon.GNSS.PositioningTest do
     # trace did not synthesize, and lands metres from the truth; no derivation
     # in the core bounds that distance, so a truth bound here would be a fitted
     # tolerance. What this binding can establish is delegation: the same
-    # solution, to the core's agreement bound per axis.
+    # solution, to the core's agreement bound per axis. The solves were recorded
+    # with the troposphere of RTKLIB, which takes no surface values.
     test "matches the core solve of the trace inputs from the near initial guess", ctx do
       assert {:ok, %Solution{} = sol} =
                Positioning.solve(ctx.sp3, ctx.observations, @epoch,
@@ -85,9 +86,7 @@ defmodule Sidereon.GNSS.PositioningTest do
                  troposphere: true,
                  klobuchar_alpha: ctx.alpha,
                  klobuchar_beta: ctx.beta,
-                 pressure_hpa: ctx.pressure_hpa,
-                 temperature_k: ctx.temperature_k,
-                 relative_humidity: ctx.relative_humidity,
+                 troposphere_model: :rtklib,
                  initial_guess: {4_500_000.0, 500_000.0, 4_500_000.0, 0.0}
                )
 
@@ -106,9 +105,7 @@ defmodule Sidereon.GNSS.PositioningTest do
                  troposphere: true,
                  klobuchar_alpha: ctx.alpha,
                  klobuchar_beta: ctx.beta,
-                 pressure_hpa: ctx.pressure_hpa,
-                 temperature_k: ctx.temperature_k,
-                 relative_humidity: ctx.relative_humidity,
+                 troposphere_model: :rtklib,
                  initial_guess: ctx.initial_guess
                )
 
@@ -126,9 +123,7 @@ defmodule Sidereon.GNSS.PositioningTest do
                  troposphere: true,
                  klobuchar_alpha: ctx.alpha,
                  klobuchar_beta: ctx.beta,
-                 pressure_hpa: ctx.pressure_hpa,
-                 temperature_k: ctx.temperature_k,
-                 relative_humidity: ctx.relative_humidity,
+                 troposphere_model: :rtklib,
                  initial_guess: ctx.initial_guess
                )
 
@@ -222,9 +217,7 @@ defmodule Sidereon.GNSS.PositioningTest do
                  troposphere: true,
                  klobuchar_alpha: ctx.alpha,
                  klobuchar_beta: ctx.beta,
-                 pressure_hpa: ctx.pressure_hpa,
-                 temperature_k: ctx.temperature_k,
-                 relative_humidity: ctx.relative_humidity,
+                 troposphere_model: :rtklib,
                  initial_guess: {4_500_000.0, 500_000.0, 4_500_000.0, 0.0}
                )
 
@@ -294,7 +287,8 @@ defmodule Sidereon.GNSS.PositioningTest do
 
     # GPS pseudoranges synthesized from the committed broadcast NAV product with
     # the same forward model the solver inverts, for a known receiver near the
-    # ESBC station at 2020-06-25 12:00 GPST. The solve must recover that truth.
+    # ESBC station at 2020-06-25 12:00 GPST. The solve must recover that truth. The
+    # records were chosen by the rule of RTKLIB, which the tests therefore state.
     @broadcast_truth %{x_m: 3_512_900.0, y_m: 780_500.0, z_m: 5_248_700.0}
     @broadcast_obs [
       {"G07", 24_602_022.181241553},
@@ -424,7 +418,7 @@ defmodule Sidereon.GNSS.PositioningTest do
     end
 
     test "unknown clock and troposphere models are rejected before the solve" do
-      eph = Broadcast.load!(@nav_path)
+      eph = Broadcast.load!(@nav_path, selection_policy: :rtklib_nearest_reference)
 
       assert {:error, {:invalid_option, :qzss_clock}} =
                Positioning.solve(eph, @broadcast_obs, ~N[2020-06-25 12:00:00], qzss_clock: :other)
@@ -443,7 +437,7 @@ defmodule Sidereon.GNSS.PositioningTest do
     end
 
     test "recovers a known receiver from broadcast GPS pseudoranges" do
-      eph = Broadcast.load!(@nav_path)
+      eph = Broadcast.load!(@nav_path, selection_policy: :rtklib_nearest_reference)
 
       assert {:ok, %Solution{} = sol} =
                Positioning.solve(eph, @broadcast_obs, ~N[2020-06-25 12:00:00],
@@ -458,7 +452,7 @@ defmodule Sidereon.GNSS.PositioningTest do
     end
 
     test "solves a mixed GPS+Galileo set together with a per-system clock" do
-      eph = Broadcast.load!(@nav_path)
+      eph = Broadcast.load!(@nav_path, selection_policy: :rtklib_nearest_reference)
       # The 10 GPS pseudoranges plus visible Galileo sats at the same epoch,
       # synthesized with the same forward model.
       galileo = broadcast_synth(eph, ["E05", "E09", "E13"])
@@ -495,7 +489,7 @@ defmodule Sidereon.GNSS.PositioningTest do
     end
 
     test "solves a GPS+Galileo+BeiDou set, including a geostationary satellite" do
-      eph = Broadcast.load!(@nav_path)
+      eph = Broadcast.load!(@nav_path, selection_policy: :rtklib_nearest_reference)
       # GPS + Galileo + BeiDou (C05 is geostationary, C13 IGSO, C19 MEO), all
       # synthesized with the same forward model at the same epoch.
       beidou = broadcast_synth(eph, ["C05", "C13", "C19"])
@@ -522,7 +516,7 @@ defmodule Sidereon.GNSS.PositioningTest do
     end
 
     test "an ionosphere-corrected solve with a BeiDou satellite is accepted" do
-      eph = Broadcast.load!(@nav_path)
+      eph = Broadcast.load!(@nav_path, selection_policy: :rtklib_nearest_reference)
 
       observations =
         @broadcast_obs ++ [{"C05", 40_127_033.52503693}, {"C19", 23_661_671.39784395}]
@@ -556,7 +550,7 @@ defmodule Sidereon.GNSS.PositioningTest do
     end
 
     test "a too-small broadcast observation set is rejected through the broadcast path" do
-      eph = Broadcast.load!(@nav_path)
+      eph = Broadcast.load!(@nav_path, selection_policy: :rtklib_nearest_reference)
       few = Enum.take(@broadcast_obs, 3)
 
       assert {:error, {:too_few_satellites, used, required}} =
@@ -570,7 +564,7 @@ defmodule Sidereon.GNSS.PositioningTest do
     end
 
     test "a four-satellite GPS+Galileo set is too few (needs 3 + n_systems)" do
-      eph = Broadcast.load!(@nav_path)
+      eph = Broadcast.load!(@nav_path, selection_policy: :rtklib_nearest_reference)
       # Two GPS + two Galileo: four usable satellites, but a two-system solve
       # needs five (three position + one receiver clock per GNSS).
       mixed_few =

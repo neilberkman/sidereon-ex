@@ -47,13 +47,10 @@ defmodule Sidereon.GNSS.PositioningFallbackTest do
 
     {:ok,
      sp3: sp3,
-     broadcast: Broadcast.load!(@nav_path),
+     broadcast: Broadcast.load!(@nav_path, selection_policy: :rtklib_nearest_reference),
      trace_obs: trace_obs,
      trace_alpha: inputs["klobuchar_alpha"] |> Enum.map(&hex_to_float/1) |> List.to_tuple(),
      trace_beta: inputs["klobuchar_beta"] |> Enum.map(&hex_to_float/1) |> List.to_tuple(),
-     trace_pressure_hpa: hex_to_float(inputs["met"]["pressure_hpa"]),
-     trace_temperature_k: hex_to_float(inputs["met"]["temperature_k"]),
-     trace_relative_humidity: hex_to_float(inputs["met"]["relative_humidity"]),
      trace_golden: CoreGolden.load("spp_trace_L2_tropo.json")}
   end
 
@@ -63,9 +60,7 @@ defmodule Sidereon.GNSS.PositioningFallbackTest do
       troposphere: true,
       klobuchar_alpha: ctx.trace_alpha,
       klobuchar_beta: ctx.trace_beta,
-      pressure_hpa: ctx.trace_pressure_hpa,
-      temperature_k: ctx.trace_temperature_k,
-      relative_humidity: ctx.trace_relative_humidity,
+      troposphere_model: :rtklib,
       initial_guess: {4_500_000.0, 500_000.0, 4_500_000.0, 0.0}
     ]
   end

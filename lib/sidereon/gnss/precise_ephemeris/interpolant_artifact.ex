@@ -8,6 +8,8 @@ defmodule Sidereon.GNSS.PreciseEphemeris.InterpolantArtifact do
   `Sidereon.GNSS.PreciseEphemeris.Interpolant`.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.GNSS.EphemerisSource
   alias Sidereon.GNSS.PreciseEphemeris.Interpolant
   alias Sidereon.GNSS.PreciseEphemeris.StateBatch
@@ -138,18 +140,26 @@ defmodule Sidereon.GNSS.PreciseEphemeris.InterpolantArtifact do
 
   @doc """
   Evaluate states for parallel satellite and epoch arrays.
+
+  An epoch outside the records of its satellite is reported as a gap unless
+  `extrapolate: true` is given.
   """
-  @spec states_at_j2000_s(t(), [String.t()], [number()]) :: {:ok, StateBatch.t()} | {:error, term()}
-  def states_at_j2000_s(%__MODULE__{interpolant: interpolant}, satellites, epochs_j2000_s) do
-    Interpolant.states_at_j2000_s(interpolant, satellites, epochs_j2000_s)
+  @spec states_at_j2000_s(t(), [String.t()], [number()], keyword()) :: {:ok, StateBatch.t()} | {:error, term()}
+  @option_keys [:epoch_grid, :extrapolate]
+  def states_at_j2000_s(%__MODULE__{interpolant: interpolant}, satellites, epochs_j2000_s, opts \\ []) do
+    Interpolant.states_at_j2000_s(interpolant, satellites, epochs_j2000_s, opts)
   end
 
   @doc """
   Evaluate states for many satellites at one shared J2000-second epoch.
+
+  An epoch outside the records of a satellite is reported as a gap unless
+  `extrapolate: true` is given.
   """
-  @spec states_at_shared_j2000_s(t(), [String.t()], number()) :: {:ok, StateBatch.t()} | {:error, term()}
-  def states_at_shared_j2000_s(%__MODULE__{interpolant: interpolant}, satellites, epoch_j2000_s) do
-    Interpolant.states_at_shared_j2000_s(interpolant, satellites, epoch_j2000_s)
+  @spec states_at_shared_j2000_s(t(), [String.t()], number(), keyword()) :: {:ok, StateBatch.t()} | {:error, term()}
+  @option_keys [:extrapolate]
+  def states_at_shared_j2000_s(%__MODULE__{interpolant: interpolant}, satellites, epoch_j2000_s, opts \\ []) do
+    Interpolant.states_at_shared_j2000_s(interpolant, satellites, epoch_j2000_s, opts)
   end
 
   @doc """

@@ -499,7 +499,8 @@ defmodule Sidereon.GNSS.RINEX.Observations do
   When `:codes` is given it **defines the whole policy**: only the listed systems
   are extracted, each with its given code preference, e.g. `codes: %{"G" =>
   ["C1C"]}` yields GPS-only pseudoranges and `codes: %{"G" => ["C1C"], "C" =>
-  ["C2I"]}` yields GPS + BeiDou.
+  ["C2I"]}` yields GPS + BeiDou. An empty map lists no system and gives no
+  pseudorange; `nil` is the same as no `:codes`.
 
   Returns `{:ok, [{"G01", range_m}, ...]}` (ascending satellite id),
   `{:error, :epoch_out_of_range}`, `{:error, :unknown_epoch}` or
@@ -511,7 +512,7 @@ defmodule Sidereon.GNSS.RINEX.Observations do
   def pseudoranges(obs, epoch, opts \\ [])
 
   def pseudoranges(%__MODULE__{handle: handle}, index, opts) when is_epoch_index(index) do
-    overrides = codes_overrides(Keyword.get(opts, :codes, %{}))
+    overrides = codes_overrides(Keyword.get(opts, :codes))
 
     case NIF.rinex_obs_pseudoranges(handle, index, overrides) do
       {:ok, prs} -> {:ok, prs}
@@ -559,7 +560,9 @@ defmodule Sidereon.GNSS.RINEX.Observations do
       default every code for every satellite is returned; a non-empty filter
       restricts the result (and the data crossing the NIF boundary) to the listed
       systems, and within each to the listed codes. A system mapped to `[]` keeps
-      all of that system's codes; e.g. `%{"G" => []}` is GPS-only, all codes.
+      all of that system's codes; e.g. `%{"G" => []}` is GPS-only, all codes. An
+      empty map lists no system, so the result is `%{}`; `nil` is the same as no
+      `:codes`.
   """
   @spec values(t(), non_neg_integer() | tuple(), keyword()) ::
           {:ok, observation_value_map()} | {:error, term()}
@@ -567,7 +570,7 @@ defmodule Sidereon.GNSS.RINEX.Observations do
   def values(obs, epoch, opts \\ [])
 
   def values(%__MODULE__{handle: handle}, index, opts) when is_epoch_index(index) do
-    overrides = codes_overrides(Keyword.get(opts, :codes, %{}))
+    overrides = codes_overrides(Keyword.get(opts, :codes))
     labelled(NIF.rinex_obs_values(handle, index, overrides))
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :rinex_obs_values)
@@ -594,8 +597,8 @@ defmodule Sidereon.GNSS.RINEX.Observations do
 
   `epoch` is the integer index or an epoch tuple, which is resolved to the
   cycle slip epoch (flag 6) at that time. Every other epoch has no slips, so
-  its result is `%{}`. Takes the `:codes` option of `values/3` and returns its
-  errors.
+  its result is `%{}`. Takes the `:codes` option of `values/3`, where an empty
+  map gives no slips, and returns its errors.
   """
   @spec cycle_slips(t(), non_neg_integer() | tuple(), keyword()) ::
           {:ok, observation_value_map()} | {:error, term()}
@@ -603,7 +606,7 @@ defmodule Sidereon.GNSS.RINEX.Observations do
   def cycle_slips(obs, epoch, opts \\ [])
 
   def cycle_slips(%__MODULE__{handle: handle}, index, opts) when is_epoch_index(index) do
-    overrides = codes_overrides(Keyword.get(opts, :codes, %{}))
+    overrides = codes_overrides(Keyword.get(opts, :codes))
     labelled(NIF.rinex_obs_cycle_slips(handle, index, overrides))
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :rinex_obs_cycle_slips)
@@ -652,7 +655,7 @@ defmodule Sidereon.GNSS.RINEX.Observations do
   `{:error, {:unknown_system, key}}` or
   `{:error, {:event_header_unreadable, message}}`.
 
-  Takes the `:codes` option of `values/3`.
+  Takes the `:codes` option of `values/3`; an empty map gives no rows.
   """
   @spec phases(t(), non_neg_integer() | tuple(), keyword()) ::
           {:ok, %{String.t() => [PhaseRow.t()]}} | {:error, term()}
@@ -660,7 +663,7 @@ defmodule Sidereon.GNSS.RINEX.Observations do
   def phases(obs, epoch, opts \\ [])
 
   def phases(%__MODULE__{handle: handle}, index, opts) when is_epoch_index(index) do
-    overrides = codes_overrides(Keyword.get(opts, :codes, %{}))
+    overrides = codes_overrides(Keyword.get(opts, :codes))
 
     case NIF.rinex_obs_phases(handle, index, overrides) do
       {:ok, rows} ->
@@ -766,7 +769,10 @@ defmodule Sidereon.GNSS.RINEX.Observations do
   end
 
   # Normalize a `%{"G" => ["C1C"]}` override map into the NIF's
-  # `[{"G", ["C1C"]}]` form. An empty map means "use the crate defaults".
+  # `[{"G", ["C1C"]}]` form. `nil` is an option that is not stated; an empty map
+  # selects no system, so no row.
+  defp codes_overrides(nil), do: nil
+
   defp codes_overrides(map) when is_map(map) do
     Enum.map(map, fn {sys, codes} -> {to_string(sys), Enum.map(codes, &to_string/1)} end)
   end

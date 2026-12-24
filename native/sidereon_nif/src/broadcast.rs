@@ -831,7 +831,7 @@ fn broadcast_parse(text: String) -> NifResult<ResourceArc<BroadcastResource>> {
         Some(text),
         Vec::new(),
         NavMessagePreference::PreferLegacy,
-        BroadcastSelectionPolicy::RtklibNearestReference,
+        BroadcastSelectionPolicy::default(),
         (BeidouSppSignal::B1i, BeidouSppSignal::B3i),
     )
 }
@@ -847,7 +847,7 @@ fn broadcast_parse_with_preference(
         Some(text),
         Vec::new(),
         preference,
-        BroadcastSelectionPolicy::RtklibNearestReference,
+        BroadcastSelectionPolicy::default(),
         (BeidouSppSignal::B1i, BeidouSppSignal::B3i),
     )
 }

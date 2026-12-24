@@ -98,11 +98,18 @@ defmodule Sidereon.ILS do
   end
 
   @doc """
-  Run bounded integer least-squares search.
+  Run bounded integer least-squares search. The default candidate limit is that of
+  `sidereon-core`, `200_000`.
   """
   @spec bounded_ils_search([number()], [[number()]], integer(), pos_integer(), number()) ::
           {:ok, result()} | {:error, term()}
-  def bounded_ils_search(float_cycles, covariance, radius \\ 1, candidate_limit \\ 200_000, ratio_threshold \\ 3.0)
+  def bounded_ils_search(
+        float_cycles,
+        covariance,
+        radius \\ 1,
+        candidate_limit \\ CoreDefaults.get(:bounded_search, :candidate_limit),
+        ratio_threshold \\ 3.0
+      )
       when is_list(float_cycles) and is_list(covariance) and is_integer(radius) and is_integer(candidate_limit) and
              is_number(ratio_threshold) do
     with :ok <- validate_inputs(float_cycles, covariance) do

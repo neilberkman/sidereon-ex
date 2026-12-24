@@ -63,7 +63,7 @@ defmodule Sidereon.EclipseSeasonTest do
     deg = :math.pi() / 180.0
 
     {:ok, prop} =
-      EcksteinHechlerPropagator.from_mean_elements(
+      EcksteinHechlerPropagator.from_mean_elements_with_terms(
         start_s,
         %CircularElements{
           a_km: 26_560.0,
@@ -73,7 +73,8 @@ defmodule Sidereon.EclipseSeasonTest do
           raan_rad: raan_deg * deg,
           mean_latitude_argument_rad: 0.0
         },
-        ZonalHarmonics.earth()
+        ZonalHarmonics.earth(),
+        :orekit
       )
 
     prop
@@ -85,8 +86,9 @@ defmodule Sidereon.EclipseSeasonTest do
       cases = fixture["cases"]
       assert length(cases) == 640
 
-      spherical_opts = SeasonOptions.default()
-      wgs84_opts = %{spherical_opts | earth: :wgs84_oblate}
+      wgs84_opts = SeasonOptions.default()
+      assert wgs84_opts.earth == :wgs84_oblate
+      spherical_opts = %{wgs84_opts | earth: :spherical}
 
       for c <- cases do
         sample = %AttitudeSample{
@@ -160,7 +162,7 @@ defmodule Sidereon.EclipseSeasonTest do
       traj0 = OrbitAttitudeTrajectory.from_eckstein_hechler(orbit0)
       traj1 = OrbitAttitudeTrajectory.from_eckstein_hechler(orbit1)
 
-      assert {:ok, seasons} = EclipseSeason.eclipse_seasons(traj0, start_s, end_s)
+      assert {:ok, seasons} = EclipseSeason.eclipse_seasons(traj0, start_s, end_s, earth: :spherical)
       assert length(seasons) == g["penumbra_season_count"]
       first = hd(seasons)
       assert %Season{} = first
@@ -171,7 +173,11 @@ defmodule Sidereon.EclipseSeasonTest do
       assert encode_pass(Season.longest_pass(first)) == g["first_penumbra_longest_pass"]
 
       assert {:ok, umbra} =
-               EclipseSeason.eclipse_seasons(traj0, start_s, end_s, limit: :umbra, shadow_passes: false)
+               EclipseSeason.eclipse_seasons(traj0, start_s, end_s,
+                 limit: :umbra,
+                 earth: :spherical,
+                 shadow_passes: false
+               )
 
       assert Enum.map(umbra, &encode_span(&1.span)) == g["umbra_spans"]
       assert Season.longest_pass(hd(umbra)) == nil
@@ -179,6 +185,7 @@ defmodule Sidereon.EclipseSeasonTest do
       assert {:ok, beta_seasons} =
                EclipseSeason.eclipse_seasons(traj0, start_s, end_s,
                  limit: {:beta, 10.0 * deg},
+                 earth: :spherical,
                  shadow_passes: false
                )
 
@@ -202,10 +209,16 @@ defmodule Sidereon.EclipseSeasonTest do
       entries = [{law_iif, traj0}, {law_iii, traj1}]
 
       assert {:ok, serial} =
-               EclipseSeason.constellation_seasons_serial(entries, start_s, end_s, shadow_passes: false)
+               EclipseSeason.constellation_seasons_serial(entries, start_s, end_s,
+                 earth: :spherical,
+                 shadow_passes: false
+               )
 
       assert {:ok, parallel} =
-               EclipseSeason.constellation_seasons_parallel(entries, start_s, end_s, shadow_passes: false)
+               EclipseSeason.constellation_seasons_parallel(entries, start_s, end_s,
+                 earth: :spherical,
+                 shadow_passes: false
+               )
 
       assert serial == parallel
 

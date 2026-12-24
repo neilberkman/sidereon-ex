@@ -27,7 +27,19 @@ defmodule Sidereon.EOP do
   @type finals_value_source :: :bulletin_b | :bulletin_a_final | :bulletin_a_predicted
   @type celestial_pole_convention :: :iau2000a | :iau1980
   @type c04_series :: :eop_20_c04 | :eop_14_c04
-  @type missing_field_policy :: :skip_row | :zero
+  @typedoc """
+  What a conversion does with a blank length of day or a blank `dX`/`dY`. IERS files
+  leave the length of day blank in every predicted row and `dX`/`dY` in the later ones.
+
+    * `:keep` - keep the row with `nil` in that field.
+      `Sidereon.Iers2010EarthOrientationProvider` takes a missing length of day from
+      the daily UT1−UTC values, and refuses epochs next to a row without `dX`/`dY`
+    * `:zero` - put `0.0` in the field, as Orekit does. That leaves an error of up to
+      a few milliseconds per day in the rotation rate, or a few tenths of a
+      milliarcsecond in the direction of the pole
+    * `:skip_row` - leave the row out
+  """
+  @type missing_field_policy :: :keep | :zero | :skip_row
   @type leap_second_format :: :leap_seconds_list | :iers_leap_second_dat | :usno_tai_utc_dat
   @type expiration_status ::
           {:valid, %{expires_mjd: integer()}}
@@ -193,7 +205,7 @@ defmodule Sidereon.EOP do
 
     A field left at `nil` takes the default of `sidereon-core`:
     `prefer_bulletin_b` and `include_predictions` `true`, `missing_lod` and
-    `missing_celestial_pole` `:zero`.
+    `missing_celestial_pole` `:keep`.
     """
 
     defstruct [:prefer_bulletin_b, :include_predictions, :missing_lod, :missing_celestial_pole]
@@ -211,7 +223,7 @@ defmodule Sidereon.EOP do
     Options controlling projection of a `C04Table` into `Iers2010EopSample` values.
 
     A field left at `nil` takes the default of `sidereon-core`: `use_pole_rates`
-    `true`, `missing_lod` and `missing_celestial_pole` `:zero`.
+    `true`, `missing_lod` and `missing_celestial_pole` `:keep`.
     """
 
     defstruct [:use_pole_rates, :missing_lod, :missing_celestial_pole]
@@ -383,6 +395,7 @@ defmodule Sidereon.EOP do
           }
   end
 
+  @missing_field_policies [:keep, :zero, :skip_row]
   @allowed_finals_opt_keys [:prefer_bulletin_b, :include_predictions, :missing_lod, :missing_celestial_pole]
   @unsupported_finals_opt_keys [:use_pole_rates]
   @allowed_c04_opt_keys [:use_pole_rates, :missing_lod, :missing_celestial_pole]
@@ -1032,12 +1045,9 @@ defmodule Sidereon.EOP do
            Numbers.finite_float(sample.ut1_minus_utc_s,
              on_error: fn _ -> frame_invalid("ut1_minus_utc_s", "must be finite") end
            ),
-         {:ok, lod} <-
-           Numbers.finite_float(sample.lod_s, on_error: fn _ -> frame_invalid("lod_s", "must be finite") end),
-         {:ok, dx} <-
-           Numbers.finite_float(sample.dx_arcsec, on_error: fn _ -> frame_invalid("dx_arcsec", "must be finite") end),
-         {:ok, dy} <-
-           Numbers.finite_float(sample.dy_arcsec, on_error: fn _ -> frame_invalid("dy_arcsec", "must be finite") end),
+         {:ok, lod} <- validate_optional_eop(sample.lod_s, "lod_s"),
+         {:ok, dx} <- validate_optional_eop(sample.dx_arcsec, "dx_arcsec"),
+         {:ok, dy} <- validate_optional_eop(sample.dy_arcsec, "dy_arcsec"),
          {:ok, rates} <- validate_optional_pole_rates(sample.pole_rates_rad_s) do
       {:ok,
        %Iers2010EopSample{
@@ -1054,6 +1064,12 @@ defmodule Sidereon.EOP do
   end
 
   def validate_iers2010_sample(_other), do: {:error, frame_invalid("sample", "expected Iers2010EopSample")}
+
+  # `nil` is a value the file leaves blank.
+  defp validate_optional_eop(nil, _field), do: {:ok, nil}
+
+  defp validate_optional_eop(value, field),
+    do: Numbers.finite_float(value, on_error: fn _ -> frame_invalid(field, "must be finite") end)
 
   defp validate_optional_pole_rates(nil), do: {:ok, nil}
 
@@ -1243,14 +1259,14 @@ defmodule Sidereon.EOP do
         |> CoreDefaults.fill(:finals_conversion)
 
       if is_boolean(s.prefer_bulletin_b) and is_boolean(s.include_predictions) and
-           s.missing_lod in [:skip_row, :zero] and
-           s.missing_celestial_pole in [:skip_row, :zero] do
+           s.missing_lod in @missing_field_policies and
+           s.missing_celestial_pole in @missing_field_policies do
         {:ok,
          %{
            prefer_bulletin_b: s.prefer_bulletin_b,
            include_predictions: s.include_predictions,
-           missing_lod: s.missing_lod,
-           missing_celestial_pole: s.missing_celestial_pole
+           missing_lod: Atom.to_string(s.missing_lod),
+           missing_celestial_pole: Atom.to_string(s.missing_celestial_pole)
          }}
       else
         {:error, conversion_error("invalid FinalsConversionOptions value")}
@@ -1273,13 +1289,13 @@ defmodule Sidereon.EOP do
         end
         |> CoreDefaults.fill(:c04_conversion)
 
-      if is_boolean(s.use_pole_rates) and s.missing_lod in [:skip_row, :zero] and
-           s.missing_celestial_pole in [:skip_row, :zero] do
+      if is_boolean(s.use_pole_rates) and s.missing_lod in @missing_field_policies and
+           s.missing_celestial_pole in @missing_field_policies do
         {:ok,
          %{
            use_pole_rates: s.use_pole_rates,
-           missing_lod: s.missing_lod,
-           missing_celestial_pole: s.missing_celestial_pole
+           missing_lod: Atom.to_string(s.missing_lod),
+           missing_celestial_pole: Atom.to_string(s.missing_celestial_pole)
          }}
       else
         {:error, conversion_error("invalid C04ConversionOptions value")}

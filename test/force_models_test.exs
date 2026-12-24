@@ -512,7 +512,7 @@ defmodule Sidereon.ForceModelsTest do
     target = epoch + 60.0
     {:ok, de} = Sidereon.DeEphemeris.load(Path.join(__DIR__, "fixtures/de/lnxp1990.440"))
     context = PropagationContext.with_body_fixed_frame_provider(PropagationContext.new(), :tdb)
-    integration = %{IntegratorOptions.default() | abs_tol: 1.0e-12, max_step: 30.0, initial_step: 1.0}
+    integration = %{IntegratorOptions.default() | abs_tol: 1.0e-12, max_step: 30.0}
     reason = "solid Earth tide geopotential forces require a body-fixed frame provider"
 
     for {force_opts, golden} <- [
@@ -552,7 +552,7 @@ defmodule Sidereon.ForceModelsTest do
     assert Forces.acceleration(:solid_earth_tide, de_initial, body_options) ===
              {:ok, CoreGolden.tuple3(de_expected["acceleration"])}
 
-    integration = %{IntegratorOptions.default() | abs_tol: 1.0e-12, max_step: 30.0, initial_step: 1.0}
+    integration = %{IntegratorOptions.default() | abs_tol: 1.0e-12, max_step: 30.0}
     equations = %VariationalEquations{force: :solid_earth_tide, parameters: [], sensitivity_parameters: []}
     epoch = VariationalEpoch.from_tdb_seconds(de_epoch, de_epoch + 60.0)
 
@@ -577,7 +577,7 @@ defmodule Sidereon.ForceModelsTest do
       |> Enum.map(fn {value, index} -> List.replace_at(List.duplicate(0.0, 6), index, value) end)
 
     forces = [:solid_earth_tide, :solid_earth_pole_tide]
-    legacy = [forces: forces, abs_tol: 1.0e-12, max_step: 30.0, initial_step: 1.0]
+    legacy = [forces: forces, abs_tol: 1.0e-12, max_step: 30.0]
 
     nodes = covariance_nodes(expected["tide_covariance_nodes"])
 
@@ -698,7 +698,7 @@ defmodule Sidereon.ForceModelsTest do
       for {value, index} <- Enum.with_index(diagonal), do: List.replace_at(List.duplicate(0.0, 6), index, value)
 
     epochs = [60.0, 120.0]
-    integrator = [abs_tol: 1.0e-12, max_step: 30.0, initial_step: 1.0]
+    integrator = [abs_tol: 1.0e-12, max_step: 30.0]
 
     for {forces, golden} <- [
           {[:twobody_j2], "j2_covariance_nodes"},

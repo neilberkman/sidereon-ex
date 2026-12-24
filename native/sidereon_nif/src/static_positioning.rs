@@ -59,6 +59,9 @@ fn static_positioning_solve_sp3<'a>(
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
     nequick_g_arithmetic: crate::spp::NequickArithmeticTerm,
+    limits: Term<'a>,
+    coarse_search_seeds: Option<usize>,
+    subproblem: crate::trls::SubproblemTerm,
 ) -> NifResult<Term<'a>> {
     let robust = decode_robust(robust)?;
     let options = static_options(
@@ -67,11 +70,17 @@ fn static_positioning_solve_sp3<'a>(
         robust,
         qzss_clock,
         troposphere_model,
-    )?;
+        limits,
+        coarse_search_seeds,
+    )?
+    .with_subproblem(subproblem.into());
     let epochs = decode_epochs(epochs, initial_position_m, robust, None)?;
     let source = crate::spp::with_nequick_arithmetic(&handle.sp3, nequick_g_arithmetic.into());
     Ok(match solve_static(&source, &epochs, options) {
-        Ok(solution) => (atom::ok(), encode_solution(env, &solution)).encode(env),
+        Ok(solution) => {
+            let extrapolated = solution.extrapolated_sats(&source, &epochs);
+            (atom::ok(), encode_solution(env, &solution, &extrapolated)).encode(env)
+        }
         Err(error) => (atom::error(), static_error_term(env, &error)).encode(env),
     })
 }
@@ -90,6 +99,9 @@ fn static_positioning_solve_broadcast<'a>(
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
     nequick_g_arithmetic: crate::spp::NequickArithmeticTerm,
+    limits: Term<'a>,
+    coarse_search_seeds: Option<usize>,
+    subproblem: crate::trls::SubproblemTerm,
 ) -> NifResult<Term<'a>> {
     let robust = decode_robust(robust)?;
     let options = static_options(
@@ -98,11 +110,17 @@ fn static_positioning_solve_broadcast<'a>(
         robust,
         qzss_clock,
         troposphere_model,
-    )?;
+        limits,
+        coarse_search_seeds,
+    )?
+    .with_subproblem(subproblem.into());
     let epochs = decode_epochs(epochs, initial_position_m, robust, Some(&handle))?;
     let source = crate::spp::with_nequick_arithmetic(&handle.store, nequick_g_arithmetic.into());
     Ok(match solve_static(&source, &epochs, options) {
-        Ok(solution) => (atom::ok(), encode_solution(env, &solution)).encode(env),
+        Ok(solution) => {
+            let extrapolated = solution.extrapolated_sats(&source, &epochs);
+            (atom::ok(), encode_solution(env, &solution, &extrapolated)).encode(env)
+        }
         Err(error) => (atom::error(), static_error_term(env, &error)).encode(env),
     })
 }
@@ -113,15 +131,19 @@ fn static_options(
     robust: Option<sidereon_core::positioning::RobustConfig>,
     qzss_clock: Term<'_>,
     troposphere_model: Term<'_>,
+    limits: Term<'_>,
+    coarse_search_seeds: Option<usize>,
 ) -> NifResult<StaticSolveOptions> {
-    let mut options = StaticSolveOptions::default();
-    options.initial_position_m = [
-        initial_position_m.0,
-        initial_position_m.1,
-        initial_position_m.2,
-    ];
-    options.with_geodetic = with_geodetic;
-    options.robust = robust;
+    let mut options = StaticSolveOptions::default()
+        .with_initial_position_m([
+            initial_position_m.0,
+            initial_position_m.1,
+            initial_position_m.2,
+        ])
+        .with_geodetic(with_geodetic)
+        .with_robust(robust)
+        .with_validation(crate::spp::decode_solution_limits(limits)?)
+        .with_coarse_search_seeds(coarse_search_seeds);
     options.qzss_clock = crate::spp::decode_qzss_clock(qzss_clock)?;
     options.troposphere_model = crate::spp::decode_troposphere_model(troposphere_model)?;
     Ok(options)
@@ -182,7 +204,11 @@ fn decode_epoch<'a>(
     Ok(static_epoch)
 }
 
-fn encode_solution<'a>(env: Env<'a>, solution: &StaticSolution) -> Term<'a> {
+fn encode_solution<'a>(
+    env: Env<'a>,
+    solution: &StaticSolution,
+    extrapolated_sats: &[Vec<sidereon_core::GnssSatelliteId>],
+) -> Term<'a> {
     let position_array = solution.position.as_array();
     let position = (position_array[0], position_array[1], position_array[2]);
     let geodetic = match solution.geodetic {
@@ -329,6 +355,11 @@ fn encode_solution<'a>(env: Env<'a>, solution: &StaticSolution) -> Term<'a> {
             rejected_sats.encode(env),
             metadata,
             solution.residual_rms_m().encode(env),
+            extrapolated_sats
+                .iter()
+                .map(|sats| crate::errors::sat_names(sats))
+                .collect::<Vec<_>>()
+                .encode(env),
         ],
     )
 }

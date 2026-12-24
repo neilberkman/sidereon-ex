@@ -79,7 +79,7 @@ defmodule Sidereon.GNSS.SP3StoreV2Test do
     {:ok, attested} = Interpolant.from_path_attested(context.store_path, checksum)
 
     for store <- [opened, from_path, attested] do
-      batch = states(store, epochs)
+      batch = states(store, epochs, extrapolate: true)
       assert batch.statuses == Enum.map(context.queries, & &1.status)
       assert Enum.map(batch.clocks_s, &bits/1) == Enum.map(context.queries, & &1.clock_bits)
     end
@@ -101,17 +101,19 @@ defmodule Sidereon.GNSS.SP3StoreV2Test do
     end
   end
 
-  test "known difference: extrapolate: false does not apply to version 2 stores", context do
+  test "a version 2 store refuses an epoch before its first record unless extrapolation is stated", context do
     before_first = at(context.queries, -1.0)
     {:ok, opened} = Interpolant.open(context.bytes)
     {:ok, parsed} = Interpolant.from_sp3(context.product)
 
-    store = states(opened, [before_first.epoch], extrapolate: false)
-    assert store.statuses == [:valid]
-    assert Enum.map(store.clocks_s, &bits/1) == [before_first.clock_bits]
+    stated = states(opened, [before_first.epoch], extrapolate: true)
+    assert stated.statuses == [:valid]
+    assert Enum.map(stated.clocks_s, &bits/1) == [before_first.clock_bits]
 
-    assert %{statuses: [:gap], results: [{:error, :epoch_out_of_range}]} =
-             states(parsed, [before_first.epoch], extrapolate: false)
+    for source <- [opened, parsed], opts <- [[], [extrapolate: false]] do
+      assert %{statuses: [:gap], results: [{:error, :epoch_out_of_range}]} =
+               states(source, [before_first.epoch], opts)
+    end
   end
 
   test "a store written from the reparsed product reads linear clocks and honours extrapolate: false",

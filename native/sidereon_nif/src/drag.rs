@@ -206,6 +206,9 @@ pub(crate) fn decode_decay_error<'a>(
             (atoms::scan_budget_exhausted(), scanned_s, samples),
         )
             .encode(env),
+        sidereon_core::astro::propagator::decay::DecayError::Propagation(
+            sidereon_core::astro::error::PropagationError::InvalidInput(reason),
+        ) => (atoms::error(), (atoms::invalid_input(), reason)).encode(env),
         sidereon_core::astro::propagator::decay::DecayError::Propagation(_) => {
             (atoms::error(), atoms::propagation_failed()).encode(env)
         }

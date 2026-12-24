@@ -141,7 +141,7 @@ defmodule Sidereon.GNSS.SP3InterpolationPolicyTest do
       raw = gapped_sp3_bytes()
       assert {:ok, sp3} = SP3.parse(raw)
 
-      assert {:ok, report} = SP3.check_continuity(sp3, gap_threshold_factor: 13.0)
+      assert {:ok, report} = SP3.check_continuity(sp3, gap_threshold_factor: 13.0, residual_tolerance_m: 1.0)
       assert is_list(report.defects)
 
       # The hole in G01 leaves hold-out residuals; each carries every field of

@@ -6,8 +6,7 @@
 
 use crate::broadcast::BroadcastResource;
 use crate::iono::{decode_slant_policy, IonexResource, SlantPolicyTerm};
-use crate::observable_states::{MappedPreciseInterpolantResource, PreciseInterpolantResource};
-use crate::precise_samples::SampleSourceResource;
+use crate::observable_states::with_precise_source;
 use crate::sp3::Sp3Resource;
 use rustler::{Atom, Encoder, Env, Error, NifMap, NifResult, ResourceArc, Term};
 use sidereon_core::atmosphere::ionosphere::{GalileoNequickCoeffs, IonoModel, KlobucharParams};
@@ -36,6 +35,7 @@ mod atoms {
         ok,
         error,
         no_ephemeris,
+        outside_coverage,
         invalid_input,
         prediction_missing,
         valid,
@@ -71,6 +71,7 @@ pub fn sp3_observables<'a>(
     carrier_hz: f64,
     light_time: bool,
     sagnac: bool,
+    extrapolate: bool,
 ) -> Term<'a> {
     let result = sat_from_parts(&system_letter, prn).and_then(|sat| {
         let t_rx_j2000_s =
@@ -78,7 +79,8 @@ pub fn sp3_observables<'a>(
         let options = PredictOptions::default()
             .with_carrier_hz(carrier_hz)
             .with_light_time(light_time)
-            .with_sagnac(sagnac);
+            .with_sagnac(sagnac)
+            .with_extrapolate(extrapolate);
         predict(
             &handle.sp3,
             sat,
@@ -137,6 +139,7 @@ pub fn sp3_observables_detailed<'a>(
     carrier_hz: f64,
     light_time: bool,
     sagnac: bool,
+    extrapolate: bool,
 ) -> Term<'a> {
     let result = sat_from_parts(&system_letter, prn).and_then(|sat| {
         let t_rx_j2000_s =
@@ -144,7 +147,8 @@ pub fn sp3_observables_detailed<'a>(
         let options = PredictOptions::default()
             .with_carrier_hz(carrier_hz)
             .with_light_time(light_time)
-            .with_sagnac(sagnac);
+            .with_sagnac(sagnac)
+            .with_extrapolate(extrapolate);
         predict(
             &handle.sp3,
             sat,
@@ -201,11 +205,13 @@ pub fn sp3_predict_batch<'a>(
     carrier_hz: f64,
     light_time: bool,
     sagnac: bool,
+    extrapolate: bool,
 ) -> Term<'a> {
     let options = PredictOptions::default()
         .with_carrier_hz(carrier_hz)
         .with_light_time(light_time)
-        .with_sagnac(sagnac);
+        .with_sagnac(sagnac)
+        .with_extrapolate(extrapolate);
     // Resolve every request's satellite/epoch up front so a malformed request is
     // reported in place (preserving index alignment) without entering the core.
     let mut prepared: Vec<Result<PredictRequest, PredictFailure>> =
@@ -254,11 +260,13 @@ pub fn sp3_predict_batch_detailed<'a>(
     carrier_hz: f64,
     light_time: bool,
     sagnac: bool,
+    extrapolate: bool,
 ) -> Term<'a> {
     let options = PredictOptions::default()
         .with_carrier_hz(carrier_hz)
         .with_light_time(light_time)
-        .with_sagnac(sagnac);
+        .with_sagnac(sagnac)
+        .with_extrapolate(extrapolate);
     let mut prepared: Vec<Result<PredictRequest, PredictFailure>> =
         Vec::with_capacity(requests.len());
     for (system_letter, prn, jd_whole, jd_fraction, receiver_ecef_m) in requests {
@@ -686,6 +694,9 @@ fn failure_reason(env: Env<'_>, failure: PredictFailure) -> Term<'_> {
         PredictFailure::Observables(
             ObservablesError::InvalidInput { .. } | ObservablesError::Media(_),
         ) => atoms::invalid_input().encode(env),
+        PredictFailure::Observables(ObservablesError::Ephemeris(CoreError::EpochOutOfRange)) => {
+            atoms::outside_coverage().encode(env)
+        }
         PredictFailure::Observables(ObservablesError::Ephemeris(error)) => {
             error.to_string().encode(env)
         }
@@ -728,6 +739,7 @@ pub fn predict_ranges_batch<'a>(
     requests: Vec<RangeRequestTerm>,
     light_time: bool,
     sagnac: bool,
+    extrapolate: bool,
 ) -> NifResult<Term<'a>> {
     // Resolve every request's satellite up front so a malformed token is
     // reported without entering the core.
@@ -747,7 +759,8 @@ pub fn predict_ranges_batch<'a>(
     let options = PredictOptions::default()
         .with_carrier_hz(0.0)
         .with_light_time(light_time)
-        .with_sagnac(sagnac);
+        .with_sagnac(sagnac)
+        .with_extrapolate(extrapolate);
     let mut out = vec![
         RangePrediction {
             geometric_range_m: 0.0,
@@ -758,7 +771,7 @@ pub fn predict_ranges_batch<'a>(
         resolved.len()
     ];
 
-    let result = crate::observable_states::with_source(source, |source| {
+    let result = with_precise_source(source, false, |source| {
         core_predict_ranges(source, &resolved, options, &mut out)
     })?;
 
@@ -798,73 +811,29 @@ pub fn observables_pseudorange_transmit_geometry<'a>(
     t_rx_j2000_s: f64,
     pseudorange_m: f64,
     sagnac: bool,
+    extrapolate: bool,
 ) -> NifResult<Term<'a>> {
     let sat = match sat_from_parts(&system_letter, prn) {
         Ok(sat) => sat,
         Err(failure) => return Ok((atoms::error(), failure_reason(env, failure)).encode(env)),
     };
     let receiver = vec3_to_array(receiver_ecef_m);
-    let result = if let Ok(handle) = source.decode::<ResourceArc<Sp3Resource>>() {
+    with_any_sync_source(source, extrapolate, |source| {
         placed_geometry(
             env,
-            &handle.sp3,
+            source,
             sat,
             receiver,
             t_rx_j2000_s,
             pseudorange_m,
             sagnac,
         )
-    } else if let Ok(handle) = source.decode::<ResourceArc<BroadcastResource>>() {
-        placed_geometry(
-            env,
-            &handle.store,
-            sat,
-            receiver,
-            t_rx_j2000_s,
-            pseudorange_m,
-            sagnac,
-        )
-    } else if let Ok(handle) = source.decode::<ResourceArc<SampleSourceResource>>() {
-        placed_geometry(
-            env,
-            &handle.source,
-            sat,
-            receiver,
-            t_rx_j2000_s,
-            pseudorange_m,
-            sagnac,
-        )
-    } else if let Ok(handle) = source.decode::<ResourceArc<PreciseInterpolantResource>>() {
-        placed_geometry(
-            env,
-            &handle.interpolant,
-            sat,
-            receiver,
-            t_rx_j2000_s,
-            pseudorange_m,
-            sagnac,
-        )
-    } else if let Ok(handle) = source.decode::<ResourceArc<MappedPreciseInterpolantResource>>() {
-        placed_geometry(
-            env,
-            &*handle.read(),
-            sat,
-            receiver,
-            t_rx_j2000_s,
-            pseudorange_m,
-            sagnac,
-        )
-    } else {
-        return Err(Error::Term(Box::new(
-            "expected an SP3, broadcast, precise-sample, or precise-interpolant source handle",
-        )));
-    };
-    Ok(result)
+    })
 }
 
-fn placed_geometry<'a, S: ObservableEphemerisSource>(
+fn placed_geometry<'a>(
     env: Env<'a>,
-    source: &S,
+    source: &dyn ObservableEphemerisSource,
     sat: GnssSatelliteId,
     receiver_ecef_m: [f64; 3],
     t_rx_j2000_s: f64,
@@ -915,6 +884,7 @@ pub fn emission_media_batch<'a>(
     troposphere: Term<'a>,
     ionosphere: Term<'a>,
     min_elevation_rad: Term<'a>,
+    extrapolate: bool,
 ) -> NifResult<Term<'a>> {
     emission_media_batch_impl(
         env,
@@ -925,6 +895,7 @@ pub fn emission_media_batch<'a>(
         troposphere,
         ionosphere,
         min_elevation_rad,
+        extrapolate,
         false,
     )
 }
@@ -940,6 +911,7 @@ pub fn emission_media_batch_detailed<'a>(
     troposphere: Term<'a>,
     ionosphere: Term<'a>,
     min_elevation_rad: Term<'a>,
+    extrapolate: bool,
 ) -> NifResult<Term<'a>> {
     emission_media_batch_impl(
         env,
@@ -950,6 +922,7 @@ pub fn emission_media_batch_detailed<'a>(
         troposphere,
         ionosphere,
         min_elevation_rad,
+        extrapolate,
         true,
     )
 }
@@ -964,6 +937,7 @@ fn emission_media_batch_impl<'a>(
     troposphere: Term<'a>,
     ionosphere: Term<'a>,
     min_elevation_rad: Term<'a>,
+    extrapolate: bool,
     detailed: bool,
 ) -> NifResult<Term<'a>> {
     let mut satellites = Vec::with_capacity(requests.len());
@@ -1004,10 +978,12 @@ fn emission_media_batch_impl<'a>(
         &epochs,
         receiver,
         options,
+        extrapolate,
         detailed,
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn call_emission_media<'a>(
     env: Env<'a>,
     source: Term<'a>,
@@ -1015,9 +991,10 @@ fn call_emission_media<'a>(
     epochs: &[f64],
     receiver_ecef_m: [f64; 3],
     options: EmissionMediaBatchOptions<'_>,
+    extrapolate: bool,
     detailed: bool,
 ) -> NifResult<Term<'a>> {
-    let result = with_precise_source(source, |source| {
+    let result = with_precise_source(source, extrapolate, |source| {
         emission_media_batch_at_j2000_s(source, satellites, epochs, receiver_ecef_m, options)
     })?;
     Ok(match result {
@@ -1036,23 +1013,6 @@ fn call_emission_media<'a>(
             (atoms::error(), reason).encode(env)
         }
     })
-}
-
-fn with_precise_source<'a, F, R>(source: Term<'a>, f: F) -> NifResult<R>
-where
-    F: FnOnce(&dyn ObservableEphemerisSource) -> R,
-{
-    if let Ok(handle) = source.decode::<ResourceArc<Sp3Resource>>() {
-        Ok(f(&handle.sp3))
-    } else if let Ok(handle) = source.decode::<ResourceArc<SampleSourceResource>>() {
-        Ok(f(&handle.source))
-    } else if let Ok(handle) = source.decode::<ResourceArc<PreciseInterpolantResource>>() {
-        Ok(f(&handle.interpolant))
-    } else if let Ok(handle) = source.decode::<ResourceArc<MappedPreciseInterpolantResource>>() {
-        Ok(f(&*handle.read()))
-    } else {
-        Err(Error::Term(Box::new(atoms::invalid_source())))
-    }
 }
 
 fn decode_optional_f64(term: Term<'_>) -> NifResult<Option<f64>> {
@@ -1120,22 +1080,16 @@ fn emission_status_atom(status: EmissionMediaStatus) -> rustler::Atom {
     }
 }
 
-fn with_any_sync_source<'a, F, R>(source: Term<'a>, f: F) -> NifResult<R>
+/// Run `f` with a precise or broadcast source. `extrapolate` lets the functions
+/// without such an option of their own leave the records of a satellite.
+fn with_any_sync_source<F, R>(source: Term<'_>, extrapolate: bool, f: F) -> NifResult<R>
 where
     F: FnOnce(&(dyn ObservableEphemerisSource + Sync)) -> R,
 {
-    if let Ok(handle) = source.decode::<ResourceArc<Sp3Resource>>() {
-        Ok(f(&handle.sp3))
-    } else if let Ok(handle) = source.decode::<ResourceArc<BroadcastResource>>() {
+    if let Ok(handle) = source.decode::<ResourceArc<BroadcastResource>>() {
         Ok(f(&handle.store))
-    } else if let Ok(handle) = source.decode::<ResourceArc<SampleSourceResource>>() {
-        Ok(f(&handle.source))
-    } else if let Ok(handle) = source.decode::<ResourceArc<PreciseInterpolantResource>>() {
-        Ok(f(&handle.interpolant))
-    } else if let Ok(handle) = source.decode::<ResourceArc<MappedPreciseInterpolantResource>>() {
-        Ok(f(&*handle.read()))
     } else {
-        Err(Error::Term(Box::new(atoms::invalid_source())))
+        with_precise_source(source, extrapolate, f)
     }
 }
 
@@ -1355,13 +1309,15 @@ pub fn observables_predict_batch<'a>(
     carrier_hz: f64,
     light_time: bool,
     sagnac: bool,
+    extrapolate: bool,
     parallel: bool,
     detailed: bool,
 ) -> NifResult<Term<'a>> {
     let options = PredictOptions::default()
         .with_carrier_hz(carrier_hz)
         .with_light_time(light_time)
-        .with_sagnac(sagnac);
+        .with_sagnac(sagnac)
+        .with_extrapolate(extrapolate);
 
     let mut prepared: Vec<Result<PredictRequest, PredictFailure>> =
         Vec::with_capacity(requests.len());
@@ -1374,7 +1330,7 @@ pub fn observables_predict_batch<'a>(
     }
 
     let valid: Vec<PredictRequest> = prepared.iter().filter_map(|r| r.clone().ok()).collect();
-    with_any_sync_source(source, |src| {
+    with_any_sync_source(source, false, |src| {
         let core_rows = if parallel {
             predict_batch_parallel(src, &valid, options)
         } else {
@@ -1436,6 +1392,7 @@ pub fn observables_predict_with_media<'a>(
     carrier_hz: f64,
     light_time: bool,
     sagnac: bool,
+    extrapolate: bool,
     troposphere_term: Term<'a>,
     ionosphere_term: Term<'a>,
     detailed: bool,
@@ -1468,7 +1425,8 @@ pub fn observables_predict_with_media<'a>(
     let pred_opts = PredictOptions::default()
         .with_carrier_hz(carrier_hz)
         .with_light_time(light_time)
-        .with_sagnac(sagnac);
+        .with_sagnac(sagnac)
+        .with_extrapolate(extrapolate);
 
     let media_opts = ObservableMediaOptions::default()
         .with_troposphere(troposphere)
@@ -1479,7 +1437,7 @@ pub fn observables_predict_with_media<'a>(
         .with_media(media_opts);
 
     let receiver = vec3_to_array(receiver_ecef_m);
-    with_any_sync_source(source, |src| {
+    with_any_sync_source(source, false, |src| {
         let res = predict_with_media(src, sat, receiver, t_rx_j2000_s, options)
             .map_err(PredictFailure::from);
         encode_media_prediction(env, src, sat, res, detailed)
@@ -1495,6 +1453,7 @@ pub fn observables_predict_batch_with_media<'a>(
     carrier_hz: f64,
     light_time: bool,
     sagnac: bool,
+    extrapolate: bool,
     troposphere_term: Term<'a>,
     ionosphere_term: Term<'a>,
     parallel: bool,
@@ -1506,7 +1465,8 @@ pub fn observables_predict_batch_with_media<'a>(
     let pred_opts = PredictOptions::default()
         .with_carrier_hz(carrier_hz)
         .with_light_time(light_time)
-        .with_sagnac(sagnac);
+        .with_sagnac(sagnac)
+        .with_extrapolate(extrapolate);
 
     let media_opts = ObservableMediaOptions::default()
         .with_troposphere(troposphere)
@@ -1527,7 +1487,7 @@ pub fn observables_predict_batch_with_media<'a>(
     }
 
     let valid: Vec<PredictRequest> = prepared.iter().filter_map(|r| r.clone().ok()).collect();
-    with_any_sync_source(source, |src| {
+    with_any_sync_source(source, false, |src| {
         let core_rows = if parallel {
             predict_batch_with_media_parallel(src, &valid, options)
         } else {

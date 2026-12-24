@@ -25,7 +25,8 @@ defmodule Sidereon.Round2ParityTest do
     points_deg = [{0.0, 0.0}, {48.1173, 11.5167}, {-33.9, 151.2}]
 
     expected = CoreGolden.load("defaults.json")["geodesy"]
-    assert Sidereon.Geoid.undulations_deg(points_deg) === CoreGolden.f(expected["coarse_m"])
+    assert Sidereon.Geoid.coarse_undulations_deg(points_deg) === CoreGolden.f(expected["coarse_m"])
+    assert Sidereon.Geoid.undulations_deg(points_deg) === CoreGolden.f(expected["egm96_m"])
     assert Sidereon.Geoid.egm96_undulations_deg(points_deg) === CoreGolden.f(expected["egm96_m"])
 
     {:ok, grid} = Sidereon.Geoid.grid(0, 0, 1, 1, 2, 2, [10, 12, 20, 22])

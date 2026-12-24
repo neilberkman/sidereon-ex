@@ -955,13 +955,13 @@ defmodule Sidereon.GNSS.SatelliteEventsTest do
       sp3_004: sp3_004
     } do
       base_int = IntegratorOptions.default()
-      rk4_zero_tol = %{base_int | method: :runge_kutta_4, abs_tol: 0.0, rel_tol: 0.0}
+      rk4 = %{base_int | method: :runge_kutta_4, initial_step: 30.0}
 
       assert {:ok, {fit_struct, _}} =
                OrbitDetermination.fit_sp3_precise_orbit_with_validity(
                  sp3_004,
                  "G04",
-                 [forces: [:twobody], integrator: :rk4, integrator_options: rk4_zero_tol],
+                 [forces: [:twobody], integrator: :rk4, integrator_options: rk4],
                  :permissive
                )
 
@@ -969,7 +969,7 @@ defmodule Sidereon.GNSS.SatelliteEventsTest do
                OrbitDetermination.fit_sp3_precise_orbit_with_validity(
                  sp3_004,
                  "G04",
-                 [forces: [:twobody], integrator: :rk4, abs_tol: 0.0, rel_tol: 0.0],
+                 [forces: [:twobody], integrator: :rk4, integrator_options: [initial_step: 30.0]],
                  :permissive
                )
 
@@ -981,7 +981,7 @@ defmodule Sidereon.GNSS.SatelliteEventsTest do
                  product_disagreement_bound_m: nil,
                  hold_out_tolerance_m: nil,
                  gap_fit: [
-                   fit: [forces: [:twobody], integrator: :rk4, integrator_options: rk4_zero_tol],
+                   fit: [forces: [:twobody], integrator: :rk4, integrator_options: rk4],
                    validity: :permissive
                  ]
                )
@@ -992,15 +992,24 @@ defmodule Sidereon.GNSS.SatelliteEventsTest do
                  product_disagreement_bound_m: nil,
                  hold_out_tolerance_m: nil,
                  gap_fit: [
-                   fit: [forces: [:twobody], integrator: :rk4, abs_tol: 0.0, rel_tol: 0.0],
+                   fit: [forces: [:twobody], integrator: :rk4, integrator_options: [initial_step: 30.0]],
                    validity: :permissive
                  ]
                )
 
       assert gap_struct == gap_top
 
-      # RK4 and DP54 do not require min_step <= max_step; DP853 validates it in the engine
-      for method <- [:runge_kutta_4, :dormand_prince_54] do
+      # RK4 reads no tolerance and no step limit.
+      assert {:error, {:invalid_input, "abs_tol: Runge-Kutta 4" <> _}} =
+               OrbitDetermination.fit_sp3_precise_orbit_with_validity(
+                 sp3_004,
+                 "G04",
+                 [forces: [:twobody], integrator: :rk4, abs_tol: 0.0],
+                 :permissive
+               )
+
+      # DP54 does not require min_step <= max_step; DP853 does.
+      for method <- [:dormand_prince_54] do
         inverted_steps = %{base_int | method: method, min_step: 100.0, max_step: 60.0}
 
         assert {:ok, _} =
@@ -1020,7 +1029,7 @@ defmodule Sidereon.GNSS.SatelliteEventsTest do
                  )
       end
 
-      assert {:error, :propagation} =
+      assert {:error, {:invalid_input, _reason}} =
                OrbitDetermination.fit_sp3_precise_orbit_with_validity(
                  sp3_004,
                  "G04",
@@ -1032,8 +1041,8 @@ defmodule Sidereon.GNSS.SatelliteEventsTest do
                  :permissive
                )
 
-      # Adaptive negative tolerance reaches the engine and surfaces :propagation, matching top-level options
-      assert {:error, :propagation} =
+      # Adaptive negative tolerance reaches the engine and is refused, as at the top level
+      assert {:error, {:invalid_input, _reason}} =
                OrbitDetermination.fit_sp3_precise_orbit_with_validity(
                  sp3_004,
                  "G04",
@@ -1041,7 +1050,7 @@ defmodule Sidereon.GNSS.SatelliteEventsTest do
                  :permissive
                )
 
-      assert {:error, :propagation} =
+      assert {:error, {:invalid_input, _reason}} =
                OrbitDetermination.fit_sp3_precise_orbit_with_validity(
                  sp3_004,
                  "G04",

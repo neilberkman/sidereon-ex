@@ -104,7 +104,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
     :integer_search_radius_cycles,
     :integer_candidate_limit
   ]
-  @seed_keys [:initial_guess, :spp_initial_guess, :spp_met, :spp_troposphere]
+  @seed_keys [:initial_guess, :spp_initial_guess, :spp_met, :spp_policy, :spp_troposphere]
   @solve_ppp_fixed_keys (@solve_ppp_float_keys -- [:residual_screen]) ++ @integer_keys
   @auto_init_float_keys @solve_ppp_float_keys ++ @seed_keys
   @auto_init_fixed_keys @auto_init_float_keys ++ @integer_keys
@@ -1047,6 +1047,29 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   end
 
   @doc """
+  The satellites of each epoch whose state a PPP solve extrapolates.
+
+  The PPP solves take an SP3 product up to 900 seconds past its end, where the
+  orbit error can reach decimetres. A satellite is named where both the receive
+  epoch and the transmission epoch, which is the receive epoch less the code
+  pseudorange, lie outside its records. `source` and `epoch_observations` are
+  those of the solve; the result has one list of satellite ids for each epoch.
+  """
+  @spec extrapolated_sats(EphemerisSource.observable(), [epoch_observations()]) ::
+          {:ok, [[String.t()]]} | {:error, term()}
+  def extrapolated_sats(source, epoch_observations) when is_list(epoch_observations) do
+    with {:ok, source_term} <- EphemerisSource.observable_to_nif_term(source),
+         {:ok, epochs} <- normalize_epoch_observations(epoch_observations),
+         {:ok, tropo} <- troposphere_options([]) do
+      {:ok, NIF.precise_positioning_extrapolated_sats(source_term, core_epoch_terms(epochs, tropo))}
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :precise_positioning_extrapolated_sats)
+  end
+
+  def extrapolated_sats(_source, _epoch_observations), do: {:error, :no_epochs}
+
+  @doc """
   Solve a static multi-epoch float-ambiguity carrier-phase position.
 
   `epoch_observations` is a list of `%{epoch: epoch, observations: obs}` maps or
@@ -1094,14 +1117,12 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   def solve_float_epochs(%SP3{}, _epoch_observations, _opts), do: {:error, :no_epochs}
 
   defp solve_float_epochs_auto_init(%SP3{} = sp3, epoch_observations, opts) do
-    {opts, spp_troposphere} = shared_troposphere(opts)
-
     with {:ok, epochs} <- normalize_epoch_observations(epoch_observations),
          {:ok, tropo} <- troposphere_options(opts),
          :ok <- ensure_multi_enough(epochs, tropo),
          {:ok, weights} <- weights(opts),
          {:ok, solve_opts} <- solve_options(opts),
-         {:ok, auto_init} <- auto_init_term(opts, spp_troposphere),
+         {:ok, auto_init} <- auto_init_term(opts),
          {:ok, screen?} <- residual_screen_option(opts) do
       solve_ppp_auto_init_float_core(sp3.handle, epochs, auto_init, weights, tropo, solve_opts, screen?)
     end
@@ -1950,15 +1971,13 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   end
 
   defp solve_fixed_epochs_auto_init(%SP3{} = sp3, epoch_observations, opts) do
-    {opts, spp_troposphere} = shared_troposphere(opts)
-
     with {:ok, epochs} <- normalize_epoch_observations(epoch_observations),
          {:ok, tropo} <- troposphere_options(opts),
          :ok <- ensure_multi_enough(epochs, tropo),
          {:ok, weights} <- weights(opts),
          {:ok, solve_opts} <- solve_options(opts),
          {:ok, integer_opts} <- integer_options(opts),
-         {:ok, auto_init} <- auto_init_term(opts, spp_troposphere),
+         {:ok, auto_init} <- auto_init_term(opts),
          {:ok, screen?} <- residual_screen_option(opts),
          sat_ids = multi_satellite_ids(epochs),
          {:ok, wavelengths} <- ambiguity_wavelengths(sat_ids, opts),
@@ -1992,10 +2011,16 @@ defmodule Sidereon.GNSS.PrecisePositioning do
     * `:initial_guess` - `%{position: {x, y, z}, clock_m: c}` to bypass the SPP
       seed entirely, or absent to run the per-epoch SPP auto-init
     * `:spp_initial_guess` - `{x, y, z, b}` SPP cold-start (default all-zero)
-    * `:spp_troposphere` - apply the troposphere in the SPP seed (default `false`)
-    * `:spp_met` - `%{pressure_hpa:, temperature_k:, relative_humidity:}` for the
-      SPP seed troposphere (default standard atmosphere). It needs
+    * `:spp_troposphere` - whether the SPP seed corrects the troposphere. Left out,
+      it does so where the PPP solve does, with the weather of the PPP solve.
+      `true` takes the weather of `:spp_met`, `false` corrects none
+    * `:spp_met` - `%{pressure_hpa:, temperature_k:, relative_humidity:}` for
+      `spp_troposphere: true` (default standard atmosphere). It needs
       `:spp_troposphere` and may stay in place with `spp_troposphere: false`
+    * `:spp_policy` - a keyword list with the limits (`:max_pdop`, `:max_gdop`,
+      `:min_plausible_radius_m`, `:max_plausible_radius_m`,
+      `:max_converged_residual_rms_m`) and the `:coarse_search` of
+      `Sidereon.GNSS.Positioning.solve/4` for each SPP seed solve
 
   Returns `{:ok, solution}` or `{:error, reason}`.
   """
@@ -2488,41 +2513,45 @@ defmodule Sidereon.GNSS.PrecisePositioning do
     }
   end
 
-  # The start takes the troposphere of the solve, and off if that is stated to be off.
-  defp shared_troposphere(opts) do
-    troposphere = Keyword.get(opts, :troposphere, false)
-    {if(opts[:troposphere] == false, do: Keyword.put_new(opts, :spp_troposphere, false), else: opts), troposphere}
-  end
-
   @no_initial_guess {0.0, 0.0, 0.0, 0.0}
+  @spp_policy_keys [
+    :max_pdop,
+    :max_gdop,
+    :min_plausible_radius_m,
+    :max_plausible_radius_m,
+    :max_converged_residual_rms_m,
+    :coarse_search
+  ]
 
-  defp auto_init_term(opts, spp_troposphere_default \\ false) do
+  # The troposphere of the start is `nil` where it is not stated: the core then
+  # follows the troposphere of the solve.
+  defp auto_init_term(opts) do
     with {:ok, initial_guess} <- auto_init_guess(Keyword.get(opts, :initial_guess)),
          {:ok, spp_initial_guess} <- auto_init_spp_guess(Keyword.get(opts, :spp_initial_guess)),
-         {:ok, spp_troposphere} <-
-           auto_init_spp_troposphere(Keyword.get(opts, :spp_troposphere, spp_troposphere_default)),
+         {:ok, spp_troposphere} <- auto_init_spp_troposphere(Keyword.get(opts, :spp_troposphere)),
          {:ok, met} <- auto_init_met(Keyword.get(opts, :spp_met)),
-         :ok <- auto_init_in_use(opts, initial_guess, spp_troposphere_default) do
-      {:ok, {initial_guess, spp_initial_guess, spp_troposphere, met}}
+         {:ok, limits, coarse_search_seeds} <- auto_init_policy(Keyword.get(opts, :spp_policy, [])),
+         :ok <- auto_init_in_use(opts, initial_guess) do
+      {:ok, {initial_guess, spp_initial_guess, spp_troposphere, met, limits, coarse_search_seeds}}
     end
   end
 
   # An initial guess takes the place of the point solves that would give one, and
   # their meteorology belongs to their troposphere.
-  defp auto_init_in_use(opts, guess, troposphere_default) when guess != nil do
+  defp auto_init_in_use(opts, guess) when guess != nil do
     # `false` is what happens without the point solves, and leaves the meteorology in place.
-    troposphere =
-      if opts[:spp_troposphere] == false,
-        do: [],
-        else: [spp_met: surface_met(), spp_troposphere: troposphere_default]
-
-    OptionKeys.idle(opts, [spp_initial_guess: @no_initial_guess] ++ troposphere)
+    troposphere = if opts[:spp_troposphere] == false, do: [], else: [spp_met: surface_met(), spp_troposphere: nil]
+    OptionKeys.idle(opts, [spp_initial_guess: @no_initial_guess, spp_policy: []] ++ troposphere)
   end
 
-  defp auto_init_in_use(opts, nil, troposphere_default) do
-    if Keyword.get(opts, :spp_troposphere, troposphere_default),
+  defp auto_init_in_use(opts, nil) do
+    if opts[:spp_troposphere] == true or (opts[:spp_troposphere] == nil and opts[:troposphere] == false),
       do: :ok,
       else: OptionKeys.needs(opts, [spp_met: surface_met()], :spp_troposphere)
+  end
+
+  defp auto_init_policy(policy) do
+    with {:ok, policy} <- OptionKeys.nested(policy, @spp_policy_keys, false), do: Positioning.solve_policy(policy)
   end
 
   defp surface_met, do: CoreDefaults.group(:surface_met)
@@ -2545,7 +2574,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
 
   defp auto_init_spp_guess(_guess), do: {:error, :invalid_initial_guess}
 
-  defp auto_init_spp_troposphere(value) when is_boolean(value), do: {:ok, value}
+  defp auto_init_spp_troposphere(value) when is_boolean(value) or value == nil, do: {:ok, value}
   defp auto_init_spp_troposphere(_value), do: {:error, {:invalid_option, :spp_troposphere}}
 
   defp auto_init_met(nil), do: auto_init_met(surface_met())

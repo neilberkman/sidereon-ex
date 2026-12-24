@@ -126,7 +126,7 @@ defmodule Sidereon.GNSS.RTK.MovingBaseline do
       OptionKeys.required!(model, :phase_sigma_m) / 1.0,
       Atom.to_string(Map.get(model, :stochastic_model, :simple)),
       Map.get(model, :elevation_weighting, false),
-      Map.get(model, :sagnac, true)
+      Map.get(model, :sagnac, CoreDefaults.get(:rtk, :sagnac))
     }
   end
 

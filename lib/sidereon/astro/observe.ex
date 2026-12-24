@@ -8,6 +8,7 @@ defmodule Sidereon.Astro.Observe do
 
   use Sidereon.Validation.OptionKeys
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.Ephemeris
   alias Sidereon.NIF
   alias Sidereon.NifCall
@@ -101,8 +102,8 @@ defmodule Sidereon.Astro.Observe do
     %{
       polar_motion: Keyword.get(opts, :polar_motion),
       refraction: refraction(Keyword.get(opts, :refraction)),
-      deflection: Keyword.get(opts, :deflection, true),
-      aberration: Keyword.get(opts, :aberration, true)
+      deflection: CoreDefaults.option(opts, :deflection, :observe, :deflection),
+      aberration: CoreDefaults.option(opts, :aberration, :observe, :aberration)
     }
   end
 

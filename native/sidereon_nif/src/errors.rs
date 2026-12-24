@@ -122,3 +122,8 @@ pub(crate) fn ordering_atom(value: std::cmp::Ordering) -> Atom {
         std::cmp::Ordering::Greater => gt(),
     }
 }
+
+/// The satellites as the tokens of the public interface, such as `G01`.
+pub(crate) fn sat_names(sats: &[sidereon_core::GnssSatelliteId]) -> Vec<String> {
+    sats.iter().map(ToString::to_string).collect()
+}

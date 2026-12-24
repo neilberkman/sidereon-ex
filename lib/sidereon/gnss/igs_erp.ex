@@ -5,6 +5,7 @@ defmodule Sidereon.GNSS.IgsErp do
   evaluation, and Earth-orientation provider conversion (`sidereon::igs_erp`).
   """
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.EOP.PolarMotionSample
   alias Sidereon.GNSS.Almanac
   alias Sidereon.GNSS.IgsErp
@@ -353,14 +354,18 @@ defmodule Sidereon.GNSS.IgsErp do
   @doc """
   Convert the ERP file into daily midnight-UTC `Iers2010EopSample` values.
 
-  Consecutive records must not be more than 37 days apart.
+  Consecutive records must not be more than 37 days apart. `missing_celestial_pole`
+  is what a day without `dX`/`dY` gets, a
+  `t:Sidereon.EOP.missing_field_policy/0`: `nil` offsets with `:keep`, the default,
+  zeros with `:zero`, and no sample with `:skip_row`.
   """
-  @spec to_iers2010_eop_samples(t(), zonal_tide_policy()) ::
+  @spec to_iers2010_eop_samples(t(), zonal_tide_policy(), Sidereon.EOP.missing_field_policy()) ::
           {:ok, [Iers2010EopSample.t()]} | {:error, ErpError.t()}
-  def to_iers2010_eop_samples(erp, tide_policy \\ :refuse_regularized) do
+  def to_iers2010_eop_samples(erp, tide_policy \\ :refuse_regularized, missing_celestial_pole \\ default_missing()) do
     with {:ok, %__MODULE__{handle: handle}} <- require_erp(erp),
-         {:ok, policy} <- encode_zonal_tide_policy(tide_policy) do
-      case NIF.igs_erp_to_iers2010_eop_samples(handle, policy) do
+         {:ok, policy} <- encode_zonal_tide_policy(tide_policy),
+         {:ok, missing} <- encode_missing(missing_celestial_pole) do
+      case NIF.igs_erp_to_iers2010_eop_samples(handle, policy, missing) do
         {:ok, samples} -> {:ok, Enum.map(samples, &struct!(Iers2010EopSample, &1))}
         {:error, details} -> {:error, struct!(ErpError, details)}
       end
@@ -370,14 +375,19 @@ defmodule Sidereon.GNSS.IgsErp do
   @doc """
   Convert the ERP file into a strict `Sidereon.Iers2010EarthOrientationProvider`.
 
-  Consecutive records must not be more than 37 days apart.
+  Consecutive records must not be more than 37 days apart. The provider refuses every
+  epoch next to a day without `dX`/`dY`, and so all epochs of a file without these
+  columns, as most IGS files are. With `:zero` as `missing_celestial_pole` it transforms
+  with `dX = dY = 0`, which leaves out up to about 0.45 milliarcseconds: 14 mm on the
+  ground and 60 mm at a GPS orbit.
   """
-  @spec to_iers2010_provider(t(), zonal_tide_policy()) ::
+  @spec to_iers2010_provider(t(), zonal_tide_policy(), Sidereon.EOP.missing_field_policy()) ::
           {:ok, Iers2010EarthOrientationProvider.t()} | {:error, ErpError.t()}
-  def to_iers2010_provider(erp, tide_policy \\ :refuse_regularized) do
+  def to_iers2010_provider(erp, tide_policy \\ :refuse_regularized, missing_celestial_pole \\ default_missing()) do
     with {:ok, %__MODULE__{handle: handle}} <- require_erp(erp),
-         {:ok, policy} <- encode_zonal_tide_policy(tide_policy) do
-      case NIF.igs_erp_to_iers2010_provider(handle, policy) do
+         {:ok, policy} <- encode_zonal_tide_policy(tide_policy),
+         {:ok, missing} <- encode_missing(missing_celestial_pole) do
+      case NIF.igs_erp_to_iers2010_provider(handle, policy, missing) do
         {:ok, provider_handle} -> {:ok, %Iers2010EarthOrientationProvider{handle: provider_handle}}
         {:error, details} -> {:error, struct!(ErpError, details)}
       end
@@ -433,6 +443,16 @@ defmodule Sidereon.GNSS.IgsErp do
 
   defp encode_instant(epoch) do
     Terms.gnss_instant(epoch, fn _ -> erp_invalid("epoch", "unsupported instant representation") end)
+  end
+
+  defp default_missing, do: CoreDefaults.get(:finals_conversion, :missing_celestial_pole)
+
+  defp encode_missing(policy) do
+    with {:ok, policy} <-
+           Terms.member(policy, [:keep, :zero, :skip_row], fn _ ->
+             erp_invalid("missing_celestial_pole", "must be :keep, :zero or :skip_row")
+           end),
+         do: {:ok, Atom.to_string(policy)}
   end
 
   defp encode_zonal_tide_policy(policy) do

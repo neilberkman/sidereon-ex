@@ -240,13 +240,8 @@ fn station_tide_constants(
 fn station_validity(
     request: &StationDisplacementRequest,
 ) -> Result<ValidityMode, StationDisplacementFailure> {
-    match request.validity.as_str() {
-        "strict" => Ok(ValidityMode::Strict),
-        "permissive" => Ok(ValidityMode::Permissive),
-        _ => Err(StationDisplacementFailure::Binding(
-            "invalid_validity".into(),
-        )),
-    }
+    ValidityMode::from_label(&request.validity)
+        .ok_or_else(|| StationDisplacementFailure::Binding("invalid_validity".into()))
 }
 
 fn station_epoch(
@@ -356,15 +351,8 @@ fn station_displacement_result(
             ))
         }
     };
-    let validity = match request.validity.as_str() {
-        "strict" => ValidityMode::Strict,
-        "permissive" => ValidityMode::Permissive,
-        _ => {
-            return Err(StationDisplacementFailure::Binding(
-                "invalid_validity".into(),
-            ))
-        }
-    };
+    let validity = ValidityMode::from_label(&request.validity)
+        .ok_or_else(|| StationDisplacementFailure::Binding("invalid_validity".into()))?;
     let ocean_loading = match (
         request.ocean_loading_amplitude_m,
         request.ocean_loading_phase_deg,

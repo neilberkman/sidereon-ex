@@ -538,7 +538,7 @@ defmodule Sidereon.IdleOptionsTest do
     assert dgnss.(off ++ [klobuchar_alpha: @alpha, galileo_ionosphere: :nequick_g] ++ @surface) == plain
     assert dgnss.(ionosphere: true) == {:error, {:unsupported_option, :ionosphere}}
     assert dgnss.(troposphere: true) == {:error, {:unsupported_option, :troposphere}}
-    assert dgnss.(max_pdop: 6.0) == {:error, {:unsupported_option, :max_pdop}}
+    assert dgnss.(max_pdop: 50.0) == plain
 
     static = &StaticPositioning.solve(ctx.nav, [{ctx.rows, @epoch, &1}], [initial_position: {x, y, z}] ++ &2)
     assert {:ok, _} = plain = static.([], [])

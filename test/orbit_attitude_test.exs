@@ -81,7 +81,7 @@ defmodule Sidereon.OrbitAttitudeTest do
   end
 
   test "broadcast navigation and its scoring source supply GCRF states through the TDB provider", %{golden: golden} do
-    navigation = Broadcast.load!(@nav)
+    navigation = Broadcast.load!(@nav, selection_policy: :rtklib_nearest_reference)
     assert {:ok, trajectory} = Trajectory.from_broadcast(navigation, "G03")
     assert_case(trajectory, golden["broadcast"])
     assert {:ok, trajectory} = Trajectory.from_broadcast(navigation, "G03", {:tdb, :permissive})
@@ -144,7 +144,7 @@ defmodule Sidereon.OrbitAttitudeTest do
 
   test "analytic orbits and JPL DE supply satellite and Sun states", %{golden: golden} do
     gravity = ZonalHarmonics.earth()
-    assert {:ok, eh} = EcksteinHechlerPropagator.from_mean_elements(10.0, @circular, gravity)
+    assert {:ok, eh} = EcksteinHechlerPropagator.from_mean_elements_with_terms(10.0, @circular, gravity, :orekit)
     assert {:ok, bl} = BrouwerLyddanePropagator.from_mean_elements(10.0, @keplerian, gravity, 1.0e-15)
 
     assert_case(Trajectory.from_eckstein_hechler(eh), golden["eckstein_hechler"])
@@ -152,7 +152,7 @@ defmodule Sidereon.OrbitAttitudeTest do
 
     assert {:ok, de} = DeEphemeris.load(@de)
     epoch = CoreGolden.f(golden["de"]["epoch"])
-    assert {:ok, eh} = EcksteinHechlerPropagator.from_mean_elements(epoch, @circular, gravity)
+    assert {:ok, eh} = EcksteinHechlerPropagator.from_mean_elements_with_terms(epoch, @circular, gravity, :orekit)
 
     eh |> Trajectory.from_eckstein_hechler() |> Trajectory.with_de_ephemeris(de) |> assert_case(golden["de"])
   end
@@ -229,7 +229,12 @@ defmodule Sidereon.OrbitAttitudeTest do
     elements = %{@circular | ex: 0.001, ey: 0.002, i_rad: 0.5, raan_rad: 0.25, mean_latitude_argument_rad: 0.125}
 
     assert {:ok, source} =
-             EcksteinHechlerPropagator.from_mean_elements(646_315_200.25, elements, ZonalHarmonics.earth())
+             EcksteinHechlerPropagator.from_mean_elements_with_terms(
+               646_315_200.25,
+               elements,
+               ZonalHarmonics.earth(),
+               :orekit
+             )
 
     trajectory = Trajectory.from_eckstein_hechler(source)
     epoch = 646_315_800.25
@@ -271,7 +276,9 @@ defmodule Sidereon.OrbitAttitudeTest do
       mean_latitude_argument_rad: 0.0
     }
 
-    assert {:ok, source} = EcksteinHechlerPropagator.from_mean_elements(0.0, elements, ZonalHarmonics.earth())
+    assert {:ok, source} =
+             EcksteinHechlerPropagator.from_mean_elements_with_terms(0.0, elements, ZonalHarmonics.earth(), :orekit)
+
     trajectory = Trajectory.from_eckstein_hechler(source)
     iir = Law.gps_iir(Attitude.gps_iir_default_yaw_rate_rad_s())
 

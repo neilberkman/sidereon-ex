@@ -108,8 +108,7 @@ defmodule Sidereon.Drag do
   or `:default` to use `:integrator` directly; a stated `:method` takes
   precedence over `:integrator`, and with neither option the method is
   `:automatic`), `:abs_tol` (default `1.0e-9`),
-  `:rel_tol` (default `1.0e-12`; read by DP54, while DP853 derives its relative
-  tolerances from `:abs_tol`), `:min_step` (default `1.0e-6`),
+  `:rel_tol` (default `1.0e-12`), `:min_step` (default `1.0e-6`),
   `:max_step` (default `3600.0`), `:initial_step` (default `60.0`),
   `:max_steps` (default `1_000_000`), `:dense_output` (default `false`),
   `:reentry_altitude_km`, `:scan_step_s`, `:crossing_tolerance_s`,
@@ -119,6 +118,11 @@ defmodule Sidereon.Drag do
   the table is read under; without it the table is read under the default
   policy, which refuses Ap values the file does not state and rows with no
   flux observation).
+
+  The method that runs refuses a control that it does not read where it differs
+  from the default, as `Sidereon.Propagator.IntegratorOptions` lists them. That, and
+  any other value the integration cannot take, returns
+  `{:error, {:invalid_input, reason}}`.
   """
   @spec estimate_decay(State.t(), Parameters.t(), keyword()) :: {:ok, DecayEstimate.t()} | {:error, term()}
   def estimate_decay(%State{} = state, %Parameters{} = params, opts \\ []) do

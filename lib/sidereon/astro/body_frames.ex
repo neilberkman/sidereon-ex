@@ -28,6 +28,7 @@ defmodule Sidereon.Astro.BodyFrames do
   """
 
   alias Sidereon.Astro.BodyFrames
+  alias Sidereon.CoreDefaults
   alias Sidereon.Ephemeris
   alias Sidereon.NIF
   alias Sidereon.Validation.{NativeResult, Numbers, Options, Terms}
@@ -1279,9 +1280,9 @@ defmodule Sidereon.Astro.BodyFrames do
 
           list when is_list(list) ->
             validate_flags(
-              Keyword.get(list, :light_time, true),
-              Keyword.get(list, :deflection, true),
-              Keyword.get(list, :aberration, true)
+              CoreDefaults.option(list, :light_time, :body_observe, :light_time),
+              CoreDefaults.option(list, :deflection, :body_observe, :deflection),
+              CoreDefaults.option(list, :aberration, :body_observe, :aberration)
             )
         end
       end

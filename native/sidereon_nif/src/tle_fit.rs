@@ -91,6 +91,7 @@ struct FitConfigTerm {
     x_scale_values: Option<Vec<f64>>,
     loss: String,
     f_scale: f64,
+    subproblem: crate::trls::SubproblemTerm,
     metadata: MetadataTerm,
     omm_header: Option<(String, String)>,
 }
@@ -268,6 +269,7 @@ fn decode_config(config: FitConfigTerm) -> Option<FitConfig> {
             .with_x_scale(x_scale)
             .with_loss(loss)
             .with_f_scale(config.f_scale)
+            .with_subproblem(config.subproblem.into())
             .with_metadata(config.metadata.into())
             .with_omm_header(config.omm_header.map(|(creation_date, originator)| {
                 sidereon_core::astro::sgp4::fit::FitOmmHeader {
