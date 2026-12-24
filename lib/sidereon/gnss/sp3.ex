@@ -869,8 +869,6 @@ defmodule Sidereon.GNSS.SP3 do
     end
   end
 
-  defp normalize_continuity_nonnegative_bound(nil, _field), do: {:ok, nil}
-
   defp normalize_continuity_nonnegative_bound(value, field) do
     case Numbers.finite_float(value, on_error: fn _ -> :invalid end) do
       {:ok, float} when float >= 0.0 ->
