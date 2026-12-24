@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.8.0] - 2026-12-24
+
 ### Added
 
 - Fetches from an ordered list of sources: `:sources`, a list of `:direct` and
@@ -57,6 +59,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Two outputs contain the engine version and change with 4.8.0 for identical
+  inputs: the scenario results (`engine_version` and, through it,
+  `determinism_fingerprint`), and the default NTRIP `User-Agent`, now
+  `sidereon/4.8.0`.
+- The engine dependencies are `sidereon` 4.8.0, `sidereon-core` 4.8.0 and
+  `trust-region-least-squares` 0.15.0.
 - Options that are not stated take the default of `sidereon-core`. Where this
   package had a default of its own, or the default of the core was not the best
   choice, results of calls without the option change. The old value stays available

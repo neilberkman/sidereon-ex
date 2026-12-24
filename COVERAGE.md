@@ -1,11 +1,11 @@
 # Core API coverage
 
-Public module-level items of `sidereon-core` and `sidereon` at core revision `81a7ab3b7d206936c94aaa7c724dad2e216d0a2f`,
+Public module-level items of `sidereon-core` and `sidereon` at core revision `566a27b199d6e131231da2f29fd5ce2172150548`,
 and the native source files that expose each item.
 
-- Items: 3493
-- Bound (used by the native code): 2483
-- MISSING: 1010
+- Items: 3631
+- Bound (used by the native code): 2551
+- MISSING: 1080
 
 ## `sidereon`
 
@@ -71,6 +71,61 @@ and the native source files that expose each item.
 | `ssr_store_from_rtcm` | fn | `ssr.rs` |
 | `ssr_store_from_rtcm_strict` | fn | `ssr.rs` |
 | `write_gga` | fn | `nmea.rs` |
+
+## `sidereon_core`
+
+| Item | Kind | Binding |
+|---|---|---|
+| `DEFAULT_PARALLEL` | const | `consts.rs` |
+
+## `sidereon_core::acquisition::centers`
+
+| Item | Kind | Binding |
+|---|---|---|
+| `CenterAbsenceReason` | enum | `acquisition.rs` |
+| `CenterFailurePolicy` | enum | MISSING |
+
+## `sidereon_core::acquisition::issues`
+
+| Item | Kind | Binding |
+|---|---|---|
+| `CenterIssueOutcome` | enum | `acquisition.rs` |
+| `CommonIssueError` | enum | `acquisition.rs` |
+| `CommonIssuePlan` | struct | `acquisition.rs` |
+| `CommonIssueRequirement` | enum | `acquisition.rs` |
+| `CommonIssueStep` | enum | `acquisition.rs` |
+
+## `sidereon_core::acquisition::redirect`
+
+| Item | Kind | Binding |
+|---|---|---|
+| `MAX_PRODUCT_REDIRECTS` | const | `consts.rs` |
+| `ProductCredentialScope` | enum | MISSING |
+| `ProductRequestRefusal` | enum | `acquisition.rs` |
+| `ProductRequestTarget` | struct | `acquisition.rs` |
+| `product_request_target` | fn | `acquisition.rs` |
+| `resolve_product_redirect` | fn | `acquisition.rs` |
+
+## `sidereon_core::acquisition::retry`
+
+| Item | Kind | Binding |
+|---|---|---|
+| `DEFAULT_EXACT_CACHE_LOCK_TIMEOUT` | const | `consts.rs` |
+| `DEFAULT_PRODUCT_REQUEST_ATTEMPTS` | const | `consts.rs` |
+| `DEFAULT_PRODUCT_RETRY_WAIT` | const | `consts.rs` |
+| `DEFAULT_PRODUCT_STALL_TIMEOUT` | const | `consts.rs` |
+| `MAX_PRODUCT_REQUEST_ATTEMPTS` | const | `consts.rs` |
+| `is_retryable_product_status` | fn | `consts.rs` |
+
+## `sidereon_core::acquisition::sources`
+
+| Item | Kind | Binding |
+|---|---|---|
+| `ProductSourceAction` | enum | `acquisition.rs` |
+| `ProductSourceOutcome` | enum | `acquisition.rs` |
+| `ProductSourceSummary` | enum | `acquisition.rs` |
+| `catalog_source_action` | fn | `acquisition.rs` |
+| `summarize_catalog_sources` | fn | `acquisition.rs` |
 
 ## `sidereon_core::ambiguity`
 
@@ -340,12 +395,6 @@ and the native source files that expose each item.
 | `GnssBlock` | enum | `gnss_attitude.rs` |
 | `GnssBlockError` | enum | `gnss_attitude.rs` |
 
-## `sidereon_core::astro::attitude::gnss::orbit`
-
-| Item | Kind | Binding |
-|---|---|---|
-| `OrbitAttitudeTrajectory` | struct | `gnss_attitude.rs` |
-
 ## `sidereon_core::astro::bodies::observe`
 
 | Item | Kind | Binding |
@@ -382,6 +431,7 @@ and the native source files that expose each item.
 | `MoonElevationOptions` | struct | `bodies.rs`, `consts.rs` |
 | `MoonTransit` | struct | `bodies.rs` |
 | `MoonTransitKind` | enum | `bodies.rs` |
+| `SUN_MOON_SCAN_STEP_SECONDS` | const | MISSING |
 | `SunElevationCrossing` | struct | MISSING |
 | `SunElevationCrossingKind` | enum | MISSING |
 | `SunElevationOptions` | struct | `consts.rs` |
@@ -985,6 +1035,12 @@ and the native source files that expose each item.
 | `LambertError` | enum | `lambert.rs` |
 | `battin` | fn | `lambert.rs` |
 
+## `sidereon_core::astro::local_orbital_frame`
+
+| Item | Kind | Binding |
+|---|---|---|
+| `rtn_length_check_applies` | fn | MISSING |
+
 ## `sidereon_core::astro::math::interp`
 
 | Item | Kind | Binding |
@@ -1014,6 +1070,7 @@ and the native source files that expose each item.
 | `normal_covariance` | fn | `covariance.rs` |
 | `solve_trf` | fn | MISSING |
 | `solve_trf_with` | fn | MISSING |
+| `solve_trf_with_subproblem` | fn | MISSING |
 
 ## `sidereon_core::astro::math::linear`
 
@@ -1674,7 +1731,10 @@ and the native source files that expose each item.
 | Item | Kind | Binding |
 |---|---|---|
 | `J2000_JULIAN_DAY_NUMBER` | const | MISSING |
+| `J2000_MIDNIGHT_JD` | const | MISSING |
+| `J2000_MJD` | const | MISSING |
 | `J2000_NOON_OFFSET_S` | const | MISSING |
+| `MJD_EPOCH_JDN` | const | MISSING |
 | `MJD_JD_OFFSET` | const | MISSING |
 | `civil_from_j2000_seconds` | fn | MISSING |
 | `civil_from_julian_day_number` | fn | `sp3.rs` |
@@ -1694,6 +1754,65 @@ and the native source files that expose each item.
 | `split_julian_date` | fn | `sp3.rs`, `time.rs` |
 | `split_julian_date_add_seconds` | fn | MISSING |
 | `split_julian_date_from_j2000_seconds` | fn | MISSING |
+
+## `sidereon_core::astro::time::convert`
+
+| Item | Kind | Binding |
+|---|---|---|
+| `BDT_EPOCH_JD` | const | MISSING |
+| `BDT_EPOCH_JDN` | const | MISSING |
+| `BDT_EPOCH_MJD` | const | MISSING |
+| `CalendarDateTime` | struct | `time.rs` |
+| `J2000_TO_BDT_EPOCH_WHOLE_S` | const | MISSING |
+| `J2000_UNIX_SECONDS` | const | MISSING |
+| `LeapSecondHandling` | enum | `time.rs` |
+| `TimeConversionError` | enum | `time.rs` |
+| `TimeRounding` | enum | `time.rs` |
+| `UNIX_EPOCH_JD` | const | MISSING |
+| `UNIX_EPOCH_JDN` | const | MISSING |
+| `UNIX_EPOCH_MJD` | const | MISSING |
+| `instant_from_beidou_week_tow` | fn | MISSING |
+| `instant_from_calendar` | fn | `time.rs` |
+| `instant_from_day_of_year` | fn | `time.rs` |
+| `instant_from_galileo_week_tow` | fn | MISSING |
+| `instant_from_gnss_week_tow` | fn | MISSING |
+| `instant_from_gps_week_tow` | fn | MISSING |
+| `instant_from_j2000_seconds` | fn | `bias.rs` |
+| `instant_from_julian_date_split` | fn | `time.rs` |
+| `instant_from_mjd_split` | fn | `time_formats.rs` |
+| `instant_from_unix_microseconds` | fn | `time.rs` |
+| `instant_from_unix_nanoseconds` | fn | MISSING |
+| `instant_from_unix_seconds` | fn | MISSING |
+| `instant_from_whole_j2000_seconds` | fn | `iono.rs`, `staleness.rs` |
+| `instant_to_beidou_week_tow` | fn | MISSING |
+| `instant_to_calendar` | fn | `time.rs` |
+| `instant_to_day_of_year` | fn | `time.rs` |
+| `instant_to_galileo_week_tow` | fn | MISSING |
+| `instant_to_gnss_week_tow` | fn | MISSING |
+| `instant_to_gps_week_tow` | fn | MISSING |
+| `instant_to_j2000_seconds` | fn | `time.rs` |
+| `instant_to_julian_date_split` | fn | `time.rs` |
+| `instant_to_mjd_split` | fn | MISSING |
+| `instant_to_rounded_unix_microseconds` | fn | `time.rs` |
+| `instant_to_rounded_unix_seconds` | fn | MISSING |
+| `instant_to_rounded_utc_unix_microseconds` | fn | MISSING |
+| `instant_to_rounded_utc_unix_seconds` | fn | MISSING |
+| `instant_to_rounded_whole_j2000_seconds` | fn | `time.rs` |
+| `instant_to_unix_microseconds` | fn | MISSING |
+| `instant_to_unix_nanoseconds` | fn | MISSING |
+| `instant_to_unix_seconds` | fn | MISSING |
+| `instant_to_utc_unix_microseconds` | fn | MISSING |
+| `instant_to_utc_unix_nanoseconds` | fn | MISSING |
+| `instant_to_utc_unix_seconds` | fn | MISSING |
+| `instant_to_whole_j2000_seconds` | fn | MISSING |
+| `julian_date_split_from_mjd_split` | fn | MISSING |
+| `mjd_split_from_julian_date_split` | fn | MISSING |
+| `normalize_julian_date_split` | fn | MISSING |
+| `normalize_mjd_split` | fn | MISSING |
+| `split_julian_date_from_binary_j2000_seconds` | fn | MISSING |
+| `utc_unix_microseconds_to_instant` | fn | MISSING |
+| `utc_unix_nanoseconds_to_instant` | fn | MISSING |
+| `utc_unix_seconds_to_instant` | fn | MISSING |
 
 ## `sidereon_core::astro::time::eop`
 
@@ -1774,6 +1893,7 @@ and the native source files that expose each item.
 | `GPS_EPOCH_JD` | const | `time_formats.rs` |
 | `GPS_EPOCH_JDN` | const | `time_formats.rs` |
 | `GPS_EPOCH_MJD` | const | `time_formats.rs` |
+| `GPS_EPOCH_TO_J2000_WHOLE_S` | const | MISSING |
 | `GpsCoordDays` | struct | `time_formats.rs` |
 | `GpsCoordSeconds` | struct | `time_formats.rs` |
 | `ModifiedJulianDateSplit` | struct | `time_formats.rs` |
@@ -1935,10 +2055,13 @@ and the native source files that expose each item.
 | `CompareReport` | struct | MISSING |
 | `CompareStats` | struct | `broadcast_comparison.rs` |
 | `CompareWindow` | struct | `broadcast_comparison.rs` |
+| `DEFAULT_MAX_WINDOW_EPOCHS` | const | MISSING |
 | `EpochInputs` | struct | MISSING |
 | `compare` | fn | `sp3.rs` |
 | `compare_window` | fn | `broadcast_comparison.rs` |
 | `compare_window_epochs` | fn | MISSING |
+| `compare_window_epochs_with_limit` | fn | MISSING |
+| `compare_window_with_limit` | fn | MISSING |
 
 ## `sidereon_core::broadcast_fit`
 
@@ -2144,6 +2267,7 @@ and the native source files that expose each item.
 | `NominalCoverage` | struct | MISSING |
 | `NominalCoverageInterval` | struct | `data.rs` |
 | `NominalIssue` | struct | MISSING |
+| `PRODUCT_CACHE_LAYOUT_ROOT` | const | `acquisition.rs` |
 | `ProductCampaign` | enum | `data.rs` |
 | `ProductDate` | struct | `data.rs`, `sp3.rs` |
 | `ProductDateTime` | struct | `acquisition.rs`, `data.rs` |
@@ -2245,11 +2369,13 @@ and the native source files that expose each item.
 | `AppliedCorrections` | struct | MISSING |
 | `CodeObservation` | struct | `dgnss.rs` |
 | `DgnssError` | enum | `dgnss.rs` |
+| `DgnssPolicyError` | enum | `dgnss.rs` |
 | `PositionSolution` | struct | `dgnss.rs` |
 | `apply_corrections` | fn | `dgnss.rs` |
 | `pseudorange_corrections` | fn | `dgnss.rs` |
 | `pseudorange_corrections_validated` | fn | MISSING |
 | `solve_position` | fn | `dgnss.rs` |
+| `solve_position_with_policy` | fn | `dgnss.rs` |
 
 ## `sidereon_core::dop`
 
@@ -2285,6 +2411,7 @@ and the native source files that expose each item.
 | Item | Kind | Binding |
 |---|---|---|
 | `BroadcastEphemeris` | type | `broadcast.rs`, `ephemeris_source.rs`, `satellite_events.rs`, `spp.rs` |
+| `DEFAULT_MAX_SAMPLE_ROWS` | const | MISSING |
 | `EphemerisSampleRow` | struct | `astro_phase_b.rs`, `sbas.rs`, `ssr.rs` |
 | `EphemerisSampleStatus` | enum | `astro_phase_b.rs`, `sbas.rs`, `ssr.rs` |
 | `SP3` | type | `broadcast_comparison.rs`, `data.rs`, `ephemeris_source.rs`, `fusion.rs`, `geometry.rs`, `iono.rs`, `observable_states.rs`, `observables.rs`, `orbit_determination.rs`, `precise_samples.rs`, `sp3.rs`, `spp.rs`, `staleness.rs`, `static_positioning.rs` |
@@ -2292,6 +2419,7 @@ and the native source files that expose each item.
 | `broadcast_message_group_delay_s` | fn | MISSING |
 | `broadcast_record_group_delay_s` | fn | MISSING |
 | `sample` | fn | `antex.rs`, `astro_phase_b.rs`, `clock_stability.rs`, `data.rs`, `earth_orientation.rs`, `eclipse_season.rs`, `ephemeris_source.rs`, `fusion.rs`, `geodetic_time_series.rs`, `geofence.rs`, `geometry.rs`, `gnss_attitude.rs`, `iono.rs`, `observable_states.rs`, `observables.rs`, `oem.rs`, `orbit_determination.rs`, `precise_positioning.rs`, `precise_samples.rs`, `primitive_estimation.rs`, `reduced_orbit.rs`, `sbas.rs`, `sp3.rs`, `sp3_store_grid.rs`, `space_weather.rs`, `ssr.rs`, `tle_fit.rs` |
+| `sample_with_limit` | fn | MISSING |
 
 ## `sidereon_core::error`
 
@@ -2413,6 +2541,19 @@ and the native source files that expose each item.
 | `build_commit_record` | fn | MISSING |
 | `identity_sha256` | fn | MISSING |
 | `verify_commit_record` | fn | MISSING |
+
+## `sidereon_core::exact_cache::prune`
+
+| Item | Kind | Binding |
+|---|---|---|
+| `ExactCachePruneAction` | enum | `cache_lock.rs` |
+| `ExactCachePruneError` | enum | `cache_lock.rs` |
+| `ExactCachePruneItem` | struct | `cache_lock.rs` |
+| `ExactCachePruneOptions` | struct | `cache_lock.rs`, `consts.rs` |
+| `ExactCachePruneReason` | enum | `cache_lock.rs` |
+| `ExactCachePruneReport` | struct | MISSING |
+| `ExactCachePruneUntouched` | struct | MISSING |
+| `prune_exact_cache` | fn | `cache_lock.rs` |
 
 ## `sidereon_core::format`
 
@@ -2744,6 +2885,11 @@ and the native source files that expose each item.
 | `GeoidGrid` | struct | `geoid.rs`, `terrain_horizon.rs` |
 | `ProjVgridshiftArithmetic` | enum | `geoid.rs` |
 | `ProjVgridshiftError` | enum | `geoid.rs` |
+| `coarse_ellipsoidal_height_m` | fn | `geoid.rs` |
+| `coarse_geoid_undulation` | fn | `geoid.rs` |
+| `coarse_geoid_undulations_deg` | fn | `geoid.rs` |
+| `coarse_geoid_undulations_rad` | fn | `geoid.rs` |
+| `coarse_orthometric_height_m` | fn | `geoid.rs` |
 | `egm96_ellipsoidal_height_m` | fn | `geoid.rs` |
 | `egm96_grid` | fn | `geoid.rs` |
 | `egm96_orthometric_height_m` | fn | `geoid.rs` |
@@ -2782,6 +2928,7 @@ and the native source files that expose each item.
 
 | Item | Kind | Binding |
 |---|---|---|
+| `DEFAULT_MAX_SERIES_SAMPLES` | const | MISSING |
 | `DopAtEpoch` | struct | MISSING |
 | `DopOptions` | struct | `geometry.rs` |
 | `DopSeriesPoint` | struct | MISSING |
@@ -2794,13 +2941,16 @@ and the native source files that expose each item.
 | `azimuth_elevation_rtklib` | fn | MISSING |
 | `dop_at_epoch` | fn | `geometry.rs` |
 | `dop_series` | fn | `geometry.rs` |
+| `dop_series_with_limit` | fn | MISSING |
 | `passes` | fn | `antex.rs`, `astro_observe_almanac.rs`, `bodies.rs`, `constellation.rs`, `consts.rs`, `coverage.rs`, `eclipse_season.rs`, `ephemeris.rs`, `geometry.rs`, `iono.rs`, `lib.rs`, `look_angle.rs`, `passes.rs`, `propagation.rs`, `qc.rs`, `sat_metadata.rs`, `sp3.rs`, `spp.rs`, `static_positioning.rs`, `tides.rs` |
+| `passes_with_limit` | fn | MISSING |
 | `sagnac_range_first_order_m` | fn | MISSING |
 | `sagnac_range_first_order_m_with_rate` | fn | MISSING |
 | `sagnac_rotate_ecef_m` | fn | MISSING |
 | `sagnac_rotate_ecef_m_with_rate` | fn | MISSING |
 | `try_azimuth_elevation_rtklib` | fn | `geometry.rs` |
 | `visibility_series` | fn | `geometry.rs` |
+| `visibility_series_with_limit` | fn | MISSING |
 | `visible` | fn | `geometry.rs` |
 | `visible_at_elevation_mask` | fn | MISSING |
 
@@ -2911,6 +3061,7 @@ and the native source files that expose each item.
 
 | Item | Kind | Binding |
 |---|---|---|
+| `DEFAULT_CANDIDATE_LIMIT` | const | `consts.rs` |
 | `IlsError` | enum | `ils.rs`, `precise_positioning.rs`, `rtk_filter.rs` |
 | `IlsResult` | struct | `ils.rs` |
 | `LambdaSearchError` | enum | `ils.rs` |
@@ -3460,11 +3611,16 @@ and the native source files that expose each item.
 | `TriadVelocity` | enum | `orbit_scoring.rs`, `prediction_quality.rs` |
 | `inertial_velocity_from_earth_fixed` | fn | `orbit_scoring.rs` |
 | `rtn_components` | fn | `orbit_scoring.rs` |
-| `rtn_length_check_applies` | fn | MISSING |
 | `score_orbit` | fn | `orbit_scoring.rs` |
 | `score_orbit_with_earth_orientation` | fn | `orbit_scoring.rs` |
 | `score_orbit_with_hermite_reference` | fn | `orbit_scoring.rs` |
 | `tnw_components` | fn | `orbit_scoring.rs` |
+
+## `sidereon_core::orbit_scoring::attitude`
+
+| Item | Kind | Binding |
+|---|---|---|
+| `OrbitAttitudeTrajectory` | struct | `gnss_attitude.rs` |
 
 ## `sidereon_core::positioning`
 
@@ -3527,6 +3683,7 @@ and the native source files that expose each item.
 |---|---|---|
 | `build_ppp_lookup` | fn | `precise_positioning.rs` |
 | `build_ppp_lookup_with_validity` | fn | MISSING |
+| `extrapolated_sats` | fn | `precise_positioning.rs`, `spp.rs`, `static_positioning.rs`, `velocity.rs` |
 
 ## `sidereon_core::precise_positioning::cycle_slip`
 
@@ -3788,6 +3945,7 @@ and the native source files that expose each item.
 
 | Item | Kind | Binding |
 |---|---|---|
+| `DEFAULT_MAX_SOURCE_STEPS` | const | MISSING |
 | `DriftEntry` | struct | MISSING |
 | `DriftReport` | struct | MISSING |
 | `EcefSample` | struct | `reduced_orbit.rs` |
@@ -4119,6 +4277,7 @@ and the native source files that expose each item.
 | `baseline_reference_satellites` | fn | `rtk.rs`, `rtk_filter.rs` |
 | `build_ionosphere_free_baseline_epochs` | fn | MISSING |
 | `double_differences` | fn | `rtk.rs` |
+| `double_differences_with_elevations` | fn | `rtk.rs` |
 | `estimate_wide_lane_ambiguities` | fn | MISSING |
 | `hatch_smooth_baseline_code_epochs` | fn | `rtk_filter.rs` |
 | `prepare_cycle_slip_baseline_epochs` | fn | `rtk_filter.rs` |
@@ -4474,6 +4633,7 @@ and the native source files that expose each item.
 
 | Item | Kind | Binding |
 |---|---|---|
+| `DEFAULT_MAX_SCENARIO_EPOCHS` | const | MISSING |
 | `DEFAULT_SCENARIO_SEED` | const | MISSING |
 | `DeclaredIonexSource` | struct | MISSING |
 | `DeclaredScenarioSource` | struct | MISSING |
@@ -4504,10 +4664,13 @@ and the native source files that expose each item.
 | `SyntheticTermArrays` | struct | MISSING |
 | `ionex_content_fingerprint` | fn | MISSING |
 | `scenario_source_transcript_fingerprint` | fn | MISSING |
+| `scenario_source_transcript_fingerprint_with_limit` | fn | MISSING |
 | `simulate_scenario` | fn | `scenario.rs` |
 | `simulate_scenario_with_media` | fn | MISSING |
+| `simulate_scenario_with_media_and_limit` | fn | MISSING |
 | `simulate_scenario_with_source` | fn | MISSING |
 | `simulate_scenario_with_source_and_media` | fn | MISSING |
+| `simulate_scenario_with_source_media_and_limit` | fn | MISSING |
 
 ## `sidereon_core::sidereal`
 
@@ -4537,6 +4700,7 @@ and the native source files that expose each item.
 | `CA_CODE_LENGTH` | const | `signal.rs` |
 | `CorrelateOptions` | struct | `consts.rs`, `signal.rs` |
 | `CorrelationResult` | struct | MISSING |
+| `DEFAULT_MAX_REPLICA_SAMPLES` | const | MISSING |
 | `IqSample` | struct | `signal.rs` |
 | `ReplicaOptions` | struct | `signal.rs` |
 | `SignalError` | enum | `signal.rs` |
@@ -4551,6 +4715,7 @@ and the native source files that expose each item.
 | `correlation_at` | fn | `signal.rs` |
 | `cross_correlation` | fn | `signal.rs` |
 | `replica` | fn | `signal.rs` |
+| `replica_with_limit` | fn | MISSING |
 | `snr_post_db` | fn | `signal.rs` |
 
 ## `sidereon_core::signal::analysis`
@@ -4637,6 +4802,7 @@ and the native source files that expose each item.
 | `ClockOmissionReason` | enum | `sp3.rs` |
 | `ClockReferenceOffset` | struct | MISSING |
 | `ContributorCoverage` | struct | MISSING |
+| `DEFAULT_CLOCK_MIN_COMMON` | const | MISSING |
 | `DroppedEpochReason` | enum | `sp3.rs` |
 | `DroppedInputEpoch` | struct | MISSING |
 | `EpochAgreement` | struct | `sp3.rs` |
@@ -4668,6 +4834,7 @@ and the native source files that expose each item.
 
 | Item | Kind | Binding |
 |---|---|---|
+| `ContinuityAssessment` | struct | MISSING |
 | `ContinuityCheck` | enum | MISSING |
 | `ContinuityDefect` | enum | `sp3.rs` |
 | `ContinuityOptionRejection` | enum | `satellite_events.rs`, `spp.rs` |
@@ -4677,12 +4844,18 @@ and the native source files that expose each item.
 | `EpochWindow` | struct | `sp3.rs` |
 | `InterpolationNodes` | struct | `sp3.rs` |
 | `OrbitClass` | enum | `gnss_attitude.rs`, `sp3.rs` |
+| `OrbitLimits` | struct | `sp3.rs` |
+| `OrbitResidualTolerance` | struct | `consts.rs`, `sp3.rs` |
 | `SpeedBound` | enum | `sp3.rs` |
 | `StencilExtent` | struct | `sp3.rs` |
+| `UntestedContinuitySample` | struct | `sp3.rs` |
+| `UntestedSampleReason` | enum | `sp3.rs` |
 | `UnusableSampleReason` | enum | `sp3.rs` |
 | `WindowContinuityDecision` | enum | `sp3.rs` |
 | `WindowContinuityVerdict` | struct | `sp3.rs` |
+| `assess_continuity` | fn | `sp3.rs` |
 | `check_continuity` | fn | MISSING |
+| `untested_continuity_samples` | fn | MISSING |
 
 ## `sidereon_core::sp3::coverage`
 
@@ -4733,6 +4906,13 @@ and the native source files that expose each item.
 | `MmapPreciseEphemerisInterpolant` | struct | `observable_states.rs`, `sp3_store_grid.rs` |
 | `PreciseInterpolantStoreError` | enum | `observable_states.rs` |
 | `precise_interpolant_store_checksum64` | fn | `observable_states.rs` |
+
+## `sidereon_core::sp3::interpolant_store::epochs`
+
+| Item | Kind | Binding |
+|---|---|---|
+| `PreciseStoreEpochError` | enum | MISSING |
+| `PreciseStoreRecord` | struct | MISSING |
 
 ## `sidereon_core::sp3::provenance`
 
@@ -4785,6 +4965,7 @@ and the native source files that expose each item.
 | `ExactSolveInputs` | struct | `spp.rs` |
 | `GalileoIonosphereModel` | enum | `spp.rs` |
 | `KlobucharCoeffs` | struct | `spp.rs` |
+| `MAX_COARSE_SEARCH_SEEDS` | const | MISSING |
 | `Observation` | struct | `astro_observe_almanac.rs`, `precise_positioning_surfaces.rs`, `relpos.rs`, `rtk.rs`, `rtk_filter.rs`, `spp.rs` |
 | `PseudorangeCode` | enum | `spp.rs` |
 | `QzssClock` | enum | `spp.rs` |
@@ -4810,11 +4991,14 @@ and the native source files that expose each item.
 | `solve_trust_region_with_doppler_velocity` | fn | MISSING |
 | `solve_with_doppler_velocity` | fn | MISSING |
 | `solve_with_doppler_velocity_with_options` | fn | MISSING |
+| `solve_with_doppler_velocity_with_policy` | fn | `spp.rs` |
 | `solve_with_exact_epoch` | fn | MISSING |
 | `solve_with_exact_epoch_and_policy` | fn | `spp.rs` |
 | `solve_with_placement_pseudoranges` | fn | MISSING |
+| `solve_with_placement_pseudoranges_and_policy` | fn | `spp.rs` |
 | `solve_with_policy` | fn | MISSING |
 | `solve_with_solver` | fn | MISSING |
+| `solve_with_solver_and_policy` | fn | MISSING |
 
 ## `sidereon_core::spp::config`
 
@@ -4823,6 +5007,7 @@ and the native source files that expose each item.
 | `DEFAULT_ROBUST_MAX_OUTER` | const | `consts.rs` |
 | `DEFAULT_ROBUST_OUTER_TOL_M` | const | `consts.rs` |
 | `DEFAULT_ROBUST_SCALE_FLOOR_M` | const | `consts.rs` |
+| `DEFAULT_WITH_GEODETIC` | const | `consts.rs` |
 | `ELEVATION_MASK_RAD` | const | MISSING |
 
 ## `sidereon_core::spp::fallback`
@@ -4831,10 +5016,13 @@ and the native source files that expose each item.
 |---|---|---|
 | `BroadcastReason` | enum | `spp.rs` |
 | `FallbackError` | enum | MISSING |
+| `FallbackOptions` | struct | `spp.rs` |
+| `FallbackPolicyError` | enum | `spp.rs` |
 | `FixSource` | enum | `spp.rs` |
 | `SourcedSolution` | struct | `spp.rs` |
 | `solve_broadcast` | fn | MISSING |
 | `solve_with_fallback` | fn | MISSING |
+| `solve_with_fallback_with_options` | fn | `spp.rs` |
 
 ## `sidereon_core::spp::nequick_source`
 

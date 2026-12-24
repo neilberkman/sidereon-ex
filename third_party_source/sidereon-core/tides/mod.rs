@@ -84,6 +84,7 @@ use crate::astro::constants::time::{
 use crate::astro::constants::units::{ARCSEC_TO_RAD, DEG_TO_RAD, KM_TO_M};
 use crate::astro::frames::transforms::{FrameTransformError, PolarMotion, Ut1Gate};
 use crate::astro::math::vec3::{dot3_ref as dot, norm3_ref as norm8};
+use crate::astro::time::civil::{MJD_EPOCH_JDN, MJD_JD_OFFSET};
 use crate::astro::time::{
     CoverageError, TimeScaleInputErrorKind, TimeScales, Validated, ValidityMode,
 };
@@ -627,6 +628,39 @@ impl Default for StationDisplacementOptions<'_> {
             ocean_loading: None,
             solid_earth_tide_constants: StationTideConstants::Conventions,
         }
+    }
+}
+
+impl<'a> StationDisplacementOptions<'a> {
+    /// Set [`Self::solid_earth_tide`].
+    #[must_use]
+    pub const fn with_solid_earth_tide(mut self, solid_earth_tide: bool) -> Self {
+        self.solid_earth_tide = solid_earth_tide;
+        self
+    }
+
+    /// Set [`Self::pole_tide`].
+    #[must_use]
+    pub const fn with_pole_tide(mut self, pole_tide: bool) -> Self {
+        self.pole_tide = pole_tide;
+        self
+    }
+
+    /// Set [`Self::ocean_loading`].
+    #[must_use]
+    pub const fn with_ocean_loading(mut self, ocean_loading: Option<&'a OceanLoadingBlq>) -> Self {
+        self.ocean_loading = ocean_loading;
+        self
+    }
+
+    /// Set [`Self::solid_earth_tide_constants`].
+    #[must_use]
+    pub const fn with_solid_earth_tide_constants(
+        mut self,
+        solid_earth_tide_constants: StationTideConstants,
+    ) -> Self {
+        self.solid_earth_tide_constants = solid_earth_tide_constants;
+        self
     }
 }
 
@@ -1416,8 +1450,8 @@ fn frequency_dependent_long_period_correction(xsta: &[f64; 3], t: f64) -> [f64; 
 /// [`crate::astro::time::scales::julian_day_number`], matching ERFA 2.0.1
 /// `eraCal2jd` across all valid civil dates (`0000-01-01`..=`9999-12-31`).
 fn gregorian_to_two_part_julian_date(iy: i32, im: i32, id: i32) -> (f64, f64) {
-    let mjd = (crate::astro::time::scales::julian_day_number(iy, im, id) - 2_400_001) as f64;
-    (2_400_000.5, mjd)
+    let mjd = (crate::astro::time::scales::julian_day_number(iy, im, id) - MJD_EPOCH_JDN) as f64;
+    (MJD_JD_OFFSET, mjd)
 }
 
 /// TAI - UTC (`Delta(AT)`) in seconds for the given UTC date and fraction of
