@@ -167,7 +167,7 @@ defmodule Sidereon.GNSS.SPP do
 
   @typedoc "Options used while assembling RINEX observation epochs into SPP inputs."
   @type rinex_option ::
-          {:codes, %{String.t() => [String.t()]}}
+          {:codes, %{String.t() => [String.t()]} | keyword([String.t()]) | []}
           | {:ionosphere, boolean()}
           | {:galileo_ionosphere, :gps_klobuchar | :nequick_g}
           | {:nequick_g_arithmetic, Positioning.nequick_g_arithmetic()}
@@ -488,9 +488,8 @@ defmodule Sidereon.GNSS.SPP do
 
   defp codes_arg(nil), do: nil
 
-  defp codes_arg(codes) when is_map(codes) do
+  defp codes_arg(codes) when is_map(codes) or is_list(codes) do
     codes
-    |> Map.to_list()
     |> Enum.map(fn {system, selected} -> {to_string(system), Enum.map(selected, &to_string/1)} end)
     |> Enum.sort()
   end
