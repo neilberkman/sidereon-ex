@@ -2,8 +2,26 @@ defmodule Sidereon.GNSS.FtpClientTest do
   use ExUnit.Case, async: false
 
   alias Sidereon.GNSS.Data
+  alias Sidereon.GNSS.Distribution
   alias Sidereon.GNSS.FtpClient
   alias Sidereon.TestSupport.FakeFtpServer
+
+  # The client, with the archive's host name standing for the local server.
+  defmodule LocalArchive do
+    @moduledoc false
+    def open(~c"igs.gnsswhu.cn", opts), do: FtpClient.open({127, 0, 0, 1}, opts)
+    defdelegate user(pid, user, password), to: FtpClient
+    defdelegate type(pid, mode), to: FtpClient
+    defdelegate ls(pid, path), to: FtpClient
+    defdelegate ls(pid, path, max_bytes), to: FtpClient
+    defdelegate recv_chunk_start(pid, path), to: FtpClient
+    defdelegate recv_chunk(pid), to: FtpClient
+    defdelegate close(pid), to: FtpClient
+  end
+
+  @folder "/pub/gps/products/mgex/2430/"
+  @file_path @folder <> "WUM0MGXNRT_20262150500_02D_05M_ORB.SP3.gz"
+  @file_url "ftp://igs.gnsswhu.cn" <> @file_path
 
   setup do
     {:ok, server} =
@@ -38,7 +56,7 @@ defmodule Sidereon.GNSS.FtpClientTest do
       end)
 
       {:ok, pid} = FtpClient.open(~c"127.0.0.1", timeout: 2000, mode: :passive)
-      assert :ok == FtpClient.user(pid, ~c"anonymous", ~c"sidereon@")
+      assert :ok == FtpClient.user(pid, ~c"anonymous", ~c"anonymous@")
       assert :ok == FtpClient.type(pid, :binary)
       assert :ok == FtpClient.recv_chunk_start(pid, ~c"/chunked/file")
 
@@ -62,7 +80,7 @@ defmodule Sidereon.GNSS.FtpClientTest do
       end)
 
       {:ok, pid} = FtpClient.open(~c"127.0.0.1", timeout: 2000, mode: :passive)
-      assert :ok == FtpClient.user(pid, ~c"anonymous", ~c"sidereon@")
+      assert :ok == FtpClient.user(pid, ~c"anonymous", ~c"anonymous@")
       assert :ok == FtpClient.type(pid, :binary)
 
       assert {:ok, listing} = FtpClient.ls(pid, ~c"/some/dir/")
@@ -82,7 +100,7 @@ defmodule Sidereon.GNSS.FtpClientTest do
       end)
 
       {:ok, pid} = FtpClient.open(~c"127.0.0.1", timeout: 2000, mode: :passive)
-      assert :ok == FtpClient.user(pid, ~c"anonymous", ~c"sidereon@")
+      assert :ok == FtpClient.user(pid, ~c"anonymous", ~c"anonymous@")
       assert :ok == FtpClient.type(pid, :binary)
 
       assert {:error, :epath} == FtpClient.ls(pid, ~c"/nonexistent/dir/")
@@ -114,6 +132,50 @@ defmodule Sidereon.GNSS.FtpClientTest do
       assert FtpClient.open(~c"127.0.0.1", mdoe: :passive) == {:error, {:invalid_option, :mdoe}}
     end
 
+    test "a reply that goes on line by line ends at the timeout" do
+      {port, _server} =
+        serve({127, 0, 0, 1}, fn socket ->
+          Enum.each(1..200, fn _ ->
+            _ = :gen_tcp.send(socket, "220-more\r\n")
+            Process.sleep(20)
+          end)
+        end)
+
+      Application.put_env(:sidereon, :ftp_port, port)
+      on_exit(fn -> Application.delete_env(:sidereon, :ftp_port) end)
+
+      {microseconds, result} = :timer.tc(fn -> FtpClient.open(~c"127.0.0.1", timeout: 200) end)
+      assert result == {:error, :timeout}
+      assert microseconds < 2_000_000
+    end
+
+    test "a greeting with a code that FTP does not have is no reply" do
+      {port, _server} = serve({127, 0, 0, 1}, &:gen_tcp.send(&1, "999 hi\r\n"))
+      Application.put_env(:sidereon, :ftp_port, port)
+      on_exit(fn -> Application.delete_env(:sidereon, :ftp_port) end)
+      assert {:error, {:bad_reply, "999 hi\r\n"}} = FtpClient.open(~c"127.0.0.1", timeout: 2000)
+    end
+
+    test "over IPv6 the extended passive mode is asked for at once" do
+      test = self()
+
+      {port, _server} =
+        serve({0, 0, 0, 0, 0, 0, 0, 1}, fn socket ->
+          :ok = :gen_tcp.send(socket, "220 ready\r\n")
+          {:ok, command} = :gen_tcp.recv(socket, 0, 2000)
+          send(test, {:command, command})
+          :gen_tcp.send(socket, "500 no\r\n")
+        end)
+
+      Application.put_env(:sidereon, :ftp_port, port)
+      on_exit(fn -> Application.delete_env(:sidereon, :ftp_port) end)
+
+      {:ok, pid} = FtpClient.open({0, 0, 0, 0, 0, 0, 0, 1}, timeout: 2000)
+      assert {:error, {:ftp_error, 500, _}} = FtpClient.recv_chunk_start(pid, "/file")
+      assert_received {:command, "EPSV\r\n"}
+      FtpClient.close(pid)
+    end
+
     test "multiline reply parsing" do
       {:ok, multi_server} =
         FakeFtpServer.start_link(
@@ -136,7 +198,7 @@ defmodule Sidereon.GNSS.FtpClientTest do
       end)
 
       {:ok, pid} = FtpClient.open(~c"127.0.0.1", timeout: 2000, mode: :passive)
-      assert :ok == FtpClient.user(pid, ~c"anonymous", ~c"sidereon@")
+      assert :ok == FtpClient.user(pid, ~c"anonymous", ~c"anonymous@")
       assert :ok == FtpClient.type(pid, :binary)
       assert :ok == FtpClient.close(pid)
     end
@@ -173,6 +235,201 @@ defmodule Sidereon.GNSS.FtpClientTest do
       # 3. 550 -> not_found_on_archive mapping
       missing_url = "ftp://127.0.0.1/nonexistent/file"
       assert {:error, {:not_found_on_archive, ^missing_url}} = Data.ftp_fetch(missing_url, [])
+    end
+  end
+
+  describe "a download from the FTP archive of the catalog" do
+    test "goes to the host of the control connection, whatever host the server names" do
+      # Nothing listens on the named address.
+      archive = archive(passive_host: "127,0,0,2")
+
+      assert {:ok, "orbit" <> _} = Data.ftp_fetch(@file_url, timeout: 2)
+      assert {:ok, "-rw" <> _} = Data.ftp_fetch("ftp://igs.gnsswhu.cn" <> @folder, timeout: 2)
+      assert ("RETR " <> @file_path) in commands(archive)
+    end
+
+    test "logs in as anonymous with the password anonymous@" do
+      archive = archive()
+      assert {:ok, _bytes} = Data.ftp_fetch(@file_url, [])
+
+      assert ["USER anonymous", "PASS anonymous@", "TYPE I", "PASV", "RETR " <> @file_path | _] = commands(archive)
+    end
+
+    test "reads a listing as text" do
+      archive = archive()
+      assert {:ok, _listing} = Data.ftp_fetch("ftp://igs.gnsswhu.cn" <> @folder, [])
+      assert "TYPE A" in commands(archive)
+    end
+
+    test "takes the extended passive mode after a refusal of the passive mode" do
+      archive = archive(replies: %{"PASV" => "502 not here\r\n"})
+      assert {:ok, "orbit" <> _} = Data.ftp_fetch(@file_url, [])
+      assert "EPSV" in commands(archive)
+    end
+
+    test "accepts a reply that comes before the start of the transfer" do
+      archive(before_data: "200 ok\r\n")
+      assert {:ok, "orbit" <> _} = Data.ftp_fetch(@file_url, [])
+    end
+
+    # The server's answers, the error of an exact acquisition, and how often it is tried.
+    for {name, opts, kind, attempts} <- [
+          {"a missing file", [missing_paths: ["WUM0"]], :absent, 1},
+          {"a refusal at the greeting", [greeting: "550 no\r\n"], :ftp_perm, 1},
+          {"a refused login", [replies: %{"PASS" => "530 no\r\n"}], :ftp_perm, 1},
+          {"a refused type", [replies: %{"TYPE" => "504 no\r\n"}], :ftp_perm, 1},
+          {"no passive mode", [replies: %{"PASV" => "502 no\r\n", "EPSV" => "502 no\r\n"}], :ftp_perm, 1},
+          {"a disk error after the data", [after_data: "551 broken\r\n"], :ftp_perm, 1},
+          {"too many users", [greeting: "421 busy\r\n"], :connection, 3},
+          {"no data connection", [replies: %{"RETR" => "425 no\r\n"}], :connection, 3},
+          {"a transfer the server gave up", [after_data: "426 broken\r\n"], :connection, 3},
+          {"no reply after the data", [after_data: :close], :connection, 3},
+          {"a reset while the data come", [reset_data: true], :connection, 3},
+          {"a passive reply with an impossible port", [replies: %{"PASV" => "227 (127,0,0,1,300,1)\r\n"}], :connection,
+           3},
+          {"a passive reply without numbers", [replies: %{"PASV" => "227 (a,b,c,d,e,f)\r\n"}], :connection, 3},
+          {"an extended reply with an impossible port",
+           [replies: %{"PASV" => "502 no\r\n", "EPSV" => "229 (|||99999|)\r\n"}], :connection, 3},
+          {"no FTP server", [greeting: "hello\r\n"], :connection, 3},
+          {"a reply line without an end", [greeting: String.duplicate("2", 20_000)], :connection, 3},
+          {"a reply without an end", [greeting: "220-" <> String.duplicate("\r\n and more", 20_000)], :connection, 3},
+          {"silence", [replies: %{"RETR" => ""}], :timeout, 3}
+        ] do
+      @tag opts: opts, kind: kind, attempts: attempts
+      test "#{name} is #{kind}, after #{attempts} of 3 attempts", %{opts: opts, kind: kind, attempts: attempts} do
+        archive = archive(opts)
+        cache = Path.join(System.tmp_dir!(), "ftp-archive-#{System.unique_integer([:positive])}")
+        on_exit(fn -> File.rm_rf!(cache) end)
+
+        {:ok, product} = Data.ops_ultra_sp3(:wum_nrt, ~D[2026-08-03], issue: "0500")
+        {:ok, request} = Data.request(product, [Distribution.direct()])
+        options = [cache_dir: cache, retries: 3, backoff_s: 0, timeout: 0.3]
+
+        expected =
+          if kind == :absent, do: {:product_not_published, 404, @file_url}, else: {:transport, kind, @file_url}
+
+        assert {Data.acquire(request, options), connections(archive)} == {{:error, expected}, attempts}
+      end
+    end
+
+    test "a refused listing is not asked for again" do
+      archive = archive(replies: %{"PASS" => "530 no\r\n"})
+
+      assert {:unreachable, "ftp://igs.gnsswhu.cn" <> @folder, {:network, {:ftp, {:ftp_error, 530, _}}}} =
+               Data.publication_status(:wum_nrt, :sp3, now: ~U[2026-08-04 07:08:00Z])
+
+      assert connections(archive) == 1
+    end
+
+    # An FTP server answers LIST of a folder that does not exist with an empty listing.
+    test "an empty listing is a folder in which nothing is published" do
+      listing = File.read!(Path.join(__DIR__, "fixtures/listings/whu-mgex-2430-20260804.txt"))
+      before = "/pub/gps/products/mgex/2429/"
+      now = ~U[2026-08-04 07:08:00Z]
+
+      archive = archive(listings: %{@folder => "", before => listing})
+      assert {:published, %{issue: "0500", listing_url: url}} = Data.publication_status(:wum_nrt, :sp3, now: now)
+      assert url == "ftp://igs.gnsswhu.cn" <> before
+      assert for("LIST " <> folder <- commands(archive), do: folder) == [@folder, before]
+
+      archive(listings: %{@folder => "", before => ""})
+      assert {:nothing_published, [_, _]} = Data.publication_status(:wum_nrt, :sp3, now: now)
+
+      # Over HTTP a missing folder is a 404, and an empty body is no listing.
+      fetcher = fn _url, _opts -> {:ok, ""} end
+
+      assert {:unreachable, "https://" <> _, _reason} =
+               Data.publication_status(:gfz_ult, :sp3, now: now, listing_fetcher: fetcher)
+    end
+
+    test "stops at the size limit, for a listing as for a file" do
+      archive(
+        listings: %{@folder => String.duplicate("x", 200_000)},
+        files: %{@file_path => String.duplicate("x", 200_000)}
+      )
+
+      for path <- [@folder, @file_path] do
+        assert Data.ftp_fetch("ftp://igs.gnsswhu.cn" <> path, max_compressed_bytes: 1000) ==
+                 {:error, {:download_size_exceeded, 1000}}
+      end
+
+      {:ok, pid} = FtpClient.open({127, 0, 0, 1}, timeout: 2000)
+      :ok = FtpClient.user(pid, "anonymous", "anonymous@")
+      assert FtpClient.ls(pid, @folder, 1000) == {:error, {:download_size_exceeded, 1000}}
+      :ok = FtpClient.close(pid)
+    end
+
+    test "sends no command with a line break in it" do
+      archive = archive()
+      {:ok, pid} = FtpClient.open({127, 0, 0, 1}, timeout: 2000)
+
+      assert {:error, :invalid_command} = FtpClient.user(pid, "anonymous\r\nDELE x", "anonymous@")
+      assert {:error, :invalid_command} = FtpClient.recv_chunk_start(pid, "/a\r\nDELE x")
+      assert {:error, :invalid_command} = FtpClient.ls(pid, "/a\nDELE x")
+      :ok = FtpClient.close(pid)
+      refute Enum.any?(commands(archive), &String.contains?(&1, "DELE"))
+    end
+  end
+
+  # Starts a server that plays the archive.
+  # One connection, answered by `answer`.
+  defp serve(address, answer) do
+    family = if tuple_size(address) == 8, do: [:inet6], else: []
+    {:ok, listener} = :gen_tcp.listen(0, [:binary, packet: :line, active: false, ip: address] ++ family)
+    {:ok, port} = :inet.port(listener)
+
+    server =
+      start_supervised!(
+        {Task,
+         fn ->
+           {:ok, socket} = :gen_tcp.accept(listener)
+           answer.(socket)
+         end}
+      )
+
+    :ok = :gen_tcp.controlling_process(listener, server)
+    {port, server}
+  end
+
+  defp archive(opts \\ []) do
+    defaults = [
+      notify: self(),
+      files: %{@file_path => String.duplicate("orbit", 2000)},
+      missing_paths: []
+    ]
+
+    {:ok, server} = FakeFtpServer.start_link(Keyword.merge(defaults, opts))
+    settings = [ftp_module: LocalArchive, ftp_port: FakeFtpServer.port(server)]
+    before = for {key, _value} <- settings, do: {key, Application.fetch_env(:sidereon, key)}
+    for {key, value} <- settings, do: Application.put_env(:sidereon, key, value)
+
+    on_exit(fn ->
+      FakeFtpServer.stop(server)
+
+      for {key, value} <- before do
+        case value do
+          {:ok, value} -> Application.put_env(:sidereon, key, value)
+          :error -> Application.delete_env(:sidereon, key)
+        end
+      end
+    end)
+
+    server
+  end
+
+  defp commands(_archive, seen \\ []) do
+    receive do
+      {:ftp_command, line} -> commands(nil, [line | seen])
+    after
+      100 -> Enum.reverse(seen)
+    end
+  end
+
+  defp connections(_archive, count \\ 0) do
+    receive do
+      :ftp_connection -> connections(nil, count + 1)
+    after
+      100 -> count
     end
   end
 

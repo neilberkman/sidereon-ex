@@ -1308,7 +1308,8 @@ defmodule Sidereon.GNSS.Data do
 
   - An authoritative HTTP 404/410 on the newer directory WALKS BACK to the
     older one: a 404 is the archive answering "this directory does not
-    exist", which is exactly what a late archive looks like.
+    exist", which is exactly what a late archive looks like. An FTP server may
+    answer the same question with an empty listing, which walks back too.
   - A transport failure (or a reachable archive serving an unrecognizable
     listing body) NEVER walks back and returns `{:unreachable, url, reason}`
     immediately: when the newer directory's state is unknown, an answer from
@@ -1389,7 +1390,12 @@ defmodule Sidereon.GNSS.Data do
       nil ->
         case download_once(url, opts) do
           {:ok, body} ->
-            {:ok, IO.iodata_to_binary(body)}
+            body = IO.iodata_to_binary(body)
+
+            # FTP servers answer LIST of a missing folder with no lines.
+            if ftp_url?(url) and String.trim(body) == "",
+              do: {:not_posted, 404},
+              else: {:ok, body}
 
           {:error, {:not_found_on_archive, _url}} ->
             {:not_posted, 404}
@@ -6113,7 +6119,7 @@ defmodule Sidereon.GNSS.Data do
   end
 
   defp retryable?({:http_status, status, _url}), do: DownloadPolicy.retryable_status?(status)
-  defp retryable?({:network, _reason}), do: true
+  defp retryable?({:network, reason}), do: not ftp_refusal?(reason)
   defp retryable?(_reason), do: false
 
   @doc false
@@ -6124,6 +6130,12 @@ defmodule Sidereon.GNSS.Data do
   # (`{:not_found_on_archive, url}` for FTP 550, `{:network, reason}`,
   # `{:download_size_exceeded, limit}`).
   def ftp_fetch("ftp://" <> _ = url, opts), do: ftp_download(url, opts)
+
+  @doc false
+  # Whether an FTP server refused for good. A reply below 500 can pass.
+  def ftp_refusal?({:ftp, {:ftp_error, code, _reply}}), do: code >= 500
+  def ftp_refusal?({:ftp, :invalid_command}), do: true
+  def ftp_refusal?(_reason), do: false
 
   @doc false
   # Hosts the core catalog serves over anonymous FTP; the exact acquisition
@@ -6142,7 +6154,9 @@ defmodule Sidereon.GNSS.Data do
   # minimal passive-mode client (`Sidereon.GNSS.FtpClient`, live-verified
   # against the WHU archive), so this library carries no dependency on the
   # removed application. The `:ftp_module` seam remains for callers who
-  # prefer OTP's client on OTP <= 29 or their own implementation.
+  # prefer OTP's client on OTP <= 29 or their own implementation. The client of
+  # OTP 28 (`:ftp` 1.2.4) connects to the host that the server names; that of
+  # OTP 29 (1.2.6) and ours do not.
   defp ftp_module, do: Application.get_env(:sidereon, :ftp_module, FtpClient)
 
   # Anonymous-FTP transport for cataloged `ftp://` archives (WHU's IGS data
@@ -6173,9 +6187,12 @@ defmodule Sidereon.GNSS.Data do
     case ftp_module().open(String.to_charlist(uri.host), timeout: timeout_ms, mode: :passive) do
       {:ok, pid} ->
         try do
-          with :ok <- ftp_step(ftp_module().user(pid, ~c"anonymous", ~c"sidereon@"), url),
-               :ok <- ftp_step(ftp_module().type(pid, :binary), url) do
-            ftp_fetch_path(pid, uri.path || "/", url, limit)
+          path = uri.path || "/"
+          type = if String.ends_with?(path, "/"), do: :ascii, else: :binary
+
+          with :ok <- ftp_step(ftp_module().user(pid, ~c"anonymous", ~c"anonymous@"), url),
+               :ok <- ftp_step(ftp_module().type(pid, type), url) do
+            ftp_fetch_path(pid, path, url, limit)
           end
         after
           ftp_module().close(pid)
@@ -6192,7 +6209,7 @@ defmodule Sidereon.GNSS.Data do
 
   defp ftp_fetch_path(pid, path, url, limit) do
     if String.ends_with?(path, "/") do
-      case ftp_module().ls(pid, String.to_charlist(path)) do
+      case ftp_list(ftp_module(), pid, String.to_charlist(path), limit) do
         {:ok, listing} ->
           body = IO.iodata_to_binary(listing)
 
@@ -6202,6 +6219,9 @@ defmodule Sidereon.GNSS.Data do
 
         {:error, :epath} ->
           {:error, {:not_found_on_archive, url}}
+
+        {:error, {:download_size_exceeded, _limit}} = error ->
+          error
 
         {:error, reason} ->
           {:error, {:network, {:ftp, reason}}}
@@ -6213,6 +6233,13 @@ defmodule Sidereon.GNSS.Data do
         {:error, reason} -> {:error, {:network, {:ftp, reason}}}
       end
     end
+  end
+
+  # OTP's client takes no limit for a listing; its result is measured afterwards.
+  defp ftp_list(module, pid, path, limit) do
+    if Code.ensure_loaded?(module) and function_exported?(module, :ls, 3),
+      do: module.ls(pid, path, limit),
+      else: module.ls(pid, path)
   end
 
   defp ftp_recv_chunks(pid, url, limit, acc, size) do

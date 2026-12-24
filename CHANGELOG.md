@@ -18,6 +18,27 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   FTP server and its products are near-real-time. The address of such a center is now
   compared with the address in the catalog. A report that names another scheme, host
   or path for it is still refused, and so is an FTP address of any other center.
+- Downloads from the FTP archive of the center `wum_nrt`, and `Sidereon.GNSS.FtpClient`:
+  - The data connection goes to the address of the control connection. It went to the
+    host that the server named in its passive reply, so a server could send the client
+    to any machine.
+  - A reply of 500 or more is not tried again; the error of an exact fetch is
+    `{:transport, :ftp_perm, url}`. A 550 to a command is still a product that is not
+    published. A 550 as the greeting is a refusal like the others.
+  - A data connection that is reset is an error. It counted as the end of the data.
+  - A passive reply with an impossible port or without numbers is an error. It ended the
+    calling process.
+  - A listing stops at the size limit while it is read, a reply line of more than 8 KiB
+    or a reply of more than 64 KiB is refused, and so is a path or name with a line break.
+    The timeout holds for a whole reply; it held for each of its lines.
+  - `Sidereon.GNSS.Data.publication_status/3` takes an empty FTP listing as a folder in
+    which nothing is published and asks for the week before. FTP servers answer so for
+    a folder that does not exist yet; the result was `:unreachable`.
+  - A 2xx reply before the start of the transfer is accepted, and a listing is asked for
+    as text.
+  - The error kind of an exact fetch is `:timeout` for a server that stays silent and
+    `:connection` for the other failures that are tried again. It was `:other`.
+  - The password of the anonymous login is `anonymous@`.
 
 ## [4.8.0] - 2026-12-24
 

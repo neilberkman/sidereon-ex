@@ -826,8 +826,9 @@ defmodule Sidereon.GNSS.Distribution do
     end
   end
 
-  defp ftp_transport_kind({:ftp, :ehost}), do: :connection
-  defp ftp_transport_kind({:ftp, :etimedout}), do: :timeout
+  # A refusal for good is neither tried again nor a reason to ask the next source.
+  defp ftp_transport_kind({:ftp, reason}) when reason in [:timeout, :etimedout], do: :timeout
+  defp ftp_transport_kind({:ftp, _reason} = reason), do: if(Data.ftp_refusal?(reason), do: :ftp_perm, else: :connection)
   defp ftp_transport_kind(_reason), do: :other
 
   # `target` is an address the core has checked, with the credentials a request
@@ -2106,7 +2107,7 @@ defmodule Sidereon.GNSS.Distribution do
   defp enforce_size(bytes, limit) when byte_size(bytes) <= limit, do: :ok
   defp enforce_size(_bytes, limit), do: {:error, {:download_size_exceeded, limit}}
 
-  defp retryable?({:transport, _kind, _url}), do: true
+  defp retryable?({:transport, kind, _url}), do: kind != :ftp_perm
   defp retryable?({:http_status, status, _url}), do: DownloadPolicy.retryable_status?(status)
   defp retryable?(_reason), do: false
 

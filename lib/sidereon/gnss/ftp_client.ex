@@ -5,6 +5,14 @@ defmodule Sidereon.GNSS.FtpClient do
   Replaces Erlang/OTP's legacy `:ftp` application (removed in OTP 30) for
   retrieving open GNSS archive files and listings over FTP.
 
+  The data connection goes to the address of the control connection. The host that
+  the server names in its passive reply is ignored, so a server cannot send the
+  client to another machine.
+
+  A reply that refuses a step is `{:error, {:ftp_error, code, reply}}`; 550 to a
+  command is `{:error, :epath}`, a file or folder that is not there. A transfer has
+  succeeded only when the server confirms it after the data.
+
   ## Test Seams
 
     * `:ftp_port` - Configured via `Application.get_env(:sidereon, :ftp_port, 21)`.
@@ -17,6 +25,10 @@ defmodule Sidereon.GNSS.FtpClient do
   alias Sidereon.GNSS.DownloadPolicy
 
   @default_port 21
+
+  # The longest reply line and the longest reply that are read, in bytes.
+  @max_line_bytes 8 * 1024
+  @max_reply_bytes 64 * 1024
 
   defstruct [:control_socket, :data_socket, :host, :timeout]
 
@@ -41,18 +53,16 @@ defmodule Sidereon.GNSS.FtpClient do
     port = Application.get_env(:sidereon, :ftp_port, @default_port)
 
     host_target = normalize_host(host)
-    tcp_opts = [:binary, packet: :line, active: false]
+    # A line longer than the buffer arrives in pieces, which `recv_line/2` refuses.
+    tcp_opts = [:binary, packet: :line, active: false, buffer: @max_line_bytes]
 
     case :gen_tcp.connect(host_target, port, tcp_opts, timeout) do
       {:ok, socket} ->
-        case read_reply(socket, timeout) do
-          {:ok, code, _msg} when code in 200..299 ->
-            GenServer.start_link(__MODULE__, {socket, host_target, timeout})
-
-          {:ok, 550, _msg} ->
-            :gen_tcp.close(socket)
-            {:error, :epath}
-
+        # The name can stand for several servers; the data come from this one.
+        with {:ok, code, _msg} when code in 200..299 <- read_reply(socket, timeout),
+             {:ok, {address, _port}} <- :inet.peername(socket) do
+          GenServer.start_link(__MODULE__, {socket, address, timeout})
+        else
           {:ok, code, msg} ->
             :gen_tcp.close(socket)
             {:error, {:ftp_error, code, msg}}
@@ -86,10 +96,14 @@ defmodule Sidereon.GNSS.FtpClient do
 
   @doc """
   Lists contents of a directory.
+
+  A listing of more than `max_bytes` bytes is given up with
+  `{:error, {:download_size_exceeded, max_bytes}}`.
   """
-  @spec ls(pid(), charlist() | String.t()) :: {:ok, binary()} | {:error, :epath} | {:error, term()}
-  def ls(pid, path) do
-    GenServer.call(pid, {:ls, path}, :infinity)
+  @spec ls(pid(), charlist() | String.t(), non_neg_integer() | :infinity) ::
+          {:ok, binary()} | {:error, :epath} | {:error, term()}
+  def ls(pid, path, max_bytes \\ :infinity) do
+    GenServer.call(pid, {:ls, path, max_bytes}, :infinity)
   end
 
   @doc """
@@ -142,7 +156,7 @@ defmodule Sidereon.GNSS.FtpClient do
       {:ok, code, _msg} when code in 200..299 ->
         {:reply, :ok, state}
 
-      {:ok, 331, _msg} ->
+      {:ok, code, _msg} when code in 300..399 ->
         pass_cmd = "PASS #{pass_str}\r\n"
 
         case send_and_read(state.control_socket, pass_cmd, state.timeout) do
@@ -191,60 +205,23 @@ defmodule Sidereon.GNSS.FtpClient do
   end
 
   @impl true
-  def handle_call({:ls, path}, _from, state) do
-    path_str = to_string(path)
-
-    with {:ok, data_host, data_port} <- enter_passive_mode(state),
-         {:ok, data_socket} <- connect_data_socket(data_host, data_port, state.timeout),
-         cmd = "LIST #{path_str}\r\n",
-         {:ok, code, _msg} when code in 100..299 <-
-           send_and_read(state.control_socket, cmd, state.timeout),
-         {:ok, listing} <- recv_all_closing(data_socket, state.timeout) do
-      case read_reply(state.control_socket, state.timeout) do
-        {:ok, code, _msg} when code in 200..299 ->
-          {:reply, {:ok, listing}, state}
-
-        {:ok, 550, _msg} ->
-          {:reply, {:error, :epath}, state}
-
-        {:ok, code, msg} ->
-          {:reply, {:error, {:ftp_error, code, msg}}, state}
-
-        {:error, reason} ->
-          {:reply, {:error, reason}, state}
-      end
+  def handle_call({:ls, path, max_bytes}, _from, state) do
+    with {:ok, data_socket} <- start_transfer(state, "LIST #{path}\r\n"),
+         {:ok, listing} <- recv_all_closing(data_socket, state.timeout, max_bytes),
+         :ok <- confirm_transfer(state) do
+      {:reply, {:ok, listing}, state}
     else
-      {:ok, 550, _msg} ->
-        {:reply, {:error, :epath}, state}
-
-      {:ok, code, msg} ->
-        {:reply, {:error, {:ftp_error, code, msg}}, state}
-
-      {:error, reason} ->
-        {:reply, {:error, reason}, state}
+      {:error, reason} -> {:reply, {:error, reason}, state}
     end
   end
 
   @impl true
   def handle_call({:recv_chunk_start, path}, _from, state) do
     state = close_data_socket(state)
-    path_str = to_string(path)
 
-    with {:ok, data_host, data_port} <- enter_passive_mode(state),
-         {:ok, data_socket} <- connect_data_socket(data_host, data_port, state.timeout),
-         cmd = "RETR #{path_str}\r\n",
-         {:ok, code, _msg} when code in 100..299 <-
-           send_and_read(state.control_socket, cmd, state.timeout) do
-      {:reply, :ok, %{state | data_socket: data_socket}}
-    else
-      {:ok, 550, _msg} ->
-        {:reply, {:error, :epath}, state}
-
-      {:ok, code, msg} ->
-        {:reply, {:error, {:ftp_error, code, msg}}, state}
-
-      {:error, reason} ->
-        {:reply, {:error, reason}, state}
+    case start_transfer(state, "RETR #{path}\r\n") do
+      {:ok, data_socket} -> {:reply, :ok, %{state | data_socket: data_socket}}
+      {:error, reason} -> {:reply, {:error, reason}, state}
     end
   end
 
@@ -262,19 +239,7 @@ defmodule Sidereon.GNSS.FtpClient do
         :gen_tcp.close(data_socket)
         new_state = %{state | data_socket: nil}
 
-        case read_reply(new_state.control_socket, new_state.timeout) do
-          {:ok, code, _msg} when code in 200..299 ->
-            {:reply, :ok, new_state}
-
-          {:ok, 550, _msg} ->
-            {:reply, {:error, :epath}, new_state}
-
-          {:ok, code, msg} ->
-            {:reply, {:error, {:ftp_error, code, msg}}, new_state}
-
-          {:error, reason} ->
-            {:reply, {:error, reason}, new_state}
-        end
+        {:reply, confirm_transfer(new_state), new_state}
 
       {:error, reason} ->
         :gen_tcp.close(data_socket)
@@ -302,9 +267,51 @@ defmodule Sidereon.GNSS.FtpClient do
   defp normalize_host(host) when is_tuple(host), do: host
 
   defp send_and_read(socket, cmd, timeout) do
-    case :gen_tcp.send(socket, cmd) do
-      :ok -> read_reply(socket, timeout)
-      {:error, reason} -> {:error, reason}
+    # A line break inside a command would end it and start another one.
+    if cmd |> String.trim_trailing("\r\n") |> String.match?(~r/[\x00-\x1F\x7F]/) do
+      {:error, :invalid_command}
+    else
+      with :ok <- :gen_tcp.send(socket, cmd), do: read_reply(socket, timeout)
+    end
+  end
+
+  # Opens the data connection and gives the command. Some servers send a 2xx before
+  # the 1xx that starts the transfer.
+  defp start_transfer(state, cmd) do
+    with {:ok, port} <- enter_passive_mode(state),
+         {:ok, data_socket} <- connect_data_socket(state.host, port, state.timeout) do
+      reply =
+        with {:ok, code, _msg} when code in 200..299 <- send_and_read(state.control_socket, cmd, state.timeout),
+             do: read_reply(state.control_socket, state.timeout)
+
+      case reply do
+        {:ok, code, _msg} when code in 100..199 ->
+          {:ok, data_socket}
+
+        refused ->
+          :gen_tcp.close(data_socket)
+          refusal(refused)
+      end
+    end
+  end
+
+  # Only the reply after the data says that they are complete.
+  defp confirm_transfer(state) do
+    case read_reply(state.control_socket, state.timeout) do
+      {:ok, code, _msg} when code in 200..299 -> :ok
+      refused -> refusal(refused)
+    end
+  end
+
+  defp refusal({:ok, 550, _msg}), do: {:error, :epath}
+  defp refusal({:ok, code, msg}), do: {:error, {:ftp_error, code, msg}}
+  defp refusal({:error, reason}), do: {:error, reason}
+
+  defp recv_line(socket, deadline) do
+    remaining = max(deadline - System.monotonic_time(:millisecond), 0)
+
+    with {:ok, line} <- :gen_tcp.recv(socket, 0, remaining) do
+      if String.ends_with?(line, "\n"), do: {:ok, line}, else: {:error, {:bad_reply, line}}
     end
   end
 
@@ -312,14 +319,17 @@ defmodule Sidereon.GNSS.FtpClient do
   @spec read_reply(:gen_tcp.socket(), pos_integer()) ::
           {:ok, integer(), String.t()} | {:error, term()}
   def read_reply(socket, timeout) do
-    case :gen_tcp.recv(socket, 0, timeout) do
+    # The timeout holds for the whole reply, however many lines it has.
+    deadline = System.monotonic_time(:millisecond) + timeout
+
+    case recv_line(socket, deadline) do
       {:ok, line} ->
         case parse_reply_line(line) do
           {:single_line, code, rest} ->
             {:ok, code, rest}
 
           {:multiline_start, code, code_str, rest} ->
-            read_multiline_reply(socket, timeout, code, code_str, [rest])
+            read_multiline_reply(socket, deadline, code, code_str, [rest], byte_size(rest))
 
           {:invalid, line} ->
             {:error, {:bad_reply, line}}
@@ -330,8 +340,11 @@ defmodule Sidereon.GNSS.FtpClient do
     end
   end
 
-  defp read_multiline_reply(socket, timeout, code, code_str, acc) do
-    case :gen_tcp.recv(socket, 0, timeout) do
+  defp read_multiline_reply(_socket, _deadline, _code, code_str, _acc, size) when size > @max_reply_bytes,
+    do: {:error, {:bad_reply, code_str}}
+
+  defp read_multiline_reply(socket, deadline, code, code_str, acc, size) do
+    case recv_line(socket, deadline) do
       {:ok, line} ->
         case check_multiline_end(line, code_str) do
           {:end, rest} ->
@@ -339,7 +352,7 @@ defmodule Sidereon.GNSS.FtpClient do
             {:ok, code, full_msg}
 
           :cont ->
-            read_multiline_reply(socket, timeout, code, code_str, [line | acc])
+            read_multiline_reply(socket, deadline, code, code_str, [line | acc], size + byte_size(line))
         end
 
       {:error, reason} ->
@@ -354,19 +367,19 @@ defmodule Sidereon.GNSS.FtpClient do
           | {:invalid, String.t()}
   def parse_reply_line(line) do
     case line do
-      <<c1, c2, c3, ?-, _rest::binary>> when c1 in ?0..?9 and c2 in ?0..?9 and c3 in ?0..?9 ->
+      <<c1, c2, c3, ?-, _rest::binary>> when c1 in ?1..?5 and c2 in ?0..?9 and c3 in ?0..?9 ->
         code = String.to_integer(<<c1, c2, c3>>)
         {:multiline_start, code, <<c1, c2, c3>>, line}
 
-      <<c1, c2, c3, ?\s, _rest::binary>> when c1 in ?0..?9 and c2 in ?0..?9 and c3 in ?0..?9 ->
+      <<c1, c2, c3, ?\s, _rest::binary>> when c1 in ?1..?5 and c2 in ?0..?9 and c3 in ?0..?9 ->
         code = String.to_integer(<<c1, c2, c3>>)
         {:single_line, code, line}
 
-      <<c1, c2, c3, ?\r, ?\n>> when c1 in ?0..?9 and c2 in ?0..?9 and c3 in ?0..?9 ->
+      <<c1, c2, c3, ?\r, ?\n>> when c1 in ?1..?5 and c2 in ?0..?9 and c3 in ?0..?9 ->
         code = String.to_integer(<<c1, c2, c3>>)
         {:single_line, code, line}
 
-      <<c1, c2, c3, ?\n>> when c1 in ?0..?9 and c2 in ?0..?9 and c3 in ?0..?9 ->
+      <<c1, c2, c3, ?\n>> when c1 in ?1..?5 and c2 in ?0..?9 and c3 in ?0..?9 ->
         code = String.to_integer(<<c1, c2, c3>>)
         {:single_line, code, line}
 
@@ -385,86 +398,69 @@ defmodule Sidereon.GNSS.FtpClient do
     end
   end
 
+  # The port of the data connection. The host in the reply is ignored. PASV is for
+  # IPv4 alone.
+  defp enter_passive_mode(%{host: host} = state) when tuple_size(host) == 8, do: enter_extended_passive_mode(state)
+
   defp enter_passive_mode(state) do
     case send_and_read(state.control_socket, "PASV\r\n", state.timeout) do
-      {:ok, 227, msg} ->
-        parse_pasv(msg, state.host)
-
-      {:ok, 550, _msg} ->
-        {:error, :epath}
-
-      _other ->
-        case send_and_read(state.control_socket, "EPSV\r\n", state.timeout) do
-          {:ok, 229, msg} ->
-            parse_epsv(msg, state.host)
-
-          {:ok, 550, _msg} ->
-            {:error, :epath}
-
-          {:ok, code, msg} ->
-            {:error, {:ftp_error, code, msg}}
-
-          {:error, reason} ->
-            {:error, reason}
-        end
+      {:ok, 227, msg} -> parse_pasv(msg)
+      {:ok, code, _msg} when code != 550 -> enter_extended_passive_mode(state)
+      refused -> refusal(refused)
     end
   end
 
-  defp parse_pasv(msg, fallback_host) do
-    case Regex.run(~r/227[^(]*\(([^)]+)\)/, msg) do
-      [_, nums_str] ->
-        parts = String.split(nums_str, ",") |> Enum.map(&String.trim/1)
-
-        case Enum.map(parts, &String.to_integer/1) do
-          [h1, h2, h3, h4, p1, p2] ->
-            ip = {h1, h2, h3, h4}
-            port = p1 * 256 + p2
-            host = if ip == {0, 0, 0, 0}, do: fallback_host, else: ip
-            {:ok, host, port}
-
-          _ ->
-            {:error, {:bad_pasv_response, msg}}
-        end
-
-      nil ->
-        {:error, {:bad_pasv_response, msg}}
+  defp enter_extended_passive_mode(state) do
+    case send_and_read(state.control_socket, "EPSV\r\n", state.timeout) do
+      {:ok, 229, msg} -> parse_epsv(msg)
+      refused -> refusal(refused)
     end
   end
 
-  defp parse_epsv(msg, host) do
-    case Regex.run(~r/229[^(]*\(\|\|\|(\d+)\|/, msg) do
-      [_, port_str] ->
-        port = String.to_integer(port_str)
-        {:ok, host, port}
+  defp parse_pasv(msg) do
+    with [_, high, low] <- Regex.run(~r/\d+,\d+,\d+,\d+,(\d{1,3}),(\d{1,3})(?!\d)/, msg),
+         {high, low} when high <= 255 and low <= 255 <- {String.to_integer(high), String.to_integer(low)},
+         port when port > 0 <- high * 256 + low do
+      {:ok, port}
+    else
+      _ -> {:error, {:bad_pasv_response, msg}}
+    end
+  end
 
-      nil ->
-        {:error, {:bad_epsv_response, msg}}
+  defp parse_epsv(msg) do
+    with [_, _delimiter, digits] <- Regex.run(~r/\(([^\d])\1\1(\d{1,5})\1\)/, msg),
+         port when port in 1..65_535 <- String.to_integer(digits) do
+      {:ok, port}
+    else
+      _ -> {:error, {:bad_epsv_response, msg}}
     end
   end
 
   defp connect_data_socket(host, port, timeout) do
-    tcp_opts = [:binary, packet: :raw, active: false]
+    # Without `show_econnreset` a reset looks like the end of the data.
+    tcp_opts = [:binary, packet: :raw, active: false, show_econnreset: true]
     :gen_tcp.connect(host, port, tcp_opts, timeout)
   end
 
-  defp recv_all_closing(socket, timeout) do
-    result = recv_all(socket, timeout)
+  defp recv_all_closing(socket, timeout, max_bytes) do
+    result = recv_all(socket, timeout, max_bytes, [], 0)
     :gen_tcp.close(socket)
     result
-  end
-
-  defp recv_all(socket, timeout) do
-    recv_all_acc(socket, timeout, [])
   end
 
   # A clean data-connection close is the ONLY successful end of a listing;
   # any other receive error (timeout, reset) must surface as an error, never
   # as a silently truncated listing that downstream code would read as "the
   # newest published objects".
-  defp recv_all_acc(socket, timeout, acc) do
+  defp recv_all(socket, timeout, max_bytes, acc, size) do
     case :gen_tcp.recv(socket, 0, timeout) do
       {:ok, data} ->
-        recv_all_acc(socket, timeout, [data | acc])
+        size = size + byte_size(data)
+
+        # A number sorts before the atom `:infinity`.
+        if size > max_bytes,
+          do: {:error, {:download_size_exceeded, max_bytes}},
+          else: recv_all(socket, timeout, max_bytes, [data | acc], size)
 
       {:error, :closed} ->
         {:ok, acc |> Enum.reverse() |> IO.iodata_to_binary()}
