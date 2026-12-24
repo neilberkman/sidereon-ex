@@ -609,7 +609,9 @@ defmodule Sidereon.GNSS.Positioning do
       solves as `%{ai0: num, ai1: num, ai2: num}` or `{ai0, ai1, ai2}`
       (default `nil`)
     * `:sbas_iono_grid` - optional `%Sidereon.GNSS.SBAS.IonoGrid{}` for SP3
-      solves (default `nil`)
+      solves (default `nil`). It gives the whole ionosphere: a satellite outside
+      the grid is rejected, and the coefficients of another ionosphere model
+      return `{:error, {:invalid_option, key}}` beside it.
     * `:pressure_hpa` - surface pressure, hPa (default `1013.25`)
     * `:temperature_k` - surface temperature, kelvin (default `288.15`)
     * `:relative_humidity` - relative humidity fraction `[0, 1]` (default `0.5`)
@@ -1655,6 +1657,12 @@ defmodule Sidereon.GNSS.Positioning do
         :broadcast -> {[], @sp3_extra_iono_options}
       end
 
+    # The data of a correction may stay in place where the caller states that it is off.
+    {source_allowed, source_unsupported} =
+      if Keyword.keyword?(opts) and opts[:ionosphere] == false,
+        do: {source_allowed ++ source_unsupported, []},
+        else: {source_allowed, source_unsupported}
+
     unsupported = @primitive_unsupported_policy_options ++ mode_unsupported ++ source_unsupported
 
     with {:ok, opts} <-
@@ -2488,7 +2496,9 @@ defmodule Sidereon.GNSS.Positioning do
   # GLONASS channels are none of them: without the ionosphere they still give the
   # carrier of the variance that its missing correction adds.
   # `defaults` tells whether it corrects the ionosphere and the troposphere when
-  # `opts` do not say. The RTKLIB troposphere has a standard atmosphere of its own.
+  # `opts` do not say. The RTKLIB troposphere has a standard atmosphere of its own,
+  # and a stated SBAS grid gives the whole ionosphere: a satellite outside it is
+  # left out of the solve.
   defp idle_atmosphere(opts, defaults \\ {false, false}) do
     idle_ionosphere(opts, defaults) ++ idle_troposphere(opts, defaults)
   end
@@ -2496,6 +2506,7 @@ defmodule Sidereon.GNSS.Positioning do
   defp idle_ionosphere(opts, {default, _troposphere}) do
     cond do
       Keyword.get(opts, :ionosphere, default) == false -> @ionosphere_settings ++ [:nequick_g_arithmetic]
+      opts[:sbas_iono_grid] != nil -> [:nequick_g_arithmetic | @ionosphere_settings -- [:sbas_iono_grid]]
       opts[:galileo_ionosphere] == :nequick_g or opts[:galileo_nequick] != nil -> []
       true -> [:nequick_g_arithmetic]
     end

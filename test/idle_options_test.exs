@@ -21,6 +21,7 @@ defmodule Sidereon.IdleOptionsTest do
   alias Sidereon.GNSS.QC
   alias Sidereon.GNSS.RINEX.Observations
   alias Sidereon.GNSS.SBAS
+  alias Sidereon.GNSS.SBAS.IonoGrid
   alias Sidereon.GNSS.SP3
   alias Sidereon.GNSS.SPP
   alias Sidereon.GNSS.StaticPositioning
@@ -195,6 +196,72 @@ defmodule Sidereon.IdleOptionsTest do
           assert {:ok, _} = SBAS.solve_broadcast(source, SBAS.new(), "S120", rows, epoch, opts ++ guess)
         end
       end
+    end
+
+    test "the solves of the primitives take the data of a correction stated off", ctx do
+      data = [
+        klobuchar_alpha: @alpha,
+        beidou_klobuchar: %{alpha: @alpha, beta: @alpha},
+        galileo_nequick: {120.0, 0.4, 0.01},
+        galileo_ionosphere: :nequick_g
+      ]
+
+      for source <- [ctx.nav, ctx.sp3],
+          solve <- [
+            &Positioning.solve_with_doppler(source, ctx.rows, [], @epoch, &1 ++ ctx.opts),
+            &Positioning.solve_with_placement_pseudoranges(source, ctx.rows, Map.new(ctx.rows), @epoch, &1 ++ ctx.opts)
+          ],
+          {key, _} = option <- data do
+        plain = solve.([])
+        assert solve.([option, ionosphere: false]) == plain
+        assert {:error, refusal} = solve.([option])
+        assert refusal in [{:unsupported_option, key}, {:option_requires, key, :ionosphere}]
+      end
+    end
+
+    test "a stated SBAS grid takes no other ionosphere", ctx do
+      {:ok, t} = Sidereon.GNSS.Time.epoch_to_j2000_seconds(@epoch)
+
+      igps =
+        for lat <- 25..80//5,
+            lon <- -40..60//if(lat <= 55, do: 5, else: 10),
+            do: {lat * 1.0, lon * 1.0, 2.5, 1.0, t - 60.0}
+
+      {:ok, grid} = IonoGrid.new(igps, 1)
+      on = [ionosphere: true, sbas_iono_grid: grid]
+      {x, y, z, _} = ctx.opts[:initial_guess]
+      coefficients = [klobuchar_alpha: @alpha, klobuchar_beta: @alpha]
+      sp3 = [beidou_klobuchar: %{alpha: @alpha, beta: @alpha}, galileo_nequick: {120.0, 0.4, 0.01}]
+
+      for {solve, options} <- [
+            {&Positioning.solve(ctx.sp3, ctx.rows, @epoch, &1 ++ ctx.opts), coefficients ++ sp3},
+            {&QC.fde(ctx.sp3, ctx.rows, @epoch, &1 ++ ctx.opts), coefficients ++ sp3},
+            {&StaticPositioning.solve(ctx.sp3, [{ctx.rows, @epoch}], &1 ++ [initial_position: {x, y, z}]),
+             coefficients ++ sp3},
+            {&SBAS.solve_broadcast(ctx.nav, SBAS.new(), "S120", ctx.rows, @epoch, &1 ++ ctx.opts),
+             coefficients ++ [galileo_ionosphere: :nequick_g]}
+          ] do
+        assert {:ok, _} = solve.(on)
+
+        for {key, _} = option <- options ++ [nequick_g_arithmetic: :fast] do
+          assert solve.([option | on]) == {:error, {:invalid_option, key}}
+          off = Keyword.put(on, :ionosphere, false)
+          assert solve.([option | off]) == solve.(off)
+        end
+      end
+    end
+
+    test "an empty list of channels is not stated", ctx do
+      for source <- [ctx.nav, ctx.sp3] do
+        solve = &Positioning.solve(source, ctx.rows, @epoch, &1 ++ ctx.opts)
+        assert {:ok, _} = plain = solve.([])
+        assert solve.(glonass_channels: []) == plain
+      end
+
+      channels = [ionosphere: true, glonass_channels: Map.new(1..24, &{&1, 0})]
+      batch = &Positioning.solve_batch(ctx.sp3, [{ctx.rows, @epoch, &1}], channels ++ ctx.opts)
+      assert {:ok, [{:ok, _}]} = plain = batch.([])
+      assert batch.(glonass_channels: []) == plain
     end
 
     test "the RTKLIB troposphere takes no surface values", ctx do
@@ -385,6 +452,35 @@ defmodule Sidereon.IdleOptionsTest do
     assert QC.sigmas(entries, cn0: nil, cn0_scale: CoreDefaults.get(:variance, :cn0_scale_m2)) == QC.sigmas(entries)
     assert_raise ArgumentError, ~r/:cn0/, fn -> QC.raim(input, weights: entries, cn0: 40.0, n_systems: 1) end
 
+    # An entry with a C/N0 of its own takes the C/N0 model, and so the scale.
+    [{sat, elevation} | rest] = entries
+    measured = [{sat, elevation, 40.0} | rest]
+    scale = [cn0_scale: 2500.0]
+
+    for weigh <- [&QC.sigmas/2, &QC.weight_vector/2] do
+      assert {scaled, others} = measured |> weigh.(scale) |> Map.pop!(sat)
+      assert scaled == weigh.([hd(measured)], [model: :elevation_cn0] ++ scale)[sat]
+      refute scaled == weigh.(measured, [])[sat]
+      assert others == weigh.(rest, [])
+      assert_raise ArgumentError, ~r/:cn0_scale/, fn -> weigh.(entries, scale) end
+      assert_raise ArgumentError, ~r/:cn0"?/, fn -> weigh.(measured, cn0: 40.0) end
+    end
+
+    refute QC.raim(input, [weights: measured, n_systems: 1] ++ scale) == QC.raim(input, weights: measured, n_systems: 1)
+    assert_raise ArgumentError, ~r/:cn0_scale/, fn -> QC.raim(input, [weights: entries, n_systems: 1] ++ scale) end
+
+    # Variances of the measurements are data beside any weights.
+    variances = QC.RaimInput.new(input.used_sats, input.residuals_m, [1.0, 2.0, 1.0, 3.0, 1.0])
+
+    for weights <- [:unit, Map.new(input.used_sats, &{&1, 1.0}), entries, measured] do
+      assert QC.raim(variances, weights: weights, n_systems: 1) == QC.raim(input, weights: weights, n_systems: 1)
+    end
+
+    assert QC.RaimInput.new(input.used_sats, input.residuals_m, []) == input
+
+    measured = for {sat, _} <- ctx.rows, do: {sat, 50.0, 40.0}
+    assert {:ok, _} = QC.fde(ctx.nav, ctx.rows, @epoch, [weights: measured, cn0_scale: 4.0] ++ ctx.opts)
+
     # The solves have an error result.
     weights = for {sat, _} <- ctx.rows, do: {sat, 50.0}
 
@@ -448,8 +544,80 @@ defmodule Sidereon.IdleOptionsTest do
     assert {:ok, _} = plain = static.([], [])
     assert static.([initial_position: [x, y, z], huber_k: nil, nequick_g_arithmetic: :exact], []) == plain
 
+    # Nothing evaluates NeQuick-G here.
     assert static.([nequick_g_arithmetic: :fast], []) ==
-             {:error, {:unsupported_option, :nequick_g_arithmetic}}
+             {:error, {:option_requires, :nequick_g_arithmetic, :ionosphere}}
+  end
+
+  @tag timeout: 300_000
+  test "a static solve takes a setting from the epochs that state it", ctx do
+    {:ok, [first, second | _]} = SPP.spp_inputs_from_rinex_obs(ctx.nav, ctx.obs, [])
+    # GPS, and for the ionosphere of Galileo one of its satellites in the first epoch.
+    pick = fn epoch, sats -> Enum.filter(epoch.observations, fn {sat, _} -> String.starts_with?(sat, sats) end) end
+    galileo = first |> pick.("E") |> Enum.take(1)
+    {x, y, z, _} = first.initial_guess
+    position = [initial_position: {x, y, z}]
+    on = [troposphere: true, ionosphere: true]
+
+    solve = fn one, other, opts ->
+      rows = pick.(first, "G") ++ if one[:galileo_ionosphere] || opts[:galileo_ionosphere], do: galileo, else: []
+      epochs = [{rows, first.epoch, one}, {pick.(second, "G"), second.epoch, other}]
+      StaticPositioning.solve(ctx.nav, epochs, opts)
+    end
+
+    nequick = [galileo_ionosphere: :nequick_g]
+
+    for {option, other, base} <- [
+          {[troposphere_model: :saastamoinen_niell], [troposphere_model: :rtklib], on},
+          {[troposphere_model: :rtklib], [troposphere_model: :saastamoinen_niell], on},
+          {[qzss_clock: :separate], [qzss_clock: :gps], on},
+          {[with_geodetic: false], [with_geodetic: true], on},
+          {[huber: true], [huber: false], on},
+          {[huber_k: 0.5], [huber_k: 1.5], [huber: true] ++ on},
+          {[nequick_g_arithmetic: :fast], [nequick_g_arithmetic: :exact], nequick ++ on}
+        ] do
+      [{key, _}] = option
+      base = base ++ position
+      refused = {:error, {:unsupported_option, key}}
+      assert {:ok, _} = whole = solve.([], [], option ++ base)
+      assert solve.(option, option, base) == whole
+      assert solve.(option, [], base) == whole
+      assert solve.([], option, base) == whole
+      assert solve.(option, option, option ++ base) == whole
+      assert solve.(option, other, base) == refused
+      if key != :qzss_clock, do: refute(solve.(other, other, base) == whole, inspect(option))
+      assert solve.(other, [], option ++ base) == refused
+    end
+
+    start = [initial_position: [x, y, z]]
+    assert solve.(start, position, on) == solve.([], [], position ++ on)
+    assert solve.(start, [initial_position: {x + 1.0, y, z}], on) == {:error, {:unsupported_option, :initial_position}}
+
+    # The model of a correction that an epoch does not apply does not count.
+    off = [troposphere: false, ionosphere: false] ++ nequick
+    base = nequick ++ position
+
+    for {model, other} <- [
+          {[troposphere_model: :saastamoinen_niell], [troposphere_model: :rtklib]},
+          {[nequick_g_arithmetic: :fast], [nequick_g_arithmetic: :exact]}
+        ] do
+      assert {:ok, _} = whole = solve.(on, off, model ++ base)
+      assert solve.(on, off ++ other, model ++ base) == whole
+      assert solve.(on ++ model, off ++ other, base) == whole
+      assert solve.(off ++ other, on ++ model, base) == solve.(off, on, model ++ base)
+    end
+
+    assert solve.(on, off ++ [troposphere_model: :other], base) == {:error, {:invalid_option, :troposphere_model}}
+
+    weights =
+      &StaticPositioning.solve(
+        ctx.nav,
+        [%{observations: first.observations, epoch: first.epoch, weights: &1}],
+        position
+      )
+
+    assert {:ok, _} = weights.([])
+    assert weights.([]) == weights.(nil)
   end
 
   test "a loss scale needs a loss that has one" do

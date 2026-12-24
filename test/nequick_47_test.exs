@@ -236,10 +236,14 @@ defmodule Sidereon.Nequick47Test do
       end
 
       # The epochs share one source and so one arithmetic.
-      [{rows, epoch} | _] = epochs
+      [{rows, epoch} | others] = epochs
+      stated = [{rows, epoch, [nequick_g_arithmetic: :fast]} | others]
+
+      assert StaticPositioning.solve(source, stated, opts) ==
+               StaticPositioning.solve(source, epochs, [nequick_g_arithmetic: :fast] ++ opts)
 
       assert {:error, {:unsupported_option, :nequick_g_arithmetic}} =
-               StaticPositioning.solve(source, [{rows, epoch, [nequick_g_arithmetic: :fast]}], opts)
+               StaticPositioning.solve(source, stated, [nequick_g_arithmetic: :exact] ++ opts)
     end
   end
 

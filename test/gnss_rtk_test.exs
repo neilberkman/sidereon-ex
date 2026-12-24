@@ -253,6 +253,76 @@ defmodule Sidereon.GNSS.RTKTest do
     end
   end
 
+  test "a required setting that is missing or nil is an error with its name" do
+    ids = %{ambiguity_ids: @ambiguity_ids, ambiguity_satellites: Map.new(@ambiguity_ids, &{&1, &1})}
+
+    direct =
+      %{
+        epochs: prepared_epochs(),
+        base: @base,
+        wavelengths_m: Map.new(@ambiguity_ids, &{&1, @l1_wavelength_m}),
+        offsets_m: Map.new(@ambiguity_ids, &{&1, 0.0}),
+        model: model()
+      }
+      |> Map.merge(ids)
+
+    static =
+      Map.merge(arc_config(), %{
+        float_opts: float_opts(),
+        fixed_opts: fixed_opts(),
+        residual_opts: residual_opts(),
+        float_only_systems: []
+      })
+      |> Map.drop([:baseline_prior_sigma_m, :ambiguity_prior_sigma_m, :update_opts])
+
+    {:ok, %{final_state: state}} = RTK.solve_arc(arc_epochs(), arc_config())
+    {:ok, %{wide_lane_cycles: cycles}} = RTK.fix_wide_lane_rtk_arc(dual_frequency_epochs(), wide_lane_config())
+    free = %{base_m: @base, initial_baseline_m: {0.0, 0.0, 0.0}, reference: :auto, apply_troposphere: false}
+    # The troposphere, on unless stated, reads the date.
+    dated = Enum.map(dual_frequency_epochs(), &Map.merge(&1, %{jd_whole: 2_459_025.5, jd_fraction: 0.0}))
+    unstated = Map.delete(free, :apply_troposphere)
+    on = RTK.prepare_ionosphere_free_rtk_arc(dated, cycles, %{free | apply_troposphere: true})
+    assert RTK.prepare_ionosphere_free_rtk_arc(dated, cycles, unstated) == on
+    refute RTK.prepare_ionosphere_free_rtk_arc(dated, cycles, free) == on
+    sigmas = [:code_sigma_m, :phase_sigma_m]
+    arc = [:base_m, :model, :wavelengths_m, :offsets_m]
+
+    for {solve, config, required} <- [
+          {&RTK.solve_rtk_float/1, Map.drop(direct, [:ambiguity_satellites, :wavelengths_m, :offsets_m]),
+           [:epochs, :ambiguity_ids, :model | sigmas]},
+          {&RTK.solve_rtk_fixed/1, direct,
+           [:epochs, :ambiguity_ids, :ambiguity_satellites, :wavelengths_m, :offsets_m, :model | sigmas]},
+          {&RTK.solve_arc(arc_epochs(), &1), arc_config(),
+           [:baseline_prior_sigma_m, :ambiguity_prior_sigma_m, :update_opts] ++ arc ++ sigmas},
+          {&RTK.update_epoch(state, hd(prepared_epochs()), &1), arc_config(), [:update_opts] ++ arc ++ sigmas},
+          {&RTK.solve_static_arc(arc_epochs(), &1), static,
+           [:float_opts, :fixed_opts, :residual_opts, :float_only_systems] ++ arc ++ sigmas},
+          {&RTK.fix_wide_lane_rtk_arc(dual_frequency_epochs(), &1), wide_lane_config(),
+           [:base_m, :reference, :min_epochs, :tolerance_cycles, :skip_short_fragments]},
+          {&RTK.prepare_ionosphere_free_rtk_arc(dated, cycles, &1), free, Map.keys(free) -- [:apply_troposphere]}
+        ] do
+      assert {:ok, _} = solve.(config)
+
+      missing =
+        for {path, _value} <- settings(config) do
+          {_, without} = pop_in(config, path)
+          result = solve.(without)
+          assert solve.(put_in(config, path, nil)) == result, inspect(path)
+          {List.last(path), result}
+        end
+
+      assert Enum.sort(for {key, {:error, {:missing_field, key}}} <- missing, do: key) == Enum.sort(required)
+    end
+  end
+
+  # The settings of a config and of the maps in it, with their paths.
+  defp settings(config) do
+    Enum.flat_map(config, fn {key, value} ->
+      nested = if key in [:model, :float_opts, :fixed_opts, :residual_opts, :update_opts], do: value, else: %{}
+      [{[key], value} | Enum.map(nested, fn {inner, value} -> {[key, inner], value} end)]
+    end)
+  end
+
   describe "solve_arc/2" do
     test "declares carried state ambiguity and information vectors as flat float lists" do
       assert {:ok, types} = Code.Typespec.fetch_types(ArcState)

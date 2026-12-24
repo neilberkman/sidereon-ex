@@ -423,7 +423,7 @@ defmodule Sidereon.GNSS.QC do
       %__MODULE__{
         used_sats: used_sats,
         residuals_m: Enum.map(residuals_m, &(&1 / 1.0)),
-        variances_m2: if(variances_m2, do: Enum.map(variances_m2, &(&1 / 1.0)))
+        variances_m2: if(variances_m2 not in [nil, []], do: Enum.map(variances_m2, &(&1 / 1.0)))
       }
     end
   end
@@ -533,13 +533,16 @@ defmodule Sidereon.GNSS.QC do
   Returns a float or a tagged core refusal. The core accepts finite elevations
   in `[-90, 90]`; a zero-elevation observation is valid when `b: 0.0`, while a
   nonzero elevation-scaled term has undefined variance at the horizon.
+
+  `:model` is `:elevation` (default, with `:a` and `:b`) or `:elevation_cn0`, which
+  also reads `:cn0` and `:cn0_scale`. The elevation model refuses the two.
   """
   @spec pseudorange_variance(number(), keyword()) :: float() | {:error, QualityError.kind()}
   @option_keys @pseudorange_variance_keys
   def pseudorange_variance(elevation_deg, opts \\ [])
 
   def pseudorange_variance(elevation_deg, opts) do
-    {a, b, model, cn0, scale} = variance_args(opts)
+    {a, b, model, cn0, scale} = variance_args([], opts)
 
     with {:ok, elevation_deg} <- Numbers.finite_float(elevation_deg, on_error: fn _ -> :invalid_elevation end) do
       case NIF.qc_pseudorange_variance(elevation_deg, a, b, model, cn0, scale) do
@@ -551,11 +554,15 @@ defmodule Sidereon.GNSS.QC do
 
   @doc """
   Build a `satellite => sigma_m` map for a list of weight entries.
+
+  An entry with a C/N0 of its own takes the C/N0 model with `:cn0_scale`, whatever
+  `:model` says. Without such an entry the elevation model refuses `:cn0_scale`.
+  `:cn0` is the C/N0 of the entries without one and needs `model: :elevation_cn0`.
   """
   @spec sigmas([weight_entry()], keyword()) :: %{String.t() => float()}
   @option_keys {@pseudorange_variance_keys, raise: true}
   def sigmas(entries, opts \\ []) when is_list(entries) do
-    {a, b, model, cn0, scale} = variance_args(opts)
+    {a, b, model, cn0, scale} = variance_args(entries, opts)
 
     entries
     |> Enum.map(&encode_weight_entry/1)
@@ -564,12 +571,13 @@ defmodule Sidereon.GNSS.QC do
   end
 
   @doc """
-  Build a `satellite => inverse_variance_weight` map for a list of weight entries.
+  Build a `satellite => inverse_variance_weight` map for a list of weight entries,
+  with the options of `sigmas/2`.
   """
   @spec weight_vector([weight_entry()], keyword()) :: %{String.t() => float()}
   @option_keys {@pseudorange_variance_keys, raise: true}
   def weight_vector(entries, opts \\ []) when is_list(entries) do
-    {a, b, model, cn0, scale} = variance_args(opts)
+    {a, b, model, cn0, scale} = variance_args(entries, opts)
 
     entries
     |> Enum.map(&encode_weight_entry/1)
@@ -1063,8 +1071,8 @@ defmodule Sidereon.GNSS.QC do
     ArithmeticError -> :unrepresentable
   end
 
-  defp variance_args(opts) do
-    with {:error, {_kind, key}} <- cn0_in_use(opts),
+  defp variance_args(entries, opts) do
+    with {:error, {_kind, key}} <- cn0_in_use(entries, opts),
          do: raise(ArgumentError, "the elevation model does not read #{inspect(key)}")
 
     a = Keyword.get(opts, :a, CoreDefaults.get(:variance, :a_m)) / 1.0
@@ -1298,15 +1306,18 @@ defmodule Sidereon.GNSS.QC do
   end
 
   # The settings of the variance model belong to weight entries.
-  defp variance_settings_in_use(entries, opts) when is_list(entries), do: cn0_in_use(opts)
+  defp variance_settings_in_use(entries, opts) when is_list(entries), do: cn0_in_use(entries, opts)
 
   defp variance_settings_in_use(_weights, opts),
     do: OptionKeys.idle(opts, Positioning.with_defaults([:a, :b, :model, :cn0, :cn0_scale]))
 
-  # The elevation model reads no C/N0.
-  defp cn0_in_use(opts) do
+  # The elevation model reads no C/N0, but an entry with one of its own takes the
+  # C/N0 model, and so the scale.
+  defp cn0_in_use(entries, opts) do
+    idle = if Enum.any?(entries, &match?({_sat, _elevation, _cn0}, &1)), do: [:cn0], else: [:cn0, :cn0_scale]
+
     if Keyword.get(opts, :model, :elevation) == :elevation,
-      do: OptionKeys.idle(opts, Positioning.with_defaults([:cn0, :cn0_scale])),
+      do: OptionKeys.idle(opts, Positioning.with_defaults(idle)),
       else: :ok
   end
 

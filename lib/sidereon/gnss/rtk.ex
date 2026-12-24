@@ -1703,11 +1703,11 @@ defmodule Sidereon.GNSS.RTK do
     case NIF.rtk_filter_update_epoch(
            term,
            rtk_epoch_term(epoch),
-           arc_vec3(Map.fetch!(config, :base_m)),
-           arc_model_term(Map.fetch!(config, :model)),
-           arc_float_pairs(Map.fetch!(config, :wavelengths_m)),
-           arc_float_pairs(Map.fetch!(config, :offsets_m)),
-           arc_update_opts_term(Map.fetch!(config, :update_opts)),
+           arc_vec3(OptionKeys.required!(config, :base_m)),
+           arc_model_term(OptionKeys.required!(config, :model)),
+           arc_float_pairs(OptionKeys.required!(config, :wavelengths_m)),
+           arc_float_pairs(OptionKeys.required!(config, :offsets_m)),
+           arc_update_opts_term(OptionKeys.required!(config, :update_opts)),
            rust_receiver_antenna_corrections_term(Map.get(config, :receiver_antenna_corrections))
          ) do
       {:ok, {state, baseline, ambiguities, ratio, fixed, newly_fixed, fixed_ids, search, residuals}} ->
@@ -1822,7 +1822,7 @@ defmodule Sidereon.GNSS.RTK do
          :ok <- ensure_nonempty_epochs(epochs),
          {:ok, normalized} <- normalize_dual_baseline_epochs(epochs) do
       case NIF.rtk_solve_wide_lane_fixed_arc(
-             dual_frequency_arc_epoch_terms(normalized, Map.get(ionosphere, :apply_troposphere, true)),
+             dual_frequency_arc_epoch_terms(normalized, apply_troposphere(ionosphere)),
              wide_lane_arc_config_term(wide),
              ionosphere_free_arc_config_term(ionosphere),
              arc_config_term(arc)
@@ -1878,7 +1878,7 @@ defmodule Sidereon.GNSS.RTK do
          :ok <- ensure_nonempty_epochs(epochs),
          {:ok, normalized} <- normalize_dual_baseline_epochs(epochs) do
       case NIF.rtk_solve_wide_lane_fixed_static_arc(
-             dual_frequency_arc_epoch_terms(normalized, Map.get(ionosphere, :apply_troposphere, true)),
+             dual_frequency_arc_epoch_terms(normalized, apply_troposphere(ionosphere)),
              wide_lane_arc_config_term(wide),
              ionosphere_free_arc_config_term(ionosphere),
              wide_lane_static_arc_config_term(static_config)
@@ -1919,20 +1919,13 @@ defmodule Sidereon.GNSS.RTK do
   @option_keys {@ionosphere_free_config_keys, other: true}
   def prepare_ionosphere_free_rtk_arc(%DualFrequencyRinexArc{} = arc, wide_lane_cycles, config)
       when is_map(wide_lane_cycles) and is_map(config) do
-    with {:ok, _apply_troposphere} <-
-           boolean_option(Map.get(config, :apply_troposphere, true), :apply_troposphere) do
-      prepare_ionosphere_free_rtk_arc(
-        DualFrequencyRinexArc.baseline_epochs(arc),
-        wide_lane_cycles,
-        config
-      )
-    end
+    prepare_ionosphere_free_rtk_arc(DualFrequencyRinexArc.baseline_epochs(arc), wide_lane_cycles, config)
   end
 
   def prepare_ionosphere_free_rtk_arc(epochs, wide_lane_cycles, config)
       when is_list(epochs) and is_map(wide_lane_cycles) and is_map(config) do
     with {:ok, apply_troposphere?} <-
-           boolean_option(Map.get(config, :apply_troposphere, true), :apply_troposphere),
+           boolean_option(apply_troposphere(config), :apply_troposphere),
          :ok <- ensure_nonempty_epochs(epochs),
          {:ok, normalized_epochs} <- normalize_dual_baseline_epochs(epochs) do
       wide_lane_terms = wide_lane_cycles |> Map.to_list() |> Enum.sort()
@@ -2269,17 +2262,17 @@ defmodule Sidereon.GNSS.RTK do
 
   defp static_arc_config_term(config) do
     config = config_map(config)
-    solve_opts = Map.fetch!(config, :float_opts)
-    fixed_opts = Map.fetch!(config, :fixed_opts)
-    residual_opts = Map.fetch!(config, :residual_opts)
+    solve_opts = OptionKeys.required!(config, :float_opts)
+    fixed_opts = OptionKeys.required!(config, :fixed_opts)
+    residual_opts = OptionKeys.required!(config, :residual_opts)
 
     %{
-      base_m: arc_vec3(Map.fetch!(config, :base_m)),
+      base_m: arc_vec3(OptionKeys.required!(config, :base_m)),
       reference: arc_reference_term(Map.get(config, :reference, :auto)),
-      model: arc_model_term(Map.fetch!(config, :model)),
+      model: arc_model_term(OptionKeys.required!(config, :model)),
       initial_baseline_m: arc_vec3(Map.get(config, :initial_baseline_m, {0.0, 0.0, 0.0})),
-      wavelengths_m: static_arc_scale_term(Map.fetch!(config, :wavelengths_m), :wavelengths_m),
-      offsets_m: static_arc_scale_term(Map.fetch!(config, :offsets_m), :offsets_m),
+      wavelengths_m: static_arc_scale_term(OptionKeys.required!(config, :wavelengths_m), :wavelengths_m),
+      offsets_m: static_arc_scale_term(OptionKeys.required!(config, :offsets_m), :offsets_m),
       float_opts:
         {arc_vec3(Map.get(config, :initial_baseline_m, {0.0, 0.0, 0.0})), float_position_tolerance(solve_opts),
          float_ambiguity_tolerance(solve_opts),
@@ -2290,7 +2283,7 @@ defmodule Sidereon.GNSS.RTK do
          CoreDefaults.option(config_map(fixed_opts), :ratio_threshold, :rtk_fixed, :ratio_threshold),
          fixed_partial_ambiguity_resolution?(fixed_opts),
          CoreDefaults.option(config_map(fixed_opts), :partial_min_ambiguities, :rtk_fixed, :partial_min_ambiguities),
-         Map.fetch!(config, :float_only_systems)},
+         OptionKeys.required!(config, :float_only_systems)},
       residual_opts: {option_value(residual_opts, :threshold_sigma), option_value(residual_opts, :max_exclusions)},
       preprocessing: arc_preprocessing_term(Map.get(config, :preprocessing, %{})),
       receiver_antenna_corrections:
@@ -2994,8 +2987,8 @@ defmodule Sidereon.GNSS.RTK do
          {:ok, sagnac?} <- direct_boolean(Map.get(model, :sagnac?, Map.get(model, :sagnac, true))) do
       {:ok,
        {
-         Map.fetch!(model, :code_sigma_m) / 1.0,
-         Map.fetch!(model, :phase_sigma_m) / 1.0,
+         OptionKeys.required!(model, :code_sigma_m) / 1.0,
+         OptionKeys.required!(model, :phase_sigma_m) / 1.0,
          stochastic,
          elevation_weighting?,
          sagnac?
@@ -3013,8 +3006,8 @@ defmodule Sidereon.GNSS.RTK do
          {:ok, sagnac?} <- direct_boolean(Map.get(model, :sagnac?, Map.get(model, :sagnac, true))) do
       {:ok,
        %{
-         code_sigma_m: Map.fetch!(model, :code_sigma_m) / 1.0,
-         phase_sigma_m: Map.fetch!(model, :phase_sigma_m) / 1.0,
+         code_sigma_m: OptionKeys.required!(model, :code_sigma_m) / 1.0,
+         phase_sigma_m: OptionKeys.required!(model, :phase_sigma_m) / 1.0,
          stochastic_model: stochastic,
          elevation_weighting?: elevation_weighting?,
          sagnac?: sagnac?
@@ -3195,15 +3188,15 @@ defmodule Sidereon.GNSS.RTK do
     config = config_map(config)
 
     %{
-      base_m: arc_vec3(Map.fetch!(config, :base_m)),
+      base_m: arc_vec3(OptionKeys.required!(config, :base_m)),
       reference: arc_reference_term(Map.get(config, :reference, :auto)),
-      model: arc_model_term(Map.fetch!(config, :model)),
-      baseline_prior_sigma_m: Map.fetch!(config, :baseline_prior_sigma_m) / 1.0,
-      ambiguity_prior_sigma_m: Map.fetch!(config, :ambiguity_prior_sigma_m) / 1.0,
+      model: arc_model_term(OptionKeys.required!(config, :model)),
+      baseline_prior_sigma_m: OptionKeys.required!(config, :baseline_prior_sigma_m) / 1.0,
+      ambiguity_prior_sigma_m: OptionKeys.required!(config, :ambiguity_prior_sigma_m) / 1.0,
       initial_baseline_m: arc_vec3(Map.get(config, :initial_baseline_m, {0.0, 0.0, 0.0})),
-      wavelengths_m: arc_float_pairs(Map.fetch!(config, :wavelengths_m)),
-      offsets_m: arc_float_pairs(Map.fetch!(config, :offsets_m)),
-      update_opts: arc_update_opts_term(Map.fetch!(config, :update_opts)),
+      wavelengths_m: arc_float_pairs(OptionKeys.required!(config, :wavelengths_m)),
+      offsets_m: arc_float_pairs(OptionKeys.required!(config, :offsets_m)),
+      update_opts: arc_update_opts_term(OptionKeys.required!(config, :update_opts)),
       preprocessing: arc_preprocessing_term(Map.get(config, :preprocessing, %{})),
       receiver_antenna_corrections:
         rust_receiver_antenna_corrections_term(Map.get(config, :receiver_antenna_corrections))
@@ -3239,8 +3232,8 @@ defmodule Sidereon.GNSS.RTK do
     model = config_map(model)
 
     {
-      Map.fetch!(model, :code_sigma_m) / 1.0,
-      Map.fetch!(model, :phase_sigma_m) / 1.0,
+      OptionKeys.required!(model, :code_sigma_m) / 1.0,
+      OptionKeys.required!(model, :phase_sigma_m) / 1.0,
       model |> Map.get(:stochastic_model, Map.get(model, :stochastic, :simple)) |> option_label(),
       Map.get(model, :elevation_weighting?, Map.get(model, :elevation_weighting, false)),
       Map.get(model, :sagnac?, Map.get(model, :sagnac, true))
@@ -3637,11 +3630,11 @@ defmodule Sidereon.GNSS.RTK do
     options = wide_lane_options(config)
 
     %{
-      base_m: arc_vec3(Map.fetch!(config, :base_m)),
-      reference: arc_reference_term(Map.fetch!(config, :reference)),
-      min_epochs: Map.fetch!(options, :min_epochs),
-      tolerance_cycles: Map.fetch!(options, :tolerance_cycles) / 1.0,
-      skip_short_fragments: Map.fetch!(options, :skip_short_fragments),
+      base_m: arc_vec3(OptionKeys.required!(config, :base_m)),
+      reference: arc_reference_term(OptionKeys.required!(config, :reference)),
+      min_epochs: OptionKeys.required!(options, :min_epochs),
+      tolerance_cycles: OptionKeys.required!(options, :tolerance_cycles) / 1.0,
+      skip_short_fragments: OptionKeys.required!(options, :skip_short_fragments),
       cycle_slip: dual_cycle_slip_config_term(Map.get(config, :cycle_slip))
     }
   end
@@ -3650,11 +3643,19 @@ defmodule Sidereon.GNSS.RTK do
     config = config_map(config)
 
     %{
-      base_m: arc_vec3(Map.fetch!(config, :base_m)),
-      initial_baseline_m: arc_vec3(Map.fetch!(config, :initial_baseline_m)),
-      reference: arc_reference_term(Map.fetch!(config, :reference)),
-      apply_troposphere: Map.fetch!(config, :apply_troposphere)
+      base_m: arc_vec3(OptionKeys.required!(config, :base_m)),
+      initial_baseline_m: arc_vec3(OptionKeys.required!(config, :initial_baseline_m)),
+      reference: arc_reference_term(OptionKeys.required!(config, :reference)),
+      apply_troposphere: apply_troposphere(config)
     }
+  end
+
+  # On unless stated, in a map as in the struct.
+  defp apply_troposphere(config) do
+    case Map.get(config, :apply_troposphere) do
+      nil -> true
+      value -> value
+    end
   end
 
   defp wide_lane_options(%{options: options}) when not is_nil(options), do: config_map(options)

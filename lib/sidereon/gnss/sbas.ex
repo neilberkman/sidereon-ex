@@ -1570,7 +1570,9 @@ defmodule Sidereon.GNSS.SBAS do
   `:sbas_iono_variance_model` (`:rtklib_age_scaled` or `:do229`) overrides the
   SBAS ionosphere variance model applied during weighting, and `:sbas_iono_grid`
   accepts a `%Sidereon.GNSS.SBAS.IonoGrid{}` to supply or override the ionospheric
-  grid directly.
+  grid directly. A stated grid gives the whole ionosphere, so `:klobuchar_alpha`,
+  `:klobuchar_beta` and `galileo_ionosphere: :nequick_g` return
+  `{:error, {:invalid_option, key}}` beside it.
   """
   @sbas_solve_allowed_options [
     :mode,

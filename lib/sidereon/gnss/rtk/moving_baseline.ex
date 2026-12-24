@@ -87,11 +87,13 @@ defmodule Sidereon.GNSS.RTK.MovingBaseline do
   @spec solve_epochs([map()], map()) :: {:ok, [solution()]} | {:error, term()}
   @option_keys {[:model, :float, :fixed, :initial_baseline_m, :warm_start], other: true}
   def solve_epochs(epochs, opts) when is_list(epochs) do
-    with {:ok, model} <- OptionKeys.nested(Map.fetch!(opts, :model), @model_keys),
-         {:ok, float} <- OptionKeys.nested(Map.fetch!(opts, :float), @float_keys),
-         {:ok, fixed} <- OptionKeys.nested(Map.fetch!(opts, :fixed), @fixed_keys) do
+    with {:ok, model} <- OptionKeys.nested(OptionKeys.required!(opts, :model), @model_keys),
+         {:ok, float} <- OptionKeys.nested(OptionKeys.required!(opts, :float), @float_keys),
+         {:ok, fixed} <- OptionKeys.nested(OptionKeys.required!(opts, :fixed), @fixed_keys) do
       solve_terms(epochs, Map.merge(opts, %{model: model, float: float, fixed: fixed}))
     end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :rtk_solve_moving_baseline)
   end
 
   defp solve_terms(epochs, opts) do
@@ -105,16 +107,14 @@ defmodule Sidereon.GNSS.RTK.MovingBaseline do
       {:ok, solutions} -> {:ok, Enum.map(solutions, &decode_solution/1)}
       {:error, epoch_index, reason} -> {:error, {epoch_index, reason}}
     end
-  rescue
-    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :rtk_solve_moving_baseline)
   end
 
   # --- term builders -------------------------------------------------------
 
   defp opts_terms(opts) do
-    model = opts |> Map.fetch!(:model) |> model_term()
-    float = opts |> Map.fetch!(:float) |> float_opts_term()
-    fixed = opts |> Map.fetch!(:fixed) |> fixed_opts_term()
+    model = model_term(opts.model)
+    float = float_opts_term(opts.float)
+    fixed = fixed_opts_term(opts.fixed)
     initial_baseline = floats3(Map.get(opts, :initial_baseline_m, {0.0, 0.0, 0.0}))
     warm_start = Map.get(opts, :warm_start, true)
     {model, float, fixed, initial_baseline, warm_start}
@@ -122,8 +122,8 @@ defmodule Sidereon.GNSS.RTK.MovingBaseline do
 
   defp model_term(model) do
     {
-      model.code_sigma_m / 1.0,
-      model.phase_sigma_m / 1.0,
+      OptionKeys.required!(model, :code_sigma_m) / 1.0,
+      OptionKeys.required!(model, :phase_sigma_m) / 1.0,
       Atom.to_string(Map.get(model, :stochastic_model, :simple)),
       Map.get(model, :elevation_weighting, false),
       Map.get(model, :sagnac, true)
@@ -132,18 +132,18 @@ defmodule Sidereon.GNSS.RTK.MovingBaseline do
 
   defp float_opts_term(float) do
     {
-      float.position_tol_m / 1.0,
-      float.ambiguity_tol_m / 1.0,
-      float.max_iterations
+      OptionKeys.required!(float, :position_tol_m) / 1.0,
+      OptionKeys.required!(float, :ambiguity_tol_m) / 1.0,
+      OptionKeys.required!(float, :max_iterations)
     }
   end
 
   defp fixed_opts_term(fixed) do
     {
-      fixed.position_tol_m / 1.0,
-      fixed.ambiguity_tol_m / 1.0,
-      fixed.max_iterations,
-      fixed.ratio_threshold / 1.0,
+      OptionKeys.required!(fixed, :position_tol_m) / 1.0,
+      OptionKeys.required!(fixed, :ambiguity_tol_m) / 1.0,
+      OptionKeys.required!(fixed, :max_iterations),
+      OptionKeys.required!(fixed, :ratio_threshold) / 1.0,
       Map.get(fixed, :partial_ambiguity_resolution, CoreDefaults.get(:rtk_fixed, :partial_ambiguity_resolution)),
       Map.get(fixed, :partial_min_ambiguities, CoreDefaults.get(:rtk_fixed, :partial_min_ambiguities))
     }

@@ -262,7 +262,12 @@ defmodule Sidereon.RequestBoundary47Test do
       assert {:ok, sol_sbas_none} = Positioning.solve(ctx.sp3_cod, gps_obs, epoch, base_opts)
 
       assert {:ok, sol_sbas_some} =
-               Positioning.solve(ctx.sp3_cod, gps_obs, epoch, base_opts ++ [sbas_iono_grid: sbas_grid])
+               Positioning.solve(
+                 ctx.sp3_cod,
+                 gps_obs,
+                 epoch,
+                 Keyword.drop(base_opts, [:klobuchar_alpha, :klobuchar_beta]) ++ [sbas_iono_grid: sbas_grid]
+               )
 
       assert_pos_bits(sol_sbas_none.position, g["sol_sbas_none"]["position_m"])
       assert_pos_bits(sol_sbas_some.position, g["sol_sbas_some"]["position_m"])
@@ -277,7 +282,7 @@ defmodule Sidereon.RequestBoundary47Test do
                  gps_obs,
                  placement,
                  epoch,
-                 base_opts ++ [sbas_iono_grid: sbas_grid]
+                 Keyword.drop(base_opts, [:klobuchar_alpha, :klobuchar_beta]) ++ [sbas_iono_grid: sbas_grid]
                )
 
       assert_pos_bits(placement_sol.position, g["sol_sbas_some"]["position_m"])

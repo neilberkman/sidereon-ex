@@ -190,7 +190,7 @@ defmodule Sidereon.GNSS.Geometry do
       `true` to match a converged positioning geometry exactly.
     * `:satellites` - an explicit list of satellite ids to use instead of the
       visibility scan (still subject to predicting successfully); useful to pin
-      the geometry to a known set.
+      the geometry to a known set. An empty list is not stated.
 
   Returns `%{gdop, pdop, hdop, vdop, tdop, n_satellites, satellites}` or a
   tagged error: `{:error, :invalid_receiver}`, `{:error, :too_few_satellites}`

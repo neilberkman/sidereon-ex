@@ -155,13 +155,19 @@ defmodule Sidereon.StatedSolveLimitsTest do
       assert solve.([], [option]) == {:error, {:unsupported_option, key}}
     end
 
-    # Values that hold for all epochs: an epoch may repeat them, not change them.
+    # Values that hold for all epochs: an epoch may state them, not change them.
     default = CoreDefaults.get(:positioning, :troposphere_model)
     [other] = [:rtklib, :saastamoinen_niell] -- [default]
 
-    for {key, value} = option <- [with_geodetic: false, qzss_clock: :separate, troposphere_model: other, huber: true] do
-      assert solve.([], [option]) == {:error, {:unsupported_option, key}}, inspect(value)
-      assert solve.([option], [option]) == solve.([option], [])
+    for {option, changed} <- [
+          {[with_geodetic: false], [with_geodetic: true]},
+          {[qzss_clock: :separate], [qzss_clock: :gps]},
+          {[troposphere: true, troposphere_model: other], [troposphere_model: default]},
+          {[huber: true], [huber: false]}
+        ] do
+      [{key, _}] = changed
+      assert solve.(option, changed) == {:error, {:unsupported_option, key}}
+      assert solve.(option, option) == solve.(option, [])
     end
 
     # The value of the solve may be its default.
