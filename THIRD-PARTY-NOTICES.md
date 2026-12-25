@@ -134,7 +134,7 @@ general permissive license; its conditions apply).
 
 The renamed Rust routines, IERS acknowledgments, and derived-work descriptions
 from
-[sidereon-core 4.9.0](https://github.com/neilberkman/sidereon/tree/v4.9.0/crates/sidereon-core/src)
+[sidereon-core 4.10.0](https://github.com/neilberkman/sidereon/tree/v4.10.0/crates/sidereon-core/src)
 are distributed under
 `third_party_source/sidereon-core/`:
 

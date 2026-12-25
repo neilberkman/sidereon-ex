@@ -6,8 +6,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.10.0] - 2026-12-25
+
 ### Changed
 
+- Two outputs contain the engine version and change with 4.10.0 for identical
+  inputs: the scenario results (`engine_version` and, through it,
+  `determinism_fingerprint`), and the default NTRIP `User-Agent`, now
+  `sidereon/4.10.0`.
+- The engine dependencies are `sidereon` 4.10.0, `sidereon-core` 4.10.0 and
+  `trust-region-least-squares` 0.15.0.
 - A fetch with several candidates and two sources
   (`Sidereon.GNSS.Data.fetch_merged_sp3/3` and `fetch_ionex/3` with `:sources`) goes on
   to the older candidate when one source does not have the newest one and the other
