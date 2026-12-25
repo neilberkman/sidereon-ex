@@ -372,7 +372,7 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
         assert asked == if(again, do: 2, else: 1)
 
         assert :ok = Data.verify_merge_report(report)
-        assert %{"schema_version" => 4} = record = stored(report)
+        assert %{"schema_version" => 5} = record = stored(report)
         assert :ok = Data.verify_merge_report(record)
       end
     end
@@ -687,6 +687,204 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
     end
   end
 
+  # --- the source and the attempts of an absent center -----------------------
+
+  describe "an absent center" do
+    # What the cataloged archive and the other source answer for every candidate.
+    for {name, first, second, reason, source} <- [
+          {"A", {:ok, 404, [], ""}, {:ok, 503, [], ""}, "http_status", :nasa_cddis},
+          {"B", {:error, :timeout}, {:ok, 404, [], ""}, "transport_failure", :direct},
+          {"C", {:ok, 404, [], ""}, {:ok, 401, [], ""}, "authentication_required", :nasa_cddis},
+          {"D", {:ok, 404, [], ""}, :login, "authentication_failed", :nasa_cddis},
+          {"E", {:ok, 404, [], ""}, {:ok, 404, [], ""}, "product_not_published", nil},
+          {"F", {:ok, 503, [], ""}, {:ok, 503, [], ""}, "http_status", :direct}
+        ] do
+      @tag case: {name, first, second}, expected: {reason, source}
+      test "states the source of its failure and every attempt, case #{name}", %{tmp_dir: root} = context do
+        {name, first, second} = context.case
+        {reason, source} = context.expected
+        login = redirect("https://#{@login_host}/oauth/authorize?a=1")
+        auth = if name == "D", do: [earthdata_auth: EarthdataAuth.netrc(Path.join(root, "none"))], else: []
+
+        client =
+          recording(fn url, _headers ->
+            cond do
+              not String.contains?(url, @archive_host) -> first
+              second == :login -> login
+              true -> second
+            end
+          end)
+
+        opts = @both ++ auth ++ walk_opts(Path.join(root, "cache"), client)
+        record = [on_center_error: :record] ++ opts
+        assert {:error, {:no_products, [absent]}} = Data.fetch_merged_sp3(@target, [:esa_ult], record)
+        assert {absent.reason, absent.source} == {reason, source}
+        asked = for {url, _headers} <- requests(), do: if(url =~ @archive_host, do: :nasa_cddis, else: :direct)
+        assert Enum.map(absent.attempts, & &1.source) == asked
+        assert Enum.take(asked, 2) == [:direct, :nasa_cddis]
+        older = Enum.drop(asked, 2)
+
+        case name do
+          "F" -> assert older == []
+          "E" -> assert length(older) > 1 and Enum.uniq(older) == [:direct, :nasa_cddis]
+          # The source that failed is not asked again.
+          _ -> assert older != [] and source not in older
+        end
+
+        stopped = Data.fetch_merged_sp3(@target, [:esa_ult], opts)
+
+        if is_nil(source) do
+          assert stopped == {:error, {:no_products, [absent]}}
+        else
+          assert {:error, error} = stopped
+          assert Distribution.describe_failure(error).type == reason
+        end
+      end
+    end
+
+    test "with one source states it if it failed", %{tmp_dir: root} do
+      for {answer, sources, reason, source} <- [
+            {{:ok, 404, [], ""}, nil, "product_not_published", nil},
+            {{:ok, 404, [], ""}, [:nasa_cddis], "product_not_published", nil},
+            {{:ok, 410, [], ""}, nil, "retired_endpoint", :direct},
+            {{:ok, 503, [], ""}, nil, "http_status", :direct},
+            {{:ok, 401, [], ""}, [:nasa_cddis], "authentication_required", :nasa_cddis}
+          ] do
+        client = recording(fn _url, _headers -> answer end)
+        opts = [sources: sources, on_center_error: :record] ++ walk_opts(root, client)
+        assert {:error, {:no_products, [absent]}} = Data.fetch_merged_sp3(@target, [:esa_ult], opts)
+        assert {absent.reason, absent.source} == {reason, source}
+        assert length(absent.attempts) == length(requests())
+        assert Enum.all?(absent.attempts, &(&1.source == hd(sources || [:direct])))
+        assert length(absent.attempts) == 1 == not is_nil(source)
+      end
+    end
+
+    test "that a source does not carry states the source", %{tmp_dir: root} do
+      opts = [sources: [:nasa_cddis], on_center_error: :record, cache_dir: root]
+      assert {:error, {:no_products, [absent]}} = Data.fetch_merged_sp3(@target, [:wum_nrt], opts)
+      assert %{reason: "unsupported_distribution", source: :nasa_cddis} = absent
+      assert [%{error_type: :unsupported_distribution, source: :nasa_cddis}] = absent.attempts
+    end
+
+    test "offline has the attempts at the cache", %{tmp_dir: root} do
+      opts = issue_opts(root, %{"igs_ult" => ["0600"], "esa_ult" => []})
+      assert {:ok, _merged, _report} = Data.fetch_merged_sp3(@target, [:igs_ult], opts)
+      offline = [offline: true] ++ @both ++ opts
+      assert {:ok, _merged, report} = Data.fetch_merged_sp3(@target, [:igs_ult, :esa_ult], offline)
+      assert [%{center: "esa_ult", reason: "offline_cache_miss", source: nil} = absent] = report.absent
+      assert length(absent.attempts) > 2
+      assert Enum.uniq(for made <- absent.attempts, do: made.error_type) == [:offline_cache_miss]
+      assert Enum.uniq(for made <- absent.attempts, do: made.source) == [:direct, :nasa_cddis]
+      assert :ok = report |> stored() |> Data.verify_merge_report()
+    end
+
+    test "with a product that is none has the attempt that says so", %{tmp_dir: root} do
+      client = fn _url, _opts -> {:ok, 200, [], :zlib.gzip("no product")} end
+      opts = [on_center_error: :record] ++ @both ++ walk_opts(root, client)
+      assert {:error, {:no_products, [absent]}} = Data.fetch_merged_sp3(@target, [:esa_ult], opts)
+      assert %{reason: "product_validation_failure", source: :direct} = absent
+      assert [%{source: :direct, error_type: :product_validation_failed}] = absent.attempts
+    end
+  end
+
+  describe "schema 5 of the merge report" do
+    setup %{tmp_dir: root} do
+      client =
+        client_for(fn url, file ->
+          cond do
+            file.analysis_center == "igs_ult" -> {:ok, 200, [], ultra(file)}
+            url =~ @archive_host -> {:ok, 404, [], ""}
+            true -> {:ok, 503, [], ""}
+          end
+        end)
+
+      opts = @both ++ [on_center_error: :record] ++ walk_opts(root, client)
+      assert {:ok, _merged, report} = Data.fetch_merged_sp3(@target, [:igs_ult, :esa_ult], opts)
+      record = stored(report)
+      assert :ok = Data.verify_merge_report(record)
+      {:ok, record: record}
+    end
+
+    test "has a reason that follows from the attempts", %{record: record} do
+      assert [%{"source" => "direct", "attempts" => [failed, missing | _]} = absent] = record["absent"]
+      login = %{missing | "error_type" => "authentication_required", "status" => 401}
+      checksum = %{missing | "error_type" => "checksum_mismatch", "status" => nil}
+
+      not_there = %{
+        "reason" => "product_not_published",
+        "http_status" => 404,
+        "source" => nil,
+        "url" => missing["url"],
+        "attempts" => [missing]
+      }
+
+      nothing = Map.new(~w(filename pattern url http_status source), &{&1, nil})
+      no_candidate = Map.put(nothing, "reason", "no_candidate")
+      verify = &Data.verify_merge_report(%{record | "absent" => [Map.merge(absent, &1)]})
+
+      for accepted <- [
+            %{},
+            not_there,
+            %{"attempts" => [missing, failed]},
+            %{"attempts" => [%{failed | "url" => nil}]},
+            Map.put(no_candidate, "attempts", []),
+            # The center may have been asked for issues that a source gave.
+            Map.put(no_candidate, "attempts", [failed])
+          ] do
+        assert verify.(accepted) == :ok
+      end
+
+      attempts = {:error, {:invalid_field, {{:absent, 0}, :attempts}}}
+      source = {:error, {:invalid_field, {{:absent, 0}, :source}}}
+
+      for {refused, error} <- [
+            {%{"source" => nil}, source},
+            {%{"source" => "nasa_cddis"}, attempts},
+            {%{"source" => "elsewhere"}, {:error, :invalid_distribution_source}},
+            {%{"attempts" => []}, attempts},
+            {%{"attempts" => nil}, attempts},
+            {%{"attempts" => [missing]}, attempts},
+            {%{"attempts" => [%{failed | "status" => 500}]}, attempts},
+            {%{"attempts" => [%{failed | "url" => failed["url"] <> "x"}]}, attempts},
+            # The first failure is the reason.
+            {%{"attempts" => [login, failed]}, attempts},
+            # The source is not asked again after this failure.
+            {%{"attempts" => [failed, %{missing | "source" => "direct"}]}, attempts},
+            # A wrong checksum ends the walk and is its result.
+            {%{"attempts" => [failed, checksum]}, attempts},
+            {%{"attempts" => [checksum, failed]}, attempts},
+            {%{"attempts" => [%{failed | "status" => 600}]},
+             {:error, {:invalid_field, {{:attempt, {:absent, 0}, 0}, :status}}}},
+            {%{"pattern" => nil}, {:error, {:invalid_field, {{:absent, 0}, :candidate}}}},
+            {%{not_there | "source" => "nasa_cddis"}, source},
+            {%{not_there | "attempts" => [missing, failed]}, attempts},
+            # The last candidate says that the product is not there.
+            {%{not_there | "attempts" => [missing, %{missing | "url" => missing["url"] <> "x"}]}, attempts},
+            {Map.put(no_candidate, "attempts", [checksum]), attempts}
+          ] do
+        assert verify.(refused) == error
+      end
+
+      for key <- ["source", "attempts"] do
+        assert {:error, {:missing_field, {:absent, 0}, _}} =
+                 Data.verify_merge_report(%{record | "absent" => [Map.delete(absent, key)]})
+      end
+    end
+
+    test "has fields that schema 4 does not have", %{record: record} do
+      former =
+        update_in(%{record | "schema_version" => 4}, ["absent", Access.at(0)], &Map.drop(&1, ~w(source attempts)))
+
+      assert :ok = Data.verify_merge_report(former)
+
+      for {key, value} <- [{"source", "direct"}, {"attempts", []}] do
+        changed = put_in(former, ["absent", Access.at(0), key], value)
+        assert {:error, {:unknown_or_duplicate_field, {:absent, 0}, ^key}} = Data.verify_merge_report(changed)
+      end
+    end
+  end
+
   # --- common issue ---------------------------------------------------------
 
   describe "a common issue" do
@@ -738,6 +936,57 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
       assert Enum.all?(absent, &(&1.reason == "product_not_published"))
       # The newest issue is 0600: the second center was asked for it and lacks it.
       assert List.last(absent).filename =~ "20261930600"
+    end
+
+    test "that does not exist names every center with separate issues", %{tmp_dir: root} do
+      opts = issue_opts(root, %{"esa_ult" => ["0600", "0000"], "igs_ult" => []})
+      # The first has every issue of the day, the last has no separate issues.
+      centers = [:esa_ult, :igs_ult, :cod]
+
+      assert {:error, {:no_common_issue, [esa, igs]}} =
+               Data.fetch_merged_sp3(~N[2026-07-12 06:30:00], centers, [common_issue: :all] ++ opts)
+
+      assert {esa.center, igs.center} == {"esa_ult", "igs_ult"}
+
+      for absent <- [esa, igs] do
+        assert absent.source == nil
+        assert absent.attempts != []
+        assert Enum.all?(absent.attempts, &match?(%{source: :direct, error_type: :product_not_published}, &1))
+        # Its attempts at the issues asked for later are there too.
+        assert issues(absent.attempts) == Enum.uniq(issues(absent.attempts))
+      end
+
+      assert hd(igs.attempts).url == igs.url
+      # The second is asked only for issues that the first has.
+      assert length(igs.attempts) == 2
+    end
+
+    test "leaves out a center without it with every attempt at the center", %{tmp_dir: root} do
+      client =
+        client_for(fn url, file ->
+          cond do
+            file.analysis_center == "igs_ult" and url =~ @archive_host -> {:ok, 401, [], ""}
+            file.analysis_center == "igs_ult" -> {:ok, 404, [], ""}
+            file.issue == "0000" and file.date == @date -> {:ok, 200, [], ultra(file)}
+            true -> {:ok, 404, [], ""}
+          end
+        end)
+
+      opts = [common_issue: 2, on_center_error: :record] ++ @both ++ walk_opts(root, client)
+      assert {:ok, _merged, report} = Data.fetch_merged_sp3(@target, [:igs_ult, :esa_ult, :gfz_ult], opts)
+      assert Enum.map(report.contributors, & &1.issue) == ["0000", "0000"]
+      assert [%{center: "igs_ult", reason: "authentication_required", source: :nasa_cddis} = absent] = report.absent
+
+      assert [
+               %{source: :direct, error_type: :product_not_published},
+               %{source: :nasa_cddis, error_type: :authentication_required, status: 401}
+               | older
+             ] = absent.attempts
+
+      # The second source is not asked again.
+      assert Enum.all?(older, &(&1.source == :direct))
+      assert older != []
+      assert :ok = report |> stored() |> Data.verify_merge_report()
     end
 
     test "a recorded failure takes its center out of the search", %{tmp_dir: root} do
@@ -1134,6 +1383,8 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
   end
 
   defp pop_detail(record, path), do: record |> pop_in(path ++ ["detail"]) |> elem(1)
+
+  defp issues(attempts), do: Enum.map(attempts, &{&1.source, Path.basename(&1.url)})
 
   defp stored(report), do: report |> Data.merge_report_to_map() |> Jason.encode!() |> Jason.decode!()
 

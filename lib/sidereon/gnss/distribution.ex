@@ -674,6 +674,14 @@ defmodule Sidereon.GNSS.Distribution do
     do: for(%{outcome: outcome} = attempt <- Enum.reverse(attempts), outcome, do: attempt_failure(attempt))
 
   @doc false
+  # The same with the attempt that says why there is no product. The walk has it
+  # already, except for a product that was delivered and cannot be read.
+  @spec walk_failures(Walk.t(), Walk.Attempt.t()) :: [SourceFailure.t()]
+  def walk_failures(%Walk{attempts: attempts} = walk, %Walk.Attempt{} = stated) do
+    if stated in attempts, do: walk_failures(walk), else: walk_failures(walk) ++ [attempt_failure(stated)]
+  end
+
+  @doc false
   # The attempt that says why the newest `count` candidates of a walk are not
   # there: the first of the last candidate at a source that could have it.
   @spec walk_absence(Walk.t(), non_neg_integer()) :: Walk.Attempt.t() | nil

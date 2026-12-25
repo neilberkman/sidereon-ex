@@ -6,6 +6,26 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `:source` in `Sidereon.GNSS.Data.AbsentCenter`: the source at which the failure in
+  `:reason` happened, or `nil` if `:reason` is not a failure (`"no_candidate"`,
+  `"catalog_unavailable"`, `"product_not_published"` and `"offline_cache_miss"`). With
+  several sources the same reason can come from each of them.
+- `:attempts` there: every attempt at the center in its order, in the form of the
+  `acquisition.attempts` of a contributor. It has the attempts for all candidates, and
+  with `:common_issue` for all issues asked for. The entries in
+  `{:error, {:no_products, absent}}` and `{:error, {:no_common_issue, absent}}` have
+  both fields too.
+
+### Changed
+
+- `Sidereon.GNSS.Data.merge_report_to_map/1` writes schema 5, with `source` and
+  `attempts` in every absent center. **Version 4.10.0 and older refuse every new
+  report.** This version still reads schemas 1 to 4 by their rules. In schema 5
+  `verify_merge_report/1` checks that the reason of an absent center follows from its
+  attempts.
+
 ## [4.10.0] - 2026-12-25
 
 ### Changed

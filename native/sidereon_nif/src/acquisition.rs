@@ -111,12 +111,12 @@ fn data_acquisition_failure_kinds() -> Vec<(&'static str, bool)> {
         .collect()
 }
 
-/// The reasons an absent center can have.
+/// The reasons an absent center can have, each with whether it is a failure.
 #[rustler::nif]
-fn data_center_absence_reasons() -> Vec<&'static str> {
+fn data_center_absence_reasons() -> Vec<(&'static str, bool)> {
     CenterAbsenceReason::ALL
         .iter()
-        .map(|reason| reason.code())
+        .map(|reason| (reason.code(), reason.is_failure()))
         .collect()
 }
 

@@ -258,7 +258,9 @@ defmodule Sidereon.GNSS.SP3ProvenanceTest do
       filename: "ESA0MGNFIN_20261930000_01D_05M_ORB.SP3",
       pattern: "canonical",
       reason: "product_not_published",
-      http_status: 404
+      http_status: 404,
+      source: nil,
+      attempts: [%{attempt | error_type: "product_not_published", status: 404} |> Map.delete(:detail)]
     }
 
     with_url = fn url ->
@@ -338,7 +340,7 @@ defmodule Sidereon.GNSS.SP3ProvenanceTest do
 
     encoded = Jason.encode!(persisted)
     assert encoded =~ identity.stable_id
-    assert persisted.schema_version == 4
+    assert persisted.schema_version == 5
     assert persisted.merge_policy.verify_continuity == nil
     assert persisted.merge_policy.provenance == nil
     assert :ok = Data.verify_merge_report(persisted)
@@ -372,7 +374,7 @@ defmodule Sidereon.GNSS.SP3ProvenanceTest do
     # Each version carries exactly its own fields, in its own layout.
     for invalid <- [
           %{version_2 | schema_version: 3},
-          %{version_2 | schema_version: 4},
+          %{version_2 | schema_version: 5},
           %{persisted | schema_version: 2},
           %{legacy_layout(persisted) | schema_version: 3},
           Map.update!(version_2, :merge_report, &Map.put(&1, :continuity, nil)),
@@ -476,7 +478,7 @@ defmodule Sidereon.GNSS.SP3ProvenanceTest do
       %{persisted | source_count: 2},
       %{persisted | single_product: false},
       %{persisted | input_identity_schema_version: 2},
-      %{persisted | schema_version: 5},
+      %{persisted | schema_version: 6},
       # A version 1 map predates the omission fields, so it may not carry them.
       %{persisted | schema_version: 1},
       %{persisted | requested_centers: []},
@@ -528,7 +530,7 @@ defmodule Sidereon.GNSS.SP3ProvenanceTest do
     assert %{mode: :full, cells: [_, _]} = merge_report.provenance
 
     persisted = persisted_report([first, second], opts, merge_report)
-    assert persisted.schema_version == 4
+    assert persisted.schema_version == 5
 
     assert persisted.merge_policy.verify_continuity == %{
              orbit_class: "meo_gnss",
@@ -806,6 +808,14 @@ defmodule Sidereon.GNSS.SP3ProvenanceTest do
     assert identity.stable_id == golden["expected"]["single_mean_esa"]
     url = "https://example.invalid/#{esa.official_filename}.gz"
 
+    not_there = %Distribution.SourceFailure{
+      source: :direct,
+      error_type: :product_not_published,
+      message: "product_not_published",
+      url: "https://example.invalid/COD0MGXFIN_20261970000_01D_05M_ORB.SP3.gz",
+      status: 404
+    }
+
     report = %Data.MergeReport{
       requested_centers: ["esa", "cod"],
       absent: [
@@ -815,7 +825,8 @@ defmodule Sidereon.GNSS.SP3ProvenanceTest do
           pattern: "canonical",
           reason: "product_not_published",
           url: "https://example.invalid/COD0MGXFIN_20261970000_01D_05M_ORB.SP3.gz",
-          http_status: 404
+          http_status: 404,
+          attempts: [not_there]
         }
       ],
       contributors: [
@@ -875,8 +886,22 @@ defmodule Sidereon.GNSS.SP3ProvenanceTest do
       %{fixture | "schema_version" => 4}
       |> update_in(timeout, &Map.put(&1, "detail", "timeout"))
 
-    assert written == schema_4
     assert :ok = Data.verify_merge_report(schema_4)
+
+    # Schema 5 is that record with the source and the attempts of the absent center.
+    attempt = %{
+      "source" => "direct",
+      "error_type" => "product_not_published",
+      "message" => "product_not_published",
+      "url" => not_there.url,
+      "status" => 404
+    }
+
+    schema_5 =
+      %{schema_4 | "schema_version" => 5}
+      |> update_in(["absent", Access.at(0)], &Map.merge(&1, %{"source" => nil, "attempts" => [attempt]}))
+
+    assert written == schema_5
     assert :ok = Data.verify_merge_report(report)
 
     first_cell = hd(fixture["merge_report"]["agreement"]["cells"])
@@ -1166,7 +1191,7 @@ defmodule Sidereon.GNSS.SP3ProvenanceTest do
           {with_absent, [:absent, Access.at(0)], :reason}
         ] do
       stated =
-        update_in(record, path, fn entry ->
+        update_in(%{record | schema_version: 4}, path, fn entry ->
           entry
           |> Map.merge(%{
             name => "transport_failure",
@@ -1175,8 +1200,6 @@ defmodule Sidereon.GNSS.SP3ProvenanceTest do
           })
           |> then(&if(name == :reason, do: Map.put(&1, :filename, "IGS0OPSULT_20260710000_02D_15M_ORB.SP3"), else: &1))
         end)
-
-      assert stated.schema_version == 4
 
       for kind <- ["timeout", "connection", "ftp_perm", "other", "http_0", "http_700"] do
         assert :ok = Data.verify_merge_report(put_in(stated, path ++ [:detail], kind))
