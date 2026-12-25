@@ -6,6 +6,33 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `:outcome` in `Sidereon.GNSS.Distribution.SourceFailure`: how an attempt counts for the
+  next source and the next candidate, `"not_published"`, `"offline_miss"`, `"retired"`,
+  `"not_carried"`, `"unavailable"`, `"rejected"`, `"login_failed"` or `"cache_failed"`.
+  Every attempt in an error, in the acquisition of a contributor and at an absent center
+  has it. The record of the exact cache stays as it is.
+
+### Changed
+
+- `Sidereon.GNSS.Data.fetch_merged_sp3/3` and `fetch_ionex/3` with `:sources`: a rejected
+  attempt (wrong checksum or content, refused redirect, final refusal of an FTP server, any
+  other HTTP status except 410) no longer ends the walk of a center if an earlier source
+  answered that it does not have the candidate, or with `:offline` its cache lacks it. The
+  walk goes on to the next candidate and asks both sources there. An older product is
+  returned with the failure in its attempts, and without one the first failure is the
+  result. Before, the center lost the older products of the first source. A damaged cache
+  entry is a `cache_read_failure` and ends the fetch as before.
+- One login at NASA CDDIS serves a whole call of `fetch_merged_sp3/3`, `fetch_ionex/3`,
+  `fetch/2` and `Sidereon.GNSS.Distribution.acquire/2`: its cookies are kept in memory for
+  all centers, candidates and retries until the call ends. Before, every download logged in
+  anew. A cookie ends at its `Max-Age` or `Expires`; before, only `Max-Age=0` was read.
+- `Sidereon.GNSS.Data.merge_report_to_map/1` writes schema 6 of the merge report, in which
+  every attempt has its `outcome`. Versions before 4.12.0 refuse it. `verify_merge_report/1`
+  reads schemas 1 to 5 by their rules: in schema 5 every rejected attempt ends the walk and
+  no attempt states an `outcome`.
+
 ## [4.11.0] - 2026-12-25
 
 ### Added

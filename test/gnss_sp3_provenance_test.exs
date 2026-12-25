@@ -248,7 +248,8 @@ defmodule Sidereon.GNSS.SP3ProvenanceTest do
       message: "transport:timeout",
       url: nil,
       status: nil,
-      detail: "timeout"
+      detail: "timeout",
+      outcome: "unavailable"
     }
 
     acquisition = [:contributors, Access.at(0), :acquisition_facts]
@@ -260,7 +261,9 @@ defmodule Sidereon.GNSS.SP3ProvenanceTest do
       reason: "product_not_published",
       http_status: 404,
       source: nil,
-      attempts: [%{attempt | error_type: "product_not_published", status: 404} |> Map.delete(:detail)]
+      attempts: [
+        Map.delete(%{attempt | error_type: "product_not_published", status: 404, outcome: "not_published"}, :detail)
+      ]
     }
 
     with_url = fn url ->
@@ -340,7 +343,7 @@ defmodule Sidereon.GNSS.SP3ProvenanceTest do
 
     encoded = Jason.encode!(persisted)
     assert encoded =~ identity.stable_id
-    assert persisted.schema_version == 5
+    assert persisted.schema_version == 6
     assert persisted.merge_policy.verify_continuity == nil
     assert persisted.merge_policy.provenance == nil
     assert :ok = Data.verify_merge_report(persisted)
@@ -375,6 +378,7 @@ defmodule Sidereon.GNSS.SP3ProvenanceTest do
     for invalid <- [
           %{version_2 | schema_version: 3},
           %{version_2 | schema_version: 5},
+          %{version_2 | schema_version: 6},
           %{persisted | schema_version: 2},
           %{legacy_layout(persisted) | schema_version: 3},
           Map.update!(version_2, :merge_report, &Map.put(&1, :continuity, nil)),
@@ -478,7 +482,7 @@ defmodule Sidereon.GNSS.SP3ProvenanceTest do
       %{persisted | source_count: 2},
       %{persisted | single_product: false},
       %{persisted | input_identity_schema_version: 2},
-      %{persisted | schema_version: 6},
+      %{persisted | schema_version: 7},
       # A version 1 map predates the omission fields, so it may not carry them.
       %{persisted | schema_version: 1},
       %{persisted | requested_centers: []},
@@ -530,7 +534,7 @@ defmodule Sidereon.GNSS.SP3ProvenanceTest do
     assert %{mode: :full, cells: [_, _]} = merge_report.provenance
 
     persisted = persisted_report([first, second], opts, merge_report)
-    assert persisted.schema_version == 5
+    assert persisted.schema_version == 6
 
     assert persisted.merge_policy.verify_continuity == %{
              orbit_class: "meo_gnss",
@@ -813,7 +817,8 @@ defmodule Sidereon.GNSS.SP3ProvenanceTest do
       error_type: :product_not_published,
       message: "product_not_published",
       url: "https://example.invalid/COD0MGXFIN_20261970000_01D_05M_ORB.SP3.gz",
-      status: 404
+      status: 404,
+      outcome: "not_published"
     }
 
     report = %Data.MergeReport{
@@ -853,7 +858,8 @@ defmodule Sidereon.GNSS.SP3ProvenanceTest do
                 message: "transport:timeout",
                 url: url,
                 status: nil,
-                detail: "timeout"
+                detail: "timeout",
+                outcome: "unavailable"
               },
               # A failure no case describes keeps its inspected reason.
               %Distribution.SourceFailure{
@@ -862,7 +868,8 @@ defmodule Sidereon.GNSS.SP3ProvenanceTest do
                 message: "{:tls_alert, :bad_record_mac}",
                 url: url,
                 status: nil,
-                detail: "{:tls_alert, :bad_record_mac}"
+                detail: "{:tls_alert, :bad_record_mac}",
+                outcome: "rejected"
               }
             ]
           }
@@ -901,7 +908,18 @@ defmodule Sidereon.GNSS.SP3ProvenanceTest do
       %{schema_4 | "schema_version" => 5}
       |> update_in(["absent", Access.at(0)], &Map.merge(&1, %{"source" => nil, "attempts" => [attempt]}))
 
-    assert written == schema_5
+    assert :ok = Data.verify_merge_report(schema_5)
+
+    # Schema 6 is that record with the outcome of every attempt.
+    attempts = ["contributors", Access.at(0), "acquisition_facts", "attempts"]
+
+    schema_6 =
+      %{schema_5 | "schema_version" => 6}
+      |> put_in(attempts ++ [Access.at(0), "outcome"], "unavailable")
+      |> put_in(attempts ++ [Access.at(1), "outcome"], "rejected")
+      |> put_in(["absent", Access.at(0), "attempts", Access.at(0), "outcome"], "not_published")
+
+    assert written == schema_6
     assert :ok = Data.verify_merge_report(report)
 
     first_cell = hd(fixture["merge_report"]["agreement"]["cells"])

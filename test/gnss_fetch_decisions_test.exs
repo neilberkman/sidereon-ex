@@ -375,8 +375,61 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
         assert asked == if(again, do: 2, else: 1)
 
         assert :ok = Data.verify_merge_report(report)
-        assert %{"schema_version" => 5} = record = stored(report)
+        assert %{"schema_version" => 6} = record = stored(report)
         assert :ok = Data.verify_merge_report(record)
+      end
+    end
+
+    test "goes on after a rejection at the second source, if the first one has it not", %{tmp_dir: root} do
+      page = {:ok, 200, [], "<html></html>"}
+
+      for {name, answer, type} <- [
+            {"400", {:ok, 400, [], ""}, :http_status},
+            {"page", page, :error_document},
+            {"redirect", redirect("https://example.org/"), :redirect_policy_failure},
+            {"content", {:ok, 200, [], :zlib.gzip("no orbit file")}, :product_validation_failed}
+          ] do
+        client = walk_client(%{"0000" => :product}, answer)
+        opts = @both ++ walk_opts(Path.join(root, name), client)
+        assert {:ok, _merged, report} = Data.fetch_merged_sp3(@target, [:esa_ult], opts)
+        assert [%{issue: "0000", acquisition: %{attempts: attempts}} = made] = report.contributors
+        assert made.artifact_identity.distribution_source == :direct
+
+        # Both sources are asked for every newer candidate.
+        for pair <- Enum.chunk_every(attempts, 2) do
+          assert [
+                   %{source: :direct, error_type: :product_not_published, outcome: "not_published"},
+                   %{source: :nasa_cddis, error_type: ^type, outcome: "rejected"}
+                 ] = pair
+        end
+
+        assert :ok = report |> stored() |> Data.verify_merge_report()
+
+        # Without a product the first failure is the result.
+        client = walk_client(%{}, answer)
+        opts = [on_center_error: :record] ++ @both ++ walk_opts(Path.join(root, name <> " none"), client)
+        assert {:error, {:no_products, [absent]}} = Data.fetch_merged_sp3(@target, [:esa_ult], opts)
+        assert absent.reason == Distribution.failure_name(type)
+        assert absent.source == :nasa_cddis
+        assert [_, %{url: url, status: status} | _] = absent.attempts
+        assert absent.http_status == status
+        assert is_nil(url) or absent.url == url
+        assert length(absent.attempts) >= 4
+      end
+    end
+
+    test "ends at a rejection when no earlier source has said that it has it not", %{tmp_dir: root} do
+      for {first, index} <- Enum.with_index([400, 410, 503]) do
+        client =
+          recording(fn url, _headers ->
+            {:ok, if(String.contains?(url, @archive_host), do: 400, else: first), [], ""}
+          end)
+
+        opts = @both ++ walk_opts(Path.join(root, "#{index}"), client)
+        assert {:error, {:http_status, 400, url}} = Data.fetch_merged_sp3(@target, [:esa_ult], opts)
+        asked = requests()
+        assert length(asked) == if(first == 400, do: 1, else: 2)
+        assert {^url, _headers} = List.last(asked)
       end
     end
 
@@ -886,7 +939,7 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
     end
   end
 
-  describe "schema 5 of the merge report" do
+  describe "schemas 5 and 6 of the merge report" do
     setup %{tmp_dir: root} do
       client =
         client_for(fn url, file ->
@@ -905,6 +958,10 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
     end
 
     test "has a reason that follows from the attempts", %{record: record} do
+      for schema <- [5, 6], do: reasons_follow(with_outcomes(%{record | "schema_version" => schema}))
+    end
+
+    defp reasons_follow(record) do
       assert [%{"source" => "direct", "attempts" => [failed, missing | _]} = absent] = record["absent"]
       login = %{missing | "error_type" => "authentication_required", "status" => 401}
       checksum = %{missing | "error_type" => "checksum_mismatch", "status" => nil}
@@ -929,7 +986,7 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
       }
 
       unnamed = Map.merge(not_carried, %{"filename" => nil, "pattern" => nil})
-      verify = &Data.verify_merge_report(%{record | "absent" => [Map.merge(absent, &1)]})
+      verify = &Data.verify_merge_report(with_outcomes(%{record | "absent" => [Map.merge(absent, &1)]}))
 
       for accepted <- [
             %{},
@@ -987,6 +1044,40 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
         assert verify.(refused) == error
       end
 
+      # A rejected attempt ended every walk up to schema 5. Since schema 6 the walk goes on
+      # if the first source lacks the candidate.
+      wrong = Map.delete(%{checksum | "source" => "nasa_cddis"}, "outcome")
+      missing = %{missing | "source" => "direct"}
+      offline = %{missing | "error_type" => "offline_cache_miss", "status" => nil}
+      late = %{failed | "source" => "direct"}
+      other = %{missing | "source" => "nasa_cddis"}
+      new? = record["schema_version"] == 6
+
+      rejected = %{
+        "reason" => "checksum_mismatch",
+        "http_status" => nil,
+        "source" => "nasa_cddis",
+        "url" => wrong["url"]
+      }
+
+      for {list, right?} <- [
+            {[wrong], true},
+            {[missing, wrong], true},
+            {[missing, missing, wrong], true},
+            {[missing, wrong, missing], new?},
+            {[missing, wrong, missing, wrong], new?},
+            {[offline, wrong, offline, wrong], new?},
+            {[missing, wrong, late, other], new?},
+            {[missing, wrong, late, wrong], new?},
+            {[wrong, missing], false},
+            {[late, wrong, other], false},
+            {[missing, wrong, %{wrong | "error_type" => "cache_read_failure"}], false}
+          ] do
+        assert verify.(Map.put(rejected, "attempts", list)) == if(right?, do: :ok, else: attempts)
+      end
+
+      assert verify.(%{not_there | "attempts" => [missing, wrong, missing]}) == attempts
+
       for key <- ["source", "attempts"] do
         assert {:error, {:missing_field, {:absent, 0}, _}} =
                  Data.verify_merge_report(%{record | "absent" => [Map.delete(absent, key)]})
@@ -995,7 +1086,9 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
 
     test "has fields that schema 4 does not have", %{record: record} do
       former =
-        update_in(%{record | "schema_version" => 4}, ["absent", Access.at(0)], &Map.drop(&1, ~w(source attempts)))
+        %{record | "schema_version" => 4}
+        |> update_in(["absent", Access.at(0)], &Map.drop(&1, ~w(source attempts)))
+        |> with_outcomes()
 
       assert :ok = Data.verify_merge_report(former)
 
@@ -1003,6 +1096,33 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
         changed = put_in(former, ["absent", Access.at(0), key], value)
         assert {:error, {:unknown_or_duplicate_field, {:absent, 0}, ^key}} = Data.verify_merge_report(changed)
       end
+    end
+  end
+
+  describe "the outcome of an attempt" do
+    test "is stated in schema 6 alone and is that of its failure", %{tmp_dir: root} do
+      client = walk_client(%{"0000" => :product}, {:ok, 401, [], ""})
+      assert {:ok, _merged, report} = Data.fetch_merged_sp3(@target, [:esa_ult], @both ++ walk_opts(root, client))
+      record = stored(report)
+      path = acquisition(0, "attempts") ++ [Access.at(1)]
+      assert get_in(record, path ++ ["outcome"]) == "login_failed"
+
+      assert [%{outcome: "not_published"}, %{outcome: "login_failed"} | _] =
+               hd(report.contributors).acquisition.attempts
+
+      for value <- ["rejected", "", 1, nil] do
+        assert {:error, {:invalid_field, {{:attempt, 0, 1}, :outcome}}} =
+                 Data.verify_merge_report(put_in(record, path ++ ["outcome"], value))
+      end
+
+      assert {:error, {:missing_field, {:attempt, 0, 1}, _}} =
+               Data.verify_merge_report(update_in(record, path, &Map.delete(&1, "outcome")))
+
+      former = with_outcomes(%{record | "schema_version" => 5})
+      assert :ok = Data.verify_merge_report(former)
+
+      assert {:error, {:unknown_or_duplicate_field, {:attempt, 0, 1}, "outcome"}} =
+               Data.verify_merge_report(put_in(former, path ++ ["outcome"], "login_failed"))
     end
   end
 
@@ -1507,6 +1627,41 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
 
   defp issues(attempts), do: Enum.map(attempts, &{&1.source, Path.basename(&1.url)})
 
+  # Every attempt of a record with the outcome its schema wants.
+  defp with_outcomes(%{"schema_version" => schema} = record) do
+    state = fn
+      %{} = attempt ->
+        attempt = Map.delete(attempt, "outcome")
+
+        if schema >= 6,
+          do: Map.put(attempt, "outcome", outcome(attempt)),
+          else: attempt
+
+      other ->
+        other
+    end
+
+    all = &if(is_list(&1), do: Enum.map(&1, state), else: &1)
+
+    record
+    |> update_in(["contributors", Access.all(), "acquisition_facts", "attempts"], all)
+    |> update_in(["absent", Access.all()], fn absent ->
+      if Map.has_key?(absent, "attempts"), do: Map.update!(absent, "attempts", all), else: absent
+    end)
+  end
+
+  defp outcome(attempt) do
+    status = if attempt["status"] in 100..599, do: attempt["status"]
+
+    Sidereon.NIF.data_acquisition_failure_outcome(
+      attempt["error_type"],
+      attempt["source"],
+      status,
+      attempt["detail"],
+      attempt["url"]
+    )
+  end
+
   defp stored(report), do: report |> Data.merge_report_to_map() |> Jason.encode!() |> Jason.decode!()
 
   defp acquisition(index, field), do: ["contributors", Access.at(index), "acquisition_facts", field]
@@ -1518,7 +1673,8 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
       "message" => "no",
       "detail" => "timeout",
       "url" => url,
-      "status" => nil
+      "status" => nil,
+      "outcome" => "unavailable"
     }
 
     put_in(record, acquisition(index, "attempts"), [failure])
