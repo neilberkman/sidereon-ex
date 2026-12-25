@@ -275,6 +275,9 @@ defmodule Sidereon.GNSS.Distribution do
 
   Any other term is `"unclassified_failure"`.
 
+  `:url` is the address in the reason without user, password, query and fragment, or
+  `nil` if the reason has no `https`, `http` or `ftp` address.
+
   Three types have a `:detail`, for all others it is `nil`:
 
     * `"transport_failure"`: `"timeout"`, `"connection"`, `"ftp_perm"` (an FTP server
@@ -297,8 +300,15 @@ defmodule Sidereon.GNSS.Distribution do
   @spec describe_failure(term()) :: failure_description()
   def describe_failure(reason) do
     {type, message, url, status} = failure_fields(reason)
-    %{type: failure_name(type), detail: failure_detail(type, message), url: url, http_status: status}
+    %{type: failure_name(type), detail: failure_detail(type, message), url: public_address(url), http_status: status}
   end
+
+  defp public_address(url) when is_binary(url) do
+    url = sanitize_url(url)
+    if String.starts_with?(url, ["https://", "http://", "ftp://"]), do: url
+  end
+
+  defp public_address(_none), do: nil
 
   @doc false
   # The details of an `http_client_failure`.

@@ -1947,9 +1947,11 @@ defmodule Sidereon.GNSS.Data do
   complete persisted artifact records and merge policy through the shared Rust
   canonicalizer, then compares both the schema version and stable identity. All
   report and nested record schemas are exact: unknown, duplicated, coercive, or
-  internally inconsistent fields fail closed. A version 3 record is read in
-  the layout the sidereon Python package shares and checked against its
-  agreement and policy. Version 1 and 2
+  internally inconsistent fields fail closed. Version 3 and 4 records are read in
+  the layout the sidereon Python package shares and checked against their
+  agreement and policy. Version 4, which this version writes, has the failure names
+  of `Sidereon.GNSS.Distribution.describe_failure/1` for attempts and absent centers;
+  version 3 is read with its own list of names. Version 1 and 2
   maps are read in the layout this binding wrote them in: a version 1 map,
   written before the merge report stated what it did not write, is verified
   without those four fields; a version 2 map carries them and is verified

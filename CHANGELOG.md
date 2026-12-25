@@ -57,7 +57,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - `Sidereon.GNSS.Distribution.describe_failure/1` gives the name, the detail, the address
-  and the HTTP status of an error reason, with the names that reports use.
+  (without user, password and query) and the HTTP status of an error reason, with the
+  names that reports use.
 - `:detail` of a transport failure and of a failed `:http_client` in the attempts of a fetch
   (`Sidereon.GNSS.Distribution.SourceFailure`): its kind.
 - `:report` in every SP3 continuity verdict

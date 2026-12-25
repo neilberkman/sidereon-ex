@@ -498,6 +498,28 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
       end
     end
 
+    test "a described failure has a public address or none" do
+      for {given, stated} <- [
+            {"https://someone:secret@example.org/a/b.gz?token=secret#secret", "https://example.org/a/b.gz"},
+            {"ftp://someone:secret@example.org/a", "ftp://example.org/a"},
+            {"https://example.org:8443/a", "https://example.org:8443/a"},
+            {"file:///a", nil},
+            {"no address", nil},
+            {nil, nil}
+          ],
+          reason <- [
+            {:transport, :timeout, given},
+            {:http_status, 503, given},
+            {:http_client_failure, :raised, given},
+            {:malformed_url, given},
+            {:content_length_mismatch, 1, 2, given},
+            {:invalid_content_type, "text/html", given},
+            {:error_document, given}
+          ] do
+        assert Distribution.describe_failure(reason).url == stated
+      end
+    end
+
     test "a failure of the own cache ends the fetch with either policy", %{tmp_dir: root} do
       file = Path.join(root, "file")
       File.write!(file, "")
