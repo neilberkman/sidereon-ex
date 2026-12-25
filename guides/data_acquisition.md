@@ -430,7 +430,7 @@ The centers are listed in precedence order, those with the finer spacing first. 
 alternates between two solutions. With `verify_continuity: true` the check then
 reports their difference as hold-out residuals. If the coarser center has to come
 first, state a larger tolerance, as a rule of thumb 1.3 times
-`report.agreement.position_max_m`:
+`report.merge_report.agreement.position_max_m`:
 
 ```elixir
 verify_continuity: [orbit_residual_tolerance: [base_m: 0.41]]
@@ -449,7 +449,7 @@ middle of a run rises, from about 0.38 m with the default 0.2 to about 0.78 m wi
 for sources that differ by up to 0.32 m. Such a product can stay unattested, because the
 check does not judge the stretches that only the coarser center covers. Windows that do
 not rest on them can still be accepted; `Sidereon.GNSS.SP3.merge_continuity_verdict/3`
-decides that for one window.
+with `report.merge_report` decides that for one window.
 
 A center whose fetch fails for a reason other than absence ends the whole fetch.
 `on_center_error: :record` lists it in `report.absent` with its reason and merges the
