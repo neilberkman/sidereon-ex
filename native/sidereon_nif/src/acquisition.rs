@@ -3,10 +3,11 @@
 
 use rustler::{Encoder, Env, Term};
 use sidereon_core::acquisition::{
-    catalog_source_action, product_request_target, resolve_product_redirect,
-    summarize_catalog_sources, CenterAbsenceReason, CenterIssueOutcome, CommonIssueError,
-    CommonIssuePlan, CommonIssueRequirement, CommonIssueStep, ProductRequestRefusal,
-    ProductRequestTarget, ProductSourceAction, ProductSourceOutcome, ProductSourceSummary,
+    candidate_walk_step, catalog_source_action, product_request_target, resolve_product_redirect,
+    summarize_catalog_sources, AcquisitionFailure, AcquisitionFailureKind, CandidateAttempt,
+    CandidateWalkStep, CenterAbsenceReason, CenterIssueOutcome, CommonIssueError, CommonIssuePlan,
+    CommonIssueRequirement, CommonIssueStep, ProductRequestRefusal, ProductRequestTarget,
+    ProductSourceAction, ProductSourceOutcome, ProductSourceSummary, TransportFailureKind,
 };
 use sidereon_core::data::{AnalysisCenter, ProductDateTime, UltraIssue, PRODUCT_CACHE_LAYOUT_ROOT};
 
@@ -28,6 +29,8 @@ mod atoms {
         invalid_requirement,
         unexpected_outcome,
         invalid_outcome,
+        ask,
+        stopped,
     }
 }
 
@@ -77,16 +80,115 @@ fn data_resolve_product_redirect<'a>(
     }
 }
 
+const SOURCE_OUTCOMES: [(&str, ProductSourceOutcome); 7] = [
+    ("not_published", ProductSourceOutcome::NotPublished),
+    ("offline_miss", ProductSourceOutcome::OfflineMiss),
+    ("retired", ProductSourceOutcome::Retired),
+    ("not_carried", ProductSourceOutcome::NotCarried),
+    ("unavailable", ProductSourceOutcome::Unavailable),
+    ("login_failed", ProductSourceOutcome::LoginFailed),
+    ("rejected", ProductSourceOutcome::Rejected),
+];
+
 fn source_outcome(code: &str) -> Option<ProductSourceOutcome> {
-    Some(match code {
-        "not_published" => ProductSourceOutcome::NotPublished,
-        "offline_miss" => ProductSourceOutcome::OfflineMiss,
-        "retired" => ProductSourceOutcome::Retired,
-        "not_carried" => ProductSourceOutcome::NotCarried,
-        "unavailable" => ProductSourceOutcome::Unavailable,
-        "rejected" => ProductSourceOutcome::Rejected,
-        _ => return None,
-    })
+    SOURCE_OUTCOMES
+        .iter()
+        .find(|(name, _)| *name == code)
+        .map(|(_, outcome)| *outcome)
+}
+
+fn failure_kind(code: &str) -> rustler::NifResult<AcquisitionFailureKind> {
+    AcquisitionFailureKind::from_code(code).ok_or(rustler::Error::BadArg)
+}
+
+/// The names of the failures of a fetch, each with whether its cause is on the
+/// caller's own host.
+#[rustler::nif]
+fn data_acquisition_failure_kinds() -> Vec<(&'static str, bool)> {
+    AcquisitionFailureKind::ALL
+        .iter()
+        .map(|kind| (kind.code(), kind.is_own_host()))
+        .collect()
+}
+
+/// The reasons an absent center can have.
+#[rustler::nif]
+fn data_center_absence_reasons() -> Vec<&'static str> {
+    CenterAbsenceReason::ALL
+        .iter()
+        .map(|reason| reason.code())
+        .collect()
+}
+
+/// The name of the failure that a final HTTP status is.
+#[rustler::nif]
+fn data_acquisition_failure_from_status(
+    status: u16,
+    credentials_stated: bool,
+) -> Option<&'static str> {
+    AcquisitionFailureKind::from_status(status, credentials_stated).map(|kind| kind.code())
+}
+
+/// Whether this is the name of a kind of transport failure.
+#[rustler::nif]
+fn data_transport_failure_known(code: String) -> bool {
+    TransportFailureKind::from_code(&code).is_some()
+}
+
+/// How a failure at one source counts for the next source and candidate.
+#[rustler::nif]
+fn data_acquisition_failure_outcome(
+    kind: String,
+    source: String,
+    status: Option<u16>,
+    transport: Option<String>,
+    url: Option<String>,
+) -> rustler::NifResult<&'static str> {
+    let source = distribution_source(&source).map_err(|_| rustler::Error::BadArg)?;
+    let outcome = AcquisitionFailure::new(failure_kind(&kind)?, source)
+        .with_status(status)
+        .with_transport(
+            transport
+                .as_deref()
+                .and_then(TransportFailureKind::from_code),
+        )
+        .with_url(url.as_deref())
+        .outcome();
+    SOURCE_OUTCOMES
+        .iter()
+        .find(|(_, known)| *known == outcome)
+        .map(|(name, _)| *name)
+        .ok_or(rustler::Error::BadArg)
+}
+
+/// The next step of a walk over candidates after these attempts, each with the
+/// positions of its candidate and source and its outcome, `nil` for a product.
+#[rustler::nif]
+fn data_candidate_walk_step<'a>(
+    env: Env<'a>,
+    candidates: usize,
+    sources: usize,
+    attempts: Vec<(usize, usize, Option<String>)>,
+) -> rustler::NifResult<Term<'a>> {
+    let attempts = attempts
+        .iter()
+        .map(|(candidate, source, outcome)| match outcome {
+            None => Ok(CandidateAttempt::delivered(*candidate, *source)),
+            Some(outcome) => source_outcome(outcome)
+                .map(|outcome| CandidateAttempt::failed(*candidate, *source, outcome))
+                .ok_or(rustler::Error::BadArg),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    match candidate_walk_step(candidates, sources, &attempts) {
+        Ok(CandidateWalkStep::Ask { candidate, source }) => {
+            Ok((atoms::ask(), candidate, source).encode(env))
+        }
+        Ok(CandidateWalkStep::Stopped { attempt }) => Ok((atoms::stopped(), attempt).encode(env)),
+        Ok(CandidateWalkStep::Exhausted { failure }) => {
+            Ok((atoms::exhausted(), failure).encode(env))
+        }
+        _ => Err(rustler::Error::BadArg),
+    }
 }
 
 /// Whether a catalog fetch asks its next source after this outcome.
@@ -113,25 +215,6 @@ fn data_summarize_catalog_sources<'a>(
         }
         _ => Err(rustler::Error::BadArg),
     }
-}
-
-/// Whether an absence of this reason code is a failure of the center, as
-/// opposed to a product that is not there.
-#[rustler::nif]
-fn data_center_absence_is_failure(code: String) -> rustler::NifResult<bool> {
-    [
-        CenterAbsenceReason::NoCandidate,
-        CenterAbsenceReason::CatalogUnavailable,
-        CenterAbsenceReason::OfflineCacheMiss,
-        CenterAbsenceReason::ProductNotPublished,
-        CenterAbsenceReason::ChecksumMismatch,
-        CenterAbsenceReason::HttpStatus,
-        CenterAbsenceReason::Unclassified,
-    ]
-    .into_iter()
-    .find(|reason| reason.code() == code)
-    .map(CenterAbsenceReason::is_failure)
-    .ok_or(rustler::Error::BadArg)
 }
 
 type IssueTerm = (i32, u8, u8, String);

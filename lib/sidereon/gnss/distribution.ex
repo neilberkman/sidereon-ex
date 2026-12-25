@@ -135,6 +135,23 @@ defmodule Sidereon.GNSS.Distribution do
           }
   end
 
+  defmodule Walk do
+    @moduledoc false
+    # The candidates a walk was given and the attempts at them, newest first,
+    # with the position of the first failure once the walk has gone past it.
+    defstruct candidates: [], attempts: [], failure: nil
+
+    @type t :: %__MODULE__{}
+
+    defmodule Attempt do
+      @moduledoc false
+      # `outcome` is the core's name, `nil` for the attempt that gave the product.
+      defstruct [:candidate, :source_index, :source, :product, :reason, :outcome]
+
+      @type t :: %__MODULE__{}
+    end
+  end
+
   defmodule Provenance do
     @moduledoc "Reproducible, secret-free provenance for a successful acquisition."
     @enforce_keys [
@@ -204,8 +221,8 @@ defmodule Sidereon.GNSS.Distribution do
           :offline_cache_miss
           | {:invalid_option, :max_archive_bytes | :max_product_bytes}
           | {:unsupported_distribution, atom(), String.t()}
-          | {:authentication_required, integer(), String.t()}
-          | {:authentication_failed, integer(), String.t()}
+          | {:authentication_required, integer() | nil, String.t()}
+          | {:authentication_failed, integer() | nil, String.t()}
           | {:authorization_denied, integer(), String.t()}
           | {:product_not_published, integer(), String.t()}
           | {:retired_endpoint, integer(), String.t()}
@@ -224,6 +241,84 @@ defmodule Sidereon.GNSS.Distribution do
           | {:cache_read_failed, term()}
           | {:cache_write_failed, term()}
           | {:all_distributors_failed, [SourceFailure.t()]}
+
+  @typedoc "A failure as the reports of a fetch name it. See `describe_failure/1`."
+  @type failure_description :: %{
+          type: String.t(),
+          detail: String.t() | nil,
+          url: String.t() | nil,
+          http_status: 100..599 | nil
+        }
+
+  @doc """
+  The name, the detail, the address and the HTTP status of a failed fetch.
+
+  Takes the reason of an `{:error, reason}` of this module, and the reasons that
+  `Sidereon.GNSS.Data` passes on from it. `:type` is the name that the
+  report of `Sidereon.GNSS.Data.fetch_merged_sp3/3` gives the same failure, as the type
+  of an attempt and as the reason of an absent center:
+
+    * login: `"authentication_required"` (no credentials for the login host),
+      `"authentication_failed"`, `"authorization_denied"`
+    * the archive: `"product_not_published"`, `"retired_endpoint"`, `"http_status"`,
+      `"redirect_policy_failure"`, `"unsupported_distribution"` (the source does not
+      carry the product)
+    * the connection: `"transport_failure"`, `"http_client_failure"` (the client given
+      as `:http_client`), `"malformed_url"`
+    * the content: `"invalid_content_type"`, `"error_document"`,
+      `"content_length_mismatch"`, `"download_size_exceeded"`, `"checksum_mismatch"`,
+      `"decompression_failure"`, `"product_validation_failure"`
+    * the own cache: `"cache_read_failure"`, `"cache_write_failure"` (also a lock that
+      was not free in time, and the `:single_flight_timeout` and
+      `:single_flight_ownership_lost` of `Sidereon.GNSS.ExactCache`),
+      `"offline_cache_miss"`
+
+  Any other term is `"unclassified_failure"`.
+
+  Three types have a `:detail`, for all others it is `nil`:
+
+    * `"transport_failure"`: `"timeout"`, `"connection"`, `"ftp_perm"` (an FTP server
+      refused for good), `"http_<number>"` for a number that is no HTTP status, or
+      `"other"`
+    * `"http_client_failure"`: `"raised"`, `"thrown"`, `"exited"`,
+      `"reported_failure"`, `"invalid_response"` or `"invalid_option"`
+    * `"unclassified_failure"`: the inspected term
+
+  Five types differ from the atom in the reason: `:transport`,
+  `:decompression_failed`, `:product_validation_failed`, `:cache_read_failed` and
+  `:cache_write_failed`.
+
+      iex> Sidereon.GNSS.Distribution.describe_failure({:transport, :timeout, "https://example.org/a"})
+      %{type: "transport_failure", detail: "timeout", url: "https://example.org/a", http_status: nil}
+
+      iex> Sidereon.GNSS.Distribution.describe_failure({:retired_endpoint, 410, "https://example.org/a"})
+      %{type: "retired_endpoint", detail: nil, url: "https://example.org/a", http_status: 410}
+  """
+  @spec describe_failure(term()) :: failure_description()
+  def describe_failure(reason) do
+    {type, message, url, status} = failure_fields(reason)
+    %{type: failure_name(type), detail: failure_detail(type, message), url: url, http_status: status}
+  end
+
+  @doc false
+  # The details of an `http_client_failure`.
+  @spec http_client_failures() :: [String.t()]
+  def http_client_failures, do: ~w(raised thrown exited reported_failure invalid_response invalid_option)
+
+  @doc false
+  # An error type of this module as reports name it.
+  @spec failure_name(atom()) :: String.t()
+  def failure_name(:transport), do: "transport_failure"
+  def failure_name(:decompression_failed), do: "decompression_failure"
+  def failure_name(:product_validation_failed), do: "product_validation_failure"
+  def failure_name(:cache_read_failed), do: "cache_read_failure"
+  def failure_name(:cache_write_failed), do: "cache_write_failure"
+  def failure_name(type) when is_atom(type), do: Atom.to_string(type)
+
+  @doc false
+  # Whether a failure is that of the caller's own cache.
+  @spec own_host_failure?(term()) :: boolean()
+  def own_host_failure?(reason), do: {describe_failure(reason).type, true} in NIF.data_acquisition_failure_kinds()
 
   @doc "Cataloged direct analysis-center distribution."
   @spec direct() :: Source.t()
@@ -426,8 +521,7 @@ defmodule Sidereon.GNSS.Distribution do
   end
 
   @doc false
-  # Without `:sources` the product comes from its cataloged archive alone. With it
-  # the sources are asked in their order under the catalog rule: only a product
+  # The `:sources` are asked in their order under the catalog rule: only a product
   # that must not be covered up by another source stops the list. A fetch that
   # ends without a product then returns `{:error, reason, attempts}`, the reason
   # of the attempt that decides and the failure of every source asked.
@@ -444,10 +538,7 @@ defmodule Sidereon.GNSS.Distribution do
          :ok <- validate_size_limits(opts),
          :ok <- validate_cache_lock_timeout(opts),
          {:ok, sources} <- catalog_sources(sources) do
-      case sources do
-        nil -> do_acquire(%Request{identity: identity, sources: [direct()]}, opts, location)
-        sources -> acquire_from_sources(identity, sources, opts, location, [])
-      end
+      acquire_from_sources(identity, sources || [direct()], opts, location, [])
     end
   end
 
@@ -496,34 +587,113 @@ defmodule Sidereon.GNSS.Distribution do
         {:ok, result}
 
       {:error, reason} ->
-        outcome = source_outcome(identity, source, reason)
+        outcome = source_outcome(source.type, reason)
         attempts = [{source.type, reason, outcome} | attempts]
         rest = if NIF.data_catalog_source_continues(outcome), do: rest, else: []
         acquire_from_sources(identity, rest, opts, location, attempts)
     end
   end
 
-  # How the attempt at one source ended, as the core's source rule names it.
-  defp source_outcome(_identity, _source, :offline_cache_miss), do: "offline_miss"
-  defp source_outcome(_identity, _source, {:product_not_published, 404, _url}), do: "not_published"
-  defp source_outcome(_identity, _source, {:retired_endpoint, 410, _url}), do: "retired"
+  @doc false
+  # Walks over `products`, candidates from the newest to the oldest, after those
+  # the walk had before. The core's rule names each candidate and source to ask.
+  # A source that failed is not asked again, neither its archive nor its cache.
+  #
+  # `{:ok, result, walk}` is the first product. `{:absent, attempt, walk}` ends the
+  # candidates: `attempt` is the first failure of the walk, or `nil` if no source
+  # failed. `{:error, attempt, walk}` ends the walk with the failure of `attempt`.
+  # `{:error, reason}` refuses an option.
+  @spec walk_candidates([Data.Product.t()], keyword(), Walk.t()) ::
+          {:ok, Result.t(), Walk.t()}
+          | {:absent, Walk.Attempt.t() | nil, Walk.t()}
+          | {:error, Walk.Attempt.t(), Walk.t()}
+          | {:error, error_reason() | term()}
+  def walk_candidates(products, opts, %Walk{} = walk \\ %Walk{}) do
+    {sources, opts} = Keyword.pop(opts, :sources)
 
-  defp source_outcome(identity, source, reason) do
-    cond do
-      retryable?(reason) -> "unavailable"
-      match?({:error, ^reason}, carried_location(identity, source.type)) -> "not_carried"
-      true -> "rejected"
+    with :ok <- validate_size_limits(opts),
+         :ok <- validate_cache_lock_timeout(opts),
+         {:ok, sources} <- catalog_sources(sources) do
+      walk_step(%{walk | candidates: walk.candidates ++ products}, sources || [direct()], opts)
     end
   end
 
-  # A source without a cataloged location for the product answers a request with
-  # the error of its location.
-  defp carried_location(identity, type) do
-    case location(identity, type) do
-      {:ok, %{original_url: url}} when is_binary(url) -> :ok
-      {:ok, _location} -> {:error, {:unsupported_distribution, type, identity.family}}
-      {:error, _reason} = error -> error
+  defp walk_step(walk, sources, opts) do
+    attempts = Enum.reverse(walk.attempts)
+    asked = Enum.map(attempts, &{&1.candidate, &1.source_index, &1.outcome})
+
+    case NIF.data_candidate_walk_step(length(walk.candidates), length(sources), asked) do
+      {:ask, candidate, source_index} ->
+        product = Enum.at(walk.candidates, candidate)
+        source = Enum.at(sources, source_index)
+        attempt = %Walk.Attempt{candidate: candidate, source_index: source_index, source: source.type, product: product}
+        ask_candidate(walk, attempt, source, sources, opts)
+
+      {:exhausted, position} ->
+        failure = position && Enum.at(attempts, position)
+        {:absent, failure, %{walk | failure: failure}}
+
+      {:stopped, position} ->
+        {:error, Enum.at(attempts, position), walk}
     end
+  end
+
+  defp ask_candidate(walk, attempt, source, sources, opts) do
+    failures = for %{outcome: outcome} = made <- walk.attempts, outcome, made.candidate == attempt.candidate, do: made
+
+    with {:ok, identity} <- catalog_product_identity(attempt.product),
+         :ok <- validate_request_identity(identity),
+         {:ok, location} <- catalog_direct_location(attempt.product, identity) do
+      case acquire_from_source(identity, source, Enum.map(failures, &attempt_failure/1), opts, location) do
+        {:ok, %Result{} = result} ->
+          {:ok, result, %{walk | attempts: [attempt | walk.attempts]}}
+
+        {:error, reason} ->
+          attempt = %{attempt | reason: reason, outcome: source_outcome(source.type, reason)}
+          walk_step(%{walk | attempts: [attempt | walk.attempts]}, sources, opts)
+      end
+    else
+      {:error, reason} -> {:error, %{attempt | reason: reason}, walk}
+    end
+  end
+
+  @doc false
+  # The failures of a walk, in the order of the attempts.
+  @spec walk_failures(Walk.t()) :: [SourceFailure.t()]
+  def walk_failures(%Walk{attempts: attempts}),
+    do: for(%{outcome: outcome} = attempt <- Enum.reverse(attempts), outcome, do: attempt_failure(attempt))
+
+  @doc false
+  # The attempt that says why the newest `count` candidates of a walk are not
+  # there: the first of the last candidate at a source that could have it.
+  @spec walk_absence(Walk.t(), non_neg_integer()) :: Walk.Attempt.t() | nil
+  def walk_absence(%Walk{candidates: candidates, attempts: attempts}, count) do
+    first = length(candidates) - count
+
+    absences =
+      for %{outcome: outcome} = attempt <- attempts,
+          outcome in ["not_published", "offline_miss"] and attempt.candidate >= first,
+          do: attempt
+
+    case absences do
+      [] -> nil
+      [%{candidate: last} | _] -> absences |> Enum.take_while(&(&1.candidate == last)) |> List.last()
+    end
+  end
+
+  defp attempt_failure(%Walk.Attempt{source: source, reason: reason}), do: source_failure(source, reason)
+
+  # How the attempt at one source ended, as the core's source rule names it.
+  defp source_outcome(source, reason) do
+    failure = describe_failure(reason)
+
+    NIF.data_acquisition_failure_outcome(
+      failure.type,
+      Atom.to_string(source),
+      failure.http_status,
+      failure.detail,
+      failure.url
+    )
   end
 
   defp acquire_from_source(identity, source, attempts, opts, direct_location) do
@@ -543,10 +713,10 @@ defmodule Sidereon.GNSS.Distribution do
     end
   end
 
-  defp do_acquire(request, opts, direct_location \\ nil) do
+  defp do_acquire(request, opts) do
     request.sources
     |> Enum.reduce_while({[], nil, nil}, fn source, {attempts, _last_error, first_availability_error} ->
-      case acquire_from_source(request.identity, source, attempts, opts, direct_location) do
+      case acquire_from_source(request.identity, source, attempts, opts, nil) do
         {:ok, %Result{} = success} ->
           {:halt, {:ok, success}}
 
@@ -1015,20 +1185,6 @@ defmodule Sidereon.GNSS.Distribution do
     end
   end
 
-  defp handle_response(401, _headers, _body, current, _original, _source, auth, _opts, _redirects, _cookies) do
-    type = if auth_configured?(auth), do: :authentication_failed, else: :authentication_required
-    {:error, {type, 401, sanitize_url(current)}}
-  end
-
-  defp handle_response(403, _headers, _body, current, _original, _source, _auth, _opts, _redirects, _cookies),
-    do: {:error, {:authorization_denied, 403, sanitize_url(current)}}
-
-  defp handle_response(404, _headers, _body, current, _original, _source, _auth, _opts, _redirects, _cookies),
-    do: {:error, {:product_not_published, 404, sanitize_url(current)}}
-
-  defp handle_response(410, _headers, _body, current, _original, _source, _auth, _opts, _redirects, _cookies),
-    do: {:error, {:retired_endpoint, 410, sanitize_url(current)}}
-
   defp handle_response(status, headers, body, current, original, _source, _auth, opts, _redirects, _cookies)
        when status in 200..299 do
     with :ok <- enforce_size(body, max_archive_bytes(opts)),
@@ -1045,6 +1201,13 @@ defmodule Sidereon.GNSS.Distribution do
     end
   end
 
+  defp handle_response(status, _headers, _body, current, _original, _source, auth, _opts, _redirects, _cookies)
+       when status in 100..599 do
+    type = NIF.data_acquisition_failure_from_status(status, auth_configured?(auth))
+    {:error, {String.to_existing_atom(type), status, sanitize_url(current)}}
+  end
+
+  # No HTTP status, see `failure_fields/1`.
   defp handle_response(status, _headers, _body, current, _original, _source, _auth, _opts, _redirects, _cookies),
     do: {:error, {:http_status, status, sanitize_url(current)}}
 
@@ -1085,13 +1248,15 @@ defmodule Sidereon.GNSS.Distribution do
   defp read_netrc(auth) do
     path = auth.netrc_path || Path.join(System.user_home!(), ".netrc")
 
+    # No request was made, so there is no status.
     with {:ok, contents} <- File.read(path),
          {:ok, entry} <- netrc_entry(String.split(contents), @earthdata_login_host),
          login when is_binary(login) <- Map.get(entry, "login"),
          password when is_binary(password) <- Map.get(entry, "password") do
       {:ok, {login, password}}
     else
-      _ -> {:error, {:authentication_failed, 0, "https://#{@earthdata_login_host}/"}}
+      {:error, :not_found} -> {:error, {:authentication_required, nil, "https://#{@earthdata_login_host}/"}}
+      _ -> {:error, {:authentication_failed, nil, "https://#{@earthdata_login_host}/"}}
     end
   end
 
@@ -1784,7 +1949,8 @@ defmodule Sidereon.GNSS.Distribution do
       "status" => failure.status
     }
 
-    if is_nil(failure.detail), do: map, else: Map.put(map, "detail", failure.detail)
+    # The entry of the cache states it for an unclassified failure alone, as before.
+    if failure.error_type == :unclassified_failure, do: Map.put(map, "detail", failure.detail), else: map
   end
 
   defp failures_from_maps(maps) when is_list(maps) do
@@ -1814,13 +1980,25 @@ defmodule Sidereon.GNSS.Distribution do
 
   defp failures_from_maps(_maps), do: {:error, :invalid_failures}
 
-  # Every recorded failure is one of the classified cases, or
-  # `:unclassified_failure` with the inspected reason as its `detail`.
   defp source_failure(source, reason) do
     {type, message, url, status} = failure_fields(reason)
-    detail = if type == :unclassified_failure, do: inspect(reason)
-    %SourceFailure{source: source, error_type: type, message: message, url: url, status: status, detail: detail}
+
+    %SourceFailure{
+      source: source,
+      error_type: type,
+      message: message,
+      url: url,
+      status: status,
+      detail: failure_detail(type, message)
+    }
   end
+
+  # The kind of a transport or client failure, and the inspected reason of an
+  # unclassified one.
+  defp failure_detail(:transport, "transport:" <> kind), do: kind
+  defp failure_detail(:http_client_failure, "http_client_failure:" <> kind), do: kind
+  defp failure_detail(:unclassified_failure, reason), do: reason
+  defp failure_detail(_type, _message), do: nil
 
   # A response status outside 100-599 is no HTTP status (RFC 9110 section 15):
   # the failure is the transport's, and the value stays in the message.
@@ -1836,7 +2014,7 @@ defmodule Sidereon.GNSS.Distribution do
               :retired_endpoint,
               :redirect_policy_failure,
               :http_status
-            ], do: {type, Atom.to_string(type), url, status}
+            ] and (is_nil(status) or status in 100..599), do: {type, Atom.to_string(type), url, status}
 
   defp failure_fields({:transport, kind, url}), do: {:transport, "transport:#{kind}", url, nil}
 
@@ -1865,6 +2043,15 @@ defmodule Sidereon.GNSS.Distribution do
               :cache_read_failed,
               :cache_write_failed
             ], do: {type, Atom.to_string(type), nil, nil}
+
+  # The catalog has no location for the product at the source.
+  defp failure_fields({:unsupported_product, {:catalog_error, %{kind: kind}}})
+       when kind in [:unsupported_distribution, :unsupported_distribution_era],
+       do: {:unsupported_distribution, "unsupported_distribution", nil, nil}
+
+  # `Sidereon.GNSS.ExactCache` gives these two for an entry that another process fills.
+  defp failure_fields(reason) when reason in [:single_flight_timeout, :single_flight_ownership_lost],
+    do: {:cache_write_failed, "cache_write_failed", nil, nil}
 
   defp failure_fields(:offline_cache_miss), do: {:offline_cache_miss, "offline_cache_miss", nil, nil}
   defp failure_fields(reason), do: {:unclassified_failure, inspect(reason), nil, nil}

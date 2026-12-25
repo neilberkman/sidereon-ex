@@ -1,11 +1,11 @@
 # Core API coverage
 
-Public module-level items of `sidereon-core` and `sidereon` at core revision `b652fc280ac787bb984a0a22cdc44e4f65981bad`,
+Public module-level items of `sidereon-core` and `sidereon` at core revision `06ca439d94928031e2450fee14370f1848ea650d`,
 and the native source files that expose each item.
 
-- Items: 3631
-- Bound (used by the native code): 2551
-- MISSING: 1080
+- Items: 3638
+- Bound (used by the native code): 2557
+- MISSING: 1081
 
 ## `sidereon`
 
@@ -85,6 +85,14 @@ and the native source files that expose each item.
 | `CenterAbsenceReason` | enum | `acquisition.rs` |
 | `CenterFailurePolicy` | enum | MISSING |
 
+## `sidereon_core::acquisition::failures`
+
+| Item | Kind | Binding |
+|---|---|---|
+| `AcquisitionFailure` | struct | `acquisition.rs` |
+| `AcquisitionFailureKind` | enum | `acquisition.rs` |
+| `TransportFailureKind` | enum | `acquisition.rs` |
+
 ## `sidereon_core::acquisition::issues`
 
 | Item | Kind | Binding |
@@ -126,6 +134,15 @@ and the native source files that expose each item.
 | `ProductSourceSummary` | enum | `acquisition.rs` |
 | `catalog_source_action` | fn | `acquisition.rs` |
 | `summarize_catalog_sources` | fn | `acquisition.rs` |
+
+## `sidereon_core::acquisition::walk`
+
+| Item | Kind | Binding |
+|---|---|---|
+| `CandidateAttempt` | struct | `acquisition.rs` |
+| `CandidateWalkError` | enum | MISSING |
+| `CandidateWalkStep` | enum | `acquisition.rs` |
+| `candidate_walk_step` | fn | `acquisition.rs` |
 
 ## `sidereon_core::ambiguity`
 
@@ -712,7 +729,7 @@ and the native source files that expose each item.
 | `shadow_fraction_with_model` | fn | `eclipse.rs` |
 | `shadow_fraction_with_model_and_moon` | fn | `eclipse.rs` |
 | `shadow_fraction_with_moon` | fn | `eclipse.rs` |
-| `status` | fn | `araim.rs`, `astro_phase_b.rs`, `bias.rs`, `broadcast_fit.rs`, `constellation.rs`, `consts.rs`, `eclipse.rs`, `eop.rs`, `error_metrics.rs`, `fusion.rs`, `geodetic_time_series.rs`, `iono.rs`, `nmea.rs`, `ntrip.rs`, `observables.rs`, `precise_positioning.rs`, `precise_positioning_surfaces.rs`, `relpos.rs`, `rinex_clock.rs`, `rinex_obs.rs`, `rtcm.rs`, `rtk_filter.rs`, `sbas.rs`, `source_localization.rs`, `sp3.rs`, `spp.rs`, `ssr.rs`, `ssr_bias_exclusion.rs`, `static_positioning.rs`, `terrain_horizon.rs`, `tle_fit.rs`, `trls.rs` |
+| `status` | fn | `acquisition.rs`, `araim.rs`, `astro_phase_b.rs`, `bias.rs`, `broadcast_fit.rs`, `constellation.rs`, `consts.rs`, `eclipse.rs`, `eop.rs`, `error_metrics.rs`, `fusion.rs`, `geodetic_time_series.rs`, `iono.rs`, `nmea.rs`, `ntrip.rs`, `observables.rs`, `precise_positioning.rs`, `precise_positioning_surfaces.rs`, `relpos.rs`, `rinex_clock.rs`, `rinex_obs.rs`, `rtcm.rs`, `rtk_filter.rs`, `sbas.rs`, `source_localization.rs`, `sp3.rs`, `spp.rs`, `ssr.rs`, `ssr_bias_exclusion.rs`, `static_positioning.rs`, `terrain_horizon.rs`, `tle_fit.rs`, `trls.rs` |
 | `status_with_model` | fn | `eclipse.rs` |
 | `status_with_model_and_moon` | fn | `eclipse.rs` |
 | `status_with_moon` | fn | `eclipse.rs` |

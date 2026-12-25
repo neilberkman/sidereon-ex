@@ -3322,7 +3322,15 @@ defmodule Sidereon.NIF do
 
   def data_catalog_source_continues(_outcome), do: :erlang.nif_error(:nif_not_loaded)
   def data_summarize_catalog_sources(_outcomes), do: :erlang.nif_error(:nif_not_loaded)
-  def data_center_absence_is_failure(_reason), do: :erlang.nif_error(:nif_not_loaded)
+  def data_acquisition_failure_kinds, do: :erlang.nif_error(:nif_not_loaded)
+  def data_center_absence_reasons, do: :erlang.nif_error(:nif_not_loaded)
+  def data_acquisition_failure_from_status(_status, _credentials_stated), do: :erlang.nif_error(:nif_not_loaded)
+  def data_transport_failure_known(_kind), do: :erlang.nif_error(:nif_not_loaded)
+
+  def data_acquisition_failure_outcome(_kind, _source, _status, _transport, _url),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def data_candidate_walk_step(_candidates, _sources, _attempts), do: :erlang.nif_error(:nif_not_loaded)
   def data_common_issue_step(_centers, _target, _at_least, _outcomes), do: :erlang.nif_error(:nif_not_loaded)
   def data_cache_layout_root, do: :erlang.nif_error(:nif_not_loaded)
   def data_cache_product_relpath(_identity_fields, _source), do: :erlang.nif_error(:nif_not_loaded)

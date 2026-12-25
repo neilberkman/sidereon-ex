@@ -241,7 +241,16 @@ defmodule Sidereon.GNSS.SP3ProvenanceTest do
 
   test "an address that no version writes is refused in every field", %{first: first} do
     report = persisted_report([first], [], empty_merge_report())
-    attempt = %{source: "direct", error_type: "transport_failure", message: "transport:timeout", url: nil, status: nil}
+
+    attempt = %{
+      source: "direct",
+      error_type: "transport_failure",
+      message: "transport:timeout",
+      url: nil,
+      status: nil,
+      detail: "timeout"
+    }
+
     acquisition = [:contributors, Access.at(0), :acquisition_facts]
 
     absent = %{
@@ -329,7 +338,7 @@ defmodule Sidereon.GNSS.SP3ProvenanceTest do
 
     encoded = Jason.encode!(persisted)
     assert encoded =~ identity.stable_id
-    assert persisted.schema_version == 3
+    assert persisted.schema_version == 4
     assert persisted.merge_policy.verify_continuity == nil
     assert persisted.merge_policy.provenance == nil
     assert :ok = Data.verify_merge_report(persisted)
@@ -363,6 +372,7 @@ defmodule Sidereon.GNSS.SP3ProvenanceTest do
     # Each version carries exactly its own fields, in its own layout.
     for invalid <- [
           %{version_2 | schema_version: 3},
+          %{version_2 | schema_version: 4},
           %{persisted | schema_version: 2},
           %{legacy_layout(persisted) | schema_version: 3},
           Map.update!(version_2, :merge_report, &Map.put(&1, :continuity, nil)),
@@ -466,7 +476,7 @@ defmodule Sidereon.GNSS.SP3ProvenanceTest do
       %{persisted | source_count: 2},
       %{persisted | single_product: false},
       %{persisted | input_identity_schema_version: 2},
-      %{persisted | schema_version: 4},
+      %{persisted | schema_version: 5},
       # A version 1 map predates the omission fields, so it may not carry them.
       %{persisted | schema_version: 1},
       %{persisted | requested_centers: []},
@@ -518,7 +528,7 @@ defmodule Sidereon.GNSS.SP3ProvenanceTest do
     assert %{mode: :full, cells: [_, _]} = merge_report.provenance
 
     persisted = persisted_report([first, second], opts, merge_report)
-    assert persisted.schema_version == 3
+    assert persisted.schema_version == 4
 
     assert persisted.merge_policy.verify_continuity == %{
              orbit_class: "meo_gnss",
@@ -658,7 +668,7 @@ defmodule Sidereon.GNSS.SP3ProvenanceTest do
     end
   end
 
-  test "the shared schema 3 golden is the record this interface writes, and it verifies", %{golden: golden} do
+  test "the shared schema 3 golden verifies, and this interface writes the same record in schema 4", %{golden: golden} do
     # The same record, in the layout every interface writes, is committed for
     # each interface's verifier.
     fixture = @report_golden_path |> File.read!() |> Jason.decode!()
@@ -831,7 +841,8 @@ defmodule Sidereon.GNSS.SP3ProvenanceTest do
                 error_type: :transport,
                 message: "transport:timeout",
                 url: url,
-                status: nil
+                status: nil,
+                detail: "timeout"
               },
               # A failure no case describes keeps its inspected reason.
               %Distribution.SourceFailure{
@@ -856,7 +867,16 @@ defmodule Sidereon.GNSS.SP3ProvenanceTest do
     }
 
     written = report |> Data.merge_report_to_map() |> Jason.encode!() |> Jason.decode!()
-    assert written == fixture
+
+    # Schema 4 is this record with the kind of the transport failure.
+    timeout = ["contributors", Access.at(0), "acquisition_facts", "attempts", Access.at(0)]
+
+    schema_4 =
+      %{fixture | "schema_version" => 4}
+      |> update_in(timeout, &Map.put(&1, "detail", "timeout"))
+
+    assert written == schema_4
+    assert :ok = Data.verify_merge_report(schema_4)
     assert :ok = Data.verify_merge_report(report)
 
     first_cell = hd(fixture["merge_report"]["agreement"]["cells"])
@@ -1139,6 +1159,54 @@ defmodule Sidereon.GNSS.SP3ProvenanceTest do
         semantic_merge_report([helmert_frame_reconciliation()])
       )
 
+    # Schema 4 states the kind of a transport failure, in an attempt and in an
+    # absence. Schema 3, which the cases below are of, does not.
+    for {record, path, name} <- [
+          {with_attempt, [:contributors, Access.at(0), :acquisition_facts, :attempts, Access.at(0)], :error_type},
+          {with_absent, [:absent, Access.at(0)], :reason}
+        ] do
+      stated =
+        update_in(record, path, fn entry ->
+          entry
+          |> Map.merge(%{
+            name => "transport_failure",
+            url: "https://example.invalid/IGS0OPSULT_20260710000_02D_15M_ORB.SP3.gz",
+            detail: "timeout"
+          })
+          |> then(&if(name == :reason, do: Map.put(&1, :filename, "IGS0OPSULT_20260710000_02D_15M_ORB.SP3"), else: &1))
+        end)
+
+      assert stated.schema_version == 4
+
+      for kind <- ["timeout", "connection", "ftp_perm", "other", "http_0", "http_700"] do
+        assert :ok = Data.verify_merge_report(put_in(stated, path ++ [:detail], kind))
+      end
+
+      assert {:error, _reason} = Data.verify_merge_report(%{stated | schema_version: 3})
+      assert {:error, _reason} = Data.verify_merge_report(update_in(stated, path, &Map.delete(&1, :detail)))
+      assert {:error, _reason} = Data.verify_merge_report(put_in(stated, path ++ [name], "timeout"))
+      # The detail belongs to a transport failure and an unclassified one alone.
+      assert {:error, _reason} = Data.verify_merge_report(put_in(stated, path ++ [name], "malformed_url"))
+      assert :ok = Data.verify_merge_report(put_in(stated, path ++ [name], "unclassified_failure"))
+
+      client = put_in(stated, path ++ [name], "http_client_failure")
+
+      for kind <- ~w(raised thrown exited reported_failure invalid_response invalid_option) do
+        assert :ok = Data.verify_merge_report(put_in(client, path ++ [:detail], kind))
+      end
+
+      assert {:error, _reason} = Data.verify_merge_report(client)
+      assert {:error, _reason} = Data.verify_merge_report(update_in(client, path, &Map.delete(&1, :detail)))
+      raised = put_in(client, path ++ [:detail], "raised")
+      assert {:error, _reason} = Data.verify_merge_report(%{raised | schema_version: 3})
+
+      for detail <- ["", "http_503", "http_0700", "refused", nil, :timeout] do
+        assert {:error, _reason} = Data.verify_merge_report(put_in(stated, path ++ [:detail], detail))
+      end
+    end
+
+    with_attempt = %{with_attempt | schema_version: 3}
+    with_absent = %{with_absent | schema_version: 3}
     assert :ok = Data.verify_merge_report(nested)
     assert :ok = Data.verify_merge_report(with_attempt)
     assert :ok = Data.verify_merge_report(with_absent)

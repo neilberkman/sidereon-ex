@@ -9,6 +9,8 @@ defmodule Sidereon.GNSS.DistributionTest do
   alias Sidereon.GNSS.SP3
   alias Sidereon.TestSupport.ExactSp3Fixture
 
+  doctest Distribution, import: false
+
   @date ~D[2026-07-12]
   @filename "COD0MGXFIN_20261930000_01D_05M_ORB.SP3"
   @cddis_url "https://cddis.nasa.gov/archive/gnss/products/2427/#{@filename}.gz"
