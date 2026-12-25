@@ -121,9 +121,16 @@ defmodule Sidereon.GNSS.Distribution do
   end
 
   defmodule SourceFailure do
-    @moduledoc "Sanitized structured failure from one explicitly allowed source."
+    @moduledoc """
+    Sanitized structured failure from one explicitly allowed source.
+
+    `:outcome` says how the attempt counts for the next source and the next
+    candidate, see `Sidereon.GNSS.Data.fetch_merged_sp3/3`: `"not_published"`,
+    `"offline_miss"`, `"retired"`, `"not_carried"`, `"unavailable"`, `"rejected"`,
+    `"login_failed"` or `"cache_failed"`. It follows from the other fields.
+    """
     @enforce_keys [:source, :error_type, :message]
-    defstruct [:source, :error_type, :message, :url, :status, :detail]
+    defstruct [:source, :error_type, :message, :url, :status, :detail, :outcome]
 
     @type t :: %__MODULE__{
             source: Source.source_type(),
@@ -131,8 +138,19 @@ defmodule Sidereon.GNSS.Distribution do
             message: String.t(),
             url: String.t() | nil,
             status: integer() | nil,
-            detail: String.t() | nil
+            detail: String.t() | nil,
+            outcome: String.t() | nil
           }
+  end
+
+  defmodule CookieJar do
+    @moduledoc false
+    # The cookies of a download or of a login session. Their values are secrets:
+    # no inspected text has them.
+    @derive {Inspect, only: []}
+    defstruct cookies: %{}
+
+    @type t :: %__MODULE__{}
   end
 
   defmodule Walk do
@@ -523,7 +541,7 @@ defmodule Sidereon.GNSS.Distribution do
          :ok <- validate_cache_lock_timeout(opts),
          {:ok, sources} <- normalize_sources(request.sources),
          true <- sources != [] do
-      do_acquire(%{request | sources: sources}, opts)
+      with_login_session(opts, &do_acquire(%{request | sources: sources}, &1))
     else
       false -> {:error, {:unsupported_distribution, :none, "source list is empty"}}
       {:error, _reason} = error -> error
@@ -549,8 +567,45 @@ defmodule Sidereon.GNSS.Distribution do
          {:ok, sources} <- catalog_sources(sources),
          sources = sources || [direct()],
          {:ok, locations} <- catalog_locations(product, identity, sources) do
-      acquire_from_sources(identity, Enum.zip(sources, locations), opts, [])
+      with_login_session(opts, &acquire_from_sources(identity, Enum.zip(sources, locations), &1, []))
     end
+  end
+
+  @doc false
+  # Runs one call of a fetch with a login session: the cookies of the login at NASA
+  # CDDIS serve all its candidates, centers and retries, and are gone at its end. A
+  # redirect to the login host logs in again. The session belongs to the calling
+  # process, no other one can read the table.
+  @spec with_login_session(keyword(), (keyword() -> result)) :: result when result: term()
+  def with_login_session(opts, fun) when is_function(fun, 1) do
+    if Keyword.has_key?(opts, :login_session) do
+      fun.(opts)
+    else
+      session = :ets.new(:login_session, [:private])
+
+      try do
+        fun.(Keyword.put(opts, :login_session, session))
+      after
+        :ets.delete(session)
+      end
+    end
+  end
+
+  # Only the source with a login has a session. Every other download begins with
+  # an empty jar.
+  defp session_cookies(source, opts) do
+    with session when source == :nasa_cddis and not is_nil(session) <- Keyword.get(opts, :login_session),
+         [{:jar, jar}] <- :ets.lookup(session, :jar) do
+      jar
+    else
+      _none -> %CookieJar{}
+    end
+  end
+
+  defp keep_cookies(jar, source, opts) do
+    session = Keyword.get(opts, :login_session)
+    if source == :nasa_cddis and session, do: :ets.insert(session, {:jar, jar})
+    jar
   end
 
   # The address of a product at every source, or the reason why it has none there.
@@ -959,7 +1014,12 @@ defmodule Sidereon.GNSS.Distribution do
   end
 
   defp download(url, source, auth, opts) do
-    with {:ok, attempts} <- DownloadPolicy.attempts(opts), do: do_download(url, source, auth, opts, 1, attempts)
+    with {:ok, attempts} <- DownloadPolicy.attempts(opts),
+         {:error, reason} = error <- do_download(url, source, auth, opts, 1, attempts) do
+      # The next download begins with a new login.
+      if source_outcome(source, reason) == "login_failed", do: keep_cookies(%CookieJar{}, source, opts)
+      error
+    end
   end
 
   defp do_download(url, source, auth, opts, attempt, attempts) do
@@ -1014,7 +1074,7 @@ defmodule Sidereon.GNSS.Distribution do
 
   defp download_once(url, source, auth, opts) do
     with {:ok, target} <- request_target(url, source) do
-      do_download_once(target, url, source, auth, opts, 0, %{})
+      do_download_once(target, url, source, auth, opts, 0, session_cookies(source, opts))
     end
   end
 
@@ -1031,7 +1091,7 @@ defmodule Sidereon.GNSS.Distribution do
     with {:ok, auth_headers} <- auth_headers(target.credentials, auth),
          headers = auth_headers ++ cookie_headers(cookies, current),
          {:ok, status, response_headers, body} <- request_http(current, headers, opts) do
-      cookies = collect_cookies(response_headers, cookies, current)
+      cookies = response_headers |> collect_cookies(cookies, current) |> keep_cookies(source, opts)
       handle_response(status, response_headers, body, current, original, source, auth, opts, redirect_count, cookies)
     end
   end
@@ -1039,7 +1099,7 @@ defmodule Sidereon.GNSS.Distribution do
   defp request_http(url, headers, opts) do
     request_opts =
       opts
-      |> Keyword.drop([:earthdata_auth, :http_client, :http_client_exception_diagnostics, :sha256])
+      |> Keyword.drop([:earthdata_auth, :http_client, :http_client_exception_diagnostics, :login_session, :sha256])
       |> Keyword.put(:headers, headers)
 
     case Keyword.fetch(opts, :http_client) do
@@ -1297,33 +1357,37 @@ defmodule Sidereon.GNSS.Distribution do
 
   defp auth_configured?(%EarthdataAuth{bearer_token: token, use_netrc: netrc?}), do: is_binary(token) or netrc?
 
-  defp cookie_headers(cookies, _url) when map_size(cookies) == 0, do: []
+  defp cookie_headers(%CookieJar{cookies: cookies}, _url) when map_size(cookies) == 0, do: []
 
-  defp cookie_headers(cookies, url) do
+  defp cookie_headers(%CookieJar{cookies: cookies}, url) do
     uri = URI.parse(url)
     host = uri.host && String.downcase(uri.host)
     path = uri.path || "/"
+    now = System.os_time(:second)
 
     value =
       cookies
       |> Map.values()
-      |> Enum.filter(&cookie_available?(&1, host, path, uri.scheme))
+      |> Enum.filter(&(&1.expires_at > now and cookie_available?(&1, host, path, uri.scheme)))
       |> Enum.sort_by(& &1.name)
       |> Enum.map_join("; ", &"#{&1.name}=#{&1.value}")
 
     if value == "", do: [], else: [{"cookie", value}]
   end
 
-  defp collect_cookies(headers, cookies, url) do
-    headers
-    |> header_values("set-cookie")
-    |> Enum.reduce(cookies, fn value, acc ->
-      case parse_set_cookie(value, url) do
-        {:put, key, cookie} -> Map.put(acc, key, cookie)
-        {:delete, key} -> Map.delete(acc, key)
-        :ignore -> acc
-      end
-    end)
+  defp collect_cookies(headers, %CookieJar{cookies: cookies}, url) do
+    cookies =
+      headers
+      |> header_values("set-cookie")
+      |> Enum.reduce(cookies, fn value, acc ->
+        case parse_set_cookie(value, url) do
+          {:put, key, cookie} -> Map.put(acc, key, cookie)
+          {:delete, key} -> Map.delete(acc, key)
+          :ignore -> acc
+        end
+      end)
+
+    %CookieJar{cookies: cookies}
   end
 
   defp parse_set_cookie(value, url) do
@@ -1339,8 +1403,10 @@ defmodule Sidereon.GNSS.Distribution do
          true <- cookie_domain_matches?(request_host, domain, host_only?) do
       path = cookie_path(attributes, request_path)
       key = {domain, path, name}
+      now = System.os_time(:second)
+      expires_at = cookie_expiry(attributes, now)
 
-      if attributes["max-age"] == "0" do
+      if expires_at <= now do
         {:delete, key}
       else
         {:put, key,
@@ -1350,7 +1416,8 @@ defmodule Sidereon.GNSS.Distribution do
            domain: domain,
            path: path,
            host_only?: host_only?,
-           secure?: Map.has_key?(attributes, "secure")
+           secure?: Map.has_key?(attributes, "secure"),
+           expires_at: expires_at
          }}
       end
     else
@@ -1368,6 +1435,48 @@ defmodule Sidereon.GNSS.Distribution do
       end
     end)
   end
+
+  # `Max-Age` counts before `Expires` (RFC 6265 section 5.3). Without a readable one
+  # of them the cookie lasts as long as its session: an atom is after every number.
+  defp cookie_expiry(attributes, now) do
+    with :error <- cookie_max_age(attributes["max-age"], now), :error <- cookie_date(attributes["expires"]) do
+      :session
+    else
+      {:ok, expires_at} -> expires_at
+    end
+  end
+
+  defp cookie_max_age(value, now) when is_binary(value) do
+    case Integer.parse(value) do
+      {seconds, ""} -> {:ok, now + seconds}
+      _unreadable -> :error
+    end
+  end
+
+  defp cookie_max_age(_none, _now), do: :error
+
+  # `Wed, 21 Oct 2026 07:28:00 GMT`, also with `-` in the date and a year of two digits.
+  @cookie_date ~r/\b(\d{1,2})[ -](jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[ -](\d{4}|\d{2}) (\d{2}):(\d{2}):(\d{2})\b/i
+  @cookie_months ~w(jan feb mar apr may jun jul aug sep oct nov dec)
+
+  defp cookie_date(value) when is_binary(value) do
+    with [_match, day, month, year | time] <- Regex.run(@cookie_date, value),
+         [day, year, hour, minute, second] = Enum.map([day, year | time], &String.to_integer/1),
+         month = Enum.find_index(@cookie_months, &(&1 == String.downcase(month))) + 1,
+         {:ok, date} <- Date.new(full_year(year), month, day),
+         {:ok, time} <- Time.new(hour, minute, second),
+         {:ok, expires_at} <- DateTime.new(date, time) do
+      {:ok, DateTime.to_unix(expires_at)}
+    else
+      _unreadable -> :error
+    end
+  end
+
+  defp cookie_date(_none), do: :error
+
+  defp full_year(year) when year < 70, do: 2000 + year
+  defp full_year(year) when year < 100, do: 1900 + year
+  defp full_year(year), do: year
 
   defp cookie_domain(attributes, request_host) do
     case attributes["domain"] do
@@ -1980,14 +2089,15 @@ defmodule Sidereon.GNSS.Distribution do
     |> Enum.reduce_while({:ok, []}, fn map, {:ok, failures} ->
       with {:ok, source} <- source_atom(map["source"]),
            {:ok, error_type} <- failure_atom(map["error_type"]) do
-        failure = %SourceFailure{
-          source: source,
-          error_type: error_type,
-          message: map["message"],
-          url: map["url"],
-          status: map["status"],
-          detail: map["detail"]
-        }
+        failure =
+          with_outcome(%SourceFailure{
+            source: source,
+            error_type: error_type,
+            message: map["message"],
+            url: map["url"],
+            status: map["status"],
+            detail: map["detail"]
+          })
 
         {:cont, {:ok, [failure | failures]}}
       else
@@ -2005,14 +2115,28 @@ defmodule Sidereon.GNSS.Distribution do
   defp source_failure(source, reason) do
     {type, message, url, status} = failure_fields(reason)
 
-    %SourceFailure{
+    with_outcome(%SourceFailure{
       source: source,
       error_type: type,
       message: message,
       url: url,
       status: status,
       detail: failure_detail(type, message)
-    }
+    })
+  end
+
+  # The record of a cache entry can state anything in these fields.
+  defp with_outcome(%SourceFailure{status: status, detail: detail, url: url} = failure) do
+    outcome =
+      NIF.data_acquisition_failure_outcome(
+        failure_name(failure.error_type),
+        Atom.to_string(failure.source),
+        if(status in 100..599, do: status),
+        if(is_binary(detail), do: detail),
+        if(is_binary(url), do: url)
+      )
+
+    %{failure | outcome: outcome}
   end
 
   # The kind of a transport or client failure, and the inspected reason of an

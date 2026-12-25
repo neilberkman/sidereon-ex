@@ -80,21 +80,8 @@ fn data_resolve_product_redirect<'a>(
     }
 }
 
-const SOURCE_OUTCOMES: [(&str, ProductSourceOutcome); 7] = [
-    ("not_published", ProductSourceOutcome::NotPublished),
-    ("offline_miss", ProductSourceOutcome::OfflineMiss),
-    ("retired", ProductSourceOutcome::Retired),
-    ("not_carried", ProductSourceOutcome::NotCarried),
-    ("unavailable", ProductSourceOutcome::Unavailable),
-    ("login_failed", ProductSourceOutcome::LoginFailed),
-    ("rejected", ProductSourceOutcome::Rejected),
-];
-
-fn source_outcome(code: &str) -> Option<ProductSourceOutcome> {
-    SOURCE_OUTCOMES
-        .iter()
-        .find(|(name, _)| *name == code)
-        .map(|(_, outcome)| *outcome)
+fn source_outcome(code: &str) -> rustler::NifResult<ProductSourceOutcome> {
+    ProductSourceOutcome::from_code(code).ok_or(rustler::Error::BadArg)
 }
 
 fn failure_kind(code: &str) -> rustler::NifResult<AcquisitionFailureKind> {
@@ -145,7 +132,7 @@ fn data_acquisition_failure_outcome(
     url: Option<String>,
 ) -> rustler::NifResult<&'static str> {
     let source = distribution_source(&source).map_err(|_| rustler::Error::BadArg)?;
-    let outcome = AcquisitionFailure::new(failure_kind(&kind)?, source)
+    Ok(AcquisitionFailure::new(failure_kind(&kind)?, source)
         .with_status(status)
         .with_transport(
             transport
@@ -153,12 +140,8 @@ fn data_acquisition_failure_outcome(
                 .and_then(TransportFailureKind::from_code),
         )
         .with_url(url.as_deref())
-        .outcome();
-    SOURCE_OUTCOMES
-        .iter()
-        .find(|(_, known)| *known == outcome)
-        .map(|(name, _)| *name)
-        .ok_or(rustler::Error::BadArg)
+        .outcome()
+        .code())
 }
 
 /// The next step of a walk over candidates after these attempts, each with the
@@ -175,8 +158,7 @@ fn data_candidate_walk_step<'a>(
         .map(|(candidate, source, outcome)| match outcome {
             None => Ok(CandidateAttempt::delivered(*candidate, *source)),
             Some(outcome) => source_outcome(outcome)
-                .map(|outcome| CandidateAttempt::failed(*candidate, *source, outcome))
-                .ok_or(rustler::Error::BadArg),
+                .map(|outcome| CandidateAttempt::failed(*candidate, *source, outcome)),
         })
         .collect::<Result<Vec<_>, _>>()?;
     match candidate_walk_step(candidates, sources, &attempts) {
@@ -194,8 +176,7 @@ fn data_candidate_walk_step<'a>(
 /// Whether a catalog fetch asks its next source after this outcome.
 #[rustler::nif]
 fn data_catalog_source_continues(outcome: String) -> rustler::NifResult<bool> {
-    let outcome = source_outcome(&outcome).ok_or(rustler::Error::BadArg)?;
-    Ok(catalog_source_action(outcome) == ProductSourceAction::Continue)
+    Ok(catalog_source_action(source_outcome(&outcome)?) == ProductSourceAction::Continue)
 }
 
 /// How a catalog fetch ends in which no source gave the product.
@@ -206,7 +187,7 @@ fn data_summarize_catalog_sources<'a>(
 ) -> rustler::NifResult<Term<'a>> {
     let outcomes = outcomes
         .iter()
-        .map(|outcome| source_outcome(outcome).ok_or(rustler::Error::BadArg))
+        .map(|outcome| source_outcome(outcome))
         .collect::<Result<Vec<_>, _>>()?;
     match summarize_catalog_sources(&outcomes) {
         Some(ProductSourceSummary::Absent) => Ok(atoms::absent().encode(env)),

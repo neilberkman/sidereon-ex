@@ -1770,7 +1770,7 @@ defmodule Sidereon.GNSS.Data do
          {:ok, date} <- normalize_date(target),
          {:ok, dates} <- core(NIF.data_gim_date_candidates(center, date.year, date.month, date.day, lookback)) do
       candidates = ionex_candidate_walk(center, dates, cross_line)
-      walk_ionex(candidates, opts, %Distribution.Walk{}, nil)
+      Distribution.with_login_session(opts, &walk_ionex(candidates, &1, %Distribution.Walk{}, nil))
     end
   end
 
@@ -1818,7 +1818,8 @@ defmodule Sidereon.GNSS.Data do
     * The sources are asked for a candidate in their order. If an archive answers that
       it does not have the candidate and no source gives it, the walk goes on to the
       next candidate, also if another source failed. An older product is then returned,
-      and the failure stands in the attempts of the report.
+      and the failure stands in the attempts of the report. The `:outcome` there names
+      what each attempt was: `"not_published"` for this answer.
     * A source that failed with its login or was unavailable (timeout, no connection,
       HTTP status 408, 429 or 5xx) is not asked again in the walk of this center,
       neither its archive nor its cache. The walk of another center asks it again. No
@@ -1828,10 +1829,13 @@ defmodule Sidereon.GNSS.Data do
     * If no archive answers that it does not have the candidate, the walk ends. This
       includes the failure of an only source and a candidate that no source carries.
       With `:offline` the walk goes on if the cache lacks the candidate.
-    * Every other failure except HTTP status 410 ends the walk at once and is its
-      result: wrong checksum or content, a refused redirect, a final refusal of an FTP
-      server, any other HTTP status, or a cache that cannot be read, locked or written.
-      The last one ends the whole fetch, whatever `:on_center_error` says.
+    * A rejected attempt is a wrong checksum or content, a refused redirect, a final
+      refusal of an FTP server, or any other HTTP status except 410. If an earlier
+      source answered that it does not have the candidate, or with `:offline` its cache
+      lacks it, the walk goes on to the next candidate and asks both sources there.
+      Otherwise it ends at once, and this failure is its result.
+    * A cache that cannot be read, locked or written, also a damaged entry, ends the
+      whole fetch, whatever `:on_center_error` says.
     * Otherwise, if no candidate gives a product, the result is the first failure. The
       product is absent only if no source failed.
 
@@ -1842,6 +1846,8 @@ defmodule Sidereon.GNSS.Data do
     * `:sources` - ordered list of `:direct` and `:nasa_cddis` from which each
       center's product is asked, by the rule above. The attempts in the report name
       the source they were made at. Without it only the cataloged archive is asked.
+      One login at NASA CDDIS serves all centers and candidates of a call; its cookies
+      are kept in memory until the call ends.
     * `:on_center_error` - `:stop` (default) ends the fetch with the error of the
       first center whose walk ends with a failure. `:record` lists such a center in
       `:absent` of the report with its reason and goes on with the others. A center
@@ -1879,8 +1885,16 @@ defmodule Sidereon.GNSS.Data do
     with :ok <- validate_centers(normalized_centers),
          :ok <- validate_center_error_policy(Keyword.get(opts, :on_center_error, :stop)),
          {:ok, _sources} <- Distribution.catalog_sources(Keyword.get(opts, :sources)),
-         :ok <- SP3.validate_identity_policy(merge_opts(opts)),
-         {:ok, issue_results} <- fetch_common_issue(normalized_centers, target, opts) do
+         :ok <- SP3.validate_identity_policy(merge_opts(opts)) do
+      # One login for all centers and candidates.
+      Distribution.with_login_session(opts, &fetch_and_merge_sp3(normalized_centers, target, &1))
+    end
+  end
+
+  def fetch_merged_sp3(_target, centers, _opts), do: {:error, {:unsupported_product, {:centers, centers}}}
+
+  defp fetch_and_merge_sp3(normalized_centers, target, opts) do
+    with {:ok, issue_results} <- fetch_common_issue(normalized_centers, target, opts) do
       normalized_centers
       |> Enum.reduce_while({:ok, [], []}, fn center, {:ok, contributors, absent} ->
         case Map.get_lazy(issue_results, center, fn -> fetch_center_sp3(center, target, opts) end) do
@@ -1906,8 +1920,6 @@ defmodule Sidereon.GNSS.Data do
       end
     end
   end
-
-  def fetch_merged_sp3(_target, centers, _opts), do: {:error, {:unsupported_product, {:centers, centers}}}
 
   @doc """
   Fetch merged SP3 and write it to a file.
@@ -1940,7 +1952,7 @@ defmodule Sidereon.GNSS.Data do
   temporary paths. Recomputing `stable_input_identity` requires only the
   contributor artifact identities and `merge_policy` in this map.
 
-  This writes schema version 5, in the record layout the sidereon Python
+  This writes schema version 6, in the record layout the sidereon Python
   package writes and verifies: each contributor's `acquisition_facts` and
   `artifact_identity` carry `schema_version: 1`, and `merge_policy` is policy
   schema 2 with `target_epoch_interval_s`, `nil` systems for no filter, an
@@ -1951,11 +1963,12 @@ defmodule Sidereon.GNSS.Data do
   merge was not asked for it. Attempts and absent centers have the names of
   `Sidereon.GNSS.Distribution.describe_failure/1`, and a `detail` for the three that
   have one. An absent center has its `source` and its `attempts` in the form of a
-  contributor's. Versions before 4.11.0 refuse schema 5.
+  contributor's. Every attempt states its `outcome`. Versions before 4.12.0 refuse
+  schema 6.
   """
   def merge_report_to_map(%MergeReport{} = report) do
     %{
-      schema_version: 5,
+      schema_version: 6,
       requested_centers: report.requested_centers,
       input_identity_schema_version: report.input_identity_schema_version,
       stable_input_identity: report.stable_input_identity,
@@ -1978,12 +1991,14 @@ defmodule Sidereon.GNSS.Data do
   report and nested record schemas are exact: unknown, duplicated, coercive, or
   internally inconsistent fields fail closed. Records from version 3 on are read
   in the layout the sidereon Python package shares and checked against their
-  agreement and policy. Version 5, which this version writes, has the source and the
-  attempts of an absent center. Its reason has to follow from the attempts: a failure
-  that ends every walk is the last attempt and the reason, otherwise the first failure
-  is the reason. Without either, the attempts at the last candidate say it. The
-  attempts do not name their candidate and the report does not name the listed
-  sources, so the walk itself is not repeated. Version 4 has the failure names of
+  agreement and policy. Version 6, which this version writes, has the outcome of every
+  attempt, which has to be the one of its failure, and the source and the attempts of
+  an absent center. Its reason has to follow from the attempts: a failure that ends the
+  walk is the last attempt and the reason, otherwise the first failure is the reason.
+  Without either, the attempts at the last candidate say it. The attempts do not name
+  their candidate and the report does not name the listed sources, so the walk itself
+  is not repeated. Version 5 has no outcome, and every rejected attempt ends the walk.
+  Version 4 has the failure names of
   `Sidereon.GNSS.Distribution.describe_failure/1` for attempts and absent centers;
   version 3 is read with its own list of names. Version 1 and 2
   maps are read in the layout this binding wrote them in: a version 1 map,
@@ -3080,6 +3095,7 @@ defmodule Sidereon.GNSS.Data do
       type = label_string(map_value(attempt, :error_type))
       detailed = type in detailed_failures(schema_version)
       fields = [:source, :error_type, :message, :url, :status] ++ if(detailed, do: [:detail], else: [])
+      fields = if schema_version >= 6, do: [:outcome | fields], else: fields
 
       with {:ok, values} <- exact_fields(attempt, fields, context),
            :ok <- if(detailed, do: failure_detail(type, values.detail, {context, :detail}), else: :ok),
@@ -3091,7 +3107,10 @@ defmodule Sidereon.GNSS.Data do
                {:error, {:invalid_field, {context, :status}}},
            :ok <- nonempty_binary(values.message, {context, :message}),
            :ok <- public_url(values.url, {context, :url}),
-           :ok <- optional_http_status(values.status, {context, :status}) do
+           :ok <- optional_http_status(values.status, {context, :status}),
+           true <-
+             (schema_version < 6 or values.outcome == made_attempt(attempt).outcome) ||
+               {:error, {:invalid_field, {context, :outcome}}} do
         {:cont, :ok}
       else
         {:error, _} = error -> {:halt, error}
@@ -3695,7 +3714,7 @@ defmodule Sidereon.GNSS.Data do
          true <- not is_nil(source) == failure? || {:error, {:invalid_field, {context, :source}}},
          :ok <- persisted_attempts(attempts, context, schema_version),
          {:ok, entry} <- center_entry(values.center) do
-      made = Enum.map(attempts, &made_attempt/1)
+      made = attempts |> Enum.map(&made_attempt/1) |> ending_attempts(schema_version)
 
       if attempt_addresses?(entry, values.center, attempts) and walk_order?(made) and
            absence_follows?(values, source, made, entry),
@@ -3722,10 +3741,30 @@ defmodule Sidereon.GNSS.Data do
     )
   end
 
+  # Marks the rejected attempts that end the walk. Up to schema 5 every one does. Since
+  # schema 6 the walk goes on if the first source, or its cache without network access,
+  # lacks the candidate. Then the attempt there is the one before: there are two sources,
+  # and every candidate is asked for at the first one first.
+  defp ending_attempts(made, schema_version) do
+    [nil | made]
+    |> Enum.zip(made)
+    |> Enum.map(fn {before, attempt} ->
+      first = hd(made).source
+
+      lacked =
+        schema_version >= 6 and attempt.source != first and
+          match?(%{source: ^first, outcome: outcome} when outcome in ["not_published", "offline_miss"], before)
+
+      Map.put(attempt, :ends?, attempt.outcome == "rejected" and not lacked)
+    end)
+  end
+
   # A source that was unavailable or failed with its login is not asked again,
-  # and nothing is asked after a failure that ends every walk.
+  # and nothing is asked after a failure that ends the walk. One of the cache ends
+  # the fetch, which then has no report.
   defp walk_order?([]), do: true
-  defp walk_order?([%{outcome: "rejected"} | rest]), do: rest == []
+  defp walk_order?([%{outcome: "cache_failed"} | _rest]), do: false
+  defp walk_order?([%{ends?: true} | rest]), do: rest == []
 
   defp walk_order?([%{outcome: outcome, source: source} | rest]) do
     not (outcome in ["unavailable", "login_failed"] and Enum.any?(rest, &(&1.source == source))) and walk_order?(rest)
@@ -3748,13 +3787,13 @@ defmodule Sidereon.GNSS.Data do
       attempt_addresses?(entry, values.center, [%{source: stated.source, url: values.url}])
   end
 
-  # The attempt that says why there is no product: the one that ends every walk,
+  # The attempt that says why there is no product: the one that ends the walk,
   # else the first failure. Without either every candidate was asked for at the
   # first source first, so the last attempt there begins the last candidate.
   defp deciding_attempt(made) do
     outcome = fn attempts, names -> Enum.find(attempts, &(&1.outcome in names)) end
 
-    outcome.(made, ["rejected"]) || outcome.(made, ["retired", "unavailable", "login_failed"]) ||
+    Enum.find(made, & &1.ends?) || outcome.(made, ["retired", "unavailable", "rejected", "login_failed"]) ||
       case made do
         [%{source: first} | _] ->
           {after_first, [begins | _]} = made |> Enum.reverse() |> Enum.split_while(&(&1.source != first))
@@ -3878,7 +3917,7 @@ defmodule Sidereon.GNSS.Data do
 
   defp verify_merge_result(_report, _source_count), do: {:error, {:invalid_field, :merge_result}}
 
-  defp persisted_schema_version(version) when version in [1, 2, 3, 4, 5], do: {:ok, version}
+  defp persisted_schema_version(version) when version in [1, 2, 3, 4, 5, 6], do: {:ok, version}
   defp persisted_schema_version(_version), do: {:error, {:invalid_field, :schema_version}}
 
   # --- What a merge did not write, its continuity and its provenance --------

@@ -289,7 +289,12 @@ URL queries are excluded from errors and provenance. A redirect is followed to a
 approved host only, and always over HTTPS: an `http` address of such a host is asked
 over `https`. A netrc user name and password go to the Earthdata Login host alone.
 Cookies retain their documented host/domain, path, and
-secure restrictions.
+secure restrictions, and end at their `Max-Age` or `Expires`.
+
+One login serves a whole call of a fetch: the session cookies are kept in memory for all
+its centers, candidates and retries until the call ends, readable by the calling process
+alone. When CDDIS redirects to the login host again, the fetch logs in again. After a
+failed login the cookies are dropped.
 
 The path and authentication decisions follow these official public sources:
 
@@ -458,8 +463,9 @@ gives the failure, and `source` the source where it happened. `source` is `nil` 
 reason is not a failure: `"no_candidate"`, `"catalog_unavailable"`,
 `"product_not_published"` and `"offline_cache_miss"`. `attempts` has every attempt at the
 center in its order, for all candidates and all issues asked for, so it says which
-sources were asked. A failure of the own cache, such as a lock that was not free in time,
-ends the fetch with either value.
+sources were asked. A failure of the own cache, such as a damaged entry or a lock that was not free in time,
+ends the fetch with either value. The `outcome` of an attempt says how it counted, such as
+`"not_published"`, `"login_failed"` or `"rejected"`.
 
 `url` is the address of the attempt that the reason speaks of, or else that of the catalog
 at the same source. A source that does not carry the product, such as CDDIS for `wum_nrt`
@@ -482,8 +488,9 @@ of one product with `fetch/2`.
 issues of an ultra-rapid center, from the newest to the oldest. There a failed login
 does not end the fetch: if one source does not have a candidate and another one fails
 with its login, its connection or an HTTP status 408, 429 or 5xx, the walk goes on to the
-next candidate and does not ask the failed source again. An older product is then
-returned, and the failure is in the `attempts` of the contributor. `fetch_ionex/3` has no
+next candidate and does not ask the failed source again. After a failed check of the
+bytes or a refused redirect at the second source it also goes on, and asks that source
+again for the next candidate. An older product is then returned, and the failure is in the `attempts` of the contributor. `fetch_ionex/3` has no
 report and logs a warning. The first failure is the result if no candidate gives a
 product, and if every source that was asked failed.
 
