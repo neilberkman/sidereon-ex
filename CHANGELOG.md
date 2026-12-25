@@ -42,7 +42,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   attempt does not state.
 - With `offline: true` a source without an address for the product fails with
   `"unsupported_distribution"`, as it does with network access. It was
-  `"offline_cache_miss"` at CDDIS.
+  `"offline_cache_miss"` at CDDIS. If no listed source carries the product, this is now
+  a failure: the default `on_center_error: :stop` ends an offline fetch over several
+  centers that 4.10.0 went on with, as it does with network access.
 
 ## [4.10.0] - 2026-12-25
 
