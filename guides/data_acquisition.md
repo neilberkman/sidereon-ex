@@ -414,7 +414,7 @@ policy options are forwarded unchanged, including guarded cell precedence:
 {:ok, merged_sp3, report} =
   Sidereon.GNSS.Data.fetch_merged_sp3(
     ~N[2026-07-12 18:30:00],
-    [:igs_ult, :cod_ult, :esa_ult, :gfz_ult],
+    [:cod_ult, :esa_ult, :gfz_ult, :igs_ult],
     combine: :precedence,
     min_agree: 1,
     precedence_scope: :cell,
@@ -424,6 +424,32 @@ policy options are forwarded unchanged, including guarded cell precedence:
 prediction = Sidereon.GNSS.SP3.prediction_summary(merged_sp3)
 prediction.observed_through
 ```
+
+The centers are listed in precedence order, those with the finer spacing first. A
+900 s center listed before 300 s ones supplies every third cell, and the product
+alternates between two solutions. With `verify_continuity: true` the check then
+reports their difference as hold-out residuals. If the coarser center has to come
+first, state a larger tolerance, as a rule of thumb 1.3 times
+`report.agreement.position_max_m`:
+
+```elixir
+verify_continuity: [orbit_residual_tolerance: [base_m: 0.41]]
+```
+
+The report gives the largest difference only among the cells whose centers agree within
+`:position_tolerance_m`, 0.5 m by default; centers can differ by more in the cells
+listed as position outliers. The factor follows from the interpolation at this spacing
+in the middle of a run and is no guarantee: the first and last nine samples of a run can
+show up to about twice the difference, and a difference that changes quickly can leave
+more. `:base_m` has to stay at or below `:maximum_m`, 1 m by default, so for differences
+above about 0.77 m state both, or change the order.
+
+The larger tolerance has a price: the smallest lasting step the check finds in the
+middle of a run rises, from about 0.38 m with the default 0.2 to about 0.78 m with 0.41,
+for sources that differ by up to 0.32 m. Such a product can stay unattested, because the
+check does not judge the stretches that only the coarser center covers. Windows that do
+not rest on them can still be accepted; `Sidereon.GNSS.SP3.merge_continuity_verdict/3`
+decides that for one window.
 
 A center whose fetch fails for a reason other than absence ends the whole fetch.
 `on_center_error: :record` lists it in `report.absent` with its reason and merges the

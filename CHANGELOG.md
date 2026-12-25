@@ -6,6 +6,24 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `:report` in every SP3 continuity verdict
+  (`Sidereon.GNSS.SP3.continuity_verdict/4` and `merge_continuity_verdict/3`): the
+  whole report of the same check, as `check_continuity/2` and `report.continuity` of a
+  merge have it. A caller who also wants the counts, `:attested?` and every sample that
+  was not judged does not run the check again. `:all_defects` and `:all_splices` stay.
+- `:influencing_untested` in every SP3 continuity verdict, the name beside
+  `:influencing_defects` and `:influencing_splices`. `:untested_influencing` has the
+  same content. It is the former name and goes with the next major version.
+
+### Documentation
+
+- `Sidereon.GNSS.SP3.merge/2`, `:orbit_residual_tolerance` and the data acquisition
+  guide describe products that alternate between a center with a coarser and one with a
+  finer spacing: which order needs no setting, and which `:base_m` serves for the other,
+  with its price. The example of the guide lists the finer centers first.
+
 ## [4.9.0] - 2026-12-24
 
 ### Changed

@@ -456,14 +456,18 @@ type MergeContinuityViolationTuple = (
     Vec<u64>,
 );
 type MergeContinuityReportTuple = (ContinuityReportTuple, Vec<MergeContinuityViolationTuple>);
+/// The report of a verdict: with violations for a merge, without for a product.
+type VerdictReportTuple = (
+    ContinuityReportTuple,
+    Option<Vec<MergeContinuityViolationTuple>>,
+);
 type WindowContinuityVerdictTuple = (
     String,
     bool,
     Vec<ContinuityDefectTuple>,
     Vec<MergeContinuityViolationTuple>,
-    Vec<ContinuityDefectTuple>,
-    Vec<MergeContinuityViolationTuple>,
     Vec<UntestedSampleTerm>,
+    VerdictReportTuple,
 );
 type FlagsTuple = (bool, bool, bool, bool);
 type ExactRequestFields = (
@@ -1312,7 +1316,8 @@ fn merge_continuity_report_to_tuple(report: &MergeContinuityReport) -> MergeCont
 
 fn window_continuity_verdict_to_tuple(
     verdict: WindowContinuityVerdict<'_>,
-    untested_influencing: Vec<&UntestedContinuitySample>,
+    influencing_untested: Vec<&UntestedContinuitySample>,
+    report: VerdictReportTuple,
 ) -> WindowContinuityVerdictTuple {
     let decision = match verdict.decision {
         WindowContinuityDecision::Accept => "accept",
@@ -1331,17 +1336,8 @@ fn window_continuity_verdict_to_tuple(
             .into_iter()
             .map(merge_continuity_violation_to_tuple)
             .collect(),
-        verdict
-            .all_defects
-            .iter()
-            .map(continuity_defect_to_tuple)
-            .collect(),
-        verdict
-            .all_splices
-            .into_iter()
-            .map(merge_continuity_violation_to_tuple)
-            .collect(),
-        untested_terms(untested_influencing),
+        untested_terms(influencing_untested),
+        report,
     )
 }
 
@@ -1384,6 +1380,10 @@ fn sp3_continuity_verdict(
     Ok(window_continuity_verdict_to_tuple(
         assessment.verdict_for_window(window, stencil),
         assessment.untested_influencing(window, stencil),
+        (
+            continuity_report_to_tuple(&assessment.report, &assessment.untested),
+            None,
+        ),
     ))
 }
 
@@ -1592,9 +1592,11 @@ fn sp3_merge_continuity_verdict(
     let window =
         EpochWindow::new(from_j2000_s, through_j2000_s).map_err(|error| error.to_string())?;
     Ok(report.report.continuity.as_ref().map(|continuity| {
+        let (report, violations) = merge_continuity_report_to_tuple(continuity);
         window_continuity_verdict_to_tuple(
             continuity.verdict_for_window(window),
             continuity.untested_influencing(window),
+            (report, Some(violations)),
         )
     }))
 }

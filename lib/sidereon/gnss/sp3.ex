@@ -578,6 +578,17 @@ defmodule Sidereon.GNSS.SP3 do
       GNSS constellations apply where none are stated). Those of a Galileo satellite
       go by the orbit its samples show and, for the eccentric orbits of E14 and E18,
       by the date.
+
+      In a product that alternates between a source with a coarser and one with a
+      finer spacing, `:base_m` also has to cover the difference between the two. As
+      a rule of thumb for a 900 s and a 300 s source take 1.3 times the largest
+      difference. `report.agreement.position_max_m` of the merge gives it only among
+      the cells whose sources agree within the position tolerance of the merge, 0.5
+      m by default; sources can differ by more in the cells listed as position
+      outliers. The factor is no guarantee: the first and last nine samples of a run
+      can show up to about twice the difference, and one that changes quickly can
+      leave more. `:base_m` has to stay at or below `:maximum_m`, 1 m by default, so
+      for differences above about 0.77 m state both, or change the order.
     * `:residual_tolerance_m` - one tolerance for every sample instead. The two
       cannot both have a value. `nil` for either, without a value for the other,
       disables the check.
@@ -634,7 +645,13 @@ defmodule Sidereon.GNSS.SP3 do
   their report using the interpolation reach returned by `stencil_extent/1`,
   retaining both the influencing subset and every product-wide finding. A window is
   also refused when a sample that was not judged can influence it;
-  `:untested_influencing` lists those samples as `check_continuity/2` does.
+  `:influencing_untested` lists those samples as `check_continuity/2` does.
+  `:untested_influencing` is the former name of that list and goes with the next
+  major version.
+
+  `:report` is the report `check_continuity/2` returns for the same options, from
+  the same pass over the product, so a caller who wants both does not run the check
+  twice.
   """
   @spec continuity_verdict(t(), number(), number(), keyword()) ::
           {:ok, map()} | {:error, term()}
@@ -763,17 +780,26 @@ defmodule Sidereon.GNSS.SP3 do
     |> Map.put(:splices, Enum.filter(decoded_violations, & &1.crosses_contributors))
   end
 
+  defp decode_verdict_report({report, nil}), do: decode_continuity_report(report)
+  defp decode_verdict_report({_report, _violations} = report), do: decode_merge_continuity_report(report)
+
   defp decode_window_continuity_verdict(
-         {decision, accepted, influencing_defects, influencing_splices, all_defects, all_splices, untested}
+         {decision, accepted, influencing_defects, influencing_splices, untested, report}
        ) do
+    report = decode_verdict_report(report)
+    influencing_untested = Enum.map(untested, &decode_untested_sample/1)
+
     %{
       decision: continuity_decision(decision),
       accepted: accepted,
       influencing_defects: Enum.map(influencing_defects, &decode_continuity_defect/1),
       influencing_splices: Enum.map(influencing_splices, &decode_merge_continuity_violation/1),
-      all_defects: Enum.map(all_defects, &decode_continuity_defect/1),
-      all_splices: Enum.map(all_splices, &decode_merge_continuity_violation/1),
-      untested_influencing: Enum.map(untested, &decode_untested_sample/1)
+      influencing_untested: influencing_untested,
+      # The former name, until the next major version.
+      untested_influencing: influencing_untested,
+      all_defects: report.defects,
+      all_splices: Map.get(report, :splices, []),
+      report: report
     }
   end
 
@@ -1665,7 +1691,12 @@ defmodule Sidereon.GNSS.SP3 do
     * **Cell precedence**: with `combine: :precedence`, the earliest source
       present in each cell wins, so a lower-precedence source fills a preferred
       source's missing cell. Set `precedence_scope: :satellite_arc` to retain
-      one owner for a whole satellite arc.
+      one owner for a whole satellite arc. A source with a coarser spacing listed
+      before a finer one supplies only the cells at its own epochs, and the product
+      alternates between two solutions there. `:verify_continuity` then reports
+      their difference as hold-out residuals. List the finer source first, which
+      needs no setting, or state a larger `:base_m` in its
+      `:orbit_residual_tolerance`.
     * **Optional precedence guard**: `:outlier_reject` makes a contested
       precedence cell require a mutually agreeing cluster of at least
       `max(:min_agree, 2)` sources. A corrupt preferred value is replaced by the
@@ -1826,6 +1857,9 @@ defmodule Sidereon.GNSS.SP3 do
   influences the window when the nodes its interpolations select include the
   violation's held-out, repeated or pair-end record or straddle a handover
   between its records.
+
+  The verdict has the keys of `continuity_verdict/4`. Its `:report` is the
+  `report.continuity` of the merge, with `:violations` and `:splices`.
 
   Returns `{:ok, nil}` when merge continuity verification was not requested.
   """
