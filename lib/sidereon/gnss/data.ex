@@ -6206,7 +6206,8 @@ defmodule Sidereon.GNSS.Data do
   # at `max_compressed_bytes`, and the `:ftp_client` injection point so tests
   # run without a network. A URL ending in `/` fetches the directory `LIST`
   # text (the core's closed-dialect listing parser owns interpretation); an
-  # FTP 550 path error is archive absence, mapped like an HTTP 404.
+  # FTP 550 to the command that names the path is archive absence, mapped like an
+  # HTTP 404, and a refusal at any other step.
   defp ftp_download(url, opts) do
     case Keyword.get(opts, :ftp_client) do
       fun when is_function(fun, 2) -> fun.(url, opts)
@@ -6231,8 +6232,8 @@ defmodule Sidereon.GNSS.Data do
           path = uri.path || "/"
           type = if String.ends_with?(path, "/"), do: :ascii, else: :binary
 
-          with :ok <- ftp_step(ftp_module().user(pid, ~c"anonymous", ~c"anonymous@"), url),
-               :ok <- ftp_step(ftp_module().type(pid, type), url) do
+          with :ok <- ftp_step(ftp_module().user(pid, ~c"anonymous", ~c"anonymous@")),
+               :ok <- ftp_step(ftp_module().type(pid, type)) do
             ftp_fetch_path(pid, path, url, limit)
           end
         after
@@ -6240,13 +6241,17 @@ defmodule Sidereon.GNSS.Data do
         end
 
       {:error, reason} ->
-        {:error, {:network, {:ftp, reason}}}
+        ftp_error(reason)
     end
   end
 
-  defp ftp_step(:ok, _url), do: :ok
-  defp ftp_step({:error, :epath}, url), do: {:error, {:not_found_on_archive, url}}
-  defp ftp_step({:error, reason}, _url), do: {:error, {:network, {:ftp, reason}}}
+  defp ftp_step(:ok), do: :ok
+  defp ftp_step({:error, reason}), do: ftp_error(reason)
+
+  # The client of OTP gives every 550 as `:epath`. Before the file or folder is named,
+  # and after the data, it is a refusal.
+  defp ftp_error(:epath), do: ftp_error({:ftp_error, 550, "550"})
+  defp ftp_error(reason), do: {:error, {:network, {:ftp, reason}}}
 
   defp ftp_fetch_path(pid, path, url, limit) do
     if String.ends_with?(path, "/") do
@@ -6269,7 +6274,7 @@ defmodule Sidereon.GNSS.Data do
       end
     else
       case ftp_module().recv_chunk_start(pid, String.to_charlist(path)) do
-        :ok -> ftp_recv_chunks(pid, url, limit, [], 0)
+        :ok -> ftp_recv_chunks(pid, limit, [], 0)
         {:error, :epath} -> {:error, {:not_found_on_archive, url}}
         {:error, reason} -> {:error, {:network, {:ftp, reason}}}
       end
@@ -6283,7 +6288,7 @@ defmodule Sidereon.GNSS.Data do
       else: module.ls(pid, path)
   end
 
-  defp ftp_recv_chunks(pid, url, limit, acc, size) do
+  defp ftp_recv_chunks(pid, limit, acc, size) do
     case ftp_module().recv_chunk(pid) do
       :ok ->
         {:ok, acc |> Enum.reverse() |> IO.iodata_to_binary()}
@@ -6293,13 +6298,10 @@ defmodule Sidereon.GNSS.Data do
 
         if size > limit,
           do: {:error, {:download_size_exceeded, limit}},
-          else: ftp_recv_chunks(pid, url, limit, [chunk | acc], size)
-
-      {:error, :epath} ->
-        {:error, {:not_found_on_archive, url}}
+          else: ftp_recv_chunks(pid, limit, [chunk | acc], size)
 
       {:error, reason} ->
-        {:error, {:network, {:ftp, reason}}}
+        ftp_error(reason)
     end
   end
 

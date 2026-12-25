@@ -262,9 +262,11 @@ defmodule Sidereon.GNSS.FtpClientTest do
     end
 
     test "takes the extended passive mode after a refusal of the passive mode" do
-      archive = archive(replies: %{"PASV" => "502 not here\r\n"})
-      assert {:ok, "orbit" <> _} = Data.ftp_fetch(@file_url, [])
-      assert "EPSV" in commands(archive)
+      for code <- [502, 550] do
+        archive = archive(replies: %{"PASV" => "#{code} not here\r\n"})
+        assert {:ok, "orbit" <> _} = Data.ftp_fetch(@file_url, [])
+        assert "EPSV" in commands(archive)
+      end
     end
 
     test "accepts a reply that comes before the start of the transfer" do
@@ -279,6 +281,13 @@ defmodule Sidereon.GNSS.FtpClientTest do
           {"a refused login", [replies: %{"PASS" => "530 no\r\n"}], :ftp_perm, 1},
           {"a refused type", [replies: %{"TYPE" => "504 no\r\n"}], :ftp_perm, 1},
           {"no passive mode", [replies: %{"PASV" => "502 no\r\n", "EPSV" => "502 no\r\n"}], :ftp_perm, 1},
+          {"550 to the command RETR", [replies: %{"RETR" => "550 no\r\n"}], :absent, 1},
+          {"550 to the command USER", [replies: %{"USER" => "550 no\r\n"}], :ftp_perm, 1},
+          {"550 to the command PASS", [replies: %{"PASS" => "550 no\r\n"}], :ftp_perm, 1},
+          {"550 to the command TYPE", [replies: %{"TYPE" => "550 no\r\n"}], :ftp_perm, 1},
+          {"550 to the commands PASV and EPSV", [replies: %{"PASV" => "550 no\r\n", "EPSV" => "550 no\r\n"}], :ftp_perm,
+           1},
+          {"550 after the data", [after_data: "550 no\r\n"], :ftp_perm, 1},
           {"a disk error after the data", [after_data: "551 broken\r\n"], :ftp_perm, 1},
           {"too many users", [greeting: "421 busy\r\n"], :connection, 3},
           {"no data connection", [replies: %{"RETR" => "425 no\r\n"}], :connection, 3},
@@ -317,6 +326,63 @@ defmodule Sidereon.GNSS.FtpClientTest do
 
       assert {:unreachable, "ftp://igs.gnsswhu.cn" <> @folder, {:network, {:ftp, {:ftp_error, 530, _}}}} =
                Data.publication_status(:wum_nrt, :sp3, now: ~U[2026-08-04 07:08:00Z])
+
+      assert connections(archive) == 1
+    end
+
+    test "550 to the command LIST is a missing folder, and at any other step a refusal" do
+      url = "ftp://igs.gnsswhu.cn" <> @folder
+      archive(replies: %{"LIST" => "550 no\r\n"})
+      assert Data.ftp_fetch(url, []) == {:error, {:not_found_on_archive, url}}
+
+      for opts <-
+            [[greeting: "550 no\r\n"], [after_data: "550 no\r\n"]] ++
+              for(verb <- ["USER", "PASS", "TYPE"], do: [replies: %{verb => "550 no\r\n"}]) do
+        archive(opts)
+        assert {:error, {:network, {:ftp, {:ftp_error, 550, _reply}} = reason}} = Data.ftp_fetch(url, [])
+        assert Data.ftp_refusal?(reason)
+      end
+    end
+
+    # The client of OTP gives every 550 as `:epath`.
+    test "a client that does not tell the steps apart gives the same" do
+      defmodule Epath do
+        @moduledoc false
+        def open(_host, _opts), do: {:ok, self()}
+        def user(_pid, _user, _password), do: at(:user)
+        def type(_pid, _mode), do: at(:type)
+        def recv_chunk_start(_pid, _path), do: at(:recv_chunk_start)
+        def recv_chunk(_pid), do: at(:recv_chunk)
+        def close(_pid), do: :ok
+        defp at(step), do: if(Process.get(:epath) == step, do: {:error, :epath}, else: :ok)
+      end
+
+      old_module = Application.get_env(:sidereon, :ftp_module)
+      Application.put_env(:sidereon, :ftp_module, Epath)
+
+      on_exit(fn ->
+        if old_module,
+          do: Application.put_env(:sidereon, :ftp_module, old_module),
+          else: Application.delete_env(:sidereon, :ftp_module)
+      end)
+
+      for step <- [:user, :type, :recv_chunk] do
+        Process.put(:epath, step)
+        assert {:error, {:network, {:ftp, {:ftp_error, 550, _reply}}}} = Data.ftp_fetch(@file_url, [])
+      end
+
+      Process.put(:epath, :recv_chunk_start)
+      assert Data.ftp_fetch(@file_url, []) == {:error, {:not_found_on_archive, @file_url}}
+    end
+
+    test "a refused login does not lead to an older product" do
+      archive = archive(replies: %{"PASS" => "550 no\r\n"})
+      cache = Path.join(System.tmp_dir!(), "ftp-archive-#{System.unique_integer([:positive])}")
+      on_exit(fn -> File.rm_rf!(cache) end)
+      opts = [cache_dir: cache, retries: 1, timeout: 2]
+
+      assert {:error, {:transport, :ftp_perm, "ftp://" <> _}} =
+               Data.fetch_merged_sp3(~N[2026-08-03 05:30:00], [:wum_nrt], opts)
 
       assert connections(archive) == 1
     end
