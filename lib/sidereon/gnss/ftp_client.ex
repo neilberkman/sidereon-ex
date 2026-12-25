@@ -268,7 +268,7 @@ defmodule Sidereon.GNSS.FtpClient do
 
   defp send_and_read(socket, cmd, timeout) do
     # A line break inside a command would end it and start another one.
-    if cmd |> String.trim_trailing("\r\n") |> String.match?(~r/[\x00-\x1F\x7F]/) do
+    if cmd |> String.replace_suffix("\r\n", "") |> String.match?(~r/[\x00-\x1F\x7F]/) do
       {:error, :invalid_command}
     else
       with :ok <- :gen_tcp.send(socket, cmd), do: read_reply(socket, timeout)

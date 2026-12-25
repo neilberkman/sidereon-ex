@@ -366,12 +366,13 @@ defmodule Sidereon.GNSS.FtpClientTest do
       assert {:error, :invalid_command} = FtpClient.user(pid, "anonymous\r\nDELE x", "anonymous@")
       assert {:error, :invalid_command} = FtpClient.recv_chunk_start(pid, "/a\r\nDELE x")
       assert {:error, :invalid_command} = FtpClient.ls(pid, "/a\nDELE x")
+      assert {:error, :invalid_command} = FtpClient.ls(pid, "/a\r\n")
+      assert {:error, :invalid_command} = FtpClient.recv_chunk_start(pid, "/a\r\n")
       :ok = FtpClient.close(pid)
-      refute Enum.any?(commands(archive), &String.contains?(&1, "DELE"))
+      refute Enum.any?(commands(archive), &(&1 =~ ~r/DELE|LIST|RETR/))
     end
   end
 
-  # Starts a server that plays the archive.
   # One connection, answered by `answer`.
   defp serve(address, answer) do
     family = if tuple_size(address) == 8, do: [:inet6], else: []
@@ -391,6 +392,7 @@ defmodule Sidereon.GNSS.FtpClientTest do
     {port, server}
   end
 
+  # Starts a server that plays the archive.
   defp archive(opts \\ []) do
     defaults = [
       notify: self(),
