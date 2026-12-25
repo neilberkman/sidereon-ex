@@ -454,11 +454,19 @@ with `report.merge_report` decides that for one window.
 A center whose fetch fails for a reason other than absence ends the whole fetch.
 `on_center_error: :record` lists it in `report.absent` with its reason and merges the
 others. The reason is the name that `Sidereon.GNSS.Distribution.describe_failure/1`
-gives the failure. A failure of the own cache, such as a lock that was not free in time,
-ends the fetch with either value. `common_issue: :all` takes the products of one issue, the newest that every
+gives the failure, and `source` the source where it happened. `source` is `nil` if the
+reason is not a failure: `"no_candidate"`, `"catalog_unavailable"`,
+`"product_not_published"` and `"offline_cache_miss"`. `attempts` has every attempt at the
+center in its order, for all candidates and all issues asked for, so it says which
+sources were asked. A failure of the own cache, such as a lock that was not free in time,
+ends the fetch with either value.
+
+`common_issue: :all` takes the products of one issue, the newest that every
 requested center with separate issues has: the ultra-rapid centers and `wum_nrt` with
 its hourly issues. A number asks for at least that many of these centers.
-Without such an issue the result is `{:error, {:no_common_issue, absent}}`.
+Without such an issue the result is `{:error, {:no_common_issue, absent}}`, with an entry
+for every center with separate issues. One that has every issue it was asked for, or was
+asked for none, is there with the reason `"no_candidate"`.
 
 `sources: [:direct, :nasa_cddis]`, also an option of `fetch/2` and `fetch_ionex/3`,
 asks the second source for a product that the first does not have or cannot deliver

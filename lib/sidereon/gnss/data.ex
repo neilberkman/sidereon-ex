@@ -43,6 +43,7 @@ defmodule Sidereon.GNSS.Data do
   alias Sidereon.GNSS.Data.Catalog.CatalogError
   alias Sidereon.GNSS.Distribution
   alias Sidereon.GNSS.Distribution.ProductIdentity
+  alias Sidereon.GNSS.Distribution.SourceFailure
   alias Sidereon.GNSS.DownloadPolicy
   alias Sidereon.GNSS.FtpClient
   alias Sidereon.GNSS.OrbitResidualTolerance
@@ -276,9 +277,28 @@ defmodule Sidereon.GNSS.Data do
     A center that several candidates were tried for states the failure that ended its
     walk, else the first failure, or its oldest candidate if no source failed. A
     failure of the own cache has no reason here: it ends the fetch.
+
+    `source` is the source at which the failure in `reason` happened, `:direct` or
+    `:nasa_cddis`. It is `nil` if `reason` is not a failure: for `"no_candidate"`,
+    `"catalog_unavailable"`, `"product_not_published"` and `"offline_cache_miss"`.
+    `attempts` has every attempt at the center in its order, as a contributor's
+    `acquisition.attempts`: for all candidates, and with `:common_issue` for all issues
+    asked for. So it says which sources were asked. It is `[]` if none was.
     """
     @enforce_keys [:center, :reason]
-    defstruct [:center, :filename, :pattern, :reason, :url, :http_status, :detail]
+    defstruct [:center, :filename, :pattern, :reason, :url, :http_status, :detail, :source, attempts: []]
+
+    @type t :: %__MODULE__{
+            center: String.t(),
+            filename: String.t() | nil,
+            pattern: String.t() | nil,
+            reason: String.t(),
+            url: String.t() | nil,
+            http_status: 100..599 | nil,
+            detail: String.t() | nil,
+            source: :direct | :nasa_cddis | nil,
+            attempts: [SourceFailure.t()]
+          }
   end
 
   defmodule Contributor do
@@ -1838,7 +1858,12 @@ defmodule Sidereon.GNSS.Data do
       failure. `:all` leaves out centers whose walk ended with a failure and was
       recorded. Without a common issue the result is the first failure with `:stop`,
       and else `{:error, {:no_common_issue, absent}}` with the same failure or the
-      newest absence of each center.
+      newest absence of each center with separate issues. A center that has every issue
+      it was asked for, or was asked for none, is there with `"no_candidate"`.
+
+  An absent center states in `:source` where it failed and in `:attempts` what every
+  source answered, see `Sidereon.GNSS.Data.AbsentCenter`. The entries in
+  `{:error, {:no_products, absent}}` and `{:error, {:no_common_issue, absent}}` do too.
   """
   @option_keys @merged_sp3_keys
   def fetch_merged_sp3(target, centers, opts \\ [])
@@ -1912,7 +1937,7 @@ defmodule Sidereon.GNSS.Data do
   temporary paths. Recomputing `stable_input_identity` requires only the
   contributor artifact identities and `merge_policy` in this map.
 
-  This writes schema version 4, in the record layout the sidereon Python
+  This writes schema version 5, in the record layout the sidereon Python
   package writes and verifies: each contributor's `acquisition_facts` and
   `artifact_identity` carry `schema_version: 1`, and `merge_policy` is policy
   schema 2 with `target_epoch_interval_s`, `nil` systems for no filter, an
@@ -1922,11 +1947,12 @@ defmodule Sidereon.GNSS.Data do
   (with its attestation as `:attested`) and `:provenance`, each `nil` when the
   merge was not asked for it. Attempts and absent centers have the names of
   `Sidereon.GNSS.Distribution.describe_failure/1`, and a `detail` for the three that
-  have one.
+  have one. An absent center has its `source` and its `attempts` in the form of a
+  contributor's. Versions before 4.11.0 refuse schema 5.
   """
   def merge_report_to_map(%MergeReport{} = report) do
     %{
-      schema_version: 4,
+      schema_version: 5,
       requested_centers: report.requested_centers,
       input_identity_schema_version: report.input_identity_schema_version,
       stable_input_identity: report.stable_input_identity,
@@ -1947,10 +1973,15 @@ defmodule Sidereon.GNSS.Data do
   complete persisted artifact records and merge policy through the shared Rust
   canonicalizer, then compares both the schema version and stable identity. All
   report and nested record schemas are exact: unknown, duplicated, coercive, or
-  internally inconsistent fields fail closed. Version 3 and 4 records are read in
-  the layout the sidereon Python package shares and checked against their
-  agreement and policy. Version 4, which this version writes, has the failure names
-  of `Sidereon.GNSS.Distribution.describe_failure/1` for attempts and absent centers;
+  internally inconsistent fields fail closed. Records from version 3 on are read
+  in the layout the sidereon Python package shares and checked against their
+  agreement and policy. Version 5, which this version writes, has the source and the
+  attempts of an absent center. Its reason has to follow from the attempts: a failure
+  that ends every walk is the last attempt and the reason, otherwise the first failure
+  is the reason. Without either, the attempts at the last candidate say it. The
+  attempts do not name their candidate and the report does not name the listed
+  sources, so the walk itself is not repeated. Version 4 has the failure names of
+  `Sidereon.GNSS.Distribution.describe_failure/1` for attempts and absent centers;
   version 3 is read with its own list of names. Version 1 and 2
   maps are read in the layout this binding wrote them in: a version 1 map,
   written before the merge report stated what it did not write, is verified
@@ -2305,7 +2336,7 @@ defmodule Sidereon.GNSS.Data do
         {:ok, Map.new(issue_centers(centers), &{&1, issue_result(asked, walks, &1, issue)})}
 
       :exhausted ->
-        with nil <- first_failure && walk_failure(first_failure, opts) do
+        with nil <- first_failure && walk_failure(first_failure, walks, opts) do
           absent = for center <- issue_centers(centers), do: newest_absence(asked, walks, center)
           {:error, {:no_common_issue, absent}}
         end
@@ -2319,8 +2350,8 @@ defmodule Sidereon.GNSS.Data do
   end
 
   # The error that a failure ends the fetch with, or `nil` if it is recorded.
-  defp walk_failure(%{product: product} = attempt, opts) do
-    with {:absent, _info} <- center_failure(product.center, attempt, opts), do: nil
+  defp walk_failure(%{product: %{center: center}} = attempt, walks, opts) do
+    with {:absent, _info} <- center_failure(center, attempt, walks[center], opts), do: nil
   end
 
   # The outcome of one question as the core's search names it, its result, and
@@ -2337,7 +2368,7 @@ defmodule Sidereon.GNSS.Data do
           {"absent", {:absent, not_there(center, walk, length(candidates))}, walk}
 
         {:error, attempt, walk} ->
-          with {:absent, _info} = result <- center_failure(center, attempt, opts), do: {"failed", result, walk}
+          with {:absent, _info} = result <- center_failure(center, attempt, walk, opts), do: {"failed", result, walk}
 
         {:error, _reason} = error ->
           error
@@ -2357,18 +2388,23 @@ defmodule Sidereon.GNSS.Data do
 
     case List.keyfind(answers, issue, 0) do
       {_issue, "available", result} -> result
-      answer -> {:absent, search_failure(asked, walks, center) || issue_absence(answer, center)}
+      answer -> {:absent, search_failure(asked, walks, center) || issue_absence(answer, walks, center)}
     end
   end
 
-  defp issue_absence({_issue, _outcome, {:absent, info}}, _center), do: info
-  defp issue_absence(nil, center), do: %AbsentCenter{center: center, reason: "no_candidate"}
+  defp issue_absence({_issue, _outcome, {:absent, info}}, walks, center), do: searched(info, walks, center)
+  defp issue_absence(nil, walks, center), do: searched(nil, walks, center)
+
+  # An absence in the search, with the attempts at the issues asked for later too.
+  defp searched(info, walks, center) do
+    info = info || %AbsentCenter{center: center, reason: "no_candidate"}
+    %{info | attempts: walks |> Map.get(center, %Distribution.Walk{}) |> Distribution.walk_failures()}
+  end
 
   defp newest_absence(asked, walks, center) do
     absences = for {^center, _issue, "absent", {:absent, info}} <- Enum.reverse(asked), do: info
 
-    search_failure(asked, walks, center) || List.first(absences) ||
-      %AbsentCenter{center: center, reason: "no_candidate"}
+    search_failure(asked, walks, center) || searched(List.first(absences), walks, center)
   end
 
   # The failure that ended the walk of a center, or else the first one that the walk
@@ -2378,7 +2414,7 @@ defmodule Sidereon.GNSS.Data do
 
     case {ended, walks} do
       {[info | _], _walks} -> info
-      {[], %{^center => %{failure: %{} = failure}}} -> absent_center(center, failure)
+      {[], %{^center => %{failure: %{} = failure} = walk}} -> absent_center(center, failure, walk)
       _none -> nil
     end
   end
@@ -2389,8 +2425,8 @@ defmodule Sidereon.GNSS.Data do
         case walk_center(center, candidates, opts, %Distribution.Walk{}) do
           {:ok, contributor, sp3, _walk} -> {:ok, contributor, sp3}
           {:absent, nil, walk} -> {:absent, not_there(center, walk, length(candidates))}
-          {:absent, failure, _walk} -> center_failure(center, failure, opts)
-          {:error, attempt, _walk} -> center_failure(center, attempt, opts)
+          {:absent, failure, walk} -> center_failure(center, failure, walk, opts)
+          {:error, attempt, walk} -> center_failure(center, attempt, walk, opts)
           {:error, _reason} = error -> error
         end
 
@@ -2453,17 +2489,17 @@ defmodule Sidereon.GNSS.Data do
   defp not_there(center, walk, count) do
     case Distribution.walk_absence(walk, count) do
       nil -> %AbsentCenter{center: center, reason: "no_candidate"}
-      attempt -> absent_center(center, attempt)
+      attempt -> absent_center(center, attempt, walk)
     end
   end
 
   # What the failure of one center does to the fetch over several. A refusal of
   # the caller's own options and a failure of the caller's own cache end it with
   # either policy.
-  defp center_failure(center, %{reason: reason} = attempt, opts) do
+  defp center_failure(center, %{reason: reason} = attempt, walk, opts) do
     if Keyword.get(opts, :on_center_error, :stop) == :record and not configuration_error?(reason) and
          not Distribution.own_host_failure?(reason),
-       do: {:absent, absent_center(center, attempt)},
+       do: {:absent, absent_center(center, attempt, walk)},
        else: {:error, reason}
   end
 
@@ -2818,7 +2854,11 @@ defmodule Sidereon.GNSS.Data do
   end
 
   defp absent_to_map(%AbsentCenter{} = absent) do
-    absent = Map.from_struct(absent)
+    absent =
+      absent
+      |> Map.from_struct()
+      |> Map.update!(:attempts, fn attempts -> Enum.map(attempts, &(&1 |> Map.from_struct() |> shared_attempt())) end)
+
     if absent.reason in @detailed_failures, do: absent, else: Map.delete(absent, :detail)
   end
 
@@ -3025,13 +3065,14 @@ defmodule Sidereon.GNSS.Data do
     acquisition_error all_distributors_failed exact_product_set_error
   )
 
-  defp persisted_attempts(attempts, contributor_index, schema_version) do
+  # `owner` is the index of the contributor, or `{:absent, index}`.
+  defp persisted_attempts(attempts, owner, schema_version) do
     failure_types = failure_types(schema_version)
 
     attempts
     |> Enum.with_index()
     |> Enum.reduce_while(:ok, fn {attempt, attempt_index}, :ok ->
-      context = {:attempt, contributor_index, attempt_index}
+      context = {:attempt, owner, attempt_index}
 
       type = label_string(map_value(attempt, :error_type))
       detailed = type in detailed_failures(schema_version)
@@ -3142,27 +3183,41 @@ defmodule Sidereon.GNSS.Data do
   # candidate, so its address is that of any product of the center. FTP addresses
   # belong to no other center.
   defp verify_contributor_addresses(center, acquisition, index) do
-    attempts = Enum.map(acquisition.attempts, &{map_value(&1, :source), map_value(&1, :url)})
-
     with {:ok, entry} <- center_entry(center) do
-      {final?, attempted?} =
-        if entry.protocol == "ftp" do
-          {&(&1 in [nil, acquisition.original_url]),
-           fn {source, url} ->
-             is_nil(url) or
-               (label_string(source) == "direct" and
-                  catalog_sp3_address?(center, url |> Path.basename() |> String.trim_trailing(".gz"), url))
-           end}
-        else
-          {&(not ftp_url?(&1)), fn {_source, url} -> not ftp_url?(url) end}
-        end
+      final_url = acquisition.final_url
+
+      final? =
+        if entry.protocol == "ftp",
+          do: final_url in [nil, acquisition.original_url],
+          else: not ftp_url?(final_url)
 
       cond do
-        not final?.(acquisition.final_url) -> {:error, {:contributor_mismatch, index, :final_url}}
-        not Enum.all?(attempts, attempted?) -> {:error, {:contributor_mismatch, index, :attempts}}
-        true -> :ok
+        not final? ->
+          {:error, {:contributor_mismatch, index, :final_url}}
+
+        not attempt_addresses?(entry, center, acquisition.attempts) ->
+          {:error, {:contributor_mismatch, index, :attempts}}
+
+        true ->
+          :ok
       end
     end
+  end
+
+  # An attempt at an FTP archive may be at an earlier candidate, so its address is
+  # that of any product of the center. No other center has an FTP address.
+  defp attempt_addresses?(%{protocol: protocol}, center, attempts) do
+    Enum.all?(attempts, fn attempt ->
+      url = map_value(attempt, :url)
+
+      if protocol == "ftp" do
+        is_nil(url) or
+          (label_string(map_value(attempt, :source)) == "direct" and
+             catalog_sp3_address?(center, url |> Path.basename() |> String.trim_trailing(".gz"), url))
+      else
+        not ftp_url?(url)
+      end
+    end)
   end
 
   defp ftp_url?(url), do: is_binary(url) and String.starts_with?(url, "ftp://")
@@ -3551,7 +3606,10 @@ defmodule Sidereon.GNSS.Data do
       # Schema 3 names it otherwise than an attempt.
       detailed = if schema_version == 3, do: ["unclassified"], else: detailed_failures(schema_version)
       detailed = reason in detailed
-      fields = [:center, :filename, :pattern, :reason, :url, :http_status] ++ if(detailed, do: [:detail], else: [])
+
+      fields =
+        [:center, :filename, :pattern, :reason, :url, :http_status] ++
+          if(detailed, do: [:detail], else: []) ++ if(schema_version >= 5, do: [:source, :attempts], else: [])
 
       with {:ok, values} <- exact_fields(entry, fields, {:absent, index}),
            :ok <- if(detailed, do: failure_detail(reason, values.detail, {:absent, index, :detail}), else: :ok),
@@ -3561,9 +3619,10 @@ defmodule Sidereon.GNSS.Data do
            :ok <- nonempty_binary(values.reason, {:absent, index, :reason}),
            :ok <- public_url(values.url, {:absent, index, :url}),
            :ok <- optional_http_status(values.http_status, {:absent, index, :http_status}),
-           :ok <- verify_absence_candidate(values, {:absent, index}),
+           :ok <- verify_absence_candidate(values, schema_version, {:absent, index}),
            :ok <- verify_absence_reason(values, schema_version, {:absent, index}),
            :ok <- verify_absence_address(values, {:absent, index}),
+           :ok <- verify_absence_attempts(values, schema_version, {:absent, index}),
            true <- values.center not in contributor_centers || {:error, :absent_contributor_overlap} do
         {:cont, {:ok, [values.center | centers]}}
       else
@@ -3586,10 +3645,15 @@ defmodule Sidereon.GNSS.Data do
   defp verify_absent(_absent, _contributor_centers, _schema_version), do: {:error, {:invalid_field, :absent}}
 
   # A named candidate carries its filename and URL together, and a pattern
-  # only with a filename; a filename is never a path.
-  defp verify_absence_candidate(values, context) do
+  # only with a filename, from schema 5 always; a filename is never a path.
+  defp verify_absence_candidate(values, schema_version, context) do
+    pattern? =
+      if schema_version >= 5,
+        do: is_nil(values.filename) == is_nil(values.pattern),
+        else: not is_nil(values.filename) or is_nil(values.pattern)
+
     consistent =
-      is_nil(values.filename) == is_nil(values.url) and (not is_nil(values.filename) or is_nil(values.pattern)) and
+      is_nil(values.filename) == is_nil(values.url) and pattern? and
         (is_nil(values.filename) or not String.contains?(values.filename, ["/", "\\"]))
 
     if consistent, do: :ok, else: {:error, {:invalid_field, {context, :candidate}}}
@@ -3610,7 +3674,89 @@ defmodule Sidereon.GNSS.Data do
     end
   end
 
-  # A schema 4 absence has a reason of the core, and one that names a failure the
+  # The source and the attempts of an absent center, from schema 5. The attempts
+  # follow a contributor's rules. The reason follows from them as the walk is
+  # described at `fetch_merged_sp3/3`, as far as they tell: they do not name the
+  # candidate, and the report does not name the listed sources.
+  defp verify_absence_attempts(_values, schema_version, _context) when schema_version < 5, do: :ok
+
+  defp verify_absence_attempts(%{attempts: attempts} = values, schema_version, context) when is_list(attempts) do
+    failure? = {values.reason, true} in NIF.data_center_absence_reasons()
+
+    with {:ok, source} <- if(is_nil(values.source), do: {:ok, nil}, else: persisted_source(values.source)),
+         true <- not is_nil(source) == failure? || {:error, {:invalid_field, {context, :source}}},
+         :ok <- persisted_attempts(attempts, context, schema_version),
+         {:ok, entry} <- center_entry(values.center) do
+      made = Enum.map(attempts, &made_attempt/1)
+
+      if attempt_addresses?(entry, values.center, attempts) and walk_order?(made) and
+           absence_follows?(values, source, made, entry),
+         do: :ok,
+         else: {:error, {:invalid_field, {context, :attempts}}}
+    end
+  end
+
+  defp verify_absence_attempts(_values, _schema_version, context), do: {:error, {:invalid_field, {context, :attempts}}}
+
+  defp made_attempt(attempt) do
+    made = %{
+      type: label_string(map_value(attempt, :error_type)),
+      source: label_string(map_value(attempt, :source)),
+      status: map_value(attempt, :status),
+      detail: map_value(attempt, :detail),
+      url: map_value(attempt, :url)
+    }
+
+    Map.put(
+      made,
+      :outcome,
+      NIF.data_acquisition_failure_outcome(made.type, made.source, made.status, made.detail, made.url)
+    )
+  end
+
+  # A source that was unavailable or failed with its login is not asked again,
+  # and nothing is asked after a failure that ends every walk.
+  defp walk_order?([]), do: true
+  defp walk_order?([%{outcome: "rejected"} | rest]), do: rest == []
+
+  defp walk_order?([%{outcome: outcome, source: source} | rest]) do
+    not (outcome in ["unavailable", "login_failed"] and Enum.any?(rest, &(&1.source == source))) and walk_order?(rest)
+  end
+
+  # With separate issues a center without a candidate may have been asked for others.
+  defp absence_follows?(%{reason: "no_candidate"}, _source, made, entry),
+    do: made == [] or (entry.issues != [] and not Enum.any?(made, &(&1.outcome == "rejected")))
+
+  defp absence_follows?(%{reason: "catalog_unavailable"}, _source, made, _entry), do: made == []
+
+  defp absence_follows?(values, source, made, _entry) do
+    stated = deciding_attempt(made)
+
+    # The absence of an offline cache miss has no status.
+    not is_nil(stated) and stated.type == values.reason and (is_nil(source) or stated.source == Atom.to_string(source)) and
+      (is_nil(stated.url) or stated.url == values.url) and stated.detail == Map.get(values, :detail) and
+      (stated.status == values.http_status or values.reason == "offline_cache_miss")
+  end
+
+  # The attempt that says why there is no product: the one that ends every walk,
+  # else the first failure. Without either every candidate was asked for at the
+  # first source first, so the last attempt there begins the last candidate.
+  defp deciding_attempt(made) do
+    outcome = fn attempts, names -> Enum.find(attempts, &(&1.outcome in names)) end
+
+    outcome.(made, ["rejected"]) || outcome.(made, ["retired", "unavailable", "login_failed"]) ||
+      case made do
+        [%{source: first} | _] ->
+          {after_first, [begins | _]} = made |> Enum.reverse() |> Enum.split_while(&(&1.source != first))
+          last = [begins | Enum.reverse(after_first)]
+          outcome.(last, ["not_published"]) || outcome.(last, ["offline_miss"]) || begins
+
+        [] ->
+          nil
+      end
+  end
+
+  # From schema 4 an absence has a reason of the core, and one that names a failure the
   # candidate it failed at. A schema 3 absence is one of the seven cases of that
   # format. Earlier records may also carry the spellings written
   # before the shared vocabulary, a status as a canonical decimal suffix.
@@ -3628,7 +3774,7 @@ defmodule Sidereon.GNSS.Data do
       if schema_version == 3,
         do: ~w(no_candidate catalog_unavailable offline_cache_miss product_not_published checksum_mismatch http_status
                unclassified),
-        else: NIF.data_center_absence_reasons()
+        else: for({reason, _failure} <- NIF.data_center_absence_reasons(), do: reason)
 
     named = not is_nil(values.filename)
 
@@ -3719,7 +3865,7 @@ defmodule Sidereon.GNSS.Data do
 
   defp verify_merge_result(_report, _source_count), do: {:error, {:invalid_field, :merge_result}}
 
-  defp persisted_schema_version(version) when version in [1, 2, 3, 4], do: {:ok, version}
+  defp persisted_schema_version(version) when version in [1, 2, 3, 4, 5], do: {:ok, version}
   defp persisted_schema_version(_version), do: {:error, {:invalid_field, :schema_version}}
 
   # --- What a merge did not write, its continuity and its provenance --------
@@ -6835,8 +6981,9 @@ defmodule Sidereon.GNSS.Data do
   end
 
   # The candidate a center failed at, or that it does not have, and why.
-  defp absent_center(center, %{product: product, source: source, reason: reason}) do
+  defp absent_center(center, %{product: product, source: source, reason: reason} = attempt, walk) do
     failure = Distribution.describe_failure(reason)
+    failed? = {failure.type, true} in NIF.data_center_absence_reasons()
 
     %AbsentCenter{
       center: center,
@@ -6845,7 +6992,9 @@ defmodule Sidereon.GNSS.Data do
       reason: failure.type,
       url: failure.url || source_url(product, source),
       http_status: failure.http_status,
-      detail: failure.detail
+      detail: failure.detail,
+      source: if(failed?, do: source),
+      attempts: Distribution.walk_failures(walk, attempt)
     }
   end
 
