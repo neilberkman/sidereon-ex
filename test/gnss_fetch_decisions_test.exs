@@ -13,6 +13,9 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
   @target ~N[2026-07-12 06:30:00]
   @archive_host "cddis.nasa.gov"
   @login_host "urs.earthdata.nasa.gov"
+  @old_date ~D[2022-11-26]
+  @old_url "https://cddis.nasa.gov/archive/gnss/products/2237/igs22376.sp3.Z"
+  @old_fixture Path.join(__DIR__, "fixtures/gnss_data/igs22376.sp3.Z.b64")
   @ionex_fixture Path.join(__DIR__, "fixtures/synthetic_2map_7x7.20i")
   @moduletag :tmp_dir
 
@@ -764,7 +767,102 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
       opts = [sources: [:nasa_cddis], on_center_error: :record, cache_dir: root]
       assert {:error, {:no_products, [absent]}} = Data.fetch_merged_sp3(@target, [:wum_nrt], opts)
       assert %{reason: "unsupported_distribution", source: :nasa_cddis} = absent
-      assert [%{error_type: :unsupported_distribution, source: :nasa_cddis}] = absent.attempts
+      assert [%{error_type: :unsupported_distribution, source: :nasa_cddis, url: nil}] = absent.attempts
+      # It has no address there, and that of the FTP archive is another source's.
+      assert %{filename: "WUM0MGXNRT_" <> _, pattern: "primary_02D_05M", url: nil} = absent
+    end
+
+    # The catalog has no address of igs22376.sp3 at the direct archive, only at the other source.
+    for sources <- [nil, [:direct], [:nasa_cddis], [:direct, :nasa_cddis], [:nasa_cddis, :direct]] do
+      @tag sources: sources
+      test "without an address at a source has none in its entry, #{inspect(sources)}", context do
+        %{tmp_dir: root, sources: sources} = context
+        esa = :zlib.gzip(ExactSp3Fixture.build(@old_date, agency: "ESOC"))
+        carried? = :nasa_cddis in (sources || [])
+        listed = if sources, do: [sources: sources], else: []
+
+        fetch = fn root, answer, centers, opts ->
+          client = recording(fn url, _headers -> if url == @old_url, do: answer, else: {:ok, 200, [], esa} end)
+          result = Data.fetch_merged_sp3(@old_date, centers, opts ++ walk_opts(root, client))
+          {result, for({url, _headers} <- requests(), not (url =~ "ESA0MGNFIN"), do: url)}
+        end
+
+        # The center is recorded and the other one still contributes.
+        entry = fn
+          {:ok, _merged, report} ->
+            assert [%{center: "esa"}] = report.contributors
+            assert :ok = Data.verify_merge_report(report)
+            assert :ok = report |> stored() |> Data.verify_merge_report()
+            hd(report.absent)
+
+          {:error, {:no_products, [absent | _]}} ->
+            assert sources == [:nasa_cddis]
+            absent
+        end
+
+        record = [on_center_error: :record] ++ listed
+        none = {:direct, :unsupported_distribution, nil}
+
+        for {status, reason, type} <- [
+              {404, "product_not_published", :product_not_published},
+              {503, "http_status", :http_status}
+            ] do
+          answer = {:ok, status, [], ""}
+          {result, asked} = fetch.(Path.join(root, "#{status}"), answer, [:igs, :esa], record)
+          absent = entry.(result)
+          assert %{center: "igs", filename: "igs22376.sp3", pattern: "canonical"} = absent
+          attempts = Enum.map(absent.attempts, &{&1.source, &1.error_type, &1.url})
+
+          if carried? do
+            assert asked == [@old_url]
+            assert {absent.reason, absent.url, absent.http_status} == {reason, @old_url, status}
+            made = %{direct: none, nasa_cddis: {:nasa_cddis, type, @old_url}}
+            assert attempts == Enum.map(sources, &made[&1])
+          else
+            assert asked == []
+            assert {absent.reason, absent.url, absent.source} == {"unsupported_distribution", nil, :direct}
+            assert attempts == [none]
+          end
+
+          if absent.source do
+            {stopped, _asked} = fetch.(Path.join(root, "stop#{status}"), answer, [:igs], listed)
+            assert {:error, error} = stopped
+            assert Distribution.describe_failure(error).type == absent.reason
+          end
+        end
+
+        # Without network access the source has no address either.
+        folder = Path.join(root, "offline")
+        {{:ok, _merged, _report}, []} = fetch.(folder, {:ok, 404, [], ""}, [:esa], [])
+        {result, []} = fetch.(folder, {:ok, 404, [], ""}, [:igs, :esa], [offline: true] ++ record)
+        absent = entry.(result)
+
+        assert {absent.reason, absent.url} ==
+                 if(carried?, do: {"offline_cache_miss", @old_url}, else: {"unsupported_distribution", nil})
+
+        # The source that has the product gives it, to a merge and to the fetch of one.
+        bytes = @old_fixture |> File.read!() |> String.replace(~r/\s+/, "") |> Base.decode64!()
+        folder = Path.join(root, "there")
+        client = recording(fn _url, _headers -> {:ok, 200, [], bytes} end)
+        {:ok, product} = Data.mgex_sp3(:igs, @old_date)
+        fetched = Data.fetch(product, listed ++ walk_opts(folder, client))
+
+        if carried? do
+          assert {:ok, path} = fetched
+          assert Path.basename(path) == "igs22376.sp3"
+          assert [{@old_url, _headers}] = requests()
+          {result, []} = fetch.(folder, {:ok, 404, [], ""}, [:igs], listed)
+          assert {:ok, _merged, %{absent: [], contributors: [igs]} = report} = result
+
+          assert Enum.map(igs.acquisition.attempts, &{&1.source, &1.error_type, &1.url}) ==
+                   if(hd(sources) == :direct, do: [none], else: [])
+
+          assert :ok = report |> stored() |> Data.verify_merge_report()
+        else
+          assert {:error, {:unsupported_product, _detail}} = fetched
+          assert requests() == []
+        end
+      end
     end
 
     test "offline has the attempts at the cache", %{tmp_dir: root} do
@@ -821,6 +919,16 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
 
       nothing = Map.new(~w(filename pattern url http_status source), &{&1, nil})
       no_candidate = Map.put(nothing, "reason", "no_candidate")
+      no_address = %{failed | "error_type" => "unsupported_distribution", "status" => nil, "url" => nil}
+
+      not_carried = %{
+        "reason" => "unsupported_distribution",
+        "http_status" => nil,
+        "url" => nil,
+        "attempts" => [no_address]
+      }
+
+      unnamed = Map.merge(not_carried, %{"filename" => nil, "pattern" => nil})
       verify = &Data.verify_merge_report(%{record | "absent" => [Map.merge(absent, &1)]})
 
       for accepted <- [
@@ -828,6 +936,8 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
             not_there,
             %{"attempts" => [missing, failed]},
             %{"attempts" => [%{failed | "url" => nil}]},
+            not_carried,
+            unnamed,
             Map.put(no_candidate, "attempts", []),
             # The center may have been asked for issues that a source gave.
             Map.put(no_candidate, "attempts", [failed])
@@ -837,6 +947,7 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
 
       attempts = {:error, {:invalid_field, {{:absent, 0}, :attempts}}}
       source = {:error, {:invalid_field, {{:absent, 0}, :source}}}
+      candidate = {:error, {:invalid_field, {{:absent, 0}, :candidate}}}
 
       for {refused, error} <- [
             {%{"source" => nil}, source},
@@ -856,7 +967,17 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
             {%{"attempts" => [checksum, failed]}, attempts},
             {%{"attempts" => [%{failed | "status" => 600}]},
              {:error, {:invalid_field, {{:attempt, {:absent, 0}, 0}, :status}}}},
-            {%{"pattern" => nil}, {:error, {:invalid_field, {{:absent, 0}, :candidate}}}},
+            {%{"pattern" => nil}, candidate},
+            {%{"url" => nil}, candidate},
+            {%{"url" => nil, "attempts" => [%{failed | "url" => nil}]}, candidate},
+            {%{not_there | "url" => nil, "attempts" => [%{missing | "url" => nil}]}, candidate},
+            # A source that does not carry the product has no address for it.
+            {%{not_carried | "url" => failed["url"]}, attempts},
+            {%{not_carried | "attempts" => [%{no_address | "url" => failed["url"]}]}, attempts},
+            {Map.put(not_carried, "pattern", nil), candidate},
+            {Map.put(not_carried, "filename", nil), candidate},
+            {%{unnamed | "url" => failed["url"]}, candidate},
+            {%{"filename" => nil, "pattern" => nil, "url" => nil}, {:error, {:invalid_field, {{:absent, 0}, :reason}}}},
             {%{not_there | "source" => "nasa_cddis"}, source},
             {%{not_there | "attempts" => [missing, failed]}, attempts},
             # The last candidate says that the product is not there.

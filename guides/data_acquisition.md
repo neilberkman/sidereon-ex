@@ -461,6 +461,11 @@ center in its order, for all candidates and all issues asked for, so it says whi
 sources were asked. A failure of the own cache, such as a lock that was not free in time,
 ends the fetch with either value.
 
+`url` is the address of the attempt that the reason speaks of, or else that of the catalog
+at the same source. A source that does not carry the product, such as CDDIS for `wum_nrt`
+or the direct archive for `igs` before 2022-11-27, has no address for it: the reason is
+`"unsupported_distribution"`, with and without network access, and `url` is `nil`.
+
 `common_issue: :all` takes the products of one issue, the newest that every
 requested center with separate issues has: the ultra-rapid centers and `wum_nrt` with
 its hourly issues. A number asks for at least that many of these centers.

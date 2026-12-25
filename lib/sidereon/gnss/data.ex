@@ -270,7 +270,10 @@ defmodule Sidereon.GNSS.Data do
     convention for the date), or the name of a failure as
     `Sidereon.GNSS.Distribution.describe_failure/1` gives it, such as
     `"product_not_published"`, `"transport_failure"` or `"authentication_failed"`.
-    With a failure `filename`, `pattern` and `url` name the candidate it is about,
+    With a failure `filename`, `pattern` and `url` name the candidate it is about.
+    `url` is the address of the attempt, or else that of the catalog at the same
+    source. It is `nil` if that source does not carry the product, with the reason
+    `"unsupported_distribution"`.
     `http_status` is its HTTP status if it has one, and `detail` is that of the
     description, such as `"timeout"` for a transport failure, or `nil`.
 
@@ -3652,8 +3655,13 @@ defmodule Sidereon.GNSS.Data do
         do: is_nil(values.filename) == is_nil(values.pattern),
         else: not is_nil(values.filename) or is_nil(values.pattern)
 
+    # Since schema 5 a source that does not carry the product has no address for it.
+    address? =
+      is_nil(values.filename) == is_nil(values.url) or
+        (is_nil(values.url) and not_carried?(values, schema_version))
+
     consistent =
-      is_nil(values.filename) == is_nil(values.url) and pattern? and
+      address? and pattern? and
         (is_nil(values.filename) or not String.contains?(values.filename, ["/", "\\"]))
 
     if consistent, do: :ok, else: {:error, {:invalid_field, {context, :candidate}}}
@@ -3729,13 +3737,15 @@ defmodule Sidereon.GNSS.Data do
 
   defp absence_follows?(%{reason: "catalog_unavailable"}, _source, made, _entry), do: made == []
 
-  defp absence_follows?(values, source, made, _entry) do
+  defp absence_follows?(values, source, made, entry) do
     stated = deciding_attempt(made)
 
     # The absence of an offline cache miss has no status.
     not is_nil(stated) and stated.type == values.reason and (is_nil(source) or stated.source == Atom.to_string(source)) and
-      (is_nil(stated.url) or stated.url == values.url) and stated.detail == Map.get(values, :detail) and
-      (stated.status == values.http_status or values.reason == "offline_cache_miss")
+      (stated.url == values.url or (is_nil(stated.url) and values.reason != "unsupported_distribution")) and
+      stated.detail == Map.get(values, :detail) and
+      (stated.status == values.http_status or values.reason == "offline_cache_miss") and
+      attempt_addresses?(entry, values.center, [%{source: stated.source, url: values.url}])
   end
 
   # The attempt that says why there is no product: the one that ends every walk,
@@ -3783,11 +3793,14 @@ defmodule Sidereon.GNSS.Data do
         reason when reason in ["no_candidate", "catalog_unavailable"] -> not named and is_nil(values.http_status)
         "offline_cache_miss" -> named and is_nil(values.http_status)
         "http_status" -> named and is_integer(values.http_status)
-        _failure -> named
+        # The catalog may have no filename either.
+        _failure -> named or not_carried?(values, schema_version)
       end
 
     if values.reason in reasons and consistent, do: :ok, else: {:error, {:invalid_field, {context, :reason}}}
   end
+
+  defp not_carried?(values, schema_version), do: schema_version >= 5 and values.reason == "unsupported_distribution"
 
   defp legacy_status_reason?(reason) do
     case String.split(reason, ":", parts: 2) do
@@ -6985,10 +6998,16 @@ defmodule Sidereon.GNSS.Data do
     failure = Distribution.describe_failure(reason)
     failed? = {failure.type, true} in NIF.data_center_absence_reasons()
 
+    filename =
+      case canonical_filename(product) do
+        {:ok, filename} -> filename
+        {:error, _reason} -> nil
+      end
+
     %AbsentCenter{
       center: center,
-      filename: with({:ok, filename} <- canonical_filename(product), do: filename),
-      pattern: product.pattern || "canonical",
+      filename: filename,
+      pattern: filename && (product.pattern || "canonical"),
       reason: failure.type,
       url: failure.url || source_url(product, source),
       http_status: failure.http_status,
@@ -6998,17 +7017,19 @@ defmodule Sidereon.GNSS.Data do
     }
   end
 
-  # The address of a product at the source that was asked, for a failure without one.
-  defp source_url(product, :nasa_cddis) do
-    with {:ok, identity} <- Distribution.identity(product),
-         {:ok, url} <- Distribution.cddis_url(identity) do
-      url
-    else
-      _error -> source_url(product, :direct)
+  # The catalog's address of a product at the source that was asked, for a failure
+  # without one. `nil` if the source does not carry the product.
+  defp source_url(product, source) do
+    address =
+      if source == :nasa_cddis,
+        do: with({:ok, identity} <- Distribution.identity(product), do: Distribution.cddis_url(identity)),
+        else: archive_url(product)
+
+    case address do
+      {:ok, url} -> url
+      {:error, _reason} -> nil
     end
   end
-
-  defp source_url(product, _source), do: with({:ok, url} <- archive_url(product), do: url)
 
   defp truthy?(value), do: value in [true, "true", "1", 1]
 

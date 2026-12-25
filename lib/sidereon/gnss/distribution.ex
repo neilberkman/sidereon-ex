@@ -544,12 +544,24 @@ defmodule Sidereon.GNSS.Distribution do
 
     with {:ok, identity} <- catalog_product_identity(product),
          :ok <- validate_request_identity(identity),
-         {:ok, location} <- catalog_direct_location(product, identity),
          :ok <- validate_size_limits(opts),
          :ok <- validate_cache_lock_timeout(opts),
-         {:ok, sources} <- catalog_sources(sources) do
-      acquire_from_sources(identity, sources || [direct()], opts, location, [])
+         {:ok, sources} <- catalog_sources(sources),
+         sources = sources || [direct()],
+         {:ok, locations} <- catalog_locations(product, identity, sources) do
+      acquire_from_sources(identity, Enum.zip(sources, locations), opts, [])
     end
+  end
+
+  # The address of a product at every source, or the reason why it has none there.
+  # A product that is not the catalog's is refused before a source is asked.
+  defp catalog_locations(product, identity, sources) do
+    locations = Enum.map(sources, &catalog_location(product, identity, &1.type))
+
+    Enum.find(locations, {:ok, locations}, fn
+      {:ok, _location} -> false
+      {:error, reason} -> describe_failure(reason).type != "unsupported_distribution"
+    end)
   end
 
   @doc false
@@ -569,7 +581,7 @@ defmodule Sidereon.GNSS.Distribution do
 
   def catalog_sources(_sources), do: {:error, {:invalid_option, :sources}}
 
-  defp acquire_from_sources(_identity, [], _opts, _location, attempts) do
+  defp acquire_from_sources(_identity, [], _opts, attempts) do
     attempts = Enum.reverse(attempts)
 
     index =
@@ -589,10 +601,10 @@ defmodule Sidereon.GNSS.Distribution do
     {:error, reason, Enum.map(attempts, fn {source, reason, _outcome} -> source_failure(source, reason) end)}
   end
 
-  defp acquire_from_sources(identity, [source | rest], opts, location, attempts) do
+  defp acquire_from_sources(identity, [{source, location} | rest], opts, attempts) do
     failures = Enum.map(attempts, fn {type, reason, _outcome} -> source_failure(type, reason) end)
 
-    case acquire_from_source(identity, source, failures, opts, location) do
+    case acquire_from_catalog(identity, source, failures, opts, location) do
       {:ok, %Result{} = result} ->
         {:ok, result}
 
@@ -600,7 +612,7 @@ defmodule Sidereon.GNSS.Distribution do
         outcome = source_outcome(source.type, reason)
         attempts = [{source.type, reason, outcome} | attempts]
         rest = if NIF.data_catalog_source_continues(outcome), do: rest, else: []
-        acquire_from_sources(identity, rest, opts, location, attempts)
+        acquire_from_sources(identity, rest, opts, attempts)
     end
   end
 
@@ -652,9 +664,10 @@ defmodule Sidereon.GNSS.Distribution do
     failures = for %{outcome: outcome} = made <- walk.attempts, outcome, made.candidate == attempt.candidate, do: made
 
     with {:ok, identity} <- catalog_product_identity(attempt.product),
-         :ok <- validate_request_identity(identity),
-         {:ok, location} <- catalog_direct_location(attempt.product, identity) do
-      case acquire_from_source(identity, source, Enum.map(failures, &attempt_failure/1), opts, location) do
+         :ok <- validate_request_identity(identity) do
+      location = catalog_location(attempt.product, identity, source.type)
+
+      case acquire_from_catalog(identity, source, Enum.map(failures, &attempt_failure/1), opts, location) do
         {:ok, %Result{} = result} ->
           {:ok, result, %{walk | attempts: [attempt | walk.attempts]}}
 
@@ -714,7 +727,14 @@ defmodule Sidereon.GNSS.Distribution do
     )
   end
 
-  defp acquire_from_source(identity, source, attempts, opts, direct_location) do
+  # A source without an address for the product fails with that, offline too. Its
+  # cache cannot have the product.
+  defp acquire_from_catalog(_identity, _source, _attempts, _opts, {:error, _reason} = error), do: error
+
+  defp acquire_from_catalog(identity, source, attempts, opts, {:ok, location}),
+    do: acquire_from_source(identity, source, attempts, opts, location)
+
+  defp acquire_from_source(identity, source, attempts, opts, location) do
     auth = Keyword.get(opts, :earthdata_auth, %EarthdataAuth{})
 
     with {:ok, path} <- cache_path(identity, source.type, Keyword.take(opts, [:cache_dir])) do
@@ -725,7 +745,7 @@ defmodule Sidereon.GNSS.Distribution do
         DownloadPolicy.cache_lock_timeout_ms(opts),
         fn exact_cache ->
           :ok = ExactCache.cleanup_abandoned(exact_cache)
-          acquire_locked(identity, source, path, auth, attempts, opts, exact_cache, direct_location)
+          acquire_locked(identity, source, path, auth, attempts, opts, exact_cache, location)
         end
       )
     end
@@ -773,7 +793,7 @@ defmodule Sidereon.GNSS.Distribution do
   defp distributor_fallback_kind({:retired_endpoint, 410, _url}), do: :absence
   defp distributor_fallback_kind(reason), do: if(retryable?(reason), do: :availability)
 
-  defp acquire_locked(identity, source, path, auth, attempts, opts, exact_cache, direct_location) do
+  defp acquire_locked(identity, source, path, auth, attempts, opts, exact_cache, location) do
     case load_cache(path, identity, source.type, attempts, opts, exact_cache) do
       {:ok, %Result{} = result} ->
         {:ok, result}
@@ -789,7 +809,7 @@ defmodule Sidereon.GNSS.Distribution do
             opts,
             nil,
             exact_cache,
-            direct_location
+            location
           )
         end
 
@@ -806,12 +826,12 @@ defmodule Sidereon.GNSS.Distribution do
           opts,
           cache_error,
           exact_cache,
-          direct_location
+          location
         )
     end
   end
 
-  defp acquire_after_cache_miss(identity, source, path, auth, attempts, opts, cache_error, exact_cache, direct_location) do
+  defp acquire_after_cache_miss(identity, source, path, auth, attempts, opts, cache_error, exact_cache, location) do
     network? = source.type in [:direct, :nasa_cddis]
 
     if network? and truthy?(Keyword.get(opts, :offline)) do
@@ -825,7 +845,7 @@ defmodule Sidereon.GNSS.Distribution do
              attempts,
              opts,
              exact_cache,
-             direct_location
+             location
            ) do
         {:ok, %Result{} = result} -> {:ok, result}
         {:error, _reason} when not is_nil(cache_error) -> {:error, cache_error}
@@ -834,8 +854,8 @@ defmodule Sidereon.GNSS.Distribution do
     end
   end
 
-  defp acquire_source(identity, source, _path, auth, attempts, opts, exact_cache, direct_location) do
-    with {:ok, fetched} <- read_source(identity, source, auth, opts, direct_location),
+  defp acquire_source(identity, source, _path, auth, attempts, opts, exact_cache, location) do
+    with {:ok, fetched} <- read_source(identity, source, auth, opts, location),
          :ok <- enforce_size(fetched.archive, max_archive_bytes(opts)),
          {:ok, compression} <-
            resolve_compression(source_compression(source, fetched), fetched.archive),
@@ -857,28 +877,15 @@ defmodule Sidereon.GNSS.Distribution do
     end
   end
 
-  defp read_source(identity, %Source{type: :direct}, auth, opts, direct_location) do
+  defp read_source(identity, %Source{type: type}, auth, opts, location) when type in [:direct, :nasa_cddis] do
     with {:ok, %{url: url, compression: compression}} <-
-           direct_location(identity, direct_location),
-         {:ok, fetched} <- download(url, :direct, auth, opts) do
+           if(location, do: {:ok, location}, else: source_location(identity, type)),
+         {:ok, fetched} <- download(url, type, auth, opts) do
       {:ok, %{fetched | compression: compression}}
     end
   end
 
-  defp read_source(identity, %Source{type: :nasa_cddis}, auth, opts, _direct_location) do
-    with {:ok, %{original_url: url, compression: compression}} <-
-           location(identity, :nasa_cddis),
-         true <- is_binary(url),
-         {:ok, fetched} <- download(url, :nasa_cddis, auth, opts) do
-      {:ok, %{fetched | compression: compression}}
-    else
-      false -> {:error, {:unsupported_distribution, :nasa_cddis, identity.family}}
-      {:error, _reason} = error -> error
-    end
-  end
-
-  defp read_source(_identity, %Source{type: :local_file, path: path}, _auth, opts, _direct_location)
-       when is_binary(path) do
+  defp read_source(_identity, %Source{type: :local_file, path: path}, _auth, opts, _location) when is_binary(path) do
     case ArchiveIngress.read_file(path, max_archive_bytes(opts)) do
       {:ok, bytes} -> {:ok, local_fetch(bytes)}
       {:error, {:download_size_exceeded, _limit}} = error -> error
@@ -886,24 +893,21 @@ defmodule Sidereon.GNSS.Distribution do
     end
   end
 
-  defp read_source(_identity, %Source{type: :in_memory, content: bytes}, _auth, _opts, _direct_location)
-       when is_binary(bytes), do: {:ok, local_fetch(bytes)}
+  defp read_source(_identity, %Source{type: :in_memory, content: bytes}, _auth, _opts, _location) when is_binary(bytes),
+    do: {:ok, local_fetch(bytes)}
 
-  defp read_source(_identity, %Source{type: type}, _auth, _opts, _direct_location),
+  defp read_source(_identity, %Source{type: type}, _auth, _opts, _location),
     do: {:error, {:unsupported_distribution, type, "source input is invalid"}}
 
-  defp direct_location(identity, nil) do
-    with {:ok, %{original_url: url, compression: compression}} <- location(identity, :direct),
+  defp source_location(identity, source) do
+    with {:ok, %{original_url: url, compression: compression}} <- location(identity, source),
          true <- is_binary(url) do
       {:ok, %{url: url, compression: compression}}
     else
-      false -> {:error, {:unsupported_distribution, :direct, identity.family}}
+      false -> {:error, {:unsupported_distribution, source, identity.family}}
       {:error, _reason} = error -> error
     end
   end
-
-  defp direct_location(_identity, %{url: url, compression: compression}),
-    do: {:ok, %{url: url, compression: compression}}
 
   defp catalog_product_identity(product) do
     case identity(product) do
@@ -915,11 +919,11 @@ defmodule Sidereon.GNSS.Distribution do
     end
   end
 
-  defp catalog_direct_location(%Data.Product{url: nil}, identity) do
-    direct_location(identity, nil)
-  end
+  # The address of a catalog product at a source and its compression there.
+  defp catalog_location(_product, identity, :nasa_cddis), do: source_location(identity, :nasa_cddis)
+  defp catalog_location(%Data.Product{url: nil}, identity, :direct), do: source_location(identity, :direct)
 
-  defp catalog_direct_location(%Data.Product{} = product, _identity) do
+  defp catalog_location(%Data.Product{} = product, _identity, :direct) do
     with true <- product.product_type == "sp3",
          true <- is_binary(product.issue),
          {:ok, rows} <-

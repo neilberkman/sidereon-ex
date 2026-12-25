@@ -26,6 +26,24 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `verify_merge_report/1` checks that the reason of an absent center follows from its
   attempts.
 
+### Fixed
+
+- `sources: [:nasa_cddis]`, also with `:direct` before or after it, asks CDDIS for a
+  product that has no address at the direct archive, such as `igs` before 2022-11-27.
+  Version 4.10.0 did not ask any source for it, in `fetch/2` and in the fetches over
+  several candidates.
+- The `:url` of an absent center is the address of the attempt that `:reason` speaks of,
+  or else that of the catalog at the same source. It is `nil` if that source does not
+  carry the product (`"unsupported_distribution"`). In 4.10.0 it was the address at the
+  direct archive for an attempt at CDDIS, for example for `:wum_nrt`. For a product
+  without an address there it was an error tuple, which `verify_merge_report/1` refused
+  and `Jason.encode!/1` could not write. In schema 5 `verify_merge_report/1` accepts a
+  filename without an address for this reason only, and refuses an address that the
+  attempt does not state.
+- With `offline: true` a source without an address for the product fails with
+  `"unsupported_distribution"`, as it does with network access. It was
+  `"offline_cache_miss"` at CDDIS.
+
 ## [4.10.0] - 2026-12-25
 
 ### Changed
