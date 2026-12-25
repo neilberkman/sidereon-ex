@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.11.0] - 2026-12-25
+
 ### Added
 
 - `:source` in `Sidereon.GNSS.Data.AbsentCenter`: the source at which the failure in
@@ -20,6 +22,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Two outputs contain the engine version and change with 4.11.0 for identical
+  inputs: the scenario results (`engine_version` and, through it,
+  `determinism_fingerprint`), and the default NTRIP `User-Agent`, now
+  `sidereon/4.11.0`.
+- The engine dependencies are `sidereon` 4.11.0, `sidereon-core` 4.11.0 and
+  `trust-region-least-squares` 0.15.0.
 - `Sidereon.GNSS.Data.merge_report_to_map/1` writes schema 5, with `source` and
   `attempts` in every absent center. **Version 4.10.0 and older refuse every new
   report.** This version still reads schemas 1 to 4 by their rules. In schema 5
