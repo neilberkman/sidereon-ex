@@ -42,6 +42,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- The FTP reply 550 stands for a missing file or folder only as the answer to the command
+  that names it (`RETR`, `LIST`). At the greeting, the login, the type, the passive mode
+  and after the data it is a refusal, `{:transport, :ftp_perm, url}` of an exact fetch.
+  Until now a server that refused the login with 550 looked like one without the product,
+  and an older product was fetched.
 - An absent center whose second source failed names the address of that source, not that
   of the first.
 

@@ -9,9 +9,10 @@ defmodule Sidereon.GNSS.FtpClient do
   the server names in its passive reply is ignored, so a server cannot send the
   client to another machine.
 
-  A reply that refuses a step is `{:error, {:ftp_error, code, reply}}`; 550 to a
-  command is `{:error, :epath}`, a file or folder that is not there. A transfer has
-  succeeded only when the server confirms it after the data.
+  A reply that refuses a step is `{:error, {:ftp_error, code, reply}}`. Only 550 as the
+  answer to `RETR` or `LIST`, the commands that name a file or folder, is
+  `{:error, :epath}`, a file or folder that is not there. A transfer has succeeded only
+  when the server confirms it after the data.
 
   ## Test Seams
 
@@ -80,8 +81,7 @@ defmodule Sidereon.GNSS.FtpClient do
   @doc """
   Authenticates with the FTP server (typically anonymous).
   """
-  @spec user(pid(), charlist() | String.t(), charlist() | String.t()) ::
-          :ok | {:error, :epath} | {:error, term()}
+  @spec user(pid(), charlist() | String.t(), charlist() | String.t()) :: :ok | {:error, term()}
   def user(pid, user, pass) do
     GenServer.call(pid, {:user, user, pass}, :infinity)
   end
@@ -89,7 +89,7 @@ defmodule Sidereon.GNSS.FtpClient do
   @doc """
   Sets transfer mode (e.g. `:binary` for `TYPE I`).
   """
-  @spec type(pid(), :binary | :ascii) :: :ok | {:error, :epath} | {:error, term()}
+  @spec type(pid(), :binary | :ascii) :: :ok | {:error, term()}
   def type(pid, mode) do
     GenServer.call(pid, {:type, mode}, :infinity)
   end
@@ -118,7 +118,7 @@ defmodule Sidereon.GNSS.FtpClient do
   @doc """
   Retrieves the next chunk of the file or signals EOF (`:ok`).
   """
-  @spec recv_chunk(pid()) :: :ok | {:ok, binary()} | {:error, :epath} | {:error, term()}
+  @spec recv_chunk(pid()) :: :ok | {:ok, binary()} | {:error, term()}
   def recv_chunk(pid) do
     GenServer.call(pid, :recv_chunk, :infinity)
   end
@@ -163,18 +163,12 @@ defmodule Sidereon.GNSS.FtpClient do
           {:ok, code, _msg} when code in 200..299 ->
             {:reply, :ok, state}
 
-          {:ok, 550, _msg} ->
-            {:reply, {:error, :epath}, state}
-
           {:ok, code, msg} ->
             {:reply, {:error, {:ftp_error, code, msg}}, state}
 
           {:error, reason} ->
             {:reply, {:error, reason}, state}
         end
-
-      {:ok, 550, _msg} ->
-        {:reply, {:error, :epath}, state}
 
       {:ok, code, msg} ->
         {:reply, {:error, {:ftp_error, code, msg}}, state}
@@ -192,9 +186,6 @@ defmodule Sidereon.GNSS.FtpClient do
     case send_and_read(state.control_socket, cmd, state.timeout) do
       {:ok, code, _msg} when code in 200..299 ->
         {:reply, :ok, state}
-
-      {:ok, 550, _msg} ->
-        {:reply, {:error, :epath}, state}
 
       {:ok, code, msg} ->
         {:reply, {:error, {:ftp_error, code, msg}}, state}
@@ -288,6 +279,10 @@ defmodule Sidereon.GNSS.FtpClient do
         {:ok, code, _msg} when code in 100..199 ->
           {:ok, data_socket}
 
+        {:ok, 550, _msg} ->
+          :gen_tcp.close(data_socket)
+          {:error, :epath}
+
         refused ->
           :gen_tcp.close(data_socket)
           refusal(refused)
@@ -303,7 +298,6 @@ defmodule Sidereon.GNSS.FtpClient do
     end
   end
 
-  defp refusal({:ok, 550, _msg}), do: {:error, :epath}
   defp refusal({:ok, code, msg}), do: {:error, {:ftp_error, code, msg}}
   defp refusal({:error, reason}), do: {:error, reason}
 
@@ -405,8 +399,8 @@ defmodule Sidereon.GNSS.FtpClient do
   defp enter_passive_mode(state) do
     case send_and_read(state.control_socket, "PASV\r\n", state.timeout) do
       {:ok, 227, msg} -> parse_pasv(msg)
-      {:ok, code, _msg} when code != 550 -> enter_extended_passive_mode(state)
-      refused -> refusal(refused)
+      {:ok, _code, _msg} -> enter_extended_passive_mode(state)
+      {:error, reason} -> {:error, reason}
     end
   end
 
