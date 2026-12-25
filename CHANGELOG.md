@@ -25,7 +25,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `"timeout"` in `detail`, `"authentication_failed"`, `"retired_endpoint"` and so on.
   **`"unclassified"`, which stood for all of these, is no longer written.** A failure that
   no name describes is `"unclassified_failure"`. A center with several candidates states
-  the first failure with its candidate.
+  the failure that ended its walk, or else the first failure, with its candidate.
 - **A failure of the own cache (`:cache_read_failed`, `:cache_write_failed`, also a lock
   that was not free in time) ends the fetch with `on_center_error: :record` too.** It says
   nothing about the center.
@@ -47,6 +47,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and after the data it is a refusal, `{:transport, :ftp_perm, url}` of an exact fetch.
   Until now a server that refused the login with 550 looked like one without the product,
   and an older product was fetched.
+- With `:common_issue` and `on_center_error: :record` an absent center states the failure
+  that took it out of the search. If the center did not have the selected issue and failed
+  at an older one, it was listed as `"product_not_published"` and the failure was nowhere
+  in the report.
 - An absent center whose second source failed names the address of that source, not that
   of the first.
 
