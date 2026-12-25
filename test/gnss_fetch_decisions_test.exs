@@ -1,6 +1,8 @@
 defmodule Sidereon.GNSS.FetchDecisionsTest do
   use ExUnit.Case, async: true
 
+  import ExUnit.CaptureLog
+
   alias Sidereon.GNSS.Data
   alias Sidereon.GNSS.Distribution
   alias Sidereon.GNSS.Distribution.EarthdataAuth
@@ -312,10 +314,9 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
 
       assert [
                %{center: "igs_ult", reason: "http_status", http_status: 500, detail: nil},
-               %{center: "gfz_ult", reason: "unclassified", http_status: nil, detail: detail}
+               %{center: "gfz_ult", reason: "product_validation_failure", http_status: nil, detail: nil}
              ] = report.absent
 
-      assert is_binary(detail)
       assert :ok = Data.verify_merge_report(report)
 
       assert :ok =
@@ -336,6 +337,294 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
 
       assert {:error, {:http_client_failure, :invalid_option, _url}} =
                Data.fetch_merged_sp3(@target, [:igs_ult, :esa_ult], Keyword.put(record, :http_client, :none))
+    end
+  end
+
+  # --- walk over candidates --------------------------------------------------
+
+  @both [sources: [:direct, :nasa_cddis]]
+
+  describe "a walk over candidates" do
+    test "goes on when one source has it not and the other fails", %{tmp_dir: root} do
+      for {name, answer, type, status, detail} <- [
+            {"401", {:ok, 401, [], ""}, :authentication_required, 401, nil},
+            {"403", {:ok, 403, [], ""}, :authorization_denied, 403, nil},
+            {"410", {:ok, 410, [], ""}, :retired_endpoint, 410, nil},
+            {"429", {:ok, 429, [], ""}, :http_status, 429, nil},
+            {"503", {:ok, 503, [], ""}, :http_status, 503, nil},
+            {"timeout", {:error, :timeout}, :transport, nil, "timeout"},
+            {"refused", {:error, :econnrefused}, :transport, nil, "connection"}
+          ],
+          order <- [[:direct, :nasa_cddis], [:nasa_cddis, :direct]] do
+        client = walk_client(%{"0000" => :product}, answer)
+        opts = [sources: order] ++ walk_opts(Path.join(root, "#{name}-#{hd(order)}"), client)
+
+        assert {:ok, _merged, report} = Data.fetch_merged_sp3(@target, [:esa_ult], opts)
+        assert [%{issue: "0000", acquisition: %{attempts: attempts}}] = report.contributors
+
+        failures = for %{error_type: ^type} = made <- attempts, do: made
+        assert Enum.all?(failures, &match?(%{status: ^status, detail: ^detail}, &1))
+        assert Enum.all?(failures, &(&1.url =~ @archive_host))
+        asked = Enum.count(requests(), fn {url, _headers} -> url =~ @archive_host end)
+        assert length(failures) == asked
+        # Only a source that has withdrawn a product is asked again.
+        again = type == :retired_endpoint and hd(order) == :nasa_cddis
+        assert asked == if(again, do: 2, else: 1)
+
+        assert :ok = Data.verify_merge_report(report)
+        assert %{"schema_version" => 4} = record = stored(report)
+        assert :ok = Data.verify_merge_report(record)
+      end
+    end
+
+    test "asks the other source for the older candidates when the first one is down", %{tmp_dir: root} do
+      client =
+        recording(fn url, _headers ->
+          file = ultra_file(url)
+
+          cond do
+            not String.contains?(url, @archive_host) -> {:ok, 503, [], ""}
+            file.issue == "0000" -> {:ok, 200, [], ultra(file)}
+            true -> {:ok, 404, [], ""}
+          end
+        end)
+
+      assert {:ok, _merged, report} = Data.fetch_merged_sp3(@target, [:esa_ult], @both ++ walk_opts(root, client))
+      assert [%{issue: "0000", artifact_identity: %{distribution_source: :nasa_cddis}} = made] = report.contributors
+      assert %{error_type: :http_status, source: :direct} = hd(made.acquisition.attempts)
+      assert Enum.count(requests(), fn {url, _headers} -> not String.contains?(url, @archive_host) end) == 1
+      assert :ok = report |> stored() |> Data.verify_merge_report()
+    end
+
+    test "without a product ends with the first failure, stated with its own address", %{tmp_dir: root} do
+      client = walk_client(%{}, {:ok, 503, [], ""})
+      opts = @both ++ walk_opts(root, client)
+      assert {:error, {:http_status, 503, url}} = Data.fetch_merged_sp3(@target, [:esa_ult], opts)
+      asked = requests()
+      assert [{first, _}, {^url, _} | older] = asked
+      assert length(older) > 1 and Enum.all?(older, fn {url, _headers} -> not String.contains?(url, @archive_host) end)
+
+      record = [on_center_error: :record] ++ opts
+      assert {:error, {:no_products, [absent]}} = Data.fetch_merged_sp3(@target, [:esa_ult], record)
+      assert %{reason: "http_status", http_status: 503, url: ^url, detail: nil} = absent
+      assert Path.basename(first) == absent.filename <> ".gz"
+    end
+
+    test "ends when no source says that the product is not there", %{tmp_dir: root} do
+      down = recording(fn _url, _headers -> {:error, :timeout} end)
+      opts = walk_opts(root, down)
+      assert {:error, {:transport, :timeout, url}} = Data.fetch_merged_sp3(@target, [:esa_ult], opts)
+      assert [{^url, _headers}] = requests()
+
+      assert {:error, {:transport, :timeout, ^url}} = Data.fetch_merged_sp3(@target, [:esa_ult], @both ++ opts)
+      assert [{^url, _}, _second] = requests()
+
+      retired = recording(fn _url, _headers -> {:ok, 410, [], ""} end)
+
+      assert {:error, {:retired_endpoint, 410, _}} =
+               Data.fetch_merged_sp3(@target, [:esa_ult], walk_opts(root, retired))
+
+      assert [_only] = requests()
+    end
+
+    test "ends at once at a failure that no source may cover up", %{tmp_dir: root} do
+      # An archive that takes no credentials refuses, also with a login stated.
+      for {status, type} <- [{400, :http_status}, {401, :authentication_failed}, {403, :authorization_denied}] do
+        client = recording(fn _url, _headers -> {:ok, status, [], ""} end)
+        opts = @both ++ [earthdata_auth: EarthdataAuth.bearer("bearer-secret")] ++ walk_opts(root, client)
+        assert {:error, {^type, ^status, _url}} = Data.fetch_merged_sp3(@target, [:esa_ult], opts)
+        assert [_only] = requests()
+      end
+    end
+
+    test "counts a login page and unusable credentials as a failed login", %{tmp_dir: root} do
+      empty = Path.join(root, "empty")
+      File.write!(empty, "machine example.org login someone password netrc-secret\n")
+      page = {:ok, 200, [{"content-type", "text/html"}], "<html></html>"}
+
+      for {name, auth, type, status} <- [
+            {"page", EarthdataAuth.bearer("bearer-secret"), :invalid_content_type, nil},
+            {"missing", EarthdataAuth.netrc(Path.join(root, "none")), :authentication_failed, nil},
+            {"no entry", EarthdataAuth.netrc(empty), :authentication_required, nil}
+          ] do
+        client =
+          recording(fn url, _headers ->
+            cond do
+              String.contains?(url, @login_host) -> page
+              String.contains?(url, @archive_host) -> redirect("https://#{@login_host}/oauth/authorize?a=1")
+              ultra_file(url).issue == "0000" -> {:ok, 200, [], ultra(ultra_file(url))}
+              true -> {:ok, 404, [], ""}
+            end
+          end)
+
+        opts = @both ++ [earthdata_auth: auth] ++ walk_opts(Path.join(root, "c " <> name), client)
+        assert {:ok, _merged, report} = Data.fetch_merged_sp3(@target, [:esa_ult], opts)
+        assert [%{issue: "0000", acquisition: %{attempts: attempts}}] = report.contributors
+
+        assert [%{status: ^status, url: "https://#{@login_host}/" <> _}] =
+                 Enum.filter(attempts, &(&1.error_type == type))
+
+        assert :ok = report |> stored() |> Data.verify_merge_report()
+        assert_no_secret(report)
+      end
+    end
+
+    test "every reason has a name of the core, and the own cache is told from a source" do
+      names = Map.new(Sidereon.NIF.data_acquisition_failure_kinds())
+      url = "https://example.org/a"
+
+      for {reason, name} <- [
+            {{:transport, :ftp_perm, url}, "transport_failure"},
+            {{:http_status, 700, url}, "transport_failure"},
+            {{:http_client_failure, :raised, url}, "http_client_failure"},
+            {{:malformed_url, url}, "malformed_url"},
+            {{:unsupported_distribution, :nasa_cddis, "sp3"}, "unsupported_distribution"},
+            {{:content_length_mismatch, 1, 2, url}, "content_length_mismatch"},
+            {{:download_size_exceeded, 1}, "download_size_exceeded"},
+            {{:decompression_failed, :a}, "decompression_failure"},
+            {{:product_validation_failed, :a}, "product_validation_failure"},
+            {{:checksum_mismatch, "a", "b"}, "checksum_mismatch"},
+            {{:error_document, url}, "error_document"},
+            {:offline_cache_miss, "offline_cache_miss"},
+            {:unforeseen, "unclassified_failure"},
+            {{:cache_read_failed, "a"}, "cache_read_failure"},
+            {{:cache_write_failed, {:lock_timeout, "a"}}, "cache_write_failure"},
+            {:single_flight_timeout, "cache_write_failure"},
+            {:single_flight_ownership_lost, "cache_write_failure"}
+          ] do
+        assert %{type: ^name} = Distribution.describe_failure(reason)
+        assert Distribution.own_host_failure?(reason) == Map.fetch!(names, name)
+        assert Map.fetch!(names, name) == String.starts_with?(name, "cache_")
+      end
+    end
+
+    test "a failure of the own cache ends the fetch with either policy", %{tmp_dir: root} do
+      file = Path.join(root, "file")
+      File.write!(file, "")
+      client = fn _url, _opts -> flunk("asked") end
+
+      for policy <- [:stop, :record] do
+        opts = [on_center_error: policy] ++ walk_opts(file, client)
+        assert {:error, {:cache_write_failed, _detail}} = Data.fetch_merged_sp3(@target, [:esa_ult], opts)
+      end
+    end
+
+    test "a source that does not carry the product is named so", %{tmp_dir: root} do
+      opts = issue_opts(root, %{"wum_nrt" => ["0600"], "igs_ult" => ["0600"]})
+
+      assert {:ok, _merged, report} =
+               Data.fetch_merged_sp3(@target, [:wum_nrt], [sources: [:nasa_cddis, :direct]] ++ opts)
+
+      assert [%{acquisition: %{attempts: [%{error_type: :unsupported_distribution, source: :nasa_cddis}]}}] =
+               report.contributors
+
+      assert :ok = report |> stored() |> Data.verify_merge_report()
+
+      cddis = [sources: [:nasa_cddis]] ++ Keyword.put(opts, :cache_dir, Path.join(root, "cddis"))
+      record = [on_center_error: :record] ++ cddis
+      assert {:ok, _merged, report} = Data.fetch_merged_sp3(@target, [:wum_nrt, :igs_ult], record)
+      assert [%{reason: "unsupported_distribution", http_status: nil, detail: nil}] = report.absent
+      assert :ok = report |> stored() |> Data.verify_merge_report()
+      assert {:error, {:unsupported_product, _detail}} = Data.fetch_merged_sp3(@target, [:wum_nrt, :igs_ult], cddis)
+    end
+
+    test "each recorded failure has the name of an attempt and verifies", %{tmp_dir: root} do
+      for {name, answer, expected} <- [
+            {"timeout", {:error, :timeout}, {"transport_failure", nil, "timeout"}},
+            {"number", {:ok, 700, [], ""}, {"transport_failure", nil, "http_700"}},
+            {"401", {:ok, 401, [], ""}, {"authentication_required", 401, nil}},
+            {"410", {:ok, 410, [], ""}, {"retired_endpoint", 410, nil}},
+            {"redirect", redirect("https://example.org/a"), {"redirect_policy_failure", 302, nil}},
+            {"page", {:ok, 200, [{"content-type", "text/html"}], "a"}, {"invalid_content_type", nil, nil}},
+            {"client", :nothing, {"http_client_failure", nil, "invalid_response"}},
+            {"archive", {:ok, 200, [], "\x1F\x8B"}, {"decompression_failure", nil, nil}}
+          ] do
+        client =
+          client_for(fn _url, file ->
+            if file.analysis_center == "igs_ult", do: {:ok, 200, [], ultra(file)}, else: answer
+          end)
+
+        opts = [on_center_error: :record] ++ walk_opts(Path.join(root, name), client)
+        assert {:ok, _merged, report} = Data.fetch_merged_sp3(@target, [:esa_ult, :igs_ult], opts)
+        assert [%{reason: reason, http_status: status, detail: detail}] = report.absent
+        assert {reason, status, detail} == expected
+        assert :ok = Data.verify_merge_report(report)
+        record = stored(report)
+        assert :ok = Data.verify_merge_report(record)
+
+        absent = ["absent", Access.at(0)]
+        refused = {:error, {:invalid_field, {{:absent, 0}, :reason}}}
+
+        for own <- ["cache_read_failure", "cache_write_failure", "unclassified", "timeout"] do
+          changed = record |> put_in(absent ++ ["reason"], own) |> pop_detail(absent)
+          assert Data.verify_merge_report(changed) == refused
+        end
+
+        # The names are not those of schema 3.
+        assert {:error, _reason} = Data.verify_merge_report(%{record | "schema_version" => 3})
+      end
+    end
+
+    test "IONEX returns an older map with a warning", %{tmp_dir: root} do
+      older = Date.add(@date, -1)
+
+      client = fn url, _opts ->
+        cond do
+          String.contains?(url, @archive_host) -> {:ok, 503, [], ""}
+          String.contains?(url, "2026192") -> {:ok, 200, [], :zlib.gzip(ionex(older))}
+          true -> {:ok, 404, [], ""}
+        end
+      end
+
+      opts = walk_opts(root, client)
+      log = capture_log(fn -> assert {:ok, _path} = Data.fetch_ionex(:cod_rap, @date, @both ++ opts) end)
+      assert log =~ "failure at a newer candidate" and log =~ "http_status at https://#{@archive_host}"
+
+      # The same map without a failure.
+      assert capture_log(fn -> assert {:ok, _path} = Data.fetch_ionex(:cod_rap, @date, opts) end) == ""
+
+      none = by_host(%{@archive_host => {:ok, 503, [], ""}}, {:ok, 404, [], ""})
+      opts = @both ++ walk_opts(Path.join(root, "none"), none)
+      assert {:error, {:http_status, 503, _url}} = Data.fetch_ionex(:cod_rap, @date, opts)
+    end
+
+    test "a common issue is searched with the rule", %{tmp_dir: root} do
+      client = fn issues ->
+        recording(fn url, _headers ->
+          file = ultra_file(url)
+
+          cond do
+            String.contains?(url, @archive_host) -> {:ok, 503, [], ""}
+            file.date == @date and file.issue in issues[file.analysis_center] -> {:ok, 200, [], ultra(file)}
+            true -> {:ok, 404, [], ""}
+          end
+        end)
+      end
+
+      centers = [:esa_ult, :igs_ult]
+      opts = &([common_issue: &1] ++ @both ++ walk_opts(Path.join(root, "#{&1}-#{&2}"), client.(&3)))
+      late = %{"esa_ult" => ["0600", "0000"], "igs_ult" => ["0000"]}
+
+      # The center without the newest issue is asked for the older one.
+      assert {:ok, _merged, report} = Data.fetch_merged_sp3(@target, centers, opts.(:all, 1, late))
+      assert Enum.map(report.contributors, & &1.issue) == ["0000", "0000"]
+      assert [_, %{acquisition: %{attempts: [_not_there, %{error_type: :http_status} | _]}}] = report.contributors
+      # The second source is asked once.
+      asked = for {url, _headers} <- requests(), url =~ @archive_host, do: ultra_file(url).analysis_center
+      assert asked == ["igs_ult"]
+      assert :ok = report |> stored() |> Data.verify_merge_report()
+
+      # One that lacks the selected issue is absent with its failure, with :stop too.
+      assert {:ok, _merged, report} = Data.fetch_merged_sp3(@target, centers, opts.(1, 2, late))
+      assert [%{center: "igs_ult", reason: "http_status", http_status: 503, url: url}] = report.absent
+      assert url =~ @archive_host and url =~ "0600"
+
+      # Without a common issue.
+      none = opts.(:all, 3, %{"esa_ult" => ["0600"], "igs_ult" => []})
+      assert {:error, {:http_status, 503, _url}} = Data.fetch_merged_sp3(@target, centers, none)
+
+      assert {:error, {:no_common_issue, [%{reason: "http_status"}, %{reason: "http_status"}]}} =
+               Data.fetch_merged_sp3(@target, centers, [on_center_error: :record] ++ none)
     end
   end
 
@@ -770,6 +1059,23 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
     )
   end
 
+  defp walk_opts(root, client), do: [cache_dir: root, http_client: client, retries: 1]
+
+  # The cataloged archive has the stated issues of the day, the other source gives `second`.
+  defp walk_client(issues, second) do
+    recording(fn url, _headers ->
+      file = ultra_file(url)
+
+      cond do
+        String.contains?(url, @archive_host) -> second
+        file.date == @date and Map.has_key?(issues, file.issue) -> {:ok, 200, [], ultra(file)}
+        true -> {:ok, 404, [], ""}
+      end
+    end)
+  end
+
+  defp pop_detail(record, path), do: record |> pop_in(path ++ ["detail"]) |> elem(1)
+
   defp stored(report), do: report |> Data.merge_report_to_map() |> Jason.encode!() |> Jason.decode!()
 
   defp acquisition(index, field), do: ["contributors", Access.at(index), "acquisition_facts", field]
@@ -779,6 +1085,7 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
       "source" => "direct",
       "error_type" => "transport_failure",
       "message" => "no",
+      "detail" => "timeout",
       "url" => url,
       "status" => nil
     }

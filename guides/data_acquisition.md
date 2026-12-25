@@ -453,14 +453,26 @@ decides that for one window.
 
 A center whose fetch fails for a reason other than absence ends the whole fetch.
 `on_center_error: :record` lists it in `report.absent` with its reason and merges the
-others. `common_issue: :all` takes the products of one issue, the newest that every
+others. The reason is the name that `Sidereon.GNSS.Distribution.describe_failure/1`
+gives the failure. A failure of the own cache, such as a lock that was not free in time,
+ends the fetch with either value. `common_issue: :all` takes the products of one issue, the newest that every
 requested center with separate issues has: the ultra-rapid centers and `wum_nrt` with
 its hourly issues. A number asks for at least that many of these centers.
 Without such an issue the result is `{:error, {:no_common_issue, absent}}`.
 
 `sources: [:direct, :nasa_cddis]`, also an option of `fetch/2` and `fetch_ionex/3`,
 asks the second source for a product that the first does not have or cannot deliver
-now. A failed check of the bytes, a failed login or a refused redirect ends the fetch.
+now. A failed check of the bytes, a failed login or a refused redirect ends the fetch
+of one product with `fetch/2`.
+
+`fetch_merged_sp3/3` and `fetch_ionex/3` walk over several candidates, such as the
+issues of an ultra-rapid center, from the newest to the oldest. There a failed login
+does not end the fetch: if one source does not have a candidate and another one fails
+with its login, its connection or an HTTP status 408, 429 or 5xx, the walk goes on to the
+next candidate and does not ask the failed source again. An older product is then
+returned, and the failure is in the `attempts` of the contributor. `fetch_ionex/3` has no
+report and logs a warning. The first failure is the result if no candidate gives a
+product, and if every source that was asked failed.
 
 ```elixir
 {:ok, merged_sp3, report} =

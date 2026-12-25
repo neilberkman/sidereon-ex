@@ -6,8 +6,51 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- A fetch with several candidates and two sources
+  (`Sidereon.GNSS.Data.fetch_merged_sp3/3` and `fetch_ionex/3` with `:sources`) goes on
+  to the older candidate when one source does not have the newest one and the other
+  source fails with its login, its connection or an HTTP status 408, 429 or 5xx. Until
+  now this failure ended the fetch. The failed source is not asked again for this
+  center. The failure is in the `attempts` of the contributor, without an entry for the
+  later candidates; `fetch_ionex/3`, which has no report, logs a warning. The first
+  failure is the result if no candidate gives a product, and if every source that was
+  asked failed. **A caller who took the error as the sign of a broken login has to read
+  the attempts.** `fetch/2` and `Sidereon.GNSS.Distribution.acquire/2` are unchanged.
+- With `:common_issue` such a center is without the issue and stays in the search, and
+  the `attempts` of a contributor have those of the newer issues it was asked for.
+- `reason` of an absent center (`Sidereon.GNSS.Data.AbsentCenter`) is the name that an
+  attempt has for the same failure: `"transport_failure"` with the kind such as
+  `"timeout"` in `detail`, `"authentication_failed"`, `"retired_endpoint"` and so on.
+  **`"unclassified"`, which stood for all of these, is no longer written.** A failure that
+  no name describes is `"unclassified_failure"`. A center with several candidates states
+  the first failure with its candidate.
+- **A failure of the own cache (`:cache_read_failed`, `:cache_write_failed`, also a lock
+  that was not free in time) ends the fetch with `on_center_error: :record` too.** It says
+  nothing about the center.
+- `Sidereon.GNSS.Data.merge_report_to_map/1` writes schema 4: the names above, and `detail`
+  for a `transport_failure` and an `http_client_failure`. **Versions up to 4.9.0 refuse schema 4.** Records of schema 1
+  to 3 are read as before.
+- A source without a cataloged location for the product is an `:unsupported_distribution`
+  in the attempts, as `"unsupported_distribution"` in reports, and no longer unclassified.
+  With `on_center_error: :record` a center that no listed source carries is recorded with
+  this reason.
+- A netrc file without an entry for the Earthdata login host is `:authentication_required`
+  instead of `:authentication_failed`, and neither error has a status when no request was
+  made: `nil` instead of 0.
+
+### Fixed
+
+- An absent center whose second source failed names the address of that source, not that
+  of the first.
+
 ### Added
 
+- `Sidereon.GNSS.Distribution.describe_failure/1` gives the name, the detail, the address
+  and the HTTP status of an error reason, with the names that reports use.
+- `:detail` of a transport failure and of a failed `:http_client` in the attempts of a fetch
+  (`Sidereon.GNSS.Distribution.SourceFailure`): its kind.
 - `:report` in every SP3 continuity verdict
   (`Sidereon.GNSS.SP3.continuity_verdict/4` and `merge_continuity_verdict/3`): the
   whole report of the same check, as `check_continuity/2` and `report.continuity` of a

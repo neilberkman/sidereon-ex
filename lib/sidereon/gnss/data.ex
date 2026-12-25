@@ -55,8 +55,12 @@ defmodule Sidereon.GNSS.Data do
   alias Sidereon.Validation.OptionKeys
   alias Sidereon.Validation.Terms
 
+  require Logger
+
   @default_max_compressed_bytes 64 * 1024 * 1024
   @default_max_decompressed_bytes 500 * 1024 * 1024
+  # The failures that a report states a detail for.
+  @detailed_failures ["transport_failure", "http_client_failure", "unclassified_failure"]
   @gp_formats [:tle, :three_line, :two_line, :xml, :kvn, :json, :json_pretty, :csv]
   @merge_option_keys [
     :systems,
@@ -262,12 +266,16 @@ defmodule Sidereon.GNSS.Data do
 
     `reason` is `"no_candidate"` (the catalog names no candidate for the center
     and date), `"catalog_unavailable"` (the center has no cataloged naming
-    convention for the date), `"offline_cache_miss"`, `"product_not_published"`,
-    `"checksum_mismatch"`, `"http_status"` or `"unclassified"`; the last five
-    name the failed candidate in `filename`, `pattern` and `url`, with its HTTP
-    status in `http_status` where it has one. An `"unclassified"` failure, one
-    no other case describes, carries the inspected reason in `detail`, which is
-    `nil` otherwise.
+    convention for the date), or the name of a failure as
+    `Sidereon.GNSS.Distribution.describe_failure/1` gives it, such as
+    `"product_not_published"`, `"transport_failure"` or `"authentication_failed"`.
+    With a failure `filename`, `pattern` and `url` name the candidate it is about,
+    `http_status` is its HTTP status if it has one, and `detail` is that of the
+    description, such as `"timeout"` for a transport failure, or `nil`.
+
+    A center that several candidates were tried for states the first failure, or its
+    oldest candidate if no source failed. A failure of the own cache has no reason
+    here: it ends the fetch.
     """
     @enforce_keys [:center, :reason]
     defstruct [:center, :filename, :pattern, :reason, :url, :http_status, :detail]
@@ -1724,7 +1732,10 @@ defmodule Sidereon.GNSS.Data do
 
   `:sources`, an ordered list of `:direct` and `:nasa_cddis`, names the sources
   each candidate is asked from, as in `fetch/2`; without it only the cataloged
-  archive is asked. The next candidate is tried when no source has the product.
+  archive is asked. The next candidate is tried when a source does not have the
+  product and none gives it, by the rule of the walk in `fetch_merged_sp3/3`. This
+  function returns no report, so it logs a warning when it returns a map after a
+  failure at a newer candidate.
   """
   @option_keys [:lookback, :cross_line, :sample, :sources | @exact_keys]
   def fetch_ionex(center, target, opts \\ []) do
@@ -1736,7 +1747,7 @@ defmodule Sidereon.GNSS.Data do
          {:ok, date} <- normalize_date(target),
          {:ok, dates} <- core(NIF.data_gim_date_candidates(center, date.year, date.month, date.day, lookback)) do
       candidates = ionex_candidate_walk(center, dates, cross_line)
-      fetch_first_ionex(candidates, opts, nil)
+      walk_ionex(candidates, opts, %Distribution.Walk{}, nil)
     end
   end
 
@@ -1776,25 +1787,57 @@ defmodule Sidereon.GNSS.Data do
   can still require the opt-in rounding writer. Agreement metrics use combined
   values before final column quantization.
 
+  ## The walk over the candidates
+
+  A center has several candidates, such as the issues of an ultra-rapid center at or
+  before the target. They are asked for from the newest to the oldest:
+
+    * The sources are asked for a candidate in their order. If an archive answers that
+      it does not have the candidate and no source gives it, the walk goes on to the
+      next candidate, also if another source failed. An older product is then returned,
+      and the failure stands in the attempts of the report.
+    * A source that failed with its login or was unavailable (timeout, no connection,
+      HTTP status 408, 429 or 5xx) is not asked again in the walk of this center,
+      neither its archive nor its cache. The walk of another center asks it again. No
+      entry says so for the later candidates. For them the source counts as failed. A
+      failed login is HTTP status 401 or 403 of `:nasa_cddis`, missing or unreadable
+      credentials, or a web page from the login host.
+    * If no archive answers that it does not have the candidate, the walk ends. This
+      includes the failure of an only source and a candidate that no source carries.
+      With `:offline` the walk goes on if the cache lacks the candidate.
+    * Every other failure except HTTP status 410 ends the walk at once and is its
+      result: wrong checksum or content, a refused redirect, a final refusal of an FTP
+      server, any other HTTP status, or a cache that cannot be read, locked or written.
+      The last one ends the whole fetch, whatever `:on_center_error` says.
+    * Otherwise, if no candidate gives a product, the result is the first failure. The
+      product is absent only if no source failed.
+
+  `Sidereon.GNSS.Distribution.describe_failure/1` names the failure in an error.
+
   ## Options of the fetch
 
     * `:sources` - ordered list of `:direct` and `:nasa_cddis` from which each
-      center's product is asked, as in `fetch/2`. The attempts in the report name
+      center's product is asked, by the rule above. The attempts in the report name
       the source they were made at. Without it only the cataloged archive is asked.
     * `:on_center_error` - `:stop` (default) ends the fetch with the error of the
-      first center that fails. `:record` lists such a center in `:absent` of the
-      report with its reason and goes on with the others. A center whose product is
-      not there is listed there with either value. An invalid option, center or
-      product, and a failed merge, always end the fetch.
+      first center whose walk ends with a failure. `:record` lists such a center in
+      `:absent` of the report with its reason and goes on with the others. A center
+      whose product is not there is listed there with either value. An invalid option,
+      center or product, a failure of the own cache, and a failed merge, always end the
+      fetch.
     * `:common_issue` - takes the product of every center with separate issues, the
       ultra-rapid ones and `wum_nrt` with its hourly issues, from the same issue: the
       newest one at or before the target that all of these centers (`:all`) or at
       least the stated number of them have. The target is a `NaiveDateTime` and
       `:issue` is not stated. A center without the selected issue is listed in
       `:absent`; centers without separate issues are fetched as usual and do not
-      count. `:all` leaves out centers that failed and were recorded. Without a
-      common issue the result is
-      `{:error, {:no_common_issue, absent}}` with the newest absence of each center.
+      count. The rule above holds for each center over the whole search: a center at
+      which one source failed and another does not have the issue is without this issue
+      and is asked for the older ones. If it does not have the selected issue, it is
+      absent with its first failure as the reason. `:all` leaves out centers whose walk
+      ended with a failure and was recorded. Without a common issue the result is the
+      first failure with `:stop`, and else `{:error, {:no_common_issue, absent}}` with
+      the first failure or the newest absence of each center.
   """
   @option_keys @merged_sp3_keys
   def fetch_merged_sp3(target, centers, opts \\ [])
@@ -1868,7 +1911,7 @@ defmodule Sidereon.GNSS.Data do
   temporary paths. Recomputing `stable_input_identity` requires only the
   contributor artifact identities and `merge_policy` in this map.
 
-  This writes schema version 3, in the record layout the sidereon Python
+  This writes schema version 4, in the record layout the sidereon Python
   package writes and verifies: each contributor's `acquisition_facts` and
   `artifact_identity` carry `schema_version: 1`, and `merge_policy` is policy
   schema 2 with `target_epoch_interval_s`, `nil` systems for no filter, an
@@ -1876,11 +1919,13 @@ defmodule Sidereon.GNSS.Data do
   `provenance` options. The merge report carries `:dropped_input_epochs`,
   `:omitted_epochs`, `:arc_withheld`, `:clock_omissions`, and `:continuity`
   (with its attestation as `:attested`) and `:provenance`, each `nil` when the
-  merge was not asked for it.
+  merge was not asked for it. Attempts and absent centers have the names of
+  `Sidereon.GNSS.Distribution.describe_failure/1`, and a `detail` for the three that
+  have one.
   """
   def merge_report_to_map(%MergeReport{} = report) do
     %{
-      schema_version: 3,
+      schema_version: 4,
       requested_centers: report.requested_centers,
       input_identity_schema_version: report.input_identity_schema_version,
       stable_input_identity: report.stable_input_identity,
@@ -2144,37 +2189,49 @@ defmodule Sidereon.GNSS.Data do
     end
   end
 
-  defp fetch_first_ionex([], _opts, nil), do: {:error, :offline_cache_miss}
-  defp fetch_first_ionex([], _opts, last_error), do: {:error, last_error}
+  # `failure` is the first failure of the walk so far. The candidates are given to
+  # the walk one after the other, so none is built that is not asked for.
+  defp walk_ionex([], _opts, _walk, %{reason: reason}), do: {:error, reason}
 
-  defp fetch_first_ionex([{center, {year, month, day}} | rest], opts, _last_error) do
+  defp walk_ionex([], _opts, walk, nil) do
+    case Distribution.walk_absence(walk, length(walk.candidates)) do
+      nil -> {:error, :offline_cache_miss}
+      %{reason: reason} -> {:error, reason}
+    end
+  end
+
+  defp walk_ionex([{center, {year, month, day}} | rest], opts, walk, failure) do
     sample = Keyword.get(opts, :sample)
 
     with {:ok, date} <- Date.new(year, month, day),
          {:ok, product} <- product(center, :ionex, date, sample: sample) do
-      case acquire_ionex(product, exact_ionex_opts(opts)) do
-        {:ok, result} ->
+      case Distribution.walk_candidates([product], exact_ionex_opts(opts), walk) do
+        {:ok, result, _walk} ->
+          if failure, do: warn_older_ionex(result, failure)
           {:ok, result.path}
 
-        {:error, :offline_cache_miss} ->
-          fetch_first_ionex(rest, opts, :offline_cache_miss)
+        {:absent, failure, walk} ->
+          walk_ionex(rest, opts, walk, failure)
 
-        {:error, {:product_not_published, 404, _} = reason} ->
-          fetch_first_ionex(rest, opts, reason)
-
-        {:error, reason} ->
+        {:error, %{reason: reason}, _walk} ->
           {:error, reason}
+
+        {:error, _reason} = error ->
+          error
       end
     end
   end
 
-  defp acquire_ionex(product, opts) do
-    if Keyword.get(opts, :sources) do
-      with {:error, reason, _attempts} <- Distribution.acquire_catalog_product(product, opts), do: {:error, reason}
-    else
-      with {:ok, request} <- request(product, [Distribution.direct()]),
-           do: acquire(request, Keyword.delete(opts, :sources))
-    end
+  # There is no report that could state the failure.
+  defp warn_older_ionex(result, %{product: product, reason: reason}) do
+    failure = Distribution.describe_failure(reason)
+    cause = [failure.type, failure.detail && ": #{failure.detail}", failure.url && " at #{failure.url}"]
+
+    Logger.warning([
+      "IONEX: returned #{result.provenance.official_filename} after a failure at a newer candidate, ",
+      "#{product.center} #{product.date}: ",
+      Enum.filter(cause, & &1)
+    ])
   end
 
   defp exact_ionex_opts(opts) do
@@ -2224,28 +2281,31 @@ defmodule Sidereon.GNSS.Data do
   defp common_issue_count(count) when is_integer(count) and count in 1..0xFFFFFFFF, do: {:ok, count}
   defp common_issue_count(_requirement), do: :error
 
-  # `asked` holds the center, issue, outcome and result of each question, newest first.
-  defp search_common_issue(centers, target, at_least, opts, asked) do
+  # `asked` holds the center, issue, outcome and result of each question, newest
+  # first, and `walks` the walk of each center over the issues it was asked for.
+  defp search_common_issue(centers, target, at_least, opts, asked, walks \\ %{}, first_failure \\ nil) do
     outcomes = asked |> Enum.reverse() |> Enum.map(fn {center, issue, outcome, _result} -> {center, issue, outcome} end)
 
     case NIF.data_common_issue_step(centers, target, at_least, outcomes) do
       {:probe, center, issue} ->
-        case fetch_center_issue(center, issue, opts) do
+        case fetch_center_issue(center, issue, opts, Map.get(walks, center, %Distribution.Walk{})) do
           {:error, _reason} = error ->
             error
 
-          result ->
-            search_common_issue(centers, target, at_least, opts, [
-              {center, issue, issue_outcome(result), result} | asked
-            ])
+          {outcome, result, walk} ->
+            asked = [{center, issue, outcome, result} | asked]
+            walks = Map.put(walks, center, walk)
+            search_common_issue(centers, target, at_least, opts, asked, walks, first_failure || walk.failure)
         end
 
       {:selected, issue, _available} ->
-        {:ok, Map.new(issue_centers(centers), &{&1, issue_result(asked, &1, issue)})}
+        {:ok, Map.new(issue_centers(centers), &{&1, issue_result(asked, walks, &1, issue)})}
 
       :exhausted ->
-        absent = for center <- issue_centers(centers), absence = newest_absence(asked, center), do: absence
-        {:error, {:no_common_issue, absent}}
+        with nil <- first_failure && walk_failure(first_failure, opts) do
+          absent = for center <- issue_centers(centers), do: newest_absence(asked, walks, center)
+          {:error, {:no_common_issue, absent}}
+        end
 
       {:error, reason} when reason in [:no_issue_centers, :invalid_requirement] ->
         {:error, {:invalid_option, :common_issue}}
@@ -2255,51 +2315,87 @@ defmodule Sidereon.GNSS.Data do
     end
   end
 
-  defp fetch_center_issue(center, issue, opts) do
+  # The error that a failure ends the fetch with, or `nil` if it is recorded.
+  defp walk_failure(%{product: product} = attempt, opts) do
+    with {:absent, _info} <- center_failure(product.center, attempt, opts), do: nil
+  end
+
+  # The outcome of one question as the core's search names it, its result, and
+  # the walk after it.
+  defp fetch_center_issue(center, issue, opts, walk) do
     sample = if Keyword.has_key?(opts, :sample), do: opts[:sample] && to_string(opts[:sample])
 
     with {:ok, candidates} <- build_sp3_candidates(center, [issue], sample, not Keyword.has_key?(opts, :sample)) do
-      fetch_first_center_sp3(center, candidates, opts, {nil, []})
+      case walk_center(center, candidates, opts, walk) do
+        {:ok, contributor, sp3, walk} ->
+          {"available", {:ok, contributor, sp3}, walk}
+
+        {:absent, _failure, walk} ->
+          {"absent", {:absent, not_there(center, walk, length(candidates))}, walk}
+
+        {:error, attempt, walk} ->
+          with {:absent, _info} = result <- center_failure(center, attempt, opts), do: {"failed", result, walk}
+
+        {:error, _reason} = error ->
+          error
+      end
     end
   end
-
-  defp issue_outcome({:ok, _info, _sp3}), do: "available"
-
-  defp issue_outcome({:absent, %AbsentCenter{reason: reason}}),
-    do: if(NIF.data_center_absence_is_failure(reason), do: "failed", else: "absent")
 
   defp issue_centers(centers) do
     Enum.filter(centers, fn center -> match?({:ok, %{issues: [_ | _]}}, center_entry(center)) end)
   end
 
-  # The answer for the selected issue; a center that failed is not asked again,
-  # and one that does not catalog the issue has no candidate for it.
-  defp issue_result(asked, center, issue) do
+  # The answer for the selected issue. A center that has it not is absent with its
+  # failure, if it had one, and one that does not catalog the issue has no
+  # candidate for it.
+  defp issue_result(asked, walks, center, issue) do
     answers = for {^center, asked_issue, outcome, result} <- asked, do: {asked_issue, outcome, result}
 
     case List.keyfind(answers, issue, 0) || List.keyfind(answers, "failed", 1) do
-      {_issue, _outcome, result} -> result
-      nil -> {:absent, %AbsentCenter{center: center, reason: "no_candidate"}}
+      {_issue, outcome, result} when outcome in ["available", "failed"] -> result
+      answer -> {:absent, recorded_failure(walks, center) || issue_absence(answer, center)}
     end
   end
 
-  defp newest_absence(asked, center) do
-    case for {^center, _issue, _outcome, result} <- Enum.reverse(asked), do: result do
-      [] ->
-        %AbsentCenter{center: center, reason: "no_candidate"}
+  defp issue_absence({_issue, _outcome, {:absent, info}}, _center), do: info
+  defp issue_absence(nil, center), do: %AbsentCenter{center: center, reason: "no_candidate"}
 
-      results ->
-        Enum.find_value(results, fn
-          {:absent, info} -> info
-          {:ok, _info, _sp3} -> nil
-        end)
+  defp newest_absence(asked, walks, center) do
+    absences = for {^center, _issue, outcome, {:absent, info}} <- Enum.reverse(asked), do: {outcome, info}
+
+    case List.keyfind(absences, "failed", 0) do
+      {"failed", info} ->
+        info
+
+      nil ->
+        with nil <- recorded_failure(walks, center) do
+          case absences do
+            [{_outcome, info} | _] -> info
+            [] -> %AbsentCenter{center: center, reason: "no_candidate"}
+          end
+        end
+    end
+  end
+
+  # The first failure that the walk of a center went past.
+  defp recorded_failure(walks, center) do
+    case walks do
+      %{^center => %{failure: %{} = failure}} -> absent_center(center, failure)
+      _none -> nil
     end
   end
 
   defp fetch_center_sp3(center, target, opts) do
     case sp3_candidates(center, target, opts) do
       {:ok, candidates} ->
-        fetch_first_center_sp3(center, candidates, opts, {nil, []})
+        case walk_center(center, candidates, opts, %Distribution.Walk{}) do
+          {:ok, contributor, sp3, _walk} -> {:ok, contributor, sp3}
+          {:absent, nil, walk} -> {:absent, not_there(center, walk, length(candidates))}
+          {:absent, failure, _walk} -> center_failure(center, failure, opts)
+          {:error, attempt, _walk} -> center_failure(center, attempt, opts)
+          {:error, _reason} = error -> error
+        end
 
       {:error, {:unsupported_product, reason} = error} ->
         if catalog_era_unavailable?(center, target, reason) do
@@ -2330,95 +2426,55 @@ defmodule Sidereon.GNSS.Data do
 
   defp catalog_era_unavailable?(_center, _target, _reason), do: false
 
-  defp fetch_first_center_sp3(center, [], _opts, {nil, []}),
-    do: {:absent, %AbsentCenter{center: center, reason: "no_candidate"}}
+  # The walk of one center over `candidates`, after those that `walk` had before.
+  defp walk_center(center, candidates, opts, walk) do
+    with {:ok, result, walk} <- Distribution.walk_candidates(candidates, exact_sp3_opts(opts), walk) do
+      [%{product: product} = attempt | _] = walk.attempts
 
-  defp fetch_first_center_sp3(center, [], _opts, {{filename, pattern, candidate_url, reason}, _attempts}),
-    do: {:absent, absent_center(center, filename, pattern, candidate_url, reason)}
+      case SP3.load(result.path) do
+        {:ok, sp3} ->
+          {filename, pattern} = contributor_candidate(product, result.provenance)
 
-  defp fetch_first_center_sp3(center, [product | rest], opts, {_last, attempts}) do
-    with {:ok, filename} <- canonical_filename(product),
-         {:ok, candidate_url} <- archive_url(product) do
-      fetch_sp3_candidate(center, product, rest, opts, attempts, filename, candidate_url)
+          {:ok,
+           %Contributor{
+             center: center,
+             filename: filename,
+             date: product.date,
+             issue: product.issue,
+             pattern: pattern,
+             artifact_identity: artifact_identity(result.provenance),
+             acquisition: acquisition_facts(result.provenance, Distribution.walk_failures(walk))
+           }, sp3, walk}
+
+        {:error, reason} ->
+          {:error, %{attempt | reason: {:product_validation_failed, reason}}, walk}
+      end
     end
   end
 
-  defp fetch_sp3_candidate(center, product, rest, opts, attempts, filename, candidate_url) do
-    case Distribution.acquire_catalog_product(product, exact_sp3_opts(opts)) do
-      {:ok, result} ->
-        case SP3.load(result.path) do
-          {:ok, sp3} ->
-            {contributor_filename, contributor_pattern} = contributor_candidate(product, result.provenance)
-
-            {:ok,
-             %Contributor{
-               center: center,
-               filename: contributor_filename,
-               date: product.date,
-               issue: product.issue,
-               pattern: contributor_pattern,
-               artifact_identity: artifact_identity(result.provenance),
-               acquisition: acquisition_facts(result.provenance, Enum.reverse(attempts))
-             }, sp3}
-
-          {:error, reason} ->
-            center_failure(center, product, filename, candidate_url, {:product_validation_failed, reason}, opts)
-        end
-
-      {:error, reason, source_failures} ->
-        url = source_failures |> Enum.map(& &1.url) |> Enum.find(candidate_url, &is_binary/1)
-
-        if absent_reason?(reason) do
-          fetch_first_center_sp3(
-            center,
-            rest,
-            opts,
-            {{filename, product.pattern || "canonical", url, reason}, Enum.reverse(source_failures, attempts)}
-          )
-        else
-          center_failure(center, product, filename, url, reason, opts)
-        end
-
-      {:error, :offline_cache_miss} ->
-        fetch_first_center_sp3(
-          center,
-          rest,
-          opts,
-          {
-            {filename, product.pattern || "canonical", candidate_url, :offline_cache_miss},
-            [candidate_attempt(:offline_cache_miss, candidate_url) | attempts]
-          }
-        )
-
-      {:error, {:product_not_published, 404, _} = reason} ->
-        fetch_first_center_sp3(
-          center,
-          rest,
-          opts,
-          {
-            {filename, product.pattern || "canonical", candidate_url, reason},
-            [candidate_attempt(reason, candidate_url) | attempts]
-          }
-        )
-
-      {:error, reason} ->
-        center_failure(center, product, filename, candidate_url, reason, opts)
+  # A center without a product and without a failure, after `count` candidates.
+  defp not_there(center, walk, count) do
+    case Distribution.walk_absence(walk, count) do
+      nil -> %AbsentCenter{center: center, reason: "no_candidate"}
+      attempt -> absent_center(center, attempt)
     end
   end
-
-  defp absent_reason?(:offline_cache_miss), do: true
-  defp absent_reason?({:product_not_published, 404, _url}), do: true
-  defp absent_reason?(_reason), do: false
 
   # What the failure of one center does to the fetch over several. A refusal of
-  # the caller's own options ends it with either policy.
-  defp center_failure(center, product, filename, url, reason, opts) do
-    if Keyword.get(opts, :on_center_error, :stop) == :record and not configuration_error?(reason),
-      do: {:absent, absent_center(center, filename, product.pattern || "canonical", url, reason)},
-      else: {:error, reason}
+  # the caller's own options and a failure of the caller's own cache end it with
+  # either policy.
+  defp center_failure(center, %{reason: reason} = attempt, opts) do
+    if Keyword.get(opts, :on_center_error, :stop) == :record and not configuration_error?(reason) and
+         not Distribution.own_host_failure?(reason),
+       do: {:absent, absent_center(center, attempt)},
+       else: {:error, reason}
   end
 
-  defp configuration_error?({type, _detail}), do: type in [:invalid_option, :unsupported_product, :unknown_center]
+  # A source that does not carry the product is none.
+  defp configuration_error?({:unsupported_product, _detail} = reason),
+    do: Distribution.describe_failure(reason).type != "unsupported_distribution"
+
+  defp configuration_error?({type, _detail}), do: type in [:invalid_option, :unknown_center]
   defp configuration_error?({:http_client_failure, :invalid_option, _url}), do: true
   defp configuration_error?(_reason), do: false
 
@@ -2521,7 +2577,7 @@ defmodule Sidereon.GNSS.Data do
     }
   end
 
-  defp acquisition_facts(provenance, prior_attempts) do
+  defp acquisition_facts(provenance, attempts) do
     %AcquisitionFacts{
       retrieved_at: provenance.retrieved_at,
       cache_hit: provenance.cache_hit,
@@ -2529,42 +2585,9 @@ defmodule Sidereon.GNSS.Data do
       final_url: provenance.final_url,
       etag: provenance.etag,
       last_modified: provenance.last_modified,
-      attempts: prior_attempts ++ provenance.attempts
+      attempts: attempts
     }
   end
-
-  defp candidate_attempt(reason, url) do
-    {type, message, status, detail} = candidate_failure(reason)
-
-    %Distribution.SourceFailure{
-      source: :direct,
-      error_type: type,
-      message: message,
-      url: url,
-      status: status,
-      detail: detail
-    }
-  end
-
-  # A candidate's failure as one of the classified cases, or as
-  # `:unclassified_failure` with the inspected reason as its detail. A status
-  # outside 100-599 is no HTTP status, so that failure is the transport's.
-  defp candidate_failure(:offline_cache_miss), do: {:offline_cache_miss, "offline_cache_miss", nil, nil}
-
-  defp candidate_failure({:not_found_on_archive, _url}), do: {:product_not_published, "product_not_published", 404, nil}
-
-  defp candidate_failure({:product_not_published, status, _url}) when status in 100..599,
-    do: {:product_not_published, "product_not_published", status, nil}
-
-  defp candidate_failure({:checksum_mismatch, _expected, _got}), do: {:checksum_mismatch, "checksum_mismatch", nil, nil}
-
-  defp candidate_failure({:http_status, status, _url}) when status in 100..599,
-    do: {:http_status, "http_status", status, nil}
-
-  defp candidate_failure({:http_status, status, _url}) when is_integer(status),
-    do: {:transport, "transport:http_#{status}", nil, nil}
-
-  defp candidate_failure(reason), do: {:unclassified_failure, inspect(reason), nil, inspect(reason)}
 
   defp contributor_to_map(%Contributor{} = contributor) do
     %{
@@ -2583,27 +2606,12 @@ defmodule Sidereon.GNSS.Data do
     }
   end
 
-  # An attempt as a shared record states it: the failure in the shared
-  # vocabulary, and the detail only for an unclassified failure.
+  # An attempt as a shared record states it, with the detail only of a failure
+  # that has one.
   defp shared_attempt(attempt) do
-    attempt = Map.update!(attempt, :error_type, &shared_failure_spelling/1)
-    if attempt.error_type == "unclassified_failure", do: attempt, else: Map.delete(attempt, :detail)
+    attempt = Map.update!(attempt, :error_type, &Distribution.failure_name/1)
+    if attempt.error_type in @detailed_failures, do: attempt, else: Map.delete(attempt, :detail)
   end
-
-  # This binding's failure atoms that the shared vocabulary spells otherwise.
-  @shared_failure_spellings %{
-    transport: "transport_failure",
-    decompression_failed: "decompression_failure",
-    product_validation_failed: "product_validation_failure",
-    cache_read_failed: "cache_read_failure",
-    cache_write_failed: "cache_write_failure"
-  }
-
-  # A failure as the shared vocabulary spells it.
-  defp shared_failure_spelling(type) when is_atom(type),
-    do: Map.get(@shared_failure_spellings, type, Atom.to_string(type))
-
-  defp shared_failure_spelling(type), do: type
 
   # The retrieval time as a shared record states it: the UTC instant in ISO
   # 8601 with a `+00:00` offset, and microseconds only when there are any.
@@ -2657,7 +2665,7 @@ defmodule Sidereon.GNSS.Data do
     seconds <> fraction <> sign <> hours_minutes <> offset_seconds
   end
 
-  # The merge policy as a schema 3 record states it, in the layout the
+  # The merge policy as a record states it from schema 3, in the layout the
   # Python package shares: policy schema 2, the target interval under
   # `target_epoch_interval_s`, `nil` systems for no filter and an empty
   # precedence list for a combining rule.
@@ -2681,7 +2689,7 @@ defmodule Sidereon.GNSS.Data do
     }
   end
 
-  # A schema 3 record's contributors and policy, in the shared layout, read
+  # The contributors and policy of a record from schema 3, in the shared layout, read
   # into the layout schema 1 and 2 records carry, which the rest of the
   # verification reads.
   defp persisted_layout(contributors, policy, schema_version) when schema_version < 3, do: {:ok, contributors, policy}
@@ -2814,7 +2822,7 @@ defmodule Sidereon.GNSS.Data do
 
   defp absent_to_map(%AbsentCenter{} = absent) do
     absent = Map.from_struct(absent)
-    if absent.reason == "unclassified", do: absent, else: Map.delete(absent, :detail)
+    if absent.reason in @detailed_failures, do: absent, else: Map.delete(absent, :detail)
   end
 
   defp merge_result_to_map(nil), do: nil
@@ -3004,8 +3012,8 @@ defmodule Sidereon.GNSS.Data do
     do: {:error, {:invalid_field, {:acquisition, index}}}
 
   # The acquisition-failure vocabulary of a schema 3 record, one spelling per
-  # case, which every interface writing the shared layout writes.
-  @shared_failure_types ~w(
+  # case. That format is closed; a schema 4 record has the names of the core.
+  @schema_3_failure_types ~w(
     authentication_required authentication_failed authorization_denied product_not_published retired_endpoint
     redirect_policy_failure malformed_url transport_failure http_client_failure http_status invalid_content_type
     error_document content_length_mismatch download_size_exceeded checksum_mismatch decompression_failure
@@ -3021,25 +3029,22 @@ defmodule Sidereon.GNSS.Data do
   )
 
   defp persisted_attempts(attempts, contributor_index, schema_version) do
-    # An unclassified failure, and its detail, exist from schema 3.
-    failure_types =
-      if schema_version >= 3,
-        do: @shared_failure_types,
-        else: (@shared_failure_types -- ["unclassified_failure"]) ++ @legacy_failure_types
+    failure_types = failure_types(schema_version)
 
     attempts
     |> Enum.with_index()
     |> Enum.reduce_while(:ok, fn {attempt, attempt_index}, :ok ->
       context = {:attempt, contributor_index, attempt_index}
 
-      unclassified = schema_version >= 3 and label_string(map_value(attempt, :error_type)) == "unclassified_failure"
-      fields = [:source, :error_type, :message, :url, :status] ++ if(unclassified, do: [:detail], else: [])
+      type = label_string(map_value(attempt, :error_type))
+      detailed = type in detailed_failures(schema_version)
+      fields = [:source, :error_type, :message, :url, :status] ++ if(detailed, do: [:detail], else: [])
 
       with {:ok, values} <- exact_fields(attempt, fields, context),
-           :ok <- if(unclassified, do: nonempty_binary(values.detail, {context, :detail}), else: :ok),
+           :ok <- if(detailed, do: failure_detail(type, values.detail, {context, :detail}), else: :ok),
            {:ok, _source} <- persisted_source(values.source),
            :ok <- failure_type(values.error_type, failure_types, context),
-           # A schema 3 record states the status of an HTTP-status failure.
+           # From schema 3 the status of an HTTP-status failure is stated.
            true <-
              (schema_version < 3 or label_string(values.error_type) != "http_status" or is_integer(values.status)) ||
                {:error, {:invalid_field, {context, :status}}},
@@ -3052,6 +3057,29 @@ defmodule Sidereon.GNSS.Data do
       end
     end)
   end
+
+  # An unclassified failure exists from schema 3.
+  defp failure_types(version) when version < 3,
+    do: (@schema_3_failure_types -- ["unclassified_failure"]) ++ @legacy_failure_types
+
+  defp failure_types(3), do: @schema_3_failure_types
+  defp failure_types(_version), do: for({type, _own_host} <- NIF.data_acquisition_failure_kinds(), do: type)
+
+  # The failures that state a detail.
+  defp detailed_failures(version) when version < 3, do: []
+  defp detailed_failures(3), do: ["unclassified_failure"]
+  defp detailed_failures(_version), do: @detailed_failures
+
+  defp failure_detail("transport_failure", detail, context) do
+    if is_binary(detail) and NIF.data_transport_failure_known(detail),
+      do: :ok,
+      else: {:error, {:invalid_field, context}}
+  end
+
+  defp failure_detail("http_client_failure", detail, context),
+    do: if(detail in Distribution.http_client_failures(), do: :ok, else: {:error, {:invalid_field, context}})
+
+  defp failure_detail(_type, detail, context), do: nonempty_binary(detail, context)
 
   defp failure_type(value, types, context) when is_atom(value) and not is_nil(value),
     do: failure_type(Atom.to_string(value), types, context)
@@ -3522,11 +3550,14 @@ defmodule Sidereon.GNSS.Data do
     absent
     |> Enum.with_index()
     |> Enum.reduce_while({:ok, []}, fn {entry, index}, {:ok, centers} ->
-      unclassified = schema_version >= 3 and map_value(entry, :reason) == "unclassified"
-      fields = [:center, :filename, :pattern, :reason, :url, :http_status] ++ if(unclassified, do: [:detail], else: [])
+      reason = map_value(entry, :reason)
+      # Schema 3 names it otherwise than an attempt.
+      detailed = if schema_version == 3, do: ["unclassified"], else: detailed_failures(schema_version)
+      detailed = reason in detailed
+      fields = [:center, :filename, :pattern, :reason, :url, :http_status] ++ if(detailed, do: [:detail], else: [])
 
       with {:ok, values} <- exact_fields(entry, fields, {:absent, index}),
-           :ok <- if(unclassified, do: nonempty_binary(values.detail, {:absent, index, :detail}), else: :ok),
+           :ok <- if(detailed, do: failure_detail(reason, values.detail, {:absent, index, :detail}), else: :ok),
            :ok <- nonempty_binary(values.center, {:absent, index, :center}),
            :ok <- optional_binary(values.filename, {:absent, index, :filename}),
            :ok <- optional_binary(values.pattern, {:absent, index, :pattern}),
@@ -3582,8 +3613,9 @@ defmodule Sidereon.GNSS.Data do
     end
   end
 
-  # A schema 3 absence is one of the six shared cases, each with the candidate
-  # fields it states. Earlier records may also carry the spellings written
+  # A schema 4 absence has a reason of the core, and one that names a failure the
+  # candidate it failed at. A schema 3 absence is one of the seven cases of that
+  # format. Earlier records may also carry the spellings written
   # before the shared vocabulary, a status as a canonical decimal suffix.
   defp verify_absence_reason(values, schema_version, context) when schema_version < 3 do
     legacy =
@@ -3594,21 +3626,24 @@ defmodule Sidereon.GNSS.Data do
     if legacy, do: :ok, else: {:error, {:invalid_field, {context, :reason}}}
   end
 
-  defp verify_absence_reason(values, _schema_version, context) do
+  defp verify_absence_reason(values, schema_version, context) do
+    reasons =
+      if schema_version == 3,
+        do: ~w(no_candidate catalog_unavailable offline_cache_miss product_not_published checksum_mismatch http_status
+               unclassified),
+        else: NIF.data_center_absence_reasons()
+
     named = not is_nil(values.filename)
 
     consistent =
       case values.reason do
         reason when reason in ["no_candidate", "catalog_unavailable"] -> not named and is_nil(values.http_status)
         "offline_cache_miss" -> named and is_nil(values.http_status)
-        "product_not_published" -> named
-        "checksum_mismatch" -> named
         "http_status" -> named and is_integer(values.http_status)
-        "unclassified" -> named
-        _other -> false
+        _failure -> named
       end
 
-    if consistent, do: :ok, else: {:error, {:invalid_field, {context, :reason}}}
+    if values.reason in reasons and consistent, do: :ok, else: {:error, {:invalid_field, {context, :reason}}}
   end
 
   defp legacy_status_reason?(reason) do
@@ -3687,7 +3722,7 @@ defmodule Sidereon.GNSS.Data do
 
   defp verify_merge_result(_report, _source_count), do: {:error, {:invalid_field, :merge_result}}
 
-  defp persisted_schema_version(version) when version in [1, 2, 3], do: {:ok, version}
+  defp persisted_schema_version(version) when version in [1, 2, 3, 4], do: {:ok, version}
   defp persisted_schema_version(_version), do: {:error, {:invalid_field, :schema_version}}
 
   # --- What a merge did not write, its continuity and its provenance --------
@@ -6800,36 +6835,32 @@ defmodule Sidereon.GNSS.Data do
     end
   end
 
-  defp absent_center(center, filename, pattern, candidate_url, reason) do
-    {reason_text, detail} = absence_reason(reason)
+  # The candidate a center failed at, or that it does not have, and why.
+  defp absent_center(center, %{product: product, source: source, reason: reason}) do
+    failure = Distribution.describe_failure(reason)
 
     %AbsentCenter{
       center: center,
-      filename: filename,
-      pattern: pattern,
-      reason: reason_text,
-      url: candidate_url,
-      http_status: absence_status(reason),
-      detail: detail
+      filename: with({:ok, filename} <- canonical_filename(product), do: filename),
+      pattern: product.pattern || "canonical",
+      reason: failure.type,
+      url: failure.url || source_url(product, source),
+      http_status: failure.http_status,
+      detail: failure.detail
     }
   end
 
-  # The HTTP status an absence states, only where it is one (100-599).
-  defp absence_status({:not_found_on_archive, _url}), do: 404
+  # The address of a product at the source that was asked, for a failure without one.
+  defp source_url(product, :nasa_cddis) do
+    with {:ok, identity} <- Distribution.identity(product),
+         {:ok, url} <- Distribution.cddis_url(identity) do
+      url
+    else
+      _error -> source_url(product, :direct)
+    end
+  end
 
-  defp absence_status({type, status, _url}) when type in [:product_not_published, :http_status] and status in 100..599,
-    do: status
-
-  defp absence_status(_reason), do: nil
-
-  # The shared absence vocabulary, with a detail only for an unclassified
-  # failure; the status is in the record's `http_status`.
-  defp absence_reason(:offline_cache_miss), do: {"offline_cache_miss", nil}
-  defp absence_reason({:not_found_on_archive, _}), do: {"product_not_published", nil}
-  defp absence_reason({:product_not_published, status, _}) when status in 100..599, do: {"product_not_published", nil}
-  defp absence_reason({:checksum_mismatch, _, _}), do: {"checksum_mismatch", nil}
-  defp absence_reason({:http_status, status, _}) when status in 100..599, do: {"http_status", nil}
-  defp absence_reason(reason), do: {"unclassified", inspect(reason)}
+  defp source_url(product, _source), do: with({:ok, url} <- archive_url(product), do: url)
 
   defp truthy?(value), do: value in [true, "true", "1", 1]
 
