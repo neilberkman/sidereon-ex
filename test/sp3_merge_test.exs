@@ -4,6 +4,7 @@ defmodule Sidereon.GNSS.SP3MergeTest do
   alias Sidereon.GNSS.SP3
   alias Sidereon.Test.CoreGolden
 
+  @five_minute_sp3 Path.join(__DIR__, "fixtures/sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3")
   @daily_sp3 Path.join(__DIR__, "fixtures/sp3/GBM_BDS_C21_C08_trim.sp3")
 
   # Build a single-epoch SP3-c buffer from explicit
@@ -130,6 +131,36 @@ defmodule Sidereon.GNSS.SP3MergeTest do
     {:ok, writer_derived} = SP3.parse(text)
     writer_derived
   end
+
+  # The 300 s product as a 900 s one, with every position moved by 0.2 m along X.
+  defp every_third_epoch_displaced(product) do
+    {:ok, text} = SP3.to_sp3_string(product)
+
+    {lines, _epoch} =
+      text
+      |> String.split("\n", trim: true)
+      |> Enum.flat_map_reduce(-1, fn line, epoch ->
+        epoch = if String.starts_with?(line, "* "), do: epoch + 1, else: epoch
+
+        cond do
+          line == "EOF" -> {[line], epoch}
+          epoch > 0 and rem(epoch, 3) > 0 -> {[], epoch}
+          true -> {[displaced_line(line)], epoch}
+        end
+      end)
+
+    {:ok, displaced} = SP3.parse(Enum.join(lines, "\n") <> "\n")
+    displaced
+  end
+
+  defp displaced_line("## " <> _ = line), do: String.replace(line, "  300.00000000", "  900.00000000")
+
+  defp displaced_line(<<"P", satellite::binary-size(3), x_field::binary-size(14), rest::binary>>) do
+    x_km = x_field |> String.trim() |> String.to_float()
+    "P" <> satellite <> fmt(x_km + 0.0002) <> rest
+  end
+
+  defp displaced_line(line), do: line
 
   describe "merge/2" do
     test "union coverage: merged product covers a satellite a center is missing" do
@@ -481,6 +512,46 @@ defmodule Sidereon.GNSS.SP3MergeTest do
                  orbit_class: :meo_gnss,
                  residual_tolerance_m: nil
                )
+    end
+
+    test "a verdict holds the report of its check, and both names of the samples not judged" do
+      fine = SP3.load!(@five_minute_sp3)
+      coarse = every_third_epoch_displaced(fine)
+
+      [usual, stated] =
+        for tolerance <- [[], [base_m: 0.5]] do
+          checks = [orbit_residual_tolerance: tolerance]
+
+          assert {:ok, product, merge} =
+                   SP3.merge([coarse, fine],
+                     combine: :precedence,
+                     min_agree: 1,
+                     systems: [:gps],
+                     verify_continuity: checks
+                   )
+
+          epochs = SP3.epochs_j2000_seconds(product)
+          {from, through} = {List.first(epochs), List.last(epochs)}
+
+          assert {:ok, alone} = SP3.check_continuity(product, checks)
+          assert {:ok, verdict} = SP3.continuity_verdict(product, from, through, checks)
+          assert verdict.report == alone
+          assert verdict.all_defects == alone.defects
+          assert verdict.all_splices == []
+          assert verdict.influencing_untested == verdict.untested_influencing
+
+          assert {:ok, merge_verdict} = SP3.merge_continuity_verdict(merge, from, through)
+          assert merge_verdict.report == merge.continuity
+          assert merge_verdict.all_defects == merge.continuity.defects
+          assert merge_verdict.all_splices == merge.continuity.splices
+          assert merge_verdict.influencing_untested == merge_verdict.untested_influencing
+          assert Map.drop(merge.continuity, [:violations, :splices]) == alone
+
+          length(alone.defects)
+        end
+
+      assert usual > 0
+      assert stated == 0
     end
 
     test "the merge continuity report names each splice's cells, contributors and measurements" do
