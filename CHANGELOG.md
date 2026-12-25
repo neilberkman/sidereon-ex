@@ -46,7 +46,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   It accepts a product of a center with separate issues from a local file or from
   bytes in memory, and the compression `unix_compress` of such a product. The reports
   that earlier versions write are accepted as before, those with the address that the
-  catalog had for `cod` before 0.33.0 included. A refusal names `:original_url`,
+  catalog had for `cod` before 0.33.0 included, with one exception: a stored report
+  whose final address has a host in upper case or a tab, which 4.7.0 could write after
+  a redirect to such an address, is refused now. A refusal names `:original_url`,
   `:compression` or `:distribution_source` where it named `:catalog`.
 - Downloads from the FTP archive of the center `wum_nrt`, and `Sidereon.GNSS.FtpClient`:
   - The data connection goes to the address of the control connection. It went to the

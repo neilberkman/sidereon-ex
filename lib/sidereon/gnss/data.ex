@@ -5705,7 +5705,7 @@ defmodule Sidereon.GNSS.Data do
 
   defp public_url(_value, field), do: {:error, {:invalid_field, field}}
 
-  # Whether an address is written as this library writes it: scheme and host in
+  # Whether an address has the one plain form: scheme and host in
   # lower case, a port only as its plain number, no user information, query,
   # fragment, tab or line break.
   defp plain_http_url?(value) do
