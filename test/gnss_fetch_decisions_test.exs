@@ -626,6 +626,43 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
       assert {:error, {:no_common_issue, [%{reason: "http_status"}, %{reason: "http_status"}]}} =
                Data.fetch_merged_sp3(@target, centers, [on_center_error: :record] ++ none)
     end
+
+    # igs_ult lacks 0600, and its walk ends at 0000. esa_ult has 0600, which is selected.
+    for {name, second, older, expected} <- [
+          {"after an absence", {:ok, 404, [], ""}, {:ok, 400, [], ""}, {"http_status", 400}},
+          {"after a failure it went past", {:ok, 503, [], ""}, :no_product, {"product_validation_failure", nil}}
+        ] do
+      @tag second: second, older: older, expected: expected
+      test "a center states the failure that ended its walk #{name}", %{tmp_dir: root} = context do
+        older = if context.older == :no_product, do: {:ok, 200, [], :zlib.gzip("no product")}, else: context.older
+
+        client =
+          client_for(fn url, file ->
+            cond do
+              file.analysis_center == "esa_ult" and file.issue == "0600" -> {:ok, 200, [], ultra(file)}
+              file.analysis_center == "esa_ult" -> {:ok, 404, [], ""}
+              String.contains?(url, @archive_host) -> context.second
+              file.issue == "0600" -> {:ok, 404, [], ""}
+              true -> older
+            end
+          end)
+
+        # With a common issue, and with the newest issue of each center.
+        for {name, search} <- [{"all", [common_issue: :all]}, {"newest", []}] do
+          opts = search ++ @both ++ walk_opts(Path.join(root, name), client)
+          record = [on_center_error: :record] ++ opts
+          assert {:ok, _merged, report} = Data.fetch_merged_sp3(@target, [:igs_ult, :esa_ult], record)
+          assert [%{center: "esa_ult", issue: "0600"}] = report.contributors
+          assert [%{center: "igs_ult", filename: filename, url: url} = absent] = report.absent
+          assert {absent.reason, absent.http_status} == context.expected
+          assert filename =~ "20261930000" and url =~ "20261930000"
+          assert :ok = report |> stored() |> Data.verify_merge_report()
+
+          assert {:error, reason} = Data.fetch_merged_sp3(@target, [:igs_ult, :esa_ult], opts)
+          assert Distribution.describe_failure(reason).type == absent.reason
+        end
+      end
+    end
   end
 
   # --- common issue ---------------------------------------------------------

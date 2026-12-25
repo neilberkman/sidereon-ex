@@ -273,9 +273,9 @@ defmodule Sidereon.GNSS.Data do
     `http_status` is its HTTP status if it has one, and `detail` is that of the
     description, such as `"timeout"` for a transport failure, or `nil`.
 
-    A center that several candidates were tried for states the first failure, or its
-    oldest candidate if no source failed. A failure of the own cache has no reason
-    here: it ends the fetch.
+    A center that several candidates were tried for states the failure that ended its
+    walk, else the first failure, or its oldest candidate if no source failed. A
+    failure of the own cache has no reason here: it ends the fetch.
     """
     @enforce_keys [:center, :reason]
     defstruct [:center, :filename, :pattern, :reason, :url, :http_status, :detail]
@@ -1834,10 +1834,11 @@ defmodule Sidereon.GNSS.Data do
       count. The rule above holds for each center over the whole search: a center at
       which one source failed and another does not have the issue is without this issue
       and is asked for the older ones. If it does not have the selected issue, it is
-      absent with its first failure as the reason. `:all` leaves out centers whose walk
-      ended with a failure and was recorded. Without a common issue the result is the
-      first failure with `:stop`, and else `{:error, {:no_common_issue, absent}}` with
-      the first failure or the newest absence of each center.
+      absent with the failure that ended its walk as the reason, or else with its first
+      failure. `:all` leaves out centers whose walk ended with a failure and was
+      recorded. Without a common issue the result is the first failure with `:stop`,
+      and else `{:error, {:no_common_issue, absent}}` with the same failure or the
+      newest absence of each center.
   """
   @option_keys @merged_sp3_keys
   def fetch_merged_sp3(target, centers, opts \\ [])
@@ -2352,9 +2353,9 @@ defmodule Sidereon.GNSS.Data do
   defp issue_result(asked, walks, center, issue) do
     answers = for {^center, asked_issue, outcome, result} <- asked, do: {asked_issue, outcome, result}
 
-    case List.keyfind(answers, issue, 0) || List.keyfind(answers, "failed", 1) do
-      {_issue, outcome, result} when outcome in ["available", "failed"] -> result
-      answer -> {:absent, recorded_failure(walks, center) || issue_absence(answer, center)}
+    case List.keyfind(answers, issue, 0) do
+      {_issue, "available", result} -> result
+      answer -> {:absent, search_failure(asked, walks, center) || issue_absence(answer, center)}
     end
   end
 
@@ -2362,26 +2363,20 @@ defmodule Sidereon.GNSS.Data do
   defp issue_absence(nil, center), do: %AbsentCenter{center: center, reason: "no_candidate"}
 
   defp newest_absence(asked, walks, center) do
-    absences = for {^center, _issue, outcome, {:absent, info}} <- Enum.reverse(asked), do: {outcome, info}
+    absences = for {^center, _issue, "absent", {:absent, info}} <- Enum.reverse(asked), do: info
 
-    case List.keyfind(absences, "failed", 0) do
-      {"failed", info} ->
-        info
-
-      nil ->
-        with nil <- recorded_failure(walks, center) do
-          case absences do
-            [{_outcome, info} | _] -> info
-            [] -> %AbsentCenter{center: center, reason: "no_candidate"}
-          end
-        end
-    end
+    search_failure(asked, walks, center) || List.first(absences) ||
+      %AbsentCenter{center: center, reason: "no_candidate"}
   end
 
-  # The first failure that the walk of a center went past.
-  defp recorded_failure(walks, center) do
-    case walks do
-      %{^center => %{failure: %{} = failure}} -> absent_center(center, failure)
+  # The failure that ended the walk of a center, or else the first one that the walk
+  # went past.
+  defp search_failure(asked, walks, center) do
+    ended = for {^center, _issue, "failed", {:absent, info}} <- asked, do: info
+
+    case {ended, walks} do
+      {[info | _], _walks} -> info
+      {[], %{^center => %{failure: %{} = failure}}} -> absent_center(center, failure)
       _none -> nil
     end
   end
