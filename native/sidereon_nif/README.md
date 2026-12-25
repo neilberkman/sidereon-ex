@@ -5,7 +5,7 @@ project version for the GitHub release URL and the archive names. Consumers
 with a matching `checksum-Elixir.Sidereon.NIF.exs` download and verify the
 archives for supported targets. Source checkouts and packages with a missing
 or stale checksum build from source. The crate uses `sidereon` and
-`sidereon-core` 4.8.0 and `trust-region-least-squares` 0.15.0 from crates.io.
+`sidereon-core` 4.9.0 and `trust-region-least-squares` 0.15.0 from crates.io.
 
 To force a local source build, the consuming application must activate
 Sidereon's optional Rustler dependency:
@@ -13,7 +13,7 @@ Sidereon's optional Rustler dependency:
 ```elixir
 def deps do
   [
-    {:sidereon, "~> 4.8"},
+    {:sidereon, "~> 4.9"},
     {:rustler, ">= 0.0.0", optional: true}
   ]
 end

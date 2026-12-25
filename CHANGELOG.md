@@ -6,8 +6,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.9.0] - 2026-12-24
+
 ### Changed
 
+- Two outputs contain the engine version and change with 4.9.0 for identical
+  inputs: the scenario results (`engine_version` and, through it,
+  `determinism_fingerprint`), and the default NTRIP `User-Agent`, now
+  `sidereon/4.9.0`.
+- The engine dependencies are `sidereon` 4.9.0, `sidereon-core` 4.9.0 and
+  `trust-region-least-squares` 0.15.0.
 - The continuity checks choose the built-in orbit limits of a Galileo satellite by the
   orbit its samples show, not by its number alone. If the samples of E14 or E18 show one
   orbit without published limits, no sample passes, and those without a finding are
