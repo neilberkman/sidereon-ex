@@ -6,6 +6,36 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- A cache file that is there and cannot be read is `{:cache_read_failed, {:read, path, reason}}`
+  in `Sidereon.GNSS.Data.fetch/2`, `fetch_dted/3`, `fetch_space_weather/1`,
+  `fetch_celestrak_gp/3`, `fetch_constellation/3` and `fetch_navcen_constellation_status/1`.
+  It was `{:cache_not_writable, {:read, path, reason}}`. `:cache_not_writable` is now only a
+  cache that cannot be written. `Sidereon.GNSS.Distribution.describe_failure/1` names the new
+  reason `"cache_read_failure"`; the old one was `"unclassified_failure"`.
+
+### Fixed
+
+- `Sidereon.GNSS.Data.fetch_merged_sp3/3`: a product that was committed to the cache, or
+  found there, and then cannot be read is `{:cache_read_failed, filename}` and ends the
+  fetch with either value of `:on_center_error`, as documented. It was a
+  `:product_validation_failed` of the center, which `on_center_error: :record` listed as
+  absent. A file that has changed since its checksum was verified is such a failure too.
+- A delivered product that does not parse is a rejected attempt in the walk of its center.
+  If an earlier source does not have the candidate, the walk goes on to the next one, as
+  for any other wrong content. Before, the center ended there, and
+  `verify_merge_report/1` could refuse the report if there was an earlier failure.
+- A provenance sidecar or a marker of a missing terrain tile that cannot be read is a
+  `:cache_read_failed`. It counted as missing: the result was `:offline_cache_miss` with
+  `offline: true`, and a new download otherwise. A sidecar that is JSON but no object
+  counts as missing; a list, a number or a text raised.
+- An entry of the exact cache in the layout of earlier versions is no longer taken for
+  missing if its path cannot be read.
+- `fetch_space_weather/1`, `fetch_celestrak_gp/3`, `fetch_constellation/3` and
+  `fetch_navcen_constellation_status/1` read a cached file once and return the content
+  whose checksum they verified. They read it a second time after the check.
+
 ## [4.12.0] - 2026-12-25
 
 ### Added
