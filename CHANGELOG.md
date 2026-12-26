@@ -6,8 +6,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.13.0] - 2026-12-26
+
 ### Changed
 
+- Two outputs contain the engine version and change with 4.13.0 for identical
+  inputs: the scenario results (`engine_version` and, through it,
+  `determinism_fingerprint`), and the default NTRIP `User-Agent`, now
+  `sidereon/4.13.0`.
+- The engine dependencies are `sidereon` 4.13.0, `sidereon-core` 4.13.0 and
+  `trust-region-least-squares` 0.15.0.
 - A cache file that is there and cannot be read is `{:cache_read_failed, {:read, path, reason}}`
   in `Sidereon.GNSS.Data.fetch/2`, `fetch_dted/3`, `fetch_space_weather/1`,
   `fetch_celestrak_gp/3`, `fetch_constellation/3` and `fetch_navcen_constellation_status/1`.
