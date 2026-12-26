@@ -104,7 +104,8 @@ defmodule Sidereon.GNSS.LoginSessionTest do
   end
 
   test "a cookie that ends during the call is not sent again", context do
-    client = archive(attributes: "Path=/; Secure; Max-Age=2")
+    # Only the first one ends during the call, however long the call takes.
+    client = archive(attributes: &if(&1 == 1, do: "Path=/; Secure; Max-Age=2", else: "Path=/; Secure"))
     parent = self()
 
     slow = fn url, opts ->
@@ -282,6 +283,7 @@ defmodule Sidereon.GNSS.LoginSessionTest do
         url == @callback_url ->
           Process.put(:left, opts[:files])
           attributes = Keyword.get(opts, :attributes, "Path=/; Secure")
+          attributes = if is_function(attributes), do: attributes.(logins()), else: attributes
           redirect(Process.get(:wanted), [{"set-cookie", "s=session-secret#{logins()}; #{attributes}"}])
 
         not String.starts_with?(url, @archive) ->
