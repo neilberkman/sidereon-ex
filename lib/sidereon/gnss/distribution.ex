@@ -736,6 +736,15 @@ defmodule Sidereon.GNSS.Distribution do
   end
 
   @doc false
+  # The walk after the product that it gave last was rejected for `reason`. Go on
+  # with `walk_candidates/3`, without further candidates if there are none.
+  @spec reject_product(Walk.t(), error_reason()) :: Walk.t()
+  def reject_product(%Walk{attempts: [%{outcome: nil} = attempt | earlier]} = walk, reason) do
+    attempt = %{attempt | reason: reason, outcome: source_outcome(attempt.source, reason)}
+    %{walk | attempts: [attempt | earlier]}
+  end
+
+  @doc false
   # The failures of a walk, in the order of the attempts.
   @spec walk_failures(Walk.t()) :: [SourceFailure.t()]
   def walk_failures(%Walk{attempts: attempts}),
@@ -743,7 +752,7 @@ defmodule Sidereon.GNSS.Distribution do
 
   @doc false
   # The same with the attempt that says why there is no product. The walk has it
-  # already, except for a product that was delivered and cannot be read.
+  # already, except for a candidate that was refused before a source was asked.
   @spec walk_failures(Walk.t(), Walk.Attempt.t()) :: [SourceFailure.t()]
   def walk_failures(%Walk{attempts: attempts} = walk, %Walk.Attempt{} = stated) do
     if stated in attempts, do: walk_failures(walk), else: walk_failures(walk) ++ [attempt_failure(stated)]
@@ -1923,18 +1932,23 @@ defmodule Sidereon.GNSS.Distribution do
         {:ok, files, false}
 
       :miss ->
-        if File.exists?(path) do
-          {:ok,
-           %{
-             product: path,
-             archive: archive_path(path),
-             provenance: provenance_path(path),
-             product_bytes: nil,
-             archive_bytes: nil,
-             provenance_bytes: nil
-           }, true}
-        else
-          :miss
+        case File.stat(path) do
+          {:ok, _stat} ->
+            {:ok,
+             %{
+               product: path,
+               archive: archive_path(path),
+               provenance: provenance_path(path),
+               product_bytes: nil,
+               archive_bytes: nil,
+               provenance_bytes: nil
+             }, true}
+
+          {:error, :enoent} ->
+            :miss
+
+          {:error, _reason} ->
+            {:error, {:cache_read_failed, Path.basename(path)}}
         end
 
       {:error, _reason} ->

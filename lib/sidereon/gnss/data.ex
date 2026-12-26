@@ -8,6 +8,13 @@ defmodule Sidereon.GNSS.Data do
   another binding under the same root are verified by the same relative path and
   data-file digest.
 
+  A cache file that is there and cannot be read ends a fetch with
+  `{:error, {:cache_read_failed, reason}}`, and one that cannot be written with
+  `{:error, {:cache_not_writable, reason}}`. In the exact product cache, which the
+  fetches with `:sources` or several candidates use, an entry that cannot be read is
+  downloaded again. It is a `:cache_read_failed` with `offline: true` and if the
+  download fails. An entry that cannot be written there is a `:cache_write_failed`.
+
   Numeric modules do not fetch data. Fetch first, then pass the cached file or
   terrain root to the reader or solver.
 
@@ -40,6 +47,7 @@ defmodule Sidereon.GNSS.Data do
   alias Sidereon.Format.TLE
   alias Sidereon.GNSS.ArchiveCompression
   alias Sidereon.GNSS.ArchiveIngress
+  alias Sidereon.GNSS.CachedFile
   alias Sidereon.GNSS.Data.Catalog.CatalogError
   alias Sidereon.GNSS.Distribution
   alias Sidereon.GNSS.Distribution.ProductIdentity
@@ -853,11 +861,8 @@ defmodule Sidereon.GNSS.Data do
     default_max_age = if gp?, do: 7200, else: 86_400
 
     case classify_space_weather(path, Keyword.get(opts, :sha256), Keyword.get(opts, :max_age_s, default_max_age), opts) do
-      {:hit, _} ->
-        case File.read(path) do
-          {:ok, bytes} -> parse.(bytes)
-          {:error, reason} -> {:error, {:cache_not_writable, {:read, path, reason}}}
-        end
+      {:hit, bytes} ->
+        parse.(bytes)
 
       {:error, reason} ->
         {:error, reason}
@@ -1728,8 +1733,8 @@ defmodule Sidereon.GNSS.Data do
          {:ok, url} <- space_weather_archive_url(product),
          {protocol, _host, compression, _root_url} <- NIF.data_space_weather_source_entry() do
       case classify_space_weather(path, Keyword.get(opts, :sha256), Keyword.get(opts, :max_age_s, 86_400.0), opts) do
-        {:hit, _path} ->
-          SpaceWeather.load(path)
+        {:hit, bytes} ->
+          SpaceWeather.parse(bytes)
 
         {:absent, _} ->
           fetch_space_weather_on_miss(product, path, url, protocol, compression, opts)
@@ -1737,12 +1742,9 @@ defmodule Sidereon.GNSS.Data do
         {:unverified, _} ->
           fetch_space_weather_on_miss(product, path, url, protocol, compression, opts)
 
-        {:stale, _reason} ->
-          if truthy?(Keyword.get(opts, :offline)) do
-            SpaceWeather.load(path)
-          else
-            download_and_cache_space_weather(product, path, url, protocol, compression, opts)
-          end
+        # Only with network access: without it an old table is a hit.
+        {:stale, :expired} ->
+          download_and_cache_space_weather(product, path, url, protocol, compression, opts)
 
         {:error, reason} ->
           {:error, reason}
@@ -2237,7 +2239,7 @@ defmodule Sidereon.GNSS.Data do
          :ok <- verify_sha256(data, Keyword.get(opts, :sha256)),
          provenance = space_weather_provenance(product, url, protocol, compression, downloaded, data),
          :ok <- commit_file(path, data, provenance) do
-      SpaceWeather.load(path)
+      SpaceWeather.parse(data)
     end
   end
 
@@ -2479,11 +2481,11 @@ defmodule Sidereon.GNSS.Data do
 
   # The walk of one center over `candidates`, after those that `walk` had before.
   defp walk_center(center, candidates, opts, walk) do
-    with {:ok, result, walk} <- Distribution.walk_candidates(candidates, exact_sp3_opts(opts), walk) do
-      [%{product: product} = attempt | _] = walk.attempts
-
-      case SP3.load(result.path) do
+    with {:ok, result, walk} <- Distribution.walk_candidates(candidates, exact_sp3_opts(opts), walk),
+         {:ok, bytes} <- CachedFile.read_committed(result.path, result.provenance.sha256) do
+      case SP3.parse(bytes) do
         {:ok, sp3} ->
+          [%{product: product} | _] = walk.attempts
           {filename, pattern} = contributor_candidate(product, result.provenance)
 
           {:ok,
@@ -2497,8 +2499,9 @@ defmodule Sidereon.GNSS.Data do
              acquisition: acquisition_facts(result.provenance, Distribution.walk_failures(walk))
            }, sp3, walk}
 
+        # The walk goes on after it by the rule for every other rejected content.
         {:error, reason} ->
-          {:error, %{attempt | reason: {:product_validation_failed, reason}}, walk}
+          walk_center(center, [], opts, Distribution.reject_product(walk, {:product_validation_failed, reason}))
       end
     end
   end
@@ -6177,6 +6180,9 @@ defmodule Sidereon.GNSS.Data do
       {:ok, %{"status" => 404, "tile_id" => ^tile_id, "source_url" => ^url, "protocol" => ^protocol}} ->
         {:no_coverage, tile_id}
 
+      {:error, _reason} = error ->
+        error
+
       _ ->
         {:absent, nil}
     end
@@ -6220,54 +6226,54 @@ defmodule Sidereon.GNSS.Data do
   defp no_coverage_marker_path(path), do: path <> ".no_coverage.json"
 
   defp classify_data_file(path, expected_sha256) do
-    case File.read(path) do
+    case CachedFile.read(path) do
       {:ok, data} ->
         got = sha256(data)
 
         cond do
           is_binary(expected_sha256) and got == String.downcase(expected_sha256) ->
-            {:hit, path}
+            {:hit, data}
 
           is_binary(expected_sha256) ->
             {:stale, {:checksum_mismatch, String.downcase(expected_sha256), got}}
 
           true ->
-            classify_with_provenance(path, got)
+            classify_with_provenance(path, data, got)
         end
 
-      {:error, :enoent} ->
+      :absent ->
         {:absent, nil}
 
-      {:error, reason} ->
-        {:error, {:cache_not_writable, {:read, path, reason}}}
+      {:error, _reason} = error ->
+        error
     end
   end
 
   defp classify_space_weather(path, expected_sha256, max_age_s, opts) do
-    case File.read(path) do
+    case CachedFile.read(path) do
       {:ok, data} ->
         got = sha256(data)
 
         cond do
           is_binary(expected_sha256) and got == String.downcase(expected_sha256) ->
-            {:hit, path}
+            {:hit, data}
 
           is_binary(expected_sha256) ->
             {:error, {:checksum_mismatch, String.downcase(expected_sha256), got}}
 
           true ->
-            classify_space_weather_with_provenance(path, got, max_age_s, truthy?(Keyword.get(opts, :offline)))
+            classify_space_weather_with_provenance(path, data, got, max_age_s, truthy?(Keyword.get(opts, :offline)))
         end
 
-      {:error, :enoent} ->
+      :absent ->
         {:absent, nil}
 
-      {:error, reason} ->
-        {:error, {:cache_not_writable, {:read, path, reason}}}
+      {:error, _reason} = error ->
+        error
     end
   end
 
-  defp classify_space_weather_with_provenance(path, got, max_age_s, offline?) do
+  defp classify_space_weather_with_provenance(path, data, got, max_age_s, offline?) do
     case read_json(provenance_path(path)) do
       {:ok, provenance} ->
         expected = provenance["sha256_data"] || provenance["sha256_decompressed"]
@@ -6277,7 +6283,7 @@ defmodule Sidereon.GNSS.Data do
             {:error, {:checksum_mismatch, String.downcase(expected), got}}
 
           is_binary(expected) and (offline? or fresh_provenance?(provenance, max_age_s)) ->
-            {:hit, path}
+            {:hit, data}
 
           is_binary(expected) ->
             {:stale, :expired}
@@ -6286,12 +6292,16 @@ defmodule Sidereon.GNSS.Data do
             {:unverified, path}
         end
 
-      _ ->
+      {:error, _reason} = error ->
+        error
+
+      :none ->
         {:unverified, path}
     end
   end
 
-  defp fresh_provenance?(%{"fetched_at" => fetched_at}, max_age_s) when is_number(max_age_s) do
+  defp fresh_provenance?(%{"fetched_at" => fetched_at}, max_age_s)
+       when is_binary(fetched_at) and is_number(max_age_s) do
     case DateTime.from_iso8601(fetched_at) do
       {:ok, dt, _offset} -> DateTime.diff(DateTime.utc_now(), dt, :second) <= max_age_s
       _ -> false
@@ -6300,14 +6310,14 @@ defmodule Sidereon.GNSS.Data do
 
   defp fresh_provenance?(_provenance, _max_age_s), do: false
 
-  defp classify_with_provenance(path, got) do
+  defp classify_with_provenance(path, data, got) do
     case read_json(provenance_path(path)) do
       {:ok, provenance} ->
         expected = provenance["sha256_data"] || provenance["sha256_decompressed"]
 
         cond do
           is_binary(expected) and got == String.downcase(expected) ->
-            {:hit, path}
+            {:hit, data}
 
           is_binary(expected) ->
             {:stale, {:checksum_mismatch, String.downcase(expected), got}}
@@ -6316,17 +6326,23 @@ defmodule Sidereon.GNSS.Data do
             {:unverified, path}
         end
 
-      _ ->
+      {:error, _reason} = error ->
+        error
+
+      :none ->
         {:unverified, path}
     end
   end
 
+  # A provenance sidecar or a no-coverage marker. One that is no JSON object counts
+  # as missing, and the next download writes it anew.
   defp read_json(path) do
-    with {:ok, bytes} <- File.read(path),
-         {:ok, json} <- Jason.decode(bytes) do
+    with {:ok, bytes} <- CachedFile.read(path),
+         {:ok, %{} = json} <- Jason.decode(bytes) do
       {:ok, json}
     else
-      _ -> :error
+      {:error, {:cache_read_failed, _detail}} = error -> error
+      _ -> :none
     end
   end
 
