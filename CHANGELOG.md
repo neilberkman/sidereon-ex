@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.12.0] - 2026-12-25
+
 ### Added
 
 - `:outcome` in `Sidereon.GNSS.Distribution.SourceFailure`: how an attempt counts for the
@@ -16,6 +18,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Two outputs contain the engine version and change with 4.12.0 for identical
+  inputs: the scenario results (`engine_version` and, through it,
+  `determinism_fingerprint`), and the default NTRIP `User-Agent`, now
+  `sidereon/4.12.0`.
+- The engine dependencies are `sidereon` 4.12.0, `sidereon-core` 4.12.0 and
+  `trust-region-least-squares` 0.15.0.
 - `Sidereon.GNSS.Data.fetch_merged_sp3/3` and `fetch_ionex/3` with `:sources`: a rejected
   attempt (wrong checksum or content, refused redirect, final refusal of an FTP server, any
   other HTTP status except 410) no longer ends the walk of a center if an earlier source

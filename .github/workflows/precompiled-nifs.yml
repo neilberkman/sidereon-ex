@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Intended release tag for branch asset preparation (for example v4.11.0)"
+        description: "Intended release tag for branch asset preparation (for example v4.12.0)"
         required: false
         default: ""
         type: string
