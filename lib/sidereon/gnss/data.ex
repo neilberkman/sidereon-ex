@@ -94,6 +94,7 @@ defmodule Sidereon.GNSS.Data do
     :max_compressed_bytes,
     :timeout,
     :timeout_s,
+    :total_timeout_s,
     :retries,
     :backoff,
     :backoff_s,
@@ -904,6 +905,7 @@ defmodule Sidereon.GNSS.Data do
 
   defp fetch_catalog_response(url, opts, parse, gp?, redirects, attempt, verified_path) do
     with {:ok, attempts} <- DownloadPolicy.attempts(opts),
+         {:ok, opts} <- DownloadPolicy.begin(opts),
          do: fetch_catalog_response(url, opts, parse, gp?, redirects, attempt, attempts, verified_path)
   end
 
@@ -911,7 +913,7 @@ defmodule Sidereon.GNSS.Data do
     response =
       try do
         case Keyword.get(opts, :http_client) do
-          fun when is_function(fun, 2) -> fun.(url, opts) |> normalize_http_response(url)
+          fun when is_function(fun, 2) -> url |> fun.(DownloadPolicy.public(opts)) |> normalize_http_response(url)
           nil -> req_download(url, opts)
         end
       rescue
@@ -920,7 +922,7 @@ defmodule Sidereon.GNSS.Data do
         kind, reason -> {:error, {:network, {kind, reason}}}
       end
 
-    case response do
+    case in_time(response, opts) do
       {:ok, status, _headers, body} when status in 200..299 ->
         if byte_size(body) > max_compressed_bytes(opts),
           do: {:error, {:download_size_exceeded, max_compressed_bytes(opts)}},
@@ -959,8 +961,8 @@ defmodule Sidereon.GNSS.Data do
             end
         end
 
-      {:error, {:network, _}} = error ->
-        if attempt < attempts do
+      {:error, {:network, reason}} = error ->
+        if attempt < attempts and reason != :total_timeout do
           DownloadPolicy.sleep(opts, attempt)
           fetch_catalog_response(url, opts, parse, gp?, redirects, attempt + 1, attempts, verified_path)
         else
@@ -1359,7 +1361,7 @@ defmodule Sidereon.GNSS.Data do
   Returns `{:published, %{date: date, issue: issue, filename: filename,
   observed_at: observed_at, listing_url: url, behind_nominal_minutes: m}}`,
   `{:nothing_published, urls}`, or `{:unreachable, url, reason}`. Options:
-  `:now` (UTC `DateTime`, defaults to `DateTime.utc_now/0`), `:timeout`, and
+  `:now` (UTC `DateTime`, defaults to `DateTime.utc_now/0`), `:timeout`, `:total_timeout_s`, and
   `:listing_fetcher` (a `fun(url, opts)` returning `{:ok, body}`,
   `{:not_posted, status}`, or `{:error, reason}`; tests inject recorded
   bodies here).
@@ -1371,6 +1373,7 @@ defmodule Sidereon.GNSS.Data do
     :ftp_client,
     :timeout,
     :timeout_s,
+    :total_timeout_s,
     :max_compressed_bytes
   ]
   def publication_status(center, product_type, opts \\ []) do
@@ -1424,7 +1427,10 @@ defmodule Sidereon.GNSS.Data do
   defp fetch_listing_body(url, opts) do
     case Keyword.get(opts, :listing_fetcher) do
       nil ->
-        case download_once(url, opts) do
+        with {:ok, opts} <- DownloadPolicy.begin(opts) do
+          url |> download_once(opts) |> in_time(opts)
+        end
+        |> case do
           {:ok, body} ->
             body = IO.iodata_to_binary(body)
 
@@ -1824,8 +1830,10 @@ defmodule Sidereon.GNSS.Data do
       what each attempt was: `"not_published"` for this answer.
     * A source that failed with its login or was unavailable (timeout, no connection,
       HTTP status 408, 429 or 5xx) is not asked again in the walk of this center,
-      neither its archive nor its cache. The walk of another center asks it again. No
-      entry says so for the later candidates. For them the source counts as failed. A
+      neither its archive nor its cache. No entry says so for the later candidates. For
+      them the source counts as failed. The walk of another center does not ask the host
+      of an unavailable source again either: it takes the product from the cache, or
+      else has the failure of that host as its own attempt. It logs in again. A
       failed login is HTTP status 401 or 403 of `:nasa_cddis`, missing or unreadable
       credentials, or a web page from the login host.
     * If no archive answers that it does not have the candidate, the walk ends. This
@@ -1889,7 +1897,8 @@ defmodule Sidereon.GNSS.Data do
          {:ok, _sources} <- Distribution.catalog_sources(Keyword.get(opts, :sources)),
          :ok <- SP3.validate_identity_policy(merge_opts(opts)) do
       # One login for all centers and candidates.
-      Distribution.with_login_session(opts, &fetch_and_merge_sp3(normalized_centers, target, &1))
+      # An archive that was unavailable for one center is not asked for the next one.
+      Distribution.with_login_session(opts, &fetch_and_merge_sp3(normalized_centers, target, &1), skip_dead_hosts: true)
     end
   end
 
@@ -6348,13 +6357,21 @@ defmodule Sidereon.GNSS.Data do
 
   defp download(url, protocol, opts) do
     with :ok <- check_host(url, protocol),
-         {:ok, attempts} <- DownloadPolicy.attempts(opts) do
+         {:ok, attempts} <- DownloadPolicy.attempts(opts),
+         {:ok, opts} <- DownloadPolicy.begin(opts) do
       do_download(url, opts, 1, attempts)
     end
   end
 
+  # What comes after the end of the download says nothing about the address.
+  defp in_time(result, opts),
+    do: if(DownloadPolicy.expired?(opts), do: {:error, {:network, :total_timeout}}, else: result)
+
   defp do_download(url, opts, attempt, attempts) do
-    case download_once(url, opts) do
+    url
+    |> download_once(opts)
+    |> in_time(opts)
+    |> case do
       {:ok, body} ->
         if byte_size(body) > max_compressed_bytes(opts),
           do: {:error, {:download_size_exceeded, max_compressed_bytes(opts)}},
@@ -6371,6 +6388,7 @@ defmodule Sidereon.GNSS.Data do
   end
 
   defp retryable?({:http_status, status, _url}), do: DownloadPolicy.retryable_status?(status)
+  defp retryable?({:network, :total_timeout}), do: false
   defp retryable?({:network, reason}), do: not ftp_refusal?(reason)
   defp retryable?(_reason), do: false
 
@@ -6421,8 +6439,14 @@ defmodule Sidereon.GNSS.Data do
   # HTTP 404, and a refusal at any other step.
   defp ftp_download(url, opts) do
     case Keyword.get(opts, :ftp_client) do
-      fun when is_function(fun, 2) -> fun.(url, opts)
-      nil -> ftp_download_via_otp(url, opts)
+      fun when is_function(fun, 2) ->
+        fun.(url, DownloadPolicy.public(opts))
+
+      nil ->
+        case DownloadPolicy.transfer(opts, fn -> ftp_download_via_otp(url, opts) end) do
+          :expired -> {:error, {:network, {:ftp, :timeout}}}
+          {:ok, result} -> result
+        end
     end
   rescue
     e -> {:error, {:network, Exception.message(e)}}
@@ -6519,7 +6543,8 @@ defmodule Sidereon.GNSS.Data do
   defp do_download_once(url, opts, redirect_count) do
     case Keyword.get(opts, :http_client) do
       fun when is_function(fun, 2) ->
-        fun.(url, opts)
+        url
+        |> fun.(DownloadPolicy.public(opts))
         |> normalize_http_response(url)
         |> handle_http_response(url, opts, redirect_count)
 
@@ -6537,23 +6562,30 @@ defmodule Sidereon.GNSS.Data do
   defp req_download(url, opts) do
     timeout_ms = DownloadPolicy.timeout_ms(opts)
 
-    case Req.get(
-           url: url,
-           redirect: false,
-           retry: false,
-           receive_timeout: timeout_ms,
-           finch: [name: :"Elixir.Sidereon.GNSS.Data.Finch"],
-           decode_body: false,
-           into: ArchiveIngress.req_into(max_compressed_bytes(opts))
-         ) do
-      {:ok, %Req.Response{status: status, headers: headers} = response} ->
+    get = fn ->
+      Req.get(
+        url: url,
+        redirect: false,
+        retry: false,
+        receive_timeout: timeout_ms,
+        finch: [name: :"Elixir.Sidereon.GNSS.Data.Finch"],
+        decode_body: false,
+        into: ArchiveIngress.req_into(max_compressed_bytes(opts))
+      )
+    end
+
+    case DownloadPolicy.transfer(opts, get) do
+      {:ok, {:ok, %Req.Response{status: status, headers: headers} = response}} ->
         with {:ok, body, overflow?} <- ArchiveIngress.finish_response(response, max_compressed_bytes(opts)),
              :ok <- enforce_streamed_size(status, overflow?, max_compressed_bytes(opts)) do
           {:ok, status, headers, body}
         end
 
-      {:error, reason} ->
+      {:ok, {:error, reason}} ->
         {:error, {:network, reason}}
+
+      :expired ->
+        {:error, {:network, :total_timeout}}
     end
   end
 

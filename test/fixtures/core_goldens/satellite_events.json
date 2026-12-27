@@ -3,7 +3,7 @@
   "defaults": {
     "sp3_orbit": {
       "product_disagreement_bound_m": "0x4024000000000000",
-      "hold_out_tolerance_m": "0x3ff0000000000000",
+      "hold_out_tolerance_m": null,
       "gap_fit": {
         "side_s": "0x40d5180000000000",
         "min_side_samples": 9,

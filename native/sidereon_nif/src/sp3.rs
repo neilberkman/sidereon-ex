@@ -394,13 +394,13 @@ fn untested_terms<'a>(
 
 /// `{min_semi_major_axis_m, max_eccentricity}` of a satellite's orbit.
 #[derive(Debug, rustler::NifMap)]
-struct OrbitLimitsTerm {
+pub(crate) struct OrbitLimitsTerm {
     min_semi_major_axis_m: f64,
     max_eccentricity: f64,
 }
 
 #[derive(Debug, rustler::NifMap)]
-struct OrbitResidualToleranceTerm {
+pub(crate) struct OrbitResidualToleranceTerm {
     base_m: f64,
     bound_factor: f64,
     maximum_m: f64,
@@ -418,17 +418,28 @@ enum ResidualToleranceTerm {
 
 impl OrbitResidualToleranceTerm {
     fn tolerance(self) -> Result<OrbitResidualTolerance, Sp3ValidationErrorTerm> {
-        fn refused(name: String) -> Sp3ValidationErrorTerm {
-            validation_error_term(
-                "continuity_options",
-                "orbit_residual_tolerance",
-                name,
-                "unknown_identifier",
-            )
-        }
+        self.to_core(
+            |name| {
+                validation_error_term(
+                    "continuity_options",
+                    "orbit_residual_tolerance",
+                    name,
+                    "unknown_identifier",
+                )
+            },
+            continuity_validation_term,
+        )
+    }
+
+    /// The tolerance of the core; `refused` is the error for an unknown name and
+    /// `invalid` the one for limits out of range.
+    pub(crate) fn to_core<E>(
+        self,
+        refused: impl Fn(String) -> E,
+        invalid: impl Fn(ContinuityOptionsError) -> E,
+    ) -> Result<OrbitResidualTolerance, E> {
         let limits = |term: OrbitLimitsTerm| {
-            OrbitLimits::new(term.min_semi_major_axis_m, term.max_eccentricity)
-                .map_err(continuity_validation_term)
+            OrbitLimits::new(term.min_semi_major_axis_m, term.max_eccentricity).map_err(&invalid)
         };
         let mut tolerance = OrbitResidualTolerance::default();
         tolerance.base_m = self.base_m;

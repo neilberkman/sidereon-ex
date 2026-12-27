@@ -61,7 +61,12 @@ defmodule Sidereon.OptionKeysTest do
   @nil_has_a_meaning %{
     {SP3, :check_continuity} => [:orbit_class, :orbit_residual_tolerance, :residual_tolerance_m],
     {SP3, :continuity_verdict} => [:orbit_class, :orbit_residual_tolerance, :residual_tolerance_m],
-    {SatelliteEvents, :sp3_orbit_events} => [:product_disagreement_bound_m, :hold_out_tolerance_m, :gap_fit]
+    {SatelliteEvents, :sp3_orbit_events} => [
+      :product_disagreement_bound_m,
+      :hold_out_tolerance_m,
+      :orbit_residual_tolerance,
+      :gap_fit
+    ]
   }
 
   # Records whose fields are all required.

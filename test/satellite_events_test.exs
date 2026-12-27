@@ -206,6 +206,7 @@ defmodule Sidereon.GNSS.SatelliteEventsTest do
 
       assert opt_float_hex(orbit.product_disagreement_bound_m) == exp["sp3_orbit"]["product_disagreement_bound_m"]
       assert opt_float_hex(orbit.hold_out_tolerance_m) == exp["sp3_orbit"]["hold_out_tolerance_m"]
+      assert orbit.orbit_residual_tolerance == :default
       assert orbit.gap_fit == gap
       assert float_hex(gap.side_s) == exp["sp3_orbit"]["gap_fit"]["side_s"]
       assert gap.min_side_samples == exp["sp3_orbit"]["gap_fit"]["min_side_samples"]
@@ -257,6 +258,43 @@ defmodule Sidereon.GNSS.SatelliteEventsTest do
                )
 
       assert SatelliteEvents.timeline(disabled, "G03").events == []
+
+      # The hold-out check alone, with each of its tolerances
+      hold_out = fn opts ->
+        opts = [satellites: {:satellites, ["G03"]}, product_disagreement_bound_m: nil, gap_fit: nil] ++ opts
+        with {:ok, report} <- SatelliteEvents.sp3_orbit_events(sp3s, opts), do: SatelliteEvents.timeline(report, "G03")
+      end
+
+      # The maneuver lies in a gap, so this check alone finds it with no tolerance only.
+      assert hold_out.([]).events == []
+      assert hold_out.(hold_out_tolerance_m: 1.0).events == []
+      assert hold_out.(orbit_residual_tolerance: [base_m: 0.2]) == hold_out.([])
+      assert hold_out.(orbit_residual_tolerance: :default) == hold_out.([])
+      assert [%SatelliteEvent{evidence: evidence} | _] = hold_out.(hold_out_tolerance_m: 0.0).events
+      assert [{:hold_out_residual, %{tolerance_m: +0.0}}] = evidence
+      follows = hold_out.(orbit_residual_tolerance: [base_m: 0.0, bound_factor: 0.0])
+      assert [%SatelliteEvent{evidence: [{:hold_out_residual, %{tolerance_m: +0.0}}]} | _] = follows.events
+      assert hold_out.(orbit_residual_tolerance: nil) == hold_out.(hold_out_tolerance_m: nil)
+      assert hold_out.(orbit_residual_tolerance: nil).events == []
+
+      without_limits = hold_out.(orbit_residual_tolerance: [built_in_limits: false])
+      assert without_limits.events == []
+      assert Enum.any?(without_limits.untested, &(&1.reason == :no_orbit_limits))
+
+      # The struct has the same defaults
+      assert {:ok, _} = SatelliteEvents.sp3_orbit_events(sp3s, %Sp3OrbitEventOptions{gap_fit: nil})
+
+      for refused <- [
+            [orbit_residual_tolerance: [base_m: 0.2], hold_out_tolerance_m: 1.0],
+            [orbit_residual_tolerance: [base: 0.2]],
+            [orbit_residual_tolerance: 1.0]
+          ] do
+        assert {:error, %SatelliteEventError{kind: :invalid_option, detail: %{field: "orbit_residual_tolerance"}}} =
+                 hold_out.(refused)
+      end
+
+      assert {:error, %SatelliteEventError{kind: :continuity, detail: %{reason: :negative}}} =
+               hold_out.(orbit_residual_tolerance: [base_m: -0.1])
 
       # Custom GapFitOptions with body-fixed force model under :permissive succeeds
       assert {:ok, custom_gap} =

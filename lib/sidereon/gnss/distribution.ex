@@ -271,8 +271,8 @@ defmodule Sidereon.GNSS.Distribution do
   @doc """
   The name, the detail, the address and the HTTP status of a failed fetch.
 
-  Takes the reason of an `{:error, reason}` of this module, and the reasons that
-  `Sidereon.GNSS.Data` passes on from it. `:type` is the name that the
+  Takes the reason of an `{:error, reason}` of this module and of the fetches of
+  `Sidereon.GNSS.Data`. `:type` is the name that the
   report of `Sidereon.GNSS.Data.fetch_merged_sp3/3` gives the same failure, as the type
   of an attempt and as the reason of an absent center:
 
@@ -305,7 +305,7 @@ defmodule Sidereon.GNSS.Distribution do
       `"reported_failure"`, `"invalid_response"` or `"invalid_option"`
     * `"unclassified_failure"`: the inspected term
 
-  Five types differ from the atom in the reason: `:transport`,
+  Five types differ from the atom in the reason of this module: `:transport`,
   `:decompression_failed`, `:product_validation_failed`, `:cache_read_failed` and
   `:cache_write_failed`.
 
@@ -527,6 +527,7 @@ defmodule Sidereon.GNSS.Distribution do
     :max_product_bytes,
     :timeout,
     :timeout_s,
+    :total_timeout_s,
     :retries,
     :backoff_s,
     :ftp_client,
@@ -576,12 +577,17 @@ defmodule Sidereon.GNSS.Distribution do
   # CDDIS serve all its candidates, centers and retries, and are gone at its end. A
   # redirect to the login host logs in again. The session belongs to the calling
   # process, no other one can read the table.
-  @spec with_login_session(keyword(), (keyword() -> result)) :: result when result: term()
-  def with_login_session(opts, fun) when is_function(fun, 1) do
+  #
+  # With `skip_dead_hosts: true` a host that was unavailable fails the other downloads of
+  # the call from the same source at once. A refused login does not: it can be that of
+  # one file, and the next login can succeed.
+  @spec with_login_session(keyword(), (keyword() -> result), keyword()) :: result when result: term()
+  def with_login_session(opts, fun, session_opts \\ []) when is_function(fun, 1) do
     if Keyword.has_key?(opts, :login_session) do
       fun.(opts)
     else
       session = :ets.new(:login_session, [:private])
+      :ets.insert(session, {:skip_dead_hosts, Keyword.get(session_opts, :skip_dead_hosts, false)})
 
       try do
         fun.(Keyword.put(opts, :login_session, session))
@@ -1024,17 +1030,50 @@ defmodule Sidereon.GNSS.Distribution do
 
   defp download(url, source, auth, opts) do
     with {:ok, attempts} <- DownloadPolicy.attempts(opts),
+         {:ok, opts} <- DownloadPolicy.begin(opts),
+         :ok <- host_alive(url, source, opts),
          {:error, reason} = error <- do_download(url, source, auth, opts, 1, attempts) do
-      # The next download begins with a new login.
-      if source_outcome(source, reason) == "login_failed", do: keep_cookies(%CookieJar{}, source, opts)
+      case source_outcome(source, reason) do
+        # The next download begins with a new login.
+        "login_failed" -> keep_cookies(%CookieJar{}, source, opts)
+        "unavailable" -> keep_dead_host(url, source, reason, opts)
+        _other -> :ok
+      end
+
       error
     end
   end
 
+  # The failure that the host of `url` had before in this call, at the new address.
+  defp host_alive(url, source, opts) do
+    host = URI.parse(url).host
+
+    with session when not is_nil(session) <- Keyword.get(opts, :login_session),
+         [{_key, {type, detail, failed_url}}] <- :ets.lookup(session, {:dead_host, source, host}) do
+      url = if URI.parse(failed_url).host == host, do: sanitize_url(url), else: failed_url
+      {:error, {type, detail, url}}
+    else
+      _none -> :ok
+    end
+  end
+
+  defp keep_dead_host(url, source, {type, _detail, failed_url} = reason, opts)
+       when type in [:transport, :http_status] and is_binary(failed_url) do
+    session = Keyword.get(opts, :login_session)
+
+    if session && :ets.lookup(session, :skip_dead_hosts) == [{:skip_dead_hosts, true}],
+      do: :ets.insert_new(session, {{:dead_host, source, URI.parse(url).host}, reason})
+  end
+
+  defp keep_dead_host(_url, _source, _reason, _opts), do: :ok
+
   defp do_download(url, source, auth, opts, attempt, attempts) do
-    case download_once(url, source, auth, opts) do
+    result = download_once(url, source, auth, opts)
+
+    # What comes after the end of the download says nothing about the address.
+    case if(DownloadPolicy.expired?(opts), do: {:error, {:transport, :timeout, sanitize_url(url)}}, else: result) do
       {:error, reason} = error ->
-        if retryable?(reason) and attempt < attempts do
+        if retryable?(reason) and attempt < attempts and not DownloadPolicy.expired?(opts) do
           DownloadPolicy.sleep(opts, attempt)
           do_download(url, source, auth, opts, attempt + 1, attempts)
         else
@@ -1108,6 +1147,7 @@ defmodule Sidereon.GNSS.Distribution do
   defp request_http(url, headers, opts) do
     request_opts =
       opts
+      |> DownloadPolicy.public()
       |> Keyword.drop([:earthdata_auth, :http_client, :http_client_exception_diagnostics, :login_session, :sha256])
       |> Keyword.put(:headers, headers)
 
@@ -1233,24 +1273,31 @@ defmodule Sidereon.GNSS.Distribution do
   defp request_req_http(url, headers, opts) do
     timeout_ms = DownloadPolicy.timeout_ms(opts)
 
-    case Req.get(
-           url: url,
-           headers: headers,
-           redirect: false,
-           retry: false,
-           receive_timeout: timeout_ms,
-           finch: [name: :"Elixir.Sidereon.GNSS.Data.Finch"],
-           decode_body: false,
-           into: ArchiveIngress.req_into(max_archive_bytes(opts))
-         ) do
-      {:ok, %Req.Response{status: status, headers: response_headers} = response} ->
+    get = fn ->
+      Req.get(
+        url: url,
+        headers: headers,
+        redirect: false,
+        retry: false,
+        receive_timeout: timeout_ms,
+        finch: [name: :"Elixir.Sidereon.GNSS.Data.Finch"],
+        decode_body: false,
+        into: ArchiveIngress.req_into(max_archive_bytes(opts))
+      )
+    end
+
+    case DownloadPolicy.transfer(opts, get) do
+      {:ok, {:ok, %Req.Response{status: status, headers: response_headers} = response}} ->
         with {:ok, body, overflow?} <- ArchiveIngress.finish_response(response, max_archive_bytes(opts)),
              :ok <- enforce_streamed_size(status, overflow?, max_archive_bytes(opts)) do
           {:ok, status, response_headers, body}
         end
 
-      {:error, reason} ->
+      {:ok, {:error, reason}} ->
         {:error, {:transport, transport_kind(reason), sanitize_url(url)}}
+
+      :expired ->
+        {:error, {:transport, :timeout, sanitize_url(url)}}
     end
   rescue
     _exception -> {:error, {:transport, :other, sanitize_url(url)}}
@@ -1356,6 +1403,8 @@ defmodule Sidereon.GNSS.Distribution do
   defp netrc_entry([], _host, false, _entry), do: {:error, :not_found}
 
   defp netrc_entry(["machine", value | _rest], host, true, entry) when value != host, do: {:ok, entry}
+  # The entry for any other host ends the one before it.
+  defp netrc_entry(["default" | _rest], _host, true, entry), do: {:ok, entry}
 
   defp netrc_entry(["machine", value | rest], host, _found, _entry), do: netrc_entry(rest, host, value == host, %{})
 
@@ -2165,6 +2214,12 @@ defmodule Sidereon.GNSS.Distribution do
   defp failure_fields({:http_status, status, url}) when is_integer(status) and status not in 100..599,
     do: {:transport, "transport:http_#{status}", url, nil}
 
+  # The plain downloads of `Sidereon.GNSS.Data` state the bare status.
+  defp failure_fields({:http_status, status, url}) when is_integer(status) do
+    type = status |> NIF.data_acquisition_failure_from_status(false) |> String.to_existing_atom()
+    {type, Atom.to_string(type), url, status}
+  end
+
   defp failure_fields({type, status, url})
        when type in [
               :authentication_required,
@@ -2172,14 +2227,19 @@ defmodule Sidereon.GNSS.Distribution do
               :authorization_denied,
               :product_not_published,
               :retired_endpoint,
-              :redirect_policy_failure,
-              :http_status
+              :redirect_policy_failure
             ] and (is_nil(status) or status in 100..599), do: {type, Atom.to_string(type), url, status}
 
   defp failure_fields({:transport, kind, url}), do: {:transport, "transport:#{kind}", url, nil}
 
   defp failure_fields({:http_client_failure, kind, url}),
     do: {:http_client_failure, "http_client_failure:#{kind}", url, nil}
+
+  defp failure_fields({:not_found_on_archive, url}), do: failure_fields({:http_status, 404, url})
+  defp failure_fields({:redirect_not_allowed, status, url}), do: failure_fields({:redirect_policy_failure, status, url})
+  defp failure_fields({:network, reason}), do: failure_fields({:transport, network_kind(reason), nil})
+  defp failure_fields({:decompress, detail}), do: failure_fields({:decompression_failed, detail})
+  defp failure_fields({:cache_not_writable, detail}), do: failure_fields({:cache_write_failed, detail})
 
   defp failure_fields({:malformed_url, url}), do: {:malformed_url, "malformed_url", url, nil}
 
@@ -2215,6 +2275,10 @@ defmodule Sidereon.GNSS.Distribution do
 
   defp failure_fields(:offline_cache_miss), do: {:offline_cache_miss, "offline_cache_miss", nil, nil}
   defp failure_fields(reason), do: {:unclassified_failure, inspect(reason), nil, nil}
+
+  defp network_kind(:total_timeout), do: :timeout
+  defp network_kind({:ftp, _reason} = reason), do: ftp_transport_kind(reason)
+  defp network_kind(reason), do: transport_kind(reason)
 
   defp source_atom(value) when value in ["direct", "nasa_cddis", "local_file", "in_memory"],
     do: {:ok, String.to_existing_atom(value)}

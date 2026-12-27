@@ -367,6 +367,9 @@ included: 3 by default and at most 32. A request is repeated after a network err
 and after the statuses 408, 429 and 500 to 599. `:backoff_s` (0.5 seconds by
 default) is the wait before the second request, and it doubles before each later one.
 A request without data for `:timeout_s` (30 seconds by default) counts as failed.
+The download of one address, with all its attempts, redirects and waits, ends after
+`:total_timeout_s` (15 minutes by default, `:infinity` for no limit), even if data still
+arrives. It then fails as a timeout without another attempt.
 
 `Sidereon.GNSS.Data.prune_exact_cache/1` removes old entries by age or total size;
 `dry_run: true` shows what it would remove.
