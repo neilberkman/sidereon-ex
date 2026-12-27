@@ -6,6 +6,31 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- `Sidereon.SGP4.fit_tle/2` accepts a fraction of any sign and size in an epoch. It refused a
+  fraction outside `[0, 1)`.
+
+### Fixed
+
+- `Sidereon.SGP4.fit_tle/2`: the epoch in the fitted TLE could be up to 12 hours off without an
+  error. It was wrong when the whole part of the split Julian date of the fit epoch was neither a
+  midnight (`.5`) nor a noon (`.0`): 6 hours early with `2461208.25`, 6 hours late with
+  `2461208.75`, close to 12 hours just beside a midnight. The fit epoch is the time of a sample or
+  the Julian date in `:epoch`. The OMM and the other elements were right, so SGP4 with that TLE
+  gave positions for the wrong time. An affected fit shows it: `stats.tle_rms_position_km` was
+  thousands of kilometers for a low orbit. The epoch is now right for every split.
+- `Sidereon.GNSS.RINEX.Clock.clock_s/3` and `from_clock_points/2`: in UTC, a midnight after a leap
+  second with a negative fraction, such as `(2457754.5, -0.25)`, was taken 1 s late, and rows in
+  the right order could be refused. At the steps before 1972 the error was the size of the step.
+  The time is now the same for every split.
+- `Sidereon.GNSS.RINEX.Clock.to_rinex_string_with_policy/2`: with epochs at the nearest
+  microsecond allowed, a UTC time in the last second before a step shorter than that second, in
+  the years before 1972, is written as `23:59:59.x`. It was written as the midnight after it.
+- `Sidereon.Conjunction.teme_to_gcrs_position_covariance/2` and the conjunction functions take a
+  time less than a rounding error before a midnight, such as `(2461209.0, 0.49999999999999994)`,
+  as that midnight. They refused it as out of range.
+
 ## [4.13.0] - 2026-12-26
 
 ### Changed

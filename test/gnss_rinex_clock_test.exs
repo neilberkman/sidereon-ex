@@ -1,6 +1,7 @@
 defmodule Sidereon.GNSS.RINEX.ClockTest do
   use ExUnit.Case, async: true
 
+  alias Sidereon.GNSS.Ionosphere.Epoch
   alias Sidereon.GNSS.RINEX.Clock
   alias Sidereon.Test.CoreGolden
 
@@ -133,5 +134,22 @@ defmodule Sidereon.GNSS.RINEX.ClockTest do
     File.write!(path, text)
     on_exit(fn -> File.rm(path) end)
     path
+  end
+
+  test "a UTC bias beside a leap second is the same for every split Julian date" do
+    utc = &Epoch.julian_date("UTC", &1, &2)
+
+    # Noon before and after the second inserted at the end of 2016.
+    {:ok, clock} =
+      Clock.from_clock_points("UTC", %{
+        "G01" => [
+          %Clock.Point{epoch: utc.(2_457_753.5, 0.5), bias_s: 0.0},
+          %Clock.Point{epoch: utc.(2_457_754.5, 0.5), bias_s: 86_401.0}
+        ]
+      })
+
+    for {whole, fraction} <- [{2_457_753.5, 0.75}, {2_457_754.25, 0.0}, {2_457_754.5, -0.25}] do
+      assert Clock.clock_s(clock, "G01", utc.(whole, fraction)) == {:ok, 21_600.0}
+    end
   end
 end

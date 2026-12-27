@@ -326,6 +326,28 @@ defmodule Sidereon.CoreResultsTest do
     assert {length(repair_nav.actions), repair_nav.remaining.clean?, repair_nav.leap_seconds} == {4, true, 18.0}
   end
 
+  test "the epoch of a fitted TLE is the same for every split Julian date" do
+    {:ok, %{satellites: [%{tle: tle} | _]}} = TLE.parse_file(File.read!(fixture(["core", "iss.tle"])))
+
+    samples =
+      for seconds <- [-120, -60, 0, 60, 120] do
+        dt = DateTime.add(tle.epoch, seconds, :second)
+        {:ok, state} = Sidereon.SGP4.propagate(tle, dt)
+        time = {dt.hour, dt.minute, dt.second + elem(dt.microsecond, 0) / 1_000_000}
+        {:ok, jd} = Sidereon.GNSS.Time.utc_instant_split({{dt.year, dt.month, dt.day}, time})
+        %{epoch: jd, position_teme_km: state.position, velocity_teme_km_s: state.velocity}
+      end
+
+    epoch_field = fn shift ->
+      shifted = Enum.map(samples, fn %{epoch: {whole, part}} = s -> %{s | epoch: {whole + shift, part - shift}} end)
+      {:ok, fit} = Sidereon.SGP4.fit_tle(shifted, fit_bstar: false)
+      String.slice(fit.line1, 18, 14)
+    end
+
+    expected = epoch_field.(0.0)
+    for shift <- [0.25, 0.5, -0.25, 0.75, 1.0], do: assert(epoch_field.(shift) == expected)
+  end
+
   test "TLE fitting recovers fixture samples with stable observable elements" do
     {:ok, %{satellites: [satellite | _]}} = TLE.parse_file(File.read!(fixture(["core", "iss.tle"])))
     tle = satellite.tle
