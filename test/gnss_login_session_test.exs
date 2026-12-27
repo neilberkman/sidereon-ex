@@ -187,6 +187,76 @@ defmodule Sidereon.GNSS.LoginSessionTest do
     assert logins() == 1
   end
 
+  test "the netrc file: comments, quotes, missing values and more than one entry", context do
+    for {name, text, expected} <- [
+          {"a missing password at the end of the entry",
+           "machine urs.earthdata.nasa.gov login bob\nmachine other login o password p\n", :authentication_failed},
+          {"a password without a value before another host",
+           "machine urs.earthdata.nasa.gov login bob password\nmachine other login o password secretp\n",
+           :authentication_failed},
+          {"a login without a value before the default entry",
+           "machine urs.earthdata.nasa.gov password p login\ndefault login o password secretp\n",
+           :authentication_failed},
+          {"a commented entry before",
+           "# machine urs.earthdata.nasa.gov login old password oldpw\nmachine urs.earthdata.nasa.gov login bob password new\n",
+           {:ok, "bob:new"}},
+          {"a commented entry after",
+           "machine urs.earthdata.nasa.gov login bob password new\n#machine urs.earthdata.nasa.gov login old password oldpw\n",
+           {:ok, "bob:new"}},
+          {"a comment behind an entry",
+           "machine urs.earthdata.nasa.gov # the archive\n login bob # me\n password new\n", {:ok, "bob:new"}},
+          {"two entries",
+           "machine urs.earthdata.nasa.gov login a password b\nmachine urs.earthdata.nasa.gov login c password d\n",
+           {:ok, "c:d"}},
+          {"a password in quotes", "machine urs.earthdata.nasa.gov login bob password \"a b\"\n", {:ok, "bob:a b"}},
+          {"a password that is a keyword in quotes", "machine urs.earthdata.nasa.gov login bob password \"machine\"\n",
+           {:ok, "bob:machine"}},
+          {"a backslash", "machine urs.earthdata.nasa.gov login bob password a\\b\n", {:ok, "bob:ab"}},
+          {"a macro",
+           "macdef init\nmachine urs.earthdata.nasa.gov login m password m\n\nmachine urs.earthdata.nasa.gov login bob password new\n",
+           {:ok, "bob:new"}},
+          {"user and account", "machine urs.earthdata.nasa.gov user bob account x password new\n", {:ok, "bob:new"}},
+          {"an unknown word", "machine urs.earthdata.nasa.gov login bob password a b\n", :authentication_failed},
+          {"another host only", "machine other login o password p\ndefault login d password d\n",
+           :authentication_required}
+        ] do
+      netrc = Path.join(Path.dirname(context.cache), "netrc-table")
+      File.write!(netrc, text)
+      test = self()
+      client = archive()
+
+      seen = fn url, opts ->
+        if String.starts_with?(url, @login),
+          do: send(test, {:sent, Map.new(Keyword.fetch!(opts, :headers))["authorization"]})
+
+        client.(url, opts)
+      end
+
+      result = merge(%{context | auth: EarthdataAuth.netrc(netrc), cache: context.cache <> name}, seen)
+
+      case expected do
+        {:ok, login} ->
+          assert_received {:sent, sent}, name
+          assert sent == "Basic " <> Base.encode64(login), name
+
+        reason ->
+          assert {:error, {:no_products, [absent | _]}} = result
+          assert absent.reason == Atom.to_string(reason), name
+          refute_received {:sent, _}, name
+      end
+
+      flush_sent()
+    end
+  end
+
+  defp flush_sent do
+    receive do
+      {:sent, _} -> flush_sent()
+    after
+      0 -> :ok
+    end
+  end
+
   test "two calls have two sessions, and the retries of one have one", context do
     client = archive()
     assert {:error, _} = merge(context, client)
