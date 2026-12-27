@@ -6,8 +6,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.13.1] - 2026-12-27
+
 ### Changed
 
+- Two outputs contain the engine version and change with 4.13.1 for identical
+  inputs: the scenario results (`engine_version` and, through it,
+  `determinism_fingerprint`), and the default NTRIP `User-Agent`, now
+  `sidereon/4.13.1`.
+- The engine dependencies are `sidereon` 4.13.1, `sidereon-core` 4.13.1 and
+  `trust-region-least-squares` 0.15.0.
 - `Sidereon.SGP4.fit_tle/2` accepts a fraction of any sign and size in an epoch. It refused a
   fraction outside `[0, 1)`.
 
