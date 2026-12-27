@@ -10,7 +10,7 @@ use rustler::{Encoder, Env, Term};
 use sidereon_core::acquisition::{
     is_retryable_product_status, DEFAULT_EXACT_CACHE_LOCK_TIMEOUT,
     DEFAULT_PRODUCT_REQUEST_ATTEMPTS, DEFAULT_PRODUCT_RETRY_WAIT, DEFAULT_PRODUCT_STALL_TIMEOUT,
-    MAX_PRODUCT_REDIRECTS, MAX_PRODUCT_REQUEST_ATTEMPTS,
+    DEFAULT_PRODUCT_TOTAL_TIMEOUT, MAX_PRODUCT_REDIRECTS, MAX_PRODUCT_REQUEST_ATTEMPTS,
 };
 use sidereon_core::astro::atmosphere::{DEFAULT_AP, DEFAULT_F107, DEFAULT_F107A};
 use sidereon_core::astro::bodies::rise_set::{MoonElevationOptions, SunElevationOptions};
@@ -609,6 +609,7 @@ fn core_option_defaults(env: Env<'_>) -> Term<'_> {
             max_attempts: MAX_PRODUCT_REQUEST_ATTEMPTS,
             retry_wait_s: DEFAULT_PRODUCT_RETRY_WAIT.as_secs_f64(),
             stall_timeout_s: DEFAULT_PRODUCT_STALL_TIMEOUT.as_secs_f64(),
+            total_timeout_s: DEFAULT_PRODUCT_TOTAL_TIMEOUT.as_secs_f64(),
             cache_lock_timeout_ms: millis(DEFAULT_EXACT_CACHE_LOCK_TIMEOUT),
         }),
         cache_prune: group!(env, {

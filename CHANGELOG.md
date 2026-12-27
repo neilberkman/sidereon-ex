@@ -6,6 +6,43 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `:total_timeout_s` of every function that downloads limits the time for one address,
+  over HTTP and FTP, with all its attempts, redirects and waits. `:timeout_s` alone does
+  not end a download from which a part arrives now and then. The default is 15 minutes,
+  and `:infinity` states no limit. A download that takes longer fails as a timeout,
+  without another attempt. An `:http_client` or `:ftp_client` of the caller is not
+  interrupted; the time is checked after each of its answers.
+- `:orbit_residual_tolerance` of `Sidereon.GNSS.SatelliteEvents.sp3_orbit_events/2`: the
+  hold-out tolerance that follows the orbit of the satellite, as in the continuity checks.
+- The untested reasons `:tolerance_above_maximum` and `:no_orbit_limits`: spans in which
+  `sp3_orbit_events/2` could not judge the hold-out residual.
+- `Sidereon.GNSS.Distribution.describe_failure/1` names the failures of the plain fetches
+  of `Sidereon.GNSS.Data` too, such as `{:not_found_on_archive, url}` and
+  `{:network, reason}`. They were `"unclassified_failure"`.
+
+### Changed
+
+- `sp3_orbit_events/2` judges the hold-out residual by `:orbit_residual_tolerance`, no
+  longer by a flat 1 m. `:hold_out_tolerance_m` is `nil` by default; a stated value is used
+  as a flat tolerance instead, and `hold_out_tolerance_m: nil` in a keyword list still
+  leaves the check out. In the struct `orbit_residual_tolerance: nil` does so. For the
+  nearly circular GNSS orbits the tolerance is lower than 1 m, so smaller discontinuities
+  are found, and an event can begin and end a few samples farther out.
+- `Sidereon.GNSS.Data.fetch_merged_sp3/3` does not ask a host again for the next center
+  after it was unavailable (timeout, no connection, HTTP status 408, 429 or 5xx). The next
+  center takes its product from the cache, or has the same failure as its attempt. Before,
+  a merge waited for a dead archive once for each center.
+
+### Fixed
+
+- `sp3_orbit_events/2`: in products with a spacing of 900 s, the Galileo satellites E14 and
+  E18 had maneuvers that never took place. Their orbits have an eccentricity of 0.16, and
+  the interpolation alone leaves up to 20 m there. These spans are now listed as untested.
+- The Earthdata login with a netrc file: a `default` entry after the entry of the login
+  host replaced its login and password.
+
 ## [4.13.1] - 2026-12-27
 
 ### Changed

@@ -10,6 +10,7 @@ defmodule Sidereon.GNSS.SatelliteEvents do
   alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.Broadcast
   alias Sidereon.GNSS.Broadcast.Issue
+  alias Sidereon.GNSS.OrbitResidualTolerance
   alias Sidereon.GNSS.SatelliteEvents
   alias Sidereon.GNSS.SP3
   alias Sidereon.NIF
@@ -36,6 +37,8 @@ defmodule Sidereon.GNSS.SatelliteEvents do
           | :broadcast_extrapolation
           | :isolated_data_set
           | :run_end
+          | :tolerance_above_maximum
+          | :no_orbit_limits
   @type event_size ::
           {:position_m, float()}
           | {:along_track_delta_v_m_s, float()}
@@ -177,8 +180,17 @@ defmodule Sidereon.GNSS.SatelliteEvents do
     @moduledoc """
     Options controlling `Sidereon.GNSS.SatelliteEvents.sp3_orbit_events/2`.
 
-    `nil` in `:product_disagreement_bound_m`, `:hold_out_tolerance_m` or `:gap_fit`
-    leaves that test out, in the struct and in a keyword list.
+    `nil` in `:product_disagreement_bound_m` or `:gap_fit` leaves that test out, in the
+    struct and in a keyword list.
+
+    The hold-out residual is judged by `:orbit_residual_tolerance`, which follows the
+    orbit of the satellite: `:default`, or a keyword list or map as in
+    `Sidereon.GNSS.SP3.check_continuity/2`. A stated `:hold_out_tolerance_m` is used as a
+    flat tolerance in meters instead; both together are refused. `nil` in
+    `:orbit_residual_tolerance` without a flat tolerance leaves the check out, and so does
+    `hold_out_tolerance_m: nil` alone in a keyword list. A flat tolerance does not know the interpolation error, which grows with the spacing and the
+    eccentricity. At 900 s it is up to 20 m for Galileo E14 and E18: a tolerance below
+    that reports events they did not have.
     """
 
     alias Sidereon.GNSS.SatelliteEvents.GapFitOptions
@@ -186,13 +198,15 @@ defmodule Sidereon.GNSS.SatelliteEvents do
 
     defstruct satellites: :all,
               product_disagreement_bound_m: 10.0,
-              hold_out_tolerance_m: 1.0,
+              hold_out_tolerance_m: nil,
+              orbit_residual_tolerance: :default,
               gap_fit: %GapFitOptions{}
 
     @type t :: %__MODULE__{
             satellites: SatelliteEvents.satellite_selection(),
             product_disagreement_bound_m: SatelliteEvents.maybe_non_finite() | nil,
             hold_out_tolerance_m: SatelliteEvents.maybe_non_finite() | nil,
+            orbit_residual_tolerance: :default | keyword() | map() | nil,
             gap_fit: GapFitOptions.t() | keyword() | nil
           }
 
@@ -980,7 +994,7 @@ defmodule Sidereon.GNSS.SatelliteEvents do
   end
 
   # `nil` leaves the test out.
-  @optional_orbit_tests [:product_disagreement_bound_m, :hold_out_tolerance_m, :gap_fit]
+  @optional_orbit_tests [:product_disagreement_bound_m, :hold_out_tolerance_m, :orbit_residual_tolerance, :gap_fit]
 
   defp encode_sp3_orbit_options(opts) when is_list(opts) do
     if Keyword.keyword?(opts) do
@@ -989,6 +1003,12 @@ defmodule Sidereon.GNSS.SatelliteEvents do
           invalid_option_error(Atom.to_string(unknown), "unknown sp3 orbit event option")
 
         {:ok, opts} ->
+          # A stated flat tolerance replaces the other one, and `nil` leaves the check out.
+          opts =
+            if Keyword.has_key?(opts, :hold_out_tolerance_m),
+              do: Keyword.put_new(opts, :orbit_residual_tolerance, nil),
+              else: opts
+
           Sp3OrbitEventOptions.default() |> struct!(opts) |> encode_sp3_orbit_options()
       end
     else
@@ -1001,12 +1021,14 @@ defmodule Sidereon.GNSS.SatelliteEvents do
          {:ok, disagreement} <-
            encode_opt_gap_fit_float(opts.product_disagreement_bound_m, "product_disagreement_bound_m"),
          {:ok, hold_out} <- encode_opt_gap_fit_float(opts.hold_out_tolerance_m, "hold_out_tolerance_m"),
+         {:ok, orbit} <- orbit_tolerance(opts.orbit_residual_tolerance, hold_out),
          {:ok, gap_fit} <- encode_gap_fit(opts.gap_fit) do
       {:ok,
        %{
          satellites: satellites,
          product_disagreement_bound_m: disagreement,
          hold_out_tolerance_m: hold_out,
+         orbit_residual_tolerance: orbit,
          gap_fit: gap_fit
        }}
     else
@@ -1017,6 +1039,17 @@ defmodule Sidereon.GNSS.SatelliteEvents do
 
   defp encode_sp3_orbit_options(_other),
     do: invalid_option_error("options", "must be an Sp3OrbitEventOptions struct or keyword list")
+
+  defp orbit_tolerance(:default, nil), do: {:ok, OrbitResidualTolerance.default()}
+  defp orbit_tolerance(stated, _flat) when stated in [:default, nil], do: {:ok, nil}
+
+  defp orbit_tolerance(stated, nil) do
+    with {:error, field} <- OrbitResidualTolerance.normalize(stated),
+         do: {:error, {"orbit_residual_tolerance", "#{field} is not valid"}}
+  end
+
+  defp orbit_tolerance(_stated, _flat),
+    do: {:error, {"orbit_residual_tolerance", "not together with hold_out_tolerance_m"}}
 
   defp encode_clock_jump_options(opts) when is_list(opts) do
     ClockJumpOptions.default() |> struct!(opts) |> encode_clock_jump_options()

@@ -132,6 +132,61 @@ defmodule Sidereon.GNSS.LoginSessionTest do
     assert logins() == 2
   end
 
+  test "a host that was unavailable is not asked again for the next center", context do
+    for {answer, type, detail} <- [
+          {{:ok, 503, [], ""}, :http_status, nil},
+          {{:error, :timeout}, :transport, "timeout"},
+          {{:error, :econnrefused}, :transport, "connection"}
+        ] do
+      context = %{context | cache: context.cache <> "-#{detail}"}
+      client = archive(cddis: fn _file -> answer end)
+      assert {:error, {:no_products, [first, second]}} = merge(context, client)
+      # One file of the first center, and the addresses of `:direct` as before.
+      assert [_one] = Enum.filter(asked(), &String.starts_with?(&1, @archive))
+
+      for absent <- [first, second] do
+        assert [failed] = Enum.reject(absent.attempts, &(&1.outcome == "not_published"))
+        assert %{source: :nasa_cddis, outcome: "unavailable"} = failed
+        assert {failed.error_type, failed.detail} == {type, detail}
+        assert failed.url =~ @archive
+      end
+
+      assert hd(first.attempts).url != hd(second.attempts).url
+    end
+
+    # The cache of the next center is used, and a fetch of its own asks again.
+    context = %{context | cache: context.cache <> "-kept"}
+    give = fn file -> if file.token == "GFZ0", do: {:ok, 200, [], product(file)} end
+    assert {:ok, _merged, _report} = merge(context, archive(cddis: give))
+    down = archive(cddis: fn _file -> {:ok, 503, [], ""} end)
+    assert {:ok, _merged, report} = merge(context, down)
+    assert [%{center: "gfz_ult"}] = report.contributors
+    assert {:error, _reason} = merge(%{context | cache: context.cache <> "2"}, down)
+  end
+
+  test "an entry for any other host does not replace the one of the login host", context do
+    netrc = Path.join(Path.dirname(context.cache), "with-default")
+
+    File.write!(
+      netrc,
+      "machine urs.earthdata.nasa.gov login someone password netrc-secret\ndefault login anonymous password other\n"
+    )
+
+    client = archive()
+
+    checked = fn url, opts ->
+      if String.starts_with?(url, @login) do
+        headers = Map.new(Keyword.fetch!(opts, :headers))
+        assert headers["authorization"] == "Basic " <> Base.encode64("someone:netrc-secret")
+      end
+
+      client.(url, opts)
+    end
+
+    assert {:error, {:no_products, _absent}} = merge(%{context | auth: EarthdataAuth.netrc(netrc)}, checked)
+    assert logins() == 1
+  end
+
   test "two calls have two sessions, and the retries of one have one", context do
     client = archive()
     assert {:error, _} = merge(context, client)

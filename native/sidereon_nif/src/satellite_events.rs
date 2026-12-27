@@ -21,7 +21,7 @@ use crate::earth_orientation::Validity;
 use crate::errors::{detail_map, encode_result, Refusal};
 use crate::orbit_determination::{options as decode_orbit_fit_options, OptionsTerm};
 use crate::orbit_parameters::orbit_fit_options_error;
-use crate::sp3::Sp3Resource;
+use crate::sp3::{OrbitResidualToleranceTerm, Sp3Resource};
 
 mod atoms {
     rustler::atoms! {
@@ -75,6 +75,8 @@ mod atoms {
         broadcast_extrapolation,
         isolated_data_set,
         run_end,
+        tolerance_above_maximum,
+        no_orbit_limits,
 
         // FitTarget
         orbit,
@@ -355,6 +357,10 @@ fn decode_untested_reason(atom: Atom) -> NifResult<UntestedReason> {
         Ok(UntestedReason::IsolatedDataSet)
     } else if atom == atoms::run_end() {
         Ok(UntestedReason::RunEnd)
+    } else if atom == atoms::tolerance_above_maximum() {
+        Ok(UntestedReason::ToleranceAboveMaximum)
+    } else if atom == atoms::no_orbit_limits() {
+        Ok(UntestedReason::NoOrbitLimits)
     } else {
         Err(Error::Term(Box::new("invalid untested reason")))
     }
@@ -369,6 +375,8 @@ fn encode_untested_reason(reason: UntestedReason) -> Atom {
         UntestedReason::BroadcastExtrapolation => atoms::broadcast_extrapolation(),
         UntestedReason::IsolatedDataSet => atoms::isolated_data_set(),
         UntestedReason::RunEnd => atoms::run_end(),
+        UntestedReason::ToleranceAboveMaximum => atoms::tolerance_above_maximum(),
+        UntestedReason::NoOrbitLimits => atoms::no_orbit_limits(),
         _ => atoms::other(),
     }
 }
@@ -745,6 +753,7 @@ struct Sp3OrbitEventOptionsIn<'a> {
     satellites: Term<'a>,
     product_disagreement_bound_m: Term<'a>,
     hold_out_tolerance_m: Term<'a>,
+    orbit_residual_tolerance: Option<OrbitResidualToleranceTerm>,
     gap_fit: Option<GapFitOptionsIn<'a>>,
 }
 
@@ -1006,6 +1015,18 @@ fn decode_sp3_orbit_options(
             field: "hold_out_tolerance_m",
             reason: "not a valid number",
         })?;
+    opts.orbit_residual_tolerance = input
+        .orbit_residual_tolerance
+        .map(|term| {
+            term.to_core(
+                |_name| SatelliteEventError::InvalidOption {
+                    field: "orbit_residual_tolerance",
+                    reason: "names an unknown satellite or system",
+                },
+                SatelliteEventError::Continuity,
+            )
+        })
+        .transpose()?;
     opts.gap_fit = input.gap_fit.map(decode_gap_fit_options).transpose()?;
     Ok(opts)
 }

@@ -546,6 +546,15 @@ defmodule Sidereon.GNSS.FetchDecisionsTest do
             {{:cache_read_failed, "a"}, "cache_read_failure"},
             {{:cache_write_failed, {:lock_timeout, "a"}}, "cache_write_failure"},
             {:single_flight_timeout, "cache_write_failure"},
+            # Of the plain fetches
+            {{:http_status, 503, url}, "http_status"},
+            {{:not_found_on_archive, url}, "product_not_published"},
+            {{:http_status, 410, url}, "retired_endpoint"},
+            {{:redirect_not_allowed, 302, url}, "redirect_policy_failure"},
+            {{:network, "text"}, "transport_failure"},
+            {{:network, {:ftp, :timeout}}, "transport_failure"},
+            {{:decompress, :a}, "decompression_failure"},
+            {{:cache_not_writable, "a"}, "cache_write_failure"},
             {:single_flight_ownership_lost, "cache_write_failure"}
           ] do
         assert %{type: ^name} = Distribution.describe_failure(reason)
