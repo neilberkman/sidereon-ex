@@ -32,8 +32,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   are found, and an event can begin and end a few samples farther out. A satellite without
   built-in orbit limits, such as one of SBAS or NavIC, is listed as untested, until limits
   are stated in `:orbit_residual_tolerance` or a flat tolerance in `:hold_out_tolerance_m`.
-  At a spacing of 1800 s the interpolation error is too large for the check, and those spans
-  are listed as untested as well.
+  At a spacing of 1800 s the interpolation error is too large for the check for most
+  satellites, and those spans are listed as untested as well.
 - `Sidereon.GNSS.Data.fetch_merged_sp3/3` does not ask a host again for the next center
   after it was unavailable (timeout, no connection, HTTP status 408, 429 or 5xx). The next
   center takes its product from the cache, or has the same failure as its attempt. Before,
@@ -44,11 +44,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `sp3_orbit_events/2`: in products with a spacing of 900 s, the Galileo satellites E14 and
   E18 had maneuvers that never took place. Their orbits have an eccentricity of 0.16, and
   the interpolation alone leaves up to 20 m there. These spans are now listed as untested.
-- The netrc file of the Earthdata login: an entry in which a value is missing before the
-  next entry could send the login of another host. Such a file is refused, as is one with an
-  unknown word. A line that begins with `#` is a comment, a word can stand in double quotes
-  or have characters after a backslash, and of two entries for the login host the last one
-  counts. A `default` entry after it replaced its login and password.
+- The netrc file of the Earthdata login: in a malformed file the login of another host could
+  be sent, for example after a password without a value. Such a file is refused: an unknown
+  word in the place of a keyword, a missing value, a login or password stated twice in one
+  entry, and a quote or a backslash at the end of a line. A line that begins with `#` is a
+  comment, a word can stand in double quotes or have characters after a backslash, and of
+  two entries for the login host the last one counts. A `default` entry after it replaced
+  its login and password.
 - An unreachable host or a failed TLS handshake is the transport kind `connection` in the
   `detail` of a failure. It was `other`.
 

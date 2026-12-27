@@ -1262,10 +1262,13 @@ defmodule Sidereon.GNSS.Distribution do
     _kind, _reason -> http_client_failure(:invalid_response, url)
   end
 
+  @connection_failures [:econnrefused, :nxdomain, :ehostunreach, :enetunreach, :ehostdown, :enetdown]
+
   defp custom_retryable_transport_kind(%Req.TransportError{} = reason), do: {:ok, transport_kind(reason)}
 
   defp custom_retryable_transport_kind(:timeout), do: {:ok, :timeout}
-  defp custom_retryable_transport_kind(reason) when reason in [:econnrefused, :nxdomain], do: {:ok, :connection}
+  defp custom_retryable_transport_kind(reason) when reason in @connection_failures, do: {:ok, :connection}
+  defp custom_retryable_transport_kind({:tls_alert, _alert}), do: {:ok, :connection}
   defp custom_retryable_transport_kind(_reason), do: :error
 
   defp http_client_failure(kind, url), do: {:error, {:http_client_failure, kind, sanitize_url(url)}}
@@ -1398,78 +1401,72 @@ defmodule Sidereon.GNSS.Distribution do
     end
   end
 
-  # The login and password of the last entry for `host`. A file is malformed if it
-  # has a word that is no keyword in the place of one, or if a value is missing
-  # before the next entry: the words that follow could belong to another host.
-  defp netrc_entry(text, host), do: text |> netrc_word() |> netrc_top(host, :not_found)
+  # The login and password of the last entry for `host`. A malformed file is refused
+  # as a whole, because words at the wrong place can belong to another host: a word
+  # that is no keyword in the place of one, a missing value, a value stated twice in
+  # one entry, and a quote or a backslash at the end of a line.
+  defp netrc_entry(text, host), do: text |> netrc_keyword() |> netrc_entry(host, {:error, :not_found})
 
-  @netrc_entry_ends ["machine", "default", "macdef"]
+  defp netrc_entry(:end, _host, found), do: found
 
-  defp netrc_top(:end, _host, :not_found), do: {:error, :not_found}
-  defp netrc_top(:end, _host, entry), do: {:ok, entry}
-
-  defp netrc_top({"#" <> _, _plain?, rest}, host, found),
-    do: rest |> skip_line() |> netrc_word() |> netrc_top(host, found)
-
-  defp netrc_top({"macdef", _plain?, rest}, host, found) do
+  defp netrc_entry({"macdef", rest}, host, found) do
     # A macro ends with an empty line.
-    rest = rest |> String.replace("\r\n", "\n") |> String.split("\n\n", parts: 2) |> Enum.at(1, "")
-    rest |> netrc_word() |> netrc_top(host, found)
+    rest |> String.split(~r/\r?\n\r?\n/, parts: 2) |> Enum.at(1, "") |> netrc_keyword() |> netrc_entry(host, found)
   end
 
-  defp netrc_top({"machine", _plain?, rest}, host, found) do
-    case netrc_word(rest) do
-      :end -> {:error, :malformed}
-      {name, true, _rest} when name in @netrc_entry_ends -> {:error, :malformed}
-      {name, _plain?, rest} -> rest |> netrc_word() |> netrc_fields(%{}, name == host, host, found)
+  defp netrc_entry({"machine", rest}, host, found) do
+    with {name, rest} <- netrc_value(rest),
+         {entry, next} <- netrc_fields(netrc_keyword(rest), %{}),
+         do: netrc_entry(next, host, if(name == host, do: {:ok, entry}, else: found))
+  end
+
+  defp netrc_entry({"default", rest}, host, found) do
+    with {_entry, next} <- netrc_fields(netrc_keyword(rest), %{}), do: netrc_entry(next, host, found)
+  end
+
+  defp netrc_entry(_word, _host, _found), do: :malformed
+
+  defp netrc_fields({"user", rest}, entry), do: netrc_fields({"login", rest}, entry)
+
+  defp netrc_fields({key, _rest}, entry) when key in ["login", "password", "account"] and is_map_key(entry, key),
+    do: :malformed
+
+  defp netrc_fields({key, rest}, entry) when key in ["login", "password", "account"] do
+    with {value, rest} <- netrc_value(rest), do: rest |> netrc_keyword() |> netrc_fields(Map.put(entry, key, value))
+  end
+
+  defp netrc_fields(next, entry), do: {entry, next}
+
+  # A comment can stand in the place of a keyword.
+  defp netrc_keyword(text) do
+    case Regex.replace(~r/\A(?:[ \t\r\n]+|#[^\n]*)+/, text, "") do
+      "" -> :end
+      text -> with({word, _quoted?, rest} <- netrc_word(text), do: {word, rest})
     end
   end
 
-  defp netrc_top({"default", _plain?, rest}, host, found),
-    do: rest |> netrc_word() |> netrc_fields(%{}, false, host, found)
-
-  defp netrc_top(_word, _host, _found), do: {:error, :malformed}
-
-  defp netrc_fields({"#" <> _, _plain?, rest}, entry, of_host?, host, found),
-    do: rest |> skip_line() |> netrc_word() |> netrc_fields(entry, of_host?, host, found)
-
-  defp netrc_fields({key, _plain?, rest}, entry, of_host?, host, found)
-       when key in ["login", "user", "password", "account"] do
-    key = if key == "user", do: "login", else: key
-
-    case netrc_word(rest) do
-      :end -> netrc_fields(:end, Map.delete(entry, key), of_host?, host, found)
-      {value, true, _rest} when value in @netrc_entry_ends -> {:error, :malformed}
-      {value, _plain?, rest} -> rest |> netrc_word() |> netrc_fields(Map.put(entry, key, value), of_host?, host, found)
+  # A keyword that begins an entry is no value without quotes.
+  defp netrc_value(text) do
+    case netrc_word(text) do
+      {word, false, _rest} when word in ["machine", "default", "macdef"] -> :malformed
+      {word, _quoted?, rest} -> {word, rest}
+      error -> error
     end
   end
 
-  # The end of the entry, or a word that is no keyword.
-  defp netrc_fields(word, entry, true, host, _found), do: netrc_top(word, host, entry)
-  defp netrc_fields(word, _entry, false, host, found), do: netrc_top(word, host, found)
+  # The next word, whether it is in double quotes, and the rest. In quotes it can
+  # contain spaces, and a backslash stands before a character that is taken as it is.
+  defp netrc_word(text) do
+    word = ~r/\A[ \t\r\n]*(?:"((?:[^"\\\r\n]|\\[^\r\n])*+)"|((?!")(?:[^\\ \t\r\n]|\\[^\r\n])++)(?![^ \t\r\n]))/
 
-  # The next word, whether it is without quotes, and the rest. A word in double
-  # quotes can contain spaces, and a backslash stands before a character that is
-  # taken as it is.
-  defp netrc_word(<<space, rest::binary>>) when space in ~c" \t\r\n", do: netrc_word(rest)
-  defp netrc_word(""), do: :end
-  defp netrc_word("\"" <> rest), do: netrc_word(rest, ~c"\"", [])
-  defp netrc_word(text), do: netrc_word(text, ~c" \t\r\n", [])
-
-  defp netrc_word(<<"\\", char, rest::binary>>, ends, word), do: netrc_word(rest, ends, [word, char])
-  defp netrc_word("\\", ends, word), do: netrc_word("", ends, word)
-
-  defp netrc_word(<<char, rest::binary>> = text, ends, word) do
-    cond do
-      char not in ends -> netrc_word(rest, ends, [word, char])
-      ends == ~c"\"" -> {IO.iodata_to_binary(word), false, rest}
-      true -> {IO.iodata_to_binary(word), true, text}
+    case Regex.run(word, text) do
+      nil -> :malformed
+      [all, quoted] -> {netrc_plain(quoted), true, binary_slice(text, byte_size(all)..-1//1)}
+      [all, "", bare] -> {netrc_plain(bare), false, binary_slice(text, byte_size(all)..-1//1)}
     end
   end
 
-  defp netrc_word("", ends, word), do: {IO.iodata_to_binary(word), ends != ~c"\"", ""}
-
-  defp skip_line(text), do: text |> String.split("\n", parts: 2) |> Enum.at(1, "")
+  defp netrc_plain(word), do: Regex.replace(~r/\\(.)/s, word, "\\1")
 
   defp auth_configured?(%EarthdataAuth{bearer_token: token, use_netrc: netrc?}), do: is_binary(token) or netrc?
 
@@ -2583,9 +2580,7 @@ defmodule Sidereon.GNSS.Distribution do
   defp transport_kind(%Req.TransportError{reason: reason}), do: transport_kind(reason)
   defp transport_kind(:timeout), do: :timeout
 
-  defp transport_kind(reason)
-       when reason in [:econnrefused, :nxdomain, :ehostunreach, :enetunreach, :ehostdown, :enetdown], do: :connection
-
+  defp transport_kind(reason) when reason in @connection_failures, do: :connection
   defp transport_kind({:tls_alert, _alert}), do: :connection
   defp transport_kind(_reason), do: :other
 
