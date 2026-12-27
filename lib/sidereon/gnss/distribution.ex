@@ -1388,9 +1388,9 @@ defmodule Sidereon.GNSS.Distribution do
 
     # No request was made, so there is no status.
     with {:ok, contents} <- File.read(path),
-         {:ok, entry} <- netrc_entry(String.split(contents), @earthdata_login_host),
-         login when is_binary(login) <- Map.get(entry, "login"),
-         password when is_binary(password) <- Map.get(entry, "password") do
+         {:ok, entry} <- netrc_entry(contents, @earthdata_login_host),
+         login when login not in [nil, ""] <- Map.get(entry, "login"),
+         password when password not in [nil, ""] <- Map.get(entry, "password") do
       {:ok, {login, password}}
     else
       {:error, :not_found} -> {:error, {:authentication_required, nil, "https://#{@earthdata_login_host}/"}}
@@ -1398,20 +1398,78 @@ defmodule Sidereon.GNSS.Distribution do
     end
   end
 
-  defp netrc_entry(tokens, host), do: netrc_entry(tokens, host, false, %{})
-  defp netrc_entry([], _host, true, entry), do: {:ok, entry}
-  defp netrc_entry([], _host, false, _entry), do: {:error, :not_found}
+  # The login and password of the last entry for `host`. A file is malformed if it
+  # has a word that is no keyword in the place of one, or if a value is missing
+  # before the next entry: the words that follow could belong to another host.
+  defp netrc_entry(text, host), do: text |> netrc_word() |> netrc_top(host, :not_found)
 
-  defp netrc_entry(["machine", value | _rest], host, true, entry) when value != host, do: {:ok, entry}
-  # The entry for any other host ends the one before it.
-  defp netrc_entry(["default" | _rest], _host, true, entry), do: {:ok, entry}
+  @netrc_entry_ends ["machine", "default", "macdef"]
 
-  defp netrc_entry(["machine", value | rest], host, _found, _entry), do: netrc_entry(rest, host, value == host, %{})
+  defp netrc_top(:end, _host, :not_found), do: {:error, :not_found}
+  defp netrc_top(:end, _host, entry), do: {:ok, entry}
 
-  defp netrc_entry([key, value | rest], host, true, entry) when key in ["login", "password"],
-    do: netrc_entry(rest, host, true, Map.put(entry, key, value))
+  defp netrc_top({"#" <> _, _plain?, rest}, host, found),
+    do: rest |> skip_line() |> netrc_word() |> netrc_top(host, found)
 
-  defp netrc_entry([_token | rest], host, found, entry), do: netrc_entry(rest, host, found, entry)
+  defp netrc_top({"macdef", _plain?, rest}, host, found) do
+    # A macro ends with an empty line.
+    rest = rest |> String.replace("\r\n", "\n") |> String.split("\n\n", parts: 2) |> Enum.at(1, "")
+    rest |> netrc_word() |> netrc_top(host, found)
+  end
+
+  defp netrc_top({"machine", _plain?, rest}, host, found) do
+    case netrc_word(rest) do
+      :end -> {:error, :malformed}
+      {name, true, _rest} when name in @netrc_entry_ends -> {:error, :malformed}
+      {name, _plain?, rest} -> rest |> netrc_word() |> netrc_fields(%{}, name == host, host, found)
+    end
+  end
+
+  defp netrc_top({"default", _plain?, rest}, host, found),
+    do: rest |> netrc_word() |> netrc_fields(%{}, false, host, found)
+
+  defp netrc_top(_word, _host, _found), do: {:error, :malformed}
+
+  defp netrc_fields({"#" <> _, _plain?, rest}, entry, of_host?, host, found),
+    do: rest |> skip_line() |> netrc_word() |> netrc_fields(entry, of_host?, host, found)
+
+  defp netrc_fields({key, _plain?, rest}, entry, of_host?, host, found)
+       when key in ["login", "user", "password", "account"] do
+    key = if key == "user", do: "login", else: key
+
+    case netrc_word(rest) do
+      :end -> netrc_fields(:end, Map.delete(entry, key), of_host?, host, found)
+      {value, true, _rest} when value in @netrc_entry_ends -> {:error, :malformed}
+      {value, _plain?, rest} -> rest |> netrc_word() |> netrc_fields(Map.put(entry, key, value), of_host?, host, found)
+    end
+  end
+
+  # The end of the entry, or a word that is no keyword.
+  defp netrc_fields(word, entry, true, host, _found), do: netrc_top(word, host, entry)
+  defp netrc_fields(word, _entry, false, host, found), do: netrc_top(word, host, found)
+
+  # The next word, whether it is without quotes, and the rest. A word in double
+  # quotes can contain spaces, and a backslash stands before a character that is
+  # taken as it is.
+  defp netrc_word(<<space, rest::binary>>) when space in ~c" \t\r\n", do: netrc_word(rest)
+  defp netrc_word(""), do: :end
+  defp netrc_word("\"" <> rest), do: netrc_word(rest, ~c"\"", [])
+  defp netrc_word(text), do: netrc_word(text, ~c" \t\r\n", [])
+
+  defp netrc_word(<<"\\", char, rest::binary>>, ends, word), do: netrc_word(rest, ends, [word, char])
+  defp netrc_word("\\", ends, word), do: netrc_word("", ends, word)
+
+  defp netrc_word(<<char, rest::binary>> = text, ends, word) do
+    cond do
+      char not in ends -> netrc_word(rest, ends, [word, char])
+      ends == ~c"\"" -> {IO.iodata_to_binary(word), false, rest}
+      true -> {IO.iodata_to_binary(word), true, text}
+    end
+  end
+
+  defp netrc_word("", ends, word), do: {IO.iodata_to_binary(word), ends != ~c"\"", ""}
+
+  defp skip_line(text), do: text |> String.split("\n", parts: 2) |> Enum.at(1, "")
 
   defp auth_configured?(%EarthdataAuth{bearer_token: token, use_netrc: netrc?}), do: is_binary(token) or netrc?
 
@@ -2522,10 +2580,13 @@ defmodule Sidereon.GNSS.Distribution do
   defp retryable?({:http_status, status, _url}), do: DownloadPolicy.retryable_status?(status)
   defp retryable?(_reason), do: false
 
-  defp transport_kind(%Req.TransportError{reason: :timeout}), do: :timeout
-  defp transport_kind(%Req.TransportError{reason: reason}) when reason in [:econnrefused, :nxdomain], do: :connection
+  defp transport_kind(%Req.TransportError{reason: reason}), do: transport_kind(reason)
   defp transport_kind(:timeout), do: :timeout
-  defp transport_kind(reason) when reason in [:econnrefused, :nxdomain], do: :connection
+
+  defp transport_kind(reason)
+       when reason in [:econnrefused, :nxdomain, :ehostunreach, :enetunreach, :ehostdown, :enetdown], do: :connection
+
+  defp transport_kind({:tls_alert, _alert}), do: :connection
   defp transport_kind(_reason), do: :other
 
   defp max_archive_bytes(opts), do: Keyword.get(opts, :max_archive_bytes, @default_max_archive_bytes)
