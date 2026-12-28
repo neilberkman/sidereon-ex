@@ -784,6 +784,10 @@ defmodule Sidereon.GNSS.QCTest do
       assert_in_delta hd(result.state_correction), 0.0, 1.0e-9
     end
 
+    test "refuses two rows of one name" do
+      assert {:error, %{kind: :invalid_design}} = QC.raim_fde_design([hd(@clean_rows) | @clean_rows])
+    end
+
     test "excludes a single gross outlier and re-passes the test" do
       rows = @clean_rows ++ [%{id: "m4", residual_m: 50.0, design_row: [1.0], weight: 1.0}]
 

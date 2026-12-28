@@ -7,9 +7,15 @@
 
 use std::sync::Mutex;
 
-use rustler::{Binary, Encoder, Env, OwnedBinary, ResourceArc, Term};
+use rustler::{Binary, Encoder, Env, NifResult, OwnedBinary, ResourceArc, Term};
 use sidereon_core::fusion::ekf::{
+    apply_closed_loop_error, ekf_correct_closed_loop, joseph_covariance_update, EkfCorrection,
     EkfCorrectionReport, EkfUpdateOptions, InnovationGate, InnovationGateReport,
+};
+use sidereon_core::fusion::error_state::{
+    error_state_process_noise_discrete, error_state_transition_matrix,
+    linearize_error_state_ecef_with_imu_to_body, predict_error_state_covariance,
+    ErrorStateImuKinematics,
 };
 use sidereon_core::fusion::loose::{
     FusionUpdate, GnssFixMeasurement, IggIiiMeasurementReweighting, InertialFilter,
@@ -20,7 +26,8 @@ use sidereon_core::fusion::smoother::{
     FusionRtsHistoryBuilder, SmoothedFusionEpoch, SmoothedFusionTrajectory,
 };
 use sidereon_core::fusion::state::{
-    ErrorStateLayout, FusionError, FusionFilterKind, InsFilterState,
+    covariance_is_positive_semidefinite, reproject_covariance_psd, ErrorStateLayout, FusionError,
+    FusionFilterKind, InsFilterState,
 };
 use sidereon_core::fusion::tight::{
     TightCarrierPhaseObservation, TightClockState, TightCouplingConfig, TightFilterSnapshot,
@@ -29,7 +36,9 @@ use sidereon_core::fusion::tight::{
 use sidereon_core::fusion::timesync::{
     InertialFilterSnapshot, TimeSyncHistoryConfig, TimeSyncHistoryStatus, TimeSyncUpdate,
 };
-use sidereon_core::fusion::ukf::{UkfUpdateOptions, UnscentedTransformOptions};
+use sidereon_core::fusion::ukf::{
+    ukf_correct_closed_loop, UkfUpdateOptions, UnscentedTransformOptions,
+};
 use sidereon_core::fusion::{
     velocity_match_outage, GnssFixStatus, GnssFixStatusWeighting, NonHolonomicConstraintConfig,
     StationaryDetectorConfig, StationaryUpdateConfig, VelocityMatchState,
@@ -45,9 +54,9 @@ use sidereon_core::inertial::{
 };
 use sidereon_core::GnssSatelliteId;
 
-use crate::broadcast::BroadcastResource;
+use crate::callback::{nif_with_functions, Shared};
+use crate::ephemeris_source::with_source;
 use crate::finite::{finite_or, Finite};
-use crate::sp3::Sp3Resource;
 
 mod atoms {
     rustler::atoms! {
@@ -71,7 +80,7 @@ type Vec3Term = Vec<f64>;
 type MatrixTerm = Vec<Vec<f64>>;
 
 struct FusionFilterResource {
-    filter: Mutex<InertialFilter>,
+    filter: Shared<InertialFilter>,
 }
 
 struct StrapdownMechanizerResource {
@@ -92,7 +101,7 @@ impl rustler::Resource for StrapdownMechanizerResource {}
 impl rustler::Resource for ImuSimulatorResource {}
 
 struct FusionRtsHistoryBuilderResource {
-    builder: Mutex<FusionRtsHistoryBuilder>,
+    builder: Shared<FusionRtsHistoryBuilder>,
 }
 
 #[rustler::resource_impl]
@@ -794,7 +803,7 @@ fn fusion_new<'a>(env: Env<'a>, state: FilterStateTerm, config: FilterConfigTerm
         Ok(filter) => (
             atoms::ok(),
             ResourceArc::new(FusionFilterResource {
-                filter: Mutex::new(filter),
+                filter: Shared::new(filter),
             }),
         )
             .encode(env),
@@ -830,7 +839,7 @@ fn fusion_from_state_bytes<'a>(
     (
         atoms::ok(),
         ResourceArc::new(FusionFilterResource {
-            filter: Mutex::new(filter),
+            filter: Shared::new(filter),
         }),
     )
         .encode(env)
@@ -839,8 +848,8 @@ fn fusion_from_state_bytes<'a>(
 /// Return the current closed-loop filter state.
 #[rustler::nif(schedule = "DirtyCpu")]
 fn fusion_state<'a>(env: Env<'a>, handle: ResourceArc<FusionFilterResource>) -> Term<'a> {
-    with_filter(env, handle, |filter| {
-        Ok((atoms::ok(), encode_state(filter.state())).encode(env))
+    read_filter(env, handle, |filter| {
+        (atoms::ok(), encode_state(filter.state())).encode(env)
     })
 }
 
@@ -856,8 +865,8 @@ fn fusion_propagate<'a>(
         Err(error) => return fusion_error(env, error),
     };
     with_filter(env, handle, |filter| match filter.propagate(sample) {
-        Ok(state) => Ok((atoms::ok(), encode_state(state)).encode(env)),
-        Err(error) => Ok(fusion_error(env, error)),
+        Ok(state) => (atoms::ok(), encode_state(state)).encode(env),
+        Err(error) => fusion_error(env, error),
     })
 }
 
@@ -873,18 +882,12 @@ fn fusion_propagate_recorded<'a>(
         Ok(sample) => sample,
         Err(error) => return fusion_error(env, error),
     };
-    let mut filter = match handle.filter.lock() {
-        Ok(filter) => filter,
-        Err(_) => return (atoms::error(), atoms::poisoned_resource()).encode(env),
-    };
-    let mut history = match history.builder.lock() {
-        Ok(history) => history,
-        Err(_) => return (atoms::error(), atoms::poisoned_resource()).encode(env),
-    };
-    match filter.propagate_recorded(sample, &mut history) {
-        Ok(state) => (atoms::ok(), encode_state(state)).encode(env),
-        Err(error) => fusion_error(env, error),
-    }
+    with_recorded(env, handle, history, |filter, history| {
+        match filter.propagate_recorded(sample, history) {
+            Ok(state) => (atoms::ok(), encode_state(state)).encode(env),
+            Err(error) => fusion_error(env, error),
+        }
+    })
 }
 
 /// Apply one loose GNSS position or position-velocity update.
@@ -900,8 +903,8 @@ fn fusion_update_loose<'a>(
     };
     with_filter(env, handle, |filter| {
         match filter.update_loose(&measurement) {
-            Ok(update) => Ok(updated(env, encode_update(update))),
-            Err(error) => Ok(fusion_error(env, error)),
+            Ok(update) => updated(env, encode_update(update)),
+            Err(error) => fusion_error(env, error),
         }
     })
 }
@@ -918,18 +921,12 @@ fn fusion_update_loose_recorded<'a>(
         Ok(measurement) => measurement,
         Err(error) => return fusion_error(env, error),
     };
-    let mut filter = match handle.filter.lock() {
-        Ok(filter) => filter,
-        Err(_) => return (atoms::error(), atoms::poisoned_resource()).encode(env),
-    };
-    let mut history = match history.builder.lock() {
-        Ok(history) => history,
-        Err(_) => return (atoms::error(), atoms::poisoned_resource()).encode(env),
-    };
-    match filter.update_loose_recorded(&measurement, &mut history) {
-        Ok(update) => updated(env, encode_update(update)),
-        Err(error) => fusion_error(env, error),
-    }
+    with_recorded(env, handle, history, |filter, history| {
+        match filter.update_loose_recorded(&measurement, history) {
+            Ok(update) => updated(env, encode_update(update)),
+            Err(error) => fusion_error(env, error),
+        }
+    })
 }
 
 /// Apply configured stationary ZUPT/ZARU constraints when the detector fires.
@@ -939,8 +936,8 @@ fn fusion_update_stationary<'a>(
     handle: ResourceArc<FusionFilterResource>,
 ) -> Term<'a> {
     with_filter(env, handle, |filter| match filter.update_stationary() {
-        Ok(update) => Ok(updated(env, update.map(encode_update))),
-        Err(error) => Ok(fusion_error(env, error)),
+        Ok(update) => updated(env, update.map(encode_update)),
+        Err(error) => fusion_error(env, error),
     })
 }
 
@@ -951,18 +948,12 @@ fn fusion_update_stationary_recorded<'a>(
     handle: ResourceArc<FusionFilterResource>,
     history: ResourceArc<FusionRtsHistoryBuilderResource>,
 ) -> Term<'a> {
-    let mut filter = match handle.filter.lock() {
-        Ok(filter) => filter,
-        Err(_) => return (atoms::error(), atoms::poisoned_resource()).encode(env),
-    };
-    let mut history = match history.builder.lock() {
-        Ok(history) => history,
-        Err(_) => return (atoms::error(), atoms::poisoned_resource()).encode(env),
-    };
-    match filter.update_stationary_recorded(&mut history) {
-        Ok(update) => updated(env, update.map(encode_update)),
-        Err(error) => fusion_error(env, error),
-    }
+    with_recorded(env, handle, history, |filter, history| {
+        match filter.update_stationary_recorded(history) {
+            Ok(update) => updated(env, update.map(encode_update)),
+            Err(error) => fusion_error(env, error),
+        }
+    })
 }
 
 /// Apply configured non-holonomic vehicle constraints when motion gates pass.
@@ -972,8 +963,8 @@ fn fusion_update_non_holonomic<'a>(
     handle: ResourceArc<FusionFilterResource>,
 ) -> Term<'a> {
     with_filter(env, handle, |filter| match filter.update_non_holonomic() {
-        Ok(update) => Ok(updated(env, update.map(encode_update))),
-        Err(error) => Ok(fusion_error(env, error)),
+        Ok(update) => updated(env, update.map(encode_update)),
+        Err(error) => fusion_error(env, error),
     })
 }
 
@@ -984,18 +975,12 @@ fn fusion_update_non_holonomic_recorded<'a>(
     handle: ResourceArc<FusionFilterResource>,
     history: ResourceArc<FusionRtsHistoryBuilderResource>,
 ) -> Term<'a> {
-    let mut filter = match handle.filter.lock() {
-        Ok(filter) => filter,
-        Err(_) => return (atoms::error(), atoms::poisoned_resource()).encode(env),
-    };
-    let mut history = match history.builder.lock() {
-        Ok(history) => history,
-        Err(_) => return (atoms::error(), atoms::poisoned_resource()).encode(env),
-    };
-    match filter.update_non_holonomic_recorded(&mut history) {
-        Ok(update) => updated(env, update.map(encode_update)),
-        Err(error) => fusion_error(env, error),
-    }
+    with_recorded(env, handle, history, |filter, history| {
+        match filter.update_non_holonomic_recorded(history) {
+            Ok(update) => updated(env, update.map(encode_update)),
+            Err(error) => fusion_error(env, error),
+        }
+    })
 }
 
 /// Apply one time-synchronized loose GNSS update.
@@ -1011,145 +996,84 @@ fn fusion_update_loose_time_sync<'a>(
     };
     with_filter(env, handle, |filter| {
         match filter.update_loose_time_sync(&measurement) {
-            Ok(update) => Ok(updated(env, encode_time_sync_update(update))),
-            Err(error) => Ok(fusion_error(env, error)),
+            Ok(update) => updated(env, encode_time_sync_update(update)),
+            Err(error) => fusion_error(env, error),
         }
     })
 }
 
-/// Apply one tight GNSS update using an SP3 ephemeris resource.
-#[rustler::nif(schedule = "DirtyCpu")]
-fn fusion_update_tight_sp3<'a>(
+/// Apply one tight GNSS update over any ephemeris source.
+fn fusion_update_tight<'a>(
     env: Env<'a>,
     handle: ResourceArc<FusionFilterResource>,
-    source: ResourceArc<Sp3Resource>,
+    source: Term<'a>,
     epoch: TightEpochTerm,
-) -> Term<'a> {
+) -> NifResult<Term<'a>> {
     let epoch = match decode_tight_epoch(epoch) {
         Ok(epoch) => epoch,
-        Err(error) => return fusion_error(env, error),
+        Err(error) => return Ok(fusion_error(env, error)),
     };
-    with_filter(env, handle, |filter| {
-        match filter.update_tight(&source.sp3, &epoch) {
-            Ok(update) => Ok(updated(env, encode_update(update))),
-            Err(error) => Ok(fusion_error(env, error)),
-        }
+    with_source(source, |source| {
+        Ok(with_filter(env, handle, |filter| {
+            match filter.update_tight(source.states, &epoch) {
+                Ok(update) => updated(env, encode_update(update)),
+                Err(error) => fusion_error(env, error),
+            }
+        }))
     })
 }
 
-/// Apply one tight GNSS update using a broadcast ephemeris resource.
-#[rustler::nif(schedule = "DirtyCpu")]
-fn fusion_update_tight_broadcast<'a>(
-    env: Env<'a>,
-    handle: ResourceArc<FusionFilterResource>,
-    source: ResourceArc<BroadcastResource>,
-    epoch: TightEpochTerm,
-) -> Term<'a> {
-    let epoch = match decode_tight_epoch(epoch) {
-        Ok(epoch) => epoch,
-        Err(error) => return fusion_error(env, error),
-    };
-    with_filter(env, handle, |filter| {
-        match filter.update_tight(&source.store, &epoch) {
-            Ok(update) => Ok(updated(env, encode_update(update))),
-            Err(error) => Ok(fusion_error(env, error)),
-        }
-    })
-}
+nif_with_functions!(fusion_update_tight(handle, source, epoch));
 
-/// Apply and record one tight GNSS update using an SP3 ephemeris resource.
-#[rustler::nif(schedule = "DirtyCpu")]
-fn fusion_update_tight_recorded_sp3<'a>(
+/// Apply and record one tight GNSS update over any ephemeris source.
+fn fusion_update_tight_recorded<'a>(
     env: Env<'a>,
     handle: ResourceArc<FusionFilterResource>,
-    source: ResourceArc<Sp3Resource>,
+    source: Term<'a>,
     epoch: TightEpochTerm,
     history: ResourceArc<FusionRtsHistoryBuilderResource>,
-) -> Term<'a> {
+) -> NifResult<Term<'a>> {
     let epoch = match decode_tight_epoch(epoch) {
         Ok(epoch) => epoch,
-        Err(error) => return fusion_error(env, error),
+        Err(error) => return Ok(fusion_error(env, error)),
     };
-    let mut filter = match handle.filter.lock() {
-        Ok(filter) => filter,
-        Err(_) => return (atoms::error(), atoms::poisoned_resource()).encode(env),
-    };
-    let mut history = match history.builder.lock() {
-        Ok(history) => history,
-        Err(_) => return (atoms::error(), atoms::poisoned_resource()).encode(env),
-    };
-    match filter.update_tight_recorded(&source.sp3, &epoch, &mut history) {
-        Ok(update) => updated(env, encode_update(update)),
-        Err(error) => fusion_error(env, error),
-    }
-}
-
-/// Apply and record one tight GNSS update using a broadcast ephemeris resource.
-#[rustler::nif(schedule = "DirtyCpu")]
-fn fusion_update_tight_recorded_broadcast<'a>(
-    env: Env<'a>,
-    handle: ResourceArc<FusionFilterResource>,
-    source: ResourceArc<BroadcastResource>,
-    epoch: TightEpochTerm,
-    history: ResourceArc<FusionRtsHistoryBuilderResource>,
-) -> Term<'a> {
-    let epoch = match decode_tight_epoch(epoch) {
-        Ok(epoch) => epoch,
-        Err(error) => return fusion_error(env, error),
-    };
-    let mut filter = match handle.filter.lock() {
-        Ok(filter) => filter,
-        Err(_) => return (atoms::error(), atoms::poisoned_resource()).encode(env),
-    };
-    let mut history = match history.builder.lock() {
-        Ok(history) => history,
-        Err(_) => return (atoms::error(), atoms::poisoned_resource()).encode(env),
-    };
-    match filter.update_tight_recorded(&source.store, &epoch, &mut history) {
-        Ok(update) => updated(env, encode_update(update)),
-        Err(error) => fusion_error(env, error),
-    }
-}
-
-/// Apply one time-synchronized tight GNSS update using an SP3 ephemeris resource.
-#[rustler::nif(schedule = "DirtyCpu")]
-fn fusion_update_tight_time_sync_sp3<'a>(
-    env: Env<'a>,
-    handle: ResourceArc<FusionFilterResource>,
-    source: ResourceArc<Sp3Resource>,
-    epoch: TightEpochTerm,
-) -> Term<'a> {
-    let epoch = match decode_tight_epoch(epoch) {
-        Ok(epoch) => epoch,
-        Err(error) => return fusion_error(env, error),
-    };
-    with_filter(env, handle, |filter| {
-        match filter.update_tight_time_sync(&source.sp3, &epoch) {
-            Ok(update) => Ok(updated(env, encode_time_sync_update(update))),
-            Err(error) => Ok(fusion_error(env, error)),
-        }
+    with_source(source, |source| {
+        Ok(with_recorded(
+            env,
+            handle,
+            history,
+            |filter, history| match filter.update_tight_recorded(source.states, &epoch, history) {
+                Ok(update) => updated(env, encode_update(update)),
+                Err(error) => fusion_error(env, error),
+            },
+        ))
     })
 }
 
-/// Apply one time-synchronized tight GNSS update using a broadcast ephemeris resource.
-#[rustler::nif(schedule = "DirtyCpu")]
-fn fusion_update_tight_time_sync_broadcast<'a>(
+nif_with_functions!(fusion_update_tight_recorded(handle, source, epoch, history));
+
+/// Apply one time-synchronized tight GNSS update over any ephemeris source.
+fn fusion_update_tight_time_sync<'a>(
     env: Env<'a>,
     handle: ResourceArc<FusionFilterResource>,
-    source: ResourceArc<BroadcastResource>,
+    source: Term<'a>,
     epoch: TightEpochTerm,
-) -> Term<'a> {
+) -> NifResult<Term<'a>> {
     let epoch = match decode_tight_epoch(epoch) {
         Ok(epoch) => epoch,
-        Err(error) => return fusion_error(env, error),
+        Err(error) => return Ok(fusion_error(env, error)),
     };
-    with_filter(env, handle, |filter| {
-        match filter.update_tight_time_sync(&source.store, &epoch) {
-            Ok(update) => Ok(updated(env, encode_time_sync_update(update))),
-            Err(error) => Ok(fusion_error(env, error)),
-        }
+    with_source(source, |source| {
+        Ok(with_filter(env, handle, |filter| {
+            match filter.update_tight_time_sync(source.states, &epoch) {
+                Ok(update) => updated(env, encode_time_sync_update(update)),
+                Err(error) => fusion_error(env, error),
+            }
+        }))
     })
 }
+
+nif_with_functions!(fusion_update_tight_time_sync(handle, source, epoch));
 
 /// Configure retained history capacities for time synchronization.
 #[rustler::nif(schedule = "DirtyCpu")]
@@ -1164,12 +1088,12 @@ fn fusion_configure_time_sync<'a>(
     );
     with_filter(env, handle, |filter| {
         match filter.configure_time_sync_history(config) {
-            Ok(()) => Ok((
+            Ok(()) => (
                 atoms::ok(),
                 encode_time_sync_status(filter.time_sync_history_status()),
             )
-                .encode(env)),
-            Err(error) => Ok(fusion_error(env, error)),
+                .encode(env),
+            Err(error) => fusion_error(env, error),
         }
     })
 }
@@ -1180,12 +1104,12 @@ fn fusion_time_sync_status<'a>(
     env: Env<'a>,
     handle: ResourceArc<FusionFilterResource>,
 ) -> Term<'a> {
-    with_filter(env, handle, |filter| {
-        Ok((
+    read_filter(env, handle, |filter| {
+        (
             atoms::ok(),
             encode_time_sync_status(filter.time_sync_history_status()),
         )
-            .encode(env))
+            .encode(env)
     })
 }
 
@@ -1195,18 +1119,18 @@ fn fusion_tight_clock_state<'a>(
     env: Env<'a>,
     handle: ResourceArc<FusionFilterResource>,
 ) -> Term<'a> {
-    with_filter(env, handle, |filter| match filter.tight_clock_state() {
-        Ok(clock) => Ok((atoms::ok(), encode_clock(clock)).encode(env)),
-        Err(error) => Ok(fusion_error(env, error)),
+    read_filter(env, handle, |filter| match filter.tight_clock_state() {
+        Ok(clock) => (atoms::ok(), encode_clock(clock)).encode(env),
+        Err(error) => fusion_error(env, error),
     })
 }
 
 /// Encode the current fusion state and retained time-sync history as bytes.
 #[rustler::nif(schedule = "DirtyCpu")]
 fn fusion_encode_state<'a>(env: Env<'a>, handle: ResourceArc<FusionFilterResource>) -> Term<'a> {
-    with_filter(env, handle, |filter| match encode_filter_state(filter) {
-        Ok(bytes) => Ok((atoms::ok(), bytes_to_binary(env, &bytes)).encode(env)),
-        Err(error) => Ok(codec_error(env, error)),
+    read_filter(env, handle, |filter| match encode_filter_state(filter) {
+        Ok(bytes) => (atoms::ok(), bytes_to_binary(env, &bytes)).encode(env),
+        Err(error) => codec_error(env, error),
     })
 }
 
@@ -1219,8 +1143,8 @@ fn fusion_restore_state<'a>(
 ) -> Term<'a> {
     with_filter(env, handle, |filter| {
         match filter.restore_encoded_state(bytes.as_slice()) {
-            Ok(()) => Ok((atoms::ok(), encode_state(filter.state())).encode(env)),
-            Err(error) => Ok(codec_error(env, error)),
+            Ok(()) => (atoms::ok(), encode_state(filter.state())).encode(env),
+            Err(error) => codec_error(env, error),
         }
     })
 }
@@ -1229,7 +1153,7 @@ fn fusion_restore_state<'a>(
 #[rustler::nif]
 fn fusion_rts_history_builder_new() -> ResourceArc<FusionRtsHistoryBuilderResource> {
     ResourceArc::new(FusionRtsHistoryBuilderResource {
-        builder: Mutex::new(FusionRtsHistoryBuilder::empty()),
+        builder: Shared::new(FusionRtsHistoryBuilder::empty()),
     })
 }
 
@@ -1239,19 +1163,20 @@ fn fusion_rts_history_builder_from_filter<'a>(
     env: Env<'a>,
     handle: ResourceArc<FusionFilterResource>,
 ) -> Term<'a> {
-    match handle.filter.lock() {
-        Ok(filter) => match FusionRtsHistoryBuilder::from_filter(&filter) {
+    read_filter(
+        env,
+        handle,
+        |filter| match FusionRtsHistoryBuilder::from_filter(filter) {
             Ok(builder) => (
                 atoms::ok(),
                 ResourceArc::new(FusionRtsHistoryBuilderResource {
-                    builder: Mutex::new(builder),
+                    builder: Shared::new(builder),
                 }),
             )
                 .encode(env),
             Err(error) => fusion_error(env, error),
         },
-        Err(_) => (atoms::error(), atoms::poisoned_resource()).encode(env),
-    }
+    )
 }
 
 /// Finish a fusion RTS history builder.
@@ -1260,8 +1185,8 @@ fn fusion_rts_history_builder_finish<'a>(
     env: Env<'a>,
     builder: ResourceArc<FusionRtsHistoryBuilderResource>,
 ) -> Term<'a> {
-    match builder.builder.lock() {
-        Ok(builder) => match builder.clone().finish() {
+    match builder.builder.read(Clone::clone) {
+        Ok(builder) => match builder.finish() {
             Ok(history) => (
                 atoms::ok(),
                 ResourceArc::new(FusionRtsHistoryResource { history }),
@@ -1269,7 +1194,7 @@ fn fusion_rts_history_builder_finish<'a>(
                 .encode(env),
             Err(error) => fusion_error(env, error),
         },
-        Err(_) => (atoms::error(), atoms::poisoned_resource()).encode(env),
+        Err(refusal) => refusal.term(env),
     }
 }
 
@@ -1345,15 +1270,43 @@ fn fusion_velocity_match_outage<'a>(
     }
 }
 
-fn with_filter<'a, F>(env: Env<'a>, handle: ResourceArc<FusionFilterResource>, f: F) -> Term<'a>
-where
-    F: FnOnce(&mut InertialFilter) -> Result<Term<'a>, ()>,
-{
-    match handle.filter.lock() {
-        Ok(mut filter) => f(&mut filter)
-            .unwrap_or_else(|()| (atoms::error(), atoms::poisoned_resource()).encode(env)),
-        Err(_) => (atoms::error(), atoms::poisoned_resource()).encode(env),
-    }
+/// Change a filter, and give the term of `f` or the reason why it is not at hand.
+fn with_filter<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<FusionFilterResource>,
+    f: impl FnOnce(&mut InertialFilter) -> Term<'a>,
+) -> Term<'a> {
+    handle
+        .filter
+        .change(f)
+        .unwrap_or_else(|refusal| refusal.term(env))
+}
+
+/// Read a filter, and give the term of `f` or the reason why it is not at hand.
+fn read_filter<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<FusionFilterResource>,
+    f: impl FnOnce(&InertialFilter) -> Term<'a>,
+) -> Term<'a> {
+    handle
+        .filter
+        .read(f)
+        .unwrap_or_else(|refusal| refusal.term(env))
+}
+
+/// Change a filter and the history that records it.
+fn with_recorded<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<FusionFilterResource>,
+    history: ResourceArc<FusionRtsHistoryBuilderResource>,
+    f: impl FnOnce(&mut InertialFilter, &mut FusionRtsHistoryBuilder) -> Term<'a>,
+) -> Term<'a> {
+    with_filter(env, handle, |filter| {
+        history
+            .builder
+            .change(|history| f(filter, history))
+            .unwrap_or_else(|refusal| refusal.term(env))
+    })
 }
 
 fn decode_filter_state(term: FilterStateTerm) -> Result<InsFilterState, FusionError> {
@@ -1958,11 +1911,201 @@ fn encode_smoothed_epoch(epoch: &SmoothedFusionEpoch) -> SmoothedFusionEpochOut 
     }
 }
 
+/// `{:ok, value}` of a function without a filter, or the reason of its refusal. A result
+/// that is not finite is refused.
+fn stateless<'a, T: Encoder>(
+    env: Env<'a>,
+    result: Result<T, FusionError>,
+    finite: impl FnOnce(&T) -> bool,
+) -> Term<'a> {
+    match result {
+        Ok(value) if finite(&value) => (atoms::ok(), value).encode(env),
+        Ok(_) => fusion_error(
+            env,
+            FusionError::InvalidInput {
+                field: "result",
+                reason: "not finite",
+            },
+        ),
+        Err(error) => fusion_error(env, error),
+    }
+}
+
+/// Whether a covariance is symmetric and positive semidefinite within rounding.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn fusion_covariance_positive_semidefinite<'a>(env: Env<'a>, covariance: MatrixTerm) -> Term<'a> {
+    stateless(
+        env,
+        covariance_is_positive_semidefinite(&covariance),
+        |_| true,
+    )
+}
+
+/// A covariance made symmetric, without negative eigenvalues of the size of rounding.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn fusion_reproject_covariance_psd<'a>(env: Env<'a>, covariance: MatrixTerm) -> Term<'a> {
+    let mut covariance = covariance;
+    let result = reproject_covariance_psd(&mut covariance, "covariance").map(|()| covariance);
+    stateless(env, result, Finite::all_finite)
+}
+
+/// Correct a state by one extended Kalman update with rows of the caller.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn fusion_ekf_correct<'a>(
+    env: Env<'a>,
+    state: FilterStateTerm,
+    innovation: Vec<f64>,
+    design: MatrixTerm,
+    measurement_covariance: MatrixTerm,
+    options: EkfOptionsTerm,
+) -> Term<'a> {
+    let result = decode_filter_state(state).and_then(|mut state| {
+        let correction = EkfCorrection::new(innovation, design, measurement_covariance)?;
+        let report =
+            ekf_correct_closed_loop(&mut state, &correction, decode_ekf_options(options)?)?;
+        Ok((encode_state(&state), encode_ekf_report(report)))
+    });
+    stateless(env, result, |(_, report)| report.all_finite())
+}
+
+/// Correct a state by one unscented Kalman update with rows of the caller.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn fusion_ukf_correct<'a>(
+    env: Env<'a>,
+    state: FilterStateTerm,
+    innovation: Vec<f64>,
+    design: MatrixTerm,
+    measurement_covariance: MatrixTerm,
+    options: UkfOptionsTerm,
+) -> Term<'a> {
+    let result = decode_filter_state(state).and_then(|mut state| {
+        let correction = EkfCorrection::new(innovation, design, measurement_covariance)?;
+        let report =
+            ukf_correct_closed_loop(&mut state, &correction, decode_ukf_options(options)?)?;
+        Ok((encode_state(&state), encode_ekf_report(report)))
+    });
+    stateless(env, result, |(_, report)| report.all_finite())
+}
+
+/// The covariance after an update with any gain, in the form of Joseph.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn fusion_joseph_covariance_update<'a>(
+    env: Env<'a>,
+    covariance: MatrixTerm,
+    design: MatrixTerm,
+    kalman_gain: MatrixTerm,
+    measurement_covariance: MatrixTerm,
+) -> Term<'a> {
+    let result =
+        joseph_covariance_update(&covariance, &design, &kalman_gain, &measurement_covariance);
+    stateless(env, result, Finite::all_finite)
+}
+
+/// The error-state model for one prediction: `{f, phi, q_d, specific_force_ecef_mps2}`.
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(clippy::too_many_arguments)]
+fn fusion_linearize_error_state<'a>(
+    env: Env<'a>,
+    state: NavStateTerm,
+    specific_force_body_mps2: Vec3Term,
+    angular_rate_body_rps: Vec3Term,
+    imu_spec: ImuSpecTerm,
+    dt_s: f64,
+    layout: String,
+    imu_to_body_dcm: MatrixTerm,
+) -> Term<'a> {
+    let result = decode_nav_state(state).and_then(|state| {
+        let kinematics = ErrorStateImuKinematics::new(
+            vec3(specific_force_body_mps2, "specific_force_body_mps2")?,
+            vec3(angular_rate_body_rps, "angular_rate_body_rps")?,
+        )?;
+        let model = linearize_error_state_ecef_with_imu_to_body(
+            &state,
+            kinematics,
+            &decode_imu_spec(imu_spec)?,
+            dt_s,
+            decode_layout(&layout)?,
+            mat3(imu_to_body_dcm, "imu_to_body_dcm")?,
+        )?;
+        Ok((
+            model.f,
+            model.phi,
+            model.q_d,
+            model.specific_force_ecef_mps2.to_vec(),
+        ))
+    });
+    stateless(env, result, |(f, phi, q_d, force)| {
+        f.all_finite() && phi.all_finite() && q_d.all_finite() && force.all_finite()
+    })
+}
+
+/// The transition matrix of a system matrix, to the second order.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn fusion_error_state_transition_matrix<'a>(
+    env: Env<'a>,
+    system_matrix: MatrixTerm,
+    dt_s: f64,
+) -> Term<'a> {
+    stateless(
+        env,
+        error_state_transition_matrix(&system_matrix, dt_s),
+        Finite::all_finite,
+    )
+}
+
+/// The covariance of the process noise of an inertial unit over one step.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn fusion_error_state_process_noise<'a>(
+    env: Env<'a>,
+    imu_spec: ImuSpecTerm,
+    dt_s: f64,
+    layout: String,
+) -> Term<'a> {
+    let result = decode_imu_spec(imu_spec)
+        .and_then(|spec| error_state_process_noise_discrete(&spec, dt_s, decode_layout(&layout)?));
+    stateless(env, result, Finite::all_finite)
+}
+
+/// Predict the covariance of the errors over one step.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn fusion_predict_error_state_covariance<'a>(
+    env: Env<'a>,
+    covariance: MatrixTerm,
+    transition_matrix: MatrixTerm,
+    process_noise: MatrixTerm,
+) -> Term<'a> {
+    let mut covariance = covariance;
+    let result =
+        predict_error_state_covariance(&mut covariance, &transition_matrix, &process_noise)
+            .map(|()| covariance);
+    stateless(env, result, Finite::all_finite)
+}
+
+/// Take estimated errors out of a navigation state.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn fusion_apply_error_state<'a>(
+    env: Env<'a>,
+    state: NavStateTerm,
+    dx: Vec<f64>,
+    layout: String,
+) -> Term<'a> {
+    let result = decode_nav_state(state).and_then(|mut state| {
+        apply_closed_loop_error(&mut state, &dx, decode_layout(&layout)?)?;
+        Ok(encode_nav_state(&state))
+    });
+    stateless(env, result, |_| true)
+}
+
 impl Finite for FusionUpdateOut {
     fn all_finite(&self) -> bool {
-        let ekf = &self.ekf;
-        self.nis.is_finite()
-            && ekf.normalized_innovation_squared.is_finite()
+        self.nis.is_finite() && self.ekf.all_finite()
+    }
+}
+
+impl Finite for EkfReportOut {
+    fn all_finite(&self) -> bool {
+        let ekf = self;
+        ekf.normalized_innovation_squared.is_finite()
             && ekf.joint_innovation_gate.iter().all(|gate| {
                 gate.statistic.is_finite()
                     && gate.threshold.is_finite()

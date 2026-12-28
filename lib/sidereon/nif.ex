@@ -745,6 +745,8 @@ defmodule Sidereon.NIF do
   def inertial_dcm_from_quaternion(_quaternion), do: :erlang.nif_error(:nif_not_loaded)
 
   def inertial_yaw_pitch_roll_rad(_rows), do: :erlang.nif_error(:nif_not_loaded)
+  def inertial_reorthonormalize_dcm(_rows), do: :erlang.nif_error(:nif_not_loaded)
+  def inertial_rodrigues_delta_dcm(_delta_theta_rad), do: :erlang.nif_error(:nif_not_loaded)
 
   def inertial_gauss_markov_bias_decay(_dt_s, _tau_s), do: :erlang.nif_error(:nif_not_loaded)
 
@@ -1757,7 +1759,10 @@ defmodule Sidereon.NIF do
     do: :erlang.nif_error(:nif_not_loaded)
 
   def frequencies_default_spp_carrier(_system), do: :erlang.nif_error(:nif_not_loaded)
-  def ephemeris_source_code_terms(_source, _satellite_id, _t_j2000_s, _selection_j2000_s), do: :erlang.nif_error(:nif_not_loaded)
+
+  def ephemeris_source_code_terms(_source, _satellite_id, _t_j2000_s, _selection_j2000_s),
+    do: :erlang.nif_error(:nif_not_loaded)
+
   def precise_positioning_ssr_bias_report(_source, _epochs, _options), do: :erlang.nif_error(:nif_not_loaded)
   def precise_positioning_ssr_bias_options_default, do: :erlang.nif_error(:nif_not_loaded)
 
@@ -1898,17 +1903,30 @@ defmodule Sidereon.NIF do
 
   def fusion_update_loose_time_sync(_handle, _measurement), do: :erlang.nif_error(:nif_not_loaded)
 
-  def fusion_update_tight_sp3(_handle, _source, _epoch), do: :erlang.nif_error(:nif_not_loaded)
+  def fusion_update_tight(_handle, _source, _epoch), do: :erlang.nif_error(:nif_not_loaded)
 
-  def fusion_update_tight_broadcast(_handle, _source, _epoch), do: :erlang.nif_error(:nif_not_loaded)
+  def fusion_update_tight_recorded(_handle, _source, _epoch, _history), do: :erlang.nif_error(:nif_not_loaded)
 
-  def fusion_update_tight_recorded_sp3(_handle, _source, _epoch, _history), do: :erlang.nif_error(:nif_not_loaded)
+  def fusion_update_tight_time_sync(_handle, _source, _epoch), do: :erlang.nif_error(:nif_not_loaded)
 
-  def fusion_update_tight_recorded_broadcast(_handle, _source, _epoch, _history), do: :erlang.nif_error(:nif_not_loaded)
+  def fusion_covariance_positive_semidefinite(_covariance), do: :erlang.nif_error(:nif_not_loaded)
+  def fusion_reproject_covariance_psd(_covariance), do: :erlang.nif_error(:nif_not_loaded)
+  def fusion_ekf_correct(_state, _innovation, _design, _covariance, _options), do: :erlang.nif_error(:nif_not_loaded)
+  def fusion_ukf_correct(_state, _innovation, _design, _covariance, _options), do: :erlang.nif_error(:nif_not_loaded)
 
-  def fusion_update_tight_time_sync_sp3(_handle, _source, _epoch), do: :erlang.nif_error(:nif_not_loaded)
+  def fusion_joseph_covariance_update(_covariance, _design, _gain, _measurement_covariance),
+    do: :erlang.nif_error(:nif_not_loaded)
 
-  def fusion_update_tight_time_sync_broadcast(_handle, _source, _epoch), do: :erlang.nif_error(:nif_not_loaded)
+  def fusion_linearize_error_state(_state, _force, _rate, _imu_spec, _dt_s, _layout, _imu_to_body_dcm),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def fusion_error_state_transition_matrix(_system_matrix, _dt_s), do: :erlang.nif_error(:nif_not_loaded)
+  def fusion_error_state_process_noise(_imu_spec, _dt_s, _layout), do: :erlang.nif_error(:nif_not_loaded)
+
+  def fusion_predict_error_state_covariance(_covariance, _transition_matrix, _process_noise),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def fusion_apply_error_state(_state, _dx, _layout), do: :erlang.nif_error(:nif_not_loaded)
 
   def fusion_configure_time_sync(_handle, _config), do: :erlang.nif_error(:nif_not_loaded)
 
@@ -1959,6 +1977,8 @@ defmodule Sidereon.NIF do
   def rtk_baseline_reference_satellites(_base_m, _epochs, _reference), do: :erlang.nif_error(:nif_not_loaded)
 
   def rtk_preprocess_arc_epochs(_epochs, _base_m, _preprocessing), do: :erlang.nif_error(:nif_not_loaded)
+  def rtk_reference_satellites(_epochs, _base_m, _reference), do: :erlang.nif_error(:nif_not_loaded)
+  def rtk_prepare_dual_cycle_slips(_epochs, _config), do: :erlang.nif_error(:nif_not_loaded)
 
   def rtk_filter_update_epoch(
         _state,

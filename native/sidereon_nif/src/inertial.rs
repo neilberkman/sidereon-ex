@@ -2,7 +2,7 @@ use rustler::{Error, NifResult};
 use sidereon_core::inertial::{
     attitude_yaw_pitch_roll_rad, dcm_to_quaternion, gauss_markov_bias_decay,
     gauss_markov_bias_variance_increment, gravity_ecef_mps2, normal_gravity_mps2,
-    quaternion_to_dcm, AttitudeQuaternion,
+    quaternion_to_dcm, reorthonormalize_dcm, rodrigues_delta_dcm, AttitudeQuaternion,
 };
 
 type Mat3 = [[f64; 3]; 3];
@@ -58,6 +58,21 @@ pub(crate) fn bias_variance_increment(
 ) -> NifResult<f64> {
     gauss_markov_bias_variance_increment(instability, dt_s, tau_s.unwrap_or(f64::INFINITY))
         .map_err(inertial_error)
+}
+
+/// A direction cosine matrix made orthonormal and right-handed again.
+#[rustler::nif]
+fn inertial_reorthonormalize_dcm(rows: Vec<Vec<f64>>) -> NifResult<Vec<Vec<f64>>> {
+    let dcm = reorthonormalize_dcm(&matrix3(rows)?).map_err(inertial_error)?;
+    Ok(dcm.map(|row| row.to_vec()).to_vec())
+}
+
+/// The rotation by an angle about each body axis.
+#[rustler::nif]
+fn inertial_rodrigues_delta_dcm(delta_theta_rad: (f64, f64, f64)) -> NifResult<Vec<Vec<f64>>> {
+    let (x, y, z) = delta_theta_rad;
+    let dcm = rodrigues_delta_dcm([x, y, z]).map_err(inertial_error)?;
+    Ok(dcm.map(|row| row.to_vec()).to_vec())
 }
 
 fn matrix3(rows: Vec<Vec<f64>>) -> NifResult<Mat3> {

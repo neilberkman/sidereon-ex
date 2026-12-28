@@ -51,14 +51,19 @@ defmodule Sidereon.GNSS.RTK.MovingBaseline do
                  ratio_threshold: 3.0, partial_ambiguity_resolution: false,
                  partial_min_ambiguities: 4},
         initial_baseline_m: {0.0, 0.0, 0.0},
-        warm_start: true
+        warm_start: true,
+        receiver_antenna_corrections: nil  # as for `Sidereon.GNSS.RTK.solve_static_arc/2`
       }
+
+  `:baseline_covariance_m2` of the float and the fixed part of a solution is the covariance
+  of the baseline in ECEF, in square metres.
   """
 
   use Sidereon.Validation.OptionKeys
 
   alias Sidereon.CoreDefaults
   alias Sidereon.GeometryQuality
+  alias Sidereon.GNSS.RTK
   alias Sidereon.NIF
   alias Sidereon.NifCall
   alias Sidereon.Validation.OptionKeys
@@ -85,24 +90,25 @@ defmodule Sidereon.GNSS.RTK.MovingBaseline do
   `{:error, {epoch_index, reason}}` for the first failing epoch.
   """
   @spec solve_epochs([map()], map()) :: {:ok, [solution()]} | {:error, term()}
-  @option_keys {[:model, :float, :fixed, :initial_baseline_m, :warm_start], other: true}
+  @option_keys {[:model, :float, :fixed, :initial_baseline_m, :receiver_antenna_corrections, :warm_start], other: true}
   def solve_epochs(epochs, opts) when is_list(epochs) do
     with {:ok, model} <- OptionKeys.nested(OptionKeys.required!(opts, :model), @model_keys),
          {:ok, float} <- OptionKeys.nested(OptionKeys.required!(opts, :float), @float_keys),
-         {:ok, fixed} <- OptionKeys.nested(OptionKeys.required!(opts, :fixed), @fixed_keys) do
-      solve_terms(epochs, Map.merge(opts, %{model: model, float: float, fixed: fixed}))
+         {:ok, fixed} <- OptionKeys.nested(OptionKeys.required!(opts, :fixed), @fixed_keys),
+         {:ok, antennas} <- RTK.receiver_antenna_corrections(opts) do
+      solve_terms(epochs, Map.merge(opts, %{model: model, float: float, fixed: fixed}), antennas)
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :rtk_solve_moving_baseline)
   end
 
-  defp solve_terms(epochs, opts) do
+  defp solve_terms(epochs, opts, antennas) do
     {model, float_opts, fixed_opts, initial_baseline, warm_start} = opts_terms(opts)
 
     case NIF.rtk_solve_moving_baseline(
            Enum.map(epochs, &epoch_term/1),
            {model, float_opts, fixed_opts, initial_baseline, warm_start},
-           nil
+           antennas
          ) do
       {:ok, solutions} -> {:ok, Enum.map(solutions, &decode_solution/1)}
       {:error, epoch_index, reason} -> {:error, {epoch_index, reason}}
@@ -204,10 +210,12 @@ defmodule Sidereon.GNSS.RTK.MovingBaseline do
 
   defp decode_float(
          {baseline, ambiguities_m, _cov, _cov_inv, _residuals,
-          {iterations, converged?, status, code_rms_m, phase_rms_m, weighted_rms_m, n_observations, geometry_quality}}
+          {iterations, converged?, status, code_rms_m, phase_rms_m, weighted_rms_m, n_observations, geometry_quality},
+          baseline_covariance_m2}
        ) do
     %{
       baseline_m: baseline,
+      baseline_covariance_m2: baseline_covariance_m2,
       ambiguities_m: ambiguities_m,
       iterations: iterations,
       converged: converged?,
@@ -223,10 +231,12 @@ defmodule Sidereon.GNSS.RTK.MovingBaseline do
   defp decode_fixed(
          {baseline, _free_ambiguities_m, fixed_cycles, fixed_m, _residuals,
           {iterations, converged?, status, code_rms_m, phase_rms_m, weighted_rms_m, n_observations},
-          {integer_status, _method, integer_ratio, _best, _second, _candidates, _search, _offsets, _partial}}
+          {integer_status, _method, integer_ratio, _best, _second, _candidates, _search, _offsets, _partial},
+          baseline_covariance_m2}
        ) do
     %{
       baseline_m: baseline,
+      baseline_covariance_m2: baseline_covariance_m2,
       fixed_ambiguities_cycles: fixed_cycles,
       fixed_ambiguities_m: fixed_m,
       integer_status: integer_status,

@@ -6,11 +6,12 @@
 //! into Rust without introducing a second Elixir struct layer.
 
 use crate::callback::nif_with_functions;
-use crate::ephemeris_source::{with_rinex_spp_assembly_source, AnySource, RinexSppAssemblyOp};
+use crate::ephemeris_source::{
+    with_rinex_spp_assembly_source, with_source, AnySource, RinexSppAssemblyOp,
+};
 use crate::estimation_strategy::{foreign_result, StrategyTerm};
 use crate::geometry_quality::geometry_quality_to_term;
 use crate::rinex_obs::RinexObsResource;
-use crate::sp3::Sp3Resource;
 use crate::spp::{atom_from, decode_policy};
 use crate::time::ExactEpochResource;
 use rustler::types::{atom, tuple::make_tuple};
@@ -32,9 +33,10 @@ use sidereon_core::positioning::{
 use sidereon_core::rinex::observations::RinexObs;
 use sidereon_core::rtk::{
     apply_elevation_mask, baseline_reference_satellites, hatch_smooth_baseline_code_epochs,
-    prepare_cycle_slip_baseline_epochs, BaselineReferenceEpoch, BaselineReferenceSelection,
-    CodeSmoothingEpoch, CodeSmoothingObservation, CycleSlipPrepError, CycleSlipReceiver,
-    DoubleDifferenceError, ElevationMaskEpoch,
+    prepare_cycle_slip_baseline_epochs, prepare_dual_cycle_slip_baseline_epochs,
+    BaselineReferenceEpoch, BaselineReferenceSelection, CodeSmoothingEpoch,
+    CodeSmoothingObservation, CycleSlipPrepError, CycleSlipReceiver, DoubleDifferenceError,
+    DualCycleSlipEpoch, DualCycleSlipObservation, ElevationMaskEpoch,
 };
 use sidereon_core::rtk_filter::{
     build_dual_frequency_rinex_rtk_arc, build_rinex_rtk_arc, fix_wide_lane_rtk_arc,
@@ -562,8 +564,13 @@ fn encode_float_solution<'a>(env: Env<'a>, solution: FloatBaselineSolution) -> T
             matrix_rows(solution.ambiguity_covariance_inverse_m, n).encode(env),
             residuals.encode(env),
             summary,
+            baseline_covariance_rows(solution.baseline_covariance_m2).encode(env),
         ],
     )
+}
+
+fn baseline_covariance_rows(covariance: [[f64; 3]; 3]) -> Vec<Vec<f64>> {
+    covariance.iter().map(|row| row.to_vec()).collect()
 }
 
 fn encode_fixed_solution<'a>(env: Env<'a>, solution: FixedBaselineSolution) -> Term<'a> {
@@ -591,6 +598,7 @@ fn encode_fixed_solution<'a>(env: Env<'a>, solution: FixedBaselineSolution) -> T
             residuals.encode(env),
             summary,
             encode_integer_search_meta(env, solution.search),
+            baseline_covariance_rows(solution.baseline_covariance_m2).encode(env),
         ],
     )
 }
@@ -1393,10 +1401,9 @@ fn encode_rinex_dual_frequency_arc_epoch(
 ///
 /// The public core owns RINEX extraction, ephemeris lookups, deterministic
 /// ordering, wavelength construction, and skipped-epoch accounting.
-#[rustler::nif(schedule = "DirtyCpu")]
-pub fn rtk_build_rinex_rtk_arc<'a>(
+fn rtk_build_rinex_rtk_arc<'a>(
     env: Env<'a>,
-    sp3: ResourceArc<Sp3Resource>,
+    source: Term<'a>,
     base_obs: ResourceArc<RinexObsResource>,
     rover_obs: ResourceArc<RinexObsResource>,
     options_term: RtkRinexArcOptionsTerm,
@@ -1406,19 +1413,16 @@ pub fn rtk_build_rinex_rtk_arc<'a>(
         None => return Ok((atoms::error(), atoms::invalid_option()).encode(env)),
     };
 
-    Ok(
-        match build_rinex_rtk_arc(&sp3.sp3, &base_obs.obs, &rover_obs.obs, &options) {
-            Ok(arc) => (atoms::ok(), ResourceArc::new(RtkRinexArcResource { arc })).encode(env),
-            Err(error) => (atoms::error(), encode_rinex_arc_error(env, error)).encode(env),
-        },
-    )
+    Ok(match rinex_arc(source, &base_obs, &rover_obs, &options)? {
+        Ok(arc) => (atoms::ok(), ResourceArc::new(RtkRinexArcResource { arc })).encode(env),
+        Err(error) => (atoms::error(), encode_rinex_arc_error(env, error)).encode(env),
+    })
 }
 
 /// Build and retain a dual-frequency RINEX RTK arc as an intermediate handle.
-#[rustler::nif(schedule = "DirtyCpu")]
-pub fn rtk_build_dual_frequency_rinex_rtk_arc<'a>(
+fn rtk_build_dual_frequency_rinex_rtk_arc<'a>(
     env: Env<'a>,
-    sp3: ResourceArc<Sp3Resource>,
+    source: Term<'a>,
     base_obs: ResourceArc<RinexObsResource>,
     rover_obs: ResourceArc<RinexObsResource>,
     options_term: RtkRinexDualArcOptionsTerm,
@@ -1429,8 +1433,7 @@ pub fn rtk_build_dual_frequency_rinex_rtk_arc<'a>(
     };
 
     Ok(
-        match build_dual_frequency_rinex_rtk_arc(&sp3.sp3, &base_obs.obs, &rover_obs.obs, &options)
-        {
+        match rinex_dual_frequency_arc(source, &base_obs, &rover_obs, &options)? {
             Ok(arc) => (
                 atoms::ok(),
                 ResourceArc::new(RtkRinexDualFrequencyArcResource { arc }),
@@ -1439,6 +1442,53 @@ pub fn rtk_build_dual_frequency_rinex_rtk_arc<'a>(
             Err(error) => (atoms::error(), encode_rinex_arc_error(env, error)).encode(env),
         },
     )
+}
+
+nif_with_functions!(rtk_build_rinex_rtk_arc(
+    source,
+    base_obs,
+    rover_obs,
+    options_term
+));
+nif_with_functions!(rtk_build_dual_frequency_rinex_rtk_arc(
+    source,
+    base_obs,
+    rover_obs,
+    options_term
+));
+
+/// The arc of base and rover over any ephemeris source.
+fn rinex_arc(
+    source: Term<'_>,
+    base: &RinexObsResource,
+    rover: &RinexObsResource,
+    options: &RtkRinexArcOptions,
+) -> NifResult<Result<RtkRinexArc, RtkRinexArcError>> {
+    with_source(source, |source| {
+        Ok(build_rinex_rtk_arc(
+            source.states,
+            &base.obs,
+            &rover.obs,
+            options,
+        ))
+    })
+}
+
+/// The dual-frequency arc of base and rover over any ephemeris source.
+fn rinex_dual_frequency_arc(
+    source: Term<'_>,
+    base: &RinexObsResource,
+    rover: &RinexObsResource,
+    options: &RtkRinexDualArcOptions,
+) -> NifResult<Result<RtkRinexDualFrequencyArc, RtkRinexArcError>> {
+    with_source(source, |source| {
+        Ok(build_dual_frequency_rinex_rtk_arc(
+            source.states,
+            &base.obs,
+            &rover.obs,
+            options,
+        ))
+    })
 }
 
 /// Return all core-generated single-frequency RINEX RTK arc epochs.
@@ -1735,10 +1785,9 @@ pub fn rtk_prepare_ionosphere_free_arc<'a>(
     )
 }
 
-#[rustler::nif(schedule = "DirtyCpu")]
-pub fn rtk_solve_static_rinex_baseline<'a>(
+fn rtk_solve_static_rinex_baseline<'a>(
     env: Env<'a>,
-    sp3: ResourceArc<Sp3Resource>,
+    source: Term<'a>,
     base_obs: ResourceArc<RinexObsResource>,
     rover_obs: ResourceArc<RinexObsResource>,
     config: RtkRinexStaticBaselineConfigTerm,
@@ -1747,7 +1796,7 @@ pub fn rtk_solve_static_rinex_baseline<'a>(
         Some(options) => options,
         None => return Ok((atoms::error(), atoms::invalid_option()).encode(env)),
     };
-    let arc = match build_rinex_rtk_arc(&sp3.sp3, &base_obs.obs, &rover_obs.obs, &options) {
+    let arc = match rinex_arc(source, &base_obs, &rover_obs, &options)? {
         Ok(arc) => arc,
         Err(error) => return Ok((atoms::error(), encode_rinex_arc_error(env, error)).encode(env)),
     };
@@ -1777,6 +1826,10 @@ pub fn rtk_solve_static_rinex_baseline<'a>(
         Err(error) => (atoms::error(), encode_static_arc_error(env, error)).encode(env),
     })
 }
+
+nif_with_functions!(rtk_solve_static_rinex_baseline(
+    source, base_obs, rover_obs, config
+));
 
 fn rtk_solve_static_reference_station_rinex<'a>(
     env: Env<'a>,
@@ -1883,10 +1936,9 @@ impl RinexSppAssemblyOp<Result<StaticReferenceStationSolution, StaticReferenceSt
     }
 }
 
-#[rustler::nif(schedule = "DirtyCpu")]
-pub fn rtk_solve_wide_lane_fixed_rinex_baseline<'a>(
+fn rtk_solve_wide_lane_fixed_rinex_baseline<'a>(
     env: Env<'a>,
-    sp3: ResourceArc<Sp3Resource>,
+    source: Term<'a>,
     base_obs: ResourceArc<RinexObsResource>,
     rover_obs: ResourceArc<RinexObsResource>,
     config: RtkRinexWideLaneFixedConfigTerm,
@@ -1895,14 +1947,10 @@ pub fn rtk_solve_wide_lane_fixed_rinex_baseline<'a>(
         Some(options) => options,
         None => return Ok((atoms::error(), atoms::invalid_option()).encode(env)),
     };
-    let arc =
-        match build_dual_frequency_rinex_rtk_arc(&sp3.sp3, &base_obs.obs, &rover_obs.obs, &options)
-        {
-            Ok(arc) => arc,
-            Err(error) => {
-                return Ok((atoms::error(), encode_rinex_arc_error(env, error)).encode(env))
-            }
-        };
+    let arc = match rinex_dual_frequency_arc(source, &base_obs, &rover_obs, &options)? {
+        Ok(arc) => arc,
+        Err(error) => return Ok((atoms::error(), encode_rinex_arc_error(env, error)).encode(env)),
+    };
     let config = match decode_rinex_wide_lane_fixed_config(&config) {
         Ok(config) => config,
         Err(error) => return Ok((atoms::error(), error).encode(env)),
@@ -1936,6 +1984,151 @@ pub fn rtk_solve_wide_lane_fixed_rinex_baseline<'a>(
     })
 }
 
+nif_with_functions!(rtk_solve_wide_lane_fixed_rinex_baseline(
+    source, base_obs, rover_obs, config
+));
+
+/// The reference satellite of each system over the epochs of an arc.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn rtk_reference_satellites<'a>(
+    env: Env<'a>,
+    epochs: Vec<RtkArcEpochTerm>,
+    base_m: Vec3,
+    reference: RtkArcReferenceTerm,
+) -> Term<'a> {
+    let Some(selection) = decode_arc_reference(reference) else {
+        return (
+            atoms::error(),
+            (atoms::invalid_option(), atoms::reference_satellite_id()),
+        )
+            .encode(env);
+    };
+    let epochs: Vec<BaselineReferenceEpoch> = epochs
+        .into_iter()
+        .map(decode_arc_epoch)
+        .map(|epoch| BaselineReferenceEpoch {
+            available_satellite_ids: static_normalize_epoch(&epoch).available,
+            satellite_positions_m: epoch.satellite_positions_m,
+        })
+        .collect();
+    match baseline_reference_satellites(vec3(base_m), &epochs, selection) {
+        Ok(references) => (
+            atoms::ok(),
+            references.into_iter().collect::<Vec<(String, String)>>(),
+        )
+            .encode(env),
+        Err(error) => (atoms::error(), encode_arc_reference_error(env, error)).encode(env),
+    }
+}
+
+/// Handle the cycle slips of base and rover on two frequencies: the prepared epochs, the
+/// satellites that were dropped and the arcs that were split.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn rtk_prepare_dual_cycle_slips<'a>(
+    env: Env<'a>,
+    epochs: Vec<RtkDualFrequencyArcEpochTerm>,
+    config: RtkDualCycleSlipConfigTerm,
+) -> Term<'a> {
+    let Some(config) = decode_dual_cycle_slip_config(config) else {
+        return (atoms::error(), atoms::invalid_option()).encode(env);
+    };
+    let epochs: Vec<DualCycleSlipEpoch> = epochs
+        .into_iter()
+        .enumerate()
+        .map(|(index, epoch)| dual_cycle_slip_epoch(index, decode_dual_frequency_arc_epoch(epoch)))
+        .collect();
+    match prepare_dual_cycle_slip_baseline_epochs(&epochs, config.policy, config.options) {
+        Ok(prepared) => {
+            let epochs: Vec<Vec<Term<'a>>> = prepared
+                .epochs
+                .iter()
+                .map(|epoch| encode_dual_cycle_slip_epoch(env, epoch))
+                .collect();
+            (
+                atoms::ok(),
+                (
+                    epochs,
+                    prepared.dropped_sats,
+                    encode_arc_split_cycle_slip_arcs(prepared.split_arcs),
+                ),
+            )
+                .encode(env)
+        }
+        Err(error) => (atoms::error(), encode_arc_cycle_slip_error(env, error)).encode(env),
+    }
+}
+
+/// The observations of a dual-frequency epoch as the preparation takes them. An epoch
+/// without a key keeps its place.
+fn dual_cycle_slip_epoch(index: usize, epoch: RtkDualFrequencyArcEpoch) -> DualCycleSlipEpoch {
+    let observations =
+        |receiver: fn(&RtkDualFrequencySatelliteObservation) -> &RtkDualFrequencyObservation| {
+            epoch
+                .observations
+                .iter()
+                .map(|satellite| {
+                    let observation = receiver(satellite);
+                    DualCycleSlipObservation {
+                        satellite_id: satellite.satellite_id.clone(),
+                        ambiguity_id: observation.ambiguity_id.clone(),
+                        p1_m: observation.p1_m,
+                        p2_m: observation.p2_m,
+                        phi1_cycles: observation.phi1_cycles,
+                        phi2_cycles: observation.phi2_cycles,
+                        f1_hz: observation.f1_hz,
+                        f2_hz: observation.f2_hz,
+                        lli1: observation.lli1,
+                        lli2: observation.lli2,
+                    }
+                })
+                .collect()
+        };
+    DualCycleSlipEpoch {
+        base_observations: observations(|satellite| &satellite.base),
+        rover_observations: observations(|satellite| &satellite.rover),
+        epoch_sort_key: epoch
+            .epoch_sort_key
+            .unwrap_or_else(|| format!("{index:020}")),
+        gap_time_s: epoch.gap_time_s,
+        gap_epoch: epoch.gap_epoch,
+    }
+}
+
+/// `{satellite, base, rover}` of the satellites that both receivers still have.
+fn encode_dual_cycle_slip_epoch<'a>(env: Env<'a>, epoch: &DualCycleSlipEpoch) -> Vec<Term<'a>> {
+    let rover: BTreeMap<&str, &DualCycleSlipObservation> = epoch
+        .rover_observations
+        .iter()
+        .map(|observation| (observation.satellite_id.as_str(), observation))
+        .collect();
+    let observation = |observation: &DualCycleSlipObservation| RtkDualFrequencyObservation {
+        ambiguity_id: observation.ambiguity_id.clone(),
+        p1_m: observation.p1_m,
+        p2_m: observation.p2_m,
+        phi1_cycles: observation.phi1_cycles,
+        phi2_cycles: observation.phi2_cycles,
+        f1_hz: observation.f1_hz,
+        f2_hz: observation.f2_hz,
+        lli1: observation.lli1,
+        lli2: observation.lli2,
+    };
+    epoch
+        .base_observations
+        .iter()
+        .filter_map(|base| {
+            let rover = rover.get(base.satellite_id.as_str())?;
+            Some(encode_dual_frequency_satellite_observation(
+                env,
+                RtkDualFrequencySatelliteObservation {
+                    satellite_id: base.satellite_id.clone(),
+                    base: observation(base),
+                    rover: observation(rover),
+                },
+            ))
+        })
+        .collect()
+}
+
 #[rustler::nif(schedule = "DirtyCpu")]
 pub fn rtk_preprocess_arc_epochs<'a>(
     env: Env<'a>,
@@ -1960,6 +2153,9 @@ pub fn rtk_preprocess_arc_epochs<'a>(
                 ),
             )
                 .encode(env),
+            Err(RtkArcError::ElevationMask(error)) => {
+                (atoms::error(), encode_arc_reference_error(env, error)).encode(env)
+            }
             Err(error) => (atoms::error(), encode_arc_error(env, error)).encode(env),
         },
     )
