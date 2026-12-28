@@ -34,6 +34,7 @@ defmodule Sidereon.Interface.Positioning do
                  "klobuchar" => &__MODULE__.klobuchar/1,
                  "beidou_klobuchar" => &__MODULE__.beidou_klobuchar/1,
                  "galileo_nequick" => &__MODULE__.galileo_nequick/1,
+                 "galileo_ionosphere" => &__MODULE__.galileo_ionosphere/1,
                  "glonass_channels" => &__MODULE__.glonass_channels/1
                })
 
@@ -62,6 +63,7 @@ defmodule Sidereon.Interface.Positioning do
 
   def troposphere_model("saastamoinen_niell"), do: [troposphere_model: :saastamoinen_niell]
   def troposphere_model("rtklib"), do: [troposphere_model: :rtklib]
+  def galileo_ionosphere("broadcast"), do: [galileo_ionosphere: :broadcast]
   def galileo_ionosphere("gps_klobuchar"), do: [galileo_ionosphere: :gps_klobuchar]
   def galileo_ionosphere("nequick_g"), do: [galileo_ionosphere: :nequick_g]
 
@@ -138,8 +140,8 @@ defmodule Sidereon.Interface.Positioning do
       initial_guess: row.initial_guess,
       ionosphere: row.corrections.ionosphere,
       troposphere: row.corrections.troposphere,
-      klobuchar_alpha: row.klobuchar.alpha,
-      klobuchar_beta: row.klobuchar.beta,
+      klobuchar_alpha: row.klobuchar && row.klobuchar.alpha,
+      klobuchar_beta: row.klobuchar && row.klobuchar.beta,
       beidou_klobuchar: row.beidou_klobuchar,
       glonass_channels: row.glonass_channels,
       qzss_clock: row.qzss_clock,
@@ -219,7 +221,6 @@ defmodule Sidereon.Interface.Positioning do
     end
   end
 
-  # `residual_rms_m` is left out: a `Solution` does not hold it.
   defp solution(solution) do
     %{
       "position_m" => bits([solution.position.x_m, solution.position.y_m, solution.position.z_m]),
@@ -229,9 +230,12 @@ defmodule Sidereon.Interface.Positioning do
       "used_satellites" => solution.used_sats,
       "rejected_satellites" => Enum.map(solution.rejected_sats, fn {satellite, _reason} -> satellite end),
       "residuals_m" => bits(solution.residuals_m),
+      "residual_rms_m" => bits(solution.residual_rms_m),
       "gdop" => bits(solution.dop && solution.dop.gdop),
       "pdop" => bits(solution.dop && solution.dop.pdop),
       "converged" => solution.metadata.converged,
+      "ionosphere_models" =>
+        Map.new(solution.metadata.ionosphere_models, fn {system, model} -> {system, to_string(model)} end),
       "ionosphere_applied" => solution.metadata.ionosphere_applied,
       "troposphere_applied" => solution.metadata.troposphere_applied,
       "redundancy" => solution.metadata.redundancy
@@ -260,6 +264,8 @@ defmodule Sidereon.Interface.Positioning do
       empty_epochs: "epochs",
       missing_approx_position: "initial_position_m",
       missing_galileo_nequick_coefficients: "galileo_ionosphere",
+      missing_klobuchar_coefficients: "klobuchar",
+      missing_field: "klobuchar",
       huber_sigma: "scale_floor_m",
       huber_max_iter: "max_outer",
       huber_outer_tol_m: "outer_tol_m",
@@ -335,7 +341,8 @@ defmodule Sidereon.Interface.Positioning do
       options(options, %{
         "p_fa" => :p_fa,
         "system_count" => :n_systems,
-        "weights" => &[weights: Map.fetch!(%{"solution" => :solution, "unit" => :unit}, &1)]
+        "weights" => &[weights: Map.fetch!(%{"solution" => :solution, "unit" => :unit}, &1)],
+        "satellite_weights" => &[weights: members(&1, fn weight -> number(weight) end)]
       })
 
     result = input["satellites"] |> RaimInput.new(residuals, variances) |> QC.raim(opts)

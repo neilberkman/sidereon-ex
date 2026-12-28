@@ -21,7 +21,6 @@ defmodule Sidereon.GNSS.SBAS do
   alias Sidereon.GNSS.Core.Types
   alias Sidereon.GNSS.EphemerisSource
   alias Sidereon.GNSS.Positioning
-  alias Sidereon.GNSS.Positioning.Decode
   alias Sidereon.GNSS.SBAS
   alias Sidereon.GNSS.Time
   alias Sidereon.GNSS.Time.ExactEpoch
@@ -29,10 +28,6 @@ defmodule Sidereon.GNSS.SBAS do
   alias Sidereon.NIF
   alias Sidereon.NifCall
   alias Sidereon.Validation.{NativeResult, Numbers, Options, Terms}
-
-  @default_initial_guess {0.0, 0.0, 0.0, 0.0}
-  @default_alpha {0.0, 0.0, 0.0, 0.0}
-  @default_beta {0.0, 0.0, 0.0, 0.0}
 
   @enforce_keys [:handle]
   defstruct [:handle]
@@ -1555,148 +1550,27 @@ defmodule Sidereon.GNSS.SBAS do
   @doc """
   Run SPP against an SBAS-corrected broadcast source.
 
-  Both civil and exact solves accept `:galileo_ionosphere` and
-  `:nequick_g_arithmetic` as in `Sidereon.GNSS.Positioning.solve_broadcast/4`.
-  NeQuick-G is not evaluated when the store or `:sbas_iono_grid` supplies an
-  ionospheric grid.
+  The call is `Sidereon.GNSS.Positioning.solve/4` over a
+  `Sidereon.GNSS.SBAS.CorrectedEphemeris` and takes the options of that solve, plus
+  `:mode` (`:mixed` by default) as in `Sidereon.GNSS.SBAS.CorrectedEphemeris`.
 
-  The `:qzss_clock` (`:gps` or `:separate`) and `:troposphere_model`
-  (`:rtklib` or `:saastamoinen_niell`) options select the core solve models.
-  `:max_pdop`, `:max_gdop`, `:min_plausible_radius_m`, `:max_plausible_radius_m`
-  and `:max_converged_residual_rms_m` limit the solution as in
-  `Sidereon.GNSS.Positioning.solve/4`.
-  `:ionosphere` states whether the solve corrects the ionosphere. Left out, it does
-  so where `:sbas_iono_grid` is stated or the store has a grid of the GEO that is
-  usable at the epoch, neither expired nor withdrawn. With `ionosphere: true` and
-  no such grid the solve uses the broadcast coefficients that you state, which
-  need the option. BeiDou uses `:beidou_klobuchar`, or the coefficients of the
-  navigation product where it is not stated.
-  `:sbas_iono_variance_model` (`:do229` or `:rtklib_age_scaled`) overrides the
-  SBAS ionosphere variance model applied during weighting, and `:sbas_iono_grid`
-  accepts a `%Sidereon.GNSS.SBAS.IonoGrid{}` to supply or override the ionospheric
-  grid directly. A stated grid gives the whole ionosphere, so `:klobuchar_alpha`,
-  `:klobuchar_beta`, `:beidou_klobuchar` and `galileo_ionosphere: :nequick_g` return
-  `{:error, {:invalid_option, key}}` beside it.
+  The ionosphere is corrected unless `ionosphere: false` is stated. A grid of the GEO
+  in the store that is usable at the epoch, neither expired nor withdrawn, gives it.
+  Without such a grid each constellation takes the coefficients of the navigation
+  product, as in every solve. `:sbas_iono_grid` states another grid, and coefficients or
+  a Galileo model that you state replace the grid of the store.
+  `:sbas_iono_variance_model` (`:do229` or `:rtklib_age_scaled`) chooses the variance of
+  the grid and is refused with `{:error, {:invalid_option, :sbas_iono_variance_model}}`
+  where there is none.
   """
-  @sbas_solve_allowed_options [
-    :mode,
-    :initial_guess,
-    :ionosphere,
-    :troposphere,
-    :klobuchar_alpha,
-    :klobuchar_beta,
-    :beidou_klobuchar,
-    :pressure_hpa,
-    :temperature_k,
-    :relative_humidity,
-    :with_geodetic,
-    :max_pdop,
-    :max_gdop,
-    :min_plausible_radius_m,
-    :max_plausible_radius_m,
-    :max_converged_residual_rms_m,
-    :coarse_search,
-    :glonass_channels,
-    :qzss_clock,
-    :troposphere_model,
-    :galileo_ionosphere,
-    :nequick_g_arithmetic,
-    :sbas_iono_grid,
-    :sbas_iono_variance_model
-  ]
-  @sbas_solve_unsupported_options [
-    :huber,
-    :huber_k,
-    :huber_sigma,
-    :huber_max_iter,
-    :huber_outer_tol_m,
-    :robust,
-    :noise_model,
-    :earth_rotation,
-    :beidou_if_bias_corrected,
-    :pseudorange_code
-  ]
-
   @spec solve_broadcast(Broadcast.t(), t(), String.t(), [{String.t(), number()}], epoch(), keyword()) ::
-          {:ok, map()} | {:error, term()}
+          {:ok, Positioning.Solution.t()} | {:error, term()}
   def solve_broadcast(broadcast, store, geo_id, observations, epoch, opts \\ [])
 
-  def solve_broadcast(%Broadcast{handle: broadcast}, %__MODULE__{handle: store}, geo_id, observations, epoch, opts)
+  def solve_broadcast(%Broadcast{} = broadcast, %__MODULE__{} = store, geo_id, observations, epoch, opts)
       when is_binary(geo_id) and is_list(observations) do
-    with {:ok, opts} <- validate_sbas_solve_opts(opts),
-         {:ok, mode_str} <- validate_mode_name(Keyword.get(opts, :mode, :mixed)),
-         {:ok, obs} <- validate_observations(observations),
-         {:ok, initial_guess} <-
-           Numbers.finite_tuple4(Keyword.get(opts, :initial_guess, @default_initial_guess),
-             on_error: fn _ -> {:invalid_option, :initial_guess} end
-           ),
-         {:ok, alpha} <-
-           Numbers.finite_tuple4(Keyword.get(opts, :klobuchar_alpha, @default_alpha),
-             on_error: fn _ -> {:invalid_option, :klobuchar_alpha} end
-           ),
-         {:ok, beta} <-
-           Numbers.finite_tuple4(Keyword.get(opts, :klobuchar_beta, @default_beta),
-             on_error: fn _ -> {:invalid_option, :klobuchar_beta} end
-           ),
-         {:ok, pressure} <-
-           Numbers.finite_float(CoreDefaults.surface_met(opts, :pressure_hpa),
-             on_error: fn _ -> {:invalid_option, :pressure_hpa} end
-           ),
-         {:ok, temperature} <-
-           Numbers.finite_float(CoreDefaults.surface_met(opts, :temperature_k),
-             on_error: fn _ -> {:invalid_option, :temperature_k} end
-           ),
-         {:ok, humidity} <-
-           Numbers.finite_float(CoreDefaults.surface_met(opts, :relative_humidity),
-             on_error: fn _ -> {:invalid_option, :relative_humidity} end
-           ),
-         {:ok, iono?} <- sbas_ionosphere(Keyword.get(opts, :ionosphere)),
-         {:ok, tropo?} <-
-           Terms.boolean(Keyword.get(opts, :troposphere, false), fn _ -> {:invalid_option, :troposphere} end),
-         {:ok, with_geo?} <-
-           Terms.boolean(Keyword.get(opts, :with_geodetic, CoreDefaults.get(:positioning, :with_geodetic)), fn _ ->
-             {:invalid_option, :with_geodetic}
-           end),
-         {:ok, limits, coarse_search_seeds} <- Positioning.solve_policy(opts),
-         {:ok, qzss_clock, troposphere_model} <- Positioning.model_options(opts, {opts[:sbas_iono_grid] != nil, false}),
-         {:ok, iono_grid_handle, variance_model} <- sbas_iono_options(opts),
-         {:ok, broadcast_iono} <- Positioning.broadcast_ionosphere(opts),
-         {:ok, glonass_channels} <- Positioning.validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})),
-         {:ok, t_rx_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch),
-         {:ok, second_of_day} <- Time.second_of_day(epoch),
-         {:ok, day_of_year} <- Time.day_of_year(epoch) do
-      args = [
-        broadcast,
-        store,
-        geo_id,
-        mode_str,
-        obs,
-        t_rx_j2000_s,
-        second_of_day,
-        day_of_year,
-        initial_guess,
-        iono?,
-        tropo?,
-        alpha,
-        beta,
-        pressure,
-        temperature,
-        humidity,
-        with_geo?,
-        limits,
-        coarse_search_seeds,
-        glonass_channels,
-        qzss_clock,
-        troposphere_model,
-        broadcast_iono,
-        iono_grid_handle,
-        variance_model
-      ]
-
-      NIF |> apply(:sbas_spp_solve_broadcast, args) |> Decode.decode()
-    end
-  rescue
-    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sbas_spp_solve_broadcast)
+    with {:ok, source, opts} <- solve_source(broadcast, store, geo_id, opts),
+         do: Positioning.solve(source, observations, epoch, opts)
   end
 
   def solve_broadcast(_broadcast, _store, _geo_id, _observations, _epoch, _opts), do: {:error, :invalid_input}
@@ -1704,7 +1578,10 @@ defmodule Sidereon.GNSS.SBAS do
   def solve_broadcast!(broadcast, store, geo_id, observations, epoch, opts \\ []),
     do: bang(solve_broadcast(broadcast, store, geo_id, observations, epoch, opts))
 
-  @doc "Run SBAS SPP at an exact receive epoch, with optional `:max_gdop` and SBAS iono options."
+  @doc """
+  The solve of `solve_broadcast/6` with an exact receive epoch, as
+  `Sidereon.GNSS.Positioning.solve_at_exact_epoch/5`.
+  """
   @spec solve_broadcast_at_exact_epoch(
           Broadcast.t(),
           t(),
@@ -1713,131 +1590,36 @@ defmodule Sidereon.GNSS.SBAS do
           epoch(),
           ExactEpoch.t(),
           keyword()
-        ) :: {:ok, map()} | {:error, term()}
+        ) :: {:ok, Positioning.Solution.t()} | {:error, term()}
   def solve_broadcast_at_exact_epoch(broadcast, store, geo_id, observations, civil_epoch, exact_epoch, opts \\ [])
 
   def solve_broadcast_at_exact_epoch(
-        %Broadcast{handle: broadcast},
-        %__MODULE__{handle: store},
+        %Broadcast{} = broadcast,
+        %__MODULE__{} = store,
         geo_id,
         observations,
         civil_epoch,
-        %ExactEpoch{handle: exact_handle} = exact_epoch,
+        %ExactEpoch{} = exact_epoch,
         opts
       )
       when is_binary(geo_id) and is_list(observations) do
-    with {:ok, opts} <- validate_sbas_solve_opts(opts),
-         {:ok, mode_str} <- validate_mode_name(Keyword.get(opts, :mode, :mixed)),
-         {:ok, obs} <- validate_observations(observations),
-         {:ok, initial_guess} <-
-           Numbers.finite_tuple4(Keyword.get(opts, :initial_guess, @default_initial_guess),
-             on_error: fn _ -> {:invalid_option, :initial_guess} end
-           ),
-         {:ok, alpha} <-
-           Numbers.finite_tuple4(Keyword.get(opts, :klobuchar_alpha, @default_alpha),
-             on_error: fn _ -> {:invalid_option, :klobuchar_alpha} end
-           ),
-         {:ok, beta} <-
-           Numbers.finite_tuple4(Keyword.get(opts, :klobuchar_beta, @default_beta),
-             on_error: fn _ -> {:invalid_option, :klobuchar_beta} end
-           ),
-         {:ok, pressure} <-
-           Numbers.finite_float(CoreDefaults.surface_met(opts, :pressure_hpa),
-             on_error: fn _ -> {:invalid_option, :pressure_hpa} end
-           ),
-         {:ok, temperature} <-
-           Numbers.finite_float(CoreDefaults.surface_met(opts, :temperature_k),
-             on_error: fn _ -> {:invalid_option, :temperature_k} end
-           ),
-         {:ok, humidity} <-
-           Numbers.finite_float(CoreDefaults.surface_met(opts, :relative_humidity),
-             on_error: fn _ -> {:invalid_option, :relative_humidity} end
-           ),
-         {:ok, iono?} <- sbas_ionosphere(Keyword.get(opts, :ionosphere)),
-         {:ok, tropo?} <-
-           Terms.boolean(Keyword.get(opts, :troposphere, false), fn _ -> {:invalid_option, :troposphere} end),
-         {:ok, with_geo?} <-
-           Terms.boolean(Keyword.get(opts, :with_geodetic, CoreDefaults.get(:positioning, :with_geodetic)), fn _ ->
-             {:invalid_option, :with_geodetic}
-           end),
-         {:ok, civil_exact_epoch} <- sbas_exact_civil_epoch(civil_epoch),
-         true <- ExactEpoch.compare(civil_exact_epoch, exact_epoch) == :equal || {:error, :epoch_label_mismatch},
-         {:ok, second_of_day} <- Time.second_of_day(civil_epoch),
-         {:ok, day_of_year} <- Time.day_of_year(civil_epoch),
-         {:ok, limits, coarse_search_seeds} <- Positioning.solve_policy(opts),
-         {:ok, qzss_clock, troposphere_model} <- Positioning.model_options(opts, {opts[:sbas_iono_grid] != nil, false}),
-         {:ok, iono_grid_handle, variance_model} <- sbas_iono_options(opts),
-         {:ok, broadcast_iono} <- Positioning.broadcast_ionosphere(opts),
-         {:ok, glonass_channels} <- Positioning.validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})) do
-      args = [
-        broadcast,
-        store,
-        geo_id,
-        mode_str,
-        obs,
-        exact_handle,
-        second_of_day,
-        day_of_year,
-        initial_guess,
-        iono?,
-        tropo?,
-        alpha,
-        beta,
-        pressure,
-        temperature,
-        humidity,
-        with_geo?,
-        limits,
-        coarse_search_seeds,
-        glonass_channels,
-        qzss_clock,
-        troposphere_model,
-        broadcast_iono,
-        iono_grid_handle,
-        variance_model
-      ]
-
-      NIF |> apply(:sbas_spp_solve_broadcast_exact, args) |> Decode.decode()
-    else
-      {:error, _reason} = error -> error
-      false -> {:error, :epoch_label_mismatch}
-    end
-  rescue
-    error in ErlangError -> NifCall.error(error, __STACKTRACE__, :sbas_spp_solve_broadcast_exact)
+    with {:ok, source, opts} <- solve_source(broadcast, store, geo_id, opts),
+         do: Positioning.solve_at_exact_epoch(source, observations, civil_epoch, exact_epoch, opts)
   end
 
   def solve_broadcast_at_exact_epoch(_broadcast, _store, _geo_id, _observations, _civil_epoch, _exact_epoch, _opts),
     do: {:error, :invalid_exact_epoch}
 
-  defp validate_sbas_solve_opts(opts) do
-    opts
-    |> Positioning.drop_defaults(@sbas_solve_unsupported_options)
-    |> Options.validate(
-      allowed: @sbas_solve_allowed_options,
-      unsupported: @sbas_solve_unsupported_options,
-      on_error: fn
-        {:unsupported, key} -> {:unsupported_option, key}
-        {:unknown, key} -> {:invalid_option, key}
-        _ -> {:invalid_option, :opts}
-      end
-    )
-  end
+  # The corrected source with the `:mode` of the options, and the options of the solve,
+  # whose names the solve checks.
+  defp solve_source(broadcast, store, geo_id, opts) do
+    if Keyword.keyword?(opts) do
+      {mode, opts} = Keyword.pop(opts, :mode)
 
-  defp validate_observations(observations) do
-    observations
-    |> Enum.reduce_while({:ok, []}, fn
-      {sat, pr}, {:ok, acc} when is_binary(sat) ->
-        case Numbers.finite_float(pr, on_error: fn _ -> :invalid_input end) do
-          {:ok, pr_f} -> {:cont, {:ok, [{sat, pr_f} | acc]}}
-          {:error, _} = err -> {:halt, err}
-        end
-
-      _other, _acc ->
-        {:halt, {:error, :invalid_input}}
-    end)
-    |> case do
-      {:ok, list} -> {:ok, Enum.reverse(list)}
-      {:error, _} = err -> err
+      with {:ok, mode} <- validate_mode_name(mode || :mixed),
+           do: {:ok, %CorrectedEphemeris{broadcast: broadcast, store: store, geo_id: geo_id, mode: mode}, opts}
+    else
+      {:error, {:invalid_option, :opts}}
     end
   end
 
@@ -1846,45 +1628,6 @@ defmodule Sidereon.GNSS.SBAS do
   defp validate_mode_name(:sbas_only), do: {:ok, "sbas_only"}
   defp validate_mode_name(value) when is_binary(value), do: {:ok, value}
   defp validate_mode_name(_other), do: {:error, {:invalid_option, :mode}}
-
-  defp sbas_exact_civil_epoch(%NaiveDateTime{
-         year: year,
-         month: month,
-         day: day,
-         hour: hour,
-         minute: minute,
-         second: second,
-         microsecond: {microsecond, _precision}
-       }) do
-    ExactEpoch.from_civil(year, month, day, hour, minute, second + microsecond / 1_000_000)
-  end
-
-  defp sbas_exact_civil_epoch({{year, month, day}, {hour, minute, second}}) do
-    ExactEpoch.from_civil(year, month, day, hour, minute, second)
-  end
-
-  defp sbas_exact_civil_epoch(_epoch), do: {:error, :invalid_epoch}
-
-  defp sbas_iono_options(opts) do
-    grid_opt = Keyword.get(opts, :sbas_iono_grid)
-    model_opt = Keyword.get(opts, :sbas_iono_variance_model)
-
-    with {:ok, grid_handle} <- validate_iono_grid_opt(grid_opt),
-         {:ok, model} <- validate_optional_variance_model(model_opt) do
-      {:ok, grid_handle, model}
-    end
-  end
-
-  defp validate_iono_grid_opt(nil), do: {:ok, nil}
-  defp validate_iono_grid_opt(%IonoGrid{handle: handle}) when is_reference(handle), do: {:ok, handle}
-  defp validate_iono_grid_opt(_other), do: {:error, {:invalid_option, :sbas_iono_grid}}
-
-  defp validate_optional_variance_model(nil), do: {:ok, nil}
-  defp validate_optional_variance_model(model), do: IonoGrid.validate_variance_model(model)
-
-  # `nil` corrects the ionosphere where there is a grid.
-  defp sbas_ionosphere(nil), do: {:ok, nil}
-  defp sbas_ionosphere(stated), do: Terms.boolean(stated, fn _ -> {:invalid_option, :ionosphere} end)
 
   defp sbas_protection(fields) do
     %SbasProtection{

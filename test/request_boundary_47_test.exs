@@ -1560,36 +1560,30 @@ defmodule Sidereon.RequestBoundary47Test do
     end
   end
 
-  describe "Broadcast extra ionosphere options refused consistently across positioning, QC, and static solves" do
-    test "solve, solve_exact, fde, robust_fde, and StaticPositioning refuse SP3-only iono options on Broadcast", ctx do
+  describe "malformed ionosphere data over a broadcast product" do
+    test "is refused by solve, solve_exact, fde, robust_fde and StaticPositioning", ctx do
       obs = decode_obs(ctx.golden["spp_and_dgnss"]["gps_obs"])
       epoch = ~N[2020-06-25 12:00:00]
       {:ok, exact_ep} = ExactEpoch.from_civil(2020, 6, 25, 12, 0, 0.0)
-      {:ok, sbas_grid} = IonoGrid.new([{55.0, 10.0, 2.5, 0.25, 0.0}], 1)
-
-      cases = [
-        {:galileo_nequick, :garbage},
-        {:sbas_iono_grid, sbas_grid},
-        {:sbas_iono_grid, :garbage}
-      ]
+      cases = [galileo_nequick: :garbage, sbas_iono_grid: :garbage, beidou_klobuchar: :garbage]
 
       for {key, val} <- cases do
-        assert {:error, {:unsupported_option, ^key}} =
+        assert {:error, {:invalid_option, ^key}} =
                  Positioning.solve(ctx.nav, obs, epoch, [{key, val}])
 
-        assert {:error, {:unsupported_option, ^key}} =
+        assert {:error, {:invalid_option, ^key}} =
                  Positioning.solve_at_exact_epoch(ctx.nav, obs, epoch, exact_ep, [{key, val}])
 
-        assert {:error, {:unsupported_option, ^key}} =
+        assert {:error, {:invalid_option, ^key}} =
                  QC.fde(ctx.nav, obs, epoch, [{:weights, :unit}, {key, val}])
 
-        assert {:error, {:unsupported_option, ^key}} =
+        assert {:error, {:invalid_option, ^key}} =
                  QC.robust_fde(ctx.nav, obs, epoch, [{:weights, :unit}, {key, val}])
 
-        assert {:error, {:unsupported_option, ^key}} =
+        assert {:error, {:invalid_option, ^key}} =
                  StaticPositioning.solve(ctx.nav, [{obs, epoch}], [{key, val}])
 
-        assert {:error, {:unsupported_option, ^key}} =
+        assert {:error, {:invalid_option, ^key}} =
                  StaticPositioning.solve(ctx.nav, [{obs, epoch, [{key, val}]}], [])
       end
     end

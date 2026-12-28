@@ -275,7 +275,11 @@ defmodule Sidereon.GNSS.PositioningTest do
       # A receive epoch inside the product's [00:00, 00:15] window.
       epoch = ~N[2020-06-24 00:03:20]
 
-      assert Positioning.solve(sp3, observations, epoch, initial_guess: {6_378_137.0, 0.0, 0.0, 0.0}) ==
+      assert Positioning.solve(sp3, observations, epoch,
+               ionosphere: false,
+               troposphere: false,
+               initial_guess: {6_378_137.0, 0.0, 0.0, 0.0}
+             ) ==
                {:error, :singular_geometry}
     end
   end
@@ -329,6 +333,8 @@ defmodule Sidereon.GNSS.PositioningTest do
 
       assert {:ok, %Solution{} = sol} =
                Positioning.solve(eph, @broadcast_obs_glonass, ~N[2020-06-25 12:00:00],
+                 ionosphere: false,
+                 troposphere: false,
                  initial_guess: {3_513_900.0, 779_500.0, 5_249_700.0, 0.0}
                )
 
@@ -351,6 +357,7 @@ defmodule Sidereon.GNSS.PositioningTest do
                  ionosphere: true,
                  klobuchar_alpha: {1.0e-8, 0.0, 0.0, 0.0},
                  klobuchar_beta: {9.0e4, 0.0, 0.0, 0.0},
+                 troposphere: false,
                  initial_guess: {3_513_900.0, 779_500.0, 5_249_700.0, 0.0}
                )
     end
@@ -391,6 +398,7 @@ defmodule Sidereon.GNSS.PositioningTest do
                  glonass_channels: channels,
                  klobuchar_alpha: {1.0e-8, 0.0, 0.0, 0.0},
                  klobuchar_beta: {9.0e4, 0.0, 0.0, 0.0},
+                 troposphere: false,
                  initial_guess: {3_513_900.0, 779_500.0, 5_249_700.0, 0.0}
                )
 
@@ -413,6 +421,8 @@ defmodule Sidereon.GNSS.PositioningTest do
       assert {:error, {:invalid_option, :glonass_channels}} =
                Positioning.solve(eph, @broadcast_obs_glonass, ~N[2020-06-25 12:00:00],
                  glonass_channels: [{2, 1}],
+                 ionosphere: false,
+                 troposphere: false,
                  initial_guess: {3_513_900.0, 779_500.0, 5_249_700.0, 0.0}
                )
     end
@@ -441,6 +451,8 @@ defmodule Sidereon.GNSS.PositioningTest do
 
       assert {:ok, %Solution{} = sol} =
                Positioning.solve(eph, @broadcast_obs, ~N[2020-06-25 12:00:00],
+                 ionosphere: false,
+                 troposphere: false,
                  initial_guess: {3_513_900.0, 779_500.0, 5_249_700.0, 0.0}
                )
 
@@ -461,6 +473,8 @@ defmodule Sidereon.GNSS.PositioningTest do
 
       assert {:ok, %Solution{} = sol} =
                Positioning.solve(eph, mixed, ~N[2020-06-25 12:00:00],
+                 ionosphere: false,
+                 troposphere: false,
                  initial_guess: {3_513_900.0, 779_500.0, 5_249_700.0, 0.0}
                )
 
@@ -499,6 +513,8 @@ defmodule Sidereon.GNSS.PositioningTest do
 
       assert {:ok, %Solution{} = sol} =
                Positioning.solve(eph, observations, ~N[2020-06-25 12:00:00],
+                 ionosphere: false,
+                 troposphere: false,
                  initial_guess: {3_513_900.0, 779_500.0, 5_249_700.0, 0.0}
                )
 
@@ -531,6 +547,7 @@ defmodule Sidereon.GNSS.PositioningTest do
                  ionosphere: true,
                  klobuchar_alpha: {1.0e-8, 0.0, 0.0, 0.0},
                  klobuchar_beta: {9.0e4, 0.0, 0.0, 0.0},
+                 troposphere: false,
                  initial_guess: {3_513_900.0, 779_500.0, 5_249_700.0, 0.0}
                )
 
@@ -555,6 +572,8 @@ defmodule Sidereon.GNSS.PositioningTest do
 
       assert {:error, {:too_few_satellites, used, required}} =
                Positioning.solve(eph, few, ~N[2020-06-25 12:00:00],
+                 ionosphere: false,
+                 troposphere: false,
                  initial_guess: {3_513_900.0, 779_500.0, 5_249_700.0, 0.0}
                )
 
@@ -573,6 +592,8 @@ defmodule Sidereon.GNSS.PositioningTest do
 
       assert {:error, {:too_few_satellites, used, required}} =
                Positioning.solve(eph, mixed_few, ~N[2020-06-25 12:00:00],
+                 ionosphere: false,
+                 troposphere: false,
                  initial_guess: {3_513_900.0, 779_500.0, 5_249_700.0, 0.0}
                )
 
@@ -586,7 +607,11 @@ defmodule Sidereon.GNSS.PositioningTest do
       few = Enum.take(ctx.observations, 3)
 
       assert {:error, {:too_few_satellites, used, required}} =
-               Positioning.solve(ctx.sp3, few, @epoch, initial_guess: {4_500_000.0, 500_000.0, 4_500_000.0, 0.0})
+               Positioning.solve(ctx.sp3, few, @epoch,
+                 ionosphere: false,
+                 troposphere: false,
+                 initial_guess: {4_500_000.0, 500_000.0, 4_500_000.0, 0.0}
+               )
 
       assert used < 4
       assert required == 4
@@ -597,7 +622,11 @@ defmodule Sidereon.GNSS.PositioningTest do
       dup = [first | ctx.observations]
 
       assert {:error, {:duplicate_observation, sat}} =
-               Positioning.solve(ctx.sp3, dup, @epoch, initial_guess: {4_500_000.0, 500_000.0, 4_500_000.0, 0.0})
+               Positioning.solve(ctx.sp3, dup, @epoch,
+                 ionosphere: false,
+                 troposphere: false,
+                 initial_guess: {4_500_000.0, 500_000.0, 4_500_000.0, 0.0}
+               )
 
       assert is_binary(sat)
     end
@@ -664,7 +693,11 @@ defmodule Sidereon.GNSS.PositioningTest do
       obs = synth(ctx.sp3, ctx.glonass_sats, ctx.station)
 
       assert {:ok, %Solution{} = sol} =
-               Positioning.solve(ctx.sp3, obs, @epoch, initial_guess: guess(ctx.station))
+               Positioning.solve(ctx.sp3, obs, @epoch,
+                 ionosphere: false,
+                 troposphere: false,
+                 initial_guess: guess(ctx.station)
+               )
 
       assert Map.keys(sol.system_clocks_s) == ["R"]
       # The forward model (the satellite placed from the pseudorange, the
@@ -683,6 +716,7 @@ defmodule Sidereon.GNSS.PositioningTest do
                  ionosphere: true,
                  klobuchar_alpha: {1.0e-8, 0.0, 0.0, 0.0},
                  klobuchar_beta: {9.0e4, 0.0, 0.0, 0.0},
+                 troposphere: false,
                  initial_guess: guess(ctx.station)
                )
     end
@@ -696,6 +730,7 @@ defmodule Sidereon.GNSS.PositioningTest do
                  ionosphere: true,
                  klobuchar_alpha: {1.0e-8, 0.0, 0.0, 0.0},
                  klobuchar_beta: {9.0e4, 0.0, 0.0, 0.0},
+                 troposphere: false,
                  initial_guess: guess(ctx.station)
                )
 
@@ -720,6 +755,7 @@ defmodule Sidereon.GNSS.PositioningTest do
                  glonass_channels: ctx.channels,
                  klobuchar_alpha: {1.0e-8, 0.0, 0.0, 0.0},
                  klobuchar_beta: {9.0e4, 0.0, 0.0, 0.0},
+                 troposphere: false,
                  initial_guess: {sx + 1_000.0, sy + 1_000.0, sz + 1_000.0, 0.0}
                )
 
@@ -750,6 +786,7 @@ defmodule Sidereon.GNSS.PositioningTest do
                  glonass_channels: channels,
                  klobuchar_alpha: {1.0e-8, 0.0, 0.0, 0.0},
                  klobuchar_beta: {9.0e4, 0.0, 0.0, 0.0},
+                 troposphere: false,
                  initial_guess: guess(ctx.station)
                )
 
@@ -765,7 +802,9 @@ defmodule Sidereon.GNSS.PositioningTest do
 
       opts = [
         ionosphere: true,
+        troposphere: false,
         klobuchar_alpha: {1.0e-8, 0.0, 0.0, 0.0},
+        klobuchar_beta: {9.0e4, 0.0, 0.0, 0.0},
         initial_guess: guess(ctx.station)
       ]
 

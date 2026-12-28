@@ -79,14 +79,16 @@ defmodule Sidereon.CoreDefaults48Test do
 
       assert {:ok, %{"G02" => _}} = Observations.values(obs, 0, gps)
 
-      assert Observations.pseudoranges(obs, 0, gps) == {:ok, []}
-      assert SPP.solve_spp_from_rinex_obs(nav, obs, gps) == {:ok, []}
+      # An order of preference needs a code.
+      assert Observations.pseudoranges(obs, 0, gps) == {:error, {:invalid_option, :codes}}
+      assert SPP.solve_spp_from_rinex_obs(nav, obs, gps) == {:error, {:invalid_option, :codes}}
     end
   end
 
   describe "the atmosphere that is not stated" do
-    test "is no ionosphere in an SBAS solve without a grid", %{nav: nav, obs: obs} do
+    test "is the ionosphere of the navigation product in an SBAS solve without a grid", %{nav: nav, obs: obs} do
       {:ok, rows} = Observations.pseudoranges(obs, 0, codes: %{"G" => ["C1C"]})
+      rows = Enum.filter(rows, fn {sat, _range} -> String.starts_with?(sat, "G") end)
       header = Observations.header(obs)
       {x, y, z} = header.approx_position_m
       epoch = {{2020, 6, 25}, {0, 0, 0}}
@@ -110,10 +112,10 @@ defmodule Sidereon.CoreDefaults48Test do
             )
           ] do
         assert {:ok, unstated} = solve.([])
-        refute unstated.metadata.ionosphere_applied
-        assert solve.(ionosphere: false) == {:ok, unstated}
-        assert {:ok, %{metadata: %{ionosphere_applied: true}}} = solve.(ionosphere: true)
-        assert {:ok, %{metadata: %{ionosphere_applied: true}}} = solve.(sbas_iono_grid: grid)
+        assert unstated.metadata.ionosphere_models == %{"G" => :gps_klobuchar}
+        assert solve.(ionosphere: true) == {:ok, unstated}
+        assert {:ok, %{metadata: %{ionosphere_applied: false}}} = solve.(ionosphere: false)
+        assert {:ok, %{metadata: %{ionosphere_models: %{"G" => :sbas_grid}}}} = solve.(sbas_iono_grid: grid)
       end
     end
 
@@ -226,8 +228,8 @@ defmodule Sidereon.CoreDefaults48Test do
       sea_level = [pressure_hpa: 1013.25, temperature_k: 288.15, relative_humidity: 0.5]
 
       for solve <- [
-            &Positioning.solve(sp3, rows, epoch, [troposphere: true, initial_guess: {x, y, z, 0.0}] ++ &1),
-            &StaticPositioning.solve(sp3, [{rows, epoch}], [troposphere: true, initial_position: @receiver] ++ &1)
+            &Positioning.solve(sp3, rows, epoch, [ionosphere: false, initial_guess: {x, y, z, 0.0}] ++ &1),
+            &StaticPositioning.solve(sp3, [{rows, epoch}], [ionosphere: false, initial_position: @receiver] ++ &1)
           ] do
         assert {:ok, unstated} = solve.([])
         assert {:ok, stated} = solve.(sea_level)
@@ -279,9 +281,10 @@ defmodule Sidereon.CoreDefaults48Test do
           end
 
         {x, y, z} = @receiver
-        opts = [initial_guess: {x, y, z, 0.0}]
+        off = [ionosphere: false, troposphere: false]
+        opts = [initial_guess: {x, y, z, 0.0}] ++ off
         assert {:ok, solution} = Positioning.solve(sp3, rows, epoch, opts)
-        assert {:ok, static} = StaticPositioning.solve(sp3, [{rows, epoch}], initial_position: @receiver)
+        assert {:ok, static} = StaticPositioning.solve(sp3, [{rows, epoch}], [initial_position: @receiver] ++ off)
         {solution, static}
       end
 

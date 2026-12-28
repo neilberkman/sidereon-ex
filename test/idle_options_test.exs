@@ -32,6 +32,8 @@ defmodule Sidereon.IdleOptionsTest do
   @fixtures Path.join(__DIR__, "fixtures")
   @epoch ~N[2020-06-25 00:00:00]
   @alpha {1.0e-8, 0.0, 0.0, 0.0}
+  @klobuchar [klobuchar_alpha: @alpha, klobuchar_beta: @alpha]
+  @off [ionosphere: false, troposphere: false]
 
   setup_all do
     nav = Broadcast.load!(Path.join(@fixtures, "nav/ESBC00DNK_R_20201770000_01D_MN.rnx"))
@@ -42,8 +44,9 @@ defmodule Sidereon.IdleOptionsTest do
      nav: nav,
      obs: obs,
      sp3: SP3.load!(Path.join(@fixtures, "sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3")),
-     rows: first.observations,
-     opts: [initial_guess: first.initial_guess]}
+     rows: Enum.filter(first.observations, &match?({"G" <> _, _}, &1)),
+     guess: [initial_guess: first.initial_guess],
+     opts: [initial_guess: first.initial_guess] ++ @off}
   end
 
   describe "the atmosphere of the pseudorange solves" do
@@ -54,61 +57,76 @@ defmodule Sidereon.IdleOptionsTest do
     ]
     @surface [pressure_hpa: 900.0, temperature_k: 280.0, relative_humidity: 0.2]
 
-    test "settings need their correction", ctx do
-      off = [ionosphere: false, troposphere: false]
+    test "the settings of a correction that is off may stay in place, and defaults may be stated", ctx do
       {x, y, z, _} = ctx.opts[:initial_guess]
 
       solves = [
-        {ctx.opts, &Positioning.solve(ctx.nav, ctx.rows, @epoch, &1)},
-        {ctx.opts, &Positioning.solve(ctx.sp3, ctx.rows, @epoch, &1)},
-        {ctx.opts, &Positioning.solve_batch(ctx.sp3, [{ctx.rows, @epoch}], &1)},
-        {[], &Positioning.solve_batch(ctx.sp3, [{ctx.rows, @epoch, &1}], ctx.opts)},
-        {ctx.opts, &Positioning.solve_with_doppler(ctx.nav, ctx.rows, [], @epoch, &1)},
-        {ctx.opts, &Positioning.solve_with_fallback([], ctx.nav, ctx.rows, @epoch, &1)},
-        {ctx.opts, &QC.fde(ctx.nav, ctx.rows, @epoch, &1)},
-        {ctx.opts, &QC.robust_fde(ctx.nav, ctx.rows, @epoch, &1)},
-        {off, &SPP.solve_spp_from_rinex_obs(ctx.nav, ctx.obs, &1)},
-        {ctx.opts ++ off, &SBAS.solve_broadcast(ctx.nav, SBAS.new(), "S120", ctx.rows, @epoch, &1)},
+        {ctx.guess, &Positioning.solve(ctx.nav, ctx.rows, @epoch, &1)},
+        {@klobuchar ++ ctx.guess, &Positioning.solve(ctx.sp3, ctx.rows, @epoch, &1)},
+        {@klobuchar ++ ctx.guess, &Positioning.solve_batch(ctx.sp3, [{ctx.rows, @epoch}], &1)},
+        {@klobuchar, &Positioning.solve_batch(ctx.sp3, [{ctx.rows, @epoch, &1}], ctx.guess)},
+        {ctx.guess, &Positioning.solve_with_doppler(ctx.nav, ctx.rows, [], @epoch, &1)},
+        {ctx.guess, &Positioning.solve_with_fallback([], ctx.nav, ctx.rows, @epoch, &1)},
+        {ctx.guess, &QC.fde(ctx.nav, ctx.rows, @epoch, &1)},
+        {ctx.guess, &QC.robust_fde(ctx.nav, ctx.rows, @epoch, &1)},
+        {[], &SPP.solve_spp_from_rinex_obs(ctx.nav, ctx.obs, &1)},
+        {ctx.guess, &SBAS.solve_broadcast(ctx.nav, SBAS.new(), "S120", ctx.rows, @epoch, &1)},
         {[initial_position: {x, y, z}], &StaticPositioning.solve(ctx.nav, [{ctx.rows, @epoch}], &1)}
       ]
 
       for {base, solve} <- solves do
-        assert {:ok, _} = solve.(base)
+        assert {:ok, _} = on = solve.(base)
+        assert {:ok, _} = off = solve.(@off ++ base)
+        refute on == off
+        assert solve.([ionosphere: true, troposphere: true] ++ base) == on
 
-        for {options, switch} <- [{@ionosphere, :ionosphere}, {@surface, :troposphere}],
-            {key, _} = option <- options,
-            # Not an option of the solve over RINEX observations or SP3 orbits.
-            solve.([option | base]) not in [
-              {:error, {:invalid_option, key}},
-              {:error, {:unsupported_option, key}}
-            ] do
-          if base[switch] == nil do
-            assert solve.([option | base]) == {:error, {:option_requires, key, switch}}
-          end
-
-          assert solve.([option, {switch, false}] ++ base) == solve.(base)
-        end
+        # The solve over RINEX observations reads the coefficients from the navigation file.
+        known = Enum.reject(@ionosphere ++ @surface, fn {key, _} -> refused?(solve, base, key) end)
+        assert length(known) in [4, 6]
+        for option <- known, do: assert(solve.([option | @off ++ base]) == off)
 
         defaults = [
-          klobuchar_alpha: {0.0, 0.0, 0.0, 0.0},
-          klobuchar_beta: [0, 0, 0, 0],
-          galileo_ionosphere: :gps_klobuchar,
+          galileo_ionosphere: :broadcast,
           nequick_g_arithmetic: :exact,
           troposphere_model: CoreDefaults.get(:positioning, :troposphere_model),
           pressure_hpa: nil
         ]
 
-        # The solve over RINEX observations reads the coefficients from the navigation file.
-        for {key, _} = option <- defaults, solve.([{key, nil} | base]) != {:error, {:invalid_option, key}} do
-          assert solve.([option | base]) == solve.(base)
-          assert solve.([{key, nil} | base]) == solve.(base)
+        for {key, _} = option <- defaults do
+          assert solve.([option | base]) == on
+          assert solve.([{key, nil} | base]) == on
         end
 
-        assert solve.([troposphere_model: :rtklib] ++ base) in [
-                 {:error, {:option_requires, :troposphere_model, :troposphere}},
-                 solve.(base)
-               ]
+        if base[:klobuchar_alpha] == nil and not refused?(solve, base, :klobuchar_alpha) do
+          assert solve.([klobuchar_alpha: {0.0, 0.0, 0.0, 0.0}, klobuchar_beta: [0, 0, 0, 0]] ++ base) == on
+          assert solve.([klobuchar_alpha: @alpha] ++ base) == {:error, {:missing_field, :klobuchar_beta}}
+          assert solve.([klobuchar_beta: @alpha] ++ base) == {:error, {:missing_field, :klobuchar_alpha}}
+        end
+
+        for switch <- [:ionosphere, :troposphere], value <- [1, "yes"] do
+          assert solve.([{switch, value} | base]) == {:error, {:invalid_option, switch}}
+        end
       end
+    end
+
+    defp refused?(solve, base, key), do: solve.([{key, nil} | base]) == {:error, {:invalid_option, key}}
+
+    test "a precise product without coefficients is refused, and Galileo states one model", ctx do
+      solve = &Positioning.solve(ctx.sp3, ctx.rows, @epoch, &1 ++ ctx.guess)
+      assert solve.([]) == {:error, :missing_klobuchar_coefficients}
+      assert {:ok, _} = solve.(ionosphere: false)
+      assert {:ok, fix} = solve.(@klobuchar)
+      assert fix.metadata.ionosphere_models == %{"G" => :gps_klobuchar}
+
+      both = [galileo_ionosphere: :gps_klobuchar, galileo_nequick: {120.0, 0.4, 0.01}]
+
+      assert solve.(both ++ @klobuchar) ==
+               {:error, {:incompatible_options, [:galileo_ionosphere, :galileo_nequick]}}
+
+      assert solve.([pseudorange_code: :ionosphere_free] ++ @klobuchar) ==
+               {:error, {:incompatible_options, [:pseudorange_code, :ionosphere]}}
+
+      assert {:ok, _} = solve.(pseudorange_code: :ionosphere_free, ionosphere: false)
     end
 
     test "the GLONASS channels give the carrier of the variance without the ionosphere", ctx do
@@ -116,7 +134,7 @@ defmodule Sidereon.IdleOptionsTest do
       {:ok, [%{observations: rows} | _]} = SPP.spp_inputs_from_rinex_obs(ctx.nav, ctx.obs, codes: codes)
       channels = [glonass_channels: Map.new(1..24, &{&1, rem(&1, 7) - 2})]
       {x, y, z, _} = ctx.opts[:initial_guess]
-      static = &StaticPositioning.solve(ctx.sp3, &1, [initial_position: {x, y, z}] ++ &2)
+      static = &StaticPositioning.solve(ctx.sp3, &1, [initial_position: {x, y, z}] ++ &2 ++ @off)
 
       for solve <- [
             &Positioning.solve(ctx.sp3, rows, @epoch, &1 ++ ctx.opts),
@@ -133,7 +151,7 @@ defmodule Sidereon.IdleOptionsTest do
       end
 
       # An epoch without the ionosphere takes the channels of the whole call.
-      on = [ionosphere: true] ++ channels
+      on = [ionosphere: true] ++ @klobuchar ++ channels
       {:ok, alone} = Positioning.solve(ctx.sp3, rows, @epoch, channels ++ ctx.opts)
 
       assert {:ok, [_, {:ok, ^alone}]} =
@@ -155,8 +173,8 @@ defmodule Sidereon.IdleOptionsTest do
           troposphere <- [true, false],
           model <- [:gps_klobuchar, :nequick_g],
           surface <- [[troposphere_model: :rtklib], [troposphere_model: :saastamoinen_niell] ++ @surface],
-          # The precise product has no coefficients for NeQuick-G.
-          source == ctx.nav or model == :gps_klobuchar or not ionosphere do
+          # The precise product has no coefficients of its own.
+          source == ctx.nav or not ionosphere do
         stated = [ionosphere: ionosphere, troposphere: troposphere, galileo_ionosphere: model] ++ surface
         assert {:ok, [input | _]} = SPP.spp_inputs_from_rinex_obs(source, ctx.obs, stated)
         assert {:ok, [%{solution: {:ok, solution}} | _]} = SPP.solve_spp_from_rinex_obs(source, ctx.obs, stated)
@@ -210,8 +228,8 @@ defmodule Sidereon.IdleOptionsTest do
           {key, _} = option <- data do
         plain = solve.([])
         assert solve.([option, ionosphere: false]) == plain
-        assert {:error, refusal} = solve.([option])
-        assert refusal in [{:unsupported_option, key}, {:option_requires, key, :ionosphere}]
+        assert {:ok, _} = plain
+        assert {:error, {:invalid_option, ^key}} = solve.([{key, :malformed}])
       end
     end
 
@@ -221,7 +239,7 @@ defmodule Sidereon.IdleOptionsTest do
       refused = {:error, {:option_requires, :beidou_klobuchar, :ionosphere}}
       {x, y, z, _} = ctx.opts[:initial_guess]
 
-      for source <- [ctx.nav, ctx.sp3], opts <- [beidou, off] do
+      for source <- [ctx.nav, ctx.sp3], opts <- [off] do
         for solve <- [&Positioning.solve/4, &QC.fde/4] do
           assert solve.(source, ctx.rows, @epoch, opts ++ ctx.opts) == refused
         end
@@ -252,7 +270,7 @@ defmodule Sidereon.IdleOptionsTest do
             do: {lat * 1.0, lon * 1.0, 2.5, 1.0, t - 60.0}
 
       {:ok, grid} = IonoGrid.new(igps, 1)
-      on = [ionosphere: true, sbas_iono_grid: grid]
+      on = [ionosphere: true, troposphere: false, sbas_iono_grid: grid]
       {x, y, z, _} = ctx.opts[:initial_guess]
       coefficients = [klobuchar_alpha: @alpha, klobuchar_beta: @alpha]
       sp3 = [beidou_klobuchar: %{alpha: @alpha, beta: @alpha}, galileo_nequick: {120.0, 0.4, 0.01}]
@@ -285,7 +303,7 @@ defmodule Sidereon.IdleOptionsTest do
         assert solve.(glonass_channels: []) == plain
       end
 
-      channels = [ionosphere: true, glonass_channels: Map.new(1..24, &{&1, 0})]
+      channels = [ionosphere: true, glonass_channels: Map.new(1..24, &{&1, 0})] ++ @klobuchar
       batch = &Positioning.solve_batch(ctx.sp3, [{ctx.rows, @epoch, &1}], channels ++ ctx.opts)
       assert {:ok, [{:ok, _}]} = plain = batch.([])
       assert batch.(glonass_channels: []) == plain
@@ -306,7 +324,7 @@ defmodule Sidereon.IdleOptionsTest do
     end
 
     test "an epoch that switches a correction off drops the settings of the whole call", ctx do
-      on = [ionosphere: true, klobuchar_alpha: @alpha, troposphere: true] ++ @surface
+      on = [ionosphere: true, troposphere: true] ++ @klobuchar ++ @surface
       off = [ionosphere: false, troposphere: false]
       batch = &Positioning.solve_batch(ctx.sp3, &1, &2 ++ ctx.opts)
       {:ok, [with_both]} = batch.([{ctx.rows, @epoch}], on)
@@ -318,8 +336,6 @@ defmodule Sidereon.IdleOptionsTest do
       settings = Keyword.drop(on, [:ionosphere, :troposphere])
       switch = [ionosphere: true, troposphere: true]
       assert batch.([{ctx.rows, @epoch, switch}, {ctx.rows, @epoch}], settings) == {:ok, [with_both, without]}
-      refused = {:error, {:option_requires, :klobuchar_alpha, :ionosphere}}
-      assert batch.([{ctx.rows, @epoch}], settings) == refused
 
       # The epoch states that they are off, for itself and beside settings of the call.
       assert batch.([{ctx.rows, @epoch, off ++ [pressure_hpa: 900.0]}], on) == {:ok, [without]}
@@ -327,10 +343,9 @@ defmodule Sidereon.IdleOptionsTest do
       assert batch.([{ctx.rows, @epoch}], off ++ settings) == {:ok, [without]}
 
       {x, y, z, _} = ctx.opts[:initial_guess]
-      static = &StaticPositioning.solve(ctx.sp3, &1, [initial_position: {x, y, z}] ++ &2)
+      static = &StaticPositioning.solve(ctx.sp3, &1, [initial_position: {x, y, z}] ++ &2 ++ off)
       assert {:ok, _} = static.([{ctx.rows, @epoch}, {ctx.rows, @epoch, off}], on)
       assert {:ok, _} = static.([{ctx.rows, @epoch, switch}, {ctx.rows, @epoch}], settings)
-      assert static.([{ctx.rows, @epoch}], settings) == refused
       assert {:ok, _} = plain = static.([{ctx.rows, @epoch}], [])
       assert static.([{ctx.rows, @epoch, off}], settings) == plain
       assert static.([{ctx.rows, @epoch, off ++ settings}], []) == plain
@@ -342,8 +357,8 @@ defmodule Sidereon.IdleOptionsTest do
       channels = Map.new(1..24, &{&1, rem(&1, 7) - 2})
 
       for {key, call} <- [
-            ionosphere: [ionosphere: true, klobuchar_alpha: @alpha],
-            klobuchar_alpha: [ionosphere: true, klobuchar_alpha: @alpha],
+            ionosphere: [ionosphere: true] ++ @klobuchar,
+            klobuchar_alpha: [ionosphere: true] ++ @klobuchar,
             troposphere: [troposphere: true] ++ @surface,
             pressure_hpa: [troposphere: true] ++ @surface,
             glonass_channels: [glonass_channels: channels],
@@ -363,13 +378,13 @@ defmodule Sidereon.IdleOptionsTest do
       {x, y, z, _} = ctx.opts[:initial_guess]
 
       for {key, call} <- [
-            ionosphere: [ionosphere: true, klobuchar_alpha: @alpha],
+            ionosphere: [ionosphere: true] ++ @klobuchar,
             troposphere: [troposphere: true] ++ @surface,
             pressure_hpa: [troposphere: true] ++ @surface,
             glonass_channels: [glonass_channels: channels],
             huber: [huber: true, huber_k: 0.5]
           ] do
-        static = &StaticPositioning.solve(ctx.sp3, &1, [initial_position: {x, y, z}] ++ call)
+        static = &StaticPositioning.solve(ctx.sp3, &1, [initial_position: {x, y, z}] ++ call ++ @off)
         assert {:ok, _} = plain = static.([{ctx.rows, @epoch}])
         assert static.([{ctx.rows, @epoch, [{key, nil}]}]) == plain, inspect(key)
         assert static.([%{observations: ctx.rows, epoch: @epoch, opts: [{key, nil}]}]) == plain
@@ -379,25 +394,29 @@ defmodule Sidereon.IdleOptionsTest do
                {:error, {:invalid_option, :hubr}}
     end
 
-    test "the SBAS variance model needs the ionosphere", ctx do
-      solve = &SBAS.solve_broadcast(ctx.nav, SBAS.new(), "S120", ctx.rows, @epoch, &1 ++ ctx.opts)
-      assert {:ok, _} = solve.(sbas_iono_variance_model: :do229)
+    test "the SBAS variance model needs a grid", ctx do
+      solve = &SBAS.solve_broadcast(ctx.nav, SBAS.new(), "S120", ctx.rows, @epoch, &1 ++ ctx.guess)
+      assert solve.(sbas_iono_variance_model: :do229) == {:error, {:invalid_option, :sbas_iono_variance_model}}
+      assert solve.(sbas_iono_variance_model: :other) == {:error, {:invalid_option, :sbas_iono_variance_model}}
 
       # It may stay in place where the correction is stated to be off.
       assert solve.(sbas_iono_variance_model: :do229, ionosphere: false) == solve.(ionosphere: false)
     end
 
-    test "the RTKLIB solve takes coefficients with the ionosphere only", ctx do
+    test "the RTKLIB solve takes the coefficients of the product where none are stated", ctx do
       {:ok, epoch} = RtklibEpoch.from_civil(2020, 6, 25, 0, 0, 0.0)
-
-      assert {:error, %RtklibSppError{kind: :invalid_input, message: message}} =
-               Positioning.solve_rtklib(ctx.nav, ctx.rows, epoch, klobuchar_alpha: @alpha)
-
-      assert message =~ "klobuchar_alpha"
-      assert message =~ "ionosphere"
-
       solve = &Positioning.solve_rtklib(ctx.nav, ctx.rows, epoch, &1)
-      assert solve.(klobuchar_alpha: @alpha, ionosphere: false) == solve.([])
+      gps = Broadcast.iono_corrections(ctx.nav).gps
+
+      assert {:ok, _} = product = solve.([])
+      assert solve.(klobuchar_alpha: gps.alpha, klobuchar_beta: gps.beta) == product
+      # A period this long has its day at midnight too.
+      assert {:ok, _} = stated = solve.(klobuchar_alpha: @alpha, klobuchar_beta: {4.0e5, 0.0, 0.0, 0.0})
+      refute stated == product
+
+      assert {:error, %RtklibSppError{kind: :invalid_input, message: message}} = solve.(klobuchar_alpha: @alpha)
+      assert message =~ "klobuchar_beta"
+      assert solve.(klobuchar_alpha: @alpha, ionosphere: false) == solve.(ionosphere: false)
     end
   end
 
@@ -430,7 +449,7 @@ defmodule Sidereon.IdleOptionsTest do
             &Positioning.solve_with_fallback([], ctx.nav, ctx.rows, @epoch, &1 ++ ctx.opts),
             &Positioning.solve_with_doppler(ctx.nav, ctx.rows, [], @epoch, &1 ++ ctx.opts),
             &SBAS.solve_broadcast(ctx.nav, SBAS.new(), "S120", ctx.rows, @epoch, &1 ++ ctx.opts),
-            &StaticPositioning.solve(ctx.nav, [{ctx.rows, @epoch}], [initial_position: {x, y, z}] ++ &1)
+            &StaticPositioning.solve(ctx.nav, [{ctx.rows, @epoch}], [initial_position: {x, y, z}] ++ &1 ++ @off)
           ] do
         assert {:ok, _} = plain = solve.([])
         assert solve.([robust: nil, coarse_search: nil] ++ tuning) == plain
@@ -548,7 +567,7 @@ defmodule Sidereon.IdleOptionsTest do
   test "options of a solve without them may state the default", ctx do
     {x, y, z, _} = ctx.opts[:initial_guess]
     base = Enum.map(ctx.rows, fn {sat, range} -> {sat, range + 3.0} end)
-    dgnss = &DGNSS.position(ctx.sp3, {x, y, z}, base, ctx.rows, @epoch, &1 ++ ctx.opts)
+    dgnss = &DGNSS.position(ctx.sp3, {x, y, z}, base, ctx.rows, @epoch, &1 ++ ctx.guess)
     assert {:ok, _} = plain = dgnss.([])
 
     defaults = [
@@ -573,9 +592,13 @@ defmodule Sidereon.IdleOptionsTest do
     assert {:ok, _} = plain = static.([], [])
     assert static.([initial_position: [x, y, z], huber_k: nil, nequick_g_arithmetic: :exact], []) == plain
 
-    # Nothing evaluates NeQuick-G here.
-    assert static.([nequick_g_arithmetic: :fast], []) ==
-             {:error, {:option_requires, :nequick_g_arithmetic, :ionosphere}}
+    # Nothing evaluates NeQuick-G without the coefficients of Galileo or with those of GPS.
+    precise = &StaticPositioning.solve(ctx.sp3, [{ctx.rows, @epoch, &1}], [initial_position: {x, y, z}] ++ @klobuchar)
+    assert {:ok, _} = precise.([])
+    assert precise.(nequick_g_arithmetic: :fast) == {:error, {:invalid_option, :nequick_g_arithmetic}}
+
+    assert static.([nequick_g_arithmetic: :fast], galileo_ionosphere: :gps_klobuchar) ==
+             {:error, {:invalid_option, :nequick_g_arithmetic}}
   end
 
   @tag timeout: 300_000

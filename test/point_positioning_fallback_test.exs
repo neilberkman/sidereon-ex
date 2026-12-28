@@ -69,11 +69,17 @@ defmodule Sidereon.GNSS.PositioningFallbackTest do
     test "is the broadcast-only solve, bit-for-bit identical to solve/4", ctx do
       assert {:ok, %Solution{} = via_named} =
                Positioning.solve_broadcast(ctx.broadcast, @broadcast_obs, @broadcast_epoch,
+                 ionosphere: false,
+                 troposphere: false,
                  initial_guess: @broadcast_guess
                )
 
       assert {:ok, %Solution{} = via_generic} =
-               Positioning.solve(ctx.broadcast, @broadcast_obs, @broadcast_epoch, initial_guess: @broadcast_guess)
+               Positioning.solve(ctx.broadcast, @broadcast_obs, @broadcast_epoch,
+                 ionosphere: false,
+                 troposphere: false,
+                 initial_guess: @broadcast_guess
+               )
 
       assert via_named == via_generic
       assert_in_delta via_named.position.x_m, @broadcast_truth.x_m, 1.0e-2
@@ -121,6 +127,8 @@ defmodule Sidereon.GNSS.PositioningFallbackTest do
                  ctx.broadcast,
                  @broadcast_obs,
                  @broadcast_epoch,
+                 ionosphere: false,
+                 troposphere: false,
                  initial_guess: @broadcast_guess
                )
 
@@ -143,6 +151,8 @@ defmodule Sidereon.GNSS.PositioningFallbackTest do
                  ctx.broadcast,
                  @broadcast_obs,
                  @broadcast_epoch,
+                 ionosphere: false,
+                 troposphere: false,
                  initial_guess: @broadcast_guess
                )
 
@@ -167,6 +177,8 @@ defmodule Sidereon.GNSS.PositioningFallbackTest do
                  ctx.broadcast,
                  @broadcast_obs,
                  @broadcast_epoch,
+                 ionosphere: false,
+                 troposphere: false,
                  initial_guess: @broadcast_guess,
                  policy: Policy.seconds(0.0)
                )
@@ -187,6 +199,8 @@ defmodule Sidereon.GNSS.PositioningFallbackTest do
                  ctx.broadcast,
                  Enum.take(@broadcast_obs, 2),
                  @broadcast_epoch,
+                 ionosphere: false,
+                 troposphere: false,
                  initial_guess: @broadcast_guess
                )
     end

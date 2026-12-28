@@ -130,7 +130,7 @@ defmodule Sidereon.ValidationOptions47Test do
     table = [
       {"Positioning.solve_with_doppler (SP3)", :coarse_search_seeds, 8,
        fn opts -> Positioning.solve_with_doppler(ctx.sp3, obs, dops, epoch, opts) end},
-      {"Positioning.solve_with_doppler (SP3 galileo_ionosphere)", :galileo_ionosphere, :nequick_g,
+      {"Positioning.solve_with_doppler (SP3 galileo_ionosphere)", :galileo_ionosphere, :nequick,
        fn opts -> Positioning.solve_with_doppler(ctx.sp3, obs, dops, epoch, opts) end},
       {"Positioning.solve_with_doppler (Broadcast)", :beidou_if_bias_corrected, true,
        fn opts -> Positioning.solve_with_doppler(ctx.nav, obs, dops, epoch, opts) end},

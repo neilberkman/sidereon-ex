@@ -187,11 +187,11 @@
     },
     "sol_bds_some": {
       "position_m": [
-        "0x414b63b64924dd9c",
-        "0x412053b10931b9b2",
-        "0x4153f36a62959734"
+        "0x414b63b64ecba757",
+        "0x412053b0fcbfadde",
+        "0x4153f36a64c0a7c5"
       ],
-      "rx_clock_s": "0xbe615a14105b51e1",
+      "rx_clock_s": "0xbe614b57b96983b4",
       "outer_iterations": 0,
       "converged": true,
       "status": "SelectionSettled",
@@ -204,7 +204,8 @@
         "G20",
         "C12",
         "C13"
-      ]
+      ],
+      "source": "sidereon-core 4.16.0, BeiDou coefficients in the model of BDS-SIS-ICD-B1I-3.0"
     },
     "sol_gal_none": {
       "position_m": [

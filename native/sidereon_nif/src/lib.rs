@@ -102,6 +102,7 @@ mod scenario;
 mod sgp4_batch;
 mod sidereal;
 mod signal;
+mod solve_inputs;
 mod source_localization;
 mod sp3;
 mod sp3_store_grid;
@@ -243,30 +244,6 @@ fn predict_passes_with_options<'a>(
         elevation_mask_deg,
         step_seconds,
         time_tolerance_seconds,
-        opsmode,
-    )
-}
-
-#[rustler::nif(schedule = "DirtyCpu")]
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
-fn constellation_visible<'a>(
-    env: Env<'a>,
-    tle_maps: Vec<Term<'a>>,
-    station_latitude_deg: f64,
-    station_longitude_deg: f64,
-    station_altitude_m: f64,
-    datetime_tuple: Term<'a>,
-    min_elevation_deg: f64,
-    opsmode: Term<'a>,
-) -> NifResult<Vec<passes::VisibleTerm>> {
-    passes::constellation_visible_impl(
-        env,
-        tle_maps,
-        station_latitude_deg,
-        station_longitude_deg,
-        station_altitude_m,
-        datetime_tuple,
-        min_elevation_deg,
         opsmode,
     )
 }

@@ -251,7 +251,8 @@ defmodule Sidereon.GNSS.IonosphereFree do
       omitted, the standard band-1/band-2 codes for the systems present in the
       file's `observation_codes/1` are used (GPS C1C/C2W, Galileo C1C/C5Q,
       BeiDou C2I/C6I), restricted to those whose codes the file actually carries.
-      An empty map returns `{:error, {:invalid_option, :codes}}`.
+      Systems that a stated map leaves out give no pair. An empty map or list returns
+      `{:error, {:invalid_option, :codes}}`.
     * `:pairs`: forwarded to `iono_free_pseudoranges/3`.
   """
   @spec iono_free_from_obs(Observations.t(), non_neg_integer() | tuple(), keyword()) ::
@@ -268,10 +269,18 @@ defmodule Sidereon.GNSS.IonosphereFree do
       # The file has the two codes for no system, so an epoch of it has no pair.
       with {:ok, _pseudoranges} <- Observations.pseudoranges(obs, epoch), do: {:ok, {[], []}}
     else
-      with {:ok, band1} <- Observations.pseudoranges(obs, epoch, codes: band1_codes),
-           {:ok, band2} <- Observations.pseudoranges(obs, epoch, codes: band2_codes) do
+      with {:ok, band1} <- band(obs, epoch, band1_codes),
+           {:ok, band2} <- band(obs, epoch, band2_codes) do
         {:ok, iono_free_pseudoranges(band1, band2, Keyword.take(opts, [:pairs]))}
       end
+    end
+  end
+
+  # The pseudoranges of the systems that `codes` names.
+  defp band(obs, epoch, codes) do
+    with {:ok, rows} <- Observations.pseudoranges(obs, epoch, codes: codes) do
+      systems = Enum.map(codes, fn {system, _list} -> to_string(system) end)
+      {:ok, Enum.filter(rows, fn {satellite, _range} -> String.first(satellite) in systems end)}
     end
   end
 

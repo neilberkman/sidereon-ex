@@ -337,7 +337,7 @@ defmodule Sidereon.Positioning47Test do
                Positioning.solve_with_placement_pseudoranges(nav, observations, placement, epoch, [:not_a_kw])
     end
 
-    test "solve_with_doppler refuses unsupported policy, SP3 galileo_ionosphere, inactive Huber, and unknown options" do
+    test "solve_with_doppler refuses unsupported policy, missing coefficients, inactive Huber, and unknown options" do
       data = @golden["spp_placement_and_doppler"]
       sp3 = SP3.load!(Path.join(@fixtures, data["sp3_fixture"]))
       nav = Broadcast.load!(Path.join(@fixtures, data["nav_fixture"]))
@@ -371,7 +371,7 @@ defmodule Sidereon.Positioning47Test do
                  Positioning.solve_with_doppler(nav, observations, doppler_obs, epoch, [{key, val}])
       end
 
-      assert {:error, {:unsupported_option, :galileo_ionosphere}} =
+      assert {:error, :missing_klobuchar_coefficients} =
                Positioning.solve_with_doppler(sp3, observations, doppler_obs, epoch, galileo_ionosphere: :nequick_g)
 
       assert {:error, {:invalid_option, :huber_k}} =

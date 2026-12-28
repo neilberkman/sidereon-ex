@@ -213,6 +213,54 @@ defmodule Sidereon.PassesTest do
       end
     end
 
+    test "a satellite without a position fails the list of visible satellites", %{tle: tle} do
+      {:ok, decayed} =
+        TLE.parse(
+          "1 28872U 05037B   05333.02012661  .25992681  00000-0  24476-3 0  1534",
+          "2 28872  96.4736 157.9986 0303955 244.0492 110.6523 16.46015938 10708"
+        )
+
+      unusable = %{tle | epoch_jd: %{jd_whole: 9_000_000.0, jd_fraction: 0.0}}
+      fleet = &Sidereon.Constellation.from_tles("fleet", &1)
+      at = ~U[2024-12-19 06:00:00Z]
+      all = [min_elevation: -90.0]
+      list = &Sidereon.Constellation.visible_from(&1, @london, at, &2)
+      detailed = &Sidereon.Constellation.visible_from_detailed(&1, @london, at, &2)
+
+      assert {:ok, [first, second, third]} = detailed.(fleet.([tle, decayed, tle]), all)
+      assert %{satellite_index: 1, value: nil, degraded: nil, error: {:sgp4, _code}} = second
+      assert list.(fleet.([tle, decayed, tle]), all) == {:error, {:satellite, 1, second.error}}
+
+      for {other, index} <- [{first, 0}, {third, 2}] do
+        assert %{satellite_index: ^index, degraded: nil, error: nil} = other
+        assert list.(fleet.([tle]), all) == {:ok, [other.value]}
+      end
+
+      # Elements that SGP4 refuses come before a satellite that decayed.
+      refused = fleet.([tle, decayed, unusable])
+      assert {:ok, [_, _, %{error: {:satellite_initialization, _} = reason}]} = detailed.(refused, all)
+      assert list.(refused, all) == {:error, {:satellite, 2, reason}}
+
+      # One below the elevation is neither visible nor an error.
+      higher = [min_elevation: first.value.elevation + 0.1]
+      assert {:ok, [%{value: nil, error: nil}]} = detailed.(fleet.([tle]), higher)
+      assert list.(fleet.([tle]), higher) == {:ok, []}
+    end
+
+    test "an instant outside the UT1 table is refused unless the mode is stated", %{tle: tle} do
+      station = %{latitude: 0.0, longitude: 0.0, altitude_m: 0.0}
+      fleet = Sidereon.Constellation.from_tles("one", [tle])
+      at = ~U[1961-01-01 00:00:00Z]
+      search = &Sidereon.Constellation.visible_from_detailed(fleet, station, at, [min_elevation: -90.0] ++ &1)
+
+      refused = {:error, {:ut1_outside_coverage, :before_coverage}}
+      assert search.([]) == refused
+      assert Sidereon.Constellation.visible_from(fleet, station, at) == refused
+      assert {:ok, [%{degraded: degraded, value: value}]} = search.(validity: :permissive)
+      assert value == nil or degraded == :before_coverage
+      assert search.(validity: :sometimes) == {:error, {:invalid_option, :validity}}
+    end
+
     test "a satellite that decayed before the window is an error, not an empty list", %{tle: tle} do
       {:ok, decayed} =
         TLE.parse(

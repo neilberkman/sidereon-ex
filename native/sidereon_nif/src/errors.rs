@@ -10,7 +10,9 @@ mod atoms {
     rustler::atoms! {
         after_coverage,
         before_coverage,
+        codes,
         invalid_input,
+        invalid_option,
         missing_ap_array,
         non_finite_input,
         out_of_domain,
@@ -23,6 +25,11 @@ mod atoms {
 /// shared by the frame, angle, and RF primitives.
 pub(crate) fn invalid_input<E>(_err: E) -> rustler::Error {
     rustler::Error::Term(Box::new(atoms::invalid_input()))
+}
+
+/// The reason for code preferences that the engine does not take.
+pub(crate) fn invalid_codes() -> (rustler::Atom, rustler::Atom) {
+    (atoms::invalid_option(), atoms::codes())
 }
 
 /// `ArgumentError` with a message, for calls that return a bare value.

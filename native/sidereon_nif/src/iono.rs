@@ -2122,7 +2122,7 @@ fn nequick_g_stec_tecu(
     satellite_lon_deg: f64,
     satellite_lat_deg: f64,
     satellite_height_m: f64,
-    arithmetic: crate::spp::NequickArithmeticTerm,
+    arithmetic: crate::solve_inputs::NequickArithmeticTerm,
 ) -> NifResult<f64> {
     let coeffs = GalileoNequickCoeffs { ai0, ai1, ai2 };
     let ray = nequick_g_ray(
@@ -2158,7 +2158,7 @@ fn nequick_g_delay_m(
     satellite_lat_deg: f64,
     satellite_height_m: f64,
     frequency_hz: f64,
-    arithmetic: crate::spp::NequickArithmeticTerm,
+    arithmetic: crate::solve_inputs::NequickArithmeticTerm,
 ) -> NifResult<f64> {
     let coeffs = GalileoNequickCoeffs { ai0, ai1, ai2 };
     let ray = nequick_g_ray(

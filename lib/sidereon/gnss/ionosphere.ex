@@ -53,6 +53,7 @@ defmodule Sidereon.GNSS.Ionosphere do
 
   use Sidereon.Validation.OptionKeys
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.Ionosphere.Boundary
   alias Sidereon.GNSS.Ionosphere.EpochAxis
   alias Sidereon.GNSS.Ionosphere.Header
@@ -69,6 +70,22 @@ defmodule Sidereon.GNSS.Ionosphere do
   alias Sidereon.NIF
   alias Sidereon.NifCall
   alias Sidereon.Validation.{Options, Terms}
+
+  @doc """
+  The GPS Klobuchar coefficients of 2004-01-01, `%{alpha: tuple4, beta: tuple4}`.
+
+  RTKLIB takes this set for a file without coefficients. No solve does so here: a
+  solve without coefficients is refused. State these where a set of the day of the
+  observations is not at hand, and expect errors of metres at noon.
+  """
+  @spec klobuchar_gps_2004_01_01() :: %{
+          alpha: {float(), float(), float(), float()},
+          beta: {float(), float(), float(), float()}
+        }
+  def klobuchar_gps_2004_01_01 do
+    set = CoreDefaults.group(:klobuchar_gps_2004_01_01)
+    %{alpha: set.klobuchar_alpha, beta: set.klobuchar_beta}
+  end
 
   @doc """
   GPS broadcast Klobuchar L1 ionospheric group delay, scaled to `frequency_hz`.

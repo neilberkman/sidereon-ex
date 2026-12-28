@@ -20,6 +20,7 @@ defmodule Sidereon.StatedSolveLimitsTest do
 
   @fixtures Path.join(__DIR__, "fixtures")
   @epoch ~N[2020-06-25 00:00:00]
+  @plain [ionosphere: false, troposphere: false]
 
   # Every one of them is outside of what the fixture's fix gives.
   @unmet [
@@ -39,8 +40,15 @@ defmodule Sidereon.StatedSolveLimitsTest do
      nav: nav,
      obs: obs,
      sp3: SP3.load!(Path.join(@fixtures, "sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3")),
-     rows: first.observations,
-     opts: [initial_guess: first.initial_guess]}
+     rows: Enum.filter(first.observations, &match?({"G" <> _, _}, &1)),
+     guess: [initial_guess: first.initial_guess],
+     opts: [initial_guess: first.initial_guess] ++ @plain}
+  end
+
+  test "the exclusion solves name the missing coefficients of the ionosphere", ctx do
+    for fun <- [&QC.fde/4, &QC.robust_fde/4] do
+      assert fun.(ctx.sp3, ctx.rows, @epoch, ctx.guess) == {:error, :missing_klobuchar_coefficients}
+    end
   end
 
   test "the exclusion solves apply the limits and the start search", ctx do
@@ -53,7 +61,7 @@ defmodule Sidereon.StatedSolveLimitsTest do
       end
 
       search = &fun.(source, ctx.rows, @epoch, &1)
-      assert {:ok, %{solution: found}} = search.(coarse_search: 16)
+      assert {:ok, %{solution: found}} = search.([coarse_search: 16] ++ @plain)
       assert {:ok, %{solution: fix}} = search.(ctx.opts)
       assert distance_m(found.position, fix.position) < 1.0e-2
       assert search.([coarse_search: false] ++ ctx.opts) == search.(ctx.opts)
@@ -64,7 +72,7 @@ defmodule Sidereon.StatedSolveLimitsTest do
   test "the differential solve refuses what the core does not take", ctx do
     {:ok, fix} = Positioning.solve(ctx.sp3, ctx.rows, @epoch, ctx.opts)
     base = {fix.position.x_m, fix.position.y_m, fix.position.z_m}
-    solve = &DGNSS.position(ctx.sp3, base, ctx.rows, ctx.rows, @epoch, &1 ++ ctx.opts)
+    solve = &DGNSS.position(ctx.sp3, base, ctx.rows, ctx.rows, @epoch, &1 ++ ctx.guess)
 
     assert {:ok, _} = solve.([])
 
@@ -120,7 +128,7 @@ defmodule Sidereon.StatedSolveLimitsTest do
       &Positioning.solve(ctx.sp3, ctx.rows, @epoch, &1 ++ ctx.opts),
       &Positioning.solve_batch(ctx.sp3, [{ctx.rows, @epoch}], &1 ++ ctx.opts),
       &Positioning.solve_with_fallback([ctx.sp3], ctx.nav, ctx.rows, @epoch, &1 ++ ctx.opts),
-      &StaticPositioning.solve(ctx.sp3, [{ctx.rows, @epoch}, {ctx.rows, @epoch}], &1),
+      &StaticPositioning.solve(ctx.sp3, [{ctx.rows, @epoch}, {ctx.rows, @epoch}], &1 ++ @plain),
       &DGNSS.position(ctx.sp3, {3.5e6, 5.3e5, 5.2e6}, ctx.rows, ctx.rows, @epoch, &1 ++ ctx.opts)
     ]
 
@@ -133,10 +141,17 @@ defmodule Sidereon.StatedSolveLimitsTest do
     end
   end
 
-  test "a Galileo ionosphere is refused with an SP3 product, whose solve does not read it", ctx do
-    option = [galileo_ionosphere: :nequick_g]
-    assert {:error, {_kind, :galileo_ionosphere}} = Positioning.solve(ctx.sp3, ctx.rows, @epoch, option ++ ctx.opts)
-    assert {:ok, _} = Positioning.solve(ctx.nav, ctx.rows, @epoch, [ionosphere: true] ++ option ++ ctx.opts)
+  test "NeQuick-G needs coefficients over every source", ctx do
+    galileo = [{"E01", 2.4e7} | ctx.rows]
+    on = [ionosphere: true, klobuchar_alpha: {1.0e-8, 0.0, 0.0, 0.0}, klobuchar_beta: {9.0e4, 0.0, 0.0, 0.0}]
+    solve = &Positioning.solve(ctx.sp3, &1, @epoch, &2 ++ on ++ ctx.opts)
+
+    assert solve.(galileo, galileo_ionosphere: :nequick_g) ==
+             {:error, {:missing_galileo_nequick_coefficients, 0}}
+
+    # An epoch without Galileo has nothing to correct with the model.
+    assert {:ok, _} = plain = solve.(ctx.rows, [])
+    assert solve.(ctx.rows, galileo_ionosphere: :nequick_g) == plain
   end
 
   test "the exclusion solve runs the robust one on request", ctx do
@@ -153,7 +168,7 @@ defmodule Sidereon.StatedSolveLimitsTest do
 
   test "the static solve refuses what the core does not take, also in one epoch", ctx do
     {x, y, z, _clock} = ctx.opts[:initial_guess]
-    base = [initial_position: {x, y, z}]
+    base = [initial_position: {x, y, z}] ++ @plain
 
     solve = fn opts, epoch_opts ->
       requests = [{ctx.rows, @epoch, epoch_opts}, {ctx.rows, @epoch}]
@@ -173,7 +188,7 @@ defmodule Sidereon.StatedSolveLimitsTest do
       assert solve.([{key, 9.0e6}], [option]) == {:error, {:unsupported_option, key}}
     end
 
-    assert {:ok, _} = StaticPositioning.solve(ctx.sp3, [{ctx.rows, @epoch}], coarse_search: 8)
+    assert {:ok, _} = StaticPositioning.solve(ctx.sp3, [{ctx.rows, @epoch}], [coarse_search: 8] ++ @plain)
 
     assert solve.([robust: true], []) == {:error, {:unsupported_option, :robust}}
     assert solve.([], robust: true) == {:error, {:unsupported_option, :robust}}

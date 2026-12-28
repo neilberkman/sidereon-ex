@@ -162,10 +162,10 @@ fn ground_stations(stations: Vec<StationTerm>) -> Vec<GroundStation> {
         .collect()
 }
 
-fn decode_grid(grid: Vec<Vec<Term<'_>>>) -> NifResult<core_coverage::LookAngleGrid> {
-    grid.into_iter()
+fn decode_grid(grid: &[Vec<Term<'_>>]) -> NifResult<core_coverage::LookAngleGrid> {
+    grid.iter()
         .map(|row| {
-            row.into_iter()
+            row.iter()
                 .map(|cell| {
                     if let Ok((tag, (azimuth_deg, elevation_deg, range_km))) =
                         cell.decode::<(Atom, (f64, f64, f64))>()
@@ -196,16 +196,35 @@ fn decode_grid(grid: Vec<Vec<Term<'_>>>) -> NifResult<core_coverage::LookAngleGr
         .collect()
 }
 
+/// The error of a checked grid function. An error cell gives the reason that it
+/// states, the first one in row order; a plain `:error` states none.
+fn grid_error_term<'a>(env: Env<'a>, grid: &[Vec<Term<'a>>], error: &LookAngleError) -> Term<'a> {
+    let stated = matches!(error, LookAngleError::InvalidInput { field: "cell", .. })
+        .then(|| {
+            grid.iter().flatten().find_map(|cell| {
+                if cell.decode::<Atom>().ok() == Some(atoms::error()) {
+                    return Some(None);
+                }
+                let (tag, reason) = cell.decode::<(Atom, Term)>().ok()?;
+                (tag == atoms::error()).then_some(Some(reason))
+            })
+        })
+        .flatten()
+        .flatten();
+    let reason = stated.unwrap_or_else(|| look_angle_error_term(env, error));
+    (atoms::error(), reason).encode(env)
+}
+
 #[rustler::nif(schedule = "DirtyCpu")]
 fn coverage_try_visible_mask<'a>(
     env: Env<'a>,
     grid: Vec<Vec<Term<'a>>>,
     threshold: f64,
 ) -> NifResult<Term<'a>> {
-    let grid = decode_grid(grid)?;
-    Ok(match core_coverage::try_visible_mask(&grid, threshold) {
+    let cells = decode_grid(&grid)?;
+    Ok(match core_coverage::try_visible_mask(&cells, threshold) {
         Ok(value) => (atoms::ok(), value).encode(env),
-        Err(error) => (atoms::error(), look_angle_error_term(env, &error)).encode(env),
+        Err(error) => grid_error_term(env, &grid, &error),
     })
 }
 
@@ -215,9 +234,33 @@ fn coverage_try_access_counts<'a>(
     grid: Vec<Vec<Term<'a>>>,
     threshold: f64,
 ) -> NifResult<Term<'a>> {
-    let grid = decode_grid(grid)?;
-    Ok(match core_coverage::try_access_counts(&grid, threshold) {
+    let cells = decode_grid(&grid)?;
+    Ok(match core_coverage::try_access_counts(&cells, threshold) {
         Ok(value) => (atoms::ok(), value).encode(env),
+        Err(error) => grid_error_term(env, &grid, &error),
+    })
+}
+
+/// One `{visible, max_elevation_deg, failed_rows}` for each station.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn coverage_station_coverage<'a>(
+    env: Env<'a>,
+    grid: Vec<Vec<Term<'a>>>,
+    threshold: f64,
+) -> NifResult<Term<'a>> {
+    let cells = decode_grid(&grid)?;
+    Ok(match core_coverage::station_coverage(&cells, threshold) {
+        Ok(stations) => {
+            let stations: Vec<_> = stations
+                .into_iter()
+                .map(|station| {
+                    let failed: Vec<usize> =
+                        station.failed.iter().map(|(row, _error)| *row).collect();
+                    (station.visible, station.max_elevation_deg, failed)
+                })
+                .collect();
+            (atoms::ok(), stations).encode(env)
+        }
         Err(error) => (atoms::error(), look_angle_error_term(env, &error)).encode(env),
     })
 }

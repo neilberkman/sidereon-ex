@@ -29,6 +29,11 @@ defmodule Sidereon.Coverage do
           | {:init, sgp4_error()}
           | {:propagate, sgp4_error()}
           | {:frame_transform, frame_transform_error()}
+  @type station_coverage :: %{
+          visible: non_neg_integer(),
+          max_elevation_deg: float() | nil,
+          failed: [{non_neg_integer(), look_angle_error() | nil}]
+        }
   @type detailed_look_cell :: {:ok, {float(), float(), float()}} | {:error, look_angle_error()}
 
   @doc """
@@ -57,19 +62,59 @@ defmodule Sidereon.Coverage do
     NIF.coverage_look_angles_detailed(tle_maps(elements), station_terms(stations), UtcDateTime.to_nif_tuple(datetime))
   end
 
-  @doc "Return a checked visibility mask; failed look-angle cells are not visible."
+  @doc """
+  Mark the cells whose elevation is at or above `min_elevation_deg`.
+
+  A cell with an error returns the error of the first such cell, since it does not
+  tell whether the satellite is visible. `station_coverage/2` keeps the others.
+  """
   @spec try_visible_mask([[look_cell() | detailed_look_cell()]], number()) ::
           {:ok, [[boolean()]]} | {:error, look_angle_error()}
   def try_visible_mask(grid, min_elevation_deg) when is_list(grid) and is_number(min_elevation_deg) do
     NIF.coverage_try_visible_mask(grid, min_elevation_deg / 1.0)
   end
 
-  @doc "Count visible satellites per station; ragged grids return an invalid-input error."
+  @doc """
+  Count the satellites of each station whose elevation is at or above
+  `min_elevation_deg`.
+
+  Rows of unequal length are refused, and a cell with an error returns the error of
+  the first such cell. `station_coverage/2` counts the others.
+  """
   @spec try_access_counts([[look_cell() | detailed_look_cell()]], number()) ::
           {:ok, [non_neg_integer()]} | {:error, look_angle_error()}
   def try_access_counts(grid, min_elevation_deg) when is_list(grid) and is_number(min_elevation_deg) do
     NIF.coverage_try_access_counts(grid, min_elevation_deg / 1.0)
   end
+
+  @doc """
+  Tell what each station sees of the satellites of a grid.
+
+  Returns one map for each station: `:visible`, the number of satellites at or above
+  `min_elevation_deg`; `:max_elevation_deg`, the highest elevation, or `nil` without a
+  satellite that has one; and `:failed`, a list of `{satellite_index, reason}` for the
+  cells with an error, whose satellites are in none of the other two. The reason is that
+  of `look_angles_detailed/3`, or `nil` for a plain `:error`.
+
+  Rows of unequal length are refused. A grid without rows has no stations.
+  """
+  @spec station_coverage([[look_cell() | detailed_look_cell()]], number()) ::
+          {:ok, [station_coverage()]} | {:error, look_angle_error()}
+  def station_coverage(grid, min_elevation_deg) when is_list(grid) and is_number(min_elevation_deg) do
+    with {:ok, stations} <- NIF.coverage_station_coverage(grid, min_elevation_deg / 1.0) do
+      {:ok,
+       Enum.with_index(stations, fn {visible, max_elevation_deg, failed}, column ->
+         %{
+           visible: visible,
+           max_elevation_deg: max_elevation_deg,
+           failed: Enum.map(failed, &{&1, grid |> Enum.at(&1) |> Enum.at(column) |> cell_error()})
+         }
+       end)}
+    end
+  end
+
+  defp cell_error({:error, reason}), do: reason
+  defp cell_error(:error), do: nil
 
   defp tle_maps(elements) do
     Enum.map(elements, fn

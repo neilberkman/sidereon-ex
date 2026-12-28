@@ -13,10 +13,8 @@ defmodule Sidereon.GNSS.StaticPositioning do
 
   alias Sidereon.CoreDefaults
   alias Sidereon.GeometryQuality
-  alias Sidereon.GNSS.Broadcast
-  alias Sidereon.GNSS.Positioning
-  alias Sidereon.GNSS.SP3
-  alias Sidereon.GNSS.Time
+  alias Sidereon.GNSS.EphemerisSource
+  alias Sidereon.GNSS.Positioning.Inputs
   alias Sidereon.NIF
   alias Sidereon.NifCall
   alias Sidereon.Validation.Numbers
@@ -217,15 +215,13 @@ defmodule Sidereon.GNSS.StaticPositioning do
                        :troposphere_model,
                        :weights,
                        :with_geodetic
-                     ] ++ Positioning.solve_policy_options()
+                     ] ++ Inputs.policy_options()
   @default_initial_position {0.0, 0.0, 0.0}
-  @default_alpha {0.0, 0.0, 0.0, 0.0}
-  @default_beta {0.0, 0.0, 0.0, 0.0}
 
   @doc """
   Solve one static receiver position from multiple pseudorange epochs.
 
-  `source` is a parsed SP3 precise product or broadcast navigation product.
+  `source` is any ephemeris source, see `t:Sidereon.GNSS.EphemerisSource.t/0`.
   Each epoch supplies pseudorange observations and a receive epoch. Epoch options
   may override the solve-wide atmosphere, weights, clock seed, and GLONASS
   channel options for that epoch.
@@ -235,19 +231,15 @@ defmodule Sidereon.GNSS.StaticPositioning do
     * `:initial_position` - shared `{x_m, y_m, z_m}` position seed, default
       `{0.0, 0.0, 0.0}`.
     * `:with_geodetic` - include geodetic output, default `true`.
-    * `:ionosphere`, `:galileo_ionosphere`, `:troposphere`, `:klobuchar_alpha`, `:klobuchar_beta`,
-      `:pressure_hpa`, `:temperature_k`, `:relative_humidity`,
-      `:glonass_channels`, `:pseudorange_code`, `:qzss_clock` (`:gps` or
-      `:separate`) and `:troposphere_model` (`:rtklib` or
-      `:saastamoinen_niell`) match
-      `Sidereon.GNSS.Positioning.solve/4`.
+    * `:ionosphere`, `:troposphere` (both `true` by default), the coefficients, grid,
+      models and surface values of theirs, `:glonass_channels`, `:pseudorange_code` and
+      `:qzss_clock` are those of `Sidereon.GNSS.Positioning.solve/4`. Missing
+      coefficients name the epoch: `{:error, {:epoch_input, index,
+      :missing_klobuchar_coefficients}}`.
     * `:huber` plus `:huber_k`, `:huber_sigma`, `:huber_max_iter`, and
       `:huber_outer_tol_m` enables the core static Huber reweighting.
     * `:subproblem` - the trust-region step, `:minpack_lmpar` (default) or `:scipy`.
       The minimum is the same, the last digits differ.
-    * `:beidou_klobuchar` states the BeiDou coefficients of an epoch as in
-      `Sidereon.GNSS.Positioning.solve/4`. `:galileo_nequick` and
-      `:sbas_iono_grid` supply per-epoch ionosphere models on SP3 solves.
     * `:nequick_g_arithmetic` - `:exact` (default) or `:fast` as in
       `Sidereon.GNSS.Positioning.solve/4`, for all epochs.
       A solve of several epochs evaluates tens of thousands of rays, so `:fast`
@@ -276,52 +268,36 @@ defmodule Sidereon.GNSS.StaticPositioning do
   was read outside under a permissive UT1 policy, or is `nil`. A converged
   solve reports `metadata.status` `:selection_settled`.
   """
-  @spec solve(SP3.t() | Broadcast.t(), [epoch_request()], keyword()) ::
+  @spec solve(EphemerisSource.t(), [epoch_request()], keyword()) ::
           {:ok, Solution.t()} | {:error, static_solve_error()}
   @option_keys {@solve_option_keys, epochs: 1}
   def solve(source, epochs, opts \\ [])
 
-  def solve(%SP3{handle: handle}, epochs, opts) when is_list(epochs) do
-    run_solve(:sp3, handle, epochs, opts)
-  end
-
-  def solve(%Broadcast{handle: handle}, epochs, opts) when is_list(epochs) do
-    run_solve(:broadcast, handle, epochs, opts)
-  end
-
-  defp run_solve(source, handle, epochs, opts) do
-    with :ok <- Positioning.refuse_stated(opts, [:robust]),
+  def solve(source, epochs, opts) when is_list(epochs) do
+    with :ok <- Inputs.refuse_stated(opts, [:robust]),
+         {:ok, term} <- EphemerisSource.to_nif_term(source),
          {:ok, opts} <- solve_settings(opts, epochs_options(epochs)),
-         {:ok, _} <- Positioning.extra_iono_options_for_source(source, opts),
          # The model holds for the epochs that switch the troposphere on themselves too.
-         {:ok, troposphere_model} <- Positioning.troposphere_model_option(opts),
-         {:ok, qzss_clock, _model} <-
-           Positioning.model_options(Positioning.common_options(opts, epochs_options(epochs))),
-         {:ok, normalized_epochs} <- build_epochs(source, epochs, opts),
+         {:ok, troposphere_model} <- Inputs.troposphere_model_option(opts),
+         {:ok, qzss_clock} <- Inputs.qzss_clock_option(opts),
+         :ok <- Inputs.check(Inputs.common_options(opts, epochs_options(epochs))),
          {:ok, initial_position} <- initial_position(Keyword.get(opts, :initial_position, @default_initial_position)),
-         {:ok, limits, coarse_search_seeds} <- Positioning.solve_policy(opts),
+         {:ok, epochs} <- build_epochs(epochs, opts, initial_position),
+         {:ok, limits, coarse_search_seeds} <- Inputs.solve_policy(opts),
          {:ok, subproblem} <- CoreDefaults.subproblem(opts),
-         {:ok, robust} <- robust_arg(opts) do
-      nif =
-        case source do
-          :sp3 -> :static_positioning_solve_sp3
-          :broadcast -> :static_positioning_solve_broadcast
-        end
-
-      NIF
-      |> apply(nif, [
-        handle,
-        normalized_epochs,
-        initial_position,
-        Keyword.get(opts, :with_geodetic, CoreDefaults.get(:positioning, :with_geodetic)),
-        robust,
-        qzss_clock,
-        troposphere_model,
-        Positioning.nequick_g_arithmetic(opts),
-        limits,
-        coarse_search_seeds,
-        subproblem
-      ])
+         {:ok, with_geodetic} <- Inputs.with_geodetic(opts),
+         {:ok, robust} <- Inputs.optional_huber_tuple(opts) do
+      term
+      |> NIF.static_positioning_solve(epochs, %{
+        initial_position_m: initial_position,
+        with_geodetic: with_geodetic,
+        robust: robust,
+        qzss_clock: qzss_clock,
+        troposphere_model: troposphere_model,
+        limits: limits,
+        coarse_search_seeds: coarse_search_seeds,
+        subproblem: subproblem
+      })
       |> decode()
     end
   rescue
@@ -338,10 +314,11 @@ defmodule Sidereon.GNSS.StaticPositioning do
     |> Enum.filter(&Keyword.keyword?/1)
   end
 
-  defp build_epochs(source, epochs, base_opts) do
+  defp build_epochs(epochs, base_opts, initial_position) do
     epochs
-    |> Enum.reduce_while({:ok, []}, fn epoch, {:ok, acc} ->
-      case build_epoch(source, epoch, base_opts) do
+    |> Enum.with_index()
+    |> Enum.reduce_while({:ok, []}, fn {epoch, index}, {:ok, acc} ->
+      case build_epoch(epoch, index, base_opts, initial_position) do
         {:ok, normalized} -> {:cont, {:ok, [normalized | acc]}}
         {:error, _} = err -> {:halt, err}
       end
@@ -352,66 +329,29 @@ defmodule Sidereon.GNSS.StaticPositioning do
     end
   end
 
-  defp build_epoch(source, {observations, epoch}, base_opts),
-    do: build_epoch(source, {observations, epoch, []}, base_opts)
+  defp build_epoch({observations, epoch}, index, base_opts, position),
+    do: build_epoch({observations, epoch, []}, index, base_opts, position)
 
-  defp build_epoch(source, {observations, epoch, epoch_opts}, base_opts) when is_list(epoch_opts) do
-    build_epoch(source, %{observations: observations, epoch: epoch, opts: epoch_opts}, base_opts)
-  end
+  defp build_epoch({observations, epoch, epoch_opts}, index, base_opts, position) when is_list(epoch_opts),
+    do: build_epoch(%{observations: observations, epoch: epoch, opts: epoch_opts}, index, base_opts, position)
 
-  defp build_epoch(source, %{observations: observations, epoch: epoch} = request, base_opts)
+  defp build_epoch(%{observations: observations, epoch: epoch} = request, index, base_opts, {x, y, z})
        when is_list(observations) do
     epoch_opts = Map.get(request, :opts, [])
-    opts = Positioning.epoch_options(base_opts, epoch_opts)
-    weights = Map.get(request, :weights, Keyword.get(opts, :weights))
 
-    with :ok <- Positioning.refuse_stated(epoch_opts, [:robust]),
-         :ok <- OptionKeys.check(epoch_opts, @solve_option_keys, false),
-         {:ok, extra_iono} <- Positioning.extra_iono_options_for_source(source, opts),
-         {:ok, _qzss_clock, _troposphere_model} <- Positioning.model_options(opts),
-         {:ok, glonass_channels} <- validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})),
-         {:ok, pseudorange_code} <- Positioning.pseudorange_code_option(opts),
-         {:ok, observations} <- Positioning.normalize_observations(observations),
-         {:ok, t_rx_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch),
-         {:ok, second_of_day} <- Time.second_of_day(epoch),
-         {:ok, day_of_year} <- Time.day_of_year(epoch),
-         {:ok, weights} <- normalize_weights(weights),
-         {:ok, alpha} <- tuple4(Keyword.get(opts, :klobuchar_alpha, @default_alpha), :klobuchar_alpha),
-         {:ok, beta} <- tuple4(Keyword.get(opts, :klobuchar_beta, @default_beta), :klobuchar_beta),
-         {:ok, pressure_hpa} <-
-           number_option(CoreDefaults.surface_met(opts, :pressure_hpa), :pressure_hpa),
-         {:ok, temperature_k} <-
-           number_option(CoreDefaults.surface_met(opts, :temperature_k), :temperature_k),
-         {:ok, relative_humidity} <-
-           number_option(
-             CoreDefaults.surface_met(opts, :relative_humidity),
-             :relative_humidity
-           ),
+    with :ok <- OptionKeys.check(epoch_opts, @solve_option_keys, false),
+         :ok <- Inputs.refuse_stated(epoch_opts, [:robust]),
+         opts = Inputs.epoch_options(base_opts, epoch_opts),
+         {:ok, weights} <- normalize_weights(Map.get(request, :weights, Keyword.get(opts, :weights))),
          {:ok, clock_initial_m} <-
-           number_option(Map.get(request, :clock_initial_m, Keyword.get(opts, :clock_initial_m, 0.0)), :clock_initial_m) do
-      {:ok,
-       %{
-         observations: observations,
-         weights: weights,
-         t_rx_j2000_s: t_rx_j2000_s,
-         t_rx_second_of_day_s: second_of_day,
-         day_of_year: day_of_year,
-         clock_initial_m: clock_initial_m,
-         apply_iono: Keyword.get(opts, :ionosphere, false),
-         apply_tropo: Keyword.get(opts, :troposphere, false),
-         alpha: alpha,
-         beta: beta,
-         pressure_hpa: pressure_hpa,
-         temperature_k: temperature_k,
-         relative_humidity: relative_humidity,
-         glonass_channels: glonass_channels,
-         pseudorange_code: pseudorange_code,
-         extra_iono: extra_iono
-       }}
+           number_option(Map.get(request, :clock_initial_m, Keyword.get(opts, :clock_initial_m, 0.0)), :clock_initial_m),
+         opts = Keyword.put(opts, :initial_guess, {x, y, z, clock_initial_m}),
+         {:ok, inputs} <- Inputs.epoch(opts, observations, epoch, epoch_index: index) do
+      {:ok, %{inputs: inputs, weights: weights}}
     end
   end
 
-  defp build_epoch(_source, _epoch, _base_opts), do: {:error, :invalid_epoch}
+  defp build_epoch(_epoch, _index, _base_opts, _position), do: {:error, :invalid_epoch}
 
   # The options of the solve with the settings that hold for all its epochs. One
   # that only epochs state is taken from them. All that state it have to agree,
@@ -435,7 +375,7 @@ defmodule Sidereon.GNSS.StaticPositioning do
   # The model of a correction that the epoch does not apply does not count.
   defp epoch_setting(key, epoch, opts) do
     correction = %{troposphere_model: :troposphere, nequick_g_arithmetic: :ionosphere}[key]
-    applied? = correction == nil or Keyword.get(epoch, correction, opts[correction]) == true
+    applied? = correction == nil or Inputs.applied?(Keyword.merge(opts, epoch), correction) == true
     if applied?, do: epoch[key]
   end
 
@@ -455,51 +395,6 @@ defmodule Sidereon.GNSS.StaticPositioning do
     do: {:ok, {x / 1.0, y / 1.0, z / 1.0}}
 
   defp initial_position(_other), do: {:error, {:invalid_option, :initial_position}}
-
-  defp robust_arg(opts) do
-    case Keyword.get(opts, :huber, false) do
-      false ->
-        Positioning.optional_huber_tuple(opts)
-
-      true ->
-        with {:ok, k} <- number_option(Keyword.get(opts, :huber_k, CoreDefaults.get(:robust, :huber_k)), :huber_k),
-             {:ok, sigma} <-
-               number_option(Keyword.get(opts, :huber_sigma, CoreDefaults.get(:robust, :huber_sigma)), :huber_sigma),
-             {:ok, max_iter} <-
-               positive_integer_option(
-                 Keyword.get(opts, :huber_max_iter, CoreDefaults.get(:robust, :huber_max_iter)),
-                 :huber_max_iter
-               ),
-             {:ok, outer_tol_m} <-
-               number_option(
-                 Keyword.get(opts, :huber_outer_tol_m, CoreDefaults.get(:robust, :huber_outer_tol_m)),
-                 :huber_outer_tol_m
-               ) do
-          {:ok, {k, sigma, max_iter, outer_tol_m}}
-        end
-
-      _other ->
-        {:error, {:invalid_option, :huber}}
-    end
-  end
-
-  defp validate_glonass_channels(channels) when is_map(channels) do
-    if Enum.all?(channels, fn
-         {slot, ch}
-         when is_integer(slot) and slot >= 0 and slot <= 255 and is_integer(ch) and ch >= -128 and
-                ch <= 127 ->
-           true
-
-         _ ->
-           false
-       end) do
-      {:ok, Enum.sort(Map.to_list(channels))}
-    else
-      {:error, {:invalid_option, :glonass_channels}}
-    end
-  end
-
-  defp validate_glonass_channels(_other), do: {:error, {:invalid_option, :glonass_channels}}
 
   defp decode({:ok, body}), do: {:ok, decode_solution(body)}
   defp decode({:error, reason}), do: {:error, reason}
@@ -611,14 +506,4 @@ defmodule Sidereon.GNSS.StaticPositioning do
   end
 
   defp number_option(value, option), do: Numbers.finite_float(value, on_error: fn _ -> {:invalid_option, option} end)
-
-  defp positive_integer_option(value, _option) when is_integer(value) and value > 0, do: {:ok, value}
-  defp positive_integer_option(_value, option), do: {:error, {:invalid_option, option}}
-
-  defp tuple4({a, b, c, d}, option), do: tuple4([a, b, c, d], option)
-
-  defp tuple4([a, b, c, d], _option) when is_number(a) and is_number(b) and is_number(c) and is_number(d),
-    do: {:ok, {a / 1.0, b / 1.0, c / 1.0, d / 1.0}}
-
-  defp tuple4(_value, option), do: {:error, {:invalid_option, option}}
 end

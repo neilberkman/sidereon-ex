@@ -9,7 +9,7 @@ defmodule Sidereon.GNSS.SPP.RinexTest do
   alias Sidereon.GNSS.SBAS
   alias Sidereon.GNSS.SP3
   alias Sidereon.GNSS.SPP
-  alias Sidereon.GNSS.SPP.{EpochInputs, EpochSolution}
+  alias Sidereon.GNSS.SPP.{EpochInputs, EpochSolution, RinexSppSource}
   alias Sidereon.GNSS.StaticPositioning
   alias Sidereon.GNSS.Time.ExactEpoch
   alias Sidereon.Test.CoreGolden
@@ -21,7 +21,12 @@ defmodule Sidereon.GNSS.SPP.RinexTest do
     obs = Observations.load!(@obs_path)
     nav = Broadcast.load!(@nav_path)
 
+    # Systems that are not named keep the codes of the file version.
+    assert {:ok, [mixed | _]} = SPP.spp_inputs_from_rinex_obs(nav, obs, codes: %{"G" => ["C1C"]})
+    assert mixed.observations |> Enum.map(&String.first(elem(&1, 0))) |> Enum.uniq() == ["G", "R", "E", "C"]
+
     opts = [
+      satellites: for({"G" <> _ = sat, _} <- mixed.observations, do: sat),
       codes: %{"G" => ["C1C"]},
       ionosphere: false,
       troposphere: true,
@@ -120,7 +125,7 @@ defmodule Sidereon.GNSS.SPP.RinexTest do
     assert Enum.all?(inputs, &(&1.beidou_klobuchar == nil))
     assert SPP.solve_spp_from_rinex_obs(nav, obs) == SPP.solve_spp_from_rinex_obs(without, obs)
 
-    # At noon the delay depends on the coefficients. Stated zeros are the set of 2004.
+    # At noon the delay depends on the coefficients. Stated zeros are no set either.
     rows = beidou_rows(nav, input.initial_guess, epoch)
     %{gps: gps} = Broadcast.iono_corrections(nav)
     given = [ionosphere: true, klobuchar_alpha: gps.alpha, klobuchar_beta: gps.beta, initial_guess: input.initial_guess]
@@ -128,8 +133,7 @@ defmodule Sidereon.GNSS.SPP.RinexTest do
     assert {:ok, _solution} = left_out = solve.(nav, [])
     assert left_out == solve.(without, [])
     none = {0.0, 0.0, 0.0, 0.0}
-    assert {:ok, _solution} = stated = solve.(nav, beidou_klobuchar: %{alpha: none, beta: none})
-    refute stated == left_out
+    assert solve.(nav, beidou_klobuchar: %{alpha: none, beta: none}) == left_out
   end
 
   test "a broadcast solve takes stated BeiDou coefficients, or those of the product" do
@@ -166,13 +170,19 @@ defmodule Sidereon.GNSS.SPP.RinexTest do
     obs = Observations.load!(@obs_path)
     sp3 = SP3.load!(Path.join(__DIR__, "fixtures/sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3"))
     opts = [huber: true, huber_k: 1.2, pressure_hpa: 990.0, temperature_k: 280.0, relative_humidity: 0.7]
-    {:ok, inputs} = SPP.spp_inputs_from_rinex_obs(sp3, obs, opts)
-    {:ok, solved} = SPP.solve_spp_from_rinex_obs(sp3, obs, opts)
+
+    assert {:ok, [%{solution: {:error, :missing_klobuchar_coefficients}} | _]} =
+             SPP.solve_spp_from_rinex_obs(sp3, obs, opts)
+
+    # The coefficients of the day come from a navigation product.
+    nav = Broadcast.load!(@nav_path)
+    source = RinexSppSource.with_broadcast_context(sp3, nav)
+    {:ok, inputs} = SPP.spp_inputs_from_rinex_obs(source, obs, opts)
+    {:ok, solved} = SPP.solve_spp_from_rinex_obs(source, obs, opts)
     assert {:ok, %Solution{}} = hd(solved).solution
 
     for {input, %{solution: expected}} <- inputs |> Enum.zip(solved) |> Enum.take(3) do
-      options = Keyword.delete(solve_options(input, opts), :galileo_ionosphere)
-      again = Positioning.solve(sp3, input.observations, input.epoch, options)
+      again = Positioning.solve(source, input.observations, input.epoch, solve_options(input, opts))
       assert :erlang.term_to_binary(again) == :erlang.term_to_binary(expected)
     end
   end
@@ -190,7 +200,13 @@ defmodule Sidereon.GNSS.SPP.RinexTest do
     assert plain.beidou_klobuchar.beta == iono.beidou.beta
     # A solve refuses these coefficients where the epoch corrects no ionosphere.
     assert {:ok, [%{beidou_klobuchar: nil} | _]} = SPP.spp_inputs_from_rinex_obs(nav, obs, ionosphere: false)
-    assert plain.galileo_nequick == nil
+    {ai0, ai1, ai2} = iono.galileo
+    assert plain.galileo_ionosphere == :broadcast
+    assert plain.galileo_nequick == %{ai0: ai0, ai1: ai1, ai2: ai2}
+
+    assert {:ok, [%{galileo_nequick: nil} | _]} =
+             SPP.spp_inputs_from_rinex_obs(nav, obs, galileo_ionosphere: :gps_klobuchar)
+
     assert plain.met == nil
     assert plain.robust == nil
     assert plain.pseudorange_code == :single_frequency
@@ -202,7 +218,6 @@ defmodule Sidereon.GNSS.SPP.RinexTest do
     {:ok, [stated | _]} = SPP.spp_inputs_from_rinex_obs(nav, obs, opts)
     assert stated.met == met
     assert stated.robust == robust
-    {ai0, ai1, ai2} = iono.galileo
     assert stated.galileo_nequick == %{ai0: ai0, ai1: ai1, ai2: ai2}
   end
 

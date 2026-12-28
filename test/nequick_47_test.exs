@@ -285,16 +285,18 @@ defmodule Sidereon.Nequick47Test do
 
     {row, nav, opts} = broadcast(c, "sbas")
 
-    # The options for the grid use calls of their own.
-    for extra <- [[], [sbas_iono_variance_model: :do229]],
-        solve <- [
+    for solve <- [
           &SBAS.solve_broadcast(nav, SBAS.new(), "S120", rows, epoch, &1),
           &SBAS.solve_broadcast_at_exact_epoch(nav, SBAS.new(), "S120", rows, epoch, exact, &1)
         ] do
-      assert_choices(row, "sbas #{inspect(extra)}", fn choice ->
-        assert {:ok, solution} = solve.(extra ++ choice ++ opts)
+      assert_choices(row, "sbas", fn choice ->
+        assert {:ok, solution} = solve.(choice ++ opts)
         solution_values(solution)
       end)
+
+      # A store without a grid has no variance to model.
+      assert solve.([sbas_iono_variance_model: :do229] ++ opts) ==
+               {:error, {:invalid_option, :sbas_iono_variance_model}}
     end
   end
 
@@ -319,11 +321,13 @@ defmodule Sidereon.Nequick47Test do
     nav = Broadcast.load!(@nav)
     {:ok, sp3} = SP3.load(@orbit)
 
+    gps = [galileo_ionosphere: :gps_klobuchar]
+
     for solve <- [
-          &Positioning.solve(nav, rows, epoch, &1),
-          &Positioning.solve(nav, rows, epoch, Keyword.take(&1, [:initial_guess, :nequick_g_arithmetic])),
+          &Positioning.solve(nav, rows, epoch, gps ++ &1),
+          &Positioning.solve(nav, rows, epoch, gps ++ Keyword.take(&1, [:initial_guess, :nequick_g_arithmetic])),
           &Positioning.solve(sp3, rows, epoch, &1),
-          &SPP.solve_spp_from_rinex_obs(nav, c.obs, Keyword.take(&1, [:nequick_g_arithmetic]))
+          &SPP.solve_spp_from_rinex_obs(nav, c.obs, gps ++ Keyword.take(&1, [:nequick_g_arithmetic]))
         ] do
       assert {:ok, _} = result = solve.(c.opts)
       assert solve.([nequick_g_arithmetic: :exact] ++ c.opts) == result

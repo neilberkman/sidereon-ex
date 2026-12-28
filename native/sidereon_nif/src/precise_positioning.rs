@@ -225,7 +225,7 @@ type PppAutoInitTerm<'a> = (
     Option<bool>,
     Option<(f64, f64, f64)>,
     Term<'a>,
-    Term<'a>,
+    Option<usize>,
 );
 type VelocityObservationTerm = (String, Vec3, Vec3, f64, f64, f64);
 type VelocityRobustConfigTerm = (f64, f64, u64, f64);

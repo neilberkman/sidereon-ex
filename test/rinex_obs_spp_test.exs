@@ -35,7 +35,7 @@ defmodule Sidereon.GNSS.RINEX.ObservationsSppTest do
     [%{index: index, epoch: epoch} | _] = Observations.epochs(obs)
 
     # Default GPS code (C1C), single frequency.
-    {:ok, prs} = Observations.pseudoranges(obs, index, codes: %{"G" => ["C1C"]})
+    {:ok, prs} = gps_pseudoranges(obs, index)
 
     # An over-determined GPS-only set at epoch 0.
     assert length(prs) >= 6
@@ -78,8 +78,8 @@ defmodule Sidereon.GNSS.RINEX.ObservationsSppTest do
     obs = Observations.load!(@obs_path)
     [%{index: index, epoch: epoch} | _] = Observations.epochs(obs)
 
-    {:ok, by_index} = Observations.pseudoranges(obs, index, codes: %{"G" => ["C1C"]})
-    {:ok, by_tuple} = Observations.pseudoranges(obs, epoch, codes: %{"G" => ["C1C"]})
+    {:ok, by_index} = gps_pseudoranges(obs, index)
+    {:ok, by_tuple} = gps_pseudoranges(obs, epoch)
 
     assert by_index == by_tuple
   end
@@ -195,7 +195,7 @@ defmodule Sidereon.GNSS.RINEX.ObservationsSppTest do
       obs = Observations.load!(@obs_path)
       eph = Broadcast.load!(@nav_path)
       [%{index: index, epoch: epoch} | _] = Observations.epochs(obs)
-      {:ok, prs} = Observations.pseudoranges(obs, index, codes: %{"G" => ["C1C"]})
+      {:ok, prs} = gps_pseudoranges(obs, index)
       {:ok, eph: eph, prs: prs, epoch: epoch}
     end
 
@@ -267,7 +267,7 @@ defmodule Sidereon.GNSS.RINEX.ObservationsSppTest do
       eph = Broadcast.load!(@nav_path)
       {tx, ty, tz} = Observations.approx_position(obs)
       [%{index: index, epoch: epoch} | _] = Observations.epochs(obs)
-      {:ok, prs} = Observations.pseudoranges(obs, index, codes: %{"G" => ["C1C"]})
+      {:ok, prs} = gps_pseudoranges(obs, index)
       {:ok, eph: eph, prs: prs, epoch: epoch, truth: {tx, ty, tz}}
     end
 
@@ -354,5 +354,10 @@ defmodule Sidereon.GNSS.RINEX.ObservationsSppTest do
       assert sol.metadata.converged
       assert sol.metadata.raim_checkable?
     end
+  end
+
+  defp gps_pseudoranges(obs, epoch) do
+    with {:ok, rows} <- Observations.pseudoranges(obs, epoch, codes: %{"G" => ["C1C"]}),
+         do: {:ok, Enum.filter(rows, fn {satellite, _range} -> String.starts_with?(satellite, "G") end)}
   end
 end

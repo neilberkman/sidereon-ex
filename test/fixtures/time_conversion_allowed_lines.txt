@@ -15,12 +15,10 @@ lib/sidereon/format/omm.ex
     time = {epoch.hour, epoch.minute, 60 + epoch.microsecond / 1_000_000}
 lib/sidereon/gnss/ntrip.ex
     Sidereon.NIF.civil_second_of_day(now.hour, now.minute, now.second / 1.0) + microsecond / 1_000_000.0
-lib/sidereon/gnss/positioning.ex
+lib/sidereon/gnss/positioning/inputs.ex
     ExactEpoch.from_civil(year, month, day, hour, minute, second + microsecond / 1_000_000)
 lib/sidereon/gnss/reduced_orbit.ex
     second: second + microsecond / 1_000_000.0,
-lib/sidereon/gnss/sbas.ex
-    ExactEpoch.from_civil(year, month, day, hour, minute, second + microsecond / 1_000_000)
 lib/sidereon/gnss/time.ex
     {:ok, {ndt.year, ndt.month, ndt.day, ndt.hour, ndt.minute, ndt.second + micro / 1_000_000.0}}
     {:ok, {ndt.hour, ndt.minute, ndt.second + micro / 1_000_000.0}}

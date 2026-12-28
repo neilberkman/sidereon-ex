@@ -2,11 +2,13 @@
 //! `ObservableEphemerisSource`, and `RinexSppAssemblySource` handles.
 
 use rustler::{Atom, Encoder, Env, Error, NifMap, NifResult, NifTuple, ResourceArc, Term};
+use sidereon_core::atmosphere::ionosphere::NequickGArithmetic;
 use sidereon_core::ephemeris::{
     BroadcastEphemeris, EphemerisSource, ObservableEphemerisSource, PreciseEphemerisInterpolant,
     Sp3,
 };
 use sidereon_core::positioning::{RinexSppAssemblySource, RinexSppSource};
+use sidereon_core::sbas::SbasCorrectedEphemeris;
 use sidereon_core::GnssSatelliteId;
 
 use crate::antex::AntexResource;
@@ -59,43 +61,134 @@ struct RinexSppSourceTuple<'a> {
     broadcast: Option<ResourceArc<BroadcastResource>>,
 }
 
-/// Dispatch a decoded Elixir ephemeris source term to any callback accepting
-/// `&dyn EphemerisSource`.
-///
-/// Supports `SP3`, `Broadcast`, `PreciseEphemeris` (sample-backed),
-/// `PreciseEphemeris.Interpolant`, `PreciseEphemeris.InterpolantArtifact`,
-/// `SSR.CorrectedEphemeris`, `SBAS.CorrectedEphemeris`, and `SPP.RinexSppSource`.
-pub(crate) fn with_ephemeris_source<R>(
-    term: Term<'_>,
-    f: impl FnOnce(&dyn EphemerisSource) -> NifResult<R>,
-) -> NifResult<R> {
-    let mut slot = Some(f);
-    with_ephemeris_source_dyn(term, &mut |source| {
-        slot.take().expect("ephemeris callback invoked once")(source)
-    })
+/// A source of satellite states that serves the solves and the predictions.
+pub(crate) trait AnySource: EphemerisSource + ObservableEphemerisSource {}
+
+impl<S: EphemerisSource + ObservableEphemerisSource + ?Sized> AnySource for S {}
+
+/// The core source behind an Elixir ephemeris source.
+#[derive(Clone, Copy)]
+pub(crate) struct Source<'a> {
+    /// The source of a position solve. It has the navigation context of an
+    /// `SPP.RinexSppSource`.
+    pub(crate) states: &'a (dyn EphemerisSource + 'a),
+    /// The same source for several threads, where they can share it.
+    pub(crate) shared: Option<&'a (dyn EphemerisSource + Sync + 'a)>,
+    /// The same source for predictions. An `SPP.RinexSppSource` has none: the core
+    /// predicts from its ephemeris alone.
+    pub(crate) any: Option<&'a (dyn AnySource + 'a)>,
+    /// The source with SBAS corrections, whose GEO broadcasts an ionosphere grid.
+    pub(crate) sbas: Option<&'a SbasCorrectedEphemeris<'a>>,
+    assembly: Assembly<'a>,
 }
 
-fn with_ephemeris_source_dyn<R>(
+/// What a source supplies when observation files are assembled.
+#[derive(Clone, Copy)]
+enum Assembly<'a> {
+    Broadcast(&'a BroadcastEphemeris),
+    Sp3(&'a Sp3),
+    Other,
+}
+
+impl<'a> Source<'a> {
+    fn new<S: AnySource + Sync>(source: &'a S) -> Self {
+        Self {
+            shared: Some(source),
+            ..Self::of_one_thread(source)
+        }
+    }
+
+    fn of_one_thread<S: AnySource>(source: &'a S) -> Self {
+        Self {
+            states: source,
+            shared: None,
+            any: Some(source),
+            sbas: None,
+            assembly: Assembly::Other,
+        }
+    }
+
+    /// The source without the ionosphere grid of its GEO.
+    pub(crate) fn without_grid(self) -> Self {
+        Self { sbas: None, ..self }
+    }
+
+    /// The source for predictions, or a refusal of one that has none.
+    pub(crate) fn observable(&self) -> NifResult<&'a (dyn AnySource + 'a)> {
+        self.any
+            .ok_or_else(|| Error::Term(Box::new("expected an observable ephemeris source handle")))
+    }
+}
+
+/// Call `f` with the source behind any ephemeris source term.
+pub(crate) fn with_source<R>(
     term: Term<'_>,
-    f: &mut dyn FnMut(&dyn EphemerisSource) -> NifResult<R>,
+    f: impl FnOnce(Source<'_>) -> NifResult<R>,
 ) -> NifResult<R> {
+    if let Ok(tuple) = term.decode::<RinexSppSourceTuple<'_>>() {
+        if tuple.tag == atoms::rinex_spp() {
+            return with_product(tuple.inner, |inner| {
+                let context = tuple.broadcast.as_deref().map(|nav| &nav.store);
+                let outer = Source {
+                    any: None,
+                    assembly: Assembly::Other,
+                    ..inner
+                };
+                match inner.shared {
+                    Some(shared) => {
+                        let source = in_context(shared, context);
+                        f(Source {
+                            states: &source,
+                            shared: Some(&source),
+                            ..outer
+                        })
+                    }
+                    None => f(Source {
+                        states: &in_context(inner.states, context),
+                        ..outer
+                    }),
+                }
+            });
+        }
+    }
+    with_product(term, f)
+}
+
+fn in_context<'a, S: EphemerisSource + ?Sized>(
+    ephemeris: &'a S,
+    context: Option<&'a BroadcastEphemeris>,
+) -> RinexSppSource<'a, S> {
+    match context {
+        Some(nav) => RinexSppSource::with_broadcast_context(ephemeris, nav),
+        None => RinexSppSource::new(ephemeris),
+    }
+}
+
+/// [`with_source`] without the sources that wrap another one, so that none is wrapped twice.
+fn with_product<R>(term: Term<'_>, f: impl FnOnce(Source<'_>) -> NifResult<R>) -> NifResult<R> {
     if let Ok(handle) = term.decode::<ResourceArc<Sp3Resource>>() {
-        return f(&handle.sp3);
+        return f(Source {
+            assembly: Assembly::Sp3(&handle.sp3),
+            ..Source::new(&handle.sp3)
+        });
     }
     if let Ok(handle) = term.decode::<ResourceArc<BroadcastResource>>() {
-        return f(&handle.store);
+        return f(Source {
+            assembly: Assembly::Broadcast(&handle.store),
+            ..Source::new(&handle.store)
+        });
     }
     if let Ok(handle) = term.decode::<ResourceArc<SampleSourceResource>>() {
         let interpolant =
             PreciseEphemerisInterpolant::from_precise_ephemeris_samples(&handle.source);
-        return f(&interpolant);
+        return f(Source::new(&interpolant));
     }
     if let Ok(handle) = term.decode::<ResourceArc<PreciseInterpolantResource>>() {
-        return f(&handle.interpolant);
+        return f(Source::new(&handle.interpolant));
     }
     if let Ok(handle) = term.decode::<ResourceArc<MappedPreciseInterpolantResource>>() {
         let guard = handle.read();
-        return f(&*guard);
+        return f(Source::new(&*guard));
     }
     if let Ok(tuple) = term.decode::<SsrSourceTuple>() {
         if tuple.tag == atoms::ssr() {
@@ -110,28 +203,28 @@ fn with_ephemeris_source_dyn<R>(
                 attitude,
                 tuple.satellite_antex.as_deref(),
             );
-            return f(&source);
+            return f(Source::new(&source));
         }
     }
     if let Ok(tuple) = term.decode::<SbasSourceTuple>() {
         if tuple.tag == atoms::sbas() {
             let geo = sbas_geo(&tuple.geo_id)?;
             let source = sbas_corrected_source(&tuple.broadcast, &tuple.store, geo, &tuple.mode)?;
-            return f(&source);
-        }
-    }
-    if let Ok(tuple) = term.decode::<RinexSppSourceTuple<'_>>() {
-        if tuple.tag == atoms::rinex_spp() {
-            return with_ephemeris_source_dyn(tuple.inner, &mut |inner_source| {
-                let wrapped = match tuple.broadcast.as_deref() {
-                    Some(nav) => RinexSppSource::with_broadcast_context(inner_source, &nav.store),
-                    None => RinexSppSource::new(inner_source),
-                };
-                f(&wrapped)
+            return f(Source {
+                sbas: Some(&source),
+                ..Source::of_one_thread(&source)
             });
         }
     }
     Err(Error::Term(Box::new("expected an ephemeris source handle")))
+}
+
+/// Call `f` with the source of a position solve.
+pub(crate) fn with_ephemeris_source<R>(
+    term: Term<'_>,
+    f: impl FnOnce(&dyn EphemerisSource) -> NifResult<R>,
+) -> NifResult<R> {
+    with_source(term, |source| f(source.states))
 }
 
 /// Callback trait for polymorphic operations needing both `EphemerisSource` and
@@ -148,50 +241,21 @@ pub(crate) fn with_observable_ephemeris_source<R>(
     term: Term<'_>,
     op: impl ObservableEphemerisOp<R>,
 ) -> NifResult<R> {
-    if let Ok(handle) = term.decode::<ResourceArc<Sp3Resource>>() {
-        return op.run(&handle.sp3, Some(&handle.sp3));
-    }
-    if let Ok(handle) = term.decode::<ResourceArc<BroadcastResource>>() {
-        return op.run(&handle.store, None);
-    }
-    if let Ok(handle) = term.decode::<ResourceArc<SampleSourceResource>>() {
-        let interpolant =
-            PreciseEphemerisInterpolant::from_precise_ephemeris_samples(&handle.source);
-        return op.run(&interpolant, None);
-    }
-    if let Ok(handle) = term.decode::<ResourceArc<PreciseInterpolantResource>>() {
-        return op.run(&handle.interpolant, None);
-    }
-    if let Ok(handle) = term.decode::<ResourceArc<MappedPreciseInterpolantResource>>() {
-        let guard = handle.read();
-        return op.run(&*guard, None);
-    }
-    if let Ok(tuple) = term.decode::<SsrSourceTuple>() {
-        if tuple.tag == atoms::ssr() {
-            let size_policy = correction_size_policy(&tuple.size_policy)?;
-            let attitude = satellite_attitude(&tuple.attitude)?;
-            let cloned_store = lock_store(&tuple.store)?.clone();
-            let source = ssr_configured_source(
-                &tuple.broadcast,
-                &cloned_store,
-                fallback_policy(tuple.fallback_to_broadcast, tuple.regional_providers),
-                size_policy,
-                attitude,
-                tuple.satellite_antex.as_deref(),
-            );
-            return op.run(&source, None);
-        }
-    }
-    if let Ok(tuple) = term.decode::<SbasSourceTuple>() {
-        if tuple.tag == atoms::sbas() {
-            let geo = sbas_geo(&tuple.geo_id)?;
-            let source = sbas_corrected_source(&tuple.broadcast, &tuple.store, geo, &tuple.mode)?;
-            return op.run(&source, None);
-        }
-    }
-    Err(Error::Term(Box::new(
-        "expected an observable ephemeris source handle",
-    )))
+    with_source(term, |source| {
+        let sp3 = match source.assembly {
+            Assembly::Sp3(sp3) => Some(sp3),
+            _ => None,
+        };
+        // The core asks for a source of known size. The wrapper adds nothing but that: exact is
+        // the arithmetic of every source.
+        op.run(
+            &crate::solve_inputs::with_nequick_arithmetic(
+                source.observable()?,
+                NequickGArithmetic::Exact,
+            ),
+            sp3,
+        )
+    })
 }
 
 /// Callback trait for polymorphic operations needing `RinexSppAssemblySource`.
@@ -201,33 +265,26 @@ pub(crate) trait RinexSppAssemblyOp<R> {
         S: EphemerisSource + RinexSppAssemblySource;
 }
 
-/// Dispatch a `Broadcast`, `Sp3`, or `RinexSppSource` term to an operation
-/// requiring `RinexSppAssemblySource`.
+/// Dispatch an ephemeris source term to an operation requiring `RinexSppAssemblySource`.
+/// A source that is no navigation product and has none beside it supplies its time scale
+/// alone.
 pub(crate) fn with_rinex_spp_assembly_source<R>(
     term: Term<'_>,
     op: impl RinexSppAssemblyOp<R>,
 ) -> NifResult<R> {
-    if let Ok(handle) = term.decode::<ResourceArc<BroadcastResource>>() {
-        let store: &BroadcastEphemeris = &handle.store;
-        return op.run(store);
-    }
-    if let Ok(handle) = term.decode::<ResourceArc<Sp3Resource>>() {
-        return op.run(&handle.sp3);
-    }
     if let Ok(tuple) = term.decode::<RinexSppSourceTuple<'_>>() {
         if tuple.tag == atoms::rinex_spp() {
-            return with_ephemeris_source(tuple.inner, |inner_source| {
-                let wrapped = match tuple.broadcast.as_deref() {
-                    Some(nav) => RinexSppSource::with_broadcast_context(inner_source, &nav.store),
-                    None => RinexSppSource::new(inner_source),
-                };
-                op.run(&wrapped)
+            return with_product(tuple.inner, |inner| {
+                let context = tuple.broadcast.as_deref().map(|nav| &nav.store);
+                op.run(&in_context(inner.states, context))
             });
         }
     }
-    Err(Error::Term(Box::new(
-        "expected a broadcast, SP3, or RINEX SPP source handle",
-    )))
+    with_product(term, |source| match source.assembly {
+        Assembly::Broadcast(store) => op.run(store),
+        Assembly::Sp3(sp3) => op.run(sp3),
+        Assembly::Other => op.run(&RinexSppSource::new(source.states)),
+    })
 }
 
 #[derive(NifMap)]
