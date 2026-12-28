@@ -244,6 +244,54 @@ defmodule Sidereon.GNSS.NtripTest do
     assert_receive {:ntrip, _ref, {:payload, "two"}}, @wait_ms
   end
 
+  test "a whole number of seconds is read as seconds, whatever its size" do
+    for {seconds, milliseconds} <- [{1000, 1_000_000}, {1001, 1_001_000}, {1200, 1_200_000}, {0.25, 250}, {0, 1}] do
+      assert Ntrip.seconds_to_ms(seconds) == milliseconds
+      assert Ntrip.seconds_to_ms(seconds / 1) == milliseconds
+    end
+
+    # The longest time a timer takes.
+    assert Ntrip.seconds_to_ms(10_000_000) == 4_294_967_295
+  end
+
+  test "the delay between attempts grows up to its cap, whatever the factor and the count" do
+    delays = fn initial, factor, cap -> Enum.map(0..3, &Ntrip.backoff_s(initial, factor, cap, &1)) end
+    assert delays.(1.0, 2.0, 5.0) == [1.0, 2.0, 4.0, 5.0]
+    assert delays.(1, 2, 60) == [1, 2, 4, 8]
+    assert delays.(8.0, 0.5, 60.0) == [8.0, 4.0, 2.0, 1.0]
+    assert delays.(9.0, 1.0, 5.0) == [5.0, 5.0, 5.0, 5.0]
+    assert delays.(0, 2.0, 5.0) == [0, 0, 0, 0]
+    assert delays.(1.0, 1.0e200, 60.0) == [1.0, 60.0, 60.0, 60.0]
+    assert delays.(1.0, 1.0e200, 1.0e308) == [1.0, 1.0e200, 1.0e308, 1.0e308]
+
+    for grown <- [1024, 1025, 1_000_000] do
+      assert Ntrip.backoff_s(1.0, 2.0, 60.0, grown) == 60.0
+      assert Ntrip.backoff_s(1.0, 1.0, 60.0, grown) == 1.0
+    end
+  end
+
+  test "a stall time-out above 1000 s does not end a stream that pauses for a second" do
+    caster = start_fake_caster([accept_stream("one", 1_600)])
+
+    assert {:ok, pid} =
+             Ntrip.Stream.start_link(
+               host: "127.0.0.1",
+               port: caster.port,
+               mountpoint: "MOUNT",
+               version: :rev1,
+               sink: self(),
+               connect_timeout_s: 1001,
+               stall_timeout_s: 1001,
+               reconnect: %{initial_s: 0.01, factor: 1.0, cap_s: 0.01, max_reconnects: 0}
+             )
+
+    on_exit(fn -> stop_stream(pid) end)
+
+    assert_receive {:ntrip, _ref, {:payload, "one"}}, @wait_ms
+    assert_receive {:ntrip, _ref, {:down, reason}}, @wait_ms
+    assert reason == :stream_ended
+  end
+
   test "fake caster observes immediate and paced GGA writes" do
     caster = start_fake_caster([accept_gga_probe()])
     test_process = self()

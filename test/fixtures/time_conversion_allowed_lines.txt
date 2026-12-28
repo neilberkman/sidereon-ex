@@ -159,8 +159,7 @@ lib/sidereon/gnss/antex.ex
 
 # A time-out or a pause in the unit the runtime takes.
 lib/sidereon/gnss/ntrip.ex
-    def seconds_to_ms(seconds) when is_integer(seconds) and seconds > 1000, do: seconds
-    def seconds_to_ms(seconds) when is_number(seconds), do: max(1, round(seconds * 1000))
+    do: (seconds * 1000) |> round() |> max(1) |> min(@longest_timer_ms)
     reconnect(state, {:stream_stalled, elapsed / 1000.0})
 
 # The variance of a clock drift.
