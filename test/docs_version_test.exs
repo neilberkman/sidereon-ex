@@ -4,7 +4,7 @@ defmodule Sidereon.DocsVersionTest do
   README, the NIF README, and the Livebooks must match the package version in
   `mix.exs`. The 0.35 -> 1.1 releases went out with the README still telling
   users to install `~> 0.35`; this test fails the suite the next time a bump
-  skips the docs.
+  skips the docs. The version badge of the README is held in the same way.
   """
   use ExUnit.Case, async: true
 
@@ -28,5 +28,18 @@ defmodule Sidereon.DocsVersionTest do
     mix.exs is at #{version}, so install snippets must use #{inspect(expected)}:
     #{Enum.join(stale, "\n")}
     """
+  end
+
+  test "the badge of the README states the package version" do
+    readme = File.read!("README.md")
+    # A hyphen inside a version is written twice in the address of a badge.
+    version = String.replace(Mix.Project.config()[:version], "-", "--")
+
+    assert Regex.scan(~r{\[!\[Hex\.pm\]\(([^)]*)\)\]\(([^)]*)\)}, readme, capture: :all_but_first) == [
+             ["https://img.shields.io/badge/hex-v#{version}-blue.svg", "https://hex.pm/packages/sidereon"]
+           ]
+
+    assert [_] = Regex.scan(~r{img\.shields\.io/badge/hex-v}, readme)
+    refute readme =~ "hexpm/v", "the README shows an image whose version comes from a cache"
   end
 end
