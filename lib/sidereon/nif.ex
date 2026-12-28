@@ -1438,6 +1438,19 @@ defmodule Sidereon.NIF do
 
   def sbas_decode(_bytes, _form, _policy), do: :erlang.nif_error(:nif_not_loaded)
 
+  def sbas_encode(_kind, _message_type, _preamble, _payload, _form, _pad_bits, _policy),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def sbas_geo_state(_nav, _epoch), do: :erlang.nif_error(:nif_not_loaded)
+  def sbas_satellite_of_prn(_prn), do: :erlang.nif_error(:nif_not_loaded)
+  def sbas_prn_of_satellite(_satellite), do: :erlang.nif_error(:nif_not_loaded)
+  def sbas_pl_sigma_flt_m(_udrei, _degradation), do: :erlang.nif_error(:nif_not_loaded)
+  def sbas_pl_sigma_tropo_m(_elevation_rad), do: :erlang.nif_error(:nif_not_loaded)
+  def sbas_pl_sigma_air_multipath_m(_elevation_rad), do: :erlang.nif_error(:nif_not_loaded)
+  def sbas_pl_obliquity_factor(_elevation_rad), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sbas_iono_grid_variance_at_ipp(_grid, _latitude_deg, _longitude_deg), do: :erlang.nif_error(:nif_not_loaded)
+
   def sbas_encode_unsupported(_preamble, _message_type, _data, _form, _pad_bits, _policy),
     do: :erlang.nif_error(:nif_not_loaded)
 
@@ -1551,6 +1564,25 @@ defmodule Sidereon.NIF do
   def ssr_clock(_handle, _satellite_id), do: :erlang.nif_error(:nif_not_loaded)
 
   def ssr_ura_index(_handle, _satellite_id), do: :erlang.nif_error(:nif_not_loaded)
+
+  def ssr_applied_corrections(
+        _broadcast,
+        _store,
+        _satellite_id,
+        _t_j2000_s,
+        _regional_providers,
+        _correction_size_policy,
+        _satellite_antex,
+        _satellite_model
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def ssr_signal(_raw_signal), do: :erlang.nif_error(:nif_not_loaded)
+  def ssr_code_bias(_store, _satellite_id, _signal, _t_j2000_s), do: :erlang.nif_error(:nif_not_loaded)
+  def ssr_phase_bias(_store, _satellite_id, _signal, _t_j2000_s, _acknowledged), do: :erlang.nif_error(:nif_not_loaded)
+  def ssr_vtec(_store), do: :erlang.nif_error(:nif_not_loaded)
+
+  def ssr_evaluate_vtec(_store, _receiver_m, _satellite_m, _scale, _week, _tow_s, _frequency_hz, _max_age_s),
+    do: :erlang.nif_error(:nif_not_loaded)
 
   def ssr_corrected_position(
         _broadcast,
@@ -1762,6 +1794,14 @@ defmodule Sidereon.NIF do
   def crinex_decode(_text), do: :erlang.nif_error(:nif_not_loaded)
 
   def crinex_encode(_text), do: :erlang.nif_error(:nif_not_loaded)
+  def crinex_stream_parse(_text), do: :erlang.nif_error(:nif_not_loaded)
+  def crinex_stream_encode(_stream), do: :erlang.nif_error(:nif_not_loaded)
+  def rinex_obs_edit_header(_handle, _edit), do: :erlang.nif_error(:nif_not_loaded)
+
+  def qc_multipath_combination_m(_code_m, _phase_m, _other_phase_m, _frequency_hz, _other_frequency_hz),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def qc_multipath_arc_rms_m(_series_m), do: :erlang.nif_error(:nif_not_loaded)
 
   def rinex_clock_parse(_text), do: :erlang.nif_error(:nif_not_loaded)
 
@@ -3213,7 +3253,12 @@ defmodule Sidereon.NIF do
   def ntrip_parse_sourcetable(_bytes), do: :erlang.nif_error(:nif_not_loaded)
   def ntrip_sourcetable_to_text(_handle), do: :erlang.nif_error(:nif_not_loaded)
   def ntrip_format_gga(_position, _utc_seconds_of_day), do: :erlang.nif_error(:nif_not_loaded)
-  def rtcm_assembler_new, do: :erlang.nif_error(:nif_not_loaded)
+  def rtcm_assembler_new(_policy), do: :erlang.nif_error(:nif_not_loaded)
+  def rtcm_assembler_push_all(_assembler, _bytes), do: :erlang.nif_error(:nif_not_loaded)
+  def rtcm_assembler_finish(_assembler), do: :erlang.nif_error(:nif_not_loaded)
+  def rtcm_assembler_diagnostics(_assembler), do: :erlang.nif_error(:nif_not_loaded)
+  def rtcm_to_broadcast_record(_type, _fields, _full_week), do: :erlang.nif_error(:nif_not_loaded)
+  def rtcm_glonass_code_phase_biases_m(_fields), do: :erlang.nif_error(:nif_not_loaded)
   def rtcm_assembler_push(_assembler, _bytes), do: :erlang.nif_error(:nif_not_loaded)
 
   def rtcm_decode_messages(_bytes), do: :erlang.nif_error(:nif_not_loaded)

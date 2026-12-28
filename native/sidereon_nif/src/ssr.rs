@@ -3,17 +3,24 @@ use std::sync::Mutex;
 
 use rustler::{Encoder, Env, Error, NifResult, ResourceArc, Term};
 use sidereon_core::astro::time::model::{GnssWeekTow, TimeScale};
+use sidereon_core::astro::time::ValidityMode;
 use sidereon_core::observables::ObservableEphemerisSource;
 use sidereon_core::positioning::EphemerisSource;
 use sidereon_core::ssr::{
     MissingCorrectionAction, RegionalPolicy, SsrClockCorrection, SsrCorrectedEphemeris,
     SsrCorrectionSizePolicy, SsrCorrectionStore, SsrFallbackPolicy, SsrNavigationMessage,
-    SsrOrbitCorrection, SsrReferencePoint, SsrSatelliteAttitude, SsrSource,
+    SsrOrbitCorrection, SsrRawSignal, SsrReferencePoint, SsrSatelliteAttitude, SsrSource,
+    SsrStateUnavailable, SsrVtecQuery,
 };
+use sidereon_core::staleness::StalenessPolicy;
 use sidereon_core::GnssSatelliteId;
 
 use crate::broadcast::BroadcastResource;
 use crate::errors;
+use crate::ssr_bias_exclusion::{
+    CodeBiasQueryTerm, DegradeReasonTerm, PhaseBiasQueryTerm, PhaseContinuityTokenTerm,
+    SsrRawSignalTerm, SsrSignalKeyTerm,
+};
 use crate::time::ExactEpochQueryResource;
 
 pub struct SsrStoreResource {
@@ -36,7 +43,9 @@ mod atoms {
         ingest_refusals,
         message_number,
         reason,
-        correction_exceeds_limit
+        correction_exceeds_limit,
+        before_model,
+        stale
     }
 }
 
@@ -114,12 +123,18 @@ pub(crate) fn correction_size_policy(value: &str) -> NifResult<SsrCorrectionSize
     }
 }
 
-pub(crate) fn satellite_attitude(value: &str) -> NifResult<SsrSatelliteAttitude> {
-    match value {
-        "unavailable" => Ok(SsrSatelliteAttitude::Unavailable),
-        "nominal_sun_fixed" => Ok(SsrSatelliteAttitude::NominalSunFixed),
-        _ => Err(Error::Term(Box::new("invalid SSR satellite attitude"))),
-    }
+/// The attitude of the satellites and the rule for instants outside the UT1 table.
+pub(crate) type SatelliteModelTerm = (String, String);
+
+pub(crate) fn satellite_attitude(
+    (attitude, validity): &SatelliteModelTerm,
+) -> NifResult<(SsrSatelliteAttitude, ValidityMode)> {
+    let attitude = match attitude.as_str() {
+        "unavailable" => SsrSatelliteAttitude::Unavailable,
+        "nominal_sun_fixed" => SsrSatelliteAttitude::NominalSunFixed,
+        _ => return Err(Error::Term(Box::new("invalid SSR satellite attitude"))),
+    };
+    Ok((attitude, crate::ppp_corrections::validity_mode(validity)?))
 }
 
 pub(crate) fn configured_source<'a>(
@@ -127,13 +142,14 @@ pub(crate) fn configured_source<'a>(
     store: &'a SsrCorrectionStore,
     fallback: SsrFallbackPolicy,
     size_policy: SsrCorrectionSizePolicy,
-    attitude: SsrSatelliteAttitude,
+    (attitude, validity): (SsrSatelliteAttitude, ValidityMode),
     satellite_antex: Option<&'a crate::antex::AntexResource>,
 ) -> SsrCorrectedEphemeris<'a> {
     let source = SsrCorrectedEphemeris::new(&broadcast.store, store)
         .with_fallback(fallback)
         .with_correction_size_policy(size_policy)
-        .with_satellite_attitude(attitude);
+        .with_satellite_attitude(attitude)
+        .with_validity(validity);
     match satellite_antex {
         Some(antex) => source.with_satellite_antennas(&antex.antex),
         None => source,
@@ -507,7 +523,7 @@ fn ssr_corrected_position<'a>(
     regional_providers: Vec<u16>,
     size_policy: String,
     satellite_antex: Option<ResourceArc<crate::antex::AntexResource>>,
-    attitude: String,
+    attitude: SatelliteModelTerm,
 ) -> NifResult<Term<'a>> {
     let sat = sat_id(&satellite_id)?;
     let size_policy = correction_size_policy(&size_policy)?;
@@ -533,14 +549,193 @@ fn ssr_corrected_position<'a>(
                 .encode(env));
         }
     }
-    Ok(match source.corrected_state(sat, t_j2000_s) {
-        Some((position, clock_s)) => (
+    match source.corrected_state_checked(sat, t_j2000_s) {
+        Ok(checked) => match checked.value {
+            Some((position, clock_s)) => {
+                let group_delay_s = source
+                    .corrected_state_with_group_delay(sat, t_j2000_s)
+                    .and_then(|(_, _, group_delay_s)| group_delay_s);
+                Ok((
+                    atoms::ok(),
+                    ((position[0], position[1], position[2]), clock_s),
+                    oversized_correction_terms(source.oversized_corrections()),
+                    group_delay_s,
+                    checked.degraded.map(DegradeReasonTerm::from),
+                )
+                    .encode(env))
+            }
+            None => Ok((atoms::error(), atoms::not_found()).encode(env)),
+        },
+        Err(sidereon_core::Error::Ut1OutsideCoverage(reason)) => {
+            Err(errors::ut1_outside_coverage(reason))
+        }
+        Err(_) => Ok((atoms::error(), atoms::not_found()).encode(env)),
+    }
+}
+
+/// Why a source applies no corrections to a satellite.
+#[derive(Debug, Clone, rustler::NifTaggedEnum)]
+enum NotAppliedTerm {
+    ExcludedByHas,
+    NoOrbitCorrection,
+    NoClockCorrection,
+    OrbitClockMismatch,
+    ReservedNavigationMessage(u8),
+    OrbitNotFresh,
+    ClockNotFresh,
+    RegionalProviderNotAllowed,
+    CorrectionExceedsLimit(SsrCorrectionSizeTerm),
+    NoBroadcastModel,
+    NoMatchingBroadcastRecord(u32),
+    InvalidBroadcastState,
+    DegenerateOrbitFrame,
+    CenterOfMassUnresolved,
+    Ut1OutsideCoverage(DegradeReasonTerm),
+    Unrecognized,
+}
+
+impl From<SsrStateUnavailable> for NotAppliedTerm {
+    fn from(reason: SsrStateUnavailable) -> Self {
+        use SsrStateUnavailable as S;
+        match reason {
+            S::ExcludedByHas => Self::ExcludedByHas,
+            S::NoOrbitCorrection => Self::NoOrbitCorrection,
+            S::NoClockCorrection => Self::NoClockCorrection,
+            S::OrbitClockMismatch => Self::OrbitClockMismatch,
+            S::ReservedNavigationMessage { index } => Self::ReservedNavigationMessage(index),
+            S::OrbitNotFresh => Self::OrbitNotFresh,
+            S::ClockNotFresh => Self::ClockNotFresh,
+            S::RegionalProviderNotAllowed => Self::RegionalProviderNotAllowed,
+            S::CorrectionExceedsLimit(size) => {
+                Self::CorrectionExceedsLimit(correction_size_term(size))
+            }
+            S::NoBroadcastModel => Self::NoBroadcastModel,
+            S::NoMatchingBroadcastRecord { iode } => Self::NoMatchingBroadcastRecord(iode),
+            S::InvalidBroadcastState => Self::InvalidBroadcastState,
+            S::DegenerateOrbitFrame => Self::DegenerateOrbitFrame,
+            S::CenterOfMassUnresolved => Self::CenterOfMassUnresolved,
+            S::Ut1OutsideCoverage(reason) => Self::Ut1OutsideCoverage(reason.into()),
+            _ => Self::Unrecognized,
+        }
+    }
+}
+
+#[rustler::nif]
+#[allow(clippy::too_many_arguments)]
+fn ssr_applied_corrections<'a>(
+    env: Env<'a>,
+    broadcast: ResourceArc<BroadcastResource>,
+    store: ResourceArc<SsrStoreResource>,
+    satellite_id: String,
+    t_j2000_s: f64,
+    regional_providers: Vec<u16>,
+    size_policy: String,
+    satellite_antex: Option<ResourceArc<crate::antex::AntexResource>>,
+    attitude: SatelliteModelTerm,
+) -> NifResult<Term<'a>> {
+    let sat = sat_id(&satellite_id)?;
+    let store = lock_store(&store)?;
+    let source = configured_source(
+        &broadcast,
+        &store,
+        fallback_policy(false, regional_providers),
+        correction_size_policy(&size_policy)?,
+        satellite_attitude(&attitude)?,
+        satellite_antex.as_deref(),
+    );
+    Ok(match source.applied_orbit_clock_status(sat, t_j2000_s) {
+        Ok(solution) => (atoms::ok(), solution_term(solution)).encode(env),
+        Err(reason) => (atoms::error(), NotAppliedTerm::from(reason)).encode(env),
+    })
+}
+
+/// The key under which a store holds a bias of the raw signal.
+#[rustler::nif]
+fn ssr_signal(raw: SsrRawSignalTerm) -> NifResult<SsrSignalKeyTerm> {
+    Ok(SsrRawSignal::key(raw.decode()?).into())
+}
+
+#[rustler::nif]
+fn ssr_code_bias(
+    store: ResourceArc<SsrStoreResource>,
+    satellite_id: String,
+    signal: SsrSignalKeyTerm,
+    t_j2000_s: f64,
+) -> NifResult<CodeBiasQueryTerm> {
+    let (sat, signal) = (sat_id(&satellite_id)?, signal.decode()?);
+    Ok(lock_store(&store)?
+        .query_code_bias(sat, signal, t_j2000_s)
+        .into())
+}
+
+#[rustler::nif]
+fn ssr_phase_bias(
+    store: ResourceArc<SsrStoreResource>,
+    satellite_id: String,
+    signal: SsrSignalKeyTerm,
+    t_j2000_s: f64,
+    acknowledged: Option<PhaseContinuityTokenTerm>,
+) -> NifResult<PhaseBiasQueryTerm> {
+    let (sat, signal) = (sat_id(&satellite_id)?, signal.decode()?);
+    let acknowledged = acknowledged
+        .map(PhaseContinuityTokenTerm::decode)
+        .transpose()?;
+    Ok(lock_store(&store)?
+        .query_phase_bias(sat, signal, t_j2000_s, acknowledged)
+        .into())
+}
+
+#[rustler::nif]
+fn ssr_vtec<'a>(env: Env<'a>, store: ResourceArc<SsrStoreResource>) -> NifResult<Term<'a>> {
+    let store = lock_store(&store)?;
+    Ok(match store.vtec() {
+        Some(message) => (atoms::ok(), crate::rtcm::ssr_vtec_term(env, message)).encode(env),
+        None => (atoms::error(), atoms::not_found()).encode(env),
+    })
+}
+
+#[rustler::nif]
+#[allow(clippy::too_many_arguments)]
+fn ssr_evaluate_vtec<'a>(
+    env: Env<'a>,
+    store: ResourceArc<SsrStoreResource>,
+    receiver_ecef_m: Vec3,
+    satellite_transmit_ecef_m: Vec3,
+    scale: String,
+    week: u32,
+    tow_s: f64,
+    frequency_hz: f64,
+    max_age_s: Option<f64>,
+) -> NifResult<Term<'a>> {
+    let mut store = lock_store(&store)?.clone();
+    if let Some(seconds) = max_age_s {
+        store = store.with_vtec_staleness(StalenessPolicy::seconds(seconds));
+    }
+    let query = store.evaluate_vtec(
+        receiver_ecef_m.into(),
+        satellite_transmit_ecef_m.into(),
+        week_tow(scale, week, tow_s)?,
+        frequency_hz,
+    );
+    Ok(match query {
+        Ok(SsrVtecQuery::Evaluated { age_s, evaluation }) => (
             atoms::ok(),
-            ((position[0], position[1], position[2]), clock_s),
-            oversized_correction_terms(source.oversized_corrections()),
+            age_s,
+            crate::rtcm::vtec_evaluation_term(env, evaluation),
         )
             .encode(env),
-        None => (atoms::error(), atoms::not_found()).encode(env),
+        Ok(SsrVtecQuery::NoModel) => (atoms::error(), atoms::not_found()).encode(env),
+        Ok(SsrVtecQuery::BeforeModel {
+            seconds_before_model,
+        }) => (
+            atoms::error(),
+            (atoms::before_model(), seconds_before_model),
+        )
+            .encode(env),
+        Ok(SsrVtecQuery::Stale { age_s, max_age_s }) => {
+            (atoms::error(), (atoms::stale(), age_s, max_age_s)).encode(env)
+        }
+        Err(error) => crate::rtcm::vtec_error_term(env, error),
     })
 }
 
@@ -558,7 +753,7 @@ fn ssr_corrected_position_at_epoch_query<'a>(
     regional_providers: Vec<u16>,
     size_policy: String,
     satellite_antex: Option<ResourceArc<crate::antex::AntexResource>>,
-    attitude: String,
+    attitude: SatelliteModelTerm,
 ) -> NifResult<Term<'a>> {
     let sat = sat_id(&satellite_id)?;
     let size_policy = correction_size_policy(&size_policy)?;
@@ -592,10 +787,12 @@ fn ssr_corrected_position_at_epoch_query<'a>(
         &selection_epoch.query,
     ) {
         Ok(checked) => match checked.value {
-            Some((position, clock_s, _)) => Ok((
+            Some((position, clock_s, group_delay_s)) => Ok((
                 atoms::ok(),
                 ((position[0], position[1], position[2]), clock_s),
                 oversized_correction_terms(source.oversized_corrections()),
+                group_delay_s,
+                checked.degraded.map(DegradeReasonTerm::from),
             )
                 .encode(env)),
             None => Ok((atoms::error(), atoms::not_found()).encode(env)),
@@ -623,7 +820,7 @@ fn ssr_source_exact_epoch_hook<'a>(
     hook: String,
     position_m: Option<Vec3>,
     satellite_antex: Option<ResourceArc<crate::antex::AntexResource>>,
-    attitude: String,
+    attitude: SatelliteModelTerm,
 ) -> NifResult<Term<'a>> {
     let satellite = sat_id(&satellite_id)?;
     let size_policy = correction_size_policy(&size_policy)?;
@@ -682,7 +879,7 @@ fn ssr_query_time_scale(
     regional_providers: Vec<u16>,
     size_policy: String,
     satellite_antex: Option<ResourceArc<crate::antex::AntexResource>>,
-    attitude: String,
+    attitude: SatelliteModelTerm,
 ) -> NifResult<Option<String>> {
     let size_policy = correction_size_policy(&size_policy)?;
     let attitude = satellite_attitude(&attitude)?;
@@ -713,7 +910,7 @@ fn ssr_velocity_selected_at_epoch_query<'a>(
     regional_providers: Vec<u16>,
     size_policy: String,
     satellite_antex: Option<ResourceArc<crate::antex::AntexResource>>,
-    attitude: String,
+    attitude: SatelliteModelTerm,
 ) -> NifResult<Term<'a>> {
     let satellite = sat_id(&satellite_id)?;
     let size_policy = correction_size_policy(&size_policy)?;

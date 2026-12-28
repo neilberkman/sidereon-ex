@@ -63,6 +63,70 @@ defmodule Sidereon.GNSS.SBAS do
           | {:invalid_option, atom()}
           | Sidereon.argument_error()
   @type policy :: :strict | :lenient
+  @message_kinds [
+    :do_not_use,
+    :prn_mask,
+    :fast_corrections,
+    :integrity,
+    :fast_degradation,
+    :geo_nav,
+    :network_time,
+    :geo_almanac,
+    :igp_mask,
+    :mixed_corrections,
+    :long_term_corrections,
+    :iono_delays,
+    :unsupported
+  ]
+  @payload_fields [
+    :data,
+    :iodp,
+    :iodf,
+    :iodf_by_block,
+    :mask,
+    :prc,
+    :udrei,
+    :system_latency_s,
+    :ai,
+    :time_of_day_s,
+    :ura,
+    :x_m,
+    :y_m,
+    :z_m,
+    :x_rate_m_s,
+    :y_rate_m_s,
+    :z_rate_m_s,
+    :x_accel_m_s2,
+    :y_accel_m_s2,
+    :z_accel_m_s2,
+    :a_gf0_s,
+    :a_gf1_s_s,
+    :band_number,
+    :block_id,
+    :iodi,
+    :mixed_fast,
+    :long_term,
+    :halves,
+    :entries,
+    :reserved
+  ]
+  @mixed_fast_fields [:iodf, :iodp, :block_id, :prc, :udrei, :reserved]
+  @long_half_fields [:velocity_code, :iodp, :records, :reserved]
+  @long_record_fields [
+    :monitored_index,
+    :iode,
+    :delta_x,
+    :delta_y,
+    :delta_z,
+    :delta_x_rate,
+    :delta_y_rate,
+    :delta_z_rate,
+    :delta_a_f0,
+    :delta_a_f1,
+    :time_of_day_s
+  ]
+  @igp_delay_fields [:vertical_delay, :givei]
+
   @type iono_variance_model :: :rtklib_age_scaled | :do229
   @type departure ::
           {:unrecognized_preamble, 0..255}
@@ -152,7 +216,12 @@ defmodule Sidereon.GNSS.SBAS do
     def from_store(_store, _geo_id), do: {:error, :invalid_input}
 
     @doc """
-    Return the grid's `%{iodi: ..., variance_model: ..., igps: [...]}` snapshot.
+    What the grid holds: `:iodi`, `:variance_model`, the usable points `:igps`, and the
+    points `:unavailable_igps` whose latest entry makes them unusable.
+
+    An unavailable point has `:latitude_deg`, `:longitude_deg`, the broadcast
+    `:vertical_delay` and `:givei`, and the `:reason`: `:do_not_use` for a delay of 511 and
+    `:not_monitored` for a GIVEI of 15.
     """
     @spec info(t()) :: map()
     def info(%__MODULE__{handle: handle}), do: NIF.sbas_iono_grid_info(handle)
@@ -163,6 +232,21 @@ defmodule Sidereon.GNSS.SBAS do
     """
     @spec variance_model(t()) :: SBAS.iono_variance_model()
     def variance_model(%__MODULE__{handle: handle}), do: NIF.sbas_iono_grid_variance_model(handle)
+
+    @doc """
+    The variance in m² of the vertical delay at a pierce point, from the GIVE variances of
+    the points around it.
+
+    `{:ok, nil}` without covering points or where one of them has no variance.
+    """
+    @spec variance_at_ipp(t(), number(), number()) :: {:ok, float() | nil} | {:error, term()}
+    def variance_at_ipp(%__MODULE__{handle: handle}, latitude_deg, longitude_deg) do
+      with {:ok, latitude} <- Numbers.finite_float(latitude_deg, on_error: &num_error/1),
+           {:ok, longitude} <- Numbers.finite_float(longitude_deg, on_error: &num_error/1),
+           do: {:ok, NIF.sbas_iono_grid_variance_at_ipp(handle, latitude, longitude)}
+    rescue
+      e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sbas_iono_grid_variance_at_ipp)
+    end
 
     @doc """
     Return a copy of this grid configured with `model` (`:rtklib_age_scaled` or
@@ -398,16 +482,40 @@ defmodule Sidereon.GNSS.SBAS do
     `:message_type` and `:preamble` are the raw wire values. `:payload` contains
     decoded fields in SBAS wire units, for example PRC values, UDREI values,
     masks, long-term records, or IGP delay entries depending on `:kind`.
+
+    `Sidereon.GNSS.SBAS.encode/2` writes a message from `:kind`, `:message_type`, `:preamble`
+    and `:payload`. A payload made by hand states the fields of its kind and leaves out the
+    others:
+
+    | `:kind` | `:message_type` | Fields of `:payload` |
+    | --- | --- | --- |
+    | `:do_not_use`, `:network_time`, `:geo_almanac` | 0, 12, 17 | `:data` |
+    | `:prn_mask` | 1 | `:iodp`, `:mask` (210 booleans) |
+    | `:fast_corrections` | 2 to 5 | `:iodf`, `:iodp`, `:prc` and `:udrei` (13 each) |
+    | `:integrity` | 6 | `:iodf_by_block` (4), `:udrei` (51) |
+    | `:fast_degradation` | 7 | `:system_latency_s`, `:iodp`, `:ai` (51) |
+    | `:geo_nav` | 9 | `:time_of_day_s`, `:ura`, the position, rates and accelerations, `:a_gf0_s`, `:a_gf1_s_s` |
+    | `:igp_mask` | 18 | `:band_number`, `:iodi`, `:mask` (201 booleans) |
+    | `:mixed_corrections` | 24 | `:mixed_fast`, `:long_term` |
+    | `:long_term_corrections` | 25 | `:halves` (2) |
+    | `:iono_delays` | 26 | `:band_number`, `:block_id`, `:iodi`, `:entries` (15) |
+    | `:unsupported` | another | `:data` |
+
+    `:data` is the field of 212 bits as 27 bytes. `:reserved` holds the reserved bits of a
+    part as `{value, width}` in their order, and is stated where a part has some: the widths
+    are 2 for `:fast_degradation`, 8 for `:geo_nav`, 4 and 1 for `:igp_mask`, 7 for
+    `:iono_delays`, 4 for `:mixed_fast` and 1 for a long-term half of velocity code 0. `:details` is a text for reading and is not
+    written.
     """
 
-    @enforce_keys [:kind, :message_type, :preamble, :details, :payload]
+    @enforce_keys [:kind, :message_type, :preamble, :payload]
     defstruct [:kind, :message_type, :preamble, :details, :payload]
 
     @type t :: %__MODULE__{
             kind: atom() | String.t(),
             message_type: integer(),
             preamble: integer(),
-            details: String.t(),
+            details: String.t() | nil,
             payload: map()
           }
   end
@@ -922,6 +1030,114 @@ defmodule Sidereon.GNSS.SBAS do
   end
 
   @doc """
+  Encode a typed SBAS message, such as one of `decode/2`.
+
+  Returns `{:ok, bytes, departures}`. A decoded message gives the bytes that it was read
+  from when `:form` and `:pad_bits` are those of the block. A field that the message does
+  not have or that does not fit is refused: `{:error, {:missing_field, key}}`,
+  `{:error, {:invalid_field, key}}`, or `{:error, {:sbas_encode_error, fields}}` with the
+  field, its value and its width.
+
+  Options:
+
+    * `:form` - `:body_226` (the default) or `:framed_250`, which adds the CRC
+    * `:pad_bits` - the six bits after the last one, zero by default
+    * `:policy` - `:strict` (the default) refuses a preamble that SBAS does not have,
+      `:lenient` writes it and lists it as a departure
+  """
+  @spec encode(Message.t(), keyword()) :: {:ok, binary(), [departure()]} | {:error, error() | {atom(), atom()}}
+  @option_keys [:form, :pad_bits, :policy]
+  def encode(message, opts \\ [])
+
+  def encode(%Message{payload: %{} = payload} = message, opts) do
+    with {:ok, kind} <- message_kind(message.kind),
+         {:ok, type} <- message_field(message.message_type, 0..63, :message_type),
+         {:ok, preamble} <- message_field(message.preamble, 0..255, :preamble),
+         {:ok, pad_bits} <- pad_bits(Keyword.get(opts, :pad_bits, 0)),
+         {:ok, payload} <- wire_payload(payload) do
+      form = form_name(Keyword.get(opts, :form, :body_226))
+      policy = policy_name(Keyword.get(opts, :policy, :strict))
+
+      case NIF.sbas_encode(kind, type, preamble, payload, form, pad_bits, policy) do
+        {:ok, {bytes, departures}} -> {:ok, :erlang.list_to_binary(bytes), departures}
+        {:error, {kind, field}} when kind in [:missing_field, :invalid_field] -> {:error, {kind, field_atom(field)}}
+        {:error, _reason} = error -> error
+      end
+    end
+  rescue
+    error in ErlangError -> NifCall.error(error, __STACKTRACE__, :sbas_encode)
+  end
+
+  def encode(_message, _opts), do: {:error, :invalid_input}
+
+  defp message_kind(kind) when kind in @message_kinds, do: {:ok, Atom.to_string(kind)}
+  defp message_kind(_kind), do: {:error, {:invalid_field, :kind}}
+
+  defp message_field(value, range, key) do
+    if is_integer(value) and value in range, do: {:ok, value}, else: {:error, {:invalid_field, key}}
+  end
+
+  defp pad_bits(bits) when is_integer(bits) and bits in 0..63, do: {:ok, bits}
+  defp pad_bits(_bits), do: {:error, {:invalid_option, :pad_bits}}
+
+  # The payload with every field that the native side reads, `nil` where it states none.
+  defp wire_payload(payload) do
+    with {:ok, payload} <- wire_fields(payload, @payload_fields, reserved: []),
+         {:ok, fast} <- wire_part(payload.mixed_fast, @mixed_fast_fields),
+         {:ok, half} <- wire_half(payload.long_term),
+         {:ok, halves} <- wire_parts(payload.halves, &wire_half/1),
+         {:ok, entries} <- wire_parts(payload.entries, &wire_part(&1, @igp_delay_fields)),
+         do: {:ok, %{payload | mixed_fast: fast, long_term: half, halves: halves, entries: entries}}
+  end
+
+  defp wire_half(half) do
+    with {:ok, %{records: records} = half} <- wire_part(half, @long_half_fields),
+         {:ok, records} <- wire_parts(records, &wire_part(&1, @long_record_fields)),
+         do: {:ok, %{half | records: records}}
+  end
+
+  defp wire_parts(nil, _wire), do: {:ok, nil}
+
+  defp wire_parts(parts, wire) when is_list(parts) do
+    Enum.reduce_while(Enum.reverse(parts), {:ok, []}, fn part, {:ok, acc} ->
+      case wire.(part) do
+        {:ok, nil} -> {:halt, {:error, {:invalid_field, :payload}}}
+        {:ok, part} -> {:cont, {:ok, [part | acc]}}
+        error -> {:halt, error}
+      end
+    end)
+  end
+
+  defp wire_parts(_parts, _wire), do: {:error, {:invalid_field, :payload}}
+
+  # A part states each of its fields but the reserved bits and the time of day.
+  defp wire_part(nil, _fields), do: {:ok, nil}
+
+  defp wire_part(part, fields) do
+    with {:ok, part} <- wire_fields(part, fields, reserved: []) do
+      missing = Enum.find(fields, &(is_nil(part[&1]) and &1 != :time_of_day_s))
+      if missing, do: {:error, {:missing_field, missing}}, else: {:ok, part}
+    end
+  end
+
+  defp wire_fields(%{} = stated, fields, defaults) do
+    case Enum.find(Map.keys(stated), &(&1 not in fields)) do
+      nil ->
+        stated = Map.reject(stated, fn {_key, value} -> is_nil(value) end)
+        empty = Map.new(fields, &{&1, defaults[&1]})
+        {:ok, Map.merge(empty, stated)}
+
+      unknown ->
+        {:error, {:invalid_field, unknown}}
+    end
+  end
+
+  defp wire_fields(_stated, _fields, _defaults), do: {:error, {:invalid_field, :payload}}
+
+  # The native side names the fields of the lists above.
+  defp field_atom(name), do: String.to_existing_atom(name)
+
+  @doc """
   Encode a raw unsupported SBAS payload.
 
   `data` must hold the 27-byte 212-bit payload. Options select `:form`
@@ -1150,6 +1366,74 @@ defmodule Sidereon.GNSS.SBAS do
   def iono_grid(%__MODULE__{handle: handle}, geo_id), do: NIF.sbas_iono_grid(handle, geo_id)
   def iono_grid!(store, geo_id), do: bang(iono_grid(store, geo_id))
 
+  @doc """
+  The satellite of an SBAS broadcast PRN: `prn_to_satellite(120)` is `{:ok, "S20"}`.
+
+  The PRNs 120 to 158 are the satellites `"S20"` to `"S58"` of RINEX and SP3. Another one
+  returns `{:error, {:invalid_field, :prn}}`. The functions of this module that take the GEO
+  of a store read it either way, `"S20"` or `"S120"`.
+  """
+  @spec prn_to_satellite(120..158) :: {:ok, String.t()} | {:error, {:invalid_field, :prn}}
+  def prn_to_satellite(prn) do
+    with {:ok, prn} <- Numbers.integer(prn, :u16),
+         satellite when is_binary(satellite) <- NIF.sbas_satellite_of_prn(prn) do
+      {:ok, satellite}
+    else
+      _none -> {:error, {:invalid_field, :prn}}
+    end
+  end
+
+  @doc """
+  The broadcast PRN of an SBAS satellite: `satellite_to_prn("S20")` is `{:ok, 120}`.
+
+  A satellite without one, such as `"S01"` or `"G05"`, returns
+  `{:error, {:invalid_field, :satellite_id}}`.
+  """
+  @spec satellite_to_prn(String.t()) :: {:ok, 120..158} | {:error, {:invalid_field, :satellite_id}}
+  def satellite_to_prn(satellite_id) do
+    case is_binary(satellite_id) && NIF.sbas_prn_of_satellite(satellite_id) do
+      prn when is_integer(prn) -> {:ok, prn}
+      _none -> {:error, {:invalid_field, :satellite_id}}
+    end
+  end
+
+  @doc """
+  The error of the fast and long-term corrections in metres, one sigma, for a UDREI and the
+  degradation parameters.
+
+  `nil` for a UDREI of 14 and 15, which has no variance, and for parameters that are
+  negative or not finite.
+  """
+  @spec sigma_flt_m(0..15, DegradationParams.t()) :: float() | nil
+  def sigma_flt_m(udrei, %DegradationParams{} = degradation) do
+    case Numbers.integer(udrei, :u8) do
+      {:ok, udrei} -> NIF.sbas_pl_sigma_flt_m(udrei, DegradationParams.to_nif_tuple(degradation))
+      {:error, _reason} -> nil
+    end
+  end
+
+  @doc "The error of the troposphere correction at an elevation in metres, one sigma (DO-229)."
+  @spec sigma_tropo_m(number()) :: float() | nil
+  def sigma_tropo_m(elevation_rad), do: of_elevation(elevation_rad, &NIF.sbas_pl_sigma_tropo_m/1)
+
+  @doc "The multipath error of an airborne receiver at an elevation in metres, one sigma (DO-229)."
+  @spec sigma_air_multipath_m(number()) :: float() | nil
+  def sigma_air_multipath_m(elevation_rad), do: of_elevation(elevation_rad, &NIF.sbas_pl_sigma_air_multipath_m/1)
+
+  @doc """
+  The factor from the vertical ionosphere delay to that at an elevation in radians, for a
+  receiver of height zero below a shell of 350 km (DO-229).
+  """
+  @spec obliquity_factor(number()) :: float() | nil
+  def obliquity_factor(elevation_rad), do: of_elevation(elevation_rad, &NIF.sbas_pl_obliquity_factor/1)
+
+  defp of_elevation(elevation_rad, native) do
+    case Numbers.finite_float(elevation_rad) do
+      {:ok, elevation_rad} -> native.(elevation_rad)
+      {:error, _reason} -> nil
+    end
+  end
+
   @doc "DO-229 GIVE variance in m² for a 4-bit GIVEI value (`0..15`), or `nil` when unmonitored."
   @spec give_variance_m2_for_givei(0..255) :: float() | nil
   def give_variance_m2_for_givei(givei) do
@@ -1170,6 +1454,30 @@ defmodule Sidereon.GNSS.SBAS do
 
   def geo_nav(%__MODULE__{handle: handle}, geo_id), do: NIF.sbas_geo_nav(handle, geo_id)
   def geo_nav!(store, geo_id), do: bang(geo_nav(store, geo_id))
+
+  @doc """
+  The position and the clock of a GEO at `epoch` from its navigation message.
+
+  `geo_nav` is the map of `geo_nav/2`, `epoch` seconds since J2000 or a civil time in GPS
+  time, a `Sidereon.GNSS.Time.ExactEpoch` or an `ExactEpochQuery`. The position is
+  extrapolated with the velocity and the acceleration of the message, however long ago it
+  was sent. Returns `{:ok, %{position_ecef_m: {x, y, z}, clock_s: clock}}`.
+  """
+  @spec geo_state(map(), epoch() | ExactEpoch.t() | ExactEpochQuery.t()) ::
+          {:ok, %{position_ecef_m: {float(), float(), float()}, clock_s: float()}} | {:error, term()}
+  def geo_state(%{position_ecef_m: _, t0_j2000_s: _} = geo_nav, epoch) do
+    with {:ok, epoch} <- geo_state_epoch(epoch),
+         {:ok, {position, clock_s}} <- NIF.sbas_geo_state(geo_nav, epoch),
+         do: {:ok, %{position_ecef_m: position, clock_s: clock_s}}
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sbas_geo_state)
+  end
+
+  def geo_state(_geo_nav, _epoch), do: {:error, :invalid_input}
+
+  defp geo_state_epoch(%ExactEpoch{handle: handle}), do: {:ok, handle}
+  defp geo_state_epoch(%ExactEpochQuery{handle: handle}), do: {:ok, handle}
+  defp geo_state_epoch(epoch), do: epoch_seconds(epoch)
 
   @doc "Evaluate an SBAS-corrected broadcast satellite state."
   @option_keys [:mode]
@@ -1526,6 +1834,9 @@ defmodule Sidereon.GNSS.SBAS do
   Without such a grid each constellation takes the coefficients of the navigation
   product, as in every solve. `:sbas_iono_grid` states another grid, and coefficients or
   a Galileo model that you state replace the grid of the store.
+  A satellite outside the grid is left out with the reason `:sbas_iono_uncovered`, so a
+  solve can have fewer satellites with the grid, or too few. The field
+  `ionosphere_models` of the solution's metadata says what each constellation took.
   `:sbas_iono_variance_model` (`:do229` or `:rtklib_age_scaled`) chooses the variance of
   the grid and is refused with `{:error, {:invalid_option, :sbas_iono_variance_model}}`
   where there is none.

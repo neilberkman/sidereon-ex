@@ -198,6 +198,38 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `Sidereon.GNSS.Signal.Correlator.replica/2` state how long a window and a replica may be.
 - `Sidereon.GNSS.IonosphereFree.coefficients/2` gives both coefficients of the
   ionosphere-free combination.
+- `Sidereon.GNSS.SBAS.encode/2` writes a typed message, such as one of `decode/2` with
+  changes, and `geo_state/2` gives the position and the clock of a GEO from its navigation
+  message. `prn_to_satellite/1` and `satellite_to_prn/1` convert between the broadcast PRN
+  and the satellite of RINEX and SP3.
+- `Sidereon.GNSS.SBAS.sigma_flt_m/2`, `sigma_tropo_m/1`, `sigma_air_multipath_m/1` and
+  `obliquity_factor/1` are the terms of the protection levels.
+- `Sidereon.GNSS.SBAS.IonoGrid.variance_at_ipp/3` gives the variance of the vertical delay
+  at a pierce point, and `info/1` lists the points that the messages mark as unusable under
+  `:unavailable_igps`.
+- The functions of `Sidereon.GNSS.SBAS` that take a GEO read `"S20"` besides `"S120"`.
+- `Sidereon.GNSS.SSR.code_bias/4` and `phase_bias/5` give a bias of a correction store with
+  its status, its age and its solution. `phase_bias/5` also tells whether the phase biases of
+  two epochs belong together. `signal/3` names the signal that a service means by a number.
+- `Sidereon.GNSS.SSR.applied_corrections/5` gives the solution whose orbit and clock are
+  applied to a satellite, or the reason why none is.
+- `corrected_position/5` and `corrected_position_at_epoch_query/5` of `Sidereon.GNSS.SSR`
+  return `:group_delay_s` and `:degraded`. `:validity` of these functions and of a
+  `Sidereon.GNSS.SSR.CorrectedEphemeris` states what happens outside the UT1 table, which
+  the nominal attitude reads.
+- `Sidereon.GNSS.SSR.vtec/1` returns the ionosphere model of a store and `evaluate_vtec/6`
+  evaluates it, with a check of its age.
+- `Sidereon.GNSS.RTCM.to_broadcast_record/1` and `/2` convert the ephemeris messages of all
+  systems. They converted GLONASS only.
+- `Sidereon.GNSS.RTCM.Decoder` decodes a byte stream that arrives in parts.
+- `Sidereon.GNSS.RTCM.glonass_code_phase_biases_m/1` gives the biases of message 1230 in
+  metres.
+- `Sidereon.GNSS.RINEX.CrinexStream` reads a Hatanaka file as a sequence of records and
+  writes it.
+- `Sidereon.GNSS.RINEX.Observations.edit_header/2` changes fields of the header of an
+  observation file.
+- `Sidereon.GNSS.QC.multipath_combination_m/5` and `multipath_arc_rms_m/1` compute the
+  multipath of a code from series of the caller.
 
 ### Changed
 
@@ -255,6 +287,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The refusal of `Sidereon.GNSS.Bias.write_bias_sinex/1` for a CODE DCB product with receivers
   names the DOMES number, which Bias-SINEX has no place for. The reason was
   `cannot fit format`.
+- `Sidereon.GNSS.SSR.corrected_position/5` returns
+  `{:error, {:ut1_outside_coverage, reason}}` where the nominal attitude needs UT1 outside
+  its table. It returned `{:error, :not_found}`.
+- `Sidereon.GNSS.RTCM.to_broadcast_record/2` returns `{:error, :invalid_ephemeris}` for a
+  message that is not an ephemeris, in place of `{:error, :invalid_glonass_ephemeris}`.
 - `Sidereon.GNSS.StaticPositioning.solve/2` names the epoch whose observations or time cannot
   be read: `{:error, {:epoch_input, index, :invalid_input}}` in place of
   `{:error, :invalid_input}`, and the same around `:invalid_epoch`.

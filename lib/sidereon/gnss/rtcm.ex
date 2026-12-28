@@ -65,6 +65,7 @@ defmodule Sidereon.GNSS.RTCM do
   alias Sidereon.NIF
   alias Sidereon.NifCall
   alias Sidereon.Validation.NativeResult
+  alias Sidereon.Validation.Numbers
 
   @type message_type ::
           :station_coordinates
@@ -519,16 +520,47 @@ defmodule Sidereon.GNSS.RTCM do
     do: {:error, :invalid_ssr_vtec_message}
 
   @doc """
-  Convert a GLONASS RTCM 1020 message into a broadcast state-vector record.
+  The broadcast record of a Galileo or BeiDou ephemeris message.
 
-  Supply the reception epoch as GPST seconds since J2000. It resolves the
-  reference epoch and frame time to within half a day of reception.
-
-  Orbit, clock, age and accuracy values outside their wire widths return
-  `{:error, {:rtcm_conversion_error, details}}` with the field, value and width.
+  The records of all systems go into `Sidereon.GNSS.Broadcast.encode_rinex_nav/1`, so a
+  stream can take the place of a navigation file. The messages of the other systems need a
+  second argument, see `to_broadcast_record/2`.
   """
+  @spec to_broadcast_record({:galileo_fnav_ephemeris | :galileo_inav_ephemeris | :beidou_ephemeris, map()}) ::
+          {:ok, Broadcast.DetailedRecord.t()} | {:error, term()}
+  def to_broadcast_record({type, fields})
+      when type in [:galileo_fnav_ephemeris, :galileo_inav_ephemeris, :beidou_ephemeris] and is_map(fields),
+      do: element_record(type, fields, nil)
+
+  def to_broadcast_record({type, _fields}) when type in [:gps_ephemeris, :qzss_ephemeris, :navic_ephemeris],
+    do: {:error, {:missing_field, :full_week}}
+
+  def to_broadcast_record({:glonass_ephemeris, _fields}), do: {:error, {:missing_field, :reception_gpst_j2000_s}}
+  def to_broadcast_record(_message), do: {:error, :invalid_ephemeris}
+
+  @doc """
+  The broadcast record of an ephemeris message that does not state its time in full.
+
+    * GPS, QZSS and NavIC messages hold the week modulo 1024. The second argument is the
+      full GPS week, which has to agree with it
+    * a GLONASS message holds the time of day. The second argument is the time of reception
+      in seconds of GPS time since J2000, and the reference epoch the nearest one
+
+  Values outside their wire widths, a week that disagrees and an accuracy index without a
+  meaning return `{:error, {:rtcm_conversion_error, details}}`.
+  """
+  @spec to_broadcast_record({:gps_ephemeris | :qzss_ephemeris | :navic_ephemeris, map()}, non_neg_integer()) ::
+          {:ok, Broadcast.DetailedRecord.t()} | {:error, term()}
   @spec to_broadcast_record({:glonass_ephemeris, map()}, number()) ::
           {:ok, Broadcast.GlonassRecord.t()} | {:error, term()}
+  def to_broadcast_record({type, fields}, full_week)
+      when type in [:gps_ephemeris, :qzss_ephemeris, :navic_ephemeris] and is_map(fields) do
+    case Numbers.integer(full_week, :u32) do
+      {:ok, full_week} -> element_record(type, fields, full_week)
+      {:error, _reason} -> {:error, {:invalid_input, :full_week}}
+    end
+  end
+
   def to_broadcast_record({:glonass_ephemeris, fields}, reception_gpst_j2000_s) when is_map(fields) do
     case Numeric.float(reception_gpst_j2000_s) do
       {:ok, reception} ->
@@ -544,7 +576,34 @@ defmodule Sidereon.GNSS.RTCM do
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :rtcm_glonass_to_broadcast_record)
   end
 
-  def to_broadcast_record(_message, _reception_gpst_j2000_s), do: {:error, :invalid_glonass_ephemeris}
+  def to_broadcast_record(_message, _time), do: {:error, :invalid_ephemeris}
+
+  defp element_record(type, fields, full_week) do
+    with {:ok, record} <- NIF.rtcm_to_broadcast_record(Atom.to_string(type), with_defaults(type, fields), full_week),
+         do: {:ok, Broadcast.decode_detailed_record(record)}
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :rtcm_to_broadcast_record)
+  end
+
+  @doc """
+  The biases of a GLONASS code-phase bias message (1230) in metres: a map with `:l1_ca`,
+  `:l1_p`, `:l2_ca` and `:l2_p`.
+
+  A signal that the message does not carry or marks as invalid is `nil`.
+  """
+  @spec glonass_code_phase_biases_m({:glonass_code_phase_biases, map()}) ::
+          {:ok, %{l1_ca: float() | nil, l1_p: float() | nil, l2_ca: float() | nil, l2_p: float() | nil}}
+          | {:error, term()}
+  def glonass_code_phase_biases_m({:glonass_code_phase_biases, fields}) when is_map(fields) do
+    case NIF.rtcm_glonass_code_phase_biases_m(with_defaults(:glonass_code_phase_biases, fields)) do
+      {:error, _reason} = error -> error
+      biases -> {:ok, biases}
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :rtcm_glonass_code_phase_biases_m)
+  end
+
+  def glonass_code_phase_biases_m(_message), do: {:error, :invalid_glonass_code_phase_biases}
 
   @doc """
   Construct a supported RTCM 3 message from a `{type, fields}` pair and encode it
@@ -679,6 +738,7 @@ defmodule Sidereon.GNSS.RTCM do
     :station_coordinates,
     :antenna_descriptor,
     :legacy_observations,
+    :glonass_code_phase_biases,
     :gps_ephemeris,
     :glonass_ephemeris,
     :beidou_ephemeris,

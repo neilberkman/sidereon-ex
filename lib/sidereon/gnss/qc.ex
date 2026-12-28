@@ -988,6 +988,50 @@ defmodule Sidereon.GNSS.QC do
   end
 
   @doc """
+  The multipath combination of a code in metres: the code less its carrier phase, without
+  the ionosphere.
+
+  `code_m` and `phase_m` belong to the frequency `frequency_hz`, `other_phase_m` to
+  `other_frequency_hz`. The phases are in metres with any constant ambiguity, so the
+  result holds the multipath and the noise of the code plus a constant for each arc.
+  """
+  @spec multipath_combination_m(number(), number(), number(), number(), number()) ::
+          {:ok, float()} | {:error, {:invalid_field, atom()}}
+  def multipath_combination_m(code_m, phase_m, other_phase_m, frequency_hz, other_frequency_hz) do
+    with {:ok, code_m} <- series_number(code_m, :code_m),
+         {:ok, phase_m} <- series_number(phase_m, :phase_m),
+         {:ok, other_phase_m} <- series_number(other_phase_m, :other_phase_m),
+         {:ok, frequency_hz} <- positive_number(frequency_hz, :frequency_hz),
+         {:ok, other_frequency_hz} <- positive_number(other_frequency_hz, :other_frequency_hz) do
+      if frequency_hz == other_frequency_hz,
+        do: {:error, {:invalid_field, :other_frequency_hz}},
+        else: {:ok, NIF.qc_multipath_combination_m(code_m, phase_m, other_phase_m, frequency_hz, other_frequency_hz)}
+    end
+  end
+
+  @doc """
+  The root mean square of the multipath combinations of one arc about their mean, in
+  metres. An arc ends at a cycle slip. An empty one returns
+  `{:error, {:invalid_field, :series_m}}`.
+  """
+  @spec multipath_arc_rms_m([number()]) :: {:ok, float()} | {:error, {:invalid_field, :series_m}}
+  def multipath_arc_rms_m([_ | _] = series_m) do
+    with {:ok, series_m} <- Numbers.finite_float_list(series_m, on_error: fn _ -> {:invalid_field, :series_m} end),
+         do: {:ok, NIF.qc_multipath_arc_rms_m(series_m)}
+  end
+
+  def multipath_arc_rms_m(_series_m), do: {:error, {:invalid_field, :series_m}}
+
+  defp series_number(value, field), do: Numbers.finite_float(value, on_error: fn _ -> {:invalid_field, field} end)
+
+  defp positive_number(value, field) do
+    case series_number(value, field) do
+      {:ok, value} when value > 0.0 -> {:ok, value}
+      _refused -> {:error, {:invalid_field, field}}
+    end
+  end
+
+  @doc """
   Render an observation QC report as fixed-width text.
   """
   @spec render_text(ObservationReport.t()) :: {:ok, String.t()} | {:error, term()}

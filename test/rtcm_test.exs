@@ -3,6 +3,7 @@ defmodule Sidereon.GNSS.RTCMTest do
 
   alias Sidereon.GNSS.Broadcast
   alias Sidereon.GNSS.RTCM
+  alias Sidereon.GNSS.RTCM.Decoder
   alias Sidereon.GNSS.SPP
   alias Sidereon.Test.CoreGolden
 
@@ -247,6 +248,99 @@ defmodule Sidereon.GNSS.RTCMTest do
 
     assert {:error, {:invalid_input, "RTCM GLONASS t_b 257 is out of range"}} =
              RTCM.to_broadcast_record(narrowed, reception)
+  end
+
+  describe "a broadcast record from an ephemeris message" do
+    test "of GPS, QZSS and NavIC takes the full week" do
+      for {type, fields, letter} <- [
+            {:gps_ephemeris, gps_ephemeris_fields(), "G"},
+            {:qzss_ephemeris, qzss_ephemeris_fields(), "J"},
+            {:navic_ephemeris, navic_ephemeris_fields(), "I"}
+          ] do
+        week = fields.week_number + 2048
+        message = {type, Map.put(fields, :trailing_bits, [])}
+        assert {:ok, %Broadcast.DetailedRecord{} = record} = RTCM.to_broadcast_record(message, week)
+        assert String.starts_with?(record.satellite_id, letter)
+        assert record.toe.week == week
+
+        assert {:error, {:rtcm_conversion_error, %{full_week: _}}} = RTCM.to_broadcast_record(message, week + 1)
+        assert {:error, {:missing_field, :full_week}} = RTCM.to_broadcast_record(message)
+        assert {:error, {:invalid_input, :full_week}} = RTCM.to_broadcast_record(message, 1.5)
+      end
+    end
+
+    test "of Galileo and BeiDou has its week in the message" do
+      assert {:ok, [message]} = RTCM.decode_messages(@frame_1046)
+
+      for {type, fields} = message <- [
+            message,
+            {:galileo_fnav_ephemeris, Map.put(galileo_fnav_ephemeris_fields(), :trailing_bits, [])},
+            {:beidou_ephemeris, Map.put(beidou_ephemeris_fields(), :trailing_bits, [])}
+          ] do
+        assert {:ok, %Broadcast.DetailedRecord{} = record} = RTCM.to_broadcast_record(message)
+        assert record.elements.sqrt_a == fields.sqrt_a / 2 ** 19
+        assert_in_delta record.elements.e, fields.eccentricity / 2 ** 33, 1.0e-18
+        assert {:error, :invalid_ephemeris} = RTCM.to_broadcast_record({type, fields}, 2100)
+      end
+
+      assert {:error, {:missing_field, :reception_gpst_j2000_s}} =
+               RTCM.to_broadcast_record({:glonass_ephemeris, glonass_ephemeris_fields()})
+    end
+
+    test "goes into a navigation file" do
+      assert {:ok, [message]} = RTCM.decode_messages(@frame_1046)
+      assert {:ok, record} = RTCM.to_broadcast_record(message)
+      assert {:ok, text} = Broadcast.encode_rinex_nav([record])
+      assert {:ok, broadcast} = Broadcast.parse(text)
+      assert Broadcast.record_count(broadcast) == 1
+    end
+  end
+
+  test "the GLONASS code-phase biases in metres" do
+    fields = %{
+      message_number: 1230,
+      reference_station_id: 7,
+      aligned: true,
+      reserved: 0,
+      l1_ca: 50,
+      l1_p: nil,
+      l2_ca: -32_768,
+      l2_p: -100
+    }
+
+    assert {:ok, %{l1_ca: 1.0, l1_p: nil, l2_ca: nil, l2_p: -2.0}} =
+             RTCM.glonass_code_phase_biases_m({:glonass_code_phase_biases, fields})
+
+    assert {:error, _} = RTCM.glonass_code_phase_biases_m({:glonass_code_phase_biases, %{fields | l1_ca: 40_000}})
+    assert {:error, :invalid_glonass_code_phase_biases} = RTCM.glonass_code_phase_biases_m({:text, %{}})
+  end
+
+  describe "a decoder of a stream in parts" do
+    test "gives what the whole stream gives, wherever the parts end" do
+      stream = "noise" <> @frame_1046 <> @frame_1046
+      {:ok, whole} = RTCM.decode_stream(stream)
+
+      for size <- [1, 7, 64, byte_size(stream)] do
+        decoder = Decoder.new()
+        parts = for <<part::binary-size(^size) <- stream>>, do: part
+        last = binary_part(stream, length(parts) * size, rem(byte_size(stream), size))
+        messages = Enum.flat_map(parts ++ [last], &Decoder.push(decoder, &1)) ++ Decoder.finish(decoder)
+
+        assert messages == Enum.map(whole.messages, &{:ok, &1})
+        assert Decoder.diagnostics(decoder) == whole.diagnostics
+        assert Decoder.retained_length(decoder) == 0
+      end
+    end
+
+    test "keeps the start of a frame and finds a frame behind a false start" do
+      decoder = Decoder.new(policy: :lenient)
+      assert Decoder.push(decoder, <<0xD3, 0x03, 0xFF>>) == []
+      assert Decoder.retained_length(decoder) == 3
+      assert Decoder.push(decoder, @frame_1046) == []
+      assert [{:ok, {:galileo_inav_ephemeris, _}}] = Decoder.finish(decoder)
+      assert %{resync_bytes: 3} = Decoder.diagnostics(decoder)
+      assert_raise ArgumentError, fn -> Decoder.new(policy: :other) end
+    end
   end
 
   test "RTCM 1020 broadcast conversion rejects motion and age outside the wire widths" do

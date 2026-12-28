@@ -3085,41 +3085,60 @@ fn rtcm_ssr_vtec_evaluate<'a>(
         .try_into()
         .map_err(|_| Error::Term(Box::new("satellite ECEF must contain three coordinates")))?;
     let message = build_ssr_vtec(fields)?;
-    match message.evaluate(
-        receiver_ecef_m,
-        satellite_transmit_ecef_m,
-        gps_seconds_of_day,
-        frequency_hz,
-    ) {
-        Ok(evaluation) => Ok((atoms::ok(), SsrVtecEvaluationFields::from(evaluation)).encode(env)),
-        Err(sidereon_core::Error::RtcmConversion(error)) => match error.as_ref() {
-            RtcmConversionError::VtecEvaluation(problem) => Ok((
+    Ok(
+        match message.evaluate(
+            receiver_ecef_m,
+            satellite_transmit_ecef_m,
+            gps_seconds_of_day,
+            frequency_hz,
+        ) {
+            Ok(evaluation) => (atoms::ok(), vtec_evaluation_term(env, evaluation)).encode(env),
+            Err(error) => vtec_error_term(env, error),
+        },
+    )
+}
+
+pub(crate) fn ssr_vtec_term<'a>(env: Env<'a>, message: &SsrVtecMessage) -> Term<'a> {
+    (atoms::ssr_vtec(), SsrVtecFields::from(message.clone())).encode(env)
+}
+
+pub(crate) fn vtec_evaluation_term(
+    env: Env<'_>,
+    evaluation: sidereon_core::rtcm::SsrVtecEvaluation,
+) -> Term<'_> {
+    SsrVtecEvaluationFields::from(evaluation).encode(env)
+}
+
+pub(crate) fn vtec_error_term(env: Env<'_>, error: sidereon_core::Error) -> Term<'_> {
+    match error {
+        sidereon_core::Error::RtcmConversion(error) => match error.as_ref() {
+            RtcmConversionError::VtecEvaluation(problem) => (
                 atoms::error(),
                 (
                     atoms::vtec_evaluation(),
                     VtecEvaluationErrorFields::from(problem.clone()),
                 ),
             )
-                .encode(env)),
-            other => Ok((
+                .encode(env),
+            other => (
                 atoms::error(),
                 (
                     atoms::rtcm_conversion_error(),
                     rtcm_conversion_error_fields(other),
                 ),
             )
-                .encode(env)),
+                .encode(env),
         },
-        Err(sidereon_core::Error::RtcmEncode(error)) => Ok((
+        sidereon_core::Error::RtcmEncode(error) => (
             atoms::error(),
             (atoms::rtcm_encode_error(), rtcm_encode_error_fields(&error)),
         )
-            .encode(env)),
-        Err(error) => Ok((
+            .encode(env),
+        error => (
             atoms::error(),
             (atoms::rtcm_conversion_error(), error.to_string()),
         )
-            .encode(env)),
+            .encode(env),
     }
 }
 
@@ -3142,6 +3161,59 @@ fn rtcm_glonass_to_broadcast_record<'a>(
             .encode(env)),
         Err(error) => Ok((atoms::error(), error.to_string()).encode(env)),
     }
+}
+
+/// The broadcast record of an ephemeris message whose orbit is given in elements. The
+/// messages of GPS, QZSS and NavIC hold their week modulo 1024 and take the full one.
+#[rustler::nif]
+fn rtcm_to_broadcast_record<'a>(
+    env: Env<'a>,
+    kind: String,
+    fields: Term<'a>,
+    full_week: Option<u32>,
+) -> NifResult<Term<'a>> {
+    let record = match (build_message(&kind, fields)?, full_week) {
+        (Message::GpsEphemeris(message), Some(week)) => message.to_broadcast_record(week),
+        (Message::QzssEphemeris(message), Some(week)) => message.to_broadcast_record(week),
+        (Message::NavicEphemeris(message), Some(week)) => message.to_broadcast_record(week),
+        (Message::BeidouEphemeris(message), None) => message.to_broadcast_record(),
+        (Message::GalileoFnavEphemeris(message), None) => message.to_broadcast_record(),
+        (Message::GalileoInavEphemeris(message), None) => message.to_broadcast_record(),
+        _ => return Err(Error::BadArg),
+    };
+    Ok(match record {
+        Ok(record) => (atoms::ok(), crate::broadcast::record_detail_term(&record)).encode(env),
+        Err(sidereon_core::Error::RtcmConversion(error)) => (
+            atoms::error(),
+            (
+                atoms::rtcm_conversion_error(),
+                rtcm_conversion_error_fields(&error),
+            ),
+        )
+            .encode(env),
+        Err(error) => (atoms::error(), error.to_string()).encode(env),
+    })
+}
+
+#[derive(rustler::NifMap)]
+struct CodePhaseBiasesTerm {
+    l1_ca: Option<f64>,
+    l1_p: Option<f64>,
+    l2_ca: Option<f64>,
+    l2_p: Option<f64>,
+}
+
+#[rustler::nif]
+fn rtcm_glonass_code_phase_biases_m(
+    fields: GlonassCodePhaseBiasesFields,
+) -> NifResult<CodePhaseBiasesTerm> {
+    let [l1_ca, l1_p, l2_ca, l2_p] = checked_glonass_code_phase_biases(fields)?.biases_m();
+    Ok(CodePhaseBiasesTerm {
+        l1_ca,
+        l1_p,
+        l2_ca,
+        l2_p,
+    })
 }
 
 #[derive(Debug, Clone, rustler::NifMap)]
