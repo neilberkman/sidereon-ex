@@ -70,11 +70,17 @@ defmodule Sidereon.Interface.Products do
 
   defp sp3_read(input, _options) do
     with {:ok, product} <- sp3(input["product"]) do
+      header = SP3.header(product)
+
       {:ok,
        %{
          "epoch_count" => SP3.epoch_count(product),
          "satellites" => satellites(product),
-         "time_scale" => product.time_scale
+         "time_scale" => product.time_scale,
+         "coordinate_system" => header.coordinate_system,
+         "agency" => header.agency,
+         "epoch_interval_s" => bits(header.epoch_interval_s),
+         "skipped_records" => SP3.skipped_records(product)
        }}
     end
   end

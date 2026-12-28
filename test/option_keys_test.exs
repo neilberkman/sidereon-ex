@@ -60,6 +60,7 @@ defmodule Sidereon.OptionKeysTest do
   # check off. Those of the continuity hold in `:verify_continuity` of a merge too.
   @nil_has_a_meaning %{
     {SP3, :check_continuity} => [:orbit_class, :orbit_residual_tolerance, :residual_tolerance_m],
+    {SP3, :check_sample_continuity} => [:orbit_class, :orbit_residual_tolerance, :residual_tolerance_m],
     {SP3, :continuity_verdict} => [:orbit_class, :orbit_residual_tolerance, :residual_tolerance_m],
     {SatelliteEvents, :sp3_orbit_events} => [
       :product_disagreement_bound_m,
@@ -492,6 +493,7 @@ defmodule Sidereon.OptionKeysTest do
       {SSR, "try_position_optional_clock_selected_at_j2000_s"} => [nav, SSR.new(), "G02", j2000_s, j2000_s],
       {SP3, "load"} => [Path.join(@fixtures, "sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3")],
       {SP3, "check_continuity"} => [sp3],
+      {SP3, "check_sample_continuity"} => [SP3.precise_ephemeris_samples(sp3)],
       {SP3, "continuity_verdict"} => [sp3, j2000_s, j2000_s + 900.0],
       {SP3, "merge"} => [[sp3, sp3]],
       {SP3, "merge_input_identity"} => [[]],

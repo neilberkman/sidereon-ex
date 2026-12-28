@@ -11,6 +11,7 @@ defmodule Sidereon.GNSS.PreciseEphemeris.PreciseInterpolantArtifact do
   alias Sidereon.GNSS.PreciseEphemeris.Interpolant
   alias Sidereon.GNSS.PreciseEphemeris.InterpolantArtifact
   alias Sidereon.GNSS.PreciseEphemeris.StateBatch
+  alias Sidereon.GNSS.PreciseEphemerisSample
   alias Sidereon.GNSS.SP3
 
   @type t :: InterpolantArtifact.t()
@@ -53,6 +54,18 @@ defmodule Sidereon.GNSS.PreciseEphemeris.PreciseInterpolantArtifact do
   @doc "Verify the file-level and per-satellite payload checksums."
   @spec verify(t()) :: :ok | {:error, term()}
   defdelegate verify(artifact), to: InterpolantArtifact
+
+  @doc "Whether the artifact reads its file through a memory map."
+  @spec memory_mapped?(t()) :: boolean()
+  defdelegate memory_mapped?(artifact), to: InterpolantArtifact
+
+  @doc "The epochs of the product in the artifact."
+  @spec product_epochs(t()) :: {:ok, [PreciseEphemerisSample.epoch()]} | {:error, term()}
+  defdelegate product_epochs(artifact), to: InterpolantArtifact
+
+  @doc "The records of one satellite in the artifact."
+  @spec product_records(t(), String.t()) :: {:ok, [Interpolant.product_record()]} | {:error, term()}
+  defdelegate product_records(artifact, satellite_id), to: InterpolantArtifact
 
   @doc "Return the artifact bytes backing an opened handle."
   @spec as_bytes(t()) :: {:ok, binary()} | {:error, term()}

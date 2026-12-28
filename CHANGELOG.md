@@ -159,9 +159,38 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   geostationary.
 - `Sidereon.GNSS.BroadcastComparison.compare/4` takes `%{epochs: epochs, velocity_half_s:
   half}` in place of a window, for epochs that are not evenly spaced.
+- `Sidereon.GNSS.SP3.header/1`, `comments/1` and `skipped_records/1` give the header of an
+  SP3 product, its comment lines and the number of entries the reader left out.
+- `Sidereon.GNSS.SP3.clock_record/3` and `clock_records_at/2` give the records with a clock
+  and without a position, which `state/3` and `states_at/2` leave out.
+- `Sidereon.GNSS.SP3.satellite_coverage/1` gives the runs of epochs and the gaps of the
+  positions and clocks of each satellite, and the grid of the epochs.
+- `Sidereon.GNSS.SP3.check_sample_continuity/2` checks samples that are in no product as
+  `check_continuity/2` checks one.
+- `Sidereon.GNSS.SP3.merge_splices_influencing/3` lists the changes of source that influence
+  a value of a merged product in a window.
+- `Sidereon.GNSS.SP3.precise_ephemeris_positioning_accuracy_samples/1` gives the variances
+  that a position solve over the product takes. A source of samples with them weights its
+  observations as the product does.
+- `Sidereon.GNSS.EphemerisSource.compare_position_series/4` compares the positions and
+  clocks of any ephemeris source with a series of
+  `Sidereon.GNSS.EphemerisSource.ReferenceState` structs.
+- `Sidereon.GNSS.PreciseEphemeris.from_cubic_clock_samples/2` and
+  `from_cubic_clock_samples_with_accuracy/3` build a source whose clocks are cubic splines
+  instead of lines.
+- `Sidereon.GNSS.PreciseEphemerisStateSample.to_inertial/2` turns an earth-fixed position and
+  velocity into inertial axes with an evaluated Earth orientation.
+- `product_epochs/1`, `product_records/2` and `memory_mapped?/1` of
+  `Sidereon.GNSS.PreciseEphemeris.InterpolantArtifact` give the epochs and records of the
+  product in an artifact, and whether its file is mapped into memory.
 
 ### Changed
 
+- An SP3 product without epochs is a product. `Sidereon.GNSS.SP3.merge/2` restricted to a
+  system that no input has, and a file that has a header alone, returned
+  `{:error, :missing_coverage}`. They return the product now, whose `epoch_count/1` is 0 and
+  whose `coverage/1` has `nil` for both ends. Check `epoch_count/1` where the error was
+  matched.
 - `Sidereon.GNSS.Velocity.solve/5` over an SP3 product keeps the fraction of a second of
   the epoch in one number, as it does over broadcast ephemerides. A result may differ from
   the old one in its last digits.

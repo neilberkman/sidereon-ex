@@ -61,7 +61,23 @@ defmodule Sidereon.GNSS.PreciseEphemerisSample do
     end
   end
 
-  def to_nif_tuple(%__MODULE__{}), do: {:error, :bad_sample}
+  def to_nif_tuple(_sample), do: {:error, :bad_sample}
+
+  @doc false
+  @spec to_nif_tuples([t()]) :: {:ok, [tuple()]} | {:error, term()}
+  def to_nif_tuples(samples) do
+    samples
+    |> Enum.reduce_while({:ok, []}, fn sample, {:ok, tuples} ->
+      case to_nif_tuple(sample) do
+        {:ok, tuple} -> {:cont, {:ok, [tuple | tuples]}}
+        {:error, _reason} = refused -> {:halt, refused}
+      end
+    end)
+    |> case do
+      {:ok, tuples} -> {:ok, Enum.reverse(tuples)}
+      refused -> refused
+    end
+  end
 
   @doc false
   @spec from_nif_tuple(tuple()) :: t()
