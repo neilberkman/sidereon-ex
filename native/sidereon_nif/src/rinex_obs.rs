@@ -129,10 +129,10 @@ type ObsValueRow = (
 type SatObsRow = (String, Vec<ObsValueRow>);
 
 #[derive(Debug, Clone, rustler::NifMap)]
-struct ProgramRunByDateTerm {
-    program: String,
-    run_by: String,
-    date: String,
+pub(crate) struct ProgramRunByDateTerm {
+    pub(crate) program: String,
+    pub(crate) run_by: String,
+    pub(crate) date: String,
 }
 
 #[derive(Debug, Clone, rustler::NifMap)]
@@ -170,13 +170,13 @@ struct ScaleFactorTerm {
 }
 
 #[derive(Debug, Clone, rustler::NifMap)]
-struct LeapSecondsTerm {
-    current: i64,
-    delta_future: Option<i64>,
-    week: Option<i64>,
-    day: Option<i64>,
+pub(crate) struct LeapSecondsTerm {
+    pub(crate) current: i64,
+    pub(crate) delta_future: Option<i64>,
+    pub(crate) week: Option<i64>,
+    pub(crate) day: Option<i64>,
     /// The time-system identifier as written, `nil` where the field is blank.
-    time_system: Option<String>,
+    pub(crate) time_system: Option<String>,
 }
 
 /// Every field [`ObsHeader`] carries.
@@ -795,7 +795,7 @@ fn scale_factor_term(factor: &ObsScaleFactor) -> ScaleFactorTerm {
     }
 }
 
-fn leap_seconds_term(leap: &ObsLeapSeconds) -> LeapSecondsTerm {
+pub(crate) fn leap_seconds_term(leap: &ObsLeapSeconds) -> LeapSecondsTerm {
     LeapSecondsTerm {
         current: leap.current,
         delta_future: leap.delta_future,

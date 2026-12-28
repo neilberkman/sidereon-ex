@@ -78,6 +78,7 @@ defmodule Sidereon.GNSS.BroadcastComparison do
   alias Sidereon.GNSS.SP3
   alias Sidereon.GNSS.Time
   alias Sidereon.NIF
+  alias Sidereon.Validation.Numbers
 
   defmodule Stats do
     @moduledoc """
@@ -163,8 +164,12 @@ defmodule Sidereon.GNSS.BroadcastComparison do
           }
   end
 
+  @typedoc "Epochs of the caller, and the half step of the velocity in seconds."
+  @type epochs :: %{epochs: [NaiveDateTime.t() | tuple(), ...], velocity_half_s: number()}
+
   @doc """
-  Compare a broadcast product against a precise SP3 product over `window`.
+  Compare a broadcast product against a precise SP3 product over `window`, or at the epochs
+  of the caller.
 
   `broadcast` is an `Sidereon.GNSS.Broadcast` handle and `precise` an
   `Sidereon.GNSS.SP3` handle for the same day; `sat_ids` is a list of canonical
@@ -175,8 +180,33 @@ defmodule Sidereon.GNSS.BroadcastComparison do
   fit intervals; epochs missing from either product are counted in
   `report.missing` and excluded from the statistics. A window that ends before it starts
   raises an `ArgumentError`.
+
+  Instead of a window, `%{epochs: epochs, velocity_half_s: half}` compares at `epochs`, a list
+  of `NaiveDateTime` values or calendar tuples that need not be evenly spaced. `half` is the
+  distance in seconds from an epoch to the two epochs the velocity of the precise product is
+  taken from; a window takes half of its step, to the second. An empty list of epochs raises an
+  `ArgumentError`, as does a map with any other key.
+
+      Sidereon.GNSS.BroadcastComparison.compare(broadcast, sp3, ["G01"], %{
+        epochs: [~N[2020-06-25 02:00:00], ~N[2020-06-25 02:07:30]],
+        velocity_half_s: 150
+      })
   """
-  @spec compare(Broadcast.t(), SP3.t(), [String.t()], Ephemeris.window()) :: Report.t()
+  @spec compare(Broadcast.t(), SP3.t(), [String.t()], Ephemeris.window() | epochs()) :: Report.t()
+  def compare(%Broadcast{handle: broadcast}, %SP3{handle: precise}, sat_ids, %{epochs: epochs} = stated)
+      when is_list(sat_ids) do
+    case Map.keys(stated) -- [:epochs, :velocity_half_s] do
+      [] -> :ok
+      [key | _rest] -> raise ArgumentError, "#{inspect(key)} does not go together with :epochs"
+    end
+
+    half = comparison_half(stated[:velocity_half_s])
+
+    broadcast
+    |> NIF.broadcast_comparison_at_epochs(precise, sat_ids, comparison_epochs(epochs), half)
+    |> report("the stated epochs")
+  end
+
   def compare(%Broadcast{handle: broadcast}, %SP3{handle: precise}, sat_ids, %{from: from, to: to, step_s: step_s})
       when is_list(sat_ids) do
     # The interface picks the two start anchors; the core driver builds the
@@ -188,26 +218,50 @@ defmodule Sidereon.GNSS.BroadcastComparison do
     {:ok, broadcast_t1_j2000_s} = Time.epoch_to_j2000_seconds_fractional(to)
     {:ok, {precise_start_jd_whole, precise_start_fraction}} = Time.epoch_to_split_jd(from)
 
-    case NIF.broadcast_comparison(
-           broadcast,
-           precise,
-           sat_ids,
-           broadcast_t0_j2000_s,
-           broadcast_t1_j2000_s,
-           precise_start_jd_whole,
-           precise_start_fraction,
-           step_s / 1.0,
-           half / 1.0
-         ) do
-      {overall, per_satellite, missing} ->
-        %Report{
-          overall: decode_stats(overall),
-          per_satellite: Map.new(per_satellite, fn {sat, stats} -> {sat, decode_stats(stats)} end),
-          missing: Enum.map(missing, fn {sat, count} -> {sat, count} end)
-        }
+    broadcast
+    |> NIF.broadcast_comparison(
+      precise,
+      sat_ids,
+      broadcast_t0_j2000_s,
+      broadcast_t1_j2000_s,
+      precise_start_jd_whole,
+      precise_start_fraction,
+      step_s / 1.0,
+      half / 1.0
+    )
+    |> report("#{inspect(from)} to #{inspect(to)}")
+  end
 
-      {:error, reason} ->
-        raise ArgumentError, "the products cannot be compared from #{from} to #{to}: #{inspect(reason)}"
+  defp report({:error, reason}, span) do
+    raise ArgumentError, "the products cannot be compared at #{span}: #{inspect(reason)}"
+  end
+
+  defp report({overall, per_satellite, missing}, _span) do
+    %Report{
+      overall: decode_stats(overall),
+      per_satellite: Map.new(per_satellite, fn {sat, stats} -> {sat, decode_stats(stats)} end),
+      missing: missing
+    }
+  end
+
+  defp comparison_epochs([_ | _] = epochs) do
+    Enum.map(epochs, fn epoch ->
+      with {:ok, j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch),
+           {:ok, {jd_whole, fraction}} <- Time.epoch_to_split_jd(epoch) do
+        {j2000_s, jd_whole, fraction}
+      else
+        {:error, reason} -> raise ArgumentError, "invalid epoch #{inspect(epoch)}: #{inspect(reason)}"
+      end
+    end)
+  end
+
+  defp comparison_epochs(epochs),
+    do: raise(ArgumentError, "epochs must be a list with an epoch, got: #{inspect(epochs)}")
+
+  defp comparison_half(half) do
+    case Numbers.finite_float(half) do
+      {:ok, half} when half > 0.0 -> half
+      _refused -> raise ArgumentError, "velocity_half_s must be a positive number, got: #{inspect(half)}"
     end
   end
 

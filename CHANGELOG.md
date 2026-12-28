@@ -133,6 +133,32 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   fixed part of a solution of `Sidereon.GNSS.RTK.MovingBaseline.solve_epochs/2`.
 - `:receiver_antenna_corrections` holds in `Sidereon.GNSS.RTK.MovingBaseline.solve_epochs/2`,
   where it returned `{:error, {:invalid_option, :receiver_antenna_corrections}}`.
+- `Sidereon.GNSS.RINEX.NavFile` reads a whole RINEX 2, 3 or 4 navigation file as data and
+  writes it: the header records, the records of every system, the system time offset, Earth
+  orientation and ionosphere frames of RINEX 4, and the blocks that are not decoded, with
+  their text. An unchanged file is written as it was read. `add_entry/2` refuses an entry
+  that the version of the file cannot hold, and `set_iono_rows/2` states the ionosphere
+  coefficients of the header.
+- `Sidereon.GNSS.Broadcast.parse_rinex_sbas_records/1` and `sbas_records/1` return the SBAS
+  records of a file and of a store, which `Sidereon.GNSS.Broadcast.SbasRecord` evaluates.
+- `Sidereon.GNSS.Broadcast.retain/2` returns a store with the records a function of the
+  caller accepts.
+- `Sidereon.GNSS.Broadcast.select_record_at/3` and `select_by_issue_at/5` return the
+  Keplerian record a store selects. `state_by_issue_at/4` evaluates the GPS record with a
+  stated issue of data, and `transmit_epoch_clock_at/4` gives the clock that places the
+  transmission time of a pseudorange.
+- `Sidereon.GNSS.Broadcast.evaluate_orbit/4` and `evaluate_clock/5` evaluate broadcast
+  parameters that need not come from a file, with the intermediate values, and
+  `evaluate_record/2` a whole record. `clock_bias_s/2`, `eccentric_anomaly/2` and
+  `relativistic_clock_correction_s/4` are steps of them.
+- `Sidereon.GNSS.Broadcast.GlonassRecord` has `healthy?/1`, `health_flags_word/1`,
+  `status_flags_word/1`, `l1_l2_group_delay_s/1`, `single_frequency_group_delay_s/1`,
+  `toe_gpst_j2000_s/1` and `clock_bias_s/2`, and
+  `Sidereon.GNSS.Broadcast.glonass_frequency_channels/1` gives the channels by satellite.
+- `Sidereon.GNSS.Broadcast.beidou_geo?/1` tells whether a BeiDou satellite is
+  geostationary.
+- `Sidereon.GNSS.BroadcastComparison.compare/4` takes `%{epochs: epochs, velocity_half_s:
+  half}` in place of a window, for epochs that are not evenly spaced.
 
 ### Changed
 
