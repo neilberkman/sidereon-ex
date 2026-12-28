@@ -788,7 +788,7 @@ defmodule Sidereon.GNSS.Broadcast do
     G coefficients `{ai0, ai1, ai2}` with the disturbance flags as stated, and
     the BeiDou BDGIM coefficients `alpha1..alpha9` from a RINEX 4 `CNVX` frame
     are exposed independently. A set that neither the header nor a frame states
-    is `nil`.
+    is `nil`. A Klobuchar set of eight zeros counts as not transmitted.
     """
 
     alias Sidereon.GNSS.Broadcast.KlobucharAlphaBeta
@@ -1905,7 +1905,9 @@ defmodule Sidereon.GNSS.Broadcast do
   Broadcast ionosphere coefficients over the whole file.
 
   Each set is the one of its system and model transmitted latest, from the
-  header or a RINEX 4 ionosphere frame; a set neither states is `nil`.
+  header or a RINEX 4 ionosphere frame; a set neither states is `nil`. A
+  Klobuchar set of eight zeros counts as not transmitted: the latest other one
+  gives the set.
   """
   @spec iono_corrections(t()) :: IonoCorrections.t()
   def iono_corrections(%__MODULE__{handle: handle}) do
@@ -1921,7 +1923,8 @@ defmodule Sidereon.GNSS.Broadcast do
 
   @doc """
   Broadcast ionosphere coefficients in effect at `epoch` (GPS time): each set
-  is the one of its system and model transmitted latest at or before it.
+  is the one of its system and model transmitted latest at or before it, where
+  a Klobuchar set of eight zeros counts as not transmitted.
   """
   @spec iono_corrections_at(t(), NaiveDateTime.t() | tuple()) ::
           {:ok, IonoCorrections.t()} | {:error, term()}

@@ -97,6 +97,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   broadcast solve too. Every solve refuses stated coefficients without the ionosphere
   correction with `{:error, {:option_requires, :beidou_klobuchar, :ionosphere}}`, now also
   beside `ionosphere: false`, which ignored them.
+- A Klobuchar set of eight zeros in a navigation file, in the header or a RINEX 4
+  ionosphere frame, counts as not transmitted, for GPS, BeiDou, QZSS and NavIC. The latest
+  earlier frame with coefficients gives the set, then the header, and otherwise it is `nil`.
+  `Sidereon.GNSS.Broadcast.iono_corrections/1` and `iono_corrections_at/2` gave the zeros,
+  and the solves took them, which stands for a fixed set of the year 2004. BeiDou takes the
+  GPS coefficients there now, as over a file without its set. In the middle of the day this
+  can move a position by half a metre. To get the old result, state the zeros in
+  `:beidou_klobuchar`.
 - A filter that is stated and empty is refused where leaving it out means all, so that a
   list that comes out empty does not look like a search without a result. Leave the option
   out, or state `nil`, for all.
