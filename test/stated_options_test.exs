@@ -81,7 +81,7 @@ defmodule Sidereon.StatedOptionsTest do
   describe "the settings of a relative propagation" do
     setup do
       state = {{7000.0, 0.0, 0.0}, {0.0, 7.5, 1.0}}
-      {:ok, run: &Propagator.propagate(state, 5400.0, &1)}
+      {:ok, run: &Propagator.propagate(state, 5400.0, [epoch_tdb_seconds: 0.0] ++ &1)}
     end
 
     test "take effect one by one", %{run: run} do
@@ -131,7 +131,12 @@ defmodule Sidereon.StatedOptionsTest do
       propagations = [
         &Propagator.propagate_state(initial, epochs, &1),
         &Propagator.propagate_to_with_context(initial, 5400.0, &1),
-        &Propagator.propagate_covariance({{7000.0, 0.0, 0.0}, {0.0, 7.5, 1.0}}, covariance, epochs, &1)
+        &Propagator.propagate_covariance(
+          {{7000.0, 0.0, 0.0}, {0.0, 7.5, 1.0}},
+          covariance,
+          epochs,
+          [epoch_tdb_seconds: 0.0] ++ &1
+        )
       ]
 
       for run <- propagations do

@@ -392,7 +392,8 @@ defmodule Sidereon.ForceModelsTest do
                {elem(initial, 1), elem(initial, 2)},
                identity,
                [0.0],
-               context
+               context,
+               epoch_tdb_seconds: 0.0
              )
 
     assert {:ok, earth} = EarthRadiationPressure.new(1.3, 0.02)
@@ -468,41 +469,42 @@ defmodule Sidereon.ForceModelsTest do
     expected = CoreGolden.load("numerical_orbits.json")
     initial = {{7000.0, 0.0, 0.0}, {0.0, 7.546049108166282, 0.0}}
     {_, position, velocity} = state(expected["legacy_twobody"])
+    propagate = &Propagator.propagate(initial, 60.0, [epoch_tdb_seconds: 0.0] ++ &1)
 
     # The reference states an absolute and a relative tolerance of 1.0e-12.
-    assert Propagator.propagate(initial, 60.0, tolerance: 1.0e-12) === {:ok, {position, velocity}}
+    assert propagate.(tolerance: 1.0e-12) === {:ok, {position, velocity}}
 
-    assert Propagator.propagate(initial, 60.0, forces: [:unrecognized]) ===
+    assert propagate.(forces: [:unrecognized]) ===
              {:error, "unknown force token: unrecognized"}
 
     # The forces are those of a covariance propagation.
-    assert Propagator.propagate(initial, 60.0, forces: [:twobody_j2]) ===
-             Propagator.propagate(initial, 60.0, forces: [:twobody, :j2])
+    assert propagate.(forces: [:twobody_j2]) ===
+             propagate.(forces: [:twobody, :j2])
 
-    refute Propagator.propagate(initial, 60.0, forces: [:twobody_j2]) === Propagator.propagate(initial, 60.0)
+    refute propagate.(forces: [:twobody_j2]) === propagate.([])
 
     for key <- [:force_model, :mu_km3_s2] do
-      assert Propagator.propagate(initial, 60.0, [{key, 1.0}]) === {:error, {:unsupported_option, key}}
+      assert propagate.([{key, 1.0}]) === {:error, {:unsupported_option, key}}
     end
 
     for key <- [:additional_forces, :context, :de_ephemeris] do
-      assert Propagator.propagate(initial, 60.0, [{key, nil}]) === {:error, {:invalid_option, key}}
+      assert propagate.([{key, nil}]) === {:error, {:invalid_option, key}}
     end
 
     {:ok, table} = SpaceWeather.parse(File.read!(Path.join(__DIR__, "fixtures/space_weather/drag_arc.csv")))
 
-    assert Propagator.propagate(initial, 60.0, space_weather_table: table) ===
+    assert propagate.(space_weather_table: table) ===
              {:error, :space_weather_source_without_drag}
 
     invalid = [forces: ["srp:1.2"]]
-    assert Propagator.propagate(initial, 60.0, invalid) === {:error, "srp token must be srp:cr:area_to_mass"}
+    assert propagate.(invalid) === {:error, "srp token must be srp:cr:area_to_mass"}
 
-    assert Propagator.propagate(initial, 60.0, [space_weather_table: table] ++ invalid) ===
+    assert propagate.([space_weather_table: table] ++ invalid) ===
              {:error, :space_weather_source_without_drag}
 
     {_, position, velocity} = state(expected["legacy_tide"])
 
-    assert Propagator.propagate(initial, 60.0, tolerance: 1.0e-12, forces: [:solid_earth_tide, :solid_earth_pole_tide]) ===
+    assert propagate.(tolerance: 1.0e-12, forces: [:solid_earth_tide, :solid_earth_pole_tide]) ===
              {:ok, {position, velocity}}
   end
 
@@ -577,7 +579,7 @@ defmodule Sidereon.ForceModelsTest do
       |> Enum.map(fn {value, index} -> List.replace_at(List.duplicate(0.0, 6), index, value) end)
 
     forces = [:solid_earth_tide, :solid_earth_pole_tide]
-    legacy = [forces: forces, abs_tol: 1.0e-12, max_step: 30.0]
+    legacy = [epoch_tdb_seconds: 0.0, forces: forces, abs_tol: 1.0e-12, max_step: 30.0]
 
     nodes = covariance_nodes(expected["tide_covariance_nodes"])
 
@@ -661,7 +663,13 @@ defmodule Sidereon.ForceModelsTest do
       assert Propagator.propagate_state_with_covariance_with_context(initial, covariance, 60.0, context, opts) ===
                expected
 
-      assert Propagator.propagate_covariance_with_context({position, velocity}, covariance, [60.0], context, opts) ===
+      assert Propagator.propagate_covariance_with_context(
+               {position, velocity},
+               covariance,
+               [60.0],
+               context,
+               [epoch_tdb_seconds: 0.0] ++ opts
+             ) ===
                expected
     end
 
@@ -684,7 +692,13 @@ defmodule Sidereon.ForceModelsTest do
     opts = [forces: [:solid_earth_tide]]
 
     assert {:error, %PropagationError{kind: :invalid_input, detail: %{reason: reason}}} =
-             Propagator.propagate_covariance_with_context({position, velocity}, covariance, [60.0], context, opts)
+             Propagator.propagate_covariance_with_context(
+               {position, velocity},
+               covariance,
+               [60.0],
+               context,
+               [epoch_tdb_seconds: 0.0] ++ opts
+             )
 
     assert reason === "solid Earth tide geopotential forces require a body-fixed frame provider"
   end
@@ -698,7 +712,8 @@ defmodule Sidereon.ForceModelsTest do
       for {value, index} <- Enum.with_index(diagonal), do: List.replace_at(List.duplicate(0.0, 6), index, value)
 
     epochs = [60.0, 120.0]
-    integrator = [abs_tol: 1.0e-12, max_step: 30.0]
+    epoch = [epoch_tdb_seconds: 0.0]
+    integrator = epoch ++ [abs_tol: 1.0e-12, max_step: 30.0]
 
     for {forces, golden} <- [
           {[:twobody_j2], "j2_covariance_nodes"},
@@ -723,10 +738,16 @@ defmodule Sidereon.ForceModelsTest do
           {["solid_earth_tide:other"], "invalid solid-earth-tide system"},
           {[:earth_phase_a, :solid_earth_tide], "earth_phase_a does not accept a solid-earth-tide selector"}
         ] do
-      assert Propagator.propagate_covariance(initial, covariance, epochs, forces: forces) === {:error, reason}
+      assert Propagator.propagate_covariance(initial, covariance, epochs, [forces: forces] ++ epoch) ===
+               {:error, reason}
     end
 
-    assert Propagator.propagate_covariance(initial, covariance, epochs, forces: [:unrecognized], integrator: :unused) ===
+    assert Propagator.propagate_covariance(
+             initial,
+             covariance,
+             epochs,
+             [forces: [:unrecognized], integrator: :unused] ++ epoch
+           ) ===
              {:error, :invalid_input}
   end
 

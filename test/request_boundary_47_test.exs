@@ -612,6 +612,7 @@ defmodule Sidereon.RequestBoundary47Test do
                  {{7000.0, 0.0, 0.0}, {0.0, 7.546049108166282, 0.0}},
                  cov,
                  [120.0],
+                 epoch_tdb_seconds: 0.0,
                  forces: [:twobody],
                  integrator: :dp54,
                  abs_tol: 1.0e-7,

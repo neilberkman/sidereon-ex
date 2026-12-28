@@ -32,6 +32,33 @@ defmodule Sidereon.PropagatorTest do
     end
   end
 
+  describe "the epoch of a state" do
+    test "is required" do
+      state = {{7000.0, 0.0, 0.0}, {0.0, 7.5, 0.0}}
+      {:ok, covariance} = Sidereon.Covariance.from_diagonal6([1.0e-6, 2.0e-6, 3.0e-6, 1.0e-8, 2.0e-8, 3.0e-8])
+      missing = {:error, {:missing_field, :epoch_tdb_seconds}}
+
+      for opts <- [[], [epoch_tdb_seconds: nil], [forces: [:twobody, :j2]]] do
+        assert Propagator.propagate(state, 60.0, opts) == missing
+        assert Propagator.propagate_covariance(state, covariance, [60.0], opts) == missing
+
+        assert {:error, %{kind: _, detail: %{reason: {:missing_field, :epoch_tdb_seconds}}}} =
+                 Propagator.propagate_covariance_with_context(state, covariance, [60.0], PropagationContext.new(), opts)
+      end
+
+      assert {:ok, _} = Propagator.propagate(state, 60.0, epoch_tdb_seconds: 0)
+    end
+
+    test "decides where the Sun and the Moon are" do
+      state = {{42_164.0, 0.0, 0.0}, {0.0, 3.0746, 0.0}}
+      run = &Propagator.propagate(state, 86_400.0, forces: [:composite, :third_body], epoch_tdb_seconds: &1)
+
+      assert {:ok, january} = run.(757_382_400.0)
+      assert {:ok, april} = run.(765_158_400.0)
+      assert january != april
+    end
+  end
+
   describe "J2 Perturbation (NIF)" do
     test "nodes regress for an inclined orbit" do
       r0 = {7000.0, 0.0, 0.0}
@@ -43,8 +70,8 @@ defmodule Sidereon.PropagatorTest do
       # Propagate for one orbit (~5828s)
       dt = 5828.5
 
-      {:ok, final_kepler} = Propagator.propagate(state, dt, forces: ["twobody"])
-      {:ok, final_j2} = Propagator.propagate(state, dt, forces: ["twobody", "j2"])
+      {:ok, final_kepler} = Propagator.propagate(state, dt, epoch_tdb_seconds: 0.0, forces: ["twobody"])
+      {:ok, final_j2} = Propagator.propagate(state, dt, epoch_tdb_seconds: 0.0, forces: ["twobody", "j2"])
 
       {rk, _} = final_kepler
       {rj, _} = final_j2
@@ -147,6 +174,7 @@ defmodule Sidereon.PropagatorTest do
                  covariance,
                  [300.0],
                  context,
+                 epoch_tdb_seconds: 0.0,
                  integrator: :dp54,
                  abs_tol: integration.abs_tol,
                  max_step: integration.max_step,
@@ -172,7 +200,7 @@ defmodule Sidereon.PropagatorTest do
       e0 = 0.5 * v_mag ** 2 - mu / r_mag
 
       # NIF Adaptive with strict tolerance
-      {:ok, final_state} = Propagator.propagate(state, period, tolerance: 1.0e-12)
+      {:ok, final_state} = Propagator.propagate(state, period, epoch_tdb_seconds: 0.0, tolerance: 1.0e-12)
 
       {rf, vf} = final_state
       [epoch, position, velocity] = CoreGolden.load("numerical_orbits.json")["circular_end"]
@@ -205,7 +233,7 @@ defmodule Sidereon.PropagatorTest do
       t_end = 86_400.0
 
       {:ok, {rf, vf}} =
-        Propagator.propagate(state, t_end, forces: ["twobody", "j2"], tolerance: 1.0e-12)
+        Propagator.propagate(state, t_end, epoch_tdb_seconds: 0.0, forces: ["twobody", "j2"], tolerance: 1.0e-12)
 
       n = :math.sqrt(mu / :math.pow(r_mag, 3))
       raan_drift_rate = -1.5 * j2 * :math.pow(re / r_mag, 2) * n * :math.cos(inc_rad)

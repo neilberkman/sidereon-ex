@@ -147,10 +147,11 @@ defmodule Sidereon.Build015BindingsTest do
     state = {{7000.0, 0.0, 1300.0}, {0.0, 7.4, 1.0}}
 
     assert {:ok, legacy} =
-             Propagator.propagate(state, 60.0, forces: [:twobody, :j2], tolerance: 1.0e-12)
+             Propagator.propagate(state, 60.0, epoch_tdb_seconds: 0.0, forces: [:twobody, :j2], tolerance: 1.0e-12)
 
     assert {:ok, composite} =
              Propagator.propagate(state, 60.0,
+               epoch_tdb_seconds: 0.0,
                forces: [:composite, :twobody, :j2],
                tolerance: 1.0e-12
              )

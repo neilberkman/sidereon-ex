@@ -81,8 +81,10 @@ defmodule Sidereon.Propagator do
       list) the table is read under; without it the default policy, which
       refuses Ap values the file does not state and rows with no flux
       observation. It is refused without a table
-    * `:epoch_tdb_seconds` - epoch of the state in TDB seconds since J2000, for
-      forces that depend on time (default: 0.0)
+    * `:epoch_tdb_seconds` - epoch of the state in TDB seconds since J2000,
+      required: third bodies, tides, the rotation of the Earth and a space weather
+      table depend on it. Without it the call returns
+      `{:error, {:missing_field, :epoch_tdb_seconds}}`
 
   The force models have their own gravitational parameter and only the final
   state is returned, so `:mu_km3_s2`, `:force_model` and `:dense_output` give
@@ -105,7 +107,7 @@ defmodule Sidereon.Propagator do
          {:ok, position} <- Numbers.finite_vec3(r, on_error: fn _ -> {:invalid_input, :position_km} end),
          {:ok, velocity} <- Numbers.finite_vec3(v, on_error: fn _ -> {:invalid_input, :velocity_km_s} end),
          {:ok, dt} <- Numbers.finite_float(dt, on_error: fn _ -> {:invalid_input, :dt_seconds} end),
-         {:ok, epoch} <- finite_option(opts, :epoch_tdb_seconds, 0.0),
+         {:ok, epoch} <- state_epoch(opts),
          {:ok, options} <- relative_options(opts) do
       NIF.propagate_relative({epoch, position, velocity}, dt, options)
     end
@@ -150,8 +152,12 @@ defmodule Sidereon.Propagator do
     end
   end
 
-  defp finite_option(opts, key, default) do
-    Numbers.finite_float(Keyword.get(opts, key, default), on_error: fn _ -> {:invalid_option, key} end)
+  # The epoch of a state cannot be guessed.
+  defp state_epoch(opts) do
+    case Keyword.fetch(opts, :epoch_tdb_seconds) do
+      {:ok, value} -> Numbers.finite_float(value, on_error: fn _ -> {:invalid_option, :epoch_tdb_seconds} end)
+      :error -> {:error, {:missing_field, :epoch_tdb_seconds}}
+    end
   end
 
   defp supported(opts, unsupported) do
@@ -164,8 +170,11 @@ defmodule Sidereon.Propagator do
   @doc """
   Propagate a Cartesian state and its 6x6 covariance to requested TDB epochs.
 
-  `initial_state` is `{position_km, velocity_km_s}`. `epochs_tdb_seconds` are
-  absolute TDB seconds in the same scale as `:epoch_tdb_seconds`. The
+  `initial_state` is `{position_km, velocity_km_s}`. The option
+  `:epoch_tdb_seconds`, the epoch of that state in TDB seconds since J2000, is
+  required; without it the call returns
+  `{:error, {:missing_field, :epoch_tdb_seconds}}`. `epochs_tdb_seconds` are
+  absolute TDB seconds in the same scale. The
   `:forces` option selects the built-in forces, including `:twobody_j2` for
   two-body gravity with J2.
   Select `:dp54` or `:rk4` with `:integrator`. The default is DP853.
@@ -181,7 +190,7 @@ defmodule Sidereon.Propagator do
   def propagate_covariance({r, v}, covariance, epochs_tdb_seconds, opts \\ [])
       when is_list(covariance) and is_list(epochs_tdb_seconds) do
     with :ok <- supported(opts, @force_model_keys),
-         {:ok, initial_epoch} <- finite_option(opts, :epoch_tdb_seconds, 0.0),
+         {:ok, initial_epoch} <- state_epoch(opts),
          {:ok, forces} <- force_tokens(opts),
          {:ok, options} <- covariance_options(opts, forces) do
       NIF.propagate_covariance(
@@ -671,6 +680,7 @@ defmodule Sidereon.Propagator do
 
   @doc """
   Propagate a state and covariance to absolute TDB epochs with shared orientation and ephemeris inputs.
+  `:epoch_tdb_seconds`, the epoch of the state, is required as in `propagate_covariance/4`.
   A covariance with dimensions other than 6×6 returns a `PropagationError` of kind `:invalid_dimensions`.
   """
   @spec propagate_covariance_with_context(state(), [[number()]], [number()], PropagationContext.t(), keyword()) ::
@@ -679,7 +689,7 @@ defmodule Sidereon.Propagator do
   def propagate_covariance_with_context({r, v}, covariance, epochs, %PropagationContext{handle: context}, opts \\ []) do
     with :ok <- supported_options(opts, @force_model_keys),
          {:ok, forces} <- native_force_tokens(Keyword.get(opts, :forces, [:twobody])),
-         {:ok, initial_epoch} <- opts |> finite_option(:epoch_tdb_seconds, 0.0) |> decode_refusal(),
+         {:ok, initial_epoch} <- opts |> state_epoch() |> decode_refusal(),
          {:ok, options} <- opts |> covariance_options(forces) |> decode_refusal() do
       NIF.propagate_covariance_with_context(
         {initial_epoch, vec3(r), vec3(v)},

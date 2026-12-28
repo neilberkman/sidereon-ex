@@ -45,6 +45,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   time, as `time_scale: :gst` for example. `galileo_nequick_g_delay/7` took GPS time and
   returns `{:error, {:missing_field, :time_scale}}` now. State `time_scale: :gpst` for the
   same number as before.
+- `Sidereon.Propagator.propagate/3`, `propagate_covariance/4` and
+  `propagate_covariance_with_context/5` need `:epoch_tdb_seconds`, the epoch of the state.
+  Without it they took J2000, which places the Sun, the Moon and the Earth's rotation at a
+  wrong time. They refuse such a call with the reason `{:missing_field, :epoch_tdb_seconds}`
+  now. State `epoch_tdb_seconds: 0.0` for the same result as before.
 
 ### Fixed
 

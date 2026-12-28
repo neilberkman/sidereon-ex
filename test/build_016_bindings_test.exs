@@ -146,6 +146,7 @@ defmodule Sidereon.Build016BindingsTest do
 
     assert {:ok, {{_x, _y, _z}, {_vx, _vy, _vz}}} =
              Propagator.propagate(state, 10.0,
+               epoch_tdb_seconds: 0.0,
                forces: [:composite, {:geopotential, 4, 0}],
                tolerance: 1.0e-10
              )
