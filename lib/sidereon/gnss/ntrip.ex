@@ -122,6 +122,10 @@ defmodule Sidereon.GNSS.Ntrip do
   `:port`, `:version`, `:credentials`, `:user_agent_product`, and `:gga`.
   This is the public sans-I/O request builder used by the stream and raw
   sourcetable flows.
+
+  `:user_agent_product` is the product after `NTRIP ` in the `User-Agent` header. The
+  default contains the version of the engine and changes with it; state a product for a
+  header that stays the same.
   """
   @spec request_bytes(String.t(), keyword()) :: {:ok, binary()} | {:error, error_reason()}
   @option_keys [:credentials, :gga, :mountpoint, :port, :user_agent_product, :version]
