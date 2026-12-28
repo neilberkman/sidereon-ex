@@ -51,8 +51,9 @@ use sidereon_core::observables::{ObservableTroposphereCorrection, PredictOptions
 use sidereon_core::observation_qc::ObservationQcOptions;
 use sidereon_core::orbit_determination::OrbitFitOptions;
 use sidereon_core::positioning::{
-    DopplerEarthRotation, RobustConfig, SurfaceMet, TroposphereModel, DEFAULT_ROBUST_MAX_OUTER,
-    DEFAULT_ROBUST_OUTER_TOL_M, DEFAULT_ROBUST_SCALE_FLOOR_M, DEFAULT_WITH_GEODETIC,
+    Corrections, DopplerEarthRotation, KlobucharCoeffs, RobustConfig, SurfaceMet, TroposphereModel,
+    DEFAULT_ROBUST_MAX_OUTER, DEFAULT_ROBUST_OUTER_TOL_M, DEFAULT_ROBUST_SCALE_FLOOR_M,
+    DEFAULT_WITH_GEODETIC,
 };
 use sidereon_core::precise_positioning::defaults as ppp_defaults;
 use sidereon_core::quality::{
@@ -285,6 +286,8 @@ fn core_option_defaults(env: Env<'_>) -> Term<'_> {
     let predict = PredictOptions::default();
     let orbit_residual = OrbitResidualTolerance::default();
     let met = SurfaceMet::default();
+    let corrections = Corrections::default();
+    let tuple4 = |[a, b, c, d]: [f64; 4]| (a, b, c, d);
     let sea_level_met = ObservableTroposphereCorrection::default().met;
     let power_law = PowerLawNoiseOptions::new(1.0, 0.5);
     let decay_force = DragParameters::from_bc_factor_m2_kg(1.0, SpaceWeather::default(), 1.0)
@@ -358,6 +361,14 @@ fn core_option_defaults(env: Env<'_>) -> Term<'_> {
             p_fa: fde.raim.p_fa,
             max_exclusions: fde.max_exclusions,
             max_exclusion_rms_m: DEFAULT_FDE_MAX_EXCLUSION_RMS_M,
+        }),
+        corrections: group!(env, {
+            ionosphere: corrections.ionosphere,
+            troposphere: corrections.troposphere,
+        }),
+        klobuchar_gps_2004_01_01: group!(env, {
+            klobuchar_alpha: tuple4(KlobucharCoeffs::GPS_2004_01_01.alpha),
+            klobuchar_beta: tuple4(KlobucharCoeffs::GPS_2004_01_01.beta),
         }),
         surface_met: group!(env, {
             pressure_hpa: met.pressure_hpa,

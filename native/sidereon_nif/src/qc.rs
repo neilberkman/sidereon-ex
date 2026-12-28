@@ -8,8 +8,8 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 
 use rustler::types::atom;
-use rustler::{Encoder, Env, Error, NifResult, ResourceArc, Term};
-use sidereon_core::positioning::{EphemerisSource, RobustConfig, SppError, SppInputErrorKind};
+use rustler::{Encoder, Env, Error, NifResult, Term};
+use sidereon_core::positioning::{SppError, SppInputErrorKind};
 use sidereon_core::quality::{
     self, FdeError, FdeOptions, FdeSppError, FdeSppOptions, FdeUnresolvedReason,
     PseudorangeVarianceModel, PseudorangeVarianceOptions, QualityError, RaimInput, RaimOptions,
@@ -17,11 +17,10 @@ use sidereon_core::quality::{
     RangeFdeRow, RangeMeasurementDiagnostic, SolutionValidationError, WeightEntry,
 };
 
-use crate::broadcast::BroadcastResource;
+use crate::ephemeris_source::with_source;
 use crate::finite::{finite_or, Finite};
-use crate::sp3::Sp3Resource;
-
-type Tuple4 = (f64, f64, f64, f64);
+use crate::solve_inputs::{with_nequick_arithmetic, SolveInputsTerm};
+use crate::spp::prepared;
 
 #[derive(Debug, Clone, rustler::NifMap)]
 struct WeightEntryTerm {
@@ -177,6 +176,7 @@ mod atoms {
         invalid_design,
         invalid_input,
         missing_broadcast_group_delay,
+        missing_klobuchar_coefficients,
         invalid_options,
         missing_variances,
         invalid_variance
@@ -410,302 +410,51 @@ fn qc_raim<'a>(
     })
 }
 
-#[rustler::nif(schedule = "DirtyCpu")]
-#[allow(clippy::too_many_arguments)]
-fn qc_fde_sp3<'a>(
-    env: Env<'a>,
-    handle: ResourceArc<Sp3Resource>,
-    observations: Vec<(String, f64)>,
-    t_rx_j2000_s: f64,
-    t_rx_second_of_day_s: f64,
-    day_of_year: f64,
-    initial_guess: Tuple4,
-    apply_iono: bool,
-    apply_tropo: bool,
-    alpha: Tuple4,
-    beta: Tuple4,
-    pressure_hpa: f64,
-    temperature_k: f64,
-    relative_humidity: f64,
-    with_geodetic: bool,
+/// The settings of the residual test and of the exclusion loop.
+#[derive(rustler::NifMap)]
+#[rustler(decode)]
+struct FdeTerm<'a> {
     p_fa: f64,
     weights_mode: Term<'a>,
     weights: Vec<(String, f64)>,
-    n_systems: Term<'a>,
-    max_exclusions: u64,
+    n_systems: Option<i64>,
+    max_exclusions: usize,
     max_exclusion_rms_m: Term<'a>,
-    max_pdop: Term<'a>,
-    coarse_search_seeds: Term<'a>,
-    pseudorange_code: Term<'a>,
-    glonass_channels: Term<'a>,
-    qzss_clock: Term<'a>,
-    troposphere_model: Term<'a>,
-    extra_iono: Term<'a>,
-) -> NifResult<Term<'a>> {
-    let max_exclusion_rms_m = decode_exclusion_rms_cap(max_exclusion_rms_m)?;
-    let pseudorange_code = crate::spp::decode_pseudorange_code(pseudorange_code)?;
-    let glonass_channels = crate::spp::decode_glonass_channels(glonass_channels)?;
-    let models = crate::spp::decode_models(qzss_clock, troposphere_model)?;
-    let extra_iono = crate::spp::decode_extra_iono(extra_iono)?;
-    let mut inputs = crate::spp::build_solve_inputs(
-        observations,
-        t_rx_j2000_s,
-        t_rx_second_of_day_s,
-        day_of_year,
-        initial_guess,
-        apply_iono,
-        apply_tropo,
-        alpha,
-        beta,
-        pressure_hpa,
-        temperature_k,
-        relative_humidity,
-        None,
-    )?;
-    inputs.pseudorange_code = pseudorange_code;
-    inputs.glonass_channels = glonass_channels;
-    crate::spp::set_models(&mut inputs, models.0, models.1);
-    let arithmetic = crate::spp::apply_extra_iono(&mut inputs, extra_iono);
-    let weights = raim_weights(weights_mode, weights)?;
-
-    encode_fde_result(
-        env,
-        &crate::spp::with_nequick_arithmetic(&handle.sp3, arithmetic),
-        inputs,
-        with_geodetic,
-        p_fa,
-        weights,
-        n_systems,
-        max_exclusions,
-        max_exclusion_rms_m,
-        max_pdop,
-        coarse_search_seeds,
-    )
 }
 
+/// Solve one epoch and exclude the satellites that the residual test names, one by one.
+/// With `robust` in the inputs every solve is the reweighted one.
 #[rustler::nif(schedule = "DirtyCpu")]
-#[allow(clippy::too_many_arguments)]
-fn qc_fde_broadcast<'a>(
+fn qc_fde<'a>(
     env: Env<'a>,
-    handle: ResourceArc<BroadcastResource>,
-    observations: Vec<(String, f64)>,
-    t_rx_j2000_s: f64,
-    t_rx_second_of_day_s: f64,
-    day_of_year: f64,
-    initial_guess: Tuple4,
-    apply_iono: bool,
-    apply_tropo: bool,
-    alpha: Tuple4,
-    beta: Tuple4,
-    pressure_hpa: f64,
-    temperature_k: f64,
-    relative_humidity: f64,
+    source: Term<'a>,
+    inputs: SolveInputsTerm<'a>,
+    settings: FdeTerm<'a>,
     with_geodetic: bool,
-    p_fa: f64,
-    weights_mode: Term<'a>,
-    weights: Vec<(String, f64)>,
-    n_systems: Term<'a>,
-    max_exclusions: u64,
-    max_exclusion_rms_m: Term<'a>,
-    max_pdop: Term<'a>,
-    coarse_search_seeds: Term<'a>,
-    pseudorange_code: Term<'a>,
-    glonass_channels: Term<'a>,
-    qzss_clock: Term<'a>,
-    troposphere_model: Term<'a>,
-    ionosphere: crate::spp::BroadcastIonosphereTerm,
+    limits: Term<'a>,
+    coarse_search_seeds: Option<usize>,
 ) -> NifResult<Term<'a>> {
-    let max_exclusion_rms_m = decode_exclusion_rms_cap(max_exclusion_rms_m)?;
-    let pseudorange_code = crate::spp::decode_pseudorange_code(pseudorange_code)?;
-    let glonass_channels = crate::spp::decode_glonass_channels(glonass_channels)?;
-    let models = crate::spp::decode_models(qzss_clock, troposphere_model)?;
-    let mut inputs = crate::spp::build_solve_inputs(
-        observations,
-        t_rx_j2000_s,
-        t_rx_second_of_day_s,
-        day_of_year,
-        initial_guess,
-        apply_iono,
-        apply_tropo,
-        alpha,
-        beta,
-        pressure_hpa,
-        temperature_k,
-        relative_humidity,
-        None,
-    )?;
-    inputs.pseudorange_code = pseudorange_code;
-    inputs.glonass_channels = glonass_channels;
-    crate::spp::set_models(&mut inputs, models.0, models.1);
-
-    let arithmetic = crate::spp::set_broadcast_ionosphere(&mut inputs, &handle, ionosphere, 0)?;
-    let weights = raim_weights(weights_mode, weights)?;
-
-    encode_fde_result(
-        env,
-        &crate::spp::with_nequick_arithmetic(&handle.store, arithmetic),
-        inputs,
-        with_geodetic,
-        p_fa,
-        weights,
-        n_systems,
-        max_exclusions,
-        max_exclusion_rms_m,
-        max_pdop,
-        coarse_search_seeds,
-    )
-}
-
-#[rustler::nif(schedule = "DirtyCpu")]
-#[allow(clippy::too_many_arguments)]
-fn qc_robust_fde_sp3<'a>(
-    env: Env<'a>,
-    handle: ResourceArc<Sp3Resource>,
-    observations: Vec<(String, f64)>,
-    t_rx_j2000_s: f64,
-    t_rx_second_of_day_s: f64,
-    day_of_year: f64,
-    initial_guess: Tuple4,
-    apply_iono: bool,
-    apply_tropo: bool,
-    alpha: Tuple4,
-    beta: Tuple4,
-    pressure_hpa: f64,
-    temperature_k: f64,
-    relative_humidity: f64,
-    with_geodetic: bool,
-    p_fa: f64,
-    weights_mode: Term<'a>,
-    weights: Vec<(String, f64)>,
-    n_systems: Term<'a>,
-    max_exclusions: u64,
-    max_exclusion_rms_m: Term<'a>,
-    max_pdop: Term<'a>,
-    coarse_search_seeds: Term<'a>,
-    pseudorange_code: Term<'a>,
-    glonass_channels: Term<'a>,
-    qzss_clock: Term<'a>,
-    troposphere_model: Term<'a>,
-    robust_config: Term<'a>,
-    extra_iono: Term<'a>,
-) -> NifResult<Term<'a>> {
-    let max_exclusion_rms_m = decode_exclusion_rms_cap(max_exclusion_rms_m)?;
-    let pseudorange_code = crate::spp::decode_pseudorange_code(pseudorange_code)?;
-    let glonass_channels = crate::spp::decode_glonass_channels(glonass_channels)?;
-    let models = crate::spp::decode_models(qzss_clock, troposphere_model)?;
-    let robust = crate::spp::decode_robust(robust_config)?.unwrap_or_default();
-    let extra_iono = crate::spp::decode_extra_iono(extra_iono)?;
-    let mut inputs = crate::spp::build_solve_inputs(
-        observations,
-        t_rx_j2000_s,
-        t_rx_second_of_day_s,
-        day_of_year,
-        initial_guess,
-        apply_iono,
-        apply_tropo,
-        alpha,
-        beta,
-        pressure_hpa,
-        temperature_k,
-        relative_humidity,
-        None,
-    )?;
-    inputs.pseudorange_code = pseudorange_code;
-    inputs.glonass_channels = glonass_channels;
-    crate::spp::set_models(&mut inputs, models.0, models.1);
-    let arithmetic = crate::spp::apply_extra_iono(&mut inputs, extra_iono);
-    let weights = raim_weights(weights_mode, weights)?;
-
-    encode_robust_fde_result(
-        env,
-        &crate::spp::with_nequick_arithmetic(&handle.sp3, arithmetic),
-        inputs,
-        with_geodetic,
-        robust,
-        p_fa,
-        weights,
-        n_systems,
-        max_exclusions,
-        max_exclusion_rms_m,
-        max_pdop,
-        coarse_search_seeds,
-    )
-}
-
-#[rustler::nif(schedule = "DirtyCpu")]
-#[allow(clippy::too_many_arguments)]
-fn qc_robust_fde_broadcast<'a>(
-    env: Env<'a>,
-    handle: ResourceArc<BroadcastResource>,
-    observations: Vec<(String, f64)>,
-    t_rx_j2000_s: f64,
-    t_rx_second_of_day_s: f64,
-    day_of_year: f64,
-    initial_guess: Tuple4,
-    apply_iono: bool,
-    apply_tropo: bool,
-    alpha: Tuple4,
-    beta: Tuple4,
-    pressure_hpa: f64,
-    temperature_k: f64,
-    relative_humidity: f64,
-    with_geodetic: bool,
-    p_fa: f64,
-    weights_mode: Term<'a>,
-    weights: Vec<(String, f64)>,
-    n_systems: Term<'a>,
-    max_exclusions: u64,
-    max_exclusion_rms_m: Term<'a>,
-    max_pdop: Term<'a>,
-    coarse_search_seeds: Term<'a>,
-    pseudorange_code: Term<'a>,
-    glonass_channels: Term<'a>,
-    qzss_clock: Term<'a>,
-    troposphere_model: Term<'a>,
-    ionosphere: crate::spp::BroadcastIonosphereTerm,
-    robust_config: Term<'a>,
-) -> NifResult<Term<'a>> {
-    let max_exclusion_rms_m = decode_exclusion_rms_cap(max_exclusion_rms_m)?;
-    let pseudorange_code = crate::spp::decode_pseudorange_code(pseudorange_code)?;
-    let glonass_channels = crate::spp::decode_glonass_channels(glonass_channels)?;
-    let models = crate::spp::decode_models(qzss_clock, troposphere_model)?;
-    let robust = crate::spp::decode_robust(robust_config)?.unwrap_or_default();
-    let mut inputs = crate::spp::build_solve_inputs(
-        observations,
-        t_rx_j2000_s,
-        t_rx_second_of_day_s,
-        day_of_year,
-        initial_guess,
-        apply_iono,
-        apply_tropo,
-        alpha,
-        beta,
-        pressure_hpa,
-        temperature_k,
-        relative_humidity,
-        None,
-    )?;
-    inputs.pseudorange_code = pseudorange_code;
-    inputs.glonass_channels = glonass_channels;
-    crate::spp::set_models(&mut inputs, models.0, models.1);
-
-    let arithmetic = crate::spp::set_broadcast_ionosphere(&mut inputs, &handle, ionosphere, 0)?;
-    let weights = raim_weights(weights_mode, weights)?;
-
-    encode_robust_fde_result(
-        env,
-        &crate::spp::with_nequick_arithmetic(&handle.store, arithmetic),
-        inputs,
-        with_geodetic,
-        robust,
-        p_fa,
-        weights,
-        n_systems,
-        max_exclusions,
-        max_exclusion_rms_m,
-        max_pdop,
-        coarse_search_seeds,
-    )
+    let policy = crate::spp::decode_policy(limits, coarse_search_seeds)?;
+    let mut raim = RaimOptions::default();
+    raim.p_fa = settings.p_fa;
+    raim.weights = raim_weights(settings.weights_mode, settings.weights)?;
+    raim.n_systems = settings
+        .n_systems
+        .map(isize::try_from)
+        .transpose()
+        .map_err(|_| Error::Term(Box::new("n_systems exceeds platform range")))?;
+    let mut fde = FdeOptions::new(raim, settings.max_exclusions);
+    fde.max_exclusion_rms_m = decode_exclusion_rms_cap(settings.max_exclusion_rms_m)?;
+    let options = FdeSppOptions::new(fde, policy.validation)
+        .with_coarse_search_seeds(policy.coarse_search_seeds);
+    with_source(source, |source| {
+        let prepared = prepared!(env, inputs, &source);
+        let ephemeris = with_nequick_arithmetic(source.states, prepared.arithmetic);
+        encode_fde_result_term(
+            env,
+            quality::fde_spp(&ephemeris, &prepared.inputs, with_geodetic, &options),
+        )
+    })
 }
 
 /// Standalone range RAIM/FDE over a caller-supplied linearized measurement set.
@@ -744,73 +493,6 @@ fn qc_raim_fde_design<'a>(
         Ok(result) => (atoms::ok(), RangeFdeResultFields::from(result)).encode(env),
         Err(error) => (atoms::error(), quality_error_atom(error)).encode(env),
     })
-}
-
-#[allow(clippy::too_many_arguments)]
-fn encode_fde_result<'a>(
-    env: Env<'a>,
-    eph: &dyn EphemerisSource,
-    inputs: sidereon_core::positioning::SolveInputs,
-    with_geodetic: bool,
-    p_fa: f64,
-    weights: RaimWeights,
-    n_systems: Term<'a>,
-    max_exclusions: u64,
-    max_exclusion_rms_m: f64,
-    max_pdop: Term<'a>,
-    coarse_search_seeds: Term<'a>,
-) -> NifResult<Term<'a>> {
-    let policy = crate::spp::decode_policy(max_pdop, coarse_search_seeds)?;
-
-    let mut raim = RaimOptions::default();
-    raim.p_fa = p_fa;
-    raim.weights = weights;
-    raim.n_systems = decode_optional_isize(n_systems)?;
-
-    let max_exclusions = usize::try_from(max_exclusions)
-        .map_err(|_| Error::Term(Box::new("max_exclusions exceeds platform range")))?;
-    let mut fde = FdeOptions::new(raim, max_exclusions);
-    fde.max_exclusion_rms_m = max_exclusion_rms_m;
-    let options = FdeSppOptions::new(fde, policy.validation)
-        .with_coarse_search_seeds(policy.coarse_search_seeds);
-
-    let result = quality::fde_spp(eph, &inputs, with_geodetic, &options);
-
-    encode_fde_result_term(env, result)
-}
-
-#[allow(clippy::too_many_arguments)]
-fn encode_robust_fde_result<'a>(
-    env: Env<'a>,
-    eph: &dyn EphemerisSource,
-    inputs: sidereon_core::positioning::SolveInputs,
-    with_geodetic: bool,
-    robust: RobustConfig,
-    p_fa: f64,
-    weights: RaimWeights,
-    n_systems: Term<'a>,
-    max_exclusions: u64,
-    max_exclusion_rms_m: f64,
-    max_pdop: Term<'a>,
-    coarse_search_seeds: Term<'a>,
-) -> NifResult<Term<'a>> {
-    let policy = crate::spp::decode_policy(max_pdop, coarse_search_seeds)?;
-
-    let mut raim = RaimOptions::default();
-    raim.p_fa = p_fa;
-    raim.weights = weights;
-    raim.n_systems = decode_optional_isize(n_systems)?;
-
-    let max_exclusions = usize::try_from(max_exclusions)
-        .map_err(|_| Error::Term(Box::new("max_exclusions exceeds platform range")))?;
-    let mut fde = FdeOptions::new(raim, max_exclusions);
-    fde.max_exclusion_rms_m = max_exclusion_rms_m;
-    let options = FdeSppOptions::new(fde, policy.validation)
-        .with_coarse_search_seeds(policy.coarse_search_seeds);
-
-    let result = quality::spp_robust_fde_driver(eph, &inputs, with_geodetic, robust, &options);
-
-    encode_fde_result_term(env, result)
 }
 
 fn encode_fde_result_term<'a>(
@@ -1014,6 +696,10 @@ fn encode_spp_public_error<'a>(env: Env<'a>, error: &SppError) -> Term<'a> {
             field: "broadcast group delay for the selected code",
             kind: SppInputErrorKind::Missing,
         } => (atoms::error(), atoms::missing_broadcast_group_delay()).encode(env),
+        SppError::InvalidInput {
+            field: "klobuchar",
+            kind: SppInputErrorKind::Missing,
+        } => (atoms::error(), atoms::missing_klobuchar_coefficients()).encode(env),
         SppError::InvalidInput { field, .. } => {
             (atoms::error(), (atoms::invalid_input(), field.to_string())).encode(env)
         }

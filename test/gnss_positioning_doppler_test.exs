@@ -28,7 +28,9 @@ defmodule Sidereon.GNSS.PositioningDopplerTest do
     assert {:ok, %Positioning.DopplerSolution{} = solution} =
              Positioning.solve_with_doppler(ctx.sp3, ctx.pseudoranges, ctx.doppler_rows, ctx.epoch,
                initial_guess: ctx.golden["initial_guess"] |> CoreGolden.f() |> List.to_tuple(),
-               earth_rotation: :rtklib_resdop
+               earth_rotation: :rtklib_resdop,
+               ionosphere: false,
+               troposphere: false
              )
 
     receiver = solution.receiver
@@ -63,7 +65,9 @@ defmodule Sidereon.GNSS.PositioningDopplerTest do
   test "recovers the receiver, velocity and clock drift the rows were formed at", ctx do
     assert {:ok, solution} =
              Positioning.solve_with_doppler(ctx.sp3, ctx.pseudoranges, ctx.doppler_rows, ctx.epoch,
-               initial_guess: {4_400_000.0, 400_000.0, 4_400_000.0, 0.0}
+               initial_guess: {4_400_000.0, 400_000.0, 4_400_000.0, 0.0},
+               ionosphere: false,
+               troposphere: false
              )
 
     {tx, ty, tz} = CoreGolden.tuple3(ctx.golden["receiver_truth_m"])
@@ -84,7 +88,8 @@ defmodule Sidereon.GNSS.PositioningDopplerTest do
 
   test "a Doppler row without its carrier is refused", ctx do
     [{sat, doppler_hz, carrier_hz, _drift} | rest] = ctx.doppler_rows
-    solve = &Positioning.solve_with_doppler(ctx.sp3, ctx.pseudoranges, [&1 | rest], ctx.epoch)
+    off = [ionosphere: false, troposphere: false]
+    solve = &Positioning.solve_with_doppler(ctx.sp3, ctx.pseudoranges, [&1 | rest], ctx.epoch, off)
 
     assert solve.({sat, doppler_hz}) == {:error, {:missing_carrier, sat}}
     assert solve.({sat, doppler_hz, nil}) == {:error, {:missing_carrier, sat}}

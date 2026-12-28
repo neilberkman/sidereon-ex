@@ -1,8 +1,9 @@
 defmodule Sidereon.Interface.Geometry do
-  @moduledoc "The shared calls for orbital elements, relative states, conjunctions, eclipses and Doppler shifts."
+  @moduledoc "The shared calls for orbital elements, relative states, conjunctions, seasons, eclipses and Doppler shifts."
 
   import Sidereon.Interface.Case
 
+  alias Sidereon.Astro.Almanac
   alias Sidereon.Astro.Relative
   alias Sidereon.Collision
   alias Sidereon.Doppler
@@ -15,6 +16,7 @@ defmodule Sidereon.Interface.Geometry do
       "elements.to_state" => &to_state/2,
       "relative.state" => &relative_state/2,
       "conjunction.collision_probability" => &collision_probability/2,
+      "almanac.seasons" => &seasons/2,
       "events.eclipse_status" => &eclipse_status/2,
       "doppler.range_rate" => &range_rate/2
     }
@@ -110,6 +112,22 @@ defmodule Sidereon.Interface.Geometry do
 
       {:error, reason} ->
         refusal(reason, %{not_positive: "hard_body_radius_km"}, %{"zero relative velocity" => "no_solution"})
+    end
+  end
+
+  defp seasons(input, options) do
+    opts = options(options, %{"step_s" => :step_seconds, "time_tolerance_s" => :time_tolerance_seconds})
+
+    case Almanac.seasons({utc(input["start"]), utc(input["end"])}, opts) do
+      {:ok, events} ->
+        {:ok,
+         %{
+           "kinds" => Enum.map(events, &to_string(&1.kind)),
+           "times_unix_us" => Enum.map(events, & &1.unix_microseconds)
+         }}
+
+      {:error, reason} ->
+        refusal(reason)
     end
   end
 

@@ -137,7 +137,13 @@ defmodule Sidereon.PositioningModelsTest do
     nav = Broadcast.load!(@nav, selection_policy: :rtklib_nearest_reference)
     obs = Observations.load!(@obs)
     expected = g["galileo"]
-    assert {:ok, [%{galileo_nequick: nil} | _]} = SPP.spp_inputs_from_rinex_obs(nav, obs)
+
+    assert {:ok, [%{galileo_nequick: nil} | _]} =
+             SPP.spp_inputs_from_rinex_obs(nav, obs, galileo_ionosphere: :gps_klobuchar)
+
+    # The model of the product is the default.
+    assert {:ok, [%{galileo_nequick: %{}, galileo_ionosphere: :broadcast} | _]} =
+             SPP.spp_inputs_from_rinex_obs(nav, obs)
 
     assert {:ok, [%{galileo_nequick: gal} | _]} =
              SPP.spp_inputs_from_rinex_obs(nav, obs, galileo_ionosphere: :nequick_g)
@@ -178,8 +184,9 @@ defmodule Sidereon.PositioningModelsTest do
 
       opts = selection ++ mixed_options(nav, input)
 
-      assert input.galileo_ionosphere == Keyword.get(selection, :galileo_ionosphere, :gps_klobuchar)
-      expected = g["galileo"][Atom.to_string(input.galileo_ionosphere)]
+      assert input.galileo_ionosphere == Keyword.get(selection, :galileo_ionosphere, :broadcast)
+      model = if input.galileo_ionosphere == :gps_klobuchar, do: "gps_klobuchar", else: "nequick_g"
+      expected = g["galileo"][model]
       assert {:ok, direct} = Positioning.solve_broadcast(nav, input.observations, input.epoch, opts)
       assert {:ok, precise_time} = Positioning.solve_at_exact_epoch(nav, input.observations, input.epoch, exact, opts)
       assert {:ok, fallback} = Positioning.solve_with_fallback([], nav, input.observations, input.epoch, opts)
@@ -240,25 +247,42 @@ defmodule Sidereon.PositioningModelsTest do
     end
   end
 
-  test "an exact SP3 fix is independent of broadcast Galileo coefficients" do
+  test "the precise solve of a fallback takes the coefficients of the second source" do
     {nav, no_gal, input, opts} = mixed_epoch()
     {:ok, sp3} = SP3.load(@orbit)
-    assert {:ok, direct} = Positioning.solve(sp3, input.observations, input.epoch, opts)
-    opts = [galileo_ionosphere: :nequick_g] ++ opts
+    solve = &Positioning.solve(sp3, input.observations, input.epoch, &1 ++ opts)
+    fallback = &Positioning.solve_with_fallback(&1, &2, input.observations, input.epoch, &3 ++ opts)
+    nequick = [galileo_ionosphere: :nequick_g]
 
-    # The broadcast model has no place in a solve that has no broadcast product.
-    assert Positioning.solve(sp3, input.observations, input.epoch, opts) ==
-             {:error, {:unsupported_option, :galileo_ionosphere}}
+    # The precise product alone has no coefficients for the model.
+    assert solve.(nequick) == {:error, {:missing_galileo_nequick_coefficients, 0}}
+    assert {:ok, stated} = solve.(galileo_nequick: Broadcast.iono_corrections(nav).galileo)
+    assert stated.metadata.ionosphere_models["E"] == :nequick_g
 
-    for broadcast <- [nav, no_gal] do
-      assert {:ok, %{solution: solution, source: {:precise, %{kind: :exact}}}} =
-               Positioning.solve_with_fallback([sp3], broadcast, input.observations, input.epoch, opts)
-
-      assert :erlang.term_to_binary(solution) == :erlang.term_to_binary(direct)
+    for selection <- [[], nequick] do
+      assert {:ok, %{solution: solution, source: {:precise, %{kind: :exact}}}} = fallback.([sp3], nav, selection)
+      assert solution.metadata.ionosphere_models["E"] == :nequick_g
     end
 
-    assert {:error, {:missing_galileo_nequick_coefficients, 0}} =
-             Positioning.solve_with_fallback([], no_gal, input.observations, input.epoch, opts)
+    assert {:ok, %{solution: gps_set}} = fallback.([sp3], no_gal, [])
+    assert gps_set.metadata.ionosphere_models["E"] == :gps_klobuchar
+
+    for precise <- [[], [sp3]] do
+      assert fallback.(precise, no_gal, nequick) == {:error, {:missing_galileo_nequick_coefficients, 0}}
+    end
+  end
+
+  test "the second solve of a fallback takes options of its own" do
+    {nav, _no_gal, input, opts} = mixed_epoch()
+    solve = &Positioning.solve_with_fallback([], nav, input.observations, input.epoch, &1 ++ opts)
+    {:ok, plain} = Positioning.solve(nav, input.observations, input.epoch, Keyword.put(opts, :troposphere, false))
+
+    assert {:ok, %{solution: ^plain}} = solve.(broadcast_options: [troposphere: false])
+    refute match?({:ok, %{solution: ^plain}}, solve.([]))
+
+    for wrong <- [[huber: true], [nequick_g_arithmetic: :fast], [unknown: 1], :all] do
+      assert solve.(broadcast_options: wrong) == {:error, {:invalid_option, :broadcast_options}}
+    end
   end
 
   test "NeQuick-G requires GAL data only at corrected Galileo epochs" do
@@ -294,7 +318,7 @@ defmodule Sidereon.PositioningModelsTest do
     assert {:error, {:invalid_option, :galileo_ionosphere}} =
              Positioning.solve(nav, first.observations, first.epoch, galileo_ionosphere: :unknown)
 
-    assert {:error, {:option_requires, :galileo_ionosphere, :ionosphere}} =
+    assert {:error, {:missing_galileo_nequick_coefficients, 0}} =
              Positioning.solve(nav, first.observations, first.epoch, galileo_ionosphere: :nequick_g)
 
     assert {:ok, _} = Positioning.solve(nav, first.observations, first.epoch, galileo_ionosphere: :gps_klobuchar)

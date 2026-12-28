@@ -496,12 +496,12 @@ defmodule Sidereon.GNSS.RINEX.Observations do
   taken for it.
 
   Without `:codes`, the version-aware defaults are applied across every system.
-  When `:codes` is given it **defines the whole policy**: only the listed systems
-  are extracted, each with its given code preference, e.g. `codes: %{"G" =>
-  ["C1C"]}` yields GPS-only pseudoranges and `codes: %{"G" => ["C1C"], "C" =>
-  ["C2I"]}` yields GPS + BeiDou. The list is an order of preference, so a system
-  with an empty one gives no pseudorange, unlike in `values/3`. An empty map or list
-  is refused; `nil` is the same as no `:codes`.
+  The lists of `:codes` take the place of the default of the systems that they name, as
+  orders of preference, e.g. `codes: %{"G" => ["C1W", "C1C"]}`. The other systems keep
+  theirs. This differs from `values/3`, whose `:codes` select. To keep the
+  pseudoranges of one system, filter the result by the letter of the satellites.
+  An empty map, a system with an empty list, a code stated twice and one that is no
+  pseudorange code of the system are refused; `nil` is the same as no `:codes`.
 
   Returns `{:ok, [{"G01", range_m}, ...]}` (ascending satellite id),
   `{:error, :epoch_out_of_range}`, `{:error, :unknown_epoch}`,

@@ -995,7 +995,7 @@ defmodule Sidereon.GNSS.RTCMTest do
     opts = [codes: %{"E" => ["C1C"]}]
 
     assert {:ok, [%{observations: [{"E05", _}], galileo_nequick: nil}]} =
-             SPP.spp_inputs_from_rtcm_msm(nav, [message], epoch, opts)
+             SPP.spp_inputs_from_rtcm_msm(nav, [message], epoch, [galileo_ionosphere: :gps_klobuchar] ++ opts)
 
     assert {:ok, [inputs]} =
              SPP.spp_inputs_from_rtcm_msm(nav, [message], epoch, [galileo_ionosphere: :nequick_g] ++ opts)

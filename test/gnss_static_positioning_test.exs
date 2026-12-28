@@ -35,7 +35,13 @@ defmodule Sidereon.GNSS.StaticPositioningTest do
       end)
 
     initial = CoreGolden.tuple3(ctx.golden["initial_position_m"])
-    assert {:ok, solution} = StaticPositioning.solve(ctx.sp3, requests, initial_position: initial)
+
+    assert {:ok, solution} =
+             StaticPositioning.solve(ctx.sp3, requests,
+               ionosphere: false,
+               troposphere: false,
+               initial_position: initial
+             )
 
     for {{[{id, 0.0} | _], _}, rejections} <- Enum.zip(requests, solution.rejected_sats) do
       assert {id, :non_positive_pseudorange} in rejections
@@ -61,7 +67,11 @@ defmodule Sidereon.GNSS.StaticPositioningTest do
     expected = ctx.golden["solution"]
 
     assert {:ok, %StaticPositioning.Solution{} = sol} =
-             StaticPositioning.solve(ctx.sp3, ctx.requests, initial_position: initial)
+             StaticPositioning.solve(ctx.sp3, ctx.requests,
+               ionosphere: false,
+               troposphere: false,
+               initial_position: initial
+             )
 
     assert [sol.position.x_m, sol.position.y_m, sol.position.z_m] === CoreGolden.f(expected["position_m"])
 
@@ -106,7 +116,12 @@ defmodule Sidereon.GNSS.StaticPositioningTest do
     initial = CoreGolden.tuple3(ctx.golden["initial_position_m"])
     {tx, ty, tz} = truth = CoreGolden.tuple3(ctx.golden["receiver_truth_m"])
 
-    assert {:ok, sol} = StaticPositioning.solve(ctx.sp3, ctx.requests, initial_position: initial)
+    assert {:ok, sol} =
+             StaticPositioning.solve(ctx.sp3, ctx.requests,
+               ionosphere: false,
+               troposphere: false,
+               initial_position: initial
+             )
 
     assert_in_delta sol.position.x_m, tx, @truth_recovery_m
     assert_in_delta sol.position.y_m, ty, @truth_recovery_m
@@ -126,15 +141,24 @@ defmodule Sidereon.GNSS.StaticPositioningTest do
 
   test "returns typed static solve and option errors", ctx do
     initial = CoreGolden.tuple3(ctx.golden["initial_position_m"])
-    assert {:error, :empty_epochs} = StaticPositioning.solve(ctx.sp3, [], initial_position: initial)
+
+    assert {:error, :empty_epochs} =
+             StaticPositioning.solve(ctx.sp3, [], ionosphere: false, troposphere: false, initial_position: initial)
 
     assert {:error, {:invalid_option, :huber}} =
              StaticPositioning.solve(ctx.sp3, ctx.requests,
+               ionosphere: false,
+               troposphere: false,
                initial_position: initial,
                huber: :yes
              )
 
     assert {:error, {:invalid_option, :qzss_clock}} =
-             StaticPositioning.solve(ctx.sp3, ctx.requests, initial_position: initial, qzss_clock: :unknown)
+             StaticPositioning.solve(ctx.sp3, ctx.requests,
+               ionosphere: false,
+               troposphere: false,
+               initial_position: initial,
+               qzss_clock: :unknown
+             )
   end
 end

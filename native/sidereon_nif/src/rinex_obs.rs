@@ -483,11 +483,12 @@ fn rinex_obs_epochs(handle: ResourceArc<RinexObsResource>) -> Vec<ObsEpochTerm> 
 }
 
 /// Single-frequency pseudoranges for one epoch (by index), with an optional
-/// per-system code list `[{"G", ["C1C"]}, ...]`. `nil` uses the crate's
-/// version-aware defaults; an empty list names no system and gives no row.
+/// per-system code list `[{"G", ["C1C"]}, ...]`, which takes the place of the
+/// version-aware default of its system.
 ///
 /// Returns `{:ok, [{"G01", range_m}, ...]}` (exactly the solver's input shape),
-/// `{:error, :epoch_out_of_range}` or `{:error, {:unknown_system, letter}}`.
+/// `{:error, :epoch_out_of_range}`, `{:error, {:unknown_system, letter}}` or
+/// `{:error, {:invalid_option, :codes}}`.
 #[rustler::nif(schedule = "DirtyCpu")]
 fn rinex_obs_pseudoranges<'a>(
     env: Env<'a>,
@@ -499,28 +500,15 @@ fn rinex_obs_pseudoranges<'a>(
         return (atoms::error(), atoms::epoch_out_of_range()).encode(env);
     };
 
-    let Some(overrides) = stated_codes(overrides) else {
-        return no_rows(env);
+    let Ok(default) = SignalPolicy::default_for(handle.obs.header.version) else {
+        return (atoms::error(), atoms::invalid_input()).encode(env);
     };
-
-    // Without a stated list the crate's version-aware defaults apply across all
-    // systems; a stated list defines the policy on its own (only the listed
-    // systems are extracted), so a GPS-only request never pulls in, say, GLONASS
-    // satellites that a later correction cannot model.
-    let policy = if overrides.is_empty() {
-        match SignalPolicy::default_for(handle.obs.header.version) {
+    let policy = match system_code_entries(overrides.unwrap_or_default()) {
+        Ok(entries) => match default.with_codes(entries) {
             Ok(policy) => policy,
-            Err(_) => {
-                return (atoms::error(), atoms::invalid_input()).encode(env);
-            }
-        }
-    } else {
-        match system_code_entries(overrides) {
-            Ok(entries) => SignalPolicy {
-                codes: entries.into_iter().collect(),
-            },
-            Err(letter) => return unknown_system(env, letter),
-        }
+            Err(_) => return (atoms::error(), crate::errors::invalid_codes()).encode(env),
+        },
+        Err(letter) => return unknown_system(env, letter),
     };
 
     let prs: Vec<(String, f64)> = match pseudoranges(&handle.obs, epoch, &policy) {

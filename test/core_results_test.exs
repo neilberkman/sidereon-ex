@@ -315,13 +315,11 @@ defmodule Sidereon.CoreResultsTest do
     # dropped block; the remaining findings are informational.
     assert lint_nav.counts == %{fatal: 0, error: 0, warning: 0, info: 6}
 
-    {:ok, repair_nav} =
-      QC.repair_nav_text(nav_text,
-        set_time_of_last_obs: true,
-        set_obs_counts: true,
-        drop_empty_records: true,
-        drop_unsupported: true
-      )
+    {:ok, repair_nav} = QC.repair_nav_text(nav_text, drop_unsupported: true)
+
+    for key <- [:set_time_of_last_obs, :set_interval, :set_obs_counts, :drop_empty_records, :file_stamp] do
+      assert QC.repair_nav_text(nav_text, [{key, true}]) == {:error, {:invalid_option, key}}
+    end
 
     assert {length(repair_nav.actions), repair_nav.remaining.clean?, repair_nav.leap_seconds} == {4, true, 18.0}
   end

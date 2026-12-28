@@ -25,6 +25,14 @@ defmodule Sidereon.GNSS.EphemerisSource do
           degraded: nil | :before_coverage | :after_coverage
         }
 
+  @typedoc """
+  An ephemeris source. Every position solve takes any of them.
+
+  `SP3`, `PreciseEphemeris`, its interpolants and `Staleness.Sp3Selection` are precise
+  products, without coefficients of the ionosphere. `Broadcast` is a navigation
+  product. `SSR.CorrectedEphemeris` and `SBAS.CorrectedEphemeris` correct one, and
+  `SPP.RinexSppSource` adds one to another source.
+  """
   @type t ::
           SP3.t()
           | Broadcast.t()
@@ -36,6 +44,10 @@ defmodule Sidereon.GNSS.EphemerisSource do
           | SBAS.CorrectedEphemeris.t()
           | RinexSppSource.t()
 
+  @typedoc """
+  An ephemeris source that observables can be predicted from: every one but
+  `SPP.RinexSppSource`.
+  """
   @type observable ::
           SP3.t()
           | Broadcast.t()
@@ -66,31 +78,25 @@ defmodule Sidereon.GNSS.EphemerisSource do
     SBAS.corrected_ephemeris_nif_term(source)
   end
 
-  def to_nif_term(%RinexSppSource{ephemeris: ephemeris, broadcast: nil}) do
-    with {:ok, inner} <- to_nif_term(ephemeris) do
-      {:ok, {:rinex_spp, inner, nil}}
-    end
-  end
+  # A source with navigation context wraps one without.
+  def to_nif_term(%RinexSppSource{ephemeris: %RinexSppSource{}}), do: {:error, :invalid_source}
 
-  def to_nif_term(%RinexSppSource{ephemeris: ephemeris, broadcast: %Broadcast{handle: nav}}) when is_reference(nav) do
-    with {:ok, inner} <- to_nif_term(ephemeris) do
-      {:ok, {:rinex_spp, inner, nav}}
-    end
+  def to_nif_term(%RinexSppSource{ephemeris: ephemeris, broadcast: broadcast}) do
+    with {:ok, inner} <- to_nif_term(ephemeris),
+         {:ok, navigation} <- navigation_handle(broadcast),
+         do: {:ok, {:rinex_spp, inner, navigation}}
   end
 
   def to_nif_term(_other), do: {:error, :invalid_source}
+
+  defp navigation_handle(nil), do: {:ok, nil}
+  defp navigation_handle(%Broadcast{handle: handle}) when is_reference(handle), do: {:ok, handle}
+  defp navigation_handle(_other), do: {:error, :invalid_source}
 
   @doc false
   @spec observable_to_nif_term(term()) :: {:ok, term()} | {:error, :invalid_source}
   def observable_to_nif_term(%RinexSppSource{}), do: {:error, :invalid_source}
   def observable_to_nif_term(source), do: to_nif_term(source)
-
-  @doc false
-  @spec rinex_spp_to_nif_term(term()) :: {:ok, term()} | {:error, :invalid_source}
-  def rinex_spp_to_nif_term(%Broadcast{handle: handle}) when is_reference(handle), do: {:ok, handle}
-  def rinex_spp_to_nif_term(%SP3{handle: handle}) when is_reference(handle), do: {:ok, handle}
-  def rinex_spp_to_nif_term(%RinexSppSource{} = source), do: to_nif_term(source)
-  def rinex_spp_to_nif_term(_other), do: {:error, :invalid_source}
 
   @doc """
   Evaluate ECEF position in metres and optional clock offset in seconds for

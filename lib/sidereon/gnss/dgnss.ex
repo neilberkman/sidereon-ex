@@ -82,15 +82,14 @@ defmodule Sidereon.GNSS.DGNSS do
 
   use Sidereon.Validation.OptionKeys
 
-  alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.Core.Types
-  alias Sidereon.GNSS.Positioning
+  alias Sidereon.GNSS.EphemerisSource
   alias Sidereon.GNSS.Positioning.Decode
-  alias Sidereon.GNSS.SP3
+  alias Sidereon.GNSS.Positioning.Inputs
   alias Sidereon.GNSS.Time
   alias Sidereon.NIF
   alias Sidereon.NifCall
-  alias Sidereon.Validation.{Numbers, Terms}
+  alias Sidereon.Validation.{Numbers, OptionKeys}
 
   @typedoc "A satellite id string, e.g. `\"G01\"`."
   @type sat :: String.t()
@@ -105,28 +104,16 @@ defmodule Sidereon.GNSS.DGNSS do
   @type position ::
           {number(), number(), number()} | %{x_m: number(), y_m: number(), z_m: number()}
 
-  @default_initial_guess {0.0, 0.0, 0.0, 0.0}
-  @unsupported_position_options [
-    :troposphere_model,
-    :galileo_ionosphere,
-    :beidou_klobuchar,
-    :galileo_nequick,
-    :nequick_g_arithmetic,
-    :sbas_iono_grid,
-    :pressure_hpa,
-    :temperature_k,
-    :relative_humidity,
-    :klobuchar_alpha,
-    :klobuchar_beta
-  ]
+  @unsupported_position_options Inputs.atmosphere_options()
 
   @doc """
   Compute per-satellite pseudorange corrections (PRC) from the surveyed base.
 
-  `source` is a loaded `Sidereon.GNSS.SP3` product; `base_position` is the known base
+  `source` is an ephemeris source that observables can be predicted from
+  (`t:Sidereon.GNSS.EphemerisSource.observable/0`); `base_position` is the known base
   ECEF position; `base_observations` is a list of `{satellite_id,
   pseudorange_m}` pairs; `epoch` is the receive epoch (`NaiveDateTime`, in the
-  product's time scale).
+  time scale of the source).
 
   For each base observation the modelled value
   `m_base = geometric_range(base, sat) - c*sat_clock(sat)` is taken from
@@ -148,19 +135,20 @@ defmodule Sidereon.GNSS.DGNSS do
   duplicate base observations that parse to the same satellite, such as
   `"G05"` and `"G5"`, regardless of order). Never raises.
   """
-  @spec corrections(SP3.t(), position(), [observation()], NaiveDateTime.t(), keyword()) ::
+  @spec corrections(EphemerisSource.observable(), position(), [observation()], NaiveDateTime.t(), keyword()) ::
           {:ok, corrections()} | {:error, term()}
   @option_keys []
   def corrections(source, base_position, base_observations, epoch, opts \\ [])
 
-  def corrections(%SP3{} = source, base_position, base_observations, %NaiveDateTime{} = epoch, _opts)
+  def corrections(source, base_position, base_observations, %NaiveDateTime{} = epoch, _opts)
       when is_list(base_observations) do
-    with {:ok, base} <- normalize_position(base_position),
+    with {:ok, source} <- EphemerisSource.observable_to_nif_term(source),
+         {:ok, base} <- normalize_position(base_position),
          :ok <- validate_observations(base_observations, :invalid_base_observations),
          :ok <- non_empty(base_observations, :empty_base_observations),
          {:ok, t_rx_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch) do
       case NIF.dgnss_corrections(
-             source.handle,
+             source,
              base,
              observation_terms(base_observations),
              t_rx_j2000_s
@@ -171,7 +159,7 @@ defmodule Sidereon.GNSS.DGNSS do
     end
   end
 
-  def corrections(%SP3{}, _base_position, base_observations, %NaiveDateTime{}, _opts),
+  def corrections(_source, _base_position, base_observations, %NaiveDateTime{}, _opts),
     do: {:error, {:invalid_base_observations, base_observations}}
 
   @doc """
@@ -207,8 +195,8 @@ defmodule Sidereon.GNSS.DGNSS do
   Delegates the whole workflow to the `sidereon_core` DGNSS driver: it computes
   the base corrections, applies them to the rover observations, runs the
   corrected-pseudorange point-positioning solve, and derives the baseline, all in
-  the core. The corrected solve always disables the ionosphere and troposphere
-  terms because the differential has already removed those delays. The
+  the core. Unlike every other solve, the corrected one never applies the ionosphere
+  and troposphere terms, because the differential has already removed those delays. The
   `:initial_guess`, `:with_geodetic`, `:pseudorange_code` (`:single_frequency`
   default or `:ionosphere_free`), `:qzss_clock` (`:gps` default or `:separate`),
   and Huber IRLS options (`:huber`, plus `:huber_k`, `:huber_sigma`,
@@ -218,7 +206,7 @@ defmodule Sidereon.GNSS.DGNSS do
   (`:ionosphere` and `:troposphere` other than `false`, `:troposphere_model`,
   `:galileo_ionosphere`, `:klobuchar_alpha`, `:klobuchar_beta`,
   `:beidou_klobuchar`, `:galileo_nequick`, `:nequick_g_arithmetic`,
-  `:sbas_iono_grid`, `:pressure_hpa`, `:temperature_k` and
+  `:sbas_iono_grid`, `:sbas_iono_variance_model`, `:pressure_hpa`, `:temperature_k` and
   `:relative_humidity`) with a value other than their default are refused with
   `{:error, {:unsupported_option, key}}`. The solve never applies these
   corrections; with `ionosphere: false` or `troposphere: false` stated, the data
@@ -250,7 +238,7 @@ defmodule Sidereon.GNSS.DGNSS do
   propagated as `{:error, reason}`. Never raises.
   """
   @spec position(
-          SP3.t(),
+          EphemerisSource.observable(),
           position(),
           [observation()],
           [observation()],
@@ -267,48 +255,34 @@ defmodule Sidereon.GNSS.DGNSS do
     :pseudorange_code,
     :qzss_clock,
     :with_geodetic
-    | [:ionosphere, :troposphere] ++ @unsupported_position_options ++ Positioning.solve_policy_options()
+    | [:ionosphere, :troposphere] ++ @unsupported_position_options ++ Inputs.policy_options()
   ]
   def position(source, base_position, base_observations, rover_observations, epoch, opts \\ [])
 
-  def position(%SP3{} = source, base_position, base_observations, rover_observations, %NaiveDateTime{} = epoch, opts)
+  def position(source, base_position, base_observations, rover_observations, %NaiveDateTime{} = epoch, opts)
       when is_list(base_observations) and is_list(rover_observations) do
     with :ok <- validate_opts_keyword(opts),
+         {:ok, source} <- EphemerisSource.observable_to_nif_term(source),
          {:ok, base} <- normalize_position(base_position),
          :ok <- validate_observations(base_observations, :invalid_base_observations),
          :ok <- non_empty(base_observations, :empty_base_observations),
          :ok <- validate_observations(rover_observations, :invalid_rover_observations),
          :ok <- non_empty(rover_observations, :empty_rover_observations),
-         :ok <- Positioning.refuse_stated(opts, @unsupported_position_options),
-         :ok <- Positioning.refuse_stated(opts, [:ionosphere, :troposphere, :robust]),
-         {:ok, limits, coarse_search_seeds} <- Positioning.solve_policy(opts),
-         {:ok, initial_guess} <-
-           Numbers.finite_tuple4(Keyword.get(opts, :initial_guess, @default_initial_guess),
-             on_error: fn _ -> {:invalid_option, :initial_guess} end
-           ),
-         {:ok, with_geodetic} <-
-           Terms.boolean(Keyword.get(opts, :with_geodetic, CoreDefaults.get(:positioning, :with_geodetic)), fn _ ->
-             {:invalid_option, :with_geodetic}
-           end),
-         {:ok, robust} <- Positioning.optional_huber_tuple(opts),
-         {:ok, pseudorange_code} <- Positioning.pseudorange_code_option(opts),
-         {:ok, qzss_clock} <- Positioning.qzss_clock_option(opts),
-         {:ok, t_rx_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch),
-         {:ok, second_of_day} <- Time.second_of_day(epoch),
-         {:ok, day_of_year} <- Time.day_of_year(epoch) do
-      NIF.dgnss_position(
-        source.handle,
+         :ok <- refuse_atmosphere(opts),
+         {:ok, limits, coarse_search_seeds} <- Inputs.solve_policy(opts),
+         {:ok, with_geodetic} <- Inputs.with_geodetic(opts),
+         {:ok, robust} <- Inputs.optional_huber_tuple(opts),
+         # The differential removed the delays, so the rover is solved without them.
+         rover_opts =
+           Keyword.merge(Keyword.drop(opts, @unsupported_position_options), ionosphere: false, troposphere: false),
+         {:ok, inputs} <- Inputs.epoch(rover_opts, [], epoch, robust: robust) do
+      source
+      |> NIF.dgnss_position(
         base,
         observation_terms(base_observations),
         observation_terms(rover_observations),
-        t_rx_j2000_s,
-        second_of_day,
-        day_of_year,
-        initial_guess,
+        inputs,
         with_geodetic,
-        robust,
-        pseudorange_code,
-        qzss_clock,
         limits,
         coarse_search_seeds
       )
@@ -318,13 +292,24 @@ defmodule Sidereon.GNSS.DGNSS do
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :dgnss_position)
   end
 
-  def position(%SP3{}, _base, _base_obs, rover_observations, %NaiveDateTime{}, _opts)
+  def position(_source, _base, _base_obs, rover_observations, %NaiveDateTime{}, _opts)
       when not is_list(rover_observations), do: {:error, {:invalid_rover_observations, rover_observations}}
 
-  def position(%SP3{}, _base, base_observations, _rover_obs, %NaiveDateTime{}, _opts),
+  def position(_source, _base, base_observations, _rover_obs, %NaiveDateTime{}, _opts),
     do: {:error, {:invalid_base_observations, base_observations}}
 
   # --- helpers -------------------------------------------------------------
+
+  # The data of a correction may stay in place where the caller states that it is off,
+  # except the coefficients of BeiDou, which every solve without the ionosphere refuses.
+  defp refuse_atmosphere(opts) do
+    off = Enum.filter([:ionosphere, :troposphere], &(opts[&1] == false))
+    in_place = Enum.flat_map(off, &Inputs.settings_of/1) -- [:beidou_klobuchar]
+
+    with :ok <- Inputs.refuse_stated(opts, @unsupported_position_options -- in_place),
+         :ok <- OptionKeys.idle(opts, [ionosphere: false, troposphere: false], :unsupported_option),
+         do: Inputs.refuse_stated(opts, [:robust])
+  end
 
   defp validate_observations(observations, tag) do
     if Enum.all?(observations, &valid_observation?/1) do

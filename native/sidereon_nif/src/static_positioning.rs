@@ -6,201 +6,101 @@
 
 use rustler::types::atom;
 use rustler::types::tuple::make_tuple;
-use rustler::{Encoder, Env, NifResult, ResourceArc, Term};
+use rustler::{Encoder, Env, NifResult, Term};
+use sidereon_core::atmosphere::ionosphere::NequickGArithmetic;
 use sidereon_core::positioning::{
     solve_static, StaticEpoch, StaticInfluenceStatus, StaticSolution, StaticSolveError,
     StaticSolveOptions,
 };
 
-use crate::broadcast::BroadcastResource;
+use crate::ephemeris_source::with_source;
 use crate::geometry_quality::geometry_quality_to_term;
-use crate::sp3::Sp3Resource;
-use crate::spp::{
-    atom_from, build_solve_inputs, decode_robust, least_squares_error_term_from_core,
-    matrix3_to_rows, pseudorange_code_from_atom, spp_error_reason_term, spp_input_error_kind_name,
-    status_atom_name,
+use crate::solve_inputs::{
+    robust_config, with_nequick_arithmetic, InputsRefusal, QzssClockTerm, RobustTerm,
+    SolveInputsTerm, TroposphereModelTerm,
 };
-use std::collections::BTreeMap;
+use crate::spp::{
+    atom_from, least_squares_error_term_from_core, matrix3_to_rows, spp_error_reason_term,
+    spp_input_error_kind_name, status_atom_name,
+};
 
 type Vec3 = (f64, f64, f64);
 
-#[derive(Debug, Clone, rustler::NifMap)]
+#[derive(rustler::NifMap)]
+#[rustler(decode)]
 struct StaticEpochTerm<'a> {
-    observations: Vec<(String, f64)>,
+    /// The inputs of the epoch. Its initial guess has the shared position.
+    inputs: SolveInputsTerm<'a>,
     weights: Option<Vec<f64>>,
-    t_rx_j2000_s: f64,
-    t_rx_second_of_day_s: f64,
-    day_of_year: f64,
-    clock_initial_m: f64,
-    apply_iono: bool,
-    apply_tropo: bool,
-    alpha: (f64, f64, f64, f64),
-    beta: (f64, f64, f64, f64),
-    pressure_hpa: f64,
-    temperature_k: f64,
-    relative_humidity: f64,
-    glonass_channels: Vec<(u8, i8)>,
-    pseudorange_code: rustler::Atom,
-    extra_iono: Term<'a>,
 }
 
-/// Solve one static receiver position from several SP3-backed epochs.
-/// The positional arity preserves the established Elixir NIF call contract.
-#[rustler::nif(schedule = "DirtyCpu")]
-#[allow(clippy::too_many_arguments)]
-fn static_positioning_solve_sp3<'a>(
-    env: Env<'a>,
-    handle: ResourceArc<Sp3Resource>,
-    epochs: Vec<StaticEpochTerm<'a>>,
+/// What holds for all epochs of a static solve.
+#[derive(rustler::NifMap)]
+#[rustler(decode)]
+struct StaticOptionsTerm<'a> {
     initial_position_m: Vec3,
     with_geodetic: bool,
-    robust: Term<'a>,
-    qzss_clock: Term<'a>,
-    troposphere_model: Term<'a>,
-    nequick_g_arithmetic: crate::spp::NequickArithmeticTerm,
+    robust: Option<RobustTerm>,
+    qzss_clock: QzssClockTerm,
+    troposphere_model: TroposphereModelTerm,
     limits: Term<'a>,
     coarse_search_seeds: Option<usize>,
     subproblem: crate::trls::SubproblemTerm,
-) -> NifResult<Term<'a>> {
-    let robust = decode_robust(robust)?;
-    let options = static_options(
-        initial_position_m,
-        with_geodetic,
-        robust,
-        qzss_clock,
-        troposphere_model,
-        limits,
-        coarse_search_seeds,
-    )?
-    .with_subproblem(subproblem.into());
-    let epochs = decode_epochs(epochs, initial_position_m, robust, None)?;
-    let source = crate::spp::with_nequick_arithmetic(&handle.sp3, nequick_g_arithmetic.into());
-    Ok(match solve_static(&source, &epochs, options) {
-        Ok(solution) => {
-            let extrapolated = solution.extrapolated_sats(&source, &epochs);
-            (atom::ok(), encode_solution(env, &solution, &extrapolated)).encode(env)
-        }
-        Err(error) => (atom::error(), static_error_term(env, &error)).encode(env),
-    })
 }
 
-/// Solve one static receiver position from several broadcast-backed epochs.
-/// The positional arity preserves the established Elixir NIF call contract.
-#[rustler::nif(schedule = "DirtyCpu")]
-#[allow(clippy::too_many_arguments)]
-fn static_positioning_solve_broadcast<'a>(
-    env: Env<'a>,
-    handle: ResourceArc<BroadcastResource>,
-    epochs: Vec<StaticEpochTerm<'a>>,
-    initial_position_m: Vec3,
-    with_geodetic: bool,
-    robust: Term<'a>,
-    qzss_clock: Term<'a>,
-    troposphere_model: Term<'a>,
-    nequick_g_arithmetic: crate::spp::NequickArithmeticTerm,
-    limits: Term<'a>,
-    coarse_search_seeds: Option<usize>,
-    subproblem: crate::trls::SubproblemTerm,
-) -> NifResult<Term<'a>> {
-    let robust = decode_robust(robust)?;
-    let options = static_options(
-        initial_position_m,
-        with_geodetic,
-        robust,
-        qzss_clock,
-        troposphere_model,
-        limits,
-        coarse_search_seeds,
-    )?
-    .with_subproblem(subproblem.into());
-    let epochs = decode_epochs(epochs, initial_position_m, robust, Some(&handle))?;
-    let source = crate::spp::with_nequick_arithmetic(&handle.store, nequick_g_arithmetic.into());
-    Ok(match solve_static(&source, &epochs, options) {
-        Ok(solution) => {
-            let extrapolated = solution.extrapolated_sats(&source, &epochs);
-            (atom::ok(), encode_solution(env, &solution, &extrapolated)).encode(env)
-        }
-        Err(error) => (atom::error(), static_error_term(env, &error)).encode(env),
-    })
-}
-
-fn static_options(
-    initial_position_m: Vec3,
-    with_geodetic: bool,
-    robust: Option<sidereon_core::positioning::RobustConfig>,
-    qzss_clock: Term<'_>,
-    troposphere_model: Term<'_>,
-    limits: Term<'_>,
-    coarse_search_seeds: Option<usize>,
-) -> NifResult<StaticSolveOptions> {
-    let mut options = StaticSolveOptions::default()
-        .with_initial_position_m([
-            initial_position_m.0,
-            initial_position_m.1,
-            initial_position_m.2,
-        ])
-        .with_geodetic(with_geodetic)
-        .with_robust(robust)
-        .with_validation(crate::spp::decode_solution_limits(limits)?)
-        .with_coarse_search_seeds(coarse_search_seeds);
-    options.qzss_clock = crate::spp::decode_qzss_clock(qzss_clock)?;
-    options.troposphere_model = crate::spp::decode_troposphere_model(troposphere_model)?;
-    Ok(options)
-}
-
-fn decode_epochs<'a>(
-    epochs: Vec<StaticEpochTerm<'a>>,
-    initial_position_m: Vec3,
-    robust: Option<sidereon_core::positioning::RobustConfig>,
-    nav: Option<&BroadcastResource>,
-) -> NifResult<Vec<StaticEpoch>> {
-    epochs
-        .into_iter()
-        .enumerate()
-        .map(|(index, epoch)| decode_epoch(epoch, initial_position_m, robust, nav, index))
-        .collect()
-}
-
-fn decode_epoch<'a>(
-    epoch: StaticEpochTerm<'a>,
-    initial_position_m: Vec3,
-    robust: Option<sidereon_core::positioning::RobustConfig>,
-    nav: Option<&BroadcastResource>,
-    index: usize,
-) -> NifResult<StaticEpoch> {
-    let glonass_channels: BTreeMap<u8, i8> = epoch.glonass_channels.into_iter().collect();
-    let mut inputs = build_solve_inputs(
-        epoch.observations,
-        epoch.t_rx_j2000_s,
-        epoch.t_rx_second_of_day_s,
-        epoch.day_of_year,
-        (
-            initial_position_m.0,
-            initial_position_m.1,
-            initial_position_m.2,
-            epoch.clock_initial_m,
-        ),
-        epoch.apply_iono,
-        epoch.apply_tropo,
-        epoch.alpha,
-        epoch.beta,
-        epoch.pressure_hpa,
-        epoch.temperature_k,
-        epoch.relative_humidity,
-        robust,
-    )?;
-    inputs.glonass_channels = glonass_channels;
-    inputs.pseudorange_code = pseudorange_code_from_atom(epoch.pseudorange_code)?;
-    // The one source of the solve has the arithmetic of all epochs.
-    if let Some(nav) = nav {
-        crate::spp::set_broadcast_ionosphere(&mut inputs, nav, epoch.extra_iono.decode()?, index)?;
-    } else {
-        let extra_iono = crate::spp::decode_extra_iono(epoch.extra_iono)?;
-        crate::spp::apply_extra_iono(&mut inputs, extra_iono);
+impl StaticOptionsTerm<'_> {
+    fn decode(self) -> NifResult<StaticSolveOptions> {
+        let (x, y, z) = self.initial_position_m;
+        let mut options = StaticSolveOptions::default()
+            .with_initial_position_m([x, y, z])
+            .with_geodetic(self.with_geodetic)
+            .with_robust(self.robust.map(robust_config))
+            .with_validation(crate::spp::decode_solution_limits(self.limits)?)
+            .with_coarse_search_seeds(self.coarse_search_seeds)
+            .with_subproblem(self.subproblem.into());
+        options.qzss_clock = self.qzss_clock.into();
+        options.troposphere_model = self.troposphere_model.into();
+        Ok(options)
     }
-    let mut static_epoch = StaticEpoch::from_solve_inputs(inputs);
-    static_epoch.weights = epoch.weights;
-    Ok(static_epoch)
+}
+
+/// Solve one receiver position from several epochs over any ephemeris source.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn static_positioning_solve<'a>(
+    env: Env<'a>,
+    source: Term<'a>,
+    epochs: Vec<StaticEpochTerm<'a>>,
+    options: StaticOptionsTerm<'a>,
+) -> NifResult<Term<'a>> {
+    let options = options.decode()?;
+    with_source(source, |source| {
+        let mut arithmetic = NequickGArithmetic::default();
+        let mut unused = !epochs.is_empty();
+        let mut decoded = Vec::with_capacity(epochs.len());
+        for epoch in epochs {
+            let prepared = match epoch.inputs.of_several(&source)? {
+                Ok(prepared) => prepared,
+                Err(refusal) => return Ok(refusal.result(env)),
+            };
+            // The arithmetic holds for the solve, so every epoch states the same.
+            arithmetic = prepared.arithmetic;
+            unused &= prepared.unused_arithmetic;
+            let mut epoch_inputs = StaticEpoch::from_solve_inputs(prepared.inputs);
+            epoch_inputs.weights = epoch.weights;
+            decoded.push(epoch_inputs);
+        }
+        if unused {
+            return Ok(InputsRefusal::UnusedArithmetic.result(env));
+        }
+        let ephemeris = with_nequick_arithmetic(source.states, arithmetic);
+        Ok(match solve_static(&ephemeris, &decoded, options) {
+            Ok(solution) => {
+                let extrapolated = solution.extrapolated_sats(&ephemeris, &decoded);
+                (atom::ok(), encode_solution(env, &solution, &extrapolated)).encode(env)
+            }
+            Err(error) => (atom::error(), static_error_term(env, &error)).encode(env),
+        })
+    })
 }
 
 fn encode_solution<'a>(

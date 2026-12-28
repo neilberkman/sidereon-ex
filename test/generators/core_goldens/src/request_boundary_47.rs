@@ -366,6 +366,7 @@ fn spp_and_dgnss(ctx: &Context) -> Value {
     };
     let sol_bds_none =
         solve_with_policy(&sp3, &inputs_bds_base, true, SolvePolicy::default()).unwrap();
+    // The file holds the value of core 4.16.0, which has the model of the BeiDou document.
     inputs_bds_base.beidou_klobuchar = Some(bds_klob);
     let sol_bds_some =
         solve_with_policy(&sp3, &inputs_bds_base, true, SolvePolicy::default()).unwrap();

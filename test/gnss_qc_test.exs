@@ -28,7 +28,7 @@ defmodule Sidereon.GNSS.QCTest do
   # An initial guess a few km off truth with a zero clock seed.
   @initial_guess {3_513_900.0, 779_500.0, 5_249_700.0, 0.0}
 
-  @solve_opts [initial_guess: @initial_guess]
+  @solve_opts [initial_guess: @initial_guess, ionosphere: false, troposphere: false]
 
   setup_all do
     sp3 = SP3.load!(@grg)
@@ -257,9 +257,9 @@ defmodule Sidereon.GNSS.QCTest do
       assert Map.keys(result.normalized_residuals) == used_sats
       assert result.worst_sat in used_sats
 
-      no_overrides = QC.raim(input, weights: [], n_systems: 1)
-      assert no_overrides.testable
-      assert no_overrides.dof == 1
+      # Every used satellite has a weight, so an empty list has none for any of them.
+      refused = assert_raise QC.QualityError, fn -> QC.raim(input, weights: [], n_systems: 1) end
+      assert refused.kind == :invalid_weight
     end
 
     test "solution weighting requires actual variances and unit weighting ignores them" do
@@ -738,9 +738,9 @@ defmodule Sidereon.GNSS.QCTest do
     test "matches core raim_for_solution and FDE RAIM bit-for-bit on RINEX ESBC epoch 0" do
       expected = CoreGolden.load("positioning_models.json")["raim_for_solution"]
       obs = Observations.load!(@esbc_obs)
-      nav = Broadcast.load!(@esbc_nav, selection_policy: :rtklib_nearest_reference)
+      nav = Broadcast.load!(@esbc_nav)
 
-      assert {:ok, [first_solved | _]} = SPP.solve_spp_from_rinex_obs(nav, obs, troposphere_model: :rtklib)
+      assert {:ok, [first_solved | _]} = SPP.solve_spp_from_rinex_obs(nav, obs)
       assert {:ok, solution} = first_solved.solution
       assert is_list(solution.estpos_residuals)
 

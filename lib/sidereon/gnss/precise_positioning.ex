@@ -55,6 +55,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   alias Sidereon.GNSS.Ionosphere.Numeric
   alias Sidereon.GNSS.IonosphereFree
   alias Sidereon.GNSS.Positioning
+  alias Sidereon.GNSS.Positioning.Inputs
   alias Sidereon.GNSS.PPPCorrections
   alias Sidereon.GNSS.RINEX.Clock
   alias Sidereon.GNSS.SP3
@@ -2560,7 +2561,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   end
 
   defp auto_init_policy(policy) do
-    with {:ok, policy} <- OptionKeys.nested(policy, @spp_policy_keys, false), do: Positioning.solve_policy(policy)
+    with {:ok, policy} <- OptionKeys.nested(policy, @spp_policy_keys, false), do: Inputs.solve_policy(policy)
   end
 
   defp auto_init_guess(nil), do: {:ok, nil}
@@ -3142,9 +3143,12 @@ defmodule Sidereon.GNSS.PrecisePositioning do
     end
   end
 
+  # The seed takes the troposphere of the PPP solve, whose code is ionosphere-free.
   defp spp_seed_options(opts, initial_guess) do
-    Keyword.take(opts, [:troposphere, :pressure_hpa, :temperature_k, :relative_humidity]) ++
-      [initial_guess: initial_guess, with_geodetic: false]
+    opts
+    |> Keyword.take([:troposphere, :pressure_hpa, :temperature_k, :relative_humidity])
+    |> Keyword.put_new(:troposphere, false)
+    |> Keyword.merge(ionosphere: false, initial_guess: initial_guess, with_geodetic: false)
   end
 
   defp ztd_unknown_count(%{estimate_ztd?: true}), do: 1

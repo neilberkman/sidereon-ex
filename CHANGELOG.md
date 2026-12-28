@@ -6,6 +6,99 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Every position solve takes any ephemeris source, `t:Sidereon.GNSS.EphemerisSource.t/0`:
+  `solve/4`, `solve_batch/3`, `solve_at_exact_epoch/5` and
+  `solve_with_placement_pseudoranges/5` of `Sidereon.GNSS.Positioning`, `solve/3` of
+  `Sidereon.GNSS.StaticPositioning`, `fde/4` and `robust_fde/4` of `Sidereon.GNSS.QC`, and
+  the functions of `Sidereon.GNSS.SPP`. `solve_with_doppler/5` and `Sidereon.GNSS.DGNSS`
+  take all but `Sidereon.GNSS.SPP.RinexSppSource`. The second source of
+  `solve_with_fallback/5` may be any of them too. Sources corrected by SSR or SBAS and
+  interpolants were refused by most of these functions.
+- `:galileo_nequick`, `:sbas_iono_grid` and `:sbas_iono_variance_model` hold in every
+  position solve. Over broadcast ephemerides and in several functions they returned
+  `{:error, {:unsupported_option, key}}`.
+- `:broadcast_options` of `Sidereon.GNSS.Positioning.solve_with_fallback/5` states other
+  corrections, models or an initial guess for the solve on the second source.
+- `Sidereon.GNSS.Positioning.Solution` has `:residual_rms_m`, the root mean square of the
+  residuals, and `metadata.ionosphere_models`, the model that corrected the ionosphere of
+  each constellation.
+- `Sidereon.Coverage.station_coverage/2` gives for each station the number of visible
+  satellites, the highest elevation and the satellites that have no look angle, with the
+  reason of each.
+- `Sidereon.Constellation.visible_from_detailed/4` tells for each satellite whether it is
+  visible, or why it has no position. It takes `:validity` for instants outside the UT1
+  table.
+- `Sidereon.GNSS.Ionosphere.klobuchar_gps_2004_01_01/0` returns the GPS coefficients that
+  RTKLIB takes for a file without any, to be stated where none of the day are at hand.
+
+### Changed
+
+- Every position solve corrects the ionosphere and the troposphere by default, as the
+  solves of observation files did. The functions of `Sidereon.GNSS.Positioning`,
+  `Sidereon.GNSS.StaticPositioning` and `Sidereon.GNSS.QC` did not, so that a call without
+  options was off by up to tens of metres. State `ionosphere: false, troposphere: false`
+  for the old result, in particular for pseudoranges that are free of these delays.
+  `solve_broadcast/6` of `Sidereon.GNSS.SBAS` corrected the ionosphere only with a grid; it
+  takes the coefficients of the navigation product without one. `Sidereon.GNSS.DGNSS` still
+  applies neither, because the difference removes them, and precise positioning is as before.
+- A solve with the ionosphere takes the GPS coefficients of its source where none are
+  stated. It took zeros, which stand for a fixed set of the year 2004. A source without
+  coefficients, such as an SP3 product, returns
+  `{:error, :missing_klobuchar_coefficients}`, for a static solve
+  `{:error, {:epoch_input, index, :missing_klobuchar_coefficients}}`. State
+  `:klobuchar_alpha` and `:klobuchar_beta`, take the product with
+  `Sidereon.GNSS.SPP.RinexSppSource.with_broadcast_context/2`, or state
+  `ionosphere: false`. One of the two options without the other returns
+  `{:error, {:missing_field, key}}`, and eight zeros state no coefficients. This includes
+  `Sidereon.GNSS.Positioning.solve_rtklib/4`, whose error is a `RtklibSppError`.
+- Galileo takes NeQuick-G by default where the source or `:galileo_nequick` gives its
+  coefficients, `galileo_ionosphere: :broadcast`, in place of the GPS Klobuchar model. State
+  `galileo_ionosphere: :gps_klobuchar` for the old result. `:nequick_g` requires the
+  coefficients over every source, no longer over broadcast ephemerides alone. QZSS and
+  NavIC take the coefficients of their own messages.
+- The coefficients of BeiDou go into the model of its interface document, with its own
+  geometry and a delay on B1I. They went into the GPS form of the model. Solves with BeiDou
+  change by up to 2 m by day. `solve_rtklib/4` keeps the form of RTKLIB.
+- `pseudorange_code: :ionosphere_free` with the ionosphere correction returns
+  `{:error, {:incompatible_options, [:pseudorange_code, :ionosphere]}}`: the combination has
+  no delay left to correct. State `ionosphere: false` beside it.
+- `:codes` of the RINEX and RTCM functions of `Sidereon.GNSS.SPP` changes the systems that
+  it names, and the others keep the codes of the file version. The others were left out
+  before. State `:satellites` to select them. An empty list for a system, a repeated code
+  and one that the system does not have return `{:error, {:invalid_option, :codes}}`.
+  Without `:codes` the RTCM functions take the codes that MSM messages carry.
+- `Sidereon.GNSS.RINEX.Observations.pseudoranges/3` takes `:codes` in the same way: the
+  systems that it does not name keep their default codes, where they gave no pseudorange.
+  Filter the result by the letter of the satellites for one system. An empty list for a
+  system, which gave none of its pseudoranges, is refused.
+- Data or a model of a correction that is on by default are accepted without its switch:
+  `{:error, {:option_requires, key, :ionosphere}}` remains for `:beidou_klobuchar` beside
+  `ionosphere: false` alone. A value that is malformed or that the solve would not use, such
+  as `nequick_g_arithmetic: :fast` where no coefficients of NeQuick-G are at hand, returns
+  `{:error, {:invalid_option, key}}` over every source.
+- `Sidereon.GNSS.QC.raim/2` and `fde/4` refuse a map or list of weights that leaves out a used
+  satellite, an empty one included, with the kind `:invalid_weight`. Such a satellite had
+  the weight 1. State `weights: :unit` for that.
+- A file assembled over a source without GPS coefficients has `klobuchar: nil` in
+  `Sidereon.GNSS.SPP.EpochInputs`. `:galileo_nequick` holds the coefficients unless
+  `:gps_klobuchar` is stated.
+- Coefficients stated as `:beidou_klobuchar` hold for both solves of
+  `Sidereon.GNSS.Positioning.solve_with_fallback/5`. They held for the broadcast solve alone.
+- `Sidereon.Coverage.try_visible_mask/2` and `try_access_counts/2` return the error of the
+  first cell that has one. They took the cell as not visible, so that a satellite whose
+  elements SGP4 refuses looked like one below the horizon. A plain `:error` returns
+  `{:error, {:invalid_input, "cell", "input cell is an error"}}`. To keep the other
+  satellites, take `station_coverage/2`.
+- `Sidereon.Constellation.visible_from/4` returns
+  `{:error, {:satellite, satellite_index, reason}}` for a satellite without a position at
+  that time, as `passes/5` does. It left out one whose elements SGP4 refuses or that
+  decayed, as if it were below the horizon. `visible_from_detailed/4` keeps the others.
+- `Sidereon.GNSS.QC.repair_nav_text/2` takes `:sort_records` and `:drop_unsupported`. It
+  accepted the options for observation files as well and ignored them. They return
+  `{:error, {:invalid_option, key}}`. Leave them out.
+
 ## [4.15.0] - 2026-12-28
 
 ### Added

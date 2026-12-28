@@ -20,7 +20,7 @@ use sidereon_core::astro::passes::{
     look_angle_at_instant_with_validity, look_angle_batch_at_instants_parallel,
     look_angle_batch_at_instants_parallel_with_validity, look_angle_batch_at_instants_serial,
     look_angle_batch_at_instants_serial_with_validity, look_angle_batch_serial,
-    pass_instant_to_utc_epoch as core_pass_instant_to_utc_epoch, visible_from_satellites,
+    pass_instant_to_utc_epoch as core_pass_instant_to_utc_epoch, visible_from_satellites_outcomes,
     ExactSatellitePass, GroundStation, LookAngleError, PassError as CorePassError,
     PassFinderOptions, UtcInstant,
 };
@@ -42,7 +42,6 @@ type DateTuple = (i32, i32, i32);
 type TimeTuple = (i32, i32, i32, i32);
 type PassTerm = (i64, i64, f64, i64);
 type Vec3 = (f64, f64, f64);
-pub(crate) type VisibleTerm = (Option<String>, f64, f64, f64, Vec3);
 /// One satellite's arc as `[{azimuth_deg, elevation_deg, range_km}, ...]` (look
 /// angles) or `[{lat_deg, lon_deg, alt_km}, ...]` (ground track), one per epoch.
 type Arc = Vec<Vec3>;
@@ -130,8 +129,11 @@ pub(crate) fn instant_from_datetime_tuple(datetime: Term) -> NifResult<UtcInstan
     UtcInstant::from_utc(year, month, day, hour, minute, second, microsecond).ok_or(Error::BadArg)
 }
 
+/// `{:ok, {outcomes, degraded}}` with one outcome for each satellite in fleet order:
+/// `{:ok, nil}` for one below the elevation, `{:ok, row}` or `{:error, reason}`.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn constellation_visible_impl<'a>(
+#[rustler::nif(schedule = "DirtyCpu")]
+fn constellation_visible<'a>(
     env: Env<'a>,
     tle_maps: Vec<Term<'a>>,
     station_latitude_deg: f64,
@@ -140,62 +142,73 @@ pub(crate) fn constellation_visible_impl<'a>(
     datetime: Term<'a>,
     min_elevation_deg: f64,
     opsmode: Term<'a>,
-) -> NifResult<Vec<VisibleTerm>> {
+    validity: Atom,
+) -> NifResult<Term<'a>> {
     let opsmode = opsmode_from_term(env, opsmode)?;
     let instant = instant_from_datetime_tuple(datetime)?;
+    let validity = match decode_validity_atom(validity) {
+        Ok(validity) => validity,
+        Err((field, reason)) => {
+            return Ok((atoms::error(), (atoms::invalid_input(), field, reason)).encode(env));
+        }
+    };
     let station = GroundStation {
         latitude_deg: station_latitude_deg,
         longitude_deg: station_longitude_deg,
         altitude_m: station_altitude_m,
     };
-
-    // Build each satellite with the requested opsmode and hand the parallel
-    // (satellites, ids) slices to the shared core finder. A degenerate element
-    // set that fails SGP4 init is skipped (along with its id), matching the core
-    // `visible_from_satellites` per-satellite skip contract. Building with the
-    // requested opsmode keeps visibility bit-consistent with the look-angle and
-    // pass paths run under the same opsmode.
-    // The core finder keys rows by a string id. A satellite whose elements state
-    // no catalog number has none to give, so each is keyed by its position here
-    // and the rows are given back their catalog numbers, `nil` included.
     let mut satellites = Vec::with_capacity(tle_maps.len());
-    let mut ids = Vec::with_capacity(tle_maps.len());
-    let mut catalog_numbers: Vec<Option<String>> = Vec::with_capacity(tle_maps.len());
+    let mut fleet = Vec::with_capacity(tle_maps.len());
     for tle_map in tle_maps {
         let catalog_number: Option<String> = get_map_val(env, tle_map, "catalog_number")?;
-        let elements = elements_from_map(env, tle_map)?;
-        if let Ok(satellite) = Satellite::from_elements_with_opsmode(&elements, opsmode) {
-            satellites.push(satellite);
-            ids.push(catalog_numbers.len().to_string());
-            catalog_numbers.push(catalog_number);
-        }
+        fleet.push(match fleet_satellite(env, tle_map, opsmode)? {
+            Ok((_elements, satellite)) => {
+                satellites.push(satellite);
+                Ok(catalog_number)
+            }
+            Err(reason) => Err(reason),
+        });
     }
-
-    // One shared core call does the propagate/topocentric/threshold-filter/sort;
-    // the NIF only re-encodes the typed rows as Elixir terms (preserving the
-    // existing `{catalog_number, elevation, azimuth, range_km, position}` order).
-    // The station/threshold validation now lives in the core finder, surfacing a
-    // bad input as a raised `:invalid_input` term.
-    visible_from_satellites(&satellites, &ids, station, instant, min_elevation_deg)
-        .map_err(crate::errors::invalid_input)?
-        .into_iter()
-        .map(|v| {
-            let catalog_number = v
-                .catalog_number
-                .parse::<usize>()
-                .ok()
-                .and_then(|position| catalog_numbers.get(position))
-                .cloned()
-                .ok_or_else(|| crate::errors::invalid_input(()))?;
-            Ok((
-                catalog_number,
-                v.elevation_deg,
-                v.azimuth_deg,
-                v.range_km,
-                (v.position_km[0], v.position_km[1], v.position_km[2]),
-            ))
-        })
-        .collect::<NifResult<Vec<_>>>()
+    // The core labels its rows with a string; the rows here are told apart by their order.
+    let ids = vec![String::new(); satellites.len()];
+    let found = match visible_from_satellites_outcomes(
+        &satellites,
+        &ids,
+        station,
+        instant,
+        min_elevation_deg,
+        validity,
+    ) {
+        Ok(found) => found,
+        Err(error) => return Ok((atoms::error(), pass_error_term(env, &error)).encode(env)),
+    };
+    let mut rows = found.value.into_iter();
+    let mut outcomes = Vec::with_capacity(fleet.len());
+    for slot in fleet {
+        let outcome = match slot {
+            Err(reason) => (atoms::error(), reason).encode(env),
+            Ok(catalog_number) => match rows.next().ok_or(Error::BadArg)? {
+                Err(error) => (atoms::error(), pass_error_term(env, &error)).encode(env),
+                Ok(row) => {
+                    let row = row.map(|v| {
+                        let [x, y, z] = v.position_km;
+                        let place = (x, y, z);
+                        (
+                            catalog_number,
+                            v.elevation_deg,
+                            v.azimuth_deg,
+                            v.range_km,
+                            place,
+                        )
+                    });
+                    (atoms::ok(), row).encode(env)
+                }
+            },
+        };
+        outcomes.push(outcome);
+    }
+    let degraded = found.degraded.map(crate::errors::degrade_reason_atom);
+    Ok((atoms::ok(), (outcomes, degraded)).encode(env))
 }
 
 /// Per-epoch sub-satellite (ground-track) geodetic points for one satellite.

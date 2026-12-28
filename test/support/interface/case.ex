@@ -75,6 +75,9 @@ defmodule Sidereon.Interface.Case do
     DateTime.from_unix!(time["unix_us"], :microsecond)
   end
 
+  @doc "An object whose names the case chooses, such as satellites, with `convert` for its values."
+  def members(stated, convert), do: Map.new(Members.names(stated), &{&1, convert.(stated[&1])})
+
   @doc """
   The stated members of an object as options of the package. `names` maps a member to
   the option, or to a function that gives the options for its value.

@@ -210,18 +210,19 @@ defmodule Sidereon.Interface.Products do
     end
   end
 
-  defp pseudoranges(input, _options) do
+  defp pseudoranges(input, options) do
     index = input["epoch_index"]
+    opts = options(options, %{"signals" => &[codes: members(&1, fn codes -> codes end)]})
 
     case Observations.parse(file(input["observations"])) do
       {:ok, observations} ->
-        case Observations.pseudoranges(observations, index) do
+        case Observations.pseudoranges(observations, index, opts) do
           {:ok, rows} ->
             {satellites, ranges} = Enum.unzip(rows)
             {:ok, %{"satellites" => satellites, "pseudoranges_m" => bits(ranges)}}
 
           {:error, reason} ->
-            refusal(reason, %{}, @absent)
+            refusal(reason, %{codes: "signals"}, @absent)
         end
 
       {:error, reason} ->

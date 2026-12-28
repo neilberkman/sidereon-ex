@@ -55,6 +55,8 @@ defmodule Sidereon.Constellation do
 
   @type visible_error ::
           {:invalid_satellites, invalid_satellites()}
+          | {:satellite, non_neg_integer(), detailed_pass_error()}
+          | detailed_pass_error()
           | {:nif_error, String.t()}
           | {:invalid_option, atom()}
 
@@ -93,6 +95,13 @@ defmodule Sidereon.Constellation do
   @type detailed_fleet_pass :: %{
           satellite_index: non_neg_integer(),
           value: %{catalog_number: String.t() | nil, passes: [Pass.t()]} | nil,
+          error: detailed_pass_error() | nil
+        }
+
+  @type detailed_visible_satellite :: %{
+          satellite_index: non_neg_integer(),
+          value: visible_satellite() | nil,
+          degraded: :before_coverage | :after_coverage | nil,
           error: detailed_pass_error() | nil
         }
 
@@ -182,8 +191,11 @@ defmodule Sidereon.Constellation do
   @doc """
   Find satellites visible from a ground station at a given time.
 
-  Returns satellites above `min_elevation` degrees, sorted by elevation
-  (highest first).
+  Returns satellites at or above `:min_elevation` degrees, sorted by elevation
+  (highest first). A satellite without a position at that time, such as one whose
+  elements SGP4 refuses or one that decayed, is the error of the call,
+  `{:error, {:satellite, satellite_index, reason}}`, named as in `passes/5` if several
+  fail. `visible_from_detailed/4` keeps the other satellites.
 
   ## Options
 
@@ -203,13 +215,48 @@ defmodule Sidereon.Constellation do
           {:ok, [visible_satellite()]} | {:error, visible_error()}
   @option_keys [:min_elevation, :opsmode]
   def visible_from(%__MODULE__{} = constellation, station, datetime, opts \\ []) do
-    min_el = Keyword.get(opts, :min_elevation, CoreDefaults.get(:passes, :min_elevation))
+    with {:ok, {outcomes, _degraded}} <- visible_outcomes(constellation, station, datetime, opts) do
+      # Refused elements come before a satellite that decayed, as in `passes/5`.
+      failed = for {{:error, reason}, index} <- Enum.with_index(outcomes), do: {:satellite, index, reason}
+      decayed? = &match?({:satellite, _index, {:sgp4, _code}}, &1)
 
-    with {:ok, opsmode} <- validate_opsmode(SGP4.opsmode_option(opts)),
-         {:ok, elements_maps} <- constellation_elements_maps(constellation),
-         {:ok, visible_terms} <-
-           visible_with_elements(elements_maps, station, datetime, min_el, opsmode) do
-      {:ok, Enum.map(visible_terms, &decode_visible/1)}
+      case Enum.reject(failed, decayed?) ++ failed do
+        [] ->
+          visible = for {:ok, row} when row != nil <- outcomes, do: decode_visible(row)
+          {:ok, Enum.sort_by(visible, & &1.elevation, :desc)}
+
+        [first | _] ->
+          {:error, first}
+      end
+    end
+  end
+
+  @doc """
+  Tell for every satellite whether it is visible from a ground station at a given time.
+
+  Returns one map for each satellite, in the order of the constellation. `:value` holds
+  the satellite as in `visible_from/4`, or `nil` for one below `:min_elevation`, and
+  `:error` the reason why a satellite has no position at that time.
+
+  Accepts the options of `visible_from/4` plus `:validity`: `:strict` (default) refuses
+  an instant outside the UT1 table with
+  `{:error, {:ut1_outside_coverage, :before_coverage | :after_coverage}}`, and
+  `:permissive` uses the long-term UT1 there and states the side in `:degraded`.
+  """
+  @spec visible_from_detailed(t(), map(), DateTime.t(), keyword()) ::
+          {:ok, [detailed_visible_satellite()]} | {:error, visible_error()}
+  @option_keys [:min_elevation, :opsmode, :validity]
+  def visible_from_detailed(%__MODULE__{} = constellation, station, datetime, opts \\ []) do
+    with {:ok, {outcomes, degraded}} <- visible_outcomes(constellation, station, datetime, opts) do
+      outcomes
+      |> Enum.with_index(fn
+        {:ok, row}, index ->
+          %{satellite_index: index, value: row && decode_visible(row), degraded: degraded, error: nil}
+
+        {:error, reason}, index ->
+          %{satellite_index: index, value: nil, degraded: nil, error: reason}
+      end)
+      |> then(&{:ok, &1})
     end
   end
 
@@ -828,17 +875,27 @@ defmodule Sidereon.Constellation do
     end
   end
 
-  defp visible_with_elements(elements_maps, station, datetime, min_el, opsmode) do
-    NIF.constellation_visible(
-      elements_maps,
-      station.latitude,
-      station.longitude,
-      station.altitude_m,
-      UtcDateTime.to_nif_tuple(datetime),
-      min_el,
-      opsmode
-    )
-    |> NativeResult.wrap_value()
+  defp visible_outcomes(constellation, station, datetime, opts) do
+    min_elevation = Keyword.get(opts, :min_elevation, CoreDefaults.get(:passes, :min_elevation))
+    validity = Keyword.get(opts, :validity, CoreDefaults.get(:time_tables, :validity))
+
+    with {:ok, opsmode} <- validate_opsmode(SGP4.opsmode_option(opts)),
+         {:ok, min_elevation} <-
+           Numbers.finite_float(min_elevation, on_error: fn _ -> {:invalid_option, :min_elevation} end),
+         {:ok, validity} <-
+           Terms.member(validity, [:strict, :permissive], fn _ -> {:invalid_option, :validity} end),
+         {:ok, elements_maps} <- constellation_elements_maps(constellation) do
+      NIF.constellation_visible(
+        elements_maps,
+        station.latitude,
+        station.longitude,
+        station.altitude_m,
+        UtcDateTime.to_nif_tuple(datetime),
+        min_elevation,
+        opsmode,
+        validity
+      )
+    end
   rescue
     e in ErlangError -> {:error, {:nif_error, Exception.message(e)}}
   end

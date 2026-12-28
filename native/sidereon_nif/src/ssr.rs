@@ -15,7 +15,7 @@ use sidereon_core::GnssSatelliteId;
 
 use crate::broadcast::BroadcastResource;
 use crate::errors;
-use crate::time::{ExactEpochQueryResource, ExactEpochResource};
+use crate::time::ExactEpochQueryResource;
 
 pub struct SsrStoreResource {
     pub store: Mutex<SsrCorrectionStore>,
@@ -760,76 +760,6 @@ fn ssr_velocity_selected_at_epoch_query<'a>(
         )
             .encode(env)),
     }
-}
-
-#[rustler::nif(schedule = "DirtyCpu")]
-#[allow(clippy::too_many_arguments)]
-fn spp_solve_ssr_exact<'a>(
-    env: Env<'a>,
-    broadcast: ResourceArc<BroadcastResource>,
-    store: ResourceArc<SsrStoreResource>,
-    receive_epoch: ResourceArc<ExactEpochResource>,
-    observations: Vec<(String, f64)>,
-    t_rx_second_of_day_s: f64,
-    day_of_year: f64,
-    initial_guess: (f64, f64, f64, f64),
-    apply_iono: bool,
-    apply_tropo: bool,
-    alpha: (f64, f64, f64, f64),
-    beta: (f64, f64, f64, f64),
-    pressure_hpa: f64,
-    temperature_k: f64,
-    relative_humidity: f64,
-    with_geodetic: bool,
-    robust: Term<'a>,
-    max_pdop: Term<'a>,
-    coarse_search_seeds: Term<'a>,
-    glonass_channels: Term<'a>,
-    pseudorange_code: Term<'a>,
-    qzss_clock: Term<'a>,
-    troposphere_model: Term<'a>,
-    ionosphere: crate::spp::BroadcastIonosphereTerm,
-    fallback_to_broadcast: bool,
-    regional_providers: Vec<u16>,
-    size_policy: String,
-) -> NifResult<Term<'a>> {
-    let pseudorange_code = crate::spp::decode_pseudorange_code(pseudorange_code)?;
-    let qzss_clock = crate::spp::decode_qzss_clock(qzss_clock)?;
-    let troposphere_model = crate::spp::decode_troposphere_model(troposphere_model)?;
-    let robust = crate::spp::decode_robust(robust)?;
-    let policy = crate::spp::decode_policy(max_pdop, coarse_search_seeds)?;
-    let mut inputs = crate::spp::build_solve_inputs(
-        observations,
-        receive_epoch.epoch.j2000_seconds(),
-        t_rx_second_of_day_s,
-        day_of_year,
-        initial_guess,
-        apply_iono,
-        apply_tropo,
-        alpha,
-        beta,
-        pressure_hpa,
-        temperature_k,
-        relative_humidity,
-        robust,
-    )?;
-    crate::spp::set_models(&mut inputs, qzss_clock, troposphere_model);
-    inputs.glonass_channels = crate::spp::decode_glonass_channels(glonass_channels)?;
-    inputs.pseudorange_code = pseudorange_code;
-    let arithmetic = crate::spp::set_broadcast_ionosphere(&mut inputs, &broadcast, ionosphere, 0)?;
-    let size_policy = correction_size_policy(&size_policy)?;
-    let store = lock_store(&store)?;
-    let source = SsrCorrectedEphemeris::new(&broadcast.store, &store)
-        .with_fallback(fallback_policy(fallback_to_broadcast, regional_providers))
-        .with_correction_size_policy(size_policy);
-    Ok(crate::spp::solve_exact_to_term(
-        env,
-        &crate::spp::with_nequick_arithmetic(&source, arithmetic),
-        inputs,
-        receive_epoch.epoch,
-        with_geodetic,
-        policy,
-    ))
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]

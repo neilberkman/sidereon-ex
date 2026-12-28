@@ -348,6 +348,7 @@ fn default_tca() -> Value {
     })
 }
 
+// The file holds the values of core 4.16.0 for this section, whose defaults differ.
 fn raim_for_solution_section(ctx: &Context) -> Value {
     let read = |name| std::fs::read_to_string(ctx.fixtures.join(name)).unwrap();
     let obs =

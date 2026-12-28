@@ -96,7 +96,11 @@ defmodule Sidereon.CoverageTest do
   end
 
   test "checked mask and counts use inclusive elevations and reject ragged counts" do
-    grid = [[{:ok, {10.0, 5.0, 100.0}}, :error], [{:ok, {20.0, 4.0, 200.0}}, {:ok, {30.0, 6.0, 300.0}}]]
+    grid = [
+      [{:ok, {10.0, 5.0, 100.0}}, {:ok, {15.0, -3.0, 150.0}}],
+      [{:ok, {20.0, 4.0, 200.0}}, {:ok, {30.0, 6.0, 300.0}}]
+    ]
+
     assert {:ok, [[true, false], [false, true]]} = Sidereon.Coverage.try_visible_mask(grid, 5.0)
     assert {:ok, [1, 1]} = Sidereon.Coverage.try_access_counts(grid, 5.0)
 
@@ -104,5 +108,35 @@ defmodule Sidereon.CoverageTest do
              Sidereon.Coverage.try_access_counts([hd(grid), []], 5.0)
 
     assert {:ok, [[true, false], []]} = Sidereon.Coverage.try_visible_mask([hd(grid), []], 5.0)
+  end
+
+  test "a cell without a look angle fails the mask and the counts" do
+    refused = {:error, {:init, {:sgp4, 6}}}
+    seen = {:ok, {10.0, 5.0, 100.0}}
+
+    for call <- [&Sidereon.Coverage.try_visible_mask/2, &Sidereon.Coverage.try_access_counts/2] do
+      assert {:error, {:invalid_input, "cell", "input cell is an error"}} = call.([[seen, :error]], 0.0)
+      assert call.([[seen], [refused]], 0.0) == refused
+    end
+  end
+
+  test "station coverage keeps the satellites beside one that fails" do
+    refused = {:error, {:init, {:sgp4, 6}}}
+    low = {:ok, {15.0, -3.0, 150.0}}
+    seen = {:ok, {10.0, 5.0, 100.0}}
+    high = {:ok, {30.0, 60.0, 300.0}}
+
+    assert Coverage.station_coverage([[seen, low, :error], [high, refused, refused]], 5.0) ==
+             {:ok,
+              [
+                %{visible: 2, max_elevation_deg: 60.0, failed: []},
+                %{visible: 0, max_elevation_deg: -3.0, failed: [{1, {:init, {:sgp4, 6}}}]},
+                %{visible: 0, max_elevation_deg: nil, failed: [{0, nil}, {1, {:init, {:sgp4, 6}}}]}
+              ]}
+
+    assert Coverage.station_coverage([], 5.0) == {:ok, []}
+
+    assert {:error, {:invalid_input, "grid", "rows must have equal length"}} =
+             Coverage.station_coverage([[seen, low], []], 5.0)
   end
 end

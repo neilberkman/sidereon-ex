@@ -242,7 +242,7 @@ defmodule Sidereon.GnssPositioningExtensionsTest do
             {SBAS.CorrectedEphemeris.new(nav, sbas, "BAD"), ~r/GNSS system letter/},
             {SBAS.CorrectedEphemeris.new(nav, sbas, "S120", mode: "bad"), ~r/SBAS solve mode/},
             {SBAS.CorrectedEphemeris.new(nav, sbas, "S120", mode: :bad), ~r/invalid_sbas_mode/},
-            {%SSR.CorrectedEphemeris{broadcast: :bad, store: ssr}, ~r/expected a Broadcast, SP3, or RinexSppSource/}
+            {%SSR.CorrectedEphemeris{broadcast: :bad, store: ssr}, ~r/expected an ephemeris source/}
           ] do
         assert_raise ArgumentError, message, fn ->
           SPP.rinex_spp_receive_time_scale(RinexSppSource.new(source))

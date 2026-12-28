@@ -2,9 +2,7 @@
 //! least-squares PVT solve.
 //!
 //! This module is **pure glue**: it decodes Erlang terms into the crate's
-//! [`SolveInputs`], drives the shared [`estimate`] selector under the reference
-//! strategy, and encodes the
-//! [`ReceiverSolution`] back. No transmit-time iteration, no least-squares
+//! [`SolveInputs`], calls the solve and encodes the [`ReceiverSolution`] back. No transmit-time iteration, no least-squares
 //! numerics, no atmospheric
 //! model, and no frame conversion lives here; those are the crate's
 //! responsibility. The SP3 product is reused from the [`Sp3Resource`] handle the
@@ -18,27 +16,23 @@
 
 use sidereon_core::astro::time::{DegradeReason, TimeScales};
 use sidereon_core::atmosphere::ionosphere::{GalileoNequickCoeffs, NequickGArithmetic};
-use sidereon_core::positioning::{QzssClock, TroposphereModel};
-use sidereon_core::sbas::SbasIonoGrid;
 use sidereon_core::Error as CoreError;
 use sidereon_core::{
     ephemeris::Sp3,
-    estimation::{
-        estimate, EstimateError, EstimateInput, EstimateOptions, EstimateOutput, StrategyId,
-    },
     positioning::{
         solve_rtklib, solve_spp_batch_parallel, solve_spp_batch_serial,
         solve_spp_from_rinex_obs as core_solve_spp_from_rinex_obs,
-        solve_with_doppler_velocity_with_policy, solve_with_fallback_with_options,
-        solve_with_placement_pseudoranges_and_policy,
-        spp_inputs_from_rinex_obs as core_spp_inputs_from_rinex_obs, BroadcastReason, Corrections,
-        DopplerEarthRotation, DopplerObservation, DopplerVelocityOptions, EphemerisSource,
-        FallbackOptions, FallbackPolicyError, FixSource, KlobucharCoeffs, NequickGArithmeticSource,
-        Observation, PseudorangeCode, ReceiverSolution, RejectionReason, RinexSppAssemblySource,
-        RinexSppEpochInputs, RinexSppEpochSolution, RinexSppError, RinexSppOptions, RobustConfig,
+        solve_with_doppler_velocity_with_policy, solve_with_exact_epoch_and_policy,
+        solve_with_fallback_with_options, solve_with_placement_pseudoranges_and_policy,
+        solve_with_policy, spp_inputs_from_rinex_obs as core_spp_inputs_from_rinex_obs,
+        AppliedIonosphere, BroadcastReason, Corrections, DopplerEarthRotation, DopplerObservation,
+        DopplerVelocityOptions, EphemerisSource, ExactSolveInputs, FallbackOptions,
+        FallbackPolicyError, FixSource, GalileoIonosphereModel, KlobucharCoeffs, Observation,
+        PseudorangeCode, QzssClock, ReceiverSolution, RejectionReason, RinexSppAssemblySource,
+        RinexSppEpochInputs, RinexSppEpochSolution, RinexSppError, RinexSppOptions,
         RtklibFaultExclusion, RtklibSppError, RtklibSppOptions, RtklibSppSolution, SolveInputs,
         SolvePolicy, SolvePolicyError, SourcedSolution, SppDopplerSolution, SppError,
-        SppPlacementOptions, SurfaceMet,
+        SppPlacementOptions, SurfaceMet, TroposphereModel,
     },
     quality::{RaimSolution, SolutionValidationError, SolutionValidationOptions},
     staleness::StalenessPolicy,
@@ -47,7 +41,13 @@ use sidereon_core::{
 };
 
 use crate::broadcast::BroadcastResource;
+use crate::ephemeris_source::with_source;
 use crate::geometry_quality::geometry_quality_to_term;
+use crate::solve_inputs::{
+    klobuchar_coeffs, robust_config, with_nequick_arithmetic, GalileoModelTerm, InputsRefusal,
+    KlobucharPair, NequickArithmeticTerm, Prepared, PseudorangeCodeTerm, QzssClockTerm, RobustTerm,
+    SolveInputsTerm, TroposphereModelTerm,
+};
 use crate::staleness::{metadata_term, selection_error_term};
 use rustler::types::atom;
 use rustler::types::tuple::make_tuple;
@@ -55,7 +55,7 @@ use rustler::{Encoder, Env, Error, NifResult, ResourceArc, Term};
 
 use crate::rinex_obs::RinexObsResource;
 use crate::sp3::Sp3Resource;
-use crate::time::{ExactEpochResource, RtklibEpochResource};
+use crate::time::RtklibEpochResource;
 use sidereon_core::rinex::observations::{ObsEpochTime, SignalPolicy};
 use std::collections::{BTreeMap, BTreeSet};
 use std::str::FromStr;
@@ -157,6 +157,18 @@ pub(crate) fn least_squares_error_term_from_core<'a>(
     least_squares_error_term(env, &reason)
 }
 
+/// The reason for an input that the solve needs and nothing states, where it has a name of
+/// its own.
+fn missing_input_name(field: &str, kind: &str) -> Option<&'static str> {
+    match (field, kind) {
+        ("broadcast group delay for the selected code", "missing") => {
+            Some("missing_broadcast_group_delay")
+        }
+        ("klobuchar", "missing") => Some("missing_klobuchar_coefficients"),
+        _ => None,
+    }
+}
+
 impl SppErrorReason {
     /// The atom name the Elixir wrapper destructures as the error reason. These
     /// strings are the public contract (`Sidereon.GNSS.Positioning.solve/4`), so a
@@ -216,9 +228,10 @@ pub(crate) fn spp_error_reason_term<'a>(env: Env<'a>, e: &SppError) -> Term<'a> 
     let reason = spp_error_reason(e);
     let tag = atom_from(env, reason.atom_name());
     match reason {
-        SppErrorReason::InvalidInput { field, kind } => {
-            (tag, field.as_str(), kind.as_str()).encode(env)
-        }
+        SppErrorReason::InvalidInput { field, kind } => match missing_input_name(&field, &kind) {
+            Some(name) => atom_from(env, name),
+            None => (tag, field.as_str(), kind.as_str()).encode(env),
+        },
         SppErrorReason::TooFewSatellites { used, required } => (tag, used, required).encode(env),
         SppErrorReason::SingularGeometry { cause } => {
             (tag, least_squares_error_term(env, &cause)).encode(env)
@@ -238,17 +251,10 @@ pub(crate) fn spp_error_term<'a>(env: Env<'a>, e: &SppError) -> Term<'a> {
     let reason = spp_error_reason(e);
     let tag = atom_from(env, reason.atom_name());
     match reason {
-        SppErrorReason::InvalidInput { field, kind } => {
-            if field == "broadcast group delay for the selected code" && kind == "missing" {
-                (
-                    atom::error(),
-                    atom_from(env, "missing_broadcast_group_delay"),
-                )
-                    .encode(env)
-            } else {
-                (atom::error(), tag).encode(env)
-            }
-        }
+        SppErrorReason::InvalidInput { field, kind } => match missing_input_name(&field, &kind) {
+            Some(name) => (atom::error(), atom_from(env, name)).encode(env),
+            None => (atom::error(), tag).encode(env),
+        },
         SppErrorReason::TooFewSatellites { used, required } => {
             (atom::error(), tag, used, required).encode(env)
         }
@@ -360,7 +366,8 @@ pub(crate) fn atom_from<'a>(env: Env<'a>, name: &str) -> Term<'a> {
 ///   used_count, ["G", ...], redundancy,
 ///   raim_checkable,
 ///   geometry_quality,                    # observability diagnostics
-///   ut1_degraded},                       # nil | :before_coverage | :after_coverage
+///   ut1_degraded,                        # nil | :before_coverage | :after_coverage
+///   [{"G", :gps_klobuchar}, ...]},      # ionosphere model of each used system
 ///  [{"G", clock_s}, {"E", clock_s}],     # per-system receiver clocks, seconds
 ///  [{"G", tdop}, {"E", tdop}],           # per-system TDOP, ascending system order
 ///  rx_clock_drift_s_s | nil,             # populated by SPP+Doppler solves
@@ -369,7 +376,8 @@ pub(crate) fn atom_from<'a>(env: Env<'a>, name: &str) -> Term<'a> {
 ///  [effective_weight, ...],              # inverse variances, used_sats order
 ///  {gdop, pdop, hdop, vdop, tdop} | nil, # RTKLIB single-clock DOP
 ///  [{"G01", estpos_res_m}, ...] | nil,   # last pre-update estpos residuals
-///  ["G01", ...]}                         # used satellites with an extrapolated state
+///  ["G01", ...],                         # used satellites with an extrapolated state
+///  residual_rms_m}
 /// ```
 pub(crate) fn encode_solution<'a>(env: Env<'a>, sol: &ReceiverSolution) -> Term<'a> {
     (atom::ok(), encode_solution_body(env, sol)).encode(env)
@@ -377,6 +385,19 @@ pub(crate) fn encode_solution<'a>(env: Env<'a>, sol: &ReceiverSolution) -> Term<
 
 fn non_finite_pseudorange_name() -> &'static str {
     "non_finite_pseudorange"
+}
+
+fn applied_ionosphere_name(model: AppliedIonosphere) -> &'static str {
+    match model {
+        AppliedIonosphere::GpsKlobuchar => "gps_klobuchar",
+        AppliedIonosphere::BeidouKlobuchar => "beidou_klobuchar",
+        AppliedIonosphere::NequickG => "nequick_g",
+        AppliedIonosphere::QzssWideAreaKlobuchar => "qzss_wide_area_klobuchar",
+        AppliedIonosphere::QzssJapanAreaKlobuchar => "qzss_japan_area_klobuchar",
+        AppliedIonosphere::NavicKlobuchar => "navic_klobuchar",
+        AppliedIonosphere::SbasGrid => "sbas_grid",
+        _ => "other",
+    }
 }
 
 /// The fixed-arity solution body tuple, WITHOUT the `{:ok, _}` wrapper. Shared by
@@ -486,6 +507,16 @@ pub(crate) fn encode_solution_body<'a>(env: Env<'a>, sol: &ReceiverSolution) -> 
                 Some(reason) => crate::errors::degrade_reason_atom(reason).encode(env),
                 None => atom::nil().encode(env),
             },
+            sol.ionosphere_models
+                .iter()
+                .map(|(system, model)| {
+                    (
+                        system.letter().to_string(),
+                        atom_from(env, applied_ionosphere_name(*model)),
+                    )
+                })
+                .collect::<Vec<_>>()
+                .encode(env),
         ],
     );
 
@@ -523,6 +554,7 @@ pub(crate) fn encode_solution_body<'a>(env: Env<'a>, sol: &ReceiverSolution) -> 
                 .encode(env),
             estpos_residuals.encode(env),
             crate::errors::sat_names(&sol.extrapolated_sats).encode(env),
+            sidereon_core::positioning::residual_rms(&sol.residuals_m).encode(env),
         ],
     )
 }
@@ -630,82 +662,12 @@ fn encode_spp_doppler_solution<'a>(env: Env<'a>, solution: &SppDopplerSolution) 
         .encode(env)
 }
 
-/// Solve single-point positioning for one receive epoch against a loaded SP3
-/// handle.
-///
-/// Dirty-CPU: the transmit-time iteration and trust-region least-squares solve
-/// are unbounded relative to the 1 ms NIF budget. `observations` is a list of
-/// `{sat_token, pseudorange_m}` pairs where `sat_token` is the canonical
-/// SP3/RINEX id string (e.g. `"G01"`); the system letter and PRN are parsed via
-/// [`GnssSystem::from_letter`]. The three epoch scalars, the four-element initial
-/// guess `[x_m, y_m, z_m, b_m]`, the correction toggles, the Klobuchar
-/// alpha/beta coefficient tuples, and the surface meteorology are forwarded
-/// verbatim into [`SolveInputs`]; no domain math happens here.
-///
-/// Returns `{:ok, solution}` (see [`encode_solution`]) or `{:error, reason}`
-/// where `reason` is the mapped [`SppError`] atom.
-/// Decode the opt-in Huber robust-reweighting argument. `nil` (the off path)
-/// decodes to `None`, byte-identical to the static elevation-weighted solve. A
-/// `{huber_k, scale_floor_m, max_outer}` tuple decodes to a [`RobustConfig`];
-/// the outer-loop position step tolerance is left at the crate default. This is
-/// the only place the boundary touches the robust path, so the off path is a
-/// straight `None`.
 pub(crate) fn is_nil(term: Term<'_>) -> bool {
     term.is_atom()
         && term
             .atom_to_string()
             .map(|name| name == "nil")
             .unwrap_or(false)
-}
-
-pub(crate) fn decode_robust(term: Term<'_>) -> NifResult<Option<RobustConfig>> {
-    if term.is_atom() {
-        // The only valid atom is `nil` (off). Any other atom is a contract error.
-        let name: String = term.atom_to_string().unwrap_or_default();
-        if name == "nil" {
-            return Ok(None);
-        }
-        return Err(Error::Term(Box::new(format!(
-            "robust must be nil or {{k, sigma, max_iter[, outer_tol_m]}}, got atom {name:?}"
-        ))));
-    }
-    if let Ok((huber_k, scale_floor_m, max_outer, outer_tol_m)) =
-        term.decode::<(f64, f64, u64, f64)>()
-    {
-        return Ok(Some(
-            RobustConfig::default()
-                .with_huber_k(huber_k)
-                .with_scale_floor_m(scale_floor_m)
-                .with_max_outer(max_outer as usize)
-                .with_outer_tol_m(outer_tol_m),
-        ));
-    }
-    let (huber_k, scale_floor_m, max_outer): (f64, f64, u64) = term.decode()?;
-    Ok(Some(
-        RobustConfig::default()
-            .with_huber_k(huber_k)
-            .with_scale_floor_m(scale_floor_m)
-            .with_max_outer(max_outer as usize),
-    ))
-}
-
-/// Decode the GLONASS FDMA channel map. The Elixir wrapper passes the public
-/// `%{slot => channel}` map as a list of `{slot, channel}` pairs (the codebase
-/// idiom for map arguments; see the RAIM `weights` and DGNSS `corrections`
-/// boundaries), so the term decodes as `Vec<(u8, i8)>` and collects into the
-/// core's [`BTreeMap<u8, i8>`]. An empty list yields an empty map, leaving every
-/// non-GLONASS solve bit-identical. Channel-range validity ([-7, +6]) is the
-/// crate's concern: with the ionosphere requested, an observed GLONASS
-/// satellite with no channel or a channel outside the allocation is left out of
-/// the solve and reported in `rejected_sats` as
-/// `RejectionReason::IonosphereCarrierUnresolved`, not a boundary rejection.
-pub(crate) fn decode_glonass_channels(term: Term<'_>) -> NifResult<BTreeMap<u8, i8>> {
-    let pairs: Vec<(u8, i8)> = term.decode().map_err(|_| {
-        Error::Term(Box::new(
-            "glonass_channels must be a list of {slot, channel} integer pairs",
-        ))
-    })?;
-    Ok(pairs.into_iter().collect())
 }
 
 fn decode_optional_f64(term: Term<'_>, name: &'static str) -> NifResult<Option<f64>> {
@@ -717,178 +679,33 @@ fn decode_optional_f64(term: Term<'_>, name: &'static str) -> NifResult<Option<f
         .map_err(|_| Error::Term(Box::new(format!("{name} must be nil or a float"))))
 }
 
-fn decode_optional_usize(term: Term<'_>, name: &'static str) -> NifResult<Option<usize>> {
-    if is_nil(term) {
-        return Ok(None);
-    }
-    let value = term.decode::<i64>().map_err(|_| {
-        Error::Term(Box::new(format!(
-            "{name} must be nil or a non-negative integer"
-        )))
-    })?;
-    if value < 0 {
-        return Err(Error::Term(Box::new(format!(
-            "{name} must be nil or a non-negative integer"
-        ))));
-    }
-    Ok(Some(value as usize))
-}
-
 pub(crate) fn decode_policy(
-    max_pdop: Term<'_>,
-    coarse_search_seeds: Term<'_>,
+    limits: Term<'_>,
+    coarse_search_seeds: Option<usize>,
 ) -> NifResult<SolvePolicy> {
     Ok(SolvePolicy::default()
-        .with_validation(decode_solution_limits(max_pdop)?)
-        .with_coarse_search_seeds(decode_optional_usize(
-            coarse_search_seeds,
-            "coarse_search_seeds",
-        )?))
+        .with_validation(decode_solution_limits(limits)?)
+        .with_coarse_search_seeds(coarse_search_seeds))
 }
 
 /// The limits of a solution as `{max_pdop, max_gdop, min_radius, max_radius, max_rms}`, `nil` for
-/// one that is not stated, or the PDOP limit alone.
-pub(crate) fn decode_solution_limits(max_pdop: Term<'_>) -> NifResult<SolutionValidationOptions> {
+/// one that is not stated.
+pub(crate) fn decode_solution_limits(limits: Term<'_>) -> NifResult<SolutionValidationOptions> {
+    let (pdop, gdop, min_radius, max_radius, max_rms): (Term, Term, Term, Term, Term) =
+        limits.decode()?;
     let mut validation = SolutionValidationOptions::default();
-    if let Ok((pdop, gdop, min_radius, max_radius, max_rms)) =
-        max_pdop.decode::<(Term, Term, Term, Term, Term)>()
-    {
-        validation.max_pdop = decode_optional_f64(pdop, "max_pdop")?;
-        validation.max_gdop = decode_optional_f64(gdop, "max_gdop")?;
-        if let Some(value) = decode_optional_f64(min_radius, "min_plausible_radius_m")? {
-            validation.min_plausible_radius_m = value;
-        }
-        if let Some(value) = decode_optional_f64(max_radius, "max_plausible_radius_m")? {
-            validation.max_plausible_radius_m = value;
-        }
-        if let Some(value) = decode_optional_f64(max_rms, "max_converged_residual_rms_m")? {
-            validation.max_converged_residual_rms_m = value;
-        }
-    } else if let Ok((pdop, gdop)) = max_pdop.decode::<(Term, Term)>() {
-        validation.max_pdop = decode_optional_f64(pdop, "max_pdop")?;
-        validation.max_gdop = decode_optional_f64(gdop, "max_gdop")?;
-    } else {
-        validation.max_pdop = decode_optional_f64(max_pdop, "max_pdop")?;
+    validation.max_pdop = decode_optional_f64(pdop, "max_pdop")?;
+    validation.max_gdop = decode_optional_f64(gdop, "max_gdop")?;
+    if let Some(value) = decode_optional_f64(min_radius, "min_plausible_radius_m")? {
+        validation.min_plausible_radius_m = value;
+    }
+    if let Some(value) = decode_optional_f64(max_radius, "max_plausible_radius_m")? {
+        validation.max_plausible_radius_m = value;
+    }
+    if let Some(value) = decode_optional_f64(max_rms, "max_converged_residual_rms_m")? {
+        validation.max_converged_residual_rms_m = value;
     }
     Ok(validation)
-}
-
-/// The `:nequick_g_arithmetic` option.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, rustler::NifUnitEnum)]
-pub(crate) enum NequickArithmeticTerm {
-    Exact,
-    Fast,
-}
-
-impl From<NequickArithmeticTerm> for NequickGArithmetic {
-    fn from(term: NequickArithmeticTerm) -> Self {
-        match term {
-            NequickArithmeticTerm::Exact => Self::Exact,
-            NequickArithmeticTerm::Fast => Self::Fast,
-        }
-    }
-}
-
-/// The ionosphere options of a broadcast solve: the BeiDou coefficients of the
-/// caller, and the arithmetic of NeQuick-G where Galileo uses that model.
-#[derive(Debug, Clone, Copy, rustler::NifTuple)]
-pub(crate) struct BroadcastIonosphereTerm {
-    beidou_klobuchar: Option<KlobucharPair>,
-    nequick: Option<NequickArithmeticTerm>,
-}
-
-type KlobucharPair = ((f64, f64, f64, f64), (f64, f64, f64, f64));
-
-fn klobuchar_coeffs(((a0, a1, a2, a3), (b0, b1, b2, b3)): KlobucharPair) -> KlobucharCoeffs {
-    KlobucharCoeffs {
-        alpha: [a0, a1, a2, a3],
-        beta: [b0, b1, b2, b3],
-    }
-}
-
-/// `source` with the NeQuick-G arithmetic of the caller.
-pub(crate) fn with_nequick_arithmetic<S: ?Sized>(
-    source: &S,
-    arithmetic: NequickGArithmetic,
-) -> NequickGArithmeticSource<'_, S> {
-    NequickGArithmeticSource::new(source, arithmetic)
-}
-
-pub(crate) struct ExtraIonoModels {
-    pub(crate) beidou_klobuchar: Option<KlobucharCoeffs>,
-    pub(crate) galileo_nequick: Option<GalileoNequickCoeffs>,
-    pub(crate) sbas_iono: Option<SbasIonoGrid>,
-    pub(crate) nequick_g_arithmetic: NequickGArithmetic,
-}
-
-pub(crate) fn decode_extra_iono(term: Term<'_>) -> NifResult<ExtraIonoModels> {
-    rustler::atoms! {
-        invalid_option,
-        beidou_klobuchar,
-        galileo_nequick,
-        sbas_iono_grid,
-    }
-    if is_nil(term) {
-        return Ok(ExtraIonoModels {
-            beidou_klobuchar: None,
-            galileo_nequick: None,
-            sbas_iono: None,
-            nequick_g_arithmetic: NequickGArithmetic::default(),
-        });
-    }
-    let (beidou_term, galileo_term, sbas_term, arithmetic): (
-        Term,
-        Term,
-        Term,
-        NequickArithmeticTerm,
-    ) = term.decode()?;
-    let beidou_klobuchar = if is_nil(beidou_term) {
-        None
-    } else {
-        let pair: KlobucharPair = beidou_term
-            .decode()
-            .map_err(|_| Error::Term(Box::new((invalid_option(), beidou_klobuchar()))))?;
-        Some(klobuchar_coeffs(pair))
-    };
-    let galileo_nequick = if is_nil(galileo_term) {
-        None
-    } else {
-        let (ai0, ai1, ai2): (f64, f64, f64) = galileo_term
-            .decode()
-            .map_err(|_| Error::Term(Box::new((invalid_option(), galileo_nequick()))))?;
-        Some(GalileoNequickCoeffs { ai0, ai1, ai2 })
-    };
-    let sbas_iono = if is_nil(sbas_term) {
-        None
-    } else {
-        let grid = sbas_term
-            .decode::<ResourceArc<crate::sbas::SbasIonoGridResource>>()
-            .map_err(|_| Error::Term(Box::new((invalid_option(), sbas_iono_grid()))))?;
-        Some(grid.grid.clone())
-    };
-    Ok(ExtraIonoModels {
-        beidou_klobuchar,
-        galileo_nequick,
-        sbas_iono,
-        nequick_g_arithmetic: arithmetic.into(),
-    })
-}
-
-/// Set the coefficients of an SP3 solve and return the arithmetic for its source.
-pub(crate) fn apply_extra_iono(
-    inputs: &mut SolveInputs,
-    extra: ExtraIonoModels,
-) -> NequickGArithmetic {
-    if extra.beidou_klobuchar.is_some() {
-        inputs.beidou_klobuchar = extra.beidou_klobuchar;
-    }
-    if extra.galileo_nequick.is_some() {
-        inputs.galileo_nequick = extra.galileo_nequick;
-    }
-    if extra.sbas_iono.is_some() {
-        inputs.sbas_iono = extra.sbas_iono;
-    }
-    extra.nequick_g_arithmetic
 }
 
 fn decode_optional_tuple4(term: Term<'_>, name: &'static str) -> NifResult<Option<[f64; 4]>> {
@@ -903,24 +720,23 @@ fn decode_optional_tuple4(term: Term<'_>, name: &'static str) -> NifResult<Optio
     Ok(Some([tuple.0, tuple.1, tuple.2, tuple.3]))
 }
 
-fn decode_signal_policy(version: f64, codes: Term<'_>) -> NifResult<SignalPolicy> {
+/// `default` with the stated preference lists. A system without one keeps its default.
+fn decode_signal_policy(default: SignalPolicy, codes: Term<'_>) -> NifResult<SignalPolicy> {
     if is_nil(codes) {
-        return SignalPolicy::default_for(version).map_err(crate::errors::invalid_input);
+        return Ok(default);
     }
-
-    let pairs: Vec<(String, Vec<String>)> = codes.decode().map_err(|_| {
-        Error::Term(Box::new(
-            "codes must be nil or a list of {system_letter, [code]} pairs",
-        ))
-    })?;
-    let mut policy = SignalPolicy {
-        codes: BTreeMap::new(),
-    };
-    for (letter, selected_codes) in pairs {
-        let system = system_from_letter(&letter)?;
-        policy.codes.insert(system, selected_codes);
+    let invalid = || Error::Term(Box::new(crate::errors::invalid_codes()));
+    let pairs: Vec<(String, Vec<String>)> = codes.decode().map_err(|_| invalid())?;
+    let mut stated = BTreeMap::new();
+    for (letter, selected) in pairs {
+        if stated
+            .insert(system_from_letter(&letter)?, selected)
+            .is_some()
+        {
+            return Err(invalid());
+        }
     }
-    Ok(policy)
+    default.with_codes(stated).map_err(|_| invalid())
 }
 
 fn decode_satellite_set(satellites: Vec<String>) -> NifResult<BTreeSet<GnssSatelliteId>> {
@@ -941,61 +757,70 @@ struct AssemblyOptions<'a> {
     apply_tropo: bool,
     initial_guess: Term<'a>,
     satellites: Option<Vec<String>>,
-    pressure_hpa: f64,
-    temperature_k: f64,
-    relative_humidity: f64,
-    robust: Term<'a>,
-    qzss_clock: Term<'a>,
-    troposphere_model: Term<'a>,
-    galileo_ionosphere: Term<'a>,
+    met: (f64, f64, f64),
+    robust: Option<RobustTerm>,
+    qzss_clock: QzssClockTerm,
+    troposphere_model: TroposphereModelTerm,
+    galileo_ionosphere: GalileoModelTerm,
+    nequick_g_arithmetic: NequickArithmeticTerm,
 }
 
-fn decode_rinex_spp_options(version: f64, args: AssemblyOptions<'_>) -> NifResult<RinexSppOptions> {
-    use sidereon_core::positioning::GalileoIonosphereModel;
-    let AssemblyOptions {
-        codes,
-        apply_iono,
-        apply_tropo,
-        initial_guess,
-        satellites,
-        pressure_hpa,
-        temperature_k,
-        relative_humidity,
-        robust,
-        qzss_clock,
-        troposphere_model,
-        galileo_ionosphere,
-    } = args;
-    let (qzss_clock, troposphere_model) = decode_models(qzss_clock, troposphere_model)?;
-    let model = match galileo_ionosphere.atom_to_string()?.as_str() {
-        "gps_klobuchar" => GalileoIonosphereModel::GpsKlobuchar,
-        "nequick_g" => GalileoIonosphereModel::NequickG,
-        "nequick_g_fast" => GalileoIonosphereModel::NequickGFast,
-        _ => return Err(Error::BadArg),
-    };
-    let mut options = RinexSppOptions::new(decode_signal_policy(version, codes)?)
-        .with_galileo_ionosphere(model)
-        .with_corrections(Corrections {
-            ionosphere: apply_iono,
-            troposphere: apply_tropo,
-        })
-        .with_surface_met(SurfaceMet {
-            pressure_hpa,
-            temperature_k,
-            relative_humidity,
-        })
-        .with_robust(decode_robust(robust)?)
-        .with_qzss_clock(qzss_clock)
-        .with_troposphere_model(troposphere_model);
-
-    if let Some(initial_guess) = decode_optional_tuple4(initial_guess, "initial_guess")? {
-        options = options.with_initial_guess(initial_guess);
-    }
-    if let Some(satellites) = satellites {
-        options = options.with_satellites(decode_satellite_set(satellites)?);
+impl AssemblyOptions<'_> {
+    fn arithmetic(&self) -> NequickGArithmetic {
+        self.nequick_g_arithmetic.into()
     }
 
-    Ok(options)
+    /// Whether an arithmetic of NeQuick-G is stated that depends on the coefficients of the
+    /// product: without any it would change nothing.
+    fn arithmetic_needs_coefficients(&self) -> bool {
+        self.apply_iono
+            && self.nequick_g_arithmetic == NequickArithmeticTerm::Fast
+            && self.galileo_ionosphere == GalileoModelTerm::Broadcast
+    }
+
+    fn decode(self, default_codes: SignalPolicy) -> NifResult<RinexSppOptions> {
+        let (pressure_hpa, temperature_k, relative_humidity) = self.met;
+        let mut options = RinexSppOptions::new(decode_signal_policy(default_codes, self.codes)?)
+            .with_galileo_ionosphere(match self.galileo_ionosphere {
+                GalileoModelTerm::Broadcast => GalileoIonosphereModel::Broadcast,
+                GalileoModelTerm::GpsKlobuchar => GalileoIonosphereModel::GpsKlobuchar,
+                GalileoModelTerm::NequickG => GalileoIonosphereModel::NequickG,
+            })
+            .with_corrections(Corrections {
+                ionosphere: self.apply_iono,
+                troposphere: self.apply_tropo,
+            })
+            .with_surface_met(SurfaceMet {
+                pressure_hpa,
+                temperature_k,
+                relative_humidity,
+            })
+            .with_robust(self.robust.map(robust_config))
+            .with_qzss_clock(self.qzss_clock.into())
+            .with_troposphere_model(self.troposphere_model.into());
+
+        if let Some(initial_guess) = decode_optional_tuple4(self.initial_guess, "initial_guess")? {
+            options = options.with_initial_guess(initial_guess);
+        }
+        if let Some(satellites) = self.satellites {
+            options = options.with_satellites(decode_satellite_set(satellites)?);
+        }
+        Ok(options)
+    }
+}
+
+/// The NeQuick-G coefficients in assembled inputs. `None` also where they state that Galileo
+/// takes the GPS set.
+fn assembled_galileo(inputs: &SolveInputs) -> Option<GalileoNequickCoeffs> {
+    inputs
+        .galileo_nequick
+        .filter(|coefficients| *coefficients != GalileoNequickCoeffs::USE_GPS_KLOBUCHAR)
+}
+
+/// An error that says that no epoch evaluates NeQuick-G.
+fn unused_arithmetic() -> Error {
+    rustler::atoms! { invalid_option, nequick_g_arithmetic }
+    Error::Term(Box::new((invalid_option(), nequick_g_arithmetic())))
 }
 
 fn obs_epoch_time_term<'a>(env: Env<'a>, epoch: ObsEpochTime) -> Term<'a> {
@@ -1044,12 +869,13 @@ fn rinex_spp_epoch_inputs_term<'a>(env: Env<'a>, epoch: &RinexSppEpochInputs) ->
             glonass_channels.encode(env),
             qzss_clock_name(epoch.inputs.qzss_clock).encode(env),
             troposphere_model_name(epoch.inputs.troposphere_model).encode(env),
-            epoch
-                .inputs
-                .galileo_nequick
+            assembled_galileo(&epoch.inputs)
                 .map(|gal| (gal.ai0, gal.ai1, gal.ai2))
                 .encode(env),
-            klobuchar_pair(&epoch.inputs.klobuchar).encode(env),
+            // Without coefficients in effect the solve is left to refuse or to find them.
+            (epoch.inputs.klobuchar != KlobucharCoeffs::UNSTATED)
+                .then(|| klobuchar_pair(&epoch.inputs.klobuchar))
+                .encode(env),
             epoch
                 .inputs
                 .beidou_klobuchar
@@ -1076,7 +902,7 @@ fn rinex_spp_epoch_inputs_term<'a>(env: Env<'a>, epoch: &RinexSppEpochInputs) ->
                     )
                 })
                 .encode(env),
-            pseudorange_code_name(epoch.inputs.pseudorange_code).encode(env),
+            pseudorange_code_term(epoch.inputs.pseudorange_code).encode(env),
             epoch
                 .inputs
                 .sbas_iono
@@ -1095,10 +921,10 @@ fn klobuchar_pair(coeffs: &KlobucharCoeffs) -> (Coefficients, Coefficients) {
     ((a0, a1, a2, a3), (b0, b1, b2, b3))
 }
 
-fn pseudorange_code_name(code: PseudorangeCode) -> rustler::Atom {
+fn pseudorange_code_term(code: PseudorangeCode) -> PseudorangeCodeTerm {
     match code {
-        PseudorangeCode::SingleFrequency => pseudorange_code_atoms::single_frequency(),
-        PseudorangeCode::IonosphereFree => pseudorange_code_atoms::ionosphere_free(),
+        PseudorangeCode::SingleFrequency => PseudorangeCodeTerm::SingleFrequency,
+        PseudorangeCode::IonosphereFree => PseudorangeCodeTerm::IonosphereFree,
     }
 }
 
@@ -1210,492 +1036,6 @@ fn rinex_spp_solution_terms<'a>(env: Env<'a>, epochs: &[RinexSppEpochSolution]) 
         .collect()
 }
 
-/// Decode the common SPP term arguments into a [`SolveInputs`]. Shared by the
-/// SP3-backed and broadcast-backed entry points, which differ only in the
-/// ephemeris source they pass to the solver.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn build_solve_inputs(
-    observations: Vec<(String, f64)>,
-    t_rx_j2000_s: f64,
-    t_rx_second_of_day_s: f64,
-    day_of_year: f64,
-    initial_guess: (f64, f64, f64, f64),
-    apply_iono: bool,
-    apply_tropo: bool,
-    alpha: (f64, f64, f64, f64),
-    beta: (f64, f64, f64, f64),
-    pressure_hpa: f64,
-    temperature_k: f64,
-    relative_humidity: f64,
-    robust: Option<RobustConfig>,
-) -> NifResult<SolveInputs> {
-    let mut obs = Vec::with_capacity(observations.len());
-    for (token, pseudorange_m) in &observations {
-        let (letter, rest) = token.split_at(token.char_indices().nth(1).map_or(0, |(i, _)| i));
-        let system = system_from_letter(letter)?;
-        let prn: u8 = rest
-            .parse()
-            .map_err(|_| Error::Term(Box::new(format!("bad satellite token {token:?}"))))?;
-        obs.push(Observation {
-            satellite_id: GnssSatelliteId::new(system, prn)
-                .map_err(crate::errors::invalid_input)?,
-            pseudorange_m: *pseudorange_m,
-        });
-    }
-
-    Ok(SolveInputs {
-        observations: obs,
-        t_rx_j2000_s,
-        t_rx_second_of_day_s,
-        day_of_year,
-        initial_guess: [
-            initial_guess.0,
-            initial_guess.1,
-            initial_guess.2,
-            initial_guess.3,
-        ],
-        corrections: Corrections {
-            ionosphere: apply_iono,
-            troposphere: apply_tropo,
-        },
-        klobuchar: KlobucharCoeffs {
-            alpha: [alpha.0, alpha.1, alpha.2, alpha.3],
-            beta: [beta.0, beta.1, beta.2, beta.3],
-        },
-        // Set by the broadcast path from the NAV header's BDSA/BDSB; the SP3 path
-        // (no broadcast ionosphere coefficients) leaves it None.
-        beidou_klobuchar: None,
-        // Galileo NeQuick-G coefficients come from a broadcast NAV header; the
-        // None fallback preserves the historical Klobuchar path bit-identically.
-        galileo_nequick: None,
-        sbas_iono: None,
-        // GLONASS FDMA channel map; empty by default (no GLONASS observation, or
-        // ionosphere off). The SPP entry points set it from the caller-supplied
-        // %{slot => channel} map via `decode_glonass_channels`; every non-GLONASS
-        // solve stays bit-identical to the empty-map path.
-        glonass_channels: BTreeMap::new(),
-        met: SurfaceMet {
-            pressure_hpa,
-            temperature_k,
-            relative_humidity,
-        },
-        qzss_clock: QzssClock::Gps,
-        troposphere_model: TroposphereModel::default(),
-        robust,
-        // Single-frequency code, the core default; entry points that expose
-        // `:pseudorange_code` set it after building the inputs.
-        pseudorange_code: PseudorangeCode::SingleFrequency,
-    })
-}
-
-rustler::atoms! {
-    missing_galileo_nequick_coefficients,
-}
-
-/// Set the ionosphere of a broadcast solve. BeiDou uses the stated coefficients, or
-/// else those of the navigation product in effect at reception, which the solve looks
-/// up. Galileo uses the caller's GPS Klobuchar coefficients unless NeQuick-G is
-/// selected by naming its arithmetic. Returns the arithmetic for the source of the
-/// solve.
-pub(crate) fn set_broadcast_ionosphere(
-    inputs: &mut SolveInputs,
-    nav: &BroadcastResource,
-    ionosphere: BroadcastIonosphereTerm,
-    epoch_index: usize,
-) -> NifResult<NequickGArithmetic> {
-    inputs.beidou_klobuchar = ionosphere.beidou_klobuchar.map(klobuchar_coeffs);
-    let nequick = ionosphere.nequick;
-    if nequick.is_some() && inputs.corrections.ionosphere {
-        let galileo = nav.store.iono_corrections_at(inputs.t_rx_j2000_s).galileo;
-        if galileo.is_none()
-            && inputs
-                .observations
-                .iter()
-                .any(|obs| obs.satellite_id.system == GnssSystem::Galileo)
-        {
-            return Err(Error::Term(Box::new((
-                missing_galileo_nequick_coefficients(),
-                epoch_index,
-            ))));
-        }
-        inputs.galileo_nequick = galileo;
-    }
-    Ok(nequick.map_or_else(NequickGArithmetic::default, Into::into))
-}
-
-pub(crate) fn decode_qzss_clock(term: Term<'_>) -> NifResult<QzssClock> {
-    decode_qzss_clock_name(&term.atom_to_string()?)
-}
-
-fn decode_qzss_clock_name(name: &str) -> NifResult<QzssClock> {
-    match name {
-        "gps" => Ok(QzssClock::Gps),
-        "separate" => Ok(QzssClock::Separate),
-        _ => Err(Error::Term(Box::new(
-            "qzss_clock must be :gps or :separate",
-        ))),
-    }
-}
-
-pub(crate) fn decode_troposphere_model(term: Term<'_>) -> NifResult<TroposphereModel> {
-    decode_troposphere_model_name(&term.atom_to_string()?)
-}
-
-fn decode_troposphere_model_name(name: &str) -> NifResult<TroposphereModel> {
-    match name {
-        "rtklib" => Ok(TroposphereModel::Rtklib),
-        "saastamoinen_niell" => Ok(TroposphereModel::SaastamoinenNiell),
-        _ => Err(Error::Term(Box::new(
-            "troposphere_model must be :rtklib or :saastamoinen_niell",
-        ))),
-    }
-}
-
-pub(crate) fn decode_models(
-    qzss_clock: Term<'_>,
-    troposphere_model: Term<'_>,
-) -> NifResult<(QzssClock, TroposphereModel)> {
-    Ok((
-        decode_qzss_clock(qzss_clock)?,
-        decode_troposphere_model(troposphere_model)?,
-    ))
-}
-
-pub(crate) fn set_models(
-    inputs: &mut SolveInputs,
-    qzss_clock: QzssClock,
-    troposphere_model: TroposphereModel,
-) {
-    inputs.qzss_clock = qzss_clock;
-    inputs.troposphere_model = troposphere_model;
-}
-
-/// Decode the `:pseudorange_code` option: `:single_frequency`, whose
-/// pseudoranges take the broadcast single-frequency group delay, or
-/// `:ionosphere_free`, which takes none.
-pub(crate) fn decode_pseudorange_code(term: Term<'_>) -> NifResult<PseudorangeCode> {
-    match term.atom_to_string()?.as_str() {
-        "single_frequency" => Ok(PseudorangeCode::SingleFrequency),
-        "ionosphere_free" => Ok(PseudorangeCode::IonosphereFree),
-        other => Err(Error::Term(Box::new(format!(
-            "pseudorange_code must be :single_frequency or :ionosphere_free, got {other}"
-        )))),
-    }
-}
-
-mod pseudorange_code_atoms {
-    rustler::atoms! {
-        single_frequency,
-        ionosphere_free,
-    }
-}
-
-pub(crate) fn pseudorange_code_from_atom(atom: rustler::Atom) -> NifResult<PseudorangeCode> {
-    if atom == pseudorange_code_atoms::single_frequency() {
-        Ok(PseudorangeCode::SingleFrequency)
-    } else if atom == pseudorange_code_atoms::ionosphere_free() {
-        Ok(PseudorangeCode::IonosphereFree)
-    } else {
-        Err(Error::Term(Box::new(
-            "pseudorange_code must be :single_frequency or :ionosphere_free",
-        )))
-    }
-}
-
-/// Run the solve against any ephemeris source and encode the result term.
-pub(crate) fn solve_to_term<'a>(
-    env: Env<'a>,
-    eph: &dyn EphemerisSource,
-    inputs: &SolveInputs,
-    with_geodetic: bool,
-    policy: SolvePolicy,
-) -> Term<'a> {
-    let options = EstimateOptions::new(StrategyId::spp_reference());
-    match estimate(
-        EstimateInput::Spp {
-            eph,
-            inputs,
-            with_geodetic,
-            policy,
-        },
-        options,
-    ) {
-        Ok(EstimateOutput::Spp(sol)) => encode_solution(env, &sol),
-        Err(EstimateError::Spp(e)) => solve_policy_error_term(env, &e),
-        Ok(_) | Err(_) => {
-            unreachable!("an SPP input yields an SPP solution or an SPP error")
-        }
-    }
-}
-
-pub(crate) fn solve_exact_to_term<'a>(
-    env: Env<'a>,
-    ephemeris: &dyn EphemerisSource,
-    mut inputs: SolveInputs,
-    receive_epoch: sidereon_core::astro::time::ExactEpoch,
-    with_geodetic: bool,
-    policy: SolvePolicy,
-) -> Term<'a> {
-    inputs.t_rx_j2000_s = receive_epoch.j2000_seconds();
-    let exact_inputs = sidereon_core::positioning::ExactSolveInputs {
-        inputs,
-        receive_epoch,
-    };
-    match sidereon_core::positioning::solve_with_exact_epoch_and_policy(
-        ephemeris,
-        &exact_inputs,
-        with_geodetic,
-        policy,
-    ) {
-        Ok(solution) => encode_solution(env, &solution),
-        Err(error) => solve_policy_error_term(env, &error),
-    }
-}
-
-#[rustler::nif(schedule = "DirtyCpu")]
-#[allow(clippy::too_many_arguments)]
-fn spp_solve<'a>(
-    env: Env<'a>,
-    handle: ResourceArc<Sp3Resource>,
-    observations: Vec<(String, f64)>,
-    t_rx_j2000_s: f64,
-    t_rx_second_of_day_s: f64,
-    day_of_year: f64,
-    initial_guess: (f64, f64, f64, f64),
-    apply_iono: bool,
-    apply_tropo: bool,
-    alpha: (f64, f64, f64, f64),
-    beta: (f64, f64, f64, f64),
-    pressure_hpa: f64,
-    temperature_k: f64,
-    relative_humidity: f64,
-    with_geodetic: bool,
-    robust: Term<'a>,
-    max_pdop: Term<'a>,
-    coarse_search_seeds: Term<'a>,
-    glonass_channels: Term<'a>,
-    pseudorange_code: Term<'a>,
-    qzss_clock: Term<'a>,
-    troposphere_model: Term<'a>,
-    extra_iono: Term<'a>,
-) -> NifResult<Term<'a>> {
-    let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
-    let models = decode_models(qzss_clock, troposphere_model)?;
-    let robust = decode_robust(robust)?;
-    let policy = decode_policy(max_pdop, coarse_search_seeds)?;
-    let glonass_channels = decode_glonass_channels(glonass_channels)?;
-    let extra_iono = decode_extra_iono(extra_iono)?;
-    let mut inputs = build_solve_inputs(
-        observations,
-        t_rx_j2000_s,
-        t_rx_second_of_day_s,
-        day_of_year,
-        initial_guess,
-        apply_iono,
-        apply_tropo,
-        alpha,
-        beta,
-        pressure_hpa,
-        temperature_k,
-        relative_humidity,
-        robust,
-    )?;
-    set_models(&mut inputs, models.0, models.1);
-    inputs.glonass_channels = glonass_channels;
-    inputs.pseudorange_code = pseudorange_code;
-    let arithmetic = apply_extra_iono(&mut inputs, extra_iono);
-    Ok(solve_to_term(
-        env,
-        &with_nequick_arithmetic(&handle.sp3, arithmetic),
-        &inputs,
-        with_geodetic,
-        policy,
-    ))
-}
-
-/// As [`spp_solve`] but against a parsed broadcast-navigation product
-/// ([`BroadcastResource`]) instead of an SP3 precise product.
-#[rustler::nif(schedule = "DirtyCpu")]
-#[allow(clippy::too_many_arguments)]
-fn spp_solve_broadcast<'a>(
-    env: Env<'a>,
-    handle: ResourceArc<BroadcastResource>,
-    observations: Vec<(String, f64)>,
-    t_rx_j2000_s: f64,
-    t_rx_second_of_day_s: f64,
-    day_of_year: f64,
-    initial_guess: (f64, f64, f64, f64),
-    apply_iono: bool,
-    apply_tropo: bool,
-    alpha: (f64, f64, f64, f64),
-    beta: (f64, f64, f64, f64),
-    pressure_hpa: f64,
-    temperature_k: f64,
-    relative_humidity: f64,
-    with_geodetic: bool,
-    robust: Term<'a>,
-    max_pdop: Term<'a>,
-    coarse_search_seeds: Term<'a>,
-    glonass_channels: Term<'a>,
-    pseudorange_code: Term<'a>,
-    qzss_clock: Term<'a>,
-    troposphere_model: Term<'a>,
-    ionosphere: BroadcastIonosphereTerm,
-) -> NifResult<Term<'a>> {
-    let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
-    let models = decode_models(qzss_clock, troposphere_model)?;
-    let robust = decode_robust(robust)?;
-    let policy = decode_policy(max_pdop, coarse_search_seeds)?;
-    let glonass_channels = decode_glonass_channels(glonass_channels)?;
-    let mut inputs = build_solve_inputs(
-        observations,
-        t_rx_j2000_s,
-        t_rx_second_of_day_s,
-        day_of_year,
-        initial_guess,
-        apply_iono,
-        apply_tropo,
-        alpha,
-        beta,
-        pressure_hpa,
-        temperature_k,
-        relative_humidity,
-        robust,
-    )?;
-    set_models(&mut inputs, models.0, models.1);
-    inputs.glonass_channels = glonass_channels;
-    inputs.pseudorange_code = pseudorange_code;
-    let arithmetic = set_broadcast_ionosphere(&mut inputs, &handle, ionosphere, 0)?;
-    Ok(solve_to_term(
-        env,
-        &with_nequick_arithmetic(&handle.store, arithmetic),
-        &inputs,
-        with_geodetic,
-        policy,
-    ))
-}
-
-#[rustler::nif(schedule = "DirtyCpu")]
-#[allow(clippy::too_many_arguments)]
-fn spp_solve_exact<'a>(
-    env: Env<'a>,
-    handle: ResourceArc<Sp3Resource>,
-    receive_epoch: ResourceArc<ExactEpochResource>,
-    observations: Vec<(String, f64)>,
-    t_rx_second_of_day_s: f64,
-    day_of_year: f64,
-    initial_guess: (f64, f64, f64, f64),
-    apply_iono: bool,
-    apply_tropo: bool,
-    alpha: (f64, f64, f64, f64),
-    beta: (f64, f64, f64, f64),
-    pressure_hpa: f64,
-    temperature_k: f64,
-    relative_humidity: f64,
-    with_geodetic: bool,
-    robust: Term<'a>,
-    max_pdop: Term<'a>,
-    coarse_search_seeds: Term<'a>,
-    glonass_channels: Term<'a>,
-    pseudorange_code: Term<'a>,
-    qzss_clock: Term<'a>,
-    troposphere_model: Term<'a>,
-    extra_iono: Term<'a>,
-) -> NifResult<Term<'a>> {
-    let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
-    let models = decode_models(qzss_clock, troposphere_model)?;
-    let robust = decode_robust(robust)?;
-    let policy = decode_policy(max_pdop, coarse_search_seeds)?;
-    let extra_iono = decode_extra_iono(extra_iono)?;
-    let mut inputs = build_solve_inputs(
-        observations,
-        receive_epoch.epoch.j2000_seconds(),
-        t_rx_second_of_day_s,
-        day_of_year,
-        initial_guess,
-        apply_iono,
-        apply_tropo,
-        alpha,
-        beta,
-        pressure_hpa,
-        temperature_k,
-        relative_humidity,
-        robust,
-    )?;
-    set_models(&mut inputs, models.0, models.1);
-    inputs.glonass_channels = decode_glonass_channels(glonass_channels)?;
-    inputs.pseudorange_code = pseudorange_code;
-    let arithmetic = apply_extra_iono(&mut inputs, extra_iono);
-    Ok(solve_exact_to_term(
-        env,
-        &with_nequick_arithmetic(&handle.sp3, arithmetic),
-        inputs,
-        receive_epoch.epoch,
-        with_geodetic,
-        policy,
-    ))
-}
-
-#[rustler::nif(schedule = "DirtyCpu")]
-#[allow(clippy::too_many_arguments)]
-fn spp_solve_broadcast_exact<'a>(
-    env: Env<'a>,
-    handle: ResourceArc<BroadcastResource>,
-    receive_epoch: ResourceArc<ExactEpochResource>,
-    observations: Vec<(String, f64)>,
-    t_rx_second_of_day_s: f64,
-    day_of_year: f64,
-    initial_guess: (f64, f64, f64, f64),
-    apply_iono: bool,
-    apply_tropo: bool,
-    alpha: (f64, f64, f64, f64),
-    beta: (f64, f64, f64, f64),
-    pressure_hpa: f64,
-    temperature_k: f64,
-    relative_humidity: f64,
-    with_geodetic: bool,
-    robust: Term<'a>,
-    max_pdop: Term<'a>,
-    coarse_search_seeds: Term<'a>,
-    glonass_channels: Term<'a>,
-    pseudorange_code: Term<'a>,
-    qzss_clock: Term<'a>,
-    troposphere_model: Term<'a>,
-    ionosphere: BroadcastIonosphereTerm,
-) -> NifResult<Term<'a>> {
-    let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
-    let models = decode_models(qzss_clock, troposphere_model)?;
-    let robust = decode_robust(robust)?;
-    let policy = decode_policy(max_pdop, coarse_search_seeds)?;
-    let mut inputs = build_solve_inputs(
-        observations,
-        receive_epoch.epoch.j2000_seconds(),
-        t_rx_second_of_day_s,
-        day_of_year,
-        initial_guess,
-        apply_iono,
-        apply_tropo,
-        alpha,
-        beta,
-        pressure_hpa,
-        temperature_k,
-        relative_humidity,
-        robust,
-    )?;
-    set_models(&mut inputs, models.0, models.1);
-    inputs.glonass_channels = decode_glonass_channels(glonass_channels)?;
-    inputs.pseudorange_code = pseudorange_code;
-    let arithmetic = set_broadcast_ionosphere(&mut inputs, &handle, ionosphere, 0)?;
-    Ok(solve_exact_to_term(
-        env,
-        &with_nequick_arithmetic(&handle.store, arithmetic),
-        inputs,
-        receive_epoch.epoch,
-        with_geodetic,
-        policy,
-    ))
-}
-
 fn decode_doppler_earth_rotation(term: Term<'_>) -> NifResult<DopplerEarthRotation> {
     let label = if let Ok(atom_str) = term.atom_to_string() {
         atom_str
@@ -1728,544 +1068,281 @@ fn decode_placement_map(entries: Vec<(String, f64)>) -> NifResult<BTreeMap<GnssS
     Ok(map)
 }
 
+/// Make the inputs over a source, or return the refusal as the result of the call.
+macro_rules! prepared {
+    ($env:expr, $inputs:expr, $source:expr) => {
+        match $inputs.over($source)? {
+            Ok(prepared) => prepared,
+            Err(refusal) => return Ok(refusal.result($env)),
+        }
+    };
+}
+pub(crate) use prepared;
+
+/// Solve one epoch over any ephemeris source, at the exact receive epoch where the inputs
+/// have one.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn spp_solve<'a>(
+    env: Env<'a>,
+    source: Term<'a>,
+    inputs: SolveInputsTerm<'a>,
+    with_geodetic: bool,
+    limits: Term<'a>,
+    coarse_search_seeds: Option<usize>,
+) -> NifResult<Term<'a>> {
+    let policy = decode_policy(limits, coarse_search_seeds)?;
+    with_source(source, |source| {
+        let Prepared {
+            inputs,
+            arithmetic,
+            receive_epoch,
+            ..
+        } = prepared!(env, inputs, &source);
+        let ephemeris = with_nequick_arithmetic(source.states, arithmetic);
+        let result = match receive_epoch {
+            Some(receive_epoch) => solve_with_exact_epoch_and_policy(
+                &ephemeris,
+                &ExactSolveInputs {
+                    inputs,
+                    receive_epoch,
+                },
+                with_geodetic,
+                policy,
+            ),
+            None => solve_with_policy(&ephemeris, &inputs, with_geodetic, policy),
+        };
+        Ok(solution_term(env, &result))
+    })
+}
+
+fn solution_term<'a>(
+    env: Env<'a>,
+    result: &Result<ReceiverSolution, SolvePolicyError>,
+) -> Term<'a> {
+    match result {
+        Ok(solution) => encode_solution(env, solution),
+        Err(error) => solve_policy_error_term(env, error),
+    }
+}
+
+/// Solve one epoch and the velocity from its Doppler shifts.
 #[rustler::nif(schedule = "DirtyCpu")]
 #[allow(clippy::too_many_arguments)]
 fn spp_solve_with_doppler<'a>(
     env: Env<'a>,
-    handle: ResourceArc<Sp3Resource>,
-    observations: Vec<(String, f64)>,
+    source: Term<'a>,
+    inputs: SolveInputsTerm<'a>,
     doppler_observations: Vec<DopplerObservationTerm>,
-    t_rx_j2000_s: f64,
-    t_rx_second_of_day_s: f64,
-    day_of_year: f64,
-    initial_guess: (f64, f64, f64, f64),
-    apply_iono: bool,
-    apply_tropo: bool,
-    alpha: (f64, f64, f64, f64),
-    beta: (f64, f64, f64, f64),
-    pressure_hpa: f64,
-    temperature_k: f64,
-    relative_humidity: f64,
-    with_geodetic: bool,
-    robust: Term<'a>,
-    glonass_channels: Term<'a>,
-    pseudorange_code: Term<'a>,
-    qzss_clock: Term<'a>,
-    troposphere_model: Term<'a>,
     earth_rotation: Term<'a>,
-    extra_iono: Term<'a>,
-    max_pdop: Term<'a>,
-    coarse_search_seeds: Term<'a>,
+    with_geodetic: bool,
+    limits: Term<'a>,
+    coarse_search_seeds: Option<usize>,
 ) -> NifResult<Term<'a>> {
-    let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
-    let models = decode_models(qzss_clock, troposphere_model)?;
-    let robust = decode_robust(robust)?;
-    let glonass_channels = decode_glonass_channels(glonass_channels)?;
-    let earth_rotation = decode_doppler_earth_rotation(earth_rotation)?;
-    let policy = decode_policy(max_pdop, coarse_search_seeds)?;
-    let extra_iono = decode_extra_iono(extra_iono)?;
-    let mut inputs = build_solve_inputs(
-        observations,
-        t_rx_j2000_s,
-        t_rx_second_of_day_s,
-        day_of_year,
-        initial_guess,
-        apply_iono,
-        apply_tropo,
-        alpha,
-        beta,
-        pressure_hpa,
-        temperature_k,
-        relative_humidity,
-        robust,
-    )?;
-    set_models(&mut inputs, models.0, models.1);
-    inputs.glonass_channels = glonass_channels;
-    inputs.pseudorange_code = pseudorange_code;
-    let arithmetic = apply_extra_iono(&mut inputs, extra_iono);
+    let options = DopplerVelocityOptions::default()
+        .with_earth_rotation(decode_doppler_earth_rotation(earth_rotation)?);
     let doppler_observations = decode_doppler_observations(doppler_observations)?;
-    let options = DopplerVelocityOptions::default().with_earth_rotation(earth_rotation);
-
-    Ok(
-        match solve_with_doppler_velocity_with_policy(
-            &with_nequick_arithmetic(&handle.sp3, arithmetic),
-            &inputs,
-            &doppler_observations,
-            with_geodetic,
-            options,
-            policy,
-        ) {
-            Ok(solution) => encode_spp_doppler_solution(env, &solution),
-            Err(error) => solve_policy_error_term(env, &error),
-        },
-    )
+    let policy = decode_policy(limits, coarse_search_seeds)?;
+    with_source(source, |source| {
+        let observable = source.observable()?;
+        let prepared = prepared!(env, inputs, &source);
+        Ok(
+            match solve_with_doppler_velocity_with_policy(
+                &with_nequick_arithmetic(observable, prepared.arithmetic),
+                &prepared.inputs,
+                &doppler_observations,
+                with_geodetic,
+                options,
+                policy,
+            ) {
+                Ok(solution) => encode_spp_doppler_solution(env, &solution),
+                Err(error) => solve_policy_error_term(env, &error),
+            },
+        )
+    })
 }
 
-#[rustler::nif(schedule = "DirtyCpu")]
-#[allow(clippy::too_many_arguments)]
-fn spp_solve_broadcast_with_doppler<'a>(
-    env: Env<'a>,
-    handle: ResourceArc<BroadcastResource>,
-    observations: Vec<(String, f64)>,
-    doppler_observations: Vec<DopplerObservationTerm>,
-    t_rx_j2000_s: f64,
-    t_rx_second_of_day_s: f64,
-    day_of_year: f64,
-    initial_guess: (f64, f64, f64, f64),
-    apply_iono: bool,
-    apply_tropo: bool,
-    alpha: (f64, f64, f64, f64),
-    beta: (f64, f64, f64, f64),
-    pressure_hpa: f64,
-    temperature_k: f64,
-    relative_humidity: f64,
-    with_geodetic: bool,
-    robust: Term<'a>,
-    glonass_channels: Term<'a>,
-    pseudorange_code: Term<'a>,
-    qzss_clock: Term<'a>,
-    troposphere_model: Term<'a>,
-    ionosphere: BroadcastIonosphereTerm,
-    earth_rotation: Term<'a>,
-    max_pdop: Term<'a>,
-    coarse_search_seeds: Term<'a>,
-) -> NifResult<Term<'a>> {
-    let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
-    let models = decode_models(qzss_clock, troposphere_model)?;
-    let robust = decode_robust(robust)?;
-    let glonass_channels = decode_glonass_channels(glonass_channels)?;
-    let earth_rotation = decode_doppler_earth_rotation(earth_rotation)?;
-    let policy = decode_policy(max_pdop, coarse_search_seeds)?;
-    let mut inputs = build_solve_inputs(
-        observations,
-        t_rx_j2000_s,
-        t_rx_second_of_day_s,
-        day_of_year,
-        initial_guess,
-        apply_iono,
-        apply_tropo,
-        alpha,
-        beta,
-        pressure_hpa,
-        temperature_k,
-        relative_humidity,
-        robust,
-    )?;
-    set_models(&mut inputs, models.0, models.1);
-    inputs.glonass_channels = glonass_channels;
-    inputs.pseudorange_code = pseudorange_code;
-    let arithmetic = set_broadcast_ionosphere(&mut inputs, &handle, ionosphere, 0)?;
-    let doppler_observations = decode_doppler_observations(doppler_observations)?;
-    let options = DopplerVelocityOptions::default().with_earth_rotation(earth_rotation);
-
-    Ok(
-        match solve_with_doppler_velocity_with_policy(
-            &with_nequick_arithmetic(&handle.store, arithmetic),
-            &inputs,
-            &doppler_observations,
-            with_geodetic,
-            options,
-            policy,
-        ) {
-            Ok(solution) => encode_spp_doppler_solution(env, &solution),
-            Err(error) => solve_policy_error_term(env, &error),
-        },
-    )
-}
-
+/// Solve one epoch whose satellites are placed with pseudoranges of their own.
 #[rustler::nif(schedule = "DirtyCpu")]
 #[allow(clippy::too_many_arguments)]
 fn spp_solve_with_placement<'a>(
     env: Env<'a>,
-    handle: ResourceArc<Sp3Resource>,
-    observations: Vec<(String, f64)>,
+    source: Term<'a>,
+    inputs: SolveInputsTerm<'a>,
     placement_pseudoranges: Vec<(String, f64)>,
     beidou_if_bias_corrected: bool,
-    t_rx_j2000_s: f64,
-    t_rx_second_of_day_s: f64,
-    day_of_year: f64,
-    initial_guess: (f64, f64, f64, f64),
-    apply_iono: bool,
-    apply_tropo: bool,
-    alpha: (f64, f64, f64, f64),
-    beta: (f64, f64, f64, f64),
-    pressure_hpa: f64,
-    temperature_k: f64,
-    relative_humidity: f64,
     with_geodetic: bool,
-    robust: Term<'a>,
-    glonass_channels: Term<'a>,
-    pseudorange_code: Term<'a>,
-    qzss_clock: Term<'a>,
-    troposphere_model: Term<'a>,
-    extra_iono: Term<'a>,
-    max_pdop: Term<'a>,
-    coarse_search_seeds: Term<'a>,
+    limits: Term<'a>,
+    coarse_search_seeds: Option<usize>,
 ) -> NifResult<Term<'a>> {
-    let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
-    let models = decode_models(qzss_clock, troposphere_model)?;
-    let robust = decode_robust(robust)?;
-    let glonass_channels = decode_glonass_channels(glonass_channels)?;
     let placement_map = decode_placement_map(placement_pseudoranges)?;
-    let policy = decode_policy(max_pdop, coarse_search_seeds)?;
-    let extra_iono = decode_extra_iono(extra_iono)?;
-    let mut inputs = build_solve_inputs(
-        observations,
-        t_rx_j2000_s,
-        t_rx_second_of_day_s,
-        day_of_year,
-        initial_guess,
-        apply_iono,
-        apply_tropo,
-        alpha,
-        beta,
-        pressure_hpa,
-        temperature_k,
-        relative_humidity,
-        robust,
-    )?;
-    set_models(&mut inputs, models.0, models.1);
-    inputs.glonass_channels = glonass_channels;
-    inputs.pseudorange_code = pseudorange_code;
-    let arithmetic = apply_extra_iono(&mut inputs, extra_iono);
     let placement = SppPlacementOptions::new(&placement_map)
         .with_beidou_if_bias_corrected(beidou_if_bias_corrected);
-    Ok(
-        match solve_with_placement_pseudoranges_and_policy(
-            &with_nequick_arithmetic(&handle.sp3, arithmetic),
-            &inputs,
-            placement,
-            with_geodetic,
-            policy,
-        ) {
-            Ok(solution) => encode_solution(env, &solution),
-            Err(error) => solve_policy_error_term(env, &error),
-        },
-    )
+    let policy = decode_policy(limits, coarse_search_seeds)?;
+    with_source(source, |source| {
+        let prepared = prepared!(env, inputs, &source);
+        Ok(solution_term(
+            env,
+            &solve_with_placement_pseudoranges_and_policy(
+                &with_nequick_arithmetic(source.states, prepared.arithmetic),
+                &prepared.inputs,
+                placement,
+                with_geodetic,
+                policy,
+            ),
+        ))
+    })
 }
 
+/// Solve independent epochs over one source, on the thread pool of the core or one after
+/// the other. Each element of the result is that of [`spp_solve`] for the epoch, bit for
+/// bit the same either way.
+///
+/// The threads cannot share a source with SBAS corrections, whose epochs are solved one after
+/// the other. A source has one arithmetic for NeQuick-G, so the epochs of each are one batch.
 #[rustler::nif(schedule = "DirtyCpu")]
 #[allow(clippy::too_many_arguments)]
-fn spp_solve_broadcast_with_placement<'a>(
+fn spp_solve_batch<'a>(
     env: Env<'a>,
-    handle: ResourceArc<BroadcastResource>,
-    observations: Vec<(String, f64)>,
-    placement_pseudoranges: Vec<(String, f64)>,
-    beidou_if_bias_corrected: bool,
-    t_rx_j2000_s: f64,
-    t_rx_second_of_day_s: f64,
-    day_of_year: f64,
-    initial_guess: (f64, f64, f64, f64),
-    apply_iono: bool,
-    apply_tropo: bool,
-    alpha: (f64, f64, f64, f64),
-    beta: (f64, f64, f64, f64),
-    pressure_hpa: f64,
-    temperature_k: f64,
-    relative_humidity: f64,
+    source: Term<'a>,
+    epochs: Vec<SolveInputsTerm<'a>>,
     with_geodetic: bool,
-    robust: Term<'a>,
-    glonass_channels: Term<'a>,
-    pseudorange_code: Term<'a>,
-    qzss_clock: Term<'a>,
-    troposphere_model: Term<'a>,
-    ionosphere: BroadcastIonosphereTerm,
-    max_pdop: Term<'a>,
-    coarse_search_seeds: Term<'a>,
-) -> NifResult<Term<'a>> {
-    let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
-    let models = decode_models(qzss_clock, troposphere_model)?;
-    let robust = decode_robust(robust)?;
-    let glonass_channels = decode_glonass_channels(glonass_channels)?;
-    let placement_map = decode_placement_map(placement_pseudoranges)?;
-    let policy = decode_policy(max_pdop, coarse_search_seeds)?;
-    let mut inputs = build_solve_inputs(
-        observations,
-        t_rx_j2000_s,
-        t_rx_second_of_day_s,
-        day_of_year,
-        initial_guess,
-        apply_iono,
-        apply_tropo,
-        alpha,
-        beta,
-        pressure_hpa,
-        temperature_k,
-        relative_humidity,
-        robust,
-    )?;
-    set_models(&mut inputs, models.0, models.1);
-    inputs.glonass_channels = glonass_channels;
-    inputs.pseudorange_code = pseudorange_code;
-    let arithmetic = set_broadcast_ionosphere(&mut inputs, &handle, ionosphere, 0)?;
-    let placement = SppPlacementOptions::new(&placement_map)
-        .with_beidou_if_bias_corrected(beidou_if_bias_corrected);
-    Ok(
-        match solve_with_placement_pseudoranges_and_policy(
-            &with_nequick_arithmetic(&handle.store, arithmetic),
-            &inputs,
-            placement,
-            with_geodetic,
-            policy,
-        ) {
-            Ok(solution) => encode_solution(env, &solution),
-            Err(error) => solve_policy_error_term(env, &error),
-        },
-    )
-}
-
-/// One epoch's solve inputs in a batch request, as the Elixir map the binding
-/// passes per element. The per-epoch varying data (observations, the three epoch
-/// scalars, the initial guess) and the per-epoch correction configuration cross
-/// together so a batch can mix configurations across epochs without the binding
-/// restricting the core capability. Decoded into a [`SolveInputs`] via the same
-/// [`build_solve_inputs`] glue the single-epoch entry points use.
-#[derive(Debug, Clone, rustler::NifMap)]
-struct BatchEpoch<'a> {
-    observations: Vec<(String, f64)>,
-    t_rx_j2000_s: f64,
-    t_rx_second_of_day_s: f64,
-    day_of_year: f64,
-    initial_guess: (f64, f64, f64, f64),
-    apply_iono: bool,
-    apply_tropo: bool,
-    alpha: (f64, f64, f64, f64),
-    beta: (f64, f64, f64, f64),
-    pressure_hpa: f64,
-    temperature_k: f64,
-    relative_humidity: f64,
-    glonass_channels: Vec<(u8, i8)>,
-    pseudorange_code: rustler::Atom,
-    qzss_clock: String,
-    troposphere_model: String,
-    extra_iono: Term<'a>,
-}
-
-impl<'a> BatchEpoch<'a> {
-    /// Turn one batch element into the core [`SolveInputs`], reusing the shared
-    /// observation/correction marshalling and threading the per-epoch GLONASS
-    /// channel map. The `robust` config is shared across the batch (the caller's
-    /// single batch-wide reweighting choice).
-    fn into_solve_inputs(
-        self,
-        robust: Option<RobustConfig>,
-    ) -> NifResult<(SolveInputs, NequickGArithmetic)> {
-        let extra_iono = decode_extra_iono(self.extra_iono)?;
-        let mut inputs = build_solve_inputs(
-            self.observations,
-            self.t_rx_j2000_s,
-            self.t_rx_second_of_day_s,
-            self.day_of_year,
-            self.initial_guess,
-            self.apply_iono,
-            self.apply_tropo,
-            self.alpha,
-            self.beta,
-            self.pressure_hpa,
-            self.temperature_k,
-            self.relative_humidity,
-            robust,
-        )?;
-        set_models(
-            &mut inputs,
-            decode_qzss_clock_name(&self.qzss_clock)?,
-            decode_troposphere_model_name(&self.troposphere_model)?,
-        );
-        inputs.glonass_channels = self.glonass_channels.into_iter().collect();
-        inputs.pseudorange_code = pseudorange_code_from_atom(self.pseudorange_code)?;
-        let arithmetic = apply_extra_iono(&mut inputs, extra_iono);
-        Ok((inputs, arithmetic))
-    }
-}
-
-/// Encode each per-epoch [`SolvePolicyError`]/[`ReceiverSolution`] result as the
-/// same `{:ok, body}` / `{:error, ..}` term the single-epoch entry points return,
-/// so the Elixir layer reuses its existing per-epoch decoder element-wise.
-fn encode_batch_results<'a>(
-    env: Env<'a>,
-    results: Vec<Result<ReceiverSolution, SolvePolicyError>>,
-) -> Term<'a> {
-    let terms: Vec<Term<'a>> = results
-        .iter()
-        .map(|result| match result {
-            Ok(sol) => encode_solution(env, sol),
-            Err(error) => solve_policy_error_term(env, error),
-        })
-        .collect();
-    terms.encode(env)
-}
-
-/// The epochs of a batch with the NeQuick-G arithmetic of each.
-type BatchInputs = Vec<(SolveInputs, NequickGArithmetic)>;
-
-/// Solve the epochs of each arithmetic as one batch, since a batch has one source,
-/// and return the results in request order. Each epoch is an independent solve, so
-/// the grouping does not change its result.
-fn solve_by_arithmetic<F>(
-    sp3: &Sp3,
-    inputs: BatchInputs,
-    solve: F,
-) -> Vec<Result<ReceiverSolution, SolvePolicyError>>
-where
-    F: Fn(
-        &NequickGArithmeticSource<'_, Sp3>,
-        &[SolveInputs],
-    ) -> Vec<Result<ReceiverSolution, SolvePolicyError>>,
-{
-    let mut results = Vec::with_capacity(inputs.len());
-    let (exact, fast): (Vec<_>, Vec<_>) = inputs
-        .into_iter()
-        .enumerate()
-        .partition(|(_, (_, arithmetic))| *arithmetic == NequickGArithmetic::Exact);
-    for (group, arithmetic) in [
-        (exact, NequickGArithmetic::Exact),
-        (fast, NequickGArithmetic::Fast),
-    ] {
-        let (indices, inputs): (Vec<_>, Vec<_>) = group
-            .into_iter()
-            .map(|(index, (inputs, _))| (index, inputs))
-            .unzip();
-        if !inputs.is_empty() {
-            let solved = solve(&with_nequick_arithmetic(sp3, arithmetic), &inputs);
-            results.extend(indices.into_iter().zip(solved));
+    limits: Term<'a>,
+    coarse_search_seeds: Option<usize>,
+    parallel: bool,
+) -> NifResult<Vec<Term<'a>>> {
+    let policy = decode_policy(limits, coarse_search_seeds)?;
+    with_source(source, |source| {
+        let mut results = Vec::with_capacity(epochs.len());
+        let mut groups: [(NequickGArithmetic, Vec<usize>, Vec<SolveInputs>); 2] = [
+            (NequickGArithmetic::Exact, Vec::new(), Vec::new()),
+            (NequickGArithmetic::Fast, Vec::new(), Vec::new()),
+        ];
+        for (index, epoch) in epochs.into_iter().enumerate() {
+            match epoch.over(&source)? {
+                Ok(prepared) => {
+                    let fast = prepared.arithmetic == NequickGArithmetic::Fast;
+                    let (_, indices, inputs) = &mut groups[usize::from(fast)];
+                    indices.push(index);
+                    inputs.push(prepared.inputs);
+                }
+                Err(refusal) => results.push((index, refusal.result(env))),
+            }
         }
+        for (arithmetic, indices, inputs) in groups {
+            let ephemeris = with_nequick_arithmetic(source.states, arithmetic);
+            let solved = match source.shared.filter(|_| parallel) {
+                Some(shared) => solve_spp_batch_parallel(
+                    &with_nequick_arithmetic(shared, arithmetic),
+                    &inputs,
+                    with_geodetic,
+                    policy,
+                ),
+                None => solve_spp_batch_serial(&ephemeris, &inputs, with_geodetic, policy),
+            };
+            results.extend(
+                indices
+                    .into_iter()
+                    .zip(solved.iter().map(|result| solution_term(env, result))),
+            );
+        }
+        results.sort_by_key(|(index, _)| *index);
+        Ok(results.into_iter().map(|(_, result)| result).collect())
+    })
+}
+
+/// The assembly of a parsed observation file over a source.
+struct AssembleFile<'a> {
+    obs: &'a sidereon_core::rinex::observations::ObservationFile,
+    options: &'a RinexSppOptions,
+}
+
+impl crate::ephemeris_source::RinexSppAssemblyOp<Result<Vec<RinexSppEpochInputs>, RinexSppError>>
+    for AssembleFile<'_>
+{
+    fn run<S>(self, source: &S) -> NifResult<Result<Vec<RinexSppEpochInputs>, RinexSppError>>
+    where
+        S: EphemerisSource + RinexSppAssemblySource,
+    {
+        Ok(core_spp_inputs_from_rinex_obs(
+            self.obs,
+            source,
+            self.options,
+        ))
     }
-    results.sort_by_key(|(index, _)| *index);
-    results.into_iter().map(|(_, result)| result).collect()
 }
 
-/// Decode the shared batch arguments common to the serial and parallel entry
-/// points into the per-epoch [`BatchInputs`] list and the shared [`SolvePolicy`].
-fn decode_batch<'a>(
-    epochs: Vec<BatchEpoch<'a>>,
-    robust: Term<'a>,
-    max_pdop: Term<'a>,
-    coarse_search_seeds: Term<'a>,
-) -> NifResult<(BatchInputs, SolvePolicy)> {
-    let robust = decode_robust(robust)?;
-    let policy = decode_policy(max_pdop, coarse_search_seeds)?;
-    let inputs = epochs
-        .into_iter()
-        .map(|epoch| epoch.into_solve_inputs(robust))
-        .collect::<NifResult<Vec<_>>>()?;
-    Ok((inputs, policy))
+fn any_galileo_coefficients(epochs: &[RinexSppEpochInputs]) -> bool {
+    epochs
+        .iter()
+        .any(|epoch| assembled_galileo(&epoch.inputs).is_some())
 }
 
-/// Solve a batch of independent SPP epochs against one shared SP3 handle,
-/// serially. Each element of the returned list is the standard single-epoch solve
-/// term (`{:ok, body}` or `{:error, ..}`) for the matching input epoch, in order.
+/// Assemble the epochs of an observation file into the inputs of position solves.
 ///
-/// Dirty-CPU: a batch is many unbounded trust-region solves. Pure glue over
-/// [`solve_spp_batch_serial`]; no solve numerics live here.
+/// Dirty-CPU: the assembly can walk a large file.
 #[rustler::nif(schedule = "DirtyCpu")]
-fn spp_solve_batch_serial<'a>(
-    env: Env<'a>,
-    handle: ResourceArc<Sp3Resource>,
-    epochs: Vec<BatchEpoch<'a>>,
-    with_geodetic: bool,
-    robust: Term<'a>,
-    max_pdop: Term<'a>,
-    coarse_search_seeds: Term<'a>,
-) -> NifResult<Term<'a>> {
-    let (inputs, policy) = decode_batch(epochs, robust, max_pdop, coarse_search_seeds)?;
-    let results = solve_by_arithmetic(&handle.sp3, inputs, |source, inputs| {
-        solve_spp_batch_serial(source, inputs, with_geodetic, policy)
-    });
-    Ok(encode_batch_results(env, results))
-}
-
-/// As [`spp_solve_batch_serial`] but fanning the independent per-epoch solves
-/// across the crate's rayon thread pool. Element `i` is byte-for-byte identical to
-/// the serial result (the core proves this); throughput scales with cores.
-///
-/// Dirty-CPU: a batch is many unbounded trust-region solves. Pure glue over
-/// [`solve_spp_batch_parallel`]; no solve numerics live here.
-#[rustler::nif(schedule = "DirtyCpu")]
-fn spp_solve_batch_parallel<'a>(
-    env: Env<'a>,
-    handle: ResourceArc<Sp3Resource>,
-    epochs: Vec<BatchEpoch<'a>>,
-    with_geodetic: bool,
-    robust: Term<'a>,
-    max_pdop: Term<'a>,
-    coarse_search_seeds: Term<'a>,
-) -> NifResult<Term<'a>> {
-    let (inputs, policy) = decode_batch(epochs, robust, max_pdop, coarse_search_seeds)?;
-    let results = solve_by_arithmetic(&handle.sp3, inputs, |source, inputs| {
-        solve_spp_batch_parallel(source, inputs, with_geodetic, policy)
-    });
-    Ok(encode_batch_results(env, results))
-}
-
-/// Assemble usable RINEX OBS epochs into SPP solve inputs using a broadcast NAV
-/// product for ephemerides, ionosphere metadata, and GLONASS channel context.
-///
-/// Dirty-CPU: RINEX assembly can walk large observation products. Pure glue over
-/// `sidereon::spp_inputs_from_rinex_obs`; no observation selection or solve
-/// logic lives here.
-#[rustler::nif(schedule = "DirtyCpu")]
-#[allow(clippy::too_many_arguments)]
 fn spp_inputs_from_rinex_obs<'a>(
     env: Env<'a>,
     source: Term<'a>,
     obs: ResourceArc<RinexObsResource>,
     assembly: AssemblyOptions<'a>,
 ) -> NifResult<Term<'a>> {
-    let options = decode_rinex_spp_options(obs.obs.header().version, assembly)?;
-    struct Op<'a> {
-        obs: &'a sidereon_core::rinex::observations::ObservationFile,
-        options: &'a RinexSppOptions,
-    }
-    impl
-        crate::ephemeris_source::RinexSppAssemblyOp<Result<Vec<RinexSppEpochInputs>, RinexSppError>>
-        for Op<'_>
-    {
-        fn run<S>(self, source: &S) -> NifResult<Result<Vec<RinexSppEpochInputs>, RinexSppError>>
-        where
-            S: EphemerisSource + RinexSppAssemblySource,
-        {
-            Ok(core_spp_inputs_from_rinex_obs(
-                self.obs,
-                source,
-                self.options,
-            ))
-        }
-    }
+    let arithmetic_needs_coefficients = assembly.arithmetic_needs_coefficients();
+    let options = assembly.decode(file_signal_policy(&obs)?)?;
     let result = crate::ephemeris_source::with_rinex_spp_assembly_source(
         source,
-        Op {
+        AssembleFile {
             obs: &obs.obs,
             options: &options,
         },
     )?;
     Ok(match result {
+        Ok(epochs) if arithmetic_needs_coefficients && !any_galileo_coefficients(&epochs) => {
+            return Err(unused_arithmetic())
+        }
         Ok(epochs) => (atom::ok(), rinex_spp_inputs_terms(env, &epochs)).encode(env),
         Err(error) => (atom::error(), rinex_spp_error_reason(env, error)).encode(env),
     })
 }
 
-/// Assemble RINEX OBS epochs and solve each one serially against a broadcast,
-/// SP3, or `RinexSppSource` ephemeris source. Per-epoch solve failures are
-/// returned in the result list.
+fn file_signal_policy(obs: &RinexObsResource) -> NifResult<SignalPolicy> {
+    SignalPolicy::default_for(obs.obs.header().version).map_err(crate::errors::invalid_input)
+}
+
+/// Assemble the epochs of an observation file and solve each. The result of an epoch that
+/// gives no fix is its error.
 ///
-/// Dirty-CPU: this is many independent SPP solves. Pure glue over
-/// `sidereon::solve_spp_from_rinex_obs`.
+/// Dirty-CPU: this is many independent solves.
 #[rustler::nif(schedule = "DirtyCpu")]
-#[allow(clippy::too_many_arguments)]
 fn solve_spp_from_rinex_obs<'a>(
     env: Env<'a>,
     source: Term<'a>,
     obs: ResourceArc<RinexObsResource>,
     assembly: AssemblyOptions<'a>,
     with_geodetic: bool,
-    max_pdop: Term<'a>,
-    coarse_search_seeds: Term<'a>,
+    limits: Term<'a>,
+    coarse_search_seeds: Option<usize>,
 ) -> NifResult<Term<'a>> {
-    let options = decode_rinex_spp_options(obs.obs.header().version, assembly)?;
-    let policy = decode_policy(max_pdop, coarse_search_seeds)?;
+    let arithmetic = assembly.arithmetic();
+    let arithmetic_needs_coefficients = assembly.arithmetic_needs_coefficients();
+    let options = assembly.decode(file_signal_policy(&obs)?)?;
+    let policy = decode_policy(limits, coarse_search_seeds)?;
+    if arithmetic_needs_coefficients {
+        let assembled = crate::ephemeris_source::with_rinex_spp_assembly_source(
+            source,
+            AssembleFile {
+                obs: &obs.obs,
+                options: &options,
+            },
+        )?;
+        if assembled.is_ok_and(|epochs| !any_galileo_coefficients(&epochs)) {
+            return Err(unused_arithmetic());
+        }
+    }
     struct Op<'a> {
         obs: &'a sidereon_core::rinex::observations::ObservationFile,
         options: &'a RinexSppOptions,
+        arithmetic: NequickGArithmetic,
         with_geodetic: bool,
         policy: SolvePolicy,
     }
@@ -2279,7 +1356,7 @@ fn solve_spp_from_rinex_obs<'a>(
             S: EphemerisSource + RinexSppAssemblySource,
         {
             Ok(core_solve_spp_from_rinex_obs(
-                source,
+                &with_nequick_arithmetic(source, self.arithmetic),
                 self.obs,
                 self.options,
                 self.with_geodetic,
@@ -2292,6 +1369,7 @@ fn solve_spp_from_rinex_obs<'a>(
         Op {
             obs: &obs.obs,
             options: &options,
+            arithmetic,
             with_geodetic,
             policy,
         },
@@ -2386,106 +1464,54 @@ fn fallback_error_term<'a>(env: Env<'a>, error: &FallbackPolicyError) -> Term<'a
     (atom::error(), reason).encode(env)
 }
 
-/// Solve preferring precise SP3 products and falling back to the broadcast
-/// product, reporting which source produced the fix and how stale it is.
+/// Solve preferring precise SP3 products and falling back to a second source,
+/// reporting which source produced the fix and how stale it is.
 ///
-/// The broadcast solve has inputs of its own: only a broadcast fix reads the
-/// coefficients of the navigation product.
+/// The second solve has inputs of its own, which state the same measurement. Both take the
+/// arithmetic of NeQuick-G of the precise inputs.
 #[rustler::nif(schedule = "DirtyCpu")]
 #[allow(clippy::too_many_arguments)]
 fn spp_solve_with_fallback<'a>(
     env: Env<'a>,
     precise: Vec<ResourceArc<Sp3Resource>>,
-    broadcast: ResourceArc<BroadcastResource>,
-    observations: Vec<(String, f64)>,
-    t_rx_j2000_s: f64,
-    t_rx_second_of_day_s: f64,
-    day_of_year: f64,
-    initial_guess: (f64, f64, f64, f64),
-    apply_iono: bool,
-    apply_tropo: bool,
-    alpha: (f64, f64, f64, f64),
-    beta: (f64, f64, f64, f64),
-    pressure_hpa: f64,
-    temperature_k: f64,
-    relative_humidity: f64,
-    with_geodetic: bool,
+    fallback: Term<'a>,
+    precise_inputs: SolveInputsTerm<'a>,
+    fallback_inputs: SolveInputsTerm<'a>,
     max_staleness_s: f64,
-    glonass_channels: Term<'a>,
-    pseudorange_code: Term<'a>,
-    qzss_clock: Term<'a>,
-    troposphere_model: Term<'a>,
-    ionosphere: BroadcastIonosphereTerm,
-    extra_iono: Term<'a>,
-    robust: Term<'a>,
-    max_pdop: Term<'a>,
-    coarse_search_seeds: Term<'a>,
+    with_geodetic: bool,
+    limits: Term<'a>,
+    coarse_search_seeds: Option<usize>,
 ) -> NifResult<Term<'a>> {
-    let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
-    let models = decode_models(qzss_clock, troposphere_model)?;
-    let glonass_channels = decode_glonass_channels(glonass_channels)?;
-    let extra_iono = decode_extra_iono(extra_iono)?;
-    let policy = decode_policy(max_pdop, coarse_search_seeds)?;
-    let mut inputs = build_solve_inputs(
-        observations,
-        t_rx_j2000_s,
-        t_rx_second_of_day_s,
-        day_of_year,
-        initial_guess,
-        apply_iono,
-        apply_tropo,
-        alpha,
-        beta,
-        pressure_hpa,
-        temperature_k,
-        relative_humidity,
-        decode_robust(robust)?,
-    )?;
-    set_models(&mut inputs, models.0, models.1);
-    inputs.glonass_channels = glonass_channels;
-    inputs.pseudorange_code = pseudorange_code;
-    let arithmetic = apply_extra_iono(&mut inputs, extra_iono);
-    let products: Vec<Sp3> = precise.iter().map(|h| h.sp3.clone()).collect();
-    let mut broadcast_inputs = inputs.clone();
-    broadcast_inputs.galileo_nequick = None;
-    broadcast_inputs.sbas_iono = None;
-    // Missing coefficients matter only where broadcast is solved on.
-    let (nav_arithmetic, nav_error) =
-        match set_broadcast_ionosphere(&mut broadcast_inputs, &broadcast, ionosphere, 0) {
-            Ok(value) => (value, None),
-            Err(error) => (arithmetic, Some(error)),
+    let policy = decode_policy(limits, coarse_search_seeds)?;
+    let products: Vec<Sp3> = precise.iter().map(|handle| handle.sp3.clone()).collect();
+    with_source(fallback, |source| {
+        // The core gives the precise solve the coefficients of the second source too, but
+        // the grid of a GEO belongs to the orbits and clocks corrected with it.
+        let (precise, second) = match (
+            precise_inputs.of_several(&source.without_grid())?,
+            fallback_inputs.of_several(&source)?,
+        ) {
+            (Ok(precise), Ok(second)) => (precise, second),
+            (Err(refusal), _) | (_, Err(refusal)) => return Ok(refusal.result(env)),
         };
-    // Both arithmetics come from the one option of the caller.
-    let arithmetic = if ionosphere.nequick.is_some() {
-        nav_arithmetic
-    } else {
-        arithmetic
-    };
-    let options = FallbackOptions::default()
-        .with_staleness(StalenessPolicy::seconds(max_staleness_s))
-        .with_geodetic(with_geodetic)
-        .with_policy(Some(policy))
-        .with_broadcast_inputs(Some(&broadcast_inputs));
-    let result = solve_with_fallback_with_options(
-        &products,
-        &with_nequick_arithmetic(&broadcast.store, arithmetic),
-        &inputs,
-        options,
-    );
-    let on_broadcast = matches!(
-        &result,
-        Ok(SourcedSolution {
-            source: FixSource::Broadcast(_),
-            ..
-        }) | Err(FallbackPolicyError::Broadcast(_))
-    );
-    match nav_error {
-        Some(error) if on_broadcast => return Err(error),
-        _ => {}
-    }
-    Ok(match result {
-        Ok(solution) => encode_sourced_solution(env, &solution),
-        Err(error) => fallback_error_term(env, &error),
+        if precise.unused_arithmetic && second.unused_arithmetic {
+            return Ok(InputsRefusal::UnusedArithmetic.result(env));
+        }
+        let options = FallbackOptions::default()
+            .with_staleness(StalenessPolicy::seconds(max_staleness_s))
+            .with_geodetic(with_geodetic)
+            .with_policy(Some(policy))
+            .with_broadcast_inputs(Some(&second.inputs));
+        let result = solve_with_fallback_with_options(
+            &products,
+            &with_nequick_arithmetic(source.states, precise.arithmetic),
+            &precise.inputs,
+            options,
+        );
+        Ok(match result {
+            Ok(solution) => encode_sourced_solution(env, &solution),
+            Err(error) => fallback_error_term(env, &error),
+        })
     })
 }
 
@@ -2519,15 +1545,15 @@ mod mapping_tests {
         ))
         .unwrap();
         let guess = &oracle["guess"];
-        let policy = SignalPolicy {
-            codes: [
+        let policy = SignalPolicy::default_for(obs.header().version)
+            .unwrap()
+            .with_codes([
                 (GnssSystem::Gps, vec!["C1C".into()]),
                 (GnssSystem::Glonass, vec!["C1C".into()]),
                 (GnssSystem::Galileo, vec!["C1C".into()]),
                 (GnssSystem::BeiDou, vec!["C2I".into()]),
-            ]
-            .into(),
-        };
+            ])
+            .unwrap();
         let options = RinexSppOptions::new(policy)
             .with_corrections(Corrections::IONO_TROPO)
             .with_initial_guess([
@@ -3163,9 +2189,8 @@ fn spp_solve_rtklib<'a>(
     initial_guess: (f64, f64, f64),
     apply_iono: bool,
     apply_tropo: bool,
-    alpha: (f64, f64, f64, f64),
-    beta: (f64, f64, f64, f64),
-    pseudorange_code: Term<'a>,
+    klobuchar: Option<KlobucharPair>,
+    pseudorange_code: PseudorangeCodeTerm,
     elevation_mask_rad: f64,
     fault_exclusion: Term<'a>,
 ) -> NifResult<Term<'a>> {
@@ -3182,7 +2207,6 @@ fn spp_solve_rtklib<'a>(
             ))
         }
     };
-    let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
     let mut parsed_obs = Vec::with_capacity(observations.len());
     for (sat_id, pseudorange_m) in observations {
         let sat = match GnssSatelliteId::from_str(&sat_id) {
@@ -3213,10 +2237,7 @@ fn spp_solve_rtklib<'a>(
             ionosphere: apply_iono,
             troposphere: apply_tropo,
         },
-        klobuchar: KlobucharCoeffs {
-            alpha: [alpha.0, alpha.1, alpha.2, alpha.3],
-            beta: [beta.0, beta.1, beta.2, beta.3],
-        },
+        klobuchar: klobuchar.map_or(KlobucharCoeffs::UNSTATED, klobuchar_coeffs),
         beidou_klobuchar: None,
         galileo_nequick: None,
         sbas_iono: None,
@@ -3224,7 +2245,7 @@ fn spp_solve_rtklib<'a>(
         met: SurfaceMet::default(),
         troposphere_model: TroposphereModel::default(),
         robust: None,
-        pseudorange_code,
+        pseudorange_code: pseudorange_code.into(),
         qzss_clock: QzssClock::default(),
     };
     let mut options = RtklibSppOptions::default();
@@ -3284,7 +2305,8 @@ fn spp_inputs_from_rtcm_msm<'a>(
         };
         epochs.insert((system_from_letter(&system)?, time), (seconds, epoch));
     }
-    let options = decode_rinex_spp_options(3.0, assembly)?;
+    let arithmetic_needs_coefficients = assembly.arithmetic_needs_coefficients();
+    let options = assembly.decode(SignalPolicy::rtcm_default())?;
     struct Op<'a> {
         checked: &'a [sidereon_core::rtcm::MsmMessage],
         options: &'a RinexSppOptions,
@@ -3320,6 +2342,13 @@ fn spp_inputs_from_rtcm_msm<'a>(
     )?;
     Ok(match result {
         Ok(epochs) => {
+            if arithmetic_needs_coefficients
+                && !epochs
+                    .iter()
+                    .any(|epoch| assembled_galileo(&epoch.inputs).is_some())
+            {
+                return Err(unused_arithmetic());
+            }
             let rows: Vec<_> = epochs
                 .into_iter()
                 .map(|epoch| {

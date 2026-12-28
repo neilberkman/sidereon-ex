@@ -11,14 +11,13 @@ defmodule Sidereon.GNSS.QC do
   use Sidereon.Validation.OptionKeys
 
   alias Sidereon.CoreDefaults
-  alias Sidereon.GNSS.Broadcast
+  alias Sidereon.GNSS.EphemerisSource
   alias Sidereon.GNSS.Positioning
   alias Sidereon.GNSS.Positioning.Decode
+  alias Sidereon.GNSS.Positioning.Inputs
   alias Sidereon.GNSS.Positioning.Solution
   alias Sidereon.GNSS.QC.{QualityError, RaimInput, RaimResult}
   alias Sidereon.GNSS.RINEX.Observations
-  alias Sidereon.GNSS.SP3
-  alias Sidereon.GNSS.Time
   alias Sidereon.NIF
   alias Sidereon.NifCall
   alias Sidereon.Validation.Numbers
@@ -52,10 +51,6 @@ defmodule Sidereon.GNSS.QC do
     :missing_variances,
     :invalid_variance
   ]
-
-  @default_initial_guess {0.0, 0.0, 0.0, 0.0}
-  @default_alpha {0.0, 0.0, 0.0, 0.0}
-  @default_beta {0.0, 0.0, 0.0, 0.0}
 
   defmodule ObservationReport do
     @moduledoc "RINEX observation QC report."
@@ -598,7 +593,8 @@ defmodule Sidereon.GNSS.QC do
 
   Pass inverse-variance weights derived from per-satellite residual variances,
   either as a `%{sat => weight}` map or as weight entries consumed by
-  `weight_vector/2`. Unit weights with metre-scale residuals make
+  `weight_vector/2`. Each used satellite needs one: a missing weight is refused with the
+  kind `:invalid_weight`. Unit weights with metre-scale residuals make
   `fault_detected` saturate near 100%.
 
   A core refusal raises `Sidereon.GNSS.QC.QualityError`, whose `:kind` is the
@@ -719,9 +715,10 @@ defmodule Sidereon.GNSS.QC do
   candidate solves when a fault is detected, and repeat until the accepted
   solution passes RAIM or the exclusion budget is exhausted.
 
-  `:pseudorange_code` selects the code of the pseudoranges as in
-  `Sidereon.GNSS.Positioning.solve/4` (default `:single_frequency`).
-  `:nequick_g_arithmetic` (`:exact` by default, or `:fast`) applies as there.
+  `source` is any ephemeris source, see `t:Sidereon.GNSS.EphemerisSource.t/0`. The
+  options of the corrections, the models and the initial guess are those of
+  `Sidereon.GNSS.Positioning.solve/4`, with the ionosphere and the troposphere
+  corrected by default.
 
   Malformed FDE options are returned as tagged errors, including
   `{:invalid_option, :p_fa}`, `{:invalid_option, :weights}`,
@@ -752,7 +749,7 @@ defmodule Sidereon.GNSS.QC do
   refuses a satellite state reading UT1 outside the UT1 table fails with
   `{:ut1_outside_coverage, :before_coverage | :after_coverage}`.
   """
-  @spec fde(term(), [Positioning.observation()], Positioning.epoch(), keyword()) ::
+  @spec fde(EphemerisSource.t(), [Positioning.observation()], Positioning.epoch(), keyword()) ::
           {:ok,
            %{
              solution: Solution.t(),
@@ -765,12 +762,8 @@ defmodule Sidereon.GNSS.QC do
   @option_keys [:robust | @exclusion_solve_keys]
   def fde(source, observations, epoch, opts \\ [])
 
-  def fde(%SP3{handle: handle}, observations, epoch, opts) when is_list(observations) do
-    fde_impl(:sp3, handle, observations, epoch, opts, Keyword.get(opts, :robust, false))
-  end
-
-  def fde(%Broadcast{handle: handle}, observations, epoch, opts) when is_list(observations) do
-    fde_impl(:broadcast, handle, observations, epoch, opts, Keyword.get(opts, :robust, false))
+  def fde(source, observations, epoch, opts) when is_list(observations) do
+    fde_impl(source, observations, epoch, opts, Keyword.get(opts, :robust, false))
   end
 
   @doc """
@@ -782,12 +775,9 @@ defmodule Sidereon.GNSS.QC do
   The limits apply as in `fde/4`. `:coarse_search` applies to each solve.
   Robust Huber IRLS tuning accepts `:huber_k` (default `1.345`), `:huber_sigma`
   (default `1.0`), `:huber_max_iter` (default `100`), and `:huber_outer_tol_m`
-  (default `1.0e-4`). `:beidou_klobuchar` applies as in
-  `Sidereon.GNSS.Positioning.solve/4`, and SP3 solves also accept
-  `:galileo_nequick` and `:sbas_iono_grid`. `:nequick_g_arithmetic` applies as in
-  `Sidereon.GNSS.Positioning.solve/4`.
+  (default `1.0e-4`). The source and the remaining options are those of `fde/4`.
   """
-  @spec robust_fde(term(), [Positioning.observation()], Positioning.epoch(), keyword()) ::
+  @spec robust_fde(EphemerisSource.t(), [Positioning.observation()], Positioning.epoch(), keyword()) ::
           {:ok,
            %{
              solution: Solution.t(),
@@ -800,12 +790,8 @@ defmodule Sidereon.GNSS.QC do
   @option_keys @exclusion_solve_keys
   def robust_fde(source, observations, epoch, opts \\ [])
 
-  def robust_fde(%SP3{handle: handle}, observations, epoch, opts) when is_list(observations) do
-    fde_impl(:sp3, handle, observations, epoch, opts, true)
-  end
-
-  def robust_fde(%Broadcast{handle: handle}, observations, epoch, opts) when is_list(observations) do
-    fde_impl(:broadcast, handle, observations, epoch, opts, true)
+  def robust_fde(source, observations, epoch, opts) when is_list(observations) do
+    fde_impl(source, observations, epoch, opts, true)
   end
 
   @doc """
@@ -960,7 +946,9 @@ defmodule Sidereon.GNSS.QC do
   @doc """
   Mechanically repair RINEX NAV text.
 
-  Content-changing repairs other than record sorting are opt-in. The repaired
+  Two options are read, and any other is refused: `:sort_records` (default `true`)
+  puts the records in order, and `:drop_unsupported` (default `false`) allows the
+  repair to leave out records that it cannot keep. The repaired
   product's `iono` map carries every broadcast ionosphere set the header
   states: `gps`, `beidou`, `qzss` and `navic` Klobuchar `{alpha, beta}` pairs,
   `galileo` NeQuick G coefficients, `galileo_disturbance_flags` and the BeiDou
@@ -972,7 +960,7 @@ defmodule Sidereon.GNSS.QC do
   unclassified Galileo record.
   """
   @spec repair_nav_text(String.t(), keyword()) :: {:ok, map()} | {:error, term()}
-  @option_keys @repair_obs_text_keys
+  @option_keys [:drop_unsupported, :sort_records]
   def repair_nav_text(text, opts \\ []) when is_binary(text) do
     case NIF.rinex_qc_repair_nav_text(text, repair_options(opts)) do
       {:ok, repair} -> {:ok, normalize_repair(repair)}
@@ -1309,7 +1297,7 @@ defmodule Sidereon.GNSS.QC do
   defp variance_settings_in_use(entries, opts) when is_list(entries), do: cn0_in_use(entries, opts)
 
   defp variance_settings_in_use(_weights, opts),
-    do: OptionKeys.idle(opts, Positioning.with_defaults([:a, :b, :model, :cn0, :cn0_scale]))
+    do: OptionKeys.idle(opts, Inputs.with_defaults([:a, :b, :model, :cn0, :cn0_scale]))
 
   # The elevation model reads no C/N0, but an entry with one of its own takes the
   # C/N0 model, and so the scale.
@@ -1317,7 +1305,7 @@ defmodule Sidereon.GNSS.QC do
     idle = if Enum.any?(entries, &match?({_sat, _elevation, _cn0}, &1)), do: [:cn0], else: [:cn0, :cn0_scale]
 
     if Keyword.get(opts, :model, :elevation) == :elevation,
-      do: OptionKeys.idle(opts, Positioning.with_defaults(idle)),
+      do: OptionKeys.idle(opts, Inputs.with_defaults(idle)),
       else: :ok
   end
 
@@ -1374,7 +1362,7 @@ defmodule Sidereon.GNSS.QC do
     }
   end
 
-  defp fde_impl(source, handle, observations, epoch, opts, robust?) do
+  defp fde_impl(source, observations, epoch, opts, robust?) do
     huber? = Keyword.get(opts, :huber, false)
 
     cond do
@@ -1395,97 +1383,43 @@ defmodule Sidereon.GNSS.QC do
 
       true ->
         with :ok <- if(robust?, do: :ok, else: OptionKeys.idle(opts, CoreDefaults.settings(:robust))),
-             do: run_core_fde(source, handle, observations, epoch, opts, robust?)
+             do: run_core_fde(source, observations, epoch, opts, robust?)
     end
   end
 
-  defp run_core_fde(source, handle, observations, epoch, opts, robust?) do
+  defp run_core_fde(source, observations, epoch, opts, robust?) do
     p_fa = Keyword.get(opts, :p_fa, CoreDefaults.get(:fde, :p_fa))
     weights_opt = Keyword.get(opts, :weights, :solution)
     max_exclusions = Keyword.get(opts, :max_exclusions, CoreDefaults.get(:fde, :max_exclusions))
     max_exclusion_rms_m = Keyword.get(opts, :max_exclusion_rms_m, CoreDefaults.get(:fde, :max_exclusion_rms_m))
 
-    with :ok <- validate_p_fa(p_fa),
+    with {:ok, source} <- EphemerisSource.to_nif_term(source),
+         :ok <- validate_p_fa(p_fa),
          :ok <- validate_weights(weights_opt),
          :ok <- variance_settings_in_use(weights_opt, opts),
-         {:ok, limits, coarse_search_seeds} <- Positioning.solve_policy(opts),
+         {:ok, limits, coarse_search_seeds} <- Inputs.solve_policy(opts),
          {:ok, max_exclusions} <- max_exclusions_arg(max_exclusions),
          {:ok, max_exclusion_rms_m} <- exclusion_rms_cap_arg(max_exclusion_rms_m),
-         {:ok, pseudorange_code} <- Positioning.pseudorange_code_option(opts),
-         {:ok, extra_iono} <- Positioning.extra_iono_options_for_source(source, opts),
-         {:ok, qzss_clock, troposphere_model} <- Positioning.model_options(opts),
-         {:ok, glonass_channels} <-
-           Positioning.validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})),
-         {:ok, robust_tuple} <- if(robust?, do: Positioning.validate_huber_tuning(opts), else: {:ok, nil}),
-         {:ok, args} <- fde_common_args(observations, epoch, opts) do
+         {:ok, robust} <- if(robust?, do: Inputs.huber_tuple(opts), else: {:ok, nil}),
+         {:ok, with_geodetic} <- Inputs.with_geodetic(opts),
+         {:ok, inputs} <- Inputs.epoch(opts, observations, epoch, robust: robust) do
       {weights_mode, weights} = raim_weight_args(weights_opt, opts)
-      n_systems = n_systems_arg(Keyword.get(opts, :n_systems))
 
-      nif_fun =
-        case {source, robust?} do
-          {:sp3, false} -> :qc_fde_sp3
-          {:broadcast, false} -> :qc_fde_broadcast
-          {:sp3, true} -> :qc_robust_fde_sp3
-          {:broadcast, true} -> :qc_robust_fde_broadcast
-        end
+      settings = %{
+        p_fa: p_fa / 1.0,
+        weights_mode: weights_mode,
+        weights: weights,
+        n_systems: n_systems_arg(Keyword.get(opts, :n_systems)),
+        max_exclusions: max_exclusions,
+        max_exclusion_rms_m: max_exclusion_rms_m
+      }
 
-      trailing_args =
-        case {source, robust?} do
-          {:sp3, false} -> [extra_iono]
-          {:broadcast, false} -> [extra_iono]
-          {:sp3, true} -> [robust_tuple, extra_iono]
-          {:broadcast, true} -> [extra_iono, robust_tuple]
-        end
-
-      result =
-        apply(
-          NIF,
-          nif_fun,
-          [handle | args] ++
-            [
-              p_fa / 1.0,
-              weights_mode,
-              weights,
-              n_systems,
-              max_exclusions,
-              max_exclusion_rms_m,
-              limits,
-              coarse_search_seeds,
-              pseudorange_code,
-              glonass_channels,
-              qzss_clock,
-              troposphere_model
-            ] ++ trailing_args
-        )
-
-      decode_fde_result(result)
+      source
+      |> NIF.qc_fde(inputs, settings, with_geodetic, limits, coarse_search_seeds)
+      |> decode_fde_result()
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :qc_fde)
-  end
-
-  defp fde_common_args(observations, epoch, opts) do
-    with {:ok, observations} <- Positioning.normalize_observations(observations),
-         {:ok, t_rx_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch),
-         {:ok, sod} <- Time.second_of_day(epoch),
-         {:ok, doy} <- Time.day_of_year(epoch) do
-      {:ok,
-       [
-         observations,
-         t_rx_j2000_s,
-         sod,
-         doy,
-         to_tuple4(Keyword.get(opts, :initial_guess, @default_initial_guess)),
-         Keyword.get(opts, :ionosphere, false),
-         Keyword.get(opts, :troposphere, false),
-         to_tuple4(Keyword.get(opts, :klobuchar_alpha, @default_alpha)),
-         to_tuple4(Keyword.get(opts, :klobuchar_beta, @default_beta)),
-         CoreDefaults.surface_met(opts, :pressure_hpa) / 1.0,
-         CoreDefaults.surface_met(opts, :temperature_k) / 1.0,
-         CoreDefaults.surface_met(opts, :relative_humidity) / 1.0,
-         Keyword.get(opts, :with_geodetic, CoreDefaults.get(:positioning, :with_geodetic))
-       ]}
-    end
   end
 
   defp max_exclusions_arg(n) when is_integer(n) and n >= 0 and n <= 18_446_744_073_709_551_615, do: {:ok, n}
@@ -1547,10 +1481,6 @@ defmodule Sidereon.GNSS.QC do
   defp decode_fde_result({:error, kind}) when kind in @quality_error_kinds, do: {:error, quality_error(kind)}
 
   defp decode_fde_result({:error, reason}), do: {:error, reason}
-
-  defp to_tuple4({_a, _b, _c, _d} = t), do: t
-
-  defp to_tuple4([a, b, c, d]), do: {a / 1.0, b / 1.0, c / 1.0, d / 1.0}
 
   defp repair_options(opts) do
     %{

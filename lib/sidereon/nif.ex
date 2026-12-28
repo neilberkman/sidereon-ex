@@ -139,56 +139,6 @@ defmodule Sidereon.NIF do
 
   def propagate_relative(_initial, _dt_seconds, _options), do: :erlang.nif_error(:nif_not_loaded)
 
-  def spp_solve_exact(
-        _handle,
-        _receive_epoch,
-        _observations,
-        _t_rx_second_of_day_s,
-        _day_of_year,
-        _initial_guess,
-        _apply_iono,
-        _apply_tropo,
-        _alpha,
-        _beta,
-        _pressure_hpa,
-        _temperature_k,
-        _relative_humidity,
-        _with_geodetic,
-        _robust,
-        _max_pdop,
-        _coarse_search_seeds,
-        _glonass_channels,
-        _pseudorange_code,
-        _qzss_clock,
-        _troposphere_model,
-        _extra_iono
-      ), do: :erlang.nif_error(:nif_not_loaded)
-
-  def spp_solve_broadcast_exact(
-        _handle,
-        _receive_epoch,
-        _observations,
-        _t_rx_second_of_day_s,
-        _day_of_year,
-        _initial_guess,
-        _apply_iono,
-        _apply_tropo,
-        _alpha,
-        _beta,
-        _pressure_hpa,
-        _temperature_k,
-        _relative_humidity,
-        _with_geodetic,
-        _robust,
-        _max_pdop,
-        _coarse_search_seeds,
-        _glonass_channels,
-        _pseudorange_code,
-        _qzss_clock,
-        _troposphere_model,
-        _ionosphere
-      ), do: :erlang.nif_error(:nif_not_loaded)
-
   def predict_passes(
         _tle_map,
         _station_latitude_deg,
@@ -222,7 +172,8 @@ defmodule Sidereon.NIF do
         _station_altitude_m,
         _datetime_tuple,
         _min_elevation_deg,
-        _opsmode
+        _opsmode,
+        _validity
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def ground_track(_tle_map, _datetimes, _opsmode), do: :erlang.nif_error(:nif_not_loaded)
@@ -701,6 +652,7 @@ defmodule Sidereon.NIF do
 
   def coverage_try_visible_mask(_grid, _threshold), do: :erlang.nif_error(:nif_not_loaded)
   def coverage_try_access_counts(_grid, _threshold), do: :erlang.nif_error(:nif_not_loaded)
+  def coverage_station_coverage(_grid, _threshold), do: :erlang.nif_error(:nif_not_loaded)
 
   def coverage_look_angles(_tle_maps, _stations, _datetime_tuple), do: :erlang.nif_error(:nif_not_loaded)
 
@@ -1200,35 +1152,6 @@ defmodule Sidereon.NIF do
   def precise_source_exact_epoch_hook(_source, _system_letter, _prn, _state_epoch, _selection_epoch, _hook, _position),
     do: :erlang.nif_error(:nif_not_loaded)
 
-  def spp_solve_ssr_exact(
-        _broadcast,
-        _store,
-        _receive_epoch,
-        _observations,
-        _t_rx_second_of_day_s,
-        _day_of_year,
-        _initial_guess,
-        _apply_iono,
-        _apply_tropo,
-        _alpha,
-        _beta,
-        _pressure_hpa,
-        _temperature_k,
-        _relative_humidity,
-        _with_geodetic,
-        _robust,
-        _max_pdop,
-        _coarse_search_seeds,
-        _glonass_channels,
-        _pseudorange_code,
-        _qzss_clock,
-        _troposphere_model,
-        _ionosphere,
-        _fallback_to_broadcast,
-        _regional_providers,
-        _size_policy
-      ), do: :erlang.nif_error(:nif_not_loaded)
-
   def ssr_source_exact_epoch_hook(
         _broadcast,
         _store,
@@ -1501,62 +1424,6 @@ defmodule Sidereon.NIF do
   def sbas_sample_broadcast(_broadcast, _store, _geo_id, _satellites, _start_j2000_s, _stop_j2000_s, _step_s, _mode),
     do: :erlang.nif_error(:nif_not_loaded)
 
-  def sbas_spp_solve_broadcast(
-        _broadcast,
-        _store,
-        _geo_id,
-        _mode,
-        _observations,
-        _t_rx_j2000_s,
-        _t_rx_second_of_day_s,
-        _day_of_year,
-        _initial_guess,
-        _apply_iono,
-        _apply_tropo,
-        _alpha,
-        _beta,
-        _pressure_hpa,
-        _temperature_k,
-        _relative_humidity,
-        _with_geodetic,
-        _max_pdop,
-        _coarse_search_seeds,
-        _glonass_channels,
-        _qzss_clock,
-        _troposphere_model,
-        _ionosphere,
-        _sbas_iono_grid,
-        _sbas_iono_variance_model
-      ), do: :erlang.nif_error(:nif_not_loaded)
-
-  def sbas_spp_solve_broadcast_exact(
-        _broadcast,
-        _store,
-        _geo_id,
-        _mode,
-        _observations,
-        _receive_epoch,
-        _t_rx_second_of_day_s,
-        _day_of_year,
-        _initial_guess,
-        _apply_iono,
-        _apply_tropo,
-        _alpha,
-        _beta,
-        _pressure_hpa,
-        _temperature_k,
-        _relative_humidity,
-        _with_geodetic,
-        _max_pdop,
-        _coarse_search_seeds,
-        _glonass_channels,
-        _qzss_clock,
-        _troposphere_model,
-        _ionosphere,
-        _sbas_iono_grid,
-        _sbas_iono_variance_model
-      ), do: :erlang.nif_error(:nif_not_loaded)
-
   def sbas_give_variance_m2_for_givei(_givei), do: :erlang.nif_error(:nif_not_loaded)
 
   def sbas_udre_variance_m2_for_udrei(_udrei), do: :erlang.nif_error(:nif_not_loaded)
@@ -1778,23 +1645,6 @@ defmodule Sidereon.NIF do
     do: :erlang.nif_error(:nif_not_loaded)
 
   def dgnss_apply(_rover_observations, _corrections), do: :erlang.nif_error(:nif_not_loaded)
-
-  def dgnss_position(
-        _handle,
-        _base_position_m,
-        _base_observations,
-        _rover_observations,
-        _t_rx_j2000_s,
-        _t_rx_second_of_day_s,
-        _day_of_year,
-        _initial_guess,
-        _with_geodetic,
-        _robust,
-        _pseudorange_code,
-        _qzss_clock,
-        _limits,
-        _coarse_search_seeds
-      ), do: :erlang.nif_error(:nif_not_loaded)
 
   def geometry_dop(_rows, _receiver_lat_rad, _receiver_lon_rad), do: :erlang.nif_error(:nif_not_loaded)
 
@@ -2330,197 +2180,42 @@ defmodule Sidereon.NIF do
   def reduced_orbit_piecewise_drift(_window_start, _window_end, _segment_s, _segments, _scale, _truth, _threshold_m),
     do: :erlang.nif_error(:nif_not_loaded)
 
-  def spp_solve(
-        _handle,
-        _observations,
-        _t_rx_j2000_s,
-        _t_rx_second_of_day_s,
-        _day_of_year,
-        _initial_guess,
-        _apply_iono,
-        _apply_tropo,
-        _alpha,
-        _beta,
-        _pressure_hpa,
-        _temperature_k,
-        _relative_humidity,
-        _with_geodetic,
-        _robust,
-        _max_pdop,
-        _coarse_search_seeds,
-        _glonass_channels,
-        _pseudorange_code,
-        _qzss_clock,
-        _troposphere_model,
-        _extra_iono
-      ), do: :erlang.nif_error(:nif_not_loaded)
+  # Position solves. `inputs` is the map of `Sidereon.GNSS.Positioning.Inputs`.
+  def spp_solve(_source, _inputs, _geodetic, _limits, _seeds), do: :erlang.nif_error(:nif_not_loaded)
 
-  def spp_solve_broadcast(
-        _handle,
-        _observations,
-        _t_rx_j2000_s,
-        _t_rx_second_of_day_s,
-        _day_of_year,
-        _initial_guess,
-        _apply_iono,
-        _apply_tropo,
-        _alpha,
-        _beta,
-        _pressure_hpa,
-        _temperature_k,
-        _relative_humidity,
-        _with_geodetic,
-        _robust,
-        _max_pdop,
-        _coarse_search_seeds,
-        _glonass_channels,
-        _pseudorange_code,
-        _qzss_clock,
-        _troposphere_model,
-        _ionosphere
-      ), do: :erlang.nif_error(:nif_not_loaded)
+  def spp_solve_with_doppler(_source, _inputs, _doppler, _earth_rotation, _geodetic, _limits, _seeds),
+    do: :erlang.nif_error(:nif_not_loaded)
 
-  def spp_solve_with_doppler(
-        _handle,
-        _observations,
-        _doppler_observations,
-        _t_rx_j2000_s,
-        _t_rx_second_of_day_s,
-        _day_of_year,
-        _initial_guess,
-        _apply_iono,
-        _apply_tropo,
-        _alpha,
-        _beta,
-        _pressure_hpa,
-        _temperature_k,
-        _relative_humidity,
-        _with_geodetic,
-        _robust,
-        _glonass_channels,
-        _pseudorange_code,
-        _qzss_clock,
-        _troposphere_model,
-        _earth_rotation,
-        _extra_iono,
-        _limits,
-        _coarse_search_seeds
-      ), do: :erlang.nif_error(:nif_not_loaded)
-
-  def spp_solve_broadcast_with_doppler(
-        _handle,
-        _observations,
-        _doppler_observations,
-        _t_rx_j2000_s,
-        _t_rx_second_of_day_s,
-        _day_of_year,
-        _initial_guess,
-        _apply_iono,
-        _apply_tropo,
-        _alpha,
-        _beta,
-        _pressure_hpa,
-        _temperature_k,
-        _relative_humidity,
-        _with_geodetic,
-        _robust,
-        _glonass_channels,
-        _pseudorange_code,
-        _qzss_clock,
-        _troposphere_model,
-        _ionosphere,
-        _earth_rotation,
-        _limits,
-        _coarse_search_seeds
-      ), do: :erlang.nif_error(:nif_not_loaded)
-
-  def spp_solve_with_placement(
-        _handle,
-        _observations,
-        _placement_pseudoranges,
-        _beidou_if_bias_corrected,
-        _t_rx_j2000_s,
-        _t_rx_second_of_day_s,
-        _day_of_year,
-        _initial_guess,
-        _apply_iono,
-        _apply_tropo,
-        _alpha,
-        _beta,
-        _pressure_hpa,
-        _temperature_k,
-        _relative_humidity,
-        _with_geodetic,
-        _robust,
-        _glonass_channels,
-        _pseudorange_code,
-        _qzss_clock,
-        _troposphere_model,
-        _extra_iono,
-        _limits,
-        _coarse_search_seeds
-      ), do: :erlang.nif_error(:nif_not_loaded)
-
-  def spp_solve_broadcast_with_placement(
-        _handle,
-        _observations,
-        _placement_pseudoranges,
-        _beidou_if_bias_corrected,
-        _t_rx_j2000_s,
-        _t_rx_second_of_day_s,
-        _day_of_year,
-        _initial_guess,
-        _apply_iono,
-        _apply_tropo,
-        _alpha,
-        _beta,
-        _pressure_hpa,
-        _temperature_k,
-        _relative_humidity,
-        _with_geodetic,
-        _robust,
-        _glonass_channels,
-        _pseudorange_code,
-        _qzss_clock,
-        _troposphere_model,
-        _ionosphere,
-        _limits,
-        _coarse_search_seeds
-      ), do: :erlang.nif_error(:nif_not_loaded)
+  def spp_solve_with_placement(_source, _inputs, _placement, _bias_corrected, _geodetic, _limits, _seeds),
+    do: :erlang.nif_error(:nif_not_loaded)
 
   def spp_solve_with_fallback(
-        _precise_handles,
-        _broadcast_handle,
-        _observations,
-        _t_rx_j2000_s,
-        _t_rx_second_of_day_s,
-        _day_of_year,
-        _initial_guess,
-        _apply_iono,
-        _apply_tropo,
-        _alpha,
-        _beta,
-        _pressure_hpa,
-        _temperature_k,
-        _relative_humidity,
-        _with_geodetic,
+        _precise,
+        _fallback,
+        _precise_inputs,
+        _fallback_inputs,
         _max_staleness_s,
-        _glonass_channels,
-        _pseudorange_code,
-        _qzss_clock,
-        _troposphere_model,
-        _ionosphere,
-        _extra_iono,
-        _robust,
+        _geodetic,
         _limits,
-        _coarse_search_seeds
+        _seeds
       ), do: :erlang.nif_error(:nif_not_loaded)
 
-  def spp_solve_batch_serial(_handle, _epochs, _with_geodetic, _robust, _max_pdop, _coarse_search_seeds),
-    do: :erlang.nif_error(:nif_not_loaded)
+  def spp_solve_batch(_source, _epochs, _geodetic, _limits, _seeds, _parallel), do: :erlang.nif_error(:nif_not_loaded)
 
-  def spp_solve_batch_parallel(_handle, _epochs, _with_geodetic, _robust, _max_pdop, _coarse_search_seeds),
-    do: :erlang.nif_error(:nif_not_loaded)
+  def static_positioning_solve(_source, _epochs, _options), do: :erlang.nif_error(:nif_not_loaded)
+
+  def qc_fde(_source, _inputs, _settings, _geodetic, _limits, _seeds), do: :erlang.nif_error(:nif_not_loaded)
+
+  def dgnss_position(
+        _source,
+        _base_position_m,
+        _base_observations,
+        _rover_observations,
+        _inputs,
+        _geodetic,
+        _limits,
+        _seeds
+      ), do: :erlang.nif_error(:nif_not_loaded)
 
   def spp_inputs_from_rinex_obs(_source, _obs, _options), do: :erlang.nif_error(:nif_not_loaded)
 
@@ -2528,34 +2223,6 @@ defmodule Sidereon.NIF do
 
   def solve_spp_from_rinex_obs(_source, _obs, _options, _geodetic, _limits, _seeds),
     do: :erlang.nif_error(:nif_not_loaded)
-
-  def static_positioning_solve_sp3(
-        _handle,
-        _epochs,
-        _initial_position_m,
-        _with_geodetic,
-        _robust,
-        _qzss_clock,
-        _troposphere_model,
-        _nequick_g_arithmetic,
-        _limits,
-        _coarse_search_seeds,
-        _subproblem
-      ), do: :erlang.nif_error(:nif_not_loaded)
-
-  def static_positioning_solve_broadcast(
-        _handle,
-        _epochs,
-        _initial_position_m,
-        _with_geodetic,
-        _robust,
-        _qzss_clock,
-        _troposphere_model,
-        _nequick_g_arithmetic,
-        _limits,
-        _coarse_search_seeds,
-        _subproblem
-      ), do: :erlang.nif_error(:nif_not_loaded)
 
   def spp_residual_rms_m(_residuals_m), do: :erlang.nif_error(:nif_not_loaded)
 
@@ -2596,128 +2263,6 @@ defmodule Sidereon.NIF do
 
   def qc_raim_fde_design(_rows, _p_fa, _max_exclusions, _min_redundancy, _max_exclusion_rms_m),
     do: :erlang.nif_error(:nif_not_loaded)
-
-  def qc_fde_sp3(
-        _handle,
-        _observations,
-        _t_rx_j2000_s,
-        _t_rx_second_of_day_s,
-        _day_of_year,
-        _initial_guess,
-        _apply_iono,
-        _apply_tropo,
-        _alpha,
-        _beta,
-        _pressure_hpa,
-        _temperature_k,
-        _relative_humidity,
-        _with_geodetic,
-        _p_fa,
-        _weights_mode,
-        _weights,
-        _n_systems,
-        _max_exclusions,
-        _max_exclusion_rms_m,
-        _max_pdop,
-        _coarse_search_seeds,
-        _pseudorange_code,
-        _glonass_channels,
-        _qzss_clock,
-        _troposphere_model,
-        _extra_iono
-      ), do: :erlang.nif_error(:nif_not_loaded)
-
-  def qc_fde_broadcast(
-        _handle,
-        _observations,
-        _t_rx_j2000_s,
-        _t_rx_second_of_day_s,
-        _day_of_year,
-        _initial_guess,
-        _apply_iono,
-        _apply_tropo,
-        _alpha,
-        _beta,
-        _pressure_hpa,
-        _temperature_k,
-        _relative_humidity,
-        _with_geodetic,
-        _p_fa,
-        _weights_mode,
-        _weights,
-        _n_systems,
-        _max_exclusions,
-        _max_exclusion_rms_m,
-        _max_pdop,
-        _coarse_search_seeds,
-        _pseudorange_code,
-        _glonass_channels,
-        _qzss_clock,
-        _troposphere_model,
-        _ionosphere
-      ), do: :erlang.nif_error(:nif_not_loaded)
-
-  def qc_robust_fde_sp3(
-        _handle,
-        _observations,
-        _t_rx_j2000_s,
-        _t_rx_second_of_day_s,
-        _day_of_year,
-        _initial_guess,
-        _apply_iono,
-        _apply_tropo,
-        _alpha,
-        _beta,
-        _pressure_hpa,
-        _temperature_k,
-        _relative_humidity,
-        _with_geodetic,
-        _p_fa,
-        _weights_mode,
-        _weights,
-        _n_systems,
-        _max_exclusions,
-        _max_exclusion_rms_m,
-        _max_pdop,
-        _coarse_search_seeds,
-        _pseudorange_code,
-        _glonass_channels,
-        _qzss_clock,
-        _troposphere_model,
-        _robust_config,
-        _extra_iono
-      ), do: :erlang.nif_error(:nif_not_loaded)
-
-  def qc_robust_fde_broadcast(
-        _handle,
-        _observations,
-        _t_rx_j2000_s,
-        _t_rx_second_of_day_s,
-        _day_of_year,
-        _initial_guess,
-        _apply_iono,
-        _apply_tropo,
-        _alpha,
-        _beta,
-        _pressure_hpa,
-        _temperature_k,
-        _relative_humidity,
-        _with_geodetic,
-        _p_fa,
-        _weights_mode,
-        _weights,
-        _n_systems,
-        _max_exclusions,
-        _max_exclusion_rms_m,
-        _max_pdop,
-        _coarse_search_seeds,
-        _pseudorange_code,
-        _glonass_channels,
-        _qzss_clock,
-        _troposphere_model,
-        _ionosphere,
-        _robust_config
-      ), do: :erlang.nif_error(:nif_not_loaded)
 
   def klobuchar_delay(_lat_deg, _lon_deg, _azimuth_deg, _elevation_deg, _t_gps_s, _frequency_hz, _alpha, _beta),
     do: :erlang.nif_error(:nif_not_loaded)
@@ -4327,8 +3872,7 @@ defmodule Sidereon.NIF do
         _initial_guess,
         _apply_iono,
         _apply_tropo,
-        _alpha,
-        _beta,
+        _klobuchar,
         _pseudorange_code,
         _elevation_mask_rad,
         _fault_exclusion

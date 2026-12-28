@@ -757,7 +757,6 @@ pub fn predict_ranges_batch<'a>(
     }
 
     let options = PredictOptions::default()
-        .with_carrier_hz(0.0)
         .with_light_time(light_time)
         .with_sagnac(sagnac)
         .with_extrapolate(extrapolate);

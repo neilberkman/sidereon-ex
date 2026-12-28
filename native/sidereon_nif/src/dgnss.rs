@@ -9,46 +9,41 @@ use std::collections::BTreeMap;
 
 use rustler::types::atom;
 use rustler::types::tuple::make_tuple;
-use rustler::{Encoder, Env, Error, NifResult, ResourceArc, Term};
+use rustler::{Encoder, Env, Error, NifResult, Term};
 use sidereon_core::dgnss::{
     apply_corrections, pseudorange_corrections, solve_position_with_policy, CodeObservation,
     DgnssError, DgnssPolicyError, PositionSolution,
 };
-use sidereon_core::positioning::SurfaceMet;
 
-use crate::sp3::Sp3Resource;
+use crate::ephemeris_source::with_source;
+use crate::solve_inputs::{with_nequick_arithmetic, SolveInputsTerm};
 use crate::spp::{
-    atom_from, build_solve_inputs, decode_policy, decode_pseudorange_code, decode_qzss_clock,
-    decode_robust, encode_solution_body, solve_policy_error_term, spp_error_term,
+    atom_from, decode_policy, encode_solution_body, solve_policy_error_term, spp_error_term,
 };
 
 type Vec3 = (f64, f64, f64);
 
-// Inert atmosphere model for the DGNSS solve: the differential already removed
-// the common ionosphere/troposphere delays, so `solve_position` forces the
-// corrected-observation solve to `Corrections::NONE`. These coefficients and the
-// surface meteorology are therefore never read; standard finite values keep the
-// crate's input validation satisfied without affecting the result.
-const KLOBUCHAR_NONE: (f64, f64, f64, f64) = (0.0, 0.0, 0.0, 0.0);
 #[rustler::nif(schedule = "DirtyCpu")]
 pub fn dgnss_corrections(
-    handle: ResourceArc<Sp3Resource>,
+    source: Term<'_>,
     base_position_m: Vec3,
     base_observations: Vec<(String, f64)>,
     t_rx_j2000_s: f64,
 ) -> NifResult<Vec<(String, f64)>> {
     let observations = code_observations(base_observations);
-    let corrections = pseudorange_corrections(
-        &handle.sp3,
-        vec3_to_array(base_position_m),
-        &observations,
-        t_rx_j2000_s,
-    )
-    .map_err(|error| match error {
-        DgnssError::Ut1OutsideCoverage(reason) => crate::errors::ut1_outside_coverage(reason),
-        other => crate::errors::invalid_input(other),
-    })?;
-    Ok(corrections.into_iter().collect())
+    with_source(source, |source| {
+        let corrections = pseudorange_corrections(
+            source.observable()?,
+            vec3_to_array(base_position_m),
+            &observations,
+            t_rx_j2000_s,
+        )
+        .map_err(|error| match error {
+            DgnssError::Ut1OutsideCoverage(reason) => crate::errors::ut1_outside_coverage(reason),
+            other => crate::errors::invalid_input(other),
+        })?;
+        Ok(corrections.into_iter().collect())
+    })
 }
 
 #[rustler::nif]
@@ -75,69 +70,47 @@ pub fn dgnss_apply(
 /// observations, solve the corrected-observation SPP, and derive the baseline.
 /// No part of that workflow is reassembled on the Elixir side.
 ///
-/// The receive-epoch scalars and the initial guess are forwarded verbatim into
-/// the crate; the atmosphere model is inert because the differential already
-/// removed the common delays (see [`KLOBUCHAR_NONE`]). The success term mirrors
-/// the SPP solution body so `Sidereon.GNSS.Positioning.Decode` decodes it
-/// unchanged, paired with the baseline vector, baseline length, and dropped
-/// rover satellites.
+/// The rover is solved without ionosphere and troposphere: the differential removed the
+/// common delays. The success term mirrors the SPP solution body so
+/// `Sidereon.GNSS.Positioning.Decode` decodes it unchanged, paired with the baseline
+/// vector, baseline length, and dropped rover satellites.
 #[rustler::nif(schedule = "DirtyCpu")]
 #[allow(clippy::too_many_arguments)]
 pub fn dgnss_position<'a>(
     env: Env<'a>,
-    handle: ResourceArc<Sp3Resource>,
+    source: Term<'a>,
     base_position_m: Vec3,
     base_observations: Vec<(String, f64)>,
     rover_observations: Vec<(String, f64)>,
-    t_rx_j2000_s: f64,
-    t_rx_second_of_day_s: f64,
-    day_of_year: f64,
-    initial_guess: (f64, f64, f64, f64),
+    inputs: SolveInputsTerm<'a>,
     with_geodetic: bool,
-    robust: Term<'a>,
-    pseudorange_code: Term<'a>,
-    qzss_clock: Term<'a>,
-    max_pdop: Term<'a>,
-    coarse_search_seeds: Term<'a>,
+    limits: Term<'a>,
+    coarse_search_seeds: Option<usize>,
 ) -> NifResult<Term<'a>> {
-    let policy = decode_policy(max_pdop, coarse_search_seeds)?;
-    let robust = decode_robust(robust)?;
-    let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
-    let qzss_clock = decode_qzss_clock(qzss_clock)?;
-    // `solve_position` overrides the observations (with the corrected rover set)
-    // and the corrections (forced to NONE), so the empty observation list and the
-    // disabled atmosphere here are placeholders the driver replaces.
-    let met = SurfaceMet::default();
-    let mut inputs = build_solve_inputs(
-        Vec::new(),
-        t_rx_j2000_s,
-        t_rx_second_of_day_s,
-        day_of_year,
-        initial_guess,
-        false,
-        false,
-        KLOBUCHAR_NONE,
-        KLOBUCHAR_NONE,
-        met.pressure_hpa,
-        met.temperature_k,
-        met.relative_humidity,
-        robust,
-    )?;
-    inputs.pseudorange_code = pseudorange_code;
-    inputs.qzss_clock = qzss_clock;
-
+    let policy = decode_policy(limits, coarse_search_seeds)?;
     let base = code_observations(base_observations);
     let rover = code_observations(rover_observations);
-
-    let result = solve_position_with_policy(
-        &handle.sp3,
-        vec3_to_array(base_position_m),
-        &base,
-        &rover,
-        inputs,
-        with_geodetic,
-        policy,
-    );
+    let result = with_source(source, |source| {
+        let observable = source.observable()?;
+        // The driver replaces the observations by the corrected ones of the rover.
+        let prepared = match inputs.over(&source)? {
+            Ok(prepared) => prepared,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        Ok(Ok(solve_position_with_policy(
+            &with_nequick_arithmetic(observable, prepared.arithmetic),
+            vec3_to_array(base_position_m),
+            &base,
+            &rover,
+            prepared.inputs,
+            with_geodetic,
+            policy,
+        )))
+    })?;
+    let result = match result {
+        Ok(result) => result,
+        Err(refusal) => return Ok(refusal.result(env)),
+    };
     let error = match result {
         Ok(solution) => return Ok(encode_position_solution(env, &solution)),
         Err(DgnssPolicyError::Rover(error)) => return Ok(solve_policy_error_term(env, &error)),
