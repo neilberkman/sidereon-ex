@@ -89,7 +89,10 @@ defmodule Sidereon.GNSS.DGNSS do
   alias Sidereon.GNSS.Time
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.NifCallback
   alias Sidereon.Validation.{Numbers, OptionKeys}
+
+  require NifCallback
 
   @typedoc "A satellite id string, e.g. `\"G01\"`."
   @type sat :: String.t()
@@ -147,11 +150,13 @@ defmodule Sidereon.GNSS.DGNSS do
          :ok <- validate_observations(base_observations, :invalid_base_observations),
          :ok <- non_empty(base_observations, :empty_base_observations),
          {:ok, t_rx_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch) do
-      case NIF.dgnss_corrections(
-             source,
-             base,
-             observation_terms(base_observations),
-             t_rx_j2000_s
+      case NifCallback.call(
+             NIF.dgnss_corrections(
+               source,
+               base,
+               observation_terms(base_observations),
+               t_rx_j2000_s
+             )
            ) do
         {:error, _reason} = error -> error
         prc when is_list(prc) -> {:ok, Map.new(prc)}
@@ -276,15 +281,17 @@ defmodule Sidereon.GNSS.DGNSS do
          rover_opts =
            Keyword.merge(Keyword.drop(opts, @unsupported_position_options), ionosphere: false, troposphere: false),
          {:ok, inputs} <- Inputs.epoch(rover_opts, [], epoch, robust: robust) do
-      source
-      |> NIF.dgnss_position(
-        base,
-        observation_terms(base_observations),
-        observation_terms(rover_observations),
-        inputs,
-        with_geodetic,
-        limits,
-        coarse_search_seeds
+      NifCallback.call(
+        NIF.dgnss_position(
+          source,
+          base,
+          observation_terms(base_observations),
+          observation_terms(rover_observations),
+          inputs,
+          with_geodetic,
+          limits,
+          coarse_search_seeds
+        )
       )
       |> decode_position()
     end

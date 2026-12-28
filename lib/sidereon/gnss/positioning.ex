@@ -74,7 +74,10 @@ defmodule Sidereon.GNSS.Positioning do
   alias Sidereon.GNSS.Time.RtklibEpoch
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.NifCallback
   alias Sidereon.Validation.{Numbers, OptionKeys, Terms}
+
+  require NifCallback
 
   defmodule Solution do
     @moduledoc """
@@ -769,7 +772,7 @@ defmodule Sidereon.GNSS.Positioning do
          {:ok, limits, coarse_search_seeds} <- Inputs.solve_policy(opts),
          {:ok, with_geodetic} <- Inputs.with_geodetic(opts),
          {:ok, inputs} <- Inputs.epoch(opts, observations, epoch, settings) do
-      source |> NIF.spp_solve(inputs, with_geodetic, limits, coarse_search_seeds) |> Decode.decode()
+      NifCallback.call(NIF.spp_solve(source, inputs, with_geodetic, limits, coarse_search_seeds)) |> Decode.decode()
     end
   end
 
@@ -1095,8 +1098,17 @@ defmodule Sidereon.GNSS.Positioning do
          {:ok, earth_rotation} <- doppler_earth_rotation_option(opts),
          {:ok, doppler_rows} <- normalize_doppler_observations(doppler_observations),
          {:ok, inputs} <- Inputs.epoch(opts, observations, epoch, robust: huber) do
-      source
-      |> NIF.spp_solve_with_doppler(inputs, doppler_rows, earth_rotation, with_geodetic, limits, coarse_search_seeds)
+      NifCallback.call(
+        NIF.spp_solve_with_doppler(
+          source,
+          inputs,
+          doppler_rows,
+          earth_rotation,
+          with_geodetic,
+          limits,
+          coarse_search_seeds
+        )
+      )
       |> decode_doppler_solution()
     end
   rescue
@@ -1138,14 +1150,16 @@ defmodule Sidereon.GNSS.Positioning do
          {:ok, huber} <- Inputs.optional_huber_tuple(opts),
          {:ok, placement_pairs, beidou_if_bias_corrected} <- normalize_placement_options(placement, opts),
          {:ok, inputs} <- Inputs.epoch(opts, observations, epoch, robust: huber) do
-      source
-      |> NIF.spp_solve_with_placement(
-        inputs,
-        placement_pairs,
-        beidou_if_bias_corrected,
-        with_geodetic,
-        limits,
-        coarse_search_seeds
+      NifCallback.call(
+        NIF.spp_solve_with_placement(
+          source,
+          inputs,
+          placement_pairs,
+          beidou_if_bias_corrected,
+          with_geodetic,
+          limits,
+          coarse_search_seeds
+        )
       )
       |> Decode.decode()
     end
@@ -1219,15 +1233,17 @@ defmodule Sidereon.GNSS.Positioning do
          {:ok, second_opts} <- fallback_options(opts),
          {:ok, precise_inputs} <- Inputs.epoch(opts, observations, epoch, robust: huber),
          {:ok, fallback_inputs} <- Inputs.epoch(second_opts, observations, epoch, robust: huber) do
-      precise
-      |> NIF.spp_solve_with_fallback(
-        fallback,
-        precise_inputs,
-        fallback_inputs,
-        policy.max_staleness_s,
-        with_geodetic,
-        limits,
-        coarse_search_seeds
+      NifCallback.call(
+        NIF.spp_solve_with_fallback(
+          precise,
+          fallback,
+          precise_inputs,
+          fallback_inputs,
+          policy.max_staleness_s,
+          with_geodetic,
+          limits,
+          coarse_search_seeds
+        )
       )
       |> decode_sourced_solution()
     end
@@ -1320,8 +1336,7 @@ defmodule Sidereon.GNSS.Positioning do
         |> Enum.flat_map(fn {{with_geodetic, limits, coarse_search_seeds}, group} ->
           {inputs, indices} = Enum.unzip(group)
 
-          term
-          |> NIF.spp_solve_batch(inputs, with_geodetic, limits, coarse_search_seeds, parallel?)
+          NifCallback.call(NIF.spp_solve_batch(term, inputs, with_geodetic, limits, coarse_search_seeds, parallel?))
           |> Enum.map(&Decode.decode/1)
           |> Enum.zip(indices)
         end)

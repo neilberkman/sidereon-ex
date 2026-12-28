@@ -2,6 +2,7 @@
 //! and clock quality against truth, receiver-grid line-of-sight statistics, and
 //! prediction continuity).
 
+use crate::callback::nif_with_functions;
 use crate::ephemeris_source::with_ephemeris_source;
 use crate::errors::{detail_map, encode_result, Refusal};
 use crate::Vec3;
@@ -677,7 +678,6 @@ fn prediction_receiver_grid_positions_ecef_m(grid: ResourceArc<ReceiverGridResou
 
 // ── Assessment & Continuity ──────────────────────────────────────────────────
 
-#[rustler::nif(schedule = "DirtyCpu")]
 fn prediction_quality_assess<'a>(
     env: Env<'a>,
     predicted: Term<'a>,
@@ -727,7 +727,10 @@ fn prediction_quality_assess<'a>(
     ))
 }
 
-#[rustler::nif(schedule = "DirtyCpu")]
+nif_with_functions!(prediction_quality_assess(
+    predicted, truth, satellites, span, options
+));
+
 fn prediction_quality_continuity<'a>(
     env: Env<'a>,
     earlier: Term<'a>,
@@ -776,3 +779,7 @@ fn prediction_quality_continuity<'a>(
             .map_err(|e| encode_error(env, e)),
     ))
 }
+
+nif_with_functions!(prediction_quality_continuity(
+    earlier, later, satellites, span, options
+));

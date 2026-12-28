@@ -15,9 +15,12 @@ defmodule Sidereon.GNSS.PredictionQuality do
   alias Sidereon.GNSS.EphemerisSource
   alias Sidereon.GNSS.PredictionQuality
   alias Sidereon.NIF
+  alias Sidereon.NifCallback
   alias Sidereon.OrbitScoring.ErrorStats
   alias Sidereon.OrbitScoring.RtnComponents
   alias Sidereon.OrbitScoring.SisreWeights
+
+  require NifCallback
 
   @assess_prediction_keys [
     :triad,
@@ -413,7 +416,9 @@ defmodule Sidereon.GNSS.PredictionQuality do
          {:ok, truth_term} <- EphemerisSource.to_nif_term(truth) do
       opts = encode_options(options)
 
-      case NIF.prediction_quality_assess(pred_term, truth_term, satellites, PredictionSpan.to_nif(span), opts) do
+      case NifCallback.call(
+             NIF.prediction_quality_assess(pred_term, truth_term, satellites, PredictionSpan.to_nif(span), opts)
+           ) do
         {:ok, raw} -> {:ok, decode_report(raw)}
         {:error, %{} = raw} -> {:error, struct!(PredictionQualityError, raw)}
         {:error, _} = err -> err
@@ -445,7 +450,9 @@ defmodule Sidereon.GNSS.PredictionQuality do
          {:ok, later_term} <- EphemerisSource.to_nif_term(later) do
       opts = encode_options(options)
 
-      case NIF.prediction_quality_continuity(earlier_term, later_term, satellites, PredictionSpan.to_nif(span), opts) do
+      case NifCallback.call(
+             NIF.prediction_quality_continuity(earlier_term, later_term, satellites, PredictionSpan.to_nif(span), opts)
+           ) do
         {:ok, raw} -> {:ok, decode_continuity_report(raw)}
         {:error, %{} = raw} -> {:error, struct!(PredictionQualityError, raw)}
         {:error, _} = err -> err

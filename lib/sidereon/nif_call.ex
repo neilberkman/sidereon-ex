@@ -1,6 +1,8 @@
 defmodule Sidereon.NifCall do
   @moduledoc false
 
+  alias Sidereon.NifCallback
+
   # How a failure raised out of a native call becomes an error tuple.
   #
   # Two of a native call's failures arrive as exceptions rather than as return
@@ -53,12 +55,29 @@ defmodule Sidereon.NifCall do
   end
 
   @doc false
-  # The reason alone, for a caller that builds its own error shape.
+  # The reason alone, for a caller that builds its own error shape. A failure of a function
+  # of the caller that the native call asked for (`Sidereon.NifCallback`) goes on as it was.
   @spec reason(Exception.t(), Exception.stacktrace(), atom()) :: term()
-  def reason(%ErlangError{original: original}, _stacktrace, _native_call), do: original
-  def reason(%ArgumentError{}, _stacktrace, native_call), do: {:invalid_argument, native_call}
-  def reason(%ArithmeticError{}, _stacktrace, native_call), do: {:arithmetic_error, native_call}
-  def reason(exception, stacktrace, _native_call), do: reraise(exception, stacktrace)
+  def reason(exception, stacktrace, native_call) do
+    pass_on(exception, stacktrace)
+    reason_of(exception, stacktrace, native_call)
+  end
+
+  @doc false
+  # Raise a failure of a function of the caller again as it was, for a rescue clause that
+  # does not use `reason/3`. Any other failure is left to that clause.
+  @spec pass_on(Exception.t(), Exception.stacktrace()) :: nil
+  def pass_on(exception, stacktrace) do
+    if NifCallback.of_caller?(stacktrace), do: again(exception, stacktrace)
+  end
+
+  defp reason_of(%ErlangError{original: original}, _stacktrace, _native_call), do: original
+  defp reason_of(%ArgumentError{}, _stacktrace, native_call), do: {:invalid_argument, native_call}
+  defp reason_of(%ArithmeticError{}, _stacktrace, native_call), do: {:arithmetic_error, native_call}
+  defp reason_of(exception, stacktrace, _native_call), do: reraise(exception, stacktrace)
+
+  defp again(%ErlangError{original: original}, stacktrace), do: :erlang.raise(:error, original, stacktrace)
+  defp again(exception, stacktrace), do: reraise(exception, stacktrace)
 
   @doc false
   # The text of an exception bound by `rescue e in ErlangError`, for a function

@@ -553,7 +553,7 @@ spk.inertial_frames	33f2390b2713	absent		Not available yet: the names and rotati
 spk.read	667fefcf0d7d	partial	Sidereon.Ephemeris.load/1 Sidereon.Ephemeris.load_bytes/1 Sidereon.Ephemeris.segments/1 Sidereon.Ephemeris.internal_name/1	Not available yet: several kernels with their load order, the file record, and a state in a stated inertial frame.
 spk.segments	01508d668b59	partial	Sidereon.Ephemeris.segments/1 Sidereon.Ephemeris.state/4	Not available yet: one stated segment; a state is taken from the segment of highest priority.
 spk.state	8001a9cba985	full	Sidereon.Ephemeris.state/4 Sidereon.Ephemeris.position/4	
-spp.ephemeris_source	711036e57261	partial	Sidereon.GNSS.EphemerisSource.try_position_optional_clock_selected_at_j2000_s/4 Sidereon.GNSS.Positioning.solve/4 Sidereon.GNSS.Positioning.solve_ssr_at_exact_epoch/6 Sidereon.GNSS.SPP.RinexSppSource.new/1 Sidereon.GNSS.SPP.RinexSppSource.with_broadcast_context/2 Sidereon.GNSS.Broadcast.iono_corrections_at/2	Not available yet: a source that is a function of the caller, and coefficients of the ionosphere for a source without a navigation product.
+spp.ephemeris_source	711036e57261	full	Sidereon.GNSS.EphemerisSource.try_position_optional_clock_selected_at_j2000_s/4 Sidereon.GNSS.Positioning.solve/4 Sidereon.GNSS.Positioning.solve_ssr_at_exact_epoch/6 Sidereon.GNSS.SPP.RinexSppSource.new/1 Sidereon.GNSS.SPP.RinexSppSource.with_broadcast_context/2 Sidereon.GNSS.Broadcast.iono_corrections_at/2 Sidereon.GNSS.EphemerisSource.Function.new/2 Sidereon.GNSS.EphemerisSource.WithIonosphere.new/2	
 spp.from_rtcm	a383e1fff821	full	Sidereon.GNSS.SPP.spp_inputs_from_rtcm_msm/4	
 spp.models	975c692bbf01	full	Sidereon.GNSS.Positioning.solve/4 Sidereon.GNSS.Positioning.solve_broadcast/4 Sidereon.GNSS.Ionosphere.klobuchar_gps_2004_01_01/0	
 spp.robust	1f5f03f1baf1	full	Sidereon.GNSS.Positioning.solve/4	
@@ -640,5 +640,5 @@ troposphere.slant_delay	1d2c594f476d	full	Sidereon.GNSS.Troposphere.slant_delay/
 troposphere.wet_profile	2e8e21f52bfe	full	Sidereon.GNSS.Troposphere.zwd_slant_delay_xyz/4 Sidereon.GNSS.Troposphere.zwd_slant_delay_xyz_detailed/4 Sidereon.GNSS.Troposphere.zwd_zenith_wet_delay/2 Sidereon.GNSS.Troposphere.zwd_zenith_wet_delay_detailed/2	
 troposphere.zenith_delay	3bd23e6a6ce2	full	Sidereon.GNSS.Troposphere.zenith_delay/4 Sidereon.GNSS.Troposphere.zenith_delay_detailed/4	
 velocity.doppler_to_range_rate	ee91c789b08e	full	Sidereon.GNSS.Velocity.doppler_to_range_rate/2 Sidereon.GNSS.Velocity.range_rate_to_doppler/2	
-velocity.solve_doppler	205dbac4b1f9	partial	Sidereon.GNSS.Velocity.solve/5	Not available yet: another source than an SP3 product or broadcast ephemerides.
-velocity.solve_rows	d065e9caebbc	partial	Sidereon.GNSS.Velocity.solve/5 Sidereon.GNSS.PrecisePositioning.solve_velocity_least_squares/3 Sidereon.GNSS.PrecisePositioning.predict_range_rate_m_s/2 Sidereon.GNSS.PrecisePositioning.stationary_velocity_state/1	Not available yet: another source than an SP3 product or broadcast ephemerides.
+velocity.solve_doppler	205dbac4b1f9	full	Sidereon.GNSS.Velocity.solve/5	
+velocity.solve_rows	d065e9caebbc	full	Sidereon.GNSS.Velocity.solve/5 Sidereon.GNSS.PrecisePositioning.solve_velocity_least_squares/3 Sidereon.GNSS.PrecisePositioning.predict_range_rate_m_s/2 Sidereon.GNSS.PrecisePositioning.stationary_velocity_state/1	

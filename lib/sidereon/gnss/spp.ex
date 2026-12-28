@@ -22,8 +22,12 @@ defmodule Sidereon.GNSS.SPP do
   alias Sidereon.GNSS.RTCM
   alias Sidereon.GNSS.SBAS.IonoGrid
   alias Sidereon.NIF
+  alias Sidereon.NifCall
+  alias Sidereon.NifCallback
   alias Sidereon.Validation.Numbers
   alias Sidereon.Validation.OptionKeys
+
+  require NifCallback
 
   @spp_inputs_from_rinex_obs_keys [
     :codes,
@@ -50,7 +54,8 @@ defmodule Sidereon.GNSS.SPP do
     @moduledoc """
     Ephemeris source that adds a broadcast navigation product to another source.
     It serves every solve that takes an ephemeris source. Its `ephemeris` cannot be
-    another `RinexSppSource`.
+    another `RinexSppSource`, nor a `Sidereon.GNSS.EphemerisSource.WithIonosphere`, which
+    goes around this one.
 
     Matches `sidereon::RinexSppSource`. Use `with_broadcast_context/2` for the
     precise-SP3-plus-RINEX-NAV path, where the precise ephemeris supplies
@@ -252,7 +257,7 @@ defmodule Sidereon.GNSS.SPP do
   @spec rinex_spp_receive_time_scale(rinex_spp_source()) :: String.t() | nil
   def rinex_spp_receive_time_scale(source) do
     with {:ok, source_term} <- EphemerisSource.to_nif_term(source),
-         scale when is_binary(scale) or is_nil(scale) <- NIF.rinex_spp_receive_time_scale(source_term) do
+         scale when is_binary(scale) or is_nil(scale) <- NifCallback.call(NIF.rinex_spp_receive_time_scale(source_term)) do
       scale
     else
       {:error, :invalid_source} -> raise ArgumentError, "expected an ephemeris source"
@@ -384,13 +389,15 @@ defmodule Sidereon.GNSS.SPP do
          {:ok, validation_tuple} <- Inputs.limits(opts),
          {:ok, coarse_search_seeds} <- coarse_search_seeds(opts),
          {:ok, assembly} <- assembly_options(opts) do
-      case NIF.solve_spp_from_rinex_obs(
-             source_term,
-             obs,
-             assembly,
-             Keyword.get(opts, :with_geodetic, CoreDefaults.get(:positioning, :with_geodetic)),
-             validation_tuple,
-             coarse_search_seeds
+      case NifCallback.call(
+             NIF.solve_spp_from_rinex_obs(
+               source_term,
+               obs,
+               assembly,
+               Keyword.get(opts, :with_geodetic, CoreDefaults.get(:positioning, :with_geodetic)),
+               validation_tuple,
+               coarse_search_seeds
+             )
            ) do
         {:ok, epochs} -> {:ok, Enum.map(epochs, &decode_epoch_solution/1)}
         {:error, _} = err -> err
@@ -398,7 +405,9 @@ defmodule Sidereon.GNSS.SPP do
       end
     end
   rescue
-    e in [ErlangError, ArgumentError] -> {:error, nif_error_reason(e)}
+    e in [ErlangError, ArgumentError] ->
+      NifCall.pass_on(e, __STACKTRACE__)
+      {:error, nif_error_reason(e)}
   end
 
   def solve_spp_from_rinex_obs(%Observations{handle: _} = obs, source, opts) when is_list(opts) do
@@ -416,10 +425,12 @@ defmodule Sidereon.GNSS.SPP do
 
   defp call_inputs(source, obs, opts) do
     with {:ok, assembly} <- assembly_options(opts) do
-      decode_inputs(NIF.spp_inputs_from_rinex_obs(source, obs, assembly), galileo_ionosphere(opts))
+      decode_inputs(NifCallback.call(NIF.spp_inputs_from_rinex_obs(source, obs, assembly)), galileo_ionosphere(opts))
     end
   rescue
-    e in [ErlangError, ArgumentError] -> {:error, nif_error_reason(e)}
+    e in [ErlangError, ArgumentError] ->
+      NifCall.pass_on(e, __STACKTRACE__)
+      {:error, nif_error_reason(e)}
   end
 
   @doc """
@@ -450,10 +461,16 @@ defmodule Sidereon.GNSS.SPP do
          {:ok, assembly} <- assembly_options(opts),
          {:ok, times} <- msm_times(messages, map_epoch) do
       rows = Enum.map(messages, &RTCM.msm_fields/1)
-      decode_inputs(NIF.spp_inputs_from_rtcm_msm(source_term, rows, times, assembly), galileo_ionosphere(opts))
+
+      decode_inputs(
+        NifCallback.call(NIF.spp_inputs_from_rtcm_msm(source_term, rows, times, assembly)),
+        galileo_ionosphere(opts)
+      )
     end
   rescue
-    e in [ErlangError, ArgumentError] -> {:error, nif_error_reason(e)}
+    e in [ErlangError, ArgumentError] ->
+      NifCall.pass_on(e, __STACKTRACE__)
+      {:error, nif_error_reason(e)}
   end
 
   defp msm_times(messages, map_epoch) do

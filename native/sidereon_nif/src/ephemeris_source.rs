@@ -2,21 +2,27 @@
 //! `ObservableEphemerisSource`, and `RinexSppAssemblySource` handles.
 
 use rustler::{Atom, Encoder, Env, Error, NifMap, NifResult, NifTuple, ResourceArc, Term};
-use sidereon_core::atmosphere::ionosphere::NequickGArithmetic;
+use sidereon_core::atmosphere::ionosphere::{GalileoNequickCoeffs, NequickGArithmetic};
 use sidereon_core::ephemeris::{
     BroadcastEphemeris, EphemerisSource, ObservableEphemerisSource, PreciseEphemerisInterpolant,
     Sp3,
 };
-use sidereon_core::positioning::{RinexSppAssemblySource, RinexSppSource};
+use sidereon_core::positioning::{
+    BroadcastIonosphere, KlobucharArea, KlobucharCoeffs, NavicL1Klobuchar,
+    NequickGArithmeticSource, RinexSppAssemblySource, RinexSppSource,
+};
 use sidereon_core::sbas::SbasCorrectedEphemeris;
 use sidereon_core::GnssSatelliteId;
 
 use crate::antex::AntexResource;
 use crate::broadcast::BroadcastResource;
+use crate::callback::nif_with_functions;
 use crate::errors::{degrade_reason_atom, ut1_outside_coverage_term};
+use crate::function_source::{FunctionSource, FunctionSourceTuple};
 use crate::observable_states::{MappedPreciseInterpolantResource, PreciseInterpolantResource};
 use crate::precise_samples::SampleSourceResource;
 use crate::sbas::{corrected_source as sbas_corrected_source, sbas_geo, SbasStoreResource};
+use crate::solve_inputs::{klobuchar_coeffs, KlobucharPair};
 use crate::sp3::Sp3Resource;
 use crate::ssr::{
     configured_source as ssr_configured_source, correction_size_policy, fallback_policy,
@@ -29,7 +35,9 @@ mod atoms {
         error,
         ssr,
         sbas,
-        rinex_spp
+        rinex_spp,
+        function,
+        with_ionosphere
     }
 }
 
@@ -59,6 +67,66 @@ struct RinexSppSourceTuple<'a> {
     tag: Atom,
     inner: Term<'a>,
     broadcast: Option<ResourceArc<BroadcastResource>>,
+}
+
+#[derive(NifTuple)]
+#[rustler(decode)]
+struct WithIonosphereTuple<'a> {
+    tag: Atom,
+    inner: Term<'a>,
+    sets: IonosphereSetsTerm,
+}
+
+/// A set with the least and the greatest longitude and latitude of its area.
+type NavicL1Term = (KlobucharPair, (f64, f64), (f64, f64));
+
+/// The ionosphere coefficients of a `Sidereon.GNSS.EphemerisSource.WithIonosphere`.
+#[derive(NifMap)]
+#[rustler(decode)]
+struct IonosphereSetsTerm {
+    gps: Option<KlobucharPair>,
+    beidou: Option<KlobucharPair>,
+    galileo: Option<(f64, f64, f64)>,
+    qzss_wide_area: Option<KlobucharPair>,
+    qzss_japan_area: Option<KlobucharPair>,
+    navic: Option<KlobucharPair>,
+    /// The set, and the least and greatest longitude and latitude of its area in degrees.
+    navic_l1: Option<NavicL1Term>,
+}
+
+impl From<IonosphereSetsTerm> for BroadcastIonosphere {
+    fn from(term: IonosphereSetsTerm) -> Self {
+        let klobuchar =
+            |pair: Option<KlobucharPair>| -> Option<KlobucharCoeffs> { pair.map(klobuchar_coeffs) };
+        let mut sets = Self::default();
+        sets.gps = klobuchar(term.gps);
+        sets.beidou = klobuchar(term.beidou);
+        sets.galileo = term
+            .galileo
+            .map(|(ai0, ai1, ai2)| GalileoNequickCoeffs { ai0, ai1, ai2 });
+        sets.qzss_wide_area = klobuchar(term.qzss_wide_area);
+        sets.qzss_japan_area = klobuchar(term.qzss_japan_area);
+        sets.navic = klobuchar(term.navic);
+        sets.navic_l1 = term.navic_l1.map(|(pair, longitude, latitude)| {
+            NavicL1Klobuchar::new(
+                klobuchar_coeffs(pair),
+                KlobucharArea::new(longitude.into(), latitude.into()),
+            )
+        });
+        sets
+    }
+}
+
+/// `source` with ionosphere coefficients of the caller. The arithmetic is that of every
+/// source until a solve states its own.
+fn with_sets<S: ?Sized>(source: &S, sets: BroadcastIonosphere) -> NequickGArithmeticSource<'_, S> {
+    NequickGArithmeticSource::new(source, NequickGArithmetic::Exact).with_broadcast_ionosphere(sets)
+}
+
+fn with_ionosphere_tuple(term: Term<'_>) -> Option<WithIonosphereTuple<'_>> {
+    term.decode::<WithIonosphereTuple<'_>>()
+        .ok()
+        .filter(|tuple| tuple.tag == atoms::with_ionosphere())
 }
 
 /// A source of satellite states that serves the solves and the predictions.
@@ -125,6 +193,39 @@ pub(crate) fn with_source<R>(
     term: Term<'_>,
     f: impl FnOnce(Source<'_>) -> NifResult<R>,
 ) -> NifResult<R> {
+    let Some(WithIonosphereTuple { inner, sets, .. }) = with_ionosphere_tuple(term) else {
+        return with_navigation(term, f);
+    };
+    let sets = sets.into();
+    // The sets stand in the place of the grid of a GEO too.
+    with_navigation(inner, |inner| {
+        let outer = Source {
+            sbas: None,
+            ..inner
+        };
+        let any = inner.any.map(|any| with_sets(any, sets));
+        let any = any.as_ref().map(|any| any as &dyn AnySource);
+        match inner.shared {
+            Some(shared) => {
+                let source = with_sets(shared, sets);
+                f(Source {
+                    states: &source,
+                    shared: Some(&source),
+                    any,
+                    ..outer
+                })
+            }
+            None => f(Source {
+                states: &with_sets(inner.states, sets),
+                any,
+                ..outer
+            }),
+        }
+    })
+}
+
+/// [`with_source`] for a source without ionosphere coefficients of the caller.
+fn with_navigation<R>(term: Term<'_>, f: impl FnOnce(Source<'_>) -> NifResult<R>) -> NifResult<R> {
     if let Ok(tuple) = term.decode::<RinexSppSourceTuple<'_>>() {
         if tuple.tag == atoms::rinex_spp() {
             return with_product(tuple.inner, |inner| {
@@ -216,6 +317,12 @@ fn with_product<R>(term: Term<'_>, f: impl FnOnce(Source<'_>) -> NifResult<R>) -
             });
         }
     }
+    if let Ok(tuple) = term.decode::<FunctionSourceTuple<'_>>() {
+        if tuple.tag == atoms::function() {
+            let source = FunctionSource::decode(&tuple)?;
+            return f(Source::of_one_thread(&source));
+        }
+    }
     Err(Error::Term(Box::new("expected an ephemeris source handle")))
 }
 
@@ -272,6 +379,35 @@ pub(crate) fn with_rinex_spp_assembly_source<R>(
     term: Term<'_>,
     op: impl RinexSppAssemblyOp<R>,
 ) -> NifResult<R> {
+    if let Some(WithIonosphereTuple { inner, sets, .. }) = with_ionosphere_tuple(term) {
+        return with_navigation_for_assembly(
+            inner,
+            OverSets {
+                sets: sets.into(),
+                op,
+            },
+        );
+    }
+    with_navigation_for_assembly(term, op)
+}
+
+/// An operation over the source with ionosphere coefficients of the caller.
+struct OverSets<Op> {
+    sets: BroadcastIonosphere,
+    op: Op,
+}
+
+impl<R, Op: RinexSppAssemblyOp<R>> RinexSppAssemblyOp<R> for OverSets<Op> {
+    fn run<S>(self, source: &S) -> NifResult<R>
+    where
+        S: EphemerisSource + RinexSppAssemblySource,
+    {
+        self.op.run(&with_sets(source, self.sets))
+    }
+}
+
+/// [`with_rinex_spp_assembly_source`] for a source without such coefficients.
+fn with_navigation_for_assembly<R>(term: Term<'_>, op: impl RinexSppAssemblyOp<R>) -> NifResult<R> {
     if let Ok(tuple) = term.decode::<RinexSppSourceTuple<'_>>() {
         if tuple.tag == atoms::rinex_spp() {
             return with_product(tuple.inner, |inner| {
@@ -294,7 +430,6 @@ struct OptionalClockStateTerm {
     degraded: Option<Atom>,
 }
 
-#[rustler::nif]
 fn ephemeris_source_try_position_optional_clock_selected_at_j2000_s<'a>(
     env: Env<'a>,
     source: Term<'a>,
@@ -329,3 +464,12 @@ fn ephemeris_source_try_position_optional_clock_selected_at_j2000_s<'a>(
         Err(err) => (atoms::error(), err.to_string()).encode(env),
     })
 }
+
+nif_with_functions!(
+    short ephemeris_source_try_position_optional_clock_selected_at_j2000_s(
+        source,
+        satellite_id,
+        t_j2000_s,
+        selection_j2000_s
+    )
+);

@@ -20,8 +20,11 @@ defmodule Sidereon.GNSS.QC do
   alias Sidereon.GNSS.RINEX.Observations
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.NifCallback
   alias Sidereon.Validation.Numbers
   alias Sidereon.Validation.OptionKeys
+
+  require NifCallback
 
   @exclusion_solve_keys [:max_iterations | Positioning.exclusion_solve_options()]
   @pseudorange_variance_keys [:a, :b, :cn0, :cn0_scale, :model]
@@ -1416,8 +1419,7 @@ defmodule Sidereon.GNSS.QC do
         max_exclusion_rms_m: max_exclusion_rms_m
       }
 
-      source
-      |> NIF.qc_fde(inputs, settings, with_geodetic, limits, coarse_search_seeds)
+      NifCallback.call(NIF.qc_fde(source, inputs, settings, with_geodetic, limits, coarse_search_seeds))
       |> decode_fde_result()
     end
   rescue

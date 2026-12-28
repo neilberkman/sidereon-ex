@@ -1622,26 +1622,8 @@ defmodule Sidereon.NIF do
 
   def velocity_range_rate_to_doppler(_range_rate_m_s, _carrier_hz), do: :erlang.nif_error(:nif_not_loaded)
 
-  def sp3_velocity_solve(
-        _handle,
-        _observations,
-        _jd_whole,
-        _jd_fraction,
-        _receiver_ecef_m,
-        _observable,
-        _light_time,
-        _sagnac
-      ), do: :erlang.nif_error(:nif_not_loaded)
-
-  def broadcast_velocity_solve(
-        _handle,
-        _observations,
-        _t_rx_j2000_s,
-        _receiver_ecef_m,
-        _observable,
-        _light_time,
-        _sagnac
-      ), do: :erlang.nif_error(:nif_not_loaded)
+  def velocity_solve(_source, _observations, _t_rx_j2000_s, _receiver_ecef_m, _observable, _light_time, _sagnac),
+    do: :erlang.nif_error(:nif_not_loaded)
 
   def dgnss_corrections(_handle, _base_position_m, _base_observations, _t_rx_j2000_s),
     do: :erlang.nif_error(:nif_not_loaded)
@@ -4203,6 +4185,11 @@ defmodule Sidereon.NIF do
 
   def eclipse_season_constellation_parallel(_entries, _start_s, _end_s, _options),
     do: :erlang.nif_error(:nif_not_loaded)
+
+  def callback_start(_reply, _name, _args), do: :erlang.nif_error(:nif_not_loaded)
+  def callback_answer(_calculation, _reply, _value), do: :erlang.nif_error(:nif_not_loaded)
+  def callback_end(_calculation, _reply), do: :erlang.nif_error(:nif_not_loaded)
+  def callback_running, do: :erlang.nif_error(:nif_not_loaded)
 
   def ephemeris_source_try_position_optional_clock_selected_at_j2000_s(
         _source,

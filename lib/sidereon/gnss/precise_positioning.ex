@@ -62,8 +62,11 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   alias Sidereon.GNSS.Time
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.NifCallback
   alias Sidereon.Validation.Numbers
   alias Sidereon.Validation.OptionKeys
+
+  require NifCallback
 
   @velocity_config_keys [:minimum_observations, :robust]
 
@@ -1073,7 +1076,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
     with {:ok, source_term} <- EphemerisSource.observable_to_nif_term(source),
          {:ok, epochs} <- normalize_epoch_observations(epoch_observations),
          {:ok, tropo} <- troposphere_options([]) do
-      {:ok, NIF.precise_positioning_extrapolated_sats(source_term, core_epoch_terms(epochs, tropo))}
+      {:ok, NifCallback.call(NIF.precise_positioning_extrapolated_sats(source_term, core_epoch_terms(epochs, tropo)))}
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :precise_positioning_extrapolated_sats)
@@ -2325,17 +2328,19 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   end
 
   defp solve_ppp_auto_init_float_core(source_term, epochs, auto_init, weights, tropo, solve_opts, screen?) do
-    case NIF.precise_positioning_solve_ppp_auto_init_float(
-           source_term,
-           core_epoch_terms(epochs, tropo),
-           auto_init,
-           {weights.code, weights.phase, weights.elevation_weighting?},
-           {solve_opts.max_iterations, solve_opts.position_tolerance_m, solve_opts.clock_tolerance_m,
-            solve_opts.ambiguity_tolerance_m, solve_opts.ztd_tolerance_m, solve_opts.elevation_cutoff_deg,
-            solve_opts.estimate_residual_ionosphere?},
-           core_tropo_term(tropo),
-           core_corrections_term(tropo),
-           screen?
+    case NifCallback.call(
+           NIF.precise_positioning_solve_ppp_auto_init_float(
+             source_term,
+             core_epoch_terms(epochs, tropo),
+             auto_init,
+             {weights.code, weights.phase, weights.elevation_weighting?},
+             {solve_opts.max_iterations, solve_opts.position_tolerance_m, solve_opts.clock_tolerance_m,
+              solve_opts.ambiguity_tolerance_m, solve_opts.ztd_tolerance_m, solve_opts.elevation_cutoff_deg,
+              solve_opts.estimate_residual_ionosphere?},
+             core_tropo_term(tropo),
+             core_corrections_term(tropo),
+             screen?
+           )
          ) do
       {:ok, payload} -> {:ok, core_multi_solution(payload, epochs, tropo)}
       {:error, _reason} = err -> err
@@ -2356,18 +2361,20 @@ defmodule Sidereon.GNSS.PrecisePositioning do
          wavelengths,
          offsets
        ) do
-    case NIF.precise_positioning_solve_ppp_auto_init_fixed(
-           source_term,
-           core_epoch_terms(epochs, tropo),
-           auto_init,
-           {weights.code, weights.phase, weights.elevation_weighting?},
-           {solve_opts.max_iterations, solve_opts.position_tolerance_m, solve_opts.clock_tolerance_m,
-            solve_opts.ambiguity_tolerance_m, solve_opts.ztd_tolerance_m, solve_opts.elevation_cutoff_deg,
-            solve_opts.estimate_residual_ionosphere?},
-           core_tropo_term(tropo),
-           core_corrections_term(tropo),
-           screen?,
-           {Map.to_list(wavelengths), Map.to_list(offsets), integer_opts.ratio_threshold}
+    case NifCallback.call(
+           NIF.precise_positioning_solve_ppp_auto_init_fixed(
+             source_term,
+             core_epoch_terms(epochs, tropo),
+             auto_init,
+             {weights.code, weights.phase, weights.elevation_weighting?},
+             {solve_opts.max_iterations, solve_opts.position_tolerance_m, solve_opts.clock_tolerance_m,
+              solve_opts.ambiguity_tolerance_m, solve_opts.ztd_tolerance_m, solve_opts.elevation_cutoff_deg,
+              solve_opts.estimate_residual_ionosphere?},
+             core_tropo_term(tropo),
+             core_corrections_term(tropo),
+             screen?,
+             {Map.to_list(wavelengths), Map.to_list(offsets), integer_opts.ratio_threshold}
+           )
          ) do
       {:ok, payload} -> {:ok, core_fixed_solution(payload, epochs, tropo)}
       {:error, _reason} = err -> err
@@ -2386,18 +2393,20 @@ defmodule Sidereon.GNSS.PrecisePositioning do
          screen?,
          strategy
        ) do
-    case NIF.precise_positioning_solve_ppp_auto_init_float_with_strategy(
-           source_term,
-           core_epoch_terms(epochs, tropo),
-           auto_init,
-           {weights.code, weights.phase, weights.elevation_weighting?},
-           {solve_opts.max_iterations, solve_opts.position_tolerance_m, solve_opts.clock_tolerance_m,
-            solve_opts.ambiguity_tolerance_m, solve_opts.ztd_tolerance_m, solve_opts.elevation_cutoff_deg,
-            solve_opts.estimate_residual_ionosphere?},
-           core_tropo_term(tropo),
-           core_corrections_term(tropo),
-           screen?,
-           Atom.to_string(strategy)
+    case NifCallback.call(
+           NIF.precise_positioning_solve_ppp_auto_init_float_with_strategy(
+             source_term,
+             core_epoch_terms(epochs, tropo),
+             auto_init,
+             {weights.code, weights.phase, weights.elevation_weighting?},
+             {solve_opts.max_iterations, solve_opts.position_tolerance_m, solve_opts.clock_tolerance_m,
+              solve_opts.ambiguity_tolerance_m, solve_opts.ztd_tolerance_m, solve_opts.elevation_cutoff_deg,
+              solve_opts.estimate_residual_ionosphere?},
+             core_tropo_term(tropo),
+             core_corrections_term(tropo),
+             screen?,
+             Atom.to_string(strategy)
+           )
          ) do
       {:ok, payload} -> {:ok, core_multi_solution(payload, epochs, tropo)}
       {:error, _reason} = err -> err
@@ -2419,19 +2428,21 @@ defmodule Sidereon.GNSS.PrecisePositioning do
          offsets,
          strategy
        ) do
-    case NIF.precise_positioning_solve_ppp_auto_init_fixed_with_strategy(
-           source_term,
-           core_epoch_terms(epochs, tropo),
-           auto_init,
-           {weights.code, weights.phase, weights.elevation_weighting?},
-           {solve_opts.max_iterations, solve_opts.position_tolerance_m, solve_opts.clock_tolerance_m,
-            solve_opts.ambiguity_tolerance_m, solve_opts.ztd_tolerance_m, solve_opts.elevation_cutoff_deg,
-            solve_opts.estimate_residual_ionosphere?},
-           core_tropo_term(tropo),
-           core_corrections_term(tropo),
-           screen?,
-           {Map.to_list(wavelengths), Map.to_list(offsets), integer_opts.ratio_threshold},
-           Atom.to_string(strategy)
+    case NifCallback.call(
+           NIF.precise_positioning_solve_ppp_auto_init_fixed_with_strategy(
+             source_term,
+             core_epoch_terms(epochs, tropo),
+             auto_init,
+             {weights.code, weights.phase, weights.elevation_weighting?},
+             {solve_opts.max_iterations, solve_opts.position_tolerance_m, solve_opts.clock_tolerance_m,
+              solve_opts.ambiguity_tolerance_m, solve_opts.ztd_tolerance_m, solve_opts.elevation_cutoff_deg,
+              solve_opts.estimate_residual_ionosphere?},
+             core_tropo_term(tropo),
+             core_corrections_term(tropo),
+             screen?,
+             {Map.to_list(wavelengths), Map.to_list(offsets), integer_opts.ratio_threshold},
+             Atom.to_string(strategy)
+           )
          ) do
       {:ok, payload} -> {:ok, core_fixed_solution(payload, epochs, tropo)}
       {:error, _reason} = err -> err

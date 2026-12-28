@@ -16,6 +16,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   take all but `Sidereon.GNSS.SPP.RinexSppSource`. The second source of
   `solve_with_fallback/5` may be any of them too. Sources corrected by SSR or SBAS and
   interpolants were refused by most of these functions.
+- `Sidereon.GNSS.EphemerisSource.Function` makes an ephemeris source of a function of the
+  caller, which returns the position and the clock of a satellite at a time. Every function
+  that takes a `t:Sidereon.GNSS.EphemerisSource.t/0` takes it. The function runs in the
+  calling process, and a failure in it comes out of the call as it was.
+- `Sidereon.GNSS.EphemerisSource.WithIonosphere` puts ionosphere coefficients of the caller
+  in the place of those of any source, also the QZSS and NavIC sets, for which the solves
+  have no option.
+- `Sidereon.GNSS.Velocity.solve/5` takes every ephemeris source except
+  `Sidereon.GNSS.SPP.RinexSppSource`. It refused all but SP3 products and broadcast
+  ephemerides.
 - `:galileo_nequick`, `:sbas_iono_grid` and `:sbas_iono_variance_model` hold in every
   position solve. Over broadcast ephemerides and in several functions they returned
   `{:error, {:unsupported_option, key}}`.
@@ -42,6 +52,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- `Sidereon.GNSS.Velocity.solve/5` over an SP3 product keeps the fraction of a second of
+  the epoch in one number, as it does over broadcast ephemerides. A result may differ from
+  the old one in its last digits.
 - Every position solve corrects the ionosphere and the troposphere by default, as the
   solves of observation files did. The functions of `Sidereon.GNSS.Positioning`,
   `Sidereon.GNSS.StaticPositioning` and `Sidereon.GNSS.QC` did not, so that a call without

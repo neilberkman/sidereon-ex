@@ -5,6 +5,7 @@
 //! normalized epoch/option terms and encodes the unchanged public solution
 //! fields.
 
+use crate::callback::nif_with_functions;
 use crate::sp3::Sp3Resource;
 use rustler::{Encoder, Env, Error, NifResult, ResourceArc, Term};
 use sidereon_core::observables::j2000_seconds_from_split;
@@ -939,8 +940,8 @@ pub fn precise_positioning_solve_ppp_float_detailed<'a>(
 }
 
 /// The satellites of each epoch whose state the source extrapolates in a PPP solve.
-#[rustler::nif(schedule = "DirtyCpu")]
 pub fn precise_positioning_extrapolated_sats(
+    _env: Env<'_>,
     source: Term<'_>,
     epochs: Vec<EpochTerm>,
 ) -> NifResult<Vec<Vec<String>>> {
@@ -965,6 +966,8 @@ pub fn precise_positioning_extrapolated_sats(
         .map(|sats| crate::errors::sat_names(sats))
         .collect())
 }
+
+nif_with_functions!(precise_positioning_extrapolated_sats(source, epochs));
 
 /// Decode a float-solution payload into the core solution, as the fixed solve
 /// does, and encode it back, as the float solve does. Returns the payload, or
@@ -1050,7 +1053,6 @@ pub fn precise_positioning_solve_ppp_fixed_detailed<'a>(
 /// existing static float solve. The binding only decodes the epochs, the
 /// auto-init policy, and the float config (reusing the shared decoders), and
 /// re-shapes the unchanged float solution payload.
-#[rustler::nif(schedule = "DirtyCpu")]
 #[allow(clippy::too_many_arguments)]
 pub fn precise_positioning_solve_ppp_auto_init_float<'a>(
     env: Env<'a>,
@@ -1135,6 +1137,17 @@ pub fn precise_positioning_solve_ppp_auto_init_float<'a>(
     })
 }
 
+nif_with_functions!(precise_positioning_solve_ppp_auto_init_float(
+    source,
+    epochs,
+    auto_init,
+    weights,
+    solve_options,
+    tropo,
+    corrections,
+    residual_screen
+));
+
 /// SPP-seeded auto-initialized static integer-fixed PPP arc from raw epochs.
 ///
 /// Pure glue over `sidereon_core::precise_positioning::auto_init::solve_ppp_auto_init_fixed`:
@@ -1142,7 +1155,6 @@ pub fn precise_positioning_solve_ppp_auto_init_float<'a>(
 /// integer fix and the ambiguity-conditioned re-solve. The binding decodes the
 /// epochs, the auto-init policy, and the float and fixed configs, and re-shapes
 /// the unchanged fixed solution payload.
-#[rustler::nif(schedule = "DirtyCpu")]
 #[allow(clippy::too_many_arguments)]
 pub fn precise_positioning_solve_ppp_auto_init_fixed<'a>(
     env: Env<'a>,
@@ -1245,8 +1257,19 @@ pub fn precise_positioning_solve_ppp_auto_init_fixed<'a>(
     })
 }
 
+nif_with_functions!(precise_positioning_solve_ppp_auto_init_fixed(
+    source,
+    epochs,
+    auto_init,
+    weights,
+    solve_options,
+    tropo,
+    corrections,
+    residual_screen,
+    ambiguity
+));
+
 /// Auto-initialized static float PPP with an explicit core strategy.
-#[rustler::nif(schedule = "DirtyCpu")]
 #[allow(clippy::too_many_arguments)]
 pub fn precise_positioning_solve_ppp_auto_init_float_with_strategy<'a>(
     env: Env<'a>,
@@ -1336,8 +1359,19 @@ pub fn precise_positioning_solve_ppp_auto_init_float_with_strategy<'a>(
     })
 }
 
+nif_with_functions!(precise_positioning_solve_ppp_auto_init_float_with_strategy(
+    source,
+    epochs,
+    auto_init,
+    weights,
+    solve_options,
+    tropo,
+    corrections,
+    residual_screen,
+    strategy
+));
+
 /// Auto-initialized static integer-fixed PPP with an explicit core strategy.
-#[rustler::nif(schedule = "DirtyCpu")]
 #[allow(clippy::too_many_arguments)]
 pub fn precise_positioning_solve_ppp_auto_init_fixed_with_strategy<'a>(
     env: Env<'a>,
@@ -1444,6 +1478,19 @@ pub fn precise_positioning_solve_ppp_auto_init_fixed_with_strategy<'a>(
         Err(error) => encode_auto_init_seed_error(env, error),
     })
 }
+
+nif_with_functions!(precise_positioning_solve_ppp_auto_init_fixed_with_strategy(
+    source,
+    epochs,
+    auto_init,
+    weights,
+    solve_options,
+    tropo,
+    corrections,
+    residual_screen,
+    ambiguity,
+    strategy
+));
 
 fn decode_auto_init_strategy(strategy: &str) -> NifResult<PppAutoInitStrategy> {
     match strategy {

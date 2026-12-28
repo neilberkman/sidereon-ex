@@ -1,7 +1,7 @@
 defmodule Sidereon.GNSS.Velocity do
   @moduledoc """
   Recover receiver velocity and clock drift from one epoch of range-rate or
-  Doppler observations against a precise SP3 or broadcast ephemeris source.
+  Doppler observations against any ephemeris source.
 
   The numerical model and least-squares solve live in the Rust GNSS core. This
   module preserves the Elixir API shape: input normalization, per-satellite
@@ -11,11 +11,15 @@ defmodule Sidereon.GNSS.Velocity do
   use Sidereon.Validation.OptionKeys
 
   alias Sidereon.CoreDefaults
-  alias Sidereon.GNSS.{Broadcast, SP3, Time}
   alias Sidereon.GNSS.Core.Types
+  alias Sidereon.GNSS.EphemerisSource
+  alias Sidereon.GNSS.Time
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.NifCallback
   alias Sidereon.Validation.OptionKeys
+
+  require NifCallback
 
   @typedoc "Three-component ECEF vector."
   @type vec3 :: {float(), float(), float()}
@@ -29,7 +33,7 @@ defmodule Sidereon.GNSS.Velocity do
   @typedoc """
   Receiver velocity solve result with unit-variance state covariance.
   `extrapolated_sats` are the used satellites whose state was extrapolated past the
-  records of the SP3 product.
+  records of a precise product.
   """
   @type result :: %{
           velocity_m_s: vec3(),
@@ -57,26 +61,18 @@ defmodule Sidereon.GNSS.Velocity do
 
   A satellite without a carrier gives `{:error, {:missing_carrier, satellite_id}}`.
   """
-  @spec solve(SP3.t() | Broadcast.t(), [observation()], NaiveDateTime.t(), receiver(), keyword()) ::
+  @spec solve(EphemerisSource.observable(), [observation()], NaiveDateTime.t(), receiver(), keyword()) ::
           {:ok, result()} | {:error, term()}
   @option_keys [:carrier_hz, :carrier_hz_by_sat, :light_time, :observable, :sagnac, :sat_clock_drift]
   def solve(source, observations, epoch, receiver_position, opts \\ [])
 
-  def solve(%SP3{} = source, observations, %NaiveDateTime{} = epoch, receiver_position, opts)
-      when is_list(observations) do
-    do_solve(source, observations, epoch, receiver_position, opts)
+  def solve(source, observations, %NaiveDateTime{} = epoch, receiver_position, opts) when is_list(observations) do
+    with {:ok, source} <- EphemerisSource.observable_to_nif_term(source) do
+      do_solve(source, observations, epoch, receiver_position, opts)
+    end
   end
 
-  def solve(%Broadcast{} = source, observations, %NaiveDateTime{} = epoch, receiver_position, opts)
-      when is_list(observations) do
-    do_solve(source, observations, epoch, receiver_position, opts)
-  end
-
-  def solve(%SP3{}, observations, %NaiveDateTime{}, _receiver, _opts) when not is_list(observations),
-    do: {:error, :no_observations}
-
-  def solve(%Broadcast{}, observations, %NaiveDateTime{}, _receiver, _opts) when not is_list(observations),
-    do: {:error, :no_observations}
+  def solve(_source, _observations, %NaiveDateTime{}, _receiver, _opts), do: {:error, :no_observations}
 
   defp do_solve(source, observations, epoch, receiver_position, opts) do
     observable = Keyword.get(opts, :observable, :range_rate)
@@ -178,45 +174,14 @@ defmodule Sidereon.GNSS.Velocity do
   defp core_solve(_source, [], _epoch, _receiver, _observable, _light_time?, _sagnac?),
     do: {:error, {:too_few_satellites, 0, 4}}
 
-  defp core_solve(%SP3{handle: handle}, terms, epoch, receiver, observable, light_time?, sagnac?) do
-    with {:ok, {jd_whole, jd_fraction}} <- Time.epoch_to_split_jd(epoch) do
-      case NIF.sp3_velocity_solve(
-             handle,
-             terms,
-             jd_whole,
-             jd_fraction,
-             receiver,
-             Atom.to_string(observable),
-             light_time?,
-             sagnac?
-           ) do
-        {:ok, result} -> {:ok, result}
-        {:error, _} = err -> err
-        other -> {:error, other}
-      end
-    end
-  rescue
-    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sp3_velocity_solve)
-  end
-
-  defp core_solve(%Broadcast{handle: handle}, terms, epoch, receiver, observable, light_time?, sagnac?) do
+  defp core_solve(source, terms, epoch, receiver, observable, light_time?, sagnac?) do
     with {:ok, t_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch) do
-      case NIF.broadcast_velocity_solve(
-             handle,
-             terms,
-             t_j2000_s,
-             receiver,
-             Atom.to_string(observable),
-             light_time?,
-             sagnac?
-           ) do
-        {:ok, result} -> {:ok, result}
-        {:error, _} = err -> err
-        other -> {:error, other}
-      end
+      NifCallback.call(
+        NIF.velocity_solve(source, terms, t_j2000_s, receiver, Atom.to_string(observable), light_time?, sagnac?)
+      )
     end
   rescue
-    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_velocity_solve)
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :velocity_solve)
   end
 
   defp to_result_map({velocity, speed, clock_drift, state_covariance, residuals, used_sats, extrapolated}) do

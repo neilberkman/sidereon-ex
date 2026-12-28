@@ -4,11 +4,13 @@ defmodule Sidereon.GNSS.EphemerisSource do
   all GNSS ephemeris sources exposed by Sidereon (`SP3`, `Broadcast`,
   `PreciseEphemeris`, `Interpolant`, `InterpolantArtifact`,
   `PreciseInterpolantArtifact`, `Staleness.Sp3Selection`,
-  `SSR.CorrectedEphemeris`, `SBAS.CorrectedEphemeris`, and
-  `SPP.RinexSppSource`).
+  `SSR.CorrectedEphemeris`, `SBAS.CorrectedEphemeris`, `EphemerisSource.Function`,
+  `EphemerisSource.WithIonosphere`, and `SPP.RinexSppSource`).
   """
 
   alias Sidereon.GNSS.Broadcast
+  alias Sidereon.GNSS.EphemerisSource.Function
+  alias Sidereon.GNSS.EphemerisSource.WithIonosphere
   alias Sidereon.GNSS.PreciseEphemeris
   alias Sidereon.GNSS.PreciseEphemeris.Interpolant
   alias Sidereon.GNSS.PreciseEphemeris.InterpolantArtifact
@@ -18,6 +20,9 @@ defmodule Sidereon.GNSS.EphemerisSource do
   alias Sidereon.GNSS.SSR
   alias Sidereon.GNSS.Staleness.Sp3Selection
   alias Sidereon.NIF
+  alias Sidereon.NifCallback
+
+  require NifCallback
 
   @type optional_clock_state :: %{
           position_m: {float(), float(), float()},
@@ -31,7 +36,9 @@ defmodule Sidereon.GNSS.EphemerisSource do
   `SP3`, `PreciseEphemeris`, its interpolants and `Staleness.Sp3Selection` are precise
   products, without coefficients of the ionosphere. `Broadcast` is a navigation
   product. `SSR.CorrectedEphemeris` and `SBAS.CorrectedEphemeris` correct one, and
-  `SPP.RinexSppSource` adds one to another source.
+  `SPP.RinexSppSource` adds one to another source. `EphemerisSource.Function` is a
+  function of the caller, and `EphemerisSource.WithIonosphere` puts ionosphere
+  coefficients of the caller in the place of those of another source.
   """
   @type t ::
           SP3.t()
@@ -42,6 +49,8 @@ defmodule Sidereon.GNSS.EphemerisSource do
           | Sp3Selection.t()
           | SSR.CorrectedEphemeris.t()
           | SBAS.CorrectedEphemeris.t()
+          | Function.t()
+          | WithIonosphere.t()
           | RinexSppSource.t()
 
   @typedoc """
@@ -57,6 +66,8 @@ defmodule Sidereon.GNSS.EphemerisSource do
           | Sp3Selection.t()
           | SSR.CorrectedEphemeris.t()
           | SBAS.CorrectedEphemeris.t()
+          | Function.t()
+          | WithIonosphere.t()
 
   @doc false
   @spec to_nif_term(term()) :: {:ok, term()} | {:error, :invalid_source}
@@ -78,8 +89,13 @@ defmodule Sidereon.GNSS.EphemerisSource do
     SBAS.corrected_ephemeris_nif_term(source)
   end
 
-  # A source with navigation context wraps one without.
-  def to_nif_term(%RinexSppSource{ephemeris: %RinexSppSource{}}), do: {:error, :invalid_source}
+  def to_nif_term(%Function{} = source), do: Function.to_nif_term(source)
+  def to_nif_term(%WithIonosphere{} = source), do: WithIonosphere.to_nif_term(source)
+
+  # A source with navigation context wraps one without, and ionosphere coefficients of the
+  # caller come last, so that none is wrapped twice.
+  def to_nif_term(%RinexSppSource{ephemeris: %wrapper{}}) when wrapper in [RinexSppSource, WithIonosphere],
+    do: {:error, :invalid_source}
 
   def to_nif_term(%RinexSppSource{ephemeris: ephemeris, broadcast: broadcast}) do
     with {:ok, inner} <- to_nif_term(ephemeris),
@@ -96,6 +112,7 @@ defmodule Sidereon.GNSS.EphemerisSource do
   @doc false
   @spec observable_to_nif_term(term()) :: {:ok, term()} | {:error, :invalid_source}
   def observable_to_nif_term(%RinexSppSource{}), do: {:error, :invalid_source}
+  def observable_to_nif_term(%WithIonosphere{source: %RinexSppSource{}}), do: {:error, :invalid_source}
   def observable_to_nif_term(source), do: to_nif_term(source)
 
   @doc """
@@ -108,11 +125,13 @@ defmodule Sidereon.GNSS.EphemerisSource do
   def try_position_optional_clock_selected_at_j2000_s(source, satellite_id, t_j2000_s, selection_j2000_s)
       when is_binary(satellite_id) and is_number(t_j2000_s) and is_number(selection_j2000_s) do
     with {:ok, term} <- to_nif_term(source) do
-      NIF.ephemeris_source_try_position_optional_clock_selected_at_j2000_s(
-        term,
-        satellite_id,
-        t_j2000_s / 1.0,
-        selection_j2000_s / 1.0
+      NifCallback.call(
+        NIF.ephemeris_source_try_position_optional_clock_selected_at_j2000_s(
+          term,
+          satellite_id,
+          t_j2000_s / 1.0,
+          selection_j2000_s / 1.0
+        )
       )
     end
   end
