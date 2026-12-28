@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 4.7.0 nmea 4.7, gnss_almanac, igs_erp, eop, time_tables, and earth orientation data",
+  "source": "sidereon-core 4.7.0 nmea 4.7, gnss_almanac, igs_erp, eop, time_tables, and earth orientation data; values from the made-up files: 4.16.0",
   "nmea": {
     "gpsd_message_count": 18,
     "gpsd_skip_count": 0,
@@ -142,38 +142,38 @@
     "iers2010_sample0_ut1_minus_utc_s": "0x3f6a61903dd04527",
     "polar_motion_sample_count": 7,
     "polar_motion_sample0_xp_rad": "0x3e9274fa86a3529f",
-    "jpl_ut1r": {
+    "made_up_ut1r": {
       "record_count": 7,
-      "raw_rec0_ut1_s": "0x3fe43f4128bf3bea",
-      "raw_rec0_lod_s_d": "0x3f50986917f18e4d",
-      "restored_rec0_ut1_s": "0x3fe43b34ca3f9c90",
-      "restored_rec0_lod_s_d": "0x3f4dd74d76429be3",
+      "raw_rec0_ut1_s": "0x3fe4ae8c3a3585f4",
+      "raw_rec0_lod_s_d": "0x3f4fa5b7b50d9366",
+      "restored_rec0_ut1_s": "0x3fe4aa7fdbb5e69a",
+      "restored_rec0_lod_s_d": "0x3f4c4c32fb6d12af",
       "eval_mjd": "0x40e9059800000000",
       "eval": {
-        "xp_rad": "0x3e94c6d16aadb2b1",
-        "yp_rad": "0x3eb3bc709a880e32",
-        "ut1_minus_utc_s": "0x3fe4396dfdc8c042",
-        "ut1_minus_tai_s": "0xc03f5e349011b9fe",
-        "lod_s_d": "0x3f4d22f4498b7614"
+        "xp_rad": "0x3e94c401c9bcaf3a",
+        "yp_rad": "0x3eb3bbd359f85e08",
+        "ut1_minus_utc_s": "0x3fe4a8e732680440",
+        "ut1_minus_tai_s": "0xc03f5ab8c66cbfde",
+        "lod_s_d": "0x3f4b7b545cf18466"
       },
       "sample0_mjd_utc": 51245,
-      "sample0_ut1_minus_utc_s": "0x3fe437a73151e3f5",
-      "sample0_lod_s": "0x3f4c6e9b1cd45046",
+      "sample0_ut1_minus_utc_s": "0x3fe4a74e891a21e7",
+      "sample0_lod_s": "0x3f4aaa75be75f61e",
       "provider_gcrf_to_itrf": [
         [
-          "0xbfd00106c58d2cca",
-          "0xbfeefbbcc2d1e27e",
-          "0xbf0d53a98b63b9de"
+          "0xbfd00102bab1bd38",
+          "0xbfeefbbd48746d5c",
+          "0xbf0d53a1f5015dc8"
         ],
         [
-          "0x3feefbbcc0fb0f34",
-          "0xbfd00106ca091b7c",
-          "0x3f16f6d67565e586"
+          "0x3feefbbd469d9996",
+          "0xbfd00102bf2daade",
+          "0x3f16f6d85a28a5a0"
         ],
         [
-          "0xbf19e6c20d290149",
-          "0xbf00e8fc5b773ad4",
-          "0x3feffffffd19a130"
+          "0xbf19e6c26275f278",
+          "0xbf00e8f77177faa2",
+          "0x3feffffffd19a14c"
         ]
       ]
     },

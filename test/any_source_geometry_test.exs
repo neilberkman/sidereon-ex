@@ -28,7 +28,7 @@ defmodule Sidereon.AnySourceGeometryTest do
   @klobuchar {:klobuchar, {1.0e-8, 0.0, 0.0, 0.0}, {1.0e5, 0.0, 0.0, 0.0}}
 
   setup_all do
-    sp3 = SP3.load!(Path.join(@fixtures, "sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3"))
+    sp3 = SP3.load!(Path.join(@fixtures, "sp3/made_up_day_20201770000_01D_05M.sp3"))
     nav = Broadcast.load!(Path.join(@fixtures, "nav/ESBC00DNK_R_20201770000_01D_MN.rnx"))
     {:ok, interpolant} = Interpolant.from_sp3(sp3)
     zeros = {0.0, 0.0, 0.0, 0.0}

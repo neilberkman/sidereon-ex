@@ -36,7 +36,7 @@ defmodule Sidereon.RequestBoundary47Test do
 
   @fixtures Path.expand("fixtures", __DIR__)
   @grg_sp3 Path.join(@fixtures, "sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3")
-  @cod_sp3 Path.join(@fixtures, "sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3")
+  @day_sp3 Path.join(@fixtures, "sp3/made_up_day_20201770000_01D_05M.sp3")
   @esbc_obs Path.join(@fixtures, "obs/ESBC00DNK_R_20201770000_01D_30S_MO_trim.rnx")
   @esbc_nav Path.join(@fixtures, "nav/ESBC00DNK_R_20201770000_01D_MN.rnx")
   @ionex_path Path.join(@fixtures, "synthetic_2map_7x7.20i")
@@ -56,7 +56,7 @@ defmodule Sidereon.RequestBoundary47Test do
   setup_all do
     golden = CoreGolden.load("request_boundary_47.json")
     sp3_grg = SP3.load!(@grg_sp3)
-    sp3_cod = SP3.load!(@cod_sp3)
+    sp3_day = SP3.load!(@day_sp3)
     nav = Broadcast.load!(@esbc_nav)
     obs = Observations.load!(@esbc_obs)
     {:ok, ionex} = Ionosphere.parse_ionex(File.read!(@ionex_path))
@@ -66,7 +66,7 @@ defmodule Sidereon.RequestBoundary47Test do
     %{
       golden: golden,
       sp3_grg: sp3_grg,
-      sp3_cod: sp3_cod,
+      sp3_day: sp3_day,
       nav: nav,
       obs: obs,
       ionex: ionex,
@@ -234,20 +234,20 @@ defmodule Sidereon.RequestBoundary47Test do
       ]
 
       mixed_bds = decode_obs(g["mixed_bds_obs"])
-      assert {:ok, sol_bds_none} = Positioning.solve(ctx.sp3_cod, mixed_bds, epoch, base_opts)
+      assert {:ok, sol_bds_none} = Positioning.solve(ctx.sp3_day, mixed_bds, epoch, base_opts)
 
       assert {:ok, sol_bds_some} =
-               Positioning.solve(ctx.sp3_cod, mixed_bds, epoch, base_opts ++ [beidou_klobuchar: bds_klob])
+               Positioning.solve(ctx.sp3_day, mixed_bds, epoch, base_opts ++ [beidou_klobuchar: bds_klob])
 
       assert_pos_bits(sol_bds_none.position, g["sol_bds_none"]["position_m"])
       assert_pos_bits(sol_bds_some.position, g["sol_bds_some"]["position_m"])
       assert sol_bds_none.position != sol_bds_some.position
 
       mixed_gal = decode_obs(g["mixed_gal_obs"])
-      assert {:ok, sol_gal_none} = Positioning.solve(ctx.sp3_cod, mixed_gal, epoch, base_opts)
+      assert {:ok, sol_gal_none} = Positioning.solve(ctx.sp3_day, mixed_gal, epoch, base_opts)
 
       assert {:ok, sol_gal_some} =
-               Positioning.solve(ctx.sp3_cod, mixed_gal, epoch, base_opts ++ [galileo_nequick: gal_nq])
+               Positioning.solve(ctx.sp3_day, mixed_gal, epoch, base_opts ++ [galileo_nequick: gal_nq])
 
       assert_pos_bits(sol_gal_none.position, g["sol_gal_none"]["position_m"])
       assert_pos_bits(sol_gal_some.position, g["sol_gal_some"]["position_m"])
@@ -255,7 +255,7 @@ defmodule Sidereon.RequestBoundary47Test do
 
       # Verify solve_batch forwards extra iono options identically
       assert {:ok, [{:ok, batch_gal}]} =
-               Positioning.solve_batch(ctx.sp3_cod, [{mixed_gal, epoch}], base_opts ++ [galileo_nequick: gal_nq])
+               Positioning.solve_batch(ctx.sp3_day, [{mixed_gal, epoch}], base_opts ++ [galileo_nequick: gal_nq])
 
       assert_pos_bits(batch_gal.position, g["sol_gal_some"]["position_m"])
 
@@ -273,11 +273,11 @@ defmodule Sidereon.RequestBoundary47Test do
       {:ok, sbas_grid} = IonoGrid.new(igps, 1, variance_model: :rtklib_age_scaled)
       gps_obs = decode_obs(g["gps_obs"])
 
-      assert {:ok, sol_sbas_none} = Positioning.solve(ctx.sp3_cod, gps_obs, epoch, base_opts)
+      assert {:ok, sol_sbas_none} = Positioning.solve(ctx.sp3_day, gps_obs, epoch, base_opts)
 
       assert {:ok, sol_sbas_some} =
                Positioning.solve(
-                 ctx.sp3_cod,
+                 ctx.sp3_day,
                  gps_obs,
                  epoch,
                  Keyword.drop(base_opts, [:klobuchar_alpha, :klobuchar_beta]) ++ [sbas_iono_grid: sbas_grid]
@@ -292,7 +292,7 @@ defmodule Sidereon.RequestBoundary47Test do
 
       assert {:ok, placement_sol} =
                Positioning.solve_with_placement_pseudoranges(
-                 ctx.sp3_cod,
+                 ctx.sp3_day,
                  gps_obs,
                  placement,
                  epoch,
@@ -1113,7 +1113,7 @@ defmodule Sidereon.RequestBoundary47Test do
 
       assert {:error, {:duplicate_placement_satellite, "G01"}} =
                Positioning.solve_with_placement_pseudoranges(
-                 ctx.sp3_cod,
+                 ctx.sp3_day,
                  obs,
                  [{"G01", 21_000_000.0}, {"G01", 22_000_000.0}],
                  epoch
@@ -1121,7 +1121,7 @@ defmodule Sidereon.RequestBoundary47Test do
 
       assert {:error, {:duplicate_placement_satellite, "G01"}} =
                Positioning.solve_with_placement_pseudoranges(
-                 ctx.sp3_cod,
+                 ctx.sp3_day,
                  obs,
                  %{"G01" => 21_000_000.0, "G1" => 22_000_000.0},
                  epoch
@@ -1129,7 +1129,7 @@ defmodule Sidereon.RequestBoundary47Test do
 
       assert {:error, {:duplicate_placement_satellite, "G01"}} =
                Positioning.solve_with_placement_pseudoranges(
-                 ctx.sp3_cod,
+                 ctx.sp3_day,
                  obs,
                  %SppPlacementOptions{pseudoranges_m: %{"G01" => 21_000_000.0, "G1" => 22_000_000.0}},
                  epoch
@@ -1403,11 +1403,11 @@ defmodule Sidereon.RequestBoundary47Test do
         end)
       end
 
-      sp3_auto_epochs = build_auto_epochs.(ctx.sp3_cod)
+      sp3_auto_epochs = build_auto_epochs.(ctx.sp3_day)
       nav_auto_epochs = build_auto_epochs.(ctx.nav)
 
-      assert {:ok, _} = PrecisePositioning.solve_ppp_auto_init_float(ctx.sp3_cod, sp3_auto_epochs)
-      assert {:ok, _} = PrecisePositioning.solve_float_epochs(ctx.sp3_cod, sp3_auto_epochs)
+      assert {:ok, _} = PrecisePositioning.solve_ppp_auto_init_float(ctx.sp3_day, sp3_auto_epochs)
+      assert {:ok, _} = PrecisePositioning.solve_float_epochs(ctx.sp3_day, sp3_auto_epochs)
       assert {:ok, _} = PrecisePositioning.solve_ppp_auto_init_float(ctx.nav, nav_auto_epochs)
 
       # Invalid Bias.Set handles return typed {:invalid_option, :code_bias} instead of raising ArgumentError.
@@ -1420,10 +1420,10 @@ defmodule Sidereon.RequestBoundary47Test do
                PrecisePositioning.solve_float(ctx.sp3_grg, float_obs, epoch, base_opts ++ [code_bias: bad_cb])
 
       assert {:error, {:invalid_option, :code_bias}} =
-               PrecisePositioning.solve_float_epochs(ctx.sp3_cod, sp3_auto_epochs, code_bias: bad_cb)
+               PrecisePositioning.solve_float_epochs(ctx.sp3_day, sp3_auto_epochs, code_bias: bad_cb)
 
       assert {:error, {:invalid_option, :code_bias}} =
-               PrecisePositioning.solve_ppp_auto_init_float(ctx.sp3_cod, sp3_auto_epochs, code_bias: bad_cb)
+               PrecisePositioning.solve_ppp_auto_init_float(ctx.sp3_day, sp3_auto_epochs, code_bias: bad_cb)
 
       assert {:error, {:invalid_option, :code_bias}} =
                RAIM.solve_float_epoch_with_raim(ctx.sp3_grg, float_obs, epoch, base_opts ++ [code_bias: bad_cb])

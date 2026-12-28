@@ -130,13 +130,13 @@ defmodule Sidereon.PhaseBApiTest do
 
   test "bias SINEX and code DCB loaders use the core parsers" do
     assert {:ok, bias} =
-             Bias.load_bias_sinex(Path.join(@core_fixtures, "bias/COD0OPSFIN_20261330000_01D_01D_OSB.BIA.gz"))
+             Bias.load_bias_sinex(Path.join(@core_fixtures, "bias/made_up_osb_202606.bia.gz"))
 
     assert bias.info.records > 0
     assert [%Bias.Record{} | _] = Bias.records(bias)
 
     assert {:ok, dcb} =
-             Bias.load_code_dcb(Path.join(@core_fixtures, "bias/P1C1_RINEX.DCB"),
+             Bias.load_code_dcb(Path.join(@core_fixtures, "bias/made_up_p1c1_202606.dcb"),
                pair: {"P1", "C1"},
                year: 2026,
                month: 6
@@ -146,7 +146,7 @@ defmodule Sidereon.PhaseBApiTest do
   end
 
   test "options of a CODE DCB file state the pair, the year and the month" do
-    path = Path.join(@core_fixtures, "bias/P1C1_RINEX.DCB")
+    path = Path.join(@core_fixtures, "bias/made_up_p1c1_202606.dcb")
     source = File.read!(path)
     stated = [pair: {"P1", "C1"}, year: 2026, month: 6]
 
@@ -171,7 +171,7 @@ defmodule Sidereon.PhaseBApiTest do
   end
 
   test "a bias lookup takes the time scale of the product unless one is stated" do
-    source = File.read!(Path.join(@core_fixtures, "bias/P1C1_RINEX.DCB"))
+    source = File.read!(Path.join(@core_fixtures, "bias/made_up_p1c1_202606.dcb"))
     epoch = ~N[2026-06-15 00:00:00]
     options = [pair: {"P1", "C1"}, year: 2026, month: 6]
 
@@ -187,9 +187,9 @@ defmodule Sidereon.PhaseBApiTest do
 
     # The same for an OSB product, whose scale is GPST.
     {:ok, bias} =
-      Bias.load_bias_sinex(Path.join(@core_fixtures, "bias/COD0OPSFIN_20261330000_01D_01D_OSB.BIA.gz"))
+      Bias.load_bias_sinex(Path.join(@core_fixtures, "bias/made_up_osb_202606.bia.gz"))
 
-    noon = ~N[2026-05-13 12:00:00]
+    noon = ~N[2026-06-13 12:00:00]
     assert Bias.code_osb(bias, "G01", "C1C", noon) == Bias.code_osb(bias, "G01", "C1C", noon, time_scale: :gpst)
 
     assert Bias.code_osb(bias, "G01", "C1C", noon, time_scale: :utc) ==
@@ -198,7 +198,7 @@ defmodule Sidereon.PhaseBApiTest do
 
   test "bias SINEX header-layout failures and lenient notices retain typed details" do
     compressed =
-      File.read!(Path.join(@core_fixtures, "bias/COD0OPSFIN_20261330000_01D_01D_OSB.BIA.gz"))
+      File.read!(Path.join(@core_fixtures, "bias/made_up_osb_202606.bia.gz"))
 
     input = :zlib.gunzip(compressed)
     newline = elem(:binary.match(input, "\n"), 0)
@@ -228,25 +228,26 @@ defmodule Sidereon.PhaseBApiTest do
 
   test "bias writers preserve source bytes and report typed text and DCB errors" do
     compressed =
-      File.read!(Path.join(@core_fixtures, "bias/COD0OPSFIN_20261330000_01D_01D_OSB.BIA.gz"))
+      File.read!(Path.join(@core_fixtures, "bias/made_up_osb_202606.bia.gz"))
 
     source = :zlib.gunzip(compressed)
     assert {:ok, bias} = Bias.parse_bias_sinex(source)
     assert {:ok, ^source} = Bias.write_bias_sinex_bytes(bias)
 
-    invalid_utf8_source =
-      :binary.replace(source, "* Bias Solution", <<"* ", 255, "Bias Solution">>, [:global])
+    # A comment of the file holds a byte that is not UTF-8.
+    assert {:error, {:invalid_utf8, line}} = Bias.write_bias_sinex(bias)
+    assert source |> String.split("\n") |> Enum.at(line - 1) |> String.valid?() == false
 
-    assert {:ok, invalid_utf8_bias} = Bias.parse_bias_sinex(invalid_utf8_source)
-    assert {:ok, ^invalid_utf8_source} = Bias.write_bias_sinex_bytes(invalid_utf8_bias)
-    assert {:error, {:invalid_utf8, line}} = Bias.write_bias_sinex(invalid_utf8_bias)
-    assert is_integer(line) and line > 0
+    text = :binary.replace(source, <<228>>, "a")
+    assert String.valid?(text)
+    assert {:ok, text_bias} = Bias.parse_bias_sinex(text)
+    assert {:ok, ^text} = Bias.write_bias_sinex(text_bias)
 
     assert {:error, {:missing_writer_metadata, "dcb_meta"}} = Bias.write_code_dcb(bias)
   end
 
   test "CODE DCB text and byte writers preserve the same source" do
-    source = File.read!(Path.join(@core_fixtures, "bias/P1C1_RINEX.DCB"))
+    source = File.read!(Path.join(@core_fixtures, "bias/made_up_p1c1_202606.dcb"))
 
     assert {:ok, bias} =
              Bias.parse_code_dcb(source, pair: {"P1", "C1"}, year: 2026, month: 6)
@@ -259,24 +260,24 @@ defmodule Sidereon.PhaseBApiTest do
 
   test "bias lookups return the value with its records, or a typed status" do
     {:ok, bias} =
-      Bias.load_bias_sinex(Path.join(@core_fixtures, "bias/COD0OPSFIN_20261330000_01D_01D_OSB.BIA.gz"))
+      Bias.load_bias_sinex(Path.join(@core_fixtures, "bias/made_up_osb_202606.bia.gz"))
 
     assert bias.info.mode == :absolute
     assert bias.info.time_scale == "GPST"
     assert bias.info.time_system_label == "G"
     assert is_list(Bias.notices(bias))
 
-    # OSB  G080 G01 C1C 2026:133:00000 2026:134:00000 ns -6.0355
+    # OSB  G901 G01 C1C 2026:152:00000 2026:182:00000 ns 1.7861
     assert {:ok, value, %{records: [index], overridden: []}} =
-             Bias.code_osb(bias, "G01", "C1C", ~N[2026-05-13 12:00:00])
+             Bias.code_osb(bias, "G01", "C1C", ~N[2026-06-13 12:00:00])
 
-    assert_in_delta value, -6.0355e-9, 1.0e-18
+    assert_in_delta value, 1.7861e-9, 1.0e-18
 
     record = Enum.at(Bias.records(bias), index)
     assert %Bias.Record{obs1: "C1C", family: :code, unit: :nanoseconds} = record
     assert is_integer(record.line)
 
-    assert {:error, :absent} = Bias.code_osb(bias, "G01", "C1C", ~N[2026-05-20 12:00:00])
+    assert {:error, :absent} = Bias.code_osb(bias, "G01", "C1C", ~N[2026-07-20 12:00:00])
   end
 
   test "SBAS message decode and store construction use core" do

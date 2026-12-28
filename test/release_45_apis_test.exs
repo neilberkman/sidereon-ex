@@ -32,7 +32,7 @@ defmodule Sidereon.Release45ApisTest do
 
   @nav Path.expand("fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx", __DIR__)
   @sp3_grg Path.expand("fixtures/sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3", __DIR__)
-  @sp3_gbm Path.expand("fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_73epoch.sp3", __DIR__)
+  @sp3_day Path.expand("fixtures/sp3/made_up_day_20201770000_06H_05M.sp3", __DIR__)
   @sbas_g02 Path.expand("fixtures/sbas/g02.rtklib", __DIR__)
 
   defp assert_bits(actual, expected_hex) do
@@ -277,7 +277,7 @@ defmodule Sidereon.Release45ApisTest do
   describe "OrbitFitEstimator and OrbitFitOptions::trust_region" do
     test "match engine state-only orbit fits across estimators and linear solvers" do
       expected = CoreGolden.load("orbit_assessment.json")["state_orbit_fit_estimators"]
-      sp3 = SP3.load!(@sp3_gbm)
+      sp3 = SP3.load!(@sp3_day)
 
       assert OrbitFitEstimator.default() == :auto
       assert OrbitFitEstimator.auto() == :auto

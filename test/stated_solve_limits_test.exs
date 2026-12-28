@@ -39,7 +39,7 @@ defmodule Sidereon.StatedSolveLimitsTest do
     {:ok,
      nav: nav,
      obs: obs,
-     sp3: SP3.load!(Path.join(@fixtures, "sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3")),
+     sp3: SP3.load!(Path.join(@fixtures, "sp3/made_up_day_20201770000_01D_05M.sp3")),
      rows: Enum.filter(first.observations, &match?({"G" <> _, _}, &1)),
      guess: [initial_guess: first.initial_guess],
      opts: [initial_guess: first.initial_guess] ++ @plain}
@@ -72,7 +72,9 @@ defmodule Sidereon.StatedSolveLimitsTest do
   test "the differential solve refuses what the core does not take", ctx do
     {:ok, fix} = Positioning.solve(ctx.sp3, ctx.rows, @epoch, ctx.opts)
     base = {fix.position.x_m, fix.position.y_m, fix.position.z_m}
-    solve = &DGNSS.position(ctx.sp3, base, ctx.rows, ctx.rows, @epoch, &1 ++ ctx.guess)
+    # Every other range is 1 m longer than at the base, so that the fix has residuals.
+    rover = for {{satellite, range_m}, index} <- Enum.with_index(ctx.rows), do: {satellite, range_m + rem(index, 2)}
+    solve = &DGNSS.position(ctx.sp3, base, ctx.rows, rover, @epoch, &1 ++ ctx.guess)
 
     assert {:ok, _} = solve.([])
 

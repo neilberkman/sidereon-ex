@@ -9,7 +9,7 @@ defmodule Sidereon.RtkDtedBuilderTest do
   alias Sidereon.Terrain.MmapTerrain
   alias Sidereon.Terrain.MmapTerrain.{DtedTileListEntry, TerrainStoreError, TerrainTileId}
 
-  @sp3_path Path.join(__DIR__, "fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3")
+  @sp3_path Path.join(__DIR__, "fixtures/sp3/made_up_day_20201770000_02H_05M.sp3")
   @base_obs_path Path.join(__DIR__, "fixtures/obs/WTZR00DEU_R_20201770000_01D_30S_MO_120epoch.rnx")
   @rover_obs_path Path.join(__DIR__, "fixtures/obs/WTZZ00DEU_R_20201770000_01D_30S_MO_120epoch.rnx")
   @dted_root Path.join(__DIR__, "fixtures/dted/tiles")

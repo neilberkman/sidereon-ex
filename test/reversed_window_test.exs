@@ -7,7 +7,7 @@ defmodule Sidereon.ReversedWindowTest do
   alias Sidereon.GNSS.{Broadcast, BroadcastComparison, Ephemeris, SBAS, SP3, SSR}
 
   @nav Path.join(__DIR__, "fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx")
-  @sp3 Path.join(__DIR__, "fixtures/sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3")
+  @sp3 Path.join(__DIR__, "fixtures/sp3/made_up_day_20201770000_01D_05M.sp3")
   @station {51.5, 0.0, 0.0}
   @earlier ~N[2020-06-25 02:00:00]
   @later ~N[2020-06-25 03:00:00]

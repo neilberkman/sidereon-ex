@@ -18,7 +18,7 @@ defmodule Sidereon.Build016BindingsTest do
   @geodtest_row Path.join(__DIR__, "fixtures/geodesic/geodtest_one.dat")
   @egm2008_crop Path.join(__DIR__, "fixtures/geoid/egm2008_25_norcal_crop.bin")
   @tdm_annex Path.join(__DIR__, "fixtures/tdm/annex_e_06.kvn")
-  @sp3_two_epoch Path.join(__DIR__, "fixtures/sp3/gbm_c08_c21_two_epoch.sp3")
+  @sp3_two_epoch Path.join(__DIR__, "fixtures/sp3/made_up_day_20201770000_10M_05M_C08_C14.sp3")
 
   @decay_l1 "1 28872U 05037B   05333.02012661  .25992681  00000-0  24476-3 0  1534"
   @decay_l2 "2 28872  96.4736 157.9986 0303955 244.0492 110.6523 16.46015938 10708"
@@ -105,14 +105,14 @@ defmodule Sidereon.Build016BindingsTest do
     sp3 = SP3.load!(@sp3_two_epoch)
 
     assert {:ok, report} =
-             OrbitDetermination.fit_sp3_ecef_precise_orbit(sp3, "C21",
+             OrbitDetermination.fit_sp3_ecef_precise_orbit(sp3, "C14",
                forces: [:twobody],
                min_ledger_samples: 3
              )
 
     assert [%{covariance: %{kind: :unbounded, matrix: nil}}] = report.fits
-    assert report.ledger.per_sat["C21"].n == 2
-    assert report.ledger.per_sat["C21"].low_sample_count
+    assert report.ledger.per_sat["C14"].n == 2
+    assert report.ledger.per_sat["C14"].low_sample_count
     assert report.ledger.per_constellation["C"].low_sample_count
   end
 

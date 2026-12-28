@@ -44,7 +44,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 use sidereon_core::astro::time::civil;
-use sidereon_core::ephemeris::Sp3;
+use sidereon_core::ephemeris::{BroadcastEphemeris, BroadcastSelectionPolicy, Sp3};
 use sidereon_core::fusion::ekf::EkfUpdateOptions;
 use sidereon_core::fusion::loose::{InertialFilter, InertialFilterConfig, LooseCouplingConfig};
 use sidereon_core::fusion::state::{ErrorStateLayout, FusionFilterKind, InsFilterState};
@@ -68,7 +68,7 @@ use sidereon_core::positioning::{
     StaticReferenceCarrierRinexOptions, StaticReferenceStationRinexOptions, StaticSolveOptions,
     SurfaceMet,
 };
-use sidereon_core::positioning::{QzssClock, TroposphereModel};
+use sidereon_core::positioning::{QzssClock, RinexSppOptions, TroposphereModel};
 use sidereon_core::rinex::observations::RinexObs;
 use sidereon_core::rtk::BaselineReferenceSelection;
 use sidereon_core::rtk_filter::{
@@ -216,12 +216,26 @@ fn load_sp3(ctx: &Context, name: &str) -> Sp3 {
     Sp3::parse(&bytes).expect("parse SP3 fixture")
 }
 
+/// Broadcast records selected as the first releases did, which most goldens are recorded with.
+fn nearest_nav(text: &str) -> BroadcastEphemeris {
+    let mut nav = BroadcastEphemeris::from_nav(text).expect("parse navigation fixture");
+    nav.set_selection_policy(BroadcastSelectionPolicy::RtklibNearestReference);
+    nav
+}
+
+/// The options of an observation file with the troposphere of RTKLIB, for the same goldens.
+fn rtklib_rinex_options(obs: &RinexObs) -> RinexSppOptions {
+    RinexSppOptions::default_for(obs)
+        .expect("signals")
+        .with_troposphere_model(TroposphereModel::Rtklib)
+}
+
 fn gps(prn: u8) -> GnssSatelliteId {
     GnssSatelliteId::new(GnssSystem::Gps, prn).expect("GPS satellite")
 }
 
 fn sbas_corrections(ctx: &Context) {
-    use sidereon_core::ephemeris::{BroadcastEphemeris, EphemerisSource};
+    use sidereon_core::ephemeris::EphemerisSource;
     use sidereon_core::sbas::{
         parse_rtklib_lines, sbas_prn_to_sat, SbasBlock, SbasCorrectedEphemeris,
         SbasCorrectionStore, SbasSolveMode,
@@ -662,7 +676,7 @@ fn doppler_solve(ctx: &Context) {
 /// surface on the X axis, one G01 pseudorange formed from the first SP3 record
 /// plus 2 m, with a range-rate row.
 fn fusion_tight(ctx: &Context) {
-    let sp3 = load_sp3(ctx, "GBM0MGXRAP_20201770000_01D_05M_ORB_73epoch.sp3");
+    let sp3 = load_sp3(ctx, "made_up_day_20201770000_06H_05M.sp3");
     let wgs84_a_m = 6_378_137.0;
     let epoch = sp3.epochs_j2000_seconds()[0];
     let record = sp3.state(gps(1), 0).expect("G01 first record");
@@ -782,7 +796,7 @@ const WTZR_MARKER_M: [f64; 3] = [4_075_580.3111, 931_854.0543, 4_801_568.2808];
 /// The WTZR to WTZZ static reference-station coordinate, carrier mode only,
 /// over the first 24 epochs, with the options the binding test passes.
 fn rtk_reference_station(ctx: &Context) {
-    let sp3 = load_sp3(ctx, "GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3");
+    let sp3 = load_sp3(ctx, "made_up_day_20201770000_02H_05M.sp3");
     let read_obs = |name: &str| {
         let text = std::fs::read_to_string(ctx.fixtures.join("obs").join(name)).expect("read OBS");
         RinexObs::parse(&text).expect("parse OBS")

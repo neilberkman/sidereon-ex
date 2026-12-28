@@ -34,7 +34,7 @@ defmodule Sidereon.GnssPositioningExtensionsTest do
 
   @obs_path Path.join(__DIR__, "fixtures/obs/ESBC00DNK_R_20201770000_01D_30S_MO_trim.rnx")
   @nav_path Path.join(__DIR__, "fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx")
-  @sp3_cod Path.join(__DIR__, "fixtures/sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3")
+  @sp3_cod Path.join(__DIR__, "fixtures/sp3/made_up_day_20201770000_01D_05M.sp3")
   @sp3_grg Path.join(__DIR__, "fixtures/sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3")
   @sbas_log Path.join(__DIR__, "fixtures/sbas/g02.rtklib")
 

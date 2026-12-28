@@ -55,7 +55,7 @@ defmodule MultiGNSSSeqMeasurement do
     reference = oracle["reference"]
 
     sp3 =
-      SP3.load!(Path.join(repo, "test/fixtures/sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3"))
+      SP3.load!(Path.join(repo, "test/fixtures/sp3/made_up_day_20201770000_01D_05M.sp3"))
 
     base_obs =
       Observations.load!(Path.join(repo, "test/fixtures/obs/WTZR00DEU_R_20201770000_01D_30S_MO_120epoch.rnx"))

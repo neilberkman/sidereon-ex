@@ -37,7 +37,7 @@ defmodule Sidereon.EmptySelectionTest do
 
   setup_all do
     {:ok,
-     sp3: SP3.load!(Path.join(@fixtures, "sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3")),
+     sp3: SP3.load!(Path.join(@fixtures, "sp3/made_up_day_20201770000_01D_05M.sp3")),
      nav: Broadcast.load!(Path.join(@fixtures, "nav/ESBC00DNK_R_20201770000_01D_MN.rnx")),
      obs: Observations.load!(Path.join(@fixtures, "obs/ESBC00DNK_R_20201770000_01D_30S_MO_trim.rnx")),
      events_nav: Broadcast.load!(Path.join(@fixtures, "nav/BRDC00IGS_R_20240050000_01D_MN_G03_G04_G05.rnx"))}

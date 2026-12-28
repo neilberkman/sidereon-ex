@@ -25,7 +25,7 @@ output for the vendored WTZR/WTZZ 2020-06-25 120-epoch short-baseline arc.
   source was `_planning/rtklib_wettzell/l1_brdc.pos`.
 - **Precise reference command:** `rnx2rtkp -k precise_rinexhead.conf -p 3 -f 1
   -h -m 10 -a ...` with `pos1-sateph = precise`, the CODE orbit product
-  `COD0MGXFIN_20201770000_01D_05M_ORB.SP3`, and the CNES/CLS clock product
+  `COD0MGXFIN_20201770000_01D_05M_ORB.SP3` (not in this repository), and the CNES/CLS clock product
   `GRG0MGXFIN_20201770000_01D_30S_CLK.CLK`. The generated `.pos` source was
   `l1_precise_cod_sp3_grg_clk_enu.pos` in a scratch directory.
 

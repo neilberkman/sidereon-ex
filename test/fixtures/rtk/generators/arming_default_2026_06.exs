@@ -29,7 +29,7 @@ defmodule ArmingDefault do
   @default_results "/tmp/arming-default-results.json"
 
   # Wettzell fixtures (mirror gnss_rtk_real_arc_test.exs constants).
-  @cod_sp3 "test/fixtures/sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3"
+  @day_sp3 "test/fixtures/sp3/made_up_day_20201770000_01D_05M.sp3"
   @wtzr_obs "test/fixtures/obs/WTZR00DEU_R_20201770000_01D_30S_MO_120epoch.rnx"
   @wtzz_obs "test/fixtures/obs/WTZZ00DEU_R_20201770000_01D_30S_MO_120epoch.rnx"
   @wtzr_marker {4_075_580.3111, 931_854.0543, 4_801_568.2808}
@@ -207,7 +207,7 @@ defmodule ArmingDefault do
   end
 
   defp wettzell_inputs(repo) do
-    sp3 = SP3.load!(Path.join(repo, @cod_sp3))
+    sp3 = SP3.load!(Path.join(repo, @day_sp3))
     base_obs = Observations.load!(Path.join(repo, @wtzr_obs))
     rover_obs = Observations.load!(Path.join(repo, @wtzz_obs))
     base_arp = arp_position(@wtzr_marker, antenna_height_m(base_obs))

@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 4.7.0 Tolerances, frame, integrity, HAS, and orbit determination",
+  "source": "sidereon-core 4.16.0 Tolerances, frame, integrity, HAS, and orbit determination",
   "tolerances": {
     "pivot_epsilon": "0x3d719799812dea11",
     "frequency_match_eps_hz": "0x3eb0c6f7a0b5ed8d",
@@ -283,34 +283,34 @@
           "satellite": "C08",
           "epoch_tdb_seconds": "0x41c342fe79979674",
           "position_km": [
-            "0x40da60c713c8d6cd",
-            "0x40da5b205cc4ad67",
-            "0xc0d1bdf044739075"
+            "0x40da60c6ec738c7d",
+            "0x40da5b206e96a5f0",
+            "0xc0d1bdf049f6f17e"
           ],
           "velocity_km_s": [
-            "0xbfdc7c50e76e00ba",
-            "0x3ffffb25c56aec46",
-            "0x4002415af2efd105"
+            "0xbfdc7c50de090a65",
+            "0x3ffffb25c312391a",
+            "0x4002415afb7858d7"
           ],
-          "seed_rms_3d_m": "0x40ac7b1d88f8b89e",
-          "fit_rms_3d_m": "0x409c3a348347b844",
+          "seed_rms_3d_m": "0x40ac7ee4b511f22c",
+          "fit_rms_3d_m": "0x409c38b2e26f938d",
           "iterations": 4
         },
         {
-          "satellite": "C21",
+          "satellite": "C14",
           "epoch_tdb_seconds": "0x41c342fe79979674",
           "position_km": [
-            "0xc0d0477153e9f9f2",
-            "0x40d5240ad8585384",
-            "0xc0b5cefed1c00e1b"
+            "0x40bef4bc80b5812b",
+            "0x40cbdae5e729b4be",
+            "0xc0d61257b13d1a9c"
           ],
           "velocity_km_s": [
-            "0xc000f58a139b6e11",
-            "0xbfeb49af93a4ed25",
-            "0x40081bea105cd9b3"
+            "0xc00745a9340ef0e4",
+            "0x4002f7cc4c5870e0",
+            "0x3fdec9cbf99bbc13"
           ],
-          "seed_rms_3d_m": "0x40cf9ff60972de74",
-          "fit_rms_3d_m": "0x40a47424ca5ff625",
+          "seed_rms_3d_m": "0x40d295a49bac81f6",
+          "fit_rms_3d_m": "0x40a5ee48bc7b8442",
           "iterations": 4
         }
       ],
@@ -327,34 +327,34 @@
           "satellite": "C08",
           "epoch_tdb_seconds": "0x41c342fe79979674",
           "position_km": [
-            "0x40da60c713c8d6cd",
-            "0x40da5b205cc4ad67",
-            "0xc0d1bdf044739075"
+            "0x40da60c6ec738c7d",
+            "0x40da5b206e96a5f0",
+            "0xc0d1bdf049f6f17e"
           ],
           "velocity_km_s": [
-            "0xbfdc7c50e76e00ba",
-            "0x3ffffb25c56aec46",
-            "0x4002415af2efd105"
+            "0xbfdc7c50de090a65",
+            "0x3ffffb25c312391a",
+            "0x4002415afb7858d7"
           ],
-          "seed_rms_3d_m": "0x40ac7b1d88f8b89e",
-          "fit_rms_3d_m": "0x409c3a348347b844",
+          "seed_rms_3d_m": "0x40ac7ee4b511f22c",
+          "fit_rms_3d_m": "0x409c38b2e26f938d",
           "iterations": 4
         },
         {
-          "satellite": "C21",
+          "satellite": "C14",
           "epoch_tdb_seconds": "0x41c342fe79979674",
           "position_km": [
-            "0xc0d0477153e9f9f2",
-            "0x40d5240ad8585384",
-            "0xc0b5cefed1c00e1b"
+            "0x40bef4bc80b5812b",
+            "0x40cbdae5e729b4be",
+            "0xc0d61257b13d1a9c"
           ],
           "velocity_km_s": [
-            "0xc000f58a139b6e11",
-            "0xbfeb49af93a4ed25",
-            "0x40081bea105cd9b3"
+            "0xc00745a9340ef0e4",
+            "0x4002f7cc4c5870e0",
+            "0x3fdec9cbf99bbc13"
           ],
-          "seed_rms_3d_m": "0x40cf9ff60972de74",
-          "fit_rms_3d_m": "0x40a47424ca5ff625",
+          "seed_rms_3d_m": "0x40d295a49bac81f6",
+          "fit_rms_3d_m": "0x40a5ee48bc7b8442",
           "iterations": 4
         }
       ],
@@ -365,23 +365,23 @@
         "duration_s": "0x40f5054000000000"
       }
     },
-    "sp3_seeded_c21": {
+    "sp3_seeded_c14": {
       "fits": [
         {
-          "satellite": "C21",
+          "satellite": "C14",
           "epoch_tdb_seconds": "0x41c342fe79979674",
           "position_km": [
-            "0xc0d0477153e9fa10",
-            "0x40d5240ad8585390",
-            "0xc0b5cefed1c00dc7"
+            "0x40bef4bc80b581b0",
+            "0x40cbdae5e729b470",
+            "0xc0d61257b13d1a9a"
           ],
           "velocity_km_s": [
-            "0xc000f58a139b6de8",
-            "0xbfeb49af93a4ed85",
-            "0x40081bea105cd9ac"
+            "0xc00745a9340ef0d2",
+            "0x4002f7cc4c5870fe",
+            "0x3fdec9cbf99bba98"
           ],
-          "seed_rms_3d_m": "0x40a47424ca602b50",
-          "fit_rms_3d_m": "0x40a47424ca602052",
+          "seed_rms_3d_m": "0x40a5ee48bc7b848c",
+          "fit_rms_3d_m": "0x40a5ee48bc7b652e",
           "iterations": 1
         }
       ],
@@ -398,34 +398,34 @@
           "satellite": "C08",
           "epoch_tdb_seconds": "0x41c342fe79979674",
           "position_km": [
-            "0x40da60c713c8d625",
-            "0x40da5b205cc4af6a",
-            "0xc0d1bdf044739050"
+            "0x40da60c6ec738be3",
+            "0x40da5b206e96a7ff",
+            "0xc0d1bdf049f6f165"
           ],
           "velocity_km_s": [
-            "0xbfdc7c50e76e0c6c",
-            "0x3ffffb25c56aebd0",
-            "0x4002415af2efd04a"
+            "0xbfdc7c50de091667",
+            "0x3ffffb25c3123888",
+            "0x4002415afb78581b"
           ],
-          "seed_rms_3d_m": "0x40ac7bcd9385e371",
-          "fit_rms_3d_m": "0x409c3a3482f2c66f",
+          "seed_rms_3d_m": "0x40ac7f957e8769d3",
+          "fit_rms_3d_m": "0x409c38b2e21b6da3",
           "iterations": 4
         },
         {
-          "satellite": "C21",
+          "satellite": "C14",
           "epoch_tdb_seconds": "0x41c342fe79979674",
           "position_km": [
-            "0xc0d0477153e9f99a",
-            "0x40d5240ad858527d",
-            "0xc0b5cefed1c0127f"
+            "0x40bef4bc80b57f91",
+            "0x40cbdae5e729afe1",
+            "0xc0d61257b13d1b1c"
           ],
           "velocity_km_s": [
-            "0xc000f58a139b705f",
-            "0xbfeb49af93a4f0bc",
-            "0x40081bea105cd8d0"
+            "0xc00745a9340ef25c",
+            "0x4002f7cc4c5870f7",
+            "0x3fdec9cbf99bab0a"
           ],
-          "seed_rms_3d_m": "0x40cf9f9f2ff49f5a",
-          "fit_rms_3d_m": "0x40a47424ca523d8e",
+          "seed_rms_3d_m": "0x40d295cffbe4587f",
+          "fit_rms_3d_m": "0x40a5ee48bc69e943",
           "iterations": 4
         }
       ],
@@ -442,34 +442,34 @@
           "satellite": "C08",
           "epoch_tdb_seconds": "0x41c342fe79979674",
           "position_km": [
-            "0x40da60c713c8d6cd",
-            "0x40da5b205cc4ad67",
-            "0xc0d1bdf044739075"
+            "0x40da60c6ec738c7d",
+            "0x40da5b206e96a5f0",
+            "0xc0d1bdf049f6f17e"
           ],
           "velocity_km_s": [
-            "0xbfdc7c50e76e00ba",
-            "0x3ffffb25c56aec46",
-            "0x4002415af2efd105"
+            "0xbfdc7c50de090a65",
+            "0x3ffffb25c312391a",
+            "0x4002415afb7858d7"
           ],
-          "seed_rms_3d_m": "0x40ac7b1d88f8b89e",
-          "fit_rms_3d_m": "0x409c3a348347b844",
+          "seed_rms_3d_m": "0x40ac7ee4b511f22c",
+          "fit_rms_3d_m": "0x409c38b2e26f938d",
           "iterations": 4
         },
         {
-          "satellite": "C21",
+          "satellite": "C14",
           "epoch_tdb_seconds": "0x41c342fe79979674",
           "position_km": [
-            "0xc0d0477153e9f9f2",
-            "0x40d5240ad8585384",
-            "0xc0b5cefed1c00e1b"
+            "0x40bef4bc80b5812b",
+            "0x40cbdae5e729b4be",
+            "0xc0d61257b13d1a9c"
           ],
           "velocity_km_s": [
-            "0xc000f58a139b6e11",
-            "0xbfeb49af93a4ed25",
-            "0x40081bea105cd9b3"
+            "0xc00745a9340ef0e4",
+            "0x4002f7cc4c5870e0",
+            "0x3fdec9cbf99bbc13"
           ],
-          "seed_rms_3d_m": "0x40cf9ff60972de74",
-          "fit_rms_3d_m": "0x40a47424ca5ff625",
+          "seed_rms_3d_m": "0x40d295a49bac81f6",
+          "fit_rms_3d_m": "0x40a5ee48bc7b8442",
           "iterations": 4
         }
       ],
@@ -480,23 +480,23 @@
         "duration_s": "0x40f5054000000000"
       }
     },
-    "samples_seeded_c21": {
+    "samples_seeded_c14": {
       "fits": [
         {
-          "satellite": "C21",
+          "satellite": "C14",
           "epoch_tdb_seconds": "0x41c342fe79979674",
           "position_km": [
-            "0xc0d0477153e9fa10",
-            "0x40d5240ad8585390",
-            "0xc0b5cefed1c00dc7"
+            "0x40bef4bc80b581b0",
+            "0x40cbdae5e729b470",
+            "0xc0d61257b13d1a9a"
           ],
           "velocity_km_s": [
-            "0xc000f58a139b6de8",
-            "0xbfeb49af93a4ed85",
-            "0x40081bea105cd9ac"
+            "0xc00745a9340ef0d2",
+            "0x4002f7cc4c5870fe",
+            "0x3fdec9cbf99bba98"
           ],
-          "seed_rms_3d_m": "0x40a47424ca602b50",
-          "fit_rms_3d_m": "0x40a47424ca602052",
+          "seed_rms_3d_m": "0x40a5ee48bc7b848c",
+          "fit_rms_3d_m": "0x40a5ee48bc7b652e",
           "iterations": 1
         }
       ],
@@ -512,164 +512,164 @@
         "sat": "C08",
         "tdb_s": "0x41c342fe79979674",
         "velocity_ecef_m_s": [
-          "0x404dcfedae800000",
-          "0x4097b6d387e00000",
-          "0x40a1d1f63c6c0000"
+          "0x404dcfe36d800000",
+          "0x4097b6d37c280000",
+          "0x40a1d1f641cb0000"
         ]
       },
       {
         "sat": "C08",
         "tdb_s": "0x41c342ff0f979673",
         "velocity_ecef_m_s": [
-          "0x405f66d4db600000",
-          "0x4097a836e74a0000",
-          "0x40a20a2d77b20000"
+          "0x405f66cf7c600000",
+          "0x4097a836ffb40000",
+          "0x40a20a2d7c940000"
         ]
       },
       {
         "sat": "C08",
         "tdb_s": "0x41c342ffa5979672",
         "velocity_ecef_m_s": [
-          "0x4067eb725b200000",
-          "0x40978e241b3e0000",
-          "0x40a24030b0fb8000"
+          "0x4067eb6fcae00000",
+          "0x40978e242dcc0000",
+          "0x40a24030b5220000"
         ]
       },
       {
         "sat": "C08",
         "tdb_s": "0x41c343003b979672",
         "velocity_ecef_m_s": [
-          "0x40700c0b9f480000",
-          "0x409768a84fce0000",
-          "0x40a273f99db00000"
+          "0x40700c0a72800000",
+          "0x409768a86a2c0000",
+          "0x40a273f9a34d8000"
         ]
       },
       {
         "sat": "C08",
         "tdb_s": "0x41c34300d1979671",
         "velocity_ecef_m_s": [
-          "0x40741ab0df280000",
-          "0x409737d6594a0000",
-          "0x40a2a58246778000"
+          "0x40741aafc5e80000",
+          "0x409737d674a20000",
+          "0x40a2a5824b1b0000"
         ]
       },
       {
         "sat": "C08",
         "tdb_s": "0x41c3430167979670",
         "velocity_ecef_m_s": [
-          "0x40781fb157380000",
-          "0x4096fbc687540000",
-          "0x40a2d4c4f71d8000"
+          "0x40781fb02a700000",
+          "0x4096fbc6a0b80000",
+          "0x40a2d4c4fc3e0000"
         ]
       },
       {
         "sat": "C08",
         "tdb_s": "0x41c34301fd97966f",
         "velocity_ecef_m_s": [
-          "0x407c1919ea080000",
-          "0x4096b49699280000",
-          "0x40a301bc3f8b0000"
+          "0x407c1918c5100000",
+          "0x4096b496b1920000",
+          "0x40a301bc45670000"
         ]
       },
       {
         "sat": "C08",
         "tdb_s": "0x41c343029397966e",
         "velocity_ecef_m_s": [
-          "0x4080027ebe9c0000",
-          "0x40966269ad020000",
-          "0x40a32c62f9640000"
+          "0x4080027e3bc00000",
+          "0x40966269d02a0000",
+          "0x40a32c62ffbd0000"
         ]
       },
       {
-        "sat": "C21",
+        "sat": "C14",
         "tdb_s": "0x41c342fe79979674",
         "velocity_ecef_m_s": [
-          "0xc0788c4577d00000",
-          "0xc080709e5e460000",
-          "0x40a782f8948bc000"
+          "0xc09d92da77440000",
+          "0xc09b96ea5fef0000",
+          "0x407dace627000000"
         ]
       },
       {
-        "sat": "C21",
+        "sat": "C14",
         "tdb_s": "0x41c342ff0f979673",
         "velocity_ecef_m_s": [
-          "0xc07457efa4c80000",
-          "0xc07c1b0804440000",
-          "0x40a7bbf537b54000"
+          "0xc09de6a390810000",
+          "0xc09acf47b25d0000",
+          "0x4082b8a5f4180000"
         ]
       },
       {
-        "sat": "C21",
+        "sat": "C14",
         "tdb_s": "0x41c342ffa5979672",
         "velocity_ecef_m_s": [
-          "0xc06fd1fb8d300000",
-          "0xc0777cd504d80000",
-          "0x40a7eae40dbe2000"
+          "0xc09e2862df720000",
+          "0xc099fc503ee48000",
+          "0x40869308c7040000"
         ]
       },
       {
-        "sat": "C21",
+        "sat": "C14",
         "tdb_s": "0x41c343003b979672",
         "velocity_ecef_m_s": [
-          "0xc066853a7fa00000",
-          "0xc0730a8788280000",
-          "0x40a80fb18455c000"
+          "0xc09e578b09140000",
+          "0xc0991f0fd1ac8000",
+          "0x408a63f796800000"
         ]
       },
       {
-        "sat": "C21",
+        "sat": "C14",
         "tdb_s": "0x41c34300d1979671",
         "velocity_ecef_m_s": [
-          "0xc059a0dbb6400000",
-          "0xc06d8fa375d00000",
-          "0x40a82a4e51357000"
+          "0xc09e73a056810000",
+          "0xc098389b3bb28000",
+          "0x408e29d225e80000"
         ]
       },
       {
-        "sat": "C21",
+        "sat": "C14",
         "tdb_s": "0x41c3430167979670",
         "velocity_ecef_m_s": [
-          "0xc035d6b725000000",
-          "0xc065705f83880000",
-          "0x40a83aaf85622000"
+          "0xc09e7c3930790000",
+          "0xc0974a0f26410000",
+          "0x4090f17e64480000"
         ]
       },
       {
-        "sat": "C21",
+        "sat": "C14",
         "tdb_s": "0x41c34301fd97966f",
         "velocity_ecef_m_s": [
-          "0x404ecf841a000000",
-          "0xc05b7b92fea00000",
-          "0x40a840ce8fa04e00"
+          "0xc09e70fe84f20000",
+          "0xc096548ef6448000",
+          "0x4092c6f088c60000"
         ]
       },
       {
-        "sat": "C21",
+        "sat": "C14",
         "tdb_s": "0x41c343029397966e",
         "velocity_ecef_m_s": [
-          "0x406273af2f000000",
-          "0xc049f7b933200000",
-          "0x40a83ca93d7ea000"
+          "0xc09e51ac395a0000",
+          "0xc09559439cd40000",
+          "0x409494773ece0000"
         ]
       }
     ],
-    "state_one_c21": {
+    "state_one_c14": {
       "fits": [
         {
-          "satellite": "C21",
+          "satellite": "C14",
           "epoch_tdb_seconds": "0x41c342fe79979674",
           "position_km": [
-            "0xc0d0483d6eeee20f",
-            "0x40d5233b24e32e09",
-            "0xc0b5d2a24f9fbf6d"
+            "0x40bef4706d016d19",
+            "0x40cbdac69444572d",
+            "0xc0d6125f3cf34281"
           ],
           "velocity_km_s": [
-            "0xc000f5bf96a3849d",
-            "0xbfeb4a42f7871ba7",
-            "0x40081bf8367d0756"
+            "0xc007467d2e05b708",
+            "0x4002f6b7a10122d6",
+            "0x3fdec0bead09a1c1"
           ],
-          "seed_rms_3d_m": "0x404656736d5bb262",
-          "fit_rms_3d_m": "0x40209272ebb6559d",
+          "seed_rms_3d_m": "0x404daf8d054e6d82",
+          "fit_rms_3d_m": "0x40261f58c39266e8",
           "iterations": 3
         }
       ],
@@ -686,34 +686,34 @@
           "satellite": "C08",
           "epoch_tdb_seconds": "0x41c342fe79979674",
           "position_km": [
-            "0x40da60333813d9a1",
-            "0x40da5ba74e1eece5",
-            "0xc0d1be5b1d282054"
+            "0x40da60330a58267f",
+            "0x40da5ba74b3cfbce",
+            "0xc0d1be5b15cbb4dd"
           ],
           "velocity_km_s": [
-            "0xbfdc7c11bcdfd443",
-            "0x3ffffb076b832944",
-            "0x4002414916b3a86f"
+            "0xbfdc7c117878ee8b",
+            "0x3ffffb078b237b04",
+            "0x400241491ad41cf8"
           ],
-          "seed_rms_3d_m": "0x40271b87a7aaa50b",
-          "fit_rms_3d_m": "0x40023fb140ab9f24",
+          "seed_rms_3d_m": "0x4027046aa4ab969e",
+          "fit_rms_3d_m": "0x40023fae1bdc7657",
           "iterations": 2
         },
         {
-          "satellite": "C21",
+          "satellite": "C14",
           "epoch_tdb_seconds": "0x41c342fe79979674",
           "position_km": [
-            "0xc0d0483d6eeee20f",
-            "0x40d5233b24e32e09",
-            "0xc0b5d2a24f9fbf6d"
+            "0x40bef4706d016d19",
+            "0x40cbdac69444572d",
+            "0xc0d6125f3cf34281"
           ],
           "velocity_km_s": [
-            "0xc000f5bf96a3849d",
-            "0xbfeb4a42f7871ba7",
-            "0x40081bf8367d0756"
+            "0xc007467d2e05b708",
+            "0x4002f6b7a10122d6",
+            "0x3fdec0bead09a1c1"
           ],
-          "seed_rms_3d_m": "0x404656736d5bb262",
-          "fit_rms_3d_m": "0x40209272ebb6559d",
+          "seed_rms_3d_m": "0x404daf8d054e6d82",
+          "fit_rms_3d_m": "0x40261f58c39266e8",
           "iterations": 3
         }
       ],
@@ -728,20 +728,20 @@
     "future_permissive": {
       "fits": [
         {
-          "satellite": "C21",
+          "satellite": "C14",
           "epoch_tdb_seconds": "0x41d30780bccbcd13",
           "position_km": [
-            "0xc0ccbfdeb4a82de4",
-            "0x40d67bf0e8e76723",
-            "0xc0b5ba035f450932"
+            "0x40c1c6b7285aabdb",
+            "0x40ca617ac77f3d26",
+            "0xc0d6176df0aaaa68"
           ],
           "velocity_km_s": [
-            "0xc001723d8b579e12",
-            "0xbfe5368624e85b42",
-            "0x400824efeb4aa286"
+            "0xc005837ae25455ad",
+            "0x4004ef19b337185a",
+            "0x3fdf0f20694673f9"
           ],
-          "seed_rms_3d_m": "0x402ca1f239b29eec",
-          "fit_rms_3d_m": "0x40125de5b078d5fa",
+          "seed_rms_3d_m": "0x40330b75ed353d8d",
+          "fit_rms_3d_m": "0x4018834d33541d94",
           "iterations": 2
         }
       ],

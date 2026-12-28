@@ -153,9 +153,8 @@ fn galileo(ctx: &Context) -> Value {
     let read = |name| std::fs::read_to_string(ctx.fixtures.join(name)).unwrap();
     let obs =
         ObservationFile::parse(&read("obs/ESBC00DNK_R_20201770000_01D_30S_MO_trim.rnx")).unwrap();
-    let nav =
-        BroadcastEphemeris::from_nav(&read("nav/ESBC00DNK_R_20201770000_01D_MN.rnx")).unwrap();
-    let options = RinexSppOptions::default_for(&obs).unwrap();
+    let nav = crate::nearest_nav(&read("nav/ESBC00DNK_R_20201770000_01D_MN.rnx"));
+    let options = crate::rtklib_rinex_options(&obs);
     let nequick = options
         .clone()
         .with_galileo_ionosphere(GalileoIonosphereModel::NequickG);
@@ -193,8 +192,7 @@ fn galileo(ctx: &Context) -> Value {
 
 fn query_time_scales(ctx: &Context) -> Value {
     let read = |name| std::fs::read_to_string(ctx.fixtures.join(name)).unwrap();
-    let nav =
-        BroadcastEphemeris::from_nav(&read("nav/ESBC00DNK_R_20201770000_01D_MN.rnx")).unwrap();
+    let nav = crate::nearest_nav(&read("nav/ESBC00DNK_R_20201770000_01D_MN.rnx"));
     let sp3_gpst = load_sp3(ctx, "GRG0MGXFIN_20201760000_01D_15M_ORB.SP3");
     let raw_sp3 = read("sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3");
     let sp3_utc = Sp3::parse(raw_sp3.replace("cc GPS", "cc UTC").as_bytes()).unwrap();
@@ -227,8 +225,7 @@ fn query_time_scales(ctx: &Context) -> Value {
 
 fn undefined_receive_time(ctx: &Context) -> Value {
     let read = |name| std::fs::read_to_string(ctx.fixtures.join(name)).unwrap();
-    let nav =
-        BroadcastEphemeris::from_nav(&read("nav/ESBC00DNK_R_20201770000_01D_MN.rnx")).unwrap();
+    let nav = crate::nearest_nav(&read("nav/ESBC00DNK_R_20201770000_01D_MN.rnx"));
     let rnx = [
         "     3.04           OBSERVATION DATA    G                   RINEX VERSION / TYPE",
         " 4500000.0000  500000.0000 4500000.0000                  APPROX POSITION XYZ",
@@ -241,7 +238,7 @@ fn undefined_receive_time(ctx: &Context) -> Value {
     ]
     .join("\n");
     let obs = ObservationFile::parse(&rnx).unwrap();
-    let opts = RinexSppOptions::default_for(&obs).unwrap();
+    let opts = crate::rtklib_rinex_options(&obs);
     match spp_inputs_from_rinex_obs(&obs, &nav, &opts).unwrap_err() {
         RinexSppError::UndefinedReceiveTime {
             epoch_index,
@@ -272,8 +269,7 @@ fn split_epoch_velocities(ctx: &Context) -> Value {
     let sp3_selection = sp3_epoch.j2000_seconds() + 0.072_345_678_9;
     let sp3_sat = gps(10);
 
-    let nav =
-        BroadcastEphemeris::from_nav(&read("nav/ESBC00DNK_R_20201770000_01D_MN.rnx")).unwrap();
+    let nav = crate::nearest_nav(&read("nav/ESBC00DNK_R_20201770000_01D_MN.rnx"));
     let blocks = parse_rtklib_lines(&read("sbas/g02.rtklib")).unwrap();
     let geo = sbas_prn_to_sat(120).unwrap();
     let nav_sat = gps(2);
@@ -353,9 +349,8 @@ fn raim_for_solution_section(ctx: &Context) -> Value {
     let read = |name| std::fs::read_to_string(ctx.fixtures.join(name)).unwrap();
     let obs =
         ObservationFile::parse(&read("obs/ESBC00DNK_R_20201770000_01D_30S_MO_trim.rnx")).unwrap();
-    let nav =
-        BroadcastEphemeris::from_nav(&read("nav/ESBC00DNK_R_20201770000_01D_MN.rnx")).unwrap();
-    let options = RinexSppOptions::default_for(&obs).unwrap();
+    let nav = crate::nearest_nav(&read("nav/ESBC00DNK_R_20201770000_01D_MN.rnx"));
+    let options = crate::rtklib_rinex_options(&obs);
     let epochs =
         solve_spp_from_rinex_obs(&nav, &obs, &options, true, SolvePolicy::default()).unwrap();
     let first = epochs[0].solution.as_ref().unwrap();

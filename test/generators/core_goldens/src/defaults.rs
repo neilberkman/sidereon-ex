@@ -403,7 +403,7 @@ fn ionosphere(ctx: &Context) -> Value {
 }
 
 fn precise(ctx: &Context) -> Value {
-    let daily = load_sp3(ctx, "GBM_BDS_C21_C08_trim.sp3");
+    let daily = load_sp3(ctx, "made_up_day_20201770000_01D_05M_C08_C14.sp3");
     let extent = StencilExtent::for_sp3(&daily).unwrap();
     let product = load_sp3(ctx, "GRG0MGXFIN_20201760000_01D_15M_ORB.SP3");
     let samples =

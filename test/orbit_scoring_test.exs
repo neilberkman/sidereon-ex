@@ -24,7 +24,7 @@ defmodule Sidereon.OrbitScoringTest do
   alias Sidereon.OrbitScoring.TrajectorySample
   alias Sidereon.Test.CoreGolden
 
-  @reference Path.expand("fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_73epoch.sp3", __DIR__)
+  @reference Path.expand("fixtures/sp3/made_up_day_20201770000_06H_05M.sp3", __DIR__)
   @origin %{time_scale: "GPST", nanos_since_j2000: 646_056_000_000_000_000}
   @zero %ErrorStats{rms_m: 0.0, mean_m: 0.0, max_abs_m: 0.0}
   @weights %SisreWeights{radial: 0.5, transverse_normal_squared: 0.25}
@@ -225,7 +225,7 @@ defmodule Sidereon.OrbitScoringTest do
 
     assert {:ok, flags} = PredictedSp3.from_prediction_flags(product)
     assert OrbitScoring.prediction_origin_j2000_s(flags, "G01") === {:ok, 646_336_800.0}
-    assert OrbitScoring.frame(flags) === {:ok, {:label, "IGS14"}}
+    assert OrbitScoring.frame(flags) === {:ok, {:label, "IGb14"}}
 
     options = %{
       options
@@ -244,10 +244,10 @@ defmodule Sidereon.OrbitScoringTest do
     assert bin.clock === @zero
     assert bin.sisre === @zero
 
-    text = File.read!(@reference) |> String.replace("IGS14", "IGS20")
+    text = File.read!(@reference) |> String.replace("IGb14", "IGS20")
     assert {:ok, other} = SP3.parse(text)
     assert {:ok, from} = PredictedSp3.with_cutoff(other, @origin)
-    equivalent = %Sp3FrameReconciliationOptions{asserted_equivalent_label_sets: [["IGS20", "IGS14"]]}
+    equivalent = %Sp3FrameReconciliationOptions{asserted_equivalent_label_sets: [["IGS20", "IGb14"]]}
 
     assert {:ok, report} =
              OrbitScoring.score_orbit(from, product, ["G01"], %{options | frame_reconciliation: equivalent})
@@ -259,7 +259,7 @@ defmodule Sidereon.OrbitScoringTest do
   end
 
   test "scoring source queries retain exact SP3 interpolation refusals" do
-    text = File.read!(Path.expand("fixtures/sp3/gbm_c08_c21_two_epoch.sp3", __DIR__))
+    text = File.read!(Path.expand("fixtures/sp3/made_up_day_20201770000_10M_05M_C08_C14.sp3", __DIR__))
     assert {:ok, product} = SP3.parse(text)
     assert {:ok, source} = PredictedSp3.with_cutoff(product, @origin)
 
@@ -301,11 +301,11 @@ defmodule Sidereon.OrbitScoringTest do
 
     assert {:ok, trajectory} = OrbitTrajectory.new("IGS20", first.epoch, [state])
 
-    assert {:error, %OrbitScoreError{kind: :frame_mismatch, detail: %{orbit_source: "IGS20", reference: "IGS14"}}} =
+    assert {:error, %OrbitScoreError{kind: :frame_mismatch, detail: %{orbit_source: "IGS20", reference: "IGb14"}}} =
              OrbitScoring.score_orbit(trajectory, product, ["G01"], opts)
 
     utc = %{first.epoch | time_scale: "UTC"}
-    assert {:ok, utc_trajectory} = OrbitTrajectory.new("IGS14", utc, [%{state | epoch: utc}])
+    assert {:ok, utc_trajectory} = OrbitTrajectory.new("IGb14", utc, [%{state | epoch: utc}])
 
     assert {:error, %OrbitScoreError{kind: :time_system_mismatch, detail: %{orbit_source: "UTC", reference: "GPST"}}} =
              OrbitScoring.score_orbit(utc_trajectory, product, ["G01"], opts)
@@ -317,7 +317,7 @@ defmodule Sidereon.OrbitScoringTest do
             %OrbitScoreError{kind: :time_system_label_mismatch, detail: %{orbit_source: "IRN", reference: "GPS"}}} =
              OrbitScoring.score_orbit(predicted, product, ["G01"], opts)
 
-    assert {:ok, trajectory} = OrbitTrajectory.new("IGS14", first.epoch, [state])
+    assert {:ok, trajectory} = OrbitTrajectory.new("IGb14", first.epoch, [state])
 
     assert {:error,
             %OrbitScoreError{
@@ -348,7 +348,7 @@ defmodule Sidereon.OrbitScoringTest do
     {:ok, product} = SP3.parse(text)
     first = Enum.find(SP3.precise_ephemeris_samples(product), &(&1.sat == "G01"))
     state = %TrajectorySample{satellite: "G01", epoch: first.epoch, position_ecef_m: {1.7e308, 1.7e308, 1.7e308}}
-    assert {:ok, trajectory} = OrbitTrajectory.new("IGS14", first.epoch, [state])
+    assert {:ok, trajectory} = OrbitTrajectory.new("IGb14", first.epoch, [state])
 
     options = %OrbitScoreOptions{
       horizon_bin_edges_s: [-1.0, 1.0],
@@ -366,14 +366,14 @@ defmodule Sidereon.OrbitScoringTest do
 
     {:ok, axis} = SP3.parse(axis_text)
     finite_state = %TrajectorySample{satellite: "G01", epoch: first.epoch, position_ecef_m: {1.0, 0.0, 26_000_000.0}}
-    assert {:ok, finite_trajectory} = OrbitTrajectory.new("IGS14", first.epoch, [finite_state])
+    assert {:ok, finite_trajectory} = OrbitTrajectory.new("IGb14", first.epoch, [finite_state])
 
     assert {:error, %OrbitScoreError{kind: :degenerate_reference_state, detail: %{satellite: "G01", epoch_index: 0}}} =
              OrbitScoring.score_orbit(finite_trajectory, axis, ["G01"], %{options | triad: :earth_fixed})
   end
 
   test "scoring preserves the catalog error for an overflowing frame transform" do
-    text = @reference |> File.read!() |> String.replace("IGS14", "IGS20")
+    text = @reference |> File.read!() |> String.replace("IGb14", "IGS20")
     assert {:ok, product} = SP3.parse(text)
     first = Enum.find(SP3.precise_ephemeris_samples(product), &(&1.sat == "G01"))
 
@@ -383,7 +383,7 @@ defmodule Sidereon.OrbitScoringTest do
       position_ecef_m: {1.797_693_134_862_315_7e308, 0.0, 0.0}
     }
 
-    assert {:ok, trajectory} = OrbitTrajectory.new("IGS14", first.epoch, [sample])
+    assert {:ok, trajectory} = OrbitTrajectory.new("IGb14", first.epoch, [sample])
 
     options = %OrbitScoreOptions{
       horizon_bin_edges_s: [-1.0, 1.0],

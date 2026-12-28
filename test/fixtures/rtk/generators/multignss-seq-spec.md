@@ -34,7 +34,9 @@ regress) on this arc.
 
 - Base obs: `test/fixtures/obs/WTZR00DEU_R_20201770000_01D_30S_MO_120epoch.rnx`.
 - Rover obs: `test/fixtures/obs/WTZZ00DEU_R_20201770000_01D_30S_MO_120epoch.rnx`.
-- Precise product: `test/fixtures/sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3`.
+- Precise product: `COD0MGXFIN_20201770000_01D_05M_ORB.SP3`, which is no longer in the
+  repository; the generator now reads
+  `test/fixtures/sp3/made_up_day_20201770000_01D_05M.sp3`.
 - Oracle: `test/fixtures/rtk/wtzr_wtzz_multignss_static_rtklib_oracle.json`
   (RTKLIB rnx2rtkp v2.4.2-p13, `track_b_static_multignss_l1.conf`,
   pos1-navsys=45 GPS+GLONASS+Galileo+BeiDou, L1 only, brdc, saas, elmask=15,

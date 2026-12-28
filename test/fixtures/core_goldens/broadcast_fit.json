@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 4.7.0 GPS LNAV and CNAV broadcast ephemeris fitting",
+  "source": "sidereon-core 4.16.0 GPS LNAV and CNAV broadcast ephemeris fitting",
   "constants": {
     "gps_cnav_a_ref_m": "0x4179544de0000000",
     "gps_cnav_omega_dot_ref_semicircles_s": "0xbe265575e0ff4a28",
@@ -463,8 +463,8 @@
       "status": 3,
       "nfev": 4,
       "njev": 3,
-      "cost": "0x3fdef669c236c81a",
-      "optimality": "0x3eb119a5201f9ac0",
+      "cost": "0x3fde67bc3fee3bbf",
+      "optimality": "0x3ec7a8888593ebf0",
       "float": {
         "record": {
           "satellite_id": "G01",
@@ -472,40 +472,40 @@
           "week": 2111,
           "toe_tow_s": "0x4115f90000000000",
           "elements": [
-            "0x40b421b508c88167",
-            "0x3f847ceeadb7dab4",
-            "0x3fe44b77a1c7c437",
-            "0x3e328bb004035542",
-            "0x4004952c628e1398",
-            "0x3fef618003b134a1",
-            "0x3fe969d1bd36c283",
-            "0xbe420165741d46f5",
-            "0xbdd273f87f1feaab",
-            "0xbec24b8f89edea7c",
-            "0x3ec034ad303003d6",
-            "0x407624e0603c79c0",
-            "0xc043ce42fa63571c",
-            "0xbe8341c776756b6d",
-            "0x3e7f6e2ad49f437a",
+            "0x40b421b508d3d4db",
+            "0x3f847ceed042d5b5",
+            "0x3fe44b77d47d4a12",
+            "0x3e328b786bc5a8b9",
+            "0x4004952c624bf990",
+            "0x3fef61800359dfa1",
+            "0x3fe969d18a2ee7a2",
+            "0xbe420156c2a151e5",
+            "0xbdd2669e1d20e475",
+            "0xbec249d703ec527a",
+            "0x3ec0353d250eaec3",
+            "0x407624d18ca16638",
+            "0xc043ce984b06a256",
+            "0xbe834cddb67f08a2",
+            "0x3e7f7fc0582d08a0",
             "0x4115f90000000000"
           ],
           "clock": [
-            "0x3ef0d3c2a5e8199b",
-            "0x3d9f48fbfa25027e",
-            "0xbc554b9d73de1d04",
+            "0x3ef0d39fc51122d5",
+            "0x3d9f506f5306c341",
+            "0xbc56076502e24994",
             "0x4115f90000000000"
           ],
           "cnav": null
         },
         "accuracy": {
-          "position_max_m": "0x3fdd15c6037673cb",
-          "position_rms_m": "0x3fc1fca2bb848e16",
-          "orbit_ure_max_m": "0x3fc187bbbd9db8d6",
-          "orbit_ure_rms_m": "0x3fa3bfed06435b45",
-          "clock_max_m": "0x3f95db4335085223",
-          "clock_rms_m": "0x3f807206373e4f5b",
-          "ure_max_m": "0x3fc2f7d9f3532d36",
-          "ure_rms_m": "0x3fa604703776b835"
+          "position_max_m": "0x3fdcf3650ffdb2ed",
+          "position_rms_m": "0x3fc1d3015081bd8d",
+          "orbit_ure_max_m": "0x3fc16823c110a965",
+          "orbit_ure_rms_m": "0x3fa390e91c112796",
+          "clock_max_m": "0x3f99e469a0ec22f5",
+          "clock_rms_m": "0x3f8177c6298d5f01",
+          "ure_max_m": "0x3fc33f43e0b4c858",
+          "ure_rms_m": "0x3fa672e10b0d36db"
         }
       },
       "quantized": {
@@ -515,16 +515,16 @@
           "week": 2111,
           "toe_tow_s": "0x4115f90000000000",
           "elements": [
-            "0x40b421b508c00000",
-            "0x3f847ceeac000000",
-            "0x3fe44b77a19f8547",
-            "0x3e328bbb5da66ee6",
-            "0x4004952c62916ba5",
-            "0x3fef6180040fe2a0",
-            "0x3fe969d1bd76c172",
+            "0x40b421b508e00000",
+            "0x3f847ceed0000000",
+            "0x3fe44b77d4ac8bca",
+            "0x3e328b56d5b91dd6",
+            "0x4004952c625f27af",
+            "0x3fef61800346d2c5",
+            "0x3fe969d18a69baef",
             "0xbe42014e33604f66",
-            "0xbdd274f491e2111e",
-            "0xbec24c0000000000",
+            "0xbdd25bd2968dccf1",
+            "0xbec2480000000000",
             "0x3ec0340000000000",
             "0x4076250000000000",
             "0xc043d00000000000",
@@ -533,7 +533,7 @@
             "0x4115f90000000000"
           ],
           "clock": [
-            "0x3ef0d3c000000000",
+            "0x3ef0d3a000000000",
             "0x3d9f800000000000",
             "0x0000000000000000",
             "0x4115f90000000000"
@@ -541,25 +541,25 @@
           "cnav": null
         },
         "accuracy": {
-          "position_max_m": "0x3fdad0ea625b60d5",
-          "position_rms_m": "0x3fc29e2a671f9bcc",
-          "orbit_ure_max_m": "0x3fc20d22cf55d4a1",
-          "orbit_ure_rms_m": "0x3fa4ea667ad6d4ea",
-          "clock_max_m": "0x3fc2f4d4f62e245e",
-          "clock_rms_m": "0x3fb15dcbb10b814c",
-          "ure_max_m": "0x3fbd54be76752eea",
-          "ure_rms_m": "0x3fb18587fcd51dcf"
+          "position_max_m": "0x3fe06a7da9a7b22e",
+          "position_rms_m": "0x3fc24e902b95af34",
+          "orbit_ure_max_m": "0x3fc114f64094ab35",
+          "orbit_ure_rms_m": "0x3fa43c3cd6adbfbe",
+          "clock_max_m": "0x3fc377dde16b215c",
+          "clock_rms_m": "0x3fb09b5612fc722d",
+          "ure_max_m": "0x3fc11579c53d469f",
+          "ure_rms_m": "0x3fb0ef8343bd2a8e"
         }
       },
       "transmitted_accuracy": {
-        "position_max_m": "0x3ff9850b52e13922",
-        "position_rms_m": "0x3ff2ff0b7efe3650",
-        "orbit_ure_max_m": "0x3ff272b632936797",
-        "orbit_ure_rms_m": "0x3ff19337013cff5e",
-        "clock_max_m": "0x3ff5a8e50a8036d8",
-        "clock_rms_m": "0x3ff3efa1461bfd06",
-        "ure_max_m": "0x3fd537528878be4f",
-        "ure_rms_m": "0x3fc8d573fcb78f2b"
+        "position_max_m": "0x3ff8b2cc503e2850",
+        "position_rms_m": "0x3ff2fec7050cac6f",
+        "orbit_ure_max_m": "0x3ff1eae55c726ba7",
+        "orbit_ure_rms_m": "0x3ff19c7b0dbd7dc4",
+        "clock_max_m": "0x3ff35cb43888e9b3",
+        "clock_rms_m": "0x3ff18160df93853f",
+        "ure_max_m": "0x3fd2059109c2dbe5",
+        "ure_rms_m": "0x3fbd75e7b67f61dc"
       }
     },
     {
@@ -569,9 +569,9 @@
       "sample_count": 49,
       "status": 3,
       "nfev": 4,
-      "njev": 4,
-      "cost": "0x3fec9f5008bc8a5e",
-      "optimality": "0x3eb73635a8b75b00",
+      "njev": 3,
+      "cost": "0x3fec95c26e34e277",
+      "optimality": "0x3ebaf95ea2d63980",
       "float": {
         "record": {
           "satellite_id": "G05",
@@ -579,40 +579,40 @@
           "week": 2111,
           "toe_tow_s": "0x4115888000000000",
           "elements": [
-            "0x40b421b18a78a976",
-            "0x3f78713f210a3de0",
-            "0x40041f05f6fe11f0",
-            "0x3e33ae8103132029",
-            "0xc0059f07fc0a7128",
-            "0x3fee804a589d60b7",
-            "0x3fe9d7c75764c014",
-            "0xbe40fb1dc16cc7ca",
-            "0x3dd5e7f774bd723a",
-            "0xbed71550ee8fd669",
-            "0x3ee38b972f19907c",
-            "0x4068ae7e38a93b7d",
-            "0xc05a73440050e085",
-            "0xbe6d3c016f2942e5",
-            "0xbe799cace005b067",
+            "0x40b421b18b6268a3",
+            "0x3f78713de723e0bc",
+            "0x40041f05c38c8832",
+            "0x3e33af4185f5d26a",
+            "0xc0059f07fc46b158",
+            "0x3fee804a55a58545",
+            "0x3fe9d7c825ca718a",
+            "0xbe40fb7bf96f3270",
+            "0x3dd60a3e5ce542c3",
+            "0xbed714568815b985",
+            "0x3ee38a6bd31b36d4",
+            "0x4068b0197f7e07e4",
+            "0xc05a721eb2d53b9d",
+            "0xbe6d0f41d2decce4",
+            "0xbe79af94c5eb51c0",
             "0x4115888000000000"
           ],
           "clock": [
-            "0xbef011fe0b285bf0",
-            "0xbd6d8b048c366733",
-            "0x3c59dbc8b59c80d9",
+            "0xbef01220e901bf75",
+            "0xbd6dee3c1d5148c8",
+            "0x3c542ee1a1fc606d",
             "0x4115888000000000"
           ],
           "cnav": null
         },
         "accuracy": {
-          "position_max_m": "0x3fe33d84ff56acfa",
-          "position_rms_m": "0x3fc875022377975b",
-          "orbit_ure_max_m": "0x3fd646d19a3aa09e",
-          "orbit_ure_rms_m": "0x3fb6f132f485647a",
-          "clock_max_m": "0x3fc08a08c0ad6ef1",
-          "clock_rms_m": "0x3fa779fb61738831",
-          "ure_max_m": "0x3fd85afdb1306a13",
-          "ure_rms_m": "0x3fb7b7cdf8c8ed54"
+          "position_max_m": "0x3fe33c766cb14a9b",
+          "position_rms_m": "0x3fc870ecf13e1af2",
+          "orbit_ure_max_m": "0x3fd649a432b2ce79",
+          "orbit_ure_rms_m": "0x3fb6f0b3e9ff8d41",
+          "clock_max_m": "0x3fc1701fcf21e210",
+          "clock_rms_m": "0x3fa7bd5914f81262",
+          "ure_max_m": "0x3fd8595172e556f6",
+          "ure_rms_m": "0x3fb7c3178066dd07"
         }
       },
       "quantized": {
@@ -622,25 +622,25 @@
           "week": 2111,
           "toe_tow_s": "0x4115888000000000",
           "elements": [
-            "0x40b421b18a800000",
-            "0x3f78713f20000000",
-            "0x40041f05f6f55979",
-            "0x3e33ae5447a4c330",
-            "0xc0059f07fc1c0e53",
-            "0x3fee804a5854afda",
-            "0x3fe9d7c757012f7e",
-            "0xbe40fb2dc8177058",
-            "0x3dd5e499ee676348",
-            "0xbed7160000000000",
-            "0x3ee38c0000000000",
-            "0x4068ae0000000000",
-            "0xc05a740000000000",
+            "0x40b421b18b600000",
+            "0x3f78713de8000000",
+            "0x40041f05c383cb08",
+            "0x3e33af1d577f6551",
+            "0xc0059f07fc4e524a",
+            "0x3fee804a55f9804a",
+            "0x3fe9d7c82590791a",
+            "0xbe40fb925004c169",
+            "0x3dd5fdbbe9bba775",
+            "0xbed7140000000000",
+            "0x3ee38a0000000000",
+            "0x4068b00000000000",
+            "0xc05a720000000000",
             "0xbe6d000000000000",
             "0xbe79800000000000",
             "0x4115888000000000"
           ],
           "clock": [
-            "0xbef0120000000000",
+            "0xbef0122000000000",
             "0xbd6c000000000000",
             "0x0000000000000000",
             "0x4115888000000000"
@@ -648,25 +648,25 @@
           "cnav": null
         },
         "accuracy": {
-          "position_max_m": "0x3fe3a0a3b991837a",
-          "position_rms_m": "0x3fc909263402161b",
-          "orbit_ure_max_m": "0x3fd76775a1fb0442",
-          "orbit_ure_rms_m": "0x3fb72432e93fc906",
-          "clock_max_m": "0x3fcc99b39f7f9310",
-          "clock_rms_m": "0x3fb618c228b76400",
-          "ure_max_m": "0x3fe2c4ebb047d089",
-          "ure_rms_m": "0x3fc01a9d31afe5d2"
+          "position_max_m": "0x3fe24b7a53cfebf4",
+          "position_rms_m": "0x3fc94577a5fe085b",
+          "orbit_ure_max_m": "0x3fd60d698a607fbe",
+          "orbit_ure_rms_m": "0x3fb706aa8b3f1f6c",
+          "clock_max_m": "0x3fcb8f1e0f3af7bc",
+          "clock_rms_m": "0x3fb6af58b54f8b2e",
+          "ure_max_m": "0x3fe1d6e5452d5928",
+          "ure_rms_m": "0x3fbfc2dcd44043ee"
         }
       },
       "transmitted_accuracy": {
-        "position_max_m": "0x3fefde129bcb45d5",
-        "position_rms_m": "0x3fe71fa9627124f7",
-        "orbit_ure_max_m": "0x3fd3901dd4f876d7",
-        "orbit_ure_rms_m": "0x3fcb20e2fe2188fe",
-        "clock_max_m": "0x3feaf1e6275eeaff",
-        "clock_rms_m": "0x3fe53d06e2b12e32",
-        "ure_max_m": "0x3fe457045214e661",
-        "ure_rms_m": "0x3fe04e002a2294d6"
+        "position_max_m": "0x3fef5c10858211f8",
+        "position_rms_m": "0x3fe6aceb23c1d2c2",
+        "orbit_ure_max_m": "0x3fd03ad2b9524086",
+        "orbit_ure_rms_m": "0x3fc63778594de65e",
+        "clock_max_m": "0x3ff0710a5ae2374d",
+        "clock_rms_m": "0x3fea51f5a444e7d6",
+        "ure_max_m": "0x3feb6f9e7914755d",
+        "ure_rms_m": "0x3fe6f73b2ad67c6f"
       }
     }
   ]

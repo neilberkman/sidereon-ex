@@ -11,7 +11,7 @@ defmodule Sidereon.NifCallTest do
   alias Sidereon.NifCall
   alias Sidereon.SpaceWeather
 
-  @dcb Path.join([__DIR__, "fixtures", "bias", "P1C1_RINEX.DCB"])
+  @dcb Path.join([__DIR__, "fixtures", "bias", "made_up_p1c1_202606.dcb"])
   @rx {3_512_900.0, 780_500.0, 5_248_700.0}
   @epoch ~N[2020-06-24 12:00:00]
 

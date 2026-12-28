@@ -34,7 +34,7 @@ defmodule Sidereon.OrbitAttitudeTest do
   alias Sidereon.Test.CoreGolden
 
   @nav Path.expand("fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx", __DIR__)
-  @sp3 Path.expand("fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3", __DIR__)
+  @sp3 Path.expand("fixtures/sp3/made_up_day_20201770000_02H_05M.sp3", __DIR__)
   @de Path.expand("fixtures/de/lnxp1990.440", __DIR__)
   @gpst %{time_scale: "GPST", nanos_since_j2000: 646_056_000_000_000_000}
   @circular %CircularElements{
