@@ -169,7 +169,7 @@ defmodule Sidereon.ValidationTerms47Test do
     eh_grav = ZonalHarmonics.earth()
     eh_opts = MeanConversionOptions.eckstein_hechler_default()
     obs = [{"G01", 21_000_000.0}]
-    dops = [{"G01", 100.0}]
+    dops = [{"G01", 100.0, 1_575_420_000.0}]
 
     frame_err = &match?(%FrameTransformError{kind: :invalid_input}, &1)
 

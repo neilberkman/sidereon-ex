@@ -106,7 +106,8 @@ defmodule Sidereon.ValidationOptions47Test do
   test "every keyword-option function refuses %{}, unknown option names, and cross-mode options", ctx do
     epoch = {{2020, 6, 25}, {0, 0, 0}}
     obs = [{"G01", 21_000_000.0}, {"G02", 22_000_000.0}, {"G03", 23_000_000.0}, {"G04", 24_000_000.0}]
-    dops = [{"G01", 100.0}, {"G02", -50.0}, {"G03", 25.0}, {"G04", -10.0}]
+    l1 = 1_575_420_000.0
+    dops = [{"G01", 100.0, l1}, {"G02", -50.0, l1}, {"G03", 25.0, l1}, {"G04", -10.0, l1}]
     placement = SppPlacementOptions.new(obs)
     igps = [{40.0, -100.0, 1.5, 0.25, 0.0}]
     a = [[1.0, 0.0], [0.0, 1.0]]
@@ -263,7 +264,8 @@ defmodule Sidereon.ValidationOptions47Test do
   test "SBAS and Positioning refuse malformed :glonass_channels options without raising", ctx do
     epoch = {{2020, 6, 25}, {0, 0, 0}}
     obs = [{"G01", 21_000_000.0}, {"G02", 22_000_000.0}, {"G03", 23_000_000.0}, {"G04", 24_000_000.0}]
-    dops = [{"G01", 100.0}, {"G02", -50.0}, {"G03", 25.0}, {"G04", -10.0}]
+    l1 = 1_575_420_000.0
+    dops = [{"G01", 100.0, l1}, {"G02", -50.0, l1}, {"G03", 25.0, l1}, {"G04", -10.0, l1}]
     placement = SppPlacementOptions.new(obs)
 
     invalid_channels = [

@@ -164,7 +164,7 @@ defmodule Sidereon.CoreDefaults48Test do
       {x, y, z} = @receiver
       guess = [initial_guess: {x, y, z, 0.0}]
       rows = for prn <- 1..5, do: {"G0#{prn}", 2.2e7}
-      doppler = for prn <- 1..5, do: {"G0#{prn}", 0.0}
+      doppler = for prn <- 1..5, do: {"G0#{prn}", 0.0, 1_575_420_000.0}
       phases = for {sat, range} <- rows, do: %{satellite_id: sat, code_m: range, phase_m: range}
       later = ~N[2020-06-25 12:15:00]
       arc = [%{epoch: epoch, observations: phases}, %{epoch: later, observations: phases}]
