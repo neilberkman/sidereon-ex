@@ -73,6 +73,9 @@ defmodule Sidereon.GNSS.BroadcastComparison do
   rebuilds the public report.
   """
 
+  use Sidereon.Validation.OptionKeys
+
+  alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.Broadcast
   alias Sidereon.GNSS.Ephemeris
   alias Sidereon.GNSS.SP3
@@ -191,10 +194,20 @@ defmodule Sidereon.GNSS.BroadcastComparison do
         epochs: [~N[2020-06-25 02:00:00], ~N[2020-06-25 02:07:30]],
         velocity_half_s: 150
       })
+
+  `:max_epochs` states the most epochs that a window may hold. A window with more raises an
+  `ArgumentError`. Without it the limit is that of the engine, and with epochs of the caller
+  the option is refused.
   """
-  @spec compare(Broadcast.t(), SP3.t(), [String.t()], Ephemeris.window() | epochs()) :: Report.t()
-  def compare(%Broadcast{handle: broadcast}, %SP3{handle: precise}, sat_ids, %{epochs: epochs} = stated)
+  @spec compare(Broadcast.t(), SP3.t(), [String.t()], Ephemeris.window() | epochs(), max_epochs: pos_integer()) ::
+          Report.t()
+  @option_keys {[:max_epochs], raise: true}
+  def compare(broadcast, precise, sat_ids, window, opts \\ [])
+
+  def compare(%Broadcast{handle: broadcast}, %SP3{handle: precise}, sat_ids, %{epochs: epochs} = stated, opts)
       when is_list(sat_ids) do
+    if opts != [], do: raise(ArgumentError, ":max_epochs does not go together with :epochs")
+
     case Map.keys(stated) -- [:epochs, :velocity_half_s] do
       [] -> :ok
       [key | _rest] -> raise ArgumentError, "#{inspect(key)} does not go together with :epochs"
@@ -207,8 +220,16 @@ defmodule Sidereon.GNSS.BroadcastComparison do
     |> report("the stated epochs")
   end
 
-  def compare(%Broadcast{handle: broadcast}, %SP3{handle: precise}, sat_ids, %{from: from, to: to, step_s: step_s})
+  def compare(
+        %Broadcast{handle: broadcast},
+        %SP3{handle: precise},
+        sat_ids,
+        %{from: from, to: to, step_s: step_s},
+        opts
+      )
       when is_list(sat_ids) do
+    max_epochs = max_epochs(Keyword.get(opts, :max_epochs, CoreDefaults.get(:broadcast_comparison, :max_epochs)))
+
     # The interface picks the two start anchors; the core driver builds the
     # regular per-epoch grid and the velocity neighbours. The broadcast axis is a
     # continuous J2000 second (the value `Sidereon.GNSS.Broadcast.position`
@@ -227,10 +248,15 @@ defmodule Sidereon.GNSS.BroadcastComparison do
       precise_start_jd_whole,
       precise_start_fraction,
       step_s / 1.0,
-      half / 1.0
+      half / 1.0,
+      max_epochs
     )
     |> report("#{inspect(from)} to #{inspect(to)}")
   end
+
+  defp max_epochs(count) when is_integer(count) and count > 0 and count <= 0xFFFF_FFFF_FFFF_FFFF, do: count
+
+  defp max_epochs(count), do: raise(ArgumentError, "max_epochs must be a positive integer, got: #{inspect(count)}")
 
   defp report({:error, reason}, span) do
     raise ArgumentError, "the products cannot be compared at #{span}: #{inspect(reason)}"

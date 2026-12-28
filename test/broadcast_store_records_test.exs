@@ -283,6 +283,14 @@ defmodule Sidereon.GNSS.BroadcastStoreRecordsTest do
       assert report.overall.count > 0
       assert BroadcastComparison.compare(nav, sp3, satellites, stated) == report
 
+      # The limit counts the epochs of a window, and those of the caller are not limited.
+      count = length(epochs)
+      assert BroadcastComparison.compare(nav, sp3, satellites, window, max_epochs: count) == report
+
+      for {span, limit} <- [{window, count - 1}, {window, 0}, {window, 1.0}, {stated, count}] do
+        assert_raise ArgumentError, fn -> BroadcastComparison.compare(nav, sp3, satellites, span, max_epochs: limit) end
+      end
+
       one = BroadcastComparison.compare(nav, sp3, satellites, %{stated | epochs: [List.last(epochs)]})
       assert one.overall.count <= 3
     end

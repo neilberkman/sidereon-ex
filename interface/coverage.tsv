@@ -565,7 +565,7 @@ spp.solve_rows	2a77d1c33985	full	Sidereon.GNSS.Positioning.solve/4 Sidereon.GNSS
 spp.solve_rtklib	b7ba1cbe60b5	full	Sidereon.GNSS.Positioning.solve_rtklib/4 Sidereon.GNSS.Positioning.RtklibSppOptions.default/0	
 spp.solve_with_fallback	902fa7d32baf	full	Sidereon.GNSS.Positioning.solve_with_fallback/5	
 spp.solve_with_placement	ec0a3cea92b0	full	Sidereon.GNSS.Positioning.solve_with_placement_pseudoranges/5 Sidereon.GNSS.Positioning.SppPlacementOptions.new/2	
-spp.solve_with_solver	7fb87369a5ea	full	Sidereon.GNSS.Positioning.solve/4 Sidereon.GNSS.Positioning.solve_broadcast/4	
+spp.solve_with_solver	7fb87369a5ea	partial	Sidereon.GNSS.Positioning.solve/4 Sidereon.GNSS.Positioning.solve_broadcast/4	The solver is one of the engine, chosen by name: the residuals and the partial derivatives of every iteration would cross the boundary to a solver of the caller.
 spp.solve_with_velocity	c3d522cb4a35	full	Sidereon.GNSS.Positioning.solve_with_doppler/5	
 ssr.bias_lookup	6faf031981f3	absent		Not available yet: the code and phase biases of a correction store.
 ssr.corrected_source	50c74555abd8	partial	Sidereon.GNSS.SSR.corrected_position/5 Sidereon.GNSS.SSR.corrected_position_at_epoch_query/5 Sidereon.GNSS.SSR.sample_at_epoch_queries/5 Sidereon.GNSS.SSR.selected_state_at_epoch_queries/6 Sidereon.GNSS.SSR.transmit_clock_at_epoch_queries/6 Sidereon.GNSS.SSR.CorrectedEphemeris.new/3	Not available yet: the group delay of the source, the orbit and clock solution that was applied, and the reason why there is no state.
