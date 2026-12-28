@@ -10,9 +10,11 @@ defmodule Sidereon.GNSS.EphemerisSource do
 
   use Sidereon.Validation.OptionKeys
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.Broadcast
   alias Sidereon.GNSS.Core.Types
   alias Sidereon.GNSS.EphemerisSource.Function
+  alias Sidereon.GNSS.EphemerisSource.ReferenceState
   alias Sidereon.GNSS.EphemerisSource.WithIonosphere
   alias Sidereon.GNSS.PreciseEphemeris
   alias Sidereon.GNSS.PreciseEphemeris.Interpolant
@@ -26,6 +28,7 @@ defmodule Sidereon.GNSS.EphemerisSource do
   alias Sidereon.NIF
   alias Sidereon.NifCall
   alias Sidereon.NifCallback
+  alias Sidereon.Validation.Fields
   alias Sidereon.Validation.Numbers
 
   require NifCallback
@@ -179,6 +182,81 @@ defmodule Sidereon.GNSS.EphemerisSource do
           selection_j2000_s / 1.0
         )
       )
+    end
+  end
+
+  @typedoc """
+  The differences between a source and a reference series, source minus reference.
+
+  `:per_epoch` has one entry for each state of the reference, in its order. A clock
+  difference is `nil` unless both clocks are known, and so is `:max_abs_clock_diff_s` where no
+  epoch has both.
+  """
+  @type position_comparison :: %{
+          per_epoch: [
+            %{
+              query_j2000_s: float(),
+              interpolated_position_m: {float(), float(), float()},
+              reference_position_m: {float(), float(), float()},
+              position_diff_m: {float(), float(), float()},
+              position_norm_m: float(),
+              interpolated_clock_s: float() | nil,
+              reference_clock_s: float() | nil,
+              clock_diff_s: float() | nil
+            }
+          ],
+          max_position_norm_m: float(),
+          rms_position_norm_m: float(),
+          max_abs_clock_diff_s: float() | nil
+        }
+
+  @doc """
+  Compare the positions and clocks that a source gives for one satellite with a series from
+  elsewhere, such as another interpolation of the same product.
+
+  `source` is any ephemeris source and `reference` a list of
+  `Sidereon.GNSS.EphemerisSource.ReferenceState` structs. An empty list is refused with
+  `:empty_reference`. The first epoch at which the source has no state ends the call with its
+  error, such as `:epoch_out_of_range` or `{:unknown_satellite, satellite_id}`.
+
+  ## Options
+
+    * `:extrapolate` - `true` also takes a precise product outside the records of the
+      satellite. The other sources have no records to leave.
+
+  ## Example
+
+      alias Sidereon.GNSS.EphemerisSource
+      alias Sidereon.GNSS.EphemerisSource.ReferenceState
+
+      reference = [%ReferenceState{query_j2000_s: t, position_ecef_m: {x, y, z}}]
+      {:ok, comparison} = EphemerisSource.compare_position_series(sp3, "G05", reference)
+      comparison.max_position_norm_m
+  """
+  @spec compare_position_series(t(), String.t(), [ReferenceState.t()], keyword()) ::
+          {:ok, position_comparison()} | {:error, term()}
+  @option_keys [:extrapolate]
+  def compare_position_series(source, satellite_id, reference, opts \\ [])
+  def compare_position_series(_source, _satellite_id, [], _opts), do: {:error, :empty_reference}
+
+  def compare_position_series(source, satellite_id, reference, opts) do
+    with {:ok, extrapolate} <- CoreDefaults.extrapolate(opts),
+         {:ok, term} <- to_nif_term(source),
+         {:ok, letter, prn} <- Types.parse_sat_id(satellite_id),
+         {:ok, reference} <- reference_terms(reference) do
+      NifCallback.call(NIF.compare_position_series(term, {letter, prn}, reference, extrapolate))
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :compare_position_series)
+  end
+
+  @reference_fields [query_j2000_s: :float, position_ecef_m: {:tuple, :float, 3}, clock_s: {:optional, :float}]
+
+  defp reference_terms(reference) do
+    case Fields.value(reference, {:list, {:struct, ReferenceState, @reference_fields}}) do
+      {:ok, states} -> {:ok, Enum.map(states, &{&1.query_j2000_s, &1.position_ecef_m, &1.clock_s})}
+      {:error, _field} = refused -> refused
+      :error -> {:error, :invalid_reference}
     end
   end
 end

@@ -13,6 +13,7 @@ defmodule Sidereon.GNSS.PreciseEphemeris.InterpolantArtifact do
   alias Sidereon.GNSS.EphemerisSource
   alias Sidereon.GNSS.PreciseEphemeris.Interpolant
   alias Sidereon.GNSS.PreciseEphemeris.StateBatch
+  alias Sidereon.GNSS.PreciseEphemerisSample
   alias Sidereon.GNSS.SP3
 
   @enforce_keys [:interpolant]
@@ -111,6 +112,28 @@ defmodule Sidereon.GNSS.PreciseEphemeris.InterpolantArtifact do
   """
   @spec byte_len(t()) :: {:ok, non_neg_integer()} | {:error, term()}
   def byte_len(%__MODULE__{interpolant: interpolant}), do: Interpolant.byte_len(interpolant)
+
+  @doc """
+  Whether the artifact reads its file through a memory map; see
+  `Sidereon.GNSS.PreciseEphemeris.Interpolant.memory_mapped?/1`.
+  """
+  @spec memory_mapped?(t()) :: boolean()
+  def memory_mapped?(%__MODULE__{interpolant: interpolant}), do: Interpolant.memory_mapped?(interpolant)
+
+  @doc """
+  The epochs of the product in the artifact; see
+  `Sidereon.GNSS.PreciseEphemeris.Interpolant.product_epochs/1`.
+  """
+  @spec product_epochs(t()) :: {:ok, [PreciseEphemerisSample.epoch()]} | {:error, term()}
+  def product_epochs(%__MODULE__{interpolant: interpolant}), do: Interpolant.product_epochs(interpolant)
+
+  @doc """
+  The records of one satellite in the artifact; see
+  `Sidereon.GNSS.PreciseEphemeris.Interpolant.product_records/2`.
+  """
+  @spec product_records(t(), String.t()) :: {:ok, [Interpolant.product_record()]} | {:error, term()}
+  def product_records(%__MODULE__{interpolant: interpolant}, satellite_id),
+    do: Interpolant.product_records(interpolant, satellite_id)
 
   @doc """
   Return the source time-scale abbreviation, such as `"GPST"`.

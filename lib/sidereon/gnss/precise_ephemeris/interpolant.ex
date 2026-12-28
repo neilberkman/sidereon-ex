@@ -144,7 +144,7 @@ defmodule Sidereon.GNSS.PreciseEphemeris.Interpolant do
   @option_keys [:gap_threshold_factor]
   def from_samples(samples, opts \\ []) when is_list(samples) do
     with {:ok, factor} <- normalize_gap_threshold_factor(opts),
-         {:ok, tuples} <- to_nif_tuples(samples) do
+         {:ok, tuples} <- PreciseEphemerisSample.to_nif_tuples(samples) do
       case NIF.precise_interpolant_from_samples(tuples, factor) do
         {:ok, resource} when is_reference(resource) ->
           {:ok, %__MODULE__{handle: resource, time_scale: NIF.precise_interpolant_time_scale(resource)}}
@@ -431,6 +431,57 @@ defmodule Sidereon.GNSS.PreciseEphemeris.Interpolant do
     with {:ok, bytes} <- as_bytes(interpolant) do
       {:ok, byte_size(bytes)}
     end
+  end
+
+  @typedoc """
+  A record of a satellite in an artifact.
+
+  `:epoch_index` is the place of its epoch in `product_epochs/1`. The position is `nil` where
+  the product has none, and so is the clock.
+  """
+  @type product_record :: %{
+          epoch_index: non_neg_integer(),
+          position_ecef_m: {float(), float(), float()} | nil,
+          clock_s: float() | nil,
+          clock_event: boolean()
+        }
+
+  @doc """
+  Whether an opened artifact reads its file through a memory map instead of a copy in memory.
+
+  `from_path_attested/2` maps the file. `open/1` and `from_path/1` copy the bytes.
+  """
+  @spec memory_mapped?(t()) :: boolean()
+  def memory_mapped?(%__MODULE__{artifact?: true, handle: handle}) do
+    NIF.precise_interpolant_store_memory_mapped(handle)
+  end
+
+  @doc """
+  The epochs of the product that an opened artifact was written from, ascending, in the time
+  scale of the product. Leap seconds of a UTC or GLONASS product are among them.
+
+  An artifact of samples, or one written by a release before 4.4, has no such list and gives
+  `{:error, {:no_product_epochs, version}}` with the version of its format; so do a UTC or
+  GLONASS artifact of the 4.4 releases and one of version 4.
+  """
+  @spec product_epochs(t()) :: {:ok, [PreciseEphemerisSample.epoch()]} | {:error, term()}
+  def product_epochs(%__MODULE__{artifact?: true, handle: handle}) do
+    with {:ok, epochs} <- NIF.precise_interpolant_store_product_epochs(handle),
+         do: {:ok, Enum.map(epochs, &PreciseEphemerisSample.epoch_from_nif/1)}
+  end
+
+  @doc """
+  The records of one satellite in an opened artifact, in the order of `product_epochs/1`.
+
+  An epoch without a position and without a clock record is left out. The errors are those of
+  `product_epochs/1`, and `{:unknown_satellite, satellite_id}`.
+  """
+  @spec product_records(t(), String.t()) :: {:ok, [product_record()]} | {:error, term()}
+  def product_records(%__MODULE__{artifact?: true, handle: handle}, satellite_id) do
+    with {:ok, letter, prn} <- Types.parse_sat_id(satellite_id),
+         do: NIF.precise_interpolant_store_product_records(handle, {letter, prn})
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :precise_interpolant_store_product_records)
   end
 
   @doc """
@@ -788,20 +839,6 @@ defmodule Sidereon.GNSS.PreciseEphemeris.Interpolant do
     end)
     |> case do
       {:ok, terms} -> {:ok, Enum.reverse(terms)}
-      {:error, _} = err -> err
-    end
-  end
-
-  defp to_nif_tuples(samples) do
-    samples
-    |> Enum.reduce_while({:ok, []}, fn sample, {:ok, acc} ->
-      case PreciseEphemerisSample.to_nif_tuple(sample) do
-        {:ok, tuple} -> {:cont, {:ok, [tuple | acc]}}
-        {:error, _} = err -> {:halt, err}
-      end
-    end)
-    |> case do
-      {:ok, tuples} -> {:ok, Enum.reverse(tuples)}
       {:error, _} = err -> err
     end
   end

@@ -15,6 +15,7 @@
 //!   Elixir validation code can compare product identity without re-reading the
 //!   file or probing interpolation.
 
+use crate::precise_samples::{decode_sample, SampleTerm};
 use crate::time::{ExactEpochQueryResource, RtklibEpochResource};
 use rustler::{Encoder, Env, Error, NifResult, ResourceArc, Term};
 use sidereon_core::astro::time::civil::civil_from_julian_day_number;
@@ -1115,6 +1116,29 @@ fn sp3_check_continuity(
     ))
 }
 
+/// [`sp3_check_continuity`] over samples that are in no product.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn sp3_check_sample_continuity(
+    samples: Vec<SampleTerm>,
+    orbit_class: Option<String>,
+    max_speed_m_s: Option<f64>,
+    residual_tolerance: Option<ResidualToleranceTerm>,
+    gap_threshold_factor: Option<f64>,
+) -> NifResult<Result<ContinuityReportTuple, Sp3ValidationErrorTerm>> {
+    let samples = samples
+        .into_iter()
+        .map(decode_sample)
+        .collect::<NifResult<Vec<_>>>()?;
+    Ok(continuity_options_from_terms(
+        orbit_class,
+        max_speed_m_s,
+        residual_tolerance,
+        gap_threshold_factor,
+    )
+    .and_then(|options| assess_continuity(&samples, &options).map_err(continuity_validation_term))
+    .map(|assessment| continuity_report_to_tuple(&assessment.report, &assessment.untested)))
+}
+
 fn continuity_report_to_tuple(
     report: &sidereon_core::ephemeris::ContinuityReport,
     untested: &[UntestedContinuitySample],
@@ -1612,6 +1636,24 @@ fn sp3_merge_continuity_verdict(
     }))
 }
 
+/// The changes of source that influence an inclusive window; `nil` when continuity
+/// verification was not requested.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn sp3_merge_splices_influencing(
+    report: ResourceArc<Sp3MergeReportResource>,
+    from_j2000_s: f64,
+    through_j2000_s: f64,
+) -> Result<Option<Vec<MergeContinuityViolationTuple>>, String> {
+    let window =
+        EpochWindow::new(from_j2000_s, through_j2000_s).map_err(|error| error.to_string())?;
+    Ok(report.report.splices_influencing(window).map(|splices| {
+        splices
+            .into_iter()
+            .map(merge_continuity_violation_to_tuple)
+            .collect()
+    }))
+}
+
 /// Epochs of the position nodes some interpolation of `satellite` in the
 /// inclusive window selects, under the product's own interpolation options.
 /// Dirty-CPU: it reads every satellite's node series of the product.
@@ -2082,7 +2124,7 @@ fn state_tuple(state: Sp3State) -> StateTuple {
     )
 }
 
-fn encode_sp3_error<'a>(env: Env<'a>, error: CoreError) -> Term<'a> {
+pub(crate) fn encode_sp3_error<'a>(env: Env<'a>, error: CoreError) -> Term<'a> {
     match error {
         CoreError::EpochOutOfRange => (atoms::error(), atoms::epoch_out_of_range()).encode(env),
         CoreError::UnknownSatellite(sat) => (

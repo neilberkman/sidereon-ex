@@ -355,6 +355,48 @@ pub fn precise_samples_from_samples_with_accuracy<'a>(
     Ok((atoms::ok(), SampleSourceResource::shared(source, epochs)).encode(env))
 }
 
+/// Build a source with cubic clocks from decoded samples, with their accuracy or without.
+#[rustler::nif(schedule = "DirtyCpu")]
+pub fn precise_samples_from_cubic_clock_samples<'a>(
+    env: Env<'a>,
+    samples: Vec<SampleTerm>,
+    accuracy: Option<Vec<AccuracySampleTerm<'a>>>,
+    gap_threshold_factor: Option<f64>,
+) -> NifResult<Term<'a>> {
+    let samples = samples
+        .into_iter()
+        .map(decode_sample)
+        .collect::<NifResult<Vec<_>>>()?;
+    let accuracy = accuracy
+        .map(|sidecars| {
+            sidecars
+                .into_iter()
+                .map(decode_accuracy_sample)
+                .collect::<NifResult<Vec<_>>>()
+        })
+        .transpose()?;
+
+    let epochs = samples.iter().map(|sample| sample.epoch).collect();
+    let source = match accuracy {
+        Some(accuracy) => {
+            PreciseEphemerisSamples::from_cubic_clock_samples_with_accuracy(samples, accuracy)
+        }
+        None => PreciseEphemerisSamples::from_cubic_clock_samples(samples),
+    };
+    let mut source = match source {
+        Ok(source) => source,
+        Err(error) => return Ok((atoms::error(), samples_error_term(env, error)).encode(env)),
+    };
+    if let Some(factor) = gap_threshold_factor {
+        let options = Sp3InterpolationOptions::new(factor).map_err(|error| {
+            Error::Term(Box::new(interpolation_options_error_term(factor, error)))
+        })?;
+        source = source.with_interpolation_options(options);
+    }
+
+    Ok((atoms::ok(), SampleSourceResource::shared(source, epochs)).encode(env))
+}
+
 /// Position-interpolation gap threshold factor carried by the sample source.
 #[rustler::nif]
 pub fn precise_samples_gap_threshold_factor(handle: ResourceArc<SampleSourceResource>) -> f64 {
@@ -404,16 +446,34 @@ pub fn sp3_precise_ephemeris_state_samples(
         .collect()
 }
 
+/// The variances of the records of a product, in the order of its samples.
 #[rustler::nif(schedule = "DirtyCpu")]
 pub fn sp3_precise_ephemeris_accuracy_samples<'a>(
     env: Env<'a>,
     handle: ResourceArc<Sp3Resource>,
 ) -> Vec<AccuracySampleTerm<'a>> {
-    handle
-        .sp3
-        .precise_ephemeris_accuracy_samples()
+    accuracy_sample_terms(env, handle.sp3.precise_ephemeris_accuracy_samples())
+}
+
+/// The variances a position solve over a product takes, in the order of its samples.
+#[rustler::nif(schedule = "DirtyCpu")]
+pub fn sp3_precise_ephemeris_positioning_accuracy_samples<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<Sp3Resource>,
+) -> Vec<AccuracySampleTerm<'a>> {
+    accuracy_sample_terms(
+        env,
+        handle.sp3.precise_ephemeris_positioning_accuracy_samples(),
+    )
+}
+
+fn accuracy_sample_terms<'a>(
+    env: Env<'a>,
+    samples: Vec<PreciseEphemerisAccuracySample>,
+) -> Vec<AccuracySampleTerm<'a>> {
+    samples
         .into_iter()
-        .map(|sample: PreciseEphemerisAccuracySample| {
+        .map(|sample| {
             (
                 sample.sat.system.letter().to_string(),
                 sample.sat.prn,

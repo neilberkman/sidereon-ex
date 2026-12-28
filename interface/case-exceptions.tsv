@@ -11,11 +11,6 @@ propagation.state_stated_mu	values	Not available yet: a gravitational parameter 
 relative.state_zero_chief	error.field	The error does not name the state that has no orbital frame.
 sgp4.at_utc_time	position_km	The time is split into day and fraction at midnight, not at noon as in the engine, which moves the state by less than 1e-10 km.
 sgp4.at_utc_time	velocity_km_s	The time is split into day and fraction at midnight, not at noon as in the engine, which moves the state by less than 1e-10 km.
-sp3.merge_other_system	values	Not available yet: a merged product without epochs, which is refused with :missing_coverage.
-sp3.read_defaults	agency	Not available yet: the header of an SP3 product and its number of skipped records.
-sp3.read_defaults	coordinate_system	Not available yet: the header of an SP3 product and its number of skipped records.
-sp3.read_defaults	epoch_interval_s	Not available yet: the header of an SP3 product and its number of skipped records.
-sp3.read_defaults	skipped_records	Not available yet: the header of an SP3 product and its number of skipped records.
 spp.rows_not_finite	values	A float in Elixir is always finite, so a pseudorange that is not a number is refused and not listed as rejected.
 time.from_week_bdt	run	Not available yet: the instant of a week and the seconds of the week.
 time.from_week_gpst	run	Not available yet: the instant of a week and the seconds of the week.

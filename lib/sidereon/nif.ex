@@ -1017,6 +1017,25 @@ defmodule Sidereon.NIF do
   def sp3_check_continuity(_handle, _orbit_class, _max_speed_m_s, _residual_tolerance_m, _gap_threshold_factor \\ nil),
     do: :erlang.nif_error(:nif_not_loaded)
 
+  def sp3_check_sample_continuity(_samples, _orbit_class, _max_speed_m_s, _residual_tolerance, _gap_threshold_factor),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def sp3_header(_handle), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sp3_comments(_handle), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sp3_skipped_records(_handle), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sp3_clock_record(_handle, _system_letter, _prn, _epoch_index), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sp3_clock_records_at(_handle, _epoch_index), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sp3_satellite_coverage(_handle), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sp3_state_sample_to_inertial(_sample, _orientation), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sp3_merge_splices_influencing(_report, _from_j2000_s, _through_j2000_s), do: :erlang.nif_error(:nif_not_loaded)
+
   def sp3_continuity_verdict(
         _handle,
         _from_j2000_s,
@@ -1065,11 +1084,16 @@ defmodule Sidereon.NIF do
   def sp3_precise_ephemeris_samples(_handle), do: :erlang.nif_error(:nif_not_loaded)
   def sp3_precise_ephemeris_accuracy_samples(_handle), do: :erlang.nif_error(:nif_not_loaded)
 
+  def sp3_precise_ephemeris_positioning_accuracy_samples(_handle), do: :erlang.nif_error(:nif_not_loaded)
+
   def sp3_record_accuracy_codes(_handle, _system_letter, _prn, _epoch_index), do: :erlang.nif_error(:nif_not_loaded)
 
   def sp3_record_accuracy(_handle, _system_letter, _prn, _epoch_index), do: :erlang.nif_error(:nif_not_loaded)
 
   def precise_samples_from_samples(_samples, _gap_threshold_factor \\ nil), do: :erlang.nif_error(:nif_not_loaded)
+
+  def precise_samples_from_cubic_clock_samples(_samples, _accuracy, _gap_threshold_factor),
+    do: :erlang.nif_error(:nif_not_loaded)
 
   def precise_samples_from_samples_with_accuracy(_samples, _accuracy, _gap_threshold_factor \\ nil),
     do: :erlang.nif_error(:nif_not_loaded)
@@ -1143,6 +1167,14 @@ defmodule Sidereon.NIF do
   def precise_interpolant_store_bytes_handle(_handle), do: :erlang.nif_error(:nif_not_loaded)
 
   def precise_interpolant_store_byte_len_handle(_handle), do: :erlang.nif_error(:nif_not_loaded)
+
+  def precise_interpolant_store_memory_mapped(_handle), do: :erlang.nif_error(:nif_not_loaded)
+
+  def precise_interpolant_store_product_epochs(_handle), do: :erlang.nif_error(:nif_not_loaded)
+
+  def precise_interpolant_store_product_records(_handle, _satellite), do: :erlang.nif_error(:nif_not_loaded)
+
+  def compare_position_series(_source, _satellite, _reference, _extrapolate), do: :erlang.nif_error(:nif_not_loaded)
 
   def observable_state_missing_position_ecef_m, do: :erlang.nif_error(:nif_not_loaded)
 

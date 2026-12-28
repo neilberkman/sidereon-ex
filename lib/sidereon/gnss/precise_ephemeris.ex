@@ -5,7 +5,8 @@ defmodule Sidereon.GNSS.PreciseEphemeris do
 
   Each `Sidereon.GNSS.PreciseEphemerisSample` carries an ECEF position and
   an optional clock offset. Positions use RTKLIB's eleven-node Neville
-  interpolation. Clocks use RTKLIB linear interpolation between adjacent records.
+  interpolation. Clocks use RTKLIB linear interpolation between adjacent records, or
+  cubic splines in a source of `from_cubic_clock_samples/2`.
   `Sidereon.GNSS.Observables.predict_ranges/3` accepts both sample sources
   and parsed SP3 products.
 
@@ -108,7 +109,7 @@ defmodule Sidereon.GNSS.PreciseEphemeris do
   @option_keys [:gap_threshold_factor]
   def from_samples(samples, opts \\ []) when is_list(samples) do
     with {:ok, factor} <- normalize_gap_threshold_factor(opts),
-         {:ok, tuples} <- to_nif_tuples(samples) do
+         {:ok, tuples} <- PreciseEphemerisSample.to_nif_tuples(samples) do
       case NIF.precise_samples_from_samples(tuples, factor) do
         {:ok, handle} when is_reference(handle) ->
           {:ok, %__MODULE__{handle: handle, time_scale: time_scale_of(samples)}}
@@ -142,7 +143,7 @@ defmodule Sidereon.GNSS.PreciseEphemeris do
 
   def from_samples_with_accuracy(samples, accuracy, opts) when is_list(samples) and is_list(accuracy) do
     with {:ok, factor} <- normalize_gap_threshold_factor(opts),
-         {:ok, sample_tuples} <- to_nif_tuples(samples),
+         {:ok, sample_tuples} <- PreciseEphemerisSample.to_nif_tuples(samples),
          {:ok, accuracy_tuples} <- accuracy_tuples(accuracy) do
       case NIF.precise_samples_from_samples_with_accuracy(sample_tuples, accuracy_tuples, factor) do
         {:ok, handle} when is_reference(handle) ->
@@ -160,6 +161,53 @@ defmodule Sidereon.GNSS.PreciseEphemeris do
   end
 
   def from_samples_with_accuracy(_samples, _accuracy, _opts), do: {:error, :invalid_accuracy_samples}
+
+  @doc """
+  Build a source whose clocks are cubic splines through the samples of each satellite.
+
+  `from_samples/2` interpolates clocks along a line between two samples instead, as RTKLIB
+  does. The orbit nodes are at the epochs of the samples in seconds since J2000, held as
+  floats: a whole second exactly, a fractional one to 0.06 microseconds.
+
+  The samples, the option `:gap_threshold_factor` and the errors are those of
+  `from_samples/2`, but every satellite needs two samples or more: one with a single sample is
+  refused with `{:single_sample_satellite, satellite_id}`. The splines of a satellite end at a
+  sample with `clock_event: true` and start again there.
+  """
+  @spec from_cubic_clock_samples([PreciseEphemerisSample.t()], keyword()) ::
+          {:ok, t()} | {:error, construction_error()}
+  @option_keys [:gap_threshold_factor]
+  def from_cubic_clock_samples(samples, opts \\ []) when is_list(samples) do
+    cubic_clock_source(samples, {:ok, nil}, opts)
+  end
+
+  @doc """
+  Build a source with cubic clocks, as `from_cubic_clock_samples/2`, from samples and their
+  accuracies, as `from_samples_with_accuracy/3`.
+  """
+  @spec from_cubic_clock_samples_with_accuracy(
+          [PreciseEphemerisSample.t()],
+          [PreciseEphemerisAccuracySample.t()],
+          keyword()
+        ) :: {:ok, t()} | {:error, construction_error()}
+  @option_keys [:gap_threshold_factor]
+  def from_cubic_clock_samples_with_accuracy(samples, accuracy, opts \\ [])
+
+  def from_cubic_clock_samples_with_accuracy(samples, accuracy, opts) when is_list(samples) and is_list(accuracy) do
+    cubic_clock_source(samples, accuracy_tuples(accuracy), opts)
+  end
+
+  def from_cubic_clock_samples_with_accuracy(_samples, _accuracy, _opts), do: {:error, :invalid_accuracy_samples}
+
+  defp cubic_clock_source(samples, accuracy, opts) do
+    with {:ok, factor} <- normalize_gap_threshold_factor(opts),
+         {:ok, tuples} <- PreciseEphemerisSample.to_nif_tuples(samples),
+         {:ok, accuracy} <- accuracy,
+         {:ok, handle} <- NIF.precise_samples_from_cubic_clock_samples(tuples, accuracy, factor),
+         do: {:ok, %__MODULE__{handle: handle, time_scale: time_scale_of(samples)}}
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :precise_samples_from_cubic_clock_samples)
+  end
 
   @doc """
   Return the position-interpolation gap threshold factor carried by this sample-backed source.
@@ -234,20 +282,6 @@ defmodule Sidereon.GNSS.PreciseEphemeris do
       t_j2000_s,
       selection_j2000_s
     )
-  end
-
-  defp to_nif_tuples(samples) do
-    samples
-    |> Enum.reduce_while({:ok, []}, fn sample, {:ok, acc} ->
-      case PreciseEphemerisSample.to_nif_tuple(sample) do
-        {:ok, tuple} -> {:cont, {:ok, [tuple | acc]}}
-        {:error, _} = err -> {:halt, err}
-      end
-    end)
-    |> case do
-      {:ok, tuples} -> {:ok, Enum.reverse(tuples)}
-      {:error, _} = err -> err
-    end
   end
 
   defp accuracy_tuples(accuracy) do

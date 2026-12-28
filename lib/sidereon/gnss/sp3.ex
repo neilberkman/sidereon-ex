@@ -45,6 +45,8 @@ defmodule Sidereon.GNSS.SP3 do
   alias Sidereon.GNSS.PreciseEphemerisAccuracySample
   alias Sidereon.GNSS.PreciseEphemerisSample
   alias Sidereon.GNSS.PreciseEphemerisStateSample
+  alias Sidereon.GNSS.SP3.ClockRecord
+  alias Sidereon.GNSS.SP3.Header
   alias Sidereon.GNSS.SP3.RawRecordAccuracy
   alias Sidereon.GNSS.SP3.RecordAccuracy
   alias Sidereon.GNSS.Time
@@ -61,8 +63,8 @@ defmodule Sidereon.GNSS.SP3 do
   @type t :: %__MODULE__{
           handle: reference(),
           time_scale: String.t(),
-          coverage_start: float(),
-          coverage_end: float()
+          coverage_start: float() | nil,
+          coverage_end: float() | nil
         }
 
   @typedoc "Typed refusal for a numeric SP3 interpolation-policy input."
@@ -359,11 +361,138 @@ defmodule Sidereon.GNSS.SP3 do
   seconds since J2000 as in `epochs_j2000_seconds/1`. `position/4` and
   `interpolate/4` restrict evaluation to the retained span by default.
   Pass `extrapolate: true` to allow extrapolation.
+
+  Both are `nil` for a product without epochs, such as a merge restricted to a system that
+  no input has. `satellite_coverage/1` gives the epochs of each satellite.
   """
-  @spec coverage(t()) :: %{start_j2000_s: float(), end_j2000_s: float(), time_scale: String.t()}
+  @spec coverage(t()) :: %{start_j2000_s: float() | nil, end_j2000_s: float() | nil, time_scale: String.t()}
   def coverage(%__MODULE__{coverage_start: coverage_start, coverage_end: coverage_end, time_scale: time_scale}) do
     %{start_j2000_s: coverage_start, end_j2000_s: coverage_end, time_scale: time_scale}
   end
+
+  @typedoc """
+  Where a satellite has positions, or clocks, in a product.
+
+  `:epochs` is the number of epochs with a value, and `:complete?` whether every epoch of the
+  product has one and none is missing between them. `:spans` are the runs of such epochs,
+  with the first and last index and epoch. `:gaps` are the stretches without a value:
+  `:after_index` is the last epoch with a value before the gap, `nil` at the start of the
+  product, `:before_index` the first after it, `nil` at the end, and `:missing_epochs` the
+  number of epochs of the product in between, 0 where the product has none there.
+  """
+  @type channel_coverage :: %{
+          epochs: non_neg_integer(),
+          complete?: boolean(),
+          first_epoch: PreciseEphemerisSample.epoch() | nil,
+          last_epoch: PreciseEphemerisSample.epoch() | nil,
+          spans: [
+            %{
+              first_index: non_neg_integer(),
+              last_index: non_neg_integer(),
+              first_epoch: PreciseEphemerisSample.epoch(),
+              last_epoch: PreciseEphemerisSample.epoch(),
+              epochs: pos_integer()
+            }
+          ],
+          gaps: [
+            %{
+              after_index: non_neg_integer() | nil,
+              before_index: non_neg_integer() | nil,
+              missing_epochs: non_neg_integer()
+            }
+          ]
+        }
+
+  @typedoc """
+  The epochs of each satellite of a product, by satellite.
+
+  `:declared` says whether the header names the satellite. `:clocks` includes the records
+  with a clock alone. In `:grid`, `:interval_s` is the distance of the epochs, or `nil` where
+  they lie on no grid, and `:agrees_with_header` whether the header states it.
+  `:out_of_order` are the indices of epochs that do not follow the one before them, and
+  `:unplaced` those of epochs that are no whole number of 10 nanoseconds.
+  """
+  @type satellite_coverage :: %{
+          grid: %{
+            interval_s: float() | nil,
+            agrees_with_header: boolean(),
+            out_of_order: [non_neg_integer()],
+            unplaced: [non_neg_integer()]
+          },
+          satellites: [
+            %{
+              satellite: String.t(),
+              declared: boolean(),
+              positions: channel_coverage(),
+              clocks: channel_coverage()
+            }
+          ]
+        }
+
+  @doc """
+  The epochs with a position and with a clock of every satellite, and the grid of the epochs.
+
+  Every satellite of the header is listed, also one without a record, and every other one
+  with a record. The indices are those of `epochs_j2000_seconds/1`.
+
+  ## Example
+
+      %{satellites: satellites} = Sidereon.GNSS.SP3.satellite_coverage(sp3)
+      for %{satellite: id, positions: %{gaps: [_ | _] = gaps}} <- satellites, do: {id, gaps}
+  """
+  @spec satellite_coverage(t()) :: satellite_coverage()
+  def satellite_coverage(%__MODULE__{handle: handle}) do
+    coverage = NIF.sp3_satellite_coverage(handle)
+
+    satellites =
+      Enum.map(coverage.satellites, fn satellite ->
+        %{satellite | positions: channel_coverage(satellite.positions), clocks: channel_coverage(satellite.clocks)}
+      end)
+
+    %{coverage | satellites: satellites}
+  end
+
+  defp channel_coverage(%{complete: complete} = channel) do
+    channel
+    |> Map.delete(:complete)
+    |> Map.merge(%{
+      complete?: complete,
+      first_epoch: channel.first_epoch && PreciseEphemerisSample.epoch_from_nif(channel.first_epoch),
+      last_epoch: channel.last_epoch && PreciseEphemerisSample.epoch_from_nif(channel.last_epoch),
+      spans:
+        Enum.map(channel.spans, fn span ->
+          %{
+            span
+            | first_epoch: PreciseEphemerisSample.epoch_from_nif(span.first_epoch),
+              last_epoch: PreciseEphemerisSample.epoch_from_nif(span.last_epoch)
+          }
+        end)
+    })
+  end
+
+  @doc """
+  The header of the product.
+
+  ## Example
+
+      %{agency: agency, coordinate_system: frame} = Sidereon.GNSS.SP3.header(sp3)
+  """
+  @spec header(t()) :: Header.t()
+  def header(%__MODULE__{handle: handle}), do: struct!(Header, NIF.sp3_header(handle))
+
+  @doc "The comment lines of the product in the order of the file, without the leading `/*`."
+  @spec comments(t()) :: [String.t()]
+  def comments(%__MODULE__{handle: handle}), do: NIF.sp3_comments(handle)
+
+  @doc """
+  The number of entries the reader left out.
+
+  They are the records and header names of a satellite that belongs to no constellation of
+  this package, such as a low Earth orbiter `L01`, the records of correlations (`EP` and
+  `EV`), and a velocity whose satellite has no position record at that epoch.
+  """
+  @spec skipped_records(t()) :: non_neg_integer()
+  def skipped_records(%__MODULE__{handle: handle}), do: NIF.sp3_skipped_records(handle)
 
   @doc false
   @spec covers_epoch?(t(), NaiveDateTime.t() | tuple()) :: boolean()
@@ -677,6 +806,41 @@ defmodule Sidereon.GNSS.SP3 do
   end
 
   def continuity_verdict(_sp3, _from_j2000_s, _through_j2000_s, _opts), do: {:error, :invalid_continuity_window}
+
+  @doc """
+  Check samples that are in no product as `check_continuity/2` checks one.
+
+  `samples` are `Sidereon.GNSS.PreciseEphemerisSample` structs of any satellites in any
+  order. The options and the report are those of `check_continuity/2`. An empty list is
+  refused with `:empty`, and samples in more than one time scale with `:mixed_timescale`.
+
+  ## Example
+
+      {:ok, report} = Sidereon.GNSS.SP3.check_sample_continuity(samples, orbit_class: :leo)
+      report.defects
+  """
+  @spec check_sample_continuity([PreciseEphemerisSample.t()], keyword()) :: {:ok, map()} | {:error, term()}
+  def check_sample_continuity(samples, opts \\ [])
+  def check_sample_continuity([], _opts), do: {:error, :empty}
+
+  def check_sample_continuity(samples, opts) when is_list(samples) do
+    with {:ok, class, max_speed, tolerance, gap_factor} <- normalize_continuity_options(opts),
+         {:ok, tuples} <- PreciseEphemerisSample.to_nif_tuples(samples),
+         :ok <- one_time_scale(tuples),
+         {:ok, report} <- NIF.sp3_check_sample_continuity(tuples, class, max_speed, tolerance, gap_factor),
+         do: {:ok, decode_continuity_report(report)}
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sp3_check_sample_continuity)
+  end
+
+  def check_sample_continuity(_samples, _opts), do: {:error, :bad_sample}
+
+  defp one_time_scale(tuples) do
+    case Enum.uniq_by(tuples, fn tuple -> elem(tuple, 2).time_scale end) do
+      [_scale] -> :ok
+      _scales -> {:error, :mixed_timescale}
+    end
+  end
 
   defp decode_continuity_report({defects, {pairs, residuals, skipped}, attested, untested}) do
     decoded = Enum.map(defects, &decode_continuity_defect/1)
@@ -1032,6 +1196,39 @@ defmodule Sidereon.GNSS.SP3 do
   def states_at(%__MODULE__{}, epoch_index), do: {:error, {:bad_epoch_index, epoch_index}}
 
   @doc """
+  The record of `sat_id` at `epoch_index` that has a clock and no position.
+
+  `state/3` and `states_at/2` leave such a record out. A satellite with a position at the
+  epoch, or without a record there, gives `{:error, {:unknown_satellite, sat_id}}`.
+  """
+  @spec clock_record(t(), String.t(), non_neg_integer()) :: {:ok, ClockRecord.t()} | {:error, term()}
+  def clock_record(%__MODULE__{handle: handle}, sat_id, epoch_index)
+      when is_binary(sat_id) and is_integer(epoch_index) and epoch_index >= 0 do
+    with {:ok, system_letter, prn} <- Types.parse_sat_id(sat_id),
+         {:ok, record} <- NIF.sp3_clock_record(handle, system_letter, prn, epoch_index),
+         do: {:ok, struct!(ClockRecord, record)}
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sp3_clock_record)
+  end
+
+  def clock_record(%__MODULE__{}, sat_id, _epoch_index) when not is_binary(sat_id), do: {:error, {:bad_sat_id, sat_id}}
+  def clock_record(%__MODULE__{}, _sat_id, epoch_index), do: {:error, {:bad_epoch_index, epoch_index}}
+
+  @doc """
+  Every record at `epoch_index` that has a clock and no position, as
+  `{satellite_id, %Sidereon.GNSS.SP3.ClockRecord{}}` by satellite.
+  """
+  @spec clock_records_at(t(), non_neg_integer()) :: {:ok, [{String.t(), ClockRecord.t()}]} | {:error, term()}
+  def clock_records_at(%__MODULE__{handle: handle}, epoch_index) when is_integer(epoch_index) and epoch_index >= 0 do
+    with {:ok, rows} <- NIF.sp3_clock_records_at(handle, epoch_index),
+         do: {:ok, Enum.map(rows, fn {satellite_id, record} -> {satellite_id, struct!(ClockRecord, record)} end)}
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sp3_clock_records_at)
+  end
+
+  def clock_records_at(%__MODULE__{}, epoch_index), do: {:error, {:bad_epoch_index, epoch_index}}
+
+  @doc """
   Extract the product as the canonical precise-ephemeris samples, in SI units,
   one per real position record in ascending epoch order.
 
@@ -1118,6 +1315,23 @@ defmodule Sidereon.GNSS.SP3 do
     |> Enum.map(&PreciseEphemerisAccuracySample.from_nif_tuple/1)
   rescue
     error in ErlangError -> NifCall.error(error, __STACKTRACE__, :sp3_precise_ephemeris_accuracy_samples)
+  end
+
+  @doc """
+  The variances that a position solve over this product gives its satellites, one for each of
+  `precise_ephemeris_samples/1` in the same order.
+
+  `Sidereon.GNSS.PreciseEphemeris.from_samples_with_accuracy/3` takes both, and a solve over
+  that source weights its observations as one over the product. The variances of
+  `precise_ephemeris_accuracy_samples/1` follow the SP3 format instead: they differ for an
+  exponent of zero or below, for the marks of an unknown or too large value, and in the last
+  digits, because a position solve squares deviations in single precision.
+  """
+  @spec precise_ephemeris_positioning_accuracy_samples(t()) :: [PreciseEphemerisAccuracySample.t()]
+  def precise_ephemeris_positioning_accuracy_samples(%__MODULE__{handle: handle}) do
+    handle
+    |> NIF.sp3_precise_ephemeris_positioning_accuracy_samples()
+    |> Enum.map(&PreciseEphemerisAccuracySample.from_nif_tuple/1)
   end
 
   @doc """
@@ -1866,6 +2080,31 @@ defmodule Sidereon.GNSS.SP3 do
   def merge_continuity_verdict(_report, _from_j2000_s, _through_j2000_s), do: {:error, :invalid_merge_continuity_query}
 
   @doc """
+  The changes of source that influence a value of the merged product in an inclusive window
+  on its J2000-seconds axis.
+
+  Each is an entry of `report.continuity.splices`: a violation of the continuity check whose
+  records come from different sources. The nodes of the interpolation decide which of them
+  influence the window, as in `merge_continuity_verdict/3`. An empty list says that the check
+  ran and none does.
+
+  Returns `{:ok, nil}` when merge continuity verification was not requested.
+  """
+  @spec merge_splices_influencing(map(), number(), number()) :: {:ok, [map()] | nil} | {:error, term()}
+  def merge_splices_influencing(%{handle: report_handle}, from_j2000_s, through_j2000_s)
+      when is_number(from_j2000_s) and is_number(through_j2000_s) do
+    case NIF.sp3_merge_splices_influencing(report_handle, from_j2000_s / 1.0, through_j2000_s / 1.0) do
+      {:ok, nil} -> {:ok, nil}
+      {:ok, splices} -> {:ok, Enum.map(splices, &decode_merge_continuity_violation/1)}
+      {:error, reason} -> {:error, reason}
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sp3_merge_splices_influencing)
+  end
+
+  def merge_splices_influencing(_report, _from_j2000_s, _through_j2000_s), do: {:error, :invalid_merge_continuity_query}
+
+  @doc """
   Epochs of the merged product's position nodes that some interpolation of
   `satellite` in the inclusive window selects, ascending and seconds since
   J2000: the nodes `merge_continuity_verdict/3` reads for that window.
@@ -2275,19 +2514,15 @@ defmodule Sidereon.GNSS.SP3 do
   end
 
   defp from_handle(handle) do
-    case NIF.sp3_epochs_j2000_seconds(handle) do
-      [] ->
-        {:error, :missing_coverage}
+    epochs = NIF.sp3_epochs_j2000_seconds(handle)
 
-      [coverage_start | _rest] = epochs ->
-        {:ok,
-         %__MODULE__{
-           handle: handle,
-           time_scale: NIF.sp3_time_scale(handle),
-           coverage_start: coverage_start,
-           coverage_end: List.last(epochs)
-         }}
-    end
+    {:ok,
+     %__MODULE__{
+       handle: handle,
+       time_scale: NIF.sp3_time_scale(handle),
+       coverage_start: List.first(epochs),
+       coverage_end: List.last(epochs)
+     }}
   end
 
   defp encode_merge_contributors(contributors) do

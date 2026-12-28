@@ -488,6 +488,14 @@ defmodule Sidereon.GNSS.SP3MergeTest do
                 influencing_splices: [%{from_sources: [0], to_sources: [1], crosses_contributors: true} | _]
               }} = SP3.merge_continuity_verdict(report, seam - 600.0, seam + 600.0)
 
+      assert {:ok, splices} = SP3.merge_splices_influencing(report, seam - 600.0, seam + 600.0)
+      assert {:ok, %{influencing_splices: ^splices}} = SP3.merge_continuity_verdict(report, seam - 600.0, seam + 600.0)
+      assert splices != []
+      assert Enum.all?(splices, &(&1 in report.continuity.splices))
+      assert {:ok, []} = SP3.merge_splices_influencing(report, elem(inside_one_day, 0), elem(inside_one_day, 1))
+      assert {:error, _reversed} = SP3.merge_splices_influencing(report, seam + 600.0, seam - 600.0)
+      assert {:error, :invalid_merge_continuity_query} = SP3.merge_splices_influencing(report, :nan, seam)
+
       # A merge verdict reads the nodes the window's interpolations select, as
       # RTKLIB pephpos selects them: the last node strictly before the query and
       # five either side of it. A window ending on the node five before the seam

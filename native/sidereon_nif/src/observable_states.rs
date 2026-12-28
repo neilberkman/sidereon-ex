@@ -11,13 +11,14 @@ use rustler::{Binary, Encoder, Env, Error, NifResult, OwnedBinary, ResourceArc, 
 use sidereon_core::astro::time::model::{Instant, TimeScale};
 use sidereon_core::astro::time::ExactEpochQuery;
 use sidereon_core::ephemeris::{
+    compare_position_series as core_compare_position_series,
     observable_states_at_j2000_s as core_states_at_j2000_s,
     observable_states_at_shared_j2000_s as core_states_at_shared_j2000_s,
     precise_interpolant_store_checksum64, MmapPreciseEphemerisInterpolant,
     ObservableEphemerisSource, ObservableStateBatch, ObservableStateElementStatus,
     ObservablesError, PreciseEphemerisInterpolant, PreciseEphemerisSamples,
-    PreciseInterpolantError, PreciseInterpolantStoreError, Sp3, Sp3InterpolationOptions, Sp3State,
-    OBSERVABLE_STATE_MISSING_POSITION_ECEF_M,
+    PreciseInterpolantError, PreciseInterpolantStoreError, PreciseStoreEpochError, ReferenceState,
+    Sp3, Sp3InterpolationOptions, Sp3State, OBSERVABLE_STATE_MISSING_POSITION_ECEF_M,
 };
 use sidereon_core::observables::ObservableState;
 use sidereon_core::positioning::{ClockRelativity, EphemerisSource};
@@ -27,7 +28,9 @@ use sidereon_core::{Error as CoreError, GnssSatelliteId};
 use crate::callback::nif_with_functions;
 use crate::ephemeris_source::with_source_beyond_records;
 use crate::observables::detailed_observables_error_term;
-use crate::precise_samples::{decode_sample, samples_error_term, SampleSourceResource, SampleTerm};
+use crate::precise_samples::{
+    decode_sample, epoch_fields, samples_error_term, EpochTerm, SampleSourceResource, SampleTerm,
+};
 use crate::sp3::{
     instant_from_civil_grid, interpolation_options_error_term, system_from_letter,
     unique_civil_epoch, uses_civil_grid, Sp3Resource,
@@ -63,6 +66,8 @@ mod atoms {
         attested_checksum_mismatch,
         verified,
         attested,
+        no_product_epochs,
+        unknown_label,
         not_applicable,
         unavailable,
         term,
@@ -852,6 +857,79 @@ pub fn precise_interpolant_store_byte_len_handle(
     handle.read().as_bytes().len() as u64
 }
 
+/// Whether an opened artifact is mapped from its file.
+#[rustler::nif]
+pub fn precise_interpolant_store_memory_mapped(
+    handle: ResourceArc<MappedPreciseInterpolantResource>,
+) -> bool {
+    handle.read().is_memory_mapped()
+}
+
+fn store_epoch_error_term(env: Env<'_>, error: PreciseStoreEpochError) -> Term<'_> {
+    match error {
+        PreciseStoreEpochError::NoProductEpochs { version } => {
+            (atoms::no_product_epochs(), version).encode(env)
+        }
+        PreciseStoreEpochError::UnknownLabel { index } => {
+            (atoms::unknown_label(), index).encode(env)
+        }
+        PreciseStoreEpochError::UnknownSatellite(sat) => {
+            (atoms::unknown_satellite(), sat.to_string()).encode(env)
+        }
+        other => other.to_string().encode(env),
+    }
+}
+
+/// The epochs of the product an opened artifact was written from.
+#[rustler::nif(schedule = "DirtyCpu")]
+pub fn precise_interpolant_store_product_epochs<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<MappedPreciseInterpolantResource>,
+) -> Term<'a> {
+    match handle.read().product_epochs() {
+        Ok(epochs) => {
+            let epochs: Vec<EpochTerm> = epochs.into_iter().map(epoch_fields).collect();
+            (atoms::ok(), epochs).encode(env)
+        }
+        Err(error) => (atoms::error(), store_epoch_error_term(env, error)).encode(env),
+    }
+}
+
+#[derive(rustler::NifMap)]
+#[rustler(encode)]
+struct StoreRecordTerm {
+    epoch_index: usize,
+    position_ecef_m: Option<(f64, f64, f64)>,
+    clock_s: Option<f64>,
+    clock_event: bool,
+}
+
+/// The records of one satellite in an opened artifact, in the order of the epochs.
+#[rustler::nif(schedule = "DirtyCpu")]
+pub fn precise_interpolant_store_product_records<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<MappedPreciseInterpolantResource>,
+    satellite: SatTerm,
+) -> NifResult<Term<'a>> {
+    let satellite = decode_satellites(vec![satellite])?[0];
+    let records = handle.read().product_records(satellite);
+    Ok(match records {
+        Ok(records) => {
+            let records: Vec<StoreRecordTerm> = records
+                .into_iter()
+                .map(|record| StoreRecordTerm {
+                    epoch_index: record.epoch_index,
+                    position_ecef_m: record.position_ecef_m.map(|[x, y, z]| (x, y, z)),
+                    clock_s: record.clock_s,
+                    clock_event: record.clock_event,
+                })
+                .collect();
+            (atoms::ok(), records).encode(env)
+        }
+        Err(error) => (atoms::error(), store_epoch_error_term(env, error)).encode(env),
+    })
+}
+
 /// Position sentinel used by failed observable-state batch rows.
 #[rustler::nif]
 pub fn observable_state_missing_position_ecef_m<'a>(env: Env<'a>) -> Term<'a> {
@@ -883,6 +961,85 @@ nif_with_functions!(observable_states_at_j2000_s(
     satellites,
     epochs_j2000_s,
     sp3_civil_grid,
+    extrapolate
+));
+
+#[derive(rustler::NifMap)]
+struct DivergenceTerm {
+    query_j2000_s: f64,
+    interpolated_position_m: (f64, f64, f64),
+    reference_position_m: (f64, f64, f64),
+    position_diff_m: (f64, f64, f64),
+    position_norm_m: f64,
+    interpolated_clock_s: Option<f64>,
+    reference_clock_s: Option<f64>,
+    clock_diff_s: Option<f64>,
+}
+
+#[derive(rustler::NifMap)]
+struct ComparisonTerm {
+    per_epoch: Vec<DivergenceTerm>,
+    max_position_norm_m: f64,
+    rms_position_norm_m: f64,
+    max_abs_clock_diff_s: Option<f64>,
+}
+
+/// A state of the reference: the time in seconds since J2000, the position in metres and the
+/// clock in seconds.
+type ReferenceStateTerm = (f64, (f64, f64, f64), Option<f64>);
+
+/// Difference the states of one satellite with a reference series.
+fn compare_position_series<'a>(
+    env: Env<'a>,
+    source: Term<'a>,
+    satellite: SatTerm,
+    reference: Vec<ReferenceStateTerm>,
+    extrapolate: bool,
+) -> NifResult<Term<'a>> {
+    let satellite = decode_satellites(vec![satellite])?[0];
+    let reference: Vec<ReferenceState> = reference
+        .into_iter()
+        .map(|(query_j2000_s, (x, y, z), clock_s)| ReferenceState {
+            query_j2000_s,
+            position_ecef_m: [x, y, z],
+            clock_s,
+        })
+        .collect();
+    let result = with_states(source, extrapolate, false, |source| {
+        core_compare_position_series(source, satellite, &reference)
+    })?;
+    Ok(match result {
+        Ok(comparison) => {
+            let vector = |[x, y, z]: [f64; 3]| (x, y, z);
+            let comparison = ComparisonTerm {
+                per_epoch: comparison
+                    .per_epoch
+                    .into_iter()
+                    .map(|row| DivergenceTerm {
+                        query_j2000_s: row.query_j2000_s,
+                        interpolated_position_m: vector(row.interpolated_position_m),
+                        reference_position_m: vector(row.reference_position_m),
+                        position_diff_m: vector(row.position_diff_m),
+                        position_norm_m: row.position_norm_m,
+                        interpolated_clock_s: row.interpolated_clock_s,
+                        reference_clock_s: row.reference_clock_s,
+                        clock_diff_s: row.clock_diff_s,
+                    })
+                    .collect(),
+                max_position_norm_m: comparison.max_position_norm_m,
+                rms_position_norm_m: comparison.rms_position_norm_m,
+                max_abs_clock_diff_s: comparison.max_abs_clock_diff_s,
+            };
+            (atoms::ok(), comparison).encode(env)
+        }
+        Err(error) => (atoms::error(), observables_error_reason(env, &error)).encode(env),
+    })
+}
+
+nif_with_functions!(compare_position_series(
+    source,
+    satellite,
+    reference,
     extrapolate
 ));
 
