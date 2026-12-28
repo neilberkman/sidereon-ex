@@ -14,7 +14,7 @@ use sidereon_core::ntrip::{
     NtripHandshake, NtripRejection, NtripState, NtripVersion, OtherRecord, Sourcetable,
     SourcetableRecord, StrAuth, StrRecord,
 };
-use sidereon_core::rtcm::{Message, SsrStreamAssembler};
+use sidereon_core::rtcm::{Message, RtcmPolicy, SsrStreamAssembler};
 
 pub struct NtripConfigResource {
     config: NtripConfig,
@@ -30,6 +30,7 @@ pub struct SourcetableResource {
 
 pub struct RtcmAssemblerResource {
     assembler: Mutex<SsrStreamAssembler>,
+    policy: RtcmPolicy,
 }
 
 #[rustler::resource_impl]
@@ -418,9 +419,13 @@ fn encode_event<'a>(env: Env<'a>, event: NtripEvent) -> Term<'a> {
     }
 }
 
-fn encode_message_result<'a>(env: Env<'a>, result: sidereon_core::Result<Message>) -> Term<'a> {
+fn encode_message_result<'a>(
+    env: Env<'a>,
+    result: sidereon_core::Result<Message>,
+    policy: RtcmPolicy,
+) -> Term<'a> {
     match result {
-        Ok(message) => match crate::rtcm::encode_message(env, message) {
+        Ok(message) => match crate::rtcm::encode_message_with_policy(env, message, policy) {
             Ok(term) => (atoms::ok(), term).encode(env),
             Err(error) => (
                 atoms::error(),
@@ -615,10 +620,54 @@ fn ntrip_format_gga<'a>(
 }
 
 #[rustler::nif]
-fn rtcm_assembler_new() -> ResourceArc<RtcmAssemblerResource> {
-    ResourceArc::new(RtcmAssemblerResource {
-        assembler: Mutex::new(SsrStreamAssembler::new()),
-    })
+fn rtcm_assembler_new(policy: String) -> NifResult<ResourceArc<RtcmAssemblerResource>> {
+    let policy = crate::rtcm::parse_policy(&policy)?;
+    Ok(ResourceArc::new(RtcmAssemblerResource {
+        assembler: Mutex::new(SsrStreamAssembler::with_policy(policy)),
+        policy,
+    }))
+}
+
+/// [`rtcm_assembler_push`] for input of any length.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn rtcm_assembler_push_all<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<RtcmAssemblerResource>,
+    bytes: Binary<'a>,
+) -> NifResult<Vec<Term<'a>>> {
+    let messages = lock_assembler(&handle)?.push(bytes.as_slice());
+    Ok(message_terms(env, messages, handle.policy))
+}
+
+/// The messages in the bytes that wait for the rest of a frame, at the end of a stream.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn rtcm_assembler_finish(
+    env: Env<'_>,
+    handle: ResourceArc<RtcmAssemblerResource>,
+) -> NifResult<Vec<Term<'_>>> {
+    let messages = lock_assembler(&handle)?.finish();
+    Ok(message_terms(env, messages, handle.policy))
+}
+
+fn message_terms(
+    env: Env<'_>,
+    messages: Vec<sidereon_core::Result<Message>>,
+    policy: RtcmPolicy,
+) -> Vec<Term<'_>> {
+    messages
+        .into_iter()
+        .map(|result| encode_message_result(env, result, policy))
+        .collect()
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn rtcm_assembler_diagnostics(
+    env: Env<'_>,
+    handle: ResourceArc<RtcmAssemblerResource>,
+) -> NifResult<(usize, Term<'_>)> {
+    let assembler = lock_assembler(&handle)?;
+    let diagnostics = crate::rtcm::diagnostics_term(env, assembler.diagnostics());
+    Ok((assembler.retained_len(), diagnostics))
 }
 
 /// For short input, as [`ntrip_machine_push_short`]. The caller cuts longer input.
@@ -630,11 +679,7 @@ fn rtcm_assembler_push<'a>(
 ) -> NifResult<Vec<Term<'a>>> {
     let started = Instant::now();
     let mut assembler = lock_assembler(&handle)?;
-    let messages = assembler
-        .push(bytes.as_slice())
-        .into_iter()
-        .map(|result| encode_message_result(env, result))
-        .collect();
+    let messages = message_terms(env, assembler.push(bytes.as_slice()), handle.policy);
     count_time(env, started);
     Ok(messages)
 }

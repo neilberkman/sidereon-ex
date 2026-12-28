@@ -182,7 +182,7 @@ impl From<SsrRawSignal> for SsrRawSignalTerm {
 }
 
 impl SsrRawSignalTerm {
-    fn decode(self) -> NifResult<SsrRawSignal> {
+    pub(crate) fn decode(self) -> NifResult<SsrRawSignal> {
         Ok(SsrRawSignal::new(
             self.source.into(),
             system_from(&self.system, "raw signal system")?,
@@ -207,7 +207,7 @@ impl From<SsrSignalKey> for SsrSignalKeyTerm {
 }
 
 impl SsrSignalKeyTerm {
-    fn decode(self) -> NifResult<SsrSignalKey> {
+    pub(crate) fn decode(self) -> NifResult<SsrSignalKey> {
         Ok(match self {
             Self::Physical(signal) => SsrSignalKey::Physical(signal.decode()?),
             Self::Unknown(raw) => SsrSignalKey::Unknown(raw.decode()?),

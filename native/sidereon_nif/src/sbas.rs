@@ -5,13 +5,17 @@ use sidereon_core::observables::ObservableEphemerisSource;
 use sidereon_core::sbas::{
     give_variance_m2_for_givei, parse_ems_lines, parse_ems_log, parse_rtklib_lines,
     parse_rtklib_log, sat_to_sbas_prn, sbas_prn_to_sat, udre_variance_m2_for_udrei, SbasBlock,
-    SbasCorrectedEphemeris, SbasCorrectionStore, SbasDeparture, SbasEncodeError, SbasIgp,
-    SbasIonoDelays, SbasIonoGrid, SbasIonoVarianceModel, SbasLineRefusal, SbasLog, SbasLogBlock,
-    SbasLogOptions, SbasLongTermHalf, SbasMessage, SbasMixedFastCorrections, SbasPolicy,
+    SbasCorrectedEphemeris, SbasCorrectionStore, SbasDeparture, SbasDoNotUse, SbasEncodeError,
+    SbasFastCorrections, SbasFastDegradation, SbasGeoAlmanac, SbasGeoNav, SbasGeoState, SbasIgp,
+    SbasIgpDelay, SbasIgpMask, SbasIgpUnavailableReason, SbasIntegrity, SbasIonoDelays,
+    SbasIonoGrid, SbasIonoVarianceModel, SbasLineRefusal, SbasLog, SbasLogBlock, SbasLogOptions,
+    SbasLongTermCorrections, SbasLongTermHalf, SbasLongTermRecord, SbasMessage,
+    SbasMixedCorrections, SbasMixedFastCorrections, SbasNetworkTime, SbasPolicy, SbasPrnMask,
     SbasSkippedLineKind, SbasSolveMode, SbasUnsupported, SbasWireForm, SpareBits,
 };
 use sidereon_core::sbas_pl::{
-    sbas_protection_levels, AirborneModel, DegradationParams, ProtectionGeometry, SbasErrorModel,
+    sbas_obliquity_factor, sbas_protection_levels, sigma_air_multipath_m, sigma_flt_m_for_udrei,
+    sigma_tropo_m, AirborneModel, DegradationParams, ProtectionGeometry, SbasErrorModel,
     SbasKMultipliers, SbasPlError, SbasProtection, SbasSisError as SbasPlSisError,
 };
 use sidereon_core::staleness::StalenessPolicy;
@@ -19,7 +23,7 @@ use sidereon_core::{GnssSatelliteId, Wgs84Geodetic};
 
 use crate::broadcast::BroadcastResource;
 use crate::errors;
-use crate::time::ExactEpochQueryResource;
+use crate::time::{ExactEpochQueryResource, ExactEpochResource};
 
 pub struct SbasStoreResource {
     pub store: SbasCorrectionStore,
@@ -193,7 +197,10 @@ mod atoms {
         checksum_mismatch,
         sbas_encode_error,
         rtklib_age_scaled,
-        do229
+        do229,
+        invalid_field,
+        missing_field,
+        not_representable
     }
 }
 
@@ -325,6 +332,22 @@ struct SbasIonoGridTerm {
     iodi: i64,
     variance_model: rustler::Atom,
     igps: Vec<SbasIgpTerm>,
+    unavailable_igps: Vec<SbasUnavailableIgpTerm>,
+}
+
+#[derive(Debug, Clone, rustler::NifMap)]
+struct SbasUnavailableIgpTerm {
+    latitude_deg: f64,
+    longitude_deg: f64,
+    vertical_delay: u16,
+    givei: u8,
+    reason: IgpUnavailableTerm,
+}
+
+#[derive(Debug, Clone, Copy, rustler::NifUnitEnum)]
+enum IgpUnavailableTerm {
+    DoNotUse,
+    NotMonitored,
 }
 
 #[derive(Debug, Clone, rustler::NifMap)]
@@ -335,6 +358,7 @@ struct SbasGeoNavTerm {
     clock_offset_s: f64,
     clock_drift_s_s: f64,
     t0_j2000_s: f64,
+    ura_index: u8,
 }
 
 #[derive(Debug, Clone, rustler::NifMap)]
@@ -413,6 +437,8 @@ pub(crate) fn sbas_geo(token: &str) -> NifResult<GnssSatelliteId> {
         let prn: u16 = rest
             .parse()
             .map_err(|_| Error::Term(Box::new("invalid SBAS GEO id")))?;
+        // The PRN of the broadcast, or the number of the satellite in RINEX and SP3.
+        let prn = if prn < 100 { prn + 100 } else { prn };
         sbas_prn_to_sat(prn).ok_or_else(|| Error::Term(Box::new("invalid SBAS GEO prn")))
     } else {
         sat_id(token)
@@ -836,6 +862,274 @@ fn message_payload(message: &SbasMessage) -> SbasPayloadTerm {
     payload
 }
 
+fn field_error(reason: rustler::Atom, field: &'static str) -> Error {
+    Error::Term(Box::new((reason, field)))
+}
+
+/// A stated value in the type that the core has for the field.
+fn narrow<T: TryFrom<i64>>(value: i64, field: &'static str) -> NifResult<T> {
+    T::try_from(value).map_err(|_| field_error(atoms::invalid_field(), field))
+}
+
+fn narrow_all<T: TryFrom<i64>, const N: usize>(
+    values: Vec<i64>,
+    field: &'static str,
+) -> NifResult<[T; N]> {
+    let values = values
+        .into_iter()
+        .map(|value| narrow(value, field))
+        .collect::<NifResult<Vec<T>>>()?;
+    all(values, field)
+}
+
+/// The values of a field that has exactly `N`.
+fn all<T, const N: usize>(values: Vec<T>, field: &'static str) -> NifResult<[T; N]> {
+    values
+        .try_into()
+        .map_err(|_| field_error(atoms::invalid_field(), field))
+}
+
+fn spare_bits_from(reserved: Vec<(i64, i64)>) -> NifResult<SpareBits> {
+    reserved
+        .into_iter()
+        .map(|(value, width)| Ok((narrow(value, "reserved")?, narrow(width, "reserved")?)))
+        .collect::<NifResult<_>>()
+        .map(SpareBits)
+}
+
+fn long_half_from(half: SbasLongHalfTerm) -> NifResult<SbasLongTermHalf> {
+    let records = half
+        .records
+        .into_iter()
+        .map(|record| {
+            Ok(SbasLongTermRecord {
+                monitored_index: narrow(record.monitored_index, "monitored_index")?,
+                iode: narrow(record.iode, "iode")?,
+                delta_x: narrow(record.delta_x, "delta_x")?,
+                delta_y: narrow(record.delta_y, "delta_y")?,
+                delta_z: narrow(record.delta_z, "delta_z")?,
+                delta_x_rate: narrow(record.delta_x_rate, "delta_x_rate")?,
+                delta_y_rate: narrow(record.delta_y_rate, "delta_y_rate")?,
+                delta_z_rate: narrow(record.delta_z_rate, "delta_z_rate")?,
+                delta_a_f0: narrow(record.delta_a_f0, "delta_a_f0")?,
+                delta_a_f1: narrow(record.delta_a_f1, "delta_a_f1")?,
+                time_of_day_s: record
+                    .time_of_day_s
+                    .map(|value| narrow(value, "time_of_day_s"))
+                    .transpose()?,
+            })
+        })
+        .collect::<NifResult<_>>()?;
+    Ok(SbasLongTermHalf {
+        velocity_code: half.velocity_code,
+        iodp: narrow(half.iodp, "iodp")?,
+        records,
+        reserved: spare_bits_from(half.reserved)?,
+    })
+}
+
+fn mixed_fast_from(fast: SbasMixedFastTerm) -> NifResult<SbasMixedFastCorrections> {
+    Ok(SbasMixedFastCorrections {
+        iodf: narrow(fast.iodf, "iodf")?,
+        iodp: narrow(fast.iodp, "iodp")?,
+        block_id: narrow(fast.block_id, "block_id")?,
+        prc: narrow_all(fast.prc, "prc")?,
+        udrei: narrow_all(fast.udrei, "udrei")?,
+        reserved: spare_bits_from(fast.reserved)?,
+    })
+}
+
+/// The message with the fields of its payload, the inverse of [`message_payload`]. Every
+/// field is taken out of the payload once, and what is left was stated for nothing.
+fn message_from_payload(
+    kind: &str,
+    message_type: i64,
+    preamble: u8,
+    mut payload: SbasPayloadTerm,
+) -> NifResult<SbasMessage> {
+    macro_rules! take {
+        ($field:ident) => {
+            payload
+                .$field
+                .take()
+                .ok_or_else(|| field_error(atoms::missing_field(), stringify!($field)))?
+        };
+    }
+    macro_rules! number {
+        ($field:ident) => {
+            narrow(take!($field), stringify!($field))?
+        };
+    }
+    macro_rules! numbers {
+        ($field:ident) => {
+            narrow_all(take!($field), stringify!($field))?
+        };
+    }
+    macro_rules! reserved {
+        () => {
+            spare_bits_from(std::mem::take(&mut payload.reserved))?
+        };
+    }
+    let message = match kind {
+        "do_not_use" => SbasMessage::DoNotUse(SbasDoNotUse {
+            preamble,
+            data: take!(data),
+        }),
+        "prn_mask" => SbasMessage::PrnMask(SbasPrnMask {
+            preamble,
+            iodp: number!(iodp),
+            mask: all(take!(mask), "mask")?,
+            reserved: reserved!(),
+        }),
+        "fast_corrections" => SbasMessage::FastCorrections(SbasFastCorrections {
+            preamble,
+            message_type: narrow(message_type, "message_type")?,
+            iodf: number!(iodf),
+            iodp: number!(iodp),
+            prc: numbers!(prc),
+            udrei: numbers!(udrei),
+            reserved: reserved!(),
+        }),
+        "integrity" => SbasMessage::Integrity(SbasIntegrity {
+            preamble,
+            iodf: numbers!(iodf_by_block),
+            udrei: numbers!(udrei),
+            reserved: reserved!(),
+        }),
+        "fast_degradation" => SbasMessage::FastDegradation(SbasFastDegradation {
+            preamble,
+            system_latency_s: number!(system_latency_s),
+            iodp: number!(iodp),
+            ai: numbers!(ai),
+            reserved: reserved!(),
+        }),
+        "geo_nav" => SbasMessage::GeoNav(SbasGeoNav {
+            preamble,
+            time_of_day_s: number!(time_of_day_s),
+            ura: number!(ura),
+            x_m: number!(x_m),
+            y_m: number!(y_m),
+            z_m: number!(z_m),
+            x_rate_m_s: number!(x_rate_m_s),
+            y_rate_m_s: number!(y_rate_m_s),
+            z_rate_m_s: number!(z_rate_m_s),
+            x_accel_m_s2: number!(x_accel_m_s2),
+            y_accel_m_s2: number!(y_accel_m_s2),
+            z_accel_m_s2: number!(z_accel_m_s2),
+            a_gf0_s: number!(a_gf0_s),
+            a_gf1_s_s: number!(a_gf1_s_s),
+            reserved: reserved!(),
+        }),
+        "network_time" => SbasMessage::NetworkTime(SbasNetworkTime {
+            preamble,
+            data: take!(data),
+        }),
+        "geo_almanac" => SbasMessage::GeoAlmanac(SbasGeoAlmanac {
+            preamble,
+            data: take!(data),
+        }),
+        "igp_mask" => SbasMessage::IgpMask(SbasIgpMask {
+            preamble,
+            band_number: number!(band_number),
+            iodi: number!(iodi),
+            mask: all(take!(mask), "mask")?,
+            reserved: reserved!(),
+        }),
+        "mixed_corrections" => SbasMessage::MixedCorrections(SbasMixedCorrections {
+            preamble,
+            fast: mixed_fast_from(take!(mixed_fast))?,
+            long_term: long_half_from(take!(long_term))?,
+        }),
+        "long_term_corrections" => {
+            let halves = take!(halves)
+                .into_iter()
+                .map(long_half_from)
+                .collect::<NifResult<Vec<_>>>()?;
+            SbasMessage::LongTermCorrections(SbasLongTermCorrections {
+                preamble,
+                halves: all(halves, "halves")?,
+            })
+        }
+        "iono_delays" => {
+            let entries = take!(entries)
+                .into_iter()
+                .map(|entry| {
+                    Ok(SbasIgpDelay {
+                        vertical_delay: narrow(entry.vertical_delay, "vertical_delay")?,
+                        givei: narrow(entry.givei, "givei")?,
+                    })
+                })
+                .collect::<NifResult<Vec<_>>>()?;
+            SbasMessage::IonoDelays(SbasIonoDelays {
+                preamble,
+                band_number: number!(band_number),
+                block_id: number!(block_id),
+                iodi: number!(iodi),
+                entries: all(entries, "entries")?,
+                reserved: reserved!(),
+            })
+        }
+        "unsupported" => SbasMessage::Unsupported(SbasUnsupported {
+            preamble,
+            message_type: narrow(message_type, "message_type")?,
+            data: take!(data),
+        }),
+        _ => return Err(field_error(atoms::invalid_field(), "kind")),
+    };
+    if i64::from(message.message_type()) != message_type {
+        return Err(field_error(atoms::invalid_field(), "message_type"));
+    }
+    match payload.stated() {
+        Some(field) => Err(field_error(atoms::invalid_field(), field)),
+        None => Ok(message),
+    }
+}
+
+impl SbasPayloadTerm {
+    /// The first field with a value.
+    fn stated(&self) -> Option<&'static str> {
+        macro_rules! first {
+            ($($field:ident),*) => {
+                [$((stringify!($field), self.$field.is_some())),*]
+                    .into_iter()
+                    .find_map(|(name, stated)| stated.then_some(name))
+            };
+        }
+        first!(
+            data,
+            iodp,
+            iodf,
+            iodf_by_block,
+            mask,
+            prc,
+            udrei,
+            system_latency_s,
+            ai,
+            time_of_day_s,
+            ura,
+            x_m,
+            y_m,
+            z_m,
+            x_rate_m_s,
+            y_rate_m_s,
+            z_rate_m_s,
+            x_accel_m_s2,
+            y_accel_m_s2,
+            z_accel_m_s2,
+            a_gf0_s,
+            a_gf1_s_s,
+            band_number,
+            block_id,
+            iodi,
+            mixed_fast,
+            long_term,
+            halves,
+            entries
+        )
+        .or_else(|| (!self.reserved.is_empty()).then_some("reserved"))
+    }
+}
+
 fn message_term(message: &SbasMessage) -> SbasMessageTerm {
     SbasMessageTerm {
         kind: message_kind(message).to_string(),
@@ -942,6 +1236,20 @@ fn iono_grid_term(grid: &SbasIonoGrid) -> SbasIonoGridTerm {
                 t0_j2000_s: igp.t0_j2000_s,
             })
             .collect(),
+        unavailable_igps: grid
+            .unavailable_igps()
+            .iter()
+            .map(|igp| SbasUnavailableIgpTerm {
+                latitude_deg: igp.lat_deg,
+                longitude_deg: igp.lon_deg,
+                vertical_delay: igp.vertical_delay,
+                givei: igp.givei,
+                reason: match igp.reason {
+                    SbasIgpUnavailableReason::DoNotUse => IgpUnavailableTerm::DoNotUse,
+                    SbasIgpUnavailableReason::NotMonitored => IgpUnavailableTerm::NotMonitored,
+                },
+            })
+            .collect(),
     }
 }
 
@@ -953,6 +1261,38 @@ fn sbas_give_variance_m2_for_givei(givei: u8) -> Option<f64> {
 #[rustler::nif]
 fn sbas_udre_variance_m2_for_udrei(udrei: u8) -> Option<f64> {
     udre_variance_m2_for_udrei(udrei)
+}
+
+/// The error of the fast and long-term corrections with a UDREI, one sigma in metres.
+#[rustler::nif]
+fn sbas_pl_sigma_flt_m(udrei: u8, degradation: SbasPlDegradationTerm) -> Option<f64> {
+    sigma_flt_m_for_udrei(udrei, &sbas_pl_degradation(degradation))
+}
+
+/// The errors that follow from the elevation alone, one sigma in metres.
+#[rustler::nif]
+fn sbas_pl_sigma_tropo_m(elevation_rad: f64) -> Option<f64> {
+    sigma_tropo_m(elevation_rad)
+}
+
+#[rustler::nif]
+fn sbas_pl_sigma_air_multipath_m(elevation_rad: f64) -> Option<f64> {
+    sigma_air_multipath_m(elevation_rad)
+}
+
+#[rustler::nif]
+fn sbas_pl_obliquity_factor(elevation_rad: f64) -> Option<f64> {
+    sbas_obliquity_factor(elevation_rad)
+}
+
+/// The variance of the vertical delay at a pierce point of the grid.
+#[rustler::nif]
+fn sbas_iono_grid_variance_at_ipp(
+    grid: ResourceArc<SbasIonoGridResource>,
+    latitude_deg: f64,
+    longitude_deg: f64,
+) -> Option<f64> {
+    grid.grid.variance_at_ipp(latitude_deg, longitude_deg)
 }
 
 #[rustler::nif]
@@ -1398,16 +1738,45 @@ fn sbas_encode_unsupported<'a>(
     pad_bits: u8,
     policy: String,
 ) -> NifResult<Term<'a>> {
+    let message = SbasMessage::Unsupported(SbasUnsupported {
+        preamble,
+        message_type,
+        data: data.as_slice().to_vec(),
+    });
+    encode_block(env, message, &form, pad_bits, &policy)
+}
+
+/// Encode a message from its fields. A field that the message does not have, or that is
+/// missing, is an error with its name.
+#[rustler::nif]
+#[allow(clippy::too_many_arguments)]
+fn sbas_encode<'a>(
+    env: Env<'a>,
+    kind: String,
+    message_type: i64,
+    preamble: u8,
+    payload: SbasPayloadTerm,
+    form: String,
+    pad_bits: u8,
+    policy: String,
+) -> NifResult<Term<'a>> {
+    let message = message_from_payload(&kind, message_type, preamble, payload)?;
+    encode_block(env, message, &form, pad_bits, &policy)
+}
+
+fn encode_block<'a>(
+    env: Env<'a>,
+    message: SbasMessage,
+    form: &str,
+    pad_bits: u8,
+    policy: &str,
+) -> NifResult<Term<'a>> {
     let block = SbasBlock {
-        form: wire_form(&form)?,
-        message: SbasMessage::Unsupported(SbasUnsupported {
-            preamble,
-            message_type,
-            data: data.as_slice().to_vec(),
-        }),
+        form: wire_form(form)?,
+        message,
         pad_bits,
     };
-    match block.encode_with_policy(parse_policy(&policy)?) {
+    match block.encode_with_policy(parse_policy(policy)?) {
         Ok((bytes, departures)) => {
             let departures = departures
                 .iter()
@@ -1666,11 +2035,57 @@ fn sbas_geo_nav<'a>(
                 clock_offset_s: nav.clock_offset_s,
                 clock_drift_s_s: nav.clock_drift_s_s,
                 t0_j2000_s: nav.t0_j2000_s,
+                ura_index: nav.ura_index,
             },
         )
             .encode(env),
         None => (atoms::error(), atoms::not_found()).encode(env),
     })
+}
+
+/// The time at which the state of a GEO is asked for.
+#[derive(rustler::NifUntaggedEnum)]
+enum GeoStateEpochTerm {
+    J2000Seconds(f64),
+    Exact(ResourceArc<ExactEpochResource>),
+    Query(ResourceArc<ExactEpochQueryResource>),
+}
+
+/// The position and the clock of a GEO at an epoch by its navigation message.
+#[rustler::nif]
+fn sbas_geo_state<'a>(env: Env<'a>, nav: SbasGeoNavTerm, epoch: GeoStateEpochTerm) -> Term<'a> {
+    let state = SbasGeoState {
+        position_ecef_m: nav.position_ecef_m.into(),
+        velocity_ecef_m_s: nav.velocity_ecef_m_s.into(),
+        acceleration_ecef_m_s2: nav.acceleration_ecef_m_s2.into(),
+        clock_offset_s: nav.clock_offset_s,
+        clock_drift_s_s: nav.clock_drift_s_s,
+        t0_j2000_s: nav.t0_j2000_s,
+        ura_index: nav.ura_index,
+    };
+    let at_epoch = match epoch {
+        GeoStateEpochTerm::J2000Seconds(t_j2000_s) => Some(state.state_at(t_j2000_s)),
+        GeoStateEpochTerm::Exact(epoch) => state.state_at_exact_epoch(epoch.epoch),
+        GeoStateEpochTerm::Query(query) => state.state_at_epoch_query(&query.query),
+    };
+    match at_epoch.filter(|(position, clock_s)| {
+        clock_s.is_finite() && position.iter().all(|value| value.is_finite())
+    }) {
+        Some((position, clock_s)) => (atoms::ok(), (<Vec3>::from(position), clock_s)).encode(env),
+        None => (atoms::error(), atoms::not_representable()).encode(env),
+    }
+}
+
+/// The satellite of a broadcast PRN from 120 to 158, as `"S20"` to `"S58"`.
+#[rustler::nif]
+fn sbas_satellite_of_prn(prn: u16) -> Option<String> {
+    sbas_prn_to_sat(prn).map(|satellite| satellite.to_string())
+}
+
+/// The broadcast PRN of a satellite, for the slots that have one.
+#[rustler::nif]
+fn sbas_prn_of_satellite(satellite: String) -> Option<u16> {
+    sat_to_sbas_prn(satellite.parse::<GnssSatelliteId>().ok()?)
 }
 
 pub(crate) fn corrected_source<'a>(

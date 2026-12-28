@@ -33,7 +33,7 @@ use crate::solve_inputs::{klobuchar_coeffs, KlobucharPair};
 use crate::sp3::Sp3Resource;
 use crate::ssr::{
     configured_source as ssr_configured_source, correction_size_policy, fallback_policy,
-    lock_store, satellite_attitude, SsrStoreResource,
+    lock_store, satellite_attitude, SatelliteModelTerm, SsrStoreResource,
 };
 
 mod atoms {
@@ -58,7 +58,7 @@ struct SsrSourceTuple {
     regional_providers: Vec<u16>,
     size_policy: String,
     satellite_antex: Option<ResourceArc<AntexResource>>,
-    attitude: String,
+    attitude: SatelliteModelTerm,
 }
 
 #[derive(NifTuple)]

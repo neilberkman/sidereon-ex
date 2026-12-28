@@ -619,7 +619,7 @@ defmodule Sidereon.GNSS.Ntrip do
         sink: Keyword.get(opts, :sink),
         ref: Keyword.get_lazy(opts, :stream_ref, &make_ref/0),
         machine: nil,
-        assembler: NIF.rtcm_assembler_new(),
+        assembler: NIF.rtcm_assembler_new("strict"),
         socket: nil,
         transport: nil,
         attempt: 0,
@@ -894,7 +894,7 @@ defmodule Sidereon.GNSS.Ntrip do
         close_state_socket(state)
         Process.send_after(self(), :connect_after_backoff, backoff)
         # The next connection does not continue a frame of this one.
-        assembler = NIF.rtcm_assembler_new()
+        assembler = NIF.rtcm_assembler_new("strict")
 
         {:noreply, %{state | attempt: attempt, assembler: assembler, socket: nil, transport: nil, gga_timer_ref: nil}}
       end

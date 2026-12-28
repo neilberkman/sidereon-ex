@@ -26,6 +26,11 @@
 
 use rustler::{Atom, Encoder, Env, Error, NifResult, ResourceArc, Term};
 use sidereon_core::frequencies::rinex_band_frequency_hz;
+use sidereon_core::rinex::crinex::{
+    encode_stream, parse_stream, CrinexVersion, EpochRecord, ObsEpoch as ObsEpochRecord, ObsStream,
+    SatRecord,
+};
+use sidereon_core::rinex::qc::{HeaderEditError, ObsHeaderEdit};
 use sidereon_core::rinex::{
     decode_crinex, encode_crinex,
     observations::{
@@ -100,7 +105,9 @@ mod atoms {
         flag,
         message,
         time_system,
-        what
+        what,
+        not_representable,
+        invalid_header_field
     }
 }
 
@@ -300,6 +307,216 @@ fn crinex_decode(text: String) -> NifResult<String> {
 #[rustler::nif(schedule = "DirtyCpu")]
 fn crinex_encode(text: String) -> NifResult<String> {
     encode_crinex(&text).map_err(|e| Error::Term(Box::new(e.to_string())))
+}
+
+#[derive(rustler::NifMap)]
+struct CrinexSatelliteTerm {
+    satellite: String,
+    values: Vec<Option<i64>>,
+    flags: String,
+}
+
+#[derive(rustler::NifMap)]
+struct CrinexEpochTerm {
+    descriptor: String,
+    clock: Option<i64>,
+    picoseconds: Option<String>,
+    satellites: Vec<CrinexSatelliteTerm>,
+}
+
+#[derive(rustler::NifMap)]
+struct CrinexEventTerm {
+    descriptor: String,
+    lines: Vec<String>,
+}
+
+#[derive(rustler::NifTaggedEnum)]
+enum CrinexRecordTerm {
+    Epoch(CrinexEpochTerm),
+    Event(CrinexEventTerm),
+}
+
+/// The version of the stream (1 or 3), the lines of the header and the records.
+type CrinexStreamTerm = (u8, Vec<String>, Vec<CrinexRecordTerm>);
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn crinex_stream_parse(text: String) -> NifResult<CrinexStreamTerm> {
+    let stream = parse_stream(&text).map_err(|e| Error::Term(Box::new(e.to_string())))?;
+    let version = match stream.version {
+        CrinexVersion::V1 => 1,
+        CrinexVersion::V3 => 3,
+    };
+    let records = stream
+        .epochs
+        .into_iter()
+        .map(|record| match record {
+            EpochRecord::Obs(epoch) => CrinexRecordTerm::Epoch(CrinexEpochTerm {
+                descriptor: epoch.descriptor,
+                clock: epoch.clock,
+                picoseconds: epoch.picoseconds,
+                satellites: epoch
+                    .sats
+                    .into_iter()
+                    .map(|sat| CrinexSatelliteTerm {
+                        satellite: sat.sv,
+                        values: sat.values,
+                        flags: sat.flags,
+                    })
+                    .collect(),
+            }),
+            EpochRecord::Event { descriptor, lines } => {
+                CrinexRecordTerm::Event(CrinexEventTerm { descriptor, lines })
+            }
+        })
+        .collect();
+    Ok((version, stream.header, records))
+}
+
+/// The text of a stream, provided that it reads back as the stream.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn crinex_stream_encode<'a>(
+    env: Env<'a>,
+    (version, header, records): CrinexStreamTerm,
+) -> NifResult<Term<'a>> {
+    let stream = ObsStream {
+        version: match version {
+            1 => CrinexVersion::V1,
+            3 => CrinexVersion::V3,
+            _ => return Err(Error::Term(Box::new("unknown CRINEX version"))),
+        },
+        header,
+        epochs: records
+            .into_iter()
+            .map(|record| match record {
+                CrinexRecordTerm::Epoch(epoch) => EpochRecord::Obs(ObsEpochRecord {
+                    descriptor: epoch.descriptor,
+                    clock: epoch.clock,
+                    picoseconds: epoch.picoseconds,
+                    sats: epoch
+                        .satellites
+                        .into_iter()
+                        .map(|sat| SatRecord {
+                            sv: sat.satellite,
+                            values: sat.values,
+                            flags: sat.flags,
+                        })
+                        .collect(),
+                }),
+                CrinexRecordTerm::Event(event) => EpochRecord::Event {
+                    descriptor: event.descriptor,
+                    lines: event.lines,
+                },
+            })
+            .collect(),
+    };
+    let text = encode_stream(&stream);
+    let reason = match parse_stream(&text) {
+        Ok(read) if read == stream => return Ok((atoms::ok(), text).encode(env)),
+        Ok(read) => read
+            .epochs
+            .iter()
+            .zip(&stream.epochs)
+            .position(|(read, stated)| read != stated),
+        Err(error) => {
+            return Ok((
+                atoms::error(),
+                (atoms::not_representable(), error.to_string()),
+            )
+                .encode(env))
+        }
+    };
+    Ok((atoms::error(), (atoms::not_representable(), reason)).encode(env))
+}
+
+/// The changes of a header. A field that is not stated keeps its value.
+#[derive(rustler::NifMap)]
+struct HeaderEditTerm {
+    marker_name: Option<String>,
+    marker_number: Option<String>,
+    clear_marker_number: bool,
+    marker_type: Option<String>,
+    observer: Option<String>,
+    agency: Option<String>,
+    receiver: Option<(String, String, String)>,
+    antenna: Option<(String, String)>,
+    antenna_height_m: Option<f64>,
+    antenna_eccentricity_en_m: Option<(f64, f64)>,
+    approx_position_m: Option<(f64, f64, f64)>,
+}
+
+#[derive(rustler::NifMap)]
+struct HeaderChangeTerm {
+    field: String,
+    old_value: Option<String>,
+    new_value: Option<String>,
+    warning: Option<String>,
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn rinex_obs_edit_header<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<RinexObsResource>,
+    term: HeaderEditTerm,
+) -> Term<'a> {
+    let mut edit = ObsHeaderEdit::new();
+    if let Some(value) = term.marker_name {
+        edit = edit.marker_name(&value);
+    }
+    if let Some(value) = term.marker_number {
+        edit = edit.marker_number(&value);
+    }
+    if term.clear_marker_number {
+        edit = edit.clear_marker_number();
+    }
+    if let Some(value) = term.marker_type {
+        edit = edit.marker_type(&value);
+    }
+    if let Some(value) = term.observer {
+        edit = edit.observer(&value);
+    }
+    if let Some(value) = term.agency {
+        edit = edit.agency(&value);
+    }
+    if let Some((number, receiver_type, version)) = term.receiver {
+        edit = edit.receiver(&number, &receiver_type, &version);
+    }
+    if let Some((number, antenna_type)) = term.antenna {
+        edit = edit.antenna(&number, &antenna_type);
+    }
+    if let Some(value) = term.antenna_height_m {
+        edit = edit.antenna_height_m(value);
+    }
+    if let Some((east, north)) = term.antenna_eccentricity_en_m {
+        edit = edit.antenna_eccentricity_en_m(east, north);
+    }
+    if let Some(position) = term.approx_position_m {
+        edit = edit.approx_position_m(position.into());
+    }
+    let mut obs = handle.obs.clone();
+    match edit.apply(&mut obs.header) {
+        Ok(changes) => {
+            let changes: Vec<HeaderChangeTerm> = changes
+                .into_iter()
+                .map(|change| HeaderChangeTerm {
+                    field: change.field.to_string(),
+                    old_value: change.old_value,
+                    new_value: change.new_value,
+                    warning: change.warning,
+                })
+                .collect();
+            (
+                atoms::ok(),
+                ResourceArc::new(RinexObsResource { obs }),
+                changes,
+            )
+                .encode(env)
+        }
+        Err(HeaderEditError::InvalidField { field, reason }) => (
+            atoms::error(),
+            (atoms::invalid_header_field(), field, reason),
+        )
+            .encode(env),
+    }
 }
 
 /// Parse plain RINEX observation text into a resource handle.

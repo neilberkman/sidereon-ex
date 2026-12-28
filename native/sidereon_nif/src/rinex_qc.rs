@@ -1131,6 +1131,29 @@ fn iono_term(iono: Option<sidereon_core::rinex::nav::IonoCorrections>) -> IonoTu
     }
 }
 
+/// The checks of the inputs are those of the caller.
+#[rustler::nif]
+fn qc_multipath_combination_m(
+    code_m: f64,
+    phase_m: f64,
+    other_phase_m: f64,
+    frequency_hz: f64,
+    other_frequency_hz: f64,
+) -> f64 {
+    sidereon_core::observation_qc::mp_combination(
+        code_m,
+        phase_m,
+        other_phase_m,
+        frequency_hz,
+        other_frequency_hz,
+    )
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn qc_multipath_arc_rms_m(series_m: Vec<f64>) -> f64 {
+    sidereon_core::observation_qc::arc_multipath_rms(&series_m)
+}
+
 #[rustler::nif(schedule = "DirtyCpu")]
 fn rinex_obs_observation_qc<'a>(
     env: Env<'a>,

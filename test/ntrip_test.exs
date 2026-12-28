@@ -187,7 +187,8 @@ defmodule Sidereon.GNSS.NtripTest do
       assert_receive {:ntrip, ^ref, {:down, :normal}}, @wait_ms
 
       whole =
-        for {:ok, message} <- Sidereon.NIF.rtcm_assembler_push(Sidereon.NIF.rtcm_assembler_new(), payload), do: message
+        for {:ok, message} <- Sidereon.NIF.rtcm_assembler_push(Sidereon.NIF.rtcm_assembler_new("strict"), payload),
+            do: message
 
       assert length(whole) > 200
       assert received_messages(ref) == whole

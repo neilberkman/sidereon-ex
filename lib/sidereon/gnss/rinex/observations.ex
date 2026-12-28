@@ -91,6 +91,7 @@ defmodule Sidereon.GNSS.RINEX.Observations do
   alias Sidereon.GNSS.RINEX.Observations.PhaseShift
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.Validation.Numbers
 
   @enforce_keys [:handle]
   defstruct [:handle]
@@ -325,6 +326,89 @@ defmodule Sidereon.GNSS.RINEX.Observations do
     e in ErlangError ->
       reraise ArgumentError, [message: "could not read header: #{NifCall.describe(e)}"], __STACKTRACE__
   end
+
+  @header_edits [
+    :agency,
+    :antenna,
+    :antenna_eccentricity_en_m,
+    :antenna_height_m,
+    :approx_position_m,
+    :marker_name,
+    :marker_number,
+    :marker_type,
+    :observer,
+    :receiver
+  ]
+
+  @doc """
+  Change fields of the file header.
+
+      {:ok, obs, changes} =
+        Observations.edit_header(obs, marker_name: "ESBC00DNK", antenna_height_m: 0.15)
+
+  Returns a new product; `obs` stays as it is. `changes` has a map for each field that was
+  stated, with `:field` (the label of the header line), `:old_value`, `:new_value` and a
+  `:warning` for an unusual value. All changes are made or none: a value that does not fit
+  its line returns `{:error, {:invalid_header_field, label, reason}}`.
+
+  Fields:
+
+    * `:marker_name`, `:marker_type`, `:observer`, `:agency` - texts
+    * `:marker_number` - a text, or `:none` to remove the line
+    * `:receiver` - `{number, type, version}`
+    * `:antenna` - `{number, type}`
+    * `:antenna_height_m` - metres above the marker
+    * `:antenna_eccentricity_en_m` - `{east, north}` in metres
+    * `:approx_position_m` - `{x, y, z}` in metres
+  """
+  @spec edit_header(t(), keyword()) :: {:ok, t(), [map()]} | {:error, term()}
+  @option_keys @header_edits
+  def edit_header(%__MODULE__{handle: handle}, fields) do
+    with {:ok, edit} <- header_edit(fields),
+         {:ok, handle, changes} <- NIF.rinex_obs_edit_header(handle, edit),
+         do: {:ok, %__MODULE__{handle: handle}, changes}
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :rinex_obs_edit_header)
+  end
+
+  defp header_edit(fields) do
+    empty = @header_edits |> Map.new(&{&1, nil}) |> Map.put(:clear_marker_number, false)
+
+    Enum.reduce_while(fields, {:ok, empty}, fn {key, value}, {:ok, edit} ->
+      case header_field(key, value) do
+        {:ok, :none} -> {:cont, {:ok, %{edit | clear_marker_number: true}}}
+        {:ok, value} -> {:cont, {:ok, %{edit | key => value}}}
+        :error -> {:halt, {:error, {:invalid_field, key}}}
+      end
+    end)
+  end
+
+  defp header_field(_key, nil), do: {:ok, nil}
+  defp header_field(:marker_number, :none), do: {:ok, :none}
+
+  defp header_field(:receiver, {number, type, version} = receiver)
+       when is_binary(number) and is_binary(type) and is_binary(version), do: {:ok, receiver}
+
+  defp header_field(:antenna, {number, type} = antenna) when is_binary(number) and is_binary(type), do: {:ok, antenna}
+  defp header_field(:antenna_height_m, height), do: header_metres({height}, 1, &elem(&1, 0))
+  defp header_field(:antenna_eccentricity_en_m, offsets), do: header_metres(offsets, 2, & &1)
+  defp header_field(:approx_position_m, position), do: header_metres(position, 3, & &1)
+
+  defp header_field(key, value)
+       when key in [:agency, :marker_name, :marker_number, :marker_type, :observer] and is_binary(value),
+       do: {:ok, value}
+
+  defp header_field(_key, _value), do: :error
+
+  defp header_metres(values, count, shape) when is_tuple(values) and tuple_size(values) == count do
+    values = values |> Tuple.to_list() |> Enum.map(&Numbers.finite_float/1)
+
+    if Enum.all?(values, &match?({:ok, _}, &1)),
+      do: {:ok, values |> Enum.map(&elem(&1, 1)) |> List.to_tuple() |> shape.()},
+      else: :error
+  end
+
+  defp header_metres(_values, _count, _shape), do: :error
 
   @doc """
   The header in effect at an epoch: the file header with the header records of

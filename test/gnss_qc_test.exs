@@ -890,4 +890,23 @@ defmodule Sidereon.GNSS.QCTest do
   defp assert_bits(actual, expected_hex) do
     assert :erlang.term_to_binary(actual) == :erlang.term_to_binary(CoreGolden.f(expected_hex))
   end
+
+  test "the multipath combination of a code holds neither range nor ionosphere" do
+    {f1, f2} = {1_575_420_000.0, 1_227_600_000.0}
+    ionosphere = 4.0
+    range = 22_000_000.0
+    other = ionosphere * (f1 / f2) ** 2
+
+    assert {:ok, combination} =
+             QC.multipath_combination_m(range + ionosphere + 0.7, range - ionosphere, range - other, f1, f2)
+
+    assert_in_delta combination, 0.7, 1.0e-7
+    assert {:error, {:invalid_field, :other_frequency_hz}} = QC.multipath_combination_m(1, 1, 1, f1, f1)
+    assert {:error, {:invalid_field, :frequency_hz}} = QC.multipath_combination_m(1, 1, 1, 0, f1)
+    assert {:error, {:invalid_field, :phase_m}} = QC.multipath_combination_m(1, nil, 1, f1, f2)
+
+    assert {:ok, 1.0} = QC.multipath_arc_rms_m([4, 6.0, 4, 6])
+    assert {:error, {:invalid_field, :series_m}} = QC.multipath_arc_rms_m([])
+    assert {:error, {:invalid_field, :series_m}} = QC.multipath_arc_rms_m([1.0, :nan])
+  end
 end

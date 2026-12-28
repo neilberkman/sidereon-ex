@@ -9,6 +9,7 @@ defmodule Sidereon.GNSS.SSR do
 
   use Sidereon.Validation.OptionKeys
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.Antex
   alias Sidereon.GNSS.Broadcast
   alias Sidereon.GNSS.EphemerisSource
@@ -19,13 +20,22 @@ defmodule Sidereon.GNSS.SSR do
   alias Sidereon.GNSS.Time.ExactEpochQuery
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.Validation.Numbers
 
   @corrected_position_keys [
     :correction_size_policy,
     :fallback_to_broadcast,
     :regional_providers,
     :satellite_antex,
-    :satellite_attitude
+    :satellite_attitude,
+    :validity
+  ]
+  @applied_corrections_keys [
+    :correction_size_policy,
+    :regional_providers,
+    :satellite_antex,
+    :satellite_attitude,
+    :validity
   ]
   @corrected_position_at_epoch_query_keys [
     :correction_size_policy,
@@ -33,7 +43,8 @@ defmodule Sidereon.GNSS.SSR do
     :regional_providers,
     :satellite_antex,
     :satellite_attitude,
-    :selection_epoch_query
+    :selection_epoch_query,
+    :validity
   ]
 
   @enforce_keys [:handle]
@@ -60,14 +71,19 @@ defmodule Sidereon.GNSS.SSR do
             opts: keyword()
           }
 
-    @doc "Create a configured SSR-corrected broadcast ephemeris source."
+    @doc """
+    Create a configured SSR-corrected broadcast ephemeris source.
+
+    The options are those of `Sidereon.GNSS.SSR.corrected_position/5`.
+    """
     @spec new(Broadcast.t(), SSR.t(), keyword()) :: t()
     @option_keys {[
                     :correction_size_policy,
                     :fallback_to_broadcast,
                     :regional_providers,
                     :satellite_antex,
-                    :satellite_attitude
+                    :satellite_attitude,
+                    :validity
                   ], raise: true}
     def new(%Broadcast{} = broadcast, %SSR{} = store, opts \\ []) when is_list(opts) do
       %__MODULE__{broadcast: broadcast, store: store, opts: opts}
@@ -97,7 +113,7 @@ defmodule Sidereon.GNSS.SSR do
         opts: opts
       })
       when is_reference(broadcast) and is_reference(store) and is_list(opts) do
-    with {:ok, {antex_handle, attitude}} <- source_options(opts) do
+    with {:ok, {antex_handle, model}} <- source_options(opts) do
       {:ok,
        {
          :ssr,
@@ -107,7 +123,7 @@ defmodule Sidereon.GNSS.SSR do
          Keyword.get(opts, :regional_providers, []),
          correction_size_policy(Keyword.get(opts, :correction_size_policy, :strict)),
          antex_handle,
-         attitude
+         model
        }}
     end
   end
@@ -499,19 +515,29 @@ defmodule Sidereon.GNSS.SSR do
   Strict mode returns `{:error, {:correction_exceeds_limit, details}}` when
   the applied orbit or clock correction exceeds the RTKLIB limits. This
   refusal is not replaced by a broadcast fallback.
+
+  The nominal attitude takes the direction of the Sun from UT1. An epoch outside the UT1
+  table is refused with `validity: :strict`, the default. With `:permissive` the long-term
+  UT1 is used and `:degraded` says so.
+
+  `:group_delay_s` is the group delay of the broadcast record for a single-frequency
+  code. Without a state the result is `{:error, :not_found}`, and `applied_corrections/5`
+  gives the reason.
   """
   @spec corrected_position(Broadcast.t(), t(), String.t(), epoch(), keyword()) ::
           {:ok,
            %{
              position_ecef_m: {float(), float(), float()},
              clock_s: float(),
+             group_delay_s: float() | nil,
+             degraded: :before_coverage | :after_coverage | nil,
              oversized_corrections: [OversizedCorrection.t()]
            }}
           | {:error, term()}
   @option_keys @corrected_position_keys
   def corrected_position(%Broadcast{handle: broadcast}, %__MODULE__{handle: store}, satellite_id, epoch, opts \\ []) do
     with {:ok, t_j2000_s} <- epoch_seconds(epoch),
-         {:ok, {satellite_antex, attitude}} <- source_options(opts) do
+         {:ok, {satellite_antex, model}} <- source_options(opts) do
       fallback? = Keyword.get(opts, :fallback_to_broadcast, false)
       regional = Keyword.get(opts, :regional_providers, [])
       size_policy = correction_size_policy(Keyword.get(opts, :correction_size_policy, :strict))
@@ -525,15 +551,10 @@ defmodule Sidereon.GNSS.SSR do
              regional,
              size_policy,
              satellite_antex,
-             attitude
+             model
            ) do
-        {:ok, {position, clock_s}, oversized} ->
-          {:ok,
-           %{
-             position_ecef_m: position,
-             clock_s: clock_s,
-             oversized_corrections: Enum.map(oversized, &oversized_correction_struct/1)
-           }}
+        {:ok, state, oversized, group_delay_s, departure} ->
+          {:ok, corrected_state(state, oversized, group_delay_s, departure)}
 
         {:error, _} = err ->
           err
@@ -541,6 +562,257 @@ defmodule Sidereon.GNSS.SSR do
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :ssr_corrected_position)
+  end
+
+  defp corrected_state({position, clock_s}, oversized, group_delay_s, departure) do
+    %{
+      position_ecef_m: position,
+      clock_s: clock_s,
+      group_delay_s: group_delay_s,
+      degraded: departure,
+      oversized_corrections: Enum.map(oversized, &oversized_correction_struct/1)
+    }
+  end
+
+  @typedoc """
+  Why a corrected source does not apply the corrections of a satellite.
+
+  `{:reserved_navigation_message, index}` is a message index that Galileo HAS reserves,
+  `{:no_matching_broadcast_record, iode}` the issue that no broadcast record at the epoch
+  has.
+  """
+  @type not_applied ::
+          :excluded_by_has
+          | :no_orbit_correction
+          | :no_clock_correction
+          | :orbit_clock_mismatch
+          | {:reserved_navigation_message, non_neg_integer()}
+          | :orbit_not_fresh
+          | :clock_not_fresh
+          | :regional_provider_not_allowed
+          | {:correction_exceeds_limit, CorrectionSize.t()}
+          | :no_broadcast_model
+          | {:no_matching_broadcast_record, non_neg_integer()}
+          | :invalid_broadcast_state
+          | :degenerate_orbit_frame
+          | :center_of_mass_unresolved
+          | {:ut1_outside_coverage, :before_coverage | :after_coverage}
+
+  @doc """
+  The solution whose orbit and clock corrections `corrected_position/5` applies to a
+  satellite, or `{:error, {:not_applied, reason}}` with the reason why it applies none.
+
+  Takes the options of `corrected_position/5` but `:fallback_to_broadcast`: a state of the
+  fallback is a broadcast state without corrections.
+  """
+  @spec applied_corrections(Broadcast.t(), t(), String.t(), epoch(), keyword()) ::
+          {:ok, Solution.t()} | {:error, {:not_applied, not_applied()} | term()}
+  @option_keys @applied_corrections_keys
+  def applied_corrections(%Broadcast{handle: broadcast}, %__MODULE__{handle: store}, satellite_id, epoch, opts \\ []) do
+    with {:ok, t_j2000_s} <- epoch_seconds(epoch),
+         {:ok, {satellite_antex, model}} <- source_options(opts) do
+      regional = Keyword.get(opts, :regional_providers, [])
+      size_policy = correction_size_policy(Keyword.get(opts, :correction_size_policy, :strict))
+
+      case NIF.ssr_applied_corrections(
+             broadcast,
+             store,
+             satellite_id,
+             t_j2000_s,
+             regional,
+             size_policy,
+             satellite_antex,
+             model
+           ) do
+        {:ok, solution} ->
+          {:ok, solution_struct(solution)}
+
+        {:error, {:correction_exceeds_limit, size}} ->
+          {:error, {:not_applied, {:correction_exceeds_limit, correction_size_struct(size)}}}
+
+        {:error, reason} ->
+          {:error, {:not_applied, reason}}
+      end
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :ssr_applied_corrections)
+  end
+
+  @typedoc """
+  The signal of a bias: the physical signal, or the index that a service sent where its
+  table has no signal for it.
+  """
+  @type signal_key ::
+          {:physical, %{system: String.t(), code: String.t()}}
+          | {:unknown, %{source: :rtcm_ssr | :galileo_has | :igs_ssr, system: String.t(), index: 0..255}}
+
+  @typedoc "Where a phase arc stands. `Sidereon.GNSS.SSR.phase_bias/5` gives it and takes it back."
+  @type continuity_token :: %{
+          handle: reference(),
+          satellite: String.t(),
+          signal: signal_key(),
+          source: atom(),
+          provider_id: non_neg_integer(),
+          solution_id: non_neg_integer(),
+          continuity_ref_epoch_j2000_s: float(),
+          raw_indicator: non_neg_integer(),
+          generation: non_neg_integer()
+        }
+
+  @doc """
+  The signal that a service means by the number `index` in its bias messages.
+
+      iex> Sidereon.GNSS.SSR.signal(:galileo_has, "G", 0)
+      {:ok, {:physical, %{system: "G", code: "1C"}}}
+
+  `source` is `:rtcm_ssr`, `:igs_ssr` or `:galileo_has`, `system` the letter of the
+  satellites. `:code` is the band and the attribute of RINEX 3. A number without a signal
+  gives `{:unknown, ...}`; a bias on it is stored and never applied.
+  """
+  @spec signal(:rtcm_ssr | :igs_ssr | :galileo_has, String.t(), 0..255) :: {:ok, signal_key()} | {:error, term()}
+  def signal(source, system, index) when source in [:rtcm_ssr, :igs_ssr, :galileo_has] do
+    with {:ok, index} <- raw_index(index) do
+      case NIF.ssr_signal(%{source: source, system: system, index: index}) do
+        {:error, _reason} = error -> error
+        key -> {:ok, key}
+      end
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :ssr_signal)
+  end
+
+  def signal(_source, _system, _index), do: {:error, {:invalid_field, :source}}
+
+  @doc """
+  The code bias of a satellite and a signal at an epoch, with its age and its origin.
+
+  `signal` is a RINEX 3 code such as `"C1C"` or `"1C"`, or a key of `signal/3`. The result
+  is a map in each case. `:status` says whether the bias applies: `:available`, `:missing`,
+  `:unavailable`, `:not_yet_valid`, `:expired`, `:excluded` or `:unknown_signal`. `:bias_m`
+  is the bias, to be added to the code, `:solution` the solution that it is from and
+  `:details` the reason of the status with its epochs.
+  """
+  @spec code_bias(t(), String.t(), String.t() | signal_key(), epoch()) :: {:ok, map()} | {:error, term()}
+  def code_bias(%__MODULE__{handle: store}, satellite_id, signal, epoch) do
+    with {:ok, signal} <- signal_key(signal, satellite_id),
+         {:ok, t_j2000_s} <- epoch_seconds(epoch) do
+      bias_result(NIF.ssr_code_bias(store, satellite_id, signal, t_j2000_s))
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :ssr_code_bias)
+  end
+
+  @doc """
+  The phase bias of a satellite and a signal at an epoch, as `code_bias/4` gives the code
+  bias, with `:bias_cycles` and the state of the phase arc.
+
+  `:continuity_token` names the arc that the bias belongs to. Give the token of the last
+  epoch as `:acknowledged_token`: the biases of the two epochs belong together where the
+  status is `:available`. A status of `:phase_discontinuity_needs_reset` says that the
+  service started a new arc, and `:discontinuity_details` what changed. The ambiguities
+  start anew then, with the token of this result. Without `:acknowledged_token` the call
+  starts an arc and `:discontinuity_details` reports the last break.
+  """
+  @spec phase_bias(t(), String.t(), String.t() | signal_key(), epoch(), keyword()) :: {:ok, map()} | {:error, term()}
+  @option_keys [:acknowledged_token]
+  def phase_bias(%__MODULE__{handle: store}, satellite_id, signal, epoch, opts \\ []) do
+    with {:ok, signal} <- signal_key(signal, satellite_id),
+         {:ok, t_j2000_s} <- epoch_seconds(epoch),
+         {:ok, token} <- continuity_token(Keyword.get(opts, :acknowledged_token)) do
+      bias_result(NIF.ssr_phase_bias(store, satellite_id, signal, t_j2000_s, token))
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :ssr_phase_bias)
+  end
+
+  defp signal_key({:physical, %{}} = key, _satellite_id), do: {:ok, key}
+
+  defp signal_key({:unknown, %{index: index}} = key, _satellite_id),
+    do: with({:ok, _index} <- raw_index(index), do: {:ok, key})
+
+  defp signal_key(code, <<system::binary-size(1), _::binary>>) when is_binary(code),
+    do: {:ok, {:physical, %{system: system, code: code}}}
+
+  defp signal_key(_signal, _satellite_id), do: {:error, {:invalid_field, :signal}}
+
+  defp raw_index(index), do: Numbers.integer(index, :u8, on_error: fn _ -> {:invalid_field, :index} end)
+
+  defp continuity_token(nil), do: {:ok, nil}
+  defp continuity_token(%{handle: handle} = token) when is_reference(handle), do: {:ok, token}
+  defp continuity_token(_token), do: {:error, {:invalid_option, :acknowledged_token}}
+
+  defp bias_result({:error, _reason} = error), do: error
+  defp bias_result(%{solution: nil} = result), do: {:ok, result}
+  defp bias_result(%{solution: solution} = result), do: {:ok, %{result | solution: struct!(Solution, solution)}}
+
+  @doc """
+  The latest ionosphere model of the store, a message as `Sidereon.GNSS.RTCM.decode/1`
+  gives it, or `{:error, :not_found}`.
+
+  `ingest/4` stores the model of RTCM 1264 and of subtype 201 of IGS 4076.
+  """
+  @spec vtec(t()) :: {:ok, RTCM.message()} | {:error, term()}
+  def vtec(%__MODULE__{handle: store}), do: NIF.ssr_vtec(store)
+
+  @doc """
+  The ionosphere between a receiver and a satellite from the model of the store.
+
+  `satellite_ecef_m` is the position at the time of transmission, `week` and `tow_s` the
+  time of the measurement. The result has `:age_s`, the age of the model, and the values of
+  `Sidereon.GNSS.RTCM.evaluate_ssr_vtec/5`.
+
+  Options:
+
+    * `:max_age_s` - the greatest age, by default the update interval of the message. An
+      older model returns `{:error, {:stale, age_s, max_age_s}}`
+    * `:scale` - the scale of the time, `:gpst` by default
+
+  A time before the model returns `{:error, {:before_model, seconds}}` and a store without
+  one `{:error, :not_found}`.
+  """
+  @spec evaluate_vtec(
+          t(),
+          {number(), number(), number()},
+          {number(), number(), number()},
+          {non_neg_integer(), number()},
+          number(),
+          keyword()
+        ) :: {:ok, map()} | {:error, term()}
+  @option_keys [:max_age_s, :scale]
+  def evaluate_vtec(store, receiver_ecef_m, satellite_ecef_m, week_and_tow, frequency_hz, opts \\ [])
+
+  def evaluate_vtec(%__MODULE__{handle: store}, receiver, satellite, {week, tow_s}, frequency_hz, opts) do
+    with {:ok, receiver} <- metres(receiver, :receiver_ecef_m),
+         {:ok, satellite} <- metres(satellite, :satellite_ecef_m),
+         {:ok, tow_s} <- number(tow_s, :tow_s),
+         {:ok, frequency_hz} <- number(frequency_hz, :frequency_hz),
+         {:ok, max_age_s} <- max_age(Keyword.get(opts, :max_age_s)) do
+      scale = time_scale(Keyword.get(opts, :scale, :gpst))
+
+      case NIF.ssr_evaluate_vtec(store, receiver, satellite, scale, week, tow_s, frequency_hz, max_age_s) do
+        {:ok, age_s, evaluation} -> {:ok, Map.put(evaluation, :age_s, age_s)}
+        {:error, _reason} = error -> error
+      end
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :ssr_evaluate_vtec)
+  end
+
+  defp number(value, field), do: Numbers.finite_float(value, on_error: fn _ -> {:invalid_field, field} end)
+
+  defp metres({x, y, z}, field) do
+    with {:ok, x} <- number(x, field), {:ok, y} <- number(y, field), {:ok, z} <- number(z, field), do: {:ok, {x, y, z}}
+  end
+
+  defp metres(_position, field), do: {:error, {:invalid_field, field}}
+
+  defp max_age(nil), do: {:ok, nil}
+
+  defp max_age(seconds) do
+    case number(seconds, :max_age_s) do
+      {:ok, seconds} when seconds >= 0.0 -> {:ok, seconds}
+      _refused -> {:error, {:invalid_option, :max_age_s}}
+    end
   end
 
   def corrected_position!(broadcast, store, satellite_id, epoch, opts \\ []),
@@ -552,6 +824,8 @@ defmodule Sidereon.GNSS.SSR do
            %{
              position_ecef_m: {float(), float(), float()},
              clock_s: float(),
+             group_delay_s: float() | nil,
+             degraded: :before_coverage | :after_coverage | nil,
              oversized_corrections: [OversizedCorrection.t()]
            }}
           | {:error, term()}
@@ -575,7 +849,7 @@ defmodule Sidereon.GNSS.SSR do
     if is_nil(selection_epoch) do
       {:error, :invalid_exact_epoch_query}
     else
-      with {:ok, {satellite_antex, attitude}} <- source_options(opts) do
+      with {:ok, {satellite_antex, model}} <- source_options(opts) do
         fallback? = Keyword.get(opts, :fallback_to_broadcast, false)
         regional = Keyword.get(opts, :regional_providers, [])
         size_policy = correction_size_policy(Keyword.get(opts, :correction_size_policy, :strict))
@@ -590,15 +864,10 @@ defmodule Sidereon.GNSS.SSR do
                regional,
                size_policy,
                satellite_antex,
-               attitude
+               model
              ) do
-          {:ok, {position, clock_s}, oversized} ->
-            {:ok,
-             %{
-               position_ecef_m: position,
-               clock_s: clock_s,
-               oversized_corrections: Enum.map(oversized, &oversized_correction_struct/1)
-             }}
+          {:ok, state, oversized, group_delay_s, departure} ->
+            {:ok, corrected_state(state, oversized, group_delay_s, departure)}
 
           {:error, _} = err ->
             err
@@ -715,7 +984,7 @@ defmodule Sidereon.GNSS.SSR do
   @spec query_time_scale(Broadcast.t(), t(), keyword()) :: String.t() | nil | {:error, term()}
   @option_keys @corrected_position_keys
   def query_time_scale(%Broadcast{handle: broadcast}, %__MODULE__{handle: store}, opts \\ []) when is_list(opts) do
-    with {:ok, {satellite_antex, attitude}} <- source_options(opts) do
+    with {:ok, {satellite_antex, model}} <- source_options(opts) do
       NIF.ssr_query_time_scale(
         broadcast,
         store,
@@ -723,7 +992,7 @@ defmodule Sidereon.GNSS.SSR do
         Keyword.get(opts, :regional_providers, []),
         correction_size_policy(Keyword.get(opts, :correction_size_policy, :strict)),
         satellite_antex,
-        attitude
+        model
       )
     end
   rescue
@@ -784,7 +1053,7 @@ defmodule Sidereon.GNSS.SSR do
         opts
       )
       when is_binary(satellite_id) and is_number(selection_j2000_s) and is_list(opts) do
-    with {:ok, {satellite_antex, attitude}} <- source_options(opts) do
+    with {:ok, {satellite_antex, model}} <- source_options(opts) do
       NIF.ssr_velocity_selected_at_epoch_query(
         broadcast,
         store,
@@ -795,7 +1064,7 @@ defmodule Sidereon.GNSS.SSR do
         Keyword.get(opts, :regional_providers, []),
         correction_size_policy(Keyword.get(opts, :correction_size_policy, :strict)),
         satellite_antex,
-        attitude
+        model
       )
     end
   rescue
@@ -815,7 +1084,7 @@ defmodule Sidereon.GNSS.SSR do
          position_ecef_m,
          opts
        ) do
-    with {:ok, {satellite_antex, attitude}} <- source_options(opts) do
+    with {:ok, {satellite_antex, model}} <- source_options(opts) do
       case NIF.ssr_source_exact_epoch_hook(
              broadcast,
              store,
@@ -828,7 +1097,7 @@ defmodule Sidereon.GNSS.SSR do
              hook,
              position_ecef_m,
              satellite_antex,
-             attitude
+             model
            ) do
         {:error, {:correction_exceeds_limit, details}} ->
           {:error, {:correction_exceeds_limit, correction_size_struct(details)}}
@@ -955,16 +1224,29 @@ defmodule Sidereon.GNSS.SSR do
         _ -> nil
       end
 
+    validity = Keyword.get(opts, :validity, CoreDefaults.get(:time_tables, :validity))
+    providers = provider_ids(Keyword.get(opts, :regional_providers, []))
+
     case {Keyword.get(opts, :satellite_antex), attitude} do
+      _any when validity not in [:strict, :permissive] ->
+        {:error, {:invalid_option, :validity}}
+
+      _any when not is_list(providers) ->
+        {:error, {:invalid_option, :regional_providers}}
+
       {nil, attitude} when is_binary(attitude) ->
-        {:ok, {nil, attitude}}
+        {:ok, {nil, {attitude, Atom.to_string(validity)}}}
 
       {%Antex{handle: handle}, attitude} when is_reference(handle) and is_binary(attitude) ->
-        {:ok, {handle, attitude}}
+        {:ok, {handle, {attitude, Atom.to_string(validity)}}}
 
       _ ->
         {:error, :invalid_ssr_satellite_configuration}
     end
+  end
+
+  defp provider_ids(ids) do
+    if is_list(ids) and Enum.all?(ids, &match?({:ok, _}, Numbers.integer(&1, :u16))), do: ids
   end
 
   defp reference_point_policy(:antenna_phase_center), do: "antenna_phase_center"
