@@ -1,34 +1,33 @@
 //! Rustler boundary for GNSS observable prediction.
 //!
-//! Pure glue over `sidereon_core::observables`: decode the already-loaded
-//! SP3/broadcast resource handle, satellite token pieces, receive epoch, and
-//! receiver ECEF; call the crate's predictor; encode the result for Elixir.
+//! Pure glue over `sidereon_core::observables`: decode the ephemeris source,
+//! satellite token pieces, receive epoch, and receiver ECEF; call the crate's predictor; encode the result for Elixir.
 
-use crate::broadcast::BroadcastResource;
-use crate::iono::{decode_slant_policy, IonexResource, SlantPolicyTerm};
-use crate::observable_states::with_precise_source;
-use crate::sp3::Sp3Resource;
 use rustler::{Atom, Encoder, Env, Error, NifMap, NifResult, ResourceArc, Term};
 use sidereon_core::atmosphere::ionosphere::{GalileoNequickCoeffs, IonoModel, KlobucharParams};
 use sidereon_core::atmosphere::troposphere::{MappingModel, Met};
+use sidereon_core::geometry::Wgs84Geodetic;
 use sidereon_core::observables::{
-    emission_media_batch_at_j2000_s, j2000_seconds_from_split, predict, predict_batch,
+    emission_media_batch_at_j2000_s, observable_media_corrections, predict, predict_batch,
     predict_batch_parallel, predict_batch_with_media, predict_batch_with_media_parallel,
-    predict_ranges as core_predict_ranges, predict_with_media, pseudorange_transmit_epoch_j2000_s,
-    pseudorange_transmit_geometry, EmissionMediaBatch, EmissionMediaBatchOptions,
-    EmissionMediaStatus, MediaPredictOptions, MediaPredictedObservables, ObservableEphemerisSource,
-    ObservableIonosphereCorrection, ObservableMediaOptions, ObservableTroposphereCorrection,
-    ObservablesError, ObservablesInputErrorKind, PredictOptions, PredictRequest,
-    PredictedObservables, RangePrediction, RangePredictionRequest,
+    predict_ranges_with_media, predict_with_media, pseudorange_transmit_epoch_j2000_s,
+    pseudorange_transmit_geometry, pseudorange_transmit_satellite_state,
+    transmit_time_satellite_state, AppliedMediaCorrections, EmissionMediaBatch,
+    EmissionMediaBatchOptions, EmissionMediaStatus, MediaPredictOptions, MediaPredictedObservables,
+    MediaRangePrediction, ObservableEphemerisSource, ObservableIonosphereCorrection,
+    ObservableMediaOptions, ObservableTroposphereCorrection, ObservablesError,
+    ObservablesInputErrorKind, PredictOptions, PredictRequest, PredictedObservables,
+    RangePrediction, RangePredictionRequest, TransmitTimeOptions, TransmitTimeSatelliteState,
 };
 use sidereon_core::positioning::ClockRelativity;
 use sidereon_core::{Error as CoreError, GnssSatelliteId, GnssSystem};
 
+use crate::callback::nif_with_functions;
+use crate::ephemeris_source::{with_source, with_source_beyond_records};
+use crate::errors::ut1_outside_coverage_term;
+use crate::iono::{decode_slant_policy, IonexResource, SlantPolicyTerm};
+
 type Vec3 = (f64, f64, f64);
-/// One batch request from Elixir: `{system_letter, prn, jd_whole, jd_fraction,
-/// receiver_ecef_m}`. The receive epoch is split Julian-date, matching the
-/// single-shot `sp3_observables` boundary.
-type BatchRequestTerm = (String, u8, f64, f64, Vec3);
 
 mod atoms {
     rustler::atoms! {
@@ -54,250 +53,139 @@ mod atoms {
         invalid_option,
         troposphere,
         ionosphere,
-        invalid_source
+        invalid_receiver
     }
 }
 
-#[rustler::nif]
-#[allow(clippy::too_many_arguments)]
-pub fn sp3_observables<'a>(
-    env: Env<'a>,
-    handle: ResourceArc<Sp3Resource>,
-    system_letter: String,
-    prn: u8,
-    jd_whole: f64,
-    jd_fraction: f64,
-    receiver_ecef_m: Vec3,
-    carrier_hz: f64,
+/// The settings of a prediction.
+#[derive(Clone, Copy, NifMap)]
+#[rustler(decode)]
+struct PredictTerm {
+    /// Without a carrier there is no Doppler shift.
+    carrier_hz: Option<f64>,
     light_time: bool,
     sagnac: bool,
     extrapolate: bool,
-) -> Term<'a> {
-    let result = sat_from_parts(&system_letter, prn).and_then(|sat| {
-        let t_rx_j2000_s =
-            j2000_seconds_from_split(jd_whole, jd_fraction).map_err(PredictFailure::from)?;
-        let options = PredictOptions::default()
-            .with_carrier_hz(carrier_hz)
-            .with_light_time(light_time)
-            .with_sagnac(sagnac)
-            .with_extrapolate(extrapolate);
-        predict(
-            &handle.sp3,
-            sat,
-            vec3_to_array(receiver_ecef_m),
-            t_rx_j2000_s,
-            options,
-        )
-        .map(|obs| with_clock_terms(&handle.sp3, sat, obs))
-        .map_err(PredictFailure::from)
-    });
-    encode_result(env, result)
+    /// Whether an error is a map with its causes.
+    detailed: bool,
 }
 
-#[rustler::nif]
-#[allow(clippy::too_many_arguments)]
-pub fn broadcast_observables<'a>(
-    env: Env<'a>,
-    handle: ResourceArc<BroadcastResource>,
-    system_letter: String,
-    prn: u8,
-    t_rx_j2000_s: f64,
-    receiver_ecef_m: Vec3,
-    carrier_hz: f64,
-    light_time: bool,
-    sagnac: bool,
-) -> Term<'a> {
-    let result = sat_from_parts(&system_letter, prn).and_then(|sat| {
+impl PredictTerm {
+    fn options(self) -> PredictOptions {
         let options = PredictOptions::default()
-            .with_carrier_hz(carrier_hz)
-            .with_light_time(light_time)
-            .with_sagnac(sagnac);
-        predict(
-            &handle.store,
-            sat,
-            vec3_to_array(receiver_ecef_m),
-            t_rx_j2000_s,
-            options,
-        )
-        .map(|obs| with_clock_terms(&handle.store, sat, obs))
-        .map_err(PredictFailure::from)
-    });
-    encode_result(env, result)
+            .with_light_time(self.light_time)
+            .with_sagnac(self.sagnac)
+            .with_extrapolate(self.extrapolate);
+        match self.carrier_hz {
+            Some(carrier_hz) => options.with_carrier_hz(carrier_hz),
+            None => options,
+        }
+    }
+
+    fn row(
+        self,
+        source: &dyn ObservableEphemerisSource,
+        sat: GnssSatelliteId,
+        obs: PredictedObservables,
+    ) -> PredictionRow {
+        let t_tx = obs.transmit_time_j2000_s;
+        PredictionRow {
+            clock_relativity: source.clock_relativity_s(sat, t_tx),
+            single_frequency_group_delay_s: source.single_frequency_group_delay_s(sat, t_tx),
+            doppler_hz: self.carrier_hz.map(|_| obs.doppler_hz),
+            obs,
+        }
+    }
+
+    /// `{:ok, value}`, or the error in the form that the caller asks for.
+    fn encode<T: Encoder>(self, env: Env<'_>, result: Result<T, PredictFailure>) -> Term<'_> {
+        match result {
+            Ok(value) => (atoms::ok(), value).encode(env),
+            Err(failure) if self.detailed => {
+                (atoms::error(), detailed_failure_term(env, failure)).encode(env)
+            }
+            Err(failure) => (atoms::error(), failure_reason(env, failure)).encode(env),
+        }
+    }
 }
 
-/// Detailed sibling for `sp3_observables`; legacy return terms remain unchanged.
-#[rustler::nif]
-#[allow(clippy::too_many_arguments)]
-pub fn sp3_observables_detailed<'a>(
-    env: Env<'a>,
-    handle: ResourceArc<Sp3Resource>,
-    system_letter: String,
-    prn: u8,
-    jd_whole: f64,
-    jd_fraction: f64,
-    receiver_ecef_m: Vec3,
-    carrier_hz: f64,
-    light_time: bool,
-    sagnac: bool,
-    extrapolate: bool,
-) -> Term<'a> {
-    let result = sat_from_parts(&system_letter, prn).and_then(|sat| {
-        let t_rx_j2000_s =
-            j2000_seconds_from_split(jd_whole, jd_fraction).map_err(PredictFailure::from)?;
-        let options = PredictOptions::default()
-            .with_carrier_hz(carrier_hz)
-            .with_light_time(light_time)
-            .with_sagnac(sagnac)
-            .with_extrapolate(extrapolate);
-        predict(
-            &handle.sp3,
-            sat,
-            vec3_to_array(receiver_ecef_m),
-            t_rx_j2000_s,
-            options,
-        )
-        .map(|obs| with_clock_terms(&handle.sp3, sat, obs))
-        .map_err(PredictFailure::from)
-    });
-    encode_detailed_result(env, result)
+/// One request: `{system_letter, prn, receiver_ecef_m, t_rx_j2000_s}`, the epoch in seconds
+/// since J2000 of the time scale of the source.
+type RequestTerm = (String, u8, Vec3, f64);
+
+fn request((letter, prn, receiver, t_rx): &RequestTerm) -> Result<PredictRequest, PredictFailure> {
+    Ok((
+        sat_from_parts(letter, *prn)?,
+        vec3_to_array(*receiver),
+        *t_rx,
+    ))
 }
 
-/// Detailed sibling for `broadcast_observables`; legacy return terms stay unchanged.
-#[rustler::nif]
-#[allow(clippy::too_many_arguments)]
-pub fn broadcast_observables_detailed<'a>(
+/// Predict the requests that state a satellite in one batch, and put the errors of the
+/// others in their places.
+fn stitched<'a, T, P: Encoder>(
     env: Env<'a>,
-    handle: ResourceArc<BroadcastResource>,
-    system_letter: String,
-    prn: u8,
-    t_rx_j2000_s: f64,
-    receiver_ecef_m: Vec3,
-    carrier_hz: f64,
-    light_time: bool,
-    sagnac: bool,
-) -> Term<'a> {
-    let result = sat_from_parts(&system_letter, prn).and_then(|sat| {
-        let options = PredictOptions::default()
-            .with_carrier_hz(carrier_hz)
-            .with_light_time(light_time)
-            .with_sagnac(sagnac);
-        predict(
-            &handle.store,
-            sat,
-            vec3_to_array(receiver_ecef_m),
-            t_rx_j2000_s,
-            options,
-        )
-        .map(|obs| with_clock_terms(&handle.store, sat, obs))
-        .map_err(PredictFailure::from)
-    });
-    encode_detailed_result(env, result)
+    settings: PredictTerm,
+    requests: &[RequestTerm],
+    predict: impl FnOnce(&[PredictRequest]) -> Vec<Result<T, ObservablesError>>,
+    row: impl Fn(GnssSatelliteId, T) -> P,
+) -> Vec<Term<'a>> {
+    let requests: Vec<_> = requests.iter().map(request).collect();
+    let valid: Vec<PredictRequest> = requests.iter().filter_map(|r| r.clone().ok()).collect();
+    let mut predicted = predict(&valid).into_iter();
+    requests
+        .into_iter()
+        .map(|request| {
+            let result = request.and_then(|(sat, _, _)| match predicted.next() {
+                Some(result) => Ok(row(sat, result?)),
+                None => Err(PredictFailure::Reason(
+                    "core prediction result was missing for a valid request".to_owned(),
+                )),
+            });
+            settings.encode(env, result)
+        })
+        .collect()
 }
 
-/// Predict observables for many `{satellite, epoch, receiver}` requests against
-/// one loaded SP3 product in a single boundary crossing. Element `i` of the
-/// returned list is the per-request `{:ok, _}` / `{:error, _}` for `requests[i]`.
-#[rustler::nif(schedule = "DirtyCpu")]
-pub fn sp3_predict_batch<'a>(
+fn observables_predict<'a>(
     env: Env<'a>,
-    handle: ResourceArc<Sp3Resource>,
-    requests: Vec<BatchRequestTerm>,
-    carrier_hz: f64,
-    light_time: bool,
-    sagnac: bool,
-    extrapolate: bool,
-) -> Term<'a> {
-    let options = PredictOptions::default()
-        .with_carrier_hz(carrier_hz)
-        .with_light_time(light_time)
-        .with_sagnac(sagnac)
-        .with_extrapolate(extrapolate);
-    // Resolve every request's satellite/epoch up front so a malformed request is
-    // reported in place (preserving index alignment) without entering the core.
-    let mut prepared: Vec<Result<PredictRequest, PredictFailure>> =
-        Vec::with_capacity(requests.len());
-    for (system_letter, prn, jd_whole, jd_fraction, receiver_ecef_m) in requests {
-        let resolved = sat_from_parts(&system_letter, prn).and_then(|sat| {
-            let t_rx_j2000_s =
-                j2000_seconds_from_split(jd_whole, jd_fraction).map_err(PredictFailure::from)?;
-            Ok((sat, vec3_to_array(receiver_ecef_m), t_rx_j2000_s))
+    source: Term<'a>,
+    requested: RequestTerm,
+    settings: PredictTerm,
+) -> NifResult<Term<'a>> {
+    with_source(source, |source| {
+        let result = request(&requested).and_then(|(sat, receiver, t_rx)| {
+            let obs = predict(source.states, sat, receiver, t_rx, settings.options())?;
+            Ok(settings.row(source.states, sat, obs))
         });
-        prepared.push(resolved);
-    }
-
-    // The valid requests are predicted as a batch in the core; the invalid ones
-    // are stitched back into their original slots.
-    let valid: Vec<PredictRequest> = prepared.iter().filter_map(|r| r.clone().ok()).collect();
-    let mut predicted = predict_batch(&handle.sp3, &valid, options)
-        .into_iter()
-        .zip(valid.iter())
-        .map(|(result, request)| result.map(|obs| with_clock_terms(&handle.sp3, request.0, obs)));
-
-    let rows: Vec<Term> = prepared
-        .into_iter()
-        .map(|prep| match prep {
-            // A valid request consumes the next core prediction. A short result
-            // stream (fewer predictions than valid requests) is a core-contract
-            // breach, not a request fault; report this slot as a typed error
-            // rather than panic across the NIF boundary.
-            Ok(_) => match predicted.next() {
-                Some(result) => encode_result(env, result.map_err(PredictFailure::from)),
-                None => (atoms::error(), atoms::prediction_missing()).encode(env),
-            },
-            Err(failure) => encode_result(env, Err(failure)),
-        })
-        .collect();
-
-    rows.encode(env)
+        Ok(settings.encode(env, result))
+    })
 }
 
-/// Detailed sibling for the index-aligned SP3 prediction batch.
-#[rustler::nif(schedule = "DirtyCpu")]
-pub fn sp3_predict_batch_detailed<'a>(
+nif_with_functions!(observables_predict(source, requested, settings));
+
+fn observables_predict_batch<'a>(
     env: Env<'a>,
-    handle: ResourceArc<Sp3Resource>,
-    requests: Vec<BatchRequestTerm>,
-    carrier_hz: f64,
-    light_time: bool,
-    sagnac: bool,
-    extrapolate: bool,
-) -> Term<'a> {
-    let options = PredictOptions::default()
-        .with_carrier_hz(carrier_hz)
-        .with_light_time(light_time)
-        .with_sagnac(sagnac)
-        .with_extrapolate(extrapolate);
-    let mut prepared: Vec<Result<PredictRequest, PredictFailure>> =
-        Vec::with_capacity(requests.len());
-    for (system_letter, prn, jd_whole, jd_fraction, receiver_ecef_m) in requests {
-        prepared.push(sat_from_parts(&system_letter, prn).and_then(|sat| {
-            let t_rx_j2000_s =
-                j2000_seconds_from_split(jd_whole, jd_fraction).map_err(PredictFailure::from)?;
-            Ok((sat, vec3_to_array(receiver_ecef_m), t_rx_j2000_s))
-        }));
-    }
-    let valid: Vec<PredictRequest> = prepared.iter().filter_map(|row| row.clone().ok()).collect();
-    let mut predicted = predict_batch(&handle.sp3, &valid, options)
-        .into_iter()
-        .zip(valid.iter())
-        .map(|(result, request)| result.map(|obs| with_clock_terms(&handle.sp3, request.0, obs)));
-    let rows: Vec<Term> = prepared
-        .into_iter()
-        .map(|prep| match prep {
-            Ok(_) => match predicted.next() {
-                Some(result) => encode_detailed_result(env, result.map_err(PredictFailure::from)),
-                None => encode_detailed_result(
-                    env,
-                    Err(PredictFailure::Reason(
-                        "core prediction result was missing for a valid request".to_owned(),
-                    )),
-                ),
-            },
-            Err(failure) => encode_detailed_result(env, Err(failure)),
-        })
-        .collect();
-    rows.encode(env)
+    source: Term<'a>,
+    requests: Vec<RequestTerm>,
+    settings: PredictTerm,
+    parallel: bool,
+) -> NifResult<Term<'a>> {
+    with_source(source, |source| {
+        let options = settings.options();
+        let predict = |requests: &[PredictRequest]| match source.shared.filter(|_| parallel) {
+            Some(shared) => predict_batch_parallel(shared, requests, options),
+            None => predict_batch(source.states, requests, options),
+        };
+        let row = |sat, obs| settings.row(source.states, sat, obs);
+        let rows = stitched(env, settings, &requests, predict, row);
+        Ok((atoms::ok(), rows).encode(env))
+    })
 }
+
+nif_with_functions!(observables_predict_batch(
+    source, requests, settings, parallel
+));
 
 #[derive(Debug, Clone)]
 enum PredictFailure {
@@ -337,24 +225,43 @@ fn array_to_vec3(array: [f64; 3]) -> Vec3 {
 /// A prediction with the two clock terms a single-frequency positioning model
 /// applies to the source's satellite clock at the transmit epoch: the
 /// relativistic term a product clock leaves to the user, and the broadcast
-/// group delay.
-struct PredictionWithClockTerms {
+/// group delay. The Doppler shift is on the carrier that the caller states.
+struct PredictionRow {
     obs: PredictedObservables,
+    doppler_hz: Option<f64>,
     clock_relativity: ClockRelativity,
     single_frequency_group_delay_s: Option<f64>,
 }
 
-fn with_clock_terms<S: ObservableEphemerisSource>(
-    source: &S,
-    sat: GnssSatelliteId,
-    obs: PredictedObservables,
-) -> PredictionWithClockTerms {
-    let t_tx = obs.transmit_time_j2000_s;
-    PredictionWithClockTerms {
-        clock_relativity: source.clock_relativity_s(sat, t_tx),
-        single_frequency_group_delay_s: source.single_frequency_group_delay_s(sat, t_tx),
-        obs,
+impl Encoder for PredictionRow {
+    fn encode<'a>(&self, env: Env<'a>) -> Term<'a> {
+        let obs = &self.obs;
+        let scalars = vec![
+            obs.geometric_range_m.encode(env),
+            obs.range_rate_m_s.encode(env),
+            self.doppler_hz.encode(env),
+            obs.sat_clock_s.encode(env),
+            obs.elevation_deg.encode(env),
+            obs.azimuth_deg.encode(env),
+            obs.transmit_offset_us.encode(env),
+            obs.transmit_time_j2000_s.encode(env),
+            clock_relativity_term(env, self.clock_relativity),
+            self.single_frequency_group_delay_s.encode(env),
+        ];
+        let vectors = vec![
+            array_to_vec3(obs.los_unit).encode(env),
+            array_to_vec3(obs.sat_pos_ecef_m).encode(env),
+            array_to_vec3(obs.sat_velocity_m_s).encode(env),
+        ];
+        (scalars, vectors).encode(env)
     }
+}
+
+/// `{troposphere_m, ionosphere_m, total_m}`.
+type MediaTerm = (f64, f64, f64);
+
+fn media_term(media: AppliedMediaCorrections) -> MediaTerm {
+    (media.troposphere_m, media.ionosphere_m, media.total_m)
 }
 
 fn clock_relativity_term<'a>(env: Env<'a>, relativity: ClockRelativity) -> Term<'a> {
@@ -362,48 +269,6 @@ fn clock_relativity_term<'a>(env: Env<'a>, relativity: ClockRelativity) -> Term<
         ClockRelativity::NotApplicable => atoms::not_applicable().encode(env),
         ClockRelativity::Term(seconds) => seconds.encode(env),
         ClockRelativity::Unavailable => atoms::unavailable().encode(env),
-    }
-}
-
-fn encode_result<'a>(
-    env: Env<'a>,
-    result: Result<PredictionWithClockTerms, PredictFailure>,
-) -> Term<'a> {
-    match result {
-        Ok(prediction) => encode_prediction(env, prediction),
-        Err(failure) => (atoms::error(), failure_reason(env, failure)).encode(env),
-    }
-}
-
-fn encode_prediction<'a>(env: Env<'a>, prediction: PredictionWithClockTerms) -> Term<'a> {
-    let PredictionWithClockTerms {
-        obs,
-        clock_relativity,
-        single_frequency_group_delay_s,
-    } = prediction;
-    {
-        let clock = match obs.sat_clock_s {
-            Some(clock_s) => clock_s.encode(env),
-            None => rustler::types::atom::nil().encode(env),
-        };
-        let scalars = vec![
-            obs.geometric_range_m.encode(env),
-            obs.range_rate_m_s.encode(env),
-            obs.doppler_hz.encode(env),
-            clock,
-            obs.elevation_deg.encode(env),
-            obs.azimuth_deg.encode(env),
-            obs.transmit_offset_us.encode(env),
-            obs.transmit_time_j2000_s.encode(env),
-            clock_relativity_term(env, clock_relativity),
-            single_frequency_group_delay_s.encode(env),
-        ];
-        let vectors = vec![
-            array_to_vec3(obs.los_unit).encode(env),
-            array_to_vec3(obs.sat_pos_ecef_m).encode(env),
-            array_to_vec3(obs.sat_velocity_m_s).encode(env),
-        ];
-        (atoms::ok(), (scalars, vectors)).encode(env)
     }
 }
 
@@ -518,6 +383,10 @@ fn core_cause_detail(error: &CoreError) -> CoreCauseDetailTerm {
         CoreError::MissingBroadcastGroupDelay(message) => {
             detail.kind = "MISSING_BROADCAST_GROUP_DELAY".to_owned();
             detail.input_message = Some(message.clone());
+        }
+        CoreError::Ut1OutsideCoverage(reason) => {
+            detail.kind = "UT1_OUTSIDE_COVERAGE".to_owned();
+            detail.coverage_reason = Some(format!("{reason:?}"));
         }
         CoreError::IonexOutOfCoverage(reason) => {
             detail.kind = "IONEX_OUT_OF_COVERAGE".to_owned();
@@ -671,16 +540,6 @@ pub(crate) fn detailed_observables_error_term<'a>(
     detailed_failure_term(env, PredictFailure::Observables(error.clone()))
 }
 
-fn encode_detailed_result<'a>(
-    env: Env<'a>,
-    result: Result<PredictionWithClockTerms, PredictFailure>,
-) -> Term<'a> {
-    match result {
-        Ok(prediction) => encode_prediction(env, prediction),
-        Err(failure) => (atoms::error(), detailed_failure_term(env, failure)).encode(env),
-    }
-}
-
 /// The error reason term for a prediction failure (without the `:error` tag):
 /// a typed atom for the recognized failure classes, or the crate's message for
 /// an ephemeris error passed through verbatim.
@@ -697,93 +556,192 @@ fn failure_reason(env: Env<'_>, failure: PredictFailure) -> Term<'_> {
         PredictFailure::Observables(ObservablesError::Ephemeris(CoreError::EpochOutOfRange)) => {
             atoms::outside_coverage().encode(env)
         }
+        PredictFailure::Observables(ObservablesError::Ephemeris(
+            CoreError::Ut1OutsideCoverage(reason),
+        )) => ut1_outside_coverage_term(env, reason),
         PredictFailure::Observables(ObservablesError::Ephemeris(error)) => {
             error.to_string().encode(env)
         }
     }
 }
 
-/// One batch range request from Elixir: `{system_letter, prn, receiver_ecef_m,
-/// t_rx_j2000_s}`. The receive epoch is seconds since J2000 in the source's own
-/// time scale, matching the core [`RangePredictionRequest`].
-type RangeRequestTerm = (String, u8, Vec3, f64);
 type EmissionRequestTerm = (String, u8, f64);
 type Coeff4 = (f64, f64, f64, f64);
-/// One batch range result: `{geometric_range_m, sat_clock_s, transmit_time_j2000_s,
-/// sat_pos_ecef_m}`. The clock is `nil` when the source carries no clock estimate.
-type RangeResultTerm = (f64, Option<f64>, f64, Vec3);
+/// One range: `{geometric_range_m, sat_clock_s, transmit_time_j2000_s, sat_pos_ecef_m}`,
+/// the range with the media delays, and these.
+type RangeTerm = ((f64, Option<f64>, f64, Vec3), f64, MediaTerm);
 
-fn range_to_tuple(prediction: &RangePrediction) -> RangeResultTerm {
+fn range_term(row: &MediaRangePrediction) -> RangeTerm {
+    let range = &row.prediction;
     (
-        prediction.geometric_range_m,
-        prediction.sat_clock_s,
-        prediction.transmit_time_j2000_s,
-        array_to_vec3(prediction.sat_pos_ecef_m),
+        (
+            range.geometric_range_m,
+            range.sat_clock_s,
+            range.transmit_time_j2000_s,
+            array_to_vec3(range.sat_pos_ecef_m),
+        ),
+        row.range_m,
+        media_term(row.media),
     )
 }
 
-/// Predict geometric ranges for many `{satellite, receiver, epoch}` requests
-/// against one loaded precise-ephemeris source in a single boundary crossing.
-///
-/// `source` accepts an SP3 handle, a sample-built source handle, or a cached
-/// interpolant handle; all implement the core `ObservableEphemerisSource` trait,
-/// so the batch drives the identical transmit-time geometry regardless of how
-/// the source was built.
-/// Returns `{:ok, [result]}` on success, or the first request's `{:error, _}`
-/// (the core range batch aborts on the first failing request). Dirty-CPU: the
-/// request list is unbounded relative to the 1 ms NIF budget.
-#[rustler::nif(schedule = "DirtyCpu")]
-pub fn predict_ranges_batch<'a>(
+/// Predict ranges for many requests, with the media delays that are stated. The first
+/// request that fails fails the call.
+fn observables_predict_ranges<'a>(
     env: Env<'a>,
     source: Term<'a>,
-    requests: Vec<RangeRequestTerm>,
-    light_time: bool,
-    sagnac: bool,
-    extrapolate: bool,
+    requests: Vec<RequestTerm>,
+    settings: PredictTerm,
+    troposphere: Term<'a>,
+    ionosphere: Term<'a>,
 ) -> NifResult<Term<'a>> {
-    // Resolve every request's satellite up front so a malformed token is
-    // reported without entering the core.
-    let mut resolved = Vec::with_capacity(requests.len());
-    for (system_letter, prn, receiver_ecef_m, t_rx_j2000_s) in requests {
-        let sat = match sat_from_parts(&system_letter, prn) {
-            Ok(sat) => sat,
-            Err(failure) => return Ok((atoms::error(), failure_reason(env, failure)).encode(env)),
-        };
-        resolved.push(RangePredictionRequest::new(
-            sat,
-            vec3_to_array(receiver_ecef_m),
-            t_rx_j2000_s,
-        ));
-    }
+    let media = MediaTerms::decode(troposphere, ionosphere)?;
+    let requests: Result<Vec<_>, _> = requests
+        .iter()
+        .map(|requested| {
+            let (sat, receiver, t_rx) = request(requested)?;
+            Ok(RangePredictionRequest::new(sat, receiver, t_rx))
+        })
+        .collect();
+    let requests = match requests {
+        Ok(requests) => requests,
+        Err(failure) => return Ok(settings.encode::<()>(env, Err(failure))),
+    };
+    with_source(source, |source| {
+        let mut out = vec![NO_RANGE; requests.len()];
+        let options = media.prediction(settings);
+        let result = predict_ranges_with_media(source.states, &requests, options, &mut out);
+        let rows = result.map(|()| out.iter().map(range_term).collect::<Vec<_>>());
+        Ok(settings.encode(env, rows.map_err(PredictFailure::from)))
+    })
+}
 
-    let options = PredictOptions::default()
-        .with_light_time(light_time)
-        .with_sagnac(sagnac)
-        .with_extrapolate(extrapolate);
-    let mut out = vec![
-        RangePrediction {
-            geometric_range_m: 0.0,
-            sat_clock_s: None,
-            transmit_time_j2000_s: 0.0,
-            sat_pos_ecef_m: [0.0; 3],
-        };
-        resolved.len()
-    ];
+nif_with_functions!(observables_predict_ranges(
+    source,
+    requests,
+    settings,
+    troposphere,
+    ionosphere
+));
 
-    let result = with_precise_source(source, false, |source| {
-        core_predict_ranges(source, &resolved, options, &mut out)
-    })?;
+const NO_RANGE: MediaRangePrediction = MediaRangePrediction {
+    prediction: RangePrediction {
+        geometric_range_m: 0.0,
+        sat_clock_s: None,
+        transmit_time_j2000_s: 0.0,
+        sat_pos_ecef_m: [0.0; 3],
+    },
+    range_m: 0.0,
+    media: AppliedMediaCorrections {
+        troposphere_m: 0.0,
+        ionosphere_m: 0.0,
+        total_m: 0.0,
+    },
+};
 
-    Ok(match result {
-        Ok(()) => {
-            let rows: Vec<RangeResultTerm> = out.iter().map(range_to_tuple).collect();
-            (atoms::ok(), rows).encode(env)
-        }
-        Err(err) => (
-            atoms::error(),
-            failure_reason(env, PredictFailure::from(err)),
+/// The state of a satellite at the transmission of a signal.
+struct StateRow(TransmitTimeSatelliteState);
+
+impl Encoder for StateRow {
+    fn encode<'a>(&self, env: Env<'a>) -> Term<'a> {
+        let state = &self.0;
+        (
+            (
+                state.transmit_time_j2000_s,
+                state.signal_flight_time_s,
+                state.transmit_offset_us,
+                state.clock_s,
+                state.geometric_range_m,
+            ),
+            array_to_vec3(state.transmit_position_ecef_m),
+            array_to_vec3(state.position_ecef_m),
+            array_to_vec3(state.velocity_m_s),
+            array_to_vec3(state.los_unit),
         )
-            .encode(env),
+            .encode(env)
+    }
+}
+
+fn observables_transmit_state<'a>(
+    env: Env<'a>,
+    source: Term<'a>,
+    requested: RequestTerm,
+    settings: PredictTerm,
+) -> NifResult<Term<'a>> {
+    let options = TransmitTimeOptions::default()
+        .with_light_time(settings.light_time)
+        .with_sagnac(settings.sagnac)
+        .with_extrapolate(settings.extrapolate);
+    with_source(source, |source| {
+        let result = request(&requested).and_then(|(sat, receiver, t_rx)| {
+            let state = transmit_time_satellite_state(source.states, sat, receiver, t_rx, options)?;
+            Ok(StateRow(state))
+        });
+        Ok(settings.encode(env, result))
+    })
+}
+
+nif_with_functions!(observables_transmit_state(source, requested, settings));
+
+/// The state of a satellite at the transmission epoch of a pseudorange, as the positioning
+/// models place it.
+fn observables_pseudorange_transmit_state<'a>(
+    env: Env<'a>,
+    source: Term<'a>,
+    requested: RequestTerm,
+    pseudorange_m: f64,
+    settings: PredictTerm,
+) -> NifResult<Term<'a>> {
+    with_source_beyond_records(source, settings.extrapolate, |source| {
+        let result = request(&requested).and_then(|(sat, receiver, t_rx)| {
+            let source = source.states;
+            let t_tx = pseudorange_transmit_epoch_j2000_s(source, sat, t_rx, pseudorange_m)?;
+            let sagnac = settings.sagnac;
+            let state =
+                pseudorange_transmit_satellite_state(source, sat, receiver, t_rx, t_tx, sagnac)?;
+            Ok(StateRow(state))
+        });
+        Ok(settings.encode(env, result))
+    })
+}
+
+nif_with_functions!(observables_pseudorange_transmit_state(
+    source,
+    requested,
+    pseudorange_m,
+    settings
+));
+
+/// The media delays in a direction: `{troposphere_m, ionosphere_m, total_m}`. The receiver
+/// is `{lat_rad, lon_rad, height_m}`.
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(clippy::too_many_arguments)]
+fn observables_media_corrections<'a>(
+    env: Env<'a>,
+    receiver: Vec3,
+    elevation_rad: f64,
+    azimuth_rad: f64,
+    t_rx_j2000_s: f64,
+    carrier_hz: Option<f64>,
+    troposphere: Term<'a>,
+    ionosphere: Term<'a>,
+) -> NifResult<Term<'a>> {
+    let media = MediaTerms::decode(troposphere, ionosphere)?;
+    let (lat_rad, lon_rad, height_m) = receiver;
+    let Ok(receiver) = Wgs84Geodetic::new(lat_rad, lon_rad, height_m) else {
+        return Ok((atoms::error(), atoms::invalid_receiver()).encode(env));
+    };
+    let result = observable_media_corrections(
+        receiver,
+        elevation_rad,
+        azimuth_rad,
+        t_rx_j2000_s,
+        carrier_hz.unwrap_or(PredictOptions::default().carrier_hz),
+        media.options(),
+    );
+    Ok(match result {
+        Ok(media) => (atoms::ok(), media_term(media)).encode(env),
+        Err(error) => (atoms::error(), failure_reason(env, error.into())).encode(env),
     })
 }
 
@@ -799,36 +757,36 @@ pub fn predict_ranges_batch<'a>(
 /// sat_clock_s, geometric_range_m, elevation_deg, azimuth_deg,
 /// sat_clock_relativity, single_frequency_group_delay_s]` and `vectors` =
 /// `[sat_pos_ecef_m, los_unit]`, or `{:error, reason}`.
-#[rustler::nif]
-#[allow(clippy::too_many_arguments)]
-pub fn observables_pseudorange_transmit_geometry<'a>(
+fn observables_pseudorange_transmit_geometry<'a>(
     env: Env<'a>,
     source: Term<'a>,
-    system_letter: String,
-    prn: u8,
-    receiver_ecef_m: Vec3,
-    t_rx_j2000_s: f64,
+    requested: RequestTerm,
     pseudorange_m: f64,
-    sagnac: bool,
-    extrapolate: bool,
+    settings: PredictTerm,
 ) -> NifResult<Term<'a>> {
-    let sat = match sat_from_parts(&system_letter, prn) {
-        Ok(sat) => sat,
+    let (sat, receiver, t_rx_j2000_s) = match request(&requested) {
+        Ok(request) => request,
         Err(failure) => return Ok((atoms::error(), failure_reason(env, failure)).encode(env)),
     };
-    let receiver = vec3_to_array(receiver_ecef_m);
-    with_any_sync_source(source, extrapolate, |source| {
-        placed_geometry(
+    with_source_beyond_records(source, settings.extrapolate, |source| {
+        Ok(placed_geometry(
             env,
-            source,
+            source.states,
             sat,
             receiver,
             t_rx_j2000_s,
             pseudorange_m,
-            sagnac,
-        )
+            settings.sagnac,
+        ))
     })
 }
+
+nif_with_functions!(observables_pseudorange_transmit_geometry(
+    source,
+    requested,
+    pseudorange_m,
+    settings
+));
 
 fn placed_geometry<'a>(
     env: Env<'a>,
@@ -872,155 +830,52 @@ fn placed_geometry<'a>(
 }
 
 /// Predict emission-epoch state plus media corrections for many satellites.
-#[rustler::nif(schedule = "DirtyCpu")]
 #[allow(clippy::too_many_arguments)]
-pub fn emission_media_batch<'a>(
+fn emission_media_batch<'a>(
     env: Env<'a>,
     source: Term<'a>,
     requests: Vec<EmissionRequestTerm>,
     receiver_ecef_m: Vec3,
-    carrier_hz: f64,
+    settings: PredictTerm,
     troposphere: Term<'a>,
     ionosphere: Term<'a>,
-    min_elevation_rad: Term<'a>,
-    extrapolate: bool,
+    min_elevation_rad: Option<f64>,
 ) -> NifResult<Term<'a>> {
-    emission_media_batch_impl(
-        env,
-        source,
-        requests,
-        receiver_ecef_m,
-        carrier_hz,
-        troposphere,
-        ionosphere,
-        min_elevation_rad,
-        extrapolate,
-        false,
-    )
-}
-
-#[rustler::nif(schedule = "DirtyCpu")]
-#[allow(clippy::too_many_arguments)]
-pub fn emission_media_batch_detailed<'a>(
-    env: Env<'a>,
-    source: Term<'a>,
-    requests: Vec<EmissionRequestTerm>,
-    receiver_ecef_m: Vec3,
-    carrier_hz: f64,
-    troposphere: Term<'a>,
-    ionosphere: Term<'a>,
-    min_elevation_rad: Term<'a>,
-    extrapolate: bool,
-) -> NifResult<Term<'a>> {
-    emission_media_batch_impl(
-        env,
-        source,
-        requests,
-        receiver_ecef_m,
-        carrier_hz,
-        troposphere,
-        ionosphere,
-        min_elevation_rad,
-        extrapolate,
-        true,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn emission_media_batch_impl<'a>(
-    env: Env<'a>,
-    source: Term<'a>,
-    requests: Vec<EmissionRequestTerm>,
-    receiver_ecef_m: Vec3,
-    carrier_hz: f64,
-    troposphere: Term<'a>,
-    ionosphere: Term<'a>,
-    min_elevation_rad: Term<'a>,
-    extrapolate: bool,
-    detailed: bool,
-) -> NifResult<Term<'a>> {
-    let mut satellites = Vec::with_capacity(requests.len());
-    let mut epochs = Vec::with_capacity(requests.len());
-    for (system_letter, prn, emission_epoch_j2000_s) in requests {
-        match sat_from_parts(&system_letter, prn) {
-            Ok(sat) => {
-                satellites.push(sat);
-                epochs.push(emission_epoch_j2000_s);
-            }
-            Err(failure) => {
-                let reason = if detailed {
-                    detailed_failure_term(env, failure)
-                } else {
-                    failure_reason(env, failure)
-                };
-                return Ok((atoms::error(), reason).encode(env));
-            }
-        }
-    }
-
-    let troposphere = decode_media_troposphere(troposphere)?;
-    let ionosphere = decode_media_ionosphere(ionosphere)?;
-    let min_elevation_rad = decode_optional_f64(min_elevation_rad)?;
-    let receiver = vec3_to_array(receiver_ecef_m);
-
-    let media = ObservableMediaOptions::default()
-        .with_troposphere(troposphere)
-        .with_ionosphere(ionosphere.as_correction());
+    let requests: Result<Vec<_>, _> = requests
+        .iter()
+        .map(|(letter, prn, epoch)| Ok((sat_from_parts(letter, *prn)?, *epoch)))
+        .collect();
+    let (satellites, epochs): (Vec<_>, Vec<_>) = match requests {
+        Ok(requests) => requests.into_iter().unzip(),
+        Err(failure) => return Ok(settings.encode::<()>(env, Err(failure))),
+    };
+    let media = MediaTerms::decode(troposphere, ionosphere)?;
     let options = EmissionMediaBatchOptions::default()
-        .with_carrier_hz(carrier_hz)
-        .with_media(media)
+        .with_carrier_hz(settings.options().carrier_hz)
+        .with_media(media.options())
         .with_min_elevation_rad(min_elevation_rad);
-    call_emission_media(
-        env,
-        source,
-        &satellites,
-        &epochs,
-        receiver,
-        options,
-        extrapolate,
-        detailed,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn call_emission_media<'a>(
-    env: Env<'a>,
-    source: Term<'a>,
-    satellites: &[GnssSatelliteId],
-    epochs: &[f64],
-    receiver_ecef_m: [f64; 3],
-    options: EmissionMediaBatchOptions<'_>,
-    extrapolate: bool,
-    detailed: bool,
-) -> NifResult<Term<'a>> {
-    let result = with_precise_source(source, extrapolate, |source| {
-        emission_media_batch_at_j2000_s(source, satellites, epochs, receiver_ecef_m, options)
-    })?;
-    Ok(match result {
-        Ok(batch) => (
-            atoms::ok(),
-            encode_emission_media_batch(env, &batch, detailed),
-        )
-            .encode(env),
-        Err(error) => {
-            let failure = PredictFailure::from(error);
-            let reason = if detailed {
-                detailed_failure_term(env, failure)
-            } else {
-                failure_reason(env, failure)
-            };
-            (atoms::error(), reason).encode(env)
-        }
+    with_source_beyond_records(source, settings.extrapolate, |source| {
+        let batch = emission_media_batch_at_j2000_s(
+            source.states,
+            &satellites,
+            &epochs,
+            vec3_to_array(receiver_ecef_m),
+            options,
+        );
+        let batch = batch.map(|batch| encode_emission_media_batch(env, &batch, settings.detailed));
+        Ok(settings.encode(env, batch.map_err(PredictFailure::from)))
     })
 }
 
-fn decode_optional_f64(term: Term<'_>) -> NifResult<Option<f64>> {
-    if is_nil(term) {
-        Ok(None)
-    } else {
-        Ok(Some(term.decode::<f64>()?))
-    }
-}
+nif_with_functions!(emission_media_batch(
+    source,
+    requests,
+    receiver_ecef_m,
+    settings,
+    troposphere,
+    ionosphere,
+    min_elevation_rad
+));
 
 fn is_nil(term: Term<'_>) -> bool {
     term.is_atom()
@@ -1079,46 +934,6 @@ fn emission_status_atom(status: EmissionMediaStatus) -> rustler::Atom {
     }
 }
 
-/// Run `f` with a precise or broadcast source. `extrapolate` lets the functions
-/// without such an option of their own leave the records of a satellite.
-fn with_any_sync_source<F, R>(source: Term<'_>, extrapolate: bool, f: F) -> NifResult<R>
-where
-    F: FnOnce(&(dyn ObservableEphemerisSource + Sync)) -> R,
-{
-    if let Ok(handle) = source.decode::<ResourceArc<BroadcastResource>>() {
-        Ok(f(&handle.store))
-    } else {
-        with_precise_source(source, extrapolate, f)
-    }
-}
-
-fn with_clock_terms_dyn(
-    source: &(dyn ObservableEphemerisSource + Sync),
-    sat: GnssSatelliteId,
-    obs: PredictedObservables,
-) -> PredictionWithClockTerms {
-    let t_tx = obs.transmit_time_j2000_s;
-    PredictionWithClockTerms {
-        clock_relativity: source.clock_relativity_s(sat, t_tx),
-        single_frequency_group_delay_s: source.single_frequency_group_delay_s(sat, t_tx),
-        obs,
-    }
-}
-
-fn decode_epoch_j2000_s(term: Term<'_>) -> Result<f64, PredictFailure> {
-    if let Ok((tag, jd_whole, jd_fraction)) = term.decode::<(Atom, f64, f64)>() {
-        if tag == atoms::split_jd() {
-            return j2000_seconds_from_split(jd_whole, jd_fraction).map_err(PredictFailure::from);
-        }
-    }
-    if let Ok((tag, t_j2000_s)) = term.decode::<(Atom, f64)>() {
-        if tag == atoms::j2000_s() {
-            return Ok(t_j2000_s);
-        }
-    }
-    Err(PredictFailure::Reason("invalid epoch term".to_owned()))
-}
-
 fn decode_media_troposphere(term: Term<'_>) -> NifResult<Option<ObservableTroposphereCorrection>> {
     if is_nil(term) {
         return Ok(None);
@@ -1161,6 +976,33 @@ fn decode_media_troposphere(term: Term<'_>) -> NifResult<Option<ObservableTropos
         ))));
     };
     Ok(Some(ObservableTroposphereCorrection { met, mapping }))
+}
+
+/// The media corrections that a caller states.
+struct MediaTerms {
+    troposphere: Option<ObservableTroposphereCorrection>,
+    ionosphere: OwnedIonosphereMedia,
+}
+
+impl MediaTerms {
+    fn decode(troposphere: Term<'_>, ionosphere: Term<'_>) -> NifResult<Self> {
+        Ok(Self {
+            troposphere: decode_media_troposphere(troposphere)?,
+            ionosphere: decode_media_ionosphere(ionosphere)?,
+        })
+    }
+
+    fn options(&self) -> ObservableMediaOptions<'_> {
+        ObservableMediaOptions::default()
+            .with_troposphere(self.troposphere)
+            .with_ionosphere(self.ionosphere.as_correction())
+    }
+
+    fn prediction(&self, settings: PredictTerm) -> MediaPredictOptions<'_> {
+        MediaPredictOptions::default()
+            .with_prediction(settings.options())
+            .with_media(self.options())
+    }
 }
 
 enum OwnedIonosphereMedia {
@@ -1238,301 +1080,76 @@ fn decode_media_ionosphere(term: Term<'_>) -> NifResult<OwnedIonosphereMedia> {
     ))))
 }
 
-fn encode_prediction_payload<'a>(env: Env<'a>, prediction: PredictionWithClockTerms) -> Term<'a> {
-    let PredictionWithClockTerms {
-        obs,
-        clock_relativity,
-        single_frequency_group_delay_s,
-    } = prediction;
-    let clock = match obs.sat_clock_s {
-        Some(clock_s) => clock_s.encode(env),
-        None => rustler::types::atom::nil().encode(env),
-    };
-    let scalars = vec![
-        obs.geometric_range_m.encode(env),
-        obs.range_rate_m_s.encode(env),
-        obs.doppler_hz.encode(env),
-        clock,
-        obs.elevation_deg.encode(env),
-        obs.azimuth_deg.encode(env),
-        obs.transmit_offset_us.encode(env),
-        obs.transmit_time_j2000_s.encode(env),
-        clock_relativity_term(env, clock_relativity),
-        single_frequency_group_delay_s.encode(env),
-    ];
-    let vectors = vec![
-        array_to_vec3(obs.los_unit).encode(env),
-        array_to_vec3(obs.sat_pos_ecef_m).encode(env),
-        array_to_vec3(obs.sat_velocity_m_s).encode(env),
-    ];
-    (scalars, vectors).encode(env)
-}
+/// A prediction, its range with the media delays, and these.
+type MediaRow = (PredictionRow, f64, MediaTerm);
 
-fn encode_media_prediction<'a>(
-    env: Env<'a>,
-    source: &(dyn ObservableEphemerisSource + Sync),
+fn media_row(
+    settings: PredictTerm,
+    source: &dyn ObservableEphemerisSource,
     sat: GnssSatelliteId,
-    result: Result<MediaPredictedObservables, PredictFailure>,
-    detailed: bool,
-) -> Term<'a> {
-    match result {
-        Ok(media_obs) => {
-            let pred_payload = encode_prediction_payload(
-                env,
-                with_clock_terms_dyn(source, sat, media_obs.prediction),
-            );
-            let media_tuple = (
-                media_obs.media.troposphere_m,
-                media_obs.media.ionosphere_m,
-                media_obs.media.total_m,
-            );
-            (atoms::ok(), (pred_payload, media_obs.range_m, media_tuple)).encode(env)
-        }
-        Err(failure) => {
-            let reason = if detailed {
-                detailed_failure_term(env, failure)
-            } else {
-                failure_reason(env, failure)
-            };
-            (atoms::error(), reason).encode(env)
-        }
-    }
+    predicted: MediaPredictedObservables,
+) -> MediaRow {
+    (
+        settings.row(source, sat, predicted.prediction),
+        predicted.range_m,
+        media_term(predicted.media),
+    )
 }
 
-#[rustler::nif(schedule = "DirtyCpu")]
-#[allow(clippy::too_many_arguments)]
-pub fn observables_predict_batch<'a>(
+fn observables_predict_with_media<'a>(
     env: Env<'a>,
     source: Term<'a>,
-    requests: Vec<(String, u8, Term<'a>, Vec3)>,
-    carrier_hz: f64,
-    light_time: bool,
-    sagnac: bool,
-    extrapolate: bool,
-    parallel: bool,
-    detailed: bool,
+    requested: RequestTerm,
+    settings: PredictTerm,
+    troposphere: Term<'a>,
+    ionosphere: Term<'a>,
 ) -> NifResult<Term<'a>> {
-    let options = PredictOptions::default()
-        .with_carrier_hz(carrier_hz)
-        .with_light_time(light_time)
-        .with_sagnac(sagnac)
-        .with_extrapolate(extrapolate);
-
-    let mut prepared: Vec<Result<PredictRequest, PredictFailure>> =
-        Vec::with_capacity(requests.len());
-    for (system_letter, prn, epoch_term, receiver_ecef_m) in requests {
-        let resolved = sat_from_parts(&system_letter, prn).and_then(|sat| {
-            let t_rx_j2000_s = decode_epoch_j2000_s(epoch_term)?;
-            Ok((sat, vec3_to_array(receiver_ecef_m), t_rx_j2000_s))
+    let media = MediaTerms::decode(troposphere, ionosphere)?;
+    with_source(source, |source| {
+        let options = media.prediction(settings);
+        let result = request(&requested).and_then(|(sat, receiver, t_rx)| {
+            let predicted = predict_with_media(source.states, sat, receiver, t_rx, options)?;
+            Ok(media_row(settings, source.states, sat, predicted))
         });
-        prepared.push(resolved);
-    }
-
-    let valid: Vec<PredictRequest> = prepared.iter().filter_map(|r| r.clone().ok()).collect();
-    with_any_sync_source(source, false, |src| {
-        let core_rows = if parallel {
-            predict_batch_parallel(src, &valid, options)
-        } else {
-            predict_batch(src, &valid, options)
-        };
-        let mut predicted = core_rows
-            .into_iter()
-            .zip(valid.iter())
-            .map(|(res, req)| res.map(|obs| with_clock_terms_dyn(src, req.0, obs)));
-
-        let rows: Vec<Term<'a>> = prepared
-            .into_iter()
-            .map(|prep| match prep {
-                Ok(_) => match predicted.next() {
-                    Some(res) => {
-                        let mapped = res.map_err(PredictFailure::from);
-                        if detailed {
-                            encode_detailed_result(env, mapped)
-                        } else {
-                            encode_result(env, mapped)
-                        }
-                    }
-                    None => {
-                        if detailed {
-                            encode_detailed_result(
-                                env,
-                                Err(PredictFailure::Reason(
-                                    "core prediction result was missing for a valid request"
-                                        .to_owned(),
-                                )),
-                            )
-                        } else {
-                            (atoms::error(), atoms::prediction_missing()).encode(env)
-                        }
-                    }
-                },
-                Err(failure) => {
-                    if detailed {
-                        encode_detailed_result(env, Err(failure))
-                    } else {
-                        encode_result(env, Err(failure))
-                    }
-                }
-            })
-            .collect();
-        rows.encode(env)
+        Ok(settings.encode(env, result))
     })
 }
 
-#[rustler::nif]
-#[allow(clippy::too_many_arguments)]
-pub fn observables_predict_with_media<'a>(
+nif_with_functions!(observables_predict_with_media(
+    source,
+    requested,
+    settings,
+    troposphere,
+    ionosphere
+));
+
+fn observables_predict_batch_with_media<'a>(
     env: Env<'a>,
     source: Term<'a>,
-    system_letter: String,
-    prn: u8,
-    epoch_term: Term<'a>,
-    receiver_ecef_m: Vec3,
-    carrier_hz: f64,
-    light_time: bool,
-    sagnac: bool,
-    extrapolate: bool,
-    troposphere_term: Term<'a>,
-    ionosphere_term: Term<'a>,
-    detailed: bool,
-) -> NifResult<Term<'a>> {
-    let troposphere = decode_media_troposphere(troposphere_term)?;
-    let ionosphere = decode_media_ionosphere(ionosphere_term)?;
-    let sat = match sat_from_parts(&system_letter, prn) {
-        Ok(sat) => sat,
-        Err(failure) => {
-            let reason = if detailed {
-                detailed_failure_term(env, failure)
-            } else {
-                failure_reason(env, failure)
-            };
-            return Ok((atoms::error(), reason).encode(env));
-        }
-    };
-    let t_rx_j2000_s = match decode_epoch_j2000_s(epoch_term) {
-        Ok(t) => t,
-        Err(failure) => {
-            let reason = if detailed {
-                detailed_failure_term(env, failure)
-            } else {
-                failure_reason(env, failure)
-            };
-            return Ok((atoms::error(), reason).encode(env));
-        }
-    };
-
-    let pred_opts = PredictOptions::default()
-        .with_carrier_hz(carrier_hz)
-        .with_light_time(light_time)
-        .with_sagnac(sagnac)
-        .with_extrapolate(extrapolate);
-
-    let media_opts = ObservableMediaOptions::default()
-        .with_troposphere(troposphere)
-        .with_ionosphere(ionosphere.as_correction());
-
-    let options = MediaPredictOptions::default()
-        .with_prediction(pred_opts)
-        .with_media(media_opts);
-
-    let receiver = vec3_to_array(receiver_ecef_m);
-    with_any_sync_source(source, false, |src| {
-        let res = predict_with_media(src, sat, receiver, t_rx_j2000_s, options)
-            .map_err(PredictFailure::from);
-        encode_media_prediction(env, src, sat, res, detailed)
-    })
-}
-
-#[rustler::nif(schedule = "DirtyCpu")]
-#[allow(clippy::too_many_arguments)]
-pub fn observables_predict_batch_with_media<'a>(
-    env: Env<'a>,
-    source: Term<'a>,
-    requests: Vec<(String, u8, Term<'a>, Vec3)>,
-    carrier_hz: f64,
-    light_time: bool,
-    sagnac: bool,
-    extrapolate: bool,
-    troposphere_term: Term<'a>,
-    ionosphere_term: Term<'a>,
+    requests: Vec<RequestTerm>,
+    settings: PredictTerm,
+    troposphere: Term<'a>,
+    ionosphere: Term<'a>,
     parallel: bool,
-    detailed: bool,
 ) -> NifResult<Term<'a>> {
-    let troposphere = decode_media_troposphere(troposphere_term)?;
-    let ionosphere = decode_media_ionosphere(ionosphere_term)?;
-
-    let pred_opts = PredictOptions::default()
-        .with_carrier_hz(carrier_hz)
-        .with_light_time(light_time)
-        .with_sagnac(sagnac)
-        .with_extrapolate(extrapolate);
-
-    let media_opts = ObservableMediaOptions::default()
-        .with_troposphere(troposphere)
-        .with_ionosphere(ionosphere.as_correction());
-
-    let options = MediaPredictOptions::default()
-        .with_prediction(pred_opts)
-        .with_media(media_opts);
-
-    let mut prepared: Vec<Result<PredictRequest, PredictFailure>> =
-        Vec::with_capacity(requests.len());
-    for (system_letter, prn, epoch_term, receiver_ecef_m) in requests {
-        let resolved = sat_from_parts(&system_letter, prn).and_then(|sat| {
-            let t_rx_j2000_s = decode_epoch_j2000_s(epoch_term)?;
-            Ok((sat, vec3_to_array(receiver_ecef_m), t_rx_j2000_s))
-        });
-        prepared.push(resolved);
-    }
-
-    let valid: Vec<PredictRequest> = prepared.iter().filter_map(|r| r.clone().ok()).collect();
-    with_any_sync_source(source, false, |src| {
-        let core_rows = if parallel {
-            predict_batch_with_media_parallel(src, &valid, options)
-        } else {
-            predict_batch_with_media(src, &valid, options)
+    let media = MediaTerms::decode(troposphere, ionosphere)?;
+    with_source(source, |source| {
+        let options = media.prediction(settings);
+        let predict = |requests: &[PredictRequest]| match source.shared.filter(|_| parallel) {
+            Some(shared) => predict_batch_with_media_parallel(shared, requests, options),
+            None => predict_batch_with_media(source.states, requests, options),
         };
-        let mut predicted = core_rows.into_iter().zip(valid.iter());
-
-        let rows: Vec<Term<'a>> = prepared
-            .into_iter()
-            .map(|prep| match prep {
-                Ok(_) => match predicted.next() {
-                    Some((res, req)) => encode_media_prediction(
-                        env,
-                        src,
-                        req.0,
-                        res.map_err(PredictFailure::from),
-                        detailed,
-                    ),
-                    None => {
-                        if detailed {
-                            (
-                                atoms::error(),
-                                detailed_failure_term(
-                                    env,
-                                    PredictFailure::Reason(
-                                        "core prediction result was missing for a valid request"
-                                            .to_owned(),
-                                    ),
-                                ),
-                            )
-                                .encode(env)
-                        } else {
-                            (atoms::error(), atoms::prediction_missing()).encode(env)
-                        }
-                    }
-                },
-                Err(failure) => {
-                    let reason = if detailed {
-                        detailed_failure_term(env, failure)
-                    } else {
-                        failure_reason(env, failure)
-                    };
-                    (atoms::error(), reason).encode(env)
-                }
-            })
-            .collect();
-        (atoms::ok(), rows).encode(env)
+        let row = |sat, predicted| media_row(settings, source.states, sat, predicted);
+        let rows = stitched(env, settings, &requests, predict, row);
+        Ok((atoms::ok(), rows).encode(env))
     })
 }
+
+nif_with_functions!(observables_predict_batch_with_media(
+    source,
+    requests,
+    settings,
+    troposphere,
+    ionosphere,
+    parallel
+));

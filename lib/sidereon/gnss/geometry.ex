@@ -1,12 +1,21 @@
 defmodule Sidereon.GNSS.Geometry do
   @moduledoc """
   Satellite-geometry and mission-planning layer above the GNSS observables:
-  from a static receiver position and a precise (SP3) ephemeris, answer the
-  three planning questions: which satellites are visible, how good is the
-  geometry (dilution of precision), and when does each satellite rise and set.
+  from a static receiver position and an ephemeris, answer the three planning
+  questions: which satellites are visible, how good is the geometry (dilution of
+  precision), and when does each satellite rise and set.
 
   This module solves no positioning problem; it reads satellite states through
   `Sidereon.GNSS.Observables` and applies standard textbook GNSS geometry.
+
+  ## Sources and satellites
+
+  The source is any ephemeris source (`t:Sidereon.GNSS.EphemerisSource.t/0`), and
+  epochs are read in its time scale. A query looks at the satellites that the source
+  has records of, or at those of `:satellites`. An
+  `Sidereon.GNSS.EphemerisSource.Function` lists no satellites, so `:satellites` is
+  required for it, else `{:error, {:missing_field, :satellites}}`; the function runs in
+  the calling process. A satellite without a state at an instant is not visible then.
 
   ## Visibility
 
@@ -79,14 +88,22 @@ defmodule Sidereon.GNSS.Geometry do
 
   use Sidereon.Validation.OptionKeys
 
+  alias Sidereon.Constants
   alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.Core.Types
+  alias Sidereon.GNSS.EphemerisSource
   alias Sidereon.GNSS.Ionosphere.Numeric
-  alias Sidereon.GNSS.{SP3, Time}
+  alias Sidereon.GNSS.Time
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.NifCallback
+  alias Sidereon.Validation.Numbers
+  alias Sidereon.Validation.Terms
 
-  @dop_keys [:elevation_mask_deg, :extrapolate, :light_time, :satellites, :systems, :weights]
+  require Sidereon.NifCallback
+
+  @visible_keys [:elevation_mask_deg, :extrapolate, :satellites, :systems]
+  @dop_keys [:light_time, :weights | @visible_keys]
 
   @type receiver ::
           {number(), number(), number()} | %{x_m: number(), y_m: number(), z_m: number()}
@@ -107,7 +124,16 @@ defmodule Sidereon.GNSS.Geometry do
           satellites: [String.t()]
         }
 
-  @type option_error :: {:invalid_option, atom()}
+  @typedoc "A line of sight in ECEF, from the receiver to the satellite and of unit length, with its weight."
+  @type row :: {{number(), number(), number()}, number()}
+
+  @typedoc "The rows of a 3x3 matrix."
+  @type mat3 :: [[float()]]
+
+  @type option_error :: {:invalid_option, atom()} | {:incompatible_options, [atom()]} | {:missing_field, :satellites}
+
+  @typedoc "The input that the calculation refuses, and why."
+  @type input_error :: {:invalid_input, String.t(), String.t()}
 
   @type geometry_error ::
           :invalid_receiver
@@ -116,11 +142,11 @@ defmodule Sidereon.GNSS.Geometry do
           | :outside_coverage
           | :too_few_satellites
           | :singular_geometry
+          | :invalid_source
+          | :too_many_samples
           | option_error()
+          | input_error()
           | Sidereon.argument_error()
-
-  defp map_rows({:error, _} = error, _decode), do: error
-  defp map_rows(rows, decode), do: Enum.map(rows, decode)
 
   # --- visibility -----------------------------------------------------------
 
@@ -135,29 +161,28 @@ defmodule Sidereon.GNSS.Geometry do
     * `:systems` - keep only these constellations, given as leading-letter
       strings (e.g. `["G"]` for GPS, `["G", "E"]` for GPS + Galileo). Default:
       keep all systems. An empty list is refused.
-    * `:extrapolate` - allow evaluation outside the parsed SP3 coverage.
-      Default `false`.
+    * `:satellites` - look only at these satellites, given as ids such as `"G05"`.
+      Default: all that the source has records of. A function of the caller lists none, so
+      they are required for it, else `{:error, {:missing_field, :satellites}}`. An empty list
+      is refused. A satellite named twice returns
+      `{:error, {:invalid_input, "satellites", "G05 is named twice"}}`.
+    * `:extrapolate` - allow an `epoch` outside the records that a precise source has
+      of the satellites looked at, up to 900 s. Default `false`:
+      `{:error, :outside_coverage}`.
 
   Returns a list of `%{satellite_id, elevation_deg, azimuth_deg}` or a tagged
   error for malformed input. Never raises.
   """
-  @spec visible(SP3.t(), receiver(), NaiveDateTime.t(), keyword()) ::
+  @spec visible(EphemerisSource.t(), receiver(), NaiveDateTime.t(), keyword()) ::
           [visible_sat()] | {:error, geometry_error()}
-  @option_keys [:elevation_mask_deg, :extrapolate, :systems]
-  def visible(%SP3{handle: handle} = sp3, receiver, %NaiveDateTime{} = epoch, opts \\ []) do
-    with {:ok, rx} <- Types.normalize_ecef(receiver),
-         {:ok, {elevation_mask_deg, systems, extrapolate?}} <- visibility_options(opts),
-         :ok <- validate_epoch_coverage(sp3, epoch, extrapolate?),
-         {:ok, {jd_whole, jd_fraction}} <- Time.epoch_to_split_jd(epoch) do
-      handle
-      |> NIF.sp3_geometry_visible(
-        rx,
-        jd_whole,
-        jd_fraction,
-        elevation_mask_deg,
-        systems
-      )
-      |> map_rows(fn {sat_id, elevation_deg, azimuth_deg} ->
+  @option_keys @visible_keys
+  def visible(source, receiver, %NaiveDateTime{} = epoch, opts \\ []) do
+    with {:ok, source} <- EphemerisSource.to_nif_term(source),
+         {:ok, rx} <- Types.normalize_ecef(receiver),
+         {:ok, selection} <- selection(opts),
+         {:ok, t_rx} <- Time.epoch_to_j2000_seconds_fractional(epoch),
+         {:ok, rows} <- NifCallback.call(NIF.geometry_visible(source, rx, t_rx, selection)) do
+      Enum.map(rows, fn {sat_id, elevation_deg, azimuth_deg} ->
         %{
           satellite_id: sat_id,
           elevation_deg: elevation_deg,
@@ -166,7 +191,7 @@ defmodule Sidereon.GNSS.Geometry do
       end)
     end
   rescue
-    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sp3_geometry_visible)
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :geometry_visible)
   end
 
   # --- dilution of precision ------------------------------------------------
@@ -181,7 +206,8 @@ defmodule Sidereon.GNSS.Geometry do
 
   ## Options
 
-  In addition to the `visible/4` options (`:elevation_mask_deg`, `:systems`):
+  In addition to the `visible/4` options (`:elevation_mask_deg`, `:systems`,
+  `:extrapolate`):
 
     * `:weights` - `:unit` (default, `W = I`, the standard geometric DOP) or
       `:elevation` (`w = sin^2(elevation)`, the least-squares weighting).
@@ -189,8 +215,11 @@ defmodule Sidereon.GNSS.Geometry do
       when forming the geometry (default `false`, the planning value). Set
       `true` to match a converged positioning geometry exactly.
     * `:satellites` - an explicit list of satellite ids to use instead of the
-      visibility scan (still subject to predicting successfully); useful to pin
-      the geometry to a known set. An empty list is refused.
+      satellites of the source. Those above the elevation mask with a state at
+      `epoch` are used, in the order of the list. An empty list is refused.
+      A satellite named twice returns
+      `{:error, {:invalid_input, "satellites", "G05 is named twice"}}`, and `:systems`
+      beside the list `{:error, {:incompatible_options, [:satellites, :systems]}}`.
 
   Returns `%{gdop, pdop, hdop, vdop, tdop, n_satellites, satellites}` or a
   tagged error: `{:error, :invalid_receiver}`, `{:error, :too_few_satellites}`
@@ -198,46 +227,23 @@ defmodule Sidereon.GNSS.Geometry do
   `{:error, :outside_coverage}`, or `{:error, {:invalid_option, key}}`. Never
   raises.
   """
-  @spec dop(SP3.t(), receiver(), NaiveDateTime.t(), keyword()) ::
+  @spec dop(EphemerisSource.t(), receiver(), NaiveDateTime.t(), keyword()) ::
           dop_result() | {:error, geometry_error()}
   @option_keys @dop_keys
-  def dop(%SP3{handle: handle} = sp3, receiver, %NaiveDateTime{} = epoch, opts \\ []) do
-    with {:ok, rx} <- Types.normalize_ecef(receiver),
-         {:ok, dop_opts} <- dop_options(opts),
-         {:ok, {jd_whole, jd_fraction}} <- Time.epoch_to_split_jd(epoch) do
-      {elevation_mask_deg, systems, weighting, light_time?, use_explicit?, satellites, extrapolate?} = dop_opts
-
-      with :ok <- validate_epoch_coverage(sp3, epoch, extrapolate?) do
-        case NIF.sp3_geometry_dop(
-               handle,
-               rx,
-               jd_whole,
-               jd_fraction,
-               elevation_mask_deg,
-               systems,
-               weighting,
-               light_time?,
-               use_explicit?,
-               satellites
-             ) do
-          {:ok, {{gdop, pdop, hdop, vdop, tdop}, ids}} ->
-            %{
-              gdop: gdop,
-              pdop: pdop,
-              hdop: hdop,
-              vdop: vdop,
-              tdop: tdop,
-              n_satellites: length(ids),
-              satellites: ids
-            }
-
-          {:error, _} = error ->
-            error
-        end
-      end
+  def dop(source, receiver, %NaiveDateTime{} = epoch, opts \\ []) do
+    with {:ok, source} <- EphemerisSource.to_nif_term(source),
+         {:ok, rx} <- Types.normalize_ecef(receiver),
+         {:ok, selection, settings} <- dop_options(opts),
+         {:ok, t_rx} <- Time.epoch_to_j2000_seconds_fractional(epoch),
+         {:ok, geometry} <- NifCallback.call(NIF.geometry_dop(source, rx, t_rx, selection, settings)) do
+      dop_result(geometry)
     end
   rescue
-    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sp3_geometry_dop)
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :geometry_dop)
+  end
+
+  defp dop_result({scalars, ids}) do
+    scalars |> dop_map() |> Map.merge(%{n_satellites: length(ids), satellites: ids})
   end
 
   # --- time series ----------------------------------------------------------
@@ -252,59 +258,33 @@ defmodule Sidereon.GNSS.Geometry do
   singular geometry are skipped. A window that ends before it starts returns
   `{:error, :invalid_geometry_input}`.
 
-  `opts` are the `dop/4` options. Malformed receivers, options, or windows
-  outside the SP3 coverage return tagged errors before calling the native
-  geometry code.
+  `opts` are the `dop/4` options, with `:extrapolate` for both ends of the window, and
+
+    * `:max_samples` - the most samples that the window may hold, its end included where
+      the steps fall short of it. Its default fills 64 GiB of memory. A longer window is
+      `{:error, :too_many_samples}` before any sample is evaluated.
   """
   @spec dop_series(
-          SP3.t(),
+          EphemerisSource.t(),
           receiver(),
           {NaiveDateTime.t(), NaiveDateTime.t()},
           pos_integer(),
           keyword()
         ) ::
           [map()] | {:error, geometry_error()}
-  @option_keys @dop_keys
-  def dop_series(%SP3{handle: handle} = sp3, receiver, {t0, t1}, step_seconds, opts \\ []) do
-    with {:ok, rx} <- Types.normalize_ecef(receiver),
-         {:ok, step_seconds} <- validate_step_seconds(step_seconds),
-         {:ok, dop_opts} <- dop_options(opts),
-         {:ok, {start_jd_whole, start_jd_fraction}} <- Time.epoch_to_split_jd(t0),
-         {:ok, {end_jd_whole, end_jd_fraction}} <- Time.epoch_to_split_jd(t1) do
-      {elevation_mask_deg, systems, weighting, light_time?, use_explicit?, satellites, extrapolate?} = dop_opts
-
-      with :ok <- validate_window_coverage(sp3, {t0, t1}, extrapolate?) do
-        handle
-        |> NIF.sp3_geometry_dop_series(
-          rx,
-          start_jd_whole,
-          start_jd_fraction,
-          end_jd_whole,
-          end_jd_fraction,
-          step_seconds,
-          elevation_mask_deg,
-          systems,
-          weighting,
-          light_time?,
-          use_explicit?,
-          satellites
-        )
-        |> map_rows(fn {step_index, {gdop, pdop, hdop, vdop, tdop}, ids} ->
-          %{
-            epoch: sample_epoch(t0, step_index, step_seconds),
-            gdop: gdop,
-            pdop: pdop,
-            hdop: hdop,
-            vdop: vdop,
-            tdop: tdop,
-            n_satellites: length(ids),
-            satellites: ids
-          }
-        end)
-      end
+  @option_keys [:max_samples | @dop_keys]
+  def dop_series(source, receiver, {t0, t1}, step_seconds, opts \\ []) do
+    with {:ok, source} <- EphemerisSource.to_nif_term(source),
+         {:ok, rx} <- Types.normalize_ecef(receiver),
+         {:ok, selection, settings} <- dop_options(opts),
+         {:ok, series} <- series({t0, t1}, step_seconds, opts),
+         {:ok, points} <- NifCallback.call(NIF.geometry_dop_series(source, rx, series, selection, settings)) do
+      Enum.map(points, fn {step_index, scalars, ids} ->
+        {scalars, ids} |> dop_result() |> Map.put(:epoch, sample_epoch(t0, step_index, step_seconds))
+      end)
     end
   rescue
-    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sp3_geometry_dop_series)
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :geometry_dop_series)
   end
 
   @doc """
@@ -313,12 +293,11 @@ defmodule Sidereon.GNSS.Geometry do
   Samples `{t0, t1}` every `step_seconds` and returns a list of
   `%{epoch, n_visible}`. A window that ends before it starts returns
   `{:error, :invalid_geometry_input}`. `opts` are the
-  `visible/4` options. Malformed receivers or options return tagged errors
-  before calling the native geometry code. Windows outside the SP3 coverage
-  return `{:error, :outside_coverage}` unless `extrapolate: true` is set.
+  `visible/4` options, with `:extrapolate` for both ends of the window, and
+  `:max_samples` as for `dop_series/5`.
   """
   @spec visibility_series(
-          SP3.t(),
+          EphemerisSource.t(),
           receiver(),
           {NaiveDateTime.t(), NaiveDateTime.t()},
           pos_integer(),
@@ -326,32 +305,19 @@ defmodule Sidereon.GNSS.Geometry do
         ) ::
           [%{epoch: NaiveDateTime.t(), n_visible: non_neg_integer()}]
           | {:error, geometry_error()}
-  @option_keys [:elevation_mask_deg, :extrapolate, :systems]
-  def visibility_series(%SP3{handle: handle} = sp3, receiver, {t0, t1}, step_seconds, opts \\ []) do
-    with {:ok, rx} <- Types.normalize_ecef(receiver),
-         {:ok, step_seconds} <- validate_step_seconds(step_seconds),
-         {:ok, {elevation_mask_deg, systems, extrapolate?}} <- visibility_options(opts),
-         {:ok, {start_jd_whole, start_jd_fraction}} <- Time.epoch_to_split_jd(t0),
-         {:ok, {end_jd_whole, end_jd_fraction}} <- Time.epoch_to_split_jd(t1) do
-      with :ok <- validate_window_coverage(sp3, {t0, t1}, extrapolate?) do
-        handle
-        |> NIF.sp3_geometry_visibility_series(
-          rx,
-          start_jd_whole,
-          start_jd_fraction,
-          end_jd_whole,
-          end_jd_fraction,
-          step_seconds,
-          elevation_mask_deg,
-          systems
-        )
-        |> map_rows(fn {step_index, n_visible} ->
-          %{epoch: sample_epoch(t0, step_index, step_seconds), n_visible: n_visible}
-        end)
-      end
+  @option_keys [:max_samples | @visible_keys]
+  def visibility_series(source, receiver, {t0, t1}, step_seconds, opts \\ []) do
+    with {:ok, source} <- EphemerisSource.to_nif_term(source),
+         {:ok, rx} <- Types.normalize_ecef(receiver),
+         {:ok, selection} <- selection(opts),
+         {:ok, series} <- series({t0, t1}, step_seconds, opts),
+         {:ok, points} <- NifCallback.call(NIF.geometry_visibility_series(source, rx, series, selection)) do
+      Enum.map(points, fn {step_index, n_visible} ->
+        %{epoch: sample_epoch(t0, step_index, step_seconds), n_visible: n_visible}
+      end)
     end
   rescue
-    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sp3_geometry_visibility_series)
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :geometry_visibility_series)
   end
 
   # --- passes ---------------------------------------------------------------
@@ -374,49 +340,35 @@ defmodule Sidereon.GNSS.Geometry do
   are resolved only to the sampling step (the true crossing lies within one
   `step_seconds` of the reported epoch). A satellite already above the mask at
   `t0`, or still above it at `t1`, yields a pass clamped to the window. `opts`
-  are the `visible/4` options. Malformed receivers, options, or windows outside
-  the SP3 coverage return tagged errors before calling the native geometry code.
+  are the options of `visibility_series/5`.
   """
   @spec passes(
-          SP3.t(),
+          EphemerisSource.t(),
           receiver(),
           {NaiveDateTime.t(), NaiveDateTime.t()},
           pos_integer(),
           keyword()
         ) ::
           [map()] | {:error, geometry_error()}
-  @option_keys [:elevation_mask_deg, :extrapolate, :systems]
-  def passes(%SP3{handle: handle} = sp3, receiver, {t0, t1}, step_seconds, opts \\ []) do
-    with {:ok, rx} <- Types.normalize_ecef(receiver),
-         {:ok, step_seconds} <- validate_step_seconds(step_seconds),
-         {:ok, {elevation_mask_deg, systems, extrapolate?}} <- visibility_options(opts),
-         {:ok, {start_jd_whole, start_jd_fraction}} <- Time.epoch_to_split_jd(t0),
-         {:ok, {end_jd_whole, end_jd_fraction}} <- Time.epoch_to_split_jd(t1) do
-      with :ok <- validate_window_coverage(sp3, {t0, t1}, extrapolate?) do
-        handle
-        |> NIF.sp3_geometry_passes(
-          rx,
-          start_jd_whole,
-          start_jd_fraction,
-          end_jd_whole,
-          end_jd_fraction,
-          step_seconds,
-          elevation_mask_deg,
-          systems
-        )
-        |> map_rows(fn {sat_id, rise_step, set_step, peak_elevation_deg, peak_step} ->
-          %{
-            satellite_id: sat_id,
-            rise_epoch: sample_epoch(t0, rise_step, step_seconds),
-            set_epoch: sample_epoch(t0, set_step, step_seconds),
-            peak_elevation_deg: peak_elevation_deg,
-            peak_epoch: sample_epoch(t0, peak_step, step_seconds)
-          }
-        end)
-      end
+  @option_keys [:max_samples | @visible_keys]
+  def passes(source, receiver, {t0, t1}, step_seconds, opts \\ []) do
+    with {:ok, source} <- EphemerisSource.to_nif_term(source),
+         {:ok, rx} <- Types.normalize_ecef(receiver),
+         {:ok, selection} <- selection(opts),
+         {:ok, series} <- series({t0, t1}, step_seconds, opts),
+         {:ok, passes} <- NifCallback.call(NIF.geometry_passes(source, rx, series, selection)) do
+      Enum.map(passes, fn {sat_id, rise_step, set_step, peak_elevation_deg, peak_step} ->
+        %{
+          satellite_id: sat_id,
+          rise_epoch: sample_epoch(t0, rise_step, step_seconds),
+          set_epoch: sample_epoch(t0, set_step, step_seconds),
+          peak_elevation_deg: peak_elevation_deg,
+          peak_epoch: sample_epoch(t0, peak_step, step_seconds)
+        }
+      end)
     end
   rescue
-    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sp3_geometry_passes)
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :geometry_passes)
   end
 
   # --- direct line-of-sight DOP --------------------------------------------
@@ -437,34 +389,279 @@ defmodule Sidereon.GNSS.Geometry do
 
   Returns `{:ok, %{gdop:, pdop:, hdop:, vdop:, tdop:}}` or `{:error, reason}`.
   """
-  @spec dop_with_convention(
-          [{{number(), number(), number()}, number()}],
-          number(),
-          number(),
-          :geodetic_normal | :geocentric_radial
-        ) ::
+  @spec dop_with_convention([row()], number(), number(), :geodetic_normal | :geocentric_radial) ::
           {:ok, %{gdop: float(), pdop: float(), hdop: float(), vdop: float(), tdop: float()}}
-          | {:error, atom()}
+          | {:error, atom() | input_error()}
   def dop_with_convention(rows, receiver_lat_rad, receiver_lon_rad, convention \\ :geodetic_normal)
       when is_list(rows) and convention in [:geodetic_normal, :geocentric_radial] do
-    normalized =
-      Enum.map(rows, fn {{ex, ey, ez}, weight} ->
-        {{ex / 1.0, ey / 1.0, ez / 1.0}, weight / 1.0}
-      end)
-
-    case NIF.geometry_dop_with_convention(
-           normalized,
-           receiver_lat_rad / 1.0,
-           receiver_lon_rad / 1.0,
-           Atom.to_string(convention)
-         ) do
-      {:ok, {gdop, pdop, hdop, vdop, tdop}} ->
-        {:ok, %{gdop: gdop, pdop: pdop, hdop: hdop, vdop: vdop, tdop: tdop}}
-
-      {:error, _reason} = err ->
-        err
+    with {:ok, rows, lat, lon} <- rows_at(rows, receiver_lat_rad, receiver_lon_rad),
+         {:ok, scalars} <- NIF.geometry_dop_with_convention(rows, lat, lon, convention) do
+      {:ok, dop_map(scalars)}
     end
   end
+
+  @doc """
+  The cofactor matrix `Q = (G^T W G)^-1` of lines of sight, from which the dilution
+  of precision is read.
+
+  `rows`, the place of the receiver and `convention` are those of
+  `dop_with_convention/4`, and `Q` comes from the same evaluation. Returns
+  `{:ok, %{state: q, position_ecef: block, position_enu: block}}` with `state` the four
+  rows in the order `[x, y, z, clock]`, `position_ecef` its position block and
+  `position_enu` that block in the axes east, north and up of `convention`.
+  """
+  @spec cofactor([row()], number(), number(), :geodetic_normal | :geocentric_radial) ::
+          {:ok, %{state: [[float()]], position_ecef: mat3(), position_enu: mat3()}}
+          | {:error, atom() | input_error()}
+  def cofactor(rows, receiver_lat_rad, receiver_lon_rad, convention \\ :geodetic_normal)
+      when convention in [:geodetic_normal, :geocentric_radial] do
+    with {:ok, rows, lat, lon} <- rows_at(rows, receiver_lat_rad, receiver_lon_rad),
+         {:ok, {state, ecef, enu}} <- NIF.geometry_cofactor(rows, lat, lon, convention) do
+      {:ok, %{state: state, position_ecef: ecef, position_enu: enu}}
+    end
+  end
+
+  @doc """
+  The covariance of a position in square metres from lines of sight.
+
+  `range_variance_scale_m2` multiplies the cofactor of `cofactor/4`: with weights of one
+  and one standard deviation for all pseudoranges it is the square of that deviation in
+  metres, and with weights that are inverse variances it is `1.0`. Returns
+  `{:ok, %{ecef_m2: matrix, enu_m2: matrix}}`, the second in the axes east, north and up
+  at the geodetic latitude and longitude of the receiver.
+  """
+  @spec position_covariance([row()], number(), number(), number()) ::
+          {:ok, %{ecef_m2: mat3(), enu_m2: mat3()}} | {:error, atom() | input_error()}
+  def position_covariance(rows, receiver_lat_rad, receiver_lon_rad, range_variance_scale_m2) do
+    with {:ok, rows, lat, lon} <- rows_at(rows, receiver_lat_rad, receiver_lon_rad),
+         {:ok, scale} <- finite(range_variance_scale_m2, "range_variance_scale_m2"),
+         {:ok, {ecef, enu}} <- NIF.geometry_position_covariance_m2(rows, lat, lon, scale) do
+      {:ok, %{ecef_m2: ecef, enu_m2: enu}}
+    end
+  end
+
+  @doc """
+  The horizontal confidence ellipse of a position from lines of sight.
+
+  The arguments are those of `position_covariance/4` and `confidence`, a probability in
+  `[0, 1)`. The axes are scaled by the quantile of the chi-square distribution with two
+  degrees of freedom. `azimuth_rad` is the direction of the major axis, counted from
+  east towards north. `Sidereon.Covariance.error_ellipse_2x2/2` takes a covariance
+  instead of lines of sight.
+  """
+  @spec error_ellipse([row()], number(), number(), number(), number()) ::
+          {:ok,
+           %{
+             confidence: float(),
+             chi_square_scale: float(),
+             semi_major_m: float(),
+             semi_minor_m: float(),
+             azimuth_rad: float()
+           }}
+          | {:error, atom() | input_error()}
+  def error_ellipse(rows, receiver_lat_rad, receiver_lon_rad, range_variance_scale_m2, confidence) do
+    with {:ok, rows, lat, lon} <- rows_at(rows, receiver_lat_rad, receiver_lon_rad),
+         {:ok, scale} <- finite(range_variance_scale_m2, "range_variance_scale_m2"),
+         {:ok, confidence} <- finite(confidence, "confidence"),
+         {:ok, {confidence, chi_square_scale, semi_major, semi_minor, azimuth}} <-
+           NIF.geometry_error_ellipse(rows, lat, lon, scale, confidence) do
+      {:ok,
+       %{
+         confidence: confidence,
+         chi_square_scale: chi_square_scale,
+         semi_major_m: semi_major,
+         semi_minor_m: semi_minor,
+         azimuth_rad: azimuth
+       }}
+    end
+  end
+
+  @doc """
+  The dilution of precision of design rows of the caller.
+
+  Each entry of `rows` is `{columns, weight}`. The columns of a row are the partial
+  derivatives with respect to one, two or three position coordinates, followed by that
+  with respect to the clock, so `[-e_x, -e_y, -e_z, 1.0]` for a line of sight `e`. All
+  rows have as many columns. `rotation` holds the rows of the 3x3 rotation of the
+  position before the horizontal and vertical parts are read: `ecef_to_enu_rotation/2`
+  for ECEF rows, the identity for a local frame.
+  """
+  @spec dop_from_design_rows([{[number()], number()}], [[number()]]) ::
+          {:ok, %{gdop: float(), pdop: float(), hdop: float(), vdop: float(), tdop: float()}}
+          | {:error, atom() | input_error()}
+  def dop_from_design_rows(rows, rotation) do
+    with {:ok, columns, weights, dimension, rotation} <- design_rows(rows, rotation),
+         {:ok, scalars} <- NIF.geometry_dop_from_design_rows(columns, weights, dimension, rotation) do
+      {:ok, dop_map(scalars)}
+    end
+  end
+
+  @doc """
+  The cofactor matrix of design rows of the caller.
+
+  The arguments are those of `dop_from_design_rows/2`. Returns
+  `{:ok, %{state: q, position: block, position_rotated: block}}`, the blocks with zeros
+  for coordinates that the rows do not have.
+  """
+  @spec cofactor_from_design_rows([{[number()], number()}], [[number()]]) ::
+          {:ok, %{state: [[float()]], position: mat3(), position_rotated: mat3()}}
+          | {:error, atom() | input_error()}
+  def cofactor_from_design_rows(rows, rotation) do
+    with {:ok, columns, weights, dimension, rotation} <- design_rows(rows, rotation),
+         {:ok, {state, position, rotated}} <-
+           NIF.geometry_cofactor_from_design_rows(columns, weights, dimension, rotation) do
+      {:ok, %{state: state, position: position, position_rotated: rotated}}
+    end
+  end
+
+  @doc """
+  The rotation from ECEF to the axes east, north and up at a geodetic latitude and
+  longitude in radians, as the rows of a matrix.
+  """
+  @spec ecef_to_enu_rotation(number(), number()) :: {:ok, mat3()} | {:error, :invalid_receiver}
+  def ecef_to_enu_rotation(lat_rad, lon_rad) do
+    with {:ok, lat, lon} <- place(lat_rad, lon_rad), do: NIF.geometry_ecef_to_enu_rotation(lat, lon)
+  end
+
+  @doc """
+  A position covariance in ECEF, in square metres, rotated to the axes east, north and
+  up at a geodetic latitude and longitude in radians.
+  """
+  @spec rotate_covariance_ecef_to_enu([[number()]], number(), number()) ::
+          {:ok, mat3()} | {:error, :invalid_receiver | input_error()}
+  def rotate_covariance_ecef_to_enu(covariance_ecef_m2, lat_rad, lon_rad) do
+    with {:ok, covariance} <- mat3(covariance_ecef_m2, "covariance_ecef_m2"),
+         {:ok, lat, lon} <- place(lat_rad, lon_rad) do
+      NIF.geometry_rotate_covariance_ecef_to_enu_m2(covariance, lat, lon)
+    end
+  end
+
+  # --- rotation of the Earth during the flight of a signal -------------------
+
+  @doc """
+  The position of a satellite at the emission of a signal, in the Earth-fixed frame of
+  its reception.
+
+  `position_ecef_m` is the position in the Earth-fixed frame of the emission, and the
+  frame turns during `signal_flight_time_s`. The predictions and solves apply this
+  correction themselves.
+
+  ## Options
+
+    * `:earth_rotation_rate_rad_s` - the rate of the rotation, default that of WGS 84,
+      `7.2921151467e-5`.
+  """
+  @spec sagnac_rotate_ecef_m(receiver(), number(), keyword()) ::
+          {:ok, {float(), float(), float()}} | {:error, term()}
+  @option_keys [:earth_rotation_rate_rad_s]
+  def sagnac_rotate_ecef_m(position_ecef_m, signal_flight_time_s, opts \\ []) do
+    with {:ok, position} <- Types.normalize_ecef(position_ecef_m, :invalid_satellite),
+         {:ok, flight_time} <- finite(signal_flight_time_s, "signal_flight_time_s"),
+         {:ok, rate} <- stated_number(opts, :earth_rotation_rate_rad_s, Constants.omega_e_dot_rad_s()) do
+      {:ok, NIF.geometry_sagnac_rotate_ecef_m(position, flight_time, rate)}
+    end
+  end
+
+  @doc """
+  The distance from a satellite to a receiver in metres, with the rotation of the Earth
+  during the flight of the signal to first order, as `geodist` of RTKLIB forms it.
+
+  The satellite is in the Earth-fixed frame of the emission, the receiver in that of the
+  reception. `sagnac_rotate_ecef_m/3` rotates the position itself.
+
+  ## Options
+
+    * `:earth_rotation_rate_rad_s` - as for `sagnac_rotate_ecef_m/3`.
+    * `:speed_of_light_m_s` - a positive number, default `299_792_458.0`.
+  """
+  @spec sagnac_range_m(receiver(), receiver(), keyword()) :: {:ok, float()} | {:error, term()}
+  @option_keys [:earth_rotation_rate_rad_s, :speed_of_light_m_s]
+  def sagnac_range_m(satellite_ecef_m, receiver_ecef_m, opts \\ []) do
+    with {:ok, satellite} <- Types.normalize_ecef(satellite_ecef_m, :invalid_satellite),
+         {:ok, receiver} <- Types.normalize_ecef(receiver_ecef_m),
+         {:ok, rate} <- stated_number(opts, :earth_rotation_rate_rad_s, Constants.omega_e_dot_rad_s()),
+         {:ok, speed} <- stated_number(opts, :speed_of_light_m_s, Constants.speed_of_light_m_s()),
+         :ok <- if(speed > 0.0, do: :ok, else: {:error, {:invalid_option, :speed_of_light_m_s}}) do
+      {:ok, NIF.geometry_sagnac_range_m(satellite, receiver, rate, speed)}
+    end
+  end
+
+  defp stated_number(opts, key, default) do
+    Numbers.finite_float(Keyword.get(opts, key, default), on_error: fn _ -> {:invalid_option, key} end)
+  end
+
+  defp finite(value, field) do
+    Numbers.finite_float(value, on_error: fn _ -> {:invalid_input, field, "not a finite number"} end)
+  end
+
+  defp place(lat_rad, lon_rad) do
+    with {:ok, {lat, lon}} <- Numbers.finite_pair({lat_rad, lon_rad}, on_error: fn _ -> :invalid_receiver end),
+         do: {:ok, lat, lon}
+  end
+
+  defp rows_at(rows, lat_rad, lon_rad) do
+    with {:ok, lat, lon} <- place(lat_rad, lon_rad),
+         {:ok, rows} <- each(rows, "rows", "expected {{x, y, z}, weight}", &row/1),
+         do: {:ok, rows, lat, lon}
+  end
+
+  defp row({{_, _, _} = direction, weight}) do
+    with {:ok, direction} <- Numbers.finite_vec3(direction),
+         {:ok, weight} <- Numbers.finite_float(weight),
+         do: {:ok, {direction, weight}}
+  end
+
+  defp row(_other), do: :error
+
+  defp design_rows(rows, rotation) do
+    with {:ok, rows} <- each(rows, "rows", "expected {[number], weight}", &design_row/1),
+         {columns, weights} = Enum.unzip(rows),
+         {:ok, dimension} <- position_dimension(columns),
+         {:ok, rotation} <- mat3(rotation, "rotation"),
+         do: {:ok, columns, weights, dimension, rotation}
+  end
+
+  defp design_row({[_ | _] = columns, weight}) do
+    with {:ok, columns} <- Numbers.finite_float_list(columns),
+         {:ok, weight} <- Numbers.finite_float(weight),
+         do: {:ok, {columns, weight}}
+  end
+
+  defp design_row(_other), do: :error
+
+  defp position_dimension([first | _]) when length(first) in 2..4, do: {:ok, length(first) - 1}
+  defp position_dimension([]), do: {:error, :too_few_satellites}
+
+  defp position_dimension(_columns),
+    do: {:error, {:invalid_input, "rows", "expected one to three position columns and the clock"}}
+
+  defp mat3([a, b, c], field) do
+    with {:ok, [a, b, c]} <-
+           each([a, b, c], field, "expected three rows of three numbers", &(&1 |> to_tuple() |> Numbers.finite_vec3())),
+         do: {:ok, {a, b, c}}
+  end
+
+  defp mat3(_other, field), do: {:error, {:invalid_input, field, "expected three rows of three numbers"}}
+
+  defp to_tuple(row) when is_list(row), do: List.to_tuple(row)
+  defp to_tuple(row), do: row
+
+  # Every value as `decode` reads it, or the refusal of the field.
+  defp each(values, field, expected, decode) when is_list(values) do
+    values
+    |> Enum.reduce_while([], fn value, decoded ->
+      case decode.(value) do
+        {:ok, value} -> {:cont, [value | decoded]}
+        _refused -> {:halt, :refused}
+      end
+    end)
+    |> case do
+      :refused -> {:error, {:invalid_input, field, expected}}
+      decoded -> {:ok, Enum.reverse(decoded)}
+    end
+  end
+
+  defp each(_values, field, expected, _decode), do: {:error, {:invalid_input, field, expected}}
 
   # --- linear algebra (4x4 cofactor inverse) --------------------------------
 
@@ -567,95 +764,59 @@ defmodule Sidereon.GNSS.Geometry do
   # --- option and time helpers ---------------------------------------------
 
   defp dop_options(opts) do
-    with {:ok, {elevation_mask_deg, systems, extrapolate?}} <- visibility_options(opts),
-         {:ok, weighting} <- validate_weighting(Keyword.get(opts, :weights, :unit)),
-         {:ok, light_time?} <- validate_boolean_option(opts, :light_time, false),
-         {:ok, {use_explicit?, satellites}} <- validate_explicit_satellites(opts) do
-      {:ok, {elevation_mask_deg, systems, weighting, light_time?, use_explicit?, satellites, extrapolate?}}
+    with :ok <- one_choice(opts),
+         {:ok, selection} <- selection(opts),
+         {:ok, weighting} <- weighting(Keyword.get(opts, :weights, :unit)),
+         {:ok, light_time?} <- boolean(opts, :light_time) do
+      {:ok, selection, %{weighting: weighting, light_time: light_time?}}
     end
   end
 
-  defp visibility_options(opts) do
-    with :ok <- validate_keyword_options(opts),
-         {:ok, elevation_mask_deg} <-
-           validate_number_option(
-             Keyword.get(opts, :elevation_mask_deg, CoreDefaults.get(:visibility, :elevation_mask_deg)),
-             :elevation_mask_deg
-           ),
-         {:ok, systems} <- validate_systems(Keyword.get(opts, :systems)),
-         {:ok, extrapolate?} <- validate_boolean_option(opts, :extrapolate, false) do
-      {:ok, {elevation_mask_deg, systems, extrapolate?}}
+  # A stated set of satellites is no scan over systems.
+  defp one_choice(opts) do
+    if Keyword.has_key?(opts, :satellites) and Keyword.has_key?(opts, :systems),
+      do: {:error, {:incompatible_options, [:satellites, :systems]}},
+      else: :ok
+  end
+
+  defp selection(opts) do
+    default = CoreDefaults.get(:visibility, :elevation_mask_deg)
+
+    with {:ok, mask} <- stated_number(opts, :elevation_mask_deg, default),
+         {:ok, systems} <- strings(opts, :systems),
+         {:ok, satellites} <- strings(opts, :satellites),
+         {:ok, extrapolate?} <- boolean(opts, :extrapolate) do
+      {:ok, %{elevation_mask_deg: mask, systems: systems, satellites: satellites, extrapolate: extrapolate?}}
     end
   end
 
-  defp validate_keyword_options(opts) when is_list(opts) do
-    if Keyword.keyword?(opts), do: :ok, else: {:error, {:invalid_option, :opts}}
-  end
-
-  defp validate_keyword_options(_opts), do: {:error, {:invalid_option, :opts}}
-
-  defp validate_number_option(value, _key) when is_number(value), do: {:ok, value / 1.0}
-  defp validate_number_option(_value, key), do: {:error, {:invalid_option, key}}
-
-  defp validate_systems(nil), do: {:ok, nil}
-
-  defp validate_systems([_ | _] = systems) do
-    if Enum.all?(systems, &is_binary/1) do
-      {:ok, systems}
-    else
-      {:error, {:invalid_option, :systems}}
+  defp strings(opts, key) do
+    case Keyword.fetch(opts, key) do
+      :error -> {:ok, nil}
+      {:ok, [_ | _] = values} -> if strings?(values), do: {:ok, values}, else: {:error, {:invalid_option, key}}
+      {:ok, _other} -> {:error, {:invalid_option, key}}
     end
   end
 
-  defp validate_systems(_systems), do: {:error, {:invalid_option, :systems}}
+  defp strings?(values), do: List.improper?(values) == false and Enum.all?(values, &is_binary/1)
 
-  defp validate_weighting(:unit), do: {:ok, "unit"}
-  defp validate_weighting(:elevation), do: {:ok, "elevation"}
-  defp validate_weighting(_weighting), do: {:error, {:invalid_option, :weights}}
+  defp weighting(weights) when weights in [:unit, :elevation], do: {:ok, weights}
+  defp weighting(_weights), do: {:error, {:invalid_option, :weights}}
 
-  defp validate_boolean_option(opts, key, default) do
-    case Keyword.get(opts, key, default) do
-      value when is_boolean(value) -> {:ok, value}
-      _value -> {:error, {:invalid_option, key}}
+  defp boolean(opts, key), do: Terms.boolean(Keyword.get(opts, key, false), fn _ -> {:invalid_option, key} end)
+
+  defp series({t0, t1}, step_seconds, opts) do
+    with {:ok, step_seconds} <- positive(step_seconds, :step_seconds),
+         {:ok, max_samples} <-
+           positive(Keyword.get(opts, :max_samples, CoreDefaults.get(:visibility, :max_samples)), :max_samples),
+         {:ok, start} <- Time.epoch_to_j2000_seconds_fractional(t0),
+         {:ok, finish} <- Time.epoch_to_j2000_seconds_fractional(t1) do
+      {:ok, %{start_j2000_s: start, end_j2000_s: finish, step_seconds: step_seconds, max_samples: max_samples}}
     end
   end
 
-  defp validate_explicit_satellites(opts) do
-    case Keyword.fetch(opts, :satellites) do
-      {:ok, [_ | _] = satellites} ->
-        if Enum.all?(satellites, &is_binary/1) do
-          {:ok, {true, satellites}}
-        else
-          {:error, {:invalid_option, :satellites}}
-        end
-
-      {:ok, _satellites} ->
-        {:error, {:invalid_option, :satellites}}
-
-      :error ->
-        {:ok, {false, []}}
-    end
-  end
-
-  defp validate_step_seconds(step_seconds) when is_integer(step_seconds) and step_seconds > 0, do: {:ok, step_seconds}
-
-  defp validate_step_seconds(_step_seconds), do: {:error, {:invalid_option, :step_seconds}}
-
-  defp validate_epoch_coverage(_sp3, _epoch, true), do: :ok
-
-  defp validate_epoch_coverage(sp3, epoch, false) do
-    if SP3.covers_epoch?(sp3, epoch), do: :ok, else: {:error, :outside_coverage}
-  end
-
-  defp validate_window_coverage(_sp3, _window, true), do: :ok
-
-  defp validate_window_coverage(sp3, {t0, t1} = window, false) do
-    cond do
-      NaiveDateTime.after?(t0, t1) -> :ok
-      SP3.covers_window?(sp3, window) -> :ok
-      true -> {:error, :outside_coverage}
-    end
-  end
+  defp positive(value, _key) when is_integer(value) and value > 0 and value <= 0xFFFF_FFFF_FFFF_FFFF, do: {:ok, value}
+  defp positive(_value, key), do: {:error, {:invalid_option, key}}
 
   defp sample_epoch(t0, step_index, step_seconds) do
     NaiveDateTime.add(t0, step_index * step_seconds, :second)

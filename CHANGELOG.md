@@ -69,9 +69,46 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `density/3` took by default.
 - `Sidereon.GNSS.Ionosphere.klobuchar_gps_2004_01_01/0` returns the GPS coefficients that
   RTKLIB takes for a file without any, to be stated where none of the day are at hand.
+- `Sidereon.GNSS.Geometry`, `Sidereon.GNSS.Observables` and
+  `Sidereon.GNSS.Ephemeris.sample/4` take every ephemeris source, as do the functions for
+  states and emission media of `Sidereon.GNSS.PreciseEphemeris` and its interpolant. The
+  visibility and dilution of precision took SP3 products only. A function of the caller has
+  no list of satellites, so `:satellites` states them, which `visible/4`,
+  `visibility_series/5`, `passes/5` and `Sidereon.GNSS.Observables.predict_all/4` take now.
+- `Sidereon.GNSS.Geometry` computes from lines of sight `cofactor/4`,
+  `position_covariance/4` and `error_ellipse/5`, and from design rows of the caller
+  `dop_from_design_rows/2` and `cofactor_from_design_rows/2`.
+  `ecef_to_enu_rotation/2` and `rotate_covariance_ecef_to_enu/3` go to local axes, and
+  `sagnac_rotate_ecef_m/3` and `sagnac_range_m/3` correct for the rotation of the Earth
+  during the flight of a signal.
+- `Sidereon.GNSS.Observables.transmit_state/5` and `pseudorange_transmit_state/6` give the
+  state of a satellite at the transmission of a signal, `states/4` the states of several
+  satellites at epochs of the caller, and `media_corrections/4` the delays of the
+  troposphere and the ionosphere for a direction.
+- `:troposphere` and `:ionosphere` of `Sidereon.GNSS.Observables.predict_ranges/3`. Each row
+  has `:range_m` with these delays and `:media`.
+- `:max_samples` of `dop_series/5`, `visibility_series/5` and `passes/5` of
+  `Sidereon.GNSS.Geometry`, and `:max_rows` of `Sidereon.GNSS.Ephemeris.sample/4`, limit the
+  size of a result. A larger one is `{:error, :too_many_samples}` before anything is
+  evaluated. The defaults fill 64 GiB of memory.
+- `Sidereon.GNSS.EphemerisSource.single_frequency_group_delay_s/3` and
+  `ephemeris_variance_m2/4` give the group delay and the variance that a position solve
+  takes from a source.
+- `Sidereon.GNSS.Frequencies.default_spp_carrier/1` names the carrier that positions from
+  one frequency assume for a system.
 - Precise positioning takes two signals of one satellite in an epoch, each with an
   `:ambiguity_id` of its own and with other `:signals` or other `:f1_hz` and `:f2_hz`. The
   second one was `{:error, {:duplicate_observation, satellite}}`.
+- `:ssr_biases` of the solves of `Sidereon.GNSS.PrecisePositioning` and its modules for
+  kinematic and fault-excluding solves corrects the code and the phase with the biases of an
+  SSR store, or with biases of the caller as `{:stated, rows}`.
+  `Sidereon.GNSS.PrecisePositioning.ssr_bias_report/3` tells which biases the observations
+  take, and which are missing and why.
+- `:validity` and `:solid_earth_tide_constants` of the same solves, for the corrections
+  computed before a solve, as in `Sidereon.GNSS.PPPCorrections.build/4`.
+- `Sidereon.GNSS.ARAIM.fault_modes/3` lists the fault modes of a geometry with their
+  probabilities, and `Sidereon.GNSS.ARAIM.Geometry.from_solution/3` takes the geometry from a
+  position solution.
 
 ### Changed
 
@@ -83,6 +120,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `residuals_m` of `Sidereon.GNSS.PrecisePositioning.solve_float/4` has the ambiguity as its
   key, as `ambiguities_m` does. This is the satellite, unless an observation states another
   `:ambiguity_id`: then read the residual under that name.
+- `try_position_optional_clock_selected_at_j2000_s/4` of `Sidereon.GNSS.EphemerisSource` and of
+  the sources returns `{:error, {:bad_sat_id, id}}` for a malformed satellite. It returned a
+  text.
 - Every position solve corrects the ionosphere and the troposphere by default, as the
   solves of observation files did. The functions of `Sidereon.GNSS.Positioning`,
   `Sidereon.GNSS.StaticPositioning` and `Sidereon.GNSS.QC` did not, so that a call without
@@ -192,12 +232,43 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `{:error, {:invalid_argument, name}}`. A float solution of another kind given to
   `solve_ppp_fixed/4` or `solve_ppp_fixed_detailed/4` returns
   `{:error, {:invalid_field, :float_solution}}`.
+- `Sidereon.GNSS.Observables` assumes no carrier. It took 1575.42 MHz for every satellite.
+  Without `:carrier_hz` the key `:doppler_hz` is `nil`, and the ionosphere returns
+  `{:error, {:missing_field, :carrier_hz}}`. State `carrier_hz: 1575.42e6` for the old
+  result, or the carrier of the signal, for which `Sidereon.GNSS.Frequencies` has the values.
+- `Sidereon.GNSS.Observables.predict_all/4` returns `{:error, reason}` for a source or an
+  option that is refused.
+- `Sidereon.GNSS.Geometry` refuses a malformed entry of `:satellites` or `:systems` with
+  `{:error, {:invalid_option, key}}`, where it left the entry out, and both options together
+  in `dop/4` and `dop_series/5` with
+  `{:error, {:incompatible_options, [:satellites, :systems]}}`. It ignored `:systems` then.
+  A satellite named twice in `:satellites` returns
+  `{:error, {:invalid_input, "satellites", "G05 is named twice"}}`.
+  It counted twice, which made the dilution of precision too small. State each one once.
+- An epoch has to lie within the records of the satellites that a function of
+  `Sidereon.GNSS.Geometry` looks at, where it had to lie within those of the whole product.
+  Outside them the answer is `{:error, :outside_coverage}`, unless `extrapolate: true` is
+  stated.
+- `Sidereon.GNSS.Ephemeris.sample/4` gives a gap for an epoch outside the records that a
+  precise source has of the satellite. It extrapolated. State `extrapolate: true` for the
+  old rows. A satellite id that is malformed returns `{:error, reason}`.
+- `:epoch_grid` of `Sidereon.GNSS.PreciseEphemeris.observable_states_at_j2000_s/4` takes
+  `:sp3_civil` alone, over a source with a precise product. Another value returns
+  `{:error, {:invalid_option, :epoch_grid}}` and another source
+  `{:error, {:unsupported_option, :epoch_grid}}`. Both had no effect.
 
 ### Removed
 
 - `solve_ppp_auto_init_float_with_strategy/4` and `solve_ppp_auto_init_fixed_with_strategy/4`
   of `Sidereon.GNSS.PrecisePositioning`. State `:strategy` as an option of
   `solve_ppp_auto_init_float/3` and `solve_ppp_auto_init_fixed/3`.
+- `sample/6` and `sample!/6` of `Sidereon.GNSS.SSR` and `sample/7` and `sample!/7` of
+  `Sidereon.GNSS.SBAS`. Make a `CorrectedEphemeris` of the same module and give it to
+  `Sidereon.GNSS.Ephemeris.sample/4` with a window
+  `%{from: from, to: to, step_s: step_s}`. It returns the list of
+  `Sidereon.GNSS.Ephemeris.Row` without `:ok`.
+- The type `t:Sidereon.GNSS.Observables.ephemeris_source/0`. Write
+  `t:Sidereon.GNSS.EphemerisSource.t/0`.
 
 ### Fixed
 

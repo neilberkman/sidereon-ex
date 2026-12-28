@@ -56,6 +56,7 @@ defmodule Sidereon.GNSS.Frequencies do
           {:unknown_system, term()}
           | {:unknown_band, term(), term()}
           | {:no_default_pair, term()}
+          | {:no_default_carrier, term()}
           | {:missing_glonass_channel, term(), term()}
           | {:invalid_channel, term()}
           | {:unknown_observation_code, term(), term(), term()}
@@ -221,6 +222,26 @@ defmodule Sidereon.GNSS.Frequencies do
   end
 
   def default_pair(system), do: {:error, {:unknown_system, system}}
+
+  @doc """
+  Return the carrier that single-frequency positioning assumes for `system`.
+
+  The value is `{band, frequency_hz}`: L1 for GPS and QZSS, E1 for Galileo, B1I for
+  BeiDou and L5 for NavIC, the carriers of RTKLIB `sat2freq`. A position solve scales
+  the delay of the ionosphere to it where the observations state no carrier. GLONASS
+  has a carrier for each satellite and SBAS is left to the solve; both return
+  `{:error, {:no_default_carrier, system}}`.
+  """
+  @spec default_spp_carrier(system()) :: {:ok, {carrier_band(), float()}} | {:error, error()}
+  def default_spp_carrier(system) when is_binary(system) do
+    case NIF.frequencies_default_spp_carrier(system) do
+      {:ok, {band, frequency_hz}} -> {:ok, {String.to_atom(band), frequency_hz}}
+      {:error, :unknown_system} -> {:error, {:unknown_system, system}}
+      {:error, :no_default_carrier} -> {:error, {:no_default_carrier, system}}
+    end
+  end
+
+  def default_spp_carrier(system), do: {:error, {:unknown_system, system}}
 
   defp decode_observation_result({:ok, value}, _system, _code, _rinex_version, _channel), do: {:ok, value}
 

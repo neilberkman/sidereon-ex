@@ -81,13 +81,8 @@ pub fn ppp_corrections_build<'a>(
         .with_phase_windup(phase_windup)
         .with_satellite_antenna(decode_satellite_antenna_options(satellite_antenna)?)
         .with_code_bias(decode_code_bias(code_bias)?);
-    let validity = ValidityMode::from_label(&validity)
-        .ok_or_else(|| Error::Term(Box::new("validity must be strict or permissive")))?;
-    let tide_constants = match tide_constants.as_str() {
-        "conventions" => StationTideConstants::Conventions,
-        "iers_routine" => StationTideConstants::IersRoutine,
-        _ => return Err(Error::Term(Box::new("invalid station tide constants"))),
-    };
+    let validity = validity_mode(&validity)?;
+    let tide_constants = station_tide_constants(&tide_constants)?;
     let validated = core::build_with_validity_and_tide_constants(
         &handle.sp3,
         &epochs,
@@ -120,6 +115,19 @@ pub fn ppp_corrections_build<'a>(
         ),
     )
         .encode(env))
+}
+
+pub(crate) fn validity_mode(label: &str) -> NifResult<ValidityMode> {
+    ValidityMode::from_label(label)
+        .ok_or_else(|| Error::Term(Box::new("validity must be strict or permissive")))
+}
+
+pub(crate) fn station_tide_constants(label: &str) -> NifResult<StationTideConstants> {
+    match label {
+        "conventions" => Ok(StationTideConstants::Conventions),
+        "iers_routine" => Ok(StationTideConstants::IersRoutine),
+        _ => Err(Error::Term(Box::new("invalid station tide constants"))),
+    }
 }
 
 fn decode_epochs(epochs: Vec<EpochTerm>) -> NifResult<Vec<core::PppCorrectionEpoch>> {

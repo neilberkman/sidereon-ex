@@ -7,20 +7,12 @@ use sidereon_core::astro::equinoctial::{
 };
 use sidereon_core::astro::relative;
 use sidereon_core::astro::state::CartesianState;
-use sidereon_core::ephemeris::{
-    self, EphemerisSampleStatus, ObservableEphemerisSource, ObservablesError, Sp3,
-};
-use sidereon_core::observables::ObservableState;
 use sidereon_core::terrain::{
     DtedInterpolation, DtedLookupOptions, DtedTerrain, DtedTile, DtedTileError,
 };
-use sidereon_core::{Error as CoreError, GnssSatelliteId};
-use std::ops::RangeInclusive;
 
-use crate::broadcast::BroadcastResource;
 use crate::errors;
 use crate::finite::Extended;
-use crate::sp3::Sp3Resource;
 use crate::spp::atom_from;
 
 type Vec3 = (f64, f64, f64);
@@ -90,15 +82,6 @@ struct CartesianStateTerm {
     epoch_tdb_seconds: f64,
     position_km: Vec3,
     velocity_km_s: Vec3,
-}
-
-#[derive(Debug, Clone, rustler::NifMap)]
-struct EphemerisSampleRowTerm {
-    satellite_id: String,
-    epoch_j2000_s: f64,
-    status: String,
-    position_ecef_m: Option<Vec3>,
-    clock_s: Option<f64>,
 }
 
 pub struct DtedTerrainResource {
@@ -329,33 +312,6 @@ fn mat6(matrix: [[f64; 6]; 6]) -> Mat6Term {
             matrix[5][5],
         ),
     )
-}
-
-fn sat_id(token: &str) -> NifResult<GnssSatelliteId> {
-    if token.len() < 2 {
-        return Err(Error::Term(Box::new("invalid satellite id")));
-    }
-    let (system, prn) = token.split_at(1);
-    let system = crate::sp3::system_from_letter(system)?;
-    let prn: u8 = prn
-        .parse()
-        .map_err(|_| Error::Term(Box::new("invalid satellite prn")))?;
-    GnssSatelliteId::new(system, prn).map_err(errors::invalid_input)
-}
-
-fn sample_row(row: ephemeris::EphemerisSampleRow) -> EphemerisSampleRowTerm {
-    let status = match row.status {
-        EphemerisSampleStatus::Valid => "valid",
-        EphemerisSampleStatus::Gap => "gap",
-    }
-    .to_string();
-    EphemerisSampleRowTerm {
-        satellite_id: row.sat.to_string(),
-        epoch_j2000_s: row.epoch_j2000_s,
-        status,
-        position_ecef_m: row.position_ecef_m.map(tuple3),
-        clock_s: row.clock_s,
-    }
 }
 
 fn encode_float_result<'a>(env: Env<'a>, result: Result<f64, anomaly::AnomalyError>) -> Term<'a> {
@@ -600,71 +556,6 @@ fn relative_mean_motion_circular(radius_km: f64) -> NifResult<f64> {
 fn relative_mean_motion_from_state(chief: CartesianStateTerm) -> NifResult<f64> {
     let chief = state_from_term(chief);
     relative::mean_motion_from_state(&chief).map_err(errors::invalid_input)
-}
-
-#[rustler::nif(schedule = "DirtyCpu")]
-fn ephemeris_sample_sp3(
-    handle: ResourceArc<Sp3Resource>,
-    satellites: Vec<String>,
-    start_j2000_s: f64,
-    stop_j2000_s: f64,
-    step_s: f64,
-) -> NifResult<Vec<EphemerisSampleRowTerm>> {
-    let sats: Vec<GnssSatelliteId> = satellites
-        .iter()
-        .map(|sat| sat_id(sat))
-        .collect::<NifResult<_>>()?;
-    let epochs = handle.sp3.epochs_j2000_seconds();
-    let source = CoveredSp3 {
-        sp3: &handle.sp3,
-        coverage: epochs
-            .first()
-            .zip(epochs.last())
-            .map(|(&start, &end)| start..=end),
-    };
-    let rows = ephemeris::sample(&source, &sats, start_j2000_s, stop_j2000_s, step_s)
-        .map_err(errors::invalid_input)?;
-    Ok(rows.into_iter().map(sample_row).collect())
-}
-
-struct CoveredSp3<'a> {
-    sp3: &'a Sp3,
-    coverage: Option<RangeInclusive<f64>>,
-}
-
-impl ObservableEphemerisSource for CoveredSp3<'_> {
-    fn observable_state_at_j2000_s(
-        &self,
-        sat: GnssSatelliteId,
-        epoch: f64,
-    ) -> Result<ObservableState, ObservablesError> {
-        if self
-            .coverage
-            .as_ref()
-            .is_some_and(|range| range.contains(&epoch))
-        {
-            self.sp3.observable_state_at_j2000_s(sat, epoch)
-        } else {
-            Err(ObservablesError::Ephemeris(CoreError::EpochOutOfRange))
-        }
-    }
-}
-
-#[rustler::nif(schedule = "DirtyCpu")]
-fn ephemeris_sample_broadcast(
-    handle: ResourceArc<BroadcastResource>,
-    satellites: Vec<String>,
-    start_j2000_s: f64,
-    stop_j2000_s: f64,
-    step_s: f64,
-) -> NifResult<Vec<EphemerisSampleRowTerm>> {
-    let sats: Vec<GnssSatelliteId> = satellites
-        .iter()
-        .map(|sat| sat_id(sat))
-        .collect::<NifResult<_>>()?;
-    let rows = ephemeris::sample(&handle.store, &sats, start_j2000_s, stop_j2000_s, step_s)
-        .map_err(errors::invalid_input)?;
-    Ok(rows.into_iter().map(sample_row).collect())
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]

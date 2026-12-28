@@ -96,10 +96,13 @@ defmodule Sidereon.GNSS.PrecisePositioning do
     :satellite_clock,
     :satellite_clock_relativity,
     :solid_earth_tide,
+    :solid_earth_tide_constants,
+    :ssr_biases,
     :strategy,
     :temperature_k,
     :tropo_mapping,
     :troposphere,
+    :validity,
     :ztd_tolerance_m
   ]
   # The LAMBDA search has no box and no candidate limit, so their two options are refused by name.
@@ -767,8 +770,8 @@ defmodule Sidereon.GNSS.PrecisePositioning do
     @typedoc """
     A static integer-fixed solution. `epoch_clocks` holds one clock per solved
     epoch, in the order of `solved_epoch_indices`, and `ssr_bias_exclusions`
-    the observations left out for an unresolved SSR/HAS bias, which this
-    binding never requests.
+    the observations left out for an SSR/HAS bias that `:ssr_biases` asked for
+    and that was not resolved.
     """
     @type t :: %__MODULE__{
             position: position(),
@@ -915,6 +918,27 @@ defmodule Sidereon.GNSS.PrecisePositioning do
       zero and the clocks hold their mean. Observations that do not determine the
       position beside them, as those of a single epoch, are
       `{:error, :singular_geometry}`.
+    * `:solid_earth_tide_constants` - `:conventions` (the default) or `:iers_routine`, for
+      `solid_earth_tide: true`.
+    * `:validity` - `:strict` (the default) refuses an instant outside the UT1 table in the
+      corrections that are computed before the solve, `:permissive` uses the long-term UT1
+      there. `Sidereon.GNSS.PPPCorrections.build/4` tells whether that happened. Without
+      one of these corrections it is refused.
+    * `:ssr_biases` - the satellite code and phase biases of a correction service (default
+      none). `true` takes those of the store of a `Sidereon.GNSS.SSR.CorrectedEphemeris`, for
+      the signals that each observation names in `:signals` and at its transmission time. A
+      keyword list or a map states more: `:code` and `:phase` (both `true`), and `:continuity`,
+      the arcs of the phase biases of an earlier call as in `ssr_bias_report/3`. Any other
+      source is `{:error, {:unsupported_option, :ssr_biases}}`.
+
+      `{:stated, rows}` takes biases of the caller over any source, each
+      `%{epoch_index: 0, satellite_id: "G01", code_bias_m: b, phase_bias_m: p}` with one bias
+      or both, already combined free of the ionosphere, and `:ambiguity_id` where it is not the
+      satellite. `code_bias_m` is added to the modeled code and `phase_bias_m` to the residual
+      of the phase. A row without an observation is refused.
+
+      An observation without a bias that is asked for is left out of the solve and listed in
+      `ssr_bias_exclusions` with the reason.
 
   Returns `{:ok, %Solution{}}` or `{:error, reason}`. Reasons include
   `:no_observations`, `{:too_few_satellites, used, 4}`,
@@ -955,10 +979,13 @@ defmodule Sidereon.GNSS.PrecisePositioning do
     :satellite_clock,
     :satellite_clock_relativity,
     :solid_earth_tide,
+    :solid_earth_tide_constants,
     :spp_initial_guess,
+    :ssr_biases,
     :temperature_k,
     :tropo_mapping,
     :troposphere,
+    :validity,
     :ztd_tolerance_m
   ]
   def solve_float(source, observations, epoch, opts \\ [])
@@ -1074,6 +1101,57 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   end
 
   def extrapolated_sats(_source, _epoch_observations), do: {:error, :no_epochs}
+
+  @typedoc """
+  What came of the biases that an arc asked an SSR store for.
+
+  `observations` has a row for each observation with both signals and the reason where a
+  bias is missing. The status is `:empty_or_opted_out` where no bias was asked for.
+  """
+  @type ssr_bias_report :: %{
+          status: :all_applied | :partially_applied | :none_applied | :empty_or_opted_out | :unrecognized,
+          code_applied_count: non_neg_integer(),
+          code_failed_count: non_neg_integer(),
+          phase_applied_count: non_neg_integer(),
+          phase_failed_count: non_neg_integer(),
+          phase_discontinuity_resets_needed: non_neg_integer(),
+          observations: [MultiEpochSolution.application_report()]
+        }
+
+  @doc """
+  Tell which code and phase biases of an SSR store the observations of a solve take.
+
+  `source` is a `Sidereon.GNSS.SSR.CorrectedEphemeris`, also inside a source that wraps it, and
+  `epoch_observations` are those of the solve. A solve with `ssr_biases: true` takes the same
+  biases.
+
+  ## Options
+
+    * `:code`, `:phase` - whether the biases of the code and of the phase are asked for (both
+      `true`).
+    * `:continuity` - `%{{ambiguity_id, signal} => token}`, the arcs on which the ambiguities
+      were estimated. Each token is the `:continuity_token` of an earlier report, under
+      `phase1_report` or `phase2_report` in `:query_result`, and `signal` its band and
+      attribute, such as `"1C"`. Where the bias does not continue the arc, the status is
+      `:phase_discontinuity_needs_reset`: the ambiguity has to be estimated anew.
+  """
+  @spec ssr_bias_report(EphemerisSource.t(), [epoch_observations()], keyword()) ::
+          {:ok, ssr_bias_report()} | {:error, term()}
+  @option_keys [:code, :phase, :continuity]
+  def ssr_bias_report(source, epoch_observations, opts \\ [])
+
+  def ssr_bias_report(source, [_ | _] = epoch_observations, opts) do
+    with {:ok, term} <- EphemerisSource.to_nif_term(source),
+         {:ok, epochs} <- normalize_epoch_observations(epoch_observations),
+         {:ok, options} <- PPPCorrections.stored_biases(Map.new(opts)),
+         {:ok, tropo} <- troposphere_options([]) do
+      NifCallback.call(NIF.precise_positioning_ssr_bias_report(term, core_epoch_terms(epochs, tropo), options))
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :precise_positioning_ssr_bias_report)
+  end
+
+  def ssr_bias_report(_source, _epoch_observations, _opts), do: {:error, :no_epochs}
 
   @doc """
   Solve a static multi-epoch float-ambiguity carrier-phase position.
@@ -1510,7 +1588,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   defp tropo_mapping_term(_tropo), do: nil
 
   defp core_corrections_term(tropo) do
-    corr = Map.get(tropo, :corrections, %{})
+    corr = Map.fetch!(tropo, :corrections)
 
     {
       Map.get(corr, :sat_clock_relativity?, false),
@@ -1522,7 +1600,9 @@ defmodule Sidereon.GNSS.PrecisePositioning do
       {
         pole_tide_term(Map.get(corr, :pole_tide)),
         ocean_loading_term(Map.get(corr, :ocean_loading)),
-        Map.get(corr, :code_bias)
+        Map.get(corr, :code_bias),
+        Map.fetch!(corr, :ssr_biases),
+        Map.fetch!(corr, :rules)
       }
     }
   end
@@ -2573,9 +2653,14 @@ defmodule Sidereon.GNSS.PrecisePositioning do
          {:ok, satellite_antenna} <- satellite_antenna_option(opts),
          {:ok, pole_tide} <- PPPCorrections.normalize_pole_tide_option(Keyword.get(opts, :pole_tide)),
          {:ok, ocean_loading} <- PPPCorrections.normalize_ocean_loading_option(Keyword.get(opts, :ocean_loading)),
-         {:ok, code_bias} <- PPPCorrections.normalize_code_bias_option(Keyword.get(opts, :code_bias)) do
+         {:ok, code_bias} <- PPPCorrections.normalize_code_bias_option(Keyword.get(opts, :code_bias)),
+         {:ok, ssr_biases} <- PPPCorrections.normalize_ssr_biases_option(Keyword.get(opts, :ssr_biases)),
+         {:ok, rules} <- PPPCorrections.rules(Map.new(Keyword.take(opts, [:validity, :solid_earth_tide_constants]))),
+         :ok <- used_rules(opts) do
       {:ok,
        %{
+         ssr_biases: ssr_biases,
+         rules: rules,
          receiver_antenna: receiver_antenna,
          sat_clock_relativity?: sat_clock_relativity?,
          satellite_clock: satellite_clock,
@@ -2589,6 +2674,26 @@ defmodule Sidereon.GNSS.PrecisePositioning do
          precomputed: nil
        }}
     end
+  end
+
+  # The corrections that read UT1, one of which a stated rule for UT1 belongs to.
+  @ut1_corrections [:solid_earth_tide, :pole_tide, :ocean_loading, :phase_windup, :satellite_antenna]
+
+  defp used_rules(opts) do
+    validity = CoreDefaults.get(:time_tables, :validity)
+    asked? = Enum.any?(@ut1_corrections, &(opts[&1] not in [nil, false]))
+
+    with :ok <- tide_constants_used(opts) do
+      if asked? or OptionKeys.agrees?(opts[:validity], validity),
+        do: :ok,
+        else: {:error, {:option_requires, :validity, @ut1_corrections}}
+    end
+  end
+
+  defp tide_constants_used(opts) do
+    if opts[:solid_earth_tide] == true,
+      do: :ok,
+      else: OptionKeys.needs(opts, [solid_earth_tide_constants: :conventions], :solid_earth_tide)
   end
 
   defp solid_earth_tide_option(opts) do

@@ -1356,9 +1356,6 @@ defmodule Sidereon.NIF do
         _mode
       ), do: :erlang.nif_error(:nif_not_loaded)
 
-  def sbas_sample_broadcast(_broadcast, _store, _geo_id, _satellites, _start_j2000_s, _stop_j2000_s, _step_s, _mode),
-    do: :erlang.nif_error(:nif_not_loaded)
-
   def sbas_give_variance_m2_for_givei(_givei), do: :erlang.nif_error(:nif_not_loaded)
 
   def sbas_udre_variance_m2_for_udrei(_udrei), do: :erlang.nif_error(:nif_not_loaded)
@@ -1454,26 +1451,6 @@ defmodule Sidereon.NIF do
         _attitude
       ), do: :erlang.nif_error(:nif_not_loaded)
 
-  def ssr_sample_broadcast(
-        _broadcast,
-        _store,
-        _satellites,
-        _start_j2000_s,
-        _stop_j2000_s,
-        _step_s,
-        _fallback_to_broadcast,
-        _regional_providers,
-        _size_policy,
-        _satellite_antex,
-        _attitude
-      ), do: :erlang.nif_error(:nif_not_loaded)
-
-  def ephemeris_sample_sp3(_handle, _satellites, _start_j2000_s, _stop_j2000_s, _step_s),
-    do: :erlang.nif_error(:nif_not_loaded)
-
-  def ephemeris_sample_broadcast(_handle, _satellites, _start_j2000_s, _stop_j2000_s, _step_s),
-    do: :erlang.nif_error(:nif_not_loaded)
-
   def broadcast_comparison(
         _broadcast,
         _precise,
@@ -1503,54 +1480,6 @@ defmodule Sidereon.NIF do
   def sp3_ephemeris_variance_at_epoch_queries(_handle, _system_letter, _prn, _state_query, _selection_query),
     do: :erlang.nif_error(:nif_not_loaded)
 
-  def sp3_observables(
-        _handle,
-        _system_letter,
-        _prn,
-        _jd_whole,
-        _jd_fraction,
-        _receiver_ecef_m,
-        _carrier_hz,
-        _light_time,
-        _sagnac,
-        _extrapolate
-      ), do: :erlang.nif_error(:nif_not_loaded)
-
-  def broadcast_observables(
-        _handle,
-        _system_letter,
-        _prn,
-        _t_rx_j2000_s,
-        _receiver_ecef_m,
-        _carrier_hz,
-        _light_time,
-        _sagnac
-      ), do: :erlang.nif_error(:nif_not_loaded)
-
-  def sp3_observables_detailed(
-        _handle,
-        _system_letter,
-        _prn,
-        _jd_whole,
-        _jd_fraction,
-        _receiver_ecef_m,
-        _carrier_hz,
-        _light_time,
-        _sagnac,
-        _extrapolate
-      ), do: :erlang.nif_error(:nif_not_loaded)
-
-  def broadcast_observables_detailed(
-        _handle,
-        _system_letter,
-        _prn,
-        _t_rx_j2000_s,
-        _receiver_ecef_m,
-        _carrier_hz,
-        _light_time,
-        _sagnac
-      ), do: :erlang.nif_error(:nif_not_loaded)
-
   def velocity_doppler_to_range_rate(_doppler_hz, _carrier_hz), do: :erlang.nif_error(:nif_not_loaded)
 
   def velocity_range_rate_to_doppler(_range_rate_m_s, _carrier_hz), do: :erlang.nif_error(:nif_not_loaded)
@@ -1563,63 +1492,86 @@ defmodule Sidereon.NIF do
 
   def dgnss_apply(_rover_observations, _corrections), do: :erlang.nif_error(:nif_not_loaded)
 
-  def geometry_dop(_rows, _receiver_lat_rad, _receiver_lon_rad), do: :erlang.nif_error(:nif_not_loaded)
+  def observables_predict(_source, _request, _settings), do: :erlang.nif_error(:nif_not_loaded)
 
-  def sp3_geometry_visible(_handle, _receiver_ecef_m, _jd_whole, _jd_fraction, _elevation_mask_deg, _systems),
+  def observables_predict_batch(_source, _requests, _settings, _parallel), do: :erlang.nif_error(:nif_not_loaded)
+
+  def observables_predict_with_media(_source, _request, _settings, _troposphere, _ionosphere),
     do: :erlang.nif_error(:nif_not_loaded)
 
-  def sp3_geometry_dop(
-        _handle,
-        _receiver_ecef_m,
-        _jd_whole,
-        _jd_fraction,
-        _elevation_mask_deg,
-        _systems,
-        _weighting,
-        _light_time,
-        _use_explicit_satellites,
-        _satellites
+  def observables_predict_batch_with_media(_source, _requests, _settings, _troposphere, _ionosphere, _parallel),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def observables_predict_ranges(_source, _requests, _settings, _troposphere, _ionosphere),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def observables_transmit_state(_source, _request, _settings), do: :erlang.nif_error(:nif_not_loaded)
+
+  def observables_pseudorange_transmit_state(_source, _request, _pseudorange_m, _settings),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def observables_pseudorange_transmit_geometry(_source, _request, _pseudorange_m, _settings),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def observables_media_corrections(
+        _receiver,
+        _elevation_rad,
+        _azimuth_rad,
+        _t_rx_j2000_s,
+        _carrier_hz,
+        _troposphere,
+        _ionosphere
       ), do: :erlang.nif_error(:nif_not_loaded)
 
-  def sp3_geometry_dop_series(
-        _handle,
+  def emission_media_batch(
+        _source,
+        _requests,
         _receiver_ecef_m,
-        _start_jd_whole,
-        _start_jd_fraction,
-        _end_jd_whole,
-        _end_jd_fraction,
-        _step_seconds,
-        _elevation_mask_deg,
-        _systems,
-        _weighting,
-        _light_time,
-        _use_explicit_satellites,
-        _satellites
+        _settings,
+        _troposphere,
+        _ionosphere,
+        _min_elevation_rad
       ), do: :erlang.nif_error(:nif_not_loaded)
 
-  def sp3_geometry_visibility_series(
-        _handle,
-        _receiver_ecef_m,
-        _start_jd_whole,
-        _start_jd_fraction,
-        _end_jd_whole,
-        _end_jd_fraction,
-        _step_seconds,
-        _elevation_mask_deg,
-        _systems
-      ), do: :erlang.nif_error(:nif_not_loaded)
+  def ephemeris_source_satellites(_source), do: :erlang.nif_error(:nif_not_loaded)
 
-  def sp3_geometry_passes(
-        _handle,
-        _receiver_ecef_m,
-        _start_jd_whole,
-        _start_jd_fraction,
-        _end_jd_whole,
-        _end_jd_fraction,
-        _step_seconds,
-        _elevation_mask_deg,
-        _systems
-      ), do: :erlang.nif_error(:nif_not_loaded)
+  def ephemeris_source_sample(_source, _satellites, _grid, _extrapolate), do: :erlang.nif_error(:nif_not_loaded)
+
+  def geometry_visible(_source, _receiver_ecef_m, _t_rx_j2000_s, _selection), do: :erlang.nif_error(:nif_not_loaded)
+
+  def geometry_dop(_source, _receiver_ecef_m, _t_rx_j2000_s, _selection, _settings),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def geometry_dop_series(_source, _receiver_ecef_m, _series, _selection, _settings),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def geometry_visibility_series(_source, _receiver_ecef_m, _series, _selection), do: :erlang.nif_error(:nif_not_loaded)
+
+  def geometry_passes(_source, _receiver_ecef_m, _series, _selection), do: :erlang.nif_error(:nif_not_loaded)
+
+  def geometry_cofactor(_rows, _lat_rad, _lon_rad, _convention), do: :erlang.nif_error(:nif_not_loaded)
+
+  def geometry_position_covariance_m2(_rows, _lat_rad, _lon_rad, _range_variance_scale_m2),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def geometry_error_ellipse(_rows, _lat_rad, _lon_rad, _range_variance_scale_m2, _confidence),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def geometry_dop_from_design_rows(_rows, _weights, _position_dimension, _rotation),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def geometry_cofactor_from_design_rows(_rows, _weights, _position_dimension, _rotation),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def geometry_ecef_to_enu_rotation(_lat_rad, _lon_rad), do: :erlang.nif_error(:nif_not_loaded)
+
+  def geometry_rotate_covariance_ecef_to_enu_m2(_covariance_ecef_m2, _lat_rad, _lon_rad),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def geometry_sagnac_rotate_ecef_m(_position_ecef_m, _flight_time_s, _rate), do: :erlang.nif_error(:nif_not_loaded)
+
+  def geometry_sagnac_range_m(_satellite_ecef_m, _receiver_ecef_m, _rate, _speed_of_light_m_s),
+    do: :erlang.nif_error(:nif_not_loaded)
 
   def geometry_inv4(_matrix), do: :erlang.nif_error(:nif_not_loaded)
 
@@ -1802,6 +1754,17 @@ defmodule Sidereon.NIF do
     do: :erlang.nif_error(:nif_not_loaded)
 
   def frequencies_rinex_observation_wavelength_m(_system, _code, _rinex_version, _glonass_channel),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def frequencies_default_spp_carrier(_system), do: :erlang.nif_error(:nif_not_loaded)
+  def ephemeris_source_code_terms(_source, _satellite_id, _t_j2000_s, _selection_j2000_s), do: :erlang.nif_error(:nif_not_loaded)
+  def precise_positioning_ssr_bias_report(_source, _epochs, _options), do: :erlang.nif_error(:nif_not_loaded)
+  def precise_positioning_ssr_bias_options_default, do: :erlang.nif_error(:nif_not_loaded)
+
+  def araim_geometry_from_solution(_source, _position_m, _receiver, _clock_systems, _used_sats, _t_j2000_s),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def araim_fault_modes(_rows, _receiver, _clock_systems, _constellations, _satellites, _allocation),
     do: :erlang.nif_error(:nif_not_loaded)
 
   def frequencies_default_pair(_system), do: :erlang.nif_error(:nif_not_loaded)
@@ -3402,48 +3365,6 @@ defmodule Sidereon.NIF do
 
   # --- batch observable prediction -----------------------------------
 
-  def sp3_predict_batch(_handle, _requests, _carrier_hz, _light_time, _sagnac, _extrapolate),
-    do: :erlang.nif_error(:nif_not_loaded)
-
-  def sp3_predict_batch_detailed(_handle, _requests, _carrier_hz, _light_time, _sagnac, _extrapolate),
-    do: :erlang.nif_error(:nif_not_loaded)
-
-  def predict_ranges_batch(_source, _requests, _light_time, _sagnac, _extrapolate),
-    do: :erlang.nif_error(:nif_not_loaded)
-
-  def observables_pseudorange_transmit_geometry(
-        _source,
-        _system_letter,
-        _prn,
-        _receiver_ecef_m,
-        _t_rx_j2000_s,
-        _pseudorange_m,
-        _sagnac,
-        _extrapolate
-      ), do: :erlang.nif_error(:nif_not_loaded)
-
-  def emission_media_batch(
-        _source,
-        _requests,
-        _receiver_ecef_m,
-        _carrier_hz,
-        _troposphere,
-        _ionosphere,
-        _min_elevation_rad,
-        _extrapolate
-      ), do: :erlang.nif_error(:nif_not_loaded)
-
-  def emission_media_batch_detailed(
-        _source,
-        _requests,
-        _receiver_ecef_m,
-        _carrier_hz,
-        _troposphere,
-        _ionosphere,
-        _min_elevation_rad,
-        _extrapolate
-      ), do: :erlang.nif_error(:nif_not_loaded)
-
   # --- leap-second accessors -----------------------------------------
 
   def gps_utc_offset_s(_year, _month, _day), do: :erlang.nif_error(:nif_not_loaded)
@@ -4830,45 +4751,6 @@ defmodule Sidereon.NIF do
     do: :erlang.nif_error(:nif_not_loaded)
 
   # --- Batch observables with media & direct MmapTerrain DTED builders ---
-  def observables_predict_batch(
-        _source,
-        _requests,
-        _carrier_hz,
-        _light_time,
-        _sagnac,
-        _extrapolate,
-        _parallel,
-        _detailed
-      ), do: :erlang.nif_error(:nif_not_loaded)
-
-  def observables_predict_with_media(
-        _source,
-        _system_letter,
-        _prn,
-        _epoch_term,
-        _receiver_ecef_m,
-        _carrier_hz,
-        _light_time,
-        _sagnac,
-        _extrapolate,
-        _troposphere,
-        _ionosphere,
-        _detailed
-      ), do: :erlang.nif_error(:nif_not_loaded)
-
-  def observables_predict_batch_with_media(
-        _source,
-        _requests,
-        _carrier_hz,
-        _light_time,
-        _sagnac,
-        _extrapolate,
-        _troposphere,
-        _ionosphere,
-        _parallel,
-        _detailed
-      ), do: :erlang.nif_error(:nif_not_loaded)
-
   def terrain_store_mmap_from_dted_tree(_root), do: :erlang.nif_error(:nif_not_loaded)
   def terrain_store_mmap_from_dted_tile_list(_entries), do: :erlang.nif_error(:nif_not_loaded)
 

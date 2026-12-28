@@ -649,7 +649,7 @@ impl PhaseContinuityTokenTerm {
         }
     }
 
-    fn decode(self) -> NifResult<PhaseContinuityToken> {
+    pub(crate) fn decode(self) -> NifResult<PhaseContinuityToken> {
         token_from_parts(&self.view(), self.handle.token)
     }
 }
@@ -999,6 +999,52 @@ impl ApplicationReportTerm {
                 .map(PhaseSignalReportTerm::decode)
                 .transpose()?,
         })
+    }
+}
+
+#[derive(Clone, Copy, NifUnitEnum)]
+pub enum SsrBiasReportStatusTerm {
+    AllApplied,
+    PartiallyApplied,
+    NoneApplied,
+    EmptyOrOptedOut,
+    Unrecognized,
+}
+
+/// What came of every bias that an arc asked an SSR store for.
+#[derive(Clone, NifMap)]
+pub struct SsrBiasReportTerm {
+    status: SsrBiasReportStatusTerm,
+    code_applied_count: u64,
+    code_failed_count: u64,
+    phase_applied_count: u64,
+    phase_failed_count: u64,
+    phase_discontinuity_resets_needed: u64,
+    observations: Vec<ApplicationReportTerm>,
+}
+
+impl From<core::SsrPppBiasApplicationReport> for SsrBiasReportTerm {
+    fn from(report: core::SsrPppBiasApplicationReport) -> Self {
+        use core::SsrPppAggregateStatus as S;
+        Self {
+            status: match report.status {
+                S::AllApplied => SsrBiasReportStatusTerm::AllApplied,
+                S::PartiallyApplied => SsrBiasReportStatusTerm::PartiallyApplied,
+                S::NoneApplied => SsrBiasReportStatusTerm::NoneApplied,
+                S::EmptyOrOptedOut => SsrBiasReportStatusTerm::EmptyOrOptedOut,
+                _ => SsrBiasReportStatusTerm::Unrecognized,
+            },
+            code_applied_count: report.code_applied_count as u64,
+            code_failed_count: report.code_failed_count as u64,
+            phase_applied_count: report.phase_applied_count as u64,
+            phase_failed_count: report.phase_failed_count as u64,
+            phase_discontinuity_resets_needed: report.phase_discontinuity_resets_needed as u64,
+            observations: report
+                .observation_reports
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+        }
     }
 }
 

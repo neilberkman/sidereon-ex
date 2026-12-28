@@ -120,7 +120,7 @@ defmodule Sidereon.NifCallTest do
     test "a batch whose handle is refused returns the named error for every request" do
       sp3 = %SP3{handle: geoid_handle(), time_scale: nil, coverage_start: nil, coverage_end: nil}
       requests = [{"G01", @rx, @epoch}, {"G02", @rx, @epoch}]
-      refused = {:error, {:invalid_argument, :sp3_predict_batch}}
+      refused = {:error, {:invalid_argument, :observables_predict_batch}}
 
       assert Observables.predict_batch(sp3, requests) == [refused, refused]
     end

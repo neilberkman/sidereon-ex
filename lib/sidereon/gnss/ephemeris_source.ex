@@ -8,7 +8,10 @@ defmodule Sidereon.GNSS.EphemerisSource do
   `EphemerisSource.WithIonosphere`, and `SPP.RinexSppSource`).
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.GNSS.Broadcast
+  alias Sidereon.GNSS.Core.Types
   alias Sidereon.GNSS.EphemerisSource.Function
   alias Sidereon.GNSS.EphemerisSource.WithIonosphere
   alias Sidereon.GNSS.PreciseEphemeris
@@ -19,8 +22,11 @@ defmodule Sidereon.GNSS.EphemerisSource do
   alias Sidereon.GNSS.SPP.RinexSppSource
   alias Sidereon.GNSS.SSR
   alias Sidereon.GNSS.Staleness.Sp3Selection
+  alias Sidereon.GNSS.Time
   alias Sidereon.NIF
+  alias Sidereon.NifCall
   alias Sidereon.NifCallback
+  alias Sidereon.Validation.Numbers
 
   require NifCallback
 
@@ -94,6 +100,67 @@ defmodule Sidereon.GNSS.EphemerisSource do
   defp navigation_handle(_other), do: {:error, :invalid_source}
 
   @doc """
+  The group delay in seconds that a single-frequency code solve takes from the clock of
+  `satellite_id` at `epoch`, or `nil` where the source has none.
+
+  A navigation product gives the TGD or BGD of the record it selects, also with SSR or SBAS
+  corrections around it, and `Sidereon.GNSS.EphemerisSource.Function` the `:group_delay_s` that
+  the function returns. A precise product has none. `epoch` is in the time scale of the
+  source: a `NaiveDateTime`, or seconds since J2000.
+  """
+  @spec single_frequency_group_delay_s(t(), String.t(), NaiveDateTime.t() | number()) ::
+          {:ok, float() | nil} | {:error, term()}
+  def single_frequency_group_delay_s(source, satellite_id, epoch) do
+    with {:ok, {group_delay_s, _variance_m2}} <- code_terms(source, satellite_id, epoch, epoch),
+         do: {:ok, group_delay_s}
+  end
+
+  @doc """
+  The variance in square metres of the position and clock of `satellite_id` at `epoch`, which
+  a position solve adds to the variance of the pseudorange.
+
+  A navigation product gives the variance of the accuracy its record states, an SSR source
+  that of the SSR URA, an SBAS source that of the fast correction, and a precise product that
+  of its accuracy codes with the growth away from its records. A source that states no error
+  gives `0.0`.
+
+  ## Options
+
+    * `:selection_epoch` - the epoch at which the navigation record is chosen, `epoch` when it
+      is not stated. A position solve chooses at the time of reception.
+  """
+  @spec ephemeris_variance_m2(t(), String.t(), NaiveDateTime.t() | number(), keyword()) ::
+          {:ok, float()} | {:error, term()}
+  @option_keys [:selection_epoch]
+  def ephemeris_variance_m2(source, satellite_id, epoch, opts \\ []) do
+    selection = Keyword.get(opts, :selection_epoch, epoch)
+
+    with {:ok, {_group_delay_s, variance_m2}} <- code_terms(source, satellite_id, epoch, selection),
+         do: {:ok, variance_m2}
+  end
+
+  defp code_terms(source, satellite_id, epoch, selection_epoch) do
+    with {:ok, term} <- to_nif_term(source),
+         {:ok, satellite_id} <- satellite(satellite_id),
+         {:ok, t_j2000_s} <- seconds(epoch, :epoch),
+         {:ok, selection_j2000_s} <- seconds(selection_epoch, :selection_epoch) do
+      NifCallback.call(NIF.ephemeris_source_code_terms(term, satellite_id, t_j2000_s, selection_j2000_s))
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :ephemeris_source_code_terms)
+  end
+
+  defp satellite(id) do
+    case Types.parse_core_sat_id(id) do
+      {:ok, _system, _prn} -> {:ok, id}
+      :error -> {:error, {:bad_sat_id, id}}
+    end
+  end
+
+  defp seconds(%NaiveDateTime{} = epoch, _field), do: Time.epoch_to_j2000_seconds_fractional(epoch)
+  defp seconds(value, field), do: Numbers.finite_float(value, on_error: fn _ -> {:invalid_field, field} end)
+
+  @doc """
   Evaluate ECEF position in metres and optional clock offset in seconds for
   `satellite_id` at `t_j2000_s`, using the record selected at
   `selection_j2000_s`.
@@ -101,8 +168,9 @@ defmodule Sidereon.GNSS.EphemerisSource do
   @spec try_position_optional_clock_selected_at_j2000_s(t(), String.t(), number(), number()) ::
           {:ok, optional_clock_state() | nil} | {:error, term()}
   def try_position_optional_clock_selected_at_j2000_s(source, satellite_id, t_j2000_s, selection_j2000_s)
-      when is_binary(satellite_id) and is_number(t_j2000_s) and is_number(selection_j2000_s) do
-    with {:ok, term} <- to_nif_term(source) do
+      when is_number(t_j2000_s) and is_number(selection_j2000_s) do
+    with {:ok, term} <- to_nif_term(source),
+         {:ok, satellite_id} <- satellite(satellite_id) do
       NifCallback.call(
         NIF.ephemeris_source_try_position_optional_clock_selected_at_j2000_s(
           term,

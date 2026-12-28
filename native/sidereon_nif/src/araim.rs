@@ -4,14 +4,18 @@
 //! The core owns geometry validation, ISM validation, fault-mode enumeration,
 //! and protection-level numerics.
 
+use crate::callback::nif_with_functions;
+use crate::ephemeris_source::with_ephemeris_source;
 use rustler::{Encoder, Env, Error, NifResult, Term};
 use sidereon_core::araim::{
-    araim, araim_detailed, araim_with_algorithm, AraimAlgorithm, AraimError, AraimGeometry,
-    AraimRow, ConstellationIsm, FaultModeStatus, IntegrityAllocation, Ism, SatelliteIsm,
-    SatelliteIsmModel,
+    araim, araim_detailed, araim_with_algorithm, enumerate_fault_modes, AraimAlgorithm, AraimError,
+    AraimGeometry, AraimRow, ConstellationIsm, FaultModeStatus, IntegrityAllocation, Ism,
+    SatelliteIsm, SatelliteIsmModel,
 };
+use sidereon_core::astro::frames::transforms::geodetic_from_ecef_proj;
+use sidereon_core::dop::ecef_to_enu_rotation;
 use sidereon_core::geometry::line_of_sight_from_az_el_deg;
-use sidereon_core::positioning::LineOfSight;
+use sidereon_core::positioning::{EphemerisSource, LineOfSight};
 use sidereon_core::{GnssSatelliteId, GnssSystem, Wgs84Geodetic};
 
 pub(crate) type Vec3 = (f64, f64, f64);
@@ -403,17 +407,13 @@ fn araim_line_of_sight_from_az_el_deg(
     Ok((los.e_x, los.e_y, los.e_z))
 }
 
-/// Run ARAIM for a caller-supplied snapshot geometry and ISM.
-#[rustler::nif(schedule = "DirtyCpu")]
-fn araim_solve<'a>(
-    env: Env<'a>,
+fn decode_snapshot(
     rows: Vec<RowTerm>,
     receiver: ReceiverTerm,
     clock_systems: Vec<String>,
     constellations: Vec<ConstellationTerm>,
     satellites: Vec<SatelliteTerm>,
-    allocation: AllocationTerm,
-) -> NifResult<Term<'a>> {
+) -> NifResult<(AraimGeometry, Ism)> {
     let geometry = AraimGeometry {
         rows: rows.into_iter().map(decode_row).collect::<NifResult<_>>()?,
         receiver: decode_receiver(receiver)?,
@@ -434,9 +434,200 @@ fn araim_solve<'a>(
             .map(decode_satellite)
             .collect::<NifResult<_>>()?,
     );
+    Ok((geometry, ism))
+}
+
+/// Run ARAIM for a caller-supplied snapshot geometry and ISM.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn araim_solve<'a>(
+    env: Env<'a>,
+    rows: Vec<RowTerm>,
+    receiver: ReceiverTerm,
+    clock_systems: Vec<String>,
+    constellations: Vec<ConstellationTerm>,
+    satellites: Vec<SatelliteTerm>,
+    allocation: AllocationTerm,
+) -> NifResult<Term<'a>> {
+    let (geometry, ism) =
+        decode_snapshot(rows, receiver, clock_systems, constellations, satellites)?;
     Ok(
         match araim(&geometry, &ism, &decode_allocation(allocation)) {
             Ok(result) => (atoms::ok(), result_term(result)).encode(env),
+            Err(err) => (atoms::error(), error_term(env, err)).encode(env),
+        },
+    )
+}
+
+/// The satellites that a position solve used, seen from its position: the rows that
+/// `AraimGeometry::from_receiver_solution` forms, from the parts of a solution that a
+/// caller holds.
+pub(crate) fn geometry_of_solution(
+    source: &(impl EphemerisSource + ?Sized),
+    position_m: [f64; 3],
+    receiver: Option<Wgs84Geodetic>,
+    clock_systems: Vec<GnssSystem>,
+    used_sats: &[GnssSatelliteId],
+    t_j2000_s: f64,
+) -> Result<AraimGeometry, AraimError> {
+    let insufficient = AraimError::InsufficientGeometry;
+    let receiver = match receiver {
+        Some(receiver) => receiver,
+        None => {
+            let [lon_deg, lat_deg, height_m] =
+                geodetic_from_ecef_proj(position_m[0], position_m[1], position_m[2])
+                    .map_err(|_| insufficient)?;
+            Wgs84Geodetic::new(lat_deg.to_radians(), lon_deg.to_radians(), height_m)
+                .map_err(|_| insufficient)?
+        }
+    };
+    let repeated = clock_systems
+        .iter()
+        .enumerate()
+        .any(|(index, system)| clock_systems[..index].contains(system));
+    if !t_j2000_s.is_finite()
+        || clock_systems.is_empty()
+        || repeated
+        || used_sats.len() < 3 + clock_systems.len()
+    {
+        return Err(insufficient);
+    }
+    let up = ecef_to_enu_rotation(receiver.lat_rad, receiver.lon_rad)[2];
+    let mut ut1_degraded = None;
+    let rows = used_sats
+        .iter()
+        .map(|&id| {
+            let state = match source.try_position_clock_at_j2000_s(id, t_j2000_s) {
+                Ok(Some(state)) => state,
+                Err(sidereon_core::Error::Ut1OutsideCoverage(reason)) => {
+                    return Err(AraimError::Ut1OutsideCoverage(reason))
+                }
+                Ok(None) | Err(_) => return Err(insufficient),
+            };
+            ut1_degraded = ut1_degraded.or(state.degraded);
+            let (satellite_m, _) = state.value;
+            let [dx, dy, dz] = std::array::from_fn(|axis| satellite_m[axis] - position_m[axis]);
+            let range_m = (dx * dx + dy * dy + dz * dz).sqrt();
+            if !range_m.is_finite() || range_m <= 0.0 {
+                return Err(insufficient);
+            }
+            let line_of_sight = LineOfSight::new(dx / range_m, dy / range_m, dz / range_m);
+            let sine =
+                up[0] * line_of_sight.e_x + up[1] * line_of_sight.e_y + up[2] * line_of_sight.e_z;
+            let elevation_rad = libm::asin(sine.clamp(-1.0, 1.0));
+            if !elevation_rad.is_finite() {
+                return Err(insufficient);
+            }
+            Ok(AraimRow {
+                id,
+                line_of_sight,
+                system: id.system,
+                elevation_rad,
+            })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(AraimGeometry {
+        rows,
+        receiver,
+        clock_systems,
+        ut1_degraded,
+    })
+}
+
+fn araim_geometry_from_solution<'a>(
+    env: Env<'a>,
+    source: Term<'a>,
+    position_m: Vec3,
+    receiver: Option<ReceiverTerm>,
+    clock_systems: Vec<String>,
+    used_sats: Vec<String>,
+    t_j2000_s: f64,
+) -> NifResult<Term<'a>> {
+    let receiver = receiver.map(decode_receiver).transpose()?;
+    let clock_systems = clock_systems
+        .iter()
+        .map(|system| system_from_term(system))
+        .collect::<NifResult<_>>()?;
+    let used_sats = used_sats
+        .iter()
+        .map(|id| sat_id(id))
+        .collect::<NifResult<Vec<_>>>()?;
+    let geometry = with_ephemeris_source(source, |source| {
+        Ok(geometry_of_solution(
+            source,
+            [position_m.0, position_m.1, position_m.2],
+            receiver,
+            clock_systems,
+            &used_sats,
+            t_j2000_s,
+        ))
+    })?;
+    Ok(match geometry {
+        Ok(geometry) => {
+            let rows: Vec<RowTerm> = geometry
+                .rows
+                .iter()
+                .map(|row| {
+                    let los = row.line_of_sight;
+                    let id = row.id.to_string();
+                    (
+                        id,
+                        (los.e_x, los.e_y, los.e_z),
+                        system_term(row.system),
+                        row.elevation_rad,
+                    )
+                })
+                .collect();
+            let receiver = geometry.receiver;
+            (
+                atoms::ok(),
+                (
+                    rows,
+                    (receiver.lat_rad, receiver.lon_rad, receiver.height_m),
+                ),
+            )
+                .encode(env)
+        }
+        Err(error) => (atoms::error(), error_term(env, error)).encode(env),
+    })
+}
+
+nif_with_functions!(araim_geometry_from_solution(
+    source,
+    position_m,
+    receiver,
+    clock_systems,
+    used_sats,
+    t_j2000_s
+));
+
+/// The fault hypotheses of a geometry with their priors, without a solve.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn araim_fault_modes<'a>(
+    env: Env<'a>,
+    rows: Vec<RowTerm>,
+    receiver: ReceiverTerm,
+    clock_systems: Vec<String>,
+    constellations: Vec<ConstellationTerm>,
+    satellites: Vec<SatelliteTerm>,
+    allocation: AllocationTerm,
+) -> NifResult<Term<'a>> {
+    let (geometry, ism) =
+        decode_snapshot(rows, receiver, clock_systems, constellations, satellites)?;
+    Ok(
+        match enumerate_fault_modes(&geometry, &ism, &decode_allocation(allocation)) {
+            Ok(modes) => {
+                let modes: Vec<(Vec<String>, Option<String>, f64)> = modes
+                    .into_iter()
+                    .map(|mode| {
+                        (
+                            mode.excluded.iter().map(ToString::to_string).collect(),
+                            mode.excluded_constellation.map(system_term),
+                            mode.prior,
+                        )
+                    })
+                    .collect();
+                (atoms::ok(), modes).encode(env)
+            }
             Err(err) => (atoms::error(), error_term(env, err)).encode(env),
         },
     )
@@ -463,25 +654,8 @@ fn araim_solve_with_algorithm<'a>(
         Ok(value) => value,
         Err(err) => return Ok((atoms::error(), err).encode(env)),
     };
-    let geometry = AraimGeometry {
-        rows: rows.into_iter().map(decode_row).collect::<NifResult<_>>()?,
-        receiver: decode_receiver(receiver)?,
-        clock_systems: clock_systems
-            .iter()
-            .map(|system| system_from_term(system))
-            .collect::<NifResult<_>>()?,
-        ut1_degraded: None,
-    };
-    let ism = Ism::new(
-        constellations
-            .into_iter()
-            .map(decode_constellation)
-            .collect::<NifResult<_>>()?,
-        satellites
-            .into_iter()
-            .map(decode_satellite)
-            .collect::<NifResult<_>>()?,
-    );
+    let (geometry, ism) =
+        decode_snapshot(rows, receiver, clock_systems, constellations, satellites)?;
     Ok(
         match araim_with_algorithm(&geometry, &ism, &decode_allocation(allocation), algorithm) {
             Ok(result) => (atoms::ok(), result_term(result)).encode(env),
@@ -506,25 +680,8 @@ fn araim_solve_detailed<'a>(
         Ok(value) => value,
         Err(err) => return Ok((atoms::error(), err).encode(env)),
     };
-    let geometry = AraimGeometry {
-        rows: rows.into_iter().map(decode_row).collect::<NifResult<_>>()?,
-        receiver: decode_receiver(receiver)?,
-        clock_systems: clock_systems
-            .iter()
-            .map(|system| system_from_term(system))
-            .collect::<NifResult<_>>()?,
-        ut1_degraded: None,
-    };
-    let ism = Ism::new(
-        constellations
-            .into_iter()
-            .map(decode_constellation)
-            .collect::<NifResult<_>>()?,
-        satellites
-            .into_iter()
-            .map(decode_satellite)
-            .collect::<NifResult<_>>()?,
-    );
+    let (geometry, ism) =
+        decode_snapshot(rows, receiver, clock_systems, constellations, satellites)?;
     Ok(
         match araim_detailed(&geometry, &ism, &decode_allocation(allocation), algorithm) {
             Ok(detailed) => (
@@ -542,4 +699,68 @@ fn araim_solve_detailed<'a>(
             Err(err) => (atoms::error(), error_term(env, err)).encode(env),
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sidereon_core::ephemeris::BroadcastEphemeris;
+    use sidereon_core::positioning::{
+        solve, spp_inputs_from_rinex_obs, Corrections, RinexSppOptions,
+    };
+    use sidereon_core::rinex::observations::{ObservationFile, SignalPolicy};
+
+    fn bits(geometry: &AraimGeometry) -> Vec<(GnssSatelliteId, GnssSystem, [u64; 4])> {
+        geometry
+            .rows
+            .iter()
+            .map(|row| {
+                let los = row.line_of_sight;
+                (
+                    row.id,
+                    row.system,
+                    [los.e_x, los.e_y, los.e_z, row.elevation_rad].map(f64::to_bits),
+                )
+            })
+            .collect()
+    }
+
+    /// The parts of a solution give the bits that the solution itself gives.
+    #[test]
+    fn the_rows_of_a_solution_are_those_of_the_engine() {
+        let obs = ObservationFile::parse(include_str!(
+            "../../../test/fixtures/obs/ESBC00DNK_R_20201770000_01D_30S_MO_trim.rnx"
+        ))
+        .unwrap();
+        let source = BroadcastEphemeris::from_nav(include_str!(
+            "../../../test/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx"
+        ))
+        .unwrap();
+        let policy = SignalPolicy::default_for(obs.header().version).unwrap();
+        let options = RinexSppOptions::new(policy).with_corrections(Corrections::IONO_TROPO);
+        let epochs = spp_inputs_from_rinex_obs(&obs, &source, &options).unwrap();
+        let mut compared = 0;
+        for epoch in &epochs {
+            for with_geodetic in [true, false] {
+                let solution = solve(&source, &epoch.inputs, with_geodetic).unwrap();
+                let t_j2000_s = epoch.inputs.t_rx_j2000_s;
+                let engine =
+                    AraimGeometry::from_receiver_solution(&solution, &source, t_j2000_s).unwrap();
+                let own = geometry_of_solution(
+                    &source,
+                    solution.position.as_array(),
+                    solution.geodetic,
+                    engine.clock_systems.clone(),
+                    &solution.used_sats,
+                    t_j2000_s,
+                )
+                .unwrap();
+                assert_eq!(bits(&own), bits(&engine));
+                assert_eq!(own.receiver, engine.receiver);
+                assert_eq!(own.clock_systems, engine.clock_systems);
+                compared += own.rows.len();
+            }
+        }
+        assert!(compared > 0);
+    }
 }

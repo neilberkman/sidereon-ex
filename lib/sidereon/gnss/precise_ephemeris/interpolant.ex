@@ -9,8 +9,11 @@ defmodule Sidereon.GNSS.PreciseEphemeris.Interpolant do
 
   State batches return satellite positions in ITRF/IGS ECEF metres and satellite
   clocks in seconds. Query epochs are seconds since J2000 in the source's own
-  time scale. Exact source-hook functions also accept broadcast handles and
-  preserve independent state and record-selection queries.
+  time scale. They take any ephemeris source
+  (`t:Sidereon.GNSS.EphemerisSource.t/0`), also under the name
+  `Sidereon.GNSS.Observables.states/4`. Exact source-hook functions take a precise
+  source or broadcast records and preserve independent state and record-selection
+  queries.
   """
 
   use Sidereon.Validation.OptionKeys
@@ -25,9 +28,13 @@ defmodule Sidereon.GNSS.PreciseEphemeris.Interpolant do
   alias Sidereon.GNSS.PreciseEphemerisAccuracySample
   alias Sidereon.GNSS.PreciseEphemerisSample
   alias Sidereon.GNSS.SP3
+  alias Sidereon.GNSS.Staleness.Sp3Selection
   alias Sidereon.GNSS.Time.ExactEpochQuery
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.NifCallback
+
+  require Sidereon.NifCallback
 
   @max_checksum64 0xFFFF_FFFF_FFFF_FFFF
 
@@ -89,20 +96,17 @@ defmodule Sidereon.GNSS.PreciseEphemeris.Interpolant do
   is unchanged. `extrapolate: true` evaluates epochs outside the records of a
   satellite, which are gaps otherwise.
   """
-  @spec states_at_j2000_s_detailed(source(), [String.t()], [number()], keyword()) ::
+  @spec states_at_j2000_s_detailed(EphemerisSource.t(), [String.t()], [number()], keyword()) ::
           {:ok, StateBatch.t()} | {:error, term()}
   @option_keys [:extrapolate]
   def states_at_j2000_s_detailed(source, satellites, epochs_j2000_s, opts \\ [])
       when is_list(satellites) and is_list(epochs_j2000_s) do
-    with {:ok, handle} <- source_handle(source),
+    with {:ok, handle} <- EphemerisSource.to_nif_term(source),
          {:ok, extrapolate} <- CoreDefaults.extrapolate(opts),
          {:ok, sat_terms} <- satellite_terms(satellites) do
-      case NIF.observable_states_at_j2000_s_detailed(
-             handle,
-             sat_terms,
-             Enum.map(epochs_j2000_s, &(&1 / 1.0)),
-             extrapolate
-           ) do
+      epochs = Enum.map(epochs_j2000_s, &(&1 / 1.0))
+
+      case NifCallback.call(NIF.observable_states_at_j2000_s_detailed(handle, sat_terms, epochs, extrapolate)) do
         {:ok, tuple} -> {:ok, StateBatch.from_nif_tuple(tuple)}
         {:error, _} = err -> err
         other -> {:error, other}
@@ -113,7 +117,7 @@ defmodule Sidereon.GNSS.PreciseEphemeris.Interpolant do
   end
 
   @doc "Alias for `states_at_j2000_s_detailed/4`."
-  @spec observable_states_at_j2000_s_detailed(source(), [String.t()], [number()], keyword()) ::
+  @spec observable_states_at_j2000_s_detailed(EphemerisSource.t(), [String.t()], [number()], keyword()) ::
           {:ok, StateBatch.t()} | {:error, term()}
   def observable_states_at_j2000_s_detailed(source, satellites, epochs_j2000_s, opts \\ []),
     do: states_at_j2000_s_detailed(source, satellites, epochs_j2000_s, opts)
@@ -689,22 +693,24 @@ defmodule Sidereon.GNSS.PreciseEphemeris.Interpolant do
   `SP3.civil_epochs_j2000_seconds/1` with a parsed product, cached interpolant
   or reopened product store. A scalar that uniquely identifies a UTC or GLO
   SP3 record uses the record's epoch. Use `position_at_epoch_query/4` to
-  supply a subsecond epoch independently of the scalar grid.
+  supply a subsecond epoch independently of the scalar grid. A source without a precise
+  product has no such grid: `{:error, {:unsupported_option, :epoch_grid}}`.
   An epoch outside the records of its satellite is reported as a gap.
   `extrapolate: true` evaluates it up to 900 seconds beyond them instead.
   """
-  @spec states_at_j2000_s(source(), [String.t()], [number()]) :: {:ok, StateBatch.t()} | {:error, term()}
-  @spec states_at_j2000_s(source(), [String.t()], [number()], keyword()) :: {:ok, StateBatch.t()} | {:error, term()}
+  @spec states_at_j2000_s(EphemerisSource.t(), [String.t()], [number()]) :: {:ok, StateBatch.t()} | {:error, term()}
+  @spec states_at_j2000_s(EphemerisSource.t(), [String.t()], [number()], keyword()) ::
+          {:ok, StateBatch.t()} | {:error, term()}
   @option_keys [:epoch_grid, :extrapolate]
   def states_at_j2000_s(source, satellites, epochs_j2000_s, opts \\ [])
       when is_list(satellites) and is_list(epochs_j2000_s) do
-    with {:ok, handle} <- source_handle(source),
+    with {:ok, handle} <- EphemerisSource.to_nif_term(source),
          {:ok, extrapolate} <- CoreDefaults.extrapolate(opts),
+         {:ok, sp3_civil_grid} <- civil_grid(source, Keyword.get(opts, :epoch_grid)),
          {:ok, sat_terms} <- satellite_terms(satellites) do
       epochs = Enum.map(epochs_j2000_s, &(&1 / 1.0))
-      sp3_civil_grid = Keyword.get(opts, :epoch_grid) == :sp3_civil
 
-      case NIF.observable_states_at_j2000_s(handle, sat_terms, epochs, sp3_civil_grid, extrapolate) do
+      case NifCallback.call(NIF.observable_states_at_j2000_s(handle, sat_terms, epochs, sp3_civil_grid, extrapolate)) do
         {:ok, tuple} -> {:ok, StateBatch.from_nif_tuple(tuple)}
         {:error, _} = err -> err
         other -> {:error, other}
@@ -717,7 +723,7 @@ defmodule Sidereon.GNSS.PreciseEphemeris.Interpolant do
   @doc """
   Alias for `states_at_j2000_s/4`.
   """
-  @spec observable_states_at_j2000_s(source(), [String.t()], [number()], keyword()) ::
+  @spec observable_states_at_j2000_s(EphemerisSource.t(), [String.t()], [number()], keyword()) ::
           {:ok, StateBatch.t()} | {:error, term()}
   def observable_states_at_j2000_s(source, satellites, epochs_j2000_s, opts \\ []),
     do: states_at_j2000_s(source, satellites, epochs_j2000_s, opts)
@@ -729,14 +735,16 @@ defmodule Sidereon.GNSS.PreciseEphemeris.Interpolant do
   represented per element rather than failing the whole call, and so is an epoch
   outside the records of a satellite unless `extrapolate: true` is given.
   """
-  @spec states_at_shared_j2000_s(source(), [String.t()], number(), keyword()) ::
+  @spec states_at_shared_j2000_s(EphemerisSource.t(), [String.t()], number(), keyword()) ::
           {:ok, StateBatch.t()} | {:error, term()}
   @option_keys [:extrapolate]
   def states_at_shared_j2000_s(source, satellites, epoch_j2000_s, opts \\ []) when is_list(satellites) do
-    with {:ok, handle} <- source_handle(source),
+    with {:ok, handle} <- EphemerisSource.to_nif_term(source),
          {:ok, extrapolate} <- CoreDefaults.extrapolate(opts),
          {:ok, sat_terms} <- satellite_terms(satellites) do
-      case NIF.observable_states_at_shared_j2000_s(handle, sat_terms, epoch_j2000_s / 1.0, extrapolate) do
+      case NifCallback.call(
+             NIF.observable_states_at_shared_j2000_s(handle, sat_terms, epoch_j2000_s / 1.0, extrapolate)
+           ) do
         {:ok, tuple} -> {:ok, StateBatch.from_nif_tuple(tuple)}
         {:error, _} = err -> err
         other -> {:error, other}
@@ -749,10 +757,19 @@ defmodule Sidereon.GNSS.PreciseEphemeris.Interpolant do
   @doc """
   Alias for `states_at_shared_j2000_s/4`.
   """
-  @spec observable_states_at_shared_j2000_s(source(), [String.t()], number(), keyword()) ::
+  @spec observable_states_at_shared_j2000_s(EphemerisSource.t(), [String.t()], number(), keyword()) ::
           {:ok, StateBatch.t()} | {:error, term()}
   def observable_states_at_shared_j2000_s(source, satellites, epoch_j2000_s, opts \\ []),
     do: states_at_shared_j2000_s(source, satellites, epoch_j2000_s, opts)
+
+  # The civil grid is that of the product behind a precise source.
+  defp civil_grid(_source, nil), do: {:ok, false}
+
+  defp civil_grid(%module{}, :sp3_civil)
+       when module in [SP3, Sp3Selection, PreciseEphemeris, __MODULE__, InterpolantArtifact], do: {:ok, true}
+
+  defp civil_grid(_source, :sp3_civil), do: {:error, {:unsupported_option, :epoch_grid}}
+  defp civil_grid(_source, _grid), do: {:error, {:invalid_option, :epoch_grid}}
 
   defp source_handle(%SP3{handle: handle}), do: {:ok, handle}
   defp source_handle(%Broadcast{handle: handle}), do: {:ok, handle}

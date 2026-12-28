@@ -31,7 +31,7 @@ defmodule Sidereon.GNSS.ObservablesTest do
   setup do
     sp3 = SP3.load!(@grg)
 
-    results = Observables.predict_all(sp3, @rx, @epoch)
+    results = Observables.predict_all(sp3, @rx, @epoch, carrier_hz: @f_l1)
 
     visible =
       results
@@ -159,8 +159,14 @@ defmodule Sidereon.GNSS.ObservablesTest do
       end
     end
 
+    test "no carrier is assumed, so there is no Doppler without one", %{high: high, sp3: sp3, high_id: id} do
+      {:ok, plain} = Observables.predict(sp3, id, @rx, @epoch)
+      assert plain.doppler_hz == nil
+      assert %{plain | doppler_hz: high.doppler_hz} == high
+    end
+
     test "carrier_hz scales Doppler linearly", %{sp3: sp3, high_id: id} do
-      {:ok, base} = Observables.predict(sp3, id, @rx, @epoch)
+      {:ok, base} = Observables.predict(sp3, id, @rx, @epoch, carrier_hz: @f_l1)
       {:ok, scaled} = Observables.predict(sp3, id, @rx, @epoch, carrier_hz: 2.0 * @f_l1)
 
       assert_in_delta scaled.doppler_hz, 2.0 * base.doppler_hz, 1.0e-6

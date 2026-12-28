@@ -15,6 +15,7 @@ mod atoms {
         unknown_system,
         unknown_band,
         no_default_pair,
+        no_default_carrier,
         missing_glonass_channel,
         invalid_channel,
         unknown_observation_code
@@ -142,6 +143,23 @@ fn frequencies_default_pair<'a>(env: Env<'a>, system: String) -> Term<'a> {
         )
             .encode(env),
         None => error(env, atoms::no_default_pair()),
+    }
+}
+
+/// The carrier that single-frequency positioning assumes for a constellation.
+#[rustler::nif]
+fn frequencies_default_spp_carrier<'a>(env: Env<'a>, system: String) -> Term<'a> {
+    let Some(system_id) = parse_system(&system) else {
+        return error(env, atoms::unknown_system());
+    };
+    match (
+        frequencies::default_spp_carrier(system_id),
+        frequencies::default_spp_frequency_hz(system_id),
+    ) {
+        (Some(band), Some(frequency_hz)) => {
+            (atoms::ok(), (band.as_str().to_string(), frequency_hz)).encode(env)
+        }
+        _ => error(env, atoms::no_default_carrier()),
     }
 }
 

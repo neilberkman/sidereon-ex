@@ -1514,39 +1514,6 @@ defmodule Sidereon.GNSS.SBAS do
   defp decode_source_hook(value) when is_number(value) or is_nil(value), do: value
   defp decode_source_hook(value), do: value
 
-  @doc "Sample an SBAS-corrected broadcast source over a grid."
-  @option_keys [:mode]
-  def sample(
-        %Broadcast{handle: broadcast},
-        %__MODULE__{handle: store},
-        geo_id,
-        satellites,
-        {from, to},
-        step_s,
-        opts \\ []
-      ) do
-    with {:ok, start_s} <- epoch_seconds(from),
-         {:ok, stop_s} <- epoch_seconds(to),
-         rows when is_list(rows) <-
-           NIF.sbas_sample_broadcast(
-             broadcast,
-             store,
-             geo_id,
-             satellites,
-             start_s,
-             stop_s,
-             step_s / 1.0,
-             mode_name(Keyword.get(opts, :mode, :mixed))
-           ) do
-      {:ok, Enum.map(rows, &sample_row/1)}
-    end
-  rescue
-    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sbas_sample_broadcast)
-  end
-
-  def sample!(broadcast, store, geo_id, satellites, window, step_s, opts \\ []),
-    do: bang(sample(broadcast, store, geo_id, satellites, window, step_s, opts))
-
   @doc """
   Run SPP against an SBAS-corrected broadcast source.
 
@@ -1662,7 +1629,6 @@ defmodule Sidereon.GNSS.SBAS do
 
   defp block_struct(fields), do: struct!(LogBlock, Map.update!(fields, :message, &message_struct/1))
   defp message_struct(fields), do: struct!(Message, fields |> Map.update!(:kind, &kind_atom/1) |> decode_payload())
-  defp sample_row(row), do: %{row | status: kind_atom(row.status)}
 
   defp decode_payload(%{payload: payload} = fields) when is_map(payload) do
     %{fields | payload: payload}

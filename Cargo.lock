@@ -667,6 +667,7 @@ name = "sidereon_nif"
 version = "4.15.0"
 dependencies = [
  "chrono",
+ "libm",
  "nalgebra",
  "rustler",
  "serde_json",

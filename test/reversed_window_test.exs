@@ -37,16 +37,18 @@ defmodule Sidereon.ReversedWindowTest do
     sp3 = SP3.load!(@sp3)
     nav = Broadcast.load!(@nav)
 
-    for series <- [
-          &SSR.sample(nav, SSR.new(), ["G01"], {&1, &2}, 600),
-          &SBAS.sample(nav, SBAS.new(), "S120", ["G01"], {&1, &2}, 600)
+    window = %{from: @later, to: @earlier, step_s: 600}
+
+    for source <- [
+          sp3,
+          nav,
+          SSR.CorrectedEphemeris.new(nav, SSR.new()),
+          SBAS.CorrectedEphemeris.new(nav, SBAS.new(), "S120")
         ] do
-      assert {:error, _reason} = series.(@later, @earlier)
-      assert {:ok, [_one]} = series.(@earlier, @earlier)
+      assert_raise ArgumentError, fn -> Ephemeris.sample(source, ["G01"], window) end
+      assert [_one] = Ephemeris.sample(source, ["G01"], %{window | from: @earlier})
     end
 
-    window = %{from: @later, to: @earlier, step_s: 600}
-    assert_raise ArgumentError, fn -> Ephemeris.sample(sp3, ["G01"], window) end
     assert_raise ArgumentError, fn -> BroadcastComparison.compare(nav, sp3, ["G01"], window) end
   end
 end

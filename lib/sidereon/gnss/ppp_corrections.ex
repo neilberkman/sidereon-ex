@@ -85,6 +85,10 @@ defmodule Sidereon.GNSS.PPPCorrections do
     * `:validity` - `:strict` (default) or `:permissive` for UT1 table coverage.
     * `:solid_earth_tide_constants` - `:conventions` (default) or `:iers_routine`.
 
+  The solves of `Sidereon.GNSS.PrecisePositioning` take the same options and compute these
+  tables themselves. With `validity: :permissive` the `:degraded` key of the result here
+  tells on which side of the UT1 table an instant lay.
+
   `ref_pos` is the reference receiver ECEF `{x,y,z}` (the solve seed/approx).
   """
   @spec build(SP3.t(), [map()], vec3(), keyword() | map()) :: {:ok, t()} | {:error, term()}
@@ -98,8 +102,7 @@ defmodule Sidereon.GNSS.PPPCorrections do
          {:ok, pole_tide_term} <- normalize_pole_tide_option(Map.get(config, :pole_tide)),
          {:ok, ocean_loading_term} <- normalize_ocean_loading_option(Map.get(config, :ocean_loading)),
          {:ok, code_bias_term} <- normalize_code_bias_option(Map.get(config, :code_bias)),
-         {:ok, validity} <- validity_mode(Map.get(config, :validity, CoreDefaults.get(:time_tables, :validity))),
-         {:ok, tide_constants} <- tide_constants(Map.get(config, :solid_earth_tide_constants, :conventions)),
+         {:ok, {validity, tide_constants}} <- rules(config),
          {:ok, core_epochs} <- epoch_terms(epochs, windup? and is_nil(sat_ant_term)) do
       if not tide? and not windup? and is_nil(sat_ant_term) and is_nil(pole_tide_term) and
            is_nil(ocean_loading_term) and is_nil(code_bias_term) do
@@ -351,6 +354,97 @@ defmodule Sidereon.GNSS.PPPCorrections do
   end
 
   defp code_bias_per_system(_other), do: {:error, {:invalid_option, :code_bias}}
+
+  # The rule for instants outside the UT1 table and the constants of the station tide, as the
+  # labels the native functions read.
+  @doc false
+  def rules(config) do
+    with {:ok, validity} <- validity_mode(Map.get(config, :validity, CoreDefaults.get(:time_tables, :validity))),
+         {:ok, constants} <- tide_constants(Map.get(config, :solid_earth_tide_constants, :conventions)),
+         do: {:ok, {validity, constants}}
+  end
+
+  @ssr_bias_keys [:code, :phase, :continuity]
+  @stated_bias_keys [:epoch_index, :satellite_id, :ambiguity_id, :code_bias_m, :phase_bias_m]
+
+  @doc false
+  def normalize_ssr_biases_option(unstated) when unstated in [nil, false], do: {:ok, nil}
+  def normalize_ssr_biases_option(true), do: stored_biases(%{})
+
+  def normalize_ssr_biases_option({:stated, [_ | _] = rows}) do
+    rows
+    |> Enum.reduce_while({:ok, []}, fn row, {:ok, acc} ->
+      case stated_bias(row) do
+        {:ok, term} -> {:cont, {:ok, [term | acc]}}
+        :error -> {:halt, {:error, {:invalid_option, :ssr_biases}}}
+      end
+    end)
+    |> case do
+      {:ok, terms} -> {:ok, Enum.reverse(terms)}
+      {:error, _} = error -> error
+    end
+  end
+
+  def normalize_ssr_biases_option([]), do: stored_biases(%{})
+
+  def normalize_ssr_biases_option(opts) when is_list(opts) do
+    if Keyword.keyword?(opts),
+      do: stored_biases(Map.new(opts)),
+      else: {:error, {:invalid_option, :ssr_biases}}
+  end
+
+  def normalize_ssr_biases_option(opts) when is_map(opts) and not is_struct(opts), do: stored_biases(opts)
+  def normalize_ssr_biases_option(_other), do: {:error, {:invalid_option, :ssr_biases}}
+
+  # The biases of an SSR store that an arc asks for: `{code?, phase?, [{ambiguity, signal, token}]}`.
+  @doc false
+  def stored_biases(opts) do
+    {default_code, default_phase} = NIF.precise_positioning_ssr_bias_options_default()
+
+    with {:ok, opts} <- known_bias_options(opts),
+         {:ok, code?} <- boolean_option(opts, :code, default_code),
+         {:ok, phase?} <- boolean_option(opts, :phase, default_phase),
+         {:ok, continuity} <- continuity_terms(Map.get(opts, :continuity, %{})),
+         :ok <- if(phase? or continuity == [], do: :ok, else: {:error, {:option_requires, :continuity, :phase}}) do
+      {:ok, {code?, phase?, continuity}}
+    end
+  end
+
+  defp known_bias_options(opts) do
+    with {:unknown, key} <- OptionKeys.only(opts, @ssr_bias_keys), do: {:error, {:invalid_option, key}}
+  end
+
+  defp continuity_terms(tokens) when is_map(tokens) and not is_struct(tokens) do
+    terms = Enum.map(tokens, &continuity_term/1)
+    if :error in terms, do: {:error, {:invalid_option, :continuity}}, else: {:ok, terms}
+  end
+
+  defp continuity_terms(_other), do: {:error, {:invalid_option, :continuity}}
+
+  defp continuity_term({{ambiguity_id, signal}, %{handle: handle} = token})
+       when is_binary(ambiguity_id) and is_binary(signal) and is_reference(handle), do: {ambiguity_id, signal, token}
+
+  defp continuity_term(_other), do: :error
+
+  defp stated_bias(%{epoch_index: index, satellite_id: satellite} = row)
+       when is_integer(index) and index >= 0 and is_binary(satellite) do
+    ambiguity_id = Map.get(row, :ambiguity_id) || satellite
+
+    with {:ok, row} <- OptionKeys.only(row, @stated_bias_keys),
+         true <- is_binary(ambiguity_id) and valid_satellite_id?(satellite),
+         {:ok, code_m} <- stated_metres(row[:code_bias_m]),
+         {:ok, phase_m} <- stated_metres(row[:phase_bias_m]),
+         false <- is_nil(code_m) and is_nil(phase_m) do
+      {:ok, {index, satellite, ambiguity_id, code_m, phase_m}}
+    else
+      _ -> :error
+    end
+  end
+
+  defp stated_bias(_other), do: :error
+
+  defp stated_metres(nil), do: {:ok, nil}
+  defp stated_metres(value), do: Numbers.finite_float(value, on_error: fn _ -> :ssr_biases end)
 
   @doc false
   def normalize_glonass_channel(nil), do: {:ok, nil}

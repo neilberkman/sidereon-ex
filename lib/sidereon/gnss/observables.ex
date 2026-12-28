@@ -1,16 +1,16 @@
 defmodule Sidereon.GNSS.Observables do
   @moduledoc """
   Predict the GNSS observables a receiver at a known ECEF position would see for
-  a satellite, from a precise (SP3) or broadcast ephemeris source.
+  a satellite, from any ephemeris source (`t:Sidereon.GNSS.EphemerisSource.t/0`).
 
   This is the forward model behind the question "is this measurement physically
   plausible?": given a receiver position, a satellite, and a receive epoch, it
-  computes the geometric range, the line-of-sight range rate, the L1 Doppler,
+  computes the geometric range, the line-of-sight range rate, the Doppler shift,
   the topocentric azimuth/elevation, the satellite clock offset, and the signal
-  transmit time. The Rust core evaluates the loaded SP3 or broadcast ephemeris
-  handle and applies standard textbook GNSS geometry; this module keeps only the
+  transmit time. The Rust core evaluates the ephemeris source and applies standard textbook GNSS geometry; this module keeps only the
   Elixir API shape and result mapping. It never solves the inverse
-  (positioning) problem.
+  (positioning) problem. An `Sidereon.GNSS.EphemerisSource.Function` runs in the
+  calling process, one call after the other.
 
   ## Algorithm (standard GNSS geometry)
 
@@ -38,8 +38,9 @@ defmodule Sidereon.GNSS.Observables do
     receiver (`v_rx = 0`) the range rate is the LOS projection
     `los . (v_sat - v_rx)`, which equals `d(range)/dt`.
 
-  * **Doppler (IS-GPS-200 L1 carrier).** `doppler_hz = -range_rate * f / c`
-    with the L1 carrier `f = 1575.42 MHz` and `c = 299792458 m/s`.
+  * **Doppler.** `doppler_hz = -range_rate * f / c` with `c = 299792458 m/s` and the
+    carrier `f` of `:carrier_hz`. No carrier is assumed: without one `doppler_hz` is
+    `nil`. `Sidereon.GNSS.Frequencies` has the carriers of the systems.
 
   ## Sign conventions
 
@@ -72,7 +73,7 @@ defmodule Sidereon.GNSS.Observables do
       %{
         geometric_range_m: float(),    # metres
         range_rate_m_s:    float(),    # d(range)/dt; negative = approaching
-        doppler_hz:        float(),    # = -range_rate * carrier / c; + = approaching
+        doppler_hz:        float() | nil,  # = -range_rate * carrier / c; nil without a carrier
         sat_clock_s:       float() | nil,  # source clock offset at transmit time
         sat_clock_relativity_s: float() | :not_applicable | :unavailable,
         single_frequency_group_delay_s: float() | nil,
@@ -89,16 +90,20 @@ defmodule Sidereon.GNSS.Observables do
 
   alias Sidereon.Constants, as: SidereonConstants
   alias Sidereon.CoreDefaults
-  alias Sidereon.GNSS.{Broadcast, PreciseEphemeris, SP3, Time}
   alias Sidereon.GNSS.Core.Types
+  alias Sidereon.GNSS.EphemerisSource
   alias Sidereon.GNSS.Ionosphere.SlantPolicy
   alias Sidereon.GNSS.PreciseEphemeris.Interpolant
-  alias Sidereon.GNSS.PreciseEphemeris.InterpolantArtifact
+  alias Sidereon.GNSS.PreciseEphemeris.StateBatch
+  alias Sidereon.GNSS.Time
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.NifCallback
   alias Sidereon.UtcDateTime
   alias Sidereon.Validation.{Numbers, Options, Terms}
   alias Sidereon.Validation.OptionKeys
+
+  require Sidereon.NifCallback
 
   @predict_keys [:carrier_hz, :extrapolate, :light_time, :sagnac]
   @emission_media_batch_keys [
@@ -118,7 +123,7 @@ defmodule Sidereon.GNSS.Observables do
   @type observables :: %{
           geometric_range_m: float(),
           range_rate_m_s: float(),
-          doppler_hz: float(),
+          doppler_hz: float() | nil,
           sat_clock_s: float() | nil,
           sat_clock_relativity_s: float() | :not_applicable | :unavailable,
           single_frequency_group_delay_s: float() | nil,
@@ -141,9 +146,6 @@ defmodule Sidereon.GNSS.Observables do
           range_m: float(),
           media: media_corrections()
         }
-
-  @type ephemeris_source ::
-          SP3.t() | Broadcast.t() | PreciseEphemeris.t() | Interpolant.t() | InterpolantArtifact.t()
 
   @typedoc "Structured error detail returned by the additive detailed prediction API."
   @type ionex_missing_nodes_detail :: %{
@@ -207,8 +209,8 @@ defmodule Sidereon.GNSS.Observables do
 
   ## Options
 
-    * `:carrier_hz` - carrier frequency for the Doppler, default the L1 carrier
-      `1575.42 MHz`.
+    * `:carrier_hz` - carrier frequency for the Doppler. Without it `doppler_hz` is
+      `nil`.
     * `:light_time` - apply the light-time / transmit-time correction, default
       `true`. When `false`, the satellite is evaluated at `epoch`.
     * `:sagnac` - apply the Sagnac / Earth-rotation correction, default `true`.
@@ -222,19 +224,13 @@ defmodule Sidereon.GNSS.Observables do
   satellite or a malformed satellite token) verbatim as
   `{:error, reason}`. Never raises.
   """
-  @spec predict(SP3.t() | Broadcast.t(), String.t(), vec3() | map(), NaiveDateTime.t(), keyword()) ::
+  @spec predict(EphemerisSource.t(), String.t(), vec3() | map(), NaiveDateTime.t(), keyword()) ::
           {:ok, observables()} | {:error, term()}
   @option_keys @predict_keys
   def predict(source, satellite_id, receiver_ecef, epoch, opts \\ [])
 
-  def predict(%SP3{} = source, satellite_id, receiver_ecef, %NaiveDateTime{} = epoch, opts)
-      when is_binary(satellite_id) do
-    do_predict(source, satellite_id, receiver_ecef, epoch, opts)
-  end
-
-  def predict(%Broadcast{} = source, satellite_id, receiver_ecef, %NaiveDateTime{} = epoch, opts)
-      when is_binary(satellite_id) do
-    do_predict(source, satellite_id, receiver_ecef, epoch, opts)
+  def predict(source, satellite_id, receiver_ecef, %NaiveDateTime{} = epoch, opts) when is_binary(satellite_id) do
+    do_predict(source, satellite_id, receiver_ecef, epoch, opts, false)
   end
 
   @doc """
@@ -244,96 +240,111 @@ defmodule Sidereon.GNSS.Observables do
   include the observable field and validation category or a nested core error
   detail map. The existing `predict/5` return values are unchanged.
   """
-  @spec predict_detailed(
-          SP3.t() | Broadcast.t(),
-          String.t(),
-          vec3() | map(),
-          NaiveDateTime.t(),
-          keyword()
-        ) :: {:ok, observables()} | {:error, prediction_error()}
+  @spec predict_detailed(EphemerisSource.t(), String.t(), vec3() | map(), NaiveDateTime.t(), keyword()) ::
+          {:ok, observables()} | {:error, prediction_error()}
   @option_keys @predict_keys
   def predict_detailed(source, satellite_id, receiver_ecef, epoch, opts \\ [])
 
-  def predict_detailed(%SP3{} = source, satellite_id, receiver_ecef, %NaiveDateTime{} = epoch, opts)
-      when is_binary(satellite_id), do: do_predict_detailed(source, satellite_id, receiver_ecef, epoch, opts)
-
-  def predict_detailed(%Broadcast{} = source, satellite_id, receiver_ecef, %NaiveDateTime{} = epoch, opts)
-      when is_binary(satellite_id), do: do_predict_detailed(source, satellite_id, receiver_ecef, epoch, opts)
-
-  defp do_predict_detailed(source, satellite_id, receiver_ecef, epoch, opts) do
-    carrier_hz = Keyword.get(opts, :carrier_hz, CoreDefaults.get(:predict, :carrier_hz))
-    light_time? = Keyword.get(opts, :light_time, CoreDefaults.get(:predict, :light_time))
-    sagnac? = Keyword.get(opts, :sagnac, CoreDefaults.get(:predict, :sagnac))
-
-    result =
-      with {:ok, receiver} <- Types.normalize_ecef(receiver_ecef),
-           {:ok, system_letter, prn} <- Types.parse_sat_id(satellite_id),
-           {:ok, extrapolate?} <- extrapolate_option(opts),
-           {:ok, raw} <-
-             core_predict_detailed(
-               source,
-               system_letter,
-               prn,
-               receiver,
-               epoch,
-               carrier_hz,
-               light_time?,
-               sagnac?,
-               extrapolate?
-             ) do
-        {:ok, to_observables_map(raw, epoch)}
-      end
-
-    case result do
-      {:error, %{family: _family, kind: _kind} = detail} -> {:error, detail}
-      {:error, reason} -> {:error, detailed_input_error(reason)}
-      other -> other
-    end
+  def predict_detailed(source, satellite_id, receiver_ecef, %NaiveDateTime{} = epoch, opts)
+      when is_binary(satellite_id) do
+    source |> do_predict(satellite_id, receiver_ecef, epoch, opts, true) |> detailed_error()
   end
 
-  defp do_predict(source, satellite_id, receiver_ecef, epoch, opts) do
-    carrier_hz = Keyword.get(opts, :carrier_hz, CoreDefaults.get(:predict, :carrier_hz))
-    light_time? = Keyword.get(opts, :light_time, CoreDefaults.get(:predict, :light_time))
-    sagnac? = Keyword.get(opts, :sagnac, CoreDefaults.get(:predict, :sagnac))
+  defp do_predict(source, satellite_id, receiver_ecef, epoch, opts, detailed?) do
+    with {:ok, source} <- EphemerisSource.to_nif_term(source),
+         {:ok, request} <- request(satellite_id, receiver_ecef, epoch),
+         {:ok, settings} <- prediction_settings(opts, detailed?),
+         {:ok, raw} <- NifCallback.call(NIF.observables_predict(source, request, settings)) do
+      {:ok, to_observables_map(raw, epoch)}
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :observables_predict)
+  end
 
+  # `{system_letter, prn, receiver, t_rx_j2000_s}` for the native calls.
+  defp request(satellite_id, receiver_ecef, epoch) do
     with {:ok, receiver} <- Types.normalize_ecef(receiver_ecef),
          {:ok, system_letter, prn} <- Types.parse_sat_id(satellite_id),
-         {:ok, extrapolate?} <- extrapolate_option(opts),
-         {:ok, result} <-
-           core_predict(
-             source,
-             system_letter,
-             prn,
-             receiver,
-             epoch,
-             carrier_hz,
-             light_time?,
-             sagnac?,
-             extrapolate?
-           ) do
-      {:ok, to_observables_map(result, epoch)}
+         {:ok, t_rx_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch),
+         do: {:ok, {system_letter, prn, receiver, t_rx_j2000_s}}
+  end
+
+  defp prediction_settings(opts, detailed?) do
+    flags = Map.new([:light_time, :sagnac, :extrapolate], &{&1, CoreDefaults.get(:predict, &1)})
+
+    with {:ok, carrier_hz} <- carrier(opts),
+         {:ok, flags} <- flags(opts, flags) do
+      {:ok, Map.merge(flags, %{carrier_hz: carrier_hz, detailed: detailed?})}
     end
   end
 
+  # No carrier is assumed, since that of a signal depends on its system and band.
+  defp carrier(opts) do
+    Numbers.optional_finite_float(Keyword.get(opts, :carrier_hz),
+      on_error: fn _ -> {:invalid_option, :carrier_hz} end
+    )
+  end
+
+  defp flags(opts, defaults) do
+    Enum.reduce_while(defaults, {:ok, %{}}, fn {key, default}, {:ok, flags} ->
+      case Terms.boolean(Keyword.get(opts, key, default), fn _ -> {:invalid_option, key} end) do
+        {:ok, flag} -> {:cont, {:ok, Map.put(flags, key, flag)}}
+        error -> {:halt, error}
+      end
+    end)
+  end
+
+  defp detailed_error({:error, %{family: _family, kind: _kind}} = error), do: error
+  defp detailed_error({:error, reason}), do: {:error, detailed_input_error(reason)}
+  defp detailed_error(result), do: result
+
   @doc """
-  Predict observables for every satellite in the product, seen from `receiver_ecef`.
+  Predict observables for every satellite of the source, seen from `receiver_ecef`.
 
   Returns a map `satellite_id => {:ok, observables} | {:error, reason}`, so one
-  satellite failing (e.g. no estimate at this epoch) does not sink the batch.
-  Options are the same as `predict/5`.
+  satellite failing (e.g. no estimate at this epoch) does not sink the batch, or
+  `{:error, reason}` for a source or an option that is refused.
+
+  ## Options
+
+  Those of `predict/5`, and
+
+    * `:satellites` - the satellites to predict, default all that the source has records
+      of. A function of the caller lists none, so they are required for it, else
+      `{:error, {:missing_field, :satellites}}`. An empty list is refused.
   """
-  @spec predict_all(SP3.t(), vec3() | map(), NaiveDateTime.t(), keyword()) ::
-          %{optional(String.t()) => {:ok, observables()} | {:error, term()}}
-  def predict_all(%SP3{} = sp3, receiver_ecef, %NaiveDateTime{} = epoch, opts \\ []) do
-    sp3
-    |> SP3.satellite_ids()
-    |> Map.new(fn sat_id -> {sat_id, predict(sp3, sat_id, receiver_ecef, epoch, opts)} end)
+  @spec predict_all(EphemerisSource.t(), vec3() | map(), NaiveDateTime.t(), keyword()) ::
+          %{optional(String.t()) => {:ok, observables()} | {:error, term()}} | {:error, term()}
+  @option_keys [:satellites | @predict_keys]
+  def predict_all(source, receiver_ecef, %NaiveDateTime{} = epoch, opts \\ []) do
+    {satellites, opts} = Keyword.pop(opts, :satellites)
+
+    with {:ok, term} <- EphemerisSource.to_nif_term(source),
+         {:ok, _settings} <- prediction_settings(opts, false),
+         {:ok, satellites} <- satellites(term, satellites) do
+      requests = Enum.map(satellites, &{&1, receiver_ecef, epoch})
+      satellites |> Enum.zip(predict_batch(source, requests, opts)) |> Map.new()
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :ephemeris_source_satellites)
   end
+
+  defp satellites(source, nil) do
+    case NifCallback.call(NIF.ephemeris_source_satellites(source)) do
+      nil -> {:error, {:missing_field, :satellites}}
+      satellites -> {:ok, satellites}
+    end
+  end
+
+  defp satellites(_source, [_ | _] = satellites) do
+    if Enum.all?(satellites, &is_binary/1), do: {:ok, satellites}, else: {:error, {:invalid_option, :satellites}}
+  end
+
+  defp satellites(_source, _other), do: {:error, {:invalid_option, :satellites}}
 
   @doc """
   Predict observables for many `{satellite_id, receiver_ecef, epoch}` requests
-  against one loaded ephemeris source (`SP3`, `Broadcast`, `PreciseEphemeris`,
-  `Interpolant`, or `InterpolantArtifact`) in a single NIF call.
+  against one ephemeris source in a single NIF call.
 
   Each request is fully independent (its own satellite, receiver, and epoch), so
   one batch can mix many satellites, receivers, and epochs. The result list is
@@ -343,98 +354,39 @@ defmodule Sidereon.GNSS.Observables do
 
   ## Options
 
-    * `:carrier_hz` - carrier frequency for Doppler (default GPS L1)
-    * `:light_time` - boolean (default `true`)
-    * `:sagnac` - boolean (default `true`)
-    * `:extrapolate` - as for `predict/5`, default `false`
+    * `:carrier_hz`, `:light_time`, `:sagnac`, `:extrapolate` - as for `predict/5`
     * `:parallel` - boolean (default `true`); parallel execution matches serial
-      execution bit for bit.
+      execution bit for bit. SBAS corrections and functions of the caller are
+      evaluated by one thread in either case.
   """
-  @spec predict_batch(ephemeris_source(), [{String.t(), vec3() | map(), NaiveDateTime.t() | DateTime.t()}], keyword()) ::
+  @spec predict_batch(EphemerisSource.t(), [{String.t(), vec3() | map(), NaiveDateTime.t() | DateTime.t()}], keyword()) ::
           [{:ok, observables()} | {:error, term()}]
-  def predict_batch(source, requests, opts \\ [])
-
-  def predict_batch(%SP3{handle: handle} = source, requests, opts) when is_list(requests) do
-    case validate_batch_options(opts) do
-      {:ok, %{parallel: true}} ->
-        do_generic_predict_batch(source, requests, opts, false)
-
-      {:ok, %{carrier_hz: carrier_hz, light_time: light_time?, sagnac: sagnac?, extrapolate: extrapolate?}} ->
-        prepared = Enum.map(requests, &prepare_batch_request/1)
-        nif_requests = for {:ok, {tuple, _epoch}} <- prepared, do: tuple
-
-        nif_results =
-          case nif_requests do
-            [] -> []
-            _ -> NIF.sp3_predict_batch(handle, nif_requests, carrier_hz, light_time?, sagnac?, extrapolate?)
-          end
-
-        stitch_batch(prepared, nif_results)
-
-      {:error, _} = err ->
-        Enum.map(requests, fn _ -> err end)
-    end
-  rescue
-    e in ErlangError ->
-      error = NifCall.error(e, __STACKTRACE__, :sp3_predict_batch)
-      Enum.map(requests, fn _ -> error end)
-  end
-
-  def predict_batch(source, requests, opts) when is_list(requests) do
-    do_generic_predict_batch(source, requests, opts, false)
+  def predict_batch(source, requests, opts \\ []) when is_list(requests) do
+    do_predict_batch(source, requests, opts, false)
   end
 
   @doc "Predict a request batch with one structured result per original request."
   @spec predict_batch_detailed(
-          ephemeris_source(),
+          EphemerisSource.t(),
           [{String.t(), vec3() | map(), NaiveDateTime.t() | DateTime.t()}],
           keyword()
         ) :: [{:ok, observables()} | {:error, prediction_error()}]
-  def predict_batch_detailed(source, requests, opts \\ [])
-
-  def predict_batch_detailed(%SP3{handle: handle} = source, requests, opts) when is_list(requests) do
-    case validate_batch_options(opts) do
-      {:ok, %{parallel: true}} ->
-        do_generic_predict_batch(source, requests, opts, true)
-
-      {:ok, %{carrier_hz: carrier_hz, light_time: light_time?, sagnac: sagnac?, extrapolate: extrapolate?}} ->
-        prepared = Enum.map(requests, &prepare_batch_request/1)
-        nif_requests = for {:ok, {tuple, _epoch}} <- prepared, do: tuple
-
-        nif_results =
-          case nif_requests do
-            [] -> []
-            _ -> NIF.sp3_predict_batch_detailed(handle, nif_requests, carrier_hz, light_time?, sagnac?, extrapolate?)
-          end
-
-        stitch_batch_detailed(prepared, nif_results)
-
-      {:error, reason} ->
-        detail = detailed_input_error(reason)
-        Enum.map(requests, fn _ -> {:error, detail} end)
-    end
-  rescue
-    e in ErlangError ->
-      detail = detailed_input_error(NifCall.error(e, __STACKTRACE__, :sp3_predict_batch_detailed))
-      Enum.map(requests, fn _ -> {:error, detail} end)
-  end
-
-  def predict_batch_detailed(source, requests, opts) when is_list(requests) do
-    do_generic_predict_batch(source, requests, opts, true)
+  def predict_batch_detailed(source, requests, opts \\ []) when is_list(requests) do
+    do_predict_batch(source, requests, opts, true)
   end
 
   @doc """
   Predict observables together with neutral-atmosphere (troposphere) and
   ionosphere media delays for one request.
 
-  Supports `%SP3{}`, `%Broadcast{}`, `%PreciseEphemeris{}`, `%Interpolant{}`,
-  and `%InterpolantArtifact{}` sources. Returns `{:ok, %{prediction: ...,
+  `source` is any ephemeris source. Returns `{:ok, %{prediction: ...,
   range_m: ..., media: %{troposphere_m: ..., ionosphere_m: ..., total_m: ...}}}`
   or `{:error, reason}`.
 
   ## Options
 
-    * `:carrier_hz` - carrier frequency in Hz (default GPS L1)
+    * `:carrier_hz` - carrier frequency in Hz, for the Doppler shift and for the
+      ionosphere, which requires it: `{:error, {:missing_field, :carrier_hz}}`
     * `:light_time` - boolean (default `true`)
     * `:sagnac` - boolean (default `true`)
     * `:extrapolate` - predict from an extrapolated state of a precise source, default
@@ -452,7 +404,7 @@ defmodule Sidereon.GNSS.Observables do
       `{:ionex, handle}`, or `{:ionex_with_policy, handle, policy}`
   """
   @spec predict_with_media(
-          ephemeris_source(),
+          EphemerisSource.t(),
           String.t(),
           vec3() | map(),
           NaiveDateTime.t() | DateTime.t(),
@@ -464,7 +416,7 @@ defmodule Sidereon.GNSS.Observables do
 
   @doc "Detailed sibling of `predict_with_media/5` returning structured core error maps."
   @spec predict_with_media_detailed(
-          ephemeris_source(),
+          EphemerisSource.t(),
           String.t(),
           vec3() | map(),
           NaiveDateTime.t() | DateTime.t(),
@@ -476,16 +428,16 @@ defmodule Sidereon.GNSS.Observables do
 
   @doc """
   Predict media-corrected observables for many `{satellite_id, receiver_ecef,
-  epoch}` requests against one loaded ephemeris source in a single NIF call.
+  epoch}` requests against one ephemeris source in a single NIF call.
 
-  Accepts all options of `predict_with_media/5` (except `:extrapolate`) plus
+  Accepts all options of `predict_with_media/5` plus
   `:parallel` (boolean, default `true`). Returns `{:ok, rows}` where `rows` is
   index-aligned with `requests` (`{:ok, media_observables()}` or
   `{:error, reason}` per request), or `{:error, reason}` on invalid call-level
   arguments or options.
   """
   @spec predict_batch_with_media(
-          ephemeris_source(),
+          EphemerisSource.t(),
           [{String.t(), vec3() | map(), NaiveDateTime.t() | DateTime.t()}],
           keyword()
         ) :: {:ok, [{:ok, media_observables()} | {:error, term()}]} | {:error, term()}
@@ -495,7 +447,7 @@ defmodule Sidereon.GNSS.Observables do
 
   @doc "Detailed sibling of `predict_batch_with_media/3` returning structured error maps per failed row."
   @spec predict_batch_with_media_detailed(
-          ephemeris_source(),
+          EphemerisSource.t(),
           [{String.t(), vec3() | map(), NaiveDateTime.t() | DateTime.t()}],
           keyword()
         ) :: {:ok, [{:ok, media_observables()} | {:error, prediction_error()}]} | {:error, term()}
@@ -505,17 +457,14 @@ defmodule Sidereon.GNSS.Observables do
 
   # Normalize one batch request into the NIF tuple plus the epoch (kept for the
   # transmit-time reconstruction), or surface the per-request error.
-  defp prepare_batch_request({satellite_id, receiver_ecef, epoch})
-       when is_binary(satellite_id) and (is_struct(epoch, NaiveDateTime) or is_struct(epoch, DateTime)) do
+  defp prepare_request({satellite_id, receiver_ecef, epoch}) when is_binary(satellite_id) do
     with {:ok, receiver} <- validate_receiver_finite(receiver_ecef),
-         {:ok, system_letter, prn} <- Types.parse_sat_id(satellite_id),
          {:ok, naive_epoch} <- normalize_epoch_naive(epoch),
-         {:ok, {jd_whole, jd_fraction}} <- Time.epoch_to_split_jd(naive_epoch) do
-      {:ok, {{system_letter, prn, jd_whole, jd_fraction, receiver}, naive_epoch}}
-    end
+         {:ok, request} <- request(satellite_id, receiver, naive_epoch),
+         do: {:ok, {request, naive_epoch}}
   end
 
-  defp prepare_batch_request(_request), do: {:error, :invalid_request}
+  defp prepare_request(_request), do: {:error, :invalid_request}
 
   # Walk the prepared requests, consuming one core result per valid request so
   # the returned list stays index-aligned with the input.
@@ -555,6 +504,8 @@ defmodule Sidereon.GNSS.Observables do
 
   @type range_result :: %{
           geometric_range_m: float(),
+          range_m: float(),
+          media: media_corrections(),
           sat_clock_s: float() | nil,
           transmit_time_j2000_s: float(),
           sat_pos_ecef_m: vec3()
@@ -583,12 +534,10 @@ defmodule Sidereon.GNSS.Observables do
         }
 
   @doc """
-  Predict geometry-only ranges for many `{satellite_id, receiver_ecef, t_rx_j2000_s}`
-  requests against one precise-ephemeris source in a single NIF call.
+  Predict ranges for many `{satellite_id, receiver_ecef, t_rx_j2000_s}` requests
+  against one ephemeris source in a single NIF call.
 
-  `source` is a loaded `Sidereon.GNSS.SP3` product, a
-  `Sidereon.GNSS.PreciseEphemeris` sample-built source, or a
-  `Sidereon.GNSS.PreciseEphemeris.Interpolant` cached source. Each request
+  `source` is any ephemeris source. Each request
   carries its own satellite token, static receiver ECEF position
   (`{x_m, y_m, z_m}` or `%{x_m: _, y_m: _, z_m: _}`), and receive epoch as
   **seconds since J2000 in the source's own time scale**.
@@ -599,6 +548,8 @@ defmodule Sidereon.GNSS.Observables do
 
       %{
         geometric_range_m:      float(),         # metres, after light-time + Sagnac
+        range_m:                float(),         # with the media delays that are stated
+        media:                  %{troposphere_m: float(), ionosphere_m: float(), total_m: float()},
         sat_clock_s:            float() | nil,   # satellite clock at transmit time
         transmit_time_j2000_s:  float(),         # transmit epoch, seconds since J2000
         sat_pos_ecef_m:         {float(), float(), float()}  # Sagnac-transported sat position
@@ -614,29 +565,189 @@ defmodule Sidereon.GNSS.Observables do
       `true`. When `false`, the satellite is evaluated at the receive epoch.
     * `:sagnac` - apply the Sagnac / Earth-rotation correction, default `true`.
     * `:extrapolate` - as for `predict/5`, default `false`.
+    * `:troposphere`, `:ionosphere` - the delays that `range_m` holds, as for
+      `predict_with_media/5`, default none: `range_m` is then `geometric_range_m`.
+    * `:carrier_hz` - the carrier for the ionosphere, required with it and refused
+      without it.
   """
   @spec predict_ranges(
-          SP3.t() | PreciseEphemeris.t() | Interpolant.t() | InterpolantArtifact.t(),
+          EphemerisSource.t(),
           [range_request()],
           keyword()
         ) ::
           {:ok, [range_result()]} | {:error, term()}
-  @option_keys [:extrapolate, :light_time, :sagnac]
+  @option_keys [:ionosphere, :troposphere | @predict_keys]
   def predict_ranges(source, requests, opts \\ []) when is_list(requests) do
-    light_time? = Keyword.get(opts, :light_time, CoreDefaults.get(:predict, :light_time))
-    sagnac? = Keyword.get(opts, :sagnac, CoreDefaults.get(:predict, :sagnac))
-
-    with {:ok, handle} <- source_handle(source),
-         {:ok, extrapolate?} <- extrapolate_option(opts),
-         {:ok, nif_requests} <- prepare_range_requests(requests) do
-      case NIF.predict_ranges_batch(handle, nif_requests, light_time?, sagnac?, extrapolate?) do
-        {:ok, rows} -> {:ok, Enum.map(rows, &to_range_map/1)}
-        {:error, _} = err -> err
-        other -> {:error, other}
-      end
+    with {:ok, source} <- EphemerisSource.to_nif_term(source),
+         {:ok, settings} <- prediction_settings(opts, false),
+         {:ok, troposphere, ionosphere} <- media_terms(opts),
+         :ok <- if(ionosphere, do: :ok, else: OptionKeys.needs(opts, [:carrier_hz], :ionosphere)),
+         {:ok, requests} <- prepare_range_requests(requests),
+         {:ok, rows} <-
+           NifCallback.call(NIF.observables_predict_ranges(source, requests, settings, troposphere, ionosphere)) do
+      {:ok, Enum.map(rows, &to_range_map/1)}
     end
   rescue
-    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :predict_ranges_batch)
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :observables_predict_ranges)
+  end
+
+  @typedoc """
+  The state of a satellite at the transmission of a signal. `transmit_position_ecef_m` is
+  in the Earth-fixed frame of the transmission, `position_ecef_m` and `velocity_m_s` in that
+  of the reception where the Sagnac correction rotates them.
+  """
+  @type transmit_state :: %{
+          transmit_time_j2000_s: float(),
+          signal_flight_time_s: float(),
+          transmit_offset_us: integer(),
+          clock_s: float() | nil,
+          geometric_range_m: float(),
+          transmit_position_ecef_m: vec3(),
+          position_ecef_m: vec3(),
+          velocity_m_s: vec3(),
+          los_unit: vec3()
+        }
+
+  @doc """
+  The state of `satellite_id` at the transmission of the signal that a receiver at
+  `receiver_ecef` receives at `epoch`.
+
+  This is what `predict/5` computes its values from: the light time is iterated, and the
+  position and the velocity are rotated into the Earth-fixed frame of the reception.
+  `epoch` is a `NaiveDateTime` in the time scale of the source. For a satellite with a
+  measured pseudorange see `pseudorange_transmit_state/6`.
+
+  ## Options
+
+    * `:light_time`, `:sagnac`, `:extrapolate` - as for `predict/5`.
+  """
+  @spec transmit_state(EphemerisSource.t(), String.t(), vec3() | map(), NaiveDateTime.t(), keyword()) ::
+          {:ok, transmit_state()} | {:error, term()}
+  @option_keys [:extrapolate, :light_time, :sagnac]
+  def transmit_state(source, satellite_id, receiver_ecef, %NaiveDateTime{} = epoch, opts \\ [])
+      when is_binary(satellite_id) do
+    with {:ok, source} <- EphemerisSource.to_nif_term(source),
+         {:ok, request} <- request(satellite_id, receiver_ecef, epoch),
+         {:ok, settings} <- prediction_settings(opts, false),
+         {:ok, raw} <- NifCallback.call(NIF.observables_transmit_state(source, request, settings)) do
+      {:ok, to_transmit_state(raw)}
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :observables_transmit_state)
+  end
+
+  @doc """
+  The state of `satellite_id` at the transmission epoch of its pseudorange
+  `pseudorange_m`, time-tagged `epoch` by a receiver at `receiver_ecef`.
+
+  The epoch and the range are those of `pseudorange_transmit_geometry/6`: the position
+  and the velocity are in the Earth-fixed frame of the transmission and not rotated, so
+  `position_ecef_m` equals `transmit_position_ecef_m`, and the range holds the Sagnac term.
+  `signal_flight_time_s` holds the clock offsets of the receiver and the satellite.
+
+  ## Options
+
+    * `:sagnac`, `:extrapolate` - as for `pseudorange_transmit_geometry/6`.
+  """
+  @spec pseudorange_transmit_state(
+          EphemerisSource.t(),
+          String.t(),
+          vec3() | map(),
+          NaiveDateTime.t(),
+          number(),
+          keyword()
+        ) :: {:ok, transmit_state()} | {:error, term()}
+  @option_keys [:extrapolate, :sagnac]
+  def pseudorange_transmit_state(source, satellite_id, receiver_ecef, epoch, pseudorange_m, opts \\ [])
+
+  def pseudorange_transmit_state(source, satellite_id, receiver_ecef, %NaiveDateTime{} = epoch, pseudorange_m, opts)
+      when is_binary(satellite_id) do
+    with {:ok, source} <- EphemerisSource.to_nif_term(source),
+         {:ok, request} <- request(satellite_id, receiver_ecef, epoch),
+         {:ok, pseudorange_m} <- Numbers.finite_float(pseudorange_m, on_error: fn _ -> :invalid_pseudorange end),
+         {:ok, settings} <- prediction_settings(opts, false),
+         {:ok, raw} <-
+           NifCallback.call(NIF.observables_pseudorange_transmit_state(source, request, pseudorange_m, settings)) do
+      {:ok, to_transmit_state(raw)}
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :observables_pseudorange_transmit_state)
+  end
+
+  defp to_transmit_state({{t_tx, flight_time, offset_us, clock, range}, transmit_position, position, velocity, los}) do
+    %{
+      transmit_time_j2000_s: t_tx,
+      signal_flight_time_s: flight_time,
+      transmit_offset_us: offset_us,
+      clock_s: clock,
+      geometric_range_m: range,
+      transmit_position_ecef_m: transmit_position,
+      position_ecef_m: position,
+      velocity_m_s: velocity,
+      los_unit: los
+    }
+  end
+
+  @doc """
+  The states of satellites at given epochs, without a receiver.
+
+  `epochs_j2000_s` is a list with one epoch for each satellite, or one number for all of
+  them, in seconds since J2000 of the time scale of the source. The returned
+  `Sidereon.GNSS.PreciseEphemeris.StateBatch` has one entry for each satellite, so one
+  without a state does not sink the batch.
+
+  ## Options
+
+    * `:extrapolate` - evaluate an epoch outside the records that a precise source has of
+      the satellite, up to 900 s, default `false`: the entry is a gap.
+  """
+  @spec states(EphemerisSource.t(), [String.t()], [number()] | number(), keyword()) ::
+          {:ok, StateBatch.t()} | {:error, term()}
+  @option_keys [:extrapolate]
+  def states(source, satellites, epochs_j2000_s, opts \\ [])
+
+  def states(source, satellites, epoch_j2000_s, opts) when is_list(satellites) and is_number(epoch_j2000_s),
+    do: Interpolant.states_at_shared_j2000_s(source, satellites, epoch_j2000_s, opts)
+
+  def states(source, satellites, epochs_j2000_s, opts) when is_list(satellites) and is_list(epochs_j2000_s),
+    do: Interpolant.states_at_j2000_s(source, satellites, epochs_j2000_s, opts)
+
+  @doc """
+  The troposphere and ionosphere delays of a signal from a direction, in metres.
+
+  `receiver` is `{latitude_rad, longitude_rad, height_m}` on the WGS 84 ellipsoid,
+  `direction` is `{azimuth_rad, elevation_rad}` and `epoch` the `NaiveDateTime` of the
+  reception. This is the correction of `predict_with_media/5` without a satellite.
+
+  ## Options
+
+    * `:troposphere`, `:ionosphere` - as for `predict_with_media/5`. At least one of them
+      is stated, else `{:error, {:missing_field, :troposphere}}`; a delay that is not
+      stated is `0.0`.
+    * `:carrier_hz` - the carrier for the ionosphere, required with it and refused
+      without it.
+  """
+  @spec media_corrections(
+          {number(), number(), number()},
+          {number(), number()},
+          NaiveDateTime.t(),
+          keyword()
+        ) :: {:ok, media_corrections()} | {:error, term()}
+  @option_keys [:carrier_hz, :ionosphere, :troposphere]
+  def media_corrections(receiver, direction, %NaiveDateTime{} = epoch, opts \\ []) do
+    with {:ok, receiver} <- Numbers.finite_vec3(receiver, on_error: fn _ -> :invalid_receiver end),
+         {:ok, {azimuth, elevation}} <- Numbers.finite_pair(direction, on_error: fn _ -> :invalid_direction end),
+         {:ok, t_rx} <- Time.epoch_to_j2000_seconds_fractional(epoch),
+         {:ok, carrier_hz} <- carrier(opts),
+         {:ok, troposphere, ionosphere} <- media_terms(opts),
+         :ok <- if(ionosphere, do: :ok, else: OptionKeys.needs(opts, [:carrier_hz], :ionosphere)),
+         :ok <- if(troposphere || ionosphere, do: :ok, else: {:error, {:missing_field, :troposphere}}),
+         {:ok, media} <-
+           NIF.observables_media_corrections(receiver, elevation, azimuth, t_rx, carrier_hz, troposphere, ionosphere) do
+      {:ok, to_media_map(media)}
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :observables_media_corrections)
   end
 
   @typedoc """
@@ -677,8 +788,7 @@ defmodule Sidereon.GNSS.Observables do
   terms a single-frequency model applies to `sat_clock_s` at the transmission
   epoch, as in `predict/5`.
 
-  `source` is an SP3 product, a broadcast store, a precise-sample source or a
-  precise interpolant. `pseudorange_m` has to be a positive finite distance.
+  `source` is any ephemeris source. `pseudorange_m` has to be a positive finite distance.
 
   ## Options
 
@@ -687,7 +797,7 @@ defmodule Sidereon.GNSS.Observables do
       source, default `false`: `{:error, :outside_coverage}`.
   """
   @spec pseudorange_transmit_geometry(
-          SP3.t() | Broadcast.t() | PreciseEphemeris.t() | Interpolant.t() | InterpolantArtifact.t(),
+          EphemerisSource.t(),
           String.t(),
           {number(), number(), number()} | %{x_m: number(), y_m: number(), z_m: number()},
           NaiveDateTime.t(),
@@ -697,33 +807,18 @@ defmodule Sidereon.GNSS.Observables do
   @option_keys [:extrapolate, :sagnac]
   def pseudorange_transmit_geometry(source, satellite_id, receiver_ecef, epoch, pseudorange_m, opts \\ [])
       when is_number(pseudorange_m) do
-    sagnac? = Keyword.get(opts, :sagnac, CoreDefaults.get(:predict, :sagnac))
-
-    with {:ok, handle} <- placement_source_handle(source),
-         {:ok, receiver} <- Types.normalize_ecef(receiver_ecef),
-         {:ok, system_letter, prn} <- Types.parse_sat_id(satellite_id),
-         {:ok, extrapolate?} <- extrapolate_option(opts),
-         {:ok, t_rx_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch) do
-      case NIF.observables_pseudorange_transmit_geometry(
-             handle,
-             system_letter,
-             prn,
-             receiver,
-             t_rx_j2000_s,
-             pseudorange_m / 1.0,
-             sagnac?,
-             extrapolate?
+    with {:ok, source} <- EphemerisSource.to_nif_term(source),
+         {:ok, request} <- request(satellite_id, receiver_ecef, epoch),
+         {:ok, settings} <- prediction_settings(opts, false),
+         {:ok, raw} <-
+           NifCallback.call(
+             NIF.observables_pseudorange_transmit_geometry(source, request, pseudorange_m / 1.0, settings)
            ) do
-        {:ok, result} -> {:ok, to_pseudorange_geometry(result)}
-        {:error, _} = err -> err
-      end
+      {:ok, to_pseudorange_geometry(raw)}
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :observables_pseudorange_transmit_geometry)
   end
-
-  defp placement_source_handle(%Broadcast{handle: handle}), do: {:ok, handle}
-  defp placement_source_handle(source), do: source_handle(source)
 
   defp to_pseudorange_geometry(
          {[
@@ -753,12 +848,6 @@ defmodule Sidereon.GNSS.Observables do
     }
   end
 
-  defp source_handle(%SP3{handle: handle}), do: {:ok, handle}
-  defp source_handle(%PreciseEphemeris{handle: handle}), do: {:ok, handle}
-  defp source_handle(%Interpolant{handle: handle}), do: {:ok, handle}
-  defp source_handle(%InterpolantArtifact{interpolant: %Interpolant{handle: handle}}), do: {:ok, handle}
-  defp source_handle(_source), do: {:error, :invalid_source}
-
   defp prepare_range_requests(requests) do
     requests
     |> Enum.reduce_while({:ok, []}, fn request, {:ok, acc} ->
@@ -783,9 +872,11 @@ defmodule Sidereon.GNSS.Observables do
 
   defp prepare_range_request(_request), do: {:error, :invalid_request}
 
-  defp to_range_map({geometric_range_m, sat_clock_s, transmit_time_j2000_s, sat_pos_ecef_m}) do
+  defp to_range_map({{geometric_range_m, sat_clock_s, transmit_time_j2000_s, sat_pos_ecef_m}, range_m, media}) do
     %{
       geometric_range_m: geometric_range_m,
+      range_m: range_m,
+      media: to_media_map(media),
       sat_clock_s: sat_clock_s,
       transmit_time_j2000_s: transmit_time_j2000_s,
       sat_pos_ecef_m: sat_pos_ecef_m
@@ -795,10 +886,8 @@ defmodule Sidereon.GNSS.Observables do
   @doc """
   Predict emission-epoch satellite states and media delays in one batch call.
 
-  Each request is `{satellite_id, emission_epoch_j2000_s}`. The source is a
-  parsed SP3 product, a sample-built precise source, or any
-  `Sidereon.GNSS.PreciseEphemeris.Interpolant`, including one opened from
-  artifact bytes. The output is a map of index-aligned arrays:
+  Each request is `{satellite_id, emission_epoch_j2000_s}`, and `source` is any
+  ephemeris source. The output is a map of index-aligned arrays:
 
       %{
         positions_ecef_m: [vec3() | nil],
@@ -811,8 +900,8 @@ defmodule Sidereon.GNSS.Observables do
 
   Options:
 
-    * `:carrier_hz` - carrier frequency for ionospheric group delay, default
-      GPS L1.
+    * `:carrier_hz` - carrier frequency for ionospheric group delay, required with
+      `:ionosphere`.
     * `:troposphere` - `false`, `nil`, `true`, or a keyword list / map with
       `:pressure_hpa`, `:temperature_k`, `:relative_humidity`, and `:mapping`
       (`:niell` default, or `{:vmf1, ah, aw}`). When `troposphere: true`,
@@ -833,7 +922,7 @@ defmodule Sidereon.GNSS.Observables do
       satellite, default `false`: the row is a gap.
   """
   @spec emission_media_batch(
-          SP3.t() | PreciseEphemeris.t() | Interpolant.t() | InterpolantArtifact.t(),
+          EphemerisSource.t(),
           [emission_media_request()],
           vec3() | map(),
           keyword()
@@ -848,7 +937,7 @@ defmodule Sidereon.GNSS.Observables do
   `element_errors`. The legacy API keeps its existing error representation.
   """
   @spec emission_media_batch_detailed(
-          SP3.t() | PreciseEphemeris.t() | Interpolant.t() | InterpolantArtifact.t(),
+          EphemerisSource.t(),
           [emission_media_request()],
           vec3() | map(),
           keyword()
@@ -859,47 +948,27 @@ defmodule Sidereon.GNSS.Observables do
   end
 
   defp do_emission_media_batch(source, requests, receiver_ecef, opts, detailed?) do
-    with {:ok, handle} <- source_handle(source),
-         {:ok, nif_requests} <- prepare_emission_requests(requests),
+    with {:ok, source} <- EphemerisSource.to_nif_term(source),
+         {:ok, requests} <- prepare_emission_requests(requests),
          {:ok, receiver} <- Types.normalize_ecef(receiver_ecef),
-         {:ok, carrier_hz} <-
-           emission_number(Keyword.get(opts, :carrier_hz, CoreDefaults.get(:predict, :carrier_hz)), :carrier_hz),
+         {:ok, settings} <- prediction_settings(opts, detailed?),
          {:ok, troposphere} <- emission_troposphere(Keyword.get(opts, :troposphere, false), opts),
-         {:ok, ionosphere} <- emission_ionosphere(Keyword.get(opts, :ionosphere)),
-         carrier = [carrier_hz: CoreDefaults.get(:predict, :carrier_hz)],
-         :ok <- if(ionosphere, do: :ok, else: OptionKeys.needs(opts, carrier, :ionosphere)),
-         {:ok, extrapolate?} <- extrapolate_option(opts),
-         {:ok, min_elevation_rad} <- min_elevation_rad(Keyword.get(opts, :min_elevation_deg)) do
-      result =
-        if detailed? do
-          NIF.emission_media_batch_detailed(
-            handle,
-            nif_requests,
-            receiver,
-            carrier_hz / 1.0,
-            troposphere,
-            ionosphere,
-            min_elevation_rad,
-            extrapolate?
-          )
-        else
-          NIF.emission_media_batch(
-            handle,
-            nif_requests,
-            receiver,
-            carrier_hz / 1.0,
-            troposphere,
-            ionosphere,
-            min_elevation_rad,
-            extrapolate?
-          )
-        end
-
-      case result do
-        {:ok, tuple} -> {:ok, emission_media_map(tuple)}
-        {:error, _} = err -> err
-        other -> {:error, other}
-      end
+         {:ok, ionosphere} <- ionosphere_term(opts),
+         :ok <- if(ionosphere, do: :ok, else: OptionKeys.needs(opts, [:carrier_hz], :ionosphere)),
+         {:ok, min_elevation_rad} <- min_elevation_rad(Keyword.get(opts, :min_elevation_deg)),
+         {:ok, batch} <-
+           NifCallback.call(
+             NIF.emission_media_batch(
+               source,
+               requests,
+               receiver,
+               settings,
+               troposphere,
+               ionosphere,
+               min_elevation_rad
+             )
+           ) do
+      {:ok, emission_media_map(batch)}
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :emission_media_batch)
@@ -964,8 +1033,6 @@ defmodule Sidereon.GNSS.Observables do
     end
   end
 
-  defp emission_ionosphere(opt), do: validate_media_ionosphere(opt)
-
   defp min_elevation_rad(nil), do: {:ok, nil}
 
   defp min_elevation_rad(deg) when is_number(deg), do: {:ok, deg / 1.0 * :math.pi() / 180.0}
@@ -984,134 +1051,6 @@ defmodule Sidereon.GNSS.Observables do
       statuses: statuses,
       element_errors: element_errors
     }
-  end
-
-  defp core_predict(
-         %SP3{handle: handle},
-         system_letter,
-         prn,
-         receiver,
-         epoch,
-         carrier_hz,
-         light_time?,
-         sagnac?,
-         extrapolate?
-       ) do
-    with {:ok, {jd_whole, jd_fraction}} <- Time.epoch_to_split_jd(epoch) do
-      case NIF.sp3_observables(
-             handle,
-             system_letter,
-             prn,
-             jd_whole,
-             jd_fraction,
-             receiver,
-             carrier_hz,
-             light_time?,
-             sagnac?,
-             extrapolate?
-           ) do
-        {:ok, result} -> {:ok, result}
-        {:error, _} = err -> err
-        other -> {:error, other}
-      end
-    end
-  rescue
-    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sp3_observables)
-  end
-
-  defp core_predict(
-         %Broadcast{handle: handle},
-         system_letter,
-         prn,
-         receiver,
-         epoch,
-         carrier_hz,
-         light_time?,
-         sagnac?,
-         _extrapolate?
-       ) do
-    with {:ok, t_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch) do
-      case NIF.broadcast_observables(
-             handle,
-             system_letter,
-             prn,
-             t_j2000_s,
-             receiver,
-             carrier_hz,
-             light_time?,
-             sagnac?
-           ) do
-        {:ok, result} -> {:ok, result}
-        {:error, _} = err -> err
-        other -> {:error, other}
-      end
-    end
-  rescue
-    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_observables)
-  end
-
-  defp core_predict_detailed(
-         %SP3{handle: handle},
-         system_letter,
-         prn,
-         receiver,
-         epoch,
-         carrier_hz,
-         light_time?,
-         sagnac?,
-         extrapolate?
-       ) do
-    with {:ok, {jd_whole, jd_fraction}} <- Time.epoch_to_split_jd(epoch) do
-      case NIF.sp3_observables_detailed(
-             handle,
-             system_letter,
-             prn,
-             jd_whole,
-             jd_fraction,
-             receiver,
-             carrier_hz,
-             light_time?,
-             sagnac?,
-             extrapolate?
-           ) do
-        {:ok, result} -> {:ok, result}
-        {:error, _} = err -> err
-        other -> {:error, other}
-      end
-    end
-  rescue
-    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sp3_observables_detailed)
-  end
-
-  defp core_predict_detailed(
-         %Broadcast{handle: handle},
-         system_letter,
-         prn,
-         receiver,
-         epoch,
-         carrier_hz,
-         light_time?,
-         sagnac?,
-         _extrapolate?
-       ) do
-    with {:ok, t_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch) do
-      case NIF.broadcast_observables_detailed(
-             handle,
-             system_letter,
-             prn,
-             t_j2000_s,
-             receiver,
-             carrier_hz,
-             light_time?,
-             sagnac?
-           ) do
-        {:ok, result} -> {:ok, result}
-        {:error, _} = err -> err
-        other -> {:error, other}
-      end
-    end
-  rescue
-    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_observables_detailed)
   end
 
   defp detailed_input_error(reason) do
@@ -1172,96 +1111,45 @@ defmodule Sidereon.GNSS.Observables do
     }
   end
 
-  defp extrapolate_option(opts),
-    do:
-      Terms.boolean(Keyword.get(opts, :extrapolate, CoreDefaults.get(:predict, :extrapolate)), fn _ ->
-        {:invalid_option, :extrapolate}
-      end)
+  # --- Batch and media prediction helpers ------------------------------------
 
-  # --- Generic batch and media prediction helpers ---------------------------
+  defp do_predict_batch(source, requests, opts, detailed?) do
+    error = fn error -> if detailed?, do: detailed_error(error), else: error end
 
-  defp do_generic_predict_batch(source, requests, opts, detailed?) do
-    with {:ok, handle} <- placement_source_handle(source),
-         {:ok, parsed} <- validate_batch_options(opts) do
-      sp3? = match?(%SP3{}, source)
-      prepared = Enum.map(requests, &prepare_generic_batch_request(&1, sp3?))
-      nif_requests = for {:ok, {tuple, _epoch}} <- prepared, do: tuple
+    result =
+      with {:ok, source} <- EphemerisSource.to_nif_term(source),
+           {:ok, settings, parallel?} <- validate_batch_options(opts, detailed?) do
+        prepared = Enum.map(requests, &prepare_request/1)
+        nif_requests = for {:ok, {request, _epoch}} <- prepared, do: request
 
-      nif_results =
-        case nif_requests do
-          [] ->
-            []
-
-          _ ->
-            NIF.observables_predict_batch(
-              handle,
-              nif_requests,
-              parsed.carrier_hz,
-              parsed.light_time,
-              parsed.sagnac,
-              parsed.extrapolate,
-              parsed.parallel,
-              detailed?
-            )
+        case NifCallback.call(NIF.observables_predict_batch(source, nif_requests, settings, parallel?)) do
+          {:ok, results} when detailed? -> {:ok, stitch_batch_detailed(prepared, results)}
+          {:ok, results} -> {:ok, stitch_batch(prepared, results)}
+          {:error, _} -> {:error, {:invalid_argument, :observables_predict_batch}}
         end
-
-      case nif_results do
-        {:error, _refusal} -> refused_batch(requests, sp3?, detailed?)
-        results when detailed? -> stitch_batch_detailed(prepared, results)
-        results -> stitch_batch(prepared, results)
       end
-    else
-      {:error, reason} ->
-        err = if detailed?, do: {:error, detailed_input_error(reason)}, else: {:error, reason}
-        Enum.map(requests, fn _ -> err end)
+
+    # A refused source or option is the error of every request.
+    case result do
+      {:ok, rows} -> rows
+      refused -> Enum.map(requests, fn _ -> error.(refused) end)
     end
   rescue
     e in ErlangError ->
-      err = NifCall.error(e, __STACKTRACE__, :observables_predict_batch)
-      out = if detailed?, do: {:error, detailed_input_error(err)}, else: err
-      Enum.map(requests, fn _ -> out end)
-  end
-
-  # The native call refused the source: every request has the error of its batch call.
-  defp refused_batch(requests, sp3?, detailed?) do
-    call =
-      case {sp3?, detailed?} do
-        {true, true} -> :sp3_predict_batch_detailed
-        {true, false} -> :sp3_predict_batch
-        {false, _} -> :observables_predict_batch
-      end
-
-    error = {:error, {:invalid_argument, call}}
-    out = if detailed?, do: {:error, detailed_input_error(error)}, else: error
-    Enum.map(requests, fn _ -> out end)
+      refused = NifCall.error(e, __STACKTRACE__, :observables_predict_batch)
+      refused = if detailed?, do: detailed_error(refused), else: refused
+      Enum.map(requests, fn _ -> refused end)
   end
 
   defp do_predict_with_media(source, satellite_id, receiver_ecef, epoch, opts, detailed?) do
     result =
-      with {:ok, handle} <- placement_source_handle(source),
-           {:ok, sat_id} <- Terms.binary(satellite_id, fn _ -> {:bad_sat_id, satellite_id} end),
-           {:ok, system_letter, prn} <- Types.parse_sat_id(sat_id),
-           {:ok, receiver} <- validate_receiver_finite(receiver_ecef),
-           {:ok, naive_epoch} <- normalize_epoch_naive(epoch),
-           {:ok, parsed} <- validate_media_options(opts, false),
-           {:ok, epoch_term} <- encode_source_epoch(naive_epoch, match?(%SP3{}, source)) do
-        case NIF.observables_predict_with_media(
-               handle,
-               system_letter,
-               prn,
-               epoch_term,
-               receiver,
-               parsed.carrier_hz,
-               parsed.light_time,
-               parsed.sagnac,
-               parsed.extrapolate,
-               parsed.troposphere,
-               parsed.ionosphere,
-               detailed?
-             ) do
-          {:ok, raw_media} -> {:ok, to_media_observables_map(raw_media, naive_epoch)}
-          {:error, _} = err -> err
-        end
+      with {:ok, source} <- EphemerisSource.to_nif_term(source),
+           {:ok, satellite_id} <- Terms.binary(satellite_id, fn _ -> {:bad_sat_id, satellite_id} end),
+           {:ok, {request, epoch}} <- prepare_request({satellite_id, receiver_ecef, epoch}),
+           {:ok, settings, troposphere, ionosphere, _parallel?} <- validate_media_options(opts, false, detailed?),
+           {:ok, raw} <-
+             NifCallback.call(NIF.observables_predict_with_media(source, request, settings, troposphere, ionosphere)) do
+        {:ok, to_media_observables_map(raw, epoch)}
       end
 
     format_media_error(result, detailed?)
@@ -1272,57 +1160,29 @@ defmodule Sidereon.GNSS.Observables do
 
   defp do_predict_batch_with_media(source, requests, opts, detailed?) do
     result =
-      with {:ok, handle} <- placement_source_handle(source),
-           {:ok, req_list} <- Terms.list(requests, fn _ -> :invalid_requests end),
-           {:ok, parsed} <- validate_media_options(opts, true) do
-        sp3? = match?(%SP3{}, source)
-        prepared = Enum.map(req_list, &prepare_generic_batch_request(&1, sp3?))
-        nif_requests = for {:ok, {tuple, _epoch}} <- prepared, do: tuple
-
-        case NIF.observables_predict_batch_with_media(
-               handle,
-               nif_requests,
-               parsed.carrier_hz,
-               parsed.light_time,
-               parsed.sagnac,
-               parsed.extrapolate,
-               parsed.troposphere,
-               parsed.ionosphere,
-               parsed.parallel,
-               detailed?
+      with {:ok, source} <- EphemerisSource.to_nif_term(source),
+           {:ok, requests} <- Terms.list(requests, fn _ -> :invalid_requests end),
+           {:ok, settings, troposphere, ionosphere, parallel?} <- validate_media_options(opts, true, detailed?),
+           prepared = Enum.map(requests, &prepare_request/1),
+           nif_requests = for({:ok, {request, _epoch}} <- prepared, do: request),
+           {:ok, rows} <-
+             NifCallback.call(
+               NIF.observables_predict_batch_with_media(
+                 source,
+                 nif_requests,
+                 settings,
+                 troposphere,
+                 ionosphere,
+                 parallel?
+               )
              ) do
-          {:ok, nif_rows} -> {:ok, stitch_media_batch(prepared, nif_rows, detailed?)}
-          {:error, _} = err -> err
-        end
+        {:ok, stitch_media_batch(prepared, rows, detailed?)}
       end
 
     format_media_error(result, detailed?)
   rescue
     e in ErlangError ->
       format_media_error(NifCall.error(e, __STACKTRACE__, :observables_predict_batch_with_media), detailed?)
-  end
-
-  defp prepare_generic_batch_request({satellite_id, receiver_ecef, epoch}, sp3?) when is_binary(satellite_id) do
-    with {:ok, receiver} <- validate_receiver_finite(receiver_ecef),
-         {:ok, system_letter, prn} <- Types.parse_sat_id(satellite_id),
-         {:ok, naive_epoch} <- normalize_epoch_naive(epoch),
-         {:ok, epoch_term} <- encode_source_epoch(naive_epoch, sp3?) do
-      {:ok, {{system_letter, prn, epoch_term, receiver}, naive_epoch}}
-    end
-  end
-
-  defp prepare_generic_batch_request(_request, _sp3?), do: {:error, :invalid_request}
-
-  defp encode_source_epoch(naive_epoch, true) do
-    with {:ok, {jd_whole, jd_fraction}} <- Time.epoch_to_split_jd(naive_epoch) do
-      {:ok, {:split_jd, jd_whole, jd_fraction}}
-    end
-  end
-
-  defp encode_source_epoch(naive_epoch, false) do
-    with {:ok, t_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(naive_epoch) do
-      {:ok, {:j2000_s, t_j2000_s}}
-    end
   end
 
   defp normalize_epoch_naive(%NaiveDateTime{} = dt), do: {:ok, dt}
@@ -1345,83 +1205,40 @@ defmodule Sidereon.GNSS.Observables do
 
   defp validate_receiver_finite(_other), do: {:error, :invalid_receiver}
 
-  defp validate_batch_options(opts) do
+  defp validate_batch_options(opts, detailed?) do
     with {:ok, opts} <-
-           Options.validate(opts,
-             allowed: [:carrier_hz, :extrapolate, :light_time, :parallel, :sagnac],
-             on_error: &format_opt_error/1
-           ),
-         {:ok, carrier_hz} <-
-           Numbers.finite_float(Keyword.get(opts, :carrier_hz, CoreDefaults.get(:predict, :carrier_hz)),
-             on_error: fn _ -> {:invalid_option, :carrier_hz} end
-           ),
-         {:ok, light_time} <-
-           Terms.boolean(Keyword.get(opts, :light_time, CoreDefaults.get(:predict, :light_time)), fn _ ->
-             {:invalid_option, :light_time}
-           end),
-         {:ok, sagnac} <-
-           Terms.boolean(Keyword.get(opts, :sagnac, CoreDefaults.get(:predict, :sagnac)), fn _ ->
-             {:invalid_option, :sagnac}
-           end),
-         {:ok, parallel} <-
-           Terms.boolean(Keyword.get(opts, :parallel, CoreDefaults.get(:batch, :parallel)), fn _ ->
-             {:invalid_option, :parallel}
-           end),
-         {:ok, extrapolate} <- extrapolate_option(opts) do
-      {:ok,
-       %{
-         carrier_hz: carrier_hz,
-         light_time: light_time,
-         sagnac: sagnac,
-         parallel: parallel,
-         extrapolate: extrapolate
-       }}
-    end
+           Options.validate(opts, allowed: [:parallel | @predict_keys], on_error: &format_opt_error/1),
+         {:ok, settings} <- prediction_settings(opts, detailed?),
+         {:ok, %{parallel: parallel?}} <- flags(opts, %{parallel: CoreDefaults.get(:batch, :parallel)}),
+         do: {:ok, settings, parallel?}
   end
 
-  defp validate_media_options(opts, batch?) do
-    allowed =
-      if batch?,
-        do: [:carrier_hz, :light_time, :sagnac, :troposphere, :ionosphere, :extrapolate, :parallel],
-        else: [:carrier_hz, :light_time, :sagnac, :troposphere, :ionosphere, :extrapolate]
-
-    unsupported = if batch?, do: [], else: [:parallel]
+  defp validate_media_options(opts, batch?, detailed?) do
+    media = [:ionosphere, :troposphere | @predict_keys]
+    {allowed, unsupported} = if batch?, do: {[:parallel | media], []}, else: {media, [:parallel]}
 
     with {:ok, opts} <-
-           Options.validate(opts,
-             allowed: allowed,
-             unsupported: unsupported,
-             on_error: &format_opt_error/1
-           ),
-         {:ok, carrier_hz} <-
-           Numbers.finite_float(Keyword.get(opts, :carrier_hz, CoreDefaults.get(:predict, :carrier_hz)),
-             on_error: fn _ -> {:invalid_option, :carrier_hz} end
-           ),
-         {:ok, light_time} <-
-           Terms.boolean(Keyword.get(opts, :light_time, CoreDefaults.get(:predict, :light_time)), fn _ ->
-             {:invalid_option, :light_time}
-           end),
-         {:ok, sagnac} <-
-           Terms.boolean(Keyword.get(opts, :sagnac, CoreDefaults.get(:predict, :sagnac)), fn _ ->
-             {:invalid_option, :sagnac}
-           end),
-         {:ok, parallel} <-
-           Terms.boolean(Keyword.get(opts, :parallel, CoreDefaults.get(:batch, :parallel)), fn _ ->
-             {:invalid_option, :parallel}
-           end),
-         {:ok, extrapolate} <- extrapolate_option(opts),
-         {:ok, troposphere} <- validate_media_troposphere(Keyword.get(opts, :troposphere, false)),
-         {:ok, ionosphere} <- validate_media_ionosphere(Keyword.get(opts, :ionosphere, false)) do
-      {:ok,
-       %{
-         carrier_hz: carrier_hz,
-         light_time: light_time,
-         sagnac: sagnac,
-         parallel: parallel,
-         extrapolate: extrapolate,
-         troposphere: troposphere,
-         ionosphere: ionosphere
-       }}
+           Options.validate(opts, allowed: allowed, unsupported: unsupported, on_error: &format_opt_error/1),
+         {:ok, settings} <- prediction_settings(opts, detailed?),
+         {:ok, %{parallel: parallel?}} <- flags(opts, %{parallel: CoreDefaults.get(:batch, :parallel)}),
+         {:ok, troposphere, ionosphere} <- media_terms(opts),
+         do: {:ok, settings, troposphere, ionosphere, parallel?}
+  end
+
+  defp media_terms(opts) do
+    with {:ok, troposphere} <- validate_media_troposphere(Keyword.get(opts, :troposphere, false)),
+         {:ok, ionosphere} <- ionosphere_term(opts),
+         do: {:ok, troposphere, ionosphere}
+  end
+
+  # The delay in the ionosphere depends on the carrier, which the caller states.
+  defp ionosphere_term(opts) do
+    case validate_media_ionosphere(Keyword.get(opts, :ionosphere, false)) do
+      {:ok, term} when term != nil ->
+        if Keyword.get(opts, :carrier_hz) == nil, do: {:error, {:missing_field, :carrier_hz}}, else: {:ok, term}
+
+      result ->
+        result
     end
   end
 
@@ -1517,17 +1334,12 @@ defmodule Sidereon.GNSS.Observables do
   defp format_opt_error({:conflict, a, b}), do: {:invalid_option, {:conflict, a, b}}
   defp format_opt_error({:contradicts_data, key, reason}), do: {:invalid_option, {key, reason}}
 
-  defp to_media_observables_map({pred_raw, range_m, {tropo_m, iono_m, total_m}}, epoch) do
-    %{
-      prediction: to_observables_map(pred_raw, epoch),
-      range_m: range_m,
-      media: %{
-        troposphere_m: tropo_m,
-        ionosphere_m: iono_m,
-        total_m: total_m
-      }
-    }
+  defp to_media_observables_map({pred_raw, range_m, media}, epoch) do
+    %{prediction: to_observables_map(pred_raw, epoch), range_m: range_m, media: to_media_map(media)}
   end
+
+  defp to_media_map({troposphere_m, ionosphere_m, total_m}),
+    do: %{troposphere_m: troposphere_m, ionosphere_m: ionosphere_m, total_m: total_m}
 
   defp stitch_media_batch([], _results, _detailed?), do: []
 
@@ -1557,7 +1369,6 @@ defmodule Sidereon.GNSS.Observables do
     [row | stitch_media_batch(rest, [], detailed?)]
   end
 
-  defp format_media_error({:error, %{family: _family, kind: _kind} = detail}, true), do: {:error, detail}
-  defp format_media_error({:error, reason}, true), do: {:error, detailed_input_error(reason)}
-  defp format_media_error(other, _detailed?), do: other
+  defp format_media_error(result, true), do: detailed_error(result)
+  defp format_media_error(result, false), do: result
 end
