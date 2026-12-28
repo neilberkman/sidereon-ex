@@ -13,6 +13,9 @@ defmodule Sidereon.GNSS.BroadcastFit do
   alias Sidereon.GNSS.Broadcast.WeekTow
   alias Sidereon.GNSS.EphemerisSource
   alias Sidereon.NIF
+  alias Sidereon.NifCallback
+
+  require NifCallback
 
   @fit_broadcast_ephemeris_keys [:message, :fit_interval_s, :sample_step_s, :ftol, :xtol, :gtol, :max_nfev, :subproblem]
 
@@ -188,7 +191,7 @@ defmodule Sidereon.GNSS.BroadcastFit do
          {:ok, opts} <- encode_options(options) do
       toe_term = %{system: toe.system, week: toe.week, tow_s: toe.tow_s / 1.0}
 
-      case NIF.broadcast_fit_ephemeris(source_term, satellite_id, toe_term, opts) do
+      case NifCallback.call(NIF.broadcast_fit_ephemeris(source_term, satellite_id, toe_term, opts)) do
         {:ok, raw} -> {:ok, decode_fit(raw)}
         {:error, %{} = raw} -> {:error, decode_fit_error(raw)}
         {:error, _} = err -> err
@@ -212,7 +215,7 @@ defmodule Sidereon.GNSS.BroadcastFit do
          {:ok, opts} <- encode_options(options) do
       record_term = Broadcast.encode_detailed_record(record)
 
-      case NIF.broadcast_fit_record_accuracy(source_term, record_term, opts) do
+      case NifCallback.call(NIF.broadcast_fit_record_accuracy(source_term, record_term, opts)) do
         {:ok, raw} -> {:ok, struct!(BroadcastFitAccuracy, raw)}
         {:error, %{} = raw} -> {:error, decode_fit_error(raw)}
         {:error, _} = err -> err

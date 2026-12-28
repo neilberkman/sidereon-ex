@@ -13,6 +13,7 @@ use sidereon_core::positioning::{
     StaticSolveOptions,
 };
 
+use crate::callback::nif_with_functions;
 use crate::ephemeris_source::with_source;
 use crate::geometry_quality::geometry_quality_to_term;
 use crate::solve_inputs::{
@@ -65,7 +66,6 @@ impl StaticOptionsTerm<'_> {
 }
 
 /// Solve one receiver position from several epochs over any ephemeris source.
-#[rustler::nif(schedule = "DirtyCpu")]
 fn static_positioning_solve<'a>(
     env: Env<'a>,
     source: Term<'a>,
@@ -102,6 +102,8 @@ fn static_positioning_solve<'a>(
         })
     })
 }
+
+nif_with_functions!(static_positioning_solve(source, epochs, options));
 
 fn encode_solution<'a>(
     env: Env<'a>,

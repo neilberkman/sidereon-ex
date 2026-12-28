@@ -17,6 +17,7 @@ use sidereon_core::quality::{
     RangeFdeRow, RangeMeasurementDiagnostic, SolutionValidationError, WeightEntry,
 };
 
+use crate::callback::nif_with_functions;
 use crate::ephemeris_source::with_source;
 use crate::finite::{finite_or, Finite};
 use crate::solve_inputs::{with_nequick_arithmetic, SolveInputsTerm};
@@ -424,7 +425,6 @@ struct FdeTerm<'a> {
 
 /// Solve one epoch and exclude the satellites that the residual test names, one by one.
 /// With `robust` in the inputs every solve is the reweighted one.
-#[rustler::nif(schedule = "DirtyCpu")]
 fn qc_fde<'a>(
     env: Env<'a>,
     source: Term<'a>,
@@ -456,6 +456,15 @@ fn qc_fde<'a>(
         )
     })
 }
+
+nif_with_functions!(qc_fde(
+    source,
+    inputs,
+    settings,
+    with_geodetic,
+    limits,
+    coarse_search_seeds
+));
 
 /// Standalone range RAIM/FDE over a caller-supplied linearized measurement set.
 ///

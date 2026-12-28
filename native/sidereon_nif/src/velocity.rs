@@ -4,16 +4,15 @@
 //! scalars, and receiver position, then calls `sidereon_core::velocity`.
 //! No least-squares row construction or Doppler algebra lives at this boundary.
 
-use rustler::{Encoder, Env, NifResult, ResourceArc, Term};
-use sidereon_core::observables::j2000_seconds_from_split;
+use rustler::{Encoder, Env, NifResult, Term};
 use sidereon_core::velocity::{
     doppler_to_range_rate, range_rate_to_doppler, solve, VelocityError, VelocityObservable,
     VelocityObservation, VelocitySolution, VelocitySolveOptions,
 };
 use sidereon_core::{GnssSatelliteId, GnssSystem};
 
-use crate::broadcast::BroadcastResource;
-use crate::sp3::Sp3Resource;
+use crate::callback::nif_with_functions;
+use crate::ephemeris_source::with_source;
 
 type Vec3 = (f64, f64, f64);
 type ObservationTerm = (String, u8, f64, f64, f64);
@@ -28,7 +27,6 @@ mod atoms {
         duplicate_observation,
         invalid_carrier,
         invalid_observable,
-        invalid_epoch,
         invalid_input,
         invalid_observation,
         invalid_receiver_state
@@ -45,66 +43,49 @@ pub fn velocity_range_rate_to_doppler(range_rate_m_s: f64, carrier_hz: f64) -> N
     range_rate_to_doppler(range_rate_m_s, carrier_hz).map_err(crate::errors::invalid_input)
 }
 
-#[rustler::nif(schedule = "DirtyCpu")]
 #[allow(clippy::too_many_arguments)]
-pub fn sp3_velocity_solve<'a>(
+fn velocity_solve<'a>(
     env: Env<'a>,
-    handle: ResourceArc<Sp3Resource>,
-    observations: Vec<ObservationTerm>,
-    jd_whole: f64,
-    jd_fraction: f64,
-    receiver_ecef_m: Vec3,
-    observable: String,
-    light_time: bool,
-    sagnac: bool,
-) -> Term<'a> {
-    let t_rx_j2000_s = match j2000_seconds_from_split(jd_whole, jd_fraction) {
-        Ok(t) => t,
-        Err(_) => return (atoms::error(), atoms::invalid_epoch()).encode(env),
-    };
-    let result = decode_observable(&observable).map(|observable| {
-        let options = VelocitySolveOptions::default()
-            .with_observable(observable)
-            .with_light_time(light_time)
-            .with_sagnac(sagnac);
-        solve(
-            &handle.sp3,
-            &decode_observations(observations),
-            vec3_to_array(receiver_ecef_m),
-            t_rx_j2000_s,
-            options,
-        )
-    });
-    encode_nested_result(env, result)
-}
-
-#[rustler::nif(schedule = "DirtyCpu")]
-#[allow(clippy::too_many_arguments)]
-pub fn broadcast_velocity_solve<'a>(
-    env: Env<'a>,
-    handle: ResourceArc<BroadcastResource>,
+    source: Term<'a>,
     observations: Vec<ObservationTerm>,
     t_rx_j2000_s: f64,
     receiver_ecef_m: Vec3,
     observable: String,
     light_time: bool,
     sagnac: bool,
-) -> Term<'a> {
-    let result = decode_observable(&observable).map(|observable| {
-        let options = VelocitySolveOptions::default()
-            .with_observable(observable)
-            .with_light_time(light_time)
-            .with_sagnac(sagnac);
-        solve(
-            &handle.store,
-            &decode_observations(observations),
+) -> NifResult<Term<'a>> {
+    let Ok(observable) = decode_observable(&observable) else {
+        return Ok((atoms::error(), atoms::invalid_observable()).encode(env));
+    };
+    let options = VelocitySolveOptions::default()
+        .with_observable(observable)
+        .with_light_time(light_time)
+        .with_sagnac(sagnac);
+    let observations = decode_observations(observations);
+    with_source(source, |source| {
+        let result = solve(
+            source.observable()?,
+            &observations,
             vec3_to_array(receiver_ecef_m),
             t_rx_j2000_s,
             options,
-        )
-    });
-    encode_nested_result(env, result)
+        );
+        Ok(match result {
+            Ok(solution) => encode_solution(env, &solution),
+            Err(error) => encode_error(env, error),
+        })
+    })
 }
+
+nif_with_functions!(velocity_solve(
+    source,
+    observations,
+    t_rx_j2000_s,
+    receiver_ecef_m,
+    observable,
+    light_time,
+    sagnac
+));
 
 fn decode_observable(value: &str) -> Result<VelocityObservable, ()> {
     match value {
@@ -142,17 +123,6 @@ fn vec3_to_array(vec: Vec3) -> [f64; 3] {
 
 fn array_to_vec3(array: [f64; 3]) -> Vec3 {
     (array[0], array[1], array[2])
-}
-
-fn encode_nested_result<'a>(
-    env: Env<'a>,
-    result: Result<Result<VelocitySolution, VelocityError>, ()>,
-) -> Term<'a> {
-    match result {
-        Ok(Ok(solution)) => encode_solution(env, &solution),
-        Ok(Err(error)) => encode_error(env, error),
-        Err(()) => (atoms::error(), atoms::invalid_observable()).encode(env),
-    }
 }
 
 fn encode_solution<'a>(env: Env<'a>, solution: &VelocitySolution) -> Term<'a> {

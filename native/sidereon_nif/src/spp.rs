@@ -41,6 +41,7 @@ use sidereon_core::{
 };
 
 use crate::broadcast::BroadcastResource;
+use crate::callback::nif_with_functions;
 use crate::ephemeris_source::with_source;
 use crate::geometry_quality::geometry_quality_to_term;
 use crate::solve_inputs::{
@@ -1081,7 +1082,6 @@ pub(crate) use prepared;
 
 /// Solve one epoch over any ephemeris source, at the exact receive epoch where the inputs
 /// have one.
-#[rustler::nif(schedule = "DirtyCpu")]
 fn spp_solve<'a>(
     env: Env<'a>,
     source: Term<'a>,
@@ -1115,6 +1115,14 @@ fn spp_solve<'a>(
     })
 }
 
+nif_with_functions!(spp_solve(
+    source,
+    inputs,
+    with_geodetic,
+    limits,
+    coarse_search_seeds
+));
+
 fn solution_term<'a>(
     env: Env<'a>,
     result: &Result<ReceiverSolution, SolvePolicyError>,
@@ -1126,7 +1134,6 @@ fn solution_term<'a>(
 }
 
 /// Solve one epoch and the velocity from its Doppler shifts.
-#[rustler::nif(schedule = "DirtyCpu")]
 #[allow(clippy::too_many_arguments)]
 fn spp_solve_with_doppler<'a>(
     env: Env<'a>,
@@ -1161,8 +1168,17 @@ fn spp_solve_with_doppler<'a>(
     })
 }
 
+nif_with_functions!(spp_solve_with_doppler(
+    source,
+    inputs,
+    doppler_observations,
+    earth_rotation,
+    with_geodetic,
+    limits,
+    coarse_search_seeds
+));
+
 /// Solve one epoch whose satellites are placed with pseudoranges of their own.
-#[rustler::nif(schedule = "DirtyCpu")]
 #[allow(clippy::too_many_arguments)]
 fn spp_solve_with_placement<'a>(
     env: Env<'a>,
@@ -1193,13 +1209,22 @@ fn spp_solve_with_placement<'a>(
     })
 }
 
+nif_with_functions!(spp_solve_with_placement(
+    source,
+    inputs,
+    placement_pseudoranges,
+    beidou_if_bias_corrected,
+    with_geodetic,
+    limits,
+    coarse_search_seeds
+));
+
 /// Solve independent epochs over one source, on the thread pool of the core or one after
 /// the other. Each element of the result is that of [`spp_solve`] for the epoch, bit for
 /// bit the same either way.
 ///
 /// The threads cannot share a source with SBAS corrections, whose epochs are solved one after
 /// the other. A source has one arithmetic for NeQuick-G, so the epochs of each are one batch.
-#[rustler::nif(schedule = "DirtyCpu")]
 #[allow(clippy::too_many_arguments)]
 fn spp_solve_batch<'a>(
     env: Env<'a>,
@@ -1250,6 +1275,15 @@ fn spp_solve_batch<'a>(
     })
 }
 
+nif_with_functions!(spp_solve_batch(
+    source,
+    epochs,
+    with_geodetic,
+    limits,
+    coarse_search_seeds,
+    parallel
+));
+
 /// The assembly of a parsed observation file over a source.
 struct AssembleFile<'a> {
     obs: &'a sidereon_core::rinex::observations::ObservationFile,
@@ -1280,7 +1314,6 @@ fn any_galileo_coefficients(epochs: &[RinexSppEpochInputs]) -> bool {
 /// Assemble the epochs of an observation file into the inputs of position solves.
 ///
 /// Dirty-CPU: the assembly can walk a large file.
-#[rustler::nif(schedule = "DirtyCpu")]
 fn spp_inputs_from_rinex_obs<'a>(
     env: Env<'a>,
     source: Term<'a>,
@@ -1305,6 +1338,8 @@ fn spp_inputs_from_rinex_obs<'a>(
     })
 }
 
+nif_with_functions!(spp_inputs_from_rinex_obs(source, obs, assembly));
+
 fn file_signal_policy(obs: &RinexObsResource) -> NifResult<SignalPolicy> {
     SignalPolicy::default_for(obs.obs.header().version).map_err(crate::errors::invalid_input)
 }
@@ -1313,7 +1348,6 @@ fn file_signal_policy(obs: &RinexObsResource) -> NifResult<SignalPolicy> {
 /// gives no fix is its error.
 ///
 /// Dirty-CPU: this is many independent solves.
-#[rustler::nif(schedule = "DirtyCpu")]
 fn solve_spp_from_rinex_obs<'a>(
     env: Env<'a>,
     source: Term<'a>,
@@ -1380,8 +1414,16 @@ fn solve_spp_from_rinex_obs<'a>(
     })
 }
 
-#[rustler::nif]
-fn rinex_spp_receive_time_scale(source: Term<'_>) -> NifResult<Option<String>> {
+nif_with_functions!(solve_spp_from_rinex_obs(
+    source,
+    obs,
+    assembly,
+    with_geodetic,
+    limits,
+    coarse_search_seeds
+));
+
+fn rinex_spp_receive_time_scale(_env: Env<'_>, source: Term<'_>) -> NifResult<Option<String>> {
     struct Op;
     impl crate::ephemeris_source::RinexSppAssemblyOp<Option<String>> for Op {
         fn run<S>(self, source: &S) -> NifResult<Option<String>>
@@ -1395,6 +1437,8 @@ fn rinex_spp_receive_time_scale(source: Term<'_>) -> NifResult<Option<String>> {
     }
     crate::ephemeris_source::with_rinex_spp_assembly_source(source, Op)
 }
+
+nif_with_functions!(short rinex_spp_receive_time_scale(source));
 
 /// Encode a [`FixSource`] as the Elixir provenance term carried alongside a
 /// fallback solution. `Precise` carries the staleness metadata tuple;
@@ -1469,7 +1513,6 @@ fn fallback_error_term<'a>(env: Env<'a>, error: &FallbackPolicyError) -> Term<'a
 ///
 /// The second solve has inputs of its own, which state the same measurement. Both take the
 /// arithmetic of NeQuick-G of the precise inputs.
-#[rustler::nif(schedule = "DirtyCpu")]
 #[allow(clippy::too_many_arguments)]
 fn spp_solve_with_fallback<'a>(
     env: Env<'a>,
@@ -1514,6 +1557,17 @@ fn spp_solve_with_fallback<'a>(
         })
     })
 }
+
+nif_with_functions!(spp_solve_with_fallback(
+    precise,
+    fallback,
+    precise_inputs,
+    fallback_inputs,
+    max_staleness_s,
+    with_geodetic,
+    limits,
+    coarse_search_seeds
+));
 
 #[cfg(test)]
 mod mapping_tests {
@@ -2261,7 +2315,6 @@ fn spp_solve_rtklib<'a>(
 
 type MsmTime = (String, u32, f64, ((i32, u8, u8), (u8, u8, f64)));
 
-#[rustler::nif(schedule = "DirtyCpu")]
 fn spp_inputs_from_rtcm_msm<'a>(
     env: Env<'a>,
     source: Term<'a>,
@@ -2367,3 +2420,5 @@ fn spp_inputs_from_rtcm_msm<'a>(
         Err(error) => (atom::error(), rinex_spp_error_reason(env, error)).encode(env),
     })
 }
+
+nif_with_functions!(spp_inputs_from_rtcm_msm(source, messages, times, assembly));

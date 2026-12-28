@@ -17,8 +17,11 @@ defmodule Sidereon.GNSS.StaticPositioning do
   alias Sidereon.GNSS.Positioning.Inputs
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.NifCallback
   alias Sidereon.Validation.Numbers
   alias Sidereon.Validation.OptionKeys
+
+  require NifCallback
 
   defmodule Solution do
     @moduledoc """
@@ -287,17 +290,18 @@ defmodule Sidereon.GNSS.StaticPositioning do
          {:ok, subproblem} <- CoreDefaults.subproblem(opts),
          {:ok, with_geodetic} <- Inputs.with_geodetic(opts),
          {:ok, robust} <- Inputs.optional_huber_tuple(opts) do
-      term
-      |> NIF.static_positioning_solve(epochs, %{
-        initial_position_m: initial_position,
-        with_geodetic: with_geodetic,
-        robust: robust,
-        qzss_clock: qzss_clock,
-        troposphere_model: troposphere_model,
-        limits: limits,
-        coarse_search_seeds: coarse_search_seeds,
-        subproblem: subproblem
-      })
+      NifCallback.call(
+        NIF.static_positioning_solve(term, epochs, %{
+          initial_position_m: initial_position,
+          with_geodetic: with_geodetic,
+          robust: robust,
+          qzss_clock: qzss_clock,
+          troposphere_model: troposphere_model,
+          limits: limits,
+          coarse_search_seeds: coarse_search_seeds,
+          subproblem: subproblem
+        })
+      )
       |> decode()
     end
   rescue

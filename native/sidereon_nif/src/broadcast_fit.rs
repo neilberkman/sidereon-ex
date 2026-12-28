@@ -5,6 +5,7 @@ use crate::broadcast::{
     decode_record_detail, decode_week_tow, nav_message_label, record_detail_term,
     BroadcastRecordDetailTerm, WeekTowTerm,
 };
+use crate::callback::nif_with_functions;
 use crate::ephemeris_source::with_ephemeris_source;
 use crate::errors::{detail_map, encode_result, Refusal};
 use rustler::{Encoder, Env, NifMap, NifResult, NifUnitEnum, Term};
@@ -473,7 +474,6 @@ fn broadcast_fit_quantize_record<'a>(env: Env<'a>, record: BroadcastRecordDetail
     encode_result(env, result)
 }
 
-#[rustler::nif(schedule = "DirtyCpu")]
 fn broadcast_fit_ephemeris<'a>(
     env: Env<'a>,
     source: Term<'a>,
@@ -513,7 +513,8 @@ fn broadcast_fit_ephemeris<'a>(
     Ok(encode_result(env, encoded))
 }
 
-#[rustler::nif(schedule = "DirtyCpu")]
+nif_with_functions!(broadcast_fit_ephemeris(source, satellite_id, toe, options));
+
 fn broadcast_fit_record_accuracy<'a>(
     env: Env<'a>,
     source: Term<'a>,
@@ -538,3 +539,5 @@ fn broadcast_fit_record_accuracy<'a>(
         .map_err(|err| encode_fit_error(env, err));
     Ok(encode_result(env, encoded))
 }
+
+nif_with_functions!(broadcast_fit_record_accuracy(source, record, options));

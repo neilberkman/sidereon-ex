@@ -76,6 +76,7 @@ defmodule Sidereon.MixProject do
   alias Sidereon.GNSS.Time.TimeModelError
   alias Sidereon.GNSS.Troposphere
   alias Sidereon.GNSS.Velocity
+  alias Sidereon.SGP4.DecayLatch
   alias Sidereon.SourceLocalization
   alias Sidereon.SourceLocalization.Covariance
   alias Sidereon.SourceLocalization.Crlb
@@ -194,7 +195,7 @@ defmodule Sidereon.MixProject do
         Guides: Path.wildcard("guides/*.md")
       ],
       groups_for_modules: [
-        Core: [Sidereon, Sidereon.Elements, Sidereon.SGP4, Sidereon.SGP4.DecayLatch, Sidereon.TemeState],
+        Core: [Sidereon, Sidereon.Elements, Sidereon.SGP4, DecayLatch, Sidereon.TemeState],
         Coordinates: [
           BodyFrames,
           Sidereon.Coordinates,
@@ -240,6 +241,8 @@ defmodule Sidereon.MixProject do
           IgsErp,
           NMEA,
           EphemerisSource,
+          EphemerisSource.Function,
+          EphemerisSource.WithIonosphere,
           HAS,
           SatelliteEvents,
           SatMetadata,

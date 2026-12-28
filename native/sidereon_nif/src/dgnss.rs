@@ -15,6 +15,7 @@ use sidereon_core::dgnss::{
     DgnssError, DgnssPolicyError, PositionSolution,
 };
 
+use crate::callback::nif_with_functions;
 use crate::ephemeris_source::with_source;
 use crate::solve_inputs::{with_nequick_arithmetic, SolveInputsTerm};
 use crate::spp::{
@@ -23,8 +24,8 @@ use crate::spp::{
 
 type Vec3 = (f64, f64, f64);
 
-#[rustler::nif(schedule = "DirtyCpu")]
 pub fn dgnss_corrections(
+    _env: Env<'_>,
     source: Term<'_>,
     base_position_m: Vec3,
     base_observations: Vec<(String, f64)>,
@@ -45,6 +46,13 @@ pub fn dgnss_corrections(
         Ok(corrections.into_iter().collect())
     })
 }
+
+nif_with_functions!(dgnss_corrections(
+    source,
+    base_position_m,
+    base_observations,
+    t_rx_j2000_s
+));
 
 #[rustler::nif]
 #[allow(clippy::type_complexity)]
@@ -74,7 +82,6 @@ pub fn dgnss_apply(
 /// common delays. The success term mirrors the SPP solution body so
 /// `Sidereon.GNSS.Positioning.Decode` decodes it unchanged, paired with the baseline
 /// vector, baseline length, and dropped rover satellites.
-#[rustler::nif(schedule = "DirtyCpu")]
 #[allow(clippy::too_many_arguments)]
 pub fn dgnss_position<'a>(
     env: Env<'a>,
@@ -140,6 +147,17 @@ pub fn dgnss_position<'a>(
             .encode(env)),
     }
 }
+
+nif_with_functions!(dgnss_position(
+    source,
+    base_position_m,
+    base_observations,
+    rover_observations,
+    inputs,
+    with_geodetic,
+    limits,
+    coarse_search_seeds
+));
 
 /// Encode a [`PositionSolution`] as `{:ok, {solution_body, baseline_vector,
 /// baseline_m, dropped_sats}}`. The solution body reuses the SPP encoder so the
