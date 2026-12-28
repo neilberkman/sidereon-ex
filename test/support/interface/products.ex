@@ -37,6 +37,7 @@ defmodule Sidereon.Interface.Products do
       "ionex.slant_delay" => &ionex_delay/2,
       "bias.code_osb" => &code_osb/2,
       "bias.code_dcb" => &code_dcb/2,
+      "bias.phase_osb" => &phase_osb/2,
       "ionosphere.klobuchar_delay" => &klobuchar_delay/2,
       "ionosphere.galileo_nequick_delay" => &nequick_delay/2
     }
@@ -272,11 +273,25 @@ defmodule Sidereon.Interface.Products do
 
   defp code_osb(input, options) do
     [satellite, observable, time] = [input["satellite"], input["observable"], civil(input["time"])]
-    scale = options["time_scale"]
+    opts = options(options, %{"time_scale" => :time_scale})
 
     case Bias.parse_bias_sinex(file(input["product"])) do
       {:ok, set} ->
-        bias(Bias.code_osb(set, satellite, observable, time, scale), %{})
+        bias(Bias.code_osb(set, satellite, observable, time, opts))
+
+      {:error, reason} ->
+        {:error, "parse", nil, reason}
+    end
+  end
+
+  defp phase_osb(input, options) do
+    [satellite, observable, time] = [input["satellite"], input["observable"], civil(input["time"])]
+    carrier = if stated?(input, "carrier_hz"), do: [carrier_hz: number(input["carrier_hz"])], else: []
+    opts = carrier ++ options(options, %{"time_scale" => :time_scale})
+
+    case Bias.parse_bias_sinex(file(input["product"])) do
+      {:ok, set} ->
+        bias(Bias.phase_osb(set, satellite, observable, time, opts), "bias_cycles")
 
       {:error, reason} ->
         {:error, "parse", nil, reason}
@@ -291,12 +306,13 @@ defmodule Sidereon.Interface.Products do
       end
 
     [first, second] = input["observables"]
-    [satellite, time, scale] = [input["satellite"], civil(input["time"]), options["time_scale"]]
+    [satellite, time] = [input["satellite"], civil(input["time"])]
+    opts = options(options, %{"time_scale" => :time_scale})
 
     case Bias.parse_code_dcb(file(input["product"]), stated) do
       {:ok, set} ->
-        found = Bias.code_dsb(set, satellite, first, second, time, scale)
-        bias(found, %{"record_count" => length(Bias.records(set))})
+        found = Bias.code_dsb(set, satellite, first, second, time, opts)
+        bias(found, "bias_s", %{"record_count" => length(Bias.records(set))})
 
       {:error, reason} when elem(reason, 0) in [:missing_field, :invalid_option, :invalid_input] ->
         refusal(reason)
@@ -306,8 +322,9 @@ defmodule Sidereon.Interface.Products do
     end
   end
 
-  defp bias({:ok, value, _records}, values), do: {:ok, Map.put(values, "bias_s", bits(value))}
-  defp bias({:error, reason}, _values), do: refusal(reason, %{unsupported_scale: "time_scale"}, @absent)
+  defp bias(found, name \\ "bias_s", values \\ %{})
+  defp bias({:ok, value, _records}, name, values), do: {:ok, Map.put(values, name, bits(value))}
+  defp bias({:error, reason}, _name, _values), do: refusal(reason, %{unsupported_scale: "time_scale"}, @absent)
 
   defp klobuchar_delay(input, _options) do
     params = %{alpha: numbers(input["alpha"]), beta: numbers(input["beta"])}

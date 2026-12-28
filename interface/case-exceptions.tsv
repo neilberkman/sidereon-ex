@@ -1,7 +1,4 @@
 case	what	reason
-bias.phase_osb_other_scale_refused	run	Not available yet: the lookup of a phase bias.
-bias.phase_osb_unknown_satellite	run	Not available yet: the lookup of a phase bias.
-bias.phase_osb_with_carrier	run	Not available yet: the lookup of a phase bias.
 dop.line_not_unit	error.field	The error says that the geometry is invalid, not which of its inputs.
 frames.gcrs_to_itrs_before_table	error	Not available yet: an own reason for a time outside the table of UT1; the conversion is refused as invalid input.
 frames.gcrs_to_itrs_not_finite	error.field	A float in Elixir is always finite, so the call raises an ArgumentError, which does not name the argument.

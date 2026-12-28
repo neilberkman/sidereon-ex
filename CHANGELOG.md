@@ -183,8 +183,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `product_epochs/1`, `product_records/2` and `memory_mapped?/1` of
   `Sidereon.GNSS.PreciseEphemeris.InterpolantArtifact` give the epochs and records of the
   product in an artifact, and whether its file is mapped into memory.
+- `Sidereon.GNSS.Bias.phase_osb/5` looks up the phase bias of a satellite in cycles,
+  `receiver_code_osb/6` and `receiver_code_dsb/7` the code biases of a receiver, for a system
+  or for one satellite, and `code_bias_model_m/7` gives the bias of an ionosphere-free
+  pseudorange relative to the observables of the satellite clock.
+- `Sidereon.GNSS.Bias.header/1` and `clock_reference/1` give the header of a bias product
+  and the observables its clocks refer to. `set_sinex_header/2` and `set_dcb_meta/2` state
+  what a product lacks to be written as Bias-SINEX or as CODE DCB.
+- `Sidereon.GNSS.Bias.diagnostics/1`, `skipped_lines/1`, `source_lines/1` and
+  `line_counts/1` say why a row was not read, and give the lines of the text with what each
+  was read as. `Sidereon.GNSS.Bias.Record` has `:slope_reference` and `:epoch_text`, and
+  `parse_epoch/1` reads the epochs of a record.
 - `:max_epochs` of `Sidereon.GNSS.BroadcastComparison.compare/5` and `:max_samples` of
   `Sidereon.GNSS.Signal.Correlator.replica/2` state how long a window and a replica may be.
+- `Sidereon.GNSS.IonosphereFree.coefficients/2` gives both coefficients of the
+  ionosphere-free combination.
 
 ### Changed
 
@@ -193,6 +206,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `{:error, :missing_coverage}`. They return the product now, whose `epoch_count/1` is 0 and
   whose `coverage/1` has `nil` for both ends. Check `epoch_count/1` where the error was
   matched.
+- `code_osb/5` and `code_dsb/6` of `Sidereon.GNSS.Bias`, and the same with `!`, take the time
+  scale of the epoch as an option. Write `time_scale: :gpst` in the place of `:gpst` as the
+  last argument, which returns `{:error, {:invalid_option, :opts}}` now.
+- An unknown `:time_scale` or `:receiver_system` for a CODE DCB file returns
+  `{:error, {:invalid_option, key}}`. The first gave a text as the reason and the second
+  raised for an atom.
 - `Sidereon.GNSS.Velocity.solve/5` over an SP3 product keeps the fraction of a second of
   the epoch in one number, as it does over broadcast ephemerides. A result may differ from
   the old one in its last digits.
@@ -211,6 +230,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `try_position_optional_clock_selected_at_j2000_s/4` of `Sidereon.GNSS.EphemerisSource` and of
   the sources returns `{:error, {:bad_sat_id, id}}` for a malformed satellite. It returned a
   text.
+- The refusal of `Sidereon.GNSS.Bias.write_bias_sinex/1` for a CODE DCB product with receivers
+  names the DOMES number, which Bias-SINEX has no place for. The reason was
+  `cannot fit format`.
 - Every position solve corrects the ionosphere and the troposphere by default, as the
   solves of observation files did. The functions of `Sidereon.GNSS.Positioning`,
   `Sidereon.GNSS.StaticPositioning` and `Sidereon.GNSS.QC` did not, so that a call without
