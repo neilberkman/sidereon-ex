@@ -1,7 +1,8 @@
 defmodule Sidereon.EmptySelectionTest do
   @moduledoc """
-  An empty list of satellites or systems selects none of them. A filter that comes
-  out empty must not turn into all satellites; only `nil` does.
+  A filter that comes out empty is refused where leaving it out means all, so that it
+  does not turn into all satellites; only `nil` does. An empty list of satellites as an
+  argument has no satellite to compute.
   """
   use ExUnit.Case, async: true
 
@@ -9,6 +10,7 @@ defmodule Sidereon.EmptySelectionTest do
   alias Sidereon.GNSS.BroadcastComparison
   alias Sidereon.GNSS.Ephemeris
   alias Sidereon.GNSS.Geometry
+  alias Sidereon.GNSS.IonosphereFree
   alias Sidereon.GNSS.PreciseEphemeris.Interpolant
   alias Sidereon.GNSS.PredictionQuality
   alias Sidereon.GNSS.PredictionQuality.PredictionSpan
@@ -21,6 +23,7 @@ defmodule Sidereon.EmptySelectionTest do
   alias Sidereon.GNSS.SP3
   alias Sidereon.GNSS.SPP
   alias Sidereon.GNSS.SSR
+  alias Sidereon.GNSS.StaticPositioning
   alias Sidereon.GNSS.Time
   alias Sidereon.OrbitDetermination
   alias Sidereon.OrbitScoring
@@ -44,7 +47,7 @@ defmodule Sidereon.EmptySelectionTest do
     visible = &Geometry.visible(ctx.sp3, @receiver, @epoch, &1)
     assert [_ | _] = all = visible.([])
     assert visible.(systems: nil) == all
-    assert visible.(systems: []) == []
+    assert visible.(systems: []) == {:error, {:invalid_option, :systems}}
   end
 
   test "Geometry.dop/4", ctx do
@@ -53,7 +56,7 @@ defmodule Sidereon.EmptySelectionTest do
 
     for key <- [:satellites, :systems] do
       assert dop.([{key, nil}]) == all
-      assert dop.([{key, []}]) == {:error, :too_few_satellites}
+      assert dop.([{key, []}]) == {:error, {:invalid_option, key}}
     end
   end
 
@@ -63,7 +66,7 @@ defmodule Sidereon.EmptySelectionTest do
 
     for key <- [:satellites, :systems] do
       assert series.([{key, nil}]) == all
-      assert series.([{key, []}]) == []
+      assert series.([{key, []}]) == {:error, {:invalid_option, key}}
     end
   end
 
@@ -71,28 +74,28 @@ defmodule Sidereon.EmptySelectionTest do
     series = &Geometry.visibility_series(ctx.sp3, @receiver, @window, 1800, &1)
     assert Enum.all?(all = series.([]), &(&1.n_visible > 0))
     assert series.(systems: nil) == all
-    assert Enum.map(series.(systems: []), & &1.n_visible) == [0, 0, 0]
+    assert series.(systems: []) == {:error, {:invalid_option, :systems}}
   end
 
   test "Geometry.passes/5", ctx do
     passes = &Geometry.passes(ctx.sp3, @receiver, @window, 1800, &1)
     assert [_ | _] = all = passes.([])
     assert passes.(systems: nil) == all
-    assert passes.(systems: []) == []
+    assert passes.(systems: []) == {:error, {:invalid_option, :systems}}
   end
 
   test "SPP.spp_inputs_from_rinex_obs/3", ctx do
     inputs = &SPP.spp_inputs_from_rinex_obs(ctx.nav, ctx.obs, &1)
     assert {:ok, [%{observations: [_ | _]} | _]} = all = inputs.([])
     assert inputs.(satellites: nil) == all
-    assert inputs.(satellites: []) == {:ok, []}
+    assert inputs.(satellites: []) == {:error, {:invalid_option, :satellites}}
   end
 
   test "SPP.solve_spp_from_rinex_obs/3", ctx do
     solve = &SPP.solve_spp_from_rinex_obs(ctx.nav, ctx.obs, [codes: %{"G" => ["C1C"]}] ++ &1)
     assert {:ok, [_ | _]} = all = solve.([])
     assert solve.(satellites: nil) == all
-    assert solve.(satellites: []) == {:ok, []}
+    assert solve.(satellites: []) == {:error, {:invalid_option, :satellites}}
   end
 
   test "SP3.merge/2 and SP3.merge_input_identity/2", ctx do
@@ -100,6 +103,36 @@ defmodule Sidereon.EmptySelectionTest do
       refute call.(systems: nil) == {:error, {:invalid_merge_policy, :systems}}
       assert call.(systems: []) == {:error, {:invalid_merge_policy, :systems}}
     end
+  end
+
+  test "IonosphereFree.iono_free_from_obs/3", ctx do
+    combine = &IonosphereFree.iono_free_from_obs(ctx.obs, 0, &1)
+    assert {:ok, {[_ | _], _dropped}} = all = combine.([])
+    assert combine.(codes: nil) == all
+    assert combine.(codes: %{}) == {:error, {:invalid_option, :codes}}
+
+    # A file without the two codes of any system has no pair.
+    header = &(String.pad_trailing(&1, 60) <> &2)
+
+    {:ok, single} =
+      Observations.parse("""
+      #{header.("     3.05           OBSERVATION DATA    M (MIXED)", "RINEX VERSION / TYPE")}
+      #{header.("G    1 C1C", "SYS / # / OBS TYPES")}
+      #{header.("", "END OF HEADER")}
+      > 2020 01 01 00 00  0.0000000  0  1
+      G01  20000000.000
+      """)
+
+    assert IonosphereFree.iono_free_from_obs(single, 0) == {:ok, {[], []}}
+    assert IonosphereFree.iono_free_from_obs(single, 9) == {:error, :epoch_out_of_range}
+  end
+
+  test "the weights of a static epoch", ctx do
+    {:ok, [first | _]} = SPP.spp_inputs_from_rinex_obs(ctx.nav, ctx.obs, codes: %{"G" => ["C1C"]})
+    solve = &StaticPositioning.solve(ctx.nav, [{first.observations, @epoch}], [initial_position: @receiver] ++ &1)
+    assert {:ok, _} = all = solve.([])
+    assert solve.(weights: nil) == all
+    assert solve.(weights: []) == {:error, {:invalid_option, :weights}}
   end
 
   test "the event searches of SatelliteEvents", ctx do
@@ -113,9 +146,9 @@ defmodule Sidereon.EmptySelectionTest do
       assert {:ok, %SatelliteEventReport{satellites: all}} = search.([])
       assert map_size(all) > 0
       assert {:ok, %{satellites: ^all}} = search.(satellites: nil)
-      assert {:ok, %{satellites: none}} = search.(satellites: {:satellites, []})
-      assert none == %{}
-      assert {:error, %SatelliteEventError{kind: :invalid_option}} = search.(satellites: [])
+
+      for empty <- [{:satellites, []}, []],
+          do: assert({:error, %SatelliteEventError{kind: :invalid_option}} = search.(satellites: empty))
     end
 
     refused = {:error, SatelliteEventError}

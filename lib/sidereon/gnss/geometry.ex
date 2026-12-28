@@ -134,7 +134,7 @@ defmodule Sidereon.GNSS.Geometry do
       satellite is included iff its elevation is at or above this value.
     * `:systems` - keep only these constellations, given as leading-letter
       strings (e.g. `["G"]` for GPS, `["G", "E"]` for GPS + Galileo). Default:
-      keep all systems. An empty list keeps none.
+      keep all systems. An empty list is refused.
     * `:extrapolate` - allow evaluation outside the parsed SP3 coverage.
       Default `false`.
 
@@ -190,7 +190,7 @@ defmodule Sidereon.GNSS.Geometry do
       `true` to match a converged positioning geometry exactly.
     * `:satellites` - an explicit list of satellite ids to use instead of the
       visibility scan (still subject to predicting successfully); useful to pin
-      the geometry to a known set. An empty list uses none.
+      the geometry to a known set. An empty list is refused.
 
   Returns `%{gdop, pdop, hdop, vdop, tdop, n_satellites, satellites}` or a
   tagged error: `{:error, :invalid_receiver}`, `{:error, :too_few_satellites}`
@@ -599,7 +599,7 @@ defmodule Sidereon.GNSS.Geometry do
 
   defp validate_systems(nil), do: {:ok, nil}
 
-  defp validate_systems(systems) when is_list(systems) do
+  defp validate_systems([_ | _] = systems) do
     if Enum.all?(systems, &is_binary/1) do
       {:ok, systems}
     else
@@ -622,7 +622,7 @@ defmodule Sidereon.GNSS.Geometry do
 
   defp validate_explicit_satellites(opts) do
     case Keyword.fetch(opts, :satellites) do
-      {:ok, satellites} when is_list(satellites) ->
+      {:ok, [_ | _] = satellites} ->
         if Enum.all?(satellites, &is_binary/1) do
           {:ok, {true, satellites}}
         else

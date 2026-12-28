@@ -43,25 +43,26 @@ defmodule Sidereon.CoreDefaults48Test do
   end
 
   describe "the codes of the observation readers" do
-    test "nil selects as no option does, an empty map selects nothing", %{obs: obs, nav: nav} do
+    test "nil selects as no option does, an empty map is refused", %{obs: obs, nav: nav} do
       assert {:ok, [_ | _]} = Observations.pseudoranges(obs, 0)
 
-      for {read, none} <- [
-            {&Observations.pseudoranges(obs, 0, &1), []},
-            {&Observations.values(obs, 0, &1), %{}},
-            {&Observations.cycle_slips(obs, 0, &1), %{}},
-            {&Observations.phases(obs, 0, &1), %{}}
+      refused = {:error, {:invalid_option, :codes}}
+
+      for read <- [
+            &Observations.pseudoranges(obs, 0, &1),
+            &Observations.values(obs, 0, &1),
+            &Observations.cycle_slips(obs, 0, &1),
+            &Observations.phases(obs, 0, &1)
           ] do
         assert {:ok, all} = read.([])
         assert read.(codes: nil) == {:ok, all}
-        assert read.(codes: %{}) == {:ok, none}
-        assert read.(codes: []) == {:ok, none}
+        assert read.(codes: %{}) == refused
+        assert read.(codes: []) == refused
       end
 
       for codes <- [%{}, []] do
-        assert {:ok, inputs} = SPP.spp_inputs_from_rinex_obs(nav, obs, codes: codes)
-        assert Enum.all?(inputs, &(&1.observations == []))
-        assert SPP.solve_spp_from_rinex_obs(nav, obs, codes: codes) == {:ok, []}
+        assert SPP.spp_inputs_from_rinex_obs(nav, obs, codes: codes) == refused
+        assert SPP.solve_spp_from_rinex_obs(nav, obs, codes: codes) == refused
       end
 
       assert SPP.solve_spp_from_rinex_obs(nav, obs, codes: [G: ["C1C"]]) ==

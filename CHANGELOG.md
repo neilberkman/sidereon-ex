@@ -97,6 +97,23 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   broadcast solve too. Every solve refuses stated coefficients without the ionosphere
   correction with `{:error, {:option_requires, :beidou_klobuchar, :ionosphere}}`, now also
   beside `ionosphere: false`, which ignored them.
+- A filter that is stated and empty is refused where leaving it out means all, so that a
+  list that comes out empty does not look like a search without a result. Leave the option
+  out, or state `nil`, for all.
+  - `:systems` and `:satellites` of `Sidereon.GNSS.Geometry` return
+    `{:error, {:invalid_option, key}}`. The series, passes and visible satellites were empty
+    or counted none, and `dop/4` returned `{:error, :too_few_satellites}`.
+  - `:codes` and `:satellites` of the RINEX and RTCM functions of `Sidereon.GNSS.SPP` return
+    `{:error, {:invalid_option, key}}`. They gave no epochs or epochs without observations.
+  - `:codes` of `pseudoranges/3`, `values/3`, `phases/3` and `cycle_slips/3` of
+    `Sidereon.GNSS.RINEX.Observations` and of
+    `Sidereon.GNSS.IonosphereFree.iono_free_from_obs/3` return
+    `{:error, {:invalid_option, :codes}}`. The result was empty. The list of codes of one
+    system may still be empty, with the meaning that each function documents.
+  - `:weights` of an epoch of `Sidereon.GNSS.StaticPositioning.solve/3` returns
+    `{:error, {:invalid_option, :weights}}`. An empty list gave the default weights.
+  - `satellites: {:satellites, []}` of the searches of `Sidereon.GNSS.SatelliteEvents` returns
+    an error of the kind `:invalid_option`. The report was empty.
 
 ### Fixed
 

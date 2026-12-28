@@ -251,20 +251,27 @@ defmodule Sidereon.GNSS.IonosphereFree do
       omitted, the standard band-1/band-2 codes for the systems present in the
       file's `observation_codes/1` are used (GPS C1C/C2W, Galileo C1C/C5Q,
       BeiDou C2I/C6I), restricted to those whose codes the file actually carries.
+      An empty map returns `{:error, {:invalid_option, :codes}}`.
     * `:pairs`: forwarded to `iono_free_pseudoranges/3`.
   """
   @spec iono_free_from_obs(Observations.t(), non_neg_integer() | tuple(), keyword()) ::
           {:ok, {[observation()], [{String.t(), drop_reason()}]}} | {:error, term()}
   @option_keys [:codes, :pairs]
   def iono_free_from_obs(%Observations{} = obs, epoch, opts \\ []) do
-    code_map = Keyword.get(opts, :codes) || default_obs_codes(obs)
+    stated = Keyword.get(opts, :codes)
+    code_map = stated || default_obs_codes(obs)
 
     band1_codes = Map.new(code_map, fn {sys, {b1, _b2}} -> {sys, b1} end)
     band2_codes = Map.new(code_map, fn {sys, {_b1, b2}} -> {sys, b2} end)
 
-    with {:ok, band1} <- Observations.pseudoranges(obs, epoch, codes: band1_codes),
-         {:ok, band2} <- Observations.pseudoranges(obs, epoch, codes: band2_codes) do
-      {:ok, iono_free_pseudoranges(band1, band2, Keyword.take(opts, [:pairs]))}
+    if stated == nil and code_map == %{} do
+      # The file has the two codes for no system, so an epoch of it has no pair.
+      with {:ok, _pseudoranges} <- Observations.pseudoranges(obs, epoch), do: {:ok, {[], []}}
+    else
+      with {:ok, band1} <- Observations.pseudoranges(obs, epoch, codes: band1_codes),
+           {:ok, band2} <- Observations.pseudoranges(obs, epoch, codes: band2_codes) do
+        {:ok, iono_free_pseudoranges(band1, band2, Keyword.take(opts, [:pairs]))}
+      end
     end
   end
 

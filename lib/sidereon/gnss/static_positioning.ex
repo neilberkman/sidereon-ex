@@ -439,7 +439,8 @@ defmodule Sidereon.GNSS.StaticPositioning do
     if applied?, do: epoch[key]
   end
 
-  defp normalize_weights(unstated) when unstated in [nil, []], do: {:ok, nil}
+  defp normalize_weights(nil), do: {:ok, nil}
+  defp normalize_weights([]), do: {:error, {:invalid_option, :weights}}
 
   defp normalize_weights(weights) when is_list(weights) do
     Numbers.finite_float_list(weights, on_error: fn _ -> {:invalid_option, :weights} end)

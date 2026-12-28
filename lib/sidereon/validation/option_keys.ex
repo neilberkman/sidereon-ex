@@ -43,7 +43,8 @@ defmodule Sidereon.Validation.OptionKeys do
   #     meaning of its own.
   #
   # An empty list of GLONASS channels, which are data, is not stated either. An empty
-  # list of satellites or systems is a selection of none and stays.
+  # list of satellites, systems or codes that selects stays, for the function to refuse:
+  # it must not turn into all of them.
   #
   # The options nested in an option go through `nested/4`, which does the same.
 
