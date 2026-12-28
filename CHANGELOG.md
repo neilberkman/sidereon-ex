@@ -12,9 +12,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `solve/4`, `solve_batch/3`, `solve_at_exact_epoch/5` and
   `solve_with_placement_pseudoranges/5` of `Sidereon.GNSS.Positioning`, `solve/3` of
   `Sidereon.GNSS.StaticPositioning`, `fde/4` and `robust_fde/4` of `Sidereon.GNSS.QC`, and
-  the functions of `Sidereon.GNSS.SPP`. `solve_with_doppler/5` and `Sidereon.GNSS.DGNSS`
-  take all but `Sidereon.GNSS.SPP.RinexSppSource`. The second source of
-  `solve_with_fallback/5` may be any of them too. Sources corrected by SSR or SBAS and
+  the functions of `Sidereon.GNSS.SPP`, `solve_with_doppler/5` and
+  `Sidereon.GNSS.DGNSS`. The second source of `solve_with_fallback/5` may be any of them too. Sources corrected by SSR or SBAS and
   interpolants were refused by most of these functions.
 - `Sidereon.GNSS.EphemerisSource.Function` makes an ephemeris source of a function of the
   caller, which returns the position and the clock of a satellite at a time. Every function
@@ -23,9 +22,30 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `Sidereon.GNSS.EphemerisSource.WithIonosphere` puts ionosphere coefficients of the caller
   in the place of those of any source, also the QZSS and NavIC sets, for which the solves
   have no option.
-- `Sidereon.GNSS.Velocity.solve/5` takes every ephemeris source except
-  `Sidereon.GNSS.SPP.RinexSppSource`. It refused all but SP3 products and broadcast
+- `Sidereon.GNSS.Velocity.solve/5` takes every ephemeris source. It refused all but SP3 products and broadcast
   ephemerides.
+- The static, kinematic and fault-excluding solves of `Sidereon.GNSS.PrecisePositioning`,
+  `Sidereon.GNSS.PrecisePositioning.Kinematic` and `Sidereon.GNSS.PrecisePositioning.RAIM`
+  take every ephemeris source, where most took SP3 products only. The corrections computed
+  before a solve, such as `:solid_earth_tide`, still need an SP3 product and return
+  `{:error, {:unsupported_option, key}}` over a source without one.
+- `Sidereon.GNSS.RTK.solve_static_reference_station_rinex/5` takes every ephemeris source,
+  and `:max_pdop`, `:max_gdop`, `:min_plausible_radius_m`, `:max_plausible_radius_m`,
+  `:max_converged_residual_rms_m` and `:coarse_search` for its code solution.
+- `:strategy` states the order of the floating-point operations of a solve: `:reference`,
+  the default, whose results are as before, `:canonical`, or `:owned_deterministic` for
+  positions from pseudoranges. `solve/4` and `solve_broadcast/4` of
+  `Sidereon.GNSS.Positioning` take it, as do the static solves of
+  `Sidereon.GNSS.PrecisePositioning`, and `solve_rtk_float/1` and `solve_rtk_fixed/1` of
+  `Sidereon.GNSS.RTK` as a key of their arguments. `Sidereon.GNSS.EstimationStrategy`
+  describes the steps of each strategy and how it resolves integer ambiguities.
+- `:solver` of `Sidereon.GNSS.Positioning.solve/4` and `solve_broadcast/4` states the
+  least-squares solver.
+- `Sidereon.GNSS.QC.residual_diagnostics/3` describes the residuals of any fit, with a
+  chi-square test where `:p_fa` is stated.
+- `Sidereon.GNSS.QC.validate_solution/2` checks a finished solution, or its values, against
+  the limits of the solves, and `no_solution_limits/0` gives the options that switch these
+  limits off.
 - `:galileo_nequick`, `:sbas_iono_grid` and `:sbas_iono_variance_model` hold in every
   position solve. Over broadcast ephemerides and in several functions they returned
   `{:error, {:unsupported_option, key}}`.
@@ -49,12 +69,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `density/3` took by default.
 - `Sidereon.GNSS.Ionosphere.klobuchar_gps_2004_01_01/0` returns the GPS coefficients that
   RTKLIB takes for a file without any, to be stated where none of the day are at hand.
+- Precise positioning takes two signals of one satellite in an epoch, each with an
+  `:ambiguity_id` of its own and with other `:signals` or other `:f1_hz` and `:f2_hz`. The
+  second one was `{:error, {:duplicate_observation, satellite}}`.
 
 ### Changed
 
 - `Sidereon.GNSS.Velocity.solve/5` over an SP3 product keeps the fraction of a second of
   the epoch in one number, as it does over broadcast ephemerides. A result may differ from
   the old one in its last digits.
+- `Sidereon.GNSS.PrecisePositioning.solve_velocity_least_squares/3` refuses a satellite named
+  twice, with a `VelocitySolveError` of kind `:invalid_input`. It counted twice.
+- `residuals_m` of `Sidereon.GNSS.PrecisePositioning.solve_float/4` has the ambiguity as its
+  key, as `ambiguities_m` does. This is the satellite, unless an observation states another
+  `:ambiguity_id`: then read the residual under that name.
 - Every position solve corrects the ionosphere and the troposphere by default, as the
   solves of observation files did. The functions of `Sidereon.GNSS.Positioning`,
   `Sidereon.GNSS.StaticPositioning` and `Sidereon.GNSS.QC` did not, so that a call without
@@ -157,6 +185,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `Sidereon.GNSS.QC.repair_nav_text/2` takes `:sort_records` and `:drop_unsupported`. It
   accepted the options for observation files as well and ignored them. They return
   `{:error, {:invalid_option, key}}`. Leave them out.
+- The solves of `Sidereon.GNSS.PrecisePositioning` refuse a value that is no ephemeris
+  source with `{:error, :invalid_source}`, where some raised `FunctionClauseError`, and a
+  product whose handle is not one of this package with
+  `{:error, "expected an ephemeris source handle"}`, as the other solves do. It was
+  `{:error, {:invalid_argument, name}}`. A float solution of another kind given to
+  `solve_ppp_fixed/4` or `solve_ppp_fixed_detailed/4` returns
+  `{:error, {:invalid_field, :float_solution}}`.
+
+### Removed
+
+- `solve_ppp_auto_init_float_with_strategy/4` and `solve_ppp_auto_init_fixed_with_strategy/4`
+  of `Sidereon.GNSS.PrecisePositioning`. State `:strategy` as an option of
+  `solve_ppp_auto_init_float/3` and `solve_ppp_auto_init_fixed/3`.
 
 ### Fixed
 

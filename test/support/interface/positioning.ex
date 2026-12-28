@@ -49,7 +49,8 @@ defmodule Sidereon.Interface.Positioning do
       "velocity.solve_doppler" => &solve_doppler/2,
       "velocity.doppler_to_range_rate" => &doppler_to_range_rate/2,
       "raim.check" => &raim_check/2,
-      "raim.chi2_inv" => &chi2_inv/2
+      "raim.chi2_inv" => &chi2_inv/2,
+      "quality.check_solution" => &check_solution/2
     }
   end
 
@@ -360,6 +361,27 @@ defmodule Sidereon.Interface.Positioning do
     error in QC.QualityError -> refusal(error.kind, @quality_fields, %{singular_geometry: "no_solution"})
     # A probability that the function does not take at all, which its message names.
     error in ArgumentError -> {:error, "invalid_input", if(error.message =~ ":p_fa ", do: "p_fa"), error}
+  end
+
+  @limits [:degenerate_geometry, :degenerate_geometry_gdop, :implausible_position, :no_convergence]
+
+  defp check_solution(input, options) do
+    values =
+      Map.merge(
+        %{
+          position_m: input["position_m"] |> numbers() |> List.to_tuple(),
+          residuals_m: numbers(input["residuals_m"]),
+          pdop: number(input["pdop"])
+        },
+        if(input["gdop"], do: %{single_clock_gdop: number(input["gdop"])}, else: %{})
+      )
+
+    opts = options(options, %{"max_pdop" => :max_pdop, "max_gdop" => :max_gdop})
+
+    case QC.validate_solution(values, opts) do
+      :ok -> {:ok, %{"accepted" => true}}
+      {:error, reason} -> refusal(reason, %{}, Map.new(@limits, &{&1, "no_solution"}))
+    end
   end
 
   defp chi2_inv(input, _options) do

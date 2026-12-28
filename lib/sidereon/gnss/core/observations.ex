@@ -1,23 +1,27 @@
 defmodule Sidereon.GNSS.Core.Observations do
   @moduledoc false
 
+  # `unique: :ambiguity_id` lets two signals of one satellite pass, each with an ambiguity of
+  # its own.
   def normalize_code_phase(observations, opts) do
-    dedupe_by_satellite(observations, &normalize_code_phase_entry(&1, opts), opts)
+    dedupe(observations, &normalize_code_phase_entry(&1, opts), opts)
   end
 
   def normalize_dual_frequency(observations, opts) do
-    dedupe_by_satellite(observations, &normalize_dual_frequency_entry(&1, opts), opts)
+    dedupe(observations, &normalize_dual_frequency_entry(&1, opts), opts)
   end
 
-  def dedupe_by_satellite(observations, normalize_entry, opts) do
+  defp dedupe(observations, normalize_entry, opts) do
+    unique = Keyword.get(opts, :unique, :satellite_id)
+
     observations
     |> Enum.reduce_while({:ok, [], MapSet.new()}, fn entry, {:ok, acc, seen} ->
       case normalize_entry.(entry) do
         {:ok, %{satellite_id: sat} = obs} ->
-          if MapSet.member?(seen, sat) do
+          if MapSet.member?(seen, obs[unique]) do
             {:halt, {:error, {:duplicate_observation, sat}}}
           else
-            {:cont, {:ok, [obs | acc], MapSet.put(seen, sat)}}
+            {:cont, {:ok, [obs | acc], MapSet.put(seen, obs[unique])}}
           end
 
         {:error, _reason} = err ->

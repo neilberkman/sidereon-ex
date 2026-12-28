@@ -326,10 +326,10 @@ defmodule Sidereon.GnssPositioningExtensionsTest do
       {:ok, sp3_fixed} = PrecisePositioning.solve_ppp_auto_init_fixed(ctx.sp3, ctx.epoch_obs, fixed_opts)
 
       {:ok, sp3_float_canon} =
-        PrecisePositioning.solve_ppp_auto_init_float_with_strategy(ctx.sp3, ctx.epoch_obs, :canonical, float_opts)
+        PrecisePositioning.solve_ppp_auto_init_float(ctx.sp3, ctx.epoch_obs, [strategy: :canonical] ++ float_opts)
 
       {:ok, sp3_fixed_canon} =
-        PrecisePositioning.solve_ppp_auto_init_fixed_with_strategy(ctx.sp3, ctx.epoch_obs, :canonical, fixed_opts)
+        PrecisePositioning.solve_ppp_auto_init_fixed(ctx.sp3, ctx.epoch_obs, [strategy: :canonical] ++ fixed_opts)
 
       for source <- [interp, artifact, samples] do
         assert {:ok, f} = PrecisePositioning.solve_ppp_auto_init_float(source, ctx.epoch_obs, float_opts)
@@ -339,21 +339,19 @@ defmodule Sidereon.GnssPositioningExtensionsTest do
         assert :erlang.term_to_binary(fx) == :erlang.term_to_binary(sp3_fixed)
 
         assert {:ok, fc} =
-                 PrecisePositioning.solve_ppp_auto_init_float_with_strategy(
+                 PrecisePositioning.solve_ppp_auto_init_float(
                    source,
                    ctx.epoch_obs,
-                   :canonical,
-                   float_opts
+                   [strategy: :canonical] ++ float_opts
                  )
 
         assert :erlang.term_to_binary(fc) == :erlang.term_to_binary(sp3_float_canon)
 
         assert {:ok, fxc} =
-                 PrecisePositioning.solve_ppp_auto_init_fixed_with_strategy(
+                 PrecisePositioning.solve_ppp_auto_init_fixed(
                    source,
                    ctx.epoch_obs,
-                   :canonical,
-                   fixed_opts
+                   [strategy: :canonical] ++ fixed_opts
                  )
 
         assert :erlang.term_to_binary(fxc) == :erlang.term_to_binary(sp3_fixed_canon)
@@ -404,7 +402,7 @@ defmodule Sidereon.GnssPositioningExtensionsTest do
       {:ok, %FixedSolution{}} = PrecisePositioning.solve_ppp_auto_init_fixed(nav, epoch_obs, fixed_opts)
 
       {:ok, _sbas_float} =
-        PrecisePositioning.solve_ppp_auto_init_float_with_strategy(sbas_source, epoch_obs, :reference, float_opts)
+        PrecisePositioning.solve_ppp_auto_init_float(sbas_source, epoch_obs, [strategy: :reference] ++ float_opts)
     end
   end
 

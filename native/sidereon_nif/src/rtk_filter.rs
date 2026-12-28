@@ -5,23 +5,31 @@
 //! are plain tuples/lists so parity tests can feed the exact epoch/state stream
 //! into Rust without introducing a second Elixir struct layer.
 
+use crate::callback::nif_with_functions;
+use crate::ephemeris_source::{with_rinex_spp_assembly_source, AnySource, RinexSppAssemblyOp};
+use crate::estimation_strategy::{foreign_result, StrategyTerm};
 use crate::geometry_quality::geometry_quality_to_term;
 use crate::rinex_obs::RinexObsResource;
 use crate::sp3::Sp3Resource;
-use crate::spp::atom_from;
+use crate::spp::{atom_from, decode_policy};
 use crate::time::ExactEpochResource;
 use rustler::types::{atom, tuple::make_tuple};
 use rustler::{Encoder, Env, NifResult, ResourceArc, Term};
 use sidereon_core::astro::time::ExactEpoch;
 use sidereon_core::carrier_phase::{SlipReason, FREQ_EPSILON_HZ};
 use sidereon_core::combinations::IonosphereFreeError;
-use sidereon_core::positioning::{
-    solve_static_reference_station_rinex, RinexSppOptions, StaticReferenceCarrierRinexOptions,
-    StaticReferenceCarrierSolution, StaticReferenceCodeSolution, StaticReferenceEpochDiagnostic,
-    StaticReferenceFixStatus, StaticReferenceModeError, StaticReferenceModeReport,
-    StaticReferenceModeStatus, StaticReferenceStationCovariance, StaticReferenceStationError,
-    StaticReferenceStationMode, StaticReferenceStationRinexOptions, StaticReferenceStationSolution,
+use sidereon_core::estimation::{
+    estimate, EstimateError, EstimateInput, EstimateOutput, Technique,
 };
+use sidereon_core::positioning::{
+    solve_static_reference_station_rinex, RinexSppAssemblySource, RinexSppOptions,
+    StaticReferenceCarrierRinexOptions, StaticReferenceCarrierSolution,
+    StaticReferenceCodeSolution, StaticReferenceEpochDiagnostic, StaticReferenceFixStatus,
+    StaticReferenceModeError, StaticReferenceModeReport, StaticReferenceModeStatus,
+    StaticReferenceStationCovariance, StaticReferenceStationError, StaticReferenceStationMode,
+    StaticReferenceStationRinexOptions, StaticReferenceStationSolution,
+};
+use sidereon_core::rinex::observations::RinexObs;
 use sidereon_core::rtk::{
     apply_elevation_mask, baseline_reference_satellites, hatch_smooth_baseline_code_epochs,
     prepare_cycle_slip_baseline_epochs, BaselineReferenceEpoch, BaselineReferenceSelection,
@@ -30,12 +38,11 @@ use sidereon_core::rtk::{
 };
 use sidereon_core::rtk_filter::{
     build_dual_frequency_rinex_rtk_arc, build_rinex_rtk_arc, fix_wide_lane_rtk_arc,
-    prepare_ionosphere_free_rtk_arc, solve_fixed_baseline_validated, solve_float_baseline,
-    solve_moving_baseline, solve_rtk_arc, solve_static_rtk_arc, solve_wide_lane_fixed_rtk_arc,
-    update_epoch, AmbiguityScale, AmbiguitySet, CycleSlipOptions, CycleSlipPolicy,
-    CycleSlipSplitArc, DynamicsModel, Epoch, FilterState, FixedBaselineSolution, FixedSolveError,
-    FixedSolveOpts, FloatBaselineSolution, FloatResidual, FloatSolveError, FloatSolveOpts,
-    FloatSolveStatus, FullSetIntegerSummary, IntegerSearchMeta, IntegerStatus,
+    prepare_ionosphere_free_rtk_arc, solve_moving_baseline, solve_rtk_arc, solve_static_rtk_arc,
+    solve_wide_lane_fixed_rtk_arc, update_epoch, AmbiguityScale, AmbiguitySet, CycleSlipOptions,
+    CycleSlipPolicy, CycleSlipSplitArc, DynamicsModel, Epoch, FilterState, FixedBaselineSolution,
+    FixedSolveError, FixedSolveOpts, FloatBaselineSolution, FloatResidual, FloatSolveError,
+    FloatSolveOpts, FloatSolveStatus, FullSetIntegerSummary, IntegerSearchMeta, IntegerStatus,
     IonosphereFreeBaselineError, MeasModel, MovingBaselineEpoch, MovingBaselineEpochSolution,
     MovingBaselineError, MovingBaselineOpts, MovingBaselineStatus, ReceiverAntennaCalibration,
     ReceiverAntennaCorrections, ResidualComponentKind, ResidualValidationMeta,
@@ -219,6 +226,7 @@ pub fn rtk_solve_float<'a>(
     model_term: ModelTerm,
     float_opts_term: FloatSolveOptsTerm,
     receiver_antenna_corrections_term: Option<ReceiverAntennaCorrectionsTerm>,
+    strategy: StrategyTerm,
 ) -> NifResult<Term<'a>> {
     let Some(model) = decode_model(model_term) else {
         return Ok((atoms::error(), atoms::invalid_stochastic_model()).encode(env));
@@ -227,20 +235,24 @@ pub fn rtk_solve_float<'a>(
     let receiver_antenna_corrections =
         receiver_antenna_corrections_term.map(decode_receiver_antenna_corrections);
 
-    Ok(
-        match solve_float_baseline(
-            &epochs,
-            vec3(base),
-            &ambiguity_ids,
-            vec3(initial_baseline_m),
-            &model,
-            decode_float_solve_opts(float_opts_term),
-            receiver_antenna_corrections.as_ref(),
-        ) {
-            Ok(solution) => (atoms::ok(), encode_float_solution(env, solution)).encode(env),
-            Err(error) => (atoms::error(), encode_float_error(env, error)).encode(env),
-        },
-    )
+    let input = EstimateInput::RtkFloat {
+        epochs: &epochs,
+        base: vec3(base),
+        ambiguity_ids: &ambiguity_ids,
+        initial_baseline_m: vec3(initial_baseline_m),
+        model: &model,
+        opts: decode_float_solve_opts(float_opts_term),
+        receiver_antenna_corrections: receiver_antenna_corrections.as_ref(),
+    };
+    match estimate(input, strategy.options(Technique::Rtk)?) {
+        Ok(EstimateOutput::RtkFloat(solution)) => {
+            Ok((atoms::ok(), encode_float_solution(env, *solution)).encode(env))
+        }
+        Err(EstimateError::RtkFloat(error)) => {
+            Ok((atoms::error(), encode_float_error(env, error)).encode(env))
+        }
+        Ok(_) | Err(_) => Err(foreign_result()),
+    }
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]
@@ -260,6 +272,7 @@ pub fn rtk_solve_fixed<'a>(
     fixed_opts_term: FixedSolveOptsTerm,
     residual_opts_term: ResidualValidationOptsTerm,
     receiver_antenna_corrections_term: Option<ReceiverAntennaCorrectionsTerm>,
+    strategy: StrategyTerm,
 ) -> NifResult<Term<'a>> {
     let Some(model) = decode_model(model_term) else {
         return Ok((atoms::error(), atoms::invalid_stochastic_model()).encode(env));
@@ -286,22 +299,24 @@ pub fn rtk_solve_fixed<'a>(
         residual: decode_residual_validation_opts(residual_opts_term),
     };
 
-    Ok(
-        match solve_fixed_baseline_validated(
-            &epochs,
-            vec3(base),
-            ambiguities,
-            vec3(initial_baseline_m),
-            &model,
-            opts,
-            receiver_antenna_corrections.as_ref(),
-        ) {
-            Ok(solution) => {
-                (atoms::ok(), encode_validated_fixed_solution(env, solution)).encode(env)
-            }
-            Err(error) => (atoms::error(), encode_validated_fixed_error(env, error)).encode(env),
-        },
-    )
+    let input = EstimateInput::RtkFixed {
+        epochs: &epochs,
+        base: vec3(base),
+        initial_ambiguities: ambiguities,
+        initial_baseline_m: vec3(initial_baseline_m),
+        model: &model,
+        opts,
+        receiver_antenna_corrections: receiver_antenna_corrections.as_ref(),
+    };
+    match estimate(input, strategy.options(Technique::Rtk)?) {
+        Ok(EstimateOutput::RtkFixed(solution)) => {
+            Ok((atoms::ok(), encode_validated_fixed_solution(env, *solution)).encode(env))
+        }
+        Err(EstimateError::RtkFixed(error)) => {
+            Ok((atoms::error(), encode_validated_fixed_error(env, error)).encode(env))
+        }
+        Ok(_) | Err(_) => Err(foreign_result()),
+    }
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]
@@ -1763,13 +1778,14 @@ pub fn rtk_solve_static_rinex_baseline<'a>(
     })
 }
 
-#[rustler::nif(schedule = "DirtyCpu")]
-pub fn rtk_solve_static_reference_station_rinex<'a>(
+fn rtk_solve_static_reference_station_rinex<'a>(
     env: Env<'a>,
-    sp3: ResourceArc<Sp3Resource>,
+    source: Term<'a>,
     reference_obs: ResourceArc<RinexObsResource>,
     rover_obs: ResourceArc<RinexObsResource>,
     config: StaticReferenceStationRinexConfigTerm,
+    limits: Term<'a>,
+    coarse_search_seeds: Option<usize>,
 ) -> NifResult<Term<'a>> {
     let code_options = if config.enable_code_dgnss {
         match RinexSppOptions::default_for(&rover_obs.obs) {
@@ -1804,29 +1820,67 @@ pub fn rtk_solve_static_reference_station_rinex<'a>(
         code_options,
         carrier_options,
         config.with_geodetic,
-    );
-    let reference_position_m = vec3(config.reference_position_m);
-
-    Ok(
-        match solve_static_reference_station_rinex(
-            &sp3.sp3,
-            &reference_obs.obs,
-            &rover_obs.obs,
-            reference_position_m,
-            &options,
-        ) {
-            Ok(solution) => (
-                atoms::ok(),
-                encode_static_reference_solution(env, &solution),
-            )
-                .encode(env),
-            Err(error) => (
-                atoms::error(),
-                encode_static_reference_station_error(env, error),
-            )
-                .encode(env),
-        },
     )
+    .with_code_policy(decode_policy(limits, coarse_search_seeds)?);
+    let solved = with_rinex_spp_assembly_source(
+        source,
+        StationSolve {
+            reference_obs: &reference_obs.obs,
+            rover_obs: &rover_obs.obs,
+            reference_position_m: vec3(config.reference_position_m),
+            options: &options,
+        },
+    )?;
+
+    Ok(match solved {
+        Ok(solution) => (
+            atoms::ok(),
+            encode_static_reference_solution(env, &solution),
+        )
+            .encode(env),
+        Err(error) => (
+            atoms::error(),
+            encode_static_reference_station_error(env, error),
+        )
+            .encode(env),
+    })
+}
+
+nif_with_functions!(rtk_solve_static_reference_station_rinex(
+    source,
+    reference_obs,
+    rover_obs,
+    config,
+    limits,
+    coarse_search_seeds
+));
+
+/// The solve of a station over any source.
+struct StationSolve<'a> {
+    reference_obs: &'a RinexObs,
+    rover_obs: &'a RinexObs,
+    reference_position_m: [f64; 3],
+    options: &'a StaticReferenceStationRinexOptions,
+}
+
+impl RinexSppAssemblyOp<Result<StaticReferenceStationSolution, StaticReferenceStationError>>
+    for StationSolve<'_>
+{
+    fn run<S>(
+        self,
+        source: &S,
+    ) -> NifResult<Result<StaticReferenceStationSolution, StaticReferenceStationError>>
+    where
+        S: AnySource + RinexSppAssemblySource,
+    {
+        Ok(solve_static_reference_station_rinex(
+            source,
+            self.reference_obs,
+            self.rover_obs,
+            self.reference_position_m,
+            self.options,
+        ))
+    }
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]

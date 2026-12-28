@@ -6,13 +6,16 @@ defmodule Sidereon.GNSS.PrecisePositioningTest do
   alias Sidereon.Coordinates
   alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.Antex
+  alias Sidereon.GNSS.EphemerisSource.WithIonosphere
   alias Sidereon.GNSS.Observables
+  alias Sidereon.GNSS.PreciseEphemeris.Interpolant
   alias Sidereon.GNSS.PrecisePositioning
   alias Sidereon.GNSS.PrecisePositioning.FixedSolution
   alias Sidereon.GNSS.PrecisePositioning.Kinematic
   alias Sidereon.GNSS.PrecisePositioning.RAIM
   alias Sidereon.GNSS.PrecisePositioning.Solution
   alias Sidereon.GNSS.SP3
+  alias Sidereon.GNSS.SPP.RinexSppSource
   alias Sidereon.GNSS.Troposphere
   alias Sidereon.Test.ModelClock
 
@@ -230,6 +233,115 @@ defmodule Sidereon.GNSS.PrecisePositioningTest do
     end
   end
 
+  describe "ephemeris sources" do
+    alias Sidereon.GNSS.EphemerisSource
+
+    setup ctx do
+      zeros = {0.0, 0.0, 0.0, 0.0}
+      {:ok, interpolant} = Interpolant.from_sp3(ctx.sp3)
+      {:ok, with_sets} = WithIonosphere.new(ctx.sp3, gps: %{alpha: zeros, beta: zeros})
+
+      {:ok, function} =
+        EphemerisSource.Function.new(
+          fn satellite, t, remainder ->
+            t = t + remainder
+
+            case EphemerisSource.try_position_optional_clock_selected_at_j2000_s(ctx.sp3, satellite, t, t) do
+              {:ok, %{clock_s: _} = state} -> Map.take(state, [:position_m, :clock_s])
+              _none -> nil
+            end
+          end,
+          time_scale: :gpst
+        )
+
+      start = [initial_guess: {3_513_400.0, 780_100.0, 5_249_000.0, -20.0}]
+      {:ok, seed} = PrecisePositioning.solve_float_epochs(ctx.sp3, ctx.fixed_epoch_observations, seed_options())
+
+      initial = %{
+        position_m: seed.position,
+        clocks_m: Enum.map(seed.epoch_clocks, & &1.rx_clock_m),
+        ambiguities_m: seed.ambiguities_m
+      }
+
+      fixed = [ambiguity_wavelength_m: @l1_wavelength_m]
+
+      solves = [
+        &PrecisePositioning.solve_float(&1, ctx.observations, @epoch, start),
+        &RAIM.fde_float_epoch(&1, ctx.observations, @epoch, start),
+        &RAIM.solve_float_epoch_with_raim(&1, ctx.observations, @epoch, start),
+        &PrecisePositioning.solve_float_epochs(&1, ctx.epoch_observations, seed_options()),
+        &PrecisePositioning.solve_fixed_epochs(&1, ctx.fixed_epoch_observations, fixed ++ seed_options()),
+        &PrecisePositioning.solve_ppp_float(&1, ctx.fixed_epoch_observations, initial),
+        &PrecisePositioning.solve_ppp_float_detailed(&1, ctx.fixed_epoch_observations, initial),
+        &PrecisePositioning.solve_ppp_fixed(&1, ctx.fixed_epoch_observations, seed, fixed),
+        &PrecisePositioning.solve_ppp_fixed_detailed(&1, ctx.fixed_epoch_observations, seed, fixed),
+        &Kinematic.solve_kinematic_ppp(&1, ctx.epoch_observations, kinematic_config())
+      ]
+
+      {:ok,
+       same: [interpolant, with_sets, RinexSppSource.new(ctx.sp3)],
+       function: function,
+       solves: solves,
+       seed: seed,
+       initial: initial}
+    end
+
+    test "every solve takes every source", ctx do
+      for solve <- ctx.solves do
+        assert {:ok, expected} = solve.(ctx.sp3)
+        for source <- ctx.same, do: assert(solve.(source) == {:ok, expected})
+        assert {:ok, found} = solve.(ctx.function)
+        assert position_error(place(found), place(expected)) < 5.0e-3
+        assert solve.(:sp3) == {:error, :invalid_source}
+      end
+    end
+
+    test "the corrections computed before a solve take an SP3 product", ctx do
+      start = [initial_guess: {3_513_400.0, 780_100.0, 5_249_000.0, -20.0}, solid_earth_tide: true]
+      [interpolant | wrapped] = ctx.same
+      solve = &PrecisePositioning.solve_float(&1, ctx.observations, @epoch, start)
+      assert {:ok, _} = expected = solve.(ctx.sp3)
+      for source <- wrapped, do: assert(solve.(source) == expected)
+
+      for source <- [interpolant, ctx.function],
+          do: assert(solve.(source) == {:error, {:unsupported_option, :solid_earth_tide}})
+    end
+
+    test "a stated start and a stated float solution take a strategy", ctx do
+      epochs = ctx.fixed_epoch_observations
+      fixed = [ambiguity_wavelength_m: @l1_wavelength_m]
+      # Both start away from the solution, so that each strategy has steps to compute.
+      displaced = &Map.update!(&1, :x_m, fn x -> x + 40.0 end)
+      seed = %{ctx.seed | position: displaced.(ctx.seed.position)}
+      initial = %{ctx.initial | position_m: seed.position}
+
+      for {solve, opts} <- [
+            {&PrecisePositioning.solve_ppp_float(ctx.sp3, epochs, initial, &1), []},
+            {&PrecisePositioning.solve_ppp_float_detailed(ctx.sp3, epochs, initial, &1), []},
+            {&PrecisePositioning.solve_ppp_fixed(ctx.sp3, epochs, seed, &1), fixed},
+            {&PrecisePositioning.solve_ppp_fixed_detailed(ctx.sp3, epochs, seed, &1), fixed},
+            {&PrecisePositioning.solve_float_epochs(ctx.sp3, epochs, &1), seed_options()},
+            {&PrecisePositioning.solve_fixed_epochs(ctx.sp3, epochs, &1), fixed ++ seed_options()}
+          ] do
+        assert {:ok, plain} = solve.(opts)
+        assert solve.([strategy: :reference] ++ opts) == {:ok, plain}
+        assert {:ok, canonical} = solve.([strategy: :canonical] ++ opts)
+        assert canonical != plain
+        assert position_error(canonical.position, place(plain)) < 1.0e-6
+        assert solve.([strategy: :owned_deterministic] ++ opts) == {:error, {:invalid_option, :strategy}}
+      end
+
+      assert PrecisePositioning.solve_ppp_fixed(ctx.sp3, epochs, ctx.initial, fixed) ==
+               {:error, {:invalid_field, :float_solution}}
+    end
+
+    defp seed_options, do: [initial_guess: %{position: {3_513_400.0, 780_100.0, 5_249_000.0}, clock_m: -20.0}]
+
+    defp place(solutions) when is_list(solutions), do: List.last(solutions).position_m
+    defp place(%{solution: solution}), do: place(solution)
+    defp place(%{position: %{x_m: x, y_m: y, z_m: z}}), do: {x, y, z}
+  end
+
   describe "precise-positioning RAIM/FDE" do
     test "both snapshot drivers preserve the noncentrality limit refusal", ctx do
       opts = [initial_guess: {3_513_400.0, 780_100.0, 5_249_000.0, -20.0}]
@@ -273,6 +385,58 @@ defmodule Sidereon.GNSS.PrecisePositioningTest do
         assert error.reason == "must be inside (0, 1)"
         assert to_string(error) == "invalid RAIM configuration false_alarm_probability: must be inside (0, 1)"
       end
+    end
+  end
+
+  describe "two signals of one satellite" do
+    @start {3_513_400.0, 780_100.0, 5_249_000.0, -20.0}
+    @codes %{code1: "1C", code2: "2W", phase1: "1C", phase2: "2W"}
+
+    # The second signal of the first satellite, with an ambiguity of its own.
+    defp with_second_signal([first | rest], fields) do
+      second = Map.merge(first, Map.merge(%{ambiguity_id: "second", phase_m: first.phase_m + 5.0}, fields))
+      [first, second | rest]
+    end
+
+    test "are solved with an ambiguity each", ctx do
+      [first | rest] = ctx.observations
+      first = Map.put(first, :signals, @codes)
+      other = %{signals: %{@codes | code2: "2L", phase2: "2L"}}
+
+      for start <- [[initial_guess: @start], []] do
+        assert {:ok, sol} =
+                 PrecisePositioning.solve_float(ctx.sp3, with_second_signal([first | rest], other), @epoch, start)
+
+        assert position_error(sol.position, @truth) < 1.0e-3
+        assert_in_delta sol.ambiguities_m["second"] - sol.ambiguities_m[first.satellite_id], 5.0, 1.0e-3
+        assert %{code_m: _, phase_m: _} = sol.residuals_m["second"]
+        assert map_size(sol.residuals_m) == length(ctx.observations) + 1
+      end
+
+      # Four observations of three satellites are too few.
+      three = with_second_signal(Enum.take([first | rest], 3), other)
+
+      assert PrecisePositioning.solve_float(ctx.sp3, three, @epoch, initial_guess: @start) ==
+               {:error, {:too_few_satellites, 3, 4}}
+    end
+
+    test "are solved over an arc, and refused without different signals or carriers", ctx do
+      arc = fn fields ->
+        for %{observations: [first | rest]} = epoch <- ctx.epoch_observations,
+            do: %{
+              epoch
+              | observations: with_second_signal([Map.merge(first, %{f1_hz: 1.0e9, f2_hz: 2.0e9}) | rest], fields)
+            }
+      end
+
+      solve = &PrecisePositioning.solve_float_epochs(ctx.sp3, &1, initial_guess: @start)
+      assert {:ok, sol} = solve.(arc.(%{f2_hz: 2.5e9}))
+      assert position_error(sol.position, @truth) < 1.0e-3
+      assert sol.ambiguities_m["second"]
+      assert solve.(arc.(%{})) == {:error, {:missing_ambiguity, "second"}}
+
+      assert {:error, error} = Kinematic.solve_kinematic_ppp(ctx.sp3, arc.(%{}), kinematic_config())
+      assert %{kind: :invalid_input, field: "kinematic PPP epoch observations"} = error
     end
   end
 
@@ -634,10 +798,8 @@ defmodule Sidereon.GNSS.PrecisePositioningTest do
   describe "strategy-selecting PPP auto-init drivers" do
     test "reference strategy recovers the independently synthesized float truth", ctx do
       assert {:ok, solution} =
-               PrecisePositioning.solve_ppp_auto_init_float_with_strategy(
-                 ctx.sp3,
-                 ctx.epoch_observations,
-                 :reference,
+               PrecisePositioning.solve_ppp_auto_init_float(ctx.sp3, ctx.epoch_observations,
+                 strategy: :reference,
                  initial_guess: %{position: @truth, clock_m: @clock_m}
                )
 
@@ -649,10 +811,8 @@ defmodule Sidereon.GNSS.PrecisePositioningTest do
 
     test "canonical strategy reaches the core fixed driver", ctx do
       assert {:ok, solution} =
-               PrecisePositioning.solve_ppp_auto_init_fixed_with_strategy(
-                 ctx.sp3,
-                 ctx.fixed_epoch_observations,
-                 :canonical,
+               PrecisePositioning.solve_ppp_auto_init_fixed(ctx.sp3, ctx.fixed_epoch_observations,
+                 strategy: :canonical,
                  initial_guess: %{position: @truth, clock_m: @clock_m},
                  ambiguity_wavelength_m: @l1_wavelength_m
                )
@@ -663,18 +823,10 @@ defmodule Sidereon.GNSS.PrecisePositioningTest do
 
     test "refuses an unknown strategy before entering native code", ctx do
       assert {:error, {:invalid_option, :strategy}} =
-               PrecisePositioning.solve_ppp_auto_init_float_with_strategy(
-                 ctx.sp3,
-                 ctx.epoch_observations,
-                 :other
-               )
+               PrecisePositioning.solve_ppp_auto_init_float(ctx.sp3, ctx.epoch_observations, strategy: :other)
 
       assert {:error, {:invalid_option, :strategy}} =
-               PrecisePositioning.solve_ppp_auto_init_fixed_with_strategy(
-                 ctx.sp3,
-                 ctx.fixed_epoch_observations,
-                 :other
-               )
+               PrecisePositioning.solve_ppp_auto_init_fixed(ctx.sp3, ctx.fixed_epoch_observations, strategy: :other)
     end
   end
 
@@ -829,12 +981,8 @@ defmodule Sidereon.GNSS.PrecisePositioningTest do
       assert PrecisePositioning.solve_ppp_auto_init_fixed(ctx.sp3, epochs, stated ++ start) == refused
 
       for strategy <- [:reference, :canonical] do
-        assert PrecisePositioning.solve_ppp_auto_init_fixed_with_strategy(
-                 ctx.sp3,
-                 epochs,
-                 strategy,
-                 stated ++ start
-               ) == refused
+        assert PrecisePositioning.solve_ppp_auto_init_fixed(ctx.sp3, epochs, [strategy: strategy] ++ stated ++ start) ==
+                 refused
       end
 
       assert {:ok, %FixedSolution{}} =
@@ -1271,6 +1419,12 @@ defmodule Sidereon.GNSS.PrecisePositioningTest do
 
       assert {:error, {:duplicate_observation, ^first_sat}} =
                PrecisePositioning.solve_float(ctx.sp3, [first, first | rest], @epoch)
+
+      # A satellite stated twice without two signals, whose ambiguities have their own names.
+      second = Map.put(first, :ambiguity_id, first_sat <> "#2")
+
+      assert PrecisePositioning.solve_float(ctx.sp3, [first, second | rest], @epoch, initial_guess: @start) ==
+               {:error, {:missing_ambiguity, first_sat <> "#2"}}
 
       assert {:error, {:invalid_observation, {"G01", :bad, 1.0}}} =
                PrecisePositioning.solve_float(ctx.sp3, [{"G01", :bad, 1.0}], @epoch)

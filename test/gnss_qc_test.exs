@@ -5,6 +5,7 @@ defmodule Sidereon.GNSS.QCTest do
   alias Sidereon.GNSS.Observables
   alias Sidereon.GNSS.Positioning
   alias Sidereon.GNSS.QC
+  alias Sidereon.GNSS.QC.QualityError
   alias Sidereon.GNSS.RINEX.Observations
   alias Sidereon.GNSS.SP3
   alias Sidereon.GNSS.SPP
@@ -50,6 +51,94 @@ defmodule Sidereon.GNSS.QCTest do
       end)
 
     {:ok, sp3: sp3, visible: visible, clean_obs: clean_obs}
+  end
+
+  describe "residual_diagnostics/3" do
+    test "describes the residuals of a fit" do
+      assert {:ok, plain} = QC.residual_diagnostics([1, -2.0, 0.5], 1)
+      assert plain.n_residuals == 3 and plain.n_parameters == 1 and plain.degrees_of_freedom == 2
+      assert plain.weighted_sum_squares == 5.25
+      assert plain.normalized_residuals == [1.0, -2.0, 0.5]
+      assert plain.worst_index == 1
+      assert plain.reduced_chi_square == 2.625
+      assert_in_delta plain.rms_m, :math.sqrt(1.75), 1.0e-15
+      assert plain.chi_square_threshold == nil and plain.chi_square_consistent == nil
+
+      assert {:ok, weighted} = QC.residual_diagnostics([1.0, -2.0, 0.5], 1, weights: [1, 0.25, 16.0], p_fa: 1.0e-3)
+      assert weighted.weighted_sum_squares == 6.0
+      assert weighted.normalized_residuals == [1.0, -1.0, 2.0]
+      assert weighted.worst_index == 2
+      assert_in_delta weighted.chi_square_threshold, QC.chi2_inv(0.999, 2), 1.0e-9
+      assert weighted.chi_square_consistent
+
+      assert {:ok, %{degrees_of_freedom: -1, reduced_chi_square: nil, chi_square_threshold: nil}} =
+               QC.residual_diagnostics([1.0, -2.0, 0.5], 4, p_fa: 1.0e-3)
+    end
+
+    test "refuses what it cannot use" do
+      diagnose = &QC.residual_diagnostics/3
+      assert {:error, %QualityError{kind: :invalid_residuals}} = diagnose.([], 0, [])
+      assert {:error, %QualityError{kind: :invalid_residuals}} = diagnose.([1.0, :nan], 0, [])
+      assert {:error, %QualityError{kind: :invalid_weight}} = diagnose.([1.0, 2.0], 0, weights: [1.0])
+      assert {:error, %QualityError{kind: :invalid_weight}} = diagnose.([1.0, 2.0], 0, weights: [])
+      assert {:error, %QualityError{kind: :invalid_weight}} = diagnose.([1.0, 2.0], 0, weights: [1.0, 0.0])
+      assert {:error, %QualityError{kind: :invalid_probability}} = diagnose.([1.0, 2.0], 0, p_fa: 1.0)
+      assert diagnose.([1.0], 0, weights: 1.0) == {:error, {:invalid_option, :weights}}
+      assert diagnose.([1.0], 0, p_fa: "low") == {:error, {:invalid_option, :p_fa}}
+      assert diagnose.([1.0], -1, []) == {:error, {:invalid_field, :n_parameters}}
+      assert diagnose.([1.0], 0, weight: [1.0]) == {:error, {:invalid_option, :weight}}
+    end
+  end
+
+  describe "validate_solution/2" do
+    @values %{position_m: {3_582_105.291, 532_589.7313, 5_232_754.8054}, residuals_m: [1.0, -2.0, 0.5], pdop: 2.0}
+
+    test "refuses as the solve with the same limits does", ctx do
+      solve = &Positioning.solve(ctx.sp3, ctx.clean_obs, @epoch, &1 ++ @solve_opts)
+      assert {:ok, solution} = solve.([])
+      assert QC.validate_solution(solution) == :ok
+
+      for limits <- [
+            [max_pdop: 0.5],
+            [max_gdop: 0.5],
+            [min_plausible_radius_m: 6.4e6],
+            [max_plausible_radius_m: 6.35e6],
+            [max_converged_residual_rms_m: 1.0e-12],
+            [min_plausible_radius_m: 8.0e6, max_plausible_radius_m: 7.0e6]
+          ] do
+        assert {:error, _reason} = refused = QC.validate_solution(solution, limits)
+        assert solve.(limits) == refused
+      end
+
+      assert QC.validate_solution(solution, max_pdop: -1.0) == {:error, {:invalid_option, :max_pdop}}
+      assert QC.validate_solution(solution, max_tdop: 1.0) == {:error, {:invalid_option, :max_tdop}}
+    end
+
+    test "takes the values of a solution" do
+      assert QC.validate_solution(@values) == :ok
+      assert QC.validate_solution(%{@values | pdop: nil}) == {:error, {:degenerate_geometry, :rank_deficient}}
+      assert QC.validate_solution(@values, max_pdop: 1.5) == {:error, {:degenerate_geometry, 2.0}}
+
+      with_gdop = Map.put(@values, :single_clock_gdop, 3.0)
+      assert QC.validate_solution(with_gdop, max_gdop: 4.0) == :ok
+      assert QC.validate_solution(with_gdop, max_gdop: 2.5) == {:error, {:degenerate_geometry_gdop, 3.0}}
+      assert QC.validate_solution(@values, max_gdop: 4.0) == {:error, {:missing_field, :single_clock_gdop}}
+
+      assert QC.validate_solution(Map.delete(@values, :pdop)) == {:error, {:missing_field, :pdop}}
+      assert QC.validate_solution(Map.put(@values, :gdop, 3.0)) == {:error, {:invalid_field, :gdop}}
+      assert QC.validate_solution(%{@values | position_m: {1, 2}}) == {:error, {:invalid_field, :position_m}}
+      assert QC.validate_solution(%{@values | residuals_m: 1.0}) == {:error, {:invalid_field, :residuals_m}}
+      assert QC.validate_solution([]) == {:error, :invalid_solution}
+    end
+
+    test "no limits accept every finite solution of full rank", ctx do
+      none = QC.no_solution_limits()
+      far = %{@values | position_m: {1.0e9, 0.0, 0.0}, residuals_m: [1.0e6]}
+      assert {:error, {:implausible_position, 1.0e9}} = QC.validate_solution(far)
+      assert QC.validate_solution(far, none) == :ok
+      assert {:error, {:degenerate_geometry, :rank_deficient}} = QC.validate_solution(%{far | pdop: nil}, none)
+      assert {:ok, _} = Positioning.solve(ctx.sp3, ctx.clean_obs, @epoch, none ++ @solve_opts)
+    end
   end
 
   defp position_error(solution) do

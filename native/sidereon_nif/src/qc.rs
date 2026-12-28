@@ -14,14 +14,15 @@ use sidereon_core::quality::{
     self, FdeError, FdeOptions, FdeSppError, FdeSppOptions, FdeUnresolvedReason,
     PseudorangeVarianceModel, PseudorangeVarianceOptions, QualityError, RaimInput, RaimOptions,
     RaimResult, RaimSolution, RaimWeights, RangeChiSquareTest, RangeFdeOptions, RangeFdeResult,
-    RangeFdeRow, RangeMeasurementDiagnostic, SolutionValidationError, WeightEntry,
+    RangeFdeRow, RangeMeasurementDiagnostic, SolutionValidationError, SolutionValidationOptions,
+    SolutionValues, WeightEntry,
 };
 
 use crate::callback::nif_with_functions;
 use crate::ephemeris_source::with_source;
 use crate::finite::{finite_or, Finite};
 use crate::solve_inputs::{with_nequick_arithmetic, SolveInputsTerm};
-use crate::spp::prepared;
+use crate::spp::{decode_solution_limits, prepared, validation_error_term};
 
 #[derive(Debug, Clone, rustler::NifMap)]
 struct WeightEntryTerm {
@@ -468,6 +469,81 @@ nif_with_functions!(qc_fde(
 
 /// Standalone range RAIM/FDE over a caller-supplied linearized measurement set.
 ///
+#[derive(rustler::NifMap)]
+struct ResidualDiagnosticsFields {
+    n_residuals: usize,
+    n_parameters: usize,
+    degrees_of_freedom: isize,
+    weighted_sum_squares: f64,
+    rms_m: f64,
+    normalized_residuals: Vec<f64>,
+    worst_index: Option<usize>,
+    reduced_chi_square: Option<f64>,
+    chi_square_threshold: Option<f64>,
+    chi_square_consistent: Option<bool>,
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn qc_residual_diagnostics<'a>(
+    env: Env<'a>,
+    residuals_m: Vec<f64>,
+    weights: Option<Vec<f64>>,
+    n_parameters: usize,
+    p_fa: Option<f64>,
+) -> Term<'a> {
+    match quality::residual_diagnostics(&residuals_m, weights.as_deref(), n_parameters, p_fa) {
+        Ok(found) => (
+            atoms::ok(),
+            ResidualDiagnosticsFields {
+                n_residuals: found.n_residuals,
+                n_parameters: found.n_parameters,
+                degrees_of_freedom: found.degrees_of_freedom,
+                weighted_sum_squares: found.weighted_sum_squares,
+                rms_m: found.rms_m,
+                normalized_residuals: found.normalized_residuals,
+                worst_index: found.worst_index,
+                reduced_chi_square: found.reduced_chi_square,
+                chi_square_threshold: found.chi_square_threshold,
+                chi_square_consistent: found.chi_square_consistent,
+            },
+        )
+            .encode(env),
+        Err(error) => (atoms::error(), quality_error_atom(error)).encode(env),
+    }
+}
+
+/// Check the values of a finished solution against limits.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn qc_validate_solution<'a>(
+    env: Env<'a>,
+    position_m: (f64, f64, f64),
+    residuals_m: Vec<f64>,
+    pdop: Option<f64>,
+    single_clock_gdop: Option<f64>,
+    limits: Term<'a>,
+) -> NifResult<Term<'a>> {
+    let position = [position_m.0, position_m.1, position_m.2];
+    let values =
+        SolutionValues::new(position, &residuals_m, pdop).with_single_clock_gdop(single_clock_gdop);
+    Ok(
+        match quality::validate_solution_values(&values, decode_solution_limits(limits)?) {
+            Ok(()) => atoms::ok().encode(env),
+            Err(error) => validation_error_term(env, error),
+        },
+    )
+}
+
+/// The limits that accept every finite solution of full rank, as `{min_radius, max_radius, max_rms}`.
+#[rustler::nif]
+fn qc_no_solution_limits() -> (f64, f64, f64) {
+    let none = SolutionValidationOptions::none();
+    (
+        none.min_plausible_radius_m,
+        none.max_plausible_radius_m,
+        none.max_converged_residual_rms_m,
+    )
+}
+
 /// Pure glue over `sidereon_core::quality::raim_fde_design`: decode the rows and
 /// options, run the protected weighted-least-squares solve with the global
 /// chi-square test and leave-one-out exclusion loop, and re-shape the unchanged

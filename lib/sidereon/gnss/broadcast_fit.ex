@@ -173,10 +173,7 @@ defmodule Sidereon.GNSS.BroadcastFit do
   Fit a GPS LNAV or CNAV broadcast ephemeris and clock parameter set to `source`
   centred on `toe`.
 
-  `source` may be any ephemeris source supported by `Sidereon.GNSS.EphemerisSource`
-  (SP3, Broadcast, PreciseEphemeris, Interpolant, InterpolantArtifact,
-  PreciseInterpolantArtifact, SSR.CorrectedEphemeris, SBAS.CorrectedEphemeris,
-  or SPP.RinexSppSource).
+  `source` is any ephemeris source, `t:Sidereon.GNSS.EphemerisSource.t/0`.
   """
   @spec fit_broadcast_ephemeris(
           EphemerisSource.t(),

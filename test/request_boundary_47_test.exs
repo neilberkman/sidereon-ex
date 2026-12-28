@@ -1428,7 +1428,7 @@ defmodule Sidereon.RequestBoundary47Test do
       assert {:error, {:invalid_option, :code_bias}} =
                RAIM.solve_float_epoch_with_raim(ctx.sp3_grg, float_obs, epoch, base_opts ++ [code_bias: bad_cb])
 
-      assert {:error, {:invalid_argument, :precise_positioning_solve_float}} =
+      assert {:error, "expected an ephemeris source handle"} =
                PrecisePositioning.solve_float(%{ctx.sp3_grg | handle: make_ref()}, float_obs, epoch, base_opts)
 
       # Non-SP3 sources refuse precomputed PPP options with typed {:unsupported_option, key}.
@@ -1439,10 +1439,8 @@ defmodule Sidereon.RequestBoundary47Test do
                PrecisePositioning.solve_ppp_auto_init_float(ctx.nav, nav_auto_epochs, solid_earth_tide: true)
 
       assert {:error, {:unsupported_option, :code_bias}} =
-               PrecisePositioning.solve_ppp_auto_init_float_with_strategy(
-                 ctx.nav,
-                 nav_auto_epochs,
-                 :reference,
+               PrecisePositioning.solve_ppp_auto_init_float(ctx.nav, nav_auto_epochs,
+                 strategy: :reference,
                  code_bias: cb_solve
                )
 
@@ -1455,10 +1453,8 @@ defmodule Sidereon.RequestBoundary47Test do
                )
 
       assert {:error, {:unsupported_option, :code_bias}} =
-               PrecisePositioning.solve_ppp_auto_init_fixed_with_strategy(
-                 ctx.nav,
-                 nav_auto_epochs,
-                 :reference,
+               PrecisePositioning.solve_ppp_auto_init_fixed(ctx.nav, nav_auto_epochs,
+                 strategy: :reference,
                  code_bias: cb_solve,
                  ambiguity_wavelength_m: l1_wl
                )

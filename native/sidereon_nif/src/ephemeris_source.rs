@@ -137,14 +137,10 @@ impl<S: EphemerisSource + ObservableEphemerisSource + ?Sized> AnySource for S {}
 /// The core source behind an Elixir ephemeris source.
 #[derive(Clone, Copy)]
 pub(crate) struct Source<'a> {
-    /// The source of a position solve. It has the navigation context of an
-    /// `SPP.RinexSppSource`.
-    pub(crate) states: &'a (dyn EphemerisSource + 'a),
+    /// The source, with the navigation context of an `SPP.RinexSppSource`.
+    pub(crate) states: &'a (dyn AnySource + 'a),
     /// The same source for several threads, where they can share it.
-    pub(crate) shared: Option<&'a (dyn EphemerisSource + Sync + 'a)>,
-    /// The same source for predictions. An `SPP.RinexSppSource` has none: the core
-    /// predicts from its ephemeris alone.
-    pub(crate) any: Option<&'a (dyn AnySource + 'a)>,
+    pub(crate) shared: Option<&'a (dyn AnySource + Sync + 'a)>,
     /// The source with SBAS corrections, whose GEO broadcasts an ionosphere grid.
     pub(crate) sbas: Option<&'a SbasCorrectedEphemeris<'a>>,
     assembly: Assembly<'a>,
@@ -170,7 +166,6 @@ impl<'a> Source<'a> {
         Self {
             states: source,
             shared: None,
-            any: Some(source),
             sbas: None,
             assembly: Assembly::Other,
         }
@@ -181,10 +176,13 @@ impl<'a> Source<'a> {
         Self { sbas: None, ..self }
     }
 
-    /// The source for predictions, or a refusal of one that has none.
-    pub(crate) fn observable(&self) -> NifResult<&'a (dyn AnySource + 'a)> {
-        self.any
-            .ok_or_else(|| Error::Term(Box::new("expected an observable ephemeris source handle")))
+    /// The SP3 product, where the source is one, also with ionosphere coefficients or a
+    /// navigation context around it.
+    pub(crate) fn sp3(&self) -> Option<&'a Sp3> {
+        match self.assembly {
+            Assembly::Sp3(sp3) => Some(sp3),
+            _ => None,
+        }
     }
 }
 
@@ -199,25 +197,18 @@ pub(crate) fn with_source<R>(
     let sets = sets.into();
     // The sets stand in the place of the grid of a GEO too.
     with_navigation(inner, |inner| {
-        let outer = Source {
-            sbas: None,
-            ..inner
-        };
-        let any = inner.any.map(|any| with_sets(any, sets));
-        let any = any.as_ref().map(|any| any as &dyn AnySource);
+        let outer = inner.without_grid();
         match inner.shared {
             Some(shared) => {
                 let source = with_sets(shared, sets);
                 f(Source {
                     states: &source,
                     shared: Some(&source),
-                    any,
                     ..outer
                 })
             }
             None => f(Source {
                 states: &with_sets(inner.states, sets),
-                any,
                 ..outer
             }),
         }
@@ -230,23 +221,18 @@ fn with_navigation<R>(term: Term<'_>, f: impl FnOnce(Source<'_>) -> NifResult<R>
         if tuple.tag == atoms::rinex_spp() {
             return with_product(tuple.inner, |inner| {
                 let context = tuple.broadcast.as_deref().map(|nav| &nav.store);
-                let outer = Source {
-                    any: None,
-                    assembly: Assembly::Other,
-                    ..inner
-                };
                 match inner.shared {
                     Some(shared) => {
                         let source = in_context(shared, context);
                         f(Source {
                             states: &source,
                             shared: Some(&source),
-                            ..outer
+                            ..inner
                         })
                     }
                     None => f(Source {
                         states: &in_context(inner.states, context),
-                        ..outer
+                        ..inner
                     }),
                 }
             });
@@ -334,33 +320,20 @@ pub(crate) fn with_ephemeris_source<R>(
     with_source(term, |source| f(source.states))
 }
 
-/// Callback trait for polymorphic operations needing both `EphemerisSource` and
-/// `ObservableEphemerisSource`.
-pub(crate) trait ObservableEphemerisOp<R> {
-    fn run<S>(self, source: &S, sp3: Option<&Sp3>) -> NifResult<R>
-    where
-        S: EphemerisSource + ObservableEphemerisSource;
-}
+/// An ephemeris source of known size, which the generic functions of the core ask for.
+pub(crate) type SizedSource<'a> = NequickGArithmeticSource<'a, dyn AnySource + 'a>;
 
-/// Dispatch an Elixir ephemeris source term to an operation requiring both
-/// `EphemerisSource` and `ObservableEphemerisSource`.
-pub(crate) fn with_observable_ephemeris_source<R>(
+/// Call `f` with a source, and with the SP3 product itself where it is one.
+pub(crate) fn with_observable_source<R>(
     term: Term<'_>,
-    op: impl ObservableEphemerisOp<R>,
+    f: impl FnOnce(&SizedSource<'_>, Option<&Sp3>) -> NifResult<R>,
 ) -> NifResult<R> {
     with_source(term, |source| {
-        let sp3 = match source.assembly {
-            Assembly::Sp3(sp3) => Some(sp3),
-            _ => None,
-        };
-        // The core asks for a source of known size. The wrapper adds nothing but that: exact is
-        // the arithmetic of every source.
-        op.run(
-            &crate::solve_inputs::with_nequick_arithmetic(
-                source.observable()?,
-                NequickGArithmetic::Exact,
-            ),
-            sp3,
+        // The wrapper adds nothing but its size: exact is the arithmetic of every source.
+        let exact = NequickGArithmetic::Exact;
+        f(
+            &crate::solve_inputs::with_nequick_arithmetic(source.states, exact),
+            source.sp3(),
         )
     })
 }
@@ -369,7 +342,7 @@ pub(crate) fn with_observable_ephemeris_source<R>(
 pub(crate) trait RinexSppAssemblyOp<R> {
     fn run<S>(self, source: &S) -> NifResult<R>
     where
-        S: EphemerisSource + RinexSppAssemblySource;
+        S: AnySource + RinexSppAssemblySource;
 }
 
 /// Dispatch an ephemeris source term to an operation requiring `RinexSppAssemblySource`.
@@ -400,7 +373,7 @@ struct OverSets<Op> {
 impl<R, Op: RinexSppAssemblyOp<R>> RinexSppAssemblyOp<R> for OverSets<Op> {
     fn run<S>(self, source: &S) -> NifResult<R>
     where
-        S: EphemerisSource + RinexSppAssemblySource,
+        S: AnySource + RinexSppAssemblySource,
     {
         self.op.run(&with_sets(source, self.sets))
     }

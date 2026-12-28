@@ -164,7 +164,7 @@ error_metrics.ellipse	fee8d2f3abbe	full	Sidereon.ErrorMetrics.error_ellipse_from
 error_metrics.from_covariance	e4d63d2079f7	full	Sidereon.ErrorMetrics.from_ecef_covariance/2 Sidereon.ErrorMetrics.from_enu_covariance/1 Sidereon.ErrorMetrics.from_position_covariance/1	
 error_metrics.from_kinematic_solution	a749b485f2aa	full	Sidereon.ErrorMetrics.from_kinematic_solution/1	
 error_metrics.percentile_radius	c763c65dea35	full	Sidereon.ErrorMetrics.horizontal_radius_at/2 Sidereon.ErrorMetrics.spherical_radius_at/2 Sidereon.ErrorMetrics.vertical_radius_at/2	
-estimation.strategies	436ed535296c	absent		Not available yet: solving under a named estimation strategy and the description of its recipe.
+estimation.strategies	436ed535296c	full	Sidereon.GNSS.EstimationStrategy.describe/2 Sidereon.GNSS.EstimationStrategy.ambiguity_policy/2 Sidereon.GNSS.Positioning.solve/4 Sidereon.GNSS.Positioning.solve_broadcast/4 Sidereon.GNSS.PrecisePositioning.solve_ppp_float/4 Sidereon.GNSS.PrecisePositioning.solve_ppp_fixed/4 Sidereon.GNSS.RTK.solve_rtk_float/1 Sidereon.GNSS.RTK.solve_rtk_fixed/1	
 events.bisect	3cd6ffcd8c6c	absent		Not available yet: the refinement of a bracketed zero crossing of a function of the caller.
 events.constellation_seasons	da5db30cb1bd	full	Sidereon.EclipseSeason.constellation_seasons_parallel/4 Sidereon.EclipseSeason.constellation_seasons_serial/4	
 events.eclipse_seasons	7bcdec985853	full	Sidereon.EclipseSeason.eclipse_seasons/4 Sidereon.EclipseSeason.season_geometry/2 Sidereon.EclipseSeason.EclipseSeason.longest_pass/1 Sidereon.EclipseSeason.SeasonSpan.duration_s/1	
@@ -355,14 +355,14 @@ passes.ground_track	b494fd913df5	partial	Sidereon.ground_track/3 Sidereon.Conste
 passes.look_angle	160c336ef5bd	full	Sidereon.look_angle/4 Sidereon.Passes.look_angle_at_instant/4 Sidereon.Passes.look_angle_at_instant_with_validity/4	
 passes.look_angle_series	a18b71e9426e	full	Sidereon.Passes.look_angle_arc_at_instants/4 Sidereon.Passes.look_angle_arc_at_instants_with_validity/4 Sidereon.Constellation.look_angle_arcs/4 Sidereon.Constellation.look_angle_arcs_detailed/4 Sidereon.Constellation.look_angle_arcs_at_instants/4 Sidereon.Constellation.look_angle_arcs_at_instants_detailed/4	
 passes.visible	bf4be2f1cd33	full	Sidereon.Constellation.visible_from/4 Sidereon.Constellation.visible_from_detailed/4	
-ppp.auto_init	d3793fc879d8	full	Sidereon.GNSS.PrecisePositioning.solve_ppp_auto_init_float/3 Sidereon.GNSS.PrecisePositioning.solve_ppp_auto_init_float_with_strategy/4 Sidereon.GNSS.PrecisePositioning.solve_ppp_auto_init_fixed/3 Sidereon.GNSS.PrecisePositioning.solve_ppp_auto_init_fixed_with_strategy/4 Sidereon.GNSS.PrecisePositioning.ppp_auto_init_strategy/0	
+ppp.auto_init	d3793fc879d8	full	Sidereon.GNSS.PrecisePositioning.solve_ppp_auto_init_float/3 Sidereon.GNSS.PrecisePositioning.solve_ppp_auto_init_fixed/3 Sidereon.GNSS.PrecisePositioning.ppp_auto_init_strategy/0	
 ppp.cycle_slips	3916e9b35b89	full	Sidereon.GNSS.PrecisePositioning.CycleSlip.config/0 Sidereon.GNSS.PrecisePositioning.CycleSlip.state/0 Sidereon.GNSS.PrecisePositioning.CycleSlip.detect_cycle_slips/2 Sidereon.GNSS.PrecisePositioning.CycleSlip.geometry_free_m/1 Sidereon.GNSS.PrecisePositioning.CycleSlip.melbourne_wubbena_cycles/1 Sidereon.GNSS.PrecisePositioning.CycleSlip.update_geometry_free/5 Sidereon.GNSS.PrecisePositioning.CycleSlip.update_melbourne_wubbena/3	
 ppp.prepare_wide_lane	c05dd5f9c0d9	full	Sidereon.GNSS.PrecisePositioning.Prep.prepare_widelane_fixed_epochs/4	
-ppp.raim	a0f4d6012379	partial	Sidereon.GNSS.PrecisePositioning.RAIM.global_test/3 Sidereon.GNSS.PrecisePositioning.RAIM.global_test_with_geometry/3 Sidereon.GNSS.PrecisePositioning.RAIM.per_satellite_statistics/3 Sidereon.GNSS.PrecisePositioning.RAIM.fde_float_epoch/5 Sidereon.GNSS.PrecisePositioning.RAIM.solve_float_epoch_with_raim/5	Not available yet: exclusion with another source than an SP3 product.
+ppp.raim	a0f4d6012379	full	Sidereon.GNSS.PrecisePositioning.RAIM.global_test/3 Sidereon.GNSS.PrecisePositioning.RAIM.global_test_with_geometry/3 Sidereon.GNSS.PrecisePositioning.RAIM.per_satellite_statistics/3 Sidereon.GNSS.PrecisePositioning.RAIM.fde_float_epoch/5 Sidereon.GNSS.PrecisePositioning.RAIM.solve_float_epoch_with_raim/5	
 ppp.receiver_antenna	b54f90cac633	full	Sidereon.GNSS.PrecisePositioning.solve_ppp_float/4 Sidereon.GNSS.PrecisePositioning.solve_ppp_fixed/4 Sidereon.GNSS.PrecisePositioning.Kinematic.solve_kinematic_ppp/4	
-ppp.solve_fixed	cc2f32344bb5	partial	Sidereon.GNSS.PrecisePositioning.solve_fixed_epochs/3 Sidereon.GNSS.PrecisePositioning.solve_ppp_fixed/4 Sidereon.GNSS.PrecisePositioning.solve_ppp_fixed_detailed/4	Not available yet: a stated float solution with another source than an SP3 product; the solve that finds its start takes every source.
-ppp.solve_float	6b518a29409d	partial	Sidereon.GNSS.PrecisePositioning.solve_float/4 Sidereon.GNSS.PrecisePositioning.solve_float_epochs/3 Sidereon.GNSS.PrecisePositioning.solve_ppp_float/4 Sidereon.GNSS.PrecisePositioning.solve_ppp_float_detailed/4	Not available yet: a stated start with another source than an SP3 product; the solve that finds its start takes every source.
-ppp.solve_kinematic	2ec0512c4439	partial	Sidereon.GNSS.PrecisePositioning.Kinematic.config/0 Sidereon.GNSS.PrecisePositioning.Kinematic.solve_kinematic_ppp/4 Sidereon.GNSS.PrecisePositioning.Kinematic.predict_kinematic_state/5 Sidereon.GNSS.PrecisePositioning.Kinematic.correct_kinematic_state/7 Sidereon.GNSS.PrecisePositioning.ppp_filter_update/5	Not available yet: another source than an SP3 product.
+ppp.solve_fixed	cc2f32344bb5	full	Sidereon.GNSS.PrecisePositioning.solve_fixed_epochs/3 Sidereon.GNSS.PrecisePositioning.solve_ppp_fixed/4 Sidereon.GNSS.PrecisePositioning.solve_ppp_fixed_detailed/4	
+ppp.solve_float	6b518a29409d	full	Sidereon.GNSS.PrecisePositioning.solve_float/4 Sidereon.GNSS.PrecisePositioning.solve_float_epochs/3 Sidereon.GNSS.PrecisePositioning.solve_ppp_float/4 Sidereon.GNSS.PrecisePositioning.solve_ppp_float_detailed/4	
+ppp.solve_kinematic	2ec0512c4439	full	Sidereon.GNSS.PrecisePositioning.Kinematic.config/0 Sidereon.GNSS.PrecisePositioning.Kinematic.solve_kinematic_ppp/4 Sidereon.GNSS.PrecisePositioning.Kinematic.predict_kinematic_state/5 Sidereon.GNSS.PrecisePositioning.Kinematic.correct_kinematic_state/7 Sidereon.GNSS.PrecisePositioning.ppp_filter_update/5	
 ppp.split_arcs	1c571743cdf9	full	Sidereon.GNSS.PrecisePositioning.Prep.split_float_cycle_slip_epochs/2 Sidereon.GNSS.PrecisePositioning.Prep.try_split_float_cycle_slip_epochs/2	
 ppp.ssr_biases	7ede79472a4b	absent		Not available yet: code and phase biases of an SSR store or of the caller in a precise point position.
 ppp.troposphere	c5cfba940737	full	Sidereon.GNSS.PrecisePositioning.solve_ppp_float/4 Sidereon.GNSS.PrecisePositioning.solve_ppp_fixed/4 Sidereon.GNSS.PrecisePositioning.Kinematic.solve_kinematic_ppp/4	
@@ -396,8 +396,8 @@ propagation.integrators	c563d8e7e418	full	Sidereon.Propagator.propagate/3 Sidere
 propagation.state	b041e33244a8	partial	Sidereon.Propagator.propagate/3 Sidereon.Propagator.propagate_state/3 Sidereon.Propagator.propagate_to_with_context/3	Not available yet: a gravitational parameter of the caller.
 propagation.transition_matrix	ca05a6aa2790	full	Sidereon.Propagator.state_transition_matrix_to_with_context/4 Sidereon.Propagator.propagate_variational/4 Sidereon.Propagator.VariationalEpoch.from_tdb_seconds/2	
 quality.normality	69415e23ef17	full	Sidereon.Statistics.moments/2 Sidereon.Statistics.jarque_bera/1 Sidereon.Statistics.kurtosis/2 Sidereon.Statistics.shapiro_wilk/1 Sidereon.Statistics.skewness/2	
-quality.residual_diagnostics	9a4139ab7951	absent		Not available yet: the diagnostics of a set of residuals.
-quality.validate_solution	5269fbc011fa	absent		Not available yet: the check of a finished solution against limits; the limits can be stated for a solve.
+quality.residual_diagnostics	9a4139ab7951	full	Sidereon.GNSS.QC.residual_diagnostics/3	
+quality.validate_solution	9ab67afa70ed	full	Sidereon.GNSS.QC.validate_solution/2 Sidereon.GNSS.QC.no_solution_limits/0	
 quality.weights	ced4c40f2524	full	Sidereon.GNSS.QC.pseudorange_variance/2 Sidereon.GNSS.QC.sigmas/2 Sidereon.GNSS.QC.weight_vector/2	
 raim.check	7fc09656c855	full	Sidereon.GNSS.QC.raim/2 Sidereon.GNSS.QC.raim_for_solution/2 Sidereon.GNSS.QC.RaimInput.new/3	
 raim.chi2_inv	c75cdc44141e	full	Sidereon.GNSS.QC.chi2_inv/2 Sidereon.GNSS.QC.chi2_inv_accurate/2 Sidereon.GNSS.QC.chi2_inv_cephes/2 Sidereon.GNSS.QC.chi2_isf/2 Sidereon.GNSS.QC.chi2_isf_accurate/2 Sidereon.GNSS.QC.chi2_isf_cephes/2	
@@ -410,7 +410,7 @@ reduced_orbit.piecewise_fit	d128064fa54e	full	Sidereon.GNSS.ReducedOrbit.Piecewi
 reduced_orbit.piecewise_fit_source	e689a6b89b48	absent		Not available yet: the fit to an SP3 product or a two-line element set; samples of either can be fitted.
 reduced_orbit.piecewise_position	2bd32d2566f6	full	Sidereon.GNSS.ReducedOrbit.Piecewise.position/3 Sidereon.GNSS.ReducedOrbit.Piecewise.position_velocity/3 Sidereon.GNSS.ReducedOrbit.Piecewise.select_segment/2	
 reduced_orbit.position	2a2e2693141a	full	Sidereon.GNSS.ReducedOrbit.position/3 Sidereon.GNSS.ReducedOrbit.position_velocity/3 Sidereon.GNSS.ReducedOrbit.position_velocity_gcrs_at_offset/3	
-reference_station.solve	7e408847b2f3	partial	Sidereon.GNSS.RTK.solve_static_reference_station_rinex/5	Not available yet: limits for the code solution, and another ephemeris source than an SP3 product.
+reference_station.solve	7e408847b2f3	full	Sidereon.GNSS.RTK.solve_static_reference_station_rinex/5	
 relative.axes	bd0dbd474963	full	Sidereon.Astro.Relative.rotation/2	
 relative.clohessy_wiltshire	cd21137819cc	full	Sidereon.Astro.Relative.cw_propagate/3 Sidereon.Astro.Relative.cw_stm/2	
 relative.mean_motion	a54728f3f50e	full	Sidereon.Astro.Relative.mean_motion_circular/1 Sidereon.Astro.Relative.mean_motion_from_state/1	
@@ -565,7 +565,7 @@ spp.solve_rows	2a77d1c33985	full	Sidereon.GNSS.Positioning.solve/4 Sidereon.GNSS
 spp.solve_rtklib	b7ba1cbe60b5	full	Sidereon.GNSS.Positioning.solve_rtklib/4 Sidereon.GNSS.Positioning.RtklibSppOptions.default/0	
 spp.solve_with_fallback	902fa7d32baf	full	Sidereon.GNSS.Positioning.solve_with_fallback/5	
 spp.solve_with_placement	ec0a3cea92b0	full	Sidereon.GNSS.Positioning.solve_with_placement_pseudoranges/5 Sidereon.GNSS.Positioning.SppPlacementOptions.new/2	
-spp.solve_with_solver	7fb87369a5ea	absent		Not available yet: a position solve with a least-squares solver of the caller.
+spp.solve_with_solver	7fb87369a5ea	full	Sidereon.GNSS.Positioning.solve/4 Sidereon.GNSS.Positioning.solve_broadcast/4	
 spp.solve_with_velocity	c3d522cb4a35	full	Sidereon.GNSS.Positioning.solve_with_doppler/5	
 ssr.bias_lookup	6faf031981f3	absent		Not available yet: the code and phase biases of a correction store.
 ssr.corrected_source	50c74555abd8	partial	Sidereon.GNSS.SSR.corrected_position/5 Sidereon.GNSS.SSR.corrected_position_at_epoch_query/5 Sidereon.GNSS.SSR.sample/6 Sidereon.GNSS.SSR.sample_at_epoch_queries/5 Sidereon.GNSS.SSR.selected_state_at_epoch_queries/6 Sidereon.GNSS.SSR.transmit_clock_at_epoch_queries/6 Sidereon.GNSS.SSR.CorrectedEphemeris.new/3	Not available yet: the group delay of the source, the orbit and clock solution that was applied, and the reason why there is no state.

@@ -38,12 +38,20 @@ defmodule Sidereon.GNSS.PrecisePositioning.Kinematic do
     end
   end
 
-  @doc "Correct one kinematic state with an indexed epoch and its complete correction arc."
+  @doc "Correct one kinematic state with an indexed epoch and its complete correction arc, over any ephemeris source of `Sidereon.GNSS.PrecisePositioning.solve_float/4`."
   @option_keys [{@correct_kinematic_state_keys, []}, {@config_keys, at: 5, other: true}]
-  def correct_kinematic_state(sp3, correction_epochs, epoch_index, state, covariance_m2, config \\ config(), opts \\ []) do
+  def correct_kinematic_state(
+        source,
+        correction_epochs,
+        epoch_index,
+        state,
+        covariance_m2,
+        config \\ config(),
+        opts \\ []
+      ) do
     case PrecisePositioning.__kinematic_ppp__(
            :correct,
-           sp3,
+           source,
            correction_epochs,
            epoch_index,
            state_term(state),
@@ -59,10 +67,10 @@ defmodule Sidereon.GNSS.PrecisePositioning.Kinematic do
     end
   end
 
-  @doc "Solve an ordered epoch arc with the core kinematic PPP EKF."
+  @doc "Solve an ordered epoch arc with the core kinematic PPP EKF, over the sources of `correct_kinematic_state/7`."
   @option_keys [{@correct_kinematic_state_keys, []}, {@config_keys, at: 2, other: true}]
-  def solve_kinematic_ppp(sp3, epochs, config \\ config(), opts \\ []) do
-    case PrecisePositioning.__kinematic_ppp__(:solve, sp3, epochs, 0, nil, nil, config_term(config), opts) do
+  def solve_kinematic_ppp(source, epochs, config \\ config(), opts \\ []) do
+    case PrecisePositioning.__kinematic_ppp__(:solve, source, epochs, 0, nil, nil, config_term(config), opts) do
       {:ok, values} -> {:ok, Enum.map(values, &decode_solution/1)}
       {:error, detail} -> {:error, decode_error(detail)}
     end

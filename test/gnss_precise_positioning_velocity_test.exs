@@ -60,6 +60,15 @@ defmodule Sidereon.GNSS.PrecisePositioningVelocityTest do
     assert robust_solution.robust_scale_m_s == 0.05
   end
 
+  test "refuses a satellite named twice" do
+    [first | _] = observations()
+
+    assert {:error, %VelocitySolveError{kind: :invalid_input} = error} =
+             PrecisePositioning.solve_velocity_least_squares([first | observations()], @receiver)
+
+    assert to_string(error) =~ "velocity observations"
+  end
+
   test "range-rate predictions are structurally comparable values" do
     [observation, other | _] = observations()
     receiver = PrecisePositioning.stationary_velocity_state(@receiver)

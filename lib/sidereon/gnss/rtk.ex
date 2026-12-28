@@ -41,6 +41,9 @@ defmodule Sidereon.GNSS.RTK do
   alias Sidereon.GNSS.Core.AntennaTerms
   alias Sidereon.GNSS.Core.Observations
   alias Sidereon.GNSS.Core.Types
+  alias Sidereon.GNSS.EphemerisSource
+  alias Sidereon.GNSS.EstimationStrategy
+  alias Sidereon.GNSS.Positioning.Inputs
   alias Sidereon.GNSS.RINEX.Observations, as: RinexObservations
   alias Sidereon.GNSS.RTK
   alias Sidereon.GNSS.RTK.{ArcConfig, DualFrequencyRinexArc, RinexArc}
@@ -48,7 +51,10 @@ defmodule Sidereon.GNSS.RTK do
   alias Sidereon.GNSS.Time.ExactEpoch
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.NifCallback
   alias Sidereon.Validation.OptionKeys
+
+  require NifCallback
 
   @rinex_arc_keys [:signal_pairs, :max_epochs, :min_common_satellites, :include_prediction_time]
   @build_rinex_rtk_arc_keys [:arc_options | @rinex_arc_keys]
@@ -115,7 +121,8 @@ defmodule Sidereon.GNSS.RTK do
     :initial_baseline_m,
     :model,
     :options,
-    :receiver_antenna_corrections
+    :receiver_antenna_corrections,
+    :strategy
   ]
   @direct_fixed_keys [
     :epochs,
@@ -131,7 +138,8 @@ defmodule Sidereon.GNSS.RTK do
     :fixed_options,
     :residual_options,
     :float_only_systems,
-    :receiver_antenna_corrections
+    :receiver_antenna_corrections,
+    :strategy
   ]
   @nested_config_keys %{
     model: @model_keys,
@@ -1508,6 +1516,9 @@ defmodule Sidereon.GNSS.RTK do
 
   @doc """
   Solve a static float RTK baseline from normalized RTK epochs.
+
+  `:strategy` states another operation order, `:canonical`, see
+  `Sidereon.GNSS.EstimationStrategy`. The default is `:reference`.
   """
   @spec solve_rtk_float(map()) :: {:ok, FloatBaselineSolution.t()} | {:error, term()}
   @option_keys {@direct_float_keys, other: true}
@@ -1519,6 +1530,7 @@ defmodule Sidereon.GNSS.RTK do
          {:ok, initial_baseline} <- direct_initial_baseline(config),
          {:ok, model} <- direct_model(config),
          {:ok, weights} <- direct_weights(config),
+         {:ok, strategy} <- EstimationStrategy.option(config, :rtk),
          {:ok, float_opts} <- direct_float_opts(Map.get(config, :options, %{}), initial_baseline),
          {:ok, receiver_antenna_corrections} <- direct_receiver_antenna_corrections(config) do
       case NIF.rtk_solve_float(
@@ -1528,7 +1540,8 @@ defmodule Sidereon.GNSS.RTK do
              initial_baseline,
              model,
              float_opts,
-             rust_receiver_antenna_corrections_term(receiver_antenna_corrections)
+             rust_receiver_antenna_corrections_term(receiver_antenna_corrections),
+             strategy
            ) do
         {:ok, term} ->
           decode_rtk_float_solution(
@@ -1553,6 +1566,8 @@ defmodule Sidereon.GNSS.RTK do
 
   @doc """
   Solve a static integer-fixed RTK baseline from normalized RTK epochs.
+
+  `:strategy` is that of `solve_rtk_float/1`, for the float and the fixed baseline.
   """
   @spec solve_rtk_fixed(map()) :: {:ok, FixedBaselineSolution.t()} | {:error, term()}
   @option_keys {@direct_fixed_keys, other: true}
@@ -1567,6 +1582,7 @@ defmodule Sidereon.GNSS.RTK do
          {:ok, initial_baseline} <- direct_initial_baseline(config),
          {:ok, model} <- direct_model(config),
          {:ok, weights} <- direct_weights(config),
+         {:ok, strategy} <- EstimationStrategy.option(config, :rtk),
          {:ok, float_opts} <- direct_float_opts(Map.get(config, :float_options, %{}), initial_baseline),
          {:ok, fixed_opts} <-
            direct_fixed_opts(Map.get(config, :fixed_options, %{}), Map.get(config, :float_only_systems, [])),
@@ -1586,7 +1602,8 @@ defmodule Sidereon.GNSS.RTK do
              float_opts,
              fixed_opts,
              residual_opts,
-             rust_receiver_antenna_corrections_term(receiver_antenna_corrections)
+             rust_receiver_antenna_corrections_term(receiver_antenna_corrections),
+             strategy
            ) do
         {:ok, {float_term, fixed_term, validation_term, used_ids, used_satellite_terms}} ->
           used_satellites = Map.new(used_satellite_terms)
@@ -2132,6 +2149,14 @@ defmodule Sidereon.GNSS.RTK do
 
   def solve_static_rinex_rtk_baseline(_sp3, _base_obs, _rover_obs, _base_m, _opts), do: {:error, :invalid_input}
 
+  @code_policy_keys [
+    :max_pdop,
+    :max_gdop,
+    :min_plausible_radius_m,
+    :max_plausible_radius_m,
+    :max_converged_residual_rms_m,
+    :coarse_search
+  ]
   @carrier_option_keys [
     :arc_options,
     :reference,
@@ -2153,35 +2178,54 @@ defmodule Sidereon.GNSS.RTK do
   ]
 
   @doc """
-  Solve a static reference-station coordinate from paired RINEX OBS handles and SP3.
+  Solve a static reference-station coordinate from paired RINEX OBS handles.
+
+  `source` is any ephemeris source, see `t:Sidereon.GNSS.EphemerisSource.t/0`.
 
   `reference_position_m` is the known reference receiver ECEF position in
   metres. Options mirror `solve_static_rinex_rtk_baseline/5` for the carrier
   path and also accept `:enable_code_dgnss`, `:enable_carrier_rtk`, and
   `:with_geodetic`. With `enable_carrier_rtk: false` an option of the carrier
   path returns `{:error, {:invalid_option, key}}`.
+
+  The code solution takes the limits `:max_pdop`, `:max_gdop`, `:min_plausible_radius_m`,
+  `:max_plausible_radius_m` and `:max_converged_residual_rms_m` and the `:coarse_search` of
+  `Sidereon.GNSS.Positioning.solve/4`. With `enable_code_dgnss: false` they return
+  `{:error, {:invalid_option, key}}` too.
   """
   @spec solve_static_reference_station_rinex(
-          SP3.t(),
+          EphemerisSource.t(),
           RinexObservations.t(),
           RinexObservations.t(),
           ecef_input(),
           keyword() | map()
         ) :: {:ok, StaticReferenceStationSolution.t()} | {:error, term()}
-  @option_keys {[:enable_code_dgnss, :enable_carrier_rtk, :with_geodetic | @carrier_option_keys], other: true}
-  def solve_static_reference_station_rinex(sp3, reference_obs, rover_obs, reference_position_m, opts \\ [])
+  @option_keys {[:enable_code_dgnss, :enable_carrier_rtk, :with_geodetic] ++
+                  @carrier_option_keys ++ @code_policy_keys, other: true}
+  def solve_static_reference_station_rinex(source, reference_obs, rover_obs, reference_position_m, opts \\ [])
 
   def solve_static_reference_station_rinex(
-        %SP3{handle: sp3_handle},
+        source,
         %RinexObservations{handle: reference_handle},
         %RinexObservations{handle: rover_handle},
         reference_position_m,
         opts
       ) do
-    with {:ok, opts} <- rinex_opts_map(opts),
+    with {:ok, term} <- EphemerisSource.to_nif_term(source),
+         {:ok, opts} <- rinex_opts_map(opts),
          {:ok, reference_position} <- Types.normalize_ecef(reference_position_m, :invalid_reference_position),
-         {:ok, config} <- static_reference_station_config_term(reference_position, opts) do
-      case NIF.rtk_solve_static_reference_station_rinex(sp3_handle, reference_handle, rover_handle, config) do
+         {:ok, config} <- static_reference_station_config_term(reference_position, opts),
+         {:ok, limits, seeds} <- code_policy(opts, config.enable_code_dgnss) do
+      case NifCallback.call(
+             NIF.rtk_solve_static_reference_station_rinex(
+               term,
+               reference_handle,
+               rover_handle,
+               config,
+               limits,
+               seeds
+             )
+           ) do
         {:ok, solution_term} -> {:ok, decode_static_reference_station_solution(solution_term)}
         {:error, reason} -> {:error, decode_static_reference_station_error(reason)}
       end
@@ -2190,7 +2234,7 @@ defmodule Sidereon.GNSS.RTK do
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :rtk_solve_static_reference_station_rinex)
   end
 
-  def solve_static_reference_station_rinex(_sp3, _reference_obs, _rover_obs, _reference_position_m, _opts),
+  def solve_static_reference_station_rinex(_source, _reference_obs, _rover_obs, _reference_position_m, _opts),
     do: {:error, :invalid_input}
 
   @doc """
@@ -2454,6 +2498,14 @@ defmodule Sidereon.GNSS.RTK do
          carrier: carrier_config.term
        }}
     end
+  end
+
+  # The limits and the start search of the code solution, which are its options alone.
+  defp code_policy(opts, code?) do
+    policy = opts |> Map.take(@code_policy_keys) |> Map.to_list()
+
+    with :ok <- if(code?, do: :ok, else: OptionKeys.idle(policy, Inputs.with_defaults(@code_policy_keys))),
+         do: Inputs.solve_policy(policy)
   end
 
   # Without the carrier path its options state nothing but their defaults: each

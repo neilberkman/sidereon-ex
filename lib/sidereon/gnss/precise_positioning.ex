@@ -4,7 +4,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
 
   This is the first precise-positioning layer above the code and carrier-phase
   combinations in `Sidereon.GNSS.IonosphereFree` / `Sidereon.GNSS.CarrierPhase`. It
-  solves one SP3-backed epoch from dual-frequency ionosphere-free code and phase
+  solves one epoch from dual-frequency ionosphere-free code and phase
   observations:
 
       P_IF_i = rho_i(x) + b - c * dt_sat_i + T_i
@@ -52,13 +52,13 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   alias Sidereon.GNSS.Core.Observations, as: CoreObservations
   alias Sidereon.GNSS.Core.Types, as: CoreTypes
   alias Sidereon.GNSS.EphemerisSource
+  alias Sidereon.GNSS.EstimationStrategy
   alias Sidereon.GNSS.Ionosphere.Numeric
   alias Sidereon.GNSS.IonosphereFree
   alias Sidereon.GNSS.Positioning
   alias Sidereon.GNSS.Positioning.Inputs
   alias Sidereon.GNSS.PPPCorrections
   alias Sidereon.GNSS.RINEX.Clock
-  alias Sidereon.GNSS.SP3
   alias Sidereon.GNSS.Time
   alias Sidereon.NIF
   alias Sidereon.NifCall
@@ -96,6 +96,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
     :satellite_clock,
     :satellite_clock_relativity,
     :solid_earth_tide,
+    :strategy,
     :temperature_k,
     :tropo_mapping,
     :troposphere,
@@ -817,12 +818,19 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   (`"1C"`) or a RINEX 3 observation code (`"C1C"`, `"L2W"`) read as written.
   It is optional and passed to the solver with the observation; a value of
   another shape raises `ArgumentError`.
+
+  `:ambiguity_id` names the ambiguity, the satellite without it. Two signals of one satellite
+  in an epoch take an ambiguity each, and state different `:signals` or different carrier
+  frequencies `:f1_hz` and `:f2_hz`. Without those the second one returns
+  `{:error, {:missing_ambiguity, ambiguity_id}}`, and an ambiguity named twice
+  `{:error, {:duplicate_observation, satellite_id}}`.
   """
   @type observation ::
           %{
             required(:satellite_id) => String.t(),
             required(:code_m) => number(),
             required(:phase_m) => number(),
+            optional(:ambiguity_id) => String.t(),
             optional(:signals) => observation_signals() | nil,
             optional(atom()) => term()
           }
@@ -846,11 +854,16 @@ defmodule Sidereon.GNSS.PrecisePositioning do
           | {NaiveDateTime.t(), [observation()]}
 
   @doc """
-  Solve a float-ambiguity carrier-phase position for one SP3-backed epoch.
+  Solve a float-ambiguity carrier-phase position for one epoch.
 
-  `source` is a loaded `Sidereon.GNSS.SP3` product. `observations` is a list of
+  `source` is any ephemeris source, `t:Sidereon.GNSS.EphemerisSource.t/0`. `observations` is a list of
   ionosphere-free code/phase pairs for one epoch. `epoch` is interpreted in the
-  SP3 product's time scale.
+  time scale of the source.
+
+  The corrections that are computed before the solve, which are `:solid_earth_tide`,
+  `:pole_tide`, `:ocean_loading`, `:phase_windup`, `:satellite_antenna` and `:code_bias`,
+  take a `Sidereon.GNSS.SP3` product. Over another source they return
+  `{:error, {:unsupported_option, key}}`.
 
   ## Options
 
@@ -914,7 +927,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   `metadata.status == :max_iterations` so callers can inspect the residuals and
   decide whether to reject it.
   """
-  @spec solve_float(SP3.t(), [observation()], NaiveDateTime.t(), keyword()) ::
+  @spec solve_float(EphemerisSource.t(), [observation()], NaiveDateTime.t(), keyword()) ::
           {:ok, Solution.t()} | {:error, term()}
   @option_keys [
     :ambiguity_tolerance_m,
@@ -950,7 +963,22 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   ]
   def solve_float(source, observations, epoch, opts \\ [])
 
-  def solve_float(%SP3{} = sp3, observations, %NaiveDateTime{} = epoch, opts) when is_list(observations) do
+  def solve_float(source, observations, %NaiveDateTime{} = epoch, opts) do
+    with {:ok, term} <- EphemerisSource.to_nif_term(source),
+         {:ok, obs, state, tropo, settings} <- single_epoch(source, observations, epoch, opts) do
+      [epoch_term] = core_epoch_terms([%{epoch: epoch, observations: obs}], tropo)
+      state = core_single_initial_state_term(state)
+
+      with {:ok, payload} <-
+             NifCallback.call(NIF.precise_positioning_solve_float(term, epoch_term, state, settings)),
+           do: {:ok, core_single_solution(payload, obs, tropo)}
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :precise_positioning_solve_float)
+  end
+
+  # The observations of one epoch, the start of its solve and the settings.
+  defp single_epoch(source, observations, epoch, opts) do
     with :ok <- ensure_nonempty(observations),
          {:ok, obs} <- normalize_observations(observations),
          :ok <- ensure_enough(obs),
@@ -958,108 +986,71 @@ defmodule Sidereon.GNSS.PrecisePositioning do
          {:ok, solve_opts} <- solve_options(opts),
          {:ok, tropo} <- troposphere_options(opts),
          :ok <- ensure_single_epoch_troposphere(tropo),
-         {:ok, state} <- initial_state(sp3, obs, epoch, opts) do
-      solve_float_core(sp3, epoch, obs, state, weights, tropo, solve_opts)
+         {:ok, state} <- initial_state(source, obs, epoch, opts) do
+      {:ok, obs, state, tropo, core_settings_term(weights, solve_opts, tropo)}
     end
   end
 
-  def solve_float(%SP3{}, observations, %NaiveDateTime{}, _opts) when not is_list(observations),
-    do: {:error, :no_observations}
-
   @doc false
-  def __raim_float_epoch__(kind, %SP3{} = sp3, observations, %NaiveDateTime{} = epoch, opts, raim)
-      when kind in [:fde_float_epoch, :solve_float_epoch_with_raim] and is_list(observations) do
-    with :ok <- ensure_nonempty(observations),
-         {:ok, obs} <- normalize_observations(observations),
-         :ok <- ensure_enough(obs),
-         {:ok, weights} <- weights(opts),
-         {:ok, solve_opts} <- solve_options(opts),
-         {:ok, tropo} <- troposphere_options(opts),
-         :ok <- ensure_single_epoch_troposphere(tropo),
-         {:ok, state} <- initial_state(sp3, obs, epoch, opts) do
+  def __raim_float_epoch__(exclude?, source, observations, %NaiveDateTime{} = epoch, opts, raim)
+      when is_boolean(exclude?) do
+    with {:ok, term} <- EphemerisSource.to_nif_term(source),
+         {:ok, obs, state, tropo, settings} <- single_epoch(source, observations, epoch, opts) do
       [epoch_term] = core_epoch_terms([%{epoch: epoch, observations: obs}], tropo)
+      state = core_single_initial_state_term(state)
 
-      arguments = [
-        sp3.handle,
-        epoch_term,
-        core_single_initial_state_term(state),
-        {weights.code, weights.phase, weights.elevation_weighting?},
-        {solve_opts.max_iterations, solve_opts.position_tolerance_m, solve_opts.clock_tolerance_m,
-         solve_opts.ambiguity_tolerance_m, solve_opts.ztd_tolerance_m, solve_opts.elevation_cutoff_deg,
-         solve_opts.estimate_residual_ionosphere?},
-        core_tropo_term(tropo),
-        core_corrections_term(tropo),
-        raim
-      ]
-
-      nif_fun =
-        case kind do
-          :fde_float_epoch -> :precise_positioning_fde_float_epoch
-          :solve_float_epoch_with_raim -> :precise_positioning_solve_float_epoch_with_raim
-        end
-
-      result =
-        try do
-          apply(NIF, nif_fun, arguments)
-        rescue
-          e in ErlangError -> NifCall.error(e, __STACKTRACE__, nif_fun)
-        end
-
-      case result do
-        {:ok, {payload, raim_result, excluded, status}} ->
-          {:ok,
-           %{
-             solution: core_single_solution(payload, obs, tropo),
-             raim: raim_result,
-             excluded_sats: excluded,
-             status: status
-           }}
-
-        error ->
-          error
+      with {:ok, {payload, raim_result, excluded, status}} <-
+             NifCallback.call(
+               NIF.precise_positioning_solve_float_epoch_with_raim(term, epoch_term, state, settings, raim, exclude?)
+             ) do
+        {:ok,
+         %{
+           solution: core_single_solution(payload, obs, tropo),
+           raim: raim_result,
+           excluded_sats: excluded,
+           status: status
+         }}
       end
     end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :precise_positioning_solve_float_epoch_with_raim)
   end
 
   @doc false
-  def __kinematic_ppp__(kind, %SP3{} = sp3, epoch_observations, epoch_index, state, covariance, base, opts)
+  def __kinematic_ppp__(kind, source, epoch_observations, epoch_index, state, covariance, base, opts)
       when kind in [:correct, :solve] do
-    with {:ok, epochs} <- normalize_epoch_observations(epoch_observations),
+    with {:ok, term} <- EphemerisSource.to_nif_term(source),
+         {:ok, epochs} <- normalize_epoch_observations(epoch_observations),
          {:ok, tropo} <- troposphere_options(opts) do
       terms = core_epoch_terms(epochs, tropo)
+      corrections = core_corrections_term(tropo)
+      tropo = core_tropo_term(tropo)
 
       case kind do
         :correct ->
-          try do
+          NifCallback.call(
             NIF.precise_positioning_correct_kinematic_state(
-              sp3.handle,
+              term,
               terms,
               epoch_index,
               state,
               covariance,
               base,
-              core_tropo_term(tropo),
-              core_corrections_term(tropo)
+              tropo,
+              corrections
             )
-          rescue
-            e in ErlangError -> NifCall.error(e, __STACKTRACE__, :precise_positioning_correct_kinematic_state)
-          end
+          )
 
         :solve ->
-          try do
-            NIF.precise_positioning_solve_kinematic_ppp(
-              sp3.handle,
-              terms,
-              base,
-              core_tropo_term(tropo),
-              core_corrections_term(tropo)
-            )
-          rescue
-            e in ErlangError -> NifCall.error(e, __STACKTRACE__, :precise_positioning_solve_kinematic_ppp)
-          end
+          NifCallback.call(NIF.precise_positioning_solve_kinematic_ppp(term, terms, base, tropo, corrections))
       end
     end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, kinematic_nif(kind))
   end
+
+  defp kinematic_nif(:correct), do: :precise_positioning_correct_kinematic_state
+  defp kinematic_nif(:solve), do: :precise_positioning_solve_kinematic_ppp
 
   @doc """
   The satellites of each epoch whose state a PPP solve extrapolates.
@@ -1070,10 +1061,10 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   pseudorange, lie outside its records. `source` and `epoch_observations` are
   those of the solve; the result has one list of satellite ids for each epoch.
   """
-  @spec extrapolated_sats(EphemerisSource.observable(), [epoch_observations()]) ::
+  @spec extrapolated_sats(EphemerisSource.t(), [epoch_observations()]) ::
           {:ok, [[String.t()]]} | {:error, term()}
   def extrapolated_sats(source, epoch_observations) when is_list(epoch_observations) do
-    with {:ok, source_term} <- EphemerisSource.observable_to_nif_term(source),
+    with {:ok, source_term} <- EphemerisSource.to_nif_term(source),
          {:ok, epochs} <- normalize_epoch_observations(epoch_observations),
          {:ok, tropo} <- troposphere_options([]) do
       {:ok, NifCallback.call(NIF.precise_positioning_extrapolated_sats(source_term, core_epoch_terms(epochs, tropo)))}
@@ -1098,6 +1089,8 @@ defmodule Sidereon.GNSS.PrecisePositioning do
 
   Options are the same as `solve_float/4`, plus:
 
+    * `:strategy` - `:reference` (the default) or `:canonical`, see
+      `Sidereon.GNSS.EstimationStrategy`.
     * `:ambiguity_tolerance_m` - maximum ambiguity-update convergence threshold
       (default `1.0e-4` m).
 
@@ -1120,51 +1113,27 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   `epoch_clocks` and `solved_epoch_indices`, and the remaining epochs are
   solved.
   """
-  @spec solve_float_epochs(SP3.t(), [epoch_observations()], keyword()) ::
+  @spec solve_float_epochs(EphemerisSource.t(), [epoch_observations()], keyword()) ::
           {:ok, MultiEpochSolution.t()} | {:error, term()}
   @option_keys @auto_init_float_keys
   def solve_float_epochs(source, epoch_observations, opts \\ [])
 
-  def solve_float_epochs(%SP3{} = sp3, epoch_observations, opts) when is_list(epoch_observations) do
-    solve_float_epochs_auto_init(sp3, epoch_observations, opts)
-  end
-
-  def solve_float_epochs(%SP3{}, _epoch_observations, _opts), do: {:error, :no_epochs}
-
-  defp solve_float_epochs_auto_init(%SP3{} = sp3, epoch_observations, opts) do
-    with {:ok, epochs} <- normalize_epoch_observations(epoch_observations),
-         {:ok, tropo} <- troposphere_options(opts),
-         :ok <- ensure_multi_enough(epochs, tropo),
-         {:ok, weights} <- weights(opts),
-         {:ok, solve_opts} <- solve_options(opts),
-         {:ok, auto_init} <- auto_init_term(opts),
-         {:ok, screen?} <- residual_screen_option(opts) do
-      solve_ppp_auto_init_float_core(sp3.handle, epochs, auto_init, weights, tropo, solve_opts, screen?)
-    end
-  end
+  def solve_float_epochs(source, epoch_observations, opts),
+    do: solve_ppp_auto_init_float(source, epoch_observations, opts)
 
   defp position_tuple3(%{x_m: x, y_m: y, z_m: z}), do: {x, y, z}
   defp position_tuple3({x, y, z}), do: {x, y, z}
 
-  defp solve_float_core(%SP3{handle: handle}, epoch, obs, state, weights, tropo, solve_opts) do
-    [epoch_term] = core_epoch_terms([%{epoch: epoch, observations: obs}], tropo)
-
-    case NIF.precise_positioning_solve_float(
-           handle,
-           epoch_term,
-           core_single_initial_state_term(state),
-           {weights.code, weights.phase, weights.elevation_weighting?},
-           {solve_opts.max_iterations, solve_opts.position_tolerance_m, solve_opts.clock_tolerance_m,
-            solve_opts.ambiguity_tolerance_m, solve_opts.ztd_tolerance_m, solve_opts.elevation_cutoff_deg,
-            solve_opts.estimate_residual_ionosphere?},
-           core_tropo_term(tropo),
-           core_corrections_term(tropo)
-         ) do
-      {:ok, payload} -> {:ok, core_single_solution(payload, obs, tropo)}
-      {:error, _reason} = err -> err
-    end
-  rescue
-    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :precise_positioning_solve_float)
+  # The settings that the static solves share.
+  defp core_settings_term(weights, solve_opts, tropo) do
+    {
+      {weights.code, weights.phase, weights.elevation_weighting?},
+      {solve_opts.max_iterations, solve_opts.position_tolerance_m, solve_opts.clock_tolerance_m,
+       solve_opts.ambiguity_tolerance_m, solve_opts.ztd_tolerance_m, solve_opts.elevation_cutoff_deg,
+       solve_opts.estimate_residual_ionosphere?},
+      core_tropo_term(tropo),
+      core_corrections_term(tropo)
+    }
   end
 
   defp core_epoch_terms(epochs, tropo) do
@@ -1670,8 +1639,8 @@ defmodule Sidereon.GNSS.PrecisePositioning do
       tropo_gradient_covariance_m2: covariance.tropo_gradient_covariance_m2,
       formal_tropo_gradient_covariance_m2: covariance.formal_tropo_gradient_covariance_m2,
       residuals_m:
-        Map.new(residuals, fn {_idx, sat, _ambiguity_id, code_m, phase_m, _weights} ->
-          {sat, %{code_m: code_m, phase_m: phase_m}}
+        Map.new(residuals, fn {_idx, _sat, ambiguity_id, code_m, phase_m, _weights} ->
+          {ambiguity_id, %{code_m: code_m, phase_m: phase_m}}
         end),
       used_sats: Enum.map(obs, & &1.satellite_id),
       metadata: %{
@@ -1837,39 +1806,27 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   The fixed solution is returned even when the ratio test is not met; in that
   case `metadata.integer_status` is `:not_fixed` so callers can reject it.
   """
-  @spec solve_fixed_epochs(SP3.t(), [epoch_observations()], keyword()) ::
+  @spec solve_fixed_epochs(EphemerisSource.t(), [epoch_observations()], keyword()) ::
           {:ok, FixedSolution.t()} | {:error, term()}
   @option_keys @auto_init_fixed_keys
   def solve_fixed_epochs(source, epoch_observations, opts \\ [])
 
-  def solve_fixed_epochs(%SP3{} = sp3, epoch_observations, opts) when is_list(epoch_observations) do
-    solve_fixed_epochs_auto_init(sp3, epoch_observations, opts)
-  end
-
-  def solve_fixed_epochs(%SP3{}, _epoch_observations, _opts), do: {:error, :no_epochs}
+  def solve_fixed_epochs(source, epoch_observations, opts),
+    do: solve_ppp_auto_init_fixed(source, epoch_observations, opts)
 
   @doc """
   Solve a static multi-epoch float PPP arc from an explicit initial state.
+
+  `source` and the options are those of `solve_float_epochs/3` without the ones that
+  choose a start.
   """
-  @spec solve_ppp_float(SP3.t(), list(), map(), keyword()) ::
+  @spec solve_ppp_float(EphemerisSource.t(), list(), map(), keyword()) ::
           {:ok, MultiEpochSolution.t()} | {:error, term()}
   @option_keys @solve_ppp_float_keys
   def solve_ppp_float(source, epoch_observations, initial_state, opts \\ [])
 
-  def solve_ppp_float(%SP3{} = sp3, epoch_observations, initial_state, opts)
-      when is_list(epoch_observations) and is_map(initial_state) do
-    with {:ok, epochs} <- normalize_epoch_observations(epoch_observations),
-         {:ok, initial} <- explicit_initial_state_term(initial_state),
-         {:ok, tropo} <- troposphere_options(opts),
-         :ok <- ensure_multi_enough(epochs, tropo),
-         {:ok, weights} <- weights(opts),
-         {:ok, solve_opts} <- solve_options(opts),
-         {:ok, screen?} <- residual_screen_option(opts) do
-      solve_ppp_float_core(sp3, epochs, initial, weights, tropo, solve_opts, screen?)
-    end
-  end
-
-  def solve_ppp_float(%SP3{}, _epoch_observations, _initial_state, _opts), do: {:error, :no_epochs}
+  def solve_ppp_float(source, epoch_observations, initial_state, opts),
+    do: float_from_start(source, epoch_observations, initial_state, opts, false)
 
   @doc """
   Detailed form of `solve_ppp_float/4`.
@@ -1878,98 +1835,103 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   failures retain their field, reason, and core display message; the released
   `solve_ppp_float/4` error shapes are unchanged.
   """
-  @spec solve_ppp_float_detailed(SP3.t(), list(), map(), keyword()) ::
+  @spec solve_ppp_float_detailed(EphemerisSource.t(), list(), map(), keyword()) ::
           {:ok, MultiEpochSolution.t()} | {:error, term()}
   @option_keys @solve_ppp_float_keys
   def solve_ppp_float_detailed(source, epoch_observations, initial_state, opts \\ [])
 
-  def solve_ppp_float_detailed(%SP3{} = sp3, epoch_observations, initial_state, opts)
-      when is_list(epoch_observations) and is_map(initial_state) do
-    with {:ok, epochs} <- normalize_epoch_observations(epoch_observations),
+  def solve_ppp_float_detailed(source, epoch_observations, initial_state, opts),
+    do: float_from_start(source, epoch_observations, initial_state, opts, true)
+
+  defp float_from_start(source, epoch_observations, initial_state, opts, detailed?) do
+    with {:ok, term} <- EphemerisSource.to_nif_term(source),
+         {:ok, strategy} <- EstimationStrategy.option(opts, :ppp),
+         {:ok, epochs} <- normalize_epoch_observations(epoch_observations),
          {:ok, initial} <- explicit_initial_state_term(initial_state),
-         {:ok, tropo} <- troposphere_options(opts),
+         {:ok, tropo, settings} <- arc_settings(epochs, opts, detailed?),
+         {:ok, screen?} <- residual_screen_option(opts),
+         terms = core_epoch_terms(epochs, tropo),
+         {:ok, payload} <-
+           NifCallback.call(
+             NIF.precise_positioning_solve_ppp_float(term, terms, initial, settings, screen?, strategy, detailed?)
+           ) do
+      {:ok, core_multi_solution(payload, epochs, tropo)}
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :precise_positioning_solve_ppp_float)
+  end
+
+  # The troposphere and the settings of a solve over the epochs of an arc.
+  defp arc_settings(epochs, opts, detailed? \\ false) do
+    with {:ok, tropo} <- troposphere_options(opts),
          :ok <- ensure_multi_enough(epochs, tropo),
          {:ok, weights} <- weights(opts),
-         {:ok, solve_opts} <- solve_options_detailed(opts),
-         {:ok, screen?} <- residual_screen_option(opts) do
-      solve_ppp_float_detailed_core(sp3, epochs, initial, weights, tropo, solve_opts, screen?)
+         {:ok, solve_opts} <- if(detailed?, do: solve_options_detailed(opts), else: solve_options(opts)) do
+      {:ok, tropo, core_settings_term(weights, solve_opts, tropo)}
     end
   end
 
-  def solve_ppp_float_detailed(%SP3{}, _epoch_observations, _initial_state, _opts), do: {:error, :no_epochs}
+  # The wavelengths, the offsets and the ratio test of the integers of an arc.
+  defp ambiguity_term(epochs, opts) do
+    sat_ids = multi_satellite_ids(epochs)
+
+    with {:ok, integer_opts} <- integer_options(opts),
+         {:ok, wavelengths} <- ambiguity_wavelengths(sat_ids, opts),
+         {:ok, offsets} <- ambiguity_offsets(sat_ids, opts) do
+      {:ok, {Map.to_list(wavelengths), Map.to_list(offsets), integer_opts.ratio_threshold}}
+    end
+  end
 
   @doc """
   Solve a static multi-epoch integer-fixed PPP arc from an existing float solution.
+
+  `source` and the options are those of `solve_fixed_epochs/3` without the ones that
+  choose a start. A `:strategy` holds for the fixed solve; state the one of the float
+  solution to keep it.
   """
-  @spec solve_ppp_fixed(SP3.t(), list(), MultiEpochSolution.t(), keyword()) ::
+  @spec solve_ppp_fixed(EphemerisSource.t(), list(), MultiEpochSolution.t(), keyword()) ::
           {:ok, FixedSolution.t()} | {:error, term()}
   @option_keys @solve_ppp_fixed_keys
   def solve_ppp_fixed(source, epoch_observations, float_solution, opts \\ [])
 
-  def solve_ppp_fixed(%SP3{} = sp3, epoch_observations, %MultiEpochSolution{} = float_solution, opts)
-      when is_list(epoch_observations) do
-    with {:ok, epochs} <- normalize_epoch_observations(epoch_observations),
-         {:ok, tropo} <- troposphere_options(opts),
-         :ok <- ensure_multi_enough(epochs, tropo),
-         {:ok, weights} <- weights(opts),
-         {:ok, solve_opts} <- solve_options(opts),
-         {:ok, integer_opts} <- integer_options(opts),
-         sat_ids = multi_satellite_ids(epochs),
-         {:ok, wavelengths} <- ambiguity_wavelengths(sat_ids, opts),
-         {:ok, offsets} <- ambiguity_offsets(sat_ids, opts),
-         {:ok, float_payload} <- float_solution_payload(float_solution, epochs) do
-      solve_ppp_fixed_core(
-        sp3,
-        epochs,
-        float_payload,
-        weights,
-        tropo,
-        solve_opts,
-        integer_opts,
-        wavelengths,
-        offsets
-      )
-    end
-  end
+  def solve_ppp_fixed(source, epoch_observations, %MultiEpochSolution{} = float_solution, opts),
+    do: fixed_from_float(source, epoch_observations, float_solution, opts, false)
 
-  def solve_ppp_fixed(%SP3{}, _epoch_observations, _float_solution, _opts), do: {:error, :no_epochs}
+  def solve_ppp_fixed(_source, _epoch_observations, _float_solution, _opts),
+    do: {:error, {:invalid_field, :float_solution}}
 
   @doc """
   Detailed form of `solve_ppp_fixed/4`, preserving complete nested float-solve
   input and solve-option failures without changing the legacy function.
   """
-  @spec solve_ppp_fixed_detailed(SP3.t(), list(), MultiEpochSolution.t(), keyword()) ::
+  @spec solve_ppp_fixed_detailed(EphemerisSource.t(), list(), MultiEpochSolution.t(), keyword()) ::
           {:ok, FixedSolution.t()} | {:error, term()}
   @option_keys @solve_ppp_fixed_keys
   def solve_ppp_fixed_detailed(source, epoch_observations, float_solution, opts \\ [])
 
-  def solve_ppp_fixed_detailed(%SP3{} = sp3, epoch_observations, %MultiEpochSolution{} = float_solution, opts)
-      when is_list(epoch_observations) do
-    with {:ok, epochs} <- normalize_epoch_observations(epoch_observations),
-         {:ok, tropo} <- troposphere_options(opts),
-         :ok <- ensure_multi_enough(epochs, tropo),
-         {:ok, weights} <- weights(opts),
-         {:ok, solve_opts} <- solve_options_detailed(opts),
-         {:ok, integer_opts} <- integer_options(opts),
-         sat_ids = multi_satellite_ids(epochs),
-         {:ok, wavelengths} <- ambiguity_wavelengths(sat_ids, opts),
-         {:ok, offsets} <- ambiguity_offsets(sat_ids, opts),
-         {:ok, float_payload} <- float_solution_payload(float_solution, epochs) do
-      solve_ppp_fixed_detailed_core(
-        sp3,
-        epochs,
-        float_payload,
-        weights,
-        tropo,
-        solve_opts,
-        integer_opts,
-        wavelengths,
-        offsets
-      )
-    end
-  end
+  def solve_ppp_fixed_detailed(source, epoch_observations, %MultiEpochSolution{} = float_solution, opts),
+    do: fixed_from_float(source, epoch_observations, float_solution, opts, true)
 
-  def solve_ppp_fixed_detailed(%SP3{}, _epoch_observations, _float_solution, _opts), do: {:error, :no_epochs}
+  def solve_ppp_fixed_detailed(_source, _epoch_observations, _float_solution, _opts),
+    do: {:error, {:invalid_field, :float_solution}}
+
+  defp fixed_from_float(source, epoch_observations, float_solution, opts, detailed?) do
+    with {:ok, term} <- EphemerisSource.to_nif_term(source),
+         {:ok, strategy} <- EstimationStrategy.option(opts, :ppp),
+         {:ok, epochs} <- normalize_epoch_observations(epoch_observations),
+         {:ok, tropo, settings} <- arc_settings(epochs, opts, detailed?),
+         {:ok, ambiguity} <- ambiguity_term(epochs, opts),
+         {:ok, float} <- float_solution_payload(float_solution, epochs),
+         terms = core_epoch_terms(epochs, tropo),
+         {:ok, payload} <-
+           NifCallback.call(
+             NIF.precise_positioning_solve_ppp_fixed(term, terms, float, settings, ambiguity, strategy, detailed?)
+           ) do
+      {:ok, core_fixed_solution(payload, epochs, tropo)}
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :precise_positioning_solve_ppp_fixed)
+  end
 
   @doc false
   # Carries `float_solution` through the native float-solution payload the fixed
@@ -1990,43 +1952,12 @@ defmodule Sidereon.GNSS.PrecisePositioning do
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :precise_positioning_float_solution_round_trip)
   end
 
-  defp solve_fixed_epochs_auto_init(%SP3{} = sp3, epoch_observations, opts) do
-    with {:ok, epochs} <- normalize_epoch_observations(epoch_observations),
-         {:ok, tropo} <- troposphere_options(opts),
-         :ok <- ensure_multi_enough(epochs, tropo),
-         {:ok, weights} <- weights(opts),
-         {:ok, solve_opts} <- solve_options(opts),
-         {:ok, integer_opts} <- integer_options(opts),
-         {:ok, auto_init} <- auto_init_term(opts),
-         {:ok, screen?} <- residual_screen_option(opts),
-         sat_ids = multi_satellite_ids(epochs),
-         {:ok, wavelengths} <- ambiguity_wavelengths(sat_ids, opts),
-         {:ok, offsets} <- ambiguity_offsets(sat_ids, opts) do
-      solve_ppp_auto_init_fixed_core(
-        sp3.handle,
-        epochs,
-        auto_init,
-        weights,
-        tropo,
-        solve_opts,
-        screen?,
-        integer_opts,
-        wavelengths,
-        offsets
-      )
-    end
-  end
-
   @doc """
   Solve a static multi-epoch float PPP arc with SPP auto-initialization,
-  delegating the whole driver (the SPP code seed, the mean-position and per-epoch
-  clock seeds, the phase-minus-code float ambiguity seeds, and the static float
-  solve) to the `sidereon-core` `solve_ppp_auto_init_float` kernel.
+  as `solve_float_epochs/3` does. The core forms the start: the SPP code seeds, the mean
+  position, the clock of each epoch and the ambiguities as phase less code.
 
-  This is a thin delegation to the core auto-init driver: the seed the existing
-  `solve_float_epochs/3` builds in Elixir is now formed inside the kernel. The
-  `epoch_observations` and the measurement/tropo/correction options are the same
-  as `solve_float_epochs/3`. Auto-init specific options:
+  Besides the options of `solve_float_epochs/3` there are:
 
     * `:initial_guess` - `%{position: {x, y, z}, clock_m: c}` to bypass the SPP
       seed entirely, or absent to run the per-epoch SPP auto-init
@@ -2045,415 +1976,68 @@ defmodule Sidereon.GNSS.PrecisePositioning do
 
   Returns `{:ok, solution}` or `{:error, reason}`.
   """
-  @spec solve_ppp_auto_init_float(EphemerisSource.observable(), list(), keyword()) ::
+  @spec solve_ppp_auto_init_float(EphemerisSource.t(), list(), keyword()) ::
           {:ok, map()} | {:error, term()}
   @option_keys @auto_init_float_keys
   def solve_ppp_auto_init_float(source, epoch_observations, opts \\ [])
 
-  def solve_ppp_auto_init_float(source, epoch_observations, opts) when is_list(epoch_observations) do
-    with {:ok, source_term} <- EphemerisSource.observable_to_nif_term(source),
+  def solve_ppp_auto_init_float(source, epoch_observations, opts) do
+    with {:ok, term} <- EphemerisSource.to_nif_term(source),
+         {:ok, strategy} <- EstimationStrategy.option(opts, :ppp),
          {:ok, epochs} <- normalize_epoch_observations(epoch_observations),
-         {:ok, tropo} <- troposphere_options(opts),
-         :ok <- ensure_multi_enough(epochs, tropo),
-         {:ok, weights} <- weights(opts),
-         {:ok, solve_opts} <- solve_options(opts),
-         {:ok, auto_init} <- auto_init_term(opts),
-         {:ok, screen?} <- residual_screen_option(opts) do
-      solve_ppp_auto_init_float_core(source_term, epochs, auto_init, weights, tropo, solve_opts, screen?)
-    end
-  end
-
-  def solve_ppp_auto_init_float(source, _epoch_observations, _opts) do
-    case EphemerisSource.observable_to_nif_term(source) do
-      {:ok, _} -> {:error, :no_epochs}
-      {:error, _} = err -> err
-    end
-  end
-
-  @doc """
-  Solve a static multi-epoch integer-fixed PPP arc with SPP auto-initialization,
-  delegating the whole driver (auto-init seed, the float solve, the LAMBDA
-  integer fix, and the ambiguity-conditioned re-solve) to the `sidereon-core`
-  `solve_ppp_auto_init_fixed` kernel.
-
-  Accepts any exposed `EphemerisSource + ObservableEphemerisSource` (`SP3`,
-  `Broadcast`, `PreciseEphemeris`, `PreciseEphemeris.Interpolant`,
-  `PreciseEphemeris.InterpolantArtifact`, `SSR.CorrectedEphemeris`, or
-  `SBAS.CorrectedEphemeris`).
-
-  Options match `solve_fixed_epochs/3` plus the auto-init options documented on
-  `solve_ppp_auto_init_float/3`. Returns `{:ok, solution}` or `{:error, reason}`.
-  """
-  @spec solve_ppp_auto_init_fixed(EphemerisSource.observable(), list(), keyword()) ::
-          {:ok, map()} | {:error, term()}
-  @option_keys @auto_init_fixed_keys
-  def solve_ppp_auto_init_fixed(source, epoch_observations, opts \\ [])
-
-  def solve_ppp_auto_init_fixed(source, epoch_observations, opts) when is_list(epoch_observations) do
-    with {:ok, source_term} <- EphemerisSource.observable_to_nif_term(source),
-         {:ok, epochs} <- normalize_epoch_observations(epoch_observations),
-         {:ok, tropo} <- troposphere_options(opts),
-         :ok <- ensure_multi_enough(epochs, tropo),
-         {:ok, weights} <- weights(opts),
-         {:ok, solve_opts} <- solve_options(opts),
-         {:ok, integer_opts} <- integer_options(opts),
+         {:ok, tropo, settings} <- arc_settings(epochs, opts),
          {:ok, auto_init} <- auto_init_term(opts),
          {:ok, screen?} <- residual_screen_option(opts),
-         sat_ids = multi_satellite_ids(epochs),
-         {:ok, wavelengths} <- ambiguity_wavelengths(sat_ids, opts),
-         {:ok, offsets} <- ambiguity_offsets(sat_ids, opts) do
-      solve_ppp_auto_init_fixed_core(
-        source_term,
-        epochs,
-        auto_init,
-        weights,
-        tropo,
-        solve_opts,
-        screen?,
-        integer_opts,
-        wavelengths,
-        offsets
-      )
-    end
-  end
-
-  def solve_ppp_auto_init_fixed(source, _epoch_observations, _opts) do
-    case EphemerisSource.observable_to_nif_term(source) do
-      {:ok, _} -> {:error, :no_epochs}
-      {:error, _} = err -> err
-    end
-  end
-
-  @doc """
-  Solve an auto-initialized float PPP arc with the selected core strategy.
-
-  `strategy` is `:reference` (the default strategy used by
-  `solve_ppp_auto_init_float/3`) or `:canonical`. Strategy atoms are ordinary
-  Elixir values, so equality and hashing use Elixir's value semantics.
-  """
-  @spec solve_ppp_auto_init_float_with_strategy(
-          EphemerisSource.observable(),
-          list(),
-          :reference | :canonical,
-          keyword()
-        ) ::
-          {:ok, map()} | {:error, term()}
-  @option_keys @auto_init_float_keys
-  def solve_ppp_auto_init_float_with_strategy(source, epoch_observations, strategy, opts \\ [])
-
-  def solve_ppp_auto_init_float_with_strategy(source, epoch_observations, strategy, opts)
-      when is_list(epoch_observations) do
-    with {:ok, source_term} <- EphemerisSource.observable_to_nif_term(source),
-         {:ok, strategy} <- auto_init_strategy(strategy),
-         {:ok, epochs} <- normalize_epoch_observations(epoch_observations),
-         {:ok, tropo} <- troposphere_options(opts),
-         :ok <- ensure_multi_enough(epochs, tropo),
-         {:ok, weights} <- weights(opts),
-         {:ok, solve_opts} <- solve_options(opts),
-         {:ok, auto_init} <- auto_init_term(opts),
-         {:ok, screen?} <- residual_screen_option(opts) do
-      solve_ppp_auto_init_float_with_strategy_core(
-        source_term,
-        epochs,
-        auto_init,
-        weights,
-        tropo,
-        solve_opts,
-        screen?,
-        strategy
-      )
-    end
-  end
-
-  def solve_ppp_auto_init_float_with_strategy(source, _epochs, _strategy, _opts) do
-    case EphemerisSource.observable_to_nif_term(source) do
-      {:ok, _} -> {:error, :no_epochs}
-      {:error, _} = err -> err
-    end
-  end
-
-  @doc """
-  Solve an auto-initialized integer-fixed PPP arc with the selected core strategy.
-
-  The accepted strategies and all solve options match
-  `solve_ppp_auto_init_float_with_strategy/4` and
-  `solve_ppp_auto_init_fixed/3`.
-  """
-  @spec solve_ppp_auto_init_fixed_with_strategy(
-          EphemerisSource.observable(),
-          list(),
-          :reference | :canonical,
-          keyword()
-        ) ::
-          {:ok, map()} | {:error, term()}
-  @option_keys @auto_init_fixed_keys
-  def solve_ppp_auto_init_fixed_with_strategy(source, epoch_observations, strategy, opts \\ [])
-
-  def solve_ppp_auto_init_fixed_with_strategy(source, epoch_observations, strategy, opts)
-      when is_list(epoch_observations) do
-    with {:ok, source_term} <- EphemerisSource.observable_to_nif_term(source),
-         {:ok, strategy} <- auto_init_strategy(strategy),
-         {:ok, epochs} <- normalize_epoch_observations(epoch_observations),
-         {:ok, tropo} <- troposphere_options(opts),
-         :ok <- ensure_multi_enough(epochs, tropo),
-         {:ok, weights} <- weights(opts),
-         {:ok, solve_opts} <- solve_options(opts),
-         {:ok, integer_opts} <- integer_options(opts),
-         {:ok, auto_init} <- auto_init_term(opts),
-         {:ok, screen?} <- residual_screen_option(opts),
-         sat_ids = multi_satellite_ids(epochs),
-         {:ok, wavelengths} <- ambiguity_wavelengths(sat_ids, opts),
-         {:ok, offsets} <- ambiguity_offsets(sat_ids, opts) do
-      solve_ppp_auto_init_fixed_with_strategy_core(
-        source_term,
-        epochs,
-        auto_init,
-        weights,
-        tropo,
-        solve_opts,
-        screen?,
-        integer_opts,
-        wavelengths,
-        offsets,
-        strategy
-      )
-    end
-  end
-
-  def solve_ppp_auto_init_fixed_with_strategy(source, _epochs, _strategy, _opts) do
-    case EphemerisSource.observable_to_nif_term(source) do
-      {:ok, _} -> {:error, :no_epochs}
-      {:error, _} = err -> err
-    end
-  end
-
-  defp solve_ppp_float_core(%SP3{handle: handle}, epochs, initial, weights, tropo, solve_opts, screen?) do
-    case NIF.precise_positioning_solve_ppp_float(
-           handle,
-           core_epoch_terms(epochs, tropo),
-           initial,
-           {weights.code, weights.phase, weights.elevation_weighting?},
-           {solve_opts.max_iterations, solve_opts.position_tolerance_m, solve_opts.clock_tolerance_m,
-            solve_opts.ambiguity_tolerance_m, solve_opts.ztd_tolerance_m, solve_opts.elevation_cutoff_deg,
-            solve_opts.estimate_residual_ionosphere?},
-           core_tropo_term(tropo),
-           core_corrections_term(tropo),
-           screen?
-         ) do
-      {:ok, payload} -> {:ok, core_multi_solution(payload, epochs, tropo)}
-      {:error, _reason} = err -> err
-    end
-  rescue
-    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :precise_positioning_solve_ppp_float)
-  end
-
-  defp solve_ppp_float_detailed_core(%SP3{handle: handle}, epochs, initial, weights, tropo, solve_opts, screen?) do
-    case NIF.precise_positioning_solve_ppp_float_detailed(
-           handle,
-           core_epoch_terms(epochs, tropo),
-           initial,
-           {weights.code, weights.phase, weights.elevation_weighting?},
-           {solve_opts.max_iterations, solve_opts.position_tolerance_m, solve_opts.clock_tolerance_m,
-            solve_opts.ambiguity_tolerance_m, solve_opts.ztd_tolerance_m, solve_opts.elevation_cutoff_deg,
-            solve_opts.estimate_residual_ionosphere?},
-           core_tropo_term(tropo),
-           core_corrections_term(tropo),
-           screen?
-         ) do
-      {:ok, payload} -> {:ok, core_multi_solution(payload, epochs, tropo)}
-      {:error, _reason} = err -> err
-    end
-  rescue
-    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :precise_positioning_solve_ppp_float_detailed)
-  end
-
-  defp solve_ppp_fixed_core(
-         %SP3{handle: handle},
-         epochs,
-         float_payload,
-         weights,
-         tropo,
-         solve_opts,
-         integer_opts,
-         wavelengths,
-         offsets
-       ) do
-    case NIF.precise_positioning_solve_ppp_fixed(
-           handle,
-           core_epoch_terms(epochs, tropo),
-           float_payload,
-           {weights.code, weights.phase, weights.elevation_weighting?},
-           {solve_opts.max_iterations, solve_opts.position_tolerance_m, solve_opts.clock_tolerance_m,
-            solve_opts.ambiguity_tolerance_m, solve_opts.ztd_tolerance_m, solve_opts.elevation_cutoff_deg,
-            solve_opts.estimate_residual_ionosphere?},
-           core_tropo_term(tropo),
-           core_corrections_term(tropo),
-           {Map.to_list(wavelengths), Map.to_list(offsets), integer_opts.ratio_threshold}
-         ) do
-      {:ok, payload} -> {:ok, core_fixed_solution(payload, epochs, tropo)}
-      {:error, _reason} = err -> err
-    end
-  rescue
-    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :precise_positioning_solve_ppp_fixed)
-  end
-
-  defp solve_ppp_fixed_detailed_core(
-         %SP3{handle: handle},
-         epochs,
-         float_payload,
-         weights,
-         tropo,
-         solve_opts,
-         integer_opts,
-         wavelengths,
-         offsets
-       ) do
-    case NIF.precise_positioning_solve_ppp_fixed_detailed(
-           handle,
-           core_epoch_terms(epochs, tropo),
-           float_payload,
-           {weights.code, weights.phase, weights.elevation_weighting?},
-           {solve_opts.max_iterations, solve_opts.position_tolerance_m, solve_opts.clock_tolerance_m,
-            solve_opts.ambiguity_tolerance_m, solve_opts.ztd_tolerance_m, solve_opts.elevation_cutoff_deg,
-            solve_opts.estimate_residual_ionosphere?},
-           core_tropo_term(tropo),
-           core_corrections_term(tropo),
-           {Map.to_list(wavelengths), Map.to_list(offsets), integer_opts.ratio_threshold}
-         ) do
-      {:ok, payload} -> {:ok, core_fixed_solution(payload, epochs, tropo)}
-      {:error, _reason} = err -> err
-    end
-  rescue
-    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :precise_positioning_solve_ppp_fixed_detailed)
-  end
-
-  defp solve_ppp_auto_init_float_core(source_term, epochs, auto_init, weights, tropo, solve_opts, screen?) do
-    case NifCallback.call(
-           NIF.precise_positioning_solve_ppp_auto_init_float(
-             source_term,
-             core_epoch_terms(epochs, tropo),
-             auto_init,
-             {weights.code, weights.phase, weights.elevation_weighting?},
-             {solve_opts.max_iterations, solve_opts.position_tolerance_m, solve_opts.clock_tolerance_m,
-              solve_opts.ambiguity_tolerance_m, solve_opts.ztd_tolerance_m, solve_opts.elevation_cutoff_deg,
-              solve_opts.estimate_residual_ionosphere?},
-             core_tropo_term(tropo),
-             core_corrections_term(tropo),
-             screen?
-           )
-         ) do
-      {:ok, payload} -> {:ok, core_multi_solution(payload, epochs, tropo)}
-      {:error, _reason} = err -> err
+         terms = core_epoch_terms(epochs, tropo),
+         {:ok, payload} <-
+           NifCallback.call(
+             NIF.precise_positioning_solve_ppp_auto_init_float(term, terms, auto_init, settings, screen?, strategy)
+           ) do
+      {:ok, core_multi_solution(payload, epochs, tropo)}
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :precise_positioning_solve_ppp_auto_init_float)
   end
 
-  defp solve_ppp_auto_init_fixed_core(
-         source_term,
-         epochs,
-         auto_init,
-         weights,
-         tropo,
-         solve_opts,
-         screen?,
-         integer_opts,
-         wavelengths,
-         offsets
-       ) do
-    case NifCallback.call(
-           NIF.precise_positioning_solve_ppp_auto_init_fixed(
-             source_term,
-             core_epoch_terms(epochs, tropo),
-             auto_init,
-             {weights.code, weights.phase, weights.elevation_weighting?},
-             {solve_opts.max_iterations, solve_opts.position_tolerance_m, solve_opts.clock_tolerance_m,
-              solve_opts.ambiguity_tolerance_m, solve_opts.ztd_tolerance_m, solve_opts.elevation_cutoff_deg,
-              solve_opts.estimate_residual_ionosphere?},
-             core_tropo_term(tropo),
-             core_corrections_term(tropo),
-             screen?,
-             {Map.to_list(wavelengths), Map.to_list(offsets), integer_opts.ratio_threshold}
-           )
-         ) do
-      {:ok, payload} -> {:ok, core_fixed_solution(payload, epochs, tropo)}
-      {:error, _reason} = err -> err
+  @doc """
+  Solve a static multi-epoch integer-fixed PPP arc with SPP auto-initialization,
+  as `solve_fixed_epochs/3` does: the start of `solve_ppp_auto_init_float/3`, the float
+  solve, the LAMBDA search and the solve with the integers held fixed.
+
+  Options match `solve_fixed_epochs/3` plus the auto-init options documented on
+  `solve_ppp_auto_init_float/3`. Returns `{:ok, solution}` or `{:error, reason}`.
+  """
+  @spec solve_ppp_auto_init_fixed(EphemerisSource.t(), list(), keyword()) ::
+          {:ok, map()} | {:error, term()}
+  @option_keys @auto_init_fixed_keys
+  def solve_ppp_auto_init_fixed(source, epoch_observations, opts \\ [])
+
+  def solve_ppp_auto_init_fixed(source, epoch_observations, opts) do
+    with {:ok, term} <- EphemerisSource.to_nif_term(source),
+         {:ok, strategy} <- EstimationStrategy.option(opts, :ppp),
+         {:ok, epochs} <- normalize_epoch_observations(epoch_observations),
+         {:ok, tropo, settings} <- arc_settings(epochs, opts),
+         {:ok, ambiguity} <- ambiguity_term(epochs, opts),
+         {:ok, auto_init} <- auto_init_term(opts),
+         {:ok, screen?} <- residual_screen_option(opts),
+         terms = core_epoch_terms(epochs, tropo),
+         {:ok, payload} <-
+           NifCallback.call(
+             NIF.precise_positioning_solve_ppp_auto_init_fixed(
+               term,
+               terms,
+               auto_init,
+               settings,
+               screen?,
+               ambiguity,
+               strategy
+             )
+           ) do
+      {:ok, core_fixed_solution(payload, epochs, tropo)}
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :precise_positioning_solve_ppp_auto_init_fixed)
   end
-
-  defp solve_ppp_auto_init_float_with_strategy_core(
-         source_term,
-         epochs,
-         auto_init,
-         weights,
-         tropo,
-         solve_opts,
-         screen?,
-         strategy
-       ) do
-    case NifCallback.call(
-           NIF.precise_positioning_solve_ppp_auto_init_float_with_strategy(
-             source_term,
-             core_epoch_terms(epochs, tropo),
-             auto_init,
-             {weights.code, weights.phase, weights.elevation_weighting?},
-             {solve_opts.max_iterations, solve_opts.position_tolerance_m, solve_opts.clock_tolerance_m,
-              solve_opts.ambiguity_tolerance_m, solve_opts.ztd_tolerance_m, solve_opts.elevation_cutoff_deg,
-              solve_opts.estimate_residual_ionosphere?},
-             core_tropo_term(tropo),
-             core_corrections_term(tropo),
-             screen?,
-             Atom.to_string(strategy)
-           )
-         ) do
-      {:ok, payload} -> {:ok, core_multi_solution(payload, epochs, tropo)}
-      {:error, _reason} = err -> err
-    end
-  rescue
-    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :precise_positioning_solve_ppp_auto_init_float_with_strategy)
-  end
-
-  defp solve_ppp_auto_init_fixed_with_strategy_core(
-         source_term,
-         epochs,
-         auto_init,
-         weights,
-         tropo,
-         solve_opts,
-         screen?,
-         integer_opts,
-         wavelengths,
-         offsets,
-         strategy
-       ) do
-    case NifCallback.call(
-           NIF.precise_positioning_solve_ppp_auto_init_fixed_with_strategy(
-             source_term,
-             core_epoch_terms(epochs, tropo),
-             auto_init,
-             {weights.code, weights.phase, weights.elevation_weighting?},
-             {solve_opts.max_iterations, solve_opts.position_tolerance_m, solve_opts.clock_tolerance_m,
-              solve_opts.ambiguity_tolerance_m, solve_opts.ztd_tolerance_m, solve_opts.elevation_cutoff_deg,
-              solve_opts.estimate_residual_ionosphere?},
-             core_tropo_term(tropo),
-             core_corrections_term(tropo),
-             screen?,
-             {Map.to_list(wavelengths), Map.to_list(offsets), integer_opts.ratio_threshold},
-             Atom.to_string(strategy)
-           )
-         ) do
-      {:ok, payload} -> {:ok, core_fixed_solution(payload, epochs, tropo)}
-      {:error, _reason} = err -> err
-    end
-  rescue
-    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :precise_positioning_solve_ppp_auto_init_fixed_with_strategy)
-  end
-
-  defp auto_init_strategy(:reference), do: {:ok, :reference}
-  defp auto_init_strategy(:canonical), do: {:ok, :canonical}
-  defp auto_init_strategy(_strategy), do: {:error, {:invalid_option, :strategy}}
 
   defp velocity_observation_terms(observations) do
     Enum.reduce_while(observations, {:ok, []}, fn observation, {:ok, terms} ->
@@ -2626,7 +2210,8 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   # --- input normalization -------------------------------------------------
 
   defp ensure_nonempty([]), do: {:error, :no_observations}
-  defp ensure_nonempty(_), do: :ok
+  defp ensure_nonempty(observations) when is_list(observations), do: :ok
+  defp ensure_nonempty(_observations), do: {:error, :no_observations}
 
   defp normalize_observations(observations) do
     with {:ok, normalized} <-
@@ -2634,7 +2219,8 @@ defmodule Sidereon.GNSS.PrecisePositioning do
              container: :list,
              sort?: true,
              include_raw?: true,
-             lli: :none
+             lli: :none,
+             unique: :ambiguity_id
            ),
          :ok <- validate_observation_extras(normalized) do
       {:ok, normalized}
@@ -2665,10 +2251,12 @@ defmodule Sidereon.GNSS.PrecisePositioning do
 
   defp validate_optional_frequency(_raw, _key), do: :ok
 
-  defp ensure_enough(obs) when length(obs) >= 4, do: :ok
-  defp ensure_enough(obs), do: {:error, {:too_few_satellites, length(obs), 4}}
+  defp ensure_enough(obs) do
+    satellites = length(Enum.uniq_by(obs, & &1.satellite_id))
+    if satellites >= 4, do: :ok, else: {:error, {:too_few_satellites, satellites, 4}}
+  end
 
-  defp normalize_epoch_observations([]), do: {:error, :no_epochs}
+  defp normalize_epoch_observations(epochs) when epochs == [] or not is_list(epochs), do: {:error, :no_epochs}
 
   defp normalize_epoch_observations(epoch_observations) do
     epoch_observations
@@ -3130,7 +2718,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
 
   # --- initialization ------------------------------------------------------
 
-  defp initial_state(sp3, obs, epoch, opts) do
+  defp initial_state(source, obs, epoch, opts) do
     case Keyword.fetch(opts, :initial_guess) do
       {:ok, guess} ->
         with :ok <- OptionKeys.idle(opts, spp_initial_guess: @no_initial_guess),
@@ -3139,7 +2727,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
         end
 
       :error ->
-        spp_seed(sp3, obs, epoch, opts)
+        spp_seed(source, obs, epoch, opts)
     end
   end
 
@@ -3157,11 +2745,12 @@ defmodule Sidereon.GNSS.PrecisePositioning do
     %{position: position, clock_m: clock_m, ambiguities: ambiguities}
   end
 
-  defp spp_seed(sp3, obs, epoch, opts) do
-    observations = Enum.map(obs, &{&1.satellite_id, &1.code_m})
+  defp spp_seed(source, obs, epoch, opts) do
+    # One code of each satellite, also of one with two signals.
+    observations = obs |> Enum.uniq_by(& &1.satellite_id) |> Enum.map(&{&1.satellite_id, &1.code_m})
     spp_initial = Keyword.get(opts, :spp_initial_guess, @no_initial_guess)
 
-    case Positioning.solve(sp3, observations, epoch, spp_seed_options(opts, spp_initial)) do
+    case Positioning.solve(source, observations, epoch, spp_seed_options(opts, spp_initial)) do
       {:ok, sol} ->
         pos = {sol.position.x_m, sol.position.y_m, sol.position.z_m}
         state = state_from_guess(obs, pos, sol.rx_clock_s * Constants.speed_of_light_m_s())
