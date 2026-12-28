@@ -948,14 +948,15 @@ defmodule Sidereon.GNSS.Data do
             {:error, {:not_found_on_archive, url}}
 
           _ when status in 300..399 ->
-            with {:ok, target} <- redirect_url(url, status, headers, redirects) do
+            with {:ok, target} <- redirect_url(url, status, headers, redirects),
+                 {:ok, target} <- in_time({:ok, target}, opts) do
               fetch_catalog_response(target, opts, parse, gp?, redirects + 1, attempt, attempts, verified_path)
             end
 
           _ ->
             if attempt < attempts and DownloadPolicy.retryable_status?(status) do
-              DownloadPolicy.sleep(opts, attempt)
-              fetch_catalog_response(url, opts, parse, gp?, redirects, attempt + 1, attempts, verified_path)
+              with :ok <- wait(opts, attempt),
+                   do: fetch_catalog_response(url, opts, parse, gp?, redirects, attempt + 1, attempts, verified_path)
             else
               {:error, {:http_status, status, url}}
             end
@@ -963,8 +964,8 @@ defmodule Sidereon.GNSS.Data do
 
       {:error, {:network, reason}} = error ->
         if attempt < attempts and reason != :total_timeout do
-          DownloadPolicy.sleep(opts, attempt)
-          fetch_catalog_response(url, opts, parse, gp?, redirects, attempt + 1, attempts, verified_path)
+          with :ok <- wait(opts, attempt),
+               do: fetch_catalog_response(url, opts, parse, gp?, redirects, attempt + 1, attempts, verified_path)
         else
           error
         end
@@ -1361,7 +1362,7 @@ defmodule Sidereon.GNSS.Data do
   Returns `{:published, %{date: date, issue: issue, filename: filename,
   observed_at: observed_at, listing_url: url, behind_nominal_minutes: m}}`,
   `{:nothing_published, urls}`, or `{:unreachable, url, reason}`. Options:
-  `:now` (UTC `DateTime`, defaults to `DateTime.utc_now/0`), `:timeout`, `:total_timeout_s`, and
+  `:now` (UTC `DateTime`, defaults to `DateTime.utc_now/0`), `:timeout`, `:timeout_s`, `:total_timeout_s`, and
   `:listing_fetcher` (a `fun(url, opts)` returning `{:ok, body}`,
   `{:not_posted, status}`, or `{:error, reason}`; tests inject recorded
   bodies here).
@@ -6367,6 +6368,13 @@ defmodule Sidereon.GNSS.Data do
   defp in_time(result, opts),
     do: if(DownloadPolicy.expired?(opts), do: {:error, {:network, :total_timeout}}, else: result)
 
+  defp wait(opts, attempt) do
+    case DownloadPolicy.wait(opts, attempt) do
+      :ok -> :ok
+      :expired -> {:error, {:network, :total_timeout}}
+    end
+  end
+
   defp do_download(url, opts, attempt, attempts) do
     url
     |> download_once(opts)
@@ -6379,8 +6387,7 @@ defmodule Sidereon.GNSS.Data do
 
       {:error, reason} = error ->
         if attempt < attempts and retryable?(reason) do
-          DownloadPolicy.sleep(opts, attempt)
-          do_download(url, opts, attempt + 1, attempts)
+          with :ok <- wait(opts, attempt), do: do_download(url, opts, attempt + 1, attempts)
         else
           error
         end
@@ -6615,9 +6622,9 @@ defmodule Sidereon.GNSS.Data do
         {:error, {:not_found_on_archive, url}}
 
       status in 300..399 ->
-        with {:ok, target_url} <- redirect_url(url, status, headers, redirect_count) do
-          do_download_once(target_url, opts, redirect_count + 1)
-        end
+        with {:ok, target_url} <- redirect_url(url, status, headers, redirect_count),
+             {:ok, target_url} <- in_time({:ok, target_url}, opts),
+             do: do_download_once(target_url, opts, redirect_count + 1)
 
       true ->
         {:error, {:http_status, status, url}}

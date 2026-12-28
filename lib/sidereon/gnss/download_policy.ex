@@ -8,6 +8,9 @@ defmodule Sidereon.GNSS.DownloadPolicy do
   alias Sidereon.CoreDefaults
   alias Sidereon.NIF
 
+  # The longest wait of the runtime, about 49.7 days.
+  @longest_timer_ms 4_294_967_295
+
   @doc "How many times one address is requested, the first request included."
   @spec attempts(keyword()) :: {:ok, non_neg_integer()} | {:error, {:invalid_option, :retries}}
   def attempts(opts) do
@@ -29,30 +32,58 @@ defmodule Sidereon.GNSS.DownloadPolicy do
 
   def retryable_status?(_status), do: false
 
-  @doc "Wait after attempt number `attempt`. The wait doubles with each attempt."
-  @spec sleep(keyword(), pos_integer()) :: :ok
-  def sleep(opts, attempt) do
-    seconds =
-      Keyword.get(opts, :backoff, Keyword.get(opts, :backoff_s, CoreDefaults.get(:downloads, :retry_wait_s)))
+  @doc """
+  Wait after attempt number `attempt`. The wait doubles with each attempt.
 
-    # No longer than the download may take. A number sorts before the atom `:infinity`.
-    (seconds * :math.pow(2, attempt - 1) * 1000) |> round() |> min(left_ms(opts)) |> Process.sleep()
+  `:expired` means that no time is left for another attempt. A wait that would reach
+  the end of the download is not begun.
+  """
+  @spec wait(keyword(), pos_integer()) :: :ok | :expired
+  def wait(opts, attempt) do
+    seconds = opts[:backoff] || opts[:backoff_s] || CoreDefaults.get(:downloads, :retry_wait_s)
+    wait_ms = round(seconds * :math.pow(2, attempt - 1) * 1000)
+
+    # A number sorts before the atom `:infinity`.
+    if wait_ms < left_ms(opts) do
+      Process.sleep(min(wait_ms, @longest_timer_ms))
+      if expired?(opts), do: :expired, else: :ok
+    else
+      :expired
+    end
   end
 
   @doc """
-  The options of one download, with the time at which it has to end.
+  The options of one download, checked, with the time at which it has to end.
 
   `:total_timeout_s` limits the whole download of an address, all attempts with their
-  redirects and waits: seconds, or `:infinity`.
+  redirects and waits: seconds, no more than a wait of the runtime (4294967.295 s), or
+  `:infinity` for no limit.
   """
-  @spec begin(keyword()) :: {:ok, keyword()} | {:error, {:invalid_option, :total_timeout_s}}
+  @spec begin(keyword()) ::
+          {:ok, keyword()} | {:error, {:invalid_option, atom()} | {:incompatible_options, [atom()]}}
   def begin(opts) do
+    with :ok <- one_of(opts, [:timeout, :timeout_s]),
+         :ok <- one_of(opts, [:backoff, :backoff_s]),
+         :ok <- stated(opts, :timeout, &(is_integer(&1) and &1 > 0)),
+         :ok <- stated(opts, :timeout_s, &(is_number(&1) and &1 > 0)),
+         :ok <- stated(opts, :backoff, &(is_number(&1) and &1 >= 0)),
+         :ok <- stated(opts, :backoff_s, &(is_number(&1) and &1 >= 0)),
+         do: with_end(opts)
+  end
+
+  defp one_of(opts, keys),
+    do: if(Enum.all?(keys, &(opts[&1] != nil)), do: {:error, {:incompatible_options, keys}}, else: :ok)
+
+  defp stated(opts, key, valid?),
+    do: if(opts[key] == nil or valid?.(opts[key]), do: :ok, else: {:error, {:invalid_option, key}})
+
+  defp with_end(opts) do
     case Keyword.get(opts, :total_timeout_s, CoreDefaults.get(:downloads, :total_timeout_s)) do
       :infinity ->
         {:ok, Keyword.put(opts, :download_end_ms, :infinity)}
 
       seconds when is_number(seconds) and seconds > 0 ->
-        {:ok, Keyword.put(opts, :download_end_ms, now_ms() + ceil(seconds * 1000))}
+        {:ok, Keyword.put(opts, :download_end_ms, now_ms() + timer_ms(seconds))}
 
       _other ->
         {:error, {:invalid_option, :total_timeout_s}}
@@ -116,13 +147,20 @@ defmodule Sidereon.GNSS.DownloadPolicy do
 
   defp now_ms, do: System.monotonic_time(:millisecond)
 
-  @doc "Time without data after which a request is given up, in milliseconds."
-  @spec timeout_ms(keyword()) :: non_neg_integer()
+  # The seconds are cut first, since the product of a very large number is no double.
+  defp timer_ms(seconds), do: min(ceil(min(seconds, @longest_timer_ms) * 1000), @longest_timer_ms)
+
+  @doc """
+  Time without data after which a request is given up, in milliseconds: `:timeout`, which
+  is in milliseconds, or `:timeout_s` in seconds. No longer than a wait of the runtime,
+  4294967295 ms.
+  """
+  @spec timeout_ms(keyword()) :: pos_integer()
   def timeout_ms(opts) do
-    case Keyword.get(opts, :timeout, Keyword.get(opts, :timeout_s)) do
-      milliseconds when is_integer(milliseconds) and milliseconds > 1000 -> milliseconds
-      seconds when is_number(seconds) -> round(seconds * 1000)
-      _none -> stall_timeout_ms()
+    cond do
+      milliseconds = opts[:timeout] -> min(milliseconds, @longest_timer_ms)
+      seconds = opts[:timeout_s] -> timer_ms(seconds)
+      true -> stall_timeout_ms()
     end
   end
 

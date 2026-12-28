@@ -113,10 +113,8 @@ lib/sidereon/gnss/sp3.ex
 
 # Milliseconds for the timers of the runtime, from an option in seconds.
 lib/sidereon/gnss/download_policy.ex
-    (seconds * :math.pow(2, attempt - 1) * 1000) |> round() |> min(left_ms(opts)) |> Process.sleep()
-    {:ok, Keyword.put(opts, :download_end_ms, now_ms() + ceil(seconds * 1000))}
-    milliseconds when is_integer(milliseconds) and milliseconds > 1000 -> milliseconds
-    seconds when is_number(seconds) -> round(seconds * 1000)
+    defp timer_ms(seconds), do: min(ceil(min(seconds, @longest_timer_ms) * 1000), @longest_timer_ms)
+    wait_ms = round(seconds * :math.pow(2, attempt - 1) * 1000)
     def stall_timeout_ms, do: round(CoreDefaults.get(:downloads, :stall_timeout_s) * 1000)
 
 # The uniform scale of civil epochs across an inserted second, for which the core has no function yet.

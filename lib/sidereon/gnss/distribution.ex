@@ -1074,8 +1074,10 @@ defmodule Sidereon.GNSS.Distribution do
     case if(DownloadPolicy.expired?(opts), do: {:error, {:transport, :timeout, sanitize_url(url)}}, else: result) do
       {:error, reason} = error ->
         if retryable?(reason) and attempt < attempts and not DownloadPolicy.expired?(opts) do
-          DownloadPolicy.sleep(opts, attempt)
-          do_download(url, source, auth, opts, attempt + 1, attempts)
+          case DownloadPolicy.wait(opts, attempt) do
+            :ok -> do_download(url, source, auth, opts, attempt + 1, attempts)
+            :expired -> {:error, {:transport, :timeout, sanitize_url(url)}}
+          end
         else
           error
         end
@@ -1319,7 +1321,9 @@ defmodule Sidereon.GNSS.Distribution do
 
     case NIF.data_resolve_product_redirect(Atom.to_string(source), current, location, redirects) do
       {:ok, target} ->
-        do_download_once(checked_target(target), original, source, auth, opts, redirects + 1, cookies)
+        if DownloadPolicy.expired?(opts),
+          do: {:error, {:transport, :timeout, sanitize_url(current)}},
+          else: do_download_once(checked_target(target), original, source, auth, opts, redirects + 1, cookies)
 
       {:error, _refusal} ->
         {:error, {:redirect_policy_failure, status, sanitize_url(current)}}
