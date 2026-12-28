@@ -26,6 +26,7 @@ defmodule Sidereon.GNSS.SatelliteEvents do
   @type maybe_non_finite :: number() | :infinity | :neg_infinity | :nan
   @type satellite_id :: String.t() | {atom() | String.t(), pos_integer()}
   @type system_id :: atom() | String.t()
+  @typedoc "The satellites of a search. An empty list is refused; `:all` takes every one."
   @type satellite_selection :: :all | {:system, system_id()} | {:satellites, [satellite_id()]}
   @type event_kind :: :maneuver | :clock_jump | :outage
   @type fit_target :: :orbit | :clock | :orbit_and_clock
@@ -861,7 +862,7 @@ defmodule Sidereon.GNSS.SatelliteEvents do
   defp encode_selection(:all), do: :all
   defp encode_selection({:system, system}), do: {:system, system_letter(system)}
 
-  defp encode_selection({:satellites, sats}) when is_list(sats) do
+  defp encode_selection({:satellites, [_ | _] = sats}) do
     {:satellites, Enum.map(sats, &normalize_satellite_id/1)}
   end
 
@@ -965,7 +966,7 @@ defmodule Sidereon.GNSS.SatelliteEvents do
     end
   end
 
-  defp encode_selection_checked({:satellites, sats}) when is_list(sats) do
+  defp encode_selection_checked({:satellites, [_ | _] = sats}) do
     normalized = Enum.map(sats, &normalize_satellite_id/1)
 
     if Enum.all?(normalized, &(is_binary(&1) and String.valid?(&1))) do

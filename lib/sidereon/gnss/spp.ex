@@ -207,7 +207,7 @@ defmodule Sidereon.GNSS.SPP do
 
   @typedoc "Options used while assembling RINEX observation epochs into SPP inputs."
   @type rinex_option ::
-          {:codes, %{String.t() => [String.t()]} | keyword([String.t()]) | []}
+          {:codes, %{String.t() => [String.t()]} | keyword([String.t()])}
           | {:ionosphere, boolean()}
           | {:galileo_ionosphere, :gps_klobuchar | :nequick_g}
           | {:nequick_g_arithmetic, Positioning.nequick_g_arithmetic()}
@@ -278,7 +278,7 @@ defmodule Sidereon.GNSS.SPP do
     * `:codes` - per-system pseudorange code policy, e.g. `%{"G" => ["C1C"]}`;
       omitted means the core default for the RINEX version. The list of a system is
       an order of preference, so a system with an empty list is left out. An empty
-      map or list selects nothing.
+      map or list is refused.
     * `:ionosphere` / `:troposphere` - requested corrections, both default `true`.
     * `:galileo_ionosphere` - `:gps_klobuchar` (default) or `:nequick_g`.
       With ionosphere correction enabled, NeQuick-G requires GAL coefficients for
@@ -293,7 +293,7 @@ defmodule Sidereon.GNSS.SPP do
       `{:error, {:invalid_option, :nequick_g_arithmetic}}`.
     * `:initial_guess` - optional `{x_m, y_m, z_m, b_m}`; omitted uses the RINEX
       `APPROX POSITION XYZ` with zero clock.
-    * `:satellites` - optional satellite id allow-list; an empty one allows none.
+    * `:satellites` - optional satellite id allow-list; an empty one is refused.
     * `:pressure_hpa`, `:temperature_k`, `:relative_humidity` - weather at the
       receiver for the troposphere model, as in `Sidereon.GNSS.Positioning.solve/4`.
       Refused with `:rtklib`, which has none.
@@ -492,7 +492,9 @@ defmodule Sidereon.GNSS.SPP do
   end
 
   defp assembly_options(opts) do
-    with {:ok, initial_guess} <- initial_guess_arg(Keyword.get(opts, :initial_guess)),
+    with :ok <- selection(opts, :codes),
+         :ok <- selection(opts, :satellites),
+         {:ok, initial_guess} <- initial_guess_arg(Keyword.get(opts, :initial_guess)),
          {:ok, pressure_hpa} <-
            Numbers.finite_float(CoreDefaults.surface_met(opts, :pressure_hpa),
              on_error: fn _ -> {:invalid_option, :pressure_hpa} end
@@ -528,6 +530,11 @@ defmodule Sidereon.GNSS.SPP do
 
   defp galileo_model(:nequick_g, :fast), do: :nequick_g_fast
   defp galileo_model(model, _arithmetic), do: model
+
+  # A selection that comes out empty is refused, so that it is not taken for all.
+  defp selection(opts, key) do
+    if Keyword.get(opts, key) in [[], %{}], do: {:error, {:invalid_option, key}}, else: :ok
+  end
 
   defp codes_arg(nil), do: nil
 

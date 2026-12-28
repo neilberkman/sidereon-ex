@@ -645,8 +645,8 @@ defmodule Sidereon.IdleOptionsTest do
         position
       )
 
-    assert {:ok, _} = weights.([])
-    assert weights.([]) == weights.(nil)
+    assert {:ok, _} = weights.(nil)
+    assert weights.([]) == {:error, {:invalid_option, :weights}}
   end
 
   test "a loss scale needs a loss that has one" do

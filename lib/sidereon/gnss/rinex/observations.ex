@@ -501,11 +501,11 @@ defmodule Sidereon.GNSS.RINEX.Observations do
   ["C1C"]}` yields GPS-only pseudoranges and `codes: %{"G" => ["C1C"], "C" =>
   ["C2I"]}` yields GPS + BeiDou. The list is an order of preference, so a system
   with an empty one gives no pseudorange, unlike in `values/3`. An empty map or list
-  gives none at all; `nil` is the same as no `:codes`.
+  is refused; `nil` is the same as no `:codes`.
 
   Returns `{:ok, [{"G01", range_m}, ...]}` (ascending satellite id),
-  `{:error, :epoch_out_of_range}`, `{:error, :unknown_epoch}` or
-  `{:error, {:unknown_system, key}}`.
+  `{:error, :epoch_out_of_range}`, `{:error, :unknown_epoch}`,
+  `{:error, {:unknown_system, key}}` or `{:error, {:invalid_option, :codes}}`.
   """
   @spec pseudoranges(t(), non_neg_integer() | tuple(), keyword()) ::
           {:ok, [observation()]} | {:error, term()}
@@ -513,12 +513,12 @@ defmodule Sidereon.GNSS.RINEX.Observations do
   def pseudoranges(obs, epoch, opts \\ [])
 
   def pseudoranges(%__MODULE__{handle: handle}, index, opts) when is_epoch_index(index) do
-    overrides = codes_overrides(Keyword.get(opts, :codes))
-
-    case NIF.rinex_obs_pseudoranges(handle, index, overrides) do
-      {:ok, prs} -> {:ok, prs}
-      {:error, reason} -> {:error, reason}
-      other -> {:error, other}
+    with {:ok, overrides} <- codes_overrides(Keyword.get(opts, :codes)) do
+      case NIF.rinex_obs_pseudoranges(handle, index, overrides) do
+        {:ok, prs} -> {:ok, prs}
+        {:error, reason} -> {:error, reason}
+        other -> {:error, other}
+      end
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :rinex_obs_pseudoranges)
@@ -562,8 +562,8 @@ defmodule Sidereon.GNSS.RINEX.Observations do
       restricts the result (and the data crossing the NIF boundary) to the listed
       systems, and within each to the listed codes. A system mapped to `[]` keeps
       all of that system's codes; e.g. `%{"G" => []}` is GPS-only, all codes. An
-      empty map lists no system, so the result is `%{}`; `nil` is the same as no
-      `:codes`.
+      empty map or list returns `{:error, {:invalid_option, :codes}}`; `nil` is the
+      same as no `:codes`.
   """
   @spec values(t(), non_neg_integer() | tuple(), keyword()) ::
           {:ok, observation_value_map()} | {:error, term()}
@@ -571,8 +571,8 @@ defmodule Sidereon.GNSS.RINEX.Observations do
   def values(obs, epoch, opts \\ [])
 
   def values(%__MODULE__{handle: handle}, index, opts) when is_epoch_index(index) do
-    overrides = codes_overrides(Keyword.get(opts, :codes))
-    labelled(NIF.rinex_obs_values(handle, index, overrides))
+    with {:ok, overrides} <- codes_overrides(Keyword.get(opts, :codes)),
+         do: labelled(NIF.rinex_obs_values(handle, index, overrides))
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :rinex_obs_values)
   end
@@ -598,8 +598,8 @@ defmodule Sidereon.GNSS.RINEX.Observations do
 
   `epoch` is the integer index or an epoch tuple, which is resolved to the
   cycle slip epoch (flag 6) at that time. Every other epoch has no slips, so
-  its result is `%{}`. Takes the `:codes` option of `values/3`, where an empty
-  map gives no slips, and returns its errors.
+  its result is `%{}`. Takes the `:codes` option of `values/3` and returns
+  its errors.
   """
   @spec cycle_slips(t(), non_neg_integer() | tuple(), keyword()) ::
           {:ok, observation_value_map()} | {:error, term()}
@@ -607,8 +607,8 @@ defmodule Sidereon.GNSS.RINEX.Observations do
   def cycle_slips(obs, epoch, opts \\ [])
 
   def cycle_slips(%__MODULE__{handle: handle}, index, opts) when is_epoch_index(index) do
-    overrides = codes_overrides(Keyword.get(opts, :codes))
-    labelled(NIF.rinex_obs_cycle_slips(handle, index, overrides))
+    with {:ok, overrides} <- codes_overrides(Keyword.get(opts, :codes)),
+         do: labelled(NIF.rinex_obs_cycle_slips(handle, index, overrides))
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :rinex_obs_cycle_slips)
   end
@@ -656,7 +656,7 @@ defmodule Sidereon.GNSS.RINEX.Observations do
   `{:error, {:unknown_system, key}}` or
   `{:error, {:event_header_unreadable, message}}`.
 
-  Takes the `:codes` option of `values/3`; an empty map gives no rows.
+  Takes the `:codes` option of `values/3`, and refuses an empty one as it does.
   """
   @spec phases(t(), non_neg_integer() | tuple(), keyword()) ::
           {:ok, %{String.t() => [PhaseRow.t()]}} | {:error, term()}
@@ -664,14 +664,9 @@ defmodule Sidereon.GNSS.RINEX.Observations do
   def phases(obs, epoch, opts \\ [])
 
   def phases(%__MODULE__{handle: handle}, index, opts) when is_epoch_index(index) do
-    overrides = codes_overrides(Keyword.get(opts, :codes))
-
-    case NIF.rinex_obs_phases(handle, index, overrides) do
-      {:ok, rows} ->
-        {:ok, Map.new(rows, fn {sat, phases} -> {sat, Enum.map(phases, &PhaseRow.from_nif_map/1)} end)}
-
-      {:error, reason} ->
-        {:error, reason}
+    with {:ok, overrides} <- codes_overrides(Keyword.get(opts, :codes)),
+         {:ok, rows} <- NIF.rinex_obs_phases(handle, index, overrides) do
+      {:ok, Map.new(rows, fn {sat, phases} -> {sat, Enum.map(phases, &PhaseRow.from_nif_map/1)} end)}
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :rinex_obs_phases)
@@ -770,15 +765,12 @@ defmodule Sidereon.GNSS.RINEX.Observations do
   end
 
   # Normalize a `%{"G" => ["C1C"]}` override map into the NIF's
-  # `[{"G", ["C1C"]}]` form. `nil` is an option that is not stated; an empty map
-  # selects no system, so no row.
-  defp codes_overrides(nil), do: nil
+  # `[{"G", ["C1C"]}]` form. `nil` is an option that is not stated. A map or list without a
+  # system is refused, so that it is not taken for all of them.
+  defp codes_overrides(nil), do: {:ok, nil}
+  defp codes_overrides(empty) when empty in [[], %{}], do: {:error, {:invalid_option, :codes}}
 
-  defp codes_overrides(map) when is_map(map) do
-    Enum.map(map, fn {sys, codes} -> {to_string(sys), Enum.map(codes, &to_string/1)} end)
-  end
-
-  defp codes_overrides(list) when is_list(list) do
-    Enum.map(list, fn {sys, codes} -> {to_string(sys), Enum.map(codes, &to_string/1)} end)
+  defp codes_overrides(codes) when is_map(codes) or is_list(codes) do
+    {:ok, Enum.map(codes, fn {sys, codes} -> {to_string(sys), Enum.map(codes, &to_string/1)} end)}
   end
 end
