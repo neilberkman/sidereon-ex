@@ -604,9 +604,11 @@ defmodule Sidereon.GNSS.Positioning do
     * `:troposphere` - apply the Saastamoinen/Niell troposphere correction (default `false`)
     * `:klobuchar_alpha` - broadcast alpha coefficients, 4-tuple (default zeros)
     * `:klobuchar_beta` - broadcast beta coefficients, 4-tuple (default zeros)
-    * `:beidou_klobuchar` - optional BeiDou Klobuchar coefficients for SP3
-      solves as `%{alpha: tuple4 | list4, beta: tuple4 | list4}` or
-      `{alpha, beta}` (default `nil`)
+    * `:beidou_klobuchar` - optional BeiDou Klobuchar coefficients as
+      `%{alpha: tuple4 | list4, beta: tuple4 | list4}` or `{alpha, beta}`
+      (default `nil`). Without them a broadcast solve uses the BeiDou
+      coefficients of the navigation product in effect at reception, and an SP3
+      solve `:klobuchar_alpha` and `:klobuchar_beta`
     * `:galileo_nequick` - optional Galileo NeQuick-G coefficients for SP3
       solves as `%{ai0: num, ai1: num, ai2: num}` or `{ai0, ai1, ai2}`
       (default `nil`)
@@ -630,8 +632,10 @@ defmodule Sidereon.GNSS.Positioning do
       `{:error, {:option_requires, key, :ionosphere}}` or, for the troposphere,
       `{:error, {:option_requires, key, :troposphere}}`, unless it states the
       default; the surface values have none. With `ionosphere: false` or `troposphere: false` stated it may
-      stay in place. Any other setting that the solve would not use returns
-      `{:error, {:invalid_option, key}}`. An option that is `nil` is not stated.
+      stay in place, except `:beidou_klobuchar`, which returns
+      `{:error, {:option_requires, :beidou_klobuchar, :ionosphere}}` then too. Any other
+      setting that the solve would not use returns `{:error, {:invalid_option, key}}`. An
+      option that is `nil` is not stated.
     * `:initial_guess` - `{x_m, y_m, z_m, b_m}` start point (default all zeros)
     * `:with_geodetic` - also return the geodetic position (default `true`)
     * `:pseudorange_code` - which code the pseudoranges are:
@@ -1108,8 +1112,8 @@ defmodule Sidereon.GNSS.Positioning do
 
   Supported options match the core placement-SPP primitive: `:initial_guess`,
   `:ionosphere`, `:troposphere`, `:klobuchar_alpha`, `:klobuchar_beta`,
-  `:pressure_hpa`, `:temperature_k`, `:relative_humidity`, `:with_geodetic`,
-  `:huber` (and `:huber_k`, `:huber_sigma`, `:huber_max_iter` only when
+  `:beidou_klobuchar`, `:pressure_hpa`, `:temperature_k`, `:relative_humidity`,
+  `:with_geodetic`, `:huber` (and `:huber_k`, `:huber_sigma`, `:huber_max_iter` only when
   `huber: true`), `:glonass_channels`, `:pseudorange_code`, `:qzss_clock`,
   `:troposphere_model`, `:nequick_g_arithmetic`,
   `:beidou_if_bias_corrected`, and `:galileo_ionosphere`
@@ -1174,8 +1178,9 @@ defmodule Sidereon.GNSS.Positioning do
   `:pseudorange_code`, `:qzss_clock`, `:troposphere_model`,
   `:nequick_g_arithmetic`, and `:huber` with its settings, which apply to both
   paths.
-  Only a broadcast fix uses the navigation product's BeiDou coefficients
-  and the `:galileo_ionosphere` selection as in `solve_broadcast/4`.
+  `:beidou_klobuchar` applies to both paths too; without it, only a broadcast fix
+  uses the BeiDou coefficients of the navigation product. The `:galileo_ionosphere`
+  selection holds for a broadcast fix as in `solve_broadcast/4`.
   A precise fix uses the same Klobuchar inputs as a direct SP3 solve.
 
   Returns `{:ok, %Sidereon.GNSS.Positioning.SourcedSolution{}}` or
@@ -1202,6 +1207,7 @@ defmodule Sidereon.GNSS.Positioning do
          {:ok, pseudorange_code} <- pseudorange_code_option(opts),
          {:ok, qzss_clock, troposphere_model} <- model_options(opts),
          {:ok, extra_iono} <- extra_iono_options(opts),
+         {:ok, broadcast_iono} <- broadcast_ionosphere(opts),
          {:ok, glonass_channels} <-
            validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})),
          {:ok, t_rx_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch),
@@ -1228,7 +1234,7 @@ defmodule Sidereon.GNSS.Positioning do
         pseudorange_code,
         qzss_clock,
         troposphere_model,
-        broadcast_nequick(opts),
+        broadcast_iono,
         extra_iono,
         robust,
         limits,
@@ -1619,7 +1625,7 @@ defmodule Sidereon.GNSS.Positioning do
             apply(
               NIF,
               :spp_solve_broadcast_with_doppler,
-              args ++ [broadcast_nequick(opts), earth_rotation, limits, coarse_search_seeds]
+              args ++ [extra_iono, earth_rotation, limits, coarse_search_seeds]
             )
         end
 
@@ -1655,6 +1661,7 @@ defmodule Sidereon.GNSS.Positioning do
     :pressure_hpa,
     :temperature_k,
     :relative_humidity,
+    :beidou_klobuchar,
     :with_geodetic,
     :huber,
     :huber_k,
@@ -1668,7 +1675,7 @@ defmodule Sidereon.GNSS.Positioning do
     :galileo_ionosphere,
     :nequick_g_arithmetic
   ]
-  @sp3_extra_iono_options [:beidou_klobuchar, :galileo_nequick, :sbas_iono_grid]
+  @sp3_extra_iono_options [:galileo_nequick, :sbas_iono_grid]
 
   defp validate_primitive_spp_opts(mode, source, opts, check_data \\ nil) do
     {mode_allowed, mode_unsupported} =
@@ -1822,7 +1829,7 @@ defmodule Sidereon.GNSS.Positioning do
       result =
         case source do
           :sp3 -> apply(NIF, :spp_solve_with_placement, args ++ [extra_iono | policy])
-          :broadcast -> apply(NIF, :spp_solve_broadcast_with_placement, args ++ [broadcast_nequick(opts) | policy])
+          :broadcast -> apply(NIF, :spp_solve_broadcast_with_placement, args ++ [extra_iono | policy])
         end
 
       Decode.decode(result)
@@ -2178,7 +2185,7 @@ defmodule Sidereon.GNSS.Positioning do
       result =
         case source do
           :sp3 -> apply(NIF, :spp_solve, args ++ [extra_iono])
-          :broadcast -> apply(NIF, :spp_solve_broadcast, args ++ [broadcast_nequick(opts)])
+          :broadcast -> apply(NIF, :spp_solve_broadcast, args ++ [extra_iono])
         end
 
       Decode.decode(result)
@@ -2229,7 +2236,7 @@ defmodule Sidereon.GNSS.Positioning do
             {:spp_solve_exact, [handle, exact_handle], [extra_iono]}
 
           %Broadcast{handle: handle} ->
-            {:spp_solve_broadcast_exact, [handle, exact_handle], [broadcast_nequick(opts)]}
+            {:spp_solve_broadcast_exact, [handle, exact_handle], [extra_iono]}
 
           {:ssr, %Broadcast{handle: broadcast}, %SSR{handle: store}, ssr_opts} ->
             size_policy =
@@ -2240,7 +2247,7 @@ defmodule Sidereon.GNSS.Positioning do
 
             {:spp_solve_ssr_exact, [broadcast, store, exact_handle],
              [
-               broadcast_nequick(opts),
+               extra_iono,
                Keyword.get(ssr_opts, :fallback_to_broadcast, false),
                Keyword.get(ssr_opts, :regional_providers, []),
                size_policy
@@ -2315,6 +2322,7 @@ defmodule Sidereon.GNSS.Positioning do
     :sbas_iono_grid,
     :galileo_ionosphere
   ]
+  @ionosphere_left_in_place [:nequick_g_arithmetic | @ionosphere_settings -- [:beidou_klobuchar]]
   @surface_met [:pressure_hpa, :temperature_k, :relative_humidity]
 
   # The options of `solve/4` that `pntpos` has no way to take.
@@ -2328,9 +2336,10 @@ defmodule Sidereon.GNSS.Positioning do
   # Refuses options that a solve has no way to take, unless they state the default.
   @doc false
   def refuse_stated(opts, keys) do
-    # The data of a correction may stay in place where the caller states that it is off.
+    # The data of a correction may stay in place where the caller states that it is off,
+    # except the coefficients of BeiDou, which every solve without the ionosphere refuses.
     off =
-      if(opts[:ionosphere] == false, do: [:nequick_g_arithmetic | @ionosphere_settings], else: []) ++
+      if(opts[:ionosphere] == false, do: @ionosphere_left_in_place, else: []) ++
         if opts[:troposphere] == false, do: [:troposphere_model | @surface_met], else: []
 
     OptionKeys.idle(opts, with_defaults(keys -- off), :unsupported_option)
@@ -2419,7 +2428,17 @@ defmodule Sidereon.GNSS.Positioning do
   end
 
   def extra_iono_options_for_source(_source, opts) do
-    with :ok <- refuse_stated(opts, @sp3_extra_iono_options), do: {:ok, nil}
+    with :ok <- refuse_stated(opts, @sp3_extra_iono_options), do: broadcast_ionosphere(opts)
+  end
+
+  # The ionosphere options of a broadcast solve at the NIF: the stated BeiDou
+  # coefficients, and the arithmetic of NeQuick-G where Galileo uses that model.
+  @doc false
+  def broadcast_ionosphere(opts) do
+    nequick = if Keyword.get(opts, :galileo_ionosphere) == :nequick_g, do: nequick_g_arithmetic(opts)
+
+    with {:ok, beidou} <- parse_beidou_klobuchar(Keyword.get(opts, :beidou_klobuchar)),
+         do: {:ok, {beidou, nequick}}
   end
 
   @doc false
@@ -2506,14 +2525,6 @@ defmodule Sidereon.GNSS.Positioning do
   def validate_glonass_channels(_other), do: {:error, {:invalid_option, :glonass_channels}}
 
   @doc false
-  # The Galileo model of a broadcast solve at the NIF: `nil` for the GPS Klobuchar
-  # coefficients, or the arithmetic of NeQuick-G.
-  @spec broadcast_nequick(keyword()) :: nequick_g_arithmetic() | nil
-  def broadcast_nequick(opts) do
-    if Keyword.get(opts, :galileo_ionosphere) == :nequick_g, do: nequick_g_arithmetic(opts)
-  end
-
-  @doc false
   @spec nequick_g_arithmetic(keyword()) :: nequick_g_arithmetic()
   def nequick_g_arithmetic(opts), do: Keyword.get(opts, :nequick_g_arithmetic, :exact)
 
@@ -2561,9 +2572,18 @@ defmodule Sidereon.GNSS.Positioning do
 
   # Refuses the settings of the atmosphere that `opts` state for nothing.
   defp atmosphere_in_use(opts, {ionosphere, troposphere} = defaults) do
-    with :ok <- correction_in_use(opts, idle_ionosphere(opts, defaults), :ionosphere, ionosphere),
+    with :ok <- beidou_in_use(opts, ionosphere),
+         :ok <- correction_in_use(opts, idle_ionosphere(opts, defaults), :ionosphere, ionosphere),
          :ok <- correction_in_use(opts, idle_troposphere(opts, defaults), :troposphere, troposphere),
          do: whole_weather(opts, troposphere)
+  end
+
+  # The coefficients of BeiDou are refused without the ionosphere, also where the
+  # caller states that it is off.
+  defp beidou_in_use(opts, default) do
+    if opts[:beidou_klobuchar] != nil and Keyword.get(opts, :ionosphere, default) == false,
+      do: {:error, {:option_requires, :beidou_klobuchar, :ionosphere}},
+      else: :ok
   end
 
   # Data left in place beside a troposphere that is off need not be whole.
@@ -2598,7 +2618,7 @@ defmodule Sidereon.GNSS.Positioning do
 
     off =
       for {switch, settings} <- [
-            ionosphere: [:nequick_g_arithmetic | @ionosphere_settings],
+            ionosphere: @ionosphere_left_in_place,
             troposphere: [:troposphere_model | @surface_met]
           ],
           epochs != [] and Enum.all?(epochs, &(&1[switch] == false)),

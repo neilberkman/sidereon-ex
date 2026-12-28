@@ -10,6 +10,7 @@ defmodule Sidereon.GNSS.SPP.RinexTest do
   alias Sidereon.GNSS.SP3
   alias Sidereon.GNSS.SPP
   alias Sidereon.GNSS.SPP.{EpochInputs, EpochSolution}
+  alias Sidereon.GNSS.StaticPositioning
   alias Sidereon.GNSS.Time.ExactEpoch
   alias Sidereon.Test.CoreGolden
 
@@ -86,6 +87,49 @@ defmodule Sidereon.GNSS.SPP.RinexTest do
     end
   end
 
+  test "a broadcast solve takes stated BeiDou coefficients, or those of the product" do
+    nav = nav_with_beidou_ionosphere()
+    %{beidou: product, gps: gps} = Broadcast.iono_corrections(nav)
+    {:ok, [input | _]} = SPP.spp_inputs_from_rinex_obs(nav, Observations.load!(@obs_path))
+    {x, y, z, _clock} = input.initial_guess
+    guess = [initial_guess: input.initial_guess]
+
+    # By day, when the delay depends on the coefficients.
+    epoch = ~N[2020-06-25 12:00:00]
+    {:ok, exact} = ExactEpoch.from_civil(2020, 6, 25, 12, 0, 0.0)
+    light = 299_792_458.0
+    distance = &:math.sqrt((&1.x_m - x) ** 2 + (&1.y_m - y) ** 2 + (&1.z_m - z) ** 2)
+
+    rows =
+      for satellite <- nav |> Broadcast.records() |> Enum.map(& &1.satellite_id) |> Enum.uniq(),
+          String.starts_with?(satellite, "C"),
+          {:ok, now} <- [Broadcast.position(nav, satellite, epoch)],
+          range = distance.(now),
+          sent = NaiveDateTime.add(epoch, -round(range / light * 1.0e6), :microsecond),
+          {:ok, state} <- [Broadcast.position(nav, satellite, sent)],
+          (state.x_m * x + state.y_m * y + state.z_m * z) / (x * x + y * y + z * z) > 2.0,
+          turned = 7.2921151467e-5 / light * (state.x_m * y - state.y_m * x),
+          do: {satellite, distance.(state) + turned - light * state.clock_s}
+
+    given = [ionosphere: true, klobuchar_alpha: gps.alpha, klobuchar_beta: gps.beta]
+
+    for {name, solve} <- [
+          solve: &Positioning.solve(nav, rows, epoch, &1 ++ guess),
+          exact: &Positioning.solve_at_exact_epoch(nav, rows, epoch, exact, &1 ++ guess),
+          fallback: &Positioning.solve_with_fallback([], nav, rows, epoch, &1 ++ guess),
+          fde: &QC.fde(nav, rows, epoch, &1 ++ guess),
+          sbas: &SBAS.solve_broadcast(nav, SBAS.new(), "S120", rows, epoch, &1 ++ guess),
+          static: &StaticPositioning.solve(nav, [{rows, epoch}], &1 ++ [initial_position: {x, y, z}])
+        ] do
+      left_out = solve.(given)
+      assert {:ok, _solution} = left_out, inspect(name)
+      stated = &solve.(given ++ [beidou_klobuchar: Map.take(&1, [:alpha, :beta])])
+      assert stated.(product) == left_out, inspect(name)
+      assert {:ok, _solution} = with_gps = stated.(gps)
+      refute with_gps == left_out, inspect(name)
+    end
+  end
+
   test "the rows assembled for a precise product solved again give the same bits" do
     obs = Observations.load!(@obs_path)
     sp3 = SP3.load!(Path.join(__DIR__, "fixtures/sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3"))
@@ -138,6 +182,7 @@ defmodule Sidereon.GNSS.SPP.RinexTest do
       troposphere: input.corrections.troposphere,
       klobuchar_alpha: input.klobuchar.alpha,
       klobuchar_beta: input.klobuchar.beta,
+      beidou_klobuchar: input.beidou_klobuchar,
       glonass_channels: input.glonass_channels,
       qzss_clock: input.qzss_clock,
       troposphere_model: input.troposphere_model,

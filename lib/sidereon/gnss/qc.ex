@@ -782,8 +782,9 @@ defmodule Sidereon.GNSS.QC do
   The limits apply as in `fde/4`. `:coarse_search` applies to each solve.
   Robust Huber IRLS tuning accepts `:huber_k` (default `1.345`), `:huber_sigma`
   (default `1.0`), `:huber_max_iter` (default `100`), and `:huber_outer_tol_m`
-  (default `1.0e-4`). Direct SP3 solves also accept `:beidou_klobuchar`,
-  `:galileo_nequick`, and `:sbas_iono_grid`. `:nequick_g_arithmetic` applies as in
+  (default `1.0e-4`). `:beidou_klobuchar` applies as in
+  `Sidereon.GNSS.Positioning.solve/4`, and SP3 solves also accept
+  `:galileo_nequick` and `:sbas_iono_grid`. `:nequick_g_arithmetic` applies as in
   `Sidereon.GNSS.Positioning.solve/4`.
   """
   @spec robust_fde(term(), [Positioning.observation()], Positioning.epoch(), keyword()) ::
@@ -1431,9 +1432,9 @@ defmodule Sidereon.GNSS.QC do
       trailing_args =
         case {source, robust?} do
           {:sp3, false} -> [extra_iono]
-          {:broadcast, false} -> [Positioning.broadcast_nequick(opts)]
+          {:broadcast, false} -> [extra_iono]
           {:sp3, true} -> [robust_tuple, extra_iono]
-          {:broadcast, true} -> [Positioning.broadcast_nequick(opts), robust_tuple]
+          {:broadcast, true} -> [extra_iono, robust_tuple]
         end
 
       result =

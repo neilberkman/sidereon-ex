@@ -513,7 +513,7 @@ fn qc_fde_broadcast<'a>(
     glonass_channels: Term<'a>,
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
-    nequick: Option<crate::spp::NequickArithmeticTerm>,
+    ionosphere: crate::spp::BroadcastIonosphereTerm,
 ) -> NifResult<Term<'a>> {
     let max_exclusion_rms_m = decode_exclusion_rms_cap(max_exclusion_rms_m)?;
     let pseudorange_code = crate::spp::decode_pseudorange_code(pseudorange_code)?;
@@ -538,7 +538,7 @@ fn qc_fde_broadcast<'a>(
     inputs.glonass_channels = glonass_channels;
     crate::spp::set_models(&mut inputs, models.0, models.1);
 
-    let arithmetic = crate::spp::set_broadcast_ionosphere(&mut inputs, &handle, nequick, 0)?;
+    let arithmetic = crate::spp::set_broadcast_ionosphere(&mut inputs, &handle, ionosphere, 0)?;
     let weights = raim_weights(weights_mode, weights)?;
 
     encode_fde_result(
@@ -662,7 +662,7 @@ fn qc_robust_fde_broadcast<'a>(
     glonass_channels: Term<'a>,
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
-    nequick: Option<crate::spp::NequickArithmeticTerm>,
+    ionosphere: crate::spp::BroadcastIonosphereTerm,
     robust_config: Term<'a>,
 ) -> NifResult<Term<'a>> {
     let max_exclusion_rms_m = decode_exclusion_rms_cap(max_exclusion_rms_m)?;
@@ -689,7 +689,7 @@ fn qc_robust_fde_broadcast<'a>(
     inputs.glonass_channels = glonass_channels;
     crate::spp::set_models(&mut inputs, models.0, models.1);
 
-    let arithmetic = crate::spp::set_broadcast_ionosphere(&mut inputs, &handle, nequick, 0)?;
+    let arithmetic = crate::spp::set_broadcast_ionosphere(&mut inputs, &handle, ionosphere, 0)?;
     let weights = raim_weights(weights_mode, weights)?;
 
     encode_robust_fde_result(

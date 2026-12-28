@@ -73,6 +73,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The searches for passes in `Sidereon.Passes` and `Sidereon.Constellation` refuse a window
   that ends before it starts with `{:error, {:invalid_input, "end_time", "before start_time"}}`.
   They returned an empty list. A window with equal ends holds no pass, as before.
+- Solves from broadcast ephemeris take `:beidou_klobuchar`, the ionosphere coefficients of
+  BeiDou, as those from SP3 products do. They returned
+  `{:error, {:unsupported_option, :beidou_klobuchar}}`. Left out, BeiDou uses the
+  coefficients of the navigation product, as before. In
+  `Sidereon.GNSS.Positioning.solve_with_fallback/5` stated coefficients hold for the
+  broadcast solve too. Every solve refuses stated coefficients without the ionosphere
+  correction with `{:error, {:option_requires, :beidou_klobuchar, :ionosphere}}`, now also
+  beside `ionosphere: false`, which ignored them.
 
 ### Fixed
 

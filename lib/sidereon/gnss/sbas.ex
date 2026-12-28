@@ -1570,12 +1570,13 @@ defmodule Sidereon.GNSS.SBAS do
   so where `:sbas_iono_grid` is stated or the store has a grid of the GEO that is
   usable at the epoch, neither expired nor withdrawn. With `ionosphere: true` and
   no such grid the solve uses the broadcast coefficients that you state, which
-  need the option.
+  need the option. BeiDou uses `:beidou_klobuchar`, or the coefficients of the
+  navigation product where it is not stated.
   `:sbas_iono_variance_model` (`:do229` or `:rtklib_age_scaled`) overrides the
   SBAS ionosphere variance model applied during weighting, and `:sbas_iono_grid`
   accepts a `%Sidereon.GNSS.SBAS.IonoGrid{}` to supply or override the ionospheric
   grid directly. A stated grid gives the whole ionosphere, so `:klobuchar_alpha`,
-  `:klobuchar_beta` and `galileo_ionosphere: :nequick_g` return
+  `:klobuchar_beta`, `:beidou_klobuchar` and `galileo_ionosphere: :nequick_g` return
   `{:error, {:invalid_option, key}}` beside it.
   """
   @sbas_solve_allowed_options [
@@ -1585,6 +1586,7 @@ defmodule Sidereon.GNSS.SBAS do
     :troposphere,
     :klobuchar_alpha,
     :klobuchar_beta,
+    :beidou_klobuchar,
     :pressure_hpa,
     :temperature_k,
     :relative_humidity,
@@ -1659,6 +1661,7 @@ defmodule Sidereon.GNSS.SBAS do
          {:ok, limits, coarse_search_seeds} <- Positioning.solve_policy(opts),
          {:ok, qzss_clock, troposphere_model} <- Positioning.model_options(opts, {opts[:sbas_iono_grid] != nil, false}),
          {:ok, iono_grid_handle, variance_model} <- sbas_iono_options(opts),
+         {:ok, broadcast_iono} <- Positioning.broadcast_ionosphere(opts),
          {:ok, glonass_channels} <- Positioning.validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})),
          {:ok, t_rx_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch),
          {:ok, second_of_day} <- Time.second_of_day(epoch),
@@ -1686,7 +1689,7 @@ defmodule Sidereon.GNSS.SBAS do
         glonass_channels,
         qzss_clock,
         troposphere_model,
-        Positioning.broadcast_nequick(opts),
+        broadcast_iono,
         iono_grid_handle,
         variance_model
       ]
@@ -1765,6 +1768,7 @@ defmodule Sidereon.GNSS.SBAS do
          {:ok, limits, coarse_search_seeds} <- Positioning.solve_policy(opts),
          {:ok, qzss_clock, troposphere_model} <- Positioning.model_options(opts, {opts[:sbas_iono_grid] != nil, false}),
          {:ok, iono_grid_handle, variance_model} <- sbas_iono_options(opts),
+         {:ok, broadcast_iono} <- Positioning.broadcast_ionosphere(opts),
          {:ok, glonass_channels} <- Positioning.validate_glonass_channels(Keyword.get(opts, :glonass_channels, %{})) do
       args = [
         broadcast,
@@ -1789,7 +1793,7 @@ defmodule Sidereon.GNSS.SBAS do
         glonass_channels,
         qzss_clock,
         troposphere_model,
-        Positioning.broadcast_nequick(opts),
+        broadcast_iono,
         iono_grid_handle,
         variance_model
       ]
