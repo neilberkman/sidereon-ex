@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 4.7.0 core-reference goldens for request options and field coverage",
+  "source": "sidereon-core 4.7.0 core-reference goldens for request options and field coverage; values from the made-up files: 4.16.0",
   "ionex_height": {
     "delay_0m": "0x4019e6e727dc2efb",
     "delay_3000m": "0x4019f97c62a7f690",
@@ -65,112 +65,112 @@
     "gps_obs": [
       [
         "G07",
-        "0x41775d6b2393ab37"
+        "0x41775d6b27681f58"
       ],
       [
         "G08",
-        "0x41765dca6a37999f"
+        "0x41765dca6ef9eb6f"
       ],
       [
         "G10",
-        "0x417652c21aff38d8"
+        "0x417652c21e2d9642"
       ],
       [
         "G16",
-        "0x4173ad256c281113"
+        "0x4173ad257094aba0"
       ],
       [
         "G18",
-        "0x4174635c285c812d"
+        "0x4174635c2b3c5f59"
       ],
       [
         "G20",
-        "0x417474ec3ac9aa9a"
+        "0x417474ec3ef5af08"
       ]
     ],
     "mixed_bds_obs": [
       [
         "G07",
-        "0x41775d6b2393ab37"
+        "0x41775d6b27681f58"
       ],
       [
         "G08",
-        "0x41765dca6a37999f"
+        "0x41765dca6ef9eb6f"
       ],
       [
         "G10",
-        "0x417652c21aff38d8"
+        "0x417652c21e2d9642"
       ],
       [
         "G16",
-        "0x4173ad256c281113"
+        "0x4173ad257094aba0"
       ],
       [
         "G18",
-        "0x4174635c285c812d"
+        "0x4174635c2b3c5f59"
       ],
       [
         "G20",
-        "0x417474ec3ac9aa9a"
+        "0x417474ec3ef5af08"
       ],
       [
         "C12",
-        "0x417575f88df56d62"
+        "0x417575f7d1b93253"
       ],
       [
         "C13",
-        "0x4182cb9f6ac2c06a"
+        "0x4182cb9f23fdb19c"
       ]
     ],
     "mixed_gal_obs": [
       [
         "G07",
-        "0x41775d6b2393ab37"
+        "0x41775d6b27681f58"
       ],
       [
         "G08",
-        "0x41765dca6a37999f"
+        "0x41765dca6ef9eb6f"
       ],
       [
         "G10",
-        "0x417652c21aff38d8"
+        "0x417652c21e2d9642"
       ],
       [
         "G16",
-        "0x4173ad256c281113"
+        "0x4173ad257094aba0"
       ],
       [
         "G18",
-        "0x4174635c285c812d"
+        "0x4174635c2b3c5f59"
       ],
       [
         "G20",
-        "0x417474ec3ac9aa9a"
+        "0x417474ec3ef5af08"
       ],
       [
         "E05",
-        "0x417a048deffff318"
+        "0x417a048de2424042"
       ],
       [
         "E13",
-        "0x417874e3bff2a5a1"
+        "0x417874e3bb2fb37c"
       ],
       [
         "E15",
-        "0x4175eca038dc3eef"
+        "0x4175eca02c027e9c"
       ],
       [
         "E21",
-        "0x4178144522b4688f"
+        "0x417814451a36b38e"
       ]
     ],
     "sol_bds_none": {
       "position_m": [
-        "0x414b63b6ad5978b9",
-        "0x412053b02c86cc55",
-        "0x4153f36a89074a0e"
+        "0x414b63b6ad5971f2",
+        "0x412053b02c86f85a",
+        "0x4153f36a89074697"
       ],
-      "rx_clock_s": "0xbe6054cdbec46b12",
+      "rx_clock_s": "0xbe6054cdc60d8ef4",
       "outer_iterations": 0,
       "converged": true,
       "status": "SelectionSettled",
@@ -187,11 +187,11 @@
     },
     "sol_bds_some": {
       "position_m": [
-        "0x414b63b64ecba757",
-        "0x412053b0fcbfadde",
-        "0x4153f36a64c0a7c5"
+        "0x414b63b64ecba492",
+        "0x412053b0fcbfd0f9",
+        "0x4153f36a64c0a5ed"
       ],
-      "rx_clock_s": "0xbe614b57b96983b4",
+      "rx_clock_s": "0xbe614b57b5f7fe58",
       "outer_iterations": 0,
       "converged": true,
       "status": "SelectionSettled",
@@ -209,11 +209,11 @@
     },
     "sol_gal_none": {
       "position_m": [
-        "0x414b63b6aab53c24",
-        "0x412053b06dac36ab",
-        "0x4153f36a9418d47d"
+        "0x414b63b6aab5329f",
+        "0x412053b06dac4837",
+        "0x4153f36a9418cf4e"
       ],
-      "rx_clock_s": "0xbe602e1c3ab98ab2",
+      "rx_clock_s": "0xbe602e1c4cd63e82",
       "outer_iterations": 0,
       "converged": true,
       "status": "SelectionSettled",
@@ -232,11 +232,11 @@
     },
     "sol_gal_some": {
       "position_m": [
-        "0x414b63b6e2e433b5",
-        "0x412053b0018a47ea",
-        "0x4153f36ab479ccee"
+        "0x414b63b6e2e42940",
+        "0x412053b0018a5986",
+        "0x4153f36ab479c784"
       ],
-      "rx_clock_s": "0xbe5ee8d4fc2c53d7",
+      "rx_clock_s": "0xbe5ee8d524a6dcd6",
       "outer_iterations": 0,
       "converged": true,
       "status": "SelectionSettled",
@@ -255,11 +255,11 @@
     },
     "sol_sbas_none": {
       "position_m": [
-        "0x414b63b6dfcfc58d",
-        "0x412053afbd66bdd1",
-        "0x4153f36a9c636edd"
+        "0x414b63b6dfcfcac4",
+        "0x412053afbd66cf8e",
+        "0x4153f36a9c636ffb"
       ],
-      "rx_clock_s": "0xbe5fa2756e7657b2",
+      "rx_clock_s": "0xbe5fa2753e76b559",
       "outer_iterations": 0,
       "converged": true,
       "status": "SelectionSettled",
@@ -274,11 +274,11 @@
     },
     "sol_sbas_some": {
       "position_m": [
-        "0x414b63b69360199a",
-        "0x412053aeb812631d",
-        "0x4153f36b01ee8a18"
+        "0x414b63b693601e2b",
+        "0x412053aeb812766e",
+        "0x4153f36b01ee8af3"
       ],
-      "rx_clock_s": "0xbe595e6aaa337a01",
+      "rx_clock_s": "0xbe595e6a7d569ba8",
       "outer_iterations": 0,
       "converged": true,
       "status": "SelectionSettled",

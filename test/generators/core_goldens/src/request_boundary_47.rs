@@ -39,8 +39,8 @@ use sidereon_core::bias::{BiasSet, ClockReferenceObservables};
 use sidereon_core::constants::{DEG_TO_RAD, F_L2_HZ};
 use sidereon_core::dgnss::{solve_position as dgnss_solve_position, CodeObservation};
 use sidereon_core::ephemeris::{
-    check_continuity, merge as sp3_merge, BroadcastEphemeris, ContinuityOptions, EphemerisSource,
-    EpochWindow, MergeOptions, Sp3, SpeedBound, StencilExtent,
+    check_continuity, merge as sp3_merge, ContinuityOptions, EphemerisSource, EpochWindow,
+    MergeOptions, Sp3, SpeedBound, StencilExtent,
 };
 use sidereon_core::observables::{
     emission_media_batch_at_j2000_s, j2000_seconds_from_split, predict, EmissionMediaBatchOptions,
@@ -49,8 +49,8 @@ use sidereon_core::observables::{
 };
 use sidereon_core::positioning::{
     solve_spp_from_rinex_obs, solve_static, solve_with_policy, Corrections, KlobucharCoeffs,
-    Observation, PseudorangeCode, QzssClock, ReceiverSolution, RinexSppOptions, RobustConfig,
-    SolveInputs, SolvePolicy, StaticEpoch, StaticSolveOptions, TroposphereModel,
+    Observation, PseudorangeCode, QzssClock, ReceiverSolution, RobustConfig, SolveInputs,
+    SolvePolicy, StaticEpoch, StaticSolveOptions, TroposphereModel,
 };
 use sidereon_core::ppp_corrections::{
     build as build_ppp_corrections, CivilDateTime, CodeBiasOptions, PppCorrectionEpoch,
@@ -65,7 +65,9 @@ use sidereon_core::quality::{
     SolutionValidationOptions,
 };
 use sidereon_core::rinex::observations::{ObservationFile, SignalPolicy};
-use sidereon_core::sbas::{give_variance_m2_for_givei, SbasIgp, SbasIonoGrid};
+use sidereon_core::sbas::{
+    give_variance_m2_for_givei, SbasIgp, SbasIonoGrid, SbasIonoVarianceModel,
+};
 use sidereon_core::{GnssSatelliteId, GnssSystem, Wgs84Geodetic};
 
 use super::{goldens_dir, h, hv, source, write, Context, C_M_S, F_L1_HZ, MET};
@@ -306,11 +308,8 @@ fn emission_media(ctx: &Context) -> Value {
 }
 
 fn spp_and_dgnss(ctx: &Context) -> Value {
-    let sp3_bytes = std::fs::read(
-        ctx.fixtures
-            .join("sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3"),
-    )
-    .unwrap();
+    let sp3_bytes =
+        std::fs::read(ctx.fixtures.join("sp3/made_up_day_20201770000_01D_05M.sp3")).unwrap();
     let sp3 = Sp3::parse(&sp3_bytes).unwrap();
 
     // ESBC Denmark ~ (55.5N, 8.5E), local solar noon so Klobuchar daytime cosine is active
@@ -416,7 +415,8 @@ fn spp_and_dgnss(ctx: &Context) -> Value {
             });
         }
     }
-    let sbas_grid = SbasIonoGrid::new(igps, 1);
+    let sbas_grid =
+        SbasIonoGrid::new(igps, 1).with_variance_model(SbasIonoVarianceModel::RtklibAgeScaled);
     let mut inputs_sbas = SolveInputs {
         observations: gps_obs.clone(),
         t_rx_j2000_s: t_rx,
@@ -964,6 +964,9 @@ fn decay_config() -> Value {
 
     let mut auto_cfg = dp54_cfg;
     auto_cfg.options.method = Some(IntegrationMethod::Automatic);
+    // DP853 has no relative tolerance and no first step.
+    auto_cfg.options.rel_tol = IntegratorOptions::default().rel_tol;
+    auto_cfg.options.initial_step = IntegratorOptions::default().initial_step;
     let auto_est = estimate_decay(state, &auto_cfg).unwrap();
     assert_ne!(
         dp54_est.reentry_altitude_km.to_bits(),
@@ -999,9 +1002,9 @@ fn rinex_spp(ctx: &Context) -> Value {
         std::fs::read_to_string(ctx.fixtures.join("nav/ESBC00DNK_R_20201770000_01D_MN.rnx"))
             .unwrap();
     let obs = ObservationFile::parse(&obs_text).unwrap();
-    let nav = BroadcastEphemeris::from_nav(&nav_text).unwrap();
+    let nav = crate::nearest_nav(&nav_text);
 
-    let mut opts = RinexSppOptions::default_for(&obs).unwrap();
+    let mut opts = crate::rtklib_rinex_options(&obs);
     let mut codes = BTreeMap::new();
     codes.insert(GnssSystem::Gps, vec!["C1C".to_string()]);
     opts.signal_policy = SignalPolicy { codes };

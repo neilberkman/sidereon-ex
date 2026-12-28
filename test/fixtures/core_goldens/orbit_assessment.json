@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 4.7.0 orbit score and parameter fit",
+  "source": "sidereon-core 4.16.0 orbit score and parameter fit",
   "score": {
     "scored": 73,
     "clocked": 0,
@@ -8,29 +8,29 @@
   "broadcast_score": {
     "count": 26,
     "radial": [
-      "0x3ff1bdfd276d7b9a",
-      "0xbff1af2a1e043c9f",
-      "0x3ff517845d01919b"
+      "0x3ff2434d1aba8d11",
+      "0xbff235248587f4ad",
+      "0x3ff5b40fcc230930"
     ],
     "transverse": [
-      "0x3fd748b6d3debfba",
-      "0x3fcaa6cebc21cb6f",
-      "0x3ff3038ae992ea9a"
+      "0x3fd79690861080be",
+      "0x3fcc15a66bb05607",
+      "0x3ff309b3e6eb5f2e"
     ],
     "normal": [
-      "0x3feaf52db3c92101",
-      "0x3fea2f5083a2b906",
-      "0x3fee9785b3e03f80"
+      "0x3fe82b4a80c77f31",
+      "0x3fe73a70a7133b6b",
+      "0x3febc841aa25caca"
     ],
     "orbit_3d": [
-      "0x3ff7077eb8ab5aba",
-      "0x3ff6f4415fd08030",
-      "0x3ffc9fd3a7a8a82a"
+      "0x3ff6adde23c1c3c1",
+      "0x3ff6998fc01a1bfa",
+      "0x3ffcf7e5a0edfddb"
     ],
     "sisre_orbit": [
-      "0x3ff1836b0d7b5cf9",
-      "0x3ff174f7b46aad1a",
-      "0x3ff4daa4ce375b15"
+      "0x3ff2001c2169f495",
+      "0x3ff1f24297e690ee",
+      "0x3ff571f79015c713"
     ]
   },
   "late_failure": "batch least squares did not converge",
@@ -133,37 +133,37 @@
     "initial_state": [
       "0x41c342fe79979674",
       [
-        "0x40d29c79c0f2d6dd",
-        "0x40c7472138f76bab",
-        "0xc0cb8b7a52df090e"
+        "0x40d29c79c19cc25f",
+        "0x40c74721375542fe",
+        "0xc0cb8b7a523ec2d1"
       ],
       [
-        "0xbfac39b121b0a5a0",
-        "0x4007b2db0769fe80",
-        "0x400402e6f4235da6"
+        "0xbfac39b0f0a6f99a",
+        "0x4007b2db076e638d",
+        "0x400402e6f43551ed"
       ]
     ],
-    "condition_number": "0x40936678dd895a4a",
+    "condition_number": "0x40936678dcddd07a",
     "iterations": 3,
-    "rms_3d_m": "0x401bedbed11189a5"
+    "rms_3d_m": "0x401c10ae6764ee7b"
   },
   "state_orbit_fit_estimators": {
     "auto": {
       "initial_state": [
         "0x41c342fe79979674",
         [
-          "0x40d29cb52820d02a",
-          "0x40c746f269556685",
-          "0xc0cb8b1ea75e624c"
+          "0x40d29cb528cabcb3",
+          "0x40c746f267b333ea",
+          "0xc0cb8b1ea6be156f"
         ],
         [
-          "0xbfac49fb7537a43a",
-          "0x4007b2ba5c7a97f7",
-          "0x400402fd2d4d7321"
+          "0xbfac49fb442edd3f",
+          "0x4007b2ba5c7efe67",
+          "0x400402fd2d5f630b"
         ]
       ],
-      "seed_rms_3d_m": "0x40a322446d863796",
-      "fit_rms_3d_m": "0x408945758807c76a",
+      "seed_rms_3d_m": "0x40a323bf6125827c",
+      "fit_rms_3d_m": "0x40894534b1fe328c",
       "iterations": 4,
       "covariance_kind": "estimated"
     },
@@ -171,18 +171,18 @@
       "initial_state": [
         "0x41c342fe79979674",
         [
-          "0x40d29cb52820d02a",
-          "0x40c746f269556685",
-          "0xc0cb8b1ea75e624c"
+          "0x40d29cb528cabcb3",
+          "0x40c746f267b333ea",
+          "0xc0cb8b1ea6be156f"
         ],
         [
-          "0xbfac49fb7537a43a",
-          "0x4007b2ba5c7a97f7",
-          "0x400402fd2d4d7321"
+          "0xbfac49fb442edd3f",
+          "0x4007b2ba5c7efe67",
+          "0x400402fd2d5f630b"
         ]
       ],
-      "seed_rms_3d_m": "0x40a322446d863796",
-      "fit_rms_3d_m": "0x408945758807c76a",
+      "seed_rms_3d_m": "0x40a323bf6125827c",
+      "fit_rms_3d_m": "0x40894534b1fe328c",
       "iterations": 4,
       "covariance_kind": "estimated"
     },
@@ -190,18 +190,18 @@
       "initial_state": [
         "0x41c342fe79979674",
         [
-          "0x40d29cb5281a9047",
-          "0x40c746f26942c59c",
-          "0xc0cb8b1ea75da086"
+          "0x40d29cb528c481a2",
+          "0x40c746f267a09ea8",
+          "0xc0cb8b1ea6bd576d"
         ],
         [
-          "0xbfac49fb72bf7f29",
-          "0x4007b2ba5c87d6c3",
-          "0x400402fd2d4841d2"
+          "0xbfac49fb41b869ab",
+          "0x4007b2ba5c8c33bd",
+          "0x400402fd2d5a3525"
         ]
       ],
-      "seed_rms_3d_m": "0x40a480eee15736c5",
-      "fit_rms_3d_m": "0x408945758815e654",
+      "seed_rms_3d_m": "0x40a4805481e10228",
+      "fit_rms_3d_m": "0x40894534b20c05ce",
       "iterations": 7,
       "covariance_kind": "estimated"
     },
@@ -209,18 +209,18 @@
       "initial_state": [
         "0x41c342fe79979674",
         [
-          "0x40d29cb5281a9047",
-          "0x40c746f26942c59c",
-          "0xc0cb8b1ea75da086"
+          "0x40d29cb528c481a2",
+          "0x40c746f267a09ea8",
+          "0xc0cb8b1ea6bd576d"
         ],
         [
-          "0xbfac49fb72bf7f29",
-          "0x4007b2ba5c87d6c3",
-          "0x400402fd2d4841d2"
+          "0xbfac49fb41b869ab",
+          "0x4007b2ba5c8c33bd",
+          "0x400402fd2d5a3525"
         ]
       ],
-      "seed_rms_3d_m": "0x40a480eee15736c5",
-      "fit_rms_3d_m": "0x408945758815e654",
+      "seed_rms_3d_m": "0x40a4805481e10228",
+      "fit_rms_3d_m": "0x40894534b20c05ce",
       "iterations": 7,
       "covariance_kind": "estimated"
     }

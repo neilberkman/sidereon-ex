@@ -122,7 +122,7 @@ defmodule Sidereon.OutOfRangeIntegersTest do
   end
 
   test "in the observations, limits and start search of a solve" do
-    sp3 = SP3.load!(Path.join(@fixtures, "sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3"))
+    sp3 = SP3.load!(Path.join(@fixtures, "sp3/made_up_day_20201770000_01D_05M.sp3"))
     epoch = ~N[2020-06-25 00:00:00]
     rows = for n <- 1..5, do: {"G0#{n}", 2.1e7 + n}
     solves = [&Positioning.solve/4, fn a, b, c, opts -> Positioning.solve_batch(a, [{b, c}], opts) end]

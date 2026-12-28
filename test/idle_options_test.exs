@@ -43,7 +43,7 @@ defmodule Sidereon.IdleOptionsTest do
     {:ok,
      nav: nav,
      obs: obs,
-     sp3: SP3.load!(Path.join(@fixtures, "sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3")),
+     sp3: SP3.load!(Path.join(@fixtures, "sp3/made_up_day_20201770000_01D_05M.sp3")),
      rows: Enum.filter(first.observations, &match?({"G" <> _, _}, &1)),
      guess: [initial_guess: first.initial_guess],
      opts: [initial_guess: first.initial_guess] ++ @off}

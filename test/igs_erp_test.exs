@@ -94,56 +94,56 @@ defmodule Sidereon.GNSS.IgsErpTest do
   end
 
   test "regularized UT1R/LODR series refuses by default and restores zonal tides bit-for-bit" do
-    jpl_ref = golden()["jpl_ut1r"]
-    jpl_bytes = File.read!(Path.join(@fixture_dir, "jpl10007.erp"))
+    ut1r_ref = golden()["made_up_ut1r"]
+    ut1r_bytes = File.read!(Path.join(@fixture_dir, "made_up_ut1r_10007.erp"))
 
-    assert {:ok, jpl} = IgsErp.parse_bytes(jpl_bytes)
-    assert length(jpl.records) == jpl_ref["record_count"]
-    assert IgsErp.has_zonal_tides_removed?(jpl)
-    assert jpl.header.ut1_convention == :ut1r_minus_utc
-    assert jpl.header.lod_convention == :lod_r
+    assert {:ok, ut1r} = IgsErp.parse_bytes(ut1r_bytes)
+    assert length(ut1r.records) == ut1r_ref["record_count"]
+    assert IgsErp.has_zonal_tides_removed?(ut1r)
+    assert ut1r.header.ut1_convention == :ut1r_minus_utc
+    assert ut1r.header.lod_convention == :lod_r
 
-    eval_mjd = CoreGolden.f(jpl_ref["eval_mjd"])
+    eval_mjd = CoreGolden.f(ut1r_ref["eval_mjd"])
     eval_epoch = ~U[1999-03-07 18:00:00Z]
 
     # Strict default refuses regularized series across evaluation and conversion entry points.
-    assert {:error, %ErpError{kind: :zonal_tides_removed}} = IgsErp.evaluate(jpl, eval_epoch)
-    assert {:error, %ErpError{kind: :zonal_tides_removed}} = IgsErp.evaluate_with_options(jpl, eval_epoch)
-    assert {:error, %ErpError{kind: :zonal_tides_removed}} = IgsErp.evaluate_at_utc_mjd(jpl, eval_mjd)
-    assert {:error, %ErpError{kind: :zonal_tides_removed}} = IgsErp.to_iers2010_eop_samples(jpl)
-    assert {:error, %ErpError{kind: :zonal_tides_removed}} = IgsErp.to_iers2010_provider(jpl)
+    assert {:error, %ErpError{kind: :zonal_tides_removed}} = IgsErp.evaluate(ut1r, eval_epoch)
+    assert {:error, %ErpError{kind: :zonal_tides_removed}} = IgsErp.evaluate_with_options(ut1r, eval_epoch)
+    assert {:error, %ErpError{kind: :zonal_tides_removed}} = IgsErp.evaluate_at_utc_mjd(ut1r, eval_mjd)
+    assert {:error, %ErpError{kind: :zonal_tides_removed}} = IgsErp.to_iers2010_eop_samples(ut1r)
+    assert {:error, %ErpError{kind: :zonal_tides_removed}} = IgsErp.to_iers2010_provider(ut1r)
 
     # Non-no-op restoration updates both UT1 and LOD to match core bits.
-    assert {:ok, restored} = IgsErp.restore_zonal_tides(jpl)
+    assert {:ok, restored} = IgsErp.restore_zonal_tides(ut1r)
     refute IgsErp.has_zonal_tides_removed?(restored)
-    assert_same_bits(hd(jpl.records).ut1_s, jpl_ref["raw_rec0_ut1_s"])
-    assert_same_bits(hd(jpl.records).lod_s_d, jpl_ref["raw_rec0_lod_s_d"])
-    assert_same_bits(hd(restored.records).ut1_s, jpl_ref["restored_rec0_ut1_s"])
-    assert_same_bits(hd(restored.records).lod_s_d, jpl_ref["restored_rec0_lod_s_d"])
-    assert hd(restored.records).ut1_s != hd(jpl.records).ut1_s
-    assert hd(restored.records).lod_s_d != hd(jpl.records).lod_s_d
+    assert_same_bits(hd(ut1r.records).ut1_s, ut1r_ref["raw_rec0_ut1_s"])
+    assert_same_bits(hd(ut1r.records).lod_s_d, ut1r_ref["raw_rec0_lod_s_d"])
+    assert_same_bits(hd(restored.records).ut1_s, ut1r_ref["restored_rec0_ut1_s"])
+    assert_same_bits(hd(restored.records).lod_s_d, ut1r_ref["restored_rec0_lod_s_d"])
+    assert hd(restored.records).ut1_s != hd(ut1r.records).ut1_s
+    assert hd(restored.records).lod_s_d != hd(ut1r.records).lod_s_d
 
     assert {:ok, %ErpValue{zonal_tides_restored: true} = val} =
-             IgsErp.evaluate_at_utc_mjd(jpl, eval_mjd, zonal_tide_policy: :restore_iers2010)
+             IgsErp.evaluate_at_utc_mjd(ut1r, eval_mjd, zonal_tide_policy: :restore_iers2010)
 
-    assert_same_bits(val.xp_rad, jpl_ref["eval"]["xp_rad"])
-    assert_same_bits(val.yp_rad, jpl_ref["eval"]["yp_rad"])
-    assert_same_bits(val.ut1_minus_utc_s, jpl_ref["eval"]["ut1_minus_utc_s"])
-    assert_same_bits(val.ut1_minus_tai_s, jpl_ref["eval"]["ut1_minus_tai_s"])
-    assert_same_bits(val.lod_s_d, jpl_ref["eval"]["lod_s_d"])
+    assert_same_bits(val.xp_rad, ut1r_ref["eval"]["xp_rad"])
+    assert_same_bits(val.yp_rad, ut1r_ref["eval"]["yp_rad"])
+    assert_same_bits(val.ut1_minus_utc_s, ut1r_ref["eval"]["ut1_minus_utc_s"])
+    assert_same_bits(val.ut1_minus_tai_s, ut1r_ref["eval"]["ut1_minus_tai_s"])
+    assert_same_bits(val.lod_s_d, ut1r_ref["eval"]["lod_s_d"])
 
-    assert {:ok, samples} = IgsErp.to_iers2010_eop_samples(jpl, :restore_iers2010)
-    assert hd(samples).mjd_utc == jpl_ref["sample0_mjd_utc"]
-    assert_same_bits(hd(samples).ut1_minus_utc_s, jpl_ref["sample0_ut1_minus_utc_s"])
-    assert_same_bits(hd(samples).lod_s, jpl_ref["sample0_lod_s"])
+    assert {:ok, samples} = IgsErp.to_iers2010_eop_samples(ut1r, :restore_iers2010)
+    assert hd(samples).mjd_utc == ut1r_ref["sample0_mjd_utc"]
+    assert_same_bits(hd(samples).ut1_minus_utc_s, ut1r_ref["sample0_ut1_minus_utc_s"])
+    assert_same_bits(hd(samples).lod_s, ut1r_ref["sample0_lod_s"])
 
     assert {:ok, %Iers2010EarthOrientationProvider{} = provider} =
-             IgsErp.to_iers2010_provider(jpl, :restore_iers2010, :zero)
+             IgsErp.to_iers2010_provider(ut1r, :restore_iers2010, :zero)
 
     assert {:ok, ori} =
-             Iers2010EarthOrientationProvider.orientation_at_utc_mjd(provider, jpl_ref["sample0_mjd_utc"], 21_600.0)
+             Iers2010EarthOrientationProvider.orientation_at_utc_mjd(provider, ut1r_ref["sample0_mjd_utc"], 21_600.0)
 
-    Enum.zip(ori.gcrf_to_itrf_matrix, jpl_ref["provider_gcrf_to_itrf"])
+    Enum.zip(ori.gcrf_to_itrf_matrix, ut1r_ref["provider_gcrf_to_itrf"])
     |> Enum.each(fn {{a, b, c}, row} -> assert_same_bits_list([a, b, c], row) end)
   end
 

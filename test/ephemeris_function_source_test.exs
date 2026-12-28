@@ -32,7 +32,7 @@ defmodule Sidereon.EphemerisFunctionSourceTest do
   setup_all do
     nav = Broadcast.load!(Path.join(@fixtures, "nav/ESBC00DNK_R_20201770000_01D_MN.rnx"))
     obs = Observations.load!(Path.join(@fixtures, "obs/ESBC00DNK_R_20201770000_01D_30S_MO_trim.rnx"))
-    sp3 = SP3.load!(Path.join(@fixtures, "sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3"))
+    sp3 = SP3.load!(Path.join(@fixtures, "sp3/made_up_day_20201770000_01D_05M.sp3"))
     {:ok, [first | _] = epochs} = SPP.spp_inputs_from_rinex_obs(nav, obs, codes: %{"G" => ["C1C"]})
 
     {:ok,

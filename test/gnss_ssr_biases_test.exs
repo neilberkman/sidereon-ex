@@ -35,7 +35,7 @@ defmodule Sidereon.GNSS.SsrBiasesTest do
 
   setup_all do
     nav = Broadcast.load!(Path.join(@fixtures, "nav/ESBC00DNK_R_20201770000_01D_MN.rnx"))
-    sp3 = SP3.load!(Path.join(@fixtures, "sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3"))
+    sp3 = SP3.load!(Path.join(@fixtures, "sp3/made_up_day_20201770000_01D_05M.sp3"))
 
     satellites =
       nav

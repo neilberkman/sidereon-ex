@@ -7,44 +7,34 @@ day-of-year 176, 15-minute grid, GPS time, carrying GPS / GLONASS / Galileo (no
 BeiDou). Redistributed public IGS product. Used by the SP3 interpolation and
 reduced-orbit tests.
 
-## `GBM_BDS_C21_C08_trim.sp3`
+## `made_up_day_20201770000_01D_05M.sp3`
 
-Derived from the GFZ rapid MGEX product
-`GBM0MGXRAP_20201770000_01D_05M_ORB.SP3` (2020 day-of-year 177, 5-minute grid,
-GPS time) by keeping the verbatim header and only the position records for two
-BeiDou satellites: **C21** (MEO, e ≈ 9e-4) and **C08** (IGSO, e ≈ 5e-3), across
-all 288 epochs. Other satellites' records were dropped (the header still lists
-the full constellation, which the SP3 reader tolerates); no values were altered.
+Not a product of an analysis center. Each orbit is one numerically integrated arc over
+2020-06-25 (gravity field, Sun, Moon, solid tide, relativity and five radiation terms),
+whose initial state and radiation terms are fitted to positions near the truth. A copy of
+the file of the same name in the `sidereon-core` fixtures, whose repository has the
+generator (`fixtures-generators/sp3_made_up_day/made_up_day.py`).
 
-- size 72293 bytes, sha256
-  `f77d83a0da91e7112c2890ba7aae29326b8c621cfee58ac18e4243d86e40238b`.
-- Source product: GFZ Potsdam MGEX products for GPS week 2111.
-- Purpose: the real BeiDou drift gate for `Sidereon.GNSS.ReducedOrbit`'s
-  `:eccentric_secular` model (the GRG product carries no BeiDou). GEO satellites
-  (C01–C05) are excluded; they are near-equatorial and not orbital-element-friendly. An
-  identical copy lives in the `astrodynamics-gnss` crate fixtures for the same
-  gate at the Rust layer.
+- **Sources of the fits:** for GPS the IGS final combinations `igs21114.sp3` and
+  `igs21115.sp3` with the clocks of `igs21114.clk` less the straight line that separates
+  their time scale from broadcast GPS time; for the other systems the orbits and clocks of
+  the broadcast file `BRDC00WRD_R_20201770000_01D_MN.rnx`; Earth rotation from
+  `igs21117.erp`. All are in `https://igs.bkg.bund.de/root_ftp/IGS`.
+- **Content:** 289 epochs at 5-minute spacing, 2020-06-25 00:00 through 2020-06-26 00:00
+  GPST; 90 satellites across GPS, GLONASS, Galileo, BeiDou and QZSS. The last epoch has no
+  clocks. The accuracy exponents are 7 for GPS and 10 for the other systems.
+- **sha256** (1597234 bytes):
+  `3c8c5b58251e0b69a79a42b29672a4f3512569f2d71a33eddb8a6af74066307c`
 
-## `GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3`
+`made_up_day_trims.py` writes the shorter files from it. Their records are unchanged and
+the header still lists all satellites.
 
-GFZ rapid MGEX precise orbit + clock product, 2020 day-of-year 177
-(2020-06-25), 5-minute grid, GPS time. This is the SP3 companion to
-`ESBC00DNK_R_20201770000_01D_30S_MO_120epoch.rnx` for the offline real
-multi-epoch precise-positioning / troposphere regression.
-
-- **Upstream source:** `GBM0MGXRAP_20201770000_01D_05M_ORB.SP3.gz` from the GFZ
-  MGEX rapid products for GPS week 2111.
-- **Trim:** decompressed the full SP3, kept the verbatim header plus the first 24
-  epochs (00:00 through 01:55 GPST), updated the SP3 epoch count on the first
-  line to `24`, and appended `EOF`. The retained window covers the first
-  120 observation epochs at 30 s cadence with interpolation margin.
-- **sha256:**
-  - upstream `.SP3.gz`:
-    `51971877df4b4bb6c43bb13ff5c850752100d38048526d6bf39ecd98b54aaf27`
-  - upstream decompressed `.SP3`:
-    `1922019f82ec071c7ca8813aeda4c6398322b986dee14414d629a5cac97fd10b`
-  - committed 120-epoch `.sp3`:
-    `769e61ab9153cac0c9103df1b1721cda8a8e04457188b862a5f63c431ca3cba2`
+| File | Epochs | Satellites | sha256 |
+|---|---|---|---|
+| `made_up_day_20201770000_02H_05M.sp3` | 24, 00:00 through 01:55 | all | `043a8f8c0e6aecba73bcc25b89235328e0517abbde36c3e0d9200279173155bc` |
+| `made_up_day_20201770000_06H_05M.sp3` | 73, 00:00 through 06:00 | all | `c23c1ec38cf563ac061527f185da0df52b86509065da8a7113df217e052851af` |
+| `made_up_day_20201770000_01D_05M_C08_C14.sp3` | 288, 00:00 through 23:55 | C08 (IGSO), C14 (MEO) | `3a93405e1cc9850adeee798bc6a905773742244fa523337cfa407975fb52c1ad` |
+| `made_up_day_20201770000_10M_05M_C08_C14.sp3` | 2, 00:00 and 00:05 | C08, C14 | `aeb8caefd3662439d50faf85aaf5faad20aeb53e833b8b2085662e90c9e74d36` |
 
 ## `degenerate_coincident_5sat.sp3`
 
@@ -53,18 +43,6 @@ satellites placed at one ECEF point at eleven 15-minute epochs, 00:00 through
 02:30 GPST on 2020-06-24, for the graceful-degeneracy path. Eleven is the node
 count the position interpolator takes (RTKLIB pephpos's `NMAX + 1`), so every
 epoch is served. Byte-identical to the core crate's fixture of the same name.
-
-## `COD0MGXFIN_20201770000_01D_05M_ORB.SP3`
-
-- **Upstream source:** `COD0MGXFIN_20201770000_01D_05M_ORB.SP3.gz`, the CODE MGEX
-  final precise orbit/clock product for 2020 day-of-year 177 (GPS week 2111),
-  fetched from the source archive before committing this fixture.
-- **Trim:** none: the verbatim full-day product (289 epochs, 00:00 through the
-  following day 00:00 GPST at 5-minute cadence), GPS+GLONASS+Galileo+BeiDou.
-- **Use:** the precise reference for the full-day broadcast-vs-precise accuracy
-  check in `gnss_ephemeris_test.exs`.
-- **sha256 (committed `.SP3`):**
-  `54b70fa009a840ecf8cec25fbd4d749c9aaef7c95bdf463484e115f74d802215`
 
 ## `IGS0OPSFIN_20261200945_02H30M_15M_ORB.SP3`
 

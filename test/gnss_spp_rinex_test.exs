@@ -168,7 +168,7 @@ defmodule Sidereon.GNSS.SPP.RinexTest do
 
   test "the rows assembled for a precise product solved again give the same bits" do
     obs = Observations.load!(@obs_path)
-    sp3 = SP3.load!(Path.join(__DIR__, "fixtures/sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3"))
+    sp3 = SP3.load!(Path.join(__DIR__, "fixtures/sp3/made_up_day_20201770000_01D_05M.sp3"))
     opts = [huber: true, huber_k: 1.2, pressure_hpa: 990.0, temperature_k: 280.0, relative_humidity: 0.7]
 
     assert {:ok, [%{solution: {:error, :missing_klobuchar_coefficients}} | _]} =

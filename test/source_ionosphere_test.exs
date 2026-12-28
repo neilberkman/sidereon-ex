@@ -158,7 +158,7 @@ defmodule Sidereon.SourceIonosphereTest do
     end
 
     test "belongs to the second solve of a fallback alone", ctx do
-      sp3 = SP3.load!(Path.join(@fixtures, "sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3"))
+      sp3 = SP3.load!(Path.join(@fixtures, "sp3/made_up_day_20201770000_01D_05M.sp3"))
       solve = &Positioning.solve_with_fallback(&1, ctx.source, ctx.rows, @epoch, &2 ++ ctx.guess)
       fast = [nequick_g_arithmetic: :fast]
 

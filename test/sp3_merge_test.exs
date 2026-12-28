@@ -4,8 +4,8 @@ defmodule Sidereon.GNSS.SP3MergeTest do
   alias Sidereon.GNSS.SP3
   alias Sidereon.Test.CoreGolden
 
-  @five_minute_sp3 Path.join(__DIR__, "fixtures/sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3")
-  @daily_sp3 Path.join(__DIR__, "fixtures/sp3/GBM_BDS_C21_C08_trim.sp3")
+  @five_minute_sp3 Path.join(__DIR__, "fixtures/sp3/made_up_day_20201770000_01D_05M.sp3")
+  @daily_sp3 Path.join(__DIR__, "fixtures/sp3/made_up_day_20201770000_01D_05M_C08_C14.sp3")
 
   # Build a single-epoch SP3-c buffer from explicit
   # `{satellite_token, [x_km, y_km, z_km], clock_us | nil}` records, so each test
@@ -514,7 +514,7 @@ defmodule Sidereon.GNSS.SP3MergeTest do
       # The nodes those verdicts read: the window ending five nodes before the
       # seam reaches the node before it, and any later end reaches the seam
       # record. They are the combined product's own node selection.
-      for satellite <- ["C08", "C21"] do
+      for satellite <- ["C08", "C14"] do
         assert {:ok, miss} = SP3.merge_continuity_selected_nodes(report, satellite, seam - 7_200.0, seam - 1_500.0)
         assert List.last(miss) == seam - 300.0
 

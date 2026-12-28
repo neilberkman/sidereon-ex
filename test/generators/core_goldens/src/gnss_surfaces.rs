@@ -354,7 +354,7 @@ fn broadcast_fit(ctx: &Context) {
         std::fs::read_to_string(ctx.fixtures.join("nav/ESBC00DNK_R_20201770000_01D_MN.rnx"))
             .expect("read ESBC nav");
     let nav_177 = BroadcastEphemeris::from_nav(&nav_177_text).expect("parse ESBC nav");
-    let sp3_177 = crate::load_sp3(ctx, "COD0MGXFIN_20201770000_01D_05M_ORB.SP3");
+    let sp3_177 = crate::load_sp3(ctx, "made_up_day_20201770000_01D_05M.sp3");
     let lnav_opts = BroadcastFitOptions::default();
 
     let mut day_177_cases = Vec::new();
@@ -591,7 +591,7 @@ fn prediction_quality(ctx: &Context) {
             .join("nav/BRDC00IGS_R_20261330000_ZIM2_GPS.rnx"),
     )
     .expect("read BRDC 2026");
-    let brdc_2026 = BroadcastEphemeris::from_nav(&brdc_2026_text).expect("parse BRDC 2026");
+    let brdc_2026 = crate::nearest_nav(&brdc_2026_text);
 
     let start = 831_902_400.0;
     let step = 900.0;
@@ -621,7 +621,7 @@ fn prediction_quality(ctx: &Context) {
     let day120_nav_text =
         std::fs::read_to_string(ctx.fixtures.join("nav/BRDC00WRD_R_20261200800_06H_MN.rnx"))
             .expect("read day 120 nav");
-    let day120_nav = BroadcastEphemeris::from_nav(&day120_nav_text).expect("parse day 120 nav");
+    let day120_nav = crate::nearest_nav(&day120_nav_text);
     let g21: GnssSatelliteId = "G21".parse().expect("G21");
     let g21_epoch = day120_sp3.epochs_j2000_seconds()[5];
     let g21_opt_state = day120_sp3
@@ -1182,8 +1182,11 @@ fn frame_integrity_has_orbit_fit(ctx: &Context) {
     });
 
     // 5. Orbit determination (new state-only entry points)
-    let sp3_bds_raw = std::fs::read_to_string(ctx.fixtures.join("sp3/GBM_BDS_C21_C08_trim.sp3"))
-        .expect("read GBM_BDS_C21_C08_trim.sp3");
+    let sp3_bds_raw = std::fs::read_to_string(
+        ctx.fixtures
+            .join("sp3/made_up_day_20201770000_01D_05M_C08_C14.sp3"),
+    )
+    .expect("read made_up_day_20201770000_01D_05M_C08_C14.sp3");
     let sp3_bds_two_sat: String = {
         let mut out = String::new();
         let mut lines = sp3_bds_raw.lines();
@@ -1191,11 +1194,11 @@ fn frame_integrity_has_orbit_fit(ctx: &Context) {
         out.push('\n');
         out.push_str(lines.next().unwrap());
         out.push('\n');
-        out.push_str("+    2   C08C21  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0\n");
+        out.push_str("+    2   C08C14  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0\n");
         for _ in 0..4 {
             out.push_str("+          0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0\n");
         }
-        out.push_str("++         8  8  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0\n");
+        out.push_str("++        10 10  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0\n");
         for _ in 0..4 {
             out.push_str("++         0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0\n");
         }
@@ -1211,7 +1214,7 @@ fn frame_integrity_has_orbit_fit(ctx: &Context) {
     let sp3_bds =
         sidereon_core::ephemeris::Sp3::parse(sp3_bds_two_sat.as_bytes()).expect("parse 2-sat SP3");
     let c08: GnssSatelliteId = "C08".parse().unwrap();
-    let c21: GnssSatelliteId = "C21".parse().unwrap();
+    let c14: GnssSatelliteId = "C14".parse().unwrap();
     let mut od_opts = OrbitFitOptions::default();
     od_opts.force_model = ForceModelKind::two_body();
 
@@ -1239,9 +1242,9 @@ fn frame_integrity_has_orbit_fit(ctx: &Context) {
         fit_all_sp3_precise_orbits_with_validity(&sp3_bds, &od_opts, ValidityMode::Strict)
             .expect("fit_all_sp3_precise_orbits");
     let sp3_pair =
-        fit_sp3_precise_orbits(&sp3_bds, &[c08, c21], &od_opts).expect("fit_sp3_precise_orbits");
-    let c21_seed = sp3_all.value.fits[&c21].initial_state;
-    let sp3_seeded = fit_sp3_precise_orbit_with_initial_state(&sp3_bds, c21, c21_seed, &od_opts)
+        fit_sp3_precise_orbits(&sp3_bds, &[c08, c14], &od_opts).expect("fit_sp3_precise_orbits");
+    let c14_seed = sp3_all.value.fits[&c14].initial_state;
+    let sp3_seeded = fit_sp3_precise_orbit_with_initial_state(&sp3_bds, c14, c14_seed, &od_opts)
         .expect("fit_sp3_precise_orbit_with_initial_state");
 
     let provider = TdbEarthOrientationProvider::new().with_validity(ValidityMode::Strict);
@@ -1254,21 +1257,21 @@ fn frame_integrity_has_orbit_fit(ctx: &Context) {
     .expect("fit_all_sp3_ecef_precise_orbits");
 
     let samples_bds = sp3_bds.precise_ephemeris_samples();
-    let samples_pair = fit_precise_ephemeris_sample_orbits(&samples_bds, &[c08, c21], &od_opts)
+    let samples_pair = fit_precise_ephemeris_sample_orbits(&samples_bds, &[c08, c14], &od_opts)
         .expect("fit_precise_ephemeris_sample_orbits");
     let samples_seeded = fit_precise_ephemeris_sample_orbit_with_initial_state(
         &samples_bds,
-        c21,
-        c21_seed,
+        c14,
+        c14_seed,
         &od_opts,
     )
     .expect("fit_precise_ephemeris_sample_orbit_with_initial_state");
 
-    // Oriented state samples constructed from the first 8 epochs of C08 and C21 using SP3 velocity
+    // Oriented state samples constructed from the first 8 epochs of C08 and C14 using SP3 velocity
     let epochs_bds = sp3_bds.epochs_j2000_seconds();
     let mut oriented_samples = Vec::new();
     let mut state_sample_inputs = Vec::new();
-    for sat in [c08, c21] {
+    for sat in [c08, c14] {
         let sat_samples: Vec<_> = samples_bds
             .iter()
             .filter(|s| s.sat == sat)
@@ -1303,16 +1306,16 @@ fn frame_integrity_has_orbit_fit(ctx: &Context) {
             }));
         }
     }
-    let state_one = fit_precise_ephemeris_state_sample_orbit(&oriented_samples, c21, &od_opts)
+    let state_one = fit_precise_ephemeris_state_sample_orbit(&oriented_samples, c14, &od_opts)
         .expect("fit_precise_ephemeris_state_sample_orbit");
     let state_pair =
-        fit_precise_ephemeris_state_sample_orbits(&oriented_samples, &[c08, c21], &od_opts)
+        fit_precise_ephemeris_state_sample_orbits(&oriented_samples, &[c08, c14], &od_opts)
             .expect("fit_precise_ephemeris_state_sample_orbits");
 
-    // Permissive UT1 departure case using C21 samples shifted +7300 days (year 2040, past UT1 table)
+    // Permissive UT1 departure case using C14 samples shifted +7300 days (year 2040, past UT1 table)
     let future_samples: Vec<_> = samples_bds
         .iter()
-        .filter(|s| s.sat == c21)
+        .filter(|s| s.sat == c14)
         .take(6)
         .map(|s| {
             let mut copy = *s;
@@ -1332,7 +1335,7 @@ fn frame_integrity_has_orbit_fit(ctx: &Context) {
     let future_perm =
         sidereon_core::orbit_determination::fit_precise_ephemeris_sample_orbit_with_validity(
             &future_samples,
-            c21,
+            c14,
             &od_opts,
             ValidityMode::Permissive,
         )
@@ -1342,12 +1345,12 @@ fn frame_integrity_has_orbit_fit(ctx: &Context) {
     let od_json = json!({
         "sp3_all": encode_od_report(&sp3_all.value),
         "sp3_pair": encode_od_report(&sp3_pair),
-        "sp3_seeded_c21": encode_od_report(&sp3_seeded),
+        "sp3_seeded_c14": encode_od_report(&sp3_seeded),
         "sp3_ecef_all": encode_od_report(&sp3_ecef_all.value),
         "samples_pair": encode_od_report(&samples_pair),
-        "samples_seeded_c21": encode_od_report(&samples_seeded),
+        "samples_seeded_c14": encode_od_report(&samples_seeded),
         "state_sample_inputs": state_sample_inputs,
-        "state_one_c21": encode_od_report(&state_one),
+        "state_one_c14": encode_od_report(&state_one),
         "state_pair": encode_od_report(&state_pair),
         "future_permissive_degraded": future_perm.degraded.map(|d| format!("{d:?}")),
         "future_permissive": encode_od_report(&future_perm.value),

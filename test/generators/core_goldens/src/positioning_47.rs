@@ -17,8 +17,8 @@ use sidereon_core::positioning::{
     solve_with_doppler_velocity_with_options, solve_with_exact_epoch_and_policy,
     solve_with_placement_pseudoranges, solve_with_policy, spp_inputs_from_rinex_obs, Corrections,
     DopplerEarthRotation, DopplerObservation, DopplerVelocityOptions, ExactSolveInputs,
-    KlobucharCoeffs, Observation, PseudorangeCode, QzssClock, RejectionReason, RinexSppOptions,
-    SolveInputs, SolvePolicy, SppPlacementOptions, SurfaceMet, TroposphereModel,
+    KlobucharCoeffs, Observation, PseudorangeCode, QzssClock, RejectionReason, SolveInputs,
+    SolvePolicy, SppPlacementOptions, SurfaceMet, TroposphereModel,
 };
 use sidereon_core::rinex::nav::{
     parse_glonass_lenient, parse_nav_lenient, BeidouSppSignal, BroadcastGroupDelays,
@@ -63,7 +63,7 @@ fn broadcast_selection_policy(ctx: &Context) -> Value {
     let nav_text =
         std::fs::read_to_string(ctx.fixtures.join("nav/ESBC00DNK_R_20201770000_01D_MN.rnx"))
             .unwrap();
-    let nearest = BroadcastEphemeris::from_nav(&nav_text).unwrap();
+    let nearest = crate::nearest_nav(&nav_text);
     let mut latest = BroadcastEphemeris::from_nav(&nav_text).unwrap();
     latest.set_selection_policy(BroadcastSelectionPolicy::LatestUsable);
 
@@ -189,8 +189,8 @@ fn beidou_spp(ctx: &Context) -> Value {
             .join("nav/BRDC00WRD_R_20201770000_01D_GREC.rnx"),
     )
     .unwrap();
-    let store_b1i_b3i = BroadcastEphemeris::from_nav(&nav_text).unwrap();
-    let mut store_b1i_b2i = BroadcastEphemeris::from_nav(&nav_text).unwrap();
+    let store_b1i_b3i = crate::nearest_nav(&nav_text);
+    let mut store_b1i_b2i = crate::nearest_nav(&nav_text);
     store_b1i_b2i
         .set_beidou_spp_signals(BeidouSppSignal::B1i, BeidouSppSignal::B2i)
         .unwrap();
@@ -260,8 +260,8 @@ fn spp_placement_and_doppler(ctx: &Context) -> Value {
         std::fs::read_to_string(ctx.fixtures.join("nav/ESBC00DNK_R_20201770000_01D_MN.rnx"))
             .unwrap();
     let obs = ObservationFile::parse(&obs_text).unwrap();
-    let nav = BroadcastEphemeris::from_nav(&nav_text).unwrap();
-    let rinex_opts = RinexSppOptions::default_for(&obs).unwrap();
+    let nav = crate::nearest_nav(&nav_text);
+    let rinex_opts = crate::rtklib_rinex_options(&obs);
     let assembled = spp_inputs_from_rinex_obs(&obs, &nav, &rinex_opts).unwrap();
     let mut inputs = assembled[0].inputs.clone();
     // Filter to GPS only for clean deterministic placement and Doppler testing.
@@ -335,11 +335,8 @@ fn spp_placement_and_doppler(ctx: &Context) -> Value {
     assert_ne!(v_rtklib.velocity_m_s, v_exact.velocity_m_s);
 
     // SP3 placement solve on the same ESBC GPS observations.
-    let sp3_bytes = std::fs::read(
-        ctx.fixtures
-            .join("sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3"),
-    )
-    .unwrap();
+    let sp3_bytes =
+        std::fs::read(ctx.fixtures.join("sp3/made_up_day_20201770000_01D_05M.sp3")).unwrap();
     let sp3 = Sp3::parse(&sp3_bytes).unwrap();
     let sp3_base = solve_with_policy(&sp3, &inputs, true, SolvePolicy::default()).unwrap();
     let sp3_placed = solve_with_placement_pseudoranges(&sp3, &inputs, placement, true).unwrap();
@@ -351,7 +348,7 @@ fn spp_placement_and_doppler(ctx: &Context) -> Value {
             .join("nav/BRDC00WRD_R_20201770000_01D_GREC.rnx"),
     )
     .unwrap();
-    let bds_nav = BroadcastEphemeris::from_nav(&bds_nav_text).unwrap();
+    let bds_nav = crate::nearest_nav(&bds_nav_text);
     let bds_rx = [-2_172_871.0_f64, 4_388_566.0, 4_070_192.0];
     let bds_t_rx = civil::j2000_seconds(2020, 6, 25, 6, 0, 0.0);
     let bds_rtk_epoch = RtklibEpoch::from_civil(2020, 6, 25, 6, 0, 0.0).unwrap();
@@ -439,7 +436,7 @@ fn spp_placement_and_doppler(ctx: &Context) -> Value {
 
     json!({
         "nav_fixture": "nav/ESBC00DNK_R_20201770000_01D_MN.rnx",
-        "sp3_fixture": "sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3",
+        "sp3_fixture": "sp3/made_up_day_20201770000_01D_05M.sp3",
         "epoch": [2020, 6, 25, 0, 0, 0],
         "observations": inputs.observations.iter().map(|o| json!([o.satellite_id.to_string(), h(o.pseudorange_m)])).collect::<Vec<_>>(),
         "placement_pseudoranges": placement_map.iter().map(|(s, pr)| json!([s.to_string(), h(*pr)])).collect::<Vec<_>>(),
@@ -506,7 +503,8 @@ fn sbas_iono(ctx: &Context) -> Value {
             t0_j2000_s: t0,
         },
     ];
-    let grid_rtklib = SbasIonoGrid::new(igps.clone(), 2);
+    let grid_rtklib = SbasIonoGrid::new(igps.clone(), 2)
+        .with_variance_model(SbasIonoVarianceModel::RtklibAgeScaled);
     let grid_do229 = grid_rtklib
         .clone()
         .with_variance_model(SbasIonoVarianceModel::Do229);
@@ -555,7 +553,8 @@ fn sbas_iono(ctx: &Context) -> Value {
             });
         }
     }
-    let wide_grid = SbasIonoGrid::new(wide_igps.clone(), 1);
+    let wide_grid = SbasIonoGrid::new(wide_igps.clone(), 1)
+        .with_variance_model(SbasIonoVarianceModel::RtklibAgeScaled);
 
     let obs_text = std::fs::read_to_string(
         ctx.fixtures
@@ -566,8 +565,8 @@ fn sbas_iono(ctx: &Context) -> Value {
         std::fs::read_to_string(ctx.fixtures.join("nav/ESBC00DNK_R_20201770000_01D_MN.rnx"))
             .unwrap();
     let obs = ObservationFile::parse(&obs_text).unwrap();
-    let nav = BroadcastEphemeris::from_nav(&nav_text).unwrap();
-    let rinex_opts = RinexSppOptions::default_for(&obs).unwrap();
+    let nav = crate::nearest_nav(&nav_text);
+    let rinex_opts = crate::rtklib_rinex_options(&obs);
     let mut inputs = spp_inputs_from_rinex_obs(&obs, &nav, &rinex_opts).unwrap()[0]
         .inputs
         .clone();

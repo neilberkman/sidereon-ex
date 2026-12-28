@@ -21,7 +21,7 @@ defmodule Sidereon.GNSS.RTKPreparationTest do
   @model %{code_sigma_m: 2.0, phase_sigma_m: 0.01, elevation_weighting?: true}
 
   setup_all do
-    sp3 = SP3.load!(Path.join(@fixtures, "sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3"))
+    sp3 = SP3.load!(Path.join(@fixtures, "sp3/made_up_day_20201770000_02H_05M.sp3"))
     base = Observations.load!(Path.join(@fixtures, "obs/WTZR00DEU_R_20201770000_01D_30S_MO_120epoch.rnx"))
     rover = Observations.load!(Path.join(@fixtures, "obs/WTZZ00DEU_R_20201770000_01D_30S_MO_120epoch.rnx"))
     {:ok, interpolant} = Interpolant.from_sp3(sp3)

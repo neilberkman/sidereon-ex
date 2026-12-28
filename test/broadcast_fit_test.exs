@@ -21,7 +21,7 @@ defmodule Sidereon.GNSS.BroadcastFitTest do
   @golden_path Path.join(__DIR__, "fixtures/core_goldens/broadcast_fit.json")
   @sp3_180 Path.join(__DIR__, "fixtures/sp3/IGS0OPSULT_20261791200_02D_15M_ORB_G01_G03_2130_0530.SP3")
   @nav_180 Path.join(__DIR__, "fixtures/nav/BRD400DLR_S_20261800000_01H_MN_trim.rnx")
-  @sp3_177 Path.join(__DIR__, "fixtures/sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3")
+  @sp3_177 Path.join(__DIR__, "fixtures/sp3/made_up_day_20201770000_01D_05M.sp3")
   @nav_177 Path.join(__DIR__, "fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx")
 
   defp float_hex(value) when is_float(value) do
@@ -165,7 +165,7 @@ defmodule Sidereon.GNSS.BroadcastFitTest do
     end
   end
 
-  describe "day 177 CODE MGEX fits and alternative ephemeris sources" do
+  describe "day 177 fits and alternative ephemeris sources" do
     test "matches core goldens bit-for-bit and works with PreciseEphemeris and Broadcast sources" do
       {:ok, sp3} = SP3.load(@sp3_177)
       {:ok, records} = @nav_177 |> File.read!() |> Broadcast.parse_rinex_nav_records()

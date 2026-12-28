@@ -22,7 +22,7 @@ defmodule Sidereon.Build015BindingsTest do
   alias Sidereon.Reliability.RangeReliabilityRow
   alias Sidereon.Sidereal
 
-  @sp3_path Path.join(__DIR__, "fixtures/sp3/GBM_BDS_C21_C08_trim.sp3")
+  @sp3_path Path.join(__DIR__, "fixtures/sp3/made_up_day_20201770000_01D_05M_C08_C14.sp3")
 
   test "position error metrics pin isotropic CEP relative 1e-6 and non-PSD typed error" do
     sigma_m = 10.0

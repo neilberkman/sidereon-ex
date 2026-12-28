@@ -1,12 +1,13 @@
 defmodule Sidereon.GNSS.EphemerisTest do
   @moduledoc """
   Unified satellite-ephemeris sampling (`Sidereon.GNSS.Ephemeris`) and the
-  broadcast-vs-precise accuracy check (`Sidereon.GNSS.BroadcastComparison`), on real
-  2020 DOY177 IGS data.
+  broadcast-vs-precise accuracy check (`Sidereon.GNSS.BroadcastComparison`), on 2020
+  DOY177.
 
   The broadcast-vs-precise validation differences the IGS combined broadcast
-  navigation message (`BRDC00IGS`) against the CODE MGEX final precise orbits
-  (`COD0MGXFIN`) over the full UTC day, for GPS, Galileo, and BeiDou. GPS LNAV
+  navigation message (`BRDC00IGS`) against the made-up day over the full UTC day, for
+  GPS, Galileo, and BeiDou. The GPS orbits of that file are fitted to the IGS final
+  combination, those of the other systems to broadcast records of the day. GPS LNAV
   agrees at ~1-2 m, Galileo I/NAV at sub-metre, BeiDou at a few metres
   (IS-GPS-200 / Galileo OS-SIS-ICD / BeiDou BDS-SIS-ICD broadcast accuracy); a
   wild value flags a parse/eval/coverage regression. The combined broadcast is
@@ -21,12 +22,12 @@ defmodule Sidereon.GNSS.EphemerisTest do
   alias Sidereon.GNSS.SP3
 
   @nav_path Path.join(__DIR__, "fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx")
-  @sp3_path Path.join(__DIR__, "fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_73epoch.sp3")
+  @sp3_path Path.join(__DIR__, "fixtures/sp3/made_up_day_20201770000_06H_05M.sp3")
 
   # Full-day, multi-GNSS broadcast-vs-precise inputs (IGS combined broadcast +
-  # CODE MGEX final precise orbits), 2020 DOY177, sampled over the whole day.
+  # the made-up day), 2020 DOY177, sampled over the whole day.
   @full_nav_path Path.join(__DIR__, "fixtures/nav/BRDC00IGS_R_20201770000_01D_GEC.rnx")
-  @full_sp3_path Path.join(__DIR__, "fixtures/sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3")
+  @full_sp3_path Path.join(__DIR__, "fixtures/sp3/made_up_day_20201770000_01D_05M.sp3")
   @full_window %{from: ~N[2020-06-25 00:15:00], to: ~N[2020-06-25 23:45:00], step_s: 900}
 
   setup_all do
@@ -116,10 +117,42 @@ defmodule Sidereon.GNSS.EphemerisTest do
     end
   end
 
+  # A clock reference of its own, 50 ns off at noon and 5 ns off at the ends of the day: the
+  # clocks of the file itself agree with the reference of the broadcast clocks.
+  defp with_clock_reference(text) do
+    {lines, _epoch} =
+      text
+      |> String.split("\n")
+      |> Enum.map_reduce(-1, fn
+        "*" <> _ = line, epoch ->
+          {line, epoch + 1}
+
+        <<"P", _::binary-size(45), clock::binary-size(14), rest::binary>> = line, epoch ->
+          offset_us = 0.005 + 0.045 * :math.sin(:math.pi() * epoch / 288)
+
+          clock
+          |> String.trim()
+          |> String.to_float()
+          |> case do
+            absent when absent >= 999_999.0 ->
+              {line, epoch}
+
+            clock_us ->
+              text = :erlang.float_to_binary(clock_us + offset_us, decimals: 6)
+              {binary_part(line, 0, 46) <> String.pad_leading(text, 14) <> rest, epoch}
+          end
+
+        line, epoch ->
+          {line, epoch}
+      end)
+
+    Enum.join(lines, "\n")
+  end
+
   describe "BroadcastComparison.compare/4: broadcast vs precise over a full day" do
     setup do
       nav = Broadcast.load!(@full_nav_path)
-      sp3 = SP3.load!(@full_sp3_path)
+      {:ok, sp3} = @full_sp3_path |> File.read!() |> with_clock_reference() |> SP3.parse()
       sats = SP3.satellite_ids(sp3)
 
       reports =

@@ -78,14 +78,14 @@ defmodule Sidereon.GNSS.BiasProductTest do
   end
 
   defp dcb do
-    source = File.read!(Path.join(@fixtures, "P1C1_RINEX.DCB"))
+    source = File.read!(Path.join(@fixtures, "made_up_p1c1_202606.dcb"))
     {:ok, set} = Bias.parse_code_dcb(source, pair: {"P1", "C1"}, year: 2026, month: 6)
     set
   end
 
   # The rows of the satellites alone: Bias-SINEX has no room for the names of the stations.
   defp satellite_dcb do
-    lines = @fixtures |> Path.join("P1C1_RINEX.DCB") |> File.read!() |> String.split("\n")
+    lines = @fixtures |> Path.join("made_up_p1c1_202606.dcb") |> File.read!() |> String.split("\n")
     source = lines |> Enum.reject(&(&1 =~ ~r/^[A-Z]     \S/)) |> Enum.join("\n")
     {:ok, set} = Bias.parse_code_dcb(source, pair: {"P1", "C1"}, year: 2026, month: 6)
     set
@@ -253,22 +253,22 @@ defmodule Sidereon.GNSS.BiasProductTest do
 
     test "of a CODE DCB product is that of the row of the station" do
       set = dcb()
-      index = Enum.find_index(Bias.records(set), &(&1.target == "GPS:WSRT 13506M005"))
-      index = index || Enum.find_index(Bias.records(set), &(&1.target =~ "WSRT" and &1.value < 0))
+      index = Enum.find_index(Bias.records(set), &(&1.target == "GPS:ALGO 40104M002"))
+      index = index || Enum.find_index(Bias.records(set), &(&1.target =~ "ALGO" and &1.value < 0))
 
       assert {:ok, value, %{records: [^index]}} =
-               Bias.receiver_code_dsb(set, "G", "WSRT 13506M005", "C1W", "C1C", @noon)
+               Bias.receiver_code_dsb(set, "G", "ALGO 40104M002", "C1W", "C1C", @noon)
 
-      assert_in_delta value, -1.656e-9, 1.0e-24
-      assert {:ok, ^value, _} = Bias.receiver_code_dsb(set, "G", "WSRT", "C1W", "C1C", @noon)
+      assert_in_delta value, -0.771e-9, 1.0e-24
+      assert {:ok, ^value, _} = Bias.receiver_code_dsb(set, "G", "ALGO", "C1W", "C1C", @noon)
     end
 
     test "refuses a system that does not exist and a stated scale of another product" do
       set = dcb()
-      assert {:error, {:invalid_input, "signal", _}} = Bias.receiver_code_osb(set, :other, "WSRT", "C1C", @noon)
-      assert {:error, _} = Bias.receiver_code_osb(set, "", "WSRT", "C1C", @noon)
+      assert {:error, {:invalid_input, "signal", _}} = Bias.receiver_code_osb(set, :other, "ALGO", "C1C", @noon)
+      assert {:error, _} = Bias.receiver_code_osb(set, "", "ALGO", "C1C", @noon)
 
-      assert Bias.receiver_code_dsb(set, "G", "WSRT", "C1W", "C1C", @noon, time_scale: "UTC") ==
+      assert Bias.receiver_code_dsb(set, "G", "ALGO", "C1W", "C1C", @noon, time_scale: "UTC") ==
                {:error, {:unsupported_scale, "GPST", "UTC"}}
     end
   end
@@ -393,7 +393,7 @@ defmodule Sidereon.GNSS.BiasProductTest do
 
   test "the system of the receivers of a CODE DCB file has to exist" do
     options = [pair: {"P1", "C1"}, year: 2026, month: 6]
-    source = File.read!(Path.join(@fixtures, "P1C1_RINEX.DCB"))
+    source = File.read!(Path.join(@fixtures, "made_up_p1c1_202606.dcb"))
 
     assert Bias.parse_code_dcb(source, options ++ [receiver_system: :other]) ==
              {:error, {:invalid_option, :receiver_system}}

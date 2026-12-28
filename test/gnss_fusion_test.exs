@@ -15,7 +15,7 @@ defmodule Sidereon.GNSSFusionTest do
 
   @wgs84_a_m 6_378_137.0
   @omega_e_dot_rad_s 7.292_115_146_7e-5
-  @sp3_path "test/fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_73epoch.sp3"
+  @sp3_path "test/fixtures/sp3/made_up_day_20201770000_06H_05M.sp3"
 
   describe "GNSS/INS fusion parity" do
     test "public inertial gravity and attitude helpers expose core results" do

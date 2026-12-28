@@ -49,7 +49,7 @@ defmodule Sidereon.GNSS.FusionStepsTest do
 
   describe "updates with raw observations" do
     setup do
-      sp3 = SP3.load!("test/fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_73epoch.sp3")
+      sp3 = SP3.load!("test/fixtures/sp3/made_up_day_20201770000_06H_05M.sp3")
       t = SP3.coverage(sp3).start_j2000_s
       {:ok, interpolant} = Interpolant.from_sp3(sp3)
       {:ok, %{position_m: {x, y, z}, clock_s: clock}} = read(sp3, "G01", t)

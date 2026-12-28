@@ -19,7 +19,7 @@ defmodule Sidereon.PositioningModelsTest do
 
   @nav Path.join(__DIR__, "fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx")
   @obs Path.join(__DIR__, "fixtures/obs/ESBC00DNK_R_20201770000_01D_30S_MO_trim.rnx")
-  @orbit Path.join(__DIR__, "fixtures/sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3")
+  @orbit Path.join(__DIR__, "fixtures/sp3/made_up_day_20201770000_01D_05M.sp3")
 
   setup_all do
     {:ok, golden: CoreGolden.load("positioning_models.json")}

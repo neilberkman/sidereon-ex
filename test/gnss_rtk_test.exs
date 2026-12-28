@@ -35,7 +35,7 @@ defmodule Sidereon.GNSS.RTKTest do
 
   @base {1_110_000.0, -4_840_000.0, 3_980_000.0}
   @truth_baseline {12.5, -4.25, 2.75}
-  @rtk_sp3_path Path.join(__DIR__, "fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3")
+  @rtk_sp3_path Path.join(__DIR__, "fixtures/sp3/made_up_day_20201770000_02H_05M.sp3")
   @wtzr_obs_path Path.join(__DIR__, "fixtures/obs/WTZR00DEU_R_20201770000_01D_30S_MO_120epoch.rnx")
   @wtzz_obs_path Path.join(__DIR__, "fixtures/obs/WTZZ00DEU_R_20201770000_01D_30S_MO_120epoch.rnx")
   @wtzr_marker {4_075_580.3111, 931_854.0543, 4_801_568.2808}

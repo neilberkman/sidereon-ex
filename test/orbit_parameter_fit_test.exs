@@ -24,7 +24,7 @@ defmodule Sidereon.OrbitParameterFitTest do
   alias Sidereon.Test.CoreGolden
 
   @parameter "empirical.radial.constant"
-  @reference Path.expand("fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_73epoch.sp3", __DIR__)
+  @reference Path.expand("fixtures/sp3/made_up_day_20201770000_06H_05M.sp3", __DIR__)
 
   test "fit estimates the GCRF initial state and an empirical coefficient in one batch" do
     expected = CoreGolden.load("orbit_assessment.json")["fit"]

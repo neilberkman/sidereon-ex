@@ -20,7 +20,7 @@ defmodule Sidereon.StatedOptionsTest do
   alias Sidereon.Terrain.DtedLookupOptions
   alias Sidereon.Test.CoreGolden
 
-  @reference Path.expand("fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_73epoch.sp3", __DIR__)
+  @reference Path.expand("fixtures/sp3/made_up_day_20201770000_06H_05M.sp3", __DIR__)
 
   describe "the integrator of a decay estimate" do
     setup do

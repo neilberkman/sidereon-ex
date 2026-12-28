@@ -13,14 +13,14 @@ use sidereon_core::atmosphere::{
     nequick_g_delay_m_with_arithmetic, nequick_g_stec_tecu_with_arithmetic, GalileoNequickCoeffs,
     NequickGArithmetic, NequickGRayEval,
 };
-use sidereon_core::ephemeris::{BroadcastEphemeris, EphemerisSource};
+use sidereon_core::ephemeris::EphemerisSource;
 use sidereon_core::observables::ObservableEphemerisSource;
 use sidereon_core::positioning::{
     solve_spp_from_rinex_obs, solve_static, solve_with_doppler_velocity,
     solve_with_exact_epoch_and_policy, solve_with_placement_pseudoranges, solve_with_policy,
     spp_inputs_from_rinex_obs, ExactSolveInputs, GalileoIonosphereModel, NequickGArithmeticSource,
-    ReceiverSolution, RinexSppOptions, RobustConfig, SolveInputs, SolvePolicy, SppPlacementOptions,
-    StaticEpoch, StaticSolveOptions,
+    ReceiverSolution, RobustConfig, SolveInputs, SolvePolicy, SppPlacementOptions, StaticEpoch,
+    StaticSolveOptions,
 };
 use sidereon_core::quality::{fde_spp, spp_robust_fde_driver, FdeSppOptions};
 use sidereon_core::rinex::observations::ObservationFile;
@@ -162,13 +162,12 @@ pub(crate) fn write_goldens(ctx: &Context) {
     assert!(nav_text.contains(NAV_AI0));
     let nav_with = |text: &str| {
         let line = format!("GAL    {text}");
-        BroadcastEphemeris::from_nav(&nav_text.replacen(NAV_AI0, &line, 1)).expect("navigation")
+        crate::nearest_nav(&nav_text.replacen(NAV_AI0, &line, 1))
     };
-    let sp3 = load_sp3(ctx, "COD0MGXFIN_20201770000_01D_05M_ORB.SP3");
+    let sp3 = load_sp3(ctx, "made_up_day_20201770000_01D_05M.sp3");
 
-    let options = RinexSppOptions::default_for(&obs)
-        .expect("signals")
-        .with_galileo_ionosphere(GalileoIonosphereModel::NequickG);
+    let options =
+        crate::rtklib_rinex_options(&obs).with_galileo_ionosphere(GalileoIonosphereModel::NequickG);
     let nav = nav_with("2.8250e+01");
     // Five GPS and four Galileo satellites that both epochs observe.
     let mut epochs: Vec<SolveInputs> = spp_inputs_from_rinex_obs(&obs, &nav, &options)

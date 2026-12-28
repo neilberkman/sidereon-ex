@@ -24,7 +24,7 @@ defmodule Sidereon.Nequick47Test do
 
   @nav Path.join(__DIR__, "fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx")
   @obs Path.join(__DIR__, "fixtures/obs/ESBC00DNK_R_20201770000_01D_30S_MO_trim.rnx")
-  @orbit Path.join(__DIR__, "fixtures/sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3")
+  @orbit Path.join(__DIR__, "fixtures/sp3/made_up_day_20201770000_01D_05M.sp3")
   @nav_ai0 "GAL    2.8250e+01"
 
   # Each choice of the option with the engine's arithmetic.

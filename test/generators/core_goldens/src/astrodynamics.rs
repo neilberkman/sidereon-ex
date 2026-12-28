@@ -39,7 +39,6 @@ use sidereon_core::astro::time::model::{Instant, TimeScale};
 use sidereon_core::astro::time::scales::{
     tdb_from_tt_j2000_seconds, tdb_minus_tt_seconds, tt_from_tdb_j2000_seconds, TimeScales,
 };
-use sidereon_core::ephemeris::BroadcastEphemeris;
 use sidereon_core::orbit_determination::{
     fit_inertial_orbit_parameters, fit_inertial_orbit_parameters_with_validity,
     fit_sp3_ecef_orbit_parameters, fit_sp3_ecef_precise_orbit, InertialPositionSample,
@@ -108,7 +107,6 @@ fn numerical_orbits(ctx: &Context) -> Value {
     .with_options(options);
     let orbit_end = circular.ephemeris(&[period]).unwrap()[0];
     options.max_step = 30.0;
-    options.initial_step = 1.0;
     let covariance = Covariance6::from_diagonal([1e-6, 2e-6, 3e-6, 1e-8, 2e-8, 3e-8]).unwrap();
     propagator.options = options;
     let nodes = propagator
@@ -643,12 +641,12 @@ fn gravity_and_radiation(ctx: &Context) -> Value {
 }
 
 pub(super) fn orbit_assessment(ctx: &Context) -> Value {
-    let product = load_sp3(ctx, "GBM0MGXRAP_20201770000_01D_05M_ORB_73epoch.sp3");
+    let product = load_sp3(ctx, "made_up_day_20201770000_06H_05M.sp3");
     let epoch = Instant::from_nanos(TimeScale::Gpst, 646_056_000_000_000_000);
     let predicted = PredictedSp3::with_cutoff(&product, epoch).unwrap();
     let nav = std::fs::read_to_string(ctx.fixtures.join("nav/ESBC00DNK_R_20201770000_01D_MN.rnx"))
         .unwrap();
-    let nav = BroadcastEphemeris::from_nav(&nav).unwrap();
+    let nav = crate::nearest_nav(&nav);
     let broadcast = BroadcastOrbit::new(&nav, epoch).unwrap();
     let comparison = score_orbit(
         &broadcast,
@@ -1064,7 +1062,7 @@ fn attitude_batch_cases(gravity: &ZonalHarmonics) -> Value {
 }
 
 fn state_orbit_fit_estimators(ctx: &Context) -> Value {
-    let sp3 = load_sp3(ctx, "GBM0MGXRAP_20201770000_01D_05M_ORB_73epoch.sp3");
+    let sp3 = load_sp3(ctx, "made_up_day_20201770000_06H_05M.sp3");
     let provider = TdbEarthOrientationProvider::default();
     let fit_json = |mut options: OrbitFitOptions| {
         options.force_model = ForceModelKind::two_body();
@@ -1082,12 +1080,17 @@ fn state_orbit_fit_estimators(ctx: &Context) -> Value {
             "covariance_kind": cov_kind,
         })
     };
+    let dp54 = |solve| {
+        let mut options = OrbitFitOptions::trust_region(solve);
+        options.integrator_options.method = Some(IntegrationMethod::DormandPrince54);
+        options
+    };
     let mut auto = OrbitFitOptions::default();
     auto.estimator = OrbitFitEstimator::Auto;
     let mut qr = OrbitFitOptions::default();
     qr.estimator = OrbitFitEstimator::NormalizedQr;
-    let tr_owned = OrbitFitOptions::trust_region(TrustRegionSolve::OwnedGaussianFirstTie);
-    let tr_lu = OrbitFitOptions::trust_region(TrustRegionSolve::NalgebraLu);
+    let tr_owned = dp54(TrustRegionSolve::OwnedGaussianFirstTie);
+    let tr_lu = dp54(TrustRegionSolve::NalgebraLu);
     json!({
         "auto": fit_json(auto),
         "normalized_qr": fit_json(qr),
@@ -1154,11 +1157,11 @@ fn orbit_attitude(ctx: &Context) -> Value {
     let tdb = tdb_from_tt_j2000_seconds(gpst + 51.184);
     let sp3_tdb = tdb_from_tt_j2000_seconds(646_316_400.25 + 51.184);
     let origin = Instant::from_nanos(TimeScale::Gpst, 646_056_000_000_000_000);
-    let product = load_sp3(ctx, "GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3");
+    let product = load_sp3(ctx, "made_up_day_20201770000_02H_05M.sp3");
     let predicted = PredictedSp3::with_cutoff(&product, origin).unwrap();
     let nav = std::fs::read_to_string(ctx.fixtures.join("nav/ESBC00DNK_R_20201770000_01D_MN.rnx"))
         .unwrap();
-    let nav = BroadcastEphemeris::from_nav(&nav).unwrap();
+    let nav = crate::nearest_nav(&nav);
     let broadcast = BroadcastOrbit::new(&nav, origin).unwrap();
 
     let eop = Iers2010EopSample {

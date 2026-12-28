@@ -36,7 +36,7 @@ defmodule Sidereon.FrameIntegrityHasOrbitFitTest do
   alias Sidereon.Tolerances
 
   @golden_path Path.expand("fixtures/core_goldens/frame_integrity_has_orbit_fit.json", __DIR__)
-  @bds_sp3 Path.expand("fixtures/sp3/GBM_BDS_C21_C08_trim.sp3", __DIR__)
+  @bds_sp3 Path.expand("fixtures/sp3/made_up_day_20201770000_01D_05M_C08_C14.sp3", __DIR__)
   @vel_sp3 Path.expand("fixtures/sp3/accuracy_merge/A-velocity.sp3", __DIR__)
 
   defp hex_float("0x" <> hex) do
@@ -647,12 +647,12 @@ defmodule Sidereon.FrameIntegrityHasOrbitFitTest do
       header = [
         String.replace(l1, "    288", epochs |> Integer.to_string() |> String.pad_leading(7)),
         l2,
-        "+    2   C08C21  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0",
+        "+    2   C08C14  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0",
         "+          0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0",
         "+          0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0",
         "+          0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0",
         "+          0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0",
-        "++         8  8  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0",
+        "++        10 10  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0",
         "++         0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0",
         "++         0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0",
         "++         0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0",
@@ -667,9 +667,9 @@ defmodule Sidereon.FrameIntegrityHasOrbitFitTest do
       sp3
     end
 
-    # The C21 state of the full SP3 fit, which the seeded fits start from.
-    defp golden_c21_seed(expected) do
-      fit = Enum.find(expected["sp3_all"]["fits"], &(&1["satellite"] == "C21"))
+    # The C14 state of the full SP3 fit, which the seeded fits start from.
+    defp golden_c14_seed(expected) do
+      fit = Enum.find(expected["sp3_all"]["fits"], &(&1["satellite"] == "C14"))
 
       {
         hex_float(fit["epoch_tdb_seconds"]),
@@ -689,38 +689,38 @@ defmodule Sidereon.FrameIntegrityHasOrbitFitTest do
       assert {:ok, sp3_all_plain} = OrbitDetermination.fit_all_sp3_precise_orbits(sp3, opts)
       assert sp3_all_plain == sp3_all
 
-      assert {:ok, sp3_pair} = OrbitDetermination.fit_sp3_precise_orbits(sp3, ["C08", "C21"], opts)
+      assert {:ok, sp3_pair} = OrbitDetermination.fit_sp3_precise_orbits(sp3, ["C08", "C14"], opts)
       assert_od_report(sp3_pair, expected["sp3_pair"])
 
       assert {:ok, {^sp3_pair, nil}} =
-               OrbitDetermination.fit_sp3_precise_orbits_with_validity(sp3, ["C08", "C21"], opts, :strict)
+               OrbitDetermination.fit_sp3_precise_orbits_with_validity(sp3, ["C08", "C14"], opts, :strict)
     end
 
     test "SP3 fits from an initial state match core bit-for-bit", %{expected: expected, sp3: sp3, opts: opts} do
-      assert {:ok, {c21_only, nil}} = OrbitDetermination.fit_sp3_precise_orbit_with_validity(sp3, "C21", opts, :strict)
-      assert [%{satellite: "C21"} = c21_sol] = c21_only.fits
+      assert {:ok, {c14_only, nil}} = OrbitDetermination.fit_sp3_precise_orbit_with_validity(sp3, "C14", opts, :strict)
+      assert [%{satellite: "C14"} = c14_sol] = c14_only.fits
 
-      c21_seed = {
-        c21_sol.initial_state.epoch_tdb_seconds,
-        c21_sol.initial_state.position_km,
-        c21_sol.initial_state.velocity_km_s
+      c14_seed = {
+        c14_sol.initial_state.epoch_tdb_seconds,
+        c14_sol.initial_state.position_km,
+        c14_sol.initial_state.velocity_km_s
       }
 
-      assert c21_seed == golden_c21_seed(expected)
+      assert c14_seed == golden_c14_seed(expected)
 
       assert {:ok, sp3_seeded} =
-               OrbitDetermination.fit_sp3_precise_orbit_with_initial_state(sp3, "C21", c21_seed, opts)
+               OrbitDetermination.fit_sp3_precise_orbit_with_initial_state(sp3, "C14", c14_seed, opts)
 
-      assert_od_report(sp3_seeded, expected["sp3_seeded_c21"])
+      assert_od_report(sp3_seeded, expected["sp3_seeded_c14"])
 
       assert {:ok, ^sp3_seeded} =
-               OrbitDetermination.fit_sp3_precise_orbit_with_initial_state(sp3, "C21", c21_sol.initial_state, opts)
+               OrbitDetermination.fit_sp3_precise_orbit_with_initial_state(sp3, "C14", c14_sol.initial_state, opts)
 
       assert {:ok, {^sp3_seeded, nil}} =
                OrbitDetermination.fit_sp3_precise_orbit_with_initial_state_with_validity(
                  sp3,
-                 "C21",
-                 c21_seed,
+                 "C14",
+                 c14_seed,
                  opts,
                  :strict
                )
@@ -733,45 +733,45 @@ defmodule Sidereon.FrameIntegrityHasOrbitFitTest do
       assert_od_report(sp3_ecef_all, expected["sp3_ecef_all"])
 
       assert {:ok, {ecef_one, nil}} =
-               OrbitDetermination.fit_sp3_ecef_precise_orbit_with_validity(sp3, "C21", opts, :strict)
+               OrbitDetermination.fit_sp3_ecef_precise_orbit_with_validity(sp3, "C14", opts, :strict)
 
-      assert [%{satellite: "C21"}] = ecef_one.fits
+      assert [%{satellite: "C14"}] = ecef_one.fits
 
       assert {:ok, {ecef_pair, nil}} =
-               OrbitDetermination.fit_sp3_ecef_precise_orbits_with_validity(sp3, ["C08", "C21"], opts, :strict)
+               OrbitDetermination.fit_sp3_ecef_precise_orbits_with_validity(sp3, ["C08", "C14"], opts, :strict)
 
       assert length(ecef_pair.fits) == 2
     end
 
     test "precise ephemeris sample fits match core bit-for-bit", %{expected: expected, sp3: sp3, opts: opts} do
       samples = SP3.precise_ephemeris_samples(sp3)
-      c21_seed = golden_c21_seed(expected)
-      assert {:ok, samples_pair} = OrbitDetermination.fit_precise_ephemeris_sample_orbits(samples, ["C08", "C21"], opts)
+      c14_seed = golden_c14_seed(expected)
+      assert {:ok, samples_pair} = OrbitDetermination.fit_precise_ephemeris_sample_orbits(samples, ["C08", "C14"], opts)
       assert_od_report(samples_pair, expected["samples_pair"])
 
       assert {:ok, {^samples_pair, nil}} =
                OrbitDetermination.fit_precise_ephemeris_sample_orbits_with_validity(
                  samples,
-                 ["C08", "C21"],
+                 ["C08", "C14"],
                  opts,
                  :strict
                )
 
       assert {:ok, {sample_one, nil}} =
-               OrbitDetermination.fit_precise_ephemeris_sample_orbit_with_validity(samples, "C21", opts, :strict)
+               OrbitDetermination.fit_precise_ephemeris_sample_orbit_with_validity(samples, "C14", opts, :strict)
 
-      assert [%{satellite: "C21"}] = sample_one.fits
+      assert [%{satellite: "C14"}] = sample_one.fits
 
       assert {:ok, samples_seeded} =
-               OrbitDetermination.fit_precise_ephemeris_sample_orbit_with_initial_state(samples, "C21", c21_seed, opts)
+               OrbitDetermination.fit_precise_ephemeris_sample_orbit_with_initial_state(samples, "C14", c14_seed, opts)
 
-      assert_od_report(samples_seeded, expected["samples_seeded_c21"])
+      assert_od_report(samples_seeded, expected["samples_seeded_c14"])
 
       assert {:ok, {^samples_seeded, nil}} =
                OrbitDetermination.fit_precise_ephemeris_sample_orbit_with_initial_state_with_validity(
                  samples,
-                 "C21",
-                 c21_seed,
+                 "C14",
+                 c14_seed,
                  opts,
                  :strict
                )
@@ -786,8 +786,8 @@ defmodule Sidereon.FrameIntegrityHasOrbitFitTest do
 
       samples = SP3.precise_ephemeris_samples(sp3)
       c08_first8 = samples |> Enum.filter(&(&1.sat == "C08")) |> Enum.take(8)
-      c21_first8 = samples |> Enum.filter(&(&1.sat == "C21")) |> Enum.take(8)
-      raw_16 = c08_first8 ++ c21_first8
+      c14_first8 = samples |> Enum.filter(&(&1.sat == "C14")) |> Enum.take(8)
+      raw_16 = c08_first8 ++ c14_first8
 
       oriented =
         Enum.zip(raw_16, expected["state_sample_inputs"])
@@ -808,21 +808,21 @@ defmodule Sidereon.FrameIntegrityHasOrbitFitTest do
           OrientedPreciseEphemerisStateSample.new(state_sample, orient)
         end)
 
-      assert {:ok, state_one} = OrbitDetermination.fit_precise_ephemeris_state_sample_orbit(oriented, "C21", opts)
-      assert_od_report(state_one, expected["state_one_c21"])
+      assert {:ok, state_one} = OrbitDetermination.fit_precise_ephemeris_state_sample_orbit(oriented, "C14", opts)
+      assert_od_report(state_one, expected["state_one_c14"])
 
       assert {:ok, {^state_one, nil}} =
-               OrbitDetermination.fit_precise_ephemeris_state_sample_orbit_with_validity(oriented, "C21", opts, :strict)
+               OrbitDetermination.fit_precise_ephemeris_state_sample_orbit_with_validity(oriented, "C14", opts, :strict)
 
       assert {:ok, state_pair} =
-               OrbitDetermination.fit_precise_ephemeris_state_sample_orbits(oriented, ["C08", "C21"], opts)
+               OrbitDetermination.fit_precise_ephemeris_state_sample_orbits(oriented, ["C08", "C14"], opts)
 
       assert_od_report(state_pair, expected["state_pair"])
 
       assert {:ok, {^state_pair, nil}} =
                OrbitDetermination.fit_precise_ephemeris_state_sample_orbits_with_validity(
                  oriented,
-                 ["C08", "C21"],
+                 ["C08", "C14"],
                  opts,
                  :strict
                )
@@ -833,7 +833,7 @@ defmodule Sidereon.FrameIntegrityHasOrbitFitTest do
 
       future_samples =
         samples
-        |> Enum.filter(&(&1.sat == "C21"))
+        |> Enum.filter(&(&1.sat == "C14"))
         |> Enum.take(6)
         |> Enum.map(fn s ->
           %{s | epoch: %{s.epoch | jd_whole: s.epoch.jd_whole + 7300.0}}
@@ -842,7 +842,7 @@ defmodule Sidereon.FrameIntegrityHasOrbitFitTest do
       assert {:error, :frame} =
                OrbitDetermination.fit_precise_ephemeris_sample_orbit_with_validity(
                  future_samples,
-                 "C21",
+                 "C14",
                  opts,
                  :strict
                )
@@ -850,7 +850,7 @@ defmodule Sidereon.FrameIntegrityHasOrbitFitTest do
       assert {:ok, {perm_report, :after_coverage}} =
                OrbitDetermination.fit_precise_ephemeris_sample_orbit_with_validity(
                  future_samples,
-                 "C21",
+                 "C14",
                  opts,
                  :permissive
                )
@@ -882,7 +882,7 @@ defmodule Sidereon.FrameIntegrityHasOrbitFitTest do
       assert {:error, :ut1_validity_mismatch} =
                OrbitDetermination.fit_sp3_ecef_precise_orbit_with_validity(
                  sp3,
-                 "C21",
+                 "C14",
                  Keyword.put(opts, :orientation_provider, strict_iers),
                  :permissive
                )
@@ -895,24 +895,24 @@ defmodule Sidereon.FrameIntegrityHasOrbitFitTest do
       body_fixed_opts = [forces: [:earth_phase_b]]
 
       assert {:ok, {perm_bf_sp3, nil}} =
-               OrbitDetermination.fit_sp3_precise_orbit_with_validity(sp3, "C21", body_fixed_opts, :permissive)
+               OrbitDetermination.fit_sp3_precise_orbit_with_validity(sp3, "C14", body_fixed_opts, :permissive)
 
-      assert [%{satellite: "C21"}] = perm_bf_sp3.fits
+      assert [%{satellite: "C14"}] = perm_bf_sp3.fits
 
       assert {:ok, {perm_bf_ecef, nil}} =
-               OrbitDetermination.fit_sp3_ecef_precise_orbit_with_validity(sp3, "C21", body_fixed_opts, :permissive)
+               OrbitDetermination.fit_sp3_ecef_precise_orbit_with_validity(sp3, "C14", body_fixed_opts, :permissive)
 
-      assert [%{satellite: "C21"}] = perm_bf_ecef.fits
+      assert [%{satellite: "C14"}] = perm_bf_ecef.fits
 
       assert {:ok, {perm_bf_samples, nil}} =
                OrbitDetermination.fit_precise_ephemeris_sample_orbit_with_validity(
                  samples,
-                 "C21",
+                 "C14",
                  body_fixed_opts,
                  :permissive
                )
 
-      assert [%{satellite: "C21"}] = perm_bf_samples.fits
+      assert [%{satellite: "C14"}] = perm_bf_samples.fits
 
       # An explicit strict propagation context still triggers :ut1_validity_mismatch under :permissive
       strict_ctx = PropagationContext.new() |> PropagationContext.with_body_fixed_frame_provider(:tdb, :strict)
@@ -920,7 +920,7 @@ defmodule Sidereon.FrameIntegrityHasOrbitFitTest do
       assert {:error, :ut1_validity_mismatch} =
                OrbitDetermination.fit_sp3_precise_orbit_with_validity(
                  sp3,
-                 "C21",
+                 "C14",
                  body_fixed_opts ++ [propagation_context: strict_ctx],
                  :permissive
                )

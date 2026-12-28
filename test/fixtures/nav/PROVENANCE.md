@@ -100,8 +100,8 @@ parser test and the `Sidereon.GNSS.Broadcast` wrapper test.
   blocks: position km, velocity km/s, lunisolar acceleration km/s², plus −TauN /
   +GammaN clock and the frequency-channel number). Header carries `LEAP SECONDS`
   = 18, used for the GLONASS-time↔GPS-time mapping. Used by the GLONASS broadcast
-  recipe/golden/parser work (Phase 5b). GLONASS precise orbits for physical
-  validation are in `GBM0MGXRAP_…_ORB.SP3` (R01–R24).
+  recipe/golden/parser work (Phase 5b). The GLONASS orbits of
+  `../sp3/made_up_day_20201770000_01D_05M.sp3` are fitted to broadcast records of the day.
 
 ## `BRDC00IGS_R_20201770000_01D_GEC.rnx`
 

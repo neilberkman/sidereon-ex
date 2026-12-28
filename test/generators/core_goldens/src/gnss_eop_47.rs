@@ -14,7 +14,7 @@ use sidereon_core::astro::frames::{
 use sidereon_core::astro::time::eop::{
     parse_eop_14_c04, parse_eop_20_c04, parse_finals2000a, parse_finals_iau1980,
     parse_iers_leap_second_dat, parse_leap_seconds_list, parse_tai_utc_dat, C04ConversionOptions,
-    FinalsConversionOptions, FinalsValueSource,
+    FinalsConversionOptions, FinalsValueSource, MissingFieldPolicy,
 };
 use sidereon_core::astro::time::model::{Instant, InstantRepr, TimeScale};
 use sidereon_core::astro::time::scales::{TimeScales, TimeTables};
@@ -233,7 +233,8 @@ pub(crate) fn write_goldens(ctx: &Context) {
             .join("igs_erp/COD0OPSFIN_20240350000_01D_01D_ERP.ERP"),
     )
     .expect("read COD ERP");
-    let jpl_bytes = std::fs::read(ctx.fixtures.join("igs_erp/jpl10007.erp")).expect("read JPL ERP");
+    let ut1r_bytes =
+        std::fs::read(ctx.fixtures.join("igs_erp/made_up_ut1r_10007.erp")).expect("read UT1R ERP");
     let gfz_bytes = std::fs::read(
         ctx.fixtures
             .join("igs_erp/GFZ0OPSFIN_20240350000_07D_01D_ERP.ERP"),
@@ -242,51 +243,54 @@ pub(crate) fn write_goldens(ctx: &Context) {
 
     let igs_erp = IgsErpFile::parse_bytes(&igs_bytes).expect("parse IGS ERP");
     let cod_erp = IgsErpFile::parse_bytes(&cod_bytes).expect("parse COD ERP");
-    let jpl_erp = IgsErpFile::parse_bytes(&jpl_bytes).expect("parse JPL ERP");
+    let ut1r_erp = IgsErpFile::parse_bytes(&ut1r_bytes).expect("parse UT1R ERP");
     let gfz_erp = IgsErpFile::parse_bytes(&gfz_bytes).expect("parse GFZ ERP");
 
-    assert!(jpl_erp.has_zonal_tides_removed());
-    let jpl_eval_mjd = jpl_erp.records[0].mjd_utc + 0.25;
+    assert!(ut1r_erp.has_zonal_tides_removed());
+    let ut1r_eval_mjd = ut1r_erp.records[0].mjd_utc + 0.25;
     assert!(matches!(
-        jpl_erp.evaluate_at_utc_mjd(jpl_eval_mjd, ErpEvalOptions::new()),
+        ut1r_erp.evaluate_at_utc_mjd(ut1r_eval_mjd, ErpEvalOptions::new()),
         Err(ErpError::ZonalTidesRemoved { .. })
     ));
     assert!(matches!(
-        jpl_erp.to_iers2010_eop_samples(ErpZonalTidePolicy::RefuseRegularized),
+        ut1r_erp.to_iers2010_eop_samples(ErpZonalTidePolicy::RefuseRegularized),
         Err(ErpError::ZonalTidesRemoved { .. })
     ));
     assert!(matches!(
-        jpl_erp.to_iers2010_provider(ErpZonalTidePolicy::RefuseRegularized),
+        ut1r_erp.to_iers2010_provider(ErpZonalTidePolicy::RefuseRegularized),
         Err(ErpError::ZonalTidesRemoved { .. })
     ));
-    let jpl_restored = jpl_erp
+    let ut1r_restored = ut1r_erp
         .restore_zonal_tides()
-        .expect("restore jpl zonal tides");
-    assert!(!jpl_restored.has_zonal_tides_removed());
+        .expect("restore UT1R zonal tides");
+    assert!(!ut1r_restored.has_zonal_tides_removed());
     assert_ne!(
-        jpl_erp.records[0].ut1_s.to_bits(),
-        jpl_restored.records[0].ut1_s.to_bits()
+        ut1r_erp.records[0].ut1_s.to_bits(),
+        ut1r_restored.records[0].ut1_s.to_bits()
     );
     assert_ne!(
-        jpl_erp.records[0].lod_s_d.to_bits(),
-        jpl_restored.records[0].lod_s_d.to_bits()
+        ut1r_erp.records[0].lod_s_d.to_bits(),
+        ut1r_restored.records[0].lod_s_d.to_bits()
     );
-    let jpl_val = jpl_erp
+    let ut1r_val = ut1r_erp
         .evaluate_at_utc_mjd(
-            jpl_eval_mjd,
+            ut1r_eval_mjd,
             ErpEvalOptions::new().with_zonal_tide_policy(ErpZonalTidePolicy::RestoreIers2010),
         )
-        .expect("eval jpl restored");
-    assert!(jpl_val.zonal_tides_restored);
-    let jpl_samples = jpl_erp
+        .expect("eval UT1R restored");
+    assert!(ut1r_val.zonal_tides_restored);
+    let ut1r_samples = ut1r_erp
         .to_iers2010_eop_samples(ErpZonalTidePolicy::RestoreIers2010)
-        .expect("jpl samples");
-    let jpl_provider = jpl_erp
-        .to_iers2010_provider(ErpZonalTidePolicy::RestoreIers2010)
-        .expect("jpl provider");
-    let jpl_ori = jpl_provider
-        .orientation_at_utc_mjd(jpl_samples[0].mjd_utc, 21_600.0)
-        .expect("jpl ori");
+        .expect("UT1R samples");
+    let ut1r_provider = ut1r_erp
+        .to_iers2010_provider_with_policy(
+            ErpZonalTidePolicy::RestoreIers2010,
+            MissingFieldPolicy::Zero,
+        )
+        .expect("UT1R provider");
+    let ut1r_ori = ut1r_provider
+        .orientation_at_utc_mjd(ut1r_samples[0].mjd_utc, 21_600.0)
+        .expect("UT1R ori");
 
     assert!(!gfz_erp.has_zonal_tides_removed());
     let gfz_epoch = Instant::from_utc_civil(2024, 2, 6, 18, 0, 0.0).unwrap();
@@ -676,24 +680,24 @@ pub(crate) fn write_goldens(ctx: &Context) {
         "iers2010_sample0_ut1_minus_utc_s": h(igs_samples[0].ut1_minus_utc_s),
         "polar_motion_sample_count": igs_pm.len(),
         "polar_motion_sample0_xp_rad": h(igs_pm[0].polar_motion.xp_rad),
-        "jpl_ut1r": {
-            "record_count": jpl_erp.records.len(),
-            "raw_rec0_ut1_s": h(jpl_erp.records[0].ut1_s),
-            "raw_rec0_lod_s_d": h(jpl_erp.records[0].lod_s_d),
-            "restored_rec0_ut1_s": h(jpl_restored.records[0].ut1_s),
-            "restored_rec0_lod_s_d": h(jpl_restored.records[0].lod_s_d),
-            "eval_mjd": h(jpl_eval_mjd),
+        "made_up_ut1r": {
+            "record_count": ut1r_erp.records.len(),
+            "raw_rec0_ut1_s": h(ut1r_erp.records[0].ut1_s),
+            "raw_rec0_lod_s_d": h(ut1r_erp.records[0].lod_s_d),
+            "restored_rec0_ut1_s": h(ut1r_restored.records[0].ut1_s),
+            "restored_rec0_lod_s_d": h(ut1r_restored.records[0].lod_s_d),
+            "eval_mjd": h(ut1r_eval_mjd),
             "eval": {
-                "xp_rad": h(jpl_val.xp_rad),
-                "yp_rad": h(jpl_val.yp_rad),
-                "ut1_minus_utc_s": h(jpl_val.ut1_minus_utc_s),
-                "ut1_minus_tai_s": h(jpl_val.ut1_minus_tai_s),
-                "lod_s_d": h(jpl_val.lod_s_d),
+                "xp_rad": h(ut1r_val.xp_rad),
+                "yp_rad": h(ut1r_val.yp_rad),
+                "ut1_minus_utc_s": h(ut1r_val.ut1_minus_utc_s),
+                "ut1_minus_tai_s": h(ut1r_val.ut1_minus_tai_s),
+                "lod_s_d": h(ut1r_val.lod_s_d),
             },
-            "sample0_mjd_utc": jpl_samples[0].mjd_utc,
-            "sample0_ut1_minus_utc_s": h(jpl_samples[0].ut1_minus_utc_s),
-            "sample0_lod_s": h(jpl_samples[0].lod_s),
-            "provider_gcrf_to_itrf": hex_mat3(jpl_ori.gcrf_to_itrf_matrix()),
+            "sample0_mjd_utc": ut1r_samples[0].mjd_utc,
+            "sample0_ut1_minus_utc_s": h(ut1r_samples[0].ut1_minus_utc_s),
+            "sample0_lod_s": h(ut1r_samples[0].lod_s),
+            "provider_gcrf_to_itrf": hex_mat3(ut1r_ori.gcrf_to_itrf_matrix()),
         },
         "gfz_tai": {
             "record_count": gfz_erp.records.len(),
