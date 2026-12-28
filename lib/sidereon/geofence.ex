@@ -169,6 +169,34 @@ defmodule Sidereon.Geofence do
   end
 
   @doc """
+  Return signed distance from `position` to the nearest fence boundary, metres, on a plane.
+
+  The plane stands for the ellipsoid near a small fence, where the distance agrees with
+  `distance_to_boundary/2` and takes less time. `planar_fast_path_applies/2` tells whether it
+  does; elsewhere the result is `{:ok, nil}`, and `distance_to_boundary/2` has the distance.
+  """
+  @spec distance_to_boundary_planar_fast(Fence.t(), position()) :: {:ok, float() | nil} | {:error, error_reason()}
+  def distance_to_boundary_planar_fast(%Fence{handle: handle}, position) do
+    with {:ok, normalized} <- normalize_position(position),
+         do: NIF.geofence_distance_to_boundary_planar_fast(handle, normalized)
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :geofence_distance_to_boundary_planar_fast)
+  end
+
+  @doc "Whether `distance_to_boundary_planar_fast/2` answers for a position."
+  @spec planar_fast_path_applies(Fence.t(), position()) :: {:ok, boolean()} | {:error, error_reason()}
+  def planar_fast_path_applies(%Fence{handle: handle}, position) do
+    with {:ok, normalized} <- normalize_position(position),
+         do: NIF.geofence_planar_fast_path_applies(handle, normalized)
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :geofence_planar_fast_path_applies)
+  end
+
+  @doc "The number of edges of a fence, which is the number of its vertices."
+  @spec edge_count(Fence.t()) :: pos_integer()
+  def edge_count(%Fence{handle: handle}), do: NIF.geofence_edge_count(handle)
+
+  @doc """
   Return inside probability for one uncertain position.
 
   Options:

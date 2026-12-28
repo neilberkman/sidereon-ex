@@ -217,4 +217,26 @@ defmodule Sidereon.SpaceWeatherTest do
     path = Path.join(root, relpath)
     assert File.exists?(path <> ".provenance.json")
   end
+
+  test "the rows of a table keep every value of the file" do
+    {:ok, table} = SpaceWeather.parse(@csv)
+    assert [first, second, _third] = SpaceWeather.days(table)
+    assert SpaceWeather.monthly(table) == []
+
+    assert %SpaceWeather.Day{date: ~D[2000-01-02], class: :observed, bsrn: 1, nd: 2, c9: 1, isn: 11} = second
+    assert second.kp == List.duplicate(2.0, 8)
+    assert second.kp_sum == 16.0
+    assert second.ap == Enum.to_list(5..12)
+    assert second.ap_avg == 8
+    assert second.cp == 0.1
+    assert second.f107_obs == 110.0
+    assert second.f107_adj == 111.0
+    assert second.f107_obs_center81 == 109.0
+    assert second.f107_obs_last81 == 108.0
+    assert second.f107_adj_center81 == 112.0
+    assert second.f107_adj_last81 == 113.0
+
+    assert SpaceWeather.day(table, ~D[2000-01-01]) == first
+    assert SpaceWeather.day(table, ~D[2000-01-04]) == nil
+  end
 end

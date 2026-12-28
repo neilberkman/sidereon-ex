@@ -118,7 +118,7 @@ defmodule Sidereon.StatedOptionsTest do
     end
 
     test "those of another function are refused", %{run: run} do
-      for key <- [:force_model, :mu_km3_s2, :dense_output] do
+      for key <- [:force_model, :dense_output] do
         assert run.([{key, true}]) == {:error, {:unsupported_option, key}}
       end
     end

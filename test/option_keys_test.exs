@@ -8,6 +8,8 @@ defmodule Sidereon.OptionKeysTest do
   alias Sidereon.Ephemeris
   alias Sidereon.Estimation.TrackFilter
   alias Sidereon.Estimation.TrackFilterConfig
+  alias Sidereon.EventFinder
+  alias Sidereon.Forces.SolidEarthPoleTideGravity
   alias Sidereon.GeodeticTimeSeries
   alias Sidereon.GNSS.ARAIM.Ism
   alias Sidereon.GNSS.Broadcast
@@ -467,6 +469,16 @@ defmodule Sidereon.OptionKeysTest do
         %{latitude: 40.0, longitude: -105.0, altitude_km: 400.0},
         ~U[2024-01-01 12:00:00Z]
       ],
+      {Sidereon.Atmosphere, "nrlmsise00"} => [
+        %{latitude: 40.0, longitude: -105.0, altitude_km: 400.0},
+        ~U[2024-01-01 12:00:00Z]
+      ],
+      {EventFinder, "crossings"} => [&:math.sin/1, 0.5],
+      {EventFinder, "extrema"} => [&:math.sin/1],
+      {EventFinder, "state_changes"} => [&(&1 > 1.0)],
+      {EventFinder, "bisect"} => [&(&1 - 0.3), 0.0, 1.0],
+      {Sidereon.Forces, "difference_quotient_partials"} => [:two_body, [], {0.0, {7.0e3, 0.0, 0.0}, {0.0, 7.5, 0.0}}],
+      {SolidEarthPoleTideGravity, "coefficient_correction"} => [SolidEarthPoleTideGravity.default(), epoch, {0.0, 0.0}],
       {Drag, "estimate_decay"} => [state, drag],
       {Drag, "estimate_decay_with_context"} => [state, drag, context],
       {Drag, "estimate_decay_with_source_and_context"} => [state, drag, weather, context],

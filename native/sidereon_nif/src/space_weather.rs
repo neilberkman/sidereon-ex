@@ -12,7 +12,7 @@ use sidereon_core::astro::forces::SpaceWeatherSource;
 use sidereon_core::astro::propagator::decay::estimate_decay_with_source;
 use sidereon_core::astro::space_weather::{
     encode_csv, encode_txt, parse, ApHistorySample, ObservationClass, SpaceWeatherCoverage,
-    SpaceWeatherError, SpaceWeatherPolicy, SpaceWeatherSample, SpaceWeatherTable,
+    SpaceWeatherDay, SpaceWeatherError, SpaceWeatherPolicy, SpaceWeatherSample, SpaceWeatherTable,
 };
 use sidereon_core::nmea::Diagnostics;
 
@@ -394,4 +394,71 @@ fn drag_estimate_decay_with_space_weather_table<'a>(
             Err(error) => decode_decay_error(env, error),
         },
     )
+}
+
+/// The fields of `Sidereon.SpaceWeather.Day`.
+#[derive(rustler::NifMap)]
+#[rustler(encode)]
+struct DayTerm {
+    date: (i32, u8, u8),
+    class: rustler::Atom,
+    bsrn: Option<u16>,
+    nd: Option<u8>,
+    kp: Vec<Option<f64>>,
+    kp_sum: Option<f64>,
+    ap: Vec<Option<u16>>,
+    ap_avg: Option<u16>,
+    cp: Option<f64>,
+    c9: Option<u8>,
+    isn: Option<u16>,
+    flux_qualifier: Option<u8>,
+    f107_obs: Option<f64>,
+    f107_adj: Option<f64>,
+    f107_obs_center81: Option<f64>,
+    f107_obs_last81: Option<f64>,
+    f107_adj_center81: Option<f64>,
+    f107_adj_last81: Option<f64>,
+}
+
+impl From<&SpaceWeatherDay> for DayTerm {
+    fn from(day: &SpaceWeatherDay) -> Self {
+        Self {
+            date: (day.year, day.month, day.day),
+            class: class_atom(day.class),
+            bsrn: day.bsrn,
+            nd: day.nd,
+            kp: (0..day.kp_10.len()).map(|bin| day.kp(bin)).collect(),
+            kp_sum: day.kp_sum_10.map(|tenths| f64::from(tenths) / 10.0),
+            ap: day.ap.to_vec(),
+            ap_avg: day.ap_avg,
+            cp: day.cp(),
+            c9: day.c9,
+            isn: day.isn,
+            flux_qualifier: day.flux_qualifier,
+            f107_obs: day.f107_obs,
+            f107_adj: day.f107_adj,
+            f107_obs_center81: day.f107_obs_center81,
+            f107_obs_last81: day.f107_obs_last81,
+            f107_adj_center81: day.f107_adj_center81,
+            f107_adj_last81: day.f107_adj_last81,
+        }
+    }
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn space_weather_days(handle: ResourceArc<SpaceWeatherTableResource>) -> Vec<DayTerm> {
+    handle.table.days().iter().map(DayTerm::from).collect()
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn space_weather_monthly(handle: ResourceArc<SpaceWeatherTableResource>) -> Vec<DayTerm> {
+    handle.table.monthly().iter().map(DayTerm::from).collect()
+}
+
+#[rustler::nif]
+fn space_weather_day(
+    handle: ResourceArc<SpaceWeatherTableResource>,
+    (year, month, day): (i32, u8, u8),
+) -> Option<DayTerm> {
+    handle.table.day(year, month, day).map(DayTerm::from)
 }

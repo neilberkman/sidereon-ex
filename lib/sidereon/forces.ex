@@ -16,12 +16,18 @@ defmodule Sidereon.Forces do
   alias Sidereon.Forces.Ecom2SolarRadiationPressure
   alias Sidereon.Forces.EmpiricalRtnAcceleration
   alias Sidereon.Forces.SolarRadiationPressure
+  alias Sidereon.Forces.SolidEarthPoleTideGravity
+  alias Sidereon.Forces.SolidEarthTideGravity
   alias Sidereon.Forces.SphericalHarmonicGravity
   alias Sidereon.GNSS.Attitude.DybAxes
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.NifCallback
   alias Sidereon.Propagator.Analytic
   alias Sidereon.Propagator.PropagationContext
+  alias Sidereon.Validation.Numbers
+
+  require NifCallback
 
   defmodule PropagationError do
     @moduledoc "A refusal from a force model or numerical propagator with its details."
@@ -103,6 +109,8 @@ defmodule Sidereon.Forces do
           | EmpiricalRtnAcceleration.t()
           | SolarRadiationPressure.t()
           | EarthRadiationPressure.t()
+          | SolidEarthTideGravity.t()
+          | SolidEarthPoleTideGravity.t()
           | SphericalHarmonicGravity.t()
           | Parameters.t()
 
@@ -179,6 +187,80 @@ defmodule Sidereon.Forces do
     end
   end
 
+  @doc """
+  Evaluate the time derivative of a state under a force model.
+
+  Returns the rates of the position in km/s and of the velocity in km/s², which a
+  numerical integration of the orbit adds up.
+  """
+  @spec state_derivative(model(), Analytic.state(), options()) ::
+          {:ok, {Analytic.vector(), Analytic.vector()}} | {:error, PropagationError.t()}
+  @option_keys {[:context, :de_ephemeris], error: :option_error}
+  def state_derivative(model, state, opts \\ []) do
+    with {:ok, handle} <- native_model(model) do
+      NIF.force_state_derivative(handle, Analytic.native_state(state), native_context(opts))
+      |> decode()
+    end
+  end
+
+  @doc """
+  Evaluate the partial derivatives of an acceleration by central differences.
+
+  `model` is a force model with its `parameters` in model order, or a function of the
+  state `{epoch_tdb_seconds, position_km, velocity_km_s}` that returns the acceleration
+  `{x, y, z}` in km/s² and has the empty list as its parameters.
+  `acceleration_partials/4` gives the derivatives that a model states itself.
+
+      acceleration = fn {_epoch, {x, y, z}, _velocity} -> {-1.0e-6 * x, -1.0e-6 * y, -1.0e-6 * z} end
+      Sidereon.Forces.difference_quotient_partials(acceleration, [], state)
+  """
+  @spec difference_quotient_partials(
+          model() | (Analytic.state() -> Analytic.vector()),
+          [number()],
+          Analytic.state(),
+          options()
+        ) :: {:ok, AccelerationPartials.t()} | {:error, PropagationError.t()}
+  @option_keys {[:context, :de_ephemeris], error: :option_error}
+  def difference_quotient_partials(model, parameters, state, opts \\ [])
+
+  def difference_quotient_partials(function, [_ | _] = parameters, _state, _opts) when is_function(function, 1),
+    do: decode({:error, {:invalid_input, {:parameters, parameters}}})
+
+  def difference_quotient_partials(function, [], state, opts) when is_function(function, 1) do
+    NifCallback.call(
+      NIF.force_difference_quotients(
+        &acceleration_of(function, &1),
+        [],
+        Analytic.native_state(state),
+        native_context(opts)
+      )
+    )
+    |> partials()
+  end
+
+  def difference_quotient_partials(model, parameters, state, opts) do
+    with {:ok, handle} <- native_model(model) do
+      NIF.force_difference_quotients(handle, floats(parameters), Analytic.native_state(state), native_context(opts))
+      |> partials()
+    end
+  end
+
+  defp acceleration_of(function, state) do
+    value = function.(state)
+
+    case Numbers.finite_vec3(value, on_error: fn _ -> :invalid end) do
+      {:ok, acceleration} ->
+        acceleration
+
+      {:error, :invalid} ->
+        raise ArgumentError, "expected the function to return the acceleration {x, y, z}, got: #{inspect(value)}"
+    end
+  end
+
+  defp partials(result) do
+    with {:ok, partials} <- decode(result), do: {:ok, struct!(AccelerationPartials, partials)}
+  end
+
   @doc false
   @spec native_model(model()) :: {:ok, reference()} | {:error, PropagationError.t()}
   def native_model(model) when model in @builtin_models, do: decode(NIF.force_builtin_model(model))
@@ -207,6 +289,11 @@ defmodule Sidereon.Forces do
   rescue
     error in ErlangError ->
       NifCall.error(error, __STACKTRACE__, :force_model_new) |> decode()
+  end
+
+  def native_model(%module{} = model) when module in [SolidEarthTideGravity, SolidEarthPoleTideGravity] do
+    with({:ok, description} <- module.native(model), do: NIF.force_model_new(description))
+    |> decode()
   end
 
   def native_model(model) do

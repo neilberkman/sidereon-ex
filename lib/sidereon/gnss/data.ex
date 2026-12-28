@@ -1597,6 +1597,17 @@ defmodule Sidereon.GNSS.Data do
   end
 
   @doc """
+  Convert a one-degree tile of SRTM heights (`.hgt`, uncompressed) into a DTED Level 2 file.
+
+  `lat_index` and `lon_index` are the whole degrees of the south-west corner, as in
+  `terrain_tile_index/2`. Terrain downloads convert their tiles in this way.
+  """
+  @spec hgt_to_dted(integer(), integer(), binary()) :: {:ok, binary()} | {:error, term()}
+  def hgt_to_dted(lat_index, lon_index, hgt) when is_integer(lat_index) and is_integer(lon_index) and is_binary(hgt) do
+    core(NIF.data_hgt_to_dted(lat_index, lon_index, hgt))
+  end
+
+  @doc """
   Derive a space-weather filename.
   """
   def space_weather_filename(product \\ :sw_all) do

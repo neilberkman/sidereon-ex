@@ -12,9 +12,9 @@ use sidereon_core::astro::covariance::{
     interpolate_covariance_psd, rtn_to_eci_covariance6, Covariance6, Covariance6Error, Mat6,
 };
 use sidereon_core::astro::propagator::{
-    transport_covariance, CovarianceFrame, CovariancePropagationOptions, CovarianceSegment,
-    IntegrationMethod, IntegratorKind, IntegratorOptions, LabeledCovariance6, ProcessNoise,
-    PropagationContext, StatePropagator, StateTransitionMatrix,
+    transport_covariance, CovarianceEphemeris, CovarianceFrame, CovariancePropagationOptions,
+    CovarianceSegment, IntegrationMethod, IntegratorKind, IntegratorOptions, LabeledCovariance6,
+    ProcessNoise, PropagationContext, StatePropagator, StateTransitionMatrix,
 };
 use sidereon_core::astro::state::CartesianState;
 
@@ -57,6 +57,7 @@ struct PropagateOptionsTerm {
     initial_step: f64,
     max_steps: u32,
     dense_output: bool,
+    mu_km3_s2: Option<f64>,
 }
 
 #[derive(Debug, Clone, rustler::NifMap)]
@@ -372,6 +373,70 @@ fn propagate_covariance_with_context<'a>(
     )
 }
 
+fn covariance_nodes(ephemeris: &CovarianceEphemeris) -> Vec<CovarianceNodeTerm> {
+    ephemeris
+        .nodes()
+        .iter()
+        .map(|node| CovarianceNodeTerm {
+            state: state_out(node.state),
+            covariance: rows_from_mat6(node.covariance.into_matrix()),
+            frame: frame_label(node.frame),
+        })
+        .collect()
+}
+
+/// The covariances of a propagation, which give one between two of their nodes too.
+struct CovarianceEphemerisResource(CovarianceEphemeris);
+
+#[rustler::resource_impl]
+impl rustler::Resource for CovarianceEphemerisResource {}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn covariance_ephemeris<'a>(
+    env: Env<'a>,
+    initial_state: StateTerm,
+    matrix: Vec<Vec<f64>>,
+    epochs_tdb_seconds: Vec<f64>,
+    options: PropagateOptionsTerm,
+    context: Option<rustler::ResourceArc<crate::earth_orientation::ContextResource>>,
+) -> NifResult<Term<'a>> {
+    let context = match context {
+        Some(context) => context.0.clone(),
+        None => {
+            let force_model = crate::propagation::force_model_kind(&options.forces)?;
+            crate::propagation::propagation_context_for_force_model(force_model)
+        }
+    };
+    propagated_covariance(
+        env,
+        initial_state,
+        matrix,
+        epochs_tdb_seconds,
+        options,
+        Some(context),
+        |ephemeris| {
+            let nodes = covariance_nodes(&ephemeris);
+            let handle = rustler::ResourceArc::new(CovarianceEphemerisResource(ephemeris));
+            (atoms::ok(), (handle, nodes)).encode(env)
+        },
+    )
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn covariance_ephemeris_at(
+    env: Env<'_>,
+    ephemeris: rustler::ResourceArc<CovarianceEphemerisResource>,
+    epoch_tdb_seconds: f64,
+) -> Term<'_> {
+    crate::force_models::force_result(
+        env,
+        ephemeris
+            .0
+            .covariance_at(epoch_tdb_seconds)
+            .map(|covariance| rows_from_mat6(covariance.into_matrix())),
+    )
+}
+
 fn run_covariance(
     env: Env<'_>,
     initial_state: StateTerm,
@@ -380,6 +445,26 @@ fn run_covariance(
     options: PropagateOptionsTerm,
     context: Option<PropagationContext>,
 ) -> NifResult<Term<'_>> {
+    propagated_covariance(
+        env,
+        initial_state,
+        matrix,
+        epochs_tdb_seconds,
+        options,
+        context,
+        |ephemeris| (atoms::ok(), covariance_nodes(&ephemeris)).encode(env),
+    )
+}
+
+fn propagated_covariance<'a>(
+    env: Env<'a>,
+    initial_state: StateTerm,
+    matrix: Vec<Vec<f64>>,
+    epochs_tdb_seconds: Vec<f64>,
+    options: PropagateOptionsTerm,
+    context: Option<PropagationContext>,
+    encode: impl FnOnce(CovarianceEphemeris) -> Term<'a>,
+) -> NifResult<Term<'a>> {
     let explicit_context = context.is_some();
     let covariance = if explicit_context {
         decode_covariance(matrix)
@@ -407,6 +492,7 @@ fn run_covariance(
     } else {
         crate::propagation::covariance_force_model_kind(&options.forces)?
     };
+    let force_model = crate::propagation::with_central_mu(force_model, options.mu_km3_s2)?;
     let context = context
         .unwrap_or_else(|| crate::propagation::propagation_context_for_force_model(force_model));
     let initial = state(initial_state);
@@ -442,18 +528,7 @@ fn run_covariance(
             &propagation_options,
             &context,
         ) {
-            Ok(ephemeris) => {
-                let nodes: Vec<CovarianceNodeTerm> = ephemeris
-                    .nodes()
-                    .iter()
-                    .map(|node| CovarianceNodeTerm {
-                        state: state_out(node.state),
-                        covariance: rows_from_mat6(node.covariance.into_matrix()),
-                        frame: frame_label(node.frame),
-                    })
-                    .collect();
-                (atoms::ok(), nodes).encode(env)
-            }
+            Ok(ephemeris) => encode(ephemeris),
             Err(error) if explicit_context => (
                 atoms::error(),
                 crate::force_models::propagation_error(env, error),

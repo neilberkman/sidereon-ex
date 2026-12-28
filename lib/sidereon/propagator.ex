@@ -7,6 +7,7 @@ defmodule Sidereon.Propagator do
 
   use Sidereon.Validation.OptionKeys
 
+  alias __MODULE__.CovarianceEphemeris
   alias __MODULE__.DenseOutput
   alias __MODULE__.IntegratorOptions
   alias __MODULE__.PropagationResult
@@ -33,7 +34,7 @@ defmodule Sidereon.Propagator do
         }
 
   @step_keys [:abs_tol, :rel_tol, :tolerance, :initial_step, :min_step, :max_step, :max_steps]
-  @force_model_keys [:force_model, :mu_km3_s2]
+  @force_model_keys [:force_model]
   @trajectory_keys [
                      :forces,
                      :additional_forces,
@@ -42,6 +43,7 @@ defmodule Sidereon.Propagator do
                      :drag,
                      :space_weather_table,
                      :space_weather_policy,
+                     :mu_km3_s2,
                      :integrator,
                      :integration
                    ] ++ @step_keys ++ @force_model_keys
@@ -51,6 +53,7 @@ defmodule Sidereon.Propagator do
                      :output_frame,
                      :process_noise,
                      :forces,
+                     :mu_km3_s2,
                      :integrator,
                      :dense_output
                    ] ++ @step_keys ++ @force_model_keys
@@ -76,6 +79,10 @@ defmodule Sidereon.Propagator do
       `[:composite, {:geopotential, degree, order}]`,
       `[:composite, :solid_earth_tide, :solid_earth_pole_tide]`,
       or `[:earth_phase_a]` (default: `[:twobody]`)
+    * `:mu_km3_s2` - the gravitational parameter of the Earth in km³/s² for
+      `[:twobody]` and `[:twobody, :j2]`, whose own value applies without it. The
+      terms of the other models belong to one parameter, so beside them it gives
+      `{:error, {:incompatible_options, [:forces, :mu_km3_s2]}}`
     * `:drag` - optional `%Sidereon.Drag.Parameters{}` drag model
     * `:space_weather_table` - optional `%Sidereon.SpaceWeather{}` used with `:drag`
     * `:space_weather_policy` - the `Sidereon.SpaceWeather.Policy` (or keyword
@@ -87,15 +94,15 @@ defmodule Sidereon.Propagator do
       table depend on it. Without it the call returns
       `{:error, {:missing_field, :epoch_tdb_seconds}}`
 
-  The force models have their own gravitational parameter and only the final
-  state is returned, so `:mu_km3_s2`, `:force_model` and `:dense_output` give
-  `{:error, {:unsupported_option, key}}`. An unknown option or a value that an
+  `:forces` selects the model and only the final state is returned, so
+  `:force_model` and `:dense_output` give `{:error, {:unsupported_option, key}}`. An unknown option or a value that an
   option cannot take gives `{:error, {:invalid_option, key}}`, and a setting that the
   core refuses, such as `:rel_tol` without DP54, `{:error, {:invalid_input, reason}}`.
   """
   @spec propagate(state(), number(), keyword()) :: {:ok, state()} | {:error, any()}
   @option_keys [
                  :forces,
+                 :mu_km3_s2,
                  :drag,
                  :space_weather_table,
                  :space_weather_policy,
@@ -131,11 +138,12 @@ defmodule Sidereon.Propagator do
         with {:ok, forces} <- force_tokens(opts),
              {:ok, integrator} <- integrator_option(opts),
              {:ok, integration} <- IntegratorOptions.with_stated(IntegratorOptions.default(), opts),
-             {:ok, policy} <- space_weather_policy(opts) do
+             {:ok, policy} <- space_weather_policy(opts),
+             {:ok, mu} <- central_mu(opts) do
           {:ok,
            builtin_options(
              opts,
-             forces,
+             {forces, mu},
              integrator,
              IntegratorOptions.with_integrator(integration, opts[:integrator]),
              policy
@@ -150,6 +158,19 @@ defmodule Sidereon.Propagator do
       nil -> {:ok, :dp54}
       integrator when integrator in [:dp54, :rk4] -> {:ok, integrator}
       _other -> {:error, {:invalid_option, :integrator}}
+    end
+  end
+
+  defp central_mu(opts) do
+    case Keyword.get(opts, :mu_km3_s2) do
+      nil ->
+        {:ok, nil}
+
+      value ->
+        case Numbers.finite_float(value) do
+          {:ok, mu} when mu > 0.0 -> {:ok, mu}
+          _other -> {:error, {:invalid_option, :mu_km3_s2}}
+        end
     end
   end
 
@@ -182,8 +203,9 @@ defmodule Sidereon.Propagator do
   `:tolerance`, `:abs_tol`, `:rel_tol`, `:initial_step`, `:min_step`, `:max_step`
   and `:max_steps` are those of `propagate/3`, with the same refusals.
 
-  The force models have their own gravitational parameter, so `:mu_km3_s2` and
-  `:force_model` give `{:error, {:unsupported_option, key}}`.
+  `:mu_km3_s2` is that of `propagate/3`. `:forces` selects the model, so
+  `:force_model` gives `{:error, {:unsupported_option, :force_model}}`.
+  `covariance_ephemeris/4` also gives the covariance between two epochs.
   """
   @spec propagate_covariance(state(), [[number()]], [number()], keyword()) ::
           {:ok, [covariance_node()]} | {:error, term()}
@@ -229,6 +251,7 @@ defmodule Sidereon.Propagator do
     defaults = NIF.integration_defaults()
 
     with {:ok, settings} <- IntegratorOptions.with_stated(defaults, opts),
+         {:ok, mu} <- central_mu(opts),
          {:ok, noise} <- Covariance.process_noise_term(Keyword.get(opts, :process_noise, :none)) do
       {:ok,
        settings
@@ -238,6 +261,7 @@ defmodule Sidereon.Propagator do
          output_frame: frame(Keyword.get(opts, :output_frame, :inertial)),
          process_noise: noise,
          forces: forces,
+         mu_km3_s2: mu,
          integrator: Keyword.get(opts, :integrator, defaults.method) |> to_string()
        })}
     end
@@ -457,8 +481,8 @@ defmodule Sidereon.Propagator do
   :space_weather_table for atmospheric drag or :de_ephemeris for Sun and Moon positions.
   Any tide model in :forces or :additional_forces requires an explicit :context
   with a body-fixed frame provider.
-  The force models have their own gravitational parameter: a :mu_km3_s2 option is
-  refused with a `PropagationError` of kind `:unsupported_option`.
+  `:mu_km3_s2` is that of `propagate/3`; beside a model other than `[:twobody]` and
+  `[:twobody, :j2]` it is refused with a `PropagationError` of kind `:incompatible_options`.
   """
   @spec propagate_state(Analytic.state(), [number()], keyword()) ::
           {:ok, [Analytic.state()]} | {:error, Forces.PropagationError.t()}
@@ -690,6 +714,64 @@ defmodule Sidereon.Propagator do
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :propagate_covariance_with_context) |> Forces.decode()
   end
 
+  defmodule CovarianceEphemeris do
+    @moduledoc "The covariances of a propagation at its epochs and at any epoch between two of them."
+
+    alias Sidereon.Forces
+    alias Sidereon.NIF
+    alias Sidereon.Propagator
+
+    @enforce_keys [:handle, :nodes]
+    defstruct [:handle, :nodes]
+    @type t :: %__MODULE__{handle: reference(), nodes: [Propagator.covariance_node()]}
+
+    @doc """
+    Return the covariance at a TDB epoch in seconds since J2000.
+
+    Between two nodes the covariance is interpolated so that it stays positive
+    semidefinite. An epoch outside the nodes is refused.
+    """
+    @spec covariance_at(t(), number()) :: {:ok, [[float()]]} | {:error, Forces.PropagationError.t()}
+    def covariance_at(%__MODULE__{handle: handle}, epoch_tdb_seconds) do
+      with {:ok, epoch} <-
+             Numbers.finite_float(epoch_tdb_seconds, on_error: fn _ -> {:invalid_input, :epoch_tdb_seconds} end) do
+        NIF.covariance_ephemeris_at(handle, epoch)
+      end
+      |> Forces.decode()
+    end
+  end
+
+  @doc """
+  Propagate a covariance as `propagate_covariance/4` does and keep it for epochs in between.
+
+  Takes the options of `propagate_covariance/4`, and with `:context` a
+  `Sidereon.Propagator.PropagationContext` as in
+  `propagate_covariance_with_context/5`. `CovarianceEphemeris.covariance_at/2`
+  gives the covariance at an epoch between two of the requested ones.
+  """
+  @spec covariance_ephemeris(state(), [[number()]], [number()], keyword()) ::
+          {:ok, CovarianceEphemeris.t()} | {:error, Forces.PropagationError.t()}
+  @option_keys {[:context | @covariance_keys], error: :option_error}
+  def covariance_ephemeris({r, v}, covariance, epochs, opts \\ []) do
+    with :ok <- supported_options(opts, @force_model_keys),
+         {:ok, context} <- context_handle(opts[:context]),
+         {:ok, forces} <- native_force_tokens(Keyword.get(opts, :forces, [:twobody])),
+         {:ok, initial_epoch} <- opts |> state_epoch() |> decode_refusal(),
+         {:ok, options} <- opts |> covariance_options(forces) |> decode_refusal(),
+         {:ok, {handle, nodes}} <-
+           {initial_epoch, vec3(r), vec3(v)}
+           |> NIF.covariance_ephemeris(rows(covariance), Forces.floats(epochs), options, context)
+           |> Forces.decode() do
+      {:ok, %CovarianceEphemeris{handle: handle, nodes: nodes}}
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :covariance_ephemeris) |> Forces.decode()
+  end
+
+  defp context_handle(nil), do: {:ok, nil}
+  defp context_handle(%PropagationContext{handle: handle}), do: {:ok, handle}
+  defp context_handle(_other), do: Forces.decode({:error, {:invalid_option, :context}})
+
   @doc """
   Propagate an inertial state and covariance across a relative span in seconds.
   Use :forces for built-in gravity and perturbations, the step and error controls of
@@ -757,17 +839,19 @@ defmodule Sidereon.Propagator do
 
   defp builtin_propagation_options(opts, forces) do
     with {:ok, integration} <- integration_options(opts),
+         {:ok, mu} <- opts |> central_mu() |> decode_refusal(),
          {:ok, policy} <- opts |> space_weather_policy() |> decode_refusal() do
-      {:ok, builtin_options(opts, forces, Keyword.get(opts, :integrator, :dp54), integration, policy)}
+      {:ok, builtin_options(opts, {forces, mu}, Keyword.get(opts, :integrator, :dp54), integration, policy)}
     end
   end
 
-  defp builtin_options(opts, forces, integrator, integration, policy) do
+  defp builtin_options(opts, {forces, mu}, integrator, integration, policy) do
     drag = Keyword.get(opts, :drag)
     table = Keyword.get(opts, :space_weather_table)
 
     %{
       forces: forces,
+      mu_km3_s2: mu,
       integrator: integrator,
       integration: integration,
       drag: if(drag, do: drag_map(drag)),

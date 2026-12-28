@@ -42,9 +42,11 @@ defmodule Sidereon.GNSS.Staleness do
   alias Sidereon.GNSS.EphemerisSource
   alias Sidereon.GNSS.SP3
   alias Sidereon.GNSS.Time
+  alias Sidereon.GNSS.Time.Instant
   alias Sidereon.NIF
   alias Sidereon.NifCall
   alias Sidereon.Validation.Numbers
+  alias Sidereon.Validation.Terms
 
   defmodule Policy do
     @moduledoc """
@@ -183,6 +185,9 @@ defmodule Sidereon.GNSS.Staleness do
   @typedoc "An epoch as a `NaiveDateTime` or `{{y, m, d}, {h, min, s}}` tuple."
   @type epoch :: NaiveDateTime.t() | tuple()
 
+  @typedoc "An epoch in GPS time, or an instant with its own time scale."
+  @type ionex_epoch :: epoch() | DateTime.t() | Instant.t()
+
   @typedoc """
   A typed selection failure. `info` for `:beyond_staleness_cap` is a map with the
   requested/source epochs, the staleness, and the cap, all in J2000 seconds.
@@ -251,17 +256,19 @@ defmodule Sidereon.GNSS.Staleness do
   product within `policy`.
 
   `handles` is a list of parsed-IONEX references from
-  `Sidereon.GNSS.Ionosphere.parse_ionex/1` or `load_ionex/1`. The IONEX axis is
-  integer seconds, so `epoch` must be a whole-second epoch. Returns
-  `{:ok, %Sidereon.GNSS.Staleness.IonexSelection{}}` or `{:error, reason}`.
+  `Sidereon.GNSS.Ionosphere.parse_ionex/1` or `load_ionex/1`. A `NaiveDateTime` or a
+  `{{y, m, d}, {h, min, s}}` tuple is GPS time, and the second may have a fraction. A
+  `DateTime` and the instants `{:julian_date, scale, jd_whole, fraction}` and
+  `{:nanos, scale, nanoseconds}` of `Sidereon.GNSS.Time.Instant` keep their own scale.
+  Returns `{:ok, %Sidereon.GNSS.Staleness.IonexSelection{}}` or `{:error, reason}`.
   """
-  @spec select_ionex([reference()], epoch(), Policy.t()) ::
+  @spec select_ionex([reference()], ionex_epoch(), Policy.t()) ::
           {:ok, IonexSelection.t()} | {:error, term()}
   def select_ionex(handles, epoch, policy \\ Policy.default()) when is_list(handles) do
     with {:ok, cap_s} <- cap_s(policy),
-         {:ok, epoch_s} <- Time.epoch_to_j2000_seconds(epoch) do
+         {:ok, instant} <- ionex_instant(epoch) do
       handles
-      |> NIF.staleness_select_ionex(epoch_s, cap_s)
+      |> NIF.staleness_select_ionex(instant, nil, cap_s)
       |> decode_ionex_selection(handles)
     end
   rescue
@@ -273,19 +280,39 @@ defmodule Sidereon.GNSS.Staleness do
 
   See `select_ionex/3`; this is the range case.
   """
-  @spec select_ionex_over_range([reference()], epoch(), epoch(), Policy.t()) ::
+  @spec select_ionex_over_range([reference()], ionex_epoch(), ionex_epoch(), Policy.t()) ::
           {:ok, IonexSelection.t()} | {:error, term()}
   def select_ionex_over_range(handles, start_epoch, end_epoch, policy \\ Policy.default()) when is_list(handles) do
     with {:ok, cap_s} <- cap_s(policy),
-         {:ok, start_s} <- Time.epoch_to_j2000_seconds(start_epoch),
-         {:ok, end_s} <- Time.epoch_to_j2000_seconds(end_epoch) do
+         {:ok, first} <- ionex_instant(start_epoch),
+         {:ok, last} <- ionex_instant(end_epoch) do
       handles
-      |> NIF.staleness_select_ionex_over_range(start_s, end_s, cap_s)
+      |> NIF.staleness_select_ionex(first, last, cap_s)
       |> decode_ionex_selection(handles)
     end
   rescue
-    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :staleness_select_ionex_over_range)
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :staleness_select_ionex)
   end
+
+  defp ionex_instant({:nanos, _, _} = instant), do: stated_instant(instant)
+  defp ionex_instant({:julian_date, _, _, _} = instant), do: stated_instant(instant)
+  defp ionex_instant(%DateTime{} = instant), do: stated_instant(instant)
+
+  # A whole second is taken exactly, and another one from its calendar fields.
+  defp ionex_instant(epoch) do
+    case Time.epoch_to_j2000_seconds(epoch) do
+      {:ok, seconds} ->
+        Instant.from_j2000_seconds(:gpst, seconds)
+
+      {:error, _} = refusal ->
+        case Instant.from_calendar(:gpst, epoch) do
+          {:ok, _instant} = ok -> ok
+          {:error, _} -> refusal
+        end
+    end
+  end
+
+  defp stated_instant(instant), do: Terms.gnss_instant(instant, fn _ -> {:invalid_input, :epoch} end)
 
   defp cap_s(%Policy{max_staleness_s: cap_s}) when is_float(cap_s), do: {:ok, cap_s}
   defp cap_s(_policy), do: {:error, {:invalid_input, :policy}}

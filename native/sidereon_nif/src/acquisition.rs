@@ -3,9 +3,10 @@
 
 use rustler::{Encoder, Env, Term};
 use sidereon_core::acquisition::{
-    candidate_walk_step, catalog_source_action, product_request_target, resolve_product_redirect,
-    summarize_catalog_sources, AcquisitionFailure, AcquisitionFailureKind, CandidateAttempt,
-    CandidateWalkStep, CenterAbsenceReason, CenterIssueOutcome, CommonIssueError, CommonIssuePlan,
+    candidate_walk_step, catalog_source_action, is_retryable_product_status,
+    product_request_target, resolve_product_redirect, summarize_catalog_sources,
+    AcquisitionFailure, AcquisitionFailureKind, CandidateAttempt, CandidateWalkStep,
+    CenterAbsenceReason, CenterIssueOutcome, CommonIssueError, CommonIssuePlan,
     CommonIssueRequirement, CommonIssueStep, ProductRequestRefusal, ProductRequestTarget,
     ProductSourceAction, ProductSourceOutcome, ProductSourceSummary, TransportFailureKind,
 };
@@ -114,6 +115,12 @@ fn data_acquisition_failure_from_status(
     credentials_stated: bool,
 ) -> Option<&'static str> {
     AcquisitionFailureKind::from_status(status, credentials_stated).map(|kind| kind.code())
+}
+
+/// Whether another attempt at the same address can succeed after this HTTP status.
+#[rustler::nif]
+fn data_is_retryable_product_status(status: u16) -> bool {
+    is_retryable_product_status(status)
 }
 
 /// Whether this is the name of a kind of transport failure.

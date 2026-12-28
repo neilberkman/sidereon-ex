@@ -1,6 +1,7 @@
 defmodule Sidereon.PublicTidesBodiesTest do
   use ExUnit.Case, async: true
 
+  alias Sidereon.Tides.OceanLoading
   alias Sidereon.Tides.StationDisplacement
   alias Sidereon.Tides.StationTideConstants
   alias Sidereon.Tides.TideSystem
@@ -127,4 +128,66 @@ defmodule Sidereon.PublicTidesBodiesTest do
   defp finite_number?(_value), do: false
 
   defp norm({x, y, z}), do: :math.sqrt(x * x + y * y + z * z)
+
+  describe "ocean loading blocks" do
+    alias Sidereon.Tides
+
+    # The coefficients differ from each other, so that a changed place shows.
+    defp block(station) do
+      row = fn start -> for column <- 0..10, do: Float.round(start + column / 100_000, 5) end
+
+      %OceanLoading{
+        station: station,
+        amplitude_m: Enum.map([0.001, 0.002, 0.003], row),
+        phase_deg: [List.duplicate(-12.5, 11), List.duplicate(90.0, 11), List.duplicate(179.9, 11)],
+        comments: [{:before_station, "$$ made up"}, {{:before_row, 0}, "$$ at the first row"}]
+      }
+    end
+
+    test "read back as they were written" do
+      blocks = [block("ONSALA"), %{block("WTZR 1001") | comments: [{:after_rows, "$$ END"}]}]
+      assert {:ok, text} = OceanLoading.write_blq(blocks)
+      assert OceanLoading.parse_blq(text) == {:ok, blocks}
+      assert {:ok, one} = OceanLoading.write_blq(block("ONSALA"))
+      assert OceanLoading.parse_blq_block(one) == {:ok, block("ONSALA")}
+
+      assert {:error, {:station_tide, %{detail_variant: "multiple_blocks", found: 2}}} =
+               OceanLoading.parse_blq_block(text)
+    end
+
+    test "are the coefficients of a station displacement" do
+      epoch = %{year: 2026, month: 5, day: 13, hour: 3, minute: 0, second: 0.0}
+      position = %{position_ecef_m: @station}
+      opts = [solid_earth_tide: false, ocean_loading: block("ONSALA")]
+      assert {:ok, displacement} = Tides.station_displacement(position, epoch, opts)
+      assert displacement.ecef_m == displacement.ocean_loading_ecef_m
+      assert Enum.any?(displacement.ecef_m, &(&1 != 0.0))
+    end
+
+    test "are refused where they would not read back" do
+      block = block("ONSALA")
+
+      for {change, detail} <- [
+            {%{station: ""}, "empty_station"},
+            {%{station: "$$ X"}, "station_reads_as_comment"},
+            {%{comments: [{:before_station, "no comment"}]}, "not_a_comment_line"}
+          ] do
+        assert {:error, {:station_tide, %{variant: "blq_write", detail_variant: ^detail}}} =
+                 OceanLoading.write_blq(struct!(block, change))
+      end
+
+      for {key, value} <- [
+            station: nil,
+            amplitude_m: [[1.0]],
+            phase_deg: List.duplicate(List.duplicate("1", 11), 3),
+            comments: [{{:before_row, 6}, "$$"}]
+          ] do
+        assert OceanLoading.write_blq(Map.replace!(block, key, value)) == {:error, {:invalid_field, key}}
+      end
+
+      assert OceanLoading.write_blq([nil]) == {:error, {:invalid_field, :blocks}}
+      assert OceanLoading.parse_blq(<<255>>) == {:error, {:invalid_field, :text}}
+      assert {:error, {:station_tide, %{variant: "blq_parse"}}} = OceanLoading.parse_blq("$$ nothing\n")
+    end
+  end
 end

@@ -1452,6 +1452,25 @@ fn data_station_obs_filename_catalog_details<'a>(
 }
 
 #[rustler::nif]
+fn data_station_obs_url_catalog_details<'a>(
+    env: Env<'a>,
+    station: String,
+    year: i32,
+    month: i32,
+    day: i32,
+    sample: String,
+) -> Term<'a> {
+    let url = product_date(year, month, day)
+        .and_then(|date| data::station_obs_url(&station, date, &sample));
+    encode_result_with_catalog_details(env, url, |env, url| url.encode(env))
+}
+
+#[rustler::nif]
+fn data_station_obs_protocol() -> &'static str {
+    data::station_obs_protocol().as_str()
+}
+
+#[rustler::nif]
 #[allow(clippy::too_many_arguments)]
 fn data_latest_ultra_issue_catalog_details<'a>(
     env: Env<'a>,

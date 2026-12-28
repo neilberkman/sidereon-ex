@@ -398,7 +398,7 @@ fn station_displacement_result(
 }
 
 #[derive(Debug, Clone, rustler::NifMap)]
-struct TideErrorFields {
+pub(crate) struct TideErrorFields {
     variant: String,
     field: Option<String>,
     kind: Option<String>,

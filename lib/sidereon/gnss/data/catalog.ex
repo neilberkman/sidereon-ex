@@ -271,6 +271,23 @@ defmodule Sidereon.GNSS.Data.Catalog do
   end
 
   @doc """
+  Return the archive address of a station observation file, with the diagnostics of
+  `station_obs_filename/3`. `station_obs_protocol/0` is the protocol of the archive.
+  """
+  @spec station_obs_url(String.t(), Date.t() | tuple(), String.t()) ::
+          {:ok, String.t()} | {:error, CatalogError.t() | term()}
+  def station_obs_url(station, date, sample) do
+    with {:ok, {year, month, day}} <- date_parts(date) do
+      NIF.data_station_obs_url_catalog_details(station, year, month, day, sample)
+      |> preserve_catalog_error()
+    end
+  end
+
+  @doc "The protocol of the archive of station observation files, such as `\"https\"`."
+  @spec station_obs_protocol() :: String.t()
+  def station_obs_protocol, do: NIF.data_station_obs_protocol()
+
+  @doc """
   Select the newest matching product in a readable archive listing, retaining
   any catalog diagnostics.
   """

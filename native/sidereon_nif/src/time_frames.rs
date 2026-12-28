@@ -67,7 +67,7 @@ impl TimeScalesInput {
     }
 }
 
-fn pole(pole: Option<(f64, f64)>) -> Result<PolarMotion, FrameTransformError> {
+pub(crate) fn pole(pole: Option<(f64, f64)>) -> Result<PolarMotion, FrameTransformError> {
     pole.map_or(Ok(PolarMotion::ZERO), |(xp, yp)| {
         PolarMotion::from_radians(xp, yp)
     })

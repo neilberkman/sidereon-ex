@@ -251,6 +251,30 @@ pub(crate) fn covariance_force_model_kind(forces: &[String]) -> NifResult<ForceM
     decode_force_model(forces, ForceSelectorMode::Display)
 }
 
+/// `model` with the central gravitational parameter of the caller. A composite has one in
+/// each of its models, which a single value does not state.
+pub(crate) fn with_central_mu(
+    model: ForceModelKind,
+    mu_km3_s2: Option<f64>,
+) -> NifResult<ForceModelKind> {
+    rustler::atoms! { incompatible_options, forces, mu_option = "mu_km3_s2" }
+    let Some(mu) = mu_km3_s2 else {
+        return Ok(model);
+    };
+    match model {
+        ForceModelKind::TwoBody { .. } => Ok(ForceModelKind::TwoBody { mu_km3_s2: mu }),
+        ForceModelKind::TwoBodyJ2 { re_km, j2, .. } => Ok(ForceModelKind::TwoBodyJ2 {
+            mu_km3_s2: mu,
+            re_km,
+            j2,
+        }),
+        ForceModelKind::Composite { .. } => Err(Error::Term(Box::new((
+            incompatible_options(),
+            vec![forces(), mu_option()],
+        )))),
+    }
+}
+
 fn validate_force_tokens(tokens: &[String]) -> NifResult<()> {
     for token in tokens {
         let known = if let Some((name, _)) = token.split_once(':') {

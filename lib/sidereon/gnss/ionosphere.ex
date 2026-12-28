@@ -66,6 +66,7 @@ defmodule Sidereon.GNSS.Ionosphere do
   alias Sidereon.GNSS.Ionosphere.TecGridSamples
   alias Sidereon.GNSS.Ionosphere.TecSample
   alias Sidereon.GNSS.Ionosphere.Warning
+  alias Sidereon.GNSS.Time.Instant
   alias Sidereon.GNSS.Time.RtklibEpoch
   alias Sidereon.NIF
   alias Sidereon.NifCall
@@ -206,6 +207,70 @@ defmodule Sidereon.GNSS.Ionosphere do
       {:ok, scale} -> Sidereon.GNSS.Time.scale_abbrev(scale)
       :error -> {:error, {:missing_field, :time_scale}}
     end
+  end
+
+  @typedoc "A broadcast ionosphere model with the coefficients of the navigation message."
+  @type broadcast_model :: {:klobuchar, map()} | {:galileo_nequick_g, map()}
+
+  @doc """
+  The group delay of a broadcast ionosphere model at an instant of any time scale.
+
+  `model` is `{:klobuchar, %{alpha: {..}, beta: {..}}}` or
+  `{:galileo_nequick_g, %{ai0: a0, ai1: a1, ai2: a2}}`, `receiver` the geodetic position
+  `{lat_deg, lon_deg, height_m}` and `direction` the `{azimuth_deg, elevation_deg}` of the
+  satellite. `instant` is an instant as `Sidereon.GNSS.Time.Instant` takes it: a
+  `NaiveDateTime` and a calendar tuple are UTC. Klobuchar's model reads the instant in GPS
+  time and Galileo's in Galileo time, whatever its scale is.
+
+  Returns `{:ok, delay_m}` (positive meters) or `{:error, reason}` as `klobuchar_delay/7`,
+  with `{:invalid_input, :instant}` for a term that is no instant.
+  """
+  @spec broadcast_delay(
+          broadcast_model(),
+          {number(), number(), number()},
+          {number(), number()},
+          Instant.input(),
+          number()
+        ) :: {:ok, float()} | {:error, term()}
+  def broadcast_delay(model, {lat_deg, lon_deg, height_m}, {azimuth_deg, elevation_deg}, instant, frequency_hz) do
+    with {:ok, model} <- broadcast_model(model),
+         {:ok, [lat, lon, height, azimuth, elevation, frequency]} <-
+           doubles(
+             lat_deg: lat_deg,
+             lon_deg: lon_deg,
+             height_m: height_m,
+             azimuth_deg: azimuth_deg,
+             elevation_deg: elevation_deg,
+             frequency_hz: frequency_hz
+           ),
+         {:ok, instant} <- Terms.gnss_instant(instant, fn _ -> {:invalid_input, :instant} end) do
+      delay_result(NIF.broadcast_ionosphere_delay(model, {lat, lon, height}, {azimuth, elevation}, instant, frequency))
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_ionosphere_delay)
+  end
+
+  defp broadcast_model({:klobuchar, params}) do
+    with {:ok, alpha, beta} <- klobuchar_coeffs(params), do: {:ok, {:klobuchar, alpha, beta}}
+  end
+
+  defp broadcast_model({:galileo_nequick_g, coeffs}) do
+    with {:ok, ai0, ai1, ai2} <- nequick_coeffs(coeffs), do: {:ok, {:galileo_nequick_g, ai0, ai1, ai2}}
+  end
+
+  defp broadcast_model(_other), do: {:error, {:invalid_input, :model}}
+
+  @doc """
+  The effective ionisation level of the Galileo broadcast coefficients at a modified dip
+  latitude in degrees, in solar flux units.
+
+  Coefficients that are all zero stand for no message, for which the level is 63.7.
+  """
+  @spec galileo_effective_ionisation_level(map(), number()) :: {:ok, float()} | {:error, term()}
+  def galileo_effective_ionisation_level(coeffs, modified_dip_latitude_deg) do
+    with {:ok, ai0, ai1, ai2} <- nequick_coeffs(coeffs),
+         {:ok, [latitude]} <- doubles(modified_dip_latitude_deg: modified_dip_latitude_deg),
+         do: {:ok, NIF.galileo_effective_ionisation_level({ai0, ai1, ai2}, latitude)}
   end
 
   @typedoc "Options of `nequick_g_stec/3` and `nequick_g_delay/4`."

@@ -391,7 +391,7 @@ impl From<IcgemSigmas> for Sigmas {
 }
 
 #[derive(NifMap)]
-struct Coefficient {
+pub(crate) struct Coefficient {
     degree: u16,
     order: u16,
     c: f64,
@@ -639,9 +639,78 @@ fn harmonic_gravity_equal(
 
 #[rustler::nif(schedule = "DirtyCpu")]
 fn harmonic_gravity_egm96_truncated(env: Env<'_>, degree: u16, order: u16) -> Term<'_> {
+    harmonic_gravity(
+        env,
+        SphericalHarmonicGravity::egm96_truncated(degree, order),
+    )
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn harmonic_gravity_earth_egm96_truncated(env: Env<'_>, degree: u16, order: u16) -> Term<'_> {
+    harmonic_gravity(
+        env,
+        SphericalHarmonicGravity::earth_egm96_truncated(degree, order),
+    )
+}
+
+/// The gravitational parameter, the reference radius, the degree, the order and the tide
+/// system of the caller's field.
+type FieldConstants = (f64, f64, u16, u16, TidalConvention);
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn harmonic_gravity_from_coefficients(
+    env: Env<'_>,
+    (mu_km3_s2, reference_radius_km, degree, order, tide): FieldConstants,
+    coefficients: Vec<(u16, u16, f64, f64)>,
+) -> Term<'_> {
+    let coefficients: Vec<_> = coefficients
+        .into_iter()
+        .map(|(degree, order, c, s)| SphericalHarmonicCoefficient {
+            degree,
+            order,
+            c,
+            s,
+        })
+        .collect();
+    harmonic_gravity(
+        env,
+        SphericalHarmonicGravity::from_normalized_coefficients(
+            mu_km3_s2,
+            reference_radius_km,
+            degree,
+            order,
+            &coefficients,
+            tide.into(),
+        ),
+    )
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn harmonic_gravity_from_table<'a>(
+    env: Env<'a>,
+    (mu_km3_s2, reference_radius_km, degree, order, tide): FieldConstants,
+    table: &str,
+) -> Term<'a> {
+    harmonic_gravity(
+        env,
+        SphericalHarmonicGravity::from_normalized_ascii_table(
+            mu_km3_s2,
+            reference_radius_km,
+            degree,
+            order,
+            table,
+            tide.into(),
+        ),
+    )
+}
+
+fn harmonic_gravity(
+    env: Env<'_>,
+    model: Result<SphericalHarmonicGravity, sidereon_core::astro::error::PropagationError>,
+) -> Term<'_> {
     force_result(
         env,
-        SphericalHarmonicGravity::egm96_truncated(degree, order)
+        model
             .map(Arc::new)
             .map(HarmonicGravity)
             .map(ResourceArc::new),

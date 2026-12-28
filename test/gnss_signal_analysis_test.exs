@@ -181,4 +181,32 @@ defmodule Sidereon.GNSSSignalAnalysisTest do
       assert_in_delta actual, expected, tolerance
     end
   end
+
+  test "a sum of weighted modulations and the Galileo E1 components" do
+    offsets = [0.0, 1.0e6, 6.1e6]
+    psd = fn modulation -> {:ok, _} = Analysis.psd_hz(modulation, offsets) end
+    boc = Analysis.boc_sine(1, 1)
+    assert psd.(Analysis.weighted([{1.0, boc}])) == psd.(boc)
+
+    {:ok, plus} = psd.(Analysis.cboc_6_1_1_over_11(:plus))
+    {:ok, minus} = psd.(Analysis.cboc_6_1_1_over_11(:minus))
+    {:ok, both} = psd.(Analysis.mboc_6_1_1_over_11())
+    refute plus == minus
+
+    for {{plus, minus}, both} <- plus |> Enum.zip(minus) |> Enum.zip(both) do
+      assert_in_delta (plus + minus) / 2, both, 1.0e-12 * max(both, 1.0e-9)
+    end
+
+    mean =
+      Analysis.weighted([
+        {0.5, Analysis.cboc_6_1_1_over_11(:plus)},
+        {0.5, Analysis.cboc_6_1_1_over_11(:minus)}
+      ])
+
+    assert {:ok, [_, _, _]} = psd.(mean)
+    assert {:ok, label} = Analysis.label(Analysis.cboc_6_1_1_over_11(:plus))
+    assert is_binary(label)
+    assert {:error, _reason} = Analysis.psd_hz(Analysis.weighted([{0.5, boc}]), offsets)
+    assert {:error, _reason} = Analysis.psd_hz(Analysis.weighted([{-1.0, boc}, {2.0, boc}]), offsets)
+  end
 end

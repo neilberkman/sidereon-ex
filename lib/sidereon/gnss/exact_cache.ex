@@ -225,6 +225,63 @@ defmodule Sidereon.GNSS.ExactCache do
     end
   end
 
+  @typedoc "The entry, the source and the SHA-256 digests and byte lengths that a commit record binds."
+  @type commit :: %{
+          entry_id: String.t(),
+          identity_sha256: String.t(),
+          distribution_source: String.t(),
+          product_sha256: String.t(),
+          product_byte_length: non_neg_integer(),
+          archive_sha256: String.t(),
+          archive_byte_length: non_neg_integer(),
+          provenance_sha256: String.t(),
+          provenance_byte_length: non_neg_integer()
+        }
+
+  @doc """
+  Builds the commit record of an entry, which makes it visible to readers.
+
+  A cache writes the record itself. This function and `verify_commit_record/6` are for a
+  store of another kind that keeps the same record. `entry_id` is the name of the entry of 32
+  lower-case hexadecimal digits.
+  """
+  @spec build_commit_record(ProductIdentity.t(), atom(), String.t(), binary(), binary(), binary()) ::
+          {:ok, binary()} | {:error, term()}
+  def build_commit_record(%ProductIdentity{} = identity, source, entry_id, product, archive, provenance) do
+    NIF.data_exact_cache_build_commit(
+      identity_fields(identity),
+      Atom.to_string(source),
+      entry_id,
+      product,
+      archive,
+      provenance
+    )
+  end
+
+  @doc """
+  Checks a commit record against the product, archive and provenance bytes of its entry.
+
+  A record of other bytes, another product or another source returns
+  `{:error, {:invalid_commit, detail}}`.
+  """
+  @spec verify_commit_record(ProductIdentity.t(), atom(), binary(), binary(), binary(), binary()) ::
+          {:ok, commit()} | {:error, term()}
+  def verify_commit_record(%ProductIdentity{} = identity, source, record, product, archive, provenance) do
+    NIF.data_exact_cache_verify_commit(
+      identity_fields(identity),
+      Atom.to_string(source),
+      record,
+      product,
+      archive,
+      provenance
+    )
+  end
+
+  @doc "The SHA-256 digest of a product identity, under which a cache keeps the product."
+  @spec identity_sha256(ProductIdentity.t()) :: {:ok, String.t()} | {:error, term()}
+  def identity_sha256(%ProductIdentity{} = identity),
+    do: identity |> identity_fields() |> NIF.data_exact_cache_identity_sha256()
+
   defp default_lock_timeout_ms, do: CoreDefaults.get(:downloads, :cache_lock_timeout_ms)
 
   @doc false

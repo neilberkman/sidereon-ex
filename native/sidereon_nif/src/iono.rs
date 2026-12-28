@@ -41,6 +41,7 @@ use rustler::{Decoder, Encoder, Env, Error, NifResult, ResourceArc, Term};
 use sidereon_core::astro::time::instant_from_whole_j2000_seconds;
 use sidereon_core::astro::time::model::{Instant, InstantRepr, TimeModelError, TimeScale};
 use sidereon_core::atmosphere::ionosphere::{
+    galileo_effective_ionisation_level as core_effective_ionisation_level,
     ionex_slant_delay_at_rtklib_epoch, ionex_slant_delay_results, ionex_slant_delay_with_policy,
     ionex_slant_delay_with_policy_at_rtklib_epoch, ionosphere_delay, klobuchar_native,
     nequick_g_delay_m_with_arithmetic, nequick_g_stec_tecu_with_arithmetic, GalileoNequickCoeffs,
@@ -1389,6 +1390,64 @@ fn galileo_nequick_g_delay(
         &model,
     )
     .map_err(crate::errors::invalid_input)
+}
+
+/// A broadcast ionosphere model with its coefficients.
+#[derive(rustler::NifTaggedEnum)]
+enum BroadcastModel {
+    Klobuchar((f64, f64, f64, f64), (f64, f64, f64, f64)),
+    GalileoNequickG(f64, f64, f64),
+}
+
+impl From<BroadcastModel> for IonoModel {
+    fn from(model: BroadcastModel) -> Self {
+        match model {
+            BroadcastModel::Klobuchar(alpha, beta) => Self::Klobuchar(KlobucharParams {
+                alpha: alpha.into(),
+                beta: beta.into(),
+            }),
+            BroadcastModel::GalileoNequickG(ai0, ai1, ai2) => {
+                Self::GalileoNequickG(GalileoNequickCoeffs { ai0, ai1, ai2 })
+            }
+        }
+    }
+}
+
+/// The delay of a broadcast model at an instant of any time scale. The receiver is latitude
+/// and longitude in degrees and the height in metres, and the line of sight azimuth and
+/// elevation in degrees.
+#[rustler::nif]
+fn broadcast_ionosphere_delay(
+    model: BroadcastModel,
+    (lat_deg, lon_deg, height_m): (f64, f64, f64),
+    (azimuth_deg, elevation_deg): (f64, f64),
+    instant: rustler::Term<'_>,
+    frequency_hz: f64,
+) -> NifResult<f64> {
+    let receiver = Wgs84Geodetic::new(lat_deg.to_radians(), lon_deg.to_radians(), height_m)
+        .map_err(crate::errors::invalid_input)?;
+    let instant = crate::time::decode_instant_term(instant)
+        .map_err(|(field, reason)| crate::errors::invalid_input(format!("{field} {reason}")))?;
+    ionosphere_delay(
+        receiver,
+        elevation_deg.to_radians(),
+        azimuth_deg.to_radians(),
+        instant,
+        frequency_hz,
+        &model.into(),
+    )
+    .map_err(crate::errors::invalid_input)
+}
+
+#[rustler::nif]
+fn galileo_effective_ionisation_level(
+    (ai0, ai1, ai2): (f64, f64, f64),
+    modified_dip_latitude_deg: f64,
+) -> f64 {
+    core_effective_ionisation_level(
+        &GalileoNequickCoeffs { ai0, ai1, ai2 },
+        modified_dip_latitude_deg,
+    )
 }
 
 /// Parse an IONEX byte buffer into a resource handle.

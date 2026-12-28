@@ -4,10 +4,11 @@ use crate::data::product_identity;
 use rustler::{Binary, Encoder, Env, NifMap, OwnedBinary, ResourceArc, Term};
 use sidereon_core::data::DistributionSource;
 use sidereon_core::exact_cache::{
-    prune_exact_cache, CommittedExactCacheEntry, ExactCacheError, ExactCacheFlight,
-    ExactCacheFlightRequest, ExactCacheFlightStep, ExactCacheGuard, ExactCacheOwner,
-    ExactCachePruneAction, ExactCachePruneError, ExactCachePruneItem, ExactCachePruneOptions,
-    ExactCachePruneReason, ExactCacheSingleFlightOptions, ExactProductCache,
+    build_commit_record, identity_sha256, prune_exact_cache, verify_commit_record,
+    CommittedExactCacheEntry, ExactCacheError, ExactCacheFlight, ExactCacheFlightRequest,
+    ExactCacheFlightStep, ExactCacheGuard, ExactCacheOwner, ExactCachePruneAction,
+    ExactCachePruneError, ExactCachePruneItem, ExactCachePruneOptions, ExactCachePruneReason,
+    ExactCacheSingleFlightOptions, ExactProductCache,
 };
 use std::path::Path;
 use std::sync::Mutex;
@@ -22,6 +23,7 @@ mod atoms {
         owner,
         wait,
         invalid_entry_id,
+        invalid_commit,
         no_limit,
         invalid_option,
         unsupported_platform,
@@ -509,4 +511,112 @@ pub fn data_exact_cache_prune<'a>(
         }
         Err(error) => encode_error(env, error),
     }
+}
+
+/// The digests and lengths that a commit record binds.
+#[derive(rustler::NifMap)]
+#[rustler(encode)]
+struct CommitTerm {
+    entry_id: String,
+    identity_sha256: String,
+    distribution_source: String,
+    product_sha256: String,
+    product_byte_length: u64,
+    archive_sha256: String,
+    archive_byte_length: u64,
+    provenance_sha256: String,
+    provenance_byte_length: u64,
+}
+
+fn identity_and_source(
+    fields: Vec<String>,
+    code: &str,
+) -> Result<(sidereon_core::data::ProductIdentity, DistributionSource), String> {
+    let source = source(code).ok_or_else(|| "unknown distribution source".to_string())?;
+    let identity = product_identity(fields).map_err(|error| error.to_string())?;
+    Ok((identity, source))
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn data_exact_cache_build_commit<'a>(
+    env: Env<'a>,
+    fields: Vec<String>,
+    source: String,
+    entry_id: String,
+    product: rustler::Binary<'a>,
+    archive: rustler::Binary<'a>,
+    provenance: rustler::Binary<'a>,
+) -> Term<'a> {
+    let (identity, source) = match identity_and_source(fields, &source) {
+        Ok(found) => found,
+        Err(error) => return encode_error(env, error),
+    };
+    match build_commit_record(
+        &identity,
+        source,
+        &entry_id,
+        &product,
+        &archive,
+        &provenance,
+    ) {
+        Ok(record) => (atoms::ok(), binary(env, &record)).encode(env),
+        Err(error) => commit_error(env, error),
+    }
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn data_exact_cache_verify_commit<'a>(
+    env: Env<'a>,
+    fields: Vec<String>,
+    source: String,
+    record: rustler::Binary<'a>,
+    product: rustler::Binary<'a>,
+    archive: rustler::Binary<'a>,
+    provenance: rustler::Binary<'a>,
+) -> Term<'a> {
+    let (identity, source) = match identity_and_source(fields, &source) {
+        Ok(found) => found,
+        Err(error) => return encode_error(env, error),
+    };
+    match verify_commit_record(&identity, source, &record, &product, &archive, &provenance) {
+        Ok(commit) => {
+            let digests = commit.digests;
+            (
+                atoms::ok(),
+                CommitTerm {
+                    entry_id: commit.entry_id,
+                    identity_sha256: digests.identity_sha256,
+                    distribution_source: digests.distribution_source,
+                    product_sha256: digests.product_sha256,
+                    product_byte_length: digests.product_byte_length,
+                    archive_sha256: digests.archive_sha256,
+                    archive_byte_length: digests.archive_byte_length,
+                    provenance_sha256: digests.provenance_sha256,
+                    provenance_byte_length: digests.provenance_byte_length,
+                },
+            )
+                .encode(env)
+        }
+        Err(error) => commit_error(env, error),
+    }
+}
+
+#[rustler::nif]
+fn data_exact_cache_identity_sha256(env: Env<'_>, fields: Vec<String>) -> Term<'_> {
+    let digest = product_identity(fields)
+        .map_err(ExactCacheError::from)
+        .and_then(|identity| identity_sha256(&identity));
+    match digest {
+        Ok(digest) => (atoms::ok(), digest).encode(env),
+        Err(error) => encode_error(env, error),
+    }
+}
+
+fn commit_error(env: Env<'_>, error: ExactCacheError) -> Term<'_> {
+    let reason = match error {
+        ExactCacheError::InvalidEntryId => atoms::invalid_entry_id().encode(env),
+        ExactCacheError::InvalidCommit(detail) => (atoms::invalid_commit(), detail).encode(env),
+        other => other.to_string().encode(env),
+    };
+    (atoms::error(), reason).encode(env)
 }

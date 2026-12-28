@@ -369,6 +369,7 @@ struct BuiltInPropagationOptions {
     drag: Option<crate::drag::DragParametersTerm>,
     space_weather: Option<ResourceArc<SpaceWeatherTableResource>>,
     space_weather_policy: Option<SpaceWeatherPolicyTerm>,
+    mu_km3_s2: Option<f64>,
 }
 
 impl BuiltInPropagationOptions {
@@ -384,7 +385,7 @@ impl BuiltInPropagationOptions {
     ) -> NifResult<StatePropagator> {
         Ok(StatePropagator {
             initial: decode_state(initial),
-            force_model,
+            force_model: crate::propagation::with_central_mu(force_model, self.mu_km3_s2)?,
             integrator: self.integrator.into(),
             options: self.integration.into(),
             drag: self

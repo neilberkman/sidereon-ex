@@ -75,12 +75,16 @@ defmodule Sidereon.Atmosphere do
   """
 
   alias Sidereon.CoreDefaults
+  alias Sidereon.NIF
+  alias Sidereon.NifCall
   alias Sidereon.SpaceWeather.ApHistory
   alias Sidereon.UtcDateTime
   alias Sidereon.Validation.Numbers
   alias Sidereon.Validation.OptionKeys
+  alias Sidereon.Validation.Terms
 
   @allowed_options [:f107, :f107a, :ap, :ap_array]
+  @model_options [:local_solar_time_h, :switches, :anomalous_oxygen]
   @max_altitude_km 1000.0
 
   @type position :: %{
@@ -144,8 +148,8 @@ defmodule Sidereon.Atmosphere do
   ## Returns
 
   `{:ok, %{density: kg_per_m3, temperature: kelvin}}` or `{:error, reason}`.
-  Latitudes outside `[-90, 90]` degrees or evaluations producing a negative
-  density or non-positive temperature return `{:error, {:nif_error, :out_of_domain}}`.
+  A latitude outside `[-90, 90]` degrees and an evaluation with a result that is not
+  finite return `{:error, {:nif_error, :out_of_domain}}`.
 
   ## Examples
 
@@ -170,6 +174,139 @@ defmodule Sidereon.Atmosphere do
            datetime_fields(datetime),
          {:ok, %{f107: f107, f107a: f107a, ap: ap, ap_array: ap_array}} <- validate_options(opts) do
       call_nif(lat, lon, alt, year, doy, seconds_of_day, f107, f107a, ap, ap_array)
+    end
+  end
+
+  @typedoc "Options of `nrlmsise00/3` beside those of `density/3`."
+  @type nrlmsise00_option ::
+          option()
+          | {:local_solar_time_h, number()}
+          | {:switches, [integer()]}
+          | {:anomalous_oxygen, boolean()}
+
+  @typedoc """
+  The number densities of the species in 1/m³, the total mass density in kg/m³ and the
+  temperatures in K.
+  """
+  @type composition :: %{
+          helium: float(),
+          atomic_oxygen: float(),
+          molecular_nitrogen: float(),
+          molecular_oxygen: float(),
+          argon: float(),
+          hydrogen: float(),
+          atomic_nitrogen: float(),
+          anomalous_oxygen: float(),
+          density: float(),
+          temperature: float(),
+          exospheric_temperature: float()
+        }
+
+  @doc """
+  Evaluate NRLMSISE-00 with every species and both temperatures.
+
+  Takes the arguments and options of `density/3`, and
+
+    * `:local_solar_time_h` - the local apparent solar time in hours. Without it the time
+      follows from the second of the day and the longitude, see `local_solar_time/2`.
+    * `:switches` - the 24 variation switches of the model in place of
+      `default_switches/0`. The first one selects metric units; with 0 the densities are
+      in 1/cm³ and g/cm³. Switch 9 (the first is number 0) reads the 3-hour Ap history
+      with -1, so it goes together with `:ap_array`: one of the two without the other
+      returns `{:error, {:option_requires, :switches, :ap_array}}` or
+      `{:error, {:incompatible_options, [:switches, :ap_array]}}`. Without `:switches`,
+      `:ap_array` sets switch 9 itself.
+    * `:anomalous_oxygen` - whether the total density contains the anomalous oxygen, as
+      drag needs it and `density/3` returns it (default: `true`). The number density of the
+      anomalous oxygen is returned either way.
+
+  Returns `{:ok, composition}` or `{:error, reason}` as `density/3` does.
+  """
+  @spec nrlmsise00(term(), term(), [nrlmsise00_option()]) :: {:ok, composition()} | {:error, term()}
+  def nrlmsise00(position, datetime, opts) do
+    with {:ok, place} <- validate_position(position),
+         {:ok, time} <- datetime_fields(datetime),
+         {:ok, indices} <- validate_options(opts, @allowed_options ++ @model_options),
+         {:ok, solar_time} <- solar_time_option(opts),
+         {:ok, switches} <- switches_option(opts, indices.ap_array),
+         {:ok, anomalous} <-
+           Terms.boolean(Keyword.get(opts, :anomalous_oxygen, true), fn _ -> {:invalid_option, :anomalous_oxygen} end) do
+      place
+      |> Map.merge(time)
+      |> Map.merge(indices)
+      |> Map.merge(%{local_solar_time_h: solar_time, switches: switches, anomalous_oxygen: anomalous})
+      |> evaluate()
+    end
+  end
+
+  @doc "The 24 variation switches that `density/3` evaluates the model with, without an Ap history."
+  @spec default_switches() :: [integer()]
+  def default_switches, do: NIF.atmosphere_metric_switches()
+
+  @doc "The local solar time in hours at a second of the UTC day and an east longitude in degrees."
+  @spec local_solar_time(number(), number()) :: {:ok, float()} | {:error, {:invalid_field, atom(), term()}}
+  def local_solar_time(seconds_of_day, longitude) do
+    with {:ok, seconds} <-
+           Numbers.finite_float(seconds_of_day,
+             on_error: fn _ -> {:invalid_field, :seconds_of_day, seconds_of_day} end
+           ),
+         {:ok, degrees} <-
+           Numbers.finite_float(longitude, on_error: fn _ -> {:invalid_field, :longitude, longitude} end),
+         do: {:ok, NIF.atmosphere_local_solar_time(seconds, degrees)}
+  end
+
+  defp evaluate(input) do
+    case NIF.atmosphere_nrlmsise00(input) do
+      {[he, o, n2, o2, ar, density, h, n, anomalous], {exospheric, temperature}} ->
+        {:ok,
+         %{
+           helium: he,
+           atomic_oxygen: o,
+           molecular_nitrogen: n2,
+           molecular_oxygen: o2,
+           argon: ar,
+           hydrogen: h,
+           atomic_nitrogen: n,
+           anomalous_oxygen: anomalous,
+           density: density,
+           temperature: temperature,
+           exospheric_temperature: exospheric
+         }}
+
+      {:error, reason} ->
+        {:error, {:nif_error, reason}}
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :atmosphere_nrlmsise00, :nif_error)
+  end
+
+  defp solar_time_option(opts) do
+    case Keyword.get(opts, :local_solar_time_h) do
+      nil -> {:ok, nil}
+      value -> Numbers.finite_float(value, on_error: fn _ -> {:invalid_option, :local_solar_time_h} end)
+    end
+  end
+
+  defp switches_option(opts, ap_array) do
+    case {Keyword.get(opts, :switches), ap_array} do
+      {nil, nil} -> {:ok, default_switches()}
+      {nil, _history} -> {:ok, List.replace_at(default_switches(), 9, -1)}
+      {switches, _history} -> stated_switches(switches, ap_array)
+    end
+  end
+
+  defp stated_switches(switches, ap_array) do
+    if is_list(switches) and not List.improper?(switches) and length(switches) == 24 and
+         Enum.all?(switches, &match?({:ok, _}, Numbers.integer(&1, :i32))) do
+      reads_history = Enum.at(switches, 9) < 0 and rem(Enum.at(switches, 9), 2) != 0
+
+      cond do
+        reads_history and ap_array == nil -> {:error, {:option_requires, :switches, :ap_array}}
+        not reads_history and ap_array != nil -> {:error, {:incompatible_options, [:switches, :ap_array]}}
+        true -> {:ok, switches}
+      end
+    else
+      {:error, {:invalid_option, :switches}}
     end
   end
 
@@ -279,9 +416,11 @@ defmodule Sidereon.Atmosphere do
     hour in 0..23 and minute in 0..59 and second >= 0 and second < 60
   end
 
-  defp validate_options(opts) when is_list(opts) do
+  defp validate_options(opts, allowed \\ @allowed_options)
+
+  defp validate_options(opts, allowed) when is_list(opts) do
     if Keyword.keyword?(opts) do
-      with {:ok, opts} <- stated_options(opts),
+      with {:ok, opts} <- stated_options(opts, allowed),
            {:ok, f107} <- required_index(opts, :f107),
            {:ok, f107a} <- required_index(opts, :f107a),
            {:ok, ap} <- required_index(opts, :ap),
@@ -293,10 +432,10 @@ defmodule Sidereon.Atmosphere do
     end
   end
 
-  defp validate_options(_opts), do: {:error, {:invalid_option, :opts}}
+  defp validate_options(_opts, _allowed), do: {:error, {:invalid_option, :opts}}
 
-  defp stated_options(opts) do
-    with {:unknown, key} <- OptionKeys.only(opts, @allowed_options), do: {:error, {:invalid_option, key}}
+  defp stated_options(opts, allowed) do
+    with {:unknown, key} <- OptionKeys.only(opts, allowed), do: {:error, {:invalid_option, key}}
   end
 
   defp required_index(opts, key) do
