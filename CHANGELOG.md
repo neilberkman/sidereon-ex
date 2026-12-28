@@ -86,7 +86,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   error in the entry of each satellite, and `{:ok, []}` without satellites. Match the
   error of the call.
   `Sidereon.Astro.Almanac.lunar_solar_eclipses/2` and `lunar_solar_eclipses_jd/3` find no
-  eclipse in such a window. They could return one whose maximum is at that instant.
+  eclipse in a window with equal ends. They could return one whose maximum is at that
+  instant.
 - `Sidereon.GNSS.SP3.merge/2` refuses `:outlier_reject` with `combine: :mean` or
   `:median`, where it had no effect, with `{:error, {:invalid_option, :outlier_reject}}`.
   Leave it out, or state `combine: :precedence`.
