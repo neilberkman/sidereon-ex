@@ -368,7 +368,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   solves of observation files did. The functions of `Sidereon.GNSS.Positioning`,
   `Sidereon.GNSS.StaticPositioning` and `Sidereon.GNSS.QC` did not, so that a call without
   options was off by up to tens of metres. State `ionosphere: false, troposphere: false`
-  for the old result, in particular for pseudoranges that are free of these delays.
+  for the old position, in particular for pseudoranges that are free of these delays. The
+  same two options restore it for `solve_with_fallback/5` and for `Sidereon.GNSS.SBAS`. A
+  source without coefficients of the ionosphere returns an error without them, see below.
   `solve_broadcast/6` of `Sidereon.GNSS.SBAS` corrected the ionosphere only with a grid; it
   takes the coefficients of the navigation product without one. `Sidereon.GNSS.DGNSS` still
   applies neither, because the difference removes them, and precise positioning is as before.
@@ -430,7 +432,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `Sidereon.GNSS.Positioning.solve_rtklib/4`, whose error is a `RtklibSppError`.
 - Galileo takes NeQuick-G by default where the source or `:galileo_nequick` gives its
   coefficients, `galileo_ionosphere: :broadcast`, in place of the GPS Klobuchar model. State
-  `galileo_ionosphere: :gps_klobuchar` for the old result. `:nequick_g` requires the
+  `galileo_ionosphere: :gps_klobuchar` for the old result, also for the solves of
+  observation files, whose position moves by a metre or two with Galileo alone and by some
+  decimetres among other systems. `:nequick_g` requires the
   coefficients over every source, no longer over broadcast ephemerides alone. QZSS and
   NavIC take the coefficients of their own messages.
 - The coefficients of BeiDou go into the model of its interface document, with its own
@@ -618,6 +622,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   midnight another record could be chosen. `Sidereon.GNSS.Positioning.solve_rtklib/4` and
   the selection policy `:rtklib_nearest_reference` order the records as RTKLIB does, as
   before.
+- The examples of the README, the guides and the notebooks run. Several called functions
+  that the package does not have, such as `Sidereon.Conjunction.find/3`, and the notebooks
+  solved SP3 positions without a word on the ionosphere.
 - `Sidereon.EclipseSeason.constellation_seasons_serial/4` and
   `constellation_seasons_parallel/4` take a satellite without an attitude law, as documented:
   it has its eclipse seasons and no turns. They raised `ArgumentError`.

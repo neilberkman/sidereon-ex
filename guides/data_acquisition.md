@@ -72,7 +72,8 @@ Build products through the catalog wrappers and fetch them to the GNSS cache:
 {:ok, sp3_path} = Sidereon.GNSS.Data.fetch(sp3_product)
 {:ok, sp3} = Sidereon.GNSS.SP3.load(sp3_path)
 
-{:ok, ionex_path} = Sidereon.GNSS.Data.fetch_ionex(:cod_rap, ~D[2026-06-13])
+# The final maps of CODE. Those of `:cod_rap` are published for recent days alone.
+{:ok, ionex_path} = Sidereon.GNSS.Data.fetch_ionex(:cod, ~D[2026-06-13])
 {:ok, ionex} = Sidereon.GNSS.Ionosphere.load_ionex(ionex_path)
 
 {:ok, nav_product} = Sidereon.GNSS.Data.mgex_nav(:igs, ~D[2020-06-25])
@@ -429,12 +430,17 @@ policy options are forwarded unchanged, including guarded cell precedence:
     combine: :precedence,
     min_agree: 1,
     precedence_scope: :cell,
-    outlier_reject: [position_m: 0.5, clock_ns: 5.0]
+    outlier_reject: [position_m: 0.5, clock_ns: 5.0],
+    asserted_frame_label_sets: [["IGS20", "IGc20"]]
   )
 
 prediction = Sidereon.GNSS.SP3.prediction_summary(merged_sp3)
 prediction.observed_through
 ```
+
+The products of these centers name their reference frame differently, `IGS20` and `IGc20`.
+A merge refuses such inputs unless `:asserted_frame_label_sets` states that the labels mean
+the same frame.
 
 The centers are listed in precedence order, those with the finer spacing first. A
 900 s center listed before 300 s ones supplies every third cell, and the product

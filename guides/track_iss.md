@@ -48,22 +48,15 @@ end
 
 ## Real-Time Tracking
 
-Start a tracker that updates every second:
+Update the position every second:
 
 ```elixir
-{:ok, tracker} = Sidereon.Tracker.start_link(iss, interval_ms: 1000)
-Sidereon.Tracker.subscribe(tracker)
-
-# Receive 5 updates
 for _ <- 1..5 do
-  receive do
-    {:sidereon_tracker, _pid, state} ->
-      geo = state.geodetic
-      IO.puts("#{state.time} | #{Float.round(geo.latitude, 2)}°N, #{Float.round(geo.longitude, 2)}°E | #{Float.round(geo.altitude_km, 1)} km")
-  end
+  now = DateTime.utc_now()
+  {:ok, geo} = Sidereon.geodetic(iss, now)
+  IO.puts("#{now} | #{Float.round(geo.latitude, 2)}°N, #{Float.round(geo.longitude, 2)}°E | #{Float.round(geo.altitude_km, 1)} km")
+  Process.sleep(1000)
 end
-
-Sidereon.Tracker.stop(tracker)
 ```
 
 ## Predict Passes
@@ -74,7 +67,7 @@ Find when the ISS will be visible from your location:
 now = DateTime.utc_now()
 tomorrow = DateTime.add(now, 86400, :second)
 
-passes = Sidereon.Passes.predict(iss, station, now, tomorrow, min_elevation: 10.0)
+{:ok, passes} = Sidereon.Passes.predict(iss, station, now, tomorrow, min_elevation: 10.0)
 
 for pass <- passes do
   duration = DateTime.diff(pass.set, pass.rise)

@@ -41,15 +41,19 @@ Sidereon supports multiple methods for Pc calculation:
 
 ## Catalog Screening
 
-When managing a constellation, you need to screen thousands of pairs for potential risk. `Sidereon.Screening` provides tools for catalog-scale analysis.
+When managing a constellation, you need to screen thousands of pairs for potential risk. `Sidereon.Conjunction.screen_states/2` takes the state vectors of all objects at one epoch,
+and `Sidereon.Conjunction.screen_tca_catalog_parallel/5` searches a time window with the
+element sets.
 
 ```elixir
-# objects is a list of maps with :r, :v, :cov, and :hard_body_radius_km
-results = Sidereon.Screening.screen_catalog(objects, miss_threshold_km: 10.0)
+# objects is a list of maps with :position_km, :velocity_km_s, :covariance_km2 and
+# :hard_body_radius_km
+{:ok, pairs} = Sidereon.Conjunction.screen_states(objects, miss_threshold_km: 10.0)
 
-# results is sorted by decreasing Pc
-for res <- results do
-  IO.puts("Risk: #{res.collision.pc} | Miss: #{res.candidate.miss_km} km")
+# The pairs are sorted by decreasing Pc. A pair without a probability has the reason in
+# :error.
+for %{collision: %{pc: pc}} = pair <- pairs do
+  IO.puts("Risk: #{pc} | Miss: #{pair.miss_km} km")
 end
 ```
 

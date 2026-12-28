@@ -81,7 +81,8 @@ The SP3 product below is embedded so the cell runs offline; in practice you woul
 load one with `Sidereon.GNSS.SP3.load/1`.
 
 ```elixir
-# GPS L1 pseudoranges (meters) for the satellites in view at the epoch.
+# GPS L1 pseudoranges (meters), one per satellite in view, computed without a delay of the
+# atmosphere.
 observations = [
   {"G08", 23_825_519.8},
   {"G10", 22_717_690.1},
@@ -254,6 +255,8 @@ EOF
 
 {:ok, solution} =
   Sidereon.GNSS.Positioning.solve(sp3, observations, ~N[2020-06-24 12:00:00],
+    ionosphere: false,
+    troposphere: false,
     initial_guess: [4_500_000.0, 500_000.0, 4_500_000.0, 0.0]
   )
 
@@ -264,6 +267,11 @@ EOF
   used_sats: solution.used_sats
 }
 ```
+
+A measured pseudorange holds the delays of the ionosphere and the troposphere, and a
+solve corrects both by default. Leave out `ionosphere: false` and `troposphere: false`
+for it. An SP3 product has no coefficients for the ionosphere: state `:klobuchar_alpha`
+and `:klobuchar_beta` from the navigation message of the day.
 
 ## Screen a conjunction and compute collision probability
 

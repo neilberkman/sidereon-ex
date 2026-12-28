@@ -210,7 +210,8 @@ and a precise-ephemeris product and it returns a least-squares fix with ECEF and
 geodetic positions plus geometry diagnostics.
 
 ```elixir
-# GPS L1 pseudoranges (meters) for the satellites in view at the epoch.
+# GPS L1 pseudoranges (meters) for the satellites in view at the epoch, computed without
+# a delay of the atmosphere.
 observations = [
   {"G08", 23_825_519.8},
   {"G10", 22_717_690.1},
@@ -225,6 +226,8 @@ observations = [
 with {:ok, sp3} <- Sidereon.GNSS.SP3.parse(sp3_data),
      {:ok, solution} <-
        Sidereon.GNSS.Positioning.solve(sp3, observations, ~N[2020-06-24 12:00:00],
+         ionosphere: false,
+         troposphere: false,
          initial_guess: [4_500_000.0, 500_000.0, 4_500_000.0, 0.0]) do
   solution.position     # %{x_m, y_m, z_m} ITRF/IGS ECEF meters
   solution.geodetic     # %{lat_rad, lon_rad, height_m}
@@ -233,6 +236,12 @@ with {:ok, sp3} <- Sidereon.GNSS.SP3.parse(sp3_data),
   solution.used_sats    # satellites that contributed to the fix
 end
 ```
+
+A measured pseudorange holds the delays of the ionosphere and the troposphere, and a
+solve corrects both by default. A navigation product brings the coefficients of the
+ionosphere. An SP3 product has none, and the solve returns
+`{:error, :missing_klobuchar_coefficients}` without them: state `:klobuchar_alpha` and
+`:klobuchar_beta` from the navigation message of the day.
 
 `Sidereon.GNSS.RTK` and the PPP and DGNSS solvers follow the same pattern:
 observations and a product in, a typed solution out.
@@ -255,14 +264,26 @@ variances; unit weights on metre-scale residuals make `fault_detected`
 saturate near 100%:
 
 ```elixir
+# {satellite, elevation in degrees}
 entries = [
-  %{satellite_id: "G01", elevation_deg: 72.0},
-  %{satellite_id: "G02", elevation_deg: 42.0},
-  %{satellite_id: "G03", elevation_deg: 35.0}
+  {"G01", 72.0},
+  {"G02", 42.0},
+  {"G03", 35.0},
+  {"G04", 58.0},
+  {"G05", 21.0},
+  {"G06", 15.0}
 ]
 
-weights = Sidereon.GNSS.QC.weight_vector(entries, a_m: 0.8, b_m: 0.8)
-Sidereon.GNSS.QC.raim(input, weights: weights)
+# The satellites of a solution and their post-fit residuals in meters.
+input =
+  Sidereon.GNSS.QC.RaimInput.new(
+    ["G01", "G02", "G03", "G04", "G05", "G06"],
+    [0.4, -0.9, 1.1, -0.3, 1.6, -1.9]
+  )
+
+weights = Sidereon.GNSS.QC.weight_vector(entries, a: 0.8, b: 0.8)
+raim = Sidereon.GNSS.QC.raim(input, weights: weights)
+raim.fault_detected
 ```
 
 Use `Sidereon.GNSS.ARAIM.Geometry.from_az_el_deg/3` with
