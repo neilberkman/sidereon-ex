@@ -145,6 +145,57 @@ defmodule Sidereon.PhaseBApiTest do
     assert dcb.info.records > 0
   end
 
+  test "options of a CODE DCB file state the pair, the year and the month" do
+    path = Path.join(@core_fixtures, "bias/P1C1_RINEX.DCB")
+    source = File.read!(path)
+    stated = [pair: {"P1", "C1"}, year: 2026, month: 6]
+
+    for {read, input} <- [
+          {&Bias.load_code_dcb/2, path},
+          {&Bias.load_code_dcb_lossy/2, path},
+          {&Bias.parse_code_dcb/2, source},
+          {&Bias.parse_code_dcb_lossy/2, source}
+        ] do
+      for key <- Keyword.keys(stated) do
+        assert read.(input, Keyword.delete(stated, key)) == {:error, {:missing_field, key}}
+        assert read.(input, Keyword.put(stated, key, :other)) == {:error, {:invalid_option, key}}
+      end
+
+      assert read.(input, time_scale: :gpst) == {:error, {:missing_field, :pair}}
+      assert elem(read.(input, stated), 0) == :ok
+    end
+
+    assert {:ok, bias} = Bias.load_code_dcb(path, stated)
+    # The records name the observables by their RINEX codes.
+    assert [%{obs1: "C1W", obs2: "C1C"} | _] = Bias.records(bias)
+  end
+
+  test "a bias lookup takes the time scale of the product unless one is stated" do
+    source = File.read!(Path.join(@core_fixtures, "bias/P1C1_RINEX.DCB"))
+    epoch = ~N[2026-06-15 00:00:00]
+    options = [pair: {"P1", "C1"}, year: 2026, month: 6]
+
+    for scale <- ["GPST", "GST", "UTC"] do
+      assert {:ok, bias} = Bias.parse_code_dcb(source, [time_scale: scale] ++ options)
+      assert bias.info.time_scale == scale
+      lookup = &Bias.code_dsb(bias, "G01", "C1W", "C1C", epoch, &1)
+
+      assert {:ok, value, _records} = Bias.code_dsb(bias, "G01", "C1W", "C1C", epoch)
+      assert {:ok, ^value, _records} = lookup.(scale)
+      assert lookup.("TT") == {:error, {:unsupported_scale, scale, "TT"}}
+    end
+
+    # The same for an OSB product, whose scale is GPST.
+    {:ok, bias} =
+      Bias.load_bias_sinex(Path.join(@core_fixtures, "bias/COD0OPSFIN_20261330000_01D_01D_OSB.BIA.gz"))
+
+    noon = ~N[2026-05-13 12:00:00]
+    assert Bias.code_osb(bias, "G01", "C1C", noon) == Bias.code_osb(bias, "G01", "C1C", noon, :gpst)
+
+    assert Bias.code_osb(bias, "G01", "C1C", noon, :utc) ==
+             {:error, {:unsupported_scale, "GPST", "UTC"}}
+  end
+
   test "bias SINEX header-layout failures and lenient notices retain typed details" do
     compressed =
       File.read!(Path.join(@core_fixtures, "bias/COD0OPSFIN_20261330000_01D_01D_OSB.BIA.gz"))

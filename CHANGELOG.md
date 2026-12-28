@@ -24,6 +24,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `Sidereon.GNSS.Velocity.solve/5` refuses `:carrier_hz` with
   `{:error, {:invalid_option, :carrier_hz}}` where it has no effect, also when it states
   GPS L1: with range rates and beside `:carrier_hz_by_sat`.
+- The readers of CODE DCB files in `Sidereon.GNSS.Bias` need `:pair`, `:year` and `:month`
+  as soon as an option about the content of the file is stated. A missing pair was taken as
+  P1-C1. One that is missing returns `{:error, {:missing_field, key}}`, and a value that is
+  no pair, year or month `{:error, {:invalid_option, key}}`. Without options the title of
+  the file still states them.
+- `Sidereon.GNSS.Bias.code_osb/5` and `code_dsb/6` read the epoch in the time scale of the
+  product when no scale is stated. They assumed GPS time, and refused every epoch of a
+  product in another scale. A stated scale other than that of the product is still refused.
 
 ### Fixed
 

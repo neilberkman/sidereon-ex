@@ -135,7 +135,9 @@ defmodule Sidereon.GNSS.Bias do
           | {:estimate_count_mismatch, non_neg_integer(), non_neg_integer()}
           | {:other, String.t()}
   @type error_reason ::
-          {:invalid_input, String.t(), String.t()}
+          {:missing_field, :pair | :year | :month}
+          | {:invalid_option, atom()}
+          | {:invalid_input, String.t(), String.t()}
           | :invalid_epoch
           | {:unknown_observable, String.t()}
           | {:unsupported_version, String.t()}
@@ -180,26 +182,49 @@ defmodule Sidereon.GNSS.Bias do
   @option_keys [:policy]
   def parse_bias_sinex_lossy(bytes, opts \\ []), do: load_lossy(:bias_parse_sinex_lossy, [bytes, policy(opts)])
 
+  @doc """
+  Read a CODE DCB file.
+
+  Without options the observable pair and the month are read from the title of the
+  file, and a file whose title does not state them gives
+  `{:error, :missing_dcb_metadata}`. To state them, give all three of:
+
+    * `:pair` - the two observables whose difference the file holds, such as
+      `{"P1", "C1"}`
+    * `:year`, `:month` - the month of the file
+
+  and, if needed, `:time_scale` (default `"GPST"`) and `:receiver_system`. One of the
+  three that is missing gives `{:error, {:missing_field, key}}`. No pair is assumed: the
+  file itself does not tell a P1-C1 bias from another one.
+  """
   @spec load_code_dcb(Path.t(), keyword()) :: {:ok, Set.t()} | {:error, error_reason()}
   @option_keys @load_code_dcb_keys
-  def load_code_dcb(path, opts \\ []), do: load_resource(:bias_load_code_dcb, [path, dcb_options(opts), policy(opts)])
+  def load_code_dcb(path, opts \\ []) do
+    with {:ok, options} <- dcb_options(opts), do: load_resource(:bias_load_code_dcb, [path, options, policy(opts)])
+  end
 
+  @doc "Read a CODE DCB file and skip the rows that cannot be read. Options as in `load_code_dcb/2`."
   @spec load_code_dcb_lossy(Path.t(), keyword()) ::
           {:ok, Set.t(), map()} | {:error, error_reason()}
   @option_keys @load_code_dcb_keys
-  def load_code_dcb_lossy(path, opts \\ []),
-    do: load_lossy(:bias_load_code_dcb_lossy, [path, dcb_options(opts), policy(opts)])
+  def load_code_dcb_lossy(path, opts \\ []) do
+    with {:ok, options} <- dcb_options(opts), do: load_lossy(:bias_load_code_dcb_lossy, [path, options, policy(opts)])
+  end
 
+  @doc "Read the text of a CODE DCB file. Options as in `load_code_dcb/2`."
   @spec parse_code_dcb(binary(), keyword()) :: {:ok, Set.t()} | {:error, error_reason()}
   @option_keys @load_code_dcb_keys
-  def parse_code_dcb(bytes, opts \\ []),
-    do: load_resource(:bias_parse_code_dcb, [bytes, dcb_options(opts), policy(opts)])
+  def parse_code_dcb(bytes, opts \\ []) do
+    with {:ok, options} <- dcb_options(opts), do: load_resource(:bias_parse_code_dcb, [bytes, options, policy(opts)])
+  end
 
+  @doc "Read the text of a CODE DCB file and skip the rows that cannot be read. Options as in `load_code_dcb/2`."
   @spec parse_code_dcb_lossy(binary(), keyword()) ::
           {:ok, Set.t(), map()} | {:error, error_reason()}
   @option_keys @load_code_dcb_keys
-  def parse_code_dcb_lossy(bytes, opts \\ []),
-    do: load_lossy(:bias_parse_code_dcb_lossy, [bytes, dcb_options(opts), policy(opts)])
+  def parse_code_dcb_lossy(bytes, opts \\ []) do
+    with {:ok, options} <- dcb_options(opts), do: load_lossy(:bias_parse_code_dcb_lossy, [bytes, options, policy(opts)])
+  end
 
   @doc "Write a set as Bias-SINEX text, refusing source rows that are not UTF-8."
   @spec write_bias_sinex(Set.t()) :: {:ok, String.t()} | {:error, error_reason()}
@@ -257,11 +282,13 @@ defmodule Sidereon.GNSS.Bias do
   end
 
   @doc """
-  Satellite code OSB in seconds for `obs` at `epoch`, on the time scale
-  `scale` (default `"GPST"`); see the module documentation for the result.
+  Satellite code OSB in seconds for `obs` at `epoch`.
+
+  `epoch` is a date and time of the time scale `scale`, or of the product's own
+  scale without it. See the module documentation for the result.
   """
-  @spec code_osb(Set.t(), String.t(), String.t(), NaiveDateTime.t() | tuple(), String.t() | atom()) :: lookup()
-  def code_osb(%Set{handle: handle}, satellite_id, obs, epoch, scale \\ "GPST") do
+  @spec code_osb(Set.t(), String.t(), String.t(), NaiveDateTime.t() | tuple(), String.t() | atom() | nil) :: lookup()
+  def code_osb(%Set{handle: handle}, satellite_id, obs, epoch, scale \\ nil) do
     with {:ok, epoch_s} <- Time.epoch_to_j2000_seconds_fractional(epoch) do
       NIF.bias_code_osb(handle, satellite_id, obs, epoch_s, scale_name(scale))
     end
@@ -270,8 +297,10 @@ defmodule Sidereon.GNSS.Bias do
   end
 
   @doc """
-  Satellite code DSB `obs1 - obs2` in seconds at `epoch`, on the time scale
-  `scale` (default `"GPST"`); see the module documentation for the result.
+  Satellite code DSB `obs1 - obs2` in seconds at `epoch`.
+
+  `epoch` is a date and time of the time scale `scale`, or of the product's own
+  scale without it. See the module documentation for the result.
   """
   @spec code_dsb(
           Set.t(),
@@ -279,9 +308,9 @@ defmodule Sidereon.GNSS.Bias do
           String.t(),
           String.t(),
           NaiveDateTime.t() | tuple(),
-          String.t() | atom()
+          String.t() | atom() | nil
         ) :: lookup()
-  def code_dsb(%Set{handle: handle}, satellite_id, obs1, obs2, epoch, scale \\ "GPST") do
+  def code_dsb(%Set{handle: handle}, satellite_id, obs1, obs2, epoch, scale \\ nil) do
     with {:ok, epoch_s} <- Time.epoch_to_j2000_seconds_fractional(epoch) do
       NIF.bias_code_dsb(handle, satellite_id, obs1, obs2, epoch_s, scale_name(scale))
     end
@@ -294,10 +323,9 @@ defmodule Sidereon.GNSS.Bias do
   def load_code_dcb!(path, opts \\ []), do: bang(load_code_dcb(path, opts))
   def parse_code_dcb!(bytes, opts \\ []), do: bang(parse_code_dcb(bytes, opts))
 
-  def code_osb!(set, satellite_id, obs, epoch, scale \\ "GPST"),
-    do: bang(code_osb(set, satellite_id, obs, epoch, scale))
+  def code_osb!(set, satellite_id, obs, epoch, scale \\ nil), do: bang(code_osb(set, satellite_id, obs, epoch, scale))
 
-  def code_dsb!(set, satellite_id, obs1, obs2, epoch, scale \\ "GPST"),
+  def code_dsb!(set, satellite_id, obs1, obs2, epoch, scale \\ nil),
     do: bang(code_dsb(set, satellite_id, obs1, obs2, epoch, scale))
 
   defp load_resource(fun, args) do
@@ -342,20 +370,31 @@ defmodule Sidereon.GNSS.Bias do
     end
   end
 
+  # Without options the core reads the month and the pair from the title of the file.
   defp dcb_options(opts) do
-    opts = Keyword.delete(opts, :policy)
+    if Keyword.delete(opts, :policy) == [] do
+      {:ok, nil}
+    else
+      with {:ok, {obs1, obs2}} <- dcb_option(opts, :pair, &match?({a, b} when is_binary(a) and is_binary(b), &1)),
+           {:ok, year} <- dcb_option(opts, :year, &is_integer/1),
+           {:ok, month} <- dcb_option(opts, :month, &(&1 in 1..12)) do
+        {:ok,
+         %{
+           obs1: obs1,
+           obs2: obs2,
+           year: year,
+           month: month,
+           time_scale: scale_name(Keyword.get(opts, :time_scale, "GPST")),
+           receiver_system: system_letter(Keyword.get(opts, :receiver_system))
+         }}
+      end
+    end
+  end
 
-    if opts != [] do
-      {obs1, obs2} = Keyword.get(opts, :pair, {"C1C", "C2W"})
-
-      %{
-        obs1: obs1,
-        obs2: obs2,
-        year: Keyword.fetch!(opts, :year),
-        month: Keyword.fetch!(opts, :month),
-        time_scale: scale_name(Keyword.get(opts, :time_scale, "GPST")),
-        receiver_system: system_letter(Keyword.get(opts, :receiver_system))
-      }
+  defp dcb_option(opts, key, valid?) do
+    case Keyword.fetch(opts, key) do
+      {:ok, value} -> if valid?.(value), do: {:ok, value}, else: {:error, {:invalid_option, key}}
+      :error -> {:error, {:missing_field, key}}
     end
   end
 
@@ -397,6 +436,7 @@ defmodule Sidereon.GNSS.Bias do
   defp mode_atom("relative"), do: :relative
   defp mode_atom("unspecified"), do: :unspecified
 
+  defp scale_name(nil), do: nil
   defp scale_name(scale) when is_atom(scale), do: scale |> Atom.to_string() |> String.upcase()
   defp scale_name(scale) when is_binary(scale), do: String.upcase(scale)
 
