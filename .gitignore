@@ -38,3 +38,8 @@ native/sidereon_nif/.cargo/config.toml
 
 # Local planning artifacts (do not commit)
 /_planning/
+
+# What Mix and Hex keep for a user when their folders are set to the project.
+/.hex/
+/.mix/
+/.tmp/
