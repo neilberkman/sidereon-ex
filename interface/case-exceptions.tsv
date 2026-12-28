@@ -1,0 +1,42 @@
+case	what	reason
+bias.phase_osb_other_scale_refused	run	Not available yet: the lookup of a phase bias.
+bias.phase_osb_unknown_satellite	run	Not available yet: the lookup of a phase bias.
+bias.phase_osb_with_carrier	run	Not available yet: the lookup of a phase bias.
+dop.line_not_unit	error.field	The error says that the geometry is invalid, not which of its inputs.
+frames.gcrs_to_itrs_before_table	error	Not available yet: an own reason for a time outside the table of UT1; the conversion is refused as invalid input.
+frames.gcrs_to_itrs_not_finite	error.field	A float in Elixir is always finite, so the call raises an ArgumentError, which does not name the argument.
+frames.sidereal_time_2018	run	Not available yet: the sidereal time with the built-in table of UT1, and the apparent one.
+nmea.write_gga_latitude_out_of_range	error.field	The error names the coordinate, not which of the two.
+propagation.state_stated_mu	values	Not available yet: a gravitational parameter of the caller in a propagation, which is refused as an unsupported option.
+relative.state_zero_chief	error.field	The error does not name the state that has no orbital frame.
+sgp4.at_utc_time	position_km	The time is split into day and fraction at midnight, not at noon as in the engine, which moves the state by less than 1e-10 km.
+sgp4.at_utc_time	velocity_km_s	The time is split into day and fraction at midnight, not at noon as in the engine, which moves the state by less than 1e-10 km.
+sp3.merge_other_system	values	Not available yet: a merged product without epochs, which is refused with :missing_coverage.
+sp3.read_defaults	agency	Not available yet: the header of an SP3 product and its number of skipped records.
+sp3.read_defaults	coordinate_system	Not available yet: the header of an SP3 product and its number of skipped records.
+sp3.read_defaults	epoch_interval_s	Not available yet: the header of an SP3 product and its number of skipped records.
+sp3.read_defaults	skipped_records	Not available yet: the header of an SP3 product and its number of skipped records.
+spp.assembled_defaults	residual_rms_m	Not available yet: the RMS of the residuals of a position solution; the solution holds the residuals.
+spp.assembled_weather_robust	residual_rms_m	Not available yet: the RMS of the residuals of a position solution; the solution holds the residuals.
+spp.rinex_defaults	residual_rms_m	Not available yet: the RMS of the residuals of a position solution; the solution holds the residuals.
+spp.rinex_galileo_nequick	residual_rms_m	Not available yet: the RMS of the residuals of a position solution; the solution holds the residuals.
+spp.rinex_rtklib_troposphere	residual_rms_m	Not available yet: the RMS of the residuals of a position solution; the solution holds the residuals.
+spp.rinex_weather_robust	residual_rms_m	Not available yet: the RMS of the residuals of a position solution; the solution holds the residuals.
+spp.rows_beidou_gps_coefficients	residual_rms_m	Not available yet: the RMS of the residuals of a position solution; the solution holds the residuals.
+spp.rows_beidou_own_coefficients	residual_rms_m	Not available yet: the RMS of the residuals of a position solution; the solution holds the residuals.
+spp.rows_beidou_set_of_product	residual_rms_m	Not available yet: the RMS of the residuals of a position solution; the solution holds the residuals.
+spp.rows_beidou_stated_over_product	residual_rms_m	Not available yet: the RMS of the residuals of a position solution; the solution holds the residuals.
+spp.rows_galileo_nequick	values	Not available yet: stated NeQuick-G coefficients in a solve over broadcast ephemerides, which uses those of the navigation product.
+spp.rows_gps	residual_rms_m	Not available yet: the RMS of the residuals of a position solution; the solution holds the residuals.
+spp.rows_not_finite	values	A float in Elixir is always finite, so a pseudorange that is not a number is refused and not listed as rejected.
+spp.rows_robust	residual_rms_m	Not available yet: the RMS of the residuals of a position solution; the solution holds the residuals.
+spp.rows_two_systems	residual_rms_m	Not available yet: the RMS of the residuals of a position solution; the solution holds the residuals.
+spp.rows_uncorrected	residual_rms_m	Not available yet: the RMS of the residuals of a position solution; the solution holds the residuals.
+spp.rows_weather	residual_rms_m	Not available yet: the RMS of the residuals of a position solution; the solution holds the residuals.
+time.from_week_bdt	run	Not available yet: the instant of a week and the seconds of the week.
+time.from_week_gpst	run	Not available yet: the instant of a week and the seconds of the week.
+time.from_week_tow_not_finite	run	Not available yet: the instant of a week and the seconds of the week.
+time.week_of_bdt	run	Not available yet: the week and the seconds of the week of an instant.
+time.week_of_gpst	run	Not available yet: the week and the seconds of the week of an instant.
+time.week_of_gst	run	Not available yet: the week and the seconds of the week of an instant.
+time.week_of_utc	run	Not available yet: the week and the seconds of the week of an instant.
