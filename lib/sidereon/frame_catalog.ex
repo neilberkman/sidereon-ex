@@ -318,6 +318,20 @@ defmodule Sidereon.FrameCatalog do
     end
   end
 
+  @doc "The Helmert parameters from `from` to `to` at a decimal year, with their rates applied."
+  @spec parameters_at(TerrestrialFrame.t(), TerrestrialFrame.t(), number()) ::
+          {:ok, HelmertParameters.t()} | {:error, error_reason()}
+  def parameters_at(from, to, epoch_year) do
+    with {:ok, from} <- validate_frame_label(from),
+         {:ok, to} <- validate_frame_label(to),
+         {:ok, epoch_year} <- Numbers.finite_float(epoch_year, on_error: fn _ -> {:invalid_input, :epoch_year} end) do
+      case NIF.frame_catalog_parameters_at(from, to, epoch_year) do
+        {:ok, parameters} -> {:ok, struct!(HelmertParameters, parameters)}
+        {:error, reason} -> {:error, error(reason)}
+      end
+    end
+  end
+
   @doc "Propagate a station position from one decimal-year epoch to another."
   @spec propagate_position(Sidereon.vec3(), Sidereon.vec3(), number(), number()) ::
           {:ok, Sidereon.vec3()} | {:error, error_reason()}

@@ -17,7 +17,10 @@ defmodule Sidereon.GNSS.Time do
   caller supplied it in (typically GPS time for these models).
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.CoreDefaults
+  alias Sidereon.EOP
   alias Sidereon.EOP.TimeScales
   alias Sidereon.EOP.TimeTables
   alias Sidereon.GNSS.Ionosphere.CivilFields
@@ -29,7 +32,7 @@ defmodule Sidereon.GNSS.Time do
   # multi-system catalog work; GLONASST (like UTC) is leap-second-based.
   alias Sidereon.Iers2010EarthOrientationProvider.FrameTransformError
   alias Sidereon.NIF
-  alias Sidereon.Validation.Numbers
+  alias Sidereon.Validation.{Numbers, Terms}
 
   @time_scales %{
     utc: "UTC",
@@ -205,12 +208,20 @@ defmodule Sidereon.GNSS.Time do
   TAI minus UTC for a list of UTC calendar dates.
 
   Each date is `{year, month, day}` and each result delegates to the same core
-  functions as `leap_seconds/3`.
+  functions as `leap_seconds/3`. An entry that is no date of the calendar is
+  `{:error, {:invalid_date, index}}`.
   """
-  @spec leap_seconds_batch([{integer(), integer(), integer()}]) :: [float()]
+  @spec leap_seconds_batch([{integer(), integer(), integer()}]) ::
+          [float()] | {:error, {:invalid_date, non_neg_integer()}}
   def leap_seconds_batch(dates) when is_list(dates) do
-    NIF.leap_seconds_batch(dates)
+    case Enum.find_index(dates, &(not date?(&1))) do
+      nil -> NIF.leap_seconds_batch(dates)
+      index -> {:error, {:invalid_date, index}}
+    end
   end
+
+  defp date?({_year, _month, _day} = date), do: match?({:ok, _}, civil_date(date))
+  defp date?(_other), do: false
 
   @doc """
   Provenance and coverage of the embedded leap-second table.
@@ -287,8 +298,9 @@ defmodule Sidereon.GNSS.Time do
     * `{:invalid_epoch_field, field, value}` - a `year`, `month`, `day`, `hour`
       or `minute` that is not an integer, or a `second` that is not a number,
     * `{:value_out_of_range, field, value}` - one of the first five outside the
-      signed 32-bit range the core takes, or an integer `second` larger in
-      magnitude than the largest finite double,
+      signed 32-bit range the core takes, a month outside 1 to 12, a day that the
+      month does not have, or an integer `second` larger in magnitude than the
+      largest finite double,
     * `:bad_epoch` - a value that is neither a `NaiveDateTime` nor a
       `{{year, month, day}, {hour, minute, second}}` tuple.
   """
@@ -454,7 +466,8 @@ defmodule Sidereon.GNSS.Time do
   # after checking each against the parameter the core takes it as.
   @doc false
   def civil_fields(%NaiveDateTime{} = ndt) do
-    with :ok <- CivilFields.calendar(ndt) do
+    with :ok <- CivilFields.calendar(ndt),
+         :ok <- CivilFields.date(ndt.year, ndt.month, ndt.day) do
       {micro, _precision} = ndt.microsecond
       {:ok, {ndt.year, ndt.month, ndt.day, ndt.hour, ndt.minute, ndt.second + micro / 1_000_000.0}}
     end
@@ -462,6 +475,7 @@ defmodule Sidereon.GNSS.Time do
 
   def civil_fields({{year, month, day}, {hour, minute, second}} = epoch) do
     with :ok <- CivilFields.calendar(epoch),
+         :ok <- CivilFields.date(year, month, day),
          {:ok, second} <- float_second(second) do
       {:ok, {year, month, day, hour, minute, second}}
     end
@@ -610,13 +624,176 @@ defmodule Sidereon.GNSS.Time do
     Sidereon.EOP.time_scales_from_tt_split_validated(jd_whole, tt_fraction, validity)
   end
 
+  @doc """
+  The time scales of an instant, with UT1 from a table.
+
+  `time` is a `DateTime`, a `NaiveDateTime` or a civil tuple in UTC, an instant in any scale
+  (see `Sidereon.GNSS.Time.Instant`), or a Unix time `{:unix_second, count}`,
+  `{:unix_microsecond, count}` or `{:unix_nanosecond, count}`.
+
+  ## Options
+
+    * `:tables` - a `Sidereon.EOP.TimeTables`; the built-in tables without it.
+    * `:validity` - `:strict` (default) refuses an instant outside the UT1 table,
+      `:permissive` uses the long-term UT1 there and names the side in `:degraded`.
+  """
+  @spec time_scales_at(DateTime.t() | NaiveDateTime.t() | tuple(), keyword()) ::
+          {:ok, %{time_scales: TimeScales.t(), degraded: :before_coverage | :after_coverage | nil}}
+          | {:error, FrameTransformError.t() | {:invalid_option, atom()}}
+  @option_keys [:tables, :validity]
+  def time_scales_at(time, opts \\ []) do
+    with {:ok, tables} <- tables_option(opts),
+         {:ok, validity} <- EOP.validity_option(opts),
+         {:ok, time} <- time_term(time) do
+      case NIF.time_scales_at(time, tables, validity) do
+        {:ok, {scales, side}} -> {:ok, %{time_scales: struct!(TimeScales, scales), degraded: side}}
+        {:error, details} -> {:error, struct!(FrameTransformError, details)}
+      end
+    end
+  end
+
+  @doc """
+  Check a TT Julian date against the UT1 table before a computation.
+
+  Returns `{:ok, nil}` inside the table. Outside it `:strict` returns an error of kind
+  `:ut1_outside_coverage` and `:permissive` `{:ok, :before_coverage}` or
+  `{:ok, :after_coverage}`. The options are those of `time_scales_at/2`.
+  """
+  @spec check_ut1_coverage(number(), keyword()) ::
+          {:ok, :before_coverage | :after_coverage | nil}
+          | {:error, FrameTransformError.t() | {:invalid_option, atom()} | {:invalid_input, :jd_tt}}
+  @option_keys [:tables, :validity]
+  def check_ut1_coverage(jd_tt, opts \\ []) do
+    with {:ok, tables} <- tables_option(opts),
+         {:ok, validity} <- EOP.validity_option(opts),
+         {:ok, jd_tt} <- finite(jd_tt, :jd_tt) do
+      with {:error, details} <- NIF.check_ut1_coverage_at(jd_tt, tables, validity),
+           do: {:error, struct!(FrameTransformError, details)}
+    end
+  end
+
+  defp tables_option(opts) do
+    case Keyword.get(opts, :tables) do
+      nil -> {:ok, nil}
+      %TimeTables{handle: handle} -> {:ok, handle}
+      _other -> {:error, {:invalid_option, :tables}}
+    end
+  end
+
+  defp time_term({unit, count}) when unit in [:unix_second, :unix_microsecond, :unix_nanosecond] do
+    with {:ok, count} <- Numbers.integer(count, :i128, on_error: fn _ -> not_a_time() end), do: {:ok, {unit, count}}
+  end
+
+  # A leap second and a fraction of a microsecond are kept in the fields.
+  defp time_term({{_, _, _} = date, {hour, minute, second}}) when is_float(second),
+    do: time_term({:utc_civil, elem(date, 0), elem(date, 1), elem(date, 2), hour, minute, second})
+
+  defp time_term(time) when is_struct(time) or tuple_size(time) == 2,
+    do: Terms.utc_datetime_nif_tuple(time, fn _ -> not_a_time() end)
+
+  defp time_term(time) when is_tuple(time), do: Terms.gnss_instant(time, fn _ -> not_a_time() end)
+  defp time_term(_time), do: {:error, not_a_time()}
+
+  defp not_a_time do
+    %FrameTransformError{
+      kind: :invalid_input,
+      detail: %{field: "time", reason: "is not an instant"},
+      message: "time is not an instant"
+    }
+  end
+
+  @doc "Convert a TT Julian date to TCG."
+  @spec tt_to_tcg_jd(number()) :: float() | {:error, {:invalid_input, :jd}}
+  def tt_to_tcg_jd(jd), do: coordinate_scale_jd("TT", "TCG", jd)
+
+  @doc "Convert a TCG Julian date to TT."
+  @spec tcg_to_tt_jd(number()) :: float() | {:error, {:invalid_input, :jd}}
+  def tcg_to_tt_jd(jd), do: coordinate_scale_jd("TCG", "TT", jd)
+
+  @doc "Convert a TDB Julian date to TCB."
+  @spec tdb_to_tcb_jd(number()) :: float() | {:error, {:invalid_input, :jd}}
+  def tdb_to_tcb_jd(jd), do: coordinate_scale_jd("TDB", "TCB", jd)
+
+  @doc "Convert a TCB Julian date to TDB."
+  @spec tcb_to_tdb_jd(number()) :: float() | {:error, {:invalid_input, :jd}}
+  def tcb_to_tdb_jd(jd), do: coordinate_scale_jd("TCB", "TDB", jd)
+
+  defp coordinate_scale_jd(from, to, jd) do
+    with {:ok, jd} <- finite(jd, :jd), do: NIF.coordinate_scale_jd(from, to, jd)
+  end
+
+  @doc "Add seconds to a Julian date in two parts; the fraction of the result is in `[0, 1)`."
+  @spec julian_date_add_seconds(jd_parts(), number()) :: {:ok, {float(), float()}} | {:error, {:invalid_input, atom()}}
+  def julian_date_add_seconds(date, seconds) do
+    with {:ok, date} <- jd_pair(date, :julian_date),
+         {:ok, seconds} <- finite(seconds, :seconds),
+         do: {:ok, NIF.julian_date_add_seconds(date, seconds)}
+  end
+
+  @doc "The seconds from the Julian date `earlier` to `later`, both in two parts."
+  @spec seconds_between_julian_dates(jd_parts(), jd_parts()) :: {:ok, float()} | {:error, {:invalid_input, atom()}}
+  def seconds_between_julian_dates(later, earlier) do
+    with {:ok, later} <- jd_pair(later, :later),
+         {:ok, earlier} <- jd_pair(earlier, :earlier),
+         do: {:ok, NIF.seconds_between_julian_dates(later, earlier)}
+  end
+
+  @doc "The calendar time of a Julian date in two parts, as `{{year, month, day}, {hour, minute, second}}`."
+  @spec civil_from_julian_date(jd_parts()) ::
+          {:ok, {{integer(), 1..12, 1..31}, {0..23, 0..59, float()}}} | {:error, {:invalid_input, atom()}}
+  def civil_from_julian_date(date) do
+    with {:ok, date} <- jd_pair(date, :julian_date), do: {:ok, NIF.civil_from_julian_date(date)}
+  end
+
+  @doc "The calendar time of whole seconds since the J2000 epoch, without a leap second."
+  @spec civil_from_j2000_seconds(integer()) ::
+          {:ok, {{integer(), 1..12, 1..31}, {0..23, 0..59, 0..59}}} | {:error, {:invalid_input, :seconds}}
+  def civil_from_j2000_seconds(seconds) do
+    with {:ok, seconds} <- Numbers.integer(seconds, :i64, on_error: fn _ -> {:invalid_input, :seconds} end),
+         do: {:ok, NIF.civil_from_j2000_seconds(seconds)}
+  end
+
+  @doc "The Julian day number of a calendar date. A month or a day that the calendar does not have is refused."
+  @spec julian_day_number(integer(), integer(), integer()) :: {:ok, integer()} | {:error, {:invalid_input, atom()}}
+  def julian_day_number(year, month, day) do
+    with {:ok, {year, month, day}} <- civil_date({year, month, day}),
+         do: {:ok, NIF.civil_julian_day_number(year, month, day)}
+  end
+
+  @doc "The calendar date of a Julian day number."
+  @spec civil_from_julian_day_number(integer()) ::
+          {:ok, {integer(), 1..12, 1..31}} | {:error, {:invalid_input, :julian_day_number}}
+  def civil_from_julian_day_number(number) do
+    with {:ok, number} <- Numbers.integer(number, :i64, on_error: fn _ -> {:invalid_input, :julian_day_number} end),
+         do: {:ok, NIF.civil_from_julian_day_number(number)}
+  end
+
+  @doc """
+  Whether the epoch label `label_s` states the instant `time_s`, both in seconds since J2000.
+
+  `time_s` counts in `scale`. The label agrees if it is that count, or the same instant in
+  GPS time, UTC, BeiDou time or TAI, within 0.1 ms. TDB, TCG and TCB differ from TT by a
+  value that changes, and agree within 0.01 s, 2 s and 45 s. Without a scale `time_s` can
+  be in any of the four, or in GLONASS time.
+  """
+  @spec label_states_time?(number(), number(), time_scale() | nil) :: {:ok, boolean()} | {:error, term()}
+  def label_states_time?(label_s, time_s, scale \\ nil) do
+    with {:ok, label_s} <- finite(label_s, :label_s),
+         {:ok, time_s} <- finite(time_s, :time_s),
+         {:ok, scale} <- if(is_nil(scale), do: {:ok, nil}, else: scale_abbrev(scale)),
+         do: {:ok, NIF.time_label_states_time(label_s, time_s, scale)}
+  end
+
+  defp jd_pair(date, field), do: Numbers.finite_pair(date, on_error: fn _ -> {:invalid_input, field} end)
+
+  defp finite(value, field), do: Numbers.finite_float(value, on_error: fn _ -> {:invalid_input, field} end)
+
   defp finite_epoch(epoch), do: Numbers.finite_float(epoch, on_error: fn _ -> {:invalid_input, :epoch} end)
 
-  # The core takes the date in 32-bit integers.
   defp civil_date({year, month, day}) do
-    with {:ok, _} <- Numbers.integer(year, :i32, on_error: fn _ -> {:invalid_input, :year} end),
-         {:ok, _} <- Numbers.integer(month, :i32, on_error: fn _ -> {:invalid_input, :month} end),
-         {:ok, _} <- Numbers.integer(day, :i32, on_error: fn _ -> {:invalid_input, :day} end),
-         do: {:ok, {year, month, day}}
+    case CivilFields.date(year, month, day) do
+      :ok -> {:ok, {year, month, day}}
+      {:error, {_kind, field, _value}} -> {:error, {:invalid_input, field}}
+    end
   end
 end

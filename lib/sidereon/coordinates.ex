@@ -5,7 +5,10 @@ defmodule Sidereon.Coordinates do
   Supports:
   - TEME → GCRS coordinate conversion with committed oracle fixtures
   - GCRS → ITRS (Earth-fixed / ECEF)
-  - ITRS → GCRS
+  - ITRS → GCRS, and GCRS → TEME
+  - The rotations between GCRS, ITRS and the mean and true equator of date, with a
+    stated pole and rule for UT1
+  - Mean and apparent sidereal time
   - ITRS → Geodetic (WGS84 lat/lon/alt)
   - Geodetic → ITRS
   - Topocentric (azimuth/elevation/range) from a ground station
@@ -22,7 +25,7 @@ defmodule Sidereon.Coordinates do
   alias Sidereon.Iers2010EarthOrientationProvider.FrameTransformError
   alias Sidereon.NIF
   alias Sidereon.UtcDateTime
-  alias Sidereon.Validation.{Numbers, Terms}
+  alias Sidereon.Validation.{Numbers, OptionKeys, Terms}
 
   @type vec3 :: {number(), number(), number()}
   @type state :: %{position: vec3(), velocity: vec3()}
@@ -357,6 +360,181 @@ defmodule Sidereon.Coordinates do
       end
     end
   end
+
+  @typedoc """
+  The instant of a frame conversion: a `Sidereon.EOP.TimeScales`, or anything
+  `Sidereon.GNSS.Time.time_scales_at/2` takes, with the built-in tables.
+  """
+  @type frame_time :: TimeScales.t() | DateTime.t() | NaiveDateTime.t() | tuple()
+  @type frame :: :gcrs | :itrs | :mean_of_date | :true_of_date
+  @type side :: :before_coverage | :after_coverage | nil
+  @type frame_error :: FrameTransformError.t() | {:invalid_option, atom()} | {:unsupported_option, atom()}
+
+  @doc """
+  The rotation from one frame to another at an instant, as three rows.
+
+  The pairs are `:gcrs` and `:itrs`, `:gcrs` and `:mean_of_date`, both in either direction,
+  `:mean_of_date` to `:itrs`, and `:gcrs` to `:true_of_date`; any other pair is
+  `{:error, {:unsupported_rotation, from, to}}`.
+
+  ## Options
+
+    * `:polar_motion` - `{xp_rad, yp_rad}`; without it the pole is at zero. Only a rotation
+      from or to `:itrs` takes it.
+    * `:validity` - `:strict` (default) refuses an instant outside the UT1 table with an
+      error of kind `:ut1_outside_coverage`, `:permissive` uses the
+      long-term UT1 there.
+
+  Returns `{:ok, %{matrix: rows, degraded: side}}`, where `side` is that of the table the
+  result departs from, or `nil`.
+  """
+  @spec rotation_matrix(frame(), frame(), frame_time(), keyword()) ::
+          {:ok, %{matrix: [Sidereon.Bodies.vector()], degraded: side()}}
+          | {:error, frame_error() | {:unsupported_rotation, term(), term()}}
+  @option_keys [:polar_motion, :validity]
+  def rotation_matrix(from, to, time, opts \\ [])
+
+  def rotation_matrix(from, to, time, opts) when is_atom(from) and is_atom(to) do
+    with :ok <- if(:itrs in [from, to], do: :ok, else: OptionKeys.idle(opts, [:polar_motion], :unsupported_option)),
+         {:ok, scales, pole, validity} <- frame_inputs(time, opts) do
+      case NIF.frame_rotation(scales, from, to, pole, validity) do
+        {:error, {:unsupported_rotation, _, _}} = error -> error
+        result -> with_side(result, &%{matrix: &1})
+      end
+    end
+  end
+
+  def rotation_matrix(from, to, _time, _opts), do: {:error, {:unsupported_rotation, from, to}}
+
+  @doc """
+  Convert a position in kilometres from `:gcrs` to `:itrs` or back.
+
+  Takes the options of `rotation_matrix/4`, and `:skyfield_compat` (default `false`) for the
+  direction to `:itrs`, see `gcrs_to_itrs/3`.
+
+  Returns `{:ok, %{position_km: position, degraded: side}}`.
+  """
+  @spec convert_position(vec3(), :gcrs | :itrs, :gcrs | :itrs, frame_time(), keyword()) ::
+          {:ok, %{position_km: Sidereon.Bodies.vector(), degraded: side()}}
+          | {:error, frame_error() | {:unsupported_rotation, term(), term()}}
+  @option_keys [:polar_motion, :skyfield_compat, :validity]
+  def convert_position(position_km, from, to, time, opts \\ [])
+
+  def convert_position(position_km, from, to, time, opts) when {from, to} in [{:gcrs, :itrs}, {:itrs, :gcrs}] do
+    with :ok <- if(to == :itrs, do: :ok, else: OptionKeys.idle(opts, [:skyfield_compat], :unsupported_option)),
+         {:ok, compat} <- compat_option(opts),
+         {:ok, position} <- vector(position_km, "position_km"),
+         {:ok, scales, pole, validity} <- frame_inputs(time, opts) do
+      NIF.frame_position(scales, to == :itrs, position, pole, compat, validity)
+      |> with_side(&%{position_km: &1})
+    end
+  end
+
+  def convert_position(_position_km, from, to, _time, _opts), do: {:error, {:unsupported_rotation, from, to}}
+
+  @doc """
+  Convert a GCRS state to TEME, the inverse of `teme_to_gcrs/3`.
+
+  Options are `:skyfield_compat` (default `false`) and `:validity`, see `rotation_matrix/4`.
+  Returns `{:ok, %{position: km, velocity: km_s, degraded: side}}`.
+  """
+  @spec gcrs_to_teme(state(), frame_time(), keyword()) ::
+          {:ok, %{position: Sidereon.Bodies.vector(), velocity: Sidereon.Bodies.vector(), degraded: side()}}
+          | {:error, frame_error()}
+  @option_keys [:skyfield_compat, :validity]
+  def gcrs_to_teme(state, time, opts \\ []) do
+    with {:ok, position, velocity} <- validate_state_vectors(state),
+         {:ok, compat} <- compat_option(opts),
+         {:ok, scales, _pole, validity} <- frame_inputs(time, opts) do
+      NIF.gcrs_to_teme(scales, position, velocity, compat, validity)
+      |> with_side(fn {position, velocity} -> %{position: position, velocity: velocity} end)
+    end
+  end
+
+  @doc """
+  Mean and apparent sidereal time at Greenwich, in radians.
+
+  The option is `:validity`, see `rotation_matrix/4`. Returns
+  `{:ok, %{mean_rad: angle, apparent_rad: angle, degraded: side}}`.
+  """
+  @spec sidereal_time(frame_time(), keyword()) ::
+          {:ok, %{mean_rad: float(), apparent_rad: float(), degraded: side()}} | {:error, frame_error()}
+  @option_keys [:validity]
+  def sidereal_time(time, opts \\ []) do
+    with {:ok, scales, _pole, validity} <- frame_inputs(time, opts) do
+      NIF.greenwich_sidereal_time(scales, validity)
+      |> with_side(fn {mean, apparent} -> %{mean_rad: mean, apparent_rad: apparent} end)
+    end
+  end
+
+  @doc "Mean sidereal time at Greenwich in radians, from seconds since J2000 that count as UT1."
+  @spec mean_sidereal_time_at_j2000_seconds(number()) :: {:ok, float()} | {:error, FrameTransformError.t()}
+  def mean_sidereal_time_at_j2000_seconds(seconds) do
+    with {:ok, seconds} <-
+           Numbers.finite_float(seconds, on_error: fn _ -> coord_invalid("seconds", "must be finite") end),
+         do: NIF.greenwich_mean_sidereal_time_from_j2000_seconds(seconds) |> decode_celestial()
+  end
+
+  @doc """
+  Azimuth, elevation and range from a WGS84 station to an ITRS position in kilometres.
+  """
+  @spec itrs_to_topocentric(vec3(), geodetic_input()) ::
+          {:ok, Sidereon.LookAngle.t()} | {:error, FrameTransformError.t()}
+  def itrs_to_topocentric(target_km, station) do
+    with {:ok, target} <- vector(target_km, "target_km"),
+         {:ok, station} <- vector(geodetic_parts(station), "station"),
+         {:ok, {azimuth, elevation, range_km}} <- decode_celestial(NIF.itrs_to_topocentric(target, station)),
+         do: {:ok, %Sidereon.LookAngle{azimuth: azimuth, elevation: elevation, range_km: range_km}}
+  end
+
+  # The scales are read without a rule for UT1, which the conversion then applies where it uses UT1.
+  @doc false
+  def frame_inputs(time, opts) do
+    with {:ok, validity} <- EOP.validity_option(opts),
+         {:ok, pole} <- pole_option(opts),
+         {:ok, scales} <- frame_scales(time),
+         do: {:ok, scales, pole, validity}
+  end
+
+  defp frame_scales(%TimeScales{} = scales) do
+    numbers = Map.take(scales, [:jd_whole, :ut1_fraction, :tt_fraction, :tdb_fraction, :jd_ut1, :jd_tt, :jd_tdb])
+
+    with {:ok, numbers} <-
+           Enum.reduce_while(numbers, {:ok, scales}, fn {key, value}, {:ok, scales} ->
+             case Numbers.finite_float(value,
+                    on_error: fn _ -> coord_invalid(Atom.to_string(key), "must be finite") end
+                  ) do
+               {:ok, value} -> {:cont, {:ok, Map.put(scales, key, value)}}
+               error -> {:halt, error}
+             end
+           end),
+         {:ok, _side} <-
+           Terms.member(scales.ut1_degraded, [nil, :before_coverage, :after_coverage], fn _ ->
+             coord_invalid("ut1_degraded", "must be nil, :before_coverage, or :after_coverage")
+           end),
+         do: {:ok, numbers}
+  end
+
+  defp frame_scales(time) do
+    with {:ok, %{time_scales: scales}} <- Sidereon.GNSS.Time.time_scales_at(time, validity: :permissive),
+         do: {:ok, scales}
+  end
+
+  defp pole_option(opts) do
+    case Keyword.get(opts, :polar_motion) do
+      nil -> {:ok, nil}
+      pole -> Numbers.finite_pair(pole, on_error: fn _ -> {:invalid_option, :polar_motion} end)
+    end
+  end
+
+  defp compat_option(opts),
+    do: Terms.boolean(Keyword.get(opts, :skyfield_compat, false), fn _ -> {:invalid_option, :skyfield_compat} end)
+
+  defp vector(value, field),
+    do: Numbers.finite_vec3(value, on_error: fn _ -> coord_invalid(field, "must be a finite 3-tuple") end)
+
+  defp with_side({:ok, {value, side}}, fields), do: {:ok, Map.put(fields.(value), :degraded, side)}
+  defp with_side({:error, details}, _fields), do: {:error, struct!(FrameTransformError, details)}
 
   defp validate_state_vectors(%{position: pos, velocity: vel}) do
     with {:ok, p} <-

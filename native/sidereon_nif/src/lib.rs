@@ -60,6 +60,7 @@ mod has;
 mod igs_erp;
 mod ils;
 mod inertial;
+mod instants;
 mod integrity;
 mod iod;
 mod iono;
@@ -123,6 +124,7 @@ mod terrain_store;
 mod tides;
 mod time;
 mod time_formats;
+mod time_frames;
 mod tle;
 mod tle_fit;
 mod tolerances;
@@ -1042,8 +1044,11 @@ fn sun_moon_eci_batch(epochs_unix_us: Vec<i64>) -> NifResult<(Vec<Vec3>, Vec<Vec
 
 #[rustler::nif(schedule = "DirtyCpu")]
 #[allow(clippy::type_complexity)]
-fn sun_moon_ecef_batch(epochs_unix_us: Vec<i64>) -> NifResult<(Vec<Vec3>, Vec<Vec3>)> {
-    tides::sun_moon_ecef_batch_impl(epochs_unix_us)
+fn sun_moon_ecef_batch(
+    epochs_unix_us: Vec<i64>,
+    polar_motion: Option<(f64, f64)>,
+) -> NifResult<(Vec<Vec3>, Vec<Vec3>)> {
+    tides::sun_moon_ecef_batch_impl(epochs_unix_us, polar_motion)
 }
 
 #[rustler::nif]

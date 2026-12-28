@@ -63,6 +63,28 @@ defmodule Sidereon.GNSS.Ionosphere.CivilFields do
   end
 
   @doc false
+  # A month or a day that the calendar does not have. The helper counts on from the end of
+  # the year or of the month, for a number without meaning.
+  @spec date(term(), term(), term()) :: :ok | {:error, term()}
+  def date(year, month, day) do
+    with :ok <- check([:year, :month, :day], [year, month, day]) do
+      cond do
+        month not in 1..12 -> {:error, {:value_out_of_range, :month, month}}
+        day < 1 or day > days(year, month) -> {:error, {:value_out_of_range, :day, day}}
+        true -> :ok
+      end
+    end
+  end
+
+  defp days(year, 2) do
+    leap? = Integer.mod(year, 4) == 0 and (Integer.mod(year, 100) != 0 or Integer.mod(year, 400) == 0)
+    if leap?, do: 29, else: 28
+  end
+
+  defp days(_year, month) when month in [4, 6, 9, 11], do: 30
+  defp days(_year, _month), do: 31
+
+  @doc false
   # An epoch's `second`, read onto the double the helper takes.
   @spec second(term()) :: :ok | {:error, term()}
   def second(value) do

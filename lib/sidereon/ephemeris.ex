@@ -40,6 +40,8 @@ defmodule Sidereon.Ephemeris do
   spacecraft and minor-planet kernels are queried (e.g. `20000433` for 433 Eros).
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.NIF
   alias Sidereon.NifCall
   alias Sidereon.UtcDateTime
@@ -75,12 +77,30 @@ defmodule Sidereon.Ephemeris do
           frame: integer()
         }
 
+  @typedoc "The record at the start of a kernel."
+  @type file_record :: %{
+          id_word: String.t(),
+          file_type: String.t(),
+          double_components: integer(),
+          integer_components: integer(),
+          internal_name: String.t(),
+          forward_record: integer(),
+          backward_record: integer(),
+          free_address: integer(),
+          byte_order: :little_endian | :big_endian,
+          binary_format: String.t()
+        }
+
   @type load_error :: {:file_error, File.posix()} | {:invalid_path, term()} | {:parse_error, term()}
   @type state_error ::
           {:invalid_body, term()}
           | {:unknown_body, integer()}
           | {:no_segment_path, integer(), integer()}
           | {:non_inertial_frame_rotation, integer(), integer()}
+          | {:unsupported_segment_type, integer()}
+          | {:missing_field, :frame}
+          | {:invalid_option, atom()}
+          | {:invalid_input, atom()}
           | {:nif_error, term()}
   @type position_error :: state_error() | {:invalid_datetime, term()}
 
@@ -220,6 +240,162 @@ defmodule Sidereon.Ephemeris do
   end
 
   @doc """
+  `state/4` in a stated inertial frame, given by its NAIF number (1 to 21, see
+  `inertial_frame_name/1`). The option `:frame` has to be stated; `state/4` answers in the
+  frame of the kernel.
+
+      {:ok, state} = Sidereon.Ephemeris.state(eph, :moon, :earth, 0.0, frame: 17)
+  """
+  @spec state(t(), body(), body(), number(), keyword()) :: {:ok, state()} | {:error, state_error()}
+  @option_keys [:frame]
+  def state(%__MODULE__{handle: handle}, target, center, et_seconds, opts) do
+    with {:ok, target} <- resolve_body_code(target),
+         {:ok, center} <- resolve_body_code(center),
+         {:ok, et_seconds} <- et(et_seconds),
+         {:ok, frame} <- frame(Keyword.fetch(opts, :frame)),
+         do: NIF.spk_state_in_frame(handle, target, center, et_seconds, frame) |> state_result()
+  end
+
+  defp et(et_seconds), do: Numbers.finite_float(et_seconds, on_error: fn _ -> {:invalid_input, :et_seconds} end)
+
+  defp frame({:ok, frame}), do: Numbers.integer(frame, :i32, on_error: fn _ -> {:invalid_option, :frame} end)
+  defp frame(:error), do: {:error, {:missing_field, :frame}}
+
+  @doc """
+  The record at the start of the kernel: its type, the number of components of a summary,
+  the internal name, the records of the first and last summary, the first free address, and
+  the byte order.
+  """
+  @spec file_record(t()) :: file_record()
+  def file_record(%__MODULE__{handle: handle}), do: NIF.spk_file_record(handle)
+
+  @doc """
+  Read the file record and the segments of a kernel without keeping it.
+
+  With the bytes at hand, `evaluate_segment/4` evaluates one of the segments.
+  """
+  @spec read_directory(binary()) ::
+          {:ok, %{file_record: file_record(), segments: [segment()]}} | {:error, {:parse_error, String.t()}}
+  def read_directory(bytes) when is_binary(bytes) do
+    case NIF.spk_directory(bytes) do
+      {:ok, {record, segments}} -> {:ok, %{file_record: record, segments: segments}}
+      {:error, reason} -> {:error, {:parse_error, reason}}
+    end
+  end
+
+  @doc """
+  Evaluate one stated segment of the kernel `bytes` at `et_seconds`, in the frame and
+  relative to the center of that segment.
+
+  `byte_order` is that of the file record. A data type without an evaluator is
+  `{:error, {:unsupported_segment_type, type}}`. A segment without one of its keys is
+  `{:error, {:missing_field, key}}`, and one with a value of another type
+  `{:error, {:invalid_field, key}}`.
+  """
+  @spec evaluate_segment(binary(), :little_endian | :big_endian, segment(), number()) ::
+          {:ok, %{position_km: vec3(), velocity_km_s: vec3()}} | {:error, state_error()}
+  def evaluate_segment(bytes, byte_order, segment, et_seconds)
+      when is_binary(bytes) and byte_order in [:little_endian, :big_endian] and is_map(segment) do
+    with {:ok, et_seconds} <- et(et_seconds),
+         {:ok, segment} <- segment_term(segment),
+         {:ok, {position, velocity}} <-
+           state_result(NIF.spk_segment_state(bytes, byte_order, segment, et_seconds)),
+         do: {:ok, %{position_km: position, velocity_km_s: velocity}}
+  end
+
+  @segment_integers [:target, :center, :frame, :data_type, :start_address, :end_address]
+
+  defp segment_term(segment) do
+    keys = [:name, :start_et, :stop_et | @segment_integers]
+
+    Enum.reduce_while(keys, {:ok, %{}}, fn key, {:ok, term} ->
+      with {:ok, value} <- segment_field(segment, key),
+           {:ok, value} <- segment_value(key, value) do
+        {:cont, {:ok, Map.put(term, key, value)}}
+      else
+        error -> {:halt, error}
+      end
+    end)
+  end
+
+  defp segment_field(segment, key) do
+    with :error <- Map.fetch(segment, key), do: {:error, {:missing_field, key}}
+  end
+
+  defp segment_value(:name, value) when is_binary(value), do: {:ok, value}
+  defp segment_value(:name, _value), do: {:error, {:invalid_field, :name}}
+
+  defp segment_value(key, value) when key in @segment_integers,
+    do: Numbers.integer(value, :i32, on_error: fn _ -> {:invalid_field, key} end)
+
+  defp segment_value(key, value), do: Numbers.finite_float(value, on_error: fn _ -> {:invalid_field, key} end)
+
+  @doc "The name of a built-in inertial frame, or `nil` for a number that is none."
+  @spec inertial_frame_name(integer()) :: String.t() | nil
+  def inertial_frame_name(frame) when is_integer(frame) do
+    if frame in 1..21, do: NIF.spk_inertial_frame_name(frame)
+  end
+
+  @doc "The rotation from one built-in inertial frame to another, as three rows."
+  @spec inertial_frame_rotation(integer(), integer()) :: {:ok, [vec3()]} | {:error, state_error()}
+  def inertial_frame_rotation(from, to) do
+    with {:ok, from} <- Numbers.integer(from, :i32, on_error: fn _ -> {:invalid_input, :from} end),
+         {:ok, to} <- Numbers.integer(to, :i32, on_error: fn _ -> {:invalid_input, :to} end),
+         do: NIF.spk_inertial_frame_rotation(from, to) |> state_result()
+  end
+
+  defmodule Kernels do
+    @moduledoc """
+    Several kernels with their load order.
+
+    Where two kernels cover a body at an epoch, the one loaded later is used, and a path from
+    the target to the center can lead through several of them. The set holds copies, so it is
+    built once and used for every query.
+    """
+
+    use Sidereon.Validation.OptionKeys
+
+    alias Sidereon.Ephemeris
+    alias Sidereon.NIF
+
+    @derive {Inspect, except: [:handle]}
+    @enforce_keys [:handle, :count]
+    defstruct [:handle, :count]
+
+    @opaque t :: %__MODULE__{handle: reference(), count: pos_integer()}
+
+    @doc "Build the set from kernels in their load order, the last with the highest priority."
+    @spec new([Ephemeris.t()]) :: {:ok, t()} | {:error, :no_kernels | {:invalid_kernel, non_neg_integer()}}
+    def new([]), do: {:error, :no_kernels}
+
+    def new(kernels) when is_list(kernels) do
+      case Enum.find_index(kernels, &(not is_struct(&1, Ephemeris))) do
+        nil -> {:ok, %__MODULE__{handle: NIF.spk_kernels_new(Enum.map(kernels, & &1.handle)), count: length(kernels)}}
+        index -> {:error, {:invalid_kernel, index}}
+      end
+    end
+
+    @doc """
+    `Sidereon.Ephemeris.state/4` over the set. The option `:frame` states an inertial frame
+    by its NAIF number.
+    """
+    @spec state(t(), Ephemeris.body(), Ephemeris.body(), number(), keyword()) ::
+            {:ok, Ephemeris.state()} | {:error, Ephemeris.state_error()}
+    @option_keys [:frame]
+    def state(%__MODULE__{handle: handle}, target, center, et_seconds, opts \\ []),
+      do: Ephemeris.state_of_kernels(handle, target, center, et_seconds, Keyword.get(opts, :frame))
+  end
+
+  @doc false
+  def state_of_kernels(handle, target, center, et_seconds, frame) do
+    with {:ok, target} <- resolve_body_code(target),
+         {:ok, center} <- resolve_body_code(center),
+         {:ok, et_seconds} <- et(et_seconds),
+         {:ok, frame} <- if(is_nil(frame), do: {:ok, nil}, else: frame({:ok, frame})),
+         do: NIF.spk_kernels_state(handle, target, center, et_seconds, frame) |> state_result()
+  end
+
+  @doc """
   Like `state/4` but raises on failure.
   """
   @spec state!(t(), body(), body(), number()) :: state()
@@ -278,6 +454,9 @@ defmodule Sidereon.Ephemeris do
   # Private helpers
   # ------------------------------------------------------------------
 
+  @doc false
+  def body_code(body), do: resolve_body_code(body)
+
   defp resolve_body_code(atom) when is_atom(atom) do
     case Map.fetch(@body_codes, atom) do
       {:ok, code} -> {:ok, code}
@@ -285,20 +464,21 @@ defmodule Sidereon.Ephemeris do
     end
   end
 
-  defp resolve_body_code(code) when is_integer(code), do: {:ok, code}
+  defp resolve_body_code(code) when is_integer(code) and code in -2_147_483_648..2_147_483_647, do: {:ok, code}
   defp resolve_body_code(other), do: {:error, {:invalid_body, other}}
 
   defp spk_state(handle, target_code, center_code, et_seconds) do
-    case NIF.spk_state(handle, target_code, center_code, et_seconds) do
-      {:ok, state} -> {:ok, state}
-      {:error, {:unknown_body, _code}} = error -> error
-      {:error, {:no_segment_path, _target, _center}} = error -> error
-      {:error, {:non_inertial_frame_rotation, _from, _to}} = error -> error
-      {:error, reason} -> {:error, {:nif_error, reason}}
-    end
+    NIF.spk_state(handle, target_code, center_code, et_seconds) |> state_result()
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :spk_state, :nif_error)
   end
+
+  defp state_result({:ok, _} = result), do: result
+  defp state_result({:error, {:unknown_body, _code}} = error), do: error
+  defp state_result({:error, {:no_segment_path, _target, _center}} = error), do: error
+  defp state_result({:error, {:non_inertial_frame_rotation, _from, _to}} = error), do: error
+  defp state_result({:error, {:unsupported_segment_type, _type}} = error), do: error
+  defp state_result({:error, reason}), do: {:error, {:nif_error, reason}}
 
   # Convert a calendar epoch or Julian Date (TDB) to ephemeris seconds past
   # J2000 TDB.

@@ -17,6 +17,7 @@ defmodule Sidereon.EOP do
   """
 
   alias Sidereon.CoreDefaults
+  alias Sidereon.GNSS.Time.ConversionError
   alias Sidereon.Iers2010EarthOrientationProvider
   alias Sidereon.Iers2010EarthOrientationProvider.{FrameTransformError, Iers2010EopSample}
   alias Sidereon.NIF
@@ -380,6 +381,8 @@ defmodule Sidereon.EOP do
   defmodule TimeScales do
     @moduledoc "Resolved split-Julian-date time scales for one instant."
 
+    alias Sidereon.NIF
+
     @enforce_keys [:jd_whole, :ut1_fraction, :tt_fraction, :tdb_fraction, :jd_ut1, :jd_tt, :jd_tdb]
     defstruct [:jd_whole, :ut1_fraction, :tt_fraction, :tdb_fraction, :jd_ut1, :jd_tt, :jd_tdb, :ut1_degraded]
 
@@ -393,6 +396,16 @@ defmodule Sidereon.EOP do
             jd_tdb: float(),
             ut1_degraded: :before_coverage | :after_coverage | nil
           }
+
+    @doc """
+    The Julian date of the instant in `:ut1`, `:tt`, `:tdb`, `:tcg` or `:tcb`, as
+    `{jd_whole, fraction}`.
+    """
+    @spec julian_date(t(), :ut1 | :tt | :tdb | :tcg | :tcb) :: {:ok, {float(), float()}} | {:error, ConversionError.t()}
+    def julian_date(%__MODULE__{} = scales, scale) when scale in [:ut1, :tt, :tdb, :tcg, :tcb] do
+      with {:error, fields} <- NIF.time_scales_julian_date(scales, scale |> Atom.to_string() |> String.upcase()),
+           do: {:error, struct!(ConversionError, fields)}
+    end
   end
 
   @missing_field_policies [:keep, :zero, :skip_row]
@@ -1023,6 +1036,17 @@ defmodule Sidereon.EOP do
         {:error, details} -> {:error, struct!(FrameTransformError, details)}
       end
     end
+  end
+
+  # The rule for a UT1 outside the table, from the options of a call.
+  @doc false
+  @spec validity_option(keyword()) :: {:ok, validity()} | {:error, {:invalid_option, :validity}}
+  def validity_option(opts) do
+    Terms.member(
+      Keyword.get(opts, :validity, CoreDefaults.get(:time_tables, :validity)),
+      [:strict, :permissive],
+      fn _ -> {:invalid_option, :validity} end
+    )
   end
 
   @doc false

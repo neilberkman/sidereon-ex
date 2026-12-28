@@ -19,6 +19,7 @@ defmodule Sidereon do
   alias Sidereon.NifCall
   alias Sidereon.UtcDateTime
   alias Sidereon.Validation.NativeResult
+  alias Sidereon.Validation.Numbers
 
   @type vec3 :: {number(), number(), number()}
   @type ground_station :: %{
@@ -430,14 +431,23 @@ defmodule Sidereon do
 
   @doc """
   Compute Sun and Moon ECEF vectors for UTC Unix microsecond epochs.
+
+  The option `:polar_motion` is the pole `{xp_rad, yp_rad}` for all epochs; without it the
+  pole is at zero.
   """
-  @spec sun_moon_ecef([integer()]) ::
+  @spec sun_moon_ecef([integer()], keyword()) ::
           {:ok, %{sun: [vec3()], moon: [vec3()]}} | {:error, term()}
-  def sun_moon_ecef(epochs_unix_us) when is_list(epochs_unix_us) do
-    case NIF.sun_moon_ecef_batch(epochs_unix_us) do
-      {:error, reason} -> {:error, reason}
-      {sun, moon} -> {:ok, %{sun: sun, moon: moon}}
-    end
+  @option_keys [:polar_motion]
+  def sun_moon_ecef(epochs_unix_us, opts \\ []) when is_list(epochs_unix_us) do
+    pole = Keyword.get(opts, :polar_motion)
+
+    with {:ok, pole} <-
+           if(is_nil(pole),
+             do: {:ok, nil},
+             else: Numbers.finite_pair(pole, on_error: fn _ -> {:invalid_option, :polar_motion} end)
+           ),
+         {sun, moon} when is_list(sun) <- NIF.sun_moon_ecef_batch(epochs_unix_us, pole),
+         do: {:ok, %{sun: sun, moon: moon}}
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sun_moon_ecef_batch)
   end

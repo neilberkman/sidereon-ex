@@ -32,6 +32,8 @@ native/sidereon_nif/src/body_frames.rs
     let second_with_us = f64::from(s) + f64::from(us) / 1_000_000.0;
 native/sidereon_nif/src/eop.rs
     let second_with_micro = second as f64 + microsecond as f64 / 1_000_000.0;
+native/sidereon_nif/src/instants.rs
+    let second = f64::from(second) + f64::from(microsecond) / 1_000_000.0;
 native/sidereon_nif/src/lib.rs
     let second_with_micro = second as f64 + microsecond as f64 / 1_000_000.0;
 native/sidereon_nif/src/ppp_corrections.rs
@@ -42,8 +44,6 @@ native/sidereon_nif/src/reduced_orbit.rs
     let second = t.2 as f64 + t.3 as f64 / 1_000_000.0;
 native/sidereon_nif/src/tides.rs
     let second_with_micro = second as f64 + microsecond as f64 / 1_000_000.0;
-native/sidereon_nif/src/time.rs
-    f64::from(second) + f64::from(microsecond) / 1.0e6,
 
 # Whole microseconds of a second the core returned.
 native/sidereon_nif/src/time.rs

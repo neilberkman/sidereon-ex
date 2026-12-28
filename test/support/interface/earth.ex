@@ -8,6 +8,7 @@ defmodule Sidereon.Interface.Earth do
   alias Sidereon.Geodesic
   alias Sidereon.Geoid
   alias Sidereon.GNSS.Time
+  alias Sidereon.GNSS.Time.Instant
   alias Sidereon.GNSS.Time.Iso8601
   alias Sidereon.GNSS.Troposphere
 
@@ -20,6 +21,9 @@ defmodule Sidereon.Interface.Earth do
       "time.j2000_seconds" => &j2000_seconds/2,
       "time.parse_iso8601" => &parse_iso8601/2,
       "time.format_iso8601" => &format_iso8601/2,
+      "time.from_gnss_week" => &from_gnss_week/2,
+      "time.to_gnss_week" => &to_gnss_week/2,
+      "frames.sidereal_time" => &sidereal_time/2,
       "frames.teme_to_gcrs" => &teme_to_gcrs/2,
       "frames.gcrs_to_itrs" => &gcrs_to_itrs/2,
       "frames.itrs_to_gcrs" => &itrs_to_gcrs/2,
@@ -83,6 +87,39 @@ defmodule Sidereon.Interface.Earth do
     end
   end
 
+  defp from_gnss_week(input, _options) do
+    with {:ok, instant} <- Instant.from_gnss_week(input["scale"], input["week"], number(input["time_of_week_s"])),
+         {:ok, %{date: {year, month, day}, time: {hour, minute, second}}} <- Instant.to_calendar(instant) do
+      {:ok, %{"civil" => [year, month, day, hour, minute], "second" => bits(second)}}
+    else
+      {:error, reason} -> conversion_refusal(reason)
+    end
+  end
+
+  defp to_gnss_week(input, _options) do
+    time = input["time"]
+
+    with {:ok, instant} <- Instant.from_calendar(time["scale"], civil(time)),
+         {:ok, %{week: week, tow_s: tow_s}} <- Instant.to_gnss_week(instant) do
+      {:ok, %{"week" => week, "time_of_week_s" => bits(tow_s)}}
+    else
+      {:error, reason} -> conversion_refusal(reason)
+    end
+  end
+
+  defp conversion_refusal(%{field: field} = reason),
+    do: {:error, "invalid_input", if(field == "tow_s", do: "time_of_week_s", else: field), reason}
+
+  defp sidereal_time(input, _options) do
+    case Coordinates.sidereal_time(civil(input["time"], "UTC")) do
+      {:ok, %{mean_rad: mean, apparent_rad: apparent}} ->
+        {:ok, %{"mean_rad" => bits(mean), "apparent_rad" => bits(apparent)}}
+
+      {:error, reason} ->
+        frame_refusal(reason)
+    end
+  end
+
   defp parse_iso8601(input, options) do
     opts = options(options, %{"require_utc_designator" => :require_utc_designator})
 
@@ -122,24 +159,20 @@ defmodule Sidereon.Interface.Earth do
     error in [ArgumentError, ErlangError] -> frame_refusal(error)
   end
 
-  defp gcrs_to_itrs(input, _options) do
-    state = %{position: triple(input["position_km"])}
+  defp gcrs_to_itrs(input, _options), do: convert(input, :gcrs, :itrs, skyfield_compat: input["skyfield_arithmetic"])
+  defp itrs_to_gcrs(input, _options), do: convert(input, :itrs, :gcrs, [])
 
-    position(
-      Coordinates.gcrs_to_itrs(state, civil(input["time"], "UTC"), skyfield_compat: input["skyfield_arithmetic"])
-    )
-  rescue
-    error in [ArgumentError, ErlangError] -> frame_refusal(error)
+  defp convert(input, from, to, opts) do
+    case Coordinates.convert_position(triple(input["position_km"]), from, to, civil(input["time"], "UTC"), opts) do
+      {:ok, %{position_km: position}} -> {:ok, %{"position_km" => bits(position)}}
+      {:error, reason} -> frame_refusal(reason)
+    end
   end
-
-  defp itrs_to_gcrs(input, _options),
-    do: position(Coordinates.itrs_to_gcrs(triple(input["position_km"]), civil(input["time"], "UTC")))
-
-  defp position({:error, reason}), do: frame_refusal(reason)
-  defp position(position), do: {:ok, %{"position_km" => bits(position)}}
 
   defp frame_refusal(%ErlangError{original: reason}), do: frame_refusal(reason)
   defp frame_refusal(%ArgumentError{} = error), do: {:error, "invalid_input", nil, error}
+  defp frame_refusal(%{kind: :ut1_outside_coverage} = reason), do: {:error, "unsupported", nil, reason}
+  defp frame_refusal(%{detail: %{field: field}} = reason), do: {:error, "invalid_input", to_string(field), reason}
   defp frame_refusal(reason), do: refusal(reason, %{}, %{ut1_outside_coverage: "unsupported"})
 
   defp to_itrf(input, _options) do

@@ -9,7 +9,10 @@
 use rustler::{Encoder, Env, Error, NifResult, Term};
 
 use rustler::NifMap;
-use sidereon_core::astro::bodies::{sun_moon_ecef, sun_moon_eci_at};
+use sidereon_core::astro::bodies::{
+    sun_moon_ecef, sun_moon_ecef_with_polar_motion, sun_moon_eci_at,
+};
+use sidereon_core::astro::frames::transforms::PolarMotion;
 use sidereon_core::astro::passes::UtcInstant;
 use sidereon_core::astro::time::eop::ValidityMode;
 use sidereon_core::astro::time::scales::TimeScales;
@@ -725,9 +728,13 @@ pub(crate) fn sun_moon_eci_batch_impl(
 /// Batch geocentric Sun and Moon positions in ECEF (m) for UTC Unix microseconds.
 pub(crate) fn sun_moon_ecef_batch_impl(
     epochs_unix_us: Vec<i64>,
+    polar_motion: Option<(f64, f64)>,
 ) -> NifResult<(Vec<Vec3>, Vec<Vec3>)> {
+    let pole = polar_motion.map_or(Ok(PolarMotion::ZERO), |(xp, yp)| {
+        PolarMotion::from_radians(xp, yp).map_err(crate::errors::invalid_input)
+    })?;
     sun_moon_batch(epochs_unix_us, |ts| {
-        sun_moon_ecef(ts).map_err(crate::errors::invalid_input)
+        sun_moon_ecef_with_polar_motion(ts, pole).map_err(crate::errors::invalid_input)
     })
 }
 
