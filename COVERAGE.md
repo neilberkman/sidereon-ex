@@ -1,10 +1,10 @@
 # Core API coverage
 
-Public module-level items of `sidereon-core` and `sidereon` at core revision `ce872ba411ac3dfd1ecb9aa7ad60a9d2f90f222a`,
+Public module-level items of `sidereon-core` and `sidereon` at core revision `a69df0bfbc918fdbc09b7987b76c34433a00daea`,
 and the native source files that expose each item.
 
-- Items: 3638
-- Bound (used by the native code): 2557
+- Items: 3639
+- Bound (used by the native code): 2558
 - MISSING: 1081
 
 ## `sidereon`
@@ -122,6 +122,7 @@ and the native source files that expose each item.
 | `DEFAULT_PRODUCT_REQUEST_ATTEMPTS` | const | `consts.rs` |
 | `DEFAULT_PRODUCT_RETRY_WAIT` | const | `consts.rs` |
 | `DEFAULT_PRODUCT_STALL_TIMEOUT` | const | `consts.rs` |
+| `DEFAULT_PRODUCT_TOTAL_TIMEOUT` | const | `consts.rs` |
 | `MAX_PRODUCT_REQUEST_ATTEMPTS` | const | `consts.rs` |
 | `is_retryable_product_status` | fn | `consts.rs` |
 
