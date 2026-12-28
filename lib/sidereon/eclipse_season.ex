@@ -364,7 +364,8 @@ defmodule Sidereon.EclipseSeason do
   Compute eclipse and yaw-turn seasons for a constellation of satellites serially.
 
   Each element of `satellites` is `{law_or_nil, %OrbitAttitudeTrajectory{}}` or
-  `%{law: law_or_nil, trajectory: %OrbitAttitudeTrajectory{}}`. Returns
+  `%{law: law_or_nil, trajectory: %OrbitAttitudeTrajectory{}}`; a satellite without a law
+  has no turns. Returns
   `{:ok, results}` where each entry is `{:ok, %SatelliteSeasons{}}` or
   `{:error, %SeasonError{}}`, or `{:error, error}` if trajectory configuration
   itself is invalid. A window that ends before it starts is an error of the whole
