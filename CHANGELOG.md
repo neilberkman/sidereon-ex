@@ -86,6 +86,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `:gps_klobuchar` is stated.
 - Coefficients stated as `:beidou_klobuchar` hold for both solves of
   `Sidereon.GNSS.Positioning.solve_with_fallback/5`. They held for the broadcast solve alone.
+- A download makes no further attempt once `:total_timeout_s` is over, and none whose wait
+  would end after it. The wait ended with the time and one more request followed, whose
+  answer was not used. A redirect that arrives after the end is not followed either. The
+  result is the timeout, as before.
+- `:timeout` of the functions of `Sidereon.GNSS.Data` and `Sidereon.GNSS.Distribution` is a
+  number of milliseconds and `:timeout_s` one of seconds. In both, an integer up to 1000
+  counted as seconds and a larger one as milliseconds, so that `timeout_s: 1200` meant
+  1.2 s and `timeout: 30` meant 30 s. State `timeout: 30_000` or `timeout_s: 30`. Values
+  that are not positive return `{:error, {:invalid_option, key}}`, as do a negative
+  `:backoff` or `:backoff_s`. Two options for one time, such as `:timeout` with
+  `:timeout_s`, return `{:error, {:incompatible_options, keys}}`; `:timeout` and
+  `:backoff` won.
 - `Sidereon.Coverage.try_visible_mask/2` and `try_access_counts/2` return the error of the
   first cell that has one. They took the cell as not visible, so that a satellite whose
   elements SGP4 refuses looked like one below the horizon. A plain `:error` returns
@@ -98,6 +110,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `Sidereon.GNSS.QC.repair_nav_text/2` takes `:sort_records` and `:drop_unsupported`. It
   accepted the options for observation files as well and ignored them. They return
   `{:error, {:invalid_option, key}}`. Leave them out.
+
+### Fixed
+
+- `:timeout`, `:timeout_s` and `:total_timeout_s` of a download take effect up to 4294967295 ms,
+  the longest wait of the runtime, and a larger value counts as this one. It raised.
 
 ## [4.15.0] - 2026-12-28
 

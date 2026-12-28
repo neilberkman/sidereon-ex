@@ -243,8 +243,8 @@ defmodule Sidereon.GNSS.FtpClientTest do
       # Nothing listens on the named address.
       archive = archive(passive_host: "127,0,0,2")
 
-      assert {:ok, "orbit" <> _} = Data.ftp_fetch(@file_url, timeout: 2)
-      assert {:ok, "-rw" <> _} = Data.ftp_fetch("ftp://igs.gnsswhu.cn" <> @folder, timeout: 2)
+      assert {:ok, "orbit" <> _} = Data.ftp_fetch(@file_url, timeout_s: 2)
+      assert {:ok, "-rw" <> _} = Data.ftp_fetch("ftp://igs.gnsswhu.cn" <> @folder, timeout_s: 2)
       assert ("RETR " <> @file_path) in commands(archive)
     end
 
@@ -312,7 +312,7 @@ defmodule Sidereon.GNSS.FtpClientTest do
 
         {:ok, product} = Data.ops_ultra_sp3(:wum_nrt, ~D[2026-08-03], issue: "0500")
         {:ok, request} = Data.request(product, [Distribution.direct()])
-        options = [cache_dir: cache, retries: 3, backoff_s: 0, timeout: 0.3]
+        options = [cache_dir: cache, retries: 3, backoff_s: 0, timeout_s: 0.3]
 
         expected =
           if kind == :absent, do: {:product_not_published, 404, @file_url}, else: {:transport, kind, @file_url}
@@ -379,7 +379,7 @@ defmodule Sidereon.GNSS.FtpClientTest do
       archive = archive(replies: %{"PASS" => "550 no\r\n"})
       cache = Path.join(System.tmp_dir!(), "ftp-archive-#{System.unique_integer([:positive])}")
       on_exit(fn -> File.rm_rf!(cache) end)
-      opts = [cache_dir: cache, retries: 1, timeout: 2]
+      opts = [cache_dir: cache, retries: 1, timeout_s: 2]
 
       assert {:error, {:transport, :ftp_perm, "ftp://" <> _}} =
                Data.fetch_merged_sp3(~N[2026-08-03 05:30:00], [:wum_nrt], opts)

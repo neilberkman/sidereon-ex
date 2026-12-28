@@ -52,6 +52,17 @@ defmodule Sidereon.GNSS.DownloadDeadlineTest do
     refute_received _
   end
 
+  test "a time longer than a wait of the runtime is cut to it" do
+    for seconds <- [5_000_000, 5.0e6, 1.0e308] do
+      assert {:ok, opts} = DownloadPolicy.begin(total_timeout_s: seconds, timeout_s: seconds)
+      assert DownloadPolicy.timeout_ms(opts) == 4_294_967_295
+      assert DownloadPolicy.transfer(opts, fn -> :done end) == {:ok, :done}
+    end
+
+    assert DownloadPolicy.timeout_ms(timeout: 5_000_000_000) == 4_294_967_295
+    assert DownloadPolicy.timeout_ms(timeout_s: 1.5) == 1500
+  end
+
   test "an FTP archive that goes on sending is given up" do
     old = Application.get_env(:sidereon, :ftp_module)
     Application.put_env(:sidereon, :ftp_module, Dripping)
@@ -90,13 +101,76 @@ defmodule Sidereon.GNSS.DownloadDeadlineTest do
     refute_received {:asked, _}
   end
 
-  test "the wait before another attempt does not outlast the download", context do
-    client = fn _url, _opts -> {:ok, 503, [], ""} end
-    opts = [cache_dir: context.tmp_dir, http_client: client, retries: 3, backoff_s: 60, total_timeout_s: 0.1]
+  test "a wait that would reach the end of the download is not begun and no attempt follows", context do
+    parent = self()
+
+    client = fn url, _opts ->
+      send(parent, {:asked, url})
+      {:ok, 503, [], ""}
+    end
+
+    opts = [cache_dir: context.tmp_dir, http_client: client, retries: 3, backoff_s: 60, total_timeout_s: 50]
     started = System.monotonic_time(:millisecond)
-    assert {:error, _reason} = Data.fetch(context.product, opts)
-    assert {:error, _reason} = Data.acquire(context.request, opts)
-    assert System.monotonic_time(:millisecond) - started < 10_000
+
+    assert {:error, {:network, :total_timeout}} = Data.fetch(context.product, opts)
+    assert_received {:asked, _url}
+    refute_received {:asked, _url}
+
+    assert {:error, {:transport, :timeout, _url}} = Data.acquire(context.request, opts)
+    assert_received {:asked, _url}
+    refute_received {:asked, _url}
+
+    assert {:error, {:network, :total_timeout}} = Data.fetch_celestrak_gp({:group, "active"}, :json, opts)
+    assert_received {:asked, _url}
+    refute_received {:asked, _url}
+
+    assert System.monotonic_time(:millisecond) - started < 20_000
+  end
+
+  test "no wait remains once its end reaches the end of the download" do
+    {:ok, opts} = DownloadPolicy.begin(total_timeout_s: 0.05, backoff_s: 0.02)
+    assert DownloadPolicy.wait(opts, 1) == :ok
+    assert DownloadPolicy.wait(opts, 2) == :expired
+    Process.sleep(50)
+    assert DownloadPolicy.wait(opts, 1) == :expired
+
+    {:ok, opts} = DownloadPolicy.begin(total_timeout_s: :infinity, backoff_s: 0)
+    assert DownloadPolicy.wait(opts, 1) == :ok
+  end
+
+  test "a redirect after the end of the download is not followed", context do
+    parent = self()
+
+    client = fn url, _opts ->
+      send(parent, {:asked, url})
+      Process.sleep(60)
+      {:ok, 302, [{"location", url}], ""}
+    end
+
+    opts = [cache_dir: context.tmp_dir, http_client: client, retries: 3, backoff_s: 0, total_timeout_s: 0.05]
+    assert {:error, {:network, :total_timeout}} = Data.fetch(context.product, opts)
+    assert_received {:asked, _url}
+    refute_received {:asked, _url}
+    assert {:error, {:transport, :timeout, _url}} = Data.acquire(context.request, opts)
+    assert_received {:asked, _url}
+    refute_received {:asked, _url}
+  end
+
+  test "the units of the timeouts are those of their names" do
+    assert DownloadPolicy.timeout_ms(timeout: 30) == 30
+    assert DownloadPolicy.timeout_ms(timeout: 30_000) == 30_000
+    assert DownloadPolicy.timeout_ms(timeout_s: 1200) == 1_200_000
+    assert DownloadPolicy.timeout_ms(timeout_s: 0.3) == 300
+    assert DownloadPolicy.timeout_ms([]) == DownloadPolicy.stall_timeout_ms()
+
+    for {key, value} <- [timeout: 0.3, timeout: 0, timeout_s: 0, timeout_s: "1", backoff_s: -1, backoff: "1"] do
+      assert DownloadPolicy.begin([{key, value}]) == {:error, {:invalid_option, key}}
+    end
+
+    assert DownloadPolicy.begin(timeout: 1000, timeout_s: 1) ==
+             {:error, {:incompatible_options, [:timeout, :timeout_s]}}
+
+    assert DownloadPolicy.begin(backoff: 1, backoff_s: 1) == {:error, {:incompatible_options, [:backoff, :backoff_s]}}
   end
 
   test "`:infinity` states no limit, and other values are refused", context do
