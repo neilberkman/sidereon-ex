@@ -69,10 +69,8 @@ defmodule Sidereon.ConstellationTest do
     assert Enum.all?(track_outcomes, &is_nil(&1.value))
     assert Enum.all?(track_outcomes, &(&1.error == {:frame_transform, {:ut1_outside_coverage, :before_coverage}}))
 
-    assert {:ok, legacy_passes} =
+    assert {:error, {:invalid_input, "ground_station.latitude_deg", _reason}} =
              Sidereon.Constellation.passes(c, bad_station, dt, DateTime.add(dt, 3600, :second))
-
-    assert legacy_passes == []
 
     assert {:ok, pass_outcomes} =
              Sidereon.Constellation.passes_detailed(c, bad_station, dt, DateTime.add(dt, 3600, :second))
@@ -107,10 +105,7 @@ defmodule Sidereon.ConstellationTest do
              {:init, {:invalid_input, :"element.epoch", :out_of_range}}
   end
 
-  test "detailed fleet wrappers preserve outer invalid-input results", %{
-    constellation: c,
-    epoch: dt
-  } do
+  test "detailed fleet wrappers preserve outer invalid-input results", %{constellation: c} do
     [first, second | _] = c.satellites
     invalid_second = %{second | eccentricity: 1.2}
     c = %{c | satellites: [first, invalid_second], count: 2}
@@ -120,14 +115,28 @@ defmodule Sidereon.ConstellationTest do
              Sidereon.Constellation.look_angle_arcs_detailed(c, station, [])
 
     assert {:error, :invalid_input} = Sidereon.Constellation.ground_tracks_detailed(c, [])
+  end
 
-    assert {:error, :invalid_input} =
-             Sidereon.Constellation.passes_detailed(
-               c,
-               station,
-               dt,
-               DateTime.add(dt, 3600, :second)
-             )
+  test "a satellite with elements out of range fails alone in the detailed pass searches", %{
+    constellation: c,
+    epoch: dt
+  } do
+    [first, second, third | _] = c.satellites
+    c = %{c | satellites: [first, %{second | eccentricity: 1.2}, third], count: 3}
+    window = [%{latitude: 40.0, longitude: -75.0, altitude_m: 0.0}, dt, DateTime.add(dt, 3600, :second)]
+
+    for {search, detailed, opts} <- [
+          {:passes, :passes_detailed, []},
+          {:exact_passes, :exact_passes_detailed, [parallel: true]},
+          {:exact_passes, :exact_passes_detailed, [parallel: false]}
+        ] do
+      assert apply(Sidereon.Constellation, search, [c | window] ++ [opts]) ==
+               {:error, {:satellite, 1, {:invalid_input, :eccentricity, "out of range"}}}
+
+      assert {:ok, outcomes} = apply(Sidereon.Constellation, detailed, [c | window] ++ [opts])
+      assert Enum.map(outcomes, & &1.error) == [nil, {:invalid_input, :eccentricity, "out of range"}, nil]
+      assert Enum.map(outcomes, &is_nil(&1.value)) == [false, true, false]
+    end
   end
 
   test "propagate_all propagates all satellites", %{constellation: c, epoch: dt} do

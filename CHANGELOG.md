@@ -50,6 +50,29 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Without it they took J2000, which places the Sun, the Moon and the Earth's rotation at a
   wrong time. They refuse such a call with the reason `{:missing_field, :epoch_tdb_seconds}`
   now. State `epoch_tdb_seconds: 0.0` for the same result as before.
+- `Sidereon.Passes.predict/5`, `predict_exact/5` and `predict_exact_with_validity/5` return
+  the reason of SGP4 for elements that it refuses, and `{:sgp4, code}` for a satellite
+  without a state anywhere in the window, such as one that decayed before it. They
+  returned an empty list. A search of `predict/5` that fails returns its reason, such as
+  `{:invalid_input, "end_time", "too many samples"}`, in place of `{:nif_error, text}`.
+  Elements out of range give `{:invalid_input, field, reason}`, such as
+  `{:invalid_input, :eccentricity, reason}`, in place of `:invalid_input`.
+- `Sidereon.Constellation.passes/5` and `exact_passes/5` return
+  `{:error, {:satellite, satellite_index, reason}}` for the first satellite whose search
+  fails, such as one whose elements SGP4 refuses, one that decayed before the window or one
+  that needs too many sampling steps. `passes/5` left such a satellite out.
+  `exact_passes/5` did so for one that SGP4 refuses or that decayed, and returned any other
+  reason without the satellite. To keep the passes of the other satellites, call
+  `passes_detailed/5` or `exact_passes_detailed/5`, which give each satellite its own error.
+- `Sidereon.Constellation.passes/5` refuses a station that is out of range with
+  `{:error, {:invalid_input, field, reason}}`. It returned an empty list.
+- `Sidereon.Constellation.passes_detailed/5` and `exact_passes_detailed/5` return
+  `{:sgp4, code}` as the error of a satellite that decayed before the window, no longer an
+  empty list, and `{:invalid_input, field, reason}` as that of a satellite whose elements
+  are out of range, where the whole call was refused.
+- The searches for passes in `Sidereon.Passes` and `Sidereon.Constellation` refuse a window
+  that ends before it starts with `{:error, {:invalid_input, "end_time", "before start_time"}}`.
+  They returned an empty list. A window with equal ends holds no pass, as before.
 
 ### Fixed
 

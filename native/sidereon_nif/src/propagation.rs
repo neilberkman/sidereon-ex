@@ -13,7 +13,7 @@ use sidereon_core::astro::frames::TdbEarthOrientationProvider;
 use sidereon_core::astro::propagator::{ForceModelComponents, ForceModelKind, PropagationContext};
 use sidereon_core::astro::sgp4::{ElementSet, JulianDate, OpsMode, Satellite};
 use sidereon_core::astro::time::{TimeScale, ValidityMode};
-use sidereon_core::astro::tle::TleElements;
+use sidereon_core::astro::tle::{TleElements, TleError};
 use std::sync::Arc;
 
 type DateTuple = (i32, i32, i32);
@@ -494,17 +494,61 @@ fn force_model_requires_body_fixed_frame(force_model: ForceModelKind) -> bool {
     }
 }
 
-/// The catalog number a catalog field states: up to nine digits, as an OMM
-/// `NORAD_CAT_ID` may state it, or a five-character Alpha-5 TLE field.
-fn catalog_number_from_field(field: &str) -> NifResult<u32> {
-    let trimmed = field.trim();
-    if !trimmed.is_empty() && trimmed.len() <= 9 && trimmed.bytes().all(|b| b.is_ascii_digit()) {
-        return trimmed.parse::<u32>().map_err(errors::invalid_input);
-    }
-    sidereon_core::astro::tle::decode_catalog_number(trimmed).map_err(errors::invalid_input)
+/// Why no element set was formed from the elements of a call.
+pub(crate) enum ElementsError {
+    /// A field that the core refuses, with its reason.
+    Refused {
+        field: &'static str,
+        reason: &'static str,
+    },
+    /// A term that does not have the form of the elements.
+    Nif(rustler::Error),
 }
 
+impl From<rustler::Error> for ElementsError {
+    fn from(error: rustler::Error) -> Self {
+        ElementsError::Nif(error)
+    }
+}
+
+impl From<TleError> for ElementsError {
+    fn from(error: TleError) -> Self {
+        match error {
+            TleError::InvalidField { field, reason } => ElementsError::Refused { field, reason },
+            TleError::InvalidCatalogNumber { reason, .. } => ElementsError::Refused {
+                field: "catalog_number",
+                reason,
+            },
+            other => ElementsError::Nif(errors::invalid_input(other)),
+        }
+    }
+}
+
+/// The catalog number a catalog field states: up to nine digits, as an OMM
+/// `NORAD_CAT_ID` may state it, or a five-character Alpha-5 TLE field.
+fn catalog_number_from_field(field: &str) -> Result<u32, ElementsError> {
+    let trimmed = field.trim();
+    if !trimmed.is_empty() && trimmed.len() <= 9 && trimmed.bytes().all(|b| b.is_ascii_digit()) {
+        return trimmed
+            .parse::<u32>()
+            .map_err(|error| ElementsError::Nif(errors::invalid_input(error)));
+    }
+    Ok(sidereon_core::astro::tle::decode_catalog_number(trimmed)?)
+}
+
+/// The element set of a call, or `:invalid_input` for one that the core refuses.
 pub(crate) fn elements_from_map<'a>(env: Env<'a>, tle_map: Term<'a>) -> NifResult<ElementSet> {
+    checked_elements_from_map(env, tle_map).map_err(|error| match error {
+        ElementsError::Refused { field, .. } => errors::invalid_input(field),
+        ElementsError::Nif(error) => error,
+    })
+}
+
+/// The element set of a call, or the field that the core refuses and its reason.
+pub(crate) fn checked_elements_from_map<'a>(
+    env: Env<'a>,
+    tle_map: Term<'a>,
+) -> Result<ElementSet, ElementsError> {
     // The Elixir side carries the SGP4 mean elements plus the full four-digit
     // epoch year and fractional day (it derives the year from its own datetime,
     // so no two-digit-year pivot is reconstructed here). The core moved the
@@ -527,7 +571,12 @@ pub(crate) fn elements_from_map<'a>(env: Env<'a>, tle_map: Term<'a>) -> NifResul
         .map(catalog_number_from_field)
         .transpose()?;
     let ephemeris_type: Option<i32> = get_opt_map_val::<i64>(env, tle_map, "ephemeris_type")?
-        .map(|v| i32::try_from(v).map_err(errors::invalid_input))
+        .map(|v| {
+            i32::try_from(v).map_err(|_| ElementsError::Refused {
+                field: "ephemeris_type",
+                reason: "out of range",
+            })
+        })
         .transpose()?;
     let elements = TleElements {
         // The TLE bridge forms the epoch from the year and day and decodes a
@@ -561,7 +610,7 @@ pub(crate) fn elements_from_map<'a>(env: Env<'a>, tle_map: Term<'a>) -> NifResul
         rev_number: None,
     };
 
-    let mut element_set = elements.to_element_set().map_err(errors::invalid_input)?;
+    let mut element_set = elements.to_element_set()?;
     // Elements the core formed from an OMM carry its exact split Julian date,
     // which keeps femtoseconds and a UTC leap second the year and day cannot.
     let epoch_jd: Option<(f64, f64)> = get_map_val(env, tle_map, "epoch_jd")?;
