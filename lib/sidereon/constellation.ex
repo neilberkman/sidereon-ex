@@ -372,8 +372,10 @@ defmodule Sidereon.Constellation do
 
   A satellite whose search fails, such as one whose elements SGP4 refuses or one that
   decayed before the window, is the error of the call:
-  `{:error, {:satellite, satellite_index, reason}}`. `passes_detailed/5` keeps the passes
-  of the other satellites and gives each failed one its own error, with the same reason.
+  `{:error, {:satellite, satellite_index, reason}}`. If several fail, a satellite with
+  refused elements is named first, otherwise the one with the lowest index.
+  `passes_detailed/5` keeps the passes of the other satellites and gives each failed one
+  its own error, with the same reason.
 
   ## Options
 
