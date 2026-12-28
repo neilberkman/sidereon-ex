@@ -256,6 +256,25 @@ defmodule Sidereon.GNSS.DGNSSTest do
     end
   end
 
+  test "satellites written without the leading zero give the same position", ctx do
+    sats = common_visible(ctx.sp3, ctx.base, ctx.rover)
+
+    [base, rover] =
+      for {at, clock} <- [{ctx.base, @rx_clock_base}, {ctx.rover, @rx_clock_rover}], do: synth(ctx.sp3, sats, at, clock)
+
+    short = fn rows ->
+      Enum.map(rows, fn
+        {<<system, "0", prn>>, range} -> {<<system, prn>>, range}
+        row -> row
+      end)
+    end
+
+    refute short.(base) == base
+    solve = &DGNSS.position(ctx.sp3, ctx.base, &1, &2, @epoch, initial_guess: guess(ctx.rover))
+    assert {:ok, %{dropped_sats: []}} = expected = solve.(base, rover)
+    assert solve.(short.(base), short.(rover)) == expected
+  end
+
   describe "duplicate satellite refusal" do
     test "corrections/5 refuses duplicate base observations regardless of spelling or order", ctx do
       sats = common_visible(ctx.sp3, ctx.base, ctx.rover)
