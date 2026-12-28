@@ -3,7 +3,9 @@
 //! The pass search itself lives in `sidereon_core::astro::passes`; this module only
 //! decodes Sidereon terms and encodes unix-microsecond pass rows.
 
-use crate::propagation::{elements_from_map, get_map_val, opsmode_from_term};
+use crate::propagation::{
+    checked_elements_from_map, elements_from_map, get_map_val, opsmode_from_term, ElementsError,
+};
 use crate::time::{decode_instant_term, encode_instant_term, encode_rtklib_epoch};
 use rustler::{Atom, Encoder, Env, Error, NifResult, Term};
 use sidereon_core::astro::passes::{
@@ -22,7 +24,7 @@ use sidereon_core::astro::passes::{
     ExactSatellitePass, GroundStation, LookAngleError, PassError as CorePassError,
     PassFinderOptions, UtcInstant,
 };
-use sidereon_core::astro::sgp4::{OpsMode, Satellite};
+use sidereon_core::astro::sgp4::{ElementSet, OpsMode, Satellite};
 use sidereon_core::astro::time::{Instant, ValidityMode};
 
 mod atoms {
@@ -62,8 +64,13 @@ pub(crate) fn predict_passes_impl<'a>(
     step_seconds: i64,
     time_tolerance_seconds: f64,
     opsmode: Term<'a>,
-) -> NifResult<Vec<PassTerm>> {
-    let elements = elements_from_map(env, tle_map)?;
+) -> NifResult<Term<'a>> {
+    let elements = match checked_elements_from_map(env, tle_map) {
+        Ok(elements) => elements,
+        Err(error) => {
+            return Ok((atoms::error(), elements_error_term(env, error)?).encode(env));
+        }
+    };
     let opsmode = opsmode_from_term(env, opsmode)?;
     let start_time = instant_from_datetime_tuple(start_datetime)?;
     let end_time = instant_from_datetime_tuple(end_datetime)?;
@@ -88,29 +95,33 @@ pub(crate) fn predict_passes_impl<'a>(
     // Build the SGP4 satellite with the *requested* opsmode and run the
     // satellite-based pass finder, so the pass times come from the same
     // initialized handle (and same opsmode) the look-angle path uses, instead
-    // of the element-set helper that silently forces AFSPC. An init failure on
-    // a degenerate element set yields no passes, matching the core element-set
-    // finders' `Ok(empty)` contract.
+    // of the element-set helper that silently forces AFSPC.
     let satellite = match Satellite::from_elements_with_opsmode(&elements, opsmode) {
         Ok(satellite) => satellite,
-        Err(_) => return Ok(Vec::new()),
+        Err(error) => {
+            let reason = crate::ndm_errors::sgp4_error_term(env, &error);
+            return Ok((atoms::error(), reason).encode(env));
+        }
     };
 
-    Ok(
-        find_passes_for_satellite(&satellite, station, start_time, end_time, options)
-            .map_err(crate::errors::invalid_input)?
-            .into_iter()
-            .filter(|pass| pass.max_elevation_deg >= min_elevation_deg)
-            .map(|pass| {
-                (
-                    pass.aos.unix_microseconds(),
-                    pass.los.unix_microseconds(),
-                    pass.max_elevation_deg,
-                    pass.culmination.unix_microseconds(),
-                )
-            })
-            .collect(),
-    )
+    let passes = match find_passes_for_satellite(&satellite, station, start_time, end_time, options)
+    {
+        Ok(passes) => passes,
+        Err(error) => return Ok((atoms::error(), pass_error_term(env, &error)).encode(env)),
+    };
+    Ok(passes
+        .into_iter()
+        .filter(|pass| pass.max_elevation_deg >= min_elevation_deg)
+        .map(|pass| {
+            (
+                pass.aos.unix_microseconds(),
+                pass.los.unix_microseconds(),
+                pass.max_elevation_deg,
+                pass.culmination.unix_microseconds(),
+            )
+        })
+        .collect::<Vec<PassTerm>>()
+        .encode(env))
 }
 
 pub(crate) fn instant_from_datetime_tuple(datetime: Term) -> NifResult<UtcInstant> {
@@ -490,9 +501,7 @@ pub(crate) fn constellation_ground_tracks_detailed_impl<'a>(
 /// peak-elevation filter as `predict_passes` (AOS/LOS stay on the 0-degree
 /// horizon; a pass is dropped when its culmination is below the threshold), so
 /// constellation passes are consistent with `Sidereon.Passes.predict`. A
-/// satellite that fails SGP4 init or whose scan errors contributes no passes;
-/// its fleet index is still consumed so the indices match the constellation
-/// order.
+/// satellite that SGP4 refuses or whose search fails is the error of the call.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn constellation_passes_impl<'a>(
     env: Env<'a>,
@@ -507,7 +516,7 @@ pub(crate) fn constellation_passes_impl<'a>(
     step_seconds: i64,
     time_tolerance_seconds: f64,
     opsmode: Term<'a>,
-) -> NifResult<Vec<FleetPassTerm>> {
+) -> NifResult<Term<'a>> {
     let opsmode = opsmode_from_term(env, opsmode)?;
     let start_time = instant_from_datetime_tuple(start_datetime)?;
     let end_time = instant_from_datetime_tuple(end_datetime)?;
@@ -526,19 +535,26 @@ pub(crate) fn constellation_passes_impl<'a>(
         .with_coarse_step_seconds(step_seconds as f64)
         .with_time_tolerance_seconds(time_tolerance_seconds);
     validate_options_basic(options).map_err(|_| crate::errors::invalid_input(()))?;
+    if let Err((field, reason)) = validate_station_basic(station) {
+        return Ok((atoms::error(), (atoms::invalid_input(), field, reason)).encode(env));
+    }
+    check_fleet_window(start_time, end_time)?;
 
-    let mut out = Vec::new();
+    let mut satellites = Vec::with_capacity(tle_maps.len());
     for (index, tle_map) in tle_maps.into_iter().enumerate() {
         let catalog_number: Option<String> = get_map_val(env, tle_map, "catalog_number")?;
-        let elements = elements_from_map(env, tle_map)?;
-        let satellite = match Satellite::from_elements_with_opsmode(&elements, opsmode) {
-            Ok(satellite) => satellite,
-            Err(_) => continue,
-        };
+        match fleet_satellite(env, tle_map, opsmode)? {
+            Ok((_elements, satellite)) => satellites.push((catalog_number, satellite)),
+            Err(reason) => return Ok(satellite_error(env, index, reason)),
+        }
+    }
+
+    let mut out: Vec<FleetPassTerm> = Vec::new();
+    for (index, (catalog_number, satellite)) in satellites.iter().enumerate() {
         let passes =
-            match find_passes_for_satellite(&satellite, station, start_time, end_time, options) {
+            match find_passes_for_satellite(satellite, station, start_time, end_time, options) {
                 Ok(passes) => passes,
-                Err(_) => continue,
+                Err(error) => return Ok(satellite_error(env, index, pass_error_term(env, &error))),
             };
         for pass in passes {
             if pass.max_elevation_deg >= min_elevation_deg {
@@ -553,7 +569,71 @@ pub(crate) fn constellation_passes_impl<'a>(
             }
         }
     }
-    Ok(out)
+    Ok(out.encode(env))
+}
+
+/// The elements of one satellite of a fleet and its SGP4 state, or the reason why
+/// there is none.
+type FleetSatellite<'a> = Result<(ElementSet, Satellite), Term<'a>>;
+
+/// `{:invalid_input, field, reason}` for elements that the core refuses.
+fn elements_error_term<'a>(env: Env<'a>, error: ElementsError) -> NifResult<Term<'a>> {
+    match error {
+        ElementsError::Refused { field, reason } => Ok((
+            atoms::invalid_input(),
+            crate::ndm_errors::name_atom(env, field),
+            reason,
+        )
+            .encode(env)),
+        ElementsError::Nif(error) => Err(error),
+    }
+}
+
+fn fleet_satellite<'a>(
+    env: Env<'a>,
+    tle_map: Term<'a>,
+    opsmode: OpsMode,
+) -> NifResult<FleetSatellite<'a>> {
+    let elements = match checked_elements_from_map(env, tle_map) {
+        Ok(elements) => elements,
+        Err(error) => return Ok(Err(elements_error_term(env, error)?)),
+    };
+    match Satellite::from_elements_with_opsmode(&elements, opsmode) {
+        Ok(satellite) => Ok(Ok((elements, satellite))),
+        Err(error) => Ok(Err((
+            crate::spp::atom_from(env, "satellite_initialization"),
+            crate::ndm_errors::sgp4_error_term(env, &error),
+        )
+            .encode(env))),
+    }
+}
+
+/// `{:error, {:satellite, index, reason}}`, the error of a search that returns the
+/// passes of all satellites in one list.
+fn satellite_error<'a>(env: Env<'a>, index: usize, reason: Term<'a>) -> Term<'a> {
+    let satellite = crate::spp::atom_from(env, "satellite");
+    (atoms::error(), (satellite, index, reason)).encode(env)
+}
+
+/// Refuse a window that ends before it starts for a whole search.
+fn check_window(start: UtcInstant, end: UtcInstant) -> Result<(), CorePassError> {
+    if end < start {
+        return Err(CorePassError::InvalidInput {
+            field: "end_time",
+            reason: "before start_time",
+        });
+    }
+    Ok(())
+}
+
+/// [`check_window`] as the error of a search that returns a bare list.
+fn check_fleet_window(start: UtcInstant, end: UtcInstant) -> NifResult<()> {
+    check_window(start, end).map_err(|error| match error {
+        CorePassError::InvalidInput { field, reason } => {
+            rustler::Error::Term(Box::new((atoms::invalid_input(), field, reason)))
+        }
+        _ => crate::errors::invalid_input(()),
+    })
 }
 
 /// Detailed pass outcomes, including typed per-satellite SGP4 initialization
@@ -589,22 +669,15 @@ pub(crate) fn constellation_passes_detailed_impl<'a>(
         .with_coarse_step_seconds(step_seconds as f64)
         .with_time_tolerance_seconds(time_tolerance_seconds);
     validate_options_basic(options).map_err(|_| crate::errors::invalid_input(()))?;
+    check_fleet_window(start, end)?;
     tle_maps
         .into_iter()
         .enumerate()
         .map(|(index, tle_map)| {
             let catalog_number: Option<String> = get_map_val(env, tle_map, "catalog_number")?;
-            let elements = elements_from_map(env, tle_map)?;
-            let outcome = match Satellite::from_elements_with_opsmode(&elements, opsmode) {
-                Err(error) => (
-                    atoms::error(),
-                    (
-                        crate::spp::atom_from(env, "satellite_initialization"),
-                        crate::ndm_errors::sgp4_error_term(env, &error),
-                    ),
-                )
-                    .encode(env),
-                Ok(satellite) => {
+            let outcome = match fleet_satellite(env, tle_map, opsmode)? {
+                Err(reason) => (atoms::error(), reason).encode(env),
+                Ok((_elements, satellite)) => {
                     match find_passes_for_satellite(&satellite, station, start, end, options) {
                         Err(error) => (atoms::error(), pass_error_term(env, &error)).encode(env),
                         Ok(passes) => {
@@ -631,6 +704,9 @@ pub(crate) fn constellation_passes_detailed_impl<'a>(
 }
 
 fn pass_error_term<'a>(env: Env<'a>, error: &CorePassError) -> Term<'a> {
+    if let Some(code) = error.sgp4_code() {
+        return (crate::spp::atom_from(env, "sgp4"), code).encode(env);
+    }
     match error {
         CorePassError::InvalidInput { field, reason } => {
             (crate::spp::atom_from(env, "invalid_input"), field, reason).encode(env)
@@ -722,7 +798,12 @@ fn predict_exact_passes<'a>(
     opsmode_term: Term<'a>,
     validity_atom: Atom,
 ) -> NifResult<Term<'a>> {
-    let elements = elements_from_map(env, tle_map)?;
+    let elements = match checked_elements_from_map(env, tle_map) {
+        Ok(elements) => elements,
+        Err(error) => {
+            return Ok((atoms::error(), elements_error_term(env, error)?).encode(env));
+        }
+    };
     let opsmode = opsmode_from_term(env, opsmode_term)?;
     let validity = match decode_validity_atom(validity_atom) {
         Ok(v) => v,
@@ -761,6 +842,15 @@ fn predict_exact_passes<'a>(
         coarse_step_seconds,
         time_tolerance_seconds,
     );
+
+    if let Err(err) = check_window(start_time, end_time) {
+        return Ok((atoms::error(), pass_error_term(env, &err)).encode(env));
+    }
+    // As in `predict_passes_impl`, elements that SGP4 refuses give its reason.
+    if let Err(error) = Satellite::from_elements_with_opsmode(&elements, opsmode) {
+        let reason = crate::ndm_errors::sgp4_error_term(env, &error);
+        return Ok((atoms::error(), reason).encode(env));
+    }
 
     let outcome = match (validity, opsmode) {
         (ValidityMode::Strict, OpsMode::Improved) => {
@@ -1080,6 +1170,9 @@ fn constellation_exact_passes<'a>(
     {
         return Ok((atoms::error(), (atoms::invalid_input(), field, reason)).encode(env));
     }
+    if let Err(err) = check_window(start_time, end_time) {
+        return Ok((atoms::error(), pass_error_term(env, &err)).encode(env));
+    }
 
     if tle_maps.is_empty() {
         return Ok((atoms::ok(), Vec::<Term<'a>>::new()).encode(env));
@@ -1087,13 +1180,16 @@ fn constellation_exact_passes<'a>(
 
     let mut elements_vec = Vec::with_capacity(tle_maps.len());
     let mut catalog_numbers = Vec::with_capacity(tle_maps.len());
-    for tle_map in tle_maps {
+    for (index, tle_map) in tle_maps.into_iter().enumerate() {
         catalog_numbers.push(get_map_val::<Option<String>>(
             env,
             tle_map,
             "catalog_number",
         )?);
-        elements_vec.push(elements_from_map(env, tle_map)?);
+        match fleet_satellite(env, tle_map, opsmode)? {
+            Ok((elements, _satellite)) => elements_vec.push(elements),
+            Err(reason) => return Ok(satellite_error(env, index, reason)),
+        }
     }
 
     type ExactPassOutcome = Result<(Vec<ExactSatellitePass>, Option<Atom>), CorePassError>;
@@ -1164,11 +1260,7 @@ fn constellation_exact_passes<'a>(
     };
 
     let mut out = Vec::new();
-    for ((index, catalog_number), res) in catalog_numbers
-        .into_iter()
-        .enumerate()
-        .zip(results.into_iter())
-    {
+    for (index, (catalog_number, res)) in catalog_numbers.into_iter().zip(results).enumerate() {
         match res {
             Ok((passes, _degraded)) => {
                 for pass in passes {
@@ -1187,7 +1279,7 @@ fn constellation_exact_passes<'a>(
                     }
                 }
             }
-            Err(err) => return Ok((atoms::error(), pass_error_term(env, &err)).encode(env)),
+            Err(err) => return Ok(satellite_error(env, index, pass_error_term(env, &err))),
         }
     }
     Ok((atoms::ok(), out).encode(env))
@@ -1255,6 +1347,9 @@ fn constellation_exact_passes_detailed<'a>(
     {
         return Ok((atoms::error(), (atoms::invalid_input(), field, reason)).encode(env));
     }
+    if let Err(err) = check_window(start, end) {
+        return Ok((atoms::error(), pass_error_term(env, &err)).encode(env));
+    }
 
     if tle_maps.is_empty() {
         return Ok((atoms::ok(), Vec::<(usize, Term<'a>)>::new()).encode(env));
@@ -1270,13 +1365,12 @@ fn constellation_exact_passes_detailed<'a>(
                 tle_map,
                 "catalog_number",
             )?);
-            let elements = elements_from_map(env, tle_map)?;
-            match Satellite::from_elements_with_opsmode(&elements, opsmode) {
-                Ok(_) => {
+            match fleet_satellite(env, tle_map, opsmode)? {
+                Ok((elements, _satellite)) => {
                     valid_elements.push(elements);
                     slots.push(Ok(()));
                 }
-                Err(error) => slots.push(Err(error)),
+                Err(reason) => slots.push(Err(reason)),
             }
         }
         let mut batch_results = if valid_elements.is_empty() {
@@ -1301,14 +1395,7 @@ fn constellation_exact_passes_detailed<'a>(
             .zip(slots.into_iter())
         {
             let outcome = match slot {
-                Err(error) => (
-                    atoms::error(),
-                    (
-                        crate::spp::atom_from(env, "satellite_initialization"),
-                        crate::ndm_errors::sgp4_error_term(env, &error),
-                    ),
-                )
-                    .encode(env),
+                Err(reason) => (atoms::error(), reason).encode(env),
                 Ok(()) => match batch_results
                     .next()
                     .expect("core keeps initialized fleet order")
@@ -1338,17 +1425,9 @@ fn constellation_exact_passes_detailed<'a>(
     let mut outcomes = Vec::with_capacity(tle_maps.len());
     for (index, tle_map) in tle_maps.into_iter().enumerate() {
         let catalog_number: Option<String> = get_map_val(env, tle_map, "catalog_number")?;
-        let elements = elements_from_map(env, tle_map)?;
-        let outcome = match Satellite::from_elements_with_opsmode(&elements, opsmode) {
-            Err(error) => (
-                atoms::error(),
-                (
-                    crate::spp::atom_from(env, "satellite_initialization"),
-                    crate::ndm_errors::sgp4_error_term(env, &error),
-                ),
-            )
-                .encode(env),
-            Ok(satellite) => {
+        let outcome = match fleet_satellite(env, tle_map, opsmode)? {
+            Err(reason) => (atoms::error(), reason).encode(env),
+            Ok((_elements, satellite)) => {
                 let res = match validity {
                     ValidityMode::Strict => {
                         find_exact_passes_for_satellite(&satellite, station, start, end, options)

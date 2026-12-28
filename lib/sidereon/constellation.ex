@@ -86,7 +86,8 @@ defmodule Sidereon.Constellation do
 
   @type detailed_pass_error ::
           {:satellite_initialization, Sidereon.Coverage.sgp4_error()}
-          | {:invalid_input, String.t(), String.t()}
+          | {:sgp4, integer()}
+          | {:invalid_input, String.t() | atom(), String.t()}
           | {:ut1_outside_coverage, :before_coverage | :after_coverage}
 
   @type detailed_fleet_pass :: %{
@@ -366,10 +367,13 @@ defmodule Sidereon.Constellation do
       }]}
 
   Passes are emitted satellite by satellite in fleet order, each satellite's
-  passes ordered by rise time. A satellite whose element set fails SGP4
-  initialization contributes no passes (its fleet index is still consumed, so
-  indices match the constellation order). This is the constellation companion to
+  passes ordered by rise time. This is the constellation companion to
   `Sidereon.Passes.predict/5`.
+
+  A satellite whose search fails, such as one whose elements SGP4 refuses or one that
+  decayed before the window, is the error of the call:
+  `{:error, {:satellite, satellite_index, reason}}`. `passes_detailed/5` keeps the passes
+  of the other satellites and gives each failed one its own error, with the same reason.
 
   ## Options
 
@@ -386,9 +390,12 @@ defmodule Sidereon.Constellation do
   `Sidereon.Passes.predict/5` describes which dips below the mask and short passes
   the search finds.
 
-  A search takes at most `1.0e8` sampling steps, a century at one step a minute. A
-  satellite that needs more contributes no passes; `passes_detailed/5` returns the
-  refusal.
+  A search takes at most `1.0e8` sampling steps for a satellite, a century at one step a
+  minute, and fails for a satellite that needs more.
+
+  A window that ends before it starts is refused with
+  `{:error, {:invalid_input, "end_time", "before start_time"}}`; one with equal ends
+  holds no pass.
 
   ## Examples
 
@@ -398,7 +405,8 @@ defmodule Sidereon.Constellation do
       hd(passes).satellite_index
   """
   @spec passes(t(), map(), DateTime.t(), DateTime.t(), keyword()) ::
-          {:ok, [fleet_pass()]} | {:error, batch_error()}
+          {:ok, [fleet_pass()]}
+          | {:error, batch_error() | {:satellite, non_neg_integer(), detailed_pass_error()}}
   @option_keys @passes_keys
   def passes(%__MODULE__{} = constellation, station, start_dt, end_dt, opts \\ []) do
     with {:ok, %DateTime{} = start_dt} <- validate_datetime(start_dt, :start_dt),
@@ -414,7 +422,10 @@ defmodule Sidereon.Constellation do
   @doc """
   Predict typed, index-preserving per-satellite pass outcomes over a time window.
   Successful satellites retain an empty pass list; initialization and finder
-  failures retain their complete typed cause at that satellite's fleet index.
+  failures retain their complete typed cause at that satellite's fleet index. Elements
+  that are out of range give the field and the reason there, such as
+  `{:invalid_input, :eccentricity, "out of range"}`.
+  A window that ends before it starts is refused as in `passes/5`.
   """
   @spec passes_detailed(t(), map(), DateTime.t(), DateTime.t(), keyword()) ::
           {:ok, [detailed_fleet_pass()]} | {:error, batch_error()}
@@ -452,8 +463,9 @@ defmodule Sidereon.Constellation do
   constellation within a time window.
 
   Returns a flat list of `%{satellite_index, catalog_number, pass}` maps where
-  `pass` is a `%Sidereon.ExactPass{}`. Satellites failing SGP4 initialization
-  contribute no passes while preserving fleet indices.
+  `pass` is a `%Sidereon.ExactPass{}`. A satellite whose search fails is the error of the
+  call, `{:error, {:satellite, satellite_index, reason}}`, as in `passes/5`;
+  `exact_passes_detailed/5` keeps the passes of the other satellites.
 
   ## Options
 
@@ -470,8 +482,9 @@ defmodule Sidereon.Constellation do
   `Sidereon.Passes.predict/5` describes which dips below the mask and short passes
   the search finds.
 
-  A search takes at most `1.0e8` sampling steps, a century at one step a minute.
-  The call returns an error if a satellite needs more.
+  A search takes at most `1.0e8` sampling steps for a satellite, a century at one step a
+  minute, and fails for a satellite that needs more. A window that ends before it starts
+  is refused as in `passes/5`.
 
   Uses strict UT1 table coverage; call `exact_passes_detailed/5` to pass
   `:validity`.
@@ -509,7 +522,7 @@ defmodule Sidereon.Constellation do
   over a time window.
 
   Accepts all options of `exact_passes/5` plus `:validity` (`:strict` default,
-  or `:permissive`).
+  or `:permissive`). A window that ends before it starts is refused as in `passes/5`.
   """
   @spec exact_passes_detailed(
           t(),

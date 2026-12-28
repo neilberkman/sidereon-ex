@@ -184,6 +184,90 @@ defmodule Sidereon.PassesTest do
       assert Sidereon.Passes.predict(tle, @london, t, t) == {:ok, []}
     end
 
+    test "elements that SGP4 refuses are an error, not an empty list", %{tle: tle} do
+      window = [@london, ~U[2024-12-19 00:00:00Z], ~U[2024-12-19 12:00:00Z]]
+
+      refused = %{tle | epoch_jd: %{jd_whole: 9_000_000.0, jd_fraction: 0.0}}
+      reason = {:invalid_input, :"element.epoch", :out_of_range}
+
+      for search <- [:predict, :predict_exact, :predict_exact_with_validity] do
+        assert apply(Sidereon.Passes, search, [refused | window]) == {:error, reason}
+      end
+
+      assert_raise ArgumentError, ~r/pass prediction failed/, fn ->
+        apply(Sidereon.Passes, :predict!, [refused | window])
+      end
+    end
+
+    test "elements that are out of range give the field and the reason", %{tle: tle} do
+      window = [@london, ~U[2024-12-19 00:00:00Z], ~U[2024-12-19 12:00:00Z]]
+
+      for {field, value, reason} <- [
+            {:eccentricity, 1.2, "out of range"},
+            {:mean_motion, 0.0, "not positive"},
+            {:ephemeris_type, 4, "unsupported ephemeris type for SGP4"}
+          ],
+          search <- [:predict, :predict_exact, :predict_exact_with_validity] do
+        assert apply(Sidereon.Passes, search, [Map.put(tle, field, value) | window]) ==
+                 {:error, {:invalid_input, field, reason}}
+      end
+    end
+
+    test "a satellite that decayed before the window is an error, not an empty list", %{tle: tle} do
+      {:ok, decayed} =
+        TLE.parse(
+          "1 28872U 05037B   05333.02012661  .25992681  00000-0  24476-3 0  1534",
+          "2 28872  96.4736 157.9986 0303955 244.0492 110.6523 16.46015938 10708"
+        )
+
+      window = [@london, ~U[2005-12-05 00:00:00Z], ~U[2005-12-05 06:00:00Z]]
+
+      for search <- [:predict, :predict_exact, :predict_exact_with_validity] do
+        assert {:error, {:sgp4, code}} = apply(Sidereon.Passes, search, [decayed | window])
+        assert code in 1..6
+      end
+
+      # The flat searches of a fleet name the satellite, and the detailed ones keep the others.
+      unusable = %{tle | epoch_jd: %{jd_whole: 9_000_000.0, jd_fraction: 0.0}}
+      fleet = Sidereon.Constellation.from_tles("three", [tle, decayed, tle])
+      refused = Sidereon.Constellation.from_tles("refused", [tle, decayed, unusable])
+      alone = Sidereon.Constellation.from_tles("one", [tle])
+      window = [@london, ~U[2024-12-19 00:00:00Z], ~U[2024-12-19 12:00:00Z]]
+
+      for {search, detailed} <- [passes: :passes_detailed, exact_passes: :exact_passes_detailed] do
+        assert {:ok, [_ | _] = single} = apply(Sidereon.Constellation, search, [alone | window])
+        assert {:ok, [first, second, third]} = apply(Sidereon.Constellation, detailed, [fleet | window])
+        assert {:sgp4, _code} = second.error
+        assert apply(Sidereon.Constellation, search, [fleet | window]) == {:error, {:satellite, 1, second.error}}
+
+        for other <- [first, third] do
+          assert other.error == nil
+          assert other.value.passes == Enum.map(single, & &1.pass)
+        end
+
+        # Elements that SGP4 refuses come before a failed search.
+        assert {:ok, outcomes} = apply(Sidereon.Constellation, detailed, [refused | window])
+        assert {:satellite_initialization, _reason} = reason = List.last(outcomes).error
+        assert apply(Sidereon.Constellation, search, [refused | window]) == {:error, {:satellite, 2, reason}}
+      end
+    end
+
+    test "every search refuses a window that ends before it starts", %{tle: tle} do
+      {earlier, later} = {~U[2024-12-19 00:00:00Z], ~U[2024-12-19 12:00:00Z]}
+      refused = {:error, {:invalid_input, "end_time", "before start_time"}}
+
+      for search <- [:predict, :predict_exact, :predict_exact_with_validity] do
+        assert apply(Sidereon.Passes, search, [tle, @london, later, earlier]) == refused
+        assert {:ok, _none} = apply(Sidereon.Passes, search, [tle, @london, later, later])
+      end
+
+      for fleet <- [Sidereon.Constellation.from_tles("one", [tle]), Sidereon.Constellation.from_tles("none", [])],
+          search <- [:passes, :passes_detailed, :exact_passes, :exact_passes_detailed] do
+        assert apply(Sidereon.Constellation, search, [fleet, @london, later, earlier]) == refused
+        assert {:ok, _none} = apply(Sidereon.Constellation, search, [fleet, @london, later, later])
+      end
+    end
+
     test "refuses a search of more than 1.0e8 sampling steps", %{tle: tle} do
       start_time = ~U[2014-12-19 00:00:00Z]
       end_time = ~U[2024-12-19 00:00:00Z]
@@ -194,8 +278,10 @@ defmodule Sidereon.PassesTest do
       assert {:error, ^many} = apply(Sidereon.Passes, :predict_exact, [tle | window])
 
       fleet = Sidereon.Constellation.from_tles("one", [tle])
-      assert {:ok, []} = apply(Sidereon.Constellation, :passes, [fleet | window])
-      assert {:error, ^many} = apply(Sidereon.Constellation, :exact_passes, [fleet | window])
+
+      for search <- [:passes, :exact_passes] do
+        assert apply(Sidereon.Constellation, search, [fleet | window]) == {:error, {:satellite, 0, many}}
+      end
     end
 
     test "refuses window endpoints outside years 0..9999", %{tle: tle} do

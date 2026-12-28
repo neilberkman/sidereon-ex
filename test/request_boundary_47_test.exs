@@ -111,13 +111,17 @@ defmodule Sidereon.RequestBoundary47Test do
       constellation = Constellation.from_tles("xp", [ctx.iss_xp_tle])
 
       assert {:error, :invalid_input} = SGP4.propagate(ctx.iss_xp_tle, start_dt)
-      assert {:error, :invalid_input} = Passes.predict(ctx.iss_xp_tle, gs, start_dt, end_dt)
-      assert {:error, :invalid_input} = Passes.predict_exact(ctx.iss_xp_tle, gs, start_dt, end_dt)
+      assert {:error, {:invalid_input, :ephemeris_type, reason}} = Passes.predict(ctx.iss_xp_tle, gs, start_dt, end_dt)
+      assert reason == "unsupported ephemeris type for SGP4"
+      refused = {:invalid_input, :ephemeris_type, reason}
+      assert {:error, ^refused} = Passes.predict_exact(ctx.iss_xp_tle, gs, start_dt, end_dt)
       assert {:error, :invalid_input} = Passes.look_angle_at_instant(ctx.iss_xp_tle, inst, gs)
       assert {:error, :invalid_input} = Sidereon.look_angle(ctx.iss_xp_tle, start_dt, gs)
-      assert {:error, :invalid_input} = Constellation.passes(constellation, gs, start_dt, end_dt)
-      assert {:error, :invalid_input} = Constellation.exact_passes(constellation, gs, start_dt, end_dt)
-      assert {:error, :invalid_input} = Constellation.exact_passes(constellation, gs, start_dt, end_dt, parallel: true)
+      assert {:error, {:satellite, 0, ^refused}} = Constellation.passes(constellation, gs, start_dt, end_dt)
+      assert {:error, {:satellite, 0, ^refused}} = Constellation.exact_passes(constellation, gs, start_dt, end_dt)
+
+      assert {:error, {:satellite, 0, ^refused}} =
+               Constellation.exact_passes(constellation, gs, start_dt, end_dt, parallel: true)
     end
   end
 

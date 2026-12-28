@@ -57,7 +57,9 @@ defmodule Sidereon.Passes do
           | {:missing_field, atom()}
           | {:invalid_field, atom(), term()}
           | {:invalid_option, term()}
-          | {:invalid_input, String.t(), String.t()}
+          | {:invalid_input, String.t() | atom(), String.t()}
+          | {:invalid_input, atom(), atom()}
+          | {:sgp4, integer()}
           | {:ut1_outside_coverage, :before_coverage | :after_coverage}
           | {:nif_error, String.t()}
 
@@ -96,7 +98,12 @@ defmodule Sidereon.Passes do
       }]}
 
   Returns `{:error, reason}` for malformed elements, station fields, options,
-  or NIF boundary failures. Use `predict!/5` for the raising form.
+  or NIF boundary failures. Elements that are out of range give the field and the
+  reason, such as `{:invalid_input, :eccentricity, "out of range"}`, and those that SGP4
+  refuses its reason, among them `{:sgp4, 6}` for a satellite that decayed before the
+  window. A window that ends
+  before it starts gives `{:invalid_input, "end_time", "before start_time"}`; one with
+  equal ends holds no pass. Use `predict!/5` for the raising form.
 
   With `:time_tolerance_seconds` `0.0`, the search also finds dips below the mask and
   short passes that lie between its samples; a dip separates two passes. Beside a crest
@@ -163,7 +170,8 @@ defmodule Sidereon.Passes do
   A search takes at most `1.0e8` sampling steps, a century at one step a
   minute. One that needs more, because of the window, the step, the elevation mask,
   the mean motion or the eccentricity, returns an error that names the field, such
-  as `"end_time"`, `"coarse_step_seconds"` or `"elevation_mask_deg"`.
+  as `"end_time"`, `"coarse_step_seconds"` or `"elevation_mask_deg"`. Elements that
+  SGP4 refuses and a window that ends before it starts are errors as in `predict/5`.
 
   Uses strict UT1 table coverage; call `predict_exact_with_validity/5` to pass
   `:validity`.

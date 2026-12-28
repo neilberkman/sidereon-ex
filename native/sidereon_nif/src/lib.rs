@@ -198,7 +198,7 @@ fn predict_passes<'a>(
     min_elevation_deg: f64,
     step_seconds: i64,
     opsmode: Term<'a>,
-) -> NifResult<Vec<(i64, i64, f64, i64)>> {
+) -> NifResult<Term<'a>> {
     passes::predict_passes_impl(
         env,
         tle_map,
@@ -230,7 +230,7 @@ fn predict_passes_with_options<'a>(
     step_seconds: i64,
     time_tolerance_seconds: f64,
     opsmode: Term<'a>,
-) -> NifResult<Vec<(i64, i64, f64, i64)>> {
+) -> NifResult<Term<'a>> {
     passes::predict_passes_impl(
         env,
         tle_map,
@@ -421,7 +421,7 @@ fn constellation_passes<'a>(
     min_elevation_deg: f64,
     step_seconds: i64,
     opsmode: Term<'a>,
-) -> NifResult<Vec<passes::FleetPassTerm>> {
+) -> NifResult<Term<'a>> {
     passes::constellation_passes_impl(
         env,
         tle_maps,
@@ -453,7 +453,7 @@ fn constellation_passes_with_options<'a>(
     step_seconds: i64,
     time_tolerance_seconds: f64,
     opsmode: Term<'a>,
-) -> NifResult<Vec<passes::FleetPassTerm>> {
+) -> NifResult<Term<'a>> {
     passes::constellation_passes_impl(
         env,
         tle_maps,
