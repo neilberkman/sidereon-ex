@@ -123,12 +123,14 @@ jobs:
 
       - run: mix compile --warnings-as-errors
 
-      # COVERAGE.md lists the pinned core's public items and the native files
-      # that use them. Regenerate it from the registry sources Cargo.lock pins
-      # and fail when the committed file differs.
-      - name: Check COVERAGE.md against the pinned core
+      # interface/coverage.tsv states for each feature of the pinned engine by which
+      # functions this package offers it. A feature without a row, a feature that has
+      # changed since and a function that does not exist fail the step.
+      - name: Check interface/coverage.tsv against the pinned engine
         if: matrix.os == 'ubuntu-latest' && matrix.elixir == '1.19'
-        run: bash .github/scripts/check-api-coverage.sh
+        env:
+          MIX_ENV: test
+        run: mix run --no-start .github/scripts/check-interface.exs
 
       - run: mix test
 
