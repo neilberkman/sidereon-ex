@@ -32,6 +32,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `Sidereon.GNSS.Bias.code_osb/5` and `code_dsb/6` read the epoch in the time scale of the
   product when no scale is stated. They assumed GPS time, and refused every epoch of a
   product in another scale. A stated scale other than that of the product is still refused.
+- `Sidereon.GNSS.Ionosphere.galileo_nequick_g_delay/8` needs the time scale of its civil
+  time, as `time_scale: :gst` for example. `galileo_nequick_g_delay/7` took GPS time and
+  returns `{:error, {:missing_field, :time_scale}}` now. State `time_scale: :gpst` for the
+  same number as before.
 
 ### Fixed
 
