@@ -58,9 +58,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Elements out of range give `{:invalid_input, field, reason}`, such as
   `{:invalid_input, :eccentricity, reason}`, in place of `:invalid_input`.
 - `Sidereon.Constellation.passes/5` and `exact_passes/5` return
-  `{:error, {:satellite, satellite_index, reason}}` for the first satellite whose search
-  fails, such as one whose elements SGP4 refuses, one that decayed before the window or one
-  that needs too many sampling steps. `passes/5` left such a satellite out.
+  `{:error, {:satellite, satellite_index, reason}}` when the search of a satellite fails,
+  such as one whose elements SGP4 refuses, one that decayed before the window or one that
+  needs too many sampling steps. If several fail, a satellite with refused elements is named
+  first, otherwise the one with the lowest index. `passes/5` left such a satellite out.
   `exact_passes/5` did so for one that SGP4 refuses or that decayed, and returned any other
   reason without the satellite. To keep the passes of the other satellites, call
   `passes_detailed/5` or `exact_passes_detailed/5`, which give each satellite its own error.
