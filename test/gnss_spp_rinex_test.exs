@@ -53,13 +53,32 @@ defmodule Sidereon.GNSS.SPP.RinexTest do
   end
 
   # The navigation file with Klobuchar coefficients of BeiDou, unlike those of GPS.
-  defp nav_with_beidou_ionosphere do
+  defp nav_with_beidou_ionosphere(
+         alpha \\ "  2.7940e-08  1.4156e-07 -1.6689e-06  1.8477e-06",
+         beta \\ "  1.2288e+05 -8.1920e+04  2.6214e+05  1.9661e+05"
+       ) do
     label = "       IONOSPHERIC CORR    \n"
-    alpha = "BDSA   2.7940e-08  1.4156e-07 -1.6689e-06  1.8477e-06" <> label
-    beta = "BDSB   1.2288e+05 -8.1920e+04  2.6214e+05  1.9661e+05" <> label
+    alpha = "BDSA " <> alpha <> label
+    beta = "BDSB " <> beta <> label
     [before, rest] = @nav_path |> File.read!() |> String.split("GPSA ", parts: 2)
     {:ok, nav} = Broadcast.parse(before <> alpha <> beta <> "GPSA " <> rest)
     nav
+  end
+
+  # Ranges from a receiver at `x`, `y`, `z` to the BeiDou satellites in view.
+  defp beidou_rows(nav, {x, y, z, _clock}, epoch) do
+    light = 299_792_458.0
+    distance = &:math.sqrt((&1.x_m - x) ** 2 + (&1.y_m - y) ** 2 + (&1.z_m - z) ** 2)
+
+    for satellite <- nav |> Broadcast.records() |> Enum.map(& &1.satellite_id) |> Enum.uniq(),
+        String.starts_with?(satellite, "C"),
+        {:ok, now} <- [Broadcast.position(nav, satellite, epoch)],
+        range = distance.(now),
+        sent = NaiveDateTime.add(epoch, -round(range / light * 1.0e6), :microsecond),
+        {:ok, state} <- [Broadcast.position(nav, satellite, sent)],
+        (state.x_m * x + state.y_m * y + state.z_m * z) / (x * x + y * y + z * z) > 2.0,
+        turned = 7.2921151467e-5 / light * (state.x_m * y - state.y_m * x),
+        do: {satellite, distance.(state) + turned - light * state.clock_s}
   end
 
   test "the rows of an assembled epoch solved again give the same bits" do
@@ -87,6 +106,32 @@ defmodule Sidereon.GNSS.SPP.RinexTest do
     end
   end
 
+  test "a BeiDou set of eight zeros counts as not transmitted" do
+    zeros = String.duplicate("  0.0000e+00", 4)
+    nav = nav_with_beidou_ionosphere(zeros, zeros)
+    without = Broadcast.load!(@nav_path)
+    epoch = ~N[2020-06-25 12:00:00]
+    assert %{beidou: nil, gps: %{alpha: _}} = Broadcast.iono_corrections(nav)
+    assert Broadcast.iono_corrections(nav) == Broadcast.iono_corrections(without)
+    assert {:ok, %{beidou: nil}} = Broadcast.iono_corrections_at(nav, epoch)
+
+    obs = Observations.load!(@obs_path)
+    {:ok, [input | _] = inputs} = SPP.spp_inputs_from_rinex_obs(nav, obs)
+    assert Enum.all?(inputs, &(&1.beidou_klobuchar == nil))
+    assert SPP.solve_spp_from_rinex_obs(nav, obs) == SPP.solve_spp_from_rinex_obs(without, obs)
+
+    # At noon the delay depends on the coefficients. Stated zeros are the set of 2004.
+    rows = beidou_rows(nav, input.initial_guess, epoch)
+    %{gps: gps} = Broadcast.iono_corrections(nav)
+    given = [ionosphere: true, klobuchar_alpha: gps.alpha, klobuchar_beta: gps.beta, initial_guess: input.initial_guess]
+    solve = &Positioning.solve(&1, rows, epoch, given ++ &2)
+    assert {:ok, _solution} = left_out = solve.(nav, [])
+    assert left_out == solve.(without, [])
+    none = {0.0, 0.0, 0.0, 0.0}
+    assert {:ok, _solution} = stated = solve.(nav, beidou_klobuchar: %{alpha: none, beta: none})
+    refute stated == left_out
+  end
+
   test "a broadcast solve takes stated BeiDou coefficients, or those of the product" do
     nav = nav_with_beidou_ionosphere()
     %{beidou: product, gps: gps} = Broadcast.iono_corrections(nav)
@@ -97,20 +142,7 @@ defmodule Sidereon.GNSS.SPP.RinexTest do
     # By day, when the delay depends on the coefficients.
     epoch = ~N[2020-06-25 12:00:00]
     {:ok, exact} = ExactEpoch.from_civil(2020, 6, 25, 12, 0, 0.0)
-    light = 299_792_458.0
-    distance = &:math.sqrt((&1.x_m - x) ** 2 + (&1.y_m - y) ** 2 + (&1.z_m - z) ** 2)
-
-    rows =
-      for satellite <- nav |> Broadcast.records() |> Enum.map(& &1.satellite_id) |> Enum.uniq(),
-          String.starts_with?(satellite, "C"),
-          {:ok, now} <- [Broadcast.position(nav, satellite, epoch)],
-          range = distance.(now),
-          sent = NaiveDateTime.add(epoch, -round(range / light * 1.0e6), :microsecond),
-          {:ok, state} <- [Broadcast.position(nav, satellite, sent)],
-          (state.x_m * x + state.y_m * y + state.z_m * z) / (x * x + y * y + z * z) > 2.0,
-          turned = 7.2921151467e-5 / light * (state.x_m * y - state.y_m * x),
-          do: {satellite, distance.(state) + turned - light * state.clock_s}
-
+    rows = beidou_rows(nav, input.initial_guess, epoch)
     given = [ionosphere: true, klobuchar_alpha: gps.alpha, klobuchar_beta: gps.beta]
 
     for {name, solve} <- [
