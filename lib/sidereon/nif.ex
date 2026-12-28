@@ -1556,7 +1556,8 @@ defmodule Sidereon.NIF do
         _precise_start_jd_whole,
         _precise_start_fraction,
         _step_s,
-        _velocity_half_s
+        _velocity_half_s,
+        _max_epochs
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def sp3_position(_handle, _system_letter, _prn, _civil, _extrapolate), do: :erlang.nif_error(:nif_not_loaded)
@@ -1900,7 +1901,7 @@ defmodule Sidereon.NIF do
 
   def signal_ca_correlation_at(_code_a, _code_b, _lag), do: :erlang.nif_error(:nif_not_loaded)
 
-  def signal_correlator_replica(_prn, _num_samples, _sample_rate_hz, _code_phase_chips, _code_doppler_hz),
+  def signal_correlator_replica(_prn, _num_samples, _sample_rate_hz, _code_phase_chips, _code_doppler_hz, _max_samples),
     do: :erlang.nif_error(:nif_not_loaded)
 
   def signal_correlator_correlate(_iq, _prn, _sample_rate_hz, _doppler_hz, _code_phase_chips, _code_doppler_hz),

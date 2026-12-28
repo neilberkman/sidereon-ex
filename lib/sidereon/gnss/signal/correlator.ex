@@ -108,6 +108,8 @@ defmodule Sidereon.GNSS.Signal.Correlator do
     * `:num_samples` - explicit sample count `N` (overrides `:integration_time_s`).
     * `:code_phase_chips` - initial code phase offset in chips (default `0.0`).
     * `:code_doppler_hz` - code-rate Doppler scaling in Hz (default `0.0`).
+    * `:max_samples` - the most samples to build. More are refused with
+      `{:error, :invalid_input}`. Without it the limit is that of the engine.
 
   Returns `{:ok, samples}` with `samples` a list of `±1` integers of length `N`,
   or propagates `{:error, {:unsupported_prn, prn}}` from `Sidereon.GNSS.Signal.CA`.
@@ -120,8 +122,8 @@ defmodule Sidereon.GNSS.Signal.Correlator do
 
   """
   @spec replica(integer(), keyword()) ::
-          {:ok, [integer()]} | {:error, {:unsupported_prn, integer()} | {:invalid_option, atom()}}
-  @option_keys [:code_doppler_hz, :code_phase_chips, :integration_time_s, :num_samples, :sample_rate_hz]
+          {:ok, [integer()]} | {:error, {:unsupported_prn, integer()} | {:invalid_option, atom()} | :invalid_input}
+  @option_keys [:code_doppler_hz, :code_phase_chips, :integration_time_s, :max_samples, :num_samples, :sample_rate_hz]
   def replica(prn, opts \\ [])
   def replica(prn, _opts) when not is_integer(prn), do: {:error, {:unsupported_prn, prn}}
 
@@ -130,8 +132,11 @@ defmodule Sidereon.GNSS.Signal.Correlator do
     code_phase = Keyword.get(opts, :code_phase_chips, CoreDefaults.get(:signal, :code_phase_chips)) * 1.0
     code_doppler = Keyword.get(opts, :code_doppler_hz, CoreDefaults.get(:signal, :code_doppler_hz)) * 1.0
     n = num_samples(opts, fs)
+    max_samples = Keyword.get(opts, :max_samples, CoreDefaults.get(:signal, :max_replica_samples))
 
-    NIF.signal_correlator_replica(prn, n, fs, code_phase, code_doppler)
+    if is_integer(max_samples) and max_samples > 0 and max_samples <= 0xFFFF_FFFF_FFFF_FFFF,
+      do: NIF.signal_correlator_replica(prn, n, fs, code_phase, code_doppler, max_samples),
+      else: {:error, {:invalid_option, :max_samples}}
   end
 
   @doc """

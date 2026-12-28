@@ -183,6 +183,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `product_epochs/1`, `product_records/2` and `memory_mapped?/1` of
   `Sidereon.GNSS.PreciseEphemeris.InterpolantArtifact` give the epochs and records of the
   product in an artifact, and whether its file is mapped into memory.
+- `:max_epochs` of `Sidereon.GNSS.BroadcastComparison.compare/5` and `:max_samples` of
+  `Sidereon.GNSS.Signal.Correlator.replica/2` state how long a window and a replica may be.
 
 ### Changed
 

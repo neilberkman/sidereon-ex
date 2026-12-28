@@ -49,6 +49,12 @@ defmodule Sidereon.GNSS.Signal.CorrelatorTest do
     test "propagates the unsupported-PRN error from CA" do
       assert Correlator.replica(33, num_samples: 8) == {:error, {:unsupported_prn, 33}}
     end
+
+    test "builds no more samples than stated" do
+      assert Correlator.replica(1, num_samples: 8, max_samples: 8) == Correlator.replica(1, num_samples: 8)
+      assert Correlator.replica(1, num_samples: 8, max_samples: 7) == {:error, :invalid_input}
+      assert Correlator.replica(1, num_samples: 8, max_samples: 0) == {:error, {:invalid_option, :max_samples}}
+    end
   end
 
   describe "acquire/3 peak localization (clean signal, no noise)" do

@@ -467,6 +467,10 @@ fn core_option_defaults(env: Env<'_>) -> Term<'_> {
             doppler_min_hz: acquisition.doppler_min_hz,
             doppler_max_hz: acquisition.doppler_max_hz,
             doppler_step_hz: acquisition.doppler_step_hz,
+            max_replica_samples: sidereon_core::signal::DEFAULT_MAX_REPLICA_SAMPLES,
+        }),
+        broadcast_comparison: group!(env, {
+            max_epochs: sidereon_core::broadcast_comparison::DEFAULT_MAX_WINDOW_EPOCHS,
         }),
         zwd: group!(env, {
             min_m: zwd.altitude_clamp.min_m,

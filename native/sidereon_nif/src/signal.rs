@@ -142,8 +142,9 @@ fn signal_correlator_replica<'a>(
     sample_rate_hz: f64,
     code_phase_chips: f64,
     code_doppler_hz: f64,
+    max_samples: u64,
 ) -> Term<'a> {
-    match signal::replica(
+    match signal::replica_with_limit(
         prn,
         ReplicaOptions::new(
             sample_rate_hz,
@@ -151,6 +152,7 @@ fn signal_correlator_replica<'a>(
             code_phase_chips,
             code_doppler_hz,
         ),
+        max_samples,
     ) {
         Ok(samples) => (
             atoms::ok(),

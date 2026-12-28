@@ -9,6 +9,7 @@ defmodule Sidereon.OptionKeysTest do
   alias Sidereon.GeodeticTimeSeries
   alias Sidereon.GNSS.ARAIM.Ism
   alias Sidereon.GNSS.Broadcast
+  alias Sidereon.GNSS.BroadcastComparison
   alias Sidereon.GNSS.Data
   alias Sidereon.GNSS.Fusion
   alias Sidereon.GNSS.Ionosphere.TecGrid
@@ -488,6 +489,7 @@ defmodule Sidereon.OptionKeysTest do
       {Interpolant, "from_samples_with_accuracy"} => [samples, []],
       {RTK, "double_differences"} => [[], []],
       {RTK.MovingBaseline, "solve_epochs"} => [[]],
+      {BroadcastComparison, "compare"} => [nav, sp3, ["G02"], %{from: epoch, to: epoch, step_s: 900}],
       {SatelliteEvents, "sp3_orbit_events"} => [[sp3]],
       {SBAS, "try_position_optional_clock_selected_at_j2000_s"} => [nav, SBAS.new(), "S120", "G02", j2000_s, j2000_s],
       {SSR, "try_position_optional_clock_selected_at_j2000_s"} => [nav, SSR.new(), "G02", j2000_s, j2000_s],

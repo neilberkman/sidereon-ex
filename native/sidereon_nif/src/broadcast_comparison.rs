@@ -14,7 +14,8 @@ use crate::sp3::Sp3Resource;
 use rustler::{Encoder, Env, Error, NifResult, ResourceArc, Term};
 use sidereon_core::astro::time::model::JulianDateSplit;
 use sidereon_core::broadcast_comparison::{
-    compare, compare_window, compare_window_epochs, CompareReport, CompareStats, CompareWindow,
+    compare, compare_window_epochs, compare_window_with_limit, CompareReport, CompareStats,
+    CompareWindow,
 };
 use sidereon_core::{GnssSatelliteId, GnssSystem};
 
@@ -80,6 +81,7 @@ fn broadcast_comparison<'a>(
     precise_start_fraction: f64,
     step_s: f64,
     velocity_half_s: f64,
+    max_epochs: u64,
 ) -> NifResult<Term<'a>> {
     let satellites: Vec<GnssSatelliteId> = satellites
         .iter()
@@ -94,8 +96,14 @@ fn broadcast_comparison<'a>(
         velocity_half_s,
     };
 
-    let report = compare_window(&broadcast.store, &precise.sp3, &satellites, &window)
-        .map_err(crate::errors::invalid_input)?;
+    let report = compare_window_with_limit(
+        &broadcast.store,
+        &precise.sp3,
+        &satellites,
+        &window,
+        max_epochs,
+    )
+    .map_err(crate::errors::invalid_input)?;
 
     Ok(encode_report(env, &report))
 }
