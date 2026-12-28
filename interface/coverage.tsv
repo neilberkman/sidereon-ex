@@ -19,19 +19,19 @@ attitude.dyb_axes	d8dcbda7293e	full	Sidereon.GNSS.Attitude.dyb_axes/2
 attitude.gnss	e6d57dced576	full	Sidereon.GNSS.Attitude.gnss_attitude/3 Sidereon.GNSS.Attitude.gnss_attitude_batch/3 Sidereon.GNSS.Attitude.gnss_attitude_with_turn_timing/4 Sidereon.GNSS.Attitude.gnss_attitude_batch_with_turn_timing/4 Sidereon.GNSS.Attitude.GnssAttitudeProvider.new/1 Sidereon.GNSS.Attitude.GnssAttitudeProvider.attitude/3 Sidereon.GNSS.Attitude.GnssAttitudeProvider.attitude_batch/3 Sidereon.GNSS.Attitude.GnssAttitudeProvider.evaluation/3 Sidereon.GNSS.Attitude.GnssAttitudeProvider.evaluation_batch/3 Sidereon.GNSS.Attitude.GnssAttitudeLaw.for_block/2 Sidereon.GNSS.Attitude.OrbitAttitudeTrajectory.sample/2	
 attitude.gps_iia_yaw_rate	6e2fdebe4d87	full	Sidereon.GNSS.Attitude.gps_iia_default_yaw_rate_rad_s/1	
 attitude.nominal_yaw	cb49de7c96aa	full	Sidereon.GNSS.Attitude.nominal_yaw/3	
-bias.clock_reference	a6c8fbe4eda4	absent		Not available yet: the observables that the satellite clocks of a bias product refer to.
-bias.code_bias_model	8be93fa604dd	absent		Not available yet: the code bias of a pseudorange evaluated from a product.
+bias.clock_reference	a6c8fbe4eda4	full	Sidereon.GNSS.Bias.clock_reference/1	
+bias.code_bias_model	8be93fa604dd	full	Sidereon.GNSS.Bias.code_bias_model_m/7	
 bias.code_dcb	a3774d15d126	full	Sidereon.GNSS.Bias.code_dsb/6	
 bias.code_osb	6a3f38ed3728	full	Sidereon.GNSS.Bias.code_osb/5	
-bias.edit_header	b027d2ce9579	absent		Not available yet: setting the header of a bias product before it is written.
-bias.header	fc980dc8d956	absent		Not available yet: the header of a bias product.
-bias.ionosphere_free_coefficients	7a0b3aabf4f3	absent		Not available yet: the two coefficients of the combination; the combinations themselves are in Sidereon.GNSS.IonosphereFree.
-bias.phase_osb	01f70619692b	absent		Not available yet: the lookup of a phase bias; the records of the product hold the values.
+bias.edit_header	b027d2ce9579	full	Sidereon.GNSS.Bias.set_sinex_header/2 Sidereon.GNSS.Bias.set_dcb_meta/2	
+bias.header	fc980dc8d956	full	Sidereon.GNSS.Bias.header/1	
+bias.ionosphere_free_coefficients	7a0b3aabf4f3	full	Sidereon.GNSS.IonosphereFree.coefficients/2	
+bias.phase_osb	01f70619692b	full	Sidereon.GNSS.Bias.phase_osb/5	
 bias.read_dcb	23451481c0da	full	Sidereon.GNSS.Bias.load_code_dcb/2 Sidereon.GNSS.Bias.load_code_dcb_lossy/2 Sidereon.GNSS.Bias.parse_code_dcb/2 Sidereon.GNSS.Bias.parse_code_dcb_lossy/2	
 bias.read_sinex	0546a1f2a64e	full	Sidereon.GNSS.Bias.load_bias_sinex/2 Sidereon.GNSS.Bias.load_bias_sinex_lossy/2 Sidereon.GNSS.Bias.parse_bias_sinex/2 Sidereon.GNSS.Bias.parse_bias_sinex_lossy/2	
-bias.receiver_code_bias	83029ec90fcd	absent		Not available yet: the lookup of the code bias of a receiver; the records of the product hold the values.
-bias.report	4faaa3dd2325	partial	Sidereon.GNSS.Bias.info/1 Sidereon.GNSS.Bias.notices/1	Not available yet: the reasons for skipped lines, the source lines and the counts by kind of line.
-bias.set	d28cadb1e89a	partial	Sidereon.GNSS.Bias.info/1 Sidereon.GNSS.Bias.records/1	Not available yet: the header of the product and the reference epoch of a slope.
+bias.receiver_code_bias	83029ec90fcd	full	Sidereon.GNSS.Bias.receiver_code_osb/6 Sidereon.GNSS.Bias.receiver_code_dsb/7	
+bias.report	4faaa3dd2325	full	Sidereon.GNSS.Bias.info/1 Sidereon.GNSS.Bias.notices/1 Sidereon.GNSS.Bias.diagnostics/1 Sidereon.GNSS.Bias.skipped_lines/1 Sidereon.GNSS.Bias.source_lines/1 Sidereon.GNSS.Bias.line_counts/1	
+bias.set	d28cadb1e89a	full	Sidereon.GNSS.Bias.info/1 Sidereon.GNSS.Bias.records/1 Sidereon.GNSS.Bias.header/1 Sidereon.GNSS.Bias.parse_epoch/1	
 bias.write_dcb	4f193cd1408b	full	Sidereon.GNSS.Bias.write_code_dcb/1 Sidereon.GNSS.Bias.write_code_dcb_bytes/1	
 bias.write_sinex	61b9ecb9a259	full	Sidereon.GNSS.Bias.write_bias_sinex/1 Sidereon.GNSS.Bias.write_bias_sinex_bytes/1	
 bodies.apparent_geocentric	1f65775bfb17	absent		Not available yet: the apparent geocentric position of a body.

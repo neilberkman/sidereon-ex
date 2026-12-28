@@ -178,7 +178,7 @@ defmodule Sidereon.PhaseBApiTest do
     for scale <- ["GPST", "GST", "UTC"] do
       assert {:ok, bias} = Bias.parse_code_dcb(source, [time_scale: scale] ++ options)
       assert bias.info.time_scale == scale
-      lookup = &Bias.code_dsb(bias, "G01", "C1W", "C1C", epoch, &1)
+      lookup = &Bias.code_dsb(bias, "G01", "C1W", "C1C", epoch, time_scale: &1)
 
       assert {:ok, value, _records} = Bias.code_dsb(bias, "G01", "C1W", "C1C", epoch)
       assert {:ok, ^value, _records} = lookup.(scale)
@@ -190,9 +190,9 @@ defmodule Sidereon.PhaseBApiTest do
       Bias.load_bias_sinex(Path.join(@core_fixtures, "bias/COD0OPSFIN_20261330000_01D_01D_OSB.BIA.gz"))
 
     noon = ~N[2026-05-13 12:00:00]
-    assert Bias.code_osb(bias, "G01", "C1C", noon) == Bias.code_osb(bias, "G01", "C1C", noon, :gpst)
+    assert Bias.code_osb(bias, "G01", "C1C", noon) == Bias.code_osb(bias, "G01", "C1C", noon, time_scale: :gpst)
 
-    assert Bias.code_osb(bias, "G01", "C1C", noon, :utc) ==
+    assert Bias.code_osb(bias, "G01", "C1C", noon, time_scale: :utc) ==
              {:error, {:unsupported_scale, "GPST", "UTC"}}
   end
 

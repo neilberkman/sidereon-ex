@@ -1,11 +1,16 @@
-use rustler::{Encoder, Env, Error, NifResult, OwnedBinary, ResourceArc, Term};
+use rustler::{
+    Encoder, Env, Error, NifMap, NifResult, NifTaggedEnum, NifUnitEnum, OwnedBinary, ResourceArc,
+    Term,
+};
 use sidereon_core::astro::time::instant_from_j2000_seconds;
 use sidereon_core::astro::time::model::{Instant, TimeScale};
 use sidereon_core::bias::{
-    BiasDeparture, BiasError, BiasKind, BiasLookup, BiasMode, BiasNotice, BiasObservableFamily,
-    BiasReadPolicy, BiasRecord, BiasSet, BiasTarget, CodeDcbOptions, Parsed,
+    ionosphere_free_coefficients, BiasDeparture, BiasEpoch, BiasError, BiasInfoRow, BiasKind,
+    BiasLineRole, BiasLineTerminator, BiasLookup, BiasMode, BiasNotice, BiasObservableFamily,
+    BiasReadPolicy, BiasRecord, BiasSet, BiasSinexHeader, BiasSlopeReference, BiasSourceLine,
+    BiasTarget, CodeDcbOptions, Parsed,
 };
-use sidereon_core::GnssSatelliteId;
+use sidereon_core::{GnssSatelliteId, GnssSystem};
 
 use crate::errors;
 
@@ -85,6 +90,30 @@ struct BiasRecordTerm {
     family: String,
     unit: String,
     line: Option<u64>,
+    slope_reference: SlopeReferenceTerm,
+    epoch_text: (String, String),
+}
+
+/// The epoch a sloped value refers to.
+#[derive(Debug, Clone, NifTaggedEnum)]
+enum SlopeReferenceTerm {
+    Midpoint(String, String),
+    Start(String),
+    End(String),
+    Undefined,
+}
+
+impl From<BiasSlopeReference> for SlopeReferenceTerm {
+    fn from(reference: BiasSlopeReference) -> Self {
+        match reference {
+            BiasSlopeReference::Midpoint { start, end } => {
+                Self::Midpoint(start.format_sinex(), end.format_sinex())
+            }
+            BiasSlopeReference::Start(epoch) => Self::Start(epoch.format_sinex()),
+            BiasSlopeReference::End(epoch) => Self::End(epoch.format_sinex()),
+            BiasSlopeReference::Undefined => Self::Undefined,
+        }
+    }
 }
 
 /// The records an available lookup value comes from and the covering records a
@@ -156,7 +185,7 @@ fn dcb_options(term: Option<CodeDcbOptionsTerm>) -> NifResult<Option<CodeDcbOpti
 }
 
 fn sat_id(token: &str) -> NifResult<GnssSatelliteId> {
-    if token.len() < 2 {
+    if token.len() < 2 || !token.is_char_boundary(1) {
         return Err(Error::Term(Box::new("invalid satellite id")));
     }
     let (system, prn) = token.split_at(1);
@@ -212,6 +241,8 @@ fn record_term(record: &BiasRecord) -> BiasRecordTerm {
         family: family_label(record.family).to_string(),
         unit: record.unit.label().to_string(),
         line: record.line.map(|line| line as u64),
+        slope_reference: record.slope_reference().into(),
+        epoch_text: record.raw_epochs.clone(),
     }
 }
 
@@ -663,4 +694,396 @@ fn bias_code_dsb<'a>(
         env,
         handle.set.code_dsb_seconds(sat, &obs1, &obs2, epoch),
     ))
+}
+
+#[rustler::nif]
+fn bias_phase_osb<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<BiasResource>,
+    satellite_id: String,
+    obs: String,
+    epoch_j2000_s: f64,
+    carrier_hz: Option<f64>,
+    scale: Option<String>,
+) -> NifResult<Term<'a>> {
+    let sat = sat_id(&satellite_id)?;
+    let epoch = query_instant(&handle.set, scale, epoch_j2000_s)?;
+    Ok(encode_lookup(
+        env,
+        handle.set.phase_osb_cycles(sat, &obs, epoch, carrier_hz),
+    ))
+}
+
+/// Whose signal a receiver bias is for: every satellite of a system, or one satellite.
+enum ReceiverSignal {
+    System(GnssSystem),
+    Satellite(GnssSatelliteId),
+}
+
+impl ReceiverSignal {
+    fn read(token: &str) -> NifResult<Self> {
+        if token.chars().count() == 1 {
+            crate::sp3::system_from_letter(token).map(Self::System)
+        } else {
+            sat_id(token).map(Self::Satellite)
+        }
+    }
+}
+
+#[rustler::nif]
+fn bias_receiver_code_osb<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<BiasResource>,
+    signal: String,
+    station: String,
+    obs: String,
+    epoch_j2000_s: f64,
+    scale: Option<String>,
+) -> NifResult<Term<'a>> {
+    let set = &handle.set;
+    let epoch = query_instant(set, scale, epoch_j2000_s)?;
+    let lookup = match ReceiverSignal::read(&signal)? {
+        ReceiverSignal::System(system) => {
+            set.receiver_code_osb_seconds(system, &station, &obs, epoch)
+        }
+        ReceiverSignal::Satellite(sat) => {
+            set.sat_receiver_code_osb_seconds(sat, &station, &obs, epoch)
+        }
+    };
+    Ok(encode_lookup(env, lookup))
+}
+
+#[rustler::nif]
+#[allow(clippy::too_many_arguments)]
+fn bias_receiver_code_dsb<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<BiasResource>,
+    signal: String,
+    station: String,
+    obs1: String,
+    obs2: String,
+    epoch_j2000_s: f64,
+    scale: Option<String>,
+) -> NifResult<Term<'a>> {
+    let set = &handle.set;
+    let epoch = query_instant(set, scale, epoch_j2000_s)?;
+    let lookup = match ReceiverSignal::read(&signal)? {
+        ReceiverSignal::System(system) => {
+            set.receiver_code_dsb_seconds(system, &station, &obs1, &obs2, epoch)
+        }
+        ReceiverSignal::Satellite(sat) => {
+            set.sat_receiver_code_dsb_seconds(sat, &station, &obs1, &obs2, epoch)
+        }
+    };
+    Ok(encode_lookup(env, lookup))
+}
+
+#[rustler::nif]
+#[allow(clippy::too_many_arguments)]
+fn bias_code_bias_model<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<BiasResource>,
+    satellite_id: String,
+    used: (String, String),
+    used_frequencies_hz: (f64, f64),
+    clock_reference: (String, String),
+    epoch_j2000_s: f64,
+    glonass_channel: Option<i8>,
+    scale: Option<String>,
+) -> NifResult<Term<'a>> {
+    let sat = sat_id(&satellite_id)?;
+    let epoch = query_instant(&handle.set, scale, epoch_j2000_s)?;
+    Ok(encode_lookup(
+        env,
+        handle.set.code_bias_model_m(
+            sat,
+            (&used.0, &used.1),
+            used_frequencies_hz,
+            glonass_channel,
+            (&clock_reference.0, &clock_reference.1),
+            epoch,
+        ),
+    ))
+}
+
+/// The clock-reference observables of each system, by its letter.
+#[rustler::nif]
+fn bias_clock_reference(handle: ResourceArc<BiasResource>) -> Vec<(String, (String, String))> {
+    handle
+        .set
+        .clock_reference()
+        .per_system
+        .iter()
+        .map(|(system, pair)| (system.letter().to_string(), pair.clone()))
+        .collect()
+}
+
+#[derive(NifMap)]
+#[rustler(encode)]
+struct InfoRowTerm {
+    keyword: String,
+    value: String,
+    line: usize,
+}
+
+impl From<&BiasInfoRow> for InfoRowTerm {
+    fn from(row: &BiasInfoRow) -> Self {
+        Self {
+            keyword: row.keyword.clone(),
+            value: row.value.clone(),
+            line: row.line,
+        }
+    }
+}
+
+/// Year, day of the year and second of the day.
+type EpochTerm = (i32, u16, u32);
+
+fn epoch_term(epoch: BiasEpoch) -> EpochTerm {
+    (epoch.year, epoch.day_of_year, epoch.second_of_day)
+}
+
+#[derive(NifMap)]
+#[rustler(encode)]
+struct SinexHeaderTerm {
+    version: String,
+    file_agency: Option<String>,
+    creation_time: Option<String>,
+    creation_epoch: Option<EpochTerm>,
+    data_agency: Option<String>,
+    start: Option<String>,
+    end: Option<String>,
+    mode: Option<String>,
+    estimate_count: Option<String>,
+    estimate_count_value: Option<u64>,
+}
+
+impl From<&BiasSinexHeader> for SinexHeaderTerm {
+    fn from(header: &BiasSinexHeader) -> Self {
+        Self {
+            version: header.version.clone(),
+            file_agency: header.file_agency.clone(),
+            creation_time: header.creation_time.clone(),
+            creation_epoch: header.creation_epoch().map(epoch_term),
+            data_agency: header.data_agency.clone(),
+            start: header.start.clone(),
+            end: header.end.clone(),
+            mode: header.mode.clone(),
+            estimate_count: header.estimate_count.clone(),
+            estimate_count_value: header.estimate_count_value(),
+        }
+    }
+}
+
+#[derive(NifMap)]
+#[rustler(encode)]
+struct HeaderTerm {
+    sinex: Option<SinexHeaderTerm>,
+    file_reference: Vec<InfoRowTerm>,
+    description: Vec<InfoRowTerm>,
+    dcb_meta: Option<CodeDcbOptionsTerm>,
+}
+
+#[rustler::nif]
+fn bias_header(handle: ResourceArc<BiasResource>) -> HeaderTerm {
+    let header = handle.set.header();
+    HeaderTerm {
+        sinex: header.sinex.as_ref().map(Into::into),
+        file_reference: header.file_reference.iter().map(Into::into).collect(),
+        description: header.description.iter().map(Into::into).collect(),
+        dcb_meta: header.dcb_meta.as_ref().map(|meta| CodeDcbOptionsTerm {
+            obs1: meta.pair.0.clone(),
+            obs2: meta.pair.1.clone(),
+            year: meta.year,
+            month: meta.month,
+            time_scale: meta.time_scale.abbrev().to_string(),
+            receiver_system: meta
+                .receiver_system
+                .map(|system| system.letter().to_string()),
+        }),
+    }
+}
+
+/// A copy of the set after `change`, or the reason the engine refuses the change.
+fn changed<'a>(
+    env: Env<'a>,
+    handle: &BiasResource,
+    change: impl FnOnce(&mut BiasSet) -> Result<(), BiasError>,
+) -> Term<'a> {
+    let mut set = handle.set.clone();
+    match change(&mut set) {
+        Ok(()) => ResourceArc::new(BiasResource { set }).encode(env),
+        Err(error) => (atoms::error(), encode_bias_error(env, &error)).encode(env),
+    }
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn bias_set_sinex_header<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<BiasResource>,
+    file_agency: String,
+    creation_time: EpochTerm,
+    data_agency: String,
+    start: Option<EpochTerm>,
+    end: Option<EpochTerm>,
+) -> Term<'a> {
+    let epoch = |(year, day, second): EpochTerm| BiasEpoch::new(year, day, second);
+    changed(env, &handle, |set| {
+        set.set_sinex_header(BiasSinexHeader::new(
+            &file_agency,
+            epoch(creation_time)?,
+            &data_agency,
+            start.map(epoch).transpose()?,
+            end.map(epoch).transpose()?,
+        ))
+    })
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn bias_set_dcb_meta<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<BiasResource>,
+    options: CodeDcbOptionsTerm,
+) -> NifResult<Term<'a>> {
+    let meta = dcb_options(Some(options))?.ok_or(Error::BadArg)?;
+    Ok(changed(env, &handle, |set| set.set_dcb_meta(meta)))
+}
+
+/// Reads an epoch as Bias-SINEX writes it; `nil` for the undefined epoch.
+#[rustler::nif]
+fn bias_parse_epoch<'a>(env: Env<'a>, text: String) -> Term<'a> {
+    match BiasEpoch::parse_sinex(&text) {
+        Ok(epoch) => (atoms::ok(), epoch.map(epoch_term)).encode(env),
+        Err(error) => (atoms::error(), encode_bias_error(env, &error)).encode(env),
+    }
+}
+
+/// The skipped rows with their reasons, and the warnings.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn bias_diagnostics(handle: ResourceArc<BiasResource>) -> crate::nmea::DiagnosticsTerm {
+    crate::nmea::diagnostics_term(handle.set.diagnostics().clone())
+}
+
+#[derive(NifMap)]
+#[rustler(encode)]
+struct LineCountsTerm {
+    lines: usize,
+    header_footer: usize,
+    comments: usize,
+    blank: usize,
+    block_delimiters: usize,
+    info_rows: usize,
+    records: usize,
+    skipped: usize,
+    block_body: usize,
+    other: usize,
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn bias_line_counts(handle: ResourceArc<BiasResource>) -> LineCountsTerm {
+    let counts = handle.set.line_counts();
+    LineCountsTerm {
+        lines: counts.lines,
+        header_footer: counts.header_footer,
+        comments: counts.comments,
+        blank: counts.blank,
+        block_delimiters: counts.block_delimiters,
+        info_rows: counts.info_rows,
+        records: counts.records,
+        skipped: counts.skipped,
+        block_body: counts.block_body,
+        other: counts.other,
+    }
+}
+
+#[derive(NifUnitEnum)]
+enum TerminatorTerm {
+    Lf,
+    Crlf,
+    None,
+}
+
+#[derive(NifTaggedEnum)]
+enum RoleTerm {
+    Header,
+    Footer,
+    Comment,
+    Blank,
+    BlockStart,
+    BlockEnd,
+    FileReference(usize),
+    Description(usize),
+    Record(usize),
+    Skipped,
+    BlockBody,
+    Outside,
+    Text,
+}
+
+impl From<BiasLineRole> for RoleTerm {
+    fn from(role: BiasLineRole) -> Self {
+        match role {
+            BiasLineRole::Header => Self::Header,
+            BiasLineRole::Footer => Self::Footer,
+            BiasLineRole::Comment => Self::Comment,
+            BiasLineRole::Blank => Self::Blank,
+            BiasLineRole::BlockStart => Self::BlockStart,
+            BiasLineRole::BlockEnd => Self::BlockEnd,
+            BiasLineRole::FileReference(index) => Self::FileReference(index),
+            BiasLineRole::Description(index) => Self::Description(index),
+            BiasLineRole::Record(index) => Self::Record(index),
+            BiasLineRole::Skipped => Self::Skipped,
+            BiasLineRole::BlockBody => Self::BlockBody,
+            BiasLineRole::Outside => Self::Outside,
+            BiasLineRole::Text => Self::Text,
+        }
+    }
+}
+
+#[derive(NifMap)]
+#[rustler(encode)]
+struct SourceLineTerm<'a> {
+    number: usize,
+    text: String,
+    raw: Term<'a>,
+    terminator: TerminatorTerm,
+    role: RoleTerm,
+}
+
+fn source_line_term<'a>(env: Env<'a>, line: &BiasSourceLine) -> SourceLineTerm<'a> {
+    SourceLineTerm {
+        number: line.number,
+        text: line.text.clone(),
+        raw: bytes_to_binary(env, line.raw()),
+        terminator: match line.terminator {
+            BiasLineTerminator::Lf => TerminatorTerm::Lf,
+            BiasLineTerminator::CrLf => TerminatorTerm::Crlf,
+            BiasLineTerminator::None => TerminatorTerm::None,
+        },
+        role: line.role.into(),
+    }
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn bias_source_lines<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<BiasResource>,
+) -> Vec<SourceLineTerm<'a>> {
+    let lines = handle.set.source_lines().iter();
+    lines.map(|line| source_line_term(env, line)).collect()
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn bias_skipped_lines<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<BiasResource>,
+) -> Vec<SourceLineTerm<'a>> {
+    let lines = handle.set.skipped_lines();
+    lines.map(|line| source_line_term(env, line)).collect()
+}
+
+/// The two coefficients of the ionosphere-free combination.
+#[rustler::nif]
+fn iono_free_coefficients(f1_hz: f64, f2_hz: f64) -> Option<(f64, f64)> {
+    ionosphere_free_coefficients(f1_hz, f2_hz)
 }

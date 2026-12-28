@@ -131,6 +131,29 @@ defmodule Sidereon.GNSS.IonosphereFree do
   end
 
   @doc """
+  The coefficients `{alpha, beta}` of the ionosphere-free combination
+  `alpha * m1 + beta * m2`, on carriers `f1` and `f2` in hertz.
+
+      alpha = f1^2 / (f1^2 - f2^2)
+      beta = -f2^2 / (f1^2 - f2^2)
+
+  They hold for any two values with the ionosphere of their carrier: pseudoranges, phases in
+  metres, or code biases. Returns `{:error, :equal_frequencies}` when `f1 == f2` and
+  `{:error, :invalid_frequency}` for a frequency that is not positive. Never raises.
+  """
+  @spec coefficients(number(), number()) ::
+          {:ok, {float(), float()}} | {:error, :equal_frequencies | :invalid_frequency}
+  def coefficients(f1, f2) when is_number(f1) and is_number(f2) and f1 / 1.0 > 0.0 and f2 / 1.0 > 0.0 do
+    cond do
+      f1 / 1.0 == f2 / 1.0 -> {:error, :equal_frequencies}
+      pair = NIF.iono_free_coefficients(f1 / 1.0, f2 / 1.0) -> {:ok, pair}
+      true -> {:error, :invalid_frequency}
+    end
+  end
+
+  def coefficients(_f1, _f2), do: {:error, :invalid_frequency}
+
+  @doc """
   The noise-amplification factor `sqrt(gamma^2 + (gamma - 1)^2)`.
 
   This is the factor by which uncorrelated equal-variance band noise is amplified

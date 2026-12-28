@@ -21,8 +21,14 @@ defmodule Sidereon.GNSS.Bias do
 
   ## Lookups
 
-  `code_osb/5` and `code_dsb/6` return `{:ok, value_s, provenance}` for an
-  available value, where `provenance` is `%{records: [index], overridden:
+  `code_osb/5` and `code_dsb/6` give the code biases of a satellite in seconds,
+  `phase_osb/5` its phase bias in cycles, `receiver_code_osb/6` and
+  `receiver_code_dsb/7` the code biases of a receiver in seconds, and
+  `code_bias_model_m/7` the correction of an ionosphere-free pseudorange in
+  metres. Each takes the option `:time_scale`, the scale of the epoch it is given;
+  without it the epoch is in the scale of the product.
+
+  They return `{:ok, value, provenance}` for an available value, where `provenance` is `%{records: [index], overridden:
   [index]}`: the records the value comes from and the covering records a
   later start overrides, as indices into `records/1`. Every other outcome is
   an error naming why no value is given:
@@ -40,15 +46,31 @@ defmodule Sidereon.GNSS.Bias do
     * `{:error, {:undefined_slope_reference, index}}` - a sloped record with
       neither a start nor an end;
     * `{:error, :invalid_epoch}` - the query epoch cannot be converted.
+
+  ## What a product states beside its records
+
+  `header/1` gives the header, `clock_reference/1` the observables that the satellite
+  clocks refer to. `diagnostics/1` gives the rows that were not read, each with its reason,
+  `skipped_lines/1` their text, `source_lines/1` every line of the text and
+  `line_counts/1` the number of lines of each kind.
+
+  A product is written back as it was read. To write a CODE DCB product as Bias-SINEX, give
+  it a header with `set_sinex_header/2`; to write a Bias-SINEX product as CODE DCB, state
+  its pair and month with `set_dcb_meta/2`.
   """
 
   use Sidereon.Validation.OptionKeys
 
+  alias Sidereon.GNSS.Bias.Header
+  alias Sidereon.GNSS.Bias.SourceLine
+  alias Sidereon.GNSS.NMEA
   alias Sidereon.GNSS.Time
   alias Sidereon.NIF
   alias Sidereon.NifCall
 
-  @load_code_dcb_keys [:month, :pair, :policy, :receiver_system, :time_scale, :year]
+  @dcb_meta_keys [:month, :pair, :receiver_system, :time_scale, :year]
+  @load_code_dcb_keys [:policy | @dcb_meta_keys]
+  @scales ~w(UTC TAI TT TDB GPST GST BDT GLONASST QZSST)
 
   defmodule Set do
     @moduledoc """
@@ -74,6 +96,14 @@ defmodule Sidereon.GNSS.Bias do
     DSB or ISB pairing a code with a phase observable, which code and phase
     lookups do not use. `line` is the one-based source line of the row, `nil`
     for a record not read from text.
+
+    `slope_reference` is the epoch that `value` refers to where the record has a slope:
+    `{:midpoint, start, end}` for the middle of a closed interval, `{:start, start}` or
+    `{:end, end}` where the other bound is not defined, and `:undefined` without bounds.
+
+    `valid_from` and `valid_until` are epochs as Bias-SINEX writes them,
+    `"YYYY:DDD:SSSSS"`, which `Sidereon.GNSS.Bias.parse_epoch/1` reads. `epoch_text` holds
+    the two epochs as the file states them.
     """
     @enforce_keys [:kind, :target, :obs1, :value, :family, :unit]
     defstruct [
@@ -90,7 +120,9 @@ defmodule Sidereon.GNSS.Bias do
       :slope_sigma,
       :family,
       :unit,
-      :line
+      :line,
+      :epoch_text,
+      slope_reference: :undefined
     ]
 
     @type t :: %__MODULE__{
@@ -107,7 +139,10 @@ defmodule Sidereon.GNSS.Bias do
             slope_sigma: float() | nil,
             family: :code | :phase | :mixed,
             unit: :nanoseconds | :cycles,
-            line: pos_integer() | nil
+            line: pos_integer() | nil,
+            epoch_text: {String.t(), String.t()} | nil,
+            slope_reference:
+              {:midpoint, String.t(), String.t()} | {:start, String.t()} | {:end, String.t()} | :undefined
           }
   end
 
@@ -135,7 +170,7 @@ defmodule Sidereon.GNSS.Bias do
           | {:estimate_count_mismatch, non_neg_integer(), non_neg_integer()}
           | {:other, String.t()}
   @type error_reason ::
-          {:missing_field, :pair | :year | :month}
+          {:missing_field, atom()}
           | {:invalid_option, atom()}
           | {:invalid_input, String.t(), String.t()}
           | :invalid_epoch
@@ -162,6 +197,9 @@ defmodule Sidereon.GNSS.Bias do
           | {:undefined_slope_reference, non_neg_integer()}
           | :invalid_epoch
           | {:unhandled, String.t()}
+  @typedoc "The options of a lookup."
+  @type lookup_option :: {:time_scale, String.t() | atom()}
+  @type epoch :: NaiveDateTime.t() | tuple()
   @type lookup :: {:ok, float(), provenance()} | {:error, lookup_error() | term()}
 
   @spec load_bias_sinex(Path.t(), keyword()) :: {:ok, Set.t()} | {:error, error_reason()}
@@ -282,40 +320,256 @@ defmodule Sidereon.GNSS.Bias do
   end
 
   @doc """
+  The header of a product; see `Sidereon.GNSS.Bias.Header`.
+  """
+  @spec header(Set.t()) :: Header.t()
+  def header(%Set{handle: handle}), do: handle |> NIF.bias_header() |> Header.from_fields()
+
+  @doc """
+  The two observables that the satellite clocks of a product refer to, by the letter of the
+  system, such as `%{"G" => {"C1W", "C2W"}}`.
+
+  A system whose declarations disagree is not in the map, and `notices/1` names the lines.
+  """
+  @spec clock_reference(Set.t()) :: %{optional(String.t()) => {String.t(), String.t()}}
+  def clock_reference(%Set{handle: handle}), do: handle |> NIF.bias_clock_reference() |> Map.new()
+
+  @doc """
+  The rows that were not read as records (`:skips`, each with its line, reason and detail)
+  and the warnings (`:warnings`, each with its line or record and kind), such as records
+  whose intervals overlap.
+  """
+  @spec diagnostics(Set.t()) :: NMEA.diagnostics()
+  def diagnostics(%Set{handle: handle}), do: NIF.bias_diagnostics(handle)
+
+  @doc """
+  Every line of the text a product was read from, in order; see
+  `Sidereon.GNSS.Bias.SourceLine`.
+  """
+  @spec source_lines(Set.t()) :: [SourceLine.t()]
+  def source_lines(%Set{handle: handle}), do: handle |> NIF.bias_source_lines() |> Enum.map(&struct!(SourceLine, &1))
+
+  @doc "The lines of `source_lines/1` that hold a row that was not read as a record. `diagnostics/1` gives the reasons."
+  @spec skipped_lines(Set.t()) :: [SourceLine.t()]
+  def skipped_lines(%Set{handle: handle}), do: handle |> NIF.bias_skipped_lines() |> Enum.map(&struct!(SourceLine, &1))
+
+  @doc """
+  The number of lines of each kind. The kinds share no line, and their sum is `:lines`.
+
+    * `:header_footer`, `:comments`, `:blank`, `:block_delimiters`
+    * `:info_rows` - the rows of `FILE/REFERENCE` and `BIAS/DESCRIPTION`
+    * `:records`, `:skipped` - the rows read as records and the others
+    * `:block_body` - the rows of blocks that are kept as they are
+    * `:other` - lines outside every block, and the title and headings of a CODE DCB file
+  """
+  @spec line_counts(Set.t()) :: %{
+          lines: non_neg_integer(),
+          header_footer: non_neg_integer(),
+          comments: non_neg_integer(),
+          blank: non_neg_integer(),
+          block_delimiters: non_neg_integer(),
+          info_rows: non_neg_integer(),
+          records: non_neg_integer(),
+          skipped: non_neg_integer(),
+          block_body: non_neg_integer(),
+          other: non_neg_integer()
+        }
+  def line_counts(%Set{handle: handle}), do: NIF.bias_line_counts(handle)
+
+  @doc """
+  Read an epoch as Bias-SINEX writes it, `"YYYY:DDD:SSSSS"`: year, day of the year and second
+  of the day.
+
+  Gives a date and time of the time scale of the product, and `{:ok, nil}` for the epoch
+  `"0000:000:00000"`, which means that the epoch is not defined. Second 86400 is the
+  following midnight.
+  """
+  @spec parse_epoch(String.t()) :: {:ok, NaiveDateTime.t() | nil} | {:error, error_reason()}
+  def parse_epoch(text) when is_binary(text) do
+    with {:ok, epoch} <- NIF.bias_parse_epoch(text), do: {:ok, Header.civil(epoch)}
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :bias_parse_epoch)
+  end
+
+  @doc """
+  Give a product a Bias-SINEX header, so that `write_bias_sinex/1` can write it.
+
+    * `:file_agency` - the agency that makes the file, required
+    * `:data_agency` - the agency that provides the data, required
+    * `:creation_time` - required
+    * `:start`, `:end` - the interval of the solution; an epoch that is not stated is written
+      as `0000:000:00000`
+
+  The epochs are `NaiveDateTime`s of whole seconds. The mode, the time system and the number
+  of estimates are written from the records.
+
+  Returns a new set and leaves the given one as it was. A product read from Bias-SINEX is
+  written with its own header, so it is refused with `{:error, {:invalid_input, field, reason}}`,
+  as is an agency that the columns of the header cannot hold. `write_bias_sinex/1` refuses a
+  record whose station name is longer than the nine characters of its column, as the names
+  with a DOMES number in CODE DCB files are. Read such a product from a text that names the
+  receivers by their four characters alone.
+  """
+  @spec set_sinex_header(Set.t(), keyword()) :: {:ok, Set.t()} | {:error, error_reason()}
+  @option_keys [:creation_time, :data_agency, :end, :file_agency, :start]
+  def set_sinex_header(%Set{handle: handle}, opts) do
+    with {:ok, file_agency} <- stated_option(opts, :file_agency, &is_binary/1),
+         {:ok, data_agency} <- stated_option(opts, :data_agency, &is_binary/1),
+         {:ok, creation_time} <- stated_option(opts, :creation_time, &whole_second?/1),
+         {:ok, first} <- optional(opts, :start, &whole_second?/1),
+         {:ok, last} <- optional(opts, :end, &whole_second?/1),
+         :ok <- ordered(first, last) do
+      [creation_time, first, last] = Enum.map([creation_time, first, last], &sinex_epoch/1)
+      load_resource(:bias_set_sinex_header, [handle, file_agency, creation_time, data_agency, first, last])
+    end
+  end
+
+  @doc """
+  State the pair and the month of a product, so that `write_code_dcb/1` can write it.
+
+  The options are those of `load_code_dcb/2` without `:policy`; `:pair`, `:year` and `:month`
+  are required. Returns a new set and leaves the given one as it was.
+
+  Every record has to be a code DSB between the observables of the pair that is valid for that
+  month, without a slope: `{:error, {:dcb_record_mismatch, index, field}}` names the first
+  that is not. A product in another time scale gives
+  `{:error, {:unsupported_time_system, scale}}`. A product read from CODE DCB is written with
+  its own title, so other options than those in `header/1` are refused.
+  """
+  @spec set_dcb_meta(Set.t(), keyword()) :: {:ok, Set.t()} | {:error, error_reason()}
+  @option_keys @dcb_meta_keys
+  def set_dcb_meta(%Set{handle: handle}, opts) do
+    with {:ok, options} <- dcb_meta(opts), do: load_resource(:bias_set_dcb_meta, [handle, options])
+  end
+
+  @doc """
   Satellite code OSB in seconds for `obs` at `epoch`.
 
-  `epoch` is a date and time of the time scale `scale`, or of the product's own
-  scale without it. See the module documentation for the result.
+  Takes `:time_scale`. See the module documentation for the result.
   """
-  @spec code_osb(Set.t(), String.t(), String.t(), NaiveDateTime.t() | tuple(), String.t() | atom() | nil) :: lookup()
-  def code_osb(%Set{handle: handle}, satellite_id, obs, epoch, scale \\ nil) do
-    with {:ok, epoch_s} <- Time.epoch_to_j2000_seconds_fractional(epoch) do
-      NIF.bias_code_osb(handle, satellite_id, obs, epoch_s, scale_name(scale))
-    end
-  rescue
-    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :bias_code_osb)
+  @spec code_osb(Set.t(), String.t(), String.t(), epoch(), [lookup_option()]) :: lookup()
+  @option_keys [:time_scale]
+  def code_osb(%Set{handle: handle}, satellite_id, obs, epoch, opts \\ []) do
+    lookup(:bias_code_osb, epoch, opts, &[handle, satellite_id, obs, &1, &2])
   end
 
   @doc """
   Satellite code DSB `obs1 - obs2` in seconds at `epoch`.
 
-  `epoch` is a date and time of the time scale `scale`, or of the product's own
-  scale without it. See the module documentation for the result.
+  Takes `:time_scale`. See the module documentation for the result.
   """
-  @spec code_dsb(
+  @spec code_dsb(Set.t(), String.t(), String.t(), String.t(), epoch(), [lookup_option()]) :: lookup()
+  @option_keys [:time_scale]
+  def code_dsb(%Set{handle: handle}, satellite_id, obs1, obs2, epoch, opts \\ []) do
+    lookup(:bias_code_dsb, epoch, opts, &[handle, satellite_id, obs1, obs2, &1, &2])
+  end
+
+  @doc """
+  Satellite phase OSB in cycles for `obs`, such as `"L1C"`, at `epoch`.
+
+  Takes `:time_scale` and:
+
+    * `:carrier_hz` - the carrier frequency of `obs` for this satellite, for a GLONASS FDMA
+      signal that of its channel. A record in nanoseconds becomes cycles with it, and without
+      it gives `{:error, {:carrier_frequency_required, index}}`. A record in cycles is
+      returned as it is.
+
+  See the module documentation for the result.
+  """
+  @spec phase_osb(Set.t(), String.t(), String.t(), epoch(), [lookup_option() | {:carrier_hz, number()}]) :: lookup()
+  @option_keys [:carrier_hz, :time_scale]
+  def phase_osb(%Set{handle: handle}, satellite_id, obs, epoch, opts \\ []) do
+    with {:ok, carrier_hz} <- optional(opts, :carrier_hz, &is_number/1) do
+      carrier_hz = carrier_hz && carrier_hz / 1.0
+      lookup(:bias_phase_osb, epoch, opts, &[handle, satellite_id, obs, &1, carrier_hz, &2])
+    end
+  end
+
+  @doc """
+  Code OSB of a receiver in seconds for `obs` at `epoch`.
+
+  `signal` says whose signals the bias is for: a system, as its letter `"G"` or an atom such
+  as `:gps`, or one satellite, such as `"G01"`. A bias of the receiver for a system and one
+  for a satellite are different records, and neither stands in for the other.
+
+  `station` is compared without regard to case. If no record names it, a four-character code
+  and the nine-character identifiers or DOMES names with this code stand for one another. If
+  several stations answer then with different values, the result is
+  `{:error, {:ambiguous, indices}}`.
+
+  Takes `:time_scale`. See the module documentation for the result.
+  """
+  @spec receiver_code_osb(Set.t(), String.t() | atom(), String.t(), String.t(), epoch(), [lookup_option()]) :: lookup()
+  @option_keys [:time_scale]
+  def receiver_code_osb(%Set{handle: handle}, signal, station, obs, epoch, opts \\ []) do
+    with {:ok, signal} <- signal(signal) do
+      lookup(:bias_receiver_code_osb, epoch, opts, &[handle, signal, station, obs, &1, &2])
+    end
+  end
+
+  @doc """
+  Code DSB `obs1 - obs2` of a receiver in seconds at `epoch`. `signal`, `station` and the
+  option as in `receiver_code_osb/6`.
+  """
+  @spec receiver_code_dsb(Set.t(), String.t() | atom(), String.t(), String.t(), String.t(), epoch(), [lookup_option()]) ::
+          lookup()
+  @option_keys [:time_scale]
+  def receiver_code_dsb(%Set{handle: handle}, signal, station, obs1, obs2, epoch, opts \\ []) do
+    with {:ok, signal} <- signal(signal) do
+      lookup(:bias_receiver_code_dsb, epoch, opts, &[handle, signal, station, obs1, obs2, &1, &2])
+    end
+  end
+
+  @doc """
+  The satellite code bias in metres of an ionosphere-free pseudorange, relative to the
+  observables that the satellite clock refers to.
+
+    * `used` - the two observables of the pseudorange, such as `{"C1C", "C2W"}`
+    * `used_frequencies_hz` - their two carrier frequencies
+    * `clock_reference` - the two observables of the clock, such as the pair of the system in
+      `clock_reference/1`
+
+  The value is the ionosphere-free combination of the biases of `used` minus that of
+  `clock_reference`, from the OSBs of the satellite, or from its DSBs where the product has
+  no OSB for one of them. The same pair twice gives exactly zero.
+
+  Takes `:time_scale` and, for a GLONASS satellite, `:glonass_channel`, the number of its
+  frequency channel. Without it an FDMA observable in `clock_reference` gives
+  `{:error, {:carrier_frequency_unknown, observable}}`. For any other satellite the option is
+  refused. See the module documentation for the result.
+  """
+  @spec code_bias_model_m(
           Set.t(),
           String.t(),
-          String.t(),
-          String.t(),
-          NaiveDateTime.t() | tuple(),
-          String.t() | atom() | nil
+          {String.t(), String.t()},
+          {number(), number()},
+          {String.t(), String.t()},
+          epoch(),
+          [lookup_option() | {:glonass_channel, integer()}]
         ) :: lookup()
-  def code_dsb(%Set{handle: handle}, satellite_id, obs1, obs2, epoch, scale \\ nil) do
-    with {:ok, epoch_s} <- Time.epoch_to_j2000_seconds_fractional(epoch) do
-      NIF.bias_code_dsb(handle, satellite_id, obs1, obs2, epoch_s, scale_name(scale))
+  @option_keys [:glonass_channel, :time_scale]
+  def code_bias_model_m(
+        %Set{handle: handle},
+        satellite_id,
+        {_, _} = used,
+        {f1, f2},
+        {_, _} = clock_reference,
+        epoch,
+        opts \\ []
+      )
+      when is_number(f1) and is_number(f2) do
+    glonass? = match?("R" <> _, satellite_id)
+
+    with {:ok, channel} <- optional(opts, :glonass_channel, &(glonass? and &1 in -128..127)) do
+      frequencies = {f1 / 1.0, f2 / 1.0}
+
+      lookup(
+        :bias_code_bias_model,
+        epoch,
+        opts,
+        &[handle, satellite_id, used, frequencies, clock_reference, &1, channel, &2]
+      )
     end
-  rescue
-    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :bias_code_dsb)
   end
 
   def load_bias_sinex!(path, opts \\ []), do: bang(load_bias_sinex(path, opts))
@@ -323,10 +577,25 @@ defmodule Sidereon.GNSS.Bias do
   def load_code_dcb!(path, opts \\ []), do: bang(load_code_dcb(path, opts))
   def parse_code_dcb!(bytes, opts \\ []), do: bang(parse_code_dcb(bytes, opts))
 
-  def code_osb!(set, satellite_id, obs, epoch, scale \\ nil), do: bang(code_osb(set, satellite_id, obs, epoch, scale))
+  def code_osb!(set, satellite_id, obs, epoch, opts \\ []), do: bang(code_osb(set, satellite_id, obs, epoch, opts))
 
-  def code_dsb!(set, satellite_id, obs1, obs2, epoch, scale \\ nil),
-    do: bang(code_dsb(set, satellite_id, obs1, obs2, epoch, scale))
+  def code_dsb!(set, satellite_id, obs1, obs2, epoch, opts \\ []),
+    do: bang(code_dsb(set, satellite_id, obs1, obs2, epoch, opts))
+
+  defp lookup(fun, epoch, opts, args) do
+    with {:ok, scale} <- time_scale(opts),
+         {:ok, epoch_s} <- Time.epoch_to_j2000_seconds_fractional(epoch) do
+      apply(NIF, fun, args.(epoch_s, scale))
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, fun)
+  end
+
+  defp signal(system) when is_atom(system) do
+    with {:error, _} <- Sidereon.GNSS.System.letter(system), do: {:error, {:invalid_input, "signal", "unknown system"}}
+  end
+
+  defp signal(token), do: {:ok, token}
 
   defp load_resource(fun, args) do
     case apply(NIF, fun, args) do
@@ -372,30 +641,65 @@ defmodule Sidereon.GNSS.Bias do
 
   # Without options the core reads the month and the pair from the title of the file.
   defp dcb_options(opts) do
-    if Keyword.delete(opts, :policy) == [] do
-      {:ok, nil}
-    else
-      with {:ok, {obs1, obs2}} <- dcb_option(opts, :pair, &match?({a, b} when is_binary(a) and is_binary(b), &1)),
-           {:ok, year} <- dcb_option(opts, :year, &is_integer/1),
-           {:ok, month} <- dcb_option(opts, :month, &(&1 in 1..12)) do
-        {:ok,
-         %{
-           obs1: obs1,
-           obs2: obs2,
-           year: year,
-           month: month,
-           time_scale: scale_name(Keyword.get(opts, :time_scale, "GPST")),
-           receiver_system: system_letter(Keyword.get(opts, :receiver_system))
-         }}
-      end
+    case Keyword.delete(opts, :policy) do
+      [] -> {:ok, nil}
+      stated -> dcb_meta(stated)
     end
   end
 
-  defp dcb_option(opts, key, valid?) do
+  defp dcb_meta(opts) do
+    with {:ok, {obs1, obs2}} <- stated_option(opts, :pair, &match?({a, b} when is_binary(a) and is_binary(b), &1)),
+         {:ok, year} <- stated_option(opts, :year, &is_integer/1),
+         {:ok, month} <- stated_option(opts, :month, &(&1 in 1..12)),
+         {:ok, scale} <- time_scale(opts),
+         {:ok, receiver_system} <- receiver_system(opts) do
+      {:ok,
+       %{
+         obs1: obs1,
+         obs2: obs2,
+         year: year,
+         month: month,
+         time_scale: scale || "GPST",
+         receiver_system: receiver_system
+       }}
+    end
+  end
+
+  defp stated_option(opts, key, valid?) do
+    if Keyword.has_key?(opts, key), do: optional(opts, key, valid?), else: {:error, {:missing_field, key}}
+  end
+
+  defp optional(opts, key, valid?) do
     case Keyword.fetch(opts, key) do
       {:ok, value} -> if valid?.(value), do: {:ok, value}, else: {:error, {:invalid_option, key}}
-      :error -> {:error, {:missing_field, key}}
+      :error -> {:ok, nil}
     end
+  end
+
+  # The scale as the NIF names it, `nil` where none is stated.
+  defp time_scale(opts) do
+    with {:ok, scale} <- optional(opts, :time_scale, &(scale_name(&1) in @scales)),
+         do: {:ok, scale && scale_name(scale)}
+  end
+
+  defp receiver_system(opts) do
+    with {:ok, system} <- optional(opts, :receiver_system, &system_letter/1), do: {:ok, system && system_letter(system)}
+  end
+
+  defp whole_second?(%NaiveDateTime{microsecond: {0, _}}), do: true
+  defp whole_second?(_epoch), do: false
+
+  defp ordered(%NaiveDateTime{} = first, %NaiveDateTime{} = last) do
+    if NaiveDateTime.before?(last, first), do: {:error, {:invalid_option, :end}}, else: :ok
+  end
+
+  defp ordered(_first, _last), do: :ok
+
+  defp sinex_epoch(nil), do: nil
+
+  defp sinex_epoch(%NaiveDateTime{} = epoch) do
+    {second, _microsecond} = epoch |> NaiveDateTime.to_time() |> Elixir.Time.to_seconds_after_midnight()
+    {epoch.year, Date.day_of_year(epoch), second}
   end
 
   defp record(fields) do
@@ -413,7 +717,9 @@ defmodule Sidereon.GNSS.Bias do
       slope_sigma: fields.slope_sigma,
       family: family_atom(fields.family),
       unit: unit_atom(fields.unit),
-      line: fields.line
+      line: fields.line,
+      epoch_text: fields.epoch_text,
+      slope_reference: fields.slope_reference
     }
   end
 
@@ -436,18 +742,18 @@ defmodule Sidereon.GNSS.Bias do
   defp mode_atom("relative"), do: :relative
   defp mode_atom("unspecified"), do: :unspecified
 
-  defp scale_name(nil), do: nil
   defp scale_name(scale) when is_atom(scale), do: scale |> Atom.to_string() |> String.upcase()
   defp scale_name(scale) when is_binary(scale), do: String.upcase(scale)
+  defp scale_name(_scale), do: nil
 
-  defp system_letter(nil), do: nil
-
-  defp system_letter(value) when is_atom(value) do
-    case Sidereon.GNSS.System.letter(value) do
+  # The letter of a system, `nil` for anything else.
+  defp system_letter(system) when is_atom(system) do
+    case Sidereon.GNSS.System.letter(system) do
       {:ok, letter} -> letter
-      _ -> raise FunctionClauseError, module: __MODULE__, function: :system_letter, arity: 1
+      _ -> nil
     end
   end
 
-  defp system_letter(value) when is_binary(value), do: value
+  defp system_letter(<<_letter>> = letter), do: letter
+  defp system_letter(_system), do: nil
 end

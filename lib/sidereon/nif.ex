@@ -1403,6 +1403,39 @@ defmodule Sidereon.NIF do
   def bias_code_dsb(_handle, _satellite_id, _obs1, _obs2, _epoch_j2000_s, _scale),
     do: :erlang.nif_error(:nif_not_loaded)
 
+  def bias_phase_osb(_handle, _satellite_id, _obs, _epoch_j2000_s, _carrier_hz, _scale),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def bias_receiver_code_osb(_handle, _signal, _station, _obs, _epoch_j2000_s, _scale),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def bias_receiver_code_dsb(_handle, _signal, _station, _obs1, _obs2, _epoch_j2000_s, _scale),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def bias_code_bias_model(_handle, _satellite_id, _used, _frequencies, _reference, _epoch_j2000_s, _channel, _scale),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def bias_clock_reference(_handle), do: :erlang.nif_error(:nif_not_loaded)
+
+  def bias_header(_handle), do: :erlang.nif_error(:nif_not_loaded)
+
+  def bias_set_sinex_header(_handle, _file_agency, _creation_time, _data_agency, _start, _end),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def bias_set_dcb_meta(_handle, _options), do: :erlang.nif_error(:nif_not_loaded)
+
+  def bias_parse_epoch(_text), do: :erlang.nif_error(:nif_not_loaded)
+
+  def bias_diagnostics(_handle), do: :erlang.nif_error(:nif_not_loaded)
+
+  def bias_line_counts(_handle), do: :erlang.nif_error(:nif_not_loaded)
+
+  def bias_source_lines(_handle), do: :erlang.nif_error(:nif_not_loaded)
+
+  def bias_skipped_lines(_handle), do: :erlang.nif_error(:nif_not_loaded)
+
+  def iono_free_coefficients(_f1_hz, _f2_hz), do: :erlang.nif_error(:nif_not_loaded)
+
   def sbas_decode(_bytes, _form, _policy), do: :erlang.nif_error(:nif_not_loaded)
 
   def sbas_encode_unsupported(_preamble, _message_type, _data, _form, _pad_bits, _policy),
