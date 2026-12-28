@@ -1277,6 +1277,65 @@ defmodule Sidereon.NIF do
 
   def broadcast_cnav_ura_ned(_cnav, _system, _week, _tow_s), do: :erlang.nif_error(:nif_not_loaded)
 
+  def broadcast_glonass_record_view(_record), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_glonass_record_clock_bias(_record, _t_j2000_s), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_glonass_frequency_channels(_handle), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_sbas_records(_handle), do: :erlang.nif_error(:nif_not_loaded)
+
+  def rinex_nav_parse_sbas_records(_text), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_sbas_record_times(_record), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_sbas_record_position_clock(_record, _t_j2000_s), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_retain_candidates(_handle), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_retain(_handle, _answers), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_is_beidou_geo(_satellite), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_select_record_at(_handle, _satellite, _t_j2000_s), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_select_by_issue_at(_handle, _satellite, _message, _issue, _t_j2000_s),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_state_by_iode_at(_handle, _satellite, _iode, _t_j2000_s), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_transmit_epoch_clock(_handle, _satellite, _t_j2000_s, _selection_j2000_s),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_evaluate_orbit(_elements, _constants, _t_sow_s, _geostationary, _rates),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_evaluate_clock(_clock, _elements, _constants, _t_sow_s, _group_delay_s, _rates),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_evaluate_record(_record, _t_sow_s), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_clock_bias(_clock, _t_sv_sow_s), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_eccentric_anomaly(_mean_anomaly_rad, _eccentricity), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_relativistic_clock_correction(_constants, _eccentricity, _sqrt_a, _sin_e),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def nav_file_parse(_text), do: :erlang.nif_error(:nif_not_loaded)
+
+  def nav_file_encode(_header, _entries, _crlf, _final_newline), do: :erlang.nif_error(:nif_not_loaded)
+
+  def nav_file_check_entry(_header, _entry), do: :erlang.nif_error(:nif_not_loaded)
+
+  def nav_file_new_entry(_item), do: :erlang.nif_error(:nif_not_loaded)
+
+  def nav_file_set_iono_rows(_header, _rows), do: :erlang.nif_error(:nif_not_loaded)
+
+  def nav_file_ionosphere_view(_frame), do: :erlang.nif_error(:nif_not_loaded)
+
+  def nav_file_known_transmission_time(_item), do: :erlang.nif_error(:nif_not_loaded)
+
   def bias_parse_sinex(_bytes, _policy), do: :erlang.nif_error(:nif_not_loaded)
 
   def bias_parse_sinex_lossy(_bytes, _policy), do: :erlang.nif_error(:nif_not_loaded)
@@ -1452,6 +1511,9 @@ defmodule Sidereon.NIF do
         _satellite_antex,
         _attitude
       ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_comparison_at_epochs(_broadcast, _precise, _satellites, _epochs, _velocity_half_s),
+    do: :erlang.nif_error(:nif_not_loaded)
 
   def broadcast_comparison(
         _broadcast,

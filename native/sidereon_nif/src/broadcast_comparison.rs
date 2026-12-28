@@ -13,7 +13,9 @@ use crate::broadcast::BroadcastResource;
 use crate::sp3::Sp3Resource;
 use rustler::{Encoder, Env, Error, NifResult, ResourceArc, Term};
 use sidereon_core::astro::time::model::JulianDateSplit;
-use sidereon_core::broadcast_comparison::{compare_window, CompareStats, CompareWindow};
+use sidereon_core::broadcast_comparison::{
+    compare, compare_window, compare_window_epochs, CompareReport, CompareStats, CompareWindow,
+};
 use sidereon_core::{GnssSatelliteId, GnssSystem};
 
 /// Parse a canonical RINEX satellite token (e.g. `"G05"`) into a typed id.
@@ -95,6 +97,48 @@ fn broadcast_comparison<'a>(
     let report = compare_window(&broadcast.store, &precise.sp3, &satellites, &window)
         .map_err(crate::errors::invalid_input)?;
 
+    Ok(encode_report(env, &report))
+}
+
+/// Compare at epochs of the caller: `{j2000_s, jd_whole, fraction}` for each, the second of
+/// the broadcast axis and the split Julian date in the precise product's time scale. The
+/// engine forms the neighbours the velocity is taken from.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn broadcast_comparison_at_epochs<'a>(
+    env: Env<'a>,
+    broadcast: ResourceArc<BroadcastResource>,
+    precise: ResourceArc<Sp3Resource>,
+    satellites: Vec<String>,
+    epochs: Vec<(f64, f64, f64)>,
+    velocity_half_s: f64,
+) -> NifResult<Term<'a>> {
+    let satellites: Vec<GnssSatelliteId> = satellites
+        .iter()
+        .map(|token| parse_token(token))
+        .collect::<NifResult<_>>()?;
+    let mut inputs = Vec::with_capacity(epochs.len());
+    for (j2000_s, jd_whole, fraction) in epochs {
+        let one = CompareWindow {
+            broadcast_window_j2000_s: (j2000_s, j2000_s),
+            precise_start: JulianDateSplit::new(jd_whole, fraction)
+                .map_err(crate::tropo::time_model_error_detail)?,
+            step_s: velocity_half_s,
+            velocity_half_s,
+        };
+        inputs.extend(compare_window_epochs(&one).map_err(crate::errors::invalid_input)?);
+    }
+    let report = compare(
+        &broadcast.store,
+        &precise.sp3,
+        &satellites,
+        &inputs,
+        velocity_half_s,
+    )
+    .map_err(crate::errors::invalid_input)?;
+    Ok(encode_report(env, &report))
+}
+
+fn encode_report<'a>(env: Env<'a>, report: &CompareReport) -> Term<'a> {
     let per_satellite: Vec<(String, Term<'a>)> = report
         .per_satellite
         .iter()
@@ -106,5 +150,5 @@ fn broadcast_comparison<'a>(
         .map(|(sat, count)| (sat.to_string(), *count as u64))
         .collect();
 
-    Ok((encode_stats(env, &report.overall), per_satellite, missing).encode(env))
+    (encode_stats(env, &report.overall), per_satellite, missing).encode(env)
 }

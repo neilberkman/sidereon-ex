@@ -50,6 +50,7 @@ defmodule Sidereon.GNSS.Broadcast do
   alias Sidereon.GNSS.Time.RtklibEpoch
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.Validation.Fields
   alias Sidereon.Validation.{NativeResult, Numbers, Options, Terms}
   alias Sidereon.Validation.Numbers
   alias Sidereon.Validation.Terms
@@ -668,7 +669,17 @@ defmodule Sidereon.GNSS.Broadcast do
     `toe_utc_j2000_s` is UTC seconds past J2000. Position is PZ-90.11 ECEF
     meters, velocity is meters per second, and acceleration is meters per second
     squared.
+
+    The flags, the frequency channel and the group delay difference are held as the record
+    states them. The functions of this module read them: `healthy?/1`,
+    `health_flags_word/1`, `status_flags_word/1`, `l1_l2_group_delay_s/1`,
+    `single_frequency_group_delay_s/1`, `toe_gpst_j2000_s/1` and `clock_bias_s/2`. Each gives
+    `{:ok, value}`, or `{:error, {:invalid_field, name}}` for a record with a field of
+    another type.
     """
+
+    alias Sidereon.NIF
+    alias Sidereon.NifCall
 
     @enforce_keys [
       :satellite_id,
@@ -723,6 +734,69 @@ defmodule Sidereon.GNSS.Broadcast do
             urai: float() | nil,
             health_flags: float() | nil
           }
+
+    @doc """
+    Whether the record reports the satellite healthy: its health field is 0 and, where the
+    health flags are stated, neither the almanac health nor the health bit of string 3 reports
+    it unhealthy (RINEX 3.05 Table A10, 4.01 Table A15).
+    """
+    @spec healthy?(t()) :: {:ok, boolean()} | {:error, term()}
+    def healthy?(%__MODULE__{} = record), do: view(record, :healthy)
+
+    @doc """
+    The health flags as an integer, `nil` where they are blank or stated as not known.
+    """
+    @spec health_flags_word(t()) :: {:ok, non_neg_integer() | nil} | {:error, term()}
+    def health_flags_word(%__MODULE__{} = record), do: view(record, :health_flags_word)
+
+    @doc """
+    The status flags as an integer, `nil` where they are blank or stated as not known.
+    """
+    @spec status_flags_word(t()) :: {:ok, non_neg_integer() | nil} | {:error, term()}
+    def status_flags_word(%__MODULE__{} = record), do: view(record, :status_flags_word)
+
+    @doc """
+    The group delay difference of L2 and L1 in seconds, `nil` where the record states none or
+    states it as not known.
+    """
+    @spec l1_l2_group_delay_s(t()) :: {:ok, float() | nil} | {:error, term()}
+    def l1_l2_group_delay_s(%__MODULE__{} = record), do: view(record, :l1_l2_group_delay_s)
+
+    @doc """
+    The group delay of a single-frequency G1 user in seconds, to be subtracted from the
+    satellite clock; `nil` where `l1_l2_group_delay_s/1` is.
+    """
+    @spec single_frequency_group_delay_s(t()) :: {:ok, float() | nil} | {:error, term()}
+    def single_frequency_group_delay_s(%__MODULE__{} = record), do: view(record, :single_frequency_group_delay_s)
+
+    @doc "The reference epoch in GPS time, seconds since J2000."
+    @spec toe_gpst_j2000_s(t()) :: {:ok, float()} | {:error, term()}
+    def toe_gpst_j2000_s(%__MODULE__{} = record), do: view(record, :toe_gpst_j2000_s)
+
+    @doc """
+    The satellite clock bias in seconds at the satellite clock time `t_sv_gpst_j2000_s`, in GPS
+    time and seconds since J2000. The time less the bias is system time.
+    """
+    @spec clock_bias_s(t(), number()) :: {:ok, float()} | {:error, term()}
+    def clock_bias_s(%__MODULE__{} = record, t_sv_gpst_j2000_s) do
+      with {:ok, term} <- Broadcast.read_glonass_record(record),
+           {:ok, t} <-
+             Numbers.finite_float(t_sv_gpst_j2000_s, on_error: fn _ -> {:invalid_field, :t_sv_gpst_j2000_s} end),
+           bias when is_float(bias) <- NIF.broadcast_glonass_record_clock_bias(term, t) do
+        {:ok, bias}
+      end
+    rescue
+      e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_glonass_record_clock_bias)
+    end
+
+    defp view(record, name) do
+      with {:ok, term} <- Broadcast.read_glonass_record(record),
+           %{^name => value} <- NIF.broadcast_glonass_record_view(term) do
+        {:ok, value}
+      end
+    rescue
+      e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_glonass_record_view)
+    end
   end
 
   defmodule SkippedGlonass do
@@ -830,6 +904,194 @@ defmodule Sidereon.GNSS.Broadcast do
             hour: non_neg_integer(),
             minute: non_neg_integer(),
             second: float()
+          }
+  end
+
+  defmodule SbasRecord do
+    @moduledoc """
+    One SBAS (geostationary) broadcast record: a position in ECEF at `epoch`, moved with a
+    constant acceleration, and a first-order clock.
+
+    `epoch` is GPS time. `message_frame_time_s` is the transmission time as stated, in seconds
+    of the GPS week; `known_message_frame_time_s/1` leaves out the value for an unknown time.
+    `health` is 0 for a healthy satellite, `ura_m` the accuracy code and `iodn` the issue of
+    data, as stated. A blank field is `nil`.
+    """
+
+    alias Sidereon.GNSS.Broadcast.NavEpoch
+    alias Sidereon.GNSS.Broadcast.State
+    alias Sidereon.NIF
+    alias Sidereon.NifCall
+
+    @enforce_keys [
+      :satellite_id,
+      :epoch,
+      :af0_s,
+      :af1_s_s,
+      :position_m,
+      :velocity_m_s,
+      :acceleration_m_s2,
+      :health
+    ]
+    defstruct [
+      :satellite_id,
+      :epoch,
+      :af0_s,
+      :af1_s_s,
+      :position_m,
+      :velocity_m_s,
+      :acceleration_m_s2,
+      :health,
+      message_frame_time_s: nil,
+      ura_m: nil,
+      iodn: nil
+    ]
+
+    @type vec3 :: {float(), float(), float()}
+    @type t :: %__MODULE__{
+            satellite_id: String.t(),
+            epoch: NavEpoch.t(),
+            af0_s: float(),
+            af1_s_s: float(),
+            message_frame_time_s: float() | nil,
+            position_m: vec3(),
+            velocity_m_s: vec3(),
+            acceleration_m_s2: vec3(),
+            health: float(),
+            ura_m: float() | nil,
+            iodn: float() | nil
+          }
+
+    @doc "The reference epoch in GPS time, seconds since J2000."
+    @spec t0_j2000_s(t()) :: {:ok, float()} | {:error, term()}
+    def t0_j2000_s(%__MODULE__{} = record) do
+      with {:ok, {t0_j2000_s, _known}} <- times(record), do: {:ok, t0_j2000_s}
+    end
+
+    @doc """
+    The transmission time in seconds of the GPS week, `nil` where it is blank or stated as not
+    known.
+    """
+    @spec known_message_frame_time_s(t()) :: {:ok, float() | nil} | {:error, term()}
+    def known_message_frame_time_s(%__MODULE__{} = record) do
+      with {:ok, {_t0_j2000_s, known}} <- times(record), do: {:ok, known}
+    end
+
+    @doc """
+    Position and clock of this record at `epoch`, which is a `NaiveDateTime` or a calendar
+    tuple in GPS time, or GPS time in seconds since J2000.
+
+    The record is evaluated at any epoch: neither its age nor its health is looked at.
+    """
+    @spec position_clock_at(t(), number() | NaiveDateTime.t() | tuple()) :: {:ok, State.t()} | {:error, term()}
+    def position_clock_at(%__MODULE__{} = record, epoch) do
+      with {:ok, term} <- Broadcast.read_sbas_record(record),
+           {:ok, t_j2000_s} <- Broadcast.query_epoch(epoch),
+           {x_m, y_m, z_m, clock_s} <- NIF.broadcast_sbas_record_position_clock(term, t_j2000_s) do
+        {:ok, %State{x_m: x_m, y_m: y_m, z_m: z_m, clock_s: clock_s}}
+      end
+    rescue
+      e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_sbas_record_position_clock)
+    end
+
+    defp times(record) do
+      with {:ok, term} <- Broadcast.read_sbas_record(record),
+           {t0_j2000_s, known} when is_float(t0_j2000_s) <- NIF.broadcast_sbas_record_times(term) do
+        {:ok, {t0_j2000_s, known}}
+      end
+    rescue
+      e in ErlangError -> NifCall.error(e, __STACKTRACE__, :broadcast_sbas_record_times)
+    end
+  end
+
+  defmodule OrbitState do
+    @moduledoc """
+    The orbit of broadcast parameters at one time, with every value on the way to it.
+
+    `x_m`, `y_m` and `z_m` are the ECEF position in meters. The others are named as in the
+    algorithm of the interface documents: `a` the semi-major axis (m); `n0` and `n` the
+    computed and the corrected mean motion (rad/s); `tk` the time from the reference epoch (s),
+    within half a week; `mk` the mean anomaly; `eccentric_anomaly`, found in
+    `kepler_iterations` steps, with `sin_e` and `cos_e`; `nu` the true anomaly; `phi` the
+    argument of latitude, with `s2` and `c2` the sine and cosine of its double; `du`, `dr` and
+    `di` the corrections (rad, m, rad); `u`, `r` and `i` the corrected values; `xp` and `yp` the
+    position in the plane of the orbit (m); `omega_k` the longitude of the ascending node.
+    Angles are radians.
+    """
+
+    @enforce_keys [
+      :a,
+      :n0,
+      :n,
+      :tk,
+      :mk,
+      :eccentric_anomaly,
+      :kepler_iterations,
+      :sin_e,
+      :cos_e,
+      :nu,
+      :phi,
+      :s2,
+      :c2,
+      :du,
+      :dr,
+      :di,
+      :u,
+      :r,
+      :i,
+      :xp,
+      :yp,
+      :omega_k,
+      :x_m,
+      :y_m,
+      :z_m
+    ]
+    defstruct @enforce_keys
+
+    @type t :: %__MODULE__{
+            a: float(),
+            n0: float(),
+            n: float(),
+            tk: float(),
+            mk: float(),
+            eccentric_anomaly: float(),
+            kepler_iterations: non_neg_integer(),
+            sin_e: float(),
+            cos_e: float(),
+            nu: float(),
+            phi: float(),
+            s2: float(),
+            c2: float(),
+            du: float(),
+            dr: float(),
+            di: float(),
+            u: float(),
+            r: float(),
+            i: float(),
+            xp: float(),
+            yp: float(),
+            omega_k: float(),
+            x_m: float(),
+            y_m: float(),
+            z_m: float()
+          }
+  end
+
+  defmodule ClockOffset do
+    @moduledoc """
+    The satellite clock offset of broadcast parameters at one time, in seconds.
+
+    `total_s` is `polynomial_s + relativistic_s - group_delay_s`.
+    """
+
+    @enforce_keys [:polynomial_s, :relativistic_s, :group_delay_s, :total_s]
+    defstruct [:polynomial_s, :relativistic_s, :group_delay_s, :total_s]
+
+    @type t :: %__MODULE__{
+            polynomial_s: float(),
+            relativistic_s: float(),
+            group_delay_s: float(),
+            total_s: float()
           }
   end
 
@@ -1513,6 +1775,22 @@ defmodule Sidereon.GNSS.Broadcast do
   end
 
   @doc """
+  Parse the SBAS records of RINEX navigation text, in file order and whatever their health.
+
+  A record that cannot be read or departs from the format is an error;
+  `Sidereon.GNSS.RINEX.NavFile.parse/1` reads through both.
+  """
+  @spec parse_rinex_sbas_records(String.t()) :: {:ok, [SbasRecord.t()]} | {:error, term()}
+  def parse_rinex_sbas_records(text) do
+    with {:ok, text} <- Terms.text(text, fn _ -> :invalid_input end),
+         {:ok, records} <- NIF.rinex_nav_parse_sbas_records(text) do
+      {:ok, Enum.map(records, &decode_sbas_record/1)}
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :rinex_nav_parse_sbas_records)
+  end
+
+  @doc """
   Number of Keplerian records held by the parsed product.
   """
   @spec record_count(t()) :: non_neg_integer()
@@ -1714,6 +1992,53 @@ defmodule Sidereon.GNSS.Broadcast do
   def select_modern_by_issue_at(_broadcast, _sat_id, _message, _issue, _epoch), do: {:error, :invalid_input}
 
   @doc """
+  Select the Keplerian record that places `sat_id` at `epoch`, with the message preference
+  and the selection policy of the store.
+
+  `epoch` is a `NaiveDateTime` or a calendar tuple in GPS time, or GPS time in seconds since
+  J2000. `{:ok, nil}` where no record covers the epoch, and for GLONASS and SBAS, which have no
+  such record.
+  """
+  @spec select_record_at(t(), String.t(), number() | NaiveDateTime.t() | tuple()) ::
+          {:ok, DetailedRecord.t() | nil} | {:error, term()}
+  def select_record_at(%__MODULE__{handle: handle}, sat_id, epoch) when is_binary(sat_id) do
+    with {:ok, sat_id} <- satellite(sat_id),
+         {:ok, t_j2000_s} <- query_epoch(epoch) do
+      selected(NIF.broadcast_select_record_at(handle, sat_id, t_j2000_s))
+    end
+  end
+
+  def select_record_at(_broadcast, _sat_id, _epoch), do: {:error, :invalid_input}
+
+  @doc """
+  Select the record of `sat_id` with this `message` (`:gps_lnav`, `:galileo_inav`, ...) and
+  issue of data that is valid at `epoch`, which is stated as in `select_record_at/3`.
+
+  `{:ok, nil}` where the store has none. GPS and QZSS CNAV records state no issue.
+  """
+  @spec select_by_issue_at(
+          t(),
+          String.t(),
+          nav_message(),
+          non_neg_integer(),
+          number() | NaiveDateTime.t() | tuple()
+        ) :: {:ok, DetailedRecord.t() | nil} | {:error, term()}
+  def select_by_issue_at(%__MODULE__{handle: handle}, sat_id, message, issue, epoch) when is_binary(sat_id) do
+    with {:ok, sat_id} <- satellite(sat_id),
+         {:ok, message} <- message_label(message),
+         {:ok, issue} <- Numbers.integer(issue, :u32, on_error: fn _ -> {:invalid_field, :issue} end),
+         {:ok, t_j2000_s} <- query_epoch(epoch) do
+      selected(NIF.broadcast_select_by_issue_at(handle, sat_id, message, issue, t_j2000_s))
+    end
+  end
+
+  def select_by_issue_at(_broadcast, _sat_id, _message, _issue, _epoch), do: {:error, :invalid_input}
+
+  defp selected(nil), do: {:ok, nil}
+  defp selected({:error, _reason} = refused), do: refused
+  defp selected(record), do: {:ok, decode_detailed_record(record)}
+
+  @doc """
   GPS/QZSS record-family preference used by mixed LNAV/CNAV selection.
   """
   @spec message_preference(t()) :: message_preference()
@@ -1902,6 +2227,73 @@ defmodule Sidereon.GNSS.Broadcast do
   end
 
   @doc """
+  The GLONASS frequency channels of the held records, by satellite: `%{"R01" => 1, ...}`.
+
+  A channel is given as the records state it, also one outside `-7..6`. Each satellite sends
+  one; where records disagree the last one counts.
+  """
+  @spec glonass_frequency_channels(t()) :: %{String.t() => integer()}
+  def glonass_frequency_channels(%__MODULE__{handle: handle}) do
+    Map.new(NIF.broadcast_glonass_frequency_channels(handle), fn {slot, channel} ->
+      {"R" <> String.pad_leading(Integer.to_string(slot), 2, "0"), channel}
+    end)
+  end
+
+  @doc """
+  SBAS records held by the parsed product. Health does not filter them.
+  """
+  @spec sbas_records(t()) :: [SbasRecord.t()]
+  def sbas_records(%__MODULE__{handle: handle}) do
+    handle |> NIF.broadcast_sbas_records() |> Enum.map(&decode_sbas_record/1)
+  end
+
+  @doc """
+  A store with only the Keplerian records for which `keep` returns `true`.
+
+  `keep` is called with each record as a `Sidereon.GNSS.Broadcast.DetailedRecord`, in the
+  process that calls `retain/2`, and has to return a boolean. It is also asked about the
+  Galileo records of messages that `records/1` does not list, which the store holds to place a
+  satellite and to select its group delay. An exception in `keep` goes on to the caller.
+
+  The other records, and `broadcast` itself, stay as they are. The selection policy still
+  applies to what is kept.
+
+      {:ok, healthy} = Sidereon.GNSS.Broadcast.retain(broadcast, &(&1.sv_health == 0.0))
+  """
+  @spec retain(t(), (DetailedRecord.t() -> boolean())) :: {:ok, t()} | {:error, term()}
+  def retain(%__MODULE__{handle: handle}, keep) when is_function(keep, 1) do
+    records = NIF.broadcast_retain_candidates(handle)
+
+    with {:ok, answers} <- answers(records, keep, []),
+         new_handle when is_reference(new_handle) <- NIF.broadcast_retain(handle, answers) do
+      {:ok, %__MODULE__{handle: new_handle}}
+    end
+  end
+
+  def retain(_broadcast, _keep), do: {:error, :invalid_input}
+
+  defp answers([], _keep, answers), do: {:ok, Enum.reverse(answers)}
+
+  defp answers([record | rest], keep, answers) do
+    case keep.(decode_detailed_record(record)) do
+      answer when is_boolean(answer) -> answers(rest, keep, [answer | answers])
+      other -> {:error, {:invalid_return, other}}
+    end
+  end
+
+  @doc """
+  Whether `sat_id` is a geostationary BeiDou satellite (`C01` to `C05`, `C59` to `C63`), whose
+  D2 orbit is evaluated in a frame of its own. `false` for another system.
+  """
+  @spec beidou_geo?(String.t()) :: {:ok, boolean()} | {:error, term()}
+  def beidou_geo?(sat_id) do
+    with {:ok, sat_id} <- Terms.text(sat_id, fn _ -> :invalid_input end),
+         geostationary when is_boolean(geostationary) <- NIF.broadcast_is_beidou_geo(sat_id) do
+      {:ok, geostationary}
+    end
+  end
+
+  @doc """
   Broadcast ionosphere coefficients over the whole file.
 
   Each set is the one of its system and model transmitted latest, from the
@@ -2003,6 +2395,211 @@ defmodule Sidereon.GNSS.Broadcast do
   end
 
   @doc """
+  The state of a GPS satellite from the LNAV record with the issue of data `iode` (`0..255`),
+  as a differential correction names it.
+
+  `epoch` is stated as in `select_record_at/3`. `{:error, :no_ephemeris}` where the store has no
+  such record that is valid at the epoch. Another system is refused.
+  """
+  @spec state_by_issue_at(t(), String.t(), 0..255, number() | NaiveDateTime.t() | tuple()) ::
+          {:ok, State.t()} | {:error, term()}
+  def state_by_issue_at(%__MODULE__{handle: handle}, "G" <> _prn = sat_id, iode, epoch) do
+    with {:ok, sat_id} <- satellite(sat_id),
+         {:ok, iode} <- Numbers.integer(iode, :u8, on_error: fn _ -> {:invalid_field, :iode} end),
+         {:ok, t_j2000_s} <- query_epoch(epoch) do
+      case NIF.broadcast_state_by_iode_at(handle, sat_id, iode, t_j2000_s) do
+        {x_m, y_m, z_m, clock_s} -> {:ok, %State{x_m: x_m, y_m: y_m, z_m: z_m, clock_s: clock_s}}
+        nil -> {:error, :no_ephemeris}
+        {:error, _reason} = refused -> refused
+      end
+    end
+  end
+
+  def state_by_issue_at(_broadcast, _sat_id, _iode, _epoch), do: {:error, :invalid_input}
+
+  @doc """
+  The satellite clock offset in seconds that places the transmission time of a pseudorange:
+  the clock of the record selected at `selection_epoch`, the epoch of the observation, at the
+  satellite clock time `epoch`.
+
+  It has neither the relativistic term nor a group delay. Both epochs are stated as in
+  `select_record_at/3`. `{:error, :no_ephemeris}` where no record is selected.
+  """
+  @spec transmit_epoch_clock_at(
+          t(),
+          String.t(),
+          number() | NaiveDateTime.t() | tuple(),
+          number() | NaiveDateTime.t() | tuple()
+        ) :: {:ok, float()} | {:error, term()}
+  def transmit_epoch_clock_at(%__MODULE__{handle: handle}, sat_id, epoch, selection_epoch) when is_binary(sat_id) do
+    with {:ok, sat_id} <- satellite(sat_id),
+         {:ok, t_j2000_s} <- query_epoch(epoch),
+         {:ok, selection_j2000_s} <- query_epoch(selection_epoch) do
+      case NIF.broadcast_transmit_epoch_clock(handle, sat_id, t_j2000_s, selection_j2000_s) do
+        clock_s when is_float(clock_s) -> {:ok, clock_s}
+        nil -> {:error, :no_ephemeris}
+        {:error, _reason} = refused -> refused
+      end
+    end
+  end
+
+  def transmit_epoch_clock_at(_broadcast, _sat_id, _epoch, _selection_epoch), do: {:error, :invalid_input}
+
+  @typedoc """
+  The constants broadcast parameters are evaluated with. GPS, QZSS and NavIC records take
+  `:gps`.
+  """
+  @type constants :: :gps | :galileo | :beidou
+
+  @doc """
+  The orbit of broadcast `elements` at `t_sow_s`, seconds of the week of their system.
+
+  This evaluates parameters that need not come from a record;
+  `evaluate_record/2` evaluates a whole record.
+
+  ## Options
+
+    * `:geostationary` - whether the elements are those of a BeiDou geostationary satellite,
+      which are given in a frame of its own. Required with `:beidou`; other constants take
+      only `false`.
+    * `:cnav_rates` - `{adot_m_s, delta_n0_dot_rad_s2}`, the rates of the semi-major axis and of
+      the mean motion difference in a CNAV message. Not with `geostationary: true`.
+  """
+  @spec evaluate_orbit(KeplerianElements.t(), constants(), number(), keyword()) ::
+          {:ok, OrbitState.t()} | {:error, term()}
+  @option_keys [:geostationary, :cnav_rates]
+  def evaluate_orbit(elements, constants, t_sow_s, opts \\ []) do
+    with {:ok, elements} <- read_elements(elements),
+         {:ok, constants} <- constants_label(constants),
+         {:ok, t_sow_s} <- time_of_week(t_sow_s),
+         {:ok, geostationary} <- geostationary(constants, opts[:geostationary]),
+         {:ok, rates} <- cnav_rates(opts[:cnav_rates], geostationary) do
+      case NIF.broadcast_evaluate_orbit(elements, constants, t_sow_s, geostationary, rates) do
+        {:error, _reason} = refused -> refused
+        state -> {:ok, struct!(OrbitState, state)}
+      end
+    end
+  end
+
+  @doc """
+  The satellite clock offset of the polynomial `clock` with the relativistic term of the
+  orbit `elements` at `t_sow_s`, seconds of the week of their system.
+
+  ## Options
+
+    * `:group_delay_s` - the group delay to subtract, none unless it is stated;
+    * `:cnav_rates` - as in `evaluate_orbit/4`. The relativistic term of a CNAV message comes
+      from the position and the velocity.
+  """
+  @spec evaluate_clock(ClockPolynomial.t(), KeplerianElements.t(), constants(), number(), keyword()) ::
+          {:ok, ClockOffset.t()} | {:error, term()}
+  @option_keys [:group_delay_s, :cnav_rates]
+  def evaluate_clock(clock, elements, constants, t_sow_s, opts \\ []) do
+    with {:ok, clock} <- read_clock(clock),
+         {:ok, elements} <- read_elements(elements),
+         {:ok, constants} <- constants_label(constants),
+         {:ok, t_sow_s} <- time_of_week(t_sow_s),
+         {:ok, group_delay_s} <-
+           Numbers.finite_float(Keyword.get(opts, :group_delay_s, 0.0),
+             on_error: fn _ -> {:invalid_option, :group_delay_s} end
+           ),
+         {:ok, rates} <- cnav_rates(opts[:cnav_rates], false) do
+      case NIF.broadcast_evaluate_clock(clock, elements, constants, t_sow_s, group_delay_s, rates) do
+        {:error, _reason} = refused -> refused
+        offset -> {:ok, struct!(ClockOffset, offset)}
+      end
+    end
+  end
+
+  @doc """
+  The orbit and the clock of a Keplerian record at `t_sow_s`, seconds of the week of its
+  system, whatever its age and health.
+
+  The group delay subtracted from the clock is that of the message of the record, `0.0` where it
+  states none.
+  """
+  @spec evaluate_record(DetailedRecord.t(), number()) ::
+          {:ok, %{orbit: OrbitState.t(), clock: ClockOffset.t()}} | {:error, term()}
+  def evaluate_record(%DetailedRecord{} = record, t_sow_s) do
+    with {:ok, record} <- read_detailed_record(record),
+         {:ok, t_sow_s} <- time_of_week(t_sow_s),
+         {%{} = orbit, %{} = clock} <- NIF.broadcast_evaluate_record(record, t_sow_s) do
+      {:ok, %{orbit: struct!(OrbitState, orbit), clock: struct!(ClockOffset, clock)}}
+    end
+  end
+
+  def evaluate_record(_record, _t_sow_s), do: {:error, :invalid_input}
+
+  @doc """
+  The value in seconds of a clock polynomial at the satellite clock time `t_sv_sow_s`, seconds
+  of week, without a relativistic term. The time less the value is system time.
+  """
+  @spec clock_bias_s(ClockPolynomial.t(), number()) :: {:ok, float()} | {:error, term()}
+  def clock_bias_s(clock, t_sv_sow_s) do
+    with {:ok, clock} <- read_clock(clock),
+         {:ok, t_sv_sow_s} <- time_of_week(t_sv_sow_s),
+         bias when is_float(bias) <- NIF.broadcast_clock_bias(clock, t_sv_sow_s) do
+      {:ok, bias}
+    end
+  end
+
+  @doc """
+  Solve Kepler's equation: the eccentric anomaly in radians of a mean anomaly and an
+  eccentricity, with the number of steps taken.
+  """
+  @spec eccentric_anomaly(number(), number()) ::
+          {:ok, %{value_rad: float(), iterations: non_neg_integer()}} | {:error, term()}
+  def eccentric_anomaly(mean_anomaly_rad, eccentricity) do
+    with {:ok, mean_anomaly_rad} <- number(mean_anomaly_rad, :mean_anomaly_rad),
+         {:ok, eccentricity} <- number(eccentricity, :eccentricity),
+         {value_rad, iterations} when is_float(value_rad) <-
+           NIF.broadcast_eccentric_anomaly(mean_anomaly_rad, eccentricity) do
+      {:ok, %{value_rad: value_rad, iterations: iterations}}
+    end
+  end
+
+  @doc """
+  The relativistic clock correction in seconds of an eccentric orbit,
+  `F * e * sqrt_a * sin(E)`, with the `F` of `constants`.
+  """
+  @spec relativistic_clock_correction_s(constants(), number(), number(), number()) ::
+          {:ok, float()} | {:error, term()}
+  def relativistic_clock_correction_s(constants, eccentricity, sqrt_a, sin_e) do
+    with {:ok, constants} <- constants_label(constants),
+         {:ok, eccentricity} <- number(eccentricity, :eccentricity),
+         {:ok, sqrt_a} <- number(sqrt_a, :sqrt_a),
+         {:ok, sin_e} <- number(sin_e, :sin_e),
+         correction when is_float(correction) <-
+           NIF.broadcast_relativistic_clock_correction(constants, eccentricity, sqrt_a, sin_e) do
+      {:ok, correction}
+    end
+  end
+
+  defp time_of_week(t_sow_s), do: number(t_sow_s, :t_sow_s)
+  defp number(value, name), do: Numbers.finite_float(value, on_error: fn _ -> {:invalid_field, name} end)
+
+  defp constants_label(constants) when constants in [:gps, :galileo, :beidou], do: {:ok, Atom.to_string(constants)}
+  defp constants_label(_constants), do: {:error, {:invalid_field, :constants}}
+
+  defp geostationary("beidou", nil), do: {:error, {:missing_field, :geostationary}}
+  defp geostationary("beidou", stated) when is_boolean(stated), do: {:ok, stated}
+  defp geostationary(_constants, stated) when stated in [nil, false], do: {:ok, false}
+  defp geostationary(_constants, _stated), do: {:error, {:invalid_option, :geostationary}}
+
+  defp cnav_rates(nil, _geostationary), do: {:ok, nil}
+  defp cnav_rates(_rates, true), do: {:error, {:incompatible_options, [:cnav_rates, :geostationary]}}
+
+  defp cnav_rates(rates, false) do
+    with :error <- pair(rates), do: {:error, {:invalid_option, :cnav_rates}}
+  end
+
+  defp pair({_adot, _delta_n0_dot} = rates) do
+    with {:error, _reason} <- Fields.value(rates, {:tuple, :float, 2}), do: :error
+  end
+
+  defp pair(_rates), do: :error
+
+  @doc """
   Return the time scale in which this broadcast ephemeris source is queried (`"GPST"`).
   """
   @spec query_time_scale(t()) :: String.t() | nil
@@ -2087,6 +2684,160 @@ defmodule Sidereon.GNSS.Broadcast do
   defp validate_iode(_value), do: {:error, {:invalid_option, :iode}}
 
   # --- helpers -------------------------------------------------------------
+
+  defp satellite(sat_id) do
+    with {:ok, _letter, _prn} <- Types.parse_sat_id(sat_id), do: {:ok, sat_id}
+  end
+
+  @doc false
+  # An epoch of a query in GPS time as seconds since J2000.
+  def query_epoch(epoch), do: encode_modern_query_epoch(epoch)
+
+  @messages [
+    :gps_lnav,
+    :gps_cnav,
+    :gps_cnav2,
+    :qzss_lnav,
+    :qzss_cnav,
+    :qzss_cnav2,
+    :galileo_inav,
+    :galileo_fnav,
+    :galileo_unclassified,
+    :beidou_d1,
+    :beidou_d2,
+    :navic_lnav
+  ]
+
+  defp message_label(message) when message in @messages, do: {:ok, encode_message(message)}
+  defp message_label(_message), do: {:error, {:invalid_field, :message}}
+
+  @optional_float {:optional, :float}
+
+  @doc false
+  # The fields of a record as the native calls take them, or `{:error, {:invalid_field, name}}`
+  # for the first one of another type.
+  def read_detailed_record(%DetailedRecord{} = record) do
+    week_tow = {:struct, WeekTow, system: :text, week: :u32, tow_s: :float}
+    group_delays = for name <- fields(GroupDelays), do: {name, @optional_float}
+    corrections = for name <- fields(CnavCorrections), do: {name, @optional_float}
+    stated = for name <- fields(StatedNavFields), do: {name, @optional_float}
+
+    Fields.read(record,
+      satellite_id: :text,
+      message: &message_label/1,
+      issue_of_data: {:optional, {:struct, Issue, issue: :u32, message: &message_label/1}},
+      week: :u32,
+      toe: week_tow,
+      toc: week_tow,
+      elements: &read_elements/1,
+      clock: &read_clock/1,
+      group_delays: {:struct, GroupDelays, group_delays},
+      cnav:
+        {:optional,
+         {:struct, CnavParameters,
+          adot_m_s: :float,
+          delta_n0_dot_rad_s2: :float,
+          top: week_tow,
+          ura_ed_index: :i8,
+          ura_ed_nominal_m: @optional_float,
+          ura_ned0_index: :i8,
+          ura_ned0_nominal_m: @optional_float,
+          ura_ned1_index: :u8,
+          ura_ned2_index: :u8,
+          transmission_time_sow: :float,
+          flags: {:optional, :u32}}},
+      cnav_corrections: {:struct, CnavCorrections, corrections},
+      group_delay_s: :float,
+      sv_health: :float,
+      sv_accuracy_m: @optional_float,
+      fit_interval_s: @optional_float,
+      stated: {:struct, StatedNavFields, stated},
+      known_transmission_time_sow: @optional_float
+    )
+  end
+
+  defp fields(module), do: module |> struct() |> Map.from_struct() |> Map.keys()
+
+  defp read_elements(%KeplerianElements{} = elements) do
+    spec = for name <- Map.keys(Map.from_struct(elements)), do: {name, :float}
+
+    with {:ok, read} <- Fields.read(elements, spec) do
+      {:ok, encode_elements(struct!(KeplerianElements, read))}
+    end
+  end
+
+  defp read_elements(_elements), do: {:error, {:invalid_field, :elements}}
+
+  defp read_clock(%ClockPolynomial{} = clock) do
+    with {:ok, read} <- Fields.read(clock, af0: :float, af1: :float, af2: :float, toc_sow: :float) do
+      {:ok, {read.af0, read.af1, read.af2, read.toc_sow}}
+    end
+  end
+
+  defp read_clock(_clock), do: {:error, {:invalid_field, :clock}}
+
+  @doc false
+  def read_nav_epoch(%NavEpoch{} = epoch) do
+    Fields.read(epoch, year: :i32, month: :u8, day: :u8, hour: :u8, minute: :u8, second: :float)
+  end
+
+  def read_nav_epoch(_epoch), do: :error
+
+  @doc false
+  def read_glonass_record(%GlonassRecord{} = record) do
+    vec3 = {:tuple, :float, 3}
+
+    with {:ok, read} <-
+           Fields.read(record,
+             satellite_id: :text,
+             toe_utc_j2000_s: :float,
+             position_m: vec3,
+             velocity_m_s: vec3,
+             acceleration_m_s2: vec3,
+             clock_bias_s: :float,
+             gamma_n: :float,
+             sv_health: :float,
+             freq_channel: :i32
+           ),
+         {:ok, details} <-
+           Fields.read(record,
+             epoch_utc_j2000_s: :float,
+             stated_freq_channel: :i32,
+             message_frame_time_s: @optional_float,
+             known_message_frame_time_s: @optional_float,
+             age_days: @optional_float,
+             status_flags: @optional_float,
+             l1_l2_group_delay_field_s: @optional_float,
+             urai: @optional_float,
+             health_flags: @optional_float
+           ) do
+      {:ok,
+       {read.satellite_id, read.toe_utc_j2000_s, read.position_m, read.velocity_m_s, read.acceleration_m_s2,
+        {read.clock_bias_s, read.gamma_n, read.sv_health, read.freq_channel}, details}}
+    end
+  end
+
+  @doc false
+  def read_sbas_record(%SbasRecord{} = record) do
+    vec3 = {:tuple, :float, 3}
+
+    Fields.read(record,
+      satellite_id: :text,
+      epoch: &read_nav_epoch/1,
+      af0_s: :float,
+      af1_s_s: :float,
+      message_frame_time_s: @optional_float,
+      position_m: vec3,
+      velocity_m_s: vec3,
+      acceleration_m_s2: vec3,
+      health: :float,
+      ura_m: @optional_float,
+      iodn: @optional_float
+    )
+  end
+
+  @doc false
+  def decode_sbas_record(record), do: struct!(SbasRecord, Map.update!(record, :epoch, &struct!(NavEpoch, &1)))
 
   defp decode_record({satellite_id, message, week, elements, clock, meta}) do
     {group_delay_s, sv_health, sv_accuracy_m, fit_interval_s} = meta
@@ -2214,7 +2965,8 @@ defmodule Sidereon.GNSS.Broadcast do
     }
   end
 
-  defp decode_iono(raw) do
+  @doc false
+  def decode_iono(raw) do
     %IonoCorrections{
       gps: decode_klobuchar(raw.gps),
       beidou: decode_klobuchar(raw.beidou),

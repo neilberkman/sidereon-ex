@@ -11,18 +11,22 @@ use crate::time::{ExactEpochQueryResource, RtklibEpochResource};
 use rustler::{Encoder, Env, Error, NifResult, ResourceArc, Term};
 use sidereon_core::astro::time::model::{GnssWeekTow, TimeScale};
 use sidereon_core::ephemeris::{
+    eccentric_anomaly, is_beidou_geo, relativistic_clock_correction_s, satellite_clock_bias_s,
+    satellite_position_ecef, satellite_position_ecef_cnav, satellite_state, satellite_state_cnav,
     BeidouSppSignal, BroadcastEphemeris, BroadcastIssue, BroadcastRecord, BroadcastSelectionPolicy,
-    ClockPolynomial, EphemerisSource, KeplerianElements,
+    ClockOffset, ClockPolynomial, CnavRates, ConstellationConstants, EphemerisSource,
+    KeplerianElements, OrbitState,
 };
 use sidereon_core::observables::ObservableEphemerisSource;
 use sidereon_core::rinex::nav::{
     cnav_ura_ned_m, cnav_ura_nominal_m, encode_nav, encode_nav_file, parse_glonass,
     parse_glonass_lenient, parse_leap_seconds, parse_nav, parse_nav_file, parse_nav_lenient,
-    BeidouCnavFields, BeidouSatelliteType, BroadcastGroupDelays, CnavParameters, CnavSignal,
-    GlonassRecord, KlobucharAlphaBeta, ModernBroadcastRecord, ModernNavMessage,
-    ModernNavParameters, NavDiagnostic, NavEntry, NavEpoch, NavFile, NavHeader, NavMessage,
-    NavMessagePreference, NavParseError, NavVersion, NavWriteError, NavicL1Fields, OtherNavBlock,
-    OtherNavBlockKind, SkippedNavBlock, StatedNavFields,
+    parse_sbas, BeidouCnavFields, BeidouSatelliteType, BroadcastGroupDelays, CnavParameters,
+    CnavSignal, GalileoNequickCoeffs, GlonassRecord, IonoCorrections, KlobucharAlphaBeta,
+    ModernBroadcastRecord, ModernNavMessage, ModernNavParameters, NavDiagnostic, NavEntry,
+    NavEpoch, NavFile, NavHeader, NavMessage, NavMessagePreference, NavParseError, NavVersion,
+    NavWriteError, NavicL1Fields, OtherNavBlock, OtherNavBlockKind, SbasRecord, SkippedNavBlock,
+    StatedNavFields,
 };
 use sidereon_core::sbas::IssueAwareBroadcast;
 use sidereon_core::{Error as CoreError, GnssSatelliteId, GnssSystem};
@@ -50,8 +54,6 @@ mod atoms {
 pub struct BroadcastResource {
     pub store: BroadcastEphemeris,
     pub leap_seconds: Option<f64>,
-    pub raw_nav: Option<String>,
-    pub extra_modern: Vec<ModernBroadcastRecord>,
     pub beidou_spp_signals: (BeidouSppSignal, BeidouSppSignal),
 }
 
@@ -224,7 +226,7 @@ struct GlonassParseTerm {
 }
 
 #[derive(Debug, Clone, rustler::NifMap)]
-struct IonoCorrectionsTerm {
+pub(crate) struct IonoCorrectionsTerm {
     gps: Option<KlobucharTuple>,
     beidou: Option<KlobucharTuple>,
     qzss: Option<KlobucharTuple>,
@@ -239,7 +241,7 @@ impl rustler::Resource for BroadcastResource {}
 
 /// Map a GNSS single-letter system identifier (e.g. `"G"`) onto the crate's
 /// [`GnssSystem`]. Pure identifier translation; mirrors `sp3::system_from_letter`.
-fn system_from_letter(letter: &str) -> NifResult<GnssSystem> {
+pub(crate) fn system_from_letter(letter: &str) -> NifResult<GnssSystem> {
     let c = letter
         .chars()
         .next()
@@ -433,7 +435,10 @@ fn other_block_term(block: &OtherNavBlock) -> OtherNavBlockTerm {
 
 /// `{:ok, text}`, or `{:error, {:not_representable, line, reason}}` for a record
 /// set the writer refuses.
-fn encode_nav_result<'a>(env: Env<'a>, result: Result<String, NavWriteError>) -> Term<'a> {
+pub(crate) fn encode_nav_result<'a>(
+    env: Env<'a>,
+    result: Result<String, NavWriteError>,
+) -> Term<'a> {
     match result {
         Ok(text) => (atoms::ok(), text).encode(env),
         Err(NavWriteError::NotRepresentable { line, reason }) => (
@@ -491,6 +496,181 @@ pub(crate) fn glonass_record_term(record: &GlonassRecord) -> GlonassRecordTuple 
             health_flags: record.health_flags,
         },
     )
+}
+
+pub(crate) fn decode_glonass_record(term: &GlonassRecordTuple) -> Result<GlonassRecord, String> {
+    let (satellite, toe_utc_j2000_s, position, velocity, acceleration, meta, details) = term;
+    Ok(GlonassRecord {
+        satellite_id: satellite
+            .parse::<GnssSatelliteId>()
+            .map_err(|_| format!("invalid GNSS satellite token {satellite:?}"))?,
+        toe_utc_j2000_s: *toe_utc_j2000_s,
+        epoch_utc_j2000_s: details.epoch_utc_j2000_s,
+        pos_m: [position.0, position.1, position.2],
+        vel_m_s: [velocity.0, velocity.1, velocity.2],
+        acc_m_s2: [acceleration.0, acceleration.1, acceleration.2],
+        clk_bias: meta.0,
+        gamma_n: meta.1,
+        sv_health: meta.2,
+        freq_channel: meta.3,
+        stated_freq_channel: details.stated_freq_channel,
+        message_frame_time_s: details.message_frame_time_s,
+        age_days: details.age_days,
+        status_flags: details.status_flags,
+        l1_l2_group_delay_field_s: details.l1_l2_group_delay_field_s,
+        urai: details.urai,
+        health_flags: details.health_flags,
+    })
+}
+
+/// `{:error, {:invalid_input, text}}`.
+fn refused(reason: impl ToString) -> Error {
+    Error::Term(Box::new((atoms::invalid_input(), reason.to_string())))
+}
+
+/// What a GLONASS record says beside its fields.
+#[derive(Debug, Clone, rustler::NifMap)]
+struct GlonassViewTerm {
+    healthy: bool,
+    health_flags_word: Option<u32>,
+    status_flags_word: Option<u32>,
+    l1_l2_group_delay_s: Option<f64>,
+    single_frequency_group_delay_s: Option<f64>,
+    toe_gpst_j2000_s: f64,
+}
+
+#[rustler::nif]
+fn broadcast_glonass_record_view(term: GlonassRecordTuple) -> NifResult<GlonassViewTerm> {
+    let record = decode_glonass_record(&term).map_err(refused)?;
+    Ok(GlonassViewTerm {
+        healthy: record.is_healthy(),
+        health_flags_word: record.health_flags_word(),
+        status_flags_word: record.status_flags_word(),
+        l1_l2_group_delay_s: record.l1_l2_group_delay_s(),
+        single_frequency_group_delay_s: record.single_frequency_group_delay_s(),
+        toe_gpst_j2000_s: record.toe_gpst_j2000_s(),
+    })
+}
+
+/// A number the BEAM can hold, or the error that names an overflow.
+fn finite_result(value: f64) -> NifResult<f64> {
+    if value.is_finite() {
+        Ok(value)
+    } else {
+        Err(Error::Term(Box::new(atoms::non_finite_result())))
+    }
+}
+
+#[rustler::nif]
+fn broadcast_glonass_record_clock_bias(term: GlonassRecordTuple, t_j2000_s: f64) -> NifResult<f64> {
+    let record = decode_glonass_record(&term).map_err(refused)?;
+    finite_result(record.clock_bias_s(t_j2000_s))
+}
+
+/// The FDMA channels of the held records, by slot.
+#[rustler::nif]
+fn broadcast_glonass_frequency_channels(handle: ResourceArc<BroadcastResource>) -> Vec<(u8, i8)> {
+    handle
+        .store
+        .glonass_frequency_channels()
+        .into_iter()
+        .collect()
+}
+
+#[derive(Debug, Clone, rustler::NifMap)]
+pub(crate) struct SbasRecordTerm {
+    satellite_id: String,
+    epoch: NavEpochTerm,
+    af0_s: f64,
+    af1_s_s: f64,
+    message_frame_time_s: Option<f64>,
+    position_m: Vec3Tuple,
+    velocity_m_s: Vec3Tuple,
+    acceleration_m_s2: Vec3Tuple,
+    health: f64,
+    ura_m: Option<f64>,
+    iodn: Option<f64>,
+}
+
+pub(crate) fn sbas_record_term(record: &SbasRecord) -> SbasRecordTerm {
+    let vec3 = |[x, y, z]: [f64; 3]| (x, y, z);
+    SbasRecordTerm {
+        satellite_id: record.satellite_id.to_string(),
+        epoch: nav_epoch_term(&record.epoch),
+        af0_s: record.af0_s,
+        af1_s_s: record.af1_s_s,
+        message_frame_time_s: record.message_frame_time_s,
+        position_m: vec3(record.pos_m),
+        velocity_m_s: vec3(record.vel_m_s),
+        acceleration_m_s2: vec3(record.acc_m_s2),
+        health: record.health,
+        ura_m: record.ura_m,
+        iodn: record.iodn,
+    }
+}
+
+pub(crate) fn decode_sbas_record(term: &SbasRecordTerm) -> Result<SbasRecord, String> {
+    let vec3 = |(x, y, z): Vec3Tuple| [x, y, z];
+    Ok(SbasRecord {
+        satellite_id: term
+            .satellite_id
+            .parse::<GnssSatelliteId>()
+            .map_err(|_| format!("invalid GNSS satellite token {:?}", term.satellite_id))?,
+        epoch: decode_nav_epoch(&term.epoch),
+        af0_s: term.af0_s,
+        af1_s_s: term.af1_s_s,
+        message_frame_time_s: term.message_frame_time_s,
+        pos_m: vec3(term.position_m),
+        vel_m_s: vec3(term.velocity_m_s),
+        acc_m_s2: vec3(term.acceleration_m_s2),
+        health: term.health,
+        ura_m: term.ura_m,
+        iodn: term.iodn,
+    })
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn broadcast_sbas_records(handle: ResourceArc<BroadcastResource>) -> Vec<SbasRecordTerm> {
+    handle
+        .store
+        .sbas_records()
+        .iter()
+        .map(sbas_record_term)
+        .collect()
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn rinex_nav_parse_sbas_records<'a>(env: Env<'a>, text: String) -> Term<'a> {
+    match parse_sbas(&text) {
+        Ok(records) => (
+            atoms::ok(),
+            records.iter().map(sbas_record_term).collect::<Vec<_>>(),
+        )
+            .encode(env),
+        Err(err) => (atoms::error(), err.to_string()).encode(env),
+    }
+}
+
+/// `{t0_j2000_s, known_message_frame_time_s}` of an SBAS record.
+#[rustler::nif]
+fn broadcast_sbas_record_times(term: SbasRecordTerm) -> NifResult<(f64, Option<f64>)> {
+    let record = decode_sbas_record(&term).map_err(refused)?;
+    Ok((record.t0_j2000_s(), record.known_message_frame_time_s()))
+}
+
+#[rustler::nif]
+fn broadcast_sbas_record_position_clock(
+    term: SbasRecordTerm,
+    t_j2000_s: f64,
+) -> NifResult<(f64, f64, f64, f64)> {
+    let record = decode_sbas_record(&term).map_err(refused)?;
+    let ([x, y, z], clock_s) = record.position_clock_at_j2000_s(t_j2000_s);
+    Ok((
+        finite_result(x)?,
+        finite_result(y)?,
+        finite_result(z)?,
+        finite_result(clock_s)?,
+    ))
 }
 
 fn message_from_label(label: &str) -> Result<NavMessage, String> {
@@ -787,13 +967,12 @@ fn is_modern_beidou_signal(signal: BeidouSppSignal) -> bool {
 }
 
 fn build_broadcast_resource(
-    raw_nav: Option<String>,
-    extra_modern: Vec<ModernBroadcastRecord>,
+    text: Option<&str>,
     preference: NavMessagePreference,
     policy: BroadcastSelectionPolicy,
     beidou_signals: (BeidouSppSignal, BeidouSppSignal),
 ) -> NifResult<ResourceArc<BroadcastResource>> {
-    let (mut store, leap_seconds) = match &raw_nav {
+    let (mut store, leap_seconds) = match text {
         Some(text) => {
             let store = BroadcastEphemeris::from_nav(text)
                 .map_err(|e| Error::Term(Box::new(e.to_string())))?;
@@ -806,11 +985,6 @@ fn build_broadcast_resource(
             (store, None)
         }
     };
-    if !extra_modern.is_empty() {
-        store
-            .extend_modern_records(extra_modern.clone())
-            .map_err(|e| Error::Term(Box::new((atoms::invalid_input(), e.to_string()))))?;
-    }
     store.set_message_preference(preference);
     store.set_selection_policy(policy);
     store
@@ -819,17 +993,28 @@ fn build_broadcast_resource(
     Ok(ResourceArc::new(BroadcastResource {
         store,
         leap_seconds,
-        raw_nav,
-        extra_modern,
         beidou_spp_signals: beidou_signals,
     }))
+}
+
+/// A store with the records and settings of `from`, changed by `change`.
+fn changed_store<E>(
+    from: &BroadcastResource,
+    change: impl FnOnce(&mut BroadcastResource) -> Result<(), E>,
+) -> Result<ResourceArc<BroadcastResource>, E> {
+    let mut copy = BroadcastResource {
+        store: from.store.clone(),
+        leap_seconds: from.leap_seconds,
+        beidou_spp_signals: from.beidou_spp_signals,
+    };
+    change(&mut copy)?;
+    Ok(ResourceArc::new(copy))
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]
 fn broadcast_parse(text: String) -> NifResult<ResourceArc<BroadcastResource>> {
     build_broadcast_resource(
-        Some(text),
-        Vec::new(),
+        Some(&text),
         NavMessagePreference::PreferLegacy,
         BroadcastSelectionPolicy::default(),
         (BeidouSppSignal::B1i, BeidouSppSignal::B3i),
@@ -844,8 +1029,7 @@ fn broadcast_parse_with_preference(
 ) -> NifResult<ResourceArc<BroadcastResource>> {
     let preference = nav_message_preference(&message_preference)?;
     build_broadcast_resource(
-        Some(text),
-        Vec::new(),
+        Some(&text),
         preference,
         BroadcastSelectionPolicy::default(),
         (BeidouSppSignal::B1i, BeidouSppSignal::B3i),
@@ -865,7 +1049,7 @@ fn broadcast_parse_with_options(
     let policy = selection_policy_from_str(&selection_policy)?;
     let first = beidou_spp_signal_from_str(&beidou_first)?;
     let second = beidou_spp_signal_from_str(&beidou_second)?;
-    build_broadcast_resource(Some(text), Vec::new(), preference, policy, (first, second))
+    build_broadcast_resource(Some(&text), preference, policy, (first, second))
 }
 
 #[rustler::nif]
@@ -879,7 +1063,7 @@ fn broadcast_new_empty(
     let policy = selection_policy_from_str(&selection_policy)?;
     let first = beidou_spp_signal_from_str(&beidou_first)?;
     let second = beidou_spp_signal_from_str(&beidou_second)?;
-    build_broadcast_resource(None, Vec::new(), preference, policy, (first, second))
+    build_broadcast_resource(None, preference, policy, (first, second))
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]
@@ -888,13 +1072,10 @@ fn broadcast_with_message_preference(
     preference: String,
 ) -> NifResult<ResourceArc<BroadcastResource>> {
     let preference = nav_message_preference(&preference)?;
-    build_broadcast_resource(
-        handle.raw_nav.clone(),
-        handle.extra_modern.clone(),
-        preference,
-        handle.store.selection_policy(),
-        handle.beidou_spp_signals,
-    )
+    changed_store(&handle, |copy| {
+        copy.store.set_message_preference(preference);
+        Ok(())
+    })
 }
 
 #[rustler::nif]
@@ -908,13 +1089,10 @@ fn broadcast_with_selection_policy(
     policy: String,
 ) -> NifResult<ResourceArc<BroadcastResource>> {
     let policy = selection_policy_from_str(&policy)?;
-    build_broadcast_resource(
-        handle.raw_nav.clone(),
-        handle.extra_modern.clone(),
-        handle.store.message_preference(),
-        policy,
-        handle.beidou_spp_signals,
-    )
+    changed_store(&handle, |copy| {
+        copy.store.set_selection_policy(policy);
+        Ok(())
+    })
 }
 
 #[rustler::nif]
@@ -935,13 +1113,13 @@ fn broadcast_with_beidou_spp_signals(
 ) -> NifResult<ResourceArc<BroadcastResource>> {
     let first = beidou_spp_signal_from_str(&first)?;
     let second = beidou_spp_signal_from_str(&second)?;
-    build_broadcast_resource(
-        handle.raw_nav.clone(),
-        handle.extra_modern.clone(),
-        handle.store.message_preference(),
-        handle.store.selection_policy(),
-        (first, second),
-    )
+    changed_store(&handle, |copy| {
+        copy.store
+            .set_beidou_spp_signals(first, second)
+            .map_err(|e| Error::Term(Box::new((atoms::invalid_input(), e.to_string()))))?;
+        copy.beidou_spp_signals = (first, second);
+        Ok(())
+    })
 }
 
 #[rustler::nif]
@@ -1234,7 +1412,7 @@ fn broadcast_glonass_records(handle: ResourceArc<BroadcastResource>) -> Vec<Glon
         .collect()
 }
 
-fn iono_corrections_term(iono: sidereon_core::rinex::nav::IonoCorrections) -> IonoCorrectionsTerm {
+pub(crate) fn iono_corrections_term(iono: IonoCorrections) -> IonoCorrectionsTerm {
     IonoCorrectionsTerm {
         gps: iono.gps.map(alpha_beta_tuple),
         beidou: iono.beidou.map(alpha_beta_tuple),
@@ -1244,6 +1422,37 @@ fn iono_corrections_term(iono: sidereon_core::rinex::nav::IonoCorrections) -> Io
         galileo_disturbance_flags: iono.galileo_disturbance_flags,
         beidou_bdgim: iono.beidou_bdgim.map(|alpha| alpha.to_vec()),
     }
+}
+
+pub(crate) fn decode_iono_corrections(
+    term: &IonoCorrectionsTerm,
+) -> Result<IonoCorrections, String> {
+    fn array<const N: usize>(values: &[f64]) -> Result<[f64; N], String> {
+        values
+            .try_into()
+            .map_err(|_| format!("an ionosphere coefficient set has {N} values"))
+    }
+    let klobuchar = |set: &Option<KlobucharTuple>| {
+        set.as_ref()
+            .map(|(alpha, beta)| {
+                Ok::<_, String>(KlobucharAlphaBeta {
+                    alpha: array(alpha)?,
+                    beta: array(beta)?,
+                })
+            })
+            .transpose()
+    };
+    Ok(IonoCorrections {
+        gps: klobuchar(&term.gps)?,
+        beidou: klobuchar(&term.beidou)?,
+        galileo: term
+            .galileo
+            .map(|(ai0, ai1, ai2)| GalileoNequickCoeffs { ai0, ai1, ai2 }),
+        galileo_disturbance_flags: term.galileo_disturbance_flags,
+        qzss: klobuchar(&term.qzss)?,
+        navic: klobuchar(&term.navic)?,
+        beidou_bdgim: term.beidou_bdgim.as_deref().map(array).transpose()?,
+    })
 }
 
 /// Broadcast ionosphere coefficients over the whole file: each set is the one of
@@ -1402,13 +1611,35 @@ fn broadcast_record_velocity_at_epoch_query<'a>(
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, rustler::NifMap)]
-struct NavEpochTerm {
+pub(crate) struct NavEpochTerm {
     year: i32,
     month: u8,
     day: u8,
     hour: u8,
     minute: u8,
     second: f64,
+}
+
+pub(crate) fn nav_epoch_term(epoch: &NavEpoch) -> NavEpochTerm {
+    NavEpochTerm {
+        year: epoch.year,
+        month: epoch.month,
+        day: epoch.day,
+        hour: epoch.hour,
+        minute: epoch.minute,
+        second: epoch.second,
+    }
+}
+
+pub(crate) fn decode_nav_epoch(term: &NavEpochTerm) -> NavEpoch {
+    NavEpoch {
+        year: term.year,
+        month: term.month,
+        day: term.day,
+        hour: term.hour,
+        minute: term.minute,
+        second: term.second,
+    }
 }
 
 #[derive(Debug, Clone, rustler::NifMap)]
@@ -1441,7 +1672,7 @@ struct NavicL1FieldsTerm {
 }
 
 #[derive(Debug, Clone, rustler::NifMap)]
-struct ModernBroadcastRecordTerm {
+pub(crate) struct ModernBroadcastRecordTerm {
     satellite_id: String,
     message: String,
     clock_epoch: NavEpochTerm,
@@ -1505,7 +1736,7 @@ fn beidou_sat_type_from_label(label: &str) -> Result<BeidouSatelliteType, String
     }
 }
 
-fn encode_nav_parse_error<'a>(env: Env<'a>, err: NavParseError) -> Term<'a> {
+pub(crate) fn encode_nav_parse_error<'a>(env: Env<'a>, err: NavParseError) -> Term<'a> {
     match err {
         NavParseError::UnsupportedHeader(s) => {
             (atoms::error(), (atoms::unsupported_header(), s)).encode(env)
@@ -1564,7 +1795,7 @@ fn elements_to_list(elements: KeplerianElements) -> ElementsList {
     ]
 }
 
-fn modern_record_to_term(record: &ModernBroadcastRecord) -> ModernBroadcastRecordTerm {
+pub(crate) fn modern_record_to_term(record: &ModernBroadcastRecord) -> ModernBroadcastRecordTerm {
     let (parameters_kind, beidou, navic) = match record.parameters {
         ModernNavParameters::Beidou(f) => (
             "beidou".to_string(),
@@ -1606,14 +1837,7 @@ fn modern_record_to_term(record: &ModernBroadcastRecord) -> ModernBroadcastRecor
     ModernBroadcastRecordTerm {
         satellite_id: record.satellite_id.to_string(),
         message: modern_message_label(record.message).to_string(),
-        clock_epoch: NavEpochTerm {
-            year: record.clock_epoch.year,
-            month: record.clock_epoch.month,
-            day: record.clock_epoch.day,
-            hour: record.clock_epoch.hour,
-            minute: record.clock_epoch.minute,
-            second: record.clock_epoch.second,
-        },
+        clock_epoch: nav_epoch_term(&record.clock_epoch),
         toc: week_tow_term(record.toc),
         toe: week_tow_term(record.toe),
         elements: elements_to_list(record.elements),
@@ -1687,14 +1911,7 @@ fn decode_modern_record_strict(
         CoreError::InvalidInput(format!("invalid satellite_id {:?}", term.satellite_id))
     })?;
     let message = modern_message_from_label(&term.message).map_err(CoreError::InvalidInput)?;
-    let clock_epoch = NavEpoch {
-        year: term.clock_epoch.year,
-        month: term.clock_epoch.month,
-        day: term.clock_epoch.day,
-        hour: term.clock_epoch.hour,
-        minute: term.clock_epoch.minute,
-        second: term.clock_epoch.second,
-    };
+    let clock_epoch = decode_nav_epoch(&term.clock_epoch);
     let toc = decode_week_tow(&term.toc).map_err(CoreError::InvalidInput)?;
     let toe = decode_week_tow(&term.toe).map_err(CoreError::InvalidInput)?;
     let elements = decode_elements(&term.elements).map_err(CoreError::InvalidInput)?;
@@ -1729,7 +1946,7 @@ fn decode_modern_record_strict(
 /// Construct a `ModernBroadcastRecord` holding arbitrary field values from an Elixir struct
 /// so methods such as `to_rinex()`, `is_usable()`, and `evaluate()` run the engine's exact
 /// refusal checks on mutated records.
-fn decode_modern_record_raw(
+pub(crate) fn decode_modern_record_raw(
     term: &ModernBroadcastRecordTerm,
 ) -> Result<ModernBroadcastRecord, String> {
     if let Ok(strict) = decode_modern_record_strict(term) {
@@ -1740,14 +1957,7 @@ fn decode_modern_record_raw(
         .parse::<GnssSatelliteId>()
         .map_err(|_| format!("invalid satellite_id {:?}", term.satellite_id))?;
     let message = modern_message_from_label(&term.message)?;
-    let clock_epoch = NavEpoch {
-        year: term.clock_epoch.year,
-        month: term.clock_epoch.month,
-        day: term.clock_epoch.day,
-        hour: term.clock_epoch.hour,
-        minute: term.clock_epoch.minute,
-        second: term.clock_epoch.second,
-    };
+    let clock_epoch = decode_nav_epoch(&term.clock_epoch);
     let toc = decode_week_tow(&term.toc)?;
     let toe = decode_week_tow(&term.toe)?;
     let elements = decode_elements(&term.elements)?;
@@ -2116,18 +2326,9 @@ fn broadcast_extend_modern_records<'a>(
             Err(err) => return encode_core_modern_error(env, err),
         }
     }
-    let mut extra = handle.extra_modern.clone();
-    extra.extend(incoming);
-    match build_broadcast_resource(
-        handle.raw_nav.clone(),
-        extra,
-        handle.store.message_preference(),
-        handle.store.selection_policy(),
-        handle.beidou_spp_signals,
-    ) {
-        Ok(res) => (atoms::ok(), res).encode(env),
-        Err(Error::Term(term_err)) => (atoms::error(), term_err.encode(env)).encode(env),
-        Err(_) => (atoms::error(), atoms::invalid_input()).encode(env),
+    match changed_store(&handle, |copy| copy.store.extend_modern_records(incoming)) {
+        Ok(store) => (atoms::ok(), store).encode(env),
+        Err(err) => encode_core_modern_error(env, err),
     }
 }
 
@@ -2168,4 +2369,326 @@ fn broadcast_select_modern_by_issue_at(
         .store
         .select_modern_by_issue_at(sat, msg, issue, t_j2000_s)
         .map(modern_record_to_term))
+}
+
+// ---------------------------------------------------------------------------
+// Records of a store: selection and the caller's own choice
+// ---------------------------------------------------------------------------
+
+/// The records a predicate of the caller is asked about, in the order the store asks.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn broadcast_retain_candidates(
+    handle: ResourceArc<BroadcastResource>,
+) -> Vec<BroadcastRecordDetailTerm> {
+    let mut asked = Vec::new();
+    handle.store.clone().retain(|record| {
+        asked.push(record_detail_term(record));
+        true
+    });
+    asked
+}
+
+/// A store with the records whose answer is true. `answers` has one for each record of
+/// `broadcast_retain_candidates`, in its order.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn broadcast_retain(
+    handle: ResourceArc<BroadcastResource>,
+    answers: Vec<bool>,
+) -> NifResult<ResourceArc<BroadcastResource>> {
+    let mut answers = answers.into_iter();
+    let mut short = false;
+    let store = changed_store(&handle, |copy| {
+        copy.store.retain(|_| {
+            answers.next().unwrap_or_else(|| {
+                short = true;
+                false
+            })
+        });
+        Ok::<_, Error>(())
+    })?;
+    if short || answers.next().is_some() {
+        return Err(refused("one answer for each record is required"));
+    }
+    Ok(store)
+}
+
+#[rustler::nif]
+fn broadcast_is_beidou_geo(satellite: String) -> NifResult<bool> {
+    Ok(is_beidou_geo(parse_satellite(&satellite)?))
+}
+
+fn parse_satellite(token: &str) -> NifResult<GnssSatelliteId> {
+    token
+        .parse::<GnssSatelliteId>()
+        .map_err(|_| refused(format!("invalid satellite {token:?}")))
+}
+
+#[rustler::nif]
+fn broadcast_select_record_at(
+    handle: ResourceArc<BroadcastResource>,
+    satellite: String,
+    t_j2000_s: f64,
+) -> NifResult<Option<BroadcastRecordDetailTerm>> {
+    let satellite = parse_satellite(&satellite)?;
+    Ok(handle
+        .store
+        .select_record_at(satellite, t_j2000_s)
+        .map(record_detail_term))
+}
+
+#[rustler::nif]
+fn broadcast_select_by_issue_at(
+    handle: ResourceArc<BroadcastResource>,
+    satellite: String,
+    message: String,
+    issue: u32,
+    t_j2000_s: f64,
+) -> NifResult<Option<BroadcastRecordDetailTerm>> {
+    let satellite = parse_satellite(&satellite)?;
+    let message = message_from_label(&message).map_err(refused)?;
+    Ok(handle
+        .store
+        .select_by_issue_at(
+            satellite,
+            BroadcastIssue { issue, message },
+            message,
+            t_j2000_s,
+        )
+        .map(record_detail_term))
+}
+
+#[rustler::nif]
+fn broadcast_state_by_iode_at(
+    handle: ResourceArc<BroadcastResource>,
+    satellite: String,
+    iode: u8,
+    t_j2000_s: f64,
+) -> NifResult<Option<(f64, f64, f64, f64)>> {
+    let satellite = parse_satellite(&satellite)?;
+    Ok(handle
+        .store
+        .state_by_iode_at(satellite, iode, t_j2000_s)
+        .map(|([x, y, z], clock_s)| (x, y, z, clock_s)))
+}
+
+#[rustler::nif]
+fn broadcast_transmit_epoch_clock(
+    handle: ResourceArc<BroadcastResource>,
+    satellite: String,
+    t_j2000_s: f64,
+    selection_j2000_s: f64,
+) -> NifResult<Option<f64>> {
+    let satellite = parse_satellite(&satellite)?;
+    Ok(handle
+        .store
+        .transmit_epoch_clock_s(satellite, t_j2000_s, selection_j2000_s))
+}
+
+// ---------------------------------------------------------------------------
+// Orbit and clock of parameters outside a store
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, rustler::NifMap)]
+struct OrbitStateTerm {
+    a: f64,
+    n0: f64,
+    n: f64,
+    tk: f64,
+    mk: f64,
+    eccentric_anomaly: f64,
+    kepler_iterations: u64,
+    sin_e: f64,
+    cos_e: f64,
+    nu: f64,
+    phi: f64,
+    s2: f64,
+    c2: f64,
+    du: f64,
+    dr: f64,
+    di: f64,
+    u: f64,
+    r: f64,
+    i: f64,
+    xp: f64,
+    yp: f64,
+    omega_k: f64,
+    x_m: f64,
+    y_m: f64,
+    z_m: f64,
+}
+
+#[derive(Debug, Clone, rustler::NifMap)]
+struct ClockOffsetTerm {
+    polynomial_s: f64,
+    relativistic_s: f64,
+    group_delay_s: f64,
+    total_s: f64,
+}
+
+fn orbit_state_term(state: &OrbitState) -> OrbitStateTerm {
+    OrbitStateTerm {
+        a: state.a,
+        n0: state.n0,
+        n: state.n,
+        tk: state.tk,
+        mk: state.mk,
+        eccentric_anomaly: state.eccentric_anomaly,
+        kepler_iterations: state.kepler_iterations as u64,
+        sin_e: state.sin_e,
+        cos_e: state.cos_e,
+        nu: state.nu,
+        phi: state.phi,
+        s2: state.s2,
+        c2: state.c2,
+        du: state.du,
+        dr: state.dr,
+        di: state.di,
+        u: state.u,
+        r: state.r,
+        i: state.i,
+        xp: state.xp,
+        yp: state.yp,
+        omega_k: state.omega_k,
+        x_m: state.x_m,
+        y_m: state.y_m,
+        z_m: state.z_m,
+    }
+}
+
+fn clock_offset_term(clock: &ClockOffset) -> ClockOffsetTerm {
+    ClockOffsetTerm {
+        polynomial_s: clock.dt_clock_poly_s,
+        relativistic_s: clock.dt_rel_s,
+        group_delay_s: clock.tgd_s,
+        total_s: clock.dt_clock_total_s,
+    }
+}
+
+fn constants_from_label(label: &str) -> NifResult<ConstellationConstants> {
+    match label {
+        "gps" => Ok(ConstellationConstants::GPS),
+        "galileo" => Ok(ConstellationConstants::GALILEO),
+        "beidou" => Ok(ConstellationConstants::BEIDOU),
+        _ => Err(refused(format!("unknown constants {label:?}"))),
+    }
+}
+
+fn clock_from_tuple(clock: ClockTuple) -> ClockPolynomial {
+    ClockPolynomial {
+        af0: clock.0,
+        af1: clock.1,
+        af2: clock.2,
+        toc_sow: clock.3,
+    }
+}
+
+fn cnav_rates(rates: (f64, f64)) -> CnavRates {
+    CnavRates {
+        adot_m_s: rates.0,
+        delta_n0_dot_rad_s2: rates.1,
+    }
+}
+
+#[rustler::nif]
+fn broadcast_evaluate_orbit(
+    elements: ElementsList,
+    constants: String,
+    t_sow_s: f64,
+    geostationary: bool,
+    rates: Option<(f64, f64)>,
+) -> NifResult<OrbitStateTerm> {
+    let elements = decode_elements(&elements).map_err(refused)?;
+    let constants = constants_from_label(&constants)?;
+    match rates {
+        Some(rates) => {
+            satellite_position_ecef_cnav(&elements, &cnav_rates(rates), &constants, t_sow_s)
+        }
+        None => satellite_position_ecef(&elements, &constants, t_sow_s, geostationary),
+    }
+    .map(|state| orbit_state_term(&state))
+    .map_err(refused)
+}
+
+#[rustler::nif]
+fn broadcast_evaluate_clock(
+    clock: ClockTuple,
+    elements: ElementsList,
+    constants: String,
+    t_sow_s: f64,
+    group_delay_s: f64,
+    rates: Option<(f64, f64)>,
+) -> NifResult<ClockOffsetTerm> {
+    let clock = clock_from_tuple(clock);
+    let elements = decode_elements(&elements).map_err(refused)?;
+    let constants = constants_from_label(&constants)?;
+    match rates {
+        Some(rates) => satellite_state_cnav(
+            &elements,
+            &cnav_rates(rates),
+            &clock,
+            &constants,
+            t_sow_s,
+            group_delay_s,
+        ),
+        // The anomaly, and with it the clock, is the same for a geostationary orbit.
+        None => satellite_state(&elements, &clock, &constants, t_sow_s, group_delay_s, false),
+    }
+    .map(|state| clock_offset_term(&state.clock))
+    .map_err(refused)
+}
+
+#[rustler::nif]
+fn broadcast_evaluate_record(
+    record: BroadcastRecordDetailTerm,
+    t_sow_s: f64,
+) -> NifResult<(OrbitStateTerm, ClockOffsetTerm)> {
+    let record = decode_record_detail(record).map_err(refused)?;
+    let group_delay_s = record.broadcast_clock_group_delay_s();
+    let state = match record.cnav {
+        Some(cnav) => satellite_state_cnav(
+            &record.elements,
+            &cnav_rates((cnav.adot_m_s, cnav.delta_n0_dot_rad_s2)),
+            &record.clock,
+            &record.constants(),
+            t_sow_s,
+            group_delay_s,
+        ),
+        None => satellite_state(
+            &record.elements,
+            &record.clock,
+            &record.constants(),
+            t_sow_s,
+            group_delay_s,
+            is_beidou_geo(record.satellite_id),
+        ),
+    }
+    .map_err(refused)?;
+    Ok((
+        orbit_state_term(&state.orbit),
+        clock_offset_term(&state.clock),
+    ))
+}
+
+#[rustler::nif]
+fn broadcast_clock_bias(clock: ClockTuple, t_sv_sow_s: f64) -> NifResult<f64> {
+    satellite_clock_bias_s(&clock_from_tuple(clock), t_sv_sow_s).map_err(refused)
+}
+
+/// `{eccentric_anomaly_rad, iterations}`.
+#[rustler::nif]
+fn broadcast_eccentric_anomaly(mean_anomaly_rad: f64, eccentricity: f64) -> NifResult<(f64, u64)> {
+    eccentric_anomaly(mean_anomaly_rad, eccentricity)
+        .map(|solved| (solved.value, solved.iterations as u64))
+        .map_err(refused)
+}
+
+#[rustler::nif]
+fn broadcast_relativistic_clock_correction(
+    constants: String,
+    eccentricity: f64,
+    sqrt_a: f64,
+    sin_e: f64,
+) -> NifResult<f64> {
+    let constants = constants_from_label(&constants)?;
+    relativistic_clock_correction_s(constants.dtr_f, eccentricity, sqrt_a, sin_e).map_err(refused)
 }
