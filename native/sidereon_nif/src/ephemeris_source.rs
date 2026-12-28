@@ -1,17 +1,21 @@
 //! Shared Rustler dispatch over exposed `EphemerisSource`,
 //! `ObservableEphemerisSource`, and `RinexSppAssemblySource` handles.
 
+use std::collections::BTreeSet;
+
 use rustler::{Atom, Encoder, Env, Error, NifMap, NifResult, NifTuple, ResourceArc, Term};
 use sidereon_core::atmosphere::ionosphere::{GalileoNequickCoeffs, NequickGArithmetic};
 use sidereon_core::ephemeris::{
-    BroadcastEphemeris, EphemerisSource, ObservableEphemerisSource, PreciseEphemerisInterpolant,
-    Sp3,
+    sample_with_limit, BroadcastEphemeris, EphemerisSampleRow, EphemerisSource,
+    ObservableEphemerisSource, PreciseEphemerisInterpolant, Sp3,
 };
+use sidereon_core::observables::{ObservableState, ObservablesError};
 use sidereon_core::positioning::{
     BroadcastIonosphere, KlobucharArea, KlobucharCoeffs, NavicL1Klobuchar,
     NequickGArithmeticSource, RinexSppAssemblySource, RinexSppSource,
 };
 use sidereon_core::sbas::SbasCorrectedEphemeris;
+use sidereon_core::ssr::SsrCorrectedEphemeris;
 use sidereon_core::GnssSatelliteId;
 
 use crate::antex::AntexResource;
@@ -19,7 +23,10 @@ use crate::broadcast::BroadcastResource;
 use crate::callback::nif_with_functions;
 use crate::errors::{degrade_reason_atom, ut1_outside_coverage_term};
 use crate::function_source::{FunctionSource, FunctionSourceTuple};
-use crate::observable_states::{MappedPreciseInterpolantResource, PreciseInterpolantResource};
+use crate::observable_states::{
+    decode_satellites, observables_error_reason, MappedPreciseInterpolantResource,
+    PreciseInterpolantResource,
+};
 use crate::precise_samples::SampleSourceResource;
 use crate::sbas::{corrected_source as sbas_corrected_source, sbas_geo, SbasStoreResource};
 use crate::solve_inputs::{klobuchar_coeffs, KlobucharPair};
@@ -37,7 +44,8 @@ mod atoms {
         sbas,
         rinex_spp,
         function,
-        with_ionosphere
+        with_ionosphere,
+        too_many_samples
     }
 }
 
@@ -143,7 +151,21 @@ pub(crate) struct Source<'a> {
     pub(crate) shared: Option<&'a (dyn AnySource + Sync + 'a)>,
     /// The source with SBAS corrections, whose GEO broadcasts an ionosphere grid.
     pub(crate) sbas: Option<&'a SbasCorrectedEphemeris<'a>>,
+    /// The source with SSR corrections, whose store holds biases of the signals too.
+    pub(crate) ssr: Option<&'a SsrCorrectedEphemeris<'a>>,
+    listed: Listed<'a>,
     assembly: Assembly<'a>,
+}
+
+/// The satellites that a source has records of.
+#[derive(Clone, Copy)]
+enum Listed<'a> {
+    Slice(&'a [GnssSatelliteId]),
+    Interpolant(&'a PreciseEphemerisInterpolant),
+    /// A navigation product, also with SSR or SBAS corrections.
+    Broadcast(&'a BroadcastEphemeris),
+    /// A function of the caller.
+    Unknown,
 }
 
 /// What a source supplies when observation files are assembled.
@@ -167,7 +189,34 @@ impl<'a> Source<'a> {
             states: source,
             shared: None,
             sbas: None,
+            ssr: None,
+            listed: Listed::Unknown,
             assembly: Assembly::Other,
+        }
+    }
+
+    /// The satellites that the source has records of, or `None` where it is a function of
+    /// the caller, which lists none.
+    pub(crate) fn satellites(&self) -> Option<Vec<GnssSatelliteId>> {
+        match self.listed {
+            Listed::Slice(satellites) => Some(satellites.to_vec()),
+            Listed::Interpolant(interpolant) => Some(interpolant.satellites().collect()),
+            Listed::Broadcast(store) => {
+                let mut found = BTreeSet::new();
+                found.extend(store.records().iter().map(|r| r.satellite_id));
+                found.extend(store.modern_records().iter().map(|r| r.satellite_id));
+                found.extend(store.glonass_records().iter().map(|r| r.satellite_id));
+                found.extend(store.sbas_records().iter().map(|r| r.satellite_id));
+                Some(found.into_iter().collect())
+            }
+            Listed::Unknown => None,
+        }
+    }
+
+    fn of_interpolant(interpolant: &'a PreciseEphemerisInterpolant) -> Self {
+        Self {
+            listed: Listed::Interpolant(interpolant),
+            ..Self::new(interpolant)
         }
     }
 
@@ -191,12 +240,22 @@ pub(crate) fn with_source<R>(
     term: Term<'_>,
     f: impl FnOnce(Source<'_>) -> NifResult<R>,
 ) -> NifResult<R> {
+    with_source_beyond_records(term, false, f)
+}
+
+/// [`with_source`], and with `extrapolate` the states of a precise product also outside the
+/// records of a satellite. The other sources have no records to leave.
+pub(crate) fn with_source_beyond_records<R>(
+    term: Term<'_>,
+    extrapolate: bool,
+    f: impl FnOnce(Source<'_>) -> NifResult<R>,
+) -> NifResult<R> {
     let Some(WithIonosphereTuple { inner, sets, .. }) = with_ionosphere_tuple(term) else {
-        return with_navigation(term, f);
+        return with_navigation(term, extrapolate, f);
     };
     let sets = sets.into();
     // The sets stand in the place of the grid of a GEO too.
-    with_navigation(inner, |inner| {
+    with_navigation(inner, extrapolate, |inner| {
         let outer = inner.without_grid();
         match inner.shared {
             Some(shared) => {
@@ -216,10 +275,14 @@ pub(crate) fn with_source<R>(
 }
 
 /// [`with_source`] for a source without ionosphere coefficients of the caller.
-fn with_navigation<R>(term: Term<'_>, f: impl FnOnce(Source<'_>) -> NifResult<R>) -> NifResult<R> {
+fn with_navigation<R>(
+    term: Term<'_>,
+    extrapolate: bool,
+    f: impl FnOnce(Source<'_>) -> NifResult<R>,
+) -> NifResult<R> {
     if let Ok(tuple) = term.decode::<RinexSppSourceTuple<'_>>() {
         if tuple.tag == atoms::rinex_spp() {
-            return with_product(tuple.inner, |inner| {
+            return with_product(tuple.inner, extrapolate, |inner| {
                 let context = tuple.broadcast.as_deref().map(|nav| &nav.store);
                 match inner.shared {
                     Some(shared) => {
@@ -238,7 +301,7 @@ fn with_navigation<R>(term: Term<'_>, f: impl FnOnce(Source<'_>) -> NifResult<R>
             });
         }
     }
-    with_product(term, f)
+    with_product(term, extrapolate, f)
 }
 
 fn in_context<'a, S: EphemerisSource + ?Sized>(
@@ -252,30 +315,39 @@ fn in_context<'a, S: EphemerisSource + ?Sized>(
 }
 
 /// [`with_source`] without the sources that wrap another one, so that none is wrapped twice.
-fn with_product<R>(term: Term<'_>, f: impl FnOnce(Source<'_>) -> NifResult<R>) -> NifResult<R> {
+fn with_product<R>(
+    term: Term<'_>,
+    extrapolate: bool,
+    f: impl FnOnce(Source<'_>) -> NifResult<R>,
+) -> NifResult<R> {
     if let Ok(handle) = term.decode::<ResourceArc<Sp3Resource>>() {
+        let sp3 = handle.source(extrapolate);
         return f(Source {
-            assembly: Assembly::Sp3(&handle.sp3),
-            ..Source::new(&handle.sp3)
+            listed: Listed::Slice(sp3.satellites()),
+            assembly: Assembly::Sp3(sp3),
+            ..Source::new(sp3)
         });
     }
     if let Ok(handle) = term.decode::<ResourceArc<BroadcastResource>>() {
         return f(Source {
+            listed: Listed::Broadcast(&handle.store),
             assembly: Assembly::Broadcast(&handle.store),
             ..Source::new(&handle.store)
         });
     }
     if let Ok(handle) = term.decode::<ResourceArc<SampleSourceResource>>() {
-        let interpolant =
-            PreciseEphemerisInterpolant::from_precise_ephemeris_samples(&handle.source);
-        return f(Source::new(&interpolant));
+        return f(Source::of_interpolant(handle.interpolant(extrapolate)));
     }
     if let Ok(handle) = term.decode::<ResourceArc<PreciseInterpolantResource>>() {
-        return f(Source::new(&handle.interpolant));
+        return f(Source::of_interpolant(handle.source(extrapolate)));
     }
     if let Ok(handle) = term.decode::<ResourceArc<MappedPreciseInterpolantResource>>() {
-        let guard = handle.read();
-        return f(Source::new(&*guard));
+        return handle.with_reader(extrapolate, |reader| {
+            f(Source {
+                listed: Listed::Slice(reader.satellites()),
+                ..Source::new(reader)
+            })
+        });
     }
     if let Ok(tuple) = term.decode::<SsrSourceTuple>() {
         if tuple.tag == atoms::ssr() {
@@ -290,7 +362,11 @@ fn with_product<R>(term: Term<'_>, f: impl FnOnce(Source<'_>) -> NifResult<R>) -
                 attitude,
                 tuple.satellite_antex.as_deref(),
             );
-            return f(Source::new(&source));
+            return f(Source {
+                ssr: Some(&source),
+                listed: Listed::Broadcast(&tuple.broadcast.store),
+                ..Source::new(&source)
+            });
         }
     }
     if let Ok(tuple) = term.decode::<SbasSourceTuple>() {
@@ -299,6 +375,7 @@ fn with_product<R>(term: Term<'_>, f: impl FnOnce(Source<'_>) -> NifResult<R>) -
             let source = sbas_corrected_source(&tuple.broadcast, &tuple.store, geo, &tuple.mode)?;
             return f(Source {
                 sbas: Some(&source),
+                listed: Listed::Broadcast(&tuple.broadcast.store),
                 ..Source::of_one_thread(&source)
             });
         }
@@ -323,17 +400,17 @@ pub(crate) fn with_ephemeris_source<R>(
 /// An ephemeris source of known size, which the generic functions of the core ask for.
 pub(crate) type SizedSource<'a> = NequickGArithmeticSource<'a, dyn AnySource + 'a>;
 
-/// Call `f` with a source, and with the SP3 product itself where it is one.
+/// Call `f` with the states of a source, and with the source itself, which knows its product.
 pub(crate) fn with_observable_source<R>(
     term: Term<'_>,
-    f: impl FnOnce(&SizedSource<'_>, Option<&Sp3>) -> NifResult<R>,
+    f: impl FnOnce(&SizedSource<'_>, &Source<'_>) -> NifResult<R>,
 ) -> NifResult<R> {
     with_source(term, |source| {
         // The wrapper adds nothing but its size: exact is the arithmetic of every source.
         let exact = NequickGArithmetic::Exact;
         f(
             &crate::solve_inputs::with_nequick_arithmetic(source.states, exact),
-            source.sp3(),
+            &source,
         )
     })
 }
@@ -383,13 +460,13 @@ impl<R, Op: RinexSppAssemblyOp<R>> RinexSppAssemblyOp<R> for OverSets<Op> {
 fn with_navigation_for_assembly<R>(term: Term<'_>, op: impl RinexSppAssemblyOp<R>) -> NifResult<R> {
     if let Ok(tuple) = term.decode::<RinexSppSourceTuple<'_>>() {
         if tuple.tag == atoms::rinex_spp() {
-            return with_product(tuple.inner, |inner| {
+            return with_product(tuple.inner, false, |inner| {
                 let context = tuple.broadcast.as_deref().map(|nav| &nav.store);
                 op.run(&in_context(inner.states, context))
             });
         }
     }
-    with_product(term, |source| match source.assembly {
+    with_product(term, false, |source| match source.assembly {
         Assembly::Broadcast(store) => op.run(store),
         Assembly::Sp3(sp3) => op.run(sp3),
         Assembly::Other => op.run(&RinexSppSource::new(source.states)),
@@ -446,3 +523,114 @@ nif_with_functions!(
         selection_j2000_s
     )
 );
+
+/// `{:ok, {group_delay_s | nil, variance_m2}}` of a satellite, as a position solve reads them.
+fn ephemeris_source_code_terms<'a>(
+    env: Env<'a>,
+    source: Term<'a>,
+    satellite_id: String,
+    t_j2000_s: f64,
+    selection_j2000_s: f64,
+) -> NifResult<Term<'a>> {
+    let satellite = satellite_id
+        .parse::<GnssSatelliteId>()
+        .map_err(crate::errors::invalid_input)?;
+    with_ephemeris_source(source, |source| {
+        let terms = (
+            source.single_frequency_group_delay_s(satellite, t_j2000_s),
+            source.ephemeris_variance_m2(satellite, t_j2000_s, selection_j2000_s),
+        );
+        Ok((atoms::ok(), terms).encode(env))
+    })
+}
+
+nif_with_functions!(
+    short ephemeris_source_code_terms(source, satellite_id, t_j2000_s, selection_j2000_s)
+);
+
+/// The satellites that a source has records of, or `nil` for a function of the caller.
+fn ephemeris_source_satellites<'a>(
+    _env: Env<'a>,
+    source: Term<'a>,
+) -> NifResult<Option<Vec<String>>> {
+    with_source(source, |source| {
+        let satellites = source.satellites();
+        Ok(satellites.map(|satellites| satellites.iter().map(ToString::to_string).collect()))
+    })
+}
+
+nif_with_functions!(ephemeris_source_satellites(source));
+
+/// A source without states outside the records of a satellite, unless its own options
+/// state that it extrapolates.
+struct WithinRecords<'a>(&'a dyn ObservableEphemerisSource);
+
+impl ObservableEphemerisSource for WithinRecords<'_> {
+    fn observable_state_at_j2000_s(
+        &self,
+        sat: GnssSatelliteId,
+        t_j2000_s: f64,
+    ) -> Result<ObservableState, ObservablesError> {
+        if !self.0.allows_extrapolation() && self.0.extrapolates_at_j2000_s(sat, t_j2000_s) {
+            return Err(ObservablesError::Ephemeris(
+                sidereon_core::Error::EpochOutOfRange,
+            ));
+        }
+        self.0.observable_state_at_j2000_s(sat, t_j2000_s)
+    }
+}
+
+/// `{satellite, epoch_j2000_s, position_ecef_m, clock_s}`, a gap without a position.
+type SampleTerm = (String, f64, Option<(f64, f64, f64)>, Option<f64>);
+
+#[derive(Clone, Copy, NifMap)]
+#[rustler(decode)]
+struct SampleGridTerm {
+    start_j2000_s: f64,
+    stop_j2000_s: f64,
+    step_s: f64,
+    max_rows: u64,
+}
+
+fn ephemeris_source_sample<'a>(
+    env: Env<'a>,
+    source: Term<'a>,
+    satellites: Vec<(String, u8)>,
+    grid: SampleGridTerm,
+    extrapolate: bool,
+) -> NifResult<Term<'a>> {
+    let satellites = decode_satellites(satellites)?;
+    let rows = with_source_beyond_records(source, extrapolate, |source| {
+        Ok(sample_with_limit(
+            &WithinRecords(source.states),
+            &satellites,
+            grid.start_j2000_s,
+            grid.stop_j2000_s,
+            grid.step_s,
+            grid.max_rows,
+        ))
+    })?;
+    let row = |row: &EphemerisSampleRow| -> SampleTerm {
+        (
+            row.sat.to_string(),
+            row.epoch_j2000_s,
+            row.position_ecef_m.map(Into::into),
+            row.clock_s,
+        )
+    };
+    Ok(match rows {
+        Ok(rows) => (atoms::ok(), rows.iter().map(row).collect::<Vec<_>>()).encode(env),
+        // A step that is a positive number gives too many rows, or does not advance the time.
+        Err(ObservablesError::InvalidInput {
+            field: "step_s", ..
+        }) => (atoms::error(), atoms::too_many_samples()).encode(env),
+        Err(error) => (atoms::error(), observables_error_reason(env, &error)).encode(env),
+    })
+}
+
+nif_with_functions!(ephemeris_source_sample(
+    source,
+    satellites,
+    grid,
+    extrapolate
+));

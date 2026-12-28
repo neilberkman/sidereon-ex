@@ -32,10 +32,13 @@ defmodule Sidereon.GNSS.PrecisePositioning.RAIM do
     :satellite_clock,
     :satellite_clock_relativity,
     :solid_earth_tide,
+    :solid_earth_tide_constants,
     :spp_initial_guess,
+    :ssr_biases,
     :temperature_k,
     :tropo_mapping,
     :troposphere,
+    :validity,
     :ztd_tolerance_m
   ]
 

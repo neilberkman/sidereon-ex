@@ -40,15 +40,16 @@ use sidereon_core::atmosphere::troposphere::ZwdProfile;
 use sidereon_core::carrier_phase::{CycleSlipOptions, DEFAULT_HATCH_WINDOW_CAP};
 use sidereon_core::clock_stability::PowerLawNoiseOptions;
 use sidereon_core::constants::{AU_KM, C_M_S, OMEGA_E_DOT_RAD_S, WGS84_A_KM, WGS84_E2, WGS84_F};
-use sidereon_core::ephemeris::OrbitResidualTolerance;
-use sidereon_core::ephemeris::{BroadcastSelectionPolicy, MergeOptions};
+use sidereon_core::ephemeris::{
+    BroadcastSelectionPolicy, MergeOptions, OrbitResidualTolerance, DEFAULT_MAX_SAMPLE_ROWS,
+};
 use sidereon_core::exact_cache::{ExactCachePruneOptions, ExactCacheSingleFlightOptions};
 use sidereon_core::fusion::timesync::TimeSyncHistoryConfig;
 use sidereon_core::geodetic_time_series::{
     MidasOptions, StepDetectionOptions, TrajectoryFitOptions,
 };
 use sidereon_core::geofence::ProbabilityHysteresis;
-use sidereon_core::geometry::VisibilityOptions;
+use sidereon_core::geometry::{VisibilityOptions, DEFAULT_MAX_SERIES_SAMPLES};
 use sidereon_core::gnss_almanac::AlmanacParseOptions;
 use sidereon_core::ils::{LambdaSearchOptions, DEFAULT_CANDIDATE_LIMIT};
 use sidereon_core::ntrip::NtripConfig;
@@ -475,7 +476,9 @@ fn core_option_defaults(env: Env<'_>) -> Term<'_> {
         }),
         visibility: group!(env, {
             elevation_mask_deg: VisibilityOptions::default().elevation_mask_deg,
+            max_samples: DEFAULT_MAX_SERIES_SAMPLES,
         }),
+        ephemeris_sample: group!(env, { max_rows: DEFAULT_MAX_SAMPLE_ROWS }),
         staleness: group!(env, { max_days: f64::from(DEFAULT_MAX_STALENESS_DAYS) }),
         single_flight: group!(env, {
             poll_interval_ms: millis(flight.poll_interval),

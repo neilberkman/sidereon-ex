@@ -745,22 +745,26 @@ defmodule Sidereon.ValidationNumbers47Test do
       {"Observables.predict_batch_with_media (klobuchar alpha)", any_error,
        fn ->
          Observables.predict_batch_with_media(ctx.sp3, [{"G21", rx, sp3_ep}],
+           carrier_hz: 1_575.42e6,
            ionosphere: {:klobuchar, {1.0e-8, 0.0, 0.0, 0.0}, {1.0e5, 0.0, 0.0, 0.0}}
          )
        end,
        fn v ->
          Observables.predict_batch_with_media(ctx.sp3, [{"G21", rx, sp3_ep}],
+           carrier_hz: 1_575.42e6,
            ionosphere: {:klobuchar, {v, 0.0, 0.0, 0.0}, {1.0e5, 0.0, 0.0, 0.0}}
          )
        end},
       {"Observables.predict_batch_with_media_detailed (nequick ai0)", any_error,
        fn ->
          Observables.predict_batch_with_media_detailed(ctx.sp3, [{"G21", rx, sp3_ep}],
+           carrier_hz: 1_575.42e6,
            ionosphere: {:galileo_nequick_g, 120.0, 0.4, 0.01}
          )
        end,
        fn v ->
          Observables.predict_batch_with_media_detailed(ctx.sp3, [{"G21", rx, sp3_ep}],
+           carrier_hz: 1_575.42e6,
            ionosphere: {:galileo_nequick_g, v, 0.4, 0.01}
          )
        end},

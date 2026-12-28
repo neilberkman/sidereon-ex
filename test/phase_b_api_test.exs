@@ -456,8 +456,10 @@ defmodule Sidereon.PhaseBApiTest do
     assert exact_corrected.position_ecef_m == corrected.position_ecef_m
     assert exact_corrected.clock_s == corrected.clock_s
 
-    assert {:ok, [sample]} = SSR.sample(broadcast, store, ["G30"], {epoch, epoch}, 1.0, opts)
-    assert sample.position_ecef_m == corrected.position_ecef_m
+    source = SSR.CorrectedEphemeris.new(broadcast, store, opts)
+    at = NaiveDateTime.add(~N[2000-01-01 12:00:00], round(epoch), :second)
+    assert [sample] = Ephemeris.sample(source, ["G30"], %{from: at, to: at, step_s: 1})
+    assert {sample.x_m, sample.y_m, sample.z_m} == corrected.position_ecef_m
     assert sample.clock_s == corrected.clock_s
   end
 

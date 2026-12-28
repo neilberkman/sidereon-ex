@@ -1,6 +1,6 @@
 use rustler::{Binary, Encoder, Env, Error, NifResult, ResourceArc, Term};
 use sidereon_core::astro::time::model::{GnssWeekTow, TimeScale};
-use sidereon_core::ephemeris::{self, EphemerisSampleStatus, EphemerisSource};
+use sidereon_core::ephemeris::EphemerisSource;
 use sidereon_core::observables::ObservableEphemerisSource;
 use sidereon_core::sbas::{
     give_variance_m2_for_givei, parse_ems_lines, parse_ems_log, parse_rtklib_lines,
@@ -335,15 +335,6 @@ struct SbasGeoNavTerm {
     clock_offset_s: f64,
     clock_drift_s_s: f64,
     t0_j2000_s: f64,
-}
-
-#[derive(Debug, Clone, rustler::NifMap)]
-struct EphemerisSampleRowTerm {
-    satellite_id: String,
-    epoch_j2000_s: f64,
-    status: String,
-    position_ecef_m: Option<Vec3>,
-    clock_s: Option<f64>,
 }
 
 #[derive(Debug, Clone, rustler::NifMap)]
@@ -900,21 +891,6 @@ fn ingest_blocks(
             .map_err(|e| Error::Term(Box::new(e.to_string())))?;
     }
     Ok(store)
-}
-
-fn sample_row(row: ephemeris::EphemerisSampleRow) -> EphemerisSampleRowTerm {
-    let status = match row.status {
-        EphemerisSampleStatus::Valid => "valid",
-        EphemerisSampleStatus::Gap => "gap",
-    }
-    .to_string();
-    EphemerisSampleRowTerm {
-        satellite_id: row.sat.to_string(),
-        epoch_j2000_s: row.epoch_j2000_s,
-        status,
-        position_ecef_m: row.position_ecef_m.map(|p| (p[0], p[1], p[2])),
-        clock_s: row.clock_s,
-    }
 }
 
 fn decode_iono_variance_model(term: Term<'_>) -> NifResult<SbasIonoVarianceModel> {
@@ -1842,27 +1818,4 @@ fn sbas_velocity_selected_at_epoch_query<'a>(
         )
             .encode(env)),
     }
-}
-
-#[rustler::nif(schedule = "DirtyCpu")]
-#[allow(clippy::too_many_arguments)]
-fn sbas_sample_broadcast(
-    broadcast: ResourceArc<BroadcastResource>,
-    store: ResourceArc<SbasStoreResource>,
-    geo_id: String,
-    satellites: Vec<String>,
-    start_j2000_s: f64,
-    stop_j2000_s: f64,
-    step_s: f64,
-    mode: String,
-) -> NifResult<Vec<EphemerisSampleRowTerm>> {
-    let geo = sbas_geo(&geo_id)?;
-    let sats: Vec<GnssSatelliteId> = satellites
-        .iter()
-        .map(|sat| sat_id(sat))
-        .collect::<NifResult<_>>()?;
-    let source = corrected_source(&broadcast, &store, geo, &mode)?;
-    let rows = ephemeris::sample(&source, &sats, start_j2000_s, stop_j2000_s, step_s)
-        .map_err(errors::invalid_input)?;
-    Ok(rows.into_iter().map(sample_row).collect())
 }

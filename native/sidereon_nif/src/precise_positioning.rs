@@ -6,10 +6,10 @@
 //! fields.
 
 use crate::callback::nif_with_functions;
-use crate::ephemeris_source::with_observable_source;
+use crate::ephemeris_source::{with_observable_source, Source};
 use crate::estimation_strategy::{foreign_result, StrategyTerm};
-use rustler::{Encoder, Env, Error, NifResult, Term};
-use sidereon_core::ephemeris::Sp3;
+use rustler::{Encoder, Env, Error, NifResult, NifUntaggedEnum, Term};
+use sidereon_core::astro::time::ValidityMode;
 use sidereon_core::estimation::{
     estimate, EstimateError, EstimateInput, EstimateOutput, Technique,
 };
@@ -21,6 +21,8 @@ use sidereon_core::precise_positioning::auto_init::{
     solve_ppp_auto_init_fixed_with_strategy, solve_ppp_auto_init_float_with_strategy,
     PppAutoInitError, PppAutoInitOptions, PppAutoInitStrategy, PppInitialGuess,
 };
+use sidereon_core::ssr::SsrCorrectedEphemeris;
+use sidereon_core::tides::StationTideConstants;
 use sidereon_core::{GnssSatelliteId, GnssSystem};
 use std::collections::BTreeMap;
 
@@ -85,7 +87,8 @@ struct SsrCorrectionSizeFields {
     clock_m: f64,
 }
 use crate::ssr_bias_exclusion::{
-    decode_ssr_bias_exclusions, encode_ssr_bias_exclusions, SsrBiasExclusionTerm,
+    decode_ssr_bias_exclusions, encode_ssr_bias_exclusions, PhaseContinuityTokenTerm,
+    SsrBiasExclusionTerm, SsrBiasReportTerm,
 };
 // (epoch_index, satellite_id, ambiguity_id, reason).
 type UnplacedObservationTerm<'a> = (u64, String, String, Term<'a>);
@@ -144,11 +147,32 @@ type SatelliteAntennaOptionsTerm = (String, f64, String, f64, Vec<SatelliteAnten
 // one trailing element so the corrections term stays within rustler's
 // seven-element tuple-decoder ceiling.
 use crate::ppp_corrections::{CodeBiasTerm, OceanLoadingTerm, PoleTideTerm};
+// The last two are the labels of the UT1 policy and of the constants of the station tide.
 type TideExtrasTerm<'a> = (
     Option<PoleTideTerm>,
     Option<OceanLoadingTerm>,
     Option<CodeBiasTerm<'a>>,
+    Option<SsrBiasesTerm>,
+    (String, String),
 );
+/// `{epoch_index, satellite, ambiguity_id, code_bias_m | nil, phase_bias_m | nil}`.
+type StatedBiasTerm = (u64, String, String, Option<f64>, Option<f64>);
+/// `{code?, phase?, [{ambiguity_id, signal, token}]}` for the biases of an SSR store.
+type StoredBiasesTerm = (bool, bool, Vec<(String, String, PhaseContinuityTokenTerm)>);
+
+#[derive(NifUntaggedEnum)]
+enum SsrBiasesTerm {
+    Store(StoredBiasesTerm),
+    Stated(Vec<StatedBiasTerm>),
+}
+
+/// The code and phase biases that a solve takes.
+enum SsrBiases {
+    /// Those of the store behind the source.
+    Store(core::SsrPppBiasOptions),
+    /// Those of the caller.
+    Stated(Vec<StatedBiasTerm>),
+}
 type CorrectionsTerm<'a> = (
     bool,
     Option<SatelliteClockTerm>,
@@ -224,7 +248,8 @@ mod atoms {
         ocean_loading,
         phase_windup,
         satellite_antenna,
-        code_bias
+        code_bias,
+        ssr_biases
     }
 }
 
@@ -439,8 +464,8 @@ fn precise_positioning_solve_float<'a>(
     let epoch = decode_epoch(epoch)?;
     let initial = decode_initial(initial);
     let settings = Settings::decode(settings)?;
-    with_observable_source(source, |source, sp3| {
-        let range = settings.range(sp3, std::slice::from_ref(&epoch), initial.position_m)?;
+    with_observable_source(source, |source, product| {
+        let range = settings.range(product, std::slice::from_ref(&epoch), initial.position_m)?;
         let config = settings.float(range, false);
         Ok(encode_result(
             env,
@@ -589,8 +614,8 @@ fn precise_positioning_solve_float_epoch_with_raim<'a>(
     rc.missed_detection_probability = raim.1;
     rc.measurement_sigma_m = raim.2;
     rc.chi_square_threshold = raim.3;
-    with_observable_source(source, |source, sp3| {
-        let range = settings.range(sp3, std::slice::from_ref(&epoch), initial.position_m)?;
+    with_observable_source(source, |source, product| {
+        let range = settings.range(product, std::slice::from_ref(&epoch), initial.position_m)?;
         let config = settings.float(range, false);
         let result = if exclude {
             core::raim::fde_float_epoch(source, epoch, initial, config, rc)
@@ -777,8 +802,8 @@ fn precise_positioning_correct_kinematic_state<'a>(
     let mut covariance = covariance;
     let corrections = decode_corrections(corrections)?;
     let tropo = decode_tropo(&tropo)?;
-    with_observable_source(source, |source, sp3| {
-        let range = range_corrections(sp3, &epochs, state.position_m, &corrections)?;
+    with_observable_source(source, |source, product| {
+        let range = range_corrections(product, &epochs, state.position_m, &corrections)?;
         match core::correct_kinematic_state(
             source,
             epoch_index as usize,
@@ -824,8 +849,8 @@ fn precise_positioning_solve_kinematic_ppp<'a>(
     let initial_position = decode_kinematic_state(base.0.clone()).position_m;
     let corrections = decode_corrections(corrections)?;
     let tropo = decode_tropo(&tropo)?;
-    with_observable_source(source, |source, sp3| {
-        let range = range_corrections(sp3, &epochs, initial_position, &corrections)?;
+    with_observable_source(source, |source, product| {
+        let range = range_corrections(product, &epochs, initial_position, &corrections)?;
         let config = decode_kinematic_config(base, tropo, range);
         match core::solve_kinematic_ppp(source, &epochs, config) {
             Ok(values) => Ok((
@@ -865,8 +890,8 @@ fn precise_positioning_solve_ppp_float<'a>(
     let initial_state = decode_initial(initial);
     let settings = Settings::decode(settings)?;
     let options = strategy.options(Technique::Ppp)?;
-    with_observable_source(source, |source, sp3| {
-        let range = settings.range(sp3, &epochs, initial_state.position_m)?;
+    with_observable_source(source, |source, product| {
+        let range = settings.range(product, &epochs, initial_state.position_m)?;
         let input = EstimateInput::PppFloat {
             source,
             epochs: &epochs,
@@ -903,7 +928,7 @@ pub fn precise_positioning_extrapolated_sats(
     epochs: Vec<EpochTerm>,
 ) -> NifResult<Vec<Vec<String>>> {
     let epochs = decode_epochs(epochs)?;
-    let sats = with_observable_source(source, |source, _sp3| {
+    let sats = with_observable_source(source, |source, _product| {
         Ok(core::extrapolated_sats(source, &epochs))
     })?;
     Ok(sats
@@ -944,8 +969,8 @@ fn precise_positioning_solve_ppp_fixed<'a>(
     let float_solution = decode_float_payload(float_solution)?;
     let settings = Settings::decode(settings)?;
     let options = strategy.options(Technique::Ppp)?;
-    with_observable_source(source, |source, sp3| {
-        let range = settings.range(sp3, &epochs, float_solution.position_m)?;
+    with_observable_source(source, |source, product| {
+        let range = settings.range(product, &epochs, float_solution.position_m)?;
         let input = EstimateInput::PppFixed {
             source,
             epochs: &epochs,
@@ -990,8 +1015,8 @@ fn precise_positioning_solve_ppp_auto_init_float<'a>(
     let options = decode_auto_init(auto_init)?;
     let settings = Settings::decode(settings)?;
     let strategy = auto_init_strategy(strategy)?;
-    with_observable_source(source, |source, sp3| {
-        let range = settings.range(sp3, &epochs, auto_init_reference(&options))?;
+    with_observable_source(source, |source, product| {
+        let range = settings.range(product, &epochs, auto_init_reference(&options))?;
         let config = settings.float(range, residual_screen);
         let result =
             solve_ppp_auto_init_float_with_strategy(source, &epochs, options, config, strategy);
@@ -1027,8 +1052,8 @@ fn precise_positioning_solve_ppp_auto_init_fixed<'a>(
     let options = decode_auto_init(auto_init)?;
     let settings = Settings::decode(settings)?;
     let strategy = auto_init_strategy(strategy)?;
-    with_observable_source(source, |source, sp3| {
-        let range = settings.range(sp3, &epochs, auto_init_reference(&options))?;
+    with_observable_source(source, |source, product| {
+        let range = settings.range(product, &epochs, auto_init_reference(&options))?;
         let float_config = settings.float(range.clone(), residual_screen);
         let fixed_config = settings.fixed(range, decode_fixed_ambiguity(ambiguity));
         let result = solve_ppp_auto_init_fixed_with_strategy(
@@ -1132,18 +1157,28 @@ fn auto_init_reference(options: &PppAutoInitOptions) -> [f64; 3] {
 }
 
 /// The range corrections of an arc at a reference position. The precomputed ones take an SP3
-/// product.
+/// product, and the biases of a store the source that applies its orbits and clocks.
 fn range_corrections(
-    sp3: Option<&Sp3>,
+    product: &Source<'_>,
     epochs: &[core::FloatEpoch],
     reference_position: [f64; 3],
     corrections: &DecodedCorrections,
 ) -> NifResult<core::RangeCorrections> {
     let options = &corrections.ppp_options;
-    let ppp = match sp3 {
+    let ppp = match product.sp3() {
         _ if !has_ppp_precomputed_options(options) => core::PppCorrectionLookup::default(),
-        Some(sp3) => core::build_ppp_lookup(sp3, epochs, reference_position, options)
-            .map_err(crate::ppp_corrections::encode_ppp_corrections_error)?,
+        Some(sp3) => {
+            let built = ppp::build_with_validity_and_tide_constants(
+                sp3,
+                &correction_epochs(epochs),
+                reference_position,
+                options,
+                corrections.validity,
+                corrections.tide_constants,
+            )
+            .map_err(crate::ppp_corrections::encode_ppp_corrections_error)?;
+            core::PppCorrectionLookup::from_options(built.value, options)
+        }
         None => {
             return Err(Error::Term(Box::new((
                 atoms::unsupported_option(),
@@ -1151,12 +1186,130 @@ fn range_corrections(
             ))));
         }
     };
+    let ppp = match &corrections.ssr_biases {
+        None => ppp,
+        Some(SsrBiases::Store(options)) => {
+            ppp.with_ssr_biases(ssr_product(product)?, epochs, options)
+                .0
+        }
+        Some(SsrBiases::Stated(rows)) => with_stated_biases(ppp, epochs, rows)?,
+    };
     Ok(core::RangeCorrections {
         receiver_antenna: corrections.receiver_antenna.clone(),
         sat_clock_relativity: corrections.sat_clock_relativity,
         satellite_clock: corrections.satellite_clock.clone(),
         ppp,
     })
+}
+
+fn ssr_product<'a>(product: &Source<'a>) -> NifResult<&'a SsrCorrectedEphemeris<'a>> {
+    product
+        .ssr
+        .ok_or_else(|| Error::Term(Box::new((atoms::unsupported_option(), atoms::ssr_biases()))))
+}
+
+fn correction_epochs(epochs: &[core::FloatEpoch]) -> Vec<ppp::PppCorrectionEpoch> {
+    epochs
+        .iter()
+        .map(|epoch| ppp::PppCorrectionEpoch {
+            epoch: epoch.epoch,
+            t_rx_j2000_s: epoch.t_rx_j2000_s,
+            observations: epoch
+                .observations
+                .iter()
+                .map(|obs| ppp::PppCorrectionObservation {
+                    sat: obs.sat,
+                    freq1_hz: obs.freq1_hz,
+                    freq2_hz: obs.freq2_hz,
+                    glonass_channel: obs.glonass_channel,
+                })
+                .collect(),
+        })
+        .collect()
+}
+
+/// The lookup with the biases of the caller. A row that belongs to no observation or repeats
+/// one is refused.
+fn with_stated_biases(
+    mut lookup: core::PppCorrectionLookup,
+    epochs: &[core::FloatEpoch],
+    rows: &[StatedBiasTerm],
+) -> NifResult<core::PppCorrectionLookup> {
+    let refused = || Error::Term(Box::new((atoms::invalid_option(), atoms::ssr_biases())));
+    for (epoch_index, satellite, ambiguity_id, code_m, phase_m) in rows {
+        let sat = sat_from_token(satellite)?;
+        let epoch_index = usize_from(*epoch_index, "ssr_biases epoch_index")?;
+        let observed = epochs.get(epoch_index).is_some_and(|epoch| {
+            epoch
+                .observations
+                .iter()
+                .any(|obs| obs.sat == sat && obs.ambiguity_id == *ambiguity_id)
+        });
+        let key = (sat, epoch_index, ambiguity_id.clone());
+        let repeated =
+            lookup.ssr_code_bias_m.contains_key(&key) || lookup.phase_bias_m.contains_key(&key);
+        if !observed || repeated {
+            return Err(refused());
+        }
+        if let Some(code_m) = code_m {
+            lookup.ssr_code_bias_m.insert(key.clone(), *code_m);
+        }
+        if let Some(phase_m) = phase_m {
+            lookup.phase_bias_m.insert(key, *phase_m);
+        }
+    }
+    lookup.ssr_code_bias_enabled = !lookup.ssr_code_bias_m.is_empty();
+    lookup.phase_bias_enabled = !lookup.phase_bias_m.is_empty();
+    Ok(lookup)
+}
+
+fn decode_ssr_biases(term: SsrBiasesTerm) -> NifResult<SsrBiases> {
+    Ok(match term {
+        SsrBiasesTerm::Stated(rows) => SsrBiases::Stated(rows),
+        SsrBiasesTerm::Store(stored) => SsrBiases::Store(decode_stored_biases(stored)?),
+    })
+}
+
+fn decode_stored_biases(
+    (code, phase, continuity): StoredBiasesTerm,
+) -> NifResult<core::SsrPppBiasOptions> {
+    let mut options = core::SsrPppBiasOptions::new()
+        .with_apply_code_biases(code)
+        .with_apply_phase_biases(phase);
+    for (ambiguity_id, signal, token) in continuity {
+        let signal = sidereon_core::ssr::SignalCode::parse(&signal)
+            .ok_or_else(|| Error::Term(Box::new((atoms::invalid_option(), atoms::ssr_biases()))))?;
+        options = options.with_phase_continuity_token(ambiguity_id, signal, token.decode()?);
+    }
+    Ok(options)
+}
+
+/// What the store behind a source has for the biases of each observation.
+fn precise_positioning_ssr_bias_report<'a>(
+    env: Env<'a>,
+    source: Term<'a>,
+    epochs: Vec<EpochTerm>,
+    options: StoredBiasesTerm,
+) -> NifResult<Term<'a>> {
+    let epochs = decode_epochs(epochs)?;
+    let options = decode_stored_biases(options)?;
+    with_observable_source(source, |_source, product| {
+        let (_, report) = core::PppCorrectionLookup::default().with_ssr_biases(
+            ssr_product(product)?,
+            &epochs,
+            &options,
+        );
+        Ok((atoms::ok(), SsrBiasReportTerm::from(report)).encode(env))
+    })
+}
+
+nif_with_functions!(precise_positioning_ssr_bias_report(source, epochs, options));
+
+/// `{code?, phase?}`, the biases that are asked for when nothing is stated.
+#[rustler::nif]
+fn precise_positioning_ssr_bias_options_default() -> (bool, bool) {
+    let options = core::SsrPppBiasOptions::default();
+    (options.apply_code_biases, options.apply_phase_biases)
 }
 
 /// The settings that the static PPP solves share.
@@ -1183,11 +1336,11 @@ impl Settings {
 
     fn range(
         &self,
-        sp3: Option<&Sp3>,
+        product: &Source<'_>,
         epochs: &[core::FloatEpoch],
         reference_position: [f64; 3],
     ) -> NifResult<core::RangeCorrections> {
-        range_corrections(sp3, epochs, reference_position, &self.corrections)
+        range_corrections(product, epochs, reference_position, &self.corrections)
     }
 
     fn float(&self, range: core::RangeCorrections, screen: bool) -> core::FloatSolveConfig {
@@ -1254,6 +1407,9 @@ struct DecodedCorrections {
     satellite_clock: Option<core::SatelliteClockCorrections>,
     receiver_antenna: Option<core::ReceiverAntennaOptions>,
     ppp_options: ppp::PppCorrectionsOptions,
+    ssr_biases: Option<SsrBiases>,
+    validity: ValidityMode,
+    tide_constants: StationTideConstants,
 }
 
 fn decode_epochs(epochs: Vec<EpochTerm>) -> NifResult<Vec<core::FloatEpoch>> {
@@ -1723,7 +1879,7 @@ fn decode_corrections(term: CorrectionsTerm<'_>) -> NifResult<DecodedCorrections
         solid_earth_tide,
         phase_windup,
         satellite_antenna,
-        (pole_tide, ocean_loading, code_bias),
+        (pole_tide, ocean_loading, code_bias, ssr_biases, (validity, tide_constants)),
     ) = term;
     let ppp_options = ppp::PppCorrectionsOptions::new()
         .with_solid_earth_tide(solid_earth_tide)
@@ -1737,6 +1893,9 @@ fn decode_corrections(term: CorrectionsTerm<'_>) -> NifResult<DecodedCorrections
         satellite_clock: decode_satellite_clock(satellite_clock)?,
         receiver_antenna: decode_receiver_antenna(receiver_antenna),
         ppp_options,
+        ssr_biases: ssr_biases.map(decode_ssr_biases).transpose()?,
+        validity: crate::ppp_corrections::validity_mode(&validity)?,
+        tide_constants: crate::ppp_corrections::station_tide_constants(&tide_constants)?,
     })
 }
 

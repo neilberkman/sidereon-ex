@@ -554,9 +554,8 @@ defmodule Sidereon.IdleOptionsTest do
     end
 
     assert {:ok, _} = predict.([troposphere: true] ++ @surface)
-    defaults = [carrier_hz: CoreDefaults.get(:predict, :carrier_hz), mapping: :niell]
-    assert predict.(defaults) == predict.([])
-    assert predict.(Enum.map(defaults, fn {key, _} -> {key, nil} end)) == predict.([])
+    assert predict.(mapping: :niell) == predict.([])
+    assert predict.(mapping: nil, carrier_hz: nil) == predict.([])
 
     klobuchar = {:klobuchar, @alpha, @alpha}
     refute predict.(ionosphere: klobuchar, carrier_hz: 1.2e9) == predict.(ionosphere: klobuchar)

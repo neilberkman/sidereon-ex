@@ -17,8 +17,9 @@ use std::sync::OnceLock;
 use rustler::{Encoder, Env, Error, NifResult, ResourceArc, Term};
 use sidereon_core::astro::time::model::{Instant, InstantRepr, JulianDateSplit};
 use sidereon_core::ephemeris::{
-    PreciseEphemerisAccuracySample, PreciseEphemerisSample, PreciseEphemerisSamples,
-    PreciseEphemerisStateSample, PreciseSamplesError, Sp3AccuracyValue, Sp3InterpolationOptions,
+    PreciseEphemerisAccuracySample, PreciseEphemerisInterpolant, PreciseEphemerisSample,
+    PreciseEphemerisSamples, PreciseEphemerisStateSample, PreciseSamplesError, Sp3AccuracyValue,
+    Sp3InterpolationOptions,
 };
 use sidereon_core::GnssSatelliteId;
 
@@ -85,6 +86,8 @@ type AccuracySampleTerm<'a> = (
 pub struct SampleSourceResource {
     pub source: PreciseEphemerisSamples,
     extrapolating: OnceLock<PreciseEphemerisSamples>,
+    // Over the source, and over its extrapolating copy.
+    interpolants: [OnceLock<PreciseEphemerisInterpolant>; 2],
     pub(crate) civil_epochs: Vec<Instant>,
 }
 
@@ -97,6 +100,22 @@ impl SampleSourceResource {
         self.extrapolating.get_or_init(|| {
             let options = self.source.interpolation_options().with_extrapolate(true);
             self.source.clone().with_interpolation_options(options)
+        })
+    }
+
+    /// The interpolant over [`Self::source`], built at its first use.
+    pub(crate) fn interpolant(&self, extrapolate: bool) -> &PreciseEphemerisInterpolant {
+        self.interpolants[usize::from(extrapolate)].get_or_init(|| {
+            PreciseEphemerisInterpolant::from_precise_ephemeris_samples(self.source(extrapolate))
+        })
+    }
+
+    fn shared(source: PreciseEphemerisSamples, epochs: Vec<Instant>) -> ResourceArc<Self> {
+        ResourceArc::new(Self {
+            source,
+            extrapolating: OnceLock::new(),
+            interpolants: Default::default(),
+            civil_epochs: sample_epochs(epochs),
         })
     }
 }
@@ -301,15 +320,7 @@ pub fn precise_samples_from_samples(
         source = source.with_interpolation_options(opts);
     }
 
-    Ok((
-        atoms::ok(),
-        ResourceArc::new(SampleSourceResource {
-            source,
-            extrapolating: OnceLock::new(),
-            civil_epochs: sample_epochs(epochs),
-        }),
-    )
-        .encode(env))
+    Ok((atoms::ok(), SampleSourceResource::shared(source, epochs)).encode(env))
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]
@@ -341,15 +352,7 @@ pub fn precise_samples_from_samples_with_accuracy<'a>(
         source = source.with_interpolation_options(options);
     }
 
-    Ok((
-        atoms::ok(),
-        ResourceArc::new(SampleSourceResource {
-            source,
-            extrapolating: OnceLock::new(),
-            civil_epochs: sample_epochs(epochs),
-        }),
-    )
-        .encode(env))
+    Ok((atoms::ok(), SampleSourceResource::shared(source, epochs)).encode(env))
 }
 
 /// Position-interpolation gap threshold factor carried by the sample source.

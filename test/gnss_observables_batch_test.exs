@@ -5,7 +5,6 @@ defmodule Sidereon.GNSS.ObservablesBatchTest do
   alias Sidereon.GNSS.PreciseEphemeris.Interpolant
   alias Sidereon.GNSS.SP3
   alias Sidereon.GNSS.Time
-  alias Sidereon.NIF
   alias Sidereon.Test.CoreGolden
 
   @grg Path.join(__DIR__, "fixtures/sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3")
@@ -130,15 +129,9 @@ defmodule Sidereon.GNSS.ObservablesBatchTest do
     # A finite receiver keeps validation focused on the carrier. Klobuchar
     # requires a carrier, so zero exercises the whole-call option validator.
     assert {:error, error} =
-             NIF.emission_media_batch_detailed(
-               sp3.handle,
-               [],
-               {6_378_137.0, 0.0, 0.0},
-               0.0,
-               nil,
-               {"klobuchar", {0.0, 0.0, 0.0, 0.0}, {0.0, 0.0, 0.0, 0.0}},
-               nil,
-               false
+             Observables.emission_media_batch_detailed(sp3, [], {6_378_137.0, 0.0, 0.0},
+               carrier_hz: 0.0,
+               ionosphere: {:klobuchar, {0.0, 0.0, 0.0, 0.0}, {0.0, 0.0, 0.0, 0.0}}
              )
 
     assert error.family == "ObservablesError"

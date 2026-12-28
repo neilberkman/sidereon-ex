@@ -170,6 +170,11 @@ defmodule Sidereon.EphemerisFunctionSourceTest do
 
       assert {:ok, %{clock_s: _}} =
                EphemerisSource.try_position_optional_clock_selected_at_j2000_s(outer, satellite, t, t)
+
+      for id <- ["X1", "G", :G01] do
+        assert EphemerisSource.try_position_optional_clock_selected_at_j2000_s(outer, id, t, t) ==
+                 {:error, {:bad_sat_id, id}}
+      end
     end
 
     test "passes its failure on as it was and leaves nothing behind", ctx do

@@ -27,6 +27,8 @@ defmodule Sidereon.GNSS.ARAIM do
 
   alias Sidereon.GNSS.ARAIM
   alias Sidereon.GNSS.Core.Types
+  alias Sidereon.GNSS.EphemerisSource
+  alias Sidereon.GNSS.Positioning.Solution
   alias Sidereon.NIF
   alias Sidereon.NifCall
 
@@ -117,6 +119,10 @@ defmodule Sidereon.GNSS.ARAIM do
     """
 
     alias Sidereon.GNSS.ARAIM.Row
+    alias Sidereon.GNSS.Time
+    alias Sidereon.NifCallback
+
+    require NifCallback
 
     @enforce_keys [:rows, :receiver, :clock_systems]
     defstruct [:rows, :receiver, :clock_systems]
@@ -182,6 +188,49 @@ defmodule Sidereon.GNSS.ARAIM do
         {:error, _} = err -> err
       end
     end
+
+    @doc """
+    Build ARAIM geometry from a position solution.
+
+    The rows are the satellites that `solution` used, in its order, seen from its position,
+    and the clock systems are those it solved a clock for. `source` is any ephemeris source,
+    `t:Sidereon.GNSS.EphemerisSource.t/0`, as a rule that of the solve; it places the
+    satellites at `epoch`, the time of reception, a `NaiveDateTime` in the time scale of the
+    source.
+
+    Returns `{:error, :insufficient_geometry}` where the source has no state of a satellite at
+    `epoch` or the satellites are fewer than the unknowns.
+    """
+    @spec from_solution(Solution.t(), EphemerisSource.t(), NaiveDateTime.t()) :: {:ok, t()} | {:error, term()}
+    def from_solution(%Solution{} = solution, source, %NaiveDateTime{} = epoch) do
+      %{x_m: x, y_m: y, z_m: z} = solution.position
+
+      receiver =
+        case solution.geodetic do
+          %{lat_rad: lat_rad, lon_rad: lon_rad, height_m: height_m} -> {lat_rad, lon_rad, height_m}
+          nil -> nil
+        end
+
+      with {:ok, term} <- EphemerisSource.to_nif_term(source),
+           {:ok, t_j2000_s} <- Time.epoch_to_j2000_seconds_fractional(epoch),
+           systems = solution.metadata.systems,
+           {:ok, {rows, receiver}} <-
+             NifCallback.call(
+               NIF.araim_geometry_from_solution(term, {x, y, z}, receiver, systems, solution.used_sats, t_j2000_s)
+             ) do
+        rows =
+          Enum.map(rows, fn {id, line_of_sight, system, elevation_rad} ->
+            Row.new(id, line_of_sight, elevation_rad, system)
+          end)
+
+        {:ok, new(rows, receiver, systems)}
+      end
+    rescue
+      e in ErlangError -> NifCall.error(e, __STACKTRACE__, :araim_geometry_from_solution)
+    end
+
+    def from_solution(%Solution{}, _source, _epoch), do: {:error, {:invalid_field, :epoch}}
+    def from_solution(_solution, _source, _epoch), do: {:error, {:invalid_field, :solution}}
 
     @doc false
     @spec to_nif_terms(t()) :: {:ok, {[tuple()], tuple(), [String.t()]}} | {:error, term()}
@@ -846,6 +895,42 @@ defmodule Sidereon.GNSS.ARAIM do
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :araim_solve_detailed)
+  end
+
+  @doc """
+  List the fault modes that ARAIM considers for a geometry, without computing levels.
+
+  Each mode is `%{excluded: [satellite], excluded_constellation: system | nil, prior: p}`, with
+  the probability of the fault before any observation. The mode without a fault comes first.
+  Fault events are added until the mass that is left out is at most
+  `p_threshold_unmonitored` or `max_fault_order` is reached. The modes of single satellites
+  whose joint probability is at most a hundredth of that of their constellation are part of
+  the mode of the constellation.
+
+  The input limits are those of `araim/3`.
+  """
+  @spec fault_modes(Geometry.t(), Ism.t(), IntegrityAllocation.t()) ::
+          {:ok, [%{excluded: [String.t()], excluded_constellation: String.t() | nil, prior: float()}]}
+          | {:error, araim_error()}
+  def fault_modes(%Geometry{} = geometry, %Ism{} = ism, %IntegrityAllocation{} = allocation) do
+    with {:ok, {rows, receiver, clock_systems}} <- Geometry.to_nif_terms(geometry),
+         {:ok, {constellations, satellites}} <- Ism.to_nif_terms(ism),
+         {:ok, modes} <-
+           NIF.araim_fault_modes(
+             rows,
+             receiver,
+             clock_systems,
+             constellations,
+             satellites,
+             IntegrityAllocation.to_nif_tuple(allocation)
+           ) do
+      {:ok,
+       Enum.map(modes, fn {excluded, constellation, prior} ->
+         %{excluded: excluded, excluded_constellation: constellation, prior: prior}
+       end)}
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :araim_fault_modes)
   end
 
   @doc false

@@ -174,8 +174,8 @@ defmodule Sidereon.EmptySelectionTest do
     assert Ephemeris.sample(ctx.nav, [], window) == []
     assert BroadcastComparison.compare(ctx.nav, ctx.sp3, [], window).overall.count == 0
     assert {:ok, %{results: []}} = Interpolant.states_at_shared_j2000_s(ctx.sp3, [], start * 1.0)
-    assert SSR.sample(ctx.nav, SSR.new(), [], {from, from}, 1.0, []) == {:ok, []}
-    assert SBAS.sample(ctx.nav, SBAS.new(), "S120", [], {from, from}, 1.0, []) == {:ok, []}
+    assert Ephemeris.sample(SSR.CorrectedEphemeris.new(ctx.nav, SSR.new()), [], window) == []
+    assert Ephemeris.sample(SBAS.CorrectedEphemeris.new(ctx.nav, SBAS.new(), "S120"), [], window) == []
 
     for fit <- [
           fn -> OrbitDetermination.fit_sp3_precise_orbits(ctx.sp3, []) end,

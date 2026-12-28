@@ -119,13 +119,17 @@ defmodule Sidereon.ObservablesMediaBatch47Test do
              )
 
     assert {:error, {:invalid_option, :ionosphere}} =
-             Observables.predict_batch_with_media(ctx.sp3, [], ionosphere: {:ionex, bad_ref})
-
-    assert {:error, {:invalid_option, :ionosphere}} =
-             Observables.predict_with_media(ctx.sp3, first_sat, ctx.rx, sp3_epoch, ionosphere: {:ionex, bad_ref})
+             Observables.predict_batch_with_media(ctx.sp3, [], carrier_hz: 1_575.42e6, ionosphere: {:ionex, bad_ref})
 
     assert {:error, {:invalid_option, :ionosphere}} =
              Observables.predict_with_media(ctx.sp3, first_sat, ctx.rx, sp3_epoch,
+               carrier_hz: 1_575.42e6,
+               ionosphere: {:ionex, bad_ref}
+             )
+
+    assert {:error, {:invalid_option, :ionosphere}} =
+             Observables.predict_with_media(ctx.sp3, first_sat, ctx.rx, sp3_epoch,
+               carrier_hz: 1_575.42e6,
                ionosphere: {:ionex_with_policy, bad_ref, []}
              )
 
@@ -135,7 +139,10 @@ defmodule Sidereon.ObservablesMediaBatch47Test do
              )
 
     assert {:error, %{family: "ElixirInputError", kind: _, reason: {:invalid_option, :ionosphere}}} =
-             Observables.predict_batch_with_media_detailed(ctx.sp3, [], ionosphere: {:ionex, bad_ref})
+             Observables.predict_batch_with_media_detailed(ctx.sp3, [],
+               carrier_hz: 1_575.42e6,
+               ionosphere: {:ionex, bad_ref}
+             )
 
     # Broadcast serial == parallel == scalar
     nav_serial = Observables.predict_batch(ctx.nav, nav_reqs)
@@ -176,7 +183,7 @@ defmodule Sidereon.ObservablesMediaBatch47Test do
     neq = {:galileo_nequick_g, 120.0, 0.4, 0.01}
 
     # 1. Niell + Klobuchar on SP3 (scalar == batch serial == batch parallel == golden)
-    klob_opts = [troposphere: met, ionosphere: klob]
+    klob_opts = [carrier_hz: 1_575.42e6, troposphere: met, ionosphere: klob]
     {:ok, batch_s} = Observables.predict_batch_with_media(ctx.sp3, sp3_reqs, klob_opts)
     {:ok, batch_p} = Observables.predict_batch_with_media(ctx.sp3, sp3_reqs, Keyword.put(klob_opts, :parallel, true))
     assert batch_s == batch_p
@@ -200,6 +207,7 @@ defmodule Sidereon.ObservablesMediaBatch47Test do
 
     # 2. VMF1 + Galileo NeQuick-G on SP3
     vmf1_opts = [
+      carrier_hz: 1_575.42e6,
       troposphere: Keyword.put(met, :mapping, {:vmf1, 0.00123, 0.00056}),
       ionosphere: neq
     ]
@@ -210,7 +218,12 @@ defmodule Sidereon.ObservablesMediaBatch47Test do
     |> Enum.each(fn {{:ok, row}, expected_json} -> assert_media_bits(row, expected_json, sp3_epoch) end)
 
     # 3. Niell + IONEX with hold policy on SP3
-    ionex_opts = [troposphere: met, ionosphere: {:ionex_with_policy, ctx.ionex, SlantPolicy.hold()}]
+    ionex_opts = [
+      carrier_hz: 1_575.42e6,
+      troposphere: met,
+      ionosphere: {:ionex_with_policy, ctx.ionex, SlantPolicy.hold()}
+    ]
+
     {:ok, batch_ionex} = Observables.predict_batch_with_media(ctx.sp3, sp3_reqs, ionex_opts)
 
     Enum.zip(batch_ionex, ctx.golden["sp3_media_ionex"])

@@ -3,7 +3,6 @@ use std::sync::Mutex;
 
 use rustler::{Encoder, Env, Error, NifResult, ResourceArc, Term};
 use sidereon_core::astro::time::model::{GnssWeekTow, TimeScale};
-use sidereon_core::ephemeris::{self, EphemerisSampleStatus};
 use sidereon_core::observables::ObservableEphemerisSource;
 use sidereon_core::positioning::EphemerisSource;
 use sidereon_core::ssr::{
@@ -79,15 +78,6 @@ struct SsrClockTerm {
     update_interval_s: f64,
     high_rate_c0_m: Option<f64>,
     has_nav_message: Option<i64>,
-}
-
-#[derive(Debug, Clone, rustler::NifMap)]
-struct EphemerisSampleRowTerm {
-    satellite_id: String,
-    epoch_j2000_s: f64,
-    status: String,
-    position_ecef_m: Option<Vec3>,
-    clock_s: Option<f64>,
 }
 
 #[derive(Debug, Clone, rustler::NifMap)]
@@ -276,21 +266,6 @@ pub(crate) fn fallback_policy(
         } else {
             RegionalPolicy::AllowProviders(providers.into_iter().collect::<BTreeSet<_>>())
         },
-    }
-}
-
-fn sample_row(row: ephemeris::EphemerisSampleRow) -> EphemerisSampleRowTerm {
-    let status = match row.status {
-        EphemerisSampleStatus::Valid => "valid",
-        EphemerisSampleStatus::Gap => "gap",
-    }
-    .to_string();
-    EphemerisSampleRowTerm {
-        satellite_id: row.sat.to_string(),
-        epoch_j2000_s: row.epoch_j2000_s,
-        status,
-        position_ecef_m: row.position_ecef_m.map(|p| (p[0], p[1], p[2])),
-        clock_s: row.clock_s,
     }
 }
 
@@ -760,41 +735,6 @@ fn ssr_velocity_selected_at_epoch_query<'a>(
         )
             .encode(env)),
     }
-}
-
-#[rustler::nif(schedule = "DirtyCpu")]
-#[allow(clippy::too_many_arguments)]
-fn ssr_sample_broadcast(
-    broadcast: ResourceArc<BroadcastResource>,
-    store: ResourceArc<SsrStoreResource>,
-    satellites: Vec<String>,
-    start_j2000_s: f64,
-    stop_j2000_s: f64,
-    step_s: f64,
-    fallback_to_broadcast: bool,
-    regional_providers: Vec<u16>,
-    size_policy: String,
-    satellite_antex: Option<ResourceArc<crate::antex::AntexResource>>,
-    attitude: String,
-) -> NifResult<Vec<EphemerisSampleRowTerm>> {
-    let sats: Vec<GnssSatelliteId> = satellites
-        .iter()
-        .map(|sat| sat_id(sat))
-        .collect::<NifResult<_>>()?;
-    let size_policy = correction_size_policy(&size_policy)?;
-    let attitude = satellite_attitude(&attitude)?;
-    let store = lock_store(&store)?;
-    let source = configured_source(
-        &broadcast,
-        &store,
-        fallback_policy(fallback_to_broadcast, regional_providers),
-        size_policy,
-        attitude,
-        satellite_antex.as_deref(),
-    );
-    let rows = ephemeris::sample(&source, &sats, start_j2000_s, stop_j2000_s, step_s)
-        .map_err(errors::invalid_input)?;
-    Ok(rows.into_iter().map(sample_row).collect())
 }
 
 #[derive(Clone, rustler::NifMap)]
