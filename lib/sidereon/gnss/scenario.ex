@@ -13,7 +13,12 @@ defmodule Sidereon.GNSS.Scenario do
   @typedoc "Synthetic scenario map or JSON text."
   @type scenario :: map() | keyword() | String.t()
 
-  @typedoc "Simulation result decoded from the deterministic core bytes."
+  @typedoc """
+  Simulation result decoded from the deterministic core bytes.
+
+  `:engine_version` contains the version of the engine, and the fingerprint covers it. The
+  same scenario has another `:determinism_fingerprint` with another version of the package.
+  """
   @type result :: %{
           schema_version: integer(),
           engine_version: String.t(),
