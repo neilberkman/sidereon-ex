@@ -539,9 +539,23 @@ defmodule Sidereon.GNSS.Ntrip do
   def map_rejection({:malformed_handshake, prefix}, _table), do: {:protocol, {:malformed_handshake, prefix}}
   def map_rejection(other, _table), do: {:protocol, other}
 
+  # The longest time that a timer and a socket call take, about 49 days.
+  @longest_timer_ms 4_294_967_295
+
   @doc false
-  def seconds_to_ms(seconds) when is_integer(seconds) and seconds > 1000, do: seconds
-  def seconds_to_ms(seconds) when is_number(seconds), do: max(1, round(seconds * 1000))
+  def seconds_to_ms(seconds) when is_number(seconds),
+    do: (seconds * 1000) |> round() |> max(1) |> min(@longest_timer_ms)
+
+  # The delay after `grown` further attempts: `initial * factor ** grown`, at most `cap`.
+  # It ends at the cap, so that no product leaves the range of a float.
+  @doc false
+  def backoff_s(initial, _factor, cap, _grown) when initial <= 0 or initial >= cap, do: min(initial, cap)
+  def backoff_s(initial, factor, _cap, grown) when factor <= 1, do: initial * :math.pow(max(factor, 0), grown)
+  def backoff_s(delay, _factor, _cap, 0), do: delay
+
+  def backoff_s(delay, factor, cap, grown) do
+    if delay >= cap / factor, do: cap, else: backoff_s(delay * factor, factor, cap, grown - 1)
+  end
 
   defmodule Stream do
     @moduledoc """
@@ -910,7 +924,7 @@ defmodule Sidereon.GNSS.Ntrip do
       initial = Map.get(policy, :initial_s, 1.0)
       factor = Map.get(policy, :factor, 2.0)
       cap = Map.get(policy, :cap_s, 60.0)
-      min(cap, initial * :math.pow(factor, attempt - 1)) |> Ntrip.seconds_to_ms()
+      initial |> Ntrip.backoff_s(factor, cap, attempt - 1) |> Ntrip.seconds_to_ms()
     end
 
     defp send_gga(%{machine: nil} = state), do: {:ok, state}

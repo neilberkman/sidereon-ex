@@ -6,6 +6,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- `Sidereon.GNSS.Ntrip`: every option that ends in `_s` is a number of seconds, integer or
+  float. An integer above 1000 was read as milliseconds, so that `stall_timeout_s: 1200`
+  meant 1.2 s. State `1.2` for that. A wait of 0 seconds or less becomes one of 1 ms, and
+  one longer than 4294967295 ms, about 49.7 days, ends there.
+
+### Fixed
+
+- `Sidereon.GNSS.Ntrip`: a stream that reconnects no longer ends when the back-off grows
+  beyond the largest float, with a large factor or after many attempts. The delay stays at
+  its limit.
+
 ## [4.14.0] - 2026-12-27
 
 ### Added
