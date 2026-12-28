@@ -19,6 +19,7 @@ defmodule Sidereon.GNSS.SPP do
   alias Sidereon.GNSS.Positioning.Solution
   alias Sidereon.GNSS.RINEX.Observations
   alias Sidereon.GNSS.RTCM
+  alias Sidereon.GNSS.SBAS.IonoGrid
   alias Sidereon.GNSS.SP3
   alias Sidereon.NIF
   alias Sidereon.Validation.Numbers
@@ -100,6 +101,23 @@ defmodule Sidereon.GNSS.SPP do
     coefficients when the epoch uses NeQuick-G. Assembled
     inputs do not carry the arithmetic. State `:nequick_g_arithmetic` again in the
     call that solves them; otherwise the solve is exact.
+
+    The other fields hold what the solve of the epoch reads, in the form that the
+    options of `Sidereon.GNSS.Positioning.solve/4` take:
+
+      * `klobuchar` - the GPS coefficients `%{alpha: tuple4, beta: tuple4}`, for
+        `:klobuchar_alpha` and `:klobuchar_beta`
+      * `beidou_klobuchar` - the BeiDou coefficients in the same form, or `nil` where
+        BeiDou takes the GPS ones or the epoch has no ionosphere correction
+      * `met` - `%{pressure_hpa: _, temperature_k: _, relative_humidity: _}`, or `nil`
+        for the standard atmosphere at the height of the receiver
+      * `robust` - `nil`, or the tuning `:huber_k`, `:huber_sigma`, `:huber_max_iter` and
+        `:huber_outer_tol_m` of a solve with `huber: true`
+      * `pseudorange_code` - `:single_frequency` or `:ionosphere_free`
+      * `sbas_iono_grid` - a `Sidereon.GNSS.SBAS.IonoGrid`, or `nil`
+
+    An epoch solved again with all of them gives the same bits as
+    `Sidereon.GNSS.SPP.solve_spp_from_rinex_obs/3`.
     """
 
     @enforce_keys [
@@ -113,7 +131,8 @@ defmodule Sidereon.GNSS.SPP do
       :corrections,
       :glonass_channels,
       :qzss_clock,
-      :troposphere_model
+      :troposphere_model,
+      :klobuchar
     ]
     defstruct [
       :epoch_index,
@@ -127,9 +146,18 @@ defmodule Sidereon.GNSS.SPP do
       :glonass_channels,
       :qzss_clock,
       :troposphere_model,
+      :klobuchar,
+      :beidou_klobuchar,
       :galileo_nequick,
-      galileo_ionosphere: :gps_klobuchar
+      :met,
+      :robust,
+      :sbas_iono_grid,
+      galileo_ionosphere: :gps_klobuchar,
+      pseudorange_code: :single_frequency
     ]
+
+    @type tuple4 :: {float(), float(), float(), float()}
+    @type klobuchar :: %{alpha: tuple4(), beta: tuple4()}
 
     @type t :: %__MODULE__{
             epoch_index: non_neg_integer(),
@@ -144,7 +172,20 @@ defmodule Sidereon.GNSS.SPP do
             qzss_clock: :gps | :separate,
             troposphere_model: :rtklib | :saastamoinen_niell,
             galileo_nequick: %{ai0: float(), ai1: float(), ai2: float()} | nil,
-            galileo_ionosphere: :gps_klobuchar | :nequick_g
+            galileo_ionosphere: :gps_klobuchar | :nequick_g,
+            klobuchar: klobuchar(),
+            beidou_klobuchar: klobuchar() | nil,
+            met: %{pressure_hpa: float(), temperature_k: float(), relative_humidity: float()} | nil,
+            robust:
+              %{
+                huber_k: float(),
+                huber_sigma: float(),
+                huber_max_iter: pos_integer(),
+                huber_outer_tol_m: float()
+              }
+              | nil,
+            pseudorange_code: :single_frequency | :ionosphere_free,
+            sbas_iono_grid: IonoGrid.t() | nil
           }
   end
 
@@ -557,7 +598,8 @@ defmodule Sidereon.GNSS.SPP do
 
   defp decode_epoch_inputs(
          {epoch_index, epoch, observations, t_rx_j2000_s, t_rx_second_of_day_s, day_of_year, initial_guess,
-          {ionosphere, troposphere}, glonass_channels, qzss_clock, troposphere_model, galileo},
+          {ionosphere, troposphere}, glonass_channels, qzss_clock, troposphere_model, galileo, klobuchar,
+          beidou_klobuchar, met, robust, pseudorange_code, sbas_iono_grid},
          model
        ) do
     %EpochInputs{
@@ -573,12 +615,32 @@ defmodule Sidereon.GNSS.SPP do
       qzss_clock: decode_model_name(qzss_clock),
       troposphere_model: decode_model_name(troposphere_model),
       galileo_nequick: decode_galileo(galileo),
-      galileo_ionosphere: model
+      galileo_ionosphere: model,
+      klobuchar: decode_klobuchar(klobuchar),
+      # A solve without the ionosphere refuses these coefficients.
+      beidou_klobuchar: if(ionosphere, do: decode_klobuchar(beidou_klobuchar)),
+      met: decode_met(met),
+      robust: decode_robust(robust),
+      pseudorange_code: pseudorange_code,
+      sbas_iono_grid: sbas_iono_grid && %IonoGrid{handle: sbas_iono_grid}
     }
   end
 
   defp decode_galileo(nil), do: nil
   defp decode_galileo({a, b, c}), do: %{ai0: a, ai1: b, ai2: c}
+
+  defp decode_klobuchar(nil), do: nil
+  defp decode_klobuchar({alpha, beta}), do: %{alpha: alpha, beta: beta}
+
+  defp decode_met(nil), do: nil
+
+  defp decode_met({pressure_hpa, temperature_k, relative_humidity}),
+    do: %{pressure_hpa: pressure_hpa, temperature_k: temperature_k, relative_humidity: relative_humidity}
+
+  defp decode_robust(nil), do: nil
+
+  defp decode_robust({k, sigma, max_iter, outer_tol_m}),
+    do: %{huber_k: k, huber_sigma: sigma, huber_max_iter: max_iter, huber_outer_tol_m: outer_tol_m}
 
   defp decode_epoch_solution({epoch_index, epoch, solution_term}) do
     solution = Decode.decode(solution_term)

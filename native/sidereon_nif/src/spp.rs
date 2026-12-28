@@ -1036,8 +1036,57 @@ fn rinex_spp_epoch_inputs_term<'a>(env: Env<'a>, epoch: &RinexSppEpochInputs) ->
                 .galileo_nequick
                 .map(|gal| (gal.ai0, gal.ai1, gal.ai2))
                 .encode(env),
+            klobuchar_pair(&epoch.inputs.klobuchar).encode(env),
+            epoch
+                .inputs
+                .beidou_klobuchar
+                .as_ref()
+                .map(klobuchar_pair)
+                .encode(env),
+            // Weather that is not stated is `nil`: its zeros are no weather.
+            (epoch.inputs.met != SurfaceMet::UNSTATED)
+                .then_some((
+                    epoch.inputs.met.pressure_hpa,
+                    epoch.inputs.met.temperature_k,
+                    epoch.inputs.met.relative_humidity,
+                ))
+                .encode(env),
+            epoch
+                .inputs
+                .robust
+                .map(|robust| {
+                    (
+                        robust.huber_k,
+                        robust.scale_floor_m,
+                        robust.max_outer as u64,
+                        robust.outer_tol_m,
+                    )
+                })
+                .encode(env),
+            pseudorange_code_name(epoch.inputs.pseudorange_code).encode(env),
+            epoch
+                .inputs
+                .sbas_iono
+                .clone()
+                .map(|grid| ResourceArc::new(crate::sbas::SbasIonoGridResource { grid }))
+                .encode(env),
         ],
     )
+}
+
+type Coefficients = (f64, f64, f64, f64);
+
+fn klobuchar_pair(coeffs: &KlobucharCoeffs) -> (Coefficients, Coefficients) {
+    let [a0, a1, a2, a3] = coeffs.alpha;
+    let [b0, b1, b2, b3] = coeffs.beta;
+    ((a0, a1, a2, a3), (b0, b1, b2, b3))
+}
+
+fn pseudorange_code_name(code: PseudorangeCode) -> rustler::Atom {
+    match code {
+        PseudorangeCode::SingleFrequency => pseudorange_code_atoms::single_frequency(),
+        PseudorangeCode::IonosphereFree => pseudorange_code_atoms::ionosphere_free(),
+    }
 }
 
 fn qzss_clock_name(clock: QzssClock) -> &'static str {

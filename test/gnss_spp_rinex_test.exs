@@ -2,10 +2,12 @@ defmodule Sidereon.GNSS.SPP.RinexTest do
   use ExUnit.Case, async: true
 
   alias Sidereon.GNSS.Broadcast
+  alias Sidereon.GNSS.Positioning
   alias Sidereon.GNSS.Positioning.Solution
   alias Sidereon.GNSS.QC
   alias Sidereon.GNSS.RINEX.Observations
   alias Sidereon.GNSS.SBAS
+  alias Sidereon.GNSS.SP3
   alias Sidereon.GNSS.SPP
   alias Sidereon.GNSS.SPP.{EpochInputs, EpochSolution}
   alias Sidereon.GNSS.Time.ExactEpoch
@@ -47,6 +49,104 @@ defmodule Sidereon.GNSS.SPP.RinexTest do
     assert is_float(solution.position.y_m)
     assert is_float(solution.position.z_m)
     assert solution.used_sats != []
+  end
+
+  # The navigation file with Klobuchar coefficients of BeiDou, unlike those of GPS.
+  defp nav_with_beidou_ionosphere do
+    label = "       IONOSPHERIC CORR    \n"
+    alpha = "BDSA   2.7940e-08  1.4156e-07 -1.6689e-06  1.8477e-06" <> label
+    beta = "BDSB   1.2288e+05 -8.1920e+04  2.6214e+05  1.9661e+05" <> label
+    [before, rest] = @nav_path |> File.read!() |> String.split("GPSA ", parts: 2)
+    {:ok, nav} = Broadcast.parse(before <> alpha <> beta <> "GPSA " <> rest)
+    nav
+  end
+
+  test "the rows of an assembled epoch solved again give the same bits" do
+    obs = Observations.load!(@obs_path)
+    nav = nav_with_beidou_ionosphere()
+    weather = [pressure_hpa: 990.0, temperature_k: 280.0, relative_humidity: 0.7]
+
+    cases = [
+      [],
+      [qzss_clock: :separate, troposphere_model: :rtklib],
+      [galileo_ionosphere: :nequick_g, nequick_g_arithmetic: :fast] ++ weather,
+      [huber: true, huber_k: 1.2, huber_sigma: 1.5, huber_max_iter: 4, huber_outer_tol_m: 1.0e-3],
+      [ionosphere: false, troposphere: false]
+    ]
+
+    for opts <- cases do
+      {:ok, inputs} = SPP.spp_inputs_from_rinex_obs(nav, obs, opts)
+      {:ok, solved} = SPP.solve_spp_from_rinex_obs(nav, obs, opts)
+
+      for {input, %{solution: expected}} <- inputs |> Enum.zip(solved) |> Enum.take(3) do
+        again = Positioning.solve(nav, input.observations, input.epoch, solve_options(input, opts))
+        assert {:ok, %Solution{}} = expected
+        assert :erlang.term_to_binary(again) == :erlang.term_to_binary(expected), inspect(opts)
+      end
+    end
+  end
+
+  test "the rows assembled for a precise product solved again give the same bits" do
+    obs = Observations.load!(@obs_path)
+    sp3 = SP3.load!(Path.join(__DIR__, "fixtures/sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3"))
+    opts = [huber: true, huber_k: 1.2, pressure_hpa: 990.0, temperature_k: 280.0, relative_humidity: 0.7]
+    {:ok, inputs} = SPP.spp_inputs_from_rinex_obs(sp3, obs, opts)
+    {:ok, solved} = SPP.solve_spp_from_rinex_obs(sp3, obs, opts)
+    assert {:ok, %Solution{}} = hd(solved).solution
+
+    for {input, %{solution: expected}} <- inputs |> Enum.zip(solved) |> Enum.take(3) do
+      options = Keyword.delete(solve_options(input, opts), :galileo_ionosphere)
+      again = Positioning.solve(sp3, input.observations, input.epoch, options)
+      assert :erlang.term_to_binary(again) == :erlang.term_to_binary(expected)
+    end
+  end
+
+  test "assembled epochs carry every input of the solve" do
+    obs = Observations.load!(@obs_path)
+    nav = nav_with_beidou_ionosphere()
+    iono = Broadcast.iono_corrections(nav)
+    assert iono.beidou
+
+    {:ok, [plain | _]} = SPP.spp_inputs_from_rinex_obs(nav, obs)
+    assert plain.klobuchar.alpha == iono.gps.alpha
+    assert plain.klobuchar.beta == iono.gps.beta
+    assert plain.beidou_klobuchar.alpha == iono.beidou.alpha
+    assert plain.beidou_klobuchar.beta == iono.beidou.beta
+    # A solve refuses these coefficients where the epoch corrects no ionosphere.
+    assert {:ok, [%{beidou_klobuchar: nil} | _]} = SPP.spp_inputs_from_rinex_obs(nav, obs, ionosphere: false)
+    assert plain.galileo_nequick == nil
+    assert plain.met == nil
+    assert plain.robust == nil
+    assert plain.pseudorange_code == :single_frequency
+    assert plain.sbas_iono_grid == nil
+
+    met = %{pressure_hpa: 990.0, temperature_k: 280.0, relative_humidity: 0.7}
+    robust = %{huber_k: 1.2, huber_sigma: 1.5, huber_max_iter: 4, huber_outer_tol_m: 1.0e-3}
+    opts = [huber: true, galileo_ionosphere: :nequick_g] ++ Enum.to_list(met) ++ Enum.to_list(robust)
+    {:ok, [stated | _]} = SPP.spp_inputs_from_rinex_obs(nav, obs, opts)
+    assert stated.met == met
+    assert stated.robust == robust
+    {ai0, ai1, ai2} = iono.galileo
+    assert stated.galileo_nequick == %{ai0: ai0, ai1: ai1, ai2: ai2}
+  end
+
+  # The options of a broadcast solve that say what an assembled epoch holds.
+  defp solve_options(input, opts) do
+    [
+      initial_guess: input.initial_guess,
+      ionosphere: input.corrections.ionosphere,
+      troposphere: input.corrections.troposphere,
+      klobuchar_alpha: input.klobuchar.alpha,
+      klobuchar_beta: input.klobuchar.beta,
+      glonass_channels: input.glonass_channels,
+      qzss_clock: input.qzss_clock,
+      troposphere_model: input.troposphere_model,
+      galileo_ionosphere: input.galileo_ionosphere,
+      pseudorange_code: input.pseudorange_code
+    ] ++
+      Keyword.take(opts, [:nequick_g_arithmetic]) ++
+      Enum.to_list(input.met || %{}) ++
+      if(input.robust, do: [huber: true] ++ Enum.to_list(input.robust), else: [])
   end
 
   test "RINEX solve forwards the GDOP ceiling" do
