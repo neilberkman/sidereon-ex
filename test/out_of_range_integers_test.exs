@@ -21,7 +21,8 @@ defmodule Sidereon.OutOfRangeIntegersTest do
 
   test "in the options and the arguments of a propagation" do
     state = {{7000.0, 0.0, 0.0}, {0.0, 7.5, 0.0}}
-    assert {:ok, _} = Propagator.propagate(state, 60.0)
+    epoch = [epoch_tdb_seconds: 0.0]
+    assert {:ok, _} = Propagator.propagate(state, 60.0, epoch)
 
     for value <- [@huge, -@huge] do
       assert Propagator.propagate(state, value) == {:error, {:invalid_input, :dt_seconds}}
@@ -33,7 +34,7 @@ defmodule Sidereon.OutOfRangeIntegersTest do
                {:error, {:invalid_input, :velocity_km_s}}
 
       for key <- [:tolerance, :abs_tol, :rel_tol, :initial_step, :min_step, :max_step, :max_steps, :epoch_tdb_seconds] do
-        assert Propagator.propagate(state, 60.0, [{key, value}]) == {:error, {:invalid_option, key}}
+        assert Propagator.propagate(state, 60.0, Keyword.put(epoch, key, value)) == {:error, {:invalid_option, key}}
       end
     end
   end
