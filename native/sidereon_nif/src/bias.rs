@@ -167,8 +167,13 @@ fn sat_id(token: &str) -> NifResult<GnssSatelliteId> {
     GnssSatelliteId::new(system, prn).map_err(errors::invalid_input)
 }
 
-fn instant(scale: String, j2000_s: f64) -> NifResult<Instant> {
-    let scale = parse_time_scale(&scale)?;
+/// The epoch of a lookup in the stated scale, or in that of the product.
+fn query_instant(set: &BiasSet, scale: Option<String>, j2000_s: f64) -> NifResult<Instant> {
+    let scale = match scale {
+        Some(scale) => parse_time_scale(&scale)?,
+        // A product without a scale gives no value in any scale, and the lookup says so.
+        None => set.time_scale().unwrap_or(TimeScale::Gpst),
+    };
     instant_from_j2000_seconds(scale, j2000_s)
         .map_err(crate::time::conversion_as_model_error)
         .map_err(crate::tropo::time_model_error_detail)
@@ -632,10 +637,10 @@ fn bias_code_osb<'a>(
     satellite_id: String,
     obs: String,
     epoch_j2000_s: f64,
-    scale: String,
+    scale: Option<String>,
 ) -> NifResult<Term<'a>> {
     let sat = sat_id(&satellite_id)?;
-    let epoch = instant(scale, epoch_j2000_s)?;
+    let epoch = query_instant(&handle.set, scale, epoch_j2000_s)?;
     Ok(encode_lookup(
         env,
         handle.set.code_osb_seconds(sat, &obs, epoch),
@@ -650,10 +655,10 @@ fn bias_code_dsb<'a>(
     obs1: String,
     obs2: String,
     epoch_j2000_s: f64,
-    scale: String,
+    scale: Option<String>,
 ) -> NifResult<Term<'a>> {
     let sat = sat_id(&satellite_id)?;
-    let epoch = instant(scale, epoch_j2000_s)?;
+    let epoch = query_instant(&handle.set, scale, epoch_j2000_s)?;
     Ok(encode_lookup(
         env,
         handle.set.code_dsb_seconds(sat, &obs1, &obs2, epoch),
