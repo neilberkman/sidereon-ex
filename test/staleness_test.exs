@@ -9,6 +9,7 @@ defmodule Sidereon.GNSS.StalenessTest do
   alias Sidereon.GNSS.Staleness.Sp3Selection
   alias Sidereon.GNSS.Staleness.StalenessMetadata
   alias Sidereon.GNSS.Time
+  alias Sidereon.GNSS.Time.Instant
   alias Sidereon.Test.CoreGolden
 
   # One day's worth of GPS precise orbits (2020-06-24, DOY 176). Coverage is the
@@ -138,6 +139,25 @@ defmodule Sidereon.GNSS.StalenessTest do
     test "an empty product set is a typed error" do
       assert {:error, :empty_product_set} =
                Staleness.select_ionex([], {{2020, 6, 24}, {1, 0, 0}})
+    end
+
+    test "takes a fraction of a second and an instant of another scale", %{handle: handle} do
+      select = &Staleness.select_ionex([handle], &1)
+      whole = select.({{2020, 6, 24}, {1, 0, 0}})
+
+      assert {:ok, %IonexSelection{metadata: %{kind: :exact}} = between} = select.({{2020, 6, 24}, {1, 0, 0.5}})
+      assert between.metadata.requested_epoch_j2000_s == elem(whole, 1).metadata.requested_epoch_j2000_s + 0.5
+      assert select.(~N[2020-06-24 01:00:00.500]) == {:ok, between}
+
+      # GPS time was 18 s ahead of UTC.
+      assert select.(~U[2020-06-24 00:59:42Z]) == whole
+
+      assert {:ok, instant} = Instant.from_calendar(:gpst, {{2020, 6, 24}, {1, 0, 0}})
+      assert select.(instant) == whole
+
+      assert Staleness.select_ionex_over_range([handle], {{2020, 6, 24}, {1, 0, 0}}, ~U[2020-06-24 00:59:42Z]) == whole
+      assert {:error, _reason} = select.({{2020, 13, 24}, {1, 0, 0}})
+      assert select.({:nanos, :gpst, 0.5}) == {:error, {:invalid_input, :epoch}}
     end
   end
 end

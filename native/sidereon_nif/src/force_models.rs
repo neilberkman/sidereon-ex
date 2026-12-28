@@ -3,6 +3,7 @@ use std::sync::Arc;
 use crate::analytic::{decode_state, StateTerm};
 use crate::earth_orientation::{propagation_context, ContextResource};
 use crate::errors::{self, detail_map, encode_result, Refusal};
+use crate::tide_gravity::SolidTide;
 use crate::{vector_tuple, Vec3};
 use nalgebra::{Matrix3, Vector3};
 use rustler::{Encoder, Env, NifMap, NifResult, NifUnitEnum, ResourceArc, Term};
@@ -262,6 +263,8 @@ enum ForceDescription {
     SolarRadiationPressure(f64, f64, Occultation),
     SolarRadiationPressureSpacecraft(f64, f64, f64, f64, f64, Occultation),
     EarthRadiationPressure(f64, f64, Option<bool>),
+    SolidEarthTide(SolidTide),
+    SolidEarthPoleTide(f64, f64),
 }
 
 pub(crate) struct ForceResource(pub Arc<dyn ForceModel>);
@@ -499,6 +502,10 @@ impl ForceDescription {
             Self::EarthRadiationPressure(cr, area, moon) => {
                 Arc::new(earth_radiation(cr, area, moon)?)
             }
+            Self::SolidEarthTide(tide) => Arc::new(SolidEarthTideGravity::from(tide)),
+            Self::SolidEarthPoleTide(mu, radius) => {
+                Arc::new(SolidEarthPoleTideGravity::new(mu, radius))
+            }
         })
     }
 }
@@ -541,7 +548,7 @@ impl From<ForceParameter> for Parameter {
 
 #[derive(NifMap)]
 #[rustler(encode)]
-struct Partials {
+pub(crate) struct Partials {
     wrt_position: Vec<Vec3>,
     wrt_velocity: Vec<Vec3>,
 }
@@ -592,7 +599,7 @@ fn force_acceleration(
     )
 }
 
-fn encode_vector(vector: Vector3<f64>) -> Vec3 {
+pub(crate) fn encode_vector(vector: Vector3<f64>) -> Vec3 {
     vector_tuple(vector.into())
 }
 

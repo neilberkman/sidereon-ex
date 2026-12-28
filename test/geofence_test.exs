@@ -90,4 +90,18 @@ defmodule Sidereon.GeofenceTest do
     assert left_probability.kind == :left
     assert left_probability.inside_probability == 0.0
   end
+
+  test "the planar distance answers where the plane stands for the ellipsoid", %{fence: fence} do
+    assert Geofence.edge_count(fence) == length(@vertices)
+    assert Geofence.planar_fast_path_applies(fence, @inside) == {:ok, true}
+    {:ok, exact} = Geofence.distance_to_boundary(fence, @inside)
+    assert {:ok, planar} = Geofence.distance_to_boundary_planar_fast(fence, @inside)
+    assert_in_delta planar, exact, 1.0e-3
+
+    far = {-37.0, 58.0}
+    assert Geofence.planar_fast_path_applies(fence, far) == {:ok, false}
+    assert Geofence.distance_to_boundary_planar_fast(fence, far) == {:ok, nil}
+    assert {:error, {:invalid_position, :none}} = Geofence.planar_fast_path_applies(fence, :none)
+    assert {:error, {:invalid_position, :none}} = Geofence.distance_to_boundary_planar_fast(fence, :none)
+  end
 end

@@ -48,6 +48,124 @@ defmodule Sidereon.Tides.TideSystem do
     do: {:solid_earth_tide, system}
 end
 
+defmodule Sidereon.Tides.OceanLoading do
+  @moduledoc """
+  The ocean loading coefficients of a station, one block of a BLQ file.
+
+  `:amplitude_m` and `:phase_deg` have three rows, up, west and south, of eleven columns,
+  the constituents M2, S2, N2, K2, K1, O1, P1, Q1, MF, MM and SSA. The struct is the
+  `:ocean_loading` option of `Sidereon.Tides.station_displacement/3`.
+
+  `:comments` are the comment and column header lines of the block in the order of the
+  file as `{placement, line}`, where the placement is `:before_station`, `{:before_row, row}`
+  with a row from 0 to 5, or `:after_rows`. `write_blq/1` writes them back.
+  """
+
+  alias Sidereon.NIF
+  alias Sidereon.Validation.Numbers
+
+  @enforce_keys [:station, :amplitude_m, :phase_deg]
+  defstruct [:station, :amplitude_m, :phase_deg, comments: []]
+
+  @type placement :: :before_station | {:before_row, 0..5} | :after_rows
+  @type t :: %__MODULE__{
+          station: String.t(),
+          amplitude_m: [[number()]],
+          phase_deg: [[number()]],
+          comments: [{placement(), String.t()}]
+        }
+  @type error :: {:station_tide, map()} | {:invalid_field, atom()}
+
+  @doc """
+  Read every station block of a BLQ text.
+
+  The columns are sorted by the column header of the file. A text that cannot be read
+  returns `{:error, {:station_tide, fields}}` with the line and the kind of the finding, and
+  so does a text without any station block.
+  """
+  @spec parse_blq(String.t()) :: {:ok, [t()]} | {:error, error()}
+  def parse_blq(text) when is_binary(text) do
+    with {:ok, text} <- utf8(text),
+         {:ok, [_ | _] = blocks} <- decode(NIF.ocean_loading_blq_blocks(text)) do
+      {:ok, Enum.map(blocks, &struct!(__MODULE__, &1))}
+    else
+      # The reader of one block names what an empty text is without.
+      {:ok, []} -> parse_blq_block(text)
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  @doc "Read a BLQ text with exactly one station block."
+  @spec parse_blq_block(String.t()) :: {:ok, t()} | {:error, error()}
+  def parse_blq_block(text) when is_binary(text) do
+    with {:ok, text} <- utf8(text),
+         {:ok, block} <- decode(NIF.ocean_loading_blq_block(text)),
+         do: {:ok, struct!(__MODULE__, block)}
+  end
+
+  @doc """
+  Write one or more station blocks as a BLQ text, which reads back to equal blocks.
+
+  A block that would not is refused with `{:error, {:station_tide, fields}}`, such as one
+  whose station name reads as a comment, or `{:error, {:invalid_field, key}}`.
+  """
+  @spec write_blq(t() | [t()]) :: {:ok, String.t()} | {:error, error()}
+  def write_blq(%__MODULE__{} = block), do: write_blq([block])
+
+  def write_blq(blocks) when is_list(blocks) do
+    blocks
+    |> Enum.reduce_while({:ok, []}, fn block, {:ok, terms} ->
+      case native(block) do
+        {:ok, term} -> {:cont, {:ok, [term | terms]}}
+        error -> {:halt, error}
+      end
+    end)
+    |> then(fn result ->
+      with {:ok, terms} <- result, do: terms |> Enum.reverse() |> NIF.ocean_loading_blq_write() |> decode()
+    end)
+  end
+
+  defp native(%__MODULE__{} = block) do
+    with {:ok, amplitude} <- matrix(block.amplitude_m, :amplitude_m),
+         {:ok, phase} <- matrix(block.phase_deg, :phase_deg),
+         {:station, true} <- {:station, text?(block.station)},
+         {:comments, true} <- {:comments, is_list(block.comments) and Enum.all?(block.comments, &comment?/1)} do
+      {:ok, %{station: block.station, amplitude_m: amplitude, phase_deg: phase, comments: block.comments}}
+    else
+      {key, false} -> {:error, {:invalid_field, key}}
+      error -> error
+    end
+  end
+
+  defp native(_other), do: {:error, {:invalid_field, :blocks}}
+
+  defp comment?({placement, line}) when placement in [:before_station, :after_rows], do: text?(line)
+  defp comment?({{:before_row, row}, line}) when is_integer(row) and row in 0..5, do: text?(line)
+  defp comment?(_other), do: false
+
+  defp text?(value), do: is_binary(value) and String.valid?(value)
+
+  defp matrix([_, _, _] = rows, key) do
+    invalid = {:error, {:invalid_field, key}}
+
+    if Enum.all?(rows, &(is_list(&1) and length(&1) == 11)) do
+      case Numbers.finite_float_list(Enum.concat(rows)) do
+        {:ok, values} -> {:ok, Enum.chunk_every(values, 11)}
+        _refused -> invalid
+      end
+    else
+      invalid
+    end
+  end
+
+  defp matrix(_other, key), do: {:error, {:invalid_field, key}}
+
+  defp utf8(text), do: if(String.valid?(text), do: {:ok, text}, else: {:error, {:invalid_field, :text}})
+
+  defp decode({:ok, _} = ok), do: ok
+  defp decode({:error, fields}), do: {:error, {:station_tide, fields}}
+end
+
 defmodule Sidereon.Tides do
   @moduledoc "High-level geophysical tide corrections."
 

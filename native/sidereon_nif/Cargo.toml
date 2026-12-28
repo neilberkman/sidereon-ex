@@ -13,7 +13,8 @@ exact-cache-test-failpoints = ["sidereon-core/exact-cache-test-failpoints"]
 [dependencies]
 rustler = "0.37.3"
 chrono = "0.4"
-serde_json = "1"
+# A number in a JSON text is read as the float nearest to it.
+serde_json = { version = "1", features = ["float_roundtrip"] }
 sidereon-core = { version = "=4.15.0", features = ["mmap"] }
 sidereon = "=4.15.0"
 trust-region-least-squares = "=0.15.0"

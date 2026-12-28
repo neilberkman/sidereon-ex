@@ -103,6 +103,59 @@ defmodule Sidereon.SpaceWeather do
     end
   end
 
+  defmodule Day do
+    @moduledoc """
+    One row of a space-weather table as the file states it, `nil` where a value is blank.
+
+    `:kp` and `:ap` hold the eight three-hour values of the UTC day. The fluxes in solar flux
+    units are observed (`_obs`) or adjusted to 1 AU (`_adj`), each with its 81-day average
+    centered on the day (`_center81`) or ending with it (`_last81`). `:bsrn` and `:nd` are the
+    Bartels solar rotation and the day in it, `:isn` the international sunspot number.
+    """
+    @enforce_keys [
+      :date,
+      :class,
+      :bsrn,
+      :nd,
+      :kp,
+      :kp_sum,
+      :ap,
+      :ap_avg,
+      :cp,
+      :c9,
+      :isn,
+      :flux_qualifier,
+      :f107_obs,
+      :f107_adj,
+      :f107_obs_center81,
+      :f107_obs_last81,
+      :f107_adj_center81,
+      :f107_adj_last81
+    ]
+    defstruct @enforce_keys
+
+    @type t :: %__MODULE__{
+            date: Date.t(),
+            class: Sidereon.SpaceWeather.observation_class(),
+            bsrn: non_neg_integer() | nil,
+            nd: non_neg_integer() | nil,
+            kp: [float() | nil],
+            kp_sum: float() | nil,
+            ap: [non_neg_integer() | nil],
+            ap_avg: non_neg_integer() | nil,
+            cp: float() | nil,
+            c9: non_neg_integer() | nil,
+            isn: non_neg_integer() | nil,
+            flux_qualifier: non_neg_integer() | nil,
+            f107_obs: float() | nil,
+            f107_adj: float() | nil,
+            f107_obs_center81: float() | nil,
+            f107_obs_last81: float() | nil,
+            f107_adj_center81: float() | nil,
+            f107_adj_last81: float() | nil
+          }
+  end
+
   defmodule Coverage do
     @moduledoc """
     J2000-second coverage bounds for a parsed space-weather table.
@@ -228,6 +281,22 @@ defmodule Sidereon.SpaceWeather do
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :space_weather_coverage)
   end
+
+  @doc "The daily rows of the table, observed and predicted, by date."
+  @spec days(t()) :: [Day.t()]
+  def days(%__MODULE__{handle: handle}), do: handle |> NIF.space_weather_days() |> Enum.map(&to_day/1)
+
+  @doc "The rows of the monthly prediction by date, one for each month."
+  @spec monthly(t()) :: [Day.t()]
+  def monthly(%__MODULE__{handle: handle}), do: handle |> NIF.space_weather_monthly() |> Enum.map(&to_day/1)
+
+  @doc "The daily row of a UTC date, `nil` for a date without one."
+  @spec day(t(), Date.t()) :: Day.t() | nil
+  def day(%__MODULE__{handle: handle}, %Date{} = date) do
+    with %{} = fields <- NIF.space_weather_day(handle, Date.to_erl(date)), do: to_day(fields)
+  end
+
+  defp to_day(fields), do: struct!(Day, %{fields | date: Date.from_erl!(fields.date)})
 
   @spec to_csv_text(t()) :: {:ok, String.t()} | {:error, term()}
   def to_csv_text(%__MODULE__{handle: handle}), do: {:ok, NIF.space_weather_to_csv_text(handle)}

@@ -10,8 +10,8 @@ use rustler::{Encoder, Env, NifResult, Term};
 use sidereon_core::signal::{
     self,
     analysis::{
-        self, DllProcessing, DllTrackingOptions, InterferenceTerm, MultipathOptions,
-        SignalAnalysisError, SignalModulation,
+        self, CbocSign, DllProcessing, DllTrackingOptions, InterferenceTerm, MultipathOptions,
+        SignalAnalysisError, SignalModulation, WeightedComponent,
     },
     AcquisitionOptions, CorrelateOptions, IqSample, ReplicaOptions, SignalError,
 };
@@ -36,6 +36,8 @@ struct ModulationTerm {
     order: Option<f64>,
     m: Option<f64>,
     n: Option<f64>,
+    sign: Option<String>,
+    components: Option<Vec<(f64, ModulationTerm)>>,
 }
 
 #[derive(Debug, Clone, rustler::NifMap)]
@@ -565,6 +567,31 @@ fn decode_modulation(term: ModulationTerm) -> Result<SignalModulation, SignalAna
         }
         "mboc_6_1_1_over_11" => Ok(SignalModulation::mboc_6_1_1_over_11()),
         "tmboc_6_1_4_over_33" => Ok(SignalModulation::tmboc_6_1_4_over_33()),
+        "cboc_6_1_1_over_11" => {
+            let sign = match term.sign.as_deref() {
+                Some("plus") => CbocSign::Plus,
+                Some("minus") => CbocSign::Minus,
+                _ => {
+                    return Err(SignalAnalysisError::InvalidInput {
+                        field: "modulation.sign",
+                        reason: "must be plus or minus",
+                    })
+                }
+            };
+            Ok(SignalModulation::cboc_6_1_1_over_11(sign))
+        }
+        "weighted" => SignalModulation::weighted(
+            term.components
+                .unwrap_or_default()
+                .into_iter()
+                .map(|(weight, modulation)| {
+                    Ok(WeightedComponent::new(
+                        weight,
+                        decode_modulation(modulation)?,
+                    ))
+                })
+                .collect::<Result<_, _>>()?,
+        ),
         _ => Err(SignalAnalysisError::InvalidInput {
             field: "modulation.kind",
             reason: "unsupported modulation",

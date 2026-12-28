@@ -1678,4 +1678,23 @@ defmodule Sidereon.GNSS.DistributionTest do
   end
 
   defp sha256(data), do: :crypto.hash(:sha256, data) |> Base.encode16(case: :lower)
+
+  test "names the failures of a request" do
+    types = Distribution.failure_types()
+    assert {"cache_read_failure", true} in types
+    assert {"transport_failure", false} in types
+    assert Distribution.own_host_failure?(:offline_cache_miss) == {"offline_cache_miss", true} in types
+
+    assert Distribution.failure_type_of_status(401, false) == "authentication_required"
+    assert Distribution.failure_type_of_status(401, true) == "authentication_failed"
+    assert Distribution.failure_type_of_status(404, false) == "product_not_published"
+    assert Distribution.failure_type_of_status(200, false) == nil
+    assert Distribution.retryable_status?(503)
+    refute Distribution.retryable_status?(404)
+
+    url = "https://example.org/a"
+    absent = Distribution.failure_outcome({:product_not_published, 404, url}, :direct)
+    broken = Distribution.failure_outcome({:transport, :timeout, url}, :direct)
+    assert is_binary(absent) and is_binary(broken) and absent != broken
+  end
 end

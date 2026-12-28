@@ -119,6 +119,8 @@ defmodule Sidereon.GNSS.Signal.Analysis do
           | %{kind: :boc_cosine, m: number(), n: number()}
           | %{kind: :mboc_6_1_1_over_11}
           | %{kind: :tmboc_6_1_4_over_33}
+          | %{kind: :cboc_6_1_1_over_11, sign: :plus | :minus}
+          | %{kind: :weighted, components: [{number(), modulation()}]}
 
   @typedoc "DLL thermal-noise options."
   @type dll_options ::
@@ -198,6 +200,24 @@ defmodule Sidereon.GNSS.Signal.Analysis do
   """
   @spec tmboc_6_1_4_over_33() :: modulation()
   def tmboc_6_1_4_over_33, do: %{kind: :tmboc_6_1_4_over_33}
+
+  @doc """
+  Build the Galileo E1 CBOC(6,1,1/11) modulation descriptor.
+
+  The E1-B data component adds its two subcarriers (`:plus`) and the E1-C pilot component
+  subtracts them (`:minus`). `mboc_6_1_1_over_11/0` is the spectrum of both together.
+  """
+  @spec cboc_6_1_1_over_11(:plus | :minus) :: modulation()
+  def cboc_6_1_1_over_11(sign) when sign in [:plus, :minus], do: %{kind: :cboc_6_1_1_over_11, sign: sign}
+
+  @doc """
+  Build a modulation descriptor from `{weight, modulation}` pairs, whose spectra add up with
+  their weights.
+
+  The weights are positive and add up to one; a function that evaluates others returns an error.
+  """
+  @spec weighted([{number(), modulation()}]) :: modulation()
+  def weighted([{_weight, _modulation} | _] = components), do: %{kind: :weighted, components: components}
 
   @doc """
   Return the reference chipping-rate unit used by BPSK and BOC, in hertz.
@@ -462,24 +482,19 @@ defmodule Sidereon.GNSS.Signal.Analysis do
     multipath_envelope(modulation, options, delay_chips)
   end
 
-  defp modulation_term(%{kind: :bpsk, order: order}) do
-    %{kind: "bpsk", order: order / 1.0, m: nil, n: nil}
-  end
+  defp modulation_term(%{kind: :bpsk, order: order}), do: native("bpsk", %{order: order / 1.0})
+  defp modulation_term(%{kind: :boc_sine, m: m, n: n}), do: native("boc_sine", %{m: m / 1.0, n: n / 1.0})
+  defp modulation_term(%{kind: :boc_cosine, m: m, n: n}), do: native("boc_cosine", %{m: m / 1.0, n: n / 1.0})
+  defp modulation_term(%{kind: :mboc_6_1_1_over_11}), do: native("mboc_6_1_1_over_11")
+  defp modulation_term(%{kind: :tmboc_6_1_4_over_33}), do: native("tmboc_6_1_4_over_33")
 
-  defp modulation_term(%{kind: :boc_sine, m: m, n: n}) do
-    %{kind: "boc_sine", order: nil, m: m / 1.0, n: n / 1.0}
-  end
+  defp modulation_term(%{kind: :cboc_6_1_1_over_11, sign: sign}),
+    do: native("cboc_6_1_1_over_11", %{sign: Atom.to_string(sign)})
 
-  defp modulation_term(%{kind: :boc_cosine, m: m, n: n}) do
-    %{kind: "boc_cosine", order: nil, m: m / 1.0, n: n / 1.0}
-  end
-
-  defp modulation_term(%{kind: :mboc_6_1_1_over_11}) do
-    %{kind: "mboc_6_1_1_over_11", order: nil, m: nil, n: nil}
-  end
-
-  defp modulation_term(%{kind: :tmboc_6_1_4_over_33}) do
-    %{kind: "tmboc_6_1_4_over_33", order: nil, m: nil, n: nil}
+  defp modulation_term(%{kind: :weighted, components: components}) do
+    native("weighted", %{
+      components: Enum.map(components, fn {weight, part} -> {weight / 1.0, modulation_term(part)} end)
+    })
   end
 
   defp modulation_term({:bpsk, order}), do: modulation_term(bpsk(order))
@@ -487,6 +502,9 @@ defmodule Sidereon.GNSS.Signal.Analysis do
   defp modulation_term({:boc_cosine, m, n}), do: modulation_term(boc_cosine(m, n))
   defp modulation_term(:mboc_6_1_1_over_11), do: modulation_term(mboc_6_1_1_over_11())
   defp modulation_term(:tmboc_6_1_4_over_33), do: modulation_term(tmboc_6_1_4_over_33())
+
+  defp native(kind, parameters \\ %{}),
+    do: Map.merge(%{kind: kind, order: nil, m: nil, n: nil, sign: nil, components: nil}, parameters)
 
   defp interference_term(%{modulation: modulation, power_ratio_to_carrier: ratio}) do
     %{modulation: modulation_term(modulation), power_ratio_to_carrier: ratio / 1.0}

@@ -334,4 +334,17 @@ defmodule Sidereon.GNSS.Data.CatalogTest do
               message: "unknown analysis center \"unknown_c\""
             }} = Catalog.newest_published_product("unknown_c", :sp3, [])
   end
+
+  test "a station observation file has an address at its archive" do
+    assert {:ok, name} = Catalog.station_obs_filename("ESBC00DNK", ~D[2020-06-25], "30S")
+    assert {:ok, url} = Catalog.station_obs_url("ESBC00DNK", ~D[2020-06-25], "30S")
+    assert String.contains?(url, name)
+    assert String.starts_with?(url, Catalog.station_obs_protocol() <> "://")
+    assert {:error, %CatalogError{}} = Catalog.station_obs_url("BADSTATION", ~D[2020-06-25], "30S")
+  end
+
+  test "a tile of SRTM heights becomes a DTED file" do
+    assert {:ok, <<"UHL1", _::binary>>} = Data.hgt_to_dted(36, -107, :binary.copy(<<0, 100>>, 3601 * 3601))
+    assert {:error, _reason} = Data.hgt_to_dted(36, -107, "short")
+  end
 end

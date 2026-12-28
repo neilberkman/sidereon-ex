@@ -442,4 +442,77 @@ defmodule Sidereon.AtmosphereTest do
                )
     end
   end
+
+  describe "nrlmsise00/3" do
+    @place %{latitude: 45.0, longitude: 30.0, altitude_km: 400.0}
+    @noon ~U[2024-06-20 12:00:00Z]
+    @indices [f107: 180.0, f107a: 160.0, ap: 15.0]
+
+    test "gives every species and both temperatures of the same evaluation" do
+      {:ok, total} = Atmosphere.density(@place, @noon, @indices)
+      assert {:ok, all} = Atmosphere.nrlmsise00(@place, @noon, @indices)
+      assert all.density === total.density
+      assert all.temperature === total.temperature
+      assert all.exospheric_temperature > all.temperature
+
+      # The mass of the species in atomic mass units is the total density.
+      masses = [
+        helium: 4.0,
+        atomic_oxygen: 16.0,
+        molecular_nitrogen: 28.0,
+        molecular_oxygen: 32.0,
+        argon: 40.0,
+        hydrogen: 1.0,
+        atomic_nitrogen: 14.0,
+        anomalous_oxygen: 16.0
+      ]
+
+      sum = for({species, mass} <- masses, do: mass * all[species]) |> Enum.sum()
+      assert_in_delta 1.66e-27 * sum / all.density, 1.0, 1.0e-3
+
+      assert {:ok, without} = Atmosphere.nrlmsise00(@place, @noon, [anomalous_oxygen: false] ++ @indices)
+      assert without.density < all.density
+      assert without.anomalous_oxygen === all.anomalous_oxygen
+    end
+
+    test "takes the solar time, the switches and an Ap history" do
+      evaluate = &Atmosphere.nrlmsise00(@place, @noon, &1 ++ @indices)
+      {:ok, solar_time} = Atmosphere.local_solar_time(43_200, 30.0)
+      assert solar_time == 14.0
+      assert evaluate.(local_solar_time_h: solar_time) === evaluate.([])
+      refute evaluate.(local_solar_time_h: 2.0) === evaluate.([])
+
+      switches = Atmosphere.default_switches()
+      assert length(switches) == 24
+      assert evaluate.(switches: switches) === evaluate.([])
+      refute evaluate.(switches: List.replace_at(switches, 9, 0)) === evaluate.([])
+
+      history = [15.0, 40.0, 30.0, 20.0, 10.0, 9.5, 4.0]
+      with_history = List.replace_at(switches, 9, -1)
+      {:ok, total} = Atmosphere.density(@place, @noon, [ap_array: history] ++ @indices)
+      assert {:ok, all} = evaluate.(ap_array: history)
+      assert all.density === total.density
+      assert evaluate.(ap_array: history, switches: with_history) === {:ok, all}
+
+      assert evaluate.(switches: with_history) === {:error, {:option_requires, :switches, :ap_array}}
+
+      assert evaluate.(ap_array: history, switches: switches) ===
+               {:error, {:incompatible_options, [:switches, :ap_array]}}
+
+      for {key, value} <- [
+            switches: [1],
+            switches: List.replace_at(switches, 3, 1.0),
+            local_solar_time_h: "noon",
+            anomalous_oxygen: 1,
+            other: 1
+          ] do
+        assert evaluate.([{key, value}]) === {:error, {:invalid_option, key}}
+      end
+
+      assert Atmosphere.density(@place, @noon, [switches: switches] ++ @indices) ===
+               {:error, {:invalid_option, :switches}}
+
+      assert Atmosphere.local_solar_time(nil, 0.0) === {:error, {:invalid_field, :seconds_of_day, nil}}
+    end
+  end
 end

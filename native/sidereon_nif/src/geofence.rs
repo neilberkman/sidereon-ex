@@ -108,6 +108,41 @@ fn geofence_distance_to_boundary<'a>(
     }
 }
 
+/// Signed boundary distance on the plane, or `nil` where the plane does not stand for the
+/// ellipsoid.
+#[rustler::nif]
+fn geofence_distance_to_boundary_planar_fast<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<GeofenceResource>,
+    position: PositionTerm,
+) -> Term<'a> {
+    let position = match position_from_term(position) {
+        Ok(position) => position,
+        Err(error) => return (atoms::error(), boundary_error_term(env, error)).encode(env),
+    };
+    match handle.fence.distance_to_boundary_planar_fast(position) {
+        Ok(distance_m) => (atoms::ok(), distance_m).encode(env),
+        Err(error) => (atoms::error(), geofence_error_term(env, error)).encode(env),
+    }
+}
+
+#[rustler::nif]
+fn geofence_planar_fast_path_applies<'a>(
+    env: Env<'a>,
+    handle: ResourceArc<GeofenceResource>,
+    position: PositionTerm,
+) -> Term<'a> {
+    match position_from_term(position) {
+        Ok(position) => (atoms::ok(), handle.fence.planar_fast_path_applies(position)).encode(env),
+        Err(error) => (atoms::error(), boundary_error_term(env, error)).encode(env),
+    }
+}
+
+#[rustler::nif]
+fn geofence_edge_count(handle: ResourceArc<GeofenceResource>) -> usize {
+    handle.fence.edge_count()
+}
+
 /// Containment probability for one uncertain WGS84 degree position.
 #[rustler::nif(schedule = "DirtyCpu")]
 fn geofence_containment_probability<'a>(

@@ -306,6 +306,47 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `read_directory/1` give the file record, `evaluate_segment/4` evaluates one stated
   segment, and `inertial_frame_name/1` and `inertial_frame_rotation/2` describe the built-in
   frames.
+- A propagation takes the gravitational parameter of the caller: `:mu_km3_s2` in
+  `propagate/3`, `propagate_covariance/4`, `propagate_state/3` and the functions with a
+  context of `Sidereon.Propagator`, for `[:twobody]` and `[:twobody, :j2]`.
+  `covariance_ephemeris/4` keeps the covariances of a propagation, and
+  `Sidereon.Propagator.CovarianceEphemeris.covariance_at/2` gives one between two epochs.
+- `Sidereon.Forces.state_derivative/3` gives the rates of position and velocity under a force
+  model, and `difference_quotient_partials/4` the partial derivatives of an acceleration by
+  central differences, for a model or a function of the caller.
+- `Sidereon.Forces.SolidEarthTideGravity` and `SolidEarthPoleTideGravity` are the tides with
+  stated constants, usable as force models, and give the corrections of the gravity
+  coefficients.
+- `Sidereon.Forces.SphericalHarmonicGravity.from_normalized_coefficients/2` and
+  `from_normalized_ascii_table/2` make a gravity model of the caller's coefficients, and
+  `earth_egm96_truncated/2` EGM96 with the gravitational parameter of the propagation.
+- `Sidereon.Atmosphere.nrlmsise00/3` gives every species of NRLMSISE-00 and both temperatures,
+  and takes the switches of the model and a local solar time. `local_solar_time/2` and
+  `default_switches/0` give what it uses without them.
+- `Sidereon.EventFinder` finds the crossings, extrema and state changes of a function of time,
+  and halves an interval around a zero.
+- `Sidereon.GNSS.Scenario` simulates over ephemeris sources and IONEX products of the caller
+  (`:source`, `:ionex`) and takes a limit of epochs (`:max_epochs`). `source_fingerprint/3` and
+  `ionex_fingerprint/1` give the digests that such a scenario states. `validate/1`, `epochs/2`
+  and `satellites/1` read a scenario without a simulation, `spp_observations/2` gives the
+  pseudoranges of an epoch for a position solve, and `to_rinex/1` a RINEX product.
+- `Sidereon.GNSS.Ionosphere.broadcast_delay/5` evaluates a broadcast model at an instant of any
+  time scale, and `galileo_effective_ionisation_level/2` gives the level of the Galileo
+  coefficients.
+- `Sidereon.Tides.OceanLoading` reads and writes ocean loading coefficients in BLQ files.
+- `Sidereon.SpaceWeather.days/1`, `day/2` and `monthly/1` give the rows of a table with every
+  value of the file as `Sidereon.SpaceWeather.Day`.
+- `Sidereon.GNSS.Signal.Analysis.cboc_6_1_1_over_11/1` is the modulation of the two Galileo E1
+  components, and `weighted/1` a sum of modulations.
+- `Sidereon.Geofence.distance_to_boundary_planar_fast/2`, `planar_fast_path_applies/2` and
+  `edge_count/1`.
+- `Sidereon.GNSS.ExactCache.build_commit_record/6`, `verify_commit_record/6` and
+  `identity_sha256/1` for a store that keeps the commit records of the cache.
+- `Sidereon.GNSS.Distribution.failure_types/0`, `failure_type_of_status/2`,
+  `retryable_status?/1`, `failure_outcome/2` and `own_host_failure?/1` classify a failed
+  request.
+- `Sidereon.GNSS.Data.Catalog.station_obs_url/3` and `station_obs_protocol/0`, and
+  `Sidereon.GNSS.Data.hgt_to_dted/3`, which converts a tile of SRTM heights.
 
 ### Changed
 
@@ -529,6 +570,26 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `Sidereon.Astro.Observe` and `Sidereon.Astro.Almanac.meridian_transits/5`, where it gave a
   text. Match the tuple, or state `validity: :permissive` to compute with the long-term UT1
   there.
+- `:mu_km3_s2` in a propagation of `Sidereon.Propagator` takes effect for `[:twobody]` and
+  `[:twobody, :j2]`. It returned `{:error, {:unsupported_option, :mu_km3_s2}}`. Beside another
+  force model it returns `{:error, {:incompatible_options, [:forces, :mu_km3_s2]}}`: leave it
+  out there. A value that is not above zero is `{:error, {:invalid_option, :mu_km3_s2}}`.
+- `Sidereon.GNSS.Scenario` returns `{:error, {:missing_field, key}}` or
+  `{:error, {:invalid_field, key}}` for a scenario map with a missing, unknown or wrong field.
+  A missing field raised `KeyError`, a wrong one another exception, and an unknown one was
+  passed over.
+- In a scenario map, a signal states its three observables and `:carrier_hz`, or none of them.
+  A missing one was filled in with that of C/A on 1575.42 MHz, which belongs to another signal
+  than the stated ones. GLONASS, BeiDou and NavIC have no such default: state the four.
+- In a scenario map, a clock, `:thermal_noise` and `:multipath` with values need `:enabled`.
+  Without it their values had no effect: add `enabled: true`, or leave the values out.
+- The troposphere of a scenario is `kind: :saastamoinen_niell` with `:pressure_hpa`,
+  `:temperature_k` and `:relative_humidity`. `kind: :saastamoinen` returned an error in every
+  simulation, and is refused now as `{:error, {:invalid_field, :kind}}`.
+- A scenario is read to the nearest number. The last digit of some numbers was off by one unit,
+  so a simulation can differ in the last digits, and with it `:determinism_fingerprint`.
+- `Sidereon.GNSS.Staleness.select_ionex/3` and `select_ionex_over_range/4` take a fraction of a
+  second, a `DateTime` and an instant with its time scale. They returned an error.
 
 ### Removed
 

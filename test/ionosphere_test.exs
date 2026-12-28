@@ -2,6 +2,7 @@ defmodule Sidereon.GNSS.IonosphereTest do
   use ExUnit.Case, async: true
 
   alias Sidereon.GNSS.Ionosphere
+  alias Sidereon.GNSS.Time.Instant
   alias Sidereon.Test.CoreGolden
 
   # Synthetic 7x7 two-map IONEX grid (committed fixture): latitudes 60..-60 step
@@ -434,6 +435,69 @@ defmodule Sidereon.GNSS.IonosphereTest do
                  ~N[2020-06-24 01:00:00.500],
                  1_575_420_000.0
                )
+    end
+  end
+
+  describe "broadcast_delay/5" do
+    @receiver {40.0, -100.0, 250.0}
+    @direction {30.0, 85.0}
+    @l1 1_575_420_000.0
+
+    test "reads the instant in the time of the model, whatever its own scale is" do
+      # 14:00:00 in GPS time was 13:59:42 in UTC.
+      models = [
+        {{:klobuchar, @klobuchar_params},
+         &Ionosphere.klobuchar_delay(@klobuchar_params, 40.0, -100.0, 30.0, 85.0, &1, @l1)},
+        {{:galileo_nequick_g, %{ai0: 120.0, ai1: 0.1, ai2: 0.01}},
+         &Ionosphere.galileo_nequick_g_delay(
+           %{ai0: 120.0, ai1: 0.1, ai2: 0.01},
+           40.0,
+           -100.0,
+           30.0,
+           85.0,
+           &1,
+           @l1,
+           time_scale: :gst
+         )}
+      ]
+
+      for {model, civil_delay} <- models do
+        delay = &Ionosphere.broadcast_delay(model, @receiver, @direction, &1, @l1)
+        {:ok, expected} = civil_delay.({{2020, 6, 24}, {14, 0, 0}})
+        assert {:ok, utc} = delay.(~U[2020-06-24 13:59:42Z])
+        assert_in_delta utc, expected, 1.0e-9
+        {:ok, instant} = Instant.from_calendar(:gpst, {{2020, 6, 24}, {14, 0, 0}})
+        assert {:ok, gpst} = delay.(instant)
+        assert_in_delta gpst, expected, 1.0e-9
+        assert {:ok, later} = delay.(~U[2020-06-24 14:00:00Z])
+        refute_in_delta later, expected, 1.0e-9
+        assert delay.(:now) == {:error, {:invalid_input, :instant}}
+      end
+    end
+
+    test "names what it cannot take" do
+      at = ~U[2020-06-24 14:00:00Z]
+
+      assert Ionosphere.broadcast_delay({:other, %{}}, @receiver, @direction, at, @l1) ==
+               {:error, {:invalid_input, :model}}
+
+      assert Ionosphere.broadcast_delay({:klobuchar, %{}}, @receiver, @direction, at, @l1) ==
+               {:error, :bad_klobuchar_params}
+
+      assert {:error, {:invalid_double, :height_m, nil}} =
+               Ionosphere.broadcast_delay({:klobuchar, @klobuchar_params}, {40.0, 0.0, nil}, @direction, at, @l1)
+
+      assert {:error, _reason} =
+               Ionosphere.broadcast_delay({:klobuchar, @klobuchar_params}, {95.0, 0.0, 0.0}, @direction, at, @l1)
+    end
+
+    test "the ionisation level follows the dip latitude" do
+      level = &Ionosphere.galileo_effective_ionisation_level(%{ai0: 100.0, ai1: 0.5, ai2: 0.01}, &1)
+      assert level.(0) == {:ok, 100.0}
+      assert level.(10.0) == {:ok, 106.0}
+      zeros = %{ai0: 0.0, ai1: 0.0, ai2: 0.0}
+      assert Ionosphere.galileo_effective_ionisation_level(zeros, 30.0) == {:ok, 63.7}
+      assert {:error, {:invalid_double, :modified_dip_latitude_deg, nil}} = level.(nil)
     end
   end
 end

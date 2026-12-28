@@ -28,7 +28,6 @@
 
 use rustler::{Encoder, Env, ResourceArc, Term};
 
-use sidereon_core::astro::time::{instant_from_whole_j2000_seconds, TimeScale};
 use sidereon_core::atmosphere::ionosphere::Ionex;
 use sidereon_core::ephemeris::Sp3;
 use sidereon_core::staleness::{
@@ -226,9 +225,8 @@ fn sp3_selection<'a>(
     }
 }
 
-/// Select an IONEX product usable at `requested_epoch_j2000_s` (J2000 seconds,
-/// integer for the IONEX map-epoch axis), degrading to a diurnal-shifted prior
-/// product within the staleness cap.
+/// Select an IONEX product usable from one instant to another, or at one instant, degrading
+/// to a diurnal-shifted prior product within the staleness cap.
 ///
 /// Returns `{:ok, {selection, metadata}}` where `selection` is
 /// `{:present, index}` (the caller's untouched grid) or `{:shifted, handle}`
@@ -237,60 +235,24 @@ fn sp3_selection<'a>(
 fn staleness_select_ionex<'a>(
     env: Env<'a>,
     handles: Vec<ResourceArc<IonexResource>>,
-    requested_epoch_j2000_s: i64,
+    start: Term<'a>,
+    end: Option<Term<'a>>,
     max_staleness_s: f64,
-) -> Term<'a> {
-    ionex_selection(
-        env,
-        handles,
-        requested_epoch_j2000_s,
-        requested_epoch_j2000_s,
-        max_staleness_s,
-    )
-}
-
-/// Select an IONEX product usable across `[start, end]` (J2000 seconds, integer).
-#[rustler::nif(schedule = "DirtyCpu")]
-fn staleness_select_ionex_over_range<'a>(
-    env: Env<'a>,
-    handles: Vec<ResourceArc<IonexResource>>,
-    start_epoch_j2000_s: i64,
-    end_epoch_j2000_s: i64,
-    max_staleness_s: f64,
-) -> Term<'a> {
-    ionex_selection(
-        env,
-        handles,
-        start_epoch_j2000_s,
-        end_epoch_j2000_s,
-        max_staleness_s,
-    )
-}
-
-fn ionex_selection<'a>(
-    env: Env<'a>,
-    handles: Vec<ResourceArc<IonexResource>>,
-    start_epoch_j2000_s: i64,
-    end_epoch_j2000_s: i64,
-    max_staleness_s: f64,
-) -> Term<'a> {
+) -> rustler::NifResult<Term<'a>> {
+    let instant = |term| {
+        crate::time::decode_instant_term(term)
+            .map_err(|(field, reason)| crate::errors::invalid_input(format!("{field} {reason}")))
+    };
     let products: Vec<Ionex> = handles.iter().map(|h| h.ionex.clone()).collect();
     let policy = StalenessPolicy::seconds(max_staleness_s);
-    let result = if start_epoch_j2000_s == end_epoch_j2000_s {
-        select_ionex(
-            &products,
-            instant_from_whole_j2000_seconds(TimeScale::Gpst, start_epoch_j2000_s),
-            policy,
-        )
-    } else {
-        select_ionex_over_range(
-            &products,
-            instant_from_whole_j2000_seconds(TimeScale::Gpst, start_epoch_j2000_s),
-            instant_from_whole_j2000_seconds(TimeScale::Gpst, end_epoch_j2000_s),
-            policy,
-        )
+    let start = instant(start)?;
+    // `Option<Term>` decodes the atom `nil` as a stated term.
+    let end = end.filter(|term| *term != rustler::types::atom::nil().to_term(env));
+    let result = match end {
+        None => select_ionex(&products, start, policy),
+        Some(end) => select_ionex_over_range(&products, start, instant(end)?, policy),
     };
-    match result {
+    Ok(match result {
         Ok(selection) => {
             let metadata = selection.metadata();
             // An exact selection borrows one of the inputs, so it is returned as
@@ -312,5 +274,5 @@ fn ionex_selection<'a>(
                 .encode(env)
         }
         Err(error) => selection_error_result(env, &error),
-    }
+    })
 }

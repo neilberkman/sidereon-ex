@@ -20,6 +20,7 @@ defmodule Sidereon.ForceModelsTest do
   alias Sidereon.Forces.SolarRadiationPressure
   alias Sidereon.GNSS.Attitude.DybAxes
   alias Sidereon.Propagator
+  alias Sidereon.Propagator.CovarianceEphemeris
   alias Sidereon.Propagator.DenseOutput
   alias Sidereon.Propagator.DenseOutputError
   alias Sidereon.Propagator.IntegratorOptions
@@ -357,10 +358,9 @@ defmodule Sidereon.ForceModelsTest do
                 }
               ]}
 
-    for {key, value} <- [force_model: :two_body, mu_km3_s2: 400_000] do
-      assert {:error, %PropagationError{kind: :unsupported_option, detail: %{reason: {:unsupported_option, ^key}}}} =
-               Propagator.propagate_state(initial, [30.0], [{key, value}])
-    end
+    assert {:error,
+            %PropagationError{kind: :unsupported_option, detail: %{reason: {:unsupported_option, :force_model}}}} =
+             Propagator.propagate_state(initial, [30.0], force_model: :two_body)
 
     assert {:ok, drag} = Drag.from_bc_factor(0.02)
     assert Forces.acceleration(drag, state(expected["drag_state"])) === {:ok, CoreGolden.tuple3(expected["drag_accel"])}
@@ -483,9 +483,8 @@ defmodule Sidereon.ForceModelsTest do
 
     refute propagate.(forces: [:twobody_j2]) === propagate.([])
 
-    for key <- [:force_model, :mu_km3_s2] do
-      assert propagate.([{key, 1.0}]) === {:error, {:unsupported_option, key}}
-    end
+    assert propagate.(force_model: 1.0) === {:error, {:unsupported_option, :force_model}}
+    assert propagate.(mu_km3_s2: nil) === propagate.([])
 
     for key <- [:additional_forces, :context, :de_ephemeris] do
       assert propagate.([{key, nil}]) === {:error, {:invalid_option, key}}
@@ -628,11 +627,14 @@ defmodule Sidereon.ForceModelsTest do
     end
 
     for forces <- [[:earth_phase_a], [{:earth_phase_b, 4, 4}], [:twobody]] do
-      assert {:error, %PropagationError{kind: :unsupported_option}} =
-               Propagator.propagate_state(initial, [30.0], forces: forces, mu_km3_s2: 4.0e5)
+      result = Propagator.propagate_state(initial, [30.0], forces: forces, mu_km3_s2: 4.0e5)
+
+      if forces == [:twobody],
+        do: assert({:ok, [_state]} = result),
+        else: assert({:error, %PropagationError{kind: :incompatible_options}} = result)
     end
 
-    for option <- [:force_model, :mu_km3_s2, :de_ephemeris] do
+    for option <- [:force_model, :de_ephemeris] do
       assert {:error, %PropagationError{kind: :unsupported_option, detail: %{reason: {:unsupported_option, ^option}}}} =
                Propagator.state_transition_matrix_to_with_context(initial, 60.0, context, [{option, :unused}])
     end
@@ -790,5 +792,108 @@ defmodule Sidereon.ForceModelsTest do
              )
 
     assert message =~ "area_to_mass_m2_kg"
+  end
+
+  describe "a stated gravitational parameter" do
+    @mu 42_828.375
+    @radius 7000.0
+
+    setup do
+      speed = :math.sqrt(@mu / @radius)
+      # Half a revolution of a circular orbit ends on the other side.
+      %{
+        state: {{@radius, 0.0, 0.0}, {0.0, speed, 0.0}},
+        span: :math.pi() * @radius / speed,
+        covariance: for(i <- 0..5, do: for(j <- 0..5, do: if(i == j, do: 1.0e-6, else: 0.0)))
+      }
+    end
+
+    test "is that of every propagation", %{state: {position, velocity} = state, span: span, covariance: covariance} do
+      context = PropagationContext.new()
+      initial = {0.0, position, velocity}
+      opts = [mu_km3_s2: @mu, tolerance: 1.0e-10]
+      at_epoch = [epoch_tdb_seconds: 0.0] ++ opts
+
+      assert {:ok, final} = Propagator.propagate(state, span, at_epoch)
+      assert {:ok, [{_, position_3, velocity_3}]} = Propagator.propagate_state(initial, [span], opts)
+
+      assert {:ok, %{final_state: {_, position_4, velocity_4}}} =
+               Propagator.propagate_to_with_context(initial, span, opts)
+
+      assert {:ok, [node]} = Propagator.propagate_covariance(state, covariance, [span], at_epoch)
+      assert {:ok, [^node]} = Propagator.propagate_covariance_with_context(state, covariance, [span], context, at_epoch)
+
+      assert {:ok, {{_, position_5, velocity_5}, _}} =
+               Propagator.propagate_state_with_covariance_with_context(initial, covariance, span, context, opts)
+
+      finals = [
+        final,
+        {position_3, velocity_3},
+        {position_4, velocity_4},
+        {position_5, velocity_5},
+        {node.state.position_km, node.state.velocity_km_s}
+      ]
+
+      for {{x, y, z}, {_vx, vy, _vz}} <- finals do
+        assert_in_delta x, -@radius, 1.0e-5
+        assert_in_delta y, 0.0, 1.0e-5
+        assert z == 0.0
+        assert_in_delta vy, -elem(velocity, 1), 1.0e-8
+      end
+
+      with_mu = Propagator.state_transition_matrix_to_with_context(initial, span, context, opts)
+      assert {:ok, [_ | _]} = with_mu
+      refute with_mu === Propagator.state_transition_matrix_to_with_context(initial, span, context, tolerance: 1.0e-10)
+    end
+
+    test "is refused where a model has its own or it is no number", %{state: state} do
+      propagate = &Propagator.propagate(state, 60.0, [epoch_tdb_seconds: 0.0] ++ &1)
+      assert {:ok, _} = propagate.(mu_km3_s2: @mu, forces: [:twobody, :j2])
+
+      assert propagate.(mu_km3_s2: @mu, forces: [:composite, :j2_j6]) ===
+               {:error, {:incompatible_options, [:forces, :mu_km3_s2]}}
+
+      for value <- ["1", :infinity, Integer.pow(10, 400)] do
+        assert propagate.(mu_km3_s2: value) === {:error, {:invalid_option, :mu_km3_s2}}
+      end
+
+      for value <- [0, 0.0, -1.0], do: assert(propagate.(mu_km3_s2: value) === {:error, {:invalid_option, :mu_km3_s2}})
+    end
+  end
+
+  test "a covariance ephemeris gives the covariance between its epochs" do
+    state = {{7000.0, 0.0, 0.0}, {0.0, 7.5, 1.0}}
+    covariance = for i <- 0..5, do: for(j <- 0..5, do: if(i == j, do: 1.0e-6, else: 0.0))
+    epochs = [0.0, 60.0, 120.0]
+    opts = [epoch_tdb_seconds: 0.0]
+
+    assert {:ok, %CovarianceEphemeris{nodes: nodes} = ephemeris} =
+             Propagator.covariance_ephemeris(state, covariance, epochs, opts)
+
+    assert Propagator.propagate_covariance(state, covariance, epochs, opts) === {:ok, nodes}
+
+    context = PropagationContext.new()
+
+    assert {:ok, %CovarianceEphemeris{nodes: ^nodes}} =
+             Propagator.covariance_ephemeris(state, covariance, epochs, [context: context] ++ opts)
+
+    for node <- nodes do
+      assert CovarianceEphemeris.covariance_at(ephemeris, node.state.epoch_tdb_seconds) === {:ok, node.covariance}
+    end
+
+    [_, middle, last] = Enum.map(nodes, fn node -> node.covariance |> hd() |> hd() end)
+    assert {:ok, [[between | _] | _]} = CovarianceEphemeris.covariance_at(ephemeris, 90)
+    assert between > middle and between < last
+
+    assert {:error, %PropagationError{}} = CovarianceEphemeris.covariance_at(ephemeris, 121.0)
+
+    assert {:error, %PropagationError{detail: %{reason: {:invalid_input, :epoch_tdb_seconds}}}} =
+             CovarianceEphemeris.covariance_at(ephemeris, nil)
+
+    assert {:error, %PropagationError{detail: %{reason: {:missing_field, :epoch_tdb_seconds}}}} =
+             Propagator.covariance_ephemeris(state, covariance, epochs, [])
+
+    assert {:error, %PropagationError{detail: %{reason: {:invalid_option, :context}}}} =
+             Propagator.covariance_ephemeris(state, covariance, epochs, [context: :none] ++ opts)
   end
 end

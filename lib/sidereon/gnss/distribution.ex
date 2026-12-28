@@ -343,8 +343,36 @@ defmodule Sidereon.GNSS.Distribution do
   def failure_name(:cache_write_failed), do: "cache_write_failure"
   def failure_name(type) when is_atom(type), do: Atom.to_string(type)
 
-  @doc false
-  # Whether a failure is that of the caller's own cache.
+  @doc """
+  The types that `describe_failure/1` returns, each with whether the cause is on the own host.
+  """
+  @spec failure_types() :: [{String.t(), boolean()}]
+  def failure_types, do: NIF.data_acquisition_failure_kinds()
+
+  @doc """
+  The failure type of the final HTTP status of a request, `nil` for a status that is none.
+
+  `credentials_stated` tells whether the request had credentials: without them a 401 asks
+  for some, and with them it refuses them.
+  """
+  @spec failure_type_of_status(0..65_535, boolean()) :: String.t() | nil
+  def failure_type_of_status(status, credentials_stated) when status in 0..65_535 and is_boolean(credentials_stated),
+    do: NIF.data_acquisition_failure_from_status(status, credentials_stated)
+
+  @doc "Whether another attempt at the same address can succeed after this HTTP status."
+  @spec retryable_status?(0..65_535) :: boolean()
+  def retryable_status?(status) when status in 0..65_535, do: NIF.data_is_retryable_product_status(status)
+
+  @doc """
+  How a failure at a source counts for an acquisition with several sources.
+
+  Returns the name of the outcome: whether the product is absent there, the next source is
+  tried or the acquisition ends. `source` is a source code such as `:direct`.
+  """
+  @spec failure_outcome(term(), atom()) :: String.t()
+  def failure_outcome(reason, source) when is_atom(source), do: source_outcome(source, reason)
+
+  @doc "Whether the cause of a failure is on the own host, as that of a cache is."
   @spec own_host_failure?(term()) :: boolean()
   def own_host_failure?(reason), do: {describe_failure(reason).type, true} in NIF.data_acquisition_failure_kinds()
 

@@ -103,4 +103,34 @@ defmodule Sidereon.GNSS.ExactCacheSingleFlightTest do
                ExactCache.open_single_flight(stable, identity, :in_memory, options)
     end)
   end
+
+  test "a commit record binds the bytes of its entry", %{identity: identity} do
+    entry = String.duplicate("0a", 16)
+    build = &ExactCache.build_commit_record(identity, :in_memory, &1, "product", "archive", "provenance")
+    verify = &ExactCache.verify_commit_record(&1, &2, &3, &4, "archive", "provenance")
+
+    assert {:ok, record} = build.(entry)
+    assert {:ok, commit} = verify.(identity, :in_memory, record, "product")
+    assert commit.entry_id == entry
+    assert commit.distribution_source == "in_memory"
+    assert commit.product_byte_length == byte_size("product")
+    assert commit.product_sha256 == :sha256 |> :crypto.hash("product") |> Base.encode16(case: :lower)
+    assert {:ok, digest} = ExactCache.identity_sha256(identity)
+    assert commit.identity_sha256 == digest
+
+    assert build.("0A") == {:error, :invalid_entry_id}
+    other = %{identity | sample: "01M"}
+
+    for refused <- [
+          verify.(identity, :in_memory, record, "other"),
+          verify.(identity, :direct, record, "product"),
+          verify.(other, :in_memory, record, "product"),
+          verify.(identity, :in_memory, "record", "product")
+        ] do
+      assert {:error, _reason} = refused
+    end
+
+    assert {:error, {:invalid_commit, detail}} = verify.(identity, :in_memory, record, "other")
+    assert is_binary(detail)
+  end
 end

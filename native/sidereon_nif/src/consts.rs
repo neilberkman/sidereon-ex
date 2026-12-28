@@ -75,6 +75,9 @@ use sidereon_core::satellite_events::{
     BroadcastEventOptions, ClockJumpOptions, GapFitOptions, Sp3OrbitEventOptions,
 };
 use sidereon_core::sbas::SbasIonoVarianceModel;
+use sidereon_core::scenario::{
+    ScenarioSignal, DEFAULT_MAX_SCENARIO_EPOCHS, DEFAULT_SCENARIO_SEED, SCENARIO_SCHEMA_VERSION,
+};
 use sidereon_core::sidereal::SiderealFilterOptions;
 use sidereon_core::signal::{AcquisitionOptions, CorrelateOptions};
 use sidereon_core::source_localization::{SourceLocateConfig, SourceLocateOptions};
@@ -305,6 +308,7 @@ fn core_option_defaults(env: Env<'_>) -> Term<'_> {
     let dual_slip = RtkDualCycleSlipConfig::default();
     let wide_lane = WideLaneOptions::default();
     let prune = ExactCachePruneOptions::default();
+    let l1_ca = ScenarioSignal::l1_ca(sidereon_core::GnssSystem::Gps);
     let observe = ObserveOptions::default();
     let body_observe = BodyObserveOptions::default();
 
@@ -662,5 +666,15 @@ fn core_option_defaults(env: Env<'_>) -> Term<'_> {
             aberration: body_observe.aberration,
         }),
         ntrip: group!(env, { port: NtripConfig::default().port }),
+        scenario: group!(env, {
+            schema_version: SCENARIO_SCHEMA_VERSION,
+            seed: DEFAULT_SCENARIO_SEED,
+            max_epochs: DEFAULT_MAX_SCENARIO_EPOCHS,
+            code_observable: l1_ca.code_observable.as_str(),
+            phase_observable: l1_ca.phase_observable.as_str(),
+            doppler_observable: l1_ca.doppler_observable.as_str(),
+            carrier_hz: l1_ca.carrier_hz,
+            carrier_phase_bias_cycles: l1_ca.carrier_phase_bias_cycles,
+        }),
     })
 }

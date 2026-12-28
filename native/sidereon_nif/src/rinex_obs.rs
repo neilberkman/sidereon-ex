@@ -1105,7 +1105,7 @@ fn field_map<'a>(env: Env<'a>, pairs: Vec<(Atom, Term<'a>)>) -> Term<'a> {
 /// A writer refusal as `{tag, %{field => value}}`, with every field its
 /// variant carries. [`RinexObsWriteError`] is exhaustive, so every variant is
 /// named here.
-fn write_error_term<'a>(env: Env<'a>, err: RinexObsWriteError) -> Term<'a> {
+pub(crate) fn write_error_term<'a>(env: Env<'a>, err: RinexObsWriteError) -> Term<'a> {
     let (tag, fields): (Atom, Vec<(Atom, Term<'a>)>) = match err {
         RinexObsWriteError::CodeListsNotVersionTwo {
             system,

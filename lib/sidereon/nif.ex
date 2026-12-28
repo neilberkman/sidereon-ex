@@ -2050,7 +2050,7 @@ defmodule Sidereon.NIF do
 
   def signal_analysis_multipath_envelope(_modulation, _options, _delay_chips), do: :erlang.nif_error(:nif_not_loaded)
 
-  def scenario_simulate_json(_text), do: :erlang.nif_error(:nif_not_loaded)
+  def scenario_simulate_json(_text, _ionex, _max_epochs), do: :erlang.nif_error(:nif_not_loaded)
 
   def fusion_imu_spec_preset(_grade), do: :erlang.nif_error(:nif_not_loaded)
 
@@ -2387,10 +2387,7 @@ defmodule Sidereon.NIF do
   def staleness_select_sp3_over_range(_handles, _start_epoch_j2000_s, _end_epoch_j2000_s, _max_staleness_s),
     do: :erlang.nif_error(:nif_not_loaded)
 
-  def staleness_select_ionex(_handles, _requested_epoch_j2000_s, _max_staleness_s),
-    do: :erlang.nif_error(:nif_not_loaded)
-
-  def staleness_select_ionex_over_range(_handles, _start_epoch_j2000_s, _end_epoch_j2000_s, _max_staleness_s),
+  def staleness_select_ionex(_handles, _start_epoch, _end_epoch, _max_staleness_s),
     do: :erlang.nif_error(:nif_not_loaded)
 
   def qc_pseudorange_variance(_elevation_deg, _a_m, _b_m, _model, _cn0, _cn0_scale_m2),
@@ -5227,4 +5224,73 @@ defmodule Sidereon.NIF do
   def almanac_moon_phase_deg(_kernel, _at), do: :erlang.nif_error(:nif_not_loaded)
   def frame_catalog_parameters_at(_from_frame, _to_frame, _epoch_year), do: :erlang.nif_error(:nif_not_loaded)
   def sun_moon_ecef_batch(_epochs_unix_us, _polar_motion), do: :erlang.nif_error(:nif_not_loaded)
+  def data_is_retryable_product_status(_status), do: :erlang.nif_error(:nif_not_loaded)
+  def atmosphere_nrlmsise00(_input), do: :erlang.nif_error(:nif_not_loaded)
+  def atmosphere_metric_switches, do: :erlang.nif_error(:nif_not_loaded)
+  def atmosphere_local_solar_time(_seconds_of_day, _longitude_deg), do: :erlang.nif_error(:nif_not_loaded)
+
+  def data_exact_cache_build_commit(_fields, _source, _entry_id, _product, _archive, _provenance),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def data_exact_cache_verify_commit(_fields, _source, _record, _product, _archive, _provenance),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def data_exact_cache_identity_sha256(_fields), do: :erlang.nif_error(:nif_not_loaded)
+  def force_state_derivative(_model, _state, _context), do: :erlang.nif_error(:nif_not_loaded)
+  def force_difference_quotients(_model, _parameters, _state, _context), do: :erlang.nif_error(:nif_not_loaded)
+
+  def covariance_ephemeris(_initial_state, _matrix, _epochs_tdb_seconds, _options, _context),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def covariance_ephemeris_at(_ephemeris, _epoch_tdb_seconds), do: :erlang.nif_error(:nif_not_loaded)
+
+  def data_station_obs_url_catalog_details(_station, _year, _month, _day, _sample),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def data_station_obs_protocol, do: :erlang.nif_error(:nif_not_loaded)
+  def event_sign_change_bracketed(_first, _second), do: :erlang.nif_error(:nif_not_loaded)
+  def event_crossings(_function, _window, _threshold), do: :erlang.nif_error(:nif_not_loaded)
+  def event_extrema(_function, _window), do: :erlang.nif_error(:nif_not_loaded)
+  def event_state_changes(_function, _window), do: :erlang.nif_error(:nif_not_loaded)
+  def event_bisect(_function, _low, _high, _refinement), do: :erlang.nif_error(:nif_not_loaded)
+  def geofence_distance_to_boundary_planar_fast(_handle, _position), do: :erlang.nif_error(:nif_not_loaded)
+  def geofence_planar_fast_path_applies(_handle, _position), do: :erlang.nif_error(:nif_not_loaded)
+  def geofence_edge_count(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def harmonic_gravity_earth_egm96_truncated(_degree, _order), do: :erlang.nif_error(:nif_not_loaded)
+  def harmonic_gravity_from_coefficients(_constants, _coefficients), do: :erlang.nif_error(:nif_not_loaded)
+  def harmonic_gravity_from_table(_constants, _table), do: :erlang.nif_error(:nif_not_loaded)
+
+  def broadcast_ionosphere_delay(_model, _receiver, _direction, _instant, _frequency_hz),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def galileo_effective_ionisation_level(_coefficients, _modified_dip_latitude_deg),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def ocean_loading_blq_blocks(_text), do: :erlang.nif_error(:nif_not_loaded)
+  def ocean_loading_blq_block(_text), do: :erlang.nif_error(:nif_not_loaded)
+  def ocean_loading_blq_write(_blocks), do: :erlang.nif_error(:nif_not_loaded)
+  def scenario_ionex_fingerprint(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def scenario_validate(_text), do: :erlang.nif_error(:nif_not_loaded)
+  def scenario_epochs(_text, _max_epochs), do: :erlang.nif_error(:nif_not_loaded)
+  def scenario_satellites(_text), do: :erlang.nif_error(:nif_not_loaded)
+  def scenario_spp_observations(_bytes, _epoch_index), do: :erlang.nif_error(:nif_not_loaded)
+  def scenario_rinex_obs(_bytes), do: :erlang.nif_error(:nif_not_loaded)
+
+  def scenario_simulate_with_source(_text, _source, _source_identity, _ionex, _max_epochs),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def scenario_source_fingerprint(_text, _source, _ionex, _max_epochs), do: :erlang.nif_error(:nif_not_loaded)
+  def space_weather_days(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def space_weather_monthly(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def space_weather_day(_handle, _date), do: :erlang.nif_error(:nif_not_loaded)
+  def solid_earth_tide_defaults(_gravity), do: :erlang.nif_error(:nif_not_loaded)
+  def solid_earth_tide_corrections_at_epoch(_tide, _epoch_tdb_seconds, _context), do: :erlang.nif_error(:nif_not_loaded)
+
+  def solid_earth_tide_corrections_for_bodies(_tide, _sun_itrf_km, _moon_itrf_km),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def solid_earth_pole_tide_defaults, do: :erlang.nif_error(:nif_not_loaded)
+
+  def solid_earth_pole_tide_correction(_mu_earth_km3_s2, _reference_radius_km, _scales, _polar_motion),
+    do: :erlang.nif_error(:nif_not_loaded)
 end
