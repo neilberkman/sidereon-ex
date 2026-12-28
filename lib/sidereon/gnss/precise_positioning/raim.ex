@@ -114,20 +114,20 @@ defmodule Sidereon.GNSS.PrecisePositioning.RAIM do
     end
   end
 
-  @doc "Run PPP FDE for one SP3-backed float epoch; `:untested` means there is no residual redundancy."
+  @doc "Run PPP FDE for one float epoch over any ephemeris source of `Sidereon.GNSS.PrecisePositioning.solve_float/4`; `:untested` means there is no residual redundancy."
   @option_keys [{@fde_float_epoch_keys, at: 3}, {@config_keys, other: true}]
-  def fde_float_epoch(sp3, observations, epoch, opts \\ [], config \\ config()) do
-    solve_epoch(:fde_float_epoch, sp3, observations, epoch, opts, config)
+  def fde_float_epoch(source, observations, epoch, opts \\ [], config \\ config()) do
+    solve_epoch(true, source, observations, epoch, opts, config)
   end
 
-  @doc "Solve one SP3-backed float epoch with RAIM/FDE."
+  @doc "Solve one float epoch with RAIM/FDE over the sources of `fde_float_epoch/5`."
   @option_keys [{@fde_float_epoch_keys, at: 3}, {@config_keys, other: true}]
-  def solve_float_epoch_with_raim(sp3, observations, epoch, opts \\ [], config \\ config()) do
-    solve_epoch(:solve_float_epoch_with_raim, sp3, observations, epoch, opts, config)
+  def solve_float_epoch_with_raim(source, observations, epoch, opts \\ [], config \\ config()) do
+    solve_epoch(false, source, observations, epoch, opts, config)
   end
 
-  defp solve_epoch(kind, sp3, observations, epoch, opts, config) do
-    case PrecisePositioning.__raim_float_epoch__(kind, sp3, observations, epoch, opts, config_term(config)) do
+  defp solve_epoch(exclude?, source, observations, epoch, opts, config) do
+    case PrecisePositioning.__raim_float_epoch__(exclude?, source, observations, epoch, opts, config_term(config)) do
       {:ok, result} -> {:ok, %{result | raim: decode_result(result.raim)}}
       {:error, {:raim, detail}} -> {:error, decode_error(detail)}
       error -> error

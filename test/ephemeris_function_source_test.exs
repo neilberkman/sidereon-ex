@@ -269,6 +269,36 @@ defmodule Sidereon.EphemerisFunctionSourceTest do
       assert changed.position != plain.position
     end
 
+    test "leave the predicted ranges and rates as they are", ctx do
+      zeros = {0.0, 0.0, 0.0, 0.0}
+      {:ok, wrapped} = WithIonosphere.new(ctx.sp3, gps: %{alpha: zeros, beta: zeros})
+      {:ok, base} = Positioning.solve(ctx.sp3, ctx.rows, @epoch, [initial_guess: ctx.guess] ++ @plain)
+
+      rates =
+        for {satellite, _range} <- ctx.rows, do: {satellite, 100.0 * String.to_integer(binary_part(satellite, 1, 2))}
+
+      dopplers = for {satellite, rate} <- rates, do: {satellite, rate, 1_575_420_000.0}
+
+      solves = [
+        &Velocity.solve(&1, rates, @epoch, base.position),
+        &Positioning.solve_with_doppler(&1, ctx.rows, dopplers, @epoch, [initial_guess: ctx.guess] ++ @plain),
+        &DGNSS.position(&1, base.position, ctx.rows, ctx.rows, @epoch, initial_guess: ctx.guess)
+      ]
+
+      for solve <- solves do
+        assert {:ok, _} = expected = solve.(ctx.sp3)
+        for source <- [wrapped, RinexSppSource.new(ctx.sp3)], do: assert(solve.(source) == expected)
+      end
+
+      # The group delays of the navigation product go into the pseudoranges as in `solve/4`.
+      paired = RinexSppSource.with_broadcast_context(ctx.sp3, ctx.nav)
+      opts = [initial_guess: ctx.guess] ++ @plain
+      assert {:ok, both} = Positioning.solve_with_doppler(paired, ctx.rows, dopplers, @epoch, opts)
+      assert {:ok, position} = Positioning.solve(paired, ctx.rows, @epoch, opts)
+      assert both.receiver.position == position.position
+      assert both.receiver.position != base.position
+    end
+
     test "are wrapped once", ctx do
       {:ok, first} = WithIonosphere.new(ctx.sp3, gps: @gps)
       {:ok, second} = WithIonosphere.new(first, beidou: @gps)

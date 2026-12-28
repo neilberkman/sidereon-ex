@@ -3,6 +3,7 @@ defmodule Sidereon.GNSS.RTKTest do
 
   alias Sidereon.CoreDefaults
   alias Sidereon.GeometryQuality
+  alias Sidereon.GNSS.PreciseEphemeris.Interpolant
   alias Sidereon.GNSS.RINEX.Observations, as: RinexObservations
   alias Sidereon.GNSS.RTK
 
@@ -28,6 +29,7 @@ defmodule Sidereon.GNSS.RTKTest do
   }
 
   alias Sidereon.GNSS.SP3
+  alias Sidereon.GNSS.SPP.RinexSppSource
   alias Sidereon.GNSS.Time.ExactEpoch
   alias Sidereon.Test.CoreGolden
 
@@ -133,6 +135,31 @@ defmodule Sidereon.GNSS.RTKTest do
                raim_checkable: true,
                covariance_validated: true
              } = solution.metadata.geometry_quality
+    end
+
+    test "takes a strategy, as the fixed solve does" do
+      config = %{
+        epochs: prepared_epochs(),
+        base: @base,
+        ambiguity_ids: @ambiguity_ids,
+        ambiguity_satellites: Map.new(@ambiguity_ids, &{&1, &1}),
+        wavelengths_m: Map.new(@ambiguity_ids, &{&1, @l1_wavelength_m}),
+        offsets_m: Map.new(@ambiguity_ids, &{&1, 0.0}),
+        model: model(),
+        initial_baseline_m: {0.0, 0.0, 0.0}
+      }
+
+      float = Map.drop(config, [:ambiguity_satellites, :wavelengths_m, :offsets_m])
+
+      for {solve, config} <- [{&RTK.solve_rtk_float/1, float}, {&RTK.solve_rtk_fixed/1, config}] do
+        assert {:ok, plain} = solve.(config)
+        assert solve.(Map.put(config, :strategy, :reference)) == {:ok, plain}
+        assert {:ok, canonical} = solve.(Map.put(config, :strategy, :canonical))
+        assert canonical != plain
+        assert norm(sub3(ecef_tuple(canonical.baseline_m), ecef_tuple(plain.baseline_m))) < 1.0e-6
+
+        assert solve.(Map.put(config, :strategy, :owned_deterministic)) == {:error, {:invalid_option, :strategy}}
+      end
     end
 
     test "rank-deficient geometry returns the singular error" do
@@ -844,6 +871,37 @@ defmodule Sidereon.GNSS.RTKTest do
       ]
 
       assert code.(defaults) == plain
+
+      # The limits belong to the code solution.
+      assert code.(max_pdop: 5.0) == {:error, {:invalid_option, :max_pdop}}
+      assert code.(coarse_search: true) == {:error, {:invalid_option, :coarse_search}}
+      assert code.(coarse_search: false) == plain
+      assert station.(max_pdop: -1.0) == {:error, {:invalid_option, :max_pdop}}
+    end
+
+    test "a station solve takes every source and limits for its code solution", ctx do
+      solve = fn source, opts ->
+        RTK.solve_static_reference_station_rinex(
+          source,
+          ctx.base_obs,
+          ctx.rover_obs,
+          ctx.base_arp,
+          opts
+        )
+      end
+
+      short = [max_epochs: 24]
+      assert {:ok, expected} = solve.(ctx.sp3, short)
+      assert %{} = expected.code_solution
+      {:ok, interpolant} = Interpolant.from_sp3(ctx.sp3)
+      for source <- [interpolant, RinexSppSource.new(ctx.sp3)], do: assert(solve.(source, short) == {:ok, expected})
+      assert solve.(:sp3, []) == {:error, :invalid_source}
+
+      code = [enable_carrier_rtk: false]
+      assert {:ok, only_code} = solve.(ctx.sp3, code)
+      assert solve.(ctx.sp3, [max_pdop: 100.0] ++ code) == {:ok, only_code}
+      assert {:error, _refused} = solve.(ctx.sp3, [max_pdop: 0.01] ++ code)
+      assert {:error, _refused} = solve.(ctx.sp3, [max_plausible_radius_m: 6.35e6] ++ code)
     end
 
     test "solves the WTZR to WTZZ wide-lane fixed baseline from raw dual-frequency RINEX", ctx do

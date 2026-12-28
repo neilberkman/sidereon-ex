@@ -61,13 +61,13 @@ defmodule Sidereon.GNSS.Velocity do
 
   A satellite without a carrier gives `{:error, {:missing_carrier, satellite_id}}`.
   """
-  @spec solve(EphemerisSource.observable(), [observation()], NaiveDateTime.t(), receiver(), keyword()) ::
+  @spec solve(EphemerisSource.t(), [observation()], NaiveDateTime.t(), receiver(), keyword()) ::
           {:ok, result()} | {:error, term()}
   @option_keys [:carrier_hz, :carrier_hz_by_sat, :light_time, :observable, :sagnac, :sat_clock_drift]
   def solve(source, observations, epoch, receiver_position, opts \\ [])
 
   def solve(source, observations, %NaiveDateTime{} = epoch, receiver_position, opts) when is_list(observations) do
-    with {:ok, source} <- EphemerisSource.observable_to_nif_term(source) do
+    with {:ok, source} <- EphemerisSource.to_nif_term(source) do
       do_solve(source, observations, epoch, receiver_position, opts)
     end
   end

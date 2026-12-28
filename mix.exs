@@ -243,6 +243,7 @@ defmodule Sidereon.MixProject do
           EphemerisSource,
           EphemerisSource.Function,
           EphemerisSource.WithIonosphere,
+          EstimationStrategy,
           HAS,
           SatelliteEvents,
           SatMetadata,

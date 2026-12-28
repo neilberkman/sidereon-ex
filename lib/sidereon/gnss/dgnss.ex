@@ -112,8 +112,8 @@ defmodule Sidereon.GNSS.DGNSS do
   @doc """
   Compute per-satellite pseudorange corrections (PRC) from the surveyed base.
 
-  `source` is an ephemeris source that observables can be predicted from
-  (`t:Sidereon.GNSS.EphemerisSource.observable/0`); `base_position` is the known base
+  `source` is any ephemeris source
+  (`t:Sidereon.GNSS.EphemerisSource.t/0`); `base_position` is the known base
   ECEF position; `base_observations` is a list of `{satellite_id,
   pseudorange_m}` pairs; `epoch` is the receive epoch (`NaiveDateTime`, in the
   time scale of the source).
@@ -138,14 +138,14 @@ defmodule Sidereon.GNSS.DGNSS do
   duplicate base observations that parse to the same satellite, such as
   `"G05"` and `"G5"`, regardless of order). Never raises.
   """
-  @spec corrections(EphemerisSource.observable(), position(), [observation()], NaiveDateTime.t(), keyword()) ::
+  @spec corrections(EphemerisSource.t(), position(), [observation()], NaiveDateTime.t(), keyword()) ::
           {:ok, corrections()} | {:error, term()}
   @option_keys []
   def corrections(source, base_position, base_observations, epoch, opts \\ [])
 
   def corrections(source, base_position, base_observations, %NaiveDateTime{} = epoch, _opts)
       when is_list(base_observations) do
-    with {:ok, source} <- EphemerisSource.observable_to_nif_term(source),
+    with {:ok, source} <- EphemerisSource.to_nif_term(source),
          {:ok, base} <- normalize_position(base_position),
          :ok <- validate_observations(base_observations, :invalid_base_observations),
          :ok <- non_empty(base_observations, :empty_base_observations),
@@ -243,7 +243,7 @@ defmodule Sidereon.GNSS.DGNSS do
   propagated as `{:error, reason}`. Never raises.
   """
   @spec position(
-          EphemerisSource.observable(),
+          EphemerisSource.t(),
           position(),
           [observation()],
           [observation()],
@@ -267,7 +267,7 @@ defmodule Sidereon.GNSS.DGNSS do
   def position(source, base_position, base_observations, rover_observations, %NaiveDateTime{} = epoch, opts)
       when is_list(base_observations) and is_list(rover_observations) do
     with :ok <- validate_opts_keyword(opts),
-         {:ok, source} <- EphemerisSource.observable_to_nif_term(source),
+         {:ok, source} <- EphemerisSource.to_nif_term(source),
          {:ok, base} <- normalize_position(base_position),
          :ok <- validate_observations(base_observations, :invalid_base_observations),
          :ok <- non_empty(base_observations, :empty_base_observations),

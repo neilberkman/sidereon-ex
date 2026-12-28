@@ -63,6 +63,7 @@ defmodule Sidereon.GNSS.Positioning do
   alias Sidereon.GNSS.Broadcast
   alias Sidereon.GNSS.Core.Types
   alias Sidereon.GNSS.EphemerisSource
+  alias Sidereon.GNSS.EstimationStrategy
   alias Sidereon.GNSS.Positioning.Decode
   alias Sidereon.GNSS.Positioning.Inputs
   alias Sidereon.GNSS.QC
@@ -544,9 +545,9 @@ defmodule Sidereon.GNSS.Positioning do
   @epoch_solve_options Inputs.model_options() ++ [:with_geodetic] ++ Inputs.policy_options() ++ @huber_tuning_options
   @solve_options @epoch_solve_options ++ @robust_solve_options
 
-  @doc false
-  # The options of `solve/4`.
-  def solve_options, do: @solve_options
+  # The operation order of `solve/4`.
+  @order_options [:solver, :strategy]
+  @solvers [:owned_deterministic_trf, :nalgebra_trf_legacy, :scipy_host_lapack_reference, :minpack_lmpar]
 
   # The options of `Sidereon.GNSS.QC.robust_fde/4`.
   @doc false
@@ -659,6 +660,20 @@ defmodule Sidereon.GNSS.Positioning do
       exclusion options of `Sidereon.GNSS.QC.robust_fde/4`. Without
       `robust: true` these exclusion options, `:weights` among them, are refused.
 
+  ### Operation order
+
+    * `:strategy` - `:reference` (the default), `:canonical` or `:owned_deterministic`, see
+      `Sidereon.GNSS.EstimationStrategy`.
+    * `:solver` - solve each new selection of satellites by a trust region in place of the
+      least-squares steps of RTKLIB, which follow for a selection that holds:
+      `:owned_deterministic_trf` with scalar operations in a fixed order,
+      `:nalgebra_trf_legacy` with an LU factorization, `:scipy_host_lapack_reference` with
+      the trust region and the step of SciPy, or `:minpack_lmpar` with the trust region of
+      SciPy and the step of MINPACK.
+
+  The two return `{:error, {:incompatible_options, [:strategy, :solver]}}` together, and
+  neither goes with `robust: true`.
+
   ### Optional convergence aids
 
     * `:coarse_search` - cold-start convergence-basin widening for a degraded or
@@ -731,14 +746,18 @@ defmodule Sidereon.GNSS.Positioning do
   """
   @spec solve(EphemerisSource.t(), [observation()], epoch(), keyword()) ::
           {:ok, Solution.t()} | {:error, term()}
-  @option_keys @solve_options
+  @option_keys @order_options ++ @solve_options
   def solve(source, observations, epoch, opts \\ [])
 
   def solve(source, observations, epoch, opts) when is_list(observations) do
     with {:ok, method} <- solve_method(opts) do
       case method do
-        :robust -> run_robust_solve(source, observations, epoch, opts)
-        {:single, huber} -> solve_epoch(source, observations, epoch, opts, robust: huber)
+        :robust ->
+          with :ok <- Inputs.refuse_stated(opts, @order_options),
+               do: run_robust_solve(source, observations, epoch, opts)
+
+        {:single, huber} ->
+          solve_epoch(source, observations, epoch, opts, robust: huber)
       end
     end
   rescue
@@ -771,10 +790,22 @@ defmodule Sidereon.GNSS.Positioning do
     with {:ok, source} <- EphemerisSource.to_nif_term(source),
          {:ok, limits, coarse_search_seeds} <- Inputs.solve_policy(opts),
          {:ok, with_geodetic} <- Inputs.with_geodetic(opts),
+         {:ok, order} <- operation_order(opts[:strategy], opts[:solver]),
          {:ok, inputs} <- Inputs.epoch(opts, observations, epoch, settings) do
-      NifCallback.call(NIF.spp_solve(source, inputs, with_geodetic, limits, coarse_search_seeds)) |> Decode.decode()
+      NifCallback.call(NIF.spp_solve(source, inputs, with_geodetic, limits, coarse_search_seeds, order))
+      |> Decode.decode()
     end
   end
+
+  defp operation_order(nil, nil), do: {:ok, :default}
+
+  defp operation_order(strategy, nil) do
+    with {:ok, strategy} <- EstimationStrategy.option([strategy: strategy], :spp), do: {:ok, {:strategy, strategy}}
+  end
+
+  defp operation_order(nil, solver) when solver in @solvers, do: {:ok, {:solver, solver}}
+  defp operation_order(nil, _solver), do: {:error, {:invalid_option, :solver}}
+  defp operation_order(_strategy, _solver), do: {:error, {:incompatible_options, [:strategy, :solver]}}
 
   @doc """
   Solve single-point positioning from broadcast ephemeris ALONE.
@@ -793,7 +824,7 @@ defmodule Sidereon.GNSS.Positioning do
   """
   @spec solve_broadcast(Broadcast.t(), [observation()], epoch(), keyword()) ::
           {:ok, Solution.t()} | {:error, term()}
-  @option_keys @solve_options
+  @option_keys @order_options ++ @solve_options
   def solve_broadcast(%Broadcast{} = source, observations, epoch, opts \\ []) when is_list(observations) do
     solve(source, observations, epoch, opts)
   end
@@ -1065,8 +1096,8 @@ defmodule Sidereon.GNSS.Positioning do
   zero without it. A row without its carrier gives
   `{:error, {:missing_carrier, satellite_id}}`.
 
-  `source` is an ephemeris source that observables can be predicted from, see
-  `t:Sidereon.GNSS.EphemerisSource.observable/0`.
+  `source` is any ephemeris source,
+  `t:Sidereon.GNSS.EphemerisSource.t/0`.
 
   Options are those of `solve/4` without `:robust` and its settings, plus
   `:earth_rotation`: `:range_derivative` (default), the exact time derivative of the
@@ -1091,7 +1122,7 @@ defmodule Sidereon.GNSS.Positioning do
   def solve_with_doppler(source, observations, doppler_observations, epoch, opts)
       when is_list(observations) and is_list(doppler_observations) do
     with :ok <- Inputs.refuse_stated(opts, [:robust, :noise_model, :beidou_if_bias_corrected]),
-         {:ok, source} <- EphemerisSource.observable_to_nif_term(source),
+         {:ok, source} <- EphemerisSource.to_nif_term(source),
          {:ok, limits, coarse_search_seeds} <- Inputs.solve_policy(opts),
          {:ok, with_geodetic} <- Inputs.with_geodetic(opts),
          {:ok, huber} <- Inputs.optional_huber_tuple(opts),

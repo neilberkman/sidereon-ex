@@ -713,6 +713,172 @@ defmodule Sidereon.GNSS.QC do
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :qc_raim_fde_design)
   end
 
+  @typedoc """
+  Diagnostics of the residuals of a fit. `:worst_index` counts from zero. The reduced
+  chi-square needs a positive `:degrees_of_freedom` and the threshold and the test
+  a `:p_fa` too; they are `nil` otherwise.
+  """
+  @type residual_diagnostics :: %{
+          n_residuals: pos_integer(),
+          n_parameters: non_neg_integer(),
+          degrees_of_freedom: integer(),
+          weighted_sum_squares: float(),
+          rms_m: float(),
+          normalized_residuals: [float()],
+          worst_index: non_neg_integer() | nil,
+          reduced_chi_square: float() | nil,
+          chi_square_threshold: float() | nil,
+          chi_square_consistent: boolean() | nil
+        }
+
+  @doc """
+  Diagnostics of the post-fit residuals of any fit, in metres.
+
+  `n_parameters` is the number of parameters that the fit estimated.
+
+  Options:
+
+    * `:weights` - the weight `1 / sigma^2` of each residual, in the same order. Without
+      it every weight is one.
+    * `:p_fa` - the false-alarm probability of a chi-square test of the weighted sum of
+      squares. Without it there is no test.
+
+  Refusals return `{:error, %Sidereon.GNSS.QC.QualityError{}}`, also for no residuals.
+  """
+  @spec residual_diagnostics([number()], non_neg_integer(), keyword()) ::
+          {:ok, residual_diagnostics()}
+          | {:error, QualityError.t() | {:invalid_option, atom()} | {:invalid_field, atom()}}
+  @option_keys [:p_fa, :weights]
+  def residual_diagnostics(residuals_m, n_parameters, opts \\ [])
+
+  def residual_diagnostics([], _n_parameters, _opts), do: {:error, quality_error(:invalid_residuals)}
+
+  def residual_diagnostics(residuals_m, n_parameters, opts) when is_integer(n_parameters) and n_parameters >= 0 do
+    with {:ok, residuals} <-
+           Numbers.finite_float_list(residuals_m, on_error: fn _ -> quality_error(:invalid_residuals) end),
+         {:ok, weights} <- diagnostic_weights(opts[:weights]),
+         {:ok, p_fa} <- Numbers.optional_finite_float(opts[:p_fa], on_error: fn _ -> {:invalid_option, :p_fa} end),
+         :ok <- if(Numbers.fits_usize?(n_parameters), do: :ok, else: {:error, {:invalid_field, :n_parameters}}) do
+      case NIF.qc_residual_diagnostics(residuals, weights, n_parameters, p_fa) do
+        {:ok, _diagnostics} = result -> result
+        {:error, kind} -> {:error, quality_error(kind)}
+      end
+    end
+  end
+
+  def residual_diagnostics(_residuals_m, _n_parameters, _opts), do: {:error, {:invalid_field, :n_parameters}}
+
+  defp diagnostic_weights(nil), do: {:ok, nil}
+
+  defp diagnostic_weights(weights),
+    do: Numbers.finite_float_list(weights, on_error: fn _ -> {:invalid_option, :weights} end)
+
+  @typedoc """
+  The values of a finished solution that `validate_solution/2` checks.
+
+  `:pdop` has to be stated, `nil` for a solution whose geometry has no full rank and so no
+  dilution of precision. `:single_clock_gdop` is that of one receiver clock, which only the
+  limit `:max_gdop` reads.
+  """
+  @type solution_values :: %{
+          required(:position_m) => {number(), number(), number()} | %{x_m: number(), y_m: number(), z_m: number()},
+          required(:residuals_m) => [number()],
+          required(:pdop) => number() | nil,
+          optional(:single_clock_gdop) => number() | nil
+        }
+
+  @solution_limits [
+    :max_pdop,
+    :max_gdop,
+    :min_plausible_radius_m,
+    :max_plausible_radius_m,
+    :max_converged_residual_rms_m
+  ]
+
+  @doc """
+  Check a finished position solution against limits.
+
+  Takes a `Sidereon.GNSS.Positioning.Solution` or its values, `t:solution_values/0`, and
+  the limits of `Sidereon.GNSS.Positioning.solve/4`: `:max_pdop`, `:max_gdop`,
+  `:min_plausible_radius_m`, `:max_plausible_radius_m` and
+  `:max_converged_residual_rms_m`, with the same defaults. `no_solution_limits/0` gives
+  those that accept every finite solution whose geometry has full rank.
+
+  Returns `:ok`, or the refusal of the solve, such as
+  `{:error, {:degenerate_geometry, pdop}}`, `{:error, {:implausible_position, radius_m}}`
+  or `{:error, {:no_convergence, rms_m}}`. Limits that contradict each other are
+  `{:error, :invalid_options}`.
+  """
+  @spec validate_solution(Solution.t() | solution_values(), keyword()) :: :ok | {:error, term()}
+  @option_keys @solution_limits
+  def validate_solution(solution, opts \\ [])
+
+  def validate_solution(%Solution{} = solution, opts) do
+    values = %{
+      position_m: solution.position,
+      residuals_m: solution.residuals_m,
+      pdop: solution.dop && solution.dop.pdop,
+      single_clock_gdop: solution.rtklib_single_clock_dop && solution.rtklib_single_clock_dop.gdop
+    }
+
+    validate_solution(values, opts)
+  end
+
+  def validate_solution(%{} = values, opts) when not is_struct(values) do
+    with :ok <- known_values(values),
+         {:ok, limits} <- Inputs.limits(opts),
+         {:ok, position} <- solution_position(values.position_m),
+         {:ok, residuals} <-
+           Numbers.finite_float_list(values.residuals_m, on_error: fn _ -> {:invalid_field, :residuals_m} end),
+         {:ok, pdop} <- Numbers.optional_finite_float(values.pdop, on_error: fn _ -> {:invalid_field, :pdop} end),
+         {:ok, gdop} <- single_clock_gdop(values[:single_clock_gdop], opts[:max_gdop]) do
+      NIF.qc_validate_solution(position, residuals, pdop, gdop, limits)
+    end
+  end
+
+  def validate_solution(_solution, _opts), do: {:error, :invalid_solution}
+
+  defp known_values(values) do
+    required = [:position_m, :residuals_m, :pdop]
+    unknown = Map.keys(values) -- [:single_clock_gdop | required]
+    missing = Enum.find(required, &(not is_map_key(values, &1)))
+
+    cond do
+      missing != nil -> {:error, {:missing_field, missing}}
+      unknown != [] -> {:error, {:invalid_field, hd(unknown)}}
+      true -> :ok
+    end
+  end
+
+  defp solution_position(%{x_m: x, y_m: y, z_m: z}), do: solution_position({x, y, z})
+
+  defp solution_position(position) do
+    with {:error, _reason} <- Numbers.finite_vec3(position), do: {:error, {:invalid_field, :position_m}}
+  end
+
+  defp single_clock_gdop(nil, limit) when limit != nil, do: {:error, {:missing_field, :single_clock_gdop}}
+
+  defp single_clock_gdop(gdop, _limit),
+    do: Numbers.optional_finite_float(gdop, on_error: fn _ -> {:invalid_field, :single_clock_gdop} end)
+
+  @doc """
+  The options that switch the limits of a solution off, for every function that takes them.
+
+      Sidereon.GNSS.Positioning.solve(source, observations, epoch, Sidereon.GNSS.QC.no_solution_limits())
+
+  A solution whose geometry has no full rank is refused all the same.
+  """
+  @spec no_solution_limits() :: keyword(float())
+  def no_solution_limits do
+    {min_radius, max_radius, max_rms} = NIF.qc_no_solution_limits()
+
+    [
+      min_plausible_radius_m: min_radius,
+      max_plausible_radius_m: max_radius,
+      max_converged_residual_rms_m: max_rms
+    ]
+  end
+
   @doc """
   Fault detection and exclusion: solve, run RAIM, compare leave-one-out
   candidate solves when a fault is detected, and repeat until the accepted

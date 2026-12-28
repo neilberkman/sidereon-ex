@@ -34,7 +34,7 @@ pub fn dgnss_corrections(
     let observations = code_observations(base_observations);
     with_source(source, |source| {
         let corrections = pseudorange_corrections(
-            source.observable()?,
+            source.states,
             vec3_to_array(base_position_m),
             &observations,
             t_rx_j2000_s,
@@ -98,7 +98,7 @@ pub fn dgnss_position<'a>(
     let base = code_observations(base_observations);
     let rover = code_observations(rover_observations);
     let result = with_source(source, |source| {
-        let observable = source.observable()?;
+        let observable = source.states;
         // The driver replaces the observations by the corrected ones of the rover.
         let prepared = match inputs.over(&source)? {
             Ok(prepared) => prepared,

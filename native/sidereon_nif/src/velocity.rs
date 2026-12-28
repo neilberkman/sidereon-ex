@@ -64,7 +64,7 @@ fn velocity_solve<'a>(
     let observations = decode_observations(observations);
     with_source(source, |source| {
         let result = solve(
-            source.observable()?,
+            source.states,
             &observations,
             vec3_to_array(receiver_ecef_m),
             t_rx_j2000_s,

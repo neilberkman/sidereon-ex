@@ -53,22 +53,6 @@ defmodule Sidereon.GNSS.EphemerisSource do
           | WithIonosphere.t()
           | RinexSppSource.t()
 
-  @typedoc """
-  An ephemeris source that observables can be predicted from: every one but
-  `SPP.RinexSppSource`.
-  """
-  @type observable ::
-          SP3.t()
-          | Broadcast.t()
-          | PreciseEphemeris.t()
-          | Interpolant.t()
-          | InterpolantArtifact.t()
-          | Sp3Selection.t()
-          | SSR.CorrectedEphemeris.t()
-          | SBAS.CorrectedEphemeris.t()
-          | Function.t()
-          | WithIonosphere.t()
-
   @doc false
   @spec to_nif_term(term()) :: {:ok, term()} | {:error, :invalid_source}
   def to_nif_term(%SP3{handle: handle}) when is_reference(handle), do: {:ok, handle}
@@ -108,12 +92,6 @@ defmodule Sidereon.GNSS.EphemerisSource do
   defp navigation_handle(nil), do: {:ok, nil}
   defp navigation_handle(%Broadcast{handle: handle}) when is_reference(handle), do: {:ok, handle}
   defp navigation_handle(_other), do: {:error, :invalid_source}
-
-  @doc false
-  @spec observable_to_nif_term(term()) :: {:ok, term()} | {:error, :invalid_source}
-  def observable_to_nif_term(%RinexSppSource{}), do: {:error, :invalid_source}
-  def observable_to_nif_term(%WithIonosphere{source: %RinexSppSource{}}), do: {:error, :invalid_source}
-  def observable_to_nif_term(source), do: to_nif_term(source)
 
   @doc """
   Evaluate ECEF position in metres and optional clock offset in seconds for

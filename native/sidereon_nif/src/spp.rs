@@ -16,6 +16,9 @@
 
 use sidereon_core::astro::time::{DegradeReason, TimeScales};
 use sidereon_core::atmosphere::ionosphere::{GalileoNequickCoeffs, NequickGArithmetic};
+use sidereon_core::estimation::{
+    estimate, EstimateError, EstimateInput, EstimateOutput, SolverRecipe, Technique,
+};
 use sidereon_core::Error as CoreError;
 use sidereon_core::{
     ephemeris::Sp3,
@@ -24,8 +27,9 @@ use sidereon_core::{
         solve_spp_from_rinex_obs as core_solve_spp_from_rinex_obs,
         solve_with_doppler_velocity_with_policy, solve_with_exact_epoch_and_policy,
         solve_with_fallback_with_options, solve_with_placement_pseudoranges_and_policy,
-        solve_with_policy, spp_inputs_from_rinex_obs as core_spp_inputs_from_rinex_obs,
-        AppliedIonosphere, BroadcastReason, Corrections, DopplerEarthRotation, DopplerObservation,
+        solve_with_policy, solve_with_solver_and_policy,
+        spp_inputs_from_rinex_obs as core_spp_inputs_from_rinex_obs, AppliedIonosphere,
+        BroadcastReason, Corrections, DopplerEarthRotation, DopplerObservation,
         DopplerVelocityOptions, EphemerisSource, ExactSolveInputs, FallbackOptions,
         FallbackPolicyError, FixSource, GalileoIonosphereModel, KlobucharCoeffs, Observation,
         PseudorangeCode, QzssClock, ReceiverSolution, RejectionReason, RinexSppAssemblySource,
@@ -43,6 +47,7 @@ use sidereon_core::{
 use crate::broadcast::BroadcastResource;
 use crate::callback::nif_with_functions;
 use crate::ephemeris_source::with_source;
+use crate::estimation_strategy::{foreign_result, StrategyTerm};
 use crate::geometry_quality::geometry_quality_to_term;
 use crate::solve_inputs::{
     klobuchar_coeffs, robust_config, with_nequick_arithmetic, GalileoModelTerm, InputsRefusal,
@@ -52,7 +57,7 @@ use crate::solve_inputs::{
 use crate::staleness::{metadata_term, selection_error_term};
 use rustler::types::atom;
 use rustler::types::tuple::make_tuple;
-use rustler::{Encoder, Env, Error, NifResult, ResourceArc, Term};
+use rustler::{Encoder, Env, Error, NifResult, NifTaggedEnum, NifUnitEnum, ResourceArc, Term};
 
 use crate::rinex_obs::RinexObsResource;
 use crate::sp3::Sp3Resource;
@@ -274,7 +279,7 @@ pub(crate) fn spp_error_term<'a>(env: Env<'a>, e: &SppError) -> Term<'a> {
     }
 }
 
-fn validation_error_term<'a>(env: Env<'a>, error: SolutionValidationError) -> Term<'a> {
+pub(crate) fn validation_error_term<'a>(env: Env<'a>, error: SolutionValidationError) -> Term<'a> {
     (atom::error(), validation_reason_term(env, error)).encode(env)
 }
 
@@ -1089,6 +1094,7 @@ fn spp_solve<'a>(
     with_geodetic: bool,
     limits: Term<'a>,
     coarse_search_seeds: Option<usize>,
+    recipe: RecipeTerm,
 ) -> NifResult<Term<'a>> {
     let policy = decode_policy(limits, coarse_search_seeds)?;
     with_source(source, |source| {
@@ -1109,7 +1115,31 @@ fn spp_solve<'a>(
                 with_geodetic,
                 policy,
             ),
-            None => solve_with_policy(&ephemeris, &inputs, with_geodetic, policy),
+            None => match recipe {
+                RecipeTerm::Default => {
+                    solve_with_policy(&ephemeris, &inputs, with_geodetic, policy)
+                }
+                RecipeTerm::Solver(solver) => solve_with_solver_and_policy(
+                    &ephemeris,
+                    &inputs,
+                    with_geodetic,
+                    solver.into(),
+                    policy,
+                ),
+                RecipeTerm::Strategy(strategy) => {
+                    let input = EstimateInput::Spp {
+                        eph: &ephemeris,
+                        inputs: &inputs,
+                        with_geodetic,
+                        policy,
+                    };
+                    match estimate(input, strategy.options(Technique::Spp)?) {
+                        Ok(EstimateOutput::Spp(solution)) => Ok(*solution),
+                        Err(EstimateError::Spp(error)) => Err(error),
+                        Ok(_) | Err(_) => return Err(foreign_result()),
+                    }
+                }
+            },
         };
         Ok(solution_term(env, &result))
     })
@@ -1120,8 +1150,38 @@ nif_with_functions!(spp_solve(
     inputs,
     with_geodetic,
     limits,
-    coarse_search_seeds
+    coarse_search_seeds,
+    recipe
 ));
+
+/// The operation order of a position solve, where the caller states one.
+#[derive(Clone, Copy, NifTaggedEnum)]
+enum RecipeTerm {
+    Default,
+    Strategy(StrategyTerm),
+    Solver(TrustRegionTerm),
+}
+
+/// The trust region of a position solve.
+#[derive(Clone, Copy, NifUnitEnum)]
+enum TrustRegionTerm {
+    OwnedDeterministicTrf,
+    NalgebraTrfLegacy,
+    ScipyHostLapackReference,
+    MinpackLmpar,
+}
+
+impl From<TrustRegionTerm> for SolverRecipe {
+    fn from(solver: TrustRegionTerm) -> Self {
+        match solver {
+            TrustRegionTerm::OwnedDeterministicTrf => Self::OwnedDeterministicTrf,
+            TrustRegionTerm::NalgebraTrfLegacy => Self::NalgebraTrfLegacy,
+            TrustRegionTerm::ScipyHostLapackReference => Self::ScipyHostLapackReference,
+            // A position solve takes the step of MINPACK for a recipe without a trust region.
+            TrustRegionTerm::MinpackLmpar => Self::DenseGaussianLastTie,
+        }
+    }
+}
 
 fn solution_term<'a>(
     env: Env<'a>,
@@ -1150,7 +1210,7 @@ fn spp_solve_with_doppler<'a>(
     let doppler_observations = decode_doppler_observations(doppler_observations)?;
     let policy = decode_policy(limits, coarse_search_seeds)?;
     with_source(source, |source| {
-        let observable = source.observable()?;
+        let observable = source.states;
         let prepared = prepared!(env, inputs, &source);
         Ok(
             match solve_with_doppler_velocity_with_policy(

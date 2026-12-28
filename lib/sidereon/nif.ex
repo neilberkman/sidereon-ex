@@ -784,33 +784,19 @@ defmodule Sidereon.NIF do
         _tide_constants
       ), do: :erlang.nif_error(:nif_not_loaded)
 
-  def precise_positioning_solve_float(_handle, _epoch, _initial_state, _weights, _solve_options, _tropo, _corrections),
+  def estimation_strategy_describe(_technique, _strategy), do: :erlang.nif_error(:nif_not_loaded)
+
+  def estimation_ambiguity_policy(_solve, _ratio_threshold, _partial_min_ambiguities),
     do: :erlang.nif_error(:nif_not_loaded)
 
-  def precise_positioning_fde_float_epoch(
-        _handle,
-        _epoch,
-        _initial_state,
-        _weights,
-        _solve_options,
-        _tropo,
-        _corrections,
-        _raim
-      ), do: :erlang.nif_error(:nif_not_loaded)
+  def precise_positioning_solve_float(_source, _epoch, _initial_state, _settings),
+    do: :erlang.nif_error(:nif_not_loaded)
 
-  def precise_positioning_solve_float_epoch_with_raim(
-        _handle,
-        _epoch,
-        _initial_state,
-        _weights,
-        _solve_options,
-        _tropo,
-        _corrections,
-        _raim
-      ), do: :erlang.nif_error(:nif_not_loaded)
+  def precise_positioning_solve_float_epoch_with_raim(_source, _epoch, _initial_state, _settings, _raim, _exclude),
+    do: :erlang.nif_error(:nif_not_loaded)
 
   def precise_positioning_correct_kinematic_state(
-        _handle,
+        _source,
         _correction_epochs,
         _epoch_index,
         _state,
@@ -820,7 +806,7 @@ defmodule Sidereon.NIF do
         _corrections
       ), do: :erlang.nif_error(:nif_not_loaded)
 
-  def precise_positioning_solve_kinematic_ppp(_handle, _epochs, _config, _tropo, _corrections),
+  def precise_positioning_solve_kinematic_ppp(_source, _epochs, _config, _tropo, _corrections),
     do: :erlang.nif_error(:nif_not_loaded)
 
   def precise_positioning_solve_velocity_least_squares(_observations, _receiver_position_m, _config),
@@ -875,25 +861,13 @@ defmodule Sidereon.NIF do
   def precise_positioning_predict_range_rate_m_s(_observation, _receiver), do: :erlang.nif_error(:nif_not_loaded)
 
   def precise_positioning_solve_ppp_float(
-        _handle,
+        _source,
         _epochs,
         _initial_state,
-        _weights,
-        _solve_options,
-        _tropo,
-        _corrections,
-        _residual_screen
-      ), do: :erlang.nif_error(:nif_not_loaded)
-
-  def precise_positioning_solve_ppp_float_detailed(
-        _handle,
-        _epochs,
-        _initial_state,
-        _weights,
-        _solve_options,
-        _tropo,
-        _corrections,
-        _residual_screen
+        _settings,
+        _residual_screen,
+        _strategy,
+        _detailed
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def precise_positioning_extrapolated_sats(_source, _epochs), do: :erlang.nif_error(:nif_not_loaded)
@@ -901,70 +875,29 @@ defmodule Sidereon.NIF do
   def precise_positioning_float_solution_round_trip(_float_solution), do: :erlang.nif_error(:nif_not_loaded)
 
   def precise_positioning_solve_ppp_fixed(
-        _handle,
+        _source,
         _epochs,
         _float_solution,
-        _weights,
-        _solve_options,
-        _tropo,
-        _corrections,
-        _ambiguity
-      ), do: :erlang.nif_error(:nif_not_loaded)
-
-  def precise_positioning_solve_ppp_fixed_detailed(
-        _handle,
-        _epochs,
-        _float_solution,
-        _weights,
-        _solve_options,
-        _tropo,
-        _corrections,
-        _ambiguity
+        _settings,
+        _ambiguity,
+        _strategy,
+        _detailed
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def precise_positioning_solve_ppp_auto_init_float(
-        _handle,
+        _source,
         _epochs,
         _auto_init,
-        _weights,
-        _solve_options,
-        _tropo,
-        _corrections,
-        _residual_screen
-      ), do: :erlang.nif_error(:nif_not_loaded)
-
-  def precise_positioning_solve_ppp_auto_init_fixed(
-        _handle,
-        _epochs,
-        _auto_init,
-        _weights,
-        _solve_options,
-        _tropo,
-        _corrections,
-        _residual_screen,
-        _ambiguity
-      ), do: :erlang.nif_error(:nif_not_loaded)
-
-  def precise_positioning_solve_ppp_auto_init_float_with_strategy(
-        _handle,
-        _epochs,
-        _auto_init,
-        _weights,
-        _solve_options,
-        _tropo,
-        _corrections,
+        _settings,
         _residual_screen,
         _strategy
       ), do: :erlang.nif_error(:nif_not_loaded)
 
-  def precise_positioning_solve_ppp_auto_init_fixed_with_strategy(
-        _handle,
+  def precise_positioning_solve_ppp_auto_init_fixed(
+        _source,
         _epochs,
         _auto_init,
-        _weights,
-        _solve_options,
-        _tropo,
-        _corrections,
+        _settings,
         _residual_screen,
         _ambiguity,
         _strategy
@@ -2095,7 +2028,8 @@ defmodule Sidereon.NIF do
         _initial_baseline_m,
         _model,
         _float_opts,
-        _receiver_antenna_corrections
+        _receiver_antenna_corrections,
+        _strategy
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def rtk_solve_fixed(
@@ -2111,7 +2045,8 @@ defmodule Sidereon.NIF do
         _float_opts,
         _fixed_opts,
         _residual_opts,
-        _receiver_antenna_corrections
+        _receiver_antenna_corrections,
+        _strategy
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def rtk_solve_static_arc(_epochs, _config), do: :erlang.nif_error(:nif_not_loaded)
@@ -2124,7 +2059,7 @@ defmodule Sidereon.NIF do
 
   def rtk_solve_static_rinex_baseline(_sp3, _base_obs, _rover_obs, _config), do: :erlang.nif_error(:nif_not_loaded)
 
-  def rtk_solve_static_reference_station_rinex(_sp3, _reference_obs, _rover_obs, _config),
+  def rtk_solve_static_reference_station_rinex(_source, _reference_obs, _rover_obs, _config, _limits, _seeds),
     do: :erlang.nif_error(:nif_not_loaded)
 
   def rtk_solve_wide_lane_fixed_rinex_baseline(_sp3, _base_obs, _rover_obs, _config),
@@ -2181,7 +2116,7 @@ defmodule Sidereon.NIF do
     do: :erlang.nif_error(:nif_not_loaded)
 
   # Position solves. `inputs` is the map of `Sidereon.GNSS.Positioning.Inputs`.
-  def spp_solve(_source, _inputs, _geodetic, _limits, _seeds), do: :erlang.nif_error(:nif_not_loaded)
+  def spp_solve(_source, _inputs, _geodetic, _limits, _seeds, _recipe), do: :erlang.nif_error(:nif_not_loaded)
 
   def spp_solve_with_doppler(_source, _inputs, _doppler, _earth_rotation, _geodetic, _limits, _seeds),
     do: :erlang.nif_error(:nif_not_loaded)
@@ -2260,6 +2195,13 @@ defmodule Sidereon.NIF do
         _weights,
         _n_systems
       ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def qc_residual_diagnostics(_residuals_m, _weights, _n_parameters, _p_fa), do: :erlang.nif_error(:nif_not_loaded)
+
+  def qc_validate_solution(_position_m, _residuals_m, _pdop, _single_clock_gdop, _limits),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def qc_no_solution_limits, do: :erlang.nif_error(:nif_not_loaded)
 
   def qc_raim_fde_design(_rows, _p_fa, _max_exclusions, _min_redundancy, _max_exclusion_rms_m),
     do: :erlang.nif_error(:nif_not_loaded)
