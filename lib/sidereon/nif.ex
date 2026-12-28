@@ -719,8 +719,6 @@ defmodule Sidereon.NIF do
 
   def sun_moon_eci_batch(_epochs_unix_us), do: :erlang.nif_error(:nif_not_loaded)
 
-  def sun_moon_ecef_batch(_epochs_unix_us), do: :erlang.nif_error(:nif_not_loaded)
-
   def solid_earth_tide(_sta_x, _sta_y, _sta_z, _year, _month, _day, _fhr, _sun, _moon, _constants),
     do: :erlang.nif_error(:nif_not_loaded)
 
@@ -2800,26 +2798,6 @@ defmodule Sidereon.NIF do
   def observation_sub_observer_point(_observer_from_body, _pole_ra_deg, _pole_dec_deg, _prime_meridian_deg),
     do: :erlang.nif_error(:nif_not_loaded)
 
-  def observe_analytic(_lat_deg, _lon_deg, _alt_km, _datetime, _target, _options),
-    do: :erlang.nif_error(:nif_not_loaded)
-
-  def observe_spk_body_full(_handle, _lat_deg, _lon_deg, _alt_km, _datetime, _naif_id, _options),
-    do: :erlang.nif_error(:nif_not_loaded)
-
-  def observe_spk_body_default(_handle, _lat_deg, _lon_deg, _alt_km, _datetime, _naif_id),
-    do: :erlang.nif_error(:nif_not_loaded)
-
-  def observe_barycentric_state(
-        _handle,
-        _lat_deg,
-        _lon_deg,
-        _alt_km,
-        _datetime,
-        _position_km,
-        _velocity_km_s,
-        _options
-      ), do: :erlang.nif_error(:nif_not_loaded)
-
   def almanac_seasons_analytic(_start, _end, _step_seconds, _time_tolerance_seconds),
     do: :erlang.nif_error(:nif_not_loaded)
 
@@ -2834,29 +2812,6 @@ defmodule Sidereon.NIF do
 
   def almanac_planetary_events_spk(_handle, _planet, _kind, _start, _end, _step_seconds, _time_tolerance_seconds),
     do: :erlang.nif_error(:nif_not_loaded)
-
-  def almanac_meridian_transits_analytic(
-        _body,
-        _lat_deg,
-        _lon_deg,
-        _alt_km,
-        _start,
-        _end,
-        _step_seconds,
-        _time_tolerance_seconds
-      ), do: :erlang.nif_error(:nif_not_loaded)
-
-  def almanac_meridian_transits_spk(
-        _handle,
-        _body,
-        _lat_deg,
-        _lon_deg,
-        _alt_km,
-        _start,
-        _end,
-        _step_seconds,
-        _time_tolerance_seconds
-      ), do: :erlang.nif_error(:nif_not_loaded)
 
   def almanac_lunar_solar_eclipses_analytic(_start, _end, _step_seconds, _time_tolerance_seconds),
     do: :erlang.nif_error(:nif_not_loaded)
@@ -3658,35 +3613,6 @@ defmodule Sidereon.NIF do
   def egm96_ellipsoidal_height(_orthometric_height, _lat_rad, _lon_rad), do: :erlang.nif_error(:nif_not_loaded)
 
   # --- ground-observer Sun/Moon geometry -----------------------------
-
-  def bodies_sun_az_el(_lat_deg, _lon_deg, _alt_km, _datetime), do: :erlang.nif_error(:nif_not_loaded)
-
-  def bodies_moon_az_el(_lat_deg, _lon_deg, _alt_km, _datetime), do: :erlang.nif_error(:nif_not_loaded)
-
-  def bodies_moon_illumination(_lat_deg, _lon_deg, _alt_km, _datetime), do: :erlang.nif_error(:nif_not_loaded)
-
-  def bodies_moon_elevation_deg(_lat_deg, _lon_deg, _alt_km, _datetime), do: :erlang.nif_error(:nif_not_loaded)
-
-  def bodies_find_moon_elevation_crossings(
-        _lat_deg,
-        _lon_deg,
-        _alt_km,
-        _start_datetime,
-        _end_datetime,
-        _elevation_threshold_deg,
-        _step_seconds,
-        _time_tolerance_seconds
-      ), do: :erlang.nif_error(:nif_not_loaded)
-
-  def bodies_find_moon_transits(
-        _lat_deg,
-        _lon_deg,
-        _alt_km,
-        _start_datetime,
-        _end_datetime,
-        _step_seconds,
-        _time_tolerance_seconds
-      ), do: :erlang.nif_error(:nif_not_loaded)
 
   def bodies_sun_moon_gcrs(_epoch), do: :erlang.nif_error(:nif_not_loaded)
   def bodies_sun_moon_gcrs_at(_epoch), do: :erlang.nif_error(:nif_not_loaded)
@@ -5184,4 +5110,121 @@ defmodule Sidereon.NIF do
         _deflection,
         _aberration
       ), do: :erlang.nif_error(:nif_not_loaded)
+
+  # --- instants, frames at stated time scales, observed bodies ---
+  def instant_from_calendar(_label, _date, _clock), do: :erlang.nif_error(:nif_not_loaded)
+  def instant_to_calendar(_time), do: :erlang.nif_error(:nif_not_loaded)
+  def instant_from_day_of_year(_label, _year, _day), do: :erlang.nif_error(:nif_not_loaded)
+  def instant_to_day_of_year(_time), do: :erlang.nif_error(:nif_not_loaded)
+  def instant_from_gnss_week(_label, _week, _tow_s), do: :erlang.nif_error(:nif_not_loaded)
+  def instant_to_gnss_week(_time), do: :erlang.nif_error(:nif_not_loaded)
+  def gnss_week_normalized(_label, _week, _tow_s), do: :erlang.nif_error(:nif_not_loaded)
+  def gnss_week_unrolled(_label, _week, _rollovers), do: :erlang.nif_error(:nif_not_loaded)
+  def gnss_week_from_calendar(_label, _date), do: :erlang.nif_error(:nif_not_loaded)
+  def gnss_seconds_of_week(_date, _clock), do: :erlang.nif_error(:nif_not_loaded)
+  def gnss_week_epoch_julian_day_number(_label), do: :erlang.nif_error(:nif_not_loaded)
+  def gnss_week_and_seconds(_seconds), do: :erlang.nif_error(:nif_not_loaded)
+  def instant_from_whole_j2000_seconds(_label, _seconds), do: :erlang.nif_error(:nif_not_loaded)
+  def instant_from_j2000_seconds(_label, _seconds), do: :erlang.nif_error(:nif_not_loaded)
+  def instant_to_j2000_seconds(_time), do: :erlang.nif_error(:nif_not_loaded)
+  def instant_to_whole_j2000_seconds(_time, _round, _leap), do: :erlang.nif_error(:nif_not_loaded)
+  def instant_from_normalized_julian_date(_label, _whole, _fraction), do: :erlang.nif_error(:nif_not_loaded)
+  def instant_to_julian_date(_time), do: :erlang.nif_error(:nif_not_loaded)
+  def instant_from_unix(_label, _unit, _value, _utc), do: :erlang.nif_error(:nif_not_loaded)
+  def instant_to_unix(_time, _unit, _utc, _round, _leap), do: :erlang.nif_error(:nif_not_loaded)
+  def julian_date_add_seconds(_date, _seconds), do: :erlang.nif_error(:nif_not_loaded)
+  def seconds_between_julian_dates(_later, _earlier), do: :erlang.nif_error(:nif_not_loaded)
+  def civil_from_julian_date(_date), do: :erlang.nif_error(:nif_not_loaded)
+  def civil_from_j2000_seconds(_seconds), do: :erlang.nif_error(:nif_not_loaded)
+  def civil_julian_day_number(_year, _month, _day), do: :erlang.nif_error(:nif_not_loaded)
+  def civil_from_julian_day_number(_number), do: :erlang.nif_error(:nif_not_loaded)
+  def coordinate_scale_jd(_from, _to, _jd), do: :erlang.nif_error(:nif_not_loaded)
+  def time_label_states_time(_label_s, _time_s, _label), do: :erlang.nif_error(:nif_not_loaded)
+  def check_ut1_coverage_at(_jd_tt, _tables, _validity), do: :erlang.nif_error(:nif_not_loaded)
+  def time_scales_at(_time, _tables, _validity), do: :erlang.nif_error(:nif_not_loaded)
+  def time_scales_julian_date(_scales, _label), do: :erlang.nif_error(:nif_not_loaded)
+  def frame_rotation(_scales, _from, _to, _polar_motion, _validity), do: :erlang.nif_error(:nif_not_loaded)
+
+  def frame_position(_scales, _to_itrs, _position_km, _polar_motion, _skyfield_compat, _validity),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def gcrs_to_teme(_scales, _position_km, _velocity_km_s, _skyfield_compat, _validity),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def greenwich_sidereal_time(_scales, _validity), do: :erlang.nif_error(:nif_not_loaded)
+  def greenwich_mean_sidereal_time_from_j2000_seconds(_seconds), do: :erlang.nif_error(:nif_not_loaded)
+  def itrs_to_topocentric(_target_itrs_km, _station), do: :erlang.nif_error(:nif_not_loaded)
+  def earth_orientation_at(_scales, _polar_motion, _validity), do: :erlang.nif_error(:nif_not_loaded)
+  def earth_orientation_describe(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def earth_orientation_position_km(_handle, _to_itrf, _position_km), do: :erlang.nif_error(:nif_not_loaded)
+
+  def earth_orientation_state_km(_handle, _to_itrf, _position_km, _velocity_km_s),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def almanac_geocentric_ecliptic(_scales, _position_true_of_date_m, _validity), do: :erlang.nif_error(:nif_not_loaded)
+  def body_apparent_geocentric(_kernel, _scales, _target_naif, _validity), do: :erlang.nif_error(:nif_not_loaded)
+
+  def body_apparent_topocentric(_kernel, _scales, _target_naif, _station, _validity),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def bodies_az_el(_body, _station, _datetime, _validity), do: :erlang.nif_error(:nif_not_loaded)
+  def bodies_elevation_deg(_body, _station, _datetime, _validity), do: :erlang.nif_error(:nif_not_loaded)
+  def bodies_moon_illumination(_station, _datetime, _validity), do: :erlang.nif_error(:nif_not_loaded)
+
+  def bodies_find_elevation_crossings(
+        _body,
+        _station,
+        _start_datetime,
+        _end_datetime,
+        _elevation_threshold_deg,
+        _step_seconds,
+        _time_tolerance_seconds,
+        _validity
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def bodies_find_moon_transits(
+        _station,
+        _start_datetime,
+        _end_datetime,
+        _step_seconds,
+        _time_tolerance_seconds,
+        _validity
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def spk_file_record(_handle), do: :erlang.nif_error(:nif_not_loaded)
+  def spk_directory(_bytes), do: :erlang.nif_error(:nif_not_loaded)
+  def spk_segment_state(_bytes, _byte_order, _segment, _et), do: :erlang.nif_error(:nif_not_loaded)
+  def spk_state_in_frame(_handle, _target, _center, _et, _frame), do: :erlang.nif_error(:nif_not_loaded)
+  def spk_kernels_new(_handles), do: :erlang.nif_error(:nif_not_loaded)
+  def spk_kernels_state(_handle, _target, _center, _et, _frame), do: :erlang.nif_error(:nif_not_loaded)
+  def spk_inertial_frame_name(_frame), do: :erlang.nif_error(:nif_not_loaded)
+  def spk_inertial_frame_rotation(_from, _to), do: :erlang.nif_error(:nif_not_loaded)
+
+  def observe_analytic(_lat_deg, _lon_deg, _alt_km, _datetime, _target, _options, _validity),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def observe_spk_body_full(_handle, _lat_deg, _lon_deg, _alt_km, _datetime, _naif_id, _options, _validity),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def observe_spk_body_default(_handle, _lat_deg, _lon_deg, _alt_km, _datetime, _naif_id, _validity),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def observe_barycentric_state(
+        _handle,
+        _lat_deg,
+        _lon_deg,
+        _alt_km,
+        _datetime,
+        _position_km,
+        _velocity_km_s,
+        _options,
+        _validity
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def almanac_meridian_transits(_kernel, _body, _site, _start, _end, _step_seconds, _time_tolerance_seconds, _validity),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def almanac_moon_phase_deg(_kernel, _at), do: :erlang.nif_error(:nif_not_loaded)
+  def frame_catalog_parameters_at(_from_frame, _to_frame, _epoch_year), do: :erlang.nif_error(:nif_not_loaded)
+  def sun_moon_ecef_batch(_epochs_unix_us, _polar_motion), do: :erlang.nif_error(:nif_not_loaded)
 end

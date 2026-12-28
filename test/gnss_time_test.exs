@@ -122,6 +122,51 @@ defmodule Sidereon.GNSS.TimeTest do
                {:error, {:value_out_of_range, :year, @i32_past}}
     end
 
+    test "a date that the calendar does not have is refused by every function that reads one" do
+      for {{year, month, day} = date, field} <- [
+            {{2021, 13, 1}, :month},
+            {{2021, 0, 1}, :month},
+            {{2021, 2, 29}, :day},
+            {{1900, 2, 29}, :day},
+            {{2021, 4, 31}, :day},
+            {{2021, 1, 0}, :day}
+          ] do
+        epoch = {date, {1, 2, 3}}
+        value = %{month: month, day: day}[field]
+
+        for helper <- [
+              &Time.epoch_to_split_jd/1,
+              &Time.epoch_to_j2000_seconds/1,
+              &Time.epoch_to_j2000_seconds_fractional/1,
+              &Time.exact_epoch/1,
+              &Time.day_of_year/1,
+              &Time.utc_instant_split/1,
+              &Time.utc_instant_split_detailed/1
+            ] do
+          assert helper.(epoch) == {:error, {:value_out_of_range, field, value}}
+        end
+
+        for helper <- [
+              &Time.leap_seconds/3,
+              &Time.gps_utc_offset_s/3,
+              &Time.tai_utc_offset_s/3,
+              &Time.julian_day_number/3
+            ] do
+          assert helper.(year, month, day) == {:error, {:invalid_input, field}}
+        end
+
+        assert Time.leap_seconds_batch([{2020, 1, 1}, date]) == {:error, {:invalid_date, 1}}
+        for time <- [epoch, {date, {1, 2, 3.5}}], do: assert({:error, _} = Time.time_scales_at(time))
+      end
+
+      assert Time.leap_seconds_batch([:today]) == {:error, {:invalid_date, 0}}
+      assert Time.leap_seconds_batch([]) == []
+
+      for {year, month, day} <- [{2020, 2, 29}, {2000, 2, 29}, {2021, 12, 31}] do
+        assert {:ok, _number} = Time.julian_day_number(year, month, day)
+      end
+    end
+
     test "second_of_day reads only the clock fields" do
       # The date is not read, so a date no core helper takes does not refuse it.
       assert {:ok, 43_200.0} = Time.second_of_day({{@i32_past, 6.5, :day}, {12, 0, 0}})

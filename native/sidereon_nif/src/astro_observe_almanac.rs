@@ -1,18 +1,23 @@
 use rustler::{Atom, Encoder, Env, Error, NifResult, ResourceArc, Term};
 use sidereon_core::astro::almanac::{
-    lunar_solar_eclipses, lunar_solar_eclipses_jd, meridian_transits, moon_phase_deg_jd,
-    moon_phases, moon_phases_jd, planetary_events, seasons, seasons_jd, AlmanacTimeScale,
-    CulminationKind, EclipseKind, EphemerisSource, MoonPhaseKind, Planet, PlanetaryEventKind,
-    SeasonKind, TransitBody,
+    lunar_solar_eclipses, lunar_solar_eclipses_jd, meridian_transits_with_validity, moon_phase_deg,
+    moon_phase_deg_jd, moon_phases, moon_phases_jd, planetary_events, seasons, seasons_jd,
+    AlmanacError, AlmanacTimeScale, CulminationKind, EclipseKind, EphemerisSource, MoonPhaseKind,
+    Planet, PlanetaryEventKind, SeasonKind, TransitBody,
 };
 use sidereon_core::astro::bodies::observe::{
-    observe, observe_spk_body, Ecliptic, Equatorial, Horizontal, Observation, ObserveOptions,
-    Refraction, Target,
+    observe_spk_body_with_validity, observe_with_validity, Ecliptic, Equatorial, Horizontal,
+    Observation, ObserveError, ObserveOptions, Refraction, Target,
 };
-use sidereon_core::astro::frames::transforms::{GeodeticStationKm, PolarMotion};
+use sidereon_core::astro::bodies::sun_moon::SunMoonError;
+use sidereon_core::astro::events::EventFinderError;
+use sidereon_core::astro::frames::transforms::{
+    FrameTransformError, GeodeticStationKm, PolarMotion,
+};
 use sidereon_core::astro::passes::UtcInstant;
-use sidereon_core::astro::time::JulianDateSplit;
+use sidereon_core::astro::time::{JulianDateSplit, Validated};
 
+use crate::earth_orientation::Validity;
 use crate::ephemeris::SpkResource;
 use crate::errors;
 
@@ -73,6 +78,7 @@ struct ObservationTerm {
     hour_angle_hours: f64,
     ecliptic: EclipticTerm,
     reduced: bool,
+    degraded: Option<Atom>,
 }
 
 #[derive(Debug, Clone, rustler::NifMap)]
@@ -168,7 +174,8 @@ fn ecliptic_term(value: Ecliptic) -> EclipticTerm {
     }
 }
 
-fn observation_term(value: Observation) -> ObservationTerm {
+fn observation_term(validated: Validated<Observation>) -> ObservationTerm {
+    let value = validated.value;
     ObservationTerm {
         astrometric: equatorial_term(value.astrometric),
         apparent_icrs: equatorial_term(value.apparent_icrs),
@@ -178,6 +185,7 @@ fn observation_term(value: Observation) -> ObservationTerm {
         hour_angle_hours: value.hour_angle_hours,
         ecliptic: ecliptic_term(value.ecliptic),
         reduced: value.reduced,
+        degraded: validated.degraded.map(errors::degrade_reason_atom),
     }
 }
 
@@ -291,6 +299,31 @@ fn encode_error<'a, E: std::fmt::Display>(env: Env<'a>, error: E) -> Term<'a> {
     (atoms::error(), error.to_string()).encode(env)
 }
 
+/// The typed side of a UT1 outside the table, and the text of any other refusal.
+pub(crate) fn almanac_error(env: Env<'_>, error: AlmanacError) -> Term<'_> {
+    match error {
+        AlmanacError::Ut1OutsideCoverage(side)
+        | AlmanacError::Finder(EventFinderError::Ut1OutsideCoverage(side)) => {
+            (atoms::error(), errors::ut1_outside_coverage_term(env, side)).encode(env)
+        }
+        other => encode_error(env, other),
+    }
+}
+
+fn observe_error(env: Env<'_>, error: ObserveError) -> Term<'_> {
+    match error {
+        ObserveError::FrameTransform(FrameTransformError::Ut1OutsideCoverage { reason })
+        | ObserveError::SunMoon(SunMoonError::FrameTransform(
+            FrameTransformError::Ut1OutsideCoverage { reason },
+        )) => (
+            atoms::error(),
+            errors::ut1_outside_coverage_term(env, reason),
+        )
+            .encode(env),
+        other => encode_error(env, other),
+    }
+}
+
 #[rustler::nif(schedule = "DirtyCpu")]
 #[allow(clippy::too_many_arguments)]
 fn observe_analytic<'a>(
@@ -301,18 +334,20 @@ fn observe_analytic<'a>(
     datetime: Term<'a>,
     target: String,
     options: Term<'a>,
+    validity: Validity,
 ) -> NifResult<Term<'a>> {
     let time = instant(datetime)?;
     let options = observe_options(options)?;
     Ok(
-        match observe(
+        match observe_with_validity(
             &station(lat_deg, lon_deg, alt_km),
             time,
             target_label(&target)?,
             options,
+            validity.into(),
         ) {
             Ok(obs) => (atoms::ok(), observation_term(obs)).encode(env),
-            Err(error) => encode_error(env, error),
+            Err(error) => observe_error(env, error),
         },
     )
 }
@@ -328,12 +363,13 @@ fn observe_spk_body_full<'a>(
     datetime: Term<'a>,
     naif_id: i32,
     options: Term<'a>,
+    validity: Validity,
 ) -> NifResult<Term<'a>> {
     let time = instant(datetime)?;
     let options = observe_options(options)?;
     let site = station(lat_deg, lon_deg, alt_km);
     Ok(
-        match observe(
+        match observe_with_validity(
             &site,
             time,
             Target::Spk {
@@ -341,9 +377,10 @@ fn observe_spk_body_full<'a>(
                 naif_id,
             },
             options,
+            validity.into(),
         ) {
             Ok(obs) => (atoms::ok(), observation_term(obs)).encode(env),
-            Err(error) => encode_error(env, error),
+            Err(error) => observe_error(env, error),
         },
     )
 }
@@ -358,17 +395,19 @@ fn observe_spk_body_default<'a>(
     alt_km: f64,
     datetime: Term<'a>,
     naif_id: i32,
+    validity: Validity,
 ) -> NifResult<Term<'a>> {
     let time = instant(datetime)?;
     Ok(
-        match observe_spk_body(
+        match observe_spk_body_with_validity(
             &station(lat_deg, lon_deg, alt_km),
             time,
             &handle.spk,
             naif_id,
+            validity.into(),
         ) {
             Ok(obs) => (atoms::ok(), observation_term(obs)).encode(env),
-            Err(error) => encode_error(env, error),
+            Err(error) => observe_error(env, error),
         },
     )
 }
@@ -385,11 +424,12 @@ fn observe_barycentric_state<'a>(
     position_km: Vec3,
     velocity_km_s: Vec3,
     options: Term<'a>,
+    validity: Validity,
 ) -> NifResult<Term<'a>> {
     let time = instant(datetime)?;
     let options = observe_options(options)?;
     Ok(
-        match observe(
+        match observe_with_validity(
             &station(lat_deg, lon_deg, alt_km),
             time,
             Target::BarycentricState {
@@ -398,9 +438,10 @@ fn observe_barycentric_state<'a>(
                 velocity_km_s: [velocity_km_s.0, velocity_km_s.1, velocity_km_s.2],
             },
             options,
+            validity.into(),
         ) {
             Ok(obs) => (atoms::ok(), observation_term(obs)).encode(env),
-            Err(error) => encode_error(env, error),
+            Err(error) => observe_error(env, error),
         },
     )
 }
@@ -586,98 +627,63 @@ fn almanac_planetary_events_spk<'a>(
 
 #[rustler::nif(schedule = "DirtyCpu")]
 #[allow(clippy::too_many_arguments)]
-fn almanac_meridian_transits_analytic<'a>(
+fn almanac_meridian_transits<'a>(
     env: Env<'a>,
+    kernel: Option<ResourceArc<SpkResource>>,
     body: String,
-    lat_deg: f64,
-    lon_deg: f64,
-    alt_km: f64,
+    site: Vec3,
     start: Term<'a>,
     end: Term<'a>,
     step_seconds: f64,
     time_tolerance_seconds: f64,
+    validity: Validity,
 ) -> NifResult<Term<'a>> {
-    almanac_meridian_transits_impl(
-        env,
-        source_analytic(),
-        body,
-        lat_deg,
-        lon_deg,
-        alt_km,
-        start,
-        end,
+    let source = match &kernel {
+        Some(kernel) => source_spk(kernel),
+        None => source_analytic(),
+    };
+    let events = meridian_transits_with_validity(
+        source,
+        transit_body(&body)?,
+        &station(site.0, site.1, site.2),
+        instant(start)?,
+        instant(end)?,
         step_seconds,
         time_tolerance_seconds,
-    )
+        validity.into(),
+    );
+    Ok(match events {
+        Ok(events) => {
+            let rows: Vec<TransitTerm> = events
+                .value
+                .into_iter()
+                .map(|event| TransitTerm {
+                    unix_microseconds: event.time.unix_microseconds(),
+                    kind: culmination_label(event.kind).to_string(),
+                    altitude_deg: event.altitude_deg,
+                })
+                .collect();
+            let side = events.degraded.map(errors::degrade_reason_atom);
+            (atoms::ok(), (rows, side)).encode(env)
+        }
+        Err(error) => almanac_error(env, error),
+    })
 }
 
-#[rustler::nif(schedule = "DirtyCpu")]
-#[allow(clippy::too_many_arguments)]
-fn almanac_meridian_transits_spk<'a>(
+#[rustler::nif]
+fn almanac_moon_phase_deg<'a>(
     env: Env<'a>,
-    handle: ResourceArc<SpkResource>,
-    body: String,
-    lat_deg: f64,
-    lon_deg: f64,
-    alt_km: f64,
-    start: Term<'a>,
-    end: Term<'a>,
-    step_seconds: f64,
-    time_tolerance_seconds: f64,
+    kernel: Option<ResourceArc<SpkResource>>,
+    at: Term<'a>,
 ) -> NifResult<Term<'a>> {
-    almanac_meridian_transits_impl(
-        env,
-        source_spk(&handle),
-        body,
-        lat_deg,
-        lon_deg,
-        alt_km,
-        start,
-        end,
-        step_seconds,
-        time_tolerance_seconds,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn almanac_meridian_transits_impl<'a>(
-    env: Env<'a>,
-    source: EphemerisSource<'_>,
-    body: String,
-    lat_deg: f64,
-    lon_deg: f64,
-    alt_km: f64,
-    start: Term<'a>,
-    end: Term<'a>,
-    step_seconds: f64,
-    time_tolerance_seconds: f64,
-) -> NifResult<Term<'a>> {
-    let start = instant(start)?;
-    let end = instant(end)?;
-    Ok(
-        match meridian_transits(
-            source,
-            transit_body(&body)?,
-            &station(lat_deg, lon_deg, alt_km),
-            start,
-            end,
-            step_seconds,
-            time_tolerance_seconds,
-        ) {
-            Ok(events) => {
-                let rows: Vec<TransitTerm> = events
-                    .into_iter()
-                    .map(|event| TransitTerm {
-                        unix_microseconds: event.time.unix_microseconds(),
-                        kind: culmination_label(event.kind).to_string(),
-                        altitude_deg: event.altitude_deg,
-                    })
-                    .collect();
-                (atoms::ok(), rows).encode(env)
-            }
-            Err(error) => encode_error(env, error),
-        },
-    )
+    let source = match &kernel {
+        Some(kernel) => source_spk(kernel),
+        None => source_analytic(),
+    };
+    Ok(match moon_phase_deg(source, instant(at)?) {
+        Ok(degrees) => (atoms::ok(), degrees).encode(env),
+        Err(error) => almanac_error(env, error),
+    })
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]

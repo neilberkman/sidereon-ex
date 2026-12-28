@@ -265,6 +265,47 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   them out.
 - `Sidereon.Format.TLE.encode_catalog_number/1` and `decode_catalog_number/1` convert
   between a catalog number and its five characters.
+- `Sidereon.GNSS.Time.Instant` converts an instant in a stated time scale from and to
+  calendar fields, day of the year, week and seconds of the week, seconds since J2000,
+  Julian date, and Unix time in its own scale or in UTC. Whole counts take a stated
+  `:rounding` and `:leap_second`, and are refused without them where they are not exact.
+  Refusals are `Sidereon.GNSS.Time.ConversionError`.
+- `Sidereon.GNSS.Time.time_scales_at/2` gives the time scales of any stated time, with own
+  tables and a rule for UT1, and `Sidereon.EOP.TimeScales.julian_date/2` the Julian date in
+  UT1, TT, TDB, TCG or TCB. `check_ut1_coverage/2` checks a date against the UT1 table
+  before a computation.
+- `Sidereon.GNSS.Time` converts between TT and TCG and between TDB and TCB, adds and
+  subtracts Julian dates in two parts, gives the calendar time of a Julian date, a Julian
+  day number or seconds since J2000, and tells with `label_states_time?/3` whether an epoch
+  label states an instant.
+- `Sidereon.Coordinates.rotation_matrix/4` gives the rotations between GCRS, ITRS and the
+  mean and true equator of date, and `convert_position/5` converts between GCRS and ITRS,
+  with a stated pole and rule for UT1 and at any stated time. `gcrs_to_teme/3`,
+  `sidereal_time/2`, `mean_sidereal_time_at_j2000_seconds/1` and `itrs_to_topocentric/2`
+  are new too.
+- `Sidereon.Iers2010EarthOrientationProvider.EarthOrientationHandle.at/2` gives an
+  orientation without a provider. A handle also converts positions and states in kilometres
+  in both directions, and gives its matrices, pole and time scales.
+- `Sidereon.Bodies` finds the instants at which the Sun crosses an elevation and gives its
+  elevation. `apparent_geocentric/4` and `apparent_topocentric/5` give the apparent place of
+  a body from the built-in series or a kernel.
+- `:validity` of `sun_az_el/3`, `moon_az_el/3` and `moon_illumination/3` of
+  `Sidereon.Bodies` and of the functions of `Sidereon.Astro.Observe` states what happens
+  outside the UT1 table. `sun_elevation_deg_with_validity/3`,
+  `moon_elevation_deg_with_validity/3`, `find_sun_elevation_crossings_with_validity/4`,
+  `find_moon_elevation_crossings_with_validity/4`, `find_moon_transits_with_validity/4` and
+  `Sidereon.Astro.Almanac.meridian_transits_with_validity/5` take it for a number and for
+  events.
+- `Sidereon.Astro.Almanac.moon_phase_deg/2` gives the phase angle of the Moon at a UTC time,
+  and `ecliptic_position/3` the ecliptic longitude and latitude of a position.
+- `:polar_motion` of `Sidereon.sun_moon_ecef/2` states the pole.
+- `Sidereon.FrameCatalog.parameters_at/3` gives the parameters of a transformation at an
+  epoch.
+- `Sidereon.Ephemeris.Kernels` searches several kernels in their load order.
+  `Sidereon.Ephemeris.state/5` answers in a stated inertial frame, `file_record/1` and
+  `read_directory/1` give the file record, `evaluate_segment/4` evaluates one stated
+  segment, and `inertial_frame_name/1` and `inertial_frame_rotation/2` describe the built-in
+  frames.
 
 ### Changed
 
@@ -316,6 +357,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `residuals_m` of `Sidereon.GNSS.PrecisePositioning.solve_float/4` has the ambiguity as its
   key, as `ambiguities_m` does. This is the satellite, unless an observation states another
   `:ambiguity_id`: then read the residual under that name.
+- The functions of `Sidereon.GNSS.Time` refuse a month or a day that the calendar does not
+  have, such as 2021-02-29. They counted on from the end of the month or the year. Those that
+  take an epoch return `{:error, {:value_out_of_range, field, value}}`, `leap_seconds/3`,
+  `gps_utc_offset_s/3` and `tai_utc_offset_s/3` `{:error, {:invalid_input, field}}`, and
+  `leap_seconds_batch/1` `{:error, {:invalid_date, index}}` with the place in the list.
+  `second_of_day/1` reads no date.
 - `try_position_optional_clock_selected_at_j2000_s/4` of `Sidereon.GNSS.EphemerisSource` and of
   the sources returns `{:error, {:bad_sat_id, id}}` for a malformed satellite. It returned a
   text.
@@ -474,6 +521,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the old one.
 - A malformed `:process_noise` of `Sidereon.Propagator.propagate_covariance/4` and
   `Sidereon.Covariance` returns `{:error, {:invalid_option, :process_noise}}`. It raised.
+- The results of `sun_az_el/2`, `moon_az_el/2` and `moon_illumination/2` of `Sidereon.Bodies`
+  and the observations of `Sidereon.Astro.Observe` have `:degraded` in addition: `nil`, or
+  the side of the UT1 table they depart from. A comparison with a whole map has to name it.
+- An instant outside the UT1 table gives `{:error, {:ut1_outside_coverage, side}}` in
+  `Sidereon.Bodies`, where it gave `{:error, :invalid_input}`, and in
+  `Sidereon.Astro.Observe` and `Sidereon.Astro.Almanac.meridian_transits/5`, where it gave a
+  text. Match the tuple, or state `validity: :permissive` to compute with the long-term UT1
+  there.
 
 ### Removed
 

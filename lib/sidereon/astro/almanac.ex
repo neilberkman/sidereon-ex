@@ -8,7 +8,9 @@ defmodule Sidereon.Astro.Almanac do
 
   use Sidereon.Validation.OptionKeys
 
+  alias Sidereon.Coordinates
   alias Sidereon.CoreDefaults
+  alias Sidereon.EOP
   alias Sidereon.Ephemeris
   alias Sidereon.NIF
   alias Sidereon.NifCall
@@ -78,29 +80,86 @@ defmodule Sidereon.Astro.Almanac do
   def planetary_events!(kernel, planet, kind, window, opts \\ []),
     do: bang(planetary_events(kernel, planet, kind, window, opts))
 
-  @doc "Find upper and lower meridian transits."
+  @doc """
+  Find upper and lower meridian transits.
+
+  A window that reaches beyond the UT1 table is refused with
+  `{:error, {:ut1_outside_coverage, side}}`; see `meridian_transits_with_validity/5`.
+  """
   def meridian_transits(body, station, window, opts \\ []),
     do: meridian_transits(:analytic, body, station, window, opts)
 
   @option_keys [:step_seconds, :time_tolerance_seconds]
-  def meridian_transits(:analytic, body, station, {start_time, end_time}, opts) do
-    {lat, lon, alt} = station_parts(station)
-
-    call_events(
-      :almanac_meridian_transits_analytic,
-      [name(body), lat, lon, alt, UtcDateTime.to_nif_tuple(start_time), UtcDateTime.to_nif_tuple(end_time)],
-      opts
-    )
+  def meridian_transits(source, body, station, window, opts) do
+    with {:ok, %{events: events}} <- meridian_transits_with_validity(source, body, station, window, opts),
+         do: {:ok, events}
   end
 
-  def meridian_transits(%Ephemeris{handle: handle}, body, station, {start_time, end_time}, opts) do
-    {lat, lon, alt} = station_parts(station)
+  @doc """
+  `meridian_transits/5` with the option `:validity` in addition: `:strict` (default), or
+  `:permissive` to use the long-term UT1 outside the UT1 table. `source` is
+  `:analytic` or a kernel. Returns `{:ok, %{events: events, degraded: side}}`.
+  """
+  @spec meridian_transits_with_validity(
+          :analytic | Ephemeris.t(),
+          atom() | String.t(),
+          term(),
+          {time(), time()},
+          keyword()
+        ) ::
+          {:ok, %{events: [map()], degraded: :before_coverage | :after_coverage | nil}} | {:error, term()}
+  @option_keys [:step_seconds, :time_tolerance_seconds, :validity]
+  def meridian_transits_with_validity(source, body, station, {start_time, end_time}, opts \\ []) do
+    with {:ok, kernel} <- kernel(source),
+         {:ok, validity} <- EOP.validity_option(opts),
+         {:ok, {rows, side}} <-
+           NIF.almanac_meridian_transits(
+             kernel,
+             name(body),
+             station_parts(station),
+             UtcDateTime.to_nif_tuple(start_time),
+             UtcDateTime.to_nif_tuple(end_time),
+             Keyword.get(opts, :step_seconds, CoreDefaults.get(:event_search, :transit_step_seconds)) / 1.0,
+             Keyword.get(opts, :time_tolerance_seconds, default_tolerance()) / 1.0,
+             validity
+           ),
+         do: {:ok, %{events: Enum.map(rows, &event_row/1), degraded: side}}
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :almanac_meridian_transits)
+  end
 
-    call_events(
-      :almanac_meridian_transits_spk,
-      [handle, name(body), lat, lon, alt, UtcDateTime.to_nif_tuple(start_time), UtcDateTime.to_nif_tuple(end_time)],
-      opts
-    )
+  defp kernel(:analytic), do: {:ok, nil}
+  defp kernel(%Ephemeris{handle: handle}), do: {:ok, handle}
+  defp kernel(_other), do: {:error, :invalid_source}
+
+  @doc """
+  The Moon phase angle at a UTC instant in degrees, the longitude of the Moon less that of
+  the Sun: 0 is new, 180 full. `source` is `:analytic` or a kernel; see `moon_phase_deg_jd/3`
+  for a Julian date.
+  """
+  @spec moon_phase_deg(:analytic | Ephemeris.t(), time()) :: {:ok, float()} | {:error, term()}
+  def moon_phase_deg(source \\ :analytic, time) do
+    with {:ok, kernel} <- kernel(source), do: NIF.almanac_moon_phase_deg(kernel, UtcDateTime.to_nif_tuple(time))
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :almanac_moon_phase_deg)
+  end
+
+  @doc """
+  The geocentric ecliptic longitude and latitude of date, in degrees, of a position in metres
+  on the true equator and equinox of date.
+
+  `time` is what `Sidereon.Coordinates.rotation_matrix/4` takes, and `:validity` its option.
+  Returns `{:ok, %{longitude_deg: angle, latitude_deg: angle, degraded: side}}`.
+  """
+  @spec ecliptic_position(Sidereon.vec3(), Coordinates.frame_time(), keyword()) ::
+          {:ok, %{longitude_deg: float(), latitude_deg: float(), degraded: :before_coverage | :after_coverage | nil}}
+          | {:error, term()}
+  @option_keys [:validity]
+  def ecliptic_position(position_m, time, opts \\ []) do
+    with {:ok, position} <- Numbers.finite_vec3(position_m, on_error: fn _ -> {:invalid_input, :position_m} end),
+         {:ok, scales, _pole, validity} <- Coordinates.frame_inputs(time, opts),
+         {:ok, {{longitude, latitude}, side}} <- NIF.almanac_geocentric_ecliptic(scales, position, validity),
+         do: {:ok, %{longitude_deg: longitude, latitude_deg: latitude, degraded: side}}
   end
 
   def meridian_transits!(body, station, window, opts \\ []), do: bang(meridian_transits(body, station, window, opts))
@@ -265,7 +324,7 @@ defmodule Sidereon.Astro.Almanac do
   defp call_jd_events(nif, prefix_args, scale, window, opts) do
     with {:ok, scale_term} <- validate_jd_scale(scale),
          {:ok, {start_term, end_term}} <- validate_jd_window(window),
-         {:ok, step, tol} <- validate_jd_event_opts(nif, opts) do
+         {:ok, step, tol} <- validate_jd_event_opts(opts) do
       case apply(NIF, nif, prefix_args ++ [scale_term, start_term, end_term, step, tol]) do
         {:ok, rows} -> {:ok, Enum.map(rows, &jd_event_row/1)}
         {:error, _} = err -> err
@@ -304,7 +363,7 @@ defmodule Sidereon.Astro.Almanac do
 
   defp validate_split_jd(_other), do: {:error, "expected split Julian date tuple {jd_whole, fraction}"}
 
-  defp validate_jd_event_opts(nif, opts) do
+  defp validate_jd_event_opts(opts) do
     with {:ok, opts} <-
            Options.validate(opts,
              allowed: @allowed_jd_event_options,
@@ -316,7 +375,7 @@ defmodule Sidereon.Astro.Almanac do
              end
            ),
          {:ok, step} <-
-           Numbers.finite_float(Keyword.get(opts, :step_seconds, default_step(nif)),
+           Numbers.finite_float(Keyword.get(opts, :step_seconds, default_step()),
              on_error: fn _ -> {:invalid_option, :step_seconds} end
            ),
          {:ok, tol} <-
@@ -330,7 +389,7 @@ defmodule Sidereon.Astro.Almanac do
   defp jd_event_row(%{kind: kind} = row), do: Map.put(row, :kind, kind_atom(kind))
 
   defp call_events(nif, args, opts) do
-    step = Keyword.get(opts, :step_seconds, default_step(nif)) / 1.0
+    step = Keyword.get(opts, :step_seconds, default_step()) / 1.0
     tol = Keyword.get(opts, :time_tolerance_seconds, default_tolerance()) / 1.0
 
     case apply(NIF, nif, args ++ [step, tol]) do
@@ -341,10 +400,7 @@ defmodule Sidereon.Astro.Almanac do
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, nif)
   end
 
-  defp default_step(nif) when nif in [:almanac_meridian_transits_analytic, :almanac_meridian_transits_spk],
-    do: CoreDefaults.get(:event_search, :transit_step_seconds)
-
-  defp default_step(_nif), do: CoreDefaults.get(:event_search, :step_seconds)
+  defp default_step, do: CoreDefaults.get(:event_search, :step_seconds)
 
   defp default_tolerance, do: CoreDefaults.get(:event_search, :time_tolerance_seconds)
 

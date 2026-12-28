@@ -2,8 +2,10 @@ defmodule Sidereon.OptionKeysTest do
   use ExUnit.Case, async: true
 
   alias Sidereon.Astro.Relative.State
+  alias Sidereon.Coordinates
   alias Sidereon.Drag
   alias Sidereon.EOP
+  alias Sidereon.Ephemeris
   alias Sidereon.Estimation.TrackFilter
   alias Sidereon.Estimation.TrackFilterConfig
   alias Sidereon.GeodeticTimeSeries
@@ -24,6 +26,7 @@ defmodule Sidereon.OptionKeysTest do
   alias Sidereon.GNSS.SBAS
   alias Sidereon.GNSS.SP3
   alias Sidereon.GNSS.SSR
+  alias Sidereon.GNSS.Time.Instant
   alias Sidereon.OptionProbe
   alias Sidereon.OrbitDetermination
   alias Sidereon.Propagator.Analytic
@@ -412,6 +415,8 @@ defmodule Sidereon.OptionKeysTest do
       covariance_diagonal: List.duplicate(1.0, 15)
     }
 
+    kernel = Ephemeris.load!(Path.join(@fixtures, "spk/galileo_type1.bsp"))
+    {:ok, kernels} = Ephemeris.Kernels.new([kernel])
     sensor = Fusion.filter_config(:mems)
     {:ok, filter} = Fusion.new(inertial, sensor)
     {:ok, filter_bytes} = Fusion.encode_state(filter)
@@ -509,6 +514,13 @@ defmodule Sidereon.OptionKeysTest do
       {MmapTerrain, "orthometric_height_m"} => [mapped, -106.5, 36.5],
       {MmapTerrain, "ellipsoidal_height_m"} => [mapped, -106.5, 36.5],
       {MmapTerrain, "height_batch"} => [mapped, [{-106.5, 36.5}]],
+      {Coordinates, "rotation_matrix"} => [:gcrs, :itrs, epoch],
+      {Coordinates, "convert_position"} => [{7000.0, 0.0, 0.0}, :gcrs, :itrs, epoch],
+      {Ephemeris, "state"} => [kernel, 1, 0, 0.0],
+      {Ephemeris.Kernels, "state"} => [kernels, 1, 0, 0.0],
+      {Instant, "to_utc_unix"} => [epoch, :second],
+      {Instant, "to_unix"} => [epoch, :second],
+      {Instant, "to_whole_j2000_seconds"} => [epoch],
       {Tides, "station_displacement"} => [observer, epoch],
       {Tides, "station_tide_displacement"} => [observer, epoch],
       {Tides, "station_displacement_with_validity"} => [observer, epoch, :strict],

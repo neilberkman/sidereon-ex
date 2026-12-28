@@ -15,8 +15,10 @@
 //! what lets spacecraft / minor-planet kernels (e.g. 433 Eros, code 20000433) be
 //! queried in addition to the planetary bodies in DE-series kernels.
 
-use rustler::{Encoder, Env, NifResult, ResourceArc, Term};
-use sidereon_core::astro::spk::{Spk, SpkError, SpkSegmentDescriptor, SpkState};
+use rustler::{Atom, Encoder, Env, NifResult, ResourceArc, Term};
+use sidereon_core::astro::spk::{
+    self, DafByteOrder, DafFileRecord, Spk, SpkError, SpkKernels, SpkSegmentDescriptor, SpkState,
+};
 
 mod atoms {
     rustler::atoms! {
@@ -24,7 +26,10 @@ mod atoms {
         error,
         unknown_body,
         no_segment_path,
-        non_inertial_frame_rotation
+        non_inertial_frame_rotation,
+        little_endian,
+        big_endian,
+        unsupported_segment_type
     }
 }
 
@@ -56,6 +61,20 @@ struct SpkSegmentFields {
 }
 
 impl SpkSegmentFields {
+    fn into_descriptor(self) -> SpkSegmentDescriptor {
+        SpkSegmentDescriptor {
+            name: self.name,
+            start_et: self.start_et,
+            stop_et: self.stop_et,
+            target: self.target,
+            center: self.center,
+            frame: self.frame,
+            data_type: self.data_type,
+            start_address: self.start_address,
+            end_address: self.end_address,
+        }
+    }
+
     fn from_descriptor(descriptor: &SpkSegmentDescriptor) -> Self {
         Self {
             name: descriptor.name.clone(),
@@ -165,4 +184,174 @@ fn spk_state<'a>(
         Ok(state) => (atoms::ok(), SpkStateFields::from_state(state)).encode(env),
         Err(error) => encode_spk_error(env, error),
     })
+}
+
+/// The record at the start of a DAF file.
+#[derive(Debug, Clone, rustler::NifMap)]
+#[rustler(encode)]
+struct FileRecordFields {
+    id_word: String,
+    file_type: String,
+    double_components: i32,
+    integer_components: i32,
+    internal_name: String,
+    forward_record: i32,
+    backward_record: i32,
+    free_address: i32,
+    byte_order: Atom,
+    binary_format: String,
+}
+
+impl From<&DafFileRecord> for FileRecordFields {
+    fn from(record: &DafFileRecord) -> Self {
+        Self {
+            id_word: record.id_word.clone(),
+            file_type: record.file_type.clone(),
+            double_components: record.double_components,
+            integer_components: record.integer_components,
+            internal_name: record.internal_name.clone(),
+            forward_record: record.forward_record,
+            backward_record: record.backward_record,
+            free_address: record.free_address,
+            byte_order: match record.byte_order {
+                DafByteOrder::LittleEndian => atoms::little_endian(),
+                DafByteOrder::BigEndian => atoms::big_endian(),
+            },
+            binary_format: record.binary_format.clone(),
+        }
+    }
+}
+
+#[rustler::nif]
+fn spk_file_record(handle: ResourceArc<SpkResource>) -> FileRecordFields {
+    handle.spk.file_record().into()
+}
+
+/// The record and the segments of a file whose bytes stay with the caller.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn spk_directory<'a>(env: Env<'a>, bytes: rustler::Binary<'a>) -> Term<'a> {
+    match spk::parse_daf_spk(bytes.as_slice()) {
+        Ok(directory) => {
+            let segments: Vec<SpkSegmentFields> = directory
+                .segments
+                .iter()
+                .map(SpkSegmentFields::from_descriptor)
+                .collect();
+            let record = FileRecordFields::from(&directory.file_record);
+            (atoms::ok(), (record, segments)).encode(env)
+        }
+        Err(error) => (atoms::error(), error.to_string()).encode(env),
+    }
+}
+
+/// One segment of the bytes, evaluated by its data type.
+#[rustler::nif]
+fn spk_segment_state<'a>(
+    env: Env<'a>,
+    bytes: rustler::Binary<'a>,
+    byte_order: Atom,
+    segment: SpkSegmentFields,
+    et: f64,
+) -> Term<'a> {
+    let order = if byte_order == atoms::big_endian() {
+        DafByteOrder::BigEndian
+    } else {
+        DafByteOrder::LittleEndian
+    };
+    let evaluate = match segment.data_type {
+        1 => spk::evaluate_type1_state,
+        2 => spk::evaluate_type2_state,
+        3 => spk::evaluate_type3_state,
+        5 => spk::evaluate_type5_state,
+        8 => spk::evaluate_type8_state,
+        9 => spk::evaluate_type9_state,
+        12 => spk::evaluate_type12_state,
+        13 => spk::evaluate_type13_state,
+        14 => spk::evaluate_type14_state,
+        15 => spk::evaluate_type15_state,
+        17 => spk::evaluate_type17_state,
+        18 => spk::evaluate_type18_state,
+        19 => spk::evaluate_type19_state,
+        21 => spk::evaluate_type21_state,
+        other => {
+            return (atoms::error(), (atoms::unsupported_segment_type(), other)).encode(env);
+        }
+    };
+    match evaluate(bytes.as_slice(), order, &segment.into_descriptor(), et) {
+        Ok(state) => {
+            let ([px, py, pz], [vx, vy, vz]) = (state.position_km, state.velocity_km_s);
+            (atoms::ok(), ((px, py, pz), (vx, vy, vz))).encode(env)
+        }
+        Err(error) => encode_spk_error(env, error),
+    }
+}
+
+#[rustler::nif]
+fn spk_state_in_frame(
+    env: Env<'_>,
+    handle: ResourceArc<SpkResource>,
+    target: i32,
+    center: i32,
+    et: f64,
+    frame: i32,
+) -> Term<'_> {
+    encode_state(
+        env,
+        handle.spk.spk_state_in_frame(target, center, et, frame),
+    )
+}
+
+fn encode_state(env: Env<'_>, state: Result<SpkState, SpkError>) -> Term<'_> {
+    match state {
+        Ok(state) => (atoms::ok(), SpkStateFields::from_state(state)).encode(env),
+        Err(error) => encode_spk_error(env, error),
+    }
+}
+
+/// Kernels in their load order. The set holds a copy of each of them.
+pub struct SpkKernelsResource {
+    kernels: SpkKernels,
+}
+
+#[rustler::resource_impl]
+impl rustler::Resource for SpkKernelsResource {}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn spk_kernels_new(handles: Vec<ResourceArc<SpkResource>>) -> ResourceArc<SpkKernelsResource> {
+    let mut kernels = SpkKernels::new();
+    for handle in handles {
+        kernels.push(handle.spk.clone());
+    }
+    ResourceArc::new(SpkKernelsResource { kernels })
+}
+
+#[rustler::nif]
+fn spk_kernels_state(
+    env: Env<'_>,
+    handle: ResourceArc<SpkKernelsResource>,
+    target: i32,
+    center: i32,
+    et: f64,
+    frame: Option<i32>,
+) -> Term<'_> {
+    encode_state(
+        env,
+        match frame {
+            Some(frame) => handle.kernels.spk_state_in_frame(target, center, et, frame),
+            None => handle.kernels.spk_state(target, center, et),
+        },
+    )
+}
+
+#[rustler::nif]
+fn spk_inertial_frame_name(frame: i32) -> Option<&'static str> {
+    spk::inertial_frame_name(frame)
+}
+
+#[rustler::nif]
+fn spk_inertial_frame_rotation(env: Env<'_>, from: i32, to: i32) -> Term<'_> {
+    match spk::inertial_frame_rotation(from, to) {
+        Ok(matrix) => (atoms::ok(), matrix.map(crate::vector_tuple).to_vec()).encode(env),
+        Err(error) => encode_spk_error(env, error),
+    }
 }

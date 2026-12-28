@@ -2,7 +2,9 @@ defmodule Sidereon.Iers2010EarthOrientationProvider do
   @moduledoc "IERS 2010 Earth orientation from daily EOP samples and subdaily corrections."
 
   alias Sidereon.EOP
+  alias Sidereon.EOP.TimeScales
   alias Sidereon.NIF
+  alias Sidereon.Validation.Numbers
   alias Sidereon.Validation.Terms
 
   @enforce_keys [:handle]
@@ -63,10 +65,22 @@ defmodule Sidereon.Iers2010EarthOrientationProvider do
           }
   end
 
+  defmodule FrameTransformError do
+    @moduledoc "An orientation evaluation refusal with its details."
+    defstruct [:kind, :detail, :message]
+    @type t :: %__MODULE__{kind: atom(), detail: map(), message: String.t()}
+
+    defimpl String.Chars do
+      def to_string(error), do: error.message
+    end
+  end
+
   defmodule EarthOrientationHandle do
     @moduledoc "An evaluated Earth orientation for position transforms. Use `equal?/2` to compare its value."
 
-    alias Sidereon.EOP
+    use Sidereon.Validation.OptionKeys
+
+    alias Sidereon.Coordinates
     alias Sidereon.Iers2010EarthOrientationProvider.EarthOrientation
     alias Sidereon.Iers2010EarthOrientationProvider.FrameTransformError
     alias Sidereon.NIF
@@ -93,16 +107,87 @@ defmodule Sidereon.Iers2010EarthOrientationProvider do
         {:error, details} -> {:error, struct!(FrameTransformError, details)}
       end
     end
-  end
 
-  defmodule FrameTransformError do
-    @moduledoc "An orientation evaluation refusal with its details."
-    defstruct [:kind, :detail, :message]
-    @type t :: %__MODULE__{kind: atom(), detail: map(), message: String.t()}
+    @doc """
+    The orientation at an instant without a provider: from the UT1 of its time scales and a
+    stated pole.
 
-    defimpl String.Chars do
-      def to_string(error), do: error.message
+    `time` and the options `:polar_motion` and `:validity` are those of
+    `Sidereon.Coordinates.rotation_matrix/4`. A departure from the UT1 table is in the
+    `ut1_degraded` of `orientation/1`.
+    """
+    @spec at(Coordinates.frame_time(), keyword()) :: {:ok, t()} | {:error, Coordinates.frame_error()}
+    @option_keys [:polar_motion, :validity]
+    def at(time, opts \\ []) do
+      with {:ok, scales, pole, validity} <- Coordinates.frame_inputs(time, opts),
+           {:ok, handle} <- result(NIF.earth_orientation_at(scales, pole, validity)),
+           do: {:ok, %__MODULE__{handle: handle}}
     end
+
+    @doc "The matrices, their rates, the quaternion and the rotation vector."
+    @spec orientation(t()) :: EarthOrientation.t()
+    def orientation(%__MODULE__{handle: handle}),
+      do: struct!(EarthOrientation, elem(NIF.earth_orientation_describe(handle), 0))
+
+    @doc "The pole `{xp_rad, yp_rad}` of the orientation."
+    @spec polar_motion(t()) :: {float(), float()}
+    def polar_motion(%__MODULE__{handle: handle}), do: elem(NIF.earth_orientation_describe(handle), 1)
+
+    @doc "The time scales of the orientation."
+    @spec time_scales(t()) :: TimeScales.t()
+    def time_scales(%__MODULE__{handle: handle}),
+      do: struct!(TimeScales, elem(NIF.earth_orientation_describe(handle), 2))
+
+    @doc "Transform a position in kilometres from GCRF to ITRF."
+    @spec gcrf_to_itrf_position_km(t(), {number(), number(), number()}) ::
+            {:ok, EarthOrientation.vector()} | {:error, FrameTransformError.t()}
+    def gcrf_to_itrf_position_km(%__MODULE__{handle: handle}, position), do: position(handle, true, position)
+
+    @doc "Transform a position in kilometres from ITRF to GCRF."
+    @spec itrf_to_gcrf_position_km(t(), {number(), number(), number()}) ::
+            {:ok, EarthOrientation.vector()} | {:error, FrameTransformError.t()}
+    def itrf_to_gcrf_position_km(%__MODULE__{handle: handle}, position), do: position(handle, false, position)
+
+    @doc """
+    Transform a position in kilometres and a velocity in kilometres per second from GCRF to
+    ITRF, with the rotation of the Earth in the velocity.
+    """
+    @spec gcrf_to_itrf_state_km(t(), {number(), number(), number()}, {number(), number(), number()}) ::
+            {:ok, {EarthOrientation.vector(), EarthOrientation.vector()}} | {:error, FrameTransformError.t()}
+    def gcrf_to_itrf_state_km(%__MODULE__{handle: handle}, position, velocity),
+      do: state(handle, true, position, velocity)
+
+    @doc "The inverse of `gcrf_to_itrf_state_km/3`."
+    @spec itrf_to_gcrf_state_km(t(), {number(), number(), number()}, {number(), number(), number()}) ::
+            {:ok, {EarthOrientation.vector(), EarthOrientation.vector()}} | {:error, FrameTransformError.t()}
+    def itrf_to_gcrf_state_km(%__MODULE__{handle: handle}, position, velocity),
+      do: state(handle, false, position, velocity)
+
+    defp position(handle, to_itrf, position) do
+      with {:ok, position} <- vector(position, "position_km"),
+           do: NIF.earth_orientation_position_km(handle, to_itrf, position) |> result()
+    end
+
+    defp state(handle, to_itrf, position, velocity) do
+      with {:ok, position} <- vector(position, "position_km"),
+           {:ok, velocity} <- vector(velocity, "velocity_km_s"),
+           do: NIF.earth_orientation_state_km(handle, to_itrf, position, velocity) |> result()
+    end
+
+    defp vector(value, field) do
+      Numbers.finite_vec3(value,
+        on_error: fn _ ->
+          %FrameTransformError{
+            kind: :invalid_input,
+            detail: %{field: field, reason: "must be a finite 3-tuple"},
+            message: "#{field} must be a finite 3-tuple"
+          }
+        end
+      )
+    end
+
+    defp result({:ok, _} = result), do: result
+    defp result({:error, details}), do: {:error, struct!(FrameTransformError, details)}
   end
 
   @doc "Build a strict provider from daily samples in increasing MJD order."

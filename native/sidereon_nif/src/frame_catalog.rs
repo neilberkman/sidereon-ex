@@ -519,6 +519,26 @@ fn frame_catalog_entry<'a>(env: Env<'a>, from_frame: String, to_frame: String) -
 }
 
 #[rustler::nif]
+fn frame_catalog_parameters_at(
+    env: Env<'_>,
+    from_frame: String,
+    to_frame: String,
+    epoch_year: f64,
+) -> Term<'_> {
+    let (from, to) = match (decode_frame(from_frame), decode_frame(to_frame)) {
+        (Ok(from), Ok(to)) => (from, to),
+        (Err(atom), _) | (_, Err(atom)) => return (atoms::error(), atom).encode(env),
+    };
+    let parameters = core_catalog_entry(from, to)
+        .ok_or(FrameCatalogError::NoCatalogPath { from, to })
+        .and_then(|entry| entry.parameters_at(epoch_year));
+    match parameters {
+        Ok(parameters) => (atoms::ok(), self::parameters(parameters)).encode(env),
+        Err(error) => (atoms::error(), error_term(error)).encode(env),
+    }
+}
+
+#[rustler::nif]
 fn frame_catalog_propagate_position<'a>(
     env: Env<'a>,
     position_m: Vec3,

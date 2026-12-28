@@ -4,18 +4,24 @@ defmodule Sidereon.Astro.Observe do
 
   This wraps the core observer pipeline for analytic Sun/Moon targets, SPK body
   targets, and caller-supplied barycentric states.
+
+  Every function takes `:validity`: `:strict` (default) refuses an instant outside the UT1
+  table with `{:error, {:ut1_outside_coverage, side}}`, and `:permissive` uses the
+  long-term UT1 there. `:degraded` of the observation is the side of the table it departs
+  from, or `nil`.
   """
 
   use Sidereon.Validation.OptionKeys
 
   alias Sidereon.CoreDefaults
+  alias Sidereon.EOP
   alias Sidereon.Ephemeris
   alias Sidereon.NIF
   alias Sidereon.NifCall
   alias Sidereon.UtcDateTime
   alias Sidereon.Validation.OptionKeys
 
-  @observe_keys [:aberration, :deflection, :polar_motion, :refraction]
+  @observe_keys [:aberration, :deflection, :polar_motion, :refraction, :validity]
 
   @type station ::
           {number(), number(), number()} | %{latitude_deg: number(), longitude_deg: number(), altitude_km: number()}
@@ -35,8 +41,9 @@ defmodule Sidereon.Astro.Observe do
   def observe(station, time, target, opts \\ []) when target in [:sun, :moon, "sun", "moon"] do
     {lat, lon, alt} = station_parts(station)
 
-    with :ok <- OptionKeys.idle(opts, [:polar_motion], :unsupported_option) do
-      NIF.observe_analytic(lat, lon, alt, UtcDateTime.to_nif_tuple(time), target_name(target), options(opts))
+    with :ok <- OptionKeys.idle(opts, [:polar_motion], :unsupported_option),
+         {:ok, validity} <- EOP.validity_option(opts) do
+      NIF.observe_analytic(lat, lon, alt, UtcDateTime.to_nif_tuple(time), target_name(target), options(opts), validity)
       |> normalize()
     end
   rescue
@@ -48,18 +55,32 @@ defmodule Sidereon.Astro.Observe do
   def observe_spk_body(%Ephemeris{handle: handle}, station, time, body, opts \\ []) do
     {lat, lon, alt} = station_parts(station)
 
-    NIF.observe_spk_body_full(handle, lat, lon, alt, UtcDateTime.to_nif_tuple(time), body_code(body), options(opts))
-    |> normalize()
+    with {:ok, validity} <- EOP.validity_option(opts) do
+      NIF.observe_spk_body_full(
+        handle,
+        lat,
+        lon,
+        alt,
+        UtcDateTime.to_nif_tuple(time),
+        body_code(body),
+        options(opts),
+        validity
+      )
+      |> normalize()
+    end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :observe_spk_body_full)
   end
 
-  @doc "Observe an SPK body with core default observation options."
-  def observe_spk_body_default(%Ephemeris{handle: handle}, station, time, body) do
+  @doc "Observe an SPK body with core default observation options. The only option is `:validity`."
+  @option_keys [:validity]
+  def observe_spk_body_default(%Ephemeris{handle: handle}, station, time, body, opts \\ []) do
     {lat, lon, alt} = station_parts(station)
 
-    NIF.observe_spk_body_default(handle, lat, lon, alt, UtcDateTime.to_nif_tuple(time), body_code(body))
-    |> normalize()
+    with {:ok, validity} <- EOP.validity_option(opts) do
+      NIF.observe_spk_body_default(handle, lat, lon, alt, UtcDateTime.to_nif_tuple(time), body_code(body), validity)
+      |> normalize()
+    end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :observe_spk_body_default)
   end
@@ -69,17 +90,20 @@ defmodule Sidereon.Astro.Observe do
   def observe_barycentric_state(%Ephemeris{handle: handle}, station, time, position_km, velocity_km_s, opts \\ []) do
     {lat, lon, alt} = station_parts(station)
 
-    NIF.observe_barycentric_state(
-      handle,
-      lat,
-      lon,
-      alt,
-      UtcDateTime.to_nif_tuple(time),
-      vec3(position_km),
-      vec3(velocity_km_s),
-      options(opts)
-    )
-    |> normalize()
+    with {:ok, validity} <- EOP.validity_option(opts) do
+      NIF.observe_barycentric_state(
+        handle,
+        lat,
+        lon,
+        alt,
+        UtcDateTime.to_nif_tuple(time),
+        vec3(position_km),
+        vec3(velocity_km_s),
+        options(opts),
+        validity
+      )
+      |> normalize()
+    end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :observe_barycentric_state)
   end
@@ -89,8 +113,8 @@ defmodule Sidereon.Astro.Observe do
   def observe_spk_body!(kernel, station, time, body, opts \\ []),
     do: bang(observe_spk_body(kernel, station, time, body, opts))
 
-  def observe_spk_body_default!(kernel, station, time, body),
-    do: bang(observe_spk_body_default(kernel, station, time, body))
+  def observe_spk_body_default!(kernel, station, time, body, opts \\ []),
+    do: bang(observe_spk_body_default(kernel, station, time, body, opts))
 
   def observe_barycentric_state!(kernel, station, time, position_km, velocity_km_s, opts \\ []),
     do: bang(observe_barycentric_state(kernel, station, time, position_km, velocity_km_s, opts))
