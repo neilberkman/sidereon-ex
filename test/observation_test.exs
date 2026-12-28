@@ -40,6 +40,14 @@ defmodule Sidereon.ObservationTest do
     assert_in_delta farther, 1.505149978319906, 1.0e-9
   end
 
+  test "the range of a standard magnitude is 1000 km unless it is stated" do
+    call = &Observation.satellite_visual_magnitude/3
+    assert call.(1000.0, 0.0, 4.5) == {:ok, 4.5}
+    assert call.(1700.0, 60.0, 4.5) == Observation.satellite_visual_magnitude(1700.0, 60.0, 4.5, 1000.0)
+    assert call.(1700.0, 60.0, 4.5) == Observation.satellite_visual_magnitude(1700.0, 60.0, 4.5, nil)
+    refute call.(1700.0, 60.0, 4.5) == Observation.satellite_visual_magnitude(1700.0, 60.0, 4.5, 500.0)
+  end
+
   test "satellite_visual_magnitude rejects a non-positive range" do
     assert {:error, _reason} = Observation.satellite_visual_magnitude(0.0, 0.0, 0.0, 1000.0)
   end

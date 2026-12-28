@@ -45,15 +45,17 @@ defmodule Sidereon.Atmosphere do
   ## Quick example
 
       position = %{latitude: 0.0, longitude: 0.0, altitude_km: 400.0}
-      {:ok, result} = Sidereon.Atmosphere.density(position, ~U[2024-06-20 12:00:00Z])
+      indices = [f107: 180.0, f107a: 160.0, ap: 15.0]
+      {:ok, result} = Sidereon.Atmosphere.density(position, ~U[2024-06-20 12:00:00Z], indices)
       result.density     # kg/m^3 (e.g., ~3e-12 at ISS altitude)
       result.temperature # K
 
   ## Solar/geomagnetic indices
 
-  The model depends on space weather conditions. Supply these via `:f107`,
-  `:f107a`, `:ap`, and optionally `:ap_array`. If omitted, moderate defaults
-  are used (F10.7 = F10.7A = 150.0, Ap = 4.0) in daily-`Ap` mode.
+  The model depends on space weather conditions. `:f107`, `:f107a` and `:ap` are
+  required, and `:ap_array` is optional: between quiet and active days the density at
+  400 km differs several times over. `moderate_indices/0` gives the values of
+  a moderate day for an estimate without a date.
 
   Values returned by `Sidereon.SpaceWeather.ap_array_at/2` or
   `Sidereon.SpaceWeather.ap_history_at_with_policy/3` can be passed directly as
@@ -65,6 +67,7 @@ defmodule Sidereon.Atmosphere do
         Sidereon.Atmosphere.density(position, datetime,
           f107: sw.f107,
           f107a: sw.f107a,
+          ap: sw.ap,
           ap_array: ap_array
         )
 
@@ -107,6 +110,15 @@ defmodule Sidereon.Atmosphere do
           | {:nif_error, term()}
 
   @doc """
+  The space weather indices of a moderate day: F10.7 and F10.7A of 150 and an Ap of 4.
+
+  They are no forecast and no mean of a date. State them where an estimate of the
+  density is enough.
+  """
+  @spec moderate_indices() :: [option()]
+  def moderate_indices, do: for(key <- [:f107, :f107a, :ap], do: {key, CoreDefaults.get(:space_weather, key)})
+
+  @doc """
   Compute atmospheric density and temperature at a given position and time.
 
   ## Parameters
@@ -115,10 +127,11 @@ defmodule Sidereon.Atmosphere do
       with `latitude` in `[-90, 90]` degrees and `altitude_km` in `[0, 1000]` km
     - `datetime` - observation time as `DateTime` or `{{y,m,d},{h,m,s}}` tuple
       (calendar date with day of year in `1..=366`)
-    - `opts` - keyword list of optional non-negative finite space weather indices:
-      - `:f107` - daily 10.7 cm solar radio flux (default 150.0)
-      - `:f107a` - 81-day average of F10.7 (default 150.0)
-      - `:ap` - daily geomagnetic Ap index (default 4.0)
+    - `opts` - keyword list of non-negative finite space weather indices. One of the
+      first three that is missing returns `{:error, {:missing_field, key}}`:
+      - `:f107` - daily 10.7 cm solar radio flux, required
+      - `:f107a` - 81-day average of F10.7, required
+      - `:ap` - daily geomagnetic Ap index, required
       - `:ap_array` - optional 7-element 3-hour geomagnetic Ap history list (as
         returned by `Sidereon.SpaceWeather.ap_array_at/2`) or
         `Sidereon.SpaceWeather.ApHistory` struct (as returned by
@@ -136,9 +149,10 @@ defmodule Sidereon.Atmosphere do
 
   ## Examples
 
-      # ISS altitude with default solar activity
+      # ISS altitude with moderate solar activity
       pos = %{latitude: 28.5, longitude: -80.6, altitude_km: 408.0}
-      {:ok, result} = Sidereon.Atmosphere.density(pos, ~U[2024-06-20 12:00:00Z])
+      moderate = Sidereon.Atmosphere.moderate_indices()
+      {:ok, result} = Sidereon.Atmosphere.density(pos, ~U[2024-06-20 12:00:00Z], moderate)
 
       # With explicit solar indices
       {:ok, result} = Sidereon.Atmosphere.density(pos, ~U[2024-06-20 12:00:00Z],
@@ -147,11 +161,9 @@ defmodule Sidereon.Atmosphere do
       # With 3-hour geomagnetic Ap history
       ap_history = [16.0, 17.0, 16.0, 15.0, 14.0, 9.5, 4.125]
       {:ok, result} = Sidereon.Atmosphere.density(pos, ~U[2024-06-20 12:00:00Z],
-        f107: 180.0, f107a: 160.0, ap_array: ap_history)
+        f107: 180.0, f107a: 160.0, ap: 16.0, ap_array: ap_history)
   """
   @spec density(term(), term(), [option()] | keyword()) :: {:ok, result()} | {:error, density_error()}
-  def density(position, datetime, opts \\ [])
-
   def density(position, datetime, opts) do
     with {:ok, %{latitude: lat, longitude: lon, altitude_km: alt}} <- validate_position(position),
          {:ok, %{year: year, doy: doy, seconds_of_day: seconds_of_day}} <-
@@ -270,9 +282,9 @@ defmodule Sidereon.Atmosphere do
   defp validate_options(opts) when is_list(opts) do
     if Keyword.keyword?(opts) do
       with {:ok, opts} <- stated_options(opts),
-           {:ok, f107} <- optional_number(opts, :f107, CoreDefaults.get(:space_weather, :f107)),
-           {:ok, f107a} <- optional_number(opts, :f107a, CoreDefaults.get(:space_weather, :f107a)),
-           {:ok, ap} <- optional_number(opts, :ap, CoreDefaults.get(:space_weather, :ap)),
+           {:ok, f107} <- required_index(opts, :f107),
+           {:ok, f107a} <- required_index(opts, :f107a),
+           {:ok, ap} <- required_index(opts, :ap),
            {:ok, ap_array} <- optional_ap_array(opts) do
         {:ok, %{f107: f107, f107a: f107a, ap: ap, ap_array: ap_array}}
       end
@@ -287,16 +299,13 @@ defmodule Sidereon.Atmosphere do
     with {:unknown, key} <- OptionKeys.only(opts, @allowed_options), do: {:error, {:invalid_option, key}}
   end
 
-  defp optional_number(opts, key, default) do
-    case Keyword.fetch(opts, key) do
-      {:ok, value} ->
-        case Numbers.finite_float(value, on_error: fn _ -> {:invalid_option, key} end) do
-          {:ok, float_value} when float_value >= 0.0 -> {:ok, float_value}
-          _ -> {:error, {:invalid_option, key}}
-        end
-
-      :error ->
-        {:ok, default}
+  defp required_index(opts, key) do
+    with {:ok, value} <- Keyword.fetch(opts, key),
+         {:ok, index} when index >= 0.0 <- Numbers.finite_float(value, on_error: fn _ -> :invalid end) do
+      {:ok, index}
+    else
+      :error -> {:error, {:missing_field, key}}
+      _invalid -> {:error, {:invalid_option, key}}
     end
   end
 

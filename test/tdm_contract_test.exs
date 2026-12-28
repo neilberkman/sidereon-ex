@@ -47,6 +47,13 @@ defmodule Sidereon.CCSDS.TDMContractTest do
   defp field(key, value), do: %Field{key: key, value: value}
 
   describe "positioned comments" do
+    test "a message without a stated version is written as the version of the writer" do
+      assert {:ok, tdm} = @tdm_annex |> File.read!() |> TDM.parse()
+      assert tdm.version == "2.0"
+      assert {:ok, encoded} = TDM.encode(%{tdm | version: nil})
+      assert encoded == elem(TDM.encode(tdm), 1)
+    end
+
     test "a conforming header comment keeps its place after the version through a write" do
       assert {:ok, tdm} = @tdm_annex |> File.read!() |> TDM.parse()
 

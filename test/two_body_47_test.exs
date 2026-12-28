@@ -127,7 +127,7 @@ defmodule Sidereon.TwoBody47Test do
       Enum.split_with(g["atmosphere"], fn [altitude, ap, expected] ->
         position = %{latitude: 60.0, longitude: -70.0, altitude_km: CoreGolden.f(altitude)}
 
-        result = Atmosphere.density(position, ~U[2024-06-20 08:03:20Z], ap: CoreGolden.f(ap))
+        result = Atmosphere.density(position, ~U[2024-06-20 08:03:20Z], f107: 150.0, f107a: 150.0, ap: CoreGolden.f(ap))
 
         if expected do
           assert {:ok, %{density: density, temperature: temperature}} = result

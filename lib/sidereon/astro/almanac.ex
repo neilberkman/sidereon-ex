@@ -8,6 +8,7 @@ defmodule Sidereon.Astro.Almanac do
 
   use Sidereon.Validation.OptionKeys
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.Ephemeris
   alias Sidereon.NIF
   alias Sidereon.NifCall
@@ -319,7 +320,7 @@ defmodule Sidereon.Astro.Almanac do
              on_error: fn _ -> {:invalid_option, :step_seconds} end
            ),
          {:ok, tol} <-
-           Numbers.finite_float(Keyword.get(opts, :time_tolerance_seconds, 1.0),
+           Numbers.finite_float(Keyword.get(opts, :time_tolerance_seconds, default_tolerance()),
              on_error: fn _ -> {:invalid_option, :time_tolerance_seconds} end
            ) do
       {:ok, step, tol}
@@ -330,7 +331,7 @@ defmodule Sidereon.Astro.Almanac do
 
   defp call_events(nif, args, opts) do
     step = Keyword.get(opts, :step_seconds, default_step(nif)) / 1.0
-    tol = Keyword.get(opts, :time_tolerance_seconds, 1.0) / 1.0
+    tol = Keyword.get(opts, :time_tolerance_seconds, default_tolerance()) / 1.0
 
     case apply(NIF, nif, args ++ [step, tol]) do
       {:ok, rows} -> {:ok, Enum.map(rows, &event_row/1)}
@@ -340,13 +341,12 @@ defmodule Sidereon.Astro.Almanac do
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, nif)
   end
 
-  defp default_step(:almanac_moon_phases_analytic), do: 86_400.0
-  defp default_step(:almanac_moon_phases_spk), do: 86_400.0
-  defp default_step(:almanac_lunar_solar_eclipses_analytic), do: 86_400.0
-  defp default_step(:almanac_lunar_solar_eclipses_spk), do: 86_400.0
-  defp default_step(:almanac_meridian_transits_analytic), do: 1_800.0
-  defp default_step(:almanac_meridian_transits_spk), do: 1_800.0
-  defp default_step(_), do: 86_400.0
+  defp default_step(nif) when nif in [:almanac_meridian_transits_analytic, :almanac_meridian_transits_spk],
+    do: CoreDefaults.get(:event_search, :transit_step_seconds)
+
+  defp default_step(_nif), do: CoreDefaults.get(:event_search, :step_seconds)
+
+  defp default_tolerance, do: CoreDefaults.get(:event_search, :time_tolerance_seconds)
 
   defp event_row(%{unix_microseconds: us, kind: kind} = row),
     do: row |> Map.put(:time, DateTime.from_unix!(us, :microsecond)) |> Map.put(:kind, kind_atom(kind))

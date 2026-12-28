@@ -912,7 +912,9 @@ defmodule Sidereon.GNSS.QC do
   @doc """
   Mechanically repair RINEX OBS or CRINEX text.
 
-  Content-changing repairs other than record sorting are opt-in. Set
+  Records are put in order unless `sort_records: false` is stated. The epochs between two
+  event records or cycle slip records are sorted and joined among themselves, and the
+  events keep their place. Other repairs that change the content are opt-in. Set
   `:set_interval` to `true` to replace an unavailable or mismatched `INTERVAL`
   from the observed epoch cadence, for example.
 

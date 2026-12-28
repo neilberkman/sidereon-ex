@@ -12,6 +12,7 @@ defmodule Sidereon.Build016BindingsTest do
   alias Sidereon.Propagator
   alias Sidereon.Reliability
   alias Sidereon.SGP4
+  alias Sidereon.SGP4.DecayLatch
   alias Sidereon.Test.CoreGolden
 
   @geodtest_row Path.join(__DIR__, "fixtures/geodesic/geodtest_one.dat")
@@ -122,6 +123,28 @@ defmodule Sidereon.Build016BindingsTest do
     assert {:ok, [first, later]} = SGP4.propagate_with_decay_latch(elements, [1440.0, 1450.0])
     assert {:error, {:decayed, 1440.0, 1440.0}} = first
     assert {:error, {:decayed, 1440.0, 1450.0}} = later
+  end
+
+  test "a decay latch of the caller keeps the decay for later calls" do
+    assert {:ok, elements} = TLE.parse(@decay_l1, @decay_l2)
+    {:ok, latch} = DecayLatch.new()
+    call = fn minutes -> SGP4.propagate_with_decay_latch(elements, [minutes], decay_latch: latch) end
+    free = fn minutes -> SGP4.propagate_with_decay_latch(elements, [minutes]) end
+
+    assert DecayLatch.first_failing_minutes(latch) == nil
+    assert {:ok, [{:ok, _state}]} = free.(1450.0)
+    assert call.(0.0) == free.(0.0)
+    assert call.(1440.0) == {:ok, [{:error, {:decayed, 1440.0, 1440.0}}]}
+    assert call.(1450.0) == {:ok, [{:error, {:decayed, 1440.0, 1450.0}}]}
+    assert DecayLatch.first_failing_minutes(latch) == 1440.0
+    assert call.(0.0) == free.(0.0)
+
+    assert DecayLatch.clear(latch) == :ok
+    assert DecayLatch.first_failing_minutes(latch) == nil
+    assert call.(1450.0) == free.(1450.0)
+
+    assert SGP4.propagate_with_decay_latch(elements, [0.0], decay_latch: :kept) ==
+             {:error, {:invalid_option, :decay_latch}}
   end
 
   test "W-test returns core delta0 and lambda0 components" do

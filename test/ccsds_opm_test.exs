@@ -19,6 +19,13 @@ defmodule Sidereon.CCSDS.OPMTest do
     %{opm: opm, kvn: kvn, xml: xml}
   end
 
+  test "a message without a version is written in version 2.0", %{opm: opm} do
+    assert struct(OPM).ccsds_opm_vers == nil
+    assert OPM.encode_kvn(%{opm | ccsds_opm_vers: nil}) == OPM.encode_kvn(%{opm | ccsds_opm_vers: "2.0"})
+    assert {:ok, text} = OPM.encode_xml(%{opm | ccsds_opm_vers: nil})
+    assert {:ok, %OPM{ccsds_opm_vers: "2.0"}} = OPM.parse(text)
+  end
+
   describe "parse/1" do
     test "auto-detects KVN and exposes the typed struct", %{opm: opm} do
       assert %OPM{} = opm

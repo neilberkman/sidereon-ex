@@ -35,6 +35,7 @@ defmodule Sidereon.CCSDS.OPM do
 
   alias Sidereon.CCSDS.Error
   alias Sidereon.CCSDS.OPM
+  alias Sidereon.CoreDefaults
   alias Sidereon.NIF
 
   @typedoc "A Cartesian triple `{x, y, z}`."
@@ -235,7 +236,7 @@ defmodule Sidereon.CCSDS.OPM do
   end
 
   @enforce_keys [:metadata, :state]
-  defstruct ccsds_opm_vers: "2.0",
+  defstruct ccsds_opm_vers: nil,
             comments: [],
             classification: nil,
             creation_date: nil,
@@ -255,7 +256,7 @@ defmodule Sidereon.CCSDS.OPM do
   `message_id` are the optional header items of table 3-1.
   """
   @type t :: %__MODULE__{
-          ccsds_opm_vers: String.t(),
+          ccsds_opm_vers: String.t() | nil,
           comments: [String.t()],
           classification: String.t() | nil,
           creation_date: String.t() | nil,
@@ -402,7 +403,7 @@ defmodule Sidereon.CCSDS.OPM do
 
   defp to_fields(%__MODULE__{} = opm) do
     %{
-      ccsds_opm_vers: opm.ccsds_opm_vers,
+      ccsds_opm_vers: opm.ccsds_opm_vers || CoreDefaults.get(:ccsds, :opm_version),
       comments: opm.comments,
       classification: opm.classification,
       creation_date: opm.creation_date,

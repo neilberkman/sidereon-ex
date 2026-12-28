@@ -37,6 +37,7 @@ defmodule Sidereon.CCSDS.OEM do
 
   alias Sidereon.CCSDS.Error
   alias Sidereon.CCSDS.OEM
+  alias Sidereon.CoreDefaults
   alias Sidereon.NIF
 
   @typedoc "A Cartesian triple `{x, y, z}`."
@@ -223,7 +224,7 @@ defmodule Sidereon.CCSDS.OEM do
   end
 
   @enforce_keys [:segments]
-  defstruct ccsds_oem_vers: "2.0",
+  defstruct ccsds_oem_vers: nil,
             comments: [],
             classification: nil,
             creation_date: nil,
@@ -237,7 +238,7 @@ defmodule Sidereon.CCSDS.OEM do
   KVN ephemeris data lines the reader skipped; the writers do not write them.
   """
   @type t :: %__MODULE__{
-          ccsds_oem_vers: String.t(),
+          ccsds_oem_vers: String.t() | nil,
           comments: [String.t()],
           classification: String.t() | nil,
           creation_date: String.t() | nil,
@@ -345,7 +346,7 @@ defmodule Sidereon.CCSDS.OEM do
 
   defp to_fields(%__MODULE__{} = oem) do
     %{
-      ccsds_oem_vers: oem.ccsds_oem_vers,
+      ccsds_oem_vers: oem.ccsds_oem_vers || CoreDefaults.get(:ccsds, :oem_version),
       comments: oem.comments,
       classification: oem.classification,
       creation_date: oem.creation_date,

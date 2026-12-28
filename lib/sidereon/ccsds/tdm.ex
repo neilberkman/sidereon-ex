@@ -88,6 +88,7 @@ defmodule Sidereon.CCSDS.TDM do
   alias Sidereon.CCSDS.TDM.Policy
   alias Sidereon.CCSDS.TDM.Warning
   alias Sidereon.CCSDS.TDM.WritePolicy
+  alias Sidereon.CoreDefaults
   alias Sidereon.NIF
 
   defmodule Field do
@@ -256,7 +257,7 @@ defmodule Sidereon.CCSDS.TDM do
   @typedoc "A refusal, `{tag, fields}`, as the moduledoc lists them."
   @type error :: {atom(), map()} | {:invalid_tdm_field, atom(), term()}
 
-  defstruct version: "2.0",
+  defstruct version: nil,
             comments: [],
             creation_date: nil,
             originator: nil,
@@ -265,7 +266,7 @@ defmodule Sidereon.CCSDS.TDM do
             segments: []
 
   @type t :: %__MODULE__{
-          version: String.t(),
+          version: String.t() | nil,
           comments: [Comment.t()],
           creation_date: String.t() | nil,
           originator: String.t() | nil,
@@ -428,7 +429,7 @@ defmodule Sidereon.CCSDS.TDM do
   defp to_nif_map(%__MODULE__{} = tdm) do
     {:ok,
      %{
-       version: tdm.version,
+       version: tdm.version || CoreDefaults.get(:ccsds, :tdm_version),
        comments: Enum.map(tdm.comments, &comment_to_nif_map/1),
        creation_date: tdm.creation_date,
        originator: tdm.originator,

@@ -436,7 +436,14 @@ defmodule Sidereon.GNSS.Data do
   end
 
   defp prune_seconds(nil, _key), do: {:ok, nil}
-  defp prune_seconds(value, key), do: Numbers.finite_float(value, on_error: fn _ -> {:invalid_option, key} end)
+  defp prune_seconds(value, key), do: age_seconds(value, key)
+
+  defp age_seconds(value, key) do
+    case Numbers.finite_float(value, on_error: fn _ -> {:invalid_option, key} end) do
+      {:ok, seconds} when seconds < 0.0 -> {:error, {:invalid_option, key}}
+      result -> result
+    end
+  end
 
   defp prune_valid(true, _key), do: :ok
   defp prune_valid(false, key), do: {:error, {:invalid_option, key}}
@@ -861,7 +868,7 @@ defmodule Sidereon.GNSS.Data do
 
     default_max_age = if gp?, do: 7200, else: 86_400
 
-    case classify_space_weather(path, Keyword.get(opts, :sha256), Keyword.get(opts, :max_age_s, default_max_age), opts) do
+    case classify_space_weather(path, default_max_age, opts) do
       {:hit, bytes} ->
         parse.(bytes)
 
@@ -1739,7 +1746,7 @@ defmodule Sidereon.GNSS.Data do
          {:ok, path} <- safe_terrain_path(resolve_cache_dir(opts, :gnss), relpath),
          {:ok, url} <- space_weather_archive_url(product),
          {protocol, _host, compression, _root_url} <- NIF.data_space_weather_source_entry() do
-      case classify_space_weather(path, Keyword.get(opts, :sha256), Keyword.get(opts, :max_age_s, 86_400.0), opts) do
+      case classify_space_weather(path, 86_400, opts) do
         {:hit, bytes} ->
           SpaceWeather.parse(bytes)
 
@@ -1896,7 +1903,7 @@ defmodule Sidereon.GNSS.Data do
     with :ok <- validate_centers(normalized_centers),
          :ok <- validate_center_error_policy(Keyword.get(opts, :on_center_error, :stop)),
          {:ok, _sources} <- Distribution.catalog_sources(Keyword.get(opts, :sources)),
-         :ok <- SP3.validate_identity_policy(merge_opts(opts)) do
+         :ok <- SP3.validate_merge(merge_opts(opts)) do
       # One login for all centers and candidates.
       # An archive that was unavailable for one center is not asked for the next one.
       Distribution.with_login_session(opts, &fetch_and_merge_sp3(normalized_centers, target, &1), skip_dead_hosts: true)
@@ -6259,6 +6266,11 @@ defmodule Sidereon.GNSS.Data do
     end
   end
 
+  defp classify_space_weather(path, default_max_age_s, opts) do
+    with {:ok, max_age_s} <- age_seconds(Keyword.get(opts, :max_age_s, default_max_age_s), :max_age_s),
+         do: classify_space_weather(path, Keyword.get(opts, :sha256), max_age_s, opts)
+  end
+
   defp classify_space_weather(path, expected_sha256, max_age_s, opts) do
     case CachedFile.read(path) do
       {:ok, data} ->
@@ -6310,8 +6322,7 @@ defmodule Sidereon.GNSS.Data do
     end
   end
 
-  defp fresh_provenance?(%{"fetched_at" => fetched_at}, max_age_s)
-       when is_binary(fetched_at) and is_number(max_age_s) do
+  defp fresh_provenance?(%{"fetched_at" => fetched_at}, max_age_s) when is_binary(fetched_at) do
     case DateTime.from_iso8601(fetched_at) do
       {:ok, dt, _offset} -> DateTime.diff(DateTime.utc_now(), dt, :second) <= max_age_s
       _ -> false

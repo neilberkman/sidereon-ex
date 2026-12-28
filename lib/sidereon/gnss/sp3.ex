@@ -1802,22 +1802,7 @@ defmodule Sidereon.GNSS.SP3 do
          :ok <- precedence_scope_in_use(policy) do
       handles = Enum.map(sources, fn %__MODULE__{handle: handle} -> handle end)
 
-      case NIF.sp3_merge(
-             handles,
-             policy.position_tolerance_m,
-             policy.clock_tolerance_s,
-             policy.min_agree,
-             policy.clock_min_common,
-             Atom.to_string(policy.combine),
-             Atom.to_string(policy.precedence_scope),
-             policy.outlier_reject,
-             policy.epoch_interval_s,
-             policy.systems,
-             policy.asserted_frame_label_sets,
-             policy.helmert,
-             policy.verify_continuity,
-             policy.provenance && Atom.to_string(policy.provenance)
-           ) do
+      case apply(NIF, :sp3_merge, [handles | merge_terms(policy)]) do
         {handle,
          {quarantined, single_source, position_outliers, clock_outliers,
           {frame_reconciliations, agreement, continuity, report_handle}}}
@@ -1971,15 +1956,41 @@ defmodule Sidereon.GNSS.SP3 do
 
   def merge_input_identity(_contributors, _opts), do: {:error, {:invalid_merge_contributors, :not_a_list}}
 
-  # The policy checks merge/2 and merge_input_identity/2 apply to their
-  # options, without products, so a caller can refuse a policy before it
-  # fetches any.
+  # The arguments of the merge after its products.
+  defp merge_terms(policy) do
+    [
+      policy.position_tolerance_m,
+      policy.clock_tolerance_s,
+      policy.min_agree,
+      policy.clock_min_common,
+      Atom.to_string(policy.combine),
+      Atom.to_string(policy.precedence_scope),
+      policy.outlier_reject,
+      policy.epoch_interval_s,
+      policy.systems,
+      policy.asserted_frame_label_sets,
+      policy.helmert,
+      policy.verify_continuity,
+      policy.provenance && Atom.to_string(policy.provenance)
+    ]
+  end
+
+  # Every check merge/2 and merge_input_identity/2 apply to their options, without
+  # products, so a caller can refuse them before it fetches any.
   @doc false
-  @spec validate_identity_policy(keyword()) :: :ok | {:error, term()}
-  def validate_identity_policy(opts) do
-    with {:ok, policy} <- normalize_merge_policy(opts) do
-      with :ok <- precedence_scope_in_use(policy), do: validate_core_policy(policy)
-    end
+  @spec validate_merge(keyword()) :: :ok | {:error, term()}
+  def validate_merge(opts) do
+    with {:ok, policy} <- normalize_merge_policy(opts),
+         :ok <- outlier_reject_applies(policy),
+         :ok <- precedence_scope_in_use(policy),
+         :ok <- validate_core_policy(policy),
+         do: validate_merge_terms(merge_terms(policy))
+  end
+
+  defp validate_merge_terms(terms) do
+    apply(NIF, :sp3_validate_merge_options, terms)
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sp3_merge)
   end
 
   @doc """

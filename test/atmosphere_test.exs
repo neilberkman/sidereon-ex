@@ -10,12 +10,32 @@ defmodule Sidereon.AtmosphereTest do
 
   @drag_arc_csv Path.expand("fixtures/space_weather/drag_arc.csv", __DIR__)
 
+  # The call with the indices of a moderate day where a test states none.
+  defp density(position, datetime, opts \\ []),
+    do: Atmosphere.density(position, datetime, Keyword.merge([f107: 150.0, f107a: 150.0, ap: 4.0], opts))
+
+  test "the space weather indices are required" do
+    position = %{latitude: 0.0, longitude: 0.0, altitude_km: 400.0}
+    datetime = ~U[2024-06-20 12:00:00Z]
+    moderate = Atmosphere.moderate_indices()
+    assert Enum.sort(moderate) == [ap: 4.0, f107: 150.0, f107a: 150.0]
+    assert {:ok, _result} = Atmosphere.density(position, datetime, moderate)
+
+    for key <- [:f107, :f107a, :ap], history <- [[], [ap_array: List.duplicate(4.0, 7)]] do
+      missing = {:error, {:missing_field, key}}
+      assert Atmosphere.density(position, datetime, Keyword.delete(moderate, key) ++ history) == missing
+      assert Atmosphere.density(position, datetime, Keyword.put(moderate, key, nil) ++ history) == missing
+    end
+
+    assert Atmosphere.density(position, datetime, []) == {:error, {:missing_field, :f107}}
+  end
+
   describe "density/3" do
     test "returns density and temperature at ISS altitude" do
       position = %{latitude: 0.0, longitude: 0.0, altitude_km: 400.0}
       datetime = ~U[2024-06-20 12:00:00Z]
 
-      {:ok, result} = Sidereon.Atmosphere.density(position, datetime)
+      {:ok, result} = density(position, datetime)
 
       assert is_float(result.density)
       assert is_float(result.temperature)
@@ -36,7 +56,7 @@ defmodule Sidereon.AtmosphereTest do
       position = %{latitude: 45.0, longitude: 0.0, altitude_km: 0.0}
       datetime = ~U[2024-06-20 12:00:00Z]
 
-      {:ok, result} = Sidereon.Atmosphere.density(position, datetime)
+      {:ok, result} = density(position, datetime)
 
       assert_in_delta result.density, 1.225, 0.4
       assert_in_delta result.temperature, 288.15, 10.0
@@ -46,22 +66,22 @@ defmodule Sidereon.AtmosphereTest do
       datetime = ~U[2024-06-20 12:00:00Z]
 
       {:ok, r0} =
-        Sidereon.Atmosphere.density(%{latitude: 0.0, longitude: 0.0, altitude_km: 0.0}, datetime)
+        density(%{latitude: 0.0, longitude: 0.0, altitude_km: 0.0}, datetime)
 
       {:ok, r200} =
-        Sidereon.Atmosphere.density(
+        density(
           %{latitude: 0.0, longitude: 0.0, altitude_km: 200.0},
           datetime
         )
 
       {:ok, r400} =
-        Sidereon.Atmosphere.density(
+        density(
           %{latitude: 0.0, longitude: 0.0, altitude_km: 400.0},
           datetime
         )
 
       {:ok, r800} =
-        Sidereon.Atmosphere.density(
+        density(
           %{latitude: 0.0, longitude: 0.0, altitude_km: 800.0},
           datetime
         )
@@ -75,8 +95,8 @@ defmodule Sidereon.AtmosphereTest do
       position = %{latitude: 0.0, longitude: 0.0, altitude_km: 400.0}
       datetime = ~U[2024-06-20 12:00:00Z]
 
-      {:ok, low} = Sidereon.Atmosphere.density(position, datetime, f107: 70.0, f107a: 70.0)
-      {:ok, high} = Sidereon.Atmosphere.density(position, datetime, f107: 250.0, f107a: 250.0)
+      {:ok, low} = density(position, datetime, f107: 70.0, f107a: 70.0)
+      {:ok, high} = density(position, datetime, f107: 250.0, f107a: 250.0)
 
       assert high.density > low.density
     end
@@ -85,7 +105,7 @@ defmodule Sidereon.AtmosphereTest do
       position = %{latitude: 0.0, longitude: 0.0, altitude_km: 400.0}
       datetime = {{2024, 6, 20}, {12, 0, 0}}
 
-      {:ok, result} = Sidereon.Atmosphere.density(position, datetime)
+      {:ok, result} = density(position, datetime)
 
       assert is_float(result.density)
       assert result.density > 0.0
@@ -95,8 +115,8 @@ defmodule Sidereon.AtmosphereTest do
       position = %{latitude: 0.0, longitude: 0.0, altitude_km: 400.0}
       datetime = ~U[2024-06-20 12:00:00Z]
 
-      {:ok, quiet} = Sidereon.Atmosphere.density(position, datetime, ap: 4.0)
-      {:ok, storm} = Sidereon.Atmosphere.density(position, datetime, ap: 100.0)
+      {:ok, quiet} = density(position, datetime, ap: 4.0)
+      {:ok, storm} = density(position, datetime, ap: 100.0)
 
       # Geomagnetic storms increase thermospheric density
       assert storm.density > quiet.density
@@ -106,10 +126,10 @@ defmodule Sidereon.AtmosphereTest do
       datetime = ~U[2024-06-20 12:00:00Z]
 
       assert {:error, {:missing_field, :altitude_km}} =
-               Sidereon.Atmosphere.density(%{latitude: 0.0, longitude: 0.0}, datetime)
+               density(%{latitude: 0.0, longitude: 0.0}, datetime)
 
       assert {:error, {:invalid_field, :latitude, "0"}} =
-               Sidereon.Atmosphere.density(
+               density(
                  %{latitude: "0", longitude: 0.0, altitude_km: 400.0},
                  datetime
                )
@@ -119,23 +139,23 @@ defmodule Sidereon.AtmosphereTest do
       position = %{latitude: 0.0, longitude: 0.0, altitude_km: 400.0}
 
       assert {:error, {:invalid_option, :f107}} =
-               Sidereon.Atmosphere.density(position, ~U[2024-06-20 12:00:00Z], f107: "high")
+               density(position, ~U[2024-06-20 12:00:00Z], f107: "high")
 
       assert {:error, {:invalid_datetime, {{2024, 2, 30}, {12, 0, 0}}}} =
-               Sidereon.Atmosphere.density(position, {{2024, 2, 30}, {12, 0, 0}})
+               density(position, {{2024, 2, 30}, {12, 0, 0}})
     end
 
     test "rejects out-of-domain altitude" do
       datetime = ~U[2024-06-20 12:00:00Z]
 
       assert {:error, {:invalid_field, :altitude_km, -10.0}} =
-               Sidereon.Atmosphere.density(
+               density(
                  %{latitude: 0.0, longitude: 0.0, altitude_km: -10.0},
                  datetime
                )
 
       assert {:error, {:invalid_field, :altitude_km, 5000.0}} =
-               Sidereon.Atmosphere.density(
+               density(
                  %{latitude: 0.0, longitude: 0.0, altitude_km: 5000.0},
                  datetime
                )
@@ -145,13 +165,13 @@ defmodule Sidereon.AtmosphereTest do
       datetime = ~U[2024-06-20 12:00:00Z]
 
       assert {:ok, _} =
-               Sidereon.Atmosphere.density(
+               density(
                  %{latitude: 0.0, longitude: 0.0, altitude_km: 0.0},
                  datetime
                )
 
       assert {:ok, _} =
-               Sidereon.Atmosphere.density(
+               density(
                  %{latitude: 0.0, longitude: 0.0, altitude_km: 1000.0},
                  datetime
                )
@@ -162,35 +182,35 @@ defmodule Sidereon.AtmosphereTest do
       datetime = ~U[2024-06-20 12:00:00Z]
 
       assert {:error, {:invalid_option, :f107}} =
-               Sidereon.Atmosphere.density(position, datetime, f107: -1.0)
+               density(position, datetime, f107: -1.0)
 
       assert {:error, {:invalid_option, :ap}} =
-               Sidereon.Atmosphere.density(position, datetime, ap: -5.0)
+               density(position, datetime, ap: -5.0)
     end
 
     test "rejects out-of-domain latitude and accepts pole and leap-year day-of-year boundaries" do
       datetime = ~U[2024-06-20 12:00:00Z]
 
       assert {:error, {:nif_error, :out_of_domain}} =
-               Sidereon.Atmosphere.density(
+               density(
                  %{latitude: 90.1, longitude: 0.0, altitude_km: 400.0},
                  datetime
                )
 
       assert {:error, {:nif_error, :out_of_domain}} =
-               Sidereon.Atmosphere.density(
+               density(
                  %{latitude: -90.1, longitude: 0.0, altitude_km: 400.0},
                  datetime
                )
 
       assert {:ok, %{density: d_north, temperature: t_north}} =
-               Sidereon.Atmosphere.density(
+               density(
                  %{latitude: 90.0, longitude: 0.0, altitude_km: 400.0},
                  ~U[2024-01-01 00:00:00Z]
                )
 
       assert {:ok, %{density: d_south, temperature: t_south}} =
-               Sidereon.Atmosphere.density(
+               density(
                  %{latitude: -90.0, longitude: 0.0, altitude_km: 400.0},
                  ~U[2024-12-31 23:59:59Z]
                )
@@ -214,8 +234,8 @@ defmodule Sidereon.AtmosphereTest do
       pos = %{latitude: 28.5, longitude: -80.6, altitude_km: 400.0}
       dt = ~U[2024-06-20 12:00:00Z]
 
-      assert {:ok, default_res} = Atmosphere.density(pos, dt)
-      assert {:ok, nil_res} = Atmosphere.density(pos, dt, ap_array: nil)
+      assert {:ok, default_res} = density(pos, dt)
+      assert {:ok, nil_res} = density(pos, dt, ap_array: nil)
 
       assert_result_bits(default_res, g["daily_default"])
       assert_result_bits(nil_res, g["daily_default"])
@@ -228,8 +248,8 @@ defmodule Sidereon.AtmosphereTest do
       quiet_ap = CoreGolden.f(g["quiet_history"]["ap_array"])
       storm_ap = CoreGolden.f(g["storm_history"]["ap_array"])
 
-      assert {:ok, quiet} = Atmosphere.density(pos, dt, ap_array: quiet_ap)
-      assert {:ok, storm} = Atmosphere.density(pos, dt, ap_array: storm_ap)
+      assert {:ok, quiet} = density(pos, dt, ap_array: quiet_ap)
+      assert {:ok, storm} = density(pos, dt, ap_array: storm_ap)
 
       assert_result_bits(quiet, g["quiet_history"]["result"])
       assert_result_bits(storm, g["storm_history"]["result"])
@@ -242,8 +262,8 @@ defmodule Sidereon.AtmosphereTest do
       dt = ~U[2024-06-20 12:00:00Z]
       history_ap = CoreGolden.f(g["differs_from_daily"]["ap_array"])
 
-      assert {:ok, daily} = Atmosphere.density(pos, dt, ap: 4.0)
-      assert {:ok, history} = Atmosphere.density(pos, dt, ap: 4.0, ap_array: history_ap)
+      assert {:ok, daily} = density(pos, dt, ap: 4.0)
+      assert {:ok, history} = density(pos, dt, ap: 4.0, ap_array: history_ap)
 
       assert_result_bits(daily, g["daily_default"])
       assert_result_bits(history, g["differs_from_daily"]["result"])
@@ -258,7 +278,7 @@ defmodule Sidereon.AtmosphereTest do
       hi_ap = CoreGolden.f(g["high_altitude_anomalous_oxygen"]["ap_array"])
 
       assert {:ok, res} =
-               Atmosphere.density(pos, dt,
+               density(pos, dt,
                  f107: 180.0,
                  f107a: 165.0,
                  ap: 12.0,
@@ -271,7 +291,7 @@ defmodule Sidereon.AtmosphereTest do
       shifted = %{DateTime.add(dt, 7200, :second) | utc_offset: 7200, zone_abbr: "+02", time_zone: "Etc/GMT-2"}
 
       assert {:ok, shifted_res} =
-               Atmosphere.density(pos, shifted,
+               density(pos, shifted,
                  f107: 180.0,
                  f107a: 165.0,
                  ap: 12.0,
@@ -286,9 +306,9 @@ defmodule Sidereon.AtmosphereTest do
       dt = ~U[2024-06-20 12:00:00Z]
 
       assert {:ok, zero_floats} =
-               Atmosphere.density(pos, dt, ap_array: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+               density(pos, dt, ap_array: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
 
-      assert {:ok, zero_ints} = Atmosphere.density(pos, dt, ap_array: [0, 0, 0, 0, 0, 0, 0])
+      assert {:ok, zero_ints} = density(pos, dt, ap_array: [0, 0, 0, 0, 0, 0, 0])
 
       assert_result_bits(zero_floats, g["zero_history"]["result"])
       assert_result_bits(zero_ints, g["zero_history"]["result"])
@@ -315,16 +335,16 @@ defmodule Sidereon.AtmosphereTest do
       dt = ~U[2000-01-03 12:00:00Z]
 
       assert {:ok, daily} =
-               Atmosphere.density(pos, dt, f107: sw.f107, f107a: sw.f107a, ap: sw.ap)
+               density(pos, dt, f107: sw.f107, f107a: sw.f107a, ap: sw.ap)
 
       assert {:ok, from_list} =
-               Atmosphere.density(pos, dt, f107: sw.f107, f107a: sw.f107a, ap_array: ap_array)
+               density(pos, dt, f107: sw.f107, f107a: sw.f107a, ap_array: ap_array)
 
       assert {:ok, from_struct} =
-               Atmosphere.density(pos, dt, f107: sw.f107, f107a: sw.f107a, ap_array: history)
+               density(pos, dt, f107: sw.f107, f107a: sw.f107a, ap_array: history)
 
       assert {:ok, from_with_ap} =
-               Atmosphere.density(pos, dt, f107: sw.f107, f107a: sw.f107a, ap: sw.ap, ap_array: ap_array)
+               density(pos, dt, f107: sw.f107, f107a: sw.f107a, ap: sw.ap, ap_array: ap_array)
 
       assert_result_bits(daily, tbl["daily"])
       assert_result_bits(from_list, tbl["history"])
@@ -373,23 +393,23 @@ defmodule Sidereon.AtmosphereTest do
 
       for bad <- bad_arrays do
         assert {:error, {:invalid_option, :ap_array}} =
-                 Atmosphere.density(pos, dt, ap_array: bad),
+                 density(pos, dt, ap_array: bad),
                "expected invalid_option for #{inspect(bad)}"
       end
 
       valid_ap = [4.0, 4.0, 4.0, 4.0, 4.0, 4.0, 4.0]
 
       assert {:error, {:invalid_option, :ap}} =
-               Atmosphere.density(pos, dt, ap: -1.0, ap_array: valid_ap)
+               density(pos, dt, ap: -1.0, ap_array: valid_ap)
 
       assert {:error, {:invalid_option, :f107}} =
-               Atmosphere.density(pos, dt, f107: :nan, ap_array: valid_ap)
+               density(pos, dt, f107: :nan, ap_array: valid_ap)
 
       assert {:error, {:invalid_option, :f107a}} =
-               Atmosphere.density(pos, dt, f107a: huge, ap_array: valid_ap)
+               density(pos, dt, f107a: huge, ap_array: valid_ap)
 
       assert {:error, {:nif_error, :out_of_domain}} =
-               Atmosphere.density(%{latitude: 90.1, longitude: 0.0, altitude_km: 400.0}, dt, ap_array: valid_ap)
+               density(%{latitude: 90.1, longitude: 0.0, altitude_km: 400.0}, dt, ap_array: valid_ap)
     end
 
     test "native atmosphere_density_with_ap_array rejects wrong length and negative values" do

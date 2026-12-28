@@ -19,6 +19,13 @@ defmodule Sidereon.CCSDS.OEMTest do
     %{oem: oem, kvn: kvn, xml: xml}
   end
 
+  test "a message without a version is written in version 2.0", %{oem: oem} do
+    assert struct(OEM).ccsds_oem_vers == nil
+    assert OEM.encode_kvn(%{oem | ccsds_oem_vers: nil}) == OEM.encode_kvn(%{oem | ccsds_oem_vers: "2.0"})
+    assert {:ok, text} = OEM.encode_xml(%{oem | ccsds_oem_vers: nil})
+    assert {:ok, %OEM{ccsds_oem_vers: "2.0"}} = OEM.parse(text)
+  end
+
   describe "parse/1" do
     test "auto-detects KVN and exposes the typed struct", %{oem: oem} do
       assert %OEM{} = oem

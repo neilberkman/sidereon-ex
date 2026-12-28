@@ -341,6 +341,37 @@ defmodule Sidereon.GNSS.RTKTest do
       end
     end
 
+    test "a stated map without positions is refused, and one left out takes the common positions" do
+      common = Enum.map(arc_epochs(), &Map.drop(&1, [:base_satellite_positions_m, :rover_satellite_positions_m]))
+      static = %{base_m: @base, model: arc_config().model}
+
+      for key <- [:base_satellite_positions_m, :rover_satellite_positions_m] do
+        [first, second | rest] = common
+        empty = [first, Map.put(second, key, %{}) | rest]
+        refused = {:error, {:empty_satellite_positions, key, 1}}
+        assert RTK.solve_arc(empty, arc_config()) == refused
+        assert RTK.solve_static_arc(empty, static) == refused
+
+        copied = Enum.map(common, &Map.put(&1, key, &1.satellite_positions_m))
+        unstated = Enum.map(common, &Map.put(&1, key, nil))
+        assert {:ok, solution} = RTK.solve_arc(common, arc_config())
+        assert RTK.solve_arc(copied, arc_config()) == {:ok, solution}
+        assert RTK.solve_arc(unstated, arc_config()) == {:ok, solution}
+      end
+    end
+
+    test "a ratio threshold of 0 states no ratio test, and one between 0 and 1 is refused" do
+      solve = fn ratio ->
+        RTK.solve_arc(arc_epochs(), Map.update!(arc_config(), :update_opts, &Map.put(&1, :ratio_threshold, ratio)))
+      end
+
+      assert {:ok, untested} = solve.(0)
+      assert List.last(untested.epochs).integer_fixed
+      assert {:error, _reason} = solve.(0.5)
+      assert {:ok, tested} = solve.(1.0)
+      assert List.last(tested.epochs).integer_fixed
+    end
+
     test "delegates raw arc epochs to the core sequential arc solver" do
       assert {:ok, solution} = RTK.solve_arc(arc_epochs(), arc_config())
 

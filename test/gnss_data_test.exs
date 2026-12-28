@@ -440,6 +440,47 @@ defmodule Sidereon.GNSS.DataTest do
     refute_received {:unexpected_sp3_fetch, _url}
   end
 
+  test "options that no merge takes are refused before the first download", %{root: root} do
+    parent = self()
+
+    client = fn url, _opts ->
+      send(parent, {:unexpected_sp3_fetch, url})
+      {:error, :offline}
+    end
+
+    for {options, reason} <- [
+          {[outlier_reject: [position_m: 0.5, clock_ns: 5.0]], {:invalid_option, :outlier_reject}},
+          {[precedence_scope: :satellite_arc], {:invalid_merge_policy, :precedence_scope}}
+        ] do
+      opts = options ++ [issue: "0000", cache_dir: root, http_client: client]
+      assert Data.fetch_merged_sp3(~D[2026-07-12], [:cod_ult, :esa_ult], opts) == {:error, reason}
+    end
+
+    for options <- [[epoch_interval_s: 0.0], [epoch_interval_s: 1.0e-9]] do
+      opts = options ++ [issue: "0000", cache_dir: root, http_client: client]
+      assert {:error, reason} = Data.fetch_merged_sp3(~D[2026-07-12], [:cod_ult, :esa_ult], opts)
+      refute match?({:no_products, _absent}, reason)
+    end
+
+    refute_received {:unexpected_sp3_fetch, _url}
+  end
+
+  test "an age that is no number of seconds from 0 is refused before the cache is read", %{root: root} do
+    client = fn _url, _opts -> flunk("no request") end
+
+    for age <- [-1, -0.5, "3600", :infinity, :nan],
+        call <- [
+          &Data.fetch_celestrak_gp({:group, "active"}, :json, &1),
+          &Data.fetch_constellation(:gps, :json, &1),
+          &Data.fetch_navcen_constellation_status/1,
+          &Data.fetch_space_weather/1
+        ] do
+      assert call.(max_age_s: age, cache_dir: root, http_client: client) == {:error, {:invalid_option, :max_age_s}}
+    end
+
+    assert Data.prune_exact_cache(cache_dir: root, max_age_s: -1) == {:error, {:invalid_option, :max_age_s}}
+  end
+
   test "fetch_merged_sp3 forwards merge policy options", %{root: root} do
     corrupt = sp3_body(16_000.0, ~D[2026-07-12], 86_400, "AIUB")
     agreeing_a = sp3_body(15_000.0, ~D[2026-07-12], 172_800, "ESOC")

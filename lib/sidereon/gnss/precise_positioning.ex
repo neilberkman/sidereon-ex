@@ -72,6 +72,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
     :clock_tolerance_m,
     :code_bias,
     :code_sigma_m,
+    :code_weight,
     :elevation_cutoff_deg,
     :elevation_weighting,
     :estimate_residual_ionosphere,
@@ -80,6 +81,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
     :max_iterations,
     :ocean_loading,
     :phase_sigma_m,
+    :phase_weight,
     :phase_windup,
     :pole_tide,
     :position_tolerance_m,
@@ -857,6 +859,9 @@ defmodule Sidereon.GNSS.PrecisePositioning do
       `{0, 0, 0, 0}`), refused beside `:initial_guess`.
     * `:code_sigma_m` - code row standard deviation (default `1.0` m).
     * `:phase_sigma_m` - phase row standard deviation (default `0.01` m).
+    * `:code_weight`, `:phase_weight` - the weight `1 / sigma` in place of the standard
+      deviation, per metre. Both for one kind return
+      `{:error, {:incompatible_options, [:code_sigma_m, :code_weight]}}`.
     * `:elevation_weighting` - when `true`, scale both code and phase row
       standard deviations by `1 / sin(elevation)` so low-elevation
       observations contribute less to the float, fixed, and ambiguity-covariance
@@ -913,6 +918,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
     :clock_tolerance_m,
     :code_bias,
     :code_sigma_m,
+    :code_weight,
     :elevation_cutoff_deg,
     :elevation_weighting,
     :estimate_residual_ionosphere,
@@ -922,6 +928,7 @@ defmodule Sidereon.GNSS.PrecisePositioning do
     :max_iterations,
     :ocean_loading,
     :phase_sigma_m,
+    :phase_weight,
     :phase_windup,
     :pole_tide,
     :position_tolerance_m,
@@ -1807,7 +1814,8 @@ defmodule Sidereon.GNSS.PrecisePositioning do
   ## Additional options
 
     * `:integer_ratio_threshold` - minimum second-best / best weighted-score
-      ratio for `metadata.integer_status == :fixed` (default `3.0`).
+      ratio for `metadata.integer_status == :fixed` (default `3.0`). `0` takes the best
+      integers without a ratio test; a value between 0 and 1 is refused.
     * `:integer_search_radius_cycles` and `:integer_candidate_limit` are refused with
       `{:error, {:unsupported_option, key, :lambda_search}}`: the integers come from the
       LAMBDA search (decorrelation, reduction and MLAMBDA search), which finds the
@@ -2713,28 +2721,40 @@ defmodule Sidereon.GNSS.PrecisePositioning do
     end
   end
 
+  # The noise of each kind is stated as a standard deviation or as its weight.
   defp weights(opts) do
-    code_sigma = Keyword.get(opts, :code_sigma_m, @default_code_sigma_m)
-    phase_sigma = Keyword.get(opts, :phase_sigma_m, @default_phase_sigma_m)
     elevation_weighting = Keyword.get(opts, :elevation_weighting, false)
 
-    cond do
-      not is_number(code_sigma) or code_sigma <= 0.0 ->
-        {:error, {:invalid_sigma, :code_sigma_m}}
+    with :ok <- one_noise(opts, :code_sigma_m, :code_weight),
+         :ok <- one_noise(opts, :phase_sigma_m, :phase_weight),
+         {:ok, code_sigma} <- sigma(opts, :code_sigma_m, @default_code_sigma_m),
+         {:ok, phase_sigma} <- sigma(opts, :phase_sigma_m, @default_phase_sigma_m),
+         {:ok, {code, phase}} <- NIF.precise_positioning_weights_from_sigmas(code_sigma, phase_sigma),
+         {:ok, code} <- weight(opts, :code_weight, code),
+         {:ok, phase} <- weight(opts, :phase_weight, phase) do
+      if is_boolean(elevation_weighting),
+        do: {:ok, %{code: code, phase: phase, elevation_weighting?: elevation_weighting}},
+        else: {:error, {:invalid_option, :elevation_weighting}}
+    end
+  end
 
-      not is_number(phase_sigma) or phase_sigma <= 0.0 ->
-        {:error, {:invalid_sigma, :phase_sigma_m}}
+  defp one_noise(opts, sigma, weight) do
+    if opts[sigma] != nil and opts[weight] != nil,
+      do: {:error, {:incompatible_options, [sigma, weight]}},
+      else: :ok
+  end
 
-      elevation_weighting not in [true, false] ->
-        {:error, {:invalid_option, :elevation_weighting}}
+  defp sigma(opts, key, default) do
+    case Numbers.finite_float(Keyword.get(opts, key, default), on_error: fn _ -> {:invalid_sigma, key} end) do
+      {:ok, sigma} when sigma <= 0.0 -> {:error, {:invalid_sigma, key}}
+      result -> result
+    end
+  end
 
-      true ->
-        {:ok,
-         %{
-           code: 1.0 / code_sigma,
-           phase: 1.0 / phase_sigma,
-           elevation_weighting?: elevation_weighting
-         }}
+  defp weight(opts, key, default) do
+    case Numbers.finite_float(Keyword.get(opts, key, default), on_error: fn _ -> {:invalid_option, key} end) do
+      {:ok, weight} when weight <= 0.0 -> {:error, {:invalid_option, key}}
+      result -> result
     end
   end
 
@@ -2831,10 +2851,8 @@ defmodule Sidereon.GNSS.PrecisePositioning do
       box_option != nil ->
         {:error, {:unsupported_option, box_option, :lambda_search}}
 
-      # RTKLIB rejects thresar[0] < 1.0: the ratio test compares the
-      # second-best to best residual, which is structurally >= 1, so a
-      # threshold below 1.0 can never discriminate and is invalid.
-      not is_number(ratio) or ratio < 1.0 ->
+      # The core refuses a threshold between 0 and 1.
+      not is_number(ratio) ->
         {:error, {:invalid_option, :integer_ratio_threshold}}
 
       true ->

@@ -864,6 +864,8 @@ defmodule Sidereon.NIF do
   def pp_kinematic_config_default, do: :erlang.nif_error(:nif_not_loaded)
   def pp_kinematic_predict(_state, _covariance, _dt_s, _ambiguity_ids, _config), do: :erlang.nif_error(:nif_not_loaded)
 
+  def precise_positioning_weights_from_sigmas(_code_sigma_m, _phase_sigma_m), do: :erlang.nif_error(:nif_not_loaded)
+
   def precise_positioning_vmf_site_max_samples, do: :erlang.nif_error(:nif_not_loaded)
   def precise_positioning_vmf_site_single_sample_clamp_days, do: :erlang.nif_error(:nif_not_loaded)
   def precise_positioning_ppp_auto_init_strategy_default, do: :erlang.nif_error(:nif_not_loaded)
@@ -1743,6 +1745,22 @@ defmodule Sidereon.NIF do
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def sp3_validate_merge_policy(_target_epoch_interval_s, _verify_continuity), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sp3_validate_merge_options(
+        _position_tolerance_m,
+        _clock_tolerance_s,
+        _min_agree,
+        _clock_min_common,
+        _combine,
+        _precedence_scope,
+        _outlier_reject,
+        _target_epoch_interval_s,
+        _systems,
+        _asserted_frame_label_sets,
+        _helmert,
+        _verify_continuity,
+        _provenance
+      ), do: :erlang.nif_error(:nif_not_loaded)
 
   def crinex_decode(_text), do: :erlang.nif_error(:nif_not_loaded)
 
@@ -3093,7 +3111,12 @@ defmodule Sidereon.NIF do
 
   def sgp4_propagate_batch_parallel(_tle_maps, _times_minutes, _opsmode), do: :erlang.nif_error(:nif_not_loaded)
 
-  def sgp4_propagate_with_decay_latch(_tle_map, _times_minutes, _opsmode), do: :erlang.nif_error(:nif_not_loaded)
+  def sgp4_propagate_with_decay_latch(_tle_map, _times_minutes, _opsmode, _latch),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def sgp4_decay_latch_new, do: :erlang.nif_error(:nif_not_loaded)
+  def sgp4_decay_latch_first_failing_minutes(_latch), do: :erlang.nif_error(:nif_not_loaded)
+  def sgp4_decay_latch_clear(_latch), do: :erlang.nif_error(:nif_not_loaded)
 
   def sgp4_fit_tle(_samples, _config), do: :erlang.nif_error(:nif_not_loaded)
 

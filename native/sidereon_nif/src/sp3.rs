@@ -2967,6 +2967,44 @@ fn sp3_validate_merge_policy(
         .map_err(|error| Error::Term(Box::new(identity_validation_term(error))))
 }
 
+/// Check the options of [`sp3_merge`] without products.
+#[rustler::nif]
+#[allow(clippy::too_many_arguments)]
+fn sp3_validate_merge_options(
+    env: Env<'_>,
+    position_tolerance_m: f64,
+    clock_tolerance_s: f64,
+    min_agree: usize,
+    clock_min_common: usize,
+    combine: String,
+    precedence_scope: String,
+    outlier_reject: Option<(f64, f64)>,
+    target_epoch_interval_s: Option<f64>,
+    system_letters: Vec<String>,
+    asserted_frame_label_sets: Vec<Vec<String>>,
+    helmert_frame_reconciliation: bool,
+    verify_continuity: Option<VerifyContinuityTerm>,
+    provenance: Option<String>,
+) -> NifResult<Term<'_>> {
+    let options = merge_options_from_terms(
+        position_tolerance_m,
+        clock_tolerance_s,
+        min_agree,
+        clock_min_common,
+        combine,
+        precedence_scope,
+        outlier_reject,
+        target_epoch_interval_s,
+        system_letters,
+        asserted_frame_label_sets,
+        helmert_frame_reconciliation,
+        verify_continuity,
+        provenance,
+    )?;
+    options.validate().map_err(core_validation_error)?;
+    Ok(atoms::ok().encode(env))
+}
+
 /// Build the shared, versioned identity for exact SP3 artifacts and merge policy.
 #[rustler::nif]
 #[allow(clippy::too_many_arguments)]

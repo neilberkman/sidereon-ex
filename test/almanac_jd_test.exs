@@ -59,6 +59,21 @@ defmodule Sidereon.Astro.AlmanacJdTest do
     assert {:error, _} = Almanac.moon_phase_deg_jd(:utc, {2_460_690.5, 0.0})
   end
 
+  test "searches take the step and the tolerance of the core unless they are stated" do
+    station = {52.0, 13.0, 0.0}
+    window = {~U[2024-03-01 00:00:00Z], ~U[2024-05-01 00:00:00Z]}
+    stated = [step_seconds: 86_400.0, time_tolerance_seconds: 1.0]
+
+    for search <- [:seasons, :moon_phases, :lunar_solar_eclipses] do
+      assert {:ok, [_ | _]} = found = apply(Almanac, search, [window, []])
+      assert apply(Almanac, search, [window, stated]) == found
+    end
+
+    transits = &Almanac.meridian_transits(:sun, station, {~U[2024-03-01 00:00:00Z], ~U[2024-03-03 00:00:00Z]}, &1)
+    assert {:ok, [_ | _]} = found = transits.([])
+    assert transits.(step_seconds: 1_800.0, time_tolerance_seconds: 1.0) == found
+  end
+
   test "the analytic source refuses dates outside two centuries around J2000.0" do
     first = 2_378_495.0
     last = 2_524_595.0
