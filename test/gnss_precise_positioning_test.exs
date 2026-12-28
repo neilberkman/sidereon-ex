@@ -1226,13 +1226,22 @@ defmodule Sidereon.GNSS.PrecisePositioningTest do
                  elevation_weighting: :yes
                )
 
-      # RTKLIB rejects thresar[0] < 1.0; a sub-1.0 ratio threshold is invalid.
-      assert {:error, {:invalid_option, :integer_ratio_threshold}} =
-               PrecisePositioning.solve_fixed_epochs(ctx.sp3, ctx.fixed_epoch_observations,
-                 initial_guess: {3_513_400.0, 780_100.0, 5_249_000.0, -20.0},
-                 ambiguity_wavelength_m: @l1_wavelength_m,
-                 integer_ratio_threshold: 0.5
-               )
+      solve =
+        &PrecisePositioning.solve_fixed_epochs(ctx.sp3, ctx.fixed_epoch_observations,
+          initial_guess: {3_513_400.0, 780_100.0, 5_249_000.0, -20.0},
+          ambiguity_wavelength_m: @l1_wavelength_m,
+          integer_ratio_threshold: &1
+        )
+
+      # The ratio is at least 1, so a threshold between 0 and 1 tests nothing. 0 states no test.
+      for ratio <- [0.5, 0.999, -1.0, "3"] do
+        assert solve.(ratio) == {:error, {:invalid_option, :integer_ratio_threshold}}
+      end
+
+      assert {:ok, tested} = solve.(3.0)
+      assert {:ok, untested} = solve.(0)
+      assert untested.metadata.integer_status == :fixed
+      assert untested.position == tested.position
     end
   end
 
@@ -1276,6 +1285,35 @@ defmodule Sidereon.GNSS.PrecisePositioningTest do
                  initial_guess: {3_513_400.0, 780_100.0, 5_249_000.0, -20.0},
                  code_sigma_m: 0.0
                )
+
+      solve =
+        &PrecisePositioning.solve_float(
+          ctx.sp3,
+          ctx.observations,
+          @epoch,
+          [initial_guess: {3_513_400.0, 780_100.0, 5_249_000.0, -20.0}] ++ &1
+        )
+
+      # A weight is the inverse of the standard deviation, for each kind on its own.
+      assert {:ok, _solution} = stated = solve.(code_sigma_m: 0.5, phase_sigma_m: 0.004)
+      assert solve.(code_weight: 2, phase_weight: 250.0) == stated
+      assert solve.(code_weight: 2, phase_sigma_m: 0.004) == stated
+      assert solve.(code_sigma_m: 0.5, phase_weight: 250.0) == stated
+      refute solve.([]) == stated
+
+      assert solve.(code_sigma_m: 0.5, code_weight: 2.0) ==
+               {:error, {:incompatible_options, [:code_sigma_m, :code_weight]}}
+
+      assert solve.(phase_sigma_m: 0.004, phase_weight: 250.0) ==
+               {:error, {:incompatible_options, [:phase_sigma_m, :phase_weight]}}
+
+      for key <- [:code_weight, :phase_weight], value <- [0.0, -1, "1", :nan] do
+        assert solve.([{key, value}]) == {:error, {:invalid_option, key}}
+      end
+
+      for key <- [:code_sigma_m, :phase_sigma_m], value <- [0.0, -1, "1", 1.0e-320] do
+        assert solve.([{key, value}]) == {:error, {:invalid_sigma, key}}
+      end
 
       assert {:error, {:invalid_option, :max_iterations}} =
                PrecisePositioning.solve_float(ctx.sp3, ctx.observations, @epoch,

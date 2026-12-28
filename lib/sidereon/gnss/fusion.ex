@@ -260,7 +260,7 @@ defmodule Sidereon.GNSS.Fusion do
     @type t :: %__MODULE__{handle: reference()}
 
     @spec new(Fusion.imu_spec(), keyword() | map()) :: {:ok, t()} | {:error, term()}
-    def new(spec \\ :mems, opts \\ []) do
+    def new(spec, opts \\ []) do
       Fusion.new_imu_simulator(spec, opts)
     end
 
@@ -984,6 +984,9 @@ defmodule Sidereon.GNSS.Fusion do
   @doc """
   Build a fusion filter config from an IMU spec and options.
 
+  `spec` is `:mems`, `:tactical`, `:navigation` or the values of the sensor. Which
+  sensor it is decides how far the filter trusts it, so there is no default.
+
   Options include `:filter_kind` (`:ekf` or `:ukf`), `:mechanization`,
   `:loose`, `:tight`, `:imu_model`, `:imu_to_body_dcm`, and
   `:ukf_update_options`. Loose config may include `:fix_status_weighting`,
@@ -1000,7 +1003,7 @@ defmodule Sidereon.GNSS.Fusion do
   """
   @spec filter_config(imu_spec(), keyword() | map()) :: filter_config()
   @option_keys {@filter_config_keys, other: :strings, raise: true}
-  def filter_config(spec \\ :mems, opts \\ []) do
+  def filter_config(spec, opts \\ []) do
     %{
       imu_spec: imu_spec(spec),
       filter_kind: field(opts, :filter_kind, :ekf),
@@ -1107,7 +1110,7 @@ defmodule Sidereon.GNSS.Fusion do
   Build a new stateful filter.
   """
   @spec new(filter_state(), filter_config()) :: {:ok, Filter.t()} | {:error, term()}
-  def new(state, config \\ filter_config()) do
+  def new(state, config) do
     case NIF.fusion_new(state_term(state), config_term(config)) do
       {:ok, handle} when is_reference(handle) -> {:ok, %Filter{handle: handle}}
       {:error, _reason} = err -> err
@@ -1124,7 +1127,7 @@ defmodule Sidereon.GNSS.Fusion do
   Restore a new stateful filter from versioned fusion state bytes.
   """
   @spec from_state_bytes(binary(), filter_config()) :: {:ok, Filter.t()} | {:error, term()}
-  def from_state_bytes(bytes, config \\ filter_config()) when is_binary(bytes) do
+  def from_state_bytes(bytes, config) when is_binary(bytes) do
     case NIF.fusion_from_state_bytes(bytes, config_term(config)) do
       {:ok, handle} when is_reference(handle) -> {:ok, %Filter{handle: handle}}
       {:error, _reason} = err -> err

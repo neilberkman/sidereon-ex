@@ -30,6 +30,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `Sidereon.Constellation.visible_from_detailed/4` tells for each satellite whether it is
   visible, or why it has no position. It takes `:validity` for instants outside the UT1
   table.
+- `Sidereon.SGP4.DecayLatch` keeps the first decay of a satellite for later calls. State
+  it as `:decay_latch` of `Sidereon.SGP4.propagate_with_decay_latch/3`, whose own latch
+  lasts for one call.
+- `:code_weight` and `:phase_weight` of the PPP solves state the noise as `1 / sigma`, in
+  place of `:code_sigma_m` and `:phase_sigma_m`. Both for one kind are refused.
+- `Sidereon.Atmosphere.moderate_indices/0` returns the space weather indices that
+  `density/3` took by default.
 - `Sidereon.GNSS.Ionosphere.klobuchar_gps_2004_01_01/0` returns the GPS coefficients that
   RTKLIB takes for a file without any, to be stated where none of the day are at hand.
 
@@ -86,6 +93,33 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `:gps_klobuchar` is stated.
 - Coefficients stated as `:beidou_klobuchar` hold for both solves of
   `Sidereon.GNSS.Positioning.solve_with_fallback/5`. They held for the broadcast solve alone.
+- `Sidereon.Atmosphere.density/3` needs `:f107`, `:f107a` and `:ap`. It took a moderate day
+  for one that was left out, which can be wrong several times over at 400 km. A missing one
+  returns `{:error, {:missing_field, key}}`. State the values of the day, or those of
+  `moderate_indices/0` for the old result.
+- `Sidereon.GNSS.Fusion.filter_config/2` and `Sidereon.GNSS.Fusion.ImuSimulator.new/2` need the
+  sensor, and `Sidereon.GNSS.Fusion.new/2` and `from_state_bytes/2` the configuration. They
+  took `:mems`. State it for the old result.
+- `:integer_ratio_threshold` of the fixed PPP solves takes `0` for no ratio test, as the RTK
+  solves do. It was refused. A threshold between 0 and 1 is refused by the RTK solves too,
+  where it accepted every set of integers.
+- A PPP standard deviation whose inverse is no finite number, or that is itself none,
+  returns `{:error, {:invalid_sigma, key}}`.
+- `:base_satellite_positions_m` and `:rover_satellite_positions_m` of an RTK epoch are refused
+  as `{:error, {:empty_satellite_positions, key, epoch_index}}` when they are stated without
+  positions. An empty map gave the common positions. Leave the key out for these.
+- `Sidereon.GNSS.Data.fetch_merged_sp3/3` refuses the options that no merge takes, such as
+  `:outlier_reject` beside `combine: :mean`, before the first download, not after the last.
+- `:max_age_s` of the downloads of `Sidereon.GNSS.Data` has to be a finite number from 0. Other
+  terms, such as `"3600"` or `-1`, counted as an age that every cached file exceeds, and return
+  `{:error, {:invalid_option, :max_age_s}}`.
+- `:ccsds_opm_vers`, `:ccsds_oem_vers` and the `:version` of a TDM are `nil` in a new struct and
+  written as the version that the package writes, 2.0. A struct that was read has the version
+  of its text, as before.
+- `Sidereon.Observation.satellite_visual_magnitude/4` can be called without the range of the
+  standard magnitude, which is 1000 km then.
+- `Sidereon.GNSS.QC.repair_obs_text/2` sorts and joins the epochs between two event or cycle
+  slip records, and the events keep their place. A file with such records was left unsorted.
 - A download makes no further attempt once `:total_timeout_s` is over, and none whose wait
   would end after it. The wait ended with the time and one more request followed, whose
   answer was not used. A redirect that arrives after the end is not followed either. The

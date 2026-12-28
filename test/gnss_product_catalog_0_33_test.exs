@@ -306,10 +306,10 @@ defmodule Sidereon.GNSS.ProductCatalog033Test do
              )
   end
 
-  test "SP3 validate_identity_policy confirms valid options and refuses invalid target cadence" do
-    assert :ok = SP3.validate_identity_policy([])
-    assert :ok = SP3.validate_identity_policy(epoch_interval_s: 300.0)
-    assert {:error, _reason} = SP3.validate_identity_policy(epoch_interval_s: 0.0)
-    assert {:error, _reason} = SP3.validate_identity_policy(epoch_interval_s: -300.0)
+  test "SP3 validate_merge confirms valid options and refuses invalid target cadence" do
+    assert :ok = SP3.validate_merge([])
+    assert :ok = SP3.validate_merge(epoch_interval_s: 300.0)
+    assert {:error, _reason} = SP3.validate_merge(epoch_interval_s: 0.0)
+    assert {:error, _reason} = SP3.validate_merge(epoch_interval_s: -300.0)
   end
 end

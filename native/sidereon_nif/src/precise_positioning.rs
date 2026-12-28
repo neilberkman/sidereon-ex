@@ -1985,6 +1985,27 @@ fn decode_float_status(status: Term<'_>) -> NifResult<core::FloatStatus> {
     }
 }
 
+/// `{:ok, {code, phase}}`, the weights of two standard deviations in metres.
+#[rustler::nif]
+fn precise_positioning_weights_from_sigmas(
+    env: Env<'_>,
+    code_sigma_m: f64,
+    phase_sigma_m: f64,
+) -> Term<'_> {
+    match core::MeasurementWeights::from_sigmas(code_sigma_m, phase_sigma_m, false) {
+        Ok(weights) => (atoms::ok(), (weights.code, weights.phase)).encode(env),
+        Err(_) => {
+            let key = if core::MeasurementWeights::from_sigmas(code_sigma_m, 1.0, false).is_err() {
+                "code_sigma_m"
+            } else {
+                "phase_sigma_m"
+            };
+            let refusal = crate::spp::atom_from(env, "invalid_sigma");
+            (atoms::error(), (refusal, crate::spp::atom_from(env, key))).encode(env)
+        }
+    }
+}
+
 fn decode_weights(weights: WeightsTerm) -> core::MeasurementWeights {
     core::MeasurementWeights {
         code: weights.0,
@@ -2485,6 +2506,17 @@ fn encode_fixed_result<'a>(
             )
                 .encode(env)
         }
+        Err(core::FixedSolveError::Float(core::FloatSolveError::InvalidInput {
+            field: "ppp fixed ambiguity ratio_threshold",
+            ..
+        })) => (
+            atoms::error(),
+            (
+                crate::spp::atom_from(env, "invalid_option"),
+                crate::spp::atom_from(env, "integer_ratio_threshold"),
+            ),
+        )
+            .encode(env),
         // The core refuses the states of the residual ionosphere in a fixed solve, stated
         // as an option or carried by the float solution.
         Err(core::FixedSolveError::Float(core::FloatSolveError::InvalidInput {

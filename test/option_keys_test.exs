@@ -410,7 +410,8 @@ defmodule Sidereon.OptionKeysTest do
       covariance_diagonal: List.duplicate(1.0, 15)
     }
 
-    {:ok, filter} = Fusion.new(inertial)
+    sensor = Fusion.filter_config(:mems)
+    {:ok, filter} = Fusion.new(inertial, sensor)
     {:ok, filter_bytes} = Fusion.encode_state(filter)
 
     fits =

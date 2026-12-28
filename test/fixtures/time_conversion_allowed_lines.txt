@@ -72,16 +72,10 @@ lib/sidereon/gnss/sat_metadata.ex
     |> Integer.floor_div(1_000_000)
 
 # A length of time: a search step, a maximum age, a sampling interval or a content offset.
-lib/sidereon/astro/almanac.ex
-    defp default_step(:almanac_moon_phases_analytic), do: 86_400.0
-    defp default_step(:almanac_moon_phases_spk), do: 86_400.0
-    defp default_step(:almanac_lunar_solar_eclipses_analytic), do: 86_400.0
-    defp default_step(:almanac_lunar_solar_eclipses_spk), do: 86_400.0
-    defp default_step(_), do: 86_400.0
 lib/sidereon/gnss/data.ex
     @type t :: %__MODULE__{value: value(), content_start_offset_s: 0 | -86_400}
     default_max_age = if gp?, do: 7200, else: 86_400
-    case classify_space_weather(path, Keyword.get(opts, :sha256), Keyword.get(opts, :max_age_s, 86_400.0), opts) do
+    case classify_space_weather(path, 86_400, opts) do
     defp decode_sp3_content_start_convention("filename_epoch_minus_one_day", -86_400) do
     content_start_offset_s: -86_400
 lib/sidereon/gnss/distribution.ex

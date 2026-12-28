@@ -12,6 +12,7 @@ use sidereon_core::acquisition::{
     DEFAULT_PRODUCT_REQUEST_ATTEMPTS, DEFAULT_PRODUCT_RETRY_WAIT, DEFAULT_PRODUCT_STALL_TIMEOUT,
     DEFAULT_PRODUCT_TOTAL_TIMEOUT, MAX_PRODUCT_REDIRECTS, MAX_PRODUCT_REQUEST_ATTEMPTS,
 };
+use sidereon_core::astro::almanac;
 use sidereon_core::astro::atmosphere::{DEFAULT_AP, DEFAULT_F107, DEFAULT_F107A};
 use sidereon_core::astro::bodies::rise_set::{MoonElevationOptions, SunElevationOptions};
 use sidereon_core::astro::bodies::ObserveOptions;
@@ -21,11 +22,15 @@ use sidereon_core::astro::constants::earth::{GM_EARTH_KM3_S2, J2_EARTH};
 use sidereon_core::astro::forces::{DragParameters, SpaceWeather};
 use sidereon_core::astro::math::least_squares::SolveOptions;
 use sidereon_core::astro::math::robust::HUBER_K;
+use sidereon_core::astro::observation::STANDARD_MAGNITUDE_RANGE_KM;
+use sidereon_core::astro::oem::DEFAULT_OEM_VERSION;
+use sidereon_core::astro::opm::DEFAULT_OPM_VERSION;
 use sidereon_core::astro::passes::PassPredictionOptions;
 use sidereon_core::astro::propagator::decay::DecayConfig;
 use sidereon_core::astro::propagator::PropagationForceModel;
 use sidereon_core::astro::sgp4::{FitConfig, TleMetadata};
 use sidereon_core::astro::tca::TcaFinderOptions;
+use sidereon_core::astro::tdm::DEFAULT_TDM_VERSION;
 use sidereon_core::astro::time::eop::{C04ConversionOptions, FinalsConversionOptions};
 use sidereon_core::astro::time::{
     CdsDayWidth, CdsSubmillisResolution, Iso8601FormatOptions, ValidityMode,
@@ -327,6 +332,19 @@ fn core_option_defaults(env: Env<'_>) -> Term<'_> {
             crossing_tolerance_s: DecayConfig::DEFAULT_CROSSING_TOLERANCE_S,
             max_duration_s: DecayConfig::DEFAULT_MAX_DURATION_S,
             max_scan_samples: DecayConfig::DEFAULT_MAX_SCAN_SAMPLES,
+        }),
+        event_search: group!(env, {
+            step_seconds: almanac::DEFAULT_STEP_SECONDS,
+            time_tolerance_seconds: almanac::DEFAULT_TIME_TOLERANCE_SECONDS,
+            transit_step_seconds: almanac::DEFAULT_TRANSIT_STEP_SECONDS,
+        }),
+        ccsds: group!(env, {
+            oem_version: DEFAULT_OEM_VERSION,
+            opm_version: DEFAULT_OPM_VERSION,
+            tdm_version: DEFAULT_TDM_VERSION,
+        }),
+        observation: group!(env, {
+            standard_magnitude_range_km: STANDARD_MAGNITUDE_RANGE_KM,
         }),
         space_weather: group!(env, {
             f107: DEFAULT_F107,

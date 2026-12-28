@@ -15,6 +15,7 @@ defmodule Sidereon.Observation do
   `[-90, 90]`; longitudes on `(-180, 180]`.
   """
 
+  alias Sidereon.CoreDefaults
   alias Sidereon.NIF
   alias Sidereon.NifCall
 
@@ -83,11 +84,15 @@ defmodule Sidereon.Observation do
 
   `standard_magnitude` is the body's brightness at `reference_range_km` and zero
   phase; `range_km` is the observer range and `phase_angle_deg` the solar phase
-  angle (clamped to `[0, 180]`). Returns `{:ok, magnitude}` or `{:error, reason}`.
+  angle (clamped to `[0, 180]`). `reference_range_km` is 1000 km if it is left out,
+  the range at which catalogs give standard magnitudes. Returns `{:ok, magnitude}` or
+  `{:error, reason}`.
   """
-  @spec satellite_visual_magnitude(number(), number(), number(), number()) ::
+  @spec satellite_visual_magnitude(number(), number(), number(), number() | nil) ::
           {:ok, float()} | {:error, term()}
-  def satellite_visual_magnitude(range_km, phase_angle_deg, standard_magnitude, reference_range_km) do
+  def satellite_visual_magnitude(range_km, phase_angle_deg, standard_magnitude, reference_range_km \\ nil) do
+    reference_range_km = reference_range_km || CoreDefaults.get(:observation, :standard_magnitude_range_km)
+
     wrap_scalar(
       NIF.observation_satellite_visual_magnitude(
         range_km / 1.0,

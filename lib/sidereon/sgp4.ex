@@ -8,6 +8,7 @@ defmodule Sidereon.SGP4 do
   alias Sidereon.CoreDefaults
   alias Sidereon.Elements
   alias Sidereon.NifCall
+  alias Sidereon.SGP4.DecayLatch
   alias Sidereon.TemeState
   alias Sidereon.UtcDateTime
   alias Sidereon.Validation.OptionKeys
@@ -162,26 +163,37 @@ defmodule Sidereon.SGP4 do
   @doc """
   Propagate one satellite through a stateful decay latch over ordered offsets.
 
-  `times_minutes` are minutes since the TLE epoch. The latch is scoped to this
-  call: after the first decay-like SGP4 failure, later requests at the same or a
-  greater offset return `{:error, {:decayed, first_minutes, requested_minutes}}`
-  instead of a raw post-failure state.
+  `times_minutes` are minutes since the TLE epoch, negative ones before it. The result
+  has one entry for each. After the first failure that means decay, every offset at least
+  as far from the epoch in the same direction of time is
+  `{:error, {:decayed, first_minutes, requested_minutes}}`, where SGP4 on its own can give
+  a state again.
+
+  ## Options
+
+    * `:opsmode` - `:improved` (default) or `:afspc`.
+    * `:decay_latch` - a `Sidereon.SGP4.DecayLatch` that keeps the decay for later calls.
+      Without one the latch lasts for this call.
   """
   @spec propagate_with_decay_latch(Elements.t(), [number()], keyword()) ::
           {:ok, [{:ok, TemeState.t()} | {:error, term()}]} | {:error, term()}
-  @option_keys [:opsmode]
+  @option_keys [:decay_latch, :opsmode]
   def propagate_with_decay_latch(%Elements{} = tle, times_minutes, opts \\ []) when is_list(times_minutes) do
     opsmode = opsmode_option(opts)
 
-    with {:ok, elements_map} <- to_nif_elements_map(tle) do
-      case Sidereon.NIF.sgp4_propagate_with_decay_latch(elements_map, Enum.map(times_minutes, &(&1 / 1.0)), opsmode) do
-        {:ok, results} -> {:ok, Enum.map(results, &decode_latched_result/1)}
-        {:error, _} = err -> err
-      end
+    with {:ok, latch} <- decay_latch(opts[:decay_latch]),
+         {:ok, elements_map} <- to_nif_elements_map(tle),
+         times = Enum.map(times_minutes, &(&1 / 1.0)),
+         {:ok, results} <- Sidereon.NIF.sgp4_propagate_with_decay_latch(elements_map, times, opsmode, latch) do
+      {:ok, Enum.map(results, &decode_latched_result/1)}
     end
   rescue
     e in ErlangError -> {:error, {:nif_error, Exception.message(e)}}
   end
+
+  defp decay_latch(nil), do: {:ok, nil}
+  defp decay_latch(%DecayLatch{handle: handle}), do: {:ok, handle}
+  defp decay_latch(_other), do: {:error, {:invalid_option, :decay_latch}}
 
   @doc """
   Fit a TLE to TEME position samples using the core inverse-SGP4 solver.

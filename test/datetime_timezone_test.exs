@@ -339,9 +339,10 @@ defmodule Sidereon.DateTimeTimezoneTest do
 
     # Atmosphere
     atm_pos = %{latitude: 45.0, longitude: -122.0, altitude_km: 350.0}
-    {:ok, atm_ref} = assert_zone_invariant(utc, &Atmosphere.density(atm_pos, &1))
-    assert_zone_invariant(utc, &Atmosphere.density(atm_pos, &1, f107: 160.0))
-    {:ok, atm_shifted} = Atmosphere.density(atm_pos, DateTime.add(utc, -28_800, :second))
+    moderate = Atmosphere.moderate_indices()
+    {:ok, atm_ref} = assert_zone_invariant(utc, &Atmosphere.density(atm_pos, &1, moderate))
+    assert_zone_invariant(utc, &Atmosphere.density(atm_pos, &1, Keyword.put(moderate, :f107, 160.0)))
+    {:ok, atm_shifted} = Atmosphere.density(atm_pos, DateTime.add(utc, -28_800, :second), moderate)
     refute atm_shifted == atm_ref
 
     # Ephemeris (real Horizons Eros type-21 kernel)

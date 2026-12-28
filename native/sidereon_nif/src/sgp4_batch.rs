@@ -9,11 +9,12 @@
 //! so one bad satellite never collapses the batch.
 
 use crate::propagation::{elements_from_map, opsmode_from_term};
-use rustler::{Atom, Encoder, Env, NifResult, Term};
+use rustler::{Atom, Encoder, Env, NifResult, ResourceArc, Term};
 use sidereon_core::astro::sgp4::{
     propagate_batch, propagate_batch_parallel, DecayLatch, DecayLatchedError, Error as Sgp4Error,
     MinutesSinceEpoch, OpsMode, Prediction, Satellite,
 };
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 mod atoms {
     rustler::atoms! {
@@ -152,22 +153,56 @@ fn sgp4_propagate_batch_parallel<'a>(
     batch_impl(env, tle_maps, times_minutes, opsmode, true)
 }
 
-/// Propagate one satellite through a shared decay latch across a time sequence.
+/// The first decay of one satellite in each direction of time, kept between calls.
+pub struct DecayLatchResource(Mutex<DecayLatch>);
+
+#[rustler::resource_impl]
+impl rustler::Resource for DecayLatchResource {}
+
+impl DecayLatchResource {
+    fn lock(&self) -> MutexGuard<'_, DecayLatch> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+#[rustler::nif]
+fn sgp4_decay_latch_new() -> ResourceArc<DecayLatchResource> {
+    ResourceArc::new(DecayLatchResource(Mutex::new(DecayLatch::new())))
+}
+
+// Waits for a propagation that holds the latch.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn sgp4_decay_latch_first_failing_minutes(latch: ResourceArc<DecayLatchResource>) -> Option<f64> {
+    latch.lock().first_failing_epoch().map(|epoch| epoch.0)
+}
+
+// Waits for a propagation that holds the latch.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn sgp4_decay_latch_clear(latch: ResourceArc<DecayLatchResource>) -> Atom {
+    latch.lock().clear();
+    atoms::ok()
+}
+
+/// Propagate one satellite through a decay latch across a time sequence. Without a latch
+/// of the caller the sequence has one of its own.
 #[rustler::nif(schedule = "DirtyCpu")]
 fn sgp4_propagate_with_decay_latch<'a>(
     env: Env<'a>,
     tle_map: Term<'a>,
     times_minutes: Vec<f64>,
     opsmode: Term<'a>,
+    latch: Option<ResourceArc<DecayLatchResource>>,
 ) -> NifResult<Term<'a>> {
     let opsmode = opsmode_from_term(env, opsmode)?;
     let elements = elements_from_map(env, tle_map)?;
     let satellite = Satellite::from_elements_with_opsmode(&elements, opsmode)
         .map_err(crate::errors::invalid_input)?;
-    let mut latch = DecayLatch::new();
+    let mut own = DecayLatch::new();
+    let mut kept = latch.as_ref().map(|latch| latch.lock());
+    let latch = kept.as_deref_mut().unwrap_or(&mut own);
     let states: Vec<Term<'a>> = times_minutes
         .into_iter()
-        .map(|minutes| satellite.propagate_with_decay_latch(MinutesSinceEpoch(minutes), &mut latch))
+        .map(|minutes| satellite.propagate_with_decay_latch(MinutesSinceEpoch(minutes), latch))
         .map(|result| encode_latched_result(env, result))
         .collect();
     Ok((atoms::ok(), states).encode(env))

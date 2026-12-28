@@ -484,6 +484,8 @@ defmodule Sidereon.GNSS.RTK do
     A field left at `nil` takes the default of `sidereon-core`:
     `position_tolerance_m` `1.0e-4`, `ambiguity_tolerance_m` `1.0e-4`,
     `max_iterations` `10`, `ratio_threshold` `3.0`, `partial_ambiguity_resolution?` `false`, `partial_min_ambiguities` `4`.
+    A `ratio_threshold` of `0` takes the best integers without a ratio test, and one
+    between 0 and 1 is refused.
     """
 
     defstruct position_tolerance_m: nil,
@@ -528,7 +530,7 @@ defmodule Sidereon.GNSS.RTK do
     A field left at `nil` takes the default of `sidereon-core`:
     `hold_sigma_m` `1.0e-4`, `position_tol_m` `1.0e-4`, `ambiguity_tol_m` `1.0e-4`,
     `max_iterations` `10`, `process_noise_baseline_sigma_m` `0.0`,
-    `ratio_threshold` `3.0`.
+    `ratio_threshold` `3.0`; `0` states no ratio test, and a value between 0 and 1 is refused.
     """
 
     defstruct hold_sigma_m: nil,
@@ -1431,7 +1433,8 @@ defmodule Sidereon.GNSS.RTK do
   weighting. When the caller has receiver-specific transmit-time positions, it
   may also provide `:base_satellite_positions_m` and
   `:rover_satellite_positions_m`; otherwise both default to
-  `:satellite_positions_m`.
+  `:satellite_positions_m`. A stated empty map is refused with
+  `{:error, {:empty_satellite_positions, key, epoch_index}}`.
   """
   @type baseline_epoch :: %{
           required(:base_observations) => [observation()],
@@ -1674,6 +1677,7 @@ defmodule Sidereon.GNSS.RTK do
 
   def solve_arc(epochs, config) when is_list(epochs) and is_map(config) do
     with {:ok, config} <- nested_config(config),
+         :ok <- stated_positions(epochs),
          {:ok, solution} <- NIF.rtk_solve_arc(Enum.map(epochs, &arc_epoch_term/1), arc_config_term(config)) do
       {:ok, decode_arc_solution(solution)}
     end
@@ -1695,6 +1699,7 @@ defmodule Sidereon.GNSS.RTK do
   def solve_static_arc(epochs, config) when is_list(epochs) and is_map(config) do
     with {:ok, config} <- nested_config(config),
          :ok <- static_settings(config),
+         :ok <- stated_positions(epochs),
          {:ok, solution} <-
            NIF.rtk_solve_static_arc(Enum.map(epochs, &arc_epoch_term/1), static_arc_config_term(config)) do
       {:ok, decode_static_arc_solution(solution)}
@@ -3221,8 +3226,8 @@ defmodule Sidereon.GNSS.RTK do
       base: Enum.map(Map.fetch!(epoch, :base), &arc_observation_term/1),
       rover: Enum.map(Map.fetch!(epoch, :rover), &arc_observation_term/1),
       satellite_positions_m: arc_position_pairs(Map.fetch!(epoch, :satellite_positions_m)),
-      base_satellite_positions_m: arc_position_pairs(Map.get(epoch, :base_satellite_positions_m, %{})),
-      rover_satellite_positions_m: arc_position_pairs(Map.get(epoch, :rover_satellite_positions_m, %{})),
+      base_satellite_positions_m: arc_position_pairs(Map.get(epoch, :base_satellite_positions_m) || %{}),
+      rover_satellite_positions_m: arc_position_pairs(Map.get(epoch, :rover_satellite_positions_m) || %{}),
       velocity_mps: arc_vec3_or_nil(Map.get(epoch, :velocity_mps)),
       prediction_time_s: arc_float_or_nil(Map.get(epoch, :prediction_time_s)),
       prediction_epoch: exact_epoch_resource(Map.get(epoch, :prediction_epoch))
@@ -3649,7 +3654,25 @@ defmodule Sidereon.GNSS.RTK do
 
   defp stated_options(opts, keys), do: OptionKeys.nested(opts, keys, false)
 
+  # The core takes the common positions where a map is empty, so it cannot tell a map
+  # that was stated from one that was left out.
+  defp stated_positions(epochs) do
+    empty =
+      for {epoch, idx} <- Enum.with_index(epochs),
+          is_map(epoch),
+          key <- [:base_satellite_positions_m, :rover_satellite_positions_m],
+          positions = Map.get(epoch, key),
+          Enum.empty?(positions),
+          do: {:error, {:empty_satellite_positions, key, idx}}
+
+    List.first(empty, :ok)
+  end
+
   defp normalize_dual_baseline_epochs(epochs) do
+    with :ok <- stated_positions(epochs), do: normalize_dual_epochs(epochs)
+  end
+
+  defp normalize_dual_epochs(epochs) do
     epochs
     |> Enum.with_index()
     |> Enum.reduce_while({:ok, []}, fn {epoch, idx}, {:ok, acc} ->
@@ -3673,8 +3696,8 @@ defmodule Sidereon.GNSS.RTK do
          idx
        )
        when is_list(base_observations) and is_list(rover_observations) and is_map(satellite_positions) do
-    base_satellite_positions = Map.get(epoch, :base_satellite_positions_m, satellite_positions)
-    rover_satellite_positions = Map.get(epoch, :rover_satellite_positions_m, satellite_positions)
+    base_satellite_positions = Map.get(epoch, :base_satellite_positions_m) || satellite_positions
+    rover_satellite_positions = Map.get(epoch, :rover_satellite_positions_m) || satellite_positions
 
     with {:ok, base} <-
            normalize_dual_observations(base_observations, :invalid_base_observations),
