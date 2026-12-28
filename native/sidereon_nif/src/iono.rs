@@ -1371,10 +1371,13 @@ fn galileo_nequick_g_delay(
     ai0: f64,
     ai1: f64,
     ai2: f64,
+    time_scale: String,
 ) -> NifResult<f64> {
     let receiver = Wgs84Geodetic::new(lat_deg.to_radians(), lon_deg.to_radians(), 0.0)
         .map_err(crate::errors::invalid_input)?;
-    let epoch = crate::time::instant_from_split(TimeScale::Gpst, jd_whole, jd_fraction)
+    let time_scale =
+        crate::time::parse_time_scale_all(&time_scale).ok_or(rustler::Error::BadArg)?;
+    let epoch = crate::time::instant_from_split(time_scale, jd_whole, jd_fraction)
         .map_err(crate::tropo::time_model_error_detail)?;
     let model = IonoModel::GalileoNequickG(GalileoNequickCoeffs { ai0, ai1, ai2 });
     ionosphere_delay(

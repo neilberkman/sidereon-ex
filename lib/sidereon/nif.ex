@@ -2723,16 +2723,17 @@ defmodule Sidereon.NIF do
     do: :erlang.nif_error(:nif_not_loaded)
 
   def galileo_nequick_g_delay(
-        _lat_rad,
-        _lon_rad,
-        _elevation_rad,
-        _azimuth_rad,
+        _lat_deg,
+        _lon_deg,
+        _elevation_deg,
+        _azimuth_deg,
         _jd_whole,
         _jd_fraction,
         _frequency_hz,
         _ai0,
         _ai1,
-        _ai2
+        _ai2,
+        _time_scale
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def nequick_g_stec_tecu(

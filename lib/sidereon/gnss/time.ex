@@ -249,14 +249,15 @@ defmodule Sidereon.GNSS.Time do
   @spec time_scales() :: [atom()]
   def time_scales, do: Map.keys(@time_scales)
 
-  defp scale_abbrev(scale) when is_atom(scale) do
+  @doc false
+  def scale_abbrev(scale) when is_atom(scale) do
     case Map.fetch(@time_scales, scale) do
       {:ok, abbrev} -> {:ok, abbrev}
       :error -> {:error, {:unknown_time_scale, scale}}
     end
   end
 
-  defp scale_abbrev(scale) when is_binary(scale) do
+  def scale_abbrev(scale) when is_binary(scale) do
     upcased = String.upcase(scale)
 
     if upcased in Map.values(@time_scales) do
@@ -266,7 +267,7 @@ defmodule Sidereon.GNSS.Time do
     end
   end
 
-  defp scale_abbrev(scale), do: {:error, {:unknown_time_scale, scale}}
+  def scale_abbrev(scale), do: {:error, {:unknown_time_scale, scale}}
 
   @doc """
   Convert an epoch to the split Julian date `{:ok, {jd_whole, fraction}}`.

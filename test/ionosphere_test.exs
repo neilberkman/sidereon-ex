@@ -150,7 +150,7 @@ defmodule Sidereon.GNSS.IonosphereTest do
     end
   end
 
-  describe "galileo_nequick_g_delay/7" do
+  describe "galileo_nequick_g_delay/8" do
     # Galileo broadcast effective-ionisation coefficients (ai0/ai1/ai2).
     @nequick_coeffs %{ai0: 65.0, ai1: 0.25, ai2: -0.02}
 
@@ -163,7 +163,8 @@ defmodule Sidereon.GNSS.IonosphereTest do
                  122.0,
                  37.0,
                  {{2021, 3, 21}, {0, 0, 0}},
-                 1_575_420_000.0
+                 1_575_420_000.0,
+                 time_scale: :gst
                )
 
       assert is_float(delay_m)
@@ -183,7 +184,8 @@ defmodule Sidereon.GNSS.IonosphereTest do
                  122.0,
                  37.0,
                  {{2021, 3, 21}, {0, 0, 0}},
-                 1_575_420_000.0
+                 1_575_420_000.0,
+                 time_scale: :gst
                )
 
       assert {:ok, 12.9844374686208432} =
@@ -194,7 +196,8 @@ defmodule Sidereon.GNSS.IonosphereTest do
                  300.0,
                  20.0,
                  {{2021, 7, 2}, {12, 0, 0}},
-                 1_575_420_000.0
+                 1_575_420_000.0,
+                 time_scale: :gst
                )
 
       assert {:ok, 0.870160732798960779} =
@@ -205,7 +208,8 @@ defmodule Sidereon.GNSS.IonosphereTest do
                  0.0,
                  90.0,
                  {{2021, 9, 22}, {6, 0, 0}},
-                 1_575_420_000.0
+                 1_575_420_000.0,
+                 time_scale: :gst
                )
     end
 
@@ -220,7 +224,8 @@ defmodule Sidereon.GNSS.IonosphereTest do
           122.0,
           37.0,
           epoch,
-          1_575_420_000.0
+          1_575_420_000.0,
+          time_scale: :gst
         )
 
       {:ok, e5a} =
@@ -231,7 +236,8 @@ defmodule Sidereon.GNSS.IonosphereTest do
           122.0,
           37.0,
           epoch,
-          1_176_450_000.0
+          1_176_450_000.0,
+          time_scale: :gst
         )
 
       assert e5a > e1
@@ -248,7 +254,8 @@ defmodule Sidereon.GNSS.IonosphereTest do
           0.0,
           37.0,
           epoch,
-          1_575_420_000.0
+          1_575_420_000.0,
+          time_scale: :gst
         )
 
       {:ok, b} =
@@ -259,7 +266,8 @@ defmodule Sidereon.GNSS.IonosphereTest do
           270.0,
           37.0,
           epoch,
-          1_575_420_000.0
+          1_575_420_000.0,
+          time_scale: :gst
         )
 
       assert a == b
@@ -274,8 +282,22 @@ defmodule Sidereon.GNSS.IonosphereTest do
                  122.0,
                  37.0,
                  {{2021, 3, 21}, {0, 0, 0}},
-                 1_575_420_000.0
+                 1_575_420_000.0,
+                 time_scale: :gst
                )
+    end
+
+    test "the time scale of the civil time is required" do
+      epoch = {{2021, 3, 21}, {12, 0, 0}}
+      delay = &Ionosphere.galileo_nequick_g_delay(@nequick_coeffs, 47.0, 8.0, 122.0, 37.0, epoch, 1_575_420_000.0, &1)
+
+      assert delay.([]) == {:error, {:missing_field, :time_scale}}
+      assert delay.(time_scale: nil) == {:error, {:missing_field, :time_scale}}
+      assert delay.(time_scale: :local) == {:error, {:unknown_time_scale, :local}}
+      assert delay.(scale: :gst) == {:error, {:invalid_option, :scale}}
+      assert {:ok, gst} = delay.(time_scale: :gst)
+      assert delay.(time_scale: "GST") == {:ok, gst}
+      assert {:ok, _} = delay.(time_scale: :utc)
     end
   end
 
@@ -309,7 +331,7 @@ defmodule Sidereon.GNSS.IonosphereTest do
 
     test "compact NeQuick-G names each argument, coefficient and epoch field" do
       nequick = fn coeffs, lat, epoch ->
-        Ionosphere.galileo_nequick_g_delay(coeffs, lat, 8.0, 122.0, 37.0, epoch, 1_575_420_000.0)
+        Ionosphere.galileo_nequick_g_delay(coeffs, lat, 8.0, 122.0, 37.0, epoch, 1_575_420_000.0, time_scale: :gst)
       end
 
       coeffs = %{ai0: 65.0, ai1: 0.25, ai2: -0.02}

@@ -51,6 +51,8 @@ defmodule Sidereon.GNSS.Ionosphere do
   is what is named in its place.
   """
 
+  use Sidereon.Validation.OptionKeys
+
   alias Sidereon.GNSS.Ionosphere.Boundary
   alias Sidereon.GNSS.Ionosphere.EpochAxis
   alias Sidereon.GNSS.Ionosphere.Header
@@ -121,10 +123,17 @@ defmodule Sidereon.GNSS.Ionosphere do
   `coeffs` carries the three Galileo broadcast effective-ionisation coefficients
   as `%{ai0: a0, ai1: a1, ai2: a2}`. The receiver geodetic latitude/longitude and
   the satellite azimuth/elevation are in degrees; `epoch` is a `NaiveDateTime` or
-  `{{y, m, d}, {h, min, s}}` tuple in Galileo system time. The NeQuick-G arm maps
+  `{{y, m, d}, {h, min, s}}` tuple. The NeQuick-G arm maps
   the slant delay by elevation only, so `azimuth_deg` is accepted (to match the
-  shared ionosphere-model boundary) but does not change the result. Returns
-  `{:ok, delay_m}` (positive meters) or `{:error, reason}`, with the argument
+  shared ionosphere-model boundary) but does not change the result.
+
+  The option `:time_scale` is required. It names the time scale of `epoch` as in
+  `Sidereon.GNSS.Time`, for example `:gst`, `:utc` or `"GPST"`. The model takes the
+  second of the day and the day of the year in that scale.
+
+  Returns `{:ok, delay_m}` (positive meters) or `{:error, reason}`:
+  `{:missing_field, :time_scale}` without the option, `{:unknown_time_scale, value}`
+  for a name that is no time scale, the argument
   refusals `klobuchar_delay/7` names (a coefficient under its own name, `:ai0`,
   `:ai1` or `:ai2`) and the epoch refusals of
   `Sidereon.GNSS.Time.epoch_to_split_jd/1`.
@@ -136,13 +145,16 @@ defmodule Sidereon.GNSS.Ionosphere do
           number(),
           number(),
           NaiveDateTime.t() | tuple(),
-          number()
+          number(),
+          [{:time_scale, Sidereon.GNSS.Time.time_scale()}]
         ) :: {:ok, float()} | {:error, term()}
-  def galileo_nequick_g_delay(coeffs, lat_deg, lon_deg, azimuth_deg, elevation_deg, epoch, frequency_hz) do
+  @option_keys [:time_scale]
+  def galileo_nequick_g_delay(coeffs, lat_deg, lon_deg, azimuth_deg, elevation_deg, epoch, frequency_hz, opts \\ []) do
     # Pass the same split Julian date the SP3/IONEX path uses so the core kernel
     # derives the Galileo second-of-day and fractional day-of-year from one
     # instant (no separate second-of-day argument that could round differently).
-    with {:ok, ai0, ai1, ai2} <- nequick_coeffs(coeffs),
+    with {:ok, time_scale} <- civil_time_scale(opts),
+         {:ok, ai0, ai1, ai2} <- nequick_coeffs(coeffs),
          {:ok, [lat, lon, azimuth, elevation, frequency]} <-
            doubles(
              lat_deg: lat_deg,
@@ -153,11 +165,30 @@ defmodule Sidereon.GNSS.Ionosphere do
            ),
          {:ok, {jd_whole, jd_fraction}} <- Sidereon.GNSS.Time.epoch_to_split_jd(epoch) do
       delay_result(
-        NIF.galileo_nequick_g_delay(lat, lon, elevation, azimuth, jd_whole, jd_fraction, frequency, ai0, ai1, ai2)
+        NIF.galileo_nequick_g_delay(
+          lat,
+          lon,
+          elevation,
+          azimuth,
+          jd_whole,
+          jd_fraction,
+          frequency,
+          ai0,
+          ai1,
+          ai2,
+          time_scale
+        )
       )
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :galileo_nequick_g_delay)
+  end
+
+  defp civil_time_scale(opts) do
+    case Keyword.fetch(opts, :time_scale) do
+      {:ok, scale} -> Sidereon.GNSS.Time.scale_abbrev(scale)
+      :error -> {:error, {:missing_field, :time_scale}}
+    end
   end
 
   @typedoc "Options of `nequick_g_stec/3` and `nequick_g_delay/4`."
