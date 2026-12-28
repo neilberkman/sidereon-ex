@@ -86,7 +86,10 @@ report.inactive_unusable_prns
 Compare active, usable catalog IDs against a loaded SP3 product:
 
 ```elixir
-{:ok, sp3} = Sidereon.GNSS.Data.sp3(Sidereon.GNSS.Data.mgex_sp3(:gfz, ~D[2026-06-04]))
+{:ok, product} = Sidereon.GNSS.Data.mgex_sp3(:gfz, ~D[2026-06-04])
+{:ok, path} = Sidereon.GNSS.Data.fetch(product)
+{:ok, sp3} = Sidereon.GNSS.SP3.load(path)
+
 report = Sidereon.GNSS.Constellation.validate_sp3(records, sp3)
 
 report.missing_sp3_ids
@@ -97,33 +100,22 @@ The catalog layer only reports data consistency. It does not change solver
 selection, infer cross-correlation, or apply application-specific satellite
 health policy.
 
-## Tracking Health Over Time
+## Changes Between Snapshots
 
-Use `health_timeline/2` after validating a sequence of catalog snapshots. It
-turns timestamped catalogs into half-open health intervals and reuses `diff/2`
-for the structural transition audit. Each transition also carries derived
-health-state changes, so a watcher can report what changed without re-deriving
-the comparison.
+`diff/2` compares two catalog snapshots by system and PRN. It lists the added and removed
+satellites, and what has changed for a satellite that is in both.
 
 ```elixir
-snapshots = [
-  {~N[2026-06-09 00:00:00], previous_records},
-  {~N[2026-06-09 06:00:00], current_records}
-]
+diff = Sidereon.GNSS.Constellation.diff(previous_records, current_records)
 
-{:ok, timeline} =
-  Sidereon.GNSS.Constellation.health_timeline(snapshots,
-    as_of: ~N[2026-06-09 07:00:00],
-    stale_after_s: 6 * 60 * 60
-  )
+if Sidereon.GNSS.Constellation.changed?(diff) do
+  for change <- diff.usability_changed do
+    IO.puts("#{change.system} #{change.prn}: usable #{change.from} -> #{change.to}")
+  end
+end
 
-timeline.intervals
-timeline.changes
-timeline.stale?
+diff.added
+diff.removed
+diff.activity_changed
+diff.norad_reassigned
 ```
-
-`health_state/1` keeps the policy deliberately small: explicit
-`:health_state` metadata wins when present, otherwise active+usable is
-`:healthy`, active+unusable is `:unhealthy`, and inactive records are
-`:unknown`. Serialize watcher state or notifications with
-`health_timeline_to_map/1`.

@@ -219,7 +219,8 @@ receiver clock per system; the ionosphere and troposphere corrections, the
 elevation mask, and satellite rejection are all configurable.
 
 ```elixir
-# GPS L1 pseudoranges (meters), one per satellite in view.
+# GPS L1 pseudoranges (meters), one per satellite in view, computed without a delay of the
+# atmosphere.
 observations = [
   {"G08", 23_825_519.8},
   {"G10", 22_717_690.1},
@@ -231,6 +232,8 @@ observations = [
 
 {:ok, sol} =
   Sidereon.GNSS.Positioning.solve(sp3, observations, ~N[2020-06-24 12:00:00],
+    ionosphere: false,
+    troposphere: false,
     initial_guess: [4_500_000.0, 500_000.0, 4_500_000.0, 0.0]
   )
 
@@ -242,6 +245,11 @@ observations = [
   used_sats: sol.used_sats
 }
 ```
+
+A measured pseudorange holds the delays of the ionosphere and the troposphere, and a
+solve corrects both by default. Leave out `ionosphere: false` and `troposphere: false`
+for it. An SP3 product has no coefficients for the ionosphere: state `:klobuchar_alpha`
+and `:klobuchar_beta` from the navigation message of the day.
 
 See `Sidereon.GNSS.Positioning` for the full option list and the solution
 fields, and `Sidereon.GNSS.RTK`, `Sidereon.GNSS.PrecisePositioning`, and

@@ -23,7 +23,7 @@ station = %{latitude: 51.5074, longitude: -0.1278, altitude_m: 11.0}  # London
 start = DateTime.utc_now()
 stop = DateTime.add(start, 86400, :second)
 
-passes = Sidereon.Passes.predict(sat, station, start, stop, min_elevation: 5.0)
+{:ok, passes} = Sidereon.Passes.predict(sat, station, start, stop, min_elevation: 5.0)
 IO.puts("Found #{length(passes)} passes above 5°")
 ```
 
@@ -52,7 +52,7 @@ for pass <- Enum.take(passes, 3) do
           "#{dt} | #{String.pad_leading(Float.to_string(Float.round(look.azimuth, 1)), 6)} " <>
           "| #{String.pad_leading(Float.to_string(Float.round(look.elevation, 1)), 5)} " <>
           "| #{String.pad_leading(Float.to_string(Float.round(look.range_km, 0)), 8)} " <>
-          "| #{Float.round(doppler.doppler_shift_hz, 0)}"
+          "| #{Float.round(doppler.doppler_hz, 0)}"
         )
 
       _ ->
@@ -70,7 +70,7 @@ optical observations):
 ```elixir
 # Requires a JPL ephemeris file for Sun position
 # Download de421.bsp from https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/
-eph = Sidereon.Ephemeris.load("/path/to/de421.bsp")
+{:ok, eph} = Sidereon.Ephemeris.load("/path/to/de421.bsp")
 
 for pass <- passes do
   {:ok, status} = Sidereon.Eclipse.check(sat, pass.max_elevation_time, eph)

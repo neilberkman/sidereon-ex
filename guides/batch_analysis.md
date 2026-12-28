@@ -20,26 +20,30 @@ datetime = ~U[2024-01-01 12:00:00Z]
 look = Sidereon.Coverage.look_angles([iss], stations, datetime)
 # [[{:ok, {azimuth_deg, elevation_deg, range_km}}, ...]]
 
-visible = Sidereon.Coverage.visible_mask([iss], stations, datetime, 10.0)
+{:ok, visible} = Sidereon.Coverage.try_visible_mask(look, 10.0)
 # [[true | false, ...]]
 ```
 
 ## Access Counts
 
-`access_counts/4` returns one count per station at a single epoch: the number of
-input satellites above the elevation threshold.
+`try_access_counts/2` takes the grid of `look_angles/3` and returns one count per
+station: the number of satellites at or above the elevation threshold. A cell with an
+error returns that error.
 
 ```elixir
-counts = Sidereon.Coverage.access_counts(tles, stations, datetime, 10.0)
+grid = Sidereon.Coverage.look_angles_detailed(tles, stations, datetime)
+{:ok, counts} = Sidereon.Coverage.try_access_counts(grid, 10.0)
 ```
 
 ## Maximum Elevation
 
-`max_elevation/3` reduces the satellite rows and returns one value per station,
-or `nil` if no satellite produced a valid look angle for that station.
+`station_coverage/2` returns one map per station: the count of visible satellites, the
+highest elevation, which is `nil` if no satellite has a look angle there, and the
+satellites whose look angle failed, with the reason.
 
 ```elixir
-max_el = Sidereon.Coverage.max_elevation(tles, stations, datetime)
+{:ok, coverage} = Sidereon.Coverage.station_coverage(grid, 10.0)
+Enum.map(coverage, & &1.max_elevation_deg)
 ```
 
 ## Batch Link Budget
