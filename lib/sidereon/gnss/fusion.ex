@@ -4,17 +4,31 @@ defmodule Sidereon.GNSS.Fusion do
 
   The filter is an opaque native resource. Calls mutate the native filter and
   return snapshots, update reports, or versioned state bytes.
+
+  The updates with raw observations take any ephemeris source,
+  `t:Sidereon.GNSS.EphemerisSource.t/0`. A `Sidereon.GNSS.EphemerisSource.Function` runs in
+  the calling process. While it runs, `state/1` and the other functions that read the filter
+  give what was before the update, and one that changes the filter or the history returns
+  `{:error, :resource_in_use}`. When it raises, the filter and the history stay as they were.
+
+  `ekf_correct/5`, `linearize_error_state/6` and the other functions without a filter do
+  single steps with matrices of the caller. A matrix is a list of rows, and an array that is
+  malformed returns `{:error, {:invalid_input, field, reason}}`, and one whose size does not
+  fit the others `{:error, {:dimension_mismatch, field, expected, actual}}`.
   """
 
   use Sidereon.Validation.OptionKeys
 
   alias Sidereon.CoreDefaults
-  alias Sidereon.GNSS.Broadcast
+  alias Sidereon.GNSS.EphemerisSource
   alias Sidereon.GNSS.Fusion
-  alias Sidereon.GNSS.SP3
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.NifCallback
+  alias Sidereon.Validation.Numbers
   alias Sidereon.Validation.OptionKeys
+
+  require Sidereon.NifCallback
 
   @filter_config_keys [
     :filter_kind,
@@ -802,6 +816,34 @@ defmodule Sidereon.GNSS.Fusion do
     error in ErlangError -> NifCall.error(error, __STACKTRACE__, :inertial_yaw_pitch_roll_rad)
   end
 
+  @doc """
+  Make a body-to-ECEF matrix orthonormal and right-handed again.
+
+  The first column keeps its direction, and the second keeps the plane that it spans with
+  the first.
+  """
+  @spec reorthonormalize_dcm(mat3()) :: {:ok, mat3()} | {:error, term()}
+  def reorthonormalize_dcm(dcm) do
+    with {:ok, dcm} <- matrix_of(dcm, "dcm"),
+         do: dcm |> NIF.inertial_reorthonormalize_dcm() |> inertial_result(&dcm_rows/1)
+  rescue
+    error in ErlangError -> NifCall.error(error, __STACKTRACE__, :inertial_reorthonormalize_dcm)
+  end
+
+  @doc """
+  The rotation matrix of a rotation vector: a right-handed turn about its direction by its
+  length in radians, as the mechanization applies an increment of the angles.
+  """
+  @spec rodrigues_delta_dcm(vec3()) :: {:ok, mat3()} | {:error, term()}
+  def rodrigues_delta_dcm(delta_theta_rad) do
+    with {:ok, vector} <- vector3_of(delta_theta_rad, "delta_theta_rad"),
+         do: vector |> List.to_tuple() |> NIF.inertial_rodrigues_delta_dcm() |> inertial_result(&dcm_rows/1)
+  rescue
+    error in ErlangError -> NifCall.error(error, __STACKTRACE__, :inertial_rodrigues_delta_dcm)
+  end
+
+  defp dcm_rows(rows), do: Enum.map(rows, &List.to_tuple/1)
+
   @doc "Create a standalone ECEF strapdown mechanizer from a navigation state."
   @spec new_strapdown_mechanizer(NavState.t() | map(), keyword() | map()) ::
           {:ok, StrapdownMechanizer.t()} | {:error, term()}
@@ -1218,7 +1260,7 @@ defmodule Sidereon.GNSS.Fusion do
   @doc """
   Apply a tight raw GNSS epoch at the current filter epoch.
 
-  The ephemeris source must be an existing SP3 or broadcast resource. The
+  `source` is any ephemeris source. The
   single-frequency code model subtracts the broadcast group delay of the record
   a broadcast clock came from, and takes the relativistic clock term RTKLIB
   `peph2pos` applies to a precise clock. A satellite state the source refuses
@@ -1228,43 +1270,38 @@ defmodule Sidereon.GNSS.Fusion do
   or the side of the table a state was read outside under a permissive UT1
   policy.
   """
-  @spec update_tight(Filter.t(), SP3.t() | Broadcast.t(), tight_epoch()) :: {:ok, map()} | {:error, term()}
-  def update_tight(%Filter{handle: handle}, %SP3{handle: source}, epoch) do
-    NIF.fusion_update_tight_sp3(handle, source, tight_epoch_term(epoch))
-  end
-
-  def update_tight(%Filter{handle: handle}, %Broadcast{handle: source}, epoch) do
-    NIF.fusion_update_tight_broadcast(handle, source, tight_epoch_term(epoch))
+  @spec update_tight(Filter.t(), EphemerisSource.t(), tight_epoch()) :: {:ok, map()} | {:error, term()}
+  def update_tight(%Filter{handle: handle}, source, epoch) do
+    with {:ok, source} <- EphemerisSource.to_nif_term(source),
+         do: NifCallback.call(NIF.fusion_update_tight(handle, source, tight_epoch_term(epoch)))
+  rescue
+    error in ErlangError -> NifCall.error(error, __STACKTRACE__, :fusion_update_tight)
   end
 
   @doc """
   Apply a tight raw GNSS epoch and record before/after checkpoints for RTS smoothing.
   """
-  @spec update_tight_recorded(Filter.t(), SP3.t() | Broadcast.t(), tight_epoch(), FusionRtsHistoryBuilder.t()) ::
+  @spec update_tight_recorded(Filter.t(), EphemerisSource.t(), tight_epoch(), FusionRtsHistoryBuilder.t()) ::
           {:ok, map()} | {:error, term()}
-  def update_tight_recorded(%Filter{handle: handle}, %SP3{handle: source}, epoch, %FusionRtsHistoryBuilder{
-        handle: history
-      }) do
-    NIF.fusion_update_tight_recorded_sp3(handle, source, tight_epoch_term(epoch), history)
-  end
-
-  def update_tight_recorded(%Filter{handle: handle}, %Broadcast{handle: source}, epoch, %FusionRtsHistoryBuilder{
-        handle: history
-      }) do
-    NIF.fusion_update_tight_recorded_broadcast(handle, source, tight_epoch_term(epoch), history)
+  def update_tight_recorded(%Filter{handle: handle}, source, epoch, %FusionRtsHistoryBuilder{handle: history}) do
+    with {:ok, source} <- EphemerisSource.to_nif_term(source),
+         do: NifCallback.call(NIF.fusion_update_tight_recorded(handle, source, tight_epoch_term(epoch), history))
+  rescue
+    error in ErlangError -> NifCall.error(error, __STACKTRACE__, :fusion_update_tight_recorded)
   end
 
   @doc """
   Apply a time-synchronized tight raw GNSS epoch.
-  """
-  @spec update_tight_time_sync(Filter.t(), SP3.t() | Broadcast.t(), tight_epoch()) ::
-          {:ok, map()} | {:error, term()}
-  def update_tight_time_sync(%Filter{handle: handle}, %SP3{handle: source}, epoch) do
-    NIF.fusion_update_tight_time_sync_sp3(handle, source, tight_epoch_term(epoch))
-  end
 
-  def update_tight_time_sync(%Filter{handle: handle}, %Broadcast{handle: source}, epoch) do
-    NIF.fusion_update_tight_time_sync_broadcast(handle, source, tight_epoch_term(epoch))
+  An update that was late is replayed with the measurements after it. Those with raw
+  observations are computed again over `source`.
+  """
+  @spec update_tight_time_sync(Filter.t(), EphemerisSource.t(), tight_epoch()) :: {:ok, map()} | {:error, term()}
+  def update_tight_time_sync(%Filter{handle: handle}, source, epoch) do
+    with {:ok, source} <- EphemerisSource.to_nif_term(source),
+         do: NifCallback.call(NIF.fusion_update_tight_time_sync(handle, source, tight_epoch_term(epoch)))
+  rescue
+    error in ErlangError -> NifCall.error(error, __STACKTRACE__, :fusion_update_tight_time_sync)
   end
 
   @doc """
@@ -1336,6 +1373,251 @@ defmodule Sidereon.GNSS.Fusion do
       {:error, _reason} = err -> err
     end
   end
+
+  @doc """
+  Tell whether a covariance is symmetric and positive semidefinite within the errors of
+  rounding, the check that the filter makes of its own.
+  """
+  @spec covariance_positive_semidefinite([[number()]]) :: {:ok, boolean()} | {:error, term()}
+  def covariance_positive_semidefinite(covariance) do
+    with {:ok, covariance} <- matrix_of(covariance, "covariance"),
+         do: NIF.fusion_covariance_positive_semidefinite(covariance)
+  end
+
+  @doc """
+  Make a covariance exactly symmetric and take out negative eigenvalues of the size of a
+  rounding error. A larger one returns `{:error, {:non_positive_semidefinite, "covariance"}}`.
+  """
+  @spec reproject_covariance_psd([[number()]]) :: {:ok, [[float()]]} | {:error, term()}
+  def reproject_covariance_psd(covariance) do
+    with {:ok, covariance} <- matrix_of(covariance, "covariance"),
+         do: NIF.fusion_reproject_covariance_psd(covariance)
+  end
+
+  @doc """
+  Correct a filter state by one extended Kalman update with rows of the caller.
+
+  `state` is a state as `new/2` takes it and `state/1` returns it. `innovation` holds the
+  measured minus the predicted values, `design` a row for each with as many columns as the
+  layout has states, and `measurement_covariance` their covariance. The errors are those of
+  the state, the estimate minus the truth, in the order of `linearize_error_state/6`, so the
+  row of a measured position has -1 in the column of that position. The update takes the
+  errors that it estimates out of the state.
+
+  Returns `{:ok, {state, report}}`. The report has `:applied`, `false` where a gate refused
+  the rows and the state is the stated one, the gain, the innovation covariance and the
+  estimated errors `:dx`.
+
+  ## Options
+
+    * `:innovation_gate` - `%{threshold_sigma: t, min_rows: n}`, which leaves out rows whose
+      innovation is larger than `t` standard deviations.
+    * `:joint_innovation_gate_probability` - the false-alarm probability of a test of all rows
+      together. Only one of the two gates can be stated.
+  """
+  @spec ekf_correct(filter_state(), [number()], [[number()]], [[number()]], keyword() | map()) ::
+          {:ok, {filter_state(), map()}} | {:error, term()}
+  @option_keys {[:innovation_gate, :joint_innovation_gate_probability], other: :strings}
+  def ekf_correct(state, innovation, design, measurement_covariance, opts \\ []) do
+    with {:ok, {innovation, design, covariance}} <- correction(innovation, design, measurement_covariance),
+         {:ok, opts} <- gate_keys(opts) do
+      options = opts |> normalize_ekf_options() |> ekf_options_term()
+      NIF.fusion_ekf_correct(state_term(state), innovation, design, covariance, options)
+    end
+  rescue
+    error in ErlangError -> NifCall.error(error, __STACKTRACE__, :fusion_ekf_correct)
+  end
+
+  @doc """
+  Correct a filter state by one unscented Kalman update with rows of the caller.
+
+  The arguments, the result and the gates are those of `ekf_correct/5`.
+
+  ## Options
+
+    * `:innovation_gate`, `:joint_innovation_gate_probability` - as for `ekf_correct/5`.
+    * `:alpha`, `:beta`, `:kappa` - the parameters of the sigma points (`0.5`, `2.0` and
+      `0.0`).
+  """
+  @spec ukf_correct(filter_state(), [number()], [[number()]], [[number()]], keyword() | map()) ::
+          {:ok, {filter_state(), map()}} | {:error, term()}
+  @option_keys {[:alpha, :beta, :innovation_gate, :joint_innovation_gate_probability, :kappa], other: :strings}
+  def ukf_correct(state, innovation, design, measurement_covariance, opts \\ []) do
+    with {:ok, {innovation, design, covariance}} <- correction(innovation, design, measurement_covariance),
+         {:ok, opts} <- gate_keys(opts) do
+      options = opts |> normalize_ukf_options() |> ukf_options_term()
+      NIF.fusion_ukf_correct(state_term(state), innovation, design, covariance, options)
+    end
+  rescue
+    error in ErlangError -> NifCall.error(error, __STACKTRACE__, :fusion_ukf_correct)
+  end
+
+  defp correction(innovation, design, measurement_covariance) do
+    with {:ok, innovation} <- vector_of(innovation, "innovation"),
+         {:ok, design} <- matrix_of(design, "design"),
+         {:ok, covariance} <- matrix_of(measurement_covariance, "measurement_covariance"),
+         do: {:ok, {innovation, design, covariance}}
+  end
+
+  defp gate_keys(opts) do
+    with {:ok, opts} <- nested_keys(opts, innovation_gate: [:threshold_sigma, :min_rows]) do
+      gate = field(opts, :innovation_gate, nil)
+
+      if gate == nil or field(gate, :threshold_sigma, nil) != nil,
+        do: {:ok, opts},
+        else: {:error, {:missing_field, :threshold_sigma}}
+    end
+  end
+
+  @doc """
+  The covariance after an update with any gain, in the form of Joseph:
+  `(I - K H) P (I - K H)^T + K R K^T`, which stays positive semidefinite.
+  """
+  @spec joseph_covariance_update([[number()]], [[number()]], [[number()]], [[number()]]) ::
+          {:ok, [[float()]]} | {:error, term()}
+  def joseph_covariance_update(covariance, design, kalman_gain, measurement_covariance) do
+    with {:ok, covariance} <- matrix_of(covariance, "covariance"),
+         {:ok, design} <- matrix_of(design, "design"),
+         {:ok, gain} <- matrix_of(kalman_gain, "kalman_gain"),
+         {:ok, measurement_covariance} <- matrix_of(measurement_covariance, "measurement_covariance"),
+         do: NIF.fusion_joseph_covariance_update(covariance, design, gain, measurement_covariance)
+  end
+
+  @doc """
+  The error-state model of the filter for one prediction.
+
+  The errors are those of the position, the velocity, the attitude, the bias of the
+  accelerometers and that of the gyroscopes, three each and in this order, resolved in ECEF
+  axes but for the biases. The layout `:twenty_one` adds the scale factors of both sensors.
+
+  `state` is a navigation state, `specific_force_body_mps2` and `angular_rate_body_rps` what
+  the inertial unit senses in body axes, and `imu_spec` as for `imu_spec/1`. Returns
+  `{:ok, %{system_matrix: f, transition_matrix: phi, process_noise: q, specific_force_ecef_mps2: force}}`,
+  with `phi` and `q` for the step `dt_s`.
+
+  ## Options
+
+    * `:layout` - `:fifteen` (the default) or `:twenty_one`.
+    * `:imu_to_body_dcm` - the rotation of the axes of the inertial unit into those of the
+      body, the identity when it is not stated.
+  """
+  @spec linearize_error_state(NavState.t() | map(), vec3(), vec3(), imu_spec(), number(), keyword()) ::
+          {:ok,
+           %{
+             system_matrix: [[float()]],
+             transition_matrix: [[float()]],
+             process_noise: [[float()]],
+             specific_force_ecef_mps2: vec3()
+           }}
+          | {:error, term()}
+  @option_keys [:imu_to_body_dcm, :layout]
+  def linearize_error_state(state, specific_force_body_mps2, angular_rate_body_rps, imu_spec, dt_s, opts \\ []) do
+    with {:ok, force} <- vector3_of(specific_force_body_mps2, "specific_force_body_mps2"),
+         {:ok, rate} <- vector3_of(angular_rate_body_rps, "angular_rate_body_rps"),
+         {:ok, dt_s} <- number_of(dt_s, "dt_s"),
+         {:ok, layout} <- layout(Keyword.get(opts, :layout, :fifteen)),
+         {:ok, dcm} <- matrix_of(Keyword.get(opts, :imu_to_body_dcm, identity3()), "imu_to_body_dcm"),
+         spec = imu_spec_term(imu_spec(imu_spec)),
+         {:ok, {f, phi, q, [x, y, z]}} <-
+           NIF.fusion_linearize_error_state(nav_state_term(state), force, rate, spec, dt_s, layout, dcm) do
+      {:ok, %{system_matrix: f, transition_matrix: phi, process_noise: q, specific_force_ecef_mps2: {x, y, z}}}
+    end
+  rescue
+    error in ErlangError -> NifCall.error(error, __STACKTRACE__, :fusion_linearize_error_state)
+  end
+
+  @doc """
+  The transition matrix of an error-state system matrix, of 15 or 21 rows, over `dt_s`
+  seconds, to the second order: `I + F dt + (F dt)^2 / 2`.
+  """
+  @spec error_state_transition_matrix([[number()]], number()) :: {:ok, [[float()]]} | {:error, term()}
+  def error_state_transition_matrix(system_matrix, dt_s) do
+    with {:ok, system_matrix} <- matrix_of(system_matrix, "system_matrix"),
+         {:ok, dt_s} <- number_of(dt_s, "dt_s"),
+         do: NIF.fusion_error_state_transition_matrix(system_matrix, dt_s)
+  end
+
+  @doc """
+  The covariance of the process noise of an inertial unit over `dt_s` seconds, for the layout
+  `:fifteen` or `:twenty_one` of `linearize_error_state/6`.
+  """
+  @spec error_state_process_noise(imu_spec(), number(), :fifteen | :twenty_one) ::
+          {:ok, [[float()]]} | {:error, term()}
+  def error_state_process_noise(imu_spec, dt_s, layout \\ :fifteen) do
+    with {:ok, dt_s} <- number_of(dt_s, "dt_s"),
+         {:ok, layout} <- layout(layout),
+         do: NIF.fusion_error_state_process_noise(imu_spec_term(imu_spec(imu_spec)), dt_s, layout)
+  rescue
+    error in ErlangError -> NifCall.error(error, __STACKTRACE__, :fusion_error_state_process_noise)
+  end
+
+  @doc """
+  Predict the covariance of the errors over one step: `phi P phi^T + Q`.
+  """
+  @spec predict_error_state_covariance([[number()]], [[number()]], [[number()]]) ::
+          {:ok, [[float()]]} | {:error, term()}
+  def predict_error_state_covariance(covariance, transition_matrix, process_noise) do
+    with {:ok, covariance} <- matrix_of(covariance, "covariance"),
+         {:ok, transition_matrix} <- matrix_of(transition_matrix, "transition_matrix"),
+         {:ok, process_noise} <- matrix_of(process_noise, "process_noise"),
+         do: NIF.fusion_predict_error_state_covariance(covariance, transition_matrix, process_noise)
+  end
+
+  @doc """
+  Take the estimated errors `dx` out of a navigation state.
+
+  `dx` has the order of `linearize_error_state/6` for `layout`. A navigation state has no
+  scale factors, so errors of them that are not zero are refused; `ekf_correct/5` takes them
+  out of a filter state.
+  """
+  @spec apply_error_state(NavState.t() | map(), [number()], :fifteen | :twenty_one) ::
+          {:ok, NavState.t()} | {:error, term()}
+  def apply_error_state(state, dx, layout \\ :fifteen) do
+    with {:ok, dx} <- vector_of(dx, "dx"),
+         {:ok, layout} <- layout(layout),
+         {:ok, state} <- NIF.fusion_apply_error_state(nav_state_term(state), dx, layout),
+         do: {:ok, struct(NavState, state)}
+  rescue
+    error in ErlangError -> NifCall.error(error, __STACKTRACE__, :fusion_apply_error_state)
+  end
+
+  defp layout(layout) when layout in [:fifteen, :twenty_one], do: {:ok, Atom.to_string(layout)}
+  defp layout(_layout), do: {:error, {:invalid_option, :layout}}
+
+  # Arrays of the caller as lists of floats, or the refusal that names the field.
+  defp matrix_of([_ | _] = rows, field) do
+    rows
+    |> Enum.reduce_while({:ok, []}, fn row, {:ok, acc} ->
+      case vector_of(row, field) do
+        {:ok, row} -> {:cont, {:ok, [row | acc]}}
+        error -> {:halt, error}
+      end
+    end)
+    |> case do
+      {:ok, rows} -> {:ok, Enum.reverse(rows)}
+      error -> error
+    end
+  end
+
+  defp matrix_of(rows, field) when is_tuple(rows), do: rows |> Tuple.to_list() |> matrix_of(field)
+  defp matrix_of(_rows, field), do: malformed(field)
+
+  defp vector_of(values, field) when is_tuple(values), do: values |> Tuple.to_list() |> vector_of(field)
+  defp vector_of([], field), do: malformed(field)
+  defp vector_of(values, field), do: Numbers.finite_float_list(values, on_error: fn _ -> not_finite(field) end)
+
+  defp vector3_of(values, field) do
+    case vector_of(values, field) do
+      {:ok, [_, _, _] = vector} -> {:ok, vector}
+      {:ok, _other} -> malformed(field)
+      error -> error
+    end
+  end
+
+  defp number_of(value, field), do: Numbers.finite_float(value, on_error: fn _ -> not_finite(field) end)
+
+  defp malformed(field), do: {:error, not_finite(field)}
+  defp not_finite(field), do: {:invalid_input, field, "not an array of finite numbers of its shape"}
 
   @doc """
   Blend a first good post-outage position/velocity fix back over an outage span.

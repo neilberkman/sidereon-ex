@@ -47,11 +47,11 @@ defmodule Sidereon.GNSS.RTK do
   alias Sidereon.GNSS.RINEX.Observations, as: RinexObservations
   alias Sidereon.GNSS.RTK
   alias Sidereon.GNSS.RTK.{ArcConfig, DualFrequencyRinexArc, RinexArc}
-  alias Sidereon.GNSS.SP3
   alias Sidereon.GNSS.Time.ExactEpoch
   alias Sidereon.NIF
   alias Sidereon.NifCall
   alias Sidereon.NifCallback
+  alias Sidereon.Validation.Numbers
   alias Sidereon.Validation.OptionKeys
 
   require NifCallback
@@ -205,7 +205,7 @@ defmodule Sidereon.GNSS.RTK do
   defmodule RinexArc do
     @moduledoc """
     A single-frequency RTK arc built from paired RINEX observation handles and
-    an SP3 ephemeris handle.
+    an ephemeris source.
 
     The resource retains the core-generated arc. Accessors expose the core
     epoch ordering and observation lists without re-reading either input file.
@@ -302,7 +302,7 @@ defmodule Sidereon.GNSS.RTK do
   defmodule DualFrequencyRinexArc do
     @moduledoc """
     A dual-frequency RTK arc built from paired RINEX observation handles and
-    an SP3 ephemeris handle.
+    an ephemeris source.
 
     `epochs/1` exposes the exact core records, including ordered paired
     observations and Julian/sort metadata. `baseline_epochs/1` adapts those
@@ -735,10 +735,13 @@ defmodule Sidereon.GNSS.RTK do
   defmodule FloatBaselineSolution do
     @moduledoc """
     Float RTK baseline solution from code/carrier double differences.
+
+    `:baseline_covariance_m2` is the covariance of `:baseline_m` in ECEF, in square metres.
     """
 
     @enforce_keys [
       :baseline_m,
+      :baseline_covariance_m2,
       :rover_position_m,
       :reference_satellite_id,
       :used_sats,
@@ -748,6 +751,7 @@ defmodule Sidereon.GNSS.RTK do
     ]
     defstruct [
       :baseline_m,
+      :baseline_covariance_m2,
       :rover_position_m,
       :reference_satellite_id,
       :used_sats,
@@ -773,6 +777,7 @@ defmodule Sidereon.GNSS.RTK do
 
     @type t :: %__MODULE__{
             baseline_m: ecef(),
+            baseline_covariance_m2: [[float()]],
             rover_position_m: ecef(),
             reference_satellite_id: String.t() | %{String.t() => String.t()},
             used_sats: [String.t()],
@@ -817,10 +822,13 @@ defmodule Sidereon.GNSS.RTK do
   defmodule FixedBaselineSolution do
     @moduledoc """
     Integer-fixed RTK baseline solution from code/carrier double differences.
+
+    `:baseline_covariance_m2` is the covariance of `:baseline_m` in ECEF, in square metres.
     """
 
     @enforce_keys [
       :baseline_m,
+      :baseline_covariance_m2,
       :rover_position_m,
       :reference_satellite_id,
       :used_sats,
@@ -832,6 +840,7 @@ defmodule Sidereon.GNSS.RTK do
     ]
     defstruct [
       :baseline_m,
+      :baseline_covariance_m2,
       :rover_position_m,
       :reference_satellite_id,
       :used_sats,
@@ -846,6 +855,7 @@ defmodule Sidereon.GNSS.RTK do
 
     @type t :: %__MODULE__{
             baseline_m: ecef(),
+            baseline_covariance_m2: [[float()]],
             rover_position_m: ecef(),
             reference_satellite_id: String.t() | %{String.t() => String.t()},
             used_sats: [String.t()],
@@ -1702,6 +1712,260 @@ defmodule Sidereon.GNSS.RTK do
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :rtk_solve_arc)
   end
 
+  @typedoc "One raw epoch of `solve_arc/2`."
+  @type arc_epoch :: map()
+
+  @doc """
+  Handle the cycle slips of base and rover on one frequency, as `solve_arc/2` does before
+  its solve.
+
+  `epochs` are those of `solve_arc/2`. A slip is an observation whose `:lli` has bit 0 set.
+  `policy` is `:split_arc`, which starts a new ambiguity there, `:drop_satellite`, which
+  leaves the satellite out of every epoch, or `:error`, which returns
+  `{:error, {:cycle_slip_detected, receiver, satellite, epoch_index, reasons}}`. A satellite
+  that comes back after an epoch without it starts a new ambiguity under every policy.
+  """
+  @spec prepare_cycle_slips([arc_epoch()] | RinexArc.t(), :split_arc | :drop_satellite | :error) ::
+          {:ok, %{epochs: [arc_epoch()], dropped_sats: [String.t()], split_arcs: [ArcCycleSlipSplit.t()]}}
+          | {:error, term()}
+  def prepare_cycle_slips(epochs, policy) do
+    with {:ok, policy} <- stated_policy(policy),
+         {:ok, {epochs, dropped, split_arcs, _masked}} <- preprocess(epochs, {0.0, 0.0, 0.0}, %{cycle_slip: policy}) do
+      {:ok, %{epochs: epochs, dropped_sats: dropped, split_arcs: split_arcs}}
+    end
+  end
+
+  @doc """
+  Smooth the code of base and rover with their carrier phase.
+
+  `epochs` are those of `solve_arc/2`, and `window_cap` is the largest weight of the filter
+  in epochs. The filter of an ambiguity starts again at an observation whose `:lli` has bit 0
+  set. Handle the slips first with `prepare_cycle_slips/2`.
+  """
+  @spec smooth_code([arc_epoch()] | RinexArc.t(), pos_integer()) :: {:ok, [arc_epoch()]} | {:error, term()}
+  def smooth_code(epochs, window_cap) when is_integer(window_cap) and window_cap in 1..@max_native_usize do
+    with {:ok, {epochs, _dropped, _split_arcs, _masked}} <-
+           preprocess(epochs, {0.0, 0.0, 0.0}, %{hatch_window_cap: window_cap}),
+         do: {:ok, epochs}
+  end
+
+  def smooth_code(_epochs, _window_cap), do: {:error, {:invalid_option, :window_cap}}
+
+  @doc """
+  Leave out the satellites below an elevation at the base.
+
+  `epochs` are those of `solve_arc/2`. A satellite stays in an epoch when its elevation above
+  the horizon of the base at `base_m` is at least `mask_deg`. `:masked_sats` lists those left
+  out of at least one epoch.
+  """
+  @spec apply_elevation_mask([arc_epoch()] | RinexArc.t(), ecef_input(), number()) ::
+          {:ok, %{epochs: [arc_epoch()], masked_sats: [String.t()]}} | {:error, term()}
+  def apply_elevation_mask(epochs, base_m, mask_deg) do
+    with {:ok, base} <- Types.normalize_ecef(base_m, :invalid_base_position),
+         {:ok, mask_deg} <- Numbers.finite_float(mask_deg, on_error: fn _ -> {:invalid_option, :mask_deg} end),
+         {:ok, {epochs, _dropped, _split_arcs, masked}} <- preprocess(epochs, base, %{elevation_mask_deg: mask_deg}),
+         do: {:ok, %{epochs: epochs, masked_sats: masked}}
+  end
+
+  @doc """
+  Select the reference satellite of each system over an arc, by the letter of the system.
+
+  `epochs` are those of `solve_arc/2`.
+
+  ## Options
+
+    * `:reference` - `:auto` (the default) takes the satellite with the highest mean elevation
+      at the base among those that every epoch of the system has. `{:satellite, id}` and
+      `{:per_system, %{letter => id}}` state satellites, which are refused where an epoch of
+      their system lacks them.
+  """
+  @spec reference_satellites([arc_epoch()] | RinexArc.t(), ecef_input(), keyword()) ::
+          {:ok, %{String.t() => String.t()}} | {:error, term()}
+  @option_keys [:reference]
+  def reference_satellites(epochs, base_m, opts \\ [])
+
+  def reference_satellites(%RinexArc{} = arc, base_m, opts),
+    do: reference_satellites(RinexArc.to_epochs(arc), base_m, opts)
+
+  def reference_satellites(epochs, base_m, opts) do
+    with :ok <- ensure_nonempty_epochs(epochs),
+         :ok <- arc_epoch_shapes(epochs),
+         :ok <- stated_positions(epochs),
+         {:ok, base} <- Types.normalize_ecef(base_m, :invalid_base_position),
+         {:ok, reference} <- stated_reference(Keyword.get(opts, :reference, :auto)),
+         {:ok, references} <- NIF.rtk_reference_satellites(Enum.map(epochs, &arc_epoch_term/1), base, reference),
+         do: {:ok, Map.new(references)}
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :rtk_reference_satellites)
+  end
+
+  @doc """
+  Handle the cycle slips of base and rover on two frequencies, as `fix_wide_lane_rtk_arc/2`
+  does before its estimate.
+
+  `epochs` are those of `fix_wide_lane_rtk_arc/2`. Slips are found from the loss-of-lock
+  indicators, from gaps in the data, and from steps of the geometry-free and the
+  Melbourne-Wubbena combination. The result has the epochs with the satellites that both
+  receivers have.
+
+  ## Options
+
+  The settings of `DualCycleSlipConfig`: `:policy`, as for `prepare_cycle_slips/2`,
+  `:gf_threshold_m`, `:mw_threshold_cycles` and `:min_arc_gap_s`.
+  """
+  @spec prepare_dual_cycle_slips([dual_frequency_baseline_epoch()] | DualFrequencyRinexArc.t(), keyword()) ::
+          {:ok,
+           %{
+             epochs: [dual_frequency_baseline_epoch()],
+             dropped_sats: [String.t()],
+             split_arcs: [ArcCycleSlipSplit.t()]
+           }}
+          | {:error, term()}
+  @option_keys [:gf_threshold_m, :min_arc_gap_s, :mw_threshold_cycles, :policy]
+  def prepare_dual_cycle_slips(epochs, opts \\ [])
+
+  def prepare_dual_cycle_slips(%DualFrequencyRinexArc{} = arc, opts),
+    do: prepare_dual_cycle_slips(DualFrequencyRinexArc.baseline_epochs(arc), opts)
+
+  def prepare_dual_cycle_slips(epochs, _opts) when not is_list(epochs), do: {:error, :invalid_epochs}
+
+  def prepare_dual_cycle_slips(epochs, opts) do
+    with :ok <- ensure_nonempty_epochs(epochs),
+         {:ok, config} <- dual_cycle_slip_options(opts),
+         {:ok, normalized} <- normalize_dual_baseline_epochs(epochs),
+         {:ok, {prepared, dropped, split_arcs}} <-
+           NIF.rtk_prepare_dual_cycle_slips(dual_frequency_arc_epoch_terms(normalized, false), config) do
+      {:ok,
+       %{
+         epochs: Enum.zip_with([epochs, normalized, prepared], &prepared_dual_epoch/1),
+         dropped_sats: dropped,
+         split_arcs: decode_rtk_cycle_slip_split_arcs(normalized, split_arcs)
+       }}
+    else
+      {:error, reason} -> {:error, decode_cycle_slip_refusal(reason)}
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :rtk_prepare_dual_cycle_slips)
+  end
+
+  defp dual_cycle_slip_options(opts) do
+    [:gf_threshold_m, :min_arc_gap_s, :mw_threshold_cycles]
+    |> Enum.reduce_while(:ok, fn key, :ok ->
+      case Numbers.optional_finite_float(opts[key], on_error: fn _ -> {:invalid_option, key} end) do
+        {:ok, _value} -> {:cont, :ok}
+        error -> {:halt, error}
+      end
+    end)
+    |> case do
+      :ok ->
+        with {:ok, _policy} <- stated_policy(Keyword.get(opts, :policy, :error)),
+             do: {:ok, dual_cycle_slip_config_term(Map.new(opts))}
+
+      error ->
+        error
+    end
+  end
+
+  # The epoch of the caller with the observations and the positions that are left.
+  defp prepared_dual_epoch([epoch, normalized, observations]) do
+    observations = decode_dual_frequency_observations(observations)
+    kept = Enum.map(observations, &elem(&1, 0))
+
+    epoch
+    |> Map.merge(%{
+      base_observations: Enum.map(observations, &elem(&1, 1)),
+      rover_observations: Enum.map(observations, &elem(&1, 2)),
+      satellite_positions_m: Map.take(normalized.positions, kept)
+    })
+    |> put_positions(:base_satellite_positions_m, Map.take(normalized.base_positions, kept))
+    |> put_positions(:rover_satellite_positions_m, Map.take(normalized.rover_positions, kept))
+  end
+
+  # Positions of one receiver that the caller stated, and none where no satellite is left.
+  defp put_positions(epoch, key, positions) do
+    if Map.get(epoch, key),
+      do: Map.put(epoch, key, if(!Enum.empty?(positions), do: positions)),
+      else: epoch
+  end
+
+  defp arc_epoch_shapes(epochs) when is_list(epochs) do
+    case Enum.find_index(epochs, &(not arc_epoch?(&1))) do
+      nil -> :ok
+      idx -> {:error, {:invalid_epoch_observations, idx}}
+    end
+  end
+
+  defp arc_epoch_shapes(_epochs), do: {:error, :invalid_epochs}
+
+  defp arc_epoch?(%{base: base, rover: rover, satellite_positions_m: positions})
+       when is_list(base) and is_list(rover) and is_map(positions),
+       do: Enum.all?(base, &arc_observation?/1) and Enum.all?(rover, &arc_observation?/1)
+
+  defp arc_epoch?(_epoch), do: false
+
+  defp arc_observation?(%{satellite_id: satellite, ambiguity_id: ambiguity, code_m: code, phase_m: phase}),
+    do: is_binary(satellite) and is_binary(ambiguity) and is_number(code) and is_number(phase)
+
+  defp arc_observation?(_observation), do: false
+
+  defp stated_policy(policy) when policy in [:error, :drop_satellite, :split_arc], do: {:ok, policy}
+  defp stated_policy(_policy), do: {:error, {:invalid_option, :policy}}
+
+  defp stated_reference(:auto), do: {:ok, arc_reference_term(:auto)}
+  defp stated_reference({:satellite, id} = reference) when is_binary(id), do: {:ok, arc_reference_term(reference)}
+
+  defp stated_reference({:per_system, satellites} = reference) when is_map(satellites) and map_size(satellites) > 0 do
+    if Enum.all?(satellites, fn {system, id} -> is_binary(system) and is_binary(id) end),
+      do: {:ok, arc_reference_term(reference)},
+      else: {:error, {:invalid_option, :reference}}
+  end
+
+  defp stated_reference(_reference), do: {:error, {:invalid_option, :reference}}
+
+  # One step of the preprocessing of `solve_arc/2`.
+  defp preprocess(%RinexArc{} = arc, base, step), do: preprocess(RinexArc.to_epochs(arc), base, step)
+
+  defp preprocess(epochs, base, step) do
+    step = Map.merge(%{cycle_slip: nil, hatch_window_cap: nil, elevation_mask_deg: nil, min_ambiguity_epochs: 1}, step)
+    step = if step.cycle_slip, do: Map.update!(step, :cycle_slip, &arc_cycle_slip_policy_term/1), else: step
+
+    with :ok <- ensure_nonempty_epochs(epochs),
+         :ok <- arc_epoch_shapes(epochs),
+         :ok <- stated_positions(epochs),
+         {:ok, {prepared, dropped, split_arcs, masked}} <-
+           NIF.rtk_preprocess_arc_epochs(Enum.map(epochs, &arc_epoch_term/1), base, step) do
+      {:ok,
+       {Enum.zip_with(epochs, prepared, &prepared_epoch/2), dropped,
+        Enum.map(split_arcs, &decode_arc_split_cycle_slip_arc/1), masked}}
+    else
+      {:error, reason} -> {:error, decode_cycle_slip_refusal(reason)}
+    end
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :rtk_preprocess_arc_epochs)
+  end
+
+  defp prepared_epoch(epoch, {base, rover, positions, base_positions, rover_positions, _velocity, _time, _exact}) do
+    epoch
+    |> Map.merge(%{
+      base: Enum.map(base, &prepared_observation/1),
+      rover: Enum.map(rover, &prepared_observation/1),
+      satellite_positions_m: Map.new(positions)
+    })
+    |> put_positions(:base_satellite_positions_m, Map.new(base_positions))
+    |> put_positions(:rover_satellite_positions_m, Map.new(rover_positions))
+  end
+
+  defp prepared_observation({satellite_id, ambiguity_id, code_m, phase_m, lli}),
+    do: %{satellite_id: satellite_id, ambiguity_id: ambiguity_id, code_m: code_m, phase_m: phase_m, lli: lli}
+
+  defp decode_cycle_slip_refusal({:cycle_slip_detected, receiver, satellite, epoch_index, reasons})
+       when is_binary(receiver) do
+    {:cycle_slip_detected, decode_rtk_cycle_slip_receiver(receiver), satellite, epoch_index,
+     Enum.map(reasons, &decode_rtk_cycle_slip_reason/1)}
+  end
+
+  defp decode_cycle_slip_refusal(reason), do: reason
+
   @doc """
   Solve a static RTK arc with a typed core-style configuration map.
 
@@ -2003,7 +2267,9 @@ defmodule Sidereon.GNSS.RTK do
   def prepare_ionosphere_free_rtk_arc(_epochs, _wide_lane_cycles, _config), do: {:error, :invalid_epochs}
 
   @doc """
-  Build a single-frequency RTK arc from parsed RINEX observation and SP3 handles.
+  Build a single-frequency RTK arc from parsed RINEX observation handles.
+
+  `source` is any ephemeris source, see `t:Sidereon.GNSS.EphemerisSource.t/0`.
 
   The returned `%RinexArc{}` retains the core-generated intermediate arc, including
   engine epoch/observation order, ambiguity wavelengths and offsets, and skipped
@@ -2012,23 +2278,24 @@ defmodule Sidereon.GNSS.RTK do
   `:include_prediction_time`.
   """
   @spec build_rinex_rtk_arc(
-          SP3.t(),
+          EphemerisSource.t(),
           RinexObservations.t(),
           RinexObservations.t(),
           keyword() | map()
         ) :: {:ok, RinexArc.t()} | {:error, term()}
   @option_keys {@build_rinex_rtk_arc_keys, other: true}
-  def build_rinex_rtk_arc(sp3, base_obs, rover_obs, opts \\ [])
+  def build_rinex_rtk_arc(source, base_obs, rover_obs, opts \\ [])
 
   def build_rinex_rtk_arc(
-        %SP3{handle: sp3_handle},
+        source,
         %RinexObservations{handle: base_handle},
         %RinexObservations{handle: rover_handle},
         opts
       ) do
-    with {:ok, opts} <- rinex_opts_map(opts),
+    with {:ok, source} <- EphemerisSource.to_nif_term(source),
+         {:ok, opts} <- rinex_opts_map(opts),
          {:ok, options_term} <- rinex_builder_options(opts, :single) do
-      case NIF.rtk_build_rinex_rtk_arc(sp3_handle, base_handle, rover_handle, options_term) do
+      case NifCallback.call(NIF.rtk_build_rinex_rtk_arc(source, base_handle, rover_handle, options_term)) do
         {:ok, handle} -> {:ok, RinexArc.from_handle(handle)}
         {:error, reason} -> {:error, reason}
       end
@@ -2037,10 +2304,12 @@ defmodule Sidereon.GNSS.RTK do
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :rtk_build_rinex_rtk_arc)
   end
 
-  def build_rinex_rtk_arc(_sp3, _base_obs, _rover_obs, _opts), do: {:error, :invalid_input}
+  def build_rinex_rtk_arc(_source, _base_obs, _rover_obs, _opts), do: {:error, :invalid_input}
 
   @doc """
-  Build a dual-frequency RTK arc from parsed RINEX observation and SP3 handles.
+  Build a dual-frequency RTK arc from parsed RINEX observation handles.
+
+  `source` is any ephemeris source, see `t:Sidereon.GNSS.EphemerisSource.t/0`.
 
   The returned `%DualFrequencyRinexArc{}` retains the core-generated ordered
   epochs and paired observations, carrier frequencies, positions, prediction
@@ -2048,27 +2317,30 @@ defmodule Sidereon.GNSS.RTK do
   and use dual-frequency signal-pair terms.
   """
   @spec build_dual_frequency_rinex_rtk_arc(
-          SP3.t(),
+          EphemerisSource.t(),
           RinexObservations.t(),
           RinexObservations.t(),
           keyword() | map()
         ) :: {:ok, DualFrequencyRinexArc.t()} | {:error, term()}
   @option_keys {@build_rinex_rtk_arc_keys, other: true}
-  def build_dual_frequency_rinex_rtk_arc(sp3, base_obs, rover_obs, opts \\ [])
+  def build_dual_frequency_rinex_rtk_arc(source, base_obs, rover_obs, opts \\ [])
 
   def build_dual_frequency_rinex_rtk_arc(
-        %SP3{handle: sp3_handle},
+        source,
         %RinexObservations{handle: base_handle},
         %RinexObservations{handle: rover_handle},
         opts
       ) do
-    with {:ok, opts} <- rinex_opts_map(opts),
+    with {:ok, source} <- EphemerisSource.to_nif_term(source),
+         {:ok, opts} <- rinex_opts_map(opts),
          {:ok, options_term} <- rinex_builder_options(opts, :dual) do
-      case NIF.rtk_build_dual_frequency_rinex_rtk_arc(
-             sp3_handle,
-             base_handle,
-             rover_handle,
-             options_term
+      case NifCallback.call(
+             NIF.rtk_build_dual_frequency_rinex_rtk_arc(
+               source,
+               base_handle,
+               rover_handle,
+               options_term
+             )
            ) do
         {:ok, handle} -> {:ok, DualFrequencyRinexArc.from_handle(handle)}
         {:error, reason} -> {:error, reason}
@@ -2078,10 +2350,12 @@ defmodule Sidereon.GNSS.RTK do
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :rtk_build_dual_frequency_rinex_rtk_arc)
   end
 
-  def build_dual_frequency_rinex_rtk_arc(_sp3, _base_obs, _rover_obs, _opts), do: {:error, :invalid_input}
+  def build_dual_frequency_rinex_rtk_arc(_source, _base_obs, _rover_obs, _opts), do: {:error, :invalid_input}
 
   @doc """
-  Solve a static RTK baseline directly from parsed RINEX OBS handles and SP3.
+  Solve a static RTK baseline directly from parsed RINEX OBS handles.
+
+  `source` is any ephemeris source, see `t:Sidereon.GNSS.EphemerisSource.t/0`.
 
   `base_m` is the base antenna reference point in ECEF metres. Options include
   `:model`, `:reference`, `:max_epochs`, `:arc_options`, `:preprocessing` (as
@@ -2097,7 +2371,7 @@ defmodule Sidereon.GNSS.RTK do
   configured phase observable had a carrier frequency.
   """
   @spec solve_static_rinex_rtk_baseline(
-          SP3.t(),
+          EphemerisSource.t(),
           RinexObservations.t(),
           RinexObservations.t(),
           ecef_input(),
@@ -2122,19 +2396,20 @@ defmodule Sidereon.GNSS.RTK do
                   :update_options,
                   :update_opts
                 ], other: true}
-  def solve_static_rinex_rtk_baseline(sp3, base_obs, rover_obs, base_m, opts \\ [])
+  def solve_static_rinex_rtk_baseline(source, base_obs, rover_obs, base_m, opts \\ [])
 
   def solve_static_rinex_rtk_baseline(
-        %SP3{handle: sp3_handle},
+        source,
         %RinexObservations{handle: base_handle},
         %RinexObservations{handle: rover_handle},
         base_m,
         opts
       ) do
-    with {:ok, opts} <- rinex_opts_map(opts),
+    with {:ok, source} <- EphemerisSource.to_nif_term(source),
+         {:ok, opts} <- rinex_opts_map(opts),
          {:ok, base} <- Types.normalize_ecef(base_m, :invalid_base_position),
          {:ok, config} <- rinex_static_config_term(base, opts) do
-      case NIF.rtk_solve_static_rinex_baseline(sp3_handle, base_handle, rover_handle, config.term) do
+      case NifCallback.call(NIF.rtk_solve_static_rinex_baseline(source, base_handle, rover_handle, config.term)) do
         {:ok, {solution_term, skipped_epoch_count, epoch_count, unresolved_carriers}} ->
           counts = {skipped_epoch_count, epoch_count, unresolved_carriers}
           decode_rinex_static_solution(solution_term, base, config, counts)
@@ -2147,7 +2422,7 @@ defmodule Sidereon.GNSS.RTK do
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :rtk_solve_static_rinex_baseline)
   end
 
-  def solve_static_rinex_rtk_baseline(_sp3, _base_obs, _rover_obs, _base_m, _opts), do: {:error, :invalid_input}
+  def solve_static_rinex_rtk_baseline(_source, _base_obs, _rover_obs, _base_m, _opts), do: {:error, :invalid_input}
 
   @code_policy_keys [
     :max_pdop,
@@ -2238,7 +2513,9 @@ defmodule Sidereon.GNSS.RTK do
     do: {:error, :invalid_input}
 
   @doc """
-  Solve a static dual-frequency wide-lane fixed RTK baseline from RINEX OBS and SP3.
+  Solve a static dual-frequency wide-lane fixed RTK baseline from RINEX OBS.
+
+  `source` is any ephemeris source, see `t:Sidereon.GNSS.EphemerisSource.t/0`.
 
   The result contains the decoded static float and fixed solutions plus
   `:wide_lane` metadata for the wide-lane integers used before the final
@@ -2255,7 +2532,7 @@ defmodule Sidereon.GNSS.RTK do
     * `:apply_troposphere` - default `true`
   """
   @spec solve_wide_lane_fixed_rinex_rtk_baseline(
-          SP3.t(),
+          EphemerisSource.t(),
           RinexObservations.t(),
           RinexObservations.t(),
           ecef_input(),
@@ -2282,19 +2559,22 @@ defmodule Sidereon.GNSS.RTK do
                   :cycle_slip,
                   :min_ambiguity_epochs
                 ], other: true}
-  def solve_wide_lane_fixed_rinex_rtk_baseline(sp3, base_obs, rover_obs, base_m, opts \\ [])
+  def solve_wide_lane_fixed_rinex_rtk_baseline(source, base_obs, rover_obs, base_m, opts \\ [])
 
   def solve_wide_lane_fixed_rinex_rtk_baseline(
-        %SP3{handle: sp3_handle},
+        source,
         %RinexObservations{handle: base_handle},
         %RinexObservations{handle: rover_handle},
         base_m,
         opts
       ) do
-    with {:ok, opts} <- rinex_opts_map(opts),
+    with {:ok, source} <- EphemerisSource.to_nif_term(source),
+         {:ok, opts} <- rinex_opts_map(opts),
          {:ok, base} <- Types.normalize_ecef(base_m, :invalid_base_position),
          {:ok, config} <- rinex_wide_lane_fixed_config_term(base, opts) do
-      case NIF.rtk_solve_wide_lane_fixed_rinex_baseline(sp3_handle, base_handle, rover_handle, config.term) do
+      case NifCallback.call(
+             NIF.rtk_solve_wide_lane_fixed_rinex_baseline(source, base_handle, rover_handle, config.term)
+           ) do
         {:ok, {solution_term, metadata_term, skipped_epoch_count, epoch_count, unresolved_carriers}} ->
           counts = {skipped_epoch_count, epoch_count, unresolved_carriers}
 
@@ -2310,7 +2590,7 @@ defmodule Sidereon.GNSS.RTK do
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :rtk_solve_wide_lane_fixed_rinex_baseline)
   end
 
-  def solve_wide_lane_fixed_rinex_rtk_baseline(_sp3, _base_obs, _rover_obs, _base_m, _opts),
+  def solve_wide_lane_fixed_rinex_rtk_baseline(_source, _base_obs, _rover_obs, _base_m, _opts),
     do: {:error, :invalid_input}
 
   defp wide_lane_static_arc_config_term(%StaticArcConfig{} = config) do
@@ -3184,6 +3464,13 @@ defmodule Sidereon.GNSS.RTK do
   end
 
   defp direct_float_only_systems(_systems), do: {:error, {:invalid_option, :float_only_systems}}
+
+  @doc false
+  # The antenna corrections of a config as the native solves take them.
+  def receiver_antenna_corrections(config) do
+    with {:ok, corrections} <- direct_receiver_antenna_corrections(config),
+         do: {:ok, rust_receiver_antenna_corrections_term(corrections)}
+  end
 
   defp direct_receiver_antenna_corrections(config) do
     case Map.get(config, :receiver_antenna_corrections) do
@@ -4122,7 +4409,8 @@ defmodule Sidereon.GNSS.RTK do
 
   defp decode_rtk_float_solution(
          {baseline, ambiguities, covariance_m, covariance_inverse_m, residual_terms,
-          {iterations, converged?, status, code_rms_m, phase_rms_m, weighted_rms_m, n_observations, geometry_quality}},
+          {iterations, converged?, status, code_rms_m, phase_rms_m, weighted_rms_m, n_observations, geometry_quality},
+          baseline_covariance_m2},
          base,
          epochs,
          refs,
@@ -4142,6 +4430,7 @@ defmodule Sidereon.GNSS.RTK do
     {:ok,
      %FloatBaselineSolution{
        baseline_m: ecef_map(baseline),
+       baseline_covariance_m2: baseline_covariance_m2,
        rover_position_m: ecef_map(rover),
        reference_satellite_id: reference_satellite_report(refs),
        used_sats: ambiguity_ids,
@@ -4192,7 +4481,8 @@ defmodule Sidereon.GNSS.RTK do
 
   defp decode_rtk_fixed_solution(
          {baseline, _free_ambiguities, fixed_cycle_terms, fixed_m_terms, residual_terms,
-          {iterations, converged?, status, code_rms_m, phase_rms_m, weighted_rms_m, n_observations}, search_meta_term},
+          {iterations, converged?, status, code_rms_m, phase_rms_m, weighted_rms_m, n_observations}, search_meta_term,
+          baseline_covariance_m2},
          base,
          epochs,
          refs,
@@ -4215,6 +4505,7 @@ defmodule Sidereon.GNSS.RTK do
     {:ok,
      %FixedBaselineSolution{
        baseline_m: ecef_map(baseline),
+       baseline_covariance_m2: baseline_covariance_m2,
        rover_position_m: ecef_map(rover),
        reference_satellite_id: reference_satellite_report(refs),
        used_sats: ambiguity_ids,

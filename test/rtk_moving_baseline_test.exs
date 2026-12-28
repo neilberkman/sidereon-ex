@@ -1,6 +1,7 @@
 defmodule Sidereon.GNSS.RTK.MovingBaselineTest do
   use ExUnit.Case, async: true
 
+  alias Sidereon.GNSS.Antex
   alias Sidereon.GNSS.RTK.MovingBaseline
 
   # The exact synthetic five-satellite geometry the sidereon-core moving-baseline
@@ -128,6 +129,51 @@ defmodule Sidereon.GNSS.RTK.MovingBaselineTest do
       assert_in_delta solution.baseline_length_m, truth_len, 1.0e-6
     end
   end
+
+  test "the solutions have the covariance of the baseline" do
+    assert {:ok, [solution]} = MovingBaseline.solve_epochs([synth_epoch(hd(@bases), @truth)], opts())
+
+    for part <- [solution.float, solution.fixed] do
+      assert [[xx, xy, xz], [yx, yy, yz], [zx, zy, zz]] = part.baseline_covariance_m2
+      assert Enum.all?([xy - yx, xz - zx, yz - zy], &(abs(&1) < 1.0e-7))
+      assert xx > 0.0 and yy > 0.0 and zz > 0.0
+    end
+  end
+
+  test "antenna corrections move the baseline by the offset of the rover's antenna" do
+    epochs = [synth_epoch(hd(@bases), @truth)]
+    plain = antenna({0.0, 0.0, 0.0})
+    solve = &MovingBaseline.solve_epochs(epochs, Map.put(opts(), :receiver_antenna_corrections, &1))
+    assert {:ok, [uncorrected]} = MovingBaseline.solve_epochs(epochs, opts())
+    assert {:ok, [same]} = solve.(%{base: plain, rover: plain})
+    assert same.baseline_m == uncorrected.baseline_m
+    assert {:ok, [moved]} = solve.(%{base: plain, rover: antenna({0.0, 0.0, 0.1})})
+    assert_in_delta distance(moved.float.baseline_m, uncorrected.float.baseline_m), 0.1, 1.0e-3
+    # The same offset at both ends of a short baseline cancels.
+    assert {:ok, [both]} = solve.(%{base: antenna({0.0, 0.0, 0.1}), rover: antenna({0.0, 0.0, 0.1})})
+    assert distance(both.float.baseline_m, uncorrected.float.baseline_m) < 1.0e-6
+    refused = {:error, {:invalid_option, :receiver_antenna_corrections}}
+
+    for wrong <- [:none, %{base: plain}, %{base: plain, rover: %{plain | frequency: "G99"}}],
+        do: assert(solve.(wrong) == refused)
+  end
+
+  defp antenna(offset_m) do
+    zeros = for zenith <- [0.0, 45.0, 90.0], do: %{grid: :noazi, azimuth_deg: nil, zenith_deg: zenith, value_m: 0.0}
+
+    %{
+      frequency: "G01",
+      antenna: %Antex.Antenna{
+        id: "MADE_UP",
+        kind: :receiver,
+        type: "MADE_UP",
+        serial: "",
+        frequencies: [%Antex.Frequency{frequency: "G01", pco_m: offset_m, pcv_samples: zeros}]
+      }
+    }
+  end
+
+  defp distance({ax, ay, az}, {bx, by, bz}), do: range_m({ax, ay, az}, {bx, by, bz})
 
   test "unknown names in the options and in the settings inside them are refused" do
     epochs = Enum.map(@bases, &synth_epoch(&1, @truth))

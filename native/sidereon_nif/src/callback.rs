@@ -26,7 +26,10 @@ mod atoms {
         badarg,
         nif_panicked,
         no_caller,
-        thread_not_started
+        thread_not_started,
+        error,
+        poisoned_resource,
+        resource_in_use
     }
 }
 
@@ -227,6 +230,96 @@ impl Function {
     }
 }
 
+/// Whether this thread runs a calculation with functions of the caller.
+fn asks_caller() -> bool {
+    CALLER.with_borrow(Option::is_some)
+}
+
+/// The value of a resource that calls read and change.
+///
+/// A calculation with functions of the caller does not hold the lock, since one of them
+/// could ask for the same value: it changes a copy, which takes the place of the value when
+/// the calculation returns. Until then other changes are refused, and a read gives the value
+/// of before. A function that fails leaves the value as it was.
+pub(crate) struct Shared<T> {
+    held: Mutex<Held<T>>,
+}
+
+struct Held<T> {
+    value: T,
+    in_use: bool,
+}
+
+/// Why a [`Shared`] value is not at hand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NotShared {
+    /// A change of the value ended in the middle.
+    Poisoned,
+    /// A calculation with functions of the caller changes the value.
+    InUse,
+}
+
+impl NotShared {
+    /// `{:error, reason}`.
+    pub(crate) fn term(self, env: Env<'_>) -> Term<'_> {
+        let reason = match self {
+            Self::Poisoned => atoms::poisoned_resource(),
+            Self::InUse => atoms::resource_in_use(),
+        };
+        (atoms::error(), reason).encode(env)
+    }
+}
+
+impl<T: Clone> Shared<T> {
+    pub(crate) const fn new(value: T) -> Self {
+        Self {
+            held: Mutex::new(Held {
+                value,
+                in_use: false,
+            }),
+        }
+    }
+
+    pub(crate) fn read<R>(&self, f: impl FnOnce(&T) -> R) -> Result<R, NotShared> {
+        let held = self.held.lock().map_err(|_| NotShared::Poisoned)?;
+        Ok(f(&held.value))
+    }
+
+    pub(crate) fn change<R>(&self, f: impl FnOnce(&mut T) -> R) -> Result<R, NotShared> {
+        let mut held = self.held.lock().map_err(|_| NotShared::Poisoned)?;
+        if held.in_use {
+            return Err(NotShared::InUse);
+        }
+        if !asks_caller() {
+            return Ok(f(&mut held.value));
+        }
+        held.in_use = true;
+        let mut copy = held.value.clone();
+        drop(held);
+        let use_of = InUse(self);
+        let result = f(&mut copy);
+        self.held
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .value = copy;
+        drop(use_of);
+        Ok(result)
+    }
+}
+
+/// The use of a [`Shared`] value by one calculation, which ends with it in any case.
+struct InUse<'a, T>(&'a Shared<T>);
+
+impl<T> Drop for InUse<'_, T> {
+    fn drop(&mut self) {
+        self.0
+            .held
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .in_use = false;
+    }
+}
+
 /// Start the NIF `name` on a thread of its own. Its messages to the calling process are
 /// `{reply, :ask, {index, args}}`, and one last `{reply, :returned, term}` or
 /// `{reply, :raised, reason}`. `reply` is the reference that the calling process has
@@ -337,4 +430,21 @@ fn callback_end(calculation: ResourceArc<Calculation>, reply: Term<'_>) -> Atom 
     calculation.state().reply = Some(Kept::new(reply));
     calculation.end();
     atoms::ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_change_that_panics_poisons_the_value_without_functions_of_the_caller() {
+        let shared = Shared::new(1);
+        assert_eq!(shared.change(|value| std::mem::replace(value, 2)), Ok(1));
+        assert_eq!(shared.read(|value| *value), Ok(2));
+        let panicked = catch_unwind(AssertUnwindSafe(|| {
+            let _ = shared.change(|_| panic!("ends in the middle"));
+        }));
+        assert!(panicked.is_err());
+        assert_eq!(shared.read(|value| *value), Err(NotShared::Poisoned));
+    }
 }

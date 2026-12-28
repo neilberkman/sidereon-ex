@@ -109,14 +109,45 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `Sidereon.GNSS.ARAIM.fault_modes/3` lists the fault modes of a geometry with their
   probabilities, and `Sidereon.GNSS.ARAIM.Geometry.from_solution/3` takes the geometry from a
   position solution.
+- The updates of `Sidereon.GNSS.Fusion` with raw observations, `update_tight/3`,
+  `update_tight_recorded/4` and `update_tight_time_sync/3`, take every ephemeris source. They
+  took SP3 products and broadcast ephemerides only. While a function of the caller runs in
+  one of them, reading the filter gives what was before the update, and changing the filter
+  or the history returns `{:error, :resource_in_use}`.
+- `Sidereon.GNSS.Fusion` has the single steps of the filter for matrices of the caller:
+  `ekf_correct/5`, `ukf_correct/5` and `joseph_covariance_update/4` for an update,
+  `linearize_error_state/6`, `error_state_transition_matrix/2`,
+  `error_state_process_noise/3`, `predict_error_state_covariance/3` and
+  `apply_error_state/3` for the error-state model, `covariance_positive_semidefinite/1` and
+  `reproject_covariance_psd/1` for a covariance, and `reorthonormalize_dcm/1` and
+  `rodrigues_delta_dcm/1` for the attitude.
+- `build_rinex_rtk_arc/4`, `build_dual_frequency_rinex_rtk_arc/4`,
+  `solve_static_rinex_rtk_baseline/5` and `solve_wide_lane_fixed_rinex_rtk_baseline/5` of
+  `Sidereon.GNSS.RTK` take every ephemeris source, where they took SP3 products only.
+- `Sidereon.GNSS.RTK` has the single steps before a solve: `prepare_cycle_slips/2` and
+  `prepare_dual_cycle_slips/2`, `smooth_code/2`, `apply_elevation_mask/3` and
+  `reference_satellites/3`. The epochs that a step returns are those that the next step and
+  the solves take.
+- `Sidereon.GNSS.RTK.FloatBaselineSolution` and `FixedBaselineSolution` have
+  `:baseline_covariance_m2`, the covariance of the baseline in ECEF, as do the float and the
+  fixed part of a solution of `Sidereon.GNSS.RTK.MovingBaseline.solve_epochs/2`.
+- `:receiver_antenna_corrections` holds in `Sidereon.GNSS.RTK.MovingBaseline.solve_epochs/2`,
+  where it returned `{:error, {:invalid_option, :receiver_antenna_corrections}}`.
 
 ### Changed
 
 - `Sidereon.GNSS.Velocity.solve/5` over an SP3 product keeps the fraction of a second of
   the epoch in one number, as it does over broadcast ephemerides. A result may differ from
   the old one in its last digits.
+- `Sidereon.GNSS.RTK.solve_arc/2`, `solve_static_arc/2` and the wide-lane and
+  ionosphere-free arcs return `{:error, {:duplicate_observation, satellite}}` for a satellite
+  that the base or the rover of an epoch names twice. They took one of the two observations.
 - `Sidereon.GNSS.PrecisePositioning.solve_velocity_least_squares/3` refuses a satellite named
   twice, with a `VelocitySolveError` of kind `:invalid_input`. It counted twice.
+- `Sidereon.GNSS.QC.raim_fde_design/2` and `Sidereon.Reliability.reliability_design/2` refuse
+  two rows with one name as `:invalid_design`, and `Sidereon.Reliability.reliability_araim/3`
+  and `Sidereon.GNSS.SBAS.sbas_protection_levels/3` a satellite named twice as
+  `:insufficient_geometry`. Both rows counted. Give each row a name of its own.
 - `residuals_m` of `Sidereon.GNSS.PrecisePositioning.solve_float/4` has the ambiguity as its
   key, as `ambiguities_m` does. This is the satellite, unless an observation states another
   `:ambiguity_id`: then read the residual under that name.
@@ -274,6 +305,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `:timeout`, `:timeout_s` and `:total_timeout_s` of a download take effect up to 4294967295 ms,
   the longest wait of the runtime, and a larger value counts as this one. It raised.
+- `Sidereon.GNSS.Fusion.restore_state/2` leaves the filter as it was when it refuses a state.
 
 ## [4.15.0] - 2026-12-28
 

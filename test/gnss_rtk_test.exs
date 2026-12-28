@@ -418,6 +418,21 @@ defmodule Sidereon.GNSS.RTKTest do
       assert norm(sub3(List.last(solution.epochs).reported_baseline_m, @truth_baseline)) < 1.0e-3
     end
 
+    test "a satellite named twice in an epoch is refused, as in a static arc" do
+      static =
+        arc_config()
+        |> Map.drop([:baseline_prior_sigma_m, :ambiguity_prior_sigma_m, :update_opts])
+        |> Map.merge(%{float_opts: float_opts(), fixed_opts: fixed_opts(), residual_opts: residual_opts()})
+        |> Map.merge(%{float_only_systems: [], wavelengths_m: {"scalar", @l1_wavelength_m, []}})
+        |> Map.put(:offsets_m, {"none", 0.0, []})
+
+      for side <- [:base, :rover] do
+        epochs = List.update_at(arc_epochs(), 1, &Map.update!(&1, side, fn [row | rows] -> [row, row | rows] end))
+        assert RTK.solve_arc(epochs, arc_config()) == {:error, {:duplicate_observation, "G01"}}
+        assert RTK.solve_static_arc(epochs, static) == {:error, {:duplicate_observation, "G01"}}
+      end
+    end
+
     test "carried filter state refuses a missing held integer" do
       assert {:ok, solution} = RTK.solve_arc(arc_epochs(), arc_config())
       state = solution.final_state

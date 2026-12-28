@@ -225,6 +225,26 @@ defmodule Sidereon.Build015BindingsTest do
     assert Enum.all?(report.per_observation, &match?({_east, _north, _up}, &1.external_enu_m))
   end
 
+  test "a satellite or a row named twice is refused" do
+    row = RangeReliabilityRow.new("r1", [1.0], 1.0)
+    assert Reliability.reliability_design([row, row]) == {:error, :invalid_design}
+
+    twice = fn %{rows: [first | _] = rows} = geometry -> %{geometry | rows: [first | rows]} end
+    model = ARAIM.SatelliteIsmModel.new(1.0, 1.0, 0.0, 1.0e-5)
+    ism = ARAIM.Ism.new([ARAIM.ConstellationIsm.new(:gps, 1.0e-4, model)])
+
+    assert Reliability.reliability_araim(twice.(araim_reliability_geometry()), ism) ==
+             {:error, :insufficient_geometry}
+
+    errors = for prn <- 1..5, do: SbasSisError.new("G0#{prn}", 0.8, 0.3, 0.41, 0.12)
+
+    assert SBAS.sbas_protection_levels(
+             twice.(sbas_pl_geometry()),
+             SbasErrorModel.new(errors),
+             SbasKMultipliers.en_route_npa()
+           ) == {:error, :insufficient_geometry}
+  end
+
   test "SBAS K multipliers and fixed protection levels match core reference" do
     assert %SbasKMultipliers{k_h: 6.0, k_v: 5.33} = SbasKMultipliers.precision_approach()
     assert %SbasKMultipliers{k_h: 6.18, k_v: 5.33} = SbasKMultipliers.en_route_npa()
