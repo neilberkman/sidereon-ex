@@ -1018,7 +1018,7 @@ fn decode_sp3_orbit_options(
     opts.orbit_residual_tolerance = input
         .orbit_residual_tolerance
         .map(|term| {
-            term.to_core(
+            term.into_core(
                 |_name| SatelliteEventError::InvalidOption {
                     field: "orbit_residual_tolerance",
                     reason: "names an unknown satellite or system",
