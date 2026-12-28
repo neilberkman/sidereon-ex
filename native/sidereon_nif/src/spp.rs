@@ -789,6 +789,23 @@ impl From<NequickArithmeticTerm> for NequickGArithmetic {
     }
 }
 
+/// The ionosphere options of a broadcast solve: the BeiDou coefficients of the
+/// caller, and the arithmetic of NeQuick-G where Galileo uses that model.
+#[derive(Debug, Clone, Copy, rustler::NifTuple)]
+pub(crate) struct BroadcastIonosphereTerm {
+    beidou_klobuchar: Option<KlobucharPair>,
+    nequick: Option<NequickArithmeticTerm>,
+}
+
+type KlobucharPair = ((f64, f64, f64, f64), (f64, f64, f64, f64));
+
+fn klobuchar_coeffs(((a0, a1, a2, a3), (b0, b1, b2, b3)): KlobucharPair) -> KlobucharCoeffs {
+    KlobucharCoeffs {
+        alpha: [a0, a1, a2, a3],
+        beta: [b0, b1, b2, b3],
+    }
+}
+
 /// `source` with the NeQuick-G arithmetic of the caller.
 pub(crate) fn with_nequick_arithmetic<S: ?Sized>(
     source: &S,
@@ -828,14 +845,10 @@ pub(crate) fn decode_extra_iono(term: Term<'_>) -> NifResult<ExtraIonoModels> {
     let beidou_klobuchar = if is_nil(beidou_term) {
         None
     } else {
-        type KlobucharPair = ((f64, f64, f64, f64), (f64, f64, f64, f64));
-        let ((a0, a1, a2, a3), (b0, b1, b2, b3)): KlobucharPair = beidou_term
+        let pair: KlobucharPair = beidou_term
             .decode()
             .map_err(|_| Error::Term(Box::new((invalid_option(), beidou_klobuchar()))))?;
-        Some(KlobucharCoeffs {
-            alpha: [a0, a1, a2, a3],
-            beta: [b0, b1, b2, b3],
-        })
+        Some(klobuchar_coeffs(pair))
     };
     let galileo_nequick = if is_nil(galileo_term) {
         None
@@ -1279,22 +1292,22 @@ rustler::atoms! {
     missing_galileo_nequick_coefficients,
 }
 
-/// Select the NAV coefficients in effect at reception. Galileo uses the
-/// caller's GPS Klobuchar coefficients unless NeQuick-G is selected by naming its
-/// arithmetic. Returns the arithmetic for the source of the solve.
+/// Set the ionosphere of a broadcast solve. BeiDou uses the stated coefficients, or
+/// else those of the navigation product in effect at reception, which the solve looks
+/// up. Galileo uses the caller's GPS Klobuchar coefficients unless NeQuick-G is
+/// selected by naming its arithmetic. Returns the arithmetic for the source of the
+/// solve.
 pub(crate) fn set_broadcast_ionosphere(
     inputs: &mut SolveInputs,
     nav: &BroadcastResource,
-    nequick: Option<NequickArithmeticTerm>,
+    ionosphere: BroadcastIonosphereTerm,
     epoch_index: usize,
 ) -> NifResult<NequickGArithmetic> {
-    let iono = nav.store.iono_corrections_at(inputs.t_rx_j2000_s);
-    inputs.beidou_klobuchar = iono.beidou.map(|bds| KlobucharCoeffs {
-        alpha: bds.alpha,
-        beta: bds.beta,
-    });
+    inputs.beidou_klobuchar = ionosphere.beidou_klobuchar.map(klobuchar_coeffs);
+    let nequick = ionosphere.nequick;
     if nequick.is_some() && inputs.corrections.ionosphere {
-        if iono.galileo.is_none()
+        let galileo = nav.store.iono_corrections_at(inputs.t_rx_j2000_s).galileo;
+        if galileo.is_none()
             && inputs
                 .observations
                 .iter()
@@ -1305,7 +1318,7 @@ pub(crate) fn set_broadcast_ionosphere(
                 epoch_index,
             ))));
         }
-        inputs.galileo_nequick = iono.galileo;
+        inputs.galileo_nequick = galileo;
     }
     Ok(nequick.map_or_else(NequickGArithmetic::default, Into::into))
 }
@@ -1527,7 +1540,7 @@ fn spp_solve_broadcast<'a>(
     pseudorange_code: Term<'a>,
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
-    nequick: Option<NequickArithmeticTerm>,
+    ionosphere: BroadcastIonosphereTerm,
 ) -> NifResult<Term<'a>> {
     let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
     let models = decode_models(qzss_clock, troposphere_model)?;
@@ -1552,7 +1565,7 @@ fn spp_solve_broadcast<'a>(
     set_models(&mut inputs, models.0, models.1);
     inputs.glonass_channels = glonass_channels;
     inputs.pseudorange_code = pseudorange_code;
-    let arithmetic = set_broadcast_ionosphere(&mut inputs, &handle, nequick, 0)?;
+    let arithmetic = set_broadcast_ionosphere(&mut inputs, &handle, ionosphere, 0)?;
     Ok(solve_to_term(
         env,
         &with_nequick_arithmetic(&handle.store, arithmetic),
@@ -1648,7 +1661,7 @@ fn spp_solve_broadcast_exact<'a>(
     pseudorange_code: Term<'a>,
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
-    nequick: Option<NequickArithmeticTerm>,
+    ionosphere: BroadcastIonosphereTerm,
 ) -> NifResult<Term<'a>> {
     let pseudorange_code = decode_pseudorange_code(pseudorange_code)?;
     let models = decode_models(qzss_clock, troposphere_model)?;
@@ -1672,7 +1685,7 @@ fn spp_solve_broadcast_exact<'a>(
     set_models(&mut inputs, models.0, models.1);
     inputs.glonass_channels = decode_glonass_channels(glonass_channels)?;
     inputs.pseudorange_code = pseudorange_code;
-    let arithmetic = set_broadcast_ionosphere(&mut inputs, &handle, nequick, 0)?;
+    let arithmetic = set_broadcast_ionosphere(&mut inputs, &handle, ionosphere, 0)?;
     Ok(solve_exact_to_term(
         env,
         &with_nequick_arithmetic(&handle.store, arithmetic),
@@ -1812,7 +1825,7 @@ fn spp_solve_broadcast_with_doppler<'a>(
     pseudorange_code: Term<'a>,
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
-    nequick: Option<NequickArithmeticTerm>,
+    ionosphere: BroadcastIonosphereTerm,
     earth_rotation: Term<'a>,
     max_pdop: Term<'a>,
     coarse_search_seeds: Term<'a>,
@@ -1841,7 +1854,7 @@ fn spp_solve_broadcast_with_doppler<'a>(
     set_models(&mut inputs, models.0, models.1);
     inputs.glonass_channels = glonass_channels;
     inputs.pseudorange_code = pseudorange_code;
-    let arithmetic = set_broadcast_ionosphere(&mut inputs, &handle, nequick, 0)?;
+    let arithmetic = set_broadcast_ionosphere(&mut inputs, &handle, ionosphere, 0)?;
     let doppler_observations = decode_doppler_observations(doppler_observations)?;
     let options = DopplerVelocityOptions::default().with_earth_rotation(earth_rotation);
 
@@ -1956,7 +1969,7 @@ fn spp_solve_broadcast_with_placement<'a>(
     pseudorange_code: Term<'a>,
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
-    nequick: Option<NequickArithmeticTerm>,
+    ionosphere: BroadcastIonosphereTerm,
     max_pdop: Term<'a>,
     coarse_search_seeds: Term<'a>,
 ) -> NifResult<Term<'a>> {
@@ -1984,7 +1997,7 @@ fn spp_solve_broadcast_with_placement<'a>(
     set_models(&mut inputs, models.0, models.1);
     inputs.glonass_channels = glonass_channels;
     inputs.pseudorange_code = pseudorange_code;
-    let arithmetic = set_broadcast_ionosphere(&mut inputs, &handle, nequick, 0)?;
+    let arithmetic = set_broadcast_ionosphere(&mut inputs, &handle, ionosphere, 0)?;
     let placement = SppPlacementOptions::new(&placement_map)
         .with_beidou_if_bias_corrected(beidou_if_bias_corrected);
     Ok(
@@ -2402,7 +2415,7 @@ fn spp_solve_with_fallback<'a>(
     pseudorange_code: Term<'a>,
     qzss_clock: Term<'a>,
     troposphere_model: Term<'a>,
-    nequick: Option<NequickArithmeticTerm>,
+    ionosphere: BroadcastIonosphereTerm,
     extra_iono: Term<'a>,
     robust: Term<'a>,
     max_pdop: Term<'a>,
@@ -2434,17 +2447,16 @@ fn spp_solve_with_fallback<'a>(
     let arithmetic = apply_extra_iono(&mut inputs, extra_iono);
     let products: Vec<Sp3> = precise.iter().map(|h| h.sp3.clone()).collect();
     let mut broadcast_inputs = inputs.clone();
-    broadcast_inputs.beidou_klobuchar = None;
     broadcast_inputs.galileo_nequick = None;
     broadcast_inputs.sbas_iono = None;
     // Missing coefficients matter only where broadcast is solved on.
     let (nav_arithmetic, nav_error) =
-        match set_broadcast_ionosphere(&mut broadcast_inputs, &broadcast, nequick, 0) {
+        match set_broadcast_ionosphere(&mut broadcast_inputs, &broadcast, ionosphere, 0) {
             Ok(value) => (value, None),
             Err(error) => (arithmetic, Some(error)),
         };
     // Both arithmetics come from the one option of the caller.
-    let arithmetic = if nequick.is_some() {
+    let arithmetic = if ionosphere.nequick.is_some() {
         nav_arithmetic
     } else {
         arithmetic

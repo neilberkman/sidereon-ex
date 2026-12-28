@@ -245,8 +245,9 @@ defmodule Sidereon.GNSS.StaticPositioning do
       `:huber_outer_tol_m` enables the core static Huber reweighting.
     * `:subproblem` - the trust-region step, `:minpack_lmpar` (default) or `:scipy`.
       The minimum is the same, the last digits differ.
-    * `:beidou_klobuchar`, `:galileo_nequick`, and `:sbas_iono_grid` supply
-      per-epoch ionosphere models on SP3 solves.
+    * `:beidou_klobuchar` states the BeiDou coefficients of an epoch as in
+      `Sidereon.GNSS.Positioning.solve/4`. `:galileo_nequick` and
+      `:sbas_iono_grid` supply per-epoch ionosphere models on SP3 solves.
     * `:nequick_g_arithmetic` - `:exact` (default) or `:fast` as in
       `Sidereon.GNSS.Positioning.solve/4`, for all epochs.
       A solve of several epochs evaluates tens of thousands of rays, so `:fast`
@@ -397,7 +398,6 @@ defmodule Sidereon.GNSS.StaticPositioning do
          day_of_year: day_of_year,
          clock_initial_m: clock_initial_m,
          apply_iono: Keyword.get(opts, :ionosphere, false),
-         nequick: Positioning.broadcast_nequick(opts),
          apply_tropo: Keyword.get(opts, :troposphere, false),
          alpha: alpha,
          beta: beta,

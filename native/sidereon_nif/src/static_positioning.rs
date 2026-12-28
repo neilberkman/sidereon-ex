@@ -33,7 +33,6 @@ struct StaticEpochTerm<'a> {
     day_of_year: f64,
     clock_initial_m: f64,
     apply_iono: bool,
-    nequick: Option<crate::spp::NequickArithmeticTerm>,
     apply_tropo: bool,
     alpha: (f64, f64, f64, f64),
     beta: (f64, f64, f64, f64),
@@ -170,7 +169,6 @@ fn decode_epoch<'a>(
     index: usize,
 ) -> NifResult<StaticEpoch> {
     let glonass_channels: BTreeMap<u8, i8> = epoch.glonass_channels.into_iter().collect();
-    let extra_iono = crate::spp::decode_extra_iono(epoch.extra_iono)?;
     let mut inputs = build_solve_inputs(
         epoch.observations,
         epoch.t_rx_j2000_s,
@@ -195,8 +193,9 @@ fn decode_epoch<'a>(
     inputs.pseudorange_code = pseudorange_code_from_atom(epoch.pseudorange_code)?;
     // The one source of the solve has the arithmetic of all epochs.
     if let Some(nav) = nav {
-        crate::spp::set_broadcast_ionosphere(&mut inputs, nav, epoch.nequick, index)?;
+        crate::spp::set_broadcast_ionosphere(&mut inputs, nav, epoch.extra_iono.decode()?, index)?;
     } else {
+        let extra_iono = crate::spp::decode_extra_iono(epoch.extra_iono)?;
         crate::spp::apply_extra_iono(&mut inputs, extra_iono);
     }
     let mut static_epoch = StaticEpoch::from_solve_inputs(inputs);

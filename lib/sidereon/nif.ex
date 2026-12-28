@@ -186,7 +186,7 @@ defmodule Sidereon.NIF do
         _pseudorange_code,
         _qzss_clock,
         _troposphere_model,
-        _nequick
+        _ionosphere
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def predict_passes(
@@ -1223,7 +1223,7 @@ defmodule Sidereon.NIF do
         _pseudorange_code,
         _qzss_clock,
         _troposphere_model,
-        _nequick,
+        _ionosphere,
         _fallback_to_broadcast,
         _regional_providers,
         _size_policy
@@ -1524,7 +1524,7 @@ defmodule Sidereon.NIF do
         _glonass_channels,
         _qzss_clock,
         _troposphere_model,
-        _nequick,
+        _ionosphere,
         _sbas_iono_grid,
         _sbas_iono_variance_model
       ), do: :erlang.nif_error(:nif_not_loaded)
@@ -1552,7 +1552,7 @@ defmodule Sidereon.NIF do
         _glonass_channels,
         _qzss_clock,
         _troposphere_model,
-        _nequick,
+        _ionosphere,
         _sbas_iono_grid,
         _sbas_iono_variance_model
       ), do: :erlang.nif_error(:nif_not_loaded)
@@ -2377,7 +2377,7 @@ defmodule Sidereon.NIF do
         _pseudorange_code,
         _qzss_clock,
         _troposphere_model,
-        _nequick
+        _ionosphere
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def spp_solve_with_doppler(
@@ -2428,7 +2428,7 @@ defmodule Sidereon.NIF do
         _pseudorange_code,
         _qzss_clock,
         _troposphere_model,
-        _nequick,
+        _ionosphere,
         _earth_rotation,
         _limits,
         _coarse_search_seeds
@@ -2483,7 +2483,7 @@ defmodule Sidereon.NIF do
         _pseudorange_code,
         _qzss_clock,
         _troposphere_model,
-        _nequick,
+        _ionosphere,
         _limits,
         _coarse_search_seeds
       ), do: :erlang.nif_error(:nif_not_loaded)
@@ -2509,7 +2509,7 @@ defmodule Sidereon.NIF do
         _pseudorange_code,
         _qzss_clock,
         _troposphere_model,
-        _nequick,
+        _ionosphere,
         _extra_iono,
         _robust,
         _limits,
@@ -2654,7 +2654,7 @@ defmodule Sidereon.NIF do
         _glonass_channels,
         _qzss_clock,
         _troposphere_model,
-        _nequick
+        _ionosphere
       ), do: :erlang.nif_error(:nif_not_loaded)
 
   def qc_robust_fde_sp3(
@@ -2715,7 +2715,7 @@ defmodule Sidereon.NIF do
         _glonass_channels,
         _qzss_clock,
         _troposphere_model,
-        _nequick,
+        _ionosphere,
         _robust_config
       ), do: :erlang.nif_error(:nif_not_loaded)
 

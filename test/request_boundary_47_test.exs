@@ -1568,7 +1568,6 @@ defmodule Sidereon.RequestBoundary47Test do
       {:ok, sbas_grid} = IonoGrid.new([{55.0, 10.0, 2.5, 0.25, 0.0}], 1)
 
       cases = [
-        {:beidou_klobuchar, :garbage},
         {:galileo_nequick, :garbage},
         {:sbas_iono_grid, sbas_grid},
         {:sbas_iono_grid, :garbage}
@@ -1592,6 +1591,31 @@ defmodule Sidereon.RequestBoundary47Test do
 
         assert {:error, {:unsupported_option, ^key}} =
                  StaticPositioning.solve(ctx.nav, [{obs, epoch, [{key, val}]}], [])
+      end
+    end
+  end
+
+  describe "BeiDou coefficients of a broadcast solve" do
+    test "every broadcast solve reads them and refuses malformed ones", ctx do
+      obs = decode_obs(ctx.golden["spp_and_dgnss"]["gps_obs"])
+      epoch = ~N[2020-06-25 12:00:00]
+      {:ok, exact_ep} = ExactEpoch.from_civil(2020, 6, 25, 12, 0, 0.0)
+      bad = [ionosphere: true, beidou_klobuchar: :garbage]
+
+      for solve <- [
+            &Positioning.solve(ctx.nav, obs, epoch, &1),
+            &Positioning.solve_at_exact_epoch(ctx.nav, obs, epoch, exact_ep, &1),
+            &Positioning.solve_with_fallback([], ctx.nav, obs, epoch, &1),
+            &Positioning.solve_with_doppler(ctx.nav, obs, [], epoch, &1),
+            &Positioning.solve_with_placement_pseudoranges(ctx.nav, obs, Map.new(obs), epoch, &1),
+            &QC.fde(ctx.nav, obs, epoch, [{:weights, :unit} | &1]),
+            &QC.robust_fde(ctx.nav, obs, epoch, [{:weights, :unit} | &1]),
+            &StaticPositioning.solve(ctx.nav, [{obs, epoch}], &1),
+            &StaticPositioning.solve(ctx.nav, [{obs, epoch, &1}], []),
+            &SBAS.solve_broadcast(ctx.nav, SBAS.new(), "S120", obs, epoch, &1),
+            &SBAS.solve_broadcast_at_exact_epoch(ctx.nav, SBAS.new(), "S120", obs, epoch, exact_ep, &1)
+          ] do
+        assert solve.(bad) == {:error, {:invalid_option, :beidou_klobuchar}}
       end
     end
   end

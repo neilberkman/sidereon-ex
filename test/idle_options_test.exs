@@ -198,7 +198,6 @@ defmodule Sidereon.IdleOptionsTest do
     test "the solves of the primitives take the data of a correction stated off", ctx do
       data = [
         klobuchar_alpha: @alpha,
-        beidou_klobuchar: %{alpha: @alpha, beta: @alpha},
         galileo_nequick: {120.0, 0.4, 0.01},
         galileo_ionosphere: :nequick_g
       ]
@@ -214,6 +213,34 @@ defmodule Sidereon.IdleOptionsTest do
         assert {:error, refusal} = solve.([option])
         assert refusal in [{:unsupported_option, key}, {:option_requires, key, :ionosphere}]
       end
+    end
+
+    test "the coefficients of BeiDou are refused without the ionosphere, stated off or not", ctx do
+      beidou = [beidou_klobuchar: %{alpha: @alpha, beta: @alpha}]
+      off = beidou ++ [ionosphere: false]
+      refused = {:error, {:option_requires, :beidou_klobuchar, :ionosphere}}
+      {x, y, z, _} = ctx.opts[:initial_guess]
+
+      for source <- [ctx.nav, ctx.sp3], opts <- [beidou, off] do
+        for solve <- [&Positioning.solve/4, &QC.fde/4] do
+          assert solve.(source, ctx.rows, @epoch, opts ++ ctx.opts) == refused
+        end
+
+        assert Positioning.solve_with_doppler(source, ctx.rows, [], @epoch, opts ++ ctx.opts) == refused
+        static = &StaticPositioning.solve(source, &1, &2 ++ [initial_position: {x, y, z}])
+        assert static.([{ctx.rows, @epoch}], opts) == refused
+        assert static.([{ctx.rows, @epoch, opts}], []) == refused
+      end
+
+      batch = &Positioning.solve_batch(ctx.sp3, &1, &2 ++ ctx.opts)
+      assert batch.([{ctx.rows, @epoch}], beidou) == refused
+      assert batch.([{ctx.rows, @epoch}], off) == refused
+      for opts <- [beidou, off], do: assert(batch.([{ctx.rows, @epoch, opts}], []) == refused)
+
+      # Another epoch of the call uses them.
+      on = {ctx.rows, @epoch, [ionosphere: true, klobuchar_alpha: @alpha, klobuchar_beta: @alpha]}
+      assert {:ok, [{:ok, _}, plain]} = batch.([on, {ctx.rows, @epoch}], off)
+      assert plain == Positioning.solve(ctx.sp3, ctx.rows, @epoch, ctx.opts)
     end
 
     test "a stated SBAS grid takes no other ionosphere", ctx do
@@ -236,14 +263,17 @@ defmodule Sidereon.IdleOptionsTest do
             {&StaticPositioning.solve(ctx.sp3, [{ctx.rows, @epoch}], &1 ++ [initial_position: {x, y, z}]),
              coefficients ++ sp3},
             {&SBAS.solve_broadcast(ctx.nav, SBAS.new(), "S120", ctx.rows, @epoch, &1 ++ ctx.opts),
-             coefficients ++ [galileo_ionosphere: :nequick_g]}
+             coefficients ++ [beidou_klobuchar: %{alpha: @alpha, beta: @alpha}, galileo_ionosphere: :nequick_g]}
           ] do
         assert {:ok, _} = solve.(on)
 
         for {key, _} = option <- options ++ [nequick_g_arithmetic: :fast] do
           assert solve.([option | on]) == {:error, {:invalid_option, key}}
           off = Keyword.put(on, :ionosphere, false)
-          assert solve.([option | off]) == solve.(off)
+
+          if key == :beidou_klobuchar,
+            do: assert(solve.([option | off]) == {:error, {:option_requires, key, :ionosphere}}),
+            else: assert(solve.([option | off]) == solve.(off))
         end
       end
     end
