@@ -12,6 +12,9 @@ defmodule Sidereon.EphemerisFunctionSourceTest do
   alias Sidereon.GNSS.EphemerisSource.Function
   alias Sidereon.GNSS.EphemerisSource.WithIonosphere
   alias Sidereon.GNSS.Positioning
+  alias Sidereon.GNSS.PreciseEphemeris.Interpolant
+  alias Sidereon.GNSS.PredictionQuality
+  alias Sidereon.GNSS.PredictionQuality.PredictionSpan
   alias Sidereon.GNSS.QC
   alias Sidereon.GNSS.RINEX.Observations
   alias Sidereon.GNSS.SP3
@@ -326,6 +329,28 @@ defmodule Sidereon.EphemerisFunctionSourceTest do
       assert {:ok, _source} = new.(navic_l1: Map.merge(@gps, %{area | longitude_deg: {60, 90}}), galileo: {30, 0, 0})
       assert WithIonosphere.new(:sp3, gps: @gps) == {:error, :invalid_source}
     end
+  end
+
+  test "a function may use the mapped store that the call reads", ctx do
+    {:ok, bytes} = Interpolant.artifact_bytes(ctx.sp3)
+    {:ok, mapped} = Interpolant.open(bytes)
+    parent = self()
+
+    {:ok, later} =
+      Function.new(
+        fn satellite, t, _remainder ->
+          read = Interpolant.observable_states_at_j2000_s_detailed(mapped, [satellite], [t], extrapolate: true)
+          send(parent, {:read, elem(read, 0)})
+          state(mapped, satellite, t)
+        end,
+        time_scale: :gpst
+      )
+
+    {:ok, span} = PredictionSpan.new(646_315_200.0, 646_316_100.0, 300.0)
+    compare = fn -> PredictionQuality.prediction_continuity(mapped, later, ["G05"], span) end
+    assert {:ok, {:ok, report}} = compare |> Task.async() |> Task.yield(20_000)
+    assert [%{satellite: "G05", overlap_epochs: 4}] = report.per_satellite
+    assert_received {:read, :ok}
   end
 
   defp asked do

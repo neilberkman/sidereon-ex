@@ -144,6 +144,8 @@ defmodule Sidereon.Interface.Positioning do
       klobuchar_alpha: row.klobuchar && row.klobuchar.alpha,
       klobuchar_beta: row.klobuchar && row.klobuchar.beta,
       beidou_klobuchar: row.beidou_klobuchar,
+      galileo_nequick: row.galileo_nequick,
+      sbas_iono_grid: row.sbas_iono_grid,
       glonass_channels: row.glonass_channels,
       qzss_clock: row.qzss_clock,
       troposphere_model: row.troposphere_model,

@@ -215,6 +215,28 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `Sidereon.GNSS.Velocity.solve/5` over an SP3 product keeps the fraction of a second of
   the epoch in one number, as it does over broadcast ephemerides. A result may differ from
   the old one in its last digits.
+- Every position solve corrects the ionosphere and the troposphere by default, as the
+  solves of observation files did. The functions of `Sidereon.GNSS.Positioning`,
+  `Sidereon.GNSS.StaticPositioning` and `Sidereon.GNSS.QC` did not, so that a call without
+  options was off by up to tens of metres. State `ionosphere: false, troposphere: false`
+  for the old result, in particular for pseudoranges that are free of these delays.
+  `solve_broadcast/6` of `Sidereon.GNSS.SBAS` corrected the ionosphere only with a grid; it
+  takes the coefficients of the navigation product without one. `Sidereon.GNSS.DGNSS` still
+  applies neither, because the difference removes them, and precise positioning is as before.
+- Every solve over a `Sidereon.GNSS.SBAS.CorrectedEphemeris` that corrects the ionosphere
+  takes the fresh grid of the GEO, as `solve_broadcast/6` did, also for assembled and solved
+  observation files and RTCM messages and for the second source of `solve_with_fallback/5`.
+  Satellites outside the grid are left out with `:sbas_iono_uncovered`. State
+  `:klobuchar_alpha` and `:klobuchar_beta`, or a model as `:galileo_ionosphere`, for the
+  coefficients of the navigation product. The metadata has the model in
+  `:ionosphere_models`.
+- QZSS and NavIC pseudoranges are solved without a GPS set where the receiver is inside the
+  area of their own one. Elsewhere such a solve returns
+  `{:error, :missing_klobuchar_coefficients}`.
+- The SBAS obliquity factor takes the Earth radius 6378.1363 km in place of 6371 km, which
+  moves the protection levels of `Sidereon.GNSS.SBAS` in the fourth digit.
+- `Sidereon.GNSS.RTK.update_epoch/3` refuses a state whose `:version` is not that of the
+  filter, and a state or an epoch that names an ambiguity twice.
 - `Sidereon.GNSS.RTK.solve_arc/2`, `solve_static_arc/2` and the wide-lane and
   ionosphere-free arcs return `{:error, {:duplicate_observation, satellite}}` for a satellite
   that the base or the rover of an epoch names twice. They took one of the two observations.
@@ -233,14 +255,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The refusal of `Sidereon.GNSS.Bias.write_bias_sinex/1` for a CODE DCB product with receivers
   names the DOMES number, which Bias-SINEX has no place for. The reason was
   `cannot fit format`.
-- Every position solve corrects the ionosphere and the troposphere by default, as the
-  solves of observation files did. The functions of `Sidereon.GNSS.Positioning`,
-  `Sidereon.GNSS.StaticPositioning` and `Sidereon.GNSS.QC` did not, so that a call without
-  options was off by up to tens of metres. State `ionosphere: false, troposphere: false`
-  for the old result, in particular for pseudoranges that are free of these delays.
-  `solve_broadcast/6` of `Sidereon.GNSS.SBAS` corrected the ionosphere only with a grid; it
-  takes the coefficients of the navigation product without one. `Sidereon.GNSS.DGNSS` still
-  applies neither, because the difference removes them, and precise positioning is as before.
+- `Sidereon.GNSS.StaticPositioning.solve/2` names the epoch whose observations or time cannot
+  be read: `{:error, {:epoch_input, index, :invalid_input}}` in place of
+  `{:error, :invalid_input}`, and the same around `:invalid_epoch`.
 - A solve with the ionosphere takes the GPS coefficients of its source where none are
   stated. It took zeros, which stand for a fixed set of the year 2004. A source without
   coefficients, such as an SP3 product, returns
@@ -385,6 +402,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `:timeout`, `:timeout_s` and `:total_timeout_s` of a download take effect up to 4294967295 ms,
   the longest wait of the runtime, and a larger value counts as this one. It raised.
 - `Sidereon.GNSS.Fusion.restore_state/2` leaves the filter as it was when it refuses a state.
+- A coarse search with QZSS or NavIC alone goes on after a start that leads outside the area
+  of their coefficients. It ended there with
+  `{:error, :missing_klobuchar_coefficients}`, which is the result now only where no start
+  reaches a position.
+- The message time of an SBAS record in a RINEX 2.10 navigation file is read as the second of
+  the day, which that version states. It was taken for a second of the week, so that around
+  midnight another record could be chosen. `Sidereon.GNSS.Positioning.solve_rtklib/4` and
+  the selection policy `:rtklib_nearest_reference` order the records as RTKLIB does, as
+  before.
 
 ## [4.15.0] - 2026-12-28
 

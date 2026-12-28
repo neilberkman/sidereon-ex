@@ -307,7 +307,16 @@ defmodule Sidereon.GNSS.FusionStepsTest do
     assert Fusion.reproject_covariance_psd([[1.0, 2.0], [2.0, 1.0]]) ==
              {:error, {:non_positive_semidefinite, "covariance"}}
 
-    for wrong <- [[[1.0, 0.0]], [[:a]], 1.0, []] do
+    empty = {:error, {:invalid_input, "covariance", "must not be empty"}}
+    assert Fusion.reproject_covariance_psd([]) == empty
+    assert Fusion.covariance_positive_semidefinite([]) == empty
+
+    for place <- 0..3 do
+      matrices = List.replace_at([[[4.0]], [[1.0]], [[0.5]], [[4.0]]], place, [])
+      assert {:error, _reason} = apply(Fusion, :joseph_covariance_update, matrices), "matrix #{place}"
+    end
+
+    for wrong <- [[[1.0, 0.0]], [[:a]], 1.0] do
       assert {:error, _reason} = Fusion.reproject_covariance_psd(wrong)
       assert {:error, _reason} = Fusion.covariance_positive_semidefinite(wrong)
     end

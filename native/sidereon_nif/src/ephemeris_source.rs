@@ -14,7 +14,7 @@ use sidereon_core::positioning::{
     BroadcastIonosphere, KlobucharArea, KlobucharCoeffs, NavicL1Klobuchar,
     NequickGArithmeticSource, RinexSppAssemblySource, RinexSppSource,
 };
-use sidereon_core::sbas::SbasCorrectedEphemeris;
+use sidereon_core::sbas::SbasIonoGrid;
 use sidereon_core::ssr::SsrCorrectedEphemeris;
 use sidereon_core::GnssSatelliteId;
 
@@ -149,10 +149,10 @@ pub(crate) struct Source<'a> {
     pub(crate) states: &'a (dyn AnySource + 'a),
     /// The same source for several threads, where they can share it.
     pub(crate) shared: Option<&'a (dyn AnySource + Sync + 'a)>,
-    /// The source with SBAS corrections, whose GEO broadcasts an ionosphere grid.
-    pub(crate) sbas: Option<&'a SbasCorrectedEphemeris<'a>>,
     /// The source with SSR corrections, whose store holds biases of the signals too.
     pub(crate) ssr: Option<&'a SsrCorrectedEphemeris<'a>>,
+    /// Whether a solve over the source leaves the ionosphere grid of its GEO.
+    leaves_grid: bool,
     listed: Listed<'a>,
     assembly: Assembly<'a>,
 }
@@ -188,8 +188,8 @@ impl<'a> Source<'a> {
         Self {
             states: source,
             shared: None,
-            sbas: None,
             ssr: None,
+            leaves_grid: false,
             listed: Listed::Unknown,
             assembly: Assembly::Other,
         }
@@ -220,9 +220,30 @@ impl<'a> Source<'a> {
         }
     }
 
-    /// The source without the ionosphere grid of its GEO.
+    /// The source for the solve on other orbits and clocks, which takes the ionosphere
+    /// coefficients of the source and not the grid of its GEO.
     pub(crate) fn without_grid(self) -> Self {
-        Self { sbas: None, ..self }
+        Self {
+            leaves_grid: true,
+            ..self
+        }
+    }
+
+    /// The ionosphere grid that a solve for reception at `t_gpst_j2000_s` takes from the
+    /// source where its inputs state neither a grid nor coefficients.
+    pub(crate) fn grid_at(&self, t_gpst_j2000_s: f64) -> Option<SbasIonoGrid> {
+        if self.leaves_grid {
+            return None;
+        }
+        self.states.sbas_iono_grid_at_gpst_j2000_s(t_gpst_j2000_s)
+    }
+
+    /// The navigation product that the source corrects.
+    fn corrected_product(&self) -> Option<&'a BroadcastEphemeris> {
+        match (self.assembly, self.listed) {
+            (Assembly::Other, Listed::Broadcast(store)) => Some(store),
+            _ => None,
+        }
     }
 
     /// The SP3 product, where the source is one, also with ionosphere coefficients or a
@@ -255,22 +276,19 @@ pub(crate) fn with_source_beyond_records<R>(
     };
     let sets = sets.into();
     // The sets stand in the place of the grid of a GEO too.
-    with_navigation(inner, extrapolate, |inner| {
-        let outer = inner.without_grid();
-        match inner.shared {
-            Some(shared) => {
-                let source = with_sets(shared, sets);
-                f(Source {
-                    states: &source,
-                    shared: Some(&source),
-                    ..outer
-                })
-            }
-            None => f(Source {
-                states: &with_sets(inner.states, sets),
-                ..outer
-            }),
+    with_navigation(inner, extrapolate, |inner| match inner.shared {
+        Some(shared) => {
+            let source = with_sets(shared, sets);
+            f(Source {
+                states: &source,
+                shared: Some(&source),
+                ..inner
+            })
         }
+        None => f(Source {
+            states: &with_sets(inner.states, sets),
+            ..inner
+        }),
     })
 }
 
@@ -374,7 +392,6 @@ fn with_product<R>(
             let geo = sbas_geo(&tuple.geo_id)?;
             let source = sbas_corrected_source(&tuple.broadcast, &tuple.store, geo, &tuple.mode)?;
             return f(Source {
-                sbas: Some(&source),
                 listed: Listed::Broadcast(&tuple.broadcast.store),
                 ..Source::of_one_thread(&source)
             });
@@ -423,8 +440,9 @@ pub(crate) trait RinexSppAssemblyOp<R> {
 }
 
 /// Dispatch an ephemeris source term to an operation requiring `RinexSppAssemblySource`.
-/// A source that is no navigation product and has none beside it supplies its time scale
-/// alone.
+/// A navigation product with SSR or SBAS corrections supplies its coefficients and channels
+/// and the ionosphere grid of its GEO. A source that is no navigation product and has none
+/// beside it supplies its time scale alone.
 pub(crate) fn with_rinex_spp_assembly_source<R>(
     term: Term<'_>,
     op: impl RinexSppAssemblyOp<R>,
@@ -462,14 +480,17 @@ fn with_navigation_for_assembly<R>(term: Term<'_>, op: impl RinexSppAssemblyOp<R
         if tuple.tag == atoms::rinex_spp() {
             return with_product(tuple.inner, false, |inner| {
                 let context = tuple.broadcast.as_deref().map(|nav| &nav.store);
-                op.run(&in_context(inner.states, context))
+                op.run(&in_context(
+                    inner.states,
+                    context.or(inner.corrected_product()),
+                ))
             });
         }
     }
     with_product(term, false, |source| match source.assembly {
         Assembly::Broadcast(store) => op.run(store),
         Assembly::Sp3(sp3) => op.run(sp3),
-        Assembly::Other => op.run(&RinexSppSource::new(source.states)),
+        Assembly::Other => op.run(&in_context(source.states, source.corrected_product())),
     })
 }
 
@@ -620,9 +641,8 @@ fn ephemeris_source_sample<'a>(
     };
     Ok(match rows {
         Ok(rows) => (atoms::ok(), rows.iter().map(row).collect::<Vec<_>>()).encode(env),
-        // A step that is a positive number gives too many rows, or does not advance the time.
         Err(ObservablesError::InvalidInput {
-            field: "step_s", ..
+            field: "max_rows", ..
         }) => (atoms::error(), atoms::too_many_samples()).encode(env),
         Err(error) => (atoms::error(), observables_error_reason(env, &error)).encode(env),
     })

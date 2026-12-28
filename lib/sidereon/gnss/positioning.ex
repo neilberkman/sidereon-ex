@@ -595,8 +595,11 @@ defmodule Sidereon.GNSS.Positioning do
       or `:fast`, see `Sidereon.GNSS.Ionosphere.nequick_g_stec/3`. `:fast` is
       refused where the solve has no coefficients for NeQuick-G or takes another
       model.
-    * `:sbas_iono_grid` - a `Sidereon.GNSS.SBAS.IonoGrid` (default `nil`). It
-      gives the whole ionosphere: a satellite outside the grid is rejected, and
+    * `:sbas_iono_grid` - a `Sidereon.GNSS.SBAS.IonoGrid`. By default it is the grid
+      that the GEO of a `Sidereon.GNSS.SBAS.CorrectedEphemeris` broadcasts, while it is
+      fresh and unless coefficients or a Galileo model are stated. A grid
+      gives the whole ionosphere: a satellite outside it is rejected with
+      `:sbas_iono_uncovered`, and beside a stated grid
       the coefficients of another model return `{:error, {:invalid_option, key}}`
       beside it.
     * `:sbas_iono_variance_model` - how the variance of the grid is taken, `:do229`
@@ -850,7 +853,10 @@ defmodule Sidereon.GNSS.Positioning do
     * `:pseudorange_code` - `:single_frequency` (default) or `:ionosphere_free`
 
   The limits, the start search and the reweighting of `solve/4` are not part of
-  `pntpos`. Stating one of them is an `:invalid_input` error.
+  `pntpos`. Stating one of them is an `:invalid_input` error, and so is a
+  `:sbas_iono_grid`. The inputs of an epoch that `Sidereon.GNSS.SPP` assembled over a
+  `Sidereon.GNSS.SBAS.CorrectedEphemeris` have one: assemble the epoch over the navigation
+  product, or leave the grid out.
   """
   @spec solve_rtklib(Broadcast.t(), [observation()], RtklibEpoch.t(), keyword()) ::
           {:ok, RtklibSppSolution.t()} | {:error, RtklibSppError.t()}
@@ -1233,10 +1239,14 @@ defmodule Sidereon.GNSS.Positioning do
       GLONASS channels, clocks, pseudorange code and initial guess of `solve/4`. The
       arithmetic of NeQuick-G is one for both.
 
-  The remaining options are those of `solve/4` and hold for both sources. A precise
-  product has no coefficients of the ionosphere, so a call with the correction states
-  `:klobuchar_alpha` and `:klobuchar_beta`. They then replace the set of the second
-  source too. Eight zeros for them in `:broadcast_options` leave it its own set.
+  The remaining options are those of `solve/4` and hold for both sources. Without stated
+  coefficients of the ionosphere both solves take those of the second source, and the
+  grid of the GEO of a `Sidereon.GNSS.SBAS.CorrectedEphemeris` is taken by the second solve
+  alone. Stated coefficients hold for both solves. Eight zeros for them in
+  `:broadcast_options` leave the second one those of its source. A stated
+  `:sbas_iono_grid` holds for both solves too. The inputs of an epoch that
+  `Sidereon.GNSS.SPP` assembled over such a source state the grid: take it in
+  `:broadcast_options` alone, if the precise solve is to do without.
 
   Returns `{:ok, %Sidereon.GNSS.Positioning.SourcedSolution{}}` or
   `{:error, {:precise, reason}}` / `{:error, {:broadcast, reason}}` where `reason`

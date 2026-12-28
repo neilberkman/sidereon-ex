@@ -189,8 +189,41 @@ pub(crate) struct Prepared {
     pub(crate) inputs: SolveInputs,
     pub(crate) arithmetic: NequickGArithmetic,
     pub(crate) receive_epoch: Option<ExactEpoch>,
-    /// Whether an arithmetic of NeQuick-G is stated that no signal of the epoch evaluates.
-    pub(crate) unused_arithmetic: bool,
+    pub(crate) uses: OptionsUse,
+}
+
+/// What an epoch does with an option that only the products behind the source decide on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OptionUse {
+    /// Not stated, or for a correction that is off.
+    Idle,
+    /// Stated, and nothing in the epoch reads it.
+    Unused,
+    Used,
+}
+
+/// What an epoch does with the options that hold for a call.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct OptionsUse {
+    /// The arithmetic of NeQuick-G.
+    arithmetic: OptionUse,
+    /// The variance model of the ionosphere grid.
+    variance_model: OptionUse,
+}
+
+/// Refuse an option of a call that no epoch reads and that some epoch would have to.
+pub(crate) fn refuse_unused(prepared: &[OptionsUse]) -> Result<(), InputsRefusal> {
+    let unused = |field: fn(&OptionsUse) -> OptionUse| {
+        prepared.iter().any(|uses| field(uses) == OptionUse::Unused)
+            && !prepared.iter().any(|uses| field(uses) == OptionUse::Used)
+    };
+    if unused(|uses| uses.variance_model) {
+        return Err(InputsRefusal::UnusedVarianceModel);
+    }
+    if unused(|uses| uses.arithmetic) {
+        return Err(InputsRefusal::UnusedArithmetic);
+    }
+    Ok(())
 }
 
 /// An option that the solve could not use, which only the products behind the source tell.
@@ -227,16 +260,13 @@ impl SolveInputsTerm<'_> {
     /// that it would not use.
     pub(crate) fn over(self, source: &Source<'_>) -> NifResult<Result<Prepared, InputsRefusal>> {
         Ok(self.of_several(source)?.and_then(|prepared| {
-            if prepared.unused_arithmetic {
-                Err(InputsRefusal::UnusedArithmetic)
-            } else {
-                Ok(prepared)
-            }
+            refuse_unused(&[prepared.uses])?;
+            Ok(prepared)
         }))
     }
 
     /// The inputs of this epoch for a solve of several epochs with one arithmetic, which
-    /// [`Prepared::unused_arithmetic`] of every epoch refuses.
+    /// [`refuse_unused`] checks together with the variance model of the grid.
     pub(crate) fn of_several(
         self,
         source: &Source<'_>,
@@ -250,13 +280,6 @@ impl SolveInputsTerm<'_> {
         let variance_model =
             crate::sbas::decode_optional_iono_variance_model(self.sbas_iono_variance_model)?;
         let (x, y, z, b) = self.initial_guess;
-        let states_model = grid.is_some()
-            || klobuchar.is_some()
-            || beidou_klobuchar.is_some()
-            || !matches!(
-                self.galileo,
-                GalileoTerm::Model(GalileoModelTerm::Broadcast)
-            );
 
         let mut inputs = SolveInputs {
             observations: parse_observations(self.observations)?,
@@ -294,31 +317,40 @@ impl SolveInputsTerm<'_> {
             pseudorange_code: self.pseudorange_code.into(),
             qzss_clock: self.qzss_clock.into(),
         };
-        // The grid of the GEO is part of its corrections, unless the caller states another
-        // ionosphere.
-        if let (Some(sbas), false) = (source.sbas, states_model) {
-            sbas.apply_ionosphere(&mut inputs, Some(self.ionosphere));
+        let nequick_g = matches!(self.galileo, GalileoTerm::Model(GalileoModelTerm::NequickG));
+        let grid = match &inputs.sbas_iono {
+            Some(grid) => Some(grid.clone()),
+            None if nequick_g || states_coefficients(&inputs) => None,
+            None => source.grid_at(inputs.t_rx_j2000_s),
         }
+        .filter(|_| self.ionosphere);
+        let mut variance_model_use = OptionUse::Idle;
         if let Some(model) = variance_model {
-            match inputs.sbas_iono.take() {
-                Some(grid) => inputs.sbas_iono = Some(grid.with_variance_model(model)),
-                None if self.ionosphere => return Ok(Err(InputsRefusal::UnusedVarianceModel)),
+            match &grid {
+                Some(grid) => {
+                    inputs.sbas_iono = Some(grid.clone().with_variance_model(model));
+                    variance_model_use = OptionUse::Used;
+                }
+                None if self.ionosphere => variance_model_use = OptionUse::Unused,
                 None => {}
             }
         }
-        let unused_arithmetic = match check_galileo(
-            &inputs,
+        let arithmetic_use = match check_galileo(
+            &mut inputs,
+            grid.is_some(),
             source,
             self.galileo,
             self.nequick_g_arithmetic,
             self.epoch_index,
         ) {
-            Ok(()) => false,
-            Err(InputsRefusal::UnusedArithmetic) => true,
+            Ok(arithmetic_use) => arithmetic_use,
             Err(refusal) => return Ok(Err(refusal)),
         };
         Ok(Ok(Prepared {
-            unused_arithmetic,
+            uses: OptionsUse {
+                arithmetic: arithmetic_use,
+                variance_model: variance_model_use,
+            },
             inputs,
             arithmetic: self.nequick_g_arithmetic.into(),
             receive_epoch,
@@ -326,28 +358,47 @@ impl SolveInputsTerm<'_> {
     }
 }
 
-/// Refuse NeQuick-G without coefficients, and an arithmetic of it that nothing evaluates.
+/// Whether the inputs state coefficients or a model that keep a solve from the grid of its
+/// source. Eight zeros state none.
+fn states_coefficients(inputs: &SolveInputs) -> bool {
+    let zeros = KlobucharCoeffs {
+        alpha: [0.0; 4],
+        beta: [0.0; 4],
+    };
+    let states = |set: KlobucharCoeffs| set != KlobucharCoeffs::UNSTATED && set != zeros;
+    states(inputs.klobuchar)
+        || inputs.beidou_klobuchar.is_some_and(states)
+        || inputs.galileo_nequick.is_some()
+}
+
+/// Refuse NeQuick-G without coefficients, and tell whether its stated arithmetic is evaluated.
+/// Where the caller selects NeQuick-G, the inputs get the coefficients of the source.
 fn check_galileo(
-    inputs: &SolveInputs,
+    inputs: &mut SolveInputs,
+    takes_grid: bool,
     source: &Source<'_>,
     galileo: GalileoTerm,
     arithmetic: NequickArithmeticTerm,
     epoch_index: usize,
-) -> Result<(), InputsRefusal> {
+) -> Result<OptionUse, InputsRefusal> {
     let required = matches!(galileo, GalileoTerm::Model(GalileoModelTerm::NequickG));
     let fast = arithmetic == NequickArithmeticTerm::Fast;
     if !inputs.corrections.ionosphere || !(required || fast) {
-        return Ok(());
+        return Ok(OptionUse::Idle);
     }
-    let has_coefficients = inputs.sbas_iono.is_none()
-        && match inputs.galileo_nequick {
-            Some(coefficients) => coefficients != GalileoNequickCoeffs::USE_GPS_KLOBUCHAR,
-            None => source
+    let coefficients = match inputs.galileo_nequick {
+        _ if takes_grid => None,
+        Some(coefficients) => {
+            Some(coefficients).filter(|set| *set != GalileoNequickCoeffs::USE_GPS_KLOBUCHAR)
+        }
+        None => {
+            source
                 .states
                 .broadcast_ionosphere_at_gpst_j2000_s(inputs.t_rx_j2000_s)
                 .galileo
-                .is_some(),
-        };
+        }
+    };
+    let has_coefficients = coefficients.is_some();
     let observed = inputs
         .observations
         .iter()
@@ -355,10 +406,18 @@ fn check_galileo(
     if required && observed && !has_coefficients {
         return Err(InputsRefusal::MissingGalileoCoefficients { epoch_index });
     }
-    if fast && !has_coefficients && !(required && !observed) {
-        return Err(InputsRefusal::UnusedArithmetic);
+    if required {
+        // A stated model, which keeps the solve from the grid of the source. Without Galileo
+        // observations nothing evaluates it.
+        inputs.galileo_nequick =
+            Some(coefficients.unwrap_or(GalileoNequickCoeffs::USE_GPS_KLOBUCHAR));
     }
-    Ok(())
+    Ok(match (fast, has_coefficients) {
+        (false, _) => OptionUse::Idle,
+        (true, true) => OptionUse::Used,
+        (true, false) if required => OptionUse::Idle,
+        (true, false) => OptionUse::Unused,
+    })
 }
 
 /// `source` with the NeQuick-G arithmetic of the caller.

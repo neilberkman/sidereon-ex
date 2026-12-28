@@ -231,7 +231,7 @@ impl Function {
 }
 
 /// Whether this thread runs a calculation with functions of the caller.
-fn asks_caller() -> bool {
+pub(crate) fn asks_caller() -> bool {
     CALLER.with_borrow(Option::is_some)
 }
 

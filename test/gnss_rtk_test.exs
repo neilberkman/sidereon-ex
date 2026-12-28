@@ -443,6 +443,18 @@ defmodule Sidereon.GNSS.RTKTest do
                RTK.update_epoch(broken, hd(prepared_epochs()), arc_config())
     end
 
+    test "a carried state of another version, or with an ambiguity named twice, is refused" do
+      assert {:ok, solution} = RTK.solve_arc(arc_epochs(), arc_config())
+      state = solution.final_state
+      update = &RTK.update_epoch(&1, hd(prepared_epochs()), arc_config())
+
+      assert {:error, {:invalid_input, "state.version", _}} = update.(%{state | version: state.version + 1})
+
+      [first, _second | rest] = state.sd_ambiguity_ids
+      assert {:error, reason} = update.(%{state | sd_ambiguity_ids: [first, first | rest]})
+      assert reason == {:missing_ambiguity_column, first}
+    end
+
     test "an absent held reference column is refused before ambiguity search" do
       assert {:ok, solution} = RTK.solve_arc(arc_epochs(), arc_config())
       state = solution.final_state

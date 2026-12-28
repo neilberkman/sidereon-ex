@@ -407,6 +407,15 @@ defmodule Sidereon.GNSS.RINEX.NavFileTest do
       end
     end
 
+    test "with CNAV flags can be written without them" do
+      {:ok, file} = NavFile.load(Path.join(@fixtures, "nav/BRD400DLR_S_20261800000_01H_MN_trim.rnx"))
+      record = Enum.find(NavFile.items(file), &(is_struct(&1, DetailedRecord) and &1.cnav != nil))
+      flagged = put_in(record.cnav.flags, 1)
+      assert {:error, {:not_representable, 0, reason}} = NavFile.add_entry(file({4, 0}), flagged)
+      assert reason =~ "flags"
+      assert {:ok, _file} = NavFile.add_entry(file({4, 0}), put_in(flagged.cnav.flags, nil))
+    end
+
     test "with a field of another type are refused by its name", %{v4: v4} do
       keplerian = item(v4, DetailedRecord)
       glonass = item(v4, GlonassRecord)
@@ -435,6 +444,19 @@ defmodule Sidereon.GNSS.RINEX.NavFileTest do
   end
 
   describe "RINEX 4 frames" do
+    test "of the NavIC L1 message begin with RINEX 4.02" do
+      frame = offset(satellite_id: "I02", message_token: "L1NV", offset_code: "IRUT")
+      assert {:error, {:not_representable, 0, _reason}} = NavFile.add_entry(file({4, 0}), frame)
+      assert {:ok, _file} = NavFile.add_entry(file({4, 2}), frame)
+
+      # A file of 4.00 that has such a frame is written as it was read.
+      {:ok, text} = file({4, 2}) |> add_all([frame]) |> NavFile.encode()
+      older = String.replace(text, "     4.02", "     4.00", global: false)
+      {:ok, read} = NavFile.parse(older)
+      assert read.header.version == {4, 0}
+      assert NavFile.encode(read) == {:ok, older}
+    end
+
     test "that are built read back" do
       bdgim = ionosphere(satellite_id: "C20", message_token: "CNVX", values: Enum.to_list(0..8))
       [offset, earth, back] = NavFile.items(written([offset(a1_s_s: 2.0e-15, utc_id: "UTC(USNO)"), earth(), bdgim]))
@@ -579,5 +601,19 @@ defmodule Sidereon.GNSS.RINEX.NavFileTest do
       assert {:error, {:not_representable, 0, reason}} = NavFile.add_entry(file(), long)
       assert reason =~ "offset_code"
     end
+  end
+
+  test "the message time of a GLONASS record is of the day in RINEX 2", %{v4: v4} do
+    # Wednesday 11:30:00 UTC is 300600 s of the week and 41400 s of the day.
+    record = %{item(v4, GlonassRecord) | message_frame_time_s: 300_600}
+    cleared = %{record | status_flags: nil, l1_l2_group_delay_field_s: nil, urai: nil, health_flags: nil}
+    header = [file_type: "G", satellite_system: nil]
+    {:ok, text} = file({2, 11}, header) |> add_all([cleared]) |> NavFile.encode()
+    {:ok, back} = NavFile.parse(text)
+    [old] = NavFile.items(back)
+    assert old.message_frame_time_s == 41_400.0
+    assert old.toe_utc_j2000_s == record.toe_utc_j2000_s
+    [again] = NavFile.items(written([old], {3, 5}))
+    assert again.message_frame_time_s == 300_600.0
   end
 end

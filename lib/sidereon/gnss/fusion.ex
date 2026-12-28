@@ -1585,7 +1585,7 @@ defmodule Sidereon.GNSS.Fusion do
   defp layout(_layout), do: {:error, {:invalid_option, :layout}}
 
   # Arrays of the caller as lists of floats, or the refusal that names the field.
-  defp matrix_of([_ | _] = rows, field) do
+  defp matrix_of(rows, field) when is_list(rows) do
     rows
     |> Enum.reduce_while({:ok, []}, fn row, {:ok, acc} ->
       case vector_of(row, field) do
