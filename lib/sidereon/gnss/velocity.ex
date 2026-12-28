@@ -12,7 +12,6 @@ defmodule Sidereon.GNSS.Velocity do
 
   alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.{Broadcast, SP3, Time}
-  alias Sidereon.GNSS.Core.Constants
   alias Sidereon.GNSS.Core.Types
   alias Sidereon.NIF
   alias Sidereon.NifCall
@@ -47,8 +46,16 @@ defmodule Sidereon.GNSS.Velocity do
   Solve for receiver velocity and clock drift at one receive epoch.
 
   `observations` are `{satellite_id, value}` pairs. Values are pseudorange rates
-  in m/s by default, or Doppler shifts in Hz with `observable: :doppler`. Only the
-  latter take `:carrier_hz` or `:carrier_hz_by_sat`, one of the two.
+  in m/s by default, or Doppler shifts in Hz with `observable: :doppler`.
+
+  Doppler shifts need their carrier, and only they take it. State one of the two:
+
+    * `:carrier_hz` - one carrier in Hz for every satellite
+    * `:carrier_hz_by_sat` - a map from satellite id to the carrier in Hz, or a
+      function of the satellite id that returns it. GLONASS satellites transmit on
+      carriers of their own.
+
+  A satellite without a carrier gives `{:error, {:missing_carrier, satellite_id}}`.
   """
   @spec solve(SP3.t() | Broadcast.t(), [observation()], NaiveDateTime.t(), receiver(), keyword()) ::
           {:ok, result()} | {:error, term()}
@@ -73,8 +80,7 @@ defmodule Sidereon.GNSS.Velocity do
 
   defp do_solve(source, observations, epoch, receiver_position, opts) do
     observable = Keyword.get(opts, :observable, :range_rate)
-    carrier_hz = Keyword.get(opts, :carrier_hz, Constants.gps_l1_hz()) * 1.0
-    carrier_fun = carrier_hz_fun(Keyword.get(opts, :carrier_hz_by_sat), carrier_hz)
+    carrier_fun = carrier_hz_fun(Keyword.get(opts, :carrier_hz_by_sat), Keyword.get(opts, :carrier_hz))
     sat_drift_fun = sat_clock_drift_fun(Keyword.get(opts, :sat_clock_drift))
     light_time? = Keyword.get(opts, :light_time, CoreDefaults.get(:predict, :light_time))
     sagnac? = Keyword.get(opts, :sagnac, CoreDefaults.get(:predict, :sagnac))
@@ -82,8 +88,8 @@ defmodule Sidereon.GNSS.Velocity do
     # Range rates have no carrier, and a carrier per satellite takes the place of the common one.
     idle =
       cond do
-        observable == :range_rate -> [:carrier_hz_by_sat, carrier_hz: Constants.gps_l1_hz()]
-        opts[:carrier_hz_by_sat] != nil -> [carrier_hz: Constants.gps_l1_hz()]
+        observable == :range_rate -> [:carrier_hz_by_sat, :carrier_hz]
+        opts[:carrier_hz_by_sat] != nil -> [:carrier_hz]
         true -> []
       end
 
@@ -99,18 +105,28 @@ defmodule Sidereon.GNSS.Velocity do
   end
 
   @doc """
-  Convert a Doppler shift in Hz to a pseudorange rate in m/s.
+  Convert a Doppler shift in Hz on the carrier `carrier_hz` to a pseudorange rate in m/s.
+
+  A carrier that is not a positive number gives `{:error, {:invalid_carrier, carrier_hz}}`.
   """
-  @spec doppler_to_range_rate(number(), number()) :: float()
-  def doppler_to_range_rate(doppler_hz, carrier_hz \\ Constants.gps_l1_hz()) do
+  @spec doppler_to_range_rate(number(), number()) :: float() | {:error, term()}
+  def doppler_to_range_rate(_doppler_hz, carrier_hz) when not is_number(carrier_hz) or carrier_hz <= 0,
+    do: {:error, {:invalid_carrier, carrier_hz}}
+
+  def doppler_to_range_rate(doppler_hz, carrier_hz) do
     NIF.velocity_doppler_to_range_rate(doppler_hz * 1.0, carrier_hz * 1.0)
   end
 
   @doc """
-  Convert a pseudorange rate in m/s to a Doppler shift in Hz.
+  Convert a pseudorange rate in m/s to a Doppler shift in Hz on the carrier `carrier_hz`.
+
+  A carrier that is not a positive number gives `{:error, {:invalid_carrier, carrier_hz}}`.
   """
-  @spec range_rate_to_doppler(number(), number()) :: float()
-  def range_rate_to_doppler(rho_dot_m_s, carrier_hz \\ Constants.gps_l1_hz()) do
+  @spec range_rate_to_doppler(number(), number()) :: float() | {:error, term()}
+  def range_rate_to_doppler(_rho_dot_m_s, carrier_hz) when not is_number(carrier_hz) or carrier_hz <= 0,
+    do: {:error, {:invalid_carrier, carrier_hz}}
+
+  def range_rate_to_doppler(rho_dot_m_s, carrier_hz) do
     NIF.velocity_range_rate_to_doppler(rho_dot_m_s * 1.0, carrier_hz * 1.0)
   end
 
@@ -139,7 +155,8 @@ defmodule Sidereon.GNSS.Velocity do
 
   defp normalize_one({sat, value}, :range_rate, _carrier_fun) when is_binary(sat) and is_number(value) do
     with {:ok, system_letter, prn} <- Types.parse_sat_id(sat) do
-      {:ok, {sat, system_letter, prn, value * 1.0, Constants.gps_l1_hz()}}
+      # The core does not read the carrier of a range rate.
+      {:ok, {sat, system_letter, prn, value * 1.0, 0.0}}
     end
   end
 
@@ -215,11 +232,10 @@ defmodule Sidereon.GNSS.Velocity do
     }
   end
 
-  defp carrier_hz_fun(nil, default_hz) do
-    fn sat -> normalize_carrier(default_hz, sat) end
-  end
+  defp carrier_hz_fun(nil, nil), do: fn sat -> {:error, {:missing_carrier, sat}} end
+  defp carrier_hz_fun(nil, common_hz), do: fn sat -> normalize_carrier(common_hz, sat) end
 
-  defp carrier_hz_fun(map, _default_hz) when is_map(map) do
+  defp carrier_hz_fun(map, _common_hz) when is_map(map) do
     fn sat ->
       case Map.fetch(map, sat) do
         {:ok, nil} -> {:error, {:missing_carrier, sat}}
@@ -229,7 +245,7 @@ defmodule Sidereon.GNSS.Velocity do
     end
   end
 
-  defp carrier_hz_fun(fun, _default_hz) when is_function(fun, 1) do
+  defp carrier_hz_fun(fun, _common_hz) when is_function(fun, 1) do
     fn sat ->
       case fun.(sat) do
         nil -> {:error, {:missing_carrier, sat}}

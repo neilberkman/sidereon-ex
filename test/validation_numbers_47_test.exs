@@ -179,7 +179,8 @@ defmodule Sidereon.ValidationNumbers47Test do
     t0_jd = {2_460_310.0, 0.5}
     t1_jd = {2_460_310.0, 0.6}
     obs = [{"G01", 21_000_000.0}, {"G02", 22_000_000.0}, {"G03", 23_000_000.0}, {"G04", 24_000_000.0}]
-    dops = [{"G01", 100.0}, {"G02", -50.0}, {"G03", 25.0}, {"G04", -10.0}]
+    l1 = 1_575_420_000.0
+    dops = [{"G01", 100.0, l1}, {"G02", -50.0, l1}, {"G03", 25.0, l1}, {"G04", -10.0, l1}]
     placement = SppPlacementOptions.new(obs)
     ellip = GeodesicEllipsoid.wgs84()
     {:ok, poly} = GeodesicPolygon.wgs84() |> GeodesicPolygon.add_point(0.0, 0.0)
@@ -212,7 +213,7 @@ defmodule Sidereon.ValidationNumbers47Test do
       {"Positioning.solve_with_doppler (obs)", any_error,
        fn v -> Positioning.solve_with_doppler(ctx.nav, [{"G01", v}], dops, {{2020, 6, 25}, {0, 0, 0}}) end},
       {"Positioning.solve_with_doppler (doppler)", any_error,
-       fn v -> Positioning.solve_with_doppler(ctx.nav, obs, [{"G01", v}], {{2020, 6, 25}, {0, 0, 0}}) end},
+       fn v -> Positioning.solve_with_doppler(ctx.nav, obs, [{"G01", v, l1}], {{2020, 6, 25}, {0, 0, 0}}) end},
       {"Positioning.solve_with_placement (placement)", any_error,
        fn v ->
          Positioning.solve_with_placement_pseudoranges(ctx.nav, obs, [{"G01", v}], {{2020, 6, 25}, {0, 0, 0}})

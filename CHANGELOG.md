@@ -12,6 +12,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   float. An integer above 1000 was read as milliseconds, so that `stall_timeout_s: 1200`
   meant 1.2 s. State `1.2` for that. A wait of 0 seconds or less becomes one of 1 ms, and
   one longer than 4294967295 ms, about 49.7 days, ends there.
+- `Sidereon.GNSS.Velocity.solve/5` with `observable: :doppler` and the Doppler rows of
+  `Sidereon.GNSS.Positioning.solve_with_doppler/5` need the carrier of each satellite.
+  Without one they took GPS L1, which gives a wrong velocity for every other signal. They
+  return `{:error, {:missing_carrier, satellite}}` now. State `:carrier_hz`,
+  `:carrier_hz_by_sat` or, in a row, the carrier as the third element. A row with `nil` as
+  its carrier returns the same error.
+  `doppler_to_range_rate/1` and `range_rate_to_doppler/1`, which took GPS L1 as well, are
+  gone; `doppler_to_range_rate/2` and `range_rate_to_doppler/2` take the carrier
+  and return `{:error, {:invalid_carrier, value}}` for one that is no positive number.
+- `Sidereon.GNSS.Velocity.solve/5` refuses `:carrier_hz` with
+  `{:error, {:invalid_option, :carrier_hz}}` where it has no effect, also when it states
+  GPS L1: with range rates and beside `:carrier_hz_by_sat`.
 
 ### Fixed
 

@@ -110,7 +110,7 @@ defmodule Sidereon.GNSS.VelocityTest do
       assert {:ok, rr} = Velocity.solve(ctx.sp3, rr_obs, @epoch, @receiver)
 
       assert {:ok, dop} =
-               Velocity.solve(ctx.sp3, doppler_obs, @epoch, @receiver, observable: :doppler)
+               Velocity.solve(ctx.sp3, doppler_obs, @epoch, @receiver, observable: :doppler, carrier_hz: @f_l1)
 
       {rx, ry, rz} = rr.velocity_m_s
       {dx, dy, dz} = dop.velocity_m_s
@@ -134,27 +134,23 @@ defmodule Sidereon.GNSS.VelocityTest do
       end)
     end
 
-    test "omitting :carrier_hz_by_sat reproduces the single-carrier result exactly", ctx do
-      v_true = {12.0, -7.0, 3.0}
-      drift_true = 1.0e-9
-      rr_obs = synth_observations(ctx.sp3, ctx.sats, v_true, drift_true)
+    test "a Doppler shift without a carrier is refused", ctx do
+      [first | _] = ctx.sats
+      doppler_obs = Enum.map(ctx.sats, fn sat -> {sat, 1.0} end)
+      solve = &Velocity.solve(ctx.sp3, doppler_obs, @epoch, @receiver, [observable: :doppler] ++ &1)
 
-      doppler_obs =
-        Enum.map(rr_obs, fn {sat, rho_dot} ->
-          {sat, Velocity.range_rate_to_doppler(rho_dot, @f_l1)}
-        end)
+      assert solve.([]) == {:error, {:missing_carrier, first}}
+      assert solve.(carrier_hz: nil) == {:error, {:missing_carrier, first}}
+      assert solve.(carrier_hz: 0.0) == {:error, {:invalid_carrier, first}}
+      assert {:ok, common} = solve.(carrier_hz: @f_l1)
+      assert solve.(carrier_hz_by_sat: Map.new(ctx.sats, &{&1, @f_l1})) == {:ok, common}
+    end
 
-      assert {:ok, base} =
-               Velocity.solve(ctx.sp3, doppler_obs, @epoch, @receiver, observable: :doppler)
-
-      assert {:ok, same} =
-               Velocity.solve(ctx.sp3, doppler_obs, @epoch, @receiver,
-                 observable: :doppler,
-                 carrier_hz: @f_l1
-               )
-
-      assert same.velocity_m_s == base.velocity_m_s
-      assert same.clock_drift_s_s == base.clock_drift_s_s
+    test "the conversions refuse a carrier that is no positive number" do
+      for convert <- [&Velocity.doppler_to_range_rate/2, &Velocity.range_rate_to_doppler/2],
+          carrier <- [nil, 0, -1.0, :infinity] do
+        assert convert.(1.0, carrier) == {:error, {:invalid_carrier, carrier}}
+      end
     end
 
     test "per-sat carriers recover the truth that the single-L1 path gets wrong", ctx do
@@ -185,7 +181,7 @@ defmodule Sidereon.GNSS.VelocityTest do
       # (the FDMA carrier mismatch biases the range rate), proving the per-sat
       # wiring is load-bearing.
       assert {:ok, wrong} =
-               Velocity.solve(ctx.sp3, doppler_obs, @epoch, @receiver, observable: :doppler)
+               Velocity.solve(ctx.sp3, doppler_obs, @epoch, @receiver, observable: :doppler, carrier_hz: @f_l1)
 
       {wx, wy, wz} = wrong.velocity_m_s
       wrong_err = [abs(wx - tx), abs(wy - ty), abs(wz - tz)] |> Enum.max()
@@ -272,6 +268,7 @@ defmodule Sidereon.GNSS.VelocityTest do
       assert {:ok, _} = solve.([])
       assert solve.(carrier_hz_by_sat: carriers) == {:error, {:invalid_option, :carrier_hz_by_sat}}
       assert solve.(carrier_hz: 1.6e9) == {:error, {:invalid_option, :carrier_hz}}
+      assert solve.(carrier_hz: @f_l1) == {:error, {:invalid_option, :carrier_hz}}
 
       assert solve.(observable: :doppler, carrier_hz: 1.6e9, carrier_hz_by_sat: carriers) ==
                {:error, {:invalid_option, :carrier_hz}}

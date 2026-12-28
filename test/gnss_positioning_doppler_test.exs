@@ -81,4 +81,14 @@ defmodule Sidereon.GNSS.PositioningDopplerTest do
     assert_in_delta vz, tvz, 1.0e-2
     assert_in_delta solution.velocity.clock_drift_s_s, CoreGolden.f(ctx.golden["clock_drift_truth_s_s"]), 1.0e-2 / @c
   end
+
+  test "a Doppler row without its carrier is refused", ctx do
+    [{sat, doppler_hz, carrier_hz, _drift} | rest] = ctx.doppler_rows
+    solve = &Positioning.solve_with_doppler(ctx.sp3, ctx.pseudoranges, [&1 | rest], ctx.epoch)
+
+    assert solve.({sat, doppler_hz}) == {:error, {:missing_carrier, sat}}
+    assert solve.({sat, doppler_hz, nil}) == {:error, {:missing_carrier, sat}}
+    assert solve.({sat, doppler_hz, nil, 0.0}) == {:error, {:missing_carrier, sat}}
+    assert {:ok, _} = solve.({sat, doppler_hz, carrier_hz})
+  end
 end

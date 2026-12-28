@@ -57,7 +57,6 @@ defmodule Sidereon.GNSS.Positioning do
   alias Sidereon.CoreDefaults
   alias Sidereon.GeometryQuality
   alias Sidereon.GNSS.Broadcast
-  alias Sidereon.GNSS.Core.Constants, as: GnssConstants
   alias Sidereon.GNSS.Core.Types
   alias Sidereon.GNSS.Positioning.Decode
   alias Sidereon.GNSS.QC
@@ -486,13 +485,11 @@ defmodule Sidereon.GNSS.Positioning do
   @type nequick_g_arithmetic :: :exact | :fast
 
   @typedoc """
-  A Doppler observation as `{satellite_id, doppler_hz}`, or
-  `{satellite_id, doppler_hz, carrier_hz}`, or
+  A Doppler observation as `{satellite_id, doppler_hz, carrier_hz}` or
   `{satellite_id, doppler_hz, carrier_hz, sat_clock_drift_s_s}`.
   """
   @type doppler_observation ::
-          {String.t(), number()}
-          | {String.t(), number(), number()}
+          {String.t(), number(), number()}
           | {String.t(), number(), number(), number()}
 
   @typedoc "An epoch as a `NaiveDateTime` or `{{y, m, d}, {h, min, s}}` tuple."
@@ -1062,9 +1059,10 @@ defmodule Sidereon.GNSS.Positioning do
   @doc """
   Solve receiver position from pseudoranges and attach a Doppler velocity solve.
 
-  `doppler_observations` accepts `{satellite_id, doppler_hz}` rows. A row may
-  also include `carrier_hz` and `sat_clock_drift_s_s`; omitted carrier defaults
-  to GPS L1 and omitted satellite clock drift defaults to zero.
+  `doppler_observations` are `{satellite_id, doppler_hz, carrier_hz}` rows, with the
+  drift of the satellite clock `sat_clock_drift_s_s` as an optional fourth element,
+  zero without it. A row without its carrier gives
+  `{:error, {:missing_carrier, satellite_id}}`.
 
   Options match the atmospheric, initial-guess, geodetic, GLONASS-channel,
   `:pseudorange_code`, `:qzss_clock`, `:troposphere_model`,
@@ -1921,11 +1919,12 @@ defmodule Sidereon.GNSS.Positioning do
 
   defp normalize_doppler_observations(other), do: {:error, {:invalid_doppler_observation, other}}
 
-  defp normalize_doppler_observation({sat, doppler_hz} = obs) when is_binary(sat) do
-    with {:ok, d} <- Numbers.finite_float(doppler_hz, on_error: fn _ -> {:invalid_doppler_observation, obs} end) do
-      {:ok, {sat, d, GnssConstants.gps_l1_hz(), 0.0}}
-    end
-  end
+  defp normalize_doppler_observation({sat, _doppler_hz}) when is_binary(sat), do: {:error, {:missing_carrier, sat}}
+
+  defp normalize_doppler_observation({sat, _doppler_hz, nil}) when is_binary(sat), do: {:error, {:missing_carrier, sat}}
+
+  defp normalize_doppler_observation({sat, _doppler_hz, nil, _drift}) when is_binary(sat),
+    do: {:error, {:missing_carrier, sat}}
 
   defp normalize_doppler_observation({sat, doppler_hz, carrier_hz} = obs) when is_binary(sat) do
     with {:ok, d} <- Numbers.finite_float(doppler_hz, on_error: fn _ -> {:invalid_doppler_observation, obs} end),
