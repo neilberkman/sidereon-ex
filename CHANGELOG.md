@@ -6,6 +6,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `Sidereon.GNSS.SPP.EpochInputs`, the inputs assembled from RINEX or RTCM, hold everything
+  that the solve reads: `:klobuchar`, `:beidou_klobuchar`, `:met`, `:robust`,
+  `:pseudorange_code` and `:sbas_iono_grid` in addition. An epoch solved again with them
+  gives the same bits as `Sidereon.GNSS.SPP.solve_spp_from_rinex_obs/3`. Code that builds
+  the struct itself has to state `:klobuchar` now. `:beidou_klobuchar` is `nil` for an epoch
+  without the ionosphere correction.
+
 ### Changed
 
 - `Sidereon.GNSS.Ntrip`: every option that ends in `_s` is a number of seconds, integer or
