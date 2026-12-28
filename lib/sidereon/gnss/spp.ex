@@ -6,6 +6,11 @@ defmodule Sidereon.GNSS.SPP do
   source. Each usable observation epoch becomes the same SPP inputs
   consumed by `Sidereon.GNSS.Positioning`, and can serially solve every assembled
   epoch in one native call.
+
+  The coefficients of the ionosphere and the GLONASS channels are those of the navigation
+  product of the source, also of one with SSR or SBAS corrections. The ionosphere grid of the
+  GEO of a `Sidereon.GNSS.SBAS.CorrectedEphemeris` goes before the coefficients, unless
+  `:galileo_ionosphere` states a model.
   """
 
   use Sidereon.Validation.OptionKeys

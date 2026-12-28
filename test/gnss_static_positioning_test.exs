@@ -145,6 +145,16 @@ defmodule Sidereon.GNSS.StaticPositioningTest do
     assert {:error, :empty_epochs} =
              StaticPositioning.solve(ctx.sp3, [], ionosphere: false, troposphere: false, initial_position: initial)
 
+    good = {[{"G01", 2.2e7}], ~N[2020-06-25 00:00:00]}
+
+    for {bad, reason} <- [
+          {{[{"G01", :far}], ~N[2020-06-25 00:00:00]}, :invalid_input},
+          {{[{:g01, 2.2e7}], ~N[2020-06-25 00:00:00]}, :invalid_input},
+          {:epoch, :invalid_epoch}
+        ] do
+      assert StaticPositioning.solve(ctx.sp3, [good, bad], ionosphere: false) == {:error, {:epoch_input, 1, reason}}
+    end
+
     assert {:error, {:invalid_option, :huber}} =
              StaticPositioning.solve(ctx.sp3, ctx.requests,
                ionosphere: false,

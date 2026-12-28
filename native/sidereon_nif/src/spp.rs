@@ -50,7 +50,7 @@ use crate::ephemeris_source::with_source;
 use crate::estimation_strategy::{foreign_result, StrategyTerm};
 use crate::geometry_quality::geometry_quality_to_term;
 use crate::solve_inputs::{
-    klobuchar_coeffs, robust_config, with_nequick_arithmetic, GalileoModelTerm, InputsRefusal,
+    klobuchar_coeffs, refuse_unused, robust_config, with_nequick_arithmetic, GalileoModelTerm,
     KlobucharPair, NequickArithmeticTerm, Prepared, PseudorangeCodeTerm, QzssClockTerm, RobustTerm,
     SolveInputsTerm, TroposphereModelTerm,
 };
@@ -823,6 +823,11 @@ fn assembled_galileo(inputs: &SolveInputs) -> Option<GalileoNequickCoeffs> {
         .filter(|coefficients| *coefficients != GalileoNequickCoeffs::USE_GPS_KLOBUCHAR)
 }
 
+/// Whether an assembled epoch has coefficients of NeQuick-G and no grid in their place.
+fn evaluates_nequick_g(inputs: &SolveInputs) -> bool {
+    inputs.sbas_iono.is_none() && assembled_galileo(inputs).is_some()
+}
+
 /// An error that says that no epoch evaluates NeQuick-G.
 fn unused_arithmetic() -> Error {
     rustler::atoms! { invalid_option, nequick_g_arithmetic }
@@ -1368,7 +1373,7 @@ impl crate::ephemeris_source::RinexSppAssemblyOp<Result<Vec<RinexSppEpochInputs>
 fn any_galileo_coefficients(epochs: &[RinexSppEpochInputs]) -> bool {
     epochs
         .iter()
-        .any(|epoch| assembled_galileo(&epoch.inputs).is_some())
+        .any(|epoch| evaluates_nequick_g(&epoch.inputs))
 }
 
 /// Assemble the epochs of an observation file into the inputs of position solves.
@@ -1588,8 +1593,8 @@ fn spp_solve_with_fallback<'a>(
     let policy = decode_policy(limits, coarse_search_seeds)?;
     let products: Vec<Sp3> = precise.iter().map(|handle| handle.sp3.clone()).collect();
     with_source(fallback, |source| {
-        // The core gives the precise solve the coefficients of the second source too, but
-        // the grid of a GEO belongs to the orbits and clocks corrected with it.
+        // The precise solve takes the coefficients of the second source too, but not the
+        // grid of its GEO, which belongs to the orbits and clocks corrected with it.
         let (precise, second) = match (
             precise_inputs.of_several(&source.without_grid())?,
             fallback_inputs.of_several(&source)?,
@@ -1597,8 +1602,8 @@ fn spp_solve_with_fallback<'a>(
             (Ok(precise), Ok(second)) => (precise, second),
             (Err(refusal), _) | (_, Err(refusal)) => return Ok(refusal.result(env)),
         };
-        if precise.unused_arithmetic && second.unused_arithmetic {
-            return Ok(InputsRefusal::UnusedArithmetic.result(env));
+        if let Err(refusal) = refuse_unused(&[precise.uses, second.uses]) {
+            return Ok(refusal.result(env));
         }
         let options = FallbackOptions::default()
             .with_staleness(StalenessPolicy::seconds(max_staleness_s))
@@ -2458,7 +2463,7 @@ fn spp_inputs_from_rtcm_msm<'a>(
             if arithmetic_needs_coefficients
                 && !epochs
                     .iter()
-                    .any(|epoch| assembled_galileo(&epoch.inputs).is_some())
+                    .any(|epoch| evaluates_nequick_g(&epoch.inputs))
             {
                 return Err(unused_arithmetic());
             }

@@ -112,7 +112,9 @@ defmodule Sidereon.GNSS.RINEX.NavFile.IonosphereFrame do
 
   `region_code` is the area a QZSS frame states in its marker since RINEX 4.02: `0.0` for the
   wide area (`WIDE`) and `1.0` for Japan (`JAPN`). It is `nil` where the ninth value states
-  the area. `satellite_id` and `system` are as in
+  the area, as up to RINEX 4.01, where a blank ninth value is the wide area. From 4.02 on a
+  QZSS frame without either, as every `"LNAV"` frame, states no area, and a solve takes no
+  set from it. `satellite_id` and `system` are as in
   `Sidereon.GNSS.RINEX.NavFile.SystemTimeOffset`.
 
   `view/1` gives the model with its coefficients by name. The NavIC NeQuick-N frame is

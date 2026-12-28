@@ -142,8 +142,6 @@ defmodule Sidereon.GNSS.StaticPositioning do
   @type static_solve_error ::
           {:invalid_option, atom()}
           | {:unsupported_option, atom()}
-          | :invalid_epoch
-          | Time.epoch_error()
           | Sidereon.argument_error()
           | :empty_epochs
           | {:missing_galileo_nequick_coefficients, non_neg_integer()}
@@ -158,7 +156,10 @@ defmodule Sidereon.GNSS.StaticPositioning do
 
   @typedoc "A nested single-point positioning failure retained by static solving."
   @type nested_spp_error ::
-          {:invalid_input, String.t(), String.t()}
+          :invalid_epoch
+          | :invalid_input
+          | Sidereon.GNSS.Time.epoch_error()
+          | {:invalid_input, String.t(), String.t()}
           | {:too_few_satellites, non_neg_integer(), non_neg_integer()}
           | {:singular_geometry, least_squares_error()}
           | {:duplicate_observation, String.t()}
@@ -248,6 +249,9 @@ defmodule Sidereon.GNSS.StaticPositioning do
       A solve of several epochs evaluates tens of thousands of rays, so `:fast`
       saves the most time here.
 
+  An epoch of another shape, or with observations or a time that cannot be read, returns
+  `{:error, {:epoch_input, index, reason}}`.
+
   The position seed, the output choice, `:subproblem`, `:qzss_clock`, `:troposphere_model`,
   `:nequick_g_arithmetic` and the Huber options hold for all epochs. A solve that
   does not state one takes it from the epochs that do. Epochs that differ from each
@@ -324,7 +328,7 @@ defmodule Sidereon.GNSS.StaticPositioning do
     |> Enum.reduce_while({:ok, []}, fn {epoch, index}, {:ok, acc} ->
       case build_epoch(epoch, index, base_opts, initial_position) do
         {:ok, normalized} -> {:cont, {:ok, [normalized | acc]}}
-        {:error, _} = err -> {:halt, err}
+        {:error, reason} -> {:halt, {:error, epoch_reason(reason, index)}}
       end
     end)
     |> case do
@@ -332,6 +336,13 @@ defmodule Sidereon.GNSS.StaticPositioning do
       {:error, _} = err -> err
     end
   end
+
+  # An option is wrong by its name, whichever epoch states it. The data of an epoch are not.
+  defp epoch_reason({kind, _names} = reason, _index)
+       when kind in [:invalid_option, :unsupported_option, :incompatible_options, :missing_field], do: reason
+
+  defp epoch_reason({:option_requires, _key, _other} = reason, _index), do: reason
+  defp epoch_reason(reason, index), do: {:epoch_input, index, reason}
 
   defp build_epoch({observations, epoch}, index, base_opts, position),
     do: build_epoch({observations, epoch, []}, index, base_opts, position)

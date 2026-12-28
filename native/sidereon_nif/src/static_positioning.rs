@@ -17,7 +17,7 @@ use crate::callback::nif_with_functions;
 use crate::ephemeris_source::with_source;
 use crate::geometry_quality::geometry_quality_to_term;
 use crate::solve_inputs::{
-    robust_config, with_nequick_arithmetic, InputsRefusal, QzssClockTerm, RobustTerm,
+    refuse_unused, robust_config, with_nequick_arithmetic, QzssClockTerm, RobustTerm,
     SolveInputsTerm, TroposphereModelTerm,
 };
 use crate::spp::{
@@ -75,7 +75,7 @@ fn static_positioning_solve<'a>(
     let options = options.decode()?;
     with_source(source, |source| {
         let mut arithmetic = NequickGArithmetic::default();
-        let mut unused = !epochs.is_empty();
+        let mut uses = Vec::with_capacity(epochs.len());
         let mut decoded = Vec::with_capacity(epochs.len());
         for epoch in epochs {
             let prepared = match epoch.inputs.of_several(&source)? {
@@ -84,13 +84,13 @@ fn static_positioning_solve<'a>(
             };
             // The arithmetic holds for the solve, so every epoch states the same.
             arithmetic = prepared.arithmetic;
-            unused &= prepared.unused_arithmetic;
+            uses.push(prepared.uses);
             let mut epoch_inputs = StaticEpoch::from_solve_inputs(prepared.inputs);
             epoch_inputs.weights = epoch.weights;
             decoded.push(epoch_inputs);
         }
-        if unused {
-            return Ok(InputsRefusal::UnusedArithmetic.result(env));
+        if let Err(refusal) = refuse_unused(&uses) {
+            return Ok(refusal.result(env));
         }
         let ephemeris = with_nequick_arithmetic(source.states, arithmetic);
         Ok(match solve_static(&ephemeris, &decoded, options) {

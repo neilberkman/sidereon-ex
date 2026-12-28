@@ -154,13 +154,18 @@ impl MappedPreciseInterpolantResource {
             .expect("mapped precise interpolant resource lock poisoned")
     }
 
-    /// Run `f` with the reader, extrapolating or not.
+    /// Run `f` with the reader, extrapolating or not. A calculation with functions of the
+    /// caller reads a copy and holds no lock, since one of them could use the same store.
     pub(crate) fn with_reader<R>(
         &self,
         extrapolate: bool,
         f: impl FnOnce(&MappedInterpolant) -> R,
     ) -> R {
-        if extrapolate {
+        if crate::callback::asks_caller() {
+            let bytes = self.read().as_bytes().to_vec();
+            let copy = MappedInterpolant::from_vec(bytes).expect("the bytes of an opened store");
+            f(&copy.with_extrapolate(extrapolate))
+        } else if extrapolate {
             self.with_extrapolating(f)
         } else {
             f(&self.read())

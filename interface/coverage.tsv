@@ -553,11 +553,11 @@ spk.inertial_frames	33f2390b2713	absent		Not available yet: the names and rotati
 spk.read	667fefcf0d7d	partial	Sidereon.Ephemeris.load/1 Sidereon.Ephemeris.load_bytes/1 Sidereon.Ephemeris.segments/1 Sidereon.Ephemeris.internal_name/1	Not available yet: several kernels with their load order, the file record, and a state in a stated inertial frame.
 spk.segments	01508d668b59	partial	Sidereon.Ephemeris.segments/1 Sidereon.Ephemeris.state/4	Not available yet: one stated segment; a state is taken from the segment of highest priority.
 spk.state	8001a9cba985	full	Sidereon.Ephemeris.state/4 Sidereon.Ephemeris.position/4	
-spp.ephemeris_source	711036e57261	full	Sidereon.GNSS.EphemerisSource.try_position_optional_clock_selected_at_j2000_s/4 Sidereon.GNSS.Positioning.solve/4 Sidereon.GNSS.Positioning.solve_ssr_at_exact_epoch/6 Sidereon.GNSS.SPP.RinexSppSource.new/1 Sidereon.GNSS.SPP.RinexSppSource.with_broadcast_context/2 Sidereon.GNSS.Broadcast.iono_corrections_at/2 Sidereon.GNSS.EphemerisSource.Function.new/2 Sidereon.GNSS.EphemerisSource.WithIonosphere.new/2	
+spp.ephemeris_source	874f30af5cf3	full	Sidereon.GNSS.EphemerisSource.try_position_optional_clock_selected_at_j2000_s/4 Sidereon.GNSS.Positioning.solve/4 Sidereon.GNSS.Positioning.solve_ssr_at_exact_epoch/6 Sidereon.GNSS.SPP.RinexSppSource.new/1 Sidereon.GNSS.SPP.RinexSppSource.with_broadcast_context/2 Sidereon.GNSS.Broadcast.iono_corrections_at/2 Sidereon.GNSS.EphemerisSource.Function.new/2 Sidereon.GNSS.EphemerisSource.WithIonosphere.new/2	
 spp.from_rtcm	a383e1fff821	full	Sidereon.GNSS.SPP.spp_inputs_from_rtcm_msm/4	
 spp.models	975c692bbf01	full	Sidereon.GNSS.Positioning.solve/4 Sidereon.GNSS.Positioning.solve_broadcast/4 Sidereon.GNSS.Ionosphere.klobuchar_gps_2004_01_01/0	
 spp.robust	1f5f03f1baf1	full	Sidereon.GNSS.Positioning.solve/4	
-spp.solve_assembled	1ce1194b71a3	full	Sidereon.GNSS.SPP.spp_inputs_from_rinex_obs/3 Sidereon.GNSS.Positioning.solve/4 Sidereon.GNSS.Positioning.solve_at_exact_epoch/5	
+spp.solve_assembled	59bc5d302eb7	full	Sidereon.GNSS.SPP.spp_inputs_from_rinex_obs/3 Sidereon.GNSS.Positioning.solve/4 Sidereon.GNSS.Positioning.solve_at_exact_epoch/5	
 spp.solve_batch	8370f22b36b8	full	Sidereon.GNSS.Positioning.solve_batch/3	
 spp.solve_exact_epoch	db28a58add08	full	Sidereon.GNSS.Positioning.solve_at_exact_epoch/5 Sidereon.GNSS.Positioning.solve_ssr_at_exact_epoch/6 Sidereon.GNSS.SBAS.solve_broadcast_at_exact_epoch/7	
 spp.solve_rinex	006832727746	full	Sidereon.GNSS.SPP.solve_spp_from_rinex_obs/3 Sidereon.GNSS.SPP.rinex_spp_receive_time_scale/1	
