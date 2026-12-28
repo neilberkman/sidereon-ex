@@ -249,7 +249,8 @@ defmodule Sidereon.GNSS.Geometry do
   `step_seconds` and computes `dop/4` at each sample. Returns a list of
   `%{epoch, gdop, pdop, hdop, vdop, tdop, n_satellites, satellites}` for the
   epochs whose geometry yields a finite DOP; epochs with too few satellites or a
-  singular geometry are skipped. An empty or inverted window returns `[]`.
+  singular geometry are skipped. A window that ends before it starts returns
+  `{:error, :invalid_geometry_input}`.
 
   `opts` are the `dop/4` options. Malformed receivers, options, or windows
   outside the SP3 coverage return tagged errors before calling the native
@@ -310,7 +311,8 @@ defmodule Sidereon.GNSS.Geometry do
   Per-epoch count of visible satellites over a time window.
 
   Samples `{t0, t1}` every `step_seconds` and returns a list of
-  `%{epoch, n_visible}`. An empty or inverted window returns `[]`. `opts` are the
+  `%{epoch, n_visible}`. A window that ends before it starts returns
+  `{:error, :invalid_geometry_input}`. `opts` are the
   `visible/4` options. Malformed receivers or options return tagged errors
   before calling the native geometry code. Windows outside the SP3 coverage
   return `{:error, :outside_coverage}` unless `extrapolate: true` is set.

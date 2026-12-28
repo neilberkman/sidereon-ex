@@ -73,6 +73,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The searches for passes in `Sidereon.Passes` and `Sidereon.Constellation` refuse a window
   that ends before it starts with `{:error, {:invalid_input, "end_time", "before start_time"}}`.
   They returned an empty list. A window with equal ends holds no pass, as before.
+- Other searches and series refuse such a window too: the crossings and transits of the
+  Moon in `Sidereon.Bodies`, `Sidereon.Astro.Almanac.lunar_solar_eclipses/2`, the series
+  and passes of `Sidereon.GNSS.Geometry`, `sample/6` of `Sidereon.GNSS.SSR` and
+  `Sidereon.GNSS.SBAS`, and `Sidereon.GNSS.BroadcastComparison.compare/4`. Swap the ends
+  if the order was not meant. `Sidereon.EclipseSeason` takes a window with equal ends,
+  which it refused, and gives the season under way at that instant.
+  `Sidereon.EclipseSeason.constellation_seasons_serial/4` and
+  `constellation_seasons_parallel/4` return `{:error, %SeasonError{}}` for a window that
+  ends before it starts, also without satellites. They returned `{:ok, results}` with the
+  error in the entry of each satellite, and `{:ok, []}` without satellites. Match the
+  error of the call.
+  `Sidereon.Astro.Almanac.lunar_solar_eclipses/2` and `lunar_solar_eclipses_jd/3` find no
+  eclipse in such a window. They could return one whose maximum is at that instant.
+- `Sidereon.GNSS.SP3.merge/2` refuses `:outlier_reject` with `combine: :mean` or
+  `:median`, where it had no effect, with `{:error, {:invalid_option, :outlier_reject}}`.
+  Leave it out, or state `combine: :precedence`.
 - Solves from broadcast ephemeris take `:beidou_klobuchar`, the ionosphere coefficients of
   BeiDou, as those from SP3 products do. They returned
   `{:error, {:unsupported_option, :beidou_klobuchar}}`. Left out, BeiDou uses the

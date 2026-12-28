@@ -1780,8 +1780,9 @@ defmodule Sidereon.GNSS.SP3 do
     * `:combine`: `:mean` (default), `:median`, or `:precedence`
     * `:precedence_scope`: `:cell` (default) or `:satellite_arc`, which needs
       `combine: :precedence`
-    * `:outlier_reject`: `nil` (default/current behavior), or a map/keyword list
-      with `:position_m` and `:clock_ns` tolerances
+    * `:outlier_reject`: `nil` (default), or a map/keyword list with `:position_m`
+      and `:clock_ns` tolerances, which needs `combine: :precedence`. Mean and median
+      leave out outliers by the tolerances of the agreement and refuse it
     * `:epoch_interval_s`: require this target epoch interval, seconds: a whole
       number of the 10-nanosecond ticks an SP3 interval states. The grid is
       anchored at the earliest input epoch.
@@ -1797,6 +1798,7 @@ defmodule Sidereon.GNSS.SP3 do
   @spec merge([t()], keyword()) :: {:ok, t(), map()} | {:error, term()}
   def merge(sources, opts \\ []) when is_list(sources) do
     with {:ok, policy} <- normalize_merge_policy(opts),
+         :ok <- outlier_reject_applies(policy),
          :ok <- precedence_scope_in_use(policy) do
       handles = Enum.map(sources, fn %__MODULE__{handle: handle} -> handle end)
 
@@ -2692,6 +2694,11 @@ defmodule Sidereon.GNSS.SP3 do
   defp normalize_precedence_scope(:cell), do: {:ok, :cell}
   defp normalize_precedence_scope(:satellite_arc), do: {:ok, :satellite_arc}
   defp normalize_precedence_scope(value), do: {:error, {:invalid_precedence_scope, value}}
+
+  defp outlier_reject_applies(%{outlier_reject: {_position, _clock}, combine: combine}) when combine != :precedence,
+    do: {:error, {:invalid_option, :outlier_reject}}
+
+  defp outlier_reject_applies(_policy), do: :ok
 
   defp normalize_outlier_reject(nil), do: {:ok, nil}
 

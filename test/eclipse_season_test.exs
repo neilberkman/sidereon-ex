@@ -282,6 +282,28 @@ defmodule Sidereon.EclipseSeasonTest do
     end
   end
 
+  describe "the window of a constellation" do
+    test "that ends before it starts is an error of the whole call" do
+      traj = OrbitAttitudeTrajectory.from_eckstein_hechler(build_gps_orbit(0.0, 0.0))
+      {:ok, law} = GnssAttitudeLaw.for_block(:gps_iif)
+
+      assert {:error, %SeasonError{kind: :invalid_input, detail: %{field: "end_s", reason: "before start_s"}}} =
+               error = EclipseSeason.eclipse_seasons(traj, 86_400.0, 0.0)
+
+      for search <- [
+            &EclipseSeason.constellation_seasons_serial/3,
+            &EclipseSeason.constellation_seasons_parallel/3
+          ] do
+        for entries <- [[], [{law, traj}], [{law, traj}, {law, traj}]] do
+          assert search.(entries, 86_400.0, 0.0) == error
+        end
+
+        assert {:ok, []} = search.([], 0.0, 0.0)
+        assert {:ok, [{:ok, %SatelliteSeasons{}}]} = search.([{law, traj}], 0.0, 0.0)
+      end
+    end
+  end
+
   describe "typed errors" do
     test "returns structured SeasonError variants" do
       assert {:error, %SeasonError{kind: :invalid_input, detail: %{field: "yaw_rate_rad_s"}}} =

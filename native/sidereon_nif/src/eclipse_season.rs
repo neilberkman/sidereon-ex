@@ -555,6 +555,17 @@ fn run_constellation_seasons<'a>(
     parallel: bool,
 ) -> NifResult<Term<'a>> {
     let options = decode_options(options)?;
+    // The searches give each satellite its own error; the window is the same for all.
+    if end_s < start_s {
+        let error = SeasonError::InvalidInput {
+            field: "end_s",
+            reason: "before start_s",
+        };
+        return Ok(encode_result(
+            env,
+            Err::<(), _>(encode_season_error(env, error)),
+        ));
+    }
     let mut laws = Vec::with_capacity(entries.len());
     let mut trajectories = Vec::with_capacity(entries.len());
     for (law_term, traj) in entries {

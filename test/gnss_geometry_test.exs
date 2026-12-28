@@ -267,10 +267,12 @@ defmodule Sidereon.GNSS.GeometryTest do
       assert Enum.all?(series, &(&1.n_visible >= 4))
     end
 
-    test "an empty (inverted) window gives an empty series", ctx do
+    test "a window that ends before it starts is an error", ctx do
       window = {~N[2020-06-24 13:00:00], ~N[2020-06-24 12:00:00]}
-      assert Geometry.dop_series(ctx.sp3, ctx.receiver, window, 300) == []
-      assert Geometry.visibility_series(ctx.sp3, ctx.receiver, window, 300) == []
+      refused = {:error, :invalid_geometry_input}
+      assert Geometry.dop_series(ctx.sp3, ctx.receiver, window, 300) == refused
+      assert Geometry.visibility_series(ctx.sp3, ctx.receiver, window, 300) == refused
+      assert Geometry.passes(ctx.sp3, ctx.receiver, window, 300) == refused
     end
   end
 
