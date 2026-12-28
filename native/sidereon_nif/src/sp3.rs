@@ -418,7 +418,7 @@ enum ResidualToleranceTerm {
 
 impl OrbitResidualToleranceTerm {
     fn tolerance(self) -> Result<OrbitResidualTolerance, Sp3ValidationErrorTerm> {
-        self.to_core(
+        self.into_core(
             |name| {
                 validation_error_term(
                     "continuity_options",
@@ -433,7 +433,7 @@ impl OrbitResidualToleranceTerm {
 
     /// The tolerance of the core; `refused` is the error for an unknown name and
     /// `invalid` the one for limits out of range.
-    pub(crate) fn to_core<E>(
+    pub(crate) fn into_core<E>(
         self,
         refused: impl Fn(String) -> E,
         invalid: impl Fn(ContinuityOptionsError) -> E,
