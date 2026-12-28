@@ -577,7 +577,11 @@ fn run_constellation_seasons<'a>(
                 Err::<(), _>(orbit_score_error(env, err)),
             ));
         }
-        let law = law_term.map(decode_law).transpose()?;
+        // `Option<Term>` decodes the atom `nil` as a stated term.
+        let law = law_term
+            .filter(|term| *term != rustler::types::atom::nil().to_term(env))
+            .map(decode_law)
+            .transpose()?;
         laws.push(law);
         trajectories.push(traj);
     }

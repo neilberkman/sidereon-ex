@@ -232,6 +232,15 @@ defmodule Sidereon.EclipseSeasonTest do
         end)
 
       assert encoded_batch == g["constellation_batch"]
+
+      # A satellite without a law has its eclipse seasons and no turns.
+      for search <- [&EclipseSeason.constellation_seasons_serial/3, &EclipseSeason.constellation_seasons_parallel/3],
+          entry <- [{nil, traj0}, %{trajectory: traj0}, %{law: nil, trajectory: traj0}] do
+        {:ok, [{:ok, with_law}]} = search.([{law_iif, traj0}], start_s, end_s)
+        assert {:ok, [{:ok, %SatelliteSeasons{} = without_law}]} = search.([entry], start_s, end_s)
+        assert without_law.eclipse == with_law.eclipse
+        assert without_law.turns == %GnssTurnSeasons{noon: [], midnight: [], low_beta: []}
+      end
     end
 
     test "longest_pass breaks equal duration ties by selecting the last pass" do

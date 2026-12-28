@@ -618,6 +618,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   midnight another record could be chosen. `Sidereon.GNSS.Positioning.solve_rtklib/4` and
   the selection policy `:rtklib_nearest_reference` order the records as RTKLIB does, as
   before.
+- `Sidereon.EclipseSeason.constellation_seasons_serial/4` and
+  `constellation_seasons_parallel/4` take a satellite without an attitude law, as documented:
+  it has its eclipse seasons and no turns. They raised `ArgumentError`.
 
 ## [4.15.0] - 2026-12-28
 
