@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.14.0] - 2026-12-27
+
 ### Added
 
 - `:total_timeout_s` of every function that downloads limits the time for one address,
@@ -24,6 +26,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- The engine dependencies are `sidereon` 4.14.0, `sidereon-core` 4.14.0 and
+  `trust-region-least-squares` 0.15.0.
 - `sp3_orbit_events/2` judges the hold-out residual by `:orbit_residual_tolerance`, no
   longer by a flat 1 m. `:hold_out_tolerance_m` is `nil` by default; a stated value is used
   as a flat tolerance instead, and `hold_out_tolerance_m: nil` in a keyword list still
