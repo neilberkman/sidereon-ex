@@ -1,6 +1,6 @@
 # sidereon
 
-[![Hex.pm](https://img.shields.io/hexpm/v/sidereon.svg)](https://hex.pm/packages/sidereon)
+[![Hex.pm](https://img.shields.io/badge/hex-v4.15.0-blue.svg)](https://hex.pm/packages/sidereon)
 [![HexDocs](https://img.shields.io/badge/hex-docs-blue.svg)](https://hexdocs.pm/sidereon)
 [![Run in Livebook](https://livebook.dev/badge/v1/blue.svg)](https://livebook.dev/run?url=https://github.com/neilberkman/sidereon-ex/blob/main/sidereon.livemd)
 
