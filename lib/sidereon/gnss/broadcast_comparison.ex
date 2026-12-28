@@ -173,7 +173,8 @@ defmodule Sidereon.GNSS.BroadcastComparison do
 
   The window should sit within both the SP3 file span and the broadcast records'
   fit intervals; epochs missing from either product are counted in
-  `report.missing` and excluded from the statistics.
+  `report.missing` and excluded from the statistics. A window that ends before it starts
+  raises an `ArgumentError`.
   """
   @spec compare(Broadcast.t(), SP3.t(), [String.t()], Ephemeris.window()) :: Report.t()
   def compare(%Broadcast{handle: broadcast}, %SP3{handle: precise}, sat_ids, %{from: from, to: to, step_s: step_s})
@@ -187,24 +188,27 @@ defmodule Sidereon.GNSS.BroadcastComparison do
     {:ok, broadcast_t1_j2000_s} = Time.epoch_to_j2000_seconds_fractional(to)
     {:ok, {precise_start_jd_whole, precise_start_fraction}} = Time.epoch_to_split_jd(from)
 
-    {overall, per_satellite, missing} =
-      NIF.broadcast_comparison(
-        broadcast,
-        precise,
-        sat_ids,
-        broadcast_t0_j2000_s,
-        broadcast_t1_j2000_s,
-        precise_start_jd_whole,
-        precise_start_fraction,
-        step_s / 1.0,
-        half / 1.0
-      )
+    case NIF.broadcast_comparison(
+           broadcast,
+           precise,
+           sat_ids,
+           broadcast_t0_j2000_s,
+           broadcast_t1_j2000_s,
+           precise_start_jd_whole,
+           precise_start_fraction,
+           step_s / 1.0,
+           half / 1.0
+         ) do
+      {overall, per_satellite, missing} ->
+        %Report{
+          overall: decode_stats(overall),
+          per_satellite: Map.new(per_satellite, fn {sat, stats} -> {sat, decode_stats(stats)} end),
+          missing: Enum.map(missing, fn {sat, count} -> {sat, count} end)
+        }
 
-    %Report{
-      overall: decode_stats(overall),
-      per_satellite: Map.new(per_satellite, fn {sat, stats} -> {sat, decode_stats(stats)} end),
-      missing: Enum.map(missing, fn {sat, count} -> {sat, count} end)
-    }
+      {:error, reason} ->
+        raise ArgumentError, "the products cannot be compared from #{from} to #{to}: #{inspect(reason)}"
+    end
   end
 
   defp decode_stats(

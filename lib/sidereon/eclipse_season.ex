@@ -367,7 +367,8 @@ defmodule Sidereon.EclipseSeason do
   `%{law: law_or_nil, trajectory: %OrbitAttitudeTrajectory{}}`. Returns
   `{:ok, results}` where each entry is `{:ok, %SatelliteSeasons{}}` or
   `{:error, %SeasonError{}}`, or `{:error, error}` if trajectory configuration
-  itself is invalid.
+  itself is invalid. A window that ends before it starts is an error of the whole
+  call too, also without satellites.
   """
   @spec constellation_seasons_serial([constellation_entry()], number(), number(), SeasonOptions.t() | keyword()) ::
           {:ok, [{:ok, SatelliteSeasons.t()} | {:error, SeasonError.t()}]} | {:error, SeasonError.t()}
@@ -380,7 +381,7 @@ defmodule Sidereon.EclipseSeason do
   @doc """
   Compute eclipse and yaw-turn seasons for a constellation of satellites in parallel.
 
-  Returns the same result order and bit-identical values as
+  Returns the same result order, bit-identical values and errors as
   `constellation_seasons_serial/4`.
   """
   @spec constellation_seasons_parallel([constellation_entry()], number(), number(), SeasonOptions.t() | keyword()) ::

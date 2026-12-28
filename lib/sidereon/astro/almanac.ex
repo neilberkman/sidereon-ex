@@ -107,7 +107,10 @@ defmodule Sidereon.Astro.Almanac do
   def meridian_transits!(source, body, station, window, opts),
     do: bang(meridian_transits(source, body, station, window, opts))
 
-  @doc "Find lunar and solar eclipses whose maxima fall inside the window."
+  @doc """
+  Find lunar and solar eclipses whose maxima fall inside the window. A window with equal
+  ends holds none.
+  """
   def lunar_solar_eclipses(window, opts \\ []), do: lunar_solar_eclipses(:analytic, window, opts)
 
   @option_keys [:step_seconds, :time_tolerance_seconds]
@@ -226,7 +229,7 @@ defmodule Sidereon.Astro.Almanac do
 
   @doc """
   Find lunar and solar eclipses whose maxima fall inside a split-Julian-date window
-  in `:tt` or `:tdb`.
+  in `:tt` or `:tdb`. A window with equal ends holds none.
 
   The analytic source takes only dates within two Julian centuries of J2000.0, TT
   Julian dates `2378495.0` to `2524595.0` (the years 1800 to 2199). A window that

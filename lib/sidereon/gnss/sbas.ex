@@ -1531,19 +1531,18 @@ defmodule Sidereon.GNSS.SBAS do
         opts \\ []
       ) do
     with {:ok, start_s} <- epoch_seconds(from),
-         {:ok, stop_s} <- epoch_seconds(to) do
-      rows =
-        NIF.sbas_sample_broadcast(
-          broadcast,
-          store,
-          geo_id,
-          satellites,
-          start_s,
-          stop_s,
-          step_s / 1.0,
-          mode_name(Keyword.get(opts, :mode, :mixed))
-        )
-
+         {:ok, stop_s} <- epoch_seconds(to),
+         rows when is_list(rows) <-
+           NIF.sbas_sample_broadcast(
+             broadcast,
+             store,
+             geo_id,
+             satellites,
+             start_s,
+             stop_s,
+             step_s / 1.0,
+             mode_name(Keyword.get(opts, :mode, :mixed))
+           ) do
       {:ok, Enum.map(rows, &sample_row/1)}
     end
   rescue

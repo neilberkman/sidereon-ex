@@ -329,6 +329,17 @@ defmodule Sidereon.GNSS.SP3MergeTest do
       assert [%{satellite: "G01", sources: [0]}] = report.position_outliers
     end
 
+    test "the precedence guard is refused where mean or median combine the sources" do
+      sources = List.duplicate(sp3_records([{"G01", [15_000.0, -20_000.0, 5000.0], nil}]), 3)
+
+      for combine <- [:mean, :median] do
+        opts = [combine: combine, min_agree: 1]
+        assert {:ok, _merged, _report} = SP3.merge(sources, opts)
+        guarded = opts ++ [outlier_reject: [position_m: 0.5, clock_ns: 5.0]]
+        assert SP3.merge(sources, guarded) == {:error, {:invalid_option, :outlier_reject}}
+      end
+    end
+
     test "rejects differently labeled frames unless reconciliation is explicitly enabled" do
       {:ok, a} = SP3.parse(sp3_bytes([{"G01", [15_000.0, -20_000.0, 5000.0], 100.0}], "IGS20"))
       {:ok, b} = SP3.parse(sp3_bytes([{"G01", [15_000.0, -20_000.0, 5000.0], 100.0}], "IGc20"))

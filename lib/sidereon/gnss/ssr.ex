@@ -872,26 +872,24 @@ defmodule Sidereon.GNSS.SSR do
   def sample(%Broadcast{handle: broadcast}, %__MODULE__{handle: store}, satellites, {from, to}, step_s, opts \\ []) do
     with {:ok, start_s} <- epoch_seconds(from),
          {:ok, stop_s} <- epoch_seconds(to),
-         {:ok, {satellite_antex, attitude}} <- source_options(opts) do
-      fallback? = Keyword.get(opts, :fallback_to_broadcast, false)
-      regional = Keyword.get(opts, :regional_providers, [])
-      size_policy = correction_size_policy(Keyword.get(opts, :correction_size_policy, :strict))
-
-      rows =
-        NIF.ssr_sample_broadcast(
-          broadcast,
-          store,
-          satellites,
-          start_s,
-          stop_s,
-          step_s / 1.0,
-          fallback?,
-          regional,
-          size_policy,
-          satellite_antex,
-          attitude
-        )
-
+         {:ok, {satellite_antex, attitude}} <- source_options(opts),
+         fallback? = Keyword.get(opts, :fallback_to_broadcast, false),
+         regional = Keyword.get(opts, :regional_providers, []),
+         size_policy = correction_size_policy(Keyword.get(opts, :correction_size_policy, :strict)),
+         rows when is_list(rows) <-
+           NIF.ssr_sample_broadcast(
+             broadcast,
+             store,
+             satellites,
+             start_s,
+             stop_s,
+             step_s / 1.0,
+             fallback?,
+             regional,
+             size_policy,
+             satellite_antex,
+             attitude
+           ) do
       {:ok, Enum.map(rows, &sample_row/1)}
     end
   rescue
