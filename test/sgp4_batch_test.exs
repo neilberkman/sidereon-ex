@@ -22,6 +22,17 @@ defmodule Sidereon.SGP4BatchTest do
     end
   end
 
+  test "a time as a split Julian date gives the state of the same DateTime", %{elements: elements} do
+    # 2026-04-05 12:00:00 UTC is the start of the Julian day 2461136.
+    noon = ~U[2026-04-05 12:00:00Z]
+    assert {:ok, state} = SGP4.propagate(elements, noon)
+    assert SGP4.propagate(elements, {2_461_136, 0}) == {:ok, state}
+    assert SGP4.propagate_many(elements, [noon, {2_461_136.0, 0.0}]) == {:ok, [state, state]}
+    assert SGP4.propagate_batch_at([elements], [noon]) == {:ok, [{:ok, [state]}]}
+    assert {:error, _reason} = SGP4.propagate(elements, {:x, 0.0})
+    assert SGP4.propagate(elements, noon, opsmode: :x) == {:error, {:invalid_option, :opsmode}}
+  end
+
   test "batch state at epoch matches a single propagate at the epoch", %{elements: elements} do
     {:ok, single} = SGP4.propagate(elements, elements.epoch)
     {:ok, [{:ok, [first | _]}]} = SGP4.propagate_batch([elements], [0.0])

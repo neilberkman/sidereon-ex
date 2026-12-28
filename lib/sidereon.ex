@@ -115,9 +115,9 @@ defmodule Sidereon do
       true
 
   """
-  @spec propagate(Sidereon.Elements.t(), DateTime.t()) ::
-          {:ok, Sidereon.TemeState.t()} | {:error, Sidereon.SGP4.propagation_error()}
-  defdelegate propagate(tle, datetime), to: Sidereon.SGP4
+  @spec propagate(Sidereon.Elements.t(), Sidereon.SGP4.utc_time(), keyword()) ::
+          {:ok, Sidereon.TemeState.t()} | {:error, Sidereon.SGP4.propagation_error() | term()}
+  defdelegate propagate(tle, datetime, opts \\ []), to: Sidereon.SGP4
 
   @doc """
   Predict visible passes of a satellite over a ground station.
@@ -651,14 +651,44 @@ defmodule Sidereon do
           {:ok, [Sidereon.Geodetic.t()]} | {:error, term()}
   @option_keys [:opsmode]
   def ground_track(%Sidereon.Elements{} = tle, datetimes, opts \\ []) when is_list(datetimes) do
+    with {:ok, points, _degraded} <- ground_track_points(tle, datetimes, opts), do: {:ok, points}
+  end
+
+  @doc """
+  The ground track of `ground_track/3` with a stated rule for times outside the UT1 table.
+
+  Takes the options of `ground_track/3` and `:validity`: `:strict` (default) refuses the
+  track if a time lies outside the table, with
+  `{:error, {:frame_transform, {:ut1_outside_coverage, side}}}`, and `:permissive` uses the
+  long-term UT1 there.
+
+  Returns `{:ok, %{ground_track: [%Sidereon.Geodetic{}], degraded: side}}`, where `side` is
+  `:before_coverage` or `:after_coverage` for the first time outside the table, and `nil`
+  if there is none.
+  """
+  @spec ground_track_with_validity(Sidereon.Elements.t(), [DateTime.t()], keyword()) ::
+          {:ok, %{ground_track: [Sidereon.Geodetic.t()], degraded: nil | :before_coverage | :after_coverage}}
+          | {:error, term()}
+  @option_keys [:opsmode, :validity]
+  def ground_track_with_validity(%Sidereon.Elements{} = tle, datetimes, opts \\ []) when is_list(datetimes) do
+    with {:ok, points, degraded} <- ground_track_points(tle, datetimes, opts),
+         do: {:ok, %{ground_track: points, degraded: degraded}}
+  end
+
+  defp ground_track_points(tle, datetimes, opts) do
+    validity = Keyword.get(opts, :validity, Sidereon.CoreDefaults.get(:time_tables, :validity))
+
     with {:ok, opsmode} <- validate_opsmode(Sidereon.SGP4.opsmode_option(opts)),
+         true <- validity in [:strict, :permissive] || {:error, {:invalid_option, :validity}},
          {:ok, datetimes} <- validate_datetimes(datetimes),
          {:ok, elements_map} <- Sidereon.SGP4.to_nif_elements_map(tle),
-         {:ok, points} <- ground_track_nif(elements_map, datetimes, opsmode) do
-      {:ok,
-       Enum.map(points, fn {lat, lon, alt} ->
-         %Sidereon.Geodetic{latitude: lat, longitude: lon, altitude_km: alt}
-       end)}
+         {:ok, points, degraded} <- ground_track_nif(elements_map, datetimes, opsmode, validity) do
+      points =
+        Enum.map(points, fn {lat, lon, alt} ->
+          %Sidereon.Geodetic{latitude: lat, longitude: lon, altitude_km: alt}
+        end)
+
+      {:ok, points, degraded}
     end
   end
 
@@ -672,9 +702,9 @@ defmodule Sidereon do
     end)
   end
 
-  defp ground_track_nif(elements_map, datetimes, opsmode) do
+  defp ground_track_nif(elements_map, datetimes, opsmode, validity) do
     tuples = Enum.map(datetimes, &UtcDateTime.to_nif_tuple/1)
-    Sidereon.NIF.ground_track(elements_map, tuples, opsmode)
+    Sidereon.NIF.ground_track(elements_map, tuples, opsmode, Atom.to_string(validity))
   rescue
     e in ErlangError -> {:error, {:nif_error, Exception.message(e)}}
   end

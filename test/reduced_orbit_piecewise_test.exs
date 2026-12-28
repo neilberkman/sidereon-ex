@@ -99,6 +99,29 @@ defmodule Sidereon.GNSS.ReducedOrbit.PiecewiseTest do
       assert {:error, :invalid_threshold} = Piecewise.drift(pw, samples, threshold_m: -1.0)
     end
 
+    test "a product as the source gives the segments and the drift of its samples", %{samples: samples, sp3: sp3} do
+      {first, _} = hd(samples)
+      {last, _} = List.last(samples)
+      sampling = [window: {first, last}, cadence_s: 900]
+
+      assert {:ok, from_samples} =
+               Piecewise.fit(samples, time_scale: "GPST", window: {first, last}, segment_s: 7200)
+
+      assert {:ok, from_source} = Piecewise.fit_source({sp3, @sat}, [segment_s: 7200] ++ sampling)
+      assert length(from_source.segments) == length(from_samples.segments)
+
+      for {a, b} <- Enum.zip(from_source.segments, from_samples.segments),
+          do: assert(%{a.model | fit: nil} == %{b.model | fit: nil})
+
+      assert {:ok, %{used: used, degraded: nil}} =
+               Piecewise.drift_source(from_source, {sp3, @sat}, sampling)
+
+      assert used == length(samples)
+
+      assert Piecewise.drift_source(%{from_source | time_scale: "UTC"}, {sp3, @sat}, sampling) ==
+               {:error, {:time_scale_mismatch, "UTC", "GPST"}}
+    end
+
     test "out-of-range evaluation returns a tagged error", %{pw: pw} do
       after_span = NaiveDateTime.add(@t1, 1, :second)
       assert {:error, :out_of_range} = Piecewise.position(pw, after_span)

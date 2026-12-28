@@ -530,6 +530,58 @@ defmodule Sidereon.Format.OMM do
     do: encode_with_nif(omm, &NIF.omm_encode_json_discarding_comments/1)
 
   @doc """
+  Encode several typed OMM structs as one GP JSON array.
+
+  Each member is the object that `encode_json/1` writes. A record that `encode_json/1`
+  refuses, such as one with a comment GP JSON cannot carry, is the error of the call,
+  `{:error, {:in_record, index, reason}}`; `encode_json_array_discarding_comments/1`
+  leaves such comments out. Returns `{:ok, text}`.
+  """
+  @spec encode_json_array([t()]) :: {:ok, String.t()} | {:error, {:in_record, non_neg_integer(), encode_error()}}
+  def encode_json_array(omms) when is_list(omms), do: encode_array(omms, "json", false)
+
+  @doc """
+  As `encode_json_array/1`, leaving out the comments that
+  `encode_json_discarding_comments/1` leaves out.
+  """
+  @spec encode_json_array_discarding_comments([t()]) ::
+          {:ok, String.t()} | {:error, {:in_record, non_neg_integer(), encode_error()}}
+  def encode_json_array_discarding_comments(omms) when is_list(omms), do: encode_array(omms, "json", true)
+
+  @doc """
+  Encode typed OMM structs as GP CSV, a header line and one line for each.
+
+  A record that GP CSV cannot state, such as one with comments beyond a single header
+  comment, is the error of the call, `{:error, {:in_record, index, reason}}`;
+  `encode_csv_discarding_comments/1` leaves such comments out. `parse_csv_array_with_spans/1`
+  reads the text back. Returns `{:ok, text}`.
+  """
+  @spec encode_csv([t()]) :: {:ok, String.t()} | {:error, {:in_record, non_neg_integer(), encode_error()} | term()}
+  def encode_csv(omms) when is_list(omms), do: encode_array(omms, "csv", false)
+
+  @doc "As `encode_csv/1`, leaving out the comments GP CSV cannot carry."
+  @spec encode_csv_discarding_comments([t()]) ::
+          {:ok, String.t()} | {:error, {:in_record, non_neg_integer(), encode_error()} | term()}
+  def encode_csv_discarding_comments(omms) when is_list(omms), do: encode_array(omms, "csv", true)
+
+  defp encode_array(omms, format, discard_comments) do
+    omms
+    |> Enum.with_index()
+    |> Enum.reduce_while({:ok, []}, fn {%__MODULE__{} = omm, index}, {:ok, records} ->
+      case to_nif_fields(omm) do
+        {:ok, fields} -> {:cont, {:ok, [fields | records]}}
+        {:error, reason} -> {:halt, {:error, {:in_record, index, reason}}}
+      end
+    end)
+    |> then(fn result ->
+      with {:ok, records} <- result,
+           do: NIF.omm_encode_array(Enum.reverse(records), format, discard_comments)
+    end)
+  rescue
+    e in ErlangError -> NifCall.error(e, __STACKTRACE__, :omm_encode_array)
+  end
+
+  @doc """
   Alias for `encode_kvn/1`, matching the core and Python binding terminology.
   """
   @spec to_kvn_string(t()) :: {:ok, String.t()} | {:error, encode_error()}

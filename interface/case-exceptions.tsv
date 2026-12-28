@@ -6,8 +6,6 @@ frames.sidereal_time_2018	run	Not available yet: the sidereal time with the buil
 nmea.write_gga_latitude_out_of_range	error.field	The error names the coordinate, not which of the two.
 propagation.state_stated_mu	values	Not available yet: a gravitational parameter of the caller in a propagation, which is refused as an unsupported option.
 relative.state_zero_chief	error.field	The error does not name the state that has no orbital frame.
-sgp4.at_utc_time	position_km	The time is split into day and fraction at midnight, not at noon as in the engine, which moves the state by less than 1e-10 km.
-sgp4.at_utc_time	velocity_km_s	The time is split into day and fraction at midnight, not at noon as in the engine, which moves the state by less than 1e-10 km.
 spp.rows_not_finite	values	A float in Elixir is always finite, so a pseudorange that is not a number is refused and not listed as rejected.
 time.from_week_bdt	run	Not available yet: the instant of a week and the seconds of the week.
 time.from_week_gpst	run	Not available yet: the instant of a week and the seconds of the week.

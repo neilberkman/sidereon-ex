@@ -513,6 +513,41 @@ fn omm_encode_json_discarding_comments<'a>(env: Env<'a>, fields: OmmFields) -> T
     encode_result(env, fields, core_omm::encode_json_discarding_comments)
 }
 
+/// Encode several OMMs as one text, `"json"` or `"csv"`. With
+/// `discard_comments` the comments the format cannot carry are left out, and
+/// refused without it.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn omm_encode_array<'a>(
+    env: Env<'a>,
+    records: Vec<OmmFields>,
+    format: String,
+    discard_comments: bool,
+) -> rustler::NifResult<Term<'a>> {
+    let encode = match (format.as_str(), discard_comments) {
+        ("json", false) => core_omm::encode_json_array,
+        ("json", true) => core_omm::encode_json_array_discarding_comments,
+        ("csv", false) => core_omm::encode_csv,
+        ("csv", true) => core_omm::encode_csv_discarding_comments,
+        _ => return Err(rustler::Error::BadArg),
+    };
+    let mut omms = Vec::with_capacity(records.len());
+    for (index, fields) in records.into_iter().enumerate() {
+        match Omm::try_from(fields) {
+            Ok(omm) => omms.push(omm),
+            Err(reason) => {
+                let in_record = crate::spp::atom_from(env, "in_record");
+                return Ok(
+                    (atoms::error(), (in_record, index as u64, reason.term(env))).encode(env),
+                );
+            }
+        }
+    }
+    Ok(match encode(&omms) {
+        Ok(text) => (atoms::ok(), text).encode(env),
+        Err(e) => (atoms::error(), omm_error_term(env, &e)).encode(env),
+    })
+}
+
 /// The SGP4 element set `Omm::to_element_set` forms from an OMM, as the core
 /// forms it: the epoch as its split Julian date (femtoseconds and a UTC leap
 /// second included), B* and the second mean-motion derivative quantized as the

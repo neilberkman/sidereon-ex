@@ -986,7 +986,7 @@ defmodule Sidereon.RequestBoundary47Test do
                })
 
       arc_state = %RTK.ArcState{
-        version: 1,
+        version: 3,
         references: %{"G" => "G01"},
         sd_ambiguity_ids: ["G02", "G03", "G04", "G05"],
         ambiguity_prior_sigma_m: 100.0,

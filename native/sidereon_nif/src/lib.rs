@@ -180,15 +180,6 @@ fn try_time_scales_from_tuple(
     ))
 }
 
-#[rustler::nif]
-fn propagate_with_elements<'a>(
-    env: Env<'a>,
-    tle_map: Term<'a>,
-    datetime_tuple: Term<'a>,
-) -> NifResult<Term<'a>> {
-    propagation::propagate_with_elements_impl(env, tle_map, datetime_tuple)
-}
-
 type Vec3 = (f64, f64, f64);
 
 #[rustler::nif(schedule = "DirtyCpu")]
@@ -259,30 +250,9 @@ fn ground_track<'a>(
     tle_map: Term<'a>,
     datetimes: Vec<Term<'a>>,
     opsmode: Term<'a>,
+    validity: String,
 ) -> NifResult<Term<'a>> {
-    passes::ground_track_impl(env, tle_map, datetimes, opsmode)
-}
-
-#[rustler::nif(schedule = "DirtyCpu")]
-#[allow(clippy::too_many_arguments)]
-fn constellation_look_angle_arcs<'a>(
-    env: Env<'a>,
-    tle_maps: Vec<Term<'a>>,
-    station_latitude_deg: f64,
-    station_longitude_deg: f64,
-    station_altitude_m: f64,
-    datetimes: Vec<Term<'a>>,
-    opsmode: Term<'a>,
-) -> NifResult<Vec<Vec<Vec3>>> {
-    passes::constellation_look_angle_arcs_impl(
-        env,
-        tle_maps,
-        station_latitude_deg,
-        station_longitude_deg,
-        station_altitude_m,
-        datetimes,
-        opsmode,
-    )
+    passes::ground_track_impl(env, tle_map, datetimes, opsmode, validity)
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]
@@ -295,6 +265,7 @@ fn constellation_look_angle_arcs_detailed<'a>(
     station_altitude_m: f64,
     datetimes: Vec<Term<'a>>,
     opsmode: Term<'a>,
+    validity: String,
 ) -> NifResult<Vec<(usize, Term<'a>)>> {
     passes::constellation_look_angle_arcs_detailed_impl(
         env,
@@ -304,6 +275,7 @@ fn constellation_look_angle_arcs_detailed<'a>(
         station_altitude_m,
         datetimes,
         opsmode,
+        validity,
     )
 }
 
@@ -314,8 +286,9 @@ fn constellation_ground_tracks_detailed<'a>(
     tle_maps: Vec<Term<'a>>,
     datetimes: Vec<Term<'a>>,
     opsmode: Term<'a>,
+    validity: String,
 ) -> NifResult<Vec<(usize, Term<'a>)>> {
-    passes::constellation_ground_tracks_detailed_impl(env, tle_maps, datetimes, opsmode)
+    passes::constellation_ground_tracks_detailed_impl(env, tle_maps, datetimes, opsmode, validity)
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]
@@ -378,16 +351,6 @@ fn constellation_passes_detailed_with_options<'a>(
         time_tolerance_seconds,
         opsmode,
     )
-}
-
-#[rustler::nif(schedule = "DirtyCpu")]
-fn constellation_ground_tracks<'a>(
-    env: Env<'a>,
-    tle_maps: Vec<Term<'a>>,
-    datetimes: Vec<Term<'a>>,
-    opsmode: Term<'a>,
-) -> NifResult<Vec<Vec<Vec3>>> {
-    passes::constellation_ground_tracks_impl(env, tle_maps, datetimes, opsmode)
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]

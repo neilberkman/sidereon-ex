@@ -53,6 +53,25 @@ defmodule Sidereon.CoverageTest do
     assert [[{:error, {:frame_transform, {:ut1_outside_coverage, :before_coverage}}}]] = rows
   end
 
+  @navstar_line1 "1 24876U 97035A   26167.20443871 -.00000012  00000+0  00000+0 0  9994"
+  @navstar_line2 "2 24876  55.9944  98.6138 0102442  56.9091 304.0464  2.00563771211931"
+
+  test "look_angles_with_validity names the side outside the table of UT1" do
+    {:ok, tle} = TLE.parse(@navstar_line1, @navstar_line2)
+    stations = [{51.5, -0.1, 11.0}]
+    inside = ~U[2024-01-01 12:00:00Z]
+    outside = ~U[2045-01-01 00:00:00Z]
+
+    assert Coverage.look_angles_with_validity([tle], stations, inside) ==
+             {:ok, %{look_angles: Coverage.look_angles_detailed([tle], stations, inside), degraded: nil}}
+
+    assert {:ok, %{look_angles: [[{:error, _reason}]], degraded: nil}} =
+             Coverage.look_angles_with_validity([tle], stations, outside)
+
+    assert {:ok, %{look_angles: [[{:ok, _look}]], degraded: :after_coverage}} =
+             Coverage.look_angles_with_validity([tle], stations, outside, validity: :permissive)
+  end
+
   test "look_angles refuses datetimes outside years 0..9999", %{tle: tle} do
     stations = [{51.5, -0.1, 11.0}]
 

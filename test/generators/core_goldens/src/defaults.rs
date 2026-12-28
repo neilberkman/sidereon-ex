@@ -283,13 +283,14 @@ fn tle_fit(ctx: &Context) -> Value {
     use sidereon_core::astro::sgp4::{
         fit_tle, FitConfig, FitEpoch, FitSample, JulianDate, Loss, XScale,
     };
-    use sidereon_core::astro::time::civil;
     let text = std::fs::read_to_string(ctx.fixtures.join("core/iss.tle")).unwrap();
     let mut lines = text.lines().skip(1);
     let object = satellite(lines.next().unwrap(), lines.next().unwrap(), OpsMode::Afspc);
     let samples = [14, 15, 16, 17, 18].map(|minute| {
-        let (day, fraction) = civil::split_julian_date(2026, 4, 5, 13, minute, 46.8048);
-        let state = object.propagate_jd(JulianDate(day, fraction)).unwrap();
+        let utc = UtcInstant::from_utc(2026, 4, 5, 13, minute, 46, 804_800).unwrap();
+        let state = object
+            .propagate_jd(JulianDate::from_unix_microseconds(utc.unix_microseconds()))
+            .unwrap();
         let jd = Instant::from_utc_civil(2026, 4, 5, 13, minute, 46.8048)
             .unwrap()
             .julian_date()
@@ -430,9 +431,7 @@ fn precise(ctx: &Context) -> Value {
             };
             requests.len()
         ];
-        let mut options = PredictOptions::default();
-        options.carrier_hz = 0.0;
-        predict_ranges(source, &requests, options, &mut rows).unwrap();
+        predict_ranges(source, &requests, PredictOptions::default(), &mut rows).unwrap();
         let state = |i| {
             let s = source
                 .observable_state_at_j2000_s(sat, midpoint(i))

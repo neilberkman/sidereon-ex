@@ -119,7 +119,7 @@ constellation.validate	e4aff43886c4	full	Sidereon.GNSS.Constellation.valid?/1 Si
 covariance.interpolate	7118a193c4f1	full	Sidereon.Covariance.interpolate_psd6/3	
 covariance.rtn_rotation	66ad2956eeed	full	Sidereon.Covariance.rtn_to_eci/3 Sidereon.Covariance.rtn_to_eci6/2 Sidereon.Covariance.eci_to_rtn6/2	
 covariance.state	677bb777933b	full	Sidereon.Covariance.from_diagonal6/1 Sidereon.Covariance.validate6/1 Sidereon.Covariance.valid_matrix?/1 Sidereon.Covariance.symmetric?/1 Sidereon.Covariance.positive_semidefinite?/1 Sidereon.Covariance.extract_pos_cov/1 Sidereon.Covariance.km_to_m6/1 Sidereon.Covariance.m_to_km6/1 Sidereon.Covariance.transport_segments6/3	
-coverage.look_angles	feb00255985c	partial	Sidereon.Coverage.look_angles/3 Sidereon.Coverage.look_angles_detailed/3	Not available yet: a stated rule for instants outside the UT1 table; such an instant is refused.
+coverage.look_angles	feb00255985c	full	Sidereon.Coverage.look_angles/3 Sidereon.Coverage.look_angles_detailed/3 Sidereon.Coverage.look_angles_with_validity/4	
 coverage.visibility	626691eda430	full	Sidereon.Coverage.try_access_counts/2 Sidereon.Coverage.try_visible_mask/2 Sidereon.Coverage.station_coverage/2	
 crinex.decode	3aa14b28b125	full	Sidereon.GNSS.RINEX.Observations.decode_crinex/1 Sidereon.GNSS.RINEX.Observations.parse_crinex/1	
 crinex.encode	92eaf0cfbbcc	full	Sidereon.GNSS.RINEX.Observations.encode_crinex/1	
@@ -337,7 +337,7 @@ oem.write	850b1d53ae60	full	Sidereon.CCSDS.OEM.encode/2 Sidereon.CCSDS.OEM.encod
 omm.read	eeb379c64821	full	Sidereon.Format.OMM.parse/1 Sidereon.Format.OMM.parse_json/1 Sidereon.Format.OMM.parse_kvn/1 Sidereon.Format.OMM.parse_xml/1 Sidereon.Format.OMM.parse_csv_array_with_spans/1 Sidereon.Format.OMM.to_element_set/1 Sidereon.Format.OMM.to_elements/1 Sidereon.Format.OMM.from_tle/2 Sidereon.Format.OMM.with_ccsds_header/4	
 omm.read_array	5ca02ec2c023	full	Sidereon.Format.OMM.parse_json_array/1 Sidereon.Format.OMM.parse_json_array_with_spans/1 Sidereon.Format.OMM.parse_csv_array_with_spans/1 Sidereon.Format.OMM.parse_xml_all/1 Sidereon.Format.OMM.parse_xml_all_with_spans/1	
 omm.write	1ea87c649ae5	full	Sidereon.Format.OMM.encode/2 Sidereon.Format.OMM.encode_json/1 Sidereon.Format.OMM.encode_json_discarding_comments/1 Sidereon.Format.OMM.encode_kvn/1 Sidereon.Format.OMM.encode_kvn_lenient/1 Sidereon.Format.OMM.encode_xml/1 Sidereon.Format.OMM.encode_xml_lenient/1	
-omm.write_array	2d68cea06f56	absent		Not available yet: several messages as one JSON array or CSV text.
+omm.write_array	2d68cea06f56	full	Sidereon.Format.OMM.encode_json_array/1 Sidereon.Format.OMM.encode_json_array_discarding_comments/1 Sidereon.Format.OMM.encode_csv/1 Sidereon.Format.OMM.encode_csv_discarding_comments/1	
 opm.read	bc5627b50537	full	Sidereon.CCSDS.OPM.parse/1 Sidereon.CCSDS.OPM.parse_kvn/1 Sidereon.CCSDS.OPM.parse_xml/1 Sidereon.CCSDS.OPM.Covariance.to_matrix/1	
 opm.write	7ecc98b48ff6	full	Sidereon.CCSDS.OPM.encode/2 Sidereon.CCSDS.OPM.encode_kvn/1 Sidereon.CCSDS.OPM.encode_xml/1	
 orbit_determination.fit_parameters	914735c7a179	full	Sidereon.OrbitDetermination.Parameters.fit_inertial_orbit_parameters/3 Sidereon.OrbitDetermination.Parameters.fit_inertial_orbit_parameters_with_validity/4 Sidereon.OrbitDetermination.Parameters.fit_inertial_orbit_parameters_with_formal_covariance/3 Sidereon.OrbitDetermination.Parameters.fit_inertial_orbit_parameters_with_formal_covariance_and_validity/4 Sidereon.OrbitDetermination.Parameters.fit_sp3_ecef_orbit_parameters/3 Sidereon.OrbitDetermination.Parameters.fit_sp3_ecef_orbit_parameters_with_validity/4 Sidereon.OrbitDetermination.Parameters.fit_sp3_ecef_orbit_parameters_with_formal_covariance/3 Sidereon.OrbitDetermination.Parameters.fit_sp3_ecef_orbit_parameters_with_formal_covariance_and_validity/4 Sidereon.OrbitDetermination.Parameters.OrbitParameterFit.correlation/3 Sidereon.OrbitDetermination.Parameters.OrbitParameterFit.force_parameter/2 Sidereon.OrbitDetermination.Parameters.OrbitParameterFit.sigma/2 Sidereon.OrbitDetermination.Parameters.FormalOrbitParameterFit.correlation/3 Sidereon.OrbitDetermination.Parameters.FormalOrbitParameterFit.sigma/2	
@@ -351,7 +351,7 @@ orbit_scoring.sources	21da8de21532	full	Sidereon.OrbitScoring.BroadcastOrbit.new
 passes.find	bfe42323f54d	full	Sidereon.Passes.predict/5 Sidereon.Passes.predict_exact/5 Sidereon.Passes.predict_exact_with_validity/5 Sidereon.ExactPass.to_utc_pass/1	
 passes.find_batch	225b9ac1634e	full	Sidereon.Constellation.passes/5 Sidereon.Constellation.passes_detailed/5 Sidereon.Constellation.exact_passes/5 Sidereon.Constellation.exact_passes_detailed/5	
 passes.find_elements	0d831f399abf	full	Sidereon.Passes.predict/5 Sidereon.Passes.predict_exact/5 Sidereon.Passes.predict_exact_with_validity/5	
-passes.ground_track	b494fd913df5	partial	Sidereon.ground_track/3 Sidereon.Constellation.ground_tracks/3 Sidereon.Constellation.ground_tracks_detailed/3	Not available yet: a stated rule for instants outside the UT1 table; such an instant is refused.
+passes.ground_track	b494fd913df5	full	Sidereon.ground_track/3 Sidereon.Constellation.ground_tracks/3 Sidereon.Constellation.ground_tracks_detailed/3 Sidereon.ground_track_with_validity/3	
 passes.look_angle	160c336ef5bd	full	Sidereon.look_angle/4 Sidereon.Passes.look_angle_at_instant/4 Sidereon.Passes.look_angle_at_instant_with_validity/4	
 passes.look_angle_series	a18b71e9426e	full	Sidereon.Passes.look_angle_arc_at_instants/4 Sidereon.Passes.look_angle_arc_at_instants_with_validity/4 Sidereon.Constellation.look_angle_arcs/4 Sidereon.Constellation.look_angle_arcs_detailed/4 Sidereon.Constellation.look_angle_arcs_at_instants/4 Sidereon.Constellation.look_angle_arcs_at_instants_detailed/4	
 passes.visible	bf4be2f1cd33	full	Sidereon.Constellation.visible_from/4 Sidereon.Constellation.visible_from_detailed/4	
@@ -402,14 +402,15 @@ quality.weights	ced4c40f2524	full	Sidereon.GNSS.QC.pseudorange_variance/2 Sidere
 raim.check	7fc09656c855	full	Sidereon.GNSS.QC.raim/2 Sidereon.GNSS.QC.raim_for_solution/2 Sidereon.GNSS.QC.RaimInput.new/3	
 raim.chi2_inv	c75cdc44141e	full	Sidereon.GNSS.QC.chi2_inv/2 Sidereon.GNSS.QC.chi2_inv_accurate/2 Sidereon.GNSS.QC.chi2_inv_cephes/2 Sidereon.GNSS.QC.chi2_isf/2 Sidereon.GNSS.QC.chi2_isf_accurate/2 Sidereon.GNSS.QC.chi2_isf_cephes/2	
 raim.protection_levels	1e4a3eebfaf8	full	Sidereon.GNSS.PrecisePositioning.RAIM.protection_levels/3 Sidereon.GNSS.PrecisePositioning.RAIM.protection_levels_with_weights/4 Sidereon.GNSS.PrecisePositioning.RAIM.fault_free_accuracy_bounds/4	
-reduced_orbit.drift	27cd0d663f22	partial	Sidereon.GNSS.ReducedOrbit.drift/3	Not available yet: the comparison with an SP3 product or a two-line element set as the source; the function takes samples.
-reduced_orbit.fit	2da3b7315184	full	Sidereon.GNSS.ReducedOrbit.fit/2 Sidereon.GNSS.ReducedOrbit.fit_gcrs_trust_region/4 Sidereon.GNSS.ReducedOrbit.elements/1	
-reduced_orbit.fit_source	fc2d167755e2	absent		Not available yet: the fit to an SP3 product or a two-line element set; samples of either can be fitted.
-reduced_orbit.piecewise_drift	50f6ebc7ec81	partial	Sidereon.GNSS.ReducedOrbit.Piecewise.drift/3	Not available yet: the comparison with an SP3 product or a two-line element set as the source; the function takes samples.
-reduced_orbit.piecewise_fit	d128064fa54e	full	Sidereon.GNSS.ReducedOrbit.Piecewise.fit/2	
-reduced_orbit.piecewise_fit_source	e689a6b89b48	absent		Not available yet: the fit to an SP3 product or a two-line element set; samples of either can be fitted.
-reduced_orbit.piecewise_position	2bd32d2566f6	full	Sidereon.GNSS.ReducedOrbit.Piecewise.position/3 Sidereon.GNSS.ReducedOrbit.Piecewise.position_velocity/3 Sidereon.GNSS.ReducedOrbit.Piecewise.select_segment/2	
-reduced_orbit.position	2a2e2693141a	full	Sidereon.GNSS.ReducedOrbit.position/3 Sidereon.GNSS.ReducedOrbit.position_velocity/3 Sidereon.GNSS.ReducedOrbit.position_velocity_gcrs_at_offset/3	
+reduced_orbit.drift	827d206be102	full	Sidereon.GNSS.ReducedOrbit.drift/3 Sidereon.GNSS.ReducedOrbit.drift_source/3	
+reduced_orbit.fit	cc81b202e04d	full	Sidereon.GNSS.ReducedOrbit.fit/2 Sidereon.GNSS.ReducedOrbit.fit_gcrs_trust_region/4 Sidereon.GNSS.ReducedOrbit.elements/1	
+reduced_orbit.fit_source	bb719ce263f4	full	Sidereon.GNSS.ReducedOrbit.fit_source/2	
+reduced_orbit.piecewise_drift	a6347fb4ad6c	full	Sidereon.GNSS.ReducedOrbit.Piecewise.drift/3 Sidereon.GNSS.ReducedOrbit.Piecewise.drift_source/3	
+reduced_orbit.piecewise_fit	fef1954ddec0	full	Sidereon.GNSS.ReducedOrbit.Piecewise.fit/2	
+reduced_orbit.piecewise_fit_source	8797ef5e8f56	full	Sidereon.GNSS.ReducedOrbit.Piecewise.fit_source/2	
+reduced_orbit.piecewise_position	17f20fd0a881	full	Sidereon.GNSS.ReducedOrbit.Piecewise.position/3 Sidereon.GNSS.ReducedOrbit.Piecewise.position_velocity/3 Sidereon.GNSS.ReducedOrbit.Piecewise.select_segment/2	
+reduced_orbit.position	77942024a5b1	full	Sidereon.GNSS.ReducedOrbit.position/3 Sidereon.GNSS.ReducedOrbit.position_velocity/3 Sidereon.GNSS.ReducedOrbit.position_velocity_gcrs_at_offset/3	
+reduced_orbit.sample_source	4744f50b8081	full	Sidereon.GNSS.ReducedOrbit.sample_source/2	
 reference_station.solve	7e408847b2f3	full	Sidereon.GNSS.RTK.solve_static_reference_station_rinex/5	
 relative.axes	bd0dbd474963	full	Sidereon.Astro.Relative.rotation/2	
 relative.clohessy_wiltshire	cd21137819cc	full	Sidereon.Astro.Relative.cw_propagate/3 Sidereon.Astro.Relative.cw_stm/2	
@@ -503,9 +504,9 @@ scenario.positioning_input	7d2ea078d731	absent		Not available yet: the simulated
 scenario.simulate	40996fc864f1	full	Sidereon.GNSS.Scenario.simulate/1 Sidereon.GNSS.Scenario.simulate_bytes/1	
 scenario.to_rinex	c764f583e58a	absent		Not available yet: the simulated observations as a RINEX file.
 sgp4.fit	faa7962ab719	full	Sidereon.SGP4.fit_tle/2	
-sgp4.propagate	99a1ba6f7c09	partial	Sidereon.SGP4.propagate/2 Sidereon.propagate/2	Not available yet: a split Julian date and the operation mode; the time is split at midnight, so a state differs from that of the engine by less than 1e-10 km.
+sgp4.propagate	99a1ba6f7c09	full	Sidereon.SGP4.propagate/3 Sidereon.propagate/3 Sidereon.SGP4.propagate_with_decay_latch/3	
 sgp4.propagate_minutes	7db6d4b146e7	full	Sidereon.SGP4.propagate_batch/3 Sidereon.SGP4.propagate_with_decay_latch/3 Sidereon.SGP4.DecayLatch.new/0 Sidereon.SGP4.DecayLatch.first_failing_minutes/1 Sidereon.SGP4.DecayLatch.clear/1	
-sgp4.propagate_utc	4964f9c5f1c3	partial	Sidereon.Constellation.propagate_all/2	Not available yet: many UTC instants in one call, and the operation mode.
+sgp4.propagate_utc	4964f9c5f1c3	full	Sidereon.Constellation.propagate_all/3 Sidereon.SGP4.propagate_many/3 Sidereon.SGP4.propagate_batch_at/3	
 sgp4.read_file	d2e5cf64c396	full	Sidereon.Format.TLE.parse_file/2 Sidereon.parse_tle_file/2	
 sgp4.satellite	13c509eab55d	full	Sidereon.Format.TLE.parse/3 Sidereon.Format.TLE.parse_file/2 Sidereon.Format.OMM.to_elements/1 Sidereon.SGP4.propagate_with_decay_latch/3	
 sidereal.filter	37a2016a82b1	full	Sidereon.Sidereal.filter/3	
@@ -588,14 +589,14 @@ station_series.steps	f3c9302c5436	full	Sidereon.GeodeticTimeSeries.detect_steps/
 station_series.trajectory	fa1bdfc98032	full	Sidereon.GeodeticTimeSeries.fit_trajectory/3	
 station_series.velocity	85a991b9a39c	full	Sidereon.GeodeticTimeSeries.velocity_midas/2	
 statistics.normal	329fdbb546ff	full	Sidereon.Integrity.normal_q/1 Sidereon.Integrity.normal_q_inv/1 Sidereon.Integrity.erfc_inv/1	
-tca.conjunctions	9953e9e15c61	partial	Sidereon.Conjunction.find_tca_conjunctions/8 Sidereon.Conjunction.teme_to_gcrs_position_covariance/2	Not available yet: the probability of collision for an approach that was already found.
-tca.conjunctions_propagated	6dd91640fa16	absent		Not available yet: closest approaches with covariances propagated to them.
+tca.conjunctions	9953e9e15c61	full	Sidereon.Conjunction.find_tca_conjunctions/8 Sidereon.Conjunction.teme_to_gcrs_position_covariance/2 Sidereon.Conjunction.collision_probability_at/3	
+tca.conjunctions_propagated	6dd91640fa16	full	Sidereon.Conjunction.find_tca_conjunctions_propagated/6 Sidereon.Conjunction.collision_probability_propagated_at/5	
 tca.find	c56bfb0931d8	full	Sidereon.Conjunction.find_tca_candidates/7	
 tca.screen	601575f7ad6d	full	Sidereon.Conjunction.screen_tca_candidates/7	
 tca.screen_all_pairs	6b1a77d35296	full	Sidereon.Conjunction.screen_tca_catalog_serial/5 Sidereon.Conjunction.screen_tca_catalog_parallel/5 Sidereon.Conjunction.default_catalog_grid_memory_bytes/0	
 tca.screen_conjunctions	cdd293d0bab8	full	Sidereon.Conjunction.screen_tca_conjunctions/8	
-tca.screen_conjunctions_propagated	64412eccb421	absent		Not available yet: a screening with covariances propagated to each approach.
-tca.screen_states	5e1baa3cf158	absent		Not available yet: the screening of state vectors at one epoch.
+tca.screen_conjunctions_propagated	76d2699bde51	full	Sidereon.Conjunction.screen_tca_conjunctions_propagated/7	
+tca.screen_states	5e1baa3cf158	full	Sidereon.Conjunction.screen_states/2 Sidereon.Conjunction.screen_positions/2	
 tdm.read	692a801dee55	full	Sidereon.CCSDS.TDM.parse/1 Sidereon.CCSDS.TDM.parse_kvn/1 Sidereon.CCSDS.TDM.parse_kvn_with_policy/2 Sidereon.CCSDS.TDM.Policy.new/1 Sidereon.CCSDS.TDM.Policy.strict/0 Sidereon.CCSDS.TDM.Policy.lenient/0 Sidereon.CCSDS.TDM.Metadata.from_raw/2 Sidereon.CCSDS.TDM.Metadata.from_raw_with_policy/3 Sidereon.CCSDS.TDM.Metadata.get_last/2 Sidereon.CCSDS.TDM.Metadata.replace_raw/3 Sidereon.CCSDS.TDM.Metadata.replace_raw_with_policy/4	
 tdm.write	cba131aaf34c	full	Sidereon.CCSDS.TDM.encode/1 Sidereon.CCSDS.TDM.encode_kvn/1 Sidereon.CCSDS.TDM.encode_kvn_with_policy/2 Sidereon.CCSDS.TDM.WritePolicy.new/1 Sidereon.CCSDS.TDM.WritePolicy.strict/0 Sidereon.CCSDS.TDM.WritePolicy.lenient/0 Sidereon.CCSDS.TDM.WritePolicy.as_read/1	
 tec.conversions	8f4834ae6171	full	Sidereon.GNSS.PrecisePositioning.TEC.code_geometry_free_m/1 Sidereon.GNSS.PrecisePositioning.TEC.phase_geometry_free_m/1 Sidereon.GNSS.PrecisePositioning.TEC.ionospheric_pierce_point/5 Sidereon.GNSS.PrecisePositioning.TEC.slant_tec_from_code_geometry_free_m/3 Sidereon.GNSS.PrecisePositioning.TEC.slant_tec_from_phase_geometry_free_m/3 Sidereon.GNSS.PrecisePositioning.TEC.thin_shell_mapping_function/2 Sidereon.GNSS.PrecisePositioning.TEC.vertical_tec_from_slant_tec/3	
@@ -630,7 +631,7 @@ time.tables	1cadf5e23caa	full	Sidereon.EOP.TimeTables.new/2 Sidereon.GNSS.Time.l
 time.tdb_tt	b6b9af4b97b2	full	Sidereon.GNSS.Time.tdb_from_tt_j2000_seconds/1 Sidereon.GNSS.Time.tdb_minus_tt_seconds/1 Sidereon.GNSS.Time.tt_from_tdb_j2000_seconds/1	
 time.unix	d6baf7a24f17	absent		Not available yet: the conversion between an instant and unix time in its own scale.
 time.utc_unix	b158a2b1a8b4	absent		Not available yet: the conversion between an instant and unix time in UTC.
-tle.catalog_number	69360be4adb8	absent		Not available yet: the conversion between a catalog number and its five characters; reading and writing an element set apply it.
+tle.catalog_number	69360be4adb8	full	Sidereon.Format.TLE.encode_catalog_number/1 Sidereon.Format.TLE.decode_catalog_number/1	
 tle.read	cc24ae4996a0	full	Sidereon.Format.TLE.parse/3 Sidereon.Format.TLE.parse_with_warnings/3	
 tle.write	4f273e8d4da6	full	Sidereon.Format.TLE.encode/1	
 track.filter	ee0dc55393df	full	Sidereon.Estimation.TrackFilter.new/1 Sidereon.Estimation.TrackFilter.from_position/1 Sidereon.Estimation.TrackFilter.predict/2 Sidereon.Estimation.TrackFilter.state/1 Sidereon.Estimation.TrackFilter.dimension/1 Sidereon.Estimation.TrackFilter.update_position/3 Sidereon.Estimation.TrackFilter.update_position_gated/4 Sidereon.Estimation.TrackFilter.update_state/3 Sidereon.Estimation.TrackFilter.position_innovation/3 Sidereon.Estimation.TrackFilter.state_innovation/3 Sidereon.Estimation.TrackFilter.acceleration_variance_spectral_density_m2_s3/1 Sidereon.Estimation.TrackFilterConfig.new/6 Sidereon.Estimation.TrackFilterConfig.from_position/6	

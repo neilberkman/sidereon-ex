@@ -14,18 +14,17 @@ use sidereon_core::astro::passes::{
     find_exact_passes_batch_serial, find_exact_passes_batch_serial_with_opsmode,
     find_exact_passes_batch_serial_with_validity, find_exact_passes_for_satellite,
     find_exact_passes_for_satellite_with_validity, find_exact_passes_with_opsmode,
-    find_exact_passes_with_validity, find_passes_for_satellite, ground_track,
-    ground_track_batch_serial, look_angle_arc_at_instants,
-    look_angle_arc_at_instants_with_validity, look_angle_at_instant,
-    look_angle_at_instant_with_validity, look_angle_batch_at_instants_parallel,
-    look_angle_batch_at_instants_parallel_with_validity, look_angle_batch_at_instants_serial,
-    look_angle_batch_at_instants_serial_with_validity, look_angle_batch_serial,
+    find_exact_passes_with_validity, find_passes_for_satellite,
+    ground_track_batch_serial_with_validity, ground_track_with_validity,
+    look_angle_arc_at_instants, look_angle_arc_at_instants_with_validity, look_angle_at_instant,
+    look_angle_at_instant_with_validity, look_angle_batch_at_instants_parallel_with_validity,
+    look_angle_batch_at_instants_serial_with_validity, look_angle_batch_serial_with_validity,
     pass_instant_to_utc_epoch as core_pass_instant_to_utc_epoch, visible_from_satellites_outcomes,
     ExactSatellitePass, GroundStation, LookAngleError, PassError as CorePassError,
     PassFinderOptions, UtcInstant,
 };
 use sidereon_core::astro::sgp4::{ElementSet, OpsMode, Satellite};
-use sidereon_core::astro::time::{Instant, ValidityMode};
+use sidereon_core::astro::time::{Instant, Validated, ValidityMode};
 
 mod atoms {
     rustler::atoms! {
@@ -223,32 +222,44 @@ pub(crate) fn ground_track_impl<'a>(
     tle_map: Term<'a>,
     datetimes: Vec<Term<'a>>,
     opsmode: Term<'a>,
+    validity: String,
 ) -> NifResult<Term<'a>> {
-    let ok = rustler::types::atom::Atom::from_str(env, "ok")?;
-    let error = rustler::types::atom::Atom::from_str(env, "error")?;
-
     let elements = elements_from_map(env, tle_map)?;
     let opsmode = opsmode_from_term(env, opsmode)?;
+    let validity = crate::ppp_corrections::validity_mode(&validity)?;
     let instants = datetimes
         .into_iter()
         .map(instant_from_datetime_tuple)
         .collect::<NifResult<Vec<_>>>()?;
     // An empty input list has no sub-points to compute and never needs a
-    // satellite, so `{:ok, []}` is the answer regardless of element validity.
-    // Reserve that empty result for empty input ONLY.
+    // satellite, so the empty track is the answer regardless of element validity.
     if instants.is_empty() {
-        return Ok((ok, Vec::<Vec3>::new()).encode(env));
+        return Ok((atoms::ok(), Vec::<Vec3>::new(), None::<Atom>).encode(env));
     }
-    // For a non-empty list a failed SGP4 init is a real failure: surface it as
-    // `{:error, "SGP4 init: ..."}` (matching `tle_look_angle`) instead of
-    // masking it as `{:ok, []}`, honoring the "one geodetic point per datetime,
-    // or an error" contract shared by `geodetic/2` and `look_angle/4`.
     let satellite = match Satellite::from_elements_with_opsmode(&elements, opsmode) {
         Ok(satellite) => satellite,
-        Err(err) => return Ok((error, format!("SGP4 init: {err}")).encode(env)),
+        Err(err) => return Ok((atoms::error(), format!("SGP4 init: {err}")).encode(env)),
     };
-    let points: Vec<Vec3> = ground_track(&satellite, &instants)
-        .map_err(crate::errors::invalid_input)?
+    Ok(
+        match ground_track_with_validity(&satellite, &instants, validity) {
+            Ok(track) => (
+                atoms::ok(),
+                track_term(track.value),
+                track.degraded.map(crate::errors::degrade_reason_atom),
+            )
+                .encode(env),
+            Err(error) => (
+                atoms::error(),
+                crate::coverage::look_angle_error_term(env, &error),
+            )
+                .encode(env),
+        },
+    )
+}
+
+/// `{latitude_deg, longitude_deg, altitude_km}` of each point.
+fn track_term(points: Vec<sidereon_core::frame::Wgs84Geodetic>) -> Arc {
+    points
         .into_iter()
         .map(|p| {
             (
@@ -257,70 +268,83 @@ pub(crate) fn ground_track_impl<'a>(
                 p.height_m / 1000.0,
             )
         })
-        .collect();
-    Ok((ok, points).encode(env))
+        .collect()
 }
 
-/// Topocentric az/el/range arcs for a whole constellation over a shared epoch
-/// grid, in fleet order (element `i` is satellite `i`'s arc).
-///
-/// Builds each satellite once with the requested opsmode and hands the valid
-/// fleet to the shared core `look_angle_batch_serial`. A satellite whose
-/// well-formed element set fails SGP4 init (or whose arc errors on propagation)
-/// yields an empty arc, so the result stays index-aligned with the constellation
-/// (mirroring the WASM `Constellation.lookAngleArcs`).
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn constellation_look_angle_arcs_impl<'a>(
+/// `{azimuth_deg, elevation_deg, range_km}` of each look angle.
+fn arc_term(looks: Vec<sidereon_core::astro::passes::LookAngle>) -> Arc {
+    looks
+        .into_iter()
+        .map(|look| (look.azimuth_deg, look.elevation_deg, look.range_km))
+        .collect()
+}
+
+/// The satellites of a fleet that SGP4 takes, in order, and for each input
+/// whether it is one of them or why not.
+type LookFleet<'a> = (Vec<Result<(), Term<'a>>>, Vec<Satellite>);
+
+fn look_fleet<'a>(
     env: Env<'a>,
     tle_maps: Vec<Term<'a>>,
-    station_latitude_deg: f64,
-    station_longitude_deg: f64,
-    station_altitude_m: f64,
-    datetimes: Vec<Term<'a>>,
-    opsmode: Term<'a>,
-) -> NifResult<Vec<Arc>> {
-    let opsmode = opsmode_from_term(env, opsmode)?;
-    let station = GroundStation {
-        latitude_deg: station_latitude_deg,
-        longitude_deg: station_longitude_deg,
-        altitude_m: station_altitude_m,
-    };
-    let instants = datetimes
-        .into_iter()
-        .map(instant_from_datetime_tuple)
-        .collect::<NifResult<Vec<_>>>()?;
-
-    let satellite_count = tle_maps.len();
-    let mut satellites = Vec::with_capacity(satellite_count);
-    let mut fleet_indices = Vec::with_capacity(satellite_count);
-    for (index, tle_map) in tle_maps.into_iter().enumerate() {
-        let elements = elements_from_map(env, tle_map)?;
-        if let Ok(satellite) = Satellite::from_elements_with_opsmode(&elements, opsmode) {
-            satellites.push(satellite);
-            fleet_indices.push(index);
-        }
+    opsmode: OpsMode,
+) -> NifResult<LookFleet<'a>> {
+    let mut slots = Vec::with_capacity(tle_maps.len());
+    let mut satellites = Vec::with_capacity(tle_maps.len());
+    for tle_map in tle_maps {
+        let elements = match checked_elements_from_map(env, tle_map) {
+            Ok(elements) => elements,
+            Err(error) => {
+                slots.push(Err(elements_error_term(env, error)?));
+                continue;
+            }
+        };
+        slots.push(
+            Satellite::from_elements_with_opsmode(&elements, opsmode)
+                .map(|satellite| satellites.push(satellite))
+                .map_err(|error| {
+                    crate::coverage::look_angle_error_term(env, &LookAngleError::Init(error))
+                }),
+        );
     }
-
-    // Empty arc placeholder for every fleet slot; filled in for the satellites
-    // that built, by mapping the compact batch result back to its fleet index.
-    let mut arcs: Vec<Arc> = vec![Vec::new(); satellite_count];
-    for (compact_index, arc) in look_angle_batch_serial(&satellites, station, &instants)
-        .into_iter()
-        .enumerate()
-    {
-        if let Ok(looks) = arc {
-            arcs[fleet_indices[compact_index]] = looks
-                .into_iter()
-                .map(|l| (l.azimuth_deg, l.elevation_deg, l.range_km))
-                .collect();
-        }
-    }
-    Ok(arcs)
+    Ok((slots, satellites))
 }
 
-/// Detailed fleet look-angle outcomes, with exactly one indexed result per
-/// element set. Legacy `constellation_look_angle_arcs_impl` keeps its existing
-/// empty-arc representation.
+/// `[{index, {:ok, {value, degraded}} | {:error, reason}}]`, one for each slot of
+/// the fleet, from the results of its satellites.
+fn fleet_outcomes<'a, T>(
+    env: Env<'a>,
+    slots: Vec<Result<(), Term<'a>>>,
+    results: Vec<Result<Validated<Vec<T>>, LookAngleError>>,
+    term: fn(Vec<T>) -> Arc,
+) -> Vec<(usize, Term<'a>)> {
+    let mut results = results.into_iter();
+    slots
+        .into_iter()
+        .enumerate()
+        .map(|(index, slot)| {
+            let outcome = slot.and_then(|()| {
+                results
+                    .next()
+                    .expect("core keeps initialized fleet order")
+                    .map_err(|error| crate::coverage::look_angle_error_term(env, &error))
+            });
+            let outcome = match outcome {
+                Ok(value) => (
+                    atoms::ok(),
+                    (
+                        term(value.value),
+                        value.degraded.map(crate::errors::degrade_reason_atom),
+                    ),
+                )
+                    .encode(env),
+                Err(reason) => (atoms::error(), reason).encode(env),
+            };
+            (index, outcome)
+        })
+        .collect()
+}
+
+/// Fleet look-angle outcomes, with exactly one indexed result per element set.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn constellation_look_angle_arcs_detailed_impl<'a>(
     env: Env<'a>,
@@ -330,8 +354,10 @@ pub(crate) fn constellation_look_angle_arcs_detailed_impl<'a>(
     station_altitude_m: f64,
     datetimes: Vec<Term<'a>>,
     opsmode: Term<'a>,
+    validity: String,
 ) -> NifResult<Vec<(usize, Term<'a>)>> {
     let opsmode = opsmode_from_term(env, opsmode)?;
+    let validity = crate::ppp_corrections::validity_mode(&validity)?;
     let station = GroundStation {
         latitude_deg: station_latitude_deg,
         longitude_deg: station_longitude_deg,
@@ -341,169 +367,29 @@ pub(crate) fn constellation_look_angle_arcs_detailed_impl<'a>(
         .into_iter()
         .map(instant_from_datetime_tuple)
         .collect::<NifResult<Vec<_>>>()?;
-    let mut slots = Vec::with_capacity(tle_maps.len());
-    let mut satellites = Vec::with_capacity(tle_maps.len());
-    for tle_map in tle_maps {
-        let elements = elements_from_map(env, tle_map)?;
-        match Satellite::from_elements_with_opsmode(&elements, opsmode) {
-            Ok(satellite) => {
-                satellites.push(satellite);
-                slots.push(Ok(()));
-            }
-            Err(error) => slots.push(Err(error)),
-        }
-    }
-    let mut arcs = look_angle_batch_serial(&satellites, station, &instants).into_iter();
-    slots
-        .into_iter()
-        .enumerate()
-        .map(|(index, slot)| {
-            let outcome = match slot {
-                Err(error) => (
-                    atoms::error(),
-                    crate::coverage::look_angle_error_term(
-                        env,
-                        &sidereon_core::astro::passes::LookAngleError::Init(error),
-                    ),
-                )
-                    .encode(env),
-                Ok(()) => match arcs.next().expect("core keeps initialized fleet order") {
-                    Ok(looks) => (
-                        atoms::ok(),
-                        looks
-                            .into_iter()
-                            .map(|look| (look.azimuth_deg, look.elevation_deg, look.range_km))
-                            .collect::<Vec<_>>(),
-                    )
-                        .encode(env),
-                    Err(error) => (
-                        atoms::error(),
-                        crate::coverage::look_angle_error_term(env, &error),
-                    )
-                        .encode(env),
-                },
-            };
-            Ok((index, outcome))
-        })
-        .collect()
+    let (slots, satellites) = look_fleet(env, tle_maps, opsmode)?;
+    let arcs = look_angle_batch_serial_with_validity(&satellites, station, &instants, validity);
+    Ok(fleet_outcomes(env, slots, arcs, arc_term))
 }
 
-/// Sub-satellite WGS84 ground tracks for a whole constellation over a shared
-/// epoch grid, in fleet order (element `i` is satellite `i`'s track).
-///
-/// Builds each satellite once with the requested opsmode and hands the valid
-/// fleet to the shared core `ground_track_batch_serial`. A satellite that fails
-/// SGP4 init or whose track errors yields an empty track, keeping the result
-/// index-aligned. Radians/metres are bridged back to the degrees/kilometres
-/// convention used by `Sidereon.Geodetic`.
-pub(crate) fn constellation_ground_tracks_impl<'a>(
-    env: Env<'a>,
-    tle_maps: Vec<Term<'a>>,
-    datetimes: Vec<Term<'a>>,
-    opsmode: Term<'a>,
-) -> NifResult<Vec<Arc>> {
-    let opsmode = opsmode_from_term(env, opsmode)?;
-    let instants = datetimes
-        .into_iter()
-        .map(instant_from_datetime_tuple)
-        .collect::<NifResult<Vec<_>>>()?;
-
-    let satellite_count = tle_maps.len();
-    let mut satellites = Vec::with_capacity(satellite_count);
-    let mut fleet_indices = Vec::with_capacity(satellite_count);
-    for (index, tle_map) in tle_maps.into_iter().enumerate() {
-        let elements = elements_from_map(env, tle_map)?;
-        if let Ok(satellite) = Satellite::from_elements_with_opsmode(&elements, opsmode) {
-            satellites.push(satellite);
-            fleet_indices.push(index);
-        }
-    }
-
-    let mut tracks: Vec<Arc> = vec![Vec::new(); satellite_count];
-    for (compact_index, track) in ground_track_batch_serial(&satellites, &instants)
-        .into_iter()
-        .enumerate()
-    {
-        if let Ok(points) = track {
-            tracks[fleet_indices[compact_index]] = points
-                .into_iter()
-                .map(|p| {
-                    (
-                        p.lat_rad.to_degrees(),
-                        p.lon_rad.to_degrees(),
-                        p.height_m / 1000.0,
-                    )
-                })
-                .collect();
-        }
-    }
-    Ok(tracks)
-}
-
-/// Detailed fleet ground-track outcomes, retaining initialization, propagation,
-/// and strict-UT1 failures in their original input slots.
+/// Fleet ground-track outcomes, retaining initialization, propagation, and
+/// strict-UT1 failures in their original input slots.
 pub(crate) fn constellation_ground_tracks_detailed_impl<'a>(
     env: Env<'a>,
     tle_maps: Vec<Term<'a>>,
     datetimes: Vec<Term<'a>>,
     opsmode: Term<'a>,
+    validity: String,
 ) -> NifResult<Vec<(usize, Term<'a>)>> {
     let opsmode = opsmode_from_term(env, opsmode)?;
+    let validity = crate::ppp_corrections::validity_mode(&validity)?;
     let instants = datetimes
         .into_iter()
         .map(instant_from_datetime_tuple)
         .collect::<NifResult<Vec<_>>>()?;
-    let mut slots = Vec::with_capacity(tle_maps.len());
-    let mut satellites = Vec::with_capacity(tle_maps.len());
-    for tle_map in tle_maps {
-        let elements = elements_from_map(env, tle_map)?;
-        match Satellite::from_elements_with_opsmode(&elements, opsmode) {
-            Ok(satellite) => {
-                satellites.push(satellite);
-                slots.push(Ok(()));
-            }
-            Err(error) => slots.push(Err(error)),
-        }
-    }
-    let mut tracks = ground_track_batch_serial(&satellites, &instants).into_iter();
-    slots
-        .into_iter()
-        .enumerate()
-        .map(|(index, slot)| {
-            let outcome = match slot {
-                Err(error) => (
-                    atoms::error(),
-                    crate::coverage::look_angle_error_term(
-                        env,
-                        &sidereon_core::astro::passes::LookAngleError::Init(error),
-                    ),
-                )
-                    .encode(env),
-                Ok(()) => match tracks.next().expect("core keeps initialized fleet order") {
-                    Ok(points) => (
-                        atoms::ok(),
-                        points
-                            .into_iter()
-                            .map(|p| {
-                                (
-                                    p.lat_rad.to_degrees(),
-                                    p.lon_rad.to_degrees(),
-                                    p.height_m / 1000.0,
-                                )
-                            })
-                            .collect::<Vec<_>>(),
-                    )
-                        .encode(env),
-                    Err(error) => (
-                        atoms::error(),
-                        crate::coverage::look_angle_error_term(env, &error),
-                    )
-                        .encode(env),
-                },
-            };
-            Ok((index, outcome))
-        })
-        .collect()
+    let (slots, satellites) = look_fleet(env, tle_maps, opsmode)?;
+    let tracks = ground_track_batch_serial_with_validity(&satellites, &instants, validity);
+    Ok(fleet_outcomes(env, slots, tracks, track_term))
 }
 
 /// Passes for a whole constellation over a window, flattened across the fleet:
@@ -1480,107 +1366,6 @@ fn constellation_exact_passes_detailed<'a>(
 
 #[rustler::nif(schedule = "DirtyCpu")]
 #[allow(clippy::too_many_arguments)]
-fn constellation_look_angle_arcs_at_instants<'a>(
-    env: Env<'a>,
-    tle_maps: Vec<Term<'a>>,
-    station_latitude_deg: f64,
-    station_longitude_deg: f64,
-    station_altitude_m: f64,
-    instant_terms: Vec<Term<'a>>,
-    opsmode_term: Term<'a>,
-    validity_atom: Atom,
-    parallel: bool,
-) -> NifResult<Term<'a>> {
-    let opsmode = opsmode_from_term(env, opsmode_term)?;
-    let validity = match decode_validity_atom(validity_atom) {
-        Ok(v) => v,
-        Err((field, reason)) => {
-            return Ok((atoms::error(), (atoms::invalid_input(), field, reason)).encode(env))
-        }
-    };
-    let mut instants: Vec<Instant> = Vec::with_capacity(instant_terms.len());
-    for term in instant_terms {
-        match decode_instant_term(term) {
-            Ok(i) => instants.push(i),
-            Err((field, reason)) => {
-                return Ok((atoms::error(), (atoms::invalid_input(), field, reason)).encode(env))
-            }
-        }
-    }
-    let station = GroundStation {
-        latitude_deg: station_latitude_deg,
-        longitude_deg: station_longitude_deg,
-        altitude_m: station_altitude_m,
-    };
-    if let Err((field, reason)) = validate_station_basic(station) {
-        return Ok((atoms::error(), (atoms::invalid_input(), field, reason)).encode(env));
-    }
-
-    let satellite_count = tle_maps.len();
-    let mut satellites = Vec::with_capacity(satellite_count);
-    let mut fleet_indices = Vec::with_capacity(satellite_count);
-    for (index, tle_map) in tle_maps.into_iter().enumerate() {
-        let elements = elements_from_map(env, tle_map)?;
-        if let Ok(satellite) = Satellite::from_elements_with_opsmode(&elements, opsmode) {
-            satellites.push(satellite);
-            fleet_indices.push(index);
-        }
-    }
-
-    let results: Vec<Result<Vec<sidereon_core::astro::passes::LookAngle>, LookAngleError>> =
-        match (parallel, validity) {
-            (false, ValidityMode::Strict) => {
-                look_angle_batch_at_instants_serial(&satellites, station, &instants)
-            }
-            (false, ValidityMode::Permissive) => look_angle_batch_at_instants_serial_with_validity(
-                &satellites,
-                station,
-                &instants,
-                validity,
-            )
-            .into_iter()
-            .map(|r| r.map(|v| v.value))
-            .collect(),
-            (true, ValidityMode::Strict) => {
-                look_angle_batch_at_instants_parallel(&satellites, station, &instants)
-            }
-            (true, ValidityMode::Permissive) => {
-                look_angle_batch_at_instants_parallel_with_validity(
-                    &satellites,
-                    station,
-                    &instants,
-                    validity,
-                )
-                .into_iter()
-                .map(|r| r.map(|v| v.value))
-                .collect()
-            }
-        };
-
-    let mut arcs: Vec<Arc> = vec![Vec::new(); satellite_count];
-    for (compact_index, arc) in results.into_iter().enumerate() {
-        match arc {
-            Ok(looks) => {
-                arcs[fleet_indices[compact_index]] = looks
-                    .into_iter()
-                    .map(|l| (l.azimuth_deg, l.elevation_deg, l.range_km))
-                    .collect();
-            }
-            Err(LookAngleError::Init(_)) | Err(LookAngleError::Propagate(_)) => {}
-            Err(err) => {
-                return Ok((
-                    atoms::error(),
-                    crate::coverage::look_angle_error_term(env, &err),
-                )
-                    .encode(env))
-            }
-        }
-    }
-    Ok((atoms::ok(), arcs).encode(env))
-}
-
-#[rustler::nif(schedule = "DirtyCpu")]
-#[allow(clippy::too_many_arguments)]
 fn constellation_look_angle_arcs_at_instants_detailed<'a>(
     env: Env<'a>,
     tle_maps: Vec<Term<'a>>,
@@ -1620,87 +1405,17 @@ fn constellation_look_angle_arcs_at_instants_detailed<'a>(
         return Ok((atoms::ok(), Vec::<(usize, Term<'a>)>::new()).encode(env));
     }
 
-    let mut slots = Vec::with_capacity(tle_maps.len());
-    let mut satellites = Vec::with_capacity(tle_maps.len());
-    for tle_map in tle_maps {
-        let elements = elements_from_map(env, tle_map)?;
-        match Satellite::from_elements_with_opsmode(&elements, opsmode) {
-            Ok(satellite) => {
-                satellites.push(satellite);
-                slots.push(Ok(()));
-            }
-            Err(error) => slots.push(Err(error)),
-        }
-    }
-
-    let mut arcs = match (parallel, validity) {
-        (false, ValidityMode::Strict) => {
-            look_angle_batch_at_instants_serial(&satellites, station, &instants)
-                .into_iter()
-                .map(|r| r.map(|v| (v, None)))
-                .collect::<Vec<_>>()
-                .into_iter()
-        }
-        (false, ValidityMode::Permissive) => look_angle_batch_at_instants_serial_with_validity(
+    let (slots, satellites) = look_fleet(env, tle_maps, opsmode)?;
+    let arcs = if parallel {
+        look_angle_batch_at_instants_parallel_with_validity(
             &satellites,
             station,
             &instants,
             validity,
         )
-        .into_iter()
-        .map(|r| r.map(|v| (v.value, v.degraded.map(crate::errors::degrade_reason_atom))))
-        .collect::<Vec<_>>()
-        .into_iter(),
-        (true, ValidityMode::Strict) => {
-            look_angle_batch_at_instants_parallel(&satellites, station, &instants)
-                .into_iter()
-                .map(|r| r.map(|v| (v, None)))
-                .collect::<Vec<_>>()
-                .into_iter()
-        }
-        (true, ValidityMode::Permissive) => look_angle_batch_at_instants_parallel_with_validity(
-            &satellites,
-            station,
-            &instants,
-            validity,
-        )
-        .into_iter()
-        .map(|r| r.map(|v| (v.value, v.degraded.map(crate::errors::degrade_reason_atom))))
-        .collect::<Vec<_>>()
-        .into_iter(),
+    } else {
+        look_angle_batch_at_instants_serial_with_validity(&satellites, station, &instants, validity)
     };
-
-    let outcomes: Vec<(usize, Term<'a>)> = slots
-        .into_iter()
-        .enumerate()
-        .map(|(index, slot)| {
-            let outcome = match slot {
-                Err(error) => (
-                    atoms::error(),
-                    crate::coverage::look_angle_error_term(env, &LookAngleError::Init(error)),
-                )
-                    .encode(env),
-                Ok(()) => match arcs.next().expect("core keeps initialized fleet order") {
-                    Ok((looks, degraded)) => (
-                        atoms::ok(),
-                        (
-                            looks
-                                .into_iter()
-                                .map(|look| (look.azimuth_deg, look.elevation_deg, look.range_km))
-                                .collect::<Vec<_>>(),
-                            degraded,
-                        ),
-                    )
-                        .encode(env),
-                    Err(error) => (
-                        atoms::error(),
-                        crate::coverage::look_angle_error_term(env, &error),
-                    )
-                        .encode(env),
-                },
-            };
-            (index, outcome)
-        })
-        .collect();
+    let outcomes = fleet_outcomes(env, slots, arcs, arc_term);
     Ok((atoms::ok(), outcomes).encode(env))
 }

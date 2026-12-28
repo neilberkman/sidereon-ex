@@ -1,6 +1,7 @@
 defmodule Sidereon.ConjunctionTest do
   use ExUnit.Case
 
+  alias Sidereon.Conjunction
   alias Sidereon.GNSS.Time
   alias Sidereon.Test.CoreGolden
 
@@ -158,6 +159,172 @@ defmodule Sidereon.ConjunctionTest do
              )
 
     assert Enum.map(hits, & &1.candidate) == default_candidates
+  end
+
+  describe "covariances propagated to the approach" do
+    @window {{2_458_303.0, 0.30968021}, {2_458_303.0, 0.43}}
+
+    defp rows(diagonal) do
+      for {value, i} <- Enum.with_index(diagonal), do: for(j <- 0..5, do: if(i == j, do: value, else: 0.0))
+    end
+
+    defp objects do
+      covariance = rows([1.0e-2, 4.0e-2, 1.0e-2, 1.0e-8, 1.0e-8, 1.0e-8])
+      {{{@iss_l1, @iss_l2}, covariance}, {{@debris_l1, @debris_l2}, covariance}}
+    end
+
+    test "one approach, the search and the screen give the same result" do
+      {primary, secondary} = objects()
+      {from, to} = @window
+      opts = [forces: [:twobody, :j2], integrator: :dp54, tolerance: 1.0e-9]
+
+      assert {:ok, [_ | _] = found} =
+               Conjunction.find_tca_conjunctions_propagated(primary, secondary, from, to, 0.02, opts)
+
+      for conjunction <- found do
+        assert conjunction.pc >= 0.0
+
+        assert Conjunction.collision_probability_propagated_at(
+                 conjunction.candidate,
+                 primary,
+                 secondary,
+                 0.02,
+                 opts
+               ) == {:ok, conjunction}
+      end
+
+      expected = {:ok, Enum.map(found, &%{secondary_index: 0, conjunction: &1})}
+
+      for parallel <- [true, false] do
+        assert Conjunction.screen_tca_conjunctions_propagated(
+                 primary,
+                 [secondary],
+                 from,
+                 to,
+                 1.0e5,
+                 0.02,
+                 [parallel: parallel] ++ opts
+               ) == expected
+      end
+    end
+
+    test "process noise widens the covariance" do
+      {primary, secondary} = objects()
+      {from, to} = @window
+
+      sigma = fn noise ->
+        assert {:ok, [conjunction | _]} =
+                 Conjunction.find_tca_conjunctions_propagated(primary, secondary, from, to, 0.02, process_noise: noise)
+
+        conjunction.sigma_x_km
+      end
+
+      assert sigma.({:rtn_acceleration_psd, 1.0e-12, 1.0e-12, 1.0e-12}) > sigma.(:none)
+    end
+
+    test "elements and their two lines are the same satellite" do
+      {{lines, covariance} = primary, secondary} = objects()
+      {:ok, elements} = Sidereon.parse_tle(elem(lines, 0), elem(lines, 1))
+      {from, to} = @window
+
+      assert Conjunction.find_tca_conjunctions_propagated({elements, covariance}, secondary, from, to, 0.02) ==
+               Conjunction.find_tca_conjunctions_propagated(primary, secondary, from, to, 0.02)
+    end
+
+    test "a refusal names the satellite" do
+      {{lines, _} = primary, secondary} = objects()
+      {from, to} = @window
+      short = {lines, [[1.0]]}
+      negative = {lines, rows([-1.0, 1.0, 1.0, 1.0, 1.0, 1.0])}
+
+      assert Conjunction.find_tca_conjunctions_propagated(short, secondary, from, to, 0.02) ==
+               {:error, {:primary, {:invalid_covariance, :invalid_dimensions}}}
+
+      assert {:error, {:secondary, {:invalid_covariance, _reason}}} =
+               Conjunction.find_tca_conjunctions_propagated(primary, negative, from, to, 0.02)
+
+      assert {:error, {{:secondary, 1}, {:invalid_covariance, _reason}}} =
+               Conjunction.screen_tca_conjunctions_propagated(primary, [secondary, negative], from, to, 10.0, 0.02)
+
+      assert Conjunction.find_tca_conjunctions_propagated(primary, secondary, from, to, 0.02, process_noise: {:x, 1}) ==
+               {:error, {:invalid_option, :process_noise}}
+
+      assert Conjunction.find_tca_conjunctions_propagated(primary, secondary, from, to, 0.02, forces: []) ==
+               {:error, {:invalid_option, :forces}}
+
+      assert Conjunction.find_tca_conjunctions_propagated(primary, secondary, from, to, -1.0) ==
+               {:error, {:invalid_field, :hard_body_radius_km}}
+    end
+
+    test "the probability at an approach is that of the search" do
+      {from, to} = @window
+      covariance = [[0.01, 0.0, 0.0], [0.0, 0.04, 0.0], [0.0, 0.0, 0.01]]
+      opts = [primary_covariance_km2: covariance, secondary_covariance_km2: covariance]
+
+      assert {:ok, [_ | _] = found} =
+               Conjunction.find_tca_conjunctions(@iss_l1, @iss_l2, @debris_l1, @debris_l2, from, to, 0.02, opts)
+
+      for conjunction <- found,
+          do: assert(Conjunction.collision_probability_at(conjunction.candidate, 0.02, opts) == {:ok, conjunction})
+
+      assert Conjunction.collision_probability_at(%{}, 0.02) == {:error, :invalid_candidate}
+    end
+  end
+
+  describe "state vectors at one epoch" do
+    defp object(id, position, velocity) do
+      %{
+        id: id,
+        position_km: position,
+        velocity_km_s: velocity,
+        covariance_km2: [[0.01, 0.0, 0.0], [0.0, 0.01, 0.0], [0.0, 0.0, 0.01]],
+        hard_body_radius_km: 0.01
+      }
+    end
+
+    test "every close pair has a probability or the reason why not" do
+      objects = [
+        object("a", {7000.0, 0.0, 0.0}, {0.0, 7.5, 0.0}),
+        object("b", {7000.1, 0.0, 0.0}, {0.0, 0.0, 7.5}),
+        # The velocity of "a": the plane of the encounter does not exist.
+        Map.delete(object(nil, {7000.0, 0.2, 0.0}, {0.0, 7.5, 0.0}), :id),
+        object("far", {-7000.0, 0.0, 0.0}, {0.0, 7.5, 0.0})
+      ]
+
+      assert {:ok, pairs} = Conjunction.screen_states(objects)
+      assert length(pairs) == 3
+      assert [%{i: 0, j: 1, id1: "a", id2: "b", collision: %{pc: pc}, error: nil} | _] = pairs
+      assert pc > 0.0
+      assert %{collision: nil, error: error, id1: "a", id2: nil} = Enum.find(pairs, &({&1.i, &1.j} == {0, 2}))
+      assert is_binary(error)
+
+      # The threshold leaves the pair without a probability in the result.
+      assert {:ok, [%{i: 0, j: 2, collision: nil}]} = Conjunction.screen_states(objects, pc_threshold: 1.0)
+      assert Conjunction.screen_states(objects, pc_threshold: -1.0) == {:error, {:invalid_option, :pc_threshold}}
+    end
+
+    test "positions alone give the distances" do
+      positions = [{7000.0, 0.0, 0.0}, {7000.0, 3.0, 4.0}, {7100.0, 0.0, 0.0}]
+      assert Conjunction.screen_positions(positions) == {:ok, [{0, 1, 5.0}]}
+      assert Conjunction.screen_positions(positions, miss_threshold_km: 4.0) == {:ok, []}
+      assert Conjunction.screen_positions([{1.0, 2.0}]) == {:error, {:invalid_position, 0}}
+
+      assert Conjunction.screen_positions(positions, miss_threshold_km: -1.0) ==
+               {:error, {:invalid_option, :miss_threshold_km}}
+    end
+
+    test "an object that is not complete is named" do
+      object = object("a", {7000.0, 0.0, 0.0}, {0.0, 7.5, 0.0})
+
+      for {changed, key} <- [
+            {%{object | id: 5}, :id},
+            {%{object | position_km: nil}, :position_km},
+            {%{object | covariance_km2: [[1.0]]}, :covariance_km2},
+            {%{object | hard_body_radius_km: -1.0}, :hard_body_radius_km},
+            {Map.delete(object, :velocity_km_s), :velocity_km_s}
+          ],
+          do: assert(Conjunction.screen_states([object, changed]) == {:error, {:invalid_object, 1, key}})
+    end
   end
 
   test "standard TCA options accept zero and reject negative values" do

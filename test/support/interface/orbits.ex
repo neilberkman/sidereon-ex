@@ -40,10 +40,9 @@ defmodule Sidereon.Interface.Orbits do
 
   defp teme({:error, reason}), do: {:error, "propagation", nil, reason}
 
-  # `propagate/2` has no mode; the batch call takes it, with minutes since the epoch.
-  defp propagate(input, _options) do
+  defp propagate(input, options) do
     time = utc(input["time"])
-    with {:ok, elements} <- tle(input), do: elements |> SGP4.propagate(time) |> teme()
+    with {:ok, elements} <- tle(input), do: elements |> SGP4.propagate(time, options(options, @modes)) |> teme()
   end
 
   defp propagate_minutes(input, options) do

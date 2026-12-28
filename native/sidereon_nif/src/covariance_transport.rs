@@ -36,7 +36,7 @@ mod atoms {
 }
 
 #[derive(Debug, Clone, rustler::NifMap)]
-struct ProcessNoiseTerm {
+pub(crate) struct ProcessNoiseTerm {
     kind: String,
     q_radial_km2_s3: Option<f64>,
     q_transverse_km2_s3: Option<f64>,
@@ -170,7 +170,7 @@ fn frame_label(frame: CovarianceFrame) -> String {
     }
 }
 
-fn process_noise(term: ProcessNoiseTerm) -> Option<ProcessNoise> {
+pub(crate) fn process_noise(term: ProcessNoiseTerm) -> Option<ProcessNoise> {
     match term.kind.as_str() {
         "none" => Some(ProcessNoise::None),
         "rtn_acceleration_psd" => Some(ProcessNoise::RtnAccelerationPsd {
@@ -182,7 +182,7 @@ fn process_noise(term: ProcessNoiseTerm) -> Option<ProcessNoise> {
     }
 }
 
-fn integrator(label: &str) -> Option<(IntegratorKind, IntegrationMethod)> {
+pub(crate) fn integrator(label: &str) -> Option<(IntegratorKind, IntegrationMethod)> {
     match label {
         "automatic" => Some((IntegratorKind::Dp54, IntegrationMethod::Automatic)),
         "dp54" => Some((IntegratorKind::Dp54, IntegrationMethod::DormandPrince54)),

@@ -13,6 +13,7 @@ defmodule Sidereon.Covariance do
   use Sidereon.Validation.OptionKeys
 
   alias Sidereon.NIF
+  alias Sidereon.Validation.Numbers
 
   @type mat3 :: [[float()]]
   @type mat6 :: [[float()]]
@@ -136,11 +137,16 @@ defmodule Sidereon.Covariance do
 
   @doc """
   Transport a 6x6 covariance through precomputed state-transition segments.
+
+  `:process_noise` is `:none` (default) or `{:rtn_acceleration_psd, radial, transverse, normal}`
+  with the spectral densities in km^2/s^3.
   """
   @spec transport_segments6(mat6(), [map()], keyword()) :: {:ok, [mat6()]} | {:error, term()}
   @option_keys [:process_noise]
   def transport_segments6(matrix, segments, opts \\ []) when is_list(matrix) and is_list(segments) do
-    NIF.covariance6_transport_segments(to_rows(matrix), Enum.map(segments, &segment_term/1), transport_options(opts))
+    with {:ok, noise} <- process_noise_term(Keyword.get(opts, :process_noise, :none)) do
+      NIF.covariance6_transport_segments(to_rows(matrix), Enum.map(segments, &segment_term/1), %{process_noise: noise})
+    end
   end
 
   @doc """
@@ -240,28 +246,32 @@ defmodule Sidereon.Covariance do
     }
   end
 
-  defp transport_options(opts) do
-    %{process_noise: process_noise(Keyword.get(opts, :process_noise, :none))}
-  end
+  @rtn_noise [:q_radial_km2_s3, :q_transverse_km2_s3, :q_normal_km2_s3]
 
-  defp process_noise(:none) do
-    %{
-      kind: "none",
-      q_radial_km2_s3: nil,
-      q_transverse_km2_s3: nil,
-      q_normal_km2_s3: nil
-    }
-  end
+  # The native term of a `:process_noise`.
+  @doc false
+  @spec process_noise_term(term()) :: {:ok, map()} | {:error, {:invalid_option, :process_noise}}
+  def process_noise_term(:none), do: process_noise_term(%{kind: "none"})
 
-  defp process_noise({:rtn_acceleration_psd, radial, transverse, normal}) do
-    %{
+  def process_noise_term({:rtn_acceleration_psd, radial, transverse, normal}) do
+    process_noise_term(%{
       kind: "rtn_acceleration_psd",
-      q_radial_km2_s3: radial / 1.0,
-      q_transverse_km2_s3: transverse / 1.0,
-      q_normal_km2_s3: normal / 1.0
-    }
+      q_radial_km2_s3: radial,
+      q_transverse_km2_s3: transverse,
+      q_normal_km2_s3: normal
+    })
   end
 
-  defp process_noise(%{kind: "rtn_acceleration_psd"} = noise), do: noise
-  defp process_noise(%{kind: "none"} = noise), do: noise
+  def process_noise_term(%{kind: "none"}), do: {:ok, @rtn_noise |> Map.from_keys(nil) |> Map.put(:kind, "none")}
+
+  def process_noise_term(%{kind: "rtn_acceleration_psd"} = noise) do
+    Enum.reduce_while(@rtn_noise, {:ok, %{kind: noise.kind}}, fn key, {:ok, term} ->
+      case Numbers.finite_float(Map.get(noise, key)) do
+        {:ok, density} when density >= 0.0 -> {:cont, {:ok, Map.put(term, key, density)}}
+        _other -> {:halt, {:error, {:invalid_option, :process_noise}}}
+      end
+    end)
+  end
+
+  def process_noise_term(_other), do: {:error, {:invalid_option, :process_noise}}
 end
