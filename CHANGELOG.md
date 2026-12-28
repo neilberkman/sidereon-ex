@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.15.0] - 2026-12-28
+
 ### Added
 
 - `Sidereon.GNSS.SPP.EpochInputs`, the inputs assembled from RINEX or RTCM, hold everything
@@ -17,6 +19,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- The engine dependencies are `sidereon` 4.15.0, `sidereon-core` 4.15.0 and
+  `trust-region-least-squares` 0.15.0.
 - `Sidereon.GNSS.Ntrip`: every option that ends in `_s` is a number of seconds, integer or
   float. An integer above 1000 was read as milliseconds, so that `stall_timeout_s: 1200`
   meant 1.2 s. State `1.2` for that. A wait of 0 seconds or less becomes one of 1 ms, and
