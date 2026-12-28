@@ -230,6 +230,41 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   observation file.
 - `Sidereon.GNSS.QC.multipath_combination_m/5` and `multipath_arc_rms_m/1` compute the
   multipath of a code from series of the caller.
+- `fit_source/2` and `drift_source/3` of `Sidereon.GNSS.ReducedOrbit` and of
+  `Sidereon.GNSS.ReducedOrbit.Piecewise` fit a compact orbit to an SP3 product or an element
+  set, and compare one with it. `Sidereon.GNSS.ReducedOrbit.sample_source/2` gives the
+  positions they work on, with the reason of each step without one. The comparison needs a
+  model in the time scale of the source and returns
+  `{:error, {:time_scale_mismatch, model_scale, source_scale}}` for another one.
+- `:validity` of `Sidereon.GNSS.ReducedOrbit` and `Sidereon.GNSS.ReducedOrbit.Piecewise`
+  states what happens outside the UT1 table: `:strict`, the default, refuses as before, and
+  `:permissive` works with the long-term UT1. The results name the side in `:degraded`.
+- `Sidereon.ground_track_with_validity/3` and
+  `Sidereon.Coverage.look_angles_with_validity/4` take `:validity` in the same way, as do
+  `ground_tracks_detailed/3`, `look_angle_arcs_detailed/4` and
+  `look_angle_arcs_at_instants_detailed/4` of `Sidereon.Constellation`, whose outcomes have
+  `:degraded` in addition.
+- `Sidereon.GNSS.ReducedOrbit` takes the time scales `"TCG"`, `"TCB"`, `"GLONASST"` and
+  `"QZSST"` too.
+- `Sidereon.Conjunction.find_tca_conjunctions_propagated/6` and
+  `screen_tca_conjunctions_propagated/7` propagate the covariances of both satellites to
+  each approach, with the forces, the integration and the process noise of the caller.
+  `collision_probability_at/3` and `collision_probability_propagated_at/5` give the
+  probability at an approach that was already found.
+- `Sidereon.Conjunction.screen_states/2` screens state vectors at one epoch, and
+  `screen_positions/2` gives the pairs of positions that are close.
+- `Sidereon.SGP4.propagate/3`, `Sidereon.propagate/3` and
+  `Sidereon.Constellation.propagate_all/3` take `:opsmode`, and a split UTC Julian date
+  `{whole, fraction}` in the place of a `DateTime`. `Sidereon.SGP4.propagate_many/3` and
+  `propagate_batch_at/3` propagate one and several satellites to many times. The times of
+  `propagate_with_decay_latch/3` may be split dates.
+- `Sidereon.Format.OMM.encode_json_array/1` and `encode_csv/1` write several messages into
+  one text. They refuse the comments that the format cannot hold, all but a single header
+  comment.
+  `encode_json_array_discarding_comments/1` and `encode_csv_discarding_comments/1` leave
+  them out.
+- `Sidereon.Format.TLE.encode_catalog_number/1` and `decode_catalog_number/1` convert
+  between a catalog number and its five characters.
 
 ### Changed
 
@@ -420,6 +455,25 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `:sp3_civil` alone, over a source with a precise product. Another value returns
   `{:error, {:invalid_option, :epoch_grid}}` and another source
   `{:error, {:unsupported_option, :epoch_grid}}`. Both had no effect.
+- `look_angle_arcs/4`, `look_angle_arcs_at_instants/4` and `ground_tracks/3` of
+  `Sidereon.Constellation` return `{:error, {:satellite, index, reason}}` for a satellite
+  that fails, and the reason alone for a station that is refused. They returned an empty
+  list in the place of the satellite. The functions with `_detailed` keep the others.
+- The functions with `_detailed` of `Sidereon.Constellation` give a satellite whose elements
+  are incomplete or out of range its own `:error`. The whole call failed, with
+  `{:error, {:invalid_satellites, list}}` or `{:error, :invalid_input}`.
+- `Sidereon.Constellation` names a satellite with incomplete elements as
+  `{:error, {:satellite, index, reason}}`, where it was
+  `{:error, {:invalid_satellites, [{catalog_number, {:error, reason}}]}}`.
+- `Sidereon.Constellation.propagate_all/3` gives a time that is no `DateTime` as
+  `{:error, {:invalid_field, :datetime, value}}` for each satellite, where it was
+  `{:error, {:task_exit, reason}}`.
+- `Sidereon.SGP4.propagate/3` divides a time into day and fraction at noon, as
+  `Sidereon.Passes` does. The division was at midnight. A state moves by less than
+  1e-10 km. `propagate/3` with `{whole, fraction}` and the midnight before as `whole` gives
+  the old one.
+- A malformed `:process_noise` of `Sidereon.Propagator.propagate_covariance/4` and
+  `Sidereon.Covariance` returns `{:error, {:invalid_option, :process_noise}}`. It raised.
 
 ### Removed
 

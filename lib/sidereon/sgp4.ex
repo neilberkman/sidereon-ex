@@ -11,7 +11,9 @@ defmodule Sidereon.SGP4 do
   alias Sidereon.SGP4.DecayLatch
   alias Sidereon.TemeState
   alias Sidereon.UtcDateTime
+  alias Sidereon.Validation.Numbers
   alias Sidereon.Validation.OptionKeys
+  alias Sidereon.Validation.Terms
 
   defmodule FitOmmHeader do
     @moduledoc """
@@ -92,27 +94,77 @@ defmodule Sidereon.SGP4 do
           | String.t()
           | {:nif_error, String.t()}
 
-  @doc """
-  Propagate a TLE to a specific datetime, returning a TEME state vector.
+  @typedoc "A UTC instant, as a `DateTime` or as the Julian date `{whole, fraction}`."
+  @type utc_time :: DateTime.t() | {number(), number()}
 
-  Uses the `:improved` SGP4 mode, the default of `sidereon-core`; `propagate_batch/3`
-  takes `opsmode: :afspc` for the output of systems that run that mode. Elements are
-  passed as individual fields, so this works for both TLE and OMM inputs.
+  @doc """
+  Propagate a TLE to a UTC instant, returning a TEME state vector.
+
+  The instant is a `DateTime` or a Julian date `{whole, fraction}`, whose parts go to SGP4
+  as they are. A `DateTime` gets the parts that Skyfield gives it. The elements are passed
+  as individual fields, so this works for both TLE and OMM inputs.
+
+  ## Options
+
+    * `:opsmode` - `:improved` (default) or `:afspc`, for the output of systems that run
+      that mode.
 
   Returns `{:ok, %Sidereon.TemeState{}}` with position in km and velocity in km/s,
   or `{:error, reason}`.
   """
-  @spec propagate(Elements.t(), DateTime.t()) ::
-          {:ok, TemeState.t()} | {:error, propagation_error()}
-  def propagate(%Elements{} = tle, %DateTime{} = datetime) do
-    datetime_tuple = UtcDateTime.to_nif_tuple(datetime)
+  @spec propagate(Elements.t(), utc_time(), keyword()) ::
+          {:ok, TemeState.t()} | {:error, propagation_error() | term()}
+  @option_keys [:opsmode]
+  def propagate(%Elements{} = tle, time, opts \\ []) do
+    with {:ok, [state]} <- propagate_many(tle, [time], opts), do: {:ok, state}
+  end
 
-    with {:ok, elements_map} <- to_nif_elements_map(tle),
-         {:ok, {position, velocity}} <-
-           propagate_with_elements(elements_map, datetime_tuple) do
-      {:ok, %TemeState{position: position, velocity: velocity}}
+  @doc """
+  Propagate a TLE to several UTC instants, returning one TEME state for each.
+
+  Takes the instants and the option of `propagate/3` and gives the same states, with the
+  elements initialized once. The first instant that SGP4 refuses is the error of the call.
+  """
+  @spec propagate_many(Elements.t(), [utc_time()], keyword()) ::
+          {:ok, [TemeState.t()]} | {:error, propagation_error() | term()}
+  @option_keys [:opsmode]
+  def propagate_many(%Elements{} = tle, times, opts \\ []) when is_list(times) do
+    with {:ok, opsmode} <- stated_opsmode(opts),
+         {:ok, dates} <- julian_dates(times),
+         {:ok, elements_map} <- to_nif_elements_map(tle),
+         {:ok, states} <- Sidereon.NIF.sgp4_propagate_jd(elements_map, dates, opsmode),
+         do: decode_arc({:ok, states})
+  rescue
+    e in ErlangError -> {:error, {:nif_error, Exception.message(e)}}
+  end
+
+  defp stated_opsmode(opts) do
+    case opsmode_option(opts) do
+      opsmode when opsmode in [:improved, :afspc] -> {:ok, opsmode}
+      _other -> {:error, {:invalid_option, :opsmode}}
     end
   end
+
+  defp julian_dates(times) do
+    times
+    |> Enum.reduce_while({:ok, []}, fn time, {:ok, dates} ->
+      case julian_date(time) do
+        {:ok, date} -> {:cont, {:ok, [date | dates]}}
+        {:error, _reason} = error -> {:halt, error}
+      end
+    end)
+    |> then(fn result -> with {:ok, dates} <- result, do: {:ok, Enum.reverse(dates)} end)
+  end
+
+  defp julian_date(%DateTime{} = datetime) do
+    {:ok, datetime |> DateTime.to_unix(:microsecond) |> Sidereon.NIF.sgp4_julian_date()}
+  end
+
+  defp julian_date({whole, fraction} = date) do
+    Numbers.finite_pair({whole, fraction}, on_error: fn _ -> {:invalid_julian_date, date} end)
+  end
+
+  defp julian_date(other), do: {:error, {:invalid_field, :datetime, other}}
 
   @doc """
   Propagate many satellites across a shared list of times, in one NIF call.
@@ -125,7 +177,7 @@ defmodule Sidereon.SGP4 do
 
   `satellites` is a list of `%Sidereon.Elements{}`. Options:
 
-    * `:opsmode` - `:improved` (default, matching `propagate/2`) or `:afspc`.
+    * `:opsmode` - `:improved` (default) or `:afspc`.
     * `:parallel` - when `true`, the default, fans the per-satellite arcs across a
       thread pool; the results are bit-identical to the serial path.
 
@@ -161,10 +213,47 @@ defmodule Sidereon.SGP4 do
   end
 
   @doc """
+  Propagate many satellites to the same UTC instants, in one NIF call.
+
+  `datetimes` is a list of `DateTime`s. The options and the result are those of
+  `propagate_batch/3`, and each state is the one that `propagate/3` gives.
+  """
+  @spec propagate_batch_at([Elements.t()], [DateTime.t()], keyword()) ::
+          {:ok, [{:ok, [TemeState.t()]} | {:error, term()}]} | {:error, term()}
+  @option_keys [:opsmode, :parallel]
+  def propagate_batch_at(satellites, datetimes, opts \\ []) when is_list(satellites) and is_list(datetimes) do
+    with {:ok, opsmode} <- stated_opsmode(opts),
+         {:ok, parallel} <-
+           Terms.boolean(
+             Keyword.get(opts, :parallel, CoreDefaults.get(:batch, :parallel)),
+             fn _ -> {:invalid_option, :parallel} end
+           ),
+         :ok <- all_datetimes(datetimes),
+         {:ok, maps} <- to_nif_elements_maps(satellites),
+         instants = Enum.map(datetimes, &UtcDateTime.to_nif_tuple/1),
+         {:ok, arcs} <- Sidereon.NIF.sgp4_propagate_utc_batch(maps, instants, opsmode, parallel) do
+      {:ok, Enum.map(arcs, &decode_arc/1)}
+    else
+      # An element set that SGP4 refuses.
+      {:error, index, reason} -> {:error, {:invalid_elements, index, reason}}
+      {:error, _reason} = error -> error
+    end
+  rescue
+    e in ErlangError -> {:error, {:nif_error, Exception.message(e)}}
+  end
+
+  defp all_datetimes(datetimes) do
+    case Enum.find(datetimes, &(not is_struct(&1, DateTime))) do
+      nil -> :ok
+      other -> {:error, {:invalid_field, :datetimes, other}}
+    end
+  end
+
+  @doc """
   Propagate one satellite through a stateful decay latch over ordered offsets.
 
-  `times_minutes` are minutes since the TLE epoch, negative ones before it. The result
-  has one entry for each. After the first failure that means decay, every offset at least
+  `times` are minutes since the TLE epoch, negative ones before it, or UTC Julian dates
+  `{whole, fraction}`. The result has one entry for each. After the first failure that means decay, every offset at least
   as far from the epoch in the same direction of time is
   `{:error, {:decayed, first_minutes, requested_minutes}}`, where SGP4 on its own can give
   a state again.
@@ -175,21 +264,35 @@ defmodule Sidereon.SGP4 do
     * `:decay_latch` - a `Sidereon.SGP4.DecayLatch` that keeps the decay for later calls.
       Without one the latch lasts for this call.
   """
-  @spec propagate_with_decay_latch(Elements.t(), [number()], keyword()) ::
+  @spec propagate_with_decay_latch(Elements.t(), [number() | {number(), number()}], keyword()) ::
           {:ok, [{:ok, TemeState.t()} | {:error, term()}]} | {:error, term()}
   @option_keys [:decay_latch, :opsmode]
-  def propagate_with_decay_latch(%Elements{} = tle, times_minutes, opts \\ []) when is_list(times_minutes) do
+  def propagate_with_decay_latch(%Elements{} = tle, times, opts \\ []) when is_list(times) do
     opsmode = opsmode_option(opts)
 
     with {:ok, latch} <- decay_latch(opts[:decay_latch]),
          {:ok, elements_map} <- to_nif_elements_map(tle),
-         times = Enum.map(times_minutes, &(&1 / 1.0)),
+         {:ok, times} <- latched_times(times),
          {:ok, results} <- Sidereon.NIF.sgp4_propagate_with_decay_latch(elements_map, times, opsmode, latch) do
       {:ok, Enum.map(results, &decode_latched_result/1)}
     end
   rescue
     e in ErlangError -> {:error, {:nif_error, Exception.message(e)}}
   end
+
+  defp latched_times(times) do
+    times
+    |> Enum.reduce_while({:ok, []}, fn time, {:ok, terms} ->
+      case latched_time(time) do
+        {:ok, term} -> {:cont, {:ok, [term | terms]}}
+        {:error, _reason} = error -> {:halt, error}
+      end
+    end)
+    |> then(fn result -> with {:ok, terms} <- result, do: {:ok, Enum.reverse(terms)} end)
+  end
+
+  defp latched_time({_whole, _fraction} = date), do: julian_date(date)
+  defp latched_time(minutes), do: Numbers.finite_float(minutes, on_error: fn _ -> {:invalid_field, :times, minutes} end)
 
   defp decay_latch(nil), do: {:ok, nil}
   defp decay_latch(%DecayLatch{handle: handle}), do: {:ok, handle}
@@ -458,12 +561,6 @@ defmodule Sidereon.SGP4 do
       value when is_integer(value) -> {:ok, value}
       value -> {:error, {:invalid_field, field, value}}
     end
-  end
-
-  defp propagate_with_elements(elements_map, datetime_tuple) do
-    Sidereon.NIF.propagate_with_elements(elements_map, datetime_tuple)
-  rescue
-    e in ErlangError -> {:error, {:nif_error, Exception.message(e)}}
   end
 
   defp required_datetime(tle, field) do

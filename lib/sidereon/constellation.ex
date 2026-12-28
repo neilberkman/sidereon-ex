@@ -51,11 +51,8 @@ defmodule Sidereon.Constellation do
           position: {float(), float(), float()}
         }
 
-  @type invalid_satellites :: [{String.t() | nil, {:error, term()}}]
-
   @type visible_error ::
-          {:invalid_satellites, invalid_satellites()}
-          | {:satellite, non_neg_integer(), detailed_pass_error()}
+          {:satellite, non_neg_integer(), Sidereon.SGP4.element_error() | detailed_pass_error()}
           | detailed_pass_error()
           | {:nif_error, String.t()}
           | {:invalid_option, atom()}
@@ -67,7 +64,7 @@ defmodule Sidereon.Constellation do
         }
 
   @type batch_error ::
-          {:invalid_satellites, invalid_satellites()}
+          {:satellite, non_neg_integer(), Sidereon.SGP4.element_error() | Sidereon.Coverage.look_angle_error()}
           | {:invalid_option, term()}
           | {:invalid_field, atom(), term()}
           | :invalid_input
@@ -77,13 +74,15 @@ defmodule Sidereon.Constellation do
   @type detailed_look_arc :: %{
           satellite_index: non_neg_integer(),
           value: [LookAngle.t()] | nil,
-          error: Sidereon.Coverage.look_angle_error() | nil
+          degraded: :before_coverage | :after_coverage | nil,
+          error: Sidereon.SGP4.element_error() | Sidereon.Coverage.look_angle_error() | nil
         }
 
   @type detailed_ground_track :: %{
           satellite_index: non_neg_integer(),
           value: [Geodetic.t()] | nil,
-          error: Sidereon.Coverage.look_angle_error() | nil
+          degraded: :before_coverage | :after_coverage | nil,
+          error: Sidereon.SGP4.element_error() | Sidereon.Coverage.look_angle_error() | nil
         }
 
   @type detailed_pass_error ::
@@ -95,14 +94,14 @@ defmodule Sidereon.Constellation do
   @type detailed_fleet_pass :: %{
           satellite_index: non_neg_integer(),
           value: %{catalog_number: String.t() | nil, passes: [Pass.t()]} | nil,
-          error: detailed_pass_error() | nil
+          error: Sidereon.SGP4.element_error() | detailed_pass_error() | nil
         }
 
   @type detailed_visible_satellite :: %{
           satellite_index: non_neg_integer(),
           value: visible_satellite() | nil,
           degraded: :before_coverage | :after_coverage | nil,
-          error: detailed_pass_error() | nil
+          error: Sidereon.SGP4.element_error() | detailed_pass_error() | nil
         }
 
   @type fleet_exact_pass :: %{
@@ -120,14 +119,14 @@ defmodule Sidereon.Constellation do
               degraded: :before_coverage | :after_coverage | nil
             }
             | nil,
-          error: detailed_pass_error() | nil
+          error: Sidereon.SGP4.element_error() | detailed_pass_error() | nil
         }
 
   @type detailed_look_arc_at_instants :: %{
           satellite_index: non_neg_integer(),
           value: [LookAngle.t()] | nil,
           degraded: :before_coverage | :after_coverage | nil,
-          error: Sidereon.Coverage.look_angle_error() | nil
+          error: Sidereon.SGP4.element_error() | Sidereon.Coverage.look_angle_error() | nil
         }
 
   @doc """
@@ -150,7 +149,8 @@ defmodule Sidereon.Constellation do
   Propagate all satellites to a given time.
 
   Returns a list of `{catalog_number, {:ok, teme_state}}` or
-  `{catalog_number, {:error, reason}}` tuples.
+  `{catalog_number, {:error, reason}}` tuples. The time and the option `:opsmode` are those
+  of `Sidereon.SGP4.propagate/3`; `Sidereon.SGP4.propagate_batch_at/3` takes several times.
 
   ## Examples
 
@@ -159,33 +159,13 @@ defmodule Sidereon.Constellation do
         IO.puts("\#{id}: \#{inspect(teme.position)}")
       end
   """
-  @spec propagate_all(t(), DateTime.t()) :: [
-          {String.t() | nil, {:ok, Sidereon.TemeState.t()} | {:error, term()}}
-        ]
-  def propagate_all(%__MODULE__{satellites: sats}, datetime) do
-    sat_refs = Enum.map(sats, &{satellite_catalog_number(&1), &1})
-    previous_trap_exit = Process.flag(:trap_exit, true)
-
-    try do
-      sat_refs
-      |> Task.async_stream(
-        fn {catalog_number, tle} ->
-          {catalog_number, SGP4.propagate(tle, datetime)}
-        end,
-        max_concurrency: System.schedulers_online() * 2,
-        timeout: 5_000
-      )
-      |> Enum.zip(sat_refs)
-      |> Enum.map(fn
-        {{:ok, result}, _sat_ref} ->
-          result
-
-        {{:exit, reason}, {catalog_number, _tle}} ->
-          {catalog_number, {:error, {:task_exit, reason}}}
-      end)
-    after
-      Process.flag(:trap_exit, previous_trap_exit)
-    end
+  @spec propagate_all(t(), SGP4.utc_time(), keyword()) ::
+          [{String.t() | nil, {:ok, Sidereon.TemeState.t()} | {:error, term()}}] | {:error, term()}
+  @option_keys [:opsmode]
+  def propagate_all(%__MODULE__{satellites: satellites}, datetime, opts \\ []) do
+    satellites
+    |> Task.async_stream(&{satellite_catalog_number(&1), SGP4.propagate(&1, datetime, opts)}, timeout: :infinity)
+    |> Enum.map(fn {:ok, result} -> result end)
   end
 
   @doc """
@@ -266,9 +246,10 @@ defmodule Sidereon.Constellation do
 
   Returns one arc per satellite in fleet order (the constellation's
   `satellites` order): element `i` is a list of `%Sidereon.LookAngle{}` for
-  `satellites[i]`, one per datetime. A satellite whose element set fails SGP4
-  initialization yields an empty arc, so the result stays index-aligned with the
-  constellation. This is the batched companion to `Sidereon.look_angle/4`.
+  `satellites[i]`, one per datetime. A satellite without an arc, such as one whose elements
+  SGP4 refuses or one that decayed, is the error of the call,
+  `{:error, {:satellite, satellite_index, reason}}`; `look_angle_arcs_detailed/4` keeps the
+  arcs of the others. This is the batched companion to `Sidereon.look_angle/4`.
 
   ## Options
 
@@ -286,79 +267,61 @@ defmodule Sidereon.Constellation do
           {:ok, [[LookAngle.t()]]} | {:error, batch_error()}
   @option_keys [:opsmode]
   def look_angle_arcs(%__MODULE__{} = constellation, station, datetimes, opts \\ []) when is_list(datetimes) do
-    with {:ok, opsmode} <- validate_opsmode(SGP4.opsmode_option(opts)),
-         {:ok, datetimes} <- validate_datetimes(datetimes),
-         {:ok, elements_maps} <- constellation_elements_maps(constellation),
-         {:ok, arcs} <- look_angle_arcs_nif(elements_maps, station, datetimes, opsmode) do
-      {:ok,
-       Enum.map(arcs, fn arc ->
-         Enum.map(arc, fn {azimuth, elevation, range_km} ->
-           %LookAngle{azimuth: azimuth, elevation: elevation, range_km: range_km}
-         end)
-       end)}
-    end
+    with {:ok, outcomes} <- look_angle_arcs_detailed(constellation, station, datetimes, opts), do: values(outcomes)
   end
 
   @doc """
   Compute typed, index-preserving look-angle outcomes for every satellite.
 
   Every input satellite receives one outcome; a successful empty arc has a nil
-  error, while initialization, propagation, and frame errors retain their typed
-  `t:Sidereon.Coverage.look_angle_error/0` value.
+  error, while refused elements, initialization, propagation, and frame errors retain
+  their reason at the index of the satellite.
+
+  Accepts the options of `look_angle_arcs/4` plus `:validity`: `:strict` (default) refuses
+  the arc of a satellite if a time lies outside the UT1 table, and `:permissive` uses the
+  long-term UT1 there and states the side in `:degraded`.
   """
   @spec look_angle_arcs_detailed(t(), map(), [DateTime.t()], keyword()) ::
           {:ok, [detailed_look_arc()]} | {:error, batch_error()}
-  @option_keys [:opsmode]
+  @option_keys [:opsmode, :validity]
   def look_angle_arcs_detailed(%__MODULE__{} = constellation, station, datetimes, opts \\ []) when is_list(datetimes) do
     with {:ok, opsmode} <- validate_opsmode(SGP4.opsmode_option(opts)),
-         {:ok, datetimes} <- validate_datetimes(datetimes),
-         {:ok, elements_maps} <- constellation_elements_maps(constellation),
-         {:ok, outcomes} <-
-           look_angle_arcs_detailed_nif(elements_maps, station, datetimes, opsmode) do
-      {:ok,
-       Enum.map(outcomes, fn
-         {index, {:ok, looks}} ->
-           %{
-             satellite_index: index,
-             value:
-               Enum.map(looks, fn {azimuth, elevation, range_km} ->
-                 %LookAngle{azimuth: azimuth, elevation: elevation, range_km: range_km}
-               end),
-             error: nil
-           }
-
-         {index, {:error, error}} ->
-           %{satellite_index: index, value: nil, error: error}
-       end)}
+         {:ok, validity} <- validity(opts),
+         {:ok, datetimes} <- validate_datetimes(datetimes) do
+      fleet_outcomes(constellation, &look_angle/1, fn elements_maps ->
+        NIF.constellation_look_angle_arcs_detailed(
+          elements_maps,
+          station.latitude,
+          station.longitude,
+          station.altitude_m,
+          Enum.map(datetimes, fn datetime -> UtcDateTime.to_nif_tuple(datetime) end),
+          opsmode,
+          validity
+        )
+      end)
     end
   end
 
   @doc """
   Compute typed, index-preserving WGS84 ground-track outcomes for every satellite.
+
+  Accepts the options of `ground_tracks/3` plus `:validity`, as `look_angle_arcs_detailed/4`.
   """
   @spec ground_tracks_detailed(t(), [DateTime.t()], keyword()) ::
           {:ok, [detailed_ground_track()]} | {:error, batch_error()}
-  @option_keys [:opsmode]
+  @option_keys [:opsmode, :validity]
   def ground_tracks_detailed(%__MODULE__{} = constellation, datetimes, opts \\ []) when is_list(datetimes) do
     with {:ok, opsmode} <- validate_opsmode(SGP4.opsmode_option(opts)),
-         {:ok, datetimes} <- validate_datetimes(datetimes),
-         {:ok, elements_maps} <- constellation_elements_maps(constellation),
-         {:ok, outcomes} <- ground_tracks_detailed_nif(elements_maps, datetimes, opsmode) do
-      {:ok,
-       Enum.map(outcomes, fn
-         {index, {:ok, points}} ->
-           %{
-             satellite_index: index,
-             value:
-               Enum.map(points, fn {latitude, longitude, altitude_km} ->
-                 %Geodetic{latitude: latitude, longitude: longitude, altitude_km: altitude_km}
-               end),
-             error: nil
-           }
-
-         {index, {:error, error}} ->
-           %{satellite_index: index, value: nil, error: error}
-       end)}
+         {:ok, validity} <- validity(opts),
+         {:ok, datetimes} <- validate_datetimes(datetimes) do
+      fleet_outcomes(constellation, &geodetic/1, fn elements_maps ->
+        NIF.constellation_ground_tracks_detailed(
+          elements_maps,
+          Enum.map(datetimes, fn datetime -> UtcDateTime.to_nif_tuple(datetime) end),
+          opsmode,
+          validity
+        )
+      end)
     end
   end
 
@@ -370,8 +333,9 @@ defmodule Sidereon.Constellation do
   `%Sidereon.Geodetic{}` (latitude/longitude in degrees, ellipsoidal altitude in
   km) for `satellites[i]`, one per datetime. Each point is reduced
   TEME -> GCRS -> ITRS -> WGS84 geodetic by the engine's transforms. A satellite
-  whose element set fails SGP4 initialization yields an empty track, keeping the
-  result index-aligned. This is the batched companion to `Sidereon.ground_track/3`.
+  without a track is the error of the call, `{:error, {:satellite, satellite_index, reason}}`,
+  as in `look_angle_arcs/4`; `ground_tracks_detailed/3` keeps the tracks of the others.
+  This is the batched companion to `Sidereon.ground_track/3`.
 
   ## Options
 
@@ -387,16 +351,67 @@ defmodule Sidereon.Constellation do
           {:ok, [[Geodetic.t()]]} | {:error, batch_error()}
   @option_keys [:opsmode]
   def ground_tracks(%__MODULE__{} = constellation, datetimes, opts \\ []) when is_list(datetimes) do
-    with {:ok, opsmode} <- validate_opsmode(SGP4.opsmode_option(opts)),
-         {:ok, datetimes} <- validate_datetimes(datetimes),
-         {:ok, elements_maps} <- constellation_elements_maps(constellation),
-         {:ok, tracks} <- ground_tracks_nif(elements_maps, datetimes, opsmode) do
+    with {:ok, outcomes} <- ground_tracks_detailed(constellation, datetimes, opts), do: values(outcomes)
+  end
+
+  # The values of all satellites, or the first failure. What the ground station or the
+  # instants are refused for belongs to no satellite.
+  defp values(outcomes) do
+    case Enum.find(outcomes, & &1.error) do
+      nil -> {:ok, Enum.map(outcomes, & &1.value)}
+      %{error: {:invalid_input, "ground_station" <> _field, _reason} = reason} -> {:error, reason}
+      %{satellite_index: index, error: reason} -> {:error, {:satellite, index, reason}}
+    end
+  end
+
+  # Runs `call` over the satellites whose elements are complete. Its outcomes and the
+  # refused ones are returned for the whole constellation in order, the points of each
+  # value decoded by `point`.
+  defp fleet_outcomes(constellation, point, call) do
+    with {:ok, outcomes} <- detailed_outcomes(constellation, call) do
       {:ok,
-       Enum.map(tracks, fn track ->
-         Enum.map(track, fn {latitude, longitude, altitude_km} ->
-           %Geodetic{latitude: latitude, longitude: longitude, altitude_km: altitude_km}
-         end)
+       Enum.map(outcomes, fn
+         {index, {:ok, {points, degraded}}} ->
+           %{satellite_index: index, value: Enum.map(points, point), degraded: degraded, error: nil}
+
+         {index, {:error, reason}} ->
+           %{satellite_index: index, value: nil, degraded: nil, error: reason}
        end)}
+    end
+  end
+
+  defp detailed_outcomes(%__MODULE__{satellites: satellites}, call) do
+    prepared = Enum.map(satellites, &SGP4.to_nif_elements_map/1)
+
+    with {:ok, outcomes} <- call.(for {:ok, elements_map} <- prepared, do: elements_map) |> unwrap_nif_result() do
+      outcomes = Enum.map(outcomes, fn {_position, outcome} -> outcome end)
+      {:ok, prepared |> with_refused(outcomes) |> Enum.with_index(&{&2, &1})}
+    end
+  rescue
+    e in ErlangError -> {:error, {:nif_error, Exception.message(e)}}
+  end
+
+  # The outcomes of the complete elements, and the refusals of the others in their places.
+  defp with_refused(prepared, outcomes) do
+    {filled, []} =
+      Enum.map_reduce(prepared, outcomes, fn
+        {:ok, _elements_map}, [outcome | rest] -> {outcome, rest}
+        {:error, _reason} = refused, rest -> {refused, rest}
+      end)
+
+    filled
+  end
+
+  defp look_angle({azimuth, elevation, range_km}),
+    do: %LookAngle{azimuth: azimuth, elevation: elevation, range_km: range_km}
+
+  defp geodetic({latitude, longitude, altitude_km}),
+    do: %Geodetic{latitude: latitude, longitude: longitude, altitude_km: altitude_km}
+
+  defp validity(opts) do
+    case Keyword.get(opts, :validity, CoreDefaults.get(:time_tables, :validity)) do
+      mode when mode in [:strict, :permissive] -> {:ok, Atom.to_string(mode)}
+      _other -> {:error, {:invalid_option, :validity}}
     end
   end
 
@@ -483,8 +498,8 @@ defmodule Sidereon.Constellation do
     with {:ok, %DateTime{} = start_dt} <- validate_datetime(start_dt, :start_dt),
          {:ok, %DateTime{} = end_dt} <- validate_datetime(end_dt, :end_dt),
          {:ok, options} <- validate_pass_options(opts),
-         {:ok, elements_maps} <- constellation_elements_maps(constellation),
-         {:ok, outcomes} <- passes_detailed_nif(elements_maps, station, start_dt, end_dt, options) do
+         {:ok, outcomes} <-
+           detailed_outcomes(constellation, &passes_detailed_nif(&1, station, start_dt, end_dt, options)) do
       {:ok,
        Enum.map(outcomes, fn
          {index, {:ok, {catalog_number, rows}}} ->
@@ -587,9 +602,8 @@ defmodule Sidereon.Constellation do
          {:ok, start_tuple} <- Terms.utc_datetime_nif_tuple(start_dt, &{:invalid_field, :start_dt, &1}),
          {:ok, end_tuple} <- Terms.utc_datetime_nif_tuple(end_dt, &{:invalid_field, :end_dt, &1}),
          {:ok, options} <- validate_exact_pass_options(opts, true),
-         {:ok, elements_maps} <- constellation_elements_maps(constellation),
          {:ok, outcomes} <-
-           exact_passes_detailed_nif(elements_maps, station, start_tuple, end_tuple, options) do
+           detailed_outcomes(constellation, &exact_passes_detailed_nif(&1, station, start_tuple, end_tuple, options)) do
       {:ok,
        Enum.map(outcomes, fn
          {index, {:ok, {catalog_number, rows, degraded}}} ->
@@ -611,7 +625,8 @@ defmodule Sidereon.Constellation do
 
   @doc """
   Compute topocentric look-angle arcs from a ground station for every satellite
-  over a shared list of full-precision instants.
+  over a shared list of full-precision instants. A satellite without an arc is the error of
+  the call, as in `look_angle_arcs/4`.
 
   Options:
 
@@ -624,21 +639,9 @@ defmodule Sidereon.Constellation do
   @spec look_angle_arcs_at_instants(t(), map(), [Sidereon.Passes.instant_input()], keyword()) ::
           {:ok, [[LookAngle.t()]]} | {:error, term()}
   def look_angle_arcs_at_instants(constellation, station, instants, opts \\ []) do
-    with {:ok, %__MODULE__{} = constellation} <-
-           Terms.struct_of(constellation, __MODULE__, &{:invalid_field, :constellation, &1}),
-         {:ok, station} <- validate_station_finite(station),
-         {:ok, instant_terms} <- validate_instants(instants),
-         {:ok, options} <- validate_look_angle_instant_options(opts, false),
-         {:ok, elements_maps} <- constellation_elements_maps(constellation),
-         {:ok, arcs} <-
-           look_angle_arcs_at_instants_nif(elements_maps, station, instant_terms, options) do
-      {:ok,
-       Enum.map(arcs, fn arc ->
-         Enum.map(arc, fn {azimuth, elevation, range_km} ->
-           %LookAngle{azimuth: azimuth, elevation: elevation, range_km: range_km}
-         end)
-       end)}
-    end
+    with {:ok, options} <- validate_look_angle_instant_options(opts, false),
+         {:ok, outcomes} <- arcs_at_instants(constellation, station, instants, options),
+         do: values(outcomes)
   end
 
   @doc """
@@ -651,60 +654,28 @@ defmodule Sidereon.Constellation do
   @spec look_angle_arcs_at_instants_detailed(t(), map(), [Sidereon.Passes.instant_input()], keyword()) ::
           {:ok, [detailed_look_arc_at_instants()]} | {:error, term()}
   def look_angle_arcs_at_instants_detailed(constellation, station, instants, opts \\ []) do
+    with {:ok, options} <- validate_look_angle_instant_options(opts, true),
+         do: arcs_at_instants(constellation, station, instants, options)
+  end
+
+  defp arcs_at_instants(constellation, station, instants, options) do
     with {:ok, %__MODULE__{} = constellation} <-
            Terms.struct_of(constellation, __MODULE__, &{:invalid_field, :constellation, &1}),
          {:ok, station} <- validate_station_finite(station),
-         {:ok, instant_terms} <- validate_instants(instants),
-         {:ok, options} <- validate_look_angle_instant_options(opts, true),
-         {:ok, elements_maps} <- constellation_elements_maps(constellation),
-         {:ok, outcomes} <-
-           look_angle_arcs_at_instants_detailed_nif(elements_maps, station, instant_terms, options) do
-      {:ok,
-       Enum.map(outcomes, fn
-         {index, {:ok, {looks, degraded}}} ->
-           %{
-             satellite_index: index,
-             value:
-               Enum.map(looks, fn {azimuth, elevation, range_km} ->
-                 %LookAngle{azimuth: azimuth, elevation: elevation, range_km: range_km}
-               end),
-             degraded: degraded,
-             error: nil
-           }
-
-         {index, {:error, error}} ->
-           %{satellite_index: index, value: nil, degraded: nil, error: error}
-       end)}
+         {:ok, instant_terms} <- validate_instants(instants) do
+      fleet_outcomes(constellation, &look_angle/1, fn elements_maps ->
+        NIF.constellation_look_angle_arcs_at_instants_detailed(
+          elements_maps,
+          station.latitude,
+          station.longitude,
+          station.altitude_m,
+          instant_terms,
+          options.opsmode,
+          options.validity,
+          options.parallel
+        )
+      end)
     end
-  end
-
-  defp look_angle_arcs_detailed_nif(elements_maps, station, datetimes, opsmode) do
-    case NIF.constellation_look_angle_arcs_detailed(
-           elements_maps,
-           station.latitude,
-           station.longitude,
-           station.altitude_m,
-           Enum.map(datetimes, &UtcDateTime.to_nif_tuple/1),
-           opsmode
-         ) do
-      {:error, error} -> {:error, error}
-      outcomes -> {:ok, outcomes}
-    end
-  rescue
-    e in ErlangError -> {:error, {:nif_error, Exception.message(e)}}
-  end
-
-  defp ground_tracks_detailed_nif(elements_maps, datetimes, opsmode) do
-    case NIF.constellation_ground_tracks_detailed(
-           elements_maps,
-           Enum.map(datetimes, &UtcDateTime.to_nif_tuple/1),
-           opsmode
-         ) do
-      {:error, error} -> {:error, error}
-      outcomes -> {:ok, outcomes}
-    end
-  rescue
-    e in ErlangError -> {:error, {:nif_error, Exception.message(e)}}
   end
 
   defp passes_detailed_nif(elements_maps, station, start_dt, end_dt, options) do
@@ -800,31 +771,6 @@ defmodule Sidereon.Constellation do
     end
   end
 
-  defp look_angle_arcs_nif(elements_maps, station, datetimes, opsmode) do
-    NIF.constellation_look_angle_arcs(
-      elements_maps,
-      station.latitude,
-      station.longitude,
-      station.altitude_m,
-      Enum.map(datetimes, &UtcDateTime.to_nif_tuple/1),
-      opsmode
-    )
-    |> NativeResult.wrap_value()
-  rescue
-    e in ErlangError -> {:error, {:nif_error, Exception.message(e)}}
-  end
-
-  defp ground_tracks_nif(elements_maps, datetimes, opsmode) do
-    NIF.constellation_ground_tracks(
-      elements_maps,
-      Enum.map(datetimes, &UtcDateTime.to_nif_tuple/1),
-      opsmode
-    )
-    |> NativeResult.wrap_value()
-  rescue
-    e in ErlangError -> {:error, {:nif_error, Exception.message(e)}}
-  end
-
   defp passes_nif(elements_maps, station, start_dt, end_dt, options) do
     NIF.constellation_passes_with_options(
       elements_maps,
@@ -858,20 +804,17 @@ defmodule Sidereon.Constellation do
     }
   end
 
+  # Every satellite of the constellation, or the first whose elements are incomplete.
   defp constellation_elements_maps(%__MODULE__{satellites: satellites}) do
-    {element_maps, failures} =
-      Enum.reduce(satellites, {[], []}, fn tle, {maps, errors} ->
-        catalog_number = satellite_catalog_number(tle)
+    prepared = Enum.map(satellites, &SGP4.to_nif_elements_map/1)
 
-        case SGP4.to_nif_elements_map(tle) do
-          {:ok, elements_map} -> {[elements_map | maps], errors}
-          {:error, reason} -> {maps, [{catalog_number, {:error, reason}} | errors]}
-        end
-      end)
+    case Enum.find_index(prepared, &match?({:error, _reason}, &1)) do
+      nil ->
+        {:ok, Enum.map(prepared, fn {:ok, elements_map} -> elements_map end)}
 
-    case failures do
-      [] -> {:ok, Enum.reverse(element_maps)}
-      _ -> {:error, {:invalid_satellites, Enum.reverse(failures)}}
+      index ->
+        {:error, reason} = Enum.at(prepared, index)
+        {:error, {:satellite, index, reason}}
     end
   end
 
@@ -884,17 +827,19 @@ defmodule Sidereon.Constellation do
            Numbers.finite_float(min_elevation, on_error: fn _ -> {:invalid_option, :min_elevation} end),
          {:ok, validity} <-
            Terms.member(validity, [:strict, :permissive], fn _ -> {:invalid_option, :validity} end),
-         {:ok, elements_maps} <- constellation_elements_maps(constellation) do
-      NIF.constellation_visible(
-        elements_maps,
-        station.latitude,
-        station.longitude,
-        station.altitude_m,
-        UtcDateTime.to_nif_tuple(datetime),
-        min_elevation,
-        opsmode,
-        validity
-      )
+         prepared = Enum.map(constellation.satellites, &SGP4.to_nif_elements_map/1),
+         {:ok, {outcomes, degraded}} <-
+           NIF.constellation_visible(
+             for({:ok, elements_map} <- prepared, do: elements_map),
+             station.latitude,
+             station.longitude,
+             station.altitude_m,
+             UtcDateTime.to_nif_tuple(datetime),
+             min_elevation,
+             opsmode,
+             validity
+           ) do
+      {:ok, {with_refused(prepared, outcomes), degraded}}
     end
   rescue
     e in ErlangError -> {:error, {:nif_error, Exception.message(e)}}
@@ -1104,38 +1049,6 @@ defmodule Sidereon.Constellation do
       options.min_elevation,
       options.coarse_step_seconds,
       options.time_tolerance_seconds,
-      options.opsmode,
-      options.validity,
-      options.parallel
-    )
-    |> unwrap_nif_result()
-  rescue
-    e in ErlangError -> {:error, {:nif_error, Exception.message(e)}}
-  end
-
-  defp look_angle_arcs_at_instants_nif(elements_maps, station, instant_terms, options) do
-    NIF.constellation_look_angle_arcs_at_instants(
-      elements_maps,
-      station.latitude,
-      station.longitude,
-      station.altitude_m,
-      instant_terms,
-      options.opsmode,
-      options.validity,
-      options.parallel
-    )
-    |> unwrap_nif_result()
-  rescue
-    e in ErlangError -> {:error, {:nif_error, Exception.message(e)}}
-  end
-
-  defp look_angle_arcs_at_instants_detailed_nif(elements_maps, station, instant_terms, options) do
-    NIF.constellation_look_angle_arcs_at_instants_detailed(
-      elements_maps,
-      station.latitude,
-      station.longitude,
-      station.altitude_m,
-      instant_terms,
       options.opsmode,
       options.validity,
       options.parallel

@@ -1,8 +1,6 @@
 defmodule Sidereon.ConstellationTest do
   use ExUnit.Case
 
-  import ExUnit.CaptureLog
-
   alias Sidereon.Format.TLE
   alias Sidereon.Test.CoreGolden
 
@@ -46,10 +44,8 @@ defmodule Sidereon.ConstellationTest do
     c = %{c | satellites: Enum.take(c.satellites, 2), count: 2}
     bad_station = %{latitude: 91.0, longitude: -75.0, altitude_m: 0.0}
 
-    assert {:ok, legacy_arcs} =
-             Sidereon.Constellation.look_angle_arcs(c, bad_station, [dt])
-
-    assert Enum.map(legacy_arcs, &length/1) == [0, 0]
+    assert Sidereon.Constellation.look_angle_arcs(c, bad_station, [dt]) ==
+             {:error, {:invalid_input, "ground_station.latitude_deg", "out of range"}}
 
     assert {:ok, angle_outcomes} =
              Sidereon.Constellation.look_angle_arcs_detailed(c, bad_station, [dt])
@@ -59,8 +55,9 @@ defmodule Sidereon.ConstellationTest do
     assert Enum.all?(angle_outcomes, &(&1.error == {:invalid_input, "ground_station.latitude_deg", "out of range"}))
 
     outside_ut1 = DateTime.from_unix!(-2_208_988_800, :second)
-    assert {:ok, legacy_tracks} = Sidereon.Constellation.ground_tracks(c, [outside_ut1])
-    assert Enum.map(legacy_tracks, &length/1) == [0, 0]
+
+    assert Sidereon.Constellation.ground_tracks(c, [outside_ut1]) ==
+             {:error, {:satellite, 0, {:frame_transform, {:ut1_outside_coverage, :before_coverage}}}}
 
     assert {:ok, track_outcomes} =
              Sidereon.Constellation.ground_tracks_detailed(c, [outside_ut1])
@@ -105,16 +102,58 @@ defmodule Sidereon.ConstellationTest do
              {:init, {:invalid_input, :"element.epoch", :out_of_range}}
   end
 
-  test "detailed fleet wrappers preserve outer invalid-input results", %{constellation: c} do
+  test "a satellite with elements out of range fails alone in the detailed arcs and tracks", %{constellation: c} do
     [first, second | _] = c.satellites
     invalid_second = %{second | eccentricity: 1.2}
     c = %{c | satellites: [first, invalid_second], count: 2}
     station = %{latitude: 40.0, longitude: -75.0, altitude_m: 0.0}
 
-    assert {:error, :invalid_input} =
-             Sidereon.Constellation.look_angle_arcs_detailed(c, station, [])
+    reason = {:invalid_input, :eccentricity, "out of range"}
 
-    assert {:error, :invalid_input} = Sidereon.Constellation.ground_tracks_detailed(c, [])
+    expected = [
+      %{satellite_index: 0, value: [], error: nil, degraded: nil},
+      %{satellite_index: 1, value: nil, error: reason, degraded: nil}
+    ]
+
+    assert Sidereon.Constellation.look_angle_arcs_detailed(c, station, []) == {:ok, expected}
+    assert Sidereon.Constellation.ground_tracks_detailed(c, []) == {:ok, expected}
+    assert Sidereon.Constellation.look_angle_arcs(c, station, []) == {:error, {:satellite, 1, reason}}
+    assert Sidereon.Constellation.ground_tracks(c, []) == {:error, {:satellite, 1, reason}}
+  end
+
+  test "an incomplete satellite fails alone in the detailed functions", %{constellation: c, epoch: dt} do
+    [first, second, third | _] = c.satellites
+    c = %{c | satellites: [first, %{second | mean_motion: nil}, third], count: 3}
+    station = %{latitude: 40.0, longitude: -75.0, altitude_m: 0.0}
+    reason = {:missing_field, :mean_motion}
+
+    assert {:ok, arcs} = Sidereon.Constellation.look_angle_arcs_detailed(c, station, [dt])
+    assert {:ok, tracks} = Sidereon.Constellation.ground_tracks_detailed(c, [dt])
+    assert {:ok, visible} = Sidereon.Constellation.visible_from_detailed(c, station, dt)
+
+    for outcomes <- [arcs, tracks, visible] do
+      assert [%{error: nil}, %{error: ^reason}, %{error: nil}] = outcomes
+    end
+  end
+
+  test "the relaxed rule gives the tracks outside the table of UT1 and names the side" do
+    {:ok, navstar} =
+      Sidereon.parse_tle(
+        "1 24876U 97035A   26167.20443871 -.00000012  00000+0  00000+0 0  9994",
+        "2 24876  55.9944  98.6138 0102442  56.9091 304.0464  2.00563771211931"
+      )
+
+    c = Sidereon.Constellation.from_tles("gps", [navstar])
+    outside_ut1 = ~U[2045-01-01 00:00:00Z]
+
+    assert {:ok, [%{degraded: nil, value: nil, error: {:frame_transform, {:ut1_outside_coverage, :after_coverage}}}]} =
+             Sidereon.Constellation.ground_tracks_detailed(c, [outside_ut1])
+
+    assert {:ok, [%{degraded: :after_coverage, error: nil, value: [%Sidereon.Geodetic{}]}]} =
+             Sidereon.Constellation.ground_tracks_detailed(c, [outside_ut1], validity: :permissive)
+
+    assert Sidereon.Constellation.ground_tracks_detailed(c, [outside_ut1], validity: :lenient) ==
+             {:error, {:invalid_option, :validity}}
   end
 
   test "a satellite with elements out of range fails alone in the detailed pass searches", %{
@@ -166,19 +205,13 @@ defmodule Sidereon.ConstellationTest do
            ] == Sidereon.Constellation.propagate_all(constellation, dt)
   end
 
-  test "propagate_all returns per-satellite errors for task exits", %{constellation: c} do
+  test "propagate_all gives the refused time for every satellite", %{constellation: c} do
     tle = hd(c.satellites)
     catalog_number = tle.catalog_number
     constellation = %{c | satellites: [tle], count: 1}
 
-    {results, _log} =
-      with_log(fn ->
-        Sidereon.Constellation.propagate_all(constellation, :bad_datetime)
-      end)
-
-    assert [
-             {^catalog_number, {:error, {:task_exit, _reason}}}
-           ] = results
+    assert Sidereon.Constellation.propagate_all(constellation, :bad_datetime) ==
+             [{catalog_number, {:error, {:invalid_field, :datetime, :bad_datetime}}}]
   end
 
   test "visible_from returns core-sorted visible rows", %{constellation: c, epoch: dt} do
@@ -211,15 +244,10 @@ defmodule Sidereon.ConstellationTest do
     epoch: dt
   } do
     bad_tle = hd(c.satellites) |> Map.put(:mean_motion, nil)
-    catalog_number = bad_tle.catalog_number
     constellation = %{c | satellites: [bad_tle], count: 1}
     station = %{latitude: 51.5074, longitude: -0.1278, altitude_m: 11.0}
 
-    assert {:error,
-            {:invalid_satellites,
-             [
-               {^catalog_number, {:error, {:missing_field, :mean_motion}}}
-             ]}} =
+    assert {:error, {:satellite, 0, {:missing_field, :mean_motion}}} =
              Sidereon.Constellation.visible_from(
                constellation,
                station,
@@ -312,19 +340,17 @@ defmodule Sidereon.ConstellationTest do
                Sidereon.Constellation.ground_tracks_detailed(fleet, times)
 
       assert {:ok, single} = Sidereon.ground_track(first, times, opsmode: :afspc)
-      assert first_outcome == %{satellite_index: 0, value: single, error: nil}
+      assert first_outcome == %{satellite_index: 0, value: single, error: nil, degraded: nil}
 
       assert second_outcome == %{
                satellite_index: 1,
                value: nil,
-               error: {:init, {:invalid_input, :"element.epoch", :out_of_range}}
+               error: {:init, {:invalid_input, :"element.epoch", :out_of_range}},
+               degraded: nil
              }
 
-      assert {:ok, [first_track, second_track]} =
-               Sidereon.Constellation.ground_tracks(fleet, times)
-
-      assert first_track == single
-      assert second_track == []
+      assert Sidereon.Constellation.ground_tracks(fleet, times) ==
+               {:error, {:satellite, 1, {:init, {:invalid_input, :"element.epoch", :out_of_range}}}}
     end
 
     test "ground_tracks and look_angle_arcs refuse datetimes outside years 0..9999", %{

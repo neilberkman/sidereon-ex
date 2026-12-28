@@ -117,6 +117,107 @@ defmodule Sidereon.GNSS.ReducedOrbitTest do
     end
   end
 
+  describe "sources" do
+    @line1 "1 25544U 98067A   18184.80969102  .00001614  00000-0  31745-4 0  9993"
+    @line2 "2 25544  51.6414 295.8524 0003435 262.6267 204.2868 15.54005638121106"
+
+    setup do
+      {:ok, elements} = Sidereon.parse_tle(@line1, @line2)
+      {:ok, elements: elements}
+    end
+
+    test "a fit to a product is the fit to its samples", %{sp3: sp3} do
+      sampling = [window: {@t0, NaiveDateTime.add(@t0, 6 * 3600, :second)}, cadence_s: 900]
+
+      assert {:ok, %{time_scale: "GPST", degraded: nil, steps: steps}} =
+               ReducedOrbit.sample_source({sp3, @sat}, sampling)
+
+      assert length(steps) == 25
+      samples = for %{epoch: epoch, position: {_, _, _} = position, error: nil} <- steps, do: {epoch, position}
+
+      assert {:ok, from_samples} = ReducedOrbit.fit(samples, time_scale: "GPST")
+      assert {:ok, from_source} = ReducedOrbit.fit_source({sp3, @sat}, sampling)
+      assert from_source.fit.source == "sp3"
+      assert from_source.fit.requested == 25
+      assert %{from_source | fit: nil} == %{from_samples | fit: nil}
+      assert from_source.fit.rms_m == from_samples.fit.rms_m
+
+      assert {:ok, drift} = ReducedOrbit.drift(from_samples, samples, threshold_m: 1.0)
+      assert ReducedOrbit.drift_source(from_samples, {sp3, @sat}, [threshold_m: 1.0] ++ sampling) == {:ok, drift}
+    end
+
+    test "an element set is a source in UTC", %{elements: elements, samples: samples} do
+      sampling = [window: {~N[2018-07-03 20:00:00], ~N[2018-07-03 21:00:00]}, cadence_s: 300]
+      assert {:ok, model} = ReducedOrbit.fit_source(elements, sampling)
+      assert model.time_scale == "UTC"
+      assert {:ok, %{used: 13, degraded: nil}} = ReducedOrbit.drift_source(model, elements, sampling)
+
+      # The epochs of the model are GPS time, those of the element set UTC.
+      {:ok, gps} = ReducedOrbit.fit(samples, time_scale: "GPST")
+
+      assert ReducedOrbit.drift_source(gps, elements, sampling) ==
+               {:error, {:time_scale_mismatch, "GPST", "UTC"}}
+    end
+
+    test "a step without a position is named and ends a fit", %{sp3: sp3} do
+      sampling = [window: {@t0, NaiveDateTime.add(@t0, 5400, :second)}, cadence_s: 900]
+      assert {:ok, %{steps: steps}} = ReducedOrbit.sample_source({sp3, "G99"}, sampling)
+      assert Enum.all?(steps, &match?(%{position: nil, error: {:no_position, _}}, &1))
+      assert ReducedOrbit.fit_source({sp3, "G99"}, sampling) == {:error, {:too_few_samples, 0, 4}}
+
+      # The window ends after the product.
+      beyond = [
+        window: {NaiveDateTime.add(@t0, 85_500, :second), NaiveDateTime.add(@t0, 97_200, :second)},
+        cadence_s: 900
+      ]
+
+      assert {:error, {:invalid_input, "source", _reason}} = ReducedOrbit.fit_source({sp3, @sat}, beyond)
+    end
+
+    test "the window, the step and the limit are checked", %{sp3: sp3} do
+      window = {@t0, NaiveDateTime.add(@t0, 5400, :second)}
+      source = {sp3, @sat}
+      assert ReducedOrbit.fit_source(source, cadence_s: 900) == {:error, {:missing_field, :window}}
+      assert ReducedOrbit.fit_source(source, window: window) == {:error, {:missing_field, :cadence_s}}
+
+      assert ReducedOrbit.fit_source(source, window: window, cadence_s: 900, max_steps: 0) ==
+               {:error, {:invalid_option, :max_steps}}
+
+      assert {:error, :invalid_cadence} =
+               ReducedOrbit.fit_source(source, window: window, cadence_s: 900, max_steps: 5)
+
+      assert ReducedOrbit.fit_source(source, window: window, cadence_s: 900, opsmode: :afspc) ==
+               {:error, {:unsupported_option, :opsmode}}
+
+      assert ReducedOrbit.fit_source(:nothing, window: window, cadence_s: 900) == {:error, :invalid_source}
+    end
+
+    test "the relaxed rule works outside the table of UT1 and names the side" do
+      # The positions of a circle in the inertial frame would need the table; any
+      # samples in a plane show the rule.
+      samples =
+        for k <- 0..5 do
+          angle = k * 0.3
+
+          {NaiveDateTime.add(~N[1900-01-01 00:00:00], k * 300, :second),
+           {7.0e6 * :math.cos(angle), 5.0e6 * :math.sin(angle), 4.9e6 * :math.sin(angle)}}
+        end
+
+      assert {:error, {:ut1_outside_coverage, :before_coverage}} = ReducedOrbit.fit(samples, time_scale: "TDB")
+
+      assert {:ok, %{fit: %{degraded: :before_coverage}} = model} =
+               ReducedOrbit.fit(samples, time_scale: "TDB", validity: :permissive)
+
+      assert {:error, {:ut1_outside_coverage, :before_coverage}} = ReducedOrbit.position(model, model.epoch)
+
+      assert {:ok, %{degraded: :before_coverage}} =
+               ReducedOrbit.position(model, model.epoch, validity: :permissive)
+
+      assert {:ok, %{degraded: :before_coverage}} = ReducedOrbit.drift(model, samples, validity: :permissive)
+      assert ReducedOrbit.fit(samples, validity: :lenient) == {:error, {:invalid_option, :validity}}
+    end
+  end
+
   defp assert_fit(model, expected) do
     elements = ReducedOrbit.elements(model)
 

@@ -40,6 +40,7 @@ defmodule Sidereon.Format.TLE do
   alias Sidereon.NIF
   alias Sidereon.NifCall
   alias Sidereon.UtcDateTime
+  alias Sidereon.Validation.Numbers
 
   require Logger
 
@@ -266,6 +267,42 @@ defmodule Sidereon.Format.TLE do
         raise ArgumentError, "could not encode TLE: #{inspect(reason)}"
     end
   end
+
+  @doc """
+  The five characters of a catalog number in an element set.
+
+  Numbers up to 99999 are five digits, and those up to 339999 a letter and four digits
+  (Alpha-5). A larger number returns `{:error, {:catalog_number_out_of_range, number}}`.
+
+  ## Examples
+
+      iex> Sidereon.Format.TLE.encode_catalog_number(5)
+      {:ok, "00005"}
+      iex> Sidereon.Format.TLE.encode_catalog_number(270_321)
+      {:ok, "T0321"}
+
+  """
+  @spec encode_catalog_number(non_neg_integer()) :: {:ok, String.t()} | {:error, term()}
+  def encode_catalog_number(catalog_number) do
+    with {:ok, number} <-
+           Numbers.integer(catalog_number, :u32, on_error: fn _ -> {:catalog_number_out_of_range, catalog_number} end),
+         do: NIF.tle_encode_catalog_number(number)
+  end
+
+  @doc """
+  The catalog number that the five characters of an element set state.
+
+  Reads up to five digits, or a letter and four digits (Alpha-5), whose letters leave out
+  `I` and `O`. Other text returns `{:error, {:invalid_catalog_number, text, reason}}`.
+
+  ## Examples
+
+      iex> Sidereon.Format.TLE.decode_catalog_number("T0321")
+      {:ok, 270_321}
+
+  """
+  @spec decode_catalog_number(String.t()) :: {:ok, non_neg_integer()} | {:error, term()}
+  def decode_catalog_number(field) when is_binary(field), do: NIF.tle_decode_catalog_number(field)
 
   # -- Parse: marshal the core result into the public struct --
 

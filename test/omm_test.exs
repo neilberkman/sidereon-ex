@@ -333,6 +333,26 @@ defmodule Sidereon.OMMTest do
       assert second == first
     end
 
+    test "several records are written as one JSON array or one CSV table" do
+      omms =
+        for id <- ["25544", "28884"] do
+          {:ok, omm} = OMM.parse_json(core_omm_fixture(id, "json"))
+          omm
+        end
+
+      assert {:ok, json} = OMM.encode_json_array(omms)
+      assert OMM.parse_json_array(json) == {:ok, omms, []}
+
+      assert {:ok, csv} = OMM.encode_csv(omms)
+      assert [_header, _first, _second] = String.split(csv, ["\r\n", "\n"], trim: true)
+
+      {:ok, commented} = OMM.parse_kvn(@full_kvn)
+      assert {:error, _reason} = OMM.encode_json_array([commented])
+      assert {:error, _reason} = OMM.encode_csv([commented])
+      assert {:ok, _json} = OMM.encode_json_array_discarding_comments([commented])
+      assert {:ok, _csv} = OMM.encode_csv_discarding_comments([commented])
+    end
+
     test "parse_json/1 refuses a document holding several records" do
       [record] = core_omm_fixture("28884", "json") |> Jason.decode!()
       assert {:error, {:multiple_messages, 2}} = OMM.parse_json(Jason.encode!([record, record]))

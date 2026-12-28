@@ -254,14 +254,14 @@ defmodule Sidereon.CoordinatesTest do
     end
 
     test "the NIF rejects an out-of-range epoch even for empty datetimes" do
-      assert {:error, :invalid_input} = Sidereon.NIF.ground_track(uninitializable_nif_map(), [], :afspc)
+      assert {:error, :invalid_input} = Sidereon.NIF.ground_track(uninitializable_nif_map(), [], :afspc, "strict")
     end
 
     test "the NIF rejects an out-of-range epoch for non-empty datetimes" do
       tuples = [{{2024, 1, 1}, {12, 0, 0, 0}}]
 
       assert {:error, :invalid_input} =
-               Sidereon.NIF.ground_track(uninitializable_nif_map(), tuples, :afspc)
+               Sidereon.NIF.ground_track(uninitializable_nif_map(), tuples, :afspc, "strict")
     end
 
     test "returns {:invalid_field, :datetimes, value} for a non-DateTime entry" do
@@ -270,6 +270,24 @@ defmodule Sidereon.CoordinatesTest do
 
       assert {:error, {:invalid_field, :datetimes, :not_a_datetime}} =
                Sidereon.ground_track(tle, times)
+    end
+
+    @navstar_line1 "1 24876U 97035A   26167.20443871 -.00000012  00000+0  00000+0 0  9994"
+    @navstar_line2 "2 24876  55.9944  98.6138 0102442  56.9091 304.0464  2.00563771211931"
+
+    test "ground_track_with_validity/3 names the side outside the table of UT1" do
+      {:ok, tle} = Sidereon.parse_tle(@iss_line1, @iss_line2)
+      {:ok, navstar} = Sidereon.parse_tle(@navstar_line1, @navstar_line2)
+      inside = [~U[2024-01-01 12:00:00Z]]
+      outside = [~U[2045-01-01 00:00:00Z]]
+      {:ok, track} = Sidereon.ground_track(tle, inside)
+      assert Sidereon.ground_track_with_validity(tle, inside) == {:ok, %{ground_track: track, degraded: nil}}
+
+      assert Sidereon.ground_track_with_validity(navstar, outside) ==
+               {:error, {:frame_transform, {:ut1_outside_coverage, :after_coverage}}}
+
+      assert {:ok, %{ground_track: [_], degraded: :after_coverage}} =
+               Sidereon.ground_track_with_validity(navstar, outside, validity: :permissive)
     end
   end
 

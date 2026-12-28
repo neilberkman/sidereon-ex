@@ -113,26 +113,6 @@ pub(crate) fn split_of_instant(instant: Instant) -> Result<JulianDateSplit, Time
     }
 }
 
-/// An instant from calendar fields whose second comes with whole microseconds.
-/// `None` is a date or time the calendar of `scale` does not have.
-pub(crate) fn instant_from_civil_microseconds(
-    scale: TimeScale,
-    (year, month, day): (i32, i32, i32),
-    (hour, minute, second, microsecond): (i32, i32, i32, i32),
-) -> Option<Instant> {
-    let field = |value: i32| u8::try_from(value).ok();
-    instant_from_calendar(
-        scale,
-        year,
-        field(month)?,
-        field(day)?,
-        field(hour)?,
-        field(minute)?,
-        f64::from(second) + f64::from(microsecond) / 1.0e6,
-    )
-    .ok()
-}
-
 /// `{{y, m, d}, {h, min, s, us}}`, the calendar fields of the host's date types.
 type CalendarTerm = ((i32, i32, i32), (i32, i32, i32, i32));
 

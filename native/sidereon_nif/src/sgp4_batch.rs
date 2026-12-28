@@ -10,9 +10,10 @@
 
 use crate::propagation::{elements_from_map, opsmode_from_term};
 use rustler::{Atom, Encoder, Env, NifResult, ResourceArc, Term};
+use sidereon_core::astro::passes::{propagate_teme_batch_parallel, propagate_teme_batch_serial};
 use sidereon_core::astro::sgp4::{
     propagate_batch, propagate_batch_parallel, DecayLatch, DecayLatchedError, Error as Sgp4Error,
-    MinutesSinceEpoch, OpsMode, Prediction, Satellite,
+    JulianDate, MinutesSinceEpoch, OpsMode, Prediction, Satellite,
 };
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -183,13 +184,84 @@ fn sgp4_decay_latch_clear(latch: ResourceArc<DecayLatchResource>) -> Atom {
     atoms::ok()
 }
 
+/// A time of a latched propagation: minutes since the epoch of the elements, or
+/// a UTC Julian date `{whole, fraction}`.
+#[derive(rustler::NifUntaggedEnum)]
+enum LatchedTime {
+    Minutes(f64),
+    JulianDate((f64, f64)),
+}
+
+/// The Julian date `{whole, fraction}` of a UTC instant as SGP4 takes it.
+#[rustler::nif]
+fn sgp4_julian_date(unix_microseconds: i64) -> (f64, f64) {
+    let jd = JulianDate::from_unix_microseconds(unix_microseconds);
+    (jd.0, jd.1)
+}
+
+/// Propagate one satellite to UTC Julian dates `{whole, fraction}`. The first
+/// one that SGP4 refuses ends the call.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn sgp4_propagate_jd<'a>(
+    env: Env<'a>,
+    tle_map: Term<'a>,
+    dates: Vec<(f64, f64)>,
+    opsmode: Term<'a>,
+) -> NifResult<Term<'a>> {
+    let opsmode = opsmode_from_term(env, opsmode)?;
+    let elements = elements_from_map(env, tle_map)?;
+    let satellite = match Satellite::from_elements_with_opsmode(&elements, opsmode) {
+        Ok(satellite) => satellite,
+        Err(e) => return Ok((atoms::error(), format!("SGP4 init: {e}")).encode(env)),
+    };
+    let states: Result<Vec<_>, _> = dates
+        .into_iter()
+        .map(|jd| {
+            satellite
+                .propagate_jd(JulianDate(jd.0, jd.1))
+                .map(encode_prediction)
+        })
+        .collect();
+    Ok(match states {
+        Ok(states) => (atoms::ok(), states).encode(env),
+        Err(e) => (atoms::error(), format!("SGP4 propagate: {e}")).encode(env),
+    })
+}
+
+/// Propagate every satellite to the same UTC instants, serially or on several
+/// threads with the same results.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn sgp4_propagate_utc_batch<'a>(
+    env: Env<'a>,
+    tle_maps: Vec<Term<'a>>,
+    datetimes: Vec<Term<'a>>,
+    opsmode: Term<'a>,
+    parallel: bool,
+) -> NifResult<Term<'a>> {
+    let satellites = match satellites_from_maps(env, tle_maps, opsmode) {
+        Ok(satellites) => satellites,
+        Err(error_term) => return Ok(error_term),
+    };
+    let instants = datetimes
+        .into_iter()
+        .map(crate::passes::instant_from_datetime_tuple)
+        .collect::<NifResult<Vec<_>>>()?;
+    let arcs = if parallel {
+        propagate_teme_batch_parallel(&satellites, &instants)
+    } else {
+        propagate_teme_batch_serial(&satellites, &instants)
+    };
+    let encoded: Vec<Term<'a>> = arcs.into_iter().map(|arc| encode_arc(env, arc)).collect();
+    Ok((atoms::ok(), encoded).encode(env))
+}
+
 /// Propagate one satellite through a decay latch across a time sequence. Without a latch
 /// of the caller the sequence has one of its own.
 #[rustler::nif(schedule = "DirtyCpu")]
 fn sgp4_propagate_with_decay_latch<'a>(
     env: Env<'a>,
     tle_map: Term<'a>,
-    times_minutes: Vec<f64>,
+    times: Vec<LatchedTime>,
     opsmode: Term<'a>,
     latch: Option<ResourceArc<DecayLatchResource>>,
 ) -> NifResult<Term<'a>> {
@@ -200,9 +272,16 @@ fn sgp4_propagate_with_decay_latch<'a>(
     let mut own = DecayLatch::new();
     let mut kept = latch.as_ref().map(|latch| latch.lock());
     let latch = kept.as_deref_mut().unwrap_or(&mut own);
-    let states: Vec<Term<'a>> = times_minutes
+    let states: Vec<Term<'a>> = times
         .into_iter()
-        .map(|minutes| satellite.propagate_with_decay_latch(MinutesSinceEpoch(minutes), latch))
+        .map(|time| match time {
+            LatchedTime::Minutes(minutes) => {
+                satellite.propagate_with_decay_latch(MinutesSinceEpoch(minutes), latch)
+            }
+            LatchedTime::JulianDate(jd) => {
+                satellite.propagate_jd_with_decay_latch(JulianDate(jd.0, jd.1), latch)
+            }
+        })
         .map(|result| encode_latched_result(env, result))
         .collect();
     Ok((atoms::ok(), states).encode(env))

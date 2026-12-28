@@ -295,20 +295,25 @@ fn coverage_look_angles<'a>(
     )
 }
 
-/// Detailed additive variant that retains one row per input satellite and
-/// returns complete typed errors for failed SGP4 initialization or cells.
+/// One row per input satellite with complete typed errors for failed SGP4
+/// initialization or cells, and the departure of the epoch from the UT1 table:
+/// `{rows, degraded}`.
 #[rustler::nif(schedule = "DirtyCpu")]
 fn coverage_look_angles_detailed<'a>(
     env: Env<'a>,
     tle_maps: Vec<Term<'a>>,
     stations: Vec<StationTerm>,
     datetime: Term<'a>,
-) -> NifResult<Vec<Vec<Term<'a>>>> {
+    opsmode: Term<'a>,
+    validity: String,
+) -> NifResult<(Vec<Vec<Term<'a>>>, Option<Atom>)> {
+    let opsmode = crate::propagation::opsmode_from_term(env, opsmode)?;
+    let validity = crate::ppp_corrections::validity_mode(&validity)?;
     let mut satellite_results = Vec::with_capacity(tle_maps.len());
     let mut satellites = Vec::with_capacity(tle_maps.len());
     for tle_map in tle_maps {
         let elements = elements_from_map(env, tle_map)?;
-        match Satellite::from_elements_with_opsmode(&elements, OpsMode::default()) {
+        match Satellite::from_elements_with_opsmode(&elements, opsmode) {
             Ok(satellite) => {
                 satellites.push(satellite);
                 satellite_results.push(Ok(()));
@@ -327,8 +332,9 @@ fn coverage_look_angles_detailed<'a>(
         }
     }
     let datetime = instant_from_datetime_tuple(datetime)?;
-    let successful_rows = core_coverage::look_angles_batch(&satellites, &stations, datetime);
-    let mut successful_rows = successful_rows.into_iter();
+    let grid =
+        core_coverage::look_angles_batch_with_validity(&satellites, &stations, datetime, validity);
+    let mut successful_rows = grid.value.into_iter();
     let mut rows = Vec::with_capacity(satellite_results.len());
     for satellite_result in satellite_results {
         let row = match satellite_result {
@@ -357,5 +363,5 @@ fn coverage_look_angles_detailed<'a>(
         };
         rows.push(row);
     }
-    Ok(rows)
+    Ok((rows, grid.degraded.map(crate::errors::degrade_reason_atom)))
 }

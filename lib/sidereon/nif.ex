@@ -135,8 +135,6 @@ defmodule Sidereon.NIF do
     end
   end
 
-  def propagate_with_elements(_tle_map, _datetime_tuple), do: :erlang.nif_error(:nif_not_loaded)
-
   def propagate_relative(_initial, _dt_seconds, _options), do: :erlang.nif_error(:nif_not_loaded)
 
   def predict_passes(
@@ -176,18 +174,7 @@ defmodule Sidereon.NIF do
         _validity
       ), do: :erlang.nif_error(:nif_not_loaded)
 
-  def ground_track(_tle_map, _datetimes, _opsmode), do: :erlang.nif_error(:nif_not_loaded)
-
-  def constellation_look_angle_arcs(
-        _tle_maps,
-        _station_latitude_deg,
-        _station_longitude_deg,
-        _station_altitude_m,
-        _datetimes,
-        _opsmode
-      ), do: :erlang.nif_error(:nif_not_loaded)
-
-  def constellation_ground_tracks(_tle_maps, _datetimes, _opsmode), do: :erlang.nif_error(:nif_not_loaded)
+  def ground_track(_tle_map, _datetimes, _opsmode, _validity), do: :erlang.nif_error(:nif_not_loaded)
 
   def constellation_look_angle_arcs_detailed(
         _tle_maps,
@@ -195,10 +182,12 @@ defmodule Sidereon.NIF do
         _station_longitude_deg,
         _station_altitude_m,
         _datetimes,
-        _opsmode
+        _opsmode,
+        _validity
       ), do: :erlang.nif_error(:nif_not_loaded)
 
-  def constellation_ground_tracks_detailed(_tle_maps, _datetimes, _opsmode), do: :erlang.nif_error(:nif_not_loaded)
+  def constellation_ground_tracks_detailed(_tle_maps, _datetimes, _opsmode, _validity),
+    do: :erlang.nif_error(:nif_not_loaded)
 
   def constellation_passes_detailed(
         _tle_maps,
@@ -309,6 +298,8 @@ defmodule Sidereon.NIF do
   def omm_encode_json(_fields), do: :erlang.nif_error(:nif_not_loaded)
 
   def omm_encode_json_discarding_comments(_fields), do: :erlang.nif_error(:nif_not_loaded)
+
+  def omm_encode_array(_records, _format, _discard_comments), do: :erlang.nif_error(:nif_not_loaded)
 
   def oem_parse_kvn(_text), do: :erlang.nif_error(:nif_not_loaded)
 
@@ -656,7 +647,8 @@ defmodule Sidereon.NIF do
 
   def coverage_look_angles(_tle_maps, _stations, _datetime_tuple), do: :erlang.nif_error(:nif_not_loaded)
 
-  def coverage_look_angles_detailed(_tle_maps, _stations, _datetime_tuple), do: :erlang.nif_error(:nif_not_loaded)
+  def coverage_look_angles_detailed(_tle_maps, _stations, _datetime_tuple, _opsmode, _validity),
+    do: :erlang.nif_error(:nif_not_loaded)
 
   def teme_to_gcrs(_x, _y, _z, _vx, _vy, _vz, _datetime, _skyfield_compat), do: :erlang.nif_error(:nif_not_loaded)
 
@@ -939,6 +931,43 @@ defmodule Sidereon.NIF do
         _coarse_step_seconds,
         _time_tolerance_seconds
       ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def tca_collision_probability(
+        _candidate,
+        _hard_body_radius_km,
+        _method,
+        _primary_covariance_km2,
+        _secondary_covariance_km2
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def tca_collision_probability_propagated(_candidate, _primary, _secondary, _hard_body_radius_km, _method, _transport),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def tca_find_conjunctions_propagated(
+        _primary,
+        _secondary,
+        _window,
+        _finder,
+        _hard_body_radius_km,
+        _method,
+        _transport
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def tca_screen_conjunctions_propagated(
+        _primary,
+        _secondaries,
+        _window,
+        _miss_distance_threshold_km,
+        _finder,
+        _hard_body_radius_km,
+        _method,
+        _transport,
+        _parallel
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def tca_screen_positions(_positions_km, _miss_threshold_km), do: :erlang.nif_error(:nif_not_loaded)
+
+  def tca_screen_states(_objects, _miss_threshold_km, _pc_threshold, _method), do: :erlang.nif_error(:nif_not_loaded)
 
   def tca_screen_candidates(
         _primary_line1,
@@ -2124,9 +2153,9 @@ defmodule Sidereon.NIF do
 
   def fusion_velocity_match_outage(_states, _first_good_fix, _config), do: :erlang.nif_error(:nif_not_loaded)
 
-  def reduced_orbit_fit(_samples, _scale, _model), do: :erlang.nif_error(:nif_not_loaded)
+  def reduced_orbit_fit(_samples, _scale, _model, _validity), do: :erlang.nif_error(:nif_not_loaded)
 
-  def reduced_orbit_piecewise_fit(_samples, _scale, _model, _window_start, _window_end, _segment_s),
+  def reduced_orbit_piecewise_fit(_samples, _scale, _model, _window_start, _window_end, _segment_s, _validity),
     do: :erlang.nif_error(:nif_not_loaded)
 
   def ils_max_lambda_search_iterations, do: :erlang.nif_error(:nif_not_loaded)
@@ -2241,14 +2270,25 @@ defmodule Sidereon.NIF do
 
   def rtk_rinex_dual_frequency_arc_unresolved_carriers(_handle), do: :erlang.nif_error(:nif_not_loaded)
 
-  def reduced_orbit_position(_epoch, _scale, _elements, _query, _frame), do: :erlang.nif_error(:nif_not_loaded)
-
-  def reduced_orbit_position_velocity(_epoch, _scale, _elements, _query, _frame), do: :erlang.nif_error(:nif_not_loaded)
-
-  def reduced_orbit_drift(_epoch, _scale, _elements, _truth, _threshold_m), do: :erlang.nif_error(:nif_not_loaded)
-
-  def reduced_orbit_piecewise_position(_window_start, _window_end, _segment_s, _segments, _scale, _query, _frame),
+  def reduced_orbit_position(_epoch, _scale, _elements, _query, _frame, _validity),
     do: :erlang.nif_error(:nif_not_loaded)
+
+  def reduced_orbit_position_velocity(_epoch, _scale, _elements, _query, _frame, _validity),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def reduced_orbit_drift(_epoch, _scale, _elements, _truth, _threshold_m, _validity),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def reduced_orbit_piecewise_position(
+        _window_start,
+        _window_end,
+        _segment_s,
+        _segments,
+        _scale,
+        _query,
+        _frame,
+        _validity
+      ), do: :erlang.nif_error(:nif_not_loaded)
 
   def reduced_orbit_piecewise_select_segment(_window_start, _window_end, _segment_s, _segments, _query),
     do: :erlang.nif_error(:nif_not_loaded)
@@ -2260,11 +2300,43 @@ defmodule Sidereon.NIF do
         _segments,
         _scale,
         _query,
-        _frame
+        _frame,
+        _validity
       ), do: :erlang.nif_error(:nif_not_loaded)
 
-  def reduced_orbit_piecewise_drift(_window_start, _window_end, _segment_s, _segments, _scale, _truth, _threshold_m),
+  def reduced_orbit_piecewise_drift(
+        _window_start,
+        _window_end,
+        _segment_s,
+        _segments,
+        _scale,
+        _truth,
+        _threshold_m,
+        _validity
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def reduced_orbit_source_time_scale(_source), do: :erlang.nif_error(:nif_not_loaded)
+
+  def reduced_orbit_fit_source(_source, _sampling, _model, _validity), do: :erlang.nif_error(:nif_not_loaded)
+
+  def reduced_orbit_piecewise_fit_source(_source, _sampling, _model, _segment_s, _validity),
     do: :erlang.nif_error(:nif_not_loaded)
+
+  def reduced_orbit_drift_source(_epoch, _elements, _source, _sampling, _threshold_m, _validity),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  def reduced_orbit_piecewise_drift_source(
+        _window_start,
+        _window_end,
+        _segment_s,
+        _segments,
+        _source,
+        _sampling,
+        _threshold_m,
+        _validity
+      ), do: :erlang.nif_error(:nif_not_loaded)
+
+  def reduced_orbit_sample_source(_source, _sampling, _validity), do: :erlang.nif_error(:nif_not_loaded)
 
   # Position solves. `inputs` is the map of `Sidereon.GNSS.Positioning.Inputs`.
   def spp_solve(_source, _inputs, _geodetic, _limits, _seeds, _recipe), do: :erlang.nif_error(:nif_not_loaded)
@@ -3186,8 +3258,17 @@ defmodule Sidereon.NIF do
 
   def sgp4_propagate_batch_parallel(_tle_maps, _times_minutes, _opsmode), do: :erlang.nif_error(:nif_not_loaded)
 
-  def sgp4_propagate_with_decay_latch(_tle_map, _times_minutes, _opsmode, _latch),
-    do: :erlang.nif_error(:nif_not_loaded)
+  def sgp4_propagate_with_decay_latch(_tle_map, _times, _opsmode, _latch), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sgp4_julian_date(_unix_microseconds), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sgp4_propagate_jd(_tle_map, _dates, _opsmode), do: :erlang.nif_error(:nif_not_loaded)
+
+  def sgp4_propagate_utc_batch(_tle_maps, _datetimes, _opsmode, _parallel), do: :erlang.nif_error(:nif_not_loaded)
+
+  def tle_encode_catalog_number(_catalog_number), do: :erlang.nif_error(:nif_not_loaded)
+
+  def tle_decode_catalog_number(_field), do: :erlang.nif_error(:nif_not_loaded)
 
   def sgp4_decay_latch_new, do: :erlang.nif_error(:nif_not_loaded)
   def sgp4_decay_latch_first_failing_minutes(_latch), do: :erlang.nif_error(:nif_not_loaded)
@@ -4755,17 +4836,6 @@ defmodule Sidereon.NIF do
         _min_elevation_deg,
         _coarse_step_seconds,
         _time_tolerance_seconds,
-        _opsmode,
-        _validity,
-        _parallel
-      ), do: :erlang.nif_error(:nif_not_loaded)
-
-  def constellation_look_angle_arcs_at_instants(
-        _tle_maps,
-        _station_latitude_deg,
-        _station_longitude_deg,
-        _station_altitude_m,
-        _instants,
         _opsmode,
         _validity,
         _parallel

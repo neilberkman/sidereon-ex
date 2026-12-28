@@ -3,7 +3,7 @@
 
 use crate::errors;
 use rustler::Error;
-use rustler::{Encoder, Env, NifResult, Term};
+use rustler::{Env, NifResult, Term};
 use sidereon_core::astro::forces::{
     EarthRadiationPressure, SchwarzschildRelativity, SolarRadiationPressure,
     SolidEarthPoleTideGravity, SolidEarthTideGravity, SphericalHarmonicGravityConfig,
@@ -11,35 +11,10 @@ use sidereon_core::astro::forces::{
 };
 use sidereon_core::astro::frames::TdbEarthOrientationProvider;
 use sidereon_core::astro::propagator::{ForceModelComponents, ForceModelKind, PropagationContext};
-use sidereon_core::astro::sgp4::{ElementSet, JulianDate, OpsMode, Satellite};
-use sidereon_core::astro::time::{TimeScale, ValidityMode};
+use sidereon_core::astro::sgp4::{ElementSet, OpsMode};
+use sidereon_core::astro::time::ValidityMode;
 use sidereon_core::astro::tle::{TleElements, TleError};
 use std::sync::Arc;
-
-type DateTuple = (i32, i32, i32);
-type TimeTuple = (i32, i32, i32, i32);
-struct DatetimeComponents {
-    year: i32,
-    month: i32,
-    day: i32,
-    hour: i32,
-    minute: i32,
-    second: i32,
-    microsecond: i32,
-}
-
-fn parse_datetime_tuple(term: Term) -> NifResult<DatetimeComponents> {
-    let ((y, m, d), (h, min, s, us)): (DateTuple, TimeTuple) = term.decode()?;
-    Ok(DatetimeComponents {
-        year: y,
-        month: m,
-        day: d,
-        hour: h,
-        minute: min,
-        second: s,
-        microsecond: us,
-    })
-}
 
 pub(crate) fn get_map_val<'a, T: rustler::Decoder<'a>>(
     env: Env<'a>,
@@ -625,54 +600,4 @@ pub(crate) fn checked_elements_from_map<'a>(
     element_set.mean_motion_dot = mean_motion_dot;
     element_set.mean_motion_double_dot = mean_motion_double_dot;
     Ok(element_set)
-}
-
-pub(crate) fn propagate_with_elements_impl<'a>(
-    env: Env<'a>,
-    tle_map: Term<'a>,
-    datetime_tuple: Term<'a>,
-) -> NifResult<Term<'a>> {
-    let ok = rustler::types::atom::Atom::from_str(env, "ok")?;
-    let error = rustler::types::atom::Atom::from_str(env, "error")?;
-
-    let elements = elements_from_map(env, tle_map)?;
-
-    let dt = parse_datetime_tuple(datetime_tuple)?;
-
-    let satellite = match Satellite::from_elements_with_opsmode(&elements, OpsMode::default()) {
-        Ok(s) => s,
-        Err(e) => return Ok((error, format!("SGP4 init: {e}")).encode(env)),
-    };
-
-    // Compute the target Julian Date from the supplied UTC components and let
-    // Satellite::propagate_jd subtract the satrec's *cached* exact epoch
-    // internally. This avoids any precision drift that would otherwise come
-    // from computing the epoch JD a second time on this side.
-    let target_jd = match utc_components_to_jd_split(&dt) {
-        Some(jd) => jd,
-        None => return Ok((error, "invalid datetime").encode(env)),
-    };
-
-    match satellite.propagate_jd(target_jd) {
-        Ok(pred) => {
-            let pos = (pred.position[0], pred.position[1], pred.position[2]);
-            let vel = (pred.velocity[0], pred.velocity[1], pred.velocity[2]);
-            Ok((ok, (pos, vel)).encode(env))
-        }
-        Err(e) => Ok((error, format!("SGP4 propagate: {e}")).encode(env)),
-    }
-}
-
-/// Build a split-form Julian date `(jd_whole, jd_fraction)` from a UTC calendar
-/// tuple.
-///
-/// A date or time the UTC calendar does not have is refused.
-fn utc_components_to_jd_split(dt: &DatetimeComponents) -> Option<JulianDate> {
-    let split = crate::time::instant_from_civil_microseconds(
-        TimeScale::Utc,
-        (dt.year, dt.month, dt.day),
-        (dt.hour, dt.minute, dt.second, dt.microsecond),
-    )?
-    .julian_date()?;
-    Some(JulianDate(split.jd_whole, split.fraction))
 }

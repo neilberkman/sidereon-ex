@@ -10,6 +10,7 @@ defmodule Sidereon.Propagator do
   alias __MODULE__.DenseOutput
   alias __MODULE__.IntegratorOptions
   alias __MODULE__.PropagationResult
+  alias Sidereon.Covariance
   alias Sidereon.Drag.Parameters
   alias Sidereon.Forces
   alias Sidereon.Forces.EarthRadiationPressure
@@ -227,14 +228,15 @@ defmodule Sidereon.Propagator do
   defp covariance_options(opts, forces) do
     defaults = NIF.integration_defaults()
 
-    with {:ok, settings} <- IntegratorOptions.with_stated(defaults, opts) do
+    with {:ok, settings} <- IntegratorOptions.with_stated(defaults, opts),
+         {:ok, noise} <- Covariance.process_noise_term(Keyword.get(opts, :process_noise, :none)) do
       {:ok,
        settings
        |> Map.delete(:method)
        |> Map.merge(%{
          input_frame: frame(Keyword.get(opts, :input_frame, :inertial)),
          output_frame: frame(Keyword.get(opts, :output_frame, :inertial)),
-         process_noise: process_noise(Keyword.get(opts, :process_noise, :none)),
+         process_noise: noise,
          forces: forces,
          integrator: Keyword.get(opts, :integrator, defaults.method) |> to_string()
        })}
@@ -245,26 +247,6 @@ defmodule Sidereon.Propagator do
   defp frame(:inertial), do: "inertial"
   defp frame(:rtn), do: "rtn"
   defp frame(value) when is_binary(value), do: value
-
-  defp process_noise(:none) do
-    %{
-      kind: "none",
-      q_radial_km2_s3: nil,
-      q_transverse_km2_s3: nil,
-      q_normal_km2_s3: nil
-    }
-  end
-
-  defp process_noise({:rtn_acceleration_psd, radial, transverse, normal}) do
-    %{
-      kind: "rtn_acceleration_psd",
-      q_radial_km2_s3: radial / 1.0,
-      q_transverse_km2_s3: transverse / 1.0,
-      q_normal_km2_s3: normal / 1.0
-    }
-  end
-
-  defp process_noise(%{kind: _} = noise), do: noise
 
   @doc false
   @spec force_token(term()) :: String.t()
@@ -620,14 +602,18 @@ defmodule Sidereon.Propagator do
     end
   end
 
-  defp force_tokens(opts) do
-    case Keyword.get(opts, :forces, [:twobody]) do
-      forces when is_list(forces) -> {:ok, Enum.map(forces, &force_token/1)}
-      _other -> {:error, {:invalid_option, :forces}}
-    end
+  defp force_tokens(opts), do: opts |> Keyword.get(:forces, [:twobody]) |> force_option_tokens()
+
+  # The native tokens of a stated `:forces`.
+  @doc false
+  @spec force_option_tokens(term()) :: {:ok, [String.t()]} | {:error, {:invalid_option, :forces}}
+  def force_option_tokens(forces) when is_list(forces) do
+    {:ok, Enum.map(forces, &force_token/1)}
   rescue
     _ in [ArgumentError, ArithmeticError, Protocol.UndefinedError] -> {:error, {:invalid_option, :forces}}
   end
+
+  def force_option_tokens(_other), do: {:error, {:invalid_option, :forces}}
 
   @doc false
   @spec native_force_tokens(term()) :: {:ok, [String.t()]} | {:error, Forces.PropagationError.t()}

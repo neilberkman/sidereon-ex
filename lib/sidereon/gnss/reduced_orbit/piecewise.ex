@@ -47,6 +47,7 @@ defmodule Sidereon.GNSS.ReducedOrbit.Piecewise do
   alias Sidereon.GNSS.Core.Native
   alias Sidereon.GNSS.Core.Validation
   alias Sidereon.GNSS.ReducedOrbit
+  alias Sidereon.GNSS.ReducedOrbit.Native, as: Terms
   alias Sidereon.NIF
 
   defstruct version: 1,
@@ -55,7 +56,8 @@ defmodule Sidereon.GNSS.ReducedOrbit.Piecewise do
             time_scale: "UTC",
             window: nil,
             segment_s: nil,
-            segments: []
+            segments: [],
+            degraded: nil
 
   @type epoch :: ReducedOrbit.epoch()
   @type segment :: %{t0: NaiveDateTime.t(), t1: NaiveDateTime.t(), model: ReducedOrbit.t()}
@@ -67,7 +69,8 @@ defmodule Sidereon.GNSS.ReducedOrbit.Piecewise do
           time_scale: String.t(),
           window: {NaiveDateTime.t(), NaiveDateTime.t()},
           segment_s: number(),
-          segments: [segment()]
+          segments: [segment()],
+          degraded: ReducedOrbit.degraded()
         }
 
   # The crate requires four samples to fit one segment; mirror that count for the
@@ -92,6 +95,8 @@ defmodule Sidereon.GNSS.ReducedOrbit.Piecewise do
       (non-positive → `:invalid_segment`)
     * `:model` - `:circular_secular` (**default**) or `:eccentric_secular`
     * `:time_scale` - the scale the sample epochs are in
+    * `:validity` - `:strict` (default) or `:permissive`, for samples outside the UT1
+      table. `:degraded` of the result has the side of the first one.
 
   Segments are contiguous (`seg_t1` of one is `seg_t0` of the next); the final
   segment may be shorter. A `:segment_s` at least the full span yields a single
@@ -107,12 +112,13 @@ defmodule Sidereon.GNSS.ReducedOrbit.Piecewise do
   `{:error, {:too_few_samples, 0, #{@min_samples}}}`.
   """
   @spec fit([{epoch(), {number(), number(), number()}}], keyword()) :: {:ok, t()} | {:error, term()}
-  @option_keys [:frame, :model, :segment_s, :time_scale, :window]
+  @option_keys [:frame, :model, :segment_s, :time_scale, :validity, :window]
   def fit(samples, opts \\ []) when is_list(samples) do
     with {:ok, {t0, t1}} <- Epoch.fetch_window(opts),
          {:ok, segment_s} <- validate_segment_s(Keyword.get(opts, :segment_s)),
-         {:ok, meta} <- sample_meta(samples, opts) do
-      run_fit(samples, meta, t0, t1, segment_s)
+         {:ok, validity} <- Terms.validity(opts),
+         {:ok, {model, scale}} <- sample_meta(opts) do
+      run_fit(samples, scale, Atom.to_string(model), {t0, t1}, segment_s, validity)
     end
   end
 
@@ -126,19 +132,13 @@ defmodule Sidereon.GNSS.ReducedOrbit.Piecewise do
 
   defp validate_segment_s(_), do: {:error, :invalid_segment}
 
-  defp sample_meta(samples, opts) when is_list(samples) do
+  defp sample_meta(opts) do
     scale_opt = Keyword.get(opts, :time_scale, "UTC")
 
-    with {:ok, model} <- valid_model(Keyword.get(opts, :model, :circular_secular)),
+    with {:ok, model} <- Terms.valid_model(Keyword.get(opts, :model, :circular_secular)),
          {:ok, scale} <- Validation.time_scale(scale_opt),
          :ecef <- Keyword.get(opts, :frame, :ecef) do
-      {:ok,
-       %{
-         source: "samples",
-         scale: scale,
-         cadence_s: nil,
-         model: model
-       }}
+      {:ok, {model, scale}}
     else
       {:error, _} = err -> err
       :error -> {:error, {:unsupported_time_scale, scale_opt}}
@@ -146,56 +146,20 @@ defmodule Sidereon.GNSS.ReducedOrbit.Piecewise do
     end
   end
 
-  defp run_fit(samples, meta, t0, t1, segment_s) do
-    tuples =
-      Enum.map(samples, fn {ep, {x, y, z}} ->
-        {Epoch.datetime_tuple(ep), x / 1.0, y / 1.0, z / 1.0}
-      end)
-
+  defp run_fit(samples, scale, model, {t0, t1} = window, segment_s, validity) do
     case Native.safe_nif(fn ->
            NIF.reduced_orbit_piecewise_fit(
-             tuples,
-             meta.scale,
-             Atom.to_string(meta.model),
+             Terms.sample_terms(samples),
+             scale,
+             model,
              Epoch.datetime_tuple(t0),
              Epoch.datetime_tuple(t1),
-             segment_s
+             segment_s,
+             validity
            )
          end) do
-      {:ok, coverage_end, used_segment_s, rows} ->
-        segments =
-          Enum.map(rows, fn {seg_t0, seg_t1, model_atom, epoch, elements, {rms, max, n_samples}} ->
-            seg_t0 = Epoch.to_naive!(seg_t0)
-            seg_t1 = Epoch.to_naive!(seg_t1)
-
-            fit_stats = %{
-              rms_m: rms,
-              max_m: max,
-              n_samples: n_samples,
-              requested: n_samples,
-              window: {seg_t0, seg_t1},
-              cadence_s: meta.cadence_s,
-              source: meta.source
-            }
-
-            {:ok, model} =
-              build_model(model_atom, Epoch.to_naive!(epoch), meta.scale, elements, fit_stats)
-
-            %{t0: seg_t0, t1: seg_t1, model: model}
-          end)
-
-        first = hd(segments)
-
-        {:ok,
-         %__MODULE__{
-           version: 1,
-           model: first.model.model,
-           frame: first.model.frame,
-           time_scale: first.model.time_scale,
-           window: {t0, Epoch.to_naive!(coverage_end)},
-           segment_s: used_segment_s,
-           segments: segments
-         }}
+      {:ok, fitted, degraded} ->
+        {:ok, piecewise(fitted, window, scale, %{cadence_s: nil, source: "samples"}, degraded)}
 
       {:error, reason} ->
         {:error, reason}
@@ -205,55 +169,54 @@ defmodule Sidereon.GNSS.ReducedOrbit.Piecewise do
     end
   end
 
-  defp build_model(
-         :circular_secular,
-         epoch,
-         scale,
-         [a_m, e, i_rad, raan, raan_rate, raan_rate_j2, arg_lat, n],
-         fit_stats
-       ) do
-    {:ok,
-     %ReducedOrbit{
-       model: "circular_secular",
-       epoch: epoch,
-       time_scale: scale,
-       a_m: a_m,
-       e: e,
-       i_rad: i_rad,
-       raan_rad: raan,
-       raan_rate_rad_s: raan_rate,
-       raan_rate_j2_rad_s: raan_rate_j2,
-       arg_lat_rad: arg_lat,
-       mean_motion_rad_s: n,
-       fit: fit_stats
-     }}
+  defp piecewise({coverage_end, segment_s, rows}, {t0, _t1}, scale, meta, degraded) do
+    segments =
+      Enum.map(rows, fn {seg_t0, seg_t1, model, epoch, elements, {_rms, _max, n_samples} = stats} ->
+        seg_t0 = Epoch.to_naive!(seg_t0)
+        seg_t1 = Epoch.to_naive!(seg_t1)
+        fit = Map.merge(meta, %{requested: n_samples, window: {seg_t0, seg_t1}})
+        %{t0: seg_t0, t1: seg_t1, model: Terms.orbit({model, epoch, elements, stats}, scale, fit)}
+      end)
+
+    first = hd(segments)
+
+    %__MODULE__{
+      model: first.model.model,
+      frame: first.model.frame,
+      time_scale: scale,
+      window: {t0, Epoch.to_naive!(coverage_end)},
+      segment_s: segment_s,
+      segments: segments,
+      degraded: degraded
+    }
   end
 
-  defp build_model(
-         :eccentric_secular,
-         epoch,
-         scale,
-         [a_m, e, i_rad, raan, raan_rate, raan_rate_j2, arg_lat, n, h, k, arg_perigee_rad],
-         fit_stats
-       ) do
-    {:ok,
-     %ReducedOrbit{
-       model: "eccentric_secular",
-       epoch: epoch,
-       time_scale: scale,
-       a_m: a_m,
-       e: e,
-       i_rad: i_rad,
-       raan_rad: raan,
-       raan_rate_rad_s: raan_rate,
-       raan_rate_j2_rad_s: raan_rate_j2,
-       arg_lat_rad: arg_lat,
-       mean_motion_rad_s: n,
-       h: h,
-       k: k,
-       arg_perigee_rad: arg_perigee_rad,
-       fit: fit_stats
-     }}
+  @doc """
+  Fit a piecewise model to the positions of an SP3 product or an element set.
+
+  `source` and the options are those of `Sidereon.GNSS.ReducedOrbit.fit_source/2`, with
+  the required `:segment_s` of `fit/2` in addition. The window is the span of the
+  segments.
+  """
+  @spec fit_source(ReducedOrbit.source(), keyword()) :: {:ok, t()} | {:error, term()}
+  @option_keys [:cadence_s, :max_steps, :model, :opsmode, :segment_s, :validity, :window]
+  def fit_source(source, opts) do
+    with {:ok, model} <- Terms.valid_model(Keyword.get(opts, :model, :circular_secular)),
+         {:ok, validity} <- Terms.validity(opts),
+         {:ok, {_t0, _t1, cadence_s, _max_steps} = sampling, window} <- Terms.sampling(opts),
+         {:ok, segment} <- Terms.required(opts, :segment_s),
+         {:ok, segment_s} <- Terms.segment_s(segment),
+         {:ok, source} <- Terms.source(source, opts),
+         {:ok, fitted, _requested, degraded} <-
+           NIF.reduced_orbit_piecewise_fit_source(
+             source.term,
+             sampling,
+             Atom.to_string(model),
+             segment_s,
+             validity
+           ) do
+      {:ok, piecewise(fitted, window, source.scale, %{cadence_s: cadence_s, source: source.kind}, degraded)}
+    end
   end
 
   # ------------------------------------------------------------------------
@@ -263,70 +226,52 @@ defmodule Sidereon.GNSS.ReducedOrbit.Piecewise do
   @doc """
   Position of the piecewise model at `epoch`, ECEF (ITRF) meters by default.
 
-  Selects the segment covering `epoch` and delegates to
-  `Sidereon.GNSS.ReducedOrbit.position/3`. Pass `frame: :gcrs` for the inertial position.
+  Selects the segment covering `epoch` and evaluates it as
+  `Sidereon.GNSS.ReducedOrbit.position/3`, with the same options and result.
   An epoch outside the full span returns `{:error, :out_of_range}`.
   """
-  @spec position(t(), epoch(), keyword()) :: {:ok, ReducedOrbit.vec3()} | {:error, term()}
-  @option_keys [:frame]
+  @spec position(t(), epoch(), keyword()) ::
+          {:ok, %{x_m: float(), y_m: float(), z_m: float(), degraded: ReducedOrbit.degraded()}}
+          | {:error, term()}
+  @option_keys [:frame, :validity]
   def position(%__MODULE__{} = pw, epoch, opts \\ []) do
-    with {:ok, frame} <- frame_string(Keyword.get(opts, :frame, :ecef)) do
-      case Native.safe_nif(fn ->
-             {w0, w1} = pw.window
-
-             NIF.reduced_orbit_piecewise_position(
-               Epoch.datetime_tuple(w0),
-               Epoch.datetime_tuple(w1),
-               pw.segment_s,
-               segment_terms(pw),
-               pw.time_scale,
-               Epoch.datetime_tuple(epoch),
-               frame
-             )
-           end) do
-        {:ok, {x, y, z}} -> {:ok, %{x_m: x, y_m: y, z_m: z}}
-        {:error, reason} -> {:error, reason}
-        {:nif_raised, _} -> {:error, :transform_unavailable}
-      end
-    end
+    with {:ok, at, degraded} <- evaluate(&NIF.reduced_orbit_piecewise_position/8, pw, epoch, opts),
+         do: {:ok, Terms.position(at, degraded)}
   end
 
   @doc """
   Position and velocity of the piecewise model at `epoch`.
 
-  Selects the covering segment and delegates to
-  `Sidereon.GNSS.ReducedOrbit.position_velocity/3`. An epoch outside the full span
-  returns `{:error, :out_of_range}`.
+  Selects the covering segment and evaluates it as
+  `Sidereon.GNSS.ReducedOrbit.position_velocity/3`, with the same options and result. An
+  epoch outside the full span returns `{:error, :out_of_range}`.
   """
   @spec position_velocity(t(), epoch(), keyword()) :: {:ok, map()} | {:error, term()}
-  @option_keys [:frame]
+  @option_keys [:frame, :validity]
   def position_velocity(%__MODULE__{} = pw, epoch, opts \\ []) do
-    with {:ok, frame} <- frame_string(Keyword.get(opts, :frame, :ecef)) do
+    with {:ok, at, degraded} <- evaluate(&NIF.reduced_orbit_piecewise_position_velocity/8, pw, epoch, opts),
+         do: {:ok, Terms.state(at, degraded)}
+  end
+
+  defp evaluate(nif, pw, epoch, opts) do
+    with {:ok, frame} <- Terms.frame_string(Keyword.get(opts, :frame, :ecef)),
+         {:ok, validity} <- Terms.validity(opts) do
       case Native.safe_nif(fn ->
              {w0, w1} = pw.window
 
-             NIF.reduced_orbit_piecewise_position_velocity(
+             nif.(
                Epoch.datetime_tuple(w0),
                Epoch.datetime_tuple(w1),
                pw.segment_s,
                segment_terms(pw),
                pw.time_scale,
                Epoch.datetime_tuple(epoch),
-               frame
+               frame,
+               validity
              )
            end) do
-        {:ok, {{x, y, z}, {vx, vy, vz}}} ->
-          {:ok,
-           %{
-             position: %{x_m: x, y_m: y, z_m: z},
-             velocity: %{vx_m_s: vx, vy_m_s: vy, vz_m_s: vz}
-           }}
-
-        {:error, reason} ->
-          {:error, reason}
-
-        {:nif_raised, _} ->
-          {:error, :transform_unavailable}
+        {:nif_raised, _} -> {:error, :transform_unavailable}
+        result -> result
       end
     end
   end
@@ -367,80 +312,76 @@ defmodule Sidereon.GNSS.ReducedOrbit.Piecewise do
   Returns
 
       {:ok, %{per_epoch: [%{epoch:, error_m:}], max_m:, rms_m:, threshold_horizon:,
-              requested:, used:}}
+              requested:, used:, degraded:}}
 
   matching the single-segment `Sidereon.GNSS.ReducedOrbit.drift/3` report. Epochs outside
   the model's span are skipped (counted in `requested`, not `used`).
   `threshold_horizon` is the first epoch the ECEF error exceeds `:threshold_m`
-  (or `nil`).
+  (or `nil`). `:validity` is as in `fit/2`.
   """
-  @spec drift(t(), [{epoch(), {number(), number(), number()}}], keyword()) :: {:ok, map()} | {:error, term()}
+  @spec drift(t(), [{epoch(), {number(), number(), number()}}], keyword()) ::
+          {:ok, ReducedOrbit.drift_report()} | {:error, term()}
 
-  @option_keys [:threshold_m]
+  @option_keys [:threshold_m, :validity]
   def drift(%__MODULE__{} = pw, samples, opts) when is_list(samples) do
-    run_drift(pw, samples, length(samples), opts)
+    with {:ok, threshold_m} <- Terms.threshold(opts),
+         {:ok, validity} <- Terms.validity(opts),
+         do: run_drift(pw, samples, threshold_m, validity)
   end
 
-  defp run_drift(_pw, [], _requested, _opts), do: {:error, {:too_few_samples, 0, 1}}
+  defp run_drift(_pw, [], _threshold_m, _validity), do: {:error, {:too_few_samples, 0, 1}}
 
-  defp run_drift(pw, samples, requested, opts) do
-    with {:ok, threshold_f} <- Validation.threshold(Keyword.get(opts, :threshold_m, :infinity)) do
-      truth =
-        Enum.map(samples, fn {ep, {x, y, z}} ->
-          {Epoch.datetime_tuple(ep), x / 1.0, y / 1.0, z / 1.0}
-        end)
+  defp run_drift(pw, samples, threshold_m, validity) do
+    case Native.safe_nif(fn ->
+           {w0, w1} = pw.window
 
-      case Native.safe_nif(fn ->
-             {w0, w1} = pw.window
-
-             NIF.reduced_orbit_piecewise_drift(
-               Epoch.datetime_tuple(w0),
-               Epoch.datetime_tuple(w1),
-               pw.segment_s,
-               segment_terms(pw),
-               pw.time_scale,
-               truth,
-               threshold_f
-             )
-           end) do
-        {:ok, rows, max_m, rms_m, idx} ->
-          per_epoch =
-            Enum.map(rows, fn {ep, err} ->
-              %{epoch: Epoch.to_naive!(ep), error_m: err}
-            end)
-
-          horizon = if idx >= 0, do: Enum.at(per_epoch, idx).epoch
-
-          {:ok,
-           %{
-             per_epoch: per_epoch,
-             max_m: max_m,
-             rms_m: rms_m,
-             threshold_horizon: horizon,
-             requested: requested,
-             used: length(per_epoch)
-           }}
-
-        {:error, reason} ->
-          {:error, reason}
-
-        {:nif_raised, _} ->
-          {:error, :transform_unavailable}
-      end
+           NIF.reduced_orbit_piecewise_drift(
+             Epoch.datetime_tuple(w0),
+             Epoch.datetime_tuple(w1),
+             pw.segment_s,
+             segment_terms(pw),
+             pw.time_scale,
+             Terms.sample_terms(samples),
+             threshold_m,
+             validity
+           )
+         end) do
+      {:ok, drift, degraded} -> {:ok, Terms.drift(drift, length(samples), degraded)}
+      {:error, reason} -> {:error, reason}
+      {:nif_raised, _} -> {:error, :transform_unavailable}
     end
   end
 
-  # ------------------------------------------------------------------------
-  # Helpers
-  # ------------------------------------------------------------------------
+  @doc """
+  Evaluate the piecewise model error against an SP3 product or an element set.
 
-  defp valid_model(:circular_secular), do: {:ok, :circular_secular}
-  defp valid_model(:eccentric_secular), do: {:ok, :eccentric_secular}
-  defp valid_model(other), do: {:error, {:unsupported_model, other}}
-
-  defp frame_string(:ecef), do: {:ok, "ecef"}
-  defp frame_string(:gcrs), do: {:ok, "gcrs"}
-  defp frame_string(other), do: {:error, {:unsupported_frame, other}}
+  The arguments, the options and the refusal of a source in another time scale are those
+  of `Sidereon.GNSS.ReducedOrbit.drift_source/3`. Steps outside the span of the model are
+  skipped, as by `drift/3`.
+  """
+  @spec drift_source(t(), ReducedOrbit.source(), keyword()) ::
+          {:ok, ReducedOrbit.drift_report()} | {:error, term()}
+  @option_keys [:cadence_s, :max_steps, :opsmode, :threshold_m, :validity, :window]
+  def drift_source(%__MODULE__{window: {w0, w1}} = pw, source, opts) do
+    with {:ok, threshold_m} <- Terms.threshold(opts),
+         {:ok, validity} <- Terms.validity(opts),
+         {:ok, sampling, _window} <- Terms.sampling(opts),
+         {:ok, source} <- Terms.source(source, opts),
+         :ok <- Terms.same_scale(pw.time_scale, source.scale),
+         {:ok, drift, requested, degraded} <-
+           NIF.reduced_orbit_piecewise_drift_source(
+             Epoch.datetime_tuple(w0),
+             Epoch.datetime_tuple(w1),
+             pw.segment_s,
+             segment_terms(pw),
+             source.term,
+             sampling,
+             threshold_m,
+             validity
+           ) do
+      {:ok, Terms.drift(drift, requested, degraded)}
+    end
+  end
 
   defp segment_terms(%__MODULE__{} = pw) do
     Enum.map(pw.segments, fn seg ->
@@ -448,36 +389,8 @@ defmodule Sidereon.GNSS.ReducedOrbit.Piecewise do
         Epoch.datetime_tuple(seg.t0),
         Epoch.datetime_tuple(seg.t1),
         Epoch.datetime_tuple(seg.model.epoch),
-        elements_tuple(seg.model)
+        Terms.elements(seg.model)
       }
     end)
-  end
-
-  defp elements_tuple(%ReducedOrbit{model: "eccentric_secular"} = m) do
-    [
-      m.a_m,
-      m.e,
-      m.i_rad,
-      m.raan_rad,
-      m.raan_rate_rad_s,
-      m.raan_rate_j2_rad_s,
-      m.arg_lat_rad,
-      m.mean_motion_rad_s,
-      m.h,
-      m.k
-    ]
-  end
-
-  defp elements_tuple(%ReducedOrbit{} = m) do
-    [
-      m.a_m,
-      m.e,
-      m.i_rad,
-      m.raan_rad,
-      m.raan_rate_rad_s,
-      m.raan_rate_j2_rad_s,
-      m.arg_lat_rad,
-      m.mean_motion_rad_s
-    ]
   end
 end

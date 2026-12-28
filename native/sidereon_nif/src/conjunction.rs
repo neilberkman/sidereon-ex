@@ -1,21 +1,34 @@
+use crate::covariance_transport::{decode_covariance, integrator, process_noise, ProcessNoiseTerm};
 use crate::propagation::{elements_from_map, opsmode_from_term};
 use rustler::{Atom, Encoder, Env, NifMap, NifResult, Term};
 use sidereon_core::astro::conjunction::PcMethod;
-use sidereon_core::astro::sgp4::JulianDate;
+use sidereon_core::astro::covariance::Covariance6;
+use sidereon_core::astro::propagator::{ForceModelKind, IntegratorKind, IntegratorOptions};
+use sidereon_core::astro::sgp4::{JulianDate, Satellite};
 use sidereon_core::astro::tca::{
     find_tca_candidates_between_tles, find_tca_conjunctions_between_tles,
-    screen_tca_candidates_from_tle_catalog_parallel, screen_tca_catalog_parallel,
-    screen_tca_catalog_serial, screen_tca_conjunctions_from_tle_catalog_parallel,
-    teme_to_gcrs_position_covariance as core_teme_to_gcrs_position_covariance, TcaCandidate,
-    TcaCatalogEntry, TcaCatalogHit, TcaCatalogSatelliteError, TcaCatalogScreeningOptions,
-    TcaCatalogScreeningReport, TcaCatalogStageCounts, TcaConjunction, TcaFinderOptions,
-    TcaPcOptions, TcaScreeningConjunctionHit, TcaScreeningHit, TcaTle, TcaWindow,
+    find_tca_conjunctions_with_propagated_covariance, screen_catalog_pairs,
+    screen_state_vector_catalog, screen_tca_candidates_from_tle_catalog_parallel,
+    screen_tca_catalog_parallel, screen_tca_catalog_serial,
+    screen_tca_conjunctions_from_tle_catalog_parallel,
+    screen_tca_conjunctions_with_propagated_covariance_parallel,
+    screen_tca_conjunctions_with_propagated_covariance_serial,
+    tca_collision_probability as core_tca_collision_probability,
+    tca_collision_probability_with_propagated_covariance,
+    teme_to_gcrs_position_covariance as core_teme_to_gcrs_position_covariance,
+    CatalogScreeningOptions, CatalogStateVector, TcaCandidate, TcaCatalogEntry, TcaCatalogHit,
+    TcaCatalogSatelliteError, TcaCatalogScreeningOptions, TcaCatalogScreeningReport,
+    TcaCatalogStageCounts, TcaConjunction, TcaFinderOptions, TcaPcOptions,
+    TcaPropagatedCovarianceOptions, TcaPropagatedCovariancePcOptions, TcaSatelliteWithCovariance,
+    TcaScreeningConjunctionHit, TcaScreeningHit, TcaTle, TcaWindow,
     DEFAULT_CATALOG_GRID_MEMORY_BYTES,
 };
 use sidereon_core::astro::tle;
 
 type Vec3 = (f64, f64, f64);
 type CandidateTerm = (f64, f64, f64, f64, f64, Vec3, Vec3);
+/// A candidate of the caller: without the Julian date in one number, which follows from the two parts.
+type StatedCandidateTerm = (f64, f64, f64, f64, Vec3, Vec3);
 type ConjunctionTerm = (CandidateTerm, f64, f64, f64, f64, f64);
 type ScreeningHitTerm = (u64, CandidateTerm);
 type ScreeningConjunctionHitTerm = (u64, ConjunctionTerm);
@@ -28,7 +41,10 @@ mod atoms {
         numerical,
         alfano_2005,
         foster_equal_area,
-        foster_numerical
+        foster_numerical,
+        primary,
+        secondary,
+        invalid_covariance
     }
 }
 
@@ -519,4 +535,312 @@ fn tca_teme_to_gcrs_position_covariance<'a>(
         },
     );
     Ok(encode_result(env, result))
+}
+
+// --- Covariances propagated to the closest approach --------------------------
+
+fn candidate_from_term(term: StatedCandidateTerm) -> TcaCandidate {
+    let (whole, fraction, since_start_s, miss_km, r, v) = term;
+    TcaCandidate {
+        tca_time: JulianDate(whole, fraction),
+        tca_seconds_since_window_start: since_start_s,
+        miss_distance_km: miss_km,
+        relative_position_km: [r.0, r.1, r.2],
+        relative_velocity_km_s: [v.0, v.1, v.2],
+    }
+}
+
+/// Collision probability of an approach that was already found, with position
+/// covariances in GCRS at its time.
+#[rustler::nif]
+fn tca_collision_probability<'a>(
+    env: Env<'a>,
+    candidate: StatedCandidateTerm,
+    hard_body_radius_km: f64,
+    method: Atom,
+    primary_covariance_km2: Option<Vec<Vec<f64>>>,
+    secondary_covariance_km2: Option<Vec<Vec<f64>>>,
+) -> NifResult<Term<'a>> {
+    let options = pc_options(
+        hard_body_radius_km,
+        method,
+        primary_covariance_km2,
+        secondary_covariance_km2,
+    )?;
+    let result = core_tca_collision_probability(candidate_from_term(candidate), options);
+    Ok(encode_result(env, result.map(conjunction_term)))
+}
+
+/// How the covariances are propagated. What is `nil` is left to the core.
+#[derive(NifMap)]
+struct TransportTerm {
+    forces: Option<Vec<String>>,
+    integrator: Option<String>,
+    integration: crate::variational::Options,
+    process_noise: ProcessNoiseTerm,
+}
+
+struct Transport {
+    force_model: ForceModelKind,
+    integrator: IntegratorKind,
+    options: IntegratorOptions,
+}
+
+/// The settings of a call for a radius and a method of the probability.
+fn propagated_options(
+    hard_body_radius_km: f64,
+    method: Atom,
+    term: TransportTerm,
+) -> NifResult<TcaPropagatedCovarianceOptions> {
+    let defaults =
+        TcaPropagatedCovarianceOptions::new(hard_body_radius_km, method_from_atom(method)?);
+    let mut transport = Transport {
+        force_model: defaults.force_model,
+        integrator: defaults.integrator,
+        options: term.integration.into(),
+    };
+    if let Some(forces) = term.forces {
+        transport.force_model = crate::propagation::covariance_force_model_kind(&forces)?;
+    }
+    if let Some(label) = term.integrator {
+        let (kind, method) = integrator(&label).ok_or(rustler::Error::BadArg)?;
+        transport.integrator = kind;
+        transport.options = transport.options.with_method(Some(method));
+    }
+    let noise = process_noise(term.process_noise).ok_or(rustler::Error::BadArg)?;
+    Ok(defaults
+        .with_covariance_propagator(
+            transport.force_model,
+            transport.integrator,
+            transport.options,
+        )
+        .with_process_noise(noise))
+}
+
+/// `{satellite, covariance}`, the satellite as an elements map or two lines and
+/// the 6x6 covariance in TEME at the epoch of the elements.
+type ObjectTerm<'a> = (Term<'a>, Vec<Vec<f64>>);
+
+/// The satellite and its covariance, or `{:error, {object, reason}}`.
+fn object<'a>(
+    env: Env<'a>,
+    name: Term<'a>,
+    term: ObjectTerm<'a>,
+) -> NifResult<Result<(Satellite, Covariance6), Term<'a>>> {
+    let (satellite, covariance) = term;
+    let refused = |reason: Term<'a>| Ok(Err((atoms::error(), (name, reason)).encode(env)));
+    let covariance = match decode_covariance(covariance) {
+        Ok(covariance) => covariance,
+        Err(reason) => return refused((atoms::invalid_covariance(), reason).encode(env)),
+    };
+    let satellite = if let Ok((line1, line2)) = satellite.decode::<(String, String)>() {
+        Satellite::from_tle(&line1, &line2)
+    } else {
+        Satellite::from_elements(&elements_from_map(env, satellite)?)
+    };
+    match satellite {
+        Ok(satellite) => Ok(Ok((satellite, covariance))),
+        Err(error) => refused(crate::ndm_errors::sgp4_error_term(env, &error)),
+    }
+}
+
+macro_rules! object {
+    ($env:expr, $name:expr, $term:expr) => {
+        match object($env, $name.encode($env), $term)? {
+            Ok(object) => object,
+            Err(refused) => return Ok(refused),
+        }
+    };
+}
+
+fn with_covariances(
+    options: TcaPropagatedCovarianceOptions,
+    primary: Covariance6,
+    secondary: Covariance6,
+) -> TcaPropagatedCovariancePcOptions {
+    TcaPropagatedCovariancePcOptions::new(
+        options.hard_body_radius_km,
+        options.method,
+        primary,
+        secondary,
+    )
+    .with_covariance_propagator(
+        options.force_model,
+        options.integrator,
+        options.integrator_options,
+    )
+    .with_process_noise(options.process_noise)
+}
+
+type JulianDateTerm = (f64, f64);
+
+/// As `tca_collision_probability`, with the covariances of both satellites
+/// propagated from the epochs of their elements to the approach.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn tca_collision_probability_propagated<'a>(
+    env: Env<'a>,
+    candidate: StatedCandidateTerm,
+    primary: ObjectTerm<'a>,
+    secondary: ObjectTerm<'a>,
+    hard_body_radius_km: f64,
+    method: Atom,
+    transport: TransportTerm,
+) -> NifResult<Term<'a>> {
+    let options = propagated_options(hard_body_radius_km, method, transport)?;
+    let (primary, primary_covariance) = object!(env, atoms::primary(), primary);
+    let (secondary, secondary_covariance) = object!(env, atoms::secondary(), secondary);
+    let result = tca_collision_probability_with_propagated_covariance(
+        &primary,
+        &secondary,
+        candidate_from_term(candidate),
+        with_covariances(options, primary_covariance, secondary_covariance),
+    );
+    Ok(encode_result(env, result.map(conjunction_term)))
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(clippy::too_many_arguments)]
+fn tca_find_conjunctions_propagated<'a>(
+    env: Env<'a>,
+    primary: ObjectTerm<'a>,
+    secondary: ObjectTerm<'a>,
+    window: (JulianDateTerm, JulianDateTerm),
+    finder: (f64, f64),
+    hard_body_radius_km: f64,
+    method: Atom,
+    transport: TransportTerm,
+) -> NifResult<Term<'a>> {
+    let options = propagated_options(hard_body_radius_km, method, transport)?;
+    let (primary, primary_covariance) = object!(env, atoms::primary(), primary);
+    let (secondary, secondary_covariance) = object!(env, atoms::secondary(), secondary);
+    let (start, end) = window;
+    let result = find_tca_conjunctions_with_propagated_covariance(
+        &primary,
+        &secondary,
+        JulianDate(start.0, start.1),
+        JulianDate(end.0, end.1),
+        finder_options(finder.0, finder.1),
+        with_covariances(options, primary_covariance, secondary_covariance),
+    );
+    Ok(encode_result(
+        env,
+        result.map(|found| found.into_iter().map(conjunction_term).collect::<Vec<_>>()),
+    ))
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+#[allow(clippy::too_many_arguments)]
+fn tca_screen_conjunctions_propagated<'a>(
+    env: Env<'a>,
+    primary: ObjectTerm<'a>,
+    secondaries: Vec<ObjectTerm<'a>>,
+    window: (JulianDateTerm, JulianDateTerm),
+    miss_distance_threshold_km: f64,
+    finder: (f64, f64),
+    hard_body_radius_km: f64,
+    method: Atom,
+    transport: TransportTerm,
+    parallel: bool,
+) -> NifResult<Term<'a>> {
+    let options = propagated_options(hard_body_radius_km, method, transport)?;
+    let (primary, primary_covariance) = object!(env, atoms::primary(), primary);
+    let mut catalog = Vec::with_capacity(secondaries.len());
+    for (index, secondary) in secondaries.into_iter().enumerate() {
+        catalog.push(object!(env, (atoms::secondary(), index), secondary));
+    }
+    let secondaries: Vec<_> = catalog
+        .iter()
+        .map(|(satellite, covariance)| TcaSatelliteWithCovariance::new(satellite, *covariance))
+        .collect();
+    let (start, end) = window;
+    let screen = if parallel {
+        screen_tca_conjunctions_with_propagated_covariance_parallel
+    } else {
+        screen_tca_conjunctions_with_propagated_covariance_serial
+    };
+    let result = screen(
+        TcaSatelliteWithCovariance::new(&primary, primary_covariance),
+        &secondaries,
+        tca_window(start.0, start.1, end.0, end.1),
+        miss_distance_threshold_km,
+        finder_options(finder.0, finder.1),
+        options,
+    );
+    let hits = result.map(|hits| {
+        hits.into_iter()
+            .map(|hit| {
+                (
+                    hit.secondary_index as u64,
+                    conjunction_term(hit.conjunction),
+                )
+            })
+            .collect::<Vec<ScreeningConjunctionHitTerm>>()
+    });
+    Ok(encode_result(env, hits))
+}
+
+// --- Screening of state vectors at one epoch ---------------------------------
+
+/// `{id | nil, position_km, velocity_km_s, covariance_km2, hard_body_radius_km}`.
+type StateVectorTerm = (Option<String>, Vec3, Vec3, Vec<Vec<f64>>, f64);
+
+/// The pairs of positions at most `miss_threshold_km` apart, as `{i, j, miss_km}`.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn tca_screen_positions(
+    positions_km: Vec<Vec3>,
+    miss_threshold_km: Option<f64>,
+) -> Vec<(usize, usize, f64)> {
+    let positions: Vec<[f64; 3]> = positions_km.iter().map(|p| [p.0, p.1, p.2]).collect();
+    let threshold =
+        miss_threshold_km.unwrap_or(CatalogScreeningOptions::default().miss_threshold_km);
+    screen_catalog_pairs(&positions, threshold)
+}
+
+/// `{i, j, miss_km, {:ok, {pc, relative_speed_km_s, sigma_x_km, sigma_z_km}} |
+/// {:error, reason}}` for each pair within the thresholds, likeliest first.
+#[rustler::nif(schedule = "DirtyCpu")]
+fn tca_screen_states<'a>(
+    env: Env<'a>,
+    objects: Vec<StateVectorTerm>,
+    miss_threshold_km: Option<f64>,
+    pc_threshold: Option<f64>,
+    method: Atom,
+) -> NifResult<Term<'a>> {
+    let mut catalog = Vec::with_capacity(objects.len());
+    for (id, r, v, covariance, hard_body_radius_km) in objects {
+        catalog.push(CatalogStateVector {
+            id,
+            position_km: [r.0, r.1, r.2],
+            velocity_km_s: [v.0, v.1, v.2],
+            covariance_km2: mat3(Some(covariance))?.expect("Some input yields Some matrix"),
+            hard_body_radius_km,
+        });
+    }
+    let mut options = CatalogScreeningOptions::default();
+    options.method = method_from_atom(method)?;
+    if let Some(threshold) = miss_threshold_km {
+        options.miss_threshold_km = threshold;
+    }
+    if let Some(threshold) = pc_threshold {
+        options.pc_threshold = threshold;
+    }
+    let rows: Vec<Term<'a>> = screen_state_vector_catalog(&catalog, options)
+        .into_iter()
+        .map(|row| {
+            let outcome = match (row.collision, row.error) {
+                (Some(collision), _) => {
+                    let p = collision.probability;
+                    let values = (p.pc, p.relative_speed_km_s, p.sigma_x_km, p.sigma_z_km);
+                    (atoms::ok(), values).encode(env)
+                }
+                (None, error) => {
+                    let reason = error.map(|error| error.to_string());
+                    (atoms::error(), reason).encode(env)
+                }
+            };
+            let pair = row.candidate;
+            (pair.i, pair.j, pair.miss_km, outcome).encode(env)
+        })
+        .collect();
+    Ok(rows.encode(env))
 }

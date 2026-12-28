@@ -6,7 +6,7 @@ defmodule Sidereon.GNSS.Core.Constants do
 
   @ca_code_length 1023
   @ca_chip_rate_hz 1_023_000
-  @time_scales ~w(UTC TAI TT TDB GPST GST BDT)
+  @time_scales ~w(UTC TAI TT TCG TDB TCB GPST GST BDT GLONASST QZSST)
 
   def speed_of_light_m_s, do: SidereonConstants.speed_of_light_m_s()
   def earth_rotation_rate_rad_s, do: SidereonConstants.omega_e_dot_rad_s()

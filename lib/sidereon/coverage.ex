@@ -3,6 +3,9 @@ defmodule Sidereon.Coverage do
   Batch single-epoch coverage helpers backed by the Rust core.
   """
 
+  use Sidereon.Validation.OptionKeys
+
+  alias Sidereon.CoreDefaults
   alias Sidereon.Elements
   alias Sidereon.NIF
   alias Sidereon.SGP4
@@ -59,7 +62,52 @@ defmodule Sidereon.Coverage do
   """
   @spec look_angles_detailed([Elements.t()], [station()], datetime()) :: [[detailed_look_cell()]]
   def look_angles_detailed(elements, stations, datetime) when is_list(elements) and is_list(stations) do
-    NIF.coverage_look_angles_detailed(tle_maps(elements), station_terms(stations), UtcDateTime.to_nif_tuple(datetime))
+    {rows, _degraded} = detailed(elements, stations, datetime, SGP4.opsmode_option([]), "strict")
+    rows
+  end
+
+  @doc """
+  The grid of `look_angles_detailed/3` with a stated rule for a time outside the UT1 table.
+
+  ## Options
+
+    * `:validity` - `:strict` (default) puts `{:ut1_outside_coverage, side}` in every cell
+      for such a time. `:permissive` uses the long-term UT1 there, and `:degraded` of the
+      result has the side, `:before_coverage` or `:after_coverage`.
+    * `:opsmode` - SGP4 operation mode, `:improved` (default) or `:afspc`.
+
+  Returns `{:ok, %{look_angles: grid, degraded: side}}`.
+  """
+  @spec look_angles_with_validity([Elements.t()], [station()], datetime(), keyword()) ::
+          {:ok, %{look_angles: [[detailed_look_cell()]], degraded: nil | :before_coverage | :after_coverage}}
+          | {:error, term()}
+  @option_keys [:opsmode, :validity]
+  def look_angles_with_validity(elements, stations, datetime, opts \\ [])
+      when is_list(elements) and is_list(stations) do
+    opsmode = SGP4.opsmode_option(opts)
+    validity = Keyword.get(opts, :validity, CoreDefaults.get(:time_tables, :validity))
+
+    cond do
+      opsmode not in [:improved, :afspc] ->
+        {:error, {:invalid_option, :opsmode}}
+
+      validity not in [:strict, :permissive] ->
+        {:error, {:invalid_option, :validity}}
+
+      true ->
+        {rows, degraded} = detailed(elements, stations, datetime, opsmode, Atom.to_string(validity))
+        {:ok, %{look_angles: rows, degraded: degraded}}
+    end
+  end
+
+  defp detailed(elements, stations, datetime, opsmode, validity) do
+    NIF.coverage_look_angles_detailed(
+      tle_maps(elements),
+      station_terms(stations),
+      UtcDateTime.to_nif_tuple(datetime),
+      opsmode,
+      validity
+    )
   end
 
   @doc """

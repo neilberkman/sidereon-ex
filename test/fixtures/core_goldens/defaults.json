@@ -76,12 +76,12 @@
   },
   "tle_fit": {
     "elements": [
-      "0x402ef9ca11e64369",
+      "0x402ef9ca11e6436d",
       "0x4049d0ff97247a6b",
-      "0x3f44cf9b547fe92f",
+      "0x3f44cf9b547fe8b7",
       "0x4072b8b0f27bb087"
     ],
-    "rms_position_km": "0x3ed80a3ad9cbbbf9"
+    "rms_position_km": "0x3ed80a39bdeedf6a"
   },
   "hgibbs_rad": [
     "0x3fb41b2e55d0b024",

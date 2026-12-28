@@ -238,3 +238,29 @@ fn tle_to_element_set<'a>(env: Env<'a>, fields: TleFields) -> Term<'a> {
         Err(error) => (atoms::error(), tle_error_term(env, &error)).encode(env),
     }
 }
+
+/// The five characters of a catalog number in a TLE.
+#[rustler::nif]
+fn tle_encode_catalog_number(env: Env<'_>, catalog_number: u32) -> Term<'_> {
+    match sidereon_core::astro::tle::encode_catalog_number(catalog_number) {
+        Ok(field) => (rustler::types::atom::ok(), field).encode(env),
+        Err(e) => (
+            rustler::types::atom::error(),
+            crate::ndm_errors::tle_error_term(env, &e),
+        )
+            .encode(env),
+    }
+}
+
+/// The catalog number of the five characters in a TLE.
+#[rustler::nif]
+fn tle_decode_catalog_number<'a>(env: Env<'a>, field: String) -> Term<'a> {
+    match sidereon_core::astro::tle::decode_catalog_number(&field) {
+        Ok(catalog_number) => (rustler::types::atom::ok(), catalog_number).encode(env),
+        Err(e) => (
+            rustler::types::atom::error(),
+            crate::ndm_errors::tle_error_term(env, &e),
+        )
+            .encode(env),
+    }
+}
