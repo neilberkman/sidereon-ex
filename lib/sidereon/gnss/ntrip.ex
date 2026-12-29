@@ -132,10 +132,12 @@ defmodule Sidereon.GNSS.Ntrip do
 
   `host` is the name or the address of the caster without a port and without a path. An IPv6
   address is stated as `"2001:db8::1"` or in one pair of brackets, and one of a single link
-  with its zone, as in `"fe80::1%eth0"`. The `Host` line has it in brackets and without the
-  zone. An empty text and any other text with a colon, a bracket or a `/` return
-  `{:error, {:invalid_option, :host}}`. A name is connected over IPv4, an IPv6 address over
-  IPv6.
+  with its zone after a bare `%`, as in `"fe80::1%eth0"`. The `Host` line has it in brackets
+  and without the zone. A name is ASCII: write an international one in its `xn--` form. An
+  empty text, any other text with a colon, a bracket or a `/`, and one with white space, a
+  control character, a character beyond ASCII or one of `@`, `?`, `#`, `%` and `\\` return
+  `{:error, {:invalid_option, :host}}`. A zone may have a space and characters beyond ASCII,
+  and none of the others. A name is connected over IPv4, an IPv6 address over IPv6.
 
   `:user_agent_product` is the product after `NTRIP ` in the `User-Agent` header. The
   default contains the version of the engine and changes with it; state a product for a
@@ -165,7 +167,8 @@ defmodule Sidereon.GNSS.Ntrip do
   that cannot be sent and a connection that fails later return
   `{:error, {:network, reason}}`, such as `{:error, {:network, :econnrefused}}`.
 
-  An `:http_client` gets an IPv6 address in brackets in its URL, with a zone as `%25eth0`.
+  An `:http_client` gets an IPv6 address in brackets in its URL, with a zone as `%25eth0`,
+  which `URI.parse/1` does not read.
   Without one, the request to an address with a zone goes over a raw socket.
 
   `:timeout_s` is the longest wait in seconds for the connection and for each part of the
@@ -445,7 +448,7 @@ defmodule Sidereon.GNSS.Ntrip do
       not String.valid?(host) or host == "" -> :error
       String.starts_with?(host, "[") -> host |> String.split(["[", "]"]) |> bracketed_ipv6()
       String.contains?(host, ":") -> parsed_ipv6(host)
-      String.contains?(host, ["/", "[", "]"]) -> :error
+      host =~ ~r/[^\x21-\x7E]|[\/\\\[\]@?#%]/u -> :error
       true -> {:name, host}
     end
   end
@@ -458,7 +461,7 @@ defmodule Sidereon.GNSS.Ntrip do
   defp parsed_ipv6(literal) do
     [text | zone] = String.split(literal, "%", parts: 2)
 
-    with true <- Enum.all?(zone, &(&1 != "" and not String.contains?(&1, ["%", ":", "/", "[", "]"]))),
+    with true <- Enum.all?(zone, &(&1 != "" and not (&1 =~ ~r/[\p{Cc}\/\\\[\]@?#%:]/u))),
          {:ok, address} <- text |> String.to_charlist() |> :inet.parse_ipv6strict_address() do
       {:ipv6, address, text, List.first(zone)}
     else

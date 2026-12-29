@@ -127,6 +127,18 @@ defmodule Sidereon.NarrowIntegersTest do
         ~w([ ] [] [::1 ::1] [[::1]] [::1]x [caster.invalid] [192.0.2.1] caster.invalid] ::1% ::1%a%b ::1%lo:2101) ++
           ~w(caster.invalid:2101 192.0.2.1:2101 [2001:db8::1]:2101 2001:db8::1::2 :2101) ++
           ~w(caster.invalid/MOUNT caster.invalid/ / http://caster.invalid ::1/MOUNT ::1%lo/x) ++
+          ~w(user@caster.invalid caster.invalid?x caster.invalid#x caster.invalid\\x caster%2einvalid 192.0.2.1%lo) ++
+          ["caster .invalid", " caster.invalid", "caster.invalid\n", "caster.invalid\r\nX-Other: 1"] ++
+          [
+            "caster\0.invalid",
+            "caster\t.invalid",
+            "caster\u00A0.invalid",
+            "caster\u0085.invalid",
+            "caster\d.invalid",
+            " "
+          ] ++
+          ["b\u00FCcher.invalid", "caster\u200B.invalid", "::1%a\r\nX"] ++
+          ["::1%\0", "::1%a@b", "::1%a?b", "::1%a#b", "::1%a\\b"] ++
           ["", <<255>>, <<255, ?:>>, "[" <> <<255>> <> "]"]
 
       for host <- texts ++ [nil, 5, 1.0, ~c"caster.invalid", {127, 0, 0, 1}] do
@@ -144,6 +156,7 @@ defmodule Sidereon.NarrowIntegersTest do
       # The host of the request line, and that of the URL.
       for {host, line, url} <- [
             {"caster.invalid", "caster.invalid", "caster.invalid"},
+            {"caster_1.example-2.invalid.", "caster_1.example-2.invalid.", "caster_1.example-2.invalid."},
             {"192.0.2.1", "192.0.2.1", "192.0.2.1"},
             {"2001:db8::1", "[2001:db8::1]", "[2001:db8::1]"},
             {"[2001:db8::1]", "[2001:db8::1]", "[2001:db8::1]"},
