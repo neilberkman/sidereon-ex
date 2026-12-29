@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.16.0] - 2026-12-29
+
 ### Added
 
 - Every position solve takes any ephemeris source, `t:Sidereon.GNSS.EphemerisSource.t/0`:
@@ -350,6 +352,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- The engine dependencies are `sidereon` 4.16.0, `sidereon-core` 4.16.0 and
+  `trust-region-least-squares` 0.15.0.
 - An SP3 product without epochs is a product. `Sidereon.GNSS.SP3.merge/2` restricted to a
   system that no input has, and a file that has a header alone, returned
   `{:error, :missing_coverage}`. They return the product now, whose `epoch_count/1` is 0 and
