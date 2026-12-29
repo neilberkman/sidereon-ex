@@ -6,8 +6,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-<!-- The version after 4.16.0 -->
-
 ### Fixed
 
 - An integer that the engine holds in 8 or 16 bits is refused when it does not fit. It was
@@ -100,21 +98,25 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `"2001:db8::1"` or in brackets, with and without TLS. They failed with `:nxdomain` or
   `"host is required for url"`. A zone, as in `"fe80::1%eth0"`, selects the interface. The
   `Host` line and the URL that an `:http_client` gets have the address in brackets, where a
-  bare one gave `Host: ::1:2101`. A name is connected over IPv4 as before.
+  bare one gave `Host: ::1:2101`. With a zone the URL has the form `[fe80::1%25eth0]`, which
+  `URI` does not read. A name is connected over IPv4 as before.
 - A `:host` of `Sidereon.GNSS.Ntrip` that is no name and no address is refused with
   `{:error, {:invalid_option, :host}}`, and `Sidereon.GNSS.Ntrip.stream/1` raises
   `ArgumentError`: an empty text, one with a port, a scheme or a path in it, such as
   `"caster.example:2101"` and `"caster.example/MOUNT"`, one with brackets that are not one
-  pair around an IPv6 address, and a binary that is no UTF-8. The port was added to a host
-  with one a second time. State it as `:port` and the path as `:mountpoint`.
+  pair around an IPv6 address, a name with white space, a control character or one of
+  `@`, `?`, `#`, `%` and `\`, a name with a character beyond ASCII, and a binary that is no
+  UTF-8. A zone may have a space and none of the other characters. The port was added to a
+  host with one a second time, a space or a control character went into the `Host` line, and
+  a line break gave `{:error, {:protocol, reason}}`. State the port as `:port` and the path
+  as `:mountpoint`. An international name ended the calling process with `:badarg`; write
+  its ASCII form, such as `"xn--bcher-kva.example"`.
 - `Sidereon.GNSS.Ntrip.stream/1` names a bad port as `"option with a value out of range:
   :port"`, and `sourcetable/2` refuses a bad port before a `:cacertfile` that is not in use,
   as `Sidereon.GNSS.Ntrip.Stream.start_link/1` does.
 - `glonass_fdma_channel/1`, `galileo_prn_for_gsat/1` and `glonass_slot_for_number/1` of
   `Sidereon.GNSS.Constellation` return `nil` for every integer without an entry. Beyond 64
   bits they raised `ArgumentError`.
-
-<!-- 4.16.0 -->
 
 ## [4.16.0] - 2026-12-29
 
