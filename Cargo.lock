@@ -626,9 +626,9 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "sidereon"
-version = "4.15.0"
+version = "4.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "79ce4943e6b5dbb5888ff495722789ecdecd6cfd8f9f9d4c8028b0226b45fbb0"
+checksum = "ed218c2fe2c93a8be995149609b6f3043dad8cc2dbb99c59878d90706fc2c211"
 dependencies = [
  "crc32fast",
  "flate2",
@@ -637,9 +637,9 @@ dependencies = [
 
 [[package]]
 name = "sidereon-core"
-version = "4.15.0"
+version = "4.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "df578b4f87a9e1b808b7773de4eebbd9834cc5cfbba67d2e13fa9ab9f493857e"
+checksum = "cc29e8834502daeabee186f1269171e381c84639349081085e941b1a1e7b7753"
 dependencies = [
  "approx",
  "cc",
@@ -664,7 +664,7 @@ dependencies = [
 
 [[package]]
 name = "sidereon_nif"
-version = "4.15.0"
+version = "4.16.0"
 dependencies = [
  "chrono",
  "libm",
