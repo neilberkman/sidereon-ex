@@ -555,6 +555,124 @@ defmodule Sidereon.GNSS.NtripTest do
     end
   end
 
+  describe "an IPv6 address" do
+    @loopback {0, 0, 0, 0, 0, 0, 0, 1}
+
+    case :gen_tcp.listen(0, [:inet6, ip: @loopback]) do
+      {:ok, listen} -> :gen_tcp.close(listen)
+      {:error, reason} -> @describetag skip: "no listener on ::1: #{inspect(reason)}"
+    end
+
+    # A zone does not change where ::1 leads. With one, no HTTP client is used.
+    @hosts ["::1", "[::1]", "::1%1", "[::1%1]"]
+
+    test "is connected for a stream and for a table" do
+      for host <- @hosts do
+        caster = start_fake_caster([accept_stream("one")], @loopback)
+        start_stream(caster.port, host: host, version: :rev2)
+        host_line = "\r\nHost: [::1]:#{caster.port}\r\n"
+        assert_receive {:fake_caster, :request, 1, request}, @wait_ms
+        assert request =~ host_line
+        assert_receive {:ntrip, _ref, {:payload, "one"}}, @wait_ms
+
+        for {version, response} <- [rev1: icy_table(), rev2: http_table(), auto: http_table()] do
+          caster = start_fake_caster([accept_response(response)], @loopback)
+          assert {:ok, table} = Ntrip.sourcetable(host, version: version, port: caster.port)
+          assert [%Ntrip.StrRecord{mountpoint: "MOUNT"}] = table.records
+          assert_receive {:fake_caster, :request, 1, request}, @wait_ms
+          if version != :rev1, do: assert(request =~ ~r/\r\nhost: \[::1\]:#{caster.port}\r\n/i)
+          assert length(Regex.scan(~r/\r\nhost:/i, request)) == if(version == :rev1, do: 0, else: 1)
+        end
+      end
+    end
+
+    test "without a caster is a network error with the reason of the socket" do
+      {:ok, listen} = :gen_tcp.listen(0, [:inet6, ip: @loopback])
+      {:ok, port} = :inet.port(listen)
+      :ok = :gen_tcp.close(listen)
+
+      for host <- @hosts do
+        assert Ntrip.sourcetable(host, version: :rev1, port: port) == {:error, {:network, :econnrefused}}
+        assert {:error, {:network, reason}} = Ntrip.sourcetable(host, version: :rev2, port: port)
+        assert reason == :econnrefused or reason.reason == :econnrefused
+        start_stream(port, host: host)
+        assert_receive {:ntrip, _ref, {:down, {:network, :econnrefused}}}, @wait_ms
+      end
+
+      for host <- ["fe80::1%no such interface", "fe80::1%4294967296", "fe80::1%-1", "fe80::1%\u4e00"],
+          version <- [:rev1, :rev2] do
+        assert {:error, {:network, reason}} = Ntrip.sourcetable(host, version: version, port: port)
+        assert reason in [:enxio, :enodev, :einval]
+      end
+    end
+
+    @tag :tmp_dir
+    test "is checked against the certificate with TLS", %{tmp_dir: dir} do
+      {server, cacertfile} = tls_certificate(dir, {:iPAddress, <<1::128>>})
+      opts = [tls: true, cacertfile: cacertfile]
+
+      for host <- @hosts do
+        port = start_tls_caster(server, ["ICY 200 OK\r\n\r\n", "one"], @loopback)
+        start_stream(port, [host: host] ++ opts)
+        assert_receive {:ntrip, _ref, {:payload, "one"}}, @wait_ms
+
+        for {version, response} <- [rev1: icy_table(), rev2: http_table()] do
+          port = start_tls_caster(server, response, @loopback)
+          assert {:ok, table} = Ntrip.sourcetable(host, [version: version, port: port] ++ opts)
+          assert [%Ntrip.StrRecord{mountpoint: "MOUNT"}] = table.records
+        end
+      end
+    end
+
+    @tag :tmp_dir
+    @tag :capture_log
+    test "is refused with TLS for another certificate or an unknown authority", %{tmp_dir: dir} do
+      {server, _cacertfile} = tls_certificate(dir, {:iPAddress, <<1::128>>})
+      for host <- @hosts, do: refused_by_tls(server, host, [], "unknown_ca")
+
+      # A name that reads as the address is no address.
+      for name <- [
+            {:iPAddress, <<2::128>>},
+            {:iPAddress, <<127, 0, 0, 1>>},
+            {:dNSName, ~c"localhost"},
+            {:dNSName, ~c"::1"}
+          ] do
+        {server, cacertfile} = tls_certificate(dir, name)
+        for host <- @hosts, do: refused_by_tls(server, host, [cacertfile: cacertfile], "hostname_check_failed")
+      end
+
+      refute_received {:tls_caster, :request}
+    end
+
+    defp refused_by_tls(server, host, opts, reason) do
+      port = start_tls_caster(server, "never sent", @loopback)
+      start_stream(port, [host: host, tls: true] ++ opts)
+      assert_receive {:ntrip, _ref, {:down, {:network, {:tls_alert, alert}}}}, @wait_ms
+      assert inspect(alert) =~ reason
+
+      for version <- [:rev1, :rev2] do
+        port = start_tls_caster(server, "never sent", @loopback)
+        assert {:error, {:network, error}} = Ntrip.sourcetable(host, [version: version, port: port, tls: true] ++ opts)
+        assert inspect(error) =~ reason
+      end
+    end
+  end
+
+  defp icy_table, do: ["SOURCETABLE 200 OK\r\n", @table, "ENDSOURCETABLE\r\n"]
+
+  defp http_table do
+    body = @table <> "ENDSOURCETABLE\r\n"
+    ["HTTP/1.1 200 OK\r\nContent-Type: gnss/sourcetable\r\nContent-Length: #{byte_size(body)}\r\n\r\n", body]
+  end
+
+  defp accept_response(response) do
+    fn socket, parent, index ->
+      {:ok, request} = recv_request(socket)
+      send(parent, {:fake_caster, :request, index, request})
+      :ok = :gen_tcp.send(socket, response)
+    end
+  end
+
   defp start_stream(port, opts) do
     defaults = [
       host: "127.0.0.1",
@@ -571,22 +689,25 @@ defmodule Sidereon.GNSS.NtripTest do
     pid
   end
 
-  # The certificate of a server for `name`, and a file with the authority that signed it.
+  # The certificate of a server for a name or an address, and a file with the authority that
+  # signed it.
+  defp tls_certificate(dir, name) when is_binary(name), do: tls_certificate(dir, {:dNSName, String.to_charlist(name)})
+
   defp tls_certificate(dir, name) do
     key = [key: {:namedCurve, :secp256r1}, digest: :sha256]
-    names = {:Extension, {2, 5, 29, 17}, false, [dNSName: String.to_charlist(name)]}
+    names = {:Extension, {2, 5, 29, 17}, false, [name]}
     chain = %{root: key, intermediates: [], peer: key}
     server_chain = %{chain | peer: [{:extensions, [names]} | key]}
     data = :public_key.pkix_test_data(%{server_chain: server_chain, client_chain: chain})
-    path = Path.join(dir, name <> ".pem")
+    path = Path.join(dir, "#{System.unique_integer([:positive])}.pem")
     pem = for der <- data.client_config[:cacerts], do: {:Certificate, der, :not_encrypted}
     File.write!(path, :public_key.pem_encode(pem))
     {Keyword.take(data.server_config, [:cert, :key]), path}
   end
 
   # Serves one connection.
-  defp start_tls_caster(server, response) do
-    options = [:binary, active: false, ip: {127, 0, 0, 1}, log_level: :none] ++ server
+  defp start_tls_caster(server, response, ip \\ {127, 0, 0, 1}) do
+    options = [:binary, family(ip), active: false, ip: ip, log_level: :none] ++ server
     {:ok, listen} = :ssl.listen(0, options)
     {:ok, {_ip, port}} = :ssl.sockname(listen)
     parent = self()
@@ -633,8 +754,10 @@ defmodule Sidereon.GNSS.NtripTest do
     end
   end
 
-  defp start_fake_caster(handlers) do
-    {:ok, listen} = :gen_tcp.listen(0, [:binary, active: false, packet: :raw, ip: {127, 0, 0, 1}])
+  defp family(ip), do: if(tuple_size(ip) == 8, do: :inet6, else: :inet)
+
+  defp start_fake_caster(handlers, ip \\ {127, 0, 0, 1}) do
+    {:ok, listen} = :gen_tcp.listen(0, [:binary, family(ip), active: false, packet: :raw, ip: ip])
     {:ok, port} = :inet.port(listen)
     parent = self()
 

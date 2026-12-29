@@ -3,8 +3,8 @@ defmodule Sidereon.Forces.IcgemGravityField do
   Static and time-variable gravity coefficients from ICGEM gravity field files.
 
   A degree and an order are integers from 0 to 65535. Any other value gives an `IcgemError`
-  of the kind `:invalid_field` that names it, and `nil` from `static_coefficient/3` and
-  `static_sigmas/3`, which have no such coefficient.
+  of the kind `:invalid_field` that names it. `static_coefficient/3` and `static_sigmas/3`
+  raise `ArgumentError` for it and return `nil` where the field has no such coefficient.
   """
 
   alias Sidereon.Forces.IcgemGravityField

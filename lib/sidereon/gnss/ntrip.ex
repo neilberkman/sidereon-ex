@@ -26,6 +26,7 @@ defmodule Sidereon.GNSS.Ntrip do
 
   @default_port 2101
   @default_stall_timeout_s 30.0
+  @tcp_options [:binary, active: false, packet: :raw]
 
   defmodule GgaPosition do
     @moduledoc """
@@ -129,8 +130,12 @@ defmodule Sidereon.GNSS.Ntrip do
   `Ntrip.Stream.start_link/1`, also when `:transport_fun` or `:http_client` opens the
   connection.
 
-  `host` is the name or the address of the caster without a port. A colon in it is refused
-  with `{:error, {:invalid_option, :host}}`, except in an IPv6 address.
+  `host` is the name or the address of the caster without a port and without a path. An IPv6
+  address is stated as `"2001:db8::1"` or in one pair of brackets, and one of a single link
+  with its zone, as in `"fe80::1%eth0"`. The `Host` line has it in brackets and without the
+  zone. An empty text and any other text with a colon, a bracket or a `/` return
+  `{:error, {:invalid_option, :host}}`. A name is connected over IPv4, an IPv6 address over
+  IPv6.
 
   `:user_agent_product` is the product after `NTRIP ` in the `User-Agent` header. The
   default contains the version of the engine and changes with it; state a product for a
@@ -160,6 +165,9 @@ defmodule Sidereon.GNSS.Ntrip do
   that cannot be sent and a connection that fails later return
   `{:error, {:network, reason}}`, such as `{:error, {:network, :econnrefused}}`.
 
+  An `:http_client` gets an IPv6 address in brackets in its URL, with a zone as `%25eth0`.
+  Without one, the request to an address with a zone goes over a raw socket.
+
   `:timeout_s` is the longest wait in seconds for the connection and for each part of the
   answer, 30 by default. A wait is at least 1 ms and at most 4294967.295 s, about 49 days:
   a time below or above counts as that limit.
@@ -187,7 +195,13 @@ defmodule Sidereon.GNSS.Ntrip do
          :ok <- OptionKeys.idle(opts, if(http?, do: [], else: [:http_client])),
          :ok <- connection_in_use(host, opts) do
       opts = Keyword.put(opts, :mountpoint, "")
-      if http?, do: http_sourcetable(host, opts), else: raw_sourcetable(host, opts, fun)
+
+      cond do
+        not http? -> raw_sourcetable(host, opts, fun)
+        # The HTTP client takes no address with a zone.
+        opts[:http_client] == nil and zone?(host) -> raw_sourcetable(host, Keyword.put(opts, :version, :rev2), nil)
+        true -> http_sourcetable(host, opts)
+      end
     end
   end
 
@@ -224,7 +238,7 @@ defmodule Sidereon.GNSS.Ntrip do
   Return an Elixir stream of payload binaries from a started NTRIP stream process.
 
   Raises `ArgumentError` for options that `Ntrip.Stream.start_link/1` refuses, such as a
-  `:port` outside 1 to 65535 or a `:host` with a port in it.
+  `:port` outside 1 to 65535 or a `:host` that is no name and no address.
 
   The process and its connection end with the enumeration.
   """
@@ -363,11 +377,16 @@ defmodule Sidereon.GNSS.Ntrip do
   defp req_get(url, headers, opts) do
     timeout_ms = seconds_to_ms(Keyword.get(opts, :timeout_s, @default_stall_timeout_s))
 
-    # The pool of this library has the default authorities. Other ones need a pool of their own.
+    authorities = opts |> Keyword.take([:cacertfile]) |> OptionKeys.stated()
+
+    # A URL has a colon in its host only for an IPv6 address.
+    family = if URI.parse(url).host =~ ":", do: [inet6: true, inet4: false], else: []
+
+    # The pool of this library has the default authorities and IPv4. Others need one of their own.
     pool =
-      case Keyword.get(opts, :cacertfile) do
-        nil -> [finch: [name: :"Elixir.Sidereon.GNSS.Ntrip.Finch"]]
-        path -> [connect_options: [transport_opts: [cacertfile: path]]]
+      case family ++ authorities do
+        [] -> [finch: [name: :"Elixir.Sidereon.GNSS.Ntrip.Finch"]]
+        transport_opts -> [connect_options: [transport_opts: transport_opts]]
       end
 
     case Req.get(
@@ -415,19 +434,57 @@ defmodule Sidereon.GNSS.Ntrip do
     with :ok <- host_in_use(host), :ok <- port_in_use(opts), do: authorities_in_use(opts)
   end
 
-  # A colon is that of a port, unless the host is an IPv6 address, bare or in brackets.
   defp host_in_use(host) do
-    if is_binary(host) and (not String.contains?(host, ":") or ipv6?(host)),
-      do: :ok,
-      else: {:error, {:invalid_option, :host}}
+    if parsed_host(host) == :error, do: {:error, {:invalid_option, :host}}, else: :ok
   end
 
-  defp ipv6?("[" <> rest), do: String.ends_with?(rest, "]") and ipv6?(binary_part(rest, 0, byte_size(rest) - 1))
+  # What a host states: a name or an IPv4 address, or an IPv6 address with its text and its
+  # zone. A colon elsewhere is that of a port or of a scheme.
+  defp parsed_host(host) when is_binary(host) do
+    cond do
+      not String.valid?(host) or host == "" -> :error
+      String.starts_with?(host, "[") -> host |> String.split(["[", "]"]) |> bracketed_ipv6()
+      String.contains?(host, ":") -> parsed_ipv6(host)
+      String.contains?(host, ["/", "[", "]"]) -> :error
+      true -> {:name, host}
+    end
+  end
 
-  defp ipv6?(host) do
-    # A zone may follow the address, as in `fe80::1%en0`.
-    [address | _zone] = String.split(host, "%", parts: 2)
-    match?({:ok, _address}, address |> String.to_charlist() |> :inet.parse_ipv6strict_address())
+  defp parsed_host(_host), do: :error
+
+  defp bracketed_ipv6(["", literal, ""]), do: parsed_ipv6(literal)
+  defp bracketed_ipv6(_parts), do: :error
+
+  defp parsed_ipv6(literal) do
+    [text | zone] = String.split(literal, "%", parts: 2)
+
+    with true <- Enum.all?(zone, &(&1 != "" and not String.contains?(&1, ["%", ":", "/", "[", "]"]))),
+         {:ok, address} <- text |> String.to_charlist() |> :inet.parse_ipv6strict_address() do
+      {:ipv6, address, text, List.first(zone)}
+    else
+      _ -> :error
+    end
+  end
+
+  defp zone?(host), do: match?({:ipv6, _address, _text, zone} when is_binary(zone), parsed_host(host))
+
+  # The host of a `Host` line, which has no zone.
+  defp header_host(host) do
+    case parsed_host(host) do
+      {:ipv6, _address, text, _zone} -> "[" <> text <> "]"
+      {:name, name} -> name
+    end
+  end
+
+  # The host of a URL.
+  defp url_host(host) do
+    case parsed_host(host) do
+      {:ipv6, _address, text, zone} when is_binary(zone) ->
+        "[" <> text <> "%25" <> URI.encode(zone, &URI.char_unreserved?/1) <> "]"
+
+      _without_zone ->
+        header_host(host)
+    end
   end
 
   defp port_in_use(opts) do
@@ -459,7 +516,7 @@ defmodule Sidereon.GNSS.Ntrip do
     {username, password} = credentials
 
     term = %{
-      host: host,
+      host: header_host(host),
       port: Keyword.get(opts, :port, @default_port),
       mountpoint: Keyword.get(opts, :mountpoint, "") |> to_string(),
       version: opts |> Keyword.get(:version, :rev2) |> version_string(),
@@ -541,12 +598,56 @@ defmodule Sidereon.GNSS.Ntrip do
       # `:ssl` checks the certificate against the host, a name or an address, that it connects to.
       match_fun = :public_key.pkix_verify_hostname_match_fun(:https)
       verify = [verify: :verify_peer, customize_hostname_check: [match_fun: match_fun]]
-      :ssl.connect(String.to_charlist(host), port, [:binary, active: false] ++ verify ++ authorities, timeout)
+      options = [:binary, active: false] ++ verify ++ authorities
+
+      case parsed_host(host) do
+        {:name, name} -> :ssl.connect(String.to_charlist(name), port, options, timeout)
+        {:ipv6, address, _text, nil} -> :ssl.connect(address, port, [:inet6 | options], timeout)
+        {:ipv6, address, _text, zone} -> connect_tls_in_zone(address, zone, port, options, timeout)
+      end
     end
   end
 
-  def connect(:gen_tcp, host, port, timeout, _opts),
-    do: :gen_tcp.connect(String.to_charlist(host), port, [:binary, active: false, packet: :raw], timeout)
+  def connect(:gen_tcp, host, port, timeout, _opts) do
+    case parsed_host(host) do
+      {:name, name} -> :gen_tcp.connect(String.to_charlist(name), port, @tcp_options, timeout)
+      {:ipv6, address, _text, nil} -> :gen_tcp.connect(address, port, [:inet6 | @tcp_options], timeout)
+      {:ipv6, address, _text, zone} -> connect_in_zone(address, zone, port, timeout)
+    end
+  end
+
+  # `:ssl` takes no zone, so it goes over an open socket. It checks the certificate against the
+  # address at the other end of it.
+  defp connect_tls_in_zone(address, zone, port, options, timeout) do
+    started = System.monotonic_time(:millisecond)
+
+    with {:ok, socket} <- connect_in_zone(address, zone, port, timeout) do
+      left = max(timeout - (System.monotonic_time(:millisecond) - started), 1)
+
+      with {:error, _reason} = error <- :ssl.connect(socket, options, left) do
+        :gen_tcp.close(socket)
+        error
+      end
+    end
+  end
+
+  defp connect_in_zone(address, zone, port, timeout) do
+    with {:ok, scope_id} <- scope_id(zone) do
+      peer = %{family: :inet6, addr: address, port: port, scope_id: scope_id, flowinfo: 0}
+      :gen_tcp.connect(peer, [:inet6 | @tcp_options], timeout)
+    end
+  end
+
+  # A zone is the number of an interface or its name.
+  defp scope_id(zone) do
+    case Integer.parse(zone) do
+      {number, ""} when number in 0..4_294_967_295 -> {:ok, number}
+      _ -> zone |> String.to_charlist() |> :net.if_name2index()
+    end
+  rescue
+    # A name that no interface can have, or a system without this function.
+    _ in [ArgumentError, ErlangError] -> {:error, :einval}
+  end
 
   defp tls_authorities(nil) do
     {:ok, [cacerts: :public_key.cacerts_get()]}
@@ -581,7 +682,7 @@ defmodule Sidereon.GNSS.Ntrip do
   defp http_url(host, path, opts) do
     scheme = if Keyword.get(opts, :tls, false), do: "https", else: "http"
     port = Keyword.get(opts, :port, @default_port)
-    scheme <> "://" <> host <> ":" <> Integer.to_string(port) <> path
+    scheme <> "://" <> url_host(host) <> ":" <> Integer.to_string(port) <> path
   end
 
   @doc false
@@ -634,7 +735,8 @@ defmodule Sidereon.GNSS.Ntrip do
 
     `:port` is an integer from 1 to 65535, 2101 by default. `start_link/1` returns
     `{:error, {:invalid_option, :port}}` for any other value, and
-    `{:error, {:invalid_option, :host}}` for a `:host` with a port in it.
+    `{:error, {:invalid_option, :host}}` for a `:host` that is no name and no address of the
+    form that `Sidereon.GNSS.Ntrip.request_bytes/2` states.
 
     `:connect_timeout_s` is the longest wait in seconds for a connection, 10 by default,
     `:stall_timeout_s` that for data on an open one, 30 by default, and `:interval_s` of
