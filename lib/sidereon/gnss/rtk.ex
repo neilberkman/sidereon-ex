@@ -1995,12 +1995,16 @@ defmodule Sidereon.GNSS.RTK do
   wavelength, offset, update and receiver antenna settings hold for one epoch; the
   reference, the priors, the preprocessing and `:min_ambiguity_epochs` belong to the arc. Missing held cycles return
   `{:invalid_input, "state.fixed_cycles", "missing"}`; a missing gauge column
-  returns `{:missing_ambiguity_column, id}`.
+  returns `{:missing_ambiguity_column, id}`. A `:version` of the state that is no integer
+  from 0 to 65535 returns `{:invalid_input, "state.version", "out of range"}`.
   """
   @spec update_epoch(ArcState.t(), map(), map()) :: {:ok, map()} | {:error, term()}
   @option_keys {@arc_config_keys, other: true}
   def update_epoch(%ArcState{} = state, epoch, config) when is_map(epoch) and is_map(config) do
-    with {:ok, config} <- nested_config(config), do: updated_epoch(state, epoch, config)
+    with {:ok, _version} <-
+           Numbers.integer(state.version, :u16, on_error: fn _ -> {:invalid_input, "state.version", "out of range"} end),
+         {:ok, config} <- nested_config(config),
+         do: updated_epoch(state, epoch, config)
   end
 
   defp updated_epoch(state, epoch, config) do

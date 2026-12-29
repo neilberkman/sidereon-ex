@@ -21,6 +21,7 @@ defmodule Sidereon.GNSS.Ntrip do
   alias Sidereon.GNSS.SSR
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.Validation.Numbers
   alias Sidereon.Validation.OptionKeys
 
   @default_port 2101
@@ -123,6 +124,14 @@ defmodule Sidereon.GNSS.Ntrip do
   This is the public sans-I/O request builder used by the stream and raw
   sourcetable flows.
 
+  `:port` is an integer from 1 to 65535, 2101 by default. Any other value is refused with
+  `{:error, {:invalid_option, :port}}`, here, in `sourcetable/2` and in
+  `Ntrip.Stream.start_link/1`, also when `:transport_fun` or `:http_client` opens the
+  connection.
+
+  `host` is the name or the address of the caster without a port. A colon in it is refused
+  with `{:error, {:invalid_option, :host}}`, except in an IPv6 address.
+
   `:user_agent_product` is the product after `NTRIP ` in the `User-Agent` header. The
   default contains the version of the engine and changes with it; state a product for a
   header that stays the same.
@@ -150,6 +159,10 @@ defmodule Sidereon.GNSS.Ntrip do
   without them it is an HTTP request. A connection that cannot be opened, a request
   that cannot be sent and a connection that fails later return
   `{:error, {:network, reason}}`, such as `{:error, {:network, :econnrefused}}`.
+
+  `:timeout_s` is the longest wait in seconds for the connection and for each part of the
+  answer, 30 by default. A wait is at least 1 ms and at most 4294967.295 s, about 49 days:
+  a time below or above counts as that limit.
   """
   @spec sourcetable(String.t(), keyword()) :: {:ok, Sourcetable.t()} | {:error, error_reason()}
   @option_keys [
@@ -172,7 +185,7 @@ defmodule Sidereon.GNSS.Ntrip do
     # The table is what a caster gives without a mountpoint.
     with :ok <- OptionKeys.idle(opts, [mountpoint: ""], :unsupported_option),
          :ok <- OptionKeys.idle(opts, if(http?, do: [], else: [:http_client])),
-         :ok <- authorities_in_use(opts) do
+         :ok <- connection_in_use(host, opts) do
       opts = Keyword.put(opts, :mountpoint, "")
       if http?, do: http_sourcetable(host, opts), else: raw_sourcetable(host, opts, fun)
     end
@@ -197,15 +210,21 @@ defmodule Sidereon.GNSS.Ntrip do
 
   @doc """
   Format one NMEA GGA sentence for a VRS feed.
+
+  `:fix_quality` and `:num_satellites` are integers from 0 to 255. Any other value is
+  refused with `{:error, {:invalid_input, field}}`.
   """
   def format_gga(%GgaPosition{} = position, utc_seconds_of_day) when is_number(utc_seconds_of_day) do
-    NIF.ntrip_format_gga(Map.from_struct(position), utc_seconds_of_day / 1.0)
+    with {:ok, fields} <- gga_fields(position), do: NIF.ntrip_format_gga(fields, utc_seconds_of_day / 1.0)
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :ntrip_format_gga)
   end
 
   @doc """
   Return an Elixir stream of payload binaries from a started NTRIP stream process.
+
+  Raises `ArgumentError` for options that `Ntrip.Stream.start_link/1` refuses, such as a
+  `:port` outside 1 to 65535 or a `:host` with a port in it.
 
   The process and its connection end with the enumeration.
   """
@@ -228,7 +247,7 @@ defmodule Sidereon.GNSS.Ntrip do
                   :transport_fun
                 ], raise: true}
   def stream(opts) when is_list(opts) do
-    with {:error, reason} <- stream_settings_in_use(opts), do: raise(ArgumentError, OptionKeys.message(reason))
+    with {:error, reason} <- stream_settings_in_use(opts), do: raise(ArgumentError, refusal_text(reason))
 
     Stream.resource(
       fn ->
@@ -240,6 +259,10 @@ defmodule Sidereon.GNSS.Ntrip do
       &stream_stop/1
     )
   end
+
+  defp refusal_text({:invalid_option, :port}), do: "option with a value out of range: :port"
+  defp refusal_text({:invalid_option, :host}), do: "option with a value that is no name and no address: :host"
+  defp refusal_text(reason), do: OptionKeys.message(reason)
 
   defp stream_next({_pid, ref} = stream) do
     receive do
@@ -365,10 +388,10 @@ defmodule Sidereon.GNSS.Ntrip do
     end
   end
 
-  defp normalize_http_response({:ok, status, headers, body}) when is_integer(status),
+  defp normalize_http_response({:ok, status, headers, body}) when status in 0..65_535,
     do: normalize_http_response({:ok, status, "OK", headers, body})
 
-  defp normalize_http_response({:ok, status, reason, headers, body}) when is_integer(status),
+  defp normalize_http_response({:ok, status, reason, headers, body}) when status in 0..65_535,
     do: {:ok, status, to_string(reason), normalize_headers(headers), IO.iodata_to_binary(body)}
 
   defp normalize_http_response({:ok, %{status: status, headers: headers, body: body}}),
@@ -384,6 +407,49 @@ defmodule Sidereon.GNSS.Ntrip do
 
   @doc false
   def config(host, opts) do
+    with :ok <- host_in_use(host), :ok <- port_in_use(opts), do: checked_config(host, opts)
+  end
+
+  # What a connection is made with, in one order for a table and for a stream.
+  defp connection_in_use(host, opts) do
+    with :ok <- host_in_use(host), :ok <- port_in_use(opts), do: authorities_in_use(opts)
+  end
+
+  # A colon is that of a port, unless the host is an IPv6 address, bare or in brackets.
+  defp host_in_use(host) do
+    if is_binary(host) and (not String.contains?(host, ":") or ipv6?(host)),
+      do: :ok,
+      else: {:error, {:invalid_option, :host}}
+  end
+
+  defp ipv6?("[" <> rest), do: String.ends_with?(rest, "]") and ipv6?(binary_part(rest, 0, byte_size(rest) - 1))
+
+  defp ipv6?(host) do
+    # A zone may follow the address, as in `fe80::1%en0`.
+    [address | _zone] = String.split(host, "%", parts: 2)
+    match?({:ok, _address}, address |> String.to_charlist() |> :inet.parse_ipv6strict_address())
+  end
+
+  defp port_in_use(opts) do
+    with {:ok, _port} <-
+           Numbers.integer(Keyword.get(opts, :port, @default_port), :u16,
+             min: 1,
+             on_error: fn _ -> {:invalid_option, :port} end
+           ),
+         do: :ok
+  end
+
+  # The fields of a position as the native functions take them.
+  @doc false
+  def gga_fields(%GgaPosition{} = position) do
+    fields = Map.from_struct(position)
+
+    Enum.find_value([:fix_quality, :num_satellites], {:ok, fields}, fn field ->
+      with {:ok, _value} <- Numbers.integer(fields[field], :u8, on_error: fn _ -> {:invalid_input, field} end), do: nil
+    end)
+  end
+
+  defp checked_config(host, opts) do
     credentials =
       case Keyword.get(opts, :credentials) do
         {username, password} -> {to_string(username), to_string(password)}
@@ -449,7 +515,8 @@ defmodule Sidereon.GNSS.Ntrip do
     if opts[:tls] == true or opts[:transport_fun] != nil, do: :ok, else: OptionKeys.idle(opts, [:cacertfile])
   end
 
-  # The names of the `:reconnect` policy of a stream, beside the authorities.
+  # The host, the port and the names of the `:reconnect` policy of a stream, beside the
+  # authorities.
   @doc false
   def stream_settings_in_use(opts) do
     policy = Keyword.get(opts, :reconnect) || %{}
@@ -457,7 +524,7 @@ defmodule Sidereon.GNSS.Ntrip do
     cond do
       not is_map(policy) and not Keyword.keyword?(policy) -> {:error, {:invalid_option, :reconnect}}
       reason = unknown_reconnect(policy) -> {:error, reason}
-      true -> authorities_in_use(opts)
+      true -> connection_in_use(opts[:host], opts)
     end
   end
 
@@ -564,6 +631,16 @@ defmodule Sidereon.GNSS.Ntrip do
   defmodule Stream do
     @moduledoc """
     GenServer that owns an NTRIP stream connection.
+
+    `:port` is an integer from 1 to 65535, 2101 by default. `start_link/1` returns
+    `{:error, {:invalid_option, :port}}` for any other value, and
+    `{:error, {:invalid_option, :host}}` for a `:host` with a port in it.
+
+    `:connect_timeout_s` is the longest wait in seconds for a connection, 10 by default,
+    `:stall_timeout_s` that for data on an open one, 30 by default, and `:interval_s` of
+    `:gga` the time between two positions. Each of these waits and each delay before a new
+    connection is at least 1 ms and at most 4294967.295 s, about 49 days: a time below or
+    above counts as that limit.
 
     After a failure of the connection it connects again. `:reconnect` is a map with
     `:initial_s`, `:factor` and `:cap_s`, the first delay in seconds, its growth per
@@ -936,11 +1013,12 @@ defmodule Sidereon.GNSS.Ntrip do
 
     defp send_gga(state) do
       with {:ok, position} <- gga_position(state.opts),
+           {:ok, fields} <- Ntrip.gga_fields(position),
            {:ok, sentence} <-
              NIF.ntrip_machine_gga(
                state.machine,
                monotonic_seconds(),
-               Map.from_struct(position),
+               fields,
                utc_seconds_of_day()
              ) do
         case sentence do

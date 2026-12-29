@@ -24,6 +24,7 @@ defmodule Sidereon.OrbitDetermination do
   alias Sidereon.CoreDefaults
   alias Sidereon.Drag
   alias Sidereon.GeometryQuality.Thresholds
+  alias Sidereon.GNSS.Core.Types
   alias Sidereon.GNSS.PreciseEphemerisSample
   alias Sidereon.GNSS.PreciseEphemerisStateSample
   alias Sidereon.GNSS.SP3
@@ -346,9 +347,8 @@ defmodule Sidereon.OrbitDetermination do
           {:ok, {OrbitFitReport.t(), departure()}} | {:error, error_reason()}
   def fit_sp3_precise_orbit_with_validity(%SP3{handle: handle}, satellite_id, opts, mode)
       when mode in [:strict, :permissive] do
-    {letter, prn} = satellite(satellite_id)
-
-    with {:ok, nif_opts, _provider} <- options(opts) do
+    with {:ok, {letter, prn}} <- Types.satellite_terms(satellite_id),
+         {:ok, nif_opts, _provider} <- options(opts) do
       decode_validated(NIF.orbit_fit_sp3_precise_orbit_with_validity(handle, letter, prn, nif_opts, mode))
     end
   rescue
@@ -380,9 +380,8 @@ defmodule Sidereon.OrbitDetermination do
         mode
       )
       when mode in [:strict, :permissive] do
-    {letter, prn} = satellite(satellite_id)
-
-    with {:ok, nif_opts, _provider} <- options(opts),
+    with {:ok, {letter, prn}} <- Types.satellite_terms(satellite_id),
+         {:ok, nif_opts, _provider} <- options(opts),
          {:ok, seed} <- encode_initial_state(initial_state) do
       decode_validated(
         NIF.orbit_fit_sp3_precise_orbit_with_initial_state_with_validity(
@@ -412,10 +411,9 @@ defmodule Sidereon.OrbitDetermination do
           {:ok, {OrbitFitReport.t(), departure()}} | {:error, error_reason()}
   def fit_sp3_precise_orbits_with_validity(%SP3{handle: handle}, satellite_ids, opts, mode)
       when is_list(satellite_ids) and mode in [:strict, :permissive] do
-    with {:ok, nif_opts, _provider} <- options(opts) do
-      decode_validated(
-        NIF.orbit_fit_sp3_precise_orbits_with_validity(handle, Enum.map(satellite_ids, &satellite/1), nif_opts, mode)
-      )
+    with {:ok, satellites} <- Types.satellites_terms(satellite_ids),
+         {:ok, nif_opts, _provider} <- options(opts) do
+      decode_validated(NIF.orbit_fit_sp3_precise_orbits_with_validity(handle, satellites, nif_opts, mode))
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :orbit_fit_sp3_precise_orbits_with_validity)
@@ -455,9 +453,8 @@ defmodule Sidereon.OrbitDetermination do
           {:ok, {OrbitFitReport.t(), departure()}} | {:error, error_reason()}
   def fit_sp3_ecef_precise_orbit_with_validity(%SP3{handle: handle}, satellite_id, opts, mode)
       when mode in [:strict, :permissive] do
-    {letter, prn} = satellite(satellite_id)
-
-    with {:ok, nif_opts, provider} <- options(opts) do
+    with {:ok, {letter, prn}} <- Types.satellite_terms(satellite_id),
+         {:ok, nif_opts, provider} <- options(opts) do
       decode_validated(
         NIF.orbit_fit_sp3_ecef_precise_orbit_with_validity(handle, letter, prn, nif_opts, mode, provider)
       )
@@ -478,11 +475,12 @@ defmodule Sidereon.OrbitDetermination do
           {:ok, {OrbitFitReport.t(), departure()}} | {:error, error_reason()}
   def fit_sp3_ecef_precise_orbits_with_validity(%SP3{handle: handle}, satellite_ids, opts, mode)
       when is_list(satellite_ids) and mode in [:strict, :permissive] do
-    with {:ok, nif_opts, provider} <- options(opts) do
+    with {:ok, satellites} <- Types.satellites_terms(satellite_ids),
+         {:ok, nif_opts, provider} <- options(opts) do
       decode_validated(
         NIF.orbit_fit_sp3_ecef_precise_orbits_with_validity(
           handle,
-          Enum.map(satellite_ids, &satellite/1),
+          satellites,
           nif_opts,
           mode,
           provider
@@ -528,9 +526,8 @@ defmodule Sidereon.OrbitDetermination do
         ) :: {:ok, {OrbitFitReport.t(), departure()}} | {:error, error_reason()}
   def fit_precise_ephemeris_sample_orbit_with_validity(samples, satellite_id, opts, mode)
       when mode in [:strict, :permissive] do
-    {letter, prn} = satellite(satellite_id)
-
-    with {:ok, nif_opts, _provider} <- options(opts),
+    with {:ok, {letter, prn}} <- Types.satellite_terms(satellite_id),
+         {:ok, nif_opts, _provider} <- options(opts),
          {:ok, sample_terms} <- sample_terms(samples) do
       decode_validated(
         NIF.orbit_fit_precise_ephemeris_sample_orbit_with_validity(sample_terms, letter, prn, nif_opts, mode)
@@ -575,9 +572,8 @@ defmodule Sidereon.OrbitDetermination do
         mode
       )
       when mode in [:strict, :permissive] do
-    {letter, prn} = satellite(satellite_id)
-
-    with {:ok, nif_opts, _provider} <- options(opts),
+    with {:ok, {letter, prn}} <- Types.satellite_terms(satellite_id),
+         {:ok, nif_opts, _provider} <- options(opts),
          {:ok, sample_terms} <- sample_terms(samples),
          {:ok, seed} <- encode_initial_state(initial_state) do
       decode_validated(
@@ -616,12 +612,13 @@ defmodule Sidereon.OrbitDetermination do
         ) :: {:ok, {OrbitFitReport.t(), departure()}} | {:error, error_reason()}
   def fit_precise_ephemeris_sample_orbits_with_validity(samples, satellite_ids, opts, mode)
       when is_list(satellite_ids) and mode in [:strict, :permissive] do
-    with {:ok, nif_opts, _provider} <- options(opts),
+    with {:ok, satellites} <- Types.satellites_terms(satellite_ids),
+         {:ok, nif_opts, _provider} <- options(opts),
          {:ok, sample_terms} <- sample_terms(samples) do
       decode_validated(
         NIF.orbit_fit_precise_ephemeris_sample_orbits_with_validity(
           sample_terms,
-          Enum.map(satellite_ids, &satellite/1),
+          satellites,
           nif_opts,
           mode
         )
@@ -650,9 +647,8 @@ defmodule Sidereon.OrbitDetermination do
         ) :: {:ok, {OrbitFitReport.t(), departure()}} | {:error, error_reason()}
   def fit_precise_ephemeris_state_sample_orbit_with_validity(samples, satellite_id, opts, mode)
       when mode in [:strict, :permissive] do
-    {letter, prn} = satellite(satellite_id)
-
-    with {:ok, nif_opts, _provider} <- options(opts),
+    with {:ok, {letter, prn}} <- Types.satellite_terms(satellite_id),
+         {:ok, nif_opts, _provider} <- options(opts),
          {:ok, sample_terms} <- oriented_sample_terms(samples) do
       decode_validated(
         NIF.orbit_fit_precise_ephemeris_state_sample_orbit_with_validity(sample_terms, letter, prn, nif_opts, mode)
@@ -682,12 +678,13 @@ defmodule Sidereon.OrbitDetermination do
         ) :: {:ok, {OrbitFitReport.t(), departure()}} | {:error, error_reason()}
   def fit_precise_ephemeris_state_sample_orbits_with_validity(samples, satellite_ids, opts, mode)
       when is_list(satellite_ids) and mode in [:strict, :permissive] do
-    with {:ok, nif_opts, _provider} <- options(opts),
+    with {:ok, satellites} <- Types.satellites_terms(satellite_ids),
+         {:ok, nif_opts, _provider} <- options(opts),
          {:ok, sample_terms} <- oriented_sample_terms(samples) do
       decode_validated(
         NIF.orbit_fit_precise_ephemeris_state_sample_orbits_with_validity(
           sample_terms,
-          Enum.map(satellite_ids, &satellite/1),
+          satellites,
           nif_opts,
           mode
         )
@@ -1167,22 +1164,4 @@ defmodule Sidereon.OrbitDetermination do
       low_sample_count: value.low_sample_count
     }
   end
-
-  defp satellite(<<letter::binary-size(1), prn_text::binary>>) do
-    {letter, String.to_integer(prn_text)}
-  end
-
-  defp satellite({system, prn}) when is_integer(prn), do: {system_letter(system), prn}
-
-  defp system_letter(:bds), do: system_letter(:beidou)
-
-  defp system_letter(system) when is_atom(system) do
-    case Sidereon.GNSS.System.letter(system) do
-      {:ok, letter} -> letter
-      _ -> Atom.to_string(system)
-    end
-  end
-
-  defp system_letter(<<letter::binary-size(1)>>), do: letter
-  defp system_letter(system) when is_binary(system), do: system
 end

@@ -159,11 +159,9 @@ defmodule Sidereon.Forces.SphericalHarmonicGravity do
   @spec coefficient_at(t(), non_neg_integer(), non_neg_integer(), number()) ::
           {:ok, SphericalHarmonicCoefficient.t() | nil} | {:error, PropagationError.t()}
   def coefficient_at(%__MODULE__{handle: handle}, degree, order, epoch) do
-    case Forces.decode(NIF.harmonic_gravity_coefficient_at(handle, degree, order, epoch / 1.0)) do
-      {:ok, nil} -> {:ok, nil}
-      {:ok, value} -> {:ok, struct!(SphericalHarmonicCoefficient, value)}
-      {:error, _error} = error -> error
-    end
+    with {:ok, degree, order} <- truncation(degree, order),
+         {:ok, value} <- Forces.decode(NIF.harmonic_gravity_coefficient_at(handle, degree, order, epoch / 1.0)),
+         do: {:ok, value && struct!(SphericalHarmonicCoefficient, value)}
   end
 
   @doc "Return the perturbing potential of a static field in km²/s²."

@@ -20,6 +20,7 @@ defmodule Sidereon.GNSS.RINEX.CrinexStream do
 
   alias Sidereon.NIF
   alias Sidereon.NifCall
+  alias Sidereon.Validation.Numbers
 
   @enforce_keys [:version, :header, :records]
   defstruct [:version, :header, :records]
@@ -55,7 +56,8 @@ defmodule Sidereon.GNSS.RINEX.CrinexStream do
   """
   @spec encode(t()) :: {:ok, String.t()} | {:error, term()}
   def encode(%__MODULE__{version: version, header: header, records: records}) do
-    NIF.crinex_stream_encode({version, header, records})
+    with {:ok, version} <- Numbers.integer(version, :u8, on_error: fn _ -> "unknown CRINEX version" end),
+         do: NIF.crinex_stream_encode({version, header, records})
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :crinex_stream_encode)
   end

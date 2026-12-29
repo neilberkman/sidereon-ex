@@ -13,6 +13,7 @@ defmodule Sidereon.Sidereal do
   alias __MODULE__.FilterOutput
   alias Sidereon.CoreDefaults
   alias Sidereon.GNSS.Broadcast
+  alias Sidereon.GNSS.Core.Types
   alias Sidereon.NIF
   alias Sidereon.NifCall
 
@@ -64,16 +65,18 @@ defmodule Sidereon.Sidereal do
   """
   @spec repeat_period(constellation()) :: float()
   def repeat_period(system) do
-    NIF.sidereal_repeat_period(system_letter(system))
+    NIF.sidereal_repeat_period(Types.system_letter(system))
   end
 
   @doc """
   Compute a broadcast-derived per-satellite orbit repeat lag in seconds.
+
+  An id that names no satellite returns `{:error, {:bad_sat_id, satellite_id}}`.
   """
   @spec orbit_repeat_lag(Broadcast.t(), satellite_id(), number()) :: {:ok, float()} | {:error, error_reason()}
   def orbit_repeat_lag(%Broadcast{handle: handle}, satellite_id, near_epoch_j2000_s) do
-    {letter, prn} = satellite(satellite_id)
-    NIF.sidereal_orbit_repeat_lag(handle, letter, prn, near_epoch_j2000_s / 1.0)
+    with {:ok, {letter, prn}} <- Types.satellite_terms(satellite_id),
+         do: NIF.sidereal_orbit_repeat_lag(handle, letter, prn, near_epoch_j2000_s / 1.0)
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :sidereal_orbit_repeat_lag)
   end
@@ -149,24 +152,6 @@ defmodule Sidereon.Sidereal do
       under_covered: value.under_covered
     }
   end
-
-  defp satellite(<<letter::binary-size(1), prn_text::binary>>) do
-    {letter, String.to_integer(prn_text)}
-  end
-
-  defp satellite({system, prn}) when is_integer(prn), do: {system_letter(system), prn}
-
-  defp system_letter(:bds), do: system_letter(:beidou)
-
-  defp system_letter(system) when is_atom(system) do
-    case Sidereon.GNSS.System.letter(system) do
-      {:ok, letter} -> letter
-      _ -> Atom.to_string(system)
-    end
-  end
-
-  defp system_letter(<<letter::binary-size(1)>>), do: letter
-  defp system_letter(system) when is_binary(system), do: system
 
   defp numbers(values), do: Enum.map(values, &(&1 / 1.0))
 end

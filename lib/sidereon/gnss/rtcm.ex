@@ -405,15 +405,14 @@ defmodule Sidereon.GNSS.RTCM do
   @doc """
   Minimum continuous-lock time in milliseconds for an MSM lock indicator.
 
-  `kind` is `"msm4"` or `"msm7"`.
+  `kind` is `"msm4"` or `"msm7"`. An indicator that is no integer from 0 to 65535 returns
+  `{:error, {:invalid_input, reason}}`.
   """
   @spec minimum_lock_time_ms(String.t(), integer()) ::
           {:ok, non_neg_integer() | nil} | {:error, term()}
-  def minimum_lock_time_ms(kind, indicator) when is_binary(kind) and is_integer(indicator) do
-    case NIF.rtcm_minimum_lock_time_ms(kind, indicator) do
-      {:ok, value} -> {:ok, value}
-      {:error, reason} -> {:error, reason}
-    end
+  def minimum_lock_time_ms(kind, indicator) when is_binary(kind) do
+    with :ok <- msm_number(indicator, :u16, "lock time indicator"),
+         do: NIF.rtcm_minimum_lock_time_ms(kind, indicator)
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :rtcm_minimum_lock_time_ms)
   end
@@ -423,46 +422,39 @@ defmodule Sidereon.GNSS.RTCM do
 
   Pass `elapsed_ms` as `nil` for the first observation. When `elapsed_ms` is an
   integer, `previous_min_lock_time_ms` may be `nil` to represent a previous
-  reserved indicator.
+  reserved indicator. The times are not negative, and the two lock times are at
+  most 4294967295; any other term raises `ArgumentError`.
   """
   @spec derive_lli(integer() | nil, integer() | nil, integer() | nil, boolean()) ::
           non_neg_integer()
   def derive_lli(previous_min_lock_time_ms, elapsed_ms, current_min_lock_time_ms, half_cycle?)
-      when (is_integer(previous_min_lock_time_ms) or is_nil(previous_min_lock_time_ms)) and
-             (is_integer(elapsed_ms) or is_nil(elapsed_ms)) and
-             (is_integer(current_min_lock_time_ms) or is_nil(current_min_lock_time_ms)) and is_boolean(half_cycle?) do
-    NIF.rtcm_derive_lli(
-      previous_min_lock_time_ms,
-      elapsed_ms,
-      current_min_lock_time_ms,
-      half_cycle?
-    )
-  end
+      when is_boolean(half_cycle?),
+      do: NIF.rtcm_derive_lli(previous_min_lock_time_ms, elapsed_ms, current_min_lock_time_ms, half_cycle?)
 
   @doc """
   Elapsed milliseconds between two raw MSM epoch-time fields for one system.
+
+  A field that is no integer from 0 to 4294967295 returns
+  `{:error, {:invalid_input, reason}}`.
   """
   @spec msm_epoch_dt_ms(String.t(), integer(), integer()) ::
           {:ok, non_neg_integer()} | {:error, term()}
-  def msm_epoch_dt_ms(system, previous, current)
-      when is_binary(system) and is_integer(previous) and is_integer(current) do
-    case NIF.rtcm_msm_epoch_dt_ms(system, previous, current) do
-      {:ok, value} -> {:ok, value}
-      {:error, reason} -> {:error, reason}
-    end
+  def msm_epoch_dt_ms(system, previous, current) when is_binary(system) do
+    with :ok <- msm_number(previous, :u32, "previous epoch time"),
+         :ok <- msm_number(current, :u32, "current epoch time"),
+         do: NIF.rtcm_msm_epoch_dt_ms(system, previous, current)
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :rtcm_msm_epoch_dt_ms)
   end
 
   @doc """
   RINEX observation-code suffix for an MSM signal id, or `nil` if reserved.
+
+  A signal id that is no integer from 0 to 255 returns `{:error, {:invalid_input, reason}}`.
   """
   @spec msm_signal_rinex_code(String.t(), integer()) :: {:ok, String.t() | nil} | {:error, term()}
-  def msm_signal_rinex_code(system, signal_id) when is_binary(system) and is_integer(signal_id) do
-    case NIF.rtcm_msm_signal_rinex_code(system, signal_id) do
-      {:ok, value} -> {:ok, value}
-      {:error, reason} -> {:error, reason}
-    end
+  def msm_signal_rinex_code(system, signal_id) when is_binary(system) do
+    with :ok <- msm_number(signal_id, :u8, "signal id"), do: NIF.rtcm_msm_signal_rinex_code(system, signal_id)
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :rtcm_msm_signal_rinex_code)
   end
@@ -722,6 +714,15 @@ defmodule Sidereon.GNSS.RTCM do
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :rtcm_decode_frame)
+  end
+
+  defp msm_number(value, type, name) do
+    refusal = fn reason ->
+      fault = if reason == :out_of_range, do: "is out of range", else: "is not valid"
+      {:invalid_input, "RTCM MSM #{name} #{inspect(value)} #{fault}"}
+    end
+
+    with {:ok, _value} <- Numbers.integer(value, type, on_error: refusal), do: :ok
   end
 
   defp encode_constructed_message(type, fields, encoder) do

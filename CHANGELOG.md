@@ -4,6 +4,105 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+<!-- The version after 4.16.0. The block below it holds 4.16.0. -->
+
+## [Unreleased]
+
+### Fixed
+
+- An integer that the engine holds in 8 or 16 bits is refused when it does not fit. It was
+  cut to its low bits, so that 256 arrived as 0 and 65536 + 2101 as 2101.
+  Numbers in range give the same results as before. The functions and what they return now:
+  - `Sidereon.GNSS.Ntrip.request_bytes/2`, `ntrip_request_bytes/2`, `sourcetable/2` and
+    `Sidereon.GNSS.Ntrip.Stream.start_link/1` return `{:error, {:invalid_option, :port}}` for
+    a `:port` that is no integer from 1 to 65535, also with `:transport_fun` or
+    `:http_client`, and `Sidereon.GNSS.Ntrip.stream/1` raises `ArgumentError`. The port 0 was
+    taken before.
+  - `Sidereon.GNSS.Ntrip.format_gga/2` returns `{:error, {:invalid_input, field}}` for a
+    `:fix_quality` or a `:num_satellites` outside 0 to 255. A stream with such a position
+    stops with `{:protocol, {:invalid_input, field}}`.
+  - An `:http_client` that answers with a status outside 0 to 65535 gives
+    `{:error, {:network, {:bad_http_response, answer}}}`.
+  - The functions of `Sidereon.OrbitDetermination` that fit a satellite and
+    `Sidereon.Sidereal.orbit_repeat_lag/3` return `{:error, {:bad_sat_id, id}}` for an id
+    without a PRN from 0 to 255. `"G257"` and `{:gps, 257}` were G01, and a text without a
+    number raised.
+  - `Sidereon.GNSS.SP3.ExactRequest.new/4` returns `{:error, :invalid_date}`,
+    `Sidereon.SpaceWeather.day/2` raises `ArgumentError` and `Sidereon.Ephemeris.position/4`
+    returns `{:error, {:invalid_datetime, datetime}}` for a `Date` or a `NaiveDateTime` that
+    was changed to numbers that are no date. The month 257 was January.
+  - `Sidereon.GNSS.Attitude.GnssAttitudeLaw.for_block/2` returns a `GnssAttitudeError` of the
+    kind `:invalid_parameter` for a PRN outside 0 to 255, and
+    `Sidereon.GNSS.Attitude.gps_iia_default_yaw_rate_rad_s/1` raises `ArgumentError`.
+  - `parse_truncated/3`, `gravity/3`, `gravity_in_tide_system/4` and `coefficient_at/4` of
+    `Sidereon.Forces.IcgemGravityField` return an `IcgemError` of the kind `:invalid_field`
+    for a degree or an order outside 0 to 65535, `static_coefficient/3` and
+    `static_sigmas/3` raise `ArgumentError`, and
+    `Sidereon.Forces.SphericalHarmonicGravity.coefficient_at/4` returns its
+    `:invalid_input` error.
+  - `Sidereon.GNSS.HAS.encode/1`, `encode_with_context/2`, `has_mt1_reference_j2000_s/2`,
+    `Sidereon.GNSS.SSR.ingest_has_mt1/5` and `ingest_has_mt1_with_report/5` return
+    `{:error, reason}` with the name of the number, such as `"HAS MT1 header mask_id 256 is
+    not an integer in 0..=255"`. That includes the `:iode` of an orbit, up to 4294967295,
+    for which `encode/1` raised. `Sidereon.GNSS.HAS.PhaseBias.conversion/1` returns
+    `:invalid_input`.
+  - `Sidereon.GNSS.RINEX.CrinexStream.encode/1` returns `{:error, "unknown CRINEX version"}`
+    and `Sidereon.GNSS.RTK.update_epoch/3` returns `{:error, {:invalid_input,
+    "state.version", "out of range"}}` for a version that does not fit.
+  - `Sidereon.GNSS.SBAS.encode/2` returns `{:error, {:invalid_field, :data}}`,
+    `store_from_messages/2` `{:error, {:invalid_field, :bytes}}` for a list with an entry
+    that is no integer from 0 to 255 and for an improper list, and `geo_state/2`
+    `{:error, {:invalid_field, :ura_index}}`.
+- A continuity token with any field changed is
+  `{:error, {:invalid_option, :acknowledged_token}}` in `Sidereon.GNSS.SSR.phase_bias/5` and
+  in the `:ssr_biases` of `Sidereon.GNSS.PrecisePositioning`. A number that did not fit was
+  cut, one that differed from that of the token gave a text, and a field of another kind
+  gave `{:error, {:invalid_argument, function}}`. Give the token back as it was returned.
+- The functions of `Sidereon.GNSS.RTCM` that write a message return `{:error,
+  {:invalid_input, reason}}` for a number that its field cannot hold, such as `"RTCM GPS t_oc
+  65536 is out of range"`, where the number was cut to 8, 16 or 32 bits. That concerns the
+  GPS, QZSS, BeiDou and Galileo ephemerides, the station coordinates, the antenna descriptor,
+  the number and the `:body` of an unsupported message and the `:code_units` of a text
+  message, where 256 was written as 0. The other numbers of a text message, which gave
+  `"invalid text-message field"`, return the same error. A number beyond 64 bits, a float or
+  a text in these fields gave `"Could not decode field :t_oc on %{}"` and gives this form
+  too. `minimum_lock_time_ms/2`, `msm_epoch_dt_ms/3` and `msm_signal_rinex_code/2` return the
+  same error for any term that does not fit, and `derive_lli/4` raises `ArgumentError`.
+- `Sidereon.CCSDS.OEM.encode_kvn/1` and `encode_xml/1` return `{:error, {:invalid_field,
+  :"metadata.interpolation_degree", :out_of_range}}` for a negative degree and one beyond
+  4294967295, which was cut to 32 bits or raised `ErlangError`, and `:not_an_integer` in the
+  place of `:out_of_range` for another term.
+- The functions of `Sidereon.GNSS.Navigation.LNAV` that take bits raise `ArgumentError` for a
+  bit other than 0 and 1, as for one that is no integer. The numbers from 2 to 255 were taken
+  and gave a time or check bits that no message has.
+- The functions of `Sidereon.GNSS.Signal.CA` that take a code and
+  `Sidereon.GNSS.Signal.Correlator.correlate_against/4` raise `ArgumentError` for a chip
+  outside -128 to 127, as for one that is no integer.
+- `merge_navcen/2`, `merge_navcen_at/2`, `merge_sat_metadata_at/3`, `diff/2`, `validate/1`,
+  `validate_sp3/2`, `validate_sp3!/2` and `to_csv/2` of `Sidereon.GNSS.Constellation` raise
+  `ArgumentError` with the reason for a record with an SVN outside 0 to 65535, also in its
+  `:source`. The one in the source was left out, and the other one ended in a
+  `Protocol.UndefinedError` or in a result that was an error tuple. They name a `:prn`, a
+  `:norad_id` and a `:fdma_channel` that does not fit in the same way, and any field of the
+  record or its `:source` that holds a term of another kind, such as the SVN `"70"`, which
+  counted as absent. `merge_navcen/2` checks the records of a system without a status too.
+- `static_coefficient/3` and `static_sigmas/3` of `Sidereon.Forces.IcgemGravityField`,
+  `Sidereon.GNSS.Attitude.gps_iia_default_yaw_rate_rad_s/1` and
+  `Sidereon.GNSS.HAS.PhaseBias.bias_m/1` return `nil` only where valid arguments have no
+  entry. An argument that is not valid raises `ArgumentError`; `bias_m/1` returned `nil` for
+  a signal beyond 255. Use `conversion/1` to tell the cases apart without an exception.
+- `Sidereon.GNSS.HAS.encode/1` returns `{:error, reason}` for a mask or a block whose list is
+  none, where it raised.
+- `Sidereon.GNSS.NMEA.accumulator/1` returns
+  `{:error, {:invalid_option, :max_sentences_per_epoch}}` for a negative number, which set no
+  limit of its own, and for a term that is no integer. Leave the option out for the default.
+- A `:host` of `Sidereon.GNSS.Ntrip` with a port in it, such as `"caster.example:2101"`, is
+  refused with `{:error, {:invalid_option, :host}}`. The port was added to it a second time.
+  State it as `:port`. An IPv6 address, bare or in brackets, stays valid.
+- `Sidereon.GNSS.Ntrip.stream/1` names a bad port as `"option with a value out of range:
+  :port"`, and `sourcetable/2` refuses a bad port before a `:cacertfile` that is not in use,
+  as `Sidereon.GNSS.Ntrip.Stream.start_link/1` does.
+
 ## [Unreleased]
 
 ## [4.16.0] - 2026-12-29

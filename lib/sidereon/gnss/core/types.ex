@@ -24,6 +24,43 @@ defmodule Sidereon.GNSS.Core.Types do
 
   def parse_sat_id(other), do: {:error, {:bad_sat_id, other}}
 
+  @doc """
+  The system letter and the PRN of a satellite, stated as an id such as `"G01"` or as
+  `{system, prn}`. A system without a letter goes on as it was stated.
+  """
+  def satellite_terms(<<letter::binary-size(1), _rest::binary>> = id) do
+    with {:ok, _letter, prn} <- parse_sat_id(id), do: {:ok, {letter, prn}}
+  end
+
+  def satellite_terms({system, prn} = id) do
+    if is_integer(prn) and prn in 0..255 and (is_binary(system) or (is_atom(system) and system != nil)),
+      do: {:ok, {system_letter(system), prn}},
+      else: {:error, {:bad_sat_id, id}}
+  end
+
+  def satellite_terms(other), do: {:error, {:bad_sat_id, other}}
+
+  @doc "As `satellite_terms/1`, for each satellite of a list."
+  def satellites_terms([]), do: {:ok, []}
+
+  def satellites_terms([id | rest]) do
+    with {:ok, terms} <- satellite_terms(id), {:ok, others} <- satellites_terms(rest), do: {:ok, [terms | others]}
+  end
+
+  def satellites_terms(other), do: {:error, {:bad_sat_id, other}}
+
+  @doc "The letter of a system, or the name of one that has none."
+  def system_letter(:bds), do: system_letter(:beidou)
+
+  def system_letter(system) when is_atom(system) do
+    case Sidereon.GNSS.System.letter(system) do
+      {:ok, letter} -> letter
+      _ -> Atom.to_string(system)
+    end
+  end
+
+  def system_letter(system) when is_binary(system), do: system
+
   @core_systems ~w(G R E C J I S)
 
   # Match `sidereon_core::GnssSatelliteId::from_str`: trimmed outer whitespace,

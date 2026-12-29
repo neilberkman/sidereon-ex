@@ -110,7 +110,8 @@ defmodule Sidereon.GNSS.SP3 do
     Build and validate an exact SP3 request.
 
     `opts` accepts `:issue` (`HHMM`) and `:expected_agency` (the one-to-four
-    character upper-case SP3 producer code).
+    character upper-case SP3 producer code). A date that is none of the calendar returns
+    `{:error, :invalid_date}`.
     """
     @spec new(Date.t() | NaiveDateTime.t() | tuple(), String.t(), String.t(), keyword()) ::
             {:ok, t()} | {:error, term()}
@@ -181,12 +182,19 @@ defmodule Sidereon.GNSS.SP3 do
       }
     end
 
-    defp normalize_date(%Date{} = date), do: {:ok, date}
-    defp normalize_date(%NaiveDateTime{} = datetime), do: {:ok, NaiveDateTime.to_date(datetime)}
-    defp normalize_date({year, month, day}), do: Date.new(year, month, day)
-    defp normalize_date({{year, month, day}, _time}), do: Date.new(year, month, day)
+    defp normalize_date(%Date{} = date), do: calendar_date(date.year, date.month, date.day)
+    defp normalize_date(%NaiveDateTime{} = date), do: calendar_date(date.year, date.month, date.day)
+    defp normalize_date({{year, month, day}, _time}), do: calendar_date(year, month, day)
+    defp normalize_date({year, month, day}), do: calendar_date(year, month, day)
 
     defp normalize_date(_date), do: {:error, {:exact_sp3_validation_failed, "invalid exact SP3 date"}}
+
+    # The engine holds the year in 32 bits.
+    defp calendar_date(year, month, day)
+         when year in -2_147_483_648..2_147_483_647 and is_integer(month) and is_integer(day),
+         do: Date.new(year, month, day)
+
+    defp calendar_date(_year, _month, _day), do: {:error, :invalid_date}
 
     defp optional_string(nil), do: nil
     defp optional_string(value) when is_binary(value), do: value

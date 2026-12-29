@@ -44,8 +44,8 @@ defmodule Sidereon.Ephemeris do
 
   alias Sidereon.NIF
   alias Sidereon.NifCall
-  alias Sidereon.UtcDateTime
   alias Sidereon.Validation.Numbers
+  alias Sidereon.Validation.Terms
 
   defstruct [:handle]
 
@@ -482,8 +482,14 @@ defmodule Sidereon.Ephemeris do
 
   # Convert a calendar epoch or Julian Date (TDB) to ephemeris seconds past
   # J2000 TDB.
-  defp to_et_seconds(%DateTime{} = dt), do: dt |> UtcDateTime.to_nif_tuple() |> et_from_utc()
-  defp to_et_seconds(%NaiveDateTime{} = dt), do: dt |> UtcDateTime.to_nif_tuple() |> et_from_utc()
+  defp to_et_seconds(%module{} = datetime) when module in [DateTime, NaiveDateTime] do
+    with {:ok, {{year, month, day}, {hour, minute, _second, _microsecond}} = utc} <-
+           Terms.utc_datetime_nif_tuple(datetime, fn _ -> {:invalid_datetime, datetime} end) do
+      if Calendar.ISO.valid_date?(year, month, day) and hour in 0..23 and minute in 0..59,
+        do: et_from_utc(utc),
+        else: {:error, {:invalid_datetime, datetime}}
+    end
+  end
 
   defp to_et_seconds(jd) when is_number(jd) do
     with {:ok, jd} <- Numbers.finite_float(jd, on_error: fn _ -> {:invalid_datetime, jd} end),

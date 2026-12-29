@@ -20,6 +20,7 @@ defmodule Sidereon.GNSS.PPPCorrections do
   alias Sidereon.GNSS.Core.Epoch
   alias Sidereon.GNSS.Core.Types
   alias Sidereon.GNSS.SP3
+  alias Sidereon.GNSS.SSR
   alias Sidereon.GNSS.System, as: GnssSystem
   alias Sidereon.GNSS.Time
   alias Sidereon.NIF
@@ -415,16 +416,29 @@ defmodule Sidereon.GNSS.PPPCorrections do
   end
 
   defp continuity_terms(tokens) when is_map(tokens) and not is_struct(tokens) do
-    terms = Enum.map(tokens, &continuity_term/1)
-    if :error in terms, do: {:error, {:invalid_option, :continuity}}, else: {:ok, terms}
+    tokens
+    |> Enum.reduce_while({:ok, []}, fn entry, {:ok, terms} ->
+      case continuity_term(entry) do
+        {:error, _reason} = error -> {:halt, error}
+        term -> {:cont, {:ok, [term | terms]}}
+      end
+    end)
+    |> case do
+      {:ok, terms} -> {:ok, Enum.reverse(terms)}
+      {:error, _reason} = error -> error
+    end
   end
 
   defp continuity_terms(_other), do: {:error, {:invalid_option, :continuity}}
 
-  defp continuity_term({{ambiguity_id, signal}, %{handle: handle} = token})
-       when is_binary(ambiguity_id) and is_binary(signal) and is_reference(handle), do: {ambiguity_id, signal, token}
+  defp continuity_term({{ambiguity_id, signal}, token}) when is_binary(ambiguity_id) and is_binary(signal),
+    do:
+      if(SSR.continuity_token?(token),
+        do: {ambiguity_id, signal, token},
+        else: {:error, {:invalid_option, :acknowledged_token}}
+      )
 
-  defp continuity_term(_other), do: :error
+  defp continuity_term(_other), do: {:error, {:invalid_option, :continuity}}
 
   defp stated_bias(%{epoch_index: index, satellite_id: satellite} = row)
        when is_integer(index) and index >= 0 and is_binary(satellite) do

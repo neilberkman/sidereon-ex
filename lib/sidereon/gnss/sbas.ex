@@ -1083,12 +1083,23 @@ defmodule Sidereon.GNSS.SBAS do
   # The payload with every field that the native side reads, `nil` where it states none.
   defp wire_payload(payload) do
     with {:ok, payload} <- wire_fields(payload, @payload_fields, reserved: []),
+         :ok <- wire_bytes(payload.data, :data),
          {:ok, fast} <- wire_part(payload.mixed_fast, @mixed_fast_fields),
          {:ok, half} <- wire_half(payload.long_term),
          {:ok, halves} <- wire_parts(payload.halves, &wire_half/1),
          {:ok, entries} <- wire_parts(payload.entries, &wire_part(&1, @igp_delay_fields)),
          do: {:ok, %{payload | mixed_fast: fast, long_term: half, halves: halves, entries: entries}}
   end
+
+  # Refuses a list that is improper or has an entry that is no byte. Another term is left to
+  # the native side.
+  defp wire_bytes([byte | rest], field) when is_integer(byte) and byte in 0..255, do: wire_tail(rest, field)
+  defp wire_bytes([_ | _], field), do: {:error, {:invalid_field, field}}
+  defp wire_bytes(_other, _field), do: :ok
+
+  defp wire_tail([byte | rest], field) when is_integer(byte) and byte in 0..255, do: wire_tail(rest, field)
+  defp wire_tail([], _field), do: :ok
+  defp wire_tail(_other, field), do: {:error, {:invalid_field, field}}
 
   defp wire_half(half) do
     with {:ok, %{records: records} = half} <- wire_part(half, @long_half_fields),
@@ -1305,7 +1316,12 @@ defmodule Sidereon.GNSS.SBAS do
 
   def store_from_rtklib!(text, opts \\ []), do: bang(store_from_rtklib(text, opts))
 
-  @doc "Build a correction store from decoded message tuples."
+  @doc """
+  Build a correction store from decoded message tuples.
+
+  The bytes of a message are a list of integers from 0 to 255. A list with another number
+  gives `{:error, {:invalid_field, :bytes}}`.
+  """
   @option_keys [:allow_partial, :max_staleness_s]
   def store_from_messages(messages, opts \\ []) when is_list(messages) do
     terms =
@@ -1317,7 +1333,8 @@ defmodule Sidereon.GNSS.SBAS do
           {bytes, form_name(form), geo, time_scale(scale), week, tow_s / 1.0}
       end)
 
-    build_store(:sbas_store_from_messages, [terms], opts)
+    with :ok <- Enum.find_value(terms, :ok, &with(:ok <- wire_bytes(elem(&1, 0), :bytes), do: nil)),
+         do: build_store(:sbas_store_from_messages, [terms], opts)
   end
 
   def store_from_messages!(messages, opts \\ []), do: bang(store_from_messages(messages, opts))
@@ -1461,12 +1478,14 @@ defmodule Sidereon.GNSS.SBAS do
   `geo_nav` is the map of `geo_nav/2`, `epoch` seconds since J2000 or a civil time in GPS
   time, a `Sidereon.GNSS.Time.ExactEpoch` or an `ExactEpochQuery`. The position is
   extrapolated with the velocity and the acceleration of the message, however long ago it
-  was sent. Returns `{:ok, %{position_ecef_m: {x, y, z}, clock_s: clock}}`.
+  was sent. Returns `{:ok, %{position_ecef_m: {x, y, z}, clock_s: clock}}`. A `:ura_index`
+  that is no integer from 0 to 255 gives `{:error, {:invalid_field, :ura_index}}`.
   """
   @spec geo_state(map(), epoch() | ExactEpoch.t() | ExactEpochQuery.t()) ::
           {:ok, %{position_ecef_m: {float(), float(), float()}, clock_s: float()}} | {:error, term()}
   def geo_state(%{position_ecef_m: _, t0_j2000_s: _} = geo_nav, epoch) do
-    with {:ok, epoch} <- geo_state_epoch(epoch),
+    with {:ok, _index} <- message_field(Map.get(geo_nav, :ura_index), 0..255, :ura_index),
+         {:ok, epoch} <- geo_state_epoch(epoch),
          {:ok, {position, clock_s}} <- NIF.sbas_geo_state(geo_nav, epoch),
          do: {:ok, %{position_ecef_m: position, clock_s: clock_s}}
   rescue
