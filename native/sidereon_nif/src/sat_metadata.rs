@@ -87,6 +87,7 @@ pub(crate) fn decode_system_letter(letter: &str) -> NifResult<GnssSystem> {
 }
 
 #[derive(NifMap)]
+#[rustler(encode)]
 pub(crate) struct SvnTerm {
     pub system: Atom,
     pub number: u16,
@@ -106,6 +107,7 @@ pub(crate) fn decode_svn(system_letter: &str, number: i64) -> NifResult<Svn> {
 }
 
 #[derive(NifMap)]
+#[rustler(encode)]
 pub(crate) struct MetadataEpochTerm {
     pub year: u16,
     pub day_of_year: u16,
@@ -132,6 +134,7 @@ fn decode_prn(prn: &str) -> NifResult<GnssSatelliteId> {
 }
 
 #[derive(NifMap)]
+#[rustler(encode)]
 struct ValidityTerm {
     start: Option<MetadataEpochTerm>,
     end: Option<MetadataEpochTerm>,
@@ -165,6 +168,7 @@ impl From<Technique> for TechniqueTerm {
 // ── Row encoders ─────────────────────────────────────────────────────────────
 
 #[derive(NifMap)]
+#[rustler(encode)]
 struct SinexHeaderTerm {
     version: String,
     file_agency: String,
@@ -188,6 +192,7 @@ fn encode_header(header: &SinexHeader) -> SinexHeaderTerm {
 }
 
 #[derive(NifMap)]
+#[rustler(encode)]
 struct SatelliteIdentifierTerm {
     svn: SvnTerm,
     cospar_id: Option<String>,
@@ -209,6 +214,7 @@ fn encode_identifier(row: &SatelliteIdentifier) -> SatelliteIdentifierTerm {
 }
 
 #[derive(NifMap)]
+#[rustler(encode)]
 struct PrnAssignmentTerm {
     svn: SvnTerm,
     validity: ValidityTerm,
@@ -228,6 +234,7 @@ fn encode_prn_assignment(row: &PrnAssignment) -> PrnAssignmentTerm {
 }
 
 #[derive(NifMap)]
+#[rustler(encode)]
 struct OrbitalSlotTerm {
     svn: SvnTerm,
     validity: ValidityTerm,
@@ -249,6 +256,7 @@ fn encode_orbital_slot(row: &OrbitalSlot) -> OrbitalSlotTerm {
 }
 
 #[derive(NifMap)]
+#[rustler(encode)]
 struct FrequencyChannelTerm {
     svn: SvnTerm,
     validity: ValidityTerm,
@@ -268,6 +276,7 @@ fn encode_frequency_channel(row: &FrequencyChannel) -> FrequencyChannelTerm {
 }
 
 #[derive(NifMap)]
+#[rustler(encode)]
 struct SatelliteMassTerm {
     svn: SvnTerm,
     validity: ValidityTerm,
@@ -287,6 +296,7 @@ fn encode_mass(row: &SatelliteMass) -> SatelliteMassTerm {
 }
 
 #[derive(NifMap)]
+#[rustler(encode)]
 struct CenterOfMassTerm {
     svn: SvnTerm,
     validity: ValidityTerm,
@@ -306,6 +316,7 @@ fn encode_center_of_mass(row: &CenterOfMass) -> CenterOfMassTerm {
 }
 
 #[derive(NifMap)]
+#[rustler(encode)]
 struct EccentricityTerm {
     svn: SvnTerm,
     equipment: String,
@@ -327,6 +338,7 @@ fn encode_eccentricity(row: &Eccentricity) -> EccentricityTerm {
 }
 
 #[derive(NifMap)]
+#[rustler(encode)]
 struct TransmitPowerTerm {
     svn: SvnTerm,
     validity: ValidityTerm,
@@ -363,6 +375,7 @@ fn encode_raw_block(block: &RawBlock) -> RawBlockTerm {
 }
 
 #[derive(NifMap)]
+#[rustler(encode)]
 struct PrnReassignmentTerm {
     prn: String,
     epoch: MetadataEpochTerm,
@@ -382,6 +395,7 @@ fn encode_prn_reassignment(change: &PrnReassignment) -> PrnReassignmentTerm {
 }
 
 #[derive(NifMap)]
+#[rustler(encode)]
 struct SatelliteIdentityTerm {
     svn: SvnTerm,
     prn: Option<String>,

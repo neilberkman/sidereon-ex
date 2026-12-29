@@ -4,6 +4,7 @@
 //! scalars, and receiver position, then calls `sidereon_core::velocity`.
 //! No least-squares row construction or Doppler algebra lives at this boundary.
 
+use crate::narrow::Int;
 use rustler::{Encoder, Env, NifResult, Term};
 use sidereon_core::velocity::{
     doppler_to_range_rate, range_rate_to_doppler, solve, VelocityError, VelocityObservable,
@@ -15,7 +16,7 @@ use crate::callback::nif_with_functions;
 use crate::ephemeris_source::with_source;
 
 type Vec3 = (f64, f64, f64);
-type ObservationTerm = (String, u8, f64, f64, f64);
+type ObservationTerm = (String, Int<u8>, f64, f64, f64);
 
 mod atoms {
     rustler::atoms! {
@@ -99,7 +100,7 @@ fn decode_observations(observations: Vec<ObservationTerm>) -> Vec<VelocityObserv
     observations
         .into_iter()
         .filter_map(
-            |(system_letter, prn, value, carrier_hz, sat_clock_drift_s_s)| {
+            |(system_letter, Int(prn), value, carrier_hz, sat_clock_drift_s_s)| {
                 sat_from_parts(&system_letter, prn).map(|satellite_id| VelocityObservation {
                     satellite_id,
                     value,

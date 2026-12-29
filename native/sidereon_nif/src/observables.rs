@@ -3,6 +3,7 @@
 //! Pure glue over `sidereon_core::observables`: decode the ephemeris source,
 //! satellite token pieces, receive epoch, and receiver ECEF; call the crate's predictor; encode the result for Elixir.
 
+use crate::narrow::Int;
 use rustler::{Atom, Encoder, Env, Error, NifMap, NifResult, ResourceArc, Term};
 use sidereon_core::atmosphere::ionosphere::{GalileoNequickCoeffs, IonoModel, KlobucharParams};
 use sidereon_core::atmosphere::troposphere::{MappingModel, Met};
@@ -111,11 +112,11 @@ impl PredictTerm {
 
 /// One request: `{system_letter, prn, receiver_ecef_m, t_rx_j2000_s}`, the epoch in seconds
 /// since J2000 of the time scale of the source.
-type RequestTerm = (String, u8, Vec3, f64);
+type RequestTerm = (String, Int<u8>, Vec3, f64);
 
 fn request((letter, prn, receiver, t_rx): &RequestTerm) -> Result<PredictRequest, PredictFailure> {
     Ok((
-        sat_from_parts(letter, *prn)?,
+        sat_from_parts(letter, prn.0)?,
         vec3_to_array(*receiver),
         *t_rx,
     ))
@@ -565,7 +566,7 @@ fn failure_reason(env: Env<'_>, failure: PredictFailure) -> Term<'_> {
     }
 }
 
-type EmissionRequestTerm = (String, u8, f64);
+type EmissionRequestTerm = (String, Int<u8>, f64);
 type Coeff4 = (f64, f64, f64, f64);
 /// One range: `{geometric_range_m, sat_clock_s, transmit_time_j2000_s, sat_pos_ecef_m}`,
 /// the range with the media delays, and these.
@@ -843,7 +844,7 @@ fn emission_media_batch<'a>(
 ) -> NifResult<Term<'a>> {
     let requests: Result<Vec<_>, _> = requests
         .iter()
-        .map(|(letter, prn, epoch)| Ok((sat_from_parts(letter, *prn)?, *epoch)))
+        .map(|(letter, prn, epoch)| Ok((sat_from_parts(letter, prn.0)?, *epoch)))
         .collect();
     let (satellites, epochs): (Vec<_>, Vec<_>) = match requests {
         Ok(requests) => requests.into_iter().unzip(),

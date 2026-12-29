@@ -6,6 +6,7 @@
 
 use std::sync::Arc;
 
+use crate::narrow::Int;
 use rustler::{Binary, Encoder, Env, ResourceArc, Term};
 use sidereon_core::astro::forces::SpaceWeather;
 use sidereon_core::astro::forces::SpaceWeatherSource;
@@ -65,6 +66,7 @@ struct SpaceWeatherSampleTerm {
 }
 
 #[derive(Debug, Clone, rustler::NifMap)]
+#[rustler(encode)]
 struct ApHistorySampleTerm {
     ap: Vec<f64>,
     class: rustler::Atom,
@@ -458,7 +460,7 @@ fn space_weather_monthly(handle: ResourceArc<SpaceWeatherTableResource>) -> Vec<
 #[rustler::nif]
 fn space_weather_day(
     handle: ResourceArc<SpaceWeatherTableResource>,
-    (year, month, day): (i32, u8, u8),
+    (year, Int(month), Int(day)): (i32, Int<u8>, Int<u8>),
 ) -> Option<DayTerm> {
     handle.table.day(year, month, day).map(DayTerm::from)
 }

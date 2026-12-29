@@ -14,6 +14,7 @@
 
 use std::sync::OnceLock;
 
+use crate::narrow::Int;
 use rustler::{Encoder, Env, Error, NifResult, ResourceArc, Term};
 use sidereon_core::astro::time::model::{Instant, InstantRepr, JulianDateSplit};
 use sidereon_core::ephemeris::{
@@ -59,13 +60,13 @@ pub(crate) struct EpochTerm {
 /// One sample as it crosses the boundary in both directions:
 /// `{system_letter, prn, epoch, position_ecef_m, clock_s, clock_event}`. The
 /// clock is `nil` when the sample carries no clock estimate.
-pub(crate) type SampleTerm = (String, u8, EpochTerm, Vec3, Option<f64>, bool);
+pub(crate) type SampleTerm = (String, Int<u8>, EpochTerm, Vec3, Option<f64>, bool);
 
 /// One state sample as it crosses the boundary in both directions.
 #[derive(Debug, Clone, rustler::NifMap)]
 pub(crate) struct StateSampleTerm {
     pub(crate) letter: String,
-    pub(crate) prn: u8,
+    pub(crate) prn: Int<u8>,
     pub(crate) epoch: EpochTerm,
     pub(crate) position_ecef_m: Vec3,
     pub(crate) velocity_ecef_m_s: Vec3,
@@ -75,7 +76,7 @@ pub(crate) struct StateSampleTerm {
 }
 type AccuracySampleTerm<'a> = (
     String,
-    u8,
+    Int<u8>,
     EpochTerm,
     (Term<'a>, Term<'a>, Term<'a>),
     Term<'a>,
@@ -168,7 +169,7 @@ fn decode_accuracy_value(term: Term<'_>) -> NifResult<Sp3AccuracyValue> {
 }
 
 fn decode_accuracy_sample(
-    (letter, prn, epoch, (axis_x, axis_y, axis_z), clock): AccuracySampleTerm<'_>,
+    (letter, Int(prn), epoch, (axis_x, axis_y, axis_z), clock): AccuracySampleTerm<'_>,
 ) -> NifResult<PreciseEphemerisAccuracySample> {
     let system = system_from_letter(&letter)?;
     let sat = GnssSatelliteId::new(system, prn).map_err(crate::errors::invalid_input)?;
@@ -190,7 +191,7 @@ fn decode_accuracy_sample(
 /// `:invalid_input` term (rescued to `{:error, _}` on the Elixir side); the six
 /// structural validation failures are reported as typed reasons by `from_samples` instead.
 pub(crate) fn decode_sample(
-    (letter, prn, epoch, (x, y, z), clock_s, clock_event): SampleTerm,
+    (letter, Int(prn), epoch, (x, y, z), clock_s, clock_event): SampleTerm,
 ) -> NifResult<PreciseEphemerisSample> {
     let system = system_from_letter(&letter)?;
     let sat = GnssSatelliteId::new(system, prn).map_err(crate::errors::invalid_input)?;
@@ -206,7 +207,7 @@ pub(crate) fn decode_sample(
 
 pub(crate) fn decode_state_sample(term: StateSampleTerm) -> NifResult<PreciseEphemerisStateSample> {
     let system = system_from_letter(&term.letter)?;
-    let sat = GnssSatelliteId::new(system, term.prn).map_err(crate::errors::invalid_input)?;
+    let sat = GnssSatelliteId::new(system, term.prn.0).map_err(crate::errors::invalid_input)?;
     let epoch = sample_epoch(term.epoch)?;
     let (x, y, z) = term.position_ecef_m;
     let (vx, vy, vz) = term.velocity_ecef_m_s;
@@ -279,7 +280,7 @@ pub(crate) fn epoch_fields(epoch: Instant) -> EpochTerm {
 fn sample_to_tuple(sample: &PreciseEphemerisSample) -> SampleTerm {
     (
         sample.sat.system.letter().to_string(),
-        sample.sat.prn,
+        Int(sample.sat.prn),
         epoch_fields(sample.epoch),
         (
             sample.position_ecef_m[0],
@@ -427,7 +428,7 @@ pub fn sp3_precise_ephemeris_state_samples(
         .iter()
         .map(|sample| StateSampleTerm {
             letter: sample.sat.system.letter().to_string(),
-            prn: sample.sat.prn,
+            prn: Int(sample.sat.prn),
             epoch: epoch_fields(sample.epoch),
             position_ecef_m: (
                 sample.position_ecef_m[0],
@@ -476,7 +477,7 @@ fn accuracy_sample_terms<'a>(
         .map(|sample| {
             (
                 sample.sat.system.letter().to_string(),
-                sample.sat.prn,
+                Int(sample.sat.prn),
                 epoch_fields(sample.epoch),
                 (
                     accuracy_value_term(env, sample.position_variance_m2[0]),

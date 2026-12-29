@@ -7,6 +7,7 @@
 use std::sync::Mutex;
 use std::time::Instant;
 
+use crate::narrow::Int;
 use rustler::{Binary, Encoder, Env, Error, NifResult, OwnedBinary, ResourceArc, Term};
 use sidereon_core::ntrip::{
     classify_http_response, format_gga, parse_sourcetable, CasRecord, Field, GgaPosition,
@@ -84,7 +85,7 @@ mod atoms {
 #[derive(Debug, Clone, rustler::NifMap)]
 struct NtripConfigTerm {
     host: String,
-    port: u16,
+    port: Int<u16>,
     mountpoint: String,
     version: String,
     username: Option<String>,
@@ -98,8 +99,8 @@ struct GgaPositionTerm {
     lat_deg: f64,
     lon_deg: f64,
     height_m: f64,
-    fix_quality: u8,
-    num_satellites: u8,
+    fix_quality: Int<u8>,
+    num_satellites: Int<u8>,
     hdop: f64,
 }
 
@@ -145,7 +146,7 @@ fn config_from_term(term: NtripConfigTerm) -> NifResult<NtripConfig> {
     };
     let mut config = NtripConfig::default();
     config.host = term.host;
-    config.port = term.port;
+    config.port = term.port.0;
     config.mountpoint = term.mountpoint;
     config.version = parse_version(&term.version)?;
     config.credentials = credentials;
@@ -161,8 +162,8 @@ fn position_from_term(term: GgaPositionTerm) -> GgaPosition {
         lat_deg: term.lat_deg,
         lon_deg: term.lon_deg,
         height_m: term.height_m,
-        fix_quality: term.fix_quality,
-        num_satellites: term.num_satellites,
+        fix_quality: term.fix_quality.0,
+        num_satellites: term.num_satellites.0,
         hdop: term.hdop,
     }
 }
@@ -564,7 +565,7 @@ fn ntrip_machine_state(handle: ResourceArc<NtripMachineResource>) -> NifResult<r
 #[rustler::nif]
 fn ntrip_classify_http_response<'a>(
     env: Env<'a>,
-    status: u16,
+    Int(status): Int<u16>,
     reason: String,
     headers: Vec<(String, String)>,
 ) -> Term<'a> {

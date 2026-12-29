@@ -5,6 +5,7 @@
 //! functions, and encodes `{:ok, seconds}` / `{:error, reason}`. The offset
 //! algebra (atomic constants, leap-second resolution) lives in the crate.
 
+use crate::narrow::Int;
 use rustler::{Atom, Encoder, Env, NifResult, ResourceArc, Term};
 use sidereon_core::astro::time::civil;
 use sidereon_core::astro::time::model::{Instant, InstantRepr, JulianDateSplit, TimeScale};
@@ -712,8 +713,8 @@ fn encode_conversion<'a, T: Encoder>(
 #[rustler::nif]
 fn utc_to_tdb_j2000_seconds<'a>(
     env: Env<'a>,
-    (year, month, day): (i32, u8, u8),
-    (hour, minute, second): (u8, u8, f64),
+    (year, Int(month), Int(day)): (i32, Int<u8>, Int<u8>),
+    (Int(hour), Int(minute), second): (Int<u8>, Int<u8>, f64),
 ) -> NifResult<Term<'a>> {
     let scales = CalendarDateTime::new(TimeScale::Utc, year, month, day, hour, minute, second)
         .map_err(crate::errors::invalid_input)?
@@ -739,8 +740,8 @@ fn tdb_jd_to_j2000_seconds(env: Env<'_>, jd: f64) -> Term<'_> {
 #[rustler::nif]
 fn utc_calendar_to_unix_microseconds<'a>(
     env: Env<'a>,
-    (year, month, day): (i32, u8, u8),
-    (hour, minute, second): (u8, u8, f64),
+    (year, Int(month), Int(day)): (i32, Int<u8>, Int<u8>),
+    (Int(hour), Int(minute), second): (Int<u8>, Int<u8>, f64),
 ) -> Term<'a> {
     encode_conversion(
         env,
@@ -761,8 +762,8 @@ fn utc_calendar_to_unix_microseconds<'a>(
 #[rustler::nif]
 fn gps_calendar_to_unix_microseconds<'a>(
     env: Env<'a>,
-    (year, month, day): (i32, u8, u8),
-    (hour, minute, second): (u8, u8, f64),
+    (year, Int(month), Int(day)): (i32, Int<u8>, Int<u8>),
+    (Int(hour), Int(minute), second): (Int<u8>, Int<u8>, f64),
 ) -> Term<'a> {
     encode_conversion(
         env,

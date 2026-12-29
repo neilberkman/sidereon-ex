@@ -673,6 +673,7 @@ dependencies = [
  "serde_json",
  "sidereon",
  "sidereon-core",
+ "syn 2.0.119",
  "trust-region-least-squares",
 ]
 

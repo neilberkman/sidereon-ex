@@ -20,6 +20,7 @@
 //! Every atom built here comes from the `atoms!` list below; nothing a message
 //! carries becomes an atom.
 
+use crate::narrow::{ints, optional, values, Int};
 use rustler::{Atom, Encoder, Env, NifResult, Term};
 use sidereon_core::astro::tdm::{
     self as core_tdm, Tdm, TdmComment, TdmDataRecord, TdmDataSection, TdmDeparture, TdmError,
@@ -126,7 +127,7 @@ struct TdmCommentTerm {
 #[derive(Debug, Clone, rustler::NifMap)]
 struct TdmObservableTerm {
     kind: String,
-    participant: Option<u8>,
+    participant: Option<Int<u8>>,
     name: Option<String>,
 }
 
@@ -153,15 +154,15 @@ struct TdmDataSectionTerm {
 
 #[derive(Debug, Clone, PartialEq, rustler::NifMap)]
 struct TdmParticipantTerm {
-    index: u8,
+    index: Int<u8>,
     name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, rustler::NifMap)]
 struct TdmPathTerm {
     key: String,
-    index: Option<u8>,
-    participants: Vec<u8>,
+    index: Option<Int<u8>>,
+    participants: Vec<Int<u8>>,
 }
 
 #[derive(Debug, Clone, rustler::NifMap)]
@@ -295,7 +296,7 @@ fn observable_term(value: TdmObservable) -> TdmObservableTerm {
     };
     TdmObservableTerm {
         kind: kind.to_string(),
-        participant,
+        participant: participant.map(Int),
         name,
     }
 }
@@ -306,13 +307,13 @@ fn observable(value: TdmObservableTerm) -> TdmObservable {
         "doppler_instantaneous" => TdmObservable::DopplerInstantaneous,
         "doppler_integrated" => TdmObservable::DopplerIntegrated,
         "receive_freq" => TdmObservable::ReceiveFreq {
-            participant: value.participant,
+            participant: optional(value.participant),
         },
         "transmit_freq" => TdmObservable::TransmitFreq {
-            participant: value.participant,
+            participant: optional(value.participant),
         },
         "transmit_freq_rate" => TdmObservable::TransmitFreqRate {
-            participant: value.participant,
+            participant: optional(value.participant),
         },
         "angle_1" => TdmObservable::Angle1,
         "angle_2" => TdmObservable::Angle2,
@@ -390,14 +391,14 @@ fn data_section(value: TdmDataSectionTerm) -> TdmDataSection {
 
 fn participant_term(value: TdmParticipant) -> TdmParticipantTerm {
     TdmParticipantTerm {
-        index: value.index,
+        index: Int(value.index),
         name: value.name,
     }
 }
 
 fn participant(value: TdmParticipantTerm) -> TdmParticipant {
     TdmParticipant {
-        index: value.index,
+        index: value.index.0,
         name: value.name,
     }
 }
@@ -405,16 +406,16 @@ fn participant(value: TdmParticipantTerm) -> TdmParticipant {
 fn path_term(value: TdmPath) -> TdmPathTerm {
     TdmPathTerm {
         key: value.key,
-        index: value.index,
-        participants: value.participants,
+        index: value.index.map(Int),
+        participants: ints(value.participants),
     }
 }
 
 fn path(value: TdmPathTerm) -> TdmPath {
     TdmPath {
         key: value.key,
-        index: value.index,
-        participants: value.participants,
+        index: optional(value.index),
+        participants: values(value.participants),
     }
 }
 

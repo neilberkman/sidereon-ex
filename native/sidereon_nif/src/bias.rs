@@ -1,3 +1,4 @@
+use crate::narrow::Int;
 use rustler::{
     Encoder, Env, Error, NifMap, NifResult, NifTaggedEnum, NifUnitEnum, OwnedBinary, ResourceArc,
     Term,
@@ -138,7 +139,7 @@ struct CodeDcbOptionsTerm {
     obs1: String,
     obs2: String,
     year: i32,
-    month: u8,
+    month: Int<u8>,
     time_scale: String,
     receiver_system: Option<String>,
 }
@@ -175,7 +176,7 @@ fn dcb_options(term: Option<CodeDcbOptionsTerm>) -> NifResult<Option<CodeDcbOpti
         let mut options = CodeDcbOptions::new(
             (opts.obs1, opts.obs2),
             opts.year,
-            opts.month,
+            opts.month.0,
             parse_time_scale(&opts.time_scale)?,
         );
         options.receiver_system = receiver_system;
@@ -788,9 +789,10 @@ fn bias_code_bias_model<'a>(
     used_frequencies_hz: (f64, f64),
     clock_reference: (String, String),
     epoch_j2000_s: f64,
-    glonass_channel: Option<i8>,
+    glonass_channel: Option<Int<i8>>,
     scale: Option<String>,
 ) -> NifResult<Term<'a>> {
+    let glonass_channel = glonass_channel.map(|Int(value)| value);
     let sat = sat_id(&satellite_id)?;
     let epoch = query_instant(&handle.set, scale, epoch_j2000_s)?;
     Ok(encode_lookup(
@@ -837,10 +839,10 @@ impl From<&BiasInfoRow> for InfoRowTerm {
 }
 
 /// Year, day of the year and second of the day.
-type EpochTerm = (i32, u16, u32);
+type EpochTerm = (i32, Int<u16>, u32);
 
 fn epoch_term(epoch: BiasEpoch) -> EpochTerm {
-    (epoch.year, epoch.day_of_year, epoch.second_of_day)
+    (epoch.year, Int(epoch.day_of_year), epoch.second_of_day)
 }
 
 #[derive(NifMap)]
@@ -895,7 +897,7 @@ fn bias_header(handle: ResourceArc<BiasResource>) -> HeaderTerm {
             obs1: meta.pair.0.clone(),
             obs2: meta.pair.1.clone(),
             year: meta.year,
-            month: meta.month,
+            month: Int(meta.month),
             time_scale: meta.time_scale.abbrev().to_string(),
             receiver_system: meta
                 .receiver_system
@@ -927,7 +929,7 @@ fn bias_set_sinex_header<'a>(
     start: Option<EpochTerm>,
     end: Option<EpochTerm>,
 ) -> Term<'a> {
-    let epoch = |(year, day, second): EpochTerm| BiasEpoch::new(year, day, second);
+    let epoch = |(year, Int(day), second): EpochTerm| BiasEpoch::new(year, day, second);
     changed(env, &handle, |set| {
         set.set_sinex_header(BiasSinexHeader::new(
             &file_agency,

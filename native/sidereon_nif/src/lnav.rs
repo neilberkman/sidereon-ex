@@ -7,6 +7,7 @@
 //! `nil`-default normalization and re-attaches the original value to an
 //! out-of-range error.
 
+use crate::narrow::{bits, Bit};
 use rustler::{Atom, Encoder, Env, NifResult, Term};
 use sidereon_core::navigation::lnav::{
     self, LnavDecoded, LnavError, LnavNumber, LnavOptions, LnavParams,
@@ -38,10 +39,6 @@ fn decode_number(term: Term) -> LnavNumber {
     }
 }
 
-fn bits_from(values: Vec<i64>) -> Vec<u8> {
-    values.into_iter().map(|b| b as u8).collect()
-}
-
 fn bits_to_i64(bits: &[u8]) -> Vec<i64> {
     bits.iter().map(|&b| i64::from(b)).collect()
 }
@@ -62,30 +59,29 @@ fn lnav_preamble() -> u64 {
 }
 
 #[rustler::nif]
-fn lnav_parity(data24: Vec<i64>, d29_prev: i64, d30_prev: i64) -> NifResult<Vec<i64>> {
-    let data = bits_from(data24);
-    let parity = lnav::parity(&data, d29_prev as u8, d30_prev as u8)
-        .map_err(crate::errors::invalid_input)?;
-    Ok(bits_to_i64(&parity))
+fn lnav_parity(data24: Vec<Bit>, Bit(d29_prev): Bit, Bit(d30_prev): Bit) -> NifResult<Vec<i64>> {
+    let data = bits(data24);
+    let check = lnav::parity(&data, d29_prev, d30_prev).map_err(crate::errors::invalid_input)?;
+    Ok(bits_to_i64(&check))
 }
 
 #[rustler::nif]
-fn lnav_parity_valid(word30: Vec<i64>, d29_prev: i64, d30_prev: i64) -> bool {
-    let word = bits_from(word30);
-    lnav::parity_valid(&word, d29_prev as u8, d30_prev as u8)
+fn lnav_parity_valid(word30: Vec<Bit>, Bit(d29_prev): Bit, Bit(d30_prev): Bit) -> bool {
+    let word = bits(word30);
+    lnav::parity_valid(&word, d29_prev, d30_prev)
 }
 
 #[rustler::nif]
-fn lnav_tow<'a>(env: Env<'a>, bits: Vec<i64>) -> Term<'a> {
-    match lnav::tow(&bits_from(bits)) {
+fn lnav_tow<'a>(env: Env<'a>, word: Vec<Bit>) -> Term<'a> {
+    match lnav::tow(&bits(word)) {
         Some(v) => (atoms::ok(), v).encode(env),
         None => (atoms::error(), atoms::bad_length()).encode(env),
     }
 }
 
 #[rustler::nif]
-fn lnav_subframe_id<'a>(env: Env<'a>, bits: Vec<i64>) -> Term<'a> {
-    match lnav::subframe_id(&bits_from(bits)) {
+fn lnav_subframe_id<'a>(env: Env<'a>, word: Vec<Bit>) -> Term<'a> {
+    match lnav::subframe_id(&bits(word)) {
         Some(v) => (atoms::ok(), v).encode(env),
         None => (atoms::error(), atoms::bad_length()).encode(env),
     }
@@ -107,8 +103,8 @@ fn lnav_encode<'a>(env: Env<'a>, params: Vec<Term<'a>>, opts: Vec<Term<'a>>) -> 
 }
 
 #[rustler::nif]
-fn lnav_decode<'a>(env: Env<'a>, sf1: Vec<i64>, sf2: Vec<i64>, sf3: Vec<i64>) -> Term<'a> {
-    let (b1, b2, b3) = (bits_from(sf1), bits_from(sf2), bits_from(sf3));
+fn lnav_decode<'a>(env: Env<'a>, sf1: Vec<Bit>, sf2: Vec<Bit>, sf3: Vec<Bit>) -> Term<'a> {
+    let (b1, b2, b3) = (bits(sf1), bits(sf2), bits(sf3));
     match lnav::decode(&b1, &b2, &b3) {
         Ok(d) => (atoms::ok(), (decoded_ints(&d), decoded_floats(&d))).encode(env),
         Err(err) => encode_error(env, err),

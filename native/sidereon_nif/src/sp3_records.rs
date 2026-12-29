@@ -1,6 +1,7 @@
 //! Rustler boundary for what an SP3 product states beside its positions: the header, the
 //! comments, the records with a clock alone and the epochs of each satellite.
 
+use crate::narrow::Int;
 use rustler::{Encoder, Env, NifMap, NifUnitEnum, ResourceArc, Term};
 use sidereon_core::ephemeris::{
     sp3_ecef_state_to_eci, Sp3ChannelCoverage, Sp3ClockRecord, Sp3DataType, Sp3Version,
@@ -136,7 +137,7 @@ fn sp3_clock_record<'a>(
     env: Env<'a>,
     handle: ResourceArc<Sp3Resource>,
     system_letter: String,
-    prn: u8,
+    Int(prn): Int<u8>,
     epoch_index: usize,
 ) -> rustler::NifResult<Term<'a>> {
     let system = system_from_letter(&system_letter)?;

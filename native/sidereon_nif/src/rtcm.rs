@@ -1689,13 +1689,13 @@ impl From<MsmMessage> for MsmMessageFields {
 #[derive(Debug, Clone, rustler::NifMap)]
 struct UnsupportedFields {
     message_number: i64,
-    body: Vec<u8>,
+    body: Vec<i64>,
 }
 
 #[derive(Debug, Clone, rustler::NifMap)]
 struct SsrFields {
     message_number: i64,
-    body: Vec<u8>,
+    body: Vec<i64>,
 }
 
 #[derive(Debug, Clone, rustler::NifMap)]
@@ -1942,7 +1942,7 @@ struct TextMessageFields {
     mjd: i64,
     seconds_of_day: i64,
     character_count: i64,
-    code_units: Vec<u8>,
+    code_units: Vec<i64>,
     trailing_bits: Vec<bool>,
 }
 
@@ -2004,7 +2004,7 @@ impl From<TextMessage> for TextMessageFields {
             mjd: i64::from(message.mjd),
             seconds_of_day: i64::from(message.seconds_of_day),
             character_count: i64::from(message.character_count),
-            code_units: message.code_units,
+            code_units: message.code_units.into_iter().map(i64::from).collect(),
             trailing_bits: message.trailing_bits,
         }
     }
@@ -2631,21 +2631,20 @@ fn checked_system_parameters(fields: SystemParametersFields) -> NifResult<System
 }
 
 fn checked_text_message(fields: TextMessageFields) -> NifResult<TextMessage> {
-    fn checked<T>(value: i64) -> NifResult<T>
-    where
-        T: TryFrom<i64>,
-    {
-        T::try_from(value).map_err(|_| Error::Term(Box::new("invalid text-message field")))
-    }
+    let message = "text message";
     if fields.message_number != 1029 {
         return Err(Error::Term(Box::new("text message number must be 1029")));
     }
     Ok(TextMessage {
-        reference_station_id: checked(fields.reference_station_id)?,
-        mjd: checked(fields.mjd)?,
-        seconds_of_day: checked(fields.seconds_of_day)?,
-        character_count: checked(fields.character_count)?,
-        code_units: fields.code_units,
+        reference_station_id: wire_integer(
+            fields.reference_station_id,
+            message,
+            "reference_station_id",
+        )?,
+        mjd: wire_integer(fields.mjd, message, "mjd")?,
+        seconds_of_day: wire_integer(fields.seconds_of_day, message, "seconds_of_day")?,
+        character_count: wire_integer(fields.character_count, message, "character_count")?,
+        code_units: wire_bytes(fields.code_units, "text message", "code_units")?,
         trailing_bits: fields.trailing_bits,
     })
 }
@@ -3571,12 +3570,23 @@ struct StationCoordinatesInput {
     trailing_bits: Vec<bool>,
 }
 
-impl From<StationCoordinatesInput> for StationCoordinates {
-    fn from(s: StationCoordinatesInput) -> Self {
-        Self {
-            message_number: s.message_number as u16,
-            reference_station_id: s.reference_station_id as u16,
-            itrf_realization_year: s.itrf_realization_year as u8,
+impl TryFrom<StationCoordinatesInput> for StationCoordinates {
+    type Error = Error;
+
+    fn try_from(s: StationCoordinatesInput) -> NifResult<Self> {
+        let message = "station coordinates";
+        Ok(Self {
+            message_number: wire_integer(s.message_number, message, "message_number")?,
+            reference_station_id: wire_integer(
+                s.reference_station_id,
+                message,
+                "reference_station_id",
+            )?,
+            itrf_realization_year: wire_integer(
+                s.itrf_realization_year,
+                message,
+                "itrf_realization_year",
+            )?,
             gps_indicator: s.gps_indicator,
             glonass_indicator: s.glonass_indicator,
             galileo_indicator: s.galileo_indicator,
@@ -3585,213 +3595,242 @@ impl From<StationCoordinatesInput> for StationCoordinates {
             single_receiver_oscillator: s.single_receiver_oscillator,
             reserved: s.reserved,
             ecef_y: s.ecef_y,
-            quarter_cycle_indicator: s.quarter_cycle_indicator as u8,
+            quarter_cycle_indicator: wire_integer(
+                s.quarter_cycle_indicator,
+                message,
+                "quarter_cycle_indicator",
+            )?,
             ecef_z: s.ecef_z,
-            antenna_height: s.antenna_height.map(|h| h as u16),
+            antenna_height: s
+                .antenna_height
+                .map(|height| wire_integer(height, message, "antenna_height"))
+                .transpose()?,
             trailing_bits: s.trailing_bits,
-        }
+        })
     }
 }
 
-impl From<AntennaDescriptorFields> for AntennaDescriptor {
-    fn from(a: AntennaDescriptorFields) -> Self {
-        Self {
-            message_number: a.message_number as u16,
-            reference_station_id: a.reference_station_id as u16,
+impl TryFrom<AntennaDescriptorFields> for AntennaDescriptor {
+    type Error = Error;
+
+    fn try_from(a: AntennaDescriptorFields) -> NifResult<Self> {
+        let message = "antenna descriptor";
+        Ok(Self {
+            message_number: wire_integer(a.message_number, message, "message_number")?,
+            reference_station_id: wire_integer(
+                a.reference_station_id,
+                message,
+                "reference_station_id",
+            )?,
             antenna_descriptor: a.antenna_descriptor,
-            antenna_setup_id: a.antenna_setup_id as u8,
+            antenna_setup_id: wire_integer(a.antenna_setup_id, message, "antenna_setup_id")?,
             antenna_serial_number: a.antenna_serial_number,
             receiver_type: a.receiver_type,
             receiver_firmware_version: a.receiver_firmware_version,
             receiver_serial_number: a.receiver_serial_number,
             trailing_bits: a.trailing_bits,
-        }
+        })
     }
 }
 
-impl From<GpsEphemerisFields> for GpsEphemeris {
-    fn from(e: GpsEphemerisFields) -> Self {
-        Self {
-            satellite_id: e.satellite_id as u8,
-            week_number: e.week_number as u16,
-            sv_accuracy: e.sv_accuracy as u8,
-            code_on_l2: e.code_on_l2 as u8,
-            idot: e.idot as i32,
-            iode: e.iode as u8,
-            t_oc: e.t_oc as u16,
-            a_f2: e.a_f2 as i16,
-            a_f1: e.a_f1 as i32,
-            a_f0: e.a_f0 as i32,
-            iodc: e.iodc as u16,
-            c_rs: e.c_rs as i32,
-            delta_n: e.delta_n as i32,
+impl TryFrom<GpsEphemerisFields> for GpsEphemeris {
+    type Error = Error;
+
+    fn try_from(e: GpsEphemerisFields) -> NifResult<Self> {
+        let message = "GPS";
+        Ok(Self {
+            satellite_id: wire_integer(e.satellite_id, message, "satellite_id")?,
+            week_number: wire_integer(e.week_number, message, "week_number")?,
+            sv_accuracy: wire_integer(e.sv_accuracy, message, "sv_accuracy")?,
+            code_on_l2: wire_integer(e.code_on_l2, message, "code_on_l2")?,
+            idot: wire_integer(e.idot, message, "idot")?,
+            iode: wire_integer(e.iode, message, "iode")?,
+            t_oc: wire_integer(e.t_oc, message, "t_oc")?,
+            a_f2: wire_integer(e.a_f2, message, "a_f2")?,
+            a_f1: wire_integer(e.a_f1, message, "a_f1")?,
+            a_f0: wire_integer(e.a_f0, message, "a_f0")?,
+            iodc: wire_integer(e.iodc, message, "iodc")?,
+            c_rs: wire_integer(e.c_rs, message, "c_rs")?,
+            delta_n: wire_integer(e.delta_n, message, "delta_n")?,
             m0: e.m0,
-            c_uc: e.c_uc as i32,
-            eccentricity: e.eccentricity as u64,
-            c_us: e.c_us as i32,
-            sqrt_a: e.sqrt_a as u64,
-            t_oe: e.t_oe as u16,
-            c_ic: e.c_ic as i32,
+            c_uc: wire_integer(e.c_uc, message, "c_uc")?,
+            eccentricity: wire_integer(e.eccentricity, message, "eccentricity")?,
+            c_us: wire_integer(e.c_us, message, "c_us")?,
+            sqrt_a: wire_integer(e.sqrt_a, message, "sqrt_a")?,
+            t_oe: wire_integer(e.t_oe, message, "t_oe")?,
+            c_ic: wire_integer(e.c_ic, message, "c_ic")?,
             omega0: e.omega0,
-            c_is: e.c_is as i32,
+            c_is: wire_integer(e.c_is, message, "c_is")?,
             i0: e.i0,
-            c_rc: e.c_rc as i32,
+            c_rc: wire_integer(e.c_rc, message, "c_rc")?,
             omega: e.omega,
-            omega_dot: e.omega_dot as i32,
-            t_gd: e.t_gd as i16,
-            sv_health: e.sv_health as u8,
+            omega_dot: wire_integer(e.omega_dot, message, "omega_dot")?,
+            t_gd: wire_integer(e.t_gd, message, "t_gd")?,
+            sv_health: wire_integer(e.sv_health, message, "sv_health")?,
             l2_p_data_flag: e.l2_p_data_flag,
             fit_interval: e.fit_interval,
             trailing_bits: e.trailing_bits,
-        }
+        })
     }
 }
 
-impl From<GalileoFnavEphemerisFields> for GalileoFnavEphemeris {
-    fn from(e: GalileoFnavEphemerisFields) -> Self {
-        Self {
-            satellite_id: e.satellite_id as u8,
-            week_number: e.week_number as u16,
-            iod_nav: e.iod_nav as u16,
-            sisa: e.sisa as u8,
-            idot: e.idot as i32,
-            t_oc: e.t_oc as u16,
-            a_f2: e.a_f2 as i16,
-            a_f1: e.a_f1 as i32,
+impl TryFrom<GalileoFnavEphemerisFields> for GalileoFnavEphemeris {
+    type Error = Error;
+
+    fn try_from(e: GalileoFnavEphemerisFields) -> NifResult<Self> {
+        let message = "Galileo F/NAV";
+        Ok(Self {
+            satellite_id: wire_integer(e.satellite_id, message, "satellite_id")?,
+            week_number: wire_integer(e.week_number, message, "week_number")?,
+            iod_nav: wire_integer(e.iod_nav, message, "iod_nav")?,
+            sisa: wire_integer(e.sisa, message, "sisa")?,
+            idot: wire_integer(e.idot, message, "idot")?,
+            t_oc: wire_integer(e.t_oc, message, "t_oc")?,
+            a_f2: wire_integer(e.a_f2, message, "a_f2")?,
+            a_f1: wire_integer(e.a_f1, message, "a_f1")?,
             a_f0: e.a_f0,
-            c_rs: e.c_rs as i32,
-            delta_n: e.delta_n as i32,
+            c_rs: wire_integer(e.c_rs, message, "c_rs")?,
+            delta_n: wire_integer(e.delta_n, message, "delta_n")?,
             m0: e.m0,
-            c_uc: e.c_uc as i32,
-            eccentricity: e.eccentricity as u64,
-            c_us: e.c_us as i32,
-            sqrt_a: e.sqrt_a as u64,
-            t_oe: e.t_oe as u16,
-            c_ic: e.c_ic as i32,
+            c_uc: wire_integer(e.c_uc, message, "c_uc")?,
+            eccentricity: wire_integer(e.eccentricity, message, "eccentricity")?,
+            c_us: wire_integer(e.c_us, message, "c_us")?,
+            sqrt_a: wire_integer(e.sqrt_a, message, "sqrt_a")?,
+            t_oe: wire_integer(e.t_oe, message, "t_oe")?,
+            c_ic: wire_integer(e.c_ic, message, "c_ic")?,
             omega0: e.omega0,
-            c_is: e.c_is as i32,
+            c_is: wire_integer(e.c_is, message, "c_is")?,
             i0: e.i0,
-            c_rc: e.c_rc as i32,
+            c_rc: wire_integer(e.c_rc, message, "c_rc")?,
             omega: e.omega,
-            omega_dot: e.omega_dot as i32,
-            bgd_e5a_e1: e.bgd_e5a_e1 as i16,
-            e5a_signal_health: e.e5a_signal_health as u8,
+            omega_dot: wire_integer(e.omega_dot, message, "omega_dot")?,
+            bgd_e5a_e1: wire_integer(e.bgd_e5a_e1, message, "bgd_e5a_e1")?,
+            e5a_signal_health: wire_integer(e.e5a_signal_health, message, "e5a_signal_health")?,
             e5a_data_validity: e.e5a_data_validity,
-            reserved: e.reserved as u8,
+            reserved: wire_integer(e.reserved, message, "reserved")?,
             trailing_bits: e.trailing_bits,
-        }
+        })
     }
 }
 
-impl From<GalileoInavEphemerisFields> for GalileoInavEphemeris {
-    fn from(e: GalileoInavEphemerisFields) -> Self {
-        Self {
-            satellite_id: e.satellite_id as u8,
-            week_number: e.week_number as u16,
-            iod_nav: e.iod_nav as u16,
-            sisa_index: e.sisa_index as u8,
-            idot: e.idot as i32,
-            t_oc: e.t_oc as u16,
-            a_f2: e.a_f2 as i16,
-            a_f1: e.a_f1 as i32,
+impl TryFrom<GalileoInavEphemerisFields> for GalileoInavEphemeris {
+    type Error = Error;
+
+    fn try_from(e: GalileoInavEphemerisFields) -> NifResult<Self> {
+        let message = "Galileo I/NAV";
+        Ok(Self {
+            satellite_id: wire_integer(e.satellite_id, message, "satellite_id")?,
+            week_number: wire_integer(e.week_number, message, "week_number")?,
+            iod_nav: wire_integer(e.iod_nav, message, "iod_nav")?,
+            sisa_index: wire_integer(e.sisa_index, message, "sisa_index")?,
+            idot: wire_integer(e.idot, message, "idot")?,
+            t_oc: wire_integer(e.t_oc, message, "t_oc")?,
+            a_f2: wire_integer(e.a_f2, message, "a_f2")?,
+            a_f1: wire_integer(e.a_f1, message, "a_f1")?,
             a_f0: e.a_f0,
-            c_rs: e.c_rs as i32,
-            delta_n: e.delta_n as i32,
+            c_rs: wire_integer(e.c_rs, message, "c_rs")?,
+            delta_n: wire_integer(e.delta_n, message, "delta_n")?,
             m0: e.m0,
-            c_uc: e.c_uc as i32,
-            eccentricity: e.eccentricity as u64,
-            c_us: e.c_us as i32,
-            sqrt_a: e.sqrt_a as u64,
-            t_oe: e.t_oe as u16,
-            c_ic: e.c_ic as i32,
+            c_uc: wire_integer(e.c_uc, message, "c_uc")?,
+            eccentricity: wire_integer(e.eccentricity, message, "eccentricity")?,
+            c_us: wire_integer(e.c_us, message, "c_us")?,
+            sqrt_a: wire_integer(e.sqrt_a, message, "sqrt_a")?,
+            t_oe: wire_integer(e.t_oe, message, "t_oe")?,
+            c_ic: wire_integer(e.c_ic, message, "c_ic")?,
             omega0: e.omega0,
-            c_is: e.c_is as i32,
+            c_is: wire_integer(e.c_is, message, "c_is")?,
             i0: e.i0,
-            c_rc: e.c_rc as i32,
+            c_rc: wire_integer(e.c_rc, message, "c_rc")?,
             omega: e.omega,
-            omega_dot: e.omega_dot as i32,
-            bgd_e5a_e1: e.bgd_e5a_e1 as i16,
-            bgd_e5b_e1: e.bgd_e5b_e1 as i16,
-            e5b_signal_health: e.e5b_signal_health as u8,
+            omega_dot: wire_integer(e.omega_dot, message, "omega_dot")?,
+            bgd_e5a_e1: wire_integer(e.bgd_e5a_e1, message, "bgd_e5a_e1")?,
+            bgd_e5b_e1: wire_integer(e.bgd_e5b_e1, message, "bgd_e5b_e1")?,
+            e5b_signal_health: wire_integer(e.e5b_signal_health, message, "e5b_signal_health")?,
             e5b_data_validity: e.e5b_data_validity,
-            e1b_signal_health: e.e1b_signal_health as u8,
+            e1b_signal_health: wire_integer(e.e1b_signal_health, message, "e1b_signal_health")?,
             e1b_data_validity: e.e1b_data_validity,
-            reserved: e.reserved as u8,
+            reserved: wire_integer(e.reserved, message, "reserved")?,
             trailing_bits: e.trailing_bits,
-        }
+        })
     }
 }
 
-impl From<BeidouEphemerisFields> for BeidouEphemeris {
-    fn from(e: BeidouEphemerisFields) -> Self {
-        Self {
-            satellite_id: e.satellite_id as u8,
-            week_number: e.week_number as u16,
-            sv_urai: e.sv_urai as u8,
-            idot: e.idot as i32,
-            aode: e.aode as u8,
-            t_oc: e.t_oc as u32,
-            a_f2: e.a_f2 as i16,
-            a_f1: e.a_f1 as i32,
-            a_f0: e.a_f0 as i32,
-            aodc: e.aodc as u8,
-            c_rs: e.c_rs as i32,
-            delta_n: e.delta_n as i32,
+impl TryFrom<BeidouEphemerisFields> for BeidouEphemeris {
+    type Error = Error;
+
+    fn try_from(e: BeidouEphemerisFields) -> NifResult<Self> {
+        let message = "BeiDou";
+        Ok(Self {
+            satellite_id: wire_integer(e.satellite_id, message, "satellite_id")?,
+            week_number: wire_integer(e.week_number, message, "week_number")?,
+            sv_urai: wire_integer(e.sv_urai, message, "sv_urai")?,
+            idot: wire_integer(e.idot, message, "idot")?,
+            aode: wire_integer(e.aode, message, "aode")?,
+            t_oc: wire_integer(e.t_oc, message, "t_oc")?,
+            a_f2: wire_integer(e.a_f2, message, "a_f2")?,
+            a_f1: wire_integer(e.a_f1, message, "a_f1")?,
+            a_f0: wire_integer(e.a_f0, message, "a_f0")?,
+            aodc: wire_integer(e.aodc, message, "aodc")?,
+            c_rs: wire_integer(e.c_rs, message, "c_rs")?,
+            delta_n: wire_integer(e.delta_n, message, "delta_n")?,
             m0: e.m0,
-            c_uc: e.c_uc as i32,
-            eccentricity: e.eccentricity as u64,
-            c_us: e.c_us as i32,
-            sqrt_a: e.sqrt_a as u64,
-            t_oe: e.t_oe as u32,
-            c_ic: e.c_ic as i32,
+            c_uc: wire_integer(e.c_uc, message, "c_uc")?,
+            eccentricity: wire_integer(e.eccentricity, message, "eccentricity")?,
+            c_us: wire_integer(e.c_us, message, "c_us")?,
+            sqrt_a: wire_integer(e.sqrt_a, message, "sqrt_a")?,
+            t_oe: wire_integer(e.t_oe, message, "t_oe")?,
+            c_ic: wire_integer(e.c_ic, message, "c_ic")?,
             omega0: e.omega0,
-            c_is: e.c_is as i32,
+            c_is: wire_integer(e.c_is, message, "c_is")?,
             i0: e.i0,
-            c_rc: e.c_rc as i32,
+            c_rc: wire_integer(e.c_rc, message, "c_rc")?,
             omega: e.omega,
-            omega_dot: e.omega_dot as i32,
-            t_gd1: e.t_gd1 as i16,
-            t_gd2: e.t_gd2 as i16,
+            omega_dot: wire_integer(e.omega_dot, message, "omega_dot")?,
+            t_gd1: wire_integer(e.t_gd1, message, "t_gd1")?,
+            t_gd2: wire_integer(e.t_gd2, message, "t_gd2")?,
             sv_health: e.sv_health,
             trailing_bits: e.trailing_bits,
-        }
+        })
     }
 }
 
-impl From<QzssEphemerisFields> for QzssEphemeris {
-    fn from(e: QzssEphemerisFields) -> Self {
-        Self {
-            satellite_id: e.satellite_id as u8,
-            t_oc: e.t_oc as u16,
-            a_f2: e.a_f2 as i16,
-            a_f1: e.a_f1 as i32,
-            a_f0: e.a_f0 as i32,
-            iode: e.iode as u8,
-            c_rs: e.c_rs as i32,
-            delta_n: e.delta_n as i32,
+impl TryFrom<QzssEphemerisFields> for QzssEphemeris {
+    type Error = Error;
+
+    fn try_from(e: QzssEphemerisFields) -> NifResult<Self> {
+        let message = "QZSS";
+        Ok(Self {
+            satellite_id: wire_integer(e.satellite_id, message, "satellite_id")?,
+            t_oc: wire_integer(e.t_oc, message, "t_oc")?,
+            a_f2: wire_integer(e.a_f2, message, "a_f2")?,
+            a_f1: wire_integer(e.a_f1, message, "a_f1")?,
+            a_f0: wire_integer(e.a_f0, message, "a_f0")?,
+            iode: wire_integer(e.iode, message, "iode")?,
+            c_rs: wire_integer(e.c_rs, message, "c_rs")?,
+            delta_n: wire_integer(e.delta_n, message, "delta_n")?,
             m0: e.m0,
-            c_uc: e.c_uc as i32,
-            eccentricity: e.eccentricity as u64,
-            c_us: e.c_us as i32,
-            sqrt_a: e.sqrt_a as u64,
-            t_oe: e.t_oe as u16,
-            c_ic: e.c_ic as i32,
+            c_uc: wire_integer(e.c_uc, message, "c_uc")?,
+            eccentricity: wire_integer(e.eccentricity, message, "eccentricity")?,
+            c_us: wire_integer(e.c_us, message, "c_us")?,
+            sqrt_a: wire_integer(e.sqrt_a, message, "sqrt_a")?,
+            t_oe: wire_integer(e.t_oe, message, "t_oe")?,
+            c_ic: wire_integer(e.c_ic, message, "c_ic")?,
             omega0: e.omega0,
-            c_is: e.c_is as i32,
+            c_is: wire_integer(e.c_is, message, "c_is")?,
             i0: e.i0,
-            c_rc: e.c_rc as i32,
+            c_rc: wire_integer(e.c_rc, message, "c_rc")?,
             omega: e.omega,
-            omega_dot: e.omega_dot as i32,
-            idot: e.idot as i32,
-            codes_on_l2: e.codes_on_l2 as u8,
-            week_number: e.week_number as u16,
-            ura: e.ura as u8,
-            sv_health: e.sv_health as u8,
-            t_gd: e.t_gd as i16,
-            iodc: e.iodc as u16,
+            omega_dot: wire_integer(e.omega_dot, message, "omega_dot")?,
+            idot: wire_integer(e.idot, message, "idot")?,
+            codes_on_l2: wire_integer(e.codes_on_l2, message, "codes_on_l2")?,
+            week_number: wire_integer(e.week_number, message, "week_number")?,
+            ura: wire_integer(e.ura, message, "ura")?,
+            sv_health: wire_integer(e.sv_health, message, "sv_health")?,
+            t_gd: wire_integer(e.t_gd, message, "t_gd")?,
+            iodc: wire_integer(e.iodc, message, "iodc")?,
             fit_interval: e.fit_interval,
             trailing_bits: e.trailing_bits,
-        }
+        })
     }
 }
 
@@ -3840,6 +3879,97 @@ impl TryFrom<GlonassEphemerisFields> for GlonassEphemeris {
             negative_zero: glonass_integer(e.negative_zero, "negative_zero")?,
         })
     }
+}
+
+/// A number of a message in the type of its field, or the refusal that names both.
+fn wire_integer<T: TryFrom<i64>>(value: i64, message: &str, field: &str) -> NifResult<T> {
+    T::try_from(value).map_err(|_| {
+        Error::Term(Box::new((
+            atoms::invalid_input(),
+            format!("RTCM {message} {field} {value} is out of range"),
+        )))
+    })
+}
+
+/// The bytes of a message, each stated as a number.
+fn wire_bytes(bytes: Vec<i64>, message: &str, field: &str) -> NifResult<Vec<u8>> {
+    bytes
+        .into_iter()
+        .map(|byte| wire_integer(byte, message, field))
+        .collect()
+}
+
+/// The fields of a message. A number or a text that a field cannot hold is refused
+/// with the name of the field, as [`wire_integer`] refuses a number of 64 bits.
+fn read_fields<'a, T: rustler::Decoder<'a>>(fields: Term<'a>, message: &str) -> NifResult<T> {
+    fields.decode().map_err(|error| {
+        refused_field(fields, &error).map_or(error, |(field, value)| {
+            field_refusal(message, &field, value)
+        })
+    })
+}
+
+fn field_refusal(message: &str, field: &str, value: Term<'_>) -> Error {
+    let text = if value.is_integer() {
+        if field == "satellite_id" && !message.starts_with("MSM") {
+            format!("RTCM satellite id {value:?} is outside 0..=255")
+        } else {
+            format!("RTCM {message} {field} {value:?} is out of range")
+        }
+    } else if let Ok(number) = value.decode::<f64>() {
+        format!("RTCM {message} {field} {number:?} is not valid")
+    } else if let Ok(text) = value.decode::<&str>() {
+        format!("RTCM {message} {field} {text:?} is not valid")
+    } else {
+        format!("RTCM {message} {field} {value:?} is not valid")
+    };
+    Error::Term(Box::new((atoms::invalid_input(), text)))
+}
+
+/// The number or the text that a message could not be read for, with its field. The
+/// decoder of a map names the field of the map itself; a list or a map in it is
+/// searched for a number that no field holds.
+fn refused_field<'a>(fields: Term<'a>, error: &Error) -> Option<(String, Term<'a>)> {
+    let Error::RaiseTerm(reason) = error else {
+        return None;
+    };
+    let reason: String = reason.encode(fields.get_env()).decode().ok()?;
+    let name = reason
+        .strip_prefix("Could not decode field :")?
+        .split(' ')
+        .next()?;
+    let key = rustler::types::atom::Atom::from_str(fields.get_env(), name).ok()?;
+    let value = fields.map_get(key).ok()?;
+    if value.is_number() || value.is_binary() {
+        Some((name.to_string(), value))
+    } else {
+        within(name, value)
+    }
+}
+
+fn within<'a>(name: &str, value: Term<'a>) -> Option<(String, Term<'a>)> {
+    if let Ok(items) = value.decode::<rustler::ListIterator>() {
+        for item in items {
+            let scalar = item.is_number() || item.is_binary();
+            if scalar && item.decode::<i64>().is_err() {
+                return Some((name.to_string(), item));
+            }
+            if let Some(found) = within(name, item) {
+                return Some(found);
+            }
+        }
+        return None;
+    }
+    for (key, item) in rustler::MapIterator::new(value)? {
+        let name = key.atom_to_string().ok()?;
+        if item.is_integer() && item.decode::<i64>().is_err() {
+            return Some((name, item));
+        }
+        if let Some(found) = within(&name, item) {
+            return Some(found);
+        }
+    }
+    None
 }
 
 fn glonass_integer<T: TryFrom<i64>>(value: i64, field: &str) -> NifResult<T> {
@@ -3942,8 +4072,9 @@ pub(crate) fn build_msm(fields: MsmMessageFields) -> NifResult<MsmMessage> {
 }
 
 fn build_ssr(fields: SsrFields, policy: RtcmPolicy) -> NifResult<Message> {
-    let (message, _) = Message::decode_with_policy(&fields.body, policy)
-        .map_err(|error| Error::Term(Box::new(error.to_string())))?;
+    let (message, _) =
+        Message::decode_with_policy(&wire_bytes(fields.body, "SSR message", "body")?, policy)
+            .map_err(|error| Error::Term(Box::new(error.to_string())))?;
     match message {
         Message::Ssr(ssr) if i64::from(ssr.message_number) == fields.message_number => {
             Ok(Message::Ssr(ssr))
@@ -3980,19 +4111,22 @@ fn build_message_with_policy(
     policy: RtcmPolicy,
 ) -> NifResult<Message> {
     let message = match kind {
-        "station_coordinates" => {
-            Message::StationCoordinates(fields.decode::<StationCoordinatesInput>()?.into())
-        }
+        "station_coordinates" => Message::StationCoordinates(
+            read_fields::<StationCoordinatesInput>(fields, "station coordinates")?.try_into()?,
+        ),
         "legacy_observations" => Message::LegacyObservations(checked_legacy_fields(
             fields.decode::<LegacyObservationsFields>()?,
         )?),
-        "antenna_descriptor" => {
-            Message::AntennaDescriptor(fields.decode::<AntennaDescriptorFields>()?.into())
-        }
+        "antenna_descriptor" => Message::AntennaDescriptor(
+            read_fields::<AntennaDescriptorFields>(fields, "antenna descriptor")?.try_into()?,
+        ),
         "system_parameters" => Message::SystemParameters(checked_system_parameters(
             fields.decode::<SystemParametersFields>()?,
         )?),
-        "text" => Message::Text(checked_text_message(fields.decode::<TextMessageFields>()?)?),
+        "text" => Message::Text(checked_text_message(read_fields::<TextMessageFields>(
+            fields,
+            "text message",
+        )?)?),
         "network_auxiliary_station" => Message::NetworkAuxiliaryStation(
             checked_network_auxiliary_station(fields.decode::<NetworkAuxiliaryStationFields>()?)?,
         ),
@@ -4012,34 +4146,34 @@ fn build_message_with_policy(
         }
         "fkp_gradients" => Message::FkpGradients(build_fkp_gradients(fields.decode()?)?),
         "gps_ephemeris" => {
-            let fields = fields.decode::<GpsEphemerisFields>()?;
+            let fields = read_fields::<GpsEphemerisFields>(fields, "GPS")?;
             check_wire_u8(fields.satellite_id, "satellite id")?;
-            Message::GpsEphemeris(fields.into())
+            Message::GpsEphemeris(fields.try_into()?)
         }
         "glonass_ephemeris" => {
-            let fields = fields.decode::<GlonassEphemerisFields>()?;
+            let fields = read_fields::<GlonassEphemerisFields>(fields, "GLONASS")?;
             check_wire_u8(fields.satellite_id, "satellite id")?;
             Message::GlonassEphemeris(fields.try_into()?)
         }
         "beidou_ephemeris" => {
-            let fields = fields.decode::<BeidouEphemerisFields>()?;
+            let fields = read_fields::<BeidouEphemerisFields>(fields, "BeiDou")?;
             check_wire_u8(fields.satellite_id, "satellite id")?;
-            Message::BeidouEphemeris(fields.into())
+            Message::BeidouEphemeris(fields.try_into()?)
         }
         "qzss_ephemeris" => {
-            let fields = fields.decode::<QzssEphemerisFields>()?;
+            let fields = read_fields::<QzssEphemerisFields>(fields, "QZSS")?;
             check_wire_u8(fields.satellite_id, "satellite id")?;
-            Message::QzssEphemeris(fields.into())
+            Message::QzssEphemeris(fields.try_into()?)
         }
         "galileo_fnav_ephemeris" => {
-            let fields = fields.decode::<GalileoFnavEphemerisFields>()?;
+            let fields = read_fields::<GalileoFnavEphemerisFields>(fields, "Galileo F/NAV")?;
             check_wire_u8(fields.satellite_id, "satellite id")?;
-            Message::GalileoFnavEphemeris(fields.into())
+            Message::GalileoFnavEphemeris(fields.try_into()?)
         }
         "galileo_inav_ephemeris" => {
-            let fields = fields.decode::<GalileoInavEphemerisFields>()?;
+            let fields = read_fields::<GalileoInavEphemerisFields>(fields, "Galileo I/NAV")?;
             check_wire_u8(fields.satellite_id, "satellite id")?;
-            Message::GalileoInavEphemeris(fields.into())
+            Message::GalileoInavEphemeris(fields.try_into()?)
         }
         "navic_ephemeris" => {
             let ephemeris = build_navic_ephemeris(fields.decode::<NavicEphemerisFields>()?)?;
@@ -4051,14 +4185,18 @@ fn build_message_with_policy(
         "glonass_code_phase_biases" => Message::GlonassCodePhaseBiases(
             checked_glonass_code_phase_biases(fields.decode::<GlonassCodePhaseBiasesFields>()?)?,
         ),
-        "msm" => Message::Msm(build_msm(fields.decode::<MsmMessageFields>()?)?),
-        "ssr" => build_ssr(fields.decode::<SsrFields>()?, policy)?,
+        "msm" => Message::Msm(build_msm(read_fields::<MsmMessageFields>(fields, "MSM")?)?),
+        "ssr" => build_ssr(read_fields::<SsrFields>(fields, "SSR message")?, policy)?,
         "ssr_vtec" => Message::SsrVtec(build_ssr_vtec(fields.decode::<SsrVtecFields>()?)?),
         "unsupported" => {
-            let unsupported = fields.decode::<UnsupportedFields>()?;
+            let unsupported = read_fields::<UnsupportedFields>(fields, "unsupported message")?;
             Message::Unsupported(UnsupportedMessage {
-                message_number: unsupported.message_number as u16,
-                body: unsupported.body,
+                message_number: wire_integer(
+                    unsupported.message_number,
+                    "unsupported message",
+                    "message_number",
+                )?,
+                body: wire_bytes(unsupported.body, "unsupported message", "body")?,
             })
         }
         _ => return Err(Error::Term(Box::new("unsupported RTCM message type"))),
@@ -4207,7 +4345,12 @@ pub(crate) fn encode_message_with_policy<'a>(
             atoms::ssr(),
             SsrFields {
                 message_number: i64::from(s.message_number),
-                body: s.encode_with_policy(policy)?.0,
+                body: s
+                    .encode_with_policy(policy)?
+                    .0
+                    .into_iter()
+                    .map(i64::from)
+                    .collect(),
             },
         )
             .encode(env),
@@ -4219,7 +4362,7 @@ pub(crate) fn encode_message_with_policy<'a>(
             atoms::unsupported(),
             UnsupportedFields {
                 message_number: u.message_number as i64,
-                body: u.body,
+                body: u.body.into_iter().map(i64::from).collect(),
             },
         )
             .encode(env),
@@ -4310,27 +4453,28 @@ fn rtcm_minimum_lock_time_ms<'a>(
     indicator: i64,
 ) -> NifResult<Term<'a>> {
     let kind = parse_msm_kind(&kind)?;
-    let value = minimum_lock_time_ms(kind, indicator as u16).map(|v| v as i64);
+    let value = minimum_lock_time_ms(kind, msm_integer(indicator, "lock time indicator")?)
+        .map(|v| v as i64);
     Ok((atoms::ok(), value).encode(env))
 }
 
 /// Derive the RINEX LLI digit for one signal cell.
 #[rustler::nif]
 fn rtcm_derive_lli(
-    previous_min_lock_time_ms: Option<i64>,
-    elapsed_ms: Option<i64>,
-    current_min_lock_time_ms: Option<i64>,
+    previous_min_lock_time_ms: Option<u32>,
+    elapsed_ms: Option<u64>,
+    current_min_lock_time_ms: Option<u32>,
     half_cycle_ambiguity: bool,
 ) -> i64 {
     let previous = elapsed_ms.map(|elapsed_ms| PreviousLock {
-        min_lock_time_ms: previous_min_lock_time_ms.map(|v| v as u32),
-        elapsed_ms: elapsed_ms as u64,
+        min_lock_time_ms: previous_min_lock_time_ms,
+        elapsed_ms,
     });
-    derive_lli(
+    i64::from(derive_lli(
         previous,
-        current_min_lock_time_ms.map(|v| v as u32),
+        current_min_lock_time_ms,
         half_cycle_ambiguity,
-    ) as i64
+    ))
 }
 
 /// Elapsed milliseconds between two raw MSM epoch fields for one system.
@@ -4342,7 +4486,11 @@ fn rtcm_msm_epoch_dt_ms<'a>(
     current: i64,
 ) -> NifResult<Term<'a>> {
     let system = parse_system(&system)?;
-    let dt = msm_epoch_dt_ms(system, previous as u32, current as u32) as i64;
+    let dt = msm_epoch_dt_ms(
+        system,
+        msm_integer(previous, "previous epoch time")?,
+        msm_integer(current, "current epoch time")?,
+    ) as i64;
     Ok((atoms::ok(), dt).encode(env))
 }
 
@@ -4354,7 +4502,7 @@ fn rtcm_msm_signal_rinex_code<'a>(
     signal_id: i64,
 ) -> NifResult<Term<'a>> {
     let system = parse_system(&system)?;
-    let code = msm_signal_rinex_code(system, signal_id as u8);
+    let code = msm_signal_rinex_code(system, msm_integer(signal_id, "signal id")?);
     Ok((atoms::ok(), code).encode(env))
 }
 
@@ -4433,6 +4581,7 @@ fn rtcm_encode_frame_body<'a>(
 }
 
 #[derive(Debug, Clone, rustler::NifMap)]
+#[rustler(encode)]
 struct FrameFields {
     message_number: i64,
     frame_len: i64,

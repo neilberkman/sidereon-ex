@@ -17,6 +17,7 @@
 //! radians. The epoch is a split Julian date used for the Niell seasonal
 //! day-of-year term.
 
+use crate::narrow::Int;
 use crate::time::RtklibEpochResource;
 use rustler::{Atom, Error as RustlerError, NifMap, NifResult, ResourceArc, Term};
 use sidereon_core::astro::frames::transforms::itrs_to_geodetic_compute;
@@ -532,7 +533,7 @@ fn tropo_zwd_delay_xyz(
     sat_xyz: (f64, f64, f64),
     receiver_xyz: (f64, f64, f64),
     unix_nanos: i64,
-    day_of_year: u16,
+    Int(day_of_year): Int<u16>,
     min_m: f64,
     max_m: f64,
     sea_level_zwd_m: f64,
@@ -559,7 +560,7 @@ fn tropo_zwd_delay_xyz_detailed(
     sat_xyz: (f64, f64, f64),
     receiver_xyz: (f64, f64, f64),
     unix_nanos: i64,
-    day_of_year: u16,
+    Int(day_of_year): Int<u16>,
     min_m: f64,
     max_m: f64,
     sea_level_zwd_m: f64,

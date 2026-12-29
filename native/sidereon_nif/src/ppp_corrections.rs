@@ -5,6 +5,7 @@
 //! correction tables. The correction algebra lives in the crate.
 
 use crate::bias::BiasResource;
+use crate::narrow::{optional, Int};
 use crate::sp3::Sp3Resource;
 use rustler::{Encoder, Env, Error, NifResult, ResourceArc, Term};
 use sidereon_core::astro::time::{DegradeReason, ValidityMode};
@@ -20,7 +21,7 @@ type Vec3 = (f64, f64, f64);
 type DateTuple = (i32, i32, i32);
 type TimeTuple = (i32, i32, i32, i32);
 type DateTimeTuple = (DateTuple, TimeTuple);
-type ObservationTerm = (String, f64, f64, Option<i8>);
+type ObservationTerm = (String, f64, f64, Option<Int<i8>>);
 type EpochTerm = (DateTimeTuple, f64, f64, Vec<ObservationTerm>);
 type FrequencyTerm = (String, Vec3, Vec<(f64, f64)>);
 type AntennaTerm = (
@@ -141,12 +142,12 @@ fn decode_epochs(epochs: Vec<EpochTerm>) -> NifResult<Vec<core::PppCorrectionEpo
                         sat: sat_from_token(&sat)?,
                         freq1_hz,
                         freq2_hz,
-                        glonass_channel,
+                        glonass_channel: optional(glonass_channel),
                     })
                 })
                 .collect::<NifResult<Vec<_>>>()?;
             Ok(core::PppCorrectionEpoch {
-                epoch: civil_from_tuple(datetime),
+                epoch: civil_from_tuple(datetime)?,
                 t_rx_j2000_s: j2000_seconds_from_split(jd_whole, jd_fraction)
                     .map_err(crate::errors::invalid_input)?,
                 observations,
@@ -330,16 +331,20 @@ fn blq_rows(
     Ok(out)
 }
 
-fn civil_from_tuple(tuple: DateTimeTuple) -> core::CivilDateTime {
+fn civil_from_tuple(tuple: DateTimeTuple) -> NifResult<core::CivilDateTime> {
     let (date, time) = tuple;
-    core::CivilDateTime {
+    let field = |value: i32, name: &str| {
+        u8::try_from(value)
+            .map_err(|_| Error::Term(Box::new(format!("epoch {name} {value} is out of range"))))
+    };
+    Ok(core::CivilDateTime {
         year: date.0,
-        month: date.1 as u8,
-        day: date.2 as u8,
-        hour: time.0 as u8,
-        minute: time.1 as u8,
+        month: field(date.1, "month")?,
+        day: field(date.2, "day")?,
+        hour: field(time.0, "hour")?,
+        minute: field(time.1, "minute")?,
         second: time.2 as f64 + time.3 as f64 / 1_000_000.0,
-    }
+    })
 }
 
 /// A satellite antenna validity bound: date, whole clock fields and the exact

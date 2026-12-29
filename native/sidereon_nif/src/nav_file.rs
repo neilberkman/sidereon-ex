@@ -13,6 +13,7 @@ use crate::broadcast::{
     sbas_record_term, BroadcastRecordDetailTerm, GlonassRecordTuple, IonoCorrectionsTerm,
     ModernBroadcastRecordTerm, NavEpochTerm, SbasRecordTerm,
 };
+use crate::narrow::Int;
 use crate::rinex_obs::{leap_seconds_term, LeapSecondsTerm, ProgramRunByDateTerm};
 use rustler::{Encoder, Env, ResourceArc, Term};
 use sidereon_core::rinex::nav::{
@@ -97,7 +98,7 @@ struct TimeSystemCorrectionTerm {
 
 #[derive(Debug, Clone, rustler::NifMap)]
 struct HeaderTerm {
-    version: (u8, u8),
+    version: (Int<u8>, Int<u8>),
     file_type: String,
     satellite_system: Option<String>,
     program_run_by_date: Option<ProgramRunByDateTerm>,
@@ -276,7 +277,7 @@ fn decode_iono_row(term: IonoRowTerm) -> Result<HeaderIonoRow, String> {
 
 fn header_term(header: &NavHeader) -> HeaderTerm {
     HeaderTerm {
-        version: (header.version.major, header.version.minor),
+        version: (Int(header.version.major), Int(header.version.minor)),
         file_type: header.file_type.to_string(),
         satellite_system: header.satellite_system.map(String::from),
         program_run_by_date: header.program.as_ref().map(|program| ProgramRunByDateTerm {
@@ -307,7 +308,7 @@ fn header_term(header: &NavHeader) -> HeaderTerm {
 }
 
 fn decode_header(term: HeaderTerm) -> Result<NavHeader, String> {
-    let mut header = NavHeader::new(NavVersion::new(term.version.0, term.version.1));
+    let mut header = NavHeader::new(NavVersion::new(term.version.0 .0, term.version.1 .0));
     header.file_type = one_char(&term.file_type, "file_type")?;
     header.satellite_system = term
         .satellite_system

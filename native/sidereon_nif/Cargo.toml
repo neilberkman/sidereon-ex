@@ -23,3 +23,7 @@ trust-region-least-squares = "=0.15.0"
 nalgebra = "0.33"
 # The arcsine of sidereon-core, so that an elevation has the same bits.
 libm = "0.2"
+
+[dev-dependencies]
+# Reads the sources of this crate in the test of the integers that arrive.
+syn = { version = "2", features = ["full", "visit"] }

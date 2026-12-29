@@ -1,5 +1,6 @@
 //! Rustler boundary for `sidereon_core::has` (Galileo HAS MT1 codec).
 
+use crate::narrow::{ints, values, Int};
 use rustler::{Binary, Encoder, Env, Error, NifMap, NifResult, OwnedBinary, ResourceArc, Term};
 use sidereon_core::astro::time::model::{GnssWeekTow, TimeScale};
 use sidereon_core::has::{
@@ -54,6 +55,7 @@ pub(crate) struct HasMt1ContextResource(pub HasMt1Context);
 impl rustler::Resource for HasMt1ContextResource {}
 
 #[derive(Debug, Clone, NifMap)]
+#[rustler(encode)]
 struct HasConstantsTerm {
     orbit_radial_invalid: i16,
     orbit_along_cross_invalid: i16,
@@ -65,37 +67,37 @@ struct HasConstantsTerm {
 
 #[derive(Debug, Clone, NifMap)]
 pub(crate) struct HasMt1HeaderTerm {
-    pub(crate) toh_s: u16,
+    pub(crate) toh_s: Int<u16>,
     pub(crate) mask: bool,
     pub(crate) orbit: bool,
     pub(crate) clock_full_set: bool,
     pub(crate) clock_subset: bool,
     pub(crate) code_bias: bool,
     pub(crate) phase_bias: bool,
-    pub(crate) reserved: u8,
-    pub(crate) mask_id: u8,
-    pub(crate) iod_set_id: u8,
+    pub(crate) reserved: Int<u8>,
+    pub(crate) mask_id: Int<u8>,
+    pub(crate) iod_set_id: Int<u8>,
 }
 
 #[derive(Debug, Clone, NifMap)]
 pub(crate) struct HasGnssMaskTerm {
     pub(crate) system: String,
-    pub(crate) satellites: Vec<u8>,
-    pub(crate) signals: Vec<u8>,
+    pub(crate) satellites: Vec<Int<u8>>,
+    pub(crate) signals: Vec<Int<u8>>,
     pub(crate) cell_mask: Option<Vec<bool>>,
-    pub(crate) nav_message: u8,
+    pub(crate) nav_message: Int<u8>,
 }
 
 #[derive(Debug, Clone, NifMap)]
 pub(crate) struct HasMaskBlockTerm {
     pub(crate) systems: Vec<HasGnssMaskTerm>,
-    pub(crate) reserved: u8,
+    pub(crate) reserved: Int<u8>,
 }
 
 #[derive(Debug, Clone, NifMap)]
 pub(crate) struct HasOrbitCorrectionTerm {
     pub(crate) sat: String,
-    pub(crate) nav_message: u8,
+    pub(crate) nav_message: Int<u8>,
     pub(crate) iode: u32,
     pub(crate) radial_m: MaybeNonFiniteOpt,
     pub(crate) along_m: MaybeNonFiniteOpt,
@@ -104,27 +106,27 @@ pub(crate) struct HasOrbitCorrectionTerm {
 
 #[derive(Debug, Clone, NifMap)]
 pub(crate) struct HasOrbitBlockTerm {
-    pub(crate) validity_interval: u8,
+    pub(crate) validity_interval: Int<u8>,
     pub(crate) records: Vec<HasOrbitCorrectionTerm>,
 }
 
 #[derive(Debug, Clone, NifMap)]
 pub(crate) struct HasClockSystemTerm {
     pub(crate) system: String,
-    pub(crate) multiplier_index: u8,
+    pub(crate) multiplier_index: Int<u8>,
 }
 
 #[derive(Debug, Clone, NifMap)]
 pub(crate) struct HasClockCorrectionTerm {
     pub(crate) sat: String,
-    pub(crate) nav_message: u8,
+    pub(crate) nav_message: Int<u8>,
     pub(crate) correction_m: MaybeNonFiniteOpt,
     pub(crate) do_not_use: bool,
 }
 
 #[derive(Debug, Clone, NifMap)]
 pub(crate) struct HasClockBlockTerm {
-    pub(crate) validity_interval: u8,
+    pub(crate) validity_interval: Int<u8>,
     pub(crate) systems: Vec<HasClockSystemTerm>,
     pub(crate) records: Vec<HasClockCorrectionTerm>,
 }
@@ -132,27 +134,27 @@ pub(crate) struct HasClockBlockTerm {
 #[derive(Debug, Clone, NifMap)]
 pub(crate) struct HasCodeBiasTerm {
     pub(crate) sat: String,
-    pub(crate) signal_id: u8,
+    pub(crate) signal_id: Int<u8>,
     pub(crate) bias_m: MaybeNonFiniteOpt,
 }
 
 #[derive(Debug, Clone, NifMap)]
 pub(crate) struct HasCodeBiasBlockTerm {
-    pub(crate) validity_interval: u8,
+    pub(crate) validity_interval: Int<u8>,
     pub(crate) records: Vec<HasCodeBiasTerm>,
 }
 
 #[derive(Debug, Clone, NifMap)]
 pub(crate) struct HasPhaseBiasTerm {
     pub(crate) sat: String,
-    pub(crate) signal_id: u8,
+    pub(crate) signal_id: Int<u8>,
     pub(crate) bias_cycles: MaybeNonFiniteOpt,
-    pub(crate) discontinuity_indicator: u8,
+    pub(crate) discontinuity_indicator: Int<u8>,
 }
 
 #[derive(Debug, Clone, NifMap)]
 pub(crate) struct HasPhaseBiasBlockTerm {
-    pub(crate) validity_interval: u8,
+    pub(crate) validity_interval: Int<u8>,
     pub(crate) records: Vec<HasPhaseBiasTerm>,
 }
 
@@ -169,6 +171,7 @@ pub(crate) struct HasMt1MessageTerm {
 }
 
 #[derive(Debug, Clone, NifMap)]
+#[rustler(encode)]
 struct HasContextInfoTerm {
     mask_id: u8,
     iod_set_id: u8,
@@ -229,13 +232,13 @@ fn encode_mask_block(mask: &HasMaskBlock) -> HasMaskBlockTerm {
             .iter()
             .map(|sys| HasGnssMaskTerm {
                 system: system_to_str(sys.system).to_string(),
-                satellites: sys.satellites.clone(),
-                signals: sys.signals.clone(),
+                satellites: ints(sys.satellites.clone()),
+                signals: ints(sys.signals.clone()),
                 cell_mask: sys.cell_mask.clone(),
-                nav_message: sys.nav_message,
+                nav_message: Int(sys.nav_message),
             })
             .collect(),
-        reserved: mask.reserved,
+        reserved: Int(mask.reserved),
     }
 }
 
@@ -246,28 +249,28 @@ fn decode_mask_block(term: HasMaskBlockTerm) -> NifResult<HasMaskBlock> {
         .map(|sys| {
             Ok(HasGnssMask {
                 system: parse_system(&sys.system)?,
-                satellites: sys.satellites,
-                signals: sys.signals,
+                satellites: values(sys.satellites),
+                signals: values(sys.signals),
                 cell_mask: sys.cell_mask,
-                nav_message: sys.nav_message,
+                nav_message: sys.nav_message.0,
             })
         })
         .collect::<NifResult<Vec<_>>>()?;
     Ok(HasMaskBlock {
         systems,
-        reserved: term.reserved,
+        reserved: term.reserved.0,
     })
 }
 
 fn encode_clock_block(block: &HasClockBlock) -> HasClockBlockTerm {
     HasClockBlockTerm {
-        validity_interval: block.validity_interval,
+        validity_interval: Int(block.validity_interval),
         systems: block
             .systems
             .iter()
             .map(|sys| HasClockSystemTerm {
                 system: system_to_str(sys.system).to_string(),
-                multiplier_index: sys.multiplier_index,
+                multiplier_index: Int(sys.multiplier_index),
             })
             .collect(),
         records: block
@@ -275,7 +278,7 @@ fn encode_clock_block(block: &HasClockBlock) -> HasClockBlockTerm {
             .iter()
             .map(|rec| HasClockCorrectionTerm {
                 sat: rec.sat.to_string(),
-                nav_message: rec.nav_message,
+                nav_message: Int(rec.nav_message),
                 correction_m: MaybeNonFiniteOpt(rec.correction_m),
                 do_not_use: rec.do_not_use,
             })
@@ -290,7 +293,7 @@ fn decode_clock_block(term: HasClockBlockTerm) -> NifResult<HasClockBlock> {
         .map(|sys| {
             Ok(HasClockSystem {
                 system: parse_system(&sys.system)?,
-                multiplier_index: sys.multiplier_index,
+                multiplier_index: sys.multiplier_index.0,
             })
         })
         .collect::<NifResult<Vec<_>>>()?;
@@ -300,14 +303,14 @@ fn decode_clock_block(term: HasClockBlockTerm) -> NifResult<HasClockBlock> {
         .map(|rec| {
             Ok(HasClockCorrection {
                 sat: parse_sat(&rec.sat)?,
-                nav_message: rec.nav_message,
+                nav_message: rec.nav_message.0,
                 correction_m: rec.correction_m.0,
                 do_not_use: rec.do_not_use,
             })
         })
         .collect::<NifResult<Vec<_>>>()?;
     Ok(HasClockBlock {
-        validity_interval: term.validity_interval,
+        validity_interval: term.validity_interval.0,
         systems,
         records,
     })
@@ -316,26 +319,26 @@ fn decode_clock_block(term: HasClockBlockTerm) -> NifResult<HasClockBlock> {
 fn encode_message(msg: &HasMt1Message) -> HasMt1MessageTerm {
     HasMt1MessageTerm {
         header: HasMt1HeaderTerm {
-            toh_s: msg.header.toh_s,
+            toh_s: Int(msg.header.toh_s),
             mask: msg.header.mask,
             orbit: msg.header.orbit,
             clock_full_set: msg.header.clock_full_set,
             clock_subset: msg.header.clock_subset,
             code_bias: msg.header.code_bias,
             phase_bias: msg.header.phase_bias,
-            reserved: msg.header.reserved,
-            mask_id: msg.header.mask_id,
-            iod_set_id: msg.header.iod_set_id,
+            reserved: Int(msg.header.reserved),
+            mask_id: Int(msg.header.mask_id),
+            iod_set_id: Int(msg.header.iod_set_id),
         },
         mask: msg.mask.as_ref().map(encode_mask_block),
         orbit: msg.orbit.as_ref().map(|o| HasOrbitBlockTerm {
-            validity_interval: o.validity_interval,
+            validity_interval: Int(o.validity_interval),
             records: o
                 .records
                 .iter()
                 .map(|r| HasOrbitCorrectionTerm {
                     sat: r.sat.to_string(),
-                    nav_message: r.nav_message,
+                    nav_message: Int(r.nav_message),
                     iode: r.iode,
                     radial_m: MaybeNonFiniteOpt(r.radial_m),
                     along_m: MaybeNonFiniteOpt(r.along_m),
@@ -346,27 +349,27 @@ fn encode_message(msg: &HasMt1Message) -> HasMt1MessageTerm {
         clock_full_set: msg.clock_full_set.as_ref().map(encode_clock_block),
         clock_subset: msg.clock_subset.as_ref().map(encode_clock_block),
         code_bias: msg.code_bias.as_ref().map(|cb| HasCodeBiasBlockTerm {
-            validity_interval: cb.validity_interval,
+            validity_interval: Int(cb.validity_interval),
             records: cb
                 .records
                 .iter()
                 .map(|r| HasCodeBiasTerm {
                     sat: r.sat.to_string(),
-                    signal_id: r.signal_id,
+                    signal_id: Int(r.signal_id),
                     bias_m: MaybeNonFiniteOpt(r.bias_m),
                 })
                 .collect(),
         }),
         phase_bias: msg.phase_bias.as_ref().map(|pb| HasPhaseBiasBlockTerm {
-            validity_interval: pb.validity_interval,
+            validity_interval: Int(pb.validity_interval),
             records: pb
                 .records
                 .iter()
                 .map(|r| HasPhaseBiasTerm {
                     sat: r.sat.to_string(),
-                    signal_id: r.signal_id,
+                    signal_id: Int(r.signal_id),
                     bias_cycles: MaybeNonFiniteOpt(r.bias_cycles),
-                    discontinuity_indicator: r.discontinuity_indicator,
+                    discontinuity_indicator: Int(r.discontinuity_indicator),
                 })
                 .collect(),
         }),
@@ -376,16 +379,16 @@ fn encode_message(msg: &HasMt1Message) -> HasMt1MessageTerm {
 
 pub(crate) fn decode_has_mt1_message(term: HasMt1MessageTerm) -> NifResult<HasMt1Message> {
     let header = HasMt1Header {
-        toh_s: term.header.toh_s,
+        toh_s: term.header.toh_s.0,
         mask: term.header.mask,
         orbit: term.header.orbit,
         clock_full_set: term.header.clock_full_set,
         clock_subset: term.header.clock_subset,
         code_bias: term.header.code_bias,
         phase_bias: term.header.phase_bias,
-        reserved: term.header.reserved,
-        mask_id: term.header.mask_id,
-        iod_set_id: term.header.iod_set_id,
+        reserved: term.header.reserved.0,
+        mask_id: term.header.mask_id.0,
+        iod_set_id: term.header.iod_set_id.0,
     };
     let mask = term.mask.map(decode_mask_block).transpose()?;
     let orbit = term
@@ -397,7 +400,7 @@ pub(crate) fn decode_has_mt1_message(term: HasMt1MessageTerm) -> NifResult<HasMt
                 .map(|r| {
                     Ok(HasOrbitCorrection {
                         sat: parse_sat(&r.sat)?,
-                        nav_message: r.nav_message,
+                        nav_message: r.nav_message.0,
                         iode: r.iode,
                         radial_m: r.radial_m.0,
                         along_m: r.along_m.0,
@@ -406,7 +409,7 @@ pub(crate) fn decode_has_mt1_message(term: HasMt1MessageTerm) -> NifResult<HasMt
                 })
                 .collect::<NifResult<Vec<_>>>()?;
             Ok::<_, Error>(HasOrbitBlock {
-                validity_interval: o.validity_interval,
+                validity_interval: o.validity_interval.0,
                 records,
             })
         })
@@ -422,13 +425,13 @@ pub(crate) fn decode_has_mt1_message(term: HasMt1MessageTerm) -> NifResult<HasMt
                 .map(|r| {
                     Ok(HasCodeBias {
                         sat: parse_sat(&r.sat)?,
-                        signal_id: r.signal_id,
+                        signal_id: r.signal_id.0,
                         bias_m: r.bias_m.0,
                     })
                 })
                 .collect::<NifResult<Vec<_>>>()?;
             Ok::<_, Error>(HasCodeBiasBlock {
-                validity_interval: cb.validity_interval,
+                validity_interval: cb.validity_interval.0,
                 records,
             })
         })
@@ -442,14 +445,14 @@ pub(crate) fn decode_has_mt1_message(term: HasMt1MessageTerm) -> NifResult<HasMt
                 .map(|r| {
                     Ok(HasPhaseBias {
                         sat: parse_sat(&r.sat)?,
-                        signal_id: r.signal_id,
+                        signal_id: r.signal_id.0,
                         bias_cycles: r.bias_cycles.0,
-                        discontinuity_indicator: r.discontinuity_indicator,
+                        discontinuity_indicator: r.discontinuity_indicator.0,
                     })
                 })
                 .collect::<NifResult<Vec<_>>>()?;
             Ok::<_, Error>(HasPhaseBiasBlock {
-                validity_interval: pb.validity_interval,
+                validity_interval: pb.validity_interval.0,
                 records,
             })
         })
@@ -568,9 +571,9 @@ fn decode_optional_float(term: Term<'_>) -> NifResult<Option<f64>> {
 fn has_phase_bias_conversion<'a>(
     env: Env<'a>,
     sat: String,
-    signal_id: u8,
+    Int(signal_id): Int<u8>,
     bias_cycles: Term<'a>,
-    discontinuity_indicator: u8,
+    Int(discontinuity_indicator): Int<u8>,
 ) -> NifResult<Term<'a>> {
     let parsed_sat = parse_sat(&sat).map_err(|_| Error::BadArg)?;
     let cycles = decode_optional_float(bias_cycles).map_err(|_| Error::BadArg)?;
@@ -605,9 +608,9 @@ fn has_phase_bias_conversion<'a>(
 #[rustler::nif]
 fn has_phase_bias_m<'a>(
     sat: String,
-    signal_id: u8,
+    Int(signal_id): Int<u8>,
     bias_cycles: Term<'a>,
-    discontinuity_indicator: u8,
+    Int(discontinuity_indicator): Int<u8>,
 ) -> NifResult<Option<f64>> {
     let pb = HasPhaseBias {
         sat: parse_sat(&sat).map_err(|_| Error::BadArg)?,
@@ -624,7 +627,7 @@ fn has_mt1_reference_j2000_s<'a>(
     scale: String,
     week: u32,
     tow_s: f64,
-    toh_s: u16,
+    Int(toh_s): Int<u16>,
 ) -> NifResult<Term<'a>> {
     let time_scale = parse_time_scale(&scale)?;
     let reception = GnssWeekTow {
@@ -641,11 +644,11 @@ fn has_mt1_reference_j2000_s<'a>(
 }
 
 #[rustler::nif]
-fn has_validity_interval_s(index: u8) -> Option<f64> {
+fn has_validity_interval_s(Int(index): Int<u8>) -> Option<f64> {
     sidereon_core::has::has_validity_interval_s(index)
 }
 
 #[rustler::nif]
-fn has_dcm_multiplier(value: u8) -> f64 {
+fn has_dcm_multiplier(Int(value): Int<u8>) -> f64 {
     dcm_multiplier(value)
 }

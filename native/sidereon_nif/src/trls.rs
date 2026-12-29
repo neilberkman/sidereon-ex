@@ -15,6 +15,7 @@
 //! `TRUST_REGION_LEAST_SQUARES_LAPACK_PATH` env var pointed at a host
 //! LAPACK/numpy BLAS and is only exercised by the Linux-x86_64 parity tests.
 
+use crate::narrow::{values, Int};
 use rustler::{Atom, Encoder, Env, NifResult, Term};
 use trust_region_least_squares::batch::{
     solve_data_problem_drop_one, solve_data_problem_drop_one_with,
@@ -837,6 +838,7 @@ fn bvls_status_atom(status: BvlsStatus) -> Atom {
 }
 
 #[derive(Debug, Clone, rustler::NifMap)]
+#[rustler(encode)]
 struct BvlsResultTerm {
     x: Vec<f64>,
     cost: f64,
@@ -863,8 +865,9 @@ pub fn trls_lsq_linear_bvls<'a>(
     max_iter: Option<usize>,
     start_kind: String,
     start_params: Vec<f64>,
-    start_mask: Vec<i8>,
+    start_mask: Vec<Int<i8>>,
 ) -> NifResult<Term<'a>> {
+    let start_mask = values(start_mask);
     let lb = decode_bound_vec(lb)?;
     let ub = decode_bound_vec(ub)?;
     let start = match decode_start(&start_kind, start_params, start_mask) {
@@ -904,6 +907,7 @@ pub fn trls_lsq_linear_bvls<'a>(
 }
 
 #[derive(Debug, Clone, rustler::NifMap)]
+#[rustler(encode)]
 struct NnlsResultTerm {
     x: Vec<f64>,
     residual_norm: f64,
@@ -922,8 +926,9 @@ pub fn trls_nnls<'a>(
     max_iter: Option<usize>,
     start_kind: String,
     start_params: Vec<f64>,
-    start_mask: Vec<i8>,
+    start_mask: Vec<Int<i8>>,
 ) -> Term<'a> {
+    let start_mask = values(start_mask);
     let start = match decode_start(&start_kind, start_params, start_mask) {
         Ok(start) => start,
         Err(atom) => return (atoms::error(), atom).encode(env),

@@ -5,6 +5,7 @@ use crate::broadcast::BroadcastResource;
 use crate::de::DeResource;
 use crate::earth_orientation::BodyFixedProvider;
 use crate::errors::{detail_map, encode_result, Refusal};
+use crate::narrow::Int;
 use crate::orbit_scoring::{decode_satellite, orbit_score_error, Source};
 use crate::sp3::Sp3Resource;
 use crate::variational::DenseOutputResource;
@@ -166,7 +167,7 @@ fn attitude_dyb_axes(env: Env<'_>, position: Vec3, sun: Vec3) -> Term<'_> {
 }
 
 #[rustler::nif]
-fn attitude_gps_iia_default_yaw_rate_rad_s(prn: u8) -> Option<f64> {
+fn attitude_gps_iia_default_yaw_rate_rad_s(Int(prn): Int<u8>) -> Option<f64> {
     gnss::gps_iia_default_yaw_rate_rad_s(prn)
 }
 
@@ -430,8 +431,9 @@ fn encode_law(env: Env<'_>, law: GnssAttitudeLaw) -> Term<'_> {
 fn attitude_law_for_block<'a>(
     env: Env<'a>,
     block: Term<'a>,
-    prn: Option<u8>,
+    prn: Option<Int<u8>>,
 ) -> NifResult<Term<'a>> {
+    let prn = prn.map(|Int(value)| value);
     Ok(encode_result(
         env,
         GnssAttitudeLaw::for_block(decode_block(block)?, prn)

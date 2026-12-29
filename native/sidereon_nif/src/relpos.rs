@@ -1,3 +1,4 @@
+use crate::narrow::Int;
 use crate::time::RtklibEpochResource;
 use rustler::{Encoder, Env, Error, NifMap, NifResult, NifUnitEnum, ResourceArc, Term};
 use sidereon_core::rtk_filter::{
@@ -78,7 +79,7 @@ fn rtklib_maxsat() -> usize {
 }
 
 #[rustler::nif]
-fn rtklib_satellite_number(letter: String, prn: u16) -> Option<usize> {
+fn rtklib_satellite_number(letter: String, Int(prn): Int<u16>) -> Option<usize> {
     rtk_filter::rtklib_satellite_number(system(&letter)?, prn)
 }
 
@@ -94,7 +95,7 @@ fn relpos_status_code(status: Status) -> u8 {
 }
 
 #[rustler::nif]
-fn relpos_status_from_code(code: u8) -> Option<Status> {
+fn relpos_status_from_code(Int(code): Int<u8>) -> Option<Status> {
     RelposStatus::from_rtklib_code(code).map(Into::into)
 }
 

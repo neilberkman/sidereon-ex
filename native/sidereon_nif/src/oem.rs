@@ -244,9 +244,11 @@ impl From<OemMetadata> for OemMetadataFields {
     }
 }
 
-impl From<OemMetadataFields> for OemMetadata {
-    fn from(f: OemMetadataFields) -> Self {
-        Self {
+impl TryFrom<OemMetadataFields> for OemMetadata {
+    type Error = InputRefusal;
+
+    fn try_from(f: OemMetadataFields) -> Result<Self, InputRefusal> {
+        Ok(Self {
             comments: f.comments,
             object_name: f.object_name,
             object_id: f.object_id,
@@ -259,8 +261,14 @@ impl From<OemMetadataFields> for OemMetadata {
             useable_start_time: f.useable_start_time,
             useable_stop_time: f.useable_stop_time,
             interpolation: f.interpolation,
-            interpolation_degree: f.interpolation_degree.map(|d| d as u32),
-        }
+            interpolation_degree: f
+                .interpolation_degree
+                .map(u32::try_from)
+                .transpose()
+                .map_err(|_| InputRefusal::OutOfRange {
+                    field: "metadata.interpolation_degree",
+                })?,
+        })
     }
 }
 
@@ -281,7 +289,7 @@ impl TryFrom<OemSegmentFields> for OemSegment {
 
     fn try_from(f: OemSegmentFields) -> Result<Self, InputRefusal> {
         Ok(Self {
-            metadata: f.metadata.into(),
+            metadata: f.metadata.try_into()?,
             data_comments: f
                 .data_comments
                 .into_iter()
@@ -360,7 +368,9 @@ fn oem_parse_xml<'a>(env: Env<'a>, text: String) -> Term<'a> {
 /// `{:ok, text}`; `{:error, {:invalid_length, :"covariance.lower_triangle",
 /// 21, got}}` for a covariance without exactly 21 lower-triangle values,
 /// `{:error, {:invalid_field, :"comment.position", :out_of_range}}` for a
-/// comment position no index holds, or `{:error, reason}` with the typed term
+/// comment position no index holds,
+/// `{:error, {:invalid_field, :"metadata.interpolation_degree", :out_of_range}}`
+/// for a degree outside `0..=4_294_967_295`, or `{:error, reason}` with the typed term
 /// for a message the writer refuses.
 fn encode_result<'a>(
     env: Env<'a>,

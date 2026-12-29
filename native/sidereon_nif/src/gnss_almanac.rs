@@ -4,6 +4,7 @@
 //! writing, construction, week-rollover resolution, health decoding, and
 //! RTKLIB `alm2pos` state evaluation.
 
+use crate::narrow::{optional, Int};
 use rustler::{Atom, Binary, Encoder, Env, NifMap, Term};
 use sidereon_core::astro::time::model::{Instant, InstantRepr, TimeScale};
 use sidereon_core::gnss_almanac::{
@@ -444,11 +445,11 @@ impl From<&AlmanacRecord> for AlmanacRecordOut {
 #[rustler(decode)]
 struct AlmanacRecordIn<'a> {
     satellite: String,
-    prn: u16,
-    svn: Option<u16>,
-    ura: Option<u8>,
-    health: u8,
-    satellite_config: Option<u8>,
+    prn: Int<u16>,
+    svn: Option<Int<u16>>,
+    ura: Option<Int<u8>>,
+    health: Int<u8>,
+    satellite_config: Option<Int<u8>>,
     week: u32,
     raw_week: u32,
     toa_s: Term<'a>,
@@ -468,11 +469,11 @@ impl AlmanacRecordIn<'_> {
         let sat = decode_satellite(&self.satellite)?;
         let toa_s = decode_f64(self.toa_s, "toa_s")?;
         let mut rec = AlmanacRecord::new(sat, self.week, toa_s)?;
-        rec.prn = self.prn;
-        rec.svn = self.svn;
-        rec.ura = self.ura;
-        rec.health = self.health;
-        rec.satellite_config = self.satellite_config;
+        rec.prn = self.prn.0;
+        rec.svn = optional(self.svn);
+        rec.ura = optional(self.ura);
+        rec.health = self.health.0;
+        rec.satellite_config = optional(self.satellite_config);
         rec.raw_week = self.raw_week;
         rec.eccentricity = decode_f64(self.eccentricity, "eccentricity")?;
         rec.inclination_rad = decode_f64(self.inclination_rad, "inclination_rad")?;
@@ -672,12 +673,12 @@ fn gnss_almanac_to_sem<'a>(
 }
 
 #[rustler::nif]
-fn gnss_almanac_decode_gps_health(raw: u8) -> GpsHealthTerm {
+fn gnss_almanac_decode_gps_health(Int(raw): Int<u8>) -> GpsHealthTerm {
     GpsHealthTerm::from(GpsAlmanacHealth::decode(raw))
 }
 
 #[rustler::nif]
-fn gnss_almanac_decode_qzss_health(raw: u8) -> QzssHealthTerm {
+fn gnss_almanac_decode_qzss_health(Int(raw): Int<u8>) -> QzssHealthTerm {
     QzssHealthTerm::from(QzssAlmanacHealth::decode(raw))
 }
 

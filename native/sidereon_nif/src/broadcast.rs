@@ -7,6 +7,7 @@
 //! single-point-positioning solve consumes the same handle via
 //! `spp::spp_solve_broadcast/15`. No parsing grammar or orbit math lives here.
 
+use crate::narrow::{optional, Int};
 use crate::time::{ExactEpochQueryResource, RtklibEpochResource};
 use rustler::{Encoder, Env, Error, NifResult, ResourceArc, Term};
 use sidereon_core::astro::time::model::{GnssWeekTow, TimeScale};
@@ -1282,7 +1283,7 @@ fn broadcast_group_delays_beidou_if_code_m(
 fn broadcast_beidou_if_code_at(
     handle: ResourceArc<BroadcastResource>,
     system_letter: String,
-    prn: u8,
+    Int(prn): Int<u8>,
     receive_epoch: ResourceArc<RtklibEpochResource>,
     first_m: f64,
     second_m: f64,
@@ -1537,7 +1538,7 @@ fn broadcast_position<'a>(
     env: Env<'a>,
     handle: ResourceArc<BroadcastResource>,
     system_letter: String,
-    prn: u8,
+    Int(prn): Int<u8>,
     t_j2000_s: f64,
 ) -> NifResult<Term<'a>> {
     let system = system_from_letter(&system_letter)?;
@@ -1562,7 +1563,7 @@ fn broadcast_velocity_selected_at_epoch_query<'a>(
     env: Env<'a>,
     handle: ResourceArc<BroadcastResource>,
     system_letter: String,
-    prn: u8,
+    Int(prn): Int<u8>,
     epoch: ResourceArc<ExactEpochQueryResource>,
     selection_j2000_s: f64,
 ) -> NifResult<Term<'a>> {
@@ -1586,11 +1587,12 @@ fn broadcast_record_velocity_at_epoch_query<'a>(
     env: Env<'a>,
     handle: ResourceArc<BroadcastResource>,
     system_letter: String,
-    prn: u8,
-    iode: Option<u8>,
+    Int(prn): Int<u8>,
+    iode: Option<Int<u8>>,
     epoch: ResourceArc<ExactEpochQueryResource>,
     selection: ResourceArc<ExactEpochQueryResource>,
 ) -> NifResult<Term<'a>> {
+    let iode = iode.map(|Int(value)| value);
     let system = system_from_letter(&system_letter)?;
     let sat = GnssSatelliteId::new(system, prn).map_err(crate::errors::invalid_input)?;
     match handle
@@ -1613,20 +1615,20 @@ fn broadcast_record_velocity_at_epoch_query<'a>(
 #[derive(Debug, Clone, rustler::NifMap)]
 pub(crate) struct NavEpochTerm {
     year: i32,
-    month: u8,
-    day: u8,
-    hour: u8,
-    minute: u8,
+    month: Int<u8>,
+    day: Int<u8>,
+    hour: Int<u8>,
+    minute: Int<u8>,
     second: f64,
 }
 
 pub(crate) fn nav_epoch_term(epoch: &NavEpoch) -> NavEpochTerm {
     NavEpochTerm {
         year: epoch.year,
-        month: epoch.month,
-        day: epoch.day,
-        hour: epoch.hour,
-        minute: epoch.minute,
+        month: Int(epoch.month),
+        day: Int(epoch.day),
+        hour: Int(epoch.hour),
+        minute: Int(epoch.minute),
         second: epoch.second,
     }
 }
@@ -1634,35 +1636,43 @@ pub(crate) fn nav_epoch_term(epoch: &NavEpoch) -> NavEpochTerm {
 pub(crate) fn decode_nav_epoch(term: &NavEpochTerm) -> NavEpoch {
     NavEpoch {
         year: term.year,
-        month: term.month,
-        day: term.day,
-        hour: term.hour,
-        minute: term.minute,
+        month: term.month.0,
+        day: term.day.0,
+        hour: term.hour.0,
+        minute: term.minute.0,
         second: term.second,
     }
 }
+
+/// The four accuracy indices of a CNAV record of BeiDou.
+type SisaiTerm = (
+    Option<Int<i8>>,
+    Option<Int<i8>>,
+    Option<Int<i8>>,
+    Option<Int<i8>>,
+);
 
 #[derive(Debug, Clone, rustler::NifMap)]
 struct BeidouCnavFieldsTerm {
     satellite_type: Option<String>,
     top_sow: Option<f64>,
-    sisai: (Option<i8>, Option<i8>, Option<i8>, Option<i8>),
-    sismai: Option<i8>,
-    integrity: Option<u8>,
+    sisai: SisaiTerm,
+    sismai: Option<Int<i8>>,
+    integrity: Option<Int<u8>>,
     isc_b1cd_s: Option<f64>,
     isc_b2ad_s: Option<f64>,
     tgd_b1cp_s: Option<f64>,
     tgd_b2ap_s: Option<f64>,
     tgd_b2bi_s: Option<f64>,
-    iode: Option<u8>,
-    iodc: Option<u16>,
+    iode: Option<Int<u8>>,
+    iodc: Option<Int<u16>>,
 }
 
 #[derive(Debug, Clone, rustler::NifMap)]
 struct NavicL1FieldsTerm {
-    iodec: Option<u8>,
-    urai: Option<i8>,
-    rsf: Option<u8>,
+    iodec: Option<Int<u8>>,
+    urai: Option<Int<i8>>,
+    rsf: Option<Int<u8>>,
     tgd_l1p_l5_s: Option<f64>,
     tgd_s_l5_s: Option<f64>,
     isc_s_l1p_s: Option<f64>,
@@ -1682,7 +1692,7 @@ pub(crate) struct ModernBroadcastRecordTerm {
     clock: ClockTuple,
     adot_m_s: Option<f64>,
     delta_n_dot_rad_s2: Option<f64>,
-    health: Option<u8>,
+    health: Option<Int<u8>>,
     stated_transmission_time_sow: Option<f64>,
     parameters_kind: String,
     beidou: Option<BeidouCnavFieldsTerm>,
@@ -1804,16 +1814,21 @@ pub(crate) fn modern_record_to_term(record: &ModernBroadcastRecord) -> ModernBro
                     .satellite_type
                     .map(|t| beidou_sat_type_label(t).to_string()),
                 top_sow: f.top_sow,
-                sisai: (f.sisai[0], f.sisai[1], f.sisai[2], f.sisai[3]),
-                sismai: f.sismai,
-                integrity: f.integrity,
+                sisai: (
+                    f.sisai[0].map(Int),
+                    f.sisai[1].map(Int),
+                    f.sisai[2].map(Int),
+                    f.sisai[3].map(Int),
+                ),
+                sismai: f.sismai.map(Int),
+                integrity: f.integrity.map(Int),
                 isc_b1cd_s: f.isc_b1cd_s,
                 isc_b2ad_s: f.isc_b2ad_s,
                 tgd_b1cp_s: f.tgd_b1cp_s,
                 tgd_b2ap_s: f.tgd_b2ap_s,
                 tgd_b2bi_s: f.tgd_b2bi_s,
-                iode: f.iode,
-                iodc: f.iodc,
+                iode: f.iode.map(Int),
+                iodc: f.iodc.map(Int),
             }),
             None,
         ),
@@ -1821,9 +1836,9 @@ pub(crate) fn modern_record_to_term(record: &ModernBroadcastRecord) -> ModernBro
             "navic".to_string(),
             None,
             Some(NavicL1FieldsTerm {
-                iodec: f.iodec,
-                urai: f.urai,
-                rsf: f.rsf,
+                iodec: f.iodec.map(Int),
+                urai: f.urai.map(Int),
+                rsf: f.rsf.map(Int),
                 tgd_l1p_l5_s: f.tgd_l1p_l5_s,
                 tgd_s_l5_s: f.tgd_s_l5_s,
                 isc_s_l1p_s: f.isc_s_l1p_s,
@@ -1849,7 +1864,7 @@ pub(crate) fn modern_record_to_term(record: &ModernBroadcastRecord) -> ModernBro
         ),
         adot_m_s: record.adot_m_s,
         delta_n_dot_rad_s2: record.delta_n_dot_rad_s2,
-        health: record.health,
+        health: record.health.map(Int),
         stated_transmission_time_sow: record.stated_transmission_time_sow,
         parameters_kind,
         beidou,
@@ -1871,16 +1886,21 @@ fn decode_modern_params(term: &ModernBroadcastRecordTerm) -> Result<ModernNavPar
                 .map(beidou_sat_type_from_label)
                 .transpose()?;
             out.top_sow = f.top_sow;
-            out.sisai = [f.sisai.0, f.sisai.1, f.sisai.2, f.sisai.3];
-            out.sismai = f.sismai;
-            out.integrity = f.integrity;
+            out.sisai = [
+                optional(f.sisai.0),
+                optional(f.sisai.1),
+                optional(f.sisai.2),
+                optional(f.sisai.3),
+            ];
+            out.sismai = optional(f.sismai);
+            out.integrity = optional(f.integrity);
             out.isc_b1cd_s = f.isc_b1cd_s;
             out.isc_b2ad_s = f.isc_b2ad_s;
             out.tgd_b1cp_s = f.tgd_b1cp_s;
             out.tgd_b2ap_s = f.tgd_b2ap_s;
             out.tgd_b2bi_s = f.tgd_b2bi_s;
-            out.iode = f.iode;
-            out.iodc = f.iodc;
+            out.iode = optional(f.iode);
+            out.iodc = optional(f.iodc);
             Ok(ModernNavParameters::Beidou(out))
         }
         "navic" => {
@@ -1889,9 +1909,9 @@ fn decode_modern_params(term: &ModernBroadcastRecordTerm) -> Result<ModernNavPar
                 .as_ref()
                 .ok_or_else(|| "missing navic parameters".to_string())?;
             let mut out = NavicL1Fields::new();
-            out.iodec = f.iodec;
-            out.urai = f.urai;
-            out.rsf = f.rsf;
+            out.iodec = optional(f.iodec);
+            out.urai = optional(f.urai);
+            out.rsf = optional(f.rsf);
             out.tgd_l1p_l5_s = f.tgd_l1p_l5_s;
             out.tgd_s_l5_s = f.tgd_s_l5_s;
             out.isc_s_l1p_s = f.isc_s_l1p_s;
@@ -1934,7 +1954,7 @@ fn decode_modern_record_strict(
     )?;
     record.adot_m_s = term.adot_m_s;
     record.delta_n_dot_rad_s2 = term.delta_n_dot_rad_s2;
-    record.health = term.health;
+    record.health = optional(term.health);
     record.stated_transmission_time_sow = term.stated_transmission_time_sow;
     // Validate optional fields (adot_m_s, delta_n_dot_rad_s2, health, stated_transmission_time_sow)
     // through BroadcastStore::extend_modern_records, which calls record.validate().
@@ -2023,7 +2043,7 @@ pub(crate) fn decode_modern_record_raw(
     record.clock = clock;
     record.adot_m_s = term.adot_m_s;
     record.delta_n_dot_rad_s2 = term.delta_n_dot_rad_s2;
-    record.health = term.health;
+    record.health = optional(term.health);
     record.stated_transmission_time_sow = term.stated_transmission_time_sow;
     record.parameters = parameters;
     Ok(record)
@@ -2045,7 +2065,7 @@ fn broadcast_modern_nav_message_rinex_token(message: String) -> NifResult<&'stat
 }
 
 #[rustler::nif]
-fn broadcast_beidou_satellite_type_from_code(code: u8) -> Option<&'static str> {
+fn broadcast_beidou_satellite_type_from_code(Int(code): Int<u8>) -> Option<&'static str> {
     BeidouSatelliteType::from_code(code).map(beidou_sat_type_label)
 }
 
@@ -2277,8 +2297,8 @@ fn rinex_nav_parse_modern_records<'a>(env: Env<'a>, text: String) -> Term<'a> {
 fn rinex_nav_encode_modern<'a>(
     env: Env<'a>,
     terms: Vec<ModernBroadcastRecordTerm>,
-    major: u8,
-    minor: u8,
+    Int(major): Int<u8>,
+    Int(minor): Int<u8>,
 ) -> Term<'a> {
     let mut header = NavHeader::new(NavVersion::new(major, minor));
     header.program = Some(sidereon_core::rinex::observations::PgmRunByDate {
@@ -2336,7 +2356,7 @@ fn broadcast_extend_modern_records<'a>(
 fn broadcast_select_modern_record_at(
     handle: ResourceArc<BroadcastResource>,
     system_letter: String,
-    prn: u8,
+    Int(prn): Int<u8>,
     t_j2000_s: f64,
 ) -> NifResult<Option<ModernBroadcastRecordTerm>> {
     if !t_j2000_s.is_finite() {
@@ -2354,9 +2374,9 @@ fn broadcast_select_modern_record_at(
 fn broadcast_select_modern_by_issue_at(
     handle: ResourceArc<BroadcastResource>,
     system_letter: String,
-    prn: u8,
+    Int(prn): Int<u8>,
     message: String,
-    issue: u8,
+    Int(issue): Int<u8>,
     t_j2000_s: f64,
 ) -> NifResult<Option<ModernBroadcastRecordTerm>> {
     if !t_j2000_s.is_finite() {
@@ -2461,7 +2481,7 @@ fn broadcast_select_by_issue_at(
 fn broadcast_state_by_iode_at(
     handle: ResourceArc<BroadcastResource>,
     satellite: String,
-    iode: u8,
+    Int(iode): Int<u8>,
     t_j2000_s: f64,
 ) -> NifResult<Option<(f64, f64, f64, f64)>> {
     let satellite = parse_satellite(&satellite)?;

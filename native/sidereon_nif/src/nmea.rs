@@ -1211,7 +1211,7 @@ fn nmea_group_epochs<'a>(env: Env<'a>, text: String) -> Term<'a> {
 fn nmea_accumulator_new<'a>(
     env: Env<'a>,
     date: Option<(i64, i64, i64)>,
-    max_sentences_per_epoch: i64,
+    max_sentences_per_epoch: u64,
 ) -> Term<'a> {
     let accumulator = match date {
         Some((year, month, day)) => {

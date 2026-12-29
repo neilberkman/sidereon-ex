@@ -1,3 +1,4 @@
+use crate::narrow::{ints, values, Int};
 use rustler::{Binary, Encoder, Env, Error, NifResult, ResourceArc, Term};
 use sidereon_core::astro::time::model::{GnssWeekTow, TimeScale};
 use sidereon_core::ephemeris::EphemerisSource;
@@ -205,6 +206,7 @@ mod atoms {
 }
 
 #[derive(Debug, Clone, rustler::NifMap)]
+#[rustler(encode)]
 struct SbasBlockTerm {
     satellite_id: String,
     epoch_scale: String,
@@ -228,7 +230,7 @@ struct SbasMessageTerm {
 
 #[derive(Debug, Clone, rustler::NifMap)]
 struct SbasPayloadTerm {
-    data: Option<Vec<u8>>,
+    data: Option<Vec<Int<u8>>>,
     iodp: Option<i64>,
     iodf: Option<i64>,
     iodf_by_block: Option<Vec<i64>>,
@@ -328,6 +330,7 @@ struct SbasIgpTerm {
 }
 
 #[derive(Debug, Clone, rustler::NifMap)]
+#[rustler(encode)]
 struct SbasIonoGridTerm {
     iodi: i64,
     variance_model: rustler::Atom,
@@ -336,6 +339,7 @@ struct SbasIonoGridTerm {
 }
 
 #[derive(Debug, Clone, rustler::NifMap)]
+#[rustler(encode)]
 struct SbasUnavailableIgpTerm {
     latitude_deg: f64,
     longitude_deg: f64,
@@ -358,7 +362,7 @@ struct SbasGeoNavTerm {
     clock_offset_s: f64,
     clock_drift_s_s: f64,
     t0_j2000_s: f64,
-    ura_index: u8,
+    ura_index: Int<u8>,
 }
 
 #[derive(Debug, Clone, rustler::NifMap)]
@@ -788,7 +792,7 @@ fn message_payload(message: &SbasMessage) -> SbasPayloadTerm {
     let mut payload = empty_payload();
     match message {
         SbasMessage::DoNotUse(m) => {
-            payload.data = Some(m.data.clone());
+            payload.data = Some(ints(m.data.clone()));
         }
         SbasMessage::PrnMask(m) => {
             payload.iodp = Some(i64::from(m.iodp));
@@ -830,10 +834,10 @@ fn message_payload(message: &SbasMessage) -> SbasPayloadTerm {
             payload.reserved = spare_bits(&m.reserved);
         }
         SbasMessage::NetworkTime(m) => {
-            payload.data = Some(m.data.clone());
+            payload.data = Some(ints(m.data.clone()));
         }
         SbasMessage::GeoAlmanac(m) => {
-            payload.data = Some(m.data.clone());
+            payload.data = Some(ints(m.data.clone()));
         }
         SbasMessage::IgpMask(m) => {
             payload.band_number = Some(i64::from(m.band_number));
@@ -856,7 +860,7 @@ fn message_payload(message: &SbasMessage) -> SbasPayloadTerm {
             payload.reserved = spare_bits(&m.reserved);
         }
         SbasMessage::Unsupported(m) => {
-            payload.data = Some(m.data.clone());
+            payload.data = Some(ints(m.data.clone()));
         }
     }
     payload
@@ -973,7 +977,7 @@ fn message_from_payload(
     let message = match kind {
         "do_not_use" => SbasMessage::DoNotUse(SbasDoNotUse {
             preamble,
-            data: take!(data),
+            data: values(take!(data)),
         }),
         "prn_mask" => SbasMessage::PrnMask(SbasPrnMask {
             preamble,
@@ -1022,11 +1026,11 @@ fn message_from_payload(
         }),
         "network_time" => SbasMessage::NetworkTime(SbasNetworkTime {
             preamble,
-            data: take!(data),
+            data: values(take!(data)),
         }),
         "geo_almanac" => SbasMessage::GeoAlmanac(SbasGeoAlmanac {
             preamble,
-            data: take!(data),
+            data: values(take!(data)),
         }),
         "igp_mask" => SbasMessage::IgpMask(SbasIgpMask {
             preamble,
@@ -1072,7 +1076,7 @@ fn message_from_payload(
         "unsupported" => SbasMessage::Unsupported(SbasUnsupported {
             preamble,
             message_type: narrow(message_type, "message_type")?,
-            data: take!(data),
+            data: values(take!(data)),
         }),
         _ => return Err(field_error(atoms::invalid_field(), "kind")),
     };
@@ -1254,18 +1258,18 @@ fn iono_grid_term(grid: &SbasIonoGrid) -> SbasIonoGridTerm {
 }
 
 #[rustler::nif]
-fn sbas_give_variance_m2_for_givei(givei: u8) -> Option<f64> {
+fn sbas_give_variance_m2_for_givei(Int(givei): Int<u8>) -> Option<f64> {
     give_variance_m2_for_givei(givei)
 }
 
 #[rustler::nif]
-fn sbas_udre_variance_m2_for_udrei(udrei: u8) -> Option<f64> {
+fn sbas_udre_variance_m2_for_udrei(Int(udrei): Int<u8>) -> Option<f64> {
     udre_variance_m2_for_udrei(udrei)
 }
 
 /// The error of the fast and long-term corrections with a UDREI, one sigma in metres.
 #[rustler::nif]
-fn sbas_pl_sigma_flt_m(udrei: u8, degradation: SbasPlDegradationTerm) -> Option<f64> {
+fn sbas_pl_sigma_flt_m(Int(udrei): Int<u8>, degradation: SbasPlDegradationTerm) -> Option<f64> {
     sigma_flt_m_for_udrei(udrei, &sbas_pl_degradation(degradation))
 }
 
@@ -1298,7 +1302,7 @@ fn sbas_iono_grid_variance_at_ipp(
 #[rustler::nif]
 fn sbas_iono_grid_new(
     igps: Vec<(f64, f64, f64, Option<f64>, f64)>,
-    iodi: u8,
+    Int(iodi): Int<u8>,
     variance_model: Term<'_>,
 ) -> NifResult<ResourceArc<SbasIonoGridResource>> {
     let model = decode_optional_iono_variance_model(variance_model)?.unwrap_or_default();
@@ -1731,11 +1735,11 @@ mod sbas_encode_error_tests {
 #[rustler::nif]
 fn sbas_encode_unsupported<'a>(
     env: Env<'a>,
-    preamble: u8,
-    message_type: u8,
+    Int(preamble): Int<u8>,
+    Int(message_type): Int<u8>,
     data: Binary<'_>,
     form: String,
-    pad_bits: u8,
+    Int(pad_bits): Int<u8>,
     policy: String,
 ) -> NifResult<Term<'a>> {
     let message = SbasMessage::Unsupported(SbasUnsupported {
@@ -1754,10 +1758,10 @@ fn sbas_encode<'a>(
     env: Env<'a>,
     kind: String,
     message_type: i64,
-    preamble: u8,
+    Int(preamble): Int<u8>,
     payload: SbasPayloadTerm,
     form: String,
-    pad_bits: u8,
+    Int(pad_bits): Int<u8>,
     policy: String,
 ) -> NifResult<Term<'a>> {
     let message = message_from_payload(&kind, message_type, preamble, payload)?;
@@ -1883,16 +1887,20 @@ fn sbas_store_from_rtklib(
     }))
 }
 
+/// The bytes of a message, their form, the satellite, the time scale, the week and its second.
+type StoreMessageTerm = (Vec<Int<u8>>, String, String, String, u32, f64);
+
 #[rustler::nif(schedule = "DirtyCpu")]
 #[allow(clippy::too_many_arguments)]
 fn sbas_store_from_messages(
-    messages: Vec<(Vec<u8>, String, String, String, u32, f64)>,
+    messages: Vec<StoreMessageTerm>,
     max_staleness_s: Option<f64>,
     allow_partial: bool,
 ) -> NifResult<ResourceArc<SbasStoreResource>> {
     let mut store = correction_store(max_staleness_s, allow_partial);
     for (bytes, form, geo, scale, week, tow_s) in messages {
-        let (geo, epoch, block) = block_from_terms(&bytes, &form, &geo, scale, week, tow_s)?;
+        let (geo, epoch, block) =
+            block_from_terms(&values(bytes), &form, &geo, scale, week, tow_s)?;
         store
             .ingest(&block.message, geo, epoch)
             .map_err(|e| Error::Term(Box::new(e.to_string())))?;
@@ -2035,7 +2043,7 @@ fn sbas_geo_nav<'a>(
                 clock_offset_s: nav.clock_offset_s,
                 clock_drift_s_s: nav.clock_drift_s_s,
                 t0_j2000_s: nav.t0_j2000_s,
-                ura_index: nav.ura_index,
+                ura_index: Int(nav.ura_index),
             },
         )
             .encode(env),
@@ -2061,7 +2069,7 @@ fn sbas_geo_state<'a>(env: Env<'a>, nav: SbasGeoNavTerm, epoch: GeoStateEpochTer
         clock_offset_s: nav.clock_offset_s,
         clock_drift_s_s: nav.clock_drift_s_s,
         t0_j2000_s: nav.t0_j2000_s,
-        ura_index: nav.ura_index,
+        ura_index: nav.ura_index.0,
     };
     let at_epoch = match epoch {
         GeoStateEpochTerm::J2000Seconds(t_j2000_s) => Some(state.state_at(t_j2000_s)),
@@ -2078,7 +2086,7 @@ fn sbas_geo_state<'a>(env: Env<'a>, nav: SbasGeoNavTerm, epoch: GeoStateEpochTer
 
 /// The satellite of a broadcast PRN from 120 to 158, as `"S20"` to `"S58"`.
 #[rustler::nif]
-fn sbas_satellite_of_prn(prn: u16) -> Option<String> {
+fn sbas_satellite_of_prn(Int(prn): Int<u16>) -> Option<String> {
     sbas_prn_to_sat(prn).map(|satellite| satellite.to_string())
 }
 

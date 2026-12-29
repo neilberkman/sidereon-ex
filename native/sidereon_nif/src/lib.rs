@@ -69,6 +69,7 @@ mod iono;
 mod lambert;
 mod lnav;
 mod look_angle;
+mod narrow;
 mod nav_file;
 mod ndm_errors;
 mod nmea;

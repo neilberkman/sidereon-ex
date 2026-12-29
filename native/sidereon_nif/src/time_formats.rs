@@ -3,6 +3,7 @@
 
 use crate::earth_orientation::time_error;
 use crate::eop::TimeScalesTerm;
+use crate::narrow::Int;
 use crate::time::{
     conversion_as_model_error, decode_f64_or_non_finite, decode_instant_term, encode_instant_term,
     parse_time_scale_all,
@@ -85,6 +86,7 @@ fn vec_to_binary<'a>(env: Env<'a>, bytes: &[u8]) -> Term<'a> {
 // ===========================================================================
 
 #[derive(NifMap)]
+#[rustler(encode)]
 struct Iso8601ErrorTerm {
     kind: Atom,
     position: Option<usize>,
@@ -185,6 +187,7 @@ fn build_iso8601_options(
 }
 
 #[derive(NifMap)]
+#[rustler(encode)]
 struct Iso8601DateTimeTerm<'a> {
     scale: String,
     year: i32,
@@ -293,7 +296,7 @@ fn iso8601_parse_instant<'a>(
 fn iso8601_format_fixed<'a>(
     env: Env<'a>,
     instant_term: Term<'a>,
-    fractional_digits: u8,
+    Int(fractional_digits): Int<u8>,
 ) -> Term<'a> {
     let instant = match decode_instant_term(instant_term) {
         Ok(i) => i,
@@ -362,7 +365,7 @@ fn iso8601_format_with_options<'a>(
             )
                 .encode(env);
         }
-    } else if let Ok((tag, digits)) = precision_term.decode::<(Atom, u8)>() {
+    } else if let Ok((tag, Int(digits))) = precision_term.decode::<(Atom, Int<u8>)>() {
         if tag == atoms::fixed() {
             Iso8601Precision::Fixed(digits)
         } else {
@@ -848,6 +851,7 @@ fn mjd_split_from_instant<'a>(env: Env<'a>, instant_term: Term<'a>) -> Term<'a> 
 // ===========================================================================
 
 #[derive(NifMap)]
+#[rustler(encode)]
 struct CcsdsTimeErrorTerm {
     kind: Atom,
     expected: Option<String>,
@@ -1010,7 +1014,7 @@ fn decode_cds_submillis(term: Term<'_>) -> Result<CdsSubmillis, CcsdsTimeError> 
             return Ok(CdsSubmillis::None);
         }
     }
-    if let Ok((tag, us)) = term.decode::<(Atom, u16)>() {
+    if let Ok((tag, Int(us))) = term.decode::<(Atom, Int<u16>)>() {
         if tag == atoms::microseconds() {
             return Ok(CdsSubmillis::Microseconds(us));
         }
@@ -1164,7 +1168,7 @@ fn ccsds_cds_p_field_new<'a>(
 }
 
 #[rustler::nif]
-fn ccsds_cds_p_field_from_byte<'a>(env: Env<'a>, byte: u8) -> Term<'a> {
+fn ccsds_cds_p_field_from_byte<'a>(env: Env<'a>, Int(byte): Int<u8>) -> Term<'a> {
     match CcsdsCdsPField::from_byte(byte) {
         Ok(p) => (atoms::ok(), encode_cds_p_field(env, p)).encode(env),
         Err(err) => (atoms::error(), ccsds_error_term(&err)).encode(env),
@@ -1311,8 +1315,8 @@ fn ccsds_cds_decode<'a>(
     let implicit_p_field = if is_nil(implicit_p_field_term) {
         None
     } else {
-        match implicit_p_field_term.decode::<u8>() {
-            Ok(b) => Some(b),
+        match implicit_p_field_term.decode::<Int<u8>>() {
+            Ok(Int(b)) => Some(b),
             Err(_) => {
                 return (
                     atoms::error(),
@@ -1372,9 +1376,9 @@ fn ccsds_cds_encode<'a>(
 fn ccsds_cuc_p_field_new<'a>(
     env: Env<'a>,
     agency_epoch: bool,
-    coarse_octets: u8,
-    fine_octets: u8,
-    agency_reserved_bits: u8,
+    Int(coarse_octets): Int<u8>,
+    Int(fine_octets): Int<u8>,
+    Int(agency_reserved_bits): Int<u8>,
 ) -> Term<'a> {
     match CcsdsCucPField::new(agency_epoch, coarse_octets, fine_octets) {
         Ok(mut p) => {
@@ -1401,9 +1405,9 @@ fn ccsds_cuc_p_field_from_bytes<'a>(env: Env<'a>, bytes: Binary<'a>) -> Term<'a>
 fn ccsds_cuc_p_field_to_bytes<'a>(
     env: Env<'a>,
     agency_epoch: bool,
-    coarse_octets: u8,
-    fine_octets: u8,
-    agency_reserved_bits: u8,
+    Int(coarse_octets): Int<u8>,
+    Int(fine_octets): Int<u8>,
+    Int(agency_reserved_bits): Int<u8>,
 ) -> Term<'a> {
     let mut p = match CcsdsCucPField::new(agency_epoch, coarse_octets, fine_octets) {
         Ok(p) => p,
@@ -1420,8 +1424,8 @@ fn ccsds_cuc_p_field_to_bytes<'a>(
 fn ccsds_cuc_new<'a>(
     env: Env<'a>,
     epoch_term: Term<'a>,
-    coarse_octets: u8,
-    fine_octets: u8,
+    Int(coarse_octets): Int<u8>,
+    Int(fine_octets): Int<u8>,
     coarse_seconds: u64,
     fine_fraction: i128,
 ) -> Term<'a> {
@@ -1441,8 +1445,8 @@ fn ccsds_cuc_new<'a>(
 fn ccsds_cuc_p_field<'a>(
     env: Env<'a>,
     epoch_term: Term<'a>,
-    coarse_octets: u8,
-    fine_octets: u8,
+    Int(coarse_octets): Int<u8>,
+    Int(fine_octets): Int<u8>,
     coarse_seconds: u64,
     fine_fraction: i128,
 ) -> Term<'a> {
@@ -1466,8 +1470,8 @@ fn ccsds_cuc_p_field<'a>(
 fn ccsds_cuc_to_instant<'a>(
     env: Env<'a>,
     epoch_term: Term<'a>,
-    coarse_octets: u8,
-    fine_octets: u8,
+    Int(coarse_octets): Int<u8>,
+    Int(fine_octets): Int<u8>,
     coarse_seconds: u64,
     fine_fraction: i128,
 ) -> Term<'a> {
@@ -1492,8 +1496,8 @@ fn ccsds_cuc_from_instant<'a>(
     env: Env<'a>,
     instant_term: Term<'a>,
     epoch_term: Term<'a>,
-    coarse_octets: u8,
-    fine_octets: u8,
+    Int(coarse_octets): Int<u8>,
+    Int(fine_octets): Int<u8>,
 ) -> Term<'a> {
     let instant = match decode_instant_term(instant_term) {
         Ok(i) => i,
@@ -1525,8 +1529,8 @@ fn ccsds_cuc_decode<'a>(
     let implicit_p_field = if is_nil(implicit_p_field_term) {
         None
     } else {
-        match implicit_p_field_term.decode::<(bool, u8, u8, u8)>() {
-            Ok((agency_epoch, coarse_octets, fine_octets, reserved)) => {
+        match implicit_p_field_term.decode::<(bool, Int<u8>, Int<u8>, Int<u8>)>() {
+            Ok((agency_epoch, Int(coarse_octets), Int(fine_octets), Int(reserved))) => {
                 match CcsdsCucPField::new(agency_epoch, coarse_octets, fine_octets) {
                     Ok(mut p) => {
                         p.agency_reserved_bits = reserved;
@@ -1580,8 +1584,8 @@ fn ccsds_cuc_decode<'a>(
 fn ccsds_cuc_encode<'a>(
     env: Env<'a>,
     epoch_term: Term<'a>,
-    coarse_octets: u8,
-    fine_octets: u8,
+    Int(coarse_octets): Int<u8>,
+    Int(fine_octets): Int<u8>,
     coarse_seconds: u64,
     fine_fraction: i128,
     include_p_field: bool,
