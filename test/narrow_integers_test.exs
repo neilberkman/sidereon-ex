@@ -123,7 +123,13 @@ defmodule Sidereon.NarrowIntegersTest do
     test "is a name or an address without a port" do
       refusal = {:error, {:invalid_option, :host}}
 
-      for host <- ["caster.invalid:2101", "192.0.2.1:2101", "[2001:db8::1]:2101", "2001:db8::1::2", "[::1", 5, 1.0] do
+      texts =
+        ~w([ ] [] [::1 ::1] [[::1]] [::1]x [caster.invalid] [192.0.2.1] caster.invalid] ::1% ::1%a%b ::1%lo:2101) ++
+          ~w(caster.invalid:2101 192.0.2.1:2101 [2001:db8::1]:2101 2001:db8::1::2 :2101) ++
+          ~w(caster.invalid/MOUNT caster.invalid/ / http://caster.invalid ::1/MOUNT ::1%lo/x) ++
+          ["", <<255>>, <<255, ?:>>, "[" <> <<255>> <> "]"]
+
+      for host <- texts ++ [nil, 5, 1.0, ~c"caster.invalid", {127, 0, 0, 1}] do
         opts = [host: host, mountpoint: "MOUNT"]
         assert Ntrip.Stream.start_link(opts) == refusal
         assert_raise ArgumentError, ~r/:host/, fn -> Ntrip.stream(opts) end
@@ -135,8 +141,27 @@ defmodule Sidereon.NarrowIntegersTest do
         end
       end
 
-      for host <- ["caster.invalid", "192.0.2.1", "2001:db8::1", "[2001:db8::1]", "fe80::1%en0"],
-          do: assert({:ok, _request} = Ntrip.request_bytes(host, mountpoint: "MOUNT"))
+      # The host of the request line, and that of the URL.
+      for {host, line, url} <- [
+            {"caster.invalid", "caster.invalid", "caster.invalid"},
+            {"192.0.2.1", "192.0.2.1", "192.0.2.1"},
+            {"2001:db8::1", "[2001:db8::1]", "[2001:db8::1]"},
+            {"[2001:db8::1]", "[2001:db8::1]", "[2001:db8::1]"},
+            {"::ffff:192.0.2.1", "[::ffff:192.0.2.1]", "[::ffff:192.0.2.1]"},
+            {"fe80::1%en0", "[fe80::1]", "[fe80::1%25en0]"},
+            {"[fe80::1%en 0]", "[fe80::1]", "[fe80::1%25en%200]"}
+          ] do
+        assert {:ok, request} = Ntrip.request_bytes(host, mountpoint: "MOUNT", port: 2102)
+        assert request =~ "\r\nHost: #{line}:2102\r\n"
+
+        client = fn asked, opts ->
+          assert asked == "http://#{url}:2102/"
+          assert {"Host", "#{line}:2102"} in opts[:headers]
+          {:error, :asked}
+        end
+
+        assert Ntrip.sourcetable(host, port: 2102, http_client: client) == {:error, {:network, :asked}}
+      end
     end
 
     test "is refused by its port before its authorities, for a table and for a stream" do
@@ -425,6 +450,14 @@ defmodule Sidereon.NarrowIntegersTest do
       assert SBAS.store_from_messages([{list, :body_226, "S120", :gpst, 2111, 345_600}]) ==
                {:error, {:invalid_field, :bytes}}
     end
+
+    fields = %{bytes: [first | rest], form: :body_226, geo: "S120", scale: :gpst, week: 2111, tow_s: 345_600}
+    bad = %{fields | bytes: [first, 256]}
+    assert SBAS.store_from_messages([fields, bad]) == {:error, {:invalid_field, :bytes}}
+    assert SBAS.store_from_messages([%{fields | bytes: [1 | 2]}, fields]) == {:error, {:invalid_field, :bytes}}
+
+    assert SBAS.store_from_messages([%{fields | geo: 120}]) ==
+             {:error, {:invalid_argument, :sbas_store_from_messages}}
 
     geo = %{
       satellite_id: "S120",

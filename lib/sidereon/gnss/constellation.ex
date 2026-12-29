@@ -818,7 +818,8 @@ defmodule Sidereon.GNSS.Constellation do
       nil
   """
   @spec glonass_fdma_channel(integer()) :: integer() | nil
-  def glonass_fdma_channel(slot) when is_integer(slot), do: NIF.constellation_glonass_fdma_channel(slot)
+  def glonass_fdma_channel(slot) when slot in 0..65_535, do: NIF.constellation_glonass_fdma_channel(slot)
+  def glonass_fdma_channel(slot) when is_integer(slot), do: nil
 
   @doc """
   Resolve a Galileo `GSATdddd` build id to its SVID/PRN (E-number), or `nil` when
@@ -828,7 +829,8 @@ defmodule Sidereon.GNSS.Constellation do
       1
   """
   @spec galileo_prn_for_gsat(integer()) :: integer() | nil
-  def galileo_prn_for_gsat(gsat) when is_integer(gsat), do: NIF.constellation_galileo_prn_for_gsat(gsat)
+  def galileo_prn_for_gsat(gsat) when gsat in 0..65_535, do: NIF.constellation_galileo_prn_for_gsat(gsat)
+  def galileo_prn_for_gsat(gsat) when is_integer(gsat), do: nil
 
   @doc """
   Resolve a GLONASS (Uragan) number to its orbital slot (`1..24`), or `nil` when
@@ -838,7 +840,8 @@ defmodule Sidereon.GNSS.Constellation do
       1
   """
   @spec glonass_slot_for_number(integer()) :: integer() | nil
-  def glonass_slot_for_number(number) when is_integer(number), do: NIF.constellation_glonass_slot_for_number(number)
+  def glonass_slot_for_number(number) when number in 0..65_535, do: NIF.constellation_glonass_slot_for_number(number)
+  def glonass_slot_for_number(number) when is_integer(number), do: nil
 
   # --- system identity helpers ---------------------------------------------
 

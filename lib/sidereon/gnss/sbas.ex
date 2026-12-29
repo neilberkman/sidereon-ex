@@ -1333,8 +1333,15 @@ defmodule Sidereon.GNSS.SBAS do
           {bytes, form_name(form), geo, time_scale(scale), week, tow_s / 1.0}
       end)
 
-    with :ok <- Enum.find_value(terms, :ok, &with(:ok <- wire_bytes(elem(&1, 0), :bytes), do: nil)),
-         do: build_store(:sbas_store_from_messages, [terms], opts)
+    # The native function reads each byte and refuses a number that is none, but takes no
+    # improper list. The lists are walked here only to name the fault of a refused call.
+    if Enum.any?(terms, &(is_list(elem(&1, 0)) and List.improper?(elem(&1, 0)))) do
+      {:error, {:invalid_field, :bytes}}
+    else
+      with {:error, _reason} = error <- build_store(:sbas_store_from_messages, [terms], opts),
+           :ok <- Enum.find_value(terms, :ok, &with(:ok <- wire_bytes(elem(&1, 0), :bytes), do: nil)),
+           do: error
+    end
   end
 
   def store_from_messages!(messages, opts \\ []), do: bang(store_from_messages(messages, opts))

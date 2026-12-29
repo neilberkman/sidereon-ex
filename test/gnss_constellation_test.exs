@@ -286,6 +286,19 @@ defmodule Sidereon.GNSS.ConstellationTest do
   end
 
   describe "scalar identity lookups" do
+    test "a number without an entry gives nil, whatever its size" do
+      for lookup <- [
+            &Constellation.glonass_fdma_channel/1,
+            &Constellation.galileo_prn_for_gsat/1,
+            &Constellation.glonass_slot_for_number/1
+          ] do
+        for number <- [0, -1, 65_535, 65_536, 65_537, 2 ** 63, 2 ** 64, 2 ** 64 + 1, -(2 ** 64)],
+            do: assert(lookup.(number) == nil)
+
+        for term <- ["1", 1.0, nil], do: assert_raise(FunctionClauseError, fn -> lookup.(term) end)
+      end
+    end
+
     test "glonass_fdma_channel/1 maps operational slots and antipodal pairs" do
       assert Constellation.glonass_fdma_channel(1) == 1
       assert Constellation.glonass_fdma_channel(2) == -4
