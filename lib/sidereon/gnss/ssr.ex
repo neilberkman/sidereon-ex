@@ -412,7 +412,9 @@ defmodule Sidereon.GNSS.SSR do
   def ingest_has_mt1(%__MODULE__{handle: handle}, %HAS.Message{} = message, week, tow_s, opts \\ [])
       when is_integer(week) and is_number(tow_s) and is_list(opts) do
     scale = time_scale(Keyword.get(opts, :scale, :gst))
-    NIF.ssr_store_ingest_has_mt1(handle, HAS.encode_message(message), scale, week, tow_s / 1.0)
+
+    with :ok <- HAS.check_integers(message),
+         do: NIF.ssr_store_ingest_has_mt1(handle, HAS.encode_message(message), scale, week, tow_s / 1.0)
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :ssr_store_ingest_has_mt1)
   end
@@ -442,33 +444,31 @@ defmodule Sidereon.GNSS.SSR do
       when is_integer(week) and is_number(tow_s) and is_list(opts) do
     scale = time_scale(Keyword.get(opts, :scale, :gst))
 
-    case NIF.ssr_store_ingest_has_mt1_with_report(handle, HAS.encode_message(message), scale, week, tow_s / 1.0) do
-      {:ok, report} ->
-        {:ok,
-         %{
-           code_records:
-             Enum.map(report.code_records, fn r ->
-               %{
-                 r
-                 | solution: struct!(Solution, %{r.solution | source: string_atom(r.solution.source)}),
-                   reason: String.to_atom(r.reason),
-                   resulting_status: String.to_atom(r.resulting_status)
-               }
-             end),
-           phase_records:
-             Enum.map(report.phase_records, fn r ->
-               %{
-                 r
-                 | solution: struct!(Solution, %{r.solution | source: string_atom(r.solution.source)}),
-                   reason: String.to_atom(r.reason),
-                   resulting_status: String.to_atom(r.resulting_status)
-               }
-             end),
-           has_refusals: report.has_refusals
-         }}
-
-      {:error, _} = err ->
-        err
+    with :ok <- HAS.check_integers(message),
+         {:ok, report} <-
+           NIF.ssr_store_ingest_has_mt1_with_report(handle, HAS.encode_message(message), scale, week, tow_s / 1.0) do
+      {:ok,
+       %{
+         code_records:
+           Enum.map(report.code_records, fn r ->
+             %{
+               r
+               | solution: struct!(Solution, %{r.solution | source: string_atom(r.solution.source)}),
+                 reason: String.to_atom(r.reason),
+                 resulting_status: String.to_atom(r.resulting_status)
+             }
+           end),
+         phase_records:
+           Enum.map(report.phase_records, fn r ->
+             %{
+               r
+               | solution: struct!(Solution, %{r.solution | source: string_atom(r.solution.source)}),
+                 reason: String.to_atom(r.reason),
+                 resulting_status: String.to_atom(r.resulting_status)
+             }
+           end),
+         has_refusals: report.has_refusals
+       }}
     end
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :ssr_store_ingest_has_mt1_with_report)
@@ -712,6 +712,9 @@ defmodule Sidereon.GNSS.SSR do
   service started a new arc, and `:discontinuity_details` what changed. The ambiguities
   start anew then, with the token of this result. Without `:acknowledged_token` the call
   starts an arc and `:discontinuity_details` reports the last break.
+
+  A token with any field changed is refused with
+  `{:error, {:invalid_option, :acknowledged_token}}`.
   """
   @spec phase_bias(t(), String.t(), String.t() | signal_key(), epoch(), keyword()) :: {:ok, map()} | {:error, term()}
   @option_keys [:acknowledged_token]
@@ -738,8 +741,16 @@ defmodule Sidereon.GNSS.SSR do
   defp raw_index(index), do: Numbers.integer(index, :u8, on_error: fn _ -> {:invalid_field, :index} end)
 
   defp continuity_token(nil), do: {:ok, nil}
-  defp continuity_token(%{handle: handle} = token) when is_reference(handle), do: {:ok, token}
-  defp continuity_token(_token), do: {:error, {:invalid_option, :acknowledged_token}}
+
+  defp continuity_token(token) do
+    if continuity_token?(token), do: {:ok, token}, else: {:error, {:invalid_option, :acknowledged_token}}
+  end
+
+  # Whether a term is a continuity token as `phase_bias/5` gave it: each field is that of the
+  # token behind the handle.
+  @doc false
+  @spec continuity_token?(term()) :: boolean()
+  def continuity_token?(token), do: NIF.ssr_continuity_token_valid(token)
 
   defp bias_result({:error, _reason} = error), do: error
   defp bias_result(%{solution: nil} = result), do: {:ok, result}

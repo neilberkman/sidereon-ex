@@ -187,7 +187,8 @@ defmodule Sidereon.GNSS.Signal.Correlator do
   `iq` is a list of `{i, q}` tuples or bare reals; `code` is the sampled `±1`
   vector (same length); `fs` is the sample rate and `doppler_hz` the residual
   carrier to wipe off. Returns `{i, q}`, the real and imaginary parts of the
-  coherent sum.
+  coherent sum. A chip is any integer from -128 to 127, for a code of soft chips; another
+  term raises `ArgumentError`.
   """
   @spec correlate_against(list(), [integer()], number(), number()) :: {float(), float()}
   def correlate_against(iq, code, fs, doppler_hz) when is_list(iq) and is_list(code) do

@@ -131,6 +131,9 @@ defmodule Sidereon.GNSS.Signal.CA do
   sum of `code[i] * code[i + k mod n]`. For a C/A code the zero-lag value is
   1023 and every other value is one of `{-65, -1, 63}`.
 
+  A chip is any integer from -128 to 127, so that a code of soft chips correlates too. This
+  holds for the other correlations of this module. Another term raises `ArgumentError`.
+
   ## Examples
 
       iex> {:ok, code} = Sidereon.GNSS.Signal.CA.code(1)
@@ -146,7 +149,8 @@ defmodule Sidereon.GNSS.Signal.CA do
   Circular cross-correlation of two equal-length bipolar codes over all lags.
 
   The element at lag `k` is the sum of `code_a[i] * code_b[i + k mod n]`. For
-  two distinct C/A codes every value is one of `{-65, -1, 63}`.
+  two distinct C/A codes every value is one of `{-65, -1, 63}`. The chips are those of
+  `autocorrelation/1`.
   """
   @spec cross_correlation([integer()], [integer()]) :: [integer()]
   def cross_correlation(code_a, code_b) when is_list(code_a) and is_list(code_b) and length(code_a) == length(code_b) do
@@ -156,7 +160,8 @@ defmodule Sidereon.GNSS.Signal.CA do
   @doc """
   Single-lag circular correlation of two equal-length bipolar codes.
 
-  Returns the integer sum of `code_a[i] * code_b[i + lag mod n]`.
+  Returns the integer sum of `code_a[i] * code_b[i + lag mod n]`. The chips are those of
+  `autocorrelation/1`.
   """
   @spec correlation_at([integer()], [integer()], integer()) :: integer()
   def correlation_at(code_a, code_b, lag)

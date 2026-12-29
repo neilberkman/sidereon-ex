@@ -1,10 +1,17 @@
 defmodule Sidereon.Forces.IcgemGravityField do
-  @moduledoc "Static and time-variable gravity coefficients from ICGEM gravity field files."
+  @moduledoc """
+  Static and time-variable gravity coefficients from ICGEM gravity field files.
+
+  A degree and an order are integers from 0 to 65535. Any other value gives an `IcgemError`
+  of the kind `:invalid_field` that names it, and `nil` from `static_coefficient/3` and
+  `static_sigmas/3`, which have no such coefficient.
+  """
 
   alias Sidereon.Forces.IcgemGravityField
   alias Sidereon.Forces.SphericalHarmonicGravity
   alias Sidereon.Forces.SphericalHarmonicGravity.SphericalHarmonicCoefficient
   alias Sidereon.NIF
+  alias Sidereon.Validation.Numbers
 
   @enforce_keys [:handle]
   defstruct [:handle]
@@ -118,7 +125,9 @@ defmodule Sidereon.Forces.IcgemGravityField do
   @doc "Parse ICGEM gravity coefficients through the given degree and order."
   @spec parse_truncated(String.t(), non_neg_integer(), non_neg_integer()) :: {:ok, t()} | {:error, IcgemError.t()}
   def parse_truncated(text, degree, order) do
-    with {:ok, value} <- decode(NIF.icgem_parse_truncated(text, degree, order)), do: {:ok, %__MODULE__{handle: value}}
+    with :ok <- check_indices(degree, order),
+         {:ok, value} <- decode(NIF.icgem_parse_truncated(text, degree, order)),
+         do: {:ok, %__MODULE__{handle: value}}
   end
 
   @doc "Resolve an unspecified tide system or verify the stated convention."
@@ -131,7 +140,8 @@ defmodule Sidereon.Forces.IcgemGravityField do
   @spec gravity(t(), non_neg_integer(), non_neg_integer()) ::
           {:ok, SphericalHarmonicGravity.t()} | {:error, IcgemError.t()}
   def gravity(%__MODULE__{handle: handle}, degree, order) do
-    with {:ok, value} <- decode(NIF.icgem_gravity(handle, degree, order)),
+    with :ok <- check_indices(degree, order),
+         {:ok, value} <- decode(NIF.icgem_gravity(handle, degree, order)),
          do: {:ok, %SphericalHarmonicGravity{handle: value}}
   end
 
@@ -139,7 +149,8 @@ defmodule Sidereon.Forces.IcgemGravityField do
   @spec gravity_in_tide_system(t(), non_neg_integer(), non_neg_integer(), tide_system()) ::
           {:ok, SphericalHarmonicGravity.t()} | {:error, IcgemError.t()}
   def gravity_in_tide_system(%__MODULE__{handle: handle}, degree, order, tide) do
-    with {:ok, value} <- decode(NIF.icgem_gravity_in_tide_system(handle, degree, order, tide)),
+    with :ok <- check_indices(degree, order),
+         {:ok, value} <- decode(NIF.icgem_gravity_in_tide_system(handle, degree, order, tide)),
          do: {:ok, %SphericalHarmonicGravity{handle: value}}
   end
 
@@ -147,7 +158,8 @@ defmodule Sidereon.Forces.IcgemGravityField do
   @spec coefficient_at(t(), non_neg_integer(), non_neg_integer(), number()) ::
           {:ok, SphericalHarmonicCoefficient.t() | nil} | {:error, IcgemError.t()}
   def coefficient_at(%__MODULE__{handle: handle}, degree, order, epoch) do
-    with {:ok, value} <- decode(NIF.icgem_coefficient_at(handle, degree, order, epoch / 1.0)),
+    with :ok <- check_indices(degree, order),
+         {:ok, value} <- decode(NIF.icgem_coefficient_at(handle, degree, order, epoch / 1.0)),
          do: {:ok, optional_struct(SphericalHarmonicCoefficient, value)}
   end
 
@@ -167,15 +179,27 @@ defmodule Sidereon.Forces.IcgemGravityField do
   @spec time_variable?(t()) :: boolean()
   def time_variable?(%__MODULE__{handle: handle}), do: NIF.icgem_is_time_variable(handle)
 
-  @doc "Return the stored static coefficient, if present."
-  @spec static_coefficient(t(), non_neg_integer(), non_neg_integer()) :: SphericalHarmonicCoefficient.t() | nil
-  def static_coefficient(%__MODULE__{handle: handle}, degree, order),
-    do: optional_struct(SphericalHarmonicCoefficient, NIF.icgem_static_coefficient(handle, degree, order))
+  @doc """
+  Return the stored static coefficient, or `nil` when the field has none.
 
-  @doc "Return the stored static uncertainties, if present."
+  Raises `ArgumentError` for a degree or an order that is no integer from 0 to 65535.
+  """
+  @spec static_coefficient(t(), non_neg_integer(), non_neg_integer()) :: SphericalHarmonicCoefficient.t() | nil
+  def static_coefficient(%__MODULE__{handle: handle}, degree, order) do
+    valid_indices!(degree, order)
+    optional_struct(SphericalHarmonicCoefficient, NIF.icgem_static_coefficient(handle, degree, order))
+  end
+
+  @doc """
+  Return the stored static uncertainties, or `nil` when the field has none.
+
+  Raises `ArgumentError` for a degree or an order that is no integer from 0 to 65535.
+  """
   @spec static_sigmas(t(), non_neg_integer(), non_neg_integer()) :: IcgemSigmas.t() | nil
-  def static_sigmas(%__MODULE__{handle: handle}, degree, order),
-    do: optional_struct(IcgemSigmas, NIF.icgem_static_sigmas(handle, degree, order))
+  def static_sigmas(%__MODULE__{handle: handle}, degree, order) do
+    valid_indices!(degree, order)
+    optional_struct(IcgemSigmas, NIF.icgem_static_sigmas(handle, degree, order))
+  end
 
   @doc "Return the stored time-variable coefficient terms."
   @spec time_variable_terms(t()) :: [IcgemTimeVariableTerm.t()]
@@ -188,6 +212,24 @@ defmodule Sidereon.Forces.IcgemGravityField do
   @doc "Compare gravity field contents and metadata by value."
   @spec equal?(t(), t()) :: boolean()
   def equal?(%__MODULE__{handle: first}, %__MODULE__{handle: second}), do: NIF.icgem_equal(first, second)
+
+  defp check_indices(degree, order) do
+    Enum.find_value([degree: degree, order: order], :ok, fn {field, value} ->
+      with {:ok, _value} <- Numbers.integer(value, :u16, on_error: fn _ -> invalid_index(field, value) end), do: nil
+    end)
+  end
+
+  defp valid_indices!(degree, order) do
+    with {:error, %IcgemError{message: message}} <- check_indices(degree, order), do: raise(ArgumentError, message)
+  end
+
+  defp invalid_index(field, value) do
+    %IcgemError{
+      kind: :invalid_field,
+      detail: %{field: Atom.to_string(field), value: inspect(value)},
+      message: "the #{field} #{inspect(value)} is not an integer from 0 to 65535"
+    }
+  end
 
   defp optional_struct(_module, nil), do: nil
   defp optional_struct(module, content), do: struct!(module, content)

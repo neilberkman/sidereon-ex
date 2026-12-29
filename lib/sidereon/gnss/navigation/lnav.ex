@@ -45,6 +45,9 @@ defmodule Sidereon.GNSS.Navigation.LNAV do
   start of each subframe the previous parity bits are seeded to zero, producing
   self-consistent stand-alone subframes.
 
+  A bit is the integer 0 or 1. The functions that take bits raise `ArgumentError` for any
+  other term.
+
   The bit packing, parity, scaling, and range validation are implemented in the
   Rust core (`sidereon_core::navigation::lnav`); this module marshals the
   parameter struct across the NIF and maps the result back to the public shapes.

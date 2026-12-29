@@ -6,6 +6,7 @@ defmodule Sidereon.GNSS.Attitude do
   alias Sidereon.GNSS.Attitude
   alias Sidereon.GNSS.Attitude.OrbitAttitudeTrajectory
   alias Sidereon.NIF
+  alias Sidereon.Validation.Numbers
 
   @typedoc "Cartesian components in x, y, z order."
   @type vector :: {number(), number(), number()}
@@ -225,9 +226,28 @@ defmodule Sidereon.GNSS.Attitude do
 
     @type t :: :orbit_normal | {:cosine_turn, CosineTurnParameters.t()} | {atom(), map()}
 
-    @doc "Return the published law and parameters for a block. GPS IIA requires a PRN."
+    @doc """
+    Return the published law and parameters for a block. GPS IIA requires a PRN.
+
+    A PRN that is no integer from 0 to 255 gives an error of the kind `:invalid_parameter`.
+    """
     @spec for_block(GnssBlock.t(), byte() | nil) :: {:ok, t()} | {:error, GnssAttitudeError.t()}
     def for_block(block, prn \\ nil) do
+      case Numbers.optional_integer(prn, :u8, on_error: fn _ -> invalid_prn(prn) end) do
+        {:ok, prn} -> law_for_block(block, prn)
+        refused -> refused
+      end
+    end
+
+    defp invalid_prn(prn) do
+      %GnssAttitudeError{
+        kind: :invalid_parameter,
+        detail: %{field: "prn", value: prn},
+        message: "the PRN #{inspect(prn)} is not an integer from 0 to 255"
+      }
+    end
+
+    defp law_for_block(block, prn) do
       case NIF.attitude_law_for_block(block, prn) do
         {:ok, {:cosine_turn, parameters}} ->
           {:ok, {:cosine_turn, struct!(CosineTurnParameters, parameters)}}
@@ -625,9 +645,18 @@ defmodule Sidereon.GNSS.Attitude do
     NIF.attitude_dyb_axes(vector(position_m), vector(sun_position_m)) |> decode(DybAxes)
   end
 
-  @doc "Return the published GPS IIA maximum yaw rate in radians per second, when known."
+  @doc """
+  Return the published GPS IIA maximum yaw rate in radians per second, when known.
+
+  `nil` for a PRN without a published rate. Raises `ArgumentError` for a term that is no
+  integer from 0 to 255.
+  """
   @spec gps_iia_default_yaw_rate_rad_s(byte()) :: float() | nil
-  def gps_iia_default_yaw_rate_rad_s(prn), do: NIF.attitude_gps_iia_default_yaw_rate_rad_s(prn)
+  def gps_iia_default_yaw_rate_rad_s(prn) when is_integer(prn) and prn in 0..255,
+    do: NIF.attitude_gps_iia_default_yaw_rate_rad_s(prn)
+
+  def gps_iia_default_yaw_rate_rad_s(prn),
+    do: raise(ArgumentError, "the PRN #{inspect(prn)} is not an integer from 0 to 255")
 
   defp vector({x, y, z}), do: {x / 1.0, y / 1.0, z / 1.0}
   defp decode({:ok, value}, module), do: {:ok, struct!(module, value)}

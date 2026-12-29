@@ -337,17 +337,24 @@ defmodule Sidereon.GNSS.NMEA do
 
   @doc """
   Create an incremental accumulator for chunked NMEA streams.
+
+  Options:
+
+    * `:date` - the date of the first sentence, for sentences that state a time alone
+    * `:max_sentences_per_epoch` - the number of sentences after which an epoch ends. A
+      number from 1 to 15 counts as 16, and 0, the default, stands for the limit of the
+      engine. A negative number or another term returns
+      `{:error, {:invalid_option, :max_sentences_per_epoch}}`
   """
   @spec accumulator(keyword()) :: {:ok, Accumulator.t()} | {:error, term()}
   @option_keys [:date, :max_sentences_per_epoch]
   def accumulator(opts \\ []) do
     date = accumulator_date(Keyword.get(opts, :date))
-    max_sentences = Keyword.get(opts, :max_sentences_per_epoch, 0)
+    limit = Keyword.get(opts, :max_sentences_per_epoch, 0)
 
-    case NIF.nmea_accumulator_new(date, max_sentences) do
-      {:ok, handle} -> {:ok, %Accumulator{handle: handle}}
-      {:error, _reason} = err -> err
-    end
+    with {:ok, limit} <- Numbers.integer(limit, :u64, on_error: fn _ -> {:invalid_option, :max_sentences_per_epoch} end),
+         {:ok, handle} <- NIF.nmea_accumulator_new(date, limit),
+         do: {:ok, %Accumulator{handle: handle}}
   rescue
     e in ErlangError -> NifCall.error(e, __STACKTRACE__, :nmea_accumulator_new)
   end

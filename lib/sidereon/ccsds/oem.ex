@@ -39,6 +39,7 @@ defmodule Sidereon.CCSDS.OEM do
   alias Sidereon.CCSDS.OEM
   alias Sidereon.CoreDefaults
   alias Sidereon.NIF
+  alias Sidereon.Validation.Numbers
 
   @typedoc "A Cartesian triple `{x, y, z}`."
   @type vec3 :: {float(), float(), float()}
@@ -305,16 +306,35 @@ defmodule Sidereon.CCSDS.OEM do
   @doc """
   Encode an OEM to KVN text explicitly. Returns `{:ok, text}` or
   `{:error, reason}`.
+
+  The `:interpolation_degree` of a segment is an integer from 0 to 4294967295 or `nil`. Any
+  other value is refused with `{:invalid_field, :"metadata.interpolation_degree", reason}`,
+  where `reason` is `:out_of_range` for an integer and `:not_an_integer` for another term.
   """
   @spec encode_kvn(t()) :: {:ok, String.t()} | {:error, error()}
-  def encode_kvn(%__MODULE__{} = oem), do: NIF.oem_encode_kvn(to_fields(oem))
+  def encode_kvn(%__MODULE__{} = oem),
+    do: with(:ok <- check_degrees(oem.segments), do: NIF.oem_encode_kvn(to_fields(oem)))
 
   @doc """
   Encode an OEM to XML text explicitly. Returns `{:ok, text}` or
-  `{:error, reason}`.
+  `{:error, reason}`, as `encode_kvn/1` does.
   """
   @spec encode_xml(t()) :: {:ok, String.t()} | {:error, error()}
-  def encode_xml(%__MODULE__{} = oem), do: NIF.oem_encode_xml(to_fields(oem))
+  def encode_xml(%__MODULE__{} = oem),
+    do: with(:ok <- check_degrees(oem.segments), do: NIF.oem_encode_xml(to_fields(oem)))
+
+  defp check_degrees(segments) do
+    Enum.find_value(segments, :ok, fn %Segment{metadata: metadata} ->
+      with {:ok, _degree} <-
+             Numbers.optional_integer(metadata.interpolation_degree, :u32,
+               on_error: fn reason -> {:invalid_field, :"metadata.interpolation_degree", degree_reason(reason)} end
+             ),
+           do: nil
+    end)
+  end
+
+  defp degree_reason(:out_of_range), do: :out_of_range
+  defp degree_reason(_reason), do: :not_an_integer
 
   # --- NIF field marshaling ---
 

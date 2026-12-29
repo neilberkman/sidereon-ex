@@ -563,6 +563,9 @@ defmodule Sidereon.GNSS.Constellation do
   `svn`, updates `usable?`, and records the NAVCEN provenance under
   `source.navcen`. A NAVCEN row that matches the PRN but carries an incompatible
   block type (a PRN transition) is recorded under `source.navcen_conflict`.
+
+  Raises `ArgumentError` for a record or a status with a field that is not valid, also for a
+  record of a system without a status, which returns unchanged otherwise.
   """
   @spec merge_navcen([Record.t()], [NavcenStatus.t()]) :: [Record.t()]
   def merge_navcen(records, statuses) when is_list(records) and is_list(statuses) do
@@ -576,7 +579,7 @@ defmodule Sidereon.GNSS.Constellation do
     |> Enum.flat_map(fn {system, system_records} ->
       case Map.fetch(statuses_by_system, system) do
         {:ok, system_statuses} -> nif_merge_navcen(system_records, system_statuses)
-        :error -> system_records
+        :error -> valid_records!(system_records)
       end
     end)
     |> Enum.sort_by(&{Map.fetch!(@system_order, &1.system), &1.prn})
@@ -594,11 +597,17 @@ defmodule Sidereon.GNSS.Constellation do
     merge_navcen(records, Enum.map(assessments, & &1.status))
   end
 
+  defp valid_records!(records) do
+    _findings = validate(records)
+    records
+  end
+
   defp nif_merge_navcen(records, statuses) do
     NIF.constellation_merge_navcen(
       Enum.map(records, &to_nif_record/1),
       Enum.map(statuses, &to_nif_status/1)
     )
+    |> refused_raises()
     |> Enum.map(&from_nif_record/1)
   end
 
@@ -640,6 +649,7 @@ defmodule Sidereon.GNSS.Constellation do
     records
     |> Enum.map(&to_nif_record/1)
     |> NIF.constellation_merge_sat_metadata_at(handle, epoch_tuple)
+    |> refused_raises()
     |> Enum.map(&from_nif_dated_record/1)
   end
 
@@ -668,7 +678,7 @@ defmodule Sidereon.GNSS.Constellation do
   @option_keys {[:booleans], raise: true}
   def to_csv(records, opts \\ []) when is_list(records) do
     booleans = if Keyword.get(opts, :booleans, :lower) == :title, do: "title", else: "lower"
-    NIF.constellation_to_csv(Enum.map(records, &to_nif_record/1), booleans)
+    records |> Enum.map(&to_nif_record/1) |> NIF.constellation_to_csv(booleans) |> refused_raises()
   end
 
   @doc """
@@ -701,6 +711,7 @@ defmodule Sidereon.GNSS.Constellation do
       Enum.map(previous, &to_nif_record/1),
       Enum.map(current, &to_nif_record/1)
     )
+    |> refused_raises()
     |> from_nif_diff()
   end
 
@@ -719,6 +730,7 @@ defmodule Sidereon.GNSS.Constellation do
     records
     |> Enum.map(&to_nif_record/1)
     |> NIF.constellation_validate()
+    |> refused_raises()
     |> from_nif_validation()
   end
 
@@ -737,6 +749,7 @@ defmodule Sidereon.GNSS.Constellation do
     records
     |> Enum.map(&to_nif_record/1)
     |> NIF.constellation_validate_against_sp3_ids(sp3_ids)
+    |> refused_raises()
     |> from_nif_validation()
   end
 
@@ -916,6 +929,11 @@ defmodule Sidereon.GNSS.Constellation do
   end
 
   # --- NIF record/struct marshaling ----------------------------------------
+
+  # The functions over records return no error. A record that the native side refuses, such as
+  # one with an SVN that is no u16, raises with the reason.
+  defp refused_raises({:error, reason}), do: raise(ArgumentError, "invalid constellation record: #{reason}")
+  defp refused_raises(result), do: result
 
   defp to_nif_record(%Record{} = record) do
     %{

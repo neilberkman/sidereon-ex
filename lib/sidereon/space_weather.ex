@@ -290,10 +290,25 @@ defmodule Sidereon.SpaceWeather do
   @spec monthly(t()) :: [Day.t()]
   def monthly(%__MODULE__{handle: handle}), do: handle |> NIF.space_weather_monthly() |> Enum.map(&to_day/1)
 
-  @doc "The daily row of a UTC date, `nil` for a date without one."
+  @doc """
+  The daily row of a UTC date, `nil` for a date without one.
+
+  Raises `ArgumentError` for a `Date` whose numbers are no date of the calendar.
+  """
   @spec day(t(), Date.t()) :: Day.t() | nil
   def day(%__MODULE__{handle: handle}, %Date{} = date) do
-    with %{} = fields <- NIF.space_weather_day(handle, Date.to_erl(date)), do: to_day(fields)
+    {year, _month, _day} = date = calendar_date(date)
+
+    # The engine holds the year in 32 bits, and no table has a row beyond them.
+    if year in -2_147_483_648..2_147_483_647 do
+      with %{} = fields <- NIF.space_weather_day(handle, date), do: to_day(fields)
+    end
+  end
+
+  defp calendar_date(%Date{year: year, month: month, day: day}) do
+    if is_integer(year) and is_integer(month) and is_integer(day) and Calendar.ISO.valid_date?(year, month, day),
+      do: {year, month, day},
+      else: raise(ArgumentError, "the year #{inspect(year)}, month #{inspect(month)}, day #{inspect(day)} is no date")
   end
 
   defp to_day(fields), do: struct!(Day, %{fields | date: Date.from_erl!(fields.date)})
