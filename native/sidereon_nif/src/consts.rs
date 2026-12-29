@@ -6,6 +6,7 @@
 //! copies of the physical constants, which a drift test compares bit for bit
 //! with these values, and reads the option defaults from `core_option_defaults`.
 
+use crate::narrow::Int;
 use rustler::{Encoder, Env, Term};
 use sidereon_core::acquisition::{
     is_retryable_product_status, DEFAULT_EXACT_CACHE_LOCK_TIMEOUT,
@@ -176,7 +177,7 @@ fn core_defaults(env: Env<'_>) -> Term<'_> {
 
 /// Whether an answer with this status is worth another request.
 #[rustler::nif]
-fn product_status_retryable(status: u16) -> bool {
+fn product_status_retryable(Int(status): Int<u16>) -> bool {
     is_retryable_product_status(status)
 }
 

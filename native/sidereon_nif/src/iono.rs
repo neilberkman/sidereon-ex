@@ -36,6 +36,7 @@
 
 use std::sync::{Mutex, PoisonError};
 
+use crate::narrow::Int;
 use crate::time::RtklibEpochResource;
 use rustler::{Decoder, Encoder, Env, Error, NifResult, ResourceArc, Term};
 use sidereon_core::astro::time::instant_from_whole_j2000_seconds;
@@ -2173,7 +2174,7 @@ fn nequick_g_stec_tecu(
     ai0: f64,
     ai1: f64,
     ai2: f64,
-    month: u8,
+    Int(month): Int<u8>,
     utc_hours: f64,
     station_lon_deg: f64,
     station_lat_deg: f64,
@@ -2208,7 +2209,7 @@ fn nequick_g_delay_m(
     ai0: f64,
     ai1: f64,
     ai2: f64,
-    month: u8,
+    Int(month): Int<u8>,
     utc_hours: f64,
     station_lon_deg: f64,
     station_lat_deg: f64,

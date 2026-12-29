@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 
+use crate::narrow::{values, Int};
 use rustler::{Atom, Encoder, Env, Error, NifMap, NifResult, NifTuple, ResourceArc, Term};
 use sidereon_core::atmosphere::ionosphere::{GalileoNequickCoeffs, NequickGArithmetic};
 use sidereon_core::ephemeris::{
@@ -55,7 +56,7 @@ struct SsrSourceTuple {
     broadcast: ResourceArc<BroadcastResource>,
     store: ResourceArc<SsrStoreResource>,
     fallback_to_broadcast: bool,
-    regional_providers: Vec<u16>,
+    regional_providers: Vec<Int<u16>>,
     size_policy: String,
     satellite_antex: Option<ResourceArc<AntexResource>>,
     attitude: SatelliteModelTerm,
@@ -375,7 +376,10 @@ fn with_product<R>(
             let source = ssr_configured_source(
                 &tuple.broadcast,
                 &cloned_store,
-                fallback_policy(tuple.fallback_to_broadcast, tuple.regional_providers),
+                fallback_policy(
+                    tuple.fallback_to_broadcast,
+                    values(tuple.regional_providers),
+                ),
                 size_policy,
                 attitude,
                 tuple.satellite_antex.as_deref(),
@@ -616,7 +620,7 @@ struct SampleGridTerm {
 fn ephemeris_source_sample<'a>(
     env: Env<'a>,
     source: Term<'a>,
-    satellites: Vec<(String, u8)>,
+    satellites: Vec<(String, Int<u8>)>,
     grid: SampleGridTerm,
     extrapolate: bool,
 ) -> NifResult<Term<'a>> {

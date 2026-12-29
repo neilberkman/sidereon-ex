@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 use std::sync::Mutex;
 
+use crate::narrow::{values, Int};
 use rustler::{Encoder, Env, Error, NifResult, ResourceArc, Term};
 use sidereon_core::astro::time::model::{GnssWeekTow, TimeScale};
 use sidereon_core::astro::time::ValidityMode;
@@ -520,11 +521,12 @@ fn ssr_corrected_position<'a>(
     satellite_id: String,
     t_j2000_s: f64,
     fallback_to_broadcast: bool,
-    regional_providers: Vec<u16>,
+    regional_providers: Vec<Int<u16>>,
     size_policy: String,
     satellite_antex: Option<ResourceArc<crate::antex::AntexResource>>,
     attitude: SatelliteModelTerm,
 ) -> NifResult<Term<'a>> {
+    let regional_providers = values(regional_providers);
     let sat = sat_id(&satellite_id)?;
     let size_policy = correction_size_policy(&size_policy)?;
     let attitude = satellite_attitude(&attitude)?;
@@ -575,6 +577,7 @@ fn ssr_corrected_position<'a>(
 
 /// Why a source applies no corrections to a satellite.
 #[derive(Debug, Clone, rustler::NifTaggedEnum)]
+#[rustler(encode)]
 enum NotAppliedTerm {
     ExcludedByHas,
     NoOrbitCorrection,
@@ -628,11 +631,12 @@ fn ssr_applied_corrections<'a>(
     store: ResourceArc<SsrStoreResource>,
     satellite_id: String,
     t_j2000_s: f64,
-    regional_providers: Vec<u16>,
+    regional_providers: Vec<Int<u16>>,
     size_policy: String,
     satellite_antex: Option<ResourceArc<crate::antex::AntexResource>>,
     attitude: SatelliteModelTerm,
 ) -> NifResult<Term<'a>> {
+    let regional_providers = values(regional_providers);
     let sat = sat_id(&satellite_id)?;
     let store = lock_store(&store)?;
     let source = configured_source(
@@ -666,6 +670,16 @@ fn ssr_code_bias(
     Ok(lock_store(&store)?
         .query_code_bias(sat, signal, t_j2000_s)
         .into())
+}
+
+/// Whether a term is a continuity token whose fields are those of the token behind its
+/// handle.
+#[rustler::nif]
+fn ssr_continuity_token_valid(token: Term<'_>) -> bool {
+    token
+        .decode::<PhaseContinuityTokenTerm>()
+        .and_then(PhaseContinuityTokenTerm::decode)
+        .is_ok()
 }
 
 #[rustler::nif]
@@ -750,11 +764,12 @@ fn ssr_corrected_position_at_epoch_query<'a>(
     epoch: ResourceArc<ExactEpochQueryResource>,
     selection_epoch: ResourceArc<ExactEpochQueryResource>,
     fallback_to_broadcast: bool,
-    regional_providers: Vec<u16>,
+    regional_providers: Vec<Int<u16>>,
     size_policy: String,
     satellite_antex: Option<ResourceArc<crate::antex::AntexResource>>,
     attitude: SatelliteModelTerm,
 ) -> NifResult<Term<'a>> {
+    let regional_providers = values(regional_providers);
     let sat = sat_id(&satellite_id)?;
     let size_policy = correction_size_policy(&size_policy)?;
     let attitude = satellite_attitude(&attitude)?;
@@ -815,13 +830,14 @@ fn ssr_source_exact_epoch_hook<'a>(
     state_epoch: ResourceArc<ExactEpochQueryResource>,
     selection_epoch: ResourceArc<ExactEpochQueryResource>,
     fallback_to_broadcast: bool,
-    regional_providers: Vec<u16>,
+    regional_providers: Vec<Int<u16>>,
     size_policy: String,
     hook: String,
     position_m: Option<Vec3>,
     satellite_antex: Option<ResourceArc<crate::antex::AntexResource>>,
     attitude: SatelliteModelTerm,
 ) -> NifResult<Term<'a>> {
+    let regional_providers = values(regional_providers);
     let satellite = sat_id(&satellite_id)?;
     let size_policy = correction_size_policy(&size_policy)?;
     let attitude = satellite_attitude(&attitude)?;
@@ -876,11 +892,12 @@ fn ssr_query_time_scale(
     broadcast: ResourceArc<BroadcastResource>,
     store: ResourceArc<SsrStoreResource>,
     fallback_to_broadcast: bool,
-    regional_providers: Vec<u16>,
+    regional_providers: Vec<Int<u16>>,
     size_policy: String,
     satellite_antex: Option<ResourceArc<crate::antex::AntexResource>>,
     attitude: SatelliteModelTerm,
 ) -> NifResult<Option<String>> {
+    let regional_providers = values(regional_providers);
     let size_policy = correction_size_policy(&size_policy)?;
     let attitude = satellite_attitude(&attitude)?;
     let store = lock_store(&store)?;
@@ -907,11 +924,12 @@ fn ssr_velocity_selected_at_epoch_query<'a>(
     epoch: ResourceArc<ExactEpochQueryResource>,
     selection_j2000_s: f64,
     fallback_to_broadcast: bool,
-    regional_providers: Vec<u16>,
+    regional_providers: Vec<Int<u16>>,
     size_policy: String,
     satellite_antex: Option<ResourceArc<crate::antex::AntexResource>>,
     attitude: SatelliteModelTerm,
 ) -> NifResult<Term<'a>> {
+    let regional_providers = values(regional_providers);
     let satellite = sat_id(&satellite_id)?;
     let size_policy = correction_size_policy(&size_policy)?;
     let attitude = satellite_attitude(&attitude)?;
@@ -935,6 +953,7 @@ fn ssr_velocity_selected_at_epoch_query<'a>(
 }
 
 #[derive(Clone, rustler::NifMap)]
+#[rustler(encode)]
 struct HasCodeBiasIngestionRecordTerm {
     sat: String,
     signal_id: u8,
@@ -948,6 +967,7 @@ struct HasCodeBiasIngestionRecordTerm {
 }
 
 #[derive(Clone, rustler::NifMap)]
+#[rustler(encode)]
 struct HasPhaseBiasIngestionRecordTerm {
     sat: String,
     signal_id: u8,
@@ -963,6 +983,7 @@ struct HasPhaseBiasIngestionRecordTerm {
 }
 
 #[derive(Clone, rustler::NifMap)]
+#[rustler(encode)]
 struct HasIngestionReportTerm {
     code_records: Vec<HasCodeBiasIngestionRecordTerm>,
     phase_records: Vec<HasPhaseBiasIngestionRecordTerm>,

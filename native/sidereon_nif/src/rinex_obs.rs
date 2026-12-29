@@ -24,6 +24,7 @@
 //! Every tagged payload built here takes its atoms from the `atoms!` list below,
 //! so no atom is created from text a file carries.
 
+use crate::narrow::Int;
 use rustler::{Atom, Encoder, Env, Error, NifResult, ResourceArc, Term};
 use sidereon_core::frequencies::rinex_band_frequency_hz;
 use sidereon_core::rinex::crinex::{
@@ -188,6 +189,7 @@ pub(crate) struct LeapSecondsTerm {
 
 /// Every field [`ObsHeader`] carries.
 #[derive(Debug, Clone, rustler::NifMap)]
+#[rustler(encode)]
 struct ObsHeaderTerm {
     version: f64,
     approx_position_m: Option<(f64, f64, f64)>,
@@ -224,6 +226,7 @@ struct ObsHeaderTerm {
 
 /// One epoch record's descriptor.
 #[derive(Debug, Clone, rustler::NifMap)]
+#[rustler(encode)]
 struct ObsEpochTerm {
     /// `nil` for an event whose epoch fields are blank.
     epoch: Option<EpochTuple>,
@@ -245,6 +248,7 @@ struct ObsEpochTerm {
 ///
 /// [`CarrierPhaseRow`]: sidereon_core::rinex::observations::CarrierPhaseRow
 #[derive(Debug, Clone, rustler::NifMap)]
+#[rustler(encode)]
 struct PhaseRowTerm {
     code: String,
     value_cycles: Option<f64>,
@@ -337,14 +341,14 @@ enum CrinexRecordTerm {
 }
 
 /// The version of the stream (1 or 3), the lines of the header and the records.
-type CrinexStreamTerm = (u8, Vec<String>, Vec<CrinexRecordTerm>);
+type CrinexStreamTerm = (Int<u8>, Vec<String>, Vec<CrinexRecordTerm>);
 
 #[rustler::nif(schedule = "DirtyCpu")]
 fn crinex_stream_parse(text: String) -> NifResult<CrinexStreamTerm> {
     let stream = parse_stream(&text).map_err(|e| Error::Term(Box::new(e.to_string())))?;
     let version = match stream.version {
-        CrinexVersion::V1 => 1,
-        CrinexVersion::V3 => 3,
+        CrinexVersion::V1 => Int(1),
+        CrinexVersion::V3 => Int(3),
     };
     let records = stream
         .epochs
@@ -376,7 +380,7 @@ fn crinex_stream_parse(text: String) -> NifResult<CrinexStreamTerm> {
 #[rustler::nif(schedule = "DirtyCpu")]
 fn crinex_stream_encode<'a>(
     env: Env<'a>,
-    (version, header, records): CrinexStreamTerm,
+    (Int(version), header, records): CrinexStreamTerm,
 ) -> NifResult<Term<'a>> {
     let stream = ObsStream {
         version: match version {

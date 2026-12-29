@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use crate::errors::{detail_map, encode_result, Refusal};
 use crate::force_models::force_result;
+use crate::narrow::Int;
 use crate::{vector_tuple, Vec3};
 use rustler::{Encoder, Env, NifMap, NifUnitEnum, ResourceArc, Term};
 use sidereon_core::astro::forces::{
@@ -391,6 +392,7 @@ impl From<IcgemSigmas> for Sigmas {
 }
 
 #[derive(NifMap)]
+#[rustler(encode)]
 pub(crate) struct Coefficient {
     degree: u16,
     order: u16,
@@ -512,7 +514,12 @@ fn icgem_parse(env: Env<'_>, text: String) -> Term<'_> {
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]
-fn icgem_parse_truncated(env: Env<'_>, text: String, degree: u16, order: u16) -> Term<'_> {
+fn icgem_parse_truncated(
+    env: Env<'_>,
+    text: String,
+    Int(degree): Int<u16>,
+    Int(order): Int<u16>,
+) -> Term<'_> {
     field_result(
         env,
         IcgemGravityField::parse_truncated(&text, degree, order),
@@ -537,8 +544,8 @@ fn icgem_with_assumed_tide_system(
 fn icgem_gravity(
     env: Env<'_>,
     handle: ResourceArc<GravityField>,
-    degree: u16,
-    order: u16,
+    Int(degree): Int<u16>,
+    Int(order): Int<u16>,
 ) -> Term<'_> {
     gravity_result(env, handle.0.gravity(degree, order))
 }
@@ -547,8 +554,8 @@ fn icgem_gravity(
 fn icgem_gravity_in_tide_system(
     env: Env<'_>,
     handle: ResourceArc<GravityField>,
-    degree: u16,
-    order: u16,
+    Int(degree): Int<u16>,
+    Int(order): Int<u16>,
     tide: TidalConvention,
 ) -> Term<'_> {
     gravity_result(
@@ -574,8 +581,8 @@ fn icgem_time_variable_terms(
 fn icgem_coefficient_at(
     env: Env<'_>,
     handle: ResourceArc<GravityField>,
-    degree: u16,
-    order: u16,
+    Int(degree): Int<u16>,
+    Int(order): Int<u16>,
     epoch: f64,
 ) -> Term<'_> {
     encode_result(
@@ -611,8 +618,8 @@ fn icgem_stored_max_order(handle: ResourceArc<GravityField>) -> u16 {
 #[rustler::nif]
 fn icgem_static_coefficient(
     handle: ResourceArc<GravityField>,
-    degree: u16,
-    order: u16,
+    Int(degree): Int<u16>,
+    Int(order): Int<u16>,
 ) -> Option<Coefficient> {
     handle
         .0
@@ -623,8 +630,8 @@ fn icgem_static_coefficient(
 #[rustler::nif]
 fn icgem_static_sigmas(
     handle: ResourceArc<GravityField>,
-    degree: u16,
-    order: u16,
+    Int(degree): Int<u16>,
+    Int(order): Int<u16>,
 ) -> Option<Sigmas> {
     handle.0.static_sigmas(degree, order).map(Sigmas::from)
 }
@@ -638,7 +645,11 @@ fn harmonic_gravity_equal(
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]
-fn harmonic_gravity_egm96_truncated(env: Env<'_>, degree: u16, order: u16) -> Term<'_> {
+fn harmonic_gravity_egm96_truncated(
+    env: Env<'_>,
+    Int(degree): Int<u16>,
+    Int(order): Int<u16>,
+) -> Term<'_> {
     harmonic_gravity(
         env,
         SphericalHarmonicGravity::egm96_truncated(degree, order),
@@ -646,7 +657,11 @@ fn harmonic_gravity_egm96_truncated(env: Env<'_>, degree: u16, order: u16) -> Te
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]
-fn harmonic_gravity_earth_egm96_truncated(env: Env<'_>, degree: u16, order: u16) -> Term<'_> {
+fn harmonic_gravity_earth_egm96_truncated(
+    env: Env<'_>,
+    Int(degree): Int<u16>,
+    Int(order): Int<u16>,
+) -> Term<'_> {
     harmonic_gravity(
         env,
         SphericalHarmonicGravity::earth_egm96_truncated(degree, order),
@@ -655,22 +670,24 @@ fn harmonic_gravity_earth_egm96_truncated(env: Env<'_>, degree: u16, order: u16)
 
 /// The gravitational parameter, the reference radius, the degree, the order and the tide
 /// system of the caller's field.
-type FieldConstants = (f64, f64, u16, u16, TidalConvention);
+type FieldConstants = (f64, f64, Int<u16>, Int<u16>, TidalConvention);
 
 #[rustler::nif(schedule = "DirtyCpu")]
 fn harmonic_gravity_from_coefficients(
     env: Env<'_>,
-    (mu_km3_s2, reference_radius_km, degree, order, tide): FieldConstants,
-    coefficients: Vec<(u16, u16, f64, f64)>,
+    (mu_km3_s2, reference_radius_km, Int(degree), Int(order), tide): FieldConstants,
+    coefficients: Vec<(Int<u16>, Int<u16>, f64, f64)>,
 ) -> Term<'_> {
     let coefficients: Vec<_> = coefficients
         .into_iter()
-        .map(|(degree, order, c, s)| SphericalHarmonicCoefficient {
-            degree,
-            order,
-            c,
-            s,
-        })
+        .map(
+            |(Int(degree), Int(order), c, s)| SphericalHarmonicCoefficient {
+                degree,
+                order,
+                c,
+                s,
+            },
+        )
         .collect();
     harmonic_gravity(
         env,
@@ -688,7 +705,7 @@ fn harmonic_gravity_from_coefficients(
 #[rustler::nif(schedule = "DirtyCpu")]
 fn harmonic_gravity_from_table<'a>(
     env: Env<'a>,
-    (mu_km3_s2, reference_radius_km, degree, order, tide): FieldConstants,
+    (mu_km3_s2, reference_radius_km, Int(degree), Int(order), tide): FieldConstants,
     table: &str,
 ) -> Term<'a> {
     harmonic_gravity(
@@ -721,8 +738,8 @@ fn harmonic_gravity(
 fn harmonic_gravity_coefficient_at(
     env: Env<'_>,
     handle: ResourceArc<HarmonicGravity>,
-    degree: u16,
-    order: u16,
+    Int(degree): Int<u16>,
+    Int(order): Int<u16>,
     epoch: f64,
 ) -> Term<'_> {
     force_result(

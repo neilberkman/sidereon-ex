@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 use std::str::FromStr;
 
+use crate::narrow::Int;
 use rustler::{Encoder, Env, Error, NifResult, ResourceArc, Term};
 use sidereon_core::astro::time::ExactEpoch;
 use sidereon_core::atmosphere::ionosphere::{GalileoNequickCoeffs, NequickGArithmetic};
@@ -169,7 +170,7 @@ pub(crate) struct SolveInputsTerm<'a> {
     sbas_iono_variance_model: Term<'a>,
     /// Pressure, temperature and humidity. Three zeros state no weather.
     met: (f64, f64, f64),
-    glonass_channels: Vec<(u8, i8)>,
+    glonass_channels: Vec<(Int<u8>, Int<i8>)>,
     pseudorange_code: PseudorangeCodeTerm,
     qzss_clock: QzssClockTerm,
     troposphere_model: TroposphereModelTerm,
@@ -306,6 +307,7 @@ impl SolveInputsTerm<'_> {
             glonass_channels: self
                 .glonass_channels
                 .into_iter()
+                .map(|(Int(slot), Int(channel))| (slot, channel))
                 .collect::<BTreeMap<_, _>>(),
             met: SurfaceMet {
                 pressure_hpa: self.met.0,

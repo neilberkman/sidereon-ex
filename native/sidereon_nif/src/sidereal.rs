@@ -1,5 +1,6 @@
 //! Rustler boundary for sidereal repeat-period filtering.
 
+use crate::narrow::Int;
 use rustler::{Encoder, Env, Error, NifResult, ResourceArc, Term};
 use sidereon_core::astro::time::Duration;
 use sidereon_core::sidereal::{
@@ -95,7 +96,7 @@ fn sidereal_orbit_repeat_lag<'a>(
     env: Env<'a>,
     handle: ResourceArc<BroadcastResource>,
     system_letter: String,
-    prn: u8,
+    Int(prn): Int<u8>,
     near_epoch_j2000_s: f64,
 ) -> NifResult<Term<'a>> {
     let system = system_from_letter(&system_letter)?;

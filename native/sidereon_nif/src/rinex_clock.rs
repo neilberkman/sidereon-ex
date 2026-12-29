@@ -8,6 +8,7 @@
 //! each edit clones the product, applies the core edit to the clone, and
 //! returns a new handle.
 
+use crate::narrow::Int;
 use rustler::{Atom, Encoder, Env, NifMap, NifResult, OwnedBinary, ResourceArc, Term};
 use sidereon_core::astro::time::model::TimeScale;
 use sidereon_core::rinex::clock::{
@@ -64,10 +65,10 @@ type SeriesRows = Vec<(String, Vec<(f64, f64)>)>;
 #[derive(NifMap)]
 struct CivilEpochTerm {
     year: i32,
-    month: u8,
-    day: u8,
-    hour: u8,
-    minute: u8,
+    month: Int<u8>,
+    day: Int<u8>,
+    hour: Int<u8>,
+    minute: Int<u8>,
     second: f64,
 }
 
@@ -390,10 +391,10 @@ fn rinex_clock_civil_to_instant<'a>(
         match civil_to_clock_instant(
             scale,
             epoch.year,
-            epoch.month,
-            epoch.day,
-            epoch.hour,
-            epoch.minute,
+            epoch.month.0,
+            epoch.day.0,
+            epoch.hour.0,
+            epoch.minute.0,
             epoch.second,
         ) {
             Some(instant) => (atoms::ok(), EpochTerm(instant)).encode(env),
@@ -408,10 +409,10 @@ fn rinex_clock_civil_to_instant<'a>(
 fn rinex_clock_civil_to_gps_seconds<'a>(env: Env<'a>, epoch: CivilEpochTerm) -> Term<'a> {
     match civil_to_gps_seconds(
         epoch.year,
-        epoch.month,
-        epoch.day,
-        epoch.hour,
-        epoch.minute,
+        epoch.month.0,
+        epoch.day.0,
+        epoch.hour.0,
+        epoch.minute.0,
         epoch.second,
     ) {
         Some(seconds) => (atoms::ok(), seconds).encode(env),
@@ -617,10 +618,10 @@ fn bias_result<'a>(env: Env<'a>, result: Result<Option<f64>, RinexClockError>) -
 fn clock_epoch(epoch: &CivilEpochTerm) -> ClockEpoch {
     ClockEpoch {
         year: epoch.year,
-        month: epoch.month,
-        day: epoch.day,
-        hour: epoch.hour,
-        minute: epoch.minute,
+        month: epoch.month.0,
+        day: epoch.day.0,
+        hour: epoch.hour.0,
+        minute: epoch.minute.0,
         second: epoch.second,
     }
 }
@@ -628,10 +629,10 @@ fn clock_epoch(epoch: &CivilEpochTerm) -> ClockEpoch {
 fn civil_epoch_term(epoch: ClockEpoch) -> CivilEpochTerm {
     CivilEpochTerm {
         year: epoch.year,
-        month: epoch.month,
-        day: epoch.day,
-        hour: epoch.hour,
-        minute: epoch.minute,
+        month: Int(epoch.month),
+        day: Int(epoch.day),
+        hour: Int(epoch.hour),
+        minute: Int(epoch.minute),
         second: epoch.second,
     }
 }

@@ -7,6 +7,7 @@
 use std::ops::Deref;
 use std::sync::{OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
+use crate::narrow::Int;
 use rustler::{Binary, Encoder, Env, Error, NifResult, OwnedBinary, ResourceArc, Term};
 use sidereon_core::astro::time::model::{Instant, TimeScale};
 use sidereon_core::astro::time::ExactEpochQuery;
@@ -38,7 +39,7 @@ use crate::sp3::{
 use crate::sp3_store_grid::{sample_epochs, store_epochs};
 use crate::time::ExactEpochQueryResource;
 
-type SatTerm = (String, u8);
+type SatTerm = (String, Int<u8>);
 
 mod atoms {
     rustler::atoms! {
@@ -367,7 +368,7 @@ pub fn precise_interpolant_position_at_epoch_query<'a>(
     env: Env<'a>,
     source: Term<'a>,
     system_letter: String,
-    prn: u8,
+    Int(prn): Int<u8>,
     query: ResourceArc<ExactEpochQueryResource>,
     extrapolate: bool,
 ) -> NifResult<Term<'a>> {
@@ -520,7 +521,7 @@ pub fn precise_source_exact_epoch_hook<'a>(
     env: Env<'a>,
     source: Term<'a>,
     system_letter: String,
-    prn: u8,
+    Int(prn): Int<u8>,
     state_epoch: ResourceArc<ExactEpochQueryResource>,
     selection_epoch: ResourceArc<ExactEpochQueryResource>,
     hook: String,
@@ -638,7 +639,7 @@ pub fn precise_source_velocity_selected_at_epoch_query<'a>(
     env: Env<'a>,
     source: Term<'a>,
     system_letter: String,
-    prn: u8,
+    Int(prn): Int<u8>,
     epoch: ResourceArc<ExactEpochQueryResource>,
     selection_j2000_s: f64,
 ) -> NifResult<Term<'a>> {
@@ -1145,7 +1146,7 @@ fn with_epoch_grid<R>(
 
 pub(crate) fn decode_satellites(satellites: Vec<SatTerm>) -> NifResult<Vec<GnssSatelliteId>> {
     let mut decoded = Vec::with_capacity(satellites.len());
-    for (letter, prn) in satellites {
+    for (letter, Int(prn)) in satellites {
         let system = system_from_letter(&letter)?;
         decoded.push(GnssSatelliteId::new(system, prn).map_err(crate::errors::invalid_input)?);
     }

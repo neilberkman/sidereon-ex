@@ -49,6 +49,7 @@ use crate::callback::nif_with_functions;
 use crate::ephemeris_source::with_source;
 use crate::estimation_strategy::{foreign_result, StrategyTerm};
 use crate::geometry_quality::geometry_quality_to_term;
+use crate::narrow::Int;
 use crate::solve_inputs::{
     klobuchar_coeffs, refuse_unused, robust_config, with_nequick_arithmetic, GalileoModelTerm,
     KlobucharPair, NequickArithmeticTerm, Prepared, PseudorangeCodeTerm, QzssClockTerm, RobustTerm,
@@ -2378,7 +2379,12 @@ fn spp_solve_rtklib<'a>(
     ))
 }
 
-type MsmTime = (String, u32, f64, ((i32, u8, u8), (u8, u8, f64)));
+type MsmTime = (
+    String,
+    u32,
+    f64,
+    ((i32, Int<u8>, Int<u8>), (Int<u8>, Int<u8>, f64)),
+);
 
 fn spp_inputs_from_rtcm_msm<'a>(
     env: Env<'a>,
@@ -2398,7 +2404,9 @@ fn spp_inputs_from_rtcm_msm<'a>(
         checked.push(message);
     }
     let mut epochs = BTreeMap::new();
-    for (system, time, seconds, ((year, month, day), (hour, minute, second))) in times {
+    for (system, time, seconds, ((year, Int(month), Int(day)), (Int(hour), Int(minute), second))) in
+        times
+    {
         if (year >= 1960 || second >= 60.0)
             && TimeScales::from_utc(
                 year,

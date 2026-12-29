@@ -63,23 +63,71 @@ fn req<'a, T: Decoder<'a>>(env: Env<'a>, map: Term<'a>, key: &str) -> NifResult<
     map.map_get(atom.to_term(env))?.decode()
 }
 
-/// Optional map value: a `nil` value, an absent key, or a type mismatch all read
-/// as `None`. Lets a hand-built record carry a sparse `source` map.
-fn opt<'a, T: Decoder<'a>>(env: Env<'a>, map: Term<'a>, key: &str) -> Option<T> {
-    let atom = Atom::from_str(env, key).ok()?;
-    map.map_get(atom.to_term(env)).ok()?.decode().ok()
-}
-
-fn checked_u16(value: i64, name: &'static str) -> NifResult<u16> {
-    u16::try_from(value)
-        .map_err(|_| rustler::Error::Term(Box::new(format!("{name} out of range for u16"))))
-}
-
-/// A nested sub-map, or `None` when the key is absent / `nil` / not a map.
-fn submap<'a>(env: Env<'a>, map: Term<'a>, key: &str) -> Option<Term<'a>> {
+/// The value of a key, `None` where it is absent or `nil`.
+fn stated<'a>(env: Env<'a>, map: Term<'a>, key: &str) -> Option<Term<'a>> {
     let atom = Atom::from_str(env, key).ok()?;
     let value = map.map_get(atom.to_term(env)).ok()?;
-    value.is_map().then_some(value)
+    let absent = value.is_atom() && value == rustler::types::atom::nil().to_term(env);
+    (!absent).then_some(value)
+}
+
+fn refused(reason: String) -> rustler::Error {
+    rustler::Error::Term(Box::new(reason))
+}
+
+/// A text that a map may leave out. A term of another kind is refused with its key.
+fn text<'a>(env: Env<'a>, map: Term<'a>, key: &str) -> NifResult<Option<String>> {
+    stated(env, map, key)
+        .map(|value| {
+            value
+                .decode()
+                .map_err(|_| refused(format!("{key} is not a text")))
+        })
+        .transpose()
+}
+
+/// A flag that a map may leave out. A term of another kind is refused with its key.
+fn flag<'a>(env: Env<'a>, map: Term<'a>, key: &str) -> NifResult<Option<bool>> {
+    stated(env, map, key)
+        .map(|value| {
+            value
+                .decode()
+                .map_err(|_| refused(format!("{key} is not true or false")))
+        })
+        .transpose()
+}
+
+/// An integer that a map may leave out. One that the type cannot hold, however large, and
+/// a term of another kind are refused with the key.
+fn optional_integer<'a, T: TryFrom<i64>>(
+    env: Env<'a>,
+    map: Term<'a>,
+    key: &str,
+) -> NifResult<Option<T>> {
+    let Some(value) = stated(env, map, key) else {
+        return Ok(None);
+    };
+    if !value.is_integer() {
+        return Err(refused(format!("{key} is not an integer")));
+    }
+    let number = value.decode::<i64>().ok().and_then(|v| T::try_from(v).ok());
+    let held = std::any::type_name::<T>();
+    number
+        .map(Some)
+        .ok_or_else(|| refused(format!("{key} out of range for {held}")))
+}
+
+/// An integer that a map has to state.
+fn integer<'a, T: TryFrom<i64>>(env: Env<'a>, map: Term<'a>, key: &str) -> NifResult<T> {
+    optional_integer(env, map, key)?.ok_or_else(|| refused(format!("{key} is not an integer")))
+}
+
+/// A nested map, or `None` where the key is absent or `nil`.
+fn submap<'a>(env: Env<'a>, map: Term<'a>, key: &str) -> NifResult<Option<Term<'a>>> {
+    match stated(env, map, key) {
+        Some(value) if !value.is_map() => Err(refused(format!("{key} is not a map"))),
+        value => Ok(value),
+    }
 }
 
 // ── OMM-lite decode → core Omm ───────────────────────────────────────────────
@@ -91,16 +139,10 @@ fn submap<'a>(env: Env<'a>, map: Term<'a>, key: &str) -> Option<Term<'a>> {
 /// `norad_id` is an OMM that states no `NORAD_CAT_ID`, which the core refuses
 /// or skips by name.
 fn omm_from_term<'a>(env: Env<'a>, term: Term<'a>) -> NifResult<Omm> {
-    let object_name: Option<String> = opt(env, term, "object_name");
-    let norad_id: Option<i64> = req(env, term, "norad_id")?;
-    let object_id: Option<String> = opt(env, term, "object_id");
-    let epoch: Option<String> = opt(env, term, "epoch");
-    let norad_cat_id = norad_id
-        .map(|id| {
-            u32::try_from(id)
-                .map_err(|_| rustler::Error::Term(Box::new("norad_id out of range for u32")))
-        })
-        .transpose()?;
+    let object_name = text(env, term, "object_name")?;
+    let norad_cat_id = optional_integer(env, term, "norad_id")?;
+    let object_id = text(env, term, "object_id")?;
+    let epoch = text(env, term, "epoch")?;
 
     Ok(Omm {
         ccsds_omm_vers: None,
@@ -125,8 +167,7 @@ fn omm_from_term<'a>(env: Env<'a>, term: Term<'a>) -> NifResult<Omm> {
         mean_anomaly_deg: 0.0,
         gm_km3_s2: None,
         spacecraft: None,
-        ephemeris_type: opt::<i64>(env, term, "ephemeris_type")
-            .and_then(|value| i32::try_from(value).ok()),
+        ephemeris_type: None,
         classification_type: None,
         norad_cat_id,
         element_set_no: None,
@@ -168,21 +209,14 @@ fn parse_epoch(s: Option<&str>) -> OmmEpoch {
 
 fn decode_record<'a>(env: Env<'a>, term: Term<'a>) -> NifResult<Record> {
     let system = system_from_letter(&req::<String>(env, term, "system")?)?;
-    let prn = checked_u16(req::<i64>(env, term, "prn")?, "prn")?;
-    let svn = opt::<i64>(env, term, "svn")
-        .map(|v| checked_u16(v, "svn"))
-        .transpose()?;
-    let norad_id = u32::try_from(req::<i64>(env, term, "norad_id")?)
-        .map_err(|_| rustler::Error::Term(Box::new("norad_id out of range for u32")))?;
+    let prn = integer(env, term, "prn")?;
+    let svn = optional_integer(env, term, "svn")?;
+    let norad_id = integer(env, term, "norad_id")?;
     let sp3_id = req::<String>(env, term, "sp3_id")?;
-    let fdma_channel = opt::<i64>(env, term, "fdma_channel")
-        .map(|v| {
-            i8::try_from(v).map_err(|_| rustler::Error::Term(Box::new("fdma_channel out of range")))
-        })
-        .transpose()?;
+    let fdma_channel = optional_integer(env, term, "fdma_channel")?;
     let active = req::<bool>(env, term, "active")?;
     let usable = req::<bool>(env, term, "usable")?;
-    let source = decode_source(env, term);
+    let source = decode_source(env, term)?;
 
     Ok(Record {
         system,
@@ -197,38 +231,49 @@ fn decode_record<'a>(env: Env<'a>, term: Term<'a>) -> NifResult<Record> {
     })
 }
 
-/// Decode the structured `source` provenance, tolerating a sparse or absent map
-/// (a hand-built record may carry only `%{}` or unrelated keys).
-fn decode_source<'a>(env: Env<'a>, record: Term<'a>) -> RecordSource {
-    let Some(source) = submap(env, record, "source") else {
-        return RecordSource::default();
+/// Decode the structured `source` provenance. The map may be absent or sparse (a
+/// hand-built record may carry only `%{}` or unrelated keys); a key that it states
+/// has to hold a value of its kind.
+fn decode_source<'a>(env: Env<'a>, record: Term<'a>) -> NifResult<RecordSource> {
+    let Some(source) = submap(env, record, "source")? else {
+        return Ok(RecordSource::default());
     };
 
-    RecordSource {
-        celestrak: submap(env, source, "celestrak").map(|c| CelestrakSource {
-            group: opt::<String>(env, c, "group").unwrap_or_default(),
-            object_name: opt(env, c, "object_name"),
-            object_id: opt(env, c, "object_id"),
-            epoch: opt(env, c, "epoch"),
-            block_type: opt(env, c, "block_type"),
-        }),
-        navcen: decode_navcen_source(env, source, "navcen"),
-        navcen_conflict: decode_navcen_source(env, source, "navcen_conflict"),
-    }
+    Ok(RecordSource {
+        celestrak: submap(env, source, "celestrak")?
+            .map(|c| -> NifResult<_> {
+                Ok(CelestrakSource {
+                    group: text(env, c, "group")?.unwrap_or_default(),
+                    object_name: text(env, c, "object_name")?,
+                    object_id: text(env, c, "object_id")?,
+                    epoch: text(env, c, "epoch")?,
+                    block_type: text(env, c, "block_type")?,
+                })
+            })
+            .transpose()?,
+        navcen: decode_navcen_source(env, source, "navcen")?,
+        navcen_conflict: decode_navcen_source(env, source, "navcen_conflict")?,
+    })
 }
 
-fn decode_navcen_source<'a>(env: Env<'a>, source: Term<'a>, key: &str) -> Option<NavcenSource> {
-    let n = submap(env, source, key)?;
-    Some(NavcenSource {
-        svn: opt::<i64>(env, n, "svn").and_then(|v| u16::try_from(v).ok()),
-        block_type: opt(env, n, "block_type"),
-        plane: opt(env, n, "plane"),
-        slot: opt(env, n, "slot"),
-        clock: opt(env, n, "clock"),
-        nanu_type: opt(env, n, "nanu_type"),
-        nanu_subject: opt(env, n, "nanu_subject"),
-        active_nanu: opt::<bool>(env, n, "active_nanu").unwrap_or(false),
-    })
+fn decode_navcen_source<'a>(
+    env: Env<'a>,
+    source: Term<'a>,
+    key: &str,
+) -> NifResult<Option<NavcenSource>> {
+    let Some(n) = submap(env, source, key)? else {
+        return Ok(None);
+    };
+    Ok(Some(NavcenSource {
+        svn: optional_integer(env, n, "svn")?,
+        block_type: text(env, n, "block_type")?,
+        plane: text(env, n, "plane")?,
+        slot: text(env, n, "slot")?,
+        clock: text(env, n, "clock")?,
+        nanu_type: text(env, n, "nanu_type")?,
+        nanu_subject: text(env, n, "nanu_subject")?,
+        active_nanu: flag(env, n, "active_nanu")?.unwrap_or(false),
+    }))
 }
 
 fn decode_records<'a>(env: Env<'a>, terms: Vec<Term<'a>>) -> NifResult<Vec<Record>> {
@@ -240,18 +285,16 @@ fn decode_records<'a>(env: Env<'a>, terms: Vec<Term<'a>>) -> NifResult<Vec<Recor
 fn decode_navcen_status<'a>(env: Env<'a>, term: Term<'a>) -> NifResult<NavcenStatus> {
     Ok(NavcenStatus {
         system: system_from_letter(&req::<String>(env, term, "system")?)?,
-        prn: checked_u16(req::<i64>(env, term, "prn")?, "prn")?,
-        svn: opt::<i64>(env, term, "svn")
-            .map(|v| checked_u16(v, "svn"))
-            .transpose()?,
+        prn: integer(env, term, "prn")?,
+        svn: optional_integer(env, term, "svn")?,
         usable: req::<bool>(env, term, "usable")?,
         active_nanu: req::<bool>(env, term, "active_nanu")?,
-        nanu_type: opt(env, term, "nanu_type"),
-        nanu_subject: opt(env, term, "nanu_subject"),
-        plane: opt(env, term, "plane"),
-        slot: opt(env, term, "slot"),
-        block_type: opt(env, term, "block_type"),
-        clock: opt(env, term, "clock"),
+        nanu_type: text(env, term, "nanu_type")?,
+        nanu_subject: text(env, term, "nanu_subject")?,
+        plane: text(env, term, "plane")?,
+        slot: text(env, term, "slot")?,
+        block_type: text(env, term, "block_type")?,
+        clock: text(env, term, "clock")?,
     })
 }
 

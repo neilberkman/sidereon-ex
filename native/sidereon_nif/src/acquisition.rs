@@ -1,6 +1,7 @@
 //! Decisions of a product fetch, asked of the core at each step. The caller owns
 //! transport, credentials and cache files.
 
+use crate::narrow::Int;
 use rustler::{Encoder, Env, Term};
 use sidereon_core::acquisition::{
     candidate_walk_step, catalog_source_action, is_retryable_product_status,
@@ -70,7 +71,7 @@ fn data_resolve_product_redirect<'a>(
     source: String,
     current: String,
     location: String,
-    redirects_followed: u8,
+    Int(redirects_followed): Int<u8>,
 ) -> Term<'a> {
     match distribution_source(&source) {
         Ok(source) => target_term(
@@ -111,7 +112,7 @@ fn data_center_absence_reasons() -> Vec<(&'static str, bool)> {
 /// The name of the failure that a final HTTP status is.
 #[rustler::nif]
 fn data_acquisition_failure_from_status(
-    status: u16,
+    Int(status): Int<u16>,
     credentials_stated: bool,
 ) -> Option<&'static str> {
     AcquisitionFailureKind::from_status(status, credentials_stated).map(|kind| kind.code())
@@ -119,7 +120,7 @@ fn data_acquisition_failure_from_status(
 
 /// Whether another attempt at the same address can succeed after this HTTP status.
 #[rustler::nif]
-fn data_is_retryable_product_status(status: u16) -> bool {
+fn data_is_retryable_product_status(Int(status): Int<u16>) -> bool {
     is_retryable_product_status(status)
 }
 
@@ -134,10 +135,11 @@ fn data_transport_failure_known(code: String) -> bool {
 fn data_acquisition_failure_outcome(
     kind: String,
     source: String,
-    status: Option<u16>,
+    status: Option<Int<u16>>,
     transport: Option<String>,
     url: Option<String>,
 ) -> rustler::NifResult<&'static str> {
+    let status = status.map(|Int(value)| value);
     let source = distribution_source(&source).map_err(|_| rustler::Error::BadArg)?;
     Ok(AcquisitionFailure::new(failure_kind(&kind)?, source)
         .with_status(status)
@@ -205,14 +207,14 @@ fn data_summarize_catalog_sources<'a>(
     }
 }
 
-type IssueTerm = (i32, u8, u8, String);
+type IssueTerm = (i32, Int<u8>, Int<u8>, String);
 type OutcomeTerm = (String, IssueTerm, String);
 
 fn issue_term(issue: &UltraIssue) -> IssueTerm {
     (
         issue.date.year,
-        issue.date.month,
-        issue.date.day,
+        Int(issue.date.month),
+        Int(issue.date.day),
         issue.issue.clone(),
     )
 }
@@ -247,7 +249,7 @@ fn plan_step(
         .collect::<Result<Vec<AnalysisCenter>, _>>()?;
     let requirement = at_least.map_or(CommonIssueRequirement::All, CommonIssueRequirement::AtLeast);
     let mut plan = CommonIssuePlan::new(&centers, target, requirement)?;
-    for (code, (year, month, day, issue), outcome) in outcomes {
+    for (code, (year, Int(month), Int(day), issue), outcome) in outcomes {
         let outcome = match outcome.as_str() {
             "available" => CenterIssueOutcome::Available,
             "absent" => CenterIssueOutcome::Absent,

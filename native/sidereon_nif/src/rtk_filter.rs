@@ -11,6 +11,7 @@ use crate::ephemeris_source::{
 };
 use crate::estimation_strategy::{foreign_result, StrategyTerm};
 use crate::geometry_quality::geometry_quality_to_term;
+use crate::narrow::Int;
 use crate::rinex_obs::RinexObsResource;
 use crate::spp::{atom_from, decode_policy};
 use crate::time::ExactEpochResource;
@@ -74,7 +75,7 @@ type SatTerm = (SatIdsTerm, SatObsTerm, SatPosTerm);
 // velocity, and elapsed seconds for the prediction step.
 type EpochTerm = (Vec<SatTerm>, Vec<SatTerm>, Option<Vec3>, f64);
 // Header references: sorted [{system_letter, reference_sd_ambiguity_id}].
-type StateHeaderTerm = (u16, Vec<(String, String)>, Vec<String>, f64, usize);
+type StateHeaderTerm = (Int<u16>, Vec<(String, String)>, Vec<String>, f64, usize);
 type StateTerm = (
     StateHeaderTerm,
     Vec3,
@@ -953,7 +954,7 @@ fn encode_ils_error<'a>(env: Env<'a>, err: sidereon_core::ils::IlsError) -> Term
 
 fn decode_state(term: StateTerm) -> FilterState {
     let (
-        (version, references, sd_ambiguity_ids, ambiguity_prior_sigma_m, epoch_count),
+        (Int(version), references, sd_ambiguity_ids, ambiguity_prior_sigma_m, epoch_count),
         baseline_m,
         sd_ambiguities_m,
         information,
@@ -978,7 +979,7 @@ fn decode_state(term: StateTerm) -> FilterState {
 fn encode_state(state: FilterState) -> StateTerm {
     (
         (
-            state.version,
+            Int(state.version),
             state.references.into_iter().collect(),
             state.sd_ambiguity_ids,
             state.ambiguity_prior_sigma_m,

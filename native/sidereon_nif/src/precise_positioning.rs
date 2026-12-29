@@ -8,6 +8,7 @@
 use crate::callback::nif_with_functions;
 use crate::ephemeris_source::{with_observable_source, Source};
 use crate::estimation_strategy::{foreign_result, StrategyTerm};
+use crate::narrow::{optional, Int};
 use rustler::{Encoder, Env, Error, NifResult, NifUntaggedEnum, Term};
 use sidereon_core::astro::time::ValidityMode;
 use sidereon_core::estimation::{
@@ -39,7 +40,7 @@ type ObservationTerm = (
     f64,
     f64,
     f64,
-    (Option<ObservationSignalsTerm>, Option<i8>),
+    (Option<ObservationSignalsTerm>, Option<Int<i8>>),
 );
 type EpochTerm = (DateTimeTuple, f64, f64, Vec<ObservationTerm>);
 type InitialStateTerm = (
@@ -1438,14 +1439,14 @@ fn decode_epoch(epoch: EpochTerm) -> NifResult<core::FloatEpoch> {
                     phase_m,
                     freq1_hz,
                     freq2_hz,
-                    glonass_channel,
+                    glonass_channel: optional(glonass_channel),
                     signals: signals.map(decode_observation_signals).transpose()?,
                 })
             },
         )
         .collect::<NifResult<Vec<_>>>()?;
     Ok(core::FloatEpoch {
-        epoch: civil_from_tuple(datetime),
+        epoch: civil_from_tuple(datetime)?,
         jd_whole,
         jd_fraction,
         t_rx_j2000_s: j2000_seconds_from_split(jd_whole, jd_fraction)
@@ -1976,16 +1977,20 @@ fn decode_satellite_antenna_options(
     )))
 }
 
-fn civil_from_tuple(tuple: DateTimeTuple) -> ppp::CivilDateTime {
+fn civil_from_tuple(tuple: DateTimeTuple) -> NifResult<ppp::CivilDateTime> {
     let (date, time) = tuple;
-    ppp::CivilDateTime {
+    let field = |value: i32, name: &str| {
+        u8::try_from(value)
+            .map_err(|_| Error::Term(Box::new(format!("epoch {name} {value} is out of range"))))
+    };
+    Ok(ppp::CivilDateTime {
         year: date.0,
-        month: date.1 as u8,
-        day: date.2 as u8,
-        hour: time.0 as u8,
-        minute: time.1 as u8,
+        month: field(date.1, "month")?,
+        day: field(date.2, "day")?,
+        hour: field(time.0, "hour")?,
+        minute: field(time.1, "minute")?,
         second: time.2 as f64 + time.3 as f64 / 1_000_000.0,
-    }
+    })
 }
 
 /// A satellite antenna validity bound: date, whole clock fields and the exact

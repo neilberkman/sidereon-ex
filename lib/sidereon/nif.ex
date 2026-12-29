@@ -1605,6 +1605,7 @@ defmodule Sidereon.NIF do
 
   def ssr_signal(_raw_signal), do: :erlang.nif_error(:nif_not_loaded)
   def ssr_code_bias(_store, _satellite_id, _signal, _t_j2000_s), do: :erlang.nif_error(:nif_not_loaded)
+  def ssr_continuity_token_valid(_token), do: :erlang.nif_error(:nif_not_loaded)
   def ssr_phase_bias(_store, _satellite_id, _signal, _t_j2000_s, _acknowledged), do: :erlang.nif_error(:nif_not_loaded)
   def ssr_vtec(_store), do: :erlang.nif_error(:nif_not_loaded)
 

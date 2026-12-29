@@ -1,6 +1,7 @@
 //! Rustler boundary for SP3/sample-backed precise orbit fitting.
 
 use crate::finite::Extended;
+use crate::narrow::Int;
 use rustler::{Encoder, Env, NifMap, NifResult, ResourceArc, Term};
 use sidereon_core::astro::error::PropagationError;
 use sidereon_core::astro::frames::EarthOrientationProvider;
@@ -61,7 +62,7 @@ mod atoms {
 }
 
 type Vec3 = (f64, f64, f64);
-type SatelliteTerm = (String, u8);
+type SatelliteTerm = (String, Int<u8>);
 type OrientedStateSampleTerm = (StateSampleTerm, ResourceArc<EarthOrientationResource>);
 
 #[derive(NifMap)]
@@ -269,7 +270,7 @@ fn satellite(system_letter: String, prn: u8) -> NifResult<GnssSatelliteId> {
 fn satellites(terms: Vec<SatelliteTerm>) -> NifResult<Vec<GnssSatelliteId>> {
     terms
         .into_iter()
-        .map(|(system_letter, prn)| satellite(system_letter, prn))
+        .map(|(system_letter, Int(prn))| satellite(system_letter, prn))
         .collect()
 }
 
@@ -422,7 +423,7 @@ fn orbit_fit_sp3_precise_orbit_with_validity<'a>(
     env: Env<'a>,
     handle: ResourceArc<Sp3Resource>,
     system_letter: String,
-    prn: u8,
+    Int(prn): Int<u8>,
     opts: OptionsTerm,
     mode: Validity,
 ) -> NifResult<Term<'a>> {
@@ -440,7 +441,7 @@ fn orbit_fit_sp3_precise_orbit_with_initial_state_with_validity<'a>(
     env: Env<'a>,
     handle: ResourceArc<Sp3Resource>,
     system_letter: String,
-    prn: u8,
+    Int(prn): Int<u8>,
     initial_state: InitialStateTerm,
     opts: OptionsTerm,
     mode: Validity,
@@ -492,7 +493,7 @@ fn orbit_fit_sp3_ecef_precise_orbit_with_validity<'a>(
     env: Env<'a>,
     handle: ResourceArc<Sp3Resource>,
     system_letter: String,
-    prn: u8,
+    Int(prn): Int<u8>,
     opts: OptionsTerm,
     mode: Validity,
     orientation_provider: Option<ResourceArc<IersProvider>>,
@@ -560,7 +561,7 @@ fn orbit_fit_precise_ephemeris_sample_orbit_with_validity<'a>(
     env: Env<'a>,
     sample_terms: Vec<SampleTerm>,
     system_letter: String,
-    prn: u8,
+    Int(prn): Int<u8>,
     opts: OptionsTerm,
     mode: Validity,
 ) -> NifResult<Term<'a>> {
@@ -582,7 +583,7 @@ fn orbit_fit_precise_ephemeris_sample_orbit_with_initial_state_with_validity<'a>
     env: Env<'a>,
     sample_terms: Vec<SampleTerm>,
     system_letter: String,
-    prn: u8,
+    Int(prn): Int<u8>,
     initial_state: InitialStateTerm,
     opts: OptionsTerm,
     mode: Validity,
@@ -629,7 +630,7 @@ fn orbit_fit_precise_ephemeris_state_sample_orbit_with_validity<'a>(
     env: Env<'a>,
     sample_terms: Vec<OrientedStateSampleTerm>,
     system_letter: String,
-    prn: u8,
+    Int(prn): Int<u8>,
     opts: OptionsTerm,
     mode: Validity,
 ) -> NifResult<Term<'a>> {

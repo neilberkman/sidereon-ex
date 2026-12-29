@@ -15,6 +15,7 @@
 //!   Elixir validation code can compare product identity without re-reading the
 //!   file or probing interpolation.
 
+use crate::narrow::Int;
 use crate::precise_samples::{decode_sample, SampleTerm};
 use crate::time::{ExactEpochQueryResource, RtklibEpochResource};
 use rustler::{Encoder, Env, Error, NifResult, ResourceArc, Term};
@@ -1953,8 +1954,8 @@ fn sp3_covers_epoch(handle: ResourceArc<Sp3Resource>, civil: CivilEpoch) -> bool
 fn sp3_exact_request_new<'a>(
     env: Env<'a>,
     year: i32,
-    month: u8,
-    day: u8,
+    Int(month): Int<u8>,
+    Int(day): Int<u8>,
     issue: Option<String>,
     span: String,
     sample: String,
@@ -2197,7 +2198,7 @@ fn sp3_record_accuracy_codes<'a>(
     env: Env<'a>,
     handle: ResourceArc<Sp3Resource>,
     system_letter: String,
-    prn: u8,
+    Int(prn): Int<u8>,
     epoch_index: usize,
 ) -> Term<'a> {
     let system = match system_from_letter(&system_letter) {
@@ -2223,7 +2224,7 @@ fn sp3_record_accuracy<'a>(
     env: Env<'a>,
     handle: ResourceArc<Sp3Resource>,
     system_letter: String,
-    prn: u8,
+    Int(prn): Int<u8>,
     epoch_index: usize,
 ) -> Term<'a> {
     let system = match system_from_letter(&system_letter) {
@@ -2273,7 +2274,7 @@ fn sp3_state<'a>(
     env: Env<'a>,
     handle: ResourceArc<Sp3Resource>,
     system_letter: String,
-    prn: u8,
+    Int(prn): Int<u8>,
     epoch_index: usize,
 ) -> NifResult<Term<'a>> {
     let system = system_from_letter(&system_letter)?;
@@ -2319,7 +2320,7 @@ fn sp3_position<'a>(
     env: Env<'a>,
     handle: ResourceArc<Sp3Resource>,
     system_letter: String,
-    prn: u8,
+    Int(prn): Int<u8>,
     civil: CivilEpoch,
     extrapolate: bool,
 ) -> NifResult<Term<'a>> {
@@ -2372,7 +2373,7 @@ fn sp3_position_at_epoch_query<'a>(
     env: Env<'a>,
     handle: ResourceArc<Sp3Resource>,
     system_letter: String,
-    prn: u8,
+    Int(prn): Int<u8>,
     query: ResourceArc<ExactEpochQueryResource>,
     extrapolate: bool,
 ) -> NifResult<Term<'a>> {
@@ -2434,7 +2435,7 @@ fn sp3_position_rtklib<'a>(
     env: Env<'a>,
     handle: ResourceArc<Sp3Resource>,
     system_letter: String,
-    prn: u8,
+    Int(prn): Int<u8>,
     epoch: ResourceArc<RtklibEpochResource>,
     extrapolate: bool,
 ) -> NifResult<Term<'a>> {
@@ -2452,7 +2453,7 @@ fn sp3_transmit_state_rtklib<'a>(
     env: Env<'a>,
     handle: ResourceArc<Sp3Resource>,
     system_letter: String,
-    prn: u8,
+    Int(prn): Int<u8>,
     receive_epoch: ResourceArc<RtklibEpochResource>,
     pseudorange_m: f64,
 ) -> NifResult<Term<'a>> {
@@ -2475,7 +2476,7 @@ fn sp3_selected_state_at_epoch_queries<'a>(
     env: Env<'a>,
     handle: ResourceArc<Sp3Resource>,
     system_letter: String,
-    prn: u8,
+    Int(prn): Int<u8>,
     state_epoch: ResourceArc<ExactEpochQueryResource>,
     selection_epoch: ResourceArc<ExactEpochQueryResource>,
 ) -> NifResult<Term<'a>> {
@@ -2515,7 +2516,7 @@ fn sp3_transmit_clock_at_epoch_queries<'a>(
     env: Env<'a>,
     handle: ResourceArc<Sp3Resource>,
     system_letter: String,
-    prn: u8,
+    Int(prn): Int<u8>,
     state_epoch: ResourceArc<ExactEpochQueryResource>,
     selection_epoch: ResourceArc<ExactEpochQueryResource>,
 ) -> NifResult<Term<'a>> {
@@ -2544,7 +2545,7 @@ fn sp3_clock_relativity_for_state_at_epoch_query<'a>(
     env: Env<'a>,
     handle: ResourceArc<Sp3Resource>,
     system_letter: String,
-    prn: u8,
+    Int(prn): Int<u8>,
     epoch: ResourceArc<ExactEpochQueryResource>,
     position_m: (f64, f64, f64),
 ) -> NifResult<Term<'a>> {
@@ -2573,7 +2574,7 @@ fn sp3_clock_relativity_for_state_at_epoch_query<'a>(
 fn sp3_ephemeris_variance_at_epoch_queries(
     handle: ResourceArc<Sp3Resource>,
     system_letter: String,
-    prn: u8,
+    Int(prn): Int<u8>,
     state_epoch: ResourceArc<ExactEpochQueryResource>,
     selection_epoch: ResourceArc<ExactEpochQueryResource>,
 ) -> NifResult<f64> {
@@ -2599,7 +2600,7 @@ fn sp3_velocity_selected_at_epoch_query<'a>(
     env: Env<'a>,
     handle: ResourceArc<Sp3Resource>,
     system_letter: String,
-    prn: u8,
+    Int(prn): Int<u8>,
     epoch: ResourceArc<ExactEpochQueryResource>,
     selection_j2000_s: f64,
 ) -> NifResult<Term<'a>> {

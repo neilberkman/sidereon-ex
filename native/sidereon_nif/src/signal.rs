@@ -6,6 +6,7 @@
 //! and loss/SNR formulas live in the crate.
 
 use crate::finite::finite_or;
+use crate::narrow::{values, Int};
 use rustler::{Encoder, Env, NifResult, Term};
 use sidereon_core::signal::{
     self,
@@ -108,8 +109,8 @@ fn signal_ca_chip<'a>(env: Env<'a>, prn: i64, index: i64) -> Term<'a> {
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]
-fn signal_ca_autocorrelation(code: Vec<i64>) -> Vec<i64> {
-    let code = decode_code(code);
+fn signal_ca_autocorrelation(code: Vec<Int<i8>>) -> Vec<i64> {
+    let code = values(code);
     signal::autocorrelation(&code)
         .into_iter()
         .map(i64::from)
@@ -117,9 +118,9 @@ fn signal_ca_autocorrelation(code: Vec<i64>) -> Vec<i64> {
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]
-fn signal_ca_cross_correlation(code_a: Vec<i64>, code_b: Vec<i64>) -> NifResult<Vec<i64>> {
-    let code_a = decode_code(code_a);
-    let code_b = decode_code(code_b);
+fn signal_ca_cross_correlation(code_a: Vec<Int<i8>>, code_b: Vec<Int<i8>>) -> NifResult<Vec<i64>> {
+    let code_a = values(code_a);
+    let code_b = values(code_b);
     Ok(signal::cross_correlation(&code_a, &code_b)
         .map_err(crate::errors::invalid_input)?
         .into_iter()
@@ -128,9 +129,13 @@ fn signal_ca_cross_correlation(code_a: Vec<i64>, code_b: Vec<i64>) -> NifResult<
 }
 
 #[rustler::nif]
-fn signal_ca_correlation_at(code_a: Vec<i64>, code_b: Vec<i64>, lag: i64) -> NifResult<i64> {
-    let code_a = decode_code(code_a);
-    let code_b = decode_code(code_b);
+fn signal_ca_correlation_at(
+    code_a: Vec<Int<i8>>,
+    code_b: Vec<Int<i8>>,
+    lag: i64,
+) -> NifResult<i64> {
+    let code_a = values(code_a);
+    let code_b = values(code_b);
     Ok(i64::from(
         signal::correlation_at(&code_a, &code_b, lag).map_err(crate::errors::invalid_input)?,
     ))
@@ -190,12 +195,12 @@ fn signal_correlator_correlate<'a>(
 #[rustler::nif(schedule = "DirtyCpu")]
 fn signal_correlator_correlate_against(
     iq: Vec<(f64, f64)>,
-    code: Vec<i64>,
+    code: Vec<Int<i8>>,
     sample_rate_hz: f64,
     doppler_hz: f64,
 ) -> NifResult<(f64, f64)> {
     let iq = decode_iq(iq);
-    let code = decode_code(code);
+    let code = values(code);
     signal::correlate_against(&iq, &code, sample_rate_hz, doppler_hz)
         .map_err(crate::errors::invalid_input)
 }
@@ -548,10 +553,6 @@ fn signal_analysis_multipath_envelope<'a>(
                 .collect::<Vec<_>>()
         })
     })
-}
-
-fn decode_code(code: Vec<i64>) -> Vec<i8> {
-    code.into_iter().map(|chip| chip as i8).collect()
 }
 
 fn decode_iq(iq: Vec<(f64, f64)>) -> Vec<IqSample> {

@@ -5,6 +5,7 @@
 //! interpolates, and the NIF encodes every record the core retains as plain
 //! maps the Elixir wrapper turns into structs.
 
+use crate::narrow::Int;
 use rustler::{Atom, Encoder, Env, NifMap, NifResult, ResourceArc, Term};
 use sidereon_core::antex::{
     Antenna, AntennaKind, Antex, AntexDateTime, AntexError, AntexHeader, Calibration, Frequency,
@@ -124,11 +125,11 @@ struct ZenithGridTerm {
 #[derive(NifMap)]
 struct EpochTerm {
     year: i32,
-    month: u8,
-    day: u8,
-    hour: u8,
-    minute: u8,
-    second: u8,
+    month: Int<u8>,
+    day: Int<u8>,
+    hour: Int<u8>,
+    minute: Int<u8>,
+    second: Int<u8>,
     fraction_digits: u64,
     fraction_scale: u64,
 }
@@ -535,11 +536,11 @@ fn zenith_grid_term(grid: ZenithGrid) -> ZenithGridTerm {
 fn epoch_term(epoch: AntexDateTime) -> EpochTerm {
     EpochTerm {
         year: epoch.year,
-        month: epoch.month,
-        day: epoch.day,
-        hour: epoch.hour,
-        minute: epoch.minute,
-        second: epoch.second,
+        month: Int(epoch.month),
+        day: Int(epoch.day),
+        hour: Int(epoch.hour),
+        minute: Int(epoch.minute),
+        second: Int(epoch.second),
         fraction_digits: epoch.fraction.digits(),
         fraction_scale: epoch.fraction.scale(),
     }
@@ -648,11 +649,11 @@ fn decode_epoch(term: &EpochTerm) -> Result<AntexDateTime, AntexError> {
         .ok_or(AntexError::InvalidDateTime)?;
     AntexDateTime::new_with_fraction(
         term.year,
-        term.month,
-        term.day,
-        term.hour,
-        term.minute,
-        term.second,
+        term.month.0,
+        term.day.0,
+        term.hour.0,
+        term.minute.0,
+        term.second.0,
         fraction,
     )
 }

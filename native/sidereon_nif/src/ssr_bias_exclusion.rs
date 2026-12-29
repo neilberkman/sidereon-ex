@@ -13,6 +13,7 @@
 //! `:unrecognized` and is refused on the way back, since its content was not
 //! carried.
 
+use crate::narrow::{optional, Int};
 use rustler::{Error, NifMap, NifResult, NifTaggedEnum, NifUnitEnum, ResourceArc};
 use sidereon_core::astro::time::DegradeReason;
 use sidereon_core::precise_positioning as core;
@@ -113,16 +114,16 @@ impl From<SsrSourceTerm> for SsrSource {
 #[derive(Debug, Clone, PartialEq, NifMap)]
 pub struct SsrSolutionTerm {
     source: SsrSourceTerm,
-    provider_id: u16,
-    solution_id: u8,
+    provider_id: Int<u16>,
+    solution_id: Int<u8>,
 }
 
 impl From<SsrSolution> for SsrSolutionTerm {
     fn from(solution: SsrSolution) -> Self {
         Self {
             source: solution.source.into(),
-            provider_id: solution.provider_id,
-            solution_id: solution.solution_id,
+            provider_id: Int(solution.provider_id),
+            solution_id: Int(solution.solution_id),
         }
     }
 }
@@ -131,8 +132,8 @@ impl From<SsrSolutionTerm> for SsrSolution {
     fn from(term: SsrSolutionTerm) -> Self {
         Self {
             source: term.source.into(),
-            provider_id: term.provider_id,
-            solution_id: term.solution_id,
+            provider_id: term.provider_id.0,
+            solution_id: term.solution_id.0,
         }
     }
 }
@@ -168,7 +169,7 @@ impl GnssSignalTerm {
 pub struct SsrRawSignalTerm {
     source: SsrSourceTerm,
     system: String,
-    index: u8,
+    index: Int<u8>,
 }
 
 impl From<SsrRawSignal> for SsrRawSignalTerm {
@@ -176,7 +177,7 @@ impl From<SsrRawSignal> for SsrRawSignalTerm {
         Self {
             source: raw.source().into(),
             system: system_term(raw.system()),
-            index: raw.index(),
+            index: Int(raw.index()),
         }
     }
 }
@@ -186,7 +187,7 @@ impl SsrRawSignalTerm {
         Ok(SsrRawSignal::new(
             self.source.into(),
             system_from(&self.system, "raw signal system")?,
-            self.index,
+            self.index.0,
         ))
     }
 }
@@ -389,12 +390,12 @@ pub enum SsrDiscontinuityDetailsTerm {
     InitialTokenEstablished,
     Continuous,
     HasPdiChanged {
-        previous: u8,
-        current: u8,
+        previous: Int<u8>,
+        current: Int<u8>,
     },
     RtcmDiscontinuityCounterChanged {
-        previous: u8,
-        current: u8,
+        previous: Int<u8>,
+        current: Int<u8>,
     },
     SolutionChanged {
         previous: SsrSolutionTerm,
@@ -412,9 +413,15 @@ impl From<SsrDiscontinuityDetails> for SsrDiscontinuityDetailsTerm {
         match details {
             D::InitialTokenEstablished => Self::InitialTokenEstablished,
             D::Continuous => Self::Continuous,
-            D::HasPdiChanged { previous, current } => Self::HasPdiChanged { previous, current },
+            D::HasPdiChanged { previous, current } => Self::HasPdiChanged {
+                previous: Int(previous),
+                current: Int(current),
+            },
             D::RtcmDiscontinuityCounterChanged { previous, current } => {
-                Self::RtcmDiscontinuityCounterChanged { previous, current }
+                Self::RtcmDiscontinuityCounterChanged {
+                    previous: Int(previous),
+                    current: Int(current),
+                }
             }
             D::SolutionChanged { previous, current } => Self::SolutionChanged {
                 previous: previous.into(),
@@ -434,9 +441,15 @@ impl SsrDiscontinuityDetailsTerm {
         Ok(match self {
             Self::InitialTokenEstablished => D::InitialTokenEstablished,
             Self::Continuous => D::Continuous,
-            Self::HasPdiChanged { previous, current } => D::HasPdiChanged { previous, current },
+            Self::HasPdiChanged { previous, current } => D::HasPdiChanged {
+                previous: previous.0,
+                current: current.0,
+            },
             Self::RtcmDiscontinuityCounterChanged { previous, current } => {
-                D::RtcmDiscontinuityCounterChanged { previous, current }
+                D::RtcmDiscontinuityCounterChanged {
+                    previous: previous.0,
+                    current: current.0,
+                }
             }
             Self::SolutionChanged { previous, current } => D::SolutionChanged {
                 previous: previous.into(),
@@ -550,16 +563,16 @@ impl SsrBiasResolutionDetailsTerm {
 
 #[derive(Debug, Clone, PartialEq, NifTaggedEnum)]
 pub enum PhaseDiscontinuityIndicatorTerm {
-    GalileoHasPdi(u8),
-    RtcmDiscontinuityCounter(u8),
+    GalileoHasPdi(Int<u8>),
+    RtcmDiscontinuityCounter(Int<u8>),
 }
 
 impl From<PhaseDiscontinuityIndicator> for PhaseDiscontinuityIndicatorTerm {
     fn from(indicator: PhaseDiscontinuityIndicator) -> Self {
         match indicator {
-            PhaseDiscontinuityIndicator::GalileoHasPdi(v) => Self::GalileoHasPdi(v),
+            PhaseDiscontinuityIndicator::GalileoHasPdi(v) => Self::GalileoHasPdi(Int(v)),
             PhaseDiscontinuityIndicator::RtcmDiscontinuityCounter(v) => {
-                Self::RtcmDiscontinuityCounter(v)
+                Self::RtcmDiscontinuityCounter(Int(v))
             }
         }
     }
@@ -568,9 +581,9 @@ impl From<PhaseDiscontinuityIndicator> for PhaseDiscontinuityIndicatorTerm {
 impl From<PhaseDiscontinuityIndicatorTerm> for PhaseDiscontinuityIndicator {
     fn from(indicator: PhaseDiscontinuityIndicatorTerm) -> Self {
         match indicator {
-            PhaseDiscontinuityIndicatorTerm::GalileoHasPdi(v) => Self::GalileoHasPdi(v),
+            PhaseDiscontinuityIndicatorTerm::GalileoHasPdi(v) => Self::GalileoHasPdi(v.0),
             PhaseDiscontinuityIndicatorTerm::RtcmDiscontinuityCounter(v) => {
-                Self::RtcmDiscontinuityCounter(v)
+                Self::RtcmDiscontinuityCounter(v.0)
             }
         }
     }
@@ -582,10 +595,10 @@ pub struct PhaseContinuityTokenTerm {
     satellite: String,
     signal: SsrSignalKeyTerm,
     source: SsrSourceTerm,
-    provider_id: u16,
-    solution_id: u8,
+    provider_id: Int<u16>,
+    solution_id: Int<u8>,
     continuity_ref_epoch_j2000_s: f64,
-    raw_indicator: u8,
+    raw_indicator: Int<u8>,
     generation: u32,
     handle: ResourceArc<PhaseContinuityTokenResource>,
 }
@@ -625,10 +638,10 @@ impl From<PhaseContinuityToken> for PhaseContinuityTokenTerm {
             satellite: view.satellite,
             signal: view.signal,
             source: view.source,
-            provider_id: view.provider_id,
-            solution_id: view.solution_id,
+            provider_id: Int(view.provider_id),
+            solution_id: Int(view.solution_id),
             continuity_ref_epoch_j2000_s: f64::from_bits(view.continuity_ref_epoch_bits),
-            raw_indicator: view.raw_indicator,
+            raw_indicator: Int(view.raw_indicator),
             generation: view.generation,
             handle: ResourceArc::new(PhaseContinuityTokenResource { token }),
         }
@@ -641,10 +654,10 @@ impl PhaseContinuityTokenTerm {
             satellite: self.satellite.clone(),
             signal: self.signal.clone(),
             source: self.source,
-            provider_id: self.provider_id,
-            solution_id: self.solution_id,
+            provider_id: self.provider_id.0,
+            solution_id: self.solution_id.0,
             continuity_ref_epoch_bits: self.continuity_ref_epoch_j2000_s.to_bits(),
-            raw_indicator: self.raw_indicator,
+            raw_indicator: self.raw_indicator.0,
             generation: self.generation,
         }
     }
@@ -714,7 +727,7 @@ pub struct CodeBiasQueryTerm {
     status: SsrBiasStatusTerm,
     bias_m: Option<f64>,
     solution: Option<SsrSolutionTerm>,
-    iod_ssr: Option<u8>,
+    iod_ssr: Option<Int<u8>>,
     ref_epoch_j2000_s: Option<f64>,
     lifetime: Option<SsrLifetimeTerm>,
     details: SsrBiasResolutionDetailsTerm,
@@ -729,7 +742,7 @@ impl From<SsrCodeBiasQueryResult> for CodeBiasQueryTerm {
             status: q.status.into(),
             bias_m: q.bias_m,
             solution: q.solution.map(Into::into),
-            iod_ssr: q.iod_ssr,
+            iod_ssr: q.iod_ssr.map(Int),
             ref_epoch_j2000_s: q.ref_epoch_j2000_s,
             lifetime: q.lifetime.map(Into::into),
             details: q.details.into(),
@@ -749,7 +762,7 @@ impl CodeBiasQueryTerm {
             status: self.status.decode()?,
             bias_m: self.bias_m,
             solution: self.solution.map(Into::into),
-            iod_ssr: self.iod_ssr,
+            iod_ssr: optional(self.iod_ssr),
             ref_epoch_j2000_s: self.ref_epoch_j2000_s,
             lifetime: self.lifetime.map(SsrLifetimeTerm::decode).transpose()?,
             details: self.details.decode()?,
@@ -766,7 +779,7 @@ pub struct PhaseBiasQueryTerm {
     bias_m: Option<f64>,
     bias_cycles: Option<f64>,
     solution: Option<SsrSolutionTerm>,
-    iod_ssr: Option<u8>,
+    iod_ssr: Option<Int<u8>>,
     ref_epoch_j2000_s: Option<f64>,
     lifetime: Option<SsrLifetimeTerm>,
     continuity_token: Option<PhaseContinuityTokenTerm>,
@@ -785,7 +798,7 @@ impl From<SsrPhaseBiasQueryResult> for PhaseBiasQueryTerm {
             bias_m: q.bias_m,
             bias_cycles: q.bias_cycles,
             solution: q.solution.map(Into::into),
-            iod_ssr: q.iod_ssr,
+            iod_ssr: q.iod_ssr.map(Int),
             ref_epoch_j2000_s: q.ref_epoch_j2000_s,
             lifetime: q.lifetime.map(Into::into),
             continuity_token: q.continuity_token.map(Into::into),
@@ -809,7 +822,7 @@ impl PhaseBiasQueryTerm {
             bias_m: self.bias_m,
             bias_cycles: self.bias_cycles,
             solution: self.solution.map(Into::into),
-            iod_ssr: self.iod_ssr,
+            iod_ssr: optional(self.iod_ssr),
             ref_epoch_j2000_s: self.ref_epoch_j2000_s,
             lifetime: self.lifetime.map(SsrLifetimeTerm::decode).transpose()?,
             continuity_token: self
