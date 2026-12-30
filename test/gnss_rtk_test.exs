@@ -907,17 +907,21 @@ defmodule Sidereon.GNSS.RTKTest do
     end
 
     test "a station solve takes every source and limits for its code solution", ctx do
+      # The code solution reads every epoch, so the files end after the first 12.
+      base_obs = first_epochs(@wtzr_obs_path, 12)
+      rover_obs = first_epochs(@wtzz_obs_path, 12)
+
       solve = fn source, opts ->
         RTK.solve_static_reference_station_rinex(
           source,
-          ctx.base_obs,
-          ctx.rover_obs,
+          base_obs,
+          rover_obs,
           ctx.base_arp,
           opts
         )
       end
 
-      short = [max_epochs: 24]
+      short = [max_epochs: 6]
       assert {:ok, expected} = solve.(ctx.sp3, short)
       assert %{} = expected.code_solution
       {:ok, interpolant} = Interpolant.from_sp3(ctx.sp3)
@@ -1349,6 +1353,12 @@ defmodule Sidereon.GNSS.RTKTest do
       fixed_options: %{ratio_threshold: 3.0},
       residual_options: %{threshold_sigma: nil, max_exclusions: 0}
     ]
+  end
+
+  defp first_epochs(path, count) do
+    [header | epochs] = path |> File.read!() |> String.split("\n> ")
+    {:ok, obs} = RinexObservations.parse(Enum.join([header | Enum.take(epochs, count)], "\n> ") <> "\n")
+    obs
   end
 
   defp arp_position(marker, obs) do
