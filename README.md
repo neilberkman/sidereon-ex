@@ -601,9 +601,10 @@ trust region is that of MINPACK's `lmpar` by default. State `subproblem: :scipy`
 for SciPy's step in `Sidereon.LeastSquares`, `Sidereon.SGP4.fit_tle/2`,
 `Sidereon.GNSS.StaticPositioning.solve/3`,
 `Sidereon.GNSS.BroadcastFit.fit_broadcast_ephemeris/4`,
-`Sidereon.GeodeticTimeSeries.fit_trajectory/3` and
-`Sidereon.SourceLocalization.locate_source/4`. The minimum is the same and the
-last digits differ. Robust SPP and the reduced-orbit fits have no option for it.
+`Sidereon.GeodeticTimeSeries.fit_trajectory/3`,
+`Sidereon.SourceLocalization.locate_source/4` and `locate_source_batch/4`. The
+minimum is the same and the last digits differ. Robust SPP and the reduced-orbit
+fits have no option for it.
 
 Solar radiation pressure uses the apparent discs of the WGS84 oblate Earth
 and the Moon by default, with flux based on satellite–Sun distance. Construct

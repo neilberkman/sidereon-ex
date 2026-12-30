@@ -3,6 +3,8 @@ defmodule Sidereon.SourceLocalizationTest do
 
   alias Sidereon.GeometryQuality
   alias Sidereon.SourceLocalization
+  alias Sidereon.SourceLocalization.Options
+  alias Sidereon.SourceLocalization.Solution
 
   defp arrivals(sensors, source, origin, speed) do
     Enum.map(sensors, fn sensor ->
@@ -167,5 +169,153 @@ defmodule Sidereon.SourceLocalizationTest do
 
     assert {:error, {:invalid_input, "cost", "must be finite"}} =
              SourceLocalization.locate_source(sensors, times, 1.0e-160, mode: {:tdoa, 0}, timing_sigma_s: 0.001)
+  end
+
+  describe "locate_source_batch/4" do
+    setup do
+      sensors =
+        Enum.map(
+          [[0.0, 0.0], [410.0, 5.0], [395.0, 300.0], [-10.0, 320.0], [180.0, 140.0]],
+          &SourceLocalization.sensor/1
+        )
+
+      events =
+        for i <- 0..39, do: arrivals(sensors, [12.0 + 7.0 * i, 90.0 - 3.0 * i], 0.25 * i, 343.0)
+
+      # Events that fail for reasons of their own between events that are solved.
+      events =
+        events
+        |> List.update_at(3, &Enum.drop(&1, -1))
+        |> List.replace_at(8, [1.0e308, -1.0e308, 1.0e308, -1.0e308, 0.0])
+        |> List.replace_at(13, [])
+        |> List.replace_at(21, [1.0e200, -1.0e200, 3.0e200, 0.0, 1.0])
+        |> List.update_at(27, &(&1 ++ [1.0]))
+        |> List.update_at(30, &List.update_at(&1, 4, fn time -> time + 0.5 end))
+        |> List.replace_at(35, [0, 1, 2, 1, 1])
+
+      %{sensors: sensors, events: events}
+    end
+
+    # The external term format has every bit of a float, also the sign of a zero.
+    defp bits(rows), do: Enum.map(rows, &:erlang.term_to_binary/1)
+
+    test "every row is the single solve bit for bit", %{sensors: sensors, events: events} do
+      slow = List.update_at(sensors, 1, &%{&1 | propagation_speed_m_s: 300.0})
+
+      for {sensors, opts} <- [
+            {sensors, []},
+            {sensors, [include_influence: false]},
+            {sensors, [mode: {:tdoa, 2}]},
+            {sensors, [mode: {:tdoa, 2}, include_influence: false]},
+            {slow, [loss: :soft_l1, f_scale_s: 0.01, subproblem: :scipy, timing_sigma_s: 0.001]}
+          ] do
+        single = Enum.map(events, &SourceLocalization.locate_source(sensors, &1, 343.0, opts))
+
+        for index <- [3, 13, 21, 27], do: assert({:error, _} = Enum.at(single, index))
+        for index <- [0, 2, 4, 12, 14, 20, 22, 39], do: assert({:ok, %Solution{}} = Enum.at(single, index))
+        assert single |> Enum.filter(&match?({:error, _}, &1)) |> Enum.uniq() |> length() >= 2
+
+        for parallel <- [[], [parallel: nil], [parallel: true], [parallel: false]] do
+          assert {:ok, rows} = SourceLocalization.locate_source_batch(sensors, events, 343.0, opts ++ parallel)
+          assert length(rows) == length(events)
+          assert bits(rows) == bits(single)
+        end
+      end
+    end
+
+    test "takes the options struct", %{sensors: sensors, events: events} do
+      options = %Options{mode: {:tdoa, 1}, include_influence: false}
+      single = Enum.map(events, &SourceLocalization.locate_source(sensors, &1, 343.0, options))
+      assert {:ok, rows} = SourceLocalization.locate_source_batch(sensors, events, 343.0, options)
+      assert bits(rows) == bits(single)
+    end
+
+    test "a result outside the range of a double is the error of its row" do
+      sensors = Enum.map([[0.0, 0.0], [1000.0, 0.0], [0.0, 800.0], [900.0, 900.0]], &SourceLocalization.sensor/1)
+      far = [5.167613720075248, 180.0, 1.0e155, 6.580201435230742]
+      near = [0.0, 0.0, 0.0, 0.0]
+      opts = [mode: {:tdoa, 0}, timing_sigma_s: 0.001]
+      single = Enum.map([near, far, near], &SourceLocalization.locate_source(sensors, &1, 1.0e-160, opts))
+      assert Enum.at(single, 1) == {:error, {:invalid_input, "cost", "must be finite"}}
+
+      for parallel <- [true, false] do
+        assert SourceLocalization.locate_source_batch(
+                 sensors,
+                 [near, far, near],
+                 1.0e-160,
+                 [parallel: parallel] ++ opts
+               ) == {:ok, single}
+      end
+    end
+
+    test "a fault of the shared arguments is in every row", %{sensors: sensors, events: events} do
+      few = Enum.take(sensors, 2)
+
+      for {sensors, events, speed, opts} <- [
+            {sensors, events, 343.0, [timing_sigma_s: -1]},
+            {sensors, events, 343.0, [mode: {:tdoa, 5}]},
+            {sensors, events, -343.0, []},
+            {few, Enum.map(events, &Enum.take(&1, 2)), 343.0, []}
+          ],
+          parallel <- [true, false] do
+        single = Enum.map(events, &SourceLocalization.locate_source(sensors, &1, speed, opts))
+        assert Enum.all?(single, &match?({:error, _}, &1))
+
+        assert SourceLocalization.locate_source_batch(sensors, events, speed, [parallel: parallel] ++ opts) ==
+                 {:ok, single}
+      end
+    end
+
+    test "no events give no rows", %{sensors: sensors} do
+      for parallel <- [true, false] do
+        assert SourceLocalization.locate_source_batch(sensors, [], 343.0, parallel: parallel) == {:ok, []}
+        assert SourceLocalization.locate_source_batch([], [], 0.0, parallel: parallel, timing_sigma_s: -1) == {:ok, []}
+      end
+    end
+
+    test "a fault that the single call finds before the solve fails the call", %{sensors: sensors, events: events} do
+      batch = &SourceLocalization.locate_source_batch(sensors, events, 343.0, &1)
+
+      for opts <- [
+            [no_such_option: 1],
+            [mode: :other],
+            [loss: :other],
+            [f_scale_s: 0.1],
+            [subproblem: :other],
+            %{},
+            :other
+          ] do
+        assert {:error, _} = error = SourceLocalization.locate_source(sensors, hd(events), 343.0, opts)
+        assert batch.(opts) == error
+      end
+
+      for parallel <- [1, "true", :yes, [], 0.0] do
+        assert batch.(parallel: parallel) == {:error, {:invalid_option, :parallel}}
+      end
+
+      assert SourceLocalization.locate_source(sensors, hd(events), 343.0, parallel: true) ==
+               {:error, {:invalid_option, :parallel}}
+
+      assert SourceLocalization.locate_source_batch([:other], events, 343.0) == {:error, :invalid_sensor}
+    end
+
+    test "a term that is no number fails the call as in the single call", %{sensors: sensors, events: events} do
+      bad = [0.0, 0.1, :nan, 0.2, 0.3]
+      assert_raise ArithmeticError, fn -> SourceLocalization.locate_source(sensors, bad, 343.0) end
+
+      assert_raise ArithmeticError, fn ->
+        SourceLocalization.locate_source_batch(sensors, [hd(events), bad], 343.0)
+      end
+
+      for event <- [nil, 1.0, {0.0, 0.1}, %{}] do
+        assert_raise FunctionClauseError, fn -> SourceLocalization.locate_source(sensors, event, 343.0) end
+
+        assert_raise FunctionClauseError, fn ->
+          SourceLocalization.locate_source_batch(sensors, [hd(events), event], 343.0)
+        end
+      end
+
+      assert_raise FunctionClauseError, fn -> SourceLocalization.locate_source_batch(sensors, nil, 343.0) end
+    end
   end
 end

@@ -290,6 +290,7 @@ defmodule Sidereon.SourceLocalization do
   alias Sidereon.SourceLocalization.Sensor
   alias Sidereon.SourceLocalization.SensorInfluence
   alias Sidereon.SourceLocalization.Solution
+  alias Sidereon.Validation.Terms
 
   @locate_keys [
     :mode,
@@ -336,15 +337,57 @@ defmodule Sidereon.SourceLocalization do
       when is_list(sensors) and is_list(arrival_times_s) do
     with {:ok, sensor_terms} <- sensor_terms(sensors),
          {:ok, options_term} <- options_term(opts) do
-      case NIF.source_localization_locate(
-             sensor_terms,
-             Enum.map(arrival_times_s, &(&1 / 1.0)),
-             propagation_speed_m_s / 1.0,
-             options_term
-           ) do
-        {:ok, tuple} -> {:ok, solution_from_tuple(tuple)}
-        {:error, _} = err -> err
-      end
+      sensor_terms
+      |> NIF.source_localization_locate(times_term(arrival_times_s), propagation_speed_m_s / 1.0, options_term)
+      |> solution_result()
+    end
+  end
+
+  @doc """
+  Locate many sources with one sensor array.
+
+  `events` is a list with the arrival times of all sensors for each event. The
+  sensors, the propagation speed and the options hold for every event. Returns
+  `{:ok, rows}` with one row per event, in the order of `events`: the
+  `{:ok, %Solution{}}` or `{:error, reason}` that `locate_source/4` returns for its
+  arrival times, bit for bit. An event that cannot be solved, such as one with
+  the wrong number of times, does not fail the call or change another row.
+
+  A fault of the shared arguments that the solve finds, such as too few sensors or
+  a negative `:timing_sigma_s`, is the error of every row. A sensor or an option that
+  `locate_source/4` refuses before the solve, such as an unknown option, is the error of
+  the call. Without events the rows are `[]`.
+
+  ## Options
+
+  The options of `locate_source/4`, as a keyword list or as
+  `Sidereon.SourceLocalization.Options`, and in a keyword list also:
+
+    * `:parallel` - locate the events on several threads (default `true`). The rows
+      are the same with `false`. Anything but a boolean is refused with
+      `{:error, {:invalid_option, :parallel}}`. With the struct the default holds.
+  """
+  @spec locate_source_batch([Sensor.t()], [[number()]], number(), keyword() | Options.t()) ::
+          {:ok, [{:ok, Solution.t()} | {:error, source_error()}]}
+          | {:error, term()}
+  @option_keys {[:parallel | @locate_keys], other: true}
+  def locate_source_batch(sensors, events, propagation_speed_m_s, opts \\ [])
+      when is_list(sensors) and is_list(events) do
+    {parallel, opts} = pop_parallel(opts)
+
+    with {:ok, sensor_terms} <- sensor_terms(sensors),
+         {:ok, options_term} <- options_term(opts),
+         {:ok, parallel} <- Terms.boolean(parallel, fn _ -> {:invalid_option, :parallel} end) do
+      rows =
+        NIF.source_localization_locate_batch(
+          sensor_terms,
+          Enum.map(events, &times_term/1),
+          propagation_speed_m_s / 1.0,
+          options_term,
+          parallel
+        )
+
+      {:ok, Enum.map(rows, &solution_result/1)}
     end
   end
 
@@ -362,7 +405,7 @@ defmodule Sidereon.SourceLocalization do
          {:ok, mode_term} <- mode_term(mode) do
       case NIF.source_localization_closed_form_initial_guess(
              sensor_terms,
-             Enum.map(arrival_times_s, &(&1 / 1.0)),
+             times_term(arrival_times_s),
              propagation_speed_m_s / 1.0,
              mode_term
            ) do
@@ -458,6 +501,11 @@ defmodule Sidereon.SourceLocalization do
 
   defp sensor_term(_sensor), do: {:error, :invalid_sensor}
 
+  defp times_term(times) when is_list(times), do: Enum.map(times, &(&1 / 1.0))
+
+  defp pop_parallel(opts) when is_list(opts), do: Keyword.pop(opts, :parallel, CoreDefaults.get(:batch, :parallel))
+  defp pop_parallel(opts), do: {CoreDefaults.get(:batch, :parallel), opts}
+
   defp options_term(%Options{} = options) do
     with {:ok, mode} <- mode_term(options.mode),
          {:ok, loss} <- loss_string(options.loss),
@@ -516,6 +564,9 @@ defmodule Sidereon.SourceLocalization do
 
   defp maybe_float(nil), do: nil
   defp maybe_float(value) when is_number(value), do: value / 1.0
+
+  defp solution_result({:ok, tuple}), do: {:ok, solution_from_tuple(tuple)}
+  defp solution_result({:error, _} = err), do: err
 
   defp solution_from_tuple(
          {{position_m, origin_time_s, covariance, residuals, influences, geometry_quality, initial_guess},

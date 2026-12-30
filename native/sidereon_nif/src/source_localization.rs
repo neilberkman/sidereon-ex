@@ -9,9 +9,10 @@ use crate::geometry_quality::geometry_quality_to_term;
 use rustler::{Encoder, Env, Term};
 use sidereon_core::dop::{Dop, DopError};
 use sidereon_core::source_localization::{
-    closed_form_initial_guess, locate_source_with, source_crlb, source_dop, Loss, Sensor,
-    SourceCovariance, SourceCrlb, SourceInitialGuess, SourceLocalizationError, SourceLocateConfig,
-    SourceLocateOptions, SourceResidual, SourceSensorInfluence, SourceSolution, SourceSolveMode,
+    closed_form_initial_guess, locate_source_batch_parallel, locate_source_batch_serial,
+    locate_source_with, source_crlb, source_dop, Loss, Sensor, SourceCovariance, SourceCrlb,
+    SourceInitialGuess, SourceLocalizationError, SourceLocateConfig, SourceLocateOptions,
+    SourceResidual, SourceSensorInfluence, SourceSolution, SourceSolveMode,
 };
 
 type SensorTerm = (Vec<f64>, Option<f64>);
@@ -69,23 +70,48 @@ pub fn source_localization_locate<'a>(
     propagation_speed_m_s: f64,
     options: OptionsTerm,
 ) -> Term<'a> {
-    let options = decode_options(options);
-    let result = match options {
-        Ok((options, include_influence, subproblem)) => {
-            let mut config = SourceLocateConfig::from(options);
-            config.include_influence = include_influence;
-            config.subproblem = subproblem.into();
-            locate_source_with(
+    let result = decode_config(options).and_then(|config| {
+        locate_source_with(
+            &decode_sensors(sensors),
+            &arrival_times_s,
+            propagation_speed_m_s,
+            &config,
+        )
+    });
+    encode_solution(env, result)
+}
+
+/// Locate many events with one sensor array, on the thread pool of the core or one after
+/// the other. Each element of the result is that of [`source_localization_locate`] for the
+/// event, bit for bit the same either way.
+#[rustler::nif(schedule = "DirtyCpu")]
+pub fn source_localization_locate_batch<'a>(
+    env: Env<'a>,
+    sensors: Vec<SensorTerm>,
+    events: Vec<Vec<f64>>,
+    propagation_speed_m_s: f64,
+    options: OptionsTerm,
+    parallel: bool,
+) -> Vec<Term<'a>> {
+    let rows = match decode_config(options) {
+        Ok(config) => {
+            let locate = if parallel {
+                locate_source_batch_parallel::<Vec<f64>>
+            } else {
+                locate_source_batch_serial::<Vec<f64>>
+            };
+            locate(
                 &decode_sensors(sensors),
-                &arrival_times_s,
+                &events,
                 propagation_speed_m_s,
                 &config,
             )
-            .map(|solution| solution_to_term(env, solution))
         }
-        Err(error) => Err(error),
+        Err(error) => events.iter().map(|_| Err(error.clone())).collect(),
     };
-    encode_result(env, result)
+    rows.into_iter()
+        .map(|row| encode_solution(env, row))
+        .collect()
 }
 
 #[rustler::nif(schedule = "DirtyCpu")]
@@ -144,6 +170,13 @@ pub fn source_localization_crlb<'a>(
     encode_result(env, result)
 }
 
+fn encode_solution<'a>(
+    env: Env<'a>,
+    result: Result<SourceSolution, SourceLocalizationError>,
+) -> Term<'a> {
+    encode_result(env, result.map(|solution| solution_to_term(env, solution)))
+}
+
 fn encode_result<'a, T: Encoder + Finite>(
     env: Env<'a>,
     result: Result<T, SourceLocalizationError>,
@@ -164,12 +197,12 @@ fn decode_sensors(sensors: Vec<SensorTerm>) -> Vec<Sensor> {
         .collect()
 }
 
-fn decode_options(
+fn decode_config(
     (
         (mode, timing_sigma_s, loss, f_scale_s, include_influence, subproblem),
         (ftol, xtol, gtol, max_nfev),
     ): OptionsTerm,
-) -> Result<(SourceLocateOptions, bool, crate::trls::SubproblemTerm), SourceLocalizationError> {
+) -> Result<SourceLocateConfig, SourceLocalizationError> {
     let mut options = SourceLocateOptions::default();
     options.mode = decode_mode(mode)?;
     options.timing_sigma_s = timing_sigma_s;
@@ -179,7 +212,10 @@ fn decode_options(
     options.xtol = xtol;
     options.gtol = gtol;
     options.max_nfev = max_nfev;
-    Ok((options, include_influence, subproblem))
+    let mut config = SourceLocateConfig::from(options);
+    config.include_influence = include_influence;
+    config.subproblem = subproblem.into();
+    Ok(config)
 }
 
 fn decode_mode(

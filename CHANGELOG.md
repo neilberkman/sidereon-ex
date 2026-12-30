@@ -6,6 +6,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `Sidereon.SourceLocalization.locate_source_batch/4` locates many events with one sensor
+  array, on several threads unless `parallel: false` is stated. Each row is the result of
+  `locate_source/4` for its event, bit for bit, in the order of the events. An event that
+  cannot be solved has its error in its own row.
+
 ### Fixed
 
 - An integer that the engine holds in 8 or 16 bits is refused when it does not fit. It was
