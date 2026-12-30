@@ -9,9 +9,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - `Sidereon.SourceLocalization.locate_source_batch/4` locates many events with one sensor
-  array, on several threads unless `parallel: false` is stated. Each row is the result of
-  `locate_source/4` for its event, bit for bit, in the order of the events. An event that
-  cannot be solved has its error in its own row.
+  array, on several threads unless `parallel: false` is stated. `arrival_times_s` has one
+  list of times per event. Each row is the result of `locate_source/4` for its event, bit
+  for bit, in the order of the events. An event that cannot be solved has its error in its
+  own row.
 
 ### Fixed
 

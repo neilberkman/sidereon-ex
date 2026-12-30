@@ -367,8 +367,9 @@ The configured policy propagates across the pipeline:
 - **Timing, estimation, and geodesy** Allan-family clock stability with
   power-law noise identification (IEEE 1139), scalar Kalman and alpha-beta
   trackers with innovation gating, NIS/MAD/EWMA helpers, and CFAR thresholds,
-  source localization (ToA/TDOA), station velocity (MIDAS) with trajectory fitting, step
-  detection, and network motion fields, repeating-geometry (sidereal)
+  source localization (ToA/TDOA) of one event (`locate_source/4`) or of many events with
+  one sensor array (`locate_source_batch/4`), station velocity (MIDAS) with trajectory
+  fitting, step detection, and network motion fields, repeating-geometry (sidereal)
   filtering, geodesic direct and inverse problems including auxiliary arc,
   reduced length and geodesic scales (`Sidereon.geodesic_direct_detailed/4`
   and `Sidereon.geodesic_inverse_detailed/4`), general-ellipsoid geodesics and

@@ -299,7 +299,7 @@ defmodule Sidereon.SourceLocalizationTest do
       assert SourceLocalization.locate_source_batch([:other], events, 343.0) == {:error, :invalid_sensor}
     end
 
-    test "a term that is no number fails the call as in the single call", %{sensors: sensors, events: events} do
+    test "an event that is no list of numbers fails the call", %{sensors: sensors, events: events} do
       bad = [0.0, 0.1, :nan, 0.2, 0.3]
       assert_raise ArithmeticError, fn -> SourceLocalization.locate_source(sensors, bad, 343.0) end
 
@@ -310,7 +310,7 @@ defmodule Sidereon.SourceLocalizationTest do
       for event <- [nil, 1.0, {0.0, 0.1}, %{}] do
         assert_raise FunctionClauseError, fn -> SourceLocalization.locate_source(sensors, event, 343.0) end
 
-        assert_raise FunctionClauseError, fn ->
+        assert_raise ArgumentError, "arrival_times_s has no list of times at index 1: #{inspect(event)}", fn ->
           SourceLocalization.locate_source_batch(sensors, [hd(events), event], 343.0)
         end
       end

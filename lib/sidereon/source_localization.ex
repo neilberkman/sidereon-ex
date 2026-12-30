@@ -346,9 +346,9 @@ defmodule Sidereon.SourceLocalization do
   @doc """
   Locate many sources with one sensor array.
 
-  `events` is a list with the arrival times of all sensors for each event. The
+  `arrival_times_s` has one list per event with the arrival times of all sensors. The
   sensors, the propagation speed and the options hold for every event. Returns
-  `{:ok, rows}` with one row per event, in the order of `events`: the
+  `{:ok, rows}` with one row per event, in the order of `arrival_times_s`: the
   `{:ok, %Solution{}}` or `{:error, reason}` that `locate_source/4` returns for its
   arrival times, bit for bit. An event that cannot be solved, such as one with
   the wrong number of times, does not fail the call or change another row.
@@ -356,7 +356,8 @@ defmodule Sidereon.SourceLocalization do
   A fault of the shared arguments that the solve finds, such as too few sensors or
   a negative `:timing_sigma_s`, is the error of every row. A sensor or an option that
   `locate_source/4` refuses before the solve, such as an unknown option, is the error of
-  the call. Without events the rows are `[]`.
+  the call. An event that is no list raises `ArgumentError` with its index. Without
+  events the rows are `[]`, and a fault that the solve would find is not reported.
 
   ## Options
 
@@ -364,15 +365,16 @@ defmodule Sidereon.SourceLocalization do
   `Sidereon.SourceLocalization.Options`, and in a keyword list also:
 
     * `:parallel` - locate the events on several threads (default `true`). The rows
-      are the same with `false`. Anything but a boolean is refused with
-      `{:error, {:invalid_option, :parallel}}`. With the struct the default holds.
+      are the same with `false`. `nil` counts as not stated, and anything else but a
+      boolean is refused with `{:error, {:invalid_option, :parallel}}`. With the struct
+      the default holds.
   """
   @spec locate_source_batch([Sensor.t()], [[number()]], number(), keyword() | Options.t()) ::
           {:ok, [{:ok, Solution.t()} | {:error, source_error()}]}
           | {:error, term()}
   @option_keys {[:parallel | @locate_keys], other: true}
-  def locate_source_batch(sensors, events, propagation_speed_m_s, opts \\ [])
-      when is_list(sensors) and is_list(events) do
+  def locate_source_batch(sensors, arrival_times_s, propagation_speed_m_s, opts \\ [])
+      when is_list(sensors) and is_list(arrival_times_s) do
     {parallel, opts} = pop_parallel(opts)
 
     with {:ok, sensor_terms} <- sensor_terms(sensors),
@@ -381,7 +383,7 @@ defmodule Sidereon.SourceLocalization do
       rows =
         NIF.source_localization_locate_batch(
           sensor_terms,
-          Enum.map(events, &times_term/1),
+          events_term(arrival_times_s),
           propagation_speed_m_s / 1.0,
           options_term,
           parallel
@@ -502,6 +504,18 @@ defmodule Sidereon.SourceLocalization do
   defp sensor_term(_sensor), do: {:error, :invalid_sensor}
 
   defp times_term(times) when is_list(times), do: Enum.map(times, &(&1 / 1.0))
+
+  defp events_term(events) do
+    events
+    |> Enum.with_index()
+    |> Enum.map(fn
+      {times, _index} when is_list(times) ->
+        times_term(times)
+
+      {other, index} ->
+        raise ArgumentError, "arrival_times_s has no list of times at index #{index}: #{inspect(other)}"
+    end)
+  end
 
   defp pop_parallel(opts) when is_list(opts), do: Keyword.pop(opts, :parallel, CoreDefaults.get(:batch, :parallel))
   defp pop_parallel(opts), do: {CoreDefaults.get(:batch, :parallel), opts}

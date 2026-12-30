@@ -88,7 +88,7 @@ pub fn source_localization_locate<'a>(
 pub fn source_localization_locate_batch<'a>(
     env: Env<'a>,
     sensors: Vec<SensorTerm>,
-    events: Vec<Vec<f64>>,
+    arrival_times_s: Vec<Vec<f64>>,
     propagation_speed_m_s: f64,
     options: OptionsTerm,
     parallel: bool,
@@ -102,12 +102,12 @@ pub fn source_localization_locate_batch<'a>(
             };
             locate(
                 &decode_sensors(sensors),
-                &events,
+                &arrival_times_s,
                 propagation_speed_m_s,
                 &config,
             )
         }
-        Err(error) => events.iter().map(|_| Err(error.clone())).collect(),
+        Err(error) => arrival_times_s.iter().map(|_| Err(error.clone())).collect(),
     };
     rows.into_iter()
         .map(|row| encode_solution(env, row))
