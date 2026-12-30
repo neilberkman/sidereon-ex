@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.17.0] - 2026-12-30
+
 ### Added
 
 - `Sidereon.SourceLocalization.locate_source_batch/4` locates many events with one sensor
@@ -16,6 +18,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- The engine dependencies are `sidereon` 4.17.0, `sidereon-core` 4.17.0 and
+  `trust-region-least-squares` 0.16.0.
 - `locate_source/4`, `source_dop/3` and `source_crlb/4` of `Sidereon.SourceLocalization` take
   less time, with the same results to the last bit.
 
