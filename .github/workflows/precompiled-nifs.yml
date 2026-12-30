@@ -386,7 +386,11 @@ jobs:
     # :erlang.load_nif/2, so checksummed assets are not evidence of a
     # loadable NIF. Boot each artifact in a stock image via the consumer
     # install path and dispatch one call through it.
-    if: always() && !failure() && !cancelled() && needs.asset-check.outputs.release-tag != ''
+    # A cancelled build job leaves the staging job skipped, and then there are
+    # no archives to load.
+    if: >-
+      always() && !failure() && !cancelled() && needs.asset-check.outputs.release-tag != ''
+      && (needs.publish-release-assets.result == 'success' || needs.asset-check.outputs.should-build != 'true')
     permissions:
       # Reading an authenticated draft asset requires push access even though
       # this job never mutates the release.
@@ -505,7 +509,9 @@ jobs:
     # compile time with a download error, which is a worse experience than
     # compiling from source. Verify the two sets agree before anyone consumes
     # the tag.
-    if: always() && !failure() && !cancelled() && needs.asset-check.outputs.release-tag != ''
+    if: >-
+      always() && !failure() && !cancelled() && needs.asset-check.outputs.release-tag != ''
+      && needs.load-smoke.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       # Draft assets are hidden from a read-only token.
@@ -549,7 +555,9 @@ jobs:
   publish-draft-release:
     name: Publish verified draft release
     needs: [asset-check, load-smoke, checksum-asset-parity]
-    if: startsWith(github.ref, 'refs/tags/') && !failure() && !cancelled()
+    if: >-
+      startsWith(github.ref, 'refs/tags/') && !failure() && !cancelled()
+      && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped')
     runs-on: ubuntu-latest
     permissions:
       contents: write
