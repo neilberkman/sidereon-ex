@@ -294,7 +294,7 @@ lnav.encode	d03c0b9e94b7	full	Sidereon.GNSS.Navigation.LNAV.encode/2
 lnav.words	24c1b09e903a	full	Sidereon.GNSS.Navigation.LNAV.parity/3 Sidereon.GNSS.Navigation.LNAV.parity_valid?/3 Sidereon.GNSS.Navigation.LNAV.subframe_id/1 Sidereon.GNSS.Navigation.LNAV.tow/1	
 localization.accuracy	21ac4409b143	full	Sidereon.SourceLocalization.source_crlb/4 Sidereon.SourceLocalization.source_dop/3	
 localization.initial_guess	e7745e43f202	full	Sidereon.SourceLocalization.chan_ho_initial_guess/4 Sidereon.SourceLocalization.closed_form_initial_guess/4 Sidereon.SourceLocalization.Sensor.new/2	
-localization.locate	6fb42a49932c	full	Sidereon.SourceLocalization.locate_source/4 Sidereon.SourceLocalization.source_crlb/4	
+localization.locate	d2203d5fbe13	full	Sidereon.SourceLocalization.locate_source/4 Sidereon.SourceLocalization.locate_source_batch/4 Sidereon.SourceLocalization.source_crlb/4	
 look_angles.beta	d0fb7f5fe2aa	full	Sidereon.Angles.beta_angle/2 Sidereon.Angles.beta_angle_from_state/3	
 look_angles.earth_radius	db3737762962	full	Sidereon.Angles.earth_angular_radius/1	
 look_angles.phase	38dc8f0ab1e4	full	Sidereon.Angles.phase_angle/3	
