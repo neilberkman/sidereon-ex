@@ -14,6 +14,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   for bit, in the order of the events. An event that cannot be solved has its error in its
   own row.
 
+### Changed
+
+- `locate_source/4`, `source_dop/3` and `source_crlb/4` of `Sidereon.SourceLocalization` take
+  less time, with the same results to the last bit.
+
 ### Fixed
 
 - An integer that the engine holds in 8 or 16 bits is refused when it does not fit. It was
