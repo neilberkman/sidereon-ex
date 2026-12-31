@@ -332,7 +332,8 @@ defmodule Sidereon.GNSS.Attitude do
   Evaluate the yaw law along an orbit at TDB seconds past J2000.
 
   The body and Sun-fixed axes are in GCRF. The law can request samples at
-  neighbouring times, which must also be inside the trajectory coverage.
+  neighbouring times, which must also be inside the trajectory coverage. `:dyb` is `nil`
+  only where the Sun is exactly along the radial direction.
   """
   @spec gnss_attitude(GnssAttitudeLaw.t(), OrbitAttitudeTrajectory.t(), number()) ::
           {:ok, GnssAttitude.t()} | {:error, GnssAttitudeError.t()}
@@ -639,7 +640,12 @@ defmodule Sidereon.GNSS.Attitude do
     |> decode(NominalYaw)
   end
 
-  @doc "Evaluate Sun-fixed DYB axes from geocentric inertial positions in metres."
+  @doc """
+  Evaluate Sun-fixed DYB axes from geocentric inertial positions in metres.
+
+  The axes are orthonormal and defined for every Sun that is not exactly along the radial
+  direction.
+  """
   @spec dyb_axes(vector(), vector()) :: {:ok, DybAxes.t()} | {:error, GnssAttitudeError.t()}
   def dyb_axes(position_m, sun_position_m) do
     NIF.attitude_dyb_axes(vector(position_m), vector(sun_position_m)) |> decode(DybAxes)

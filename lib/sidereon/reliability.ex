@@ -239,6 +239,9 @@ defmodule Sidereon.Reliability do
 
   @doc """
   Compute reliability from caller-supplied range design rows.
+
+  Returns `{:error, :invalid_reliability_parameter}` where a bias, an external effect or a
+  bias-to-noise ratio is beyond the range of a double.
   """
   @spec reliability_design([RangeReliabilityRow.t()], ReliabilityOptions.t() | keyword()) ::
           {:ok, ReliabilityReport.t()} | {:error, reliability_error()}
@@ -264,7 +267,9 @@ defmodule Sidereon.Reliability do
   non-positive or non-finite elevation, no matching ISM entry, effective range
   sigmas outside `[1.0e-30, 1.0e30]` meters, or `effective_sigma_acc_m`
   exceeding `effective_sigma_int_m`. Nominal biases, fault probabilities, and
-  integrity allocations are not checked by this pre-data design call.
+  integrity allocations are not checked by this pre-data design call. A bias, an external
+  effect or a bias-to-noise ratio beyond the range of a double returns
+  `{:error, :invalid_allocation}`, as invalid options do.
   """
   @spec reliability_araim(ARAIM.Geometry.t(), ARAIM.Ism.t(), ReliabilityOptions.t() | keyword()) ::
           {:ok, ReliabilityReport.t()} | {:error, reliability_error()}

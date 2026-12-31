@@ -169,6 +169,11 @@ defmodule Sidereon.GNSS.SBAS do
     @doc """
     Build an SBAS ionospheric grid from IGP records and an IODI byte (`0..255`).
 
+    For the interpolation the records are the points of the IGP mask. A grid made from the
+    points of another one does not know that grid's points that are not monitored or "do not
+    use", so it can give a delay and a variance where the other gives none. Of several
+    records for one point the first is taken.
+
     Options:
       * `:variance_model` - `:do229` (default) or `:rtklib_age_scaled`.
     """
@@ -235,9 +240,12 @@ defmodule Sidereon.GNSS.SBAS do
 
     @doc """
     The variance in m² of the vertical delay at a pierce point, from the GIVE variances of
-    the points around it.
+    the grid points that ICAO Annex 10 (Volume I, Appendix B, 3.5.5.5.4) and DO-229 select
+    from the IGP mask. `slant_delay_m/5` takes the same points and weights.
 
-    `{:ok, nil}` without covering points or where one of them has no variance.
+    `{:ok, nil}` where no points are selected, where a selected point is "do not use" or had
+    no delay so far, where a selected point is not monitored and the other three cannot be
+    used, and where a point that is used has no GIVE variance.
     """
     @spec variance_at_ipp(t(), number(), number()) :: {:ok, float() | nil} | {:error, term()}
     def variance_at_ipp(%__MODULE__{handle: handle}, latitude_deg, longitude_deg) do
@@ -268,10 +276,16 @@ defmodule Sidereon.GNSS.SBAS do
     Slant ionospheric delay in metres at `receiver_deg = {lat_deg, lon_deg, height_m}`,
     `elevation_deg`, `azimuth_deg`, scaled to `frequency_hz`.
 
-    `{:ok, nil}` without covering grid points, for a receiver at or above the
-    ionospheric shell, for a line of sight that does not cross the shell ahead of the
-    receiver, for a frequency that is not positive, or where the delay is beyond the
-    range of a double.
+    The grid points are those that ICAO Annex 10 (Volume I, Appendix B, 3.5.5.5.4) and
+    DO-229 select from the IGP mask, and not always those of RTKLIB `sbsioncorr`. The
+    variances of the grid and `Sidereon.GNSS.SBAS.SbasErrorModel.from_store/6` take the
+    same points and weights.
+
+    `{:ok, nil}` where no points are selected, where a selected point is "do not use" or had
+    no delay so far, where a selected point is not monitored and the other three cannot be
+    used, for a receiver at or above the ionospheric shell, for a line of sight that does
+    not cross the shell ahead of the receiver, for a frequency that is not positive, or
+    where the delay is beyond the range of a double.
     """
     @spec slant_delay_m(t(), {number(), number(), number()}, number(), number(), number()) ::
             {:ok, float() | nil} | {:error, term()}
@@ -291,6 +305,12 @@ defmodule Sidereon.GNSS.SBAS do
     @doc """
     Slant ionospheric delay variance in m² at `epoch` (J2000 seconds or civil
     epoch), using the grid's configured variance model.
+
+    The grid points and weights are those of `slant_delay_m/5`. `{:ok, nil}` where
+    `slant_delay_m/5` gives no delay for another reason than its size, where a point that is
+    used has no GIVE variance, or where the variance is beyond the range of a double. With
+    `:rtklib_age_scaled` a point without a GIVE variance adds nothing instead. `:do229`, the
+    default, does not depend on the epoch.
     """
     @spec slant_variance_m2(
             t(),
@@ -315,7 +335,12 @@ defmodule Sidereon.GNSS.SBAS do
     end
 
     @doc """
-    RTCA DO-229D slant ionospheric delay variance in m² independent of grid age.
+    RTCA DO-229D slant ionospheric delay variance in m² independent of grid age and of the
+    variance model of the grid.
+
+    The grid points and weights are those of `slant_delay_m/5`. `{:ok, nil}` where
+    `slant_delay_m/5` gives no delay for another reason than its size, where a point that is
+    used has no GIVE variance, or where the variance is beyond the range of a double.
     """
     @spec slant_variance_do229_m2(t(), {number(), number(), number()}, number(), number(), number()) ::
             {:ok, float() | nil} | {:error, term()}
@@ -335,6 +360,9 @@ defmodule Sidereon.GNSS.SBAS do
     @doc """
     Slant ionospheric delay variance in m² under an explicit variance `model`
     (`:rtklib_age_scaled` or `:do229`).
+
+    The grid points, the weights and the cases without a variance are those of
+    `slant_variance_m2/6`.
     """
     @spec slant_variance_m2_with_model(
             t(),
@@ -822,7 +850,34 @@ defmodule Sidereon.GNSS.SBAS do
 
   defmodule DegradationParams do
     @moduledoc """
-    Supplied SBAS degradation terms for protection-level error modeling.
+    Degradation terms of DO-229 for the SBAS error model, which the caller supplies. They
+    are not derived from the correction store.
+
+    `:eps_fc_m` follows from message type 7, the other `eps` terms from type 10,
+    `:delta_udre` from type 27 or 28, and `:rss_udre` from type 10. The sigma of the fast
+    and long-term corrections is
+    `delta_udre * sigma_udre + eps_fc_m + eps_rrc_m + eps_ltc_m + eps_er_m` with `:rss_udre`
+    false, and the root sum square of the same five terms with it true.
+
+    `new/0` is the case without degradation parameters, 8 m on the UDRE sigma; `none/0`
+    states that every term is zero.
+
+    `:delta_udre` has to be positive, the other terms non-negative, all finite.
+    `Sidereon.GNSS.SBAS.sigma_flt_m/2` and
+    `Sidereon.GNSS.SBAS.SbasErrorModel.from_store/6` return
+    `{:error, {:invalid_field, :degradation}}` for other terms.
+
+    Fields:
+
+      * `:delta_udre` - factor of the UDRE sigma from message type 27 or 28, 1 without
+        either message.
+      * `:eps_fc_m`, `:eps_rrc_m`, `:eps_ltc_m`, `:eps_er_m` - degradation terms of the
+        fast, range-rate and long-term corrections and for en-route flight, in metres.
+      * `:eps_iono_m` - ionospheric degradation term in metres. It is added to the GIVE
+        sigma of each grid point before the interpolation and the obliquity factor, as
+        DO-229 does with `RSS_iono` 0; with `RSS_iono` 1 the result is an upper bound.
+      * `:rss_udre` - true when the UDRE sigma and its degradation terms are combined by
+        root sum square, false when they are added.
     """
 
     use Sidereon.Validation.OptionKeys
@@ -841,12 +896,22 @@ defmodule Sidereon.GNSS.SBAS do
           }
 
     @doc """
-    Build SBAS degradation parameters from options.
+    Build SBAS degradation parameters from options, the fields of this struct.
+
+    An omitted option has the default, the case in which the degradation parameters are not
+    applied: 8 m are added to the UDRE sigma, as ICAO Annex 10 (Volume I, Appendix B,
+    3.5.5.6.2) does for a receiver that applies the corrections without them. `:eps_fc_m` is
+    8, the other terms are zero, `:delta_udre` is 1 and `:rss_udre` false.
+
+    A caller who computes the terms sets all of them, `:eps_fc_m` too. The 8 m stand in
+    `:eps_fc_m` and are used with `:rss_udre` true as well, as one term of the root sum
+    square, which the Annex does not provide for. If you set `:rss_udre` or any term, set
+    `:eps_fc_m` as well.
     """
     @spec new(keyword()) :: t()
     @option_keys {[:delta_udre, :eps_er_m, :eps_fc_m, :eps_iono_m, :eps_ltc_m, :eps_rrc_m, :rss_udre], raise: true}
     def new(opts \\ []) when is_list(opts) do
-      defaults = none()
+      defaults = of_nif_tuple(NIF.sbas_pl_degradation_default())
 
       %__MODULE__{
         delta_udre: Keyword.get(opts, :delta_udre, defaults.delta_udre) / 1.0,
@@ -860,13 +925,14 @@ defmodule Sidereon.GNSS.SBAS do
     end
 
     @doc """
-    Return the core no-degradation parameters.
+    Every term zero and `:delta_udre` 1: the explicit statement that the caller knows the
+    terms, and that they are zero. Without any knowledge of the terms take `new/0`, which
+    adds 8 m.
     """
     @spec none() :: t()
-    def none do
-      {delta_udre, eps_fc_m, eps_rrc_m, eps_ltc_m, eps_er_m, eps_iono_m, rss_udre} =
-        NIF.sbas_pl_degradation_none()
+    def none, do: of_nif_tuple(NIF.sbas_pl_degradation_none())
 
+    defp of_nif_tuple({delta_udre, eps_fc_m, eps_rrc_m, eps_ltc_m, eps_er_m, eps_iono_m, rss_udre}) do
       %__MODULE__{
         delta_udre: delta_udre,
         eps_fc_m: eps_fc_m,
@@ -879,17 +945,25 @@ defmodule Sidereon.GNSS.SBAS do
     end
 
     @doc false
-    @spec to_nif_tuple(t()) :: tuple()
-    def to_nif_tuple(%__MODULE__{} = params) do
-      {
+    @spec to_nif_tuple(t()) :: {:ok, tuple()} | {:error, {:invalid_field, :degradation}}
+    def to_nif_tuple(%__MODULE__{rss_udre: rss_udre} = params) do
+      terms = [
         params.delta_udre,
         params.eps_fc_m,
         params.eps_rrc_m,
         params.eps_ltc_m,
         params.eps_er_m,
-        params.eps_iono_m,
-        params.rss_udre
-      }
+        params.eps_iono_m
+      ]
+
+      with true <- is_boolean(rss_udre),
+           {:ok, terms} <- Numbers.finite_float_list(terms),
+           tuple = List.to_tuple(terms ++ [rss_udre]),
+           true <- NIF.sbas_pl_degradation_is_valid(tuple) do
+        {:ok, tuple}
+      else
+        _invalid -> {:error, {:invalid_field, :degradation}}
+      end
     end
   end
 
@@ -918,6 +992,20 @@ defmodule Sidereon.GNSS.SBAS do
 
     @doc """
     Build an SBAS error model from a decoded SBAS correction store.
+
+    The ionospheric sigma comes from the grid points and weights of
+    `Sidereon.GNSS.SBAS.IonoGrid.slant_delay_m/5`, with `:eps_iono_m` added to the GIVE
+    sigma of each point first, times the obliquity factor at the height of the receiver.
+    That of a GLONASS satellite is multiplied by 1.0384, the squared ratio of the highest
+    GLONASS L1 carrier, 1605.375 MHz, to that of GPS, since the store does not hold the
+    channel.
+
+    `{:error, :invalid_error_model}` when a satellite has no fresh fast correction, is not
+    monitored or not to be used, or has no GIVE variance at its pierce point, for example
+    where a selected grid point is "do not use".
+
+    Without `degradation` it is `Sidereon.GNSS.SBAS.DegradationParams.new/0`, which adds 8 m
+    to the UDRE sigma. Invalid terms return `{:error, {:invalid_field, :degradation}}`.
     """
     @spec from_store(
             SBAS.t(),
@@ -933,9 +1021,10 @@ defmodule Sidereon.GNSS.SBAS do
           %ProtectionGeometry{} = geometry,
           %AirborneModel{} = airborne,
           epoch,
-          %DegradationParams{} = degradation
+          %DegradationParams{} = degradation \\ DegradationParams.new()
         ) do
-      with {:ok, {rows, receiver, clock_systems}} <- ProtectionGeometry.to_nif_terms(geometry),
+      with {:ok, degradation} <- DegradationParams.to_nif_tuple(degradation),
+           {:ok, {rows, receiver, clock_systems}} <- ProtectionGeometry.to_nif_terms(geometry),
            {:ok, epoch_j2000_s} <- epoch_seconds(epoch) do
         case NIF.sbas_pl_error_model_from_store(
                handle,
@@ -945,7 +1034,7 @@ defmodule Sidereon.GNSS.SBAS do
                clock_systems,
                AirborneModel.to_nif_term(airborne),
                epoch_j2000_s,
-               DegradationParams.to_nif_tuple(degradation)
+               degradation
              ) do
           {:ok, terms} -> {:ok, new(Enum.map(terms, &sis_error/1))}
           {:error, _reason} = err -> err
@@ -1423,20 +1512,32 @@ defmodule Sidereon.GNSS.SBAS do
 
   @doc """
   The error of the fast and long-term corrections in metres, one sigma, for a UDREI and the
-  degradation parameters.
+  degradation parameters, combined as `Sidereon.GNSS.SBAS.DegradationParams` says.
 
-  `nil` for a UDREI of 14 and 15, which has no variance, and for parameters that are
-  negative or not finite.
+  Without `degradation` it is `Sidereon.GNSS.SBAS.DegradationParams.new/0`, which adds 8 m.
+
+  `nil` for a UDREI without a variance: 14, not monitored, and 15, do not use.
+  `{:error, {:invalid_field, :degradation}}` for invalid terms, whatever the UDREI:
+  `:delta_udre` has to be positive, the other terms non-negative, all finite.
+  `{:error, :numerical_failure}` where the sigma is beyond the range of a double.
   """
-  @spec sigma_flt_m(0..15, DegradationParams.t()) :: float() | nil
-  def sigma_flt_m(udrei, %DegradationParams{} = degradation) do
-    case Numbers.integer(udrei, :u8) do
-      {:ok, udrei} -> NIF.sbas_pl_sigma_flt_m(udrei, DegradationParams.to_nif_tuple(degradation))
-      {:error, _reason} -> nil
+  @spec sigma_flt_m(0..15, DegradationParams.t()) ::
+          float() | nil | {:error, {:invalid_field, :degradation} | :numerical_failure}
+  def sigma_flt_m(udrei, %DegradationParams{} = degradation \\ DegradationParams.new()) do
+    with {:ok, terms} <- DegradationParams.to_nif_tuple(degradation) do
+      if udre_variance_m2_for_udrei(udrei) do
+        {:ok, udrei} = Numbers.integer(udrei, :u8)
+        NIF.sbas_pl_sigma_flt_m(udrei, terms) || {:error, :numerical_failure}
+      end
     end
   end
 
-  @doc "The error of the troposphere correction at an elevation in metres, one sigma (DO-229)."
+  @doc """
+  The error of the troposphere correction at an elevation in metres, one sigma (DO-229).
+
+  The mapping function is stated for elevations of 5 degrees and more; a lower one is not
+  refused, but its sigma is outside the range of the model.
+  """
   @spec sigma_tropo_m(number()) :: float() | nil
   def sigma_tropo_m(elevation_rad), do: of_elevation(elevation_rad, &NIF.sbas_pl_sigma_tropo_m/1)
 

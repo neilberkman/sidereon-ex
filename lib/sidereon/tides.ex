@@ -202,7 +202,12 @@ defmodule Sidereon.Tides do
           StationDisplacement.t()
           | {:error, {:station_tide, station_tide_error()} | term()}
 
-  @doc "Evaluate station displacement from ECEF or WGS84 geodetic coordinates."
+  @doc """
+  Evaluate station displacement from ECEF or WGS84 geodetic coordinates.
+
+  Input that is refused returns `{:error, {:station_tide, fields}}`. A sum of the tides beyond
+  the range of a double has `variant: "invalid_input"` and `field: "displacement"`.
+  """
   @spec station_displacement(map(), map(), keyword() | map()) ::
           {:ok, StationDisplacement.t()} | {:error, term()}
   @option_keys {@displacement_keys, other: true}

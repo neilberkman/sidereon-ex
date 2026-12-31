@@ -1,5 +1,5 @@
 {
-  "source": "sidereon-core 4.7.0 4.7 positioning, broadcast, SBAS, ILS, RTK, and IONEX height additions; values from the made-up files: 4.16.0",
+  "source": "sidereon-core 4.7.0 4.7 positioning, broadcast, SBAS, ILS, RTK, and IONEX height additions; values from the made-up files: 4.16.0; uncovered_do229: the version after 4.17.0",
   "broadcast_selection_policy": {
     "nav_fixture": "nav/ESBC00DNK_R_20201770000_01D_MN.rnx",
     "satellite_id": "G01",
@@ -641,6 +641,7 @@
       "used_sats": [
         "G05",
         "G09",
+        "G13",
         "G15",
         "G18",
         "G28"
@@ -659,10 +660,6 @@
           "LowElevation"
         ],
         [
-          "G13",
-          "SbasIonoUncovered"
-        ],
-        [
           "G21",
           "LowElevation"
         ],
@@ -676,9 +673,9 @@
         ]
       ],
       "position_m": [
-        "0x414b544eb93ec27f",
-        "0x412040dd0ab0850f",
-        "0x4153f61f0a913f94"
+        "0x414b544ee051babc",
+        "0x412040dcf6ff70d0",
+        "0x4153f61f33d3a3a4"
       ]
     },
     "from_store": {
