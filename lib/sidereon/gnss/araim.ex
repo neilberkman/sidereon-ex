@@ -332,6 +332,9 @@ defmodule Sidereon.GNSS.ARAIM do
     @doc """
     Construct the ADD v3.0 dual-frequency model at an elevation in radians.
     Unsupported systems return `{:error, {:unsupported_constellation, letter}}`.
+
+    `{:error, :invalid_ism}` for range errors or a bias outside `[0, 1.0e30]` m, a `p_sat`
+    that is neither 0 nor in `[1.0e-100, 1)`, and an elevation outside 5 to 90 degrees.
     """
     @spec add_v3_0(atom() | String.t(), number(), number(), number(), number(), number()) ::
             {:ok, t()} | {:error, term()}

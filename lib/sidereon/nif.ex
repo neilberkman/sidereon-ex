@@ -1561,7 +1561,9 @@ defmodule Sidereon.NIF do
 
   def sbas_pl_airborne_aad_a, do: :erlang.nif_error(:nif_not_loaded)
 
+  def sbas_pl_degradation_default, do: :erlang.nif_error(:nif_not_loaded)
   def sbas_pl_degradation_none, do: :erlang.nif_error(:nif_not_loaded)
+  def sbas_pl_degradation_is_valid(_degradation), do: :erlang.nif_error(:nif_not_loaded)
 
   def sbas_pl_protection_levels(_rows, _receiver, _clock_systems, _error_rows, _k),
     do: :erlang.nif_error(:nif_not_loaded)

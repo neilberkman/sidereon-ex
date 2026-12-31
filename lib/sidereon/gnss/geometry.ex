@@ -711,6 +711,9 @@ defmodule Sidereon.GNSS.Geometry do
   @doc """
   Compute single-clock ENU dilution of precision using RTKLIB's scaled-pivot LU
   over `{azimuth_rad, elevation_rad}` pairs in observation order.
+
+  Every DOP is zero when fewer than four satellites pass the elevation mask, when the normal
+  matrix is singular, and when a DOP is beyond the range of a double.
   """
   @spec dop_rtklib([{number(), number()} | [number()]], number()) ::
           %{gdop: float(), pdop: float(), hdop: float(), vdop: float(), tdop: float()}

@@ -1267,6 +1267,12 @@ fn sbas_udre_variance_m2_for_udrei(Int(udrei): Int<u8>) -> Option<f64> {
     udre_variance_m2_for_udrei(udrei)
 }
 
+/// Whether the terms are inside the domain of the error model.
+#[rustler::nif]
+fn sbas_pl_degradation_is_valid(degradation: SbasPlDegradationTerm) -> bool {
+    sbas_pl_degradation(degradation).is_valid()
+}
+
 /// The error of the fast and long-term corrections with a UDREI, one sigma in metres.
 #[rustler::nif]
 fn sbas_pl_sigma_flt_m(Int(udrei): Int<u8>, degradation: SbasPlDegradationTerm) -> Option<f64> {
@@ -1475,6 +1481,11 @@ fn sbas_pl_k_en_route_npa() -> SbasPlKTerm {
 #[rustler::nif]
 fn sbas_pl_airborne_aad_a() -> SbasPlAirborneTerm {
     AirborneModel::aad_a().sigma_noise_divergence_m
+}
+
+#[rustler::nif]
+fn sbas_pl_degradation_default() -> SbasPlDegradationTerm {
+    sbas_pl_degradation_term(DegradationParams::default())
 }
 
 #[rustler::nif]
