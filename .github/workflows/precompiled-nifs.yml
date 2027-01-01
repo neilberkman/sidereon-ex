@@ -321,18 +321,31 @@ jobs:
     name: Stage draft release assets and checksums
     needs: [asset-check, packaged-source-build, gate, precompile]
     runs-on: ubuntu-22.04
-    if: needs.asset-check.outputs.should-build == 'true'
+    # The checksum commit reuses all nine archives. Only precompile may be
+    # skipped in that case. Both passes require the full validation suite.
+    if: >-
+      !cancelled() && !failure()
+      && needs.asset-check.result == 'success' && needs.packaged-source-build.result == 'success'
+      && needs.gate.result == 'success'
+      && ((needs.asset-check.outputs.should-build == 'true' && needs.precompile.result == 'success')
+          || (needs.asset-check.outputs.should-build == 'false' && needs.precompile.result == 'skipped'))
     permissions:
       actions: read
       contents: write
 
     steps:
+      - name: Reuse the nine archives matched by the asset check
+        if: needs.asset-check.outputs.should-build == 'false'
+        run: echo "The draft already has all nine archives for these sources."
+
       - name: Download all artifacts
+        if: needs.asset-check.outputs.should-build == 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: artifacts
 
       - name: Attach archives to GitHub release
+        if: needs.asset-check.outputs.should-build == 'true'
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           tag_name: ${{ needs.asset-check.outputs.release-tag }}
@@ -341,6 +354,7 @@ jobs:
           files: artifacts/**/*.tar.gz
 
       - name: Record checksums from the uploaded archives
+        if: needs.asset-check.outputs.should-build == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -371,6 +385,7 @@ jobs:
           printf '}\n' >> "$checksum_file"
 
       - name: Upload checksum file for the release commit
+        if: needs.asset-check.outputs.should-build == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ needs.asset-check.outputs.release-tag }}-checksum
@@ -378,7 +393,7 @@ jobs:
 
   load-smoke:
     name: Load smoke / ${{ matrix.target }}${{ matrix.variant && format(' ({0})', matrix.variant) || '' }}
-    needs: [asset-check, packaged-source-build, gate, publish-release-assets]
+    needs: [asset-check, publish-release-assets]
     # Runs while a release branch stages draft assets and again on the final
     # tag, when builds are skipped: an artifact
     # with the wrong linkage (static crt on musl, too-new glibc floor on the
@@ -386,11 +401,10 @@ jobs:
     # :erlang.load_nif/2, so checksummed assets are not evidence of a
     # loadable NIF. Boot each artifact in a stock image via the consumer
     # install path and dispatch one call through it.
-    # A cancelled build job leaves the staging job skipped, and then there are
-    # no archives to load.
     if: >-
-      always() && !failure() && !cancelled() && needs.asset-check.outputs.release-tag != ''
-      && (needs.publish-release-assets.result == 'success' || needs.asset-check.outputs.should-build != 'true')
+      !cancelled() && !failure() && needs.asset-check.result == 'success'
+      && needs.asset-check.outputs.release-tag != ''
+      && needs.publish-release-assets.result == 'success'
     permissions:
       # Reading an authenticated draft asset requires push access even though
       # this job never mutates the release.
@@ -502,7 +516,7 @@ jobs:
             "${{ matrix.image }}" \
             sh /smoke.sh
 
-  checksum-asset-parity:
+  verify-checksums:
     name: Checksum / asset parity
     needs: [asset-check, load-smoke]
     # A checksum entry with no matching release asset fails at the *user's*
@@ -510,7 +524,8 @@ jobs:
     # compiling from source. Verify the two sets agree before anyone consumes
     # the tag.
     if: >-
-      always() && !failure() && !cancelled() && needs.asset-check.outputs.release-tag != ''
+      !cancelled() && !failure() && needs.asset-check.result == 'success'
+      && needs.asset-check.outputs.release-tag != ''
       && needs.load-smoke.result == 'success'
     runs-on: ubuntu-latest
     permissions:
@@ -554,10 +569,11 @@ jobs:
 
   publish-draft-release:
     name: Publish verified draft release
-    needs: [asset-check, load-smoke, checksum-asset-parity]
+    needs: [asset-check, load-smoke, verify-checksums]
     if: >-
       startsWith(github.ref, 'refs/tags/') && !failure() && !cancelled()
-      && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped')
+      && needs.asset-check.result == 'success' && needs.load-smoke.result == 'success'
+      && needs.verify-checksums.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
