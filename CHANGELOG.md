@@ -8,13 +8,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- On arm64, precompiled NIF downloads fall from 18.71 to 16.43 MB on Linux with glibc,
+- On arm64, precompiled NIF downloads fall from 18.69 to 16.43 MB on Linux with glibc,
   from 17.39 to 16.02 MB on macOS and from about 18.7 to 16.4 MB on Linux with musl.
   On x86-64, downloads fall from about 19.9 to 18.4 MB on Linux with glibc, from about
   19.3 to 18.0 MB on macOS and from about 20.5 to 18.5 MB on Linux with musl.
-  Windows and portable Linux downloads are unchanged. Operating system crash reports
-  no longer name internal native functions. Elixir errors and stack traces are unchanged,
-  including those from native panics.
+  Windows and portable Linux downloads are unchanged. With the smaller files, operating
+  system crash reports no longer name internal native functions. Elixir errors and stack
+  traces are unchanged, including those from native panics.
 - `Sidereon.GNSS.SBAS.DegradationParams.new/1` without options is the case in which the
   degradation parameters are not applied: `:eps_fc_m` is 8, where it was 0. ICAO Annex 10
   (Volume I, Appendix B, 3.5.5.6.2) adds 8 m to the UDRE sigma for a receiver that applies

@@ -52,6 +52,12 @@ defmodule Sidereon.GNSS.DownloadDeadlineTest do
     refute_received _
   end
 
+  test "a limit below one second sets the end of the download" do
+    before = System.monotonic_time(:millisecond)
+    assert {:ok, opts} = DownloadPolicy.begin(total_timeout_s: 0.3)
+    assert opts[:download_end_ms] in (before + 300)..(System.monotonic_time(:millisecond) + 300)
+  end
+
   test "a time longer than a wait of the runtime is cut to it" do
     for seconds <- [5_000_000, 5.0e6, 1.0e308] do
       assert {:ok, opts} = DownloadPolicy.begin(total_timeout_s: seconds, timeout_s: seconds)
