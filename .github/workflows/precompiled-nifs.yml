@@ -566,20 +566,7 @@ jobs:
             exit 0
           fi
 
-          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
-            jq -r --arg tag "$REF_NAME" \
-              '.[] | select(.tag_name == $tag) | .assets[] | "\(.name) \(.digest)"' |
-            sort > /tmp/assets.txt
-          sed -En 's/^[[:space:]]*"([^"]+\.tar\.gz)"[[:space:]]*=>[[:space:]]*"(sha256:[[:xdigit:]]{64})",?[[:space:]]*$/\1 \2/p' \
-            checksum-Elixir.Sidereon.NIF.exs | sort > /tmp/checksums.txt
-
-          echo "assets:    $(wc -l < /tmp/assets.txt)"
-          echo "checksums: $(wc -l < /tmp/checksums.txt)"
-
-          if ! diff -u /tmp/checksums.txt /tmp/assets.txt; then
-            echo "::error::checksum file and staged archives disagree" >&2
-            exit 1
-          fi
+          bash .github/scripts/verify-release-archives.sh "$REF_NAME"
 
   publish-draft-release:
     name: Publish verified draft release
@@ -605,6 +592,8 @@ jobs:
             echo "Draft archives are ready for the checksum commit."
             exit 0
           fi
+          # A retry can run this job alone, so check the archives here as well.
+          bash .github/scripts/verify-release-archives.sh "$REF_NAME"
           release_json="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100")"
           release_id="$(
             jq -er --arg tag "$REF_NAME" '
