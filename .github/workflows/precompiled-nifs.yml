@@ -255,7 +255,21 @@ jobs:
           test -f third_party_source/sidereon-core/igs_erp/zonal_tides.rs
           test -f third_party_source/sidereon-core/rtk_filter/relpos_tide.rs
           rm -f "$final_lib" "$archive"
-          cp "$source_lib" "$final_lib"
+          # Strip the linked file so the code and constants stay byte-for-byte
+          # identical. Windows and portable Linux already omit local symbols.
+          if [[ "$target" == *-pc-windows-* || "$variant_suffix" == --portable ]]; then
+            cp "$source_lib" "$final_lib"
+          else
+            strip_flag=--strip-all
+            if [[ "$target" == *-apple-darwin ]]; then
+              strip_flag=--discard-all
+            fi
+            # The host object copier also accepts both Linux architectures.
+            toolchain="$(rustup show active-toolchain | cut -d' ' -f1)"
+            objcopy="$(rustc --print target-libdir)/../bin/rust-objcopy"
+            rustup run "$toolchain" "$objcopy" "$strip_flag" "$source_lib" "$final_lib"
+          fi
+          bash .github/scripts/check-nif-symbols.sh "$target" "$final_lib"
           tar -czf "$archive" \
             "$final_lib" \
             LICENSE \
