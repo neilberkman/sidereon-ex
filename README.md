@@ -1,6 +1,6 @@
 # sidereon
 
-[![Hex.pm](https://img.shields.io/badge/hex-v4.17.0-blue.svg)](https://hex.pm/packages/sidereon)
+[![Hex.pm](https://img.shields.io/badge/hex-v4.18.0-blue.svg)](https://hex.pm/packages/sidereon)
 [![HexDocs](https://img.shields.io/badge/hex-docs-blue.svg)](https://hexdocs.pm/sidereon)
 [![Run in Livebook](https://livebook.dev/badge/v1/blue.svg)](https://livebook.dev/run?url=https://github.com/neilberkman/sidereon-ex/blob/main/sidereon.livemd)
 
@@ -15,7 +15,7 @@ dependency downloads a prebuilt binary for your platform, so there is no Rust
 toolchain to install and nothing to compile. You write ordinary Elixir, with
 plain `DateTime` and map structures in and typed structs out.
 
-This release uses `sidereon` 4.17.0 and `sidereon-core` 4.17.0 from crates.io.
+This release uses `sidereon` 4.18.0 and `sidereon-core` 4.18.0 from crates.io.
 
 The engine is reference-validated. The SGP4 propagator is a port of David
 Vallado's reference implementation, bit-exact to it; frames and time are checked
@@ -27,7 +27,7 @@ Add `:sidereon` to your dependencies in `mix.exs`:
 
 ```elixir
 def deps do
-  [{:sidereon, "~> 4.17"}]
+  [{:sidereon, "~> 4.18"}]
 end
 ```
 
@@ -45,7 +45,7 @@ optional Rustler dependency in the consuming application:
 ```elixir
 def deps do
   [
-    {:sidereon, "~> 4.17"},
+    {:sidereon, "~> 4.18"},
     {:rustler, ">= 0.0.0", optional: true}
   ]
 end
@@ -73,7 +73,7 @@ source on a host matching the target:
 ```elixir
 def deps do
   [
-    {:sidereon, "~> 4.17"},
+    {:sidereon, "~> 4.18"},
     {:rustler, ">= 0.0.0", optional: true}
   ]
 end

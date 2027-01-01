@@ -1,6 +1,6 @@
 [package]
 name = "sidereon_nif"
-version = "4.17.0"
+version = "4.18.0"
 authors = []
 edition = "2021"
 
@@ -15,9 +15,9 @@ rustler = "0.37.3"
 chrono = "0.4"
 # A number in a JSON text is read as the float nearest to it.
 serde_json = { version = "1", features = ["float_roundtrip"] }
-sidereon-core = { version = "=4.17.0", features = ["mmap"] }
-sidereon = "=4.17.0"
-trust-region-least-squares = "=0.16.0"
+sidereon-core = { version = "=4.18.0", features = ["mmap"] }
+sidereon = "=4.18.0"
+trust-region-least-squares = "=0.16.1"
 # Same major.minor as sidereon-core so the shared `DMatrix`/`DVector` types
 # unify across crates for the covariance/least-squares marshalling.
 nalgebra = "0.33"
