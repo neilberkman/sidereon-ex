@@ -6,8 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.18.0] - 2026-12-31
+
 ### Changed
 
+- The engine dependencies are `sidereon` 4.18.0, `sidereon-core` 4.18.0 and
+  `trust-region-least-squares` 0.16.1.
 - On arm64, precompiled NIF downloads fall from 18.69 to 16.43 MB on Linux with glibc,
   from 17.39 to 16.02 MB on macOS and from about 18.7 to 16.4 MB on Linux with musl.
   On x86-64, downloads fall from about 19.9 to 18.4 MB on Linux with glibc, from about
