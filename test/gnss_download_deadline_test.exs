@@ -34,7 +34,7 @@ defmodule Sidereon.GNSS.DownloadDeadlineTest do
   test "a transfer ends at the end of the download, and its process with it" do
     Process.flag(:trap_exit, true)
     parent = self()
-    {:ok, opts} = DownloadPolicy.begin(total_timeout_s: 0.1)
+    {:ok, opts} = DownloadPolicy.begin(total_timeout_s: 1)
 
     assert DownloadPolicy.transfer(opts, fn ->
              send(parent, {:pid, self()})
@@ -73,9 +73,9 @@ defmodule Sidereon.GNSS.DownloadDeadlineTest do
 
     url = "ftp://igs.gnsswhu.cn/pub/gps/products/mgex/2430/WUM0MGXNRT_20262150500_02D_05M_ORB.SP3.gz"
     started = System.monotonic_time(:millisecond)
-    assert {:ok, opts} = DownloadPolicy.begin(total_timeout_s: 0.3)
+    assert {:ok, opts} = DownloadPolicy.begin(total_timeout_s: 1)
     assert {:error, {:network, {:ftp, :timeout}} = reason} = Data.ftp_fetch(url, opts)
-    assert (System.monotonic_time(:millisecond) - started) in 300..5000
+    assert (System.monotonic_time(:millisecond) - started) in 1000..5000
     assert %{type: "transport_failure", detail: "timeout"} = Distribution.describe_failure(reason)
   end
 
@@ -84,11 +84,11 @@ defmodule Sidereon.GNSS.DownloadDeadlineTest do
 
     client = fn _url, opts ->
       send(parent, {:asked, opts})
-      Process.sleep(60)
+      Process.sleep(1200)
       {:ok, 503, [], ""}
     end
 
-    opts = [cache_dir: context.tmp_dir, http_client: client, retries: 3, backoff_s: 0, total_timeout_s: 0.05]
+    opts = [cache_dir: context.tmp_dir, http_client: client, retries: 3, backoff_s: 0, total_timeout_s: 1]
     assert {:error, {:network, :total_timeout} = reason} = Data.fetch(context.product, opts)
     assert %{type: "transport_failure", detail: "timeout"} = Distribution.describe_failure(reason)
     assert_received {:asked, seen}
@@ -128,10 +128,11 @@ defmodule Sidereon.GNSS.DownloadDeadlineTest do
   end
 
   test "no wait remains once its end reaches the end of the download" do
-    {:ok, opts} = DownloadPolicy.begin(total_timeout_s: 0.05, backoff_s: 0.02)
+    {:ok, opts} = DownloadPolicy.begin(total_timeout_s: 2, backoff_s: 0.75)
     assert DownloadPolicy.wait(opts, 1) == :ok
     assert DownloadPolicy.wait(opts, 2) == :expired
-    Process.sleep(50)
+    refute DownloadPolicy.expired?(opts)
+    Process.sleep(1500)
     assert DownloadPolicy.wait(opts, 1) == :expired
 
     {:ok, opts} = DownloadPolicy.begin(total_timeout_s: :infinity, backoff_s: 0)
@@ -143,11 +144,11 @@ defmodule Sidereon.GNSS.DownloadDeadlineTest do
 
     client = fn url, _opts ->
       send(parent, {:asked, url})
-      Process.sleep(60)
+      Process.sleep(1200)
       {:ok, 302, [{"location", url}], ""}
     end
 
-    opts = [cache_dir: context.tmp_dir, http_client: client, retries: 3, backoff_s: 0, total_timeout_s: 0.05]
+    opts = [cache_dir: context.tmp_dir, http_client: client, retries: 3, backoff_s: 0, total_timeout_s: 1]
     assert {:error, {:network, :total_timeout}} = Data.fetch(context.product, opts)
     assert_received {:asked, _url}
     refute_received {:asked, _url}
