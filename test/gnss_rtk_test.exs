@@ -907,9 +907,9 @@ defmodule Sidereon.GNSS.RTKTest do
     end
 
     test "a station solve takes every source and limits for its code solution", ctx do
-      # The code solution reads every epoch, so the files end after the first 12.
-      base_obs = first_epochs(@wtzr_obs_path, 12)
-      rover_obs = first_epochs(@wtzz_obs_path, 12)
+      # Keep the multi-epoch code solution and cap the carrier arc one epoch earlier.
+      base_obs = first_epochs(@wtzr_obs_path, 3)
+      rover_obs = first_epochs(@wtzz_obs_path, 3)
 
       solve = fn source, opts ->
         RTK.solve_static_reference_station_rinex(
@@ -921,9 +921,11 @@ defmodule Sidereon.GNSS.RTKTest do
         )
       end
 
-      short = [max_epochs: 6]
+      short = [max_epochs: 2]
       assert {:ok, expected} = solve.(ctx.sp3, short)
       assert %{} = expected.code_solution
+      assert length(expected.code_solution.diagnostics) == 3
+      assert length(expected.carrier_solution.diagnostics) == 2
       {:ok, interpolant} = Interpolant.from_sp3(ctx.sp3)
       for source <- [interpolant, RinexSppSource.new(ctx.sp3)], do: assert(solve.(source, short) == {:ok, expected})
       assert solve.(:sp3, []) == {:error, :invalid_source}
