@@ -183,6 +183,11 @@ jobs:
       - name: Build NIF
         shell: bash
         env:
+          # Source builds also use release mode. Only precompiled NIFs
+          # should pay the extra cost of whole-program optimization.
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: "3"
+          CARGO_PROFILE_RELEASE_LTO: fat
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "1"
           RUSTLER_NIF_VERSION: ${{ matrix.nif }}
           RUSTFLAGS: ${{ matrix.job.rustflags }}
         run: |
@@ -270,7 +275,7 @@ jobs:
             rustup run "$toolchain" "$objcopy" "$strip_flag" "$source_lib" "$final_lib"
           fi
           bash .github/scripts/check-nif-symbols.sh "$target" "$final_lib"
-          tar -czf "$archive" \
+          tar -cf - \
             "$final_lib" \
             LICENSE \
             LICENSES/Apache-2.0.txt \
@@ -289,7 +294,8 @@ jobs:
             third_party_source/sidereon-core/tides/ocean.rs \
             third_party_source/sidereon-core/tides/ocean_rtklib.rs \
             third_party_source/sidereon-core/igs_erp/zonal_tides.rs \
-            third_party_source/sidereon-core/rtk_filter/relpos_tide.rs
+            third_party_source/sidereon-core/rtk_filter/relpos_tide.rs |
+            gzip -9 -n > "$archive"
 
           archive_listing="$(tar -tzf "$archive")"
           grep -Fxq "$final_lib" <<<"$archive_listing"
