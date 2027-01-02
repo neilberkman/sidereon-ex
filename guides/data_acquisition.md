@@ -5,6 +5,10 @@ verified local cache. It is cache-first, supports offline reads, records
 provenance next to each data file, and derives product names, URLs, terrain paths,
 and DTED bytes through the core NIF.
 
+Exact SP3 and IONEX downloads and SP3 merges need Linux or macOS, because their cache does.
+On Windows they return `{:error, {:cache_write_failed, {:lock, message}}}`. Load files you
+already have instead.
+
 ## Terrain Quick Start
 
 Fetch the tile first, then pass the terrain cache root to the terrain reader:

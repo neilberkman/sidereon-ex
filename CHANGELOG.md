@@ -11,6 +11,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Compared with 4.18.0, the precompiled arm64 NIF shrinks from 37.8 to
   34.8 MB on Linux with glibc and from 37.9 to 35.0 MB on macOS. Downloads
   remain about 16 MB on both platforms.
+- The README and the data acquisition guide state that exact SP3 and IONEX downloads
+  and SP3 merges need Linux or macOS. On Windows they return a `:cache_write_failed` error, as before.
 
 ## [4.18.0] - 2026-12-31
 
