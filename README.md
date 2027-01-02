@@ -469,7 +469,8 @@ The configured policy propagates across the pipeline:
   loading, and cache-first download of GNSS products (SP3, CLK, NAV, IONEX) and
   DTED tiles from public archives. Exact SP3/IONEX requests can select direct,
   NASA CDDIS/Earthdata, local-file, or in-memory sources without changing
-  product identity, and return verified provenance. See `Sidereon.Terrain`,
+  product identity, and return verified provenance. These requests and SP3 merges
+  need Linux or macOS. See `Sidereon.Terrain`,
   `Sidereon.GNSS.Data`, and `Sidereon.GNSS.Distribution`.
 - **GNSS/INS fusion** strapdown mechanization with an error-state EKF (UKF
   option), loose and tight coupling with typed measurement inputs, IGG-III loose
