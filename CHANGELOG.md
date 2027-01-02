@@ -6,8 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.19.0] - 2027-01-02
+
 ### Changed
 
+- The engine dependencies are `sidereon` 4.19.0, `sidereon-core` 4.19.0 and
+  `trust-region-least-squares` 0.16.1.
 - Compared with 4.18.0, the precompiled arm64 NIF shrinks from 37.8 to
   34.8 MB on Linux with glibc and from 37.9 to 35.0 MB on macOS. Downloads
   remain about 16 MB on both platforms.
